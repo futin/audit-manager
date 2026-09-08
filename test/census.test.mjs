@@ -1,0 +1,456 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { runCensus } from "../census.mjs";
+import { makeTmpRepo } from "./helpers.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const CENSUS_PATH = path.join(__dirname, "..", "census.mjs");
+const ONE_MB = 1024 * 1024;
+
+function runCensusCli(repoPath) {
+  return spawnSync(process.execPath, [CENSUS_PATH, repoPath], { encoding: "utf8" });
+}
+
+test("inventory.fileCount counts every file in the fixture", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  assert.equal(census.inventory.fileCount, 12);
+});
+
+test("inventory.locByLang has ts and tsx keys, tsx has at least one line", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  assert.ok("ts" in census.inventory.locByLang, "expected a ts key in locByLang");
+  assert.ok("tsx" in census.inventory.locByLang, "expected a tsx key in locByLang");
+  assert.ok(census.inventory.locByLang.tsx >= 1);
+});
+
+test("inventory.biggestFiles is sorted descending by loc and capped at 20", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  const { biggestFiles } = census.inventory;
+  assert.ok(biggestFiles.length <= 20);
+  assert.ok(biggestFiles.length > 0);
+  assert.ok(biggestFiles[0].loc >= biggestFiles.at(-1).loc);
+});
+
+test("oversize files are excluded from content scans but still counted", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (repoDir) => {
+      const bytes = Math.ceil(1.1 * ONE_MB);
+      fs.writeFileSync(path.join(repoDir, "big.txt"), "x".repeat(bytes));
+    },
+  });
+  const census = runCensus(dir);
+  assert.equal(census.inventory.fileCount, 13);
+  assert.equal(census.inventory.skippedForSize, 1);
+  assert.ok(!("txt" in census.inventory.locByLang), "big.txt must not contribute a txt key");
+});
+
+test("the walker never enters node_modules", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (repoDir) => {
+      fs.mkdirSync(path.join(repoDir, "node_modules", "x"), { recursive: true });
+      fs.writeFileSync(path.join(repoDir, "node_modules", "x", "y.js"), "console.log(1);\n");
+    },
+  });
+  const census = runCensus(dir);
+  assert.equal(census.inventory.fileCount, 12);
+});
+
+test("CLI contract: valid repo exits 0 with JSON, missing repo exits 1", () => {
+  const { dir } = makeTmpRepo();
+
+  const ok = runCensusCli(dir);
+  assert.equal(ok.status, 0, ok.stderr);
+  const parsed = JSON.parse(ok.stdout);
+  assert.ok(typeof parsed.repo === "string" && parsed.repo.length > 0);
+  assert.ok(typeof parsed.generatedAt === "string" && parsed.generatedAt.length > 0);
+
+  const missing = runCensusCli(path.join(dir, "nope"));
+  assert.equal(missing.status, 1);
+});
+
+test("fail-open: an unreadable file does not crash the census", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (repoDir) => {
+      fs.chmodSync(path.join(repoDir, "server", "index.ts"), 0o000);
+    },
+  });
+
+  const result = runCensusCli(dir);
+  assert.equal(result.status, 0, result.stderr);
+  const parsed = JSON.parse(result.stdout);
+  assert.ok(parsed.inventory, "expected inventory to still be present");
+});
+
+test("boundary.feDirs includes client, boundary.beDirs includes server", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  assert.ok(census.boundary.feDirs.includes("client"));
+  assert.ok(census.boundary.beDirs.includes("server"));
+});
+
+test("boundary detects FE/BE packages nested under a monorepo container dir", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (d) => {
+      // A pnpm-style layout: `apps/` is a container with no manifest of its
+      // own, and the real FE/BE packages live one level down.
+      fs.mkdirSync(path.join(d, "apps", "web", "src"), { recursive: true });
+      fs.mkdirSync(path.join(d, "apps", "api", "src"), { recursive: true });
+      fs.writeFileSync(
+        path.join(d, "apps", "web", "package.json"),
+        JSON.stringify({ name: "web", dependencies: { react: "^18.0.0" } }),
+      );
+      fs.writeFileSync(path.join(d, "apps", "web", "src", "main.tsx"), "export const x = 1;\n");
+      fs.writeFileSync(
+        path.join(d, "apps", "api", "package.json"),
+        JSON.stringify({ name: "api", dependencies: { fastify: "^4.0.0" } }),
+      );
+      fs.writeFileSync(path.join(d, "apps", "api", "src", "server.ts"), "export const y = 2;\n");
+    },
+  });
+  const census = runCensus(dir);
+  assert.ok(
+    census.boundary.feDirs.includes("apps/web"),
+    `expected apps/web in feDirs, got ${JSON.stringify(census.boundary.feDirs)}`,
+  );
+  assert.ok(
+    census.boundary.beDirs.includes("apps/api"),
+    `expected apps/api in beDirs, got ${JSON.stringify(census.boundary.beDirs)}`,
+  );
+});
+
+test("boundary does not promote a nested dir whose parent is itself a package", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (d) => {
+      // `client/` already has a manifest, so `client/api/` is a subdirectory of
+      // one package, not a sibling package — promoting it would invent a
+      // backend dir out of an ordinary source folder.
+      fs.writeFileSync(
+        path.join(d, "client", "package.json"),
+        JSON.stringify({ name: "client", dependencies: { react: "^18.0.0" } }),
+      );
+      fs.mkdirSync(path.join(d, "client", "api"), { recursive: true });
+      fs.writeFileSync(
+        path.join(d, "client", "api", "package.json"),
+        JSON.stringify({ name: "inner", dependencies: { fastify: "^4.0.0" } }),
+      );
+      // `lib/` has no manifest and neither does `lib/api/` — a plain source
+      // tree must not be promoted either.
+      fs.mkdirSync(path.join(d, "lib", "api"), { recursive: true });
+      fs.writeFileSync(path.join(d, "lib", "api", "handler.ts"), "export const z = 3;\n");
+    },
+  });
+  const census = runCensus(dir);
+  assert.ok(
+    !census.boundary.beDirs.includes("client/api"),
+    `client/api must not be promoted, got ${JSON.stringify(census.boundary.beDirs)}`,
+  );
+  assert.ok(
+    !census.boundary.beDirs.includes("lib/api"),
+    `lib/api must not be promoted, got ${JSON.stringify(census.boundary.beDirs)}`,
+  );
+});
+
+test("boundary.sharedTypeFiles includes shared/types.ts", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  assert.ok(census.boundary.sharedTypeFiles.includes("shared/types.ts"));
+});
+
+test("boundary.crossImports finds both client->shared and server->shared hops", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  const { crossImports, crossImportCount } = census.boundary;
+  assert.ok(
+    crossImports.some((c) => c.from === "server/index.ts" && c.to === "shared/types.ts"),
+    "expected a server/index.ts -> shared/types.ts cross import",
+  );
+  assert.ok(
+    crossImports.some((c) => c.from === "client/src/App.tsx" && c.to === "shared/types.ts"),
+    "expected a client/src/App.tsx -> shared/types.ts cross import",
+  );
+  assert.ok(crossImportCount >= 2);
+});
+
+test("db.deps includes pg and excludes react", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  assert.ok(census.db.deps.includes("pg"));
+  assert.ok(!census.db.deps.includes("react"));
+});
+
+test("db.schemaPaths and db.sqlFiles both include server/db/schema.sql", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  assert.ok(census.db.schemaPaths.includes("server/db/schema.sql"));
+  assert.ok(census.db.sqlFiles.includes("server/db/schema.sql"));
+});
+
+test("db.queryHits counts server/index.ts and skips the test file", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  const hit = census.db.queryHits.find((h) => h.path === "server/index.ts");
+  assert.ok(hit, "expected a queryHits entry for server/index.ts");
+  assert.ok(hit.count >= 1);
+  assert.ok(
+    !census.db.queryHits.some((h) => h.path === "server/index.test.ts"),
+    "server/index.test.ts must not appear in queryHits",
+  );
+});
+
+test("db.queryHits does not fire on a `Select` identifier in an import", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (d) => {
+      fs.writeFileSync(
+        path.join(d, "client", "src", "Picker.tsx"),
+        "import { MultiSelect } from './MultiSelect';\nexport const Picker = () => <MultiSelect />;\n",
+      );
+    },
+  });
+  const census = runCensus(dir);
+  assert.ok(
+    !census.db.queryHits.some((h) => h.path === "client/src/Picker.tsx"),
+    "an import of MultiSelect must not count as a SQL query",
+  );
+  assert.ok(
+    census.db.queryHits.some((h) => h.path === "server/index.ts"),
+    "real SQL in server/index.ts must still be counted",
+  );
+});
+
+test("db.queryHits ignores SQL-shaped prose in a markdown file", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (repoDir) => {
+      fs.writeFileSync(
+        path.join(repoDir, "NOTES.md"),
+        "Example: `SELECT id FROM users WHERE active = true`\n",
+      );
+    },
+  });
+  const census = runCensus(dir);
+  assert.ok(
+    !census.db.queryHits.some((h) => h.path === "NOTES.md"),
+    "NOTES.md must not appear in queryHits — .md is not a CODE_EXTENSIONS extension",
+  );
+  const hit = census.db.queryHits.find((h) => h.path === "server/index.ts");
+  assert.ok(hit, "expected server/index.ts to still be counted after the extension filter");
+  assert.ok(hit.count >= 1);
+});
+
+test("tests.testFileCount is 1 and sourceFileCount is at least 4", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  assert.equal(census.tests.testFileCount, 1);
+  assert.ok(census.tests.sourceFileCount >= 4);
+});
+
+test("tests.runners includes vitest", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  assert.ok(census.tests.runners.includes("vitest"));
+});
+
+test("tests.zeroTestDirs includes client and shared, excludes server", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  const { zeroTestDirs } = census.tests;
+  assert.ok(zeroTestDirs.includes("client"));
+  assert.ok(zeroTestDirs.includes("shared"));
+  assert.ok(!zeroTestDirs.includes("server"));
+});
+
+test("docs README entry has links === 2 and deadLinks == [docs/missing.md]", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  const readme = census.docs.docs.find((d) => d.path === "README.md");
+  assert.ok(readme, "expected a README.md doc entry");
+  assert.equal(readme.links, 2);
+  assert.deepEqual(readme.deadLinks, ["docs/missing.md"]);
+});
+
+test("docs staleAgainst flags a linked file newer than the doc", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (repoDir) => {
+      const oldDate = new Date("2020-01-01T00:00:00Z");
+      const now = new Date();
+      fs.utimesSync(path.join(repoDir, "README.md"), oldDate, oldDate);
+      fs.utimesSync(path.join(repoDir, "shared", "types.ts"), now, now);
+    },
+  });
+  const census = runCensus(dir);
+  const readme = census.docs.docs.find((d) => d.path === "README.md");
+  assert.ok(readme.staleAgainst.includes("shared/types.ts"));
+});
+
+test("docs staleAgainst does not flag a linked file older than the doc", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (repoDir) => {
+      const oldDate = new Date("2020-01-01T00:00:00Z");
+      const now = new Date();
+      fs.utimesSync(path.join(repoDir, "README.md"), now, now);
+      fs.utimesSync(path.join(repoDir, "shared", "types.ts"), oldDate, oldDate);
+    },
+  });
+  const census = runCensus(dir);
+  const readme = census.docs.docs.find((d) => d.path === "README.md");
+  assert.deepEqual(readme.staleAgainst, []);
+});
+
+test("security.envFiles, lockfile, and manifestAgeDays", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  assert.deepEqual(census.security.envFiles, [".env"]);
+  assert.equal(census.security.lockfile, false);
+  assert.equal(typeof census.security.manifestAgeDays, "number");
+  assert.ok(census.security.manifestAgeDays >= 0);
+});
+
+test("security.grepHits finds eval( and dangerouslySetInnerHTML, pickle.loads is empty", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  const { grepHits } = census.security;
+
+  const evalHit = grepHits["eval("].find((h) => h.path === "server/index.ts");
+  assert.ok(evalHit, "expected an eval( hit for server/index.ts");
+  assert.equal(evalHit.count, 1);
+
+  const dangHit = grepHits["dangerouslySetInnerHTML"].find(
+    (h) => h.path === "client/src/App.tsx",
+  );
+  assert.ok(dangHit, "expected a dangerouslySetInnerHTML hit for client/src/App.tsx");
+  assert.equal(dangHit.count, 1);
+
+  assert.deepEqual(grepHits["pickle.loads"], []);
+});
+
+test("meta.churnTop[0] is server/index.ts with commits === 2 after a second commit", () => {
+  const { dir } = makeTmpRepo({ git: true }); // helper's own commit is #1
+
+  fs.appendFileSync(path.join(dir, "server", "index.ts"), "\n// churn\n");
+  execFileSync("git", ["-C", dir, "add", "-A"], { stdio: "ignore" });
+  execFileSync(
+    "git",
+    ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "x"],
+    { stdio: "ignore" },
+  ); // commit #2
+
+  const census = runCensus(dir);
+  assert.equal(census.git, true);
+  assert.equal(census.meta.churnTop[0].path, "server/index.ts");
+  assert.equal(census.meta.churnTop[0].commits, 2);
+});
+
+test("meta.churnTop is empty and git is false for a non-git repo", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  assert.equal(census.git, false);
+  assert.deepEqual(census.meta.churnTop, []);
+});
+
+test("meta.entryPoints includes server/index.ts", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  assert.ok(census.meta.entryPoints.includes("server/index.ts"));
+});
+
+test("meta.priorAudits lists a created audits/*.md report", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (repoDir) => {
+      fs.mkdirSync(path.join(repoDir, "audits"), { recursive: true });
+      fs.writeFileSync(path.join(repoDir, "audits", "2026-01-01-audit.md"), "# Audit\n");
+    },
+  });
+  const census = runCensus(dir);
+  assert.ok(census.meta.priorAudits.includes("audits/2026-01-01-audit.md"));
+});
+
+test("meta.workspaces detects the pnpm workspace and its packages", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  assert.deepEqual(census.meta.workspaces, { type: "pnpm", packages: ["client", "server"] });
+});
+
+test("meta.churnTop paths are raw POSIX: unquoted non-ASCII, untrimmed padding", () => {
+  const { dir } = makeTmpRepo({
+    git: true,
+    mutate: (repoDir) => {
+      // Non-ASCII proves the core.quotePath=false fix: git's default
+      // quoting would emit this as a literal `"caf\303\251.md"` string.
+      fs.writeFileSync(path.join(repoDir, "café.md"), "hola\n");
+      // A legal leading space proves the length-not-trim fix: .trim()
+      // would silently turn this into "padded.md".
+      fs.writeFileSync(path.join(repoDir, " padded.md"), "hi\n");
+    },
+  });
+
+  const census = runCensus(dir);
+  const paths = census.meta.churnTop.map((c) => c.path);
+  assert.ok(
+    paths.includes("café.md"),
+    `expected an unquoted "café.md" entry, got: ${JSON.stringify(paths)}`,
+  );
+  assert.ok(
+    paths.includes(" padded.md"),
+    `expected an untrimmed " padded.md" entry, got: ${JSON.stringify(paths)}`,
+  );
+});
+
+test("meta.churnTop is relative to and scoped to the audited subdirectory", () => {
+  const outerDir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-outer-"));
+  fs.mkdirSync(path.join(outerDir, "sub"), { recursive: true });
+  fs.mkdirSync(path.join(outerDir, "other"), { recursive: true });
+  fs.writeFileSync(path.join(outerDir, "sub", "a.ts"), "1\n");
+  fs.writeFileSync(path.join(outerDir, "other", "b.ts"), "2\n");
+
+  execFileSync("git", ["init"], { cwd: outerDir, stdio: "ignore" });
+  execFileSync("git", ["add", "-A"], { cwd: outerDir, stdio: "ignore" });
+  execFileSync(
+    "git",
+    ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "c1"],
+    { cwd: outerDir, stdio: "ignore" },
+  );
+
+  const census = runCensus(path.join(outerDir, "sub"));
+  assert.equal(census.git, true);
+  // Repo-root-relative paths (no --relative) would read "sub/a.ts"; an
+  // unscoped log walk (no -C-equivalent restriction) would also pull in
+  // "other/b.ts", which sits entirely outside the audited subtree.
+  assert.deepEqual(census.meta.churnTop, [{ path: "a.ts", commits: 1 }]);
+});
+
+test("meta.entryPoints drops a manifest main value that traverses outside the repo", () => {
+  const { dir } = makeTmpRepo();
+
+  // A real file one level above the audited repo — proves the guard is an
+  // actual containment check, not one that happens to pass because the
+  // traversal target doesn't exist. Without the guard, this file's
+  // existence is exactly what would let the traversing path survive
+  // buildEntryPoints' existsSync filter.
+  const sentinelName = `audit-outside-secret-${path.basename(dir)}.txt`;
+  const sentinelPath = path.join(path.dirname(dir), sentinelName);
+  fs.writeFileSync(sentinelPath, "must never be reachable from inside the repo\n");
+
+  try {
+    fs.writeFileSync(
+      path.join(dir, "package.json"),
+      JSON.stringify({ name: "fixture", private: true, main: `../${sentinelName}` }),
+    );
+
+    const census = runCensus(dir);
+    // Exact array, not just "no .. prefix": pins down that the only
+    // survivor is the legitimate server/index.ts entry point (from both
+    // server/package.json's main and the file-name scan), not just that
+    // this one traversing string in particular got filtered.
+    assert.deepEqual(census.meta.entryPoints, ["server/index.ts"]);
+  } finally {
+    fs.rmSync(sentinelPath, { force: true });
+  }
+});

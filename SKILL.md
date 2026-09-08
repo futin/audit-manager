@@ -1,0 +1,484 @@
+---
+name: audit
+description: Whole-repo weakness audit — point at any repo and get one severity-ranked report of its systemic weaknesses (architecture, FE/BE seams, DB inefficiency, test gaps, docs drift, bugs, security), every finding backed by file:line evidence and every dimension graded A–F. Use when the user says "/audit", "/audit deep", "/audit security,tests" (or any comma-separated dimension list), "audit this repo", "find weaknesses", "health check the codebase", "what's structurally wrong here", or wants a whole-system review rather than a review of one change. Not for reviewing a diff, a branch, or a PR — that is /code-review and /security-review.
+---
+
+# /audit — whole-repo weakness audit
+
+Point at any repo, get one severity-ranked report of its systemic weaknesses — architecture,
+FE/BE seams, DB inefficiency, test gaps, docs drift, bugs, security — each finding backed by
+`file:line` evidence, each dimension graded. Fills the gap left by diff-scoped tools:
+`/code-review` and `/security-review` audit a *change*; nothing audits the *system*.
+
+The facts come from a deterministic census bundled with this skill. **You do the judgment.**
+Never eyeball, estimate, or recall a repo statistic — read every number out of the census JSON
+and cite it. **Stay read-only in the audited repo:** step 6's report is the only file you write.
+
+## Invocation
+
+| Typed | Tier | Dimensions |
+|---|---|---|
+| `/audit` | quick | recon picks |
+| `/audit deep` | deep | recon picks |
+| `/audit security,tests` · `/audit deep db,architecture` | quick / deep | only those named |
+| "audit this repo", "find weaknesses", "health check the codebase" | quick | recon picks |
+
+Parse: the bare token `deep` anywhere sets the tier (default `quick`); a comma-separated
+list of dimension names is the override set. The seven names are `architecture`,
+`fe-be`, `db`, `tests`, `docs`, `bugs`, `security`. Any other token — ask, don't guess.
+The target repo is the current working directory unless the user names a path.
+
+## 0. Run state — resume before you start
+
+Every artifact this skill makes before step 6 lands in one state directory, so a run killed
+mid-flight (session death, token limit, connection loss) resumes instead of re-paying for both
+fan-outs. Derive it once from the **absolute path the user pointed at** — not a monorepo
+subpackage you pick later, or the retry derives a different directory and finds nothing — and
+use `$STATE` everywhere below:
+
+    STATE="/tmp/audit-state/$(printf '%s' "<abs-path-the-user-named>" | tr '/' '-' | sed 's/^-*//')"
+    mkdir -p "$STATE"
+
+It holds `manifest.json`, `census.json`, `dispatch-<dim>.md`, `findings-raw.md`,
+`findings-verified.md`, `report-path.txt`. Outside the audited repo on purpose — step 6's
+report stays the only file you write there. Not the session scratchpad either: that path is
+session-scoped, and the session dying is the case this exists for.
+
+**Before the census**, read `$STATE/manifest.json`:
+
+| manifest | Do |
+|---|---|
+| absent | fresh run — including when `census.json` is already there. A run that died before step 2 settled its dimensions has nothing worth resuming, and the census costs seconds |
+| `invokedAt`, `tier`, `dimensions` all match this invocation | **resume** — below |
+| any of the three differs | different scope, state is not reusable: `rm -rf "$STATE"`, fresh run |
+
+Write it at the end of step 2, once the dimension set is settled:
+
+    {"invokedAt":"<abs path the user pointed at>","repo":"<abs path actually censused>",
+     "tier":"quick|deep","dimensions":["architecture", ...],"date":"YYYY-MM-DD"}
+
+The two paths differ only on a monorepo, where step 2 asks which package and re-censuses it.
+Match on `invokedAt` — that is what the user typed both times — then take `repo` from the
+manifest and **do not re-ask the monorepo question**; it was already answered.
+
+`dimensions` = every dimension that will own a `### <dimension>` block in `findings-raw.md`:
+the auditor-dispatched set, plus a dimension you filed from the census yourself (step 2's
+no-test-infrastructure case). Skipped dimensions are not in it.
+
+**Resuming is per-agent, not per-stage** — reuse everything already bought:
+
+- `census.json` present and parses → skip step 1.
+- `findings-raw.md` present → only the manifest dimensions with **no** `### <dimension>` block
+  in it still need running: dispatch the auditor, or re-file the census-derived finding. Each
+  block already there is that reply, verbatim; reuse it as-is.
+- `findings-verified.md` present → step 4 dispatches a skeptic **only** for post-dedupe
+  Critical/Important findings whose `file:line` has no verdict line in it.
+- `report-path.txt` present → that run reached step 6. If the report at that path exists the
+  run finished: say so and stop unless the user wants a fresh one. If it does not, write the
+  report at **that same path** — never re-derive a `-2` suffix.
+
+Say in one line what you reused and what still has to run.
+
+## 1. Census — get the facts
+
+Run the bundled census (pure Node, zero deps, reads only). It lives next to this skill;
+use the skill's own base directory:
+
+    node "$CLAUDE_SKILL_DIR/census.mjs" <repo-path> > "$STATE/census.json"
+
+`$CLAUDE_SKILL_DIR` = this skill's base directory, handed to you when the skill loads (e.g.
+`~/.claude/skills/audit`) — substitute the real absolute path, never one from another machine.
+`<repo-path>` defaults to `.`. Output is one JSON object on stdout, tens of thousands of bytes
+on a real repo: it goes to `$STATE` (step 0), never inside the audited repo. Pull fields from
+that file; never paste the whole census into a dispatch or into chat.
+
+Top level: `repo`, `generatedAt`, `git` (false = not a git work tree), the seven sections below, and `errors` only when something failed.
+
+| Section | Fields |
+|---|---|
+| `inventory` | `fileCount`, `locByLang` (extension → LOC; key `""` = extensionless), `biggestFiles[]` (`path`, `loc`; top 20), `skippedForSize` |
+| `boundary` | `feDirs[]`, `beDirs[]`, `sharedTypeFiles[]`, `crossImports[]` (`from`, `to`; capped at 50), `crossImportCount` |
+| `db` | `deps[]`, `schemaPaths[]`, `sqlFiles[]`, `queryHits[]` (`path`, `count`) |
+| `tests` | `testFileCount`, `sourceFileCount`, `runners[]`, `testDirs[]`, `zeroTestDirs[]` |
+| `docs` | `docs[]` (`path`, `links`, `deadLinks[]`, `staleAgainst[]`) |
+| `security` | `envFiles[]`, `lockfile` (bool), `manifestAgeDays`, `grepHits` (keyed by the literals `eval(`, `child_process`, `exec(`, `dangerouslySetInnerHTML`, `pickle.loads`, `yaml.load(` → `{path, count}[]`) |
+| `meta` | `churnTop[]` (`path`, `commits`; empty when the top-level `git` is false), `entryPoints[]`, `priorAudits[]` (**string-sorted, NOT newest first** — see step 3b), `workspaces` (`type`, `packages[]`) |
+
+A section that throws is **omitted from the output entirely** — its key is absent, and the
+reason lands under `errors.<section>: "<message>"` — while every other section still prints. So
+an absent section is ambiguous on its face: it means either "nothing to report" or "the
+measurement broke", and only `errors` tells you which. Treat a dimension's excerpt as
+**missing, not empty** whenever its `errors` key is present, say so in its dispatch, and see
+step 2's failed-section rule before deciding anything is skippable. The script exits non-zero
+only when the repo path does not exist.
+
+**Script failure** (non-zero exit, or stdout that will not parse as JSON): don't retry twice
+and don't invent numbers. Dispatch **one** `Explore` agent to approximate the census — file
+count, biggest files, FE/BE dirs, DB signals, test files and runners, docs, entry points —
+run the pipeline off its answer and stamp the header `census unavailable — figures approximated`.
+
+## 2. Recon — pick the dimensions (in-model, no subagent)
+
+Read the census, then apply this table. `architecture`, `bugs` and `security` always
+run; the other four are signal-gated.
+
+| Dimension | Applicable when | When not |
+|---|---|---|
+| `architecture` | always | — |
+| `fe-be` | `boundary.feDirs` **and** `boundary.beDirs` both non-empty | skip |
+| `db` | any of `db.schemaPaths`, `db.sqlFiles`, `db.queryHits` non-empty (`db.deps` alone never counts — below) | skip |
+| `tests` | `tests.testFileCount > 0` **or** `tests.testDirs` non-empty (`tests.runners` alone never counts — below) | **no auditor** — file the finding yourself (below) |
+| `docs` | `docs.docs` non-empty | skip |
+| `bugs` | always | — |
+| `security` | always | — |
+
+**A skipped dimension is never a passing grade.** No auditor runs for it, its report-card
+grade is `—`, and it is named in *Not covered* with the census reason. `A` means "audited and
+clean"; `—` means "nobody looked" — never let a skip read as a clean bill of health.
+
+**Fixture-only signal skips too.** A signal above can be non-empty and still mean nothing:
+if every path behind it sits under a fixture or test-data directory (`test/fixture`,
+`fixtures`, `__fixtures__`, `testdata`, `test/data`), skip the dimension anyway, reason
+"signal was fixture-only" — the same skip as above, not a competing rule. One real,
+non-fixture path in the signal still establishes applicability and dispatches normally.
+Not every applicability signal has a path to test this way, though. `db.deps` is a list of
+dependency names, not paths, so the test above can't reach it — `db.deps` alone never
+establishes `db`'s applicability. Check `db`'s three path-bearing signals instead —
+`db.schemaPaths`, `db.sqlFiles`, `db.queryHits` — against the same test: if all three are
+empty or fixture-only, skip `db` as fixture-only regardless of what `db.deps` holds, recorded
+in *Not covered* the same way as any other fixture-only skip. A repo that declares a DB
+dependency but only exercises it inside test fixtures has nothing for a `db` auditor to
+read — that's correct, not a workaround. `tests.runners` is path-less for the same reason and
+gets the same treatment: judge `tests` on `testFileCount` and `testDirs`, never on a runner
+config alone.
+
+**An empty `db.deps` vetoes `db`, whatever the path signals say.** `db.queryHits` is a bare
+grep for query-shaped text, so in a package with no datastore at all it fires on ordinary
+code — a `query` state variable behind a search box, an `onSelect(` handler — and those hits
+alone would dispatch a `db` auditor at a repo holding no database, which then grades `A` for
+"audited and clean". That is the false-clean this skill exists to prevent, arriving through the
+front door. So: when `db.deps` is empty **and** `db.schemaPaths` and `db.sqlFiles` are both
+empty, skip `db` no matter what `db.queryHits` holds — reason "no datastore in scope; queryHits
+were grep false positives", and **name the specific hits and what they actually were** in *Not
+covered*, so the skip is auditable rather than a bare assertion. Note the asymmetry with the
+rule above, and keep both: `db.deps` alone never establishes applicability, and an empty
+`db.deps` plus no schema/SQL paths actively removes it. A declared DB dependency with real
+schema or SQL paths still dispatches normally.
+
+**A failed census section is not "no signal".** Because a section that threw is absent from
+the output (step 1), a broken `boundary`, `db`, `docs` or `tests` section looks identical to a
+repo with nothing to find — and the gate above would skip it as `—`. Never let it. When
+`errors.<section>` is present for the section a dimension reads, that dimension **runs**:
+dispatch it with the `errors` text where its census excerpt would go (the templates tell the
+auditor to fall back to its own reads), and name the census failure in *Not covered* so the
+report shows the measurement failed rather than implying there was nothing there. A dimension
+reading as clean because the census broke is the single outcome this skill exists to prevent.
+
+**User override wins both ways.** A named dimension runs even with no census signal — dispatch
+it, telling the auditor the census found no signals, so `No findings.` is a correct answer. An
+unnamed one does not run even when applicable (report `—`, reason "not requested").
+
+**No test infrastructure** (`tests.runners` empty, `tests.testFileCount` is 0, no override):
+spawn no `tests` auditor — nothing exists for one to read. File this finding into the pipeline
+from the census alone, pointed at whatever root manifest the repo has, then grade `tests` on it:
+
+    Important | tests | package.json:1 | No test infrastructure: 0 test files and no runner config across <sourceFileCount> source files | census tests.testFileCount=0, tests.runners=[]
+
+Append that line to `$STATE/findings-raw.md` under a `### tests` block, like any auditor's —
+a resume rebuilds the finding set from that file and must not lose it.
+
+**Monorepo** (`meta.workspaces.type` is not null): ask **one** `AskUserQuestion` — which
+package, or all. Options: each `meta.workspaces.packages` entry (globs like `packages/*`
+resolved to the real directories they match), or the marker's name when that list is empty,
+plus "all". On a single package, **re-run the census against its directory** — `census.mjs`
+takes any subdirectory and re-bases churn to it — and use that census from here on. Ask once,
+never per dimension.
+
+**Too little to audit** — `inventory.fileCount` under 10, or `inventory.locByLang` summing
+under 200 LOC: say so, give both numbers, stop. No fan-out and no report unless asked.
+
+## 3. Fan-out — one auditor per dimension, one parallel batch
+
+Dispatch every applicable dimension in a **single message** carrying one Agent call
+each. They are independent; running them in sequence wastes the whole design.
+
+**Batch in waves of at most 20.** The harness enforces a hard concurrent-subagent cap — 20
+unless `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` says otherwise — and every call past it is
+refused outright ("Do not retry"), not queued. Count the Agent calls before sending them; if
+the total exceeds the cap, send a full wave and then send the remainder as slots free. This
+bites hardest at step 4, where one skeptic per Critical/Important finding routinely clears 20:
+a 2026-09-06 deep run sent 26, had 5 refused, and hand-queued them across three later turns.
+
+**Agent type: `Explore`** — read-only by construction (no Edit/Write), and still carrying
+Bash/Grep/Glob for the repo-wide searches and the deep-tier enumeration below. If `Explore` is
+unavailable, use `general-purpose` plus one line: "You are read-only — no edits, no writes."
+
+**Assemble each dispatch into a file, then hand the auditor its path** — do not paste the
+template text into the Agent call. The seven templates run ~90 lines each, so pasting means
+reading ~530 lines of `references/dimensions.md` into your own context just to retype it,
+every run. Instead write `$STATE/dispatch-<dimension>.md` per dimension, splicing the pieces
+below with a short script rather than by hand, and give each Agent one instruction: read that
+file in full, follow it exactly, obey its output contract, dispatch nothing, write nothing. The
+auditor receives byte-identical text either way — this only keeps it out of your context.
+
+Assemble each dispatch in this order and add **nothing else** — above all no output contract
+of your own: each template ends with one, and a rival is how a 15-line reply becomes 200.
+
+1. **Frame** — three lines: the repo's absolute path, `Tier: quick|deep`, `Dimension: <name>`.
+2. **`### Documented conventions — NOT defects`** — see *The conventions brief* below. Write it
+   once, reuse it verbatim in all seven dispatches.
+3. **`## Severity rubric`** from `references/dimensions.md`, verbatim, once per dispatch.
+   It lives only in that one section — do not paraphrase it.
+4. **`## <dimension>`** — that dimension's whole section from
+   `references/dimensions.md`, verbatim, `### Role` through `### Output contract`.
+5. **The three splices**, each immediately after the italic placeholder paragraph that
+   asks for it (the templates mark all three):
+   - *census excerpt* → a fenced `json` block holding **only** this dimension's fields
+     per the map below, plus the top-level `git` flag, plus any `errors.<section>` key
+     covering those fields. Never the whole census.
+   - *file list* → the line `Tier: <quick|deep>`, then a `Resolved file list (<N> files)`
+     heading, then the paths one per line. Resolve them from the census using that
+     template's own sampling rule for the active tier — the template states the rule, you
+     supply the paths. Deep tier is different: see *Deep tier* below.
+   - *known findings* → the raw finding lines for this dimension from step 3b, or the
+     literal word `none`.
+
+### The conventions brief
+
+**Before dispatching anything, spend one pass reading what this repo says about itself, and
+splice the result into every dimension.** The census measures *shape* — counts, paths, churn —
+and says nothing about *intent*, so an auditor handed only census data has to infer design
+intent from source. It routinely infers wrong in the same direction: it reads a deliberate,
+documented decision as a defect. Those findings look strong (they cite real code), survive
+into the skeptic pass, and are refuted there at full price — a third of one run's verification
+budget went to refuting three conventions the repo had written down, one of them stated in a
+source comment the auditor had open.
+
+Read, in this order, and stop when you have enough: the repo's `CLAUDE.md` / `AGENTS.md`
+(root and `.claude/`), any doc it points at for conventions, and the root `README`. Then write
+a short block — a dozen lines, not an essay — stating only decisions that would otherwise read
+as defects. Each line is the rule plus **where it is written**, so an auditor can weigh it
+rather than take your word:
+
+- **Deliberate omissions.** Platforms, themes, viewports, browsers, features the project has
+  ruled out of scope. An auditor that does not know will file every one of them.
+- **The testing architecture, always — this is the line most worth getting right.** Whether the
+  package has a DOM/browser test environment at all, and what the project's convention is about
+  what gets tested and what does not (e.g. "pure logic lives in tested `*.ts` modules, JSX is
+  untested by design"). Without it the `tests` auditor files every unrendered component and
+  every untested hook as a coverage gap, and each one is correct about the absence and wrong
+  about it being a gap. Confirm it from the package's own `package.json` and test config, not
+  only from prose — a stated convention and an installed jsdom disagree sometimes.
+- **Structural choices the project has already argued.** A single global stylesheet, a monolith
+  kept on purpose, a hand-maintained mirror with a stated reason, a documented duplication.
+- **Language/module rules that differ per package.** Import extensions, module resolution,
+  naming traps the repo warns about.
+
+Two boundaries on this. It is a brief, **not a shield**: a convention explains a choice, it
+does not immunise it, so tell the auditor a documented decision can still be reported when the
+evidence is that it is actively costing something — just never reported *as a surprise*. And
+it is not licence to pre-judge findings: state what the repo says, not what you expect the
+auditor to conclude.
+
+| Dimension | Census excerpt = |
+|---|---|
+| `architecture` | `inventory.fileCount`, `inventory.locByLang`, `inventory.biggestFiles`, `meta.churnTop`, `meta.entryPoints`, `meta.workspaces` |
+| `fe-be` | all of `boundary` |
+| `db` | all of `db` |
+| `tests` | all of `tests`, plus `meta.churnTop` |
+| `docs` | `docs.docs` |
+| `bugs` | `meta.churnTop`, `meta.entryPoints`, `inventory.fileCount` |
+| `security` | all of `security`, plus `meta.entryPoints` |
+
+**Deep tier.** The census emits no file list (`inventory` holds counts; `feDirs` /
+`zeroTestDirs` hold directory names), so where a deep rule says "every file under X" or
+"every file the census counted", hand over the census-named **directories** instead of
+paths, plus this line: "Enumerate these yourself with Glob, skipping the census's own skip set
+— `.git`, `node_modules`, `dist`, `build`, `vendor`, `coverage`, `.next`, `.venv`, `target`,
+lockfiles and binary assets — and treat that enumeration as your file list." Name whatever it
+still excludes in *Not covered*. Shard a large scope — ~150 paths per agent when you hold
+paths, else a split of the directory set — same dimension and template plus `Shard <k> of <m>`,
+so the template's "treat your shard as complete" rule lands. All shards ride the one batch.
+
+### 3b. Prior report (re-runs only)
+
+`meta.priorAudits` is the candidate list. **Empty means a first audit** — skip this step and
+pass every auditor `none`. Otherwise pick the newest **yourself, never
+`meta.priorAudits[0]`**: that array is sorted as a string, so `…-audit.md` sorts ahead of
+`…-audit-3.md` and index 0 is the day's *first* report, not its latest. Parse each entry's
+`YYYY-MM-DD` and its `-N` suffix (absent = 1); take the highest date, then the highest suffix.
+From that file read **only** the 5-field finding lines: the Minor table's rows, and the header
+line each Critical/Important entry begins with (step 6 mandates that shape). Never the prose.
+Split them by `<dimension>`; each auditor gets its own and nothing else. Keep each line's
+original severity — step 4 needs it to restore a `still-open` confirmation's grade.
+
+### 3c. Checkpoint every reply
+
+As each auditor returns, append its reply to `$STATE/findings-raw.md` **before** doing anything
+with it:
+
+    ### <dimension>
+    <the auditor's reply, verbatim — its finding lines, or `No findings.`>
+
+Verbatim and un-merged: a resume re-parses this file as step 4's input, and a reflowed line is a
+corrupted finding. One `### <dimension>` block per dimension, written once; a sharded dimension
+appends each shard's reply into that one block, in shard order.
+
+## 4. Merge, verify, rank
+
+### Parse each finding line
+
+Auditors reply in one format, or with the single line `No findings.`:
+
+    <severity> | <dimension> | <file>:<line> | <claim> | <evidence>
+
+**Split on the first four `|` only; the fifth field is the entire remainder, unsplit.** Claim
+and evidence are prose and may legitimately contain a pipe — a naive split-on-every-pipe turns
+one finding into six fields and corrupts it. So: severity = before the 1st `|`; dimension =
+between 1st and 2nd; `file:line` = between 2nd and 3rd; claim = between 3rd and 4th; evidence =
+everything after the 4th `|`, verbatim. Trim each field.
+
+A line with fewer than four `|`, a third field with no `:`, or a severity outside
+`Critical` / `Important` / `Minor` / `still-open` is malformed: reproduce it verbatim under
+*Refuted*, marked `unparsed`. Never guess its fields, never drop it silently.
+
+### Dedupe
+
+Two findings citing the same file with lines within ±3 are one finding: keep the higher
+severity and the more concrete evidence, and record both dimensions (`db+bugs`). A `still-open`
+line dedupes the same way and loses to a new `Critical`/`Important` about the same place.
+Restore each surviving `still-open` to the severity it carried in the prior report (step 3b).
+
+### Verify (skeptic pass)
+
+Every **Critical** and **Important** finding, post-dedupe, gets one skeptic subagent.
+Dispatch them **all in one parallel batch** — in waves of at most 20, per the cap in step 3;
+this is the step that most often exceeds it — `Explore` again. Prompt:
+
+> Re-read the code around `<file>:<line>` in `<repo>`. A prior auditor claims: "<claim>". Its
+> stated evidence: "<evidence>". Your job is to **refute** this, not to confirm it — read the
+> actual lines, and follow the callers when the claim depends on them. Default to REFUTED
+> whenever you are uncertain: an unproven finding is worse than a missing one. Reply with
+> exactly one line and nothing else — `UPHELD | <reason>` or `REFUTED | <reason>`. If the
+> code you read contains a secret value (key, password, token), your reason names its
+> identifier and writes the value as `<REDACTED>` — never the value itself.
+
+- **UPHELD** → keeps its severity; the reason becomes its *verification note*.
+- **REFUTED** → moves to the *Refuted* appendix with the refutation text, and is
+  **excluded from the grade**.
+- **Minor** findings get no skeptic and are labeled `unverified` in the report.
+- **Census-derived findings you filed yourself** — step 2's no-test-infrastructure line, or any
+  finding whose evidence is a census field, not a claim about code — get no skeptic and are
+  labeled `census-verified`. A fact the script measured is not an LLM claim to refute, and a
+  skeptic sent to `package.json:1` would default to REFUTED and hand a zero-test repo an A.
+- **still-open** findings get no skeptic either — the auditor's re-check of the cited
+  `file:line` *is* their verification. They are listed **only** under *Still open from last
+  audit*, never repeated in Critical/Important, but they do count toward the grade.
+
+**Checkpoint each verdict.** As each skeptic returns, append one line to
+`$STATE/findings-verified.md`:
+
+    <file>:<line> | UPHELD|REFUTED | <reason>
+
+Findings that get no skeptic — Minor, `census-verified`, `still-open` — get no line; there is
+nothing to re-run for them. On a resume, any finding already listed here keeps its recorded
+verdict and is not re-dispatched.
+
+### Rank
+
+Critical, then Important, then Minor. Within a severity, order by dimension in this
+fixed order: `architecture`, `fe-be`, `db`, `tests`, `docs`, `bugs`, `security`.
+
+## 5. Grade
+
+Per dimension, on **post-verification** counts — refuted excluded; `census-verified` counted,
+and still-open counted at its restored severity:
+
+    score = 10·Critical + 3·Important + 1·Minor
+    A = 0   ·   B ≤ 2   ·   C ≤ 6   ·   D ≤ 12   ·   F > 12
+
+A dimension that ran and found nothing is **A**. A dimension nobody audited gets **`—`**
+and is excluded from the overall grade.
+
+**Overall** = the worst grade among the dimensions that ran. Bump it **one letter better** only
+when **both** hold: more than one dimension ran, **and** exactly one dimension holds that worst
+grade. One bad area is not the whole system's verdict — but on a single-dimension run there is
+no rest-of-the-system to weigh it against, so `/audit security` reports security's own grade,
+unbumped. Two or more dimensions tied at the worst grade: no bump either.
+
+The ladder is A · B · C · D · F — **there is no E**, so a lone F bumps to D, and **A never
+bumps** (it is already the top).
+
+*Example:* security 1 Critical + 1 Minor = 11 → D; tests 2 Important = 6 → C; rest A or B; `db`
+skipped (`—`). Six ran, D held by one → **overall C**; state the bump in the report card.
+
+## 6. Write the report
+
+Path `<repo>/audits/YYYY-MM-DD-audit.md`, where `<repo>` is the path you censused and the date
+is today's local one. If that file exists insert `-2` before `.md`, then `-3`, and so on —
+never overwrite a prior report. Create `audits/` if missing. It is the only file you write in
+the audited repo. Write the chosen path to `$STATE/report-path.txt` **before** writing the
+report itself, so an interruption between the two does not shift the suffix on the retry.
+
+Sections in exactly this order, all eight always present; an empty one says `None.`
+rather than disappearing:
+
+    # Audit — <repo name> — YYYY-MM-DD
+    header: tier · dimensions run · dimensions skipped · census topline (files, LOC,
+    top languages) · prior report link or "first audit" · the
+    "census unavailable — figures approximated" stamp when step 1 fell back
+    ## Report card
+    | Dimension | Grade | C / I / M | Note |  one row per dimension, skipped ones
+    included with grade `—` + census reason; then overall grade and the bump applied.
+    ## Critical findings
+    each entry MUST begin with the auditors' own 5-field line —
+    `<severity> | <dimension> | <file>:<line> | <claim> | <evidence>` — as its header line,
+    then prose beneath: failure scenario + verification note (the skeptic's UPHELD reason,
+    or `census-verified`). Step 3b re-reads that exact line, so never reflow or reword it.
+    ## Important findings
+    same shape, header line included.
+    ## Minor findings
+    table only — severity, dimension, `file:line`, claim — every row `unverified`.
+    ## Still open from last audit
+    one line each: `file:line`, claim, dimension. `None.` on a first audit.
+    ## Refuted
+    appendix: the finding, then the skeptic's refutation. Malformed auditor lines go
+    here too, verbatim, marked `unparsed`.
+    ## Not covered
+    the honesty section — what this run did not look at:
+      - each dimension skipped in step 2, with its census reason
+      - quick tier: how many of `inventory.fileCount` files were in no sampling list
+      - dimensions whose auditor hit its 15-line cap (there may be more there)
+      - `inventory.skippedForSize` files excluded from content stats
+      - "no churn data (not a git work tree)" when the census's `git` is false
+      - any section that failed (`errors.<section>`)
+      - deep tier: whatever the auditors' own Glob enumeration left out
+
+## 7. Chat output
+
+Four things, then stop:
+
+1. **One verdict line** — dimensions run, counts per severity, overall grade. E.g.
+   `7 dimensions · 1 Critical, 4 Important, 9 Minor · overall C`.
+2. **The Critical findings inline**, one `file:line — claim` per line. Importants get a count
+   only; they are in the report.
+3. **The report path.**
+4. **One offer, once:** "promote any of these to the backlog?" On yes, use the
+   `backlog-capture` skill per chosen finding. Never file anything unasked.
+
+No census dump, no methodology recap, no per-dimension prose — the report is the long form.
+
+Then drop the run state — `rm -rf "$STATE"`, and only ever a path under `/tmp/audit-state/`.
+The report is the durable artifact; state left behind makes the next run look like a resume.
+
+## Edge cases
+
+| Situation | Do |
+|---|---|
+| Not a git work tree (`git: false`) | Everything still runs. `meta.churnTop` is empty, so churn-based sampling falls back to `inventory.biggestFiles` / `meta.entryPoints`; say "no churn data" in *Not covered*. |
+| Empty / near-empty repo | Under 10 files or under 200 total LOC: "too little to audit", give the numbers, write no report unless asked. |
+| User overrode an inapplicable dimension | Run it anyway. Tell the auditor the census found no signals; `No findings.` or "not applicable — verified" is a correct answer, and grades A. |
+| Huge repo on quick tier | Sampling is the design, not a bug. Do not silently widen it — name the uncovered file count in *Not covered* and offer `deep`. |
+| A census section failed (`errors.<section>`) | **Not a skip.** Dispatch that dimension with the `errors` text in place of its excerpt — the templates tell the auditor to fall back to its own reads — and name the failure in *Not covered*. See step 2. |
+| Run interrupted (session died, token limit, connection dropped) | Re-invoke with the **same** tier and dimensions. Step 0 finds `$STATE/manifest.json`, reuses the census and every checkpointed auditor/skeptic reply, and re-dispatches only what is missing. A different tier or dimension set wipes the state and starts fresh. |
+| An auditor returns `No findings.` | That dimension ran and is clean **at this tier**: grade A, with the tier's scope stated in *Not covered*. Distinct from a skipped `—`. |
