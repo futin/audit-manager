@@ -420,6 +420,12 @@ never overwrite a prior report. Create `audits/` if missing. It is the only file
 the audited repo. Write the chosen path to `$STATE/report-path.txt` **before** writing the
 report itself, so an interruption between the two does not shift the suffix on the retry.
 
+**Assembling the report by script splices auditor text — so never as a replacement string.**
+`String.prototype.replace(placeholder, text)` reads `` $` ``, `$'`, `$&` and `$1` inside `text` as
+patterns, and finding lines quote shell metacharacters all the time: on 2026-10-15 one ``($`, …)``
+in a security finding pasted the whole report prefix into the Minor table, twice. Pass a function
+(`.replace(ph, () => text)`), or concatenate. Same for `sed` with untrusted text in the RHS.
+
 Sections in exactly this order, all eight always present; an empty one says `None.`
 rather than disappearing:
 
@@ -467,6 +473,11 @@ Four things, then stop:
    `backlog-capture` skill per chosen finding. Never file anything unasked.
 
 No census dump, no methodology recap, no per-dimension prose — the report is the long form.
+
+**Check the written report before dropping state:** exactly one `# Audit` heading, the eight `##`
+sections once each, and the Minor-table and Still-open row counts equal to what you graded. The
+inputs to rebuild it live only in `$STATE`; delete them first and a corrupt report can only be
+repaired by hand, as the 2026-10-15 backlog-manager run had to.
 
 Then drop the run state — `rm -rf "$STATE"`, and only ever a path under `/tmp/audit-state/`.
 The report is the durable artifact; state left behind makes the next run look like a resume.

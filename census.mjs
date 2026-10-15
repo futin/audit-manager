@@ -1097,9 +1097,11 @@ function main() {
   }
 }
 
-const isMainModule =
-  process.argv[1] !== undefined &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+// import.meta.url is the realpath, argv[1] is whatever was typed — through the ~/.claude/skills symlink the two differ and the census printed nothing.
+function resolvedArgv1() {
+  try { return fs.realpathSync(process.argv[1]); } catch { return path.resolve(process.argv[1]); }
+}
+const isMainModule = process.argv[1] !== undefined && resolvedArgv1() === fileURLToPath(import.meta.url);
 
 if (isMainModule) {
   main();
