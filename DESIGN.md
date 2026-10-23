@@ -163,7 +163,8 @@ header: tier, dimensions run, census topline (files, LOC, languages), prior repo
 ## Critical findings  full entries: claim, evidence, failure scenario, verification note
 ## Important findings same
 ## Minor findings     table only, labeled unverified
-## Still open from last audit   one line each
+## Still open from last audit   table, Status re-checked | not re-checked (carried)
+## Resolved since last audit    table: prior findings no longer reported
 ## Refuted            appendix: finding + refutation
 ## Not covered        what this tier did not look at (files, dirs, dimensions) — honesty section
 ```

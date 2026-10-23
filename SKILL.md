@@ -307,10 +307,18 @@ pass every auditor `none`. Otherwise pick the newest **yourself, never
 `meta.priorAudits[0]`**: that array is sorted as a string, so `…-audit.md` sorts ahead of
 `…-audit-3.md` and index 0 is the day's *first* report, not its latest. Parse each entry's
 `YYYY-MM-DD` and its `-N` suffix (absent = 1); take the highest date, then the highest suffix.
-From that file read **only** the 5-field finding lines: the Minor table's rows, and the header
-line each Critical/Important entry begins with (step 6 mandates that shape). Never the prose.
-Split them by `<dimension>`; each auditor gets its own and nothing else. Keep each line's
-original severity — step 4 needs it to restore a `still-open` confirmation's grade.
+From that file read **only** the finding lines: the Minor table's rows (four columns, no evidence),
+and the 5-field header line each Critical/Important entry begins with (step 6 mandates that shape). Never the prose.
+Also read every row of its *Still open from last audit* table, whatever its Status. A finding that
+was still open last time must stay in the chain, or it drops out of the record after one re-run.
+In a report older than that table, the section is a bullet list: from each bullet, take its
+`file:line`, claim and dimension, plus the severity if the bullet names one, else `Minor`. Skip the
+section's prose.
+
+Split the whole list by `<dimension>`. A dimension that runs this time gives its auditor its own
+findings and nothing else. A dimension that does not run this time (not requested, or skipped in
+step 2) dispatches nothing. Its findings are **carried**, and step 4 handles them. Keep each
+finding's original severity: step 4 needs it to restore a `still-open` confirmation's grade.
 
 ### 3c. Checkpoint every reply
 
@@ -348,6 +356,24 @@ Two findings citing the same file with lines within ±3 are one finding: keep th
 severity and the more concrete evidence, and record both dimensions (`db+bugs`). A `still-open`
 line dedupes the same way and loses to a new `Critical`/`Important` about the same place.
 Restore each surviving `still-open` to the severity it carried in the prior report (step 3b).
+
+### Reconcile with the prior report
+
+Skip this on a first audit. Otherwise, sort every prior finding from step 3b into exactly one of
+these outcomes, taking the **first row that applies**, top to bottom. A prior finding **matches** a line from this run when that line names the same file
+with a line number within ±3 of the prior one, or when the line's evidence ends with
+`(was <file>:<line>)` and that names the prior finding.
+
+| Prior finding | Outcome |
+|---|---|
+| a `still-open` or new line from this run matches it | **still open** (re-checked). Dedupe above already placed it: in the Still-open table, or merged into a new finding that beat it |
+| its dimension did not run this time | **carried**, `not re-checked — dimension not run` |
+| its dimension's auditor returned 15 lines (the cap) | **carried**, `not re-checked — auditor at line cap` |
+| otherwise | **resolved**: its auditor was handed it, re-checked it and dropped it, which the template allows only when the claim no longer holds |
+
+The cap case is not "resolved" because an auditor that ran out of lines may simply have dropped
+the confirmation. A carried finding goes in the Still-open table and is **not graded**: nobody
+looked at it this run.
 
 ### Verify (skeptic pass)
 
@@ -392,7 +418,7 @@ fixed order: `architecture`, `fe-be`, `db`, `tests`, `docs`, `bugs`, `security`.
 ## 5. Grade
 
 Per dimension, on **post-verification** counts — refuted excluded; `census-verified` counted,
-and still-open counted at its restored severity:
+still-open counted at its restored severity, carried (`not re-checked`) excluded:
 
     score = 10·Critical + 3·Important + 1·Minor
     A = 0   ·   B ≤ 2   ·   C ≤ 6   ·   D ≤ 12   ·   F > 12
@@ -426,7 +452,7 @@ patterns, and finding lines quote shell metacharacters all the time: on 2026-10-
 in a security finding pasted the whole report prefix into the Minor table, twice. Pass a function
 (`.replace(ph, () => text)`), or concatenate. Same for `sed` with untrusted text in the RHS.
 
-Sections in exactly this order, all eight always present; an empty one says `None.`
+Sections in exactly this order, all nine always present; an empty one says `None.`
 rather than disappearing:
 
     # Audit — <repo name> — YYYY-MM-DD
@@ -446,7 +472,14 @@ rather than disappearing:
     ## Minor findings
     table only — severity, dimension, `file:line`, claim — every row `unverified`.
     ## Still open from last audit
-    one line each: `file:line`, claim, dimension. `None.` on a first audit.
+    table only — | Severity | Dimension | file:line | Claim | Status | — severity is the
+    restored one, Status is `re-checked` or `not re-checked — <reason>` (step 4's reconcile).
+    A re-checked row cites this run's `file:line` and claim, a carried row the prior report's.
+    Rows in step 4's rank order: severity, then the fixed dimension order.
+    Step 3b re-reads every row, so keep the columns. `None.` on a first audit.
+    ## Resolved since last audit
+    table only — | Severity | Dimension | file:line | Claim | — each prior finding step 4
+    marked resolved, cited as the prior report cited it. `None.` on a first audit.
     ## Refuted
     appendix: the finding, then the skeptic's refutation. Malformed auditor lines go
     here too, verbatim, marked `unparsed`.
@@ -455,6 +488,7 @@ rather than disappearing:
       - each dimension skipped in step 2, with its census reason
       - quick tier: how many of `inventory.fileCount` files were in no sampling list
       - dimensions whose auditor hit its 15-line cap (there may be more there)
+      - how many prior findings were carried `not re-checked`, and why
       - `inventory.skippedForSize` files excluded from content stats
       - "no churn data (not a git work tree)" when the census's `git` is false
       - any section that failed (`errors.<section>`)
@@ -464,8 +498,9 @@ rather than disappearing:
 
 Four things, then stop:
 
-1. **One verdict line** — dimensions run, counts per severity, overall grade. E.g.
-   `7 dimensions · 1 Critical, 4 Important, 9 Minor · overall C`.
+1. **One verdict line** — dimensions run, counts per severity, overall grade, and on a re-run
+   the reconcile counts. E.g. `7 dimensions · 1 Critical, 4 Important, 9 Minor · overall C ·
+   vs last: 3 still open, 5 resolved, 2 not re-checked`.
 2. **The Critical findings inline**, one `file:line — claim` per line. Importants get a count
    only; they are in the report.
 3. **The report path.**
@@ -474,8 +509,10 @@ Four things, then stop:
 
 No census dump, no methodology recap, no per-dimension prose — the report is the long form.
 
-**Check the written report before dropping state:** exactly one `# Audit` heading, the eight `##`
-sections once each, and the Minor-table and Still-open row counts equal to what you graded. The
+**Check the written report before dropping state:** exactly one `# Audit` heading, the nine `##`
+sections once each, and the Minor-table, Still-open and Resolved row counts equal to what step 4
+produced. Every prior finding from step 3b appears exactly once: in Still open, in Resolved, or
+merged into a new finding. The
 inputs to rebuild it live only in `$STATE`; delete them first and a corrupt report can only be
 repaired by hand, as the 2026-10-15 backlog-manager run had to.
 
@@ -492,4 +529,5 @@ The report is the durable artifact; state left behind makes the next run look li
 | Huge repo on quick tier | Sampling is the design, not a bug. Do not silently widen it — name the uncovered file count in *Not covered* and offer `deep`. |
 | A census section failed (`errors.<section>`) | **Not a skip.** Dispatch that dimension with the `errors` text in place of its excerpt — the templates tell the auditor to fall back to its own reads — and name the failure in *Not covered*. See step 2. |
 | Run interrupted (session died, token limit, connection dropped) | Re-invoke with the **same** tier and dimensions. Step 0 finds `$STATE/manifest.json`, reuses the census and every checkpointed auditor/skeptic reply, and re-dispatches only what is missing. A different tier or dimension set wipes the state and starts fresh. |
+| Partial re-run (`/audit security` after a full audit) | Only security's prior findings go to an auditor. Every other dimension's prior findings are carried into Still open as `not re-checked — dimension not run`. They are never dropped and never marked resolved. |
 | An auditor returns `No findings.` | That dimension ran and is clean **at this tier**: grade A, with the tier's scope stated in *Not covered*. Distinct from a skipped `—`. |

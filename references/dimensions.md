@@ -145,7 +145,9 @@ paragraph (empty means this is the first audit, or nothing carried over for
 still matches the claim — do not re-derive or re-justify it from scratch. If
 it still holds, emit it as a normal finding line with `still-open` in the
 severity slot and a brief evidence note (the original evidence, restated in
-a few words, or "unchanged since last report"). If the code has changed
+a few words, or "unchanged since last report"). If you cite a different line than the known
+finding did, end the evidence with `(was <file>:<line>)` so the orchestrator
+can match the two. If the code has changed
 enough that the claim no longer holds, drop it silently — never report a
 fixed finding. Confirming known findings is nearly free, so do it first;
 then spend the rest of your line budget on new findings this pass turns up.
@@ -236,7 +238,9 @@ paragraph (empty means this is the first audit, or nothing carried over for
 matches the claim — do not re-derive or re-justify it from scratch. If it
 still holds, emit it as a normal finding line with `still-open` in the
 severity slot and a brief evidence note (the original evidence, restated in
-a few words, or "unchanged since last report"). If the code has changed
+a few words, or "unchanged since last report"). If you cite a different line than the known
+finding did, end the evidence with `(was <file>:<line>)` so the orchestrator
+can match the two. If the code has changed
 enough that the claim no longer holds, drop it silently — never report a
 fixed finding. Confirming known findings is nearly free, so do it first;
 then spend the rest of your line budget on new findings this pass turns up.
@@ -324,7 +328,9 @@ paragraph (empty means this is the first audit, or nothing carried over for
 matches the claim — do not re-derive or re-justify it from scratch. If it
 still holds, emit it as a normal finding line with `still-open` in the
 severity slot and a brief evidence note (the original evidence, restated in
-a few words, or "unchanged since last report"). If the code has changed
+a few words, or "unchanged since last report"). If you cite a different line than the known
+finding did, end the evidence with `(was <file>:<line>)` so the orchestrator
+can match the two. If the code has changed
 enough that the claim no longer holds, drop it silently — never report a
 fixed finding. Confirming known findings is nearly free, so do it first;
 then spend the rest of your line budget on new findings this pass turns up.
@@ -415,7 +421,9 @@ paragraph (empty means this is the first audit, or nothing carried over for
 matches the claim — do not re-derive or re-justify it from scratch. If it
 still holds, emit it as a normal finding line with `still-open` in the
 severity slot and a brief evidence note (the original evidence, restated in
-a few words, or "unchanged since last report"). If the code has changed
+a few words, or "unchanged since last report"). If you cite a different line than the known
+finding did, end the evidence with `(was <file>:<line>)` so the orchestrator
+can match the two. If the code has changed
 enough that the claim no longer holds, drop it silently — never report a
 fixed finding. Confirming known findings is nearly free, so do it first;
 then spend the rest of your line budget on new findings this pass turns up.
@@ -502,7 +510,9 @@ paragraph (empty means this is the first audit, or nothing carried over for
 matches the claim — do not re-derive or re-justify it from scratch. If it
 still holds, emit it as a normal finding line with `still-open` in the
 severity slot and a brief evidence note (the original evidence, restated in
-a few words, or "unchanged since last report"). If the code has changed
+a few words, or "unchanged since last report"). If you cite a different line than the known
+finding did, end the evidence with `(was <file>:<line>)` so the orchestrator
+can match the two. If the code has changed
 enough that the claim no longer holds, drop it silently — never report a
 fixed finding. Confirming known findings is nearly free, so do it first;
 then spend the rest of your line budget on new findings this pass turns up.
@@ -587,7 +597,9 @@ paragraph (empty means this is the first audit, or nothing carried over for
 matches the claim — do not re-derive or re-justify it from scratch. If it
 still holds, emit it as a normal finding line with `still-open` in the
 severity slot and a brief evidence note (the original evidence, restated in
-a few words, or "unchanged since last report"). If the code has changed
+a few words, or "unchanged since last report"). If you cite a different line than the known
+finding did, end the evidence with `(was <file>:<line>)` so the orchestrator
+can match the two. If the code has changed
 enough that the claim no longer holds, drop it silently — never report a
 fixed finding. Confirming known findings is nearly free, so do it first;
 then spend the rest of your line budget on new findings this pass turns up.
@@ -680,7 +692,9 @@ paragraph (empty means this is the first audit, or nothing carried over for
 still matches the claim — do not re-derive or re-justify it from scratch. If
 it still holds, emit it as a normal finding line with `still-open` in the
 severity slot and a brief evidence note (the original evidence, restated in
-a few words, or "unchanged since last report"). If the code has changed
+a few words, or "unchanged since last report"). If you cite a different line than the known
+finding did, end the evidence with `(was <file>:<line>)` so the orchestrator
+can match the two. If the code has changed
 enough that the claim no longer holds, drop it silently — never report a
 fixed finding. Confirming known findings is nearly free, so do it first;
 then spend the rest of your line budget on new findings this pass turns up.
