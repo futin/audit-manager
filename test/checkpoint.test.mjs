@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { extractReply, findTranscript } from "../checkpoint.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const CHECKPOINT_PATH = path.join(__dirname, "..", "checkpoint.mjs");
+
+const assistant = (...content) => JSON.stringify({ type: "assistant", message: { role: "assistant", content } });
+const user = (text) => JSON.stringify({ type: "user", message: { role: "user", content: text } });
+const text = (t) => ({ type: "text", text: t });
+const handback = (message) => ({ type: "tool_use", name: "SubagentHandback", input: { message } });
+
+function makeHome(agentId, lines) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "audit-checkpoint-"));
+  const dir = path.join(home, ".claude", "projects", "-repo", "session-1", "subagents");
+  fs.mkdirSync(dir, { recursive: true });
+  if (lines) fs.writeFileSync(path.join(dir, `agent-${agentId}.jsonl`), lines.join("\n") + "\n");
+  return home;
+}
+
+function runCli(home, args) {
+  return spawnSync(process.execPath, [CHECKPOINT_PATH, ...args], { encoding: "utf8", env: { ...process.env, HOME: home } });
+}
+
+test("extractReply returns the SubagentHandback message, not the reasoning text before it", () => {
+  const jsonl = [user("go"), assistant(text("checking line 730")), assistant(handback("REFUTED | a.ts:1 | tested"))].join("\n");
+  assert.equal(extractReply(jsonl), "REFUTED | a.ts:1 | tested");
+});
+
+test("extractReply keeps the handback even when text follows it", () => {
+  const jsonl = [assistant(handback("finding line")), assistant(text("done"))].join("\n");
+  assert.equal(extractReply(jsonl), "finding line");
+});
+
+test("extractReply falls back to the last assistant text when there is no handback", () => {
+  const jsonl = [assistant(text("first")), user("tool output"), assistant(text("No findings."))].join("\n");
+  assert.equal(extractReply(jsonl), "No findings.");
+});
+
+test("extractReply returns null for a transcript with no reply and skips malformed lines", () => {
+  assert.equal(extractReply([user("go"), "{not json", assistant({ type: "tool_use", name: "Grep", input: {} })].join("\n")), null);
+});
+
+test("findTranscript finds the agent under any project/session and returns null for an unknown id", () => {
+  const home = makeHome("abc123", [assistant(text("x"))]);
+  const projects = path.join(home, ".claude", "projects");
+  assert.equal(findTranscript("abc123", projects), path.join(projects, "-repo", "session-1", "subagents", "agent-abc123.jsonl"));
+  assert.equal(findTranscript("nope", projects), null);
+});
+
+test("CLI appends the reply verbatim under the header", () => {
+  const home = makeHome("abc123", [assistant(handback("I | x.ts:3 | a\nM | y.ts:9 | b\n\n"))]);
+  const out = path.join(home, "findings-raw.md");
+  fs.writeFileSync(out, "### db\nNo findings.\n");
+  const r = runCli(home, ["abc123", out, "--header", "security"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(fs.readFileSync(out, "utf8"), "### db\nNo findings.\n### security\nI | x.ts:3 | a\nM | y.ts:9 | b\n");
+});
+
+test("CLI exits 1 and writes nothing when the transcript is missing or has no reply", () => {
+  const home = makeHome("empty", [user("go")]);
+  const out = path.join(home, "findings-raw.md");
+  assert.equal(runCli(home, ["missing", out]).status, 1);
+  assert.equal(runCli(home, ["empty", out]).status, 1);
+  assert.equal(fs.existsSync(out), false);
+});

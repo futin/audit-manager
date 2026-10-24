@@ -350,6 +350,13 @@ Verbatim and un-merged: a resume re-parses this file as step 4's input, and a re
 corrupted finding. One `### <dimension>` block per dimension, written once; a sharded dimension
 appends each shard's reply into that one block, in shard order.
 
+**Copy the reply from disk, never re-type it.** The Agent result names the auditor's `agentId`; run
+`node "$CLAUDE_SKILL_DIR/checkpoint.mjs" <agentId> "$STATE/findings-raw.md" --header "<dimension>"`
+(drop `--header` for a dimension's second and later shards). It reads the reply out of the subagent's own transcript and appends it verbatim, so the
+reply enters this context once, as the Agent result, instead of a second time as a heredoc you emit — the 2026-10-24 backlog-manager deep run paid
+for every reply twice, once in context and once as output tokens. Only when it exits non-zero (no transcript, no reply found) fall back to writing
+the block by hand.
+
 ## 4. Merge, verify, rank
 
 ### Parse each finding line
