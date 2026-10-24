@@ -242,6 +242,13 @@ of your own: each template ends with one, and a rival is how a 15-line reply bec
      supply the paths. Deep tier is different: see *Deep tier* below.
    - *known findings* → the raw finding lines for this dimension from step 3b, or the
      literal word `none`.
+6. **Code index line — only when `<repo>/.codegraph/` exists.** Append verbatim: "This repo
+   has a CodeGraph index. Before grep or reading a file to find a symbol, its callers or a
+   call path, run `codegraph explore \"<symbols or question>\" -p <repo>` (Bash) — one call
+   returns the symbols' source plus who calls them. Use grep for literal strings, Read for a
+   line range you already know." Subagents do not inherit the habit from any CLAUDE.md: the
+   2026-10-24 deep runs over four indexed repos made 18 codegraph calls against 878 greps
+   across 59 subagents, none of whose dispatches mentioned it.
 
 ### The conventions brief
 
@@ -299,6 +306,17 @@ lockfiles and binary assets — and treat that enumeration as your file list." N
 still excludes in *Not covered*. Shard a large scope — ~150 paths per agent when you hold
 paths, else a split of the directory set — same dimension and template plus `Shard <k> of <m>`,
 so the template's "treat your shard as complete" rule lands. All shards ride the one batch.
+
+**Size deep shards by source volume, not by directory count.** Measure each census-named
+directory once (`git -C <repo> ls-files -- <dir> | xargs wc -c`, skip set excluded, tests
+excluded for every dimension but `tests`) and pack directories into shards of roughly
+**500 KB of source** each — a soft target, at most 6 shards per dimension, still inside the
+20-agent wave cap. A shard's cost grows with the square of its context, because every tool
+turn replays everything it has read: in the 2026-10-24 deep runs the 15 shards that ran 35+
+tool turns spent 52% of all subagent context (44.5M of 85.7M) and peaked near 200k, so two
+half-size shards cost less than one big one even after the second preamble (~17k) and the
+extra hand-back turn here. The 500 KB figure is a first calibration — check it against the
+next deep run's per-shard tool-turn counts.
 
 ### 3b. Prior report (re-runs only)
 
@@ -388,6 +406,9 @@ this is the step that most often exceeds it — `Explore` again. Prompt:
 > exactly one line and nothing else — `UPHELD | <reason>` or `REFUTED | <reason>`. If the
 > code you read contains a secret value (key, password, token), your reason names its
 > identifier and writes the value as `<REDACTED>` — never the value itself.
+
+Append step 3's code index line to this prompt too when `<repo>/.codegraph/` exists — "follow
+the callers" is the query it answers in one call.
 
 - **UPHELD** → keeps its severity; the reason becomes its *verification note*.
 - **REFUTED** → moves to the *Refuted* appendix with the refutation text, and is
@@ -504,8 +525,12 @@ Four things, then stop:
 2. **The Critical findings inline**, one `file:line — claim` per line. Importants get a count
    only; they are in the report.
 3. **The report path.**
-4. **One offer, once:** "promote any of these to the backlog?" On yes, use the
-   `backlog-capture` skill per chosen finding. Never file anything unasked.
+4. **One offer, once:** "promote these to the backlog?" Its first option is **group and file
+   all** — Importants stand alone, Minors grouped by the area of code or theme they share,
+   every finding in exactly one item, findings an open item already covers added to it rather
+   than duplicated. The other options: pick findings yourself, or file nothing. On a pick, use
+   the `backlog-capture` skill per item. Never file anything unasked. Grouped-file-all leads
+   because all four 2026-10-24 deep runs ended with the user asking for exactly that.
 
 No census dump, no methodology recap, no per-dimension prose — the report is the long form.
 
