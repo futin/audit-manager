@@ -70,3 +70,15 @@ test("CLI exits 1 and writes nothing when the transcript is missing or has no re
   assert.equal(runCli(home, ["empty", out]).status, 1);
   assert.equal(fs.existsSync(out), false);
 });
+
+test("CLI still runs when invoked through a symlinked skills directory", () => {
+  // ~/.claude/skills is a symlink into the claude-global checkout, so argv[1] and import.meta.url name the same file by two different paths. A main
+  // guard comparing them unresolved made the CLI a silent no-op that exited 0 (2026-10-31 backlog-manager audit).
+  const home = makeHome("abc123", [assistant(handback("M | z.ts:1 | c"))]);
+  const link = path.join(home, "skills-link");
+  fs.symlinkSync(path.dirname(CHECKPOINT_PATH), link);
+  const out = path.join(home, "findings-raw.md");
+  const r = spawnSync(process.execPath, [path.join(link, "checkpoint.mjs"), "abc123", out], { encoding: "utf8", env: { ...process.env, HOME: home } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(fs.readFileSync(out, "utf8"), "M | z.ts:1 | c\n");
+});

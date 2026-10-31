@@ -52,7 +52,13 @@ function safeReaddir(dir) {
   try { return fs.readdirSync(dir); } catch { return []; }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+// import.meta.url is the realpath, argv[1] is whatever was typed — through the ~/.claude/skills symlink the two differ, and an unresolved compare made
+// the CLI a silent no-op that exited 0 (2026-10-31 backlog-manager audit). Same guard as census.mjs.
+function resolvedArgv1() {
+  try { return fs.realpathSync(process.argv[1]); } catch { return path.resolve(process.argv[1]); }
+}
+
+if (process.argv[1] && resolvedArgv1() === fileURLToPath(import.meta.url)) {
   const [agentId, out, flag, header] = process.argv.slice(2);
   if (!agentId || !out || (flag && flag !== "--header") || (flag && !header)) {
     console.error('usage: checkpoint.mjs <agentId> <findings-raw.md> [--header "<dimension>"]');
