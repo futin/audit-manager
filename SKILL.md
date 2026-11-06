@@ -320,7 +320,10 @@ next deep run's per-shard tool-turn counts.
 
 ### 3b. Prior report (re-runs only)
 
-`meta.priorAudits` is the candidate list. **Empty means a first audit** — skip this step and
+`meta.priorAudits` is the candidate list. It lists only `<repo>/audits/`, so also run
+`git ls-files "*/audits/*-audit.md"` (and a `find` for untracked ones). A run scoped to one workspace package writes its
+report under that package (`apps/web/audits/`), and a whole-repo re-run that misses it grades as a first audit. Add any such
+report to the candidates and name its scope in the report header. **No candidate at all means a first audit** — skip this step and
 pass every auditor `none`. Otherwise pick the newest **yourself, never
 `meta.priorAudits[0]`**: that array is sorted as a string, so `…-audit.md` sorts ahead of
 `…-audit-3.md` and index 0 is the day's *first* report, not its latest. Parse each entry's
@@ -387,7 +390,10 @@ Restore each surviving `still-open` to the severity it carried in the prior repo
 Skip this on a first audit. Otherwise, sort every prior finding from step 3b into exactly one of
 these outcomes, taking the **first row that applies**, top to bottom. A prior finding **matches** a line from this run when that line names the same file
 with a line number within ±3 of the prior one, or when the line's evidence ends with
-`(was <file>:<line>)` and that names the prior finding.
+`(was <file>:<line>)` and that names the prior finding. A **new** (Critical/Important/Minor) line within ±3 matches only when its claim
+describes the same defect. Two different bugs in neighbouring lines are not one finding, and a positional match alone once
+kept a fixed Loading-state bug "still open" through an unrelated logs bug three lines away (ixray, 2026-11-06). A `still-open` line
+or a `(was …)` reference needs no claim check.
 
 | Prior finding | Outcome |
 |---|---|
