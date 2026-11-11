@@ -187,6 +187,53 @@ test("db.deps includes pg and excludes react", () => {
   assert.ok(!census.db.deps.includes("react"));
 });
 
+test("db.dataFiles finds a gitignored SQLite file with its size and WAL size", () => {
+  const { dir } = makeTmpRepo({
+    git: true,
+    mutate: (d) => {
+      fs.writeFileSync(path.join(d, ".gitignore"), "server/data/\n");
+      fs.mkdirSync(path.join(d, "server", "data"), { recursive: true });
+      fs.writeFileSync(path.join(d, "server", "data", "app.sqlite"), Buffer.alloc(4096));
+      fs.writeFileSync(path.join(d, "server", "data", "app.sqlite-wal"), Buffer.alloc(1000));
+      fs.writeFileSync(path.join(d, "server", "data", "app.sqlite-shm"), Buffer.alloc(32));
+    },
+  });
+  const census = runCensus(dir);
+  assert.deepEqual(census.db.dataFiles, [{ path: "server/data/app.sqlite", bytes: 4096, walBytes: 1000 }]);
+});
+
+test("db.dataFiles skips node_modules, .codegraph and .worktrees, reports walBytes 0 without a sidecar, and is [] when none exist", () => {
+  const { dir: none } = makeTmpRepo();
+  assert.deepEqual(runCensus(none).db.dataFiles, []);
+
+  const { dir } = makeTmpRepo({
+    mutate: (d) => {
+      fs.mkdirSync(path.join(d, "node_modules", "pkg"), { recursive: true });
+      fs.writeFileSync(path.join(d, "node_modules", "pkg", "x.db"), "x");
+      for (const tool of [".codegraph", ".worktrees"]) {
+        fs.mkdirSync(path.join(d, tool), { recursive: true });
+        fs.writeFileSync(path.join(d, tool, "index.db"), "x");
+      }
+      fs.writeFileSync(path.join(d, "local.sqlite3"), "abc");
+    },
+  });
+  assert.deepEqual(runCensus(dir).db.dataFiles, [{ path: "local.sqlite3", bytes: 3, walBytes: 0 }]);
+});
+
+test("db.schemaPaths includes TS/JS schema and migrations modules, not a lookalike name", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (d) => {
+      fs.writeFileSync(path.join(d, "server", "db", "schema.ts"), "export const t = 1\n");
+      fs.writeFileSync(path.join(d, "server", "db", "migrations.ts"), "export const m = 1\n");
+      fs.writeFileSync(path.join(d, "server", "db", "schemaSync.ts"), "export const s = 1\n");
+    },
+  });
+  const { schemaPaths } = runCensus(dir).db;
+  assert.ok(schemaPaths.includes("server/db/schema.ts"));
+  assert.ok(schemaPaths.includes("server/db/migrations.ts"));
+  assert.ok(!schemaPaths.includes("server/db/schemaSync.ts"));
+});
+
 test("db.schemaPaths and db.sqlFiles both include server/db/schema.sql", () => {
   const { dir } = makeTmpRepo();
   const census = runCensus(dir);

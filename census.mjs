@@ -89,7 +89,16 @@ const DB_DEP_TOKENS = [
   "drizzle-orm", "sqlalchemy", "gorm", "diesel", "mongodb", "redis",
 ];
 const DB_MANIFEST_BASENAME_RE = /^(package\.json|requirements.*\.txt|pyproject\.toml|go\.mod|Cargo\.toml)$/;
-const SCHEMA_FILE_BASENAME_RE = /^schema\.(sql|prisma)$/;
+// Schema/migration modules by exact basename; a `migrations/` dir is caught separately below.
+const SCHEMA_FILE_BASENAME_RE = /^(schema\.(sql|prisma|ts|js|mjs)|migrations?\.(sql|ts|js|mjs))$/;
+// Local datastore files. Gitignored on purpose in most repos, so they are found by
+// their own fs walk, never through ctx.files. Size is the only scale signal the
+// census can take with zero deps; the -wal sidecar is reported beside its file.
+const DATA_FILE_RE = /\.(sqlite3?|db)$/i;
+const DATA_FILE_MAX_DEPTH = 6;
+const DATA_FILE_CAP = 20;
+// Tool indexes and nested checkouts hold .db files that say nothing about app data.
+const DATA_DIR_SKIP = new Set([".codegraph", ".worktrees"]);
 const QUERY_HIT_PATTERNS = [/\bSELECT\s.+?\sFROM\s/gi, /\.aggregate\(/g, /\.find\(\{/g];
 
 const TEST_FILE_BASENAME_RE = /\.(test|spec)\.[^.]+$/;
@@ -563,7 +572,44 @@ function buildDb(ctx) {
     schemaPaths: [...schemaPaths].sort(),
     sqlFiles: sqlFiles.sort(),
     queryHits,
+    dataFiles: findDataFiles(ctx.repoPath),
   };
+}
+
+/**
+ * SQLite-style data files anywhere under the repo, gitignored ones included,
+ * largest first: `{path, bytes, walBytes}`. Gives the db and runtime auditors
+ * the data volume to judge query cost at, instead of fixture size.
+ */
+function findDataFiles(repoPath) {
+  const found = [];
+  function walk(dir, depth) {
+    if (depth > DATA_FILE_MAX_DEPTH) return;
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
+      const abs = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!DIR_SKIP.has(entry.name) && !DATA_DIR_SKIP.has(entry.name)) walk(abs, depth + 1);
+      } else if (entry.isFile() && DATA_FILE_RE.test(entry.name)) {
+        let walBytes = 0;
+        try {
+          walBytes = fs.statSync(`${abs}-wal`).size;
+        } catch {
+          // No sidecar: WAL off, or checkpointed and removed.
+        }
+        found.push({ path: toPosix(path.relative(repoPath, abs)), bytes: fs.statSync(abs).size, walBytes });
+      }
+    }
+  }
+  walk(repoPath, 0);
+  found.sort((a, b) => b.bytes - a.bytes || a.path.localeCompare(b.path));
+  return found.slice(0, DATA_FILE_CAP);
 }
 
 /**

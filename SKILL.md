@@ -24,8 +24,8 @@ and cite it. **Stay read-only in the audited repo:** step 6's report is the only
 | "audit this repo", "find weaknesses", "health check the codebase" | quick | recon picks |
 
 Parse: the bare token `deep` anywhere sets the tier (default `quick`); a comma-separated
-list of dimension names is the override set. The seven names are `architecture`,
-`fe-be`, `db`, `tests`, `docs`, `bugs`, `security`. Any other token — ask, don't guess.
+list of dimension names is the override set. The eight names are `architecture`,
+`fe-be`, `db`, `runtime`, `tests`, `docs`, `bugs`, `security`. Any other token — ask, don't guess.
 The target repo is the current working directory unless the user names a path.
 
 ## 0. Run state — resume before you start
@@ -98,7 +98,7 @@ Top level: `repo`, `generatedAt`, `git` (false = not a git work tree), the seven
 |---|---|
 | `inventory` | `fileCount`, `locByLang` (extension → LOC; key `""` = extensionless), `biggestFiles[]` (`path`, `loc`; top 20), `skippedForSize` |
 | `boundary` | `feDirs[]`, `beDirs[]`, `sharedTypeFiles[]`, `crossImports[]` (`from`, `to`; capped at 50), `crossImportCount` |
-| `db` | `deps[]`, `schemaPaths[]`, `sqlFiles[]`, `queryHits[]` (`path`, `count`) |
+| `db` | `deps[]`, `schemaPaths[]`, `sqlFiles[]`, `queryHits[]` (`path`, `count`), `dataFiles[]` (`path`, `bytes`, `walBytes`; SQLite-style files found by their own walk, gitignored ones included, largest first, top 20) |
 | `tests` | `testFileCount`, `sourceFileCount`, `runners[]`, `testDirs[]`, `zeroTestDirs[]` |
 | `docs` | `docs[]` (`path`, `links`, `deadLinks[]`, `staleAgainst[]`) |
 | `security` | `envFiles[]`, `lockfile` (bool), `manifestAgeDays`, `grepHits` (keyed by the literals `eval(`, `child_process`, `exec(`, `dangerouslySetInnerHTML`, `pickle.loads`, `yaml.load(` → `{path, count}[]`) |
@@ -120,13 +120,14 @@ run the pipeline off its answer and stamp the header `census unavailable — fig
 ## 2. Recon — pick the dimensions (in-model, no subagent)
 
 Read the census, then apply this table. `architecture`, `bugs` and `security` always
-run; the other four are signal-gated.
+run; the other five are signal-gated.
 
 | Dimension | Applicable when | When not |
 |---|---|---|
 | `architecture` | always | — |
 | `fe-be` | `boundary.feDirs` **and** `boundary.beDirs` both non-empty | skip |
 | `db` | any of `db.schemaPaths`, `db.sqlFiles`, `db.queryHits` non-empty (`db.deps` alone never counts — below) | skip |
+| `runtime` | `boundary.beDirs` non-empty, **or** `db` is applicable | skip |
 | `tests` | `tests.testFileCount > 0` **or** `tests.testDirs` non-empty (`tests.runners` alone never counts — below) | **no auditor** — file the finding yourself (below) |
 | `docs` | `docs.docs` non-empty | skip |
 | `bugs` | always | — |
@@ -214,7 +215,7 @@ Bash/Grep/Glob for the repo-wide searches and the deep-tier enumeration below. I
 unavailable, use `general-purpose` plus one line: "You are read-only — no edits, no writes."
 
 **Assemble each dispatch into a file, then hand the auditor its path** — do not paste the
-template text into the Agent call. The seven templates run ~90 lines each, so pasting means
+template text into the Agent call. The eight templates run ~90 lines each, so pasting means
 reading ~530 lines of `references/dimensions.md` into your own context just to retype it,
 every run. Instead write `$STATE/dispatch-<dimension>.md` per dimension, splicing the pieces
 below with a short script rather than by hand, and give each Agent one instruction: read that
@@ -226,7 +227,7 @@ of your own: each template ends with one, and a rival is how a 15-line reply bec
 
 1. **Frame** — three lines: the repo's absolute path, `Tier: quick|deep`, `Dimension: <name>`.
 2. **`### Documented conventions — NOT defects`** — see *The conventions brief* below. Write it
-   once, reuse it verbatim in all seven dispatches.
+   once, reuse it verbatim in all eight dispatches.
 3. **`## Severity rubric`** from `references/dimensions.md`, verbatim, once per dispatch.
    It lives only in that one section — do not paraphrase it.
 4. **`## <dimension>`** — that dimension's whole section from
@@ -280,6 +281,15 @@ rather than take your word:
   kept on purpose, a hand-maintained mirror with a stated reason, a documented duplication.
 - **Language/module rules that differ per package.** Import extensions, module resolution,
   naming traps the repo warns about.
+- **Data scale, whenever `db` or `runtime` runs.** One line: the largest real data volume the
+  repo, its docs or the user's memory names (row counts, database size, "production holds X"),
+  with where it is written; else the largest `db.dataFiles` entry, labelled "local copy, real
+  size unknown". Auditors read code, not data, so without this line every query is judged at
+  fixture size and a 40-second production read passes as fine.
+- **Size premises, as premises.** A documented performance or caching trade-off whose reason is a
+  size claim ("cheaper than the cache row", "the table stays small", "fast enough") goes in as
+  "premise to check at the stated data scale", never as a settled convention. An auditor told a
+  choice is deliberate will not re-weigh its premise unless the brief asks it to.
 
 Two boundaries on this. It is a brief, **not a shield**: a convention explains a choice, it
 does not immunise it, so tell the auditor a documented decision can still be reported when the
@@ -292,6 +302,7 @@ auditor to conclude.
 | `architecture` | `inventory.fileCount`, `inventory.locByLang`, `inventory.biggestFiles`, `meta.churnTop`, `meta.entryPoints`, `meta.workspaces` |
 | `fe-be` | all of `boundary` |
 | `db` | all of `db` |
+| `runtime` | `db.deps`, `db.dataFiles`, `db.schemaPaths`, `boundary.beDirs`, `meta.entryPoints`, `meta.churnTop` |
 | `tests` | all of `tests`, plus `meta.churnTop` |
 | `docs` | `docs.docs` |
 | `bugs` | `meta.churnTop`, `meta.entryPoints`, `inventory.fileCount` |
@@ -447,7 +458,7 @@ verdict and is not re-dispatched.
 ### Rank
 
 Critical, then Important, then Minor. Within a severity, order by dimension in this
-fixed order: `architecture`, `fe-be`, `db`, `tests`, `docs`, `bugs`, `security`.
+fixed order: `architecture`, `fe-be`, `db`, `runtime`, `tests`, `docs`, `bugs`, `security`.
 
 ## 5. Grade
 

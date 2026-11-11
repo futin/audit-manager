@@ -93,6 +93,7 @@ Main session runs census, reads the JSON, picks dimensions:
 - `architecture` — always applicable
 - `fe-be` — boundary candidates found on both sides
 - `db` — any db section signal
+- `runtime` — a backend dir, or `db` applicable
 - `tests` — runner config or test files exist (else the *finding* is
   "no test infrastructure", filed under `tests` without an auditor run)
 - `docs` — any README/docs found
@@ -131,10 +132,11 @@ Per-dimension focus + quick-tier sampling:
 |---|---|---|
 | architecture | god files, tangled deps, layering violations, copy-paste clusters, dead code | biggest-20 ∪ churn-20 |
 | fe-be | contract drift (duplicated vs shared types), API shape mismatches, server concerns leaked into client | boundary files from census |
-| db | N+1 patterns, missing indexes (queries vs schema), unbounded queries, schema smells | schema files + query-hit files |
+| db | N+1 patterns, missing indexes (queries vs schema), cost at data scale, unbounded queries, schema smells | schema files + query-hit files |
+| runtime | request-loop blocking, work for gone clients, uncached or over-invalidated hot reads, unbounded disk/memory growth, startup cost, missing timeouts | entry points + bootstrap/route files + DB client + migrations |
 | tests | zero-test source dirs, untested exports in high-churn files, assertion-free tests, mirror-case gaps | churn-20 ∩ zero-test dirs |
 | docs | doc claims vs actual code (commands, paths, API names), dead links | docs older than the code they cite |
-| bugs | real defects with a concrete failure scenario: off-by-one, unhandled rejection, race, resource leak | churn-20 + entry points |
+| bugs | real defects with a concrete failure scenario: off-by-one, unhandled rejection, race, resource leak, uneven persistence, over-broad refresh | churn-20 + entry points |
 | security | injection, authz gaps, secrets, unsafe deserialization, SSRF (OWASP-shaped) | entry points + census grep-hit files |
 
 Deep tier: same prompts, full file lists; an auditor may be split into several
@@ -230,3 +232,19 @@ and spends its budget on new material.
 - No fix application — report only.
 - No CI mode / exit codes.
 - No per-dimension config files.
+
+## Why `runtime`, a data-scale line and a scale-aware rubric (2026-11-11)
+
+A post-mortem on ixray found 8 production issues reported in the 24 h after a deep audit that graded db `C`: an unbounded
+SQLite WAL that filled the Docker disk, two 40 s reads left uncached by a documented "cheaper than a cache row" premise, a
+`json_each` scan over 5.8M rows, a cache fingerprint emptied by unrelated imports, worker-pool jobs outliving their client, a
+whole-table startup backfill, and a report selection lost on reload. Six were missed outright; four neighbouring lines were
+filed as Minor, which the skeptic pass never sees. Causes: no dimension owned runtime behaviour; auditors judged cost at
+fixture size because nothing told them the data scale; the conventions brief exempted a trade-off whose premise had stopped
+holding; and the rubric's Important tier read slowness as "survivable". Fixes: the `runtime` dimension, `db.dataFiles` in
+the census, the brief's data-scale and size-premise lines, the rubric's scale clause, and two `bugs` lenses.
+
+Checked the same day by re-running only the patched `runtime` and `db` templates, at quick tier, against the commit the missed audit
+saw. They caught the backfill, the uncached facets and count, the worker pool that never cancels, and the over-broad fingerprint.
+They graded the WAL Minor, which led to the "end state" clause, and both missed the cold cached `json_each` read, which led to the
+"a cache does not excuse it" clause. Neither clause has been re-run yet. The two `bugs` lenses have not been re-run either.

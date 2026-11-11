@@ -27,15 +27,21 @@ dimension instead.
 
 ## Severity rubric
 
-Shared across all seven dimensions. The orchestrator splices this section
+Shared across all eight dimensions. The orchestrator splices this section
 into every subagent dispatch alongside that dimension's template below.
 
 - **Critical** — an exploitable security flaw, a data-loss/corruption path,
-  or a defect that breaks a primary flow.
+  a defect that breaks a primary flow, or growth on disk or in memory with no
+  bound under normal use that ends with the process crashing or failing to
+  start.
 - **Important** — wrong behavior on realistic input, a systemic
   maintainability hazard (a god file of more than 800 LOC carrying more than
   5 distinct responsibilities, or contract drift across a boundary), or a
-  meaningful test-coverage hole in high-churn code.
+  meaningful test-coverage hole in high-churn code. A primary page or request
+  that takes several seconds or more at the data scale the conventions brief
+  states — a full scan, an unbounded aggregation, an uncached recompute, work
+  that blocks the request loop — is wrong behavior on realistic input, so it
+  is Important.
 - **Minor** — everything else that's real but survivable.
 
 Every finding MUST cite `file:line` and either a concrete failure scenario
@@ -280,6 +286,15 @@ is nothing to audit.
 - Missing indexes — a column driven repeatedly through a `WHERE`, `JOIN`, or
   `ORDER BY` in a file listed in `db.queryHits`, but absent from any index or
   unique constraint in `db.schemaPaths`.
+- Cost at scale — a query on a request path that touches every row of a
+  table that grows with use (an aggregation over the whole table, a
+  `COUNT(*)` on every page change, a JSON column expanded with
+  `json_each`/`unnest` over all rows) with no index or precomputed summary
+  bounding it. Judge it at the conventions brief's data scale, and when you
+  find one instance of a pattern, grep for its siblings and report each. A
+  cache in front of the query does not excuse it: its cold cost is paid again
+  after every invalidation, so report the cold cost and how often the cache
+  is emptied.
 - Unbounded queries — a fetch-all, `SELECT *`, or find-without-limit
   reachable from a request path, with no pagination or row cap, against a
   table that can grow without bound.
@@ -296,7 +311,8 @@ is nothing to audit.
 ### Census fields you receive
 
 `db.deps`, `db.schemaPaths`, `db.sqlFiles`, `db.queryHits` (each entry has a
-`path` and a `count`). `db.deps` names the ORM/driver in play (for example
+`path` and a `count`), `db.dataFiles` (`path`, `bytes`, `walBytes` of local
+data files — often a demo copy; the conventions brief's data-scale line wins). `db.deps` names the ORM/driver in play (for example
 prisma, mongoose, knex, or a raw `pg`/`mysql2` client) — use it to know
 which call shapes to expect before you read `db.queryHits`. If `errors.db`
 is present instead of these fields, that section failed to build this run —
@@ -563,6 +579,14 @@ every line you emit.
 - Silent failure or wrong fallback — an error caught and swallowed, or a
   default silently substituted, in a way that produces a plausible-looking
   but wrong result instead of surfacing the problem.
+- Uneven persistence — a user's selection (scope, filter, tab, picked item)
+  held only in component memory while a sibling selection in the same
+  component or store is persisted to the URL or storage, so a reload keeps
+  one and silently resets the other.
+- Refresh broader than the change — a mutation handler that reloads or
+  invalidates a view the mutation could not have changed (deleting an item
+  that is not on screen reloads what is on screen), turning a cheap action
+  into a full recompute.
 
 ### Census fields you receive
 
@@ -594,6 +618,104 @@ for context.*
 Known findings from the previous report, if any, are inserted below this
 paragraph (empty means this is the first audit, or nothing carried over for
 `bugs`). For each one, re-check only whether the cited `file:line` still
+matches the claim — do not re-derive or re-justify it from scratch. If it
+still holds, emit it as a normal finding line with `still-open` in the
+severity slot and a brief evidence note (the original evidence, restated in
+a few words, or "unchanged since last report"). If you cite a different line than the known
+finding did, end the evidence with `(was <file>:<line>)` so the orchestrator
+can match the two. If the code has changed
+enough that the claim no longer holds, drop it silently — never report a
+fixed finding. Confirming known findings is nearly free, so do it first;
+then spend the rest of your line budget on new findings this pass turns up.
+
+*The orchestrator inserts this dimension's known findings (or "none") below
+this paragraph.*
+
+### Output contract
+
+Reply with ONLY finding lines, one per line, each in exactly this format:
+
+`<severity> | <dimension> | <file>:<line> | <claim> | <evidence>`
+
+At most 15 lines total, across new findings and still-open confirmations
+combined. No recap, no summary section, no preamble, no closing remarks, no
+restated context — the lines themselves are the entire reply. `<severity>`
+is one of `Critical`, `Important`, `Minor`, or `still-open`. If you have
+nothing to report at all — no still-open confirmations, no new findings —
+reply with the single line `No findings.` and nothing else.
+
+## runtime
+
+### Role
+
+You are the runtime auditor in a read-only, whole-repo weakness audit. You
+are looking at how the running system behaves over time and under load: what
+blocks the server, what piles up, what grows without bound, and what happens
+at startup. You make no edits; you only read and report. Use the literal tag
+`runtime` in the `<dimension>` field of every line you emit. Every finding
+names the request, job or process it hits and the data size at which it
+starts to hurt, taken from the conventions brief's data-scale line when it
+has one, else from `db.dataFiles`.
+
+### What to look for
+
+- Blocking the request loop — a heavy synchronous call (a sync DB driver
+  query over a whole table, a large parse, compression) on a request path of
+  a single-threaded server, so one slow request stalls every other request.
+- Work nobody waits for — a queue, worker pool or job runner that keeps a
+  slot, or keeps running, for a request whose client disconnected or
+  navigated away: no abort signal travels from the request into the job.
+- Hot reads with no cache, or a cache emptied too often — a read on a
+  page-load path whose cost grows with total stored data and is recomputed on
+  every request, or a cache key/fingerprint that changes on inputs the read
+  does not depend on, so an unrelated write throws the result away.
+- Unbounded growth on disk or in memory — a journal or WAL with no size limit
+  or checkpoint, logs with no rotation, a cache with no cap or eviction, temp
+  files never removed, an in-memory map keyed by request data. Follow the
+  growth to its end state — what fails when the disk or memory is full (a
+  write error, a crash, a server that will not start) — and rate it by that
+  end state, never by how large it is today.
+- Startup cost that scales with data — a migration or backfill that runs
+  before the server listens and reads a whole table into memory, writes it in
+  one transaction, or logs nothing, so a large install looks dead for minutes
+  or runs out of memory.
+- Missing timeouts and limits — DB queries, outbound calls or child processes
+  with no timeout; request bodies with no size cap.
+
+### Census fields you receive
+
+`db.deps`, `db.dataFiles` (`path`, `bytes`, `walBytes`; largest first),
+`db.schemaPaths`, `boundary.beDirs`, `meta.entryPoints`, `meta.churnTop`.
+`db.dataFiles` measures the local copy, which is often a demo database; when
+the conventions brief states a larger data scale, judge cost at that scale.
+A non-zero `walBytes` far above its file's `bytes` is itself evidence of
+unbounded journal growth. If `errors.db` or `errors.meta` is present instead
+of these fields, that section failed to build this run — work from your own
+reads instead of assuming there's nothing there.
+
+*The orchestrator inserts the actual JSON excerpt for these fields below this
+paragraph.*
+
+### Sampling
+
+*The orchestrator tells you which tier is active this run and inserts the
+resolved file list for that tier below. The other tier's rule is shown here
+for context.*
+
+- Quick tier (default): read `meta.entryPoints`, the server's bootstrap and
+  route-registration files, the DB client/connection file, every path under
+  `db.schemaPaths`, and any worker, queue or cache module the entry points
+  import.
+- Deep tier: every source file under `boundary.beDirs` plus the files above,
+  then grep the repo for `pragma`, `Worker`, `setInterval`, `spawn`, `cache`
+  and `queue` and read what that surfaces. If sharded across multiple
+  dispatches, treat your shard as complete for this pass.
+
+### Known findings
+
+Known findings from the previous report, if any, are inserted below this
+paragraph (empty means this is the first audit, or nothing carried over for
+`runtime`). For each one, re-check only whether the cited `file:line` still
 matches the claim — do not re-derive or re-justify it from scratch. If it
 still holds, emit it as a normal finding line with `still-open` in the
 severity slot and a brief evidence note (the original evidence, restated in
