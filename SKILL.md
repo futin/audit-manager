@@ -1,6 +1,7 @@
 ---
 name: audit
-description: Whole-repo weakness audit — point at any repo and get one severity-ranked report of its systemic weaknesses (architecture, FE/BE seams, DB inefficiency, test gaps, docs drift, bugs, security), every finding backed by file:line evidence and every dimension graded A–F. Use when the user says "/audit", "/audit deep", "/audit security,tests" (or any comma-separated dimension list), "audit this repo", "find weaknesses", "health check the codebase", "what's structurally wrong here", or wants a whole-system review rather than a review of one change. Not for reviewing a diff, a branch, or a PR — that is /code-review and /security-review.
+description: >-
+  Whole-repo weakness audit: one severity-ranked report (architecture, FE/BE seams, DB, tests, docs drift, bugs, security), file:line evidence, each dimension graded A–F. Use for /audit [deep|<dims>], "audit this repo", "find weaknesses", "health check the codebase". Not for a diff, branch or PR — that is /code-review.
 ---
 
 # /audit — whole-repo weakness audit
