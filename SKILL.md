@@ -216,7 +216,7 @@ bites hardest at step 4, where one skeptic per Critical/Important finding routin
 a 2026-09-06 deep run sent 26, had 5 refused, and hand-queued them across three later turns.
 
 **Under `serial`** (the token in the invocation): one Agent call per message — wait for its result and checkpoint it (3c for an auditor, the verdict
-line for a skeptic) before sending the next. Order: manifest `dimensions` in order, a sharded dimension's shards in `k` order; at step 4, skeptics in
+line for a skeptic) before sending the next. Order: dimensions as `manifest.json` lists them, a sharded dimension's shards in `k` order; at step 4, skeptics in
 post-dedupe finding order. For a weak plan: a usage limit then costs at most the one agent in flight, not a whole wave.
 
 **Stop on a usage limit (both modes, steps 3 and 4).** An Agent result that fails on a usage, rate or session limit — a brief rate limit included —
