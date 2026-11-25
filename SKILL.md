@@ -219,8 +219,9 @@ a 2026-09-06 deep run sent 26, had 5 refused, and hand-queued them across three 
 line for a skeptic) before sending the next. Order: dimensions as `manifest.json` lists them, a sharded dimension's shards in `k` order; at step 4, skeptics in
 post-dedupe finding order. For a weak plan: a usage limit then costs at most the one agent in flight, not a whole wave.
 
-**Stop on a usage limit (both modes, steps 3 and 4).** An Agent result that fails on a usage, rate or session limit — a brief rate limit included —
-ends dispatch: no retry, no next wave, no next serial agent. In this order:
+**Stop on a usage limit (both modes, steps 3 and 4).** An Agent call that errors on a usage, rate or session limit, or whose returned text is such a
+limit notice ("You've hit your … limit · resets …") instead of finding lines or a verdict — a brief rate limit included — ends dispatch: no retry,
+no next wave, no next serial agent. In this order:
 1. Checkpoint every reply that did succeed (in parallel mode, the rest of that wave).
 2. Write nothing for the limit-failed agent — no `checkpoint.mjs`, no hand-written block, no verdict line; any of them reads as done on resume.
 3. End the run: no step 4 after a step-3 stop, no merge, grade, report or `report-path.txt`, and keep `$STATE` — never `rm -rf` it.
@@ -390,7 +391,7 @@ writes one `### <dimension> · shard <k>/<m>` block per shard instead, so a resu
 (a shard: `--header "<dimension> · shard <k>/<m>"`). It reads the reply out of the subagent's own transcript and appends it verbatim, so the
 reply enters this context once, as the Agent result, instead of a second time as a heredoc you emit — the 2026-10-24 backlog-manager deep run paid
 for every reply twice, once in context and once as output tokens. Only when it exits non-zero (no transcript, no reply found) fall back to writing
-the block by hand — never for an agent that failed on a usage limit (step 3's stop rule).
+the block by hand — never for an agent that failed on a usage limit (step 3's stop rule); a transcript ending on a limit notice exits non-zero.
 
 ## 4. Merge, verify, rank
 

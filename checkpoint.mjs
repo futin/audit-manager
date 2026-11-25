@@ -37,6 +37,9 @@ export function extractReply(jsonl) {
     let rec;
     try { rec = JSON.parse(line); } catch { continue; }
     if (rec.type !== "assistant") continue;
+    // A usage-limit notice ("You've hit your session limit · resets …") is an assistant text record flagged isApiErrorMessage. It is not a reply,
+    // and text before it is unfinished work, so the agent has no reply unless a real one follows.
+    if (rec.isApiErrorMessage) { lastText = null; continue; }
     const content = Array.isArray(rec.message?.content) ? rec.message.content : [];
     const texts = [];
     for (const c of content) {

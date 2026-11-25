@@ -43,6 +43,14 @@ test("extractReply falls back to the last assistant text when there is no handba
   assert.equal(extractReply(jsonl), "No findings.");
 });
 
+test("extractReply returns null when the agent ended on a usage-limit notice, and the mirror: a later real reply still counts", () => {
+  const limit = JSON.stringify({ type: "assistant", isApiErrorMessage: true,
+    message: { role: "assistant", content: [text("You've hit your session limit · resets 5:30pm (Europe/Berlin)")] } });
+  assert.equal(extractReply([assistant(text("reading db/")), limit].join("\n")), null);
+  assert.equal(extractReply([limit].join("\n")), null);
+  assert.equal(extractReply([limit, assistant(text("I | db | q.sql:4 | c | e"))].join("\n")), "I | db | q.sql:4 | c | e");
+});
+
 test("extractReply returns null for a transcript with no reply and skips malformed lines", () => {
   assert.equal(extractReply([user("go"), "{not json", assistant({ type: "tool_use", name: "Grep", input: {} })].join("\n")), null);
 });
