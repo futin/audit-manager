@@ -193,8 +193,8 @@ block per shard, so a resume re-dispatches only the missing shards instead of re
 Outside the audited repo, deliberately: the read-only rule stands, and it must not be the
 session scratchpad, which dies with the session this exists to survive. Resume is per-agent —
 only dimensions (or shards) with no block and findings with no verdict are re-dispatched. A usage-limit failure ends the run with this state kept and
-nothing written for the failed agent, so the same invocation — with or without `serial`, which is not part of the identity — resumes after the reset. The manifest
-gates it: a re-invocation with a different tier or dimension set wipes the state rather than
+nothing written for the failed agent, so the same invocation — with or without `serial`, which is not part of the identity — resumes after the reset.
+The manifest gates it: a re-invocation with a different tier or dimension set wipes the state rather than
 mixing scopes. Step 7 deletes the directory once the report is written, so the next run does
 not read a finished run as an interrupted one.
 
