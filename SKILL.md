@@ -23,9 +23,10 @@ and cite it. **Stay read-only in the audited repo:** step 6's report is the only
 | `/audit deep` | deep | recon picks |
 | `/audit security,tests` · `/audit deep db,architecture` | quick / deep | only those named |
 | "audit this repo", "find weaknesses", "health check the codebase" | quick | recon picks |
+| `/audit serial` · `/audit deep serial security` | as above | as above, dispatched one agent at a time |
 
-Parse: the bare token `deep` anywhere sets the tier (default `quick`); a comma-separated
-list of dimension names is the override set. The eight names are `architecture`,
+Parse: the bare token `deep` anywhere sets the tier (default `quick`); the bare token `serial` anywhere turns on one-at-a-time
+dispatch (step 3); a comma-separated list of dimension names is the override set. The eight names are `architecture`,
 `fe-be`, `db`, `runtime`, `tests`, `docs`, `bugs`, `security`. Any other token — ask, don't guess.
 The target repo is the current working directory unless the user names a path.
 
@@ -199,10 +200,10 @@ never per dimension.
 **Too little to audit** — `inventory.fileCount` under 10, or `inventory.locByLang` summing
 under 200 LOC: say so, give both numbers, stop. No fan-out and no report unless asked.
 
-## 3. Fan-out — one auditor per dimension, one parallel batch
+## 3. Fan-out — one auditor per dimension, one parallel batch (not under `serial`)
 
 Dispatch every applicable dimension in a **single message** carrying one Agent call
-each. They are independent; running them in sequence wastes the whole design.
+each. They are independent; running them in sequence wastes the whole design — except under `serial`, below.
 
 **Batch in waves of at most 20.** The harness enforces a hard concurrent-subagent cap — 20
 unless `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` says otherwise — and every call past it is
@@ -210,6 +211,10 @@ refused outright ("Do not retry"), not queued. Count the Agent calls before send
 the total exceeds the cap, send a full wave and then send the remainder as slots free. This
 bites hardest at step 4, where one skeptic per Critical/Important finding routinely clears 20:
 a 2026-09-06 deep run sent 26, had 5 refused, and hand-queued them across three later turns.
+
+**Under `serial`** (the token in the invocation): one Agent call per message — wait for its result and checkpoint it (3c for an auditor, the verdict
+line for a skeptic) before sending the next. Order: manifest `dimensions` in order, a sharded dimension's shards in `k` order; at step 4, skeptics in
+post-dedupe finding order. For a weak plan: a usage limit then costs at most the one agent in flight, not a whole wave.
 
 **Agent type: `Explore`** — read-only by construction (no Edit/Write), and still carrying
 Bash/Grep/Glob for the repo-wide searches and the deep-tier enumeration below. If `Explore` is
@@ -317,7 +322,7 @@ paths, plus this line: "Enumerate these yourself with Glob, skipping the census'
 lockfiles and binary assets — and treat that enumeration as your file list." Name whatever it
 still excludes in *Not covered*. Shard a large scope — ~150 paths per agent when you hold
 paths, else a split of the directory set — same dimension and template plus `Shard <k> of <m>`,
-so the template's "treat your shard as complete" rule lands. All shards ride the one batch.
+so the template's "treat your shard as complete" rule lands. All shards ride the one batch (under `serial`, one at a time).
 
 **Size deep shards by source volume, not by directory count.** Measure each census-named
 directory once (`git -C <repo> ls-files -- <dir> | xargs wc -c`, skip set excluded, tests
@@ -422,7 +427,7 @@ looked at it this run.
 
 Every **Critical** and **Important** finding, post-dedupe, gets one skeptic subagent.
 Dispatch them **all in one parallel batch** — in waves of at most 20, per the cap in step 3;
-this is the step that most often exceeds it — `Explore` again. Prompt:
+this is the step that most often exceeds it — `Explore` again. Under `serial`, one at a time, in post-dedupe finding order (step 3). Prompt:
 
 > Re-read the code around `<file>:<line>` in `<repo>`. A prior auditor claims: "<claim>". Its
 > stated evidence: "<evidence>". Your job is to **refute** this, not to confirm it — read the
@@ -502,7 +507,7 @@ Sections in exactly this order, all nine always present; an empty one says `None
 rather than disappearing:
 
     # Audit — <repo name> — YYYY-MM-DD
-    header: tier · dimensions run · dimensions skipped · census topline (files, LOC,
+    header: tier (plus `serial` when this invocation used it) · dimensions run · dimensions skipped · census topline (files, LOC,
     top languages) · prior report link or "first audit" · the
     "census unavailable — figures approximated" stamp when step 1 fell back
     ## Report card
