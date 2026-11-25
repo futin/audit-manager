@@ -109,8 +109,8 @@ Monorepo marker present → one AskUserQuestion: audit which package, or all.
 ## Auditor fan-out
 
 One read-only subagent per dimension (`Explore` type; `general-purpose` where the
-dimension needs Bash greps). All dispatched in a single parallel batch. Each
-dispatch contains:
+dimension needs Bash greps). All dispatched in a single parallel batch — or one at a time under `serial`, for a weak plan whose usage limit would
+kill a whole wave in minutes. Each dispatch contains:
 
 1. The census excerpt for its dimension (not the whole census).
 2. Tier + its sampling list (quick) or full file list (deep).
@@ -150,7 +150,7 @@ in SKILL.md, ~150 files per agent).
 2. **Verify** — every Critical and Important finding gets one skeptic subagent:
    "re-read the code around <file:line>; try to refute the claim; default to
    refuted when uncertain." Refuted findings drop to the report's appendix with
-   the refutation text. Skeptics are batched in parallel.
+   the refutation text. Skeptics are batched in parallel (one at a time under `serial`).
 3. **Rank** — Critical first, then Important, then Minor (Minors labeled
    `unverified`), ties ordered by dimension table order.
 4. **Grade** — per-dimension letter grade (A–F) from a fixed formula in
@@ -187,11 +187,13 @@ census and the written report. So every pre-report artifact is checkpointed to
 `/tmp/audit-state/<abs-repo-path with / as ->/`: `manifest.json` (repo, tier, dimensions,
 date), `census.json`, the dispatch files, `findings-raw.md` (one verbatim `### <dimension>`
 block per auditor reply), `findings-verified.md` (one `file:line | UPHELD|REFUTED | reason`
-per skeptic), and `report-path.txt`.
+per skeptic), and `report-path.txt`. A sharded dimension saves one dispatch file per shard and checkpoints one `### <dimension> · shard <k>/<m>`
+block per shard, so a resume re-dispatches only the missing shards instead of reading one partial block as a finished dimension.
 
 Outside the audited repo, deliberately: the read-only rule stands, and it must not be the
 session scratchpad, which dies with the session this exists to survive. Resume is per-agent —
-only dimensions with no block and findings with no verdict are re-dispatched. The manifest
+only dimensions (or shards) with no block and findings with no verdict are re-dispatched. A usage-limit failure ends the run with this state kept and
+nothing written for the failed agent, so the same invocation — with or without `serial`, which is not part of the identity — resumes after the reset. The manifest
 gates it: a re-invocation with a different tier or dimension set wipes the state rather than
 mixing scopes. Step 7 deletes the directory once the report is written, so the next run does
 not read a finished run as an interrupted one.
