@@ -219,6 +219,16 @@ a 2026-09-06 deep run sent 26, had 5 refused, and hand-queued them across three 
 line for a skeptic) before sending the next. Order: manifest `dimensions` in order, a sharded dimension's shards in `k` order; at step 4, skeptics in
 post-dedupe finding order. For a weak plan: a usage limit then costs at most the one agent in flight, not a whole wave.
 
+**Stop on a usage limit (both modes, steps 3 and 4).** An Agent result that fails on a usage, rate or session limit — a brief rate limit included —
+ends dispatch: no retry, no next wave, no next serial agent. In this order:
+1. Checkpoint every reply that did succeed (in parallel mode, the rest of that wave).
+2. Write nothing for the limit-failed agent — no `checkpoint.mjs`, no hand-written block, no verdict line; any of them reads as done on resume.
+3. End the run: no step 4 after a step-3 stop, no merge, grade, report or `report-path.txt`, and keep `$STATE` — never `rm -rf` it.
+4. Tell the user in one line what finished, what is left, and to re-run `/audit <same arguments>` after the limit resets — adding `serial` if this
+   run was not already serial. Best-effort: the limit may cut off this turn too; the edge-case "Run interrupted" row covers that.
+
+The concurrent-subagent cap refusal above is not a limit stop: send the remainder as slots free.
+
 **Agent type: `Explore`** — read-only by construction (no Edit/Write), and still carrying
 Bash/Grep/Glob for the repo-wide searches and the deep-tier enumeration below. If `Explore` is
 unavailable, use `general-purpose` plus one line: "You are read-only — no edits, no writes."
@@ -380,7 +390,7 @@ writes one `### <dimension> · shard <k>/<m>` block per shard instead, so a resu
 (a shard: `--header "<dimension> · shard <k>/<m>"`). It reads the reply out of the subagent's own transcript and appends it verbatim, so the
 reply enters this context once, as the Agent result, instead of a second time as a heredoc you emit — the 2026-10-24 backlog-manager deep run paid
 for every reply twice, once in context and once as output tokens. Only when it exits non-zero (no transcript, no reply found) fall back to writing
-the block by hand.
+the block by hand — never for an agent that failed on a usage limit (step 3's stop rule).
 
 ## 4. Merge, verify, rank
 
@@ -432,7 +442,8 @@ looked at it this run.
 
 Every **Critical** and **Important** finding, post-dedupe, gets one skeptic subagent.
 Dispatch them **all in one parallel batch** — in waves of at most 20, per the cap in step 3;
-this is the step that most often exceeds it — `Explore` again. Under `serial`, one at a time, in post-dedupe finding order (step 3). Prompt:
+this is the step that most often exceeds it — `Explore` again. Under `serial`, one at a time, in post-dedupe finding order; a usage limit stops
+the pass per step 3's stop rule. Prompt:
 
 > Re-read the code around `<file>:<line>` in `<repo>`. A prior auditor claims: "<claim>". Its
 > stated evidence: "<evidence>". Your job is to **refute** this, not to confirm it — read the
@@ -463,8 +474,8 @@ the callers" is the query it answers in one call.
     <file>:<line> | UPHELD|REFUTED | <reason>
 
 Findings that get no skeptic — Minor, `census-verified`, `still-open` — get no line; there is
-nothing to re-run for them. On a resume, any finding already listed here keeps its recorded
-verdict and is not re-dispatched.
+nothing to re-run for them. A skeptic that failed on a usage limit gets no line either (step 3's stop rule). On a resume, any finding already
+listed here keeps its recorded verdict and is not re-dispatched.
 
 ### Rank
 
@@ -588,6 +599,6 @@ The report is the durable artifact; state left behind makes the next run look li
 | User overrode an inapplicable dimension | Run it anyway. Tell the auditor the census found no signals; `No findings.` or "not applicable — verified" is a correct answer, and grades A. |
 | Huge repo on quick tier | Sampling is the design, not a bug. Do not silently widen it — name the uncovered file count in *Not covered* and offer `deep`. |
 | A census section failed (`errors.<section>`) | **Not a skip.** Dispatch that dimension with the `errors` text in place of its excerpt — the templates tell the auditor to fall back to its own reads — and name the failure in *Not covered*. See step 2. |
-| Run interrupted (session died, token limit, connection dropped) | Re-invoke with the **same** tier and dimensions. Step 0 finds `$STATE/manifest.json`, reuses the census and every checkpointed auditor/skeptic reply, and re-dispatches only what is missing. A different tier or dimension set wipes the state and starts fresh. |
+| Run interrupted (session died, token or usage limit, connection dropped) | Re-invoke with the **same** tier and dimensions. Step 0 finds `$STATE/manifest.json`, reuses the census and every checkpointed auditor/skeptic reply, and re-dispatches only what is missing. A different tier or dimension set wipes the state and starts fresh. `serial` is not part of that identity: add it to finish a run under a tight usage limit, one agent at a time. |
 | Partial re-run (`/audit security` after a full audit) | Only security's prior findings go to an auditor. Every other dimension's prior findings are carried into Still open as `not re-checked — dimension not run`. They are never dropped and never marked resolved. |
 | An auditor returns `No findings.` | That dimension ran and is clean **at this tier**: grade A, with the tier's scope stated in *Not covered*. Distinct from a skipped `—`. |
