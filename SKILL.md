@@ -41,7 +41,7 @@ use `$STATE` everywhere below:
     STATE="/tmp/audit-state/$(printf '%s' "<abs-path-the-user-named>" | tr '/' '-' | sed 's/^-*//')"
     mkdir -p "$STATE"
 
-It holds `manifest.json`, `census.json`, `dispatch-<dim>.md`, `findings-raw.md`,
+It holds `manifest.json`, `census.json`, `dispatch-<dim>.md` (or `dispatch-<dim>-<k>of<m>.md` per shard), `findings-raw.md`,
 `findings-verified.md`, `report-path.txt`. Outside the audited repo on purpose — step 6's
 report stays the only file you write there. Not the session scratchpad either: that path is
 session-scoped, and the session dying is the case this exists for.
@@ -63,7 +63,7 @@ The two paths differ only on a monorepo, where step 2 asks which package and re-
 Match on `invokedAt` — that is what the user typed both times — then take `repo` from the
 manifest and **do not re-ask the monorepo question**; it was already answered.
 
-`dimensions` = every dimension that will own a `### <dimension>` block in `findings-raw.md`:
+`dimensions` = every dimension that will own a `### <dimension>` block (or its shard blocks) in `findings-raw.md`:
 the auditor-dispatched set, plus a dimension you filed from the census yourself (step 2's
 no-test-infrastructure case). Skipped dimensions are not in it.
 
@@ -72,7 +72,10 @@ no-test-infrastructure case). Skipped dimensions are not in it.
 - `census.json` present and parses → skip step 1.
 - `findings-raw.md` present → only the manifest dimensions with **no** `### <dimension>` block
   in it still need running: dispatch the auditor, or re-file the census-derived finding. Each
-  block already there is that reply, verbatim; reuse it as-is.
+  block already there is that reply, verbatim; reuse it as-is. Match the header line exactly — `### db · shard 1/3` is not `### db`.
+- Sharded dimensions (step 3), whether or not `findings-raw.md` exists yet: `m` comes from the `dispatch-<dim>-<k>of<m>.md` filenames. All `m` files
+  present → reuse them, never re-plan; the dimension is done only when all `m` `### <dim> · shard <k>/<m>` blocks exist, and only the missing `k`
+  are re-dispatched, from their saved files. Fewer than `m` files and no shard block (died while writing them) → delete them and re-plan the dimension.
 - `findings-verified.md` present → step 4 dispatches a skeptic **only** for post-dedupe
   Critical/Important findings whose `file:line` has no verdict line in it.
 - `report-path.txt` present → that run reached step 6. If the report at that path exists the
@@ -223,7 +226,7 @@ unavailable, use `general-purpose` plus one line: "You are read-only — no edit
 **Assemble each dispatch into a file, then hand the auditor its path** — do not paste the
 template text into the Agent call. The eight templates run ~90 lines each, so pasting means
 reading ~530 lines of `references/dimensions.md` into your own context just to retype it,
-every run. Instead write `$STATE/dispatch-<dimension>.md` per dimension, splicing the pieces
+every run. Instead write `$STATE/dispatch-<dimension>.md` per dimension (per shard when sharded, below), splicing the pieces
 below with a short script rather than by hand, and give each Agent one instruction: read that
 file in full, follow it exactly, obey its output contract, dispatch nothing, write nothing. The
 auditor receives byte-identical text either way — this only keeps it out of your context.
@@ -323,6 +326,8 @@ lockfiles and binary assets — and treat that enumeration as your file list." N
 still excludes in *Not covered*. Shard a large scope — ~150 paths per agent when you hold
 paths, else a split of the directory set — same dimension and template plus `Shard <k> of <m>`,
 so the template's "treat your shard as complete" rule lands. All shards ride the one batch (under `serial`, one at a time).
+Each shard gets its own `$STATE/dispatch-<dimension>-<k>of<m>.md` (no plain `dispatch-<dimension>.md`), and all `m` are written before any shard
+of that dimension is dispatched, in either mode — the saved files are the shard plan a resume reuses.
 
 **Size deep shards by source volume, not by directory count.** Measure each census-named
 directory once (`git -C <repo> ls-files -- <dir> | xargs wc -c`, skip set excluded, tests
@@ -368,11 +373,11 @@ with it:
 
 Verbatim and un-merged: a resume re-parses this file as step 4's input, and a reflowed line is a
 corrupted finding. One `### <dimension>` block per dimension, written once; a sharded dimension
-appends each shard's reply into that one block, in shard order.
+writes one `### <dimension> · shard <k>/<m>` block per shard instead, so a resume can tell which shards are done.
 
 **Copy the reply from disk, never re-type it.** The Agent result names the auditor's `agentId`; run
 `node "$CLAUDE_SKILL_DIR/checkpoint.mjs" <agentId> "$STATE/findings-raw.md" --header "<dimension>"`
-(drop `--header` for a dimension's second and later shards). It reads the reply out of the subagent's own transcript and appends it verbatim, so the
+(a shard: `--header "<dimension> · shard <k>/<m>"`). It reads the reply out of the subagent's own transcript and appends it verbatim, so the
 reply enters this context once, as the Agent result, instead of a second time as a heredoc you emit — the 2026-10-24 backlog-manager deep run paid
 for every reply twice, once in context and once as output tokens. Only when it exits non-zero (no transcript, no reply found) fall back to writing
 the block by hand.

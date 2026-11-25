@@ -63,6 +63,15 @@ test("CLI appends the reply verbatim under the header", () => {
   assert.equal(fs.readFileSync(out, "utf8"), "### db\nNo findings.\n### security\nI | x.ts:3 | a\nM | y.ts:9 | b\n");
 });
 
+test("CLI writes a shard header verbatim", () => {
+  const home = makeHome("shard2", [assistant(handback("C | db | q.sql:4 | c | e"))]);
+  const out = path.join(home, "findings-raw.md");
+  fs.writeFileSync(out, "### db · shard 1/3\nNo findings.\n");
+  const r = runCli(home, ["shard2", out, "--header", "db · shard 2/3"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(fs.readFileSync(out, "utf8"), "### db · shard 1/3\nNo findings.\n### db · shard 2/3\nC | db | q.sql:4 | c | e\n");
+});
+
 test("CLI exits 1 and writes nothing when the transcript is missing or has no reply", () => {
   const home = makeHome("empty", [user("go")]);
   const out = path.join(home, "findings-raw.md");
