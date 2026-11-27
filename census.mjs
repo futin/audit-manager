@@ -18,6 +18,7 @@
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -1210,6 +1211,52 @@ function runKnip(bin, source, ctx, workspace) {
   return runDeadCodeTool("knip", bin, source, args, workspace.root, (stdout) => parseKnip(stdout, workspace.flag));
 }
 
+const JS_TS_EXTENSIONS = new Set([".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts"]);
+const JSCPD_TEST_GLOBS = ["**/*.test.*", "**/*.spec.*", "**/test/**", "**/tests/**", "**/__tests__/**"];
+
+/** Maps jscpd 4.x JSON (`{statistics: {total: {percentage}}, duplicates: [{lines, firstFile, secondFile}]}`) onto the deadCode fields. */
+function parseJscpd(json) {
+  const isSpan = (file) => file && typeof file.name === "string" && typeof file.start === "number" && typeof file.end === "number";
+  if (!json || !json.statistics || !json.statistics.total || typeof json.statistics.total.percentage !== "number" || !Array.isArray(json.duplicates)) {
+    throw new ToolShapeError();
+  }
+  if (!json.duplicates.every((d) => d && typeof d.lines === "number" && isSpan(d.firstFile) && isSpan(d.secondFile))) throw new ToolShapeError();
+
+  const span = (file) => ({ path: file.name.replace(/^\.\//, ""), start: file.start, end: file.end });
+  const dupes = json.duplicates
+    .map((d) => ({ lines: d.lines, a: span(d.firstFile), b: span(d.secondFile) }))
+    .sort((x, y) => y.lines - x.lines || byString(x.a.path, y.a.path));
+  return {
+    dupes: dupes.slice(0, DEAD_CODE_CAPS.dupes),
+    dupeCount: json.duplicates.length,
+    dupePercent: Math.round(json.statistics.total.percentage * 10) / 10,
+  };
+}
+
+/** Runs jscpd on the censused dir into a private temp dir, removed on every path. */
+function runJscpd(bin, source, ctx) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "audit-jscpd-"));
+  try {
+    const ignore = [...[...DIR_SKIP].map((dir) => `**/${dir}/**`), ...JSCPD_TEST_GLOBS].join(",");
+    const args = [
+      ".", "--reporters", "json", "--output", tmp, "--silent", "--gitignore", "--format", "javascript,jsx,typescript,tsx",
+      "--max-lines", "100000", "--max-size", "1mb", "--ignore", ignore,
+    ];
+    return runDeadCodeTool("jscpd", bin, source, args, ctx.repoPath, () => {
+      const report = path.join(tmp, "jscpd-report.json");
+      if (!fs.existsSync(report)) {
+        // jscpd writes no report when it finds nothing to scan — fine for a repo with no non-test JS/TS, a failure otherwise.
+        const hasJsTs = ctx.files.some((rel) => JS_TS_EXTENSIONS.has(path.extname(rel)) && !isTestFile(rel));
+        if (hasJsTs) throw new Error("jscpd wrote no report");
+        return { dupes: [], dupeCount: 0, dupePercent: 0 };
+      }
+      return parseJscpd(JSON.parse(fs.readFileSync(report, "utf8")));
+    });
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 /**
  * Finds an installed `name` binary. The env seam (AUDIT_KNIP_BIN / AUDIT_JSCPD_BIN), when set, wins outright: a path → that binary, "" → not
  * installed. Returns null when nothing is found.
@@ -1229,7 +1276,7 @@ function buildDeadCode(ctx) {
   const result = { applicable: true, tools: {} };
   const runners = {
     knip: (found) => runKnip(found.bin, found.source, ctx, { root: ctx.repoPath, flag: null }),
-    jscpd: () => ({ status: { status: "not-installed" }, fields: {} }),
+    jscpd: (found) => runJscpd(found.bin, found.source, ctx),
   };
   for (const name of Object.keys(DEAD_CODE_TOOLS)) {
     const found = findTool(name, ctx, ctx.repoPath);

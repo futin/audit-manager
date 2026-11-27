@@ -631,11 +631,16 @@ test("knip lists are ordered and capped", () => {
 });
 
 test("knip invalid JSON is failed and jscpd still runs", () => {
-  const deadCode = censusWithFakeKnip({ STDOUT_FILE: tmpJson("not json") });
+  const jscpd = fakeBin(fs.mkdtempSync(path.join(os.tmpdir(), "audit-bin-")), "jscpd");
+  const deadCode = censusWithFakeKnip(
+    { STDOUT_FILE: tmpJson("not json") },
+    { extraEnv: { AUDIT_JSCPD_BIN: jscpd, FAKE_JSCPD_REPORT_FILE: path.join(TOOL_SAMPLES, "jscpd-sample.json") } },
+  );
   assert.equal(deadCode.tools.knip.status, "failed");
   assert.ok(deadCode.tools.knip.message.length > 0);
   assert.deepEqual(knipLists(deadCode), {});
-  assert.deepEqual(deadCode.tools.jscpd, { status: "not-installed" });
+  assert.equal(deadCode.tools.jscpd.status, "ran");
+  assert.equal(deadCode.dupeCount, 3);
 });
 
 test("knip non-zero exit is failed with stderr tail", () => {
@@ -670,4 +675,82 @@ test("knip stderr noise with exit 0 still ran", () => {
   const deadCode = censusWithFakeKnip({ STDOUT_FILE: KNIP_SAMPLE, STDERR: "warning: x" });
   assert.equal(deadCode.tools.knip.status, "ran");
   assert.deepEqual(knipLists(deadCode), KNIP_SAMPLE_LISTS);
+});
+
+/** Runs the census on `dir` (default: a fresh fixture copy) with jscpd pointed at the fake; `fakeEnv` keys get the FAKE_JSCPD_ prefix. */
+function censusWithFakeJscpd(fakeEnv, dir = makeTmpRepo().dir) {
+  const bin = fakeBin(fs.mkdtempSync(path.join(os.tmpdir(), "audit-bin-")), "jscpd");
+  const vars = { AUDIT_JSCPD_BIN: bin };
+  for (const [name, value] of Object.entries(fakeEnv)) vars[`FAKE_JSCPD_${name}`] = value;
+  return withEnv(vars, () => runCensus(dir)).deadCode;
+}
+
+/** The args of the first call recorded by the fake (the `--version` call records nothing). */
+function recordedArgs(recordFile) {
+  return JSON.parse(fs.readFileSync(recordFile, "utf8").trim().split("\n")[0]).args;
+}
+
+function argValue(args, flag) {
+  return args[args.indexOf(flag) + 1];
+}
+
+const JSCPD_SAMPLE = path.join(TOOL_SAMPLES, "jscpd-sample.json");
+
+test("jscpd recorded report parses, sorts and rounds; temp dir removed", () => {
+  const record = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-rec-")), "rec.jsonl");
+  const deadCode = censusWithFakeJscpd({ REPORT_FILE: JSCPD_SAMPLE, RECORD: record });
+  const { jscpd } = deadCode.tools;
+  assert.equal(jscpd.status, "ran");
+  assert.equal(jscpd.source, "env");
+  assert.equal(jscpd.version, "9.9.9");
+  assert.equal(typeof jscpd.secs, "number");
+  assert.deepEqual(deadCode.dupes.map((d) => [d.lines, d.a.path]), [[30, "src/d.ts"], [12, "src/a.ts"], [12, "src/b.ts"]]);
+  assert.deepEqual(deadCode.dupes[0].b, { path: "src/e.ts", start: 1, end: 42 });
+  assert.equal(deadCode.dupeCount, 3);
+  assert.equal(deadCode.dupePercent, 12.3);
+  const args = recordedArgs(record);
+  assert.equal(fs.existsSync(argValue(args, "--output")), false, "the --output temp dir must be removed");
+  assert.equal(argValue(args, "--max-lines"), "100000");
+  assert.equal(argValue(args, "--max-size"), "1mb");
+  const ignore = argValue(args, "--ignore");
+  assert.ok(ignore.includes("**/node_modules/**"), ignore);
+  assert.ok(ignore.includes("**/__tests__/**"), ignore);
+});
+
+test("jscpd dupes are capped at 30 with the true count", () => {
+  const file = (n) => ({ name: `src/f${String(n).padStart(2, "0")}.ts`, start: 1, end: n });
+  const duplicates = Array.from({ length: 35 }, (_, i) => ({ format: "typescript", lines: i + 1, fragment: "", tokens: 0, firstFile: file(i + 1), secondFile: file(i + 1) }));
+  const deadCode = censusWithFakeJscpd({ REPORT_FILE: tmpJson({ statistics: { total: { percentage: 7 } }, duplicates }) });
+  assert.equal(deadCode.dupes.length, 30);
+  assert.equal(deadCode.dupes[0].lines, 35);
+  assert.equal(deadCode.dupes[29].lines, 6);
+  assert.equal(deadCode.dupeCount, 35);
+  assert.equal(deadCode.dupePercent, 7);
+});
+
+test("jscpd exit 2 is failed and temp dir removed", () => {
+  const record = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-rec-")), "rec.jsonl");
+  const deadCode = censusWithFakeJscpd({ EXIT: "2", RECORD: record });
+  assert.equal(deadCode.tools.jscpd.status, "failed");
+  assert.ok(!("dupes" in deadCode));
+  assert.equal(fs.existsSync(argValue(recordedArgs(record), "--output")), false);
+});
+
+test("jscpd no report on a repo without non-test JS/TS is ran with zero dupes", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-nojs-"));
+  fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "x" }));
+  fs.writeFileSync(path.join(dir, "README.md"), "# x\n");
+  fs.mkdirSync(path.join(dir, "src"));
+  fs.writeFileSync(path.join(dir, "src", "x.test.ts"), "export {};\n");
+  const deadCode = censusWithFakeJscpd({}, dir);
+  assert.equal(deadCode.tools.jscpd.status, "ran");
+  assert.deepEqual(deadCode.dupes, []);
+  assert.equal(deadCode.dupeCount, 0);
+  assert.equal(deadCode.dupePercent, 0);
+});
+
+test("jscpd no report on the fixture is failed", () => {
+  const deadCode = censusWithFakeJscpd({});
+  assert.equal(deadCode.tools.jscpd.status, "failed");
+  assert.equal(deadCode.tools.jscpd.message, "jscpd wrote no report");
 });
