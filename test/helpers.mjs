@@ -121,3 +121,28 @@ export function fakeBin(dir, tool) {
   fs.symlinkSync(FAKE_TOOL, link);
   return link;
 }
+
+/**
+ * A fresh tmp dir to use as a child's whole PATH: it holds only `node` → process.execPath and `git` → the first git on the current PATH, so a
+ * globally installed knip/jscpd can never be found by the discovery under test. Tests add fakes to it with fakeBin.
+ * @returns {string}
+ */
+export function isolatedPathDir() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-path-"));
+  fs.symlinkSync(process.execPath, path.join(dir, "node"));
+  const git = (process.env.PATH ?? "")
+    .split(path.delimiter)
+    .filter(Boolean)
+    .map((entry) => path.join(entry, "git"))
+    .find((candidate) => {
+      try {
+        fs.accessSync(candidate, fs.constants.X_OK);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+  if (!git) throw new Error("isolatedPathDir: no git on PATH");
+  fs.symlinkSync(git, path.join(dir, "git"));
+  return dir;
+}

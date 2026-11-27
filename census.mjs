@@ -1257,14 +1257,75 @@ function runJscpd(bin, source, ctx) {
   }
 }
 
+function realpathOr(dir) {
+  try {
+    return fs.realpathSync(dir);
+  } catch {
+    return path.resolve(dir);
+  }
+}
+
+function hasWorkspacesManifest(dir) {
+  if (fs.existsSync(path.join(dir, "pnpm-workspace.yaml"))) return true;
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+    return manifest !== null && typeof manifest === "object" && manifest.workspaces !== undefined;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The monorepo root knip must run from: the nearest dir from the censused dir up to the git top level (both inclusive) holding
+ * pnpm-workspace.yaml or a package.json with `workspaces`. Without git, or with no such dir, the censused dir itself. Always a real path.
+ */
+function findWorkspaceRoot(ctx) {
+  const start = realpathOr(ctx.repoPath);
+  if (!ctx.git) return start;
+  let top;
+  try {
+    top = realpathOr(execFileSync("git", ["-C", ctx.repoPath, "rev-parse", "--show-toplevel"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim());
+  } catch {
+    return start;
+  }
+  if (start !== top && !start.startsWith(`${top}${path.sep}`)) return start;
+  for (let dir = start; ; dir = path.dirname(dir)) {
+    if (hasWorkspacesManifest(dir)) return dir;
+    if (dir === top || path.dirname(dir) === dir) return start;
+  }
+}
+
+function isExecutable(file) {
+  try {
+    fs.accessSync(file, fs.constants.X_OK);
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Finds an installed `name` binary. The env seam (AUDIT_KNIP_BIN / AUDIT_JSCPD_BIN), when set, wins outright: a path → that binary, "" → not
- * installed. Returns null when nothing is found.
+ * installed. Then `node_modules/.bin/<name>` from the censused dir up to the workspace root (source "repo"), then each PATH entry (source
+ * "path"); only an executable file counts. Returns null when nothing is found.
  * @returns {{bin: string, source: "repo"|"path"|"env"} | null}
  */
 function findTool(name, ctx, workspaceRoot) {
   const seam = process.env[DEAD_CODE_TOOLS[name]];
   if (seam !== undefined) return seam === "" ? null : { bin: seam, source: "env" };
+  for (let dir = realpathOr(ctx.repoPath); ; dir = path.dirname(dir)) {
+    const candidate = path.join(dir, "node_modules", ".bin", name);
+    if (isExecutable(candidate)) return { bin: candidate, source: "repo" };
+    if (dir === workspaceRoot || path.dirname(dir) === dir) break;
+  }
+  for (const entry of (process.env.PATH ?? "").split(path.delimiter)) {
+    if (!entry) continue;
+    const candidate = path.join(entry, name);
+    if (isExecutable(candidate)) return { bin: candidate, source: "path" };
+  }
   return null;
 }
 
@@ -1274,12 +1335,16 @@ function buildDeadCode(ctx) {
     return { applicable: false, reason: "no package.json at repo root" };
   }
   const result = { applicable: true, tools: {} };
+  const workspaceRoot = findWorkspaceRoot(ctx);
+  const censused = realpathOr(ctx.repoPath);
+  // Below the workspace root knip runs from that root, narrowed with --workspace; the flag doubles as the prefix its printed paths carry.
+  const flag = workspaceRoot === censused ? null : path.relative(workspaceRoot, censused).split(path.sep).join("/");
   const runners = {
-    knip: (found) => runKnip(found.bin, found.source, ctx, { root: ctx.repoPath, flag: null }),
+    knip: (found) => runKnip(found.bin, found.source, ctx, { root: workspaceRoot, flag }),
     jscpd: (found) => runJscpd(found.bin, found.source, ctx),
   };
   for (const name of Object.keys(DEAD_CODE_TOOLS)) {
-    const found = findTool(name, ctx, ctx.repoPath);
+    const found = findTool(name, ctx, workspaceRoot);
     if (!found) {
       result.tools[name] = { status: "not-installed" };
       continue;

@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { runCensus } from "../census.mjs";
-import { cliEnv, fakeBin, makeTmpRepo, withEnv } from "./helpers.mjs";
+import { cliEnv, fakeBin, isolatedPathDir, makeTmpRepo, withEnv } from "./helpers.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CENSUS_PATH = path.join(__dirname, "..", "census.mjs");
@@ -753,4 +753,97 @@ test("jscpd no report on the fixture is failed", () => {
   const deadCode = censusWithFakeJscpd({});
   assert.equal(deadCode.tools.jscpd.status, "failed");
   assert.equal(deadCode.tools.jscpd.message, "jscpd wrote no report");
+});
+
+// --- discovery: node_modules/.bin, workspace root, PATH -------------------
+
+const KNIP_FIXTURE = path.join(TOOL_SAMPLES, "knip-fixture.json");
+
+/**
+ * Runs the census CLI on `target` with PATH = `pathDir` and the knip seam deleted so discovery runs (jscpd's seam stays "" unless `extra`
+ * deletes it too). Returns the parsed deadCode.
+ */
+function discoverCensus(target, pathDir, extra = {}) {
+  const env = cliEnv({ PATH: pathDir, AUDIT_KNIP_BIN: undefined, FAKE_KNIP_STDOUT_FILE: KNIP_FIXTURE, ...extra });
+  const out = runCensusCli(target, env);
+  assert.equal(out.status, 0, out.stderr);
+  return JSON.parse(out.stdout).deadCode;
+}
+
+function tmpRecord() {
+  return path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-rec-")), "rec.jsonl");
+}
+
+function firstRecord(recordFile) {
+  return JSON.parse(fs.readFileSync(recordFile, "utf8").trim().split("\n")[0]);
+}
+
+test("knip in the repo's node_modules/.bin is found with source repo", () => {
+  const { dir } = makeTmpRepo();
+  fakeBin(path.join(dir, "node_modules", ".bin"), "knip");
+  const deadCode = discoverCensus(dir, isolatedPathDir());
+  assert.equal(deadCode.tools.knip.status, "ran");
+  assert.equal(deadCode.tools.knip.source, "repo");
+});
+
+test("knip hoisted at the workspace root is used for a package census (git copy)", () => {
+  const { dir } = makeTmpRepo({ git: true, mutate: (root) => fakeBin(path.join(root, "node_modules", ".bin"), "knip") });
+  const record = tmpRecord();
+  const deadCode = discoverCensus(path.join(dir, "client"), isolatedPathDir(), { FAKE_KNIP_RECORD: record });
+  assert.equal(deadCode.tools.knip.source, "repo");
+  const { cwd, args } = firstRecord(record);
+  assert.equal(cwd, fs.realpathSync(dir));
+  assert.equal(args[args.indexOf("--workspace") + 1], "client");
+  assert.deepEqual(deadCode.unusedFiles, ["src/App.tsx"]);
+  assert.deepEqual(deadCode.unusedDeps, [{ name: "react", manifest: "package.json", dev: false }]);
+});
+
+test("no ancestor walk without git", () => {
+  const { dir } = makeTmpRepo({ mutate: (root) => fakeBin(path.join(root, "node_modules", ".bin"), "knip") });
+  const withFake = isolatedPathDir();
+  fakeBin(withFake, "knip");
+  const deadCode = discoverCensus(path.join(dir, "client"), withFake);
+  assert.equal(deadCode.tools.knip.status, "ran");
+  assert.equal(deadCode.tools.knip.source, "path");
+  assert.deepEqual(discoverCensus(path.join(dir, "client"), isolatedPathDir()).tools.knip, { status: "not-installed" });
+});
+
+test("census of the workspace root passes no workspace flag", () => {
+  const { dir } = makeTmpRepo({ git: true, mutate: (root) => fakeBin(path.join(root, "node_modules", ".bin"), "knip") });
+  const record = tmpRecord();
+  const deadCode = discoverCensus(dir, isolatedPathDir(), { FAKE_KNIP_RECORD: record });
+  const { cwd, args } = firstRecord(record);
+  assert.ok(!args.includes("--workspace"), args.join(" "));
+  assert.equal(cwd, fs.realpathSync(dir));
+  assert.deepEqual(deadCode.unusedFiles, ["client/src/App.tsx", "server/index.test.ts", "vitest.config.ts"]);
+});
+
+test("knip found on PATH has source path", () => {
+  const { dir } = makeTmpRepo();
+  const pathDir = isolatedPathDir();
+  fakeBin(pathDir, "knip");
+  assert.equal(discoverCensus(dir, pathDir).tools.knip.source, "path");
+});
+
+test("knip and jscpd discovered in different places", () => {
+  const { dir } = makeTmpRepo();
+  fakeBin(path.join(dir, "node_modules", ".bin"), "knip");
+  const pathDir = isolatedPathDir();
+  fakeBin(pathDir, "jscpd");
+  const deadCode = discoverCensus(dir, pathDir, { AUDIT_JSCPD_BIN: undefined, FAKE_JSCPD_REPORT_FILE: JSCPD_SAMPLE });
+  assert.equal(deadCode.tools.knip.source, "repo");
+  assert.equal(deadCode.tools.jscpd.source, "path");
+  assert.equal(deadCode.dupeCount, 3);
+  assert.equal(deadCode.unusedFileCount, 3);
+});
+
+test("a non-executable node_modules/.bin/knip is skipped", () => {
+  const { dir } = makeTmpRepo();
+  fs.mkdirSync(path.join(dir, "node_modules", ".bin"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "node_modules", ".bin", "knip"), "#!/bin/sh\nexit 1\n", { mode: 0o644 });
+  const pathDir = isolatedPathDir();
+  fakeBin(pathDir, "knip");
+  const deadCode = discoverCensus(dir, pathDir);
+  assert.equal(deadCode.tools.knip.status, "ran");
+  assert.equal(deadCode.tools.knip.source, "path");
 });
