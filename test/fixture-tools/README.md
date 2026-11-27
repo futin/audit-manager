@@ -13,3 +13,5 @@ Recorded tool output and a fake executable for the `deadCode` census tests. No t
   file), `src/d.ts` and `src/e.ts` sharing a different 42-line block. Edited after recording, keeping every shape jscpd wrote: each `fragment` set to `""`;
   `lines` 42 → 30 (`src/d.ts`↔`src/e.ts`) and 22 → 12 on the other two; the third duplicate's `firstFile.name` `src/a.ts` → `./src/a.ts` (exercises
   the leading-`./` strip); `statistics.total.percentage` 55.33 → 12.345 (exercises rounding). `start`/`end` left as recorded.
+- `knip-types-off.json` — knip 5.88.1, same command, run 2026-11-27 in a copy of the `knip-sample.json` repo with `knip.json` =
+  `{"rules":{"types":"off"}}`: every issue row lacks the `types` key (knip omits disabled categories). Unedited.

@@ -1168,10 +1168,12 @@ function parseKnip(stdout, prefix) {
   if (!json || !Array.isArray(json.files) || !json.files.every((f) => typeof f === "string") || !Array.isArray(json.issues)) {
     throw new ToolShapeError();
   }
+  // knip omits the key of every category the repo's own knip config turns off (`rules: {types: "off"}`, `exclude: [...]`): absent = empty.
+  const list = (issue, key) => issue[key] ?? [];
   for (const issue of json.issues) {
-    if (!issue || typeof issue.file !== "string" || !LISTS.every((key) => Array.isArray(issue[key]))) throw new ToolShapeError();
-    if (![...issue.dependencies, ...issue.devDependencies, ...issue.unlisted].every(isNamed)) throw new ToolShapeError();
-    if (![...issue.exports, ...issue.types].every(isLined)) throw new ToolShapeError();
+    if (!issue || typeof issue.file !== "string" || !LISTS.every((key) => Array.isArray(list(issue, key)))) throw new ToolShapeError();
+    if (![...list(issue, "dependencies"), ...list(issue, "devDependencies"), ...list(issue, "unlisted")].every(isNamed)) throw new ToolShapeError();
+    if (![...list(issue, "exports"), ...list(issue, "types")].every(isLined)) throw new ToolShapeError();
   }
 
   const unusedFiles = json.files.map((f) => rebasePath(f, prefix)).filter((f) => f !== null).sort(byString);
@@ -1181,10 +1183,10 @@ function parseKnip(stdout, prefix) {
   for (const issue of json.issues) {
     const file = rebasePath(issue.file, prefix);
     if (file === null) continue;
-    for (const item of [...issue.exports, ...issue.types]) unusedExports.push({ path: file, name: item.name, line: item.line });
-    for (const item of issue.dependencies) unusedDeps.push({ name: item.name, manifest: file, dev: false });
-    for (const item of issue.devDependencies) unusedDeps.push({ name: item.name, manifest: file, dev: true });
-    for (const item of issue.unlisted) unlistedDeps.push({ name: item.name, path: file });
+    for (const item of [...list(issue, "exports"), ...list(issue, "types")]) unusedExports.push({ path: file, name: item.name, line: item.line });
+    for (const item of list(issue, "dependencies")) unusedDeps.push({ name: item.name, manifest: file, dev: false });
+    for (const item of list(issue, "devDependencies")) unusedDeps.push({ name: item.name, manifest: file, dev: true });
+    for (const item of list(issue, "unlisted")) unlistedDeps.push({ name: item.name, path: file });
   }
   unusedExports.sort((a, b) => byString(a.path, b.path) || a.line - b.line || byString(a.name, b.name));
   unusedDeps.sort((a, b) => byString(a.manifest, b.manifest) || byString(a.name, b.name));

@@ -135,6 +135,7 @@ there's nothing there.
 `deadCode` (all of it): knip's unused files, exports and dependencies, and jscpd's duplicate blocks. When `deadCode.applicable` is false,
 `errors.deadCode` is present, or a tool's `tools.<tool>.status` is anything but `ran`, use today's grep-based method for that half (knip → dead
 code, jscpd → copy-paste) — a missing list is never "nothing found". Write no reply line about the tool status; the report header carries it.
+knip honours the repo's own knip config, which can turn categories off (`rules`, `exclude`), so an empty knip list is not proof of absence either.
 
 *The orchestrator inserts the actual JSON excerpt for these fields below this
 paragraph.*

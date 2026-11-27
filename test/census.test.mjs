@@ -847,3 +847,13 @@ test("a non-executable node_modules/.bin/knip is skipped", () => {
   assert.equal(deadCode.tools.knip.status, "ran");
   assert.equal(deadCode.tools.knip.source, "path");
 });
+
+test("knip output with a category turned off by the repo's knip config still ran", () => {
+  const deadCode = censusWithFakeKnip({ STDOUT_FILE: path.join(TOOL_SAMPLES, "knip-types-off.json"), VERSION: "5.88.1" });
+  assert.equal(deadCode.tools.knip.status, "ran");
+  assert.deepEqual(deadCode.unusedExports, [{ path: "src/used.ts", name: "unusedFn", line: 5 }]);
+  assert.equal(deadCode.unusedExportCount, 1);
+  assert.deepEqual(deadCode.unusedFiles, KNIP_SAMPLE_LISTS.unusedFiles);
+  assert.deepEqual(deadCode.unusedDeps, KNIP_SAMPLE_LISTS.unusedDeps);
+  assert.deepEqual(deadCode.unlistedDeps, KNIP_SAMPLE_LISTS.unlistedDeps);
+});
