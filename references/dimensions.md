@@ -106,10 +106,16 @@ with the cost, never as a surprise.
   routing or presentation layer that should be purely mechanical.
 - Copy-paste clusters — the same logic duplicated near-verbatim across 3 or
   more files or functions, so a fix to one copy silently leaves the others
-  wrong.
+  wrong. When `deadCode.dupes` is present, start there: it lists jscpd's measured clone pairs, longest first. The bar does not move — a cluster
+  needs 3 or more copies, or a fix that already went into one copy and was missed in another; a two-copy jscpd pair alone is not a finding.
 - Dead code — an exported file, function, or class with no remaining caller
   or import anywhere in the repo. Confirm with your own repo-wide search
-  before claiming it; "looks unused" is not evidence.
+  before claiming it; "looks unused" is not evidence. When `deadCode.unusedFiles` / `deadCode.unusedExports` are present, look there first: they
+  are knip's candidates, not findings. Each one still needs your own repo-wide search for the ways knip misses a caller — dynamic `require` or
+  `import()`, string-keyed resolver or handler maps, glob or `readdirSync` loading, framework conventions (file-based routes, DI containers) —
+  and a concrete cost before it is filed.
+- Unused dependencies — a `deadCode.unusedDeps` entry may be filed at **Minor** once you have checked that nothing uses it outside imports:
+  `scripts` in the manifest, config files, CLI invocations in CI or docs.
 - Unclear module boundaries — a directory whose name promises one
   responsibility but whose contents mix in unrelated concerns, so a
   newcomer can't tell where new code belongs. If `meta.workspaces` shows
@@ -125,6 +131,10 @@ back to `inventory.biggestFiles` alone in that case. If `errors.inventory`
 or `errors.meta` is present instead of the field(s) above, that section
 failed to build this run — work from your own reads instead of assuming
 there's nothing there.
+
+`deadCode` (all of it): knip's unused files, exports and dependencies, and jscpd's duplicate blocks. When `deadCode.applicable` is false,
+`errors.deadCode` is present, or a tool's `tools.<tool>.status` is anything but `ran`, use today's grep-based method for that half (knip → dead
+code, jscpd → copy-paste) — a missing list is never "nothing found". Write no reply line about the tool status; the report header carries it.
 
 *The orchestrator inserts the actual JSON excerpt for these fields below this
 paragraph.*
@@ -595,6 +605,11 @@ is empty when the census's top-level `git` field is false (non-git repo);
 fall back to `meta.entryPoints` alone in that case. If `errors.meta` is
 present instead of the field(s) above, that section failed to build this
 run — work from your own reads instead of assuming there's nothing there.
+
+`deadCode.applicable`, `deadCode.tools.knip`, `deadCode.unlistedDeps`, `deadCode.unlistedDepCount`: imports of packages the importing workspace's
+manifest does not declare. Each is a candidate bug (it works only while something else happens to install the package) — confirm against that
+manifest and the workspace's hoisting before filing. With no list (absent, not applicable, or knip not `ran`) there is nothing to check from the
+census.
 
 *The orchestrator inserts the actual JSON excerpt for these fields below this
 paragraph.*

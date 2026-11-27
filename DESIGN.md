@@ -20,7 +20,7 @@ audits the system).
 | Verification | Skeptic pass on Critical + Important findings only; Minors labeled `unverified` |
 | Effort | Two tiers: `quick` (default, sampled) and `deep` (exhaustive) |
 | Re-runs | Fresh run, but auditors receive previous report's findings → compact `still-open` list |
-| Orchestration | Approach A: bundled zero-dep `census.mjs` for facts + Agent-tool fan-out for judgment |
+| Orchestration | Approach A: bundled `census.mjs` (no dependencies of its own; optionally invokes knip/jscpd if installed) for facts + Agent-tool fan-out for judgment |
 | Interruption | Checkpoint to disk under `/tmp/audit-state/<slug>/`; resume per-agent, not per-stage |
 
 ## Layout
@@ -28,7 +28,7 @@ audits the system).
 ```
 ~/.claude/skills/audit/
   SKILL.md          orchestration instructions (~250 lines target)
-  census.mjs        zero-dep repo census, Node built-ins only
+  census.mjs        repo census, Node built-ins only; optionally invokes knip/jscpd if installed
   references/
     dimensions.md   per-dimension auditor prompt templates + shared severity rubric
   test/
@@ -83,6 +83,11 @@ file → skip silently; any section throwing → section replaced by
 for repo-shaped problems — only for "path does not exist".
 
 CLI: `node census.mjs [repoPath]` (default `.`; output is always JSON).
+
+`deadCode` (added 2026-11-27, see `docs/superpowers/specs/2026-11-27-audit-dead-code-census-design.md`): on a repo with a root `package.json`, runs
+knip (unused files, exports, dependencies) and jscpd (duplicate blocks) when they are already installed — `node_modules/.bin` from the censused dir up
+to the workspace root, then `PATH`; never npx or any download. Each tool's timeout, crash or unknown output lands in its own `tools.<tool>.status`,
+so one breaking never hides the other, and the auditors fall back to grep for any half that did not run.
 Content scans (LOC, greps, link extraction) skip files larger than 1 MB;
 skipped-for-size files are counted in inventory but excluded from content stats.
 

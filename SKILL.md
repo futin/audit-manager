@@ -50,7 +50,7 @@ session-scoped, and the session dying is the case this exists for.
 
 | manifest | Do |
 |---|---|
-| absent | fresh run — including when `census.json` is already there. A run that died before step 2 settled its dimensions has nothing worth resuming, and the census costs seconds |
+| absent | fresh run — including when `census.json` is already there. A run that died before step 2 settled its dimensions has nothing worth resuming, and the census is cheap next to the auditors |
 | `invokedAt`, `tier`, `dimensions` all match this invocation | **resume** — below |
 | any of the three differs | different scope, state is not reusable: `rm -rf "$STATE"`, fresh run |
 
@@ -86,10 +86,14 @@ Say in one line what you reused and what still has to run.
 
 ## 1. Census — get the facts
 
-Run the bundled census (pure Node, zero deps, reads only). It lives next to this skill;
+Run the bundled census (no dependencies of its own, reads only; it optionally invokes knip and jscpd when they are already installed — never
+downloads them). knip loads, and so executes, the audited repo's own config files (`knip.json`, `vite.config.*`, …). It lives next to this skill;
 use the skill's own base directory:
 
     node "$CLAUDE_SKILL_DIR/census.mjs" <repo-path> > "$STATE/census.json"
+
+Give that Bash call an explicit `timeout` of 300000 ms: the `deadCode` section can take up to ~4 min on a large repo (120 s per tool), past the
+default Bash timeout.
 
 `$CLAUDE_SKILL_DIR` = this skill's base directory, handed to you when the skill loads (e.g.
 `~/.claude/skills/audit`) — substitute the real absolute path, never one from another machine.
@@ -97,7 +101,7 @@ use the skill's own base directory:
 on a real repo: it goes to `$STATE` (step 0), never inside the audited repo. Pull fields from
 that file; never paste the whole census into a dispatch or into chat.
 
-Top level: `repo`, `generatedAt`, `git` (false = not a git work tree), the seven sections below, and `errors` only when something failed.
+Top level: `repo`, `generatedAt`, `git` (false = not a git work tree), the eight sections below, and `errors` only when something failed.
 
 | Section | Fields |
 |---|---|
@@ -108,6 +112,7 @@ Top level: `repo`, `generatedAt`, `git` (false = not a git work tree), the seven
 | `docs` | `docs[]` (`path`, `links`, `deadLinks[]`, `staleAgainst[]`) |
 | `security` | `envFiles[]`, `lockfile` (bool), `manifestAgeDays`, `grepHits` (keyed by the literals `eval(`, `child_process`, `exec(`, `dangerouslySetInnerHTML`, `pickle.loads`, `yaml.load(` → `{path, count}[]`) |
 | `meta` | `churnTop[]` (`path`, `commits`; empty when the top-level `git` is false), `entryPoints[]`, `priorAudits[]` (**string-sorted, NOT newest first** — see step 3b), `workspaces` (`type`, `packages[]`) |
+| `deadCode` | `applicable` (`reason` when false — no `package.json` at the root), `tools.knip` / `tools.jscpd` (`status`: `ran` \| `not-installed` \| `timed-out` \| `failed`, plus `source`, `version`, `secs`, `message`), `unusedFiles[]` (cap 50) + `unusedFileCount`, `unusedExports[]` (`path`, `name`, `line`; cap 50) + `unusedExportCount`, `unusedDeps[]` (`name`, `manifest`, `dev`), `unlistedDeps[]` (`name`, `path`; cap 20) + `unlistedDepCount`, `dupes[]` (`lines`, `a`, `b`; cap 30) + `dupeCount`, `dupePercent`. The list fields are present only for a tool whose status is `ran` (knip's lists for knip, the `dupe*` fields for jscpd) |
 
 A section that throws is **omitted from the output entirely** — its key is absent, and the
 reason lands under `errors.<section>: "<message>"` — while every other section still prints. So
@@ -198,7 +203,7 @@ package, or all. Options: each `meta.workspaces.packages` entry (globs like `pac
 resolved to the real directories they match), or the marker's name when that list is empty,
 plus "all". On a single package, **re-run the census against its directory** — `census.mjs`
 takes any subdirectory and re-bases churn to it — and use that census from here on. Ask once,
-never per dimension.
+never per dimension. The re-run is the same Bash call as step 1, with the same explicit 300000 ms `timeout`.
 
 **Too little to audit** — `inventory.fileCount` under 10, or `inventory.locByLang` summing
 under 200 LOC: say so, give both numbers, stop. No fan-out and no report unless asked.
@@ -319,13 +324,13 @@ auditor to conclude.
 
 | Dimension | Census excerpt = |
 |---|---|
-| `architecture` | `inventory.fileCount`, `inventory.locByLang`, `inventory.biggestFiles`, `meta.churnTop`, `meta.entryPoints`, `meta.workspaces` |
+| `architecture` | `inventory.fileCount`, `inventory.locByLang`, `inventory.biggestFiles`, `meta.churnTop`, `meta.entryPoints`, `meta.workspaces`, all of `deadCode` |
 | `fe-be` | all of `boundary` |
 | `db` | all of `db` |
 | `runtime` | `db.deps`, `db.dataFiles`, `db.schemaPaths`, `boundary.beDirs`, `meta.entryPoints`, `meta.churnTop` |
 | `tests` | all of `tests`, plus `meta.churnTop` |
 | `docs` | `docs.docs` |
-| `bugs` | `meta.churnTop`, `meta.entryPoints`, `inventory.fileCount` |
+| `bugs` | `meta.churnTop`, `meta.entryPoints`, `inventory.fileCount`, `deadCode.applicable`, `deadCode.tools.knip`, `deadCode.unlistedDeps`, `deadCode.unlistedDepCount` |
 | `security` | all of `security`, plus `meta.entryPoints` |
 
 **Deep tier.** The census emits no file list (`inventory` holds counts; `feDirs` /
@@ -525,7 +530,9 @@ rather than disappearing:
 
     # Audit — <repo name> — YYYY-MM-DD
     header: tier (plus `serial` when this invocation used it) · dimensions run · dimensions skipped · census topline (files, LOC,
-    top languages) · prior report link or "first audit" · the
+    top languages) · `dead-code tools: knip <status>, jscpd <status>` (`dead-code tools: n/a — no package.json` when
+    `deadCode.applicable` is false; `dead-code tools: measurement failed — <errors.deadCode>` when the section errored; append
+    `install knip / jscpd for measured dead code` when either status is `not-installed`) · prior report link or "first audit" · the
     "census unavailable — figures approximated" stamp when step 1 fell back
     ## Report card
     | Dimension | Grade | C / I / M | Note |  one row per dimension, skipped ones
