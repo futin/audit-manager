@@ -105,3 +105,19 @@ export function makeTmpRepo({ git = false, mutate } = {}) {
 
   return { dir };
 }
+
+const FAKE_TOOL = path.join(__dirname, "fixture-tools", "fake-tool.mjs");
+
+/**
+ * Creates `<dir>/<tool>` as a symlink to fixture-tools/fake-tool.mjs (the link name picks the fake's FAKE_<TOOL>_* env prefix) and returns
+ * the link path. Creates `dir` when missing.
+ * @param {string} dir
+ * @param {"knip" | "jscpd"} tool
+ * @returns {string}
+ */
+export function fakeBin(dir, tool) {
+  fs.mkdirSync(dir, { recursive: true });
+  const link = path.join(dir, tool);
+  fs.symlinkSync(FAKE_TOOL, link);
+  return link;
+}

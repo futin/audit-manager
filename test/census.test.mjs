@@ -7,11 +7,12 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { runCensus } from "../census.mjs";
-import { cliEnv, makeTmpRepo, withEnv } from "./helpers.mjs";
+import { cliEnv, fakeBin, makeTmpRepo, withEnv } from "./helpers.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CENSUS_PATH = path.join(__dirname, "..", "census.mjs");
 const ONE_MB = 1024 * 1024;
+const TOOL_SAMPLES = path.join(__dirname, "fixture-tools");
 
 function runCensusCli(repoPath, env = cliEnv()) {
   return spawnSync(process.execPath, [CENSUS_PATH, repoPath], { encoding: "utf8", env });
@@ -536,4 +537,137 @@ test("census top level is the seven existing sections plus deadCode", () => {
   assert.deepEqual(Object.keys(census), [
     "repo", "generatedAt", "git", "inventory", "boundary", "db", "tests", "docs", "security", "meta", "deadCode",
   ]);
+});
+
+const KNIP_LIST_KEYS = ["unusedFiles", "unusedFileCount", "unusedExports", "unusedExportCount", "unusedDeps", "unlistedDeps", "unlistedDepCount"];
+
+/** Runs the census on a fresh fixture copy with knip pointed at the fake; `fakeEnv` keys get the FAKE_KNIP_ prefix. */
+function censusWithFakeKnip(fakeEnv, { extraEnv = {} } = {}) {
+  const { dir } = makeTmpRepo();
+  const bin = fakeBin(fs.mkdtempSync(path.join(os.tmpdir(), "audit-bin-")), "knip");
+  const vars = { AUDIT_KNIP_BIN: bin, ...extraEnv };
+  for (const [name, value] of Object.entries(fakeEnv)) vars[`FAKE_KNIP_${name}`] = value;
+  return withEnv(vars, () => runCensus(dir)).deadCode;
+}
+
+/** Writes `json` to a fresh tmp file (never inside the repo) and returns its path. */
+function tmpJson(json) {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-sample-")), "out.json");
+  fs.writeFileSync(file, typeof json === "string" ? json : JSON.stringify(json));
+  return file;
+}
+
+const KNIP_SAMPLE = path.join(TOOL_SAMPLES, "knip-sample.json");
+const KNIP_SAMPLE_LISTS = {
+  unusedFiles: ["src/orphan.ts"],
+  unusedFileCount: 1,
+  unusedExports: [
+    { path: "src/used.ts", name: "unusedFn", line: 5 },
+    { path: "src/used.ts", name: "UnusedT", line: 9 },
+  ],
+  unusedExportCount: 2,
+  unusedDeps: [
+    { name: "is-odd", manifest: "package.json", dev: true },
+    { name: "left-pad", manifest: "package.json", dev: false },
+  ],
+  unlistedDeps: [{ name: "lodash", path: "src/index.ts" }],
+  unlistedDepCount: 1,
+};
+
+function knipLists(deadCode) {
+  return Object.fromEntries(KNIP_LIST_KEYS.filter((key) => key in deadCode).map((key) => [key, deadCode[key]]));
+}
+
+test("knip recorded sample parses into the fixed fields", () => {
+  const deadCode = censusWithFakeKnip({ STDOUT_FILE: KNIP_SAMPLE, VERSION: "5.88.1" });
+  const { status, source, version, secs } = deadCode.tools.knip;
+  assert.deepEqual({ status, source, version }, { status: "ran", source: "env", version: "5.88.1" });
+  assert.equal(typeof secs, "number");
+  assert.deepEqual(knipLists(deadCode), KNIP_SAMPLE_LISTS);
+  assert.deepEqual(deadCode.tools.jscpd, { status: "not-installed" });
+});
+
+test("knip unusedFiles is capped at 50 with the true count", () => {
+  const files = Array.from({ length: 60 }, (_, i) => `src/f${String(59 - i).padStart(2, "0")}.ts`);
+  const deadCode = censusWithFakeKnip({ STDOUT_FILE: tmpJson({ files, issues: [] }) });
+  assert.equal(deadCode.unusedFiles.length, 50);
+  assert.equal(deadCode.unusedFiles[0], "src/f00.ts");
+  assert.equal(deadCode.unusedFiles[49], "src/f49.ts");
+  assert.equal(deadCode.unusedFileCount, 60);
+});
+
+function knipIssue(file, lists = {}) {
+  return { file, dependencies: [], devDependencies: [], unlisted: [], exports: [], types: [], ...lists };
+}
+
+test("knip lists are ordered and capped", () => {
+  const zExports = Array.from({ length: 55 }, (_, i) => ({ name: `e${String(i).padStart(2, "0")}`, line: 55 - i }));
+  const zUnlisted = Array.from({ length: 25 }, (_, i) => ({ name: `u${String(24 - i).padStart(2, "0")}` }));
+  const sample = {
+    files: [],
+    issues: [
+      knipIssue("src/z.ts", { exports: zExports, unlisted: zUnlisted }),
+      knipIssue("src/a.ts", { exports: [{ name: "a1", line: 9 }], types: [{ name: "T", line: 2 }], unlisted: [{ name: "u05" }] }),
+      knipIssue("pkg/package.json", { dependencies: [{ name: "zz" }], devDependencies: [{ name: "aa" }] }),
+      knipIssue("package.json", { dependencies: [{ name: "mm" }] }),
+    ],
+  };
+  const deadCode = censusWithFakeKnip({ STDOUT_FILE: tmpJson(sample) });
+  assert.deepEqual(deadCode.unusedExports[0], { path: "src/a.ts", name: "T", line: 2 });
+  assert.deepEqual(deadCode.unusedExports[1], { path: "src/a.ts", name: "a1", line: 9 });
+  assert.deepEqual(deadCode.unusedExports[2], { path: "src/z.ts", name: "e54", line: 1 });
+  assert.equal(deadCode.unusedExports.length, 50);
+  assert.equal(deadCode.unusedExportCount, 57);
+  assert.deepEqual(deadCode.unusedDeps, [
+    { name: "mm", manifest: "package.json", dev: false },
+    { name: "aa", manifest: "pkg/package.json", dev: true },
+    { name: "zz", manifest: "pkg/package.json", dev: false },
+  ]);
+  assert.deepEqual(deadCode.unlistedDeps[0], { name: "u00", path: "src/z.ts" });
+  assert.deepEqual(deadCode.unlistedDeps[5], { name: "u05", path: "src/a.ts" });
+  assert.deepEqual(deadCode.unlistedDeps[6], { name: "u05", path: "src/z.ts" });
+  assert.equal(deadCode.unlistedDeps.length, 20);
+  assert.equal(deadCode.unlistedDepCount, 26);
+});
+
+test("knip invalid JSON is failed and jscpd still runs", () => {
+  const deadCode = censusWithFakeKnip({ STDOUT_FILE: tmpJson("not json") });
+  assert.equal(deadCode.tools.knip.status, "failed");
+  assert.ok(deadCode.tools.knip.message.length > 0);
+  assert.deepEqual(knipLists(deadCode), {});
+  assert.deepEqual(deadCode.tools.jscpd, { status: "not-installed" });
+});
+
+test("knip non-zero exit is failed with stderr tail", () => {
+  const deadCode = censusWithFakeKnip({ EXIT: "2", STDERR: `${"e".repeat(400)}TAIL` });
+  assert.equal(deadCode.tools.knip.status, "failed");
+  assert.ok(deadCode.tools.knip.message.length <= 300);
+  assert.ok(deadCode.tools.knip.message.endsWith("TAIL"), deadCode.tools.knip.message);
+});
+
+test("knip timeout is timed-out", () => {
+  const started = Date.now();
+  const deadCode = censusWithFakeKnip({ SLEEP_MS: "5000" }, { extraEnv: { AUDIT_TOOL_TIMEOUT_MS: "500" } });
+  assert.equal(deadCode.tools.knip.status, "timed-out");
+  assert.equal(typeof deadCode.tools.knip.secs, "number");
+  assert.deepEqual(knipLists(deadCode), {});
+  assert.ok(Date.now() - started < 5000, "the timeout must cut the run short");
+});
+
+test("knip valid JSON missing a key is unrecognised", () => {
+  const deadCode = censusWithFakeKnip({ STDOUT_FILE: tmpJson({ files: [] }), VERSION: "5.88.1" });
+  assert.deepEqual(deadCode.tools.knip, { status: "failed", message: "unrecognised knip 5.88.1 output" });
+  assert.deepEqual(knipLists(deadCode), {});
+});
+
+test("knip --version failure gives version null and still runs", () => {
+  const deadCode = censusWithFakeKnip({ STDOUT_FILE: KNIP_SAMPLE, VERSION_EXIT: "1" });
+  assert.equal(deadCode.tools.knip.status, "ran");
+  assert.equal(deadCode.tools.knip.version, null);
+});
+
+test("knip stderr noise with exit 0 still ran", () => {
+  const deadCode = censusWithFakeKnip({ STDOUT_FILE: KNIP_SAMPLE, STDERR: "warning: x" });
+  assert.equal(deadCode.tools.knip.status, "ran");
+  assert.deepEqual(knipLists(deadCode), KNIP_SAMPLE_LISTS);
 });

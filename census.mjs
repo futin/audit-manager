@@ -1077,6 +1077,138 @@ function buildMeta(ctx) {
 // tool breaking never hides the other. See the dead-code census design spec (docs/superpowers/specs/2026-11-27-audit-dead-code-census-design.md).
 
 const DEAD_CODE_TOOLS = { knip: "AUDIT_KNIP_BIN", jscpd: "AUDIT_JSCPD_BIN" };
+const TOOL_TIMEOUT_MS = 120_000; // per tool; AUDIT_TOOL_TIMEOUT_MS overrides it (tests only)
+const TOOL_VERSION_TIMEOUT_MS = 10_000;
+const TOOL_MAX_BUFFER = 64 * 1024 * 1024; // knip's JSON on a ~3k-file repo runs to several MB
+const TOOL_MESSAGE_MAX = 300;
+const DEAD_CODE_CAPS = { unusedFiles: 50, unusedExports: 50, unlistedDeps: 20, dupes: 30 };
+
+/** A tool printed output whose shape the parser does not recognise — reported as `unrecognised <tool> <version> output`. */
+class ToolShapeError extends Error {}
+
+function toolTimeoutMs() {
+  const fromEnv = Number(process.env.AUDIT_TOOL_TIMEOUT_MS);
+  return Number.isFinite(fromEnv) && fromEnv > 0 ? fromEnv : TOOL_TIMEOUT_MS;
+}
+
+/** `<bin> --version`, trimmed; null when it fails, hangs or prints nothing. */
+function toolVersion(bin) {
+  try {
+    const out = execFileSync(bin, ["--version"], {
+      encoding: "utf8",
+      timeout: TOOL_VERSION_TIMEOUT_MS,
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    return out || null;
+  } catch {
+    return null;
+  }
+}
+
+function lastChars(text, max) {
+  const trimmed = String(text).trim();
+  return trimmed.length > max ? trimmed.slice(trimmed.length - max) : trimmed;
+}
+
+/**
+ * Runs one tool and turns the outcome into its status object. `parse(stdout)` returns the fields to merge into deadCode, or throws
+ * (ToolShapeError for an unknown shape). Never throws itself.
+ * @returns {{status: object, fields: object}}
+ */
+function runDeadCodeTool(name, bin, source, args, cwd, parse) {
+  const version = toolVersion(bin);
+  const started = Date.now();
+  const secs = () => Math.round((Date.now() - started) / 100) / 10;
+  let stdout;
+  try {
+    stdout = execFileSync(bin, args, {
+      cwd,
+      encoding: "utf8",
+      timeout: toolTimeoutMs(),
+      maxBuffer: TOOL_MAX_BUFFER,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } catch (err) {
+    if (err && err.code === "ETIMEDOUT") {
+      return { status: { status: "timed-out", secs: secs() }, fields: {} };
+    }
+    const stderr = err && err.stderr ? String(err.stderr).trim() : "";
+    const message = stderr || (err && err.message) || String(err);
+    return { status: { status: "failed", message: lastChars(message, TOOL_MESSAGE_MAX) }, fields: {} };
+  }
+  try {
+    const fields = parse(stdout, version);
+    return { status: { status: "ran", source, version, secs: secs() }, fields };
+  } catch (err) {
+    const message = err instanceof ToolShapeError
+      ? `unrecognised ${name} ${version ?? "unknown"} output`
+      : (err && err.message) || String(err);
+    return { status: { status: "failed", message: lastChars(message, TOOL_MESSAGE_MAX) }, fields: {} };
+  }
+}
+
+const byString = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** Rewrites a path printed relative to the workspace root to one relative to the censused dir; null when it lies outside it. */
+function rebasePath(file, prefix) {
+  if (prefix === null) return file;
+  return file.startsWith(`${prefix}/`) ? file.slice(prefix.length + 1) : null;
+}
+
+/**
+ * Maps knip 5.x JSON (`{files, issues: [{file, dependencies, devDependencies, unlisted, exports, types, …}]}`) onto the deadCode fields.
+ * `prefix` = censused dir relative to knip's cwd (posix), or null when they are the same dir.
+ */
+function parseKnip(stdout, prefix) {
+  const json = JSON.parse(stdout);
+  const isNamed = (item) => item && typeof item.name === "string";
+  const isLined = (item) => isNamed(item) && typeof item.line === "number";
+  const LISTS = ["dependencies", "devDependencies", "unlisted", "exports", "types"];
+  if (!json || !Array.isArray(json.files) || !json.files.every((f) => typeof f === "string") || !Array.isArray(json.issues)) {
+    throw new ToolShapeError();
+  }
+  for (const issue of json.issues) {
+    if (!issue || typeof issue.file !== "string" || !LISTS.every((key) => Array.isArray(issue[key]))) throw new ToolShapeError();
+    if (![...issue.dependencies, ...issue.devDependencies, ...issue.unlisted].every(isNamed)) throw new ToolShapeError();
+    if (![...issue.exports, ...issue.types].every(isLined)) throw new ToolShapeError();
+  }
+
+  const unusedFiles = json.files.map((f) => rebasePath(f, prefix)).filter((f) => f !== null).sort(byString);
+  const unusedExports = [];
+  const unusedDeps = [];
+  const unlistedDeps = [];
+  for (const issue of json.issues) {
+    const file = rebasePath(issue.file, prefix);
+    if (file === null) continue;
+    for (const item of [...issue.exports, ...issue.types]) unusedExports.push({ path: file, name: item.name, line: item.line });
+    for (const item of issue.dependencies) unusedDeps.push({ name: item.name, manifest: file, dev: false });
+    for (const item of issue.devDependencies) unusedDeps.push({ name: item.name, manifest: file, dev: true });
+    for (const item of issue.unlisted) unlistedDeps.push({ name: item.name, path: file });
+  }
+  unusedExports.sort((a, b) => byString(a.path, b.path) || a.line - b.line || byString(a.name, b.name));
+  unusedDeps.sort((a, b) => byString(a.manifest, b.manifest) || byString(a.name, b.name));
+  unlistedDeps.sort((a, b) => byString(a.name, b.name) || byString(a.path, b.path));
+
+  return {
+    unusedFiles: unusedFiles.slice(0, DEAD_CODE_CAPS.unusedFiles),
+    unusedFileCount: unusedFiles.length,
+    unusedExports: unusedExports.slice(0, DEAD_CODE_CAPS.unusedExports),
+    unusedExportCount: unusedExports.length,
+    unusedDeps,
+    unlistedDeps: unlistedDeps.slice(0, DEAD_CODE_CAPS.unlistedDeps),
+    unlistedDepCount: unlistedDeps.length,
+  };
+}
+
+/**
+ * Runs knip with cwd = the workspace root, narrowed to the censused package with --workspace when it sits below that root.
+ * @param {{root: string, flag: string | null}} workspace
+ */
+function runKnip(bin, source, ctx, workspace) {
+  const args = ["--reporter", "json", "--no-progress", "--no-exit-code"];
+  if (workspace.flag !== null) args.push("--workspace", workspace.flag);
+  return runDeadCodeTool("knip", bin, source, args, workspace.root, (stdout) => parseKnip(stdout, workspace.flag));
+}
 
 /**
  * Finds an installed `name` binary. The env seam (AUDIT_KNIP_BIN / AUDIT_JSCPD_BIN), when set, wins outright: a path → that binary, "" → not
@@ -1095,9 +1227,19 @@ function buildDeadCode(ctx) {
     return { applicable: false, reason: "no package.json at repo root" };
   }
   const result = { applicable: true, tools: {} };
+  const runners = {
+    knip: (found) => runKnip(found.bin, found.source, ctx, { root: ctx.repoPath, flag: null }),
+    jscpd: () => ({ status: { status: "not-installed" }, fields: {} }),
+  };
   for (const name of Object.keys(DEAD_CODE_TOOLS)) {
     const found = findTool(name, ctx, ctx.repoPath);
-    if (!found) result.tools[name] = { status: "not-installed" };
+    if (!found) {
+      result.tools[name] = { status: "not-installed" };
+      continue;
+    }
+    const { status, fields } = runners[name](found);
+    result.tools[name] = status;
+    Object.assign(result, fields);
   }
   return result;
 }
