@@ -12,6 +12,53 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE_DIR = path.join(__dirname, "fixture");
 
+// The dead-code census section runs knip/jscpd when it finds them, and they may be installed globally on this machine. No test may reach a real
+// one, so both test-seam env vars default to "" (= not installed); a test that exercises a tool overrides only that one (withEnv / cliEnv).
+const TOOL_SEAM_VARS = ["AUDIT_KNIP_BIN", "AUDIT_JSCPD_BIN"];
+for (const name of TOOL_SEAM_VARS) {
+  if (process.env[name] === undefined) process.env[name] = "";
+}
+
+/**
+ * Sets `vars` on process.env (undefined = delete), runs `fn`, and restores the previous values in `finally`.
+ * @template T
+ * @param {Record<string, string | undefined>} vars
+ * @param {() => T} fn
+ * @returns {T}
+ */
+export function withEnv(vars, fn) {
+  const saved = {};
+  for (const [name, value] of Object.entries(vars)) {
+    saved[name] = process.env[name];
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+  try {
+    return fn();
+  } finally {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+}
+
+/**
+ * A child-process env: a copy of process.env with both tool seams forced to "" plus `extra`. A key in `extra` whose value is undefined is
+ * deleted, so a test can unset a seam and let discovery run.
+ * @param {Record<string, string | undefined>} [extra]
+ * @returns {Record<string, string>}
+ */
+export function cliEnv(extra = {}) {
+  const env = { ...process.env };
+  for (const name of TOOL_SEAM_VARS) env[name] = "";
+  for (const [name, value] of Object.entries(extra)) {
+    if (value === undefined) delete env[name];
+    else env[name] = value;
+  }
+  return env;
+}
+
 function copyDir(src, dest) {
   fs.mkdirSync(dest, { recursive: true });
   for (const entry of fs.readdirSync(src, { withFileTypes: true })) {

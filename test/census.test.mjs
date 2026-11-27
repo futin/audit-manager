@@ -7,14 +7,14 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { runCensus } from "../census.mjs";
-import { makeTmpRepo } from "./helpers.mjs";
+import { cliEnv, makeTmpRepo, withEnv } from "./helpers.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CENSUS_PATH = path.join(__dirname, "..", "census.mjs");
 const ONE_MB = 1024 * 1024;
 
-function runCensusCli(repoPath) {
-  return spawnSync(process.execPath, [CENSUS_PATH, repoPath], { encoding: "utf8" });
+function runCensusCli(repoPath, env = cliEnv()) {
+  return spawnSync(process.execPath, [CENSUS_PATH, repoPath], { encoding: "utf8", env });
 }
 
 test("inventory.fileCount counts every file in the fixture", () => {
@@ -500,4 +500,40 @@ test("meta.entryPoints drops a manifest main value that traverses outside the re
   } finally {
     fs.rmSync(sentinelPath, { force: true });
   }
+});
+
+// --- deadCode -------------------------------------------------------------
+
+const DEAD_CODE_LIST_KEYS = [
+  "unusedFiles", "unusedFileCount", "unusedExports", "unusedExportCount", "unusedDeps",
+  "unlistedDeps", "unlistedDepCount", "dupes", "dupeCount", "dupePercent",
+];
+
+test("deadCode is not applicable without a root package.json", () => {
+  const { dir } = makeTmpRepo({ mutate: (repoDir) => fs.rmSync(path.join(repoDir, "package.json")) });
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "audit-fake-"));
+  const marker = path.join(scratch, "invoked");
+  const fake = path.join(scratch, "knip");
+  fs.writeFileSync(fake, `#!/bin/sh\necho x >> "${marker}"\n`, { mode: 0o755 });
+
+  const census = withEnv({ AUDIT_KNIP_BIN: fake, AUDIT_JSCPD_BIN: fake }, () => runCensus(dir));
+  assert.deepEqual(census.deadCode, { applicable: false, reason: "no package.json at repo root" });
+  assert.equal(fs.existsSync(marker), false, "no tool may run when the section is not applicable");
+});
+
+test("deadCode with both tools forced not-installed", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  assert.equal(census.deadCode.applicable, true);
+  assert.deepEqual(census.deadCode.tools, { knip: { status: "not-installed" }, jscpd: { status: "not-installed" } });
+  for (const key of DEAD_CODE_LIST_KEYS) assert.ok(!(key in census.deadCode), `${key} must be absent`);
+  assert.equal(census.errors, undefined);
+});
+
+test("census top level is the seven existing sections plus deadCode", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  assert.deepEqual(Object.keys(census), [
+    "repo", "generatedAt", "git", "inventory", "boundary", "db", "tests", "docs", "security", "meta", "deadCode",
+  ]);
 });

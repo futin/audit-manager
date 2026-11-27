@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// census.mjs — deterministic, zero-dependency repo census.
+// census.mjs — deterministic repo census. No dependencies of its own (Node built-ins only); optionally invokes knip/jscpd if installed.
 //
 // Walks a repo once (git ls-files when it's a git work tree, a recursive fs
 // walk otherwise), then runs a set of independent "sections" over the shared
@@ -8,8 +8,8 @@
 // `errors.<section>` and every other section still prints. The only thing
 // that exits the process non-zero is the repo path not existing at all.
 //
-// This file defines seven sections (`inventory`, `boundary`, `db`, `tests`,
-// `docs`, `security`, `meta`) — the full census schema (see PLAN.md's
+// This file defines eight sections (`inventory`, `boundary`, `db`, `tests`,
+// `docs`, `security`, `meta`, `deadCode`) — the full census schema (see PLAN.md's
 // output-schema contract). Each one receives the same shared `ctx` (repo
 // root, discovered file list, git flag) so the walk only ever runs once.
 //
@@ -1070,8 +1070,40 @@ function buildMeta(ctx) {
   };
 }
 
+// --- deadCode ---------------------------------------------------------------
+//
+// Runs knip (unused files / exports / dependencies) and jscpd (copy-paste) when they are ALREADY installed — never npx or any fetch-and-run —
+// and returns capped candidate lists for the architecture auditor. Each tool's own failure lands in its status object, never a throw, so one
+// tool breaking never hides the other. See the dead-code census design spec (docs/superpowers/specs/2026-11-27-audit-dead-code-census-design.md).
+
+const DEAD_CODE_TOOLS = { knip: "AUDIT_KNIP_BIN", jscpd: "AUDIT_JSCPD_BIN" };
+
+/**
+ * Finds an installed `name` binary. The env seam (AUDIT_KNIP_BIN / AUDIT_JSCPD_BIN), when set, wins outright: a path → that binary, "" → not
+ * installed. Returns null when nothing is found.
+ * @returns {{bin: string, source: "repo"|"path"|"env"} | null}
+ */
+function findTool(name, ctx, workspaceRoot) {
+  const seam = process.env[DEAD_CODE_TOOLS[name]];
+  if (seam !== undefined) return seam === "" ? null : { bin: seam, source: "env" };
+  return null;
+}
+
+/** knip and jscpd as measured dead-code candidates. */
+function buildDeadCode(ctx) {
+  if (!fs.existsSync(path.join(ctx.repoPath, "package.json"))) {
+    return { applicable: false, reason: "no package.json at repo root" };
+  }
+  const result = { applicable: true, tools: {} };
+  for (const name of Object.keys(DEAD_CODE_TOOLS)) {
+    const found = findTool(name, ctx, ctx.repoPath);
+    if (!found) result.tools[name] = { status: "not-installed" };
+  }
+  return result;
+}
+
 // Section registry. Every section receives the same shared `ctx`
-// ({ repoPath, files, git }) built once per run — the full seven-section
+// ({ repoPath, files, git }) built once per run — the full eight-section
 // schema (see PLAN.md's output-schema contract).
 const SECTIONS = {
   inventory: buildInventory,
@@ -1081,6 +1113,7 @@ const SECTIONS = {
   docs: buildDocs,
   security: buildSecurity,
   meta: buildMeta,
+  deadCode: buildDeadCode,
 };
 
 /**
