@@ -1,0 +1,11 @@
+{
+  "name": "audit-manager-marketplace",
+  "owner": { "name": "andrejajevtic" },
+  "plugins": [
+    {
+      "name": "audit-manager",
+      "source": "./",
+      "description": "Incremental whole-repo audit (/audit) with a coverage ledger"
+    }
+  ]
+}

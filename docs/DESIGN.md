@@ -3,6 +3,9 @@
 Date: 2026-08-27
 Status: approved design, pre-implementation
 
+Later audit specs live in `~/claude-global/docs/superpowers/specs/`: `2026-11-25-audit-serial-design.md`, `2026-11-27-audit-dead-code-census-design.md`,
+and `2026-11-30-audit-manager-incremental-design.md` (this repo's move and the coverage ledger).
+
 ## Purpose
 
 Point at any repo and get one severity-ranked report of its systemic weaknesses —

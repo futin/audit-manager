@@ -8,7 +8,7 @@
 
 **Tech Stack:** Node built-ins only (`node:fs`, `node:path`, `node:child_process`, `node:test`, `node:assert`). ESM `.mjs`. Markdown skill files.
 
-**Spec:** `~/.claude/skills/audit/DESIGN.md` — read it first; this plan argues from it.
+**Spec:** [DESIGN.md](DESIGN.md) — read it first; this plan argues from it.
 
 ## Global Constraints
 
