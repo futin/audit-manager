@@ -1,0 +1,147 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { recheckStatus, routePriors } from "../reconcile.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const CLI = path.join(__dirname, "..", "reconcile.mjs");
+
+const dimOf = ({ changed = [], dependents = [], sample = [], skipped = [], reason, shards, mode = "delta" } = {}) => ({
+  mode, ...(reason ? { reason } : {}), ledger: shards !== null, hits: [], changed, dependents, sample, skipped,
+  shards: shards !== undefined ? shards : [[...changed, ...dependents, ...sample].sort()], sampleOldest: null,
+});
+/** Scope whose versions are "v:<rel>" for every rel listed in `files`. */
+const scopeOf = (dims, files) => ({
+  runId: "20261130T090503-abc1234", commit: "abc1234", date: "2026-11-30", dirty: false,
+  versions: Object.fromEntries(files.map((f) => [f, `v:${f}`])), bytes: {}, lines: {}, tpl: {}, dims,
+});
+/** A prior finding citing `paths` at their current version ("v:<rel>") unless `v` overrides. */
+const finding = (id, dimensions, paths, { severity = "Important", v } = {}) => ({
+  id, dimensions, severity, file: paths[0], line: 3, cited: paths.map((p) => ({ path: p, v: v ?? `v:${p}` })),
+});
+const route = (findings, scope, full = false) => routePriors({ priorRun: { findings }, scope, full });
+
+test("every cited file skipped → carried-unchanged", () => {
+  const scope = scopeOf({ bugs: dimOf({ skipped: ["a.ts", "b.ts"], sample: ["c.ts"] }) }, ["a.ts", "b.ts", "c.ts"]);
+  assert.deepEqual(route([finding("F1", ["bugs"], ["a.ts", "b.ts"])], scope), [{ id: "F1", route: "carried-unchanged", dim: "bugs" }]);
+});
+
+test("one cited evidence file in changed → auditor", () => {
+  const scope = scopeOf({ bugs: dimOf({ skipped: ["a.ts"], changed: ["b.ts"] }) }, ["a.ts", "b.ts"]);
+  assert.deepEqual(route([finding("F1", ["bugs"], ["a.ts", "b.ts"])], scope), [{ id: "F1", route: "auditor", dim: "bugs", shard: 1 }]);
+});
+
+test("cited file itself in sample → auditor, shard = the shard holding it", () => {
+  const scope = scopeOf({ bugs: dimOf({ sample: ["a.ts", "z.ts"], shards: [["z.ts"], ["a.ts"]] }) }, ["a.ts", "z.ts"]);
+  assert.deepEqual(route([finding("F1", ["bugs"], ["a.ts"])], scope), [{ id: "F1", route: "auditor", dim: "bugs", shard: 2 }]);
+});
+
+test("cited file in dependents (fix landed in a callee) → auditor", () => {
+  const scope = scopeOf({ bugs: dimOf({ dependents: ["a.ts"], changed: ["callee.ts"] }) }, ["a.ts", "callee.ts"]);
+  assert.deepEqual(route([finding("F1", ["bugs"], ["a.ts"])], scope), [{ id: "F1", route: "auditor", dim: "bugs", shard: 1 }]);
+});
+
+test("cited file deleted → recheck; outside the dimension's scope → recheck; a Minor follows the same routes", () => {
+  const scope = scopeOf({ bugs: dimOf({ skipped: ["a.ts"] }) }, ["a.ts", "docs/x.md"]);
+  assert.deepEqual(
+    route([
+      finding("F1", ["bugs"], ["a.ts", "gone.ts"]),
+      finding("F2", ["bugs"], ["docs/x.md"]),
+      finding("F3", ["bugs"], ["gone.ts"], { severity: "Minor" }),
+      finding("F4", ["bugs"], ["a.ts"], { severity: "Minor" }),
+    ], scope),
+    [
+      { id: "F1", route: "recheck", dim: "bugs" },
+      { id: "F2", route: "recheck", dim: "bugs" },
+      { id: "F3", route: "recheck", dim: "bugs" },
+      { id: "F4", route: "carried-unchanged", dim: "bugs" },
+    ],
+  );
+});
+
+test("skipped file whose cited version differs from the current one → recheck, never carried", () => {
+  const scope = scopeOf({ bugs: dimOf({ skipped: ["a.ts"] }) }, ["a.ts"]);
+  assert.deepEqual(route([finding("F1", ["bugs"], ["a.ts"], { v: "older" })], scope), [{ id: "F1", route: "recheck", dim: "bugs" }]);
+});
+
+test("priorRun null → []; a version-less prior (markdown only) → every finding auditor, shard of its file else 1", () => {
+  const scope = scopeOf({ bugs: dimOf({ skipped: ["a.ts"], sample: ["b.ts", "c.ts"], shards: [["c.ts"], ["b.ts"]] }) }, ["a.ts", "b.ts", "c.ts"]);
+  assert.deepEqual(routePriors({ priorRun: null, scope, full: false }), []);
+  const bare = (id, file) => ({ id, dimensions: ["bugs"], severity: "Important", file, line: 1, cited: [{ path: file }] });
+  assert.deepEqual(route([bare("F1", "b.ts"), bare("F2", "a.ts")], scope), [
+    { id: "F1", route: "auditor", dim: "bugs", shard: 2 },
+    { id: "F2", route: "auditor", dim: "bugs", shard: 1 },
+  ]);
+});
+
+test("full: true → every finding auditor", () => {
+  const scope = scopeOf({ bugs: dimOf({ skipped: ["a.ts"], changed: ["b.ts"] }) }, ["a.ts", "b.ts"]);
+  assert.deepEqual(route([finding("F1", ["bugs"], ["a.ts"]), finding("F2", ["bugs"], ["gone.ts"])], scope, true), [
+    { id: "F1", route: "auditor", dim: "bugs", shard: 1 },
+    { id: "F2", route: "auditor", dim: "bugs", shard: 1 },
+  ]);
+});
+
+test("recheckStatus maps UPHELD → still-open, REFUTED → resolved, anything else throws", () => {
+  assert.equal(recheckStatus("UPHELD"), "still-open");
+  assert.equal(recheckStatus("REFUTED"), "resolved");
+  assert.throws(() => recheckStatus("MAYBE"), /verdict/);
+});
+
+test("two-dimension finding db+bugs: skipped in both → carried; skipped in db, sample in bugs → auditor bugs", () => {
+  const both = scopeOf({ db: dimOf({ skipped: ["q.ts"] }), bugs: dimOf({ skipped: ["q.ts"] }) }, ["q.ts"]);
+  assert.deepEqual(route([finding("F1", ["db", "bugs"], ["q.ts"])], both), [{ id: "F1", route: "carried-unchanged", dim: "db" }]);
+  const split = scopeOf({ db: dimOf({ skipped: ["q.ts"] }), bugs: dimOf({ sample: ["q.ts"] }) }, ["q.ts"]);
+  assert.deepEqual(route([finding("F1", ["db", "bugs"], ["q.ts"])], split), [{ id: "F1", route: "auditor", dim: "bugs", shard: 1 }]);
+});
+
+test("db+bugs where only db ran: routed by db alone; neither ran → carried-not-run", () => {
+  const scope = scopeOf({ db: dimOf({ skipped: ["q.ts"] }) }, ["q.ts"]);
+  assert.deepEqual(route([finding("F1", ["db", "bugs"], ["q.ts"]), finding("F2", ["security"], ["q.ts"])], scope), [
+    { id: "F1", route: "carried-unchanged", dim: "db" },
+    { id: "F2", route: "carried-not-run", dim: "security" },
+  ]);
+});
+
+test("quick tier and census-unavailable dimensions (shards null) → every prior auditor, none recheck", () => {
+  const quick = scopeOf({ bugs: dimOf({ mode: "full", reason: "quick tier", shards: null }) }, ["a.ts"]);
+  assert.deepEqual(route([finding("F1", ["bugs"], ["a.ts"]), finding("F2", ["bugs"], ["gone.ts"])], quick), [
+    { id: "F1", route: "auditor", dim: "bugs" },
+    { id: "F2", route: "auditor", dim: "bugs" },
+  ]);
+  const unavailable = scopeOf({ security: dimOf({ mode: "full", reason: "census unavailable", shards: null }) }, ["a.ts"]);
+  assert.deepEqual(route([finding("F1", ["security"], ["gone.ts"])], unavailable), [{ id: "F1", route: "auditor", dim: "security" }]);
+});
+
+test("resolved and refuted priors are not routed", () => {
+  const scope = scopeOf({ bugs: dimOf({ skipped: ["a.ts"] }) }, ["a.ts"]);
+  const done = { ...finding("F1", ["bugs"], ["a.ts"]), status: "resolved" };
+  const refuted = { ...finding("F2", ["bugs"], ["a.ts"]), status: "refuted" };
+  assert.deepEqual(route([done, refuted, { ...finding("F3", ["bugs"], ["a.ts"]), status: "still-open" }], scope), [
+    { id: "F3", route: "carried-unchanged", dim: "bugs" },
+  ]);
+});
+
+test("CLI: --prior writes priors-routed.json equal to routePriors; without --prior writes []", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "reconcile-"));
+  const scope = scopeOf({ bugs: dimOf({ skipped: ["a.ts"], changed: ["b.ts"] }) }, ["a.ts", "b.ts"]);
+  fs.writeFileSync(path.join(dir, "scope.json"), JSON.stringify(scope));
+  const priorRun = { runId: "r0", findings: [finding("F1", ["bugs"], ["a.ts"]), finding("F2", ["bugs"], ["b.ts"]), finding("F3", ["bugs"], ["gone.ts"])] };
+  const priorFile = path.join(dir, "prior.json");
+  fs.writeFileSync(priorFile, JSON.stringify(priorRun));
+
+  let r = spawnSync(process.execPath, [CLI, "--state", dir, "--prior", priorFile], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const written = JSON.parse(fs.readFileSync(path.join(dir, "priors-routed.json"), "utf8"));
+  assert.deepEqual(written, routePriors({ priorRun, scope, full: false }));
+  assert.deepEqual(written.map((x) => x.route), ["carried-unchanged", "auditor", "recheck"]);
+
+  r = spawnSync(process.execPath, [CLI, "--state", dir], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, "priors-routed.json"), "utf8")), []);
+});
