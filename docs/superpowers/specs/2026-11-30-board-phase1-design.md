@@ -1,6 +1,6 @@
 # Audit board — phase 1 (read-only)
 
-Date: 2026-11-30 · Status: draft for approval · Branch: `docs/board-phase1-spec`
+Date: 2026-11-30 · Status: approved (autopilot, after review rounds 1–2) · Branch: `docs/board-phase1-spec`
 Mocks: [`2026-11-30-board-phase1-mockups/`](2026-11-30-board-phase1-mockups/) — read [`00-mock-audit.md`](2026-11-30-board-phase1-mockups/00-mock-audit.md)
 first; it lists every place this spec overrides a mock. Canvas: https://claude.ai/artifact/73RHR3qiY4fdzt16HzYzbD, page `01 Board — locked`.
 
