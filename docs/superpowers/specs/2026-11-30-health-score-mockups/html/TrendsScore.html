@@ -1,0 +1,112 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Trends — health score</title><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--frame:#e9e9e7;--board:#f4f4f3;--steel:#ededec;--strip:#fff;--strip-hi:#f2f2f1;--hairline:#eaeae8;--hairline2:#dcdcda;--ink:#131313;--ink2:#525252;--ink3:#6b6b6b;--green:#38631a;--amber:#c4761f;--amber-ink:#8a5214;--red:#b03b28;--mustard-ink:#6b5a10;--t-green:#eef6e6;--t-amber:#fbf1e4;--t-red:#fbe9e5;--t-must:#f6f1d9;--minor:#c9c9c6}
+*{box-sizing:border-box}
+body{margin:0;font-family:'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased;background:var(--frame)}
+a{color:inherit;text-decoration:none}a:hover{color:var(--ink)}
+.sp{flex:1}
+.row{display:flex;align-items:center;gap:8px}
+.muted{color:var(--ink3)}.xs{font-size:11px}.sm{font-size:12px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px}
+.gr{width:30px;height:26px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex:none}
+.gG{background:var(--t-green);color:var(--green)}.gC{background:var(--t-must);color:var(--mustard-ink)}.gD{background:var(--t-amber);color:var(--amber-ink)}.gE{background:var(--t-amber);color:var(--red)}.gF{background:var(--t-red);color:var(--red)}.gN{background:transparent;color:var(--ink3);font-weight:500}
+.well{background:var(--board);border-radius:16px;padding:24px;margin:12px;display:flex;flex-direction:column;gap:18px}
+.pane{background:var(--strip);border:1px solid var(--hairline);border-radius:14px;padding:16px;min-width:0}
+.pt{font-size:15px;font-weight:600}
+.scroll{overflow-x:auto}
+.mx{display:grid;grid-template-columns:130px repeat(4,132px);min-width:660px}
+.mx>div{padding:8px 6px;border-bottom:1px solid var(--hairline);font-size:13px;display:flex;align-items:center;gap:8px;min-height:42px}
+.mx>.h{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);min-height:0}
+.cnt{color:var(--ink);font-weight:600;font-size:13px;white-space:nowrap}
+.chart{display:flex;align-items:flex-end;gap:26px;height:210px;padding:0 8px;border-bottom:1px solid var(--hairline2)}
+.col{display:flex;flex-direction:column;align-items:center;gap:6px;width:76px}
+.stack{width:36px;display:flex;flex-direction:column-reverse;border-radius:6px;overflow:hidden}
+.stack>i{display:block;width:100%}
+.lbl{display:flex;gap:26px;padding:6px 8px 0}
+.lbl>div{width:76px;text-align:center;font-size:11.5px;color:var(--ink3)}
+.flow{display:flex;gap:26px;padding:2px 8px 0}
+.flow>div{width:76px;text-align:center;white-space:nowrap}
+.up{color:var(--red);font-weight:600}.down{color:var(--green);font-weight:600}
+</style></head><body>
+<div class="well">
+  <div>
+    <div style="font-size:22px;font-weight:600;letter-spacing:-.01em">ixray</div>
+    <div class="sm muted" style="margin-top:3px">4 of 4 run records shown · health score 0–100 beside each grade · history regraded with the new rule (old reports printed F overall on all four runs)</div>
+  </div>
+
+  <section class="pane" aria-label="Grades across runs">
+    <div class="row" style="margin-bottom:6px;flex-wrap:wrap"><span class="pt">Grades across runs</span><span class="sm muted">health score 0–100 · A 90+ · B 75+ · C 60+ · D 45+ · E 30+ · F below 30</span></div>
+    <div class="scroll">
+      <div class="mx" role="table" aria-label="Grade and health score per dimension per run">
+        <div class="h">Dimension</div><div class="h">6 Nov · deep</div><div class="h">9 Nov · deep</div><div class="h">17 Nov · deep</div><div class="h">27 Nov · deep</div>
+        
+          <div style="font-weight:700">overall</div>
+          <div><span class="gr gE">E</span><span class="mono cnt">42</span></div><div><span class="gr gC">C</span><span class="mono cnt">65</span></div><div><span class="gr gE">E</span><span class="mono cnt">44</span></div><div><span class="gr gD">D</span><span class="mono cnt">52</span></div>
+
+          <div style="font-weight:500">architecture</div>
+          <div><span class="gr gE">E</span><span class="mono cnt">40</span></div><div><span class="gr gD">D</span><span class="mono cnt">59</span></div><div><span class="gr gE">E</span><span class="mono cnt">44</span></div><div><span class="gr gD">D</span><span class="mono cnt">49</span></div>
+
+          <div style="font-weight:500">fe-be</div>
+          <div><span class="gr gE">E</span><span class="mono cnt">40</span></div><div><span class="gr gC">C</span><span class="mono cnt">72</span></div><div><span class="gr gG">B</span><span class="mono cnt">75</span></div><div><span class="gr gG">A</span><span class="mono cnt">91</span></div>
+
+          <div style="font-weight:500">db</div>
+          <div><span class="gr gC">C</span><span class="mono cnt">63</span></div><div><span class="gr gG">A</span><span class="mono cnt">95</span></div><div><span class="gr gE">E</span><span class="mono cnt">40</span></div><div><span class="gr gD">D</span><span class="mono cnt">52</span></div>
+
+          <div style="font-weight:500">runtime</div>
+          <div><span class="gr gN">–</span><span class="mono cnt"></span></div><div><span class="gr gN">–</span><span class="mono cnt"></span></div><div><span class="gr gE">E</span><span class="mono cnt">34</span></div><div><span class="gr gD">D</span><span class="mono cnt">52</span></div>
+
+          <div style="font-weight:500">tests</div>
+          <div><span class="gr gE">E</span><span class="mono cnt">32</span></div><div><span class="gr gG">B</span><span class="mono cnt">80</span></div><div><span class="gr gG">B</span><span class="mono cnt">85</span></div><div><span class="gr gD">D</span><span class="mono cnt">52</span></div>
+
+          <div style="font-weight:500">docs</div>
+          <div><span class="gr gD">D</span><span class="mono cnt">53</span></div><div><span class="gr gG">B</span><span class="mono cnt">82</span></div><div><span class="gr gG">A</span><span class="mono cnt">91</span></div><div><span class="gr gG">B</span><span class="mono cnt">79</span></div>
+
+          <div style="font-weight:500">bugs</div>
+          <div><span class="gr gF">F</span><span class="mono cnt">27</span></div><div><span class="gr gD">D</span><span class="mono cnt">50</span></div><div><span class="gr gF">F</span><span class="mono cnt">29</span></div><div><span class="gr gE">E</span><span class="mono cnt">37</span></div>
+
+          <div style="font-weight:500">security</div>
+          <div><span class="gr gE">E</span><span class="mono cnt">38</span></div><div><span class="gr gG">B</span><span class="mono cnt">77</span></div><div><span class="gr gG">A</span><span class="mono cnt">100</span></div><div><span class="gr gG">A</span><span class="mono cnt">99</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="pane" aria-label="Open findings per run">
+    <div class="row" style="margin-bottom:14px;flex-wrap:wrap"><span class="pt">Open findings per run</span><span class="sp"></span><span class="sm muted">in range: <span class="up">+249 found</span> · <span class="down">−188 resolved</span> · 92 open now</span></div>
+    <div class="chart" role="img" aria-label="Open findings: 6 Nov 116; 9 Nov 58; 17 Nov 48; 27 Nov 92">
+      
+        <div class="col">
+          <span class="sm" style="font-weight:600">116</span>
+          <div class="stack"><i style="height:2px;background:var(--red)"></i><i style="height:40px;background:var(--amber)"></i><i style="height:138px;background:var(--minor)"></i></div>
+        </div>
+      
+        <div class="col">
+          <span class="sm" style="font-weight:600">58</span>
+          <div class="stack"><i style="height:0px;background:var(--red)"></i><i style="height:9px;background:var(--amber)"></i><i style="height:81px;background:var(--minor)"></i></div>
+        </div>
+      
+        <div class="col">
+          <span class="sm" style="font-weight:600">48</span>
+          <div class="stack"><i style="height:2px;background:var(--red)"></i><i style="height:17px;background:var(--amber)"></i><i style="height:56px;background:var(--minor)"></i></div>
+        </div>
+      
+        <div class="col">
+          <span class="sm" style="font-weight:600">92</span>
+          <div class="stack"><i style="height:0px;background:var(--red)"></i><i style="height:14px;background:var(--amber)"></i><i style="height:129px;background:var(--minor)"></i></div>
+        </div>
+      
+    </div>
+    <div class="lbl"><div>6 Nov</div><div>9 Nov</div><div>17 Nov</div><div>27 Nov</div></div>
+    <div class="flow xs">
+      <div><span class="up">+85</span> <span class="down">−5</span></div><div><span class="up">+53</span> <span class="down">−111</span></div><div><span class="up">+42</span> <span class="down">−50</span></div><div><span class="up">+69</span> <span class="down">−22</span></div>
+    </div>
+    <div class="row xs muted" style="gap:14px;margin-top:14px;flex-wrap:wrap">
+      <span class="row" style="gap:6px"><i style="width:10px;height:10px;border-radius:3px;background:var(--red);display:inline-block"></i>Critical</span>
+      <span class="row" style="gap:6px"><i style="width:10px;height:10px;border-radius:3px;background:var(--amber);display:inline-block"></i>Important</span>
+      <span class="row" style="gap:6px"><i style="width:10px;height:10px;border-radius:3px;background:var(--minor);display:inline-block"></i>Minor</span>
+      <span class="sp"></span><span>under each bar: <span class="up">+new</span> <span class="down">−resolved</span> in that run</span>
+    </div>
+  </section>
+</div>
+</body></html>
