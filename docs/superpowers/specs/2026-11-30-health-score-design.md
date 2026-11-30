@@ -200,7 +200,7 @@ The first row is the anti-goal: seven clean dimensions and one open Critical can
   without a score last; ties as today. When a side has no score the change text shows `–` for it, as today. `gradeIndex` / `GRADE_ORDER` go once
   nothing calls them.
 - *Side rail*: letter only, as today.
-- *E* gets its own chip colour between D and F (mock: D's amber tint with F's red ink), defined once in `shared/theme.css` for every theme, and the
+- *E* gets its own chip colour between D and F (mock: D's amber tint with F's red ink), defined once beside the other chip classes in `client/src/styles.css`, on the theme's tokens so it holds in every theme, and the
   four copies of the letter-to-class map (`client/src/components/SideRail.tsx`, `client/src/views/Overview/GradeGrid.tsx`,
   `client/src/views/Run/ReportCards.tsx`, `client/src/views/Trends/GradeMatrix.tsx`) collapse into one shared place.
 

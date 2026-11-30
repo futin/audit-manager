@@ -40,8 +40,8 @@ length or size figure here is soft.
 
 1. **A record with scores and a later rule change** — shown exactly as recorded, never regraded. Test in Task 4 (recorded record keeps a score that
    the current rule would compute differently).
-2. **Imported record with `census.loc.source` null** — regrade uses `loc.total`, never crashes on a missing `census`. Test in Task 4 (imported record
-   with no `census` at all → Minor term 0, no throw).
+2. **Imported record with `census.loc.source` null** — regrade uses `loc.total`, never crashes when `census.loc` is null (what
+   `skills/audit/legacy-chain.mjs:177` writes when the report gave no LOC) or `census` is absent. Tests in Task 4.
 3. **Trends range starting mid-history with carried cells** — a carried cell carries the score too, and never reaches outside the range. Test in Task 5.
 4. **Overview with a mix of scored and unscored rows** (no run, nothing ran) — worst-first puts null scores last, change text shows `–`. Test in Task 9.
 5. **Real records under the new code** — no ixray, lookout or claude-agents-dashboard record fails to load. Task 10.
@@ -68,7 +68,10 @@ length or size figure here is soft.
   - `gradeRun({ findings, dims, loc }) -> { [dim]: { score, grade, note? }, overall, overallScore, heldBy? }` — orders `dims` by `DIMENSIONS` from
     `census.mjs` before calling `overallOf`; never writes `bump`.
 
-- [ ] **Step 1: Write the failing tests** in `grade.test.mjs` (replace the ladder tests; keep the `countSeverities` ones):
+- [ ] **Step 1: Write the failing tests** in `grade.test.mjs` (replace the ladder tests; the three CLI tests at ~83–112 are rewritten on scores —
+  with their own `stateWith` defaults (`loc { source: 10000, docs: 2000 }`, dims bugs/docs/tests), one Important in bugs → bugs `{ score: 77, grade: "B" }`,
+  docs and tests `{ score: 100, grade: "A" }`, `overall: "A"`, `overallScore: 92`, no `heldBy`, no `bump`; the docs/source test asserts scores
+  computed from the two denominators and that they differ; `loc: null` keeps the note):
   - every row of the spec's anchor table, through `gradeDimension` (loc 100,000 unless stated): nothing → 100 A; 10 M → 91 A; 12 M → 89 B; 1 I → 77 B;
     2 I → 63 C; 3 I → 53 D; 1 C → 50 D; 4 I → 45 D; 1 C + 1 I → 43 E; 5 I → 40 E; 2 C → 33 E; 3 C → 25 F; 10 C → 9 F; 89 M at loc 80,000 → 47 D;
     2 C at loc 80,000 → 33 E; 5 M with loc `undefined` → 100 A with the note; 5 M with loc 0 → same.
@@ -78,10 +81,10 @@ length or size figure here is soft.
     `[architecture 49, fe-be 91, db 52, runtime 52, tests 52, docs 79, bugs 37, security 99]` → 52 D, `heldBy: "bugs"`; `77, 63` → 70 C no `heldBy`;
     `100, 70` → 85 B no `heldBy` (equal is not capped); single `40` → 40 E; empty → `{ overallScore: null, overall: null }`.
   - tie: two dims at the lowest score, cap applies → `heldBy` is the first in the order given.
-  - `gradeRun`: `docs` uses `loc.docs` (e.g. 10 Minors with `loc: { source: 1_000_000, docs: 100_000 }` → docs 91, a code dim with the same 10 Minors →
-    100); a finding with two dimensions counts in each; a `carried-not-run` Critical is not counted; dims passed in a non-`DIMENSIONS` order still tie-break
+  - `gradeRun`: `docs` uses `loc.docs` (e.g. 10 Minors with `loc: { source: 100_000, docs: 10_000 }` → docs 50, a code dim with the same 10 Minors →
+    91); a finding with two dimensions counts in each; a `carried-not-run` Critical is not counted; dims passed in a non-`DIMENSIONS` order still tie-break
     by `DIMENSIONS`; result has no `bump` key.
-  - the exports `DENSITY_THRESHOLDS`, `severityGrade`, `densityGrade` are gone (`import * as g` → `g.severityGrade === undefined`).
+  - the exports `DENSITY_THRESHOLDS`, `severityGrade`, `densityGrade`, `overallGrade` are gone (`import * as g` → `g.severityGrade === undefined`).
 - [ ] **Step 2: Run** `node --test skills/audit/test/grade.test.mjs` — expect FAIL (missing exports).
 - [ ] **Step 3: Implement** the exports above in `grade.mjs`; rewrite the header comment to describe the score rule and `grades.json` =
   `{ [dim]: { score, grade, note? }, overall, overallScore, heldBy? }`. The CLI `main` is otherwise unchanged.
@@ -154,7 +157,7 @@ length or size figure here is soft.
 **Interfaces:**
 - Produces:
   - types: `Grade = 'A' | 'B' | 'C' | 'D' | 'E' | 'F'`; `DimensionResult.score?: number | null`; `Run.overall?: { grade: Grade | null; bump: boolean;
-    score?: number | null; heldBy?: string }`; `Run.imported?: { from: string; at: string }`; `RunRecord.regraded?: { printed: string | null }`.
+    score?: number | null; heldBy?: string }`; `Run.imported?: { from: string; at: string }`; `Run.census.loc` becomes `{ total: number | null; source: number | null; docs: number | null } | null`; `RunRecord.regraded?: { printed: string | null }`.
   - `Skill.grade: { gradeDimension(c: { C: number; I: number; M: number; loc?: number }): { score: number; grade: string; note?: string };
     overallOf(entries: [string, number][]): { overallScore: number | null; overall: string | null; heldBy?: string } }`.
   - `regrade(run: Run, skill: Pick<Skill, 'grade' | 'DIMENSIONS'>): { run: Run; regraded?: { printed: string | null } }` — pure; never mutates its
@@ -180,8 +183,8 @@ Behaviour of `regrade` (spec, *What changes on the board*):
   - a ran dimension with no `dimensions` entry (as in `strippedRun()`) → `score: null, grade: null`, and the overall equals the overall of the other
     dimensions alone.
   - denominators: native record with `loc.source` 100,000 and 10 Minors → 91; `docs` uses `loc.docs`; imported record with `loc.source` null and
-    `loc.total` 100,000, 10 Minors → 91; native record with `loc.source` null and `loc.total` 100,000, 10 Minors → 100; imported record with no
-    `census` → Minor term 0, no throw.
+    `loc.total` 100,000, 10 Minors → 91; native record with `loc.source` null and `loc.total` 100,000, 10 Minors → 100; imported record with
+    `census: { loc: null }` (as `legacy-chain.mjs:177` writes) → Minor term 0, no throw; imported record with no `census` → same.
   - a regraded dimension has no `note` even if the record had one.
   - the input object is not mutated (deep-equal to a copy taken before).
   - `skill-bridge.test.ts`: `loadSkill()` exposes `grade.gradeDimension` and `grade.overallOf`, and `gradeDimension({ C: 1, I: 0, M: 0, loc: 100000 })`
@@ -191,7 +194,12 @@ Behaviour of `regrade` (spec, *What changes on the board*):
 - [ ] **Step 2: Run** `pnpm run test:app -- test/server/regrade.test.ts test/server/skill-bridge.test.ts test/server/reader.test.ts` — expect FAIL.
 - [ ] **Step 3: Implement**: load `grade.mjs` in `loadSkill` beside the other three; write `regrade.ts`; in `reader.ts`'s `parse`, regrade after
   `validateRun` succeeds so the memo keeps the regraded record.
-- [ ] **Step 4: Run** `pnpm test && pnpm typecheck` — expect PASS (fix any type fallout in the server here, not in the client).
+- [ ] **Step 4: Update the existing tests the regrade changes.** The shared fixture `baseRun()` (`skills/audit/test/fixture-report/run.json`) has
+  no scores, so from now on it is served regraded: fe-be 77 B, runtime 97 A, docs 92 A, security 100 A, overall A 92, `bump: false`. Update
+  `test/server/rows.e2e.test.ts` (~36–38, 47, 49, 61, 101: letters from `overall.grade` overrides become the regraded letter — give those records
+  `score` keys where the test means a stored letter) and `test/server/reader.test.ts:127-134` (the memo test: change something the regrade keeps,
+  e.g. `runId` or a finding count, instead of the overall letter). Then run `pnpm test && pnpm typecheck` — PASS (type fallout in the server here,
+  not in the client).
 - [ ] **Step 5: Commit** `feat(server): regrade unscored records with the skill's rule`.
 
 ### Task 5: API shapes — rows, runs, detail, trends
@@ -216,11 +224,14 @@ Behaviour of `regrade` (spec, *What changes on the board*):
 - [ ] **Step 1: Write the failing tests**:
   - `trends.test.ts`: a carried cell carries the last real `score` with `carried: true`; the carry never reaches a run before the range (range starting
     mid-history: first column's not-run dimension is `{ grade: null, score: null, carried: false }`); columns carry `added` / `resolved` counted from
-    the run's findings (fixture: 3 new, 2 resolved, 1 refuted → `added 3, resolved 2`); `regraded` true only on a column whose `RunRecord` has
+    each run's own findings (two columns: older 3 new, 2 resolved, 1 refuted → `added 3, resolved 2`; newer 1 new,
+    4 resolved → `added 1, resolved 4`); `regraded` true only on a column whose `RunRecord` has
     `regraded`; `overallScore` from the record; the response has no `newest` key (update the empty-range `toEqual` at line ~111).
-  - `rows.e2e.test.ts`: `latest.overall` for a scored record → `{ grade, score, heldBy: null, regraded: null }`; for an unscored record →
-    `regraded: { printed: <stored letter> }` and a numeric score; `priorScore` set when there is a prior run; `/runs` items carry `OverallView`;
-    `/runs/:runId` detail carries `regraded`. Update the existing `bump` expectations (lines ~49, 101, 169, 177) to the new shape.
+  - `rows.e2e.test.ts`: a scored, capped record (`overall: { grade: 'D', bump: false, score: 52, heldBy: 'bugs' }`, scores on every ran dimension)
+    → `latest.overall` exactly `{ grade: 'D', score: 52, heldBy: 'bugs', regraded: null }`; the unscored `baseRun()` → `{ grade: 'A', score: 92,
+    heldBy: null, regraded: { printed: 'B' } }`; with a scored prior run at `{ grade: 'C', score: 65 }` before the `baseRun()` → `priorGrade: 'C',
+    priorScore: 65`; `/runs` items carry those `OverallView`s; `/runs/:runId` detail carries `regraded: { printed: 'B' }` for `baseRun()` and `null` for
+    the scored one. Update the remaining `bump` expectations (~169, 177) to the new shape.
 - [ ] **Step 2: Run** `pnpm run test:app -- test/server` — expect FAIL.
 - [ ] **Step 3: Implement**; build `OverallView` in one helper in `rows.service.ts` used by `summary` and `runs`.
 - [ ] **Step 4: Keep the client compiling.** Make the smallest client edits the new types force — read `overall.grade` from `OverallView`, stop
@@ -241,8 +252,8 @@ Behaviour of `regrade` (spec, *What changes on the board*):
 - Produces: `gradeClass(grade: string | null | undefined): 'gG' | 'gC' | 'gD' | 'gE' | 'gF' | 'gN'` — A and B → `gG`, C → `gC`, D → `gD`, E → `gE`,
   F → `gF`, anything else → `gN`.
 
-The spec says "defined once in `shared/theme.css`"; the chip classes actually live in `client/src/styles.css` and use the theme's tokens, so `.gE`
-goes there, beside `.gD` and `.gF`: background `var(--t-amber)`, colour `var(--red)` (mock: `docs/design/mockups/Trends.dc.html` `.gE`). One definition,
+The chip classes live in `client/src/styles.css` (not `shared/theme.css`; the spec and `00-mock-audit.md` were corrected on this branch with the
+plan) and use the theme's tokens, so `.gE` goes there, beside `.gD` and `.gF`: background `var(--t-amber)`, colour `var(--red)` (mock: `docs/design/mockups/Trends.dc.html` `.gE`). One definition,
 every theme.
 
 - [ ] **Step 1: Write the failing test**: `gradeClass` for each of `A B C D E F`, `null`, `undefined`, `'Z'`.
@@ -279,7 +290,7 @@ every theme.
 - [ ] **Step 2: Run** `pnpm run test:app -- test/client/trends-view.test.tsx` — expect FAIL.
 - [ ] **Step 3: Implement** to the mock: matrix grid `130px repeat(n, 116px)`; totals computed on the client from `columns`; `OpenBars` no longer
   takes `newest`. No colour on the score itself.
-- [ ] **Step 4: Run** `pnpm run test:app -- test/client && pnpm typecheck` — PASS for Trends files.
+- [ ] **Step 4: Run** `pnpm run test:app -- test/client && pnpm typecheck` — PASS.
 - [ ] **Step 5: Commit** `feat(client): scores and run flow on Trends`.
 
 ### Task 8: Run view
@@ -305,7 +316,7 @@ When line 1 shows and `heldBy` is set, the big chip's `title` is the held-by tex
   score; no element says `one-letter bump applied`.
 - [ ] **Step 2: Run** `pnpm run test:app -- test/client/run-view.test.tsx` — expect FAIL.
 - [ ] **Step 3: Implement** to the mock.
-- [ ] **Step 4: Run** `pnpm run test:app -- test/client && pnpm typecheck` — PASS for Run files.
+- [ ] **Step 4: Run** `pnpm run test:app -- test/client && pnpm typecheck` — PASS.
 - [ ] **Step 5: Commit** `feat(client): health score on the Run page`.
 
 ### Task 9: Overview and side rail
@@ -323,9 +334,9 @@ When line 1 shows and `heldBy` is set, the big chip's `title` is the held-by tex
 
 - [ ] **Step 1: Write the failing tests**:
   - `vsPrior`: prior D 52 → now C 65 → `{ text: '↑ D 52 → C 65', dir: 'up' }`; B 76 → C 65 → `↓ B 76 → C 65`, `down`; 82 → 82 → `= B 82`, `eq`;
-    prior score null → now D 52 → `↑ – → D 52`; both null → `= –`; a move inside one letter (D 46 → D 52) → `up`. No prior → `first record`.
+    prior score null → now D 52 → `↑ – → D 52`; prior D 52 → now null → `↓ D 52 → –`; both null → `= –`; a move inside one letter (D 46 → D 52) → `up`. No prior → `first record`.
   - worst-first: scores 65, 78, 93, null, 52 → 52, 65, 78, 93, null; equal scores tie on open C, then I, then name.
-  - Overview row: big chip with its score beside it (`C 65`); the subtitle names `overall health score 0–100` as the mock does; per-dimension chips letter only; legend `A 90+ · B 75+ · C 60+ · D 45+ · E 30+ · F below 30`
+  - Overview row: big chip with its score beside it (`C 65`); the subtitle names `overall health score 0–100` as the mock does; per-dimension chips letter only; legend as the mock draws it (`Main.dc.html:123-127`): chips A … F, each followed by `90+`, `75+`, `60+`, `45+`, `30+`, `below 30`
     with an `E` chip; the change text keeps green ↑ / red ↓ / muted = classes.
   - side rail: letter only (no score) — assert in `app-shell.test.tsx`.
   - `derive.test.ts`: the `GRADE_ORDER` / `gradeIndex` assertions are removed with the exports.
@@ -339,11 +350,11 @@ When line 1 shows and `heldBy` is set, the big chip's `title` is the held-by tex
 No code; evidence for the final report.
 
 - [ ] **Step 1:** Start the API from this worktree on a free port, against the real registry: `pnpm run build:server`, then
-  `PORT=4399 node dist/server/src/main.js & MYPID=$!` (record the pid; kill only it at the end).
+  `PORT=4399 node dist/server/src/main.js & echo $! > "$SCRATCH/am-api.pid"` (`$SCRATCH` = your scratchpad directory; record the pid in a file — shell calls do not share variables; kill only it at the end).
 - [ ] **Step 2:** `curl -s localhost:4399/api/rows` — every row of ixray, lookout and claude-agents-dashboard has `state: "ok"` and `unreadable: []`.
 - [ ] **Step 3:** `curl -s 'localhost:4399/api/rows/<ixray id>/trends?last=all'` — the four imported columns' `overall` / `overallScore` are, oldest
   first, E 42, C 65, E 44, D 52, each with `regraded: true`.
-- [ ] **Step 4:** `kill $MYPID`. If a value differs, stop and debug (`superpowers:systematic-debugging`) before Task 11; do not change expected values.
+- [ ] **Step 4:** `kill "$(cat "$SCRATCH/am-api.pid")"`. If a value differs, stop and debug (`superpowers:systematic-debugging`) before Task 11; do not change expected values.
 
 ### Task 11: `/backlog-review`
 
