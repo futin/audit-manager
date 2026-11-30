@@ -1,0 +1,99 @@
+// The coverage ledger: which file × dimension was last audited at which content version, template and tier. See the incremental-audit spec
+// (claude-global docs/superpowers/specs/2026-11-30-audit-manager-incremental-design.md) for the shape and the validity rule.
+import { execFileSync } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+
+export const SCHEMA = 1;
+const TIER_RANK = { quick: 0, deep: 1 };
+
+/** `{ rel → version }` for the files in `rels` that exist: git blob sha of the working-tree bytes when `git`, else sha1 hex of the bytes. */
+export function contentVersions(repoRoot, rels, { git }) {
+  const present = [...new Set(rels)].filter((rel) => {
+    try {
+      return fs.statSync(path.join(repoRoot, rel)).isFile();
+    } catch {
+      return false;
+    }
+  });
+  const out = new Map();
+  if (present.length === 0) return out;
+  if (git) {
+    const shas = execFileSync("git", ["hash-object", "--stdin-paths"], {
+      cwd: repoRoot, input: present.map((rel) => path.join(repoRoot, rel)).join("\n") + "\n", encoding: "utf8", maxBuffer: 256 * 1024 * 1024,
+    }).trim().split("\n");
+    present.forEach((rel, i) => out.set(rel, shas[i]));
+    return out;
+  }
+  for (const rel of present) out.set(rel, crypto.createHash("sha1").update(fs.readFileSync(path.join(repoRoot, rel))).digest("hex"));
+  return out;
+}
+
+/** The text of the `## <name>` section of a markdown document, heading included, up to the next `## ` heading; "" when absent. */
+function section(md, name) {
+  const lines = md.split("\n");
+  const start = lines.findIndex((line) => line.trimEnd() === `## ${name}`);
+  if (start === -1) return "";
+  let end = start + 1;
+  while (end < lines.length && !lines[end].startsWith("## ")) end++;
+  return lines.slice(start, end).join("\n");
+}
+
+/** sha256 of the severity rubric plus the dimension's own section — the only template text that changes what an auditor of `dim` looks for. */
+export function templateHash(dimensionsMd, dim) {
+  return crypto.createHash("sha256").update(`${section(dimensionsMd, "Severity rubric")}\n\0\n${section(dimensionsMd, dim)}`).digest("hex");
+}
+
+/** `{ ledger }`, `{ missing: true }` or `{ unusable: cause }` — cause is exactly one of the spec's four strings. */
+export function readLedger(file, { scope }) {
+  let text;
+  try {
+    text = fs.readFileSync(file, "utf8");
+  } catch (err) {
+    if (err.code === "ENOENT") return { missing: true };
+    throw err;
+  }
+  if (/^<<<<<<< /m.test(text) || /^<<<<<<<$/m.test(text)) return { unusable: "merge-conflict markers" };
+  let ledger;
+  try {
+    ledger = JSON.parse(text);
+  } catch {
+    return { unusable: "invalid JSON" };
+  }
+  if (ledger === null || typeof ledger !== "object" || Array.isArray(ledger)) return { unusable: "invalid JSON" };
+  if (ledger.schema !== SCHEMA) return { unusable: `unknown schema version ${ledger.schema}` };
+  if (ledger.scope !== scope) return { unusable: "scope differs" };
+  return { ledger };
+}
+
+/** True when `entry` still counts: same content version and template, recorded at the run's tier or deeper (deep satisfies quick). */
+export function isValid(entry, { v, tpl, tier }) {
+  if (!entry) return false;
+  return entry.v === v && entry.tpl === tpl && (TIER_RANK[entry.tier] ?? -1) >= (TIER_RANK[tier] ?? Infinity);
+}
+
+function sortDeep(value) {
+  if (Array.isArray(value)) return value.map(sortDeep);
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(Object.keys(value).sort().map((key) => [key, sortDeep(value[key])]));
+}
+
+/** Byte-stable JSON: keys sorted at every depth, one line per `runs` id and per `entries` path (so git diffs and merges stay per file). */
+export function serializeLedger(ledger) {
+  const sorted = sortDeep(ledger);
+  const top = Object.keys(sorted).map((key) => {
+    const value = sorted[key];
+    const perLine = (key === "entries" || key === "runs") && value && typeof value === "object" && Object.keys(value).length > 0;
+    if (!perLine) return `  ${JSON.stringify(key)}: ${JSON.stringify(value)}`;
+    const rows = Object.keys(value).map((k) => `    ${JSON.stringify(k)}: ${JSON.stringify(value[k])}`);
+    return `  ${JSON.stringify(key)}: {\n${rows.join(",\n")}\n  }`;
+  });
+  return `{\n${top.join(",\n")}\n}\n`;
+}
+
+/** `YYYYMMDDTHHMMSS-<7-char sha>` in UTC, or `-nogit` outside git. */
+export function makeRunId(date, sha) {
+  const stamp = date.toISOString().replace(/[-:]/g, "").slice(0, 15);
+  return `${stamp}-${sha ? sha.slice(0, 7) : "nogit"}`;
+}

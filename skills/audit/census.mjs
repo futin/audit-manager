@@ -1423,13 +1423,13 @@ function expandDirs(paths, files) {
 }
 
 /** `name.test.ts` → `name`; null when the basename is not a test-shaped name. */
-function testStem(rel) {
+export function testStem(rel) {
   const base = rel.slice(rel.lastIndexOf("/") + 1);
   const m = base.match(/^(.*)\.(test|spec)\.[^.]+$/);
   return m ? m[1] : null;
 }
 
-function sourceStem(rel) {
+export function sourceStem(rel) {
   const base = rel.slice(rel.lastIndexOf("/") + 1);
   const ext = path.posix.extname(base);
   return ext ? base.slice(0, -ext.length) : base;

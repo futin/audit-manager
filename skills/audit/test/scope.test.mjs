@@ -1,0 +1,324 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { DIMENSIONS, runCensus } from "../census.mjs";
+import { contentVersions, makeRunId, templateHash } from "../ledger.mjs";
+import { buildShards, computeScope, sampleOrder } from "../scope.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SCOPE_CLI = path.join(__dirname, "..", "scope.mjs");
+const DIM_MD = fs.readFileSync(path.join(__dirname, "..", "references", "dimensions.md"), "utf8");
+const NOW = new Date("2026-11-30T09:05:03Z");
+const GIT_ID = ["-c", "user.name=t", "-c", "user.email=t@t"];
+
+function git(dir, ...args) {
+  return execFileSync("git", [...GIT_ID, ...args], { cwd: dir, encoding: "utf8" }).trim();
+}
+function write(dir, files) {
+  for (const [rel, content] of Object.entries(files)) {
+    const abs = path.join(dir, ...rel.split("/"));
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, content);
+  }
+}
+function commitAll(dir, msg = "c") {
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", msg);
+  return git(dir, "rev-parse", "HEAD");
+}
+/** Fresh repo holding `files`; with git, committed. Returns { dir, head }. */
+function makeRepo(files, { git: useGit = true } = {}) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-scope-")));
+  write(dir, files);
+  if (!useGit) return { dir, head: null };
+  git(dir, "init", "-q");
+  return { dir, head: commitAll(dir) };
+}
+
+/** Ledger entries covering `rels` × `dims` at their current content, all from `run`. */
+function cover(dir, rels, dims, { run, tier = "deep", kind = "read", date = "2026-11-01", useGit = true } = {}) {
+  const versions = contentVersions(dir, rels, { git: useGit });
+  const entries = {};
+  for (const rel of rels) {
+    entries[rel] = {};
+    for (const dim of dims) entries[rel][dim] = { v: versions.get(rel), tier, date, run, tpl: templateHash(DIM_MD, dim), kind };
+  }
+  return entries;
+}
+function mergeEntries(...parts) {
+  const out = {};
+  for (const part of parts) for (const [rel, byDim] of Object.entries(part)) out[rel] = { ...(out[rel] ?? {}), ...byDim };
+  return out;
+}
+const ledgerOf = (runs, entries, scope = ".") => ({ ledger: { schema: 1, scope, lastFull: null, runs, entries } });
+
+function scopeOf(dir, ledgerResult, opts = {}) {
+  return computeScope({
+    repoRoot: dir, census: opts.census ?? runCensus(dir), ledgerResult, tier: opts.tier ?? "deep", dims: opts.dims ?? DIMENSIONS,
+    full: opts.full ?? false, dimensionsMd: opts.dimensionsMd ?? DIM_MD, now: NOW,
+  });
+}
+
+const BASE = {
+  "src/a.ts": "export const a = 1;\n",
+  "src/b.ts": 'import { a } from "./a";\nexport const b = a;\n',
+  "src/d.ts": "export const d = 4;\n",
+  "src/a.test.ts": 'import { a } from "./a";\n',
+  "docs/x.md": "See `src/a.ts`.\n",
+  "README.md": "# r\n",
+};
+
+test("no ledger → every dim full with reason no coverage ledger, all scope in changed; full → requested", () => {
+  const { dir } = makeRepo(BASE);
+  const census = runCensus(dir);
+  const s = scopeOf(dir, { missing: true }, { census });
+  for (const dim of DIMENSIONS) {
+    assert.equal(s.dims[dim].mode, "full", dim);
+    assert.equal(s.dims[dim].reason, "no coverage ledger", dim);
+    assert.deepEqual(s.dims[dim].changed, census.scope[dim].files, dim);
+    assert.deepEqual([s.dims[dim].dependents, s.dims[dim].sample, s.dims[dim].skipped], [[], [], []]);
+  }
+  const f = scopeOf(dir, ledgerOf({}, {}), { full: true, census });
+  assert.equal(f.dims.bugs.reason, "requested");
+  assert.equal(f.dims.bugs.mode, "full");
+});
+
+test("unusable ledger reasons", () => {
+  const { dir } = makeRepo(BASE);
+  assert.equal(scopeOf(dir, { unusable: "invalid JSON" }).dims.bugs.reason, "coverage ledger unreadable: invalid JSON");
+  assert.equal(scopeOf(dir, { unusable: "scope differs" }).dims.bugs.reason, "coverage ledger scope differs");
+});
+
+test("census unavailable and quick tier shapes", () => {
+  const { dir } = makeRepo(BASE);
+  const census = runCensus(dir);
+  const unavailable = (dim) => ({ mode: "full", reason: `census unavailable for ${dim}`, ledger: false, shards: null });
+  const pick = (d) => ({ mode: d.mode, reason: d.reason, ledger: d.ledger, shards: d.shards });
+  const sec = scopeOf(dir, { missing: true }, { census: { ...census, errors: { security: "boom" } } });
+  assert.deepEqual(pick(sec.dims.security), unavailable("security"));
+  assert.deepEqual([sec.dims.security.changed, sec.dims.security.sample], [[], []]);
+  assert.equal(sec.dims.bugs.reason, "no coverage ledger");
+  const db = scopeOf(dir, { missing: true }, { census: { ...census, errors: { db: "boom" } } });
+  assert.deepEqual(pick(db.dims.db), unavailable("db"));
+  assert.deepEqual(pick(db.dims.runtime), unavailable("runtime"));
+  assert.equal(db.dims.security.ledger, true);
+  const quick = scopeOf(dir, { missing: true }, { tier: "quick" });
+  for (const dim of DIMENSIONS) {
+    assert.deepEqual(pick(quick.dims[dim]), { mode: "full", reason: "quick tier", ledger: true, shards: null }, dim);
+    assert.deepEqual(quick.dims[dim].changed, [], dim);
+  }
+});
+
+test("changed: new file, edited file, template changed, quick entry on a deep run", () => {
+  const { dir, head } = makeRepo({ ...BASE, "src/e.ts": "export const e = 5;\n" });
+  const run = makeRunId(NOW, head);
+  const entries = mergeEntries(
+    cover(dir, ["src/a.ts", "src/b.ts", "src/d.ts"], ["bugs"], { run }),
+    cover(dir, ["src/e.ts"], ["bugs"], { run, tier: "quick" }),
+  );
+  entries["src/b.ts"].bugs.tpl = "stale-template";
+  write(dir, { "src/d.ts": "export const d = 44;\n", "src/new.ts": "export const n = 0;\n" });
+  commitAll(dir);
+  const s = scopeOf(dir, ledgerOf({ [run]: { date: "2026-11-01", commit: head, dirty: false } }, entries), { dims: ["bugs"] });
+  assert.equal(s.dims.bugs.mode, "delta");
+  assert.deepEqual(s.dims.bugs.changed, ["src/b.ts", "src/d.ts", "src/e.ts", "src/new.ts"]);
+  assert.ok(!s.dims.bugs.changed.includes("src/a.ts"));
+});
+
+test("dependents: importer, paired test, doc naming the file — cross-dimension", () => {
+  const { dir, head } = makeRepo(BASE);
+  const run = makeRunId(NOW, head);
+  const entries = cover(dir, Object.keys(BASE), DIMENSIONS, { run });
+  write(dir, { "src/a.ts": "export const a = 2;\n" });
+  commitAll(dir);
+  const s = scopeOf(dir, ledgerOf({ [run]: { date: "2026-11-01", commit: head, dirty: false } }, entries));
+  assert.deepEqual(s.dims.bugs.changed, ["src/a.ts"]);
+  assert.deepEqual(s.dims.bugs.dependents, ["src/b.ts"]);
+  assert.deepEqual(s.dims.docs.dependents, ["docs/x.md"]);
+  assert.ok(s.dims.tests.dependents.includes("src/a.test.ts"));
+  assert.ok(!s.dims.bugs.dependents.includes("src/d.ts"));
+});
+
+test("dependents: a doc naming a deleted file, and a doc naming a renamed-away file", () => {
+  const files = { ...BASE, "src/gone.ts": "export const g = 1;\n", "docs/y.md": "Uses `src/gone.ts`.\n", "docs/ü file.md": "# u\n", "docs/z.md": "See [u](ü file.md).\n" };
+  const { dir, head } = makeRepo(files);
+  const run = makeRunId(NOW, head);
+  const entries = cover(dir, Object.keys(files), ["docs"], { run });
+  fs.rmSync(path.join(dir, "src", "gone.ts"));
+  git(dir, "mv", "docs/ü file.md", "docs/u.md");
+  commitAll(dir);
+  const s = scopeOf(dir, ledgerOf({ [run]: { date: "2026-11-01", commit: head, dirty: false } }, entries), { dims: ["docs"] });
+  assert.ok(s.dims.docs.dependents.includes("docs/y.md"), JSON.stringify(s.dims.docs));
+  assert.ok(s.dims.docs.dependents.includes("docs/z.md"), JSON.stringify(s.dims.docs));
+  assert.ok(s.dims.docs.changed.includes("docs/u.md"));
+});
+
+test("dependents use each dependent's own coverage commit", () => {
+  const files = { "src/a.ts": "export const a = 1;\n", "src/b.ts": 'import { a } from "./a";\n', "src/c.ts": 'import { a } from "./a";\n', "src/d.ts": "export const d = 4;\n" };
+  const { dir, head: c1 } = makeRepo(files);
+  const r1 = makeRunId(new Date("2026-11-01T00:00:00Z"), c1);
+  const e1 = cover(dir, ["src/b.ts", "src/d.ts"], ["bugs"], { run: r1 });
+  write(dir, { "src/a.ts": "export const a = 2;\n" });
+  const c2 = commitAll(dir);
+  const r2 = makeRunId(new Date("2026-11-02T00:00:00Z"), c2);
+  const e2 = cover(dir, ["src/a.ts", "src/c.ts"], ["bugs"], { run: r2, date: "2026-11-02" });
+  const runs = { [r1]: { date: "2026-11-01", commit: c1, dirty: false }, [r2]: { date: "2026-11-02", commit: c2, dirty: false } };
+  const s = scopeOf(dir, ledgerOf(runs, mergeEntries(e1, e2)), { dims: ["bugs"] });
+  assert.deepEqual(s.dims.bugs.changed, []);
+  assert.deepEqual(s.dims.bugs.dependents, ["src/b.ts"]);
+  assert.ok([...s.dims.bugs.sample, ...s.dims.bugs.skipped].includes("src/c.ts"));
+  assert.ok([...s.dims.bugs.sample, ...s.dims.bugs.skipped].includes("src/d.ts"));
+});
+
+test("unreachable coverage commit or a dirty run → the would-be dependent goes to changed", () => {
+  const { dir, head } = makeRepo(BASE);
+  for (const row of [{ date: "2026-11-01", commit: "deadbeef".repeat(5), dirty: false }, { date: "2026-11-01", commit: head, dirty: true }]) {
+    const run = "20261101T000000-x";
+    const s = scopeOf(dir, ledgerOf({ [run]: row }, cover(dir, Object.keys(BASE), ["bugs"], { run })), { dims: ["bugs"] });
+    assert.ok(s.dims.bugs.changed.includes("src/b.ts"), JSON.stringify(row));
+    assert.ok(!s.dims.bugs.changed.includes("src/d.ts"), "a file with no dependency edge is not a would-be dependent");
+  }
+});
+
+test("non-git repo: dependents diff against the run's version snapshot", () => {
+  const { dir } = makeRepo(BASE, { git: false });
+  const run = makeRunId(NOW, null);
+  const snapshot = Object.fromEntries(contentVersions(dir, Object.keys(BASE), { git: false }));
+  const entries = cover(dir, Object.keys(BASE), ["bugs"], { run, useGit: false });
+  write(dir, { "src/a.ts": "export const a = 2;\n" });
+  const s = scopeOf(dir, ledgerOf({ [run]: { date: "2026-11-01", commit: null, dirty: false, snapshot } }, entries), { dims: ["bugs"] });
+  assert.equal(s.commit, null);
+  assert.match(s.runId, /-nogit$/);
+  assert.deepEqual(s.dims.bugs.changed, ["src/a.ts"]);
+  assert.deepEqual(s.dims.bugs.dependents, ["src/b.ts"]);
+});
+
+function sampleRepo(spec) {
+  const files = Object.fromEntries(spec.map(([rel, bytes]) => [rel, "x".repeat(bytes)]));
+  const { dir, head } = makeRepo(files);
+  const run = makeRunId(NOW, head);
+  let entries = {};
+  for (const [rel, , date = "2026-11-01", kind = "read"] of spec) entries = mergeEntries(entries, cover(dir, [rel], ["bugs"], { run, date, kind }));
+  return scopeOf(dir, ledgerOf({ [run]: { date: "2026-11-01", commit: head, dirty: false } }, entries), { dims: ["bugs"] }).dims.bugs;
+}
+
+test("sample: the crossing file is included (10 × 100 bytes → 2)", () => {
+  const d = sampleRepo(Array.from({ length: 10 }, (_, i) => [`f${i}.ts`, 100]));
+  assert.deepEqual(d.sample, ["f0.ts", "f1.ts"]);
+  assert.equal(d.skipped.length, 8);
+  assert.equal(d.sampleOldest, "2026-11-01");
+});
+
+test("sample: bytes, not count", () => {
+  const spec = [["x.ts", 900, "2026-10-01"], ["y.ts", 50, "2026-10-02"], ...Array.from({ length: 8 }, (_, i) => [`s${i}.ts`, 6, "2026-10-03"])];
+  const d = sampleRepo(spec);
+  assert.deepEqual(d.sample, ["x.ts"]);
+  assert.equal(d.sampleOldest, "2026-10-01");
+});
+
+test("sample: one 5-byte file → 1; empty rest → empty, sampleOldest null", () => {
+  assert.deepEqual(sampleRepo([["only.ts", 5]]).sample, ["only.ts"]);
+  const { dir } = makeRepo({ "src/a.ts": "1\n" });
+  const d = scopeOf(dir, ledgerOf({}, {}), { dims: ["bugs"] }).dims.bugs;
+  assert.deepEqual(d.changed, ["src/a.ts"]);
+  assert.deepEqual(d.sample, []);
+  assert.equal(d.sampleOldest, null);
+});
+
+test("sampleOrder: listed before read, then date ascending, then path", () => {
+  const entries = {
+    "r1.ts": { kind: "read", date: "2026-10-01" },
+    "r2.ts": { kind: "read", date: "2026-10-02" },
+    "l2.ts": { kind: "listed", date: "2026-10-05" },
+    "l1.ts": { kind: "listed", date: "2026-10-05" },
+    "b.ts": { kind: "read", date: "2026-10-01" },
+  };
+  assert.deepEqual(sampleOrder(["r2.ts", "l2.ts", "r1.ts", "l1.ts", "b.ts"], (rel) => entries[rel]), ["l1.ts", "l2.ts", "b.ts", "r1.ts", "r2.ts"]);
+});
+
+test("buckets are disjoint and their union is the dimension's scope; same inputs with shuffled ledger keys → same Scope", () => {
+  const { dir, head } = makeRepo(BASE);
+  const run = makeRunId(NOW, head);
+  const entries = cover(dir, Object.keys(BASE), DIMENSIONS, { run });
+  write(dir, { "src/a.ts": "export const a = 2;\n", "src/n.ts": "export const n = 1;\n" });
+  commitAll(dir);
+  const runs = { [run]: { date: "2026-11-01", commit: head, dirty: false } };
+  const census = runCensus(dir);
+  const s = scopeOf(dir, ledgerOf(runs, entries), { census });
+  for (const dim of DIMENSIONS) {
+    const d = s.dims[dim];
+    const all = [...d.changed, ...d.dependents, ...d.sample, ...d.skipped];
+    assert.equal(new Set(all).size, all.length, dim);
+    assert.deepEqual([...all].sort(), census.scope[dim].files, dim);
+  }
+  const shuffled = Object.fromEntries(Object.entries(entries).reverse().map(([rel, byDim]) => [rel, Object.fromEntries(Object.entries(byDim).reverse())]));
+  assert.deepEqual(scopeOf(dir, ledgerOf(runs, shuffled), { census }), s);
+});
+
+test("buildShards: by bytes, ≤ 6; grep dims size by hits and carry non-hit files in shard 1", () => {
+  const MB = 1024 * 1024;
+  const mk = (n, size) => Array.from({ length: n }, (_, i) => `f${String(i).padStart(3, "0")}.ts`).map((rel) => [rel, size]);
+  const run = (spec, hits, grep) => buildShards({ files: spec.map(([r]) => r), bytes: Object.fromEntries(spec), hits: new Set(hits), grep });
+  const three = run(mk(12, 0.1 * MB), [], false);
+  assert.equal(three.length, 3);
+  for (const shard of three) assert.ok(shard.length >= 1);
+  assert.equal(three.flat().length, 12);
+  assert.equal(run(mk(40, 0.1 * MB), [], false).length, 6);
+  const grepSpec = [...mk(30, 0.1 * MB), ["hit1.ts", 100 * 1024], ["hit2.ts", 100 * 1024]];
+  const g = run(grepSpec, ["hit1.ts", "hit2.ts"], true);
+  assert.equal(g.length, 1);
+  assert.equal(g[0].length, 32);
+  assert.deepEqual(run([], [], false), []);
+});
+
+test("CLI writes scope.json once; a rerun after coverage.json changes does not recompute", () => {
+  const { dir } = makeRepo(BASE);
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), "audit-state-"));
+  const args = [SCOPE_CLI, dir, "--state", state, "--tier", "deep", "--dims", "bugs,docs"];
+  const r1 = spawnSync(process.execPath, args, { encoding: "utf8" });
+  assert.equal(r1.status, 0, r1.stderr);
+  const file = path.join(state, "scope.json");
+  const s = JSON.parse(fs.readFileSync(file, "utf8"));
+  for (const key of ["runId", "commit", "date", "dirty", "versions", "bytes", "lines", "tpl", "dims"]) assert.ok(key in s, key);
+  assert.deepEqual(Object.keys(s.dims), ["bugs", "docs"]);
+  assert.equal(s.dims.bugs.reason, "no coverage ledger");
+  const mtime = fs.statSync(file).mtimeMs;
+  fs.mkdirSync(path.join(dir, "audits"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "audits", "coverage.json"), "{}");
+  const r2 = spawnSync(process.execPath, args, { encoding: "utf8" });
+  assert.equal(r2.status, 0, r2.stderr);
+  assert.equal(r2.stdout.trim(), file);
+  assert.equal(fs.statSync(file).mtimeMs, mtime);
+});
+
+test("package scope: reads packages/api/audits/coverage.json with package-relative keys; a whole-repo ledger there is unusable", () => {
+  const files = {};
+  for (const [rel, content] of Object.entries(BASE)) {
+    files[`packages/api/${rel}`] = content;
+    files[`packages/web/${rel}`] = content;
+  }
+  const { dir: root, head } = makeRepo(files);
+  const pkg = path.join(root, "packages", "api");
+  const run = makeRunId(NOW, head);
+  const ledger = (scope) => ({ schema: 1, scope, lastFull: null, runs: { [run]: { date: "2026-11-01", commit: head, dirty: false } },
+    entries: cover(pkg, ["src/a.ts", "src/b.ts", "src/d.ts"], ["bugs"], { run }) });
+  fs.mkdirSync(path.join(pkg, "audits"));
+  fs.writeFileSync(path.join(pkg, "audits", "coverage.json"), JSON.stringify(ledger("packages/api")));
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), "audit-state-"));
+  const r = spawnSync(process.execPath, [SCOPE_CLI, pkg, "--state", state, "--tier", "deep", "--dims", "bugs"], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const s = JSON.parse(fs.readFileSync(path.join(state, "scope.json"), "utf8"));
+  assert.equal(s.scopePath, "packages/api");
+  assert.equal(s.dims.bugs.mode, "delta");
+  assert.deepEqual(s.dims.bugs.changed, []);
+  assert.deepEqual([...s.dims.bugs.sample, ...s.dims.bugs.skipped].sort(), ["src/a.ts", "src/b.ts", "src/d.ts"]);
+  fs.writeFileSync(path.join(pkg, "audits", "coverage.json"), JSON.stringify(ledger(".")));
+  const state2 = fs.mkdtempSync(path.join(os.tmpdir(), "audit-state-"));
+  spawnSync(process.execPath, [SCOPE_CLI, pkg, "--state", state2, "--tier", "deep", "--dims", "bugs"], { encoding: "utf8" });
+  assert.equal(JSON.parse(fs.readFileSync(path.join(state2, "scope.json"), "utf8")).dims.bugs.reason, "coverage ledger scope differs");
+});
