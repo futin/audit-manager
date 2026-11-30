@@ -6,7 +6,7 @@ first; it lists every place this spec overrides a mock. Canvas: https://claude.a
 
 ## 1. Intent
 
-`/audit` now writes a machine-readable record of every run (`audits/<date>[-N]-audit.json`, run.json schema 1, [`docs/run-json.md`](../../run-json.md))
+`/audit` now writes a machine-readable record of every run (`audits/<date>-audit[-N].json`, run.json schema 1, [`docs/run-json.md`](../../run-json.md))
 beside the markdown report, in every repo it audits. Today the only way to see how a repo stands, or how it moved, is to open markdown files one by one,
 repo by repo. The board puts every audited repo on one local page: where each stands now, what one run found, and how a repo's grades and open findings
 moved across runs.
@@ -58,8 +58,11 @@ The user picked A. It is guide-manager's architecture: each repo holds its own r
   dependencies live in the root `package.json` and are used only by `server/`, `client/`, `shared/` and `bin/`. The project CLAUDE.md's
   "never add a `dependencies` entry" rule is narrowed to say exactly this, and its test line updated (`pnpm test` runs both suites).
 - **Plugin install must not copy the app.** The plugin CLI honours no ignore file; a `"./"` source would copy `node_modules` into the plugin cache.
-  Adopt guide-manager's answer: a git marketplace source sparse-checked out to the plugin's paths, and `bin/plugin-sync.js` (`pnpm run plugin:sync`)
-  to reinstall. Read guide-manager's `bin/plugin-sync.js` header for why.
+  Adopt guide-manager's answer: the committed `marketplace.json` keeps `"source": "./"`; the user installs from GitHub with a sparse checkout —
+  `claude plugin marketplace add futin/audit-manager --sparse .claude-plugin skills docs` (as guide-manager's README line 89; `docs` because
+  SKILL.md §6 points at `docs/run-json.md`) — and `bin/plugin-sync.js` (`pnpm run plugin:sync`) reinstalls. Read guide-manager's `bin/plugin-sync.js`
+  header for why. Every new `bin/` CLI (plugin sync, tailnet) follows CLAUDE.md's rule: resolve `process.argv[1]` through `fs.realpathSync` before
+  comparing with `import.meta.url` — guide-manager's copy uses `resolve()`, so change that line when copying.
 - **Ports**, host side only, loopback, overridable in `.env`: web `AM_WEB_PORT` default **5179**, API `AM_API_PORT` default **4323** (guide-manager
   holds 5175/4321, backlog-manager 5177/4322).
 - **Mounts** (compose `server` service), each landing on its own host path so registry paths mean the same inside the container:
@@ -81,7 +84,9 @@ The user picked A. It is guide-manager's architecture: each repo holds its own r
 
 - **One entry per audited folder**, keyed by `path` = run.json's `repo` exactly as written: the absolute path `/audit` censused, which for a scoped
   run is already the package folder (`runjson.mjs` takes `manifest.repo`; the report goes to `<repo>/audits/`). Records always live in
-  `<path>/audits/`. *(My call, from the builder check: the code, not a git-root-plus-scope model, decides the shape, so nothing needs migrating.)*
+  `<path>/audits/` — the only folder the skill writes (`census.mjs` `AUDITS_DIR`). Reports a user moved elsewhere (backlog-manager keeps its history
+  in `docs/audits/`) are not read: such a repo shows `no-run-record` until its next `/audit` writes `audits/` again. *(My call, from the builder
+  check: the code, not a git-root-plus-scope model, decides the shape, so nothing needs migrating.)*
 - `scope` is run.json's `scope`, kept for the label only. `name` is the basename of the repo root (`path` with `scope` stripped from its end) and,
   when `scope` ≠ `.`, ` › <scope>` appended — so a whole-repo audit and a package audit of the same repo are two entries, two rows, side by side.
 - A missing file reads as an empty registry. A file that is not JSON, or whose `schema` is not 1, is **unreadable**: no writer touches it —
@@ -98,7 +103,8 @@ Zero-dep Node ESM in the skill folder, beside the other `$CLAUDE_SKILL_DIR/*.mjs
   the same entry); a path that does not exist is a warning, not an entry. Like every CLI here, it resolves `process.argv[1]` through
   `fs.realpathSync` before comparing with `import.meta.url`.
   Idempotent. Also the manual way to register a repo that has only markdown-only reports (that is how the mock's guide-manager row exists).
-- `register.mjs --remove --repo <path>` drops that entry; exits 0 with a warning when it was not registered.
+- `register.mjs --remove --repo <path>` drops that entry — matched by the realpath when the folder still resolves, else by the literal absolute
+  path, so a deleted folder's entry can still be removed; exits 0 with a warning when it was not registered.
 - Every failure prints one warning line to stderr and **exits 0**. Registration never fails an audit.
 
 ### `/audit` step 6
@@ -122,20 +128,22 @@ The server reads live on every request; nothing persists. It may memoise a parse
 For each registry entry (a **board row**):
 
 - **Folder**: `<path>` must exist inside the container. Missing → row state `folder-not-found`; nothing else is read.
-- **Run records**: `<path>/audits/*-audit.json` whose name matches `YYYY-MM-DD(-N)?-audit.json`. Each is parsed and checked with the skill's
-  own `validateRun` (exported by `skills/audit/runjson.mjs`; import it, don't copy it). A file that fails is **unreadable**: skipped, counted, and its
+- **Run records**: `<path>/audits/*-audit.json` whose name matches `YYYY-MM-DD(-N)?-audit(-N)?.json`: SKILL.md
+  §6 writes a same-day re-run as `2026-11-30-audit-2.json`, `merge-ledger.mjs` moves a merged-in pair to `2026-11-30-2-audit.json`, and both exist
+  on disk. Each is parsed and checked with the skill's own `validateRun` (exported by `skills/audit/runjson.mjs`; import it, don't copy it). A file that fails is **unreadable**: skipped, counted, and its
   cause kept for a tooltip. A schema other than 1 is unreadable with cause `schema N — board knows 1`. The record's `repo` is **not** compared with
   the entry's `path`: a record merged in from another machine, or a moved folder, carries another absolute path and is still this folder's run. The
   folder a record sits in decides its row.
-- **Markdown-only reports**: `*-audit.md` in the same folder with no sibling `.json`. Counted, never parsed.
+- **Markdown-only reports**: `.md` files matching the same pattern in the same folder with no sibling `.json`. Counted, never parsed.
 - **Order**: by `runId`, whose leading `YYYYMMDDTHHMMSS` is the run's start in UTC — strict, and right even after a two-machine merge moved a pair to
   the next free `-N`. The newest valid record is the row's **latest run**; the one before it is its **prior run**.
-- **Run day**: the date in the **filename** (`YYYY-MM-DD` before `-N`/`-audit`), which `/audit` takes from the local date. run.json's `date` is
+- **Run day**: the date in the **filename** (its leading `YYYY-MM-DD`), which `/audit` takes from the local date. run.json's `date` is
   written in UTC (`scope.mjs` uses `toISOString`), so a run just after local midnight carries the previous day there; the board never uses `date`.
   Run day drives every run date the board shows, the run picker's pickable days, stale and "Last 30 days". *(My call, from the builder check.)*
   A finding's `firstSeen` is shown and aged as stored, though it is that UTC `date` (`runjson.mjs` `runFinding`) — at most a day off, accepted.
 - **One clock**: everything relative to today — stale, "Last 30 days", aging ages, "Today" in the date picker — uses the **browser's** local date.
-  The server never computes against its own clock: the client resolves range presets to a `from`/`to` pair of run days before calling the API.
+  The server never computes against its own clock: the client resolves "Last 30 days" and calendar ranges to a `from`/`to` pair of run days;
+  "Last N runs" and "All runs" go to the API as a run count (`last=N`, `last=all`), which needs no clock.
 - **Row id**: an opaque stable id derived from `path` (e.g. a short hash). URLs use it. The client never sends a path.
 
 ### Derived values (one definition, used everywhere)
@@ -240,9 +248,10 @@ One component, `client/src/components/DatePicker/`, imports nothing from the app
   picked" predicate; optional min / max; the chip label. Week starts Monday.
 - A chip (≈250 px) opens a popover: presets on the left, a one-month calendar on the right with month navigation, opening on the month of the current
   value. Today is marked.
-- Single: clicking a pickable day or a preset picks and closes. Range: a preset applies and closes at once; a calendar range is two clicks, shows its
-  length in the footer ("12 Nov – 29 Nov · 18 days"), and needs **Apply**; **Cancel** and Esc discard. Apply is disabled when the range holds no
-  pickable day.
+- Single: clicking a pickable day or a preset picks and closes; days the predicate rejects are disabled. Range: a preset applies and closes at once;
+  a calendar range is two clicks on **any** days within min / max (no day is disabled, as the mock), shows its length in the footer ("12 Nov – 29 Nov
+  · 18 days"), and needs **Apply**; **Cancel** and Esc discard. In range mode the predicate only gates Apply: disabled when the range holds no day it
+  accepts. Run and Trends both pass "has a run record".
 - Keyboard: arrows move by day / week, PageUp / PageDown by month, Enter picks, Esc closes. Focus returns to the chip on close.
 - No marked days, no dots, nothing that knows about runs.
 
@@ -253,13 +262,13 @@ All under `/api`, JSON unless stated. Every `:id` is a row id (§5), which is al
 | Route | Returns |
 |---|---|
 | `GET /meta` | app version, projects root, registry entry count |
-| `GET /rows` | every board row: id, name, path, scope, state (`ok`, `no-run-record`, `folder-not-found`), latest-run summary (runId, date, tier, mode label, overall, per-dimension grades, open C/I/M), prior overall grade, run count, markdown-only count, unreadable count |
+| `GET /rows` | every board row: id, name, path, scope, state (`ok`, `no-run-record`, `folder-not-found`), latest-run summary (runId, date, tier, mode label, overall, per-dimension grades, open C/I/M), prior overall grade, run count, markdown-only count, unreadable records `[{ file, cause }]` |
 | `GET /rows/:id/runs` | the row's valid runs, oldest first: runId, date, tier, overall, open C/I/M — enough for picker and Trends header |
 | `GET /rows/:id/runs/:runId` | the full run record, plus prior runId and the derived open counts |
 | `GET /rows/:id/runs/:runId/report` | the run's `.md`, `text/plain; charset=utf-8` |
-| `GET /rows/:id/trends?from=&to=` | for a range of run days (client-resolved, §5 One clock): per-run columns (date, tier, overall, per-dimension grade or carried), open C/I/M per run, the newest run's new/resolved/refuted counts, the aging list |
-| `GET /settings`, `PUT /settings` | board settings; `PUT` validates every field and rejects unknown values with 400 |
-| `GET /registry`, `DELETE /registry/:id` | registry entries with folder-found flag; remove one |
+| `GET /rows/:id/trends?from=&to=` or `?last=N\|all` | for a range of run days (client-resolved, §5 One clock) or the N newest runs: per-run columns (date, tier, overall, per-dimension grade or carried), open C/I/M per run, the newest run's new/resolved/refuted counts, the aging list |
+| `GET /settings`, `PUT /settings` | board settings; `PUT` validates every field and rejects unknown values with 400; a failed write is 500 `{ "message": "Could not save settings.json — <cause>" }` |
+| `GET /registry`, `DELETE /registry/:id` | `{ readable, cause?, entries }` with a folder-found flag per entry; `DELETE` on an unreadable registry is 409 `{ "message": "registry.json could not be read — <cause>" }`, a failed write 500 `{ "message": "Could not save registry.json — <cause>" }`. `GET /rows` carries the same `readable` / `cause` for the banner |
 
 A row that does not exist is a 404 `{ "message": "No such repo." }`; a run, 404 `{ "message": "No such run." }`. The client shows the message in place.
 
@@ -296,7 +305,7 @@ A row that does not exist is a 404 `{ "message": "No such repo." }`; a run, 404 
 
 - **Skill** (`node --test`): `register.mjs` — upsert new entry, scoped entry gets name `root › scope`, whole-repo and scoped entries of one repo
   stay two entries, idempotent re-run keeps `registeredAt`, remove existing,
-  remove missing (warn, exit 0), unreadable registry file and `schema: 2` file (warn, exit 0, file byte-identical after), unwritable home (warn,
+  remove missing (warn, exit 0), remove a deleted folder's entry by its literal path, unreadable registry file and `schema: 2` file (warn, exit 0, file byte-identical after), unwritable home (warn,
   exit 0, no throw), relative and symlinked `--repo` give one entry, `AM_HOME` honoured. `skill-doc.test.mjs`: §6 step 6 present, §0's finished-run
   line runs it too.
 - **Server** (Jest, fixture repos built in tmpdirs, the skill's `test/fixture-report/run.json` as the base record): a whole-repo and a scoped entry
@@ -305,9 +314,11 @@ A row that does not exist is a 404 `{ "message": "No such repo." }`; a run, 404 
   markdown-only count ignores `.md` with a sibling `.json`; schema 2 file → unreadable with cause; a record whose `repo` is another machine's path
   still counts for the folder it sits in; report route serves the sibling `.md` and 404s when it is missing; folder missing → `folder-not-found`;
   carried grades in trends (dimension skipped in the middle run carries the earlier grade,
-  first-run gap is `–`); aging order and day counts; settings defaults and per-field fallback; `PUT /settings` rejects unknown values; `DELETE
+  first-run gap is `–`); `last=5` returns the five newest runs when a day holds two; same-day `-audit-2.json` and merged `-2-audit.json`
+  records both read; aging order; settings defaults and per-field fallback; `PUT /settings` rejects unknown values; `DELETE
   /registry/:id` removes only that entry; no route reads a path outside registered folders (an id that is not a row → 404).
-- **Client** (Jest + Testing Library): DatePicker — single picks on click, disabled days not pickable by click or keyboard, range needs Apply,
+- **Client** (Jest + Testing Library): stale, "Last 30 days" and aging day counts against a mocked browser date; DatePicker — single picks on
+  click, disabled days not pickable by click or keyboard in single mode, range endpoints on any day, range needs Apply,
   Apply disabled on an empty range, presets apply at once, Esc discards, focus returns to the chip; sort segment orders rows as specified with
   no-record and folder-not-found rows last; finding tabs route statuses as in §6; detail text renders as text, not HTML.
 - **Visual**: the implementation plan ends with `/ui-verify` against the mocks in this folder, `00-mock-audit.md` taken into account.

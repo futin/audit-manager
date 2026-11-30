@@ -13,6 +13,7 @@ anything not listed, the mock is the layout to match.
 | Main, Trends | dimension columns / rows | architecture, fe-be, db, tests, docs, bugs, runtime, security | the skill's order: architecture, fe-be, db, runtime, tests, docs, bugs, security |
 | Main | lookout row | "31 Oct quick" | same rule written down: a quick-tier run has no mode label |
 | Run | security card | "read 100% of 42" on a census-unavailable dimension | a dimension with null `readShare` reads "no coverage ledger" |
+| Main | backlog-manager row | a run from 28 Nov | its reports now sit in `docs/audits/`, which the board does not read: `no-run-record` until its next `/audit` |
 | Main | guide-manager row | registered with markdown-only reports | same; a repo gets there by a manual `register.mjs` call (no run record yet) |
 | Main | KPI "Open Critical" / "Open Important" | counts | open = findings with status `new`, `still-open`, `carried-unchanged`, `carried-not-run`, each counted once |
 | Run | line under the cards | "Not in this run: architecture, tests, bugs (delta run — no changed files in their scope)" | lists the dimensions in neither `dims.run` nor `dims.skipped`, with **no reason**: run.json carries none, so the board invents none |
