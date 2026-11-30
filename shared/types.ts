@@ -82,3 +82,9 @@ export type BoardSettings = {
 export type RegistryEntry = { id: string; path: string; scope: string; name: string; registeredAt: string; updatedAt: string };
 export type RegistryView = { readable: boolean; cause?: string; entries: (RegistryEntry & { folderFound: boolean })[] };
 export type Meta = { version: string; projectsRoot: string; registryCount: number; dimensions: string[] };
+
+/** How a run was scoped: `tier`, plus the per-dimension delta/full choice rolled up into one label (`shared/derive.ts`). */
+export type Mode = { tier: string | null; label: 'incremental' | 'full' | null; fullDims: { dim: string; reason?: string }[] };
+
+/** One valid run record read from `audits/`: its basename, the run day (the filename's leading date, never `run.date`) and the parsed run. */
+export type RunRecord = { file: string; runDay: string; run: Run };
