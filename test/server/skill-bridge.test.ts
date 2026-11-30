@@ -1,0 +1,34 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { REPO_ROOT, loadSkill } from '../../server/src/skill/skill';
+
+const FIXTURE = join(REPO_ROOT, 'skills/audit/test/fixture-report/run.json');
+
+describe('skill bridge', () => {
+  const fixture = () => JSON.parse(readFileSync(FIXTURE, 'utf8')) as Record<string, unknown>;
+
+  it('loads the skill and exposes the dimensions in the skill order', async () => {
+    const skill = await loadSkill();
+    expect(skill.DIMENSIONS).toEqual(['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security']);
+  });
+
+  it('validates the skill fixture run record as clean', async () => {
+    const skill = await loadSkill();
+    expect(skill.validateRun(fixture())).toEqual([]);
+  });
+
+  it('reports a schema other than 1', async () => {
+    const skill = await loadSkill();
+    expect(skill.validateRun({ ...fixture(), schema: 2 })).toContain('schema must be 1, got 2');
+  });
+
+  it('exposes the register module', async () => {
+    const skill = await loadSkill();
+    expect(skill.register.entryName('/a/b/apps/web', 'apps/web')).toBe('b › apps/web');
+  });
+
+  it('memoises: a second call returns the same object', async () => {
+    expect(await loadSkill()).toBe(await loadSkill());
+  });
+});
