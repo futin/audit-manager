@@ -1,0 +1,350 @@
+/** @jest-environment jsdom */
+import '@testing-library/jest-dom';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { RunView } from '../../client/src/views/Run/RunView';
+import { modeOf } from '../../shared/derive';
+import type { Finding, Meta, RowSummary, Run, RunDetail, RunListItem } from '../../shared/types';
+import { baseRun, strippedRun } from '../fixtures';
+
+const DIMS = ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security'];
+const meta: Meta = { version: '0.1.0', projectsRoot: '/p', registryCount: 3, dimensions: DIMS };
+const TODAY = '2026-11-30';
+const ID = 'cad';
+
+function okRow(runId: string): RowSummary {
+  return {
+    id: ID,
+    name: 'claude-agents-dashboard',
+    path: '/p/claude-agents-dashboard',
+    scope: '',
+    state: 'ok',
+    latest: { runId, runDay: '2026-11-30', mode: { tier: 'deep', label: 'incremental', fullDims: [] }, overall: { grade: 'B', bump: true }, grades: {}, open: { C: 0, I: 1, M: 5 } },
+    hasPrior: true,
+    priorGrade: 'C',
+    runCount: 3,
+    mdOnly: 0,
+    unreadable: []
+  };
+}
+const bareRow = (state: 'no-run-record' | 'folder-not-found', extra: Partial<RowSummary> = {}): RowSummary => ({
+  id: ID, name: 'guide-manager', path: '/x/gone', scope: '', state, latest: null, hasPrior: false, priorGrade: null, runCount: 0, mdOnly: 0, unreadable: [], ...extra
+});
+
+function detailOf(run: Run, over: Partial<RunDetail> = {}): RunDetail {
+  return { run, runDay: '2026-11-30', file: '2026-11-30-audit.json', prior: null, open: { C: 0, I: 1, M: 5 }, mode: modeOf(run, DIMS), ...over };
+}
+const runsList = (...days: [string, string][]): RunListItem[] => days.map(([runId, runDay]) => ({ runId, runDay, tier: 'deep', overall: { grade: 'B', bump: false }, open: { C: 0, I: 0, M: 0 } }));
+
+const json = (body: unknown, status = 200) =>
+  Promise.resolve({ ok: status < 400, status, headers: { get: () => 'application/json' }, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
+
+/** `detail` answers any `/runs/<id>` request; `byRun` overrides per run id. */
+function mockApi(o: { detail?: RunDetail; runs?: RunListItem[]; runStatus?: number; runMessage?: string }) {
+  const fetchMock = jest.fn((url: string) => {
+    if (url === `/api/rows/${ID}/runs`) return json(o.runs ?? runsList(['r1', '2026-11-30']));
+    if (url.startsWith(`/api/rows/${ID}/runs/`)) return o.runStatus ? json({ message: o.runMessage ?? 'No such run.' }, o.runStatus) : json(o.detail);
+    return json({ message: 'nope' }, 404);
+  });
+  (global as unknown as { fetch: unknown }).fetch = fetchMock;
+  return fetchMock;
+}
+
+function renderRun(row: RowSummary, route: { runId?: string; findingId?: string } = {}) {
+  return render(<RunView rows={[row]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} today={TODAY} />);
+}
+const loaded = () => screen.findByRole('region', { name: 'Run summary' });
+const fact = (container: HTMLElement, key: string) => container.querySelector(`[data-fact="${key}"]`) as HTMLElement;
+const card = (name: string) => screen.getByRole('heading', { name, level: 3 }).closest('.rv-card') as HTMLElement;
+
+afterEach(() => {
+  cleanup();
+  window.location.hash = '';
+});
+
+describe('RunView header', () => {
+  it('writes the run day, tier and short commit, taking the day from runDay and not the record date', async () => {
+    const run = baseRun();
+    expect(run.date).toBe('2026-11-29');
+    mockApi({ detail: detailOf(run) });
+    renderRun(okRow(run.runId));
+    await loaded();
+    expect(screen.getByText('30 Nov · deep · f791402')).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent('Overview / claude-agents-dashboard');
+    expect(screen.getByRole('link', { name: 'Trends' })).toHaveAttribute('href', '#/r/cad/trends');
+    expect(screen.getByRole('link', { name: 'Run' })).toHaveAttribute('href', `#/r/cad/run/${run.runId}`);
+  });
+
+  it('opens the latest run when the route names none', async () => {
+    const run = baseRun();
+    const fetchMock = mockApi({ detail: detailOf(run) });
+    renderRun(okRow(run.runId));
+    await loaded();
+    expect(fetchMock.mock.calls.map((c) => c[0])).toContain(`/api/rows/${ID}/runs/${run.runId}`);
+  });
+
+  it('renders a record with only the required fields', async () => {
+    const run = strippedRun();
+    mockApi({ detail: detailOf(run) });
+    const { container } = renderRun(okRow(run.runId), { runId: run.runId });
+    await loaded();
+    expect(container.querySelector('.rv-line')).toHaveTextContent(/^30 Nov$/);
+    expect(fact(container, 'overall')).toHaveTextContent('Overall –');
+    expect(fact(container, 'loc').querySelector('b')).toHaveTextContent('–');
+    expect(fact(container, 'agents').querySelector('b')).toHaveTextContent('–');
+    const fe = card('fe-be');
+    expect(within(fe).getByText('no coverage ledger')).toBeInTheDocument();
+    expect(fe.querySelector('.gr')).toHaveTextContent('–');
+  });
+});
+
+describe('RunView facts', () => {
+  it('shows the overall bump, mode note, LOC, dimensions, agents, first record and the report link', async () => {
+    const run = baseRun();
+    mockApi({ detail: detailOf(run) });
+    const { container } = renderRun(okRow(run.runId));
+    await loaded();
+    expect(fact(container, 'overall')).toHaveTextContent('Overall B');
+    expect(fact(container, 'overall')).toHaveTextContent('one-letter bump applied');
+    expect(fact(container, 'mode')).toHaveTextContent('deep · incremental');
+    expect(fact(container, 'mode')).toHaveTextContent('security ran full — census unavailable for security');
+    expect(screen.getByText('66,683 source · 189,949 total')).toBeInTheDocument();
+    expect(screen.getByText('4 run · 1 skipped')).toBeInTheDocument();
+    expect(screen.getByText('9 agents')).toBeInTheDocument();
+    expect(screen.getByText('first record')).toBeInTheDocument();
+    const report = screen.getByRole('link', { name: 'Markdown report' });
+    expect(report).toHaveAttribute('href', `/api/rows/${ID}/runs/${run.runId}/report`);
+    expect(report).toHaveAttribute('target', '_blank');
+    expect(report).toHaveAttribute('rel', 'noopener');
+  });
+
+  it('links the prior run with its date', async () => {
+    const run = baseRun();
+    mockApi({ detail: detailOf(run, { prior: { runId: 'rp', runDay: '2026-11-27' } }) });
+    renderRun(okRow(run.runId));
+    await loaded();
+    expect(screen.getByRole('link', { name: '27 Nov' })).toHaveAttribute('href', '#/r/cad/run/rp');
+  });
+
+  it('leaves out the total-only source and shows the total alone', async () => {
+    const run = baseRun();
+    run.census!.loc = { total: 1200, source: null as unknown as number, docs: 0 };
+    mockApi({ detail: detailOf(run) });
+    renderRun(okRow(run.runId));
+    await loaded();
+    expect(screen.getByText('1,200 total')).toBeInTheDocument();
+  });
+});
+
+describe('RunView report cards', () => {
+  it('lists the run dimensions in the skill order with coverage and bucket lines', async () => {
+    const run = baseRun();
+    mockApi({ detail: detailOf(run) });
+    renderRun(okRow(run.runId));
+    await loaded();
+    const names = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    expect(names).toEqual(['fe-be', 'runtime', 'docs', 'security', 'db']);
+    const fe = card('fe-be');
+    expect(within(fe).getByText('read 40% of 300')).toBeInTheDocument();
+    expect(within(fe).getByText('10 changed · 5 importers · 15 re-checked')).toBeInTheDocument();
+    expect(within(fe).getByText('0 · 1 · 0')).toBeInTheDocument();
+    const sec = card('security');
+    expect(within(sec).getByText('no coverage ledger')).toBeInTheDocument();
+    expect(within(sec).getByText('full run — census unavailable for security')).toBeInTheDocument();
+  });
+
+  it('shows a muted card for a skipped dimension and the not-in-this-run line without a reason', async () => {
+    const run = baseRun();
+    mockApi({ detail: detailOf(run) });
+    renderRun(okRow(run.runId));
+    await loaded();
+    const db = card('db');
+    expect(db).toHaveClass('muted-card');
+    expect(within(db).getByText('no datastore in scope')).toBeInTheDocument();
+    expect(screen.getByText('Not in this run: architecture, tests, bugs')).toBeInTheDocument();
+  });
+
+  it('has no not-in-this-run line when every dimension ran or was skipped', async () => {
+    const run = baseRun();
+    run.dims = { run: ['architecture', 'fe-be', 'runtime', 'tests', 'docs', 'bugs', 'security'], skipped: [{ dim: 'db', reason: 'no datastore in scope' }] };
+    mockApi({ detail: detailOf(run) });
+    renderRun(okRow(run.runId));
+    await loaded();
+    expect(screen.queryByText(/Not in this run/)).toBeNull();
+  });
+});
+
+describe('RunView findings', () => {
+  it('opens on New with the first row selected, counts on the tabs', async () => {
+    const run = baseRun();
+    mockApi({ detail: detailOf(run) });
+    renderRun(okRow(run.runId));
+    await loaded();
+    for (const label of ['New 3', 'Still open 3', 'Resolved 2', 'Refuted 2']) expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New 3' })).toHaveAttribute('aria-pressed', 'true');
+    const detail = screen.getByRole('complementary', { name: 'Finding detail' });
+    expect(detail).toHaveTextContent(run.findings[0].claim!.slice(0, 30));
+    expect(screen.getByRole('button', { name: new RegExp('server/lib/management.ts:1099') })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: new RegExp('server/lib/compact-window.ts:52') })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('tags carried rows and shows an unparsed line in Refuted', async () => {
+    const run = baseRun();
+    mockApi({ detail: detailOf(run) });
+    renderRun(okRow(run.runId));
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Still open 3' }));
+    expect(screen.getByRole('button', { name: /server\/lib\/transcript.ts:345.*carried — auditor at line cap/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /usage-3-inspector.html:230.*carried — file unchanged/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /server\/lib\/scan-snapshot.ts:91.*re-checked/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Refuted 2' }));
+    const unparsed = screen.getByRole('button', { name: /no line number in this auditor line/ });
+    expect(unparsed).toHaveTextContent('unparsed');
+    fireEvent.click(unparsed);
+    expect(screen.getByRole('complementary', { name: 'Finding detail' })).toHaveTextContent('bugs | server/lib/usage.ts | no line number in this auditor line');
+  });
+
+  it('reads None. for an empty tab', async () => {
+    const run = baseRun();
+    run.findings = run.findings.filter((f) => f.status !== 'resolved');
+    mockApi({ detail: detailOf(run) });
+    renderRun(okRow(run.runId));
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Resolved 0' }));
+    expect(screen.getByText('None.')).toBeInTheDocument();
+  });
+
+  it('reads No findings in this run. in place of tabs and detail', async () => {
+    const run = baseRun();
+    run.findings = [];
+    run.unparsed = [];
+    mockApi({ detail: detailOf(run) });
+    renderRun(okRow(run.runId));
+    await loaded();
+    expect(screen.getByText('No findings in this run.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^New/ })).toBeNull();
+    expect(screen.queryByRole('complementary', { name: 'Finding detail' })).toBeNull();
+  });
+
+  it('detail renders text, not HTML', async () => {
+    const run = baseRun();
+    const f: Finding = { ...run.findings[0], claim: '<img src=x onerror=alert(1)>', evidence: '<b>x</b>' };
+    run.findings = [f];
+    mockApi({ detail: detailOf(run) });
+    renderRun(okRow(run.runId));
+    await loaded();
+    const detail = screen.getByRole('complementary', { name: 'Finding detail' });
+    expect(detail).toHaveTextContent('<img src=x onerror=alert(1)>');
+    expect(detail).toHaveTextContent('<b>x</b>');
+    expect(document.querySelector('img')).toBeNull();
+    expect(detail.querySelector('b')).toBeNull();
+  });
+
+  it('selects the finding named in the route, with its tab', async () => {
+    const run = baseRun();
+    const resolved = run.findings.find((f) => f.status === 'resolved')!;
+    mockApi({ detail: detailOf(run) });
+    renderRun(okRow(run.runId), { runId: run.runId, findingId: resolved.id });
+    await loaded();
+    expect(screen.getByRole('button', { name: 'Resolved 2' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('complementary', { name: 'Finding detail' })).toHaveTextContent(resolved.claim!.slice(0, 30));
+  });
+
+  it('falls back to the initial tab for an unknown finding id', async () => {
+    const run = baseRun();
+    mockApi({ detail: detailOf(run) });
+    renderRun(okRow(run.runId), { runId: run.runId, findingId: 'F-nope' });
+    await loaded();
+    expect(screen.getByRole('button', { name: 'New 3' })).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('RunView not covered', () => {
+  it('renders each bullet through inline markdown', async () => {
+    const run = baseRun();
+    run.notCovered = ['the `scripts/` folder', '**generated** code'];
+    mockApi({ detail: detailOf(run) });
+    renderRun(okRow(run.runId));
+    await loaded();
+    const section = screen.getByRole('heading', { name: 'Not covered' }).closest('section') as HTMLElement;
+    expect(section.querySelectorAll('li')).toHaveLength(2);
+    expect(section.querySelectorAll('code')).toHaveLength(1);
+    expect(section.querySelector('code')).toHaveTextContent('scripts/');
+    expect(section.querySelectorAll('strong')).toHaveLength(1);
+    expect(section.querySelector('strong')).toHaveTextContent('generated');
+  });
+
+  it('has no section when notCovered is missing or empty', async () => {
+    const run = baseRun();
+    delete run.notCovered;
+    mockApi({ detail: detailOf(run) });
+    const first = renderRun(okRow(run.runId));
+    await loaded();
+    expect(screen.queryByRole('heading', { name: 'Not covered' })).toBeNull();
+    first.unmount();
+    run.notCovered = [];
+    mockApi({ detail: detailOf(run) });
+    renderRun(okRow(run.runId));
+    await loaded();
+    expect(screen.queryByRole('heading', { name: 'Not covered' })).toBeNull();
+  });
+});
+
+describe('RunView run picker', () => {
+  const picker = async () => {
+    const run = baseRun();
+    mockApi({ detail: detailOf(run), runs: runsList(['a', '2026-11-27'], ['b', '2026-11-29'], ['c1', '2026-11-30'], ['c2', '2026-11-30']) });
+    renderRun(okRow(run.runId));
+    await loaded();
+    await waitFor(() => expect(screen.getByRole('button', { name: /30 Nov/ })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /30 Nov/ }));
+  };
+
+  it('enables the days that have a run and disables the others', async () => {
+    await picker();
+    const cell = (d: string) => document.querySelector(`button[data-day="2026-11-${d}"]`) as HTMLButtonElement;
+    expect(cell('27')).not.toHaveAttribute('aria-disabled');
+    expect(cell('29')).not.toHaveAttribute('aria-disabled');
+    expect(cell('28')).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('opens the newest run of a picked day', async () => {
+    await picker();
+    fireEvent.click(document.querySelector('button[data-day="2026-11-30"]') as HTMLButtonElement);
+    expect(window.location.hash).toBe('#/r/cad/run/c2');
+  });
+
+  it('offers Latest, Previous and First with their days as hints', async () => {
+    await picker();
+    expect(screen.getByRole('button', { name: /Latest run/ })).toHaveTextContent('30 Nov');
+    expect(screen.getByRole('button', { name: /Previous run/ })).toHaveTextContent('30 Nov');
+    fireEvent.click(screen.getByRole('button', { name: /First run/ }));
+    expect(window.location.hash).toBe('#/r/cad/run/a');
+  });
+});
+
+describe('RunView states', () => {
+  it('says No such run. with a link to the latest', async () => {
+    mockApi({ runStatus: 404, runMessage: 'No such run.' });
+    renderRun(okRow('r1'), { runId: 'bogus' });
+    expect(await screen.findByText('No such run.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Latest run' })).toHaveAttribute('href', '#/r/cad');
+  });
+
+  it('shows the registered text for a row without a run record', async () => {
+    mockApi({});
+    renderRun(bareRow('no-run-record', { mdOnly: 2 }));
+    expect(await screen.findByText('registered · 2 markdown-only reports, no run record — shows here after its next /audit')).toBeInTheDocument();
+  });
+
+  it('shows folder not found with the path', async () => {
+    mockApi({});
+    renderRun(bareRow('folder-not-found'));
+    expect(await screen.findByText('folder not found — /x/gone')).toBeInTheDocument();
+  });
+
+  it('says No such repo. for an unknown row id', async () => {
+    mockApi({});
+    render(<RunView rows={[]} meta={meta} rowId="zzz" today={TODAY} />);
+    expect(await screen.findByText('No such repo.')).toBeInTheDocument();
+  });
+});

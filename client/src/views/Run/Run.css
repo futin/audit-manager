@@ -1,0 +1,59 @@
+/* Run view (Run.dc.html). Colours come from the theme tokens in shared/theme.css; classes are rv-prefixed, the generic .seg/.pane/.pill come from the shell. */
+.rv { display: flex; flex-direction: column; gap: 18px }
+.rv-state { padding: 24px 0; font-size: 14px }
+.rv-sp { flex: 1 }
+
+.rv-head { display: flex; flex-direction: column; gap: 10px }
+.rv-crumb a:hover { color: var(--ink) }
+.rv-crumb-here { color: var(--ink2) }
+.rv-headrow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px }
+.rv-who { min-width: 0 }
+.rv-name { font-size: 22px; font-weight: 600; letter-spacing: -.01em }
+.rv-path { margin-top: 3px }
+.rv-line { margin-top: 4px }
+.seg > a { height: 26px; padding: 0 10px; border-radius: 8px; display: inline-flex; align-items: center; font-size: 12.5px; font-weight: 500; color: var(--ink2) }
+.seg > a.on { background: var(--strip); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, .08) }
+.seg .n { font-size: 11px; color: var(--ink3); font-weight: 600 }
+.chip { height: 32px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--hairline2); background: var(--strip); font-size: 13px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap }
+
+.rv-facts { display: flex; flex-wrap: wrap; gap: 10px 28px; align-items: center }
+.rv-fact-grade { display: flex; align-items: center; gap: 12px }
+.rv-fact { display: flex; flex-direction: column; gap: 2px }
+.rv-fact b { font-size: 14px; font-weight: 600 }
+.rv-fact span { font-size: 11.5px; color: var(--ink3) }
+.gr.big { width: 56px; height: 52px; border-radius: 14px; font-size: 28px }
+
+.rv-sect-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; margin-bottom: 10px }
+.rv-sect-title { font-size: 15px; font-weight: 600 }
+.rv-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px }
+.rv-card { background: var(--strip); border: 1px solid var(--hairline); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0 }
+.rv-card.muted-card { opacity: .7 }
+.rv-card-top { display: flex; align-items: center; gap: 8px }
+.rv-card-name { font-size: 14px; font-weight: 700 }
+.rv-card-sum { line-height: 1.4; min-height: 34px; color: var(--ink2) }
+.rv-card-cov { display: flex; align-items: center; gap: 8px }
+.rv-cim { color: var(--ink) }
+.rv-bar { height: 6px; border-radius: 999px; background: var(--steel); overflow: hidden }
+.rv-bar > i { display: block; height: 100%; background: var(--ink2); border-radius: 999px }
+.rv-absent { margin-top: 8px }
+
+.rv-split { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start }
+.rv-list { flex: 3 1 460px; min-width: 0; display: flex; flex-direction: column }
+.rv-none { padding: 12px 10px; font-size: 13px }
+.rv-frow { display: flex; align-items: flex-start; gap: 10px; width: 100%; text-align: left; padding: 10px; border: 0; border-bottom: 1px solid var(--hairline); background: transparent; border-radius: 0; cursor: pointer; min-height: 44px }
+.rv-frow.on { background: var(--strip-hi); border-radius: 10px; border-bottom-color: transparent }
+.rv-frow .pill { margin-top: 1px }
+.rv-cl { font-size: 13px; line-height: 1.4; flex: 1; min-width: 0; overflow-wrap: anywhere }
+.rv-detail { flex: 2 1 340px; min-width: 0; background: var(--board); border-color: transparent }
+.rv-dl { display: flex; flex-direction: column; gap: 12px }
+.rv-dl h4 { margin: 0 0 3px; font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--ink3); text-transform: uppercase }
+.rv-dl p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink2); overflow-wrap: anywhere; white-space: pre-wrap }
+.rv-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
+.rv-claim { font-size: 15px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere }
+.rv-loc { color: var(--ink2); overflow-wrap: anywhere }
+.rv-meta { display: flex; flex-wrap: wrap; gap: 8px }
+.rv-cited { margin: 0; padding-left: 18px; line-height: 1.6; color: var(--ink2) }
+.rv-mono-text { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px }
+
+.rv-notcovered { margin: 10px 0 0; padding-left: 18px; line-height: 1.6; color: var(--ink2) }
+.rv-notcovered code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px }

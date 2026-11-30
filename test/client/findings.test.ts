@@ -1,0 +1,71 @@
+import { initialTab, statusTag, tabCounts, tabOf, tabRows, type Row } from '../../client/src/lib/findings';
+import type { Finding, Run } from '../../shared/types';
+import { baseRun, strippedRun } from '../fixtures';
+
+const ids = (rows: Row[]) => rows.map((r) => (r.kind === 'finding' ? r.finding.id : `unparsed:${r.text}`));
+const withFindings = (findings: Finding[], unparsed?: string[]): Run => ({ ...strippedRun(), findings, ...(unparsed ? { unparsed } : {}) });
+const finding = (id: string, status: Finding['status'], severity: Finding['severity'] = 'Minor'): Finding => ({ id, status, severity, dimensions: ['fe-be'] });
+
+describe('tabOf', () => {
+  it('folds the three carried statuses into open', () => {
+    expect(tabOf('new')).toBe('new');
+    expect(tabOf('still-open')).toBe('open');
+    expect(tabOf('carried-unchanged')).toBe('open');
+    expect(tabOf('carried-not-run')).toBe('open');
+    expect(tabOf('resolved')).toBe('resolved');
+    expect(tabOf('refuted')).toBe('refuted');
+  });
+});
+
+describe('statusTag', () => {
+  const run = baseRun();
+  const byStatus = (s: Finding['status']) => run.findings.find((f) => f.status === s)!;
+  it('words each status', () => {
+    expect(statusTag(byStatus('still-open'))).toBe('re-checked');
+    expect(statusTag(byStatus('carried-unchanged'))).toBe('carried — file unchanged');
+    expect(statusTag(byStatus('carried-not-run'))).toBe('carried — auditor at line cap');
+    expect(statusTag(byStatus('new'))).toBe('new');
+    expect(statusTag(byStatus('resolved'))).toBe('resolved');
+    expect(statusTag(byStatus('refuted'))).toBe('refuted');
+  });
+});
+
+describe('on the base fixture', () => {
+  const run = baseRun();
+  it('counts each tab, the unparsed line in Refuted', () => {
+    expect(tabCounts(run)).toEqual({ new: 3, open: 3, resolved: 2, refuted: 2 });
+  });
+  it('lists New with the Important first, then the Minors in report order', () => {
+    expect(ids(tabRows(run, 'new'))).toEqual(['F-20261129T101500-f791402-1', 'F-20261129T101500-f791402-2', 'F-20261129T101500-f791402-3']);
+  });
+  it('puts the unparsed line last in Refuted', () => {
+    const rows = tabRows(run, 'refuted');
+    expect(rows).toHaveLength(2);
+    expect(rows[rows.length - 1]).toEqual({ kind: 'unparsed', text: 'bugs | server/lib/usage.ts | no line number in this auditor line' });
+  });
+  it('opens on New', () => {
+    expect(initialTab(run)).toBe('new');
+  });
+});
+
+describe('tabRows grouping', () => {
+  it('groups by severity, Critical first, report order inside a group', () => {
+    const run = withFindings([finding('a', 'new', 'Minor'), finding('b', 'new', 'Critical'), finding('c', 'new', 'Important'), finding('d', 'new', 'Minor'), finding('e', 'new', 'Critical')]);
+    expect(ids(tabRows(run, 'new'))).toEqual(['b', 'e', 'c', 'a', 'd']);
+  });
+  it('lists the three carried statuses together in Still open', () => {
+    const run = withFindings([finding('a', 'carried-not-run'), finding('b', 'still-open'), finding('c', 'carried-unchanged')]);
+    expect(ids(tabRows(run, 'open'))).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('initialTab', () => {
+  it('takes the first non-empty tab', () => {
+    expect(initialTab(withFindings([finding('a', 'resolved')]))).toBe('resolved');
+    expect(initialTab(withFindings([finding('a', 'carried-unchanged'), finding('b', 'resolved')]))).toBe('open');
+    expect(initialTab(withFindings([], ['x | y | z']))).toBe('refuted');
+  });
+  it('is null with no findings and no unparsed lines', () => {
+    expect(initialTab(withFindings([]))).toBeNull();
+  });
+});

@@ -2,7 +2,7 @@ import type { Meta, RowSummary } from '../../../../shared/types';
 import { tierMode } from '../../../../shared/derive';
 import { formatDay, isStale } from '../../lib/dates';
 import { routeHref } from '../../lib/route';
-import { vsPrior } from '../../lib/rows';
+import { bareRowText, vsPrior } from '../../lib/rows';
 
 const GRADE_CLASS: Record<string, string> = { A: 'gG', B: 'gG', C: 'gC', D: 'gD', F: 'gF' };
 const SHORT: Record<string, string> = { architecture: 'arch' };
@@ -73,12 +73,7 @@ function AuditedRow({ row, dims, staleDays, today }: { row: RowSummary; dims: st
 }
 
 function BareRow({ row }: { row: RowSummary }) {
-  const text =
-    row.state === 'folder-not-found'
-      ? `folder not found — ${row.path}`
-      : row.mdOnly > 0
-        ? `registered · ${row.mdOnly} markdown-only report${row.mdOnly === 1 ? '' : 's'}, no run record — shows here after its next /audit`
-        : 'registered · no run record — shows here after its next /audit';
+  const text = bareRowText(row);
   return (
     <div className="g-bare" role="row" aria-label={display(row)}>
       <span className="g-bare-name" role="cell">

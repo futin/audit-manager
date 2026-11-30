@@ -39,3 +39,10 @@ export function vsPrior(row: RowSummary): VsPrior {
   if (delta < 0) return { text: `↓ ${show(prior)} → ${show(now)}`, dir: 'down' };
   return { text: `= ${show(now)}`, dir: 'eq' };
 }
+
+/** What a board row says in place of a run: `folder not found — <path>`, or the registered text for a row with no run record. */
+export function bareRowText(row: RowSummary): string {
+  if (row.state === 'folder-not-found') return `folder not found — ${row.path}`;
+  if (row.mdOnly > 0) return `registered · ${row.mdOnly} markdown-only report${row.mdOnly === 1 ? '' : 's'}, no run record — shows here after its next /audit`;
+  return 'registered · no run record — shows here after its next /audit';
+}

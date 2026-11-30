@@ -9,6 +9,7 @@ import { ApiDownError, getJson } from './lib/api';
 import { useRoute } from './lib/route';
 import { sortRows, type OverviewSort } from './lib/rows';
 import { OverviewView } from './views/Overview/OverviewView';
+import { RunView } from './views/Run/RunView';
 
 type Data = { meta: Meta; rows: RowsResponse };
 
@@ -54,8 +55,10 @@ function Shell() {
             </p>
           ) : data && route.view === 'overview' ? (
             <OverviewView rows={data.rows.rows} meta={data.meta} staleDays={board.settings?.staleDays ?? 14} sort={sort} onSort={setPickedSort} />
+          ) : data && route.view === 'run' ? (
+            <RunView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} runId={route.runId} findingId={route.findingId} />
           ) : (
-            // Placeholder until Tasks 10–12 route to the real views.
+            // Placeholder until Tasks 11–12 route Trends and Settings.
             <section data-view={route.view} data-sort={sort} />
           )}
         </div>
