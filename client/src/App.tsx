@@ -10,6 +10,7 @@ import { useRoute } from './lib/route';
 import { sortRows, type OverviewSort } from './lib/rows';
 import { OverviewView } from './views/Overview/OverviewView';
 import { RunView } from './views/Run/RunView';
+import { TrendsView } from './views/Trends/TrendsView';
 
 type Data = { meta: Meta; rows: RowsResponse };
 
@@ -57,8 +58,16 @@ function Shell() {
             <OverviewView rows={data.rows.rows} meta={data.meta} staleDays={board.settings?.staleDays ?? 14} sort={sort} onSort={setPickedSort} />
           ) : data && route.view === 'run' ? (
             <RunView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} runId={route.runId} findingId={route.findingId} />
+          ) : data && route.view === 'trends' ? (
+            <TrendsView
+              rows={data.rows.rows}
+              meta={data.meta}
+              rowId={route.rowId}
+              range={route.range}
+              defaultRange={board.settings?.trendsRange ?? 'last10'}
+            />
           ) : (
-            // Placeholder until Tasks 11–12 route Trends and Settings.
+            // Placeholder until Task 12 routes Settings.
             <section data-view={route.view} data-sort={sort} />
           )}
         </div>
