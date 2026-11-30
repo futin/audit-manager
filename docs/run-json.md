@@ -12,6 +12,7 @@ A field the report needs and this page lacks is added here first, then to the co
 | Field | Type | Meaning |
 |---|---|---|
 | `schema` | `1` | *checked.* Schema version; a reader refuses any other. |
+| `imported` | `{ from, at }` | Only on a record `skills/audit/import-legacy.mjs` built from a legacy markdown report: `from` is that report's filename, `at` the ISO timestamp of the import. Absent on records `/audit` writes. |
 | `runId` | string | *checked.* `YYYYMMDDTHHMMSS-<7-char commit>` (or `-nogit`), from `scope.json`. Also the prefix of new finding ids. |
 | `repo` | string | Absolute path that was censused (`manifest.json` `repo`). The report title uses its basename. |
 | `scope` | string | Path of the audited package relative to the repo root, `.` for the whole repo (`scope.json` `scopePath`). |
@@ -33,6 +34,12 @@ A field the report needs and this page lacks is added here first, then to the co
 | `notCovered` | string[] | The *Not covered* bullets of SKILL.md §6, markdown, without the leading `- `. |
 | `unparsed` | string[] | Auditor lines step 4 could not parse, verbatim. Rendered under *Refuted*, marked `unparsed`. |
 | `cost` | object | See *Cost*. |
+
+An imported record holds only what its markdown report states. Its `runId` is `<YYYYMMDD>T0000<NN>-nogit`, `NN` being the report's 0-based position
+among that day's reports. `commit` and `cost` are null, `mode` is `{}`, every dimension's `buckets` is null, `cited` entries carry no `v`, and
+`census.loc` is null when the report gave no LOC total. A finding whose location has no line number has no `line` key. Because no cited file has a
+version, the next `/audit` that reads the record as its prior routes every one of its findings to an auditor (`reconcile.mjs`), as it does for a
+markdown prior.
 
 ## `dimensions`
 
