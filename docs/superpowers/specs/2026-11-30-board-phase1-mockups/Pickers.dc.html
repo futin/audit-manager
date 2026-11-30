@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Audit board — Pickers</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--frame:#e9e9e7;--board:#f4f4f3;--steel:#ededec;--strip:#fff;--strip-hi:#f2f2f1;--hairline:#eaeae8;--hairline2:#dcdcda;--ink:#131313;--ink2:#525252;--ink3:#6b6b6b;--green:#38631a;--green-solid:#7dc242;--amber:#c4761f;--amber-ink:#8a5214;--red:#b03b28;--mustard-ink:#6b5a10;--t-green:#eef6e6;--t-amber:#fbf1e4;--t-red:#fbe9e5;--t-must:#f6f1d9}
+*{box-sizing:border-box}
+body{margin:0;font-family:'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased;background:var(--frame)}
+a{color:inherit;text-decoration:none}a:hover{color:var(--ink)}
+button{font:inherit;color:inherit}
+.sp{flex:1}
+.row{display:flex;align-items:center;gap:8px}
+.muted{color:var(--ink3)}.xs{font-size:11px}.sm{font-size:12px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px}
+.tile{width:28px;height:28px;border-radius:8px;background:var(--strip-hi);color:var(--ink2);display:inline-flex;align-items:center;justify-content:center;flex:none}
+.pill{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:600;background:var(--strip-hi);color:var(--ink2);white-space:nowrap}
+.pill.r{background:var(--t-red);color:var(--red)}.pill.a{background:var(--t-amber);color:var(--amber-ink)}.pill.g{background:var(--t-green);color:var(--green)}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none;background:var(--ink3)}.dot.g{background:var(--green-solid)}
+.gr{width:30px;height:26px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px}
+.gr.sm{width:22px;height:20px;border-radius:6px;font-size:11px}
+.gr.big{width:40px;height:36px;border-radius:10px;font-size:18px}
+.gG{background:var(--t-green);color:var(--green)}.gC{background:var(--t-must);color:var(--mustard-ink)}.gD{background:var(--t-amber);color:var(--amber-ink)}.gF{background:var(--t-red);color:var(--red)}.gN{background:transparent;color:var(--ink3);font-weight:500}
+.chip{height:32px;padding:0 12px;border-radius:10px;border:1px solid var(--hairline2);background:var(--strip);font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;cursor:pointer}
+.seg{display:inline-flex;background:var(--steel);border-radius:10px;padding:3px;gap:2px}
+.seg>button{height:26px;padding:0 10px;border-radius:8px;border:0;background:transparent;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500;color:var(--ink2);cursor:pointer}
+.seg>button.on{background:var(--strip);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+html,body{min-height:100%}
+.app{display:flex;flex-wrap:wrap;gap:12px;padding:12px;min-height:100vh}
+.rail{flex:1 1 220px;display:flex;flex-direction:column;gap:2px;padding:6px 4px}
+.well{flex:999 1 560px;min-width:0;background:var(--board);border-radius:24px 16px 16px 16px;padding:24px;display:flex;flex-direction:column;gap:18px}
+.nav{display:flex;align-items:center;gap:10px;padding:6px;border-radius:10px;font-size:13px;font-weight:500;min-height:40px}
+.nav.on{background:var(--strip);box-shadow:0 1px 2px rgba(0,0,0,.06);font-weight:600}
+.nav.repo{min-height:34px;padding:4px 8px 4px 10px;font-size:12.5px;color:var(--ink2)}
+.mh{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);padding:14px 8px 4px;text-transform:uppercase}
+.hr{height:1px;background:var(--hairline2);margin:10px 6px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.kpi{background:var(--strip);border:1px solid var(--hairline);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
+.kpi-l{font-size:12px;color:var(--ink3)}.kpi-v{font-size:26px;font-weight:600;letter-spacing:-.02em;line-height:1.1}.kpi-s{font-size:11.5px;color:var(--ink3)}
+.pane{background:var(--strip);border:1px solid var(--hairline);border-radius:14px;padding:16px;min-width:0}
+.scroll{overflow-x:auto}
+.grid{display:grid;grid-template-columns:minmax(210px,1.6fr) 64px repeat(8,52px) 120px 118px 92px;min-width:1060px}
+.grid>.h{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);padding:8px 6px;border-bottom:1px solid var(--hairline);white-space:nowrap}
+.grid>.c{padding:10px 6px;border-bottom:1px solid var(--hairline);font-size:13px;min-height:50px;display:flex;align-items:center}
+.up{color:var(--green);font-weight:600}.down{color:var(--red);font-weight:600}.eq{color:var(--ink3)}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:11.5px;color:var(--ink3);align-items:center}
+svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.chip.s{height:28px;padding:0 10px;font-size:12.5px}
+.chip.ghost{border-color:transparent;background:transparent;color:var(--ink2)}
+.chip.ink{background:var(--ink);border-color:var(--ink);color:#fff}
+.pane-h{display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap}
+.pane-t{font-size:15px;font-weight:600}.pane-s{font-size:12px;color:var(--ink3)}
+.tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
+.tbl th{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);text-align:left;padding:10px 8px;border-bottom:1px solid var(--hairline);white-space:nowrap}
+.tbl td{padding:10px 8px;border-bottom:1px solid var(--hairline);vertical-align:middle;white-space:nowrap}
+.tbl tr:last-child td{border-bottom:0}
+
+body{background:#fff}
+.ab{padding:36px 44px;display:flex;flex-direction:column;gap:22px}
+.ab-t{font-size:20px;font-weight:600;letter-spacing:-.01em}
+.ab-s{font-size:13px;color:var(--ink3);max-width:1100px;line-height:1.45;margin-top:4px}
+.tag{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);text-transform:uppercase}
+.note{font-size:12px;color:var(--ink3);line-height:1.5}.note b{color:var(--ink2);font-weight:600}
+.cols{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start}
+.stage{background:var(--board);border-radius:16px;padding:18px;display:flex;flex-direction:column;gap:6px}
+.chip.open{border-color:var(--ink);box-shadow:0 0 0 3px rgba(19,19,19,.08)}
+.pop{background:var(--strip);border:1px solid var(--hairline2);border-radius:14px;box-shadow:0 12px 32px rgba(0,0,0,.12),0 2px 6px rgba(0,0,0,.06);padding:6px}
+.pop-h{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);text-transform:uppercase;padding:8px 10px 6px}
+.opt{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;font-size:13px;cursor:pointer;width:100%;border:0;background:transparent;text-align:left}
+.opt:hover{background:var(--strip-hi)}
+.opt.on{background:var(--strip-hi)}
+.ck{width:14px;flex:none;color:var(--ink)}
+.pfoot{display:flex;align-items:center;gap:8px;border-top:1px solid var(--hairline);margin-top:6px;padding:10px 8px 4px}
+.cal{display:grid;grid-template-columns:repeat(7,38px);row-gap:2px}
+.cal>.dw{font-size:11px;color:var(--ink3);text-align:center;height:22px;line-height:22px}
+.cal>.d{height:36px;display:flex;align-items:center;justify-content:center;position:relative;font-size:12.5px}
+.d>.n{width:32px;height:32px;border-radius:9px;display:flex;align-items:center;justify-content:center}
+.d.in{background:var(--steel)}
+.d.s{background:linear-gradient(90deg,transparent 50%,var(--steel) 50%)}
+.d.e{background:linear-gradient(90deg,var(--steel) 50%,transparent 50%)}
+.d.s>.n,.d.e>.n{background:var(--ink);color:#fff;font-weight:600}
+.d.one>.n{background:var(--ink);color:#fff;font-weight:600}
+.d.dis>.n{color:#b9b9b7}
+.d.today>.n{box-shadow:inset 0 0 0 1px var(--hairline2)}
+.field{height:32px;border-radius:10px;border:1px solid var(--hairline2);padding:0 10px;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;flex:1}
+.field>span:first-child{color:var(--ink3)}
+</style>
+</helmet>
+<div class="ab">
+  <div>
+    <div class="ab-t">Date picker — one component, two modes</div>
+    <div class="ab-s">Run and Trends use the same generic picker in the same 250px slot before the Run / Trends switch. It knows nothing about audits: the page passes the presets and which days can be picked, and writes its own chip label. Built here first, shaped so it can move into the shared ui-kit later.</div>
+  </div>
+  <div class="cols">
+    <div style="display:flex;flex-direction:column;gap:10px;width:560px">
+      <div class="tag">single · Run view</div>
+      <div class="stage">
+        <div class="row"><button class="chip open" type="button" style="min-width:250px" aria-expanded="true">29 Nov 2026 · deep · f791402<span class="sp"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 9.5 8 6l3.5 3.5"/></svg></button></div>
+        <div class="pop" role="dialog" aria-label="Pick a run" style="width:520px">
+          <div style="display:flex;gap:8px">
+            <div style="width:170px;display:flex;flex-direction:column;gap:1px;padding:4px 8px 0 0;border-right:1px solid var(--hairline)">
+              <sc-for list="{{oneP}}" as="p" hint-placeholder-count="4">
+                <button class="opt {{p.on}}" type="button"><span class="ck">{{p.ck}}</span><span style="flex:1">{{p.label}}</span><span class="xs muted">{{p.n}}</span></button>
+              </sc-for>
+            </div>
+            <div style="flex:1;padding:4px 6px 0 4px">
+              <div class="row" style="padding:0 2px 8px"><button class="chip s ghost" type="button" aria-label="Previous month"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 4.5 6 8l3.5 3.5"/></svg></button><span class="sp"></span><span style="font-weight:600;font-size:13px">November 2026</span><span class="sp"></span><button class="chip s ghost" type="button" aria-label="Next month"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 4.5 10 8l-3.5 3.5"/></svg></button></div>
+              <div class="cal">
+                <div class="dw">Mo</div><div class="dw">Tu</div><div class="dw">We</div><div class="dw">Th</div><div class="dw">Fr</div><div class="dw">Sa</div><div class="dw">Su</div>
+                <sc-for list="{{oneD}}" as="d" hint-placeholder-count="36"><div class="d {{d.cls}}"><span class="n">{{d.n}}</span></div></sc-for>
+              </div>
+            </div>
+          </div>
+          <div class="pfoot"><span class="xs muted">Picks on click</span></div>
+        </div>
+      </div>
+      <div class="note"><b>Single</b> applies on click and closes. Days the page disables are dimmed; here that is every day without a run. A day with two runs opens the newest one.</div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px;width:560px">
+      <div class="tag">range · Trends view</div>
+      <div class="stage">
+        <div class="row"><button class="chip open" type="button" style="min-width:250px" aria-expanded="true">12 Nov – 29 Nov · 5 runs<span class="sp"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 9.5 8 6l3.5 3.5"/></svg></button></div>
+        <div class="pop" role="dialog" aria-label="Pick runs to compare" style="width:520px">
+          <div style="display:flex;gap:8px">
+            <div style="width:170px;display:flex;flex-direction:column;gap:1px;padding:4px 8px 0 0;border-right:1px solid var(--hairline)">
+              <sc-for list="{{rngP}}" as="p" hint-placeholder-count="4">
+                <button class="opt {{p.on}}" type="button"><span class="ck">{{p.ck}}</span><span style="flex:1">{{p.label}}</span><span class="xs muted">{{p.n}}</span></button>
+              </sc-for>
+            </div>
+            <div style="flex:1;padding:4px 6px 0 4px">
+              <div class="row" style="padding:0 2px 8px"><button class="chip s ghost" type="button" aria-label="Previous month"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 4.5 6 8l3.5 3.5"/></svg></button><span class="sp"></span><span style="font-weight:600;font-size:13px">November 2026</span><span class="sp"></span><button class="chip s ghost" type="button" aria-label="Next month"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 4.5 10 8l-3.5 3.5"/></svg></button></div>
+              <div class="cal">
+                <div class="dw">Mo</div><div class="dw">Tu</div><div class="dw">We</div><div class="dw">Th</div><div class="dw">Fr</div><div class="dw">Sa</div><div class="dw">Su</div>
+                <sc-for list="{{rngD}}" as="d" hint-placeholder-count="36"><div class="d {{d.cls}}"><span class="n">{{d.n}}</span></div></sc-for>
+              </div>
+            </div>
+          </div>
+          <div class="pfoot"><span class="xs muted">12 Nov – 29 Nov · 18 days</span><span class="sp"></span><button class="chip s ghost" type="button">Cancel</button><button class="chip s ink" type="button">Apply</button></div>
+        </div>
+      </div>
+      <div class="note"><b>Range</b>: presets apply at once; a calendar range needs Apply. The first click sets From, the second sets To. A range with no runs disables Apply. The default comes from Settings › Trends range.</div>
+    </div>
+  </div>
+  <div class="note" style="max-width:1100px"><b>Generic props</b>: mode (single or range) · value · presets (label, value, optional hint) · which days can be picked · min / max · chip label · week starts Monday · keyboard: arrows move by day, PageUp / PageDown by month, Enter picks, Esc closes.</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":700}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const runDays = [12, 20, 25, 27, 29];
+    const month = (fn) => {
+      const days = [];
+      for (let i = 0; i < 6; i++) days.push({ n: '', cls: '' });
+      for (let n = 1; n <= 30; n++) days.push({ n: String(n), cls: fn(n) + (n === 30 ? ' today' : '') });
+      return days;
+    };
+    const oneD = month((n) => n === 29 ? 'one' : runDays.includes(n) ? '' : 'dis');
+    const rngD = month((n) => n === 12 ? 's' : n === 29 ? 'e' : (n > 12 && n < 29) ? 'in' : '');
+    const pre = (list) => list.map(([label, n, on]) => ({ label, n, on: on ? 'on' : '', ck: on ? '✓' : '' }));
+    const oneP = pre([['Latest run', '29 Nov', true], ['Previous run', '27 Nov', false], ['First run', '12 Nov', false]]);
+    const rngP = pre([['Last 5 runs', '5', true], ['Last 10 runs', '5', false], ['Last 30 days', '5', false], ['All runs', '5', false]]);
+    return { oneD, rngD, oneP, rngP };
+  }
+}
+</script>
+</body>
+</html>

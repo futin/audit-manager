@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Audit board — trends</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--frame:#e9e9e7;--board:#f4f4f3;--steel:#ededec;--strip:#fff;--strip-hi:#f2f2f1;--hairline:#eaeae8;--hairline2:#dcdcda;--ink:#131313;--ink2:#525252;--ink3:#6b6b6b;--green:#38631a;--green-solid:#7dc242;--amber:#c4761f;--amber-ink:#8a5214;--red:#b03b28;--mustard-ink:#6b5a10;--t-green:#eef6e6;--t-amber:#fbf1e4;--t-red:#fbe9e5;--t-must:#f6f1d9;--minor:#c9c9c6}
+*{box-sizing:border-box}
+body{margin:0;font-family:'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased;background:var(--frame)}
+a{color:inherit;text-decoration:none}a:hover{color:var(--ink)}
+button{font:inherit;color:inherit}
+.sp{flex:1}
+.row{display:flex;align-items:center;gap:8px}
+.muted{color:var(--ink3)}.ink2{color:var(--ink2)}.xs{font-size:11px}.sm{font-size:12px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px}
+.tile{width:28px;height:28px;border-radius:8px;background:var(--strip-hi);color:var(--ink2);display:inline-flex;align-items:center;justify-content:center;flex:none}
+.pill{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:600;background:var(--strip-hi);color:var(--ink2);white-space:nowrap}
+.pill.r{background:var(--t-red);color:var(--red)}.pill.a{background:var(--t-amber);color:var(--amber-ink)}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none;background:var(--ink3)}.dot.g{background:var(--green-solid)}
+.gr{width:30px;height:26px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex:none}
+.gr.sm{width:22px;height:20px;border-radius:6px;font-size:11px}
+.gG{background:var(--t-green);color:var(--green)}.gC{background:var(--t-must);color:var(--mustard-ink)}.gD{background:var(--t-amber);color:var(--amber-ink)}.gF{background:var(--t-red);color:var(--red)}.gN{background:transparent;color:var(--ink3);font-weight:500}
+.gr.carried{background:transparent;box-shadow:inset 0 0 0 1.5px var(--hairline2);color:var(--ink3);font-weight:600}
+.chip{height:32px;padding:0 12px;border-radius:10px;border:1px solid var(--hairline2);background:var(--strip);font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;cursor:pointer}
+.seg{display:inline-flex;background:var(--steel);border-radius:10px;padding:3px;gap:2px}
+.seg>a{height:26px;padding:0 10px;border-radius:8px;display:inline-flex;align-items:center;font-size:12.5px;font-weight:500;color:var(--ink2)}
+.seg>a.on{background:var(--strip);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+html,body{min-height:100%}
+.app{display:flex;flex-wrap:wrap;gap:12px;padding:12px;min-height:100vh}
+.rail{flex:1 1 220px;display:flex;flex-direction:column;gap:2px;padding:6px 4px}
+.well{flex:999 1 560px;min-width:0;background:var(--board);border-radius:24px 16px 16px 16px;padding:24px;display:flex;flex-direction:column;gap:18px}
+.nav{display:flex;align-items:center;gap:10px;padding:6px;border-radius:10px;font-size:13px;font-weight:500;min-height:40px}
+.nav.on{background:var(--strip);box-shadow:0 1px 2px rgba(0,0,0,.06);font-weight:600;color:var(--ink)}
+.nav.repo{min-height:34px;padding:4px 8px 4px 10px;font-size:12.5px;color:var(--ink2)}
+.mh{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);padding:14px 8px 4px;text-transform:uppercase}
+.hr{height:1px;background:var(--hairline2);margin:10px 6px}
+.pane{background:var(--strip);border:1px solid var(--hairline);border-radius:14px;padding:16px;min-width:0}
+.pt{font-size:15px;font-weight:600}
+.scroll{overflow-x:auto}
+.mx{display:grid;grid-template-columns:130px repeat(5,104px);min-width:660px}
+.mx>div{padding:8px 6px;border-bottom:1px solid var(--hairline);font-size:13px;display:flex;align-items:center;min-height:42px}
+.mx>.h{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);min-height:0}
+.split{display:flex;flex-wrap:wrap;gap:12px;align-items:stretch}
+.chart{display:flex;align-items:flex-end;gap:18px;height:210px;padding:0 8px;border-bottom:1px solid var(--hairline2)}
+.col{display:flex;flex-direction:column;align-items:center;gap:6px;width:52px}
+.stack{width:36px;display:flex;flex-direction:column-reverse;border-radius:6px;overflow:hidden}
+.stack>i{display:block;width:100%}
+.lbl{display:flex;gap:18px;padding:6px 8px 0}
+.lbl>div{width:52px;text-align:center;font-size:11.5px;color:var(--ink3)}
+.age{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--hairline)}
+.age:last-child{border-bottom:0}
+.days{min-width:54px;font-weight:700;font-size:15px}
+svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+</style>
+</helmet>
+<div class="app">
+  <nav class="rail" aria-label="Main">
+    <div class="row" style="gap:10px;padding:0 6px 16px">
+      <span class="tile" style="background:var(--ink);color:var(--green-solid);border-radius:9px"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5 13 4.5v3.6c0 2.9-2.1 4.8-5 5.4-2.9-.6-5-2.5-5-5.4V4.5z"/><path d="m5.8 8 1.6 1.6L10.4 6.6"/></svg></span>
+      <div style="line-height:1.15"><div style="font-weight:700;font-size:14px">audit manager</div><div class="xs muted">this machine</div></div>
+    </div>
+    <a class="nav" href="Main.dc.html"><span class="tile"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg></span>Overview<span class="sp"></span><span class="pill">6</span></a>
+    <div style="display:flex;flex-direction:column;gap:1px;padding:2px 0 6px 30px">
+    <a class="nav repo" href="Run.dc.html"><span class="gr sm gC">C</span>ixray<span class="sp"></span><span class="pill r">1 Crit</span></a>
+    <a class="nav repo" href="Run.dc.html"><span class="gr sm gC">C</span>lookout<span class="sp"></span><span class="pill r">1 Crit</span></a>
+    <a class="nav repo on" href="Trends.dc.html"><span class="gr sm gG">B</span>claude-agents-dashboard</a>
+    <a class="nav repo" href="Run.dc.html"><span class="gr sm gG">B</span>brickwright</a>
+    <a class="nav repo" href="Run.dc.html"><span class="gr sm gG">A</span>backlog-manager</a>
+    <a class="nav repo" href="Run.dc.html"><span class="gr sm gN">–</span>guide-manager</a>
+    </div>
+    <div class="hr"></div>
+    <a class="nav" href="Settings.dc.html"><span class="tile"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5h6M12 5h1M3 11h1M7 11h6"/><circle cx="10.5" cy="5" r="1.5"/><circle cx="5.5" cy="11" r="1.5"/></svg></span>Settings</a>
+    <div class="sp" style="min-height:24px"></div>
+    <div class="row" style="gap:8px;padding:10px;border-radius:12px;background:var(--strip);border:1px solid var(--hairline)">
+      <span class="dot g"></span><span class="sm" style="font-weight:600">v0.1.0</span><span class="sp"></span><span class="xs muted">registry · 6 repos</span>
+    </div>
+  </nav>
+
+  <main class="well">
+    <div class="row sm muted"><a href="Main.dc.html">Overview</a><span>/</span><span class="ink2">claude-agents-dashboard</span></div>
+    <div class="row" style="flex-wrap:wrap;align-items:flex-end;gap:12px;margin-top:-8px">
+      <div style="min-width:0">
+        <div style="font-size:22px;font-weight:600;letter-spacing:-.01em">claude-agents-dashboard</div>
+        <div class="sm muted" style="margin-top:3px">5 of 5 run records shown · 5 older audits are markdown-only and can't be charted</div>
+      </div>
+      <span class="sp"></span>
+      <button class="chip" type="button" aria-label="Pick runs to compare" style="min-width:250px">12 Nov – 29 Nov · 5 runs<span class="sp"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></button>
+      <nav class="seg" aria-label="Repo views"><a href="Run.dc.html">Run</a><a class="on" href="Trends.dc.html">Trends</a></nav>
+    </div>
+
+    <section class="pane" aria-label="Grades across runs">
+      <div class="row" style="margin-bottom:6px"><span class="pt">Grades across runs</span><span class="sm muted">outlined = dimension not run that time, last grade carried</span></div>
+      <div class="scroll">
+        <div class="mx" role="table" aria-label="Grade per dimension per run">
+          <div class="h">Dimension</div><div class="h">12 Nov · deep</div><div class="h">20 Nov · quick</div><div class="h">25 Nov · deep</div><div class="h">27 Nov · deep</div><div class="h">29 Nov · deep</div>
+          <sc-for list="{{mx}}" as="r" hint-placeholder-count="9">
+            <div style="font-weight:{{r.w}}">{{r.name}}</div>
+            <sc-for list="{{r.cells}}" as="c" hint-placeholder-count="5"><div><span class="gr {{c.cls}}">{{c.g}}</span></div></sc-for>
+          </sc-for>
+        </div>
+      </div>
+    </section>
+
+    <div class="split">
+      <section class="pane" style="flex:1 1 360px" aria-label="Open findings per run">
+        <div class="row" style="margin-bottom:14px"><span class="pt">Open findings per run</span></div>
+        <div class="chart" role="img" aria-label="Open findings: 12 Nov 4 Important 12 Minor; 20 Nov 3 Important 11 Minor; 25 Nov 3 Important 10 Minor; 27 Nov 2 Important 11 Minor; 29 Nov 1 Important 9 Minor; no Critical">
+          <sc-for list="{{bars}}" as="b" hint-placeholder-count="5">
+            <div class="col">
+              <span class="sm" style="font-weight:600">{{b.total}}</span>
+              <div class="stack"><i style="height:{{b.hi}};background:var(--amber)"></i><i style="height:{{b.hm}};background:var(--minor)"></i></div>
+            </div>
+          </sc-for>
+        </div>
+        <div class="lbl"><div>12 Nov</div><div>20 Nov</div><div>25 Nov</div><div>27 Nov</div><div>29 Nov</div></div>
+        <div class="row xs muted" style="gap:14px;margin-top:14px;flex-wrap:wrap">
+          <span class="row" style="gap:6px"><i style="width:10px;height:10px;border-radius:3px;background:var(--red);display:inline-block"></i>Critical</span>
+          <span class="row" style="gap:6px"><i style="width:10px;height:10px;border-radius:3px;background:var(--amber);display:inline-block"></i>Important</span>
+          <span class="row" style="gap:6px"><i style="width:10px;height:10px;border-radius:3px;background:var(--minor);display:inline-block"></i>Minor</span>
+          <span class="sp"></span><span>29 Nov: +3 new · −2 resolved · 1 refuted</span>
+        </div>
+      </section>
+
+      <section class="pane" style="flex:1 1 380px" aria-label="Open the longest">
+        <div class="row" style="margin-bottom:4px"><span class="pt">Open the longest</span><span class="sm muted">by first seen</span></div>
+        <sc-for list="{{aging}}" as="a" hint-placeholder-count="4">
+          <div class="age">
+            <div class="days">{{a.days}}<div class="xs muted" style="font-weight:500">days</div></div>
+            <div style="min-width:0;flex:1">
+              <div class="row" style="gap:6px;margin-bottom:3px"><span class="pill {{a.sevCls}}">{{a.sev}}</span><span class="xs muted">{{a.dim}} · since {{a.first}} · {{a.status}}</span></div>
+              <div style="font-size:13px;line-height:1.4">{{a.claim}}</div>
+              <div class="mono muted" style="margin-top:2px">{{a.loc}}</div>
+            </div>
+          </div>
+        </sc-for>
+      </section>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1040}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const cls = (g) => (g === 'A' || g === 'B') ? 'gG' : g === 'C' ? 'gC' : g === 'D' ? 'gD' : (g === 'E' || g === 'F') ? 'gF' : 'gN';
+    const cell = (s) => s.startsWith('~') ? { g: s.slice(1), cls: 'carried' } : { g: s, cls: cls(s) };
+    const rows = [
+      ['overall', 'C B B C B'],
+      ['architecture', 'C ~C B ~B ~B'],
+      ['fe-be', 'B B B B C'],
+      ['db', '– – – – –'],
+      ['tests', 'C ~C C B ~B'],
+      ['docs', 'B C B C B'],
+      ['bugs', 'C B B ~B ~B'],
+      ['runtime', 'B ~B ~B C B'],
+      ['security', 'A ~A A A A']
+    ];
+    const mx = rows.map(([name, cells], i) => ({ name, w: i === 0 ? 700 : 500, cells: cells.split(' ').map(cell) }));
+    const max = 16;
+    const bars = [[0, 4, 12], [0, 3, 11], [0, 3, 10], [0, 2, 11], [0, 1, 9]].map(([c, i, m]) => ({ total: c + i + m, hi: Math.round(i / max * 180) + 'px', hm: Math.round(m / max * 180) + 'px' }));
+    const aging = [
+      { days: 10, sev: 'Minor', sevCls: '', dim: 'runtime', first: '20 Nov', status: 're-checked', claim: 'Every /api/sessions poll (every 3 s per open tab) still runs a fresh listTranscripts.', loc: 'server/lib/scan-snapshot.ts:91' },
+      { days: 3, sev: 'Minor', sevCls: '', dim: 'docs', first: '27 Nov', status: 'carried — file unchanged', claim: 'The usage-3 deck still quotes code that has changed or moved, so 3 of its excerpts fail verify-deck.', loc: 'docs/guides/tutor/usage/usage-3-inspector.html:230' },
+      { days: 3, sev: 'Minor', sevCls: '', dim: 'fe-be', first: '27 Nov', status: 'carried — dimension not run', claim: 'The client fix for subagent launches only went halfway.', loc: 'server/lib/transcript.ts:345' },
+      { days: 1, sev: 'Important', sevCls: 'a', dim: 'fe-be', first: '29 Nov', status: 'new', claim: 'The server scrubs secrets from hook commands but sends the hook script file those commands point to unredacted.', loc: 'server/lib/management.ts:1099' }
+    ];
+    return { mx, bars, aging };
+  }
+}
+</script>
+</body>
+</html>
