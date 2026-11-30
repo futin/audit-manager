@@ -90,8 +90,10 @@ are fixed; the implementer writes the bodies and may disagree with a case by rai
     - `parseOverall(...).bump` is `false`.
   - `scoped-prior.md`: the `**—**` skipped rows give `grade: null` and zero counts.
   - Card equality: for each of the five fixtures, every row's grade and C/I/M equals the fixture's card (one table-driven test).
-  - `topLanguages`: for the bullet, bold-line and `·`-paragraph header fixtures, `census.topLanguages` equals the fixture's language list as
-    `[name, loc]` pairs in header order (empty when the header lists none).
+  - `topLanguages`: for `bullets-heading.md`, `bold-lines.md`, `dot-paragraph.md` and `bullets-still-open.md`, `census.topLanguages` equals the
+    fixture header's language list as `[name, loc]` pairs in header order (empty when the header lists none). `bullets-still-open.md`, whose
+    languages are `·`-separated inside a `·`-separated header, gives files 269, `loc.total` 33153 and
+    `[['ts', 15173], ['tsx', 8535], ['md', 6120], ['css', 2883]]`.
   - `bold-lines.md`:
     - every card grade is a bare letter (`F`, never `**F**`);
     - `census.files` and `census.loc.total` equal the fixture's figures;
@@ -163,7 +165,7 @@ are fixed; the implementer writes the bodies and may disagree with a case by rai
       - one paragraph holding both `**Failure scenario.** A` and `**Verification note (UPHELD).** B` → `failureScenario: 'A'` and a
         `verification` that starts `B` (or holds the label's verdict and then `B`; the builder picks one and the test pins it);
       - an unlabelled paragraph beginning `REFUTED — …` → `verification` set;
-      - a `Dimensions: bugs, tests` paragraph under a line naming `bugs` → `dimensions: ['bugs', 'tests']`;
+      - a `Dimensions: bugs+tests` paragraph under a line naming `bugs` → `dimensions: ['bugs', 'tests']`;
       - a `**Fix:** C` paragraph → `fix: 'C'`.
     - A table body row with one cell too many → `unparsed`.
     - Things that are neither rows nor unparsed: a `None.` line, table headers, separator rows and plain prose inside a findings section.
@@ -229,7 +231,8 @@ are fixed; the implementer writes the bodies and may disagree with a case by rai
       sits at `x.ts:200` (so tier 3 cannot be what matched);
     - a predecessor at `x.ts:164`, whose aids give range `[164, 180]`, is matched by a row at `x.ts:175`, with a second open predecessor finding
       in the same file and dimension at `x.ts:300`;
-    - a predecessor finding with status `resolved` or `refuted` at the row's exact file:line is never matched, and never carried;
+    - a predecessor finding with status `resolved` or `refuted` at the row's exact file:line is never matched; and one in a dimension outside this
+      report's `dims.run` is never carried (no finding with its id is in the record);
     - across rows: predecessor `b.ts:114` and `b.ts:147` (same dimension), with *Still open* `b.ts:178` listed before *Resolved* `b.ts:114` →
       `:114` takes `:114`'s id and `:178` takes `:147`'s id;
     - a *Refuted* row at the same file:line as an open predecessor finding gets a fresh id;
@@ -274,8 +277,8 @@ are fixed; the implementer writes the bodies and may disagree with a case by rai
 - Modify: `README.md`. Add an "Import older audits" section: the dry run first, then `--write`, and a note that it registers the repo.
 
 **Interfaces:**
-- Consumes: `parseReport` (Task 2), `orderReports`, `runIds`, `buildRecord` and `warnings` (Task 3), `validateRun` (`runjson.mjs`), and `registryFile`, `readRegistry`,
-  `upsertEntry` and `saveRegistry` (`register.mjs`).
+- Consumes: `parseReport` (Task 2), `orderReports`, `runIds`, `buildRecord` and `warnings` (Task 3), `validateRun` (`runjson.mjs`), and
+  `registryFile`, `readRegistry`, `upsertEntry` and `saveRegistry` (`register.mjs`).
 - Produces: `main(argv: string[], env = process.env) => number` (the exit code), run under the realpath main guard. Streams:
   - stdout: each report's line (target or `skip — …`), and that report's warnings indented beneath it, plus `no legacy reports`;
   - stderr: errors (a failed report, a missing repo, usage), the `prior … not found` warning and the registry-failure warning.
@@ -317,8 +320,11 @@ are fixed; the implementer writes the bodies and may disagree with a case by rai
     - the registry holds only the root.
     - With a link to a missing file, stderr has `prior pkg/audits/<day>-audit.md not found` and the chain starts at the root.
     - A bare `Prior report: pkg/audits/<day>-audit.md` with no link resolves relative to `--repo` the same way.
-    - A link resolving outside `--repo` (`../../elsewhere/audits/<day>-audit.md`) → the `not found` warning, nothing written outside.
-    - The scoped prior itself names `pkg/audits/<earlier>-audit.md` as its prior → both scoped records are written, chained.
+    - A link resolving outside `--repo`: a tmp tree with `inner/audits/<root>.md` linking `../../elsewhere/audits/<day>-audit.md`, which exists,
+      and `--repo <tmp>/inner` → the `not found` warning, no `.json` beside the outside file, and the root record's `priorReport` is `null`.
+    - The scoped prior itself names `pkg/audits/<earlier>-audit.md` as its prior → both `.json` files are written with `scope: 'pkg'`, the later
+      scoped record's `priorReport` is `audits/<earlier>-audit.md` (relative to its `repo`, `<repo>/pkg`), and one finding keeps its id and
+      firstSeen across both hops into the root record.
     - A scoped prior whose `.json` already exists → skipped, loaded as predecessor, file byte-identical.
   - **Edge cases:**
     - a missing `--repo` path → exit 1, with the error naming it;
