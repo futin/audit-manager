@@ -152,7 +152,8 @@ Line shapes, read as SKILL.md §3b reads a markdown prior (the importer is the s
    and ends in `.` or `:`. Several labels may share one paragraph (cad 2026-10-15): each runs up to the next label. An entry's `Dimensions:` paragraph
    (`bugs+architecture+tests`) replaces the line's dimension field.
 2. A table row: columns located by header name — Severity, Dimension, Location / file:line, Claim, Evidence, Status — so order and extra columns do not
-   matter. `evidence` from an Evidence column when there is one, else `""`.
+   matter. `evidence` from an Evidence column when there is one, else `""`. Cells are split on unescaped `|` only: `\|` is a literal pipe inside a
+   cell (`recs\|all`, ixray 2026-11-27) and is kept as `|`. A body row whose cell count differs from its header's goes to `unparsed`.
 3. The bullet list of older reports' *Still open*: `file:line`, claim and dimension from the bullet, wherever in the bullet they sit (lookout writes
    `(fe-be, Important)` at the end); severity when the bullet names one, else `Minor`.
 
@@ -165,7 +166,8 @@ Context that may fill a field the row lacks *(builder check; my call — each is
 - **Symbol locations**: `file:readTail` → `file` kept, `line` **omitted** (the board's `where()` tests `line === undefined`, so `null` would show as
   `file:null`; `client/src/views/Run/FindingDetail.tsx:6`, `client/src/views/Trends/AgingList.tsx:18`). Such a row matches only on match tier 3, or on
   tier 1 through its `(was …)`.
-- **`(was file:line)`** in the location cell, the claim, or a bullet's `; was …` suffix → stripped from the location and kept as the finding's
+- **`(was file:line)`** in the location cell, the claim, the Status cell (`re-checked (was …)`, cad 2026-11-27 and 2026-11-29), or a bullet's
+  `; was …` suffix → stripped from where it sits (a Status cell is then read without it) and kept as the finding's
   previous location, for matching only (not a record field).
 
 Normalisation, all as §3b: `severity` with any suffix dropped (`Minor (unverified)` → `Minor`); `file` without backticks; `dimensions` split on `+`;
@@ -201,8 +203,10 @@ authors moved rows to the current line — including the oldest open finding (ca
    only because a *Still open* / *Resolved* row is a predecessor finding by definition. It never applies to a `new` row.
 
 **Each tier runs over all still-unmatched rows (*Still open* and *Resolved* together) before the next tier starts.** Rule 3's "exactly one" counts
-the predecessor's findings that are still unmatched after tiers 1 and 2. Example: lookout 2026-10-31's *Still open* `bootstrap.ts:178` should match
-2026-10-24's `bootstrap.ts:178`, not be blocked because its sibling `bootstrap.ts:114` is matched only later by a *Resolved* row. Ties within a tier
+the predecessor's findings that are still unmatched after tiers 1 and 2. Example: 2026-10-24 has two architecture findings in lookout's
+`bootstrap.ts`, at `:114` and `:147`. In 2026-10-31, `:114` comes back as a *Resolved* row and `:178` as a *Still open* row, listed first. With
+per-row tiers, `:178` would reach tier 3 while both predecessor findings are still unmatched, and match neither. With tiers across rows, the
+*Resolved* `:114` matches in tier 2 first, which leaves `:147` as the one candidate for `:178` in tier 3. Ties within a tier
 go to the nearest line, then to the first row in report order. Each predecessor finding is matched at most once.
 
 - A matched finding takes the predecessor's `id` and `firstSeen`.
@@ -267,8 +271,11 @@ Printed per report, never fatal:
     when the only "bumped" sits in a sentence naming another date (cad 2026-11-29);
   - a census `ts 63,165 LOC` with no other LOC figure yields `census.loc` `null`; "143 files changed … Census: 1212 files" yields `files` 1212;
   - `Tier: **deep**` yields tier `deep`; a card cell `**F**` yields grade `F`;
-  - tier order across rows: a predecessor holding `b.ts:114` and `b.ts:178`, with a *Still open* row `b.ts:178` and a *Resolved* row `b.ts:114`
-    listed after it, matches each row to its own predecessor finding;
+  - tier order across rows: a predecessor holding `b.ts:114` and `b.ts:147` (same dimension), with a *Still open* row `b.ts:178` listed before a
+    *Resolved* row `b.ts:114`: the `:114` row takes the `:114` finding's id, and `:178` takes the `:147` finding's id;
+  - a *Still open* row `x.md:191` whose Status reads `re-checked (was y.md:38)` matches a predecessor at `y.md:38` and has status `still-open`;
+  - a table row whose claim holds `recs\|all` keeps `recs|all` in its claim and reads its Status column correctly; a row with one cell too many
+    lands in `unparsed`;
   - a backtick-wrapped 5-field line under `### 1. <title>`, a paragraph holding both `**Failure scenario.**` and `**Verification note (UPHELD).**`,
     and an unlabelled `REFUTED — …` paragraph each parse into the right fields; a `**1. `x.ts:1` — "claim" (architecture).**` *Refuted* entry that
     fits no shape lands in `unparsed`;
