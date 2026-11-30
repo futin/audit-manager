@@ -2,6 +2,7 @@
 // Every value but the Not covered bullets is read after stripping emphasis and code markup (`**`, `*`, backticks).
 
 import { DIMENSIONS } from "./census.mjs";
+import { CARRIED_REASONS, SEVERITIES, STATUSES } from "./runjson.mjs";
 
 const LABELS = ["Tier", "Dimensions run", "Dimensions skipped", "Not requested", "Census topline", "Census", "Scope", "Prior report"];
 const LABEL_RE = new RegExp(`(?:^|\\n|\\s·\\s)(?:-\\s+)?(${LABELS.join("|")}):`, "g");
@@ -148,9 +149,16 @@ export function parseNotCovered(md) {
 // The spec's *Findings* section is the contract: line shapes 1–3, context fills, candidate lines, escaped pipes and the section → status table.
 
 const FINDING_SECTIONS = ["critical", "important", "minor", "still-open", "resolved", "refuted"];
-const SECTION_SEVERITY = { critical: "Critical", important: "Important", minor: "Minor" };
-const SECTION_STATUS = { critical: "new", important: "new", minor: "new", resolved: "resolved", refuted: "refuted" };
-const CARRIED = ["dimension not run", "auditor at line cap"];
+// Severities, statuses and carried reasons are runjson.mjs's own, so a rename there reaches the importer instead of failing validateRun.
+const status = (name) => {
+  if (!STATUSES.includes(name)) throw new Error(`legacy-parse: ${name} is not a runjson status`);
+  return name;
+};
+const [CRITICAL, IMPORTANT, MINOR] = SEVERITIES; // runjson orders them Critical, Important, Minor
+const SECTION_SEVERITY = { critical: CRITICAL, important: IMPORTANT, minor: MINOR };
+const SECTION_STATUS = { critical: status("new"), important: status("new"), minor: status("new"), resolved: status("resolved"),
+  refuted: status("refuted") };
+const [STILL_OPEN, CARRIED_UNCHANGED, CARRIED_NOT_RUN] = ["still-open", "carried-unchanged", "carried-not-run"].map(status);
 const KEY_ORDER = ["section", "severity", "dimensions", "file", "line", "range", "was", "claim", "evidence", "failureScenario", "verification", "fix", "status",
   "reason"];
 // A bold or italic label ending in `.` or `:` (`**Failure scenario.**`, `*Verification (UPHELD):*`).
@@ -160,8 +168,8 @@ const clean = (s) => strip(s).replace(/\\\|/g, "|").replace(/\s+/g, " ").trim();
 const isCandidateLine = (line) => (line.match(/\s\|\s/g) ?? []).length >= 3;
 
 function parseSeverity(cell) {
-  const m = /^(critical|important|minor)\b/i.exec(clean(cell));
-  return m ? m[1][0].toUpperCase() + m[1].slice(1).toLowerCase() : null;
+  const word = /^[a-z]+/i.exec(clean(cell))?.[0].toLowerCase();
+  return SEVERITIES.find((s) => s.toLowerCase() === word) ?? null;
 }
 
 function parseDims(cell) {
@@ -199,9 +207,9 @@ function takeWas(text) {
 function statusFor(section, cell) {
   if (section !== "still-open") return { status: SECTION_STATUS[section] };
   const m = /^not re-checked\s*[—–-]+\s*(.*)$/.exec(clean(cell ?? "").toLowerCase());
-  if (m && m[1].startsWith("file unchanged")) return { status: "carried-unchanged" };
-  const reason = m && CARRIED.find((r) => m[1].startsWith(r));
-  return reason ? { status: "carried-not-run", reason } : { status: "still-open" };
+  if (m && m[1].startsWith("file unchanged")) return { status: CARRIED_UNCHANGED };
+  const reason = m && CARRIED_REASONS.find((r) => m[1].startsWith(r));
+  return reason ? { status: CARRIED_NOT_RUN, reason } : { status: STILL_OPEN };
 }
 
 /**
@@ -241,7 +249,7 @@ function bulletRow(section, text) {
     ?? /\(\s*([a-z-]+(?:\s*\+\s*[a-z-]+)*)\s*(?:,\s*(critical|important|minor)\b[^)]*)?\)\s*\.?\s*$/i.exec(rest);
   if (!tail) return null;
   const claim = rest.slice(0, tail.index).replace(/^[\s—–:-]+|[\s—–:;-]+$/g, "");
-  const row = makeRow(section, { sev: tail[2] ?? SECTION_SEVERITY[section] ?? "Minor", dims: tail[1], loc: loc[1] ?? loc[2], claim });
+  const row = makeRow(section, { sev: tail[2] ?? SECTION_SEVERITY[section] ?? MINOR, dims: tail[1], loc: loc[1] ?? loc[2], claim });
   return row && was && !row.was ? { ...row, was } : row;
 }
 
