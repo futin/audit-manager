@@ -2,6 +2,9 @@
 
 Status: draft, 2026-11-30 (scale, formula, overall rule and the Trends mock picked by the user). Branch `docs/health-score-spec`.
 
+Mocks: [`docs/design/mockups/`](../../design/mockups/) — Main, Run and Trends carry this spec's changes. Read
+[`00-mock-audit.md`](../../design/mockups/00-mock-audit.md) first; it lists every place a spec overrides a mock.
+
 ## Intent
 
 After the legacy import, ixray's Trends page shows overall **F** on all four deep audits, and most dimensions F as well. In the same four runs 188
@@ -150,7 +153,7 @@ The first row is the anti-goal: seven clean dimensions and one open Critical can
 - A regraded run is marked as such in the API response and carries the letter its record stored (`printed`), so the page can say what the report
   shows.
 
-**Trends** (mock: `2026-11-30-health-score-mockups/TrendsScore.dc.html`):
+**Trends** (mock: `docs/design/mockups/Trends.dc.html`):
 
 - *Grades across runs*: each cell is the letter chip with the score beside it; the pane's subtitle lists the bands. A carried cell keeps its
   outlined chip and shows the carried score in muted ink. Under the table, when any column is regraded: one muted line saying how many runs were
@@ -161,7 +164,7 @@ The first row is the anti-goal: seven clean dimensions and one open Critical can
   gains the two numbers per run.
 - `+` is drawn in the Critical red and `−` in the green already used for good grades; the score itself has no up/down colour.
 
-**Run** (mock: `2026-11-30-health-score-mockups/RunScore.dc.html`):
+**Run** (mock: `docs/design/mockups/Run.dc.html`):
 
 - The overall fact reads `Overall B 78` beside the big letter chip. The line under it is, in this order of precedence: `regraded — report printed F`
   for a regraded run (with the letter its record stored); `held by fe-be (63)` when the cap decided the overall; otherwise nothing. A regraded run
@@ -169,7 +172,7 @@ The first row is the anti-goal: seven clean dimensions and one open Critical can
   shown under this rule has a bump.
 - Each dimension card shows the letter chip, the score in bold, then the name. A skipped dimension keeps its dash and has no score.
 
-**Other views** (no new mock; they follow the locked phase-1 mocks with these additions):
+**Other views** (mock: `docs/design/mockups/Main.dc.html` for Overview; the side rail is in every board):
 
 - *Overview*: the big overall chip gets its score beside it; per-dimension chips stay letter-only. The change text compares scores
   (`↑ E 44 → D 52`, `↓ C 65 → E 44`, `= D 52`), so movement inside one letter shows. Sort "worst first" orders by overall score, lowest first, rows

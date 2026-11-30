@@ -1,0 +1,37 @@
+# Mock audit — the board as currently designed
+
+Source: Design canvas "Audit Manager" (https://claude.ai/artifact/73RHR3qiY4fdzt16HzYzbD), its one page `Audit board — current`, canvas Version 19. The
+`.dc.html` files here are that page's boards; `html/` holds static renders of them, made by `node docs/design/render-mocks.mjs` (initial state, no
+interaction). This folder and the canvas always hold the latest design only; older versions live in git history and the canvas's version list.
+
+**The spec wins.** Where a mock and a spec disagree, build what the spec says. Every known difference is listed below, with the spec that owns it;
+anything not listed, the mock is the layout to match. A spec that changes the design updates the boards here and its rows below in the same branch.
+
+Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-design.md), **HS** = [health score](../../superpowers/specs/2026-11-30-health-score-design.md).
+
+| Spec | Mock | Where | Mock draws | Spec says |
+|---|---|---|---|---|
+| P1 | all | grades, scores, repos, counts | sample values for six repos | live data from the registry and each repo's run records |
+| P1 | Main | Grades by repo | one row per repo | one row per registry entry; a scoped audit is its own entry and reads `name › apps/web`. The mock has no scoped repo |
+| P1 | Main, Trends | dimension columns / rows | architecture, fe-be, db, tests, docs, bugs, runtime, security | the skill's order: architecture, fe-be, db, runtime, tests, docs, bugs, security |
+| P1 | Main | lookout row | "31 Oct quick" | same rule written down: a quick-tier run has no mode label |
+| P1 | Run | security card | "read 100% of 42" on a census-unavailable dimension | a dimension with null `readShare` reads "no coverage ledger" |
+| P1 | Main | backlog-manager row | a run from 28 Nov | its reports now sit in `docs/audits/`, which the board does not read: `no-run-record` until its next `/audit` |
+| P1 | Main | guide-manager row | registered with markdown-only reports | same; a repo gets there by a manual `register.mjs` call (no run record yet) |
+| P1 | Main | KPI "Open Critical" / "Open Important" | counts | open = findings with status `new`, `still-open`, `carried-unchanged`, `carried-not-run`, each counted once |
+| P1 | Run | line under the cards | "Not in this run: architecture, tests, bugs (delta run — no changed files in their scope)" | lists the dimensions in neither `dims.run` nor `dims.skipped`, with **no reason**: run.json carries none, so the board invents none |
+| P1 | Run | "Markdown report" fact | a link | opens the run's `.md` as plain text in a new tab; no markdown rendering in phase 1 |
+| P1 | Run | findings | three findings in the New tab | the Refuted tab also lists `unparsed` auditor lines, marked `unparsed` |
+| P1 | Trends | aging list | "1 days" | singular: "1 day" |
+| P1 | Pickers | single mode | days without a run dimmed | the component takes a "can this day be picked" predicate; it knows nothing about runs. The Run page passes "has a run record" |
+| P1 | Pickers | both | November 2026, today 30 | the calendar opens on the month of the current value |
+| P1 | Settings | Theme cards | Daylight, Midnight, Graphite, Amber, Nightshift | backlog-manager's theme set as it stands at build time |
+| P1 | Settings | Stale after | a select showing "14 days" | options 7, 14, 30, 60 days |
+| P1 | Settings | Registered repos | one row per repo | one row per registry entry, scoped ones included; Remove drops that entry |
+| HS | Main, Trends, Run | E chip | D's amber tint with F's red ink, in the mock's own palette | one E colour per theme in `shared/theme.css` |
+| HS | Main | legend | five chips with band edges | same bands; the chips come from the shared letter-to-class map |
+| HS | Trends | regraded line under the grades | always drawn ("3 of 5 runs regraded …") | only when a shown run is regraded; wording left to the builder |
+| HS | Trends | +new / −resolved | fixed sample counts that add up to the bars | `new` and `resolved` statuses of each shown run; totals over the shown columns |
+| HS | Run | fe-be card | 2 Important, so the cap shows; the findings list below still has the fixture's one | live data |
+| HS | Run | line under `Overall B 78` | the capped state only | four states, in the spec's order of precedence: regraded, capped, none; regraded and capped together |
+| HS | Settings, Pickers | side rail | letters only | same: the rail shows no score |

@@ -1,8 +1,8 @@
 # Audit board — phase 1 (read-only)
 
 Date: 2026-11-30 · Status: approved (autopilot, after review rounds 1–2) · Branch: `docs/board-phase1-spec`
-Mocks: [`2026-11-30-board-phase1-mockups/`](2026-11-30-board-phase1-mockups/) — read [`00-mock-audit.md`](2026-11-30-board-phase1-mockups/00-mock-audit.md)
-first; it lists every place this spec overrides a mock. Canvas: https://claude.ai/artifact/73RHR3qiY4fdzt16HzYzbD, page `01 Board — locked`.
+Mocks: [`docs/design/mockups/`](../../design/mockups/) (the current design; phase 1 as locked is `e227db3:docs/superpowers/specs/2026-11-30-board-phase1-mockups/`) — read [`00-mock-audit.md`](../../design/mockups/00-mock-audit.md)
+first; it lists every place this spec overrides a mock. Canvas: https://claude.ai/artifact/73RHR3qiY4fdzt16HzYzbD.
 
 ## 1. Intent
 
