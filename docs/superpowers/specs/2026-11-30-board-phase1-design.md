@@ -84,7 +84,9 @@ The user picked A. It is guide-manager's architecture: each repo holds its own r
   `<path>/audits/`. *(My call, from the builder check: the code, not a git-root-plus-scope model, decides the shape, so nothing needs migrating.)*
 - `scope` is run.json's `scope`, kept for the label only. `name` is the basename of the repo root (`path` with `scope` stripped from its end) and,
   when `scope` ≠ `.`, ` › <scope>` appended — so a whole-repo audit and a package audit of the same repo are two entries, two rows, side by side.
-- A missing or unreadable file reads as an empty registry. Writes are atomic (temp file + rename in the same directory).
+- A missing file reads as an empty registry. A file that is not JSON, or whose `schema` is not 1, is **unreadable**: no writer touches it —
+  `register.mjs` warns and exits 0 without writing, the server shows the §8 banner and disables Remove — so a damaged file is never replaced by one
+  that has lost every other entry. Writes are atomic (temp file + rename in the same directory).
 - `AM_HOME` overrides `~/.audit-manager` (tests, and the container's `HOME` trick guide-manager uses).
 
 ### `skills/audit/register.mjs`
@@ -92,7 +94,9 @@ The user picked A. It is guide-manager's architecture: each repo holds its own r
 Zero-dep Node ESM in the skill folder, beside the other `$CLAUDE_SKILL_DIR/*.mjs` scripts; exports pure functions (load, upsert, remove, save) and a CLI.
 
 - `register.mjs --repo <path> --scope <scope>` upserts the entry for `path`: adds it if new, refreshes `scope` and `name`, sets `updatedAt`, keeps
-  `registeredAt`. `--scope` defaults to `.`.
+  `registeredAt`. `--scope` defaults to `.`. `--repo` is resolved to an absolute path with `fs.realpathSync` (a relative or symlinked path registers
+  the same entry); a path that does not exist is a warning, not an entry. Like every CLI here, it resolves `process.argv[1]` through
+  `fs.realpathSync` before comparing with `import.meta.url`.
   Idempotent. Also the manual way to register a repo that has only markdown-only reports (that is how the mock's guide-manager row exists).
 - `register.mjs --remove --repo <path>` drops that entry; exits 0 with a warning when it was not registered.
 - Every failure prints one warning line to stderr and **exits 0**. Registration never fails an audit.
@@ -100,6 +104,8 @@ Zero-dep Node ESM in the skill folder, beside the other `$CLAUDE_SKILL_DIR/*.mjs
 ### `/audit` step 6
 
 SKILL.md §6 gains a sixth command after the ledger: `node "$CLAUDE_SKILL_DIR/register.mjs" --repo <repo> --scope <scope>`, values from run.json.
+§0's resume rule for a finished run ("run step 6's last command (`record.mjs` …)") becomes "run the ledger and registration commands (step 6's
+fifth and sixth)", so a run resumed after its report still registers.
 §6's sentence "the report, its run.json and the ledger are the only files you write in the audited repo" stays true — the registry is outside the repo;
 the sentence gains "plus the board's registry entry in `~/.audit-manager/`". `skill-doc.test.mjs` gets a case asserting the step is present.
 
@@ -117,16 +123,19 @@ For each registry entry (a **board row**):
 
 - **Folder**: `<path>` must exist inside the container. Missing → row state `folder-not-found`; nothing else is read.
 - **Run records**: `<path>/audits/*-audit.json` whose name matches `YYYY-MM-DD(-N)?-audit.json`. Each is parsed and checked with the skill's
-  own `validateRun` (exported by `skills/audit/runjson.mjs`; import it, don't copy it), plus `repo` must equal the entry's `path`. A file that fails
-  any of these is **unreadable**: skipped, counted, and its cause kept for a tooltip. A newer schema than 1 is unreadable with cause
-  `schema N — board knows 1`.
+  own `validateRun` (exported by `skills/audit/runjson.mjs`; import it, don't copy it). A file that fails is **unreadable**: skipped, counted, and its
+  cause kept for a tooltip. A schema other than 1 is unreadable with cause `schema N — board knows 1`. The record's `repo` is **not** compared with
+  the entry's `path`: a record merged in from another machine, or a moved folder, carries another absolute path and is still this folder's run. The
+  folder a record sits in decides its row.
 - **Markdown-only reports**: `*-audit.md` in the same folder with no sibling `.json`. Counted, never parsed.
 - **Order**: by `runId`, whose leading `YYYYMMDDTHHMMSS` is the run's start in UTC — strict, and right even after a two-machine merge moved a pair to
   the next free `-N`. The newest valid record is the row's **latest run**; the one before it is its **prior run**.
 - **Run day**: the date in the **filename** (`YYYY-MM-DD` before `-N`/`-audit`), which `/audit` takes from the local date. run.json's `date` is
   written in UTC (`scope.mjs` uses `toISOString`), so a run just after local midnight carries the previous day there; the board never uses `date`.
-  Run day drives every date the board shows, the run picker's pickable days, stale, "Last 30 days" and the aging list's ages. *(My call, from the
-  builder check.)*
+  Run day drives every run date the board shows, the run picker's pickable days, stale and "Last 30 days". *(My call, from the builder check.)*
+  A finding's `firstSeen` is shown and aged as stored, though it is that UTC `date` (`runjson.mjs` `runFinding`) — at most a day off, accepted.
+- **One clock**: everything relative to today — stale, "Last 30 days", aging ages, "Today" in the date picker — uses the **browser's** local date.
+  The server never computes against its own clock: the client resolves range presets to a `from`/`to` pair of run days before calling the API.
 - **Row id**: an opaque stable id derived from `path` (e.g. a short hash). URLs use it. The client never sends a path.
 
 ### Derived values (one definition, used everywhere)
@@ -135,14 +144,18 @@ For each registry entry (a **board row**):
   (Not the sum of `dimensions[d].C/I/M`, which counts a multi-dimension finding in each dimension and leaves out `carried-not-run`.)
 - **Mode label** of a run: `incremental` when every dimension in `mode` is `delta`; `full` when every one is `full`; else `incremental` with the
   `full` dimensions named, e.g. "security ran full — census unavailable for security". Per dimension: `delta` → `incremental`, `full` → `full`.
-  The UI never says "delta".
+  The UI never says "delta". On the **quick** tier (every dimension `full`, reason `quick tier`) there is no mode label: "tier · mode" reads `quick`
+  alone, as the mock's lookout row. A run with no dimension in `mode` has no mode label either.
+- **Dimension order**: the skill's `DIMENSIONS` (`census.mjs`) — architecture, fe-be, db, runtime, tests, docs, bugs, security. Import it; every
+  view that lists dimensions (Overview columns, Run cards, Trends rows) uses it.
 - **Stale**: the latest run's run day is more than `staleDays` (Settings) before today, in the browser's local date.
 - **Grade order** for sorting, worst first: F, D, C, B, A, then no grade; ties by open Critical, then open Important, then name.
 
 ## 6. Views
 
 All views share the rail (mocks): brand, **Overview** with a count pill of board rows, the board rows nested under it (overall grade letter, name, a
-red "N Crit" pill when the latest run has open Criticals), **Settings**, and a footer with the app version and "registry · N repos" (repos, not rows).
+red "N Crit" pill when the latest run has open Criticals), **Settings**, and a footer with the app version and "registry · N repos". Throughout
+the views, "repo" means a registry entry, which is a board row: N is the entry count, so a scoped audit counts as one more repo.
 The rail list follows the Overview sort. The page runs full height like backlog-manager.
 
 ### Overview — `Main.dc.html`
@@ -151,36 +164,41 @@ The rail list follows the Overview sort. The page runs full height like backlog-
   (initial value from Settings; changing it here does not save it).
 - KPIs: **Repos audited** M / N (sub-line names rows with no run record, or "all audited"); **Open Critical** total (sub-line names the rows);
   **Open Important** total ("across K repos"); **Stale audits** count ("last run over <staleDays> days ago").
-- **Grades by repo** grid, one line per board row: name (the entry's `name`, so `brickwright › apps/web` for a scoped one) and a `stale` tag; overall grade; one grade cell per
-  dimension in the fixed order architecture, fe-be, db, tests, docs, bugs, runtime, security (`–` for not run); open C · I · M; last run date with
-  "tier · mode"; vs prior ("↑ D → C", "↓ B → C", "= B", or "first record" when there is no prior run record).
-- Rows in state `no run record` (registered, zero valid records) sort last and read as the mock's guide-manager row: "registered · K markdown-only
-  reports, no run record — shows here after its next /audit" (K = 0 drops that clause). `folder-not-found` rows sort last too and say so.
-  A row with unreadable records shows a small "N unreadable" pill.
+- **Grades by repo** grid, one line per board row: name (the entry's `name`, so `brickwright › apps/web` for a scoped one) and a `stale` tag;
+  overall grade; one grade cell per dimension in the dimension order (§5; `–` for not run); open C · I · M; last run date with "tier · mode"; vs
+  prior ("↑ D → C", "↓ B → C", "= B", or "first record" when there is no prior run record).
+- Rows in state `no-run-record` (registered, zero valid records) sort last and read "registered · K markdown-only reports, no run record — shows
+  here after its next /audit", or with K = 0 "registered · no run record — shows here after its next /audit". `folder-not-found` rows sort after
+  them and read "folder not found — <path>". A row with unreadable records shows a small "N unreadable" pill.
 - Legend under the grid as mocked. Clicking a row opens that row's latest run.
 - Empty registry: one empty state — "No repos yet. A repo appears here after its first /audit."
 
 ### Run — `Run.dc.html`
 
-Route carries row id and `runId`. Without a `runId`, the latest.
+Route carries row id, `runId` and optionally a finding id (selects that finding and its tab). Without a `runId`, the latest.
 
 - Header: crumb `Overview / name`, name, path · scope, `<date> · <tier> · <short commit>`, then the **run picker** (generic picker, single mode)
   and the **Run / Trends** segment. Picker presets: Latest run, Previous run, First run (each with its date as hint). Days with a run record are
   pickable, all others disabled. A day with two runs opens the newest of that day.
-- Facts strip: Overall grade (+ "one-letter bump applied" when `overall.bump`); mode label; LOC (`census.loc.source` source · `total` total);
-  dimensions "R run · S skipped"; `cost.agents` agents; prior run date (link to it) or "first record"; **Markdown report** — opens the run's `.md`
-  as plain text in a new tab (an API route serving that one file, resolved from the run record, never from a client path).
-- Report card: one card per dimension in `dims.run` — grade, name, mode label, `summary`, C · I · M, "read P% of S" (`readShare`, `inScope`),
-  and the buckets line "X changed · Y importers · Z re-checked" (`changed`, `dependents`, `sample`) or, for a full dimension, "full run — <reason>".
+- Facts strip: Overall grade (`–` when `overall.grade` is null; + "one-letter bump applied" when `overall.bump`); mode label; LOC
+  (`census.loc.source` source · `total` total, or `total` total alone when `source` is null); dimensions "R run · S skipped"; `cost.agents` agents;
+  prior run date (link to it) or "first record"; **Markdown report** — opens the run's `.md` as plain text in a new tab. The API serves the file
+  beside the record with the same name and `.md` for `.json`; it never reads `reportPath`. Missing → 404 "This run's markdown report is missing."
+- Report card: one card per dimension in `dims.run`, in the dimension order (§5) — grade (`–` when null), name, mode label, `summary` (no line when
+  absent), C · I · M, "read P% of S" (`readShare`, `inScope`; when `readShare` is null the line reads "no coverage ledger"), and the buckets line
+  "X changed · Y importers · Z re-checked" (`changed`, `dependents`, `sample`) or, for a full dimension, "full run — <reason>".
   One muted card per `dims.skipped` entry with its reason. Then the line "Not in this run: …" naming dimensions in neither list, **without a reason**
-  (run.json has none). The legend line under the cards as mocked.
+  (run.json has none); no line when that list is empty. The legend line under the cards as mocked.
 - Findings: tabs **New / Still open / Resolved / Refuted** with counts. Still open = `still-open` + `carried-unchanged` + `carried-not-run`, each row
-  tagged "re-checked", "carried — file unchanged" or "carried — <reason>". Refuted also lists `unparsed` lines, tagged `unparsed`. Within a tab,
-  rows group by severity, Critical first, in report order. Each row: severity, claim, `file:line`, dimensions, status tag.
+  tagged "re-checked", "carried — file unchanged" or "carried — <reason>". Refuted also lists `unparsed` lines after the findings, tagged
+  `unparsed`, with no severity; they count in the tab but not in "R refuted". Within a tab, rows group by severity, Critical first, in report order. Each row: severity, claim, `file:line`, dimensions, status tag.
 - Selecting a row shows the detail panel: severity, dimensions, status, claim, `file:line`, Evidence, Failure scenario, Verification, Fix (when
-  present), first seen, cited files. The first row is selected on load. Text is shown as text — never rendered as HTML.
+  present), first seen, cited files. Text is shown as text — never rendered as HTML.
+- Initial tab: the first of New, Still open, Resolved, Refuted with any entries, and its first row selected. An empty tab reads "None." A run with
+  no findings at all reads "No findings in this run." in place of tabs and detail.
 - `notCovered` bullets as a "Not covered" section (inline markdown: code spans and bold only).
-- A row with no run record: the Run route shows the row's empty state instead.
+- A `no-run-record` row: Run and Trends show the Overview row text ("registered · … — shows here after its next /audit") in place of the page.
+  A `folder-not-found` row: "folder not found — <path>". A `runId` that does not exist: "No such run." with a link to the latest.
 
 ### Trends — `Trends.dc.html`
 
@@ -194,8 +212,10 @@ Route carries row id and a range (preset id, or from/to dates). Default range fr
 - **Open findings per run**: stacked bars Critical / Important / Minor per run (open as defined in §5), total above each bar. Under it, for the newest run
   in range: "+N new · −M resolved · R refuted".
 - **Open the longest**: open findings of the newest run in range, oldest `firstSeen` first, top 10. Each: age in days ("1 day", "N days", from
-  `firstSeen` to today), severity, dimensions, "since <firstSeen>", status tag as on Run, claim, `file:line`. Selecting one opens it on the Run view.
-- Fewer than two runs in range: matrix and bars still draw; the aging list still works.
+  `firstSeen` to today), severity, dimensions, "since <firstSeen>", status tag as on Run, claim, `file:line`. Selecting one opens it on the
+  Run view (finding id in the route).
+- Fewer than two runs in range: matrix and bars still draw; the aging list still works. No run in range: "No runs in this range." in place of the
+  three sections, with the picker still in the header. No open finding in the newest run: the aging list reads "None."
 
 ### Settings — `Settings.dc.html`
 
@@ -206,8 +226,8 @@ Subtitle as mocked. Three panes:
   `localStorage` settings module — under the key `audit-manager.settings`. Applies instantly.
 - **Board** (`~/.audit-manager/settings.json`, via the API): Stale after (7 / 14 / 30 / 60 days, default 14); Overview sort (Worst first / Newest
   run / Name, default Worst first); Trends range (Last 5 runs / Last 10 runs / Last 30 days / All runs, default Last 5 runs); Projects folder shown
-  read-only with "mounted read-only · change in .env, then restart". Saves on change. A missing or invalid file reads as defaults; unknown values fall
-  back per field.
+  read-only with "mounted read-only · change in .env, then restart". Saves on change, atomically like the registry. A missing or invalid
+  file reads as defaults; unknown values fall back per field.
 - **Registered repos**: one row per registry entry: name, folder (with a "folder not found" pill when missing), **Remove**. Remove asks
   for confirmation inline, then calls the API; the repo leaves the rail and Overview at once. Note under the table as mocked.
 
@@ -227,7 +247,7 @@ One component, `client/src/components/DatePicker/`, imports nothing from the app
 
 ## 7. API
 
-All under `/api`, JSON unless stated. Ids are row ids (§5) or registry repo ids; no route accepts a path.
+All under `/api`, JSON unless stated. Every `:id` is a row id (§5), which is also the registry entry's id; no route accepts a path.
 
 | Route | Returns |
 |---|---|
@@ -236,11 +256,11 @@ All under `/api`, JSON unless stated. Ids are row ids (§5) or registry repo ids
 | `GET /rows/:id/runs` | the row's valid runs, oldest first: runId, date, tier, overall, open C/I/M — enough for picker and Trends header |
 | `GET /rows/:id/runs/:runId` | the full run record, plus prior runId and the derived open counts |
 | `GET /rows/:id/runs/:runId/report` | the run's `.md`, `text/plain; charset=utf-8` |
-| `GET /rows/:id/trends?…` | for a range: per-run columns (date, tier, overall, per-dimension grade or carried), open C/I/M per run, the newest run's new/resolved/refuted counts, the aging list |
+| `GET /rows/:id/trends?from=&to=` | for a range of run days (client-resolved, §5 One clock): per-run columns (date, tier, overall, per-dimension grade or carried), open C/I/M per run, the newest run's new/resolved/refuted counts, the aging list |
 | `GET /settings`, `PUT /settings` | board settings; `PUT` validates every field and rejects unknown values with 400 |
-| `GET /registry`, `DELETE /registry/:repoId` | registered repos with folder-found flag; remove one |
+| `GET /registry`, `DELETE /registry/:id` | registry entries with folder-found flag; remove one |
 
-A row or run that does not exist is a 404 with a message the client shows in place.
+A row that does not exist is a 404 `{ "message": "No such repo." }`; a run, 404 `{ "message": "No such run." }`. The client shows the message in place.
 
 ## 8. Errors and edge states
 
@@ -252,15 +272,22 @@ A row or run that does not exist is a 404 with a message the client shows in pla
 | Run record fails validation | skipped; "N unreadable" pill on the row and in the Trends subtitle, cause in a tooltip |
 | Only markdown-only reports | `no-run-record` row, as the mock's guide-manager row |
 | Entry's `audits/` folder gone | that row is `no-run-record` |
-| API down | client shows one "board API not reachable" state, retry button |
+| API down | one state in place of the page: "The board API is not reachable." and a **Retry** button |
 
 ## 9. Repo changes outside the app
 
 - `docs/run-json.md`: "Phase 2 (the board) reads only this file and `audits/coverage.json`" becomes "The board reads only this file (and the
   registry)". The board's validation rule (schema ≠ 1 → unreadable) is stated there. The `date` row is corrected to what the code writes: the
   run's **UTC** date. Changing `scope.mjs` to write the local date is out of scope (old records would keep UTC; the board does not need it).
-- `skills/audit/SKILL.md` §6 step 6 and its sentence about written files (§4 above).
-- `CLAUDE.md`: dependency rule narrowed, test command, the new top-level folders, the board's ports.
+- `skills/audit/SKILL.md` §6 step 6, its sentence about written files, and §0's finished-run resume line (§4 above).
+- `CLAUDE.md` — its first two lines are replaced by these (the rest stays), and the new top-level folders and ports are added below them:
+
+  ```
+  - `skills/audit/` scripts are zero-dependency Node ESM (built-ins only), and so is anything the skill runs. App dependencies (server, client,
+    shared, bin) live in the root `package.json`; nothing under `skills/` may import them.
+  - Tests: `pnpm test` runs both suites — `node --test` over `skills/audit/test/*.test.mjs` (fixture repos built in tmpdirs via
+    `skills/audit/test/helpers.mjs`) and Jest for `server/` and `client/`.
+  ```
 - `README.md`: running the board (`docker compose up`, `.env` keys, `pnpm run tailnet`), manual `register.mjs` usage, plugin sync.
 - `.claude-plugin/marketplace.json`: git source with sparse paths (§3). `plugin.json` version bump is the builder's call.
 
@@ -268,12 +295,15 @@ A row or run that does not exist is a 404 with a message the client shows in pla
 
 - **Skill** (`node --test`): `register.mjs` — upsert new entry, scoped entry gets name `root › scope`, whole-repo and scoped entries of one repo
   stay two entries, idempotent re-run keeps `registeredAt`, remove existing,
-  remove missing (warn, exit 0), unreadable registry file (treated empty, rewritten valid), unwritable home (warn, exit 0, no throw), `AM_HOME`
-  honoured. `skill-doc.test.mjs`: step 6 present.
-- **Server** (Jest, fixture repos built in tmpdirs, the skill's `test/fixture-report/run.json` as the base record): a whole-repo and a scoped entry of one repo give two rows;
-  latest / prior follow `runId` even when `-N` order disagrees; run day comes from the filename when `date` is a day earlier (UTC); open counts count a two-dimension finding once and include `carried-not-run`; mode
-  label for all-delta, all-full and mixed; markdown-only count ignores `.md` with a sibling `.json`; schema 2 file → unreadable with cause; `repo`
-  mismatch → unreadable; folder missing → `folder-not-found`; carried grades in trends (dimension skipped in the middle run carries the earlier grade,
+  remove missing (warn, exit 0), unreadable registry file and `schema: 2` file (warn, exit 0, file byte-identical after), unwritable home (warn,
+  exit 0, no throw), relative and symlinked `--repo` give one entry, `AM_HOME` honoured. `skill-doc.test.mjs`: §6 step 6 present, §0's finished-run
+  line runs it too.
+- **Server** (Jest, fixture repos built in tmpdirs, the skill's `test/fixture-report/run.json` as the base record): a whole-repo and a scoped entry
+  of one repo give two rows; latest / prior follow `runId` even when `-N` order disagrees; run day comes from the filename when `date` is a day
+  earlier (UTC); open counts count a two-dimension finding once and include `carried-not-run`; mode label for all-delta, all-full, mixed and quick;
+  markdown-only count ignores `.md` with a sibling `.json`; schema 2 file → unreadable with cause; a record whose `repo` is another machine's path
+  still counts for the folder it sits in; report route serves the sibling `.md` and 404s when it is missing; folder missing → `folder-not-found`;
+  carried grades in trends (dimension skipped in the middle run carries the earlier grade,
   first-run gap is `–`); aging order and day counts; settings defaults and per-field fallback; `PUT /settings` rejects unknown values; `DELETE
   /registry/:id` removes only that entry; no route reads a path outside registered folders (an id that is not a row → 404).
 - **Client** (Jest + Testing Library): DatePicker — single picks on click, disabled days not pickable by click or keyboard, range needs Apply,
