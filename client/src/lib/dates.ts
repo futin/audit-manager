@@ -1,0 +1,29 @@
+import { addDays, daysBetween } from '../../../shared/derive';
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** The browser's local calendar day as `YYYY-MM-DD`; every "today" on the board comes from here. */
+export function todayLocal(now: Date = new Date()): string {
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+export function isStale(runDay: string, staleDays: number, today: string): boolean {
+  return daysBetween(runDay, today) > staleDays;
+}
+
+/** The last 30 days, today included. */
+export function last30(today: string): { from: string; to: string } {
+  return { from: addDays(today, -29), to: today };
+}
+
+export function ageLabel(days: number): string {
+  return days === 1 ? '1 day' : `${days} days`;
+}
+
+/** `27 Nov`, or `27 Nov 2025` when the year is not today's. */
+export function formatDay(day: string, today: string): string {
+  const [y, m, d] = day.split('-').map(Number);
+  const label = `${d} ${MONTHS[m - 1]}`;
+  return y === Number(today.slice(0, 4)) ? label : `${label} ${y}`;
+}
