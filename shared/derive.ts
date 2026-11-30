@@ -22,12 +22,12 @@ export function modeOf(run: Run, order: readonly string[]): Mode {
   const mode = run.mode ?? {};
   const keys = Object.keys(mode);
   if (tier === 'quick' || keys.length === 0) return { tier, label: null, fullDims: fullOf(mode, order) };
-  const label = keys.every((k) => mode[k].mode === 'full') ? 'full' : 'incremental';
+  const label = keys.every((k) => mode[k]?.mode === 'full') ? 'full' : 'incremental';
   return { tier, label, fullDims: fullOf(mode, order) };
 }
 
 function fullOf(mode: NonNullable<Run['mode']>, order: readonly string[]): Mode['fullDims'] {
-  return order.filter((d) => mode[d]?.mode === 'full').map((dim) => (mode[dim].reason ? { dim, reason: mode[dim].reason } : { dim }));
+  return order.filter((d) => mode[d]?.mode === 'full').map((dim) => (mode[dim]?.reason ? { dim, reason: mode[dim].reason } : { dim }));
 }
 
 /** `quick`, `deep · incremental`, `deep · full`, a lone tier or label, or `–` when the record has neither. */

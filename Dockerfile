@@ -13,7 +13,7 @@ WORKDIR /app
 # as an orphan holding :4323, every rebuild after that dies with EADDRINUSE, and the container goes on serving the stale build in silence. The dev script also
 # passes --no-shell, which is what actually fixes that; this is the second layer, so the failure cannot come back silently.
 #
-# git, because the skill's census reads `git` when the board asks it about a registered repo's commit state. `safe.directory '*'` because the mounts are owned
+# git, so the skill's own scripts (census walks `git ls-files`) work when run by hand inside the container; the board's API never shells out to git. `safe.directory '*'` because the mounts are owned
 # by the host uid and the container runs as root, and git refuses a repository owned by someone else ("dubious ownership"). Every repo this container can see
 # is a read of the developer's own checkout, so trusting all of them widens nothing.
 # Installed before the dependency layers so a package.json edit does not redo it.

@@ -9,6 +9,11 @@ const SEGMENTS = [
   { key: 'M', label: 'Minor', color: 'var(--hairline2)' }
 ] as const;
 
+/** Segment height in px: proportional to the tallest bar, but never under 2 px for a non-zero count, so a lone Critical stays visible. */
+function segmentPx(n: number, max: number): number {
+  return n > 0 ? Math.max(2, Math.round((n / max) * HEIGHT)) : 0;
+}
+
 function summary(columns: TrendColumn[], today: string): string {
   const parts = columns.map((c) => {
     const bits = SEGMENTS.filter((s) => c.open[s.key] > 0).map((s) => `${c.open[s.key]} ${s.label}`);
@@ -34,7 +39,7 @@ export function OpenBars({ columns, newest, today }: { columns: TrendColumn[]; n
             </span>
             <div className="tr-stack">
               {SEGMENTS.map((s) => (
-                <i key={s.key} data-seg={s.key} style={{ height: `${Math.round((c.open[s.key] / max) * HEIGHT)}px`, background: s.color }} />
+                <i key={s.key} data-seg={s.key} style={{ height: `${segmentPx(c.open[s.key], max)}px`, background: s.color }} />
               ))}
             </div>
           </div>

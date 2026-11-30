@@ -239,6 +239,15 @@ describe('RunView findings', () => {
     expect(detail.querySelector('b')).toBeNull();
   });
 
+  it('an empty verification shows the fallback, not an empty section', async () => {
+    const run = baseRun();
+    run.findings = [{ ...run.findings[0], severity: 'Minor', status: 'new', verification: '' }];
+    mockApi({ detail: detailOf(run) });
+    renderRun(okRow(run.runId));
+    await loaded();
+    expect(screen.getByRole('complementary', { name: 'Finding detail' })).toHaveTextContent('Not verified — skeptics check Critical and Important only.');
+  });
+
   it('selects the finding named in the route, with its tab', async () => {
     const run = baseRun();
     const resolved = run.findings.find((f) => f.status === 'resolved')!;

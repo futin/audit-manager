@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 
@@ -100,7 +100,10 @@ export class RowsService {
     const { row, index } = this.find(id, runId);
     const md = row.runs[index].file.replace(/\.json$/, '.md');
     try {
-      return readFileSync(join(row.entry.path, 'audits', md), 'utf8');
+      const p = join(row.entry.path, 'audits', md);
+      // lstat, not stat: a symlinked .md could point outside audits/, and the reader skips symlinked records the same way.
+      if (!lstatSync(p).isFile()) throw new Error('not a regular file');
+      return readFileSync(p, 'utf8');
     } catch {
       throw new NotFoundException({ message: "This run's markdown report is missing." });
     }

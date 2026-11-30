@@ -1,4 +1,4 @@
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
@@ -117,6 +117,14 @@ describe('rows API', () => {
       expect(res.headers['content-type']).toBe('text/plain; charset=utf-8');
       expect(res.text).toBe('# the report\n');
       rmSync(join(p, 'audits', '2026-11-29-audit.md'));
+      await get(`/api/rows/${id}/runs/${baseRun().runId}/report`).expect(404, { message: "This run's markdown report is missing." });
+    });
+
+    it('report does not follow a symlinked md', async () => {
+      const outside = join(root, 'outside.md');
+      writeFileSync(outside, 'OUTSIDE');
+      rmSync(join(p, 'audits', '2026-11-29-audit.md'));
+      symlinkSync(outside, join(p, 'audits', '2026-11-29-audit.md'));
       await get(`/api/rows/${id}/runs/${baseRun().runId}/report`).expect(404, { message: "This run's markdown report is missing." });
     });
 

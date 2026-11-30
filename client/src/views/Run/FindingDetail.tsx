@@ -43,7 +43,7 @@ export function FindingDetail({ row, today }: { row: Row; today: string }) {
         {loc && <div className="mono rv-loc">{loc}</div>}
         {f.evidence && <Section title="Evidence" text={f.evidence} />}
         {f.failureScenario && <Section title="Failure scenario" text={f.failureScenario} />}
-        <Section title="Verification" text={f.verification ?? (f.severity === 'Minor' ? 'Not verified — skeptics check Critical and Important only.' : '—')} />
+        <Section title="Verification" text={f.verification?.trim() || (f.severity === 'Minor' ? 'Not verified — skeptics check Critical and Important only.' : '—')} />
         {f.fix && <Section title="Fix" text={f.fix} />}
         <div className="xs muted rv-meta">
           {f.firstSeen && <span>First seen {formatDay(f.firstSeen, today)}</span>}

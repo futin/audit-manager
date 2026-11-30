@@ -92,3 +92,11 @@ describe('derive', () => {
     expect(row.unreadable).toEqual([]);
   });
 });
+
+describe('modeOf with a malformed mode map', () => {
+  it('skips a null entry instead of throwing', () => {
+    const run = { tier: 'deep', mode: { architecture: null, docs: { mode: 'full' } } } as unknown as Parameters<typeof modeOf>[0];
+    expect(() => modeOf(run, ['architecture', 'docs'])).not.toThrow();
+    expect(modeOf(run, ['architecture', 'docs'])).toEqual({ tier: 'deep', label: 'incremental', fullDims: [{ dim: 'docs' }] });
+  });
+});

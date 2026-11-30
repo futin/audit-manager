@@ -1,10 +1,10 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 
 import { rowId } from '../../server/src/registry/row-id';
-import { bootApp, makeHome, makeRepo, writeRegistry } from '../fixtures';
+import { baseRun, bootApp, makeHome, makeRepo, writeRegistry } from '../fixtures';
 
 const entry = (path: string, extra: object = {}) => ({
   path,
@@ -15,6 +15,21 @@ const entry = (path: string, extra: object = {}) => ({
   ...extra
 });
 const asRoot = process.getuid?.() === 0;
+
+/** Every path under `dir` (recursive) with its type, size and mtime, so any create, write or touch shows as a difference. */
+function listing(dir: string): string[] {
+  const out: string[] = [];
+  const walk = (d: string) => {
+    for (const name of readdirSync(d).sort()) {
+      const p = join(d, name);
+      const st = lstatSync(p);
+      out.push(`${p} ${st.isDirectory() ? 'dir' : 'file'} ${st.size} ${st.mtimeMs}`);
+      if (st.isDirectory()) walk(p);
+    }
+  };
+  walk(dir);
+  return out;
+}
 
 describe('registry API', () => {
   let app: NestExpressApplication;
@@ -101,11 +116,40 @@ describe('registry API', () => {
     expect(existsSync(regFile())).toBe(true);
   });
 
-  it('never creates anything under the registered repo', async () => {
-    const a = makeRepo(root, 'a', []);
+  it('GET and DELETE never write into the registered repo', async () => {
+    const a = makeRepo(root, 'a', [{ file: '2026-11-29-audit.json', run: baseRun() }], []);
+    writeFileSync(join(a, 'audits', '2026-11-29-audit.md'), '# report\n');
     mkdirSync(join(a, 'sub'));
     writeRegistry(home, [entry(a)]);
-    await request(app.getHttpServer()).delete(`/api/registry/${rowId(a)}`).expect(204);
-    expect(existsSync(join(a, 'audits'))).toBe(true);
+    const before = listing(root);
+    expect(before.length).toBeGreaterThan(3);
+    const id = rowId(a);
+    const runId = baseRun().runId;
+    const http = request(app.getHttpServer());
+    await http.get('/api/rows').expect(200);
+    await http.get('/api/registry').expect(200);
+    await http.get(`/api/rows/${id}/runs`).expect(200);
+    await http.get(`/api/rows/${id}/runs/${runId}`).expect(200);
+    await http.get(`/api/rows/${id}/runs/${runId}/report`).expect(200);
+    await http.get(`/api/rows/${id}/trends?last=all`).expect(200);
+    await http.delete(`/api/registry/${id}`).expect(204);
+    expect(listing(root)).toEqual(before);
+  });
+
+  it('falls back to the folder name and "." when a hand-edited entry has no name or scope', async () => {
+    writeRegistry(home, [{ path: '/x/my-repo', registeredAt: 'x', updatedAt: 'x' }, { path: '/x/other', name: 7, scope: null }]);
+    const res = await request(app.getHttpServer()).get('/api/registry').expect(200);
+    expect(res.body.entries.map((e: { name: string; scope: string }) => [e.name, e.scope])).toEqual([
+      ['my-repo', '.'],
+      ['other', '.']
+    ]);
+  });
+
+  it('a regular file at the registered path is not a found folder', async () => {
+    const f = join(root, 'plain-file');
+    writeFileSync(f, 'x');
+    writeRegistry(home, [entry(f)]);
+    const res = await request(app.getHttpServer()).get('/api/registry').expect(200);
+    expect(res.body.entries[0].folderFound).toBe(false);
   });
 });

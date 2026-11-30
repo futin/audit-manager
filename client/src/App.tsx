@@ -65,7 +65,7 @@ function Shell() {
               meta={data.meta}
               rowId={route.rowId}
               range={route.range}
-              defaultRange={board.settings?.trendsRange ?? 'last10'}
+              defaultRange={board.settings?.trendsRange ?? 'last5'}
             />
           ) : data && route.view === 'settings' ? (
             <SettingsView board={board} meta={data.meta} onRegistryChanged={load} />

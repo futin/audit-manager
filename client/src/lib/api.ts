@@ -1,4 +1,4 @@
-/** The board API could not be reached: a network failure, or a 5xx from the dev proxy with no JSON body (the API container is down). */
+/** The board API could not be reached: a network failure, or an empty or non-JSON 5xx from the dev proxy (the API container is down). */
 export class ApiDownError extends Error {
   constructor(message = 'The board API is not reachable.') {
     super(message);
@@ -43,7 +43,8 @@ export async function sendJson<T>(method: string, path: string, body?: unknown):
     if (!isJson) throw new ApiDownError();
     return parsed as T;
   }
-  if (!isJson && res.status >= 500) throw new ApiDownError();
+  // Vite's proxy answers an unreachable API with an empty-body 500, so an empty or non-JSON 5xx means the API is down; a JSON 5xx is the API's own error.
+  if (res.status >= 500 && (text === '' || !isJson)) throw new ApiDownError();
   const message = isJson && parsed && typeof parsed === 'object' && typeof (parsed as { message?: unknown }).message === 'string' ? (parsed as { message: string }).message : `Request failed (${res.status})`;
   throw new ApiError(res.status, message);
 }

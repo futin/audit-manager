@@ -30,8 +30,8 @@ export function AgingList({ items, rowId, today }: { items: AgingItem[]; rowId: 
             }}
           >
             <span className="tr-days">
-              {daysBetween(a.firstSeen, today)}
-              <span className="xs muted tr-days-unit">{daysBetween(a.firstSeen, today) === 1 ? 'day' : 'days'}</span>
+              {Math.max(0, daysBetween(a.firstSeen, today))}
+              <span className="xs muted tr-days-unit">{Math.max(0, daysBetween(a.firstSeen, today)) === 1 ? 'day' : 'days'}</span>
             </span>
             <span className="tr-agebody">
               <span className="tr-agehead">

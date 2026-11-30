@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs';
+import { statSync } from 'node:fs';
+import { basename } from 'node:path';
 import { ConflictException, Inject, Injectable, InternalServerErrorException, NotFoundException } from '@nestjs/common';
 
 import type { RegistryEntry } from '../../../shared/types';
@@ -28,13 +29,17 @@ export class RegistryService {
     for (const e of repos) {
       if (typeof e?.path !== 'string' || seen.has(e.path)) continue;
       seen.add(e.path);
-      entries.push({ id: rowId(e.path), path: e.path, scope: e.scope, name: e.name, registeredAt: e.registeredAt, updatedAt: e.updatedAt });
+      entries.push({ id: rowId(e.path), path: e.path, scope: typeof e.scope === 'string' ? e.scope : '.', name: typeof e.name === 'string' && e.name ? e.name : basename(e.path), registeredAt: e.registeredAt, updatedAt: e.updatedAt });
     }
     return { readable: true, entries };
   }
 
   folderFound(entry: RegistryEntry): boolean {
-    return existsSync(entry.path);
+    try {
+      return statSync(entry.path).isDirectory();
+    } catch {
+      return false;
+    }
   }
 
   /** Removes every entry for the row's path. Re-reads the file just before writing so a concurrent `register.mjs` write is not clobbered. */

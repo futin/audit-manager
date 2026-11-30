@@ -124,6 +124,11 @@ describe('TrendsView matrix', () => {
 });
 
 describe('TrendsView bars', () => {
+  it('a carried null grade is a dash, not an empty chip', async () => {
+    mockApi(response({ columns: [col('r1', '2026-11-29', 'deep', { C: 0, I: 0, M: 0 }, { db: { grade: null, carried: true } })] }));
+    renderTrends(okRow());
+    expect(within(await loaded()).getByTitle('carried from an earlier run')).toHaveTextContent('–');
+  });
   it('shows each run total and the newest run counts', async () => {
     mockApi(response());
     renderTrends(okRow());
@@ -141,6 +146,14 @@ describe('TrendsView bars', () => {
     const segments = [...bars.querySelector('.tr-stack')!.querySelectorAll('i')].map((i) => i.getAttribute('data-seg'));
     expect(segments).toEqual(['C', 'I', 'M']);
     expect([...bars.querySelectorAll('.tr-key')].map((k) => k.textContent)).toEqual(['Critical', 'Important', 'Minor']);
+  });
+  it('floors a non-zero segment at 2 px', async () => {
+    mockApi(response({ columns: [col('r1', '2026-11-29', 'deep', { C: 1, I: 0, M: 1000 })] }));
+    renderTrends(okRow());
+    await loaded();
+    const stack = screen.getByRole('region', { name: 'Open findings per run' }).querySelector('.tr-stack')!;
+    expect((stack.querySelector('[data-seg="C"]') as HTMLElement).style.height).toBe('2px');
+    expect((stack.querySelector('[data-seg="I"]') as HTMLElement).style.height).toBe('0px');
   });
   it('draws with one column', async () => {
     mockApi(response({ columns: [col('r1', '2026-11-29', 'deep', { C: 0, I: 1, M: 1 })] }));
@@ -162,6 +175,13 @@ describe('TrendsView aging', () => {
     expect(within(list).getByText(/since 20 Nov/)).toBeInTheDocument();
     fireEvent.click(within(list).getByText('claim f2'));
     expect(window.location.hash).toBe('#/r/cad/run/r3/f/f2');
+  });
+  it('clamps the age of a future-dated finding at 0 days', async () => {
+    mockApi(response({ aging: [aging('f9', '2026-12-05')] }));
+    renderTrends(okRow());
+    await loaded();
+    const list = screen.getByRole('region', { name: 'Open the longest' });
+    expect([...list.querySelectorAll('.tr-days')].map((d) => d.textContent)).toEqual(['0days']);
   });
   it('reads None. with no open finding', async () => {
     mockApi(response({ aging: [] }));

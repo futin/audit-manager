@@ -1,4 +1,4 @@
-import { ageLabel, formatDay, isStale, last30, todayLocal } from '../../client/src/lib/dates';
+import { formatDay, isStale, last30, todayLocal } from '../../client/src/lib/dates';
 import { daysBetween } from '../../shared/derive';
 
 describe('dates', () => {
@@ -15,12 +15,6 @@ describe('dates', () => {
   it('spans 30 days inclusive', () => {
     expect(last30('2026-11-30')).toEqual({ from: '2026-11-01', to: '2026-11-30' });
     expect(last30('2026-03-01')).toEqual({ from: '2026-01-31', to: '2026-03-01' });
-  });
-
-  it('labels an age', () => {
-    expect(ageLabel(1)).toBe('1 day');
-    expect(ageLabel(10)).toBe('10 days');
-    expect(ageLabel(0)).toBe('0 days');
   });
 
   it('counts days across a DST change', () => {

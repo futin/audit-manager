@@ -17,10 +17,6 @@ export function last30(today: string): { from: string; to: string } {
   return { from: addDays(today, -29), to: today };
 }
 
-export function ageLabel(days: number): string {
-  return days === 1 ? '1 day' : `${days} days`;
-}
-
 /** `27 Nov 2026`: the day with its year always, as the run picker's chip label draws it. */
 export function formatDayFull(day: string): string {
   const [y, m, d] = day.split('-').map(Number);

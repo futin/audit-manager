@@ -36,7 +36,7 @@ export function GradeMatrix({ columns, dimensions, today }: { columns: TrendColu
                 <div role="cell" key={columns[j].runId}>
                   {c.carried ? (
                     <span className="gr tr-carried carried" title="carried from an earlier run">
-                      {c.grade}
+                      {c.grade ?? '–'}
                     </span>
                   ) : (
                     <span className={`gr ${(c.grade && GRADE_CLASS[c.grade]) || 'gN'}`}>{c.grade ?? '–'}</span>
