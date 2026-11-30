@@ -19,7 +19,7 @@
     "typecheck": "tsc --noEmit",
     "docker:up": "docker compose up",
     "docker:down": "docker compose down",
-    "docker:sync": "docker compose down && docker volume rm audit-manager_audit-manager-node-modules",
+    "docker:sync": "docker compose down && docker volume rm audit-manager_audit-manager-node-modules && docker compose up --build",
     "tailnet": "node bin/tailnet.js",
     "plugin:sync": "node bin/plugin-sync.js"
   },
