@@ -30,7 +30,8 @@ your task report instead of silently diverging. The plan's length is a soft budg
   finding id only, each matched against data the server read itself.
 - Registry and board settings writes are atomic: temp file in the same directory + `rename`.
 - `AM_HOME` overrides `~/.audit-manager` everywhere (register.mjs, server, tests).
-- Ports: web **5179** (`AM_WEB_PORT`), API **4323** (`AM_API_PORT`), host side only, bound to `127.0.0.1` in compose.
+- Ports: web **5179** (`AM_WEB_PORT`), API **4323** (`AM_API_PORT`), host side only, bound to `127.0.0.1` in compose;
+  host-side runs bind `127.0.0.1` by default too (`HOST`/`WEB_HOST`).
 - Dimension order is the skill's `DIMENSIONS` (`skills/audit/census.mjs:1408`): architecture, fe-be, db, runtime, tests, docs, bugs, security. Imported,
   never retyped; the client gets it from `GET /api/meta`.
 - The UI never says "delta". Text from a run record is rendered as text, never as HTML.
@@ -41,8 +42,8 @@ your task report instead of silently diverging. The plan's length is a soft budg
 
 ## Review Focus
 
-1. **Crafted URL params** — `GET /api/rows/..%2F..%2Fetc/runs`, a `runId` of `../../x`, a finding id with `/`: each is a 404 with the spec's message and
-   no file outside a registered `audits/` folder is opened. Test in Task 6.
+1. **Crafted URL params** — `GET /api/rows/..%2F..%2Fetc/runs`, a `runId` of `../../x`: each is a 404 with the spec's message and no file outside a
+   registered `audits/` folder is opened. Test in Task 6. (No API route takes a finding id; the client matches it against the loaded run.)
 2. **Odd entries in `audits/`** — a directory named `2026-11-30-audit.json`, a symlink named like a record, a `.json` that is `null` or an array: no
    crash; non-regular files (by `lstat`) are ignored, not counted; `null`/array JSON is unreadable with cause `run.json is not an object`. Test in Task 5.
 3. **A hand-edited registry with two entries for one path** — one row, the first entry wins; Remove drops every entry with that path. Tests in Tasks 1
@@ -68,7 +69,7 @@ CLAUDE.md, README.md, docs/run-json.md    Task 3 (modify)
 server/src/registry/*, server/src/settings/*, server/src/meta/*   Task 4
 server/src/records/{reader.ts}, shared/derive.ts   Task 5
 server/src/rows/*                         Task 6
-client/src/{App.tsx,styles.css,lib/*,hooks/*,components/SideRail.tsx,components/Shell/*}, shared/theme.css   Task 7
+client/src/{App.tsx,styles.css,lib/*,hooks/*,components/{SideRail,ApiDown,Banner}.tsx}, shared/theme.css   Task 7
 client/src/components/DatePicker/*        Task 8
 client/src/views/Overview/*               Task 9
 client/src/views/Run/*                    Task 10
@@ -77,7 +78,8 @@ client/src/views/Settings/*               Task 12
 test/server/*.test.ts, test/client/*.test.tsx, test/fixtures.ts, test/*.test.ts   per task
 ```
 
-Tests for the app live in a root `test/` folder (guide-manager's layout): `test/server/`, `test/client/`, `test/bin/`, `test/fixtures.ts`.
+Tests for the app live in a root `test/` folder (this repo's choice; guide-manager's `test/` is flat): `test/server/`, `test/client/`, `test/bin/`,
+`test/fixtures.ts`.
 
 ---
 
@@ -96,7 +98,8 @@ Spec §4 (Registry and registration, `/audit` step 6), §10 Skill.
   - `registryFile(env = process.env): string` → `<env.AM_HOME || ~/.audit-manager>/registry.json`
   - `readRegistry(file: string): { registry } | { unreadable: string }` — missing file → `{ registry: { schema: 1, repos: [] } }`. Causes, exactly:
     `invalid JSON` (parse error, or JSON that is not a plain object, or `repos` not an array), `schema <N> — expected 1` (`<N>` is the stored value
-    as `String()` gives it). Read errors other than ENOENT → `{ unreadable: err.message }`.
+    as `String()` gives it). Read errors other than ENOENT → `{ unreadable: err.message }`. Checked in order object → schema → `repos`, so
+    `{"schema":2}` with no `repos` gives the schema cause.
   - `entryName(path: string, scope: string): string` — `basename(root)` where root is `path` minus a trailing `/<scope>` when `scope` ≠ `.` and
     `path` ends with it, else `path`; plus `` ` › ${scope}` `` when `scope` ≠ `.`.
   - `upsertEntry(registry, { path, scope }, now: Date): registry` — pure, returns a new object. Matching entry (same `path`): refreshes `scope`,
@@ -136,16 +139,16 @@ Spec §4 (Registry and registration, `/audit` step 6), §10 Skill.
   - `nonexistent --repo is a warning, not an entry` — exit 0, stderr "does not exist — not registered", no file written.
   - `unreadable registry stays byte-identical` — file `{not json` → exit 0, stderr `register.mjs: registry.json could not be read — invalid JSON —
     left unchanged`, bytes identical after. Same with `{"schema":2,"repos":[]}` → cause `schema 2 — expected 1`, bytes identical.
-  - `unwritable home` — `AM_HOME` = a path under a regular file (`<tmp>/file/home`) → exit 0, stderr starts
-    `register.mjs: could not save registry.json — `,
-    no throw.
+  - `unwritable home` — `AM_HOME` = an existing empty directory chmod `0o500` (skip when running as root) → exit 0, stderr starts
+    `register.mjs: could not save registry.json — `, no throw. (A path under a regular file would fail the *read* with ENOTDIR instead.)
   - `relative and symlinked --repo give one entry` — register `<tmp>/repo-b` by `cwd`-relative `repo-b` (spawn with `cwd: <tmp>`), then through a
     symlink `<tmp>/link-b → repo-b` → one entry whose `path` is the realpath.
   - `AM_HOME honoured` — the file lands at `<AM_HOME>/registry.json`; `registryFile({ AM_HOME: "/x" })` → `/x/registry.json`;
     `registryFile({})` → `<os.homedir()>/.audit-manager/registry.json`.
   - `argv through a symlink still runs main` — symlink `<tmp>/r.mjs → register.mjs`, spawn the symlink with `--repo` → entry written.
   - `atomic write leaves no temp file` — after a save, the home dir holds only `registry.json`.
-- [ ] **Step 2: Add skill-doc cases** to `skill-doc.test.mjs` (use its `section()` helper):
+- [ ] **Step 2: Add skill-doc cases** to `skill-doc.test.mjs` (use its `section()` helper; collapse whitespace runs to one space before matching,
+  since the prose wraps at 160 columns; "after the ledger command" means after the **last** occurrence of `record.mjs" <repo> --state "$STATE"`):
   - `§6 registers the repo after the ledger` — `section("6. Write the report")` contains
     `node "$CLAUDE_SKILL_DIR/register.mjs" --repo <repo> --scope <scope>`, and that text sits after the `record.mjs" <repo> --state "$STATE"` (ledger)
     command.
@@ -177,8 +180,10 @@ Spec §3 (Stack, The skill stays zero-dependency), §11 (how the server imports 
 - Modify: `package.json` (root)
 - Create: `pnpm-workspace.yaml`, `pnpm-lock.yaml` (generated), `tsconfig.json`, `tsconfig.build.json`, `nest-cli.json`, `jest.config.ts`,
   `vite.config.ts`, `client/index.html`, `client/src/main.tsx` (stub that renders "audit-manager"), `server/src/main.ts`, `server/src/app.module.ts`,
-  `server/src/app.setup.ts`, `server/src/static.ts`, `server/src/skill/skill.ts`, `shared/types.ts`, `test/server/skill-bridge.test.ts`,
-  `test/vite-proxy.test.ts`
+  `server/src/app.setup.ts`, `server/src/static.ts`, `server/src/skill/skill.ts`, `server/src/skill/import-esm.cjs`, `shared/types.ts`,
+  `test/server/skill-bridge.test.ts`, `test/vite-proxy.test.ts`
+- Modify: `CLAUDE.md` — replace its first two bullets with the exact block in spec §9 (the two bullets in the code fence, unindented), in this task's
+  commit, since this task adds the first `dependencies`. Task 3 adds the rest of the CLAUDE.md changes.
 
 **Interfaces:**
 - Produces:
@@ -194,20 +199,27 @@ Spec §3 (Stack, The skill stays zero-dependency), §11 (how the server imports 
     rail footer).
   - Scripts: `build`, `build:server` (`nest build`), `build:client` (`vite build`), `start` (`node dist/server/src/main.js` — match `nest build`'s
     real output path), `dev` (`nest start --watch --no-shell`), `dev:web` (`vite`), `test` (`pnpm run test:skill && pnpm run test:app`),
-    `test:skill` (`node --test 'skills/audit/test/*.test.mjs'`), `test:app` (`NODE_OPTIONS=--experimental-vm-modules jest`), `typecheck`
+    `test:skill` (`node --test 'skills/audit/test/*.test.mjs'`), `test:app` (`TZ=Europe/Berlin NODE_OPTIONS=--experimental-vm-modules jest`), `typecheck`
     (`tsc --noEmit`), `docker:up`, `docker:down`, `docker:sync`, `tailnet`, `plugin:sync` — the last four filled in Task 3.
   - `engines.node` `>=22`; `packageManager` pnpm as guide-manager pins it.
-- `tsconfig.json`: guide-manager's, except `"module": "node16"`, `"moduleResolution": "node16"`. Reason: under `node16` TypeScript keeps a dynamic
-  `import()` as a real `import()` in CommonJS output (under `commonjs` it becomes `require()`, which cannot load the skill's ESM). Client code must
-  not use `import.meta` (it would not typecheck in a CJS-format file); nothing in phase 1 needs it.
-- **The bridge:** `loadSkill()` does `await import(pathToFileURL(join(REPO_ROOT, 'skills/audit/runjson.mjs')).href)`, same for `census.mjs`
-  (`DIMENSIONS`) and `register.mjs`. In Jest this needs `--experimental-vm-modules` (set in `test:app`); `.mjs` files must not match Jest's
-  `transform`, so Node loads them natively. If the smoke test below cannot pass under Jest 29, stop and report it — do not copy `validateRun`.
+- `tsconfig.json`: guide-manager's, unchanged (`module: commonjs`, `moduleResolution: node`). Do not switch to `node16`: ts-jest forces
+  CommonJS anyway (`ts-jest/dist/legacy/compiler/ts-compiler.js:139-146`), and under `node16` `tsc` rejects the ESM-typed `ui-kit` import (TS1479).
+- **The bridge:** a dynamic `import()` written in a `.ts` file becomes `require()` in both `tsc` and ts-jest output, and `require()` cannot load the
+  skill's ESM under Jest. So the one `import()` lives in `server/src/skill/import-esm.cjs`, a one-line CommonJS module exporting
+  `(url) => import(url)`. A `.cjs` file is neither compiled by `tsc` nor transformed by ts-jest, so its `import()` survives in both. `skill.ts`
+  loads it with `require(join(REPO_ROOT, 'server/src/skill/import-esm.cjs'))` — an absolute path, so the same file serves `src` under Jest and
+  `dist` at runtime with no asset copy — then imports `skills/audit/runjson.mjs`, `census.mjs` (`DIMENSIONS`) and `register.mjs` by
+  `pathToFileURL(...).href`. `REPO_ROOT` walks up from `__dirname` to the folder holding `pnpm-workspace.yaml` (the depth differs between `src` and
+  `dist`; guide-manager's `server/src/render/assets.controller.ts:19-31` does the same with its marker). In Jest the `import()` needs
+  `--experimental-vm-modules` (set in `test:app`); add `cjs` and `mjs` to `moduleFileExtensions`; neither may match `transform`.
+  **Spike this first:** Step 1's smoke test is the gate. If it cannot pass under Jest 29, stop and report it — do not copy `validateRun`.
 - `jest.config.ts`: guide-manager's (preset ts-jest, `testEnvironment: 'node'`, `testMatch` `<rootDir>/test/**/*.test.ts(x)`, `setupFiles:
   ['reflect-metadata']`); component suites use the `@jest-environment jsdom` docblock.
-- `vite.config.ts`: root `client`, server port `WEB_PORT || 5179`, `host: true`, `allowedHosts: ['.ts.net']`, proxy `/api` →
+- `vite.config.ts`: root `client`, server port `WEB_PORT || 5179`, `host: process.env.WEB_HOST || '127.0.0.1'` (spec anti-goal: never reachable
+  off this machine except through `pnpm run tailnet`; compose sets `WEB_HOST=0.0.0.0` inside the container), `allowedHosts: ['.ts.net']`, proxy `/api` →
   `` `http://${process.env.API_HOST || 'localhost'}:${process.env.PORT || 4323}` ``. `build.outDir` `dist` inside `client/`.
-- `server/src/main.ts`: guide-manager's shape; `PORT` default **4323**; logs `audit-manager listening on http://localhost:<port>`. `app.setup.ts` sets
+- `server/src/main.ts`: guide-manager's shape, but `app.listen(PORT, process.env.HOST || '127.0.0.1')` (compose sets `HOST=0.0.0.0` in the container);
+  `PORT` default **4323**; logs `audit-manager listening on http://localhost:<port>`. `app.setup.ts` sets
   the global prefix `api` (excluding nothing else; there are no non-API routes besides the static client). `static.ts`: guide-manager's
   `clientDistModules()` conditional ServeStaticModule pointed at `client/dist`.
 
@@ -215,8 +227,8 @@ Spec §3 (Stack, The skill stays zero-dependency), §11 (how the server imports 
   - `test/server/skill-bridge.test.ts`: `loadSkill()` resolves; `DIMENSIONS` deep-equals the eight names in order; `validateRun` of the skill's
     `skills/audit/test/fixture-report/run.json` → `[]`; `validateRun({ ...fixture, schema: 2 })` → array containing `schema must be 1, got 2`;
     `register.entryName('/a/b/apps/web', 'apps/web')` → `b › apps/web`; calling `loadSkill()` twice returns the same object.
-  - `test/vite-proxy.test.ts` (copy guide-manager's approach): with `API_HOST=server PORT=4323` the `/api` proxy target is `http://server:4323`;
-    with neither, `http://localhost:4323`; dev server port 5179.
+  - `test/vite-proxy.test.ts` (copy guide-manager's approach): with `API_HOST=server PORT=4999` the `/api` proxy target is `http://server:4999`;
+    with neither, `http://localhost:4323`; dev server port 5179; dev server host `127.0.0.1` by default, `0.0.0.0` with `WEB_HOST=0.0.0.0`.
 - [ ] **Step 2: Run** `pnpm install && pnpm run test:app` — expected FAIL (modules missing).
 - [ ] **Step 3: Create the scaffold files** per Interfaces; `pnpm install` writes the lockfile. `pnpm-workspace.yaml` copies guide-manager's
   `allowBuilds` (esbuild).
@@ -237,11 +249,13 @@ Spec §3 (Plugin install, Ports, Mounts), §9.
 
 **Interfaces:**
 - `Dockerfile`: guide-manager's (`node:24-slim`, procps + git, corepack pnpm, `pnpm install --frozen-lockfile`).
-- `docker-compose.yml`: services `server` (`pnpm run dev`, `PORT: '4323'`, `CI: 'true'`, `HOME: ${HOME}`, `AM_PROJECTS_ROOT`) and `client`
-  (`pnpm run dev:web`, `API_HOST: server`, `PORT: '4323'`, `WEB_PORT: '5179'`). Ports `127.0.0.1:${AM_API_PORT:-4323}:4323` and
-  `127.0.0.1:${AM_WEB_PORT:-5179}:5179`. Server volumes: the repo (as guide-manager's), named `node_modules` and pnpm-store volumes,
-  `${HOME}/.audit-manager:${HOME}/.audit-manager` (rw) and `${AM_PROJECTS_ROOT:-${HOME}/Documents/custom-projects}:` the same path `:ro`. No Mongo.
-  Volume names prefixed `audit-manager-`. Comment block at the top in guide-manager's style, rewritten for this stack.
+- `docker-compose.yml`: top-level `name: audit-manager` (fixes the volume prefix whatever the checkout folder is called). Services `server`
+  (`pnpm run dev`, `PORT: '4323'`, `HOST: 0.0.0.0`, `CI: 'true'`, `HOME: ${HOME}`, `AM_HOME: ${AM_HOME:-${HOME}/.audit-manager}`,
+  `AM_PROJECTS_ROOT`) and `client` (`pnpm run dev:web`, `API_HOST: server`, `PORT: '4323'`, `WEB_PORT: '5179'`, `WEB_HOST: 0.0.0.0`). Ports
+  `127.0.0.1:${AM_API_PORT:-4323}:4323` and `127.0.0.1:${AM_WEB_PORT:-5179}:5179`. Server volumes: the repo (as guide-manager's), named
+  `node_modules` and pnpm-store volumes, `${AM_HOME:-${HOME}/.audit-manager}` mounted at the same path (rw) and
+  `${AM_PROJECTS_ROOT:-${HOME}/Documents/custom-projects}:` the same path `:ro`. No Mongo. Volume names prefixed `audit-manager-`. Comment block
+  at the top in guide-manager's style, rewritten for this stack.
 - `.env.example`: `AM_WEB_PORT`, `AM_API_PORT`, `AM_PROJECTS_ROOT`, `AM_HOME`, each commented, defaults shown commented out.
 - `bin/plugin-sync.js`: guide-manager's, with `GM_` → `AM_`, plugin/marketplace names `audit-manager` / `audit-manager-marketplace`, published paths
   `.claude-plugin skills docs`, and its main guard changed to `fs.realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)` (falling back to
@@ -257,18 +271,21 @@ Spec §3 (Plugin install, Ports, Mounts), §9.
   - `test/bin/plugin-sync.test.ts` (adapt guide-manager's `test/plugin-sync.test.ts`): `--published-paths` prints `.claude-plugin skills docs`;
     `--dry-run` with `AM_PLUGIN_REPO=<tmp>` names `audit-manager@audit-manager-marketplace`; run through a symlink to the script still prints.
   - `test/bin/tailnet-script.test.ts` (adapt guide-manager's): `--dry-run` uses port 5179 by default and `AM_WEB_PORT=6000` from env; through a
-    symlink still runs; importing the module does not run `main`.
+    symlink still runs; importing the module does not run `main` — a subprocess check (`bin/` is ESM, so Jest cannot import it; spawn
+    `node --input-type=module -e "await import('<abs>/bin/tailnet.js')"` → exit 0, empty stdout), as guide-manager tests its CLIs by spawning.
   - `test/compose.test.ts`: parse `docker-compose.yml` as text — every `ports:` entry starts `'127.0.0.1:`; the projects mount line ends `:ro`; no
-    `mongo` service; `.env.example` names `AM_WEB_PORT`, `AM_API_PORT`, `AM_PROJECTS_ROOT`, `AM_HOME`.
+    `mongo` service; `.env.example` names `AM_WEB_PORT`, `AM_API_PORT`, `AM_PROJECTS_ROOT`, `AM_HOME`; the server service passes `AM_HOME` and
+    mounts `${AM_HOME:-${HOME}/.audit-manager}`; `HOST: 0.0.0.0` and `WEB_HOST: 0.0.0.0` appear only inside the compose services.
 - [ ] **Step 2: Run** `pnpm run test:app` — expected FAIL.
 - [ ] **Step 3: Create the files** per Interfaces.
 - [ ] **Step 4: Docs.**
-  - `CLAUDE.md`: replace its first two bullets with the exact block in spec §9 (the two bullets in the code fence, unindented). Add bullets: the
+  - `CLAUDE.md` (first two bullets already replaced in Task 2). Add bullets: the
     folders (`server/` Nest API, `client/` React/Vite, `shared/` types + theme, `bin/` CLIs, `test/` Jest suites), the ports (web 5179, API 4323,
     host side via `AM_WEB_PORT`/`AM_API_PORT`), and "the board never writes into an audited repo".
   - `README.md`: a "Board" section — `docker compose up` then http://localhost:5179; `.env` keys; `pnpm run tailnet`; manual registration
     `node skills/audit/register.mjs --repo <path> [--scope <scope>]` and `--remove`; plugin install
-    `claude plugin marketplace add futin/audit-manager --sparse .claude-plugin skills docs` and `pnpm run plugin:sync`.
+    `claude plugin marketplace add futin/audit-manager --sparse .claude-plugin skills docs` and `pnpm run plugin:sync`. The existing Install block
+    gets the same `--sparse` command, and the Develop line becomes `pnpm install`, `pnpm test` (skill + app suites) — "No dependencies" goes.
   - `docs/run-json.md:4`: "Phase 2 (the board) reads only this file and `audits/coverage.json`." → "The board reads only this file (and the
     registry, `~/.audit-manager/registry.json`); it treats a record whose `schema` is not 1, or that fails `validateRun`, as unreadable."
   - `docs/run-json.md:18` `date` row: "Local date of the run." → "UTC date of the run (`toISOString`); a run just after local midnight carries the
@@ -291,6 +308,8 @@ Spec §4 (Remove from the board), §6 Settings (Board pane), §7 (`/meta`, `/set
 **Interfaces:**
 - Consumes: `SKILL` / `Skill` (Task 2) — `skill.register.readRegistry`, `removeEntry`, `saveRegistry`, `registryFile`.
 - Produces:
+  - `shared/types.ts`: `Run` and `Finding` from `docs/run-json.md` (optional fields optional: a valid record may lack `tier`, `overall`,
+    `census`, `cost`, `buckets`, `summary`, `fix`; `commit` may be null) — here, not in Task 5, because `test/fixtures.ts` below uses `Run`.
   - `server/src/paths.ts`: `amHome(env = process.env): string`, `projectsRoot(env): string` (`AM_PROJECTS_ROOT` or `~/Documents/custom-projects`).
   - `row-id.ts`: `rowId(path: string): string` = first 12 hex chars of sha256 of `path`.
   - `RegistryService.read(): RegistryRead` where `RegistryRead = { readable: true; entries: RegistryEntry[] } | { readable: false; cause: string;
@@ -317,7 +336,7 @@ Spec §4 (Remove from the board), §6 Settings (Board pane), §7 (`/meta`, `/set
 - [ ] **Step 1: Write failing e2e tests** (supertest against `bootApp`):
   - registry: missing file → `{ readable: true, entries: [] }`; two entries → both, ids = `rowId(path)`, `folderFound` true for a made folder, false
     for a missing one; `{not json` → `{ readable: false, cause: "invalid JSON", entries: [] }`; `schema: 2` → cause `schema 2 — expected 1`;
-    duplicate path → one entry.
+    duplicate path → one entry, carrying the first entry's `scope` and `name` (the two duplicates differ in both).
   - `DELETE /registry/:id removes only that entry` — three entries A, B, C, where A carries an extra field `note: "keep"` → delete B → 204; the
     file holds A (with `note`) then C.
   - `DELETE` unknown id → 404 `No such repo.`; on `{not json` → 409 `registry.json could not be read — invalid JSON` and the file is byte-identical;
@@ -400,15 +419,17 @@ Spec §5 (all), §8 rows on records.
       findings are `resolved` and `refuted` → `{ C: 0, I: 0, M: 0 }`.
     - `mode labels` — base fixture (`fe-be`, `runtime`, `docs` delta; `security` full, reason `census unavailable for security`, tier deep) →
       `label: 'incremental'`, `tierMode` `deep · incremental`, `modeNote` `security ran full — census unavailable for security`; all four delta →
-      `incremental`, note `''`; all four full (reason `full (requested)`) → `deep · full`, note `''`; tier `quick` with all full / reason
+      `incremental`, note `''`; all four full (reason `requested`) → `deep · full`, note `''`; tier `quick` with all full / reason
       `quick tier` → `label: null`, `tierMode` `quick`; `mode: {}` on deep → `label: null`, `tierMode` `deep`; two full dims `db`, `security`
       listed in `mode` in order security, db → note names `db` first (DIMENSIONS order).
-    - `daysBetween across DST` — set `process.env.TZ = 'Europe/Berlin'` at the top of the file, before any `Date` is built; then
+    - `daysBetween across DST` — the suite runs under `TZ=Europe/Berlin` (set in the `test:app` script, Task 2: Jest sandboxes `process.env`, so
+      setting it inside a test file does not change the zone); assert `Intl.DateTimeFormat().resolvedOptions().timeZone === 'Europe/Berlin'`, then
       `('2026-10-20','2026-10-30')` → 10, `('2026-03-25','2026-04-01')` → 7, `('2026-11-30','2026-11-30')` → 0, `addDays('2026-10-24', 2)` →
       `2026-10-26`, `addDays('2026-03-01', -1)` → `2026-02-28`.
 - [ ] **Step 2: Run** `pnpm run test:app -- test/server/reader.test.ts test/server/derive.test.ts` — expected FAIL.
-- [ ] **Step 3: Implement** `reader.ts` and `shared/derive.ts` per Interfaces; add `Run`, `Finding`, `Mode`, `RunRecord` types to `shared/types.ts`
-  from `docs/run-json.md` (optional fields optional: a valid record may lack `tier`, `overall`, `census`, `cost`, `buckets`, `summary`, `fix`).
+- [ ] **Step 3: Implement** `reader.ts` and `shared/derive.ts` per Interfaces; add `Mode` and `RunRecord` to `shared/types.ts` (`Run` and `Finding`
+  come from Task 4). Absent optional fields: `tier` missing → `tierMode` returns the label alone, or `–` with no label; `overall` missing →
+  `{ grade: null, bump: false }` wherever a summary carries it.
 - [ ] **Step 4: Run** `pnpm test` — expected PASS.
 - [ ] **Step 5: Commit** `feat(board): read run records and derive open counts and mode`.
 
@@ -463,8 +484,8 @@ Spec §5 (Derived values), §6 (what each view needs), §7 (rows, runs, report, 
       11-27 other; resolved/refuted excluded; 12 open findings → 10 items.
     - `newest counts` — base fixture as the newest → `{ new: 3, resolved: 2, refuted: 1 }`.
   - `rows.e2e.test.ts` (registry + repos in tmpdirs):
-    - `a whole-repo and a scoped entry give two rows` — entries `<root>/brick` scope `.` and `<root>/brick/apps/web` scope `apps/web`, each with one
-      record → two rows named `brick` and `brick › apps/web`, distinct ids.
+    - `a whole-repo and a scoped entry give two rows` — entries `<root>/brick` scope `.` (record with overall `B`) and `<root>/brick/apps/web`
+      scope `apps/web` (record with overall `D`) → two rows named `brick` (`B`) and `brick › apps/web` (`D`), distinct ids.
     - `row summary` — base fixture as the only record → `latest.grades` `{ architecture: null, 'fe-be': 'C', db: null, runtime: 'B', tests: null,
       docs: 'B', bugs: null, security: 'A' }`, `open` `{ C: 0, I: 1, M: 5 }`, `overall` `{ grade: 'B', bump: true }`, `hasPrior` false, `runCount` 1.
     - `prior grade` — two records, older overall `D` → `hasPrior` true, `priorGrade` `D`.
@@ -489,10 +510,11 @@ Spec §6 (rail, Display pane behaviour), §8 (API down, registry banner). Mock: 
 built in Task 12; the settings module is here).
 
 **Files:**
-- Create: `shared/theme.css` (copy of backlog-manager's `shared/theme.css`, whole), `client/src/styles.css`, `client/src/main.tsx` (real),
-  `client/src/App.tsx`, `client/src/lib/{api.ts,route.ts,dates.ts,displaySettings.ts,format.ts}`, `client/src/hooks/{useDisplaySettings.tsx,
-  useBoardSettings.tsx,useApi.ts}`, `client/src/components/{SideRail.tsx,ApiDown.tsx,Banner.tsx}`, `test/client/{route.test.ts,dates.test.ts,
-  display-settings.test.ts,app-shell.test.tsx}`
+- Create: `shared/theme.css` (copy of backlog-manager's `shared/theme.css`, whole), `client/src/styles.css`, `client/src/App.tsx`,
+  `client/src/lib/{api.ts,route.ts,dates.ts,displaySettings.ts}`, `client/src/hooks/{useDisplaySettings.tsx,useBoardSettings.tsx}`,
+  `client/src/components/{SideRail.tsx,ApiDown.tsx,Banner.tsx}`, `test/client/{route.test.ts,dates.test.ts,display-settings.test.ts,
+  app-shell.test.tsx}`
+- Modify: `client/src/main.tsx` (Task 2's stub becomes the real entry)
 
 **Interfaces:**
 - Consumes: API shapes from Tasks 4–6 (`Meta`, `RowsResponse`, `BoardSettings`), `daysBetween`, `addDays` from `shared/derive.ts`.
@@ -510,12 +532,14 @@ built in Task 12; the settings module is here).
   - `lib/displaySettings.ts`: backlog-manager's display subset — `THEMES` (its five, same ids/labels/hints), `DENSITIES`, `FONT_SCALES =
     [90, 100, 110, 120]`, `CONTENT_WIDTHS`, `DisplaySettings = { theme; density; fontScale; contentWidth }`, `DEFAULT_DISPLAY = { theme: 'daylight',
     density: 'comfortable', fontScale: 100, contentWidth: 'fixed' }`, `STORAGE_KEY = 'audit-manager.settings'`, `clampDisplay(raw: unknown)`
-    (unknown values per field → default; `fontScale` not in `FONT_SCALES` → 100), `loadDisplay()/saveDisplay()` (localStorage in try/catch).
-  - `useDisplaySettings()` applies `data-theme`, `data-density`, `--font-scale` and the content-width class to `document.documentElement` the way
+    (unknown values per field → default; `fontScale` not in `FONT_SCALES` → 100 — deliberately stricter than backlog-manager's 80–130 clamp),
+    `loadDisplay()/saveDisplay()` (localStorage in try/catch).
+  - `useDisplaySettings()` applies `data-theme`, `data-density`, `--font-scale` and `data-width` to `document.documentElement` the way
     backlog-manager's `useSettings.tsx` does; changes apply instantly.
   - `useBoardSettings()` — GET/PUT `/api/settings`, exposes `{ settings, save(patch): Promise<void>, error: string | null }`.
   - `SideRail` — brand, **Overview** with count pill (row count), rows nested (overall grade letter, name, red `N Crit` pill when `latest.open.C >
-    0`), **Settings**, footer: ui-kit `VersionChip` with `meta.version` and `registry · N repos`. Row order = Overview's current sort (prop).
+    0`), **Settings**, footer: ui-kit `VersionChip` (`label` = `v<meta.version>`, `dot` false, `onClick` a no-op — there is no releases
+    feature; import ui-kit's stylesheet) and `registry · N repos`. Row order = Overview's current sort (prop).
   - `ApiDown` — "The board API is not reachable." and a **Retry** button that re-runs the failed load.
   - `Banner` — `registry.json could not be read — <cause>` when `rows.registry.readable` is false.
   - `App.tsx` — loads `/api/meta`, `/api/rows`, `/api/settings` once (and again on Retry and after a Remove), holds the Overview sort (initial value
@@ -528,8 +552,8 @@ built in Task 12; the settings module is here).
     - stale: `isStale('2026-11-15', 14, '2026-11-30')` → true (15 days); `isStale('2026-11-16', 14, '2026-11-30')` → false (14 days).
     - `last30('2026-11-30')` → `{ from: '2026-11-01', to: '2026-11-30' }`; `last30('2026-03-01')` → `{ from: '2026-01-31', to: '2026-03-01' }`.
     - `ageLabel(1)` → `1 day`; `ageLabel(10)` → `10 days`; `ageLabel(0)` → `0 days`.
-    - DST (Review Focus 4): `daysBetween('2026-10-20','2026-10-30')` → 10 with `process.env.TZ = 'Europe/Berlin'` set at the top of this file before
-      any `Date` is built.
+    - DST (Review Focus 4), under the suite's `TZ=Europe/Berlin`: `daysBetween('2026-10-20','2026-10-30')` → 10, `('2026-03-25','2026-04-01')` → 7;
+      `todayLocal(new Date(2026, 9, 25, 23, 30))` → `2026-10-25`.
     - `formatDay('2026-11-27','2026-11-30')` → `27 Nov`; `formatDay('2025-11-27','2026-11-30')` → `27 Nov 2025`.
   - `display-settings.test.ts` — `clampDisplay({ theme: 'bogus', density: 'compact', fontScale: 95 })` → `{ theme: 'daylight', density: 'compact',
     fontScale: 100, contentWidth: 'fixed' }`; THEMES ids `['daylight','midnight','graphite','amber','nightshift']`; a throwing `localStorage`
@@ -616,8 +640,9 @@ Spec §6 Overview, §5 (Grade order, Stale), §8. Mock: `Main.dc.html` (+ `html/
     zeta. `newest` with runIds alpha `20261129T…`, beta `20261130T…`, gamma `20261101T…`, delta `20261120T…` → beta, alpha, delta, gamma, aaa, eps,
     zeta. `vsPrior` cases: (C, prior D) → `↑ D → C` up; (C, prior B) → `↓ B → C` down; (B, B) → `= B` eq; no prior → `first record`.
   - `overview.test.tsx` (jsdom, data passed as props or mocked fetch; today `2026-11-30`, staleDays 14):
-    - subtitle `3 repos registered · 2 with a run record · newest audit 29 Nov`.
-    - KPIs: `Repos audited` `2 / 3` with sub-line naming the no-record row; all audited → `all audited`; `Open Critical` total and the names of rows
+    - fixture: four rows — three `ok` (two with open Importants, one with none) and one `no-run-record`.
+    - subtitle `4 repos registered · 3 with a run record · newest audit 29 Nov`.
+    - KPIs: `Repos audited` `3 / 4` with sub-line naming the no-record row; all audited → `all audited`; `Open Critical` total and the names of rows
       with Criticals; `Open Important` total with `across 2 repos`; `Stale audits` count with `last run over 14 days ago`.
     - grid columns are the eight dimensions in `meta.dimensions` order; a dimension not run shows `–`; a scoped row reads `brick › apps/web`; a run
       on 2026-11-10 shows the `stale` tag; tier/mode cell `deep · incremental`; quick-tier row `quick`.
@@ -662,7 +687,10 @@ Spec §6 Run, §7 run routes, §8. Mock: `Run.dc.html` (+ `html/Run.html`); `00-
   - Route without `runId` → the latest run. A `findingId` selects that finding and its tab; an unknown `findingId` falls back to the initial tab.
   - Run picker: `DatePicker` single, value = this run's run day, presets `latest` / `previous` / `first` with their run days as hints (`previous`
     omitted when there is one run), `isSelectable` = day has a run in `/runs`. A picked day opens the newest run of that day.
-  - Facts: Overall (`–` when null; ` · one-letter bump applied` sub-line when `bump`), mode (`tierMode` bold + `modeNote` sub-line, as the mock's
+  - Absent optional fields (a valid record may lack them): `commit` null → header omits that segment; `census` missing → LOC `–`; `cost` missing
+    → agents `–`; `buckets` missing → the coverage line reads `no coverage ledger` and the buckets line is omitted; `summary` missing → no
+    summary line; `tier`/`overall` per Task 5.
+  - Facts: Overall (`–` when null; `one-letter bump applied` sub-line when `bump`), mode (`tierMode` bold + `modeNote` sub-line, as the mock's
     fact at `Run.dc.html:103`), LOC (`<source> source · <total> total` formatted with thousands separators, or `<total> total`), dimensions
     `<R> run · <S> skipped`, `<agents> agents`, prior run (link with its date) or `first record`, **Markdown report** link
     `/api/rows/<id>/runs/<runId>/report` with `target="_blank" rel="noopener"`.
@@ -678,7 +706,10 @@ Spec §6 Run, §7 run routes, §8. Mock: `Run.dc.html` (+ `html/Run.html`); `00-
     two Minors in report order; `tabRows(run,'refuted')` last item is `{ kind: 'unparsed', text: 'bugs | server/lib/usage.ts | no line number in
     this auditor line' }`; `initialTab` → `new`; a run with only resolved findings → `resolved`; no findings and no unparsed → null.
   - `run-view.test.tsx` (jsdom, fetch mocked with the base fixture as `RunDetail`, `meta.dimensions` the eight):
-    - header `29 Nov · deep · f791402` (run day from `runDay`, not `date`), crumb `Overview / claude-agents-dashboard`.
+    - header `30 Nov · deep · f791402` with `RunDetail.runDay` `2026-11-30` while the record's `date` stays `2026-11-29` (run day from `runDay`,
+      not `date`), crumb `Overview / claude-agents-dashboard`.
+    - stripped record (only the fields `validateRun` checks; no `tier`, `overall`, `census`, `cost`, `buckets`, `summary`, `commit` null) →
+      renders without throwing: Overall `–`, LOC `–`, agents `–`, every card `no coverage ledger`, no commit segment in the header.
     - facts: `B` with `one-letter bump applied`; `deep · incremental` and `security ran full — census unavailable for security`;
       `66,683 source · 189,949 total`; `4 run · 1 skipped`; `9 agents`; `first record` when `prior` is null; report link href.
     - cards in order fe-be, runtime, docs, security; security card `no coverage ledger`; fe-be card `read 40% of 300`; skipped card `db` with
@@ -722,6 +753,8 @@ Spec §6 Trends, §7 trends route. Mock: `Trends.dc.html` (+ `html/Trends.html`)
     "carried from an earlier run"); null → `–`.
   - Bars: plain SVG or CSS, stacked C/I/M with the total above; under them `+<new> new · −<resolved> resolved · <refuted> refuted`.
   - Aging: age = `daysBetween(firstSeen, today)` through `ageLabel`; clicking an item goes to `#/r/<id>/run/<runId>/f/<findingId>`.
+  - States (spec: Run and Trends): a `no-run-record` row → the Overview row text in place of the page; `folder-not-found` → `folder not found —
+    <path>`. Decided from the row's `state`, before the `columns: []` empty-range text.
 
 - [ ] **Step 1: Write failing tests**
   - `range.test.ts` — `rangeQuery({ preset: 'last30d' }, '2026-11-30')` → `from=2026-11-01&to=2026-11-30`; `last5` → `last=5`; `all` →
@@ -733,7 +766,10 @@ Spec §6 Trends, §7 trends route. Mock: `Trends.dc.html` (+ `html/Trends.html`)
     - matrix: three columns oldest left; a carried cell has the carried class; a null cell `–`; row labels overall then the eight dimensions.
     - bar totals `6`, `4`, `2` for open `{1,2,3}`, `{0,1,3}`, `{0,0,2}`; line `+3 new · −2 resolved · 1 refuted`.
     - aging: item with `firstSeen` `2026-11-29` reads `1 day`; `2026-11-20` reads `10 days`; click → hash `#/r/<id>/run/<runId>/f/<findingId>`.
-    - `columns: []` → `No runs in this range.` and the picker still present; open-free newest run → aging `None.`; one column → matrix and bars draw.
+    - `no-run-record` row (K = 2) → `registered · 2 markdown-only reports, no run record — shows here after its next /audit`, not
+      `No runs in this range.`; `folder-not-found` row → `folder not found — /x/gone`.
+    - `columns: []` on an `ok` row → `No runs in this range.` and the picker still present; open-free newest run → aging `None.`; one column →
+      matrix and bars draw.
 - [ ] **Step 2: Run** — expected FAIL.
 - [ ] **Step 3: Implement** to match `Trends.dc.html`.
 - [ ] **Step 4: Run** `pnpm test` — expected PASS.
@@ -765,7 +801,8 @@ Spec §6 Settings, §7 settings and registry routes, §8. Mock: `Settings.dc.htm
   - theme card `Graphite` click → `document.documentElement.dataset.theme === 'graphite'` and localStorage `audit-manager.settings` holds it.
   - Stale after options exactly `7 days, 14 days, 30 days, 60 days`, `14 days` selected by default; choosing `30 days` sends `PUT /api/settings`
     body `{"staleDays":30}`.
-  - `PUT` answering 500 `{ message: 'Could not save settings.json — EACCES' }` → select back on `14 days`, message shown in the Board pane.
+  - saved `staleDays: 30`; choose `60 days`; `PUT` answering 500 `{ message: 'Could not save settings.json — EACCES' }` → select back on
+    `30 days` (the saved value, not the default), message shown in the Board pane.
   - Projects folder shows `meta.projectsRoot` and `mounted read-only · change in .env, then restart`; it is not an input.
   - Remove: first click shows the confirm, `Cancel` hides it without a request; confirm → `DELETE /api/registry/<id>` then rows refetched.
   - an entry with `folderFound: false` shows `folder not found`; a scoped entry shows `brick › apps/web`.
@@ -785,7 +822,8 @@ Spec §10 Visual. Mocks: all five `.dc.html` files and `00-mock-audit.md`.
 
 - [ ] **Step 1: Seed fixture data** in a scratch `AM_HOME` (never the user's `~/.audit-manager`): register three tmp repos with `register.mjs` —
   one with three run records built from the skill fixture (distinct runIds and days, one skipped dimension in the middle run, one with a Critical),
-  one scoped entry, one md-only — and one missing folder. Long names (≥40 chars) and a 4-digit open count in one row, to check overflow.
+  one scoped entry, one md-only — and one missing folder (register it, then delete the folder: `register.mjs` refuses a missing path).
+  Long names (≥40 chars) and a 4-digit open count in one row, to check overflow.
 - [ ] **Step 2: Start** `AM_HOME=<scratch> pnpm run dev` and `pnpm run dev:web` in the background, recording each pid; open
   http://localhost:5179 in the built-in browser.
 - [ ] **Step 3: Run `/ui-verify`** against `docs/superpowers/specs/2026-11-30-board-phase1-mockups/` (Main, Run, Trends, Settings, Pickers),
