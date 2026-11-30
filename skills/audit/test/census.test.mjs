@@ -1,0 +1,859 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { runCensus } from "../census.mjs";
+import { cliEnv, fakeBin, isolatedPathDir, makeTmpRepo, withEnv } from "./helpers.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const CENSUS_PATH = path.join(__dirname, "..", "census.mjs");
+const ONE_MB = 1024 * 1024;
+const TOOL_SAMPLES = path.join(__dirname, "fixture-tools");
+
+function runCensusCli(repoPath, env = cliEnv()) {
+  return spawnSync(process.execPath, [CENSUS_PATH, repoPath], { encoding: "utf8", env });
+}
+
+test("inventory.fileCount counts every file in the fixture", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  assert.equal(census.inventory.fileCount, 12);
+});
+
+test("inventory.locByLang has ts and tsx keys, tsx has at least one line", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  assert.ok("ts" in census.inventory.locByLang, "expected a ts key in locByLang");
+  assert.ok("tsx" in census.inventory.locByLang, "expected a tsx key in locByLang");
+  assert.ok(census.inventory.locByLang.tsx >= 1);
+});
+
+test("inventory.biggestFiles is sorted descending by loc and capped at 20", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  const { biggestFiles } = census.inventory;
+  assert.ok(biggestFiles.length <= 20);
+  assert.ok(biggestFiles.length > 0);
+  assert.ok(biggestFiles[0].loc >= biggestFiles.at(-1).loc);
+});
+
+test("oversize files are excluded from content scans but still counted", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (repoDir) => {
+      const bytes = Math.ceil(1.1 * ONE_MB);
+      fs.writeFileSync(path.join(repoDir, "big.txt"), "x".repeat(bytes));
+    },
+  });
+  const census = runCensus(dir);
+  assert.equal(census.inventory.fileCount, 13);
+  assert.equal(census.inventory.skippedForSize, 1);
+  assert.ok(!("txt" in census.inventory.locByLang), "big.txt must not contribute a txt key");
+});
+
+test("the walker never enters node_modules", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (repoDir) => {
+      fs.mkdirSync(path.join(repoDir, "node_modules", "x"), { recursive: true });
+      fs.writeFileSync(path.join(repoDir, "node_modules", "x", "y.js"), "console.log(1);\n");
+    },
+  });
+  const census = runCensus(dir);
+  assert.equal(census.inventory.fileCount, 12);
+});
+
+test("CLI contract: valid repo exits 0 with JSON, missing repo exits 1", () => {
+  const { dir } = makeTmpRepo();
+
+  const ok = runCensusCli(dir);
+  assert.equal(ok.status, 0, ok.stderr);
+  const parsed = JSON.parse(ok.stdout);
+  assert.ok(typeof parsed.repo === "string" && parsed.repo.length > 0);
+  assert.ok(typeof parsed.generatedAt === "string" && parsed.generatedAt.length > 0);
+
+  const missing = runCensusCli(path.join(dir, "nope"));
+  assert.equal(missing.status, 1);
+});
+
+test("fail-open: an unreadable file does not crash the census", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (repoDir) => {
+      fs.chmodSync(path.join(repoDir, "server", "index.ts"), 0o000);
+    },
+  });
+
+  const result = runCensusCli(dir);
+  assert.equal(result.status, 0, result.stderr);
+  const parsed = JSON.parse(result.stdout);
+  assert.ok(parsed.inventory, "expected inventory to still be present");
+});
+
+test("boundary.feDirs includes client, boundary.beDirs includes server", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  assert.ok(census.boundary.feDirs.includes("client"));
+  assert.ok(census.boundary.beDirs.includes("server"));
+});
+
+test("boundary detects FE/BE packages nested under a monorepo container dir", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (d) => {
+      // A pnpm-style layout: `apps/` is a container with no manifest of its
+      // own, and the real FE/BE packages live one level down.
+      fs.mkdirSync(path.join(d, "apps", "web", "src"), { recursive: true });
+      fs.mkdirSync(path.join(d, "apps", "api", "src"), { recursive: true });
+      fs.writeFileSync(
+        path.join(d, "apps", "web", "package.json"),
+        JSON.stringify({ name: "web", dependencies: { react: "^18.0.0" } }),
+      );
+      fs.writeFileSync(path.join(d, "apps", "web", "src", "main.tsx"), "export const x = 1;\n");
+      fs.writeFileSync(
+        path.join(d, "apps", "api", "package.json"),
+        JSON.stringify({ name: "api", dependencies: { fastify: "^4.0.0" } }),
+      );
+      fs.writeFileSync(path.join(d, "apps", "api", "src", "server.ts"), "export const y = 2;\n");
+    },
+  });
+  const census = runCensus(dir);
+  assert.ok(
+    census.boundary.feDirs.includes("apps/web"),
+    `expected apps/web in feDirs, got ${JSON.stringify(census.boundary.feDirs)}`,
+  );
+  assert.ok(
+    census.boundary.beDirs.includes("apps/api"),
+    `expected apps/api in beDirs, got ${JSON.stringify(census.boundary.beDirs)}`,
+  );
+});
+
+test("boundary does not promote a nested dir whose parent is itself a package", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (d) => {
+      // `client/` already has a manifest, so `client/api/` is a subdirectory of
+      // one package, not a sibling package — promoting it would invent a
+      // backend dir out of an ordinary source folder.
+      fs.writeFileSync(
+        path.join(d, "client", "package.json"),
+        JSON.stringify({ name: "client", dependencies: { react: "^18.0.0" } }),
+      );
+      fs.mkdirSync(path.join(d, "client", "api"), { recursive: true });
+      fs.writeFileSync(
+        path.join(d, "client", "api", "package.json"),
+        JSON.stringify({ name: "inner", dependencies: { fastify: "^4.0.0" } }),
+      );
+      // `lib/` has no manifest and neither does `lib/api/` — a plain source
+      // tree must not be promoted either.
+      fs.mkdirSync(path.join(d, "lib", "api"), { recursive: true });
+      fs.writeFileSync(path.join(d, "lib", "api", "handler.ts"), "export const z = 3;\n");
+    },
+  });
+  const census = runCensus(dir);
+  assert.ok(
+    !census.boundary.beDirs.includes("client/api"),
+    `client/api must not be promoted, got ${JSON.stringify(census.boundary.beDirs)}`,
+  );
+  assert.ok(
+    !census.boundary.beDirs.includes("lib/api"),
+    `lib/api must not be promoted, got ${JSON.stringify(census.boundary.beDirs)}`,
+  );
+});
+
+test("boundary.sharedTypeFiles includes shared/types.ts", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  assert.ok(census.boundary.sharedTypeFiles.includes("shared/types.ts"));
+});
+
+test("boundary.crossImports finds both client->shared and server->shared hops", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  const { crossImports, crossImportCount } = census.boundary;
+  assert.ok(
+    crossImports.some((c) => c.from === "server/index.ts" && c.to === "shared/types.ts"),
+    "expected a server/index.ts -> shared/types.ts cross import",
+  );
+  assert.ok(
+    crossImports.some((c) => c.from === "client/src/App.tsx" && c.to === "shared/types.ts"),
+    "expected a client/src/App.tsx -> shared/types.ts cross import",
+  );
+  assert.ok(crossImportCount >= 2);
+});
+
+test("db.deps includes pg and excludes react", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  assert.ok(census.db.deps.includes("pg"));
+  assert.ok(!census.db.deps.includes("react"));
+});
+
+test("db.dataFiles finds a gitignored SQLite file with its size and WAL size", () => {
+  const { dir } = makeTmpRepo({
+    git: true,
+    mutate: (d) => {
+      fs.writeFileSync(path.join(d, ".gitignore"), "server/data/\n");
+      fs.mkdirSync(path.join(d, "server", "data"), { recursive: true });
+      fs.writeFileSync(path.join(d, "server", "data", "app.sqlite"), Buffer.alloc(4096));
+      fs.writeFileSync(path.join(d, "server", "data", "app.sqlite-wal"), Buffer.alloc(1000));
+      fs.writeFileSync(path.join(d, "server", "data", "app.sqlite-shm"), Buffer.alloc(32));
+    },
+  });
+  const census = runCensus(dir);
+  assert.deepEqual(census.db.dataFiles, [{ path: "server/data/app.sqlite", bytes: 4096, walBytes: 1000 }]);
+});
+
+test("db.dataFiles skips node_modules, .codegraph and .worktrees, reports walBytes 0 without a sidecar, and is [] when none exist", () => {
+  const { dir: none } = makeTmpRepo();
+  assert.deepEqual(runCensus(none).db.dataFiles, []);
+
+  const { dir } = makeTmpRepo({
+    mutate: (d) => {
+      fs.mkdirSync(path.join(d, "node_modules", "pkg"), { recursive: true });
+      fs.writeFileSync(path.join(d, "node_modules", "pkg", "x.db"), "x");
+      for (const tool of [".codegraph", ".worktrees"]) {
+        fs.mkdirSync(path.join(d, tool), { recursive: true });
+        fs.writeFileSync(path.join(d, tool, "index.db"), "x");
+      }
+      fs.writeFileSync(path.join(d, "local.sqlite3"), "abc");
+    },
+  });
+  assert.deepEqual(runCensus(dir).db.dataFiles, [{ path: "local.sqlite3", bytes: 3, walBytes: 0 }]);
+});
+
+test("db.schemaPaths includes TS/JS schema and migrations modules, not a lookalike name", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (d) => {
+      fs.writeFileSync(path.join(d, "server", "db", "schema.ts"), "export const t = 1\n");
+      fs.writeFileSync(path.join(d, "server", "db", "migrations.ts"), "export const m = 1\n");
+      fs.writeFileSync(path.join(d, "server", "db", "schemaSync.ts"), "export const s = 1\n");
+    },
+  });
+  const { schemaPaths } = runCensus(dir).db;
+  assert.ok(schemaPaths.includes("server/db/schema.ts"));
+  assert.ok(schemaPaths.includes("server/db/migrations.ts"));
+  assert.ok(!schemaPaths.includes("server/db/schemaSync.ts"));
+});
+
+test("db.schemaPaths and db.sqlFiles both include server/db/schema.sql", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  assert.ok(census.db.schemaPaths.includes("server/db/schema.sql"));
+  assert.ok(census.db.sqlFiles.includes("server/db/schema.sql"));
+});
+
+test("db.queryHits counts server/index.ts and skips the test file", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  const hit = census.db.queryHits.find((h) => h.path === "server/index.ts");
+  assert.ok(hit, "expected a queryHits entry for server/index.ts");
+  assert.ok(hit.count >= 1);
+  assert.ok(
+    !census.db.queryHits.some((h) => h.path === "server/index.test.ts"),
+    "server/index.test.ts must not appear in queryHits",
+  );
+});
+
+test("db.queryHits does not fire on a `Select` identifier in an import", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (d) => {
+      fs.writeFileSync(
+        path.join(d, "client", "src", "Picker.tsx"),
+        "import { MultiSelect } from './MultiSelect';\nexport const Picker = () => <MultiSelect />;\n",
+      );
+    },
+  });
+  const census = runCensus(dir);
+  assert.ok(
+    !census.db.queryHits.some((h) => h.path === "client/src/Picker.tsx"),
+    "an import of MultiSelect must not count as a SQL query",
+  );
+  assert.ok(
+    census.db.queryHits.some((h) => h.path === "server/index.ts"),
+    "real SQL in server/index.ts must still be counted",
+  );
+});
+
+test("db.queryHits ignores SQL-shaped prose in a markdown file", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (repoDir) => {
+      fs.writeFileSync(
+        path.join(repoDir, "NOTES.md"),
+        "Example: `SELECT id FROM users WHERE active = true`\n",
+      );
+    },
+  });
+  const census = runCensus(dir);
+  assert.ok(
+    !census.db.queryHits.some((h) => h.path === "NOTES.md"),
+    "NOTES.md must not appear in queryHits — .md is not a CODE_EXTENSIONS extension",
+  );
+  const hit = census.db.queryHits.find((h) => h.path === "server/index.ts");
+  assert.ok(hit, "expected server/index.ts to still be counted after the extension filter");
+  assert.ok(hit.count >= 1);
+});
+
+test("tests.testFileCount is 1 and sourceFileCount is at least 4", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  assert.equal(census.tests.testFileCount, 1);
+  assert.ok(census.tests.sourceFileCount >= 4);
+});
+
+test("tests.runners includes vitest", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  assert.ok(census.tests.runners.includes("vitest"));
+});
+
+test("tests.zeroTestDirs includes client and shared, excludes server", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  const { zeroTestDirs } = census.tests;
+  assert.ok(zeroTestDirs.includes("client"));
+  assert.ok(zeroTestDirs.includes("shared"));
+  assert.ok(!zeroTestDirs.includes("server"));
+});
+
+test("docs README entry has links === 2 and deadLinks == [docs/missing.md]", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  const readme = census.docs.docs.find((d) => d.path === "README.md");
+  assert.ok(readme, "expected a README.md doc entry");
+  assert.equal(readme.links, 2);
+  assert.deepEqual(readme.deadLinks, ["docs/missing.md"]);
+});
+
+test("docs staleAgainst flags a linked file newer than the doc", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (repoDir) => {
+      const oldDate = new Date("2020-01-01T00:00:00Z");
+      const now = new Date();
+      fs.utimesSync(path.join(repoDir, "README.md"), oldDate, oldDate);
+      fs.utimesSync(path.join(repoDir, "shared", "types.ts"), now, now);
+    },
+  });
+  const census = runCensus(dir);
+  const readme = census.docs.docs.find((d) => d.path === "README.md");
+  assert.ok(readme.staleAgainst.includes("shared/types.ts"));
+});
+
+test("docs staleAgainst does not flag a linked file older than the doc", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (repoDir) => {
+      const oldDate = new Date("2020-01-01T00:00:00Z");
+      const now = new Date();
+      fs.utimesSync(path.join(repoDir, "README.md"), now, now);
+      fs.utimesSync(path.join(repoDir, "shared", "types.ts"), oldDate, oldDate);
+    },
+  });
+  const census = runCensus(dir);
+  const readme = census.docs.docs.find((d) => d.path === "README.md");
+  assert.deepEqual(readme.staleAgainst, []);
+});
+
+test("security.envFiles, lockfile, and manifestAgeDays", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  assert.deepEqual(census.security.envFiles, [".env"]);
+  assert.equal(census.security.lockfile, false);
+  assert.equal(typeof census.security.manifestAgeDays, "number");
+  assert.ok(census.security.manifestAgeDays >= 0);
+});
+
+test("security.grepHits finds eval( and dangerouslySetInnerHTML, pickle.loads is empty", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  const { grepHits } = census.security;
+
+  const evalHit = grepHits["eval("].find((h) => h.path === "server/index.ts");
+  assert.ok(evalHit, "expected an eval( hit for server/index.ts");
+  assert.equal(evalHit.count, 1);
+
+  const dangHit = grepHits["dangerouslySetInnerHTML"].find(
+    (h) => h.path === "client/src/App.tsx",
+  );
+  assert.ok(dangHit, "expected a dangerouslySetInnerHTML hit for client/src/App.tsx");
+  assert.equal(dangHit.count, 1);
+
+  assert.deepEqual(grepHits["pickle.loads"], []);
+});
+
+test("meta.churnTop[0] is server/index.ts with commits === 2 after a second commit", () => {
+  const { dir } = makeTmpRepo({ git: true }); // helper's own commit is #1
+
+  fs.appendFileSync(path.join(dir, "server", "index.ts"), "\n// churn\n");
+  execFileSync("git", ["-C", dir, "add", "-A"], { stdio: "ignore" });
+  execFileSync(
+    "git",
+    ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "x"],
+    { stdio: "ignore" },
+  ); // commit #2
+
+  const census = runCensus(dir);
+  assert.equal(census.git, true);
+  assert.equal(census.meta.churnTop[0].path, "server/index.ts");
+  assert.equal(census.meta.churnTop[0].commits, 2);
+});
+
+test("meta.churnTop is empty and git is false for a non-git repo", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  assert.equal(census.git, false);
+  assert.deepEqual(census.meta.churnTop, []);
+});
+
+test("meta.entryPoints includes server/index.ts", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  assert.ok(census.meta.entryPoints.includes("server/index.ts"));
+});
+
+test("meta.priorAudits lists a created audits/*.md report", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (repoDir) => {
+      fs.mkdirSync(path.join(repoDir, "audits"), { recursive: true });
+      fs.writeFileSync(path.join(repoDir, "audits", "2026-01-01-audit.md"), "# Audit\n");
+    },
+  });
+  const census = runCensus(dir);
+  assert.ok(census.meta.priorAudits.includes("audits/2026-01-01-audit.md"));
+});
+
+test("meta.workspaces detects the pnpm workspace and its packages", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  assert.deepEqual(census.meta.workspaces, { type: "pnpm", packages: ["client", "server"] });
+});
+
+test("meta.churnTop paths are raw POSIX: unquoted non-ASCII, untrimmed padding", () => {
+  const { dir } = makeTmpRepo({
+    git: true,
+    mutate: (repoDir) => {
+      // Non-ASCII proves the core.quotePath=false fix: git's default
+      // quoting would emit this as a literal `"caf\303\251.md"` string.
+      fs.writeFileSync(path.join(repoDir, "café.md"), "hola\n");
+      // A legal leading space proves the length-not-trim fix: .trim()
+      // would silently turn this into "padded.md".
+      fs.writeFileSync(path.join(repoDir, " padded.md"), "hi\n");
+    },
+  });
+
+  const census = runCensus(dir);
+  const paths = census.meta.churnTop.map((c) => c.path);
+  assert.ok(
+    paths.includes("café.md"),
+    `expected an unquoted "café.md" entry, got: ${JSON.stringify(paths)}`,
+  );
+  assert.ok(
+    paths.includes(" padded.md"),
+    `expected an untrimmed " padded.md" entry, got: ${JSON.stringify(paths)}`,
+  );
+});
+
+test("meta.churnTop is relative to and scoped to the audited subdirectory", () => {
+  const outerDir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-outer-"));
+  fs.mkdirSync(path.join(outerDir, "sub"), { recursive: true });
+  fs.mkdirSync(path.join(outerDir, "other"), { recursive: true });
+  fs.writeFileSync(path.join(outerDir, "sub", "a.ts"), "1\n");
+  fs.writeFileSync(path.join(outerDir, "other", "b.ts"), "2\n");
+
+  execFileSync("git", ["init"], { cwd: outerDir, stdio: "ignore" });
+  execFileSync("git", ["add", "-A"], { cwd: outerDir, stdio: "ignore" });
+  execFileSync(
+    "git",
+    ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", "c1"],
+    { cwd: outerDir, stdio: "ignore" },
+  );
+
+  const census = runCensus(path.join(outerDir, "sub"));
+  assert.equal(census.git, true);
+  // Repo-root-relative paths (no --relative) would read "sub/a.ts"; an
+  // unscoped log walk (no -C-equivalent restriction) would also pull in
+  // "other/b.ts", which sits entirely outside the audited subtree.
+  assert.deepEqual(census.meta.churnTop, [{ path: "a.ts", commits: 1 }]);
+});
+
+test("meta.entryPoints drops a manifest main value that traverses outside the repo", () => {
+  const { dir } = makeTmpRepo();
+
+  // A real file one level above the audited repo — proves the guard is an
+  // actual containment check, not one that happens to pass because the
+  // traversal target doesn't exist. Without the guard, this file's
+  // existence is exactly what would let the traversing path survive
+  // buildEntryPoints' existsSync filter.
+  const sentinelName = `audit-outside-secret-${path.basename(dir)}.txt`;
+  const sentinelPath = path.join(path.dirname(dir), sentinelName);
+  fs.writeFileSync(sentinelPath, "must never be reachable from inside the repo\n");
+
+  try {
+    fs.writeFileSync(
+      path.join(dir, "package.json"),
+      JSON.stringify({ name: "fixture", private: true, main: `../${sentinelName}` }),
+    );
+
+    const census = runCensus(dir);
+    // Exact array, not just "no .. prefix": pins down that the only
+    // survivor is the legitimate server/index.ts entry point (from both
+    // server/package.json's main and the file-name scan), not just that
+    // this one traversing string in particular got filtered.
+    assert.deepEqual(census.meta.entryPoints, ["server/index.ts"]);
+  } finally {
+    fs.rmSync(sentinelPath, { force: true });
+  }
+});
+
+// --- deadCode -------------------------------------------------------------
+
+const DEAD_CODE_LIST_KEYS = [
+  "unusedFiles", "unusedFileCount", "unusedExports", "unusedExportCount", "unusedDeps",
+  "unlistedDeps", "unlistedDepCount", "dupes", "dupeCount", "dupePercent",
+];
+
+test("deadCode is not applicable without a root package.json", () => {
+  const { dir } = makeTmpRepo({ mutate: (repoDir) => fs.rmSync(path.join(repoDir, "package.json")) });
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "audit-fake-"));
+  const marker = path.join(scratch, "invoked");
+  const fake = path.join(scratch, "knip");
+  fs.writeFileSync(fake, `#!/bin/sh\necho x >> "${marker}"\n`, { mode: 0o755 });
+
+  const census = withEnv({ AUDIT_KNIP_BIN: fake, AUDIT_JSCPD_BIN: fake }, () => runCensus(dir));
+  assert.deepEqual(census.deadCode, { applicable: false, reason: "no package.json at repo root" });
+  assert.equal(fs.existsSync(marker), false, "no tool may run when the section is not applicable");
+});
+
+test("deadCode with both tools forced not-installed", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  assert.equal(census.deadCode.applicable, true);
+  assert.deepEqual(census.deadCode.tools, { knip: { status: "not-installed" }, jscpd: { status: "not-installed" } });
+  for (const key of DEAD_CODE_LIST_KEYS) assert.ok(!(key in census.deadCode), `${key} must be absent`);
+  assert.equal(census.errors, undefined);
+});
+
+test("census top level is the seven existing sections plus deadCode", () => {
+  const { dir } = makeTmpRepo();
+  const census = runCensus(dir);
+  assert.deepEqual(Object.keys(census), [
+    "repo", "generatedAt", "git", "inventory", "boundary", "db", "tests", "docs", "security", "meta", "deadCode",
+  ]);
+});
+
+const KNIP_LIST_KEYS = ["unusedFiles", "unusedFileCount", "unusedExports", "unusedExportCount", "unusedDeps", "unlistedDeps", "unlistedDepCount"];
+
+/** Runs the census on a fresh fixture copy with knip pointed at the fake; `fakeEnv` keys get the FAKE_KNIP_ prefix. */
+function censusWithFakeKnip(fakeEnv, { extraEnv = {} } = {}) {
+  const { dir } = makeTmpRepo();
+  const bin = fakeBin(fs.mkdtempSync(path.join(os.tmpdir(), "audit-bin-")), "knip");
+  const vars = { AUDIT_KNIP_BIN: bin, ...extraEnv };
+  for (const [name, value] of Object.entries(fakeEnv)) vars[`FAKE_KNIP_${name}`] = value;
+  return withEnv(vars, () => runCensus(dir)).deadCode;
+}
+
+/** Writes `json` to a fresh tmp file (never inside the repo) and returns its path. */
+function tmpJson(json) {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-sample-")), "out.json");
+  fs.writeFileSync(file, typeof json === "string" ? json : JSON.stringify(json));
+  return file;
+}
+
+const KNIP_SAMPLE = path.join(TOOL_SAMPLES, "knip-sample.json");
+const KNIP_SAMPLE_LISTS = {
+  unusedFiles: ["src/orphan.ts"],
+  unusedFileCount: 1,
+  unusedExports: [
+    { path: "src/used.ts", name: "unusedFn", line: 5 },
+    { path: "src/used.ts", name: "UnusedT", line: 9 },
+  ],
+  unusedExportCount: 2,
+  unusedDeps: [
+    { name: "is-odd", manifest: "package.json", dev: true },
+    { name: "left-pad", manifest: "package.json", dev: false },
+  ],
+  unlistedDeps: [{ name: "lodash", path: "src/index.ts" }],
+  unlistedDepCount: 1,
+};
+
+function knipLists(deadCode) {
+  return Object.fromEntries(KNIP_LIST_KEYS.filter((key) => key in deadCode).map((key) => [key, deadCode[key]]));
+}
+
+test("knip recorded sample parses into the fixed fields", () => {
+  const deadCode = censusWithFakeKnip({ STDOUT_FILE: KNIP_SAMPLE, VERSION: "5.88.1" });
+  const { status, source, version, secs } = deadCode.tools.knip;
+  assert.deepEqual({ status, source, version }, { status: "ran", source: "env", version: "5.88.1" });
+  assert.equal(typeof secs, "number");
+  assert.deepEqual(knipLists(deadCode), KNIP_SAMPLE_LISTS);
+  assert.deepEqual(deadCode.tools.jscpd, { status: "not-installed" });
+});
+
+test("knip unusedFiles is capped at 50 with the true count", () => {
+  const files = Array.from({ length: 60 }, (_, i) => `src/f${String(59 - i).padStart(2, "0")}.ts`);
+  const deadCode = censusWithFakeKnip({ STDOUT_FILE: tmpJson({ files, issues: [] }) });
+  assert.equal(deadCode.unusedFiles.length, 50);
+  assert.equal(deadCode.unusedFiles[0], "src/f00.ts");
+  assert.equal(deadCode.unusedFiles[49], "src/f49.ts");
+  assert.equal(deadCode.unusedFileCount, 60);
+});
+
+function knipIssue(file, lists = {}) {
+  return { file, dependencies: [], devDependencies: [], unlisted: [], exports: [], types: [], ...lists };
+}
+
+test("knip lists are ordered and capped", () => {
+  const zExports = Array.from({ length: 55 }, (_, i) => ({ name: `e${String(i).padStart(2, "0")}`, line: 55 - i }));
+  const zUnlisted = Array.from({ length: 25 }, (_, i) => ({ name: `u${String(24 - i).padStart(2, "0")}` }));
+  const sample = {
+    files: [],
+    issues: [
+      knipIssue("src/z.ts", { exports: zExports, unlisted: zUnlisted }),
+      knipIssue("src/a.ts", { exports: [{ name: "a1", line: 9 }], types: [{ name: "T", line: 2 }], unlisted: [{ name: "u05" }] }),
+      knipIssue("pkg/package.json", { dependencies: [{ name: "zz" }], devDependencies: [{ name: "aa" }] }),
+      knipIssue("package.json", { dependencies: [{ name: "mm" }] }),
+    ],
+  };
+  const deadCode = censusWithFakeKnip({ STDOUT_FILE: tmpJson(sample) });
+  assert.deepEqual(deadCode.unusedExports[0], { path: "src/a.ts", name: "T", line: 2 });
+  assert.deepEqual(deadCode.unusedExports[1], { path: "src/a.ts", name: "a1", line: 9 });
+  assert.deepEqual(deadCode.unusedExports[2], { path: "src/z.ts", name: "e54", line: 1 });
+  assert.equal(deadCode.unusedExports.length, 50);
+  assert.equal(deadCode.unusedExportCount, 57);
+  assert.deepEqual(deadCode.unusedDeps, [
+    { name: "mm", manifest: "package.json", dev: false },
+    { name: "aa", manifest: "pkg/package.json", dev: true },
+    { name: "zz", manifest: "pkg/package.json", dev: false },
+  ]);
+  assert.deepEqual(deadCode.unlistedDeps[0], { name: "u00", path: "src/z.ts" });
+  assert.deepEqual(deadCode.unlistedDeps[5], { name: "u05", path: "src/a.ts" });
+  assert.deepEqual(deadCode.unlistedDeps[6], { name: "u05", path: "src/z.ts" });
+  assert.equal(deadCode.unlistedDeps.length, 20);
+  assert.equal(deadCode.unlistedDepCount, 26);
+});
+
+test("knip invalid JSON is failed and jscpd still runs", () => {
+  const jscpd = fakeBin(fs.mkdtempSync(path.join(os.tmpdir(), "audit-bin-")), "jscpd");
+  const deadCode = censusWithFakeKnip(
+    { STDOUT_FILE: tmpJson("not json") },
+    { extraEnv: { AUDIT_JSCPD_BIN: jscpd, FAKE_JSCPD_REPORT_FILE: path.join(TOOL_SAMPLES, "jscpd-sample.json") } },
+  );
+  assert.equal(deadCode.tools.knip.status, "failed");
+  assert.ok(deadCode.tools.knip.message.length > 0);
+  assert.deepEqual(knipLists(deadCode), {});
+  assert.equal(deadCode.tools.jscpd.status, "ran");
+  assert.equal(deadCode.dupeCount, 3);
+});
+
+test("knip non-zero exit is failed with stderr tail", () => {
+  const deadCode = censusWithFakeKnip({ EXIT: "2", STDERR: `${"e".repeat(400)}TAIL` });
+  assert.equal(deadCode.tools.knip.status, "failed");
+  assert.ok(deadCode.tools.knip.message.length <= 300);
+  assert.ok(deadCode.tools.knip.message.endsWith("TAIL"), deadCode.tools.knip.message);
+});
+
+test("knip timeout is timed-out", () => {
+  const started = Date.now();
+  const deadCode = censusWithFakeKnip({ SLEEP_MS: "5000" }, { extraEnv: { AUDIT_TOOL_TIMEOUT_MS: "500" } });
+  assert.equal(deadCode.tools.knip.status, "timed-out");
+  assert.equal(typeof deadCode.tools.knip.secs, "number");
+  assert.deepEqual(knipLists(deadCode), {});
+  assert.ok(Date.now() - started < 5000, "the timeout must cut the run short");
+});
+
+test("knip valid JSON missing a key is unrecognised", () => {
+  const deadCode = censusWithFakeKnip({ STDOUT_FILE: tmpJson({ files: [] }), VERSION: "5.88.1" });
+  assert.deepEqual(deadCode.tools.knip, { status: "failed", message: "unrecognised knip 5.88.1 output" });
+  assert.deepEqual(knipLists(deadCode), {});
+});
+
+test("knip --version failure gives version null and still runs", () => {
+  const deadCode = censusWithFakeKnip({ STDOUT_FILE: KNIP_SAMPLE, VERSION_EXIT: "1" });
+  assert.equal(deadCode.tools.knip.status, "ran");
+  assert.equal(deadCode.tools.knip.version, null);
+});
+
+test("knip stderr noise with exit 0 still ran", () => {
+  const deadCode = censusWithFakeKnip({ STDOUT_FILE: KNIP_SAMPLE, STDERR: "warning: x" });
+  assert.equal(deadCode.tools.knip.status, "ran");
+  assert.deepEqual(knipLists(deadCode), KNIP_SAMPLE_LISTS);
+});
+
+/** Runs the census on `dir` (default: a fresh fixture copy) with jscpd pointed at the fake; `fakeEnv` keys get the FAKE_JSCPD_ prefix. */
+function censusWithFakeJscpd(fakeEnv, dir = makeTmpRepo().dir) {
+  const bin = fakeBin(fs.mkdtempSync(path.join(os.tmpdir(), "audit-bin-")), "jscpd");
+  const vars = { AUDIT_JSCPD_BIN: bin };
+  for (const [name, value] of Object.entries(fakeEnv)) vars[`FAKE_JSCPD_${name}`] = value;
+  return withEnv(vars, () => runCensus(dir)).deadCode;
+}
+
+/** The args of the first call recorded by the fake (the `--version` call records nothing). */
+function recordedArgs(recordFile) {
+  return JSON.parse(fs.readFileSync(recordFile, "utf8").trim().split("\n")[0]).args;
+}
+
+function argValue(args, flag) {
+  return args[args.indexOf(flag) + 1];
+}
+
+const JSCPD_SAMPLE = path.join(TOOL_SAMPLES, "jscpd-sample.json");
+
+test("jscpd recorded report parses, sorts and rounds; temp dir removed", () => {
+  const record = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-rec-")), "rec.jsonl");
+  const deadCode = censusWithFakeJscpd({ REPORT_FILE: JSCPD_SAMPLE, RECORD: record });
+  const { jscpd } = deadCode.tools;
+  assert.equal(jscpd.status, "ran");
+  assert.equal(jscpd.source, "env");
+  assert.equal(jscpd.version, "9.9.9");
+  assert.equal(typeof jscpd.secs, "number");
+  assert.deepEqual(deadCode.dupes.map((d) => [d.lines, d.a.path]), [[30, "src/d.ts"], [12, "src/a.ts"], [12, "src/b.ts"]]);
+  assert.deepEqual(deadCode.dupes[0].b, { path: "src/e.ts", start: 1, end: 42 });
+  assert.equal(deadCode.dupeCount, 3);
+  assert.equal(deadCode.dupePercent, 12.3);
+  const args = recordedArgs(record);
+  assert.equal(fs.existsSync(argValue(args, "--output")), false, "the --output temp dir must be removed");
+  assert.equal(argValue(args, "--max-lines"), "100000");
+  assert.equal(argValue(args, "--max-size"), "1mb");
+  const ignore = argValue(args, "--ignore");
+  assert.ok(ignore.includes("**/node_modules/**"), ignore);
+  assert.ok(ignore.includes("**/__tests__/**"), ignore);
+});
+
+test("jscpd dupes are capped at 30 with the true count", () => {
+  const file = (n) => ({ name: `src/f${String(n).padStart(2, "0")}.ts`, start: 1, end: n });
+  const duplicates = Array.from({ length: 35 }, (_, i) => ({ format: "typescript", lines: i + 1, fragment: "", tokens: 0, firstFile: file(i + 1), secondFile: file(i + 1) }));
+  const deadCode = censusWithFakeJscpd({ REPORT_FILE: tmpJson({ statistics: { total: { percentage: 7 } }, duplicates }) });
+  assert.equal(deadCode.dupes.length, 30);
+  assert.equal(deadCode.dupes[0].lines, 35);
+  assert.equal(deadCode.dupes[29].lines, 6);
+  assert.equal(deadCode.dupeCount, 35);
+  assert.equal(deadCode.dupePercent, 7);
+});
+
+test("jscpd exit 2 is failed and temp dir removed", () => {
+  const record = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-rec-")), "rec.jsonl");
+  const deadCode = censusWithFakeJscpd({ EXIT: "2", RECORD: record });
+  assert.equal(deadCode.tools.jscpd.status, "failed");
+  assert.ok(!("dupes" in deadCode));
+  assert.equal(fs.existsSync(argValue(recordedArgs(record), "--output")), false);
+});
+
+test("jscpd no report on a repo without non-test JS/TS is ran with zero dupes", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-nojs-"));
+  fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "x" }));
+  fs.writeFileSync(path.join(dir, "README.md"), "# x\n");
+  fs.mkdirSync(path.join(dir, "src"));
+  fs.writeFileSync(path.join(dir, "src", "x.test.ts"), "export {};\n");
+  const deadCode = censusWithFakeJscpd({}, dir);
+  assert.equal(deadCode.tools.jscpd.status, "ran");
+  assert.deepEqual(deadCode.dupes, []);
+  assert.equal(deadCode.dupeCount, 0);
+  assert.equal(deadCode.dupePercent, 0);
+});
+
+test("jscpd no report on the fixture is failed", () => {
+  const deadCode = censusWithFakeJscpd({});
+  assert.equal(deadCode.tools.jscpd.status, "failed");
+  assert.equal(deadCode.tools.jscpd.message, "jscpd wrote no report");
+});
+
+// --- discovery: node_modules/.bin, workspace root, PATH -------------------
+
+const KNIP_FIXTURE = path.join(TOOL_SAMPLES, "knip-fixture.json");
+
+/**
+ * Runs the census CLI on `target` with PATH = `pathDir` and the knip seam deleted so discovery runs (jscpd's seam stays "" unless `extra`
+ * deletes it too). Returns the parsed deadCode.
+ */
+function discoverCensus(target, pathDir, extra = {}) {
+  const env = cliEnv({ PATH: pathDir, AUDIT_KNIP_BIN: undefined, FAKE_KNIP_STDOUT_FILE: KNIP_FIXTURE, ...extra });
+  const out = runCensusCli(target, env);
+  assert.equal(out.status, 0, out.stderr);
+  return JSON.parse(out.stdout).deadCode;
+}
+
+function tmpRecord() {
+  return path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-rec-")), "rec.jsonl");
+}
+
+function firstRecord(recordFile) {
+  return JSON.parse(fs.readFileSync(recordFile, "utf8").trim().split("\n")[0]);
+}
+
+test("knip in the repo's node_modules/.bin is found with source repo", () => {
+  const { dir } = makeTmpRepo();
+  fakeBin(path.join(dir, "node_modules", ".bin"), "knip");
+  const deadCode = discoverCensus(dir, isolatedPathDir());
+  assert.equal(deadCode.tools.knip.status, "ran");
+  assert.equal(deadCode.tools.knip.source, "repo");
+});
+
+test("knip hoisted at the workspace root is used for a package census (git copy)", () => {
+  const { dir } = makeTmpRepo({ git: true, mutate: (root) => fakeBin(path.join(root, "node_modules", ".bin"), "knip") });
+  const record = tmpRecord();
+  const deadCode = discoverCensus(path.join(dir, "client"), isolatedPathDir(), { FAKE_KNIP_RECORD: record });
+  assert.equal(deadCode.tools.knip.source, "repo");
+  const { cwd, args } = firstRecord(record);
+  assert.equal(cwd, fs.realpathSync(dir));
+  assert.equal(args[args.indexOf("--workspace") + 1], "client");
+  assert.deepEqual(deadCode.unusedFiles, ["src/App.tsx"]);
+  assert.deepEqual(deadCode.unusedDeps, [{ name: "react", manifest: "package.json", dev: false }]);
+});
+
+test("no ancestor walk without git", () => {
+  const { dir } = makeTmpRepo({ mutate: (root) => fakeBin(path.join(root, "node_modules", ".bin"), "knip") });
+  const withFake = isolatedPathDir();
+  fakeBin(withFake, "knip");
+  const deadCode = discoverCensus(path.join(dir, "client"), withFake);
+  assert.equal(deadCode.tools.knip.status, "ran");
+  assert.equal(deadCode.tools.knip.source, "path");
+  assert.deepEqual(discoverCensus(path.join(dir, "client"), isolatedPathDir()).tools.knip, { status: "not-installed" });
+});
+
+test("census of the workspace root passes no workspace flag", () => {
+  const { dir } = makeTmpRepo({ git: true, mutate: (root) => fakeBin(path.join(root, "node_modules", ".bin"), "knip") });
+  const record = tmpRecord();
+  const deadCode = discoverCensus(dir, isolatedPathDir(), { FAKE_KNIP_RECORD: record });
+  const { cwd, args } = firstRecord(record);
+  assert.ok(!args.includes("--workspace"), args.join(" "));
+  assert.equal(cwd, fs.realpathSync(dir));
+  assert.deepEqual(deadCode.unusedFiles, ["client/src/App.tsx", "server/index.test.ts", "vitest.config.ts"]);
+});
+
+test("knip found on PATH has source path", () => {
+  const { dir } = makeTmpRepo();
+  const pathDir = isolatedPathDir();
+  fakeBin(pathDir, "knip");
+  assert.equal(discoverCensus(dir, pathDir).tools.knip.source, "path");
+});
+
+test("knip and jscpd discovered in different places", () => {
+  const { dir } = makeTmpRepo();
+  fakeBin(path.join(dir, "node_modules", ".bin"), "knip");
+  const pathDir = isolatedPathDir();
+  fakeBin(pathDir, "jscpd");
+  const deadCode = discoverCensus(dir, pathDir, { AUDIT_JSCPD_BIN: undefined, FAKE_JSCPD_REPORT_FILE: JSCPD_SAMPLE });
+  assert.equal(deadCode.tools.knip.source, "repo");
+  assert.equal(deadCode.tools.jscpd.source, "path");
+  assert.equal(deadCode.dupeCount, 3);
+  assert.equal(deadCode.unusedFileCount, 3);
+});
+
+test("a non-executable node_modules/.bin/knip is skipped", () => {
+  const { dir } = makeTmpRepo();
+  fs.mkdirSync(path.join(dir, "node_modules", ".bin"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "node_modules", ".bin", "knip"), "#!/bin/sh\nexit 1\n", { mode: 0o644 });
+  const pathDir = isolatedPathDir();
+  fakeBin(pathDir, "knip");
+  const deadCode = discoverCensus(dir, pathDir);
+  assert.equal(deadCode.tools.knip.status, "ran");
+  assert.equal(deadCode.tools.knip.source, "path");
+});
+
+test("knip output with a category turned off by the repo's knip config still ran", () => {
+  const deadCode = censusWithFakeKnip({ STDOUT_FILE: path.join(TOOL_SAMPLES, "knip-types-off.json"), VERSION: "5.88.1" });
+  assert.equal(deadCode.tools.knip.status, "ran");
+  assert.deepEqual(deadCode.unusedExports, [{ path: "src/used.ts", name: "unusedFn", line: 5 }]);
+  assert.equal(deadCode.unusedExportCount, 1);
+  assert.deepEqual(deadCode.unusedFiles, KNIP_SAMPLE_LISTS.unusedFiles);
+  assert.deepEqual(deadCode.unusedDeps, KNIP_SAMPLE_LISTS.unusedDeps);
+  assert.deepEqual(deadCode.unlistedDeps, KNIP_SAMPLE_LISTS.unlistedDeps);
+});

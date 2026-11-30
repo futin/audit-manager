@@ -1,0 +1,1443 @@
+#!/usr/bin/env node
+// census.mjs — deterministic repo census. No dependencies of its own (Node built-ins only); optionally invokes knip/jscpd if installed.
+//
+// Walks a repo once (git ls-files when it's a git work tree, a recursive fs
+// walk otherwise), then runs a set of independent "sections" over the shared
+// file list. Each section is wrapped in its own try/catch so one section
+// throwing never takes down the rest: the failure is recorded under
+// `errors.<section>` and every other section still prints. The only thing
+// that exits the process non-zero is the repo path not existing at all.
+//
+// This file defines eight sections (`inventory`, `boundary`, `db`, `tests`,
+// `docs`, `security`, `meta`, `deadCode`) — the full census schema (see PLAN.md's
+// output-schema contract). Each one receives the same shared `ctx` (repo
+// root, discovered file list, git flag) so the walk only ever runs once.
+//
+// CLI: node census.mjs [repoPath]   (default ".", prints JSON to stdout)
+// Library: import { runCensus } from "./census.mjs"
+
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+// Directory names the walker never enters, regardless of file source.
+const DIR_SKIP = new Set([
+  ".git",
+  "node_modules",
+  "dist",
+  "build",
+  "vendor",
+  "coverage",
+  ".next",
+  ".venv",
+  "target",
+]);
+
+// Lockfiles are noisy, machine-generated, and not source — skip by basename.
+const LOCKFILE_NAMES = new Set([
+  "package-lock.json",
+  "pnpm-lock.yaml",
+  "yarn.lock",
+  "Cargo.lock",
+  "poetry.lock",
+]);
+
+// Binary-ish extensions: never worth walking into content stats.
+const BINARY_EXTENSIONS = new Set([
+  // images
+  "png", "jpg", "jpeg", "gif", "bmp", "ico", "svg", "webp", "tiff", "tif", "avif",
+  // fonts
+  "woff", "woff2", "ttf", "otf", "eot",
+  // archives
+  "zip", "tar", "gz", "tgz", "rar", "7z", "bz2", "xz",
+  // media
+  "mp3", "mp4", "wav", "avi", "mov", "mkv", "flac", "ogg", "webm",
+  // misc binary/generated
+  "pdf", "wasm", "map",
+]);
+
+const MAX_CONTENT_BYTES = 1024 * 1024; // 1 MB — content scans skip anything bigger.
+const MAX_BIGGEST_FILES = 20;
+
+// --- boundary + db heuristics --------------------------------------------
+//
+// These are deliberately simple substring/regex checks over raw text, not a
+// real parser — census.mjs stays zero-dependency, so "detects an import" or
+// "detects a dependency" means "the text looks like one", not "an AST says
+// so". False positives/negatives are an accepted tradeoff for a
+// dependency-free heuristic tool (see DESIGN.md: "no AST").
+
+const FE_DIR_NAME_RE = /^(client|frontend|web|ui|app)$/;
+const BE_DIR_NAME_RE = /^(server|backend|api|srv)$/;
+const SHARED_DIR_NAME_RE = /^(shared|common|types)$/;
+const EXPORT_TYPE_RE = /\bexport\s+(?:type|interface)\b/;
+
+// Extensions the cross-import resolver will both scan for import/require
+// statements and try when resolving a specifier to a file on disk.
+const IMPORT_RESOLUTION_EXTS = [".ts", ".tsx", ".js", ".mjs"];
+const IMPORT_SPECIFIER_PATTERNS = [
+  /\bfrom\s+['"]([^'"]+)['"]/g, // import ... from "..."; export ... from "..."
+  /\bimport\s+['"]([^'"]+)['"]/g, // side-effect import "..."
+  /\brequire\(\s*['"]([^'"]+)['"]\s*\)/g, // require("...")
+  /\bimport\(\s*['"]([^'"]+)['"]\s*\)/g, // dynamic import("...")
+];
+const CROSS_IMPORT_CAP = 50;
+
+const DB_DEP_TOKENS = [
+  "prisma", "mongoose", "typeorm", "knex", "pg", "mysql2", "sequelize",
+  "drizzle-orm", "sqlalchemy", "gorm", "diesel", "mongodb", "redis",
+];
+const DB_MANIFEST_BASENAME_RE = /^(package\.json|requirements.*\.txt|pyproject\.toml|go\.mod|Cargo\.toml)$/;
+// Schema/migration modules by exact basename; a `migrations/` dir is caught separately below.
+const SCHEMA_FILE_BASENAME_RE = /^(schema\.(sql|prisma|ts|js|mjs)|migrations?\.(sql|ts|js|mjs))$/;
+// Local datastore files. Gitignored on purpose in most repos, so they are found by
+// their own fs walk, never through ctx.files. Size is the only scale signal the
+// census can take with zero deps; the -wal sidecar is reported beside its file.
+const DATA_FILE_RE = /\.(sqlite3?|db)$/i;
+const DATA_FILE_MAX_DEPTH = 6;
+const DATA_FILE_CAP = 20;
+// Tool indexes and nested checkouts hold .db files that say nothing about app data.
+const DATA_DIR_SKIP = new Set([".codegraph", ".worktrees"]);
+const QUERY_HIT_PATTERNS = [/\bSELECT\s.+?\sFROM\s/gi, /\.aggregate\(/g, /\.find\(\{/g];
+
+const TEST_FILE_BASENAME_RE = /\.(test|spec)\.[^.]+$/;
+const TEST_DIR_SEGMENTS = new Set(["test", "tests", "__tests__"]);
+
+function escapeRegex(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Source string for a lookaround-bounded literal match of `token`, used
+ * instead of \b: \b only works when the character on that side is a word
+ * character, so it never matches at the start of a token like
+ * "@nestjs/core" (both the quote before it and the "@" itself are
+ * non-word characters — there is no \w/\W transition for \b to find).
+ */
+function tokenBoundarySource(token) {
+  return `(?<![A-Za-z0-9_])${escapeRegex(token)}(?![A-Za-z0-9_])`;
+}
+
+function buildTokenSetRegex(tokens) {
+  return new RegExp(tokens.map(tokenBoundarySource).join("|"));
+}
+
+function containsToken(text, token) {
+  return new RegExp(tokenBoundarySource(token)).test(text);
+}
+
+const FE_DEP_RE = buildTokenSetRegex(["react", "vue", "svelte", "angular"]);
+const BE_DEP_RE = buildTokenSetRegex(["express", "fastify", "@nestjs/core", "koa", "hapi"]);
+
+/** True when `relPath`'s basename or an ancestor dir marks it as a test file. */
+function isTestFile(relPath) {
+  const segments = relPath.split("/");
+  const base = segments[segments.length - 1];
+  if (TEST_FILE_BASENAME_RE.test(base)) return true;
+  return segments.slice(0, -1).some((segment) => TEST_DIR_SEGMENTS.has(segment));
+}
+
+// --- tests + docs heuristics ----------------------------------------------
+//
+// Same "heuristic, not a parser" tradeoff as above: "source file" means "has
+// an extension we treat as code, and isn't a test/config file" — not "an
+// AST says this compiles". See DESIGN.md's "tests" and "docs" bullets.
+
+const CODE_EXTENSIONS = new Set([
+  "js", "jsx", "ts", "tsx", "mjs", "cjs",
+  "py", "rb", "go", "rs", "java", "kt", "kts",
+  "c", "h", "cc", "cpp", "hpp", "cs", "php", "swift",
+  "scala", "sql", "sh", "bash", "vue", "svelte",
+]);
+
+// "*.config.*" (e.g. vitest.config.ts, jest.config.js) — config, not source.
+const CONFIG_BASENAME_RE = /\.config\.[^.]+$/;
+
+/** True when `relPath` counts as a source file: a code extension, and
+ * neither a test file nor a `*.config.*` file. */
+function isSourceFile(relPath) {
+  if (isTestFile(relPath)) return false;
+  const base = relPath.slice(relPath.lastIndexOf("/") + 1);
+  if (CONFIG_BASENAME_RE.test(base)) return false;
+  const ext = path.posix.extname(relPath).slice(1).toLowerCase();
+  return CODE_EXTENSIONS.has(ext);
+}
+
+// Runner detection: a basename match against a known config-file shape, or
+// (npm-ecosystem runners only) the runner's name appearing as a token
+// somewhere in a package.json's raw text — same substring-with-boundaries
+// trick as FE_DEP_RE/BE_DEP_RE above, deliberately not a real package.json
+// field parse.
+const RUNNER_CONFIG_PATTERNS = [
+  { name: "vitest", re: /^vitest\.config\.[^.]+$/ },
+  { name: "jest", re: /^jest\.config\.[^.]+$/ },
+  { name: "playwright", re: /^playwright\.config\.[^.]+$/ },
+  { name: "mocha", re: /^\.mocharc(\.[^.]+)?$/ },
+];
+const RUNNER_DEP_NAMES = ["vitest", "jest", "playwright", "mocha"];
+
+const README_BASENAME_RE = /^readme/i;
+const MARKDOWN_EXT_RE = /\.(md|markdown)$/i;
+// Inline markdown links only: [text](target). Also matches image syntax
+// (`![alt](src)`) — the leading "!" just sits outside the match.
+const MD_LINK_RE = /\[[^\]]*\]\(([^)]+)\)/g;
+
+// --- security + meta heuristics -------------------------------------------
+//
+// Same "heuristic, not a parser" tradeoff as above. See DESIGN.md's
+// "security" and "meta" bullets.
+
+const ENV_FILE_BASENAME_RE = /^\.env/;
+const ENV_FILE_EXCEPTIONS = new Set([".env.example", ".env.sample", ".env.template"]);
+
+// Checked in this order; first one present at repo root wins.
+const MANIFEST_AGE_BASENAMES = ["package.json", "pyproject.toml", "go.mod", "Cargo.toml"];
+
+// Fixed needle list, literal substrings (not regex) — order matches the
+// binding output schema in PLAN.md.
+const GREP_NEEDLES = [
+  "eval(",
+  "child_process",
+  "exec(",
+  "dangerouslySetInnerHTML",
+  "pickle.loads",
+  "yaml.load(",
+];
+
+// Canonical entry-point basenames: exactly one extension segment after the
+// name, so "index.ts" matches but "index.test.ts" (two dot-segments)
+// doesn't — same "single dot-segment" shape as CONFIG_BASENAME_RE/
+// TEST_FILE_BASENAME_RE above, which is what keeps test files out here
+// without a separate isTestFile check.
+const ENTRY_POINT_BASENAME_RE = /^(index|main|app)\.[^.]+$/;
+const ENTRY_POINT_MAX_DEPTH = 3;
+const MANIFEST_ENTRY_FIELDS = ["main", "module", "bin"];
+
+const AUDITS_DIR = "audits";
+
+/** Non-overlapping literal-substring occurrence count of `needle` in `text`. */
+function countLiteralOccurrences(text, needle) {
+  let count = 0;
+  let idx = text.indexOf(needle);
+  while (idx !== -1) {
+    count += 1;
+    idx = text.indexOf(needle, idx + needle.length);
+  }
+  return count;
+}
+
+/**
+ * Reads `relPath` (repo-relative, POSIX) as utf8 text, or returns null when
+ * it's missing, unreadable, or bigger than MAX_CONTENT_BYTES. Fail-open by
+ * design: callers treat null as "no signal from this file", not an error.
+ */
+function readFileIfSmall(repoPath, relPath) {
+  const abs = path.join(repoPath, ...relPath.split("/"));
+  try {
+    const stat = fs.statSync(abs);
+    if (stat.size > MAX_CONTENT_BYTES) return null;
+    return fs.readFileSync(abs, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+/** First path segment of a repo-relative POSIX path, or the whole path when
+ * it has no "/" (a root-level file is its own distinct "root" for the
+ * cross-import boundary check). */
+function rootOf(relPath) {
+  const idx = relPath.indexOf("/");
+  return idx === -1 ? relPath : relPath.slice(0, idx);
+}
+
+/** Pulls every relative (`./` or `../`) import/require specifier out of a
+ * source file's text. */
+function extractRelativeSpecifiers(content) {
+  const specifiers = [];
+  for (const pattern of IMPORT_SPECIFIER_PATTERNS) {
+    pattern.lastIndex = 0;
+    let match;
+    while ((match = pattern.exec(content)) !== null) {
+      const spec = match[1];
+      if (spec.startsWith("./") || spec.startsWith("../")) {
+        specifiers.push(spec);
+      }
+    }
+  }
+  return specifiers;
+}
+
+/**
+ * Resolves a relative import `specifier` written in `fromRelPath` against
+ * `fileSet` (the full repo-relative file list), trying the specifier as
+ * given, then swapping/appending each of IMPORT_RESOLUTION_EXTS, then
+ * index-file resolution — mirrors Node/TS resolution closely enough to
+ * follow the common "source imports './foo.js', real file is './foo.ts'"
+ * pattern. Returns the resolved repo-relative path, or null.
+ */
+function resolveRelativeImport(fromRelPath, specifier, fileSet) {
+  const fromDir = path.posix.dirname(fromRelPath);
+  const joined = path.posix.join(fromDir, specifier);
+  const ext = path.posix.extname(joined);
+  const withoutExt = ext ? joined.slice(0, -ext.length) : joined;
+
+  const candidates = [joined];
+  for (const e of IMPORT_RESOLUTION_EXTS) candidates.push(withoutExt + e);
+  for (const e of IMPORT_RESOLUTION_EXTS) candidates.push(path.posix.join(withoutExt, "index" + e));
+
+  return candidates.find((candidate) => fileSet.has(candidate)) || null;
+}
+
+function toPosix(relPath) {
+  return relPath.split(path.sep).join("/");
+}
+
+/** True when `repoPath` is inside a git work tree (git CLI required). */
+function isGitWorkTree(repoPath) {
+  try {
+    const out = execFileSync(
+      "git",
+      ["-C", repoPath, "rev-parse", "--is-inside-work-tree"],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+    ).trim();
+    return out === "true";
+  } catch {
+    return false;
+  }
+}
+
+/** Shared skip predicate applied to both the git and fs-walk file sources. */
+function shouldSkipFile(relPosixPath) {
+  const segments = relPosixPath.split("/");
+  if (segments.some((segment) => DIR_SKIP.has(segment))) return true;
+
+  const base = segments[segments.length - 1];
+  if (LOCKFILE_NAMES.has(base)) return true;
+
+  const ext = path.extname(base).slice(1).toLowerCase();
+  if (BINARY_EXTENSIONS.has(ext)) return true;
+
+  return false;
+}
+
+/** File source for a git work tree: tracked files, skip list still applied. */
+function listFilesGit(repoPath) {
+  const out = execFileSync("git", ["-C", repoPath, "ls-files", "-z"], {
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  return out
+    .split("\0")
+    .filter((p) => p.length > 0)
+    .filter((p) => !shouldSkipFile(p));
+}
+
+/** File source for a plain directory: recursive walk, dotfiles included. */
+function listFilesWalk(repoPath) {
+  const results = [];
+
+  function walk(dir) {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      // Unreadable directory: skip it silently rather than crash the walk.
+      return;
+    }
+
+    for (const entry of entries) {
+      // Symlinks are neither followed into nor listed as files, to avoid
+      // cycles and to keep the census reflecting real on-disk content.
+      if (entry.isSymbolicLink()) continue;
+
+      const abs = path.join(dir, entry.name);
+
+      if (entry.isDirectory()) {
+        if (DIR_SKIP.has(entry.name)) continue;
+        walk(abs);
+      } else if (entry.isFile()) {
+        const rel = toPosix(path.relative(repoPath, abs));
+        if (shouldSkipFile(rel)) continue;
+        results.push(rel);
+      }
+    }
+  }
+
+  walk(repoPath);
+  return results;
+}
+
+/** Line count that doesn't over-count a trailing newline. */
+function countLines(content) {
+  if (content.length === 0) return 0;
+  const matches = content.match(/\n/g);
+  const newlines = matches ? matches.length : 0;
+  return content.endsWith("\n") ? newlines : newlines + 1;
+}
+
+function buildInventory(ctx) {
+  const locByLang = {};
+  const biggestCandidates = [];
+  let skippedForSize = 0;
+
+  for (const rel of ctx.files) {
+    const abs = path.join(ctx.repoPath, ...rel.split("/"));
+    try {
+      const stat = fs.statSync(abs);
+      if (stat.size > MAX_CONTENT_BYTES) {
+        skippedForSize += 1;
+        continue;
+      }
+
+      const content = fs.readFileSync(abs, "utf8");
+      const loc = countLines(content);
+      const ext = path.extname(rel).slice(1).toLowerCase();
+      locByLang[ext] = (locByLang[ext] || 0) + loc;
+      biggestCandidates.push({ path: rel, loc });
+    } catch {
+      // Unreadable file (permissions, race, non-utf8, ...): fail open by
+      // leaving it out of content stats. It is still counted in fileCount
+      // because it was already found by the walker above.
+    }
+  }
+
+  biggestCandidates.sort((a, b) => b.loc - a.loc);
+
+  return {
+    fileCount: ctx.files.length,
+    locByLang,
+    biggestFiles: biggestCandidates.slice(0, MAX_BIGGEST_FILES),
+    skippedForSize,
+  };
+}
+
+/**
+ * FE/BE root-dir candidates: dirs whose own name matches the FE/BE dir name
+ * patterns, or whose package.json mentions an FE/BE framework dependency.
+ * Shared by `buildBoundary` (reports them directly) and `buildMeta`
+ * (entryPoints scans file names underneath them).
+ *
+ * Candidates are depth-1 dirs, plus depth-2 dirs sitting inside a *container*:
+ * a parent with no package.json of its own whose child has one. That second
+ * case is what a workspace monorepo looks like — `apps/`, `packages/` and
+ * `services/` are containers, and the real FE/BE packages are one level down.
+ * A depth-1-only scan tests `apps` (matching no pattern, carrying no manifest)
+ * and reports NO boundary at all for the whole repo, which reads downstream as
+ * "this repo has no FE/BE seam" rather than "the detector could not see it".
+ * The container test is what keeps this from over-reaching: an ordinary source
+ * folder inside a package (`client/api/`) is not a sibling package, and a
+ * manifest-less `lib/api/` is not one either.
+ */
+function detectFeBeDirs(ctx) {
+  const depth1Dirs = new Set();
+  const depth2Dirs = new Set();
+  for (const rel of ctx.files) {
+    const first = rel.indexOf("/");
+    if (first === -1) continue;
+    depth1Dirs.add(rel.slice(0, first));
+    const second = rel.indexOf("/", first + 1);
+    if (second !== -1) depth2Dirs.add(rel.slice(0, second));
+  }
+
+  const hasManifest = (dir) =>
+    readFileIfSmall(ctx.repoPath, `${dir}/package.json`) !== null;
+
+  const candidates = [...depth1Dirs];
+  for (const dir of depth2Dirs) {
+    const parent = dir.slice(0, dir.indexOf("/"));
+    if (!hasManifest(parent) && hasManifest(dir)) candidates.push(dir);
+  }
+
+  const feDirs = [];
+  const beDirs = [];
+  for (const dir of candidates) {
+    const pkgContent = readFileIfSmall(ctx.repoPath, `${dir}/package.json`) || "";
+    // Match the dir's own name, not its path, so `apps/web` tests as `web`.
+    const name = dir.slice(dir.lastIndexOf("/") + 1);
+    if (FE_DIR_NAME_RE.test(name) || FE_DEP_RE.test(pkgContent)) feDirs.push(dir);
+    if (BE_DIR_NAME_RE.test(name) || BE_DEP_RE.test(pkgContent)) beDirs.push(dir);
+  }
+  feDirs.sort();
+  beDirs.sort();
+
+  return { feDirs, beDirs };
+}
+
+/**
+ * FE/BE root dirs, shared-type files, and cross-boundary relative imports.
+ * See DESIGN.md's "boundary" bullet for the heuristics in prose.
+ */
+function buildBoundary(ctx) {
+  const fileSet = new Set(ctx.files);
+  const { feDirs, beDirs } = detectFeBeDirs(ctx);
+  const feBeDirs = new Set([...feDirs, ...beDirs]);
+
+  const sharedTypeFiles = new Set();
+  for (const rel of ctx.files) {
+    const idx = rel.indexOf("/");
+    const root = idx === -1 ? null : rel.slice(0, idx);
+
+    if (root !== null && SHARED_DIR_NAME_RE.test(root)) {
+      const content = readFileIfSmall(ctx.repoPath, rel);
+      if (content !== null && EXPORT_TYPE_RE.test(content)) {
+        sharedTypeFiles.add(rel);
+      }
+    }
+    // feBeDirs can hold nested paths ("apps/web"), so compare by path prefix
+    // rather than by depth-1 root, or a package's own .d.ts reads as shared.
+    const underFeBe = [...feBeDirs].some((d) => rel.startsWith(`${d}/`));
+    if (rel.endsWith(".d.ts") && !underFeBe) {
+      sharedTypeFiles.add(rel);
+    }
+  }
+
+  const crossImports = [];
+  for (const rel of ctx.files) {
+    if (!IMPORT_RESOLUTION_EXTS.includes(path.posix.extname(rel))) continue;
+    const content = readFileIfSmall(ctx.repoPath, rel);
+    if (content === null) continue;
+
+    const fromRoot = rootOf(rel);
+    for (const specifier of extractRelativeSpecifiers(content)) {
+      const resolved = resolveRelativeImport(rel, specifier, fileSet);
+      if (resolved && rootOf(resolved) !== fromRoot) {
+        crossImports.push({ from: rel, to: resolved });
+      }
+    }
+  }
+  crossImports.sort((a, b) =>
+    a.from === b.from ? a.to.localeCompare(b.to) : a.from.localeCompare(b.from),
+  );
+
+  return {
+    feDirs,
+    beDirs,
+    sharedTypeFiles: [...sharedTypeFiles].sort(),
+    crossImports: crossImports.slice(0, CROSS_IMPORT_CAP),
+    crossImportCount: crossImports.length,
+  };
+}
+
+/**
+ * DB-flavored dependencies, schema/migration paths, `.sql` files, and
+ * per-file query-shape hit counts. See DESIGN.md's "db" bullet.
+ */
+function buildDb(ctx) {
+  const deps = new Set();
+  for (const rel of ctx.files) {
+    const base = rel.slice(rel.lastIndexOf("/") + 1);
+    if (!DB_MANIFEST_BASENAME_RE.test(base)) continue;
+    const content = readFileIfSmall(ctx.repoPath, rel);
+    if (content === null) continue;
+    for (const token of DB_DEP_TOKENS) {
+      if (containsToken(content, token)) deps.add(token);
+    }
+  }
+
+  const schemaPaths = new Set();
+  const sqlFiles = [];
+  for (const rel of ctx.files) {
+    const base = rel.slice(rel.lastIndexOf("/") + 1);
+    if (SCHEMA_FILE_BASENAME_RE.test(base)) schemaPaths.add(rel);
+    if (rel.endsWith(".sql")) sqlFiles.push(rel);
+
+    const segments = rel.split("/");
+    const migrationsIdx = segments.indexOf("migrations");
+    if (migrationsIdx !== -1) {
+      schemaPaths.add(segments.slice(0, migrationsIdx + 1).join("/"));
+    }
+  }
+
+  const queryHits = [];
+  for (const rel of ctx.files) {
+    if (isTestFile(rel)) continue;
+    const ext = path.posix.extname(rel).slice(1).toLowerCase();
+    if (!CODE_EXTENSIONS.has(ext)) continue;
+    const content = readFileIfSmall(ctx.repoPath, rel);
+    if (content === null) continue;
+
+    let count = 0;
+    for (const pattern of QUERY_HIT_PATTERNS) {
+      pattern.lastIndex = 0;
+      const matches = content.match(pattern);
+      if (matches) count += matches.length;
+    }
+    if (count > 0) queryHits.push({ path: rel, count });
+  }
+  queryHits.sort((a, b) => a.path.localeCompare(b.path));
+
+  return {
+    deps: [...deps].sort(),
+    schemaPaths: [...schemaPaths].sort(),
+    sqlFiles: sqlFiles.sort(),
+    queryHits,
+    dataFiles: findDataFiles(ctx.repoPath),
+  };
+}
+
+/**
+ * SQLite-style data files anywhere under the repo, gitignored ones included,
+ * largest first: `{path, bytes, walBytes}`. Gives the db and runtime auditors
+ * the data volume to judge query cost at, instead of fixture size.
+ */
+function findDataFiles(repoPath) {
+  const found = [];
+  function walk(dir, depth) {
+    if (depth > DATA_FILE_MAX_DEPTH) return;
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
+      const abs = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!DIR_SKIP.has(entry.name) && !DATA_DIR_SKIP.has(entry.name)) walk(abs, depth + 1);
+      } else if (entry.isFile() && DATA_FILE_RE.test(entry.name)) {
+        let walBytes = 0;
+        try {
+          walBytes = fs.statSync(`${abs}-wal`).size;
+        } catch {
+          // No sidecar: WAL off, or checkpointed and removed.
+        }
+        found.push({ path: toPosix(path.relative(repoPath, abs)), bytes: fs.statSync(abs).size, walBytes });
+      }
+    }
+  }
+  walk(repoPath, 0);
+  found.sort((a, b) => b.bytes - a.bytes || a.path.localeCompare(b.path));
+  return found.slice(0, DATA_FILE_CAP);
+}
+
+/**
+ * Test vs source file counts, detected test runners, and the depth-1 dirs
+ * that do/don't have test coverage. See DESIGN.md's "tests" bullet.
+ */
+function buildTests(ctx) {
+  const testFileCount = ctx.files.filter(isTestFile).length;
+  const sourceFileCount = ctx.files.filter(isSourceFile).length;
+
+  const runners = new Set();
+  for (const rel of ctx.files) {
+    const base = rel.slice(rel.lastIndexOf("/") + 1);
+
+    for (const { name, re } of RUNNER_CONFIG_PATTERNS) {
+      if (re.test(base)) runners.add(name);
+    }
+
+    if (base === "package.json") {
+      const content = readFileIfSmall(ctx.repoPath, rel) || "";
+      for (const name of RUNNER_DEP_NAMES) {
+        if (containsToken(content, name)) runners.add(name);
+      }
+    }
+
+    if (base === "pytest.ini" || base === "conftest.py") runners.add("pytest");
+  }
+  const hasGoMod = ctx.files.some((rel) => rel.slice(rel.lastIndexOf("/") + 1) === "go.mod");
+  const hasGoTest = ctx.files.some((rel) => rel.endsWith("_test.go"));
+  if (hasGoMod && hasGoTest) runners.add("go");
+
+  // Directories using the test/tests/__tests__ naming convention (the
+  // dir-segment half of isTestFile) — distinct from zeroTestDirs below,
+  // which is about coverage, not naming convention. A repo that co-locates
+  // *.test.* files next to their source (like this fixture) legitimately
+  // has no entries here.
+  const testDirs = new Set();
+  for (const rel of ctx.files) {
+    const segments = rel.split("/");
+    for (let i = 0; i < segments.length - 1; i++) {
+      if (TEST_DIR_SEGMENTS.has(segments[i])) {
+        testDirs.add(segments.slice(0, i + 1).join("/"));
+      }
+    }
+  }
+
+  const depth1Dirs = new Set();
+  for (const rel of ctx.files) {
+    const idx = rel.indexOf("/");
+    if (idx !== -1) depth1Dirs.add(rel.slice(0, idx));
+  }
+
+  const zeroTestDirs = [];
+  for (const dir of depth1Dirs) {
+    const prefix = `${dir}/`;
+    const filesUnder = ctx.files.filter((rel) => rel.startsWith(prefix));
+    const hasSource = filesUnder.some(isSourceFile);
+    const hasTest = filesUnder.some(isTestFile);
+    if (hasSource && !hasTest) zeroTestDirs.push(dir);
+  }
+  zeroTestDirs.sort();
+
+  return {
+    testFileCount,
+    sourceFileCount,
+    runners: [...runners].sort(),
+    testDirs: [...testDirs].sort(),
+    zeroTestDirs,
+  };
+}
+
+/** True when `relPath` is a doc the docs section should scan: `README*` at
+ * any depth, or any markdown file under a `docs/` dir — markdown only in
+ * both cases, since link extraction is a markdown-syntax regex. */
+function isDocFile(relPath) {
+  if (!MARKDOWN_EXT_RE.test(relPath)) return false;
+  const segments = relPath.split("/");
+  const base = segments[segments.length - 1];
+  if (README_BASENAME_RE.test(base)) return true;
+  return segments.slice(0, -1).includes("docs");
+}
+
+/** Extracts relative link targets out of a doc's markdown `content`: strips
+ * `#anchor`, skips `http(s)` links and anchor-only (`#foo`) links. */
+function extractDocLinkTargets(content) {
+  const targets = [];
+  MD_LINK_RE.lastIndex = 0;
+  let match;
+  while ((match = MD_LINK_RE.exec(content)) !== null) {
+    const raw = match[1].trim();
+    if (raw.startsWith("http")) continue;
+    const stripped = raw.split("#")[0];
+    if (stripped.length === 0) continue;
+    targets.push(stripped);
+  }
+  return targets;
+}
+
+/** One `docs.docs[]` entry: link count, dead links (target doesn't exist),
+ * and links whose target's mtime is newer than `relPath`'s own mtime (a
+ * staleness hint — the doc may not reflect what it links to any more). */
+function analyzeDoc(ctx, relPath) {
+  const content = readFileIfSmall(ctx.repoPath, relPath) || "";
+  const docDir = path.posix.dirname(relPath);
+  const docAbs = path.join(ctx.repoPath, ...relPath.split("/"));
+
+  let docMtimeMs = null;
+  try {
+    docMtimeMs = fs.statSync(docAbs).mtimeMs;
+  } catch {
+    docMtimeMs = null;
+  }
+
+  const targets = extractDocLinkTargets(content);
+  const deadLinks = [];
+  const staleAgainst = [];
+
+  for (const target of targets) {
+    const resolvedRel = path.posix.normalize(path.posix.join(docDir, target));
+    const resolvedAbs = path.join(ctx.repoPath, ...resolvedRel.split("/"));
+
+    let stat;
+    try {
+      stat = fs.statSync(resolvedAbs);
+    } catch {
+      stat = null;
+    }
+
+    if (stat === null) {
+      deadLinks.push(resolvedRel);
+      continue;
+    }
+    if (docMtimeMs !== null && stat.mtimeMs > docMtimeMs) {
+      staleAgainst.push(resolvedRel);
+    }
+  }
+
+  return { path: relPath, links: targets.length, deadLinks, staleAgainst };
+}
+
+/**
+ * README/docs inventory with per-doc link/dead-link/staleness info. See
+ * DESIGN.md's "docs" bullet.
+ */
+function buildDocs(ctx) {
+  const docs = ctx.files
+    .filter(isDocFile)
+    .sort()
+    .map((rel) => analyzeDoc(ctx, rel));
+
+  return { docs };
+}
+
+/** True when any Global-Constraints lockfile basename exists at repo root.
+ * Lockfiles are excluded from the walk (LOCKFILE_NAMES), so this checks the
+ * filesystem directly instead of ctx.files. */
+function hasLockfileAtRoot(repoPath) {
+  for (const name of LOCKFILE_NAMES) {
+    if (fs.existsSync(path.join(repoPath, name))) return true;
+  }
+  return false;
+}
+
+/** Days since the mtime of the first manifest found at repo root, checked in
+ * MANIFEST_AGE_BASENAMES order (package.json first); null when none exist. */
+function computeManifestAgeDays(repoPath) {
+  for (const name of MANIFEST_AGE_BASENAMES) {
+    try {
+      const stat = fs.statSync(path.join(repoPath, name));
+      const ageMs = Date.now() - stat.mtimeMs;
+      return Math.floor(ageMs / (1000 * 60 * 60 * 24));
+    } catch {
+      // Not present (or unreadable): try the next manifest basename.
+    }
+  }
+  return null;
+}
+
+/** Fixed-needle literal substring counts, one file list per needle, only
+ * files with count > 0 listed. Scans every non-test source file (reuses
+ * isSourceFile, which already excludes test files and *.config.* files). */
+function buildGrepHits(ctx) {
+  const hits = {};
+  for (const needle of GREP_NEEDLES) hits[needle] = [];
+
+  for (const rel of ctx.files) {
+    if (!isSourceFile(rel)) continue;
+    const content = readFileIfSmall(ctx.repoPath, rel);
+    if (content === null) continue;
+
+    for (const needle of GREP_NEEDLES) {
+      const count = countLiteralOccurrences(content, needle);
+      if (count > 0) hits[needle].push({ path: rel, count });
+    }
+  }
+
+  for (const needle of GREP_NEEDLES) {
+    hits[needle].sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  return hits;
+}
+
+/**
+ * Committed-secret and dependency-hygiene signals: .env-like files, lockfile
+ * presence, manifest age, and fixed-needle grep hits. See DESIGN.md's
+ * "security" bullet.
+ */
+function buildSecurity(ctx) {
+  const envFiles = [];
+  for (const rel of ctx.files) {
+    const base = rel.slice(rel.lastIndexOf("/") + 1);
+    if (!ENV_FILE_BASENAME_RE.test(base)) continue;
+    if (ENV_FILE_EXCEPTIONS.has(base)) continue;
+    envFiles.push(rel);
+  }
+  envFiles.sort();
+
+  return {
+    envFiles,
+    lockfile: hasLockfileAtRoot(ctx.repoPath),
+    manifestAgeDays: computeManifestAgeDays(ctx.repoPath),
+    grepHits: buildGrepHits(ctx),
+  };
+}
+
+/** True when normalized repo-relative path `rel` stays inside the repo root
+ * — i.e. isn't exactly ".." and doesn't start with "../". `path.posix
+ * .normalize` fully resolves every ".." it can, so any leading ".." left
+ * over after normalizing is a genuine escape past the root, and always
+ * appears at the very start of the string (either the whole string, or
+ * "../..."). Manifest main/module/bin values are attacker-controlled
+ * content — a package.json in an audited repo is not trusted input — so
+ * this is the containment guard for that source specifically; the
+ * file-name-scan source never needs it, since everything it returns is
+ * already drawn from `ctx.files`. */
+function isContainedRelPath(rel) {
+  return rel !== ".." && !rel.startsWith("../");
+}
+
+/** main/module/bin values from every package.json in the repo, resolved
+ * relative to that manifest's own directory and filtered to ones that stay
+ * inside the repo root. `bin` may be a string or an object mapping command
+ * names to paths — both shapes are handled. Returns resolved paths, not yet
+ * filtered by existence. */
+function manifestEntryPointCandidates(ctx) {
+  const candidates = [];
+
+  for (const rel of ctx.files) {
+    const base = rel.slice(rel.lastIndexOf("/") + 1);
+    if (base !== "package.json") continue;
+
+    const content = readFileIfSmall(ctx.repoPath, rel);
+    if (content === null) continue;
+
+    let manifest;
+    try {
+      manifest = JSON.parse(content);
+    } catch {
+      continue;
+    }
+    if (manifest === null || typeof manifest !== "object") continue;
+
+    const manifestDir = path.posix.dirname(rel);
+    for (const field of MANIFEST_ENTRY_FIELDS) {
+      const value = manifest[field];
+      const rawValues =
+        typeof value === "string"
+          ? [value]
+          : value && typeof value === "object"
+            ? Object.values(value).filter((v) => typeof v === "string")
+            : [];
+      for (const raw of rawValues) {
+        if (raw.length === 0) continue; // "main": "" resolves to a bare dir; not a candidate.
+        const resolved = path.posix.normalize(path.posix.join(manifestDir, raw));
+        if (!isContainedRelPath(resolved)) continue;
+        candidates.push(resolved);
+      }
+    }
+  }
+
+  return candidates;
+}
+
+/** Files named "index.*", "main.*", or "app.*" at depth <= ENTRY_POINT_MAX_DEPTH
+ * under any of `roots` (repo-relative dir names — boundary's feDirs/beDirs). */
+function scanEntryPointFiles(ctx, roots) {
+  const found = [];
+  for (const root of roots) {
+    const prefix = `${root}/`;
+    for (const rel of ctx.files) {
+      if (!rel.startsWith(prefix)) continue;
+      const segments = rel.slice(prefix.length).split("/");
+      if (segments.length > ENTRY_POINT_MAX_DEPTH) continue;
+      if (ENTRY_POINT_BASENAME_RE.test(segments[segments.length - 1])) found.push(rel);
+    }
+  }
+  return found;
+}
+
+/** Manifest main/module/bin values that exist on disk, unioned with
+ * conventionally-named entry files under the FE/BE roots, deduped. */
+function buildEntryPoints(ctx) {
+  const fromManifests = manifestEntryPointCandidates(ctx).filter((rel) =>
+    fs.existsSync(path.join(ctx.repoPath, ...rel.split("/"))),
+  );
+
+  const { feDirs, beDirs } = detectFeBeDirs(ctx);
+  const fromFileNames = scanEntryPointFiles(ctx, [...feDirs, ...beDirs]);
+
+  return [...new Set([...fromManifests, ...fromFileNames])].sort();
+}
+
+/** Direct children of audits/ matching *.md, sorted descending by name. */
+function buildPriorAudits(ctx) {
+  const audits = ctx.files.filter((rel) => {
+    const idx = rel.indexOf("/");
+    if (idx === -1 || rel.slice(0, idx) !== AUDITS_DIR) return false;
+    const rest = rel.slice(idx + 1);
+    return rest.endsWith(".md") && !rest.includes("/");
+  });
+  audits.sort((a, b) => b.localeCompare(a));
+  return audits;
+}
+
+/** Pulls the YAML list values under a top-level `packages:` key out of
+ * pnpm-workspace.yaml's raw text — a line-based subset parse, not a real
+ * YAML parser (same zero-dep tradeoff as every other heuristic in this
+ * file). Stops at the first line that's neither a `- item` list entry nor
+ * blank. */
+function parsePnpmWorkspacePackages(content) {
+  const packages = [];
+  let inPackages = false;
+
+  for (const line of content.split(/\r?\n/)) {
+    if (!inPackages) {
+      if (/^packages:\s*(#.*)?$/.test(line)) inPackages = true;
+      continue;
+    }
+    const item = line.match(/^\s*-\s*(.+?)\s*$/);
+    if (item) {
+      packages.push(item[1].trim().replace(/^["']|["']$/g, ""));
+      continue;
+    }
+    if (line.trim().length === 0) continue;
+    break;
+  }
+
+  return packages;
+}
+
+/** Monorepo/workspace marker detection, checked in this order: pnpm ->
+ * lerna -> cargo -> go. Only the pnpm branch has a documented package-list
+ * extraction; the brief gives no extraction heuristic for the other three,
+ * so they report packages as []. */
+function buildWorkspaces(ctx) {
+  const pnpmContent = readFileIfSmall(ctx.repoPath, "pnpm-workspace.yaml");
+  if (pnpmContent !== null) {
+    return { type: "pnpm", packages: parsePnpmWorkspacePackages(pnpmContent) };
+  }
+
+  if (fs.existsSync(path.join(ctx.repoPath, "lerna.json"))) {
+    return { type: "lerna", packages: [] };
+  }
+
+  const cargoContent = readFileIfSmall(ctx.repoPath, "Cargo.toml");
+  if (cargoContent !== null && /\[workspace\]/.test(cargoContent)) {
+    return { type: "cargo", packages: [] };
+  }
+
+  if (fs.existsSync(path.join(ctx.repoPath, "go.work"))) {
+    return { type: "go", packages: [] };
+  }
+
+  return { type: null, packages: [] };
+}
+
+/** git log --name-only tally over the last 500 commits, top 20 by commit
+ * count (ties broken by path). Empty when the repo isn't a git work tree.
+ * Uses execFileSync with an argv array — never a shell string — since
+ * repoPath ultimately comes from user input (CLI arg / caller).
+ *
+ * Two git quirks `listFilesGit` above doesn't have to deal with (it reads
+ * tree state, not history) show up here and both need explicit opt-outs:
+ *   - `-c core.quotePath=false` — without it, any path with a non-ASCII
+ *     byte, a `"`, a `\`, or a control char comes back C-quoted (e.g.
+ *     `"docs/caf\303\251.md"`), which breaks the repo-relative-POSIX
+ *     contract and no longer matches that file's path anywhere else in the
+ *     census. `listFilesGit` sidesteps this with `-z` (NUL-delimited, raw
+ *     bytes); `git log` has no `-z` for `--name-only`, so the config
+ *     override is the equivalent fix.
+ *   - `--relative` — `-C <dir>` alone scopes `ls-files`/`status`-style
+ *     commands to that subtree for free, but `git log`'s file list is
+ *     always repo-root-relative regardless of `-C`. Without `--relative`,
+ *     auditing a subdirectory of a larger repo yields unresolvable
+ *     `sub/dir/...`-prefixed paths plus churn entries for sibling
+ *     directories outside the audited scope; `--relative` (bare, no `=path`)
+ *     both re-bases the output to `-C`'s directory and restricts the log
+ *     walk to that subtree, matching `ls-files -C <dir>` exactly. */
+function computeChurnTop(ctx) {
+  if (!ctx.git) return [];
+
+  let out;
+  try {
+    out = execFileSync(
+      "git",
+      [
+        "-C",
+        ctx.repoPath,
+        "-c",
+        "core.quotePath=false",
+        "log",
+        "--name-only",
+        "--relative",
+        "--pretty=format:",
+        "-n",
+        "500",
+      ],
+      {
+        encoding: "utf8",
+        maxBuffer: 64 * 1024 * 1024,
+        stdio: ["ignore", "pipe", "ignore"],
+      },
+    );
+  } catch {
+    // A git work tree with zero commits (or any other transient git
+    // failure) fails open to no churn data, same as the non-git case.
+    return [];
+  }
+
+  // No .trim(): the blank lines this loop skips are the real per-commit
+  // separators (`--pretty=format:` with nothing before the file list), and
+  // are genuinely empty (length 0) — a filename that legally starts or ends
+  // with a space is not empty and must survive untouched, so length is the
+  // only correct test.
+  const counts = new Map();
+  for (const line of out.split("\n")) {
+    if (line.length === 0) continue;
+    counts.set(line, (counts.get(line) || 0) + 1);
+  }
+
+  return [...counts.entries()]
+    .map(([filePath, commits]) => ({ path: filePath, commits }))
+    .sort((a, b) => b.commits - a.commits || a.path.localeCompare(b.path))
+    .slice(0, 20);
+}
+
+/**
+ * Churn top-20, entry-point candidates, prior audit reports, and
+ * workspace/monorepo markers. See DESIGN.md's "meta" bullet.
+ */
+function buildMeta(ctx) {
+  return {
+    churnTop: computeChurnTop(ctx),
+    entryPoints: buildEntryPoints(ctx),
+    priorAudits: buildPriorAudits(ctx),
+    workspaces: buildWorkspaces(ctx),
+  };
+}
+
+// --- deadCode ---------------------------------------------------------------
+//
+// Runs knip (unused files / exports / dependencies) and jscpd (copy-paste) when they are ALREADY installed — never npx or any fetch-and-run —
+// and returns capped candidate lists for the architecture auditor. Each tool's own failure lands in its status object, never a throw, so one
+// tool breaking never hides the other. See the dead-code census design spec (docs/superpowers/specs/2026-11-27-audit-dead-code-census-design.md).
+
+const DEAD_CODE_TOOLS = { knip: "AUDIT_KNIP_BIN", jscpd: "AUDIT_JSCPD_BIN" };
+const TOOL_TIMEOUT_MS = 120_000; // per tool; AUDIT_TOOL_TIMEOUT_MS overrides it (tests only)
+const TOOL_VERSION_TIMEOUT_MS = 10_000;
+const TOOL_MAX_BUFFER = 64 * 1024 * 1024; // knip's JSON on a ~3k-file repo runs to several MB
+const TOOL_MESSAGE_MAX = 300;
+const DEAD_CODE_CAPS = { unusedFiles: 50, unusedExports: 50, unlistedDeps: 20, dupes: 30 };
+
+/** A tool printed output whose shape the parser does not recognise — reported as `unrecognised <tool> <version> output`. */
+class ToolShapeError extends Error {}
+
+function toolTimeoutMs() {
+  const fromEnv = Number(process.env.AUDIT_TOOL_TIMEOUT_MS);
+  return Number.isFinite(fromEnv) && fromEnv > 0 ? fromEnv : TOOL_TIMEOUT_MS;
+}
+
+/** `<bin> --version`, trimmed; null when it fails, hangs or prints nothing. */
+function toolVersion(bin) {
+  try {
+    const out = execFileSync(bin, ["--version"], {
+      encoding: "utf8",
+      timeout: TOOL_VERSION_TIMEOUT_MS,
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    return out || null;
+  } catch {
+    return null;
+  }
+}
+
+function lastChars(text, max) {
+  const trimmed = String(text).trim();
+  return trimmed.length > max ? trimmed.slice(trimmed.length - max) : trimmed;
+}
+
+/**
+ * Runs one tool and turns the outcome into its status object. `parse(stdout)` returns the fields to merge into deadCode, or throws
+ * (ToolShapeError for an unknown shape). Never throws itself.
+ * @returns {{status: object, fields: object}}
+ */
+function runDeadCodeTool(name, bin, source, args, cwd, parse) {
+  const version = toolVersion(bin);
+  const started = Date.now();
+  const secs = () => Math.round((Date.now() - started) / 100) / 10;
+  let stdout;
+  try {
+    stdout = execFileSync(bin, args, {
+      cwd,
+      encoding: "utf8",
+      timeout: toolTimeoutMs(),
+      maxBuffer: TOOL_MAX_BUFFER,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  } catch (err) {
+    if (err && err.code === "ETIMEDOUT") {
+      return { status: { status: "timed-out", secs: secs() }, fields: {} };
+    }
+    const stderr = err && err.stderr ? String(err.stderr).trim() : "";
+    const message = stderr || (err && err.message) || String(err);
+    return { status: { status: "failed", message: lastChars(message, TOOL_MESSAGE_MAX) }, fields: {} };
+  }
+  try {
+    const fields = parse(stdout, version);
+    return { status: { status: "ran", source, version, secs: secs() }, fields };
+  } catch (err) {
+    const message = err instanceof ToolShapeError
+      ? `unrecognised ${name} ${version ?? "unknown"} output`
+      : (err && err.message) || String(err);
+    return { status: { status: "failed", message: lastChars(message, TOOL_MESSAGE_MAX) }, fields: {} };
+  }
+}
+
+const byString = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** Rewrites a path printed relative to the workspace root to one relative to the censused dir; null when it lies outside it. */
+function rebasePath(file, prefix) {
+  if (prefix === null) return file;
+  return file.startsWith(`${prefix}/`) ? file.slice(prefix.length + 1) : null;
+}
+
+/**
+ * Maps knip 5.x JSON (`{files, issues: [{file, dependencies, devDependencies, unlisted, exports, types, …}]}`) onto the deadCode fields.
+ * `prefix` = censused dir relative to knip's cwd (posix), or null when they are the same dir.
+ */
+function parseKnip(stdout, prefix) {
+  const json = JSON.parse(stdout);
+  const isNamed = (item) => item && typeof item.name === "string";
+  const isLined = (item) => isNamed(item) && typeof item.line === "number";
+  const LISTS = ["dependencies", "devDependencies", "unlisted", "exports", "types"];
+  if (!json || !Array.isArray(json.files) || !json.files.every((f) => typeof f === "string") || !Array.isArray(json.issues)) {
+    throw new ToolShapeError();
+  }
+  // knip omits the key of every category the repo's own knip config turns off (`rules: {types: "off"}`, `exclude: [...]`): absent = empty.
+  const list = (issue, key) => issue[key] ?? [];
+  for (const issue of json.issues) {
+    if (!issue || typeof issue.file !== "string" || !LISTS.every((key) => Array.isArray(list(issue, key)))) throw new ToolShapeError();
+    if (![...list(issue, "dependencies"), ...list(issue, "devDependencies"), ...list(issue, "unlisted")].every(isNamed)) throw new ToolShapeError();
+    if (![...list(issue, "exports"), ...list(issue, "types")].every(isLined)) throw new ToolShapeError();
+  }
+
+  const unusedFiles = json.files.map((f) => rebasePath(f, prefix)).filter((f) => f !== null).sort(byString);
+  const unusedExports = [];
+  const unusedDeps = [];
+  const unlistedDeps = [];
+  for (const issue of json.issues) {
+    const file = rebasePath(issue.file, prefix);
+    if (file === null) continue;
+    for (const item of [...list(issue, "exports"), ...list(issue, "types")]) unusedExports.push({ path: file, name: item.name, line: item.line });
+    for (const item of list(issue, "dependencies")) unusedDeps.push({ name: item.name, manifest: file, dev: false });
+    for (const item of list(issue, "devDependencies")) unusedDeps.push({ name: item.name, manifest: file, dev: true });
+    for (const item of list(issue, "unlisted")) unlistedDeps.push({ name: item.name, path: file });
+  }
+  unusedExports.sort((a, b) => byString(a.path, b.path) || a.line - b.line || byString(a.name, b.name));
+  unusedDeps.sort((a, b) => byString(a.manifest, b.manifest) || byString(a.name, b.name));
+  unlistedDeps.sort((a, b) => byString(a.name, b.name) || byString(a.path, b.path));
+
+  return {
+    unusedFiles: unusedFiles.slice(0, DEAD_CODE_CAPS.unusedFiles),
+    unusedFileCount: unusedFiles.length,
+    unusedExports: unusedExports.slice(0, DEAD_CODE_CAPS.unusedExports),
+    unusedExportCount: unusedExports.length,
+    unusedDeps,
+    unlistedDeps: unlistedDeps.slice(0, DEAD_CODE_CAPS.unlistedDeps),
+    unlistedDepCount: unlistedDeps.length,
+  };
+}
+
+/**
+ * Runs knip with cwd = the workspace root, narrowed to the censused package with --workspace when it sits below that root.
+ * @param {{root: string, flag: string | null}} workspace
+ */
+function runKnip(bin, source, ctx, workspace) {
+  const args = ["--reporter", "json", "--no-progress", "--no-exit-code"];
+  if (workspace.flag !== null) args.push("--workspace", workspace.flag);
+  return runDeadCodeTool("knip", bin, source, args, workspace.root, (stdout) => parseKnip(stdout, workspace.flag));
+}
+
+const JS_TS_EXTENSIONS = new Set([".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts"]);
+const JSCPD_TEST_GLOBS = ["**/*.test.*", "**/*.spec.*", "**/test/**", "**/tests/**", "**/__tests__/**"];
+
+/** Maps jscpd 4.x JSON (`{statistics: {total: {percentage}}, duplicates: [{lines, firstFile, secondFile}]}`) onto the deadCode fields. */
+function parseJscpd(json) {
+  const isSpan = (file) => file && typeof file.name === "string" && typeof file.start === "number" && typeof file.end === "number";
+  if (!json || !json.statistics || !json.statistics.total || typeof json.statistics.total.percentage !== "number" || !Array.isArray(json.duplicates)) {
+    throw new ToolShapeError();
+  }
+  if (!json.duplicates.every((d) => d && typeof d.lines === "number" && isSpan(d.firstFile) && isSpan(d.secondFile))) throw new ToolShapeError();
+
+  const span = (file) => ({ path: file.name.replace(/^\.\//, ""), start: file.start, end: file.end });
+  const dupes = json.duplicates
+    .map((d) => ({ lines: d.lines, a: span(d.firstFile), b: span(d.secondFile) }))
+    .sort((x, y) => y.lines - x.lines || byString(x.a.path, y.a.path));
+  return {
+    dupes: dupes.slice(0, DEAD_CODE_CAPS.dupes),
+    dupeCount: json.duplicates.length,
+    dupePercent: Math.round(json.statistics.total.percentage * 10) / 10,
+  };
+}
+
+/** Runs jscpd on the censused dir into a private temp dir, removed on every path. */
+function runJscpd(bin, source, ctx) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "audit-jscpd-"));
+  try {
+    const ignore = [...[...DIR_SKIP].map((dir) => `**/${dir}/**`), ...JSCPD_TEST_GLOBS].join(",");
+    const args = [
+      ".", "--reporters", "json", "--output", tmp, "--silent", "--gitignore", "--format", "javascript,jsx,typescript,tsx",
+      "--max-lines", "100000", "--max-size", "1mb", "--ignore", ignore,
+    ];
+    return runDeadCodeTool("jscpd", bin, source, args, ctx.repoPath, () => {
+      const report = path.join(tmp, "jscpd-report.json");
+      if (!fs.existsSync(report)) {
+        // jscpd writes no report when it finds nothing to scan — fine for a repo with no non-test JS/TS, a failure otherwise.
+        const hasJsTs = ctx.files.some((rel) => JS_TS_EXTENSIONS.has(path.extname(rel)) && !isTestFile(rel));
+        if (hasJsTs) throw new Error("jscpd wrote no report");
+        return { dupes: [], dupeCount: 0, dupePercent: 0 };
+      }
+      return parseJscpd(JSON.parse(fs.readFileSync(report, "utf8")));
+    });
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+function realpathOr(dir) {
+  try {
+    return fs.realpathSync(dir);
+  } catch {
+    return path.resolve(dir);
+  }
+}
+
+function hasWorkspacesManifest(dir) {
+  if (fs.existsSync(path.join(dir, "pnpm-workspace.yaml"))) return true;
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+    return manifest !== null && typeof manifest === "object" && manifest.workspaces !== undefined;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The monorepo root knip must run from: the nearest dir from the censused dir up to the git top level (both inclusive) holding
+ * pnpm-workspace.yaml or a package.json with `workspaces`. Without git, or with no such dir, the censused dir itself. Always a real path.
+ */
+function findWorkspaceRoot(ctx) {
+  const start = realpathOr(ctx.repoPath);
+  if (!ctx.git) return start;
+  let top;
+  try {
+    top = realpathOr(execFileSync("git", ["-C", ctx.repoPath, "rev-parse", "--show-toplevel"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim());
+  } catch {
+    return start;
+  }
+  if (start !== top && !start.startsWith(`${top}${path.sep}`)) return start;
+  for (let dir = start; ; dir = path.dirname(dir)) {
+    if (hasWorkspacesManifest(dir)) return dir;
+    if (dir === top || path.dirname(dir) === dir) return start;
+  }
+}
+
+function isExecutable(file) {
+  try {
+    fs.accessSync(file, fs.constants.X_OK);
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Finds an installed `name` binary. The env seam (AUDIT_KNIP_BIN / AUDIT_JSCPD_BIN), when set, wins outright: a path → that binary, "" → not
+ * installed. Then `node_modules/.bin/<name>` from the censused dir up to the workspace root (source "repo"), then each PATH entry (source
+ * "path"); only an executable file counts. Returns null when nothing is found.
+ * @returns {{bin: string, source: "repo"|"path"|"env"} | null}
+ */
+function findTool(name, ctx, workspaceRoot) {
+  const seam = process.env[DEAD_CODE_TOOLS[name]];
+  if (seam !== undefined) return seam === "" ? null : { bin: seam, source: "env" };
+  for (let dir = realpathOr(ctx.repoPath); ; dir = path.dirname(dir)) {
+    const candidate = path.join(dir, "node_modules", ".bin", name);
+    if (isExecutable(candidate)) return { bin: candidate, source: "repo" };
+    if (dir === workspaceRoot || path.dirname(dir) === dir) break;
+  }
+  for (const entry of (process.env.PATH ?? "").split(path.delimiter)) {
+    if (!entry) continue;
+    const candidate = path.join(entry, name);
+    if (isExecutable(candidate)) return { bin: candidate, source: "path" };
+  }
+  return null;
+}
+
+/** knip and jscpd as measured dead-code candidates. */
+function buildDeadCode(ctx) {
+  if (!fs.existsSync(path.join(ctx.repoPath, "package.json"))) {
+    return { applicable: false, reason: "no package.json at repo root" };
+  }
+  const result = { applicable: true, tools: {} };
+  const workspaceRoot = findWorkspaceRoot(ctx);
+  const censused = realpathOr(ctx.repoPath);
+  // Below the workspace root knip runs from that root, narrowed with --workspace; the flag doubles as the prefix its printed paths carry.
+  const flag = workspaceRoot === censused ? null : path.relative(workspaceRoot, censused).split(path.sep).join("/");
+  const runners = {
+    knip: (found) => runKnip(found.bin, found.source, ctx, { root: workspaceRoot, flag }),
+    jscpd: (found) => runJscpd(found.bin, found.source, ctx),
+  };
+  for (const name of Object.keys(DEAD_CODE_TOOLS)) {
+    const found = findTool(name, ctx, workspaceRoot);
+    if (!found) {
+      result.tools[name] = { status: "not-installed" };
+      continue;
+    }
+    const { status, fields } = runners[name](found);
+    result.tools[name] = status;
+    Object.assign(result, fields);
+  }
+  return result;
+}
+
+// Section registry. Every section receives the same shared `ctx`
+// ({ repoPath, files, git }) built once per run — the full eight-section
+// schema (see PLAN.md's output-schema contract).
+const SECTIONS = {
+  inventory: buildInventory,
+  boundary: buildBoundary,
+  db: buildDb,
+  tests: buildTests,
+  docs: buildDocs,
+  security: buildSecurity,
+  meta: buildMeta,
+  deadCode: buildDeadCode,
+};
+
+/**
+ * Runs the full census over `repoPath` and returns the census object.
+ * Throws only when `repoPath` does not exist — every other failure is
+ * caught per-section and recorded under the returned object's `errors`.
+ *
+ * @param {string} repoPath
+ * @returns {object} census
+ */
+export function runCensus(repoPath) {
+  const absRepoPath = path.resolve(repoPath);
+  if (!fs.existsSync(absRepoPath)) {
+    throw new Error(`repo path does not exist: ${absRepoPath}`);
+  }
+
+  const git = isGitWorkTree(absRepoPath);
+
+  const errors = {};
+  let files = [];
+  try {
+    files = git ? listFilesGit(absRepoPath) : listFilesWalk(absRepoPath);
+  } catch (err) {
+    // The walk itself is shared infrastructure, not a section — but it must
+    // still fail open so a single bad repo can't crash the whole census.
+    errors.walk = err && err.message ? err.message : String(err);
+  }
+
+  const ctx = { repoPath: absRepoPath, files, git };
+
+  const census = {
+    repo: absRepoPath,
+    generatedAt: new Date().toISOString(),
+    git,
+  };
+
+  for (const [name, run] of Object.entries(SECTIONS)) {
+    try {
+      census[name] = run(ctx);
+    } catch (err) {
+      errors[name] = err && err.message ? err.message : String(err);
+    }
+  }
+
+  if (Object.keys(errors).length > 0) {
+    census.errors = errors;
+  }
+
+  return census;
+}
+
+function main() {
+  const repoArg = process.argv[2] || ".";
+  try {
+    const census = runCensus(repoArg);
+    console.log(JSON.stringify(census, null, 2));
+  } catch (err) {
+    console.error(`census: ${err && err.message ? err.message : err}`);
+    process.exit(1);
+  }
+}
+
+// import.meta.url is the realpath, argv[1] is whatever was typed — through the ~/.claude/skills symlink the two differ and the census printed nothing.
+function resolvedArgv1() {
+  try { return fs.realpathSync(process.argv[1]); } catch { return path.resolve(process.argv[1]); }
+}
+const isMainModule = process.argv[1] !== undefined && resolvedArgv1() === fileURLToPath(import.meta.url);
+
+if (isMainModule) {
+  main();
+}

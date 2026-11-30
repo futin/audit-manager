@@ -1,0 +1,205 @@
+{
+  "statistics": {
+    "detectionDate": "2026-11-27T19:50:43.310Z",
+    "formats": {
+      "typescript": {
+        "sources": {
+          "src/e.ts": {
+            "lines": 42,
+            "tokens": 1507,
+            "sources": 1,
+            "clones": 1,
+            "duplicatedLines": 41,
+            "duplicatedTokens": 1502,
+            "percentage": 97.62,
+            "percentageTokens": 99.67,
+            "newDuplicatedLines": 0,
+            "newClones": 0
+          },
+          "src/d.ts": {
+            "lines": 42,
+            "tokens": 1507,
+            "sources": 1,
+            "clones": 1,
+            "duplicatedLines": 41,
+            "duplicatedTokens": 1502,
+            "percentage": 97.62,
+            "percentageTokens": 99.67,
+            "newDuplicatedLines": 0,
+            "newClones": 0
+          },
+          "src/c.ts": {
+            "lines": 22,
+            "tokens": 734,
+            "sources": 1,
+            "clones": 2,
+            "duplicatedLines": 42,
+            "duplicatedTokens": 1458,
+            "percentage": 190.91,
+            "percentageTokens": 198.64,
+            "newDuplicatedLines": 0,
+            "newClones": 0
+          },
+          "src/b.ts": {
+            "lines": 22,
+            "tokens": 734,
+            "sources": 1,
+            "clones": 1,
+            "duplicatedLines": 21,
+            "duplicatedTokens": 729,
+            "percentage": 95.45,
+            "percentageTokens": 99.32,
+            "newDuplicatedLines": 0,
+            "newClones": 0
+          },
+          "src/a.ts": {
+            "lines": 22,
+            "tokens": 734,
+            "sources": 1,
+            "clones": 1,
+            "duplicatedLines": 21,
+            "duplicatedTokens": 729,
+            "percentage": 95.45,
+            "percentageTokens": 99.32,
+            "newDuplicatedLines": 0,
+            "newClones": 0
+          }
+        },
+        "total": {
+          "lines": 150,
+          "tokens": 5216,
+          "sources": 5,
+          "clones": 3,
+          "duplicatedLines": 83,
+          "duplicatedTokens": 2960,
+          "percentage": 55.33,
+          "percentageTokens": 56.75,
+          "newDuplicatedLines": 0,
+          "newClones": 0
+        }
+      }
+    },
+    "total": {
+      "lines": 150,
+      "tokens": 5216,
+      "sources": 5,
+      "clones": 3,
+      "duplicatedLines": 83,
+      "duplicatedTokens": 2960,
+      "percentage": 12.345,
+      "percentageTokens": 56.75,
+      "newDuplicatedLines": 0,
+      "newClones": 0
+    }
+  },
+  "duplicates": [
+    {
+      "format": "typescript",
+      "lines": 30,
+      "fragment": "",
+      "tokens": 1502,
+      "firstFile": {
+        "name": "src/d.ts",
+        "start": 1,
+        "end": 42,
+        "startLoc": {
+          "line": 1,
+          "column": 22,
+          "position": 5
+        },
+        "endLoc": {
+          "line": 42,
+          "column": 2,
+          "position": 1507
+        }
+      },
+      "secondFile": {
+        "name": "src/e.ts",
+        "start": 1,
+        "end": 42,
+        "startLoc": {
+          "line": 1,
+          "column": 22,
+          "position": 5
+        },
+        "endLoc": {
+          "line": 42,
+          "column": 2,
+          "position": 1507
+        }
+      }
+    },
+    {
+      "format": "typescript",
+      "lines": 12,
+      "fragment": "",
+      "tokens": 729,
+      "firstFile": {
+        "name": "src/b.ts",
+        "start": 1,
+        "end": 22,
+        "startLoc": {
+          "line": 1,
+          "column": 22,
+          "position": 5
+        },
+        "endLoc": {
+          "line": 22,
+          "column": 2,
+          "position": 734
+        }
+      },
+      "secondFile": {
+        "name": "src/c.ts",
+        "start": 1,
+        "end": 22,
+        "startLoc": {
+          "line": 1,
+          "column": 22,
+          "position": 5
+        },
+        "endLoc": {
+          "line": 22,
+          "column": 2,
+          "position": 734
+        }
+      }
+    },
+    {
+      "format": "typescript",
+      "lines": 12,
+      "fragment": "",
+      "tokens": 729,
+      "firstFile": {
+        "name": "./src/a.ts",
+        "start": 1,
+        "end": 22,
+        "startLoc": {
+          "line": 1,
+          "column": 22,
+          "position": 5
+        },
+        "endLoc": {
+          "line": 22,
+          "column": 2,
+          "position": 734
+        }
+      },
+      "secondFile": {
+        "name": "src/c.ts",
+        "start": 1,
+        "end": 22,
+        "startLoc": {
+          "line": 1,
+          "column": 22,
+          "position": 5
+        },
+        "endLoc": {
+          "line": 22,
+          "column": 2,
+          "position": 734
+        }
+      }
+    }
+  ]
+}
