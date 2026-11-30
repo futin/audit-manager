@@ -30,7 +30,7 @@ export function sections(md) {
     if (h) {
       const hit = SECTION_KEYS.find(([, re]) => re.test(strip(h[1])));
       current = hit ? hit[0] : null;
-      if (current) out.set(current, []);
+      if (current && !out.has(current)) out.set(current, []);
     } else if (current) out.get(current).push(line);
   }
   return out;
@@ -94,9 +94,14 @@ export function parseCard(md) {
   const at = lines.findIndex((l) => /^##\s+Report card\b/i.test(l));
   if (at < 0) return null;
   const rows = [];
+  let inTable = false;
   for (const line of lines.slice(at + 1)) {
     if (/^##\s/.test(line)) break;
-    if (!/^\s*\|/.test(line)) continue;
+    if (!/^\s*\|/.test(line)) {
+      if (inTable && line.trim() === "") break; // the first table ends at its first blank line
+      continue;
+    }
+    inTable = true;
     const cells = line.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map((c) => strip(c).replace(/\\\|/g, "|").trim());
     if (cells.length < 3 || /^dimension$/i.test(cells[0]) || /^:?-{3,}/.test(cells[0])) continue;
     const grade = /^[A-F]$/.exec(cells[1]);
@@ -260,6 +265,10 @@ function bulletRow(section, text) {
 function tableRows(section, block, out) {
   const cells = (line) => line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "").split(/(?<!\\)\|/).map((c) => c.trim());
   const isSep = (line) => cells(line).every((c) => /^:?-{3,}:?$/.test(c));
+  if (block.length < 2 || !isSep(block[1])) {
+    out.unparsed.push(...block); // not headed: its first line is a body row of a table cut by a blank line
+    return;
+  }
   const head = cells(block[0]).map((c) => clean(c).toLowerCase());
   const col = (re) => head.findIndex((h) => re.test(h));
   const at = { sev: col(/^severity/), dims: col(/^dimensions?$/), loc: col(/^(location|file(:line)?|where)\b/), claim: col(/^(claim|finding)/),

@@ -395,3 +395,21 @@ test("every report already has a .json: all skipped, nothing rewritten, register
   assert.deepEqual(["2026-10-01", "2026-10-08"].map((d) => fs.readFileSync(at(repo, `audits/${d}-audit.json`))), before);
   assert.deepEqual(entries(r.home), [{ path: repo, scope: "." }]);
 });
+
+test("a scoped prior and the oldest root report on the same day get distinct runIds and no finding id repeats", () => {
+  const sameDay = "../pkg/audits/2026-11-06-audit.md";
+  const repo = makeLegacyRepo({
+    "pkg/audits/2026-11-06-audit.md": report("2026-11-06", { minor: ["pkg/x.ts:10"] }),
+    "audits/2026-11-06-audit.md": report("2026-11-06", { prior: `[p](${sameDay})`, stillOpen: ["pkg/x.ts:10"], minor: ["y.ts:5"] }),
+  });
+  const r = run(["--repo", repo, "--write"]);
+  assert.equal(r.code, 0, r.stderr);
+  const scoped = readJson(at(repo, "pkg/audits/2026-11-06-audit.json"));
+  const root = readJson(at(repo, "audits/2026-11-06-audit.json"));
+  assert.equal(scoped.runId, "20261106T000000-nogit");
+  assert.equal(root.runId, "20261106T000001-nogit");
+  for (const rec of [scoped, root]) {
+    const found = rec.findings.map((f) => f.id);
+    assert.equal(new Set(found).size, found.length, found.join());
+  }
+});

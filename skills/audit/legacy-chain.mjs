@@ -41,15 +41,19 @@ export function orderReports(names) {
 
 /** name → `<YYYYMMDD>T0000<NN>-nogit`, NN the 0-based position within its day; `null` past the day's 100th (the CLI's failure). */
 export function runIds(orderedNames) {
-  const out = new Map();
+  const ids = chainRunIds(orderedNames);
+  return new Map(orderedNames.map((name, i) => [name, ids[i]]));
+}
+
+/** The runIds of a whole chain, one per entry in chain order (names may repeat across folders): NN counts that day's entries so far. */
+export function chainRunIds(orderedNames) {
   const perDay = new Map();
-  for (const name of orderedNames) {
+  return orderedNames.map((name) => {
     const { date } = orderKey(name);
     const k = perDay.get(date) ?? 0;
     perDay.set(date, k + 1);
-    out.set(name, k < PER_DAY ? `${date.replaceAll("-", "")}T0000${String(k).padStart(2, "0")}-nogit` : null);
-  }
-  return out;
+    return k < PER_DAY ? `${date.replaceAll("-", "")}T0000${String(k).padStart(2, "0")}-nogit` : null;
+  });
 }
 
 const inDimensionOrder = (dims) => DIMENSIONS.filter((d) => dims.includes(d)).concat(dims.filter((d) => !DIMENSIONS.includes(d)));
@@ -159,6 +163,12 @@ export function buildRecord({ parsed, name, date, runId, repo, scope, reportPath
     findings.push(recordFinding(f, { id: f.id, status: CARRIED_NOT_RUN, reason: DIMENSION_NOT_RUN, firstSeen: f.firstSeen ?? predecessor.date, cited }));
     if (prevAids.has(f.id)) aids.set(f.id, prevAids.get(f.id));
   });
+
+  const seenIds = new Set();
+  for (const { id } of findings) {
+    if (seenIds.has(id)) throw new Error(`duplicate finding id ${id}`);
+    seenIds.add(id);
+  }
 
   const census = parsed.header.census ?? {};
   const run = {

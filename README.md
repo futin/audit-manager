@@ -61,7 +61,7 @@ Install the plugin from GitHub with the sparse command above, and after editing 
 Reports written before run records existed are markdown only, so the board counts them but charts nothing. `import-legacy.mjs` turns each
 `audits/<date>[-N]-audit.md` into a run record beside it, oldest first, carrying finding ids and first-seen dates along the chain. Dry run first — it
 prints, per report, the `.json` it would write, the grades, the finding counts and any warning (card counts that differ from the parsed findings,
-unparsed lines), and writes nothing:
+unparsed lines), and writes nothing. Run the import before the repo's next `/audit`, or the imported history will not join the new record's ids:
 
 ```bash
 node skills/audit/import-legacy.mjs --repo <path> [--repo <path> …]

@@ -10,7 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { buildRecord, orderKey, orderReports, runIds, warnings } from "./legacy-chain.mjs";
+import { buildRecord, chainRunIds, orderKey, orderReports, warnings } from "./legacy-chain.mjs";
 import { parseHeader, parseReport } from "./legacy-parse.mjs";
 import { readRegistry, registryFile, saveRegistry, upsertEntry } from "./register.mjs";
 import { STATUSES, validateRun } from "./runjson.mjs";
@@ -83,8 +83,7 @@ function scopedPriors(repo, oldest) {
     }
     seen.add(real);
     const root = path.dirname(auditsDir);
-    const ids = runIds(orderReports(reportsIn(auditsDir)));
-    found.unshift(hop(real, root, path.relative(repo, root), ids.get(path.basename(real))));
+    found.unshift(hop(real, root, path.relative(repo, root), null));
     md = real;
   }
   return found;
@@ -217,9 +216,13 @@ function importRepo(arg, opts) {
     if (registers) register(repo, opts.env);
     return true;
   }
-  const ids = runIds(names);
-  const roots = names.map((n) => hop(path.join(auditsDir, n), repo, ".", ids.get(n)));
+  const roots = names.map((n) => hop(path.join(auditsDir, n), repo, ".", null));
+  // runIds are numbered over the whole chain (scoped priors first, then roots), so no two hops of a repo share one.
   const chain = [...scopedPriors(repo, roots[0].md), ...roots];
+  const ids = chainRunIds(chain.map((h) => h.name));
+  chain.forEach((h, k) => {
+    h.runId = ids[k];
+  });
 
   let predecessor = null;
   let rootsDone = 0; // a chain stopped before any root report has a record is not registered: it would be a board row with no record

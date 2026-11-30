@@ -421,3 +421,26 @@ test("parseReport: no report card is an error; otherwise every part is returned"
   assert.deepEqual(r.notCovered, parseNotCovered(md));
   assert.equal(r.rows.length, 6);
 });
+
+// ---- Final-review fixes ----
+
+test("a table block whose second line is not a separator row is unparsed line by line, not headed by its first body row", () => {
+  const body = ["| Severity | Dimension | Location | Claim |", "|---|---|---|---|", "| Minor | bugs | a.ts:1 | first |", "",
+    "| Minor | bugs | b.ts:2 | second |", "| Minor | bugs | c.ts:3 | third |"].join("\n");
+  const { rows, unparsed } = parseFindings(doc("Minor findings", body));
+  assert.deepEqual(rows.map((r) => r.file), ["a.ts"]);
+  assert.deepEqual(unparsed, ["| Minor | bugs | b.ts:2 | second |", "| Minor | bugs | c.ts:3 | third |"]);
+});
+
+test("parseCard reads only the first table of the Report card section", () => {
+  const md = ["# T", "", "## Report card", "", "| Dimension | Grade | C / I / M | Note |", "|---|---|---|---|", "| bugs | C | 0 / 1 / 2 | n |", "",
+    "| Dimension | Last | Now | Note |", "|---|---|---|---|", "| bugs | D | C | better |", "| tests | B | B | same |", "", "## Minor findings", ""].join("\n");
+  assert.deepEqual(parseCard(md).map((r) => r.dim), ["bugs"]);
+});
+
+test("a second `## ` section of the same kind appends its body instead of replacing the first", () => {
+  const md = "# T\n\n## Minor findings\n\nfirst body\n\n## Minor findings (continued)\n\nsecond body\n";
+  const body = sections(md).get("minor").join("\n");
+  assert.match(body, /first body/);
+  assert.match(body, /second body/);
+});

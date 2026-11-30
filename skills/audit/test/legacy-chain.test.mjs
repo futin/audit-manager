@@ -372,3 +372,10 @@ test("unparsed lines, unmatched rows and a header without tier or census files e
   }
   assert.deepEqual(warnings(build(plain).run, plain, 0), []);
 });
+
+// ---- Duplicate finding ids ----
+
+test("a record that would hold two findings with the same id is refused", () => {
+  const parsed = parsedOf({ card: [{ dim: "tests", grade: "B", C: 0, I: 0, M: 1, note: "n" }], rows: [row("minor", "t.ts", 5, { dimensions: ["tests"] })] });
+  assert.throws(() => build(parsed, pred([pf(`F-${RUN_ID}-1`, "a.ts", 1)])), /duplicate finding id F-20261001T000000-nogit-1/);
+});
