@@ -214,7 +214,8 @@ Spec §3 (Stack, The skill stays zero-dependency), §11 (how the server imports 
   `--experimental-vm-modules` (set in `test:app`); add `cjs` and `mjs` to `moduleFileExtensions`; neither may match `transform`.
   **Spike this first:** Step 1's smoke test is the gate. If it cannot pass under Jest 29, stop and report it — do not copy `validateRun`.
 - `jest.config.ts`: guide-manager's, plus `moduleNameMapper` `{ '\\.css$': '<rootDir>/test/style-stub.cjs' }` — create that one-line
-  `module.exports = {}` here: guide-manager's config has no CSS handling, and Tasks 8–12 import their own `.css` from component files (preset ts-jest, `testEnvironment: 'node'`, `testMatch` `<rootDir>/test/**/*.test.ts(x)`, `setupFiles:
+  `module.exports = {}` here: guide-manager's config has no CSS handling, and Tasks 8–12 import their own `.css` from component files (preset ts-jest,
+  `testEnvironment: 'node'`, `testMatch` `<rootDir>/test/**/*.test.ts(x)`, `setupFiles:
   ['reflect-metadata']`); component suites use the `@jest-environment jsdom` docblock.
 - `vite.config.ts`: root `client`, server port `WEB_PORT || 5179`, `host: process.env.WEB_HOST || '127.0.0.1'` (spec anti-goal: never reachable
   off this machine except through `pnpm run tailnet`; compose sets `WEB_HOST=0.0.0.0` inside the container), `allowedHosts: ['.ts.net']`, proxy `/api` →
@@ -333,7 +334,8 @@ Spec §4 (Remove from the board), §6 Settings (Board pane), §7 (`/meta`, `/set
     `baseRun(): Run` (deep clone of `skills/audit/test/fixture-report/run.json`); `runAt(runId, overrides?)` (base run with that `runId` and
     findings re-ided); `strippedRun(): Run` — only what `validateRun` checks: `schema` 1, a `runId`, `date`, `dims { run: ['fe-be'], skipped: [] }`,
     `dimensions: {}`, one finding `{ id, status: 'new', severity: 'Minor', dimensions: ['fe-be'] }` (no `firstSeen`); no `repo`, `commit`, `tier`,
-    `mode`, `overall`, `census`, `cost`, `buckets`, `summary`, `unparsed`, `notCovered`. `bootApp(env)`: creates the Nest app with `AM_HOME`/`AM_PROJECTS_ROOT` set, listening on `127.0.0.1` (copy guide-manager's
+    `mode`, `overall`, `census`, `cost`, `buckets`, `summary`, `unparsed`, `notCovered`. `bootApp(env)`: creates the Nest app with `AM_HOME`/`AM_PROJECTS_ROOT`
+    set, listening on `127.0.0.1` (copy guide-manager's
     `test/listen-loopback.ts`).
 
 - [ ] **Step 1: Write failing e2e tests** (supertest against `bootApp`):
@@ -548,7 +550,8 @@ built in Task 12; the settings module is here).
   - `useBoardSettings()` — GET/PUT `/api/settings`, exposes `{ settings, save(patch): Promise<void>, error: string | null }`.
   - `SideRail` — brand, **Overview** with count pill (row count), rows nested (overall grade letter, name, red `N Crit` pill when `latest.open.C >
     0`), **Settings**, footer: ui-kit `VersionChip` (`label` = `v<meta.version>`, `dot` false, `onClick` a no-op — there is no releases
-    feature; ui-kit's stylesheet is imported once in `client/src/main.tsx`, before `./styles.css`) and `registry · N repos`. Row order = Overview's current sort (prop).
+    feature; ui-kit's stylesheet is imported once in `client/src/main.tsx`, before `./styles.css`) and `registry · N repos`. Row order = Overview's current sort
+    (prop).
   - `ApiDown` — "The board API is not reachable." and a **Retry** button that re-runs the failed load.
   - `Banner` — `registry.json could not be read — <cause>` when `rows.registry.readable` is false.
   - `App.tsx` — loads `/api/meta`, `/api/rows`, `/api/settings` once (and again on Retry and after a Remove), holds the Overview sort (initial value
