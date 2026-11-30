@@ -109,17 +109,20 @@ function build(h, parsed, predecessor, runId, importedAt) {
 
 /**
  * The aids of a skipped imported record: its `.md` rebuilt with the same predecessor and runId, keeping aids only for ids the record on disk holds.
- * Any failure gives no aids; the skipped report itself is never converted.
+ * A failure is one stderr warning naming the `.md` and its cause, and gives no aids: the chain carries on, since only an unreadable predecessor
+ * `.json` stops it (the record on disk is still the predecessor's findings).
  */
-function recoverAids(h, predecessor, record, importedAt) {
+function recoverAids(h, predecessor, record, importedAt, repo) {
+  const none = (cause) => (warn(`aids not recovered from ${path.relative(repo, h.md)}: ${cause}`), new Map());
   try {
     const parsed = parseReport(fs.readFileSync(h.md, "utf8"));
+    if (parsed.error) return none(parsed.error);
     const runId = typeof record.runId === "string" ? record.runId : h.runId;
-    if (parsed.error || !runId) return new Map();
+    if (!runId) return none(`more than 100 reports on ${orderKey(h.name).date}`);
     const onDisk = new Set(record.findings.map((f) => f?.id));
     return new Map([...build(h, parsed, predecessor, runId, importedAt).aids].filter(([id]) => onDisk.has(id)));
-  } catch {
-    return new Map();
+  } catch (err) {
+    return none(err.message);
   }
 }
 
@@ -151,7 +154,7 @@ function convert(h, predecessor, repo, opts) {
     say(`  ${shown} → skip — ${path.basename(json)} exists`);
     const { record, unreadable } = readRecord(json);
     if (unreadable) return { predecessor: { json, unreadable } };
-    const aids = record.imported ? recoverAids(h, predecessor, record, opts.importedAt) : new Map();
+    const aids = record.imported ? recoverAids(h, predecessor, record, opts.importedAt, repo) : new Map();
     return { predecessor: { md: h.md, date: record.date, findings: record.findings, aids } };
   }
   if (!h.runId) return { error: `more than 100 reports on ${orderKey(h.name).date}` };

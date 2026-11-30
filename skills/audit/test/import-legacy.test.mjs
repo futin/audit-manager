@@ -159,6 +159,18 @@ test("an interrupted run, re-run, gives the ids of one uninterrupted run (line-r
   assert.deepEqual(ids(repo), ids(once));
 });
 
+test("an imported .json whose .md lost its card warns that its aids were not recovered, and the successor is still written, exit 0", () => {
+  const repo = makeLegacyRepo({ "audits/2026-10-01-audit.md": report("2026-10-01", { minor: ["x.ts:10-30", "x.ts:200"] }) });
+  const home = freshHome();
+  assert.equal(run(["--repo", repo, "--write"], home).code, 0);
+  fs.writeFileSync(at(repo, "audits/2026-10-01-audit.md"), report("2026-10-01", { minor: ["x.ts:10-30", "x.ts:200"], card: false }));
+  fs.writeFileSync(at(repo, "audits/2026-10-08-audit.md"), report("2026-10-08", { minor: ["y.ts:1"] }));
+  const r = run(["--repo", repo, "--write"], home);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stderr, /aids not recovered from audits\/2026-10-01-audit\.md: no report card/);
+  assert.ok(fs.existsSync(at(repo, "audits/2026-10-08-audit.json")));
+});
+
 // ---- Failure stops the chain ----
 
 test("a report with no report card stops its chain: the earlier one is written, it and the later one are not, exit 1", () => {
