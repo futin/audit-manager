@@ -24,10 +24,17 @@ and cite it. **Stay read-only in the audited repo:** step 6's report is the only
 | `/audit security,tests` · `/audit deep db,architecture` | quick / deep | only those named |
 | "audit this repo", "find weaknesses", "health check the codebase" | quick | recon picks |
 | `/audit serial` · `/audit deep serial security` | as above | as above, dispatched one agent at a time |
+| `/audit deep full` · `/audit deep full security` | deep | as above, ignoring the coverage ledger |
 
 Parse: the bare token `deep` anywhere sets the tier (default `quick`); the bare token `serial` anywhere turns on one-at-a-time
-dispatch (step 3); a comma-separated list of dimension names is the override set. The eight names are `architecture`,
+dispatch (step 3); the bare token `full` anywhere makes every in-scope file *changed* (the coverage ledger is read for nothing, and still written at
+step 6); a comma-separated list of dimension names is the override set. The eight names are `architecture`,
 `fe-be`, `db`, `runtime`, `tests`, `docs`, `bugs`, `security`. Any other token — ask, don't guess.
+
+**Deep runs are incremental by default.** `audits/coverage.json` (the coverage ledger) records which files each dimension's auditors read, at which
+content version; a deep run dispatches only the files that changed, the files depending on them, and a rotating ~15% sample of the rest, and carries
+the rest as covered (step 2's `scope.mjs`). No ledger, or one that cannot be used, runs full and says why. The quick tier keeps its own sampling: it
+writes ledger entries but never reads them. `/audit deep security` uses the ledger for security only.
 The target repo is the current working directory unless the user names a path.
 
 ## 0. Run state — resume before you start
@@ -36,14 +43,15 @@ Every artifact this skill makes before step 6 lands in one state directory, so a
 mid-flight (session death, token limit, connection loss) resumes instead of re-paying for both
 fan-outs. Derive it once from the **absolute path the user pointed at** — not a monorepo
 subpackage you pick later, or the retry derives a different directory and finds nothing — and
-use `$STATE` everywhere below:
+use `$STATE` everywhere below. When the user named no path, that is the working directory as `pwd -P` prints it:
 
     STATE="/tmp/audit-state/$(printf '%s' "<abs-path-the-user-named>" | tr '/' '-' | sed 's/^-*//')"
     mkdir -p "$STATE"
 
-It holds `manifest.json`, `census.json`, `dispatch-<dim>.md` (or `dispatch-<dim>-<k>of<m>.md` per shard), `findings-raw.md`,
-`findings-verified.md`, `report-path.txt`. Outside the audited repo on purpose — step 6's
-report stays the only file you write there. Not the session scratchpad either: that path is
+It holds `manifest.json`, `census.json`, `scope.json` (step 2), `prior.json` (step 3b, a markdown prior only), `priors-routed.json` (step 3b),
+`dispatch-<dim>.md` (or `dispatch-<dim>-<k>of<m>.md` per shard), `findings-raw.md`, `spans/` and `agents.json` (step 3c), `findings-verified.md`,
+`findings.json` (step 4), `grades.json` (step 5), `report-path.txt`, `report-extras.json` and `coverage-stats.json` (step 6). Outside the audited repo on purpose — step 6's
+report, its run.json and the coverage ledger stay the only files you write there. Not the session scratchpad either: that path is
 session-scoped, and the session dying is the case this exists for.
 
 **Before the census**, read `$STATE/manifest.json`:
@@ -51,13 +59,20 @@ session-scoped, and the session dying is the case this exists for.
 | manifest | Do |
 |---|---|
 | absent | fresh run — including when `census.json` is already there. A run that died before step 2 settled its dimensions has nothing worth resuming, and the census is cheap next to the auditors |
-| `invokedAt`, `tier`, `dimensions` all match this invocation | **resume** — below |
-| any of the three differs | different scope, state is not reusable: `rm -rf "$STATE"`, fresh run |
+| `invokedAt`, `tier`, `dimensions`, `full` all match this invocation | **resume** — below |
+| any of the four differs | different scope, state is not reusable: `rm -rf "$STATE"`, fresh run |
 
 Write it at the end of step 2, once the dimension set is settled:
 
     {"invokedAt":"<abs path the user pointed at>","repo":"<abs path actually censused>",
-     "tier":"quick|deep","dimensions":["architecture", ...],"date":"YYYY-MM-DD"}
+     "tier":"quick|deep","dimensions":["architecture", ...],"full":true|false,"serial":true|false,"date":"YYYY-MM-DD"}
+
+`dimensions` is in step 4's fixed order (`architecture`, `fe-be`, `db`, `runtime`, `tests`, `docs`, `bugs`, `security`).
+
+`full` is the **requested** mode — whether the `full` token was typed — because it is all that is known before the census. The effective mode of each
+dimension (delta, or full and why) lives only in `$STATE/scope.json`, which step 2's `scope.mjs` writes once; a resume reuses that file and never
+recomputes it, so its buckets stay the ones the dispatch files were built from. `serial` is not part of the identity: on a resume, rewrite it to this
+invocation's value (`runjson.mjs` reads it for the report header).
 
 The two paths differ only on a monorepo, where step 2 asks which package and re-censuses it.
 Match on `invokedAt` — that is what the user typed both times — then take `repo` from the
@@ -69,7 +84,7 @@ no-test-infrastructure case). Skipped dimensions are not in it.
 
 **Resuming is per-agent, not per-stage** — reuse everything already bought:
 
-- `census.json` present and parses → skip step 1.
+- `census.json` present and parses → skip step 1's census. `scope.json` present → keep it: `scope.mjs` itself exits at once when it finds one.
 - `findings-raw.md` present → only the manifest dimensions with **no** `### <dimension>` block
   in it still need running: dispatch the auditor, or re-file the census-derived finding. Each
   block already there is that reply, verbatim; reuse it as-is. Match the header line exactly — `### db · shard 1/3` is not `### db`.
@@ -77,10 +92,11 @@ no-test-infrastructure case). Skipped dimensions are not in it.
   present → reuse them, never re-plan; the dimension is done only when all `m` `### <dim> · shard <k>/<m>` blocks exist, and only the missing `k`
   are re-dispatched, from their saved files. Fewer than `m` files and no shard block (died while writing them) → delete them and re-plan the dimension.
 - `findings-verified.md` present → step 4 dispatches a skeptic **only** for post-dedupe
-  Critical/Important findings whose `file:line` has no verdict line in it.
+  Critical/Important findings whose `file:line` has no verdict line in it, and a re-check only for a prior id with no `recheck` line.
 - `report-path.txt` present → that run reached step 6. If the report at that path exists the
-  run finished: say so and stop unless the user wants a fresh one. If it does not, write the
-  report at **that same path** — never re-derive a `-2` suffix.
+  run rendered its report: run step 6's last command (`record.mjs` without `--dry-run`; it writes the same entries again), say the run had finished,
+  and stop unless the user wants a fresh one. If it does not, redo step 6 from its first command at **that same path** — never re-derive a `-2`
+  suffix.
 
 Say in one line what you reused and what still has to run.
 
@@ -125,7 +141,14 @@ only when the repo path does not exist.
 **Script failure** (non-zero exit, or stdout that will not parse as JSON): don't retry twice
 and don't invent numbers. Dispatch **one** `Explore` agent to approximate the census — file
 count, biggest files, FE/BE dirs, DB signals, test files and runners, docs, entry points —
-run the pipeline off its answer and stamp the header `census unavailable — figures approximated`.
+run the pipeline off its answer and stamp the header `census unavailable — figures approximated`. Write its answer to `$STATE/census.json` as one
+JSON object using the section names above where it can, plus `"stamps": ["census unavailable — figures approximated"]` — the stamp list is where
+`runjson.mjs` reads header stamps from — and **no** `scope` or `loc` key: without the census's per-dimension scope lists, `scope.mjs` (step 2) marks
+every dimension `census unavailable for <dim>`, so they dispatch by directory as below, grade on the severity ladder alone, and write no ledger.
+
+The census also emits, beside the eight sections, `loc` (`source`, `docs`: the grading denominators of step 5) and `scope` (per dimension, the
+`files` its template would have an auditor enumerate at deep tier, and `hits` for the grep dimensions `db`, `runtime`, `security`). They feed
+`scope.mjs` and `grade.mjs`; never splice them into a dispatch.
 
 ## 2. Recon — pick the dimensions (in-model, no subagent)
 
@@ -203,10 +226,24 @@ package, or all. Options: each `meta.workspaces.packages` entry (globs like `pac
 resolved to the real directories they match), or the marker's name when that list is empty,
 plus "all". On a single package, **re-run the census against its directory** — `census.mjs`
 takes any subdirectory and re-bases churn to it — and use that census from here on. Ask once,
-never per dimension. The re-run is the same Bash call as step 1, with the same explicit 300000 ms `timeout`.
+never per dimension. The re-run is the same Bash call as step 1, with the same explicit 300000 ms `timeout`. On "all", keep step 1's census of the root.
 
 **Too little to audit** — `inventory.fileCount` under 10, or `inventory.locByLang` summing
 under 200 LOC: say so, give both numbers, stop. No fan-out and no report unless asked.
+
+**Scope — the four buckets.** Once the dimension set is settled and `manifest.json` is written, run, from any directory:
+
+    node "$CLAUDE_SKILL_DIR/scope.mjs" <manifest repo> --state "$STATE" --tier <quick|deep> --dims <manifest dimensions, comma-separated> [--full]
+
+`--full` only when the `full` token was typed. It reads `$STATE/census.json` and `<repo>/audits/coverage.json` and writes `$STATE/scope.json`: the
+`runId`, `commit`, `date` and `dirty`; `versions`, `bytes` and `lines` of every captured file; `tpl`, `scopePath`; and `dims`, per dimension a `mode` (`delta` or `full`), a
+`reason` for `full`, the four buckets — `changed` (no valid coverage), `dependents` (unchanged, but something it imports, tests or documents changed),
+`sample` (the rotating ~15% of the rest, unread and oldest first), `skipped` (covered and unchanged; never dispatched) — and `shards`, the file lists
+step 3 dispatches (buckets 1–3, packed ~500 KB per shard, at most 6). The `reason` of a full dimension is one of `requested`, `no coverage ledger`,
+`coverage ledger unreadable: <cause>`, `coverage ledger scope differs`, `quick tier` (the quick tier dispatches as it always has, `shards` null), or
+`census unavailable for <dim>` (the census failed as a whole or the section that dimension's scope comes from errored: `shards` null, it dispatches by
+directory as today, and no ledger entry is written for it). `scope.mjs` writes `scope.json` once per run and exits at once when it already exists —
+never delete it to "refresh" a resumed run.
 
 ## 3. Fan-out — one auditor per dimension, one parallel batch (not under `serial`)
 
@@ -250,22 +287,29 @@ auditor receives byte-identical text either way — this only keeps it out of yo
 Assemble each dispatch in this order and add **nothing else** — above all no output contract
 of your own: each template ends with one, and a rival is how a 15-line reply becomes 200.
 
-1. **Frame** — three lines: the repo's absolute path, `Tier: quick|deep`, `Dimension: <name>`.
+1. **Frame** — exactly these three lines (four with `Shard <k> of <m>` for a shard):
+
+       Repo: <absolute path censused>
+       Tier: quick|deep
+       Dimension: <name>
 2. **`### Documented conventions — NOT defects`** — see *The conventions brief* below. Write it
    once, reuse it verbatim in all eight dispatches.
 3. **`## Severity rubric`** from `references/dimensions.md`, verbatim, once per dispatch.
    It lives only in that one section — do not paraphrase it.
 4. **`## <dimension>`** — that dimension's whole section from
    `references/dimensions.md`, verbatim, `### Role` through `### Output contract`.
+   In both 3 and 4 a section is its `## ` heading line through the line before the next `## ` heading (the last one runs to the end of the file).
 5. **The three splices**, each immediately after the italic placeholder paragraph that
-   asks for it (the templates mark all three):
+   asks for it (the templates mark all three) — for the file list that is before the template's quick/deep tier bullets:
    - *census excerpt* → a fenced `json` block holding **only** this dimension's fields
      per the map below, plus the top-level `git` flag, plus any `errors.<section>` key
-     covering those fields. Never the whole census.
-   - *file list* → the line `Tier: <quick|deep>`, then a `Resolved file list (<N> files)`
-     heading, then the paths one per line. Resolve them from the census using that
-     template's own sampling rule for the active tier — the template states the rule, you
-     supply the paths. Deep tier is different: see *Deep tier* below.
+     covering those fields. Never the whole census. Keep the census's nesting (`{"db":{"deps":[…]},"deadCode":{"tools":{"knip":…}}}`), not
+     flat dotted keys, and leave out a field the census does not have.
+   - *file list* → the line `Tier: <quick|deep>`, then a `#### Resolved file list (<N> files)`
+     heading, then the paths one per line. On the quick tier, resolve them from the census using that
+     template's own sampling rule — the template states the rule, you
+     supply the paths. Deep tier is different: see *Deep tier* below — from the ledger's shards when the dimension has them, by directory when
+     its `shards` is null.
    - *known findings* → the raw finding lines for this dimension from step 3b, or the
      literal word `none`.
 6. **Code index line — only when `<repo>/.codegraph/` exists.** Append verbatim: "This repo
@@ -291,7 +335,7 @@ Read, in this order, and stop when you have enough: the repo's `CLAUDE.md` / `AG
 (root and `.claude/`), any doc it points at for conventions, and the root `README`. Then write
 a short block — a dozen lines, not an essay — stating only decisions that would otherwise read
 as defects. Each line is the rule plus **where it is written**, so an auditor can weigh it
-rather than take your word:
+rather than take your word. A category the repo says nothing about gets no line, and a brief of the single line "none written" is fine:
 
 - **Deliberate omissions.** Platforms, themes, viewports, browsers, features the project has
   ruled out of scope. An auditor that does not know will file every one of them.
@@ -309,7 +353,7 @@ rather than take your word:
 - **Data scale, whenever `db` or `runtime` runs.** One line: the largest real data volume the
   repo, its docs or the user's memory names (row counts, database size, "production holds X"),
   with where it is written; else the largest `db.dataFiles` entry, labelled "local copy, real
-  size unknown". Auditors read code, not data, so without this line every query is judged at
+  size unknown"; with neither, "data scale unknown". Auditors read code, not data, so without this line every query is judged at
   fixture size and a 40-second production read passes as fine.
 - **Size premises, as premises.** A documented performance or caching trade-off whose reason is a
   size claim ("cheaper than the cache row", "the table stays small", "fast enough") goes in as
@@ -333,9 +377,24 @@ auditor to conclude.
 | `bugs` | `meta.churnTop`, `meta.entryPoints`, `inventory.fileCount`, `deadCode.applicable`, `deadCode.tools.knip`, `deadCode.unlistedDeps`, `deadCode.unlistedDepCount` |
 | `security` | all of `security`, plus `meta.entryPoints` |
 
-**Deep tier.** The census emits no file list (`inventory` holds counts; `feDirs` /
-`zeroTestDirs` hold directory names), so where a deep rule says "every file under X" or
-"every file the census counted", hand over the census-named **directories** instead of
+**Deep tier, from the ledger** (every deep dimension whose `scope.json` `shards` is not null — delta or full alike). The file list is the
+dimension's `shards`: one dispatch per shard, `m` = the number of shards. `m` = 1 writes a plain `$STATE/dispatch-<dimension>.md`; `m` > 1 writes
+`dispatch-<dimension>-<k>of<m>.md` per shard and adds `Shard <k> of <m>` to the frame. Write every path of shard `k` in the `Resolved file list`, one
+per line, each followed by two spaces and its bucket in brackets — `[changed]`, `[dependents]` or `[sample]`, from that dimension's three bucket lists
+in `scope.json` — and after the list this paragraph, verbatim:
+
+> The tags say why each file is on your list. Read every `[changed]` file: it has no valid coverage, so nobody has reviewed it at this version.
+> Read each `[dependents]` file for its relation to the change: something it imports, tests or documents changed since it was last reviewed. Read
+> `[sample]` files as a fresh look at code reviewed before. <S> more files in this dimension's scope were reviewed at their current version and are
+> not on your list; do not go looking for them.
+
+with `<S>` = that dimension's `skipped` count. For the grep dimensions (`db`, `runtime`, `security`) the template's own deep rule stands unchanged —
+grep the repo yourself and read every hit, wherever it is; the list and its tags tell you which of the files changed, and a listed file your grep does
+not hit needs no read. An empty `shards` (`[]`: the dimension's scope holds no file) dispatches only when the user named the dimension, with "the
+census found no signals" in place of the list, as step 2 says. The ledger has already sized and split the shards; never re-shard them.
+
+**Deep tier, by directory** (a dimension whose `shards` is null: `census unavailable for <dim>`). The census emits no file list for it, so where a
+deep rule says "every file under X" or "every file the census counted", hand over the census-named **directories** instead of
 paths, plus this line: "Enumerate these yourself with Glob, skipping the census's own skip set
 — `.git`, `node_modules`, `dist`, `build`, `vendor`, `coverage`, `.next`, `.venv`, `target`,
 lockfiles and binary assets — and treat that enumeration as your file list." Name whatever it
@@ -345,7 +404,7 @@ so the template's "treat your shard as complete" rule lands. All shards ride the
 Each shard gets its own `$STATE/dispatch-<dimension>-<k>of<m>.md` (no plain `dispatch-<dimension>.md`), and all `m` are written before any shard
 of that dimension is dispatched, in either mode — the saved files are the shard plan a resume reuses.
 
-**Size deep shards by source volume, not by directory count.** Measure each census-named
+**Size directory shards by source volume, not by directory count** (`scope.mjs` already applies the same ~500 KB rule to ledger shards). Measure each census-named
 directory once (`git -C <repo> ls-files -- <dir> | xargs wc -c`, skip set excluded, tests
 excluded for every dimension but `tests`) and pack directories into shards of roughly
 **500 KB of source** each — a soft target, at most 6 shards per dimension, still inside the
@@ -366,18 +425,39 @@ pass every auditor `none`. Otherwise pick the newest **yourself, never
 `meta.priorAudits[0]`**: that array is sorted as a string, so `…-audit.md` sorts ahead of
 `…-audit-3.md` and index 0 is the day's *first* report, not its latest. Parse each entry's
 `YYYY-MM-DD` and its `-N` suffix (absent = 1); take the highest date, then the highest suffix.
-From that file read **only** the finding lines: the Minor table's rows (four columns, no evidence),
+
+**A `run.json` beside it is the source.** When the chosen `<date>[-N]-audit.md` has a sibling `<date>[-N]-audit.json`, that file is the prior: read
+nothing from the markdown, and pass the `.json` to `reconcile.mjs` below as it is. Its findings carry ids, severities, dimensions and the content
+version of every cited file.
+
+**Otherwise the markdown** (a report written before run.json existed). From that file read **only** the finding lines: the Minor table's rows (four columns, no evidence),
 and the 5-field header line each Critical/Important entry begins with (step 6 mandates that shape). Never the prose.
 Also read every row of its *Still open from last audit* table, whatever its Status. A finding that
 was still open last time must stay in the chain, or it drops out of the record after one re-run.
 In a report older than that table, the section is a bullet list: from each bullet, take its
 `file:line`, claim and dimension, plus the severity if the bullet names one, else `Minor`. Skip the
-section's prose.
+section's prose. Skip *Resolved since last audit* and *Refuted*: they are not open. Write what you read to `$STATE/prior.json` as
+`{"date":"<the report's YYYY-MM-DD>","findings":[…]}`, one object per finding, in the report's own top-to-bottom order:
+`{"id":"F-<date>-md-<n>","severity":"…","dimensions":[…],"file":"…","line":<number>,"claim":"…","evidence":"…","cited":[{"path":"<file>"}]}` —
+`n` from 1; `severity` without any suffix (`Minor (unverified)` → `Minor`); `file` without backticks; `dimensions` the dimension field split on `+`;
+`evidence` `""` for a table row; `cited` the finding's own `file` only, even when the evidence names more; and **no `v`** in `cited`: a markdown prior
+stored no versions, so every one of its findings goes to its auditor, as before this ledger existed.
 
-Split the whole list by `<dimension>`. A dimension that runs this time gives its auditor its own
-findings and nothing else. A dimension that does not run this time (not requested, or skipped in
-step 2) dispatches nothing. Its findings are **carried**, and step 4 handles them. Keep each
-finding's original severity: step 4 needs it to restore a `still-open` confirmation's grade.
+**Route every prior finding** before dispatching anything (on a first audit, run it without `--prior`; it writes `[]`):
+
+    node "$CLAUDE_SKILL_DIR/reconcile.mjs" --state "$STATE" --prior <the prior .json, or $STATE/prior.json>
+
+It writes `$STATE/priors-routed.json`: one `{id, route, dim, shard?, firstSeen?}` per open prior finding, `route` one of —
+
+| route | Means | Goes to |
+|---|---|---|
+| `auditor` | a cited file is in *changed*, *dependents* or *sample* of a dimension that runs (or that dimension has no shards, or the prior stored no versions, or `full`) | the *known findings* splice of dispatch `dim` (shard `shard` when sharded) |
+| `carried-unchanged` | every cited file is in the *skipped* bucket of every dimension of the finding that runs, at the cited version | nobody — step 4 carries it, graded, with no auditor or skeptic spend |
+| `recheck` | a cited file was deleted, left the dimension's scope, or changed under coverage that is still valid | one skeptic re-check in step 4 |
+| `carried-not-run` | none of its dimensions runs this time (not requested, or skipped in step 2) | nobody — carried ungraded, as `not re-checked — dimension not run` |
+
+A known-findings splice holds the routed findings' 5-field lines — `<severity> | <dimensions joined by +> | <file>:<line> | <claim> | <evidence>`,
+with `-` as the evidence when a prior has none — or the literal word `none`. Keep each finding's original severity: step 4 needs it to restore a `still-open` confirmation's grade.
 
 ### 3c. Checkpoint every reply
 
@@ -392,11 +472,22 @@ corrupted finding. One `### <dimension>` block per dimension, written once; a sh
 writes one `### <dimension> · shard <k>/<m>` block per shard instead, so a resume can tell which shards are done.
 
 **Copy the reply from disk, never re-type it.** The Agent result names the auditor's `agentId`; run
-`node "$CLAUDE_SKILL_DIR/checkpoint.mjs" <agentId> "$STATE/findings-raw.md" --header "<dimension>"`
-(a shard: `--header "<dimension> · shard <k>/<m>"`). It reads the reply out of the subagent's own transcript and appends it verbatim, so the
+
+    node "$CLAUDE_SKILL_DIR/checkpoint.mjs" <agentId> "$STATE/findings-raw.md" --header "<dimension>" --spans "$STATE/spans" --dim <dimension> --repo <manifest repo>
+
+A shard: `--header "<dimension> · shard <k>/<m>"` and `--dim <dimension>-<k>of<m>` — the dispatch file's own suffix, which is how step 6's
+`record.mjs` knows which shard's files this auditor was handed. `--spans` also saves the auditor's read spans (which lines of which files its own tool
+calls read) as `$STATE/spans/<agentId>.json`; step 6 turns them into coverage. Then add the id to `$STATE/agents.json`, creating it on first use (step
+6 sums the auditors' and skeptics' token cost from it):
+
+    node -e 'const fs=require("fs"),[f,k,id]=process.argv.slice(1),a=fs.existsSync(f)?JSON.parse(fs.readFileSync(f,"utf8")):{auditors:[],skeptics:[]};if(!a[k].includes(id))a[k].push(id);fs.writeFileSync(f,JSON.stringify(a))' "$STATE/agents.json" auditors <agentId>
+
+It reads the reply out of the subagent's own transcript and appends it verbatim, so the
 reply enters this context once, as the Agent result, instead of a second time as a heredoc you emit — the 2026-10-24 backlog-manager deep run paid
 for every reply twice, once in context and once as output tokens. Only when it exits non-zero (no transcript, no reply found) fall back to writing
-the block by hand — never for an agent that failed on a usage limit (step 3's stop rule); a transcript ending on a limit notice exits non-zero.
+the block by hand — never for an agent that failed on a usage limit (step 3's stop rule); a transcript ending on a limit notice exits non-zero. A
+hand-written block records no spans, so that auditor's files earn no coverage and stay *changed* next run: no transcript, no coverage. Still add its
+id to `agents.json`.
 
 ## 4. Merge, verify, rank
 
@@ -425,7 +516,15 @@ Restore each surviving `still-open` to the severity it carried in the prior repo
 
 ### Reconcile with the prior report
 
-Skip this on a first audit. Otherwise, sort every prior finding from step 3b into exactly one of
+Skip this on a first audit. Otherwise every entry of `$STATE/priors-routed.json` (step 3b) lands in exactly one outcome, by its `route`:
+
+- `carried-unchanged` → status `carried-unchanged`, the prior's own severity, file, line, claim, evidence and cited files. No auditor read it and no
+  skeptic checks it; it is **graded** — its files are unchanged and covered, so the defect is still there.
+- `carried-not-run` → status `carried-not-run`, reason `dimension not run`. Not graded.
+- `recheck` → the outcome of its re-check in *Verify* below: `still-open` (UPHELD) or `resolved` (REFUTED).
+- `auditor` → the table below.
+
+An `auditor`-routed prior finding is sorted into exactly one of
 these outcomes, taking the **first row that applies**, top to bottom. A prior finding **matches** a line from this run when that line names the same file
 with a line number within ±3 of the prior one, or when the line's evidence ends with
 `(was <file>:<line>)` and that names the prior finding. A **new** (Critical/Important/Minor) line within ±3 matches only when its claim
@@ -435,14 +534,14 @@ or a `(was …)` reference needs no claim check.
 
 | Prior finding | Outcome |
 |---|---|
-| a `still-open` or new line from this run matches it | **still open** (re-checked). Dedupe above already placed it: in the Still-open table, or merged into a new finding that beat it |
-| its dimension did not run this time | **carried**, `not re-checked — dimension not run` |
-| its dimension's auditor returned 15 lines (the cap) | **carried**, `not re-checked — auditor at line cap` |
-| otherwise | **resolved**: its auditor was handed it, re-checked it and dropped it, which the template allows only when the claim no longer holds |
+| a `still-open` or new line from this run matches it | **still open** (re-checked), status `still-open`. Dedupe above already placed it: in the Still-open table, or merged into a new finding that beat it |
+| its auditor (the shard it was routed to) returned 15 lines (the cap) | **carried**, status `carried-not-run`, reason `auditor at line cap` |
+| otherwise | **resolved**, status `resolved`: its auditor was handed it, re-checked it and dropped it, which the template allows only when the claim no longer holds |
 
 The cap case is not "resolved" because an auditor that ran out of lines may simply have dropped
-the confirmation. A carried finding goes in the Still-open table and is **not graded**: nobody
-looked at it this run.
+the confirmation. A `carried-not-run` finding goes in the Still-open table and is **not graded**: nobody
+looked at it this run. A finding that matched a prior keeps the prior's id (`priorId` in `findings.json`, below); one merged into a new finding
+that beat it hands that new finding its `priorId`.
 
 ### Verify (skeptic pass)
 
@@ -462,6 +561,14 @@ the pass per step 3's stop rule. Prompt:
 Append step 3's code index line to this prompt too when `<repo>/.codegraph/` exists — "follow
 the callers" is the query it answers in one call.
 
+**Re-checks ride the same pass.** Every `recheck`-routed prior finding (step 3b), whatever its severity — Minor included, since the alternative is
+carrying it unseen — gets one skeptic with the same prompt, using the prior's `<file>:<line>`, claim and evidence. When a cited file no longer exists,
+add one sentence and the diff that removed it (`git -C <repo> log --diff-filter=D -1 -p -- <path>`, or "deleted, not in git history" when that is
+empty): "`<path>` has since been deleted; here is the change that removed it." Batch them with the new findings' skeptics, in the same waves of at
+most 20 (under `serial`, after them, in `priors-routed.json` order).
+
+After every skeptic returns — a re-check included — add its id to `$STATE/agents.json` with step 3c's command, `skeptics` in place of `auditors`.
+
 - **UPHELD** → keeps its severity; the reason becomes its *verification note*.
 - **REFUTED** → moves to the *Refuted* appendix with the refutation text, and is
   **excluded from the grade**.
@@ -479,7 +586,14 @@ the callers" is the query it answers in one call.
 
     <file>:<line> | UPHELD|REFUTED | <reason>
 
-Findings that get no skeptic — Minor, `census-verified`, `still-open` — get no line; there is
+and for a re-check, tagged with the prior's id so a resume does not repeat it:
+
+    recheck | <prior id> | UPHELD|REFUTED | <reason>
+
+A re-check's verdict maps as `reconcile.mjs`'s `recheckStatus` does: `UPHELD` → `still-open` at the prior's severity, the reason its verification
+note; `REFUTED` → `resolved`. Any other verdict is a skeptic that broke its reply contract: re-dispatch it once, and never guess its status.
+
+Findings that get no skeptic — Minor, `census-verified`, `still-open`, `carried-unchanged`, `carried-not-run` — get no line; there is
 nothing to re-run for them. A skeptic that failed on a usage limit gets no line either (step 3's stop rule). On a resume, any finding already
 listed here keeps its recorded verdict and is not re-dispatched.
 
@@ -488,13 +602,51 @@ listed here keeps its recorded verdict and is not re-dispatched.
 Critical, then Important, then Minor. Within a severity, order by dimension in this
 fixed order: `architecture`, `fe-be`, `db`, `runtime`, `tests`, `docs`, `bugs`, `security`.
 
+### Write `findings.json`
+
+Step 4 ends by writing `$STATE/findings.json`: a JSON array, in rank order, of **every** finding this run settled — new ones (verified, census-verified
+or Minor), refuted ones, and every prior finding from `priors-routed.json` in its outcome. Each object:
+
+| Field | Value |
+|---|---|
+| `dimensions` | array of dimension names; two after a cross-dimension dedupe (`["db","bugs"]`) |
+| `severity` | `Critical` \| `Important` \| `Minor` — a prior's restored severity |
+| `file`, `line` | from the `file:line` field; `line` a number |
+| `claim`, `evidence` | the line's fields, verbatim |
+| `fix` | the auditor's suggested fix, when its reply gave one; else omit |
+| `failureScenario` | the concrete inputs or state that go wrong, one or two sentences (`""` for a Minor or a carried prior) |
+| `verification` | the skeptic's reason (UPHELD or REFUTED), `census-verified`, `unverified` (Minor), `re-checked by its auditor` (an auditor-matched `still-open`), or `not re-checked` (carried) |
+| `cited` | `[{"path": …}]`: `file`, then every other `path:line` the evidence names, de-duplicated; a prior's own `cited` paths for a carried or re-checked prior |
+| `status` | `new`, `refuted`, `still-open`, `carried-unchanged`, `carried-not-run` or `resolved` |
+| `reason` | `carried-not-run` only: `dimension not run` or `auditor at line cap` |
+| `priorId` | the prior finding's `id` whenever this finding is, or absorbed, a prior one; else omit |
+
+Every id in `priors-routed.json` must appear as a `priorId` exactly once: step 6's `runjson.mjs` refuses to write a run that drops one. When dedupe
+folds two prior findings into one, that finding takes the first one's id in `priors-routed.json` order, and the other is written as its own
+`still-open` entry with its prior fields and `priorId`.
+
 ## 5. Grade
 
-Per dimension, on **post-verification** counts — refuted excluded; `census-verified` counted,
-still-open counted at its restored severity, carried (`not re-checked`) excluded:
+Run, after `findings.json` is written:
 
-    score = 10·Critical + 3·Important + 1·Minor
-    A = 0   ·   B ≤ 2   ·   C ≤ 6   ·   D ≤ 12   ·   F > 12
+    node "$CLAUDE_SKILL_DIR/grade.mjs" --state "$STATE"
+
+It writes `$STATE/grades.json` — per dimension `{grade, note?, C, I, M}`, plus `overall` and `bump` — from `findings.json`, the census `loc`
+denominators and the dimensions in `scope.json`. Never grade by hand; this section says what it computes, so you can explain a grade.
+
+Counted, per dimension: the findings whose status is `new` (refuted excluded; `census-verified` counted), `still-open` (at its restored severity) and
+`carried-unchanged` — the grade describes the repo, not the slice this run read. `carried-not-run` is excluded: nobody looked. A finding with two
+dimensions counts in each. A dimension's grade is the **worse of two ladders**:
+
+- **Severity ladder**, Criticals and Importants only:
+
+      score = 10·Critical + 3·Important
+      A = 0   ·   B ≤ 2   ·   C ≤ 6   ·   D ≤ 12   ·   F > 12
+
+  One Important is C. B is unreachable on this ladder; Minors moved to the next one.
+- **Minor-density ladder**: Minors per 10 KLOC of the census `loc.source` (`loc.docs` for `docs`) — 0 → A, ≤ 2 → B, ≤ 6 → C, ≤ 12 → D, else F
+  (`DENSITY_THRESHOLDS` in `grade.mjs`). Not the dimension's scope size: security's scope can be a handful of files. With no denominator (0, or a
+  census that could not produce it) the dimension grades on the severity ladder alone and its report-card Note says `severity only: no denominator`.
 
 A dimension that ran and found nothing is **A**. A dimension nobody audited gets **`—`**
 and is excluded from the overall grade.
@@ -508,35 +660,62 @@ unbumped. Two or more dimensions tied at the worst grade: no bump either.
 The ladder is A · B · C · D · F — **there is no E**, so a lone F bumps to D, and **A never
 bumps** (it is already the top).
 
-*Example:* security 1 Critical + 1 Minor = 11 → D; tests 2 Important = 6 → C; rest A or B; `db`
-skipped (`—`). Six ran, D held by one → **overall C**; state the bump in the report card.
+*Example:* security 1 Critical + 1 Minor = severity 10 → D, density well under 2 → B, so D; tests 2 Important = 6 → C; rest A or B; `db`
+skipped (`—`). Six ran, D held by one → **overall C**; the rendered report card states the bump.
 
 ## 6. Write the report
 
 Path `<repo>/audits/YYYY-MM-DD-audit.md`, where `<repo>` is the path you censused and the date
 is today's local one. If that file exists insert `-2` before `.md`, then `-3`, and so on —
-never overwrite a prior report. Create `audits/` if missing. It is the only file you write in
-the audited repo. Write the chosen path to `$STATE/report-path.txt` **before** writing the
-report itself, so an interruption between the two does not shift the suffix on the retry.
+never overwrite a prior report. Create `audits/` if missing. Write the chosen path to `$STATE/report-path.txt` **before** writing
+anything else, so an interruption does not shift the suffix on the retry. Its `run.json` takes the same name with `.json` for `.md`
+(`2026-11-30-audit-2.md` → `2026-11-30-audit-2.json`). The report, its `run.json` and `audits/coverage.json` are the only files you write in the
+audited repo.
 
-**Assembling the report by script splices auditor text — so never as a replacement string.**
-`String.prototype.replace(placeholder, text)` reads `` $` ``, `$'`, `$&` and `$1` inside `text` as
-patterns, and finding lines quote shell metacharacters all the time: on 2026-10-15 one ``($`, …)``
-in a security finding pasted the whole report prefix into the Minor table, twice. Pass a function
-(`.replace(ph, () => text)`), or concatenate. Same for `sed` with untrusted text in the RHS.
+Then, in this order — each command run from any directory, `<repo>` the manifest's `repo`:
 
-Sections in exactly this order, all nine always present; an empty one says `None.`
+1. **Write `$STATE/report-extras.json`** — the parts of the report only you know:
+
+       {"reportPath":"<the .md path>","priorReport":"<the prior .md path, or null on a first audit>",
+        "notCovered":["<one Not covered bullet, markdown, no leading '- '>", …],
+        "unparsed":["<each malformed auditor line, verbatim>", …],
+        "skippedDims":{"<dim>":"<census reason>", …},
+        "cardNotes":{"<dim>":"<one-line report-card note>", …}}
+
+   `skippedDims` holds every dimension step 2 skipped or the user did not request (reason `not requested`); `cardNotes` is optional per dimension.
+2. **Coverage stats:** `node "$CLAUDE_SKILL_DIR/record.mjs" <repo> --state "$STATE" --dry-run` — reads `scope.json` and `spans/`, writes
+   `$STATE/coverage-stats.json` (per dimension: files dispatched, `read`, `listed`, `changed, not read`, never covered, oldest coverage, read share)
+   and nothing in the repo.
+3. **run.json:** `node "$CLAUDE_SKILL_DIR/runjson.mjs" --state "$STATE" --out <the .json path>` — assembles the run from `$STATE` (contract:
+   `docs/run-json.md` in this plugin) and validates it. A non-zero exit writes nothing and names what is wrong — most often a prior finding missing
+   from `findings.json`: fix `findings.json` and run it again. Never write the report around it.
+4. **The report:** `node "$CLAUDE_SKILL_DIR/render-report.mjs" <the .json path> > <the .md path>`. The renderer builds the markdown from run.json
+   alone, by concatenation; never hand-edit its output and never assemble a report yourself. If you ever must splice finding text into a template,
+   never as a replacement string: `String.prototype.replace(placeholder, text)` reads `` $` ``, `$'`, `$&` and `$1` inside `text` as patterns, and
+   finding lines quote shell metacharacters all the time — on 2026-10-15 one ``($`, …)`` in a security finding pasted the whole report prefix into the
+   Minor table, twice. Pass a function (`.replace(ph, () => text)`), or concatenate. Same for `sed` with untrusted text in the RHS.
+5. **The ledger:** `node "$CLAUDE_SKILL_DIR/record.mjs" <repo> --state "$STATE"` — writes `<repo>/audits/coverage.json`: a `read` entry for each file
+   an auditor read at least half of, a `listed` entry for the other dispatched files where that counts as coverage, nothing for a file edited mid-run
+   or a dimension without a ledger. Once per run, after the report — never per checkpoint.
+
+The rendered report holds these sections in exactly this order, all nine `##` sections always present; an empty one says `None.`
 rather than disappearing:
 
     # Audit — <repo name> — YYYY-MM-DD
-    header: tier (plus `serial` when this invocation used it) · dimensions run · dimensions skipped · census topline (files, LOC,
+    header: tier (plus `serial` when this invocation used it) · mode — `delta — <D> files dispatched of <S> in scope; sample reached coverage
+    dated <date>` (or `sample empty`), `full (requested)` or `full — <reason>` · dimensions run · dimensions skipped · census topline (files, LOC,
     top languages) · `dead-code tools: knip <status>, jscpd <status>` (`dead-code tools: n/a — no package.json` when
     `deadCode.applicable` is false; `dead-code tools: measurement failed — <errors.deadCode>` when the section errored; append
     `install knip / jscpd for measured dead code` when either status is `not-installed`) · prior report link or "first audit" · the
     "census unavailable — figures approximated" stamp when step 1 fell back
     ## Report card
     | Dimension | Grade | C / I / M | Note |  one row per dimension, skipped ones
-    included with grade `—` + census reason; then overall grade and the bump applied.
+    included with grade `—` + census reason; on a delta run a dimension that ran full says so and why in its Note; then overall grade and the bump
+    applied.
+    ## Coverage
+    | Dimension | In scope | Changed | Dependents | Sample | Skipped | Dispatched | Read | Listed | Changed, not read | Never covered |
+    Oldest coverage | Read share | — one row per dimension that ran. `changed, not read` counts *changed* files an auditor was handed and did not
+    read; they stay uncovered and come back next run.
     ## Critical findings
     each entry MUST begin with the auditors' own 5-field line —
     `<severity> | <dimension> | <file>:<line> | <claim> | <evidence>` — as its header line,
@@ -548,8 +727,8 @@ rather than disappearing:
     table only — severity, dimension, `file:line`, claim — every row `unverified`.
     ## Still open from last audit
     table only — | Severity | Dimension | file:line | Claim | Status | — severity is the
-    restored one, Status is `re-checked` or `not re-checked — <reason>` (step 4's reconcile).
-    A re-checked row cites this run's `file:line` and claim, a carried row the prior report's.
+    restored one, Status is `re-checked` (still-open), `not re-checked — file unchanged` (carried-unchanged) or `not re-checked — <reason>`
+    (carried-not-run). A re-checked row cites this run's `file:line` and claim, a carried row the prior report's.
     Rows in step 4's rank order: severity, then the fixed dimension order.
     Step 3b re-reads every row, so keep the columns. `None.` on a first audit.
     ## Resolved since last audit
@@ -559,23 +738,24 @@ rather than disappearing:
     appendix: the finding, then the skeptic's refutation. Malformed auditor lines go
     here too, verbatim, marked `unparsed`.
     ## Not covered
-    the honesty section — what this run did not look at:
+    the honesty section — what this run did not look at (`report-extras.json` `notCovered`):
       - each dimension skipped in step 2, with its census reason
       - quick tier: how many of `inventory.fileCount` files were in no sampling list
+      - deep delta: each dimension's *skipped* count — covered at their current version, not re-read this run (the Coverage table has the numbers)
       - dimensions whose auditor hit its 15-line cap (there may be more there)
       - how many prior findings were carried `not re-checked`, and why
       - `inventory.skippedForSize` files excluded from content stats
       - "no churn data (not a git work tree)" when the census's `git` is false
-      - any section that failed (`errors.<section>`)
-      - deep tier: whatever the auditors' own Glob enumeration left out
+      - any section that failed (`errors.<section>`), and each dimension that ran without a ledger because of it
+      - deep tier by directory: whatever the auditors' own Glob enumeration left out
 
 ## 7. Chat output
 
 Four things, then stop:
 
-1. **One verdict line** — dimensions run, counts per severity, overall grade, and on a re-run
-   the reconcile counts. E.g. `7 dimensions · 1 Critical, 4 Important, 9 Minor · overall C ·
-   vs last: 3 still open, 5 resolved, 2 not re-checked`.
+1. **One verdict line** — dimensions run, the mode, counts per severity, overall grade, and on a re-run
+   the reconcile counts. E.g. `7 dimensions · delta, 212 of 1,480 files · 1 Critical, 4 Important, 9 Minor · overall C ·
+   vs last: 3 still open, 6 carried unchanged, 5 resolved, 2 not re-checked`.
 2. **The Critical findings inline**, one `file:line — claim` per line. Importants get a count
    only; they are in the report.
 3. **The report path.**
@@ -589,24 +769,28 @@ Four things, then stop:
 No census dump, no methodology recap, no per-dimension prose — the report is the long form.
 
 **Check the written report before dropping state:** exactly one `# Audit` heading, the nine `##`
-sections once each, and the Minor-table, Still-open and Resolved row counts equal to what step 4
-produced. Every prior finding from step 3b appears exactly once: in Still open, in Resolved, or
-merged into a new finding. The
-inputs to rebuild it live only in `$STATE`; delete them first and a corrupt report can only be
+sections once each — Report card, Coverage, Critical findings, Important findings, Minor findings, Still open from last audit, Resolved since last
+audit, Refuted, Not covered — the Coverage table holding one row per dimension that ran, and the Minor-table, Still-open and Resolved row counts equal
+to what step 4 produced. Every prior finding from step 3b appears exactly once: in Still open, in Resolved, or
+merged into a new finding. The `.json` beside the report and `audits/coverage.json` both exist (no `coverage.json` only when every dimension ran
+without a ledger). The inputs to rebuild them live only in `$STATE`; delete them first and a corrupt report can only be
 repaired by hand, as the 2026-10-15 backlog-manager run had to.
 
 Then drop the run state — `rm -rf "$STATE"`, and only ever a path under `/tmp/audit-state/`.
-The report is the durable artifact; state left behind makes the next run look like a resume.
+The report, its run.json and the ledger are the durable artifacts; state left behind makes the next run look like a resume.
 
 ## Edge cases
 
 | Situation | Do |
 |---|---|
-| Not a git work tree (`git: false`) | Everything still runs. `meta.churnTop` is empty, so churn-based sampling falls back to `inventory.biggestFiles` / `meta.entryPoints`; say "no churn data" in *Not covered*. |
+| Not a git work tree (`git: false`) | Everything still runs. `meta.churnTop` is empty, so churn-based sampling falls back to `inventory.biggestFiles` / `meta.entryPoints`; say "no churn data" in *Not covered*. The ledger keeps a content snapshot per run instead of a commit, so dependents still work. |
 | Empty / near-empty repo | Under 10 files or under 200 total LOC: "too little to audit", give the numbers, write no report unless asked. |
 | User overrode an inapplicable dimension | Run it anyway. Tell the auditor the census found no signals; `No findings.` or "not applicable — verified" is a correct answer, and grades A. |
 | Huge repo on quick tier | Sampling is the design, not a bug. Do not silently widen it — name the uncovered file count in *Not covered* and offer `deep`. |
-| A census section failed (`errors.<section>`) | **Not a skip.** Dispatch that dimension with the `errors` text in place of its excerpt — the templates tell the auditor to fall back to its own reads — and name the failure in *Not covered*. See step 2. |
-| Run interrupted (session died, token or usage limit, connection dropped) | Re-invoke with the **same** tier and dimensions. Step 0 finds `$STATE/manifest.json`, reuses the census and every checkpointed auditor/skeptic reply, and re-dispatches only what is missing. A different tier or dimension set wipes the state and starts fresh. `serial` is not part of that identity: add it to finish a run under a tight usage limit, one agent at a time. |
-| Partial re-run (`/audit security` after a full audit) | Only security's prior findings go to an auditor. Every other dimension's prior findings are carried into Still open as `not re-checked — dimension not run`. They are never dropped and never marked resolved. |
+| A census section failed (`errors.<section>`) | **Not a skip.** Dispatch that dimension with the `errors` text in place of its excerpt — the templates tell the auditor to fall back to its own reads — and name the failure in *Not covered*. See step 2. Its `scope.json` mode is `full — census unavailable for <dim>`: directory dispatch, no ledger entries. |
+| Run interrupted (session died, token or usage limit, connection dropped) | Re-invoke with the **same** tier, dimensions and `full` token. Step 0 finds `$STATE/manifest.json`, reuses the census, `scope.json` and every checkpointed auditor/skeptic reply, and re-dispatches only what is missing. A different tier, dimension set or `full` wipes the state and starts fresh. `serial` is not part of that identity: add it to finish a run under a tight usage limit, one agent at a time. The ledger is untouched until step 6, so an interrupted run never half-writes it. |
+| Partial re-run (`/audit security` after a full audit) | Only security's prior findings are routed (step 3b). Every other dimension's prior findings are carried into Still open as `not re-checked — dimension not run`. They are never dropped and never marked resolved. |
 | An auditor returns `No findings.` | That dimension ran and is clean **at this tier**: grade A, with the tier's scope stated in *Not covered*. Distinct from a skipped `—`. |
+| Unusable coverage ledger (invalid JSON, merge-conflict markers, unknown schema, or written for a different scope — whole repo vs one package) | `scope.mjs` runs every dimension full with reason `coverage ledger unreadable: <cause>` or `coverage ledger scope differs`; the report header names it, and step 6 writes a fresh ledger over it. Never hand-repair a ledger to rescue it. |
+| `git merge` stops on `audits/coverage.json` or a colliding `audits/<date>[-N]-audit.md/.json` (two machines audited the same repo) | From the conflicted merge, run `node "$CLAUDE_SKILL_DIR/merge-ledger.mjs" <repo>`: it merges the two ledgers per file and dimension (current content version first, then deeper tier, then later run) and stages it, and moves the incoming report pair to the next free `-N`. Then finish the merge as usual. |
+| First delta run on a repo already audited without a ledger | Optional, the user's call: seed the ledger from that audit's session instead of paying for a full run — `node "$CLAUDE_SKILL_DIR/seed-ledger.mjs" <session-id> --at <commit that run audited> --tier <quick\|deep> --repo <repo>` (`--after <ISO time>` when the session holds more than one audit run; `--force` to replace an existing ledger). It seeds `read` entries only and prints its one risk: templates edited since that run are treated as unchanged. Tell the user that risk before running it; without a seed the first run is full (`no coverage ledger`). |
