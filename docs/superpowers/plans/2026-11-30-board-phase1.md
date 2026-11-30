@@ -213,7 +213,8 @@ Spec §3 (Stack, The skill stays zero-dependency), §11 (how the server imports 
   `dist`; guide-manager's `server/src/render/assets.controller.ts:19-31` does the same with its marker). In Jest the `import()` needs
   `--experimental-vm-modules` (set in `test:app`); add `cjs` and `mjs` to `moduleFileExtensions`; neither may match `transform`.
   **Spike this first:** Step 1's smoke test is the gate. If it cannot pass under Jest 29, stop and report it — do not copy `validateRun`.
-- `jest.config.ts`: guide-manager's (preset ts-jest, `testEnvironment: 'node'`, `testMatch` `<rootDir>/test/**/*.test.ts(x)`, `setupFiles:
+- `jest.config.ts`: guide-manager's, plus `moduleNameMapper` `{ '\\.css$': '<rootDir>/test/style-stub.cjs' }` — create that one-line
+  `module.exports = {}` here: guide-manager's config has no CSS handling, and Tasks 8–12 import their own `.css` from component files (preset ts-jest, `testEnvironment: 'node'`, `testMatch` `<rootDir>/test/**/*.test.ts(x)`, `setupFiles:
   ['reflect-metadata']`); component suites use the `@jest-environment jsdom` docblock.
 - `vite.config.ts`: root `client`, server port `WEB_PORT || 5179`, `host: process.env.WEB_HOST || '127.0.0.1'` (spec anti-goal: never reachable
   off this machine except through `pnpm run tailnet`; compose sets `WEB_HOST=0.0.0.0` inside the container), `allowedHosts: ['.ts.net']`, proxy `/api` →
@@ -330,7 +331,9 @@ Spec §4 (Remove from the board), §6 Settings (Board pane), §7 (`/meta`, `/set
   - `test/fixtures.ts`: `makeHome(): string` (tmp `AM_HOME`, realpath'd); `writeRegistry(home, entries | raw string)`; `makeRepo(root, name, records:
     { file: string; run?: object; raw?: string }[], mdFiles?: string[]): string` (creates `<root>/<name>/audits/…`, returns the realpath);
     `baseRun(): Run` (deep clone of `skills/audit/test/fixture-report/run.json`); `runAt(runId, overrides?)` (base run with that `runId` and
-    findings re-ided). `bootApp(env)`: creates the Nest app with `AM_HOME`/`AM_PROJECTS_ROOT` set, listening on `127.0.0.1` (copy guide-manager's
+    findings re-ided); `strippedRun(): Run` — only what `validateRun` checks: `schema` 1, a `runId`, `date`, `dims { run: ['fe-be'], skipped: [] }`,
+    `dimensions: {}`, one finding `{ id, status: 'new', severity: 'Minor', dimensions: ['fe-be'] }` (no `firstSeen`); no `repo`, `commit`, `tier`,
+    `mode`, `overall`, `census`, `cost`, `buckets`, `summary`, `unparsed`, `notCovered`. `bootApp(env)`: creates the Nest app with `AM_HOME`/`AM_PROJECTS_ROOT` set, listening on `127.0.0.1` (copy guide-manager's
     `test/listen-loopback.ts`).
 
 - [ ] **Step 1: Write failing e2e tests** (supertest against `bootApp`):
@@ -383,7 +386,7 @@ Spec §5 (all), §8 rows on records.
   - `shared/derive.ts` (pure, no Node imports, used by server and client):
     - `openCounts(findings): Counts` — statuses `new`, `still-open`, `carried-unchanged`, `carried-not-run`, one count per finding by severity.
     - `modeOf(run, order: readonly string[]): Mode` where
-      `Mode = { tier: string; label: 'incremental'|'full'|null; fullDims: { dim: string; reason?: string }[] }`. Rules:
+      `Mode = { tier: string | null; label: 'incremental'|'full'|null; fullDims: { dim: string; reason?: string }[] }`. Rules:
       `label` null when `tier === 'quick'` or `mode` has no keys; `full` when every dimension in `mode` is `full`; else `incremental`, with
       `fullDims` = the `full` ones in `order` (the server passes `DIMENSIONS`).
     - `tierMode(m: Mode): string` — `quick` → `quick`; else `` `${tier} · ${label}` `` (`deep · incremental`, `deep · full`), or `tier` alone when
@@ -426,10 +429,14 @@ Spec §5 (all), §8 rows on records.
       setting it inside a test file does not change the zone); assert `Intl.DateTimeFormat().resolvedOptions().timeZone === 'Europe/Berlin'`, then
       `('2026-10-20','2026-10-30')` → 10, `('2026-03-25','2026-04-01')` → 7, `('2026-11-30','2026-11-30')` → 0, `addDays('2026-10-24', 2)` →
       `2026-10-26`, `addDays('2026-03-01', -1)` → `2026-02-28`.
+    - `stripped record` — `modeOf(strippedRun(), DIMENSIONS)` → `{ tier: null, label: null, fullDims: [] }`, `tierMode` → `–`, `openCounts` →
+      `{ C: 0, I: 0, M: 1 }`; `readRow` on a folder holding only that record → state `ok`, no unreadable.
 - [ ] **Step 2: Run** `pnpm run test:app -- test/server/reader.test.ts test/server/derive.test.ts` — expected FAIL.
 - [ ] **Step 3: Implement** `reader.ts` and `shared/derive.ts` per Interfaces; add `Mode` and `RunRecord` to `shared/types.ts` (`Run` and `Finding`
-  come from Task 4). Absent optional fields: `tier` missing → `tierMode` returns the label alone, or `–` with no label; `overall` missing →
-  `{ grade: null, bump: false }` wherever a summary carries it.
+  come from Task 4). Absent optional fields (`validateRun`, `skills/audit/runjson.mjs:27-47`, checks only schema, runId, date, dims, dimensions,
+  findings' id/status/severity/dimensions): `tier` missing → `Mode.tier` null and `tierMode` returns the label alone, or `–` with no label;
+  `mode` missing → treated as `{}`; `overall` missing → `{ grade: null, bump: false }`; `unparsed`/`notCovered` missing → `[]`;
+  `dimensions[d]` missing for a dimension in `dims.run` → grade null, `readShare` null; a finding's `firstSeen` missing → the run's `runDay`.
 - [ ] **Step 4: Run** `pnpm test` — expected PASS.
 - [ ] **Step 5: Commit** `feat(board): read run records and derive open counts and mode`.
 
@@ -493,6 +500,8 @@ Spec §5 (Derived values), §6 (what each view needs), §7 (rows, runs, report, 
     - `report route` — serves the sibling `.md` bytes with `text/plain; charset=utf-8`; deleting the `.md` → 404 with the exact message; a record
       whose `reportPath` names another file still serves the sibling.
     - `run detail` — `prior` names the previous runId and runDay; `open` as above; `mode.label` `incremental`.
+    - `stripped record` — a row whose only record is `strippedRun()`: `GET /api/rows` 200 with `latest.overall` `{ grade: null, bump: false }`,
+      every grade null, `mode.label` null; run detail 200; trends 200 with one aging item whose `firstSeen` is the run's `runDay`.
     - `bad params never read outside` — `GET /api/rows/..%2F..%2Fetc/runs` → 404 `No such repo.`; `/api/rows/<id>/runs/..%2F..%2Fx` → 404
       `No such run.`; `/api/rows/<id>/runs/<runId>/report` for a runId that exists in another row → 404 `No such run.`; trends `?last=0`,
       `?last=x`, `?from=2026-11-30` alone, `?from=2026-12-01&to=2026-11-01` → 400 `Bad range.`
@@ -539,7 +548,7 @@ built in Task 12; the settings module is here).
   - `useBoardSettings()` — GET/PUT `/api/settings`, exposes `{ settings, save(patch): Promise<void>, error: string | null }`.
   - `SideRail` — brand, **Overview** with count pill (row count), rows nested (overall grade letter, name, red `N Crit` pill when `latest.open.C >
     0`), **Settings**, footer: ui-kit `VersionChip` (`label` = `v<meta.version>`, `dot` false, `onClick` a no-op — there is no releases
-    feature; import ui-kit's stylesheet) and `registry · N repos`. Row order = Overview's current sort (prop).
+    feature; ui-kit's stylesheet is imported once in `client/src/main.tsx`, before `./styles.css`) and `registry · N repos`. Row order = Overview's current sort (prop).
   - `ApiDown` — "The board API is not reachable." and a **Retry** button that re-runs the failed load.
   - `Banner` — `registry.json could not be read — <cause>` when `rows.registry.readable` is false.
   - `App.tsx` — loads `/api/meta`, `/api/rows`, `/api/settings` once (and again on Retry and after a Remove), holds the Overview sort (initial value
@@ -689,7 +698,7 @@ Spec §6 Run, §7 run routes, §8. Mock: `Run.dc.html` (+ `html/Run.html`); `00-
     omitted when there is one run), `isSelectable` = day has a run in `/runs`. A picked day opens the newest run of that day.
   - Absent optional fields (a valid record may lack them): `commit` null → header omits that segment; `census` missing → LOC `–`; `cost` missing
     → agents `–`; `buckets` missing → the coverage line reads `no coverage ledger` and the buckets line is omitted; `summary` missing → no
-    summary line; `tier`/`overall` per Task 5.
+    summary line; `tier` missing → header omits the tier segment; `overall` and the rest per Task 5.
   - Facts: Overall (`–` when null; `one-letter bump applied` sub-line when `bump`), mode (`tierMode` bold + `modeNote` sub-line, as the mock's
     fact at `Run.dc.html:103`), LOC (`<source> source · <total> total` formatted with thousands separators, or `<total> total`), dimensions
     `<R> run · <S> skipped`, `<agents> agents`, prior run (link with its date) or `first record`, **Markdown report** link
@@ -708,8 +717,8 @@ Spec §6 Run, §7 run routes, §8. Mock: `Run.dc.html` (+ `html/Run.html`); `00-
   - `run-view.test.tsx` (jsdom, fetch mocked with the base fixture as `RunDetail`, `meta.dimensions` the eight):
     - header `30 Nov · deep · f791402` with `RunDetail.runDay` `2026-11-30` while the record's `date` stays `2026-11-29` (run day from `runDay`,
       not `date`), crumb `Overview / claude-agents-dashboard`.
-    - stripped record (only the fields `validateRun` checks; no `tier`, `overall`, `census`, `cost`, `buckets`, `summary`, `commit` null) →
-      renders without throwing: Overall `–`, LOC `–`, agents `–`, every card `no coverage ledger`, no commit segment in the header.
+    - `strippedRun()` (Task 4) as `RunDetail.run`, `runDay` `2026-11-30` → renders without throwing: header `30 Nov` (no tier, no commit
+      segment), Overall `–`, LOC `–`, agents `–`, the fe-be card `no coverage ledger` with grade `–`.
     - facts: `B` with `one-letter bump applied`; `deep · incremental` and `security ran full — census unavailable for security`;
       `66,683 source · 189,949 total`; `4 run · 1 skipped`; `9 agents`; `first record` when `prior` is null; report link href.
     - cards in order fe-be, runtime, docs, security; security card `no coverage ledger`; fe-be card `read 40% of 300`; skipped card `db` with
