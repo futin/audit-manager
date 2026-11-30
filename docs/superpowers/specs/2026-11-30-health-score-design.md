@@ -24,8 +24,8 @@ shows the per-run flow of findings on the Trends page.
 
 ## Goals
 
-- Every dimension that ran has an integer score 0–100; the letter is read off the score. Fixing a Critical raises the score whenever it is 10 or
-  more, and fixing an Important whenever it is 18 or more (below those, two neighbouring counts can round to the same integer — e.g. 20 and 21
+- Every dimension that ran has an integer score 0–100; the letter is read off the score. Fixing a Critical raises the score whenever it is 11 or
+  more, and fixing an Important whenever it is 19 or more, whatever the Minor term (below those, two neighbouring counts can round to the same integer — e.g. 20 and 21
   Important both score 14).
 - The score has no floor: there is no letter-style bottom step where a dimension sits for runs on end; past the points above it keeps moving with
   every few fixes.
@@ -157,7 +157,10 @@ The first row is the anti-goal: seven clean dimensions and one open Critical can
 **One source for scores.** The server loads `grade.mjs` through the skill bridge. For every run it serves, each dimension and the overall carry
 `score` and `grade`:
 
-- A record whose overall and every dimension that ran have a `score` is shown as recorded. A record with some scores missing is regraded whole.
+- A record is shown as recorded when the `score` key is present on `overall` (null allowed, for a run where nothing ran) and on every dimension
+  that ran. A record with any of those keys missing is regraded whole.
+- In a regrade, a dimension in `dims.run` with no recorded `C` / `I` / `M` gets no score and no letter (shown as `–`) and is left out of the mean
+  and the cap.
 - A record that has none (anything imported, anything written before this change) is **regraded** by the server from its recorded `C` / `I` / `M`
   and census `loc`, with the skill's functions. The denominator is `loc.source` (`loc.docs` for `docs`) when it is a number above 0. Only an
   imported record (one with `imported`, see `docs/run-json.md`) falls back to `loc.total`, because that is all an imported record has; any other
@@ -185,7 +188,7 @@ The first row is the anti-goal: seven clean dimensions and one open Critical can
 **Run** (mock: `docs/design/mockups/Run.dc.html`):
 
 - The overall fact reads `Overall B 78` beside the big letter chip. The line under it is, in this order of precedence: `regraded — report printed F`
-  for a regraded run (with the letter its record stored); `held by fe-be (63)` when the cap decided the overall; otherwise nothing. A regraded run
+  for a regraded run (with the letter its record stored; when the record stored no letter, the line is left out); `held by fe-be (63)` when the cap decided the overall; otherwise nothing. A regraded run
   that is also capped shows the regraded line and puts the held-by text in the chip's tooltip. The "one-letter bump applied" text is gone: no run
   shown under this rule has a bump.
 - Each dimension card shows the letter chip, the score in bold, then the name. A skipped dimension keeps its dash and has no score.
@@ -207,7 +210,8 @@ Skill (`node --test`): every row of the two anchor tables, exactly; the band edg
 a multi-dimension finding counting in each; `carried-not-run` not counted; `validateRun` on a record with scores, without scores, with `E`, and with a
 bad score; the rendered report card and both overall sentences (capped and not).
 
-Board (Jest): a record with scores is served as recorded and unmarked; a record without is regraded, marked, and carries `printed`; the three
+Board (Jest): a record with scores is served as recorded and unmarked; a record without is regraded, marked, and carries `printed`; a record with `overall.score: null` and nothing run is not regraded; a
+ran dimension with no recorded counts comes out with no score and stays out of the mean; the three
 denominator fallbacks (`loc.source` / `loc.docs`; `loc.total` on an imported record; none on a native record without `loc.source`); Trends columns
 carry per-run new and resolved counts, and the header's found = the sum of the `+` counts, resolved = the sum of the `−` counts, open now = the
 newest shown bar's total (the three need not reconcile: the range may start mid-history and carried findings stay open); Overview's change text and worst-first sort on
