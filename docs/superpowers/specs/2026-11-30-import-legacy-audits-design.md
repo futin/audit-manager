@@ -72,23 +72,43 @@ node skills/audit/import-legacy.mjs --repo <path> [--repo <path> …] [--write] 
 - `--write` writes each record (atomic: temp file in `audits/`, then rename) and, unless `--no-register`, registers the repo with scope `.` through
   `register.mjs`'s exported helpers — same registry file, same `AM_HOME` override.
 - Reports considered: `<repo>/audits/` entries matching the board's `RECORD_RE` with extension `md` (`<day>[-N]-audit[-N].md`, i.e. the plain name,
-  the same-day `-audit-2` and the merged-in `-2-audit`). Order: date, then N (absent = 1) — the same rule as SKILL.md §3b.
+  the same-day `-audit-2` and the merged-in `-2-audit`). **Order key:** date, then N — the number in either position, absent = 1 — then the filename
+  as a string (so `<day>-2-audit.md` and `<day>-audit-2.md` on one day still get a fixed order).
 - A report whose `.json` sibling already exists is skipped, but **its record is still loaded** as the chain's predecessor for the next report (ids
-  carry forward from a real record too).
-- Exit codes: `0` when every report converted or was skipped; `1` when any report failed (unreadable, no report card, or its record failed
-  `validateRun`) — that report is not written, the others are, and the error names the file; `2` on usage errors.
+  carry forward from a real record too). A skipped record that carries `imported` also has its `.md` re-parsed for the matching aids that are not
+  record fields (line ranges, `(was …)`), so an interrupted run that is re-run gives the same ids as one uninterrupted run.
+- **A failure stops that repo's chain.** A report fails when it cannot be read, has no report card, its record fails `validateRun`, or its existing
+  `.json` predecessor is unreadable. Then that report and every later report of the same repo are not converted, since their ids would chain from the
+  wrong predecessor and an existing `.json` is never replaced. Earlier reports are written as usual, and the other `--repo`s carry on. The error
+  names the file and the cause.
+- Exit codes: `0` when every report converted or was skipped; `1` when any repo's chain stopped on a failure; `2` on usage errors (no `--repo`, an
+  unknown flag).
+- Edge cases, one line each:
+  - A `--repo` that does not exist → error for that repo, exit 1, others carry on.
+  - No `audits/` folder, or no matching `.md` in it → `no legacy reports` and nothing written. Exit 0. Registered with `--write` anyway, since the
+    user named the repo.
+  - Every report skipped because its `.json` exists → nothing written; registered with `--write`.
+  - A chain stopped on its first report → the repo is **not** registered: it would show as a row with no record.
+  - The registry cannot be read, or the save fails → one warning line, as `register.mjs`'s `main` does (`skills/audit/register.mjs:110,123`). The
+    records stay written and the exit code is unchanged.
 
 ### Record fields
 
-Unknowns follow one rule: the field is present with an empty value of its own type (`null`, `[]`, `{}`), never absent and never guessed.
+Unknowns follow one rule: the field is present with an empty value of its own type (`null`, `[]`, `{}`), never absent and never guessed. There are
+two exceptions, both to match how the board reads records: a finding's `line` is omitted, not `null`, when the location has no line number, and
+`census.loc` is `null`, not an object, when the total is unknown (see the table).
+
+Header values and report-card cells are read **after stripping emphasis and code markup** (`**`, `*`, `` ` ``): `Tier: **deep**` (brickwright),
+`**F**` grades (every ixray card), `**—**` (the scoped prior's skipped rows). Header labels themselves come in three dressings — `- **Tier:**`,
+`**Tier:**`, and `Tier:` inside one `·`-separated paragraph — and all three are read the same way.
 
 | Field | From |
 |---|---|
 | `schema` | `1` |
 | `imported` | **New.** `{ from: "<md filename>", at: "<ISO timestamp of the import>" }`. Absent on records `/audit` writes. Added to `run-json.md` first. |
-| `runId` | `<YYYYMMDD>T0000<NN>-nogit`, `NN` = N − 1, two digits (`…T000000-nogit` for the plain name, `…T000001-nogit` for `-2`). Unique per repo, sorts in report order, and matches the documented `-nogit` shape. |
-| `repo` | the `--repo` path, realpath'd |
-| `scope` | `.` |
+| `runId` | `<YYYYMMDD>T0000<NN>-nogit`, `NN` = the report's 0-based position among that day's reports in the order key above, two digits (`…T000000-nogit` for the day's first, `…T000001-nogit` for its second). Unique per repo, sorts in report order, matches the documented `-nogit` shape. A day with more than 100 reports is a failure for that report. |
+| `repo` | the `--repo` path, realpath'd; for an out-of-folder prior, the folder holding its `audits/` (realpath'd), as a scoped `/audit` records it (`scope.mjs` runs from the package root) |
+| `scope` | `.`; for an out-of-folder prior, that folder's path relative to `--repo` (`apps/web`) |
 | `commit` | `null` |
 | `date` | the filename's date |
 | `tier` | `quick` / `deep` when the header's tier value starts with that word, else `null` |
@@ -96,10 +116,10 @@ Unknowns follow one rule: the field is present with an empty value of its own ty
 | `mode` | `{}` |
 | `dims.run` | report-card rows with an `A`–`F` grade, in the fixed `DIMENSIONS` order |
 | `dims.skipped` | report-card rows whose grade is `—`/`-`, `{ dim, reason }` with the row's note (`Skipped: ` prefix stripped) as the reason |
-| `priorReport` | path of the chain predecessor's `.md` (`audits/<name>`), `null` for the first |
-| `reportPath` | `audits/<name>.md` |
-| `overall` | `{ grade, bump }`: grade from the `Overall: X` line. `bump` is read from the **first sentence after the grade only** (later sentences talk about earlier runs, e.g. cad 2026-11-29 "On 2026-11-27 … bumped"): true when it says the grade bumps / is bumped, false when it says no bump applies or says nothing *(builder check; my call)* |
-| `census` | `{ files, loc: { total, source: null, docs: null }, topLanguages, deadCode: null, stamps: [] }`. `files` from "N files". `total` only from an "N LOC" figure **not preceded by a language name** — in 8 of 21 headers the only "N LOC" is one language's (`ts 63,165 LOC`, `TypeScript 88,776 LOC`), and that is never recorded as the total; `null` then. `topLanguages` the `lang N` pairs as listed (up to five), language names as written (`ts`, `TypeScript`, `MJS` all occur). Any of them `null`/`[]` when not stated *(builder check; my call)* |
+| `priorReport` | the chain predecessor's `.md` path relative to `repo` (`audits/<name>`; for the root report whose predecessor is an out-of-folder prior, `apps/web/audits/2026-09-03-audit.md`), `null` for the first |
+| `reportPath` | `audits/<name>.md`, relative to the record's own `repo` |
+| `overall` | `{ grade, bump }`: grade from the `Overall: X` line. `bump` is read from the **first sentence in that paragraph that mentions a bump**, ignoring any sentence that names another date (cad 2026-11-29 "On 2026-11-27 … bumped" is about an earlier run): true when it says the grade bumps / is bumped (brickwright 2026-10-24's second sentence "is bumped one letter"), false when it says no bump applies, or when no sentence mentions a bump *(builder check, review 1; my call)* |
+| `census` | `{ files, loc, topLanguages, deadCode: null, stamps: [] }`, read **only from the text after the `Census:` / `Census topline:` label** up to the next header label (elsewhere "143 files changed" is not the census). `files` from "N files". `loc` is `{ total, source: null, docs: null }` when a total is known, and `null` otherwise: `total` comes only from an "N LOC" figure **not preceded by a language name**. In 8 of 21 headers the only "N LOC" belongs to one language (`ts 63,165 LOC`, `TypeScript 88,776 LOC`), and that is never recorded as the total. `loc: null` because the board's Run view prints `loc.total` whenever `loc` is an object (`client/src/views/Run/Facts.tsx:10-12`) and shows `–` for `null`. `topLanguages` are the `lang N` pairs as listed (up to five), with language names as written (`ts`, `TypeScript`, `MJS` all occur). `files` is `null` and `topLanguages` is `[]` when not stated *(builder check, review 1; my call)* |
 | `notCovered` | the *Not covered* section's bullets, without `- ` |
 | `unparsed` | see Findings |
 | `cost` | `null` |
@@ -125,11 +145,12 @@ row marked "merged into this run's …" is kept as its own `still-open` finding 
 Line shapes, read as SKILL.md §3b reads a markdown prior (the importer is the same reading, extended to the Resolved and Refuted sections):
 
 1. The 5-field line `Severity | dims | file:line | claim | evidence`: as a `### ` heading (August), as a plain paragraph line, or as a plain line under
-   a `### file:line` heading (ixray). Bold-wrapped lines (`**…**`) are unwrapped first. A **4-field** line (no evidence; cad 2026-08-27 *Refuted*) parses
-   with `evidence` `""`.
-   Entry paragraphs supply `failureScenario` (`Failure scenario` label), `verification` (`Verification`, `Verification note (…)`, `Refutation` labels)
-   and `fix` (`Fix` label) — the label bold or italic, ending in `.` or `:`. An entry's `Dimensions:` paragraph (`bugs+architecture+tests`) replaces
-   the line's dimension field.
+   a `### file:line` or `### <n>. <title>` heading (ixray; the scoped prior). Bold- or backtick-wrapped lines (`**…**`, `` `…` ``) are unwrapped first.
+   A **4-field** line (no evidence; cad 2026-08-27 *Refuted*) parses with `evidence` `""`.
+   The entry's text up to the next entry supplies `failureScenario` (`Failure scenario` label), `verification` (`Verification`, `Verification (UPHELD)`,
+   `Verification note (…)`, `Refutation` labels, or unlabelled text beginning `UPHELD` / `REFUTED`) and `fix` (`Fix` label). A label is bold or italic
+   and ends in `.` or `:`. Several labels may share one paragraph (cad 2026-10-15): each runs up to the next label. An entry's `Dimensions:` paragraph
+   (`bugs+architecture+tests`) replaces the line's dimension field.
 2. A table row: columns located by header name — Severity, Dimension, Location / file:line, Claim, Evidence, Status — so order and extra columns do not
    matter. `evidence` from an Evidence column when there is one, else `""`.
 3. The bullet list of older reports' *Still open*: `file:line`, claim and dimension from the bullet, wherever in the bullet they sit (lookout writes
@@ -141,14 +162,27 @@ Context that may fill a field the row lacks *(builder check; my call — each is
   ~37 rows), *Critical* → `Critical`, *Important* → `Important`. Never in *Still open* / *Resolved* / *Refuted*, which mix severities — there the
   §3b default applies (bullet: `Minor`; table/line with no severity: `unparsed`).
 - **Line ranges**: `file:646-986` → `line` 646 (the range start), and the full range kept for matching.
-- **Symbol locations**: `file:readTail` → `file` kept, `line` `null`.
+- **Symbol locations**: `file:readTail` → `file` kept, `line` **omitted** (the board's `where()` tests `line === undefined`, so `null` would show as
+  `file:null`; `client/src/views/Run/FindingDetail.tsx:6`, `client/src/views/Trends/AgingList.tsx:18`). Such a row matches only on match tier 3, or on
+  tier 1 through its `(was …)`.
 - **`(was file:line)`** in the location cell, the claim, or a bullet's `; was …` suffix → stripped from the location and kept as the finding's
   previous location, for matching only (not a record field).
 
 Normalisation, all as §3b: `severity` with any suffix dropped (`Minor (unverified)` → `Minor`); `file` without backticks; `dimensions` split on `+`;
 `cited` `[{ path: file }]` with no `v`. `failureScenario` and `verification` are `""` when the report gives none — the same as `runjson.mjs`
-`runFinding` writes. A row whose dimension or file still cannot be read, or whose severity cannot be read or filled as above, goes to `unparsed`
-verbatim. Prose, `None.`, table headers and separator rows are not findings and not unparsed.
+`runFinding` writes.
+
+**Candidate lines.** Inside the seven findings sections, these are candidates:
+- a table body row;
+- a list bullet;
+- a `### ` heading;
+- a line holding three or more ` | ` separators;
+- a paragraph that opens with a bold, numbered lead (`**1. …**`, as in the scoped prior's *Refuted*).
+
+A candidate that does not yield a finding by the shapes above goes to `unparsed` verbatim, so no finding-shaped entry vanishes. A row is also not a
+finding when its dimension or file cannot be read, or its severity can be neither read nor filled as above. Two cases are not candidates and never
+go to `unparsed`: a `### file:line` or `### <n>. <title>` heading followed by a 5-field line, because that line is the entry; and the entry's own
+labelled paragraphs. Everything else is not a candidate either: prose, `None.`, table headers and separator rows.
 
 ### Ids and first-seen across the chain
 
@@ -166,7 +200,10 @@ authors moved rows to the current line — including the oldest open finding (ca
 3. Same file and a shared dimension, and the predecessor has **exactly one** unmatched open finding in that file and dimension. This rule is sound
    only because a *Still open* / *Resolved* row is a predecessor finding by definition. It never applies to a `new` row.
 
-Ties within a tier go to the nearest line, then to the first in report order. Each predecessor finding is matched at most once.
+**Each tier runs over all still-unmatched rows (*Still open* and *Resolved* together) before the next tier starts.** Rule 3's "exactly one" counts
+the predecessor's findings that are still unmatched after tiers 1 and 2. Example: lookout 2026-10-31's *Still open* `bootstrap.ts:178` should match
+2026-10-24's `bootstrap.ts:178`, not be blocked because its sibling `bootstrap.ts:114` is matched only later by a *Resolved* row. Ties within a tier
+go to the nearest line, then to the first row in report order. Each predecessor finding is matched at most once.
 
 - A matched finding takes the predecessor's `id` and `firstSeen`.
 - An unmatched finding gets `F-<runId>-<n>`, with n counting from 1 in report order. Its `firstSeen` is:
@@ -225,9 +262,21 @@ Printed per report, never fatal:
   - a predecessor's open `tests` finding is carried as `carried-not-run` / `dimension not run` into a report whose `dims.run` lacks `tests`, and
     again into the report after it; it is dropped once a report runs `tests` without listing it;
   - a Minor table with no Severity column yields `Minor` rows; a 4-field line yields evidence `""`; `file:646-986` yields line 646; `file:readTail`
-    yields line `null`;
-  - `bump` is true for "is bumped one letter", false for "no bump applies", and false when only a later sentence says "bumped";
-  - a census `ts 63,165 LOC` with no other LOC figure yields `loc.total` `null`;
+    yields a finding with no `line` key;
+  - `bump` is true for "is bumped one letter" in the paragraph's second sentence (brickwright 2026-10-24), false for "no bump applies", and false
+    when the only "bumped" sits in a sentence naming another date (cad 2026-11-29);
+  - a census `ts 63,165 LOC` with no other LOC figure yields `census.loc` `null`; "143 files changed … Census: 1212 files" yields `files` 1212;
+  - `Tier: **deep**` yields tier `deep`; a card cell `**F**` yields grade `F`;
+  - tier order across rows: a predecessor holding `b.ts:114` and `b.ts:178`, with a *Still open* row `b.ts:178` and a *Resolved* row `b.ts:114`
+    listed after it, matches each row to its own predecessor finding;
+  - a backtick-wrapped 5-field line under `### 1. <title>`, a paragraph holding both `**Failure scenario.**` and `**Verification note (UPHELD).**`,
+    and an unlabelled `REFUTED — …` paragraph each parse into the right fields; a `**1. `x.ts:1` — "claim" (architecture).**` *Refuted* entry that
+    fits no shape lands in `unparsed`;
+  - a chain whose second of three reports has no report card: the first is written, the second and third are not, the exit code is 1;
+  - re-running after an interrupted `--write` (first record written, its `.md` holds `x.ts:10-30`, the second report's row reads `x.ts:25`) yields the
+    same ids as one uninterrupted run;
+  - two same-day reports `<day>-2-audit.md` and `<day>-audit-3.md` get runIds `…T000000-nogit` and `…T000001-nogit`;
+  - a `--repo` with no `audits/` prints `no legacy reports`, exit 0;
   - Status `not re-checked — dimension not run` → `carried-not-run` with reason `dimension not run`;
   - `2026-10-15-audit.md` → runId `20261015T000000-nogit`, `2026-10-15-audit-2.md` → `20261015T000001-nogit`, and the second's predecessor is the
     first;
@@ -238,7 +287,7 @@ Printed per report, never fatal:
   listed for the user before `--write` is run.
 - After `--write`, the board's Overview shows all four repos with grades and Trends charts their history (checked in the browser).
 
-### A prior outside `<repo>/audits/` (user's decision, 2026-11-30)
+## A prior outside `<repo>/audits/` (user's decision, 2026-11-30)
 
 ixray's `audits/2026-11-06-audit.md` names `apps/web/audits/2026-09-03-audit.md` as its prior. That scoped report sits outside the folder the script
 scans, and 31 of the November report's `re-checked` *Still open* rows come from it. The user picked: **use it as the chain's predecessor, and give it
@@ -246,7 +295,11 @@ no board row of its own.**
 
 - When the chain's **oldest** report has a header `Prior report:` naming a `<date>[-N]-audit.md` that exists elsewhere in the repo, the importer
   converts that report too. It writes the record beside that report, as `apps/web/audits/2026-09-03-audit.json`, with `scope` set to the folder's
-  path relative to the repo (`apps/web`).
+  path relative to the repo (`apps/web`). For `repo`, `reportPath` and the root report's `priorReport`, see the field table.
+- The prior is found from the header's markdown link target, resolved relative to the report's own folder:
+  `[apps/web/audits/2026-09-03-audit.md](../apps/web/audits/2026-09-03-audit.md)` in `audits/` resolves to `<repo>/apps/web/audits/…`. When the
+  header has no link, the bare path is resolved relative to `--repo`. A resolved path outside `--repo`, or one with no file, gives the warning
+  `prior <path> not found`. The chain then starts at the oldest root report, as if no prior were named.
 - That record is the predecessor of the oldest root report, so ids and firstSeen carry across the scope boundary, and that report's `priorReport`
   names it.
 - The scoped folder is **not registered**. Only `--repo` itself is registered, with scope `.`. A one-run row frozen in September would only clutter
