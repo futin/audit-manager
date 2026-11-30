@@ -88,3 +88,67 @@ export type Mode = { tier: string | null; label: 'incremental' | 'full' | null; 
 
 /** One valid run record read from `audits/`: its basename, the run day (the filename's leading date, never `run.date`) and the parsed run. */
 export type RunRecord = { file: string; runDay: string; run: Run };
+
+export type RowState = 'ok' | 'no-run-record' | 'folder-not-found';
+
+export type LatestSummary = {
+  runId: string;
+  runDay: string;
+  mode: Mode;
+  overall: { grade: string | null; bump: boolean };
+  /** Every dimension key; null when the dimension is not in `dims.run` or has no grade. */
+  grades: Record<string, string | null>;
+  open: Counts;
+};
+
+export type RowSummary = {
+  id: string;
+  name: string;
+  path: string;
+  scope: string;
+  state: RowState;
+  latest: LatestSummary | null;
+  hasPrior: boolean;
+  priorGrade: string | null;
+  runCount: number;
+  mdOnly: number;
+  unreadable: { file: string; cause: string }[];
+};
+
+export type RowsResponse = { registry: { readable: boolean; cause?: string }; rows: RowSummary[] };
+
+export type RunListItem = { runId: string; runDay: string; tier: string | null; overall: { grade: string | null; bump: boolean }; open: Counts };
+
+export type RunDetail = { run: Run; runDay: string; file: string; prior: { runId: string; runDay: string } | null; open: Counts; mode: Mode };
+
+export type TrendColumn = {
+  runId: string;
+  runDay: string;
+  tier: string | null;
+  overall: string | null;
+  grades: Record<string, { grade: string | null; carried: boolean }>;
+  open: Counts;
+};
+
+export type AgingItem = {
+  id: string;
+  runId: string;
+  severity: Severity;
+  dimensions: string[];
+  status: FindingStatus;
+  reason?: Finding['reason'];
+  claim?: string;
+  file?: string;
+  line?: number;
+  firstSeen: string;
+};
+
+export type TrendsResponse = {
+  /** Valid runs in the row, whatever the range. */
+  total: number;
+  mdOnly: number;
+  unreadable: number;
+  columns: TrendColumn[];
+  newest: { new: number; resolved: number; refuted: number } | null;
+  aging: AgingItem[];
+};
