@@ -191,7 +191,8 @@ Route carries row id, `runId` and optionally a finding id (selects that finding 
   (run.json has none); no line when that list is empty. The legend line under the cards as mocked.
 - Findings: tabs **New / Still open / Resolved / Refuted** with counts. Still open = `still-open` + `carried-unchanged` + `carried-not-run`, each row
   tagged "re-checked", "carried — file unchanged" or "carried — <reason>". Refuted also lists `unparsed` lines after the findings, tagged
-  `unparsed`, with no severity; they count in the tab but not in "R refuted". Within a tab, rows group by severity, Critical first, in report order. Each row: severity, claim, `file:line`, dimensions, status tag.
+  `unparsed`, with no severity; they count in the tab but not in "R refuted". Within a tab, rows group by severity, Critical first, in report order.
+  Each row: severity, claim, `file:line`, dimensions, status tag.
 - Selecting a row shows the detail panel: severity, dimensions, status, claim, `file:line`, Evidence, Failure scenario, Verification, Fix (when
   present), first seen, cited files. Text is shown as text — never rendered as HTML.
 - Initial tab: the first of New, Still open, Resolved, Refuted with any entries, and its first row selected. An empty tab reads "None." A run with
