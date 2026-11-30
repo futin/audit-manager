@@ -1,6 +1,6 @@
 # Import legacy audit reports into run records — design
 
-Status: draft, 2026-11-30. Branch `feat/import-legacy-audits`.
+Status: draft, 2026-11-30 (approach and the scoped-prior question decided by the user). Branch `feat/import-legacy-audits`.
 
 ## Intent
 
@@ -234,15 +234,27 @@ Printed per report, never fatal:
   - an existing `.json` is not overwritten, and its finding ids carry into the next imported report;
   - dry run writes no file and leaves the registry untouched; `--write` registers the repo, `--no-register` does not;
   - a garbled findings row lands in `unparsed`, verbatim.
-- Run against the four real repos in dry run: all 21 reports convert with no `validateRun` error. Card-vs-parsed mismatches and `unparsed` lines are
+- Run against the four real repos in dry run: all 22 reports (21 under `audits/` plus ixray's scoped prior) convert with no `validateRun` error. Card-vs-parsed mismatches and `unparsed` lines are
   listed for the user before `--write` is run.
 - After `--write`, the board's Overview shows all four repos with grades and Trends charts their history (checked in the browser).
 
-## Open — the user's call
+### A prior outside `<repo>/audits/` (user's decision, 2026-11-30)
 
-**ixray's scoped report `apps/web/audits/2026-09-03-audit.md`.** This is a 22nd legacy report, outside `<repo>/audits/`. It is the stated prior of
-`audits/2026-11-06-audit.md`, whose *Still open* table carries 31 `re-checked` rows from it. If it is left out, those 31 findings get firstSeen
-2026-11-06 instead of 2026-09-03, and that report's `priorReport` is `null` even though its header names a prior.
+ixray's `audits/2026-11-06-audit.md` names `apps/web/audits/2026-09-03-audit.md` as its prior. That scoped report sits outside the folder the script
+scans, and 31 of the November report's `re-checked` *Still open* rows come from it. The user picked: **use it as the chain's predecessor, and give it
+no board row of its own.**
+
+- When the chain's **oldest** report has a header `Prior report:` naming a `<date>[-N]-audit.md` that exists elsewhere in the repo, the importer
+  converts that report too. It writes the record beside that report, as `apps/web/audits/2026-09-03-audit.json`, with `scope` set to the folder's
+  path relative to the repo (`apps/web`).
+- That record is the predecessor of the oldest root report, so ids and firstSeen carry across the scope boundary, and that report's `priorReport`
+  names it.
+- The scoped folder is **not registered**. Only `--repo` itself is registered, with scope `.`. A one-run row frozen in September would only clutter
+  the board.
+- The prior's own header `Prior report:` is followed the same way, so a chain of out-of-folder priors resolves. The same skip-if-`.json`-exists and
+  dry-run rules apply.
+- Acceptance adds a case: a fixture repo whose oldest root report names `pkg/audits/<day>-audit.md` gets that report converted with `scope: "pkg"`,
+  the root report's still-open row inherits the scoped finding's id and firstSeen, and the registry gains only the root.
 
 ## Left to the builder
 
