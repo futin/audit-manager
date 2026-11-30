@@ -145,3 +145,13 @@ test("CLI: --prior writes priors-routed.json equal to routePriors; without --pri
   assert.equal(r.status, 0, r.stderr);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, "priors-routed.json"), "utf8")), []);
 });
+
+test("a routed prior carries its firstSeen, else the prior run's date, so run.json keeps the first sighting", () => {
+  const scope = scopeOf({ bugs: dimOf({ skipped: ["a.ts"] }) }, ["a.ts"]);
+  const seen = { ...finding("F1", ["bugs"], ["a.ts"]), firstSeen: "2026-11-01" };
+  const fresh = finding("F2", ["bugs"], ["gone.ts"]);
+  assert.deepEqual(routePriors({ priorRun: { date: "2026-11-27", findings: [seen, fresh] }, scope, full: false }), [
+    { id: "F1", route: "carried-unchanged", dim: "bugs", firstSeen: "2026-11-01" },
+    { id: "F2", route: "recheck", dim: "bugs", firstSeen: "2026-11-27" },
+  ]);
+});

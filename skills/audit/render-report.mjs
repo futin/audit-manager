@@ -1,0 +1,161 @@
+#!/usr/bin/env node
+// Renders a run.json (docs/run-json.md) as the markdown report of SKILL.md §6, plus the Coverage section and Mode header of spec D8.
+//
+// Built by concatenation only: finding text quotes shell all the time, and a `String.prototype.replace` with it as the replacement would read `` $` ``
+// and `$&` as patterns (SKILL.md §6).
+//
+// CLI: node render-report.mjs <run.json>   prints the markdown.
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { DIMENSIONS } from "./census.mjs";
+
+const LADDER = ["A", "B", "C", "D", "F"];
+const SEVERITY_ORDER = ["Critical", "Important", "Minor"];
+const STILL_OPEN = ["still-open", "carried-unchanged", "carried-not-run"];
+const NONE = "None.";
+
+const num = (n) => (n === null || n === undefined ? "—" : Number(n).toLocaleString("en-US"));
+const cell = (v) => (v === null || v === undefined ? "—" : String(v));
+const cellText = (s) => String(s).replace(/\|/g, "\\|");
+const dimLabel = (f) => f.dimensions.join("+");
+const where = (f) => `\`${f.file}:${f.line}\``;
+const dimIndex = (d) => (DIMENSIONS.includes(d) ? DIMENSIONS.indexOf(d) : DIMENSIONS.length);
+
+/** Step 4's rank: severity, then the fixed dimension order (stable otherwise). */
+const ranked = (findings) =>
+  [...findings].sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity) || dimIndex(a.dimensions[0]) - dimIndex(b.dimensions[0]));
+const table = (header, rows) => (rows.length === 0 ? NONE : [header, header.replace(/[^|]+/g, "---"), ...rows].join("\n"));
+const fiveField = (f) => `${f.severity} | ${dimLabel(f)} | ${f.file}:${f.line} | ${f.claim} | ${f.evidence}`;
+
+/** `- **Mode:** …` (spec D8). <D> and <S> sum file × dimension pairs over the dimensions that ran delta. */
+export function modeLine(run) {
+  const ran = run.dims.run;
+  const delta = ran.filter((dim) => run.mode[dim]?.mode === "delta");
+  if (delta.length > 0) {
+    const sum = (key) => delta.reduce((n, dim) => n + (run.dimensions[dim]?.buckets?.[key] ?? 0), 0);
+    const oldest = delta.map((dim) => run.dimensions[dim]?.buckets?.sampleOldest).filter(Boolean).sort()[0];
+    const sample = oldest ? `sample reached coverage dated ${oldest}` : "sample empty";
+    return `- **Mode:** delta — ${num(sum("dispatched"))} files dispatched of ${num(sum("inScope"))} in scope; ${sample}`;
+  }
+  const reasons = [...new Set(ran.map((dim) => run.mode[dim]?.reason).filter(Boolean))];
+  if (reasons.length === 1 && reasons[0] === "requested") return "- **Mode:** full (requested)";
+  return reasons.length ? `- **Mode:** full — ${reasons.join("; ")}` : "- **Mode:** full";
+}
+
+function deadCodeLine(dc) {
+  if (!dc) return null;
+  if (dc.error) return `- **dead-code tools:** measurement failed — ${dc.error}`;
+  if (dc.applicable === false) return "- **dead-code tools:** n/a — no package.json";
+  const tools = Object.entries(dc.tools ?? {});
+  const line = tools.map(([name, status]) => `${name} ${status}`).join(", ");
+  const hint = tools.some(([, status]) => status === "not-installed") ? " · install knip / jscpd for measured dead code" : "";
+  return `- **dead-code tools:** ${line}${hint}`;
+}
+
+function header(run) {
+  const c = run.census ?? {};
+  const langs = (c.topLanguages ?? []).map(([lang, loc]) => `${lang} ${num(loc)}`).join(", ");
+  const skipped = run.dims.skipped.length ? run.dims.skipped.map((s) => `${s.dim} (${s.reason})`).join(", ") : "none";
+  const prior = run.priorReport ? `[${path.basename(run.priorReport)}](${path.basename(run.priorReport)})` : "first audit";
+  return [
+    `# Audit — ${path.basename(run.repo ?? "repo")} — ${run.date}`,
+    "",
+    `- **Tier:** ${run.tier}${run.serial ? " · serial" : ""}`,
+    modeLine(run),
+    `- **Dimensions run:** ${run.dims.run.join(", ")} · **skipped:** ${skipped}`,
+    `- **Census:** ${num(c.files)} files, ${num(c.loc?.total)} LOC${langs ? ` · ${langs}` : ""}`,
+    deadCodeLine(c.deadCode),
+    `- **Prior report:** ${prior}`,
+    ...(c.stamps ?? []).map((stamp) => `- **${stamp}**`),
+  ].filter((l) => l !== null).join("\n");
+}
+
+function reportCard(run) {
+  const headerDelta = run.dims.run.some((dim) => run.mode[dim]?.mode === "delta");
+  const skippedOf = new Map(run.dims.skipped.map((s) => [s.dim, s.reason]));
+  const all = [...run.dims.run, ...skippedOf.keys()].sort((a, b) => dimIndex(a) - dimIndex(b));
+  const rows = all.map((dim) => {
+    if (skippedOf.has(dim)) return `| ${dim} | — | — | ${cellText(skippedOf.get(dim))} |`;
+    const d = run.dimensions[dim];
+    const m = run.mode[dim];
+    const modeNote = headerDelta && m?.mode === "full" ? (m.reason === "requested" ? "full (requested)" : `full — ${m.reason}`) : null;
+    const note = [modeNote, d.note, d.summary].filter(Boolean).join("; ");
+    return `| ${dim} | ${cell(d.grade)} | ${d.C} / ${d.I} / ${d.M} | ${cellText(note)} |`;
+  });
+  const { grade, bump } = run.overall ?? {};
+  let overall = `**Overall: ${grade ?? "—"}.**`;
+  if (bump) {
+    const worst = LADDER[LADDER.indexOf(grade) + 1];
+    const holder = run.dims.run.find((dim) => run.dimensions[dim]?.grade === worst);
+    overall = `**Overall: ${grade}** — bumped one letter from ${worst}: only ${holder} holds ${worst}.`;
+  }
+  return `${table("| Dimension | Grade | C / I / M | Note |", rows)}\n\n${overall}`;
+}
+
+function coverage(run) {
+  const header = "| Dimension | In scope | Changed | Dependents | Sample | Skipped | Dispatched | Read | Listed | Changed, not read | Never covered | Oldest coverage | Read share |";
+  const rows = run.dims.run.map((dim) => {
+    const b = run.dimensions[dim]?.buckets ?? {};
+    const share = b.readShare === null || b.readShare === undefined ? "—" : `${Math.round(b.readShare * 100)}%`;
+    const cols = [b.inScope, b.changed, b.dependents, b.sample, b.skipped, b.dispatched, b.read, b.listed, b.changedNotRead, b.neverCovered].map(num);
+    return `| ${dim} | ${cols.join(" | ")} | ${cell(b.oldestCoverage)} | ${share} |`;
+  });
+  return table(header, rows);
+}
+
+const entries = (findings) =>
+  findings.length === 0 ? NONE
+    : findings.map((f) => `${fiveField(f)}\n\n**Failure scenario:** ${f.failureScenario}\n\n**Verification:** ${f.verification}`).join("\n\n");
+
+function stillOpenStatus(f) {
+  if (f.status === "still-open") return "re-checked";
+  if (f.status === "carried-unchanged") return "not re-checked — file unchanged";
+  return `not re-checked — ${f.reason}`;
+}
+
+function refuted(run) {
+  const parts = ranked(run.findings.filter((f) => f.status === "refuted")).map((f) => `${fiveField(f)}\n\n**Refutation:** ${f.verification}`);
+  for (const line of run.unparsed ?? []) parts.push(`unparsed — ${line}`);
+  return parts.length ? parts.join("\n\n") : NONE;
+}
+
+export function renderReport(run) {
+  const of = (status, severity) => ranked(run.findings.filter((f) => f.status === status && (!severity || f.severity === severity)));
+  const sections = [
+    ["Report card", reportCard(run)],
+    ["Coverage", coverage(run)],
+    ["Critical findings", entries(of("new", "Critical"))],
+    ["Important findings", entries(of("new", "Important"))],
+    ["Minor findings", table("| Severity | Dimension | file:line | Claim |",
+      of("new", "Minor").map((f) => `| Minor (unverified) | ${dimLabel(f)} | ${where(f)} | ${cellText(f.claim)} |`))],
+    ["Still open from last audit", table("| Severity | Dimension | file:line | Claim | Status |",
+      ranked(run.findings.filter((f) => STILL_OPEN.includes(f.status)))
+        .map((f) => `| ${f.severity} | ${dimLabel(f)} | ${where(f)} | ${cellText(f.claim)} | ${stillOpenStatus(f)} |`))],
+    ["Resolved since last audit", table("| Severity | Dimension | file:line | Claim |",
+      of("resolved").map((f) => `| ${f.severity} | ${dimLabel(f)} | ${where(f)} | ${cellText(f.claim)} |`))],
+    ["Refuted", refuted(run)],
+    ["Not covered", (run.notCovered ?? []).length ? run.notCovered.map((b) => `- ${b}`).join("\n") : NONE],
+  ];
+  return `${header(run)}\n${sections.map(([title, body]) => `\n## ${title}\n\n${body}\n`).join("")}`;
+}
+
+function main(argv) {
+  if (argv.length !== 1) {
+    process.stderr.write("usage: render-report.mjs <run.json>\n");
+    return 2;
+  }
+  process.stdout.write(renderReport(JSON.parse(fs.readFileSync(argv[0], "utf8"))));
+  return 0;
+}
+
+function resolvedArgv1() {
+  try {
+    return fs.realpathSync(process.argv[1]);
+  } catch {
+    return path.resolve(process.argv[1]);
+  }
+}
+
+if (process.argv[1] && resolvedArgv1() === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));

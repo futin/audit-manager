@@ -38,9 +38,12 @@ export function routePriors({ priorRun, scope, full }) {
   const routed = [];
   for (const f of priorRun.findings ?? []) {
     if (!OPEN.has(f.status)) continue;
+    // run.json keeps the first sighting of a defect across runs; a prior with no firstSeen of its own was first seen in that prior run.
+    const seen = f.firstSeen ?? priorRun.date;
+    const push = (entry) => routed.push(seen ? { ...entry, firstSeen: seen } : entry);
     const ran = order(f.dimensions.filter((d) => scope.dims[d]));
     if (ran.length === 0) {
-      routed.push({ id: f.id, route: "carried-not-run", dim: f.dimensions[0] });
+      push({ id: f.id, route: "carried-not-run", dim: f.dimensions[0] });
       continue;
     }
     const cited = f.cited?.length ? f.cited : [{ path: f.file }];
@@ -51,15 +54,15 @@ export function routePriors({ priorRun, scope, full }) {
     const target = ran.find((dim) => scope.dims[dim].shards === null || rels.some((rel) => inBuckets(scope.dims[dim], rel)));
     if (full || cited.some((c) => c.v === undefined)) {
       const dim = target ?? first;
-      routed.push(auditor(f, dim, scope.dims[dim], rels));
+      push(auditor(f, dim, scope.dims[dim], rels));
       continue;
     }
     if (target) {
-      routed.push(auditor(f, target, scope.dims[target], rels));
+      push(auditor(f, target, scope.dims[target], rels));
       continue;
     }
     const carried = ran.every((dim) => cited.every((c) => scope.dims[dim].skipped.includes(c.path) && scope.versions[c.path] === c.v));
-    routed.push({ id: f.id, route: carried ? "carried-unchanged" : "recheck", dim: first });
+    push({ id: f.id, route: carried ? "carried-unchanged" : "recheck", dim: first });
   }
   return routed;
 }

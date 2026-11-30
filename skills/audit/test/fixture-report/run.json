@@ -1,0 +1,386 @@
+{
+  "schema": 1,
+  "runId": "20261129T101500-f791402",
+  "repo": "/repos/claude-agents-dashboard",
+  "scope": ".",
+  "commit": "f79140206d007187dd00a033ca35803ba7b301d4",
+  "date": "2026-11-29",
+  "tier": "deep",
+  "serial": false,
+  "mode": {
+    "fe-be": {
+      "mode": "delta"
+    },
+    "runtime": {
+      "mode": "delta"
+    },
+    "docs": {
+      "mode": "delta"
+    },
+    "security": {
+      "mode": "full",
+      "reason": "census unavailable for security"
+    }
+  },
+  "dims": {
+    "run": [
+      "fe-be",
+      "runtime",
+      "docs",
+      "security"
+    ],
+    "skipped": [
+      {
+        "dim": "db",
+        "reason": "no datastore in scope"
+      }
+    ]
+  },
+  "priorReport": "2026-11-27-audit.md",
+  "reportPath": "audits/2026-11-29-audit.md",
+  "overall": {
+    "grade": "B",
+    "bump": true
+  },
+  "census": {
+    "files": 838,
+    "loc": {
+      "total": 189949,
+      "source": 66683,
+      "docs": 22175
+    },
+    "topLanguages": [
+      [
+        "TypeScript",
+        112525
+      ],
+      [
+        "Markdown",
+        25624
+      ],
+      [
+        "HTML",
+        18156
+      ]
+    ],
+    "deadCode": {
+      "applicable": true,
+      "tools": {
+        "knip": "ran",
+        "jscpd": "not-installed"
+      }
+    },
+    "stamps": [
+      "census unavailable — figures approximated"
+    ]
+  },
+  "notCovered": [
+    "**db** was skipped because there is no datastore in scope: census `db.deps`, `db.schemaPaths`, `db.sqlFiles` and `db.queryHits` are all empty.",
+    "`inventory.skippedForSize`: 0 files excluded from content stats."
+  ],
+  "unparsed": [
+    "bugs | server/lib/usage.ts | no line number in this auditor line"
+  ],
+  "dimensions": {
+    "fe-be": {
+      "grade": "C",
+      "C": 0,
+      "I": 1,
+      "M": 0,
+      "summary": "Important: hook script files are served unredacted to tokenless peers.",
+      "buckets": {
+        "inScope": 300,
+        "changed": 10,
+        "dependents": 5,
+        "sample": 15,
+        "skipped": 270,
+        "dispatched": 30,
+        "read": 25,
+        "listed": 5,
+        "changedNotRead": 1,
+        "neverCovered": 40,
+        "oldestCoverage": "2026-11-12",
+        "readShare": 0.4,
+        "sampleOldest": "2026-11-12"
+      }
+    },
+    "runtime": {
+      "grade": "B",
+      "C": 0,
+      "I": 0,
+      "M": 2,
+      "summary": "an unpruned `frozen` map and a still-open full-corpus stat walk",
+      "buckets": {
+        "inScope": 200,
+        "changed": 2,
+        "dependents": 1,
+        "sample": 3,
+        "skipped": 194,
+        "dispatched": 6,
+        "read": 6,
+        "listed": 0,
+        "changedNotRead": 0,
+        "neverCovered": 10,
+        "oldestCoverage": "2026-11-20",
+        "readShare": 0.9,
+        "sampleOldest": "2026-11-20"
+      }
+    },
+    "docs": {
+      "grade": "B",
+      "C": 0,
+      "I": 0,
+      "M": 2,
+      "summary": "guide and deck excerpts drifted after #620",
+      "buckets": {
+        "inScope": 100,
+        "changed": 4,
+        "dependents": 0,
+        "sample": 0,
+        "skipped": 96,
+        "dispatched": 4,
+        "read": 3,
+        "listed": 1,
+        "changedNotRead": 1,
+        "neverCovered": 5,
+        "oldestCoverage": "2026-11-27",
+        "readShare": 0.85,
+        "sampleOldest": null
+      }
+    },
+    "security": {
+      "grade": "A",
+      "C": 0,
+      "I": 0,
+      "M": 0,
+      "summary": "audited and clean",
+      "buckets": {
+        "inScope": 0,
+        "changed": 0,
+        "dependents": 0,
+        "sample": 0,
+        "skipped": 0,
+        "dispatched": null,
+        "read": null,
+        "listed": null,
+        "changedNotRead": null,
+        "neverCovered": null,
+        "oldestCoverage": null,
+        "readShare": null,
+        "sampleOldest": null
+      }
+    }
+  },
+  "findings": [
+    {
+      "id": "F-20261129T101500-f791402-1",
+      "severity": "Important",
+      "dimensions": [
+        "fe-be"
+      ],
+      "file": "server/lib/management.ts",
+      "line": 1099,
+      "claim": "The server scrubs secrets from hook commands but sends the hook script file those commands point to unredacted.",
+      "evidence": "readHooksConfig scrubs HookInfo.command (management.ts:350) but still resolves scriptPath (:353), and servablePathsOf adds that path to the servable set.",
+      "failureScenario": "a user hook script under `~/.claude/hooks/` holds a token; a LAN device with no `ANSWER_TOKEN` calls `GET /api/configs/file?path=<script>` and reads it.",
+      "verification": "skeptic UPHELD. The claim holds up in the code.",
+      "status": "new",
+      "firstSeen": "2026-11-29",
+      "cited": [
+        {
+          "path": "server/lib/management.ts",
+          "v": "a1"
+        }
+      ]
+    },
+    {
+      "id": "F-20261129T101500-f791402-2",
+      "severity": "Minor",
+      "dimensions": [
+        "runtime"
+      ],
+      "file": "server/lib/compact-window.ts",
+      "line": 52,
+      "claim": "The `frozen` map, which pins each transcript's compact-window snapshot, is never pruned or capped.",
+      "evidence": "",
+      "failureScenario": "",
+      "verification": "",
+      "status": "new",
+      "firstSeen": "2026-11-29",
+      "cited": [
+        {
+          "path": "server/lib/compact-window.ts",
+          "v": "a2"
+        }
+      ]
+    },
+    {
+      "id": "F-20261129T101500-f791402-3",
+      "severity": "Minor",
+      "dimensions": [
+        "docs"
+      ],
+      "file": "docs/guides/learning/hooks/guide/fail-open.md",
+      "line": 70,
+      "claim": "The guide gives `exit 0` counts that `grep -c 'exit 0' scripts/*-hook.sh` no longer returns",
+      "evidence": "",
+      "failureScenario": "",
+      "verification": "",
+      "status": "new",
+      "firstSeen": "2026-11-29",
+      "cited": [
+        {
+          "path": "docs/guides/learning/hooks/guide/fail-open.md",
+          "v": "a3"
+        }
+      ]
+    },
+    {
+      "id": "F-20261127T090000-abc1234-7",
+      "severity": "Minor",
+      "dimensions": [
+        "runtime"
+      ],
+      "file": "server/lib/scan-snapshot.ts",
+      "line": 91,
+      "claim": "Every /api/sessions poll (every 3 s per open tab) still runs a fresh listTranscripts.",
+      "evidence": "",
+      "failureScenario": "",
+      "verification": "",
+      "status": "still-open",
+      "firstSeen": "2026-11-20",
+      "cited": [
+        {
+          "path": "server/lib/scan-snapshot.ts",
+          "v": "a4"
+        }
+      ]
+    },
+    {
+      "id": "F-20261127T090000-abc1234-9",
+      "severity": "Minor",
+      "dimensions": [
+        "docs"
+      ],
+      "file": "docs/guides/tutor/usage/usage-3-inspector.html",
+      "line": 230,
+      "claim": "The usage-3 deck still quotes code that has changed or moved, so 3 of its excerpts fail verify-deck",
+      "evidence": "",
+      "failureScenario": "",
+      "verification": "",
+      "status": "carried-unchanged",
+      "firstSeen": "2026-11-27",
+      "cited": [
+        {
+          "path": "docs/guides/tutor/usage/usage-3-inspector.html",
+          "v": "a5"
+        }
+      ]
+    },
+    {
+      "id": "F-20261127T090000-abc1234-11",
+      "severity": "Minor",
+      "dimensions": [
+        "fe-be"
+      ],
+      "file": "server/lib/transcript.ts",
+      "line": 345,
+      "claim": "The client fix for subagent launches only went halfway.",
+      "evidence": "",
+      "failureScenario": "",
+      "verification": "",
+      "status": "carried-not-run",
+      "firstSeen": "2026-11-27",
+      "cited": [
+        {
+          "path": "server/lib/transcript.ts",
+          "v": "a6"
+        }
+      ],
+      "reason": "auditor at line cap"
+    },
+    {
+      "id": "F-20261127T090000-abc1234-2",
+      "severity": "Important",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/api.ts",
+      "line": 1167,
+      "claim": "No test checks that `POST /api/spawn` refuses an untrusted caller.",
+      "evidence": "",
+      "failureScenario": "",
+      "verification": "",
+      "status": "resolved",
+      "firstSeen": "2026-11-25",
+      "cited": [
+        {
+          "path": "server/api.ts",
+          "v": "a7"
+        }
+      ]
+    },
+    {
+      "id": "F-20261127T090000-abc1234-5",
+      "severity": "Minor",
+      "dimensions": [
+        "fe-be",
+        "bugs"
+      ],
+      "file": "client/src/hooks/useSessions.ts",
+      "line": 46,
+      "claim": "When a server scan fails, the Sessions board goes empty but still shows as connected.",
+      "evidence": "",
+      "failureScenario": "",
+      "verification": "",
+      "status": "resolved",
+      "firstSeen": "2026-11-27",
+      "cited": [
+        {
+          "path": "client/src/hooks/useSessions.ts",
+          "v": "a8"
+        }
+      ]
+    },
+    {
+      "id": "F-20261129T101500-f791402-4",
+      "severity": "Important",
+      "dimensions": [
+        "security"
+      ],
+      "file": "server/api.ts",
+      "line": 1983,
+      "claim": "Routines let any client with write access run any bash command on the host.",
+      "evidence": "serveRoutineCreate (api.ts:1983) calls refuseWrite, then refuseRoutineWrite.",
+      "failureScenario": "",
+      "verification": "The code facts check out, but this is the documented design, not a bypass.",
+      "status": "refuted",
+      "firstSeen": "2026-11-29",
+      "cited": [
+        {
+          "path": "server/api.ts",
+          "v": "a7"
+        }
+      ]
+    }
+  ],
+  "cost": {
+    "agents": 9,
+    "auditors": {
+      "inputTotal": 1000,
+      "input": 100,
+      "cacheRead": 800,
+      "cacheCreation": 100,
+      "output": 50,
+      "messages": 4
+    },
+    "skeptics": {
+      "inputTotal": 200,
+      "input": 20,
+      "cacheRead": 160,
+      "cacheCreation": 20,
+      "output": 10,
+      "messages": 2
+    }
+  }
+}

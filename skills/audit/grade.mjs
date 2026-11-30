@@ -59,14 +59,21 @@ export function overallGrade(grades) {
 /** Statuses that describe an open defect in the repo; carried-not-run, resolved and refuted are not graded. */
 const GRADED = new Set(["new", "still-open", "carried-unchanged"]);
 
-/** grades.json for `dims` from the merged findings; a finding with several dimensions counts in each. */
+/** Graded C / I / M counts of one dimension; a finding with several dimensions counts in each. */
+export function countSeverities(findings, dim) {
+  const counts = { C: 0, I: 0, M: 0 };
+  const key = { Critical: "C", Important: "I", Minor: "M" };
+  for (const f of findings) if (GRADED.has(f.status) && f.dimensions.includes(dim) && key[f.severity]) counts[key[f.severity]]++;
+  return counts;
+}
+
+/** grades.json for `dims` from the merged findings. */
 export function gradeRun({ findings, dims, loc }) {
   const out = {};
   for (const dim of dims) {
-    const counts = { Critical: 0, Important: 0, Minor: 0 };
-    for (const f of findings) if (GRADED.has(f.status) && f.dimensions.includes(dim) && f.severity in counts) counts[f.severity]++;
+    const { C, I, M } = countSeverities(findings, dim);
     const denominator = dim === "docs" ? loc?.docs : loc?.source;
-    out[dim] = gradeDimension({ C: counts.Critical, I: counts.Important, M: counts.Minor, loc: denominator });
+    out[dim] = gradeDimension({ C, I, M, loc: denominator });
   }
   return { ...out, ...overallGrade(dims.map((d) => out[d].grade)) };
 }

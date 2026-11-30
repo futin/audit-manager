@@ -1,0 +1,100 @@
+# run.json — schema 1
+
+One file per /audit run, written beside its markdown report as `audits/<date>[-N]-audit.json`. `skills/audit/runjson.mjs` assembles it from the run's
+`$STATE`; `skills/audit/render-report.mjs` renders the markdown report from it alone. Phase 2 (the board) reads only this file and `audits/coverage.json`.
+`validateRun` in `runjson.mjs` checks the fields marked *checked*.
+
+A field the report needs and this page lacks is added here first, then to the code — never improvised in one place.
+
+## Header
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema` | `1` | *checked.* Schema version; a reader refuses any other. |
+| `runId` | string | *checked.* `YYYYMMDDTHHMMSS-<7-char commit>` (or `-nogit`), from `scope.json`. Also the prefix of new finding ids. |
+| `repo` | string | Absolute path that was censused (`manifest.json` `repo`). The report title uses its basename. |
+| `scope` | string | Path of the audited package relative to the repo root, `.` for the whole repo (`scope.json` `scopePath`). |
+| `commit` | string \| null | `HEAD` sha the run audited; null outside git. |
+| `date` | `YYYY-MM-DD` | *checked.* Local date of the run. |
+| `tier` | `quick` \| `deep` | From `manifest.json`. |
+| `serial` | boolean | The invocation used `serial` (`manifest.json` `serial`, default false). |
+| `mode` | `{ [dim]: { mode, reason? } }` | Per dimension that ran: `delta` or `full`, and for `full` why — `requested`, `no coverage ledger`, `coverage ledger unreadable: <cause>`, `coverage ledger scope differs`, `quick tier`, `census unavailable for <dim>`. |
+| `dims.run` | string[] | *checked.* Dimensions that ran, in the fixed dimension order. |
+| `dims.skipped` | `[{ dim, reason }]` | *checked.* Dimensions recon skipped, with the census reason (`report-extras.json` `skippedDims`). |
+| `priorReport` | string \| null | Path of the prior markdown report, null on a first audit. |
+| `reportPath` | string | Path of this run's markdown report. |
+| `overall` | `{ grade, bump }` | Overall grade (`A`–`F`, null when nothing ran) and whether the one-letter bump of SKILL.md §5 applied (`grades.json`). |
+| `census.files` | number | `inventory.fileCount`. |
+| `census.loc` | `{ total, source, docs }` | `total` = sum of `inventory.locByLang`; `source` and `docs` are the grading denominators (census `loc`). |
+| `census.topLanguages` | `[[lang, loc]]` | The five largest entries of `inventory.locByLang`, largest first. |
+| `census.deadCode` | object \| null | `{ applicable: true, tools: { knip, jscpd } }` with each tool's status (`ran`, `failed`, `not-installed`); `{ applicable: false, reason }` without a `package.json`; `{ error }` when the section failed. |
+| `census.stamps` | string[] | Header stamps the orchestrator set on `census.json`, e.g. `census unavailable — figures approximated`. |
+| `notCovered` | string[] | The *Not covered* bullets of SKILL.md §6, markdown, without the leading `- `. |
+| `unparsed` | string[] | Auditor lines step 4 could not parse, verbatim. Rendered under *Refuted*, marked `unparsed`. |
+| `cost` | object | See *Cost*. |
+
+## `dimensions`
+
+`{ [dim]: { grade, note?, C, I, M, summary?, buckets } }` for every dimension in `dims.run`.
+
+| Field | Meaning |
+|---|---|
+| `grade` | `A`–`F` from `grades.json`: the worse of the severity ladder and the Minor-density ladder (spec D6). |
+| `note` | `severity only: no denominator` when the density ladder had no denominator. |
+| `C`, `I`, `M` | Critical, Important and Minor counts over graded statuses (`new`, `still-open`, `carried-unchanged`); a finding with several dimensions counts in each. |
+| `summary` | The orchestrator's one-line report-card note (`report-extras.json` `cardNotes[dim]`). |
+| `buckets.inScope` | Files in the dimension's scope this run: the four buckets' union, or every captured file on the quick tier. |
+| `buckets.changed`, `dependents`, `sample`, `skipped` | Bucket sizes from `scope.json` (spec D4). Zero when the dimension has no buckets (quick tier, census unavailable). |
+| `buckets.dispatched` | Files handed to the dimension's auditors (`coverage-stats.json`); null on the quick tier and for a dimension without a ledger. |
+| `buckets.read`, `listed` | Files that got a `read` / `listed` coverage entry this run. |
+| `buckets.changedNotRead` | *Changed* files (and grep-dimension hits) dispatched but not read — they stay uncovered. |
+| `buckets.neverCovered` | In-scope files with no coverage entry after this run. |
+| `buckets.oldestCoverage` | Oldest coverage date among in-scope entries after this run. |
+| `buckets.readShare` | Share of in-scope files holding `read` coverage, 0–1, three decimals. |
+| `buckets.sampleOldest` | Oldest coverage date among this run's *sample* files, null with an empty sample. Feeds the Mode header. |
+
+Every `buckets` field from `dispatched` on is null for a dimension that keeps no ledger (census unavailable).
+
+## `findings`
+
+Array in report order. Each:
+
+| Field | Meaning |
+|---|---|
+| `id` | *checked.* Stable id: the prior finding's id when the orchestrator matched it (§4 Reconcile, `priorId` in `findings.json`), else `F-<runId>-<n>` from 1 in report order. Never matched by position. |
+| `severity` | *checked.* `Critical` \| `Important` \| `Minor` — for a prior finding, its restored severity. |
+| `dimensions` | *checked.* Non-empty; two after a cross-dimension dedupe (`["db", "bugs"]`). |
+| `file`, `line` | Where the defect is. |
+| `claim`, `evidence` | The auditor's line fields, verbatim. |
+| `failureScenario` | Concrete inputs or state that go wrong. |
+| `verification` | The skeptic's verdict text (`UPHELD` reason, refutation, or `census-verified`). |
+| `status` | *checked.* `new` \| `still-open` (re-checked) \| `carried-unchanged` (every cited file skipped and unchanged) \| `carried-not-run` \| `resolved` \| `refuted`. |
+| `reason` | *checked* for `carried-not-run`: `dimension not run` \| `auditor at line cap`. |
+| `firstSeen` | Date the defect was first reported: the routed prior's `firstSeen` (`priors-routed.json`), else this run's date. |
+| `cited` | `[{ path, v? }]` — every file the finding cites, with its content version (git blob sha) at this run; no `v` for a file this run did not capture (deleted, outside scope). |
+| `fix` | The auditor's suggested fix, when it gave one. |
+
+Report placement: `new` findings go to Critical / Important / Minor by severity; `still-open`, `carried-unchanged` and `carried-not-run` to *Still open
+from last audit* (Status `re-checked`, `not re-checked — file unchanged`, `not re-checked — <reason>`); `resolved` to *Resolved since last audit*;
+`refuted` to *Refuted*.
+
+## Cost
+
+`{ agents, auditors, skeptics }`. `agents` counts the agent ids in `$STATE/agents.json`. `auditors` and `skeptics` each sum their agents' transcripts:
+`{ inputTotal, input, cacheRead, cacheCreation, output, messages }`, counted once per `message.id` (a transcript repeats a message's usage on every
+content-block record). `inputTotal` = `input` + `cacheRead` + `cacheCreation`. An agent whose transcript cannot be found is counted in `agents` but adds
+no tokens; `runjson.mjs` says so on stderr.
+
+## `$STATE` inputs
+
+| File | Written by | Used for |
+|---|---|---|
+| `scope.json` | `scope.mjs` (§1) | header ids, `mode`, buckets, cited versions |
+| `coverage-stats.json` | `record.mjs --dry-run` (§6) | buckets from `dispatched` on |
+| `priors-routed.json` | `reconcile.mjs` (§4) | `firstSeen`; every routed id must appear in `findings`, or `runjson.mjs` refuses to write |
+| `findings.json` | orchestrator (§4) | `findings`, counts |
+| `grades.json` | `grade.mjs` (§5) | `grade`, `note`, `overall` |
+| `census.json` | `census.mjs` (§1) plus the orchestrator's `stamps` | `census` |
+| `manifest.json` | orchestrator (§2) | `repo`, `tier`, `serial` |
+| `report-extras.json` | orchestrator (§6) | `{ reportPath, priorReport, notCovered, unparsed, skippedDims: { [dim]: reason }, cardNotes: { [dim]: string } }` |
+| `agents.json` | orchestrator (§3c, §4) | `{ auditors: [agentId], skeptics: [agentId] }` for `cost` |

@@ -1,0 +1,156 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { renderReport } from "../render-report.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const FIXTURE = path.join(__dirname, "fixture-report");
+const RUN_FILE = path.join(FIXTURE, "run.json");
+const CLI = path.join(__dirname, "..", "render-report.mjs");
+const fixture = () => JSON.parse(fs.readFileSync(RUN_FILE, "utf8"));
+
+/** The body of `## <title>` up to the next `## ` heading. */
+function section(md, title) {
+  const start = md.indexOf(`\n## ${title}\n`);
+  assert.ok(start >= 0, `missing section ${title}`);
+  const rest = md.slice(start + title.length + 5);
+  const end = rest.indexOf("\n## ");
+  return (end < 0 ? rest : rest.slice(0, end)).trim();
+}
+const modeLine = (md) => md.split("\n").find((l) => l.startsWith("- **Mode:**"));
+const cardRow = (md, dim) => section(md, "Report card").split("\n").find((l) => l.startsWith(`| ${dim} |`));
+
+/** A run where every dimension in `dims` ran with the same mode and reason. */
+function withModes(run, mode, reason) {
+  for (const dim of run.dims.run) run.mode[dim] = { mode, ...(reason ? { reason } : {}) };
+  return run;
+}
+
+test("nine sections of SKILL.md §6 in order, with Coverage right after Report card; an empty section prints None.", () => {
+  const md = renderReport(fixture());
+  assert.equal(md.split("\n")[0], "# Audit — claude-agents-dashboard — 2026-11-29");
+  const headings = md.split("\n").filter((l) => l.startsWith("## ")).map((l) => l.slice(3));
+  assert.deepEqual(headings, [
+    "Report card", "Coverage", "Critical findings", "Important findings", "Minor findings", "Still open from last audit",
+    "Resolved since last audit", "Refuted", "Not covered",
+  ]);
+  assert.equal(section(md, "Critical findings"), "None.");
+  const empty = fixture();
+  empty.findings = [];
+  empty.unparsed = [];
+  empty.notCovered = [];
+  const bare = renderReport(empty);
+  for (const s of ["Critical findings", "Important findings", "Minor findings", "Still open from last audit", "Resolved since last audit", "Refuted", "Not covered"]) {
+    assert.equal(section(bare, s), "None.", s);
+  }
+});
+
+test("Mode header: delta (mixed) sums dispatched and in-scope over delta dimensions; the full one says why in its Note", () => {
+  const md = renderReport(fixture());
+  assert.equal(modeLine(md), "- **Mode:** delta — 40 files dispatched of 600 in scope; sample reached coverage dated 2026-11-12");
+  assert.equal(cardRow(md, "security"), "| security | A | 0 / 0 / 0 | full — census unavailable for security; audited and clean |");
+  const bareNote = fixture();
+  delete bareNote.dimensions.security.summary;
+  assert.equal(cardRow(renderReport(bareNote), "security"), "| security | A | 0 / 0 / 0 | full — census unavailable for security |");
+});
+
+test("Mode header: all delta; empty sample; full requested; no ledger; quick tier", () => {
+  const allDelta = withModes(fixture(), "delta");
+  assert.equal(modeLine(renderReport(allDelta)), "- **Mode:** delta — 40 files dispatched of 600 in scope; sample reached coverage dated 2026-11-12");
+  assert.equal(cardRow(renderReport(allDelta), "security"), "| security | A | 0 / 0 / 0 | audited and clean |");
+
+  const emptySample = fixture();
+  for (const d of Object.values(emptySample.dimensions)) d.buckets.sampleOldest = null;
+  assert.equal(modeLine(renderReport(emptySample)), "- **Mode:** delta — 40 files dispatched of 600 in scope; sample empty");
+
+  assert.equal(modeLine(renderReport(withModes(fixture(), "full", "requested"))), "- **Mode:** full (requested)");
+  assert.equal(modeLine(renderReport(withModes(fixture(), "full", "no coverage ledger"))), "- **Mode:** full — no coverage ledger");
+  assert.equal(modeLine(renderReport(withModes(fixture(), "full", "quick tier"))), "- **Mode:** full — quick tier");
+});
+
+test("Mode header counts file × dimension pairs: one file dispatched to five dimensions counts five", () => {
+  const run = fixture();
+  run.dims.run = ["architecture", "fe-be", "runtime", "tests", "bugs"];
+  run.mode = Object.fromEntries(run.dims.run.map((d) => [d, { mode: "delta" }]));
+  const one = { inScope: 1, changed: 1, dependents: 0, sample: 0, skipped: 0, dispatched: 1, read: 1, listed: 0, changedNotRead: 0, neverCovered: 0,
+    oldestCoverage: "2026-11-29", readShare: 1, sampleOldest: null };
+  run.dimensions = Object.fromEntries(run.dims.run.map((d) => [d, { grade: "A", C: 0, I: 0, M: 0, buckets: { ...one } }]));
+  assert.equal(modeLine(renderReport(run)), "- **Mode:** delta — 5 files dispatched of 5 in scope; sample empty");
+});
+
+test("Still-open Status: re-checked, not re-checked — file unchanged, not re-checked — auditor at line cap", () => {
+  const rows = section(renderReport(fixture()), "Still open from last audit").split("\n");
+  assert.equal(rows[0], "| Severity | Dimension | file:line | Claim | Status |");
+  const status = (file) => rows.find((r) => r.includes(file)).split(" | ").at(-1).replace(/ \|$/, "");
+  assert.equal(status("server/lib/scan-snapshot.ts:91"), "re-checked");
+  assert.equal(status("usage-3-inspector.html:230"), "not re-checked — file unchanged");
+  assert.equal(status("server/lib/transcript.ts:345"), "not re-checked — auditor at line cap");
+});
+
+test("Coverage table: one row per dimension that ran, spec D8 columns in order", () => {
+  const rows = section(renderReport(fixture()), "Coverage").split("\n");
+  assert.equal(rows[0], "| Dimension | In scope | Changed | Dependents | Sample | Skipped | Dispatched | Read | Listed | Changed, not read | Never covered | Oldest coverage | Read share |");
+  assert.equal(rows[2], "| fe-be | 300 | 10 | 5 | 15 | 270 | 30 | 25 | 5 | 1 | 40 | 2026-11-12 | 40% |");
+  assert.equal(rows[5], "| security | 0 | 0 | 0 | 0 | 0 | — | — | — | — | — | — | — |");
+  assert.equal(rows.length, 6);
+});
+
+test("splicing is safe: $` and $& in a claim render verbatim", () => {
+  const run = fixture();
+  const claim = "The hook runs `($`, $&, $1)` straight through eval.";
+  run.findings[0].claim = claim;
+  run.findings[1].claim = claim;
+  const md = renderReport(run);
+  assert.ok(section(md, "Important findings").startsWith(`Important | fe-be | server/lib/management.ts:1099 | ${claim} |`));
+  assert.ok(section(md, "Minor findings").includes(`| ${claim} |`));
+  assert.equal(md.split(claim).length, 3);
+});
+
+test("fixture extras land where SKILL.md §6 puts them: bump, stamp, dead-code line, Not covered bullet, unparsed line", () => {
+  const md = renderReport(fixture());
+  const header = md.slice(0, md.indexOf("\n## "));
+  assert.match(section(md, "Report card"), /^\*\*Overall: B\*\* — bumped one letter from C: only fe-be holds C\.$/m);
+  assert.ok(header.includes("\n- **census unavailable — figures approximated**\n"));
+  assert.ok(header.includes("\n- **dead-code tools:** knip ran, jscpd not-installed · install knip / jscpd for measured dead code\n"));
+  assert.ok(header.includes("\n- **Prior report:** [2026-11-27-audit.md](2026-11-27-audit.md)\n"));
+  assert.ok(header.includes("\n- **Dimensions run:** fe-be, runtime, docs, security · **skipped:** db (no datastore in scope)\n"));
+  assert.ok(header.includes("\n- **Census:** 838 files, 189,949 LOC · TypeScript 112,525, Markdown 25,624, HTML 18,156\n"));
+  assert.ok(section(md, "Not covered").split("\n").includes(`- ${fixture().notCovered[0]}`));
+  assert.ok(section(md, "Refuted").includes("unparsed — bugs | server/lib/usage.ts | no line number in this auditor line"));
+  assert.equal(cardRow(md, "db"), "| db | — | — | no datastore in scope |");
+});
+
+test("dead-code header variants: n/a without package.json; measurement failed", () => {
+  const na = fixture();
+  na.census.deadCode = { applicable: false, reason: "no package.json at repo root" };
+  assert.ok(renderReport(na).includes("\n- **dead-code tools:** n/a — no package.json\n"));
+  const failed = fixture();
+  failed.census.deadCode = { error: "knip exited 2" };
+  assert.ok(renderReport(failed).includes("\n- **dead-code tools:** measurement failed — knip exited 2\n"));
+});
+
+test("every finding line and table row of the trimmed real report survives the render", () => {
+  const real = fs.readFileSync(path.join(FIXTURE, "report.md"), "utf8");
+  const md = renderReport(fixture());
+  for (const title of ["Important findings", "Refuted"]) {
+    for (const line of section(real, title).split("\n").filter((l) => /^(Critical|Important|Minor) \| /.test(l))) {
+      assert.ok(section(md, title).includes(line), `${title}: ${line}`);
+    }
+  }
+  for (const title of ["Minor findings", "Still open from last audit", "Resolved since last audit"]) {
+    for (const row of section(real, title).split("\n").slice(2)) {
+      const [, , where, claim] = row.split(" | ");
+      assert.ok(section(md, title).includes(` | ${where} | ${claim.replace(/ \|$/, "")} |`), `${title}: ${row}`);
+    }
+  }
+});
+
+test("CLI prints renderReport's markdown", () => {
+  const r = spawnSync(process.execPath, [CLI, RUN_FILE], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, renderReport(fixture()));
+});

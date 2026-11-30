@@ -1,0 +1,136 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { transcriptUsage } from "../reads.mjs";
+import { assignIds, sumUsage, validateRun } from "../runjson.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const CLI = path.join(__dirname, "..", "runjson.mjs");
+const fixture = () => JSON.parse(fs.readFileSync(path.join(__dirname, "fixture-report", "run.json"), "utf8"));
+
+const rec = (id, usage) => JSON.stringify({ type: "assistant", message: { id, role: "assistant", content: [], usage } });
+const U1 = { input_tokens: 10, cache_read_input_tokens: 100, cache_creation_input_tokens: 5, output_tokens: 7 };
+const AUD1 = [rec("m1", U1), rec("m1", U1), rec("m1", U1), rec("m2", { input_tokens: 1, output_tokens: 2 })].join("\n");
+const AUD2 = rec("m3", { input_tokens: 4, cache_read_input_tokens: 40, cache_creation_input_tokens: 0, output_tokens: 3 });
+const SK1 = rec("m4", { input_tokens: 2, output_tokens: 1 });
+
+test("validateRun accepts the fixture and rejects an unknown status and a missing runId", () => {
+  assert.deepEqual(validateRun(fixture()), []);
+  const bad = fixture();
+  bad.findings[0].status = "open";
+  assert.ok(validateRun(bad).some((e) => /status/.test(e) && /open/.test(e)), validateRun(bad).join("; "));
+  const noId = fixture();
+  delete noId.runId;
+  assert.ok(validateRun(noId).some((e) => /runId/.test(e)));
+});
+
+test("assignIds keeps a priorId and numbers the rest in report order; same file:line without priorId is a new finding", () => {
+  const out = assignIds([{ priorId: "F-old-1", file: "a.ts", line: 3 }, { file: "b.ts", line: 1 }, { file: "a.ts", line: 3 }], "R1");
+  assert.deepEqual(out.map((f) => f.id), ["F-old-1", "F-R1-1", "F-R1-2"]);
+  assert.ok(out.every((f) => !("priorId" in f)));
+});
+
+test("sumUsage: two auditor transcripts, one repeating a message id three times → the per-message sums", () => {
+  assert.deepEqual(sumUsage([AUD1, AUD2]), { inputTotal: 160, input: 15, cacheRead: 140, cacheCreation: 5, output: 12, messages: 3 });
+  assert.deepEqual(sumUsage([]), { inputTotal: 0, input: 0, cacheRead: 0, cacheCreation: 0, output: 0, messages: 0 });
+});
+
+/** A $STATE as SKILL.md leaves it before §6, plus a HOME holding the agents' transcripts. */
+function stateFixture({ routed = [{ id: "F-old-3", route: "carried-unchanged", dim: "fe-be", firstSeen: "2026-11-01" }] } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "runjson-"));
+  const state = path.join(root, "state");
+  const home = path.join(root, "home");
+  const subagents = path.join(home, ".claude", "projects", "proj", "sess", "subagents");
+  fs.mkdirSync(state);
+  fs.mkdirSync(subagents, { recursive: true });
+  for (const [id, body] of [["aud1", AUD1], ["aud2", AUD2], ["sk1", SK1]]) fs.writeFileSync(path.join(subagents, `agent-${id}.jsonl`), body);
+  const w = (name, obj) => fs.writeFileSync(path.join(state, name), JSON.stringify(obj));
+  w("scope.json", {
+    runId: "20261130T090503-abc1234", commit: "abc1234def", date: "2026-11-30", dirty: false, scopePath: ".",
+    versions: { "a.ts": "va", "b.ts": "vb", "c.ts": "vc" }, bytes: {}, lines: {}, tpl: {},
+    dims: {
+      "fe-be": { mode: "delta", ledger: true, hits: [], changed: ["a.ts"], dependents: [], sample: ["b.ts"], skipped: ["c.ts"], shards: [["a.ts", "b.ts"]],
+        sampleOldest: "2026-11-12" },
+      security: { mode: "full", reason: "census unavailable for security", ledger: false, hits: [], changed: [], dependents: [], sample: [], skipped: [],
+        shards: null, sampleOldest: null },
+    },
+  });
+  w("coverage-stats.json", {
+    "fe-be": { dispatched: 2, read: 1, listed: 1, changedNotRead: 0, neverCovered: 0, oldestCoverage: "2026-11-12", readShare: 0.333 },
+    security: { dispatched: null, read: null, listed: null, changedNotRead: null, neverCovered: null, oldestCoverage: null, readShare: null },
+  });
+  w("priors-routed.json", routed);
+  const finding = (o) => ({ dimensions: ["fe-be"], severity: "Minor", file: "a.ts", line: 1, claim: "c", evidence: "e", fix: "f", cited: [{ path: o.file ?? "a.ts" }],
+    status: "new", ...o });
+  w("findings.json", [
+    finding({ severity: "Important", line: 3, cited: [{ path: "a.ts" }, { path: "gone.ts" }], failureScenario: "fs", verification: "skeptic UPHELD" }),
+    finding({ file: "b.ts", line: 9 }),
+    finding({ file: "c.ts", line: 2, status: "carried-unchanged", priorId: "F-old-3" }),
+  ]);
+  w("grades.json", { "fe-be": { grade: "C" }, security: { grade: "A" }, overall: "B", bump: true });
+  w("census.json", {
+    inventory: { fileCount: 3, locByLang: { ".json": 5, ".ts": 120, ".md": 30 } }, loc: { source: 100, docs: 30 },
+    deadCode: { applicable: true, tools: { knip: { status: "ran", source: "local", version: "5.88.1" }, jscpd: { status: "not-installed" } } },
+  });
+  w("manifest.json", { invokedAt: "/repos/demo", repo: "/repos/demo", tier: "deep", dimensions: ["fe-be", "security"], date: "2026-11-30" });
+  w("report-extras.json", {
+    reportPath: "audits/2026-11-30-audit.md", priorReport: "2026-11-29-audit.md", notCovered: ["nothing else"], unparsed: ["bad | line"],
+    skippedDims: { db: "no datastore in scope" }, cardNotes: { "fe-be": "one Important" },
+  });
+  w("agents.json", { auditors: ["aud1", "aud2"], skeptics: ["sk1"] });
+  return { state, home, out: path.join(root, "audits", "2026-11-30-audit.json") };
+}
+const runCli = ({ state, home, out }) =>
+  spawnSync(process.execPath, [CLI, "--state", state, "--out", out], { encoding: "utf8", env: { ...process.env, HOME: home } });
+
+test("CLI assembles a valid run.json from $STATE, cost summed from the listed agents' transcripts", () => {
+  const fx = stateFixture();
+  const r = runCli(fx);
+  assert.equal(r.status, 0, r.stderr);
+  const run = JSON.parse(fs.readFileSync(fx.out, "utf8"));
+  assert.deepEqual(validateRun(run), []);
+
+  const sum = (a, b) => Object.fromEntries(Object.keys(a).map((k) => [k, a[k] + b[k]]));
+  assert.deepEqual(run.cost, { agents: 3, auditors: sum(transcriptUsage(AUD1), transcriptUsage(AUD2)), skeptics: transcriptUsage(SK1) });
+
+  const { findings, dimensions, ...header } = run;
+  delete header.cost;
+  assert.deepEqual(header, {
+    schema: 1, runId: "20261130T090503-abc1234", repo: "/repos/demo", scope: ".", commit: "abc1234def", date: "2026-11-30", tier: "deep", serial: false,
+    mode: { "fe-be": { mode: "delta" }, security: { mode: "full", reason: "census unavailable for security" } },
+    dims: { run: ["fe-be", "security"], skipped: [{ dim: "db", reason: "no datastore in scope" }] },
+    priorReport: "2026-11-29-audit.md", reportPath: "audits/2026-11-30-audit.md", overall: { grade: "B", bump: true },
+    census: {
+      files: 3, loc: { total: 155, source: 100, docs: 30 }, topLanguages: [[".ts", 120], [".md", 30], [".json", 5]],
+      deadCode: { applicable: true, tools: { knip: "ran", jscpd: "not-installed" } }, stamps: [],
+    },
+    notCovered: ["nothing else"], unparsed: ["bad | line"],
+  });
+  assert.deepEqual(dimensions["fe-be"], {
+    grade: "C", C: 0, I: 1, M: 2, summary: "one Important",
+    buckets: { inScope: 3, changed: 1, dependents: 0, sample: 1, skipped: 1, dispatched: 2, read: 1, listed: 1, changedNotRead: 0, neverCovered: 0,
+      oldestCoverage: "2026-11-12", readShare: 0.333, sampleOldest: "2026-11-12" },
+  });
+  assert.deepEqual(dimensions.security.buckets, { inScope: 0, changed: 0, dependents: 0, sample: 0, skipped: 0, dispatched: null, read: null, listed: null,
+    changedNotRead: null, neverCovered: null, oldestCoverage: null, readShare: null, sampleOldest: null });
+  assert.deepEqual(findings.map((f) => [f.id, f.firstSeen]), [
+    ["F-20261130T090503-abc1234-1", "2026-11-30"], ["F-20261130T090503-abc1234-2", "2026-11-30"], ["F-old-3", "2026-11-01"],
+  ]);
+  assert.deepEqual(findings[0].cited, [{ path: "a.ts", v: "va" }, { path: "gone.ts" }]);
+  assert.deepEqual(Object.keys(findings[0]), [
+    "id", "severity", "dimensions", "file", "line", "claim", "evidence", "failureScenario", "verification", "status", "firstSeen", "cited", "fix",
+  ]);
+});
+
+test("CLI refuses a run that drops a routed prior finding", () => {
+  const fx = stateFixture({ routed: [{ id: "F-old-3", route: "carried-unchanged", dim: "fe-be" }, { id: "F-old-8", route: "recheck", dim: "fe-be" }] });
+  const r = runCli(fx);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /F-old-8/);
+  assert.equal(fs.existsSync(fx.out), false);
+});
