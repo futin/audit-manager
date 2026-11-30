@@ -1,8 +1,9 @@
 # run.json — schema 1
 
 One file per /audit run, written beside its markdown report as `audits/<date>[-N]-audit.json`. `skills/audit/runjson.mjs` assembles it from the run's
-`$STATE`; `skills/audit/render-report.mjs` renders the markdown report from it alone. Phase 2 (the board) reads only this file and `audits/coverage.json`.
-`validateRun` in `runjson.mjs` checks the fields marked *checked*.
+`$STATE`; `skills/audit/render-report.mjs` renders the markdown report from it alone. The board reads only this file (and the registry,
+`~/.audit-manager/registry.json`); it treats a record whose `schema` is not 1, or that fails `validateRun`, as unreadable. `validateRun` in `runjson.mjs` checks
+the fields marked *checked*.
 
 A field the report needs and this page lacks is added here first, then to the code — never improvised in one place.
 
@@ -15,7 +16,7 @@ A field the report needs and this page lacks is added here first, then to the co
 | `repo` | string | Absolute path that was censused (`manifest.json` `repo`). The report title uses its basename. |
 | `scope` | string | Path of the audited package relative to the repo root, `.` for the whole repo (`scope.json` `scopePath`). |
 | `commit` | string \| null | `HEAD` sha the run audited; null outside git. |
-| `date` | `YYYY-MM-DD` | *checked.* Local date of the run. |
+| `date` | `YYYY-MM-DD` | *checked.* UTC date of the run (`toISOString`); a run just after local midnight carries the previous day. The report filename carries the local date. |
 | `tier` | `quick` \| `deep` | From `manifest.json`. |
 | `serial` | boolean | The invocation used `serial` (`manifest.json` `serial`, default false). |
 | `mode` | `{ [dim]: { mode, reason? } }` | Per dimension that ran: `delta` or `full`, and for `full` why — `requested`, `no coverage ledger`, `coverage ledger unreadable: <cause>`, `coverage ledger scope differs`, `quick tier`, `census unavailable for <dim>`. |

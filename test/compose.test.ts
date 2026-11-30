@@ -1,0 +1,64 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+/**
+ * The compose file is the board's only exposure to the network and its only read access to the audited repos, so the invariants are asserted against the text:
+ * everything published is loopback-only, the projects tree is read-only, and there is no database.
+ */
+const ROOT = join(__dirname, '..');
+const compose = readFileSync(join(ROOT, 'docker-compose.yml'), 'utf8');
+const env = readFileSync(join(ROOT, '.env.example'), 'utf8');
+const lines = compose.split('\n');
+
+/** Comments removed, so prose that explains a rule does not satisfy or break the assertion about it. */
+const code = lines.filter((line) => !line.trim().startsWith('#'));
+
+describe('docker-compose.yml', () => {
+  it('publishes every port on loopback only', () => {
+    const published = code.map((line) => line.trim()).filter((line) => /^- '.*:\d+'$/.test(line));
+
+    // Guard the guard: a restructure that stopped matching would leave a vacuous assertion.
+    expect(published).toHaveLength(2);
+    for (const entry of published) expect(entry).toMatch(/^- '127\.0\.0\.1:/);
+  });
+
+  it('mounts the projects tree read-only', () => {
+    const mount = code.find((line) => line.includes('AM_PROJECTS_ROOT:-') && line.trim().startsWith('- '));
+
+    expect(mount).toBeDefined();
+    expect(mount!.trim()).toMatch(/:ro$/);
+  });
+
+  it('mounts AM_HOME read-write at the same path, and passes it to the server', () => {
+    const mount = code.find((line) => line.trim() === '- ${AM_HOME:-${HOME}/.audit-manager}:${AM_HOME:-${HOME}/.audit-manager}');
+
+    expect(mount).toBeDefined();
+    expect(code.some((line) => line.trim() === 'AM_HOME: ${AM_HOME:-${HOME}/.audit-manager}')).toBe(true);
+  });
+
+  it('has no mongo service', () => {
+    expect(code.join('\n')).not.toMatch(/mongo/i);
+  });
+
+  it('pins the project name, so volume names do not depend on the checkout folder', () => {
+    expect(code).toContain('name: audit-manager');
+  });
+
+  it('binds 0.0.0.0 only inside the compose services', () => {
+    // The wildcard bind is right inside a container (the published port is the loopback one) and wrong everywhere a host process runs.
+    expect(code.filter((line) => line.includes('HOST: 0.0.0.0')).map((line) => line.trim()).sort()).toEqual(['HOST: 0.0.0.0', 'WEB_HOST: 0.0.0.0']);
+    for (const file of ['server/src/main.ts', 'vite.config.ts', 'bin/tailnet.js']) {
+      const source = readFileSync(join(ROOT, file), 'utf8')
+        .split('\n')
+        .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line))
+        .join('\n');
+      expect(source).not.toMatch(/0\.0\.0\.0/);
+    }
+  });
+});
+
+describe('.env.example', () => {
+  it('names every variable compose reads', () => {
+    for (const name of ['AM_WEB_PORT', 'AM_API_PORT', 'AM_PROJECTS_ROOT', 'AM_HOME']) expect(env).toContain(name);
+  });
+});
