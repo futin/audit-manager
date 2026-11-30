@@ -146,3 +146,19 @@ export function isolatedPathDir() {
   fs.symlinkSync(git, path.join(dir, "git"));
   return dir;
 }
+
+/**
+ * A fresh realpath'd tmpdir (macOS /var → /private/var) holding each `files` entry, keyed by its path relative to the dir; parent folders are made
+ * as needed. For import-legacy's fixture repos.
+ * @param {Record<string, string>} files
+ * @returns {string}
+ */
+export function makeLegacyRepo(files) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "legacy-")));
+  for (const [rel, text] of Object.entries(files)) {
+    const file = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  }
+  return dir;
+}

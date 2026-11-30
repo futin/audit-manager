@@ -56,6 +56,28 @@ node skills/audit/register.mjs --remove --repo <path>
 
 Install the plugin from GitHub with the sparse command above, and after editing `skills/` or `docs/` push and run `pnpm run plugin:sync` to reinstall it.
 
+### Import older audits
+
+Reports written before run records existed are markdown only, so the board counts them but charts nothing. `import-legacy.mjs` turns each
+`audits/<date>[-N]-audit.md` into a run record beside it, oldest first, carrying finding ids and first-seen dates along the chain. Dry run first — it
+prints, per report, the `.json` it would write, the grades, the finding counts and any warning (card counts that differ from the parsed findings,
+unparsed lines), and writes nothing. Run the import before the repo's next `/audit`, or the imported history will not join the new record's ids:
+
+```bash
+node skills/audit/import-legacy.mjs --repo <path> [--repo <path> …]
+```
+
+Then write the records:
+
+```bash
+node skills/audit/import-legacy.mjs --repo <path> [--repo <path> …] --write [--no-register]
+```
+
+`--write` also registers each repo with the board (scope `.`, same registry and `AM_HOME` as `register.mjs`); `--no-register` skips that. An existing
+`.json` is never overwritten — it is skipped and read as the next report's predecessor — so the command is safe to re-run. A report that cannot be
+converted stops its repo's chain there (exit 1) and the error names the file. Record fields are documented under `imported` in
+[docs/run-json.md](docs/run-json.md).
+
 ## Develop
 
 `pnpm install`, then `pnpm test` — it runs the skill suite (`node --test` over `skills/audit/test/`) and the app suites (Jest over `test/`).
