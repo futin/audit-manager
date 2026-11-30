@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from '../../client/src/App';
 import type { BoardSettings, Meta, RowSummary, RowsResponse } from '../../shared/types';
 
@@ -45,6 +45,9 @@ function mockApi(rows: RowsResponse, m: Meta = meta) {
   return fetchMock;
 }
 
+// The Overview repeats row names in its grid, so rail assertions look inside the nav.
+const rail = () => within(screen.getByRole('navigation', { name: 'Main' }));
+
 describe('App shell', () => {
   beforeEach(() => {
     window.location.hash = '#/';
@@ -54,8 +57,8 @@ describe('App shell', () => {
   it('lists rows in the rail with a Crit pill and the registry footer', async () => {
     mockApi({ registry: { readable: true }, rows: [row('a', 'alpha', 2), row('b', 'beta', 0, 'A'), row('c', 'gamma', 0, 'C')] });
     render(<App />);
-    expect(await screen.findByText('alpha')).toBeInTheDocument();
-    expect(screen.getByText('beta')).toBeInTheDocument();
+    expect(await rail().findByText('alpha')).toBeInTheDocument();
+    expect(rail().getByText('beta')).toBeInTheDocument();
     expect(screen.getByText('2 Crit')).toBeInTheDocument();
     expect(screen.queryByText('0 Crit')).not.toBeInTheDocument();
     expect(screen.getByText('registry · 3 repos')).toBeInTheDocument();
@@ -70,7 +73,7 @@ describe('App shell', () => {
     expect(await screen.findByText('The board API is not reachable.')).toBeInTheDocument();
     mockApi({ registry: { readable: true }, rows: [row('a', 'alpha', 0)] });
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText('alpha')).toBeInTheDocument();
+    expect(await rail().findByText('alpha')).toBeInTheDocument();
     expect(screen.queryByText('The board API is not reachable.')).not.toBeInTheDocument();
   });
 

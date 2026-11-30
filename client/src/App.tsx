@@ -7,8 +7,9 @@ import { DisplaySettingsProvider } from './hooks/useDisplaySettings';
 import { useBoardSettings } from './hooks/useBoardSettings';
 import { ApiDownError, getJson } from './lib/api';
 import { useRoute } from './lib/route';
+import { sortRows, type OverviewSort } from './lib/rows';
+import { OverviewView } from './views/Overview/OverviewView';
 
-type OverviewSort = 'worst' | 'newest' | 'name';
 type Data = { meta: Meta; rows: RowsResponse };
 
 function Shell() {
@@ -41,7 +42,7 @@ function Shell() {
   const rows = data?.rows.rows ?? [];
   return (
     <div className="shell">
-      <SideRail rows={rows} meta={data?.meta ?? null} route={route} />
+      <SideRail rows={sortRows(rows, sort)} meta={data?.meta ?? null} route={route} />
       <main className="main">
         <div className="wrap wide">
           {data && !data.rows.registry.readable && <Banner cause={data.rows.registry.cause ?? 'unknown cause'} />}
@@ -51,8 +52,10 @@ function Shell() {
             <p className="api-error" role="alert">
               {failure}
             </p>
+          ) : data && route.view === 'overview' ? (
+            <OverviewView rows={data.rows.rows} meta={data.meta} staleDays={board.settings?.staleDays ?? 14} sort={sort} onSort={setPickedSort} />
           ) : (
-            // Placeholder until Tasks 9–12 route to the real views.
+            // Placeholder until Tasks 10–12 route to the real views.
             <section data-view={route.view} data-sort={sort} />
           )}
         </div>
