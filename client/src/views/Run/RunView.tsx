@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Meta, RowSummary, RunDetail, RunListItem } from '../../../../shared/types';
 import { DatePicker, type DatePickerChange, type DatePickerPreset } from '../../components/DatePicker';
 import { ApiDownError, ApiError, getJson } from '../../lib/api';
-import { formatDay, todayLocal } from '../../lib/dates';
+import { formatDay, formatDayFull, todayLocal } from '../../lib/dates';
 import { bareRowText } from '../../lib/rows';
 import { routeHref } from '../../lib/route';
 import { Facts } from './Facts';
@@ -57,14 +57,14 @@ function RunPicker({ detail, runs, rowId, today }: { detail: RunDetail; runs: Ru
       onChange={onChange}
       presets={presets}
       isSelectable={(day) => days.has(day)}
-      label={formatDay(detail.runDay, today)}
+      label={[formatDayFull(detail.runDay), detail.run.tier, detail.run.commit ? detail.run.commit.slice(0, 7) : null].filter(Boolean).join(' · ')}
       today={today}
       activePresetId={byPreset.find((p) => p.run.runId === detail.run.runId)?.id}
     />
   );
 }
 
-/** One audited repo's page: header, facts, report cards, findings, and what the run did not cover. */
+/** One audited repo's page: header, facts, report cards, findings, and what the run did not cover (a collapsed section). */
 export function RunView({ rows, meta, rowId, runId, findingId, today = todayLocal() }: RunViewProps) {
   const row = rows.find((r) => r.id === rowId);
   const wanted = runId ?? row?.latest?.runId;
@@ -135,14 +135,14 @@ export function RunView({ rows, meta, rowId, runId, findingId, today = todayLoca
       <ReportCards run={run} meta={meta} />
       <Findings key={`${run.runId}|${findingId}`} run={run} findingId={findingId} today={today} />
       {run.notCovered && run.notCovered.length > 0 && (
-        <section className="pane" aria-label="Not covered">
-          <h2 className="rv-sect-title">Not covered</h2>
+        <details className="pane rv-nc">
+          <summary>Not covered ({run.notCovered.length})</summary>
           <ul className="sm rv-notcovered">
             {run.notCovered.map((b, i) => (
               <li key={i}>{inlineMd(b)}</li>
             ))}
           </ul>
-        </section>
+        </details>
       )}
     </section>
   );

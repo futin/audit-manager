@@ -21,6 +21,12 @@ export function ageLabel(days: number): string {
   return days === 1 ? '1 day' : `${days} days`;
 }
 
+/** `27 Nov 2026`: the day with its year always, as the run picker's chip label draws it. */
+export function formatDayFull(day: string): string {
+  const [y, m, d] = day.split('-').map(Number);
+  return `${d} ${MONTHS[m - 1]} ${y}`;
+}
+
 /** `27 Nov`, or `27 Nov 2025` when the year is not today's. */
 export function formatDay(day: string, today: string): string {
   const [y, m, d] = day.split('-').map(Number);

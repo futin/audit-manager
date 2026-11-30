@@ -16,6 +16,14 @@ export function BoardPane({ board, meta }: { board: ReturnType<typeof useBoardSe
   return (
     <section className="pane" aria-label="Board">
       <div className="st-head">
+        <span className="tile">
+          <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
+            <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" />
+            <rect x="9" y="2.5" width="4.5" height="4.5" rx="1" />
+            <rect x="2.5" y="9" width="4.5" height="4.5" rx="1" />
+            <rect x="9" y="9" width="4.5" height="4.5" rx="1" />
+          </svg>
+        </span>
         <span className="st-title">Board</span>
         <span className="st-grow" />
         <span className="xs muted mono">settings.json</span>

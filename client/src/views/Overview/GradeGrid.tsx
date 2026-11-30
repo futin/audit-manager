@@ -2,7 +2,7 @@ import type { Meta, RowSummary } from '../../../../shared/types';
 import { tierMode } from '../../../../shared/derive';
 import { formatDay, isStale } from '../../lib/dates';
 import { routeHref } from '../../lib/route';
-import { bareRowText, scopedName, vsPrior } from '../../lib/rows';
+import { bareRowText, vsPrior } from '../../lib/rows';
 
 const GRADE_CLASS: Record<string, string> = { A: 'gG', B: 'gG', C: 'gC', D: 'gD', F: 'gF' };
 const SHORT: Record<string, string> = { architecture: 'arch' };
@@ -20,7 +20,8 @@ function Unreadable({ row }: { row: RowSummary }) {
   );
 }
 
-const display = (row: RowSummary) => scopedName(row);
+// The registry names a scoped entry `brick › apps/web` already, so the name is shown as it is.
+const display = (row: RowSummary) => row.name;
 
 function open(id: string) {
   window.location.hash = routeHref({ view: 'run', rowId: id });
@@ -52,11 +53,14 @@ function AuditedRow({ row, dims, staleDays, today }: { row: RowSummary; dims: st
         </div>
       ))}
       <div className="c mono" role="cell">
-        <span className={latest.open.C > 0 ? 'crit' : undefined}>{latest.open.C}</span>
-        {' · '}
-        {latest.open.I}
-        {' · '}
-        {latest.open.M}
+        {/* One flex item: as loose text nodes the flex container trims the spaces beside the first span. */}
+        <span>
+          <span className={latest.open.C > 0 ? 'crit' : undefined}>{latest.open.C}</span>
+          {' · '}
+          {latest.open.I}
+          {' · '}
+          {latest.open.M}
+        </span>
       </div>
       <div className="c sm" role="cell">
         <span>

@@ -18,11 +18,22 @@
   --group-gap: 9px;
 }
 
+/* Tint tokens the mock defines per theme but shared/theme.css (byte-identical to backlog-manager's) does not. Each is a pale wash of the theme's own
+   accent over the card paper, so grade chips, pills and legend chips follow all five palettes; daylight lands on the mock's #eef6e6 / #fbf1e4 / #fbe9e5 /
+   #f6f1d9. Declared on [data-theme] as well as :root so a swatch carrying its own data-theme recomputes them. */
+:root, [data-theme] {
+  --t-green: color-mix(in srgb, var(--green-solid) 15%, var(--strip));
+  --t-amber: color-mix(in srgb, var(--amber-solid) 11%, var(--strip));
+  --t-red: color-mix(in srgb, var(--red) 10%, var(--strip));
+  --t-must: color-mix(in srgb, var(--mustard) 13%, var(--strip));
+  --mustard-ink: var(--mustard);
+}
+
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0 }
 
 body {
   font-family: var(--font);
-  background: var(--board);
+  background: var(--frame);
   color: var(--ink);
   min-height: 100vh;
   -webkit-font-smoothing: antialiased;
@@ -40,14 +51,9 @@ button, input, select, textarea { font-family: inherit; font-variant-numeric: in
 :root[data-width="full"] .wrap.wide { max-width: none }
 
 /* ── Shell and rail (Main.dc.html) ─────────────────────────────────────────── */
-.shell { display: flex }
-.rail {
-  flex: 0 0 240px; display: flex; flex-direction: column; gap: 2px;
-  align-self: flex-start; position: sticky; top: 0; z-index: 5;
-  height: calc(100vh / var(--font-scale, 1)); overflow-y: auto;
-  padding: 24px 12px;
-  background: var(--frame);
-}
+/* The page is the --frame colour (body); the board is an inset rounded card beside the rail, 12 px from every edge. The rail stretches the full page height. */
+.shell { display: flex; gap: 12px; padding: 12px; min-height: calc(100vh / var(--font-scale, 1)) }
+.rail { flex: 0 0 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; align-self: stretch; padding: 6px 4px }
 .rail-brand { display: flex; align-items: center; gap: 10px; padding: 0 6px 16px; line-height: 1.15 }
 .rail-brand-text { display: flex; flex-direction: column; gap: 2px; min-width: 0 }
 .rail-name { font-size: 14px; font-weight: 700 }
@@ -88,6 +94,8 @@ svg.i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-widt
   display: flex; align-items: center; gap: 8px; margin: auto 0 0;
   padding: 10px; border-radius: 12px; background: var(--strip); border: 1px solid var(--hairline);
 }
+.dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; background: var(--ink3) }
+.dot.g { background: var(--green-solid) }
 .rail-registry { margin-left: auto; font-size: 11px; color: var(--ink3) }
 
 /* Pills and grade letters, as the mock draws them. */
@@ -106,8 +114,8 @@ svg.i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-widt
 .gF { background: var(--t-red); color: var(--red) }
 .gN { background: transparent; color: var(--ink3); font-weight: 500 }
 
-/* The well: --board with a 24 px top-left curve against the --frame rail. */
-.main { flex: 1; min-width: 0; min-height: calc(100vh / var(--font-scale, 1)); padding: var(--body-pad); background: var(--board); border-top-left-radius: 24px }
+/* The well: --board, a 24 px top-left curve and 16 px on the other corners, as the mock's .well. */
+.main { flex: 1; min-width: 0; padding: var(--body-pad); background: var(--board); border-radius: 24px 16px 16px 16px }
 
 .banner {
   margin-bottom: 14px; padding: 10px 14px; border-radius: 12px;
@@ -123,6 +131,5 @@ svg.i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-widt
 /* Phone: the rail lies down above the page. */
 @media (max-width: 700px) {
   .shell { flex-direction: column }
-  .rail { position: static; flex: none; width: 100%; height: auto; max-height: none }
-  .main { border-top-left-radius: 0; min-height: 0 }
+  .rail { flex: none; width: 100% }
 }

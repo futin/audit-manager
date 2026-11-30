@@ -40,7 +40,7 @@ function bare(id: string, name: string, state: 'no-run-record' | 'folder-not-fou
 const fixture: RowSummary[] = [
   ok('a', 'alpha', { grade: 'C', open: [1, 2, 3], tier: 'deep', label: 'incremental', grades: { ...Object.fromEntries(DIMS.map((d) => [d, 'C'])), docs: null } }),
   ok('b', 'beta', { grade: 'A', open: [0, 0, 1], priorGrade: 'A' }),
-  ok('c', 'brick', { grade: 'D', open: [1, 1, 0], runDay: '2026-11-10', tier: 'quick', label: null, scope: 'apps/web', hasPrior: false, priorGrade: null }),
+  ok('c', 'brick › apps/web', { grade: 'D', open: [1, 1, 0], runDay: '2026-11-10', tier: 'quick', label: null, scope: 'apps/web', hasPrior: false, priorGrade: null }),
   bare('d', 'noted', 'no-run-record', { mdOnly: 2 })
 ];
 
@@ -87,7 +87,8 @@ describe('OverviewView', () => {
 
   it('names a scoped row, tags stale runs, and shows tier · mode', () => {
     renderView(fixture);
-    const scoped = screen.getByRole('row', { name: /brick › apps\/web/ });
+    // The registry already names a scoped entry `brick › apps/web`; the row shows that name once, never `… › apps/web › apps/web`.
+    const scoped = screen.getByRole('row', { name: /^brick › apps\/web$/ });
     expect(within(scoped).getByText('stale')).toBeInTheDocument();
     expect(within(scoped).getByText('quick')).toBeInTheDocument();
     expect(within(screen.getByRole('row', { name: /alpha/ })).queryByText('stale')).not.toBeInTheDocument();

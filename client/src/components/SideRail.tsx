@@ -64,6 +64,7 @@ export function SideRail({ rows, meta, route }: { rows: RowSummary[]; meta: Meta
         <span className="rail-label">Settings</span>
       </a>
       <div className="rail-foot">
+        {meta && <span className="dot g" aria-hidden="true" />}
         {meta && <VersionChip label={`v${meta.version}`} dot={false} onClick={noop} />}
         {meta && <span className="rail-registry">registry · {meta.registryCount} repos</span>}
       </div>

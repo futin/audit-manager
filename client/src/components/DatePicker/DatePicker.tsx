@@ -175,6 +175,8 @@ export function DatePicker(props: DatePickerProps) {
                 {monthGrid(y, m).map((week) => (
                   <div key={week[0]} className="dp-row" role="row">
                     {week.map((day) => {
+                      // The mock leaves the neighbouring months' days blank; arrow keys and PageUp / PageDown change the month before landing on them.
+                      if (parseDay(day).m !== m) return <div key={day} className="dp-d blank" role="gridcell" />;
                       const edge = draft !== null && (day === draft.from || day === draft.to);
                       const selected = mode === 'single' ? value === day : edge;
                       const cls = ['dp-d'];
@@ -183,7 +185,6 @@ export function DatePicker(props: DatePickerProps) {
                       if (draft !== null && day === draft.to && draft.to !== draft.from) cls.push('e');
                       if (selected) cls.push('sel');
                       if (!enabled(day)) cls.push('dis');
-                      if (parseDay(day).m !== m) cls.push('out');
                       return (
                         <div key={day} className={cls.join(' ')} role="gridcell">
                           <button

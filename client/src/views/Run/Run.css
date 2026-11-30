@@ -7,25 +7,30 @@
 .rv-crumb a:hover { color: var(--ink) }
 .rv-crumb-here { color: var(--ink2) }
 .rv-headrow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px }
-.rv-who { min-width: 0 }
+/* Takes the room the picker and segment leave, so they stay on the title row's right; a long path wraps inside it. */
+.rv-who { flex: 1 1 320px; min-width: 0 }
 .rv-name { font-size: 22px; font-weight: 600; letter-spacing: -.01em }
-.rv-path { margin-top: 3px }
+.rv-path { margin-top: 3px; overflow-wrap: anywhere }
 .rv-line { margin-top: 4px }
 .seg > a { height: 26px; padding: 0 10px; border-radius: 8px; display: inline-flex; align-items: center; font-size: 12.5px; font-weight: 500; color: var(--ink2) }
 .seg > a.on { background: var(--strip); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, .08) }
 .seg .n { font-size: 11px; color: var(--ink3); font-weight: 600 }
 .chip { height: 32px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--hairline2); background: var(--strip); font-size: 13px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap }
 
-.rv-facts { display: flex; flex-wrap: wrap; gap: 10px 28px; align-items: center }
+.rv-facts { display: flex; align-items: center; gap: 10px 28px }
+/* The facts wrap among themselves; the Markdown report chip never leaves the strip's right edge. */
+.rv-facts-main { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; gap: 10px 28px; align-items: center }
+.rv-facts > .chip { flex: none }
 .rv-fact-grade { display: flex; align-items: center; gap: 12px }
 .rv-fact { display: flex; flex-direction: column; gap: 2px }
 .rv-fact b { font-size: 14px; font-weight: 600 }
 .rv-fact span { font-size: 11.5px; color: var(--ink3) }
-.gr.big { width: 56px; height: 52px; border-radius: 14px; font-size: 28px }
+.rv-fact-grade .gr.big { width: 56px; height: 52px; border-radius: 14px; font-size: 28px }
 
 .rv-sect-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; margin-bottom: 10px }
 .rv-sect-title { font-size: 15px; font-weight: 600 }
 .rv-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px }
+.rv-card-cov > span { white-space: nowrap }
 .rv-card { background: var(--strip); border: 1px solid var(--hairline); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0 }
 .rv-card.muted-card { opacity: .7 }
 .rv-card-top { display: flex; align-items: center; gap: 8px }
@@ -55,5 +60,6 @@
 .rv-cited { margin: 0; padding-left: 18px; line-height: 1.6; color: var(--ink2) }
 .rv-mono-text { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px }
 
+.rv-nc > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink2) }
 .rv-notcovered { margin: 10px 0 0; padding-left: 18px; line-height: 1.6; color: var(--ink2) }
 .rv-notcovered code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px }

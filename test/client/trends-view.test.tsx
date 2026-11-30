@@ -67,7 +67,13 @@ describe('TrendsView range', () => {
     renderTrends(okRow());
     await loaded();
     expect(f.mock.calls.map((c) => c[0])).toContain(`/api/rows/${ID}/trends?last=10`);
-    expect(screen.getByRole('button', { name: /Last 10 runs/ })).toBeInTheDocument();
+    // Once the runs are known the chip shows the range they cover, not the preset's name.
+    expect(screen.getByRole('button', { name: '12 Nov – 29 Nov · 3 runs' })).toBeInTheDocument();
+  });
+  it('labels the chip with the preset name until the runs arrive', () => {
+    mockApi(response());
+    renderTrends(okRow());
+    expect(screen.getByRole('button', { name: 'Last 10 runs' })).toBeInTheDocument();
   });
   it('resolves ?range=last30d against today', async () => {
     const f = mockApi(response());
@@ -79,7 +85,7 @@ describe('TrendsView range', () => {
     mockApi(response());
     renderTrends(okRow());
     await loaded();
-    fireEvent.click(screen.getByRole('button', { name: /Last 10 runs/ }));
+    fireEvent.click(screen.getByRole('button', { name: '12 Nov – 29 Nov · 3 runs' }));
     fireEvent.click(screen.getByText('All runs'));
     expect(window.location.hash).toBe('#/r/cad/trends?range=all');
   });
@@ -124,7 +130,17 @@ describe('TrendsView bars', () => {
     await loaded();
     const bars = screen.getByRole('region', { name: 'Open findings per run' });
     expect([...bars.querySelectorAll('[data-total]')].map((e) => e.textContent)).toEqual(['6', '4', '2']);
-    expect(within(bars).getByText('+3 new · −2 resolved · 1 refuted')).toBeInTheDocument();
+    expect(within(bars).getByText('29 Nov: +3 new · −2 resolved · 1 refuted')).toBeInTheDocument();
+  });
+  it('stacks Critical and Important at the base and Minor on top', async () => {
+    mockApi(response());
+    renderTrends(okRow());
+    await loaded();
+    const bars = screen.getByRole('region', { name: 'Open findings per run' });
+    // The stack is column-reverse, so the first segment in the DOM is the bottom one.
+    const segments = [...bars.querySelector('.tr-stack')!.querySelectorAll('i')].map((i) => i.getAttribute('data-seg'));
+    expect(segments).toEqual(['C', 'I', 'M']);
+    expect([...bars.querySelectorAll('.tr-key')].map((k) => k.textContent)).toEqual(['Critical', 'Important', 'Minor']);
   });
   it('draws with one column', async () => {
     mockApi(response({ columns: [col('r1', '2026-11-29', 'deep', { C: 0, I: 1, M: 1 })] }));
@@ -141,9 +157,9 @@ describe('TrendsView aging', () => {
     renderTrends(okRow());
     await loaded();
     const list = screen.getByRole('region', { name: 'Open the longest' });
-    expect(within(list).getByText('1 day')).toBeInTheDocument();
-    expect(within(list).getByText('10 days')).toBeInTheDocument();
-    expect(within(list).getByText(/since 2026-11-20/)).toBeInTheDocument();
+    const days = [...list.querySelectorAll('.tr-days')].map((d) => d.textContent);
+    expect(days).toEqual(['1day', '10days']);
+    expect(within(list).getByText(/since 20 Nov/)).toBeInTheDocument();
     fireEvent.click(within(list).getByText('claim f2'));
     expect(window.location.hash).toBe('#/r/cad/run/r3/f/f2');
   });

@@ -34,6 +34,12 @@ export function DisplayPane() {
   return (
     <section className="pane" aria-label="Display">
       <div className="st-head">
+        <span className="tile">
+          <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="8" cy="8" r="3" />
+            <path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M12.6 3.4l-1 1M4.4 11.6l-1 1" />
+          </svg>
+        </span>
         <span className="st-title">Display</span>
         <span className="st-grow" />
         <span className="xs muted">this browser only</span>

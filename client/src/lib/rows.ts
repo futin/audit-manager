@@ -46,8 +46,3 @@ export function bareRowText(row: RowSummary): string {
   if (row.mdOnly > 0) return `registered · ${row.mdOnly} markdown-only report${row.mdOnly === 1 ? '' : 's'}, no run record — shows here after its next /audit`;
   return 'registered · no run record — shows here after its next /audit';
 }
-
-/** A repo's display name: `brick › apps/web` for a scoped entry, the bare name otherwise. */
-export function scopedName(entry: { name: string; scope: string }): string {
-  return entry.scope ? `${entry.name} › ${entry.scope}` : entry.name;
-}

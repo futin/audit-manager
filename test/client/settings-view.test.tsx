@@ -153,8 +153,8 @@ describe('Settings › Registered repos', () => {
     expect(onChanged).not.toHaveBeenCalled();
   });
 
-  it('marks a missing folder and names a scoped entry as name › scope', async () => {
-    mockApi({ registry: { readable: true, entries: [entry('a1', 'ixray', '', false), entry('b2', 'brick', 'apps/web')] } });
+  it("marks a missing folder and shows an entry's name as the registry gives it", async () => {
+    mockApi({ registry: { readable: true, entries: [entry('a1', 'ixray', '', false), entry('b2', 'brick › apps/web', 'apps/web')] } });
     renderSettings();
     expect(await screen.findByText('brick › apps/web')).toBeInTheDocument();
     const row = screen.getByText('ixray').closest('tr') as HTMLElement;

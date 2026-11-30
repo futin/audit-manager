@@ -28,7 +28,6 @@ export function RepoHeader({ row, runId, active, line, picker }: Props) {
           </div>
           {line !== undefined && <div className="sm muted rv-line">{line}</div>}
         </div>
-        <span className="rv-sp" />
         {picker}
         <nav className="seg" aria-label="Repo views">
           <a className={active === 'run' ? 'on' : undefined} href={routeHref({ view: 'run', rowId: row.id, ...(runId === undefined ? {} : { runId }) })}>

@@ -33,6 +33,16 @@ describe('DatePicker', () => {
     expect(screen.getAllByRole('columnheader')[0]).toHaveTextContent('Mo');
   });
 
+  it('leaves the days of the neighbouring months blank', () => {
+    const { open } = setup({ value: '2026-11-14' });
+    open();
+    // November 2026 starts on a Sunday and ends on a Monday: 30 buttons, and the other 12 of the 42 cells are empty.
+    expect(document.querySelectorAll('button[data-day]')).toHaveLength(30);
+    expect(document.querySelectorAll('.dp-d.blank')).toHaveLength(12);
+    expect(screen.queryByRole('button', { name: /October 2026$/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /December 2026$/ })).toBeNull();
+  });
+
   it('opens a range on the month of from, and a null value on the month of today', () => {
     const a = setup({ mode: 'range', value: { from: '2026-09-02', to: '2026-11-02' } });
     a.open();

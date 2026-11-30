@@ -16,7 +16,7 @@ export function GradeMatrix({ columns, dimensions, today }: { columns: TrendColu
         <span className="sm muted">outlined = dimension not run that time, last grade carried</span>
       </div>
       <div className="tr-scroll">
-        <div className="tr-mx" role="table" aria-label="Grade per dimension per run" style={{ gridTemplateColumns: `130px repeat(${columns.length}, minmax(104px, 1fr))` }}>
+        <div className="tr-mx" role="table" aria-label="Grade per dimension per run" style={{ gridTemplateColumns: `130px repeat(${columns.length}, 104px)` }}>
           <div role="row" className="tr-mrow">
             <div role="columnheader" className="tr-h">
               Dimension

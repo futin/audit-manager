@@ -8,7 +8,7 @@
 .dp-chip.open { border-color: var(--ink); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 8%, transparent) }
 .dp-chip:focus-visible, .dp-opt:focus-visible, .dp-step:focus-visible, .dp-btn:focus-visible, .dp-n:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px }
 .dp-pop {
-  position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; width: 520px; max-width: calc(100vw - 24px); padding: 6px; border-radius: 14px;
+  position: absolute; z-index: 20; top: calc(100% + 6px); right: 0; width: 520px; max-width: calc(100vw - 24px); padding: 6px; border-radius: 14px;
   background: var(--strip); border: 1px solid var(--hairline2); color: var(--ink);
   box-shadow: 0 12px 32px color-mix(in srgb, var(--shadow) 60%, transparent), 0 2px 6px color-mix(in srgb, var(--shadow) 40%, transparent)
 }
@@ -30,6 +30,7 @@
 .dp-cal { display: flex; flex-direction: column; row-gap: 2px }
 .dp-row { display: grid; grid-template-columns: repeat(7, 38px) }
 .dp-dw { font-size: 11px; color: var(--ink3); text-align: center; height: 22px; line-height: 22px }
+.dp-d.blank { pointer-events: none }
 .dp-d { height: 36px; display: flex; align-items: center; justify-content: center }
 .dp-d.in { background: var(--steel) }
 .dp-d.s { background: linear-gradient(90deg, transparent 50%, var(--steel) 50%) }
@@ -39,7 +40,6 @@
   display: flex; align-items: center; justify-content: center; cursor: pointer
 }
 .dp-n:hover { background: var(--strip-hi) }
-.dp-d.out .dp-n { color: var(--ink3) }
 .dp-d.sel .dp-n { background: var(--ink); color: var(--strip); font-weight: 600 }
 .dp-d.dis .dp-n { color: var(--ink3); opacity: .45; cursor: default }
 .dp-d.dis .dp-n:hover { background: transparent }

@@ -265,7 +265,9 @@ describe('RunView not covered', () => {
     mockApi({ detail: detailOf(run) });
     renderRun(okRow(run.runId));
     await loaded();
-    const section = screen.getByRole('heading', { name: 'Not covered' }).closest('section') as HTMLElement;
+    const section = screen.getByText('Not covered (2)').closest('details') as HTMLDetailsElement;
+    // Collapsed until opened, as the mock's <details>.
+    expect(section.open).toBe(false);
     expect(section.querySelectorAll('li')).toHaveLength(2);
     expect(section.querySelectorAll('code')).toHaveLength(1);
     expect(section.querySelector('code')).toHaveTextContent('scripts/');
@@ -279,13 +281,13 @@ describe('RunView not covered', () => {
     mockApi({ detail: detailOf(run) });
     const first = renderRun(okRow(run.runId));
     await loaded();
-    expect(screen.queryByRole('heading', { name: 'Not covered' })).toBeNull();
+    expect(screen.queryByText(/^Not covered/)).toBeNull();
     first.unmount();
     run.notCovered = [];
     mockApi({ detail: detailOf(run) });
     renderRun(okRow(run.runId));
     await loaded();
-    expect(screen.queryByRole('heading', { name: 'Not covered' })).toBeNull();
+    expect(screen.queryByText(/^Not covered/)).toBeNull();
   });
 });
 
@@ -298,6 +300,15 @@ describe('RunView run picker', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /30 Nov/ })).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: /30 Nov/ }));
   };
+
+  it('labels the chip with the day, tier and short commit', async () => {
+    const run = baseRun();
+    mockApi({ detail: detailOf(run), runs: runsList(['a', '2026-11-27']) });
+    renderRun(okRow(run.runId));
+    await loaded();
+    const chip = screen.getByRole('button', { name: /2026 · / });
+    expect(chip.textContent).toMatch(/^\d{1,2} \w{3} 2026 · deep( · [0-9a-f]{7})?$/);
+  });
 
   it('enables the days that have a run and disables the others', async () => {
     await picker();

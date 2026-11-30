@@ -2,24 +2,22 @@ import type { TrendColumn, TrendsResponse } from '../../../../shared/types';
 import { formatDay } from '../../lib/dates';
 
 const HEIGHT = 180;
+// Painting order: the stack is column-reverse, so the first entry sits at the bottom. Critical and Important are the base, Minor the cap, as the mock.
 const SEGMENTS = [
-  { key: 'M', label: 'Minor', color: 'var(--hairline2)' },
+  { key: 'C', label: 'Critical', color: 'var(--red)' },
   { key: 'I', label: 'Important', color: 'var(--amber)' },
-  { key: 'C', label: 'Critical', color: 'var(--red)' }
+  { key: 'M', label: 'Minor', color: 'var(--hairline2)' }
 ] as const;
 
 function summary(columns: TrendColumn[], today: string): string {
   const parts = columns.map((c) => {
-    const bits = SEGMENTS.slice()
-      .reverse()
-      .filter((s) => c.open[s.key] > 0)
-      .map((s) => `${c.open[s.key]} ${s.label}`);
+    const bits = SEGMENTS.filter((s) => c.open[s.key] > 0).map((s) => `${c.open[s.key]} ${s.label}`);
     return `${formatDay(c.runDay, today)} ${bits.length ? bits.join(' ') : 'none open'}`;
   });
   return `Open findings: ${parts.join('; ')}`;
 }
 
-/** Stacked Critical / Important / Minor open findings per run, the total above each bar, and the newest run's movement under them. */
+/** Stacked Critical / Important / Minor open findings per run, the total above each bar, and the newest run's movement, dated, under them. */
 export function OpenBars({ columns, newest, today }: { columns: TrendColumn[]; newest: TrendsResponse['newest']; today: string }) {
   const totals = columns.map((c) => c.open.C + c.open.I + c.open.M);
   const max = Math.max(1, ...totals);
@@ -36,7 +34,7 @@ export function OpenBars({ columns, newest, today }: { columns: TrendColumn[]; n
             </span>
             <div className="tr-stack">
               {SEGMENTS.map((s) => (
-                <i key={s.key} style={{ height: `${Math.round((c.open[s.key] / max) * HEIGHT)}px`, background: s.color }} />
+                <i key={s.key} data-seg={s.key} style={{ height: `${Math.round((c.open[s.key] / max) * HEIGHT)}px`, background: s.color }} />
               ))}
             </div>
           </div>
@@ -48,14 +46,14 @@ export function OpenBars({ columns, newest, today }: { columns: TrendColumn[]; n
         ))}
       </div>
       <div className="xs muted tr-legend">
-        {[...SEGMENTS].reverse().map((s) => (
+        {SEGMENTS.map((s) => (
           <span className="tr-key" key={s.key}>
             <i style={{ background: s.color }} />
             {s.label}
           </span>
         ))}
         <span className="tr-sp" />
-        {newest && <span>{`+${newest.new} new · −${newest.resolved} resolved · ${newest.refuted} refuted`}</span>}
+        {newest && <span>{`${formatDay(columns[columns.length - 1].runDay, today)}: +${newest.new} new · −${newest.resolved} resolved · ${newest.refuted} refuted`}</span>}
       </div>
     </section>
   );

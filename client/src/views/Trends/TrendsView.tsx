@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Meta, RowSummary, RunListItem, TrendsResponse } from '../../../../shared/types';
 import { DatePicker, formatRange, type DatePickerChange } from '../../components/DatePicker';
 import { ApiDownError, getJson } from '../../lib/api';
-import { last30, todayLocal } from '../../lib/dates';
+import { formatDay, last30, todayLocal } from '../../lib/dates';
 import { bareRowText } from '../../lib/rows';
 import { RANGE_PRESETS, rangeQuery, type RangePresetId } from '../../lib/range';
 import { routeHref, type RangeValue } from '../../lib/route';
@@ -38,7 +38,16 @@ function subtitle(t: TrendsResponse): string {
   return text;
 }
 
-function RangePicker({ range, runs, rowId, today }: { range: RangeValue; runs: RunListItem[]; rowId: string; today: string }) {
+/** The chip text once the runs are known: `12 Nov – 29 Nov · 5 runs`, as the mock draws it; until then the preset's name or the custom range. */
+function chipLabel(columns: TrendsResponse['columns'] | undefined, fallback: string, today: string): string {
+  if (!columns || columns.length === 0) return fallback;
+  const first = formatDay(columns[0].runDay, today);
+  const last = formatDay(columns[columns.length - 1].runDay, today);
+  const n = columns.length;
+  return `${first === last ? first : `${first} – ${last}`} · ${n} ${n === 1 ? 'run' : 'runs'}`;
+}
+
+function RangePicker({ range, runs, rowId, today, columns }: { range: RangeValue; runs: RunListItem[]; rowId: string; today: string; columns?: TrendsResponse['columns'] }) {
   const days = new Set(runs.map((r) => r.runDay));
   const custom = 'from' in range;
   const preset = custom ? undefined : RANGE_PRESETS.find((p) => p.id === range.preset);
@@ -54,7 +63,7 @@ function RangePicker({ range, runs, rowId, today }: { range: RangeValue; runs: R
       presets={RANGE_PRESETS}
       isSelectable={(day) => days.has(day)}
       max={today}
-      label={custom ? formatRange(range.from, range.to) : (preset?.label ?? '')}
+      label={chipLabel(columns, custom ? formatRange(range.from, range.to) : (preset?.label ?? ''), today)}
       today={today}
       activePresetId={preset?.id}
     />
@@ -95,8 +104,8 @@ export function TrendsView({ rows, meta, rowId, range, defaultRange, today = tod
   }
 
   const current = state && state.key === key ? state : null;
-  const header = (line?: string, runs: RunListItem[] = []) => (
-    <RepoHeader row={row} active="trends" line={line} picker={<RangePicker range={effective} runs={runs} rowId={rowId} today={today} />} />
+  const header = (line?: string, runs: RunListItem[] = [], columns?: TrendsResponse['columns']) => (
+    <RepoHeader row={row} active="trends" line={line} picker={<RangePicker range={effective} runs={runs} rowId={rowId} today={today} columns={columns} />} />
   );
 
   if (current && 'error' in current) {
@@ -121,7 +130,7 @@ export function TrendsView({ rows, meta, rowId, range, defaultRange, today = tod
   const { trends, runs } = current.loaded;
   return (
     <section className="tr" data-view="trends">
-      {header(subtitle(trends), runs)}
+      {header(subtitle(trends), runs, trends.columns)}
       {trends.columns.length === 0 ? (
         <p className="tr-state muted">No runs in this range.</p>
       ) : (

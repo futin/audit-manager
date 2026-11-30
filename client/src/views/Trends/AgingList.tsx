@@ -1,7 +1,7 @@
 import type { AgingItem } from '../../../../shared/types';
 import { daysBetween } from '../../../../shared/derive';
 import { statusTag } from '../../lib/findings';
-import { ageLabel } from '../../lib/dates';
+import { formatDay } from '../../lib/dates';
 import { routeHref } from '../../lib/route';
 import { sevClass } from '../Run/FindingDetail';
 
@@ -29,12 +29,15 @@ export function AgingList({ items, rowId, today }: { items: AgingItem[]; rowId: 
               window.location.hash = href;
             }}
           >
-            <span className="tr-days">{ageLabel(daysBetween(a.firstSeen, today))}</span>
+            <span className="tr-days">
+              {daysBetween(a.firstSeen, today)}
+              <span className="xs muted tr-days-unit">{daysBetween(a.firstSeen, today) === 1 ? 'day' : 'days'}</span>
+            </span>
             <span className="tr-agebody">
               <span className="tr-agehead">
                 <span className={`pill ${sevClass(a.severity)}`}>{a.severity}</span>
                 <span className="xs muted">
-                  {a.dimensions.join(', ')} · since {a.firstSeen} · {statusTag(a)}
+                  {a.dimensions.join(', ')} · since {formatDay(a.firstSeen, today)} · {statusTag(a)}
                 </span>
               </span>
               {a.claim && <span className="tr-claim">{a.claim}</span>}

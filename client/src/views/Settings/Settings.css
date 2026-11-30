@@ -21,7 +21,7 @@
   min-width: 130px; height: 32px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--hairline2);
   background: var(--strip); color: var(--ink); font: inherit; font-size: 13px; font-weight: 500;
 }
-.st-path { font-size: 12.5px }
+.st-path { font-size: 12.5px; margin-left: auto; max-width: 60%; text-align: right; overflow-wrap: anywhere }
 .st-error { color: var(--red); font-size: 12px; margin: 8px 0 0 }
 .st-note { margin: 0 0 6px }
 .st-scroll { overflow-x: auto }
@@ -30,7 +30,10 @@
 .st-tbl td { padding: 10px 8px; border-bottom: 1px solid var(--hairline); vertical-align: middle; white-space: nowrap }
 .st-tbl tr:last-child td { border-bottom: 0 }
 .st-name { font-weight: 600 }
-.st-folder { display: inline-flex; align-items: center; gap: 8px }
+.st-folder-cell { width: 100%; max-width: 0 }
+.st-folder { display: flex; align-items: center; gap: 8px; min-width: 0 }
+.st-path-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.st-folder .pill { flex: none }
 .st-act { text-align: right }
 .st-act .st-error { margin: 0 8px 0 0 }
 .st-btn {

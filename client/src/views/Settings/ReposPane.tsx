@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { RegistryView } from '../../../../shared/types';
 import { getJson, sendJson } from '../../lib/api';
-import { scopedName } from '../../lib/rows';
 
 /** Registered repos: one row per registry entry. Remove is an inline two-step confirm; the shell reloads after a success so the rail and Overview follow. */
 export function ReposPane({ onChanged }: { onChanged: () => void | Promise<void> }) {
@@ -63,10 +62,12 @@ export function ReposPane({ onChanged }: { onChanged: () => void | Promise<void>
           <tbody>
             {(view?.entries ?? []).map((e) => (
               <tr key={e.id}>
-                <td className="st-name">{scopedName(e)}</td>
-                <td className="mono muted">
+                <td className="st-name">{e.name}</td>
+                <td className="mono muted st-folder-cell">
                   <span className="st-folder">
-                    {e.path}
+                    <span className="st-path-text" title={e.path}>
+                      {e.path}
+                    </span>
                     {!e.folderFound && <span className="pill a">folder not found</span>}
                   </span>
                 </td>
