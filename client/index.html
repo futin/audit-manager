@@ -4,6 +4,11 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>audit-manager</title>
+    <!-- A magnifier over a tick: the board's whole job is audits and which of their findings are settled. Inlined as a data URI rather than a file under
+         client/public — a missing /favicon.svg would not 404 in dev, Vite's SPA fallback would hand back index.html as an image and the tab would silently
+         show the default globe; a data URI has no route to forget. Colours are the midnight theme's --cyan and --board, hardcoded because the browser
+         chrome paints a favicon and never sees the page's CSS variables. Same tile shape as guide-manager's, so the sibling apps read as a set. -->
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2355d0dd'/%3E%3Ccircle cx='14' cy='14' r='7.5' fill='none' stroke='%230c1220' stroke-width='3'/%3E%3Cpath d='M19.6 19.6 25.5 25.5' stroke='%230c1220' stroke-width='3.6' stroke-linecap='round'/%3E%3Cpath d='M10.6 14.2l2.3 2.3 4.4-4.6' fill='none' stroke='%230c1220' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
   </head>
   <body>
     <div id="root"></div>
