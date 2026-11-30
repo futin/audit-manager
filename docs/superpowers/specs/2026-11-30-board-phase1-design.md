@@ -130,8 +130,8 @@ For each registry entry (a **board row**):
 - **Folder**: `<path>` must exist inside the container. Missing → row state `folder-not-found`; nothing else is read.
 - **Run records**: `<path>/audits/*-audit.json` whose name matches `YYYY-MM-DD(-N)?-audit(-N)?.json`: SKILL.md
   §6 writes a same-day re-run as `2026-11-30-audit-2.json`, `merge-ledger.mjs` moves a merged-in pair to `2026-11-30-2-audit.json`, and both exist
-  on disk. Each is parsed and checked with the skill's own `validateRun` (exported by `skills/audit/runjson.mjs`; import it, don't copy it). A file that fails is **unreadable**: skipped, counted, and its
-  cause kept for a tooltip. A schema other than 1 is unreadable with cause `schema N — board knows 1`. The record's `repo` is **not** compared with
+  on disk. Each is parsed and checked with the skill's own `validateRun` (exported by `skills/audit/runjson.mjs`; import it, don't copy it). A
+  file that fails is **unreadable**: skipped, counted, and its cause kept for a tooltip. A schema other than 1 is unreadable with cause `schema N — board knows 1`. The record's `repo` is **not** compared with
   the entry's `path`: a record merged in from another machine, or a moved folder, carries another absolute path and is still this folder's run. The
   folder a record sits in decides its row.
 - **Markdown-only reports**: `.md` files matching the same pattern in the same folder with no sibling `.json`. Counted, never parsed.
