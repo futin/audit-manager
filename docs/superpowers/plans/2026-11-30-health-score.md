@@ -157,7 +157,7 @@ length or size figure here is soft.
 **Interfaces:**
 - Produces:
   - types: `Grade = 'A' | 'B' | 'C' | 'D' | 'E' | 'F'`; `DimensionResult.score?: number | null`; `Run.overall?: { grade: Grade | null; bump: boolean;
-    score?: number | null; heldBy?: string }`; `Run.imported?: { from: string; at: string }`; `Run.census.loc` becomes `{ total: number | null; source: number | null; docs: number | null } | null`; `RunRecord.regraded?: { printed: string | null }`.
+    score?: number | null; heldBy?: string }`; `Run.imported?: { from: string; at: string }`; `Run.census.loc` becomes `{ total: number; source: number | null; docs: number | null } | null`; `RunRecord.regraded?: { printed: string | null }`.
   - `Skill.grade: { gradeDimension(c: { C: number; I: number; M: number; loc?: number }): { score: number; grade: string; note?: string };
     overallOf(entries: [string, number][]): { overallScore: number | null; overall: string | null; heldBy?: string } }`.
   - `regrade(run: Run, skill: Pick<Skill, 'grade' | 'DIMENSIONS'>): { run: Run; regraded?: { printed: string | null } }` — pure; never mutates its
@@ -336,8 +336,8 @@ When line 1 shows and `heldBy` is set, the big chip's `title` is the held-by tex
   - `vsPrior`: prior D 52 → now C 65 → `{ text: '↑ D 52 → C 65', dir: 'up' }`; B 76 → C 65 → `↓ B 76 → C 65`, `down`; 82 → 82 → `= B 82`, `eq`;
     prior score null → now D 52 → `↑ – → D 52`; prior D 52 → now null → `↓ D 52 → –`; both null → `= –`; a move inside one letter (D 46 → D 52) → `up`. No prior → `first record`.
   - worst-first: scores 65, 78, 93, null, 52 → 52, 65, 78, 93, null; equal scores tie on open C, then I, then name.
-  - Overview row: big chip with its score beside it (`C 65`); the subtitle names `overall health score 0–100` as the mock does; per-dimension chips letter only; legend as the mock draws it (`Main.dc.html:123-127`): chips A … F, each followed by `90+`, `75+`, `60+`, `45+`, `30+`, `below 30`
-    with an `E` chip; the change text keeps green ↑ / red ↓ / muted = classes.
+  - Overview row: big chip with its score beside it (`C 65`); the subtitle names `overall health score 0–100` as the mock does; per-dimension chips letter only; legend as the mock draws it (`Main.dc.html:122-126`): five chips — `B` labelled `A 90+ · B 75+`, `C` `60+`, `D` `45+`, `E` `30+`, `F`
+    `below 30`; the change text keeps green ↑ / red ↓ / muted = classes.
   - side rail: letter only (no score) — assert in `app-shell.test.tsx`.
   - `derive.test.ts`: the `GRADE_ORDER` / `gradeIndex` assertions are removed with the exports.
 - [ ] **Step 2: Run** `pnpm run test:app -- test/client test/server/derive.test.ts` — expect FAIL.
