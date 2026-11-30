@@ -168,3 +168,18 @@ test("sections maps each heading to its body lines", () => {
   assert.ok(s.get("minor").some((l) => l.startsWith("| Minor | architecture |")));
   assert.ok(!s.get("minor").some((l) => l.includes("README.md:30")));
 });
+
+test("topLanguages keeps `lang N LOC` items, which are still never the total", () => {
+  const h = (census) => parseHeader(`# T\n\nTier: quick · Census: ${census} · Prior report: first audit.\n\n## Report card\n`).census;
+  const a = h("88 files, ts 63,165 LOC · md 35,981");
+  assert.deepEqual(a.topLanguages, [["ts", 63165], ["md", 35981]]);
+  assert.equal(a.loc, null);
+  const b = h("120 files, TypeScript 88,776 LOC, TSX 12,314");
+  assert.deepEqual(b.topLanguages, [["TypeScript", 88776], ["TSX", 12314]]);
+  assert.equal(b.loc, null);
+});
+
+test("parseNotCovered keeps bullet markup as written", () => {
+  const md = "# T\n\n## Not covered\n\n- **Skipped:** the `*.tsx` files, see *notes*\n";
+  assert.deepEqual(parseNotCovered(md), ["**Skipped:** the `*.tsx` files, see *notes*"]);
+});

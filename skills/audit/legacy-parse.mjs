@@ -68,7 +68,7 @@ function parseCensus(value) {
   }
   const topLanguages = [];
   for (const item of value.split(/,(?!\d)|[·()]|\.(?=\s|$)/)) {
-    const m = /(?:^|[:;—–])\s*([A-Za-z][\w+#.-]*)\s+(\d[\d,]*)\s*$/.exec(item.trim());
+    const m = /(?:^|[:;—–])\s*([A-Za-z][\w+#.-]*)\s+(\d[\d,]*)(?:\s+LOC)?\s*$/.exec(item.trim());
     if (m && topLanguages.length < 5) topLanguages.push([m[1], num(m[2])]);
   }
   return { files: files ? num(files[1]) : null, loc: total == null ? null : { total, source: null, docs: null }, topLanguages };
@@ -129,7 +129,10 @@ export function parseOverall(md) {
   return { grade, bump: false };
 }
 
-/** `parseNotCovered(md)`: the *Not covered* bullets without `- `; an indented continuation line joins its bullet with a space. */
+/**
+ * `parseNotCovered(md)`: the *Not covered* bullets without `- `. This is the one value exempt from markup stripping: the spec keeps the text as written,
+ * and stripping would turn `` `*.tsx` `` into `.tsx`.
+ * An indented continuation line joins its bullet with a space. */
 export function parseNotCovered(md) {
   const out = [];
   for (const line of sections(md).get("not-covered") ?? []) {
