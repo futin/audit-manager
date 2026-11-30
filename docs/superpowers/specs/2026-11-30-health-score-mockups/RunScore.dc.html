@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Audit board — one run</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--frame:#e9e9e7;--board:#f4f4f3;--steel:#ededec;--strip:#fff;--strip-hi:#f2f2f1;--hairline:#eaeae8;--hairline2:#dcdcda;--ink:#131313;--ink2:#525252;--ink3:#6b6b6b;--green:#38631a;--green-solid:#7dc242;--amber:#c4761f;--amber-ink:#8a5214;--red:#b03b28;--mustard-ink:#6b5a10;--t-green:#eef6e6;--t-amber:#fbf1e4;--t-red:#fbe9e5;--t-must:#f6f1d9}
+*{box-sizing:border-box}
+body{margin:0;font-family:'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased;background:var(--frame)}
+a{color:inherit;text-decoration:none}a:hover{color:var(--ink)}
+button{font:inherit;color:inherit}
+.sp{flex:1}
+.row{display:flex;align-items:center;gap:8px}
+.muted{color:var(--ink3)}.ink2{color:var(--ink2)}.xs{font-size:11px}.sm{font-size:12px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px}
+.tile{width:28px;height:28px;border-radius:8px;background:var(--strip-hi);color:var(--ink2);display:inline-flex;align-items:center;justify-content:center;flex:none}
+.pill{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:600;background:var(--strip-hi);color:var(--ink2);white-space:nowrap}
+.pill.r{background:var(--t-red);color:var(--red)}.pill.a{background:var(--t-amber);color:var(--amber-ink)}.pill.g{background:var(--t-green);color:var(--green)}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none;background:var(--ink3)}.dot.g{background:var(--green-solid)}
+.gr{width:30px;height:26px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex:none}
+.gr.sm{width:22px;height:20px;border-radius:6px;font-size:11px}
+.gr.big{width:56px;height:52px;border-radius:14px;font-size:28px}
+.gG{background:var(--t-green);color:var(--green)}.gC{background:var(--t-must);color:var(--mustard-ink)}.gD{background:var(--t-amber);color:var(--amber-ink)}.gF{background:var(--t-red);color:var(--red)}.gN{background:transparent;color:var(--ink3);font-weight:500}
+.chip{height:32px;padding:0 12px;border-radius:10px;border:1px solid var(--hairline2);background:var(--strip);font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;cursor:pointer}
+.seg{display:inline-flex;background:var(--steel);border-radius:10px;padding:3px;gap:2px;flex-wrap:wrap}
+.seg>a,.seg>button{height:26px;padding:0 10px;border-radius:8px;border:0;background:transparent;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500;color:var(--ink2);cursor:pointer}
+.seg>a.on,.seg>button.on{background:var(--strip);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.seg .n{font-size:11px;color:var(--ink3);font-weight:600}
+html,body{min-height:100%}
+.app{display:flex;flex-wrap:wrap;gap:12px;padding:12px;min-height:100vh}
+.rail{flex:1 1 220px;display:flex;flex-direction:column;gap:2px;padding:6px 4px}
+.well{flex:999 1 560px;min-width:0;background:var(--board);border-radius:24px 16px 16px 16px;padding:24px;display:flex;flex-direction:column;gap:18px}
+.nav{display:flex;align-items:center;gap:10px;padding:6px;border-radius:10px;font-size:13px;font-weight:500;min-height:40px}
+.nav.on{background:var(--strip);box-shadow:0 1px 2px rgba(0,0,0,.06);font-weight:600;color:var(--ink)}
+.nav.repo{min-height:34px;padding:4px 8px 4px 10px;font-size:12.5px;color:var(--ink2)}
+.mh{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);padding:14px 8px 4px;text-transform:uppercase}
+.hr{height:1px;background:var(--hairline2);margin:10px 6px}
+.pane{background:var(--strip);border:1px solid var(--hairline);border-radius:14px;padding:16px;min-width:0}
+.facts{display:flex;flex-wrap:wrap;gap:10px 28px;align-items:center}
+.fact{display:flex;flex-direction:column;gap:2px}.fact b{font-size:14px;font-weight:600}.fact span{font-size:11.5px;color:var(--ink3)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.card{background:var(--strip);border:1px solid var(--hairline);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.bar{height:6px;border-radius:999px;background:var(--steel);overflow:hidden}
+.bar>i{display:block;height:100%;background:var(--ink2);border-radius:999px}
+.split{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.list{flex:3 1 460px;min-width:0;display:flex;flex-direction:column;gap:0}
+.detail{flex:2 1 340px;min-width:0}
+.frow{display:flex;align-items:flex-start;gap:10px;width:100%;text-align:left;padding:10px;border:0;border-bottom:1px solid var(--hairline);background:transparent;border-radius:0;cursor:pointer;min-height:44px}
+.frow.on{background:var(--strip-hi);border-radius:10px;border-bottom-color:transparent}
+.frow .cl{font-size:13px;line-height:1.4;flex:1;min-width:0}
+.dl{display:flex;flex-direction:column;gap:12px}
+.dl h4{margin:0 0 3px;font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);text-transform:uppercase}
+.dl p{margin:0;font-size:13px;line-height:1.5;color:var(--ink2)}
+details summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--ink2)}
+svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+</style>
+</helmet>
+<div class="app">
+  <nav class="rail" aria-label="Main">
+    <div class="row" style="gap:10px;padding:0 6px 16px">
+      <span class="tile" style="background:var(--ink);color:var(--green-solid);border-radius:9px"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5 13 4.5v3.6c0 2.9-2.1 4.8-5 5.4-2.9-.6-5-2.5-5-5.4V4.5z"/><path d="m5.8 8 1.6 1.6L10.4 6.6"/></svg></span>
+      <div style="line-height:1.15"><div style="font-weight:700;font-size:14px">audit manager</div><div class="xs muted">this machine</div></div>
+    </div>
+    <a class="nav" href="Main.dc.html"><span class="tile"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg></span>Overview<span class="sp"></span><span class="pill">6</span></a>
+    <div style="display:flex;flex-direction:column;gap:1px;padding:2px 0 6px 30px">
+    <a class="nav repo" href="Run.dc.html"><span class="gr sm gC">C</span>ixray<span class="sp"></span><span class="pill r">1 Crit</span></a>
+    <a class="nav repo" href="Run.dc.html"><span class="gr sm gC">C</span>lookout<span class="sp"></span><span class="pill r">1 Crit</span></a>
+    <a class="nav repo on" href="Run.dc.html"><span class="gr sm gG">B</span>claude-agents-dashboard</a>
+    <a class="nav repo" href="Run.dc.html"><span class="gr sm gG">B</span>brickwright</a>
+    <a class="nav repo" href="Run.dc.html"><span class="gr sm gG">A</span>backlog-manager</a>
+    <a class="nav repo" href="Run.dc.html"><span class="gr sm gN">–</span>guide-manager</a>
+    </div>
+    <div class="hr"></div>
+    <a class="nav" href="Settings.dc.html"><span class="tile"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5h6M12 5h1M3 11h1M7 11h6"/><circle cx="10.5" cy="5" r="1.5"/><circle cx="5.5" cy="11" r="1.5"/></svg></span>Settings</a>
+    <div class="sp" style="min-height:24px"></div>
+    <div class="row" style="gap:8px;padding:10px;border-radius:12px;background:var(--strip);border:1px solid var(--hairline)">
+      <span class="dot g"></span><span class="sm" style="font-weight:600">v0.1.0</span><span class="sp"></span><span class="xs muted">registry · 6 repos</span>
+    </div>
+  </nav>
+
+  <main class="well">
+    <div class="row sm muted"><a href="Main.dc.html">Overview</a><span>/</span><span class="ink2">claude-agents-dashboard</span></div>
+    <div class="row" style="flex-wrap:wrap;align-items:flex-end;gap:12px;margin-top:-8px">
+      <div style="min-width:0">
+        <div style="font-size:22px;font-weight:600;letter-spacing:-.01em">claude-agents-dashboard</div>
+        <div class="mono muted" style="margin-top:3px">~/Documents/custom-projects/claude-agents-dashboard · scope .</div>
+      </div>
+      <span class="sp"></span>
+      <button class="chip" type="button" aria-label="Pick a run" style="min-width:250px">29 Nov 2026 · deep · f791402<span class="sp"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></button>
+      <nav class="seg" aria-label="Repo views"><a class="on" href="Run.dc.html">Run</a><a href="Trends.dc.html">Trends</a></nav>
+    </div>
+
+    <section class="pane" aria-label="Run summary">
+      <div class="facts">
+        <div class="row" style="gap:12px"><span class="gr big gG">B</span><div class="fact"><b>Overall B 78</b><span>held by fe-be (63)</span></div></div>
+        <div class="fact"><b>deep · incremental</b><span>security ran full — census unavailable</span></div>
+        <div class="fact"><b>66,683 LOC</b><span>source · 189,949 total</span></div>
+        <div class="fact"><b>4 run · 1 skipped</b><span>dimensions</span></div>
+        <div class="fact"><b>9 agents</b><span>auditors + skeptics</span></div>
+        <div class="fact"><b>27 Nov</b><span>prior run</span></div>
+        <span class="sp"></span>
+        <a class="chip" href="Run.dc.html"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12M6 8h4M6 10.5h4"/></svg>Markdown report</a>
+      </div>
+    </section>
+
+    <section aria-label="Report card">
+      <div class="row" style="margin-bottom:10px"><div style="font-size:15px;font-weight:600">Report card</div><span class="sm muted">incremental = only files changed since the last audit, files that import them, and a ~15% re-check of the rest · full = every file in scope</span></div>
+      <div class="cards">
+        <sc-for list="{{dims}}" as="d" hint-placeholder-count="5">
+          <div class="card" style="opacity:{{d.op}}">
+            <div class="row"><span class="gr {{d.cls}}">{{d.g}}</span><b style="font-size:15px;font-weight:700">{{d.score}}</b><b style="font-size:14px">{{d.name}}</b><span class="sp"></span><span class="pill">{{d.mode}}</span></div>
+            <div class="sm ink2" style="line-height:1.4;min-height:34px">{{d.summary}}</div>
+            <sc-if value="{{d.ran}}" hint-placeholder-val="{{true}}">
+              <div class="row xs muted"><span class="mono" style="color:var(--ink)">{{d.cim}}</span><span>C · I · M</span><span class="sp"></span><span>{{d.cov}}</span></div>
+              <div class="bar" role="img" aria-label="{{d.covLabel}}"><i style="width:{{d.pct}}"></i></div>
+              <div class="xs muted">{{d.buckets}}</div>
+            </sc-if>
+          </div>
+        </sc-for>
+      </div>
+      <div class="sm muted" style="margin-top:8px">Not in this run: architecture, tests, bugs (delta run — no changed files in their scope).</div>
+    </section>
+
+    <section class="pane" aria-label="Findings">
+      <div class="row" style="flex-wrap:wrap;gap:10px;margin-bottom:8px">
+        <div style="font-size:15px;font-weight:600">Findings</div>
+        <span class="sp"></span>
+        <div class="seg" role="group" aria-label="Status">
+          <sc-for list="{{tabs}}" as="t" hint-placeholder-count="4"><button class="{{t.cls}}" type="button" onClick="{{t.pick}}">{{t.label}}<span class="n">{{t.n}}</span></button></sc-for>
+        </div>
+      </div>
+      <div class="split">
+        <div class="list">
+          <sc-for list="{{rows}}" as="f" hint-placeholder-count="3">
+            <button class="{{f.rowCls}}" type="button" onClick="{{f.pick}}">
+              <span class="pill {{f.sevCls}}" style="margin-top:1px">{{f.sev}}</span>
+              <span class="cl">{{f.claim}}<br><span class="mono muted">{{f.loc}}</span><span class="xs muted">&#160;· {{f.dims}} · {{f.statusShort}}</span></span>
+            </button>
+          </sc-for>
+        </div>
+        <aside class="detail pane" style="background:var(--board);border-color:transparent" aria-label="Finding detail">
+          <div class="dl">
+            <div class="row" style="flex-wrap:wrap"><span class="pill {{sel.sevCls}}">{{sel.sev}}</span><span class="pill">{{sel.dims}}</span><span class="pill">{{sel.statusLong}}</span></div>
+            <div style="font-size:15px;font-weight:600;line-height:1.4">{{sel.claim}}</div>
+            <div class="mono" style="color:var(--ink2)">{{sel.loc}}</div>
+            <sc-if value="{{sel.hasEv}}" hint-placeholder-val="{{true}}"><div><h4>Evidence</h4><p>{{sel.ev}}</p></div></sc-if>
+            <sc-if value="{{sel.hasFs}}" hint-placeholder-val="{{true}}"><div><h4>Failure scenario</h4><p>{{sel.fs}}</p></div></sc-if>
+            <div><h4>Verification</h4><p>{{sel.ver}}</p></div>
+            <div class="row xs muted" style="flex-wrap:wrap"><span>First seen {{sel.first}}</span><span>·</span><span class="mono">{{sel.id}}</span></div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <details class="pane">
+      <summary>Not covered (2)</summary>
+      <ul class="sm ink2" style="margin:10px 0 0;padding-left:18px;line-height:1.6">
+        <li><b>db</b> was skipped: no datastore in scope (census db.deps, schemaPaths, sqlFiles, queryHits all empty).</li>
+        <li>0 files excluded from content stats for size.</li>
+      </ul>
+    </details>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1240}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { tab: 'new', sel: 0 }; }
+  renderVals() {
+    const F = [
+      { id: 'F-20261129T101500-f791402-1', sev: 'Important', st: 'new', dims: 'fe-be', loc: 'server/lib/management.ts:1099', first: '29 Nov', claim: 'The server scrubs secrets from hook commands but sends the hook script file those commands point to unredacted.', ev: 'readHooksConfig scrubs HookInfo.command (management.ts:350) but still resolves scriptPath (:353), and servablePathsOf adds that path to the servable set.', fs: 'A user hook script under ~/.claude/hooks/ holds a token; a LAN device with no ANSWER_TOKEN calls GET /api/configs/file?path=<script> and reads it.', ver: 'Skeptic UPHELD — the claim holds up in the code.' },
+      { id: 'F-20261129T101500-f791402-2', sev: 'Minor', st: 'new', dims: 'runtime', loc: 'server/lib/compact-window.ts:52', first: '29 Nov', claim: 'The frozen map, which pins each transcript’s compact-window snapshot, is never pruned or capped.' },
+      { id: 'F-20261129T101500-f791402-3', sev: 'Minor', st: 'new', dims: 'docs', loc: 'docs/guides/learning/hooks/guide/fail-open.md:70', first: '29 Nov', claim: 'The guide gives exit 0 counts that grep -c no longer returns.' },
+      { id: 'F-20261120T…-4', sev: 'Minor', st: 'still-open', dims: 'runtime', loc: 'server/lib/scan-snapshot.ts:91', first: '20 Nov', claim: 'Every /api/sessions poll (every 3 s per open tab) still runs a fresh listTranscripts.' },
+      { id: 'F-20261127T…-5', sev: 'Minor', st: 'carried-unchanged', dims: 'docs', loc: 'docs/guides/tutor/usage/usage-3-inspector.html:230', first: '27 Nov', claim: 'The usage-3 deck still quotes code that has changed or moved, so 3 of its excerpts fail verify-deck.' },
+      { id: 'F-20261127T…-6', sev: 'Minor', st: 'carried-not-run', dims: 'fe-be', loc: 'server/lib/transcript.ts:345', first: '27 Nov', claim: 'The client fix for subagent launches only went halfway.' },
+      { id: 'F-20261125T…-7', sev: 'Important', st: 'resolved', dims: 'tests', loc: 'server/api.ts:1167', first: '25 Nov', claim: 'No test checks that POST /api/spawn refuses an untrusted caller.' },
+      { id: 'F-20261127T…-8', sev: 'Minor', st: 'resolved', dims: 'fe-be, bugs', loc: 'client/src/hooks/useSessions.ts:46', first: '27 Nov', claim: 'When a server scan fails, the Sessions board goes empty but still shows as connected.' },
+      { id: 'F-20261129T101500-f791402-9', sev: 'Important', st: 'refuted', dims: 'security', loc: 'server/api.ts:1983', first: '29 Nov', claim: 'Routines let any client with write access run any bash command on the host.', ev: 'serveRoutineCreate (api.ts:1983) calls refuseWrite, then refuseRoutineWrite.', ver: 'Refuted — the code facts check out, but this is the documented design, not a bypass.' }
+    ];
+    const group = (st) => st === 'new' ? 'new' : st === 'resolved' ? 'resolved' : st === 'refuted' ? 'refuted' : 'open';
+    const long = { 'new': 'new', 'still-open': 'still open · re-checked', 'carried-unchanged': 'still open · not re-checked — file unchanged', 'carried-not-run': 'still open · not re-checked — dimension not run', 'resolved': 'resolved since last audit', 'refuted': 'refuted by skeptic' };
+    const short = { 'new': 'new', 'still-open': 're-checked', 'carried-unchanged': 'carried', 'carried-not-run': 'carried', 'resolved': 'resolved', 'refuted': 'refuted' };
+    const sevCls = (s) => s === 'Critical' ? 'r' : s === 'Important' ? 'a' : '';
+    const tabDefs = [['new', 'New'], ['open', 'Still open'], ['resolved', 'Resolved'], ['refuted', 'Refuted']];
+    const tabs = tabDefs.map(([k, label]) => ({ label, n: F.filter((f) => group(f.st) === k).length, cls: this.state.tab === k ? 'on' : '', pick: () => this.setState({ tab: k, sel: 0 }) }));
+    const list = F.filter((f) => group(f.st) === this.state.tab);
+    const rows = list.map((f, i) => ({ ...f, sevCls: sevCls(f.sev), statusShort: short[f.st], rowCls: 'frow' + (i === this.state.sel ? ' on' : ''), pick: () => this.setState({ sel: i }) }));
+    const s = list[this.state.sel] || list[0];
+    const sel = { ...s, sevCls: sevCls(s.sev), statusLong: long[s.st], hasEv: !!s.ev, hasFs: !!s.fs,
+      ver: s.ver || (s.sev === 'Minor' ? 'Not verified — skeptics check Critical and Important only.' : '—') };
+    const dims = [
+      { g: 'C', cls: 'gC', score: '63', name: 'fe-be', mode: 'incremental', ran: true, op: 1, summary: 'Important: hook script files are served unredacted to tokenless peers.', cim: '0 · 2 · 0', cov: 'read 40% of 300', pct: '40%', covLabel: 'coverage 40 percent', buckets: '10 changed · 5 importers · 15 re-checked' },
+      { g: 'A', cls: 'gG', score: '97', name: 'runtime', mode: 'incremental', ran: true, op: 1, summary: 'An unpruned frozen map and a still-open full-corpus stat walk.', cim: '0 · 0 · 2', cov: 'read 90% of 200', pct: '90%', covLabel: 'coverage 90 percent', buckets: '2 changed · 1 importer · 3 re-checked' },
+      { g: 'A', cls: 'gG', score: '92', name: 'docs', mode: 'incremental', ran: true, op: 1, summary: 'Guide and deck excerpts drifted after #620.', cim: '0 · 0 · 2', cov: 'read 35% of 100', pct: '35%', covLabel: 'coverage 35 percent', buckets: '4 changed · 0 importers · 0 re-checked' },
+      { g: 'A', cls: 'gG', score: '100', name: 'security', mode: 'full', ran: true, op: 1, summary: 'One Important claim refuted; nothing upheld.', cim: '0 · 0 · 0', cov: 'read 100% of 42', pct: '100%', covLabel: 'coverage 100 percent', buckets: 'full run — census unavailable for security' },
+      { g: '–', cls: 'gN', score: '', name: 'db', mode: 'skipped', ran: false, op: 0.7, summary: 'No datastore in scope.' }
+    ];
+    return { tabs, rows, sel, dims };
+  }
+}
+</script>
+</body>
+</html>

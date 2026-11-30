@@ -161,14 +161,20 @@ The first row is the anti-goal: seven clean dimensions and one open Critical can
   gains the two numbers per run.
 - `+` is drawn in the Critical red and `−` in the green already used for good grades; the score itself has no up/down colour.
 
+**Run** (mock: `2026-11-30-health-score-mockups/RunScore.dc.html`):
+
+- The overall fact reads `Overall B 78` beside the big letter chip. The line under it is, in this order of precedence: `regraded — report printed F`
+  for a regraded run (with the letter its record stored); `held by fe-be (63)` when the cap decided the overall; otherwise nothing. A regraded run
+  that is also capped shows the regraded line and puts the held-by text in the chip's tooltip. The "one-letter bump applied" text is gone: no run
+  shown under this rule has a bump.
+- Each dimension card shows the letter chip, the score in bold, then the name. A skipped dimension keeps its dash and has no score.
+
 **Other views** (no new mock; they follow the locked phase-1 mocks with these additions):
 
 - *Overview*: the big overall chip gets its score beside it; per-dimension chips stay letter-only. The change text compares scores
   (`↑ E 44 → D 52`, `↓ C 65 → E 44`, `= D 52`), so movement inside one letter shows. Sort "worst first" orders by overall score, lowest first, rows
   without a score last; ties as today.
 - *Side rail*: letter only, as today.
-- *Run*: the overall fact reads `Overall D 52`; under it, when capped, `held by bugs (37)`; when regraded, `regraded — report printed F`; the
-  "one-letter bump applied" text only for a recorded run whose `bump` is true and that is not regraded. Each dimension card shows letter and score.
 - *E* gets its own chip colour between D and F (mock: D's amber tint with F's red ink), defined once in `shared/theme.css` for every theme, and the
   three copies of the letter-to-class map collapse into one shared place.
 
@@ -180,7 +186,7 @@ bad score; the rendered report card and both overall sentences (capped and not).
 
 Board (Jest): a record with scores is served as recorded and unmarked; a record without is regraded, marked, and carries `printed`; the three
 denominator fallbacks; Trends columns carry per-run new and resolved counts and the totals add up; Overview's change text and worst-first sort on
-scores; the Run facts in the four states (plain, capped, regraded, legacy bump).
+scores; the Run overall fact in its four states (plain, capped, regraded, regraded and capped) and a dimension card with and without a score.
 
 Check against real data, as the plan's last step before `/ui-verify`: ixray's four imported runs must come out overall E, C, E, D (42, 65, 44, 52),
 and no run of ixray, lookout or claude-agents-dashboard may fail to load.
