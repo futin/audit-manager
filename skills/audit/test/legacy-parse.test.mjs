@@ -130,6 +130,11 @@ test("scoped-prior.md: a prior link target outside the folder is kept as written
   assert.equal(parseHeader(fx("scoped-prior.md")).priorLink, null);
 });
 
+test("priorLinked tells a markdown link target from a bare path", () => {
+  assert.equal(parseHeader("# T\n\n**Prior report:** [x](../pkg/audits/2026-09-03-audit.md)\n\n## Report card\n").priorLinked, true);
+  assert.equal(parseHeader("# T\n\n**Prior report:** pkg/audits/2026-09-03-audit.md\n\n## Report card\n").priorLinked, false);
+});
+
 test("a language-only LOC figure is not the total", () => {
   const h = parseHeader("# T\n\nTier: quick · Census: 88 files, ts 63,165 LOC · Prior report: first audit.\n\n## Report card\n");
   assert.equal(h.census.loc, null);

@@ -81,8 +81,11 @@ export function parseHeader(md) {
   const f = headerFields(md);
   const tier = /^(quick|deep)\b/i.exec(f.Tier ?? "");
   const prior = f["Prior report"] ?? "";
-  const link = /\]\(([^)\s]+)\)/.exec(prior) ?? /^(\S+\.md)\b/.exec(prior);
-  return { tier: tier ? tier[1].toLowerCase() : null, census: parseCensus(f["Census topline"] ?? f.Census), priorLink: link ? link[1] : null };
+  const linked = /\]\(([^)\s]+)\)/.exec(prior);
+  const link = linked ?? /^(\S+\.md)\b/.exec(prior);
+  // `priorLinked`: the path is a markdown link target (relative to the report's folder), not a bare path (relative to the repo).
+  return { tier: tier ? tier[1].toLowerCase() : null, census: parseCensus(f["Census topline"] ?? f.Census), priorLink: link ? link[1] : null,
+    priorLinked: Boolean(linked) };
 }
 
 /** `parseCard(md)`: one row per report-card table row; `null` when there is no `## Report card` table. */
