@@ -322,3 +322,25 @@ test("package scope: reads packages/api/audits/coverage.json with package-relati
   spawnSync(process.execPath, [SCOPE_CLI, pkg, "--state", state2, "--tier", "deep", "--dims", "bugs"], { encoding: "utf8" });
   assert.equal(JSON.parse(fs.readFileSync(path.join(state2, "scope.json"), "utf8")).dims.bugs.reason, "coverage ledger scope differs");
 });
+
+test("dirty ignores the run's own audits/ files and tracked edits outside the audited package; an edit inside it still counts", () => {
+  const files = { "audits/coverage.json": "{}\n", "audits/2026-11-29-audit.md": "# old\n" };
+  for (const [rel, content] of Object.entries(BASE)) {
+    files[`packages/api/${rel}`] = content;
+    files[`packages/web/${rel}`] = content;
+  }
+  files["packages/api/audits/coverage.json"] = "{}\n";
+  const { dir: root } = makeRepo(files);
+  const pkg = path.join(root, "packages", "api");
+  const none = { ledger: null, missing: true };
+  // A previous /audit left its ledger and report uncommitted, at the root and in the package.
+  fs.writeFileSync(path.join(root, "audits", "coverage.json"), '{"x":1}\n');
+  fs.writeFileSync(path.join(pkg, "audits", "coverage.json"), '{"x":1}\n');
+  assert.equal(scopeOf(root, none, { dims: ["bugs"] }).dirty, false, "root run, only audits/ modified");
+  // WIP in the sibling package does not dirty a run on packages/api.
+  fs.writeFileSync(path.join(root, "packages", "web", "src", "a.ts"), "export const a = 2;\n");
+  assert.equal(scopeOf(pkg, none, { dims: ["bugs"] }).dirty, false, "package run, edit only in packages/web");
+  assert.equal(scopeOf(root, none, { dims: ["bugs"] }).dirty, true, "root run sees the packages/web edit");
+  fs.writeFileSync(path.join(pkg, "src", "a.ts"), "export const a = 3;\n");
+  assert.equal(scopeOf(pkg, none, { dims: ["bugs"] }).dirty, true, "package run, edit inside packages/api");
+});

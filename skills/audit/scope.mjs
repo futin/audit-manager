@@ -187,7 +187,10 @@ const sortedObject = (map) => Object.fromEntries([...map.entries()].sort(([a], [
 export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full, dimensionsMd, now }) {
   const inGit = gitOrNull(repoRoot, ["rev-parse", "--is-inside-work-tree"])?.trim() === "true";
   const head = inGit ? gitOrNull(repoRoot, ["rev-parse", "HEAD"])?.trim() || null : null;
-  const dirty = inGit ? (gitOrNull(repoRoot, ["status", "--porcelain", "--untracked-files=no"]) ?? "").trim().length > 0 : false;
+  // Dirty = tracked edits inside the audited directory, not counting any audits/ dir: /audit rewrites its own ledger and reports there, so counting them
+  // would make every run after an uncommitted one baseline-unknown (near-full cost), and WIP in a sibling package says nothing about this one.
+  const status = ["status", "--porcelain", "--untracked-files=no", "--", ".", ":(exclude,glob)**/audits/**"];
+  const dirty = inGit ? (gitOrNull(repoRoot, status) ?? "").trim().length > 0 : false;
   const unavailable = unavailableDims(census);
   const ledger = ledgerResult.ledger ?? null;
 

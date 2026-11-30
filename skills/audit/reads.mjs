@@ -262,6 +262,18 @@ function unionSpans(spans) {
 }
 
 /**
+ * True when Claude Code persisted the tool's output to a file and showed the agent only a short preview (output over ~30 KB). The result still has
+ * `is_error: false`, so without this check a `cat` of a large file would be credited in full although the agent saw its first 2 KB.
+ */
+export function outputPersisted(result) {
+  const content = result?.content;
+  const text = typeof content === "string" ? content
+    : Array.isArray(content) ? content.map((b) => (typeof b?.text === "string" ? b.text : "")).join("\n")
+    : "";
+  return text.includes("<persisted-output>");
+}
+
+/**
  * Read spans per repo-relative file from one subagent transcript.
  * @param {string} jsonl
  * @param {{ repoRoot: string, aliases?: string[], lineCount: (rel: string) => number }} opts
@@ -309,6 +321,7 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount }) {
         const end = Math.min(offset + limit - 1, lc);
         if (offset <= end) e.spans.push([offset, end]);
       } else if (c.name === "Bash" && typeof c.input?.command === "string") {
+        if (!failed && outputPersisted(result)) continue; // The agent saw a preview, not the file.
         let cwd = rec.cwd || repoRoot;
         for (const seg of shellSegments(c.input.command)) {
           const words = withoutRedirects(seg.words);

@@ -50,3 +50,9 @@ test("references/dimensions.md is byte-identical to the Task 1 import", () => {
   const sha = crypto.createHash("sha256").update(fs.readFileSync(path.join(SKILL_DIR, "references", "dimensions.md"))).digest("hex");
   assert.equal(sha, "f1137301519c7d68c2bd0898ac06eaa569c605c7bc9e14f9a2f60de2fbe79455");
 });
+
+test("§2 skips an unnamed deep dimension whose census scope is empty, so nothing grades it from zero findings", () => {
+  const recon = section("2.");
+  assert.match(recon, /no files in census scope/);
+  assert.match(recon, /`architecture`, `bugs` and `security` included/);
+});

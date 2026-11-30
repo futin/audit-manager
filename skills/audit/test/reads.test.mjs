@@ -167,3 +167,14 @@ test("checkpoint CLI with --spans writes the spans file and still appends the re
   assert.equal(miss.status, 1);
   assert.equal(fs.existsSync(path.join(spansDir, "nope.json")), false);
 });
+
+test("Bash read whose output Claude Code persisted to a file covers nothing (the agent saw a 2 KB preview)", () => {
+  const persisted = "<persisted-output>\nOutput too large (61.2KB). Full output saved to: /Users/x/.claude/projects/p/tool-results/b1.txt\n\nPreview (first 2KB):\nline 1\n";
+  const asText = spansOf(jsonl(bash("cat src/big.ts", { result: persisted })), { "src/big.ts": 1500 });
+  assert.equal(asText.get("src/big.ts")?.spans.length ?? 0, 0);
+  assert.equal(asText.get("src/big.ts")?.okReads ?? 0, 0);
+  const asBlocks = spansOf(jsonl(bash("sed -n '1,900p' src/big.ts", { result: [{ type: "text", text: persisted }] })), { "src/big.ts": 1500 });
+  assert.equal(asBlocks.get("src/big.ts")?.spans.length ?? 0, 0);
+  // An ordinary result still counts.
+  assert.deepEqual(spansOf(jsonl(bash("cat src/big.ts", { result: "line 1\nline 2\n" })), { "src/big.ts": 2 }).get("src/big.ts").spans, [[1, 2]]);
+});

@@ -212,6 +212,12 @@ reading as clean because the census broke is the single outcome this skill exist
 it, telling the auditor the census found no signals, so `No findings.` is a correct answer. An
 unnamed one does not run even when applicable (report `—`, reason "not requested").
 
+**Deep tier: an empty census scope is not applicable.** On the deep tier, a dimension whose census `scope.<dimension>.files` is empty —
+`architecture`, `bugs` and `security` included, e.g. a repo whose only code is Terraform, YAML or a language the census does not count — has no file
+to hand an auditor. Unless the user named it, skip it like a gated dimension (`—`, reason "no files in census scope") and leave it out of `--dims`
+below, so scope.mjs, grade.mjs and the run.json never see it: a dimension graded from zero findings that no auditor looked for would read as a false
+A. This does not apply when the census has no `scope` at all — that is `census unavailable`, which dispatches by directory (step 3).
+
 **No test infrastructure** (`tests.runners` empty, `tests.testFileCount` is 0, no override):
 spawn no `tests` auditor — nothing exists for one to read. File this finding into the pipeline
 from the census alone, pointed at whatever root manifest the repo has, then grade `tests` on it:
@@ -390,8 +396,8 @@ in `scope.json` — and after the list this paragraph, verbatim:
 
 with `<S>` = that dimension's `skipped` count. For the grep dimensions (`db`, `runtime`, `security`) the template's own deep rule stands unchanged —
 grep the repo yourself and read every hit, wherever it is; the list and its tags tell you which of the files changed, and a listed file your grep does
-not hit needs no read. An empty `shards` (`[]`: the dimension's scope holds no file) dispatches only when the user named the dimension, with "the
-census found no signals" in place of the list, as step 2 says. The ledger has already sized and split the shards; never re-shard them.
+not hit needs no read. An empty `shards` (`[]`: the dimension's scope holds no file) reaches this step only when the user named the dimension — step 2
+skips an unnamed one — and dispatches with "the census found no signals" in place of the list. The ledger has already sized and split the shards; never re-shard them.
 
 **Deep tier, by directory** (a dimension whose `shards` is null: `census unavailable for <dim>`). The census emits no file list for it, so where a
 deep rule says "every file under X" or "every file the census counted", hand over the census-named **directories** instead of
