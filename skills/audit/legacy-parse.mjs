@@ -1,5 +1,7 @@
-// Pure parser for legacy markdown audit reports (no I/O). Everything but findings: header, report card, overall, census, Not covered, section split.
-// Header values and card cells are read after stripping emphasis and code markup (`**`, `*`, backticks).
+// Pure parser for legacy markdown audit reports (no I/O): header, report card, overall, census, Not covered, section split, and the findings rows.
+// Every value but the Not covered bullets is read after stripping emphasis and code markup (`**`, `*`, backticks).
+
+import { DIMENSIONS } from "./census.mjs";
 
 const LABELS = ["Tier", "Dimensions run", "Dimensions skipped", "Not requested", "Census topline", "Census", "Scope", "Prior report"];
 const LABEL_RE = new RegExp(`(?:^|\\n|\\s·\\s)(?:-\\s+)?(${LABELS.join("|")}):`, "g");
@@ -140,4 +142,252 @@ export function parseNotCovered(md) {
     else if (out.length && /^\s+\S/.test(line)) out[out.length - 1] += ` ${line.trim()}`;
   }
   return out;
+}
+
+// ---- Findings ----
+// The spec's *Findings* section is the contract: line shapes 1–3, context fills, candidate lines, escaped pipes and the section → status table.
+
+const FINDING_SECTIONS = ["critical", "important", "minor", "still-open", "resolved", "refuted"];
+const SECTION_SEVERITY = { critical: "Critical", important: "Important", minor: "Minor" };
+const SECTION_STATUS = { critical: "new", important: "new", minor: "new", resolved: "resolved", refuted: "refuted" };
+const CARRIED = ["dimension not run", "auditor at line cap"];
+const KEY_ORDER = ["section", "severity", "dimensions", "file", "line", "range", "was", "claim", "evidence", "failureScenario", "verification", "fix", "status",
+  "reason"];
+// A bold or italic label ending in `.` or `:` (`**Failure scenario.**`, `*Verification (UPHELD):*`).
+const ENTRY_LABEL_RE = /(\*\*|\*)([A-Z][^*\n]{0,120}?[.:])\1(?!\*)/g;
+
+const clean = (s) => strip(s).replace(/\\\|/g, "|").replace(/\s+/g, " ").trim();
+const isCandidateLine = (line) => (line.match(/\s\|\s/g) ?? []).length >= 3;
+
+function parseSeverity(cell) {
+  const m = /^(critical|important|minor)\b/i.exec(clean(cell));
+  return m ? m[1][0].toUpperCase() + m[1].slice(1).toLowerCase() : null;
+}
+
+function parseDims(cell) {
+  const dims = clean(cell).toLowerCase().split("+").map((d) => d.trim());
+  return dims.every((d) => DIMENSIONS.includes(d)) ? dims : null;
+}
+
+/**
+ * `file:line`, `file:a-b`, `file:symbol` or a bare path → `{ file, line?, range? }`; anything else → `null`. A comma-separated list of locations
+ * (`a.ts:1-9, b.ts:4-12`, cad 2026-08-27) reads as its first one.
+ */
+function parseLocation(cell) {
+  const s = clean(cell);
+  if (/,\s/.test(s)) {
+    const all = s.split(/,\s+/).map(parseLocation);
+    return all.every(Boolean) ? all[0] : null;
+  }
+  let m = /^(\S+?):(\d+)(?:\s*[-–]\s*(\d+))?$/.exec(s);
+  if (m) return m[3] ? { file: m[1], line: Number(m[2]), range: [Number(m[2]), Number(m[3])] } : { file: m[1], line: Number(m[2]) };
+  m = /^(\S+?):[A-Za-z_$][\w$.]*(?:\(\))?$/.exec(s);
+  if (m) return { file: m[1] };
+  return /^[^\s:]*[./][^\s:]*$/.test(s) && /\w/.test(s) ? { file: s } : null;
+}
+
+/** Strips a `(was file:line)` or a `; was file:line` suffix from `text` and returns it as the previous location. Other parentheticals stay. */
+function takeWas(text) {
+  for (const re of [/\s*\(was\s+([^)]+)\)/, /\s*;\s*was\s+([^\s)]+?)\.?(?=\)|\s*$)/]) {
+    const m = re.exec(text);
+    const loc = m && parseLocation(m[1]);
+    if (loc && loc.line != null) return [text.slice(0, m.index) + text.slice(m.index + m[0].length), { file: loc.file, line: loc.line }];
+  }
+  return [text, undefined];
+}
+
+function statusFor(section, cell) {
+  if (section !== "still-open") return { status: SECTION_STATUS[section] };
+  const m = /^not re-checked\s*[—–-]+\s*(.*)$/.exec(clean(cell ?? "").toLowerCase());
+  if (m && m[1].startsWith("file unchanged")) return { status: "carried-unchanged" };
+  const reason = m && CARRIED.find((r) => m[1].startsWith(r));
+  return reason ? { status: "carried-not-run", reason } : { status: "still-open" };
+}
+
+/**
+ * One finding from its cells, or `null` when a field cannot be read. `sev` is `undefined` when the shape has no severity: the Critical / Important /
+ * Minor sections then fill it, the other sections cannot (a bullet passes its own `Minor` default instead).
+ */
+function makeRow(section, { sev, dims, loc, claim, evidence = "", statusCell }) {
+  const severity = sev === undefined ? SECTION_SEVERITY[section] ?? null : parseSeverity(sev);
+  const dimensions = parseDims(dims);
+  const [locText, wasLoc] = takeWas(loc);
+  const where = parseLocation(locText);
+  const [claimText, wasClaim] = takeWas(claim);
+  const [statusText, wasStatus] = takeWas(statusCell ?? "");
+  if (!severity || !dimensions || !where || !clean(claimText)) return null;
+  const was = wasLoc ?? wasClaim ?? wasStatus;
+  return { section, severity, dimensions, ...where, ...(was && { was }), claim: clean(claimText), evidence: clean(evidence), failureScenario: "",
+    verification: "", ...statusFor(section, statusText) };
+}
+
+/** Shape 1: `Severity | dims | file:line | claim | evidence`, or the 4-field line without evidence. Extra ` | ` go to the evidence. */
+function lineRow(section, text) {
+  const parts = text.trim().split(/\s+\|\s+/);
+  if (parts.length < 4) return null;
+  return makeRow(section, { sev: parts[0], dims: parts[1], loc: parts[2], claim: parts[3], evidence: parts.slice(4).join(" | ") });
+}
+
+/**
+ * Shape 3: a bullet naming `file:line`, a claim, and its dimension with an optional severity at the end: `(dims[, Severity])` (lookout) or
+ * `— dims (Severity)` (cad 2026-10-15, where `; was …` sits inside that parenthesis).
+ */
+function bulletRow(section, text) {
+  const [t, was] = takeWas(text);
+  const loc = [...t.matchAll(/`([^`\s]+)`|(\S+:\d+(?:-\d+)?)/g)].find((m) => parseLocation(m[1] ?? m[2])?.line != null);
+  if (!loc) return null;
+  const rest = t.slice(0, loc.index) + t.slice(loc.index + loc[0].length);
+  const tail = /\s[—–-]\s*([a-z-]+(?:\+[a-z-]+)*)\s*\(\s*(critical|important|minor)\b[^)]*\)\s*\.?\s*$/i.exec(rest)
+    ?? /\(\s*([a-z-]+(?:\s*\+\s*[a-z-]+)*)\s*(?:,\s*(critical|important|minor)\b[^)]*)?\)\s*\.?\s*$/i.exec(rest);
+  if (!tail) return null;
+  const claim = rest.slice(0, tail.index).replace(/^[\s—–:-]+|[\s—–:;-]+$/g, "");
+  const row = makeRow(section, { sev: tail[2] ?? SECTION_SEVERITY[section] ?? "Minor", dims: tail[1], loc: loc[1] ?? loc[2], claim });
+  return row && was && !row.was ? { ...row, was } : row;
+}
+
+/** Shape 2: a table, columns located by header name; a body row whose cell count differs from the header's is unparsed. */
+function tableRows(section, block, out) {
+  const cells = (line) => line.trim().replace(/^\|/, "").replace(/(?<!\\)\|$/, "").split(/(?<!\\)\|/).map((c) => c.trim());
+  const isSep = (line) => cells(line).every((c) => /^:?-{3,}:?$/.test(c));
+  const head = cells(block[0]).map((c) => clean(c).toLowerCase());
+  const col = (re) => head.findIndex((h) => re.test(h));
+  const at = { sev: col(/^severity/), dims: col(/^dimensions?$/), loc: col(/^(location|file(:line)?|where)\b/), claim: col(/^(claim|finding)/),
+    evidence: col(/^evidence/), status: col(/^status/) };
+  for (const line of block.slice(1)) {
+    if (isSep(line)) continue;
+    const c = cells(line);
+    const get = (k) => (at[k] < 0 ? undefined : c[at[k]]);
+    const row = c.length === head.length && at.dims >= 0 && at.loc >= 0 && at.claim >= 0
+      && makeRow(section, { sev: get("sev"), dims: get("dims"), loc: get("loc"), claim: get("claim"), evidence: get("evidence"), statusCell: get("status") });
+    if (row) out.rows.push(row);
+    else out.unparsed.push(line);
+  }
+}
+
+/** An entry's paragraph: labelled parts fill `failureScenario`, `verification`, `fix` and `dimensions`; unlabelled `UPHELD` / `REFUTED` is verification. */
+function applyEntryText(row, text) {
+  const hits = [...text.matchAll(ENTRY_LABEL_RE)];
+  const parts = [{ label: "", body: text.slice(0, hits[0]?.index ?? text.length) }];
+  hits.forEach((h, k) => parts.push({ label: h[2].slice(0, -1).trim(), body: text.slice(h.index + h[0].length, hits[k + 1]?.index ?? text.length) }));
+  const put = (key, value) => {
+    if (value) row[key] = row[key] ? `${row[key]} ${value}` : value;
+  };
+  for (const { label, body } of parts) {
+    const value = clean(body);
+    const dims = /^dimensions$/i.test(label) ? value : !label && /^Dimensions:\s*(\S+)/.exec(value)?.[1];
+    if (dims) row.dimensions = parseDims(dims) ?? row.dimensions;
+    else if (/^failure scenario$/i.test(label)) put("failureScenario", value);
+    else if (/^fix\b/i.test(label)) put("fix", value);
+    else if (/^(verification|refutation)\b/i.test(label)) {
+      const verdict = /\(([A-Z]{2,}\b[^)]*)\)/.exec(label)?.[1];
+      put("verification", verdict && value && !value.startsWith(verdict) ? `${verdict} — ${value}` : value);
+    } else if (!label && /^(UPHELD|REFUTED)\b/.test(value)) put("verification", value);
+  }
+}
+
+/** Walks one findings section: tables, `###` headings, bullets, candidate lines, and the entry paragraphs that follow a row. */
+function parseSection(section, lines, out) {
+  let entry = null; // the row whose labelled paragraphs follow it
+  let heading = null; // a `### file:line` / `### <n>. <title>` heading waiting for its 5-field line
+  const dropHeading = () => {
+    if (heading) out.unparsed.push(heading);
+    heading = null;
+  };
+  const found = (row) => {
+    out.rows.push(row);
+    entry = row;
+    heading = null;
+  };
+  const stop = (l) => !l.trim() || /^\s*\|/.test(l) || /^#{3,}\s/.test(l) || /^\s*[-*+]\s+\S/.test(l) || /^\s*```/.test(l);
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim() || /^\s*(-{3,}|\*{3,})\s*$/.test(line)) {
+      i++;
+    } else if (/^\s*```/.test(line)) {
+      i++;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) i++;
+      i++;
+    } else if (/^\s*\|/.test(line)) {
+      let j = i;
+      while (j < lines.length && /^\s*\|/.test(lines[j])) j++;
+      dropHeading();
+      entry = null;
+      tableRows(section, lines.slice(i, j), out);
+      i = j;
+    } else if (/^#{3,}\s/.test(line)) {
+      dropHeading();
+      entry = null;
+      const text = line.replace(/^#+\s+/, "");
+      const row = isCandidateLine(text) && lineRow(section, text);
+      if (row) found(row);
+      else if (parseLocation(text) || /^\d+\.\s/.test(clean(text))) heading = line;
+      else out.unparsed.push(line);
+      i++;
+    } else if (/^\s*[-*+]\s+\S/.test(line)) {
+      let j = i + 1;
+      while (j < lines.length && /^\s{2,}\S/.test(lines[j]) && !/^\s*[-*+]\s+\S/.test(lines[j])) j++;
+      const raw = lines.slice(i, j);
+      const text = raw.map((l) => l.trim()).join(" ").replace(/^[-*+]\s+/, "");
+      dropHeading();
+      entry = null;
+      const row = (isCandidateLine(text) && lineRow(section, text)) || bulletRow(section, text);
+      if (row) found(row);
+      else out.unparsed.push(raw.join("\n"));
+      i = j;
+    } else {
+      let j = i + 1;
+      while (j < lines.length && !stop(lines[j])) j++;
+      const para = lines.slice(i, j);
+      i = j;
+      if (/^\*\*\d+\.\s/.test(para[0].trim())) {
+        const row = lineRow(section, para[0]);
+        if (!row) {
+          dropHeading();
+          entry = null;
+          out.unparsed.push(para.join("\n"));
+          continue;
+        }
+        found(row);
+        para.shift();
+      }
+      const text = [];
+      for (const l of para) {
+        if (!isCandidateLine(l)) {
+          text.push(l.trim());
+          continue;
+        }
+        const row = lineRow(section, l);
+        if (row) {
+          if (entry && text.length) applyEntryText(entry, text.splice(0).join(" "));
+          found(row);
+        } else {
+          dropHeading();
+          entry = null;
+          text.length = 0;
+          out.unparsed.push(l);
+        }
+      }
+      dropHeading();
+      if (entry && text.length) applyEntryText(entry, text.join(" "));
+    }
+  }
+  dropHeading();
+}
+
+const ordered = (row) => Object.fromEntries(KEY_ORDER.filter((k) => k in row).map((k) => [k, row[k]]));
+
+/** `parseFindings(md)`: every finding row of the six findings sections, section by section, and the candidates that fit no shape, verbatim. */
+export function parseFindings(md) {
+  const out = { rows: [], unparsed: [] };
+  const all = sections(md);
+  for (const key of FINDING_SECTIONS) if (all.has(key)) parseSection(key, all.get(key), out);
+  return { rows: out.rows.map(ordered), unparsed: out.unparsed };
+}
+
+/** `parseReport(md)`: everything Task 3 needs from one report, or `{ error: 'no report card' }`. */
+export function parseReport(md) {
+  const card = parseCard(md);
+  if (!card) return { error: "no report card" };
+  return { header: parseHeader(md), card, overall: parseOverall(md), notCovered: parseNotCovered(md), ...parseFindings(md) };
 }
