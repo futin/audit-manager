@@ -26,8 +26,7 @@ export function severityGrade(C, I) {
 // The values are today's 1·M ladder (B ≤ 2 · C ≤ 6 · D ≤ 12) read per 10 KLOC instead of per repo: a 10 KLOC repo grades exactly as it did before
 // the split, a bigger repo is allowed proportionally more Minors, and the numbers stay ones a reader of SKILL.md §5 already knows.
 // Acceptance (spec D6), measured 2026-11-30 on the dashboard tree the 2026-11-29 report audited: tests 21 Minors over 66,683 source lines = 3.1 per
-// 10 KLOC → C; docs 13 Minors over 22,175 doc lines = 5.9 → C. Both were F under the raw count; neither is F here, and docs sits just under the D
-// line, which matches a report whose docs findings were all real drift. Halving the thresholds would put both at D — still
+// 10 KLOC → C; docs 13 Minors over 22,175 doc lines = 5.9 → C. Both were F under the raw count; neither is F here. Halving the thresholds would put both at D — still
 // passing the acceptance case, but grading a 66 KLOC repo's 21 test nits the same as a 3-Important dimension, which overstates them.
 export const DENSITY_THRESHOLDS = Object.freeze({ B: 2, C: 6, D: 12 });
 
