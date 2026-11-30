@@ -1,0 +1,5 @@
+# pnpm's settings file. This repo is a single package — hence no `packages:` list — but pnpm 11 reads workspace-level settings from here rather than from
+# package.json, and the one below is not optional. pnpm runs no dependency install script unless it is named here; esbuild downloads and links the
+# platform binary Vite compiles with, and without it `vite` dies at startup. `pnpm approve-builds` is the interactive way to add an entry.
+allowBuilds:
+  esbuild: true

@@ -1,0 +1,92 @@
+import { useSyncExternalStore } from 'react';
+
+export type RangeValue = { preset: 'last5' | 'last10' | 'last30d' | 'all' } | { from: string; to: string };
+
+export type Route =
+  | { view: 'overview' }
+  | { view: 'settings' }
+  | { view: 'run'; rowId: string; runId?: string; findingId?: string }
+  | { view: 'trends'; rowId: string; range?: RangeValue };
+
+const PRESETS = ['last5', 'last10', 'last30d', 'all'] as const;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const OVERVIEW: Route = { view: 'overview' };
+
+function decode(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return null;
+  }
+}
+
+function parseRange(query: string): RangeValue | undefined {
+  const params = new URLSearchParams(query);
+  const preset = params.get('range');
+  if (preset && (PRESETS as readonly string[]).includes(preset)) return { preset: preset as (typeof PRESETS)[number] };
+  const from = params.get('from');
+  const to = params.get('to');
+  if (from && to && DAY.test(from) && DAY.test(to)) return { from, to };
+  return undefined;
+}
+
+/** `#/`, `#/settings`, `#/r/<row>`, `#/r/<row>/run/<run>[/f/<finding>]`, `#/r/<row>/trends[?range=…|?from=…&to=…]`; anything else is the overview. */
+export function parseRoute(hash: string): Route {
+  const [path, query = ''] = hash.replace(/^#/, '').split('?', 2);
+  const raw = path.split('/').slice(1);
+  if (raw.length > 0 && raw[raw.length - 1] === '') raw.pop();
+  const parts: string[] = [];
+  for (const segment of raw) {
+    const value = decode(segment);
+    if (value === null || value === '') return OVERVIEW;
+    parts.push(value);
+  }
+  if (parts.length === 1 && parts[0] === 'settings') return { view: 'settings' };
+  if (parts[0] !== 'r' || parts.length < 2) return OVERVIEW;
+  const rowId = parts[1];
+  if (parts.length === 2) return { view: 'run', rowId };
+  if (parts[2] === 'trends' && parts.length === 3) {
+    const range = parseRange(query);
+    return range ? { view: 'trends', rowId, range } : { view: 'trends', rowId };
+  }
+  if (parts[2] === 'run' && parts.length === 4) return { view: 'run', rowId, runId: parts[3] };
+  if (parts[2] === 'run' && parts.length === 6 && parts[4] === 'f') return { view: 'run', rowId, runId: parts[3], findingId: parts[5] };
+  return OVERVIEW;
+}
+
+export function routeHref(route: Route): string {
+  const e = encodeURIComponent;
+  switch (route.view) {
+    case 'overview':
+      return '#/';
+    case 'settings':
+      return '#/settings';
+    case 'run': {
+      let href = `#/r/${e(route.rowId)}`;
+      if (route.runId !== undefined) {
+        href += `/run/${e(route.runId)}`;
+        if (route.findingId !== undefined) href += `/f/${e(route.findingId)}`;
+      }
+      return href;
+    }
+    case 'trends': {
+      const href = `#/r/${e(route.rowId)}/trends`;
+      if (!route.range) return href;
+      if ('preset' in route.range) return `${href}?range=${route.range.preset}`;
+      return `${href}?from=${route.range.from}&to=${route.range.to}`;
+    }
+  }
+}
+
+function subscribe(onChange: () => void): () => void {
+  window.addEventListener('hashchange', onChange);
+  return () => window.removeEventListener('hashchange', onChange);
+}
+
+const hash = () => window.location.hash;
+
+/** The current route; re-renders on `hashchange`. */
+export function useRoute(): Route {
+  // Parsing happens outside the store snapshot (a string), so React gets a stable value to compare.
+  return parseRoute(useSyncExternalStore(subscribe, hash));
+}

@@ -20,7 +20,7 @@ function section(prefix) {
 
 test("SKILL.md names every script and $STATE file the incremental run depends on", () => {
   for (const name of [
-    "scope.mjs", "record.mjs", "reconcile.mjs", "grade.mjs", "runjson.mjs", "render-report.mjs", "merge-ledger.mjs", "seed-ledger.mjs",
+    "scope.mjs", "record.mjs", "reconcile.mjs", "grade.mjs", "runjson.mjs", "render-report.mjs", "merge-ledger.mjs", "seed-ledger.mjs", "register.mjs",
     "agents.json", "findings.json",
   ]) {
     assert.ok(doc.includes(name), `SKILL.md does not mention ${name}`);
@@ -55,4 +55,24 @@ test("§2 skips an unnamed deep dimension whose census scope is empty, so nothin
   const recon = section("2.");
   assert.match(recon, /no files in census scope/);
   assert.match(recon, /`architecture`, `bugs` and `security` included/);
+});
+
+/** `section(prefix)` with whitespace runs collapsed to one space, since the prose wraps at 160 columns. */
+const flat = (prefix) => section(prefix).replace(/\s+/g, " ");
+
+test("§6 registers the repo after the ledger", () => {
+  const s = flat("6. Write the report");
+  const register = 'node "$CLAUDE_SKILL_DIR/register.mjs" --repo <repo> --scope <scope>';
+  const ledger = s.lastIndexOf('record.mjs" <repo> --state "$STATE"');
+  assert.ok(ledger >= 0, "§6 lost the ledger command");
+  assert.ok(s.includes(register), "§6 does not run register.mjs");
+  assert.ok(s.indexOf(register) > ledger, "register.mjs is not after the ledger command");
+});
+
+test("§0's finished-run resume runs ledger and registration", () => {
+  assert.ok(flat("0. Run state").includes("step 6's fifth and sixth"));
+});
+
+test("§6 names the registry as the one write outside the repo", () => {
+  assert.ok(flat("6. Write the report").includes("plus the board's registry entry in `~/.audit-manager/`"));
 });

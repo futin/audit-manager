@@ -1,0 +1,136 @@
+import { mkdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { RECORD_RE, readRow } from '../../server/src/records/reader';
+import { loadSkill, type Skill } from '../../server/src/skill/skill';
+import { baseRun, makeHome, makeRepo, runAt } from '../fixtures';
+
+const entry = (path: string) => ({ id: 'x', path, scope: '.', name: 'n', registeredAt: 'x', updatedAt: 'x' });
+
+describe('readRow', () => {
+  let skill: Skill;
+  let root: string;
+  beforeAll(async () => {
+    skill = await loadSkill();
+  });
+  beforeEach(() => {
+    root = makeHome();
+  });
+  const read = (path: string) => readRow(entry(path), skill);
+
+  it('RECORD_RE accepts the three name shapes only', () => {
+    for (const n of ['2026-11-30-audit.json', '2026-11-30-audit-2.md', '2026-11-30-2-audit.json']) expect(RECORD_RE.test(n)).toBe(true);
+    for (const n of ['notes.md', '2026-11-20-audit.txt', 'x2026-11-30-audit.json']) expect(RECORD_RE.test(n)).toBe(false);
+  });
+
+  it('latest and prior follow runId, not -N order', () => {
+    const path = makeRepo(root, 'r', [
+      { file: '2026-11-30-audit.json', run: runAt('20261130T150000-aaaaaaa') },
+      { file: '2026-11-30-audit-2.json', run: runAt('20261130T090000-bbbbbbb') }
+    ]);
+    expect(read(path).runs.map((r) => r.run.runId)).toEqual(['20261130T090000-bbbbbbb', '20261130T150000-aaaaaaa']);
+  });
+
+  it('same-day -audit-2 and merged -2-audit both read', () => {
+    const path = makeRepo(root, 'r', [
+      { file: '2026-11-30-audit-2.json', run: runAt('20261130T090000-bbbbbbb') },
+      { file: '2026-11-30-2-audit.json', run: runAt('20261130T100000-ccccccc') }
+    ]);
+    expect(read(path).runs).toHaveLength(2);
+  });
+
+  it('run day from filename', () => {
+    const path = makeRepo(root, 'r', [{ file: '2026-11-30-audit.json', run: { ...baseRun(), date: '2026-11-29' } }]);
+    const [r] = read(path).runs;
+    expect(r.runDay).toBe('2026-11-30');
+    expect(r.file).toBe('2026-11-30-audit.json');
+  });
+
+  it('schema 2 is unreadable with cause', () => {
+    const path = makeRepo(root, 'r', [{ file: '2026-11-28-audit.json', run: { ...baseRun(), schema: 2 } }]);
+    const row = read(path);
+    expect(row.unreadable).toEqual([{ file: '2026-11-28-audit.json', cause: 'schema 2 — board knows 1' }]);
+    expect(row.runs).toEqual([]);
+    expect(row.state).toBe('no-run-record');
+  });
+
+  it('invalid JSON / null / array', () => {
+    const path = makeRepo(root, 'r', [
+      { file: '2026-11-03-audit.json', raw: '[1]' },
+      { file: '2026-11-01-audit.json', raw: '{nope' },
+      { file: '2026-11-02-audit.json', raw: 'null' }
+    ]);
+    expect(read(path).unreadable).toEqual([
+      { file: '2026-11-01-audit.json', cause: 'invalid JSON' },
+      { file: '2026-11-02-audit.json', cause: 'run.json is not an object' },
+      { file: '2026-11-03-audit.json', cause: 'run.json is not an object' }
+    ]);
+  });
+
+  it('validateRun failure reports the first error and the rest as a count', () => {
+    const run = baseRun();
+    run.findings[0].status = 'open' as never;
+    const path = makeRepo(root, 'r', [{ file: '2026-11-30-audit.json', run }]);
+    const [u] = read(path).unreadable;
+    expect(u.cause.startsWith('finding 1 (')).toBe(true);
+    expect(u.cause).toContain('status "open"');
+    const two = baseRun();
+    two.findings[0].status = 'open' as never;
+    two.findings[1].severity = 'Huge' as never;
+    const p2 = makeRepo(root, 'r2', [{ file: '2026-11-30-audit.json', run: two }]);
+    expect(read(p2).unreadable[0].cause).toMatch(/ \(\+1 more\)$/);
+  });
+
+  it("another machine's repo path still counts", () => {
+    const path = makeRepo(root, 'r', [{ file: '2026-11-30-audit.json', run: { ...baseRun(), repo: '/Users/other/x' } }]);
+    expect(read(path).runs).toHaveLength(1);
+  });
+
+  it('markdown-only count ignores .md with a sibling .json', () => {
+    const path = makeRepo(
+      root,
+      'r',
+      [{ file: '2026-11-29-audit.json', run: baseRun() }],
+      ['2026-11-20-audit.md', '2026-11-29-audit.md', 'notes.md', '2026-11-20-audit.txt']
+    );
+    expect(read(path).mdOnly).toBe(1);
+  });
+
+  it('an unreadable .json sibling still counts as a sibling', () => {
+    const path = makeRepo(root, 'r', [{ file: '2026-11-29-audit.json', raw: '{' }], ['2026-11-29-audit.md']);
+    expect(read(path).mdOnly).toBe(0);
+  });
+
+  it('missing, file and no-audits folders', () => {
+    expect(read(join(root, 'nope')).state).toBe('folder-not-found');
+    writeFileSync(join(root, 'afile'), '');
+    expect(read(join(root, 'afile')).state).toBe('folder-not-found');
+    mkdirSync(join(root, 'bare'));
+    const bare = read(join(root, 'bare'));
+    expect(bare).toMatchObject({ state: 'no-run-record', runs: [], unreadable: [], mdOnly: 0 });
+    const md = makeRepo(root, 'md', [], ['2026-11-20-audit.md', '2026-11-21-audit.md']);
+    expect(read(md)).toMatchObject({ state: 'no-run-record', mdOnly: 2 });
+  });
+
+  it('non-regular files ignored', () => {
+    const path = makeRepo(root, 'r', []);
+    mkdirSync(join(path, 'audits', '2026-11-30-audit.json'));
+    writeFileSync(join(root, 'elsewhere.json'), JSON.stringify(baseRun()));
+    symlinkSync('../../elsewhere.json', join(path, 'audits', '2026-11-29-audit.json'));
+    const row = read(path);
+    expect(row.runs).toEqual([]);
+    expect(row.unreadable).toEqual([]);
+  });
+
+  it('memo re-reads a changed file', () => {
+    const path = makeRepo(root, 'r', [{ file: '2026-11-30-audit.json', run: baseRun() }]);
+    expect(read(path).runs[0].run.overall?.grade).toBe('B');
+    const next = baseRun();
+    next.overall = { grade: 'D', bump: false };
+    const file = join(path, 'audits', '2026-11-30-audit.json');
+    writeFileSync(file, JSON.stringify(next, null, 2) + '\n');
+    const t = new Date(Date.now() + 5000);
+    utimesSync(file, t, t);
+    expect(read(path).runs[0].run.overall?.grade).toBe('D');
+  });
+});

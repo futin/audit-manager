@@ -1,0 +1,214 @@
+/** @jest-environment jsdom */
+import '@testing-library/jest-dom';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { TrendsView } from '../../client/src/views/Trends/TrendsView';
+import type { AgingItem, Meta, RowSummary, TrendColumn, TrendsResponse } from '../../shared/types';
+
+const DIMS = ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security'];
+const meta: Meta = { version: '0.1.0', projectsRoot: '/p', registryCount: 3, dimensions: DIMS };
+const TODAY = '2026-11-30';
+const ID = 'cad';
+
+function okRow(): RowSummary {
+  return {
+    id: ID, name: 'claude-agents-dashboard', path: '/p/cad', scope: '', state: 'ok',
+    latest: { runId: 'r3', runDay: '2026-11-29', mode: { tier: 'deep', label: 'incremental', fullDims: [] }, overall: { grade: 'B', bump: false }, grades: {}, open: { C: 0, I: 0, M: 2 } },
+    hasPrior: true, priorGrade: 'C', runCount: 7, mdOnly: 0, unreadable: []
+  };
+}
+const bareRow = (state: 'no-run-record' | 'folder-not-found', extra: Partial<RowSummary> = {}): RowSummary => ({
+  id: ID, name: 'guide-manager', path: '/x/gone', scope: '', state, latest: null, hasPrior: false, priorGrade: null, runCount: 0, mdOnly: 0, unreadable: [], ...extra
+});
+
+function col(runId: string, runDay: string, tier: string, open: { C: number; I: number; M: number }, over: Partial<Record<string, { grade: string | null; carried: boolean }>> = {}): TrendColumn {
+  const grades: TrendColumn['grades'] = {};
+  for (const d of DIMS) grades[d] = { grade: 'B', carried: false };
+  Object.assign(grades, over);
+  return { runId, runDay, tier, overall: 'B', grades, open };
+}
+const aging = (id: string, firstSeen: string, over: Partial<AgingItem> = {}): AgingItem => ({
+  id, runId: 'r3', severity: 'Minor', dimensions: ['docs'], status: 'still-open', claim: `claim ${id}`, file: 'a.ts', line: 3, firstSeen, ...over
+});
+
+function response(over: Partial<TrendsResponse> = {}): TrendsResponse {
+  return {
+    total: 7, mdOnly: 0, unreadable: 0,
+    columns: [
+      col('r1', '2026-11-12', 'deep', { C: 1, I: 2, M: 3 }, { db: { grade: null, carried: false }, tests: { grade: 'C', carried: true } }),
+      col('r2', '2026-11-20', 'quick', { C: 0, I: 1, M: 3 }),
+      col('r3', '2026-11-29', 'deep', { C: 0, I: 0, M: 2 })
+    ],
+    newest: { new: 3, resolved: 2, refuted: 1 },
+    aging: [aging('f1', '2026-11-29'), aging('f2', '2026-11-20')],
+    ...over
+  };
+}
+
+const json = (body: unknown, status = 200) =>
+  Promise.resolve({ ok: status < 400, status, headers: { get: () => 'application/json' }, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
+function mockApi(body: TrendsResponse) {
+  const fetchMock = jest.fn((url: string) => (url.startsWith(`/api/rows/${ID}/trends?`) ? json(body) : url === `/api/rows/${ID}/runs` ? json([]) : json({ message: 'nope' }, 404)));
+  (global as unknown as { fetch: unknown }).fetch = fetchMock;
+  return fetchMock;
+}
+function renderTrends(row: RowSummary, over: { range?: Parameters<typeof TrendsView>[0]['range']; setting?: 'last5' | 'last10' | 'last30d' | 'all' } = {}) {
+  return render(<TrendsView rows={[row]} meta={meta} rowId={ID} range={over.range} defaultRange={over.setting ?? 'last10'} today={TODAY} />);
+}
+const loaded = () => screen.findByRole('region', { name: 'Grades across runs' });
+
+afterEach(() => {
+  cleanup();
+  window.location.hash = '';
+});
+
+describe('TrendsView range', () => {
+  it('fetches the Board setting range when the route has none', async () => {
+    const f = mockApi(response());
+    renderTrends(okRow());
+    await loaded();
+    expect(f.mock.calls.map((c) => c[0])).toContain(`/api/rows/${ID}/trends?last=10`);
+    // Once the runs are known the chip shows the range they cover, not the preset's name.
+    expect(screen.getByRole('button', { name: '12 Nov – 29 Nov · 3 runs' })).toBeInTheDocument();
+  });
+  it('labels the chip with the preset name until the runs arrive', () => {
+    mockApi(response());
+    renderTrends(okRow());
+    expect(screen.getByRole('button', { name: 'Last 10 runs' })).toBeInTheDocument();
+  });
+  it('resolves ?range=last30d against today', async () => {
+    const f = mockApi(response());
+    renderTrends(okRow(), { range: { preset: 'last30d' } });
+    await loaded();
+    expect(f.mock.calls[0][0]).toContain('from=2026-11-01&to=2026-11-30');
+  });
+  it('rewrites the hash when a preset is picked', async () => {
+    mockApi(response());
+    renderTrends(okRow());
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: '12 Nov – 29 Nov · 3 runs' }));
+    fireEvent.click(screen.getByText('All runs'));
+    expect(window.location.hash).toBe('#/r/cad/trends?range=all');
+  });
+});
+
+describe('TrendsView subtitle', () => {
+  it('reports shown, markdown-only and unreadable', async () => {
+    mockApi(response({ mdOnly: 2, unreadable: 1 }));
+    renderTrends(okRow());
+    await loaded();
+    expect(screen.getByText("3 of 7 run records shown · 2 older audits are markdown-only and can't be charted · 1 unreadable")).toBeInTheDocument();
+  });
+  it('drops the clauses at zero', async () => {
+    mockApi(response());
+    renderTrends(okRow());
+    await loaded();
+    expect(screen.getByText('3 of 7 run records shown')).toBeInTheDocument();
+  });
+});
+
+describe('TrendsView matrix', () => {
+  it('draws oldest-left columns, overall then the dimensions, carried outlined and null as a dash', async () => {
+    mockApi(response());
+    renderTrends(okRow());
+    const matrix = within(await loaded());
+    const heads = matrix.getAllByRole('columnheader').map((h) => h.textContent);
+    expect(heads).toEqual(['Dimension', '12 Nov · deep', '20 Nov · quick', '29 Nov · deep']);
+    const labels = matrix.getAllByRole('rowheader').map((h) => h.textContent);
+    expect(labels).toEqual(['overall', ...DIMS]);
+    const carried = matrix.getByTitle('carried from an earlier run');
+    expect(carried).toHaveClass('carried');
+    expect(carried).toHaveTextContent('C');
+    const dbRow = matrix.getByRole('rowheader', { name: 'db' }).closest('[role="row"]') as HTMLElement;
+    expect(within(dbRow).getAllByRole('cell')[0]).toHaveTextContent('–');
+  });
+});
+
+describe('TrendsView bars', () => {
+  it('a carried null grade is a dash, not an empty chip', async () => {
+    mockApi(response({ columns: [col('r1', '2026-11-29', 'deep', { C: 0, I: 0, M: 0 }, { db: { grade: null, carried: true } })] }));
+    renderTrends(okRow());
+    expect(within(await loaded()).getByTitle('carried from an earlier run')).toHaveTextContent('–');
+  });
+  it('shows each run total and the newest run counts', async () => {
+    mockApi(response());
+    renderTrends(okRow());
+    await loaded();
+    const bars = screen.getByRole('region', { name: 'Open findings per run' });
+    expect([...bars.querySelectorAll('[data-total]')].map((e) => e.textContent)).toEqual(['6', '4', '2']);
+    expect(within(bars).getByText('29 Nov: +3 new · −2 resolved · 1 refuted')).toBeInTheDocument();
+  });
+  it('stacks Critical and Important at the base and Minor on top', async () => {
+    mockApi(response());
+    renderTrends(okRow());
+    await loaded();
+    const bars = screen.getByRole('region', { name: 'Open findings per run' });
+    // The stack is column-reverse, so the first segment in the DOM is the bottom one.
+    const segments = [...bars.querySelector('.tr-stack')!.querySelectorAll('i')].map((i) => i.getAttribute('data-seg'));
+    expect(segments).toEqual(['C', 'I', 'M']);
+    expect([...bars.querySelectorAll('.tr-key')].map((k) => k.textContent)).toEqual(['Critical', 'Important', 'Minor']);
+  });
+  it('floors a non-zero segment at 2 px', async () => {
+    mockApi(response({ columns: [col('r1', '2026-11-29', 'deep', { C: 1, I: 0, M: 1000 })] }));
+    renderTrends(okRow());
+    await loaded();
+    const stack = screen.getByRole('region', { name: 'Open findings per run' }).querySelector('.tr-stack')!;
+    expect((stack.querySelector('[data-seg="C"]') as HTMLElement).style.height).toBe('2px');
+    expect((stack.querySelector('[data-seg="I"]') as HTMLElement).style.height).toBe('0px');
+  });
+  it('draws with one column', async () => {
+    mockApi(response({ columns: [col('r1', '2026-11-29', 'deep', { C: 0, I: 1, M: 1 })] }));
+    renderTrends(okRow());
+    const matrix = await loaded();
+    expect(within(matrix).getAllByRole('columnheader')).toHaveLength(2);
+    expect(screen.getByRole('region', { name: 'Open findings per run' }).querySelectorAll('[data-total]')).toHaveLength(1);
+  });
+});
+
+describe('TrendsView aging', () => {
+  it('writes ages with the singular and opens the finding on the Run view', async () => {
+    mockApi(response());
+    renderTrends(okRow());
+    await loaded();
+    const list = screen.getByRole('region', { name: 'Open the longest' });
+    const days = [...list.querySelectorAll('.tr-days')].map((d) => d.textContent);
+    expect(days).toEqual(['1day', '10days']);
+    expect(within(list).getByText(/since 20 Nov/)).toBeInTheDocument();
+    fireEvent.click(within(list).getByText('claim f2'));
+    expect(window.location.hash).toBe('#/r/cad/run/r3/f/f2');
+  });
+  it('clamps the age of a future-dated finding at 0 days', async () => {
+    mockApi(response({ aging: [aging('f9', '2026-12-05')] }));
+    renderTrends(okRow());
+    await loaded();
+    const list = screen.getByRole('region', { name: 'Open the longest' });
+    expect([...list.querySelectorAll('.tr-days')].map((d) => d.textContent)).toEqual(['0days']);
+  });
+  it('reads None. with no open finding', async () => {
+    mockApi(response({ aging: [] }));
+    renderTrends(okRow());
+    await loaded();
+    expect(within(screen.getByRole('region', { name: 'Open the longest' })).getByText('None.')).toBeInTheDocument();
+  });
+});
+
+describe('TrendsView states', () => {
+  it('shows the Overview text for a no-run-record row, not the empty-range text', async () => {
+    const f = mockApi(response());
+    renderTrends(bareRow('no-run-record', { mdOnly: 2 }));
+    expect(screen.getByText('registered · 2 markdown-only reports, no run record — shows here after its next /audit')).toBeInTheDocument();
+    expect(screen.queryByText('No runs in this range.')).not.toBeInTheDocument();
+    expect(f).not.toHaveBeenCalled();
+  });
+  it('shows folder not found', () => {
+    mockApi(response());
+    renderTrends(bareRow('folder-not-found'));
+    expect(screen.getByText('folder not found — /x/gone')).toBeInTheDocument();
+  });
+  it('says No runs in this range. and keeps the picker', async () => {
+    mockApi(response({ columns: [], newest: null, aging: [] }));
+    renderTrends(okRow());
+    expect(await screen.findByText('No runs in this range.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Last 10 runs/ })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Grades across runs' })).not.toBeInTheDocument();
+  });
+});

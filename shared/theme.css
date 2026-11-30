@@ -1,0 +1,271 @@
+/* ── Theme tokens ─────────────────────────────────────────────────────────────
+   Ported verbatim from ../claude-agents-dashboard/client/src/styles.css.
+
+   This file is the single palette definition for this app, and it has exactly
+   one consumer: `client/src/styles.css` @imports it. The port's own header
+   claimed a second one — a server `wrapPage` linking it into every rendered
+   guide page — which was true of guide-manager and never of this repo: there
+   is no `server/src/render/` here and no server file mentions this stylesheet.
+   Removed by task-41, the redesign's cleanup, which is where the spec's §7
+   names it; the task that rewrote this file's daylight values deliberately
+   left it standing.
+
+   The attribute is stamped on <html> pre-paint by the inline script in
+   client/index.html, then kept in step by the client's useSettings hook.
+   Adding a theme means: redefine the same names, set `color-scheme`, and add
+   the id to the client's THEMES list. */
+:root,[data-theme="midnight"]{
+  color-scheme:dark; /* dark UA scrollbars + form controls on the olive board */
+  /* ATC strip board — midnight radar: deep navy scope-room */
+  --board:#0c1220;            /* page bg: dark scope-room navy */
+  --steel:#131a2b;            /* recessed wells: inputs, tracks, inactive controls */
+  --strip:#182238;            /* strip paper — every card surface */
+  --strip-hi:#1e2a44;         /* raised/tinted paper (user msgs, active tab) */
+  --tile-hover:#1e2a44;       /* a control on --board under the pointer — see the daylight note */
+  /* The app frame: the rail and the shell strip, one surface around the well. A step DARKER than --board on every palette, so the well (--board, with its
+     24 px top-left corner) reads as one sheet set into the frame, and the rail's open row (--strip) stands further from the frame than it would from the
+     well. It used to be split — rail --board, strip --strip — and the well, the same grey as the rail, met a white notch at its corner. */
+  --frame:#060a14;
+  --edge:rgba(255,255,255,.05);/* 1px paper catch-light */
+  --hairline:#2a3752;         /* printed rule on paper */
+  --hairline2:#354463;        /* hover/strong rule */
+  --ink:#dde6f4;--ink2:#9fadc6;--ink3:#66738c;
+  --green:#46d48c;            /* working — phosphor */
+  --amber:#ffb03a;            /* attention: a human must act */
+  --mustard:#d1ba52;          /* incomplete/pending */
+  --cyan:#55d0dd;             /* the one interactive accent */
+  --red:#e0533f;              /* danger thresholds */
+  /* --magenta has a job in BOTH apps, and the trailing comment below states only the sibling's — which is exactly the reading that makes deleting the token
+     look free from inside this repo (ref-4). HERE it is the capture dispatch control's tone: `.dispatch-word.capture` in client/src/styles.css, this app's one
+     reader of it, which is why the token is declared in all five palettes rather than wherever the dashboard happens to need it. It lost its COLUMN job when
+     task-39 moved Archive onto BoardColumn and the section ticks went with it; that is not the same as losing every job, which is what the prose ref-4 was
+     filed against said. test/guards/design-guards.test.ts's guard 8 pins both halves — the reader exists, and every theme block declares the token. */
+  --magenta:#cf6f9e;          /* Task subagent / kaizen */
+  --on-accent:#0c1220;        /* ink ON a filled accent (the amber Send button) */
+  --scrim:rgba(4,8,16,.66);   /* drawer backdrop */
+  --shadow:rgba(0,0,0,.4);    /* card lift — lighter themes need far less */
+  --shadow2:rgba(0,0,0,.5);   /* deeper lift: popovers, the cocked strip */
+  --fill-live:var(--amber);  /* see the daylight block: a FILL, not a text ink */
+  --fill-progress:var(--green);
+  /* Ink ON one of those two fills (task-37). Not --ink, which every dark theme
+     sets near-WHITE: measured on this block, #dde6f4 on #ffb03a is 1.4:1, and
+     the card's live strip sets 11px type in it. Not --on-accent either, by
+     name — that token is "ink on a filled ACCENT", and on the light theme its
+     accents are dark so it resolves to white, which fails against a fill that
+     is light in every theme. So: one token, per block, always the dark end of
+     its own palette. Here that IS --on-accent's value, and saying so through
+     the token keeps the two moving together. */
+  --on-fill:var(--on-accent);
+  --font:'Hanken Grotesk',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  /* legacy aliases — TSX inline styles + unmigrated rules keep resolving */
+  --bg:var(--board);--surface:var(--strip);--surface2:var(--steel);
+  --border:var(--hairline);--border2:var(--hairline2);
+  --text:var(--ink);--text2:var(--ink2);--text3:var(--ink3);
+  --accent:var(--cyan);--blue:var(--amber);--orange:var(--amber);
+  --yellow:var(--mustard);--pink:var(--magenta);
+}
+/* Marks and text, split (the dashboard's names, so the two repos keep one vocabulary). A status hue does two jobs on this board: it is the ink a word is
+   set in, and the fill of a dot, a meter, a bar or a border. On the four dark boards one value does both — every accent is bright on near-black, so it
+   clears 4.5:1 as text and 3:1 as a mark at once — and these defaults say exactly that: each new name IS the token every rule read before the split, so a
+   dark theme computes to what it computed before, pixel for pixel. Only daylight overrides them (see its block for why the jobs part ways on paper).
+
+   Derived here, on bare `:root`, and NOT declared per dark block: a value written into four blocks is four places to drift, and a hex here would leak into
+   every dark theme that does not override it. This block MUST stay above `[data-theme="daylight"]` — both selectors match <html> at the same specificity,
+   so whichever comes later in the file wins, and a defaults block moved below the daylight one would silently undo every daylight override.
+   test/guards/daylight-contrast.test.ts pins both: the values derive, and the order holds.
+
+   - `--green-solid`: green as a mark. The text green stays `--green`.
+   - `--amber-solid`: amber as a mark. Amber text never reads bare `--amber` any more (`client/src/styles.css` names it nowhere):
+   - `--amber-text`: an amber word on a bare surface, where a neighbouring amber mark already carries the warning — daylight sets it in the ink.
+   - `--amber-ink`: an amber word that must keep its hue — on an amber tint (pills, notices), or alone with nothing amber beside it.
+   - `--live-ink`: the live/paused status word — `running`, `paused`, the watchdog's live kind — which until the final review's I1 was set in `--fill-live`
+     itself. Derived from that fill rather than from `--amber`, because the fill is what those rules read: every dark block's `--fill-live` is
+     `var(--amber)` today, and if one ever stops being, the word should follow its own fill and not a sibling token.
+   Mustard and cyan need no split: daylight's are dark enough to be text, and so a mark, as they are. */
+:root{
+  --green-solid:var(--green);
+  --amber-solid:var(--amber);--amber-text:var(--amber);--amber-ink:var(--amber);
+  --live-ink:var(--fill-live);
+}
+/* The hover fill a shared control (`Chip`, `Segmented`) takes on whatever ground it is drawn on. Derived, not declared per theme, because it is not a
+   colour of its own: it is --strip-hi on paper, which is every sheet, popover and modal, and `.ui-band` — the page header, which sits straight on --board —
+   re-points it at --tile-hover for its descendants, with `.ui-popover` pointing it back for the paper panels that hang from a band control. A context
+   token rather than a `.ui-band .ui-chip:hover` rule because that selector out-specifies the chip's own `[aria-disabled]` and ink hovers and would
+   repaint both. Declared here, not in client/src/styles.css, so test/guards/daylight-contrast.test.ts's cascade can resolve the rules that read it. */
+:root{--hover-fill:var(--strip-hi)}
+/* The hover fill of a board card (`.board-card`, which the Files board, the Jira board and the archive all draw). Its own token, not --tile-hover: a card
+   carries --ink3 meta text, and daylight's --tile-hover #e8e8e6 holds that ink at only 4.3:1. A context token like --hover-fill, because a card sits on
+   one of two grounds: straight on --board (the archive), or inside a `.board-col[data-ground]` --steel column (Files, Jira), which re-points --card-hover at
+   --card-hover-steel for its cards. On the dark palettes both are --strip-hi, lighter than either ground, so the card lifts. Daylight needs two greys:
+   on the board, --steel (a step darker than the board, --ink3 at 4.55:1 — anything lighter dissolves the card into the page); in a steel column, a grey
+   halfway between the white paper and the column, because --steel there is the column itself. */
+:root{--card-hover:var(--strip-hi);--card-hover-steel:var(--strip-hi)}
+/* Graphite — the same board with the blue cast taken out. For anyone who finds
+   the navy too warm-shifted on a wide-gamut display. */
+[data-theme="graphite"]{
+  color-scheme:dark;
+  --board:#111214;--steel:#191b1e;--strip:#1f2124;--strip-hi:#282b2f;--tile-hover:#282b2f;--frame:#0a0a0b;
+  --edge:rgba(255,255,255,.05);--hairline:#33363b;--hairline2:#43474e;
+  --ink:#e4e5e7;--ink2:#a6a9ae;--ink3:#6d7176;
+  --green:#5ac98a;--amber:#e6a445;--mustard:#c8b45e;--cyan:#6fc5cf;
+  --red:#dd5f4c;--magenta:#c47fa4;
+  --on-accent:#111214;--scrim:rgba(0,0,0,.66);
+  --shadow:rgba(0,0,0,.45);--shadow2:rgba(0,0,0,.55);
+  --fill-live:var(--amber);--fill-progress:var(--green);--on-fill:var(--on-accent);
+  --font:'Hanken Grotesk',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+}
+/* Amber CRT — black glass, one phosphor. The status colors survive as amber
+   tints rather than hues, which is the point: a monochrome tube. */
+[data-theme="amber"]{
+  color-scheme:dark;
+  --board:#0a0805;--steel:#141009;--strip:#1a150c;--strip-hi:#241d10;--tile-hover:#241d10;--frame:#000000;
+  --edge:rgba(255,176,58,.07);--hairline:#3a2f18;--hairline2:#544425;
+  --ink:#ffcf7a;--ink2:#c69a4f;--ink3:#8a6a35;
+  --green:#c8d24a;--amber:#ffb03a;--mustard:#e0a63c;--cyan:#ffc76b;
+  --red:#e2603a;--magenta:#e0975a;
+  --on-accent:#0a0805;--scrim:rgba(10,6,0,.72);
+  --shadow:rgba(0,0,0,.55);--shadow2:rgba(0,0,0,.65);
+  --fill-live:var(--amber);--fill-progress:var(--green);--on-fill:var(--on-accent);
+  --font:'Hanken Grotesk',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+}
+/* Nightshift — a deep green scope. Easiest of the dark set on a dim room. */
+[data-theme="nightshift"]{
+  color-scheme:dark;
+  --board:#07120d;--steel:#0d1c15;--strip:#12251b;--strip-hi:#193225;--tile-hover:#193225;--frame:#030a06;
+  --edge:rgba(255,255,255,.05);--hairline:#204030;--hairline2:#2d5641;
+  --ink:#d7ecdf;--ink2:#94b7a4;--ink3:#5e7e6c;
+  --green:#4fe09a;--amber:#ffbe52;--mustard:#cfc55e;--cyan:#54cfba;
+  --red:#e2664b;--magenta:#c982ad;
+  --on-accent:#07120d;--scrim:rgba(2,10,7,.68);
+  --shadow:rgba(0,0,0,.42);--shadow2:rgba(0,0,0,.52);
+  --fill-live:var(--amber);--fill-progress:var(--green);--on-fill:var(--on-accent);
+  --font:'Hanken Grotesk',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+}
+/* Daylight — the one light theme. It WAS manila stock and dark ink, the paper
+   the strip-board metaphor comes from; task-36 rewrote it to the reference
+   design's own daylight values (.claude/DESIGN.md §8.2), which are paper-white
+   rather than warm. The rule that outlasted the repaint is the one about
+   shadows: they drop right down here, because a lift that reads as depth on
+   black reads as dirt on paper. */
+[data-theme="daylight"]{
+  color-scheme:light;
+  --board:#f4f4f3;--steel:#ededec;--strip:#ffffff;--strip-hi:#f2f2f1;
+  /* Not --strip-hi: on the dark boards that tone is lighter than the paper, so a hovered control on the board lifts; here it is a tint between white paper
+     and grey board, 1.02:1 against the board, so a hovered band chip or segment dissolved into the page — §8's "nothing on --board uses --strip-hi"
+     rule, broken by the hover state alone. A grey a step darker than the board keeps it a control. --strip-hi itself stays: it fills the rail's active
+     row, popover rows and pressed chips, which sit on paper and read fine there. test/guards/daylight-contrast.test.ts holds the pair on every palette. */
+  --tile-hover:#e8e8e6;
+  --card-hover:var(--steel);--card-hover-steel:#f6f6f5;
+  --frame:#e8e8e6;
+  --edge:rgba(0,0,0,.03);--hairline:#eaeae8;--hairline2:#dcdcda;
+  --ink:#131313;--ink2:#525252;--ink3:#6b6b6b;
+  /* --ink2 and --ink3 are darker than the reference ramp's #6e6e6e / #a0a0a0 (DESIGN.md §2), which measured 4.35:1 and 2.6:1 on paper; these are the
+     dashboard's AA pair, 4.5:1 or better on all four surfaces, and the secondary/tertiary order between them still holds.
+
+     Every status hue here is split into a MARK and a TEXT value, where the dark blocks need only one (the `:root` defaults block above says why there). On
+     paper the two jobs pull apart: a mark — a dot, a meter, a bar, a border — needs 3:1 and wants to stay bright enough to look like its hue; running text
+     needs 4.5:1, and no green or amber light enough to look like itself gets there on white. The single value this block used to give each hue tried to
+     do both and failed the text half everywhere (--green 2.92:1, --amber 3.52:1, --mustard 3.59:1, --cyan 4.08:1 on --strip). So:
+     - green: the text darkens to #38631a; the mark is the ramp's own --green-500 in --green-solid — the same value as --fill-progress, kept as two tokens
+       because they answer different questions (what a meter is filled with, and what a status mark is). It is the dashboard's value and NOT a 3:1 mark on
+       paper (2.2:1 on --strip): every green mark this board draws has its word beside it — a column name, a meter's value, a pill's text.
+     - amber: the mark --amber-solid keeps the bright #c4761f, 3:1 on every surface a mark sits on (3.0:1 on --steel, the tightest). Amber TEXT has no
+       value that is both AA and amber-looking on white — darkened far enough it reads as brown — so --amber-text is simply the ink, used only where a
+       neighbouring amber mark or pill already says "warning", and --amber-ink #8a5214 is the brown kept for the words that must carry the hue themselves:
+       on an amber tint, or with nothing amber beside them. Its value is set by the worst tint, 12 % amber over --steel (`.orchestrate-preview-flag`),
+       where it measures 4.8:1 and the dashboard's own #945917 only 4.3:1. --amber itself is unchanged, and no rule in client/src/styles.css reads it bare
+       any more.
+     - mustard and cyan stay single tokens, darkened to text values that are dark enough to be marks as they are.
+     test/guards/daylight-contrast.test.ts recomputes every pair, the tint sites read straight off the stylesheet at the percentage and surface each one uses. */
+  --green:#38631a;--green-solid:#7dc242;
+  --amber:#c4761f;--amber-solid:#c4761f;--amber-text:var(--ink);--amber-ink:#8a5214;
+  --mustard:#5f530b;--cyan:#306c0f;
+  --red:#b03b28;--magenta:#6b52a8;
+  --on-accent:#ffffff;--scrim:rgba(19,19,19,.28);
+  --shadow:rgba(0,0,0,.06);--shadow2:rgba(0,0,0,.1);
+  /* The literal ramp fills (--orange-400 / --green-500, DESIGN.md §2): with the -solid marks above, the places in the palette a colour is allowed to be
+     brighter than its text cousin, because nothing sets type in it. */
+  --fill-live:#F5A15C;--fill-progress:#7DC242;
+  /* The live word's text twin. #F5A15C is a fill and reads 2.07:1 as type on --strip; the live status words wore it until the final review's I1, on the
+     theme that had just become the default. --amber-ink, not a new hue: it is already the amber word that must keep its hue, AA on all four surfaces, and
+     `running` beside `aborted` in one colour is what every dark theme already draws (both resolve to --amber there) — the word, not the hue, tells them
+     apart. A distinct live brown would buy a difference the dark boards never had, at the cost of a sixth amber to keep in step. */
+  --live-ink:var(--amber-ink);
+  /* The one block where --on-fill is NOT --on-accent: this palette's accents
+     are dark, so --on-accent is white, and white on #F5A15C is 2.0:1. --ink
+     against the same fill is 7.3:1 — the dark end of this palette, which is
+     what the other four blocks pick too, arrived at from the other side. */
+  --on-fill:var(--ink);
+  --font:'Hanken Grotesk',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+}
+
+/* ── Project hues ─────────────────────────────────────────────────────────────
+   Eight identity colours for the pill on a card and in the drawer head. The
+   pill used to wear its *section's* hue, which meant every card in a column
+   was the same colour and the hue said nothing the column heading hadn't
+   already said. Keyed on the project instead, the colour is the one thing on a
+   cross-project board worth scanning for: the eye finds "all of guide-manager"
+   in one pass, across all four columns at once. The type is still legible from
+   the card's column and from the id's prefix (bug-2 / idea-7) on the meta line.
+
+   Which project gets which is decided in client/src/lib/project-hue.ts — a
+   hash of the project's name picks its preference, and registration order
+   settles collisions so no two registered projects share while there are hues
+   left. Eight because that is roughly where small outline pills stop being
+   tellable apart, and because a hand-picked set per theme only stays feasible
+   while it is small: --amber is a monochrome tube with no hues to rotate
+   through, and --daylight needs dark inks on paper where the dark themes need
+   bright ones, so neither could take a computed rotation of one set.
+
+   These deliberately do NOT reuse --red / --mustard / --cyan / --green /
+   --amber. Those five are load-bearing elsewhere on the same screen (the three
+   column ticks, the groomed marker, the degraded-scan line), and a project
+   that happened to hash onto the groomed green would read as a status. The
+   sets below sit a step off each of them. */
+:root,[data-theme="midnight"]{
+  --proj-1:#e0748a;--proj-2:#e09a55;--proj-3:#b8c95e;--proj-4:#5cc98a;
+  --proj-5:#4dbfc4;--proj-6:#6fa4f5;--proj-7:#a58ae8;--proj-8:#dc85c8;
+}
+[data-theme="graphite"]{
+  --proj-1:#dd7b8c;--proj-2:#dd9d5f;--proj-3:#bcc767;--proj-4:#66c78f;
+  --proj-5:#5fc0c6;--proj-6:#7ba6ee;--proj-7:#a892e4;--proj-8:#d68cc4;
+}
+/* Amber CRT keeps its bargain: one phosphor, so the eight differ by brightness
+   and a few degrees of drift inside the amber band, not by hue. Less separable
+   than the other four sets by design — the same trade this theme already makes
+   flattening green, cyan and red into tints. */
+[data-theme="amber"]{
+  --proj-1:#ffcf7a;--proj-2:#ffb03a;--proj-3:#d9c05a;--proj-4:#e2905a;
+  --proj-5:#f0bd6a;--proj-6:#c68c3a;--proj-7:#b09a48;--proj-8:#e8a13c;
+}
+[data-theme="nightshift"]{
+  --proj-1:#e0788d;--proj-2:#e59a55;--proj-3:#c2cb5f;--proj-4:#5fdc9a;
+  --proj-5:#4fcdc0;--proj-6:#6fb0ea;--proj-7:#a794e2;--proj-8:#d489bd;
+}
+/* Dark inks, not bright ones: the pill is small type on a light ground, where
+   the dark sets' hues would drop under 3:1 and read as a smudge. */
+[data-theme="daylight"]{
+  --proj-1:#a83a56;--proj-2:#9a5a12;--proj-3:#6b7412;--proj-4:#1c7a4e;
+  --proj-5:#0e6f80;--proj-6:#2a5fae;--proj-7:#6a3fa0;--proj-8:#96356f;
+}
+
+/* Aliases for the older token names the guide stylesheet and the vendored
+   reading aid already consume. assets/bionic.css themes itself from --line,
+   --panel, --accent, --muted and --fg; the aid is vendored and must not be
+   edited, so the names it expects are provided here instead. */
+:root{
+  --fg:var(--ink);
+  --muted:var(--ink2);
+  --line:var(--hairline);
+  --card:var(--strip);
+  /* --strip, not --strip-hi: the aid's panel sits directly on the page, whose
+     background is --board, so it needs the card-on-board tone. --strip-hi is the
+     raised-on-a-card tone — lighter than --strip on the four dark palettes, but
+     on daylight a tint BETWEEN board and strip, which left the panel at 1.09:1
+     against the page and reading as no panel at all. */
+  --panel:var(--strip);
+  /* --good's one reader is `.run-stepper-dot-filled`'s background in client/src/styles.css — a dot, so it is the green MARK, not the text green. Identical
+     on the four dark boards, where --green-solid is --green. */
+  --good:var(--green-solid);
+  --bad:var(--red);
+}

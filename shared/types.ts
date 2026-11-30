@@ -1,0 +1,154 @@
+export type Grade = 'A' | 'B' | 'C' | 'D' | 'F';
+
+/** Finding counts by severity: Critical, Important, Minor. */
+export type Counts = { C: number; I: number; M: number };
+
+export type Severity = 'Critical' | 'Important' | 'Minor';
+export type FindingStatus = 'new' | 'still-open' | 'carried-unchanged' | 'carried-not-run' | 'resolved' | 'refuted';
+
+/** One finding of a run record (`docs/run-json.md`, *findings*). Only the fields `validateRun` checks are required. */
+export type Finding = {
+  id: string;
+  severity: Severity;
+  dimensions: string[];
+  status: FindingStatus;
+  reason?: 'dimension not run' | 'auditor at line cap';
+  file?: string;
+  line?: number;
+  claim?: string;
+  evidence?: string;
+  failureScenario?: string;
+  verification?: string;
+  firstSeen?: string;
+  cited?: { path: string; v?: string }[];
+  fix?: string;
+};
+
+export type Buckets = {
+  inScope: number;
+  changed: number;
+  dependents: number;
+  sample: number;
+  skipped: number;
+  dispatched: number | null;
+  read: number | null;
+  listed: number | null;
+  changedNotRead: number | null;
+  neverCovered: number | null;
+  oldestCoverage: string | null;
+  readShare: number | null;
+  sampleOldest: string | null;
+};
+
+export type DimensionResult = { grade: Grade | null; note?: string; C: number; I: number; M: number; summary?: string; buckets?: Buckets };
+
+export type AgentUsage = { inputTotal: number; input: number; cacheRead: number; cacheCreation: number; output: number; messages: number };
+
+/** A run record, `audits/<date>[-N]-audit.json` (`docs/run-json.md`, schema 1). Optional fields are absent from a minimal valid record. */
+export type Run = {
+  schema: 1;
+  runId: string;
+  repo?: string;
+  scope?: string;
+  commit?: string | null;
+  date: string;
+  tier?: 'quick' | 'deep';
+  serial?: boolean;
+  mode?: Record<string, { mode: 'delta' | 'full'; reason?: string }>;
+  dims: { run: string[]; skipped: { dim: string; reason: string }[] };
+  priorReport?: string | null;
+  reportPath?: string;
+  overall?: { grade: Grade | null; bump: boolean };
+  census?: {
+    files: number;
+    loc: { total: number; source: number; docs: number };
+    topLanguages: [string, number][];
+    deadCode: unknown;
+    stamps: string[];
+  };
+  notCovered?: string[];
+  unparsed?: string[];
+  dimensions: Record<string, DimensionResult>;
+  findings: Finding[];
+  cost?: { agents: number; auditors: AgentUsage; skeptics: AgentUsage };
+};
+
+export type BoardSettings = {
+  staleDays: 7 | 14 | 30 | 60;
+  overviewSort: 'worst' | 'newest' | 'name';
+  trendsRange: 'last5' | 'last10' | 'last30d' | 'all';
+};
+
+export type RegistryEntry = { id: string; path: string; scope: string; name: string; registeredAt: string; updatedAt: string };
+export type RegistryView = { readable: boolean; cause?: string; entries: (RegistryEntry & { folderFound: boolean })[] };
+export type Meta = { version: string; projectsRoot: string; registryCount: number; dimensions: string[] };
+
+/** How a run was scoped: `tier`, plus the per-dimension delta/full choice rolled up into one label (`shared/derive.ts`). */
+export type Mode = { tier: string | null; label: 'incremental' | 'full' | null; fullDims: { dim: string; reason?: string }[] };
+
+/** One valid run record read from `audits/`: its basename, the run day (the filename's leading date, never `run.date`) and the parsed run. */
+export type RunRecord = { file: string; runDay: string; run: Run };
+
+export type RowState = 'ok' | 'no-run-record' | 'folder-not-found';
+
+export type LatestSummary = {
+  runId: string;
+  runDay: string;
+  mode: Mode;
+  overall: { grade: string | null; bump: boolean };
+  /** Every dimension key; null when the dimension is not in `dims.run` or has no grade. */
+  grades: Record<string, string | null>;
+  open: Counts;
+};
+
+export type RowSummary = {
+  id: string;
+  name: string;
+  path: string;
+  scope: string;
+  state: RowState;
+  latest: LatestSummary | null;
+  hasPrior: boolean;
+  priorGrade: string | null;
+  runCount: number;
+  mdOnly: number;
+  unreadable: { file: string; cause: string }[];
+};
+
+export type RowsResponse = { registry: { readable: boolean; cause?: string }; rows: RowSummary[] };
+
+export type RunListItem = { runId: string; runDay: string; tier: string | null; overall: { grade: string | null; bump: boolean }; open: Counts };
+
+export type RunDetail = { run: Run; runDay: string; file: string; prior: { runId: string; runDay: string } | null; open: Counts; mode: Mode };
+
+export type TrendColumn = {
+  runId: string;
+  runDay: string;
+  tier: string | null;
+  overall: string | null;
+  grades: Record<string, { grade: string | null; carried: boolean }>;
+  open: Counts;
+};
+
+export type AgingItem = {
+  id: string;
+  runId: string;
+  severity: Severity;
+  dimensions: string[];
+  status: FindingStatus;
+  reason?: Finding['reason'];
+  claim?: string;
+  file?: string;
+  line?: number;
+  firstSeen: string;
+};
+
+export type TrendsResponse = {
+  /** Valid runs in the row, whatever the range. */
+  total: number;
+  mdOnly: number;
+  unreadable: number;
+  columns: TrendColumn[];
+  newest: { new: number; resolved: number; refuted: number } | null;
+  aging: AgingItem[];
+};

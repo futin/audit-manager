@@ -1,0 +1,171 @@
+/** @jest-environment jsdom */
+import '@testing-library/jest-dom';
+import { useEffect } from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { DisplaySettingsProvider } from '../../client/src/hooks/useDisplaySettings';
+import { useBoardSettings } from '../../client/src/hooks/useBoardSettings';
+import { STORAGE_KEY } from '../../client/src/lib/displaySettings';
+import { SettingsView } from '../../client/src/views/Settings/SettingsView';
+import type { BoardSettings, Meta, RegistryView } from '../../shared/types';
+
+const meta: Meta = { version: '0.1.0', projectsRoot: '~/Documents/custom-projects', registryCount: 2, dimensions: [] };
+const entry = (id: string, name: string, scope: string, folderFound = true) => ({
+  id, name, scope, path: `/p/${name}`, registeredAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-02T00:00:00Z', folderFound
+});
+
+const json = (body: unknown, status = 200) =>
+  Promise.resolve({ ok: status < 400, status, headers: { get: () => 'application/json' }, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
+const noContent = () => Promise.resolve({ ok: true, status: 204, headers: { get: () => null }, json: () => Promise.reject(new Error('empty')), text: () => Promise.resolve('') });
+
+type Over = { settings?: BoardSettings; registry?: RegistryView; put?: () => Promise<unknown>; del?: () => Promise<unknown> };
+function mockApi(over: Over = {}) {
+  const settings = over.settings ?? { staleDays: 14, overviewSort: 'worst', trendsRange: 'last5' };
+  const registry = over.registry ?? { readable: true, entries: [entry('a1', 'ixray', ''), entry('b2', 'brick', 'apps/web')] };
+  const fetchMock = jest.fn((url: string, init?: { method?: string }) => {
+    const method = init?.method ?? 'GET';
+    if (url === '/api/settings' && method === 'GET') return json(settings);
+    if (url === '/api/settings' && method === 'PUT') return over.put ? over.put() : json(settings);
+    if (url === '/api/registry') return json(registry);
+    if (url.startsWith('/api/registry/') && method === 'DELETE') return over.del ? over.del() : noContent();
+    return json({ message: 'nope' }, 404);
+  });
+  (global as unknown as { fetch: unknown }).fetch = fetchMock;
+  return fetchMock;
+}
+
+function Harness({ onChanged }: { onChanged: () => void }) {
+  const board = useBoardSettings();
+  useEffect(() => {
+    void board.load();
+  }, [board.load]);
+  return (
+    <DisplaySettingsProvider>
+      <SettingsView board={board} meta={meta} onRegistryChanged={onChanged} />
+    </DisplaySettingsProvider>
+  );
+}
+const renderSettings = (onChanged: () => void = jest.fn()) => render(<Harness onChanged={onChanged} />);
+const calls = (fetchMock: jest.Mock, method: string) => fetchMock.mock.calls.filter(([, init]) => (init?.method ?? 'GET') === method);
+
+afterEach(() => {
+  cleanup();
+  window.localStorage.clear();
+  delete document.documentElement.dataset.theme;
+});
+
+describe('Settings › Display', () => {
+  it('applies a theme at once and keeps it in localStorage', async () => {
+    mockApi();
+    renderSettings();
+    fireEvent.click(await screen.findByRole('button', { name: 'Graphite' }));
+    expect(document.documentElement.dataset.theme).toBe('graphite');
+    expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}').theme).toBe('graphite');
+    expect(screen.getByRole('button', { name: 'Graphite' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('offers density, text size and content width', async () => {
+    mockApi();
+    renderSettings();
+    fireEvent.click(await screen.findByRole('button', { name: 'Compact' }));
+    fireEvent.click(screen.getByRole('button', { name: '110%' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Full' }));
+    const saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}');
+    expect(saved).toMatchObject({ density: 'compact', fontScale: 110, contentWidth: 'full' });
+    expect(['90%', '100%', '110%', '120%'].every((n) => screen.getByRole('button', { name: n }))).toBe(true);
+  });
+});
+
+describe('Settings › Board', () => {
+  it('lists the stale options, defaults to 14 days and PUTs the one changed field', async () => {
+    const fetchMock = mockApi();
+    renderSettings();
+    const select = await screen.findByRole('combobox', { name: 'Stale after' });
+    await waitFor(() => expect(select).toHaveValue('14'));
+    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['7 days', '14 days', '30 days', '60 days']);
+    fireEvent.change(select, { target: { value: '30' } });
+    await waitFor(() => expect(calls(fetchMock, 'PUT')).toHaveLength(1));
+    expect(calls(fetchMock, 'PUT')[0][0]).toBe('/api/settings');
+    expect(calls(fetchMock, 'PUT')[0][1].body).toBe('{"staleDays":30}');
+  });
+
+  it('sends overview sort and trends range as single-field patches', async () => {
+    const fetchMock = mockApi();
+    renderSettings();
+    fireEvent.click(await screen.findByRole('button', { name: 'Name' }));
+    await waitFor(() => expect(calls(fetchMock, 'PUT')).toHaveLength(1));
+    expect(calls(fetchMock, 'PUT')[0][1].body).toBe('{"overviewSort":"name"}');
+    const range = screen.getByRole('combobox', { name: 'Trends range' });
+    expect(within(range).getAllByRole('option').map((o) => o.textContent)).toEqual(['Last 5 runs', 'Last 10 runs', 'Last 30 days', 'All runs']);
+    fireEvent.change(range, { target: { value: 'all' } });
+    await waitFor(() => expect(calls(fetchMock, 'PUT')).toHaveLength(2));
+    expect(calls(fetchMock, 'PUT')[1][1].body).toBe('{"trendsRange":"all"}');
+  });
+
+  it('returns the select to the saved value and shows the API message when the save fails', async () => {
+    mockApi({ settings: { staleDays: 30, overviewSort: 'worst', trendsRange: 'last5' }, put: () => json({ message: 'Could not save settings.json — EACCES' }, 500) });
+    renderSettings();
+    const select = await screen.findByRole('combobox', { name: 'Stale after' });
+    await waitFor(() => expect(select).toHaveValue('30'));
+    fireEvent.change(select, { target: { value: '60' } });
+    expect(await screen.findByText('Could not save settings.json — EACCES')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Stale after' })).toHaveValue('30');
+  });
+
+  it('shows the projects folder as read-only text, not an input', async () => {
+    mockApi();
+    renderSettings();
+    expect(await screen.findByText('~/Documents/custom-projects')).toBeInTheDocument();
+    expect(screen.getByText(/mounted read-only · change in/)).toHaveTextContent('mounted read-only · change in .env, then restart');
+    expect(screen.queryByDisplayValue('~/Documents/custom-projects')).toBeNull();
+  });
+});
+
+describe('Settings › Registered repos', () => {
+  it('asks inline first, Cancel sends nothing, confirm DELETEs and tells the app', async () => {
+    const fetchMock = mockApi();
+    const onChanged = jest.fn();
+    renderSettings(onChanged);
+    const row = (await screen.findByText('ixray')).closest('tr') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: 'Remove' }));
+    expect(within(row).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    fireEvent.click(within(row).getByRole('button', { name: 'Cancel' }));
+    expect(within(row).queryByRole('button', { name: 'Cancel' })).toBeNull();
+    expect(calls(fetchMock, 'DELETE')).toHaveLength(0);
+
+    fireEvent.click(within(row).getByRole('button', { name: 'Remove' }));
+    await act(async () => {
+      fireEvent.click(within(row).getByRole('button', { name: 'Remove' }));
+    });
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    expect(calls(fetchMock, 'DELETE')).toHaveLength(1);
+    expect(calls(fetchMock, 'DELETE')[0][0]).toBe('/api/registry/a1');
+    expect(fetchMock.mock.calls.filter(([u]) => u === '/api/registry').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('shows a failed DELETE message on that row and keeps the repo', async () => {
+    mockApi({ del: () => json({ message: 'Could not save registry.json — EACCES' }, 500) });
+    const onChanged = jest.fn();
+    renderSettings(onChanged);
+    const row = (await screen.findByText('ixray')).closest('tr') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: 'Remove' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'Remove' }));
+    expect(await within(row).findByText('Could not save registry.json — EACCES')).toBeInTheDocument();
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it("marks a missing folder and shows an entry's name as the registry gives it", async () => {
+    mockApi({ registry: { readable: true, entries: [entry('a1', 'ixray', '', false), entry('b2', 'brick › apps/web', 'apps/web')] } });
+    renderSettings();
+    expect(await screen.findByText('brick › apps/web')).toBeInTheDocument();
+    const row = screen.getByText('ixray').closest('tr') as HTMLElement;
+    expect(within(row).getByText('folder not found')).toBeInTheDocument();
+    expect(within(screen.getByText('brick › apps/web').closest('tr') as HTMLElement).queryByText('folder not found')).toBeNull();
+  });
+
+  it('disables Remove when the registry is unreadable', async () => {
+    mockApi({ registry: { readable: false, cause: 'Unexpected token', entries: [entry('a1', 'ixray', '')] } });
+    renderSettings();
+    const row = (await screen.findByText('ixray')).closest('tr') as HTMLElement;
+    expect(within(row).getByRole('button', { name: 'Remove' })).toBeDisabled();
+  });
+});

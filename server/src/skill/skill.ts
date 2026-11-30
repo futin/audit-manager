@@ -1,0 +1,70 @@
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { Global, Module } from '@nestjs/common';
+
+/**
+ * Walk up from this file to the folder holding `pnpm-workspace.yaml`. The depth differs between `server/src/skill/` (ts-jest, `nest start`) and
+ * `dist/server/src/skill/` (compiled), so a fixed `../..` would be wrong in one of them; the marker is layout-independent.
+ */
+function findRepoRoot(): string {
+  let dir = __dirname;
+  for (let i = 0; i < 8; i += 1) {
+    if (existsSync(join(dir, 'pnpm-workspace.yaml'))) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  throw new Error(`cannot locate the audit-manager repo root from ${__dirname}`);
+}
+
+export const REPO_ROOT = findRepoRoot();
+
+/** The shape of `skills/audit/register.mjs`'s exports that the board uses. */
+export type RegisterModule = {
+  SCHEMA: number;
+  registryFile(env: NodeJS.ProcessEnv): string;
+  readRegistry(file: string): { registry: unknown } | { unreadable: string };
+  entryName(path: string, scope: string): string;
+  upsertEntry(registry: unknown, entry: { path: string; scope: string }, now: Date | string): unknown;
+  removeEntry(registry: unknown, path: string): { registry: unknown; removed: boolean };
+  saveRegistry(file: string, registry: unknown): void;
+  main(argv: string[], env: NodeJS.ProcessEnv): unknown;
+};
+
+export type Skill = {
+  validateRun(run: unknown): string[];
+  DIMENSIONS: readonly string[];
+  register: RegisterModule;
+};
+
+let memo: Promise<Skill> | undefined;
+
+/**
+ * Imports the skill's ESM from CommonJS output. A dynamic `import()` written in a .ts file becomes `require()` in both tsc and ts-jest, and `require()`
+ * cannot load ESM under Jest, so the one real `import()` lives in `import-esm.cjs`, which neither compiler touches. It is loaded by absolute path, so
+ * the same file serves `server/src` under Jest and `dist` at runtime with no asset copy.
+ */
+export function loadSkill(): Promise<Skill> {
+  memo ??= (async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const importEsm = require(join(REPO_ROOT, 'server/src/skill/import-esm.cjs')) as (url: string) => Promise<Record<string, unknown>>;
+    const load = (file: string) => importEsm(pathToFileURL(join(REPO_ROOT, 'skills/audit', file)).href);
+    const [runjson, census, register] = await Promise.all([load('runjson.mjs'), load('census.mjs'), load('register.mjs')]);
+    return {
+      validateRun: runjson.validateRun as Skill['validateRun'],
+      DIMENSIONS: census.DIMENSIONS as readonly string[],
+      register: register as unknown as RegisterModule
+    };
+  })();
+  return memo;
+}
+
+export const SKILL = Symbol('SKILL');
+
+@Global()
+@Module({
+  providers: [{ provide: SKILL, useFactory: loadSkill }],
+  exports: [SKILL]
+})
+export class SkillModule {}

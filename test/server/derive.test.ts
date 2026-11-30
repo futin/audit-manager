@@ -1,0 +1,102 @@
+import { loadSkill } from '../../server/src/skill/skill';
+import { GRADE_ORDER, addDays, daysBetween, gradeIndex, modeNote, modeOf, openCounts, tierMode } from '../../shared/derive';
+import type { Run } from '../../shared/types';
+import { baseRun, makeHome, makeRepo, strippedRun } from '../fixtures';
+import { readRow } from '../../server/src/records/reader';
+
+const entry = (path: string) => ({ id: 'x', path, scope: '.', name: 'n', registeredAt: 'x', updatedAt: 'x' });
+
+describe('derive', () => {
+  let dims: readonly string[];
+  beforeAll(async () => {
+    dims = (await loadSkill()).DIMENSIONS;
+  });
+
+  it('open counts count a two-dimension finding once and include carried-not-run', () => {
+    const run = baseRun();
+    expect(openCounts(run.findings)).toEqual({ C: 0, I: 1, M: 5 });
+    run.findings.find((f) => f.status === 'carried-unchanged')!.dimensions = ['docs', 'runtime'];
+    expect(openCounts(run.findings)).toEqual({ C: 0, I: 1, M: 5 });
+    const closed = run.findings.filter((f) => f.status === 'resolved' || f.status === 'refuted');
+    expect(openCounts(closed)).toEqual({ C: 0, I: 0, M: 0 });
+  });
+
+  describe('mode labels', () => {
+    const withMode = (mode: Run['mode'], tier: Run['tier'] = 'deep'): Run => ({ ...baseRun(), mode, tier });
+    const all = (m: 'delta' | 'full', reason?: string) =>
+      Object.fromEntries(['fe-be', 'runtime', 'docs', 'security'].map((d) => [d, { mode: m, ...(reason ? { reason } : {}) }]));
+
+    it('base fixture is incremental with a note on the full dimension', () => {
+      const m = modeOf(baseRun(), dims);
+      expect(m.label).toBe('incremental');
+      expect(tierMode(m)).toBe('deep · incremental');
+      expect(modeNote(m)).toBe('security ran full — census unavailable for security');
+    });
+    it('all delta is incremental with no note', () => {
+      const m = modeOf(withMode(all('delta') as Run['mode']), dims);
+      expect(m.label).toBe('incremental');
+      expect(modeNote(m)).toBe('');
+    });
+    it('all full is full with no note', () => {
+      const m = modeOf(withMode(all('full', 'requested') as Run['mode']), dims);
+      expect(tierMode(m)).toBe('deep · full');
+      expect(modeNote(m)).toBe('');
+    });
+    it('quick tier has no label', () => {
+      const m = modeOf(withMode(all('full', 'quick tier') as Run['mode'], 'quick'), dims);
+      expect(m.label).toBeNull();
+      expect(tierMode(m)).toBe('quick');
+    });
+    it('empty mode on deep has no label', () => {
+      const m = modeOf(withMode({}), dims);
+      expect(m.label).toBeNull();
+      expect(tierMode(m)).toBe('deep');
+    });
+    it('full dimensions are named in DIMENSIONS order', () => {
+      const mode = { security: { mode: 'full', reason: 'r1' }, db: { mode: 'full', reason: 'r2' }, docs: { mode: 'delta' } } as Run['mode'];
+      expect(modeNote(modeOf(withMode(mode), dims))).toBe('db ran full — r2; security ran full — r1');
+    });
+    it('a full dimension without a reason reads without one', () => {
+      const mode = { db: { mode: 'full' }, docs: { mode: 'delta' } } as Run['mode'];
+      expect(modeNote(modeOf(withMode(mode), dims))).toBe('db ran full');
+    });
+  });
+
+  it('grades', () => {
+    expect(GRADE_ORDER).toEqual(['F', 'D', 'C', 'B', 'A']);
+    expect(gradeIndex('F')).toBe(0);
+    expect(gradeIndex('A')).toBe(4);
+    expect(gradeIndex(null)).toBe(-1);
+    expect(gradeIndex(undefined)).toBe(-1);
+    expect(gradeIndex('Z')).toBe(-1);
+  });
+
+  it('daysBetween across DST', () => {
+    expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe('Europe/Berlin');
+    expect(daysBetween('2026-10-20', '2026-10-30')).toBe(10);
+    expect(daysBetween('2026-03-25', '2026-04-01')).toBe(7);
+    expect(daysBetween('2026-11-30', '2026-11-30')).toBe(0);
+    expect(addDays('2026-10-24', 2)).toBe('2026-10-26');
+    expect(addDays('2026-03-01', -1)).toBe('2026-02-28');
+  });
+
+  it('stripped record', async () => {
+    const m = modeOf(strippedRun(), dims);
+    expect(m).toEqual({ tier: null, label: null, fullDims: [] });
+    expect(tierMode(m)).toBe('–');
+    expect(openCounts(strippedRun().findings)).toEqual({ C: 0, I: 0, M: 1 });
+    const root = makeHome();
+    const path = makeRepo(root, 'r', [{ file: '2026-11-30-audit.json', run: strippedRun() }]);
+    const row = readRow(entry(path), await loadSkill());
+    expect(row.state).toBe('ok');
+    expect(row.unreadable).toEqual([]);
+  });
+});
+
+describe('modeOf with a malformed mode map', () => {
+  it('skips a null entry instead of throwing', () => {
+    const run = { tier: 'deep', mode: { architecture: null, docs: { mode: 'full' } } } as unknown as Parameters<typeof modeOf>[0];
+    expect(() => modeOf(run, ['architecture', 'docs'])).not.toThrow();
+    expect(modeOf(run, ['architecture', 'docs'])).toEqual({ tier: 'deep', label: 'incremental', fullDims: [{ dim: 'docs' }] });
+  });
+});

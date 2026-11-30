@@ -1,7 +1,14 @@
 # audit-manager
 
-- Scripts are zero-dependency Node ESM (built-ins only). Never add a `dependencies` entry to `package.json`.
-- Tests: `npm test` (`node --test` over `skills/audit/test/*.test.mjs`). Fixture repos are built in tmpdirs via `skills/audit/test/helpers.mjs`.
+- `skills/audit/` scripts are zero-dependency Node ESM (built-ins only), and so is anything the skill runs. App dependencies (server, client,
+  shared, bin) live in the root `package.json`; nothing under `skills/` may import them.
+- Tests: `pnpm test` runs both suites — `node --test` over `skills/audit/test/*.test.mjs` (fixture repos built in tmpdirs via
+  `skills/audit/test/helpers.mjs`) and Jest for `server/` and `client/`.
 - Every CLI resolves `process.argv[1]` through `fs.realpathSync` before comparing with `import.meta.url`: the skill is reached through a symlink.
 - Authored prose (comments, docs) wraps at 160 columns; commit bodies at 72.
 - `skills/audit/references/dimensions.md` is the auditors' contract — change it only with a spec.
+- Folders: `server/` Nest API, `client/` React/Vite board, `shared/` types + theme, `bin/` CLIs (`plugin-sync.js`, `tailnet.js`; ESM via `bin/package.json`),
+  `test/` Jest suites for all of them.
+- Ports: web 5179, API 4323 (both fixed inside the stack; host side moves with `AM_WEB_PORT` / `AM_API_PORT`, bound to `127.0.0.1`).
+- The board never writes into an audited repo: it reads the registry (`~/.audit-manager`, `AM_HOME`) and each repo's `audits/` folder, and compose mounts
+  the projects tree read-only.

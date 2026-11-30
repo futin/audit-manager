@@ -1,0 +1,84 @@
+# The whole stack in one command:
+#
+#   docker compose up
+#
+# The Nest API on :4323 and the Vite dev server on :5179. Open http://localhost:5179 — that is the one with hot reload, and its proxy sends /api through to
+# the API container. There is no database: the board reads the registry and each registered repo's audits/ folder straight off disk.
+#
+# Only the host side of each published port is configurable, and only because these are popular numbers — another project of yours may already hold one. Set
+# AM_WEB_PORT / AM_API_PORT in .env to move them. Inside the stack the ports never change, so nothing else has to be kept in sync.
+#
+# `name:` pins the compose project, so the named volumes below are always `audit-manager_audit-manager-*` whatever the checkout folder (or worktree) is
+# called. `pnpm run docker:sync` relies on that name.
+name: audit-manager
+
+services:
+  server:
+    build: .
+    command: pnpm run dev
+    restart: unless-stopped
+    environment:
+      # pnpm runs a dependency-status check before `pnpm run <script>`, and when it decides node_modules disagrees with the lockfile it wants to remove the
+      # directory — which it refuses to do without a TTY, so the container exits 1 and compose restarts it forever. CI=true is pnpm's documented answer for a
+      # non-interactive environment: it proceeds instead of asking. The dependencies themselves are the image's, installed from the same lockfile.
+      CI: 'true'
+      PORT: '4323'
+      # Inside the container the server must listen on every interface or the published port has nothing to forward to. The host side is loopback (below).
+      HOST: 0.0.0.0
+      # The registry stores absolute host paths and defaults to ~/.audit-manager/registry.json off homedir() — on Linux that is $HOME. Pointing HOME and
+      # AM_HOME at the same paths the mounts below use keeps them honest.
+      HOME: ${HOME}
+      AM_HOME: ${AM_HOME:-${HOME}/.audit-manager}
+      AM_PROJECTS_ROOT: ${AM_PROJECTS_ROOT:-${HOME}/Documents/custom-projects}
+    # Loopback only. This port answers the API and — once `pnpm run build` has run — the built client bundle, and nothing is in front of it asking who you are,
+    # so a wildcard bind would offer every audit report on this machine to every network the laptop joins. The client container does not use this mapping: it
+    # reaches the API by service name over the compose network (API_HOST below), so the publish is for host-side curl and nothing else.
+    ports:
+      - '127.0.0.1:${AM_API_PORT:-4323}:4323'
+    volumes:
+      - .:/app
+      - audit-manager-node-modules:/app/node_modules
+      # Masks the path pnpm puts its store at. pnpm hardlinks node_modules into one content-addressable store, so the store has to sit on the same filesystem as
+      # node_modules; in here the container's default store path is on a different device from this bind mount, so pnpm relocates the store next to the project
+      # — `/app/.pnpm-store`, which *is* the repo directory on the host. A named volume gives the store a real home that survives rebuilds and is invisible to
+      # the host tree.
+      - audit-manager-pnpm-store:/app/.pnpm-store
+      # The registry names repos by absolute host path, so those paths have to mean the same thing inside the container — hence each mount landing on its own
+      # path rather than somewhere tidy. Without them every row fails to resolve and the board shows nothing but unreachable repos.
+      #
+      # AM_HOME is read-write: the board's settings.json is written there (atomically — temp file plus rename, so it needs the directory, not a single file).
+      # Scoped to this folder and one projects root rather than all of $HOME, which would also hand the container ~/.ssh, ~/.aws and Keychains.
+      - ${AM_HOME:-${HOME}/.audit-manager}:${AM_HOME:-${HOME}/.audit-manager}
+      # Read-only: the board never writes into an audited repo. Point AM_PROJECTS_ROOT elsewhere, or add a line, if you keep repos outside this tree.
+      - ${AM_PROJECTS_ROOT:-${HOME}/Documents/custom-projects}:${AM_PROJECTS_ROOT:-${HOME}/Documents/custom-projects}:ro
+
+  client:
+    build: .
+    command: pnpm run dev:web
+    restart: unless-stopped
+    depends_on:
+      - server
+    environment:
+      # Same pnpm non-interactive switch as the server: `docker compose restart client` is needed after any vite.config.ts edit, and must not crash-loop.
+      CI: 'true'
+      # vite.config.ts builds its proxy target from these. localhost inside this container is this container, so the API has to be named by service.
+      API_HOST: server
+      PORT: '4323'
+      WEB_PORT: '5179'
+      # Bound to container-localhost Vite would refuse the forwarded connection, so inside the container it listens on every interface. Host side: loopback.
+      WEB_HOST: 0.0.0.0
+      # Bind-mount file events are unreliable enough on Docker Desktop that chokidar can miss edits outright; polling costs a little CPU and always notices.
+      CHOKIDAR_USEPOLLING: 'true'
+    # Loopback on the host side. The board has nothing in front of it asking who you are, so a wildcard bind would offer it to every network this laptop joins.
+    # The tailnet reaches it through `pnpm run tailnet`, which registers a tailscale serve on this same port number; see bin/tailnet.js.
+    ports:
+      - '127.0.0.1:${AM_WEB_PORT:-5179}:5179'
+    volumes:
+      - .:/app
+      - audit-manager-node-modules:/app/node_modules
+      # See the server's pnpm-store mask above.
+      - audit-manager-pnpm-store:/app/.pnpm-store
+
+volumes:
+  audit-manager-node-modules:
+  audit-manager-pnpm-store:

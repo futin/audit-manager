@@ -1,0 +1,237 @@
+/** @jest-environment jsdom */
+import '@testing-library/jest-dom';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { DatePicker, type DatePickerProps, formatRange, monthGrid, rangeLength, shiftDay, shiftMonth } from '../../client/src/components/DatePicker';
+
+const presets = [
+  { id: 'last5', label: 'Last 5 runs', hint: '5' },
+  { id: 'all', label: 'All runs' }
+];
+
+function setup(over: Partial<DatePickerProps> = {}) {
+  const onChange = jest.fn();
+  const props = { mode: 'single', value: '2026-11-29', onChange, presets, label: 'Pick', today: '2026-11-30', ...over } as DatePickerProps;
+  render(<DatePicker {...props} />);
+  const chip = screen.getByRole('button', { name: /^Pick/ });
+  const open = () => fireEvent.click(chip);
+  return { onChange, chip, open };
+}
+
+/** The in-month cell for a November 2026 day, found by its full-date label. */
+const nov = (d: number) => screen.getByRole('button', { name: new RegExp(`\\b${d} November 2026$`) });
+const focus = (el: HTMLElement) => act(() => el.focus());
+const popover = () => screen.queryByRole('dialog');
+
+afterEach(() => cleanup());
+
+describe('DatePicker', () => {
+  it("opens on the value's month with Monday first", () => {
+    const { open } = setup({ value: '2026-10-14' });
+    expect(popover()).not.toBeInTheDocument();
+    open();
+    expect(screen.getByRole('heading', { name: 'October 2026' })).toBeInTheDocument();
+    expect(screen.getAllByRole('columnheader')[0]).toHaveTextContent('Mo');
+  });
+
+  it('leaves the days of the neighbouring months blank', () => {
+    const { open } = setup({ value: '2026-11-14' });
+    open();
+    // November 2026 starts on a Sunday and ends on a Monday: 30 buttons, and the other 12 of the 42 cells are empty.
+    expect(document.querySelectorAll('button[data-day]')).toHaveLength(30);
+    expect(document.querySelectorAll('.dp-d.blank')).toHaveLength(12);
+    expect(screen.queryByRole('button', { name: /October 2026$/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /December 2026$/ })).toBeNull();
+  });
+
+  it('opens a range on the month of from, and a null value on the month of today', () => {
+    const a = setup({ mode: 'range', value: { from: '2026-09-02', to: '2026-11-02' } });
+    a.open();
+    expect(screen.getByRole('heading', { name: 'September 2026' })).toBeInTheDocument();
+    cleanup();
+    const b = setup({ value: null });
+    b.open();
+    expect(screen.getByRole('heading', { name: 'November 2026' })).toBeInTheDocument();
+  });
+
+  it('single picks on click', () => {
+    const { open, onChange } = setup();
+    open();
+    fireEvent.click(nov(27));
+    expect(onChange).toHaveBeenCalledWith({ kind: 'day', day: '2026-11-27' });
+    expect(popover()).not.toBeInTheDocument();
+  });
+
+  it('disabled days are not pickable by click or keyboard', () => {
+    const { open, onChange } = setup({ isSelectable: (d) => d === '2026-11-27' || d === '2026-11-29' });
+    open();
+    expect(nov(28)).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(nov(28));
+    expect(onChange).not.toHaveBeenCalled();
+    focus(nov(27));
+    fireEvent.keyDown(nov(27), { key: 'ArrowRight' });
+    expect(nov(28)).toHaveFocus();
+    fireEvent.keyDown(nov(28), { key: 'Enter' });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(nov(28), { key: 'ArrowRight' });
+    expect(nov(29)).toHaveFocus();
+    fireEvent.keyDown(nov(29), { key: 'Enter' });
+    expect(onChange).toHaveBeenCalledWith({ kind: 'day', day: '2026-11-29' });
+  });
+
+  it('arrows move a day and a week', () => {
+    const { open } = setup();
+    open();
+    focus(nov(10));
+    fireEvent.keyDown(nov(10), { key: 'ArrowDown' });
+    expect(nov(17)).toHaveFocus();
+    fireEvent.keyDown(nov(17), { key: 'ArrowUp' });
+    fireEvent.keyDown(nov(10), { key: 'ArrowLeft' });
+    expect(nov(9)).toHaveFocus();
+  });
+
+  it('PageDown moves a month', () => {
+    const { open } = setup();
+    open();
+    focus(nov(30));
+    fireEvent.keyDown(nov(30), { key: 'PageDown' });
+    expect(screen.getByRole('heading', { name: 'December 2026' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /30 December 2026$/ })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement as Element, { key: 'PageUp' });
+    fireEvent.keyDown(document.activeElement as Element, { key: 'PageUp' });
+    expect(screen.getByRole('heading', { name: 'October 2026' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /30 October 2026$/ })).toHaveFocus();
+  });
+
+  it.each(['single', 'range'] as const)('preset applies at once in %s mode', (mode) => {
+    const { open, onChange } = setup({ mode, value: mode === 'range' ? { from: '2026-11-12', to: '2026-11-29' } : '2026-11-29', activePresetId: 'all' });
+    open();
+    expect(screen.getByRole('button', { name: /All runs/ })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: /Last 5 runs/ }));
+    expect(onChange).toHaveBeenCalledWith({ kind: 'preset', id: 'last5' });
+    expect(popover()).not.toBeInTheDocument();
+  });
+
+  const rangeSetup = () => setup({ mode: 'range', value: { from: '2026-11-01', to: '2026-11-02' }, isSelectable: (d) => d === '2026-11-20' });
+  const apply = () => screen.getByRole('button', { name: 'Apply' });
+
+  it('range endpoints may be any day', () => {
+    const { open, onChange } = rangeSetup();
+    open();
+    fireEvent.click(nov(12));
+    fireEvent.click(nov(29));
+    expect(screen.getByText('12 Nov – 29 Nov · 18 days')).toBeInTheDocument();
+    expect(apply()).toBeEnabled();
+    fireEvent.click(apply());
+    expect(onChange).toHaveBeenCalledWith({ kind: 'range', from: '2026-11-12', to: '2026-11-29' });
+    expect(popover()).not.toBeInTheDocument();
+  });
+
+  it('an earlier second click swaps the endpoints', () => {
+    const { open, onChange } = rangeSetup();
+    open();
+    fireEvent.click(nov(29));
+    fireEvent.click(nov(12));
+    fireEvent.click(apply());
+    expect(onChange).toHaveBeenCalledWith({ kind: 'range', from: '2026-11-12', to: '2026-11-29' });
+  });
+
+  it('Apply is disabled on a range with no selectable day', () => {
+    const { open } = rangeSetup();
+    open();
+    fireEvent.click(nov(21));
+    expect(apply()).toBeDisabled();
+    fireEvent.click(nov(25));
+    expect(screen.getByText('21 Nov – 25 Nov · 5 days')).toBeInTheDocument();
+    expect(apply()).toBeDisabled();
+  });
+
+  it('range needs Apply', () => {
+    const { open, onChange } = rangeSetup();
+    open();
+    fireEvent.click(nov(12));
+    fireEvent.click(nov(29));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('Esc discards and focus returns to the chip', () => {
+    const { open, onChange, chip } = rangeSetup();
+    open();
+    fireEvent.click(nov(12));
+    fireEvent.keyDown(within(screen.getByRole('dialog')).getByRole('grid'), { key: 'Escape' });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(popover()).not.toBeInTheDocument();
+    expect(chip).toHaveFocus();
+    open();
+    expect(screen.getByText('1 Nov – 2 Nov · 2 days')).toBeInTheDocument();
+    expect(nov(12)).not.toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('Cancel discards', () => {
+    const { open, onChange, chip } = rangeSetup();
+    open();
+    fireEvent.click(nov(12));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(popover()).not.toBeInTheDocument();
+    expect(chip).toHaveFocus();
+    open();
+    expect(screen.getByText('1 Nov – 2 Nov · 2 days')).toBeInTheDocument();
+  });
+
+  it('days outside min and max are disabled', () => {
+    const { open, onChange } = setup({ min: '2026-11-10', max: '2026-11-20' });
+    open();
+    fireEvent.click(nov(9));
+    fireEvent.click(nov(21));
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(nov(10));
+    expect(onChange).toHaveBeenCalledWith({ kind: 'day', day: '2026-11-10' });
+  });
+
+  it('today is marked', () => {
+    const { open } = setup();
+    open();
+    expect(nov(30)).toHaveAttribute('aria-current', 'date');
+    expect(nov(29)).not.toHaveAttribute('aria-current');
+  });
+
+  it('month buttons navigate', () => {
+    const { open } = setup();
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Next month' }));
+    expect(screen.getByRole('heading', { name: 'December 2026' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Previous month' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Previous month' }));
+    expect(screen.getByRole('heading', { name: 'October 2026' })).toBeInTheDocument();
+  });
+});
+
+describe('calendar helpers', () => {
+  it('monthGrid is 6 Monday-first rows including outside days', () => {
+    const g = monthGrid(2026, 11);
+    expect(g).toHaveLength(6);
+    expect(g.every((r) => r.length === 7)).toBe(true);
+    expect(g[0][0]).toBe('2026-10-26');
+    expect(g[0][6]).toBe('2026-11-01');
+    expect(g[5][6]).toBe('2026-12-06');
+  });
+  it('shiftDay crosses month and DST boundaries by calendar day', () => {
+    expect(shiftDay('2026-10-24', 2)).toBe('2026-10-26');
+    expect(shiftDay('2026-03-28', 2)).toBe('2026-03-30');
+    expect(shiftDay('2026-01-01', -1)).toBe('2025-12-31');
+  });
+  it('shiftMonth clamps the day', () => {
+    expect(shiftMonth('2026-01-31', 1)).toBe('2026-02-28');
+    expect(shiftMonth('2024-01-31', 1)).toBe('2024-02-29');
+    expect(shiftMonth('2026-01-15', -2)).toBe('2025-11-15');
+  });
+  it('rangeLength is inclusive', () => {
+    expect(rangeLength('2026-11-12', '2026-11-29')).toBe(18);
+    expect(rangeLength('2026-03-28', '2026-03-30')).toBe(3);
+    expect(rangeLength('2026-11-05', '2026-11-05')).toBe(1);
+  });
+  it('formatRange', () => {
+    expect(formatRange('2026-11-12', '2026-11-29')).toBe('12 Nov – 29 Nov · 18 days');
+    expect(formatRange('2026-11-05', '2026-11-05')).toBe('5 Nov – 5 Nov · 1 day');
+  });
+});

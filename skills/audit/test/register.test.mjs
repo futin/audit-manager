@@ -1,0 +1,204 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { entryName, registryFile, removeEntry, upsertEntry } from "../register.mjs";
+
+const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "register.mjs");
+
+/** A fresh tmp root (realpath'd: macOS /var → /private/var) with a `home` dir for AM_HOME. */
+function sandbox() {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "register-")));
+  const home = path.join(root, "home");
+  return { root, home, file: path.join(home, "registry.json") };
+}
+
+function run(args, { home, cwd, script = SCRIPT }) {
+  const r = spawnSync(process.execPath, [script, ...args], { env: { ...process.env, AM_HOME: home }, cwd, encoding: "utf8" });
+  return { code: r.status, stderr: r.stderr, stdout: r.stdout };
+}
+
+const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
+const mk = (...p) => (fs.mkdirSync(path.join(...p), { recursive: true }), path.join(...p));
+
+test("entryName", () => {
+  assert.equal(entryName("/a/claude-agents-dashboard", "."), "claude-agents-dashboard");
+  assert.equal(entryName("/a/brickwright/apps/web", "apps/web"), "brickwright › apps/web");
+  assert.equal(entryName("/a/moved-web", "apps/web"), "moved-web › apps/web");
+});
+
+test("upsert new", () => {
+  const s = sandbox();
+  const repo = mk(s.root, "repo-a");
+  const r = run(["--repo", repo], s);
+  assert.equal(r.code, 0);
+  assert.equal(r.stderr, "");
+  const reg = readJson(s.file);
+  assert.equal(reg.schema, 1);
+  assert.equal(reg.repos.length, 1);
+  const [e] = reg.repos;
+  assert.equal(e.path, fs.realpathSync(repo));
+  assert.equal(e.scope, ".");
+  assert.equal(e.name, "repo-a");
+  assert.equal(e.registeredAt, e.updatedAt);
+  assert.equal(new Date(e.registeredAt).toISOString(), e.registeredAt);
+});
+
+test("scoped entry name", () => {
+  const s = sandbox();
+  const repo = mk(s.root, "brick", "apps", "web");
+  assert.equal(run(["--repo", repo, "--scope", "apps/web"], s).code, 0);
+  assert.equal(readJson(s.file).repos[0].name, "brick › apps/web");
+});
+
+test("whole-repo and scoped stay two entries", () => {
+  const s = sandbox();
+  const whole = mk(s.root, "brick");
+  const scoped = mk(s.root, "brick", "apps", "web");
+  run(["--repo", whole], s);
+  run(["--repo", scoped, "--scope", "apps/web"], s);
+  assert.equal(readJson(s.file).repos.length, 2);
+});
+
+test("idempotent re-run keeps registeredAt", () => {
+  let reg = { schema: 1, repos: [] };
+  reg = upsertEntry(reg, { path: "/p", scope: "." }, new Date("2026-11-12T10:00:00Z"));
+  reg = upsertEntry(reg, { path: "/p", scope: "." }, new Date("2026-11-29T10:00:00Z"));
+  assert.equal(reg.repos.length, 1);
+  assert.equal(reg.repos[0].registeredAt, "2026-11-12T10:00:00.000Z");
+  assert.equal(reg.repos[0].updatedAt, "2026-11-29T10:00:00.000Z");
+});
+
+test("upsert collapses duplicate paths", () => {
+  const e = (p, at) => ({ path: p, scope: ".", name: "x", registeredAt: at, updatedAt: at });
+  const reg = { schema: 1, repos: [e("/P", "2026-01-01T00:00:00.000Z"), e("/Q", "2026-01-02T00:00:00.000Z"), e("/P", "2026-01-03T00:00:00.000Z")] };
+  const out = upsertEntry(reg, { path: "/P", scope: "." }, new Date("2026-11-30T00:00:00Z"));
+  assert.deepEqual(out.repos.map((r) => r.path), ["/P", "/Q"]);
+  assert.equal(out.repos[0].registeredAt, "2026-01-01T00:00:00.000Z");
+  assert.equal(reg.repos.length, 3, "input is not mutated");
+});
+
+test("remove existing", () => {
+  const s = sandbox();
+  const repo = mk(s.root, "repo-a");
+  run(["--repo", repo], s);
+  const r = run(["--remove", "--repo", repo], s);
+  assert.equal(r.code, 0);
+  assert.equal(r.stderr, "");
+  assert.deepEqual(readJson(s.file).repos, []);
+});
+
+test("remove missing", () => {
+  const s = sandbox();
+  const never = path.join(s.root, "never");
+  const r = run(["--remove", "--repo", never], s);
+  assert.equal(r.code, 0);
+  assert.equal(r.stderr, `register.mjs: ${never} is not registered\n`);
+  assert.ok(!fs.existsSync(s.file) || readJson(s.file).repos.length === 0);
+});
+
+test("remove a deleted folder by literal path", () => {
+  const s = sandbox();
+  const gone = mk(s.root, "gone");
+  run(["--repo", gone], s);
+  fs.rmSync(gone, { recursive: true });
+  const r = run(["--remove", "--repo", gone], s);
+  assert.equal(r.code, 0);
+  assert.equal(r.stderr, "");
+  assert.deepEqual(readJson(s.file).repos, []);
+});
+
+test("remove drops every duplicate", () => {
+  const e = (p) => ({ path: p, scope: ".", name: "x", registeredAt: "t", updatedAt: "t" });
+  const { registry, removed } = removeEntry({ schema: 1, repos: [e("/P"), e("/Q"), e("/P")] }, "/P");
+  assert.equal(removed, true);
+  assert.deepEqual(registry.repos.map((r) => r.path), ["/Q"]);
+  assert.equal(removeEntry(registry, "/P").removed, false);
+});
+
+test("nonexistent --repo is a warning, not an entry", () => {
+  const s = sandbox();
+  const nope = path.join(s.root, "nope");
+  const r = run(["--repo", nope], s);
+  assert.equal(r.code, 0);
+  assert.equal(r.stderr, `register.mjs: ${nope} does not exist — not registered\n`);
+  assert.ok(!fs.existsSync(s.file));
+});
+
+test("unreadable registry stays byte-identical", () => {
+  for (const [body, cause] of [
+    ["{not json", "invalid JSON"],
+    ['{"schema":2,"repos":[]}', "schema 2 — expected 1"],
+    ['{"schema":2}', "schema 2 — expected 1"],
+    ["[]", "invalid JSON"],
+    ['{"schema":1,"repos":{}}', "invalid JSON"],
+  ]) {
+    const s = sandbox();
+    const repo = mk(s.root, "repo-a");
+    fs.mkdirSync(s.home);
+    fs.writeFileSync(s.file, body);
+    const r = run(["--repo", repo], s);
+    assert.equal(r.code, 0);
+    assert.equal(r.stderr, `register.mjs: registry.json could not be read — ${cause} — left unchanged\n`);
+    assert.equal(fs.readFileSync(s.file, "utf8"), body);
+  }
+});
+
+test("unwritable home", { skip: process.getuid?.() === 0 }, () => {
+  const s = sandbox();
+  const repo = mk(s.root, "repo-a");
+  fs.mkdirSync(s.home);
+  fs.chmodSync(s.home, 0o500);
+  try {
+    const r = run(["--repo", repo], s);
+    assert.equal(r.code, 0);
+    assert.match(r.stderr, /^register\.mjs: could not save registry\.json — /);
+  } finally {
+    fs.chmodSync(s.home, 0o700);
+  }
+});
+
+test("missing --repo prints usage", () => {
+  const s = sandbox();
+  const r = run([], s);
+  assert.equal(r.code, 0);
+  assert.equal(r.stderr, "register.mjs: usage: register.mjs --repo <path> [--scope <scope>] | --remove --repo <path>\n");
+});
+
+test("relative and symlinked --repo give one entry", () => {
+  const s = sandbox();
+  const repo = mk(s.root, "repo-b");
+  fs.symlinkSync("repo-b", path.join(s.root, "link-b"));
+  run(["--repo", "repo-b"], { ...s, cwd: s.root });
+  run(["--repo", path.join(s.root, "link-b")], s);
+  const { repos } = readJson(s.file);
+  assert.equal(repos.length, 1);
+  assert.equal(repos[0].path, fs.realpathSync(repo));
+});
+
+test("AM_HOME honoured", () => {
+  const s = sandbox();
+  run(["--repo", mk(s.root, "repo-a")], s);
+  assert.ok(fs.existsSync(path.join(s.home, "registry.json")));
+  assert.equal(registryFile({ AM_HOME: "/x" }), "/x/registry.json");
+  assert.equal(registryFile({}), path.join(os.homedir(), ".audit-manager", "registry.json"));
+});
+
+test("argv through a symlink still runs main", () => {
+  const s = sandbox();
+  const link = path.join(s.root, "r.mjs");
+  fs.symlinkSync(SCRIPT, link);
+  const r = run(["--repo", mk(s.root, "repo-a")], { ...s, script: link });
+  assert.equal(r.code, 0);
+  assert.equal(readJson(s.file).repos.length, 1);
+});
+
+test("atomic write leaves no temp file", () => {
+  const s = sandbox();
+  run(["--repo", mk(s.root, "repo-a")], s);
+  assert.deepEqual(fs.readdirSync(s.home), ["registry.json"]);
+});

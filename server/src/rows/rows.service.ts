@@ -1,0 +1,129 @@
+import { lstatSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+
+import { modeOf, openCounts } from '../../../shared/derive';
+import type { RegistryEntry, RowsResponse, RowSummary, RunDetail, RunListItem, TrendsResponse } from '../../../shared/types';
+import { RegistryService } from '../registry/registry.service';
+import { readRow, type RowData } from '../records/reader';
+import { SKILL, type Skill } from '../skill/skill';
+import { buildTrends, type TrendRange } from './trends';
+
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const validDay = (s: string): boolean => DAY_RE.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+
+/**
+ * Every lookup compares a URL param by equality with data read from the registry or from `audits/`; no param is ever joined into a path.
+ */
+@Injectable()
+export class RowsService {
+  constructor(
+    @Inject(SKILL) private readonly skill: Skill,
+    private readonly registry: RegistryService
+  ) {}
+
+  list(): RowsResponse {
+    const read = this.registry.read();
+    const registry = read.readable ? { readable: true } : { readable: false, cause: read.cause };
+    return { registry, rows: read.entries.map((e) => this.summary(readRow(e, this.skill))) };
+  }
+
+  private summary({ entry, state, runs, unreadable, mdOnly }: RowData): RowSummary {
+    const newest = runs[runs.length - 1];
+    const prior = runs[runs.length - 2];
+    const latest = newest
+      ? {
+          runId: newest.run.runId,
+          runDay: newest.runDay,
+          mode: modeOf(newest.run, this.skill.DIMENSIONS),
+          overall: { grade: newest.run.overall?.grade ?? null, bump: newest.run.overall?.bump ?? false },
+          grades: Object.fromEntries(
+            this.skill.DIMENSIONS.map((d) => [d, newest.run.dims.run.includes(d) ? (newest.run.dimensions[d]?.grade ?? null) : null])
+          ),
+          open: openCounts(newest.run.findings)
+        }
+      : null;
+    return {
+      id: entry.id,
+      name: entry.name,
+      path: entry.path,
+      scope: entry.scope,
+      state,
+      latest,
+      hasPrior: prior !== undefined,
+      priorGrade: prior?.run.overall?.grade ?? null,
+      runCount: runs.length,
+      mdOnly,
+      unreadable
+    };
+  }
+
+  private row(id: string): RowData {
+    const entry: RegistryEntry | undefined = this.registry.read().entries.find((e) => e.id === id);
+    if (!entry) throw new NotFoundException({ message: 'No such repo.' });
+    return readRow(entry, this.skill);
+  }
+
+  private find(id: string, runId: string): { row: RowData; index: number } {
+    const row = this.row(id);
+    const index = row.runs.findIndex((r) => r.run.runId === runId);
+    if (index < 0) throw new NotFoundException({ message: 'No such run.' });
+    return { row, index };
+  }
+
+  runs(id: string): RunListItem[] {
+    return this.row(id).runs.map(({ runDay, run }) => ({
+      runId: run.runId,
+      runDay,
+      tier: run.tier ?? null,
+      overall: { grade: run.overall?.grade ?? null, bump: run.overall?.bump ?? false },
+      open: openCounts(run.findings)
+    }));
+  }
+
+  detail(id: string, runId: string): RunDetail {
+    const { row, index } = this.find(id, runId);
+    const { run, runDay, file } = row.runs[index];
+    const before = row.runs[index - 1];
+    return {
+      run,
+      runDay,
+      file,
+      prior: before ? { runId: before.run.runId, runDay: before.runDay } : null,
+      open: openCounts(run.findings),
+      mode: modeOf(run, this.skill.DIMENSIONS)
+    };
+  }
+
+  /** The `.md` beside the record's own file; `run.reportPath` is never consulted. */
+  report(id: string, runId: string): string {
+    const { row, index } = this.find(id, runId);
+    const md = row.runs[index].file.replace(/\.json$/, '.md');
+    try {
+      const p = join(row.entry.path, 'audits', md);
+      // lstat, not stat: a symlinked .md could point outside audits/, and the reader skips symlinked records the same way.
+      if (!lstatSync(p).isFile()) throw new Error('not a regular file');
+      return readFileSync(p, 'utf8');
+    } catch {
+      throw new NotFoundException({ message: "This run's markdown report is missing." });
+    }
+  }
+
+  trends(id: string, query: { last?: unknown; from?: unknown; to?: unknown }): TrendsResponse {
+    const row = this.row(id);
+    const range = parseRange(query);
+    return buildTrends(row.runs, range, this.skill.DIMENSIONS, row.mdOnly, row.unreadable.length);
+  }
+}
+
+function parseRange({ last, from, to }: { last?: unknown; from?: unknown; to?: unknown }): TrendRange {
+  const bad = () => new BadRequestException({ message: 'Bad range.' });
+  if (last !== undefined) {
+    if (from !== undefined || to !== undefined || typeof last !== 'string') throw bad();
+    if (last === 'all') return { last: 'all' };
+    if (/^[1-9]\d{0,8}$/.test(last)) return { last: Number(last) };
+    throw bad();
+  }
+  if (typeof from !== 'string' || typeof to !== 'string' || !validDay(from) || !validDay(to) || from > to) throw bad();
+  return { from, to };
+}
