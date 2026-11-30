@@ -132,7 +132,7 @@ const FE_DEP_RE = buildTokenSetRegex(["react", "vue", "svelte", "angular"]);
 const BE_DEP_RE = buildTokenSetRegex(["express", "fastify", "@nestjs/core", "koa", "hapi"]);
 
 /** True when `relPath`'s basename or an ancestor dir marks it as a test file. */
-function isTestFile(relPath) {
+export function isTestFile(relPath) {
   const segments = relPath.split("/");
   const base = segments[segments.length - 1];
   if (TEST_FILE_BASENAME_RE.test(base)) return true;
@@ -157,7 +157,7 @@ const CONFIG_BASENAME_RE = /\.config\.[^.]+$/;
 
 /** True when `relPath` counts as a source file: a code extension, and
  * neither a test file nor a `*.config.*` file. */
-function isSourceFile(relPath) {
+export function isSourceFile(relPath) {
   if (isTestFile(relPath)) return false;
   const base = relPath.slice(relPath.lastIndexOf("/") + 1);
   if (CONFIG_BASENAME_RE.test(base)) return false;
@@ -254,7 +254,7 @@ function rootOf(relPath) {
 
 /** Pulls every relative (`./` or `../`) import/require specifier out of a
  * source file's text. */
-function extractRelativeSpecifiers(content) {
+export function extractRelativeSpecifiers(content) {
   const specifiers = [];
   for (const pattern of IMPORT_SPECIFIER_PATTERNS) {
     pattern.lastIndex = 0;
@@ -277,7 +277,7 @@ function extractRelativeSpecifiers(content) {
  * follow the common "source imports './foo.js', real file is './foo.ts'"
  * pattern. Returns the resolved repo-relative path, or null.
  */
-function resolveRelativeImport(fromRelPath, specifier, fileSet) {
+export function resolveRelativeImport(fromRelPath, specifier, fileSet) {
   const fromDir = path.posix.dirname(fromRelPath);
   const joined = path.posix.join(fromDir, specifier);
   const ext = path.posix.extname(joined);
@@ -309,7 +309,7 @@ function isGitWorkTree(repoPath) {
 }
 
 /** Shared skip predicate applied to both the git and fs-walk file sources. */
-function shouldSkipFile(relPosixPath) {
+export function shouldSkipFile(relPosixPath) {
   const segments = relPosixPath.split("/");
   if (segments.some((segment) => DIR_SKIP.has(segment))) return true;
 
@@ -370,7 +370,7 @@ function listFilesWalk(repoPath) {
 }
 
 /** Line count that doesn't over-count a trailing newline. */
-function countLines(content) {
+export function countLines(content) {
   if (content.length === 0) return 0;
   const matches = content.match(/\n/g);
   const newlines = matches ? matches.length : 0;
@@ -685,7 +685,7 @@ function buildTests(ctx) {
 /** True when `relPath` is a doc the docs section should scan: `README*` at
  * any depth, or any markdown file under a `docs/` dir — markdown only in
  * both cases, since link extraction is a markdown-syntax regex. */
-function isDocFile(relPath) {
+export function isDocFile(relPath) {
   if (!MARKDOWN_EXT_RE.test(relPath)) return false;
   const segments = relPath.split("/");
   const base = segments[segments.length - 1];
@@ -709,6 +709,26 @@ function extractDocLinkTargets(content) {
   return targets;
 }
 
+/** Committer time (ms) of the last commit touching repo-relative `relPath`, or null (untracked, outside the repo, git failure). Cached per ctx. */
+function lastCommitMs(ctx, relPath) {
+  if (!ctx.commitMsCache) ctx.commitMsCache = new Map();
+  if (ctx.commitMsCache.has(relPath)) return ctx.commitMsCache.get(relPath);
+  let value = null;
+  if (!relPath.startsWith("../")) {
+    try {
+      const out = execFileSync("git", ["-C", ctx.repoPath, "log", "-1", "--format=%ct", "--", `:(literal)${relPath}`], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      }).trim();
+      if (out) value = Number(out) * 1000;
+    } catch {
+      value = null;
+    }
+  }
+  ctx.commitMsCache.set(relPath, value);
+  return value;
+}
+
 /** One `docs.docs[]` entry: link count, dead links (target doesn't exist),
  * and links whose target's mtime is newer than `relPath`'s own mtime (a
  * staleness hint — the doc may not reflect what it links to any more). */
@@ -728,6 +748,8 @@ function analyzeDoc(ctx, relPath) {
   const deadLinks = [];
   const staleAgainst = [];
 
+  const docCommitMs = ctx.git ? lastCommitMs(ctx, relPath) : null;
+
   for (const target of targets) {
     const resolvedRel = path.posix.normalize(path.posix.join(docDir, target));
     const resolvedAbs = path.join(ctx.repoPath, ...resolvedRel.split("/"));
@@ -743,7 +765,12 @@ function analyzeDoc(ctx, relPath) {
       deadLinks.push(resolvedRel);
       continue;
     }
-    if (docMtimeMs !== null && stat.mtimeMs > docMtimeMs) {
+    // In git, compare last-commit dates so the result is the same on every checkout (mtimes are checkout times). A side with no commit (untracked)
+    // falls back to the mtime comparison for that pair.
+    const targetCommitMs = docCommitMs !== null ? lastCommitMs(ctx, resolvedRel) : null;
+    if (docCommitMs !== null && targetCommitMs !== null) {
+      if (targetCommitMs > docCommitMs) staleAgainst.push(resolvedRel);
+    } else if (docMtimeMs !== null && stat.mtimeMs > docMtimeMs) {
       staleAgainst.push(resolvedRel);
     }
   }
@@ -1372,6 +1399,117 @@ const SECTIONS = {
   deadCode: buildDeadCode,
 };
 
+// --- per-dimension deep scope + LOC denominators ----------------------------------------------------------------------------------------------------
+//
+// The coverage ledger needs a file list per dimension, so the census computes what each dimension's deep template would have the auditor enumerate.
+// One deterministic rule per dimension (the templates' prose is not computable as written); see the incremental-audit plan, Task 2.
+
+/** Every dimension, in the report's order (SKILL.md §4 "Rank"). */
+export const DIMENSIONS = ["architecture", "fe-be", "db", "runtime", "tests", "docs", "bugs", "security"];
+/** Dimensions whose deep rule greps the whole repo; their scope is all source plus fixed sets, and `hits` are the files they must read. */
+export const GREP_DIMENSIONS = ["db", "runtime", "security"];
+// The runtime deep rule's grep tokens (references/dimensions.md runtime §Sampling), matched as literal substrings.
+const RUNTIME_TOKENS = ["pragma", "Worker", "setInterval", "spawn", "cache", "queue"];
+
+/** `paths` with every entry that names a directory (a prefix of some file) expanded to the files under it. */
+function expandDirs(paths, files) {
+  const out = new Set();
+  for (const p of paths) {
+    if (files.includes(p)) out.add(p);
+    const prefix = `${p}/`;
+    for (const f of files) if (f.startsWith(prefix)) out.add(f);
+  }
+  return out;
+}
+
+/** `name.test.ts` → `name`; null when the basename is not a test-shaped name. */
+function testStem(rel) {
+  const base = rel.slice(rel.lastIndexOf("/") + 1);
+  const m = base.match(/^(.*)\.(test|spec)\.[^.]+$/);
+  return m ? m[1] : null;
+}
+
+function sourceStem(rel) {
+  const base = rel.slice(rel.lastIndexOf("/") + 1);
+  const ext = path.posix.extname(base);
+  return ext ? base.slice(0, -ext.length) : base;
+}
+
+const sorted = (set) => [...set].sort();
+
+const SCOPE_BUILDERS = {
+  architecture: (ctx, census, source) => ({ files: sorted(source) }),
+  bugs: (ctx, census, source) => ({ files: sorted(source) }),
+  "fe-be": (ctx, census, source) => {
+    const { feDirs, beDirs } = census.boundary;
+    const roots = [...feDirs, ...beDirs];
+    const files = source.filter((rel) => roots.some((d) => rel.startsWith(`${d}/`)) || SHARED_DIR_NAME_RE.test(rootOf(rel)) && rel.includes("/"));
+    return { files: sorted(files) };
+  },
+  tests: (ctx, census, source) => {
+    const files = new Set(ctx.files.filter(isTestFile));
+    for (const rel of ctx.files) {
+      const base = rel.slice(rel.lastIndexOf("/") + 1);
+      if (RUNNER_CONFIG_PATTERNS.some(({ re }) => re.test(base)) || base === "pytest.ini" || base === "conftest.py") files.add(rel);
+    }
+    for (const dir of census.tests.zeroTestDirs) for (const rel of source) if (rel.startsWith(`${dir}/`)) files.add(rel);
+    const stems = new Set(ctx.files.map(testStem).filter((x) => x !== null));
+    for (const rel of source) if (stems.has(sourceStem(rel))) files.add(rel);
+    return { files: sorted(files) };
+  },
+  docs: (ctx) => ({ files: sorted(ctx.files.filter(isDocFile)) }),
+  db: (ctx, census, source) => {
+    const { sqlFiles, schemaPaths, queryHits } = census.db;
+    const hits = new Set([...sqlFiles, ...expandDirs(schemaPaths, ctx.files), ...queryHits.map((h) => h.path)]);
+    return { files: sorted(new Set([...source, ...hits])), hits: sorted(hits) };
+  },
+  runtime: (ctx, census, source) => {
+    const schemaFiles = expandDirs(census.db.schemaPaths, ctx.files);
+    const hits = new Set([...census.meta.entryPoints, ...schemaFiles]);
+    for (const rel of source) {
+      const content = readFileIfSmall(ctx.repoPath, rel);
+      if (content !== null && RUNTIME_TOKENS.some((t) => content.includes(t))) hits.add(rel);
+    }
+    return { files: sorted(new Set([...source, ...census.meta.entryPoints, ...schemaFiles])), hits: sorted(hits) };
+  },
+  security: (ctx, census, source) => {
+    const grepPaths = Object.values(census.security.grepHits).flatMap((list) => list.map((h) => h.path));
+    const hits = new Set([...census.security.envFiles, ...grepPaths]);
+    return { files: sorted(new Set([...source, ...hits])), hits: sorted(hits) };
+  },
+};
+
+/** `{ [dim]: { files, hits? } }`; a dimension whose builder throws (its census section errored) is left out. */
+function buildScope(ctx, census) {
+  const source = ctx.files.filter(isSourceFile);
+  const scope = {};
+  for (const dim of DIMENSIONS) {
+    try {
+      scope[dim] = SCOPE_BUILDERS[dim](ctx, census, source);
+    } catch {
+      // The section this dimension's scope comes from errored; census.errors already names it and scope.mjs maps it to "census unavailable".
+    }
+  }
+  return scope;
+}
+
+/** `{ source, docs }` — summed line counts over isSourceFile and isDocFile files (D6 grading denominators). */
+function buildLoc(ctx) {
+  let source = 0;
+  let docs = 0;
+  for (const rel of ctx.files) {
+    const isSource = isSourceFile(rel);
+    const isDoc = isDocFile(rel);
+    if (!isSource && !isDoc) continue;
+    const content = readFileIfSmall(ctx.repoPath, rel);
+    if (content === null) continue;
+    const n = countLines(content);
+    if (isSource) source += n;
+    if (isDoc) docs += n;
+  }
+  return { source, docs };
+}
+
 /**
  * Runs the full census over `repoPath` and returns the census object.
  * Throws only when `repoPath` does not exist — every other failure is
@@ -1412,6 +1550,12 @@ export function runCensus(repoPath) {
     } catch (err) {
       errors[name] = err && err.message ? err.message : String(err);
     }
+  }
+
+  // loc and scope ride on the walk and inventory: without a file list there is nothing to count or scope.
+  if (!errors.walk && !errors.inventory) {
+    census.loc = buildLoc(ctx);
+    census.scope = buildScope(ctx, census);
   }
 
   if (Object.keys(errors).length > 0) {

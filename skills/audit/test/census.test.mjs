@@ -535,7 +535,7 @@ test("census top level is the seven existing sections plus deadCode", () => {
   const { dir } = makeTmpRepo();
   const census = runCensus(dir);
   assert.deepEqual(Object.keys(census), [
-    "repo", "generatedAt", "git", "inventory", "boundary", "db", "tests", "docs", "security", "meta", "deadCode",
+    "repo", "generatedAt", "git", "inventory", "boundary", "db", "tests", "docs", "security", "meta", "deadCode", "loc", "scope",
   ]);
 });
 
@@ -856,4 +856,124 @@ test("knip output with a category turned off by the repo's knip config still ran
   assert.deepEqual(deadCode.unusedFiles, KNIP_SAMPLE_LISTS.unusedFiles);
   assert.deepEqual(deadCode.unusedDeps, KNIP_SAMPLE_LISTS.unusedDeps);
   assert.deepEqual(deadCode.unlistedDeps, KNIP_SAMPLE_LISTS.unlistedDeps);
+});
+
+// --- Task 2: line counting, LOC denominators, per-dimension deep scope ------------------------------------------------------------------------------
+
+import { countLines, isSourceFile, isDocFile, DIMENSIONS, GREP_DIMENSIONS } from "../census.mjs";
+
+const GIT_ID = ["-c", "user.name=t", "-c", "user.email=t@t"];
+
+/** Writes `files` ({ rel: content }) into a fresh tmpdir (or `root/sub` when given) and, with `git`, commits them. Returns the dir. */
+function writeRepo(files, { git = true, dir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-scope-")) } = {}) {
+  for (const [rel, content] of Object.entries(files)) {
+    const abs = path.join(dir, ...rel.split("/"));
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, content);
+  }
+  if (git) {
+    execFileSync("git", ["init", "-q"], { cwd: dir });
+    execFileSync("git", ["add", "-A"], { cwd: dir });
+    execFileSync("git", [...GIT_ID, "commit", "-q", "-m", "c1"], { cwd: dir });
+  }
+  return dir;
+}
+
+const SCOPE_LAYOUT = {
+  "server/a.ts": 'import { spawn } from "child_process";\nspawn("ls");\n',
+  "server/b.ts": "export const b = 1;\n",
+  "client/c.tsx": "export const C = () => null;\n",
+  "lib/d.ts": "export const d = 2;\n",
+  "src/a.test.ts": "import { a } from '../server/a';\n",
+  "vitest.config.ts": "export default {};\n",
+  ".env": "SECRET=1\n",
+  ".env.example": "SECRET=\n",
+  "prisma/schema.prisma": "model X { id Int @id }\n",
+  "db/migrations/001.sql": "create table y (x int);\n",
+  "knex.config.js": "const q = `SELECT x FROM y`;\n",
+  "README.md": "# r\n",
+  "docs/ü file.md": "# u\n",
+};
+const FIVE_SOURCE = ["client/c.tsx", "db/migrations/001.sql", "lib/d.ts", "server/a.ts", "server/b.ts"];
+
+test("countLines: empty, one line, trailing newline, CRLF", () => {
+  assert.equal(countLines(""), 0);
+  assert.equal(countLines("a"), 1);
+  assert.equal(countLines("a\n"), 1);
+  assert.equal(countLines("a\nb\n"), 2);
+  assert.equal(countLines("a\r\nb"), 2);
+});
+
+test("DIMENSIONS is the report order and GREP_DIMENSIONS the grep-rule three", () => {
+  assert.deepEqual(DIMENSIONS, ["architecture", "fe-be", "db", "runtime", "tests", "docs", "bugs", "security"]);
+  assert.deepEqual(GREP_DIMENSIONS, ["db", "runtime", "security"]);
+  assert.equal(isSourceFile("src/a.test.ts"), false);
+  assert.equal(isDocFile("docs/x.md"), true);
+});
+
+test("loc.source sums isSourceFile files only; loc.docs isDocFile files only", () => {
+  const dir = writeRepo({
+    "src/x.ts": "1\n2\n3\n",
+    "src/x.test.ts": "1\n2\n",
+    "vitest.config.ts": "1\n",
+    "data.json": "{\n}\n",
+    "README.md": "a\nb\n",
+    "notes.md": "n\n",
+  });
+  const census = runCensus(dir);
+  assert.deepEqual(census.loc, { source: 3, docs: 2 });
+});
+
+test("deep scope per dimension on one layout", () => {
+  const census = runCensus(writeRepo(SCOPE_LAYOUT));
+  const s = census.scope;
+  assert.deepEqual(Object.keys(s).sort(), [...DIMENSIONS].sort());
+  assert.deepEqual(s.security.files, [".env", ...FIVE_SOURCE]);
+  assert.deepEqual(s.security.hits, [".env", "server/a.ts"]);
+  for (const f of ["prisma/schema.prisma", "db/migrations/001.sql", "knex.config.js"]) assert.ok(s.db.files.includes(f), f);
+  assert.deepEqual(s.db.hits, ["db/migrations/001.sql", "knex.config.js", "prisma/schema.prisma"]);
+  assert.ok(s.runtime.hits.includes("server/a.ts"));
+  assert.ok(!s.runtime.hits.includes("server/b.ts"));
+  assert.deepEqual(s.architecture.files, FIVE_SOURCE);
+  assert.deepEqual(s.bugs.files, FIVE_SOURCE);
+  assert.equal(s.architecture.hits, undefined);
+  assert.deepEqual(s.tests.files, [...FIVE_SOURCE, "src/a.test.ts", "vitest.config.ts"].sort());
+  assert.deepEqual(s.docs.files, ["README.md", "docs/ü file.md"]);
+  assert.deepEqual(s["fe-be"].files, ["client/c.tsx", "server/a.ts", "server/b.ts"]);
+  for (const dim of GREP_DIMENSIONS) for (const h of s[dim].hits) assert.ok(s[dim].files.includes(h), `${dim} hit ${h} in files`);
+});
+
+test("package run: scope paths are relative to the package and exclude siblings", () => {
+  const files = {};
+  for (const [rel, content] of Object.entries(SCOPE_LAYOUT)) {
+    files[`packages/api/${rel}`] = content;
+    files[`packages/web/${rel}`] = content;
+  }
+  const root = writeRepo(files);
+  const census = runCensus(path.join(root, "packages", "api"));
+  assert.deepEqual(census.scope.security.files, [".env", ...FIVE_SOURCE]);
+  assert.deepEqual(census.scope.docs.files, ["README.md", "docs/ü file.md"]);
+  for (const dim of DIMENSIONS) for (const f of census.scope[dim].files) assert.ok(!f.startsWith("packages/"), f);
+});
+
+test("docs staleAgainst in git compares last-commit dates, not mtimes", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-stale-"));
+  writeRepo({ "docs/x.md": "[d](../lib/d.ts)\n" }, { dir, git: false });
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  const commit = (rel, date) => {
+    if (!fs.existsSync(path.join(dir, rel))) fs.writeFileSync(path.join(dir, rel), "export const d = 1;\n");
+    execFileSync("git", ["add", rel], { cwd: dir });
+    execFileSync("git", [...GIT_ID, "commit", "-q", "-m", rel], {
+      cwd: dir, env: { ...process.env, GIT_COMMITTER_DATE: date, GIT_AUTHOR_DATE: date },
+    });
+  };
+  commit("docs/x.md", "2026-01-01T00:00:00Z");
+  fs.mkdirSync(path.join(dir, "lib"));
+  commit("lib/d.ts", "2026-02-01T00:00:00Z");
+  const old = new Date("2020-01-01T00:00:00Z");
+  fs.utimesSync(path.join(dir, "lib", "d.ts"), old, old);
+  const now = new Date();
+  fs.utimesSync(path.join(dir, "docs", "x.md"), now, now);
+  const doc = runCensus(dir).docs.docs.find((d) => d.path === "docs/x.md");
+  assert.deepEqual(doc.staleAgainst, ["lib/d.ts"]);
 });
