@@ -2,3 +2,83 @@ export type Grade = 'A' | 'B' | 'C' | 'D' | 'F';
 
 /** Finding counts by severity: Critical, Important, Minor. */
 export type Counts = { C: number; I: number; M: number };
+
+export type Severity = 'Critical' | 'Important' | 'Minor';
+export type FindingStatus = 'new' | 'still-open' | 'carried-unchanged' | 'carried-not-run' | 'resolved' | 'refuted';
+
+/** One finding of a run record (`docs/run-json.md`, *findings*). Only the fields `validateRun` checks are required. */
+export type Finding = {
+  id: string;
+  severity: Severity;
+  dimensions: string[];
+  status: FindingStatus;
+  reason?: 'dimension not run' | 'auditor at line cap';
+  file?: string;
+  line?: number;
+  claim?: string;
+  evidence?: string;
+  failureScenario?: string;
+  verification?: string;
+  firstSeen?: string;
+  cited?: { path: string; v?: string }[];
+  fix?: string;
+};
+
+export type Buckets = {
+  inScope: number;
+  changed: number;
+  dependents: number;
+  sample: number;
+  skipped: number;
+  dispatched: number | null;
+  read: number | null;
+  listed: number | null;
+  changedNotRead: number | null;
+  neverCovered: number | null;
+  oldestCoverage: string | null;
+  readShare: number | null;
+  sampleOldest: string | null;
+};
+
+export type DimensionResult = { grade: Grade | null; note?: string; C: number; I: number; M: number; summary?: string; buckets?: Buckets };
+
+export type AgentUsage = { inputTotal: number; input: number; cacheRead: number; cacheCreation: number; output: number; messages: number };
+
+/** A run record, `audits/<date>[-N]-audit.json` (`docs/run-json.md`, schema 1). Optional fields are absent from a minimal valid record. */
+export type Run = {
+  schema: 1;
+  runId: string;
+  repo?: string;
+  scope?: string;
+  commit?: string | null;
+  date: string;
+  tier?: 'quick' | 'deep';
+  serial?: boolean;
+  mode?: Record<string, { mode: 'delta' | 'full'; reason?: string }>;
+  dims: { run: string[]; skipped: { dim: string; reason: string }[] };
+  priorReport?: string | null;
+  reportPath?: string;
+  overall?: { grade: Grade | null; bump: boolean };
+  census?: {
+    files: number;
+    loc: { total: number; source: number; docs: number };
+    topLanguages: [string, number][];
+    deadCode: unknown;
+    stamps: string[];
+  };
+  notCovered?: string[];
+  unparsed?: string[];
+  dimensions: Record<string, DimensionResult>;
+  findings: Finding[];
+  cost?: { agents: number; auditors: AgentUsage; skeptics: AgentUsage };
+};
+
+export type BoardSettings = {
+  staleDays: 7 | 14 | 30 | 60;
+  overviewSort: 'worst' | 'newest' | 'name';
+  trendsRange: 'last5' | 'last10' | 'last30d' | 'all';
+};
+
+export type RegistryEntry = { id: string; path: string; scope: string; name: string; registeredAt: string; updatedAt: string };
+export type RegistryView = { readable: boolean; cause?: string; entries: (RegistryEntry & { folderFound: boolean })[] };
+export type Meta = { version: string; projectsRoot: string; registryCount: number; dimensions: string[] };
