@@ -94,8 +94,8 @@ no-test-infrastructure case). Skipped dimensions are not in it.
 - `findings-verified.md` present → step 4 dispatches a skeptic **only** for post-dedupe
   Critical/Important findings whose `file:line` has no verdict line in it, and a re-check only for a prior id with no `recheck` line.
 - `report-path.txt` present → that run reached step 6. If the report at that path exists the
-  run rendered its report: run step 6's last command (`record.mjs` without `--dry-run`; it writes the same entries again), say the run had finished,
-  and stop unless the user wants a fresh one. If it does not, redo step 6 from its first command at **that same path** — never re-derive a `-2`
+  run rendered its report: run the ledger and registration commands (step 6's fifth and sixth; the ledger writes the same entries again), say the run
+  had finished, and stop unless the user wants a fresh one. If it does not, redo step 6 from its first command at **that same path** — never re-derive a `-2`
   suffix.
 
 Say in one line what you reused and what still has to run.
@@ -676,7 +676,7 @@ is today's local one. If that file exists insert `-2` before `.md`, then `-3`, a
 never overwrite a prior report. Create `audits/` if missing. Write the chosen path to `$STATE/report-path.txt` **before** writing
 anything else, so an interruption does not shift the suffix on the retry. Its `run.json` takes the same name with `.json` for `.md`
 (`2026-11-30-audit-2.md` → `2026-11-30-audit-2.json`). The report, its `run.json` and `audits/coverage.json` are the only files you write in the
-audited repo.
+audited repo, plus the board's registry entry in `~/.audit-manager/`.
 
 Then, in this order — each command run from any directory, `<repo>` the manifest's `repo`:
 
@@ -703,6 +703,9 @@ Then, in this order — each command run from any directory, `<repo>` the manife
 5. **The ledger:** `node "$CLAUDE_SKILL_DIR/record.mjs" <repo> --state "$STATE"` — writes `<repo>/audits/coverage.json`: a `read` entry for each file
    an auditor read at least half of, a `listed` entry for the other dispatched files where that counts as coverage, nothing for a file edited mid-run
    or a dimension without a ledger. Once per run, after the report — never per checkpoint.
+6. **Register the repo with the board:** `node "$CLAUDE_SKILL_DIR/register.mjs" --repo <repo> --scope <scope>` — `<repo>` and `<scope>` are run.json's
+   `repo` and `scope`. It writes `~/.audit-manager/registry.json` (or `$AM_HOME/registry.json`), outside the audited repo; it warns and exits 0 on any
+   failure and never blocks the run.
 
 The rendered report holds these sections in exactly this order, all nine `##` sections always present; an empty one says `None.`
 rather than disappearing:
