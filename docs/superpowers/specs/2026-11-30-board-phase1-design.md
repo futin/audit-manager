@@ -131,7 +131,8 @@ For each registry entry (a **board row**):
 - **Run records**: `<path>/audits/*-audit.json` whose name matches `YYYY-MM-DD(-N)?-audit(-N)?.json`: SKILL.md
   §6 writes a same-day re-run as `2026-11-30-audit-2.json`, `merge-ledger.mjs` moves a merged-in pair to `2026-11-30-2-audit.json`, and both exist
   on disk. Each is parsed and checked with the skill's own `validateRun` (exported by `skills/audit/runjson.mjs`; import it, don't copy it). A
-  file that fails is **unreadable**: skipped, counted, and its cause kept for a tooltip. A schema other than 1 is unreadable with cause `schema N — board knows 1`. The record's `repo` is **not** compared with
+  file that fails is **unreadable**: skipped, counted, and its cause kept for a tooltip. A schema other than 1 is unreadable with cause `schema N — board
+  knows 1`. The record's `repo` is **not** compared with
   the entry's `path`: a record merged in from another machine, or a moved folder, carries another absolute path and is still this folder's run. The
   folder a record sits in decides its row.
 - **Markdown-only reports**: `.md` files matching the same pattern in the same folder with no sibling `.json`. Counted, never parsed.
@@ -305,7 +306,8 @@ A row that does not exist is a 404 `{ "message": "No such repo." }`; a run, 404 
 
 - **Skill** (`node --test`): `register.mjs` — upsert new entry, scoped entry gets name `root › scope`, whole-repo and scoped entries of one repo
   stay two entries, idempotent re-run keeps `registeredAt`, remove existing,
-  remove missing (warn, exit 0), remove a deleted folder's entry by its literal path, unreadable registry file and `schema: 2` file (warn, exit 0, file byte-identical after), unwritable home (warn,
+  remove missing (warn, exit 0), remove a deleted folder's entry by its literal path, unreadable registry file and `schema: 2` file (warn, exit 0, file
+  byte-identical after), unwritable home (warn,
   exit 0, no throw), relative and symlinked `--repo` give one entry, `AM_HOME` honoured. `skill-doc.test.mjs`: §6 step 6 present, §0's finished-run
   line runs it too.
 - **Server** (Jest, fixture repos built in tmpdirs, the skill's `test/fixture-report/run.json` as the base record): a whole-repo and a scoped entry
