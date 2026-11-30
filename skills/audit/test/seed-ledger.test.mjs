@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { templateHash } from "../ledger.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SEED_CLI = path.join(__dirname, "..", "seed-ledger.mjs");
+const DIM_MD = fs.readFileSync(path.join(__dirname, "..", "references", "dimensions.md"), "utf8");
+const SID = "11111111-2222-3333-4444-555555555555";
+
+function git(dir, ...args) {
+  return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: dir, encoding: "utf8" }).trim();
+}
+
+let n = 0;
+/** One subagent transcript: a first user prompt at `ts`, then Read calls of `reads` ([absPath, offset, limit]). */
+function transcript(ts, prompt, reads) {
+  const recs = [{ type: "user", timestamp: ts, message: { role: "user", content: prompt } }];
+  for (const [file_path, offset, limit] of reads) {
+    const id = `toolu_${++n}`;
+    recs.push({ type: "assistant", timestamp: ts, message: { id: `msg_${id}`, role: "assistant", content: [{ type: "tool_use", id, name: "Read", input: { file_path, offset, limit } }] } });
+    recs.push({ type: "user", timestamp: ts, message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "..." }] } });
+  }
+  recs.push({ type: "assistant", timestamp: ts, message: { id: `msg_end${++n}`, role: "assistant", content: [{ type: "text", text: "No findings." }] } });
+  return recs.map((r) => JSON.stringify(r)).join("\n") + "\n";
+}
+
+/** A git repo (src/a.ts 100 lines and src/b.ts 10 lines at commit C; a.ts 300 lines in the working tree) and a fake HOME holding session SID. */
+function fixture(agents) {
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-seed-repo-")));
+  fs.mkdirSync(path.join(repo, "src"));
+  fs.writeFileSync(path.join(repo, "src", "a.ts"), "a\n".repeat(100));
+  fs.writeFileSync(path.join(repo, "src", "b.ts"), "b\n".repeat(10));
+  git(repo, "init", "-q");
+  git(repo, "add", "-A");
+  git(repo, "commit", "-q", "-m", "c");
+  const commit = git(repo, "rev-parse", "HEAD");
+  const versions = { "src/a.ts": git(repo, "rev-parse", "HEAD:src/a.ts"), "src/b.ts": git(repo, "rev-parse", "HEAD:src/b.ts") };
+  fs.writeFileSync(path.join(repo, "src", "a.ts"), "a\n".repeat(300));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "audit-seed-home-"));
+  const dir = path.join(home, ".claude", "projects", "-repo", SID, "subagents");
+  fs.mkdirSync(dir, { recursive: true });
+  for (const [id, { description, ts, prompt, reads }] of Object.entries(agents)) {
+    fs.writeFileSync(path.join(dir, `agent-${id}.meta.json`), JSON.stringify({ agentType: "Explore", description }));
+    fs.writeFileSync(path.join(dir, `agent-${id}.jsonl`), transcript(ts, prompt, reads.map(([rel, o, l]) => [path.join(repo, rel), o, l])));
+  }
+  return { repo, home, commit, versions };
+}
+const seed = ({ repo, home, commit }, ...extra) =>
+  spawnSync(process.execPath, [SEED_CLI, SID, "--at", commit, "--tier", "deep", "--repo", repo, ...extra], { encoding: "utf8", env: { ...process.env, HOME: home } });
+const ledgerOf = (repo) => JSON.parse(fs.readFileSync(path.join(repo, "audits", "coverage.json"), "utf8"));
+
+const AGENTS = {
+  sec: { description: "security auditor", ts: "2026-11-29T12:14:12.081Z", prompt: "Read /tmp/audit-state/x/dispatch-security-2of3.md in full and follow it exactly.",
+    reads: [["src/a.ts", 1, 60], ["src/b.ts", 1, 2]] },
+  bug: { description: "audit bugs 1/6", ts: "2026-11-29T12:15:00.000Z", prompt: "Audit the bugs dimension.", reads: [["src/b.ts"]] },
+  sk: { description: "skeptic F3", ts: "2026-11-29T12:30:00.000Z", prompt: "Check finding F3.", reads: [["src/a.ts"]] },
+};
+
+test("seeds read entries: dimension from the dispatch file or the description; versions and line counts at --at", () => {
+  const fx = fixture(AGENTS);
+  const r = seed(fx);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), "seeded 2 entries from 2 auditors; skipped 1 agents (no dimension); dirty assumed false");
+  const ledger = ledgerOf(fx.repo);
+  const run = `20261129T121412-${fx.commit.slice(0, 7)}`;
+  assert.deepEqual(ledger.runs, { [run]: { date: "2026-11-29", commit: fx.commit, dirty: false } });
+  assert.deepEqual(ledger.entries, {
+    "src/a.ts": { security: { v: fx.versions["src/a.ts"], tier: "deep", date: "2026-11-29", run, tpl: templateHash(DIM_MD, "security"), kind: "read" } },
+    "src/b.ts": { bugs: { v: fx.versions["src/b.ts"], tier: "deep", date: "2026-11-29", run, tpl: templateHash(DIM_MD, "bugs"), kind: "read" } },
+  });
+  assert.deepEqual([ledger.schema, ledger.scope, ledger.lastFull], [1, ".", null]);
+});
+
+test("an existing coverage.json is refused without --force", () => {
+  const fx = fixture(AGENTS);
+  assert.equal(seed(fx).status, 0);
+  const again = seed(fx);
+  assert.equal(again.status, 1);
+  assert.match(again.stderr, /coverage\.json exists — pass --force to replace it/);
+  assert.equal(seed(fx, "--force").status, 0);
+});
+
+test("two auditors on the same dimension and shard → refuse; --after reads only the later run", () => {
+  const fx = fixture({
+    early: { description: "audit bugs 1/6", ts: "2026-11-28T10:00:00.000Z", prompt: "x", reads: [["src/a.ts"]] },
+    late: { description: "audit bugs 1/6", ts: "2026-11-29T10:00:00.000Z", prompt: "x", reads: [["src/b.ts"]] },
+  });
+  const r = seed(fx);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /session holds more than one audit run — pass --after <ISO time>/);
+  const ok = seed(fx, "--after", "2026-11-29T00:00:00Z");
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.deepEqual(Object.keys(ledgerOf(fx.repo).entries), ["src/b.ts"]);
+  assert.match(Object.keys(ledgerOf(fx.repo).runs)[0], /^20261129T100000-/);
+});
