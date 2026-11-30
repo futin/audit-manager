@@ -294,7 +294,10 @@ function applyEntryText(row, text) {
   };
   for (const { label, body } of parts) {
     const value = clean(body);
-    const dims = /^dimensions$/i.test(label) ? value : !label && /^Dimensions:\s*(\S+)/.exec(value)?.[1];
+    // A merged entry's `**Also reported by:** … it counts toward db, runtime, bugs.` (ixray 2026-11-17/-27) names the dimensions it counts toward.
+    const toward = /^also reported by$/i.test(label) && /\bcounts toward\s+([a-z-]+(?:\s*,\s*(?:and\s+)?[a-z-]+)*)/i.exec(value)?.[1];
+    const dims = toward ? toward.split(/\s*,\s*(?:and\s+)?/).join("+")
+      : /^dimensions$/i.test(label) ? value : !label && /^Dimensions:\s*(\S+)/.exec(value)?.[1];
     if (dims) row.dimensions = parseDims(dims) ?? row.dimensions;
     else if (/^failure scenario$/i.test(label)) put("failureScenario", value);
     else if (/^fix\b/i.test(label)) put("fix", value);

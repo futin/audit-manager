@@ -150,7 +150,8 @@ Line shapes, read as SKILL.md §3b reads a markdown prior (the importer is the s
    The entry's text up to the next entry supplies `failureScenario` (`Failure scenario` label), `verification` (`Verification`, `Verification (UPHELD)`,
    `Verification note (…)`, `Refutation` labels, or unlabelled text beginning `UPHELD` / `REFUTED`) and `fix` (`Fix` label). A label is bold or italic
    and ends in `.` or `:`. Several labels may share one paragraph (cad 2026-10-15): each runs up to the next label. An entry's `Dimensions:` paragraph
-   (`bugs+architecture+tests`) replaces the line's dimension field.
+   (`bugs+architecture+tests`) replaces the line's dimension field, and so does the `counts toward a, b, c` list in a merged entry's `Also reported by`
+   paragraph (ixray 2026-11-17, 2026-11-27) when every name in it is a known dimension.
 2. A table row: columns located by header name — Severity, Dimension, Location / file:line, Claim, Evidence, Status — so order and extra columns do not
    matter. `evidence` from an Evidence column when there is one, else `""`. Cells are split on unescaped `|` only: `\|` is a literal pipe inside a
    cell (`recs\|all`, ixray 2026-11-27) and is kept as `|`. A body row whose cell count differs from its header's goes to `unparsed`.

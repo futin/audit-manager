@@ -233,7 +233,7 @@ test("bold-lines.md: a `### file:line` heading plus its plain 5-field line is on
   assert.deepEqual(unparsed, []);
   const imp = by(rows, "important");
   assert.deepEqual(imp.map((r) => [r.severity, r.dimensions, r.file, r.line]), [
-    ["Important", ["runtime"], "apps/api/src/db/queries/shapes.ts", 139],
+    ["Important", ["architecture", "db", "runtime"], "apps/api/src/db/queries/shapes.ts", 139],
     ["Important", ["architecture"], "packages/core/src/recommendations.ts", 1101],
   ]);
   assert.match(imp[0].evidence, /^key = shapes\|…\|\$\{orderCol\}\|\$\{orderDir\}\|…\. aggregateShapes/);
@@ -391,6 +391,19 @@ test("entry paragraphs: several labels in one paragraph, unlabelled REFUTED, a D
   assert.deepEqual([f.failureScenario, f.fix, f.verification], ["A.", "C", "UPHELD. D"]);
   const plain = one("Important findings", line);
   assert.deepEqual([plain.failureScenario, plain.verification, "fix" in plain], ["", "", false]);
+});
+
+test("entry paragraphs: an Also reported by paragraph's `counts toward` list replaces the line's dimension (ixray 2026-11-17)", () => {
+  const line = "Important | db | a.ts:1 | c | e";
+  const also = (text) => one("Important findings", `${line}\n\n${text}`);
+  const merged = "**Also reported by:** architecture `a.ts:1` (Important); bugs `a.ts:1` (still open from last audit). Merged as one finding; it "
+    + "counts toward db, architecture, bugs.";
+  assert.deepEqual(also(merged).dimensions, ["db", "architecture", "bugs"]);
+  assert.equal(also(`${merged} **Fix:** C`).fix, "C");
+  assert.deepEqual(also("**Also reported by:** runtime `a.ts:1` (Important). Merged as one finding; it counts toward db, runtime.").dimensions,
+    ["db", "runtime"]);
+  assert.deepEqual(also("**Also reported by:** runtime `a.ts:1` (Important). Merged as one finding; it counts toward db, perf.").dimensions, ["db"]);
+  assert.deepEqual(also("**Also reported by:** runtime `a.ts:1` (Important).").dimensions, ["db"]);
 });
 
 test("a table body row with one cell too many, and a garbled line, land in unparsed verbatim", () => {
