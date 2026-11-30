@@ -107,7 +107,7 @@ svg.i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-widt
 .gN { background: transparent; color: var(--ink3); font-weight: 500 }
 
 /* The well: --board with a 24 px top-left curve against the --frame rail. */
-.main { flex: 1; min-width: 0; min-height: 100vh; padding: var(--body-pad); background: var(--board); border-top-left-radius: 24px }
+.main { flex: 1; min-width: 0; min-height: calc(100vh / var(--font-scale, 1)); padding: var(--body-pad); background: var(--board); border-top-left-radius: 24px }
 
 .banner {
   margin-bottom: 14px; padding: 10px 14px; border-radius: 12px;
