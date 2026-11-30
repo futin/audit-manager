@@ -1,0 +1,169 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { coveredFraction, readSpans, READ_THRESHOLD, transcriptUsage, WHOLE_READ_CAP } from "../reads.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const CHECKPOINT_PATH = path.join(__dirname, "..", "checkpoint.mjs");
+
+const ROOT = "/abs/repo";
+let nextId = 0;
+
+/** Two JSONL records: the assistant tool_use and the user tool_result answering it. */
+function call(name, input, { isError = false, result = "ok", cwd } = {}) {
+  const id = `toolu_${++nextId}`;
+  const a = { type: "assistant", message: { id: `msg_${id}`, role: "assistant", content: [{ type: "tool_use", id, name, input }] } };
+  const u = { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, is_error: isError, content: result }] } };
+  if (cwd) { a.cwd = cwd; u.cwd = cwd; }
+  return [JSON.stringify(a), JSON.stringify(u)];
+}
+const jsonl = (...calls) => calls.flat().join("\n") + "\n";
+const read = (file_path, extra = {}) => call("Read", { file_path, ...extra });
+const bash = (command, opts) => call("Bash", { command }, opts);
+const lines = (map) => (rel) => map[rel] ?? 100;
+const spansOf = (j, lineMap = {}, opts = {}) => readSpans(j, { repoRoot: ROOT, aliases: [], lineCount: lines(lineMap), ...opts });
+
+test("constants", () => {
+  assert.equal(READ_THRESHOLD, 0.5);
+  assert.equal(WHOLE_READ_CAP, 2000);
+});
+
+test("Read with no offset/limit of a 5000-line file covers [1,2000] = 0.4", () => {
+  const m = spansOf(jsonl(read(`${ROOT}/src/big.ts`)), { "src/big.ts": 5000 });
+  assert.deepEqual(m.get("src/big.ts").spans, [[1, 2000]]);
+  assert.equal(coveredFraction(m.get("src/big.ts"), 5000), 0.4);
+});
+
+test("Read offset 101 limit 100 covers [101,200]", () => {
+  const m = spansOf(jsonl(read(`${ROOT}/src/a.ts`, { offset: 101, limit: 100 })), { "src/a.ts": 500 });
+  assert.deepEqual(m.get("src/a.ts").spans, [[101, 200]]);
+});
+
+test("overlapping reads are unioned, not summed", () => {
+  const m = spansOf(jsonl(read(`${ROOT}/src/a.ts`, { offset: 1, limit: 100 }), read(`${ROOT}/src/a.ts`, { offset: 50, limit: 101 })), { "src/a.ts": 500 });
+  assert.deepEqual(m.get("src/a.ts").spans, [[1, 150]]);
+  assert.equal(m.get("src/a.ts").okReads, 2);
+});
+
+test("an errored Read covers nothing and flags errored", () => {
+  const m = spansOf(jsonl(call("Read", { file_path: `${ROOT}/src/a.ts` }, { isError: true })));
+  assert.deepEqual(m.get("src/a.ts"), { spans: [], okReads: 0, errored: true });
+});
+
+test("empty file: a successful read covers it fully; an errored-only read covers nothing", () => {
+  const ok = spansOf(jsonl(read(`${ROOT}/empty.ts`)), { "empty.ts": 0 }).get("empty.ts");
+  assert.equal(coveredFraction(ok, 0), 1);
+  const bad = spansOf(jsonl(call("Read", { file_path: `${ROOT}/empty.ts` }, { isError: true })), { "empty.ts": 0 }).get("empty.ts");
+  assert.equal(coveredFraction(bad, 0), 0);
+});
+
+test("Bash read commands", () => {
+  const cases = [
+    ["sed -n '10,20p' src/a.ts", [[10, 20]]],
+    ["sed -n '5p' src/a.ts", [[5, 5]]],
+    ["sed -n 1,80p src/a.ts", [[1, 80]]],
+    ["head -n 30 src/a.ts", [[1, 30]]],
+    ["head -30 src/a.ts", [[1, 30]]],
+    ["head src/a.ts", [[1, 10]]],
+    ["tail -n 5 src/a.ts", [[96, 100]]],
+    ["cat src/a.ts", [[1, 100]]],
+    ["nl src/a.ts", [[1, 100]]],
+  ];
+  for (const [command, spans] of cases) {
+    const m = spansOf(jsonl(bash(command, { cwd: ROOT })), { "src/a.ts": 100 });
+    assert.deepEqual(m.get("src/a.ts")?.spans, spans, command);
+  }
+});
+
+test("Bash: piped reads, grep and rg cover nothing", () => {
+  for (const command of ["cat src/a.ts | grep x", "cat src/a.ts | head -5", "grep -n foo src/a.ts", "rg foo", "grep -r foo ."]) {
+    const m = spansOf(jsonl(bash(command, { cwd: ROOT })), { "src/a.ts": 100 });
+    assert.equal(m.get("src/a.ts")?.spans?.length ?? 0, 0, command);
+  }
+});
+
+test("Bash: segments split on && and ; and a cd inside the command moves later relative paths", () => {
+  const m = spansOf(jsonl(bash(`cd ${ROOT}/src && sed -n 1,10p a.ts; cat b.ts`, { cwd: ROOT })), { "src/a.ts": 100, "src/b.ts": 20 });
+  assert.deepEqual(m.get("src/a.ts").spans, [[1, 10]]);
+  assert.deepEqual(m.get("src/b.ts").spans, [[1, 20]]);
+});
+
+test("Grep tool calls cover nothing", () => {
+  const m = spansOf(jsonl(call("Grep", { pattern: "x", path: `${ROOT}/src/a.ts` })));
+  assert.equal(m.size, 0);
+});
+
+test("path mapping: absolute, ./, bare relative and alias all key the same; outside paths dropped", () => {
+  const alias = "/abs/alias";
+  const j = jsonl(
+    read(`${ROOT}/src/a.ts`, { offset: 1, limit: 1 }),
+    read(`./src/a.ts`, { offset: 2, limit: 1 }),
+    read(`src/a.ts`, { offset: 3, limit: 1 }),
+    read(`${alias}/src/a.ts`, { offset: 4, limit: 1 }),
+    read("/etc/hosts"),
+    read("../other/x.ts"),
+  );
+  const m = spansOf(j, { "src/a.ts": 100 }, { aliases: [alias] });
+  assert.deepEqual([...m.keys()], ["src/a.ts"]);
+  assert.deepEqual(m.get("src/a.ts").spans, [[1, 4]]);
+});
+
+test("a quoted path with a space and ü maps verbatim", () => {
+  const m = spansOf(jsonl(bash(`cat "docs/ü file.md"`, { cwd: ROOT }), bash(`sed -n '1,2p' '${ROOT}/docs/ü file.md'`, { cwd: ROOT })), { "docs/ü file.md": 4 });
+  assert.deepEqual([...m.keys()], ["docs/ü file.md"]);
+  assert.deepEqual(m.get("docs/ü file.md").spans, [[1, 4]]);
+});
+
+test("transcriptUsage counts each message.id once", () => {
+  const rec = (id, usage) => JSON.stringify({ type: "assistant", message: { id, role: "assistant", content: [], usage } });
+  const u = { input_tokens: 10, cache_read_input_tokens: 100, cache_creation_input_tokens: 5, output_tokens: 7 };
+  const j = [rec("m1", u), rec("m1", u), rec("m1", u), rec("m2", { input_tokens: 1, output_tokens: 2 })].join("\n");
+  assert.deepEqual(transcriptUsage(j), { inputTotal: 116, input: 11, cacheRead: 100, cacheCreation: 5, output: 9, messages: 2 });
+});
+
+test("aliases default to the realpath and every worktree of the repo", () => {
+  const real = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-reads-")));
+  fs.mkdirSync(path.join(real, "src"));
+  fs.writeFileSync(path.join(real, "src", "a.ts"), "1\n2\n");
+  const g = ["-c", "user.name=t", "-c", "user.email=t@t"];
+  execFileSync("git", ["init", "-q"], { cwd: real });
+  execFileSync("git", ["add", "-A"], { cwd: real });
+  execFileSync("git", [...g, "commit", "-q", "-m", "c"], { cwd: real });
+  const wt = path.join(fs.realpathSync(os.tmpdir()), `audit-wt-${process.pid}-${Date.now()}`);
+  execFileSync("git", ["worktree", "add", "-q", wt], { cwd: real });
+  const link = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-link-")), "repo");
+  fs.symlinkSync(real, link);
+  const j = jsonl(read(`${real}/src/a.ts`, { offset: 1, limit: 1 }), read(`${wt}/src/a.ts`, { offset: 2, limit: 1 }));
+  const m = readSpans(j, { repoRoot: link, lineCount: () => 2 });
+  assert.deepEqual([...m.keys()], ["src/a.ts"]);
+  assert.deepEqual(m.get("src/a.ts").spans, [[1, 2]]);
+});
+
+test("checkpoint CLI with --spans writes the spans file and still appends the reply", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "audit-cp-spans-"));
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-cp-repo-")));
+  fs.mkdirSync(path.join(repo, "src"));
+  fs.writeFileSync(path.join(repo, "src", "a.ts"), "a\nb\nc\nd\n");
+  const dir = path.join(home, ".claude", "projects", "-repo", "session-1", "subagents");
+  fs.mkdirSync(dir, { recursive: true });
+  const reply = JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "No findings." }] } });
+  fs.writeFileSync(path.join(dir, "agent-ag1.jsonl"), jsonl(read(`${repo}/src/a.ts`, { offset: 1, limit: 2 })) + reply + "\n");
+  const out = path.join(home, "findings-raw.md");
+  const spansDir = path.join(home, "spans");
+  const r = spawnSync(process.execPath, [CHECKPOINT_PATH, "ag1", out, "--header", "bugs", "--spans", spansDir, "--dim", "bugs", "--repo", repo], {
+    encoding: "utf8", env: { ...process.env, HOME: home },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(fs.readFileSync(out, "utf8"), "### bugs\nNo findings.\n");
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(spansDir, "ag1.json"), "utf8")), {
+    agentId: "ag1", dim: "bugs", files: { "src/a.ts": { spans: [[1, 2]], okReads: 1, errored: false } },
+  });
+  const miss = spawnSync(process.execPath, [CHECKPOINT_PATH, "nope", out, "--spans", spansDir, "--dim", "bugs"], { encoding: "utf8", env: { ...process.env, HOME: home } });
+  assert.equal(miss.status, 1);
+  assert.equal(fs.existsSync(path.join(spansDir, "nope.json")), false);
+});
