@@ -1,0 +1,42 @@
+/* Settings (Settings.dc.html). Colours come from the theme tokens in shared/theme.css; classes are st-prefixed, .seg/.pane/.pill/.muted/.mono come from the shell. */
+.settings { display: flex; flex-direction: column; gap: 18px }
+.st-page-title { font-size: 22px; font-weight: 600; letter-spacing: -.01em }
+.st-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr)); gap: 14px; align-items: start }
+.st-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap }
+.st-title { font-size: 15px; font-weight: 600 }
+.st-grow { flex: 1 }
+.st-lt { font-size: 13px; font-weight: 600 }
+.st-row { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--hairline); flex-wrap: wrap }
+.st-row.st-first { border-top: 0 }
+.st-themes-label { margin: 6px 0 8px }
+.st-themes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 10px }
+.st-theme { border: 1px solid var(--hairline2); border-radius: 10px; padding: 5px; background: transparent; cursor: pointer; color: var(--ink) }
+.st-theme.on { border: 2px solid var(--ink); padding: 4px }
+.st-theme-board { display: flex; gap: 3px; height: 44px; border-radius: 6px; padding: 5px; background: var(--board) }
+.st-theme-board > i { flex: 1; border-radius: 3px; background: var(--strip) }
+.st-theme-board > i:last-child { background: var(--green); max-height: 10px }
+.st-theme-name { display: block; margin-top: 5px; text-align: center; font-size: 11px; font-weight: 500 }
+.st-theme.on .st-theme-name { font-weight: 600 }
+.st-select {
+  min-width: 130px; height: 32px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--hairline2);
+  background: var(--strip); color: var(--ink); font: inherit; font-size: 13px; font-weight: 500;
+}
+.st-path { font-size: 12.5px }
+.st-error { color: var(--red); font-size: 12px; margin: 8px 0 0 }
+.st-note { margin: 0 0 6px }
+.st-scroll { overflow-x: auto }
+.st-tbl { width: 100%; min-width: 560px; border-collapse: separate; border-spacing: 0; font-size: 13px }
+.st-tbl th { font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--ink3); text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--hairline); white-space: nowrap }
+.st-tbl td { padding: 10px 8px; border-bottom: 1px solid var(--hairline); vertical-align: middle; white-space: nowrap }
+.st-tbl tr:last-child td { border-bottom: 0 }
+.st-name { font-weight: 600 }
+.st-folder { display: inline-flex; align-items: center; gap: 8px }
+.st-act { text-align: right }
+.st-act .st-error { margin: 0 8px 0 0 }
+.st-btn {
+  height: 28px; padding: 0 10px; border-radius: 10px; border: 1px solid transparent; background: transparent;
+  color: var(--ink2); font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer;
+}
+.st-btn:hover:not(:disabled) { border-color: var(--hairline2) }
+.st-btn:disabled { opacity: .5; cursor: default }
+.st-btn.danger { color: var(--red); border-color: var(--red) }

@@ -10,6 +10,7 @@ import { useRoute } from './lib/route';
 import { sortRows, type OverviewSort } from './lib/rows';
 import { OverviewView } from './views/Overview/OverviewView';
 import { RunView } from './views/Run/RunView';
+import { SettingsView } from './views/Settings/SettingsView';
 import { TrendsView } from './views/Trends/TrendsView';
 
 type Data = { meta: Meta; rows: RowsResponse };
@@ -24,7 +25,7 @@ function Shell() {
   const [pickedSort, setPickedSort] = useState<OverviewSort | null>(null);
   const sort: OverviewSort = pickedSort ?? board.settings?.overviewSort ?? 'worst';
 
-  // Initial load, Retry and (Task 12) after a Remove all come through here.
+  // Initial load, Retry and a Settings Remove all come through here.
   const load = useCallback(async () => {
     try {
       const [meta, rows] = await Promise.all([getJson<Meta>('/api/meta'), getJson<RowsResponse>('/api/rows'), board.load()]);
@@ -66,10 +67,9 @@ function Shell() {
               range={route.range}
               defaultRange={board.settings?.trendsRange ?? 'last10'}
             />
-          ) : (
-            // Placeholder until Task 12 routes Settings.
-            <section data-view={route.view} data-sort={sort} />
-          )}
+          ) : data && route.view === 'settings' ? (
+            <SettingsView board={board} meta={data.meta} onRegistryChanged={load} />
+          ) : null}
         </div>
       </main>
     </div>

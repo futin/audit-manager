@@ -2,7 +2,7 @@ import type { Meta, RowSummary } from '../../../../shared/types';
 import { tierMode } from '../../../../shared/derive';
 import { formatDay, isStale } from '../../lib/dates';
 import { routeHref } from '../../lib/route';
-import { bareRowText, vsPrior } from '../../lib/rows';
+import { bareRowText, scopedName, vsPrior } from '../../lib/rows';
 
 const GRADE_CLASS: Record<string, string> = { A: 'gG', B: 'gG', C: 'gC', D: 'gD', F: 'gF' };
 const SHORT: Record<string, string> = { architecture: 'arch' };
@@ -20,7 +20,7 @@ function Unreadable({ row }: { row: RowSummary }) {
   );
 }
 
-const display = (row: RowSummary) => (row.scope ? `${row.name} › ${row.scope}` : row.name);
+const display = (row: RowSummary) => scopedName(row);
 
 function open(id: string) {
   window.location.hash = routeHref({ view: 'run', rowId: id });
