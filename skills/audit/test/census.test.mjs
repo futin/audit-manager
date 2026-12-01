@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { isFixturePath, isTestCodeFile, runCensus } from "../census.mjs";
-import { cliEnv, fakeBin, isolatedPathDir, makeTmpRepo, withEnv } from "./helpers.mjs";
+import { cliEnv, fakeBin, fakeGitPathEnv, isolatedPathDir, makeTmpRepo, withEnv } from "./helpers.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CENSUS_PATH = path.join(__dirname, "..", "census.mjs");
@@ -1209,3 +1209,68 @@ test("docs staleAgainst in git compares last-commit dates, not mtimes", () => {
   const doc = runCensus(dir).docs.docs.find((d) => d.path === "docs/x.md");
   assert.deepEqual(doc.staleAgainst, ["lib/d.ts"]);
 });
+
+// The docs pass's `git log -1` calls share one wall-clock budget per run (AUDIT_GIT_BUDGET_MS in tests). Fixture: README → docs/a.md, and docs/a|b|c.md
+// each → ../lib/d.ts, all in one commit (so git dates say "not stale") while mtimes make lib/d.ts newer than every doc (so mtimes say "stale").
+// The docs pass would query 5 distinct paths: README.md, docs/a.md, docs/b.md, docs/c.md, lib/d.ts.
+const BUDGET_LINE = /census: docs git log over its [\d.]+s budget — staleAgainst falls back to mtimes for the rest of this run/g;
+
+function budgetRepo() {
+  const dir = writeRepo({
+    "README.md": "[a](docs/a.md)\n",
+    "docs/a.md": "[d](../lib/d.ts)\n",
+    "docs/b.md": "[d](../lib/d.ts)\n",
+    "docs/c.md": "[d](../lib/d.ts)\n",
+    "lib/d.ts": "export const d = 1;\n",
+  });
+  const old = new Date("2020-01-01T00:00:00Z");
+  for (const rel of ["README.md", "docs/a.md", "docs/b.md", "docs/c.md"]) fs.utimesSync(path.join(dir, ...rel.split("/")), old, old);
+  const now = new Date();
+  fs.utimesSync(path.join(dir, "lib", "d.ts"), now, now);
+  return dir;
+}
+
+/** Runs the census CLI on `dir` with the fake git; returns the result, the wall time and the number of `git log -1` calls the fake saw. */
+function runWithFakeGit(dir, extra) {
+  const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-gitlog-")), "calls");
+  const started = Date.now();
+  const result = runCensusCli(dir, cliEnv({ ...fakeGitPathEnv(), FAKE_GIT_LOG: log, ...extra }));
+  const ms = Date.now() - started;
+  const calls = fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").filter(Boolean).length : 0;
+  return { result, ms, calls, budgetLines: (result.stderr.match(BUDGET_LINE) ?? []).length };
+}
+
+const staleOf = (result, rel) => JSON.parse(result.stdout).docs.docs.find((d) => d.path === rel).staleAgainst;
+
+test("docs git budget: one hung git log trips the breaker and the rest fall back to mtimes", () => {
+  const { result, ms, calls, budgetLines } = runWithFakeGit(budgetRepo(), { FAKE_GIT_SLEEP_MS: "5000", AUDIT_GIT_BUDGET_MS: "500" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(ms < 4000, `census took ${ms} ms`);
+  assert.equal(calls, 1);
+  assert.equal(budgetLines, 1, result.stderr);
+  for (const rel of ["docs/a.md", "docs/b.md", "docs/c.md"]) assert.deepEqual(staleOf(result, rel), ["lib/d.ts"], rel);
+});
+
+test("docs git budget: slow but finishing calls stop once the budget is spent", () => {
+  const { result, calls, budgetLines } = runWithFakeGit(budgetRepo(), { FAKE_GIT_SLEEP_MS: "300", AUDIT_GIT_BUDGET_MS: "700" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(calls >= 1 && calls < 5, `git log -1 calls: ${calls}`);
+  assert.equal(budgetLines, 1, result.stderr);
+});
+
+test("docs git budget: inside the default budget no line is printed and git dates decide", () => {
+  const { result, calls, budgetLines } = runWithFakeGit(budgetRepo(), { FAKE_GIT_SLEEP_MS: "0" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(calls, 5);
+  assert.equal(budgetLines, 0, result.stderr);
+  assert.deepEqual(staleOf(result, "docs/a.md"), []);
+});
+
+for (const bad of ["abc", "0", "-5"]) {
+  test(`docs git budget: AUDIT_GIT_BUDGET_MS=${bad} falls back to the default`, () => {
+    const { result, budgetLines } = runWithFakeGit(budgetRepo(), { FAKE_GIT_SLEEP_MS: "0", AUDIT_GIT_BUDGET_MS: bad });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(budgetLines, 0, result.stderr);
+    assert.deepEqual(staleOf(result, "docs/a.md"), []);
+  });
+}

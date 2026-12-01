@@ -130,6 +130,12 @@ export function fakeBin(dir, tool) {
 export function isolatedPathDir() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-path-"));
   fs.symlinkSync(process.execPath, path.join(dir, "node"));
+  fs.symlinkSync(realGit(), path.join(dir, "git"));
+  return dir;
+}
+
+/** The first executable `git` on the current PATH. */
+function realGit() {
   const git = (process.env.PATH ?? "")
     .split(path.delimiter)
     .filter(Boolean)
@@ -143,8 +149,21 @@ export function isolatedPathDir() {
       }
     });
   if (!git) throw new Error("isolatedPathDir: no git on PATH");
-  fs.symlinkSync(git, path.join(dir, "git"));
-  return dir;
+  return git;
+}
+
+const FAKE_GIT = path.join(__dirname, "fixture-tools", "fake-git.mjs");
+
+/**
+ * Like isolatedPathDir, but `git` is fixture-tools/fake-git.mjs, which logs and delays `git log -1` calls and then runs the real git. Returns the env
+ * to merge into the child's: PATH (the dir) and FAKE_GIT_REAL; the caller adds FAKE_GIT_LOG / FAKE_GIT_SLEEP_MS.
+ * @returns {{ PATH: string, FAKE_GIT_REAL: string }}
+ */
+export function fakeGitPathEnv() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-path-"));
+  fs.symlinkSync(process.execPath, path.join(dir, "node"));
+  fs.symlinkSync(FAKE_GIT, path.join(dir, "git"));
+  return { PATH: dir, FAKE_GIT_REAL: realGit() };
 }
 
 /**
