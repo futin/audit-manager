@@ -387,7 +387,7 @@ Details the table leaves open, fixed here:
 
 - [ ] **Step 1:** `run-json.md`: a `key` row — optional string, present only on findings filed by the census script, stable across runs for the same
   doc (`docs-sync:<doc path>`), not checked by `validateRun` (mark it the way the table marks `fix`). In the same doc
-  the `status` row's `carried-unchanged` clause (line 81) and the *Report placement* paragraph (lines 87–89) gain one clause: a keyed
+  the `status` row's `carried-unchanged` clause and the *Report placement* paragraph (lines 81 and 87–89 on the base) gain one clause: a keyed
   `carried-unchanged` finding is one the census could not re-check this run, and its Status cell is its `verification` text.
 - [ ] **Step 2:** Tests: (a) a `findings.json` object with `key: "docs-sync:docs/a.md"` → the built run's finding has that `key`; (b) one without →
   the built finding has no own `key` property; (c) `validateRun` returns no error for a run whose finding has `key: 42` (ignored, not validated).
@@ -456,8 +456,8 @@ Details the table leaves open, fixed here:
   grading, the two routes, the census's plan-aware docs section. `docs/overview.md`: the audit skill imports one function from the docs-sync skill
   beside it. No stamps are touched.
 - [ ] **Step 5 (PR 2 merged only):** the test `an as-is plan yields the same per-doc findings as standard-1` — N9 built twice, once as is, once with
-  `layout: as-is` and every `kind` removed from plan and stamps; `fileFindings(...).findings` deep-equal. If PR 2 is not merged, skip, and say in the
-  PR body that PR 2 carries it.
+  one further commit that sets `layout: as-is` and removes every `kind` from plan and stamps (so each stamp's baseline stays an ancestor);
+  `fileFindings(...).findings` deep-equal. If PR 2 is not merged, skip, and say in the PR body that PR 2 carries it.
 - [ ] **Step 6:** `pnpm test`. Expected: PASS.
 - [ ] **Step 7: Naive read.** Dispatch one fresh subagent with only the paths of `skills/audit/SKILL.md` and `skills/audit/references/dimensions.md`
   and these questions; it must answer all four from the text alone:
@@ -474,16 +474,18 @@ Details the table leaves open, fixed here:
 - [ ] **Step 1:** `pnpm test` on the final commit; record the totals.
 - [ ] **Step 2: One live `/audit deep docs` on this repo**, following the branch's own `skills/audit/SKILL.md` with `CLAUDE_SKILL_DIR` set to the
   worktree's `skills/audit` (the installed plugin is the old skill) and `AM_HOME` set to a fresh temp directory, so the user's registry is not written.
-  Run `node skills/docs-sync/tools/provenance.mjs --repo .` first and count `k`: the planned docs it reports in any state but `current`, plus the
-  `current` ones with a dead link. On a base at or after `9a3d6e0` all eight are stamped, so `k` is what this branch's own edits made stale; with
-  `k` 0 the run still proves the scope and the *Not covered* line, and Task 4 case 18 and Task 6 case 18 cover the findings.
+  Run `node skills/docs-sync/tools/provenance.mjs --repo .` first and count `k`: the planned docs it reports in any state but `current` or names in a
+  `planned-untracked:` line, plus the `current` ones with a dead link. At `9a3d6e0` all eight are stamped, so `k` is what later commits made stale:
+  PR 1 (it edits `package.json`, a source of `CLAUDE.md`, and stamps nothing) and this branch. With `k` 0 the run still proves the scope and the
+  *Not covered* line, and Task 4 case 18 and Task 6 case 18 cover the findings.
   Expected, all of: `k` findings with verification `census-verified`, each with a `docs-sync:` key, one per such doc; the Coverage row for docs
   shows 8 files in scope; no finding outside *Resolved since last audit* cites a path under `docs/superpowers/` or `docs/PLAN.md`; *Not covered* holds
   `docs scope follows docs/.docs-sync.yml: 8 planned, <m> out-of-scope entries`; the docs score is what `round(1000 / (10 + k / (loc.docs / 10000)))`
   gives for the run's own `loc.docs`, less any auditor finding.
 - [ ] **Step 3:** Do **not** commit the run's output. Paste the report's report-card row for docs, its docs findings and its *Not covered* list into the
-  PR's `## Verification`; then restore `audits/` to the branch's state (`git checkout -- audits/` and remove only the files this run created).
-  Recording a fifth audit is the user's call after the merge.
+  PR's `## Verification`, beside the *before*: the docs row of the newest report already committed under `audits/` on the base (today
+  `audits/2026-12-01-audit-4.md`). Those two rows are the before and after `## What's new` quotes. Then restore `audits/` to the
+  branch's state (`git checkout -- audits/` and remove only the files this run created). Recording a fifth audit is the user's call after the merge.
 - [ ] **Step 4:** PR body from the template; `## What's new` as the Global Constraints say.
 
 ---

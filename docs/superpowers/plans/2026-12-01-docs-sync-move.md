@@ -25,7 +25,7 @@ and you may contest a case by saying why. Sizes are soft: do not compress a rule
 - Authored prose wraps at 160 columns; commit bodies at 72. Do not reflow text you did not otherwise change.
 - The source is `~/.claude/skills/docs-sync/` (`~/.claude/skills` itself is a symlink into `~/claude-global/skills`). **Read it, never write it.**
   Deleting the old copy is a rollout step the user does (below), not part of this plan.
-- **The spec must be approved before Task 2 step 2.** That step edits `docs/.docs-sync.yml`, whose header allows edits only under the user's sign-off;
+- **The spec must be approved before Task 2 step 2.** That step edits `docs/.docs-sync.yml`, whose header asks for edits through bootstrap only, after sign-off;
   the spec's approval is that sign-off. If the spec's status line (`:3`) still reads `draft`, stop and ask the user before the edit.
 - Do not stamp any doc (`--stamp`) in this PR: docs-sync's rule is that a doc is stamped only after it was read against its sources.
 - PR title is a Conventional Commit, `feat(docs-sync): ship the skill from the plugin`; the body is built from `.github/pull_request_template.md` and
@@ -74,7 +74,7 @@ and you may contest a case by saying why. Sizes are soft: do not compress a rule
   | `references/authoring.md` | 90 | same command form | same replacement |
   | `references/bootstrap.md` | 9 | `` `~/.claude/skills/docs-sync/tools/provenance.mjs` `` | `` `$CLAUDE_SKILL_DIR/tools/provenance.mjs` `` |
   | `tools/provenance.mjs` | 5, 6 (usage comments) | `node ~/.claude/skills/docs-sync/tools/provenance.mjs` | `node "$CLAUDE_SKILL_DIR/tools/provenance.mjs"` |
-  | `tools/provenance.test.mjs` | 413–414 (a comment; its first sentence runs over both lines) | "SKILL.md tells everyone to run the script as ~/.claude/skills/docs-sync/tools/provenance.mjs, and ~/.claude/skills is a symlink into the repo that holds it." | line 413: "SKILL.md runs the script from the skill's own directory, which may be reached through a symlink (e.g. `~/.claude/skills`)."; line 414 loses its leading "holds it. " and is otherwise untouched — no rewrap |
+  | `tools/provenance.test.mjs` | 413–414 (a comment; its first sentence runs over both lines) | "SKILL.md tells everyone to run the script as ~/.claude/skills/docs-sync/tools/provenance.mjs, and ~/.claude/skills is a symlink into the repo that holds it." | line 413: "SKILL.md has the script run from the skill's own directory, which may be reached through a symlink (e.g. `~/.claude/skills`)."; line 414 loses its leading "holds it. " and is otherwise untouched — no rewrap |
 
   Add one sentence to `SKILL.md`, directly before its first reworded command: `$CLAUDE_SKILL_DIR` is this skill's base directory, handed to you when the
   skill loads — the wording `skills/audit/SKILL.md:116` uses for the same variable.
@@ -110,7 +110,7 @@ and you may contest a case by saying why. Sizes are soft: do not compress a rule
   `skills/docs-sync/SKILL.md` — reason `the skill's own instructions, not a reference doc`; `skills/docs-sync/references/` — reason
   `the skill's reference prose, read by the skill at run time`. Nothing else in the file changes.
 
-- [ ] **Step 3: Re-run the checker.** Expected: `docs-sync — 8 doc(s) tracked, plan: docs/.docs-sync.yml (standard-1)`, the same eight rows, no
+- [ ] **Step 3: Re-run the checker.** Expected: `docs-sync — 8 doc(s) tracked, plan: docs/.docs-sync.yml (standard-1)`, the eight doc rows Step 1 printed, no
   `layout:` block, no dead-link block, exit 0. On a base at or after `9a3d6e0` the docs are stamped: a row reads `current`, or `stale` when this
   branch changed one of its sources. Neither is a failure, and nothing is stamped in this PR.
 
