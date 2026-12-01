@@ -129,4 +129,15 @@ describe('regrade', () => {
     regrade(run, skill);
     expect(run).toEqual(copy);
   });
+
+  it.each([
+    ['a negative count', { C: 0, I: -1, M: 0 }],
+    ['a non-integer count', { C: 1.5, I: 0, M: 0 }]
+  ])('leaves a dimension with %s unscored, without throwing', (_label, counts) => {
+    const run = runWith({ bugs: counts });
+    let out: ReturnType<typeof regrade> | undefined;
+    expect(() => (out = regrade(run, skill))).not.toThrow();
+    expect(out?.run.dimensions.bugs.score).toBeNull();
+    expect(out?.run.dimensions.bugs.grade).toBeNull();
+  });
 });

@@ -2,6 +2,8 @@ import type { DimensionResult, Grade, Run } from '../../../shared/types';
 import type { Skill } from '../skill/skill';
 
 const isNum = (v: unknown): v is number => typeof v === 'number';
+/** A recorded count: a whole number, zero or more. Anything else counts as not recorded. */
+const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0;
 const hasKey = (o: object | undefined, k: string): boolean => o !== undefined && Object.prototype.hasOwnProperty.call(o, k);
 
 /**
@@ -31,7 +33,7 @@ export function regrade(run: Run, skill: Pick<Skill, 'grade' | 'DIMENSIONS'>): {
   for (const dim of skill.DIMENSIONS) {
     if (!run.dims.run.includes(dim)) continue;
     const d = run.dimensions[dim];
-    if (!d || !isNum(d.C) || !isNum(d.I) || !isNum(d.M)) {
+    if (!d || !isCount(d.C) || !isCount(d.I) || !isCount(d.M)) {
       const { note: _note, ...rest } = d ?? ({} as DimensionResult);
       dimensions[dim] = { ...rest, grade: null, score: null } as DimensionResult;
       continue;
