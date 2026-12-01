@@ -1,9 +1,9 @@
 import type { Meta, Run } from '../../../../shared/types';
+import { gradeClass } from '../../lib/grades';
 
-const GRADE_CLASS: Record<string, string> = { A: 'gG', B: 'gG', C: 'gC', D: 'gD', F: 'gF' };
 
 export function Grade({ grade, big }: { grade: string | null | undefined; big?: boolean }) {
-  return <span className={`gr${big ? ' big' : ''} ${(grade && GRADE_CLASS[grade]) || 'gN'}`}>{grade ?? '–'}</span>;
+  return <span className={`gr${big ? ' big' : ''} ${gradeClass(grade)}`}>{grade ?? '–'}</span>;
 }
 
 const MODE_LABEL = { delta: 'incremental', full: 'full' } as const;

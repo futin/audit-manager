@@ -1,7 +1,7 @@
 import type { TrendColumn } from '../../../../shared/types';
+import { gradeClass } from '../../lib/grades';
 import { formatDay } from '../../lib/dates';
 
-const GRADE_CLASS: Record<string, string> = { A: 'gG', B: 'gG', C: 'gC', D: 'gD', F: 'gF' };
 
 /** Overall then each dimension, one column per run, oldest left; a carried grade is outlined, no grade is a dash. */
 export function GradeMatrix({ columns, dimensions, today }: { columns: TrendColumn[]; dimensions: string[]; today: string }) {
@@ -39,7 +39,7 @@ export function GradeMatrix({ columns, dimensions, today }: { columns: TrendColu
                       {c.grade ?? '–'}
                     </span>
                   ) : (
-                    <span className={`gr ${(c.grade && GRADE_CLASS[c.grade]) || 'gN'}`}>{c.grade ?? '–'}</span>
+                    <span className={`gr ${gradeClass(c.grade)}`}>{c.grade ?? '–'}</span>
                   )}
                 </div>
               ))}

@@ -1,14 +1,14 @@
 import type { Meta, RowSummary } from '../../../../shared/types';
+import { gradeClass } from '../../lib/grades';
 import { tierMode } from '../../../../shared/derive';
 import { formatDay, isStale } from '../../lib/dates';
 import { routeHref } from '../../lib/route';
 import { bareRowText, vsPrior } from '../../lib/rows';
 
-const GRADE_CLASS: Record<string, string> = { A: 'gG', B: 'gG', C: 'gC', D: 'gD', F: 'gF' };
 const SHORT: Record<string, string> = { architecture: 'arch' };
 
 function Grade({ grade, big }: { grade: string | null | undefined; big?: boolean }) {
-  return <span className={`gr${big ? ' big' : ''} ${(grade && GRADE_CLASS[grade]) || 'gN'}`}>{grade ?? '–'}</span>;
+  return <span className={`gr${big ? ' big' : ''} ${gradeClass(grade)}`}>{grade ?? '–'}</span>;
 }
 
 function Unreadable({ row }: { row: RowSummary }) {
