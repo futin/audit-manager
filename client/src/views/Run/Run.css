@@ -64,3 +64,15 @@
 .rv-nc > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink2) }
 .rv-notcovered { margin: 10px 0 0; padding-left: 18px; line-height: 1.6; color: var(--ink2) }
 .rv-notcovered code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px }
+
+/* The Findings pane is exactly as tall as the well's visible area (the window less the shell's 12 px frame and the well's padding), and its list and detail
+   scroll inside it. Scroll the well past the header and report cards and the pane fills the screen; the page never grows with the number of findings.
+   Only once the list and the detail sit side by side — a narrower split wraps them into one column, where an inner scroll would nest a second scrollbar.
+   Rows are `flex: none` so a long list scrolls instead of squashing them into each other. */
+@media (min-width: 1120px) {
+  .rv-findings { height: calc(100vh / var(--font-scale, 1) - 24px - 2 * var(--body-pad)); min-height: 320px; display: flex; flex-direction: column }
+  .rv-findings > .rv-split { flex: 1; min-height: 0; flex-wrap: nowrap; align-items: stretch }
+  .rv-findings .rv-list { overflow-y: auto; min-height: 0 }
+  .rv-findings .rv-frow { flex: none }
+  .rv-findings .rv-detail { align-self: flex-start; max-height: 100%; overflow-y: auto }
+}

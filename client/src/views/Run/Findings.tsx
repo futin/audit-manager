@@ -40,7 +40,7 @@ export function Findings({ run, findingId, today }: { run: Run; findingId?: stri
   };
 
   return (
-    <section className="pane" aria-label="Findings">
+    <section className="pane rv-findings" aria-label="Findings">
       <div className="rv-sect-head">
         <h2 className="rv-sect-title">Findings</h2>
         <span className="rv-sp" />
