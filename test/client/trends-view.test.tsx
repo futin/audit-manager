@@ -302,4 +302,26 @@ describe('TrendsView states', () => {
     expect(screen.getByRole('button', { name: /Last 10 runs/ })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Grades across runs' })).not.toBeInTheDocument();
   });
+  it('says No such repo. for a row id the board does not list', () => {
+    const f = mockApi(response());
+    render(<TrendsView rows={[okRow()]} meta={meta} rowId="gone" defaultRange="last10" today={TODAY} />);
+    expect(screen.getByText('No such repo.')).toBeInTheDocument();
+    expect(f).not.toHaveBeenCalled();
+  });
+});
+
+describe('TrendsView load failures', () => {
+  it("shows the server's message when the trends read answers 400", async () => {
+    (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string) =>
+      url.startsWith(`/api/rows/${ID}/trends?`) ? json({ message: 'Bad range.' }, 400) : json([])
+    );
+    renderTrends(okRow());
+    expect(await screen.findByRole('alert')).toHaveTextContent('Bad range.');
+    expect(screen.queryByRole('region', { name: 'Grades across runs' })).not.toBeInTheDocument();
+  });
+  it('says the API is not reachable when the fetch rejects', async () => {
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(() => Promise.reject(new TypeError('Failed to fetch')));
+    renderTrends(okRow());
+    expect(await screen.findByRole('alert')).toHaveTextContent('The board API is not reachable.');
+  });
 });
