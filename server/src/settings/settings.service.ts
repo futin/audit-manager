@@ -2,15 +2,12 @@ import { readFileSync, renameSync, rmSync, writeFileSync, mkdirSync } from 'node
 import { join } from 'node:path';
 import { BadRequestException, Injectable, InternalServerErrorException } from '@nestjs/common';
 
+import { BOARD_SETTING_VALUES, DEFAULT_BOARD_SETTINGS } from '../../../shared/settings';
 import type { BoardSettings } from '../../../shared/types';
 import { amHome } from '../paths';
 
-const DEFAULTS: BoardSettings = { staleDays: 14, overviewSort: 'worst', trendsRange: 'last5' };
-const ALLOWED: { [K in keyof BoardSettings]: readonly BoardSettings[K][] } = {
-  staleDays: [7, 14, 30, 60],
-  overviewSort: ['worst', 'newest', 'name'],
-  trendsRange: ['last5', 'last10', 'last30d', 'all']
-};
+const DEFAULTS: BoardSettings = DEFAULT_BOARD_SETTINGS;
+const ALLOWED: { [K in keyof BoardSettings]: readonly BoardSettings[K][] } = BOARD_SETTING_VALUES;
 const KEYS = Object.keys(ALLOWED) as (keyof BoardSettings)[];
 
 @Injectable()

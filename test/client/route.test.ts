@@ -1,4 +1,5 @@
 import { parseRoute, routeHref, type Route } from '../../client/src/lib/route';
+import { BOARD_SETTING_VALUES } from '../../shared/settings';
 
 describe('route', () => {
   const cases: [string, Route][] = [
@@ -49,5 +50,9 @@ describe('route', () => {
     expect(parseRoute('#/r/a/trends?from=2026-12-01&to=2026-11-01')).toEqual({ view: 'trends', rowId: 'a' });
     expect(parseRoute('#/r/a/trends?from=2026-11-12&to=2026-11-29')).toEqual({ view: 'trends', rowId: 'a', range: { from: '2026-11-12', to: '2026-11-29' } });
     expect(parseRoute('#/r/a/trends?from=2026-11-12&to=2026-11-12')).toEqual({ view: 'trends', rowId: 'a', range: { from: '2026-11-12', to: '2026-11-12' } });
+  });
+
+  it.each([...BOARD_SETTING_VALUES.trendsRange])('round-trips every shared trendsRange value: %s', (preset) => {
+    expect(parseRoute(`#/r/a/trends?range=${preset}`)).toEqual({ view: 'trends', rowId: 'a', range: { preset } });
   });
 });

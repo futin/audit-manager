@@ -5,11 +5,12 @@ import { tabRows } from '../../client/src/lib/findings';
 import { useRoute } from '../../client/src/lib/route';
 import { RunView } from '../../client/src/views/Run/RunView';
 import { modeOf } from '../../shared/derive';
+import { BANDS } from '../bands';
 import type { Finding, Meta, RowSummary, Run, RunDetail, RunListItem } from '../../shared/types';
 import { baseRun, strippedRun } from '../fixtures';
 
 const DIMS = ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security'];
-const meta: Meta = { projectsRoot: '/p', registryCount: 3, dimensions: DIMS };
+const meta: Meta = { projectsRoot: '/p', registryCount: 3, dimensions: DIMS, bands: BANDS };
 const TODAY = '2026-11-30';
 const ID = 'cad';
 
@@ -42,10 +43,10 @@ const json = (body: unknown, status = 200) =>
   Promise.resolve({ ok: status < 400, status, headers: { get: () => 'application/json' }, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 
 /** `detail` answers any `/runs/<id>` request; `byRun` overrides per run id. */
-function mockApi(o: { detail?: RunDetail; runs?: RunListItem[]; runStatus?: number; runMessage?: string }) {
+function mockApi(o: { detail?: RunDetail; runs?: RunListItem[]; runStatus?: number; runMessage?: string; runCode?: string }) {
   const fetchMock = jest.fn((url: string) => {
     if (url === `/api/rows/${ID}/runs`) return json(o.runs ?? runsList(['r1', '2026-11-30']));
-    if (url.startsWith(`/api/rows/${ID}/runs/`)) return o.runStatus ? json({ message: o.runMessage ?? 'No such run.' }, o.runStatus) : json(o.detail);
+    if (url.startsWith(`/api/rows/${ID}/runs/`)) return o.runStatus ? json({ message: o.runMessage ?? 'No such run.', ...(o.runCode ? { code: o.runCode } : {}) }, o.runStatus) : json(o.detail);
     return json({ message: 'nope' }, 404);
   });
   (global as unknown as { fetch: unknown }).fetch = fetchMock;
@@ -523,10 +524,24 @@ describe('RunView run picker', () => {
 
 describe('RunView states', () => {
   it('says No such run. with a link to the latest', async () => {
-    mockApi({ runStatus: 404, runMessage: 'No such run.' });
+    mockApi({ runStatus: 404, runMessage: 'No such run.', runCode: 'no-such-run' });
     renderRun(okRow('r1'), { runId: 'bogus' });
     expect(await screen.findByText('No such run.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Latest run' })).toHaveAttribute('href', '#/r/cad');
+  });
+
+  it('links to the latest run by the no-such-run code, whatever the message says', async () => {
+    mockApi({ runStatus: 404, runMessage: 'Run gone.', runCode: 'no-such-run' });
+    renderRun(okRow('r1'), { runId: 'bogus' });
+    expect(await screen.findByText('Run gone.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Latest run' })).toHaveAttribute('href', '#/r/cad');
+  });
+
+  it('shows no latest-run link for a 404 with another code, even when the message reads No such run.', async () => {
+    mockApi({ runStatus: 404, runMessage: 'No such run.', runCode: 'no-such-repo' });
+    renderRun(okRow('r1'), { runId: 'bogus' });
+    expect(await screen.findByText('No such run.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Latest run' })).not.toBeInTheDocument();
   });
 
   it('shows the registered text for a row without a run record', async () => {

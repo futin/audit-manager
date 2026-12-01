@@ -3,9 +3,10 @@ import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from '../../client/src/App';
 import type { ReleasesResponse } from 'ui-kit';
+import { BANDS } from '../bands';
 import type { BoardSettings, Meta, RowSummary, RowsResponse } from '../../shared/types';
 
-const meta: Meta = { projectsRoot: '/p', registryCount: 3, dimensions: ['architecture'] };
+const meta: Meta = { projectsRoot: '/p', registryCount: 3, dimensions: ['architecture'], bands: BANDS };
 const settings: BoardSettings = { staleDays: 14, overviewSort: 'worst', trendsRange: 'last5' };
 
 function row(id: string, name: string, c: number, grade = 'B', score: number | null = null): RowSummary {

@@ -6,9 +6,10 @@ import { DisplaySettingsProvider } from '../../client/src/hooks/useDisplaySettin
 import { useBoardSettings } from '../../client/src/hooks/useBoardSettings';
 import { STORAGE_KEY } from '../../client/src/lib/displaySettings';
 import { SettingsView } from '../../client/src/views/Settings/SettingsView';
+import { BANDS } from '../bands';
 import type { BoardSettings, Meta, RegistryView } from '../../shared/types';
 
-const meta: Meta = { projectsRoot: '~/Documents/custom-projects', registryCount: 2, dimensions: [] };
+const meta: Meta = { projectsRoot: '~/Documents/custom-projects', registryCount: 2, dimensions: [], bands: BANDS };
 const entry = (id: string, name: string, scope: string, folderFound = true) => ({
   id, name, scope, path: `/p/${name}`, registeredAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-02T00:00:00Z', folderFound
 });
@@ -91,7 +92,9 @@ describe('Settings › Board', () => {
   it('sends overview sort and trends range as single-field patches', async () => {
     const fetchMock = mockApi();
     renderSettings();
-    fireEvent.click(await screen.findByRole('button', { name: 'Name' }));
+    const sorts = within(await screen.findByRole('group', { name: 'Overview sort' })).getAllByRole('button');
+    expect(sorts.map((b) => b.textContent)).toEqual(['Worst first', 'Newest run', 'Name']);
+    fireEvent.click(screen.getByRole('button', { name: 'Name' }));
     await waitFor(() => expect(calls(fetchMock, 'PUT')).toHaveLength(1));
     expect(calls(fetchMock, 'PUT')[0][1].body).toBe('{"overviewSort":"name"}');
     const range = screen.getByRole('combobox', { name: 'Trends range' });

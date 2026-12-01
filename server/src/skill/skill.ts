@@ -36,6 +36,8 @@ export type RegisterModule = {
 export type GradeModule = {
   gradeDimension(c: { C: number; I: number; M: number; loc?: number }): { score: number; grade: string; note?: string };
   overallOf(entries: [string, number][]): { overallScore: number | null; overall: string | null; heldBy?: string };
+  /** Letter bands, best first: `[letter, lowest score in the band]`; served on `GET /api/meta` as `bands`. */
+  BANDS: readonly (readonly [string, number])[];
 };
 
 export type Skill = {
@@ -62,7 +64,7 @@ export function loadSkill(): Promise<Skill> {
       validateRun: runjson.validateRun as Skill['validateRun'],
       DIMENSIONS: census.DIMENSIONS as readonly string[],
       register: register as unknown as RegisterModule,
-      grade: { gradeDimension: grade.gradeDimension, overallOf: grade.overallOf } as GradeModule
+      grade: { gradeDimension: grade.gradeDimension, overallOf: grade.overallOf, BANDS: grade.BANDS } as GradeModule
     };
   })();
   return memo;

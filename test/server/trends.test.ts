@@ -1,4 +1,5 @@
 import { buildTrends } from '../../server/src/rows/trends';
+import { OPEN_STATUSES, openCounts } from '../../shared/derive';
 import type { Finding, Run, RunRecord } from '../../shared/types';
 import { baseRun, runAt } from '../fixtures';
 
@@ -93,6 +94,15 @@ describe('buildTrends', () => {
     // `carried-not-run` is still open: its dimension did not run, so nothing resolved it.
     expect(t.aging.map((a) => a.id)).toEqual(['b', 'c', 'f', 'a']);
     expect(t.aging[0]).toMatchObject({ runId: run.runId, firstSeen: '2026-11-20', claim: 'b', status: 'still-open' });
+  });
+
+  it('aging holds exactly the OPEN_STATUSES findings, agreeing with openCounts', () => {
+    const run = runAt('20261130T090000-aaaaaaa');
+    const statuses: Finding['status'][] = ['new', 'still-open', 'carried-unchanged', 'carried-not-run', 'resolved', 'refuted'];
+    run.findings = statuses.map((s) => finding(s, s, 'Minor', '2026-11-27'));
+    const t = buildTrends([rec(run)], { last: 'all' }, DIMS, 0, 0);
+    expect(new Set(t.aging.map((a) => a.status))).toEqual(new Set(statuses.filter((s) => OPEN_STATUSES.has(s))));
+    expect(t.aging).toHaveLength(openCounts(run.findings).M);
   });
 
   it('aging caps at 10 from 12 open findings', () => {
