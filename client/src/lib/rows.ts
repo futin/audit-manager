@@ -1,6 +1,9 @@
-import type { RowSummary } from '../../../shared/types';
+import type { BoardSettings, RowSummary } from '../../../shared/types';
 
-export type OverviewSort = 'worst' | 'newest' | 'name';
+export type OverviewSort = BoardSettings['overviewSort'];
+
+/** The sort control's label for each sort; a `Record` so a new sort value fails to compile until it has one. Listed in `BOARD_SETTING_VALUES` order. */
+export const SORT_LABELS: Record<OverviewSort, string> = { worst: 'Worst first', newest: 'Newest run', name: 'Name' };
 
 const byName = (a: RowSummary, b: RowSummary) => a.name.localeCompare(b.name);
 

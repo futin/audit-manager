@@ -1,9 +1,8 @@
-import { openCounts } from '../../../shared/derive';
+import { OPEN_STATUSES, openCounts } from '../../../shared/derive';
 import type { AgingItem, Finding, RunRecord, TrendColumn, TrendsResponse } from '../../../shared/types';
 
 export type TrendRange = { last: number | 'all' } | { from: string; to: string };
 
-const OPEN = new Set(['new', 'still-open', 'carried-unchanged', 'carried-not-run']);
 const SEVERITY_RANK: Record<string, number> = { Critical: 0, Important: 1, Minor: 2 };
 
 /** Pure: no clock and no I/O. `runs` are valid records in runId order; `mdOnly` and `unreadable` are passed through for the page's footnote. */
@@ -50,7 +49,7 @@ export function buildTrends(runs: RunRecord[], range: TrendRange, dims: readonly
     const findings = newestRec.run.findings;
     aging = findings
       .map((f, order) => ({ f, order, firstSeen: f.firstSeen ?? newestRec.runDay }))
-      .filter(({ f }) => OPEN.has(f.status))
+      .filter(({ f }) => OPEN_STATUSES.has(f.status))
       .sort((a, b) => cmp(a.firstSeen, b.firstSeen) || SEVERITY_RANK[a.f.severity] - SEVERITY_RANK[b.f.severity] || a.order - b.order)
       .slice(0, 10)
       .map(({ f, firstSeen }) => agingItem(f, newestRec.run.runId, firstSeen));

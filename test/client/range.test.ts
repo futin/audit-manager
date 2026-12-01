@@ -1,4 +1,5 @@
 import { RANGE_PRESETS, rangeQuery } from '../../client/src/lib/range';
+import { BOARD_SETTING_VALUES } from '../../shared/settings';
 
 describe('rangeQuery', () => {
   it('maps the run-count presets to last=', () => {
@@ -14,5 +15,8 @@ describe('rangeQuery', () => {
   });
   it('lists the four presets in order', () => {
     expect(RANGE_PRESETS.map((p) => p.label)).toEqual(['Last 5 runs', 'Last 10 runs', 'Last 30 days', 'All runs']);
+  });
+  it('builds the presets from the shared trendsRange values, in order', () => {
+    expect(RANGE_PRESETS.map((p) => p.id)).toEqual([...BOARD_SETTING_VALUES.trendsRange]);
   });
 });

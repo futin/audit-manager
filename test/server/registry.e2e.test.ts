@@ -98,7 +98,7 @@ describe('registry API', () => {
   it('DELETE of an unknown id is 404', async () => {
     writeRegistry(home, [entry('/x/a')]);
     const res = await request(app.getHttpServer()).delete('/api/registry/nope').expect(404);
-    expect(res.body.message).toBe('No such repo.');
+    expect(res.body).toEqual({ message: 'No such repo.', code: 'no-such-repo' });
   });
 
   it('DELETE on an unreadable registry is 409 and leaves the file untouched', async () => {

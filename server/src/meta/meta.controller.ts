@@ -14,6 +14,11 @@ export class MetaController {
 
   @Get()
   get(): Meta {
-    return { projectsRoot: projectsRoot(), registryCount: this.registry.read().entries.length, dimensions: [...this.skill.DIMENSIONS] };
+    return {
+      projectsRoot: projectsRoot(),
+      registryCount: this.registry.read().entries.length,
+      dimensions: [...this.skill.DIMENSIONS],
+      bands: this.skill.grade.BANDS.map(([letter, min]) => ({ letter, min }))
+    };
   }
 }

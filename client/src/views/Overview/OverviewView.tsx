@@ -1,19 +1,11 @@
+import { BOARD_SETTING_VALUES } from '../../../../shared/settings';
 import type { Meta, RowSummary } from '../../../../shared/types';
 import { formatDay, todayLocal } from '../../lib/dates';
-import { sortRows, type OverviewSort } from '../../lib/rows';
-import { gradeClass } from '../../lib/grades';
+import { SORT_LABELS, sortRows, type OverviewSort } from '../../lib/rows';
+import { bandLegend, gradeClass } from '../../lib/grades';
 import { GradeGrid } from './GradeGrid';
 import { Kpis } from './Kpis';
 import './Overview.css';
-
-const SORTS: { value: OverviewSort; label: string }[] = [
-  { value: 'worst', label: 'Worst first' },
-  { value: 'newest', label: 'Newest run' },
-  { value: 'name', label: 'Name' }
-];
-
-/** The legend's chips: the letter that stands for each score band, and the band's edge. */
-const BANDS: [string, string][] = [['B', 'A 90+ · B 75+'], ['C', '60+'], ['D', '45+'], ['E', '30+'], ['F', 'below 30']];
 
 export type OverviewProps = {
   rows: RowSummary[];
@@ -41,9 +33,9 @@ export function OverviewView({ rows, meta, staleDays, sort, onSort, today = toda
           <div className="sm muted">{subtitle}</div>
         </div>
         <div className="seg" role="group" aria-label="Sort">
-          {SORTS.map((s) => (
-            <button key={s.value} type="button" className={sort === s.value ? 'on' : undefined} aria-pressed={sort === s.value} onClick={() => onSort(s.value)}>
-              {s.label}
+          {BOARD_SETTING_VALUES.overviewSort.map((s) => (
+            <button key={s} type="button" className={sort === s ? 'on' : undefined} aria-pressed={sort === s} onClick={() => onSort(s)}>
+              {SORT_LABELS[s]}
             </button>
           ))}
         </div>
@@ -62,7 +54,8 @@ export function OverviewView({ rows, meta, staleDays, sort, onSort, today = toda
             <GradeGrid rows={sorted} meta={meta} staleDays={staleDays} today={today} />
           </section>
           <div className="legend">
-            {BANDS.map(([letter, label]) => (
+            {/* The legend's chips: the letter that stands for each score band, and the band's edge, from the served bands. */}
+            {bandLegend(meta.bands).map(({ letter, label }) => (
               <span className="lg" key={letter}>
                 <span className={`gr sm ${gradeClass(letter)}`}>{letter}</span>
                 {label}

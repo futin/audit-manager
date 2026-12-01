@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 
+import { BOARD_SETTING_VALUES, DEFAULT_BOARD_SETTINGS } from '../../shared/settings';
 import { bootApp, makeHome } from '../fixtures';
 
 const asRoot = process.getuid?.() === 0;
@@ -23,6 +24,23 @@ describe('settings API', () => {
 
   it('missing file gives defaults', async () => {
     expect((await request(app.getHttpServer()).get('/api/settings').expect(200)).body).toEqual(DEFAULTS);
+  });
+
+  it('the shared defaults are the served defaults', async () => {
+    expect((await request(app.getHttpServer()).get('/api/settings').expect(200)).body).toEqual(DEFAULT_BOARD_SETTINGS);
+  });
+
+  const everyValue = (Object.keys(BOARD_SETTING_VALUES) as (keyof typeof BOARD_SETTING_VALUES)[]).flatMap((key) =>
+    BOARD_SETTING_VALUES[key].map((value) => [key, value] as [string, string | number])
+  );
+  it.each(everyValue)('PUT accepts %s = %p and GET returns it', async (key, value) => {
+    await request(app.getHttpServer()).put('/api/settings').send({ [key]: value }).expect(200);
+    expect((await request(app.getHttpServer()).get('/api/settings').expect(200)).body[key]).toBe(value);
+  });
+
+  it('PUT still rejects a stale-days value between the allowed ones', async () => {
+    const res = await request(app.getHttpServer()).put('/api/settings').send({ staleDays: 21 }).expect(400);
+    expect(res.body.message).toBe('Unknown value for staleDays: 21');
   });
 
   it('an invalid file gives defaults', async () => {

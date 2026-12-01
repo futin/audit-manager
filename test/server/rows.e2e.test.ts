@@ -112,7 +112,7 @@ describe('rows API', () => {
     expect(rows[1]).toMatchObject({ state: 'no-run-record', latest: null, mdOnly: 1 });
     expect(rows[2]).toMatchObject({ state: 'ok', unreadable: [{ file: '2026-11-20-audit.json', cause: 'invalid JSON' }] });
     expect((await get(`/api/rows/${rowId(gone)}/runs`).expect(200)).body).toEqual([]);
-    await get(`/api/rows/${rowId(gone)}/runs/x`).expect(404, { message: 'No such run.' });
+    await get(`/api/rows/${rowId(gone)}/runs/x`).expect(404, { message: 'No such run.', code: 'no-such-run' });
     const t = (await get(`/api/rows/${rowId(mdOnly)}/trends?last=all`).expect(200)).body;
     expect(t).toMatchObject({ columns: [], mdOnly: 1, total: 0 });
     const tb = (await get(`/api/rows/${rowId(bad)}/trends?last=all`).expect(200)).body;
@@ -156,7 +156,7 @@ describe('rows API', () => {
       expect(res.headers['content-type']).toBe('text/plain; charset=utf-8');
       expect(res.text).toBe('# the report\n');
       rmSync(join(p, 'audits', '2026-11-29-audit.md'));
-      await get(`/api/rows/${id}/runs/${baseRun().runId}/report`).expect(404, { message: "This run's markdown report is missing." });
+      await get(`/api/rows/${id}/runs/${baseRun().runId}/report`).expect(404, { message: "This run's markdown report is missing.", code: 'report-missing' });
     });
 
     it('report does not follow a symlinked md', async () => {
@@ -164,7 +164,7 @@ describe('rows API', () => {
       writeFileSync(outside, 'OUTSIDE');
       rmSync(join(p, 'audits', '2026-11-29-audit.md'));
       symlinkSync(outside, join(p, 'audits', '2026-11-29-audit.md'));
-      await get(`/api/rows/${id}/runs/${baseRun().runId}/report`).expect(404, { message: "This run's markdown report is missing." });
+      await get(`/api/rows/${id}/runs/${baseRun().runId}/report`).expect(404, { message: "This run's markdown report is missing.", code: 'report-missing' });
     });
 
     it('report ignores reportPath', async () => {
@@ -179,13 +179,13 @@ describe('rows API', () => {
     });
 
     it('bad params never read outside', async () => {
-      await get('/api/rows/..%2F..%2Fetc/runs').expect(404, { message: 'No such repo.' });
+      await get('/api/rows/..%2F..%2Fetc/runs').expect(404, { message: 'No such repo.', code: 'no-such-repo' });
       await get('/api/rows/..%2F..%2Fetc/trends?last=all').expect(404);
-      await get(`/api/rows/${id}/runs/..%2F..%2Fx`).expect(404, { message: 'No such run.' });
-      await get(`/api/rows/${id}/runs/..%2F..%2Fx/report`).expect(404, { message: 'No such run.' });
+      await get(`/api/rows/${id}/runs/..%2F..%2Fx`).expect(404, { message: 'No such run.', code: 'no-such-run' });
+      await get(`/api/rows/${id}/runs/..%2F..%2Fx/report`).expect(404, { message: 'No such run.', code: 'no-such-run' });
       const other = makeRepo(root, 'c', [{ file: '2026-11-25-audit.json', run: runAt('20261125T090000-ccccccc') }]);
       writeRegistry(home, [entry(p), entry(other)]);
-      await get(`/api/rows/${id}/runs/20261125T090000-ccccccc/report`).expect(404, { message: 'No such run.' });
+      await get(`/api/rows/${id}/runs/20261125T090000-ccccccc/report`).expect(404, { message: 'No such run.', code: 'no-such-run' });
       for (const q of ['last=0', 'last=x', 'last=1.5', 'last=-2', 'from=2026-11-30', 'to=2026-11-30', 'from=2026-12-01&to=2026-11-01', 'from=x&to=y', 'from=2026-02-30&to=2026-03-01', 'from=2026-11-01&to=2026-11-31', 'last=3&from=2026-11-01&to=2026-11-30', 'from=2026-13-01&to=2026-12-01', 'from=2026-11-99&to=2026-11-30', 'from=2026-00-10&to=2026-11-30', 'from=2026-02-30&to=2026-03-05', '']) {
         await get(`/api/rows/${id}/trends?${q}`).expect(400, { message: 'Bad range.' });
       }

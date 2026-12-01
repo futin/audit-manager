@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 
 import { isDay, modeOf, openCounts } from '../../../shared/derive';
+import { ERROR_CODES } from '../../../shared/errors';
 import type { OverallView, RegistryEntry, RunRecord, RowsResponse, RowSummary, RunDetail, RunListItem, TrendsResponse } from '../../../shared/types';
 import { RegistryService } from '../registry/registry.service';
 import { readRow, type RowData } from '../records/reader';
@@ -58,14 +59,14 @@ export class RowsService {
 
   private row(id: string): RowData {
     const entry: RegistryEntry | undefined = this.registry.read().entries.find((e) => e.id === id);
-    if (!entry) throw new NotFoundException({ message: 'No such repo.' });
+    if (!entry) throw new NotFoundException({ message: 'No such repo.', code: ERROR_CODES.noSuchRepo });
     return readRow(entry, this.skill);
   }
 
   private find(id: string, runId: string): { row: RowData; index: number } {
     const row = this.row(id);
     const index = row.runs.findIndex((r) => r.run.runId === runId);
-    if (index < 0) throw new NotFoundException({ message: 'No such run.' });
+    if (index < 0) throw new NotFoundException({ message: 'No such run.', code: ERROR_CODES.noSuchRun });
     return { row, index };
   }
 
@@ -104,7 +105,7 @@ export class RowsService {
       if (!lstatSync(p).isFile()) throw new Error('not a regular file');
       return readFileSync(p, 'utf8');
     } catch {
-      throw new NotFoundException({ message: "This run's markdown report is missing." });
+      throw new NotFoundException({ message: "This run's markdown report is missing.", code: ERROR_CODES.reportMissing });
     }
   }
 

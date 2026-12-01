@@ -135,7 +135,7 @@ export function TrendsView({ rows, meta, rowId, range, defaultRange, today = tod
         <p className="tr-state muted">No runs in this range.</p>
       ) : (
         <>
-          <GradeMatrix columns={trends.columns} dimensions={meta.dimensions} today={today} />
+          <GradeMatrix columns={trends.columns} dimensions={meta.dimensions} bands={meta.bands} today={today} />
           <div className="tr-split">
             <OpenBars columns={trends.columns} today={today} />
             <AgingList items={trends.aging} rowId={rowId} today={today} />

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useWhatsNew } from 'ui-kit';
+import { DEFAULT_BOARD_SETTINGS } from '../../shared/settings';
 import type { Meta, RowsResponse } from '../../shared/types';
 import { ApiDown } from './components/ApiDown';
 import { Banner } from './components/Banner';
@@ -28,7 +29,7 @@ function Shell() {
   const [failure, setFailure] = useState<string | null>(null);
   // `null` until the reader picks one: the Overview starts from the saved setting, and changing it there never writes it back.
   const [pickedSort, setPickedSort] = useState<OverviewSort | null>(null);
-  const sort: OverviewSort = pickedSort ?? board.settings?.overviewSort ?? 'worst';
+  const sort: OverviewSort = pickedSort ?? board.settings?.overviewSort ?? DEFAULT_BOARD_SETTINGS.overviewSort;
   // The version chip and What's new drawer: ui-kit reads /api/releases, keeps the unseen dot and the drawer's open state.
   const whatsNew = useWhatsNew({ storageKey: RELEASES_LAST_SEEN_KEY });
 
@@ -93,7 +94,7 @@ function Shell() {
               {failure}
             </p>
           ) : data && route.view === 'overview' ? (
-            <OverviewView rows={data.rows.rows} meta={data.meta} staleDays={board.settings?.staleDays ?? 14} sort={sort} onSort={setPickedSort} />
+            <OverviewView rows={data.rows.rows} meta={data.meta} staleDays={board.settings?.staleDays ?? DEFAULT_BOARD_SETTINGS.staleDays} sort={sort} onSort={setPickedSort} />
           ) : data && route.view === 'run' ? (
             <RunView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} runId={route.runId} findingId={route.findingId} />
           ) : data && route.view === 'trends' ? (
@@ -102,7 +103,7 @@ function Shell() {
               meta={data.meta}
               rowId={route.rowId}
               range={route.range}
-              defaultRange={board.settings?.trendsRange ?? 'last5'}
+              defaultRange={board.settings?.trendsRange ?? DEFAULT_BOARD_SETTINGS.trendsRange}
             />
           ) : data && route.view === 'settings' ? (
             <SettingsView board={board} meta={data.meta} onRegistryChanged={load} />

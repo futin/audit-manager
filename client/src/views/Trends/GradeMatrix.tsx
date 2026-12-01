@@ -1,11 +1,11 @@
 import type { TrendColumn } from '../../../../shared/types';
-import { gradeClass } from '../../lib/grades';
+import { bandScale, gradeClass, type Band } from '../../lib/grades';
 import { formatDay } from '../../lib/dates';
 
 type Cell = { grade: string | null; score: number | null; carried: boolean };
 
 /** Overall then each dimension, one column per run, oldest left; a carried grade is outlined with its score muted, no grade is a dash. */
-export function GradeMatrix({ columns, dimensions, today }: { columns: TrendColumn[]; dimensions: string[]; today: string }) {
+export function GradeMatrix({ columns, dimensions, bands, today }: { columns: TrendColumn[]; dimensions: string[]; bands: Band[]; today: string }) {
   const rows: { name: string; cells: Cell[] }[] = [
     { name: 'overall', cells: columns.map((c) => ({ grade: c.overall, score: c.overallScore, carried: false })) },
     ...dimensions.map((d) => ({ name: d, cells: columns.map((c) => c.grades[d] ?? { grade: null, score: null, carried: false }) }))
@@ -16,7 +16,7 @@ export function GradeMatrix({ columns, dimensions, today }: { columns: TrendColu
       <div className="tr-title">
         <h2 className="tr-pt">Grades across runs</h2>
         <span className="sm muted">
-          health score 0–100 · A 90+ · B 75+ · C 60+ · D 45+ · E 30+ · F below 30 · outlined = not run that time, last score carried
+          {`health score 0–100 · ${bandScale(bands)} · outlined = not run that time, last score carried`}
         </span>
       </div>
       <div className="tr-scroll">
