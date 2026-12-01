@@ -10,8 +10,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { DIMENSIONS } from "./census.mjs";
+import { CAP_ABOVE_WEAKEST } from "./grade.mjs";
 
-const LADDER = ["A", "B", "C", "D", "F"];
 const SEVERITY_ORDER = ["Critical", "Important", "Minor"];
 const STILL_OPEN = ["still-open", "carried-unchanged", "carried-not-run"];
 const NONE = "None.";
@@ -72,6 +72,9 @@ function header(run) {
   ].filter((l) => l !== null).join("\n");
 }
 
+/** `B 77`; an old record has no score, so just the letter. */
+const gradeCell = (d) => (Number.isInteger(d.score) && d.grade ? `${d.grade} ${d.score}` : cell(d.grade));
+
 function reportCard(run) {
   const headerDelta = run.dims.run.some((dim) => run.mode[dim]?.mode === "delta");
   const skippedOf = new Map(run.dims.skipped.map((s) => [s.dim, s.reason]));
@@ -82,14 +85,15 @@ function reportCard(run) {
     const m = run.mode[dim];
     const modeNote = headerDelta && m?.mode === "full" ? (m.reason === "requested" ? "full (requested)" : `full — ${m.reason}`) : null;
     const note = [modeNote, d.note, d.summary].filter(Boolean).join("; ");
-    return `| ${dim} | ${cell(d.grade)} | ${d.C} / ${d.I} / ${d.M} | ${cellText(note)} |`;
+    return `| ${dim} | ${gradeCell(d)} | ${d.C} / ${d.I} / ${d.M} | ${cellText(note)} |`;
   });
-  const { grade, bump } = run.overall ?? {};
-  let overall = `**Overall: ${grade ?? "—"}.**`;
-  if (bump) {
-    const worst = LADDER[LADDER.indexOf(grade) + 1];
-    const holder = run.dims.run.find((dim) => run.dimensions[dim]?.grade === worst);
-    overall = `**Overall: ${grade}** — bumped one letter from ${worst}: only ${holder} holds ${worst}.`;
+  const { grade, score, heldBy } = run.overall ?? {};
+  let overall = `**Overall: ${grade === null || grade === undefined ? "—" : score === null || score === undefined ? grade : `${grade} ${score}`}.**`;
+  const held = heldBy ? run.dimensions[heldBy]?.score : undefined;
+  if (held !== undefined) {
+    const scores = run.dims.run.map((dim) => run.dimensions[dim]?.score).filter((n) => Number.isInteger(n));
+    const mean = Math.round(scores.reduce((sum, n) => sum + n, 0) / scores.length);
+    overall += ` The average is ${mean}; the overall is held to ${CAP_ABOVE_WEAKEST} points above the weakest dimension, ${heldBy} (${held}).`;
   }
   return `${table("| Dimension | Grade | C / I / M | Note |", rows)}\n\n${overall}`;
 }

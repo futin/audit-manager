@@ -37,8 +37,17 @@ test("§6 lists a ## Coverage section and §7 checks it", () => {
   assert.match(section("7."), /Coverage/);
 });
 
-test("§5 no longer scores Minors on the severity ladder", () => {
-  assert.doesNotMatch(section("5."), /1·Minor/);
+test("§5 states the score formula, the six bands, the overall cap and never grading by hand; SKILL.md has no E or bump", () => {
+  const s = flat("5.");
+  assert.ok(s.includes("1000 / (10 + penalty)"), "§5 lost the score formula");
+  assert.match(s, /10·Critical \+ 3·Important \+ Minors per 10 KLOC/);
+  for (const band of ["90–100", "75–89", "60–74", "45–59", "30–44", "0–29"]) assert.ok(s.includes(band), `§5 lost the band ${band}`);
+  assert.match(s, /min\( round\(mean of the scores of the dimensions that ran\), lowest of those scores \+ 15 \)/);
+  assert.match(s, /[Nn]ever grade by hand/);
+  assert.ok(s.includes("grade.mjs"));
+  assert.ok(!doc.includes("there is no E"));
+  assert.doesNotMatch(doc, /bump/i);
+  assert.doesNotMatch(doc, /DENSITY_THRESHOLDS|severity ladder|1·Minor/);
 });
 
 test("the report strings the renderer emits are documented", () => {

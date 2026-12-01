@@ -110,10 +110,10 @@ test("splicing is safe: $` and $& in a claim render verbatim", () => {
   assert.equal(md.split(claim).length, 3);
 });
 
-test("fixture extras land where SKILL.md §6 puts them: bump, stamp, dead-code line, Not covered bullet, unparsed line", () => {
+test("fixture extras land where SKILL.md §6 puts them: stamp, dead-code line, Not covered bullet, unparsed line", () => {
   const md = renderReport(fixture());
   const header = md.slice(0, md.indexOf("\n## "));
-  assert.match(section(md, "Report card"), /^\*\*Overall: B\*\* — bumped one letter from C: only fe-be holds C\.$/m);
+  assert.ok(!md.includes("bumped"));
   assert.ok(header.includes("\n- **census unavailable — figures approximated**\n"));
   assert.ok(header.includes("\n- **dead-code tools:** knip ran, jscpd not-installed · install knip / jscpd for measured dead code\n"));
   assert.ok(header.includes("\n- **Prior report:** [2026-11-27-audit.md](2026-11-27-audit.md)\n"));
@@ -153,4 +153,53 @@ test("CLI prints renderReport's markdown", () => {
   const r = spawnSync(process.execPath, [CLI, RUN_FILE], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, renderReport(fixture()));
+});
+
+/** The fixture with scores on its four dimensions and an overall line in the new shape. */
+function scored(scores, overall) {
+  const run = fixture();
+  run.dims.run.forEach((dim, i) => { run.dimensions[dim].score = scores[i]; });
+  run.overall = { bump: false, ...overall };
+  return run;
+}
+const overallLine = (md) => section(md, "Report card").split("\n").find((l) => l.startsWith("**Overall"));
+
+test("report card cell reads `letter score`; a dimension without a score (old record) reads just the letter", () => {
+  const run = scored([77, 91, 89, 100], { grade: "B", score: 89 });
+  run.dimensions["fe-be"].grade = "B";
+  delete run.dimensions.runtime.score;
+  const md = renderReport(run);
+  assert.ok(cardRow(md, "fe-be").startsWith("| fe-be | B 77 | 0 / 1 / 0 |"));
+  assert.ok(cardRow(md, "runtime").startsWith("| runtime | B | 0 / 0 / 2 |"));
+  assert.ok(cardRow(md, "security").startsWith("| security | A 100 |"));
+  assert.ok(cardRow(md, "db").startsWith("| db | — | — |"));
+});
+
+test("overall line: not capped prints grade and score only", () => {
+  const md = renderReport(scored([77, 63, 70, 70], { grade: "C", score: 70 }));
+  assert.equal(overallLine(md), "**Overall: C 70.**");
+  assert.ok(!md.includes("bumped"));
+});
+
+test("overall line: capped names the rounded mean and the dimension holding it", () => {
+  const md = renderReport(scored([100, 100, 100, 37], { grade: "D", score: 52, heldBy: "security" }));
+  assert.equal(overallLine(md), "**Overall: D 52.** The average is 84; the overall is held to 15 points above the weakest dimension, security (37).");
+  const run = scored([64, 64, 64, 64], { grade: "D", score: 52, heldBy: "fe-be" });
+  run.dimensions["fe-be"].score = 37;
+  run.dimensions.runtime.score = 91;
+  run.dimensions.docs.score = 99;
+  run.dimensions.security.score = 52;
+  assert.equal(overallLine(renderReport(run)), "**Overall: D 52.** The average is 70; the overall is held to 15 points above the weakest dimension, fe-be (37).");
+});
+
+test("overall line: nothing ran prints a dash", () => {
+  const run = scored([], { grade: null, score: null });
+  run.dims.run = [];
+  assert.equal(overallLine(renderReport(run)), "**Overall: —.**");
+});
+
+test("overall line: an old record with a letter only prints just the letter", () => {
+  const run = fixture();
+  run.overall = { grade: "B" };
+  assert.equal(overallLine(renderReport(run)), "**Overall: B.**");
 });
