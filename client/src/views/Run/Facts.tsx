@@ -35,7 +35,7 @@ export function Facts({ detail, rowId, today }: { detail: RunDetail; rowId: stri
           <div className="rv-fact-grade" data-fact="overall">
             <Grade grade={run.overall?.grade} big title={printed !== null && held ? held : undefined} />
             <div className="rv-fact">
-              <b>{run.overall?.grade && typeof score === 'number' ? `Overall ${run.overall.grade} ${score}` : `Overall ${run.overall?.grade ?? '–'}`}</b>
+              <b>{run.overall?.grade && typeof score === 'number' ? `Overall ${run.overall.grade} ${score}` : 'Overall –'}</b>
               {overallLine && <span>{overallLine}</span>}
             </div>
           </div>

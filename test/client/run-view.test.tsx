@@ -101,10 +101,11 @@ describe('RunView header', () => {
 describe('RunView facts', () => {
   it('shows the overall grade, mode note, LOC, dimensions, agents, first record and the report link', async () => {
     const run = baseRun();
+    run.overall = { grade: 'B', bump: false, score: 78 };
     mockApi({ detail: detailOf(run) });
     const { container } = renderRun(okRow(run.runId));
     await loaded();
-    expect(fact(container, 'overall')).toHaveTextContent('Overall B');
+    expect(fact(container, 'overall')).toHaveTextContent('Overall B 78');
     expect(fact(container, 'mode')).toHaveTextContent('deep · incremental');
     expect(fact(container, 'mode')).toHaveTextContent('security ran full — census unavailable for security');
     expect(screen.getByText('66,683 source · 189,949 total')).toBeInTheDocument();
@@ -160,6 +161,16 @@ describe('RunView facts', () => {
       const f = await show(withOverall({ grade: 'C', bump: false, score: 70, heldBy: 'fe-be' }, { 'fe-be': 63 }), { regraded: { printed: null } });
       expect(f.querySelector('.rv-fact span')).toHaveTextContent('held by fe-be (63)');
       expect(f).not.toHaveTextContent('regraded');
+    });
+
+    it('a grade without a score reads Overall –', async () => {
+      const f = await show(withOverall({ grade: 'B', bump: false, score: null }));
+      expect(f.querySelector('b')).toHaveTextContent(/^Overall –$/);
+    });
+
+    it('held by a dimension without a score drops the parenthesis', async () => {
+      const f = await show(withOverall({ grade: 'D', bump: false, score: 52, heldBy: 'runtime' }, { runtime: null }));
+      expect(f.querySelector('.rv-fact span')).toHaveTextContent(/^held by runtime$/);
     });
 
     it('never says a bump was applied', async () => {
