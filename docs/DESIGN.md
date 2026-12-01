@@ -67,7 +67,8 @@ One pass over the repo, prints one JSON object to stdout. Sections:
   `.sql` files, query-string heuristic hits (`SELECT … FROM`, `.find(`, `.aggregate(`)
   as counts + file list.
 - **tests** — test file count vs source count, test dirs, runner configs
-  (jest/vitest/mocha/pytest/go/cargo), source dirs with zero matching tests.
+  (jest/vitest/mocha/playwright/pytest/go, plus node:test from a `node --test`
+  script; files under fixture dirs never count), source dirs with zero matching tests.
 - **docs** — README/docs inventory; for each doc, extract its relative links,
   then compare the doc's mtime vs the newest mtime among the linked paths
   (staleness hint) and flag links whose target does not exist (file-exists

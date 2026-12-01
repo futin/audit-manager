@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { runCensus } from "../census.mjs";
+import { isFixturePath, runCensus } from "../census.mjs";
 import { cliEnv, fakeBin, isolatedPathDir, makeTmpRepo, withEnv } from "./helpers.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -304,6 +304,95 @@ test("tests.runners includes vitest", () => {
   const { dir } = makeTmpRepo();
   const census = runCensus(dir);
   assert.ok(census.tests.runners.includes("vitest"));
+});
+
+/** Writes `content` to `<dir>/<rel>`, creating parent dirs. */
+function writeAt(dir, rel, content) {
+  fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+  fs.writeFileSync(path.join(dir, rel), content);
+}
+
+test("tests.runners excludes a vitest config that sits only under a nested test/fixture dir", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (repoDir) => {
+      fs.rmSync(path.join(repoDir, "vitest.config.ts"));
+      writeAt(repoDir, "skills/x/test/fixture/vitest.config.ts", "export default {};\n");
+    },
+  });
+  const census = runCensus(dir);
+  assert.ok(!census.tests.runners.includes("vitest"), `runners: ${JSON.stringify(census.tests.runners)}`);
+});
+
+for (const fixtureDir of ["fixtures", "__fixtures__", "testdata", "test/data"]) {
+  test(`tests.runners excludes a jest config under ${fixtureDir}/`, () => {
+    const { dir } = makeTmpRepo({
+      mutate: (repoDir) => writeAt(repoDir, `pkg/${fixtureDir}/jest.config.js`, "module.exports = {};\n"),
+    });
+    const census = runCensus(dir);
+    assert.ok(!census.tests.runners.includes("jest"), `runners: ${JSON.stringify(census.tests.runners)}`);
+  });
+}
+
+test("tests.runners still detects a config under fixture-tools/ (segment match, not prefix)", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (repoDir) => {
+      fs.rmSync(path.join(repoDir, "vitest.config.ts"));
+      writeAt(repoDir, "tools/fixture-tools/vitest.config.ts", "export default {};\n");
+    },
+  });
+  const census = runCensus(dir);
+  assert.ok(census.tests.runners.includes("vitest"), `runners: ${JSON.stringify(census.tests.runners)}`);
+});
+
+test("tests.runners ignores a fixture package.json naming mocha and a fixture conftest.py", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (repoDir) => {
+      writeAt(repoDir, "app/fixtures/package.json", '{"devDependencies":{"mocha":"^10.0.0"}}\n');
+      writeAt(repoDir, "app/fixtures/conftest.py", "import pytest\n");
+    },
+  });
+  const { runners } = runCensus(dir).tests;
+  assert.ok(!runners.includes("mocha"), `runners: ${JSON.stringify(runners)}`);
+  assert.ok(!runners.includes("pytest"), `runners: ${JSON.stringify(runners)}`);
+});
+
+for (const [script, expected] of [
+  ["node --test 'test/*.test.mjs'", true],
+  ["node --experimental-vm-modules --test x", true],
+  ["jest --testPathPattern foo", false],
+  ["node --test-reporter=spec x.js", false],
+]) {
+  test(`tests.runners ${expected ? "includes" : "excludes"} node:test for script ${JSON.stringify(script)}`, () => {
+    const { dir } = makeTmpRepo({
+      mutate: (repoDir) =>
+        fs.writeFileSync(
+          path.join(repoDir, "package.json"),
+          JSON.stringify({ name: "fixture", private: true, scripts: { test: script } }),
+        ),
+    });
+    const { runners } = runCensus(dir).tests;
+    assert.equal(runners.includes("node:test"), expected, `runners: ${JSON.stringify(runners)}`);
+  });
+}
+
+test("tests.runners excludes node:test when only a fixture package.json runs node --test", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (repoDir) => writeAt(repoDir, "lib/test/fixture/package.json", '{"scripts":{"test":"node --test"}}\n'),
+  });
+  assert.ok(!runCensus(dir).tests.runners.includes("node:test"));
+});
+
+test("isFixturePath matches fixture dirs by path segment only", () => {
+  assert.equal(isFixturePath("a/test/fixture/b.ts"), true);
+  assert.equal(isFixturePath("a/fixtures/b"), true);
+  assert.equal(isFixturePath("a/__fixtures__/b"), true);
+  assert.equal(isFixturePath("a/testdata/b"), true);
+  assert.equal(isFixturePath("a/test/data/b"), true);
+  assert.equal(isFixturePath("a/tests/data/b"), true);
+  assert.equal(isFixturePath("a/data/b"), false);
+  assert.equal(isFixturePath("a/fixture-tools/b"), false);
+  assert.equal(isFixturePath("src/fixtureLoader.ts"), false);
+  assert.equal(isFixturePath("fixtures"), false, "a bare basename is a file, not a fixture dir");
 });
 
 test("tests.zeroTestDirs includes client and shared, excludes server", () => {
