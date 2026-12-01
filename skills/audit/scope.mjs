@@ -181,7 +181,7 @@ const sortedArray = (iterable) => [...iterable].sort();
 const sortedObject = (map) => Object.fromEntries([...map.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 
 /**
- * The run's Scope: header (runId, commit, date, dirty), the captured content maps, the per-dimension template hashes, and per dimension its mode,
+ * The run's Scope: header (runId, commit, git, date, dirty), the captured content maps, the per-dimension template hashes, and per dimension its mode,
  * reason and four buckets. Pure in its inputs plus the repo's git state; `now` fixes the date.
  */
 export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full, dimensionsMd, now }) {
@@ -302,7 +302,8 @@ export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full,
   }
 
   return {
-    runId: makeRunId(now, head), commit: head, date: now.toISOString().slice(0, 10), dirty,
+    // `git` names the version hash scheme (blob shas in any work tree, commits or not); record.mjs hashes with it, not with `commit !== null`.
+    runId: makeRunId(now, head), commit: head, git: inGit, date: now.toISOString().slice(0, 10), dirty,
     versions: sortedObject(new Map([...versions].filter(([rel]) => captured.has(rel)))), bytes: sortedObject(bytes), lines: sortedObject(lines),
     tpl: Object.fromEntries(tpl), dims: out,
   };

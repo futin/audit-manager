@@ -490,6 +490,65 @@ test("meta.churnTop[0] is server/index.ts with commits === 2 after a second comm
   assert.equal(census.meta.churnTop[0].commits, 2);
 });
 
+function commitAllIn(dir, msg) {
+  execFileSync("git", ["-C", dir, "add", "-A"], { stdio: "ignore" });
+  execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", msg], { stdio: "ignore" });
+}
+
+test("meta.churnTop leaves out a deleted file however many commits it had", () => {
+  const { dir } = makeTmpRepo({ git: true });
+  for (let i = 0; i < 3; i++) {
+    fs.writeFileSync(path.join(dir, "gone.ts"), `export const g = ${i};\n`);
+    commitAllIn(dir, `gone ${i}`);
+  }
+  execFileSync("git", ["-C", dir, "rm", "-q", "gone.ts"], { stdio: "ignore" });
+  commitAllIn(dir, "rm gone");
+
+  const paths = runCensus(dir).meta.churnTop.map((c) => c.path);
+  assert.ok(!paths.includes("gone.ts"), `deleted path listed: ${JSON.stringify(paths)}`);
+  assert.ok(paths.includes("server/index.ts"), `live path missing: ${JSON.stringify(paths)}`);
+});
+
+test("meta.churnTop counts a moved file at its new path only, with the commits made there", () => {
+  const { dir } = makeTmpRepo({ git: true });
+  fs.mkdirSync(path.join(dir, "old"));
+  for (let i = 0; i < 3; i++) {
+    fs.writeFileSync(path.join(dir, "old", "a.ts"), `export const a = ${i};\n`);
+    commitAllIn(dir, `a ${i}`);
+  }
+  fs.mkdirSync(path.join(dir, "new"));
+  execFileSync("git", ["-C", dir, "mv", "old/a.ts", "new/a.ts"], { stdio: "ignore" });
+  commitAllIn(dir, "move a");
+
+  const churn = runCensus(dir).meta.churnTop;
+  assert.equal(churn.find((c) => c.path === "old/a.ts"), undefined);
+  assert.deepEqual(churn.find((c) => c.path === "new/a.ts"), { path: "new/a.ts", commits: 1 });
+});
+
+test("meta.churnTop filters deleted paths before taking the top 20", () => {
+  const { dir } = makeTmpRepo({
+    git: true,
+    mutate: (repoDir) => {
+      fs.mkdirSync(path.join(repoDir, "live"));
+      for (let i = 0; i < 20; i++) fs.writeFileSync(path.join(repoDir, "live", `f${i}.ts`), `export const f${i} = 1;\n`);
+    },
+  });
+  fs.mkdirSync(path.join(dir, "dead"));
+  for (let round = 0; round < 3; round++) {
+    for (let i = 0; i < 21; i++) fs.writeFileSync(path.join(dir, "dead", `d${i}.ts`), `export const d = ${round};\n`);
+    commitAllIn(dir, `dead ${round}`);
+  }
+  fs.rmSync(path.join(dir, "dead"), { recursive: true });
+  commitAllIn(dir, "rm dead");
+
+  const churn = runCensus(dir).meta.churnTop;
+  assert.equal(churn.length, 20);
+  for (const { path: rel } of churn) {
+    assert.ok(!rel.startsWith("dead/"), `deleted path listed: ${rel}`);
+    assert.ok(fs.existsSync(path.join(dir, rel)), `listed path does not exist: ${rel}`);
+  }
+});
+
 test("meta.churnTop is empty and git is false for a non-git repo", () => {
   const { dir } = makeTmpRepo();
   const census = runCensus(dir);

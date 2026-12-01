@@ -198,6 +198,20 @@ test("non-git repo: dependents diff against the run's version snapshot", () => {
   assert.deepEqual(s.dims.bugs.dependents, ["src/b.ts"]);
 });
 
+test("git flag: true in a work tree with no commits and in a committed repo, false outside git", () => {
+  const { dir: noCommit } = makeRepo(BASE, { git: false });
+  git(noCommit, "init", "-q");
+  const a = scopeOf(noCommit, { missing: true }, { dims: ["bugs"] });
+  assert.equal(a.commit, null);
+  assert.equal(a.git, true);
+
+  const { dir: plain } = makeRepo(BASE, { git: false });
+  assert.equal(scopeOf(plain, { missing: true }, { dims: ["bugs"] }).git, false);
+
+  const { dir: committed } = makeRepo(BASE);
+  assert.equal(scopeOf(committed, { missing: true }, { dims: ["bugs"] }).git, true);
+});
+
 function sampleRepo(spec) {
   const files = Object.fromEntries(spec.map(([rel, bytes]) => [rel, "x".repeat(bytes)]));
   const { dir, head } = makeRepo(files);
