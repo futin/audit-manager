@@ -1,7 +1,7 @@
 # audit-manager
 
-Claude Code plugin that holds the `/audit` skill: a whole-repo weakness audit (architecture, FE/BE seams, DB, tests, docs drift, bugs, security) that
-writes one severity-ranked report with `file:line` evidence and an A–F grade per dimension.
+Claude Code plugin that holds the `/audit` skill: a whole-repo weakness audit (architecture, FE/BE seams, DB, runtime, tests, docs drift, bugs,
+security) that writes one severity-ranked report with `file:line` evidence and a 0–100 score with an A–F letter per dimension.
 
 Deep runs are incremental: a per-repo coverage ledger records which files each dimension's auditor actually read, so the next run audits only changed
 files, their dependents and a rotating ~15% sample of the rest. `/audit deep full` ignores the ledger.
