@@ -51,6 +51,45 @@ describe('bin/tailnet.js', () => {
     expect(stderr).toMatch(/port/i);
   });
 
+  it('accepts the edge ports 1 and 65535', () => {
+    for (const port of ['1', '65535']) {
+      const { status, stdout } = run(['up', '--dry-run'], { AM_WEB_PORT: port });
+
+      expect(status).toBe(0);
+      expect(stdout).toContain(`--http=${port} http://127.0.0.1:${port}`);
+    }
+  });
+
+  it('strips the quotes around a quoted .env value', () => {
+    const { status, stdout } = run(['up', '--dry-run'], { AM_ENV_FILE: envFile('AM_WEB_PORT="5180"\n') });
+
+    expect(status).toBe(0);
+    expect(stdout).toContain('--http=5180 http://127.0.0.1:5180');
+  });
+
+  it('unregisters the configured port on down', () => {
+    const { status, stdout } = run(['down', '--dry-run'], { AM_WEB_PORT: '6000' });
+
+    expect(status).toBe(0);
+    expect(stdout.trim()).toMatch(/ serve --http=6000 off$/);
+  });
+
+  it('asks tailscaled what it serves on status', () => {
+    const { status, stdout } = run(['status', '--dry-run'], { AM_WEB_PORT: '6000' });
+
+    expect(status).toBe(0);
+    expect(stdout.trim()).toMatch(/ serve status$/);
+  });
+
+  it('exits 2 with usage on an unknown command', () => {
+    const { status, stdout, stderr } = run(['bogus', '--dry-run'], { AM_WEB_PORT: '6000' });
+
+    expect(status).toBe(2);
+    expect(stdout).toBe('');
+    expect(stderr).toContain('unknown command: bogus');
+    expect(stderr).toContain('usage: tailnet [up|down|status] [--dry-run]');
+  });
+
   it('still runs when reached through a symlink to the script', () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'am-tailnet-link-')));
     const link = join(dir, 'tailnet.js');

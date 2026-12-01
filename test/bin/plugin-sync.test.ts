@@ -1,7 +1,7 @@
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 /**
@@ -95,12 +95,52 @@ function behindFixture(): Record<string, string> {
   return env;
 }
 
+/**
+ * Every `${CLAUDE_PLUGIN_ROOT}/…` reference under `dir` whose target is outside `published`, as `file: target`. The marketplace sparse-checkout carries
+ * only the published paths, so such a reference resolves on this checkout and breaks once the plugin is installed somewhere else.
+ */
+function unpublishedReferences(dir: string, published: string[]): string[] {
+  const found: string[] = [];
+  const walk = (current: string): void => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const full = join(current, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile()) {
+        for (const match of readFileSync(full, 'utf8').matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([^\s`'"()<>\]]+)/g)) {
+          const target = posix.normalize(match[1]);
+          if (!published.some((path) => target === path || target.startsWith(`${path}/`))) found.push(`${relative(dir, full)}: ${target}`);
+        }
+      }
+    }
+  };
+  walk(dir);
+  return found;
+}
+
 describe('bin/plugin-sync.js', () => {
   it('publishes the manifest, the skills and the docs the skill references point at', () => {
     const { status, stdout } = run(['--published-paths']);
 
     expect(status).toBe(0);
     expect(stdout.trim().split('\n')).toEqual(['.claude-plugin', 'skills', 'docs']);
+  });
+
+  it('publishes every path a skill reaches through ${CLAUDE_PLUGIN_ROOT}', () => {
+    const published = run(['--published-paths']).stdout.trim().split('\n');
+
+    expect(unpublishedReferences(join(__dirname, '..', '..', 'skills'), published)).toEqual([]);
+  });
+
+  it('flags a skill reference to a path the plugin does not publish', () => {
+    const skills = mkdtempSync(join(tmpdir(), 'am-plugin-refs-'));
+    mkdirSync(join(skills, 'audit'));
+    writeFileSync(
+      join(skills, 'audit', 'SKILL.md'),
+      'Run `node ${CLAUDE_PLUGIN_ROOT}/skills/audit/census.mjs`, read ${CLAUDE_PLUGIN_ROOT}/docs/run-json.md, then `node ${CLAUDE_PLUGIN_ROOT}/bin/tailnet.js`.\n'
+    );
+    const published = run(['--published-paths']).stdout.trim().split('\n');
+
+    expect(unpublishedReferences(skills, published)).toEqual([`${join('audit', 'SKILL.md')}: bin/tailnet.js`]);
   });
 
   it('names the audit-manager plugin and marketplace in a dry run', () => {
