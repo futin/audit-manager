@@ -17,7 +17,7 @@ const json = (body: unknown, status = 200) =>
   Promise.resolve({ ok: status < 400, status, headers: { get: () => 'application/json' }, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 const noContent = () => Promise.resolve({ ok: true, status: 204, headers: { get: () => null }, json: () => Promise.reject(new Error('empty')), text: () => Promise.resolve('') });
 
-type Over = { settings?: BoardSettings; registry?: RegistryView; put?: () => Promise<unknown>; del?: () => Promise<unknown> };
+type Over = { settings?: BoardSettings; registry?: RegistryView; registryGet?: () => Promise<unknown>; put?: () => Promise<unknown>; del?: () => Promise<unknown> };
 function mockApi(over: Over = {}) {
   const settings = over.settings ?? { staleDays: 14, overviewSort: 'worst', trendsRange: 'last5' };
   const registry = over.registry ?? { readable: true, entries: [entry('a1', 'ixray', ''), entry('b2', 'brick', 'apps/web')] };
@@ -25,7 +25,7 @@ function mockApi(over: Over = {}) {
     const method = init?.method ?? 'GET';
     if (url === '/api/settings' && method === 'GET') return json(settings);
     if (url === '/api/settings' && method === 'PUT') return over.put ? over.put() : json(settings);
-    if (url === '/api/registry') return json(registry);
+    if (url === '/api/registry') return over.registryGet ? over.registryGet() : json(registry);
     if (url.startsWith('/api/registry/') && method === 'DELETE') return over.del ? over.del() : noContent();
     return json({ message: 'nope' }, 404);
   });
@@ -167,5 +167,13 @@ describe('Settings › Registered repos', () => {
     renderSettings();
     const row = (await screen.findByText('ixray')).closest('tr') as HTMLElement;
     expect(within(row).getByRole('button', { name: 'Remove' })).toBeDisabled();
+  });
+
+  it('shows the load error when the registry read answers a JSON 500', async () => {
+    mockApi({ registryGet: () => json({ message: 'Registry exploded.' }, 500) });
+    renderSettings();
+    const pane = screen.getByRole('region', { name: 'Registered repos' });
+    expect(await within(pane).findByRole('alert')).toHaveTextContent('Registry exploded.');
+    expect(within(pane).queryByText('ixray')).not.toBeInTheDocument();
   });
 });

@@ -94,6 +94,17 @@ describe('App shell', () => {
     expect(screen.queryByText('The board API is not reachable.')).not.toBeInTheDocument();
   });
 
+  it("shows the API's own error, not the API-down state, when a read answers a JSON 500", async () => {
+    const fetchMock = mockApi({ registry: { readable: true }, rows: [] });
+    const fallback = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string) => (url === '/api/meta' ? json({ message: 'Meta exploded.' }, 500) : fallback(url)));
+    render(<App />);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveClass('api-error');
+    expect(alert).toHaveTextContent('Meta exploded.');
+    expect(screen.queryByText('The board API is not reachable.')).not.toBeInTheDocument();
+  });
+
   it('shows a banner for an unreadable registry', async () => {
     mockApi({ registry: { readable: false, cause: 'invalid JSON' }, rows: [] });
     render(<App />);
