@@ -1,0 +1,45 @@
+# docs/.docs-sync.yml — layout contract. Written by /docs-sync bootstrap after
+# user sign-off; every later run reads and obeys it. Edit only via bootstrap.
+docs-sync-plan: 1
+layout: standard-1
+docs:
+  - path: docs/overview.md
+    kind: overview
+    note: what audit-manager is (skill + board), the doc map, top-level seams
+  - path: docs/subsystems/audit-skill.md
+    kind: subsystem
+    note: the /audit pipeline — census, scope, auditor fan-out, record, render, register
+  - path: docs/subsystems/board.md
+    kind: subsystem
+    note: the read-only board — Nest API, React client, shared types, registry
+  - path: docs/subsystems/run-json.md
+    kind: subsystem
+    note: run.json schema 1, the per-run record
+  - path: docs/subsystems/coverage-json.md
+    kind: subsystem
+    note: coverage.json schema 1, the coverage ledger
+  - path: docs/workflows/ci.md
+    kind: workflow
+  - path: README.md
+    kind: readme
+  - path: CLAUDE.md
+    kind: index
+out-of-scope:
+  - path: docs/PLAN.md
+    reason: the original build plan — a record of a moment
+  - path: docs/superpowers/
+    reason: specs, plans and reviews — records of a moment
+  - path: audits/
+    reason: generated audit reports and run records
+  - path: backlog/
+    reason: backlog-manager's item store
+  - path: docs/design/mockups/
+    reason: design-owned; mirrors the design canvas (.claude/rules/design.md)
+  - path: skills/audit/SKILL.md
+    reason: the skill's own instructions, not a reference doc
+  - path: skills/audit/references/
+    reason: the auditors' contract; changed only with a spec
+  - path: skills/audit/test/
+    reason: test fixtures
+  - path: .github/pull_request_template.md
+    reason: PR template
