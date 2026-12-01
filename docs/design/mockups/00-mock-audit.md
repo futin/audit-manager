@@ -28,10 +28,10 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | P1 | Settings | Theme cards | Daylight, Midnight, Graphite, Amber, Nightshift | backlog-manager's theme set as it stands at build time |
 | P1 | Settings | Stale after | a select showing "14 days" | options 7, 14, 30, 60 days |
 | P1 | Settings | Registered repos | one row per repo | one row per registry entry, scoped ones included; Remove drops that entry |
-| HS | Main, Trends, Run | E chip | D's amber tint with F's red ink, in the mock's own palette | one `.gE` class in `client/src/styles.css`, on the theme tokens (every theme) |
+| HS | Main, Trends | E chip | D's amber tint with F's red ink, in the mock's own palette | one `.gE` class in `client/src/styles.css`, on the theme tokens (every theme) |
 | HS | Main | legend | five chips with band edges | same bands; the chips come from the shared letter-to-class map |
 | HS | Trends | regraded line under the grades | always drawn ("3 of 5 runs regraded …") | only when a shown run is regraded; the spec gives the exact words and the one-run form |
 | HS | Trends | +new / −resolved | fixed sample counts that add up to the bars | `new` and `resolved` statuses of each shown run; totals over the shown columns |
 | HS | Run | fe-be card | 2 Important, so the cap shows; the findings list below still has the fixture's one | live data |
 | HS | Run | line under `Overall B 78` | the capped state only | four states, in the spec's order of precedence: regraded, capped, none; regraded and capped together |
-| HS | Settings, Pickers | side rail | letters only | same: the rail shows no score |
+| HS | Settings | side rail | letters only | same: the rail shows no score |

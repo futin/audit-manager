@@ -1,6 +1,6 @@
 # Health score: a 0–100 grade that shows progress — design
 
-Status: draft, 2026-11-30 (scale, formula, overall rule and the Trends mock picked by the user). Branch `docs/health-score-spec`.
+Status: implemented, 2026-11-30 (scale, formula, overall rule and the Trends mock picked by the user). Branch `docs/health-score-spec`.
 
 Mocks: [`docs/design/mockups/`](../../design/mockups/) — Main, Run and Trends carry this spec's changes. Read
 [`00-mock-audit.md`](../../design/mockups/00-mock-audit.md) first; it lists every place a spec overrides a mock.

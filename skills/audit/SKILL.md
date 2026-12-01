@@ -637,7 +637,7 @@ Run, after `findings.json` is written:
 
     node "$CLAUDE_SKILL_DIR/grade.mjs" --state "$STATE"
 
-It writes `$STATE/grades.json` — per dimension `{score, grade, note?, C, I, M}`, plus `overall`, `overallScore` and `heldBy` — from `findings.json`, the
+It writes `$STATE/grades.json` — per dimension `{score, grade, note?}`, plus `overall`, `overallScore` and `heldBy` — from `findings.json`, the
 census `loc` denominators and the dimensions in `scope.json`. Never grade by hand — `grade.mjs` writes `grades.json`; this section says what it
 computes, so you can explain a score.
 
@@ -794,7 +794,7 @@ rather than disappearing:
 Four things, then stop:
 
 1. **One verdict line** — dimensions run, the mode, counts per severity, overall score and letter, and on a re-run
-   the reconcile counts. E.g. `7 dimensions · delta, 212 of 1,480 files · 1 Critical, 4 Important, 9 Minor · overall C ·
+   the reconcile counts. E.g. `7 dimensions · delta, 212 of 1,480 files · 1 Critical, 4 Important, 9 Minor · overall C 70 ·
    vs last: 3 still open, 6 carried unchanged, 5 resolved, 2 not re-checked`.
 2. **The Critical findings inline**, one `file:line — claim` per line. Importants get a count
    only; they are in the report.
