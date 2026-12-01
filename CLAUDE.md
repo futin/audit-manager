@@ -12,3 +12,5 @@
 - Ports: web 5179, API 4323 (both fixed inside the stack; host side moves with `AM_WEB_PORT` / `AM_API_PORT`, bound to `127.0.0.1`).
 - The board never writes into an audited repo: it reads the registry (`~/.audit-manager`, `AM_HOME`) and each repo's `audits/` folder, and compose mounts
   the projects tree read-only.
+- CI and releases are release-kit callers (`.github/workflows/`, `docs/workflows/ci.md`): PR titles are Conventional Commits, and `feat`/`fix`/`perf`
+  PRs need a `## What's new` section. Nothing enforces the checks (private repo, no ruleset), so read them before merging.

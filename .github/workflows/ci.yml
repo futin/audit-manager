@@ -1,0 +1,32 @@
+# The CI gate for every PR into main (docs/workflows/ci.md). The job id must stay `ci` and no job may set `name:` — release-kit reports the contexts
+# `ci / checks`, `ci / pr-title` and `ci / skills` by exactly those names. They are not enforced: the repo is private, and GitHub rulesets need Pro or a
+# public repo (docs/superpowers/specs/2026-12-01-ci-release-design.md §Non-goals). Read them before merging.
+name: ci
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    uses: futin/release-kit/.github/workflows/ci-node.yml@v1
+    with:
+      kit-ref: v1
+      # A feat|fix|perf PR fails `ci / pr-title` while its What's new section is empty; `None` on its own line opts out.
+      require-notes: true
+      # The whole gate on every run: the suite is small enough that scoping it by diff (backlog-manager's ci-scope.mjs) would save little. `pnpm test` runs
+      # the node skill suite too, so no `skills-command` is passed and `ci / skills` reports green without running anything.
+      check-commands: |
+        pnpm typecheck
+        pnpm build
+        pnpm test
