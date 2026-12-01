@@ -131,7 +131,10 @@ function containsToken(text, token) {
 const FE_DEP_RE = buildTokenSetRegex(["react", "vue", "svelte", "angular"]);
 const BE_DEP_RE = buildTokenSetRegex(["express", "fastify", "@nestjs/core", "koa", "hapi"]);
 
-/** True when `relPath`'s basename or an ancestor dir marks it as a test file. */
+/**
+ * True when `relPath` lives in test territory — a `*.test.*`/`*.spec.*` basename, or anything under a `test`/`tests`/`__tests__` dir: tests, helpers and
+ * fixtures alike. It answers "not this repo's source", never "is a test": count tests with isTestCodeFile.
+ */
 export function isTestFile(relPath) {
   const segments = relPath.split("/");
   const base = segments[segments.length - 1];
@@ -163,6 +166,20 @@ export function isSourceFile(relPath) {
   if (CONFIG_BASENAME_RE.test(base)) return false;
   const ext = path.posix.extname(relPath).slice(1).toLowerCase();
   return CODE_EXTENSIONS.has(ext);
+}
+
+/**
+ * True when `relPath` is this repo's test code: a `*.test.*`/`*.spec.*` basename, or a code file under a test dir (test-support helpers included), and
+ * never anything under a fixture dir (isFixturePath, `__snapshots__`, `fixture-*`/`fixtures-*`) — a fixture holds another repo's files, its tests too.
+ */
+export function isTestCodeFile(relPath) {
+  if (isFixturePath(relPath)) return false;
+  const segments = relPath.split("/");
+  const dirs = segments.slice(0, -1);
+  if (dirs.some((seg) => seg === "__snapshots__" || /^fixtures?-/.test(seg))) return false;
+  if (TEST_FILE_BASENAME_RE.test(segments[segments.length - 1])) return true;
+  const ext = path.posix.extname(relPath).slice(1).toLowerCase();
+  return CODE_EXTENSIONS.has(ext) && dirs.some((seg) => TEST_DIR_SEGMENTS.has(seg));
 }
 
 // Runner detection: a basename match against a known config-file shape, or
@@ -641,7 +658,7 @@ function findDataFiles(repoPath) {
  * that do/don't have test coverage. See DESIGN.md's "tests" bullet.
  */
 function buildTests(ctx) {
-  const testFileCount = ctx.files.filter(isTestFile).length;
+  const testFileCount = ctx.files.filter(isTestCodeFile).length;
   const sourceFileCount = ctx.files.filter(isSourceFile).length;
 
   const runners = new Set();
@@ -693,7 +710,7 @@ function buildTests(ctx) {
     const prefix = `${dir}/`;
     const filesUnder = ctx.files.filter((rel) => rel.startsWith(prefix));
     const hasSource = filesUnder.some(isSourceFile);
-    const hasTest = filesUnder.some(isTestFile);
+    const hasTest = filesUnder.some(isTestCodeFile);
     if (hasSource && !hasTest) zeroTestDirs.push(dir);
   }
   zeroTestDirs.sort();
@@ -1473,7 +1490,7 @@ const SCOPE_BUILDERS = {
     return { files: sorted(files) };
   },
   tests: (ctx, census, source) => {
-    const files = new Set(ctx.files.filter(isTestFile));
+    const files = new Set(ctx.files.filter(isTestCodeFile));
     for (const rel of ctx.files) {
       const base = rel.slice(rel.lastIndexOf("/") + 1);
       if (RUNNER_CONFIG_PATTERNS.some(({ re }) => re.test(base)) || base === "pytest.ini" || base === "conftest.py") files.add(rel);
