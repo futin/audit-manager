@@ -25,7 +25,7 @@ A field the report needs and this page lacks is added here first, then to the co
 | `dims.skipped` | `[{ dim, reason }]` | *checked.* Dimensions recon skipped, with the census reason (`report-extras.json` `skippedDims`). |
 | `priorReport` | string \| null | Path of the prior markdown report, null on a first audit. |
 | `reportPath` | string | Path of this run's markdown report. |
-| `overall` | `{ grade, bump }` | Overall grade (`A`–`F`, null when nothing ran) and whether the one-letter bump of SKILL.md §5 applied (`grades.json`). |
+| `overall` | `{ grade, bump, score, heldBy? }` | Overall grade (`A`–`F`, null when nothing ran) and score (integer 0–100, null when nothing ran); `heldBy` names the dimension whose cap held the score down, only when the cap applied. `bump` is kept for old records and is always `false` now (`grades.json`). |
 | `census.files` | number | `inventory.fileCount`. |
 | `census.loc` | `{ total, source, docs }` | `total` = sum of `inventory.locByLang`; `source` and `docs` are the grading denominators (census `loc`). |
 | `census.topLanguages` | `[[lang, loc]]` | The five largest entries of `inventory.locByLang`, largest first. |
@@ -43,11 +43,12 @@ markdown prior.
 
 ## `dimensions`
 
-`{ [dim]: { grade, note?, C, I, M, summary?, buckets } }` for every dimension in `dims.run`.
+`{ [dim]: { grade, score?, note?, C, I, M, summary?, buckets } }` for every dimension in `dims.run`.
 
 | Field | Meaning |
 |---|---|
-| `grade` | `A`–`F` from `grades.json`: the worse of the severity ladder and the Minor-density ladder (spec D6). |
+| `grade` | `A`–`F` read off `score` (SKILL.md §5); records from before the health score carry the old severity/density grade. |
+| `score` | Integer 0–100 health score from `grades.json`; absent on records from before the health score. |
 | `note` | `severity only: no denominator` when the density ladder had no denominator. |
 | `C`, `I`, `M` | Critical, Important and Minor counts over graded statuses (`new`, `still-open`, `carried-unchanged`); a finding with several dimensions counts in each. |
 | `summary` | The orchestrator's one-line report-card note (`report-extras.json` `cardNotes[dim]`). |
@@ -101,7 +102,7 @@ no tokens; `runjson.mjs` says so on stderr.
 | `coverage-stats.json` | `record.mjs --dry-run` (§6) | buckets from `dispatched` on |
 | `priors-routed.json` | `reconcile.mjs` (§4) | `firstSeen`; every routed id must appear in `findings`, or `runjson.mjs` refuses to write |
 | `findings.json` | orchestrator (§4) | `findings`, counts |
-| `grades.json` | `grade.mjs` (§5) | `grade`, `note`, `overall` |
+| `grades.json` | `grade.mjs` (§5) | `score`, `grade`, `note`, `overall`, `overallScore`, `heldBy` |
 | `census.json` | `census.mjs` (§1) plus the orchestrator's `stamps` | `census` |
 | `manifest.json` | orchestrator (§2) | `repo`, `tier`, `serial` |
 | `report-extras.json` | orchestrator (§6) | `{ reportPath, priorReport, notCovered, unparsed, skippedDims: { [dim]: reason }, cardNotes: { [dim]: string } }` |

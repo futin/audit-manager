@@ -1,4 +1,4 @@
-export type Grade = 'A' | 'B' | 'C' | 'D' | 'F';
+export type Grade = 'A' | 'B' | 'C' | 'D' | 'E' | 'F';
 
 /** Finding counts by severity: Critical, Important, Minor. */
 export type Counts = { C: number; I: number; M: number };
@@ -40,7 +40,7 @@ export type Buckets = {
   sampleOldest: string | null;
 };
 
-export type DimensionResult = { grade: Grade | null; note?: string; C: number; I: number; M: number; summary?: string; buckets?: Buckets };
+export type DimensionResult = { grade: Grade | null; score?: number | null; note?: string; C: number; I: number; M: number; summary?: string; buckets?: Buckets };
 
 export type AgentUsage = { inputTotal: number; input: number; cacheRead: number; cacheCreation: number; output: number; messages: number };
 
@@ -58,10 +58,12 @@ export type Run = {
   dims: { run: string[]; skipped: { dim: string; reason: string }[] };
   priorReport?: string | null;
   reportPath?: string;
-  overall?: { grade: Grade | null; bump: boolean };
+  overall?: { grade: Grade | null; bump: boolean; score?: number | null; heldBy?: string };
+  /** Set on a record rebuilt from older audit reports (`legacy-chain.mjs`). */
+  imported?: { from: string; at: string };
   census?: {
     files: number;
-    loc: { total: number; source: number; docs: number };
+    loc: { total: number; source: number | null; docs: number | null } | null;
     topLanguages: [string, number][];
     deadCode: unknown;
     stamps: string[];
@@ -87,15 +89,19 @@ export type Meta = { version: string; projectsRoot: string; registryCount: numbe
 export type Mode = { tier: string | null; label: 'incremental' | 'full' | null; fullDims: { dim: string; reason?: string }[] };
 
 /** One valid run record read from `audits/`: its basename, the run day (the filename's leading date, never `run.date`) and the parsed run. */
-export type RunRecord = { file: string; runDay: string; run: Run };
+/** `regraded` is set when the board recomputed the scores (the record had none); `printed` is the letter the record itself carried. */
+export type RunRecord = { file: string; runDay: string; run: Run; regraded?: { printed: string | null } };
 
 export type RowState = 'ok' | 'no-run-record' | 'folder-not-found';
+
+/** The overall result as the API serves it: letter and score, the dimension that capped it, and the printed letter when the board regraded the record. */
+export type OverallView = { grade: string | null; score: number | null; heldBy: string | null; regraded: { printed: string | null } | null };
 
 export type LatestSummary = {
   runId: string;
   runDay: string;
   mode: Mode;
-  overall: { grade: string | null; bump: boolean };
+  overall: OverallView;
   /** Every dimension key; null when the dimension is not in `dims.run` or has no grade. */
   grades: Record<string, string | null>;
   open: Counts;
@@ -110,6 +116,7 @@ export type RowSummary = {
   latest: LatestSummary | null;
   hasPrior: boolean;
   priorGrade: string | null;
+  priorScore: number | null;
   runCount: number;
   mdOnly: number;
   unreadable: { file: string; cause: string }[];
@@ -117,16 +124,22 @@ export type RowSummary = {
 
 export type RowsResponse = { registry: { readable: boolean; cause?: string }; rows: RowSummary[] };
 
-export type RunListItem = { runId: string; runDay: string; tier: string | null; overall: { grade: string | null; bump: boolean }; open: Counts };
+export type RunListItem = { runId: string; runDay: string; tier: string | null; overall: OverallView; open: Counts };
 
-export type RunDetail = { run: Run; runDay: string; file: string; prior: { runId: string; runDay: string } | null; open: Counts; mode: Mode };
+export type RunDetail = { run: Run; runDay: string; file: string; prior: { runId: string; runDay: string } | null; open: Counts; mode: Mode; regraded: { printed: string | null } | null };
 
 export type TrendColumn = {
   runId: string;
   runDay: string;
   tier: string | null;
   overall: string | null;
-  grades: Record<string, { grade: string | null; carried: boolean }>;
+  overallScore: number | null;
+  /** True when the board regraded this run's record (it carried no scores). */
+  regraded: boolean;
+  /** Findings with status `new` / `resolved` in this run's own record. */
+  added: number;
+  resolved: number;
+  grades: Record<string, { grade: string | null; score: number | null; carried: boolean }>;
   open: Counts;
 };
 
@@ -149,6 +162,5 @@ export type TrendsResponse = {
   mdOnly: number;
   unreadable: number;
   columns: TrendColumn[];
-  newest: { new: number; resolved: number; refuted: number } | null;
   aging: AgingItem[];
 };

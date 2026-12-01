@@ -1,11 +1,11 @@
 import { VersionChip } from 'ui-kit';
+import { gradeClass } from '../lib/grades';
 import type { Meta, RowSummary } from '../../../shared/types';
 import { routeHref, type Route } from '../lib/route';
 
-const GRADE_CLASS: Record<string, string> = { A: 'gG', B: 'gG', C: 'gC', D: 'gD', F: 'gF' };
 
 function GradeLetter({ grade }: { grade: string | null | undefined }) {
-  return <span className={`gr sm ${(grade && GRADE_CLASS[grade]) || 'gN'}`}>{grade ?? '–'}</span>;
+  return <span className={`gr sm ${gradeClass(grade)}`}>{grade ?? '–'}</span>;
 }
 
 const noop = () => {};

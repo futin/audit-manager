@@ -1,5 +1,5 @@
 import { loadSkill } from '../../server/src/skill/skill';
-import { GRADE_ORDER, addDays, daysBetween, gradeIndex, modeNote, modeOf, openCounts, tierMode } from '../../shared/derive';
+import { addDays, daysBetween, modeNote, modeOf, openCounts, tierMode } from '../../shared/derive';
 import type { Run } from '../../shared/types';
 import { baseRun, makeHome, makeRepo, strippedRun } from '../fixtures';
 import { readRow } from '../../server/src/records/reader';
@@ -60,15 +60,6 @@ describe('derive', () => {
       const mode = { db: { mode: 'full' }, docs: { mode: 'delta' } } as Run['mode'];
       expect(modeNote(modeOf(withMode(mode), dims))).toBe('db ran full');
     });
-  });
-
-  it('grades', () => {
-    expect(GRADE_ORDER).toEqual(['F', 'D', 'C', 'B', 'A']);
-    expect(gradeIndex('F')).toBe(0);
-    expect(gradeIndex('A')).toBe(4);
-    expect(gradeIndex(null)).toBe(-1);
-    expect(gradeIndex(undefined)).toBe(-1);
-    expect(gradeIndex('Z')).toBe(-1);
   });
 
   it('daysBetween across DST', () => {

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 
+import type { Grade, Run } from '../../shared/types';
 import { rowId } from '../../server/src/registry/row-id';
 import { baseRun, bootApp, makeHome, makeRepo, runAt, strippedRun, writeRegistry } from '../fixtures';
 
@@ -14,6 +15,21 @@ const entry = (path: string, extra: object = {}) => ({
   updatedAt: '2026-11-02T00:00:00.000Z',
   ...extra
 });
+
+/** Gives a run the score keys the skill now writes, so the board serves its stored letter instead of regrading it. */
+function stored(run: Run, grade: Grade): Run {
+  for (const d of run.dims.run) run.dimensions[d].score = 50;
+  run.overall = { grade, bump: false, score: 50 };
+  return run;
+}
+
+/** A stored record capped by `bugs`: overall D 52, scores on every ran dimension. */
+function capped(runId: string): Run {
+  const run = runAt(runId);
+  for (const d of run.dims.run) run.dimensions[d].score = 70;
+  run.overall = { grade: 'D', bump: false, score: 52, heldBy: 'bugs' };
+  return run;
+}
 
 describe('rows API', () => {
   let app: NestExpressApplication;
@@ -28,8 +44,8 @@ describe('rows API', () => {
   const get = (url: string) => request(app.getHttpServer()).get(url);
 
   it('a whole-repo and a scoped entry give two rows', async () => {
-    const brick = makeRepo(root, 'brick', [{ file: '2026-11-30-audit.json', run: runAt('20261130T090000-aaaaaaa', { overall: { grade: 'B', bump: false } }) }]);
-    const web = makeRepo(brick, 'apps/web', [{ file: '2026-11-30-audit.json', run: runAt('20261130T090000-bbbbbbb', { overall: { grade: 'D', bump: false } }) }]);
+    const brick = makeRepo(root, 'brick', [{ file: '2026-11-30-audit.json', run: stored(runAt('20261130T090000-aaaaaaa'), 'B') }]);
+    const web = makeRepo(brick, 'apps/web', [{ file: '2026-11-30-audit.json', run: stored(runAt('20261130T090000-bbbbbbb'), 'D') }]);
     writeRegistry(home, [entry(brick, { name: 'brick' }), entry(web, { scope: 'apps/web', name: 'brick › apps/web' })]);
     const res = await get('/api/rows').expect(200);
     expect(res.body.registry).toEqual({ readable: true });
@@ -44,16 +60,38 @@ describe('rows API', () => {
     const p = makeRepo(root, 'a', [{ file: '2026-11-29-audit.json', run: baseRun() }]);
     writeRegistry(home, [entry(p)]);
     const [row] = (await get('/api/rows').expect(200)).body.rows;
-    expect(row.latest.grades).toEqual({ architecture: null, 'fe-be': 'C', db: null, runtime: 'B', tests: null, docs: 'B', bugs: null, security: 'A' });
+    expect(row.latest.grades).toEqual({ architecture: null, 'fe-be': 'B', db: null, runtime: 'A', tests: null, docs: 'A', bugs: null, security: 'A' });
     expect(row.latest.open).toEqual({ C: 0, I: 1, M: 5 });
-    expect(row.latest.overall).toEqual({ grade: 'B', bump: true });
-    expect(row).toMatchObject({ id: rowId(p), state: 'ok', hasPrior: false, priorGrade: null, runCount: 1, mdOnly: 0, unreadable: [], scope: '.', path: p });
+    expect(row.latest.overall).toEqual({ grade: 'A', score: 92, heldBy: null, regraded: { printed: 'B' } });
+    expect(row).toMatchObject({ id: rowId(p), state: 'ok', hasPrior: false, priorGrade: null, priorScore: null, runCount: 1, mdOnly: 0, unreadable: [], scope: '.', path: p });
     expect(row.latest).toMatchObject({ runId: baseRun().runId, runDay: '2026-11-29' });
+  });
+
+  it('a stored, capped record is served as written', async () => {
+    const p = makeRepo(root, 'a', [{ file: '2026-11-29-audit.json', run: capped('20261129T090000-aaaaaaa') }]);
+    writeRegistry(home, [entry(p)]);
+    const [row] = (await get('/api/rows').expect(200)).body.rows;
+    expect(row.latest.overall).toEqual({ grade: 'D', score: 52, heldBy: 'bugs', regraded: null });
+    const id = rowId(p);
+    expect((await get(`/api/rows/${id}/runs`).expect(200)).body[0].overall).toEqual({ grade: 'D', score: 52, heldBy: 'bugs', regraded: null });
+    expect((await get(`/api/rows/${id}/runs/20261129T090000-aaaaaaa`).expect(200)).body.regraded).toBeNull();
+  });
+
+  it('prior score', async () => {
+    const prior = capped('20261120T090000-aaaaaaa');
+    prior.overall = { grade: 'C', bump: false, score: 65 };
+    const p = makeRepo(root, 'a', [
+      { file: '2026-11-20-audit.json', run: prior },
+      { file: '2026-11-29-audit.json', run: baseRun() }
+    ]);
+    writeRegistry(home, [entry(p)]);
+    const [row] = (await get('/api/rows').expect(200)).body.rows;
+    expect(row).toMatchObject({ hasPrior: true, priorGrade: 'C', priorScore: 65 });
   });
 
   it('prior grade', async () => {
     const p = makeRepo(root, 'a', [
-      { file: '2026-11-20-audit.json', run: runAt('20261120T090000-aaaaaaa', { overall: { grade: 'D', bump: false } }) },
+      { file: '2026-11-20-audit.json', run: stored(runAt('20261120T090000-aaaaaaa'), 'D') },
       { file: '2026-11-29-audit.json', run: baseRun() }
     ]);
     writeRegistry(home, [entry(p)]);
@@ -76,7 +114,7 @@ describe('rows API', () => {
     expect((await get(`/api/rows/${rowId(gone)}/runs`).expect(200)).body).toEqual([]);
     await get(`/api/rows/${rowId(gone)}/runs/x`).expect(404, { message: 'No such run.' });
     const t = (await get(`/api/rows/${rowId(mdOnly)}/trends?last=all`).expect(200)).body;
-    expect(t).toMatchObject({ columns: [], mdOnly: 1, total: 0, newest: null });
+    expect(t).toMatchObject({ columns: [], mdOnly: 1, total: 0 });
     const tb = (await get(`/api/rows/${rowId(bad)}/trends?last=all`).expect(200)).body;
     expect(tb).toMatchObject({ unreadable: 1, total: 1 });
   });
@@ -98,7 +136,7 @@ describe('rows API', () => {
     it('run list, oldest first', async () => {
       const list = (await get(`/api/rows/${id}/runs`).expect(200)).body;
       expect(list.map((r: { runId: string }) => r.runId)).toEqual([r1, baseRun().runId]);
-      expect(list[1]).toEqual({ runId: baseRun().runId, runDay: '2026-11-29', tier: 'deep', overall: { grade: 'B', bump: true }, open: { C: 0, I: 1, M: 5 } });
+      expect(list[1]).toEqual({ runId: baseRun().runId, runDay: '2026-11-29', tier: 'deep', overall: { grade: 'A', score: 92, heldBy: null, regraded: { printed: 'B' } }, open: { C: 0, I: 1, M: 5 } });
     });
 
     it('run detail', async () => {
@@ -108,6 +146,7 @@ describe('rows API', () => {
       expect(d.mode.label).toBe('incremental');
       expect(d).toMatchObject({ runDay: '2026-11-29', file: '2026-11-29-audit.json' });
       expect(d.run.runId).toBe(baseRun().runId);
+      expect(d.regraded).toEqual({ printed: 'B' });
       const first = (await get(`/api/rows/${id}/runs/${r1}`).expect(200)).body;
       expect(first.prior).toBeNull();
     });
@@ -166,7 +205,7 @@ describe('rows API', () => {
     const p = makeRepo(root, 's', [{ file: '2026-11-30-audit.json', run }]);
     writeRegistry(home, [entry(p)]);
     const rows = (await get('/api/rows').expect(200)).body.rows;
-    expect(rows[0].latest.overall).toEqual({ grade: null, bump: false });
+    expect(rows[0].latest.overall).toEqual({ grade: null, score: null, heldBy: null, regraded: { printed: null } });
     expect(Object.values(rows[0].latest.grades).every((g) => g === null)).toBe(true);
     expect(rows[0].latest.mode.label).toBeNull();
     const d = (await get(`/api/rows/${rowId(p)}/runs/${run.runId}`).expect(200)).body;
@@ -174,7 +213,7 @@ describe('rows API', () => {
     const t = (await get(`/api/rows/${rowId(p)}/trends?last=all`).expect(200)).body;
     expect(t.aging).toHaveLength(1);
     expect(t.aging[0].firstSeen).toBe('2026-11-30');
-    expect((await get(`/api/rows/${rowId(p)}/runs`).expect(200)).body[0].overall).toEqual({ grade: null, bump: false });
+    expect((await get(`/api/rows/${rowId(p)}/runs`).expect(200)).body[0].overall).toEqual({ grade: null, score: null, heldBy: null, regraded: { printed: null } });
   });
 
   it('unreadable registry', async () => {

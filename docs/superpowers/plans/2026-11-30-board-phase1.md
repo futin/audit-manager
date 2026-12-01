@@ -14,7 +14,7 @@ runs and trends under `/api`. The client draws the four mocked views with backlo
 React 18.3 + Vite 5.4, Jest 29 + ts-jest + Testing Library 16 + supertest, Docker Compose. No database, no router library, no chart library.
 
 **Spec:** [`docs/superpowers/specs/2026-11-30-board-phase1-design.md`](../specs/2026-11-30-board-phase1-design.md). Mocks:
-[`2026-11-30-board-phase1-mockups/`](../specs/2026-11-30-board-phase1-mockups/) — read `00-mock-audit.md` first; where a mock and the spec disagree, the
+[`docs/design/mockups/`](../../design/mockups/) (the current design; phase 1 as locked is `e227db3:docs/superpowers/specs/2026-11-30-board-phase1-mockups/`) — read `00-mock-audit.md` first; where a mock and the spec disagree, the
 spec wins. Executors read the spec section each task names; this plan does not repeat the spec's copy where the task cites the section.
 
 **How to read this plan (override of the writing-plans template):** tasks specify behaviour, signatures, exact values and exact test *cases* — never
@@ -838,7 +838,7 @@ Spec §10 Visual. Mocks: all five `.dc.html` files and `00-mock-audit.md`.
   Long names (≥40 chars) and a 4-digit open count in one row, to check overflow.
 - [ ] **Step 2: Start** `AM_HOME=<scratch> pnpm run dev` and `pnpm run dev:web` in the background, recording each pid; open
   http://localhost:5179 in the built-in browser.
-- [ ] **Step 3: Run `/ui-verify`** against `docs/superpowers/specs/2026-11-30-board-phase1-mockups/` (Main, Run, Trends, Settings, Pickers),
+- [ ] **Step 3: Run `/ui-verify`** against `docs/design/mockups/` (Main, Run, Trends, Settings, Pickers),
   with `00-mock-audit.md` as the list of intended differences; check each of the five themes once on Overview.
 - [ ] **Step 4: Fix** each defect it reports on the branch, re-run the affected tests and `pnpm test`.
 - [ ] **Step 5: Stop** the two servers by their recorded pids. Commit fixes as `fix(board): match the mocks` (files by path).

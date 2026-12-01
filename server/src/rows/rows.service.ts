@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 
 import { modeOf, openCounts } from '../../../shared/derive';
-import type { RegistryEntry, RowsResponse, RowSummary, RunDetail, RunListItem, TrendsResponse } from '../../../shared/types';
+import type { OverallView, RegistryEntry, RunRecord, RowsResponse, RowSummary, RunDetail, RunListItem, TrendsResponse } from '../../../shared/types';
 import { RegistryService } from '../registry/registry.service';
 import { readRow, type RowData } from '../records/reader';
 import { SKILL, type Skill } from '../skill/skill';
@@ -36,7 +36,7 @@ export class RowsService {
           runId: newest.run.runId,
           runDay: newest.runDay,
           mode: modeOf(newest.run, this.skill.DIMENSIONS),
-          overall: { grade: newest.run.overall?.grade ?? null, bump: newest.run.overall?.bump ?? false },
+          overall: overallView(newest),
           grades: Object.fromEntries(
             this.skill.DIMENSIONS.map((d) => [d, newest.run.dims.run.includes(d) ? (newest.run.dimensions[d]?.grade ?? null) : null])
           ),
@@ -52,6 +52,7 @@ export class RowsService {
       latest,
       hasPrior: prior !== undefined,
       priorGrade: prior?.run.overall?.grade ?? null,
+      priorScore: prior?.run.overall?.score ?? null,
       runCount: runs.length,
       mdOnly,
       unreadable
@@ -72,12 +73,12 @@ export class RowsService {
   }
 
   runs(id: string): RunListItem[] {
-    return this.row(id).runs.map(({ runDay, run }) => ({
-      runId: run.runId,
-      runDay,
-      tier: run.tier ?? null,
-      overall: { grade: run.overall?.grade ?? null, bump: run.overall?.bump ?? false },
-      open: openCounts(run.findings)
+    return this.row(id).runs.map((rec) => ({
+      runId: rec.run.runId,
+      runDay: rec.runDay,
+      tier: rec.run.tier ?? null,
+      overall: overallView(rec),
+      open: openCounts(rec.run.findings)
     }));
   }
 
@@ -91,7 +92,8 @@ export class RowsService {
       file,
       prior: before ? { runId: before.run.runId, runDay: before.runDay } : null,
       open: openCounts(run.findings),
-      mode: modeOf(run, this.skill.DIMENSIONS)
+      mode: modeOf(run, this.skill.DIMENSIONS),
+      regraded: row.runs[index].regraded ?? null
     };
   }
 
@@ -114,6 +116,10 @@ export class RowsService {
     const range = parseRange(query);
     return buildTrends(row.runs, range, this.skill.DIMENSIONS, row.mdOnly, row.unreadable.length);
   }
+}
+
+function overallView({ run, regraded }: RunRecord): OverallView {
+  return { grade: run.overall?.grade ?? null, score: run.overall?.score ?? null, heldBy: run.overall?.heldBy ?? null, regraded: regraded ?? null };
 }
 
 function parseRange({ last, from, to }: { last?: unknown; from?: unknown; to?: unknown }): TrendRange {

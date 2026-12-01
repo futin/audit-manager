@@ -28,6 +28,12 @@ describe('skill bridge', () => {
     expect(skill.register.entryName('/a/b/apps/web', 'apps/web')).toBe('b › apps/web');
   });
 
+  it('exposes the grade functions', async () => {
+    const { grade } = await loadSkill();
+    expect(grade.gradeDimension({ C: 1, I: 0, M: 0, loc: 100000 })).toEqual({ score: 50, grade: 'D' });
+    expect(typeof grade.overallOf).toBe('function');
+  });
+
   it('memoises: a second call returns the same object', async () => {
     expect(await loadSkill()).toBe(await loadSkill());
   });

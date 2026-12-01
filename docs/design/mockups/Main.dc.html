@@ -27,7 +27,7 @@ button{font:inherit;color:inherit}
 .gr{width:30px;height:26px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px}
 .gr.sm{width:22px;height:20px;border-radius:6px;font-size:11px}
 .gr.big{width:40px;height:36px;border-radius:10px;font-size:18px}
-.gG{background:var(--t-green);color:var(--green)}.gC{background:var(--t-must);color:var(--mustard-ink)}.gD{background:var(--t-amber);color:var(--amber-ink)}.gF{background:var(--t-red);color:var(--red)}.gN{background:transparent;color:var(--ink3);font-weight:500}
+.gG{background:var(--t-green);color:var(--green)}.gC{background:var(--t-must);color:var(--mustard-ink)}.gD{background:var(--t-amber);color:var(--amber-ink)}.gE{background:var(--t-amber);color:var(--red)}.gF{background:var(--t-red);color:var(--red)}.gN{background:transparent;color:var(--ink3);font-weight:500}
 .chip{height:32px;padding:0 12px;border-radius:10px;border:1px solid var(--hairline2);background:var(--strip);font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;cursor:pointer}
 .seg{display:inline-flex;background:var(--steel);border-radius:10px;padding:3px;gap:2px}
 .seg>button{height:26px;padding:0 10px;border-radius:8px;border:0;background:transparent;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500;color:var(--ink2);cursor:pointer}
@@ -46,7 +46,7 @@ html,body{min-height:100%}
 .kpi-l{font-size:12px;color:var(--ink3)}.kpi-v{font-size:26px;font-weight:600;letter-spacing:-.02em;line-height:1.1}.kpi-s{font-size:11.5px;color:var(--ink3)}
 .pane{background:var(--strip);border:1px solid var(--hairline);border-radius:14px;padding:16px;min-width:0}
 .scroll{overflow-x:auto}
-.grid{display:grid;grid-template-columns:minmax(210px,1.6fr) 64px repeat(8,52px) 120px 118px 92px;min-width:1060px}
+.grid{display:grid;grid-template-columns:minmax(170px,1.4fr) 84px repeat(8,46px) 104px 100px 118px;min-width:944px}
 .grid>.h{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);padding:8px 6px;border-bottom:1px solid var(--hairline);white-space:nowrap}
 .grid>.c{padding:10px 6px;border-bottom:1px solid var(--hairline);font-size:13px;min-height:50px;display:flex;align-items:center}
 .up{color:var(--green);font-weight:600}.down{color:var(--red);font-weight:600}.eq{color:var(--ink3)}
@@ -96,7 +96,7 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
     <section class="pane" aria-label="Grades by repo">
       <div class="row" style="margin-bottom:10px">
         <div style="font-size:15px;font-weight:600">Grades by repo</div>
-        <span class="sm muted">latest run of each · open counts are Critical · Important · Minor</span>
+        <span class="sm muted">latest run of each · overall health score 0–100 · open counts are Critical · Important · Minor</span>
       </div>
       <div class="scroll">
         <div class="grid" role="table" aria-label="Latest grade per dimension">
@@ -105,14 +105,14 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
           <div class="h">Open C · I · M</div><div class="h">Last run</div><div class="h">vs prior</div>
           <sc-for list="{{audited}}" as="r" hint-placeholder-count="5">
             <div class="c" style="gap:8px"><a href="Run.dc.html" style="font-weight:600">{{r.name}}</a><sc-if value="{{r.stale}}" hint-placeholder-val="{{false}}"><span class="pill a">stale</span></sc-if></div>
-            <div class="c"><span class="gr big {{r.cls}}">{{r.overall}}</span></div>
+            <div class="c" style="gap:8px"><span class="gr big {{r.cls}}">{{r.overall}}</span><span style="font-weight:700;font-size:17px;font-variant-numeric:tabular-nums">{{r.score}}</span></div>
             <sc-for list="{{r.dims}}" as="d" hint-placeholder-count="8"><div class="c"><span class="gr {{d.cls}}">{{d.g}}</span></div></sc-for>
             <div class="c mono"><span style="color:{{r.critColor}};font-weight:600">{{r.c}}</span>&#160;·&#160;{{r.i}}&#160;·&#160;{{r.m}}</div>
             <div class="c sm"><span>{{r.last}}<br><span class="muted xs">{{r.tier}}</span></span></div>
             <div class="c sm"><span class="{{r.dCls}}">{{r.delta}}</span></div>
           </sc-for>
         </div>
-        <div class="row" style="padding:12px 6px;min-width:1060px">
+        <div class="row" style="padding:12px 6px;min-width:944px">
           <span style="font-weight:600;font-size:13px;color:var(--ink2)">guide-manager</span>
           <span class="sm muted">registered · 3 markdown-only reports, no run record — shows here after its next /audit</span>
         </div>
@@ -120,10 +120,11 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
     </section>
 
     <div class="legend">
-      <span class="row" style="gap:6px"><span class="gr sm gG">B</span>A–B</span>
-      <span class="row" style="gap:6px"><span class="gr sm gC">C</span>C</span>
-      <span class="row" style="gap:6px"><span class="gr sm gD">D</span>D</span>
-      <span class="row" style="gap:6px"><span class="gr sm gF">F</span>E–F</span>
+      <span class="row" style="gap:6px"><span class="gr sm gG">B</span>A 90+ · B 75+</span>
+      <span class="row" style="gap:6px"><span class="gr sm gC">C</span>60+</span>
+      <span class="row" style="gap:6px"><span class="gr sm gD">D</span>45+</span>
+      <span class="row" style="gap:6px"><span class="gr sm gE">E</span>30+</span>
+      <span class="row" style="gap:6px"><span class="gr sm gF">F</span>below 30</span>
       <span class="row" style="gap:6px"><span class="gr sm gN">–</span>dimension not run (skipped by recon)</span>
       <span class="sp"></span>
       <span>Row opens the repo's latest run</span>
@@ -134,14 +135,23 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":960}}'>
 class Component extends DCLogic {
   renderVals() {
-    const cls = (g) => (g === 'A' || g === 'B') ? 'gG' : g === 'C' ? 'gC' : g === 'D' ? 'gD' : (g === 'E' || g === 'F') ? 'gF' : 'gN';
+    const band = (n) => n >= 90 ? 'A' : n >= 75 ? 'B' : n >= 60 ? 'C' : n >= 45 ? 'D' : n >= 30 ? 'E' : 'F';
+    const cls = (g) => (g === 'A' || g === 'B') ? 'gG' : g === 'C' ? 'gC' : g === 'D' ? 'gD' : g === 'E' ? 'gE' : g === 'F' ? 'gF' : 'gN';
+    // Latest score per dimension (arch, fe-be, db, tests, docs, bugs, runtime, security); '-' = not run. Overall follows the rule.
+    const overallOf = (ran) => Math.min(Math.round(ran.reduce((x, y) => x + y, 0) / ran.length), Math.min(...ran) + 15);
+    const change = (prior, now) => prior === now ? { delta: `= ${band(now)} ${now}`, dCls: 'eq' }
+      : { delta: `${prior < now ? '↑' : '↓'} ${band(prior)} ${prior} → ${band(now)} ${now}`, dCls: prior < now ? 'up' : 'down' };
     const rows = [
-      { name: 'ixray', overall: 'C', dims: 'C B D C B C – C', c: 1, i: 5, m: 7, last: '27 Nov', tier: 'deep · incremental', delta: '↑ D → C', dCls: 'up', stale: false },
-      { name: 'lookout', overall: 'C', dims: 'C B C D B C – B', c: 1, i: 4, m: 12, last: '31 Oct', tier: 'quick', delta: '↓ B → C', dCls: 'down', stale: true },
-      { name: 'claude-agents-dashboard', overall: 'B', dims: 'B C – B B B B B', c: 0, i: 1, m: 9, last: '29 Nov', tier: 'deep · incremental', delta: '= B', dCls: 'eq', stale: false },
-      { name: 'brickwright', overall: 'B', dims: 'B – – C B B – A', c: 0, i: 2, m: 6, last: '31 Oct', tier: 'deep · full', delta: '= B', dCls: 'eq', stale: true },
-      { name: 'backlog-manager', overall: 'A', dims: 'A B – A B A B A', c: 0, i: 0, m: 4, last: '28 Nov', tier: 'deep · incremental', delta: '↑ B → A', dCls: 'up', stale: false }
-    ];
+      { name: 'ixray', scores: '66 80 50 64 82 61 - 70', prior: 52, c: 1, i: 5, m: 7, last: '27 Nov', tier: 'deep · incremental', stale: false },
+      { name: 'lookout', scores: '68 79 62 50 84 61 - 77', prior: 76, c: 1, i: 4, m: 12, last: '31 Oct', tier: 'quick', stale: true },
+      { name: 'claude-agents-dashboard', scores: '80 63 - 84 92 83 97 100', prior: 80, c: 0, i: 1, m: 9, last: '29 Nov', tier: 'deep · incremental', stale: false },
+      { name: 'brickwright', scores: '81 - - 72 85 79 - 95', prior: 82, c: 0, i: 2, m: 6, last: '31 Oct', tier: 'deep · full', stale: true },
+      { name: 'backlog-manager', scores: '95 88 - 96 86 100 87 100', prior: 86, c: 0, i: 0, m: 4, last: '28 Nov', tier: 'deep · incremental', stale: false }
+    ].map((r) => {
+      const list = r.scores.split(' ');
+      const score = overallOf(list.filter((v) => v !== '-').map(Number));
+      return { ...r, score, overall: band(score), dims: list.map((v) => (v === '-' ? '–' : band(Number(v)))).join(' '), ...change(r.prior, score) };
+    });
     const audited = rows.map((r) => ({
       ...r,
       cls: cls(r.overall),

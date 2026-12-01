@@ -26,7 +26,7 @@ button{font:inherit;color:inherit}
 .dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none;background:var(--ink3)}.dot.g{background:var(--green-solid)}
 .gr{width:30px;height:26px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex:none}
 .gr.sm{width:22px;height:20px;border-radius:6px;font-size:11px}
-.gG{background:var(--t-green);color:var(--green)}.gC{background:var(--t-must);color:var(--mustard-ink)}.gD{background:var(--t-amber);color:var(--amber-ink)}.gF{background:var(--t-red);color:var(--red)}.gN{background:transparent;color:var(--ink3);font-weight:500}
+.gG{background:var(--t-green);color:var(--green)}.gC{background:var(--t-must);color:var(--mustard-ink)}.gD{background:var(--t-amber);color:var(--amber-ink)}.gE{background:var(--t-amber);color:var(--red)}.gF{background:var(--t-red);color:var(--red)}.gN{background:transparent;color:var(--ink3);font-weight:500}
 .gr.carried{background:transparent;box-shadow:inset 0 0 0 1.5px var(--hairline2);color:var(--ink3);font-weight:600}
 .chip{height:32px;padding:0 12px;border-radius:10px;border:1px solid var(--hairline2);background:var(--strip);font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;cursor:pointer}
 .seg{display:inline-flex;background:var(--steel);border-radius:10px;padding:3px;gap:2px}
@@ -44,8 +44,9 @@ html,body{min-height:100%}
 .pane{background:var(--strip);border:1px solid var(--hairline);border-radius:14px;padding:16px;min-width:0}
 .pt{font-size:15px;font-weight:600}
 .scroll{overflow-x:auto}
-.mx{display:grid;grid-template-columns:130px repeat(5,104px);min-width:660px}
-.mx>div{padding:8px 6px;border-bottom:1px solid var(--hairline);font-size:13px;display:flex;align-items:center;min-height:42px}
+.mx{display:grid;grid-template-columns:130px repeat(5,116px);min-width:720px}
+.mx>div{padding:8px 6px;border-bottom:1px solid var(--hairline);font-size:13px;display:flex;align-items:center;gap:8px;min-height:42px}
+.sc{font-weight:600;font-size:13px;font-variant-numeric:tabular-nums}.sc.carried{color:var(--ink3);font-weight:500}
 .mx>.h{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);min-height:0}
 .split{display:flex;flex-wrap:wrap;gap:12px;align-items:stretch}
 .chart{display:flex;align-items:flex-end;gap:18px;height:210px;padding:0 8px;border-bottom:1px solid var(--hairline2)}
@@ -54,6 +55,9 @@ html,body{min-height:100%}
 .stack>i{display:block;width:100%}
 .lbl{display:flex;gap:18px;padding:6px 8px 0}
 .lbl>div{width:52px;text-align:center;font-size:11.5px;color:var(--ink3)}
+.flow{display:flex;gap:18px;padding:2px 8px 0}
+.flow>div{width:52px;text-align:center;white-space:nowrap}
+.up{color:var(--red);font-weight:600}.down{color:var(--green);font-weight:600}
 .age{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--hairline)}
 .age:last-child{border-bottom:0}
 .days{min-width:54px;font-weight:700;font-size:15px}
@@ -96,22 +100,23 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
     </div>
 
     <section class="pane" aria-label="Grades across runs">
-      <div class="row" style="margin-bottom:6px"><span class="pt">Grades across runs</span><span class="sm muted">outlined = dimension not run that time, last grade carried</span></div>
+      <div class="row" style="margin-bottom:6px;flex-wrap:wrap"><span class="pt">Grades across runs</span><span class="sm muted">health score 0–100 · A 90+ · B 75+ · C 60+ · D 45+ · E 30+ · F below 30 · outlined = not run that time, last score carried</span></div>
       <div class="scroll">
         <div class="mx" role="table" aria-label="Grade per dimension per run">
           <div class="h">Dimension</div><div class="h">12 Nov · deep</div><div class="h">20 Nov · quick</div><div class="h">25 Nov · deep</div><div class="h">27 Nov · deep</div><div class="h">29 Nov · deep</div>
           <sc-for list="{{mx}}" as="r" hint-placeholder-count="9">
             <div style="font-weight:{{r.w}}">{{r.name}}</div>
-            <sc-for list="{{r.cells}}" as="c" hint-placeholder-count="5"><div><span class="gr {{c.cls}}">{{c.g}}</span></div></sc-for>
+            <sc-for list="{{r.cells}}" as="c" hint-placeholder-count="5"><div><span class="gr {{c.cls}}">{{c.g}}</span><span class="sc {{c.scCls}}">{{c.score}}</span></div></sc-for>
           </sc-for>
         </div>
       </div>
+      <div class="xs muted" style="margin-top:10px">3 of 5 runs regraded with the current rule · their markdown reports still print the older letter</div>
     </section>
 
     <div class="split">
       <section class="pane" style="flex:1 1 360px" aria-label="Open findings per run">
-        <div class="row" style="margin-bottom:14px"><span class="pt">Open findings per run</span></div>
-        <div class="chart" role="img" aria-label="Open findings: 12 Nov 4 Important 12 Minor; 20 Nov 3 Important 11 Minor; 25 Nov 3 Important 10 Minor; 27 Nov 2 Important 11 Minor; 29 Nov 1 Important 9 Minor; no Critical">
+        <div class="row" style="margin-bottom:14px;flex-wrap:wrap"><span class="pt">Open findings per run</span><span class="sp"></span><span class="sm muted">in range: <span class="up">+{{flow.found}} found</span> · <span class="down">−{{flow.resolved}} resolved</span> · {{flow.open}} open now</span></div>
+        <div class="chart" role="img" aria-label="Open findings: 12 Nov 4 Important 12 Minor, 16 new, 0 resolved; 20 Nov 3 Important 11 Minor, 2 new, 4 resolved; 25 Nov 3 Important 10 Minor, 3 new, 4 resolved; 27 Nov 2 Important 11 Minor, 4 new, 4 resolved; 29 Nov 1 Important 9 Minor, 3 new, 6 resolved; no Critical">
           <sc-for list="{{bars}}" as="b" hint-placeholder-count="5">
             <div class="col">
               <span class="sm" style="font-weight:600">{{b.total}}</span>
@@ -120,11 +125,14 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
           </sc-for>
         </div>
         <div class="lbl"><div>12 Nov</div><div>20 Nov</div><div>25 Nov</div><div>27 Nov</div><div>29 Nov</div></div>
+        <div class="flow xs">
+          <sc-for list="{{bars}}" as="b" hint-placeholder-count="5"><div><span class="up">+{{b.added}}</span> <span class="down">−{{b.resolved}}</span></div></sc-for>
+        </div>
         <div class="row xs muted" style="gap:14px;margin-top:14px;flex-wrap:wrap">
           <span class="row" style="gap:6px"><i style="width:10px;height:10px;border-radius:3px;background:var(--red);display:inline-block"></i>Critical</span>
           <span class="row" style="gap:6px"><i style="width:10px;height:10px;border-radius:3px;background:var(--amber);display:inline-block"></i>Important</span>
           <span class="row" style="gap:6px"><i style="width:10px;height:10px;border-radius:3px;background:var(--minor);display:inline-block"></i>Minor</span>
-          <span class="sp"></span><span>29 Nov: +3 new · −2 resolved · 1 refuted</span>
+          <span class="sp"></span><span>under each bar: <span class="up">+new</span> <span class="down">−resolved</span> in that run</span>
         </div>
       </section>
 
@@ -148,29 +156,42 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1040}}'>
 class Component extends DCLogic {
   renderVals() {
-    const cls = (g) => (g === 'A' || g === 'B') ? 'gG' : g === 'C' ? 'gC' : g === 'D' ? 'gD' : (g === 'E' || g === 'F') ? 'gF' : 'gN';
-    const cell = (s) => s.startsWith('~') ? { g: s.slice(1), cls: 'carried' } : { g: s, cls: cls(s) };
-    const rows = [
-      ['overall', 'C B B C B'],
-      ['architecture', 'C ~C B ~B ~B'],
-      ['fe-be', 'B B B B C'],
-      ['db', '– – – – –'],
-      ['tests', 'C ~C C B ~B'],
-      ['docs', 'B C B C B'],
-      ['bugs', 'C B B ~B ~B'],
-      ['runtime', 'B ~B ~B C B'],
-      ['security', 'A ~A A A A']
-    ];
-    const mx = rows.map(([name, cells], i) => ({ name, w: i === 0 ? 700 : 500, cells: cells.split(' ').map(cell) }));
+    const band = (n) => n >= 90 ? 'A' : n >= 75 ? 'B' : n >= 60 ? 'C' : n >= 45 ? 'D' : n >= 30 ? 'E' : 'F';
+    const cls = (g) => (g === 'A' || g === 'B') ? 'gG' : g === 'C' ? 'gC' : g === 'D' ? 'gD' : g === 'E' ? 'gE' : g === 'F' ? 'gF' : 'gN';
+    // Health score per run; '~' = dimension not run, score carried; '-' = never run. Overall follows the rule: mean of the dimensions that ran,
+    // capped at the lowest of them + 15.
+    const dims = [
+      ['architecture', '66 ~66 80 ~80 ~80'],
+      ['fe-be', '79 77 81 83 63'],
+      ['db', '- - - - -'],
+      ['tests', '68 ~68 71 84 ~84'],
+      ['docs', '82 72 86 70 92'],
+      ['bugs', '64 81 83 ~83 ~83'],
+      ['runtime', '80 ~80 ~80 66 97'],
+      ['security', '96 ~96 98 97 100']
+    ].map(([name, s]) => [name, s.split(' ')]);
+    const overall = [0, 1, 2, 3, 4].map((k) => {
+      const ran = dims.map(([, c]) => c[k]).filter((v) => /^\d+$/.test(v)).map(Number);
+      return String(Math.min(Math.round(ran.reduce((x, y) => x + y, 0) / ran.length), Math.min(...ran) + 15));
+    });
+    const cell = (v) => {
+      if (v === '-') return { g: '–', cls: 'gN', score: '', scCls: '' };
+      const carried = v.startsWith('~');
+      const n = Number(carried ? v.slice(1) : v);
+      return { g: band(n), cls: carried ? 'carried' : cls(band(n)), score: n, scCls: carried ? 'carried' : '' };
+    };
+    const mx = [['overall', overall], ...dims].map(([name, cells], i) => ({ name, w: i === 0 ? 700 : 500, cells: cells.map(cell) }));
     const max = 16;
-    const bars = [[0, 4, 12], [0, 3, 11], [0, 3, 10], [0, 2, 11], [0, 1, 9]].map(([c, i, m]) => ({ total: c + i + m, hi: Math.round(i / max * 180) + 'px', hm: Math.round(m / max * 180) + 'px' }));
+    const bars = [[0, 4, 12, 16, 0], [0, 3, 11, 2, 4], [0, 3, 10, 3, 4], [0, 2, 11, 4, 4], [0, 1, 9, 3, 6]]
+      .map(([c, i, m, added, resolved]) => ({ total: c + i + m, hi: Math.round(i / max * 180) + 'px', hm: Math.round(m / max * 180) + 'px', added, resolved }));
+    const flow = { found: bars.reduce((x, b) => x + b.added, 0), resolved: bars.reduce((x, b) => x + b.resolved, 0), open: bars[bars.length - 1].total };
     const aging = [
       { days: 10, sev: 'Minor', sevCls: '', dim: 'runtime', first: '20 Nov', status: 're-checked', claim: 'Every /api/sessions poll (every 3 s per open tab) still runs a fresh listTranscripts.', loc: 'server/lib/scan-snapshot.ts:91' },
       { days: 3, sev: 'Minor', sevCls: '', dim: 'docs', first: '27 Nov', status: 'carried — file unchanged', claim: 'The usage-3 deck still quotes code that has changed or moved, so 3 of its excerpts fail verify-deck.', loc: 'docs/guides/tutor/usage/usage-3-inspector.html:230' },
       { days: 3, sev: 'Minor', sevCls: '', dim: 'fe-be', first: '27 Nov', status: 'carried — dimension not run', claim: 'The client fix for subagent launches only went halfway.', loc: 'server/lib/transcript.ts:345' },
       { days: 1, sev: 'Important', sevCls: 'a', dim: 'fe-be', first: '29 Nov', status: 'new', claim: 'The server scrubs secrets from hook commands but sends the hook script file those commands point to unredacted.', loc: 'server/lib/management.ts:1099' }
     ];
-    return { mx, bars, aging };
+    return { mx, bars, flow, aging };
   }
 }
 </script>

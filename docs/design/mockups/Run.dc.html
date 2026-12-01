@@ -99,7 +99,7 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 
     <section class="pane" aria-label="Run summary">
       <div class="facts">
-        <div class="row" style="gap:12px"><span class="gr big gG">B</span><div class="fact"><b>Overall B</b><span>one-letter bump applied</span></div></div>
+        <div class="row" style="gap:12px"><span class="gr big gG">B</span><div class="fact"><b>Overall B 78</b><span>held by fe-be (63)</span></div></div>
         <div class="fact"><b>deep · incremental</b><span>security ran full — census unavailable</span></div>
         <div class="fact"><b>66,683 LOC</b><span>source · 189,949 total</span></div>
         <div class="fact"><b>4 run · 1 skipped</b><span>dimensions</span></div>
@@ -115,7 +115,7 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
       <div class="cards">
         <sc-for list="{{dims}}" as="d" hint-placeholder-count="5">
           <div class="card" style="opacity:{{d.op}}">
-            <div class="row"><span class="gr {{d.cls}}">{{d.g}}</span><b style="font-size:14px">{{d.name}}</b><span class="sp"></span><span class="pill">{{d.mode}}</span></div>
+            <div class="row"><span class="gr {{d.cls}}">{{d.g}}</span><b style="font-size:15px;font-weight:700">{{d.score}}</b><b style="font-size:14px">{{d.name}}</b><span class="sp"></span><span class="pill">{{d.mode}}</span></div>
             <div class="sm ink2" style="line-height:1.4;min-height:34px">{{d.summary}}</div>
             <sc-if value="{{d.ran}}" hint-placeholder-val="{{true}}">
               <div class="row xs muted"><span class="mono" style="color:var(--ink)">{{d.cim}}</span><span>C · I · M</span><span class="sp"></span><span>{{d.cov}}</span></div>
@@ -196,11 +196,11 @@ class Component extends DCLogic {
     const sel = { ...s, sevCls: sevCls(s.sev), statusLong: long[s.st], hasEv: !!s.ev, hasFs: !!s.fs,
       ver: s.ver || (s.sev === 'Minor' ? 'Not verified — skeptics check Critical and Important only.' : '—') };
     const dims = [
-      { g: 'C', cls: 'gC', name: 'fe-be', mode: 'incremental', ran: true, op: 1, summary: 'Important: hook script files are served unredacted to tokenless peers.', cim: '0 · 1 · 0', cov: 'read 40% of 300', pct: '40%', covLabel: 'coverage 40 percent', buckets: '10 changed · 5 importers · 15 re-checked' },
-      { g: 'B', cls: 'gG', name: 'runtime', mode: 'incremental', ran: true, op: 1, summary: 'An unpruned frozen map and a still-open full-corpus stat walk.', cim: '0 · 0 · 2', cov: 'read 90% of 200', pct: '90%', covLabel: 'coverage 90 percent', buckets: '2 changed · 1 importer · 3 re-checked' },
-      { g: 'B', cls: 'gG', name: 'docs', mode: 'incremental', ran: true, op: 1, summary: 'Guide and deck excerpts drifted after #620.', cim: '0 · 0 · 2', cov: 'read 35% of 100', pct: '35%', covLabel: 'coverage 35 percent', buckets: '4 changed · 0 importers · 0 re-checked' },
-      { g: 'A', cls: 'gG', name: 'security', mode: 'full', ran: true, op: 1, summary: 'One Important claim refuted; nothing upheld.', cim: '0 · 0 · 0', cov: 'read 100% of 42', pct: '100%', covLabel: 'coverage 100 percent', buckets: 'full run — census unavailable for security' },
-      { g: '–', cls: 'gN', name: 'db', mode: 'skipped', ran: false, op: 0.7, summary: 'No datastore in scope.' }
+      { g: 'C', cls: 'gC', score: '63', name: 'fe-be', mode: 'incremental', ran: true, op: 1, summary: 'Important: hook script files are served unredacted to tokenless peers.', cim: '0 · 2 · 0', cov: 'read 40% of 300', pct: '40%', covLabel: 'coverage 40 percent', buckets: '10 changed · 5 importers · 15 re-checked' },
+      { g: 'A', cls: 'gG', score: '97', name: 'runtime', mode: 'incremental', ran: true, op: 1, summary: 'An unpruned frozen map and a still-open full-corpus stat walk.', cim: '0 · 0 · 2', cov: 'read 90% of 200', pct: '90%', covLabel: 'coverage 90 percent', buckets: '2 changed · 1 importer · 3 re-checked' },
+      { g: 'A', cls: 'gG', score: '92', name: 'docs', mode: 'incremental', ran: true, op: 1, summary: 'Guide and deck excerpts drifted after #620.', cim: '0 · 0 · 2', cov: 'read 35% of 100', pct: '35%', covLabel: 'coverage 35 percent', buckets: '4 changed · 0 importers · 0 re-checked' },
+      { g: 'A', cls: 'gG', score: '100', name: 'security', mode: 'full', ran: true, op: 1, summary: 'One Important claim refuted; nothing upheld.', cim: '0 · 0 · 0', cov: 'read 100% of 42', pct: '100%', covLabel: 'coverage 100 percent', buckets: 'full run — census unavailable for security' },
+      { g: '–', cls: 'gN', score: '', name: 'db', mode: 'skipped', ran: false, op: 0.7, summary: 'No datastore in scope.' }
     ];
     return { tabs, rows, sel, dims };
   }

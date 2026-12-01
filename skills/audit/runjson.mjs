@@ -32,6 +32,14 @@ export function validateRun(run) {
   if (typeof run.date !== "string") errors.push("date is missing");
   if (!run.dims || !Array.isArray(run.dims.run) || !Array.isArray(run.dims.skipped)) errors.push("dims.run and dims.skipped must be arrays");
   if (!run.dimensions || typeof run.dimensions !== "object") errors.push("dimensions is missing");
+  const isScore = (v) => Number.isInteger(v) && v >= 0 && v <= 100;
+  for (const [dim, d] of Object.entries(run.dimensions && typeof run.dimensions === "object" ? run.dimensions : {})) {
+    if (d?.score !== undefined && !isScore(d.score)) errors.push(`dimensions.${dim}.score must be an integer from 0 to 100`);
+  }
+  if (run.overall?.score !== undefined && run.overall.score !== null && !isScore(run.overall.score)) {
+    errors.push("overall.score must be an integer from 0 to 100 or null");
+  }
+  if (run.overall?.heldBy !== undefined && typeof run.overall.heldBy !== "string") errors.push("overall.heldBy must be a dimension name");
   if (!Array.isArray(run.findings)) return [...errors, "findings must be an array"];
   run.findings.forEach((f, i) => {
     const at = `finding ${i + 1}${f && f.id ? ` (${f.id})` : ""}`;
@@ -106,7 +114,7 @@ export function buildRun({ scope, stats, routed, findings, grades, census, manif
     const s = stats[dim] ?? {};
     const g = grades[dim] ?? {};
     dimensions[dim] = {
-      grade: g.grade ?? null, ...(g.note ? { note: g.note } : {}), ...countSeverities(runFindings, dim),
+      grade: g.grade ?? null, ...(typeof g.score === "number" ? { score: g.score } : {}), ...(g.note ? { note: g.note } : {}), ...countSeverities(runFindings, dim),
       ...(extras.cardNotes?.[dim] ? { summary: extras.cardNotes[dim] } : {}),
       buckets: {
         inScope: dimUniverse(scope, dim).size,
@@ -122,7 +130,10 @@ export function buildRun({ scope, stats, routed, findings, grades, census, manif
     mode: Object.fromEntries(ran.map((dim) => [dim, { mode: scope.dims[dim].mode, ...(scope.dims[dim].reason ? { reason: scope.dims[dim].reason } : {}) }])),
     dims: { run: ran, skipped: byDimensionOrder(Object.keys(skippedDims)).map((dim) => ({ dim, reason: skippedDims[dim] })) },
     priorReport: extras.priorReport ?? null, reportPath: extras.reportPath ?? null,
-    overall: { grade: grades.overall ?? null, bump: grades.bump === true },
+    overall: {
+      grade: grades.overall ?? null, bump: false, score: typeof grades.overallScore === "number" ? grades.overallScore : null,
+      ...(grades.heldBy ? { heldBy: grades.heldBy } : {}),
+    },
     census: censusSummary(census), notCovered: extras.notCovered ?? [], unparsed: extras.unparsed ?? [],
     dimensions, findings: runFindings, cost,
   };

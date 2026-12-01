@@ -111,6 +111,7 @@ svg.i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-widt
 .gG { background: var(--t-green); color: var(--green) }
 .gC { background: var(--t-must); color: var(--mustard-ink) }
 .gD { background: var(--t-amber); color: var(--amber-ink) }
+.gE { background: var(--t-amber); color: var(--red) }
 .gF { background: var(--t-red); color: var(--red) }
 .gN { background: transparent; color: var(--ink3); font-weight: 500 }
 

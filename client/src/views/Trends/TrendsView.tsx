@@ -137,7 +137,7 @@ export function TrendsView({ rows, meta, rowId, range, defaultRange, today = tod
         <>
           <GradeMatrix columns={trends.columns} dimensions={meta.dimensions} today={today} />
           <div className="tr-split">
-            <OpenBars columns={trends.columns} newest={trends.newest} today={today} />
+            <OpenBars columns={trends.columns} today={today} />
             <AgingList items={trends.aging} rowId={rowId} today={today} />
           </div>
         </>

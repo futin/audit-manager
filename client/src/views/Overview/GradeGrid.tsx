@@ -1,14 +1,14 @@
 import type { Meta, RowSummary } from '../../../../shared/types';
+import { gradeClass } from '../../lib/grades';
 import { tierMode } from '../../../../shared/derive';
 import { formatDay, isStale } from '../../lib/dates';
 import { routeHref } from '../../lib/route';
 import { bareRowText, vsPrior } from '../../lib/rows';
 
-const GRADE_CLASS: Record<string, string> = { A: 'gG', B: 'gG', C: 'gC', D: 'gD', F: 'gF' };
 const SHORT: Record<string, string> = { architecture: 'arch' };
 
 function Grade({ grade, big }: { grade: string | null | undefined; big?: boolean }) {
-  return <span className={`gr${big ? ' big' : ''} ${(grade && GRADE_CLASS[grade]) || 'gN'}`}>{grade ?? '–'}</span>;
+  return <span className={`gr${big ? ' big' : ''} ${gradeClass(grade)}`}>{grade ?? '–'}</span>;
 }
 
 function Unreadable({ row }: { row: RowSummary }) {
@@ -46,6 +46,7 @@ function AuditedRow({ row, dims, staleDays, today }: { row: RowSummary; dims: st
       </div>
       <div className="c" role="cell">
         <Grade grade={latest.overall.grade} big />
+        {latest.overall.score !== null && <span className="g-score">{latest.overall.score}</span>}
       </div>
       {dims.map((d) => (
         <div className="c" role="cell" key={d}>
@@ -94,7 +95,7 @@ function BareRow({ row }: { row: RowSummary }) {
 /** "Grades by repo": one line per board row, in the order given. */
 export function GradeGrid({ rows, meta, staleDays, today }: { rows: RowSummary[]; meta: Meta; staleDays: number; today: string }) {
   const dims = meta.dimensions;
-  const cols = `minmax(210px,1.6fr) 64px repeat(${dims.length},52px) 120px 118px 92px`;
+  const cols = `minmax(170px,1.4fr) 84px repeat(${dims.length},46px) 104px 100px 118px`;
   return (
     <div className="scroll">
       <div className="grid" role="table" aria-label="Latest grade per dimension" style={{ ['--cols' as string]: cols }}>

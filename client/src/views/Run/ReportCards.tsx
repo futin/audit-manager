@@ -1,9 +1,13 @@
 import type { Meta, Run } from '../../../../shared/types';
+import { gradeClass } from '../../lib/grades';
 
-const GRADE_CLASS: Record<string, string> = { A: 'gG', B: 'gG', C: 'gC', D: 'gD', F: 'gF' };
 
-export function Grade({ grade, big }: { grade: string | null | undefined; big?: boolean }) {
-  return <span className={`gr${big ? ' big' : ''} ${(grade && GRADE_CLASS[grade]) || 'gN'}`}>{grade ?? '–'}</span>;
+export function Grade({ grade, big, title }: { grade: string | null | undefined; big?: boolean; title?: string }) {
+  return (
+    <span className={`gr${big ? ' big' : ''} ${gradeClass(grade)}`} title={title}>
+      {grade ?? '–'}
+    </span>
+  );
 }
 
 const MODE_LABEL = { delta: 'incremental', full: 'full' } as const;
@@ -19,6 +23,7 @@ function RunCard({ run, dim }: { run: Run; dim: string }) {
     <div className="rv-card">
       <div className="rv-card-top">
         <Grade grade={result?.grade} />
+        {typeof result?.score === 'number' && <b className="rv-card-score">{result.score}</b>}
         <h3 className="rv-card-name">{dim}</h3>
         <span className="rv-sp" />
         {mode && <span className="pill">{MODE_LABEL[mode.mode]}</span>}

@@ -1,7 +1,7 @@
 ---
 name: audit
 description: >-
-  Whole-repo weakness audit: one severity-ranked report (architecture, FE/BE seams, DB, tests, docs drift, bugs, security), file:line evidence, each dimension graded A–F. Use for /audit [deep|<dims>], "audit this repo", "find weaknesses", "health check the codebase". Not for a diff, branch or PR — that is /code-review.
+  Whole-repo weakness audit: one severity-ranked report (architecture, FE/BE seams, DB, tests, docs drift, bugs, security), file:line evidence, each dimension scored 0–100 with a letter A–F. Use for /audit [deep|<dims>], "audit this repo", "find weaknesses", "health check the codebase". Not for a diff, branch or PR — that is /code-review.
 ---
 
 # /audit — whole-repo weakness audit
@@ -144,7 +144,7 @@ count, biggest files, FE/BE dirs, DB signals, test files and runners, docs, entr
 run the pipeline off its answer and stamp the header `census unavailable — figures approximated`. Write its answer to `$STATE/census.json` as one
 JSON object using the section names above where it can, plus `"stamps": ["census unavailable — figures approximated"]` — the stamp list is where
 `runjson.mjs` reads header stamps from — and **no** `scope` or `loc` key: without the census's per-dimension scope lists, `scope.mjs` (step 2) marks
-every dimension `census unavailable for <dim>`, so they dispatch by directory as below, grade on the severity ladder alone, and write no ledger.
+every dimension `census unavailable for <dim>`, so they dispatch by directory as below, score on severity alone (no Minor term), and write no ledger.
 
 The census also emits, beside the eight sections, `loc` (`source`, `docs`: the grading denominators of step 5) and `scope` (per dimension, the
 `files` its template would have an auditor enumerate at deep tier, and `hits` for the grep dimensions `db`, `runtime`, `security`). They feed
@@ -637,37 +637,68 @@ Run, after `findings.json` is written:
 
     node "$CLAUDE_SKILL_DIR/grade.mjs" --state "$STATE"
 
-It writes `$STATE/grades.json` — per dimension `{grade, note?, C, I, M}`, plus `overall` and `bump` — from `findings.json`, the census `loc`
-denominators and the dimensions in `scope.json`. Never grade by hand; this section says what it computes, so you can explain a grade.
+It writes `$STATE/grades.json` — per dimension `{score, grade, note?}`, plus `overall`, `overallScore` and `heldBy` — from `findings.json`, the
+census `loc` denominators and the dimensions in `scope.json`. Never grade by hand — `grade.mjs` writes `grades.json`; this section says what it
+computes, so you can explain a score.
 
 Counted, per dimension: the findings whose status is `new` (refuted excluded; `census-verified` counted), `still-open` (at its restored severity) and
-`carried-unchanged` — the grade describes the repo, not the slice this run read. `carried-not-run` is excluded: nobody looked. A finding with two
-dimensions counts in each. A dimension's grade is the **worse of two ladders**:
+`carried-unchanged` — the score describes the repo, not the slice this run read. `carried-not-run` is excluded: nobody looked. A finding with two
+dimensions counts in each.
 
-- **Severity ladder**, Criticals and Importants only:
+**Dimension score**, 0–100, higher is healthier:
 
-      score = 10·Critical + 3·Important
-      A = 0   ·   B ≤ 2   ·   C ≤ 6   ·   D ≤ 12   ·   F > 12
+    penalty = 10·Critical + 3·Important + Minors per 10 KLOC
+    score   = round(100 / (1 + penalty / 10))     computed as 1000 / (10 + penalty), half rounds up (62.5 → 63)
 
-  One Important is C. B is unreachable on this ladder; Minors moved to the next one.
-- **Minor-density ladder**: Minors per 10 KLOC of the census `loc.source` (`loc.docs` for `docs`) — 0 → A, ≤ 2 → B, ≤ 6 → C, ≤ 12 → D, else F
-  (`DENSITY_THRESHOLDS` in `grade.mjs`). Not the dimension's scope size: security's scope can be a handful of files. With no denominator (0, or a
-  census that could not produce it) the dimension grades on the severity ladder alone and its report-card Note says `severity only: no denominator`.
+"Minors per 10 KLOC" is `Minor × 10000 / loc`, over the census `loc.source` (`loc.docs` for `docs`) — not the dimension's scope size: security's scope
+can be a handful of files. With no denominator (0, or a census that could not produce it) the Minor term is 0 and the report-card Note says
+`severity only: no denominator`. A dimension that ran and found nothing scores 100. A dimension nobody audited gets **`—`** and is excluded from the
+overall.
 
-A dimension that ran and found nothing is **A**. A dimension nobody audited gets **`—`**
-and is excluded from the overall grade.
+**Letter**
 
-**Overall** = the worst grade among the dimensions that ran. Bump it **one letter better** only
-when **both** hold: more than one dimension ran, **and** exactly one dimension holds that worst
-grade. One bad area is not the whole system's verdict — but on a single-dimension run there is
-no rest-of-the-system to weigh it against, so `/audit security` reports security's own grade,
-unbumped. Two or more dimensions tied at the worst grade: no bump either.
+| A | B | C | D | E | F |
+|---|---|---|---|---|---|
+| 90–100 | 75–89 | 60–74 | 45–59 | 30–44 | 0–29 |
 
-The ladder is A · B · C · D · F — **there is no E**, so a lone F bumps to D, and **A never
-bumps** (it is already the top).
+Anchors, `loc` 100,000 and Minors 0 unless stated:
 
-*Example:* security 1 Critical + 1 Minor = severity 10 → D, density well under 2 → B, so D; tests 2 Important = 6 → C; rest A or B; `db`
-skipped (`—`). Six ran, D held by one → **overall C**; the rendered report card states the bump.
+| Open in the dimension | penalty | score | letter |
+|---|---|---|---|
+| nothing | 0 | 100 | A |
+| 10 Minors | 1 | 91 | A |
+| 12 Minors | 1.2 | 89 | B |
+| 1 Important | 3 | 77 | B |
+| 2 Important | 6 | 63 | C |
+| 3 Important | 9 | 53 | D |
+| 1 Critical | 10 | 50 | D |
+| 4 Important | 12 | 45 | D |
+| 1 Critical + 1 Important | 13 | 43 | E |
+| 5 Important | 15 | 40 | E |
+| 2 Critical | 20 | 33 | E |
+| 3 Critical | 30 | 25 | F |
+| 10 Critical | 100 | 9 | F |
+| 89 Minors, `loc` 80,000 | 11.125 | 47 | D |
+| 2 Critical, `loc` 80,000 | 20 | 33 | E |
+| 5 Minors, no `loc` | 0 | 100 | A, note `severity only: no denominator` |
+
+**Overall**
+
+    overall = min( round(mean of the scores of the dimensions that ran), lowest of those scores + 15 )
+
+One dimension ran: its own score. Nothing ran: no score, no letter. The cap decided the result only when lowest + 15 is strictly
+below the rounded mean; then `heldBy` names the lowest dimension (on a tie, the first in dimension order) and the report says so.
+
+| Dimension scores | mean | cap | overall |
+|---|---|---|---|
+| 100, 100, 100, 100, 100, 100, 100, 50 | 94 | 65 | 65 C, held by the 50 |
+| 49, 91, 52, 52, 52, 79, 37, 99 | 64 | 52 | 52 D, held by the 37 |
+| 77, 63 | 70 | 78 | 70 C, not capped |
+| 100, 70 | 85 | 85 | 85 B, not capped (equal is not capped) |
+| 40 (single dimension) | 40 | — | 40 E |
+
+*Example:* security 1 Critical + 1 Minor on 100,000 LOC = penalty 10.1 → 50, D; tests 2 Important = 63, C; the other four 100; `db` skipped (`—`).
+The mean is 86 and the cap is 65, so the overall is **65 C, held by security**; the rendered report card says so.
 
 ## 6. Write the report
 
@@ -719,8 +750,8 @@ rather than disappearing:
     "census unavailable — figures approximated" stamp when step 1 fell back
     ## Report card
     | Dimension | Grade | C / I / M | Note |  one row per dimension, skipped ones
-    included with grade `—` + census reason; on a delta run a dimension that ran full says so and why in its Note; then overall grade and the bump
-    applied.
+    included with grade `—` + census reason, the others as `letter score` (`B 77`); on a delta run a dimension that ran full says so and why in its
+    Note; then the overall line `**Overall: C 70.**`, and when the cap decided it, the average and the dimension holding it.
     ## Coverage
     | Dimension | In scope | Changed | Dependents | Sample | Skipped | Dispatched | Read | Listed | Changed, not read | Never covered |
     Oldest coverage | Read share | — one row per dimension that ran. `changed, not read` counts *changed* files an auditor was handed and did not
@@ -762,8 +793,8 @@ rather than disappearing:
 
 Four things, then stop:
 
-1. **One verdict line** — dimensions run, the mode, counts per severity, overall grade, and on a re-run
-   the reconcile counts. E.g. `7 dimensions · delta, 212 of 1,480 files · 1 Critical, 4 Important, 9 Minor · overall C ·
+1. **One verdict line** — dimensions run, the mode, counts per severity, overall score and letter, and on a re-run
+   the reconcile counts. E.g. `7 dimensions · delta, 212 of 1,480 files · 1 Critical, 4 Important, 9 Minor · overall C 70 ·
    vs last: 3 still open, 6 carried unchanged, 5 resolved, 2 not re-checked`.
 2. **The Critical findings inline**, one `file:line — claim` per line. Importants get a count
    only; they are in the report.

@@ -7,7 +7,7 @@ import type { BoardSettings, Meta, RowSummary, RowsResponse } from '../../shared
 const meta: Meta = { version: '0.1.0', projectsRoot: '/p', registryCount: 3, dimensions: ['architecture'] };
 const settings: BoardSettings = { staleDays: 14, overviewSort: 'worst', trendsRange: 'last5' };
 
-function row(id: string, name: string, c: number, grade = 'B'): RowSummary {
+function row(id: string, name: string, c: number, grade = 'B', score: number | null = null): RowSummary {
   return {
     id,
     name,
@@ -18,12 +18,13 @@ function row(id: string, name: string, c: number, grade = 'B'): RowSummary {
       runId: 'r1',
       runDay: '2026-11-29',
       mode: { tier: 'deep', label: 'full', fullDims: [] },
-      overall: { grade, bump: false },
+      overall: { grade, score, heldBy: null, regraded: null },
       grades: {},
       open: { C: c, I: 0, M: 0 }
     },
     hasPrior: false,
     priorGrade: null,
+    priorScore: null,
     runCount: 1,
     mdOnly: 0,
     unreadable: []
@@ -64,6 +65,14 @@ describe('App shell', () => {
     expect(screen.getByText('registry · 3 repos')).toBeInTheDocument();
     expect(screen.getByText('v0.1.0')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Settings/ })).toBeInTheDocument();
+  });
+
+  it('keeps the rail letter-only: a scored row shows its grade, never its score', async () => {
+    mockApi({ registry: { readable: true }, rows: [row('a', 'alpha', 0, 'C', 65)] });
+    render(<App />);
+    expect(await rail().findByText('alpha')).toBeInTheDocument();
+    expect(rail().getByText('C')).toBeInTheDocument();
+    expect(rail().queryByText(/65/)).not.toBeInTheDocument();
   });
 
   it('shows the API-down state and Retry reloads', async () => {
