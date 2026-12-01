@@ -24,6 +24,9 @@
 
 ## census.mjs output schema (contract for every task)
 
+Historical: this is the schema the first build targeted. The census has grown since (`db.dataFiles`, `deadCode`, `loc`, `scope`); the current output
+contract is the census table in `skills/audit/SKILL.md` §1.
+
 ```
 {
   repo: "/abs/path", generatedAt: "<ISO>", git: boolean,
