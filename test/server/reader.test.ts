@@ -1,7 +1,7 @@
 import { mkdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { RECORD_RE, readRow } from '../../server/src/records/reader';
+import { MEMO_MAX, RECORD_RE, memoSize, readRow } from '../../server/src/records/reader';
 import { loadSkill, type Skill } from '../../server/src/skill/skill';
 import { baseRun, makeHome, makeRepo, runAt } from '../fixtures';
 
@@ -148,5 +148,39 @@ describe('readRow', () => {
     const t = new Date(Date.now() + 5000);
     utimesSync(file, t, t);
     expect(read(path).runs[0].run.runId).toBe('20261130T090000-changed');
+  });
+
+  // The memo is module-level and shared by every test in this file, so these assert deltas of memoSize(), except where a test fills the cap.
+  it('rewriting one file keeps one entry', () => {
+    const path = makeRepo(root, 'r', [{ file: '2026-11-30-audit.json', run: baseRun() }]);
+    read(path);
+    const after = memoSize();
+    const file = join(path, 'audits', '2026-11-30-audit.json');
+    for (let i = 1; i <= 3; i += 1) {
+      const next = baseRun();
+      next.runId = `20261130T09000${i}-rewrite`;
+      writeFileSync(file, JSON.stringify(next, null, 2) + '\n');
+      const t = new Date(Date.now() + i * 5000);
+      utimesSync(file, t, t);
+      expect(read(path).runs[0].run.runId).toBe(`20261130T09000${i}-rewrite`);
+    }
+    expect(memoSize()).toBe(after);
+  });
+
+  it('unchanged file is a cache hit', () => {
+    const path = makeRepo(root, 'r', [{ file: '2026-11-30-audit.json', run: baseRun() }]);
+    const first = read(path).runs[0];
+    const size = memoSize();
+    const second = read(path).runs[0];
+    expect(memoSize()).toBe(size);
+    expect(second).toBe(first);
+  });
+
+  it('cap holds', () => {
+    const records = Array.from({ length: MEMO_MAX + 5 }, (_, i) => ({ file: `2026-11-30-audit-${i + 2}.json`, raw: '{nope' }));
+    const path = makeRepo(root, 'r', records);
+    const row = read(path);
+    expect(row.unreadable).toHaveLength(MEMO_MAX + 5);
+    expect(memoSize()).toBe(MEMO_MAX);
   });
 });
