@@ -18,22 +18,23 @@ function okRow(runId: string): RowSummary {
     path: '/p/claude-agents-dashboard',
     scope: '',
     state: 'ok',
-    latest: { runId, runDay: '2026-11-30', mode: { tier: 'deep', label: 'incremental', fullDims: [] }, overall: { grade: 'B', bump: true }, grades: {}, open: { C: 0, I: 1, M: 5 } },
+    latest: { runId, runDay: '2026-11-30', mode: { tier: 'deep', label: 'incremental', fullDims: [] }, overall: { grade: 'B', score: null, heldBy: null, regraded: null }, grades: {}, open: { C: 0, I: 1, M: 5 } },
     hasPrior: true,
     priorGrade: 'C',
+    priorScore: null,
     runCount: 3,
     mdOnly: 0,
     unreadable: []
   };
 }
 const bareRow = (state: 'no-run-record' | 'folder-not-found', extra: Partial<RowSummary> = {}): RowSummary => ({
-  id: ID, name: 'guide-manager', path: '/x/gone', scope: '', state, latest: null, hasPrior: false, priorGrade: null, runCount: 0, mdOnly: 0, unreadable: [], ...extra
+  id: ID, name: 'guide-manager', path: '/x/gone', scope: '', state, latest: null, hasPrior: false, priorGrade: null, priorScore: null, runCount: 0, mdOnly: 0, unreadable: [], ...extra
 });
 
 function detailOf(run: Run, over: Partial<RunDetail> = {}): RunDetail {
-  return { run, runDay: '2026-11-30', file: '2026-11-30-audit.json', prior: null, open: { C: 0, I: 1, M: 5 }, mode: modeOf(run, DIMS), ...over };
+  return { run, runDay: '2026-11-30', file: '2026-11-30-audit.json', prior: null, open: { C: 0, I: 1, M: 5 }, mode: modeOf(run, DIMS), regraded: null, ...over };
 }
-const runsList = (...days: [string, string][]): RunListItem[] => days.map(([runId, runDay]) => ({ runId, runDay, tier: 'deep', overall: { grade: 'B', bump: false }, open: { C: 0, I: 0, M: 0 } }));
+const runsList = (...days: [string, string][]): RunListItem[] => days.map(([runId, runDay]) => ({ runId, runDay, tier: 'deep', overall: { grade: 'B', score: null, heldBy: null, regraded: null }, open: { C: 0, I: 0, M: 0 } }));
 
 const json = (body: unknown, status = 200) =>
   Promise.resolve({ ok: status < 400, status, headers: { get: () => 'application/json' }, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
@@ -98,13 +99,12 @@ describe('RunView header', () => {
 });
 
 describe('RunView facts', () => {
-  it('shows the overall bump, mode note, LOC, dimensions, agents, first record and the report link', async () => {
+  it('shows the overall grade, mode note, LOC, dimensions, agents, first record and the report link', async () => {
     const run = baseRun();
     mockApi({ detail: detailOf(run) });
     const { container } = renderRun(okRow(run.runId));
     await loaded();
     expect(fact(container, 'overall')).toHaveTextContent('Overall B');
-    expect(fact(container, 'overall')).toHaveTextContent('one-letter bump applied');
     expect(fact(container, 'mode')).toHaveTextContent('deep · incremental');
     expect(fact(container, 'mode')).toHaveTextContent('security ran full — census unavailable for security');
     expect(screen.getByText('66,683 source · 189,949 total')).toBeInTheDocument();

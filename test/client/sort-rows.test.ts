@@ -8,16 +8,16 @@ function ok(name: string, grade: string | null, c = 0, i = 0, runId = '20261101T
     path: `/p/${name}`,
     scope: '',
     state: 'ok',
-    latest: { runId, runDay: '2026-11-01', mode: { tier: 'deep', label: 'full', fullDims: [] }, overall: { grade, bump: false }, grades: {}, open: { C: c, I: i, M: 0 } },
+    latest: { runId, runDay: '2026-11-01', mode: { tier: 'deep', label: 'full', fullDims: [] }, overall: { grade, score: null, heldBy: null, regraded: null }, grades: {}, open: { C: c, I: i, M: 0 } },
     hasPrior: false,
-    priorGrade: null,
+    priorGrade: null, priorScore: null,
     runCount: 1,
     mdOnly: 0,
     unreadable: []
   } as RowSummary;
 }
 function other(name: string, state: 'no-run-record' | 'folder-not-found'): RowSummary {
-  return { id: name, name, path: `/p/${name}`, scope: '', state, latest: null, hasPrior: false, priorGrade: null, runCount: 0, mdOnly: 0, unreadable: [] };
+  return { id: name, name, path: `/p/${name}`, scope: '', state, latest: null, hasPrior: false, priorGrade: null, priorScore: null, runCount: 0, mdOnly: 0, unreadable: [] };
 }
 
 const names = (rows: RowSummary[]) => rows.map((r) => r.name);

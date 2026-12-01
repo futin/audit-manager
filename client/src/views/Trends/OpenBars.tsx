@@ -1,4 +1,4 @@
-import type { TrendColumn, TrendsResponse } from '../../../../shared/types';
+import type { TrendColumn } from '../../../../shared/types';
 import { formatDay } from '../../lib/dates';
 
 const HEIGHT = 180;
@@ -23,7 +23,7 @@ function summary(columns: TrendColumn[], today: string): string {
 }
 
 /** Stacked Critical / Important / Minor open findings per run, the total above each bar, and the newest run's movement, dated, under them. */
-export function OpenBars({ columns, newest, today }: { columns: TrendColumn[]; newest: TrendsResponse['newest']; today: string }) {
+export function OpenBars({ columns, today }: { columns: TrendColumn[]; today: string }) {
   const totals = columns.map((c) => c.open.C + c.open.I + c.open.M);
   const max = Math.max(1, ...totals);
   return (
@@ -58,7 +58,6 @@ export function OpenBars({ columns, newest, today }: { columns: TrendColumn[]; n
           </span>
         ))}
         <span className="tr-sp" />
-        {newest && <span>{`${formatDay(columns[columns.length - 1].runDay, today)}: +${newest.new} new · −${newest.resolved} resolved · ${newest.refuted} refuted`}</span>}
       </div>
     </section>
   );

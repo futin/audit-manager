@@ -12,32 +12,42 @@ export function buildTrends(runs: RunRecord[], range: TrendRange, dims: readonly
   if ('last' in range) picked = range.last === 'all' ? runs : runs.slice(Math.max(0, runs.length - range.last));
   else picked = runs.filter((r) => r.runDay >= range.from && r.runDay <= range.to);
 
-  // The most recent non-carried grade per dimension, among the columns already built (so a carry never reaches outside the range).
-  const lastReal = new Map<string, string | null>();
-  const columns: TrendColumn[] = picked.map(({ runDay, run }) => {
+  // The most recent non-carried cell per dimension, among the columns already built (so a carry never reaches outside the range).
+  const lastReal = new Map<string, { grade: string | null; score: number | null }>();
+  const columns: TrendColumn[] = picked.map(({ runDay, run, regraded }) => {
     const ran = new Set(run.dims?.run ?? []);
     const grades: TrendColumn['grades'] = {};
     for (const d of dims) {
+      const real = lastReal.get(d);
       if (ran.has(d)) {
-        const grade = run.dimensions?.[d]?.grade ?? null;
-        lastReal.set(d, grade);
-        grades[d] = { grade, carried: false };
-      } else if (lastReal.has(d)) {
-        grades[d] = { grade: lastReal.get(d) ?? null, carried: true };
+        const cell = { grade: run.dimensions?.[d]?.grade ?? null, score: run.dimensions?.[d]?.score ?? null };
+        lastReal.set(d, cell);
+        grades[d] = { ...cell, carried: false };
+      } else if (real) {
+        grades[d] = { ...real, carried: true };
       } else {
-        grades[d] = { grade: null, carried: false };
+        grades[d] = { grade: null, score: null, carried: false };
       }
     }
-    return { runId: run.runId, runDay, tier: run.tier ?? null, overall: run.overall?.grade ?? null, grades, open: openCounts(run.findings) };
+    const count = (status: string) => run.findings.filter((f) => f.status === status).length;
+    return {
+      runId: run.runId,
+      runDay,
+      tier: run.tier ?? null,
+      overall: run.overall?.grade ?? null,
+      overallScore: run.overall?.score ?? null,
+      regraded: regraded !== undefined,
+      added: count('new'),
+      resolved: count('resolved'),
+      grades,
+      open: openCounts(run.findings)
+    };
   });
 
   const newestRec = picked[picked.length - 1];
-  let newest: TrendsResponse['newest'] = null;
   let aging: AgingItem[] = [];
   if (newestRec) {
     const findings = newestRec.run.findings;
-    newest = { new: 0, resolved: 0, refuted: 0 };
-    for (const f of findings) if (f.status === 'new' || f.status === 'resolved' || f.status === 'refuted') newest[f.status] += 1;
     aging = findings
       .map((f, order) => ({ f, order, firstSeen: f.firstSeen ?? newestRec.runDay }))
       .filter(({ f }) => OPEN.has(f.status))
@@ -45,7 +55,7 @@ export function buildTrends(runs: RunRecord[], range: TrendRange, dims: readonly
       .slice(0, 10)
       .map(({ f, firstSeen }) => agingItem(f, newestRec.run.runId, firstSeen));
   }
-  return { total: runs.length, mdOnly, unreadable, columns, newest, aging };
+  return { total: runs.length, mdOnly, unreadable, columns, aging };
 }
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);

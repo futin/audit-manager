@@ -18,12 +18,13 @@ function row(id: string, name: string, c: number, grade = 'B'): RowSummary {
       runId: 'r1',
       runDay: '2026-11-29',
       mode: { tier: 'deep', label: 'full', fullDims: [] },
-      overall: { grade, bump: false },
+      overall: { grade, score: null, heldBy: null, regraded: null },
       grades: {},
       open: { C: c, I: 0, M: 0 }
     },
     hasPrior: false,
     priorGrade: null,
+    priorScore: null,
     runCount: 1,
     mdOnly: 0,
     unreadable: []

@@ -22,19 +22,20 @@ function ok(id: string, name: string, o: { grade?: string; open?: [number, numbe
       runId: o.runId ?? '20261129T100000Z',
       runDay: o.runDay ?? '2026-11-29',
       mode: { tier: o.tier ?? 'deep', label: o.label === undefined ? 'incremental' : o.label, fullDims: [] },
-      overall: { grade: o.grade ?? 'B', bump: false },
+      overall: { grade: o.grade ?? 'B', score: null, heldBy: null, regraded: null },
       grades: o.grades ?? Object.fromEntries(DIMS.map((d) => [d, 'B'])),
       open: { C, I, M }
     },
     hasPrior: o.hasPrior ?? true,
     priorGrade: o.priorGrade === undefined ? 'C' : o.priorGrade,
+    priorScore: null,
     runCount: 2,
     mdOnly: 0,
     unreadable: o.unreadable ?? []
   };
 }
 function bare(id: string, name: string, state: 'no-run-record' | 'folder-not-found', extra: Partial<RowSummary> = {}): RowSummary {
-  return { id, name, path: `/x/${name === 'gone' ? 'gone' : name}`, scope: '', state, latest: null, hasPrior: false, priorGrade: null, runCount: 0, mdOnly: 0, unreadable: [], ...extra };
+  return { id, name, path: `/x/${name === 'gone' ? 'gone' : name}`, scope: '', state, latest: null, hasPrior: false, priorGrade: null, priorScore: null, runCount: 0, mdOnly: 0, unreadable: [], ...extra };
 }
 
 const fixture: RowSummary[] = [

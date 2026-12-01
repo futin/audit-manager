@@ -24,7 +24,6 @@ export function Facts({ detail, rowId, today }: { detail: RunDetail; rowId: stri
             <Grade grade={run.overall?.grade} big />
             <div className="rv-fact">
               <b>Overall {run.overall?.grade ?? '–'}</b>
-              {run.overall?.bump && <span>one-letter bump applied</span>}
             </div>
           </div>
           <div className="rv-fact" data-fact="mode">

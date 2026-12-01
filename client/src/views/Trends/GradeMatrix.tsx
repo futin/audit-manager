@@ -6,8 +6,8 @@ const GRADE_CLASS: Record<string, string> = { A: 'gG', B: 'gG', C: 'gC', D: 'gD'
 /** Overall then each dimension, one column per run, oldest left; a carried grade is outlined, no grade is a dash. */
 export function GradeMatrix({ columns, dimensions, today }: { columns: TrendColumn[]; dimensions: string[]; today: string }) {
   const rows: { name: string; cells: { grade: string | null; carried: boolean }[] }[] = [
-    { name: 'overall', cells: columns.map((c) => ({ grade: c.overall, carried: false })) },
-    ...dimensions.map((d) => ({ name: d, cells: columns.map((c) => c.grades[d] ?? { grade: null, carried: false }) }))
+    { name: 'overall', cells: columns.map((c) => ({ grade: c.overall, score: c.overallScore, carried: false })) },
+    ...dimensions.map((d) => ({ name: d, cells: columns.map((c) => c.grades[d] ?? { grade: null, score: null, carried: false }) }))
   ];
   return (
     <section className="pane" aria-label="Grades across runs">
