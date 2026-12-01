@@ -6,6 +6,8 @@ security) that writes one severity-ranked report with `file:line` evidence and a
 Deep runs are incremental: a per-repo coverage ledger records which files each dimension's auditor actually read, so the next run audits only changed
 files, their dependents and a rotating ~15% sample of the rest. `/audit deep full` ignores the ledger.
 
+How the skill and the board fit together, and the map of the reference docs: [docs/overview.md](docs/overview.md).
+
 ## Install
 
 ```

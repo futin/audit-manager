@@ -24,9 +24,9 @@ Keyed by the run id (`YYYYMMDDTHHMMSS-<7-char commit>` or `-nogit`, `makeRunId`;
 | Field | Meaning |
 |---|---|
 | `date` | UTC date of the run, `YYYY-MM-DD`. |
-| `commit` | `HEAD` sha the run audited; null outside git. |
+| `commit` | `HEAD` sha the run audited; null outside git or before the repo's first commit. |
 | `dirty` | The audited directory had tracked edits outside `audits/` when the run started. A dirty run is no baseline: `scope.mjs` cannot tell what changed since it. |
-| `snapshot` | Only outside git: `{ [path]: version }` of every captured file, the baseline `scope.mjs` diffs against in place of `git diff`. |
+| `snapshot` | Only when `commit` is null: `{ [path]: version }` of every captured file; outside git, the baseline `scope.mjs` diffs against in place of `git diff`. |
 
 ## Entries
 

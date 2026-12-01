@@ -17,20 +17,20 @@ A field the report needs and this page lacks is added here first, then to the co
 | `runId` | string | *checked.* `YYYYMMDDTHHMMSS-<7-char commit>` (or `-nogit`), from `scope.json`. Also the prefix of new finding ids. |
 | `repo` | string | Absolute path that was censused (`manifest.json` `repo`). The report title uses its basename. |
 | `scope` | string | Path of the audited package relative to the repo root, `.` for the whole repo (`scope.json` `scopePath`). |
-| `commit` | string \| null | `HEAD` sha the run audited; null outside git. |
+| `commit` | string \| null | `HEAD` sha the run audited; null outside git or before the repo's first commit. |
 | `date` | `YYYY-MM-DD` | *checked.* UTC date of the run (`toISOString`); a run just after local midnight carries the previous day. The report filename carries the local date. |
 | `tier` | `quick` \| `deep` | From `manifest.json`. |
 | `serial` | boolean | The invocation used `serial` (`manifest.json` `serial`, default false). |
 | `mode` | `{ [dim]: { mode, reason? } }` | Per dimension that ran: `delta` or `full`, and for `full` why — `requested`, `no coverage ledger`, `coverage ledger unreadable: <cause>`, `coverage ledger scope differs`, `quick tier`, `census unavailable for <dim>`. |
 | `dims.run` | string[] | *checked.* Dimensions that ran, in the fixed dimension order. |
-| `dims.skipped` | `[{ dim, reason }]` | *checked.* Dimensions recon skipped, with the census reason (`report-extras.json` `skippedDims`). |
+| `dims.skipped` | `[{ dim, reason }]` | *checked.* Dimensions recon skipped, with the census reason, and dimensions the user did not request (reason `not requested`) (`report-extras.json` `skippedDims`). |
 | `priorReport` | string \| null | Path of the prior markdown report, null on a first audit. |
 | `reportPath` | string | Path of this run's markdown report. |
 | `overall` | `{ grade, bump, score, heldBy? }` | *checked:* `score` an integer 0–100 or null, `heldBy` a string when present. Overall grade (`A`–`F`, null when nothing ran) and score (integer 0–100, null when nothing ran); `heldBy` names the dimension whose cap held the score down, only when the cap applied. `bump` is kept for old records and is always `false` now (`grades.json`). |
 | `census.files` | number | `inventory.fileCount`. |
 | `census.loc` | `{ total, source, docs }` | `total` = sum of `inventory.locByLang`; `source` and `docs` are the grading denominators (census `loc`). |
 | `census.topLanguages` | `[[lang, loc]]` | The five largest entries of `inventory.locByLang`, largest first. |
-| `census.deadCode` | object \| null | `{ applicable: true, tools: { knip, jscpd } }` with each tool's status (`ran`, `failed`, `not-installed`); `{ applicable: false, reason }` without a `package.json`; `{ error }` when the section failed. |
+| `census.deadCode` | object \| null | `{ applicable: true, tools: { knip, jscpd } }` with each tool's status (`ran`, `failed`, `timed-out`, `not-installed`); `{ applicable: false, reason }` without a `package.json`; `{ error }` when the section failed. |
 | `census.stamps` | string[] | Header stamps the orchestrator set on `census.json`, e.g. `census unavailable — figures approximated`. |
 | `notCovered` | string[] | The *Not covered* bullets of SKILL.md §6, markdown, without the leading `- `. |
 | `unparsed` | string[] | Auditor lines step 4 could not parse, verbatim. Rendered under *Refuted*, marked `unparsed`. |
@@ -99,9 +99,9 @@ no tokens; `runjson.mjs` says so on stderr.
 
 | File | Written by | Used for |
 |---|---|---|
-| `scope.json` | `scope.mjs` (§1) | header ids, `mode`, buckets, cited versions |
+| `scope.json` | `scope.mjs` (§2) | header ids, `mode`, buckets, cited versions |
 | `coverage-stats.json` | `record.mjs --dry-run` (§6) | buckets from `dispatched` on |
-| `priors-routed.json` | `reconcile.mjs` (§4) | `firstSeen`; every routed id must appear in `findings`, or `runjson.mjs` refuses to write |
+| `priors-routed.json` | `reconcile.mjs` (§3b) | `firstSeen`; every routed id must appear in `findings`, or `runjson.mjs` refuses to write |
 | `findings.json` | orchestrator (§4) | `findings`, counts |
 | `grades.json` | `grade.mjs` (§5) | `score`, `grade`, `note`, `overall`, `overallScore`, `heldBy` |
 | `census.json` | `census.mjs` (§1) plus the orchestrator's `stamps` | `census` |
