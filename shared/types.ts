@@ -8,7 +8,7 @@ export type Counts = { C: number; I: number; M: number };
 export type Severity = 'Critical' | 'Important' | 'Minor';
 export type FindingStatus = 'new' | 'still-open' | 'carried-unchanged' | 'carried-not-run' | 'resolved' | 'refuted';
 
-/** One finding of a run record (`docs/run-json.md`, *findings*). Only the fields `validateRun` checks are required. */
+/** One finding of a run record (`docs/subsystems/run-json.md`, *findings*). Only the fields `validateRun` checks are required. */
 export type Finding = {
   id: string;
   severity: Severity;
@@ -46,7 +46,7 @@ export type DimensionResult = { grade: Grade | null; score?: number | null; note
 
 export type AgentUsage = { inputTotal: number; input: number; cacheRead: number; cacheCreation: number; output: number; messages: number };
 
-/** A run record, `audits/<date>-audit[-N].json` (`docs/run-json.md`, schema 1). Optional fields are absent from a minimal valid record. */
+/** A run record, `audits/<date>-audit[-N].json` (`docs/subsystems/run-json.md`, schema 1). Optional fields are absent from a minimal valid record. */
 export type Run = {
   schema: 1;
   runId: string;

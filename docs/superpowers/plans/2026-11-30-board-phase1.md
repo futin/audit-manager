@@ -65,7 +65,7 @@ server/src/{main.ts,app.module.ts,app.setup.ts,static.ts}   Task 2
 server/src/skill/skill.ts                 Task 2   the bridge to the skill's ESM
 shared/types.ts                           Task 2 (types), extended by Tasks 4–6
 Dockerfile, docker-compose.yml, .env.example, .gitignore, bin/{package.json,plugin-sync.js,tailnet.js}   Task 3
-CLAUDE.md, README.md, docs/run-json.md    Task 3 (modify)
+CLAUDE.md, README.md, docs/subsystems/run-json.md    Task 3 (modify)
 server/src/registry/*, server/src/settings/*, server/src/meta/*   Task 4
 server/src/records/{reader.ts}, shared/derive.ts   Task 5
 server/src/rows/*                         Task 6
@@ -247,7 +247,7 @@ Spec §3 (Plugin install, Ports, Mounts), §9.
 **Files:**
 - Create: `Dockerfile`, `docker-compose.yml`, `.env.example`, `.dockerignore`, `bin/package.json`, `bin/plugin-sync.js`, `bin/tailnet.js`,
   `test/bin/plugin-sync.test.ts`, `test/bin/tailnet-script.test.ts`, `test/compose.test.ts`
-- Modify: `.gitignore`, `package.json` (scripts), `CLAUDE.md`, `README.md`, `docs/run-json.md`
+- Modify: `.gitignore`, `package.json` (scripts), `CLAUDE.md`, `README.md`, `docs/subsystems/run-json.md`
 
 **Interfaces:**
 - `Dockerfile`: guide-manager's (`node:24-slim`, procps + git, corepack pnpm, `pnpm install --frozen-lockfile`).
@@ -288,9 +288,9 @@ Spec §3 (Plugin install, Ports, Mounts), §9.
     `node skills/audit/register.mjs --repo <path> [--scope <scope>]` and `--remove`; plugin install
     `claude plugin marketplace add futin/audit-manager --sparse .claude-plugin skills docs` and `pnpm run plugin:sync`. The existing Install block
     gets the same `--sparse` command, and the Develop line becomes `pnpm install`, `pnpm test` (skill + app suites) — "No dependencies" goes.
-  - `docs/run-json.md:4`: "Phase 2 (the board) reads only this file and `audits/coverage.json`." → "The board reads only this file (and the
+  - `docs/subsystems/run-json.md:4`: "Phase 2 (the board) reads only this file and `audits/coverage.json`." → "The board reads only this file (and the
     registry, `~/.audit-manager/registry.json`); it treats a record whose `schema` is not 1, or that fails `validateRun`, as unreadable."
-  - `docs/run-json.md:18` `date` row: "Local date of the run." → "UTC date of the run (`toISOString`); a run just after local midnight carries the
+  - `docs/subsystems/run-json.md:18` `date` row: "Local date of the run." → "UTC date of the run (`toISOString`); a run just after local midnight carries the
     previous day. The report filename carries the local date."
 - [ ] **Step 5: Run** `pnpm test`, `docker compose config -q` (when Docker is available; else note it unverified) — expected PASS.
 - [ ] **Step 6: Commit** `feat(board): docker stack, bin scripts and docs` — files above by path.
@@ -310,7 +310,7 @@ Spec §4 (Remove from the board), §6 Settings (Board pane), §7 (`/meta`, `/set
 **Interfaces:**
 - Consumes: `SKILL` / `Skill` (Task 2) — `skill.register.readRegistry`, `removeEntry`, `saveRegistry`, `registryFile`.
 - Produces:
-  - `shared/types.ts`: `Run` and `Finding` from `docs/run-json.md` (optional fields optional: a valid record may lack `tier`, `overall`,
+  - `shared/types.ts`: `Run` and `Finding` from `docs/subsystems/run-json.md` (optional fields optional: a valid record may lack `tier`, `overall`,
     `census`, `cost`, `buckets`, `summary`, `fix`; `commit` may be null) — here, not in Task 5, because `test/fixtures.ts` below uses `Run`.
   - `server/src/paths.ts`: `amHome(env = process.env): string`, `projectsRoot(env): string` (`AM_PROJECTS_ROOT` or `~/Documents/custom-projects`).
   - `row-id.ts`: `rowId(path: string): string` = first 12 hex chars of sha256 of `path`.

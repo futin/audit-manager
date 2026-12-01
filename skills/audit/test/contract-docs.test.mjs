@@ -34,7 +34,7 @@ test("ledger.mjs and census.mjs name their in-repo contracts", () => {
   assert.match(comments(fs.readFileSync(path.join(SKILL_DIR, "census.mjs"), "utf8")), /SKILL\.md §1/);
 });
 
-const runJsonMd = fs.readFileSync(path.join(REPO, "docs", "run-json.md"), "utf8");
+const runJsonMd = fs.readFileSync(path.join(REPO, "docs", "subsystems", "run-json.md"), "utf8");
 
 /** `## <name>` section body of run-json.md. */
 function section(name) {

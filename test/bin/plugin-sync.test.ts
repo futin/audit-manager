@@ -136,7 +136,7 @@ describe('bin/plugin-sync.js', () => {
     mkdirSync(join(skills, 'audit'));
     writeFileSync(
       join(skills, 'audit', 'SKILL.md'),
-      'Run `node ${CLAUDE_PLUGIN_ROOT}/skills/audit/census.mjs`, read ${CLAUDE_PLUGIN_ROOT}/docs/run-json.md, then `node ${CLAUDE_PLUGIN_ROOT}/bin/tailnet.js`.\n'
+      'Run `node ${CLAUDE_PLUGIN_ROOT}/skills/audit/census.mjs`, read ${CLAUDE_PLUGIN_ROOT}/docs/subsystems/run-json.md, then `node ${CLAUDE_PLUGIN_ROOT}/bin/tailnet.js`.\n'
     );
     const published = run(['--published-paths']).stdout.trim().split('\n');
 

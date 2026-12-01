@@ -32,7 +32,7 @@ export const MARKETPLACE = 'audit-manager-marketplace';
 // ${CLAUDE_PLUGIN_ROOT} has to live under one of these — a reference outside them is broken the moment the plugin is installed, and broken only on someone
 // else's machine, which is the worst place to find out.
 //
-// `docs` is here because the skill's references point at docs/run-json.md. The board (server/, client/, shared/, bin/) is deliberately not published: it
+// `docs` is here because the skill's references point at docs/subsystems/run-json.md. The board (server/, client/, shared/, bin/) is deliberately not published: it
 // runs from this checkout, not from the plugin copy.
 export const PUBLISHED_PATHS = ['.claude-plugin', 'skills', 'docs'];
 

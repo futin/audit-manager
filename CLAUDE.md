@@ -18,3 +18,13 @@
   PRs need a `## What's new` section. Nothing enforces the checks (private repo, no ruleset), so read them before merging.
 - Build every PR body from `.github/pull_request_template.md` and keep its `## What's new` and `## Verification` sections: `gh pr create --body`
   never loads the template, and `ci / pr-title` fails a `feat`/`fix`/`perf` PR whose `## What's new` is missing or empty.
+
+<!-- docs-sync:
+  sources:
+    - package.json
+    - skills/audit/cli.mjs
+    - bin/package.json
+    - docker-compose.yml
+    - .github/
+  kind: index
+-->

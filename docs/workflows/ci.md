@@ -75,3 +75,10 @@ Squash-only matters: the release reads one commit per PR on `main`.
 checkout at `/app` with its `.git`. The rail's version chip is ui-kit's `VersionChip`, fed by ui-kit's `useWhatsNew`: `vX.Y.Z` on a tag, `vX.Y.Z+N` N commits
 past it, a dot while a release newer than the last one you opened exists (`localStorage` key `am.releases.lastSeen`). Clicking it opens ui-kit's What's new
 drawer. With no tag, or a failed read, there is no chip.
+
+<!-- docs-sync:
+  sources:
+    - .github/
+    - package.json
+  kind: workflow
+-->

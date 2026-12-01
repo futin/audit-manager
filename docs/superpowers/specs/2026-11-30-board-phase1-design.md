@@ -6,7 +6,7 @@ first; it lists every place this spec overrides a mock. Canvas: https://claude.a
 
 ## 1. Intent
 
-`/audit` now writes a machine-readable record of every run (`audits/<date>-audit[-N].json`, run.json schema 1, [`docs/run-json.md`](../../run-json.md))
+`/audit` now writes a machine-readable record of every run (`audits/<date>-audit[-N].json`, run.json schema 1, [`docs/subsystems/run-json.md`](../../run-json.md))
 beside the markdown report, in every repo it audits. Today the only way to see how a repo stands, or how it moved, is to open markdown files one by one,
 repo by repo. The board puts every audited repo on one local page: where each stands now, what one run found, and how a repo's grades and open findings
 moved across runs.
@@ -60,7 +60,7 @@ The user picked A. It is guide-manager's architecture: each repo holds its own r
 - **Plugin install must not copy the app.** The plugin CLI honours no ignore file; a `"./"` source would copy `node_modules` into the plugin cache.
   Adopt guide-manager's answer: the committed `marketplace.json` keeps `"source": "./"`; the user installs from GitHub with a sparse checkout —
   `claude plugin marketplace add futin/audit-manager --sparse .claude-plugin skills docs` (as guide-manager's README line 89; `docs` because
-  SKILL.md §6 points at `docs/run-json.md`) — and `bin/plugin-sync.js` (`pnpm run plugin:sync`) reinstalls. Read guide-manager's `bin/plugin-sync.js`
+  SKILL.md §6 points at `docs/subsystems/run-json.md`) — and `bin/plugin-sync.js` (`pnpm run plugin:sync`) reinstalls. Read guide-manager's `bin/plugin-sync.js`
   header for why. Every new `bin/` CLI (plugin sync, tailnet) follows CLAUDE.md's rule: resolve `process.argv[1]` through `fs.realpathSync` before
   comparing with `import.meta.url` — guide-manager's copy uses `resolve()`, so change that line when copying.
 - **Ports**, host side only, loopback, overridable in `.env`: web `AM_WEB_PORT` default **5179**, API `AM_API_PORT` default **4323** (guide-manager
@@ -287,7 +287,7 @@ A row that does not exist is a 404 `{ "message": "No such repo." }`; a run, 404 
 
 ## 9. Repo changes outside the app
 
-- `docs/run-json.md`: "Phase 2 (the board) reads only this file and `audits/coverage.json`" becomes "The board reads only this file (and the
+- `docs/subsystems/run-json.md`: "Phase 2 (the board) reads only this file and `audits/coverage.json`" becomes "The board reads only this file (and the
   registry)". The board's validation rule (schema ≠ 1 → unreadable) is stated there. The `date` row is corrected to what the code writes: the
   run's **UTC** date. Changing `scope.mjs` to write the local date is out of scope (old records would keep UTC; the board does not need it).
 - `skills/audit/SKILL.md` §6 step 6, its sentence about written files, and §0's finished-run resume line (§4 above).

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Renders a run.json (docs/run-json.md) as the markdown report of SKILL.md §6, plus the Coverage section and Mode header of spec D8.
+// Renders a run.json (docs/subsystems/run-json.md) as the markdown report of SKILL.md §6, plus the Coverage section and Mode header of spec D8.
 //
 // Built by concatenation only: finding text quotes shell all the time, and a `String.prototype.replace` with it as the replacement would read `` $` ``
 // and `$&` as patterns (SKILL.md §6).

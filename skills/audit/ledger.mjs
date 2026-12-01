@@ -1,5 +1,5 @@
 // The coverage ledger: which file × dimension was last audited at which content version, template and tier. The contract — its shape and the validity
-// rule — is docs/coverage-json.md.
+// rule — is docs/subsystems/coverage-json.md.
 import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";

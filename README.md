@@ -18,8 +18,8 @@ claude plugin install audit-manager@audit-manager-marketplace
 | File | What |
 |---|---|
 | `audits/<date>-audit[-N].md` | The report, rendered from the run record |
-| `audits/<date>-audit[-N].json` | The machine-readable run record (`run.json`, contract in [docs/run-json.md](docs/run-json.md)) |
-| `audits/coverage.json` | The coverage ledger: per file × dimension, the content version audited, tier, run and template hash (contract in [docs/coverage-json.md](docs/coverage-json.md)) |
+| `audits/<date>-audit[-N].json` | The machine-readable run record (`run.json`, contract in [docs/subsystems/run-json.md](docs/subsystems/run-json.md)) |
+| `audits/coverage.json` | The coverage ledger: per file × dimension, the content version audited, tier, run and template hash (contract in [docs/subsystems/coverage-json.md](docs/subsystems/coverage-json.md)) |
 
 ## Layout
 
@@ -76,10 +76,22 @@ node skills/audit/import-legacy.mjs --repo <path> [--repo <path> …] --write [-
 `--write` also registers each repo with the board (scope `.`, same registry and `AM_HOME` as `register.mjs`); `--no-register` skips that. An existing
 `.json` is never overwritten — it is skipped and read as the next report's predecessor — so the command is safe to re-run. A report that cannot be
 converted stops its repo's chain there (exit 1) and the error names the file. Record fields are documented under `imported` in
-[docs/run-json.md](docs/run-json.md).
+[docs/subsystems/run-json.md](docs/subsystems/run-json.md).
 
 ## Develop
 
 `pnpm install`, then `pnpm test` — it runs the skill suite (`node --test` over `skills/audit/test/`) and the app suites (Jest over `test/`).
 After changing an exported signature in `skills/audit/register.mjs`, run `pnpm types:skill` to regenerate the committed `register.d.mts` the board's
 types come from; a Jest test fails while the two differ.
+
+<!-- docs-sync:
+  sources:
+    - .claude-plugin/
+    - docker-compose.yml
+    - .env.example
+    - package.json
+    - bin/
+    - skills/audit/register.mjs
+    - skills/audit/import-legacy.mjs
+  kind: readme
+-->

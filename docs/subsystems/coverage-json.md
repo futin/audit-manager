@@ -64,3 +64,13 @@ then writes a fresh ledger over it. Never hand-repair a ledger.
   run date, then the larger run id; `runs` are unioned and unreferenced ones dropped; `lastFull` is the later of the two.
 - **Bytes** (`serializeLedger`): keys sorted at every depth, one line per `runs` id and per `entries` path, trailing newline — so a git diff or merge stays
   per file.
+
+<!-- docs-sync:
+  sources:
+    - skills/audit/ledger.mjs
+    - skills/audit/record.mjs
+    - skills/audit/scope.mjs
+    - skills/audit/seed-ledger.mjs
+    - skills/audit/merge-ledger.mjs
+  kind: subsystem
+-->

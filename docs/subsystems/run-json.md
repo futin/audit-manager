@@ -108,3 +108,14 @@ no tokens; `runjson.mjs` says so on stderr.
 | `manifest.json` | orchestrator (§2) | `repo`, `tier`, `serial` |
 | `report-extras.json` | orchestrator (§6) | `{ reportPath, priorReport, notCovered, unparsed, skippedDims: { [dim]: reason }, cardNotes: { [dim]: string } }` |
 | `agents.json` | orchestrator (§3c, §4) | `{ auditors: [agentId], skeptics: [agentId] }` for `cost` |
+
+<!-- docs-sync:
+  sources:
+    - skills/audit/runjson.mjs
+    - skills/audit/render-report.mjs
+    - skills/audit/import-legacy.mjs
+    - server/src/records/
+    - server/src/rows/
+    - shared/types.ts
+  kind: subsystem
+-->

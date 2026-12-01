@@ -727,7 +727,7 @@ Then, in this order — each command run from any directory, `<repo>` the manife
    `$STATE/coverage-stats.json` (per dimension: files dispatched, `read`, `listed`, `changed, not read`, never covered, oldest coverage, read share)
    and nothing in the repo.
 3. **run.json:** `node "$CLAUDE_SKILL_DIR/runjson.mjs" --state "$STATE" --out <the .json path>` — assembles the run from `$STATE` (contract:
-   `docs/run-json.md` in this plugin) and validates it. A non-zero exit writes nothing and names what is wrong — most often a prior finding missing
+   `docs/subsystems/run-json.md` in this plugin) and validates it. A non-zero exit writes nothing and names what is wrong — most often a prior finding missing
    from `findings.json`: fix `findings.json` and run it again. Never write the report around it.
 4. **The report:** `node "$CLAUDE_SKILL_DIR/render-report.mjs" <the .json path> > <the .md path>`. The renderer builds the markdown from run.json
    alone, by concatenation; never hand-edit its output and never assemble a report yourself. If you ever must splice finding text into a template,

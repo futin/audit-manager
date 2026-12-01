@@ -1470,7 +1470,7 @@ const SECTIONS = {
 //
 // The coverage ledger needs a file list per dimension, so the census computes what each dimension's deep template would have the auditor enumerate.
 // One deterministic rule per dimension (the templates' prose is not computable as written); SKILL.md §1 gives the `scope` and `loc` shape, and
-// docs/coverage-json.md the ledger that consumes it.
+// docs/subsystems/coverage-json.md the ledger that consumes it.
 
 // The runtime deep rule's grep tokens (references/dimensions.md runtime §Sampling), matched as literal substrings.
 const RUNTIME_TOKENS = ["pragma", "Worker", "setInterval", "spawn", "cache", "queue"];
