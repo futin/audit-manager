@@ -24,7 +24,7 @@ are fixed; the implementer writes the bodies and may disagree with a case by rai
 - Every CLI resolves `process.argv[1]` through `fs.realpathSync` before comparing with `import.meta.url` (see `skills/audit/register.mjs` for the
   pattern).
 - Authored prose (comments, docs) wraps at 160 columns. Commit bodies wrap at 72.
-- `skills/audit/references/dimensions.md` is not touched. `docs/run-json.md` gains the `imported` field before any code writes it (Task 3 edits the
+- `skills/audit/references/dimensions.md` is not touched. `docs/subsystems/run-json.md` gains the `imported` field before any code writes it (Task 3 edits the
   doc first).
 - Records must pass `validateRun` from `skills/audit/runjson.mjs`. Reuse `STATUSES`, `SEVERITIES` and `CARRIED_REASONS` from there, and `DIMENSIONS`
   from `skills/audit/census.mjs`.
@@ -179,7 +179,7 @@ are fixed; the implementer writes the bodies and may disagree with a case by rai
 ### Task 3: Build a run record from a parsed report and its predecessor
 
 **Files:**
-- Modify: `docs/run-json.md`. Edit the doc first, before any code that writes `imported`:
+- Modify: `docs/subsystems/run-json.md`. Edit the doc first, before any code that writes `imported`:
   - add an `imported` row to the Header table, giving the spec's shape and saying it is absent on records `/audit` writes;
   - add one paragraph on how an imported record differs: `-nogit` runId, null `commit` and `cost`, `{}` `mode`, null `buckets`, no `v` in `cited`,
     `census.loc` null when the report gave no total, and the next `/audit` routing every one of its findings to an auditor.

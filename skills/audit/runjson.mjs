@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// run.json — the machine-readable record of one /audit run (spec D7; the contract is docs/run-json.md). The orchestrator leaves its pieces in $STATE;
+// run.json — the machine-readable record of one /audit run (spec D7; the contract is docs/subsystems/run-json.md). The orchestrator leaves its pieces in $STATE;
 // this script assembles them, and render-report.mjs turns the result into the markdown report.
 //
 // CLI: node runjson.mjs --state <dir> --out <audits/…-audit.json>

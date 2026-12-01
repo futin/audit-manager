@@ -96,7 +96,7 @@ length or size figure here is soft.
 
 **Files:**
 - Modify: `skills/audit/runjson.mjs` (`validateRun` ~27–47, `buildRun` dimensions ~107–110 and overall ~125)
-- Modify: `docs/run-json.md` (rows `overall`, `grade`; add `score`, `overall.score`, `overall.heldBy`)
+- Modify: `docs/subsystems/run-json.md` (rows `overall`, `grade`; add `score`, `overall.score`, `overall.heldBy`)
 - Test: `skills/audit/test/runjson.test.mjs`
 
 **Interfaces:**
@@ -113,7 +113,7 @@ length or size figure here is soft.
     `overall.heldBy` that is not a string.
 - [ ] **Step 2: Run** `node --test skills/audit/test/runjson.test.mjs` — expect FAIL.
 - [ ] **Step 3: Implement** in `runjson.mjs`; `buildRun` copies `score` from `grades[dim]` when it is a number and `overallScore` / `heldBy` into
-  `overall`; `bump` is always `false`. Update `docs/run-json.md`: `overall` row → `{ grade, bump, score, heldBy? }` (`bump` kept for old records,
+  `overall`; `bump` is always `false`. Update `docs/subsystems/run-json.md`: `overall` row → `{ grade, bump, score, heldBy? }` (`bump` kept for old records,
   always `false` from now on), `grade` row → `A`–`F` read off `score` (SKILL.md §5), new `score` row.
 - [ ] **Step 4: Run** `pnpm run test:skill` — expect PASS.
 - [ ] **Step 5: Commit** `feat(skill): record health scores in run.json`.

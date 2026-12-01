@@ -1,0 +1,181 @@
+# The /audit skill
+
+`skills/audit/` is the `/audit` pipeline: it turns "audit this repo" into one severity-ranked report, a machine-readable run record and an updated coverage
+ledger in the audited repo's `audits/` folder, then registers the repo with the board. The work is split between two kinds of actor.
+[`SKILL.md`](../../skills/audit/SKILL.md) is read by the orchestrating model, which makes every judgment call: which dimensions apply, what the auditors
+are told, which findings are the same defect, what to say in *Not covered*. The `.mjs` scripts beside it do everything that must be deterministic: the
+census, the scope buckets, prior-finding routing, grading, the run record, the rendered report, the ledger and the registry entry. The model never computes
+a number the scripts produce, and the scripts never judge code. Design history and rationale live in [DESIGN.md](../DESIGN.md); the two file formats this
+pipeline writes are specified in [run-json.md](run-json.md) and [coverage-json.md](coverage-json.md).
+
+## Mechanism
+
+### Run state
+
+Everything a run produces before its report lands in one state directory, `/tmp/audit-state/<slug of the path the user pointed at>` (`$STATE`), outside the
+audited repo and outside the session scratchpad, so a run killed by a session death or a usage limit can resume. `manifest.json` is the run's identity:
+the invoked path, tier, dimension set and the `full` flag. A re-invocation whose four values match resumes; any difference wipes the directory and starts
+fresh (`serial` is deliberately not part of the identity). Resume is per agent, not per stage: each auditor's reply is a `### <dimension>` (or
+`### <dimension> · shard <k>/<m>`) block in `findings-raw.md`, each skeptic's verdict a line in `findings-verified.md`, and only what is missing is
+re-dispatched. Step 7 deletes `$STATE` once the report has been checked, and only ever a path under `/tmp/audit-state/`.
+
+### The pipeline, file by file
+
+| Step | Actor | Reads | Writes |
+|---|---|---|---|
+| 1 Census | [`census.mjs`](../../skills/audit/census.mjs) | the repo | `census.json` (stdout, redirected into `$STATE`) |
+| 2 Recon | model | `census.json` | `manifest.json` |
+| 2 Scope | [`scope.mjs`](../../skills/audit/scope.mjs) | `census.json`, `<repo>/audits/coverage.json`, `references/dimensions.md` | `scope.json` |
+| 3b Priors | [`reconcile.mjs`](../../skills/audit/reconcile.mjs) | `scope.json`, the prior run's `.json` (or a `prior.json` the model built from a markdown-only report) | `priors-routed.json` |
+| 3 Fan-out | model + `Explore` subagents | `dispatch-<dim>[-<k>of<m>].md` | the agents' transcripts |
+| 3c Checkpoint | [`checkpoint.mjs`](../../skills/audit/checkpoint.mjs) | an auditor's transcript | `findings-raw.md`, `spans/<agentId>.json` |
+| 4 Merge, verify | model + skeptic subagents | `findings-raw.md`, `priors-routed.json` | `findings-verified.md`, `findings.json` |
+| 5 Grade | [`grade.mjs`](../../skills/audit/grade.mjs) | `findings.json`, `census.json` `loc`, `scope.json` | `grades.json` |
+| 6 Stats | [`record.mjs`](../../skills/audit/record.mjs) `--dry-run` | `scope.json`, `spans/` | `coverage-stats.json` |
+| 6 Record | [`runjson.mjs`](../../skills/audit/runjson.mjs) | every `$STATE` piece, `agents.json`'s transcripts | `audits/<date>-audit[-N].json` |
+| 6 Report | [`render-report.mjs`](../../skills/audit/render-report.mjs) | that `.json` alone | the `.md` beside it (stdout) |
+| 6 Ledger | `record.mjs` | `scope.json`, `spans/`, the existing ledger | `audits/coverage.json` |
+| 6 Register | [`register.mjs`](../../skills/audit/register.mjs) | the registry | `~/.audit-manager/registry.json` (or `$AM_HOME`) |
+
+The order inside step 6 is fixed by SKILL.md (a doc test pins registration after the ledger): the report path goes to `report-path.txt` before
+anything else, so a retry reuses the same `-N` suffix; the record is written before the report because the report is rendered from it; the ledger is
+written once per run, after the report; registration comes last.
+
+### Census
+
+`census.mjs` walks the repo once — `git ls-files` in a work tree, a recursive walk otherwise, both through the same skip predicate (`.git`, `node_modules`,
+build output, lockfiles, binary extensions) — and hands the shared file list to eight independent sections. Each section runs in its own `try/catch`: a
+section that throws is left out and its message lands under `errors.<section>`, while the rest still print. On top of the sections it emits `loc` (the
+source and docs line totals that are the grading denominators) and `scope` (per dimension, the file list its deep template would have an auditor read,
+plus `hits` for the grep dimensions `db`, `runtime` and `security`). Both are left out when the walk or `inventory` failed. The output contract is the
+census table in SKILL.md §1.
+
+The `deadCode` section runs knip and jscpd only when they are already installed. It looks them up through `AUDIT_KNIP_BIN` / `AUDIT_JSCPD_BIN` (an empty
+string means "not installed"), then `PATH`, and never in the audited repo's own `node_modules` — a checkout could commit an executable there, and a test
+plants one to prove it is never run. jscpd writes its report into a temp directory that is removed afterwards. Each tool's outcome is its own `status`
+(`ran`, `not-installed`, `timed-out`, `failed`), so one tool breaking never hides the other.
+
+### Scope: four buckets per dimension
+
+Recon (in the model) settles the dimension set; `scope.mjs` then decides, per dimension, which files the auditors are handed. Against the ledger, each
+in-scope file lands in exactly one bucket: *changed* (no valid coverage entry), *dependents* (valid, but something it imports, tests or documents changed
+since the entry's run), *sample* (a rotating ~15% of the rest by bytes, never-read and oldest coverage first) or *skipped* (covered and unchanged, never
+dispatched). "Changed since" is a `git diff` against the entry's run commit plus untracked files, or, outside git, a diff against the version snapshot that
+run stored; a dirty or unknown baseline sends any file with edges to *changed*. Buckets 1–3 are packed into at most six path-sorted shards of about
+500 KB; a grep dimension sizes its shards by its hits only and carries its other files in shard 1.
+
+A dimension runs full instead of delta when the user typed `full`, when the ledger is missing or unusable, on the quick tier (no buckets, no shards), or
+when the census section its scope comes from failed (`census unavailable for <dim>`: no shards, directory dispatch, no ledger entries). The validity rule
+and the ledger's shape are in [coverage-json.md](coverage-json.md).
+
+`scope.json` also captures the run's id, commit, dirty flag, and the content version, byte size and line count of every captured file. It is written
+once per run: the CLI exits at once when the file exists, so a resumed run keeps the buckets its dispatch files were built from even if the ledger or
+tree changed since. Everything downstream — `reconcile.mjs`, `record.mjs`, `runjson.mjs` — reads versions and buckets from this one snapshot.
+
+### Prior findings
+
+On a re-run the model picks the newest prior report itself (the census's `priorAudits` list is string-sorted, so its first entry is not the newest). When
+that report has a sibling `.json`, the record is the prior; otherwise the model transcribes the markdown's finding lines into `$STATE/prior.json`.
+`reconcile.mjs` routes every open prior finding before anyone is dispatched: to the auditor (and shard) whose bucket holds a cited file, as
+`carried-unchanged` when every cited file is skipped at the cited version in every dimension that runs, to one skeptic `recheck` when a cited file was
+deleted, left scope or changed under still-valid coverage, or as `carried-not-run` when none of its dimensions runs. A prior with no stored versions — a
+markdown prior or an imported record — always goes to an auditor. `recheckStatus` maps a re-check's `UPHELD` / `REFUTED` to `still-open` / `resolved`.
+
+### Fan-out and checkpoint
+
+Each auditor's prompt is a file the model assembles in `$STATE` from fixed pieces: a three-line frame, the repo's conventions brief, the `## Severity
+rubric` and the dimension's own section of [`references/dimensions.md`](../../skills/audit/references/dimensions.md) verbatim, and three splices — the
+dimension's census excerpt, its file list (deep tier: the shard's paths, each tagged with its bucket), and its routed prior findings. The auditor is told
+only to read that file. Templates cap a reply at 15 finding lines in one pipe-separated format.
+
+When an auditor returns, `checkpoint.mjs` finds its transcript under `~/.claude/projects/*/*/subagents/agent-<id>.jsonl`, takes the last
+`SubagentHandback` message (else the last assistant text) and appends it verbatim to `findings-raw.md`, so the model never re-types a reply. A transcript
+that ends on a usage-limit notice has no reply: the script exits 1 and writes nothing, which a resume reads as "not done". With `--spans` it also writes
+the auditor's read spans, computed by [`reads.mjs`](../../skills/audit/reads.mjs) from the same transcript: only `Read` calls and plain Bash reads count
+(a grep, or a read piped into a filter, covers nothing), and a Bash output Claude Code persisted to a file is credited only for the lines the agent then
+read. Those spans are the only source of coverage — an auditor whose reply was typed in by hand earns none.
+
+### Merge, verify, grade
+
+Parsing, dedupe (same file, lines within ±3), skeptic verification of every Critical and Important finding, and reconciliation with the priors are the
+model's work, and end in `findings.json`. `grade.mjs` then scores each dimension that ran from the graded statuses (`new`, `still-open`,
+`carried-unchanged`): penalty `10·Critical + 3·Important + Minors per 10 KLOC`, score `round(1000 / (10 + penalty))`, lettered A–F; the overall is the
+rounded mean capped at 15 points above the weakest dimension, and `heldBy` names that dimension only when the cap strictly decided it. SKILL.md §5 has the
+anchor tables; the board imports the same functions rather than restating the formula.
+
+### Record, render, ledger
+
+`runjson.mjs` assembles the run record from `$STATE`: it keeps a matched prior's id and numbers every other finding `F-<runId>-<n>`, attaches each cited
+file's version from `scope.json`, and sums the auditors' and skeptics' token usage from the transcripts listed in `agents.json`, once per API message.
+It refuses to write — exit 1, nothing on disk — when `validateRun` fails or when a routed prior finding is missing from `findings.json`, so a prior can
+never silently drop out of the chain. `render-report.mjs` builds the nine-section markdown from that record alone, by concatenation, because finding text
+fed to `String.prototype.replace` as a replacement would have `` $` `` and `$&` expanded (a test renders both verbatim).
+
+`record.mjs` turns spans into ledger entries: a file whose captured lines an auditor read at least half of is `read`; a dispatched file read less is
+`listed`, except a *changed* file, which gets nothing (unless it is a grep dimension's non-hit), so it comes back next run. A file edited after `scope.json`
+captured it gets nothing, as does every file of a dimension that keeps no ledger, and a sharded dimension records only the shards whose auditor reported.
+Folding the run in never lets a quick entry replace a still-valid deep one, prunes entries that left a dimension's scope and runs nothing references, and
+serialises with sorted keys and one line per file so the ledger diffs and merges per file in git.
+
+### Side tools
+
+- [`seed-ledger.mjs`](../../skills/audit/seed-ledger.mjs) builds a first ledger from a finished audit session's auditor transcripts, at a given commit,
+  so the first delta run need not be full. It writes `read` entries only, and stamps them with the current template hash, so templates edited since that
+  run are treated as unchanged — the risk SKILL.md tells the model to state before running it.
+- [`merge-ledger.mjs`](../../skills/audit/merge-ledger.mjs) resolves a merge that stopped on audit files: it merges the two sides of `coverage.json` per
+  file and dimension and stages it, and moves the incoming side of a colliding report pair to the next free `<date>-audit-N`, rewriting its `reportPath`.
+- [`import-legacy.mjs`](../../skills/audit/import-legacy.mjs) converts markdown-only reports into schema-1 records beside them, oldest first along each
+  repo's chain, with [`legacy-parse.mjs`](../../skills/audit/legacy-parse.mjs) (a pure parser) and [`legacy-chain.mjs`](../../skills/audit/legacy-chain.mjs)
+  (ordering, run ids, one record per hop). It is a dry run unless given `--write`, and a writing run registers each repo unless given
+  `--no-register`. What an imported record holds is in [run-json.md](run-json.md).
+
+## Interfaces
+
+- **The audited repo's `audits/` folder.** The skill reads prior reports (`*-audit*.md`, and the `.json` beside one) and `coverage.json`, and writes
+  exactly three things there: the report, its run record, and the ledger. A run scoped to a workspace package uses that package's `audits/` folder, and
+  the ledger's `scope` field (the package path inside the work tree) makes a ledger from another scope unusable rather than silently reused.
+- **The registry.** `register.mjs` upserts the audited folder (by realpath, with its scope and a display name) into `registry.json` under `AM_HOME` or
+  `~/.audit-manager`, with a temp-file-and-rename write. It is the one write outside the audited repo. `--remove` drops a folder's entries.
+- **The board.** The server loads four skill modules at runtime through
+  [`server/src/skill/skill.ts`](../../server/src/skill/skill.ts): `runjson.mjs` for `validateRun`, `dimensions.mjs` for the dimension list, `register.mjs`
+  for the registry functions, and `grade.mjs` for the score formula and letter bands. `register.mjs`'s JSDoc is the board's type for it, emitted into the
+  committed `register.d.mts` by `pnpm types:skill`. A test asserts that none of these four modules' import graphs reaches `census.mjs`, and that
+  `dimensions.mjs` and `lines.mjs` import nothing. What the board reads from `audits/` is listed in [run-json.md](run-json.md); it never reads
+  `coverage.json`.
+- **The plugin install.** The skill ships as the `audit-manager` Claude Code plugin (`.claude-plugin/`), and the installed copy is a copy, not a link:
+  `pnpm run plugin:sync` ([`bin/plugin-sync.js`](../../bin/plugin-sync.js)) reinstalls it from pushed work. The model runs each script as
+  `node "$CLAUDE_SKILL_DIR/<script>"`, where the skill directory is reached through a symlink — which is why every CLI uses the shared
+  `isMain(import.meta.url)` guard from [`cli.mjs`](../../skills/audit/cli.mjs) (see *Invariants*).
+- **Claude Code transcripts.** `checkpoint.mjs`, `runjson.mjs` and `seed-ledger.mjs` read subagent transcripts under `~/.claude/projects/`; coverage and
+  cost both depend on that layout.
+- **The auditors' contract.** `references/dimensions.md` is spliced verbatim into every dispatch, and `templateHash` in
+  [`ledger.mjs`](../../skills/audit/ledger.mjs) hashes its severity rubric plus each dimension's section into every ledger entry, so editing either
+  invalidates that dimension's coverage. A test pins the file's sha256; per CLAUDE.md it changes only with a spec.
+
+## Invariants
+
+- **Built-ins only.** Every script imports only `node:` modules and sibling skill modules, never the app's dependencies (CLAUDE.md). knip and jscpd are
+  run as external binaries when present, never imported, installed or downloaded.
+- **One entry guard.** Every CLI guards its main with `isMain(import.meta.url)`, which resolves `process.argv[1]` through `fs.realpathSync`; the library
+  modules (`cli`, `dimensions`, `lines`, `ledger`, `reads`, `legacy-parse`, `legacy-chain`) have no main. Tests assert the realpath comparison lives only
+  in `cli.mjs` and that every skill CLI still runs its main through a symlinked skill directory. Without it, a CLI reached through the symlink was a
+  silent no-op that exited 0 (the comment in `cli.mjs` records the incident).
+- **Strict flags.** Skill CLIs that take flags parse them with `parseCli` (strict `node:util` `parseArgs`); an unknown flag or a flag missing its value is a
+  usage error with exit 2 and nothing written. `register.mjs` and `import-legacy.mjs` keep their own `parseArgs` call.
+- **The census fails open.** A failing walk or section is recorded under `errors` and never stops the other sections; the census exits non-zero only when
+  the repo path does not exist. SKILL.md turns that into a rule for the model: a failed section never reads as "no signal" — the dimension still runs.
+- **Read-only in the audited repo, except three files.** The census and the auditors only read; the run's writes inside the repo are the report, its
+  `.json` and `audits/coverage.json`, and the only other write is the registry entry. `register.mjs` never blocks a run: every failure is one stderr line
+  and exit 0, and an unreadable registry is left byte-identical.
+- **`scope.json` is captured once.** The CLI never recomputes an existing one; every later step reads versions and buckets from it.
+- **No dropped priors.** Every id in `priors-routed.json` must appear in the run record, or `runjson.mjs` writes nothing.
+- **No coverage without evidence.** Coverage comes only from transcript read spans; a file edited mid-run, an unread *changed* file, and every file of
+  a census-unavailable dimension get no entry. `record.mjs --dry-run` writes only `$STATE/coverage-stats.json`, and a run in which no dimension keeps a
+  ledger leaves `coverage.json` untouched.
+- **The report is rendered, never assembled.** `render-report.mjs` reads only the run record and builds its output by concatenation.
+
+<!-- docs-sync:
+  sources:
+    - skills/audit/
+  kind: subsystem
+-->

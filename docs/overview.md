@@ -1,0 +1,56 @@
+# audit-manager — overview
+
+audit-manager is two things in one repo. The `/audit` skill under `skills/audit/` is a Claude Code plugin that audits a whole repo across fixed
+dimensions and writes a severity-ranked report, a machine-readable run record and a coverage ledger into that repo's `audits/` folder. The board under
+`server/`, `client/` and `shared/` is a local, read-only web app that charts those records across every repo the skill has audited. The two meet only
+through files on disk and four skill modules the board imports; neither calls the other. Install, run and develop commands are in the
+[README](../README.md).
+
+## Map
+
+- [subsystems/audit-skill.md](subsystems/audit-skill.md) — the `/audit` pipeline: census, scope, auditor fan-out, prior findings, grading, record, render,
+  ledger, registration, and the side tools (seed, merge, legacy import).
+- [subsystems/board.md](subsystems/board.md) — the read-only board: the Nest API, the React client, the skill bridge, settings, releases and the security
+  invariants that keep it read-only and loopback-only.
+- [subsystems/run-json.md](subsystems/run-json.md) — `run.json` schema 1, the per-run record the skill writes and the board reads.
+- [subsystems/coverage-json.md](subsystems/coverage-json.md) — `coverage.json` schema 1, the ledger that makes deep runs incremental; only the skill reads it.
+- [workflows/ci.md](workflows/ci.md) — the CI gate and the release workflow, both release-kit callers.
+
+Not tracked here: [DESIGN.md](DESIGN.md) (the skill's design spec and its decisions), [PLAN.md](PLAN.md) (the original build plan),
+`docs/superpowers/` (per-feature specs, plans and reviews) and [`docs/design/mockups/`](design/mockups/) (the board's UI mocks). They record decisions;
+the docs above describe what the code does now.
+
+## Architecture
+
+```
+  audited repo                       ~/.audit-manager (AM_HOME)
+  └── audits/                        ├── registry.json  ◄── register.mjs (skill) · Remove (board)
+      ├── <date>-audit[-N].md        └── settings.json  ◄── board only
+      ├── <date>-audit[-N].json  ◄── runjson.mjs
+      └── coverage.json          ◄── record.mjs
+            │                                  │
+            └──────────── read by ─────────────┴──► board (server/ → client/)
+```
+
+- **The skill owns every audit file.** A run writes exactly three files in the audited repo's `audits/` folder and one registry entry outside it. The
+  orchestrating model makes the judgment calls; the zero-dependency `.mjs` scripts do everything deterministic. See
+  [audit-skill.md](subsystems/audit-skill.md).
+- **The board owns no audit data.** Every request reads the registry and each registered repo's `audits/` folder straight off disk. It writes only its own
+  `settings.json` and, on Remove, `registry.json`; compose mounts the projects tree read-only. See [board.md](subsystems/board.md).
+- **The run record is the contract between them.** [run-json.md](subsystems/run-json.md) is the schema; the board validates every record with the skill's
+  own `validateRun` rather than a copy. The coverage ledger is the skill's alone — the board never reads it.
+- **The board imports the skill, never the other way round.** [`server/src/skill/skill.ts`](../server/src/skill/skill.ts) loads `runjson.mjs`,
+  `dimensions.mjs`, `register.mjs` and `grade.mjs`, so the record check, the dimension order, the registry format and the score formula each have one home.
+  Nothing under `skills/` imports the app's dependencies.
+- **The plugin ships only the skill.** The published paths are `.claude-plugin`, `skills` and `docs` ([`bin/plugin-sync.js`](../bin/plugin-sync.js)); the
+  board stays in the checkout. `docs` ships because the skill's instructions point at the record schema at runtime.
+
+<!-- docs-sync:
+  sources:
+    - .claude-plugin/
+    - bin/plugin-sync.js
+    - docker-compose.yml
+    - server/src/skill/skill.ts
+    - skills/audit/SKILL.md
+  kind: overview
+-->

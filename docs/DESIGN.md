@@ -4,8 +4,8 @@ Date: 2026-08-27
 Status: implemented. This file is kept current with the skill; where it and an in-repo contract disagree, the contract wins.
 
 Later audit specs live in `~/claude-global/docs/superpowers/specs/`: `2026-11-25-audit-serial-design.md`, `2026-11-27-audit-dead-code-census-design.md`,
-and `2026-11-30-audit-manager-incremental-design.md` (this repo's move and the coverage ledger). The in-repo contracts are `docs/coverage-json.md` (the
-ledger), `docs/run-json.md` (the run record) and `skills/audit/SKILL.md` §1 (the census output).
+and `2026-11-30-audit-manager-incremental-design.md` (this repo's move and the coverage ledger). The in-repo contracts are `docs/subsystems/coverage-json.md` (the
+ledger), `docs/subsystems/run-json.md` (the run record) and `skills/audit/SKILL.md` §1 (the census output).
 
 ## Purpose
 
@@ -44,9 +44,9 @@ skills/audit/
   reads.mjs           what a subagent read, and what it cost, from its transcript
   reconcile.mjs       §3b routes each open prior finding before any auditor or skeptic sees it
   grade.mjs           §5 per-dimension 0–100 score and letter, plus the capped overall
-  runjson.mjs         §6 assembles run.json (docs/run-json.md) from $STATE
+  runjson.mjs         §6 assembles run.json (docs/subsystems/run-json.md) from $STATE
   render-report.mjs   §6 renders run.json as the markdown report
-  record.mjs          §6 folds this run's read spans into audits/coverage.json (docs/coverage-json.md)
+  record.mjs          §6 folds this run's read spans into audits/coverage.json (docs/subsystems/coverage-json.md)
   register.mjs        §6 records the audited folder in the board's registry (~/.audit-manager)
   ledger.mjs          the coverage ledger's shape and validity rule
   seed-ledger.mjs     seeds audits/coverage.json from a finished session's auditor transcripts
@@ -183,7 +183,7 @@ in SKILL.md, ~150 files per agent).
 4. **Grade** — `grade.mjs` (SKILL.md §5) scores each dimension 0–100: penalty = 10·Critical + 3·Important + Minors per 10 KLOC,
    score = round(1000 / (10 + penalty)), lettered A 90 · B 75 · C 60 · D 45 · E 30 · F 0. The overall score is the mean of the dimensions that
    ran, capped at 15 points above the weakest one (`heldBy` names it when the cap decided). Fixed arithmetic, so scores compare across runs; the
-   fields are in `docs/run-json.md`.
+   fields are in `docs/subsystems/run-json.md`.
 
 ## Report file structure
 
@@ -201,7 +201,7 @@ header: tier, mode, dimensions run/skipped, census topline (files, LOC, language
 ## Not covered        what this tier did not look at (files, dirs, dimensions) — honesty section
 ```
 
-`render-report.mjs` writes this markdown from the run's `run.json` (`docs/run-json.md`), which sits beside it as `<same name>.json`.
+`render-report.mjs` writes this markdown from the run's `run.json` (`docs/subsystems/run-json.md`), which sits beside it as `<same name>.json`.
 
 ## Chat output (after writing the file)
 

@@ -139,8 +139,8 @@ The first row is the anti-goal: seven clean dimensions and one open Critical can
   the dimension that held it as `heldBy`; `bump` is no longer written. `grade` and `overall` keep their names and now may be `E`. The ladder
   functions it replaces (`severityGrade`, `densityGrade`, `overallGrade`'s bump) go; `legacy-chain.mjs` and `runjson.mjs` import only
   `countSeverities`, which stays, and `render-report.mjs` has its own `LADDER`, used only by the bump sentence, which goes with it. The header
-  comment of `grade.mjs`, `docs/PLAN.md` where it describes the ladder, and `docs/run-json.md`'s `overall` / `grade` rows are brought in line.
-- **`runjson.mjs` / `docs/run-json.md`**, additive within schema 1: `dimensions[dim].score` (integer), `overall.score` (integer or null) and
+  comment of `grade.mjs`, `docs/PLAN.md` where it describes the ladder, and `docs/subsystems/run-json.md`'s `overall` / `grade` rows are brought in line.
+- **`runjson.mjs` / `docs/subsystems/run-json.md`**, additive within schema 1: `dimensions[dim].score` (integer), `overall.score` (integer or null) and
   `overall.heldBy` (dimension name, only when the cap applied). `overall.bump` stays in the shape and is `false` on every record written from now
   on. `validateRun` (which checks no letters today, so `E` needs no change) accepts records with and without the new fields, and rejects a
   `score` that is not an integer 0–100; `overall.score` may also be null.
@@ -163,7 +163,7 @@ The first row is the anti-goal: seven clean dimensions and one open Critical can
   and the cap.
 - A record that has none (anything imported, anything written before this change) is **regraded** by the server from its recorded `C` / `I` / `M`
   and census `loc`, with the skill's functions. The denominator is `loc.source` (`loc.docs` for `docs`) when it is a number above 0. Only an
-  imported record (one with `imported`, see `docs/run-json.md`) falls back to `loc.total`, because that is all an imported record has; any other
+  imported record (one with `imported`, see `docs/subsystems/run-json.md`) falls back to `loc.total`, because that is all an imported record has; any other
   record without the field gets no denominator, so its Minor term is 0, as the rule says. `loc.total` counts every line, so an imported record's
   Minor term comes out low — a little for code dimensions, about four times low for `docs`, whose own count is a fraction of the repo — accepted,
   and the reason the response marks them. Regraded dimensions carry no note.

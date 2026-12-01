@@ -4,7 +4,7 @@ Status: draft, 2026-11-30 (approach and the scoped-prior question decided by the
 
 ## Intent
 
-The board (phase 1, merged in #2) reads only run records — `audits/<date>[-N]-audit.json`, schema 1 (`docs/run-json.md`) — plus the registry. Every
+The board (phase 1, merged in #2) reads only run records — `audits/<date>[-N]-audit.json`, schema 1 (`docs/subsystems/run-json.md`) — plus the registry. Every
 audit written before run records existed is a markdown report only, so the board counts those reports ("K markdown-only reports, no run record") and
 charts nothing from them. Today that is 21 reports across four repos: brickwright (2), claude-agents-dashboard (10), ixray (4), lookout (5). None of
 the four is registered either, so the board shows none of them.
@@ -44,7 +44,7 @@ Trends view. A fresh `/audit` would give the first but not the second, so the ol
 - Zero-dependency Node ESM, built-ins only; lives in `skills/audit/` beside the scripts it reuses (`runjson.mjs` `validateRun`, the constants
   `STATUSES` / `SEVERITIES` / `CARRIED_REASONS`, `census.mjs` `DIMENSIONS`, `register.mjs` registry helpers).
 - CLI main guard resolves `process.argv[1]` through `fs.realpathSync` before comparing with `import.meta.url` (the skill is reached through a symlink).
-- `docs/run-json.md` is the schema's source of truth: the one new field (`imported`) is added there first. `skills/audit/references/dimensions.md` is
+- `docs/subsystems/run-json.md` is the schema's source of truth: the one new field (`imported`) is added there first. `skills/audit/references/dimensions.md` is
   not touched.
 - Tests run under `npm test` (`node --test`); fixtures are built in tmpdirs via `skills/audit/test/helpers.mjs`.
 - The script runs on the host. The board stays read-only toward audited repos.
@@ -251,7 +251,7 @@ Printed per report, never fatal:
 
 ### Docs
 
-- `docs/run-json.md`: the `imported` field, and a sentence on how an imported record differs (empty cost, mode, buckets, versions; `-nogit` runId).
+- `docs/subsystems/run-json.md`: the `imported` field, and a sentence on how an imported record differs (empty cost, mode, buckets, versions; `-nogit` runId).
 - `README.md`: a short "Import older audits" section — the command, dry run first, then `--write`.
 
 ## Acceptance
