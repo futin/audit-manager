@@ -186,7 +186,7 @@ describe('rows API', () => {
       const other = makeRepo(root, 'c', [{ file: '2026-11-25-audit.json', run: runAt('20261125T090000-ccccccc') }]);
       writeRegistry(home, [entry(p), entry(other)]);
       await get(`/api/rows/${id}/runs/20261125T090000-ccccccc/report`).expect(404, { message: 'No such run.' });
-      for (const q of ['last=0', 'last=x', 'last=1.5', 'last=-2', 'from=2026-11-30', 'to=2026-11-30', 'from=2026-12-01&to=2026-11-01', 'from=x&to=y', 'from=2026-02-30&to=2026-03-01', 'from=2026-11-01&to=2026-11-31', 'last=3&from=2026-11-01&to=2026-11-30', '']) {
+      for (const q of ['last=0', 'last=x', 'last=1.5', 'last=-2', 'from=2026-11-30', 'to=2026-11-30', 'from=2026-12-01&to=2026-11-01', 'from=x&to=y', 'from=2026-02-30&to=2026-03-01', 'from=2026-11-01&to=2026-11-31', 'last=3&from=2026-11-01&to=2026-11-30', 'from=2026-13-01&to=2026-12-01', 'from=2026-11-99&to=2026-11-30', 'from=2026-00-10&to=2026-11-30', 'from=2026-02-30&to=2026-03-05', '']) {
         await get(`/api/rows/${id}/trends?${q}`).expect(400, { message: 'Bad range.' });
       }
     });

@@ -67,7 +67,8 @@ One pass over the repo, prints one JSON object to stdout. Sections:
   `.sql` files, query-string heuristic hits (`SELECT … FROM`, `.find(`, `.aggregate(`)
   as counts + file list.
 - **tests** — test file count vs source count, test dirs, runner configs
-  (jest/vitest/mocha/pytest/go/cargo), source dirs with zero matching tests.
+  (jest/vitest/mocha/playwright/pytest/go, plus node:test from a `node --test`
+  script; files under fixture dirs never count), source dirs with zero matching tests.
 - **docs** — README/docs inventory; for each doc, extract its relative links,
   then compare the doc's mtime vs the newest mtime among the linked paths
   (staleness hint) and flag links whose target does not exist (file-exists
@@ -77,7 +78,7 @@ One pass over the repo, prints one JSON object to stdout. Sections:
   `dangerouslySetInnerHTML`, `pickle.loads`, `yaml.load(`. Counts + files only;
   judgment is the auditor's.
 - **meta** — git churn top-20 files (`git log --name-only` tally, capped at
-  last 500 commits), entry-point candidates (main/index/app files referenced by
+  last 500 commits, counting only files that still exist in the walk), entry-point candidates (main/index/app files referenced by
   manifests), existing `audits/*.md` reports (paths + dates), workspace/monorepo
   markers (pnpm-workspace, lerna, cargo workspace, go.work).
 
@@ -89,8 +90,8 @@ for repo-shaped problems — only for "path does not exist".
 CLI: `node census.mjs [repoPath]` (default `.`; output is always JSON).
 
 `deadCode` (added 2026-11-27, see `docs/superpowers/specs/2026-11-27-audit-dead-code-census-design.md`): on a repo with a root `package.json`, runs
-knip (unused files, exports, dependencies) and jscpd (duplicate blocks) when they are already installed — `node_modules/.bin` from the censused dir up
-to the workspace root, then `PATH`; never npx or any download. Each tool's timeout, crash or unknown output lands in its own `tools.<tool>.status`,
+knip (unused files, exports, dependencies) and jscpd (duplicate blocks) when they are already installed — the env seam (`AUDIT_KNIP_BIN` /
+`AUDIT_JSCPD_BIN`), then `PATH`; never the audited repo's own binaries, never npx or any download. Each tool's timeout, crash or unknown output lands in its own `tools.<tool>.status`,
 so one breaking never hides the other, and the auditors fall back to grep for any half that did not run.
 Content scans (LOC, greps, link extraction) skip files larger than 1 MB;
 skipped-for-size files are counted in inventory but excluded from content stats.

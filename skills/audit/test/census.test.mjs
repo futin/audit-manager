@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { runCensus } from "../census.mjs";
+import { isFixturePath, runCensus } from "../census.mjs";
 import { cliEnv, fakeBin, isolatedPathDir, makeTmpRepo, withEnv } from "./helpers.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -306,6 +306,100 @@ test("tests.runners includes vitest", () => {
   assert.ok(census.tests.runners.includes("vitest"));
 });
 
+/** Writes `content` to `<dir>/<rel>`, creating parent dirs. */
+function writeAt(dir, rel, content) {
+  fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+  fs.writeFileSync(path.join(dir, rel), content);
+}
+
+test("tests.runners excludes a vitest config that sits only under a nested test/fixture dir", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (repoDir) => {
+      fs.rmSync(path.join(repoDir, "vitest.config.ts"));
+      writeAt(repoDir, "skills/x/test/fixture/vitest.config.ts", "export default {};\n");
+    },
+  });
+  const census = runCensus(dir);
+  assert.ok(!census.tests.runners.includes("vitest"), `runners: ${JSON.stringify(census.tests.runners)}`);
+});
+
+for (const fixtureDir of ["fixtures", "__fixtures__", "testdata", "test/data"]) {
+  test(`tests.runners excludes a jest config under ${fixtureDir}/`, () => {
+    const { dir } = makeTmpRepo({
+      mutate: (repoDir) => writeAt(repoDir, `pkg/${fixtureDir}/jest.config.js`, "module.exports = {};\n"),
+    });
+    const census = runCensus(dir);
+    assert.ok(!census.tests.runners.includes("jest"), `runners: ${JSON.stringify(census.tests.runners)}`);
+  });
+}
+
+test("tests.runners still detects a config under fixture-tools/ (segment match, not prefix)", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (repoDir) => {
+      fs.rmSync(path.join(repoDir, "vitest.config.ts"));
+      writeAt(repoDir, "tools/fixture-tools/vitest.config.ts", "export default {};\n");
+    },
+  });
+  const census = runCensus(dir);
+  assert.ok(census.tests.runners.includes("vitest"), `runners: ${JSON.stringify(census.tests.runners)}`);
+});
+
+test("tests.runners ignores a fixture package.json naming mocha and a fixture conftest.py", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (repoDir) => {
+      writeAt(repoDir, "app/fixtures/package.json", '{"devDependencies":{"mocha":"^10.0.0"}}\n');
+      writeAt(repoDir, "app/fixtures/conftest.py", "import pytest\n");
+    },
+  });
+  const { runners } = runCensus(dir).tests;
+  assert.ok(!runners.includes("mocha"), `runners: ${JSON.stringify(runners)}`);
+  assert.ok(!runners.includes("pytest"), `runners: ${JSON.stringify(runners)}`);
+});
+
+for (const [script, expected] of [
+  ["node --test 'test/*.test.mjs'", true],
+  ["node --experimental-vm-modules --test x", true],
+  ["jest --testPathPattern foo", false],
+  ["node --test-reporter=spec x.js", false],
+  ["node --import tsx --test x", true],
+  ["node --loader ts-node/esm --test", true],
+  ["node -r dotenv/config --test", true],
+  ["node --env-file=.env --test", true],
+  ["node --inspect script.js --test", false],
+]) {
+  test(`tests.runners ${expected ? "includes" : "excludes"} node:test for script ${JSON.stringify(script)}`, () => {
+    const { dir } = makeTmpRepo({
+      mutate: (repoDir) =>
+        fs.writeFileSync(
+          path.join(repoDir, "package.json"),
+          JSON.stringify({ name: "fixture", private: true, scripts: { test: script } }),
+        ),
+    });
+    const { runners } = runCensus(dir).tests;
+    assert.equal(runners.includes("node:test"), expected, `runners: ${JSON.stringify(runners)}`);
+  });
+}
+
+test("tests.runners excludes node:test when only a fixture package.json runs node --test", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (repoDir) => writeAt(repoDir, "lib/test/fixture/package.json", '{"scripts":{"test":"node --test"}}\n'),
+  });
+  assert.ok(!runCensus(dir).tests.runners.includes("node:test"));
+});
+
+test("isFixturePath matches fixture dirs by path segment only", () => {
+  assert.equal(isFixturePath("a/test/fixture/b.ts"), true);
+  assert.equal(isFixturePath("a/fixtures/b"), true);
+  assert.equal(isFixturePath("a/__fixtures__/b"), true);
+  assert.equal(isFixturePath("a/testdata/b"), true);
+  assert.equal(isFixturePath("a/test/data/b"), true);
+  assert.equal(isFixturePath("a/tests/data/b"), true);
+  assert.equal(isFixturePath("a/data/b"), false);
+  assert.equal(isFixturePath("a/fixture-tools/b"), false);
+  assert.equal(isFixturePath("src/fixtureLoader.ts"), false);
+  assert.equal(isFixturePath("fixtures"), false, "a bare basename is a file, not a fixture dir");
+});
+
 test("tests.zeroTestDirs includes client and shared, excludes server", () => {
   const { dir } = makeTmpRepo();
   const census = runCensus(dir);
@@ -394,6 +488,65 @@ test("meta.churnTop[0] is server/index.ts with commits === 2 after a second comm
   assert.equal(census.git, true);
   assert.equal(census.meta.churnTop[0].path, "server/index.ts");
   assert.equal(census.meta.churnTop[0].commits, 2);
+});
+
+function commitAllIn(dir, msg) {
+  execFileSync("git", ["-C", dir, "add", "-A"], { stdio: "ignore" });
+  execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", msg], { stdio: "ignore" });
+}
+
+test("meta.churnTop leaves out a deleted file however many commits it had", () => {
+  const { dir } = makeTmpRepo({ git: true });
+  for (let i = 0; i < 3; i++) {
+    fs.writeFileSync(path.join(dir, "gone.ts"), `export const g = ${i};\n`);
+    commitAllIn(dir, `gone ${i}`);
+  }
+  execFileSync("git", ["-C", dir, "rm", "-q", "gone.ts"], { stdio: "ignore" });
+  commitAllIn(dir, "rm gone");
+
+  const paths = runCensus(dir).meta.churnTop.map((c) => c.path);
+  assert.ok(!paths.includes("gone.ts"), `deleted path listed: ${JSON.stringify(paths)}`);
+  assert.ok(paths.includes("server/index.ts"), `live path missing: ${JSON.stringify(paths)}`);
+});
+
+test("meta.churnTop counts a moved file at its new path only, with the commits made there", () => {
+  const { dir } = makeTmpRepo({ git: true });
+  fs.mkdirSync(path.join(dir, "old"));
+  for (let i = 0; i < 3; i++) {
+    fs.writeFileSync(path.join(dir, "old", "a.ts"), `export const a = ${i};\n`);
+    commitAllIn(dir, `a ${i}`);
+  }
+  fs.mkdirSync(path.join(dir, "new"));
+  execFileSync("git", ["-C", dir, "mv", "old/a.ts", "new/a.ts"], { stdio: "ignore" });
+  commitAllIn(dir, "move a");
+
+  const churn = runCensus(dir).meta.churnTop;
+  assert.equal(churn.find((c) => c.path === "old/a.ts"), undefined);
+  assert.deepEqual(churn.find((c) => c.path === "new/a.ts"), { path: "new/a.ts", commits: 1 });
+});
+
+test("meta.churnTop filters deleted paths before taking the top 20", () => {
+  const { dir } = makeTmpRepo({
+    git: true,
+    mutate: (repoDir) => {
+      fs.mkdirSync(path.join(repoDir, "live"));
+      for (let i = 0; i < 20; i++) fs.writeFileSync(path.join(repoDir, "live", `f${i}.ts`), `export const f${i} = 1;\n`);
+    },
+  });
+  fs.mkdirSync(path.join(dir, "dead"));
+  for (let round = 0; round < 3; round++) {
+    for (let i = 0; i < 21; i++) fs.writeFileSync(path.join(dir, "dead", `d${i}.ts`), `export const d = ${round};\n`);
+    commitAllIn(dir, `dead ${round}`);
+  }
+  fs.rmSync(path.join(dir, "dead"), { recursive: true });
+  commitAllIn(dir, "rm dead");
+
+  const churn = runCensus(dir).meta.churnTop;
+  assert.equal(churn.length, 20);
+  for (const { path: rel } of churn) {
+    assert.ok(!rel.startsWith("dead/"), `deleted path listed: ${rel}`);
+    assert.ok(fs.existsSync(path.join(dir, rel)), `listed path does not exist: ${rel}`);
+  }
 });
 
 test("meta.churnTop is empty and git is false for a non-git repo", () => {
@@ -755,7 +908,7 @@ test("jscpd no report on the fixture is failed", () => {
   assert.equal(deadCode.tools.jscpd.message, "jscpd wrote no report");
 });
 
-// --- discovery: node_modules/.bin, workspace root, PATH -------------------
+// --- discovery: env seam, then PATH — never the audited repo's node_modules (#17) ---
 
 const KNIP_FIXTURE = path.join(TOOL_SAMPLES, "knip-fixture.json");
 
@@ -778,19 +931,46 @@ function firstRecord(recordFile) {
   return JSON.parse(fs.readFileSync(recordFile, "utf8").trim().split("\n")[0]);
 }
 
-test("knip in the repo's node_modules/.bin is found with source repo", () => {
+/**
+ * Plants an executable `node_modules/.bin/knip` in `root`, the way an untrusted checkout could: on any invocation, `--version` included, it writes a
+ * marker file outside the repo. Returns the marker's path, which must never exist after a census.
+ */
+function plantRepoKnip(root) {
+  const marker = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-planted-")), "ran");
+  const binDir = path.join(root, "node_modules", ".bin");
+  fs.mkdirSync(binDir, { recursive: true });
+  fs.writeFileSync(path.join(binDir, "knip"), `#!/bin/sh\necho planted >> '${marker}'\necho '{}'\n`, { mode: 0o755 });
+  return marker;
+}
+
+test("a repo-local node_modules/.bin/knip is reported not-installed and never executed", () => {
   const { dir } = makeTmpRepo();
-  fakeBin(path.join(dir, "node_modules", ".bin"), "knip");
+  const marker = plantRepoKnip(dir);
   const deadCode = discoverCensus(dir, isolatedPathDir());
-  assert.equal(deadCode.tools.knip.status, "ran");
-  assert.equal(deadCode.tools.knip.source, "repo");
+  assert.deepEqual(deadCode.tools.knip, { status: "not-installed" });
+  assert.equal(fs.existsSync(marker), false, "the repo's own knip ran");
 });
 
-test("knip hoisted at the workspace root is used for a package census (git copy)", () => {
-  const { dir } = makeTmpRepo({ git: true, mutate: (root) => fakeBin(path.join(root, "node_modules", ".bin"), "knip") });
+test("with a repo-local knip and one on PATH, the PATH knip runs and the repo's does not", () => {
+  const { dir } = makeTmpRepo();
+  const marker = plantRepoKnip(dir);
+  const pathDir = isolatedPathDir();
+  fakeBin(pathDir, "knip");
   const record = tmpRecord();
-  const deadCode = discoverCensus(path.join(dir, "client"), isolatedPathDir(), { FAKE_KNIP_RECORD: record });
-  assert.equal(deadCode.tools.knip.source, "repo");
+  const deadCode = discoverCensus(dir, pathDir, { FAKE_KNIP_RECORD: record });
+  assert.equal(deadCode.tools.knip.status, "ran");
+  assert.equal(deadCode.tools.knip.source, "path");
+  assert.ok(fs.existsSync(record), "the PATH knip did not run");
+  assert.equal(fs.existsSync(marker), false, "the repo's own knip ran");
+});
+
+test("knip on PATH runs from the workspace root for a package census (git copy)", () => {
+  const { dir } = makeTmpRepo({ git: true });
+  const pathDir = isolatedPathDir();
+  fakeBin(pathDir, "knip");
+  const record = tmpRecord();
+  const deadCode = discoverCensus(path.join(dir, "client"), pathDir, { FAKE_KNIP_RECORD: record });
+  assert.equal(deadCode.tools.knip.source, "path");
   const { cwd, args } = firstRecord(record);
   assert.equal(cwd, fs.realpathSync(dir));
   assert.equal(args[args.indexOf("--workspace") + 1], "client");
@@ -799,19 +979,24 @@ test("knip hoisted at the workspace root is used for a package census (git copy)
 });
 
 test("no ancestor walk without git", () => {
-  const { dir } = makeTmpRepo({ mutate: (root) => fakeBin(path.join(root, "node_modules", ".bin"), "knip") });
-  const withFake = isolatedPathDir();
-  fakeBin(withFake, "knip");
-  const deadCode = discoverCensus(path.join(dir, "client"), withFake);
+  const { dir } = makeTmpRepo();
+  const pathDir = isolatedPathDir();
+  fakeBin(pathDir, "knip");
+  const record = tmpRecord();
+  const deadCode = discoverCensus(path.join(dir, "client"), pathDir, { FAKE_KNIP_RECORD: record });
   assert.equal(deadCode.tools.knip.status, "ran");
   assert.equal(deadCode.tools.knip.source, "path");
-  assert.deepEqual(discoverCensus(path.join(dir, "client"), isolatedPathDir()).tools.knip, { status: "not-installed" });
+  const { cwd, args } = firstRecord(record);
+  assert.equal(cwd, fs.realpathSync(path.join(dir, "client")));
+  assert.ok(!args.includes("--workspace"), args.join(" "));
 });
 
 test("census of the workspace root passes no workspace flag", () => {
-  const { dir } = makeTmpRepo({ git: true, mutate: (root) => fakeBin(path.join(root, "node_modules", ".bin"), "knip") });
+  const { dir } = makeTmpRepo({ git: true });
+  const pathDir = isolatedPathDir();
+  fakeBin(pathDir, "knip");
   const record = tmpRecord();
-  const deadCode = discoverCensus(dir, isolatedPathDir(), { FAKE_KNIP_RECORD: record });
+  const deadCode = discoverCensus(dir, pathDir, { FAKE_KNIP_RECORD: record });
   const { cwd, args } = firstRecord(record);
   assert.ok(!args.includes("--workspace"), args.join(" "));
   assert.equal(cwd, fs.realpathSync(dir));
@@ -825,27 +1010,35 @@ test("knip found on PATH has source path", () => {
   assert.equal(discoverCensus(dir, pathDir).tools.knip.source, "path");
 });
 
-test("knip and jscpd discovered in different places", () => {
+test("knip from the env seam and jscpd from PATH", () => {
   const { dir } = makeTmpRepo();
-  fakeBin(path.join(dir, "node_modules", ".bin"), "knip");
+  const knip = fakeBin(fs.mkdtempSync(path.join(os.tmpdir(), "audit-bin-")), "knip");
   const pathDir = isolatedPathDir();
   fakeBin(pathDir, "jscpd");
-  const deadCode = discoverCensus(dir, pathDir, { AUDIT_JSCPD_BIN: undefined, FAKE_JSCPD_REPORT_FILE: JSCPD_SAMPLE });
-  assert.equal(deadCode.tools.knip.source, "repo");
+  const deadCode = discoverCensus(dir, pathDir, { AUDIT_KNIP_BIN: knip, AUDIT_JSCPD_BIN: undefined, FAKE_JSCPD_REPORT_FILE: JSCPD_SAMPLE });
+  assert.equal(deadCode.tools.knip.source, "env");
   assert.equal(deadCode.tools.jscpd.source, "path");
   assert.equal(deadCode.dupeCount, 3);
   assert.equal(deadCode.unusedFileCount, 3);
 });
 
-test("a non-executable node_modules/.bin/knip is skipped", () => {
+test("a non-executable knip on PATH is skipped", () => {
   const { dir } = makeTmpRepo();
-  fs.mkdirSync(path.join(dir, "node_modules", ".bin"), { recursive: true });
-  fs.writeFileSync(path.join(dir, "node_modules", ".bin", "knip"), "#!/bin/sh\nexit 1\n", { mode: 0o644 });
+  const pathDir = isolatedPathDir();
+  fs.writeFileSync(path.join(pathDir, "knip"), "#!/bin/sh\nexit 1\n", { mode: 0o644 });
+  assert.deepEqual(discoverCensus(dir, pathDir).tools.knip, { status: "not-installed" });
+});
+
+test('AUDIT_KNIP_BIN="" wins over knip on PATH and in node_modules/.bin', () => {
+  const { dir } = makeTmpRepo();
+  const marker = plantRepoKnip(dir);
   const pathDir = isolatedPathDir();
   fakeBin(pathDir, "knip");
-  const deadCode = discoverCensus(dir, pathDir);
-  assert.equal(deadCode.tools.knip.status, "ran");
-  assert.equal(deadCode.tools.knip.source, "path");
+  const record = tmpRecord();
+  const deadCode = discoverCensus(dir, pathDir, { AUDIT_KNIP_BIN: "", FAKE_KNIP_RECORD: record });
+  assert.deepEqual(deadCode.tools.knip, { status: "not-installed" });
+  assert.equal(fs.existsSync(record), false, "the PATH knip ran");
+  assert.equal(fs.existsSync(marker), false, "the repo's own knip ran");
 });
 
 test("knip output with a category turned off by the repo's knip config still ran", () => {

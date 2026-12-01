@@ -133,7 +133,7 @@ export function RunView({ rows, meta, rowId, runId, findingId, today = todayLoca
       {header(line, <RunPicker detail={detail} runs={runs} rowId={rowId} today={today} />, run.runId)}
       <Facts detail={detail} rowId={rowId} today={today} />
       <ReportCards run={run} meta={meta} />
-      <Findings key={`${run.runId}|${findingId}`} run={run} findingId={findingId} today={today} />
+      <Findings key={`${run.runId}|${findingId}`} run={run} rowId={rowId} findingId={findingId} today={today} />
       {run.notCovered && run.notCovered.length > 0 && (
         <details className="pane rv-nc">
           <summary>Not covered ({run.notCovered.length})</summary>

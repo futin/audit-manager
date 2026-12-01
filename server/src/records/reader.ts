@@ -5,7 +5,7 @@ import type { RegistryEntry, Run, RunRecord } from '../../../shared/types';
 import type { Skill } from '../skill/skill';
 import { regrade } from './regrade';
 
-/** `<day>[-N]-audit[-N].json|md`: the plain name, the same-day `-audit-2` and the merged-in `-2-audit`. */
+/** `<day>[-N]-audit[-N].json|md`: the plain name, the same-day `-audit-2` and the legacy `-2-audit` (older merge-ledger renames). */
 export const RECORD_RE = /^(\d{4}-\d{2}-\d{2})(?:-\d+)?-audit(?:-\d+)?\.(json|md)$/;
 
 export type RowData = {

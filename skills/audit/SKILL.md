@@ -103,8 +103,10 @@ Say in one line what you reused and what still has to run.
 ## 1. Census — get the facts
 
 Run the bundled census (no dependencies of its own, reads only; it optionally invokes knip and jscpd when they are already installed — never
-downloads them). knip loads, and so executes, the audited repo's own config files (`knip.json`, `vite.config.*`, …). It lives next to this skill;
-use the skill's own base directory:
+downloads them). It looks them up through `AUDIT_KNIP_BIN` / `AUDIT_JSCPD_BIN` (a path, or `""` for not installed), then `PATH` — never in the
+audited repo's own `node_modules`. knip loads, and so executes, the audited repo's own config files (`knip.json`, `vite.config.*`, …): for a
+checkout you do not trust, run the census with `AUDIT_KNIP_BIN=""` (jscpd reads data only). It lives next to this skill; use the skill's own base
+directory:
 
     node "$CLAUDE_SKILL_DIR/census.mjs" <repo-path> > "$STATE/census.json"
 
@@ -127,7 +129,7 @@ Top level: `repo`, `generatedAt`, `git` (false = not a git work tree), the eight
 | `tests` | `testFileCount`, `sourceFileCount`, `runners[]`, `testDirs[]`, `zeroTestDirs[]` |
 | `docs` | `docs[]` (`path`, `links`, `deadLinks[]`, `staleAgainst[]`) |
 | `security` | `envFiles[]`, `lockfile` (bool), `manifestAgeDays`, `grepHits` (keyed by the literals `eval(`, `child_process`, `exec(`, `dangerouslySetInnerHTML`, `pickle.loads`, `yaml.load(` → `{path, count}[]`) |
-| `meta` | `churnTop[]` (`path`, `commits`; empty when the top-level `git` is false), `entryPoints[]`, `priorAudits[]` (**string-sorted, NOT newest first** — see step 3b), `workspaces` (`type`, `packages[]`) |
+| `meta` | `churnTop[]` (`path`, `commits`; files in the census's own file list only, so no deleted or moved-away path; empty when the top-level `git` is false), `entryPoints[]`, `priorAudits[]` (**string-sorted, NOT newest first** — see step 3b), `workspaces` (`type`, `packages[]`) |
 | `deadCode` | `applicable` (`reason` when false — no `package.json` at the root), `tools.knip` / `tools.jscpd` (`status`: `ran` \| `not-installed` \| `timed-out` \| `failed`, plus `source`, `version`, `secs`, `message`), `unusedFiles[]` (cap 50) + `unusedFileCount`, `unusedExports[]` (`path`, `name`, `line`; cap 50) + `unusedExportCount`, `unusedDeps[]` (`name`, `manifest`, `dev`), `unlistedDeps[]` (`name`, `path`; cap 20) + `unlistedDepCount`, `dupes[]` (`lines`, `a`, `b`; cap 30) + `dupeCount`, `dupePercent`. The list fields are present only for a tool whose status is `ran` (knip's lists for knip, the `dupe*` fields for jscpd) |
 
 A section that throws is **omitted from the output entirely** — its key is absent, and the
@@ -243,7 +245,7 @@ under 200 LOC: say so, give both numbers, stop. No fan-out and no report unless 
     node "$CLAUDE_SKILL_DIR/scope.mjs" <manifest repo> --state "$STATE" --tier <quick|deep> --dims <manifest dimensions, comma-separated> [--full]
 
 `--full` only when the `full` token was typed. It reads `$STATE/census.json` and `<repo>/audits/coverage.json` and writes `$STATE/scope.json`: the
-`runId`, `commit`, `date` and `dirty`; `versions`, `bytes` and `lines` of every captured file; `tpl`, `scopePath`; and `dims`, per dimension a `mode` (`delta` or `full`), a
+`runId`, `commit`, `git` (the version hash scheme: true in any git work tree, even before its first commit), `date` and `dirty`; `versions`, `bytes` and `lines` of every captured file; `tpl`, `scopePath`; and `dims`, per dimension a `mode` (`delta` or `full`), a
 `reason` for `full`, the four buckets — `changed` (no valid coverage), `dependents` (unchanged, but something it imports, tests or documents changed),
 `sample` (the rotating ~15% of the rest, unread and oldest first), `skipped` (covered and unchanged; never dispatched) — and `shards`, the file lists
 step 3 dispatches (buckets 1–3, packed ~500 KB per shard, at most 6). The `reason` of a full dimension is one of `requested`, `no coverage ledger`,
@@ -425,7 +427,7 @@ next deep run's per-shard tool-turn counts.
 ### 3b. Prior report (re-runs only)
 
 `meta.priorAudits` is the candidate list. It lists only `<repo>/audits/`, so also run
-`git ls-files "*/audits/*-audit.md"` (and a `find` for untracked ones). A run scoped to one workspace package writes its
+`git ls-files "*/audits/*-audit.md" "*/audits/*-audit-*.md"` (and a `find` for untracked ones). A run scoped to one workspace package writes its
 report under that package (`apps/web/audits/`), and a whole-repo re-run that misses it grades as a first audit. Add any such
 report to the candidates and name its scope in the report header. **No candidate at all means a first audit** — skip this step and
 pass every auditor `none`. Otherwise pick the newest **yourself, never
@@ -433,7 +435,7 @@ pass every auditor `none`. Otherwise pick the newest **yourself, never
 `…-audit-3.md` and index 0 is the day's *first* report, not its latest. Parse each entry's
 `YYYY-MM-DD` and its `-N` suffix (absent = 1); take the highest date, then the highest suffix.
 
-**A `run.json` beside it is the source.** When the chosen `<date>[-N]-audit.md` has a sibling `<date>[-N]-audit.json`, that file is the prior: read
+**A `run.json` beside it is the source.** When the chosen `<date>-audit[-N].md` has a sibling `<date>-audit[-N].json`, that file is the prior: read
 nothing from the markdown, and pass the `.json` to `reconcile.mjs` below as it is. Its findings carry ids, severities, dimensions and the content
 version of every cited file.
 
@@ -705,7 +707,7 @@ The mean is 86 and the cap is 65, so the overall is **65 C, held by security**; 
 
 Path `<repo>/audits/YYYY-MM-DD-audit.md`, where `<repo>` is the path you censused and the date
 is today's local one. If that file exists insert `-2` before `.md`, then `-3`, and so on —
-never overwrite a prior report. Create `audits/` if missing. Write the chosen path to `$STATE/report-path.txt` **before** writing
+never overwrite a prior report, and skip a number a legacy `YYYY-MM-DD-N-audit.md` already holds. Create `audits/` if missing. Write the chosen path to `$STATE/report-path.txt` **before** writing
 anything else, so an interruption does not shift the suffix on the retry. Its `run.json` takes the same name with `.json` for `.md`
 (`2026-11-30-audit-2.md` → `2026-11-30-audit-2.json`). The report, its `run.json` and `audits/coverage.json` are the only files you write in the
 audited repo, plus the board's registry entry in `~/.audit-manager/`.
@@ -833,5 +835,5 @@ The report, its run.json and the ledger are the durable artifacts; state left be
 | Partial re-run (`/audit security` after a full audit) | Only security's prior findings are routed (step 3b). Every other dimension's prior findings are carried into Still open as `not re-checked — dimension not run`. They are never dropped and never marked resolved. |
 | An auditor returns `No findings.` | That dimension ran and is clean **at this tier**: grade A, with the tier's scope stated in *Not covered*. Distinct from a skipped `—`. |
 | Unusable coverage ledger (invalid JSON, merge-conflict markers, unknown schema, or written for a different scope — whole repo vs one package) | `scope.mjs` runs every dimension full with reason `coverage ledger unreadable: <cause>` or `coverage ledger scope differs`; the report header names it, and step 6 writes a fresh ledger over it. Never hand-repair a ledger to rescue it. |
-| `git merge` stops on `audits/coverage.json` or a colliding `audits/<date>[-N]-audit.md/.json` (two machines audited the same repo) | From the conflicted merge, run `node "$CLAUDE_SKILL_DIR/merge-ledger.mjs" <repo>`: it merges the two ledgers per file and dimension (current content version first, then deeper tier, then later run) and stages it, and moves the incoming report pair to the next free `-N`. Then finish the merge as usual. |
+| `git merge` stops on `audits/coverage.json` or a colliding `audits/<date>-audit[-N].md/.json` (two machines audited the same repo) | From the conflicted merge, run `node "$CLAUDE_SKILL_DIR/merge-ledger.mjs" <repo>`: it merges the two ledgers per file and dimension (current content version first, then deeper tier, then later run) and stages it, and moves the incoming report pair to the next free `<date>-audit-N`. Then finish the merge as usual. |
 | First delta run on a repo already audited without a ledger | Optional, the user's call: seed the ledger from that audit's session instead of paying for a full run — `node "$CLAUDE_SKILL_DIR/seed-ledger.mjs" <session-id> --at <commit that run audited> --tier <quick\|deep> --repo <repo>` (`--after <ISO time>` when the session holds more than one audit run; `--force` to replace an existing ledger). It seeds `read` entries only and prints its one risk: templates edited since that run are treated as unchanged. Tell the user that risk before running it; without a seed the first run is full (`no coverage ledger`). |

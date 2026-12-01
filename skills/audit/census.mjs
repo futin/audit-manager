@@ -169,7 +169,11 @@ export function isSourceFile(relPath) {
 // (npm-ecosystem runners only) the runner's name appearing as a token
 // somewhere in a package.json's raw text — same substring-with-boundaries
 // trick as FE_DEP_RE/BE_DEP_RE above, deliberately not a real package.json
-// field parse.
+// field parse. Node's built-in runner has neither a config nor a dependency, so
+// it is `node:test` when a package.json holds a `node … --test` invocation
+// (NODE_TEST_RE). Every runner check skips files under a fixture dir
+// (isFixturePath): `tests.runners` is path-less, so neither SKILL.md step 2 nor
+// the tests auditor can discount a fixture's config after the fact.
 const RUNNER_CONFIG_PATTERNS = [
   { name: "vitest", re: /^vitest\.config\.[^.]+$/ },
   { name: "jest", re: /^jest\.config\.[^.]+$/ },
@@ -177,6 +181,25 @@ const RUNNER_CONFIG_PATTERNS = [
   { name: "mocha", re: /^\.mocharc(\.[^.]+)?$/ },
 ];
 const RUNNER_DEP_NAMES = ["vitest", "jest", "playwright", "mocha"];
+// `node`, then any flags, then `--test` as a whole flag: not `--test-reporter=…`, `--testPathPattern`, nor a `nodemon`/`node_modules` prefix. Only the
+// common value-taking flags (NODE_VALUE_FLAGS) may carry a space-separated value (`--import tsx`); any other flag followed by a bare word ends the match,
+// so `node --inspect script.js --test` — `--test` there is the script's own argument — is not Node's runner.
+const NODE_VALUE_FLAGS = ["--import", "--loader", "--experimental-loader", "-r", "--require", "--env-file", "--conditions", "-C"];
+const NODE_TEST_RE = new RegExp(
+  `(?<![\\w-])node(?:\\s+(?:(?:${NODE_VALUE_FLAGS.join("|")})\\s+[^\\s-]\\S*|-{1,2}[\\w-]+(?:=\\S*)?))*\\s+--test(?![\\w=-])`,
+);
+
+// SKILL.md step 2's fixture set, matched by whole path segment: `fixture`, `fixtures`, `__fixtures__`, `testdata`, or `data` directly under
+// `test`/`tests`. Only directory segments count — the basename is the file itself.
+const FIXTURE_DIR_SEGMENTS = new Set(["fixture", "fixtures", "__fixtures__", "testdata"]);
+
+/** True when `relPath` sits under a fixture or test-data directory (see FIXTURE_DIR_SEGMENTS). */
+export function isFixturePath(relPath) {
+  const dirs = relPath.split("/").slice(0, -1);
+  return dirs.some(
+    (seg, i) => FIXTURE_DIR_SEGMENTS.has(seg) || (seg === "data" && i > 0 && (dirs[i - 1] === "test" || dirs[i - 1] === "tests")),
+  );
+}
 
 const README_BASENAME_RE = /^readme/i;
 const MARKDOWN_EXT_RE = /\.(md|markdown)$/i;
@@ -622,7 +645,8 @@ function buildTests(ctx) {
   const sourceFileCount = ctx.files.filter(isSourceFile).length;
 
   const runners = new Set();
-  for (const rel of ctx.files) {
+  const runnerFiles = ctx.files.filter((rel) => !isFixturePath(rel));
+  for (const rel of runnerFiles) {
     const base = rel.slice(rel.lastIndexOf("/") + 1);
 
     for (const { name, re } of RUNNER_CONFIG_PATTERNS) {
@@ -634,12 +658,13 @@ function buildTests(ctx) {
       for (const name of RUNNER_DEP_NAMES) {
         if (containsToken(content, name)) runners.add(name);
       }
+      if (NODE_TEST_RE.test(content)) runners.add("node:test");
     }
 
     if (base === "pytest.ini" || base === "conftest.py") runners.add("pytest");
   }
-  const hasGoMod = ctx.files.some((rel) => rel.slice(rel.lastIndexOf("/") + 1) === "go.mod");
-  const hasGoTest = ctx.files.some((rel) => rel.endsWith("_test.go"));
+  const hasGoMod = runnerFiles.some((rel) => rel.slice(rel.lastIndexOf("/") + 1) === "go.mod");
+  const hasGoTest = runnerFiles.some((rel) => rel.endsWith("_test.go"));
   if (hasGoMod && hasGoTest) runners.add("go");
 
   // Directories using the test/tests/__tests__ naming convention (the
@@ -1017,6 +1042,9 @@ function buildWorkspaces(ctx) {
 
 /** git log --name-only tally over the last 500 commits, top 20 by commit
  * count (ties broken by path). Empty when the repo isn't a git work tree.
+ * Churn is restricted to the census's own file list (`ctx.files`): a path that was deleted or moved keeps its history in the log, and counting it
+ * would hand the quick tier a file that no longer exists and push a live one out of the top 20, so the filter runs before the slice. Renames are not
+ * folded — git's rename detection misses whole-tree moves, and a file's commits at its current path are what sampling wants.
  * Uses execFileSync with an argv array — never a shell string — since
  * repoPath ultimately comes from user input (CLI arg / caller).
  *
@@ -1073,9 +1101,10 @@ function computeChurnTop(ctx) {
   // are genuinely empty (length 0) — a filename that legally starts or ends
   // with a space is not empty and must survive untouched, so length is the
   // only correct test.
+  const live = new Set(ctx.files);
   const counts = new Map();
   for (const line of out.split("\n")) {
-    if (line.length === 0) continue;
+    if (line.length === 0 || !live.has(line)) continue;
     counts.set(line, (counts.get(line) || 0) + 1);
   }
 
@@ -1100,9 +1129,10 @@ function buildMeta(ctx) {
 
 // --- deadCode ---------------------------------------------------------------
 //
-// Runs knip (unused files / exports / dependencies) and jscpd (copy-paste) when they are ALREADY installed — never npx or any fetch-and-run —
-// and returns capped candidate lists for the architecture auditor. Each tool's own failure lands in its status object, never a throw, so one
-// tool breaking never hides the other. The output contract is the `deadCode` row of SKILL.md §1's census table.
+// Runs knip (unused files / exports / dependencies) and jscpd (copy-paste) when they are ALREADY installed — found through the env seam or PATH,
+// never the audited repo's own node_modules (#17), never npx or any fetch-and-run — and returns capped candidate lists for the architecture
+// auditor. Each tool's own failure lands in its status object, never a throw, so one tool breaking never hides the other.
+// The output contract is the `deadCode` row of SKILL.md §1's census table.
 
 const DEAD_CODE_TOOLS = { knip: "AUDIT_KNIP_BIN", jscpd: "AUDIT_JSCPD_BIN" };
 const TOOL_TIMEOUT_MS = 120_000; // per tool; AUDIT_TOOL_TIMEOUT_MS overrides it (tests only)
@@ -1338,18 +1368,13 @@ function isExecutable(file) {
 
 /**
  * Finds an installed `name` binary. The env seam (AUDIT_KNIP_BIN / AUDIT_JSCPD_BIN), when set, wins outright: a path → that binary, "" → not
- * installed. Then `node_modules/.bin/<name>` from the censused dir up to the workspace root (source "repo"), then each PATH entry (source
- * "path"); only an executable file counts. Returns null when nothing is found.
- * @returns {{bin: string, source: "repo"|"path"|"env"} | null}
+ * installed. Then each PATH entry (source "path"); only an executable file counts. Returns null when nothing is found. Never the audited repo's own
+ * `node_modules`: a checkout can commit an executable there, and the census would run it (#17).
+ * @returns {{bin: string, source: "path"|"env"} | null}
  */
-function findTool(name, ctx, workspaceRoot) {
+function findTool(name) {
   const seam = process.env[DEAD_CODE_TOOLS[name]];
   if (seam !== undefined) return seam === "" ? null : { bin: seam, source: "env" };
-  for (let dir = realpathOr(ctx.repoPath); ; dir = path.dirname(dir)) {
-    const candidate = path.join(dir, "node_modules", ".bin", name);
-    if (isExecutable(candidate)) return { bin: candidate, source: "repo" };
-    if (dir === workspaceRoot || path.dirname(dir) === dir) break;
-  }
   for (const entry of (process.env.PATH ?? "").split(path.delimiter)) {
     if (!entry) continue;
     const candidate = path.join(entry, name);
@@ -1373,7 +1398,7 @@ function buildDeadCode(ctx) {
     jscpd: (found) => runJscpd(found.bin, found.source, ctx),
   };
   for (const name of Object.keys(DEAD_CODE_TOOLS)) {
-    const found = findTool(name, ctx, workspaceRoot);
+    const found = findTool(name);
     if (!found) {
       result.tools[name] = { status: "not-installed" };
       continue;

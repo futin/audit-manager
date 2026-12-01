@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useWhatsNew } from 'ui-kit';
 import type { Meta, RowsResponse } from '../../shared/types';
 import { ApiDown } from './components/ApiDown';
@@ -32,22 +32,45 @@ function Shell() {
   // The version chip and What's new drawer: ui-kit reads /api/releases, keeps the unseen dot and the drawer's open state.
   const whatsNew = useWhatsNew({ storageKey: RELEASES_LAST_SEEN_KEY });
 
-  // Initial load, Retry and a Settings Remove all come through here.
-  const load = useCallback(async () => {
+  // Every fetch takes a ticket; only the newest one may write, so a slow answer never overwrites a newer one.
+  const ticket = useRef(0);
+  const fetchRows = useCallback(async (withSettings: boolean) => {
+    const mine = ++ticket.current;
     try {
-      const [meta, rows] = await Promise.all([getJson<Meta>('/api/meta'), getJson<RowsResponse>('/api/rows'), board.load()]);
+      const [meta, rows] = await Promise.all([getJson<Meta>('/api/meta'), getJson<RowsResponse>('/api/rows'), withSettings ? board.load() : undefined]);
+      if (mine !== ticket.current) return;
       setData({ meta, rows });
       setDown(false);
       setFailure(null);
     } catch (e) {
+      if (mine !== ticket.current) return;
       if (e instanceof ApiDownError) setDown(true);
       else setFailure(e instanceof Error ? e.message : 'Could not load the board.');
     }
   }, [board.load]);
 
+  // Initial load, Retry and a Settings Remove all come through here.
+  const load = useCallback(() => fetchRows(true), [fetchRows]);
+
   useEffect(() => {
     void load();
   }, [load]);
+
+  // The API re-reads the registry and every audits/ folder per request, so the board refetches the list (keeping what it shows meanwhile) whenever the
+  // route changes or the tab comes back: a repo re-audited or registered in another window shows up without a reload, and a vanished latest run stops
+  // resolving to the same stale runId.
+  useEffect(() => {
+    const refresh = () => void fetchRows(false);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    window.addEventListener('hashchange', refresh);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('hashchange', refresh);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [fetchRows]);
 
   const rows = data?.rows.rows ?? [];
   return (
