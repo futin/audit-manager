@@ -58,10 +58,14 @@ the plan when the code says otherwise and say why in the commit.
   - `a folder that is not a checkout answers the empty shape` → `{ current: null, releases: [] }`.
   - `a checkout with commits and no tags answers the empty shape`.
   - `a lightweight v9.9.9 tag is not a release` → empty shape.
-  - `baseline only, HEAD on it` → `current` `{ version: '0.1.0', ahead: 0 }`, `releases.length` 1, `releases[0].version` `'0.1.0'`.
+  - `baseline only, HEAD on it` → `current` `{ version: '3.4.5', ahead: 0 }`, `releases.length` 1, `releases[0].version` `'3.4.5'`.
   - `two commits past the newest tag` → `current.ahead` 2 (Review Focus 3).
-  - `a linked worktree (.git is a file) reads the main checkout's tags` → `git worktree add` from the fixture, point `AM_RELEASES_ROOT` at the worktree,
-    `current.version` `'0.1.0'` (Review Focus 4).
+  - `a linked worktree (.git is a file) reads the main checkout's tags` → `git worktree add` from the fixture, one commit in the worktree, point
+    `AM_RELEASES_ROOT` at it → `current` `{ version: '3.4.5', ahead: 1 }` (Review Focus 4).
+  - `releasesRoot() with the env unset is this checkout's root` → equals the repo root found by walking up for `.git` (dir or file) from the test file,
+    so the private `pnpm-workspace.yaml` finder would only pass by coincidence of layout; and release-kit's `findRepoRoot` on an `mkdtemp` dir with no
+    `.git` above it answers `null`.
+  Fixture tags use versions the real repo will not carry: baseline `v3.4.5`, later `v3.5.0` — never `0.1.0`.
 - [ ] **Step 2: Run** `pnpm exec jest test/server/releases.e2e.test.ts` → FAIL (404 / module not found).
 - [ ] **Step 3: Add the dependency** (`pnpm add github:futin/release-kit#v1.4.0`), then implement the three files and register the module.
 - [ ] **Step 4: Run** the file again → PASS; then `pnpm typecheck` clean.
@@ -74,14 +78,16 @@ the plan when the code says otherwise and say why in the commit.
 - Modify: `client/src/components/SideRail.tsx:66-70` (chip from a new `releases` prop; drop `noop` and the `meta.version` label)
 - Create: `client/src/components/ReleasesDrawer.tsx` (thin wrapper: `narrow` from ui-kit's `useMediaQuery('(max-width: 700px)')`, ui-kit owns Escape)
 - Modify: `shared/types.ts:86` (`Meta` loses `version`), `server/src/meta/meta.controller.ts` (stop reading `package.json`), `test/server/meta.e2e.test.ts`
-  (drop the version assertion; rename the case to `reports projects root and the eight dimensions in order`)
+  (drop the version assertion; rename the case to `reports projects root and the eight dimensions in order`), and the typed `Meta` literals carrying
+  `version` in `test/client/{app-shell,overview,run-view,settings-view,trends-view}.test.tsx`; the `getByText('v0.1.0')` assertion at
+  `test/client/app-shell.test.tsx:66` is removed (the chip now comes from `/api/releases`)
 - Test: `test/client/app-shell.test.tsx` (extend `mockApi` to answer `/api/releases`; add cases)
 
 **Interfaces:**
 - Consumes: `GET /api/releases` (Task 1).
 - Produces: `SideRail` prop `releases?: { label: string; dot: boolean; onOpen: () => void } | null`; chip renders only when it is set.
 - Storage key: `const RELEASES_LAST_SEEN_KEY = 'am.releases.lastSeen'` in `App.tsx`, passed to `useWhatsNew({ storageKey })`.
-- Grep first: if anything other than `SideRail` reads `meta.version` (`grep -rn 'meta.version\|\.version' client/src server/src`), keep `Meta.version` and
+- Grep first: if anything other than `SideRail` reads `meta.version` (`grep -rn 'meta.version\|\.version' client/src server/src test`), keep `Meta.version` and
   say so in the commit; at plan time `SideRail.tsx:68` is the only reader.
 
 - [ ] **Step 1: Write failing tests** in `test/client/app-shell.test.tsx` (default `mockApi` answers `/api/releases` with an empty shape unless a case
@@ -93,7 +99,8 @@ the plan when the code says otherwise and say why in the commit.
     `What's new — v0.2.0+3`.
   - `chip on the tag shows no +N` → `ahead: 0` → button named `What's new — v0.2.0`.
   - `clicking the chip opens the What's new drawer with the release` → dialog named `What's new` appears and contains the release's title.
-  - `Escape closes the drawer` → after `keyDown(document, { key: 'Escape' })` the dialog is gone (Review Focus 5).
+  - `Escape closes the drawer and focus returns to the chip` → `chip.focus()`, click, `keyDown(document, { key: 'Escape' })` → dialog gone and
+    `expect(chip).toHaveFocus()` (Review Focus 5; `fireEvent.click` does not focus, user-event is not installed).
   - `first visit seeds last-seen and shows no dot; a newer release shows the dot` → seed `localStorage['am.releases.lastSeen'] = '0.1.0'` with newest
     `0.2.0` → button named `What's new — v0.2.0, new release`; with no stored key and newest `0.2.0` → `What's new — v0.2.0` and the key is then
     `'0.2.0'`.
@@ -117,7 +124,7 @@ the plan when the code says otherwise and say why in the commit.
   `## Why this shape`; groups **Server / Client / Skill / Docs**; verification line `pnpm test` · `pnpm typecheck` · `pnpm build`; drop BM-only optional
   sections (Jira/GitHub API facts, plugin:sync wording becomes `pnpm run plugin:sync` after a `skills/` change).
 - Create: `docs/workflows/ci.md` — the gate (three contexts, `require-notes`, `None` opt-out), why no ruleset, releases (title → bump table from release-kit
-  README, rollup nightly 04:17 UTC, dispatch with `sha`), baseline (the exact `git tag -a v0.1.0 <sha> -m "Baseline — versioning starts here"
+  README, rollup nightly 04:17 UTC), re-running (the gate re-runs on `edited`; a release re-runs by dispatch with `sha`, idempotent), baseline (the exact `git tag -a v0.1.0 <sha> -m "Baseline — versioning starts here"
   --cleanup=verbatim` + push + dispatch), repo settings (the seven fields from the spec), the chip/drawer and `/api/releases`. Wrap at 160.
 - Modify: `Dockerfile:16` comment — the API now shells out to git for `/api/releases` (that is why git and `safe.directory` matter to it too).
 - Modify: `docs/design/mockups/00-mock-audit.md` — add spec key `CR` = this spec, and rows: `CR | all | rail version chip | "v0.1.0" | label from git tags
@@ -136,3 +143,15 @@ the plan when the code says otherwise and say why in the commit.
 - [ ] Run `/ui-verify` against `docs/design/mockups/Main.dc.html` (rail foot) with the dev stack, in three states: no tag (no chip), a temporary local
   annotated tag on HEAD in the worktree (chip `v0.1.0`, drawer opens, Escape closes, phone width ≤ 700 px drawer goes full-width), and one commit past it
   (`+1`). Delete the temporary tag afterwards (`git tag -d`, local only — never pushed). Fix defects on the branch.
+
+## Review round 1 additions (folded into the tasks above at execution)
+
+- Task 2 also tests: `/api/releases` answering 500 → no chip; the status dot still renders with no chip; `current` `0.2.0` with newest release `0.3.0`
+  (label from `current`, dot from newest); the drawer shows the fixture title `feat(board): version chip` as ui-kit's `displayTitle` renders it; the
+  seed and the dot are two separate cases.
+- The `00-mock-audit.md` row moves from Task 3 to Task 2's commit (`.claude/rules/design.md`: audit rows land with the design change).
+- Task 3: in `release.yml` the comment to re-point is BM's `docs/superpowers/specs/2026-10-16-release-versioning-design.md` reference; `ci.yml` may differ
+  from BM's in `check-commands` and comments only; check job ids, no `name:`, `kit-ref` = `uses:` ref by eye.
+- Task 4: the temporary tag is `v0.0.9` (never the real baseline's `v0.1.0`; tags are shared with the main checkout), the `+1` state tags `HEAD~1`, and
+  the tag is deleted afterwards.
+- Spec's "CI-only setup, find out on the first PR run" is post-plan: it happens when the PR opens.
