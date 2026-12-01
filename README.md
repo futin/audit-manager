@@ -96,4 +96,5 @@ types come from; a Jest test fails while the two differ.
     - skills/audit/register.mjs
     - skills/audit/import-legacy.mjs
   kind: readme
+  verified: 98d6861f4b244f8c534652a397251ad0cd7acd6f
 -->

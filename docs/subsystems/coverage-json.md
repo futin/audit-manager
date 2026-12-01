@@ -73,4 +73,5 @@ then writes a fresh ledger over it. Never hand-repair a ledger.
     - skills/audit/seed-ledger.mjs
     - skills/audit/merge-ledger.mjs
   kind: subsystem
+  verified: 98d6861f4b244f8c534652a397251ad0cd7acd6f
 -->
