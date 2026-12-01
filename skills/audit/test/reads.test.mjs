@@ -178,3 +178,69 @@ test("Bash read whose output Claude Code persisted to a file covers nothing (the
   // An ordinary result still counts.
   assert.deepEqual(spansOf(jsonl(bash("cat src/big.ts", { result: "line 1\nline 2\n" })), { "src/big.ts": 2 }).get("src/big.ts").spans, [[1, 2]]);
 });
+
+// --- loops, globs and persisted output (2026-12-01: a deep run's fe-be auditor read ~all 64 files through `for f in …; do cat -n $f; done` loops
+// whose output Claude Code persisted, and was credited with 1) -------------------------------------------------------------------------------------
+
+const FILES = ["src/a.ts", "src/b.ts", "src/c.js", "src/sub/d.ts"];
+const LOOP_LINES = { "src/a.ts": 100, "src/b.ts": 20 };
+const SAVED = "/Users/x/.claude/projects/p/s/tool-results/bloop.txt";
+const persistedTo = (saved) => `<persisted-output>\nOutput too large (42.9KB). Full output saved to: ${saved}\n\nPreview (first 2KB):\n=== src/a.ts\n`;
+
+test("Bash: a for loop over listed files credits each file the body reads", () => {
+  const m = spansOf(jsonl(bash(`for f in src/a.ts src/b.ts; do echo "=== $f"; cat -n "$f"; done`, { cwd: ROOT })), LOOP_LINES, { files: FILES });
+  assert.deepEqual(m.get("src/a.ts")?.spans, [[1, 100]]);
+  assert.deepEqual(m.get("src/b.ts")?.spans, [[1, 20]]);
+});
+
+test("Bash: ${var} in a loop body and a newline-separated loop are expanded too", () => {
+  const m = spansOf(jsonl(bash("for x in src/a.ts\ndo\n  sed -n '1,10p' ${x}\ndone", { cwd: ROOT })), LOOP_LINES, { files: FILES });
+  assert.deepEqual(m.get("src/a.ts")?.spans, [[1, 10]]);
+});
+
+test("Bash: a glob argument expands against the repo's files — * stays inside one directory, an unmatched glob covers nothing", () => {
+  const m = spansOf(jsonl(bash("cat -n src/*.ts nope/*.ts", { cwd: ROOT })), LOOP_LINES, { files: FILES });
+  assert.deepEqual([...m.keys()].sort(), ["src/a.ts", "src/b.ts"]);
+  assert.deepEqual(m.get("src/b.ts").spans, [[1, 20]]);
+});
+
+test("Bash: a for loop over a glob credits every match", () => {
+  const m = spansOf(jsonl(bash(`cd ${ROOT}/src && for f in *.ts; do cat -n $f; done`, { cwd: ROOT })), LOOP_LINES, { files: FILES });
+  assert.deepEqual([...m.keys()].sort(), ["src/a.ts", "src/b.ts"]);
+});
+
+test("Bash: a loop whose output is piped after done covers nothing", () => {
+  const m = spansOf(jsonl(bash("for f in src/a.ts; do cat $f; done | grep -n foo", { cwd: ROOT })), LOOP_LINES, { files: FILES });
+  assert.equal(m.get("src/a.ts")?.spans?.length ?? 0, 0);
+});
+
+test("persisted Bash output the agent then Reads in full credits the files the command printed", () => {
+  const cmd = `for f in src/a.ts src/b.ts; do echo "=== $f"; cat -n $f; done`;
+  const m = spansOf(jsonl(bash(cmd, { cwd: ROOT, result: persistedTo(SAVED) }), read(SAVED)), LOOP_LINES, { files: FILES });
+  assert.deepEqual(m.get("src/a.ts")?.spans, [[1, 100]]);
+  assert.deepEqual(m.get("src/b.ts")?.spans, [[1, 20]]);
+});
+
+test("persisted Bash output read only in part credits only the lines the agent saw (echo lines count as output)", () => {
+  // Output layout: 1 echo line, a.ts 1–100 at lines 2–101, 1 echo line, b.ts 1–20 at lines 103–122.
+  const cmd = `for f in src/a.ts src/b.ts; do echo "=== $f"; cat -n $f; done`;
+  const m = spansOf(jsonl(bash(cmd, { cwd: ROOT, result: persistedTo(SAVED) }), read(SAVED, { offset: 1, limit: 51 })), LOOP_LINES, { files: FILES });
+  assert.deepEqual(m.get("src/a.ts")?.spans, [[1, 50]]);
+  assert.equal(m.get("src/b.ts")?.spans?.length ?? 0, 0);
+  const tail = spansOf(jsonl(bash(cmd, { cwd: ROOT, result: persistedTo(SAVED) }), read(SAVED, { offset: 101 })), LOOP_LINES, { files: FILES });
+  assert.deepEqual(tail.get("src/a.ts")?.spans, [[100, 100]]);
+  assert.deepEqual(tail.get("src/b.ts")?.spans, [[1, 20]]);
+});
+
+test("a Read of some other tool-results file credits nothing", () => {
+  const cmd = "cat -n src/a.ts";
+  const m = spansOf(jsonl(bash(cmd, { cwd: ROOT, result: persistedTo(SAVED) }), read(SAVED.replace("bloop", "other"))), LOOP_LINES, { files: FILES });
+  assert.equal(m.get("src/a.ts")?.spans?.length ?? 0, 0);
+});
+
+test("Bash: a script word full of glob and regex characters is not a glob and never throws", () => {
+  // Minimal word that broke a real run: bash reads `[]…]` as a class whose first member is `]`; a naive JS translation is an empty class.
+  const cmd = `node -e '[];lines.forEach((l,i)=>{if(/^\\s*(it|test)(\\.each\\([^)]*/.test(l))})' && cat -n src/a.ts`;
+  const m = spansOf(jsonl(bash(cmd, { cwd: ROOT })), LOOP_LINES, { files: FILES });
+  assert.deepEqual([...m.keys()], ["src/a.ts"]);
+});

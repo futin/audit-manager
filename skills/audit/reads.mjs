@@ -2,8 +2,10 @@
 // reads.mjs — what a subagent actually read, and what it cost, taken from its own transcript (spec D3, D7).
 //
 // readSpans pairs every Read / Bash tool_use with its tool_result and turns the successful ones into 1-based inclusive line spans per repo-relative
-// file. Only reads count: a Grep hit, a `grep -r` or a read piped into a filter is search, not review, and covers nothing. transcriptUsage sums token
-// usage once per API message (`message.id`): Claude Code writes one record per content block, each repeating the message's usage.
+// file. Only reads count: a Grep hit, a `grep -r` or a read piped into a filter is search, not review, and covers nothing. A Bash glob expands against
+// the repo's files, a `for v in …; do …; done` body runs once per item, and a Bash output Claude Code persisted to a tool-results file is credited only
+// for the lines of that file the agent later reads. transcriptUsage sums token usage once per API message (`message.id`): Claude Code writes one record
+// per content block, each repeating the message's usage.
 //
 // Library: import { readSpans, coveredFraction, transcriptUsage, READ_THRESHOLD, WHOLE_READ_CAP } from "./reads.mjs"
 
@@ -273,14 +275,139 @@ export function outputPersisted(result) {
   return text.includes("<persisted-output>");
 }
 
+/** The tool-results path a persisted output was saved to, or null. */
+function persistedPath(result) {
+  const content = result?.content;
+  const text = typeof content === "string" ? content
+    : Array.isArray(content) ? content.map((b) => (typeof b?.text === "string" ? b.text : "")).join("\n")
+    : "";
+  const m = text.match(/Full output saved to: (.+)$/m);
+  return m ? m[1].trim() : null;
+}
+
+/** Anchored regex for a repo-relative glob: `*` and `?` stay inside one path segment and skip a leading dot, `[…]` is a class (no globstar). */
+function globRegex(pattern) {
+  let re = "";
+  for (let i = 0; i < pattern.length; i++) {
+    const ch = pattern[i];
+    const segStart = i === 0 || pattern[i - 1] === "/";
+    if (ch === "*") {
+      while (pattern[i + 1] === "*") i++;
+      re += (segStart ? "(?!\\.)" : "") + "[^/]*";
+    } else if (ch === "?") re += (segStart ? "(?!\\.)" : "") + "[^/]";
+    else if (ch === "[") {
+      const close = pattern.indexOf("]", i + 2);
+      if (close === -1) re += "\\[";
+      else {
+        // Bash takes a `]` first in the class (after an optional `!`) as a member; JS would read `[]` as an empty class.
+        const body = pattern.slice(i + 1, close).replace(/\\/g, "\\\\").replace(/^!/, "^").replace(/^(\^?)\]/, "$1\\]").replace(/\[/g, "\\[");
+        re += `[${body}]`;
+        i = close;
+      }
+    } else re += ch.replace(/[.+^${}()|\\\]]/g, "\\$&");
+  }
+  try {
+    return new RegExp(`^${re}$`);
+  } catch {
+    return null; // Never a path worth expanding; the word stays literal.
+  }
+}
+
+/** Substitutes `$name` and `${name}` with `value` in one word. */
+function substitute(word, name, value) {
+  return word.split(`\${${name}}`).join(value).replace(new RegExp(`\\$${name}(?![A-Za-z0-9_])`, "g"), () => value);
+}
+
+/**
+ * What one Bash command printed, in order, as far as reads go: `{ file, cwd, spanFor }` per read and `{ lines: 1 }` per unpiped `echo`. `expand(words,
+ * cwd)` expands globs. A `for v in …; do …; done` loop runs its body once per (expanded) item; a loop piped after `done`, or nested, prints nothing we
+ * credit. Other commands' output is not counted, so a persisted-output layout can drift by those lines.
+ */
+function bashOutput(command, startCwd, expand) {
+  const out = [];
+  let cwd = startCwd;
+  const run = (rawWords, piped) => {
+    const words = withoutRedirects(rawWords);
+    if (words[0] === "cd") {
+      if (words[1]) cwd = path.resolve(cwd, words[1]);
+      return;
+    }
+    if (piped) return;
+    if (words[0] === "echo") {
+      out.push({ lines: 1 });
+      return;
+    }
+    // A path still holding `*` or `?` is a glob that matched nothing (bash then errors on it); a literal `[` stays, as in Next.js's `[id].tsx`.
+    for (const r of readsInSegment(expand(rawWords, cwd))) if (!/[*?]/.test(r.file)) out.push({ ...r, cwd });
+  };
+  const segs = shellSegments(command);
+  for (let i = 0; i < segs.length; i++) {
+    const words = withoutRedirects(segs[i].words);
+    if (!(words[0] === "for" && words[2] === "in" && /^[A-Za-z_]\w*$/.test(words[1] ?? ""))) {
+      run(segs[i].words, segs[i].piped);
+      continue;
+    }
+    const [, name] = words;
+    const items = expand(["for", ...words.slice(3)], cwd).slice(1);
+    const body = [];
+    let done = null;
+    let nested = false;
+    let j = i + 1;
+    for (; j < segs.length; j++) {
+      let w = segs[j].words;
+      if (w[0] === "do") w = w.slice(1);
+      if (!w.length) continue;
+      if (w[0] === "done") {
+        done = segs[j];
+        break;
+      }
+      if (w[0] === "for" || w[0] === "while") nested = true;
+      body.push({ words: w, piped: segs[j].piped });
+    }
+    i = j;
+    if (!done || done.piped || nested) continue;
+    for (const item of items) for (const b of body) run(b.words.map((w) => substitute(w, name, item)), b.piped);
+  }
+  return out;
+}
+
 /**
  * Read spans per repo-relative file from one subagent transcript.
  * @param {string} jsonl
- * @param {{ repoRoot: string, aliases?: string[], lineCount: (rel: string) => number }} opts
+ * `files` (repo-relative paths) is what Bash globs expand against; by default the repo's tracked and untracked-not-ignored files, listed on first use.
+ * @param {{ repoRoot: string, aliases?: string[], lineCount: (rel: string) => number, files?: string[] }} opts
  * @returns {Map<string, { spans: [number, number][], okReads: number, errored: boolean }>}
  */
-export function readSpans(jsonl, { repoRoot, aliases, lineCount }) {
+export function readSpans(jsonl, { repoRoot, aliases, lineCount, files }) {
   const mapPath = makeMapper(repoRoot, aliases ?? defaultAliases(repoRoot));
+  let fileList = files ?? null;
+  const repoFiles = () => {
+    if (fileList === null) {
+      try {
+        const z = execFileSync("git", ["-C", repoRoot, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "ignore"],
+          maxBuffer: 64 * 1024 * 1024,
+        });
+        fileList = [...new Set(z.split("\0").filter(Boolean))];
+      } catch {
+        fileList = [];
+      }
+    }
+    return fileList;
+  };
+  /** Words with every glob (from index 1 on) replaced by its sorted absolute matches; an unmatched or out-of-repo glob stays literal, as in bash. */
+  const expand = (words, cwd) => {
+    const outWords = [words[0]];
+    for (const w of words.slice(1)) {
+      const rel = /[*?[]/.test(w) ? mapPath(w, cwd) : null;
+      const re = rel ? globRegex(rel) : null;
+      const hits = re ? repoFiles().filter((f) => re.test(f)).sort() : [];
+      if (hits.length) outWords.push(...hits.map((f) => path.join(repoRoot, ...f.split("/"))));
+      else outWords.push(w);
+    }
+    return outWords;
+  };
   const recs = records(jsonl);
   const results = new Map();
   for (const rec of recs) {
@@ -299,6 +426,31 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount }) {
     return Number.isFinite(n) && n > 0 ? n : 0;
   };
 
+  // Persisted outputs: absolute tool-results path → the output's layout, `{ rel, spans }` blocks and `{ lines }` filler in print order.
+  const saved = new Map();
+  const layoutLength = (layout) => layout.reduce((n, b) => n + (b.lines ?? b.spans.reduce((m, [a, z]) => m + z - a + 1, 0)), 0);
+  /** Credits the files behind a persisted output for the output lines in `[from, to]`. */
+  const creditSaved = (layout, from, to) => {
+    let pos = 1;
+    const hit = new Set();
+    for (const b of layout) {
+      if (b.lines) {
+        pos += b.lines;
+        continue;
+      }
+      for (const [a, z] of b.spans) {
+        const lo = Math.max(from, pos);
+        const hi = Math.min(to, pos + (z - a));
+        if (lo <= hi) {
+          entry(b.rel).spans.push([a + (lo - pos), a + (hi - pos)]);
+          hit.add(b.rel);
+        }
+        pos += z - a + 1;
+      }
+    }
+    for (const rel of hit) entry(rel).okReads += 1;
+  };
+
   for (const rec of recs) {
     if (rec.type !== "assistant") continue;
     for (const c of contentOf(rec)) {
@@ -307,6 +459,14 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount }) {
       if (!result) continue; // No result: the call never completed, so the agent saw nothing.
       const failed = result.is_error === true;
       if (c.name === "Read") {
+        const layout = typeof c.input?.file_path === "string" ? saved.get(path.resolve(rec.cwd || repoRoot, c.input.file_path)) : undefined;
+        if (layout) {
+          if (failed) continue;
+          const offset = Math.max(1, Number(c.input?.offset) || 1);
+          const limit = Number(c.input?.limit) > 0 ? Number(c.input.limit) : WHOLE_READ_CAP;
+          creditSaved(layout, offset, Math.min(offset + limit - 1, layoutLength(layout)));
+          continue;
+        }
         const rel = mapPath(c.input?.file_path, rec.cwd);
         if (rel === null) continue;
         const e = entry(rel);
@@ -321,26 +481,42 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount }) {
         const end = Math.min(offset + limit - 1, lc);
         if (offset <= end) e.spans.push([offset, end]);
       } else if (c.name === "Bash" && typeof c.input?.command === "string") {
-        if (!failed && outputPersisted(result)) continue; // The agent saw a preview, not the file.
-        let cwd = rec.cwd || repoRoot;
-        for (const seg of shellSegments(c.input.command)) {
-          const words = withoutRedirects(seg.words);
-          if (words[0] === "cd") {
-            if (words[1]) cwd = path.resolve(cwd, words[1]);
-            continue;
-          }
-          if (seg.piped) continue;
-          for (const { file, spanFor } of readsInSegment(seg.words)) {
-            const rel = mapPath(file, cwd);
-            if (rel === null) continue;
-            const e = entry(rel);
-            if (failed) {
-              e.errored = true;
+        const printed = bashOutput(c.input.command, rec.cwd || repoRoot, expand);
+        if (!failed && outputPersisted(result)) {
+          // The agent saw a 2 KB preview; the rest counts only once it reads the saved file.
+          const where = persistedPath(result);
+          if (!where) continue;
+          const layout = [];
+          for (const p of printed) {
+            if (p.lines) {
+              layout.push({ lines: p.lines });
               continue;
             }
-            e.okReads += 1;
-            e.spans.push(...spanFor(safeCount(rel)));
+            const rel = mapPath(p.file, p.cwd);
+            if (rel === null) continue;
+            layout.push({ rel, spans: p.spanFor(safeCount(rel)) });
           }
+          saved.set(path.resolve(where), layout);
+          continue;
+        }
+        for (const p of printed) {
+          if (p.lines) continue;
+          const layout = saved.get(path.resolve(p.cwd, p.file));
+          if (layout) {
+            if (failed) continue;
+            const total = layoutLength(layout);
+            for (const [a, z] of p.spanFor(total)) creditSaved(layout, a, z);
+            continue;
+          }
+          const rel = mapPath(p.file, p.cwd);
+          if (rel === null) continue;
+          const e = entry(rel);
+          if (failed) {
+            e.errored = true;
+            continue;
+          }
+          e.okReads += 1;
+          e.spans.push(...p.spanFor(safeCount(rel)));
         }
       }
     }
