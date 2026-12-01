@@ -12,8 +12,9 @@ versioned GitHub Release — and make the rail's version chip open the same What
 - PRs into `main` run release-kit's gate: `ci / checks`, `ci / pr-title` (Conventional Commits title, `## What's new` required on feat/fix/perf),
   `ci / skills`.
 - A nightly rollup release (04:17 UTC, like BM) plus on-demand `workflow_dispatch`, tagging `vX.Y.Z` and publishing a GitHub Release.
-- The rail chip shows the version from the newest tag (not `package.json`), carries BM's unseen-release dot, and clicking it opens ui-kit's
-  `ReleasesDrawer`.
+- The rail chip shows the version from git tags, not `package.json`: ui-kit's `chipLabel` — `vX.Y.Z` when HEAD is on the nearest reachable tag,
+  `vX.Y.Z+N` when HEAD is N commits past it (the usual state on `main` between nightly rollups). It carries BM's unseen-release dot, and clicking it
+  opens ui-kit's `ReleasesDrawer`.
 
 ## Non-goals
 
@@ -42,21 +43,25 @@ versioned GitHub Release — and make the rail's version chip open the same What
   `pull-requests: read`, `concurrency: release` not cancelled, `mode: rollup`, `kit-ref: v1`).
 - **PR template** — `.github/pull_request_template.md` modelled on BM's, with `## What's new` directly above `## Why this shape`, adapted to this repo's
   folders and test commands.
-- **Repo settings** — squash-only merge applied by hand with `gh` (not `apply-repo-settings.sh`, which also creates the ruleset). Asked before running.
-- **Baseline tag** — annotated `v0.1.0` on the `main` merge commit that carries the release workflow, pushed after merge, then one dispatch to create its
-  Release. Asked before pushing.
+- **Repo settings** — the `settings` array of release-kit's `scripts/apply-repo-settings.sh` applied by hand with one `gh api -X PATCH repos/futin/audit-manager`
+  (`allow_squash_merge=true`, `allow_merge_commit=false`, `allow_rebase_merge=false`, `delete_branch_on_merge=true`, `allow_auto_merge=true`,
+  `squash_merge_commit_title=PR_TITLE`, `squash_merge_commit_message=PR_BODY`), without the script's ruleset call. Asked before running.
+- **Baseline tag** — after merge, on the `main` commit (the squash of this PR) that carries the release workflow, exactly as release-kit's README and BM's `v0.1.0`:
+  `git tag -a v0.1.0 <sha> -m "Baseline — versioning starts here" --cleanup=verbatim`, then `git push origin v0.1.0`, then one `workflow_dispatch` to
+  create its Release. The tag subject is the release title the drawer shows. Asked before pushing.
 - **Server** — `release-kit` dependency pinned to the tag BM uses (`v1.4.0`); a `ReleasesModule` with `GET /api/releases` built on
-  `createReleasesReader`, rooted at this server's own checkout (`AM_RELEASES_ROOT` test seam, else `findRepoRoot` from the server's own files). Compose
+  `createReleasesReader`, rooted at this server's own checkout (`AM_RELEASES_ROOT` test seam, else release-kit's `findRepoRoot(__dirname)` — not the private `findRepoRoot` in `server/src/skill/skill.ts`, which keys on `pnpm-workspace.yaml` and throws). Compose
   already bind-mounts the checkout (with `.git`) at `/app`.
 - **Client** — `useWhatsNew({ storageKey })` in the shell; the chip's label and dot come from it; click → `show()`; drawer rendered by the shell, not inside
   the rail (BM's reason: a transformed ancestor breaks `position: fixed`). Escape is left to ui-kit's drawer: this app has no dialog stack to conflict with.
-- **Shared types** — `ReleasesResponse` from ui-kit, not redeclared.
+- **Shared types** — `ReleasesResponse` from release-kit on the server and ui-kit on the client, not redeclared.
+- **`ci / skills`** — no `skills-command` is passed, so it reports green without running; the skill suite runs inside `ci / checks` via `pnpm test`.
 
 ## Left to the builder
 
 - Storage key name (e.g. `am.releases.lastSeen`).
 - Whether `/api/meta` keeps `version` (the chip stops using it); drop it if nothing else reads it.
 - `narrow` for the drawer: ui-kit's `useMediaQuery` at BM's 700 px breakpoint, since this app has no narrow hook.
-- Rail foot when no tag exists yet (before the baseline): no chip, the status dot and registry count unchanged.
-- Docs: a short `docs/workflows/ci.md` (gate, releases, re-running, baseline, why no ruleset) and a `00-mock-audit.md` row noting the drawer is ui-kit's.
-- CI-only setup the suites need (e.g. a git identity for the skill tests' fixture repos) — find out on the first PR run.
+- Rail foot with no chip data — no tag yet, a failed `/api/releases` read, or a checkout without `.git`: no chip, the status dot and registry count unchanged.
+- Docs: a short `docs/workflows/ci.md` (gate, releases, re-running, baseline, why no ruleset) and `00-mock-audit.md` rows for every spec-over-mock difference: the drawer is ui-kit's, and the rail chip's label comes from tags (`+N`), carries the unseen dot and is absent with no chip data. Update the `Dockerfile` comment that says the API never shells out to git.
+- CI-only setup the suites need — find out on the first PR run (fixture commits already pass their own git identity).
