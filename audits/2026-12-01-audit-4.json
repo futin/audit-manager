@@ -1,0 +1,1852 @@
+{
+  "schema": 1,
+  "runId": "20261201T181922-c09911f",
+  "repo": "/Users/andrejajevtic/Documents/custom-projects/audit-manager/.claude/worktrees/chore-audit-2026-12-01-rerun",
+  "scope": ".",
+  "commit": "c09911ff39566d4f123106ae944e4ba541d4648b",
+  "date": "2026-12-01",
+  "tier": "deep",
+  "serial": false,
+  "mode": {
+    "architecture": {
+      "mode": "delta"
+    },
+    "fe-be": {
+      "mode": "delta"
+    },
+    "runtime": {
+      "mode": "delta"
+    },
+    "tests": {
+      "mode": "delta"
+    },
+    "docs": {
+      "mode": "delta"
+    },
+    "bugs": {
+      "mode": "delta"
+    },
+    "security": {
+      "mode": "delta"
+    }
+  },
+  "dims": {
+    "run": [
+      "architecture",
+      "fe-be",
+      "runtime",
+      "tests",
+      "docs",
+      "bugs",
+      "security"
+    ],
+    "skipped": [
+      {
+        "dim": "db",
+        "reason": "signal was fixture-only (skills/audit/test/fixture/server/db/schema.sql; pg dep from the fixture's package.json)"
+      }
+    ]
+  },
+  "priorReport": "/Users/andrejajevtic/Documents/custom-projects/audit-manager/.claude/worktrees/chore-audit-2026-12-01-rerun/audits/2026-12-01-audit-2.md",
+  "reportPath": "/Users/andrejajevtic/Documents/custom-projects/audit-manager/.claude/worktrees/chore-audit-2026-12-01-rerun/audits/2026-12-01-audit-4.md",
+  "overall": {
+    "grade": "D",
+    "bump": false,
+    "score": 54,
+    "heldBy": "tests"
+  },
+  "census": {
+    "files": 262,
+    "loc": {
+      "total": 33957,
+      "source": 9098,
+      "docs": 5892
+    },
+    "topLanguages": [
+      [
+        "mjs",
+        10447
+      ],
+      [
+        "md",
+        8364
+      ],
+      [
+        "ts",
+        4331
+      ],
+      [
+        "tsx",
+        3863
+      ],
+      [
+        "json",
+        3435
+      ]
+    ],
+    "deadCode": {
+      "applicable": true,
+      "tools": {
+        "knip": "ran",
+        "jscpd": "ran"
+      }
+    },
+    "stamps": []
+  },
+  "notCovered": [
+    "db — signal was fixture-only (skills/audit/test/fixture/server/db/schema.sql; pg dep from the fixture's package.json)",
+    "deep delta: files covered at their current version and not re-read this run — architecture 7, fe-be 17, runtime 19, tests 10, docs 0, bugs 11, security 18 (Coverage table has the numbers)",
+    "no auditor hit its 15-line cap",
+    "0 prior findings carried not re-checked",
+    "monorepo marker (pnpm, no packages listed): audited as the whole repo, as the prior reports were"
+  ],
+  "unparsed": [],
+  "dimensions": {
+    "architecture": {
+      "grade": "B",
+      "score": 75,
+      "C": 0,
+      "I": 0,
+      "M": 3,
+      "buckets": {
+        "inScope": 89,
+        "changed": 72,
+        "dependents": 9,
+        "sample": 1,
+        "skipped": 7,
+        "dispatched": 82,
+        "read": 25,
+        "listed": 7,
+        "changedNotRead": 52,
+        "neverCovered": 48,
+        "oldestCoverage": "2026-12-01",
+        "readShare": 0.382,
+        "sampleOldest": "2026-12-01"
+      }
+    },
+    "fe-be": {
+      "grade": "B",
+      "score": 82,
+      "C": 0,
+      "I": 0,
+      "M": 2,
+      "buckets": {
+        "inScope": 67,
+        "changed": 30,
+        "dependents": 19,
+        "sample": 1,
+        "skipped": 17,
+        "dispatched": 50,
+        "read": 49,
+        "listed": 1,
+        "changedNotRead": 0,
+        "neverCovered": 0,
+        "oldestCoverage": "2026-12-01",
+        "readShare": 0.985,
+        "sampleOldest": "2026-12-01"
+      }
+    },
+    "runtime": {
+      "grade": "B",
+      "score": 82,
+      "C": 0,
+      "I": 0,
+      "M": 2,
+      "buckets": {
+        "inScope": 92,
+        "changed": 52,
+        "dependents": 18,
+        "sample": 3,
+        "skipped": 19,
+        "dispatched": 73,
+        "read": 22,
+        "listed": 45,
+        "changedNotRead": 11,
+        "neverCovered": 9,
+        "oldestCoverage": "2026-12-01",
+        "readShare": 0.326,
+        "sampleOldest": "2026-12-01"
+      }
+    },
+    "tests": {
+      "grade": "E",
+      "score": 39,
+      "C": 0,
+      "I": 2,
+      "M": 9,
+      "summary": "2 Important: census zeroTestDirs misses the root test/ tree; plugin-sync install-failure and prune paths untested",
+      "buckets": {
+        "inScope": 149,
+        "changed": 121,
+        "dependents": 16,
+        "sample": 2,
+        "skipped": 10,
+        "dispatched": 139,
+        "read": 75,
+        "listed": 11,
+        "changedNotRead": 55,
+        "neverCovered": 39,
+        "oldestCoverage": "2026-12-01",
+        "readShare": 0.664,
+        "sampleOldest": "2026-12-01"
+      }
+    },
+    "docs": {
+      "grade": "D",
+      "score": 54,
+      "C": 0,
+      "I": 0,
+      "M": 5,
+      "summary": "5 DESIGN.md/README drifts still open",
+      "buckets": {
+        "inScope": 37,
+        "changed": 33,
+        "dependents": 3,
+        "sample": 1,
+        "skipped": 0,
+        "dispatched": 37,
+        "read": 6,
+        "listed": 2,
+        "changedNotRead": 29,
+        "neverCovered": 26,
+        "oldestCoverage": "2026-12-01",
+        "readShare": 0.243,
+        "sampleOldest": "2026-12-01"
+      }
+    },
+    "bugs": {
+      "grade": "B",
+      "score": 82,
+      "C": 0,
+      "I": 0,
+      "M": 2,
+      "buckets": {
+        "inScope": 89,
+        "changed": 59,
+        "dependents": 18,
+        "sample": 1,
+        "skipped": 11,
+        "dispatched": 78,
+        "read": 75,
+        "listed": 0,
+        "changedNotRead": 6,
+        "neverCovered": 2,
+        "oldestCoverage": "2026-12-01",
+        "readShare": 0.978,
+        "sampleOldest": "2026-12-01"
+      }
+    },
+    "security": {
+      "grade": "B",
+      "score": 82,
+      "C": 0,
+      "I": 0,
+      "M": 2,
+      "buckets": {
+        "inScope": 90,
+        "changed": 50,
+        "dependents": 19,
+        "sample": 3,
+        "skipped": 18,
+        "dispatched": 72,
+        "read": 19,
+        "listed": 45,
+        "changedNotRead": 11,
+        "neverCovered": 10,
+        "oldestCoverage": "2026-12-01",
+        "readShare": 0.256,
+        "sampleOldest": "2026-12-01"
+      }
+    }
+  },
+  "findings": [
+    {
+      "id": "F-20261201T181922-c09911f-1",
+      "severity": "Important",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "bin/plugin-sync.js",
+      "line": 218,
+      "claim": "No test covers the install-failure branch, which leaves the machine with no plugin installed, or the successful reinstall-then-prune path, so a regression in either still passes",
+      "evidence": "test/bin/plugin-sync.test.ts never makes stubClaude's onInstall exit non-zero; its only real-run tests (lines 231, 246) stop at the post-install failure checks, so lines 218-221 (the \"install failed after the uninstall — … is NOT installed right now\" message) and 237-239 (pruneOldVersions(after.installPath, after.version) plus the restart hint) never run",
+      "failureScenario": "A change breaks the install-failure message or the reinstall-then-prune step of plugin:sync; every test still passes, and the next sync either leaves the machine with no plugin installed without saying so, or stops pruning old cache versions.",
+      "verification": "bin/plugin-sync.js:211-221 (catch around `plugin install`, \"NOT installed right now\" + rethrow) and :234-239 (success log, pruneOldVersions(after.installPath, after.version), restart hint) are reached by no test. In test/bin/plugin-sync.test.ts, stubClaude's onInstall is only ever '' (exit 0) or `rm -f` (exit 0). Neither main-path real-run test gets past the checks after the install: the test at line 231 exits at the payload-hash mismatch, and the one at 246 exits at the missing install record. pruneOldVersions is unit-tested directly (lines 261-321), but nothing tests the call to it from main. The only other reference, skills/audit/test/cli.test.mjs:21, just lists the file name.",
+      "status": "new",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "bin/plugin-sync.js",
+          "v": "a91d82009160ab5d6073a193f28af3d10170960d"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T181922-c09911f-2",
+      "severity": "Important",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/census.mjs",
+      "line": 704,
+      "claim": "`tests.zeroTestDirs` reports a top-level directory as having zero tests when its tests live in a mirrored root `test/<dir>/` tree, the documented layout here. So this repo's own census lists bin, client, server and shared as zero-test, and the auditor scope gets inflated and misdirected.",
+      "evidence": "Lines 704-709 only count test files under `${dir}/`. This run's census gives zeroTestDirs=[bin, client, docs, server, shared], yet test/client has 17 suites, test/server 13 and test/bin 2. Line 1519 then adds every source file in those dirs to the tests scope, and the quick tier crosses churnTop with this list. The only test, census.test.mjs:442-449, uses a co-located fixture and has no case with a mirrored root test/ tree.",
+      "failureScenario": "Audit a repo whose tests live in a root test/<dir>/ tree (this repo): census reports bin, client and server as zero-test dirs, so the tests auditor's scope pulls in every source file there and the quick tier aims its sampling at dirs that are in fact tested.",
+      "verification": "I couldn't refute it. census.mjs:703-709 looks for tests only under `${dir}/`, so the root `test/` tree never counts toward bin, client or server. The repo has 17 test files under test/client, 13 under test/server and 2 under test/bin, with no co-located tests. CLAUDE.md:13 and README.md:27 both document `test/` as where the Jest suites live. Line 1519 then pulls every source file in those dirs into the tests scope, and dimensions.md:430 crosses churnTop with this list. One part is overstated: shared has no tests under test/shared or anywhere inside shared/, so listing it as zero-test looks correct.",
+      "status": "new",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "skills/audit/census.mjs",
+          "v": "58346899dafd5297b5442009c4e15313525e4eea"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-1",
+      "severity": "Important",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "bin/plugin-sync.js",
+      "line": 99,
+      "claim": "publishBlocker (refuses to install from a dirty, unpushed or behind tree) is never run by any test, though lines 96-98 say it was split out of main \"so the suite can drive it\"",
+      "evidence": "Unchanged since last report. test/bin/plugin-sync.test.ts:24-49 builds only a clean, pushed staleFixture, and no test imports publishBlocker or builds a dirty, ahead or behind repo.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "bin/plugin-sync.js",
+          "v": "a91d82009160ab5d6073a193f28af3d10170960d"
+        },
+        {
+          "path": "test/bin/plugin-sync.test.ts",
+          "v": "538e83362364afe5e7d20c74b158591f11e6fcab"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-2",
+      "severity": "Important",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "bin/plugin-sync.js",
+      "line": 128,
+      "claim": "`pruneOldVersions` does a recursive `rmSync` of sibling plugin cache folders, and no test covers it or its `.in_use` keep rule",
+      "evidence": "Unchanged. plugin-sync.test.ts still has only 3 tests (`--published-paths`, a dry run, and the symlink case). None reaches the install/prune tail at :235. · Also (tests · shard 2/2): pruneOldVersions (recursive force rmSync of sibling cache dirs, guarded by .in_use) and publishBlocker (:99, commented as \"split out from main so the suite can drive it\") are never exercised — the dry-run fixture is clean and pushed and returns before install; no test calls either function or reaches the dirty/ahead/behind or prune paths",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "bin/plugin-sync.js",
+          "v": "a91d82009160ab5d6073a193f28af3d10170960d"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-3",
+      "severity": "Important",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/census.mjs",
+      "line": 628,
+      "claim": "`tests.runners` names a runner nothing in the suite uses and leaves out the one that runs the skill suite",
+      "evidence": "Unchanged. The config-basename match picks up the fixture's vitest.config.ts, so the census reports [\"jest\",\"vitest\"]. `RUNNER_DEP_NAMES` (:179) has no node:test entry, so package.json `test:skill` (`node --test`) is never detected. census.test.mjs:303-306 only checks `includes(\"vitest\")`. (was skills/audit/census.mjs:629)",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "skills/audit/census.mjs",
+          "v": "58346899dafd5297b5442009c4e15313525e4eea"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-4",
+      "severity": "Important",
+      "dimensions": [
+        "security"
+      ],
+      "file": "server/src/app.setup.ts",
+      "line": 14,
+      "claim": "The unauthenticated API port (4323) accepts any Host header, so a DNS-rebinding page can read every audit record and change state.",
+      "evidence": "Unchanged since last report. configureApp only sets the `api` prefix and the JSON body parser. Nothing in server/src checks the Host header, while vite.config.ts:18 guards 5179 with `allowedHosts: ['.ts.net']`. A page rebound to 127.0.0.1:4323 can read GET /api/rows and /api/rows/:id/runs/:runId/report, and can call DELETE /api/registry/:id (registry.controller.ts:17) and PUT /api/settings (settings.controller.ts:15).",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "server/src/app.setup.ts",
+          "v": "06d4e41e00d7d74b3c84c761de26c557ed05e91e"
+        },
+        {
+          "path": "vite.config.ts"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-7",
+      "severity": "Minor",
+      "dimensions": [
+        "architecture"
+      ],
+      "file": "server/src/skill/skill.ts",
+      "line": 58,
+      "claim": "The board loads the audit pipeline's run-assembly module at boot only to get validateRun. That low-level contract check imports upward into the transcript and ledger code.",
+      "evidence": "DIMENSIONS now comes from the leaf module dimensions.mjs, and grade.mjs no longer imports census.mjs. But skill.ts:58 still loads runjson.mjs, and runjson.mjs:12-17 still imports checkpoint.mjs (the transcript finder), reads.mjs (child_process), record.mjs (which pulls in ledger.mjs) and grade.mjs. main.ts:21-24 still exits 1 when loading fails. (was server/src/skill/skill.ts:60)",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "still-open",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "server/src/skill/skill.ts",
+          "v": "c1bf7e23a0a7aecc8b80a43a86f4c7e0e6060462"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T181922-c09911f-3",
+      "severity": "Minor",
+      "dimensions": [
+        "architecture"
+      ],
+      "file": "skills/audit/merge-ledger.mjs",
+      "line": 17,
+      "claim": "The audit file-name grammar `<date>[-N]-audit[-N].(md",
+      "evidence": "json)` is written by hand as four separate regexes, one per reader, and it has already drifted once. | The same pattern is at merge-ledger.mjs:17 REPORT_RE, server/src/records/reader.ts:9 RECORD_RE, legacy-chain.mjs:23 NAME_RE and import-legacy.mjs:20 REPORT_RE. reader.ts and legacy-chain.mjs accepted the canonical `-audit-N` spelling from 2026-11-30 (commits 3ca1109 and b31ca28). merge-ledger kept `/^audits\\/(\\d{4}-\\d{2}-\\d{2})(?:-(\\d+))?-audit\\.(md|json)$/` and wrote `<date>-N-audit` names until commit 2d2bb69 (#40). In that window a two-machine add/add conflict on `<date>-audit-2.json` did not match and was left unresolved. The copies still disagree: merge-ledger.mjs:105 rejects a name with a number in both positions, but reader.ts:9 accepts it as a run record.",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "skills/audit/merge-ledger.mjs",
+          "v": "19704b158226b794b3b0485b9cd53362a6517163"
+        },
+        {
+          "path": "server/src/records/reader.ts",
+          "v": "bd74058d2608f946c8cb71794773e3a660f0ddb6"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T181922-c09911f-4",
+      "severity": "Minor",
+      "dimensions": [
+        "architecture"
+      ],
+      "file": "skills/audit/reconcile.mjs",
+      "line": 17,
+      "claim": "Which finding statuses count as \"open\" is decided separately in four skill scripts. Only one of them is checked against runjson's STATUSES, so a new status would be routed, graded and rendered inconsistently.",
+      "evidence": "reconcile.mjs:17 OPEN, legacy-chain.mjs:15 OPEN, render-report.mjs:16 STILL_OPEN and grade.mjs:55 GRADED each list statuses as literals. Only legacy-chain.mjs:15 checks its list against runjson.mjs:20 STATUSES (through `known`). The board side handles this already: shared/derive.ts:5 uses a `Record<FindingStatus, boolean>`, so an unclassified status fails to compile. Failure case: add a status to STATUSES. reconcile.mjs:40 does not route a prior finding with that status, so runjson's \"every routed prior lands somewhere\" check never sees it, and the finding silently disappears from the next run. render-report.mjs:138 also leaves it out of every report section.",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "skills/audit/reconcile.mjs",
+          "v": "c302e972a906d391cf2babb1d08cbe793846f8e3"
+        },
+        {
+          "path": "shared/derive.ts",
+          "v": "b49f3fa3193f0b78eac819d72e43ce1389a7fdd4"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-5",
+      "severity": "Minor",
+      "dimensions": [
+        "architecture",
+        "fe-be"
+      ],
+      "file": "client/src/views/Overview/OverviewView.tsx",
+      "line": 16,
+      "claim": "The grade band edges are hard-coded in two client legends, while grade.mjs owns them and the server already loads grade.mjs. A band change regrades every record but leaves both legends wrong.",
+      "evidence": "Unchanged since the last report. grade.mjs:19 BANDS is still the authority. OverviewView.tsx:16 BANDS and GradeMatrix.tsx:19 still hold the edges as literal strings. /api/meta (meta.controller.ts:17) still sends no bands. · Also (fe-be): The score-band thresholds (a server-side grading rule) are hard-coded as text in two client legends instead of being served by the API. — grade.mjs:19 exports `BANDS` (A 90 · B 75 · C 60 · D 45 · E 30), and the server already loads grade.mjs through the skill bridge (server/src/skill/skill.ts:60-65). Yet Meta (shared/types.ts) carries no bands, and the client repeats them as literals here and at GradeMatrix.tsx:19. The client tests pin those literals (test/client/overview.test.tsx:136, test/client/trends-view.test.tsx:126), so after a change to BANDS the tests still pass while both legends show the old cut-offs.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "client/src/views/Overview/OverviewView.tsx",
+          "v": "04a7cecf6ae952a42def6dd739d5f8b9b414be6c"
+        },
+        {
+          "path": "server/src/skill/skill.ts",
+          "v": "c1bf7e23a0a7aecc8b80a43a86f4c7e0e6060462"
+        },
+        {
+          "path": "shared/types.ts",
+          "v": "d3a37390d91a61a8367a94ced2a3f57942445262"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-6",
+      "severity": "Minor",
+      "dimensions": [
+        "architecture"
+      ],
+      "file": "skills/audit/checkpoint.mjs",
+      "line": 63,
+      "claim": "The CLI entry guard is copy-pasted into 13 scripts instead of living in one shared zero-dependency helper. A guard fix has already been missed in one copy.",
+      "evidence": "Unchanged. checkpoint.mjs:63-64 still records the missed census.mjs guard. The resolvedArgv1/isMain block is still repeated at census.mjs:1580, grade.mjs:95, import-legacy.mjs:276, merge-ledger.mjs:134, reconcile.mjs:92, record.mjs:178, register.mjs:131, render-report.mjs:157, runjson.mjs:191, scope.mjs:369, seed-ledger.mjs:180, bin/plugin-sync.js:242 and bin/tailnet.js:260. jscpd reports these same blocks as its top clone pairs.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "skills/audit/checkpoint.mjs",
+          "v": "e972a6566524acb3d2289544a42b4ba395cea640"
+        },
+        {
+          "path": "bin/plugin-sync.js",
+          "v": "a91d82009160ab5d6073a193f28af3d10170960d"
+        },
+        {
+          "path": "bin/tailnet.js",
+          "v": "3f5d5bb38479fffecb558290c42a1024cabcc057"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-8",
+      "severity": "Minor",
+      "dimensions": [
+        "architecture"
+      ],
+      "file": "server/src/settings/settings.service.ts",
+      "line": 9,
+      "claim": "The allowed BoardSettings values have no shared runtime source; there are five copies across the API boundary. A new value added to the type and the client compiles but the server rejects it.",
+      "evidence": "Unchanged. settings.service.ts:9-13 ALLOWED, BoardPane.tsx:6-11 STALE_DAYS/SORTS, OverviewView.tsx:9-13 SORTS, route.ts:11 PRESETS and range.ts:6-11 RANGE_PRESETS are still separate. shared/types.ts:78-82 is still type-only.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "server/src/settings/settings.service.ts",
+          "v": "62232cb1278adc28941f20fa45ed8988d2d81a42"
+        },
+        {
+          "path": "shared/types.ts",
+          "v": "d3a37390d91a61a8367a94ced2a3f57942445262"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-9",
+      "severity": "Minor",
+      "dimensions": [
+        "architecture"
+      ],
+      "file": "server/src/skill/skill.ts",
+      "line": 29,
+      "claim": "The hand-written RegisterModule type has drifted from register.mjs. Nothing checks it, because the module is cast through unknown.",
+      "evidence": "Unchanged. skill.ts:29 still types upsertEntry's `now` as Date or string, but register.mjs:51 calls now.toISOString(). skill.ts:64 still casts with `as unknown as RegisterModule`. (was server/src/skill/skill.ts:31)",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "server/src/skill/skill.ts",
+          "v": "c1bf7e23a0a7aecc8b80a43a86f4c7e0e6060462"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-11",
+      "severity": "Minor",
+      "dimensions": [
+        "fe-be",
+        "architecture",
+        "tests"
+      ],
+      "file": "server/src/rows/trends.ts",
+      "line": 6,
+      "claim": "The set of \"open\" statuses is declared a second time instead of being taken from the shared derive module, so the aging list and the open counts follow two separate definitions.",
+      "evidence": "Unchanged since last report. trends.ts:6 `const OPEN = new Set([...])` copies shared/derive.ts:4, which is still not exported. The aging list filters on the local copy (trends.ts:53), while openCounts uses derive's copy. · Also (architecture): The set of \"open\" finding statuses is copied into 4 files instead of being exported from shared/derive.ts. On the Trends page, the aging list and the open counts use two different copies. — trends.ts:1 already imports openCounts from shared/derive.ts. Yet trends.ts:6 re-declares the OPEN status set and filters the aging list with it (trends.ts:52). The column's `open` counts come from derive.ts:4's private copy instead. The same set is also at reconcile.mjs:17 and legacy-chain.mjs:15. The client derives it implicitly as the fall-through in findings.ts:11-12 tabOf, where any status that is not new, resolved or refuted counts as open. Only legacy-chain.mjs checks its copy against runjson.mjs:20 STATUSES (via `known`). If a status is added to STATUSES and shared/types.ts:7, the client's Open tab includes it, while derive.ts and trends.ts silently leave it out of the KPI counts and the aging list. · Also (tests · shard 2/2): 'carried-not-run' in the aging OPEN set is untested; removing it would leave all tests green — test/server/trends.test.ts:82-94 aging-order test covers new, still-open, carried-unchanged, resolved and refuted only",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "server/src/rows/trends.ts",
+          "v": "d20c8c0d2ac6f9d4a5d1e399c4b2f81bb1f4bd05"
+        },
+        {
+          "path": "shared/derive.ts",
+          "v": "b49f3fa3193f0b78eac819d72e43ce1389a7fdd4"
+        },
+        {
+          "path": "shared/types.ts",
+          "v": "d3a37390d91a61a8367a94ced2a3f57942445262"
+        },
+        {
+          "path": "test/server/trends.test.ts",
+          "v": "c5bfa07c84370b84f26cb418ebb9a922a997c69d"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T181922-c09911f-5",
+      "severity": "Minor",
+      "dimensions": [
+        "fe-be"
+      ],
+      "file": "client/src/views/Run/Facts.tsx",
+      "line": 73,
+      "claim": "The \"Markdown report\" chip is shown for every run, even when the server has no .md for it. RunDetail has no field that says whether a report exists, so on those runs the click opens a new tab showing raw JSON.",
+      "evidence": "Facts.tsx:73 renders the link unconditionally. When the .md is missing or is a symlink, rows.service.ts:99-109 answers with a 404 `{ message, code: 'report-missing' }`. No client code uses ERROR_CODES.reportMissing (shared/errors.ts:3). reader.ts:89-94 already works out which .json records have an .md beside them, but RunDetail (shared/types.ts:129) does not pass that on. Scenario: open the Markdown report for a record whose .md was deleted or never written. The new tab shows `{\"message\":\"This run's markdown report is missing.\",\"code\":\"report-missing\"}`.",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "client/src/views/Run/Facts.tsx",
+          "v": "eb7e7ffabcc00e15609516031dda8dec74d6dd9f"
+        },
+        {
+          "path": "shared/errors.ts",
+          "v": "cde01bafc648dfaf7554a51fec11e0a9272f1698"
+        },
+        {
+          "path": "shared/types.ts",
+          "v": "d3a37390d91a61a8367a94ced2a3f57942445262"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T181922-c09911f-6",
+      "severity": "Minor",
+      "dimensions": [
+        "fe-be"
+      ],
+      "file": "client/src/views/Run/Facts.tsx",
+      "line": 12,
+      "claim": "The client trusts Run fields that the server's only check (validateRun) never looks at. If a record's census.loc has a source but no numeric total, opening its Run page throws, and with no error boundary React clears the whole board, rail included.",
+      "evidence": "validateRun (skills/audit/runjson.mjs:26-55) checks no census field, yet shared/types.ts:68 types `loc.total` as a required number. When `loc.source` is a number, Facts.tsx:12 calls `num(loc.total)`, so a missing total throws a TypeError from `undefined.toLocaleString`. A grep finds no ErrorBoundary or componentDidCatch anywhere in client/src. Scenario: a hand-edited record with `census: { loc: { source: 1200 } }` passes reader.ts:61-63, then `#/r/<row>/run/<id>` renders a blank page.",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "client/src/views/Run/Facts.tsx",
+          "v": "eb7e7ffabcc00e15609516031dda8dec74d6dd9f"
+        },
+        {
+          "path": "skills/audit/runjson.mjs",
+          "v": "7013eae73580e05e61de9ef207f8fb0dca81786d"
+        },
+        {
+          "path": "shared/types.ts",
+          "v": "d3a37390d91a61a8367a94ced2a3f57942445262"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-10",
+      "severity": "Minor",
+      "dimensions": [
+        "fe-be"
+      ],
+      "file": "client/src/views/Run/RunView.tsx",
+      "line": 110,
+      "claim": "The \"Latest run\" recovery link depends on the exact wording of a server error message, not on a shared code or constant.",
+      "evidence": "Unchanged since last report. The client still checks `e.message === 'No such run.'`, the literal thrown at server/src/rows/rows.service.ts:71. A 404 also carries 'No such repo.' (rows.service.ts:64), so the status alone cannot tell the two apart. Only test/server/rows.e2e.test.ts:115 and the client mock at test/client/run-view.test.tsx:46 pin the string.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "client/src/views/Run/RunView.tsx",
+          "v": "ab4bacd8db8ce85cf8e60d72b2ba52296c4545ff"
+        },
+        {
+          "path": "server/src/rows/rows.service.ts",
+          "v": "231358ff5d2240a6f223484a9d3846a737d5d120"
+        },
+        {
+          "path": "test/server/rows.e2e.test.ts",
+          "v": "cd42cd3b63fa6e0f052b449a2ac740f674ae1493"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-12",
+      "severity": "Minor",
+      "dimensions": [
+        "fe-be"
+      ],
+      "file": "vite.config.ts",
+      "line": 10,
+      "claim": "The board says it is read-only over registered repos' audits/, but its web port (also reachable over the tailnet) serves arbitrary files from the audit-manager checkout.",
+      "evidence": "Unchanged since last report (no commit since the scaffold, 82d09d9). It still sets `root: 'client'` with no `server.fs` setting, so Vite's default fs.allow covers the whole repo (/app in the compose client). `/@fs/app/...` serves .claude/, backlog/ and server source on 5179 and through `pnpm run tailnet`.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "vite.config.ts"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T130436-f4529f2-1",
+      "severity": "Minor",
+      "dimensions": [
+        "fe-be"
+      ],
+      "file": "client/src/App.tsx",
+      "line": 38,
+      "claim": "The client fetches /api/meta and /api/rows once per page load and never again (only Retry and a Settings Remove reload them). Every view keeps working from that copy, although the spec promises \"no stale copy\" with the server re-reading on each request.",
+      "evidence": "Nothing re-fetches on hashchange, focus or visibilitychange. RunView picks its default run from the cached `row.latest.runId` (RunView.tsx:70) and answers \"No such repo.\" from the cache (RunView.tsx:89). Scenario: with the board open, switch branches in an audited repo so its latest audits/*.json disappears. The Run view gets a 404 'No such run.', and its \"Latest run\" link (RunView.tsx:113) goes to `#/r/<row>`, which resolves to the same cached runId, so it loops on the same error until a full reload. Likewise, a repo registered or re-audited after load stays invisible or shows the old latest run.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "client/src/App.tsx",
+          "v": "6225de50691be88c549862d62dcb744a62c0a433"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T130436-f4529f2-2",
+      "severity": "Minor",
+      "dimensions": [
+        "fe-be"
+      ],
+      "file": "server/src/records/regrade.ts",
+      "line": 38,
+      "claim": "When regrade meets a ran dimension with no card or bad counts, it builds an object without C/I/M and casts it to the shared DimensionResult type, whose C/I/M are required numbers. The client trusts that type and prints the missing fields.",
+      "evidence": "validateRun (skills/audit/runjson.mjs:27-55) never checks that each `dims.run` entry has a `dimensions` card with integer counts, so such a record passes. regrade.ts:36-38 then stores `{ ...rest, grade: null, score: null } as DimensionResult`. ReportCards.tsx:21 renders `${result.C} · ${result.I} · ${result.M}`, so that card reads \"undefined · undefined · undefined\" (or \"null · null · null\").",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "server/src/records/regrade.ts",
+          "v": "ce9d3b794463430b0a061ee294e9b758349ce496"
+        },
+        {
+          "path": "skills/audit/runjson.mjs",
+          "v": "7013eae73580e05e61de9ef207f8fb0dca81786d"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T130436-f4529f2-3",
+      "severity": "Minor",
+      "dimensions": [
+        "fe-be"
+      ],
+      "file": "client/src/lib/route.ts",
+      "line": 29,
+      "claim": "The client accepts a custom Trends range that the server then rejects, so a hand-edited or shared link shows only an unexplained \"Bad range.\".",
+      "evidence": "route.ts:29 checks `from`/`to` against `/^\\d{4}-\\d{2}-\\d{2}$/` only. The server's parseRange (server/src/rows/rows.service.ts:133) also rejects impossible days (validDay, line 13) and from > to. `#/r/<row>/trends?from=2026-12-01&to=2026-11-01` or `?from=2026-02-30&to=2026-03-01` passes the client's check and fetches. TrendsView.tsx:117 then shows the raw 400 message \"Bad range.\" with an empty picker.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "client/src/lib/route.ts",
+          "v": "e5d5b8b31273b44c0f00ea4ce302354ffa6b79dc"
+        },
+        {
+          "path": "server/src/rows/rows.service.ts",
+          "v": "231358ff5d2240a6f223484a9d3846a737d5d120"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T181922-c09911f-7",
+      "severity": "Minor",
+      "dimensions": [
+        "runtime"
+      ],
+      "file": "server/src/records/reader.ts",
+      "line": 39,
+      "claim": "The LRU memo stops working once the registered repos hold more than `MEMO_MAX` (1000) run.json files in total. GET /api/rows reads every record once per call, in the same order, so each entry is evicted before it is read again and the hit rate falls to zero. From then on every board refresh reparses, validates and regrades every run.json synchronously on the single-threaded request loop.",
+      "evidence": "reader.ts:29 sets `MEMO_MAX = 1000`. reader.ts:39 evicts the least recently used entry. rows.service.ts:26 runs `readRow` over every registry entry on each GET /api/rows. App.tsx:68 refetches /api/rows on every `hashchange`, which includes selecting a finding (route.ts:56 `/f/<finding>`). At the brief's ~50–85 KB per run.json, 1001 records means roughly 50–85 MB of `JSON.parse` plus `validateRun` per click, which blocks every other request for seconds. The total run count is unknown, so this is rated Minor with that threshold.",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "server/src/records/reader.ts",
+          "v": "bd74058d2608f946c8cb71794773e3a660f0ddb6"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T181922-c09911f-8",
+      "severity": "Minor",
+      "dimensions": [
+        "runtime"
+      ],
+      "file": "client/src/lib/api.ts",
+      "line": 28,
+      "claim": "Board API calls have no timeout or abort signal. If the API accepts the connection but stalls, for example on a slow synchronous /api/rows, the request never settles. The board keeps its stale data with no ApiDown banner, and superseded refreshes are never cancelled.",
+      "evidence": "api.ts:28 calls `fetch(path, { method, ... })` with no `signal`, and there is no `AbortController` anywhere under client/src. App.tsx:36-48 only stops stale answers from being written (`mine !== ticket.current`); it never cancels the request. RunView.tsx:76-86 and TrendsView.tsx:82-92 only set `live = false` on cleanup. `ApiDownError` is raised only when `fetch` rejects or the server returns a 5xx with an empty or non-JSON body (api.ts:32-48), so a hung request shows nothing.",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "client/src/lib/api.ts",
+          "v": "c60d35eb1877d83caeda184aedc33beb3bb33adf"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-13",
+      "severity": "Minor",
+      "dimensions": [
+        "runtime"
+      ],
+      "file": "server/src/records/reader.ts",
+      "line": 22,
+      "claim": "The module-level `memo` Map that holds parsed run records has no cap and never evicts. It grows for the whole life of the API process: one parsed RunRecord is kept for every version of every run.json the board reads, including rewritten versions and repos that were later unregistered or deleted.",
+      "evidence": "Unchanged since last report. The key at reader.ts:78 is `path\\0mtimeMs\\0size`, reader.ts:82 only ever calls `memo.set`, and there is no `memo.delete` or size check anywhere. GET /api/rows reads every run of every registered repo, so each new or rewritten record adds an entry for good. The end state is memory growth in a long-running container, not a crash at today's scale.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "server/src/records/reader.ts",
+          "v": "bd74058d2608f946c8cb71794773e3a660f0ddb6"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-14",
+      "severity": "Minor",
+      "dimensions": [
+        "runtime"
+      ],
+      "file": "skills/audit/census.mjs",
+      "line": 719,
+      "claim": "The census docs pass runs one synchronous `git log -1 -- <path>` for every doc file and every distinct link target, with no timeout. On an audited repo with long history and many docs, the census stalls for a long time and logs nothing.",
+      "evidence": "Unchanged since last report. `lastCommitMs` (census.mjs:713-730) calls `execFileSync` with no `timeout` option. It is called once per doc at census.mjs:751 and once per resolved link at census.mjs:770, for every `isDocFile` match (census.mjs:789). The only cache is per path. The dead-code tools in the same file do get `timeout: toolTimeoutMs()` (census.mjs:1155).",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "skills/audit/census.mjs",
+          "v": "58346899dafd5297b5442009c4e15313525e4eea"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T181922-c09911f-9",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "test/client/date-picker.test.tsx",
+      "line": 87,
+      "claim": "The test fires ArrowUp but never checks what it did, so broken ArrowUp handling still passes",
+      "evidence": "line 87 fires keyDown ArrowUp on nov(17), then line 88 fires ArrowLeft straight on nov(10) and asserts nov(9); nothing checks that ArrowUp moved focus to 10 Nov",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "test/client/date-picker.test.tsx",
+          "v": "657fcc27ea01a2144df91f23133026fba55dd3d4"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T181922-c09911f-10",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "test/bin/tailnet-script.test.ts",
+      "line": 47,
+      "claim": "Port validation is tested only at the top end; no test rejects port 0",
+      "evidence": "bin/tailnet.js:94 rejects `port < 1`; the tests cover 70000 rejected and 1/65535 accepted, so loosening the check to `port < 0` would still pass",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "test/bin/tailnet-script.test.ts",
+          "v": "dc1d0621a026d2730ee4e4f1fa3fdb89c23e076e"
+        },
+        {
+          "path": "bin/tailnet.js",
+          "v": "3f5d5bb38479fffecb558290c42a1024cabcc057"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T181922-c09911f-11",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "test/server/registry.e2e.test.ts",
+      "line": 116,
+      "claim": "The failed-save test says the registry is kept but only checks that the file exists, so a write that truncates or corrupts the file before failing would pass",
+      "evidence": "`expect(existsSync(regFile())).toBe(true)` with no content comparison, unlike test/server/host-guard.e2e.test.ts:46, which compares the content against a snapshot",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "test/server/registry.e2e.test.ts",
+          "v": "b0165dff4205ace29a22646ab0663474b3bfcd54"
+        },
+        {
+          "path": "test/server/host-guard.e2e.test.ts",
+          "v": "25d5904bf4c60acbe93d4bd791bcbecf93eeb235"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T181922-c09911f-12",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/Run/RunView.tsx",
+      "line": 105,
+      "claim": "The \"The board API is not reachable.\" branch of the Run view is never rendered by a test, although its suite is the repo's highest-churn file (10 commits).",
+      "evidence": "In test/client/run-view.test.tsx, mockApi (:44-51) always returns a response and never rejects. The only error cases are the 404s in \"RunView states\" (:525-545), and nothing in the file matches reject, ApiDown or \"not reachable\".",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "client/src/views/Run/RunView.tsx",
+          "v": "ab4bacd8db8ce85cf8e60d72b2ba52296c4545ff"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T181922-c09911f-13",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/Trends/AgingList.tsx",
+      "line": 27,
+      "claim": "Mirror-case gap: the plain click that sets the hash is tested, but the modified click that should keep the browser's open-in-new-tab is not, so removing the guard would still pass.",
+      "evidence": "trends-view.test.tsx:285-294 only does fireEvent.click (button 0, no modifiers). No metaKey, ctrlKey, shiftKey, altKey or button:1 appears anywhere in test/client.",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "client/src/views/Trends/AgingList.tsx",
+          "v": "0ad4c9135b203a9824d8399210b7fcbdbf303414"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T181922-c09911f-14",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/Run/FindingDetail.tsx",
+      "line": 54,
+      "claim": "The Cited files list (path and the ` @ <v>` version suffix) is never asserted. The non-Minor Verification fallback '—' (:47) is untested too; only the Minor text is checked.",
+      "evidence": "grep finds no \"cited\" or \"Cited files\" in test/client/run-view.test.tsx. The empty-verification test (:337-344) uses only severity 'Minor'.",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "client/src/views/Run/FindingDetail.tsx",
+          "v": "f43db3e65cd4c07d7d7866df9d01b87a28a3dd03"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T181922-c09911f-15",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/scope.mjs",
+      "line": 340,
+      "claim": "An unknown `--dims` value, which exits 2 with \"unknown dimension(s)\", is never tested, so a typo such as `--dims test` could silently audit the wrong set if the guard regressed.",
+      "evidence": "The scope.test.mjs CLI cases (:295, :364, :373) pass only valid dims or an unknown flag. No test matches \"unknown dimension\".",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "skills/audit/scope.mjs",
+          "v": "dabd8d6caf0de90a5b18cc0862bb78588375ac7a"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T181922-c09911f-16",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/merge-ledger.mjs",
+      "line": 85,
+      "claim": "The CLI refusal when one side of a conflicted coverage.json is not valid JSON (exit 1, \"resolve it by hand\") is never exercised.",
+      "evidence": "The merge-ledger.test.mjs CLI tests cover a clean merge, report renames and the schema mismatch (:108). None writes an unparsable ours or theirs stage, and grep finds no \"not valid JSON\" in skills/audit/test.",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "skills/audit/merge-ledger.mjs",
+          "v": "19704b158226b794b3b0485b9cd53362a6517163"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T181922-c09911f-17",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/record.mjs",
+      "line": 107,
+      "claim": "No test covers `coverageStats` for the quick tier (dispatched null, readShare over every captured version) or for ledger:false dimensions (all-null stats). Those values go into run.json Coverage.",
+      "evidence": "No test imports coverageStats. The only coverage-stats.json assertions (record.test.mjs:198, :233) use the deep-tier cliFixture. The no-ledger CLI test (:242-255) checks coverage.json but never reads coverage-stats.json.",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "skills/audit/record.mjs",
+          "v": "ecd24ad253dd8d22502cd3a2ad53e78ca2480427"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-15",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "bin/plugin-sync.js",
+      "line": 151,
+      "claim": "A comment claims a drift check that does not exist",
+      "evidence": "Unchanged. Lines 150-153 say the test checks every ${CLAUDE_PLUGIN_ROOT}/… reference in skills/. plugin-sync.test.ts:52-57 only compares the literal 3-item list. · Also (tests · shard 2/2): the comment promises a test that checks every ${CLAUDE_PLUGIN_ROOT} reference in skills/ against the published paths, but no such test exists, so the promised drift guard is missing — test/bin/plugin-sync.test.ts:52-57 only compares the list against hard-coded ['.claude-plugin','skills','docs']; no CLAUDE_PLUGIN_ROOT appears anywhere in test/",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "bin/plugin-sync.js",
+          "v": "a91d82009160ab5d6073a193f28af3d10170960d"
+        },
+        {
+          "path": "test/bin/plugin-sync.test.ts",
+          "v": "538e83362364afe5e7d20c74b158591f11e6fcab"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-16",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/static.ts",
+      "line": 15,
+      "claim": "`clientDistModules` is untested, including the `exclude: ['/api/{*path}']` SPA-fallback guard at :24",
+      "evidence": "Unchanged. grep finds no `clientDistModules` anywhere in test/. · Also (tests · shard 2/2): clientDistModules is documented as taking distDir \"so the decision is testable\", but it has no test, including the exclude '/api/{*path}' guard that keeps the SPA fallback from answering /api/* with index.html — no test references clientDistModules; client/dist is absent, so e2e boots never register ServeStaticModule",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "server/src/static.ts",
+          "v": "3c66dd057c01882150dad025f22d586de5e0a006"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-17",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "bin/tailnet.js",
+      "line": 203,
+      "claim": "The `down` and `status` subcommands and the unknown-command exit 2 (:231) are never run by a test",
+      "evidence": "Unchanged. Every case in test/bin/tailnet-script.test.ts passes `['up', '--dry-run']`, and no test references `offArgs` (:107).",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "bin/tailnet.js",
+          "v": "3f5d5bb38479fffecb558290c42a1024cabcc057"
+        },
+        {
+          "path": "test/bin/tailnet-script.test.ts",
+          "v": "dc1d0621a026d2730ee4e4f1fa3fdb89c23e076e"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-18",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/Trends/TrendsView.tsx",
+      "line": 111,
+      "claim": "The trends fetch-error branch is untested",
+      "evidence": "Unchanged. The fetchMock in test/client/trends-view.test.tsx:49 always answers `/api/rows/:id/trends` with 200, and route.ts:29 still accepts impossible dates such as 2026-02-30 that the server rejects with 400. · Also (tests · shard 2/2): the Trends error state (API down or API error message, :111-121) has no test — test/client/trends-view.test.tsx:48-52 mockApi always answers trends with 200",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "client/src/views/Trends/TrendsView.tsx",
+          "v": "1c84c5be93f6bd0e7143d55808d88a6518c6fd2f"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-20",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/grade.mjs",
+      "line": 90,
+      "claim": "The CLI fallback that derives dimensions from findings when scope.json is missing, and the usage exit 2 when --state is absent (:83), are untested",
+      "evidence": "Unchanged. stateWith (grade.test.mjs:82-86) always writes scope.json, and runCli (:91) always passes --state.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "skills/audit/grade.mjs",
+          "v": "e11165e903629f4f34a7458a44aa9151085e965d"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-21",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/census.mjs",
+      "line": 135,
+      "claim": "`isTestFile` counts every file under a `test/` segment as a test, which inflates `tests.testFileCount`",
+      "evidence": "Unchanged. TEST_DIR_SEGMENTS (:106) matches any test/ ancestor, so fixture source, helpers.mjs, test/fixtures.ts and test/listen-loopback.ts count as tests (testFileCount 77). (was skills/audit/census.mjs:139)",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "skills/audit/census.mjs",
+          "v": "58346899dafd5297b5442009c4e15313525e4eea"
+        },
+        {
+          "path": "test/fixtures.ts",
+          "v": "bc660ce962a6bfc47f5f5569c6ebd0fb9bd92790"
+        },
+        {
+          "path": "test/listen-loopback.ts",
+          "v": "73748563c1acc467a41fae4b490d3a9d9e79d0f0"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-22",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/App.tsx",
+      "line": 44,
+      "claim": "The non-ApiDown load-failure branch of this high-churn file (7 commits) is never rendered in a test",
+      "evidence": "Unchanged. In test/client/app-shell.test.tsx the only 500 response is for /api/releases (:47), and the only rejected fetch is the ApiDown case (:87), so the `api-error` alert at :68-71 is never rendered. · Also (tests · shard 2/2): the non-ApiDown load-failure branch (the role=\"alert\" api-error message) is never exercised — no test serves a JSON error from /api/meta or /api/rows; grep for \"api-error\" or \"Could not load\" in test/ finds nothing",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "client/src/App.tsx",
+          "v": "6225de50691be88c549862d62dcb744a62c0a433"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-23",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/rows/rows.service.ts",
+      "line": 13,
+      "claim": "Mirror-case gap in `validDay` and `parseRange`",
+      "evidence": "Unchanged. The bad-range list in test/server/rows.e2e.test.ts:189 has no impossible calendar date and no accepted from===to range, so dropping the round-trip clause of `validDay`, or changing `from > to` (now :133) to `>=`, still passes. · Also (tests · shard 2/2): trends range validation is only tested with inputs the regex rejects; a regex-valid but impossible day such as from=2026-13-01 makes `new Date(...).toISOString()` throw RangeError, so the route answers 500 instead of 400 'Bad range.' and no test catches it — test/server/rows.e2e.test.ts:189 bad-query list has no out-of-range month/day; node confirms toISOString throws on 2026-13-01 and 2026-11-99",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "server/src/rows/rows.service.ts",
+          "v": "231358ff5d2240a6f223484a9d3846a737d5d120"
+        },
+        {
+          "path": "test/server/rows.e2e.test.ts",
+          "v": "cd42cd3b63fa6e0f052b449a2ac740f674ae1493"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-24",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/Settings/ReposPane.tsx",
+      "line": 17,
+      "claim": "The registry load-error path (alert at :48-50) is untested",
+      "evidence": "Unchanged. The mock in test/client/settings-view.test.tsx:28 always answers `/api/registry` with 200.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "client/src/views/Settings/ReposPane.tsx",
+          "v": "b9ff2d6902c96dc95fd4488845d3400a3fe3db52"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-19",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "test/client/run-view.test.tsx",
+      "line": 398,
+      "claim": "the test is titled as checking the short commit, but its assertion makes the commit optional, so it passes when the commit is missing from the header",
+      "evidence": "unchanged since last report: trailing `( · [0-9a-f]{7})?` group is optional",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "test/client/run-view.test.tsx",
+          "v": "c2da2fb64fe855bbecdf27d23015310d30ed5ac3"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T130436-f4529f2-4",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/registry/registry.service.ts",
+      "line": 57,
+      "claim": "The server-side save failure of DELETE /api/registry/:id (InternalServerErrorException \"Could not save registry.json — …\") is never exercised",
+      "evidence": "test/server/registry.e2e.test.ts covers 404, 409 on an unreadable registry, and successful deletes, but it has no unwritable-home case. The only 500 test in test/server is settings.e2e.test.ts:60-63. The client test at settings-view.test.tsx:146 mocks the 500 message text instead of getting it from the server, so a change to the server's error shape or status would pass both suites.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "server/src/registry/registry.service.ts",
+          "v": "3d995ed3b9aafc99f8f1b0854fce14bede2ff156"
+        },
+        {
+          "path": "test/server/registry.e2e.test.ts",
+          "v": "b0165dff4205ace29a22646ab0663474b3bfcd54"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T130436-f4529f2-5",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/App.tsx",
+      "line": 31,
+      "claim": "the shell's use of saved board settings (overviewSort here, staleDays :73, trendsRange :82) is never verified because every App-level test serves settings equal to the hard-coded fallbacks, so dropping `board.settings?.…` would still pass",
+      "evidence": "test/client/app-shell.test.tsx:9 and test/client/overview.test.tsx:10 both serve {staleDays:14, overviewSort:'worst', trendsRange:'last5'}, which equal the `?? 14`, `?? 'worst'`, `?? 'last5'` fallbacks",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "client/src/App.tsx",
+          "v": "6225de50691be88c549862d62dcb744a62c0a433"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T130436-f4529f2-6",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/Trends/GradeMatrix.tsx",
+      "line": 10,
+      "claim": "the overall row's score cell (:10, :48) is never rendered in any test, although this file has high churn (6 commits)",
+      "evidence": "test/client/trends-view.test.tsx:27 col() sets overallScore: null for every column",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "client/src/views/Trends/GradeMatrix.tsx",
+          "v": "88ca68efbe6bc0026a753381f732184ff41960cb"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T130436-f4529f2-7",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/seed-ledger.mjs",
+      "line": 151,
+      "claim": "the union of read spans across a dimension's shards before the 50% rule (:151-160) is untested, so merging bugs in multi-shard dimensions would pass",
+      "evidence": "skills/audit/test/seed-ledger.test.mjs AGENTS give each dimension exactly one shard agent",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "skills/audit/seed-ledger.mjs",
+          "v": "e7255a8649b8fda4f2f55ec5cb193ed69ad857eb"
+        },
+        {
+          "path": "skills/audit/test/seed-ledger.test.mjs",
+          "v": "8ebd0dd2bdd6e50af248d13ba871c1ad0117e6f8"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-25",
+      "severity": "Minor",
+      "dimensions": [
+        "docs"
+      ],
+      "file": "README.md",
+      "line": 3,
+      "claim": "The README's list of what the audit covers leaves out the `runtime` dimension, which the skill runs",
+      "evidence": "Unchanged: README.md:3 and SKILL.md:4 still list seven areas, while dimensions.mjs:5 `DIMENSIONS` has eight, including \"runtime\" (was census.mjs:1408).",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "still-open",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "README.md",
+          "v": "a7b540b103ffdb98568446b89c67d04dd3de43c8"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-26",
+      "severity": "Minor",
+      "dimensions": [
+        "docs"
+      ],
+      "file": "docs/DESIGN.md",
+      "line": 33,
+      "claim": "The Layout section still describes the pre-plugin install location and only one script",
+      "evidence": "Unchanged: DESIGN.md:4 still says \"pre-implementation\", and :33 places the skill at `~/.claude/skills/audit/` with only census.mjs. skills/audit/ now holds about 19 scripts. (was docs/DESIGN.md:31)",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "still-open",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "docs/DESIGN.md",
+          "v": "fd5af45293c4f8d9c9daf3595ef439bc863438ad"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-27",
+      "severity": "Minor",
+      "dimensions": [
+        "docs"
+      ],
+      "file": "docs/DESIGN.md",
+      "line": 86,
+      "claim": "DESIGN.md gives the wrong fail-open shape for a census section that throws",
+      "evidence": "Unchanged: DESIGN.md:86-87 says the section is replaced by `{\"error\": \"<msg>\"}`, but census.mjs:1615 writes `errors[name]` under a top-level `errors` object. (was docs/DESIGN.md:84)",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "still-open",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "docs/DESIGN.md",
+          "v": "fd5af45293c4f8d9c9daf3595ef439bc863438ad"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-28",
+      "severity": "Minor",
+      "dimensions": [
+        "docs"
+      ],
+      "file": "docs/DESIGN.md",
+      "line": 166,
+      "claim": "DESIGN.md still describes grading as a severity-weighted letter formula",
+      "evidence": "Unchanged: DESIGN.md:166-167 describes the letter grade from weighted counts. grade.mjs:2-4 implements the 0–100 score, lettered by band, with the lowest+15 overall cap. (was docs/DESIGN.md:164)",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "still-open",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "docs/DESIGN.md",
+          "v": "fd5af45293c4f8d9c9daf3595ef439bc863438ad"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-29",
+      "severity": "Minor",
+      "dimensions": [
+        "docs"
+      ],
+      "file": "docs/DESIGN.md",
+      "line": 213,
+      "claim": "The re-run section says the prior is read from the newest markdown report's findings tables",
+      "evidence": "Unchanged: DESIGN.md:213-216 says this. SKILL.md:438 makes the sibling run.json the prior, and SKILL.md:455-457 routes every prior through reconcile.mjs. (was docs/DESIGN.md:211)",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "still-open",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "docs/DESIGN.md",
+          "v": "fd5af45293c4f8d9c9daf3595ef439bc863438ad"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-30",
+      "severity": "Minor",
+      "dimensions": [
+        "docs"
+      ],
+      "file": "docs/DESIGN.md",
+      "line": 90,
+      "claim": "DESIGN.md cites a dead-code census spec as an in-repo path, but the file is not in this repo",
+      "evidence": "Unchanged: DESIGN.md:90 and census.mjs:1105 cite docs/superpowers/specs/2026-11-27-audit-dead-code-census-design.md. docs/superpowers/specs/ holds only the four 2026-11-30/12-01 specs.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "docs/DESIGN.md",
+          "v": "fd5af45293c4f8d9c9daf3595ef439bc863438ad"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-31",
+      "severity": "Minor",
+      "dimensions": [
+        "docs"
+      ],
+      "file": "skills/audit/ledger.mjs",
+      "line": 2,
+      "claim": "The coverage ledger points to a spec outside this repo for its shape and validity rule",
+      "evidence": "Unchanged: ledger.mjs:2 and DESIGN.md:6-7 still point to the claude-global incremental-design spec. No in-repo doc defines the fields of coverage.json.",
+      "failureScenario": "",
+      "verification": "skills/audit/ledger.mjs:1-2 now says the ledger's shape and validity rule are defined in the in-repo docs/coverage-json.md, and that file exists. It documents the top-level, run and entry fields, and its \"valid\" rule at line 44 names `isValid`. docs/DESIGN.md:6-8 does still point to ~/claude-global for the older design specs, but it names docs/coverage-json.md as the in-repo contract for the ledger.",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "skills/audit/ledger.mjs",
+          "v": "1bc5c6e28bdc68339af1913745a242dd13a9e050"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-32",
+      "severity": "Minor",
+      "dimensions": [
+        "docs"
+      ],
+      "file": "skills/audit/census.mjs",
+      "line": 12,
+      "claim": "census.mjs names PLAN.md as its binding output-schema contract, but that schema is out of date",
+      "evidence": "Unchanged: census.mjs:12, :199 and :1390 cite PLAN.md's schema. PLAN.md:27-41 still lacks `deadCode`, `loc`, `scope` and `db.dataFiles`.",
+      "failureScenario": "",
+      "verification": "census.mjs never mentions PLAN.md (grep finds no matches). Line 12 names SKILL.md §1's census table as the output contract, \"with `loc` and `scope`\", and lines 199 and 1390 are about the test-runner regex and findWorkspaceRoot, not a schema. So whether docs/PLAN.md is out of date has no bearing on this file's contract.",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "skills/audit/census.mjs",
+          "v": "58346899dafd5297b5442009c4e15313525e4eea"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-33",
+      "severity": "Minor",
+      "dimensions": [
+        "docs"
+      ],
+      "file": "docs/run-json.md",
+      "line": 4,
+      "claim": "run-json.md says the board reads only run.json and the registry, but it also reads the markdown reports",
+      "evidence": "Unchanged: run-json.md:4 says \"reads only this file\". rows.service.ts:101-110 serves the sibling .md, and reader.ts:74 counts `mdOnly`.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "docs/run-json.md",
+          "v": "cf6477d08b2f75222069f1e41d6e8a9e268c8f05"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-34",
+      "severity": "Minor",
+      "dimensions": [
+        "docs"
+      ],
+      "file": "docs/run-json.md",
+      "line": 46,
+      "claim": "The `dimensions` field is validated by `validateRun` but not marked *checked*",
+      "evidence": "Unchanged: run-json.md:46 and :51 are unmarked. runjson.mjs:34 rejects a record with a missing `dimensions`, and :37 rejects a bad score.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "docs/run-json.md",
+          "v": "cf6477d08b2f75222069f1e41d6e8a9e268c8f05"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T130436-f4529f2-8",
+      "severity": "Minor",
+      "dimensions": [
+        "docs"
+      ],
+      "file": "skills/audit/SKILL.md",
+      "line": 705,
+      "claim": "The docs disagree on where the same-day re-run suffix goes, and merge-ledger only handles the form the skill does not write",
+      "evidence": "SKILL.md:705-709 and DESIGN.md:50 say to insert `-2` before `.md` (`2026-11-30-audit-2.md`). README.md:20-21, run-json.md:3 and SKILL.md:435/835 document `<date>[-N]-audit.md`. merge-ledger.mjs:15 `REPORT_RE` matches only `<date>-N-audit`, and :103 `continue`s on anything else. So the remedy SKILL.md:835 gives for a two-machine collision silently skips a colliding `<date>-audit-2.md` pair and leaves the merge conflicted.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "skills/audit/SKILL.md"
+        },
+        {
+          "path": "README.md",
+          "v": "a7b540b103ffdb98568446b89c67d04dd3de43c8"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T181922-c09911f-18",
+      "severity": "Minor",
+      "dimensions": [
+        "bugs"
+      ],
+      "file": "skills/audit/record.mjs",
+      "line": 30,
+      "claim": "In a quick-tier run dimUniverse returns every captured file of every requested dimension (Object.keys(scope.versions)), not that dimension's own scope, so each dimension's inScope, neverCovered and readShare are computed over the union",
+      "evidence": "coverageStats (record.mjs:104-113) and runjson.mjs:120 (inScope: dimUniverse(scope, dim).size) both use it; a quick run of all 8 dims gives docs the same inScope as bugs (the union of all scopes, captured at scope.mjs:203-204), so docs' readShare is diluted by every source file and the board card (ReportCards.tsx:39 \"read X% of N\") and the report's Coverage table show wrong per-dimension numbers",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "skills/audit/record.mjs",
+          "v": "ecd24ad253dd8d22502cd3a2ad53e78ca2480427"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T181922-c09911f-19",
+      "severity": "Minor",
+      "dimensions": [
+        "bugs"
+      ],
+      "file": "skills/audit/census.mjs",
+      "line": 370,
+      "claim": "listFilesGit uses `git ls-files -z` (index entries), so a file deleted from the working tree but not yet staged stays in the census file list and in every dimension's scope",
+      "evidence": "Delete src/old.ts without `git rm` and run /audit: buildInventory still counts it in fileCount (its failed stat is swallowed), contentVersions (ledger.mjs:13-19) skips it, isValid fails at scope.mjs:270, and it lands in `changed`, so an auditor is dispatched to read a file that does not exist",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "skills/audit/census.mjs",
+          "v": "58346899dafd5297b5442009c4e15313525e4eea"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-35",
+      "severity": "Minor",
+      "dimensions": [
+        "bugs"
+      ],
+      "file": "client/src/views/Run/Findings.tsx",
+      "line": 62,
+      "claim": "Selecting a finding row calls setSelected(key), which changes component state only and never the URL, even though the run and finding id live in the hash route",
+      "evidence": "Unchanged: open #/r/x/run/y/f/F1 and click F2, and the URL stays on F1, so a reload or a shared link reopens F1. Findings is keyed by runId|findingId (RunView.tsx:136), so only a URL change resets it.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "client/src/views/Run/Findings.tsx",
+          "v": "2c98084b224dddaccdf22eff6986ee4d39f18b0e"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-36",
+      "severity": "Minor",
+      "dimensions": [
+        "bugs"
+      ],
+      "file": "skills/audit/reads.mjs",
+      "line": 532,
+      "claim": "coveredFraction clamps only the end of each span to lineCount, so a span that starts past the end of the file adds a negative count and cancels real coverage",
+      "evidence": "Unchanged: covered += Math.min(b, lineCount) - Math.max(a, 1) + 1 has no floor. With lineCount=100 and spans [1,100],[150,200], covered is 100 + (100-150+1) = 51, giving 0.51 instead of 1 (was skills/audit/reads.mjs:356)",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "skills/audit/reads.mjs",
+          "v": "55029bc23f77b1faffa126f022cfd11b1e9668d2"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T130436-f4529f2-9",
+      "severity": "Minor",
+      "dimensions": [
+        "bugs"
+      ],
+      "file": "skills/audit/census.mjs",
+      "line": 1045,
+      "claim": "computeChurnTop counts every path in the --name-only output of the last 500 commits, with no --follow and no filter against ctx.files, so renamed or deleted files rank in churnTop and the quick tier is told to read files that do not exist",
+      "evidence": "This run's churnTop has SKILL.md (14), census.mjs (8), test/census.test.mjs (7) and DESIGN.md (6) in the top 20, but none exists at those paths (they now live under skills/audit/ and docs/). The quick tier reads the union of churnTop and entryPoints, so it reads phantom paths and misses the live high-churn files.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "skills/audit/census.mjs",
+          "v": "58346899dafd5297b5442009c4e15313525e4eea"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T130436-f4529f2-10",
+      "severity": "Minor",
+      "dimensions": [
+        "bugs"
+      ],
+      "file": "skills/audit/merge-ledger.mjs",
+      "line": 15,
+      "claim": "REPORT_RE matches only <date>-N-audit.md/.json, but the skill writes same-day reports as <date>-audit-2.md (SKILL.md:705-709), so the documented conflict-resolution step silently skips those collisions",
+      "evidence": "Two machines each run /audit twice on 2026-11-30 and both add audits/2026-11-30-audit-2.md. The regex fails, line 103 continues, the script prints nothing for that file and exits 0, and the merge stays conflicted.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "skills/audit/merge-ledger.mjs",
+          "v": "19704b158226b794b3b0485b9cd53362a6517163"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T130436-f4529f2-11",
+      "severity": "Minor",
+      "dimensions": [
+        "bugs"
+      ],
+      "file": "skills/audit/record.mjs",
+      "line": 158,
+      "claim": "record.mjs picks git hashing by scope.commit !== null, while scope.mjs hashes with git whenever the folder is a git work tree, so in a repo with no commits every captured version mismatches and no coverage is recorded",
+      "evidence": "After git init with no commits, scope.mjs:188-205 has inGit=true and head=null, so it stores git blob shas. record.mjs recomputes with {git:false} (raw sha1), so line 55 skips every file. The ledger gets no entries and every later run stays full until the first commit.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "skills/audit/record.mjs",
+          "v": "ecd24ad253dd8d22502cd3a2ad53e78ca2480427"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T130436-f4529f2-12",
+      "severity": "Minor",
+      "dimensions": [
+        "security"
+      ],
+      "file": "skills/audit/scope.mjs",
+      "line": 195,
+      "claim": "The audit runs index-refreshing git commands inside the audited repo using that repo's own git config. An untrusted checkout that ships its .git directory can therefore run any command through `core.fsmonitor`.",
+      "evidence": "Unchanged since last report. scope.mjs:195-196 runs `git status --porcelain` and scope.mjs:157 runs `git diff --name-status ... <commit>`, both through git() (scope.mjs:30-31) with cwd set to repoRoot. No `-c core.fsmonitor=false` and no GIT_CONFIG_NOSYSTEM/GLOBAL isolation is set anywhere in skills/ or bin/. (was skills/audit/scope.mjs:193)",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "still-open",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "skills/audit/scope.mjs",
+          "v": "dabd8d6caf0de90a5b18cc0862bb78588375ac7a"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T181922-c09911f-20",
+      "severity": "Minor",
+      "dimensions": [
+        "security"
+      ],
+      "file": "skills/audit/census.mjs",
+      "line": 1312,
+      "claim": "The \"read-only\" census still runs the audited repo's own code. Knip, now found on PATH, is run with the repo as its root and loads that repo's knip and plugin config files, which are TypeScript or JavaScript files it imports and executes.",
+      "evidence": "runKnip (census.mjs:1309-1313) calls runDeadCodeTool with cwd set to workspace.root and passes no `--config` or plugin restriction. runDeadCodeTool then calls execFileSync(bin, args, { cwd }) at census.mjs:1224. findTool (census.mjs:1417) now skips the repo's node_modules (#17), which closes the planted-binary path. It does not close this one. Scenario: you audit an untrusted checkout that contains a package.json and a `knip.ts` or `vite.config.ts` with top-level side effects. With knip installed, `/audit` executes that file during the census.",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "skills/audit/census.mjs",
+          "v": "58346899dafd5297b5442009c4e15313525e4eea"
+        }
+      ]
+    },
+    {
+      "id": "F-20261201T121802-0740b62-37",
+      "severity": "Minor",
+      "dimensions": [
+        "security"
+      ],
+      "file": "skills/audit/census.mjs",
+      "line": 1349,
+      "claim": "The \"read-only\" census runs a binary taken from the audited repo, so auditing an untrusted checkout runs that repo's code.",
+      "evidence": "Unchanged since last report. findTool (census.mjs:1345) returns `<repo>/node_modules/.bin/knip` or `jscpd` from the censused dir, walking up to the workspace root, whenever the file is executable. runDeadCodeTool (census.mjs:1146) then runs it, first in toolVersion (census.mjs:1125) and again at census.mjs:1152, with execFileSync and cwd set to the repo.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-01",
+      "cited": [
+        {
+          "path": "skills/audit/census.mjs",
+          "v": "58346899dafd5297b5442009c4e15313525e4eea"
+        }
+      ]
+    }
+  ],
+  "cost": {
+    "agents": 12,
+    "auditors": {
+      "inputTotal": 17275259,
+      "input": 410,
+      "cacheRead": 16207171,
+      "cacheCreation": 1067678,
+      "output": 94766,
+      "messages": 205
+    },
+    "skeptics": {
+      "inputTotal": 317118,
+      "input": 30,
+      "cacheRead": 247359,
+      "cacheCreation": 69729,
+      "output": 4093,
+      "messages": 15
+    }
+  }
+}
