@@ -43,13 +43,6 @@ export function modeNote(m: Mode): string {
   return m.fullDims.map((d) => (d.reason ? `${d.dim} ran full — ${d.reason}` : `${d.dim} ran full`)).join('; ');
 }
 
-export const GRADE_ORDER: readonly string[] = ['F', 'D', 'C', 'B', 'A'];
-
-/** Index in `GRADE_ORDER`; -1 for null, undefined or an unknown letter. */
-export function gradeIndex(g: string | null | undefined): number {
-  return g ? GRADE_ORDER.indexOf(g) : -1;
-}
-
 const utc = (day: string) => Date.parse(`${day}T00:00:00Z`);
 
 /** Whole days from `a` to `b`, both `YYYY-MM-DD`, as UTC midnights so a DST change never shifts the count. */

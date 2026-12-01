@@ -1,18 +1,14 @@
-import { gradeIndex } from '../../../shared/derive';
 import type { RowSummary } from '../../../shared/types';
 
 export type OverviewSort = 'worst' | 'newest' | 'name';
 
 const byName = (a: RowSummary, b: RowSummary) => a.name.localeCompare(b.name);
 
-/** Worst grade first (F … A, then no grade); ties by open Critical, open Important, name. */
+/** Lowest overall score first, rows without a score last; ties by open Critical, open Important, name. */
 function worst(a: RowSummary, b: RowSummary): number {
-  const ga = gradeIndex(a.latest?.overall.grade);
-  const gb = gradeIndex(b.latest?.overall.grade);
-  // gradeIndex is -1 for no grade, which sorts after A rather than before F.
-  const ra = ga < 0 ? Infinity : ga;
-  const rb = gb < 0 ? Infinity : gb;
-  if (ra !== rb) return ra < rb ? -1 : 1;
+  const sa = a.latest?.overall.score ?? Infinity;
+  const sb = b.latest?.overall.score ?? Infinity;
+  if (sa !== sb) return sa < sb ? -1 : 1;
   return (b.latest?.open.C ?? 0) - (a.latest?.open.C ?? 0) || (b.latest?.open.I ?? 0) - (a.latest?.open.I ?? 0) || byName(a, b);
 }
 
@@ -28,16 +24,15 @@ export function sortRows(rows: RowSummary[], sort: OverviewSort): RowSummary[] {
 
 export type VsPrior = { text: string; dir: 'up' | 'down' | 'eq' | 'first' };
 
-/** The latest grade against the prior run's: `↑ D → C`, `↓ B → C`, `= B`, or `first record`. A null grade shows `–` and ranks below F. */
+/** The latest score against the prior run's: `↑ D 52 → C 65`, `↓ B 76 → C 65`, `= B 82`, or `first record`. A side with no score shows `–` and ranks below any score. */
 export function vsPrior(row: RowSummary): VsPrior {
   if (!row.hasPrior || !row.latest) return { text: 'first record', dir: 'first' };
-  const now = row.latest.overall.grade;
-  const prior = row.priorGrade;
-  const show = (g: string | null) => g ?? '–';
-  const delta = gradeIndex(now) - gradeIndex(prior);
-  if (delta > 0) return { text: `↑ ${show(prior)} → ${show(now)}`, dir: 'up' };
-  if (delta < 0) return { text: `↓ ${show(prior)} → ${show(now)}`, dir: 'down' };
-  return { text: `= ${show(now)}`, dir: 'eq' };
+  const { grade, score } = row.latest.overall;
+  const show = (g: string | null, s: number | null) => (s === null ? '–' : `${g ?? ''} ${s}`.trim());
+  const delta = (score ?? -1) - (row.priorScore ?? -1);
+  if (delta > 0) return { text: `↑ ${show(row.priorGrade, row.priorScore)} → ${show(grade, score)}`, dir: 'up' };
+  if (delta < 0) return { text: `↓ ${show(row.priorGrade, row.priorScore)} → ${show(grade, score)}`, dir: 'down' };
+  return { text: `= ${show(grade, score)}`, dir: 'eq' };
 }
 
 /** What a board row says in place of a run: `folder not found — <path>`, or the registered text for a row with no run record. */

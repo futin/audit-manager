@@ -10,7 +10,7 @@ const meta: Meta = { version: '0.1.0', projectsRoot: '/p', registryCount: 4, dim
 const settings: BoardSettings = { staleDays: 14, overviewSort: 'worst', trendsRange: 'last5' };
 const TODAY = '2026-11-30';
 
-function ok(id: string, name: string, o: { grade?: string; open?: [number, number, number]; runDay?: string; runId?: string; tier?: string; label?: 'incremental' | 'full' | null; grades?: Record<string, string | null>; scope?: string; unreadable?: RowSummary['unreadable']; hasPrior?: boolean; priorGrade?: string | null } = {}): RowSummary {
+function ok(id: string, name: string, o: { grade?: string; open?: [number, number, number]; runDay?: string; runId?: string; tier?: string; label?: 'incremental' | 'full' | null; grades?: Record<string, string | null>; scope?: string; unreadable?: RowSummary['unreadable']; hasPrior?: boolean; priorGrade?: string | null; score?: number | null; priorScore?: number | null } = {}): RowSummary {
   const [C, I, M] = o.open ?? [0, 0, 0];
   return {
     id,
@@ -22,13 +22,13 @@ function ok(id: string, name: string, o: { grade?: string; open?: [number, numbe
       runId: o.runId ?? '20261129T100000Z',
       runDay: o.runDay ?? '2026-11-29',
       mode: { tier: o.tier ?? 'deep', label: o.label === undefined ? 'incremental' : o.label, fullDims: [] },
-      overall: { grade: o.grade ?? 'B', score: null, heldBy: null, regraded: null },
+      overall: { grade: o.grade ?? 'B', score: o.score ?? null, heldBy: null, regraded: null },
       grades: o.grades ?? Object.fromEntries(DIMS.map((d) => [d, 'B'])),
       open: { C, I, M }
     },
     hasPrior: o.hasPrior ?? true,
     priorGrade: o.priorGrade === undefined ? 'C' : o.priorGrade,
-    priorScore: null,
+    priorScore: o.priorScore ?? null,
     runCount: 2,
     mdOnly: 0,
     unreadable: o.unreadable ?? []
@@ -39,7 +39,7 @@ function bare(id: string, name: string, state: 'no-run-record' | 'folder-not-fou
 }
 
 const fixture: RowSummary[] = [
-  ok('a', 'alpha', { grade: 'C', open: [1, 2, 3], tier: 'deep', label: 'incremental', grades: { ...Object.fromEntries(DIMS.map((d) => [d, 'C'])), docs: null } }),
+  ok('a', 'alpha', { grade: 'C', score: 62, priorScore: 62, open: [1, 2, 3], tier: 'deep', label: 'incremental', grades: { ...Object.fromEntries(DIMS.map((d) => [d, 'C'])), docs: null } }),
   ok('b', 'beta', { grade: 'A', open: [0, 0, 1], priorGrade: 'A' }),
   ok('c', 'brick › apps/web', { grade: 'D', open: [1, 1, 0], runDay: '2026-11-10', tier: 'quick', label: null, scope: 'apps/web', hasPrior: false, priorGrade: null }),
   bare('d', 'noted', 'no-run-record', { mdOnly: 2 })
@@ -101,8 +101,39 @@ describe('OverviewView', () => {
     const alpha = screen.getByRole('row', { name: /alpha/ });
     expect(alpha).toHaveTextContent('1 · 2 · 3');
     expect(alpha).toHaveTextContent('29 Nov');
-    expect(alpha).toHaveTextContent('= C');
+    expect(alpha).toHaveTextContent('= C 62');
     expect(screen.getByRole('row', { name: /brick/ })).toHaveTextContent('first record');
+  });
+
+  it('draws the score beside the big chip, dimension chips letter only, and names the score in the pane subtitle', () => {
+    renderView([ok('s', 'scored', { grade: 'C', score: 65, priorGrade: 'D', priorScore: 52 })]);
+    const row = screen.getByRole('row', { name: /scored/ });
+    const cells = within(row).getAllByRole('cell');
+    expect(cells[1]).toHaveTextContent('C65');
+    expect(cells[2]).toHaveTextContent(/^B$/);
+    expect(row).toHaveTextContent('↑ D 52 → C 65');
+    expect(within(row).getByText('↑ D 52 → C 65')).toHaveClass('up');
+    expect(screen.getByText(/overall health score 0–100/)).toBeInTheDocument();
+  });
+
+  it('mixes scored and unscored rows: worst first puts the unscored last and shows a dash for the change', () => {
+    renderView([
+      ok('1', 'unscored', { grade: 'B', score: null, hasPrior: true, priorGrade: null, priorScore: null }),
+      ok('2', 'high', { grade: 'A', score: 93, priorGrade: 'A', priorScore: 93 }),
+      ok('3', 'low', { grade: 'E', score: 44, priorGrade: 'D', priorScore: 52 })
+    ]);
+    const order = screen.getAllByRole('row').map((r) => r.getAttribute('aria-label')).filter((n) => ['unscored', 'high', 'low'].includes(n ?? ''));
+    expect(order).toEqual(['low', 'high', 'unscored']);
+    expect(screen.getByRole('row', { name: 'unscored' })).toHaveTextContent('= –');
+    expect(screen.getByRole('row', { name: 'low' })).toHaveTextContent('↓ D 52 → E 44');
+  });
+
+  it('draws the legend with five band chips from the shared class map', () => {
+    const { container } = renderView(fixture);
+    const legend = container.querySelector('.legend') as HTMLElement;
+    const chips = Array.from(legend.querySelectorAll('.gr')).map((c) => [c.textContent, c.className.replace('gr sm ', '')]);
+    expect(chips).toEqual([['B', 'gG'], ['C', 'gC'], ['D', 'gD'], ['E', 'gE'], ['F', 'gF'], ['–', 'gN']]);
+    for (const t of ['A 90+ · B 75+', '60+', '45+', '30+', 'below 30']) expect(within(legend).getByText(t)).toBeInTheDocument();
   });
 
   it('reads the no-run-record and folder-not-found rows', () => {
@@ -145,7 +176,7 @@ describe('Overview in the app', () => {
   }
   it('re-sorts the page and the rail without saving the setting', async () => {
     window.location.hash = '#/';
-    const rows: RowsResponse = { registry: { readable: true }, rows: [ok('a', 'alpha', { grade: 'A' }), ok('b', 'beta', { grade: 'F' })] };
+    const rows: RowsResponse = { registry: { readable: true }, rows: [ok('a', 'alpha', { grade: 'A', score: 93 }), ok('b', 'beta', { grade: 'F', score: 20 })] };
     const fetchMock = jest.fn((url: string) => json(url === '/api/meta' ? meta : url === '/api/rows' ? rows : settings));
     (global as unknown as { fetch: unknown }).fetch = fetchMock;
     render(<App />);

@@ -31,10 +31,11 @@
 .pane-title { font-size: 15px; font-weight: 600 }
 .scroll { overflow-x: auto }
 
-.grid { min-width: 1060px }
+.grid { min-width: 944px }
 .g-row { display: grid; grid-template-columns: var(--cols); }
 .g-head > .h { font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--ink3); padding: 8px 6px; border-bottom: 1px solid var(--hairline); white-space: nowrap }
 .g-row > .c { padding: 10px 6px; border-bottom: 1px solid var(--hairline); font-size: 13px; min-height: 50px; display: flex; align-items: center }
+.g-score { margin-left: 8px; font-weight: 700; font-size: 17px; font-variant-numeric: tabular-nums }
 .g-name { gap: 8px; font-weight: 600 }
 .g-open { cursor: pointer }
 .g-open:hover > .c, .g-open:focus-visible > .c { background: var(--strip-hi) }

@@ -1,6 +1,7 @@
 import type { Meta, RowSummary } from '../../../../shared/types';
 import { formatDay, todayLocal } from '../../lib/dates';
 import { sortRows, type OverviewSort } from '../../lib/rows';
+import { gradeClass } from '../../lib/grades';
 import { GradeGrid } from './GradeGrid';
 import { Kpis } from './Kpis';
 import './Overview.css';
@@ -10,6 +11,9 @@ const SORTS: { value: OverviewSort; label: string }[] = [
   { value: 'newest', label: 'Newest run' },
   { value: 'name', label: 'Name' }
 ];
+
+/** The legend's chips: the letter that stands for each score band, and the band's edge. */
+const BANDS: [string, string][] = [['B', 'A 90+ · B 75+'], ['C', '60+'], ['D', '45+'], ['E', '30+'], ['F', 'below 30']];
 
 export type OverviewProps = {
   rows: RowSummary[];
@@ -53,15 +57,17 @@ export function OverviewView({ rows, meta, staleDays, sort, onSort, today = toda
           <section className="pane" aria-label="Grades by repo">
             <div className="pane-head">
               <h2 className="pane-title">Grades by repo</h2>
-              <span className="sm muted">latest run of each · open counts are Critical · Important · Minor</span>
+              <span className="sm muted">latest run of each · overall health score 0–100 · open counts are Critical · Important · Minor</span>
             </div>
             <GradeGrid rows={sorted} meta={meta} staleDays={staleDays} today={today} />
           </section>
           <div className="legend">
-            <span className="lg"><span className="gr sm gG">B</span>A–B</span>
-            <span className="lg"><span className="gr sm gC">C</span>C</span>
-            <span className="lg"><span className="gr sm gD">D</span>D</span>
-            <span className="lg"><span className="gr sm gF">F</span>F</span>
+            {BANDS.map(([letter, label]) => (
+              <span className="lg" key={letter}>
+                <span className={`gr sm ${gradeClass(letter)}`}>{letter}</span>
+                {label}
+              </span>
+            ))}
             <span className="lg"><span className="gr sm gN">–</span>dimension not run (skipped by recon)</span>
             <span className="lg-end">Row opens the repo's latest run</span>
           </div>
