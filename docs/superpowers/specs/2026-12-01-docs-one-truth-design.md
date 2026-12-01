@@ -11,7 +11,7 @@ Two tools answer "do the docs still tell the truth about the code", and they do 
 |---|---|---|
 | Job | find and grade | maintain and fix |
 | How it spots drift | a guess: a linked file was committed later than the doc; then an LLM auditor reads what it gets to | exact: `git diff <stamp>..HEAD` over the sources each doc declares |
-| Which docs count | every markdown file under `docs/`, specs and plans included (37 files here, of which the auditor read 6) | the docs in the repo's plan (8 here); records of a moment are out of scope |
+| Which docs count | every README and every markdown file under a `docs/` folder, specs and plans included (37 files at the fourth audit, of which the auditor read 6) | the docs in the repo's plan (8 here); records of a moment are out of scope |
 | Repeatable | no | yes |
 
 Same goal, two maps. The user wants them merged: **one source of truth, three jobs.** The docs-sync plan and stamps say which docs are reference docs,
@@ -61,8 +61,8 @@ read. Verify a doc and stamp it, and its finding is gone, provably.
 | C | Keep the tools separate and only chain them in the improve loop. | Nothing to build here — and the two maps stay different: record docs keep being audited, the ruler keeps moving. | dropped |
 
 Inside A, three things were the user's to settle and are settled: every non-current doc counts as a finding (not only hard facts, not "checker only
-steers"); the LOC denominator stays as it is (planned-docs-only would make one Minor cost 40 points here: 816 lines against 5,892); the move and the merge
-come before the improve loop.
+steers"); the LOC denominator stays as it is (planned-docs-only would make one Minor cost about 55 points here instead of 15: 816 lines against
+5,892); the move and the merge come before the improve loop.
 
 ## 3. Constraints
 
@@ -82,11 +82,14 @@ inner layout. A move, not a rewrite:
   `references/authoring.md` and `references/bootstrap.md`) become `$CLAUDE_SKILL_DIR/…`, the form `skills/audit/SKILL.md` already uses; and the same
   path in `provenance.mjs`'s usage comments and one comment of its test is reworded.
 - `provenance.mjs` changes in those comment strings only — no behaviour change. It keeps its own entry guard (`invokedDirectly`, which already compares
-  real paths) and its own code style; `CLAUDE.md`'s line about `isMain` names it as the exception, as it names the two `parseArgs` scripts.
+  real paths), its own hand-rolled flag parsing and its own code style; `CLAUDE.md` names it as the exception to both the `isMain` rule and the
+  `parseCli` rule, as it names the two `parseArgs` scripts.
 - `pnpm test:skill` also runs `skills/docs-sync/tools/*.test.mjs`.
 - `docs/.docs-sync.yml` gains out-of-scope entries for `skills/docs-sync/SKILL.md` and `skills/docs-sync/references/`, mirroring the `skills/audit/`
-  entries — without them this repo's own checker reports `unaccounted`. Approving this spec is that plan edit's sign-off.
-- `README.md`, `docs/overview.md`, `CLAUDE.md` and the two `.claude-plugin/*.json` descriptions name the second skill; the plugin version is bumped.
+  entries — without them this repo's own checker reports `unaccounted`. Approving this spec is that plan edit's sign-off, and the commit says
+  so: the plan file's header asks for edits through bootstrap only.
+- `README.md`, `docs/overview.md`, `CLAUDE.md` and the two `.claude-plugin/*.json` descriptions name the second skill; `CLAUDE.md`'s zero-dependency
+  line and its test-suite line cover `skills/docs-sync/` too; the plugin version is bumped.
 
 **Rollout, after the merge** (not in the PR, each step by the user or asked first): `pnpm run plugin:sync`; run the plugin's `/docs-sync` once on this repo
 and compare its report with the old copy's; a small PR in ixray rewords the four lines that run the checker by its old path
@@ -107,6 +110,7 @@ structure can only get a plan by migrating to it. `as-is` is a second layout for
 | Stamp `kind` | required | optional |
 | Stamps, `statusOf`, `checkLinks`, overlap warnings | as today | identical |
 | Placement and kind checks (`kind-mismatch`, `duplicate-*`, `kindless`, `kind-disagree`) | on | off |
+| `unknown-kind` (a stamp declares a kind outside `KINDS`) | on | on — a declared kind must still be a real one |
 | `unaccounted` sweep | on | off — `out-of-scope:` is optional |
 | Plan ↔ tree membership (`planned-missing`, `planned-untracked`, `tracked-not-in-plan`, `out-of-scope-tracked`) | on | on |
 | `layout-drift` | the plan's layout is not one this tool knows | same — `as-is` is now a known id |
@@ -128,7 +132,8 @@ exports (`readPlan`, `trackedDocs`, `statusOf`, `checkLinks`, `kindViolations`, 
 | Field | Meaning |
 |---|---|
 | `plan` | `null` when `docs/.docs-sync.yml` is absent; else `{ layout, docs: [{ path, kind }], outOfScope: [path] }`. A malformed plan throws, as `readPlan` does. |
-| `docs` | One per tracked doc, plus one per planned doc that exists but is not tracked (no stamp block, or not committed): `{ path, kind?, state, verified?, sources, changed?, deadLinks: [{ line, target, reason }] }` — `state` is `statusOf`'s (`current`, `stale`, `unstamped`, `baseline-missing`, `no-sources`) or `untracked` for the second group; `changed` only when stale |
+| `docs` | One per tracked doc, plus one per planned doc that git tracks but that has no closing stamp block: `{ path, kind?, state, verified?, sources, changed?, deadLinks: [{ line, target, reason }] }` — `state` is `statusOf`'s (`current`, `stale`, `unstamped`, `baseline-missing`, `no-sources`) or `untracked` for the second group; `changed` only when stale |
+| `overlaps` | The overlap warnings the report prints, verbatim (the census does not use them) |
 | `violations` | The layout lines the report prints (`kindViolations` + `planDrift`), verbatim |
 
 It reads only. The text report and exit codes of `main()` do not change (the existing tests pin them). Outside a git repository it returns `plan: null`
@@ -136,11 +141,12 @@ and no docs — the checker's states are git facts.
 
 ### 6.2 Census — the docs section
 
-`census.mjs` loads the snapshot function by a guarded dynamic import of `../docs-sync/tools/provenance.mjs` inside the docs section, so a missing sibling,
-a throw or a malformed plan degrades to today's behaviour.
+`census.mjs` loads the snapshot function once, at module load: a top-level `await import()` of `../docs-sync/tools/provenance.mjs` inside `try`/`catch`.
+`runCensus` stays synchronous and none of its callers change. A missing sibling, a throw or a malformed plan degrades to today's behaviour.
 
-- **No plan** (absent, or the import failed): the section's output is byte-identical to today's, and `docs.plan` is `null`. A malformed plan or a failed
-  import also sets `docs.planError` (one line), which becomes a *Not covered* bullet.
+- **No plan file** (or not a git repository): the section's output is byte-identical to today's — no new key at all.
+- **Plan file present but unusable** (malformed, or the import failed): the output is today's plus `docs.planError` (one line), which becomes a
+  *Not covered* bullet. `docs.plan` stays absent.
 - **Plan present:**
   - `docs.plan` = `{ path: "docs/.docs-sync.yml", layout, planned: <n>, outOfScope: <n>, violations: [string] }`.
   - `docs.docs[]` lists **only the plan's docs** that exist. Each entry keeps `path`, `links`, `deadLinks`, `staleAgainst` and gains
@@ -152,7 +158,10 @@ a throw or a malformed plan degrades to today's behaviour.
   content version: its sources moved, or it was never verified, though the file itself did not change. A `current` doc follows the ledger as any file.
 - **A scoped package** (the census re-run on a monorepo package directory). The plan is the repository's: the snapshot is taken at the git root, and the
   package's docs scope is the planned docs **inside the audited directory**, their paths re-based to it as every census path is. No planned doc inside
-  it: the docs dimension is skipped with the reason `no planned docs in <scope>`. *(Author's call — §10.)*
+  it: the docs dimension is skipped with the reason `no planned docs in <scope>`. `docs.plan.planned` and the scope bullet count the package's planned
+  docs, not the whole plan's. *(Author's call — §10.)*
+- **A planned doc git does not track.** The census lists `git ls-files`, so a planned doc that exists only in the working tree is outside it: no
+  `docs.docs` entry, no scope, no finding. The checker's `planned-untracked` line for it stays a layout info bullet (§6.3).
 
 ### 6.3 Script-filed findings
 
@@ -162,10 +171,12 @@ one file become one) and writes the file by hand. Script-filed findings take **n
 1. *File* — a new script under `skills/audit/` (name the builder's) reads `census.json` and writes `$STATE/census-findings.json`: an array of
    `{ key, severity: "Minor", dimension: "docs", file, line, claim, evidence }`. It runs in step 3, before the fan-out, whenever `docs` is among the
    dimensions that run and `docs.plan` is set. Its entries are never appended to `findings-raw.md` and never shown to an auditor or skeptic.
-2. *Merge* — the same script, in a second mode, runs after the orchestrator has written `findings.json` at the end of step 4 and before `grade.mjs`. It
-   adds each entry as a finding (verification `census-verified`, status and `priorId` from §6.4), settles the keyed priors, and places the entries where
-   the rank rule puts a docs Minor. It owns every finding that has a `key` and no other: a second run over the same state rewrites nothing, and an
-   orchestrator finding on the same doc — even at `<doc>:2` — is left alone, never merged with a keyed one.
+2. *Merge* — the same script, in a second mode, runs on **every** audit run, after the orchestrator has written `findings.json` at the end of step 4
+   and before `grade.mjs`. A missing `census-findings.json` (docs did not run, or the repo has no plan) reads as no entries. It adds each entry as a
+   finding (verification `census-verified`, status and `priorId` from §6.4), writes the outcome of every prior routed `census` or `left-scope` —
+   `carried-not-run` included, so `runjson.mjs` finds every routed prior — and places what it adds where the rank rule puts it. It owns those findings
+   and no other: the orchestrator writes none of them, a second run over the same state rewrites nothing, and an orchestrator finding on the same doc —
+   even at `<doc>:2` — is left alone, never merged with a keyed one. With no entry and no such prior it changes nothing.
 
 One entry per planned doc that is not *verified-current* — state `current` **and** no dead link. Only per-doc drift is a finding:
 
@@ -184,8 +195,10 @@ claim may change between runs (unstamped → stale); the key does not.
 **Layout violations are information, never findings.** Whatever the checker reports as a layout line (`unaccounted`, `kind-mismatch`, a misplaced or
 unplanned doc, …) is not graded: choosing a layout is a decision about the contract, not a defect, and grading it would force a reshape through the back
 door. Each violation becomes one *Not covered* bullet — `docs layout (info, not graded): <the checker's line, verbatim>` — at most ten, then
-`(+k more)`. Nothing else in the report or the record changes for them. One exception: a `planned-untracked` line is not repeated as an info bullet,
-because that doc already has its `untracked` finding above.
+`(+k more)`. Nothing else in the report or the record changes for them. One exception: a `planned-untracked` line is not repeated as an info bullet
+when that doc has its `untracked` finding above.
+
+Known limitation: in a shallow clone the checker cannot see a stamp's baseline commit, so every stamped doc reads `baseline-missing`. Audit a full clone.
 
 `run.json` findings gain an optional `key` (string), present only on script-filed findings; `runjson.mjs` passes it through and `validateRun` ignores it.
 Documented in `docs/subsystems/run-json.md` first.
@@ -200,13 +213,13 @@ Documented in `docs/subsystems/run-json.md` first.
 | Prior with a key | Outcome |
 |---|---|
 | an entry with the same key was filed this run | `still-open`, keeping the prior's id and `firstSeen`; claim and evidence are this run's |
-| no such entry, the plan was read | `resolved` |
-| the repo has no plan any more | `resolved`, verification `docs-sync plan removed` |
-| the plan could not be read (`docs.planError`) | `carried-unchanged`, verification `not re-checked — docs-sync unavailable`: still graded, so a broken plan cannot raise the score |
+| no such entry, the plan was read | `resolved`, verification `docs-sync: verified current` (or `docs-sync: no longer planned` when the doc left the plan) |
+| the repo has no plan any more (no `docs.plan`, no `docs.planError`) | `resolved`, verification `docs-sync plan removed` |
+| the plan could not be used (`docs.planError`) | `carried-unchanged`, verification `not re-checked — docs-sync unavailable`: still graded, so a broken plan cannot raise the score |
 | `docs` did not run | `carried-not-run`, reason `dimension not run` — as any prior |
 
 **`left-scope`** — an open prior with no key whose only dimension is `docs` and whose `file` is a markdown doc file (the census's `isDocFile`) that is
-not among `docs.docs` while `docs.plan` is set. Outcome: `resolved`, verification `left docs scope (docs-sync plan)`, no auditor, no skeptic. The test is
+not among `docs.docs` while `docs.plan` is set. Outcome: `resolved`, verification `left docs scope (docs-sync plan)`, no auditor, no skeptic; the merge step writes it. The test is
 "not a planned doc", so it covers what the plan lists as out of scope, what the checker ignores by name (`docs/DESIGN.md`, four open Minors today) and
 what it does not account for. A prior with a second dimension, or whose `file` is code (a comment that drifted), follows the existing routes.
 *(Author's call — §10.)*
@@ -215,10 +228,12 @@ what it does not account for. A prior with a second dimension, or whose `file` i
 
 Prose follows the mechanics, nowhere else: the census field table's `docs` row; step 3 runs the findings script's *file* mode; step 3b's route table
 gains `census` and `left-scope`; step 4 ends with the *merge* mode, after `findings.json` and before grading, and says the orchestrator never writes,
-dedupes or re-words a keyed finding; step 6's *Not covered* gains the layout info bullets (§6.3) and one scope
-bullet — `docs scope follows
-docs/.docs-sync.yml: <n> planned, <m> out of scope` with a plan, `docs: no docs-sync plan — every markdown file under docs/ is in scope` without, or the
-`planError` line.
+dedupes or re-words a keyed finding or a `left-scope` prior; step 6's Minor-table prose stops saying every row is `unverified` (§6.6 — this also
+relabels the census-verified Minors the skill already files); step 6's *Not covered* gains the layout info bullets (§6.3) and one scope bullet:
+
+- with a plan — `docs scope follows docs/.docs-sync.yml: <n> planned, <m> out-of-scope entries`
+- without — `docs: no docs-sync plan — every README and every markdown file under a docs/ folder is in scope`
+- with `docs.planError` — that line, verbatim.
 
 ### 6.6 `render-report.mjs`
 
@@ -236,18 +251,21 @@ The renderer prints fixed labels today, so three of this spec's outcomes would b
 The changes, as rules; the wording is the builder's, the section's other parts stay as they are:
 
 - **Census fields.** Names `docs.plan` and each entry's `sync` and `syncDeadLinks`, and says both exist only in a repo with a docs-sync plan.
-- **What to look for** — one bullet replaced, one added, the rest unchanged:
+- **What to look for** — two bullets scoped by "with a plan", one added, the rest unchanged:
   - *Staleness*, with a plan: for each entry whose `sync.state` is `stale`, read the doc and `git diff <verified>..HEAD -- <changed>`; report every
     claim the diff made false, at the doc line that makes it. Without a plan the `staleAgainst` rule stands as written.
-  - *Never report a doc's sync state itself* — "unstamped", "stale" and dead links are already filed by the orchestrator. Report what the doc **says**
-    wrong.
+  - *Dead links*, with a plan: the bullet does not apply — the census script files them (§6.3), and an auditor line for one would count it twice.
+    Without a plan it stands as written.
+  - *Never report a doc's sync state itself* — "unstamped", "stale" and dead links are already filed by the census script. Report what the doc
+    **says** wrong.
 - **Sampling.** With a plan — quick tier: read the entries whose state is not `current` or that have dead links; deep tier: read every entry (the list
   is the plan's docs, so this is now reachable). Without a plan: as written.
 - The auditor stays read-only; `git diff` is a read.
 
 ## 8. What changes for a reader of the report
 
-- This repo's next docs grade is roughly **E 42**: eight planned docs, all `unstamped`, eight Minors against the unchanged denominator. One
+- This repo's next docs grade is roughly **D 46**: eight planned docs, all `unstamped`, eight Minors against today's `loc.docs` of 6,685 (it was 5,892
+  at the fourth audit, where the same eight give E 42; every spec and plan committed moves it, so the run's own figure is the exact one). One
   read-and-stamp pass takes it to 100 less whatever the auditor still proves. The drop is the measure becoming honest, not the docs getting worse; the PR's
   *What's new* says so, because Trends will show it.
 - The Coverage row for docs shows the planned docs (8 in scope here, not 37), and read share becomes meaningful.
@@ -259,12 +277,15 @@ Behaviour and exact cases; the builder writes the code and may contest a case by
 
 - **Move.** The relocated `provenance.test.mjs` passes from `skills/docs-sync/tools/` with no assertion changed; `pnpm test` runs it; the CLI still runs
   its `main` when invoked through a symlinked skill directory; no `~/.claude/skills/docs-sync` string remains under `skills/docs-sync/`.
-- **Snapshot.** A fixture repo with a plan and six markdown files — `current`, `stale` (two changed sources), `unstamped`, `baseline-missing`, `current`
-  with one dead link and one dead anchor, plus one out-of-scope and one unaccounted file: every field of §6.1 asserted; no plan → `plan: null` with the
-  stamped docs still listed; malformed plan → throws; nothing on disk changes (tree hash before = after).
+- **Snapshot.** A fixture repo with a plan and nine markdown files — seven planned: `current`, `stale` (two changed sources), `unstamped`,
+  `baseline-missing`, `no-sources`, `current` with one dead link and one dead anchor, and one committed with no stamp block (`untracked`); plus one
+  out-of-scope and one unaccounted file: every field of §6.1 asserted; a planned doc present only in the working tree has no entry and keeps its
+  `planned-untracked` violation line; no plan → `plan: null` with the stamped docs still listed; malformed plan → throws; nothing on disk changes
+  (tree hash before = after).
 - **Census.** With that fixture: `docs.docs` holds exactly the planned docs with their `sync`; scope files equal that list; `loc.docs` equals the value the
   same tree gives with the plan file removed. Without a plan: the docs section and scope of every existing census fixture are unchanged (the regression
-  pin for "audits as today"). Malformed plan, and an import that throws: `plan: null`, `planError` set, no throw, output otherwise as without a plan.
+  pin for "audits as today"). Malformed plan, and an import that fails in a repo that has a plan file: no `docs.plan`, `docs.planError` set, no throw,
+  output otherwise as without a plan. An import that fails in a repo with no plan file: byte-identical to today's, no `planError`. `runCensus` returns synchronously in all of them.
 - **Findings script.** File mode: one case per row of §6.3 with the exact entry and key; a `current` doc with no dead link gives no entry; stale + dead
   links is one entry; layout violations give **no** entry (a fixture with three violations and no drift writes an empty array); seven changed sources
   list five and `(+2 more)`; no plan writes an empty array and exits 0; a planned doc with no stamp block is `untracked` and gets its row. Merge: entries
@@ -278,14 +299,16 @@ Behaviour and exact cases; the builder writes the code and may contest a case by
 - **`as-is`.** A plan with `layout: as-is` and kindless docs parses; the same docs under `standard-1` throw for the missing kind; a stray markdown file
   gives no `unaccounted`; a doc declaring `subsystem` outside `docs/subsystems/` gives no `kind-mismatch`; a planned doc missing on disk still gives
   `planned-missing`; `statusOf` and `checkLinks` return the same for the same docs under both layouts; exit 0 with a stray file, 1 with a dead link;
-  `layout: foo` gives `layout-drift`; every existing `standard-1` test passes unedited. And through the measure: an `as-is` fixture yields the same
-  per-doc findings as the `standard-1` one.
+  `layout: foo` gives `layout-drift`; a stamp declaring a kind outside `KINDS` still gives `unknown-kind`; every existing `standard-1` test passes
+  unedited. And through the measure — a test carried by whichever of PR 2 and PR 3 merges second: an `as-is` fixture yields the same per-doc findings as
+  the `standard-1` one.
 - **Scope.** A stale planned doc whose content version the ledger already covers is in *changed*; a `current` one with the same ledger entry is not.
 - **Reconcile.** A keyed prior is routed `census` even when its cited file is in *changed*; every row of §6.4's table; id and `firstSeen` survive a
   claim change; an unkeyed prior citing a now-out-of-scope spec file is `resolved` with the note and is not routed to a skeptic; the same prior in a repo
   without a plan routes as today. A prior on `docs/DESIGN.md` (ignored by name, in no plan list) is `left-scope`; a `docs+bugs` prior on a spec file and
   a docs prior on a `.mjs` comment are not. Keyed priors: plan unreadable → `carried-unchanged`, graded, id kept; plan file gone → `resolved` with
-  `docs-sync plan removed`. Both routes work with a quick-tier `scope.json` that has no buckets.
+  `docs-sync plan removed`. Both routes work with a quick-tier `scope.json` that has no buckets. A run without `docs` and with one keyed prior: the
+  merge writes it `carried-not-run` with no `census-findings.json` on disk, and `runjson.mjs` accepts the run.
 - **Grade.** Eight keyed Minors, `loc.docs` 5,892, nothing else → 42; all resolved → 100 (through `grade.mjs`, nothing new).
 - **Prose.** A naive-session read of the changed `SKILL.md` steps and the `## docs` section, then one live `/audit deep docs` on this repo: eight
   `census-verified` findings carrying keys, docs in scope = 8, no finding citing `docs/superpowers/` or `docs/PLAN.md` outside *Resolved*.
@@ -316,7 +339,9 @@ violations are info only, never graded (§6.3).
 8. Under `as-is`, the plan ↔ tree membership checks stay on and only placement, kind and `unaccounted` go off.
 9. Layout info lines live under *Not covered* (no new report section, no run.json field), capped at ten.
 10. A planned doc with no stamp block at all (`untracked`) is graded like an unstamped one. The checker calls it a layout line (`planned-untracked`), but
-    it is the least verified a doc can be; leaving it ungraded would make removing a stamp the way to a better score.
+    it is the least verified a doc can be; leaving it ungraded would make removing a stamp the way to a better score. A planned doc deleted from disk
+    (`planned-missing`) is different and stays info: the doc is gone, its keyed prior resolves, and a subsystem left without a doc is the auditor's
+    "missing coverage" finding.
 11. A broken plan carries the keyed findings graded; a removed plan resolves them and the repo audits as it did before it had one.
 12. A scoped package audit uses the repository's plan, filtered to the package (ixray audits `apps/web` this way).
 13. The renderer gains three label changes (§6.6) so these outcomes are visible in the markdown report.
