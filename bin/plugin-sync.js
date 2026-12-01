@@ -125,7 +125,7 @@ function du(dir) {
 // and `claude plugin prune` prunes auto-installed dependencies, not cache
 // versions. The sparse source makes new copies small, but the fat ones from
 // before are still on disk, so the prune stays.
-function pruneOldVersions(installPath, keptVersion) {
+export function pruneOldVersions(installPath, keptVersion) {
   const versionsDir = dirname(installPath);
   if (!existsSync(versionsDir)) return [];
   const removed = [];
