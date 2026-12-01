@@ -44,7 +44,7 @@ export type DimensionResult = { grade: Grade | null; score?: number | null; note
 
 export type AgentUsage = { inputTotal: number; input: number; cacheRead: number; cacheCreation: number; output: number; messages: number };
 
-/** A run record, `audits/<date>[-N]-audit.json` (`docs/run-json.md`, schema 1). Optional fields are absent from a minimal valid record. */
+/** A run record, `audits/<date>-audit[-N].json` (`docs/run-json.md`, schema 1). Optional fields are absent from a minimal valid record. */
 export type Run = {
   schema: 1;
   runId: string;

@@ -78,7 +78,7 @@ function scopedPriors(repo, oldest) {
     const auditsDir = path.dirname(real);
     if (auditsDir === path.join(repo, "audits") || seen.has(real)) break;
     if (!REPORT_RE.test(path.basename(real)) || path.basename(auditsDir) !== "audits") {
-      warn(`prior ${shown} is not a <date>[-N]-audit.md in an audits/ folder — ignored`);
+      warn(`prior ${shown} is not a <date>-audit[-N].md (or legacy <date>-N-audit.md) in an audits/ folder — ignored`);
       break;
     }
     seen.add(real);

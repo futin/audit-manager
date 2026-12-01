@@ -427,7 +427,7 @@ next deep run's per-shard tool-turn counts.
 ### 3b. Prior report (re-runs only)
 
 `meta.priorAudits` is the candidate list. It lists only `<repo>/audits/`, so also run
-`git ls-files "*/audits/*-audit.md"` (and a `find` for untracked ones). A run scoped to one workspace package writes its
+`git ls-files "*/audits/*-audit.md" "*/audits/*-audit-*.md"` (and a `find` for untracked ones). A run scoped to one workspace package writes its
 report under that package (`apps/web/audits/`), and a whole-repo re-run that misses it grades as a first audit. Add any such
 report to the candidates and name its scope in the report header. **No candidate at all means a first audit** — skip this step and
 pass every auditor `none`. Otherwise pick the newest **yourself, never
@@ -435,7 +435,7 @@ pass every auditor `none`. Otherwise pick the newest **yourself, never
 `…-audit-3.md` and index 0 is the day's *first* report, not its latest. Parse each entry's
 `YYYY-MM-DD` and its `-N` suffix (absent = 1); take the highest date, then the highest suffix.
 
-**A `run.json` beside it is the source.** When the chosen `<date>[-N]-audit.md` has a sibling `<date>[-N]-audit.json`, that file is the prior: read
+**A `run.json` beside it is the source.** When the chosen `<date>-audit[-N].md` has a sibling `<date>-audit[-N].json`, that file is the prior: read
 nothing from the markdown, and pass the `.json` to `reconcile.mjs` below as it is. Its findings carry ids, severities, dimensions and the content
 version of every cited file.
 
@@ -707,7 +707,7 @@ The mean is 86 and the cap is 65, so the overall is **65 C, held by security**; 
 
 Path `<repo>/audits/YYYY-MM-DD-audit.md`, where `<repo>` is the path you censused and the date
 is today's local one. If that file exists insert `-2` before `.md`, then `-3`, and so on —
-never overwrite a prior report. Create `audits/` if missing. Write the chosen path to `$STATE/report-path.txt` **before** writing
+never overwrite a prior report, and skip a number a legacy `YYYY-MM-DD-N-audit.md` already holds. Create `audits/` if missing. Write the chosen path to `$STATE/report-path.txt` **before** writing
 anything else, so an interruption does not shift the suffix on the retry. Its `run.json` takes the same name with `.json` for `.md`
 (`2026-11-30-audit-2.md` → `2026-11-30-audit-2.json`). The report, its `run.json` and `audits/coverage.json` are the only files you write in the
 audited repo, plus the board's registry entry in `~/.audit-manager/`.
@@ -835,5 +835,5 @@ The report, its run.json and the ledger are the durable artifacts; state left be
 | Partial re-run (`/audit security` after a full audit) | Only security's prior findings are routed (step 3b). Every other dimension's prior findings are carried into Still open as `not re-checked — dimension not run`. They are never dropped and never marked resolved. |
 | An auditor returns `No findings.` | That dimension ran and is clean **at this tier**: grade A, with the tier's scope stated in *Not covered*. Distinct from a skipped `—`. |
 | Unusable coverage ledger (invalid JSON, merge-conflict markers, unknown schema, or written for a different scope — whole repo vs one package) | `scope.mjs` runs every dimension full with reason `coverage ledger unreadable: <cause>` or `coverage ledger scope differs`; the report header names it, and step 6 writes a fresh ledger over it. Never hand-repair a ledger to rescue it. |
-| `git merge` stops on `audits/coverage.json` or a colliding `audits/<date>[-N]-audit.md/.json` (two machines audited the same repo) | From the conflicted merge, run `node "$CLAUDE_SKILL_DIR/merge-ledger.mjs" <repo>`: it merges the two ledgers per file and dimension (current content version first, then deeper tier, then later run) and stages it, and moves the incoming report pair to the next free `-N`. Then finish the merge as usual. |
+| `git merge` stops on `audits/coverage.json` or a colliding `audits/<date>-audit[-N].md/.json` (two machines audited the same repo) | From the conflicted merge, run `node "$CLAUDE_SKILL_DIR/merge-ledger.mjs" <repo>`: it merges the two ledgers per file and dimension (current content version first, then deeper tier, then later run) and stages it, and moves the incoming report pair to the next free `<date>-audit-N`. Then finish the merge as usual. |
 | First delta run on a repo already audited without a ledger | Optional, the user's call: seed the ledger from that audit's session instead of paying for a full run — `node "$CLAUDE_SKILL_DIR/seed-ledger.mjs" <session-id> --at <commit that run audited> --tier <quick\|deep> --repo <repo>` (`--after <ISO time>` when the session holds more than one audit run; `--force` to replace an existing ledger). It seeds `read` entries only and prints its one risk: templates edited since that run are treated as unchanged. Tell the user that risk before running it; without a seed the first run is full (`no coverage ledger`). |

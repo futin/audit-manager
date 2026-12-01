@@ -91,13 +91,14 @@ test("CLI: merges coverage.json, keeps ours at the report name, moves theirs to 
   const dir = conflictedRepo();
   const r = spawnSync(process.execPath, [MERGE_CLI, dir], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /audits\/2026-11-30-audit\.md → audits\/2026-11-30-2-audit\.md/);
-  assert.match(r.stdout, /audits\/2026-11-30-audit\.json → audits\/2026-11-30-2-audit\.json/);
+  assert.match(r.stdout, /audits\/2026-11-30-audit\.md → audits\/2026-11-30-audit-2\.md/);
+  assert.match(r.stdout, /audits\/2026-11-30-audit\.json → audits\/2026-11-30-audit-2\.json/);
   const read = (name) => fs.readFileSync(path.join(dir, "audits", name), "utf8");
   assert.equal(read("2026-11-30-audit.md"), "# ours\n");
-  assert.equal(read("2026-11-30-2-audit.md"), "# theirs\n");
+  assert.equal(read("2026-11-30-audit-2.md"), "# theirs\n");
   assert.equal(JSON.parse(read("2026-11-30-audit.json")).who, "ours");
-  assert.deepEqual(JSON.parse(read("2026-11-30-2-audit.json")), { reportPath: "audits/2026-11-30-2-audit.md", who: "theirs" });
+  assert.deepEqual(JSON.parse(read("2026-11-30-audit-2.json")), { reportPath: "audits/2026-11-30-audit-2.md", who: "theirs" });
+  assert.equal(fs.existsSync(path.join(dir, "audits", "2026-11-30-2-audit.md")), false);
   const ledger = JSON.parse(read("coverage.json"));
   assert.deepEqual(Object.keys(ledger.entries["x.ts"]).sort(), ["bugs", "security"]);
   assert.equal(ledger.lastFull, "2026-11-30");
@@ -109,4 +110,87 @@ test("CLI: a schema mismatch exits 1 naming the version", () => {
   const r = spawnSync(process.execPath, [MERGE_CLI, dir], { encoding: "utf8" });
   assert.equal(r.status, 1);
   assert.match(r.stderr, /unknown schema version 2/);
+});
+
+/**
+ * A repo mid-merge: `base` holds `baseFiles` under audits/, then branches `ours` and `theirs` each add, per name in `names`, one report pair
+ * `<name>.md`/`<name>.json` (reportPath pointing at the .md, `who` naming the side); `ours` is checked out with the merge stopped on the add/add conflict.
+ */
+function addAddRepo(baseFiles, ...names) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-merge-")));
+  git(dir, "init", "-q", "-b", "ours");
+  fs.writeFileSync(path.join(dir, "x.ts"), "x\n");
+  writeAudits(dir, baseFiles);
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "base");
+  git(dir, "branch", "theirs");
+  for (const who of ["ours", "theirs"]) {
+    git(dir, "checkout", "-q", who);
+    for (const name of names) {
+      writeAudits(dir, { [`${name}.md`]: `# ${who} ${name}\n`, [`${name}.json`]: JSON.stringify({ reportPath: `audits/${name}.md`, who }) });
+    }
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", `${who} audit`);
+  }
+  git(dir, "checkout", "-q", "ours");
+  spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "merge", "theirs"], { cwd: dir, encoding: "utf8" });
+  assert.notEqual(git(dir, "diff", "--name-only", "--diff-filter=U").trim(), "", "fixture must stop on a conflict");
+  return dir;
+}
+const plainPair = { "2026-11-30-audit.md": "# shared\n", "2026-11-30-audit.json": JSON.stringify({ reportPath: "audits/2026-11-30-audit.md" }) };
+
+test("CLI: an add/add on the canonical <date>-audit-N name moves theirs to the next free -audit-N", () => {
+  const dir = addAddRepo(plainPair, "2026-11-30-audit-2");
+  const r = spawnSync(process.execPath, [MERGE_CLI, dir], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /audits\/2026-11-30-audit-2\.md → audits\/2026-11-30-audit-3\.md/);
+  assert.match(r.stdout, /audits\/2026-11-30-audit-2\.json → audits\/2026-11-30-audit-3\.json/);
+  const read = (name) => fs.readFileSync(path.join(dir, "audits", name), "utf8");
+  assert.equal(read("2026-11-30-audit-2.md"), "# ours 2026-11-30-audit-2\n");
+  assert.equal(JSON.parse(read("2026-11-30-audit-2.json")).who, "ours");
+  assert.equal(read("2026-11-30-audit-3.md"), "# theirs 2026-11-30-audit-2\n");
+  assert.deepEqual(JSON.parse(read("2026-11-30-audit-3.json")), { reportPath: "audits/2026-11-30-audit-3.md", who: "theirs" });
+  assert.equal(git(dir, "diff", "--name-only", "--diff-filter=U").trim(), "");
+});
+
+test("CLI: a number held by the legacy <date>-N-audit spelling is not reused", () => {
+  const dir = addAddRepo({ "2026-11-30-2-audit.md": "# legacy\n" }, "2026-11-30-audit");
+  const r = spawnSync(process.execPath, [MERGE_CLI, dir], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /audits\/2026-11-30-audit\.md → audits\/2026-11-30-audit-3\.md/);
+  assert.equal(fs.readFileSync(path.join(dir, "audits", "2026-11-30-audit-3.md"), "utf8"), "# theirs 2026-11-30-audit\n");
+  assert.equal(fs.readFileSync(path.join(dir, "audits", "2026-11-30-2-audit.md"), "utf8"), "# legacy\n");
+  assert.equal(fs.existsSync(path.join(dir, "audits", "2026-11-30-audit-2.md")), false);
+  assert.equal(git(dir, "diff", "--name-only", "--diff-filter=U").trim(), "");
+});
+
+test("CLI: an add/add on the legacy <date>-N-audit name still resolves, to the next free canonical name", () => {
+  const dir = addAddRepo(plainPair, "2026-11-30-2-audit");
+  const r = spawnSync(process.execPath, [MERGE_CLI, dir], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /audits\/2026-11-30-2-audit\.md → audits\/2026-11-30-audit-3\.md/);
+  assert.match(r.stdout, /audits\/2026-11-30-2-audit\.json → audits\/2026-11-30-audit-3\.json/);
+  const read = (name) => fs.readFileSync(path.join(dir, "audits", name), "utf8");
+  assert.equal(read("2026-11-30-2-audit.md"), "# ours 2026-11-30-2-audit\n");
+  assert.deepEqual(JSON.parse(read("2026-11-30-audit-3.json")), { reportPath: "audits/2026-11-30-audit-3.md", who: "theirs" });
+  assert.equal(git(dir, "diff", "--name-only", "--diff-filter=U").trim(), "");
+});
+
+test("CLI: a name carrying a number in both positions is left for a hand resolution", () => {
+  const dir = addAddRepo({}, "2026-11-30-2-audit-3");
+  const r = spawnSync(process.execPath, [MERGE_CLI, dir], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, "");
+  assert.match(git(dir, "diff", "--name-only", "--diff-filter=U"), /audits\/2026-11-30-2-audit-3\.md/);
+});
+
+test("CLI: a legacy -2-audit and a canonical -audit-2 conflict on the same day move to two different free numbers", () => {
+  const dir = addAddRepo(plainPair, "2026-11-30-2-audit", "2026-11-30-audit-2");
+  const r = spawnSync(process.execPath, [MERGE_CLI, dir], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const read = (name) => fs.readFileSync(path.join(dir, "audits", name), "utf8");
+  const moved = [read("2026-11-30-audit-3.md"), read("2026-11-30-audit-4.md")].sort();
+  assert.deepEqual(moved, ["# theirs 2026-11-30-2-audit\n", "# theirs 2026-11-30-audit-2\n"]);
+  for (const n of [3, 4]) assert.equal(JSON.parse(read(`2026-11-30-audit-${n}.json`)).reportPath, `audits/2026-11-30-audit-${n}.md`);
+  assert.equal(git(dir, "diff", "--name-only", "--diff-filter=U").trim(), "");
 });
