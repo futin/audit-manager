@@ -154,6 +154,13 @@ describe('TrendsView scores and run flow', () => {
     const dbRow = m.getByRole('rowheader', { name: 'db' }).closest('[role="row"]') as HTMLElement;
     expect(within(dbRow).getAllByRole('cell')[0]).toHaveTextContent(/^–$/);
   });
+  it("shows a column's overall score in the overall row", async () => {
+    mockApi(response({ columns: [{ ...col('r1', '2026-11-29', 'deep', { C: 0, I: 0, M: 0 }), overallScore: 77 }] }));
+    renderTrends(okRow());
+    const m = within(await loaded());
+    const overall = m.getByRole('rowheader', { name: 'overall' }).closest('[role="row"]') as HTMLElement;
+    expect(within(overall).getAllByRole('cell')[0]).toHaveTextContent(/^B77$/);
+  });
   it('draws the subtitle text', async () => {
     mockApi(response());
     renderTrends(okRow());
