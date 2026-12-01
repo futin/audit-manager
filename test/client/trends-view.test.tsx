@@ -122,6 +122,99 @@ describe('TrendsView matrix', () => {
   });
 });
 
+const SUB =
+  'health score 0–100 · A 90+ · B 75+ · C 60+ · D 45+ · E 30+ · F below 30 · outlined = not run that time, last score carried';
+
+describe('TrendsView scores and run flow', () => {
+  const flowCols = (regraded: number) =>
+    [16, 2, 3, 4, 3].map((a, i) => ({
+      ...col(`r${i}`, `2026-11-${10 + i}`, 'deep', { C: 0, I: 1, M: i === 4 ? 9 : i + 1 }),
+      added: a,
+      resolved: [0, 4, 4, 4, 6][i],
+      regraded: i < regraded
+    }));
+  it('shows the score beside the chip, muted when carried, nothing for no grade', async () => {
+    mockApi(
+      response({
+        columns: [
+          col('r1', '2026-11-29', 'deep', { C: 0, I: 0, M: 0 }, {
+            'fe-be': { grade: 'C', score: 65, carried: false },
+            tests: { grade: 'C', score: 68, carried: true },
+            db: { grade: null, score: null, carried: false }
+          })
+        ]
+      })
+    );
+    renderTrends(okRow());
+    const m = within(await loaded());
+    const fe = m.getByText('65');
+    expect(fe.previousElementSibling).toHaveTextContent('C');
+    expect(fe).not.toHaveClass('carried');
+    expect(m.getByText('68')).toHaveClass('carried');
+    const dbRow = m.getByRole('rowheader', { name: 'db' }).closest('[role="row"]') as HTMLElement;
+    expect(within(dbRow).getAllByRole('cell')[0]).toHaveTextContent(/^–$/);
+  });
+  it('draws the subtitle text', async () => {
+    mockApi(response());
+    renderTrends(okRow());
+    await loaded();
+    expect(screen.getByText(SUB)).toBeInTheDocument();
+  });
+  it.each([
+    [3, '3 of 5 runs regraded with the current rule · their markdown reports still print the older letter'],
+    [1, '1 of 5 runs regraded with the current rule · its markdown report still prints the older letter']
+  ])('says how many runs are regraded (%i)', async (n, text) => {
+    mockApi(response({ columns: flowCols(n) }));
+    renderTrends(okRow());
+    await loaded();
+    expect(screen.getByText(text)).toBeInTheDocument();
+  });
+  it('draws no regraded line at 0', async () => {
+    mockApi(response({ columns: flowCols(0) }));
+    renderTrends(okRow());
+    await loaded();
+    expect(screen.queryByText(/regraded with the current rule/)).not.toBeInTheDocument();
+  });
+  it('draws +N and −N under each bar, red and green', async () => {
+    mockApi(response({ columns: flowCols(0) }));
+    renderTrends(okRow());
+    await loaded();
+    const bars = screen.getByRole('region', { name: 'Open findings per run' });
+    const flow = [...bars.querySelectorAll('[data-flow]')];
+    expect(flow.map((f) => f.textContent)).toEqual(['+16 −0', '+2 −4', '+3 −4', '+4 −4', '+3 −6']);
+    expect(flow[0].querySelector('.tr-new')).toHaveTextContent('+16');
+    expect(flow[0].querySelector('.tr-res')).toHaveTextContent('−0');
+  });
+  it('shows the range totals as computed from the columns', async () => {
+    mockApi(response({ columns: flowCols(0) }));
+    renderTrends(okRow());
+    await loaded();
+    expect(screen.getByText(/in range:/)).toHaveTextContent('in range: +28 found · −18 resolved · 10 open now');
+  });
+  it('shows non-reconciling totals as computed', async () => {
+    mockApi(response({ columns: [{ ...col('a', '2026-11-10', 'deep', { C: 0, I: 0, M: 1 }), added: 2, resolved: 9 }] }));
+    renderTrends(okRow());
+    await loaded();
+    expect(screen.getByText(/in range:/)).toHaveTextContent('in range: +2 found · −9 resolved · 1 open now');
+  });
+  it('ends the legend with the pair explanation', async () => {
+    mockApi(response({ columns: flowCols(0) }));
+    renderTrends(okRow());
+    await loaded();
+    const legend = screen.getByRole('region', { name: 'Open findings per run' }).querySelector('.tr-legend')!;
+    expect(legend.lastElementChild).toHaveTextContent('under each bar: +new −resolved in that run');
+    expect(legend.textContent).not.toMatch(/refuted/);
+  });
+  it('puts new and resolved counts in the chart summary', async () => {
+    mockApi(response({ columns: flowCols(0) }));
+    renderTrends(okRow());
+    await loaded();
+    const label = screen.getByRole('img').getAttribute('aria-label')!;
+    expect(label).toContain('16 new, 0 resolved');
+    expect(label).toContain('3 new, 6 resolved');
+  });
+});
+
 describe('TrendsView bars', () => {
   it('a carried null grade is a dash, not an empty chip', async () => {
     mockApi(response({ columns: [col('r1', '2026-11-29', 'deep', { C: 0, I: 0, M: 0 }, { db: { grade: null, score: null, carried: true } })] }));
