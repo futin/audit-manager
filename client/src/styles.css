@@ -163,3 +163,9 @@ svg.i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-widt
   .shell { flex-direction: column }
   .rail { flex: none; width: 100% }
 }
+
+/* Wider than a phone the shell is exactly one window tall: the rail and its footer stay put and only the well scrolls, instead of the whole page. */
+@media (min-width: 701px) {
+  .shell { height: calc(100vh / var(--font-scale, 1)) }
+  .main { overflow-y: auto }
+}
