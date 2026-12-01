@@ -4,7 +4,8 @@ Date: 2026-08-27
 Status: approved design, pre-implementation
 
 Later audit specs live in `~/claude-global/docs/superpowers/specs/`: `2026-11-25-audit-serial-design.md`, `2026-11-27-audit-dead-code-census-design.md`,
-and `2026-11-30-audit-manager-incremental-design.md` (this repo's move and the coverage ledger).
+and `2026-11-30-audit-manager-incremental-design.md` (this repo's move and the coverage ledger). The in-repo contracts are `docs/coverage-json.md` (the
+ledger), `docs/run-json.md` (the run record) and `skills/audit/SKILL.md` §1 (the census output).
 
 ## Purpose
 
