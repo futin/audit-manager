@@ -4,9 +4,9 @@
 // unless --dry-run, audits/coverage.json.
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-import { GREP_DIMENSIONS } from "./census.mjs";
+import { isMain, parseCli } from "./cli.mjs";
+import { GREP_DIMENSIONS } from "./dimensions.mjs";
 import { SCHEMA, contentVersions, isValid, readLedger, serializeLedger } from "./ledger.mjs";
 import { READ_THRESHOLD, coveredFraction } from "./reads.mjs";
 
@@ -143,10 +143,10 @@ function loadSpans(state) {
 }
 
 function main(argv) {
-  const positional = argv.filter((a, i) => !a.startsWith("--") && argv[i - 1] !== "--state");
-  const stateIdx = argv.indexOf("--state");
-  const state = stateIdx >= 0 ? argv[stateIdx + 1] : undefined;
-  const dryRun = argv.includes("--dry-run");
+  const args = parseCli(argv, { state: { type: "string" }, "dry-run": { type: "boolean" } });
+  const positional = args?.positionals ?? [];
+  const state = args?.values.state;
+  const dryRun = Boolean(args?.values["dry-run"]);
   if (positional.length !== 1 || !state) {
     process.stderr.write("usage: record.mjs <repo> --state <dir> [--dry-run]\n");
     return 2;
@@ -176,12 +176,4 @@ function main(argv) {
   return 0;
 }
 
-function resolvedArgv1() {
-  try {
-    return fs.realpathSync(process.argv[1]);
-  } catch {
-    return path.resolve(process.argv[1]);
-  }
-}
-
-if (process.argv[1] && resolvedArgv1() === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));

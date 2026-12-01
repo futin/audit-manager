@@ -1092,7 +1092,8 @@ test("knip output with a category turned off by the repo's knip config still ran
 
 // --- Task 2: line counting, LOC denominators, per-dimension deep scope ------------------------------------------------------------------------------
 
-import { countLines, isSourceFile, isDocFile, DIMENSIONS, GREP_DIMENSIONS } from "../census.mjs";
+import { isSourceFile, isDocFile } from "../census.mjs";
+import { DIMENSIONS, GREP_DIMENSIONS } from "../dimensions.mjs";
 
 const GIT_ID = ["-c", "user.name=t", "-c", "user.email=t@t"];
 
@@ -1127,14 +1128,6 @@ const SCOPE_LAYOUT = {
   "docs/ü file.md": "# u\n",
 };
 const FIVE_SOURCE = ["client/c.tsx", "db/migrations/001.sql", "lib/d.ts", "server/a.ts", "server/b.ts"];
-
-test("countLines: empty, one line, trailing newline, CRLF", () => {
-  assert.equal(countLines(""), 0);
-  assert.equal(countLines("a"), 1);
-  assert.equal(countLines("a\n"), 1);
-  assert.equal(countLines("a\nb\n"), 2);
-  assert.equal(countLines("a\r\nb"), 2);
-});
 
 test("DIMENSIONS is the report order and GREP_DIMENSIONS the grep-rule three", () => {
   assert.deepEqual(DIMENSIONS, ["architecture", "fe-be", "db", "runtime", "tests", "docs", "bugs", "security"]);

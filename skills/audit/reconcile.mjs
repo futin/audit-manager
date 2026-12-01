@@ -9,9 +9,9 @@
 // CLI: node reconcile.mjs --state <dir> [--prior <run.json>]   reads <dir>/scope.json, writes <dir>/priors-routed.json.
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-import { DIMENSIONS } from "./census.mjs";
+import { isMain, parseCli } from "./cli.mjs";
+import { DIMENSIONS } from "./dimensions.mjs";
 
 /** Prior statuses that are still open defects; resolved and refuted priors are history, not routed. */
 const OPEN = new Set([undefined, "new", "still-open", "carried-unchanged", "carried-not-run"]);
@@ -74,9 +74,9 @@ export function recheckStatus(verdict) {
 }
 
 function main(argv) {
-  const arg = (name) => (argv.indexOf(name) >= 0 ? argv[argv.indexOf(name) + 1] : undefined);
-  const state = arg("--state");
-  const prior = arg("--prior");
+  const args = parseCli(argv, { state: { type: "string" }, prior: { type: "string" } });
+  const state = args?.values.state;
+  const prior = args?.values.prior;
   if (!state) {
     process.stderr.write("usage: reconcile.mjs --state <dir> [--prior <run.json>]\n");
     return 2;
@@ -89,12 +89,4 @@ function main(argv) {
   return 0;
 }
 
-function resolvedArgv1() {
-  try {
-    return fs.realpathSync(process.argv[1]);
-  } catch {
-    return path.resolve(process.argv[1]);
-  }
-}
-
-if (process.argv[1] && resolvedArgv1() === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));

@@ -30,11 +30,13 @@
  * this script is for: --https accepts only 443, 8443 and 10000, so the tailnet
  * port could never match the local one.
  */
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { connect } from 'node:net';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { isMain } from '../skills/audit/cli.mjs';
 
 const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -255,16 +257,5 @@ async function main(argv) {
   return COMMANDS[command](port, cli, dryRun);
 }
 
-// Guarded so importing this module (the suite does, to prove it) runs nothing. argv[1] goes through realpath because the script is also reached through a
-// symlink; resolve() is the fallback when realpath throws.
-function isMain() {
-  if (!process.argv[1]) return false;
-  const self = fileURLToPath(import.meta.url);
-  try {
-    return realpathSync(process.argv[1]) === self;
-  } catch {
-    return resolve(process.argv[1]) === resolve(self);
-  }
-}
-
-if (isMain()) process.exitCode = await main(process.argv.slice(2));
+// Guarded so importing this module (the suite does) runs nothing; isMain is the skill's shared entry guard, which realpaths argv[1] for the symlink.
+if (isMain(import.meta.url)) process.exitCode = await main(process.argv.slice(2));

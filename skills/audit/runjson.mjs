@@ -8,10 +8,10 @@
 //   writing when the run is invalid or a routed prior finding is missing from findings.json (every prior lands somewhere — spec "Dropped findings").
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-import { DIMENSIONS } from "./census.mjs";
 import { findTranscript } from "./checkpoint.mjs";
+import { isMain, parseCli } from "./cli.mjs";
+import { DIMENSIONS } from "./dimensions.mjs";
 import { countSeverities } from "./grade.mjs";
 import { transcriptUsage } from "./reads.mjs";
 import { dimUniverse } from "./record.mjs";
@@ -154,9 +154,9 @@ function agentCost(agents) {
 }
 
 function main(argv) {
-  const arg = (name) => (argv.indexOf(name) >= 0 ? argv[argv.indexOf(name) + 1] : undefined);
-  const state = arg("--state");
-  const out = arg("--out");
+  const args = parseCli(argv, { state: { type: "string" }, out: { type: "string" } });
+  const state = args?.values.state;
+  const out = args?.values.out;
   if (!state || !out) {
     process.stderr.write("usage: runjson.mjs --state <dir> --out <audits/…-audit.json>\n");
     return 2;
@@ -188,12 +188,4 @@ function main(argv) {
   return 0;
 }
 
-function resolvedArgv1() {
-  try {
-    return fs.realpathSync(process.argv[1]);
-  } catch {
-    return path.resolve(process.argv[1]);
-  }
-}
-
-if (process.argv[1] && resolvedArgv1() === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));

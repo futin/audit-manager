@@ -6,19 +6,34 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+
+import { isMain } from "./cli.mjs";
+
+// Types: the JSDoc below is the board's type for this module. After changing an exported signature, run `pnpm types:skill` to regenerate the committed
+// register.d.mts beside it (never hand-edit that file); a Jest test fails while the two differ.
+
+/** @typedef {{ path: string, scope: string, name: string, registeredAt: string, updatedAt: string }} Entry */
+/** @typedef {{ schema: number, repos: Entry[] }} Registry */
 
 export const SCHEMA = 1;
 
 const USAGE = "usage: register.mjs --repo <path> [--scope <scope>] | --remove --repo <path>";
 
-/** `<AM_HOME or ~/.audit-manager>/registry.json`. */
+/**
+ * `<AM_HOME or ~/.audit-manager>/registry.json`.
+ * @param {Record<string, string | undefined>} [env]
+ * @returns {string}
+ */
 export function registryFile(env = process.env) {
   return path.join(env.AM_HOME || path.join(os.homedir(), ".audit-manager"), "registry.json");
 }
 
-/** The registry at `file`, `{ registry }`, or `{ unreadable: <cause> }`. A missing file is an empty registry. */
+/**
+ * The registry at `file`, `{ registry }`, or `{ unreadable: <cause> }`. A missing file is an empty registry.
+ * @param {string} file
+ * @returns {{ registry: Registry } | { unreadable: string }}
+ */
 export function readRegistry(file) {
   let text;
   try {
@@ -39,14 +54,25 @@ export function readRegistry(file) {
   return { registry: parsed };
 }
 
-/** Display name: the folder's basename, with the scope appended for a scoped entry (the root is `path` minus its trailing `/<scope>`). */
+/**
+ * Display name: the folder's basename, with the scope appended for a scoped entry (the root is `path` minus its trailing `/<scope>`).
+ * @param {string} p
+ * @param {string} scope
+ * @returns {string}
+ */
 export function entryName(p, scope) {
   if (scope === ".") return path.basename(p);
   const root = p.endsWith(`/${scope}`) ? p.slice(0, -(scope.length + 1)) : p;
   return `${path.basename(root)} › ${scope}`;
 }
 
-/** A new registry with `path` registered or refreshed; later duplicates of the same path are dropped. */
+/**
+ * A new registry with `path` registered or refreshed; later duplicates of the same path are dropped.
+ * @param {Registry} registry
+ * @param {{ path: string, scope: string }} entry
+ * @param {Date} now
+ * @returns {Registry}
+ */
 export function upsertEntry(registry, { path: p, scope }, now) {
   const stamp = now.toISOString();
   const repos = [];
@@ -62,13 +88,23 @@ export function upsertEntry(registry, { path: p, scope }, now) {
   return { ...registry, repos };
 }
 
-/** A new registry without any entry for `path`, and whether one was dropped. */
+/**
+ * A new registry without any entry for `path`, and whether one was dropped.
+ * @param {Registry} registry
+ * @param {string} p
+ * @returns {{ registry: Registry, removed: boolean }}
+ */
 export function removeEntry(registry, p) {
   const repos = registry.repos.filter((e) => e.path !== p);
   return { registry: { ...registry, repos }, removed: repos.length !== registry.repos.length };
 }
 
-/** Atomic write: temp file in the same directory, then rename. Throws on failure. */
+/**
+ * Atomic write: temp file in the same directory, then rename. Throws on failure.
+ * @param {string} file
+ * @param {Registry} registry
+ * @returns {void}
+ */
 export function saveRegistry(file, registry) {
   const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true });
@@ -84,7 +120,12 @@ export function saveRegistry(file, registry) {
 
 const warn = (msg) => process.stderr.write(`register.mjs: ${msg}\n`);
 
-/** Runs the CLI. Always returns 0; every problem is a stderr warning. */
+/**
+ * Runs the CLI. Always returns 0; every problem is a stderr warning.
+ * @param {string[]} argv
+ * @param {Record<string, string | undefined>} [env]
+ * @returns {number}
+ */
 export function main(argv, env = process.env) {
   try {
     let values;
@@ -128,12 +169,4 @@ export function main(argv, env = process.env) {
   return 0;
 }
 
-function resolvedArgv1() {
-  try {
-    return fs.realpathSync(process.argv[1]);
-  } catch {
-    return path.resolve(process.argv[1]);
-  }
-}
-
-if (process.argv[1] && resolvedArgv1() === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));

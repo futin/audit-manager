@@ -18,10 +18,12 @@
 // commits and never pushes on its own — when to publish is the user's call.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { isMain } from '../skills/audit/cli.mjs';
 
 export const PLUGIN_ID = 'audit-manager@audit-manager-marketplace';
 export const MARKETPLACE = 'audit-manager-marketplace';
@@ -237,19 +239,8 @@ function main(argv) {
   console.log('restart Claude Code for the new skills to load');
 }
 
-// Guarded so the suite can import the helpers without reinstalling anything as a side effect. argv[1] goes through realpath because the script is also
-// reached through a symlink; resolve() is the fallback when realpath throws (a path that vanished).
-function isMain() {
-  if (!process.argv[1]) return false;
-  const self = fileURLToPath(import.meta.url);
-  try {
-    return realpathSync(process.argv[1]) === self;
-  } catch {
-    return resolve(process.argv[1]) === resolve(self);
-  }
-}
-
-if (isMain()) {
+// Guarded so importing this module (the suite does) runs nothing; isMain is the skill's shared entry guard, which realpaths argv[1] for the symlink.
+if (isMain(import.meta.url)) {
   try {
     main(process.argv.slice(2));
   } catch (error) {

@@ -16,9 +16,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-import { countLines } from "./census.mjs";
+import { isMain, parseCli } from "./cli.mjs";
+import { countLines } from "./lines.mjs";
 import { readSpans } from "./reads.mjs";
 
 /** Path of `agent-<agentId>.jsonl` under any `<projects>/<project>/<session>/subagents/`, or null. */
@@ -60,25 +60,6 @@ function safeReaddir(dir) {
   try { return fs.readdirSync(dir); } catch { return []; }
 }
 
-// import.meta.url is the realpath, argv[1] is whatever was typed — through the ~/.claude/skills symlink the two differ, and an unresolved compare made
-// the CLI a silent no-op that exited 0 (2026-10-31 backlog-manager audit). Same guard as census.mjs.
-function resolvedArgv1() {
-  try { return fs.realpathSync(process.argv[1]); } catch { return path.resolve(process.argv[1]); }
-}
-
-/** `{ positional: string[], flags: { [name]: string } }`; every `--flag` takes one value. Null on a flag with no value. */
-function parseArgs(argv) {
-  const positional = [];
-  const flags = {};
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i].startsWith("--")) {
-      if (i + 1 >= argv.length) return null;
-      flags[argv[i].slice(2)] = argv[++i];
-    } else positional.push(argv[i]);
-  }
-  return { positional, flags };
-}
-
 /** Writes `<dir>/<agentId>.json` with the agent's read spans for `dim`; line counts come from the working tree of `repo`. */
 function writeSpans(jsonl, { agentId, dir, dim, repo }) {
   const lineCount = (rel) => {
@@ -95,13 +76,14 @@ function writeSpans(jsonl, { agentId, dir, dim, repo }) {
 }
 
 const USAGE = 'usage: checkpoint.mjs <agentId> <findings-raw.md> [--header "<dimension>"] [--spans <dir> --dim <dim> [--repo <root>]]';
-const KNOWN_FLAGS = new Set(["header", "spans", "dim", "repo"]);
 
-if (process.argv[1] && resolvedArgv1() === fileURLToPath(import.meta.url)) {
-  const args = parseArgs(process.argv.slice(2));
-  const [agentId, out] = args?.positional ?? [];
-  const flags = args?.flags ?? {};
-  if (!args || !agentId || !out || args.positional.length > 2 || Object.keys(flags).some((f) => !KNOWN_FLAGS.has(f)) || (flags.spans && !flags.dim)) {
+if (isMain(import.meta.url)) {
+  const args = parseCli(process.argv.slice(2), {
+    header: { type: "string" }, spans: { type: "string" }, dim: { type: "string" }, repo: { type: "string" },
+  });
+  const [agentId, out] = args?.positionals ?? [];
+  const flags = args?.values ?? {};
+  if (!args || !agentId || !out || args.positionals.length > 2 || (flags.spans && !flags.dim)) {
     console.error(USAGE);
     process.exit(2);
   }

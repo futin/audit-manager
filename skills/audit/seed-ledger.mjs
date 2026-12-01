@@ -9,8 +9,10 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { DIMENSIONS, countLines } from "./census.mjs";
+import { isMain, parseCli } from "./cli.mjs";
+import { DIMENSIONS } from "./dimensions.mjs";
 import { SCHEMA, makeRunId, serializeLedger, templateHash } from "./ledger.mjs";
+import { countLines } from "./lines.mjs";
 import { READ_THRESHOLD, coveredFraction, readSpans } from "./reads.mjs";
 import { scopePathOf } from "./scope.mjs";
 
@@ -59,26 +61,16 @@ export function agentDimension(prompt, description) {
   return null;
 }
 
-function parseArgs(argv) {
-  const positional = [];
-  const flags = {};
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--force") flags.force = true;
-    else if (argv[i].startsWith("--")) {
-      if (i + 1 >= argv.length) return null;
-      flags[argv[i].slice(2)] = argv[++i];
-    } else positional.push(argv[i]);
-  }
-  return { positional, flags };
-}
-
 function fail(message) {
   process.stderr.write(`${message}\n`);
   return 1;
 }
 
 function main(argv) {
-  const args = parseArgs(argv);
+  const parsed = parseCli(argv, {
+    at: { type: "string" }, tier: { type: "string" }, repo: { type: "string" }, after: { type: "string" }, force: { type: "boolean" },
+  });
+  const args = parsed && { positional: parsed.positionals, flags: parsed.values };
   if (!args || args.positional.length !== 1 || !args.flags.at || !["quick", "deep"].includes(args.flags.tier)) {
     process.stderr.write("usage: seed-ledger.mjs <session-id> --at <commit> --tier <quick|deep> [--repo .] [--force] [--after <ISO time>]\n");
     return 2;
@@ -177,12 +169,4 @@ function main(argv) {
   return 0;
 }
 
-function resolvedArgv1() {
-  try {
-    return fs.realpathSync(process.argv[1]);
-  } catch {
-    return path.resolve(process.argv[1]);
-  }
-}
-
-if (process.argv[1] && resolvedArgv1() === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));
