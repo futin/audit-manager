@@ -529,7 +529,11 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files }) {
 export function coveredFraction(entry, lineCount) {
   if (!lineCount) return entry.okReads > 0 ? 1 : 0;
   let covered = 0;
-  for (const [a, b] of unionSpans(entry.spans)) covered += Math.min(b, lineCount) - Math.max(a, 1) + 1;
+  for (const [a, b] of unionSpans(entry.spans)) {
+    const lo = Math.max(a, 1);
+    const hi = Math.min(b, lineCount);
+    if (lo <= hi) covered += hi - lo + 1;
+  }
   return Math.max(0, Math.min(1, covered / lineCount));
 }
 

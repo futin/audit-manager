@@ -62,6 +62,13 @@ test("empty file: a successful read covers it fully; an errored-only read covers
   assert.equal(coveredFraction(bad, 0), 0);
 });
 
+test("coveredFraction clamps both ends of a span: one past the end of the file covers nothing and never cancels real coverage", () => {
+  assert.equal(coveredFraction({ spans: [[1, 100], [150, 200]], okReads: 1 }, 100), 1);
+  assert.equal(coveredFraction({ spans: [[150, 200]], okReads: 1 }, 100), 0);
+  assert.equal(coveredFraction({ spans: [[90, 120]], okReads: 1 }, 100), 0.11);
+  assert.equal(coveredFraction({ spans: [[0, 10]], okReads: 1 }, 100), 0.1);
+});
+
 test("Bash read commands", () => {
   const cases = [
     ["sed -n '10,20p' src/a.ts", [[10, 20]]],

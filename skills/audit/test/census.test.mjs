@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { isFixturePath, runCensus } from "../census.mjs";
+import { isFixturePath, isTestCodeFile, runCensus } from "../census.mjs";
 import { cliEnv, fakeBin, isolatedPathDir, makeTmpRepo, withEnv } from "./helpers.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -298,6 +298,45 @@ test("tests.testFileCount is 1 and sourceFileCount is at least 4", () => {
   const census = runCensus(dir);
   assert.equal(census.tests.testFileCount, 1);
   assert.ok(census.tests.sourceFileCount >= 4);
+});
+
+test("isTestCodeFile counts this repo's test code, never a fixture dir's files", () => {
+  for (const rel of [
+    "src/a.test.ts",
+    "src/a.spec.js",
+    "test/app.e2e.ts",
+    "skills/audit/test/helpers.mjs",
+    "test/fixtures.ts",
+    "src/test/java/com/x/FooTest.java",
+    "tests/test_api.py",
+  ]) {
+    assert.equal(isTestCodeFile(rel), true, rel);
+  }
+  for (const rel of [
+    "skills/audit/test/fixture/server/index.ts",
+    "skills/audit/test/fixture/server/index.test.ts",
+    "skills/audit/test/fixture-legacy/bold-lines.md",
+    "test/__snapshots__/a.test.ts.snap",
+    "tests/data/sample.json",
+    "test/fixtures/payload.ts",
+    "pkg/testdata/x.go",
+    "src/app.ts",
+  ]) {
+    assert.equal(isTestCodeFile(rel), false, rel);
+  }
+  assert.equal(isSourceFile("skills/audit/test/fixture/server/index.ts"), false);
+});
+
+test("tests.testFileCount skips fixture dirs and non-code files under test/; sourceFileCount and zeroTestDirs follow", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-tests-"));
+  for (const rel of ["src/a.ts", "src/a.test.ts", "test/helpers.mjs", "test/fixture/b.ts", "test/fixture/b.test.ts", "test/fixture/notes.md"]) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), "export const x = 1;\n");
+  }
+  const census = runCensus(dir);
+  assert.equal(census.tests.testFileCount, 2);
+  assert.equal(census.tests.sourceFileCount, 1);
+  assert.ok(!census.tests.zeroTestDirs.includes("src"));
 });
 
 test("tests.runners includes vitest", () => {
