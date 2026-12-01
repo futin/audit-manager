@@ -53,4 +53,5 @@ the docs above describe what the code does now.
     - server/src/skill/skill.ts
     - skills/audit/SKILL.md
   kind: overview
+  verified: 98d6861f4b244f8c534652a397251ad0cd7acd6f
 -->
