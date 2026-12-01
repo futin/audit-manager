@@ -1,59 +1,54 @@
 #!/usr/bin/env node
-// Per-dimension grades on two ladders (spec D6): the severity ladder over Criticals and Importants, and the Minor-density ladder over Minors per
-// 10 KLOC. A dimension gets the worse of the two; the overall grade and its one-letter bump follow SKILL.md §5 unchanged.
+// Health score (spec 2026-11-30): per dimension penalty = 10·C + 3·I + Minors per 10 KLOC, score = round(1000 / (10 + penalty)) on 0–100, lettered
+// A 90 · B 75 · C 60 · D 45 · E 30 · F 0. Overall = min(round(mean of the scores that ran), lowest + 15); heldBy names the lowest dimension when the
+// cap strictly decided it (tie: first in DIMENSIONS order).
 //
 // CLI: node grade.mjs --state <dir>   reads <dir>/findings.json, <dir>/census.json (loc) and <dir>/scope.json (the dimensions that ran),
-//                                     writes <dir>/grades.json = { [dim]: { grade, note? }, overall, bump }.
+//                                     writes <dir>/grades.json = { [dim]: { score, grade, note? }, overall, overallScore, heldBy? }.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const LADDER = ["A", "B", "C", "D", "F"];
-const worse = (a, b) => (LADDER.indexOf(a) >= LADDER.indexOf(b) ? a : b);
+import { DIMENSIONS } from "./census.mjs";
 
-/** Today's ladder without its 1·M term: score = 10·C + 3·I; A = 0 · B ≤ 2 · C ≤ 6 · D ≤ 12 · F > 12. B is unreachable — intended (spec D6). */
-export function severityGrade(C, I) {
-  const score = 10 * C + 3 * I;
-  if (score === 0) return "A";
-  if (score <= 2) return "B";
-  if (score <= 6) return "C";
-  if (score <= 12) return "D";
-  return "F";
+export const WEIGHT_CRITICAL = 10;
+export const WEIGHT_IMPORTANT = 3;
+export const SCORE_DIVISOR = 10;
+export const CAP_ABOVE_WEAKEST = 15;
+/** Letter bands, best first: [letter, lowest score in the band]. */
+export const BANDS = Object.freeze([["A", 90], ["B", 75], ["C", 60], ["D", 45], ["E", 30], ["F", 0]].map((b) => Object.freeze(b)));
+
+/** 10·C + 3·I + Minors per 10 KLOC; the Minor term is 0 when loc is not a finite number above 0. */
+export function dimensionPenalty({ C, I, M, loc }) {
+  const minors = Number.isFinite(loc) && loc > 0 ? (M * 10000) / loc : 0;
+  return WEIGHT_CRITICAL * C + WEIGHT_IMPORTANT * I + minors;
 }
 
-// Upper bounds (inclusive) in Minors per 10 KLOC; A is exactly zero Minors, above D is F.
-//
-// The values are today's 1·M ladder (B ≤ 2 · C ≤ 6 · D ≤ 12) read per 10 KLOC instead of per repo: a 10 KLOC repo grades exactly as it did before
-// the split, a bigger repo is allowed proportionally more Minors, and the numbers stay ones a reader of SKILL.md §5 already knows.
-// Acceptance (spec D6), measured 2026-11-30 on the dashboard tree the 2026-11-29 report audited: tests 21 Minors over 66,683 source lines = 3.1 per
-// 10 KLOC → C; docs 13 Minors over 22,175 doc lines = 5.9 → C. Both were F under the raw count; neither is F here. Halving the thresholds would put both at D — still
-// passing the acceptance case, but grading a 66 KLOC repo's 21 test nits the same as a 3-Important dimension, which overstates them.
-export const DENSITY_THRESHOLDS = Object.freeze({ B: 2, C: 6, D: 12 });
+/** round(1000 / (10 + penalty)), half rounds up. */
+export const scoreOf = (penalty) => Math.round((SCORE_DIVISOR * 100) / (SCORE_DIVISOR + penalty));
 
-/** Minors per 10 KLOC on the density ladder; null when there is no denominator (loc 0 or missing). */
-export function densityGrade(minors, loc) {
-  if (!Number.isFinite(loc) || loc <= 0) return null;
-  if (minors === 0) return "A";
-  const density = (minors * 10000) / loc;
-  if (density <= DENSITY_THRESHOLDS.B) return "B";
-  if (density <= DENSITY_THRESHOLDS.C) return "C";
-  if (density <= DENSITY_THRESHOLDS.D) return "D";
-  return "F";
+export function letterOf(score) {
+  return BANDS.find(([, min]) => score >= min)[0];
 }
 
 export function gradeDimension({ C, I, M, loc }) {
-  const severity = severityGrade(C, I);
-  const density = densityGrade(M, loc);
-  if (density === null) return { grade: severity, note: "severity only: no denominator" };
-  return { grade: worse(severity, density) };
+  const score = scoreOf(dimensionPenalty({ C, I, M, loc }));
+  const out = { score, grade: letterOf(score) };
+  if (!Number.isFinite(loc) || loc <= 0) out.note = "severity only: no denominator";
+  return out;
 }
 
-/** Worst grade among the dimensions that ran, bumped one letter when more than one ran and exactly one holds it (never from A; no E). */
-export function overallGrade(grades) {
-  if (grades.length === 0) return { overall: null, bump: false };
-  const worst = grades.reduce(worse);
-  const bump = grades.length > 1 && worst !== "A" && grades.filter((g) => g === worst).length === 1;
-  return { overall: bump ? LADDER[LADDER.indexOf(worst) - 1] : worst, bump };
+/** min(round(mean), lowest + 15) over [dim, score] entries in DIMENSIONS order; heldBy names the lowest dim only when the cap strictly decided it. */
+export function overallOf(entries) {
+  if (entries.length === 0) return { overallScore: null, overall: null };
+  const scores = entries.map(([, s]) => s);
+  const mean = Math.round(scores.reduce((a, b) => a + b, 0) / scores.length);
+  const lowest = Math.min(...scores);
+  const cap = lowest + CAP_ABOVE_WEAKEST;
+  const overallScore = Math.min(mean, cap);
+  const out = { overallScore, overall: letterOf(overallScore) };
+  if (cap < mean) out.heldBy = entries.find(([, s]) => s === lowest)[0];
+  return out;
 }
 
 /** Statuses that describe an open defect in the repo; carried-not-run, resolved and refuted are not graded. */
@@ -75,7 +70,9 @@ export function gradeRun({ findings, dims, loc }) {
     const denominator = dim === "docs" ? loc?.docs : loc?.source;
     out[dim] = gradeDimension({ C, I, M, loc: denominator });
   }
-  return { ...out, ...overallGrade(dims.map((d) => out[d].grade)) };
+  const rank = (d) => (DIMENSIONS.includes(d) ? DIMENSIONS.indexOf(d) : DIMENSIONS.length);
+  const ordered = [...dims].sort((a, b) => rank(a) - rank(b));
+  return { ...out, ...overallOf(ordered.map((d) => [d, out[d].score])) };
 }
 
 const readJson = (file) => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : undefined);
