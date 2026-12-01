@@ -123,3 +123,20 @@ test("CLI: docs uses loc.docs, every other dimension loc.source; missing loc →
   const bare = runCli(stateWith(minors("tests", 5), { loc: null, dims: ["tests"] }));
   assert.deepEqual(bare.tests, { score: 100, grade: "A", note: NOTE });
 });
+
+test("CLI: no --state → exit 2 with usage, writes nothing", () => {
+  const r = spawnSync(process.execPath, [CLI], { encoding: "utf8" });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /usage: grade\.mjs --state <dir>/);
+  const dangling = spawnSync(process.execPath, [CLI, "--state"], { encoding: "utf8" });
+  assert.equal(dangling.status, 2);
+});
+
+test("CLI: no scope.json → grades exactly the dimensions the findings name", () => {
+  const dir = stateWith([f(["bugs"], "Important"), f(["db", "bugs"], "Minor", "resolved")]);
+  fs.rmSync(path.join(dir, "scope.json"));
+  const grades = runCli(dir);
+  assert.deepEqual(Object.keys(grades).filter((k) => !k.startsWith("overall") && k !== "heldBy"), ["bugs", "db"]);
+  assert.deepEqual(grades.bugs, { score: 77, grade: "B" });
+  assert.deepEqual(grades.db, { score: 100, grade: "A" });
+});
