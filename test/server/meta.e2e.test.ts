@@ -1,9 +1,6 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 
-import { REPO_ROOT } from '../../server/src/skill/skill';
 import { bootApp, makeHome, writeRegistry } from '../fixtures';
 
 const e = (path: string) => ({ path, scope: '.', name: 'n', registeredAt: 'x', updatedAt: 'x' });
@@ -17,9 +14,9 @@ describe('meta API', () => {
   });
   afterEach(() => app.close());
 
-  it('reports version, projects root and the eight dimensions in order', async () => {
+  it('reports projects root and the eight dimensions in order', async () => {
     const res = await request(app.getHttpServer()).get('/api/meta').expect(200);
-    expect(res.body.version).toBe(JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).version);
+    expect(res.body).not.toHaveProperty('version');
     expect(res.body.projectsRoot).toBe('/some/projects');
     expect(res.body.dimensions).toEqual(['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security']);
   });

@@ -7,7 +7,7 @@ interaction). This folder and the canvas always hold the latest design only; old
 **The spec wins.** Where a mock and a spec disagree, build what the spec says. Every known difference is listed below, with the spec that owns it;
 anything not listed, the mock is the layout to match. A spec that changes the design updates the boards here and its rows below in the same branch.
 
-Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-design.md), **HS** = [health score](../../superpowers/specs/2026-11-30-health-score-design.md).
+Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-design.md), **HS** = [health score](../../superpowers/specs/2026-11-30-health-score-design.md), **CR** = [CI + releases](../../superpowers/specs/2026-12-01-ci-release-design.md).
 
 | Spec | Mock | Where | Mock draws | Spec says |
 |---|---|---|---|---|
@@ -35,3 +35,5 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | HS | Run | fe-be card | 2 Important, so the cap shows; the findings list below still has the fixture's one | live data |
 | HS | Run | line under `Overall B 78` | the capped state only | four states, in the spec's order of precedence: regraded, capped, none; regraded and capped together |
 | HS | Settings | side rail | letters only | same: the rail shows no score |
+| CR | all | rail version chip | "v0.1.0", from `package.json` | label from git tags via ui-kit's `chipLabel`: `vX.Y.Z` on the tag, `vX.Y.Z+N` N commits past it; ui-kit's unseen-release dot; absent with no tag or a failed `/api/releases` read |
+| CR | all | chip click | nothing | opens ui-kit's What's new drawer (no board: the drawer's markup is ui-kit's, shared with backlog-manager); Escape closes it; full width at ≤ 700 px |

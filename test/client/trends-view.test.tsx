@@ -5,7 +5,7 @@ import { TrendsView } from '../../client/src/views/Trends/TrendsView';
 import type { AgingItem, Meta, RowSummary, TrendColumn, TrendsResponse } from '../../shared/types';
 
 const DIMS = ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security'];
-const meta: Meta = { version: '0.1.0', projectsRoot: '/p', registryCount: 3, dimensions: DIMS };
+const meta: Meta = { projectsRoot: '/p', registryCount: 3, dimensions: DIMS };
 const TODAY = '2026-11-30';
 const ID = 'cad';
 

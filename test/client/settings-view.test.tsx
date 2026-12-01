@@ -8,7 +8,7 @@ import { STORAGE_KEY } from '../../client/src/lib/displaySettings';
 import { SettingsView } from '../../client/src/views/Settings/SettingsView';
 import type { BoardSettings, Meta, RegistryView } from '../../shared/types';
 
-const meta: Meta = { version: '0.1.0', projectsRoot: '~/Documents/custom-projects', registryCount: 2, dimensions: [] };
+const meta: Meta = { projectsRoot: '~/Documents/custom-projects', registryCount: 2, dimensions: [] };
 const entry = (id: string, name: string, scope: string, folderFound = true) => ({
   id, name, scope, path: `/p/${name}`, registeredAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-02T00:00:00Z', folderFound
 });
