@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { execSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -26,7 +28,33 @@ describe('skill bridge', () => {
 
   it('exposes the register module', async () => {
     const skill = await loadSkill();
-    expect(skill.register.entryName('/a/b/apps/web', 'apps/web')).toBe('b › apps/web');
+    expect(skill.register.registryFile({ AM_HOME: '/x' })).toBe('/x/registry.json');
+    const missing = join(mkdtempSync(join(tmpdir(), 'am-reg-')), 'nope', 'registry.json');
+    expect(skill.register.readRegistry(missing)).toEqual({ registry: { schema: 1, repos: [] } });
+  });
+
+  it('the committed register.d.mts is what `types:skill` generates from register.mjs', () => {
+    // Only the tsc segment, with its --outDir swapped for a fresh tmpdir: the copy step after `&&` would overwrite the committed file and hide drift.
+    const script = (JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string> }).scripts['types:skill'];
+    const tscSegment = script.split('&&')[0].trim();
+    expect(tscSegment).toMatch(/^tsc .*--outDir \S+/);
+    const out = mkdtempSync(join(tmpdir(), 'am-dts-'));
+    try {
+      execSync(tscSegment.replace(/--outDir \S+/, `--outDir ${JSON.stringify(out)}`), {
+        cwd: REPO_ROOT,
+        env: { ...process.env, PATH: `${join(REPO_ROOT, 'node_modules/.bin')}:${process.env.PATH ?? ''}` },
+        stdio: 'pipe'
+      });
+      expect(readFileSync(join(out, 'register.d.mts'), 'utf8')).toBe(readFileSync(join(REPO_ROOT, 'skills/audit/register.d.mts'), 'utf8'));
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  });
+
+  it('skill.ts loads the dimensions leaf, never census.mjs, and types register without a double cast', () => {
+    const src = readFileSync(join(REPO_ROOT, 'server/src/skill/skill.ts'), 'utf8');
+    expect(src).not.toContain('census.mjs');
+    expect(src).not.toContain('as unknown as');
   });
 
   it('exposes the grade functions', async () => {

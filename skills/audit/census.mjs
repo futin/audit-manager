@@ -20,7 +20,10 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+
+import { isMain } from "./cli.mjs";
+import { DIMENSIONS } from "./dimensions.mjs";
+import { countLines } from "./lines.mjs";
 
 // Directory names the walker never enters, regardless of file source.
 const DIR_SKIP = new Set([
@@ -407,14 +410,6 @@ function listFilesWalk(repoPath) {
 
   walk(repoPath);
   return results;
-}
-
-/** Line count that doesn't over-count a trailing newline. */
-export function countLines(content) {
-  if (content.length === 0) return 0;
-  const matches = content.match(/\n/g);
-  const newlines = matches ? matches.length : 0;
-  return content.endsWith("\n") ? newlines : newlines + 1;
 }
 
 function buildInventory(ctx) {
@@ -1477,10 +1472,6 @@ const SECTIONS = {
 // One deterministic rule per dimension (the templates' prose is not computable as written); SKILL.md §1 gives the `scope` and `loc` shape, and
 // docs/coverage-json.md the ledger that consumes it.
 
-/** Every dimension, in the report's order (SKILL.md §4 "Rank"). */
-export const DIMENSIONS = ["architecture", "fe-be", "db", "runtime", "tests", "docs", "bugs", "security"];
-/** Dimensions whose deep rule greps the whole repo; their scope is all source plus fixed sets, and `hits` are the files they must read. */
-export const GREP_DIMENSIONS = ["db", "runtime", "security"];
 // The runtime deep rule's grep tokens (references/dimensions.md runtime §Sampling), matched as literal substrings.
 const RUNTIME_TOKENS = ["pragma", "Worker", "setInterval", "spawn", "cache", "queue"];
 
@@ -1649,12 +1640,6 @@ function main() {
   }
 }
 
-// import.meta.url is the realpath, argv[1] is whatever was typed — through the ~/.claude/skills symlink the two differ and the census printed nothing.
-function resolvedArgv1() {
-  try { return fs.realpathSync(process.argv[1]); } catch { return path.resolve(process.argv[1]); }
-}
-const isMainModule = process.argv[1] !== undefined && resolvedArgv1() === fileURLToPath(import.meta.url);
-
-if (isMainModule) {
+if (isMain(import.meta.url)) {
   main();
 }

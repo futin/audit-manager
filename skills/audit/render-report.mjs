@@ -7,9 +7,9 @@
 // CLI: node render-report.mjs <run.json>   prints the markdown.
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-import { DIMENSIONS } from "./census.mjs";
+import { isMain } from "./cli.mjs";
+import { DIMENSIONS } from "./dimensions.mjs";
 import { CAP_ABOVE_WEAKEST } from "./grade.mjs";
 
 const SEVERITY_ORDER = ["Critical", "Important", "Minor"];
@@ -154,12 +154,4 @@ function main(argv) {
   return 0;
 }
 
-function resolvedArgv1() {
-  try {
-    return fs.realpathSync(process.argv[1]);
-  } catch {
-    return path.resolve(process.argv[1]);
-  }
-}
-
-if (process.argv[1] && resolvedArgv1() === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));

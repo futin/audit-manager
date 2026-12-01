@@ -99,3 +99,14 @@ test("CLI still runs when invoked through a symlinked skills directory", () => {
   assert.equal(r.status, 0, r.stderr);
   assert.equal(fs.readFileSync(out, "utf8"), "M | z.ts:1 | c\n");
 });
+
+test("CLI: an unknown flag, or --spans without --dim → exit 2 with usage, writes nothing", () => {
+  const home = makeHome("abc123", [assistant(text("reply"))]);
+  const out = path.join(home, "out.md");
+  for (const extra of [["--bogus=x"], ["--spans", path.join(home, "spans")]]) {
+    const r = runCli(home, ["abc123", out, ...extra]);
+    assert.equal(r.status, 2, extra.join(" "));
+    assert.match(r.stderr, /^usage: checkpoint\.mjs/);
+  }
+  assert.ok(!fs.existsSync(out));
+});

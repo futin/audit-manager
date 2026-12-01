@@ -266,3 +266,11 @@ test("CLI: spans named <dim>-<k>of<m> attribute coverage to that shard only", ()
   const ledger = JSON.parse(fs.readFileSync(path.join(dir, "audits", "coverage.json"), "utf8"));
   assert.deepEqual(kinds(ledger.entries), { "src/s.ts#bugs": "listed" });
 });
+
+test("CLI: an unknown flag → exit 2 with usage, writes nothing", () => {
+  const { dir, state } = cliFixture();
+  const r = runCli(dir, state, "--bogus=x");
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /^usage: record\.mjs/);
+  assert.ok(!fs.existsSync(path.join(state, "coverage-stats.json")));
+});

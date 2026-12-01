@@ -155,3 +155,12 @@ test("a routed prior carries its firstSeen, else the prior run's date, so run.js
     { id: "F2", route: "recheck", dim: "bugs", firstSeen: "2026-11-27" },
   ]);
 });
+
+test("CLI: an unknown flag or a flag missing its value → exit 2 with usage", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "reconcile-"));
+  for (const args of [["--state", dir, "--bogus", "x"], ["--state", dir, "--prior"]]) {
+    const r = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
+    assert.equal(r.status, 2, args.join(" "));
+    assert.match(r.stderr, /^usage: reconcile\.mjs/);
+  }
+});

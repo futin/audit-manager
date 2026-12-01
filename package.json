@@ -17,6 +17,7 @@
     "test:skill": "node --test 'skills/audit/test/*.test.mjs'",
     "test:app": "TZ=Europe/Berlin NODE_OPTIONS=--experimental-vm-modules jest",
     "typecheck": "tsc --noEmit",
+    "types:skill": "tsc --allowJs --declaration --emitDeclarationOnly --skipLibCheck --target ES2022 --module nodenext --moduleResolution nodenext --outDir dist/types-skill skills/audit/register.mjs && cp dist/types-skill/register.d.mts skills/audit/register.d.mts",
     "docker:up": "docker compose up",
     "docker:down": "docker compose down",
     "docker:sync": "docker compose down && docker volume rm -f audit-manager_audit-manager-node-modules && docker compose up --build -d",

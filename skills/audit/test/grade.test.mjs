@@ -140,3 +140,11 @@ test("CLI: no scope.json → grades exactly the dimensions the findings name", (
   assert.deepEqual(grades.bugs, { score: 77, grade: "B" });
   assert.deepEqual(grades.db, { score: 100, grade: "A" });
 });
+
+test("CLI: an unknown flag → exit 2 with usage, writes nothing", () => {
+  const dir = stateWith([]);
+  const r = spawnSync(process.execPath, [CLI, "--state", dir, "--bogus", "x"], { encoding: "utf8" });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /^usage: grade\.mjs/);
+  assert.ok(!fs.existsSync(path.join(dir, "grades.json")));
+});
