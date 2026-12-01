@@ -169,7 +169,11 @@ export function isSourceFile(relPath) {
 // (npm-ecosystem runners only) the runner's name appearing as a token
 // somewhere in a package.json's raw text — same substring-with-boundaries
 // trick as FE_DEP_RE/BE_DEP_RE above, deliberately not a real package.json
-// field parse.
+// field parse. Node's built-in runner has neither a config nor a dependency, so
+// it is `node:test` when a package.json holds a `node … --test` invocation
+// (NODE_TEST_RE). Every runner check skips files under a fixture dir
+// (isFixturePath): `tests.runners` is path-less, so neither SKILL.md step 2 nor
+// the tests auditor can discount a fixture's config after the fact.
 const RUNNER_CONFIG_PATTERNS = [
   { name: "vitest", re: /^vitest\.config\.[^.]+$/ },
   { name: "jest", re: /^jest\.config\.[^.]+$/ },
@@ -177,6 +181,25 @@ const RUNNER_CONFIG_PATTERNS = [
   { name: "mocha", re: /^\.mocharc(\.[^.]+)?$/ },
 ];
 const RUNNER_DEP_NAMES = ["vitest", "jest", "playwright", "mocha"];
+// `node`, then any flags, then `--test` as a whole flag: not `--test-reporter=…`, `--testPathPattern`, nor a `nodemon`/`node_modules` prefix. Only the
+// common value-taking flags (NODE_VALUE_FLAGS) may carry a space-separated value (`--import tsx`); any other flag followed by a bare word ends the match,
+// so `node --inspect script.js --test` — `--test` there is the script's own argument — is not Node's runner.
+const NODE_VALUE_FLAGS = ["--import", "--loader", "--experimental-loader", "-r", "--require", "--env-file", "--conditions", "-C"];
+const NODE_TEST_RE = new RegExp(
+  `(?<![\\w-])node(?:\\s+(?:(?:${NODE_VALUE_FLAGS.join("|")})\\s+[^\\s-]\\S*|-{1,2}[\\w-]+(?:=\\S*)?))*\\s+--test(?![\\w=-])`,
+);
+
+// SKILL.md step 2's fixture set, matched by whole path segment: `fixture`, `fixtures`, `__fixtures__`, `testdata`, or `data` directly under
+// `test`/`tests`. Only directory segments count — the basename is the file itself.
+const FIXTURE_DIR_SEGMENTS = new Set(["fixture", "fixtures", "__fixtures__", "testdata"]);
+
+/** True when `relPath` sits under a fixture or test-data directory (see FIXTURE_DIR_SEGMENTS). */
+export function isFixturePath(relPath) {
+  const dirs = relPath.split("/").slice(0, -1);
+  return dirs.some(
+    (seg, i) => FIXTURE_DIR_SEGMENTS.has(seg) || (seg === "data" && i > 0 && (dirs[i - 1] === "test" || dirs[i - 1] === "tests")),
+  );
+}
 
 const README_BASENAME_RE = /^readme/i;
 const MARKDOWN_EXT_RE = /\.(md|markdown)$/i;
@@ -622,7 +645,8 @@ function buildTests(ctx) {
   const sourceFileCount = ctx.files.filter(isSourceFile).length;
 
   const runners = new Set();
-  for (const rel of ctx.files) {
+  const runnerFiles = ctx.files.filter((rel) => !isFixturePath(rel));
+  for (const rel of runnerFiles) {
     const base = rel.slice(rel.lastIndexOf("/") + 1);
 
     for (const { name, re } of RUNNER_CONFIG_PATTERNS) {
@@ -634,12 +658,13 @@ function buildTests(ctx) {
       for (const name of RUNNER_DEP_NAMES) {
         if (containsToken(content, name)) runners.add(name);
       }
+      if (NODE_TEST_RE.test(content)) runners.add("node:test");
     }
 
     if (base === "pytest.ini" || base === "conftest.py") runners.add("pytest");
   }
-  const hasGoMod = ctx.files.some((rel) => rel.slice(rel.lastIndexOf("/") + 1) === "go.mod");
-  const hasGoTest = ctx.files.some((rel) => rel.endsWith("_test.go"));
+  const hasGoMod = runnerFiles.some((rel) => rel.slice(rel.lastIndexOf("/") + 1) === "go.mod");
+  const hasGoTest = runnerFiles.some((rel) => rel.endsWith("_test.go"));
   if (hasGoMod && hasGoTest) runners.add("go");
 
   // Directories using the test/tests/__tests__ naming convention (the
