@@ -1,7 +1,7 @@
 # /audit — whole-repo weakness audit skill (design spec)
 
 Date: 2026-08-27
-Status: approved design, pre-implementation
+Status: implemented. This file is kept current with the skill; where it and an in-repo contract disagree, the contract wins.
 
 Later audit specs live in `~/claude-global/docs/superpowers/specs/`: `2026-11-25-audit-serial-design.md`, `2026-11-27-audit-dead-code-census-design.md`,
 and `2026-11-30-audit-manager-incremental-design.md` (this repo's move and the coverage ledger). The in-repo contracts are `docs/coverage-json.md` (the
@@ -10,7 +10,7 @@ ledger), `docs/run-json.md` (the run record) and `skills/audit/SKILL.md` §1 (th
 ## Purpose
 
 Point at any repo and get one severity-ranked report of its systemic weaknesses —
-architecture, FE/BE seams, DB inefficiency, missing tests, docs drift, bugs,
+architecture, FE/BE seams, DB inefficiency, runtime behaviour, missing tests, docs drift, bugs,
 security — each finding backed by `file:line` evidence. Fills the gap left by
 diff-scoped tools (`/code-review`, `/security-review` audit a change; nothing
 audits the system).
@@ -29,15 +29,31 @@ audits the system).
 
 ## Layout
 
+The skill lives in this repo's `skills/audit/` and ships as a Claude Code plugin (README.md *Install*); every script is Node ESM with built-ins only
+(CLAUDE.md). The section numbers are SKILL.md's.
+
 ```
-~/.claude/skills/audit/
-  SKILL.md          orchestration instructions (~250 lines target)
-  census.mjs        repo census, Node built-ins only; optionally invokes knip/jscpd if installed
+skills/audit/
+  SKILL.md            orchestration instructions, steps 0–7
   references/
-    dimensions.md   per-dimension auditor prompt templates + shared severity rubric
-  test/
-    census.test.mjs node-assert tests over a tmpdir fixture repo
-    fixture/        mini FE/BE repo: client/, server/, schema file, partial tests
+    dimensions.md     per-dimension auditor prompt templates + shared severity rubric (the auditors' contract)
+  dimensions.mjs      the dimension list, in report order
+  census.mjs          §1 repo census; optionally invokes knip/jscpd if installed
+  scope.mjs           §2 splits each dimension's scope into changed / dependents / sample / skipped against the ledger
+  checkpoint.mjs      §3c copies one auditor's reply into findings-raw.md from its transcript
+  reads.mjs           what a subagent read, and what it cost, from its transcript
+  reconcile.mjs       §3b routes each open prior finding before any auditor or skeptic sees it
+  grade.mjs           §5 per-dimension 0–100 score and letter, plus the capped overall
+  runjson.mjs         §6 assembles run.json (docs/run-json.md) from $STATE
+  render-report.mjs   §6 renders run.json as the markdown report
+  record.mjs          §6 folds this run's read spans into audits/coverage.json (docs/coverage-json.md)
+  register.mjs        §6 records the audited folder in the board's registry (~/.audit-manager)
+  ledger.mjs          the coverage ledger's shape and validity rule
+  seed-ledger.mjs     seeds audits/coverage.json from a finished session's auditor transcripts
+  merge-ledger.mjs    resolves conflicted audit files of a merge between two machines' branches
+  import-legacy.mjs   turns legacy markdown-only reports into run records (with legacy-parse.mjs, legacy-chain.mjs)
+  cli.mjs, lines.mjs  shared entry guard + flag parser; the one line counter
+  test/               node:test suites over tmpdir fixture repos (helpers.mjs); `pnpm test` runs them
 ```
 
 ## Invocation grammar
@@ -83,13 +99,14 @@ One pass over the repo, prints one JSON object to stdout. Sections:
   markers (pnpm-workspace, lerna, cargo workspace, go.work).
 
 Fail-open rules: non-git repo → no churn, fs walk instead of ls-files; unreadable
-file → skip silently; any section throwing → section replaced by
-`{"error": "<msg>"}` and the rest still print. The script must never exit non-zero
+file → skip silently; any section throwing → its message recorded under the top-level
+`errors` object as `errors.<section>` and the rest still print. The script must never exit non-zero
 for repo-shaped problems — only for "path does not exist".
 
 CLI: `node census.mjs [repoPath]` (default `.`; output is always JSON).
 
-`deadCode` (added 2026-11-27, see `docs/superpowers/specs/2026-11-27-audit-dead-code-census-design.md`): on a repo with a root `package.json`, runs
+`deadCode` (added 2026-11-27; its spec, `2026-11-27-audit-dead-code-census-design.md`, lives in `~/claude-global/docs/superpowers/specs/`, not
+this repo): on a repo with a root `package.json`, runs
 knip (unused files, exports, dependencies) and jscpd (duplicate blocks) when they are already installed — the env seam (`AUDIT_KNIP_BIN` /
 `AUDIT_JSCPD_BIN`), then `PATH`; never the audited repo's own binaries, never npx or any download. Each tool's timeout, crash or unknown output lands in its own `tools.<tool>.status`,
 so one breaking never hides the other, and the auditors fall back to grep for any half that did not run.
@@ -163,15 +180,18 @@ in SKILL.md, ~150 files per agent).
    the refutation text. Skeptics are batched in parallel (one at a time under `serial`).
 3. **Rank** — Critical first, then Important, then Minor (Minors labeled
    `unverified`), ties ordered by dimension table order.
-4. **Grade** — per-dimension letter grade (A–F) from a fixed formula in
-   SKILL.md (counts weighted by severity), so grades are comparable across runs.
+4. **Grade** — `grade.mjs` (SKILL.md §5) scores each dimension 0–100: penalty = 10·Critical + 3·Important + Minors per 10 KLOC,
+   score = round(1000 / (10 + penalty)), lettered A 90 · B 75 · C 60 · D 45 · E 30 · F 0. The overall score is the mean of the dimensions that
+   ran, capped at 15 points above the weakest one (`heldBy` names it when the cap decided). Fixed arithmetic, so scores compare across runs; the
+   fields are in `docs/run-json.md`.
 
 ## Report file structure
 
 ```
 # Audit — <repo name> — YYYY-MM-DD
-header: tier, dimensions run, census topline (files, LOC, languages), prior report link
-## Report card        per-dimension grade + one-liner
+header: tier, mode, dimensions run/skipped, census topline (files, LOC, languages), dead-code tools, prior report link
+## Report card        per-dimension score + letter, C / I / M counts, note; overall score
+## Coverage           per dimension: scope buckets (changed, dependents, sample, skipped), dispatched, read, never covered, read share
 ## Critical findings  full entries: claim, evidence, failure scenario, verification note
 ## Important findings same
 ## Minor findings     table only, labeled unverified
@@ -180,6 +200,8 @@ header: tier, dimensions run, census topline (files, LOC, languages), prior repo
 ## Refuted            appendix: finding + refutation
 ## Not covered        what this tier did not look at (files, dirs, dimensions) — honesty section
 ```
+
+`render-report.mjs` writes this markdown from the run's `run.json` (`docs/run-json.md`), which sits beside it as `<same name>.json`.
 
 ## Chat output (after writing the file)
 
@@ -210,10 +232,12 @@ not read a finished run as an interrupted one.
 
 ## Re-run behavior
 
-Census lists `audits/*.md`. The skill reads only the newest report's findings
-tables (never the prose), splits them by dimension, and passes each auditor its
-known list. The auditor marks matches `still-open` (single line, no re-derivation)
-and spends its budget on new material.
+Census lists `audits/*.md` (SKILL.md §3b also finds workspace-scoped reports). The skill picks the newest report; when it has a sibling
+`run.json`, that file is the prior and the markdown is not read. Only an older, markdown-only report is parsed, and then only its finding lines
+and *Still open* rows, never the prose. Every open prior finding goes through `reconcile.mjs`, which routes it: to its dimension's auditor
+(`auditor`), carried without one because every cited file is unchanged and skipped (`carried-unchanged`), to one skeptic re-check (`recheck`), or
+carried ungraded because its dimension did not run (`carried-not-run`). An auditor marks a matching finding `still-open` (single line, no
+re-derivation) and spends its budget on new material.
 
 ## Edge cases
 
