@@ -1,6 +1,8 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { tabRows } from '../../client/src/lib/findings';
+import { useRoute } from '../../client/src/lib/route';
 import { RunView } from '../../client/src/views/Run/RunView';
 import { modeOf } from '../../shared/derive';
 import type { Finding, Meta, RowSummary, Run, RunDetail, RunListItem } from '../../shared/types';
@@ -343,6 +345,91 @@ describe('RunView findings', () => {
     renderRun(okRow(run.runId), { runId: run.runId, findingId: 'F-nope' });
     await loaded();
     expect(screen.getByRole('button', { name: 'New 3' })).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('RunView findings in the URL', () => {
+  const ids = (run: Run, tab: 'new' | 'open' | 'resolved' | 'refuted') => tabRows(run, tab).map((r) => (r.kind === 'finding' ? r.finding.id : null));
+  const rowButton = (id: string, run: Run) => {
+    const f = run.findings.find((x) => x.id === id)!;
+    return screen.getAllByRole('button', { name: new RegExp(f.claim!.slice(0, 20).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }).find((b) => b.classList.contains('rv-frow'))!;
+  };
+
+  it('clicking a second row of New writes its finding id into the hash', async () => {
+    const run = baseRun();
+    mockApi({ detail: detailOf(run) });
+    renderRun(okRow(run.runId), { runId: run.runId });
+    await loaded();
+    const second = ids(run, 'new')[1]!;
+    fireEvent.click(rowButton(second, run));
+    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}/f/${second}`);
+    expect(rowButton(second, run)).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('replaces the route finding without adding a history entry', async () => {
+    const run = baseRun();
+    const [f1, f2] = ids(run, 'new') as string[];
+    window.location.hash = `#/r/${ID}/run/${run.runId}/f/${f1}`;
+    const before = window.history.length;
+    mockApi({ detail: detailOf(run) });
+    renderRun(okRow(run.runId), { runId: run.runId, findingId: f1 });
+    await loaded();
+    fireEvent.click(rowButton(f2, run));
+    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}/f/${f2}`);
+    expect(window.history.length).toBe(before);
+  });
+
+  it('pins the loaded run id when the route names no run', async () => {
+    const run = baseRun();
+    mockApi({ detail: detailOf(run) });
+    renderRun(okRow(run.runId));
+    await loaded();
+    const second = ids(run, 'new')[1]!;
+    fireEvent.click(rowButton(second, run));
+    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}/f/${second}`);
+  });
+
+  it('a tab click writes its first row; an empty tab or an unparsed row writes the bare run', async () => {
+    const run = baseRun();
+    run.findings = run.findings.filter((f) => f.status !== 'resolved');
+    mockApi({ detail: detailOf(run) });
+    renderRun(okRow(run.runId), { runId: run.runId });
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: /^Still open/ }));
+    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}/f/${ids(run, 'open')[0]}`);
+    fireEvent.click(screen.getByRole('button', { name: 'Resolved 0' }));
+    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}`);
+    fireEvent.click(screen.getByRole('button', { name: /^Refuted/ }));
+    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}/f/${ids(run, 'refuted')[0]}`);
+    fireEvent.click(screen.getByRole('button', { name: /no line number in this auditor line/ }));
+    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}`);
+  });
+
+  it('rendering alone leaves the hash as it was', async () => {
+    const run = baseRun();
+    window.location.hash = `#/r/${ID}`;
+    mockApi({ detail: detailOf(run) });
+    renderRun(okRow(run.runId));
+    await loaded();
+    expect(window.location.hash).toBe(`#/r/${ID}`);
+  });
+
+  it('keeps the clicked tab when the view reads its route from the hash', async () => {
+    // Wired like App: a hashchange would re-key Findings and remount it on the route's tab.
+    function Routed() {
+      const route = useRoute();
+      return route.view === 'run' ? <RunView rows={[okRow(run.runId)]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} today={TODAY} /> : null;
+    }
+    const run = baseRun();
+    run.findings = run.findings.filter((f) => f.status !== 'resolved');
+    window.location.hash = `#/r/${ID}/run/${run.runId}/f/${ids(run, 'new')[0]}`;
+    mockApi({ detail: detailOf(run) });
+    render(<Routed />);
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: 'Resolved 0' }));
+    await new Promise((r) => setTimeout(r, 20));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Resolved 0' })).toHaveAttribute('aria-pressed', 'true'));
+    expect(screen.getByText('None.')).toBeInTheDocument();
   });
 });
 
