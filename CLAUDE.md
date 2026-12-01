@@ -5,7 +5,8 @@
 - Tests: `pnpm test` runs both suites — `node --test` over `skills/audit/test/*.test.mjs` (fixture repos built in tmpdirs via
   `skills/audit/test/helpers.mjs`) and Jest for `server/` and `client/`.
 - Every CLI (skill and `bin/`) guards its main with `isMain(import.meta.url)` from `skills/audit/cli.mjs`, which resolves `process.argv[1]` through
-  `fs.realpathSync`: the skill is reached through a symlink. Skill CLIs that take flags parse them with that file's strict `parseCli`.
+  `fs.realpathSync`: the skill is reached through a symlink. Skill CLIs that take flags parse them with that file's strict `parseCli`, except
+  `register.mjs` and `import-legacy.mjs`, which keep `node:util` `parseArgs` (they reject positionals; import-legacy prints the parse error).
 - Authored prose (comments, docs) wraps at 160 columns; commit bodies at 72.
 - `skills/audit/references/dimensions.md` is the auditors' contract — change it only with a spec.
 - Folders: `server/` Nest API, `client/` React/Vite board, `shared/` types + theme, `bin/` CLIs (`plugin-sync.js`, `tailnet.js`; ESM via `bin/package.json`),
