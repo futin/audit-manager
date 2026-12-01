@@ -9,8 +9,8 @@
 // that exits the process non-zero is the repo path not existing at all.
 //
 // This file defines eight sections (`inventory`, `boundary`, `db`, `tests`,
-// `docs`, `security`, `meta`, `deadCode`) — the full census schema (see PLAN.md's
-// output-schema contract). Each one receives the same shared `ctx` (repo
+// `docs`, `security`, `meta`, `deadCode`) — the full census schema (the output
+// contract is SKILL.md §1's census table, with `loc` and `scope`). Each one receives the same shared `ctx` (repo
 // root, discovered file list, git flag) so the walk only ever runs once.
 //
 // CLI: node census.mjs [repoPath]   (default ".", prints JSON to stdout)
@@ -196,7 +196,7 @@ const ENV_FILE_EXCEPTIONS = new Set([".env.example", ".env.sample", ".env.templa
 const MANIFEST_AGE_BASENAMES = ["package.json", "pyproject.toml", "go.mod", "Cargo.toml"];
 
 // Fixed needle list, literal substrings (not regex) — order matches the
-// binding output schema in PLAN.md.
+// `grepHits` keys of the output contract (SKILL.md §1's census table).
 const GREP_NEEDLES = [
   "eval(",
   "child_process",
@@ -1102,7 +1102,7 @@ function buildMeta(ctx) {
 //
 // Runs knip (unused files / exports / dependencies) and jscpd (copy-paste) when they are ALREADY installed — never npx or any fetch-and-run —
 // and returns capped candidate lists for the architecture auditor. Each tool's own failure lands in its status object, never a throw, so one
-// tool breaking never hides the other. See the dead-code census design spec (docs/superpowers/specs/2026-11-27-audit-dead-code-census-design.md).
+// tool breaking never hides the other. The output contract is the `deadCode` row of SKILL.md §1's census table.
 
 const DEAD_CODE_TOOLS = { knip: "AUDIT_KNIP_BIN", jscpd: "AUDIT_JSCPD_BIN" };
 const TOOL_TIMEOUT_MS = 120_000; // per tool; AUDIT_TOOL_TIMEOUT_MS overrides it (tests only)
@@ -1387,7 +1387,7 @@ function buildDeadCode(ctx) {
 
 // Section registry. Every section receives the same shared `ctx`
 // ({ repoPath, files, git }) built once per run — the full eight-section
-// schema (see PLAN.md's output-schema contract).
+// schema (the output contract is SKILL.md §1's census table).
 const SECTIONS = {
   inventory: buildInventory,
   boundary: buildBoundary,
@@ -1402,7 +1402,8 @@ const SECTIONS = {
 // --- per-dimension deep scope + LOC denominators ----------------------------------------------------------------------------------------------------
 //
 // The coverage ledger needs a file list per dimension, so the census computes what each dimension's deep template would have the auditor enumerate.
-// One deterministic rule per dimension (the templates' prose is not computable as written); see the incremental-audit plan, Task 2.
+// One deterministic rule per dimension (the templates' prose is not computable as written); SKILL.md §1 gives the `scope` and `loc` shape, and
+// docs/coverage-json.md the ledger that consumes it.
 
 /** Every dimension, in the report's order (SKILL.md §4 "Rank"). */
 export const DIMENSIONS = ["architecture", "fe-be", "db", "runtime", "tests", "docs", "bugs", "security"];

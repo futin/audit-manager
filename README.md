@@ -19,13 +19,13 @@ claude plugin install audit-manager@audit-manager-marketplace
 |---|---|
 | `audits/<date>[-N]-audit.md` | The report, rendered from the run record |
 | `audits/<date>[-N]-audit.json` | The machine-readable run record (`run.json`, contract in [docs/run-json.md](docs/run-json.md)) |
-| `audits/coverage.json` | The coverage ledger: per file × dimension, the content version audited, tier, run and template hash |
+| `audits/coverage.json` | The coverage ledger: per file × dimension, the content version audited, tier, run and template hash (contract in [docs/coverage-json.md](docs/coverage-json.md)) |
 
 ## Layout
 
 - `skills/audit/` — `SKILL.md`, `references/` (auditor templates), zero-dependency Node scripts, `test/`
 - `server/`, `client/`, `shared/` — the board (NestJS API, React/Vite UI, shared types and theme); `bin/` — its CLIs; `test/` — its Jest suites
-- `docs/` — design (`DESIGN.md`), the original build plan (`PLAN.md`), the `run.json` contract
+- `docs/` — design (`DESIGN.md`), the original build plan (`PLAN.md`), the `run.json` and `coverage.json` contracts
 
 ## Board
 

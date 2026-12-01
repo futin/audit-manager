@@ -99,3 +99,24 @@ test("two auditors on the same dimension and shard → refuse; --after reads onl
   assert.deepEqual(Object.keys(ledgerOf(fx.repo).entries), ["src/b.ts"]);
   assert.match(Object.keys(ledgerOf(fx.repo).runs)[0], /^20261129T100000-/);
 });
+
+test("a dimension's shard spans are unioned before the 50% rule", () => {
+  // src/a.ts is 100 lines at --at: two shards reading 40 + 30 lines cover 70% together, though neither reaches 50% alone.
+  const over = fixture({
+    s1: { description: "audit bugs 1/2", ts: "2026-11-29T10:00:00.000Z", prompt: "x", reads: [["src/a.ts", 1, 40]] },
+    s2: { description: "audit bugs 2/2", ts: "2026-11-29T10:01:00.000Z", prompt: "x", reads: [["src/a.ts", 41, 30]] },
+  });
+  const r = seed(over);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(Object.keys(ledgerOf(over.repo).entries), ["src/a.ts"]);
+  assert.equal(ledgerOf(over.repo).entries["src/a.ts"].bugs.kind, "read");
+
+  // Lines 1–20 and 21–40: the union is 40%, still under the threshold, so no entry.
+  const under = fixture({
+    s1: { description: "audit bugs 1/2", ts: "2026-11-29T10:00:00.000Z", prompt: "x", reads: [["src/a.ts", 1, 20]] },
+    s2: { description: "audit bugs 2/2", ts: "2026-11-29T10:01:00.000Z", prompt: "x", reads: [["src/a.ts", 21, 20]] },
+  });
+  const u = seed(under);
+  assert.equal(u.status, 0, u.stderr);
+  assert.deepEqual(ledgerOf(under.repo).entries, {});
+});

@@ -1,5 +1,5 @@
-// The coverage ledger: which file × dimension was last audited at which content version, template and tier. See the incremental-audit spec
-// (claude-global docs/superpowers/specs/2026-11-30-audit-manager-incremental-design.md) for the shape and the validity rule.
+// The coverage ledger: which file × dimension was last audited at which content version, template and tier. The contract — its shape and the validity
+// rule — is docs/coverage-json.md.
 import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";

@@ -1,8 +1,9 @@
 # run.json — schema 1
 
 One file per /audit run, written beside its markdown report as `audits/<date>[-N]-audit.json`. `skills/audit/runjson.mjs` assembles it from the run's
-`$STATE`; `skills/audit/render-report.mjs` renders the markdown report from it alone. The board reads only this file (and the registry,
-`~/.audit-manager/registry.json`); it treats a record whose `schema` is not 1, or that fails `validateRun`, as unreadable. `validateRun` in `runjson.mjs` checks
+`$STATE`; `skills/audit/render-report.mjs` renders the markdown report from it alone. The board reads this file, the registry
+(`~/.audit-manager/registry.json`) and, from the same `audits/` folder, the `.md` report beside each record (served as is, never parsed) and the count of
+markdown reports that have no record beside them. It treats a record whose `schema` is not 1, or that fails `validateRun`, as unreadable. `validateRun` in `runjson.mjs` checks
 the fields marked *checked*.
 
 A field the report needs and this page lacks is added here first, then to the code — never improvised in one place.
@@ -25,7 +26,7 @@ A field the report needs and this page lacks is added here first, then to the co
 | `dims.skipped` | `[{ dim, reason }]` | *checked.* Dimensions recon skipped, with the census reason (`report-extras.json` `skippedDims`). |
 | `priorReport` | string \| null | Path of the prior markdown report, null on a first audit. |
 | `reportPath` | string | Path of this run's markdown report. |
-| `overall` | `{ grade, bump, score, heldBy? }` | Overall grade (`A`–`F`, null when nothing ran) and score (integer 0–100, null when nothing ran); `heldBy` names the dimension whose cap held the score down, only when the cap applied. `bump` is kept for old records and is always `false` now (`grades.json`). |
+| `overall` | `{ grade, bump, score, heldBy? }` | *checked:* `score` an integer 0–100 or null, `heldBy` a string when present. Overall grade (`A`–`F`, null when nothing ran) and score (integer 0–100, null when nothing ran); `heldBy` names the dimension whose cap held the score down, only when the cap applied. `bump` is kept for old records and is always `false` now (`grades.json`). |
 | `census.files` | number | `inventory.fileCount`. |
 | `census.loc` | `{ total, source, docs }` | `total` = sum of `inventory.locByLang`; `source` and `docs` are the grading denominators (census `loc`). |
 | `census.topLanguages` | `[[lang, loc]]` | The five largest entries of `inventory.locByLang`, largest first. |
@@ -43,12 +44,12 @@ markdown prior.
 
 ## `dimensions`
 
-`{ [dim]: { grade, score?, note?, C, I, M, summary?, buckets } }` for every dimension in `dims.run`.
+`{ [dim]: { grade, score?, note?, C, I, M, summary?, buckets } }` for every dimension in `dims.run`. *checked:* an object.
 
 | Field | Meaning |
 |---|---|
 | `grade` | `A`–`F` read off `score` (SKILL.md §5); records from before the health score carry the old severity/density grade. |
-| `score` | Integer 0–100 health score from `grades.json`; absent on records from before the health score. |
+| `score` | *checked* when present. Integer 0–100 health score from `grades.json`; absent on records from before the health score. |
 | `note` | `severity only: no denominator` when the density ladder had no denominator. |
 | `C`, `I`, `M` | Critical, Important and Minor counts over graded statuses (`new`, `still-open`, `carried-unchanged`); a finding with several dimensions counts in each. |
 | `summary` | The orchestrator's one-line report-card note (`report-extras.json` `cardNotes[dim]`). |
@@ -66,7 +67,7 @@ Every `buckets` field from `dispatched` on is null for a dimension that keeps no
 
 ## `findings`
 
-Array in report order. Each:
+Array in report order — *checked:* an array. Each:
 
 | Field | Meaning |
 |---|---|

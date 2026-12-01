@@ -86,10 +86,12 @@ describe('buildTrends', () => {
       finding('b', 'still-open', 'Minor', '2026-11-20'),
       finding('c', 'carried-unchanged', 'Critical', '2026-11-27'),
       finding('d', 'resolved', 'Critical', '2026-11-01'),
-      finding('e', 'refuted', 'Critical', '2026-11-01')
+      finding('e', 'refuted', 'Critical', '2026-11-01'),
+      finding('f', 'carried-not-run', 'Important', '2026-11-27')
     ];
     const t = buildTrends([rec(run)], { last: 'all' }, DIMS, 0, 0);
-    expect(t.aging.map((a) => a.id)).toEqual(['b', 'c', 'a']);
+    // `carried-not-run` is still open: its dimension did not run, so nothing resolved it.
+    expect(t.aging.map((a) => a.id)).toEqual(['b', 'c', 'f', 'a']);
     expect(t.aging[0]).toMatchObject({ runId: run.runId, firstSeen: '2026-11-20', claim: 'b', status: 'still-open' });
   });
 

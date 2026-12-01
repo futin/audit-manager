@@ -148,7 +148,8 @@ every dimension `census unavailable for <dim>`, so they dispatch by directory as
 
 The census also emits, beside the eight sections, `loc` (`source`, `docs`: the grading denominators of step 5) and `scope` (per dimension, the
 `files` its template would have an auditor enumerate at deep tier, and `hits` for the grep dimensions `db`, `runtime`, `security`). They feed
-`scope.mjs` and `grade.mjs`; never splice them into a dispatch.
+`scope.mjs` and `grade.mjs`; never splice them into a dispatch. Both are absent when the walk or `inventory` failed, and a dimension is absent from `scope`
+when the section its rule reads failed. This table and paragraph are `census.mjs`'s output contract: a field is added here first, then to the code.
 
 ## 2. Recon — pick the dimensions (in-model, no subagent)
 

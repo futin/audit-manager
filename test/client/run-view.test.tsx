@@ -395,7 +395,7 @@ describe('RunView run picker', () => {
     renderRun(okRow(run.runId));
     await loaded();
     const chip = screen.getByRole('button', { name: /2026 · / });
-    expect(chip.textContent).toMatch(/^\d{1,2} \w{3} 2026 · deep( · [0-9a-f]{7})?$/);
+    expect(chip.textContent).toMatch(/^\d{1,2} \w{3} 2026 · deep · [0-9a-f]{7}$/);
   });
 
   it('enables the days that have a run and disables the others', async () => {

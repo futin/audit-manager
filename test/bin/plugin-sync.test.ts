@@ -1,12 +1,14 @@
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix, relative } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 /**
- * bin/plugin-sync.js reinstalls this repo's plugin from the pushed HEAD. Tested as a CLI (bin/ is ESM through bin/package.json, Jest cannot import it).
- * AM_PLUGIN_REPO and AM_INSTALLED_PLUGINS point it at a throwaway repo and a fixture install record, so nothing here touches the real ~/.claude; --dry-run
- * prints the `claude` commands instead of running them.
+ * bin/plugin-sync.js reinstalls this repo's plugin from the pushed HEAD. Tested mostly as a CLI (bin/ is ESM through bin/package.json, so Jest's own require
+ * cannot load it; pruneOldVersions alone is imported, through the server's import-esm.cjs bridge, below). AM_PLUGIN_REPO and AM_INSTALLED_PLUGINS point it
+ * at a throwaway repo and a fixture install record, so nothing here touches the real ~/.claude; --dry-run prints the `claude` commands instead of running
+ * them, and a real run gets a stub `claude` first on PATH.
  */
 const CLI = join(__dirname, '..', '..', 'bin', 'plugin-sync.js');
 const PLUGIN_ID = 'audit-manager@audit-manager-marketplace';
@@ -17,6 +19,21 @@ function run(args: string[], env: Record<string, string> = {}, cli = CLI): Spawn
   delete clean.AM_INSTALLED_PLUGINS;
   return spawnSync('node', [cli, ...args], { encoding: 'utf8', env: { ...clean, ...env } });
 }
+
+/**
+ * A `claude` stand-in, first on PATH, that appends each call's arguments to a log and otherwise does nothing — so a real (non-dry) run reaches the
+ * post-install check without touching this machine's plugins. `onInstall` is shell run when the stub sees `plugin install`.
+ */
+function stubClaude(onInstall = ''): { PATH: string; log: string } {
+  const dir = mkdtempSync(join(tmpdir(), 'am-plugin-stub-'));
+  const log = join(dir, 'calls.log');
+  const bin = join(dir, 'claude');
+  writeFileSync(bin, `#!/bin/sh\necho "$*" >> '${log}'\nif [ "$1 $2" = "plugin install" ]; then ${onInstall || ':'}; fi\n`);
+  chmodSync(bin, 0o755);
+  return { PATH: `${dir}:${process.env.PATH}`, log };
+}
+
+const calls = (log: string): string[] => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []);
 
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 
@@ -48,12 +65,82 @@ function staleFixture(): Record<string, string> {
   return { AM_PLUGIN_REPO: repo, AM_INSTALLED_PLUGINS: installed };
 }
 
+/** staleFixture with its working tree left uncommitted under a published path. */
+function dirtyFixture(): Record<string, string> {
+  const env = staleFixture();
+  writeFileSync(join(env.AM_PLUGIN_REPO, 'skills', 'file.txt'), 'skills v2, not committed\n');
+  return env;
+}
+
+/** staleFixture with one local commit that origin has not seen. */
+function aheadFixture(): Record<string, string> {
+  const env = staleFixture();
+  const repo = env.AM_PLUGIN_REPO;
+  writeFileSync(join(repo, 'skills', 'file.txt'), 'skills v2\n');
+  git(repo, 'commit', '--quiet', '-am', 'two, not pushed');
+  return env;
+}
+
+/** staleFixture whose origin has a commit, pushed from a second clone, that the repo has not pulled. */
+function behindFixture(): Record<string, string> {
+  const env = staleFixture();
+  const origin = git(env.AM_PLUGIN_REPO, 'remote', 'get-url', 'origin');
+  const other = mkdtempSync(join(tmpdir(), 'am-plugin-sync-other-'));
+  execFileSync('git', ['clone', '--quiet', origin, other]);
+  git(other, 'config', 'user.email', 'suite@example.com');
+  git(other, 'config', 'user.name', 'suite');
+  writeFileSync(join(other, 'skills', 'file.txt'), 'skills v2 from elsewhere\n');
+  git(other, 'commit', '--quiet', '-am', 'two, from another clone');
+  git(other, 'push', '--quiet', 'origin', 'main');
+  return env;
+}
+
+/**
+ * Every `${CLAUDE_PLUGIN_ROOT}/…` reference under `dir` whose target is outside `published`, as `file: target`. The marketplace sparse-checkout carries
+ * only the published paths, so such a reference resolves on this checkout and breaks once the plugin is installed somewhere else.
+ */
+function unpublishedReferences(dir: string, published: string[]): string[] {
+  const found: string[] = [];
+  const walk = (current: string): void => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const full = join(current, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.isFile()) {
+        for (const match of readFileSync(full, 'utf8').matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([^\s`'"()<>\]]+)/g)) {
+          const target = posix.normalize(match[1]);
+          if (!published.some((path) => target === path || target.startsWith(`${path}/`))) found.push(`${relative(dir, full)}: ${target}`);
+        }
+      }
+    }
+  };
+  walk(dir);
+  return found;
+}
+
 describe('bin/plugin-sync.js', () => {
   it('publishes the manifest, the skills and the docs the skill references point at', () => {
     const { status, stdout } = run(['--published-paths']);
 
     expect(status).toBe(0);
     expect(stdout.trim().split('\n')).toEqual(['.claude-plugin', 'skills', 'docs']);
+  });
+
+  it('publishes every path a skill reaches through ${CLAUDE_PLUGIN_ROOT}', () => {
+    const published = run(['--published-paths']).stdout.trim().split('\n');
+
+    expect(unpublishedReferences(join(__dirname, '..', '..', 'skills'), published)).toEqual([]);
+  });
+
+  it('flags a skill reference to a path the plugin does not publish', () => {
+    const skills = mkdtempSync(join(tmpdir(), 'am-plugin-refs-'));
+    mkdirSync(join(skills, 'audit'));
+    writeFileSync(
+      join(skills, 'audit', 'SKILL.md'),
+      'Run `node ${CLAUDE_PLUGIN_ROOT}/skills/audit/census.mjs`, read ${CLAUDE_PLUGIN_ROOT}/docs/run-json.md, then `node ${CLAUDE_PLUGIN_ROOT}/bin/tailnet.js`.\n'
+    );
+    const published = run(['--published-paths']).stdout.trim().split('\n');
+
+    expect(unpublishedReferences(skills, published)).toEqual([`${join('audit', 'SKILL.md')}: bin/tailnet.js`]);
   });
 
   it('names the audit-manager plugin and marketplace in a dry run', () => {
@@ -67,6 +154,36 @@ describe('bin/plugin-sync.js', () => {
     ]);
   });
 
+  // publishBlocker is the guard that stops a dirty, unpushed or behind tree from being reinstalled. It is reached through the CLI because Jest cannot import
+  // bin/ (ESM); each refusal must exit 1 before any `claude` command is printed, so a dropped check fails here rather than reinstalling stale work.
+  it('refuses to sync a tree with uncommitted changes under a published path', () => {
+    const { status, stdout, stderr } = run(['--dry-run'], dirtyFixture());
+
+    expect(status).toBe(1);
+    expect(stdout).toBe('');
+    expect(stderr).toContain('uncommitted changes under');
+    expect(stderr).toContain('skills/file.txt');
+    expect(stderr).toContain('commit these first');
+  });
+
+  it('refuses to sync a tree with commits origin has not seen', () => {
+    const { status, stdout, stderr } = run(['--dry-run'], aheadFixture());
+
+    expect(status).toBe(1);
+    expect(stdout).toBe('');
+    expect(stderr).toContain('HEAD is 1 commit(s) ahead of origin/main');
+    expect(stderr).toContain('git push');
+  });
+
+  it('refuses to sync a tree that is behind origin', () => {
+    const { status, stdout, stderr } = run(['--dry-run'], behindFixture());
+
+    expect(status).toBe(1);
+    expect(stdout).toBe('');
+    expect(stderr).toContain('HEAD is 1 commit(s) behind origin/main');
+    expect(stderr).toContain('git pull --ff-only');
+  });
+
   it('still runs when reached through a symlink to the script', () => {
     // The skill (and a user's PATH) reach these CLIs through symlinks; a main guard comparing the unresolved argv[1] would run nothing and exit 0 silently.
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'am-plugin-link-')));
@@ -77,5 +194,130 @@ describe('bin/plugin-sync.js', () => {
 
     expect(status).toBe(0);
     expect(stdout.trim().split('\n')).toEqual(['.claude-plugin', 'skills', 'docs']);
+  });
+
+  it('exits before any claude call when the installed copy already matches HEAD', () => {
+    const env = staleFixture();
+    const repo = env.AM_PLUGIN_REPO;
+    const record = JSON.parse(readFileSync(env.AM_INSTALLED_PLUGINS, 'utf8'));
+    const entry = record.plugins[PLUGIN_ID][0];
+    for (const path of ['.claude-plugin', 'skills', 'docs']) cpSync(join(repo, path), join(entry.installPath, path), { recursive: true });
+    entry.gitCommitSha = git(repo, 'rev-parse', 'HEAD');
+    writeFileSync(env.AM_INSTALLED_PLUGINS, JSON.stringify(record));
+    const stub = stubClaude();
+
+    const { status, stdout } = run([], { ...env, PATH: stub.PATH });
+
+    expect(status).toBe(0);
+    expect(stdout).toContain('in sync — installed v0.2.0');
+    expect(calls(stub.log)).toEqual([]);
+  });
+
+  it('refuses with the install command when the plugin is not installed', () => {
+    const env = staleFixture();
+    rmSync(env.AM_INSTALLED_PLUGINS);
+    const stub = stubClaude();
+
+    const { status, stdout, stderr } = run([], { ...env, PATH: stub.PATH });
+
+    expect(status).toBe(1);
+    expect(stdout).toBe('');
+    expect(stderr).toContain(`${PLUGIN_ID} is not installed`);
+    expect(stderr).toContain(`claude plugin install ${PLUGIN_ID}`);
+    expect(calls(stub.log)).toEqual([]);
+  });
+
+  // The post-install check is the only thing that notices an install which "succeeded" but landed the wrong payload, or none.
+  it('exits non-zero when the reinstalled copy still differs from the repo', () => {
+    const env = staleFixture();
+    const stub = stubClaude();
+
+    const { status, stderr } = run([], { ...env, PATH: stub.PATH });
+
+    expect(calls(stub.log)).toEqual([
+      'plugin marketplace update audit-manager-marketplace',
+      `plugin uninstall ${PLUGIN_ID}`,
+      `plugin install ${PLUGIN_ID} -y`
+    ]);
+    expect(status).toBe(1);
+    expect(stderr).toContain('the installed payload still differs from the repo');
+  });
+
+  it('exits non-zero when the plugin is gone after the reinstall', () => {
+    const env = staleFixture();
+    const stub = stubClaude(`rm -f '${env.AM_INSTALLED_PLUGINS}'`);
+
+    const { status, stderr } = run([], { ...env, PATH: stub.PATH });
+
+    expect(status).toBe(1);
+    expect(stderr).toContain('the plugin is no longer installed after the reinstall');
+  });
+});
+
+/**
+ * pruneOldVersions deletes sibling cache folders recursively, so its keep rule is tested directly: Jest cannot import bin/ (ESM) itself, so the module is
+ * loaded through the server's import-esm.cjs bridge, the one real `import()` the suite has.
+ */
+describe('pruneOldVersions', () => {
+  type Prune = (installPath: string, keptVersion: string) => string[];
+  let prune: Prune;
+
+  beforeAll(async () => {
+    const importEsm = require(join(__dirname, '..', '..', 'server', 'src', 'skill', 'import-esm.cjs')) as (url: string) => Promise<{ pruneOldVersions: Prune }>;
+    ({ pruneOldVersions: prune } = await importEsm(pathToFileURL(CLI).href));
+  });
+
+  /** A cache folder holding one version folder per name, each with a file in it so a recursive delete is needed. */
+  function cache(...versions: string[]): string {
+    const dir = mkdtempSync(join(tmpdir(), 'am-plugin-cache-'));
+    for (const version of versions) {
+      mkdirSync(join(dir, version, 'skills'), { recursive: true });
+      writeFileSync(join(dir, version, 'skills', 'file.txt'), version);
+    }
+    return dir;
+  }
+
+  it('keeps the installed version and removes the other version folders', () => {
+    const dir = cache('0.1.0', '0.1.1', '0.2.0');
+
+    const removed = prune(join(dir, '0.2.0'), '0.2.0');
+
+    expect(readdirSync(dir)).toEqual(['0.2.0']);
+    expect(removed.map((r) => r.split(' ')[0]).sort()).toEqual(['0.1.0', '0.1.1']);
+  });
+
+  it('keeps a folder a running session still has open', () => {
+    const dir = cache('0.1.0', '0.1.1', '0.2.0');
+    writeFileSync(join(dir, '0.1.1', '.in_use'), '');
+    const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+
+    const removed = prune(join(dir, '0.2.0'), '0.2.0');
+    log.mockRestore();
+
+    expect(readdirSync(dir).sort()).toEqual(['0.1.1', '0.2.0']);
+    expect(removed.map((r) => r.split(' ')[0])).toEqual(['0.1.0']);
+  });
+
+  it('leaves files beside the version folders alone', () => {
+    const dir = cache('0.1.0', '0.2.0');
+    writeFileSync(join(dir, '.orphaned_at'), '2026-12-01');
+
+    prune(join(dir, '0.2.0'), '0.2.0');
+
+    expect(readdirSync(dir).sort()).toEqual(['.orphaned_at', '0.2.0']);
+  });
+
+  it('removes nothing when the installed version has no siblings', () => {
+    const dir = cache('0.2.0');
+
+    expect(prune(join(dir, '0.2.0'), '0.2.0')).toEqual([]);
+    expect(readdirSync(dir)).toEqual(['0.2.0']);
+  });
+
+  it('returns nothing when the cache folder itself is gone', () => {
+    const dir = cache();
+    rmSync(dir, { recursive: true });
+
+    expect(prune(join(dir, '0.2.0'), '0.2.0')).toEqual([]);
   });
 });
