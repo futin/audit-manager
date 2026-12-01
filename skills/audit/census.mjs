@@ -1125,9 +1125,10 @@ function buildMeta(ctx) {
 
 // --- deadCode ---------------------------------------------------------------
 //
-// Runs knip (unused files / exports / dependencies) and jscpd (copy-paste) when they are ALREADY installed — never npx or any fetch-and-run —
-// and returns capped candidate lists for the architecture auditor. Each tool's own failure lands in its status object, never a throw, so one
-// tool breaking never hides the other. The output contract is the `deadCode` row of SKILL.md §1's census table.
+// Runs knip (unused files / exports / dependencies) and jscpd (copy-paste) when they are ALREADY installed — found through the env seam or PATH,
+// never the audited repo's own node_modules (#17), never npx or any fetch-and-run — and returns capped candidate lists for the architecture
+// auditor. Each tool's own failure lands in its status object, never a throw, so one tool breaking never hides the other.
+// The output contract is the `deadCode` row of SKILL.md §1's census table.
 
 const DEAD_CODE_TOOLS = { knip: "AUDIT_KNIP_BIN", jscpd: "AUDIT_JSCPD_BIN" };
 const TOOL_TIMEOUT_MS = 120_000; // per tool; AUDIT_TOOL_TIMEOUT_MS overrides it (tests only)
@@ -1363,18 +1364,13 @@ function isExecutable(file) {
 
 /**
  * Finds an installed `name` binary. The env seam (AUDIT_KNIP_BIN / AUDIT_JSCPD_BIN), when set, wins outright: a path → that binary, "" → not
- * installed. Then `node_modules/.bin/<name>` from the censused dir up to the workspace root (source "repo"), then each PATH entry (source
- * "path"); only an executable file counts. Returns null when nothing is found.
- * @returns {{bin: string, source: "repo"|"path"|"env"} | null}
+ * installed. Then each PATH entry (source "path"); only an executable file counts. Returns null when nothing is found. Never the audited repo's own
+ * `node_modules`: a checkout can commit an executable there, and the census would run it (#17).
+ * @returns {{bin: string, source: "path"|"env"} | null}
  */
-function findTool(name, ctx, workspaceRoot) {
+function findTool(name) {
   const seam = process.env[DEAD_CODE_TOOLS[name]];
   if (seam !== undefined) return seam === "" ? null : { bin: seam, source: "env" };
-  for (let dir = realpathOr(ctx.repoPath); ; dir = path.dirname(dir)) {
-    const candidate = path.join(dir, "node_modules", ".bin", name);
-    if (isExecutable(candidate)) return { bin: candidate, source: "repo" };
-    if (dir === workspaceRoot || path.dirname(dir) === dir) break;
-  }
   for (const entry of (process.env.PATH ?? "").split(path.delimiter)) {
     if (!entry) continue;
     const candidate = path.join(entry, name);
@@ -1398,7 +1394,7 @@ function buildDeadCode(ctx) {
     jscpd: (found) => runJscpd(found.bin, found.source, ctx),
   };
   for (const name of Object.keys(DEAD_CODE_TOOLS)) {
-    const found = findTool(name, ctx, workspaceRoot);
+    const found = findTool(name);
     if (!found) {
       result.tools[name] = { status: "not-installed" };
       continue;
