@@ -43,3 +43,8 @@ out-of-scope:
     reason: test fixtures
   - path: .github/pull_request_template.md
     reason: PR template
+overlap-ok:
+  - pair: docs/subsystems/audit-skill.md ~ docs/subsystems/run-json.md
+    reason: same scripts, different register — the pipeline that writes the record vs the record's schema
+  - pair: docs/subsystems/audit-skill.md ~ docs/subsystems/coverage-json.md
+    reason: same scripts, different register — the pipeline that maintains the ledger vs the ledger's schema
