@@ -41,7 +41,9 @@ test("sumUsage: two auditor transcripts, one repeating a message id three times 
 });
 
 /** A $STATE as SKILL.md leaves it before §6, plus a HOME holding the agents' transcripts. */
-function stateFixture({ routed = [{ id: "F-old-3", route: "carried-unchanged", dim: "fe-be", firstSeen: "2026-11-01" }] } = {}) {
+const SCORED = { "fe-be": { score: 37, grade: "D" }, security: { score: 90, grade: "A" }, overall: "D", overallScore: 52, heldBy: "fe-be" };
+
+function stateFixture({ routed = [{ id: "F-old-3", route: "carried-unchanged", dim: "fe-be", firstSeen: "2026-11-01" }], grades = SCORED } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "runjson-"));
   const state = path.join(root, "state");
   const home = path.join(root, "home");
@@ -72,7 +74,7 @@ function stateFixture({ routed = [{ id: "F-old-3", route: "carried-unchanged", d
     finding({ file: "b.ts", line: 9 }),
     finding({ file: "c.ts", line: 2, status: "carried-unchanged", priorId: "F-old-3" }),
   ]);
-  w("grades.json", { "fe-be": { grade: "C" }, security: { grade: "A" }, overall: "B", bump: true });
+  w("grades.json", grades);
   w("census.json", {
     inventory: { fileCount: 3, locByLang: { ".json": 5, ".ts": 120, ".md": 30 } }, loc: { source: 100, docs: 30 },
     deadCode: { applicable: true, tools: { knip: { status: "ran", source: "local", version: "5.88.1" }, jscpd: { status: "not-installed" } } },
@@ -104,7 +106,7 @@ test("CLI assembles a valid run.json from $STATE, cost summed from the listed ag
     schema: 1, runId: "20261130T090503-abc1234", repo: "/repos/demo", scope: ".", commit: "abc1234def", date: "2026-11-30", tier: "deep", serial: false,
     mode: { "fe-be": { mode: "delta" }, security: { mode: "full", reason: "census unavailable for security" } },
     dims: { run: ["fe-be", "security"], skipped: [{ dim: "db", reason: "no datastore in scope" }] },
-    priorReport: "2026-11-29-audit.md", reportPath: "audits/2026-11-30-audit.md", overall: { grade: "B", bump: true },
+    priorReport: "2026-11-29-audit.md", reportPath: "audits/2026-11-30-audit.md", overall: { grade: "D", bump: false, score: 52, heldBy: "fe-be" },
     census: {
       files: 3, loc: { total: 155, source: 100, docs: 30 }, topLanguages: [[".ts", 120], [".md", 30], [".json", 5]],
       deadCode: { applicable: true, tools: { knip: "ran", jscpd: "not-installed" } }, stamps: [],
@@ -112,7 +114,7 @@ test("CLI assembles a valid run.json from $STATE, cost summed from the listed ag
     notCovered: ["nothing else"], unparsed: ["bad | line"],
   });
   assert.deepEqual(dimensions["fe-be"], {
-    grade: "C", C: 0, I: 1, M: 2, summary: "one Important",
+    grade: "D", score: 37, C: 0, I: 1, M: 2, summary: "one Important",
     buckets: { inScope: 3, changed: 1, dependents: 0, sample: 1, skipped: 1, dispatched: 2, read: 1, listed: 1, changedNotRead: 0, neverCovered: 0,
       oldestCoverage: "2026-11-12", readShare: 0.333, sampleOldest: "2026-11-12" },
   });
@@ -133,4 +135,52 @@ test("CLI refuses a run that drops a routed prior finding", () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /F-old-8/);
   assert.equal(fs.existsSync(fx.out), false);
+});
+
+test("buildRun: no cap → no heldBy key; nothing ran → overall.score is null; an unscored grades.json gives no dimension score", () => {
+  const uncapped = stateFixture({
+    grades: { "fe-be": { score: 80, grade: "B" }, security: { score: 90, grade: "A" }, overall: "B", overallScore: 85 },
+  });
+  assert.equal(runCli(uncapped).status, 0);
+  const run = JSON.parse(fs.readFileSync(uncapped.out, "utf8"));
+  assert.deepEqual(run.overall, { grade: "B", bump: false, score: 85 });
+  assert.ok(!("heldBy" in run.overall));
+
+  const old = stateFixture({ grades: { "fe-be": { grade: "C" }, security: { grade: "A" }, overall: "B", bump: true } });
+  assert.equal(runCli(old).status, 0);
+  const oldRun = JSON.parse(fs.readFileSync(old.out, "utf8"));
+  assert.ok(!("score" in oldRun.dimensions["fe-be"]));
+  assert.deepEqual(oldRun.overall, { grade: "B", bump: false, score: null });
+
+  const none = stateFixture({ grades: { overall: null, overallScore: null } });
+  assert.equal(runCli(none).status, 0);
+  assert.equal(JSON.parse(fs.readFileSync(none.out, "utf8")).overall.score, null);
+});
+
+test("validateRun accepts scores, absent scores, an E grade and a null overall.score", () => {
+  const scored = fixture();
+  scored.dimensions[Object.keys(scored.dimensions)[0]].score = 63;
+  scored.overall = { grade: "C", bump: false, score: 63, heldBy: Object.keys(scored.dimensions)[0] };
+  assert.deepEqual(validateRun(scored), []);
+  const e = fixture();
+  e.dimensions[Object.keys(e.dimensions)[0]].grade = "E";
+  e.overall = { grade: "E", bump: false, score: null };
+  assert.deepEqual(validateRun(e), []);
+});
+
+test("validateRun rejects a malformed score or heldBy with one sentence naming the field", () => {
+  const dim = Object.keys(fixture().dimensions)[0];
+  for (const bad of [101, -1, 62.5, "63"]) {
+    const run = fixture();
+    run.dimensions[dim].score = bad;
+    const errors = validateRun(run);
+    assert.equal(errors.length, 1, errors.join("; "));
+    assert.match(errors[0], new RegExp(`dimensions\\.${dim}\\.score`));
+  }
+  const over = fixture();
+  over.overall = { grade: "B", bump: false, score: 100.5 };
+  assert.match(validateRun(over).join("; "), /overall\.score/);
+  const held = fixture();
+  held.overall = { grade: "B", bump: false, score: 50, heldBy: 7 };
+  assert.match(validateRun(held).join("; "), /overall\.heldBy/);
 });
