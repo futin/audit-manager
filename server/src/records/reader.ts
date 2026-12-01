@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import type { RegistryEntry, Run, RunRecord } from '../../../shared/types';
 import type { Skill } from '../skill/skill';
+import { regrade } from './regrade';
 
 /** `<day>[-N]-audit[-N].json|md`: the plain name, the same-day `-audit-2` and the merged-in `-2-audit`. */
 export const RECORD_RE = /^(\d{4}-\d{2}-\d{2})(?:-\d+)?-audit(?:-\d+)?\.(json|md)$/;
@@ -40,7 +41,8 @@ function parse(file: string, path: string, runDay: string, skill: Skill): Parsed
   if (schema !== 1) return { cause: `schema ${String(schema)} — board knows 1` };
   const errors = skill.validateRun(value);
   if (errors.length > 0) return { cause: errors[0] + (errors.length > 1 ? ` (+${errors.length - 1} more)` : '') };
-  return { record: { file, runDay, run: value as Run } };
+  const { run, regraded } = regrade(value as Run, skill);
+  return { record: { file, runDay, run, ...(regraded ? { regraded } : {}) } };
 }
 
 /** Reads `<entry.path>/audits/` and nothing else. The record's own `repo` is never compared with `entry.path`. */

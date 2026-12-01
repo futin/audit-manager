@@ -122,15 +122,31 @@ describe('readRow', () => {
     expect(row.unreadable).toEqual([]);
   });
 
+  it('regrades an unscored record and leaves a scored one alone', () => {
+    const scored = baseRun();
+    scored.runId = '20261130T090000-ssssss1';
+    for (const d of scored.dims.run) scored.dimensions[d].score = 80;
+    scored.overall = { grade: 'B', bump: false, score: 80 };
+    const path = makeRepo(root, 'r', [
+      { file: '2026-11-29-audit.json', run: baseRun() },
+      { file: '2026-11-30-audit.json', run: scored }
+    ]);
+    const [unscored, kept] = read(path).runs;
+    expect(unscored.regraded).toEqual({ printed: 'B' });
+    expect(typeof unscored.run.overall?.score).toBe('number');
+    expect(kept.regraded).toBeUndefined();
+    expect(kept.run.overall?.score).toBe(80);
+  });
+
   it('memo re-reads a changed file', () => {
     const path = makeRepo(root, 'r', [{ file: '2026-11-30-audit.json', run: baseRun() }]);
-    expect(read(path).runs[0].run.overall?.grade).toBe('B');
+    expect(read(path).runs[0].run.runId).toBe(baseRun().runId);
     const next = baseRun();
-    next.overall = { grade: 'D', bump: false };
+    next.runId = '20261130T090000-changed';
     const file = join(path, 'audits', '2026-11-30-audit.json');
     writeFileSync(file, JSON.stringify(next, null, 2) + '\n');
     const t = new Date(Date.now() + 5000);
     utimesSync(file, t, t);
-    expect(read(path).runs[0].run.overall?.grade).toBe('D');
+    expect(read(path).runs[0].run.runId).toBe('20261130T090000-changed');
   });
 });

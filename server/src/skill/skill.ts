@@ -32,10 +32,17 @@ export type RegisterModule = {
   main(argv: string[], env: NodeJS.ProcessEnv): unknown;
 };
 
+/** The shape of `skills/audit/grade.mjs`'s exports that the board uses: the one place the score formula lives. */
+export type GradeModule = {
+  gradeDimension(c: { C: number; I: number; M: number; loc?: number }): { score: number; grade: string; note?: string };
+  overallOf(entries: [string, number][]): { overallScore: number | null; overall: string | null; heldBy?: string };
+};
+
 export type Skill = {
   validateRun(run: unknown): string[];
   DIMENSIONS: readonly string[];
   register: RegisterModule;
+  grade: GradeModule;
 };
 
 let memo: Promise<Skill> | undefined;
@@ -50,11 +57,12 @@ export function loadSkill(): Promise<Skill> {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const importEsm = require(join(REPO_ROOT, 'server/src/skill/import-esm.cjs')) as (url: string) => Promise<Record<string, unknown>>;
     const load = (file: string) => importEsm(pathToFileURL(join(REPO_ROOT, 'skills/audit', file)).href);
-    const [runjson, census, register] = await Promise.all([load('runjson.mjs'), load('census.mjs'), load('register.mjs')]);
+    const [runjson, census, register, grade] = await Promise.all([load('runjson.mjs'), load('census.mjs'), load('register.mjs'), load('grade.mjs')]);
     return {
       validateRun: runjson.validateRun as Skill['validateRun'],
       DIMENSIONS: census.DIMENSIONS as readonly string[],
-      register: register as unknown as RegisterModule
+      register: register as unknown as RegisterModule,
+      grade: { gradeDimension: grade.gradeDimension, overallOf: grade.overallOf } as GradeModule
     };
   })();
   return memo;

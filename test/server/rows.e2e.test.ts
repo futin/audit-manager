@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 
+import type { Grade, Run } from '../../shared/types';
 import { rowId } from '../../server/src/registry/row-id';
 import { baseRun, bootApp, makeHome, makeRepo, runAt, strippedRun, writeRegistry } from '../fixtures';
 
@@ -14,6 +15,13 @@ const entry = (path: string, extra: object = {}) => ({
   updatedAt: '2026-11-02T00:00:00.000Z',
   ...extra
 });
+
+/** Gives a run the score keys the skill now writes, so the board serves its stored letter instead of regrading it. */
+function stored(run: Run, grade: Grade): Run {
+  for (const d of run.dims.run) run.dimensions[d].score = 50;
+  run.overall = { grade, bump: false, score: 50 };
+  return run;
+}
 
 describe('rows API', () => {
   let app: NestExpressApplication;
@@ -28,8 +36,8 @@ describe('rows API', () => {
   const get = (url: string) => request(app.getHttpServer()).get(url);
 
   it('a whole-repo and a scoped entry give two rows', async () => {
-    const brick = makeRepo(root, 'brick', [{ file: '2026-11-30-audit.json', run: runAt('20261130T090000-aaaaaaa', { overall: { grade: 'B', bump: false } }) }]);
-    const web = makeRepo(brick, 'apps/web', [{ file: '2026-11-30-audit.json', run: runAt('20261130T090000-bbbbbbb', { overall: { grade: 'D', bump: false } }) }]);
+    const brick = makeRepo(root, 'brick', [{ file: '2026-11-30-audit.json', run: stored(runAt('20261130T090000-aaaaaaa'), 'B') }]);
+    const web = makeRepo(brick, 'apps/web', [{ file: '2026-11-30-audit.json', run: stored(runAt('20261130T090000-bbbbbbb'), 'D') }]);
     writeRegistry(home, [entry(brick, { name: 'brick' }), entry(web, { scope: 'apps/web', name: 'brick › apps/web' })]);
     const res = await get('/api/rows').expect(200);
     expect(res.body.registry).toEqual({ readable: true });
@@ -44,16 +52,16 @@ describe('rows API', () => {
     const p = makeRepo(root, 'a', [{ file: '2026-11-29-audit.json', run: baseRun() }]);
     writeRegistry(home, [entry(p)]);
     const [row] = (await get('/api/rows').expect(200)).body.rows;
-    expect(row.latest.grades).toEqual({ architecture: null, 'fe-be': 'C', db: null, runtime: 'B', tests: null, docs: 'B', bugs: null, security: 'A' });
+    expect(row.latest.grades).toEqual({ architecture: null, 'fe-be': 'B', db: null, runtime: 'A', tests: null, docs: 'A', bugs: null, security: 'A' });
     expect(row.latest.open).toEqual({ C: 0, I: 1, M: 5 });
-    expect(row.latest.overall).toEqual({ grade: 'B', bump: true });
+    expect(row.latest.overall).toEqual({ grade: 'A', bump: false });
     expect(row).toMatchObject({ id: rowId(p), state: 'ok', hasPrior: false, priorGrade: null, runCount: 1, mdOnly: 0, unreadable: [], scope: '.', path: p });
     expect(row.latest).toMatchObject({ runId: baseRun().runId, runDay: '2026-11-29' });
   });
 
   it('prior grade', async () => {
     const p = makeRepo(root, 'a', [
-      { file: '2026-11-20-audit.json', run: runAt('20261120T090000-aaaaaaa', { overall: { grade: 'D', bump: false } }) },
+      { file: '2026-11-20-audit.json', run: stored(runAt('20261120T090000-aaaaaaa'), 'D') },
       { file: '2026-11-29-audit.json', run: baseRun() }
     ]);
     writeRegistry(home, [entry(p)]);
@@ -98,7 +106,7 @@ describe('rows API', () => {
     it('run list, oldest first', async () => {
       const list = (await get(`/api/rows/${id}/runs`).expect(200)).body;
       expect(list.map((r: { runId: string }) => r.runId)).toEqual([r1, baseRun().runId]);
-      expect(list[1]).toEqual({ runId: baseRun().runId, runDay: '2026-11-29', tier: 'deep', overall: { grade: 'B', bump: true }, open: { C: 0, I: 1, M: 5 } });
+      expect(list[1]).toEqual({ runId: baseRun().runId, runDay: '2026-11-29', tier: 'deep', overall: { grade: 'A', bump: false }, open: { C: 0, I: 1, M: 5 } });
     });
 
     it('run detail', async () => {
