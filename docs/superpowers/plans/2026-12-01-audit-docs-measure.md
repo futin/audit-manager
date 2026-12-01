@@ -23,7 +23,7 @@ and you may contest a case by saying why. Sizes are soft: do not compress a rule
 ## Global Constraints
 
 - **Prerequisite: PR 1 is merged** (`skills/docs-sync/tools/provenance.mjs` exists on the base). PR 2 is not a prerequisite; if it is merged, Task 9
-  carries the cross-layout test.
+  carries the cross-layout test. Check it before Task 1: if that file is absent on the base, stop and report — never copy the checker in here.
 - Branch `feat/audit-docs-measure` in its own worktree, cut from `origin/main`. Never commit on `main`.
 - Everything under `skills/` is zero-dependency Node ESM. `skills/audit/` files keep that folder's style (double quotes, semicolons); new CLIs there
   guard main with `isMain(import.meta.url)` and parse flags with `parseCli` (`skills/audit/cli.mjs`). `provenance.mjs` keeps its own style.
@@ -38,7 +38,8 @@ and you may contest a case by saying why. Sizes are soft: do not compress a rule
   same commit.
 - No doc is stamped in this PR. Authored prose wraps at 160 columns; commit bodies at 72.
 - PR title `feat(audit): docs dimension reads the docs-sync plan`; body from `.github/pull_request_template.md`. `## What's new` must say that the docs
-  grade of a repo with unverified planned docs drops (this repo: to about D 46) because the measure became honest. Push and PR only when the user asks.
+  grade of a repo with unverified or stale planned docs drops because the measure became honest, with this repo's own before and after from Task 10.
+  Push and PR only when the user asks.
 
 ## Review Focus
 
@@ -69,7 +70,8 @@ A git repo. Commit 1 (`B0`): `src/a.ts`, `src/b.ts`, `src/c.ts`. Commit 2: the n
 | `records/old.md` | out-of-scope entry `records/` | none | — |
 | `notes/stray.md` | not in the plan | none | `unaccounted` violation |
 
-Plan: `docs-sync-plan: 1`, `layout: standard-1`, the seven docs, one out-of-scope entry. Build it once per test file: in
+Plan: `docs-sync-plan: 1`, `layout: standard-1`, the seven docs, one out-of-scope entry with a `reason:`. Each of the six stamps declares the `kind` its
+plan row gives, so the fixture raises no `kind-disagree` line. Build it once per test file: in
 `skills/docs-sync/tools/provenance.test.mjs` with that file's helpers, and as `makeDocsSyncRepo()` exported from `skills/audit/test/helpers.mjs`
 (returning the repo dir and `B0`).
 
@@ -86,8 +88,8 @@ Plan: `docs-sync-plan: 1`, `layout: standard-1`, the seven docs, one out-of-scop
   - `plan`: `null` when `docs/.docs-sync.yml` is absent, else `{ layout, docs: [{ path, kind? }], outOfScope: [path] }`.
   - `docs`: sorted by path; one per tracked doc — `{ path, kind?, state, verified?, sources, changed?, deadLinks: [{ line, target, reason }] }` with
     `kind`/`verified` from the stamp and present only when the stamp has them, `changed` only when `stale` — plus one
-    `{ path, kind?, state: 'untracked', sources: [], deadLinks: [] }` per planned doc that `git ls-files` lists but that has no closing stamp block
-    (`kind` the plan entry's, when it has one).
+    `{ path, kind?, state: 'untracked', sources: [], deadLinks: [] }` per planned doc that `git ls-files` lists but for which `trackedDocs` returns
+    nothing — no stamp of either shape (`kind` the plan entry's, when it has one).
   - `overlaps`: exactly what `overlapWarnings(trackedDocs, plan)` returns; `violations`: exactly `[...kindViolations, ...planDrift]` as `main` builds
     them (`planDrift` only with a plan).
   - Throws what `readPlan` throws on a malformed plan. Outside a git work tree: `{ plan: null, docs: [], overlaps: [], violations: [] }`, whatever is
@@ -162,7 +164,7 @@ Plan: `docs-sync-plan: 1`, `layout: standard-1`, the seven docs, one out-of-scop
 | 7 | N9, `runCensus(dir, { docsSync: null })` | `docs.planError === "docs-sync checker could not be loaded"`; rest as case 6 |
 | 8 | N9 with `docs/subsystems/stale.md` deleted from the working tree (still in the index), real checker | `docs.planError` is set (non-empty string); no `docs.plan`; no throw |
 | 9 | a plan-less git repo, `runCensus(dir, { docsSync: null })` | output deep-equals `runCensus(dir)` apart from `generatedAt`; no `planError` |
-| 10 | N9 | `runCensus(dir)` returns an object, not a Promise (`typeof result.then === "undefined"`) |
+| 10 | N9 | `runCensus(dir)` returns an object, not a Promise (`typeof result.then === "undefined"`); cases 6–9 assert the same on their own results |
 | 11 | package: root plan listing `README.md` (current), `apps/web/README.md` (unstamped), `apps/web/docs/guide.md` (stale, changed `apps/web/src/x.ts`) — any valid kinds; the `kind-mismatch` lines they cause are beside the point; `apps/api/` holds only code; census on `apps/web` | `docs.docs.map(path)` is `["README.md", "docs/guide.md"]`; their `sync.state` are `unstamped` and `stale` — the same states the root run gives `apps/web/README.md` and `apps/web/docs/guide.md`; `sync.changed` is `["apps/web/src/x.ts"]`; `docs.plan.planned === 2`; `docs.plan.outOfScope` equals the root run's; `scope.docs.files` equals the two paths |
 | 12 | case 11's repo, census on `apps/api` | `docs.plan` set with `planned === 0`; `docs.docs` and `scope.docs.files` are `[]` |
 | 13 | N9; a symlink to `skills/audit` in a tmp dir; run `census.mjs` through the symlink as a CLI | exit 0; parsed stdout has `docs.plan.planned === 7` |
@@ -250,7 +252,7 @@ Details the table leaves open, fixed here:
 | 13 | violations `planned-untracked: CLAUDE.md is planned…` and `planned-untracked: docs/wip.md is planned…`; `docs.docs` has `CLAUDE.md` `untracked`, nothing for `docs/wip.md` | one layout bullet, for `docs/wip.md`; the finding for `CLAUDE.md` present |
 | 14 | case 13 with `scopePath: "apps/web"` and the lines naming `apps/web/CLAUDE.md` and `apps/web/docs/wip.md` | same result |
 | 15 | `docs.planError: "plan: docs-sync-plan must be 1 (got 9)"`, no `docs.plan` | `findings` `[]`; `notCovered` deep-equals `["docs-sync plan unusable — docs audited without it: plan: docs-sync-plan must be 1 (got 9)"]` |
-| 16 | plan-less census (`docs: { docs: [...] }`) | `{ findings: [], notCovered: [] }` |
+| 16 | plan-less census (`docs: { docs: [...] }`) | `{ findings: [], notCovered: [] }`; the CLI on a state dir holding that census and a `scope.json` exits 0 and writes `census-findings.json` with `findings` `[]` and `notCovered` `[]` |
 | 17 | census with no `docs` key and `errors.docs` | `{ findings: [], notCovered: [] }`, no throw |
 | 18 | N9 end to end: `runCensus`, write `census.json` and a `scope.json` with `scopePath: "."` to a tmp state dir, run the CLI | exit 0; the file's `findings.map(key)` deep-equals the six keys `docs-sync:CLAUDE.md`, `docs-sync:README.md`, `docs-sync:docs/subsystems/lost.md`, `docs-sync:docs/subsystems/stale.md`, `docs-sync:docs/subsystems/unstamped.md`, `docs-sync:docs/workflows/nosrc.md`; the `README.md` entry's `line` is the line of the `docs/gone.md` link; `notCovered` deep-equals `["docs scope follows docs/.docs-sync.yml: 7 planned, 1 out-of-scope entries", "docs layout (info, not graded): unaccounted: notes/stray.md is neither planned nor covered by an out-of-scope entry"]` |
 | 19 | CLI with no command, with an unknown command, with no `--state` | exit 2, usage on stderr |
@@ -313,7 +315,7 @@ Details the table leaves open, fixed here:
   - `export function mergeFindings({ findings, filed, census, scope, routed, priorRun })` → the new `findings.json` array. `filed` is the parsed
     `census-findings.json` or `null`.
   - CLI `node census-findings.mjs merge --state <dir> [--prior <run.json>]` — reads `findings.json`, `census-findings.json` (may be missing),
-    `census.json`, `scope.json`, `priors-routed.json` from `<dir>`; rewrites `findings.json` only when the array changed.
+    `census.json`, `scope.json`, `priors-routed.json` from `<dir>`; rewrites `findings.json` only when the resulting array is not deep-equal to the parsed one.
 
 **Behaviour:**
 
@@ -340,8 +342,8 @@ Details the table leaves open, fixed here:
 - **Each `left-scope`-routed prior:** its copied fields, `status: "resolved"`, `verification: "left docs scope (docs-sync plan)"`, `priorId`.
 - **Placement.** Step 4's rank rule: an added object goes after the last passed-through object that does not rank after it (severity, then the first
   dimension's place in the fixed dimension order); added objects of equal rank are ordered by `file`, then `priorId`.
-- **No-op.** No entry, no owned object and no `census` / `left-scope` route: the file is not written at all (the orchestrator's bytes stay).
-  Otherwise it is written as two-space JSON with a trailing newline, so a second run reproduces it byte for byte.
+- **No-op — the one write rule.** When the resulting array is deep-equal to the parsed one, the file is not written at all (the orchestrator's bytes
+  stay). Otherwise it is written as two-space JSON with a trailing newline; a second run then finds nothing to change and leaves those bytes alone.
 - Known, accepted: a keyed prior whose doc is still planned and on disk but was removed from git's index resolves as `no longer planned` — the census
   cannot see such a doc (spec §6.2, last bullet).
 
@@ -384,7 +386,9 @@ Details the table leaves open, fixed here:
 - Produces: a run.json finding has `key` (string) exactly when its `findings.json` object had one. `validateRun` does not look at it.
 
 - [ ] **Step 1:** `run-json.md`: a `key` row — optional string, present only on findings filed by the census script, stable across runs for the same
-  doc (`docs-sync:<doc path>`), not checked by `validateRun` (mark it the way the table marks `fix`).
+  doc (`docs-sync:<doc path>`), not checked by `validateRun` (mark it the way the table marks `fix`). In the same doc
+  the `status` row's `carried-unchanged` clause (line 81) and the *Report placement* paragraph (lines 87–89) gain one clause: a keyed
+  `carried-unchanged` finding is one the census could not re-check this run, and its Status cell is its `verification` text.
 - [ ] **Step 2:** Tests: (a) a `findings.json` object with `key: "docs-sync:docs/a.md"` → the built run's finding has that `key`; (b) one without →
   the built finding has no own `key` property; (c) `validateRun` returns no error for a run whose finding has `key: 42` (ignored, not validated).
   Run — (a) FAILS.
@@ -402,7 +406,7 @@ Details the table leaves open, fixed here:
 
 | # | Input | Assert |
 |---|---|---|
-| 1 | a `new` Minor with `key` and a `new` Minor without | the first row starts `\| Minor (census-verified) \|`, the second `\| Minor (unverified) \|` |
+| 1 | a `new` Minor with `key` on `docs/a.md` and a `new` Minor without on `docs/b.md` | the row citing `docs/a.md` starts `\| Minor (census-verified) \|`, the row citing `docs/b.md` `\| Minor (unverified) \|` — found by file, not by position |
 | 2 | a `resolved` finding with verification `left docs scope (docs-sync plan)`, one with `docs-sync plan removed`, one with `docs-sync: verified current`, one with a skeptic's reason | claim cells: `<claim> — left docs scope (docs-sync plan)`, `<claim> — docs-sync plan removed`, and the last two exactly `<claim>` |
 | 3 | a `carried-unchanged` finding with `key` and verification `not re-checked — docs-sync unavailable`; one without `key` | Status cells `not re-checked — docs-sync unavailable` and `not re-checked — file unchanged` |
 | 4 | the unmutated fixture | output equals the output recorded before this task (record it in step 1) |
@@ -426,8 +430,9 @@ Details the table leaves open, fixed here:
 
 - [ ] **Step 1: Tests first** in `skill-doc.test.mjs`: add `census-findings.mjs` and `census-findings.json` to the existing script-and-state-file
   list; SKILL.md contains each of `Minor (census-verified)`, `not re-checked — docs-sync unavailable`,
-  `left docs scope (docs-sync plan)`, `docs-sync plan removed`, `no planned docs in`, and the route names `census` and `left-scope` inside step 3b's
-  section. Run — FAIL.
+  `left docs scope (docs-sync plan)`, `docs-sync plan removed`, `no planned docs in`, and the route rows `` | `census` | `` and `` | `left-scope` | `` inside
+  step 3b — the text from the `### 3b. Prior report` heading to the next `### ` heading, sliced by index (the file's `section()` helper splits on
+  `## ` only). Run — FAIL.
 - [ ] **Step 2: SKILL.md.**
   - Step 2, `docs` row: applicable when `docs.docs` is non-empty; when `docs.plan` is set and `docs.docs` is empty, skip with the reason
     `no planned docs in <scope>` (`<scope>` the audited path, `.` at the repo top).
@@ -469,9 +474,12 @@ Details the table leaves open, fixed here:
 - [ ] **Step 1:** `pnpm test` on the final commit; record the totals.
 - [ ] **Step 2: One live `/audit deep docs` on this repo**, following the branch's own `skills/audit/SKILL.md` with `CLAUDE_SKILL_DIR` set to the
   worktree's `skills/audit` (the installed plugin is the old skill) and `AM_HOME` set to a fresh temp directory, so the user's registry is not written.
-  Expected, all of: eight findings with verification `census-verified`, each with a `docs-sync:` key, one per planned doc; the Coverage row for docs
+  Run `node skills/docs-sync/tools/provenance.mjs --repo .` first and count `k`: the planned docs it reports in any state but `current`, plus the
+  `current` ones with a dead link. On a base at or after `9a3d6e0` all eight are stamped, so `k` is what this branch's own edits made stale; with
+  `k` 0 the run still proves the scope and the *Not covered* line, and Task 4 case 18 and Task 6 case 18 cover the findings.
+  Expected, all of: `k` findings with verification `census-verified`, each with a `docs-sync:` key, one per such doc; the Coverage row for docs
   shows 8 files in scope; no finding outside *Resolved since last audit* cites a path under `docs/superpowers/` or `docs/PLAN.md`; *Not covered* holds
-  `docs scope follows docs/.docs-sync.yml: 8 planned, <m> out-of-scope entries`; the docs score is what `round(1000 / (10 + 8 / (loc.docs / 10000)))`
+  `docs scope follows docs/.docs-sync.yml: 8 planned, <m> out-of-scope entries`; the docs score is what `round(1000 / (10 + k / (loc.docs / 10000)))`
   gives for the run's own `loc.docs`, less any auditor finding.
 - [ ] **Step 3:** Do **not** commit the run's output. Paste the report's report-card row for docs, its docs findings and its *Not covered* list into the
   PR's `## Verification`; then restore `audits/` to the branch's state (`git checkout -- audits/` and remove only the files this run created).
@@ -482,5 +490,5 @@ Details the table leaves open, fixed here:
 
 ## Rollout — after the merge, the user's
 
-`pnpm run plugin:sync`, restart, then a real `/audit deep docs` here: Trends will show the docs grade drop to about D 46. One `/docs-sync` read-and-stamp
-pass over the eight planned docs takes it back up.
+`pnpm run plugin:sync`, restart, then a real `/audit deep docs` here: Trends will show the docs grade move to about what Task 10's run gave — a drop
+when planned docs are stale or unverified. One `/docs-sync` read-and-stamp pass over the non-current planned docs takes it back up.

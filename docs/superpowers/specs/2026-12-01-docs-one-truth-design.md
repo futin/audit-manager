@@ -275,9 +275,10 @@ The changes, as rules; the wording is the builder's, the section's other parts s
 
 ## 8. What changes for a reader of the report
 
-- This repo's next docs grade is roughly **D 46**: eight planned docs, all `unstamped`, eight Minors against today's `loc.docs` of about 6,700 (it was 5,892
-  at the fourth audit, where the same eight give E 42; every spec and plan committed moves it, so the run's own figure is the exact one). One
-  read-and-stamp pass takes it to 100 less whatever the auditor still proves. The drop is the measure becoming honest, not the docs getting worse; the PR's
+- This repo's next docs grade depends on `k`, the number of its eight planned docs the checker reports as not current when the audit runs. All eight were
+  stamped at `98d6861` (#58) after this spec was drafted, so `k` is what later commits made stale. At today's `loc.docs` of about 6,700 the score is
+  `round(1000 / (10 + k / 0.67))`: 100 at k = 0, 87 at k = 1, 63 at k = 4, 46 at k = 8 (the run's own `loc.docs` gives the exact figure). One
+  read-and-stamp pass takes it to 100 less whatever the auditor still proves. A drop is the measure becoming honest, not the docs getting worse; the PR's
   *What's new* says so, because Trends will show it.
 - The Coverage row for docs shows the planned docs (8 in scope here, not 37), and read share becomes meaningful.
 - Findings on specs, plans and `docs/DESIGN.md` appear once under *Resolved since last audit* with the "left docs scope" note, then never again.
@@ -327,8 +328,9 @@ Behaviour and exact cases; the builder writes the code and may contest a case by
   on a spec file: `carried-not-run`, not `left-scope`. A keyed prior with an approximated census (no script-made docs section) or `errors.docs`:
   `carried-unchanged`, never "plan removed". A keyed prior whose doc is planned but deleted: `resolved` with `docs-sync: doc missing`.
 - **Grade.** Eight keyed Minors, `loc.docs` 5,892, nothing else → 42; all resolved → 100 (through `grade.mjs`, nothing new).
-- **Prose.** A naive-session read of the changed `SKILL.md` steps and the `## docs` section, then one live `/audit deep docs` on this repo: eight
-  `census-verified` findings carrying keys, docs in scope = 8, no finding citing `docs/superpowers/` or `docs/PLAN.md` outside *Resolved*.
+- **Prose.** A naive-session read of the changed `SKILL.md` steps and the `## docs` section, then one live `/audit deep docs` on this repo: one
+  `census-verified` finding carrying a key per planned doc the checker reports as not current, docs in scope = 8,
+  no finding citing `docs/superpowers/` or `docs/PLAN.md` outside *Resolved*.
 
 ## 10. Left to the builder, and calls to check
 

@@ -23,17 +23,20 @@ and you may contest a case by saying why. Sizes are soft: do not compress a rule
   names. No assertion, no code line, no formatting changes (the file has its own style: single quotes, no semicolons — keep it).
 - Everything under `skills/` is zero-dependency Node ESM: built-ins only, no import from the root `package.json`'s dependencies.
 - Authored prose wraps at 160 columns; commit bodies at 72. Do not reflow text you did not otherwise change.
-- The source is `~/.claude/skills/docs-sync/` (a symlink into `~/claude-global/skills/docs-sync/`). **Read it, never write it.** Deleting the old copy is a
-  rollout step the user does (below), not part of this plan.
+- The source is `~/.claude/skills/docs-sync/` (`~/.claude/skills` itself is a symlink into `~/claude-global/skills`). **Read it, never write it.**
+  Deleting the old copy is a rollout step the user does (below), not part of this plan.
+- **The spec must be approved before Task 2 step 2.** That step edits `docs/.docs-sync.yml`, whose header allows edits only under the user's sign-off;
+  the spec's approval is that sign-off. If the spec's status line (`:3`) still reads `draft`, stop and ask the user before the edit.
 - Do not stamp any doc (`--stamp`) in this PR: docs-sync's rule is that a doc is stamped only after it was read against its sources.
 - PR title is a Conventional Commit, `feat(docs-sync): ship the skill from the plugin`; the body is built from `.github/pull_request_template.md` and
   keeps `## What's new` and `## Verification`. Push and PR only when the user asks.
 
 ## Review Focus
 
-1. **Symlinked invocation.** The plugin cache and `~/.claude/skills` are reached through symlinks; a run through a symlinked `tools/` directory must print
-   the report and exit by it. Pinned by the existing test `invoked through a symlink, the report still runs and a dead link still exits 1`
-   (`provenance.test.mjs`, the test that follows the comment Task 1 rewords) — it must still be in the file and pass.
+1. **Symlinked invocation.** A skill directory may be reached through a symlink (`~/.claude/skills` is one; the plugin cache is a copy); a run through a
+   symlinked `tools/` directory must print the report and exit by it. Pinned by the existing test
+   `invoked through a symlink, the report still runs and a dead link still exits 1` (`provenance.test.mjs`, the test that follows the comment Task 1
+   rewords) — it must still be in the file and pass.
 2. **A stale self-path.** Any `~/.claude/skills/docs-sync` left in the shipped skill sends a model to a file that will not exist. Pinned by Task 1's new
    test.
 3. **This repo's own checker run.** Five new markdown files under `skills/docs-sync/` must not turn this repo's report red (`unaccounted`). Pinned by
@@ -71,7 +74,7 @@ and you may contest a case by saying why. Sizes are soft: do not compress a rule
   | `references/authoring.md` | 90 | same command form | same replacement |
   | `references/bootstrap.md` | 9 | `` `~/.claude/skills/docs-sync/tools/provenance.mjs` `` | `` `$CLAUDE_SKILL_DIR/tools/provenance.mjs` `` |
   | `tools/provenance.mjs` | 5, 6 (usage comments) | `node ~/.claude/skills/docs-sync/tools/provenance.mjs` | `node "$CLAUDE_SKILL_DIR/tools/provenance.mjs"` |
-  | `tools/provenance.test.mjs` | 413 (a comment) | "…run the script as ~/.claude/skills/docs-sync/tools/provenance.mjs, and ~/.claude/skills is a symlink into the repo that holds it." | "…run the script from the skill's own directory, which is reached through a symlink (the plugin cache, or `~/.claude/skills`)." |
+  | `tools/provenance.test.mjs` | 413–414 (a comment; its first sentence runs over both lines) | "SKILL.md tells everyone to run the script as ~/.claude/skills/docs-sync/tools/provenance.mjs, and ~/.claude/skills is a symlink into the repo that holds it." | line 413: "SKILL.md runs the script from the skill's own directory, which may be reached through a symlink (e.g. `~/.claude/skills`)."; line 414 loses its leading "holds it. " and is otherwise untouched — no rewrap |
 
   Add one sentence to `SKILL.md`, directly before its first reworded command: `$CLAUDE_SKILL_DIR` is this skill's base directory, handed to you when the
   skill loads — the wording `skills/audit/SKILL.md:116` uses for the same variable.
@@ -82,7 +85,7 @@ and you may contest a case by saying why. Sizes are soft: do not compress a rule
 - [ ] **Step 5: Run** `pnpm test:skill`. Expected: PASS, and the summary's `tests` count is exactly 90 higher than on the base commit (run it there
   first and note the number; the moved file holds 90 `test(` calls). A count that did not move means the glob matched nothing.
 
-- [ ] **Step 6: Prove the move is pure.** `diff` each of the seven files against its source: the only differing lines are the nine of Step 3 plus the one
+- [ ] **Step 6: Prove the move is pure.** `diff` each of the seven files against its source: the only differing lines are the ten of Step 3 plus the one
   added sentence. Paste the diff line counts into the commit body's verification note.
 
 - [ ] **Step 7: Commit** — `feat(docs-sync): move the skill into the plugin`; body: copied from `~/.claude/skills/docs-sync`, path strings only.
@@ -93,7 +96,7 @@ and you may contest a case by saying why. Sizes are soft: do not compress a rule
 - Modify: `docs/.docs-sync.yml` (the `out-of-scope:` list)
 - Modify: `CLAUDE.md:3-9`
 - Modify: `README.md:3`, `README.md:28` (intro sentence, *Layout* list)
-- Modify: `docs/overview.md:3-7`, the *Map* / *Not tracked here* block (`:9-21`), the last *Architecture* bullet (`:45-46`)
+- Modify: `docs/overview.md:3-7` (the intro), the last *Architecture* bullet (`:45-46`)
 - Modify: `.claude-plugin/plugin.json:3-4`, `.claude-plugin/marketplace.json:8`
 
 **Interfaces:**
@@ -107,8 +110,9 @@ and you may contest a case by saying why. Sizes are soft: do not compress a rule
   `skills/docs-sync/SKILL.md` — reason `the skill's own instructions, not a reference doc`; `skills/docs-sync/references/` — reason
   `the skill's reference prose, read by the skill at run time`. Nothing else in the file changes.
 
-- [ ] **Step 3: Re-run the checker.** Expected: `docs-sync — 8 doc(s) tracked, plan: docs/.docs-sync.yml (standard-1)`, eight `unstamped` rows, no
-  `layout:` block, no dead-link block, exit 0.
+- [ ] **Step 3: Re-run the checker.** Expected: `docs-sync — 8 doc(s) tracked, plan: docs/.docs-sync.yml (standard-1)`, the same eight rows, no
+  `layout:` block, no dead-link block, exit 0. On a base at or after `9a3d6e0` the docs are stamped: a row reads `current`, or `stale` when this
+  branch changed one of its sources. Neither is a failure, and nothing is stamped in this PR.
 
 - [ ] **Step 4: `CLAUDE.md`.** Three rules widen; keep each a single bullet:
   - line 3: the zero-dependency rule names `skills/audit/` **and** `skills/docs-sync/`.

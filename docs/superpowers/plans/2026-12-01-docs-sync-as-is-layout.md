@@ -37,7 +37,7 @@ and you may contest a case by saying why. Sizes are soft: do not compress a rule
 1. **A kindless doc slipping in under `standard-1`.** The relaxation must be keyed to the exact id `as-is`: a kindless plan doc under `standard-1`, or
    under an unknown id such as `foo`, still throws. Task 1 cases 2 and 4.
 2. **A typo in the layout id.** `layout: as_is` must not silently behave like either layout: it parses only if every doc has a kind, and then reports
-   `layout-drift` and exits 1. Task 1 case 12.
+   `layout-drift` and exits 1. Task 1 cases 12 and 13.
 3. **Removing the stamp to hide a doc.** Under `as-is` a planned doc with no stamp block must still be reported (`planned-untracked`), and a stamped doc
    outside the plan too (`tracked-not-in-plan`). Task 1 case 8.
 4. **A bogus kind riding in on "kinds are optional".** A given kind must be a real one, in the plan (throws) and in a stamp (`unknown-kind`). Task 1
@@ -51,7 +51,7 @@ and you may contest a case by saying why. Sizes are soft: do not compress a rule
 
 **Files:**
 - Modify: `skills/docs-sync/tools/provenance.mjs` — the layout constants (`:17-24`), `parsePlan`'s kind check (the `for (const d of plan.docs)` loop near
-  the end of the function, `:236-322`), `kindViolations` (`:378-407`), `planDrift` (`:413-452`)
+  the end of the function, `:295-298`), `kindViolations` (`:378-407`), `planDrift` (`:413-452`)
 - Test: `skills/docs-sync/tools/provenance.test.mjs` (append)
 
 **Interfaces:**
@@ -73,6 +73,8 @@ and you may contest a case by saying why. Sizes are soft: do not compress a rule
 - **`layout-drift`** is reported when the plan's layout is not in `LAYOUTS` — so not for `as-is`. Its line becomes
   `layout-drift: plan declares layout <id>, this tool implements standard-1, as-is — run migration or update the skill` (the list is `LAYOUTS` joined
   by `, `). A plan with an unknown id is otherwise judged by `standard-1`'s rules, as today.
+- The two comments this makes untrue are updated with the code: the one above `kindViolations` ("`plan` only gates the kindless complaint") and the
+  one above `planDrift` ("every git-tracked markdown file must be planned or explicitly out-of-scope") — both hold for `standard-1` only.
 - `main`, `statusOf`, `checkLinks`, `overlapWarnings`, `trackedDocs`: no change. The report header already prints the plan's layout id.
 
 **Test cases** (each a `test(...)` appended under a `// --- the as-is layout ---` banner; fixtures use `repoFixture()`; sources point at a committed
@@ -91,12 +93,13 @@ and you may contest a case by saying why. Sizes are soft: do not compress a rule
 | 9 | one repo: `docs/overview.md` (overview, stale — its source changed after the baseline) and `docs/subsystems/a.md` (subsystem, current, one link to a missing file); run the CLI with a `standard-1` plan, rewrite only the plan's `layout:` line to `as-is`, commit, run again | both exit 1; the two stdouts are equal once the header line's `(standard-1)` / `(as-is)` is replaced; and for each doc `statusOf` and `checkLinks` deep-equal across the two plans |
 | 10 | green `as-is` repo (one planned kindless doc, stamped at its baseline) plus a committed stray `NOTES.md` | CLI exit 0; stdout matches `plan: docs/.docs-sync.yml (as-is)`; no `layout:` block |
 | 11 | case 10's repo plus a planned, stamped doc whose stamp says `kind: gizmo` | CLI exit 1; stdout matches `unknown-kind: <path> declares gizmo` |
-| 12 | `planOf(...)` with every doc kinded, `plan.layout = 'as_is'`; and the same through the CLI | `planDrift` contains exactly one line starting `layout-drift`, and it equals `layout-drift: plan declares layout as_is, this tool implements standard-1, as-is — run migration or update the skill`; CLI exit 1 |
+| 12 | `planOf(...)` with every doc kinded, `plan.layout = 'as_is'`; the same through the CLI; and again with `'foo'` | `planDrift` contains exactly one line starting `layout-drift`, and it equals `layout-drift: plan declares layout as_is, this tool implements standard-1, as-is — run migration or update the skill` (`foo` in its place the second time); CLI exit 1 |
+| 13 | case 1's text with `layout: as_is` | throws, message matches `guides/api.md has no kind` — a near-miss id is not `as-is` |
 
-- [ ] **Step 1: Write the twelve tests.** Case 9's stale doc needs two commits (baseline, then a change to its source) — build it the way the file's
+- [ ] **Step 1: Write the thirteen tests.** Case 9's stale doc needs two commits (baseline, then a change to its source) — build it the way the file's
   existing stale fixtures do.
 - [ ] **Step 2: Run** `node --test skills/docs-sync/tools/provenance.test.mjs`. Expected: cases 1, 5, 7, 8 (its `layout-drift` half), 9, 10, 11 and 12 (its
-  text half) FAIL; 2, 3, 4, 6 pass already (they are today's behaviour — they pin what must not loosen); every older test passes.
+  text half) FAIL; 2, 3, 4, 6, 13 pass already (they are today's behaviour — they pin what must not loosen); every older test passes.
 - [ ] **Step 3: Implement** the four changes under *Behaviour*.
 - [ ] **Step 4: Run** the file again, then `pnpm test:skill`. Expected: all pass; the older tests' count unchanged and none edited
   (`git diff` on the test file shows additions only).
@@ -128,13 +131,14 @@ and you may contest a case by saying why. Sizes are soft: do not compress a rule
   - *The one auto-add case*: it is defined by "already satisfies `standard-1`", so it does not exist under `as-is`. There a `tracked-not-in-plan` doc is
     always a scope question: report it and stop.
 - [ ] **Step 2: `SKILL.md`.** The guardrail and step 0 each say the auto-add exception applies to `standard-1` plans only. Step 0 says which checks an
-  `as-is` plan switches off, in one sentence, and that the pass otherwise runs the same. The report-table row needs no new row.
+  `as-is` plan switches off, in one sentence, and that the pass otherwise runs the same. The report table gets no new
+  row; its layout row (`:152`) scopes its "Sole exception" clause to `standard-1` plans.
 - [ ] **Step 3: `migration.md`.** One paragraph: moving a repo from `as-is` to `standard-1` is a migration like any other — proposed, signed off,
   committed as this file describes; a sync pass never does it.
 - [ ] **Step 4: `authoring.md`.** Both places say they describe `standard-1`; under `as-is` a new doc's path is the user's choice, its `kind` is
   optional, and it still lands together with its plan entry after the user's yes.
-- [ ] **Step 5: Check** — `grep -n "as-is" skills/docs-sync -r` shows the four prose files and the two tool files; `pnpm test:skill` passes (the
-  stale-self-path guard from PR 1 included).
+- [ ] **Step 5: Check** — each of the four prose files names `as-is` as a layout (`SKILL.md` already holds the unrelated phrase
+  "carried across as-is" — that hit does not count); `pnpm test:skill` passes (the stale-self-path guard from PR 1 included).
 - [ ] **Step 6: Commit** — `docs(docs-sync): offer the as-is layout at bootstrap`.
 
 ### Task 3: The measure agrees — only if PR 3 is already merged
@@ -145,8 +149,9 @@ task, and say in the PR body that PR 3 carries the test.
 **Files:**
 - Test: `skills/audit/test/census-findings.test.mjs` (append)
 
-- [ ] **Step 1: Write the test** `an as-is plan yields the same per-doc findings as standard-1`: PR 3's findings fixture (planned docs in every state),
-  built twice — once with its `standard-1` plan, once with the plan's layout line `as-is` and every `kind` removed from plan and stamps. The *file* mode's
+- [ ] **Step 1: Write the test** `an as-is plan yields the same per-doc findings as standard-1`: PR 3's Fixture N9 (`makeDocsSyncRepo()` in
+  `skills/audit/test/helpers.mjs`), built twice — once as it is, once with one further commit that sets the plan's layout line to `as-is` and removes
+  every `kind` from plan and stamps (a further commit, so every stamp's baseline stays an ancestor). The *file* mode's
   `findings` arrays deep-equal each other.
 - [ ] **Step 2: Run it.** Expected: PASS with no code change (Task 1 already made it true). If it fails, the difference is a bug in Task 1 — fix it
   there.
