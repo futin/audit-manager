@@ -361,6 +361,11 @@ for (const [script, expected] of [
   ["node --experimental-vm-modules --test x", true],
   ["jest --testPathPattern foo", false],
   ["node --test-reporter=spec x.js", false],
+  ["node --import tsx --test x", true],
+  ["node --loader ts-node/esm --test", true],
+  ["node -r dotenv/config --test", true],
+  ["node --env-file=.env --test", true],
+  ["node --inspect script.js --test", false],
 ]) {
   test(`tests.runners ${expected ? "includes" : "excludes"} node:test for script ${JSON.stringify(script)}`, () => {
     const { dir } = makeTmpRepo({

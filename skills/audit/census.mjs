@@ -181,8 +181,13 @@ const RUNNER_CONFIG_PATTERNS = [
   { name: "mocha", re: /^\.mocharc(\.[^.]+)?$/ },
 ];
 const RUNNER_DEP_NAMES = ["vitest", "jest", "playwright", "mocha"];
-// `node`, then any flags, then `--test` as a whole flag: not `--test-reporter=…`, `--testPathPattern`, nor a `nodemon`/`node_modules` prefix.
-const NODE_TEST_RE = /(?<![\w-])node(?:\s+-{1,2}[\w-]+(?:=\S*)?)*\s+--test(?![\w=-])/;
+// `node`, then any flags, then `--test` as a whole flag: not `--test-reporter=…`, `--testPathPattern`, nor a `nodemon`/`node_modules` prefix. Only the
+// common value-taking flags (NODE_VALUE_FLAGS) may carry a space-separated value (`--import tsx`); any other flag followed by a bare word ends the match,
+// so `node --inspect script.js --test` — `--test` there is the script's own argument — is not Node's runner.
+const NODE_VALUE_FLAGS = ["--import", "--loader", "--experimental-loader", "-r", "--require", "--env-file", "--conditions", "-C"];
+const NODE_TEST_RE = new RegExp(
+  `(?<![\\w-])node(?:\\s+(?:(?:${NODE_VALUE_FLAGS.join("|")})\\s+[^\\s-]\\S*|-{1,2}[\\w-]+(?:=\\S*)?))*\\s+--test(?![\\w=-])`,
+);
 
 // SKILL.md step 2's fixture set, matched by whole path segment: `fixture`, `fixtures`, `__fixtures__`, `testdata`, or `data` directly under
 // `test`/`tests`. Only directory segments count — the basename is the file itself.
