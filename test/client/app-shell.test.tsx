@@ -39,7 +39,7 @@ function json(body: unknown, status = 200) {
 const NO_RELEASES: ReleasesResponse = { current: null, releases: [] };
 
 // `releases` is the `/api/releases` answer: a body, or 'reject' / 500 for a failed read.
-function mockApi(rows: RowsResponse, m: Meta = meta, releases: ReleasesResponse | 'reject' | 500 = NO_RELEASES) {
+function mockApi(rows: RowsResponse, m: Meta = meta, releases: ReleasesResponse | 'reject' | 500 = NO_RELEASES, board: BoardSettings = settings) {
   const fetchMock = jest.fn((url: string) => {
     if (url === '/api/meta') return json(m);
     if (url === '/api/releases') {
@@ -47,7 +47,7 @@ function mockApi(rows: RowsResponse, m: Meta = meta, releases: ReleasesResponse 
       return releases === 500 ? json({ message: 'boom' }, 500) : json(releases);
     }
     if (url === '/api/rows') return json(rows);
-    if (url === '/api/settings') return json(settings);
+    if (url === '/api/settings') return json(board);
     return json({ message: 'nope' }, 404);
   });
   (global as unknown as { fetch: unknown }).fetch = fetchMock;
@@ -119,6 +119,25 @@ describe('App shell', () => {
     expect(links).toHaveLength(2);
     expect(links[0]).toMatch(/Overview/);
     expect(links[1]).toMatch(/Settings/);
+  });
+
+  it('uses the saved board settings, not the fallbacks: Overview sort, stale days and the Trends range', async () => {
+    // Every value differs from App's fallback (worst, 14, last5), so a dropped `board.settings?.…` turns this red.
+    const saved: BoardSettings = { staleDays: 30, overviewSort: 'name', trendsRange: 'all' };
+    const d = new Date();
+    d.setDate(d.getDate() - 20);
+    const twentyDaysAgo = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const at = (r: RowSummary): RowSummary => ({ ...r, latest: { ...r.latest!, runDay: twentyDaysAgo } });
+    const fetchMock = mockApi({ registry: { readable: true }, rows: [at(row('b', 'beta', 0, 'F', 20)), at(row('a', 'alpha', 0, 'A', 93))] }, meta, NO_RELEASES, saved);
+    render(<App />);
+    expect(await screen.findByText('last run over 30 days ago')).toBeInTheDocument();
+    // Sorted by name: alpha before beta, though beta is the worst.
+    expect(rail().getAllByRole('link').map((l) => l.textContent).filter((t) => /alpha|beta/.test(t ?? ''))).toEqual([expect.stringContaining('alpha'), expect.stringContaining('beta')]);
+    expect(screen.getByRole('button', { name: 'Name' })).toHaveAttribute('aria-pressed', 'true');
+    // A 20-day-old run is stale at 14 days, not at 30.
+    expect(within(screen.getByRole('row', { name: /alpha/ })).queryByText('stale')).not.toBeInTheDocument();
+    window.location.hash = '#/r/a/trends';
+    await waitFor(() => expect(fetchMock.mock.calls.map((c) => c[0])).toContain('/api/rows/a/trends?last=all'));
   });
 
   it('applies the stored display settings to the root element', async () => {
