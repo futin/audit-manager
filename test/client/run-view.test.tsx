@@ -117,6 +117,74 @@ describe('RunView facts', () => {
     expect(report).toHaveAttribute('rel', 'noopener');
   });
 
+  describe('overall score and the line under it', () => {
+    const withOverall = (overall: Run['overall'], scores: Record<string, number | null> = {}) => {
+      const run = baseRun();
+      run.overall = overall;
+      for (const [d, score] of Object.entries(scores)) if (run.dimensions[d]) run.dimensions[d].score = score;
+      return run;
+    };
+    const show = async (run: Run, over: Partial<RunDetail> = {}) => {
+      mockApi({ detail: detailOf(run, over) });
+      const { container } = renderRun(okRow(run.runId));
+      await loaded();
+      return fact(container, 'overall');
+    };
+
+    it('plain: letter and score, no second line', async () => {
+      const f = await show(withOverall({ grade: 'B', bump: false, score: 78 }));
+      expect(f.querySelector('b')).toHaveTextContent('Overall B 78');
+      expect(f.querySelector('.rv-fact span')).toBeNull();
+      expect(f.querySelector('.gr.big')).not.toHaveAttribute('title');
+    });
+
+    it('capped: held by the dimension with its own score', async () => {
+      const f = await show(withOverall({ grade: 'D', bump: false, score: 52, heldBy: 'runtime' }, { runtime: 37 }));
+      expect(f.querySelector('b')).toHaveTextContent('Overall D 52');
+      expect(f.querySelector('.rv-fact span')).toHaveTextContent('held by runtime (37)');
+    });
+
+    it('regraded: the printed letter replaces the line', async () => {
+      const f = await show(withOverall({ grade: 'B', bump: false, score: 78 }), { regraded: { printed: 'F' } });
+      expect(f.querySelector('.rv-fact span')).toHaveTextContent('regraded — report printed F');
+    });
+
+    it('regraded and capped: regraded line, held-by text on the big chip', async () => {
+      const f = await show(withOverall({ grade: 'C', bump: false, score: 70, heldBy: 'fe-be' }, { 'fe-be': 63 }), { regraded: { printed: 'F' } });
+      expect(f).toHaveTextContent('regraded — report printed F');
+      expect(f).not.toHaveTextContent('held by');
+      expect(f.querySelector('.gr.big')).toHaveAttribute('title', 'held by fe-be (63)');
+    });
+
+    it('regraded with no printed grade and capped: shows the held-by line', async () => {
+      const f = await show(withOverall({ grade: 'C', bump: false, score: 70, heldBy: 'fe-be' }, { 'fe-be': 63 }), { regraded: { printed: null } });
+      expect(f.querySelector('.rv-fact span')).toHaveTextContent('held by fe-be (63)');
+      expect(f).not.toHaveTextContent('regraded');
+    });
+
+    it('never says a bump was applied', async () => {
+      await show(withOverall({ grade: 'B', bump: true, score: 78 }));
+      expect(screen.queryByText(/one-letter bump applied/)).toBeNull();
+    });
+  });
+
+  it('a dimension card shows chip, bold score, then the name; a skipped one shows a dash and no score', async () => {
+    const run = baseRun();
+    run.dimensions['fe-be'].score = 77;
+    mockApi({ detail: detailOf(run) });
+    renderRun(okRow(run.runId));
+    await loaded();
+    const top = card('fe-be').querySelector('.rv-card-top') as HTMLElement;
+    const kids = Array.from(top.children);
+    expect(kids[0]).toHaveClass('gr');
+    expect(kids[1]).toHaveClass('rv-card-score');
+    expect(kids[1]).toHaveTextContent('77');
+    expect(kids[2]).toHaveTextContent('fe-be');
+    const skipped = card(run.dims.skipped[0].dim);
+    expect(skipped.querySelector('.gr')).toHaveTextContent('–');
+    expect(skipped.querySelector('.rv-card-score')).toBeNull();
+  });
+
   it('links the prior run with its date', async () => {
     const run = baseRun();
     mockApi({ detail: detailOf(run, { prior: { runId: 'rp', runDay: '2026-11-27' } }) });

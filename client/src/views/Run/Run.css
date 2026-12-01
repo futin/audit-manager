@@ -34,6 +34,7 @@
 .rv-card { background: var(--strip); border: 1px solid var(--hairline); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0 }
 .rv-card.muted-card { opacity: .7 }
 .rv-card-top { display: flex; align-items: center; gap: 8px }
+.rv-card-score { font-size: 15px; font-weight: 700 }
 .rv-card-name { font-size: 14px; font-weight: 700 }
 .rv-card-sum { line-height: 1.4; min-height: 34px; color: var(--ink2) }
 .rv-card-cov { display: flex; align-items: center; gap: 8px }
