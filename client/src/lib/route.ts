@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { isDay } from '../../../shared/derive';
 
 export type RangeValue = { preset: 'last5' | 'last10' | 'last30d' | 'all' } | { from: string; to: string };
 
@@ -9,7 +10,6 @@ export type Route =
   | { view: 'trends'; rowId: string; range?: RangeValue };
 
 const PRESETS = ['last5', 'last10', 'last30d', 'all'] as const;
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const OVERVIEW: Route = { view: 'overview' };
 
 function decode(segment: string): string | null {
@@ -26,7 +26,8 @@ function parseRange(query: string): RangeValue | undefined {
   if (preset && (PRESETS as readonly string[]).includes(preset)) return { preset: preset as (typeof PRESETS)[number] };
   const from = params.get('from');
   const to = params.get('to');
-  if (from && to && DAY.test(from) && DAY.test(to)) return { from, to };
+  // Only a real, ordered pair is a custom range; anything else falls back to the Board setting's preset rather than a "Bad range." from the API.
+  if (from && to && isDay(from) && isDay(to) && from <= to) return { from, to };
   return undefined;
 }
 

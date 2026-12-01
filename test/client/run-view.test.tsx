@@ -233,6 +233,19 @@ describe('RunView report cards', () => {
     expect(within(sec).getByText('full run — census unavailable for security')).toBeInTheDocument();
   });
 
+  it('prints a missing or malformed card count as –, never "undefined"', async () => {
+    const run = baseRun();
+    const { C: _c, I: _i, M: _m, ...bare } = run.dimensions['fe-be'];
+    run.dimensions['fe-be'] = bare;
+    run.dimensions.runtime = { ...run.dimensions.runtime, C: 2, I: undefined, M: 5 };
+    mockApi({ detail: detailOf(run) });
+    const { container } = renderRun(okRow(run.runId));
+    await loaded();
+    expect(card('fe-be').querySelector('.rv-cim')).toHaveTextContent(/^– · – · –$/);
+    expect(card('runtime').querySelector('.rv-cim')).toHaveTextContent(/^2 · – · 5$/);
+    expect(container).not.toHaveTextContent('undefined');
+  });
+
   it('shows a muted card for a skipped dimension and the not-in-this-run line without a reason', async () => {
     const run = baseRun();
     mockApi({ detail: detailOf(run) });

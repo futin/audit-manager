@@ -2,15 +2,12 @@ import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 
-import { modeOf, openCounts } from '../../../shared/derive';
+import { isDay, modeOf, openCounts } from '../../../shared/derive';
 import type { OverallView, RegistryEntry, RunRecord, RowsResponse, RowSummary, RunDetail, RunListItem, TrendsResponse } from '../../../shared/types';
 import { RegistryService } from '../registry/registry.service';
 import { readRow, type RowData } from '../records/reader';
 import { SKILL, type Skill } from '../skill/skill';
 import { buildTrends, type TrendRange } from './trends';
-
-const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
-const validDay = (s: string): boolean => DAY_RE.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
 
 /**
  * Every lookup compares a URL param by equality with data read from the registry or from `audits/`; no param is ever joined into a path.
@@ -130,6 +127,6 @@ function parseRange({ last, from, to }: { last?: unknown; from?: unknown; to?: u
     if (/^[1-9]\d{0,8}$/.test(last)) return { last: Number(last) };
     throw bad();
   }
-  if (typeof from !== 'string' || typeof to !== 'string' || !validDay(from) || !validDay(to) || from > to) throw bad();
+  if (typeof from !== 'string' || typeof to !== 'string' || !isDay(from) || !isDay(to) || from > to) throw bad();
   return { from, to };
 }

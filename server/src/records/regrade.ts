@@ -35,7 +35,7 @@ export function regrade(run: Run, skill: Pick<Skill, 'grade' | 'DIMENSIONS'>): {
     const d = run.dimensions[dim];
     if (!d || !isCount(d.C) || !isCount(d.I) || !isCount(d.M)) {
       const { note: _note, ...rest } = d ?? ({} as DimensionResult);
-      dimensions[dim] = { ...rest, grade: null, score: null } as DimensionResult;
+      dimensions[dim] = { ...rest, grade: null, score: null };
       continue;
     }
     const { score, grade } = skill.grade.gradeDimension({ C: d.C, I: d.I, M: d.M, loc: denominator(run, dim) });
