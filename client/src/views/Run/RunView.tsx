@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ERROR_CODES } from '../../../../shared/errors';
 import type { Meta, RowSummary, RunDetail, RunListItem } from '../../../../shared/types';
 import { DatePicker, type DatePickerChange, type DatePickerPreset } from '../../components/DatePicker';
 import { ApiDownError, ApiError, getJson } from '../../lib/api';
@@ -107,7 +108,7 @@ export function RunView({ rows, meta, rowId, runId, findingId, today = todayLoca
         {header()}
         <p className="rv-state" role="alert">
           {text}
-          {e instanceof ApiError && e.status === 404 && e.message === 'No such run.' && (
+          {e instanceof ApiError && e.status === 404 && e.code === ERROR_CODES.noSuchRun && (
             <>
               {' '}
               <a href={routeHref({ view: 'run', rowId })}>Latest run</a>

@@ -1,7 +1,9 @@
 import { useSyncExternalStore } from 'react';
 import { isDay } from '../../../shared/derive';
+import { BOARD_SETTING_VALUES } from '../../../shared/settings';
+import type { BoardSettings } from '../../../shared/types';
 
-export type RangeValue = { preset: 'last5' | 'last10' | 'last30d' | 'all' } | { from: string; to: string };
+export type RangeValue = { preset: BoardSettings['trendsRange'] } | { from: string; to: string };
 
 export type Route =
   | { view: 'overview' }
@@ -9,7 +11,7 @@ export type Route =
   | { view: 'run'; rowId: string; runId?: string; findingId?: string }
   | { view: 'trends'; rowId: string; range?: RangeValue };
 
-const PRESETS = ['last5', 'last10', 'last30d', 'all'] as const;
+const PRESETS = BOARD_SETTING_VALUES.trendsRange;
 const OVERVIEW: Route = { view: 'overview' };
 
 function decode(segment: string): string | null {

@@ -21,6 +21,18 @@ describe('meta API', () => {
     expect(res.body.dimensions).toEqual(['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security']);
   });
 
+  it('serves the grade bands best first, as grade.mjs BANDS mapped to { letter, min }', async () => {
+    const { bands } = (await request(app.getHttpServer()).get('/api/meta').expect(200)).body;
+    expect(bands).toEqual([
+      { letter: 'A', min: 90 },
+      { letter: 'B', min: 75 },
+      { letter: 'C', min: 60 },
+      { letter: 'D', min: 45 },
+      { letter: 'E', min: 30 },
+      { letter: 'F', min: 0 }
+    ]);
+  });
+
   it('counts deduped registry entries', async () => {
     writeRegistry(home, [e('/a'), e('/b'), e('/a')]);
     expect((await request(app.getHttpServer()).get('/api/meta')).body.registryCount).toBe(2);

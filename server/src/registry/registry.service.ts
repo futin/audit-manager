@@ -2,6 +2,7 @@ import { statSync } from 'node:fs';
 import { basename } from 'node:path';
 import { ConflictException, Inject, Injectable, InternalServerErrorException, NotFoundException } from '@nestjs/common';
 
+import { ERROR_CODES } from '../../../shared/errors';
 import type { RegistryEntry } from '../../../shared/types';
 import { amHome } from '../paths';
 import { SKILL, type Skill } from '../skill/skill';
@@ -50,7 +51,7 @@ export class RegistryService {
     if ('unreadable' in read) throw new ConflictException({ message: `registry.json could not be read — ${read.unreadable}` });
     const repos = (read.registry as { repos: RawEntry[] }).repos;
     const target = repos.find((e) => typeof e?.path === 'string' && rowId(e.path) === id);
-    if (!target) throw new NotFoundException({ message: 'No such repo.' });
+    if (!target) throw new NotFoundException({ message: 'No such repo.', code: ERROR_CODES.noSuchRepo });
     const { registry } = register.removeEntry(read.registry, target.path);
     try {
       register.saveRegistry(file, registry);

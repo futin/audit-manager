@@ -7,9 +7,9 @@
 //                                     writes <dir>/grades.json = { [dim]: { score, grade, note? }, overall, overallScore, heldBy? }.
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
-import { DIMENSIONS } from "./census.mjs";
+import { isMain, parseCli } from "./cli.mjs";
+import { DIMENSIONS } from "./dimensions.mjs";
 
 export const WEIGHT_CRITICAL = 10;
 export const WEIGHT_IMPORTANT = 3;
@@ -78,8 +78,8 @@ export function gradeRun({ findings, dims, loc }) {
 const readJson = (file) => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : undefined);
 
 function main(argv) {
-  const stateIdx = argv.indexOf("--state");
-  const state = stateIdx >= 0 ? argv[stateIdx + 1] : undefined;
+  const args = parseCli(argv, { state: { type: "string" } });
+  const state = args?.values.state;
   if (!state) {
     process.stderr.write("usage: grade.mjs --state <dir>\n");
     return 2;
@@ -92,12 +92,4 @@ function main(argv) {
   return 0;
 }
 
-function resolvedArgv1() {
-  try {
-    return fs.realpathSync(process.argv[1]);
-  } catch {
-    return path.resolve(process.argv[1]);
-  }
-}
-
-if (process.argv[1] && resolvedArgv1() === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));

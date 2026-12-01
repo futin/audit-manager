@@ -1,14 +1,8 @@
+import { BOARD_SETTING_VALUES } from '../../../../shared/settings';
 import type { BoardSettings, Meta } from '../../../../shared/types';
 import type { useBoardSettings } from '../../hooks/useBoardSettings';
 import { RANGE_PRESETS } from '../../lib/range';
-import type { OverviewSort } from '../../lib/rows';
-
-const STALE_DAYS: BoardSettings['staleDays'][] = [7, 14, 30, 60];
-const SORTS: { id: OverviewSort; label: string }[] = [
-  { id: 'worst', label: 'Worst first' },
-  { id: 'newest', label: 'Newest run' },
-  { id: 'name', label: 'Name' }
-];
+import { SORT_LABELS } from '../../lib/rows';
 
 /** Server-side board settings. The controls read `settings` (the last saved value), so a failed save leaves them where they were. */
 export function BoardPane({ board, meta }: { board: ReturnType<typeof useBoardSettings>; meta: Meta }) {
@@ -40,7 +34,7 @@ export function BoardPane({ board, meta }: { board: ReturnType<typeof useBoardSe
               </div>
             </div>
             <select id="st-stale" className="st-select" value={String(settings.staleDays)} onChange={(e) => void save({ staleDays: Number(e.target.value) as BoardSettings['staleDays'] })}>
-              {STALE_DAYS.map((d) => (
+              {BOARD_SETTING_VALUES.staleDays.map((d) => (
                 <option key={d} value={String(d)}>
                   {d} days
                 </option>
@@ -53,9 +47,9 @@ export function BoardPane({ board, meta }: { board: ReturnType<typeof useBoardSe
               <div className="xs muted">order of repos when Overview opens</div>
             </div>
             <div className="seg" role="group" aria-label="Overview sort">
-              {SORTS.map((s) => (
-                <button key={s.id} type="button" className={s.id === settings.overviewSort ? 'on' : undefined} aria-pressed={s.id === settings.overviewSort} onClick={() => void save({ overviewSort: s.id })}>
-                  {s.label}
+              {BOARD_SETTING_VALUES.overviewSort.map((s) => (
+                <button key={s} type="button" className={s === settings.overviewSort ? 'on' : undefined} aria-pressed={s === settings.overviewSort} onClick={() => void save({ overviewSort: s })}>
+                  {SORT_LABELS[s]}
                 </button>
               ))}
             </div>

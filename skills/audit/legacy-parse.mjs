@@ -1,7 +1,7 @@
 // Pure parser for legacy markdown audit reports (no I/O): header, report card, overall, census, Not covered, section split, and the findings rows.
 // Every value but the Not covered bullets is read after stripping emphasis and code markup (`**`, `*`, backticks).
 
-import { DIMENSIONS } from "./census.mjs";
+import { DIMENSIONS } from "./dimensions.mjs";
 import { CARRIED_REASONS, SEVERITIES, STATUSES } from "./runjson.mjs";
 
 const LABELS = ["Tier", "Dimensions run", "Dimensions skipped", "Not requested", "Census topline", "Census", "Scope", "Prior report"];

@@ -36,4 +36,16 @@ describe('api client error mapping', () => {
     reply({ status: 200, body: '<!doctype html>' });
     await expect(getJson('/api/x')).rejects.toBeInstanceOf(ApiDownError);
   });
+  it('a 404 carries its string code', async () => {
+    reply({ status: 404, body: JSON.stringify({ message: 'x', code: 'no-such-run' }) });
+    await expect(getJson('/api/x')).rejects.toMatchObject({ status: 404, message: 'x', code: 'no-such-run' });
+  });
+  it('a 404 without a code has code null', async () => {
+    reply({ status: 404, body: JSON.stringify({ message: 'x' }) });
+    await expect(getJson('/api/x')).rejects.toMatchObject({ status: 404, code: null });
+  });
+  it('a 404 whose code is not a string has code null', async () => {
+    reply({ status: 404, body: JSON.stringify({ message: 'x', code: 7 }) });
+    await expect(getJson('/api/x')).rejects.toMatchObject({ status: 404, code: null });
+  });
 });

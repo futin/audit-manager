@@ -1,14 +1,25 @@
 // Pure derived values shared by the server and the client: no Node imports.
-import type { Counts, Finding, Mode, Run } from './types';
+import type { Counts, Finding, FindingStatus, Mode, Run } from './types';
 
-const OPEN = new Set(['new', 'still-open', 'carried-unchanged', 'carried-not-run']);
+/** Whether each status is still open. A `Record` so a new `FindingStatus` fails to compile until it is classified here. */
+const IS_OPEN: Record<FindingStatus, boolean> = {
+  new: true,
+  'still-open': true,
+  'carried-unchanged': true,
+  'carried-not-run': true,
+  resolved: false,
+  refuted: false
+};
+
+/** The open statuses: what `openCounts` counts and the Trends aging list holds. */
+export const OPEN_STATUSES: ReadonlySet<FindingStatus> = new Set((Object.keys(IS_OPEN) as FindingStatus[]).filter((s) => IS_OPEN[s]));
 const DAY_MS = 86_400_000;
 
 /** Open findings (new, still-open, carried-unchanged, carried-not-run) counted once each by severity, however many dimensions they name. */
 export function openCounts(findings: readonly Finding[]): Counts {
   const counts: Counts = { C: 0, I: 0, M: 0 };
   for (const f of findings) {
-    if (!OPEN.has(f.status)) continue;
+    if (!OPEN_STATUSES.has(f.status)) continue;
     if (f.severity === 'Critical') counts.C += 1;
     else if (f.severity === 'Important') counts.I += 1;
     else counts.M += 1;

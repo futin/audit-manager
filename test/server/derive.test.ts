@@ -1,6 +1,6 @@
 import { loadSkill } from '../../server/src/skill/skill';
-import { addDays, daysBetween, isDay, modeNote, modeOf, openCounts, tierMode } from '../../shared/derive';
-import type { Run } from '../../shared/types';
+import { addDays, daysBetween, isDay, modeNote, modeOf, OPEN_STATUSES, openCounts, tierMode } from '../../shared/derive';
+import type { FindingStatus, Run } from '../../shared/types';
 import { baseRun, makeHome, makeRepo, strippedRun } from '../fixtures';
 import { readRow } from '../../server/src/records/reader';
 
@@ -28,6 +28,17 @@ describe('derive', () => {
     expect(openCounts(run.findings)).toEqual({ C: 0, I: 1, M: 5 });
     const closed = run.findings.filter((f) => f.status === 'resolved' || f.status === 'refuted');
     expect(openCounts(closed)).toEqual({ C: 0, I: 0, M: 0 });
+  });
+
+  const ALL_STATUSES: FindingStatus[] = ['new', 'still-open', 'carried-unchanged', 'carried-not-run', 'resolved', 'refuted'];
+
+  it('OPEN_STATUSES is exactly the four open statuses', () => {
+    expect(new Set(OPEN_STATUSES)).toEqual(new Set(['new', 'still-open', 'carried-unchanged', 'carried-not-run']));
+  });
+
+  it('open counts one Minor per status as four', () => {
+    const findings = ALL_STATUSES.map((status, i) => ({ id: `f${i}`, severity: 'Minor' as const, dimensions: ['docs'], status }));
+    expect(openCounts(findings)).toEqual({ C: 0, I: 0, M: 4 });
   });
 
   describe('mode labels', () => {

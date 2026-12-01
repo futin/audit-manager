@@ -3,10 +3,11 @@ import '@testing-library/jest-dom';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from '../../client/src/App';
 import { OverviewView } from '../../client/src/views/Overview/OverviewView';
+import { BANDS } from '../bands';
 import type { BoardSettings, Meta, RowSummary, RowsResponse } from '../../shared/types';
 
 const DIMS = ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security'];
-const meta: Meta = { projectsRoot: '/p', registryCount: 4, dimensions: DIMS };
+const meta: Meta = { projectsRoot: '/p', registryCount: 4, dimensions: DIMS, bands: BANDS };
 const settings: BoardSettings = { staleDays: 14, overviewSort: 'worst', trendsRange: 'last5' };
 const TODAY = '2026-11-30';
 
@@ -134,6 +135,21 @@ describe('OverviewView', () => {
     const chips = Array.from(legend.querySelectorAll('.gr')).map((c) => [c.textContent, c.className.replace('gr sm ', '')]);
     expect(chips).toEqual([['B', 'gG'], ['C', 'gC'], ['D', 'gD'], ['E', 'gE'], ['F', 'gF'], ['–', 'gN']]);
     for (const t of ['A 90+ · B 75+', '60+', '45+', '30+', 'below 30']) expect(within(legend).getByText(t)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['A', 85, 'A 85+ · B 75+'],
+    ['E', 25, 'below 25']
+  ])('draws the legend from meta.bands (%s at %d)', (letter, min, text) => {
+    const bands = BANDS.map((b) => (b.letter === letter ? { ...b, min } : b));
+    const { container } = render(<OverviewView rows={fixture} meta={{ ...meta, bands }} staleDays={14} sort="worst" onSort={jest.fn()} today={TODAY} />);
+    expect(within(container.querySelector('.legend') as HTMLElement).getByText(text)).toBeInTheDocument();
+  });
+
+  it('offers the sorts in order', () => {
+    renderView(fixture);
+    const seg = screen.getByRole('group', { name: 'Sort' });
+    expect(within(seg).getAllByRole('button').map((b) => b.textContent)).toEqual(['Worst first', 'Newest run', 'Name']);
   });
 
   it('reads the no-run-record and folder-not-found rows', () => {

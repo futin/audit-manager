@@ -120,3 +120,11 @@ test("a dimension's shard spans are unioned before the 50% rule", () => {
   assert.equal(u.status, 0, u.stderr);
   assert.deepEqual(ledgerOf(under.repo).entries, {});
 });
+
+test("CLI: an unknown flag → exit 2 with usage, writes nothing", () => {
+  const fx = fixture(AGENTS);
+  const r = seed(fx, "--bogus", "x");
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /^usage: seed-ledger\.mjs/);
+  assert.ok(!fs.existsSync(path.join(fx.repo, "audits", "coverage.json")));
+});

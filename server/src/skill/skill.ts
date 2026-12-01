@@ -20,22 +20,18 @@ function findRepoRoot(): string {
 
 export const REPO_ROOT = findRepoRoot();
 
-/** The shape of `skills/audit/register.mjs`'s exports that the board uses. */
-export type RegisterModule = {
-  SCHEMA: number;
-  registryFile(env: NodeJS.ProcessEnv): string;
-  readRegistry(file: string): { registry: unknown } | { unreadable: string };
-  entryName(path: string, scope: string): string;
-  upsertEntry(registry: unknown, entry: { path: string; scope: string }, now: Date | string): unknown;
-  removeEntry(registry: unknown, path: string): { registry: unknown; removed: boolean };
-  saveRegistry(file: string, registry: unknown): void;
-  main(argv: string[], env: NodeJS.ProcessEnv): unknown;
-};
+/**
+ * The `skills/audit/register.mjs` exports the board calls, typed from the module itself: its JSDoc is emitted into the committed `register.d.mts` beside
+ * it (`pnpm types:skill`), so a signature change there fails `pnpm typecheck` here instead of at request time.
+ */
+export type RegisterModule = Pick<typeof import('../../../skills/audit/register.mjs'), 'registryFile' | 'readRegistry' | 'removeEntry' | 'saveRegistry'>;
 
 /** The shape of `skills/audit/grade.mjs`'s exports that the board uses: the one place the score formula lives. */
 export type GradeModule = {
   gradeDimension(c: { C: number; I: number; M: number; loc?: number }): { score: number; grade: string; note?: string };
   overallOf(entries: [string, number][]): { overallScore: number | null; overall: string | null; heldBy?: string };
+  /** Letter bands, best first: `[letter, lowest score in the band]`; served on `GET /api/meta` as `bands`. */
+  BANDS: readonly (readonly [string, number])[];
 };
 
 export type Skill = {
@@ -57,12 +53,17 @@ export function loadSkill(): Promise<Skill> {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const importEsm = require(join(REPO_ROOT, 'server/src/skill/import-esm.cjs')) as (url: string) => Promise<Record<string, unknown>>;
     const load = (file: string) => importEsm(pathToFileURL(join(REPO_ROOT, 'skills/audit', file)).href);
-    const [runjson, census, register, grade] = await Promise.all([load('runjson.mjs'), load('census.mjs'), load('register.mjs'), load('grade.mjs')]);
+    // One at a time: Jest's vm-modules loader fails ("request for 'node:fs' is from a module not been linked") when two graphs that share a module
+    // (here `cli.mjs`) link concurrently. Node itself does not care; the cost is a few ms once per process.
+    const runjson = await load('runjson.mjs');
+    const dimensions = await load('dimensions.mjs');
+    const register = await load('register.mjs');
+    const grade = await load('grade.mjs');
     return {
       validateRun: runjson.validateRun as Skill['validateRun'],
-      DIMENSIONS: census.DIMENSIONS as readonly string[],
-      register: register as unknown as RegisterModule,
-      grade: { gradeDimension: grade.gradeDimension, overallOf: grade.overallOf } as GradeModule
+      DIMENSIONS: dimensions.DIMENSIONS as readonly string[],
+      register: register as RegisterModule,
+      grade: { gradeDimension: grade.gradeDimension, overallOf: grade.overallOf, BANDS: grade.BANDS } as GradeModule
     };
   })();
   return memo;

@@ -7,9 +7,9 @@
 // Exit: 0 when every report converted or was skipped; 1 when any repo's chain stopped on a failure; 2 on a usage error.
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
+import { isMain } from "./cli.mjs";
 import { buildRecord, chainRunIds, orderKey, orderReports, warnings } from "./legacy-chain.mjs";
 import { parseHeader, parseReport } from "./legacy-parse.mjs";
 import { readRegistry, registryFile, saveRegistry, upsertEntry } from "./register.mjs";
@@ -273,12 +273,4 @@ export function main(argv, env = process.env) {
   return ok ? 0 : 1;
 }
 
-function resolvedArgv1() {
-  try {
-    return fs.realpathSync(process.argv[1]);
-  } catch {
-    return path.resolve(process.argv[1]);
-  }
-}
-
-if (process.argv[1] && resolvedArgv1() === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));

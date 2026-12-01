@@ -184,3 +184,13 @@ test("validateRun rejects a malformed score or heldBy with one sentence naming t
   held.overall = { grade: "B", bump: false, score: 50, heldBy: 7 };
   assert.match(validateRun(held).join("; "), /overall\.heldBy/);
 });
+
+test("CLI: an unknown flag or a flag missing its value → exit 2 with usage, writes nothing", () => {
+  const fx = stateFixture();
+  for (const extra of [["--bogus", "x"], ["--state"]]) {
+    const r = spawnSync(process.execPath, [CLI, "--state", fx.state, "--out", fx.out, ...extra], { encoding: "utf8", env: { ...process.env, HOME: fx.home } });
+    assert.equal(r.status, 2, extra.join(" "));
+    assert.match(r.stderr, /^usage: runjson\.mjs/);
+  }
+  assert.ok(!fs.existsSync(fx.out));
+});

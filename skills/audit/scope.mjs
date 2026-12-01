@@ -7,9 +7,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
-  DIMENSIONS, GREP_DIMENSIONS, countLines, extractRelativeSpecifiers, isSourceFile, isTestFile, resolveRelativeImport, runCensus, sourceStem, testStem,
+  extractRelativeSpecifiers, isSourceFile, isTestFile, resolveRelativeImport, runCensus, sourceStem, testStem,
 } from "./census.mjs";
+import { isMain, parseCli } from "./cli.mjs";
+import { DIMENSIONS, GREP_DIMENSIONS } from "./dimensions.mjs";
 import { contentVersions, isValid, makeRunId, readLedger, templateHash } from "./ledger.mjs";
+import { countLines } from "./lines.mjs";
 
 export const SAMPLE_FRACTION = 0.15;
 export const SHARD_TARGET_BYTES = 500 * 1024;
@@ -317,21 +320,9 @@ export function scopePathOf(repoRoot) {
   return trimmed === "" ? "." : trimmed;
 }
 
-function parseArgs(argv) {
-  const positional = [];
-  const flags = {};
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--full") flags.full = true;
-    else if (argv[i].startsWith("--")) {
-      if (i + 1 >= argv.length) return null;
-      flags[argv[i].slice(2)] = argv[++i];
-    } else positional.push(argv[i]);
-  }
-  return { positional, flags };
-}
-
 function main(argv) {
-  const args = parseArgs(argv);
+  const parsed = parseCli(argv, { state: { type: "string" }, tier: { type: "string" }, dims: { type: "string" }, full: { type: "boolean" } });
+  const args = parsed && { positional: parsed.positionals, flags: parsed.values };
   const usage = "usage: scope.mjs <repo> --state <dir> --tier <quick|deep> --dims <a,b> [--full]";
   if (!args || args.positional.length !== 1 || !args.flags.state || !["quick", "deep"].includes(args.flags.tier)) {
     process.stderr.write(`${usage}\n`);
@@ -367,12 +358,4 @@ function main(argv) {
   return 0;
 }
 
-function resolvedArgv1() {
-  try {
-    return fs.realpathSync(process.argv[1]);
-  } catch {
-    return path.resolve(process.argv[1]);
-  }
-}
-
-if (process.argv[1] && resolvedArgv1() === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));

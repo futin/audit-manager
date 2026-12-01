@@ -6,11 +6,12 @@ export class ApiDownError extends Error {
   }
 }
 
-/** The API answered with an error: `status` and the `{ message }` it sent. */
+/** The API answered with an error: `status`, the `{ message }` it sent, and its machine `code` (`shared/errors.ts`) when the body carries a string one. */
 export class ApiError extends Error {
   constructor(
     public readonly status: number,
-    message: string
+    message: string,
+    public readonly code: string | null = null
   ) {
     super(message);
     this.name = 'ApiError';
@@ -46,5 +47,6 @@ export async function sendJson<T>(method: string, path: string, body?: unknown):
   // Vite's proxy answers an unreachable API with an empty-body 500, so an empty or non-JSON 5xx means the API is down; a JSON 5xx is the API's own error.
   if (res.status >= 500 && (text === '' || !isJson)) throw new ApiDownError();
   const message = isJson && parsed && typeof parsed === 'object' && typeof (parsed as { message?: unknown }).message === 'string' ? (parsed as { message: string }).message : `Request failed (${res.status})`;
-  throw new ApiError(res.status, message);
+  const code = isJson && parsed && typeof parsed === 'object' && typeof (parsed as { code?: unknown }).code === 'string' ? (parsed as { code: string }).code : null;
+  throw new ApiError(res.status, message, code);
 }

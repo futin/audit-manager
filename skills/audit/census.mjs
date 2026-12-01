@@ -20,7 +20,10 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+
+import { isMain } from "./cli.mjs";
+import { DIMENSIONS } from "./dimensions.mjs";
+import { countLines } from "./lines.mjs";
 
 // Directory names the walker never enters, regardless of file source.
 const DIR_SKIP = new Set([
@@ -131,7 +134,10 @@ function containsToken(text, token) {
 const FE_DEP_RE = buildTokenSetRegex(["react", "vue", "svelte", "angular"]);
 const BE_DEP_RE = buildTokenSetRegex(["express", "fastify", "@nestjs/core", "koa", "hapi"]);
 
-/** True when `relPath`'s basename or an ancestor dir marks it as a test file. */
+/**
+ * True when `relPath` lives in test territory — a `*.test.*`/`*.spec.*` basename, or anything under a `test`/`tests`/`__tests__` dir: tests, helpers and
+ * fixtures alike. It answers "not this repo's source", never "is a test": count tests with isTestCodeFile.
+ */
 export function isTestFile(relPath) {
   const segments = relPath.split("/");
   const base = segments[segments.length - 1];
@@ -163,6 +169,20 @@ export function isSourceFile(relPath) {
   if (CONFIG_BASENAME_RE.test(base)) return false;
   const ext = path.posix.extname(relPath).slice(1).toLowerCase();
   return CODE_EXTENSIONS.has(ext);
+}
+
+/**
+ * True when `relPath` is this repo's test code: a `*.test.*`/`*.spec.*` basename, or a code file under a test dir (test-support helpers included), and
+ * never anything under a fixture dir (isFixturePath, `__snapshots__`, `fixture-*`/`fixtures-*`) — a fixture holds another repo's files, its tests too.
+ */
+export function isTestCodeFile(relPath) {
+  if (isFixturePath(relPath)) return false;
+  const segments = relPath.split("/");
+  const dirs = segments.slice(0, -1);
+  if (dirs.some((seg) => seg === "__snapshots__" || /^fixtures?-/.test(seg))) return false;
+  if (TEST_FILE_BASENAME_RE.test(segments[segments.length - 1])) return true;
+  const ext = path.posix.extname(relPath).slice(1).toLowerCase();
+  return CODE_EXTENSIONS.has(ext) && dirs.some((seg) => TEST_DIR_SEGMENTS.has(seg));
 }
 
 // Runner detection: a basename match against a known config-file shape, or
@@ -390,14 +410,6 @@ function listFilesWalk(repoPath) {
 
   walk(repoPath);
   return results;
-}
-
-/** Line count that doesn't over-count a trailing newline. */
-export function countLines(content) {
-  if (content.length === 0) return 0;
-  const matches = content.match(/\n/g);
-  const newlines = matches ? matches.length : 0;
-  return content.endsWith("\n") ? newlines : newlines + 1;
 }
 
 function buildInventory(ctx) {
@@ -641,7 +653,7 @@ function findDataFiles(repoPath) {
  * that do/don't have test coverage. See DESIGN.md's "tests" bullet.
  */
 function buildTests(ctx) {
-  const testFileCount = ctx.files.filter(isTestFile).length;
+  const testFileCount = ctx.files.filter(isTestCodeFile).length;
   const sourceFileCount = ctx.files.filter(isSourceFile).length;
 
   const runners = new Set();
@@ -693,7 +705,7 @@ function buildTests(ctx) {
     const prefix = `${dir}/`;
     const filesUnder = ctx.files.filter((rel) => rel.startsWith(prefix));
     const hasSource = filesUnder.some(isSourceFile);
-    const hasTest = filesUnder.some(isTestFile);
+    const hasTest = filesUnder.some(isTestCodeFile);
     if (hasSource && !hasTest) zeroTestDirs.push(dir);
   }
   zeroTestDirs.sort();
@@ -734,24 +746,53 @@ function extractDocLinkTargets(content) {
   return targets;
 }
 
-/** Committer time (ms) of the last commit touching repo-relative `relPath`, or null (untracked, outside the repo, git failure). Cached per ctx. */
+/**
+ * Committer time (ms) of the last commit touching repo-relative `relPath`, or null (untracked, outside the repo, git failure, budget spent). Cached per
+ * ctx. All calls in one run share a wall-clock budget (docsGitBudgetMs), started by the first call that spawns git: each call may use only what is left,
+ * and once the budget is spent or a call times out, the breaker trips — one stderr line says so, and every later call returns null without spawning, so
+ * analyzeDoc falls back to mtimes for the rest of the run.
+ */
 function lastCommitMs(ctx, relPath) {
   if (!ctx.commitMsCache) ctx.commitMsCache = new Map();
   if (ctx.commitMsCache.has(relPath)) return ctx.commitMsCache.get(relPath);
   let value = null;
-  if (!relPath.startsWith("../")) {
-    try {
-      const out = execFileSync("git", ["-C", ctx.repoPath, "log", "-1", "--format=%ct", "--", `:(literal)${relPath}`], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      }).trim();
-      if (out) value = Number(out) * 1000;
-    } catch {
-      value = null;
+  if (!relPath.startsWith("../") && !ctx.docsGitTripped) {
+    if (ctx.docsGitDeadline === undefined) {
+      ctx.docsGitBudgetMs = docsGitBudgetMs();
+      ctx.docsGitDeadline = Date.now() + ctx.docsGitBudgetMs;
+    }
+    const remaining = ctx.docsGitDeadline - Date.now();
+    if (remaining <= 0) {
+      tripDocsGitBreaker(ctx);
+    } else {
+      try {
+        const out = execFileSync("git", ["-C", ctx.repoPath, "log", "-1", "--format=%ct", "--", `:(literal)${relPath}`], {
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "ignore"],
+          timeout: remaining,
+        }).trim();
+        if (out) value = Number(out) * 1000;
+      } catch (err) {
+        if (err?.code === "ETIMEDOUT") tripDocsGitBreaker(ctx);
+        value = null;
+      }
     }
   }
   ctx.commitMsCache.set(relPath, value);
   return value;
+}
+
+function docsGitBudgetMs() {
+  const fromEnv = Number(process.env.AUDIT_GIT_BUDGET_MS);
+  return Number.isFinite(fromEnv) && fromEnv > 0 ? fromEnv : DOCS_GIT_BUDGET_MS;
+}
+
+/** Trips the docs-pass git breaker; the stderr line is written once per run. */
+function tripDocsGitBreaker(ctx) {
+  if (ctx.docsGitTripped) return;
+  ctx.docsGitTripped = true;
+  const seconds = Number((ctx.docsGitBudgetMs / 1000).toFixed(1));
+  process.stderr.write(`census: docs git log over its ${seconds}s budget — staleAgainst falls back to mtimes for the rest of this run\n`);
 }
 
 /** One `docs.docs[]` entry: link count, dead links (target doesn't exist),
@@ -1136,6 +1177,7 @@ function buildMeta(ctx) {
 
 const DEAD_CODE_TOOLS = { knip: "AUDIT_KNIP_BIN", jscpd: "AUDIT_JSCPD_BIN" };
 const TOOL_TIMEOUT_MS = 120_000; // per tool; AUDIT_TOOL_TIMEOUT_MS overrides it (tests only)
+const DOCS_GIT_BUDGET_MS = 60_000; // all of one run's docs-pass `git log -1` calls; AUDIT_GIT_BUDGET_MS overrides it (tests only)
 const TOOL_VERSION_TIMEOUT_MS = 10_000;
 const TOOL_MAX_BUFFER = 64 * 1024 * 1024; // knip's JSON on a ~3k-file repo runs to several MB
 const TOOL_MESSAGE_MAX = 300;
@@ -1430,10 +1472,6 @@ const SECTIONS = {
 // One deterministic rule per dimension (the templates' prose is not computable as written); SKILL.md §1 gives the `scope` and `loc` shape, and
 // docs/coverage-json.md the ledger that consumes it.
 
-/** Every dimension, in the report's order (SKILL.md §4 "Rank"). */
-export const DIMENSIONS = ["architecture", "fe-be", "db", "runtime", "tests", "docs", "bugs", "security"];
-/** Dimensions whose deep rule greps the whole repo; their scope is all source plus fixed sets, and `hits` are the files they must read. */
-export const GREP_DIMENSIONS = ["db", "runtime", "security"];
 // The runtime deep rule's grep tokens (references/dimensions.md runtime §Sampling), matched as literal substrings.
 const RUNTIME_TOKENS = ["pragma", "Worker", "setInterval", "spawn", "cache", "queue"];
 
@@ -1473,7 +1511,7 @@ const SCOPE_BUILDERS = {
     return { files: sorted(files) };
   },
   tests: (ctx, census, source) => {
-    const files = new Set(ctx.files.filter(isTestFile));
+    const files = new Set(ctx.files.filter(isTestCodeFile));
     for (const rel of ctx.files) {
       const base = rel.slice(rel.lastIndexOf("/") + 1);
       if (RUNNER_CONFIG_PATTERNS.some(({ re }) => re.test(base)) || base === "pytest.ini" || base === "conftest.py") files.add(rel);
@@ -1602,12 +1640,6 @@ function main() {
   }
 }
 
-// import.meta.url is the realpath, argv[1] is whatever was typed — through the ~/.claude/skills symlink the two differ and the census printed nothing.
-function resolvedArgv1() {
-  try { return fs.realpathSync(process.argv[1]); } catch { return path.resolve(process.argv[1]); }
-}
-const isMainModule = process.argv[1] !== undefined && resolvedArgv1() === fileURLToPath(import.meta.url);
-
-if (isMainModule) {
+if (isMain(import.meta.url)) {
   main();
 }

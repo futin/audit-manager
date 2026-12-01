@@ -2,10 +2,11 @@
 import '@testing-library/jest-dom';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { TrendsView } from '../../client/src/views/Trends/TrendsView';
+import { BANDS } from '../bands';
 import type { AgingItem, Meta, RowSummary, TrendColumn, TrendsResponse } from '../../shared/types';
 
 const DIMS = ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security'];
-const meta: Meta = { projectsRoot: '/p', registryCount: 3, dimensions: DIMS };
+const meta: Meta = { projectsRoot: '/p', registryCount: 3, dimensions: DIMS, bands: BANDS };
 const TODAY = '2026-11-30';
 const ID = 'cad';
 
@@ -79,6 +80,14 @@ describe('TrendsView range', () => {
     renderTrends(okRow(), { range: { preset: 'last30d' } });
     await loaded();
     expect(f.mock.calls[0][0]).toContain('from=2026-11-01&to=2026-11-30');
+  });
+  it('offers exactly the four presets, in order', async () => {
+    mockApi(response());
+    renderTrends(okRow());
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: '12 Nov – 29 Nov · 3 runs' }));
+    const labels = Array.from(document.querySelectorAll('.dp-presets .dp-opt-label')).map((l) => l.textContent);
+    expect(labels).toEqual(['Last 5 runs', 'Last 10 runs', 'Last 30 days', 'All runs']);
   });
   it('rewrites the hash when a preset is picked', async () => {
     mockApi(response());
@@ -166,6 +175,16 @@ describe('TrendsView scores and run flow', () => {
     renderTrends(okRow());
     await loaded();
     expect(screen.getByText(SUB)).toBeInTheDocument();
+  });
+  it.each([
+    ['A', 85, 'health score 0–100 · A 85+ · B 75+ · C 60+'],
+    ['E', 25, 'E 25+ · F below 25 · outlined']
+  ])('draws the scale from meta.bands (%s at %d)', async (letter, min, text) => {
+    mockApi(response());
+    const bands = BANDS.map((b) => (b.letter === letter ? { ...b, min } : b));
+    render(<TrendsView rows={[okRow()]} meta={{ ...meta, bands }} rowId={ID} defaultRange="last10" today={TODAY} />);
+    await loaded();
+    expect(screen.getByText(new RegExp(text.replace(/[+]/g, '\\+')))).toBeInTheDocument();
   });
   it.each([
     [3, '3 of 5 runs regraded with the current rule · their markdown reports still print the older letter'],

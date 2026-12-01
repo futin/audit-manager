@@ -1,14 +1,14 @@
+import { BOARD_SETTING_VALUES } from '../../../shared/settings';
+import type { BoardSettings } from '../../../shared/types';
 import type { RangeValue } from './route';
 import { last30 } from './dates';
 
-export type RangePresetId = 'last5' | 'last10' | 'last30d' | 'all';
+export type RangePresetId = BoardSettings['trendsRange'];
 
-export const RANGE_PRESETS: { id: RangePresetId; label: string }[] = [
-  { id: 'last5', label: 'Last 5 runs' },
-  { id: 'last10', label: 'Last 10 runs' },
-  { id: 'last30d', label: 'Last 30 days' },
-  { id: 'all', label: 'All runs' }
-];
+/** A `Record` so a new range value fails to compile until it has a label. */
+const RANGE_LABELS: Record<RangePresetId, string> = { last5: 'Last 5 runs', last10: 'Last 10 runs', last30d: 'Last 30 days', all: 'All runs' };
+
+export const RANGE_PRESETS: { id: RangePresetId; label: string }[] = BOARD_SETTING_VALUES.trendsRange.map((id) => ({ id, label: RANGE_LABELS[id] }));
 
 /** The query string of `GET /api/rows/:id/trends` for a range; "last 30 days" is resolved against the browser's today (spec §5, one clock). */
 export function rangeQuery(range: RangeValue, today: string): string {

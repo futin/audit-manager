@@ -1,3 +1,5 @@
+import type { BOARD_SETTING_VALUES } from './settings';
+
 export type Grade = 'A' | 'B' | 'C' | 'D' | 'E' | 'F';
 
 /** Finding counts by severity: Critical, Important, Minor. */
@@ -75,15 +77,13 @@ export type Run = {
   cost?: { agents: number; auditors: AgentUsage; skeptics: AgentUsage };
 };
 
-export type BoardSettings = {
-  staleDays: 7 | 14 | 30 | 60;
-  overviewSort: 'worst' | 'newest' | 'name';
-  trendsRange: 'last5' | 'last10' | 'last30d' | 'all';
-};
+/** One value from each list in `BOARD_SETTING_VALUES` (`shared/settings.ts`), so adding a value there is the one edit. */
+export type BoardSettings = { -readonly [K in keyof typeof BOARD_SETTING_VALUES]: (typeof BOARD_SETTING_VALUES)[K][number] };
 
 export type RegistryEntry = { id: string; path: string; scope: string; name: string; registeredAt: string; updatedAt: string };
 export type RegistryView = { readable: boolean; cause?: string; entries: (RegistryEntry & { folderFound: boolean })[] };
-export type Meta = { projectsRoot: string; registryCount: number; dimensions: string[] };
+/** `bands` is `skills/audit/grade.mjs`'s `BANDS`, best first, each `[letter, min]` as `{ letter, min }`; the floor band's `min` is 0. */
+export type Meta = { projectsRoot: string; registryCount: number; dimensions: string[]; bands: { letter: string; min: number }[] };
 
 /** How a run was scoped: `tier`, plus the per-dimension delta/full choice rolled up into one label (`shared/derive.ts`). */
 export type Mode = { tier: string | null; label: 'incremental' | 'full' | null; fullDims: { dim: string; reason?: string }[] };

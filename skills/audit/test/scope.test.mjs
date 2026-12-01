@@ -6,9 +6,11 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { DIMENSIONS, runCensus } from "../census.mjs";
+import { runCensus } from "../census.mjs";
+import { DIMENSIONS } from "../dimensions.mjs";
 import { contentVersions, makeRunId, templateHash } from "../ledger.mjs";
 import { buildShards, computeScope, sampleOrder } from "../scope.mjs";
+import { makeTmpRepo } from "./helpers.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SCOPE_CLI = path.join(__dirname, "..", "scope.mjs");
@@ -357,4 +359,22 @@ test("dirty ignores the run's own audits/ files and tracked edits outside the au
   assert.equal(scopeOf(root, none, { dims: ["bugs"] }).dirty, true, "root run sees the packages/web edit");
   fs.writeFileSync(path.join(pkg, "src", "a.ts"), "export const a = 3;\n");
   assert.equal(scopeOf(pkg, none, { dims: ["bugs"] }).dirty, true, "package run, edit inside packages/api");
+});
+
+test("CLI: an unknown flag → exit 2 with usage, writes nothing", () => {
+  const { dir } = makeTmpRepo();
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), "audit-state-"));
+  const r = spawnSync(process.execPath, [SCOPE_CLI, dir, "--state", state, "--tier", "deep", "--bogus", "x"], { encoding: "utf8" });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /^usage: scope\.mjs/);
+  assert.ok(!fs.existsSync(path.join(state, "scope.json")));
+});
+
+test("CLI: --full is a boolean, so the flag after it is still read", () => {
+  const { dir } = makeTmpRepo();
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), "audit-state-"));
+  const r = spawnSync(process.execPath, [SCOPE_CLI, dir, "--full", "--state", state, "--tier", "deep", "--dims", "bugs,docs"], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const s = JSON.parse(fs.readFileSync(path.join(state, "scope.json"), "utf8"));
+  for (const dim of ["bugs", "docs"]) assert.deepEqual([s.dims[dim].mode, s.dims[dim].reason], ["full", "requested"], dim);
 });

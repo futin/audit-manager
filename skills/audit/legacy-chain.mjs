@@ -3,7 +3,7 @@
 // *Findings a partial run did not look at* and *Warnings* sections are the contract
 // (docs/superpowers/specs/2026-11-30-import-legacy-audits-design.md).
 
-import { DIMENSIONS } from "./census.mjs";
+import { DIMENSIONS } from "./dimensions.mjs";
 import { countSeverities } from "./grade.mjs";
 import { CARRIED_REASONS, SCHEMA, STATUSES } from "./runjson.mjs";
 
