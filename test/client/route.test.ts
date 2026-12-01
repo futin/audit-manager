@@ -42,4 +42,12 @@ describe('route', () => {
     expect(parseRoute('#/r/abc/trends?range=bogus')).toEqual({ view: 'trends', rowId: 'abc' });
     expect(parseRoute('#/r/abc/trends?from=2026-11-12')).toEqual({ view: 'trends', rowId: 'abc' });
   });
+
+  it('drops an impossible or reversed custom range, so the Board preset applies instead of a "Bad range."', () => {
+    expect(parseRoute('#/r/a/trends?from=2026-13-01&to=2026-12-01')).toEqual({ view: 'trends', rowId: 'a' });
+    expect(parseRoute('#/r/a/trends?from=2026-11-01&to=2026-02-30')).toEqual({ view: 'trends', rowId: 'a' });
+    expect(parseRoute('#/r/a/trends?from=2026-12-01&to=2026-11-01')).toEqual({ view: 'trends', rowId: 'a' });
+    expect(parseRoute('#/r/a/trends?from=2026-11-12&to=2026-11-29')).toEqual({ view: 'trends', rowId: 'a', range: { from: '2026-11-12', to: '2026-11-29' } });
+    expect(parseRoute('#/r/a/trends?from=2026-11-12&to=2026-11-12')).toEqual({ view: 'trends', rowId: 'a', range: { from: '2026-11-12', to: '2026-11-12' } });
+  });
 });

@@ -43,6 +43,16 @@ export function modeNote(m: Mode): string {
   return m.fullDims.map((d) => (d.reason ? `${d.dim} ran full — ${d.reason}` : `${d.dim} ran full`)).join('; ');
 }
 
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A real calendar day as `YYYY-MM-DD`: `2026-13-01`, `2026-02-30` and `2025-02-29` are not. Compares UTC fields, so it never throws on bad input. */
+export function isDay(s: string): boolean {
+  if (!DAY_RE.test(s)) return false;
+  const [y, m, d] = s.split('-').map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
+}
+
 const utc = (day: string) => Date.parse(`${day}T00:00:00Z`);
 
 /** Whole days from `a` to `b`, both `YYYY-MM-DD`, as UTC midnights so a DST change never shifts the count. */

@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from '../../client/src/App';
 import type { ReleasesResponse } from 'ui-kit';
 import type { BoardSettings, Meta, RowSummary, RowsResponse } from '../../shared/types';
@@ -251,3 +251,70 @@ describe('version chip and What is new drawer', () => {
     expect(button).toHaveFocus();
   });
 });
+
+describe('App shell row refresh', () => {
+  beforeEach(() => {
+    window.location.hash = '#/';
+    localStorage.clear();
+  });
+  afterEach(() => cleanup());
+
+  /** `answers` is consumed one per `/api/rows` call (the last one repeats); a `Promise` answer resolves when the test says so. */
+  function mockRows(answers: (RowsResponse | Promise<RowsResponse>)[]) {
+    let n = 0;
+    const fetchMock = jest.fn((url: string) => {
+      if (url === '/api/meta') return json(meta);
+      if (url === '/api/releases') return json(NO_RELEASES);
+      if (url === '/api/settings') return json(settings);
+      if (url === '/api/rows') {
+        const a = answers[Math.min(n++, answers.length - 1)];
+        return Promise.resolve(a).then((body) => json(body));
+      }
+      return json({ message: 'nope' }, 404);
+    });
+    (global as unknown as { fetch: unknown }).fetch = fetchMock;
+    return fetchMock;
+  }
+  const list = (...rows: RowSummary[]): RowsResponse => ({ registry: { readable: true }, rows });
+  const setVisibility = (state: DocumentVisibilityState) => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+
+  it('refetches the rows when the tab becomes visible again', async () => {
+    mockRows([list(row('a', 'alpha', 0)), list(row('a', 'alpha', 0), row('b', 'beta', 0))]);
+    render(<App />);
+    expect(await rail().findByText('alpha')).toBeInTheDocument();
+    expect(rail().queryByText('beta')).not.toBeInTheDocument();
+    setVisibility('hidden');
+    fireEvent(document, new Event('visibilitychange'));
+    setVisibility('visible');
+    fireEvent(document, new Event('visibilitychange'));
+    expect(await rail().findByText('beta')).toBeInTheDocument();
+  });
+
+  it('refetches the rows on a route change', async () => {
+    mockRows([list(row('a', 'alpha', 0)), list(row('a', 'alpha', 0), row('b', 'beta', 0))]);
+    render(<App />);
+    expect(await rail().findByText('alpha')).toBeInTheDocument();
+    window.location.hash = '#/settings';
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    expect(await rail().findByText('beta')).toBeInTheDocument();
+  });
+
+  it('a slow answer resolving after a newer one never overwrites it', async () => {
+    let releaseSlow!: (r: RowsResponse) => void;
+    const slow = new Promise<RowsResponse>((resolve) => (releaseSlow = resolve));
+    mockRows([list(row('a', 'alpha', 0)), slow, list(row('c', 'gamma', 0))]);
+    render(<App />);
+    expect(await rail().findByText('alpha')).toBeInTheDocument();
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    expect(await rail().findByText('gamma')).toBeInTheDocument();
+    // Inside act, so a stale write would actually flush before the assertion reads the rail.
+    await act(async () => {
+      releaseSlow(list(row('s', 'stale', 0)));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(rail().queryByText('stale')).not.toBeInTheDocument();
+    expect(rail().getByText('gamma')).toBeInTheDocument();
+  });
+});
+

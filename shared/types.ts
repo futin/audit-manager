@@ -40,7 +40,7 @@ export type Buckets = {
   sampleOldest: string | null;
 };
 
-export type DimensionResult = { grade: Grade | null; score?: number | null; note?: string; C: number; I: number; M: number; summary?: string; buckets?: Buckets };
+export type DimensionResult = { grade: Grade | null; score?: number | null; note?: string; C?: number; I?: number; M?: number; summary?: string; buckets?: Buckets };
 
 export type AgentUsage = { inputTotal: number; input: number; cacheRead: number; cacheCreation: number; output: number; messages: number };
 

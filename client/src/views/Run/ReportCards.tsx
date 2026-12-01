@@ -10,6 +10,9 @@ export function Grade({ grade, big, title }: { grade: string | null | undefined;
   );
 }
 
+/** A count a record may lack or carry malformed (validateRun does not require C/I/M on a card): only an integer ≥ 0 prints, anything else is `–`. */
+const count = (n: unknown): string => (Number.isInteger(n) && (n as number) >= 0 ? String(n) : '–');
+
 const MODE_LABEL = { delta: 'incremental', full: 'full' } as const;
 
 function RunCard({ run, dim }: { run: Run; dim: string }) {
@@ -18,7 +21,7 @@ function RunCard({ run, dim }: { run: Run; dim: string }) {
   const b = result?.buckets;
   const share = b?.readShare ?? null;
   const pct = share === null ? null : Math.round(share * 100);
-  const cim = result ? `${result.C} · ${result.I} · ${result.M}` : '– · – · –';
+  const cim = `${count(result?.C)} · ${count(result?.I)} · ${count(result?.M)}`;
   return (
     <div className="rv-card">
       <div className="rv-card-top">

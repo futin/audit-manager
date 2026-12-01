@@ -1,5 +1,5 @@
 import { loadSkill } from '../../server/src/skill/skill';
-import { addDays, daysBetween, modeNote, modeOf, openCounts, tierMode } from '../../shared/derive';
+import { addDays, daysBetween, isDay, modeNote, modeOf, openCounts, tierMode } from '../../shared/derive';
 import type { Run } from '../../shared/types';
 import { baseRun, makeHome, makeRepo, strippedRun } from '../fixtures';
 import { readRow } from '../../server/src/records/reader';
@@ -10,6 +10,15 @@ describe('derive', () => {
   let dims: readonly string[];
   beforeAll(async () => {
     dims = (await loadSkill()).DIMENSIONS;
+  });
+
+  it('isDay accepts only real calendar days and never throws', () => {
+    expect(isDay('2026-11-30')).toBe(true);
+    expect(isDay('2024-02-29')).toBe(true);
+    for (const s of ['2026-13-01', '2026-11-99', '2026-00-10', '2026-02-30', '2025-02-29', '26-11-30', '2026-11-30T00:00:00Z', '']) {
+      expect(() => isDay(s)).not.toThrow();
+      expect(isDay(s)).toBe(false);
+    }
   });
 
   it('open counts count a two-dimension finding once and include carried-not-run', () => {
