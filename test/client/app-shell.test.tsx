@@ -2,9 +2,10 @@
 import '@testing-library/jest-dom';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from '../../client/src/App';
+import type { ReleasesResponse } from 'ui-kit';
 import type { BoardSettings, Meta, RowSummary, RowsResponse } from '../../shared/types';
 
-const meta: Meta = { version: '0.1.0', projectsRoot: '/p', registryCount: 3, dimensions: ['architecture'] };
+const meta: Meta = { projectsRoot: '/p', registryCount: 3, dimensions: ['architecture'] };
 const settings: BoardSettings = { staleDays: 14, overviewSort: 'worst', trendsRange: 'last5' };
 
 function row(id: string, name: string, c: number, grade = 'B', score: number | null = null): RowSummary {
@@ -35,9 +36,16 @@ function json(body: unknown, status = 200) {
   return Promise.resolve({ ok: status < 400, status, headers: { get: () => 'application/json' }, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 }
 
-function mockApi(rows: RowsResponse, m: Meta = meta) {
+const NO_RELEASES: ReleasesResponse = { current: null, releases: [] };
+
+// `releases` is the `/api/releases` answer: a body, or 'reject' / 500 for a failed read.
+function mockApi(rows: RowsResponse, m: Meta = meta, releases: ReleasesResponse | 'reject' | 500 = NO_RELEASES) {
   const fetchMock = jest.fn((url: string) => {
     if (url === '/api/meta') return json(m);
+    if (url === '/api/releases') {
+      if (releases === 'reject') return Promise.reject(new TypeError('Failed to fetch'));
+      return releases === 500 ? json({ message: 'boom' }, 500) : json(releases);
+    }
     if (url === '/api/rows') return json(rows);
     if (url === '/api/settings') return json(settings);
     return json({ message: 'nope' }, 404);
@@ -52,6 +60,7 @@ const rail = () => within(screen.getByRole('navigation', { name: 'Main' }));
 describe('App shell', () => {
   beforeEach(() => {
     window.location.hash = '#/';
+    localStorage.clear();
   });
   afterEach(() => cleanup());
 
@@ -63,7 +72,6 @@ describe('App shell', () => {
     expect(screen.getByText('2 Crit')).toBeInTheDocument();
     expect(screen.queryByText('0 Crit')).not.toBeInTheDocument();
     expect(screen.getByText('registry · 3 repos')).toBeInTheDocument();
-    expect(screen.getByText('v0.1.0')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Settings/ })).toBeInTheDocument();
   });
 
@@ -113,5 +121,103 @@ describe('App shell', () => {
     expect(root.dataset.width).toBe('full');
     expect(root.style.getPropertyValue('--font-scale')).toBe('1.1');
     localStorage.clear();
+  });
+});
+
+// The rail's version chip and ui-kit's What's new drawer (docs/superpowers/specs/2026-12-01-ci-release-design.md). The chip's accessible name is ui-kit's
+// `What's new — <label>`, plus `, new release` while the unseen dot shows.
+describe('version chip and What is new drawer', () => {
+  const KEY = 'am.releases.lastSeen';
+  const ROWS: RowsResponse = { registry: { readable: true }, rows: [row('a', 'alpha', 0)] };
+  const rel = (version: string, title: string) => ({ version, date: '2026-11-30T04:17:00Z', title, type: 'feat' as const, breaking: false, notes: '' });
+  const at = (version: string, ahead: number, newest = version): ReleasesResponse => ({
+    current: { version, ahead },
+    releases: [rel(newest, 'feat(board): version chip'), ...(newest === version ? [] : [rel(version, 'feat: older')])]
+  });
+  const chip = (name: string | RegExp) => screen.findByRole('button', { name });
+  const statusDot = () => document.querySelector('.rail-foot .dot');
+
+  beforeEach(() => {
+    window.location.hash = '#/';
+    localStorage.clear();
+  });
+  afterEach(() => cleanup());
+
+  it('no release yet: no version chip, registry line and status dot unchanged', async () => {
+    mockApi(ROWS);
+    render(<App />);
+    expect(await screen.findByText('registry · 3 repos')).toBeInTheDocument();
+    expect(statusDot()).not.toBeNull();
+    expect(screen.queryByRole('button', { name: /^What's new/ })).not.toBeInTheDocument();
+  });
+
+  it('releases read fails: no chip, shell still renders', async () => {
+    const fetchMock = mockApi(ROWS, meta, 'reject');
+    render(<App />);
+    expect(await rail().findByText('alpha')).toBeInTheDocument();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/releases'));
+    expect(screen.getByText('registry · 3 repos')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^What's new/ })).not.toBeInTheDocument();
+  });
+
+  it('releases read answers 500: no chip', async () => {
+    const fetchMock = mockApi(ROWS, meta, 500);
+    render(<App />);
+    expect(await rail().findByText('alpha')).toBeInTheDocument();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/releases'));
+    expect(screen.queryByRole('button', { name: /^What's new/ })).not.toBeInTheDocument();
+  });
+
+  it('chip shows the tag version with commits ahead', async () => {
+    mockApi(ROWS, meta, at('0.2.0', 3));
+    render(<App />);
+    expect(await chip("What's new — v0.2.0+3")).toBeInTheDocument();
+  });
+
+  it('chip on the tag shows no +N', async () => {
+    mockApi(ROWS, meta, at('0.2.0', 0));
+    render(<App />);
+    expect(await chip("What's new — v0.2.0")).toBeInTheDocument();
+  });
+
+  it('label comes from current, the dot from the newest release', async () => {
+    localStorage.setItem(KEY, '0.2.0');
+    mockApi(ROWS, meta, at('0.2.0', 0, '0.3.0'));
+    render(<App />);
+    expect(await chip("What's new — v0.2.0, new release")).toBeInTheDocument();
+  });
+
+  it('first visit seeds last-seen and shows no dot', async () => {
+    mockApi(ROWS, meta, at('0.2.0', 0));
+    render(<App />);
+    expect(await chip("What's new — v0.2.0")).toBeInTheDocument();
+    await waitFor(() => expect(localStorage.getItem(KEY)).toBe('0.2.0'));
+  });
+
+  it('a release newer than last-seen shows the dot', async () => {
+    localStorage.setItem(KEY, '0.1.0');
+    mockApi(ROWS, meta, at('0.2.0', 0));
+    render(<App />);
+    expect(await chip("What's new — v0.2.0, new release")).toBeInTheDocument();
+  });
+
+  it('clicking the chip opens the What is new drawer with the release', async () => {
+    mockApi(ROWS, meta, at('0.2.0', 0));
+    render(<App />);
+    fireEvent.click(await chip("What's new — v0.2.0"));
+    const drawer = await screen.findByRole('dialog', { name: "What's new" });
+    expect(within(drawer).getByText('version chip')).toBeInTheDocument();
+  });
+
+  it('Escape closes the drawer and focus returns to the chip', async () => {
+    mockApi(ROWS, meta, at('0.2.0', 0));
+    render(<App />);
+    const button = await chip("What's new — v0.2.0");
+    button.focus();
+    fireEvent.click(button);
+    await screen.findByRole('dialog', { name: "What's new" });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: "What's new" })).not.toBeInTheDocument());
+    expect(button).toHaveFocus();
   });
 });

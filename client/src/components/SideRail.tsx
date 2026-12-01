@@ -8,10 +8,15 @@ function GradeLetter({ grade }: { grade: string | null | undefined }) {
   return <span className={`gr sm ${gradeClass(grade)}`}>{grade ?? '–'}</span>;
 }
 
-const noop = () => {};
+/** The version chip's data: ui-kit's `chipLabel` label, the unseen-release dot, and what a click does. `null` while no tag can be placed. */
+export type RailReleases = { label: string; dot: boolean; onOpen: () => void } | null;
 
-/** The shell's left rail. `rows` arrive in the Overview's current sort order, so the rail follows it. */
-export function SideRail({ rows, meta, route }: { rows: RowSummary[]; meta: Meta | null; route: Route }) {
+/**
+ * The shell's left rail. `rows` arrive in the Overview's current sort order, so the rail follows it. The version chip is ui-kit's and comes from the
+ * shell's `useWhatsNew` (git tags via `/api/releases`), never from `/api/meta`; with no tag, or a failed read, there is no chip and the rest of the foot
+ * stays as it is.
+ */
+export function SideRail({ rows, meta, route, releases = null }: { rows: RowSummary[]; meta: Meta | null; route: Route; releases?: RailReleases }) {
   const activeRow = route.view === 'run' || route.view === 'trends' ? route.rowId : null;
   return (
     <nav className="rail" aria-label="Main">
@@ -65,7 +70,7 @@ export function SideRail({ rows, meta, route }: { rows: RowSummary[]; meta: Meta
       </a>
       <div className="rail-foot">
         {meta && <span className="dot g" aria-hidden="true" />}
-        {meta && <VersionChip label={`v${meta.version}`} dot={false} onClick={noop} />}
+        {releases && <VersionChip label={releases.label} dot={releases.dot} onClick={releases.onOpen} />}
         {meta && <span className="rail-registry">registry · {meta.registryCount} repos</span>}
       </div>
     </nav>

@@ -6,7 +6,7 @@ import { OverviewView } from '../../client/src/views/Overview/OverviewView';
 import type { BoardSettings, Meta, RowSummary, RowsResponse } from '../../shared/types';
 
 const DIMS = ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security'];
-const meta: Meta = { version: '0.1.0', projectsRoot: '/p', registryCount: 4, dimensions: DIMS };
+const meta: Meta = { projectsRoot: '/p', registryCount: 4, dimensions: DIMS };
 const settings: BoardSettings = { staleDays: 14, overviewSort: 'worst', trendsRange: 'last5' };
 const TODAY = '2026-11-30';
 
