@@ -4,6 +4,35 @@
 
 .shell { zoom: var(--font-scale, 1) }
 
+/* ui-kit's version chip and What's new drawer read only these `--uk-*` tokens; unmapped, they fall back to the kit's light literals on every palette.
+   Same map as backlog-manager's. `--uk-zoom` is `--font-scale`: the drawer renders inside the zoomed `.shell`, where `100dvh`/`100vw` mean the unzoomed
+   screen, so the kit divides its size by it. `--uk-ink-muted` is `--ink2`, which keeps the chip's 12 px label readable on `--steel` in the dark themes.
+   Every `--uk-*` the kit reads must stay mapped (test/client/ui-kit-theme.test.ts). */
+:root {
+  --uk-panel-bg: var(--strip);
+  --uk-ink: var(--ink);
+  --uk-ink-muted: var(--ink2);
+  --uk-hairline: var(--hairline);
+  --uk-scrim: var(--scrim);
+  --uk-shadow: var(--shadow2);
+  --uk-accent: var(--cyan);
+  --uk-hover-bg: var(--strip-hi);
+  --uk-font: var(--font);
+  --uk-font-mono: var(--font);
+  --uk-code-bg: var(--steel);
+  --uk-chip-bg: var(--steel);
+  --uk-zoom: var(--font-scale, 1);
+  --uk-z: 80;
+  --uk-feat-ink: var(--green);
+  --uk-feat-tint: color-mix(in srgb, var(--green-solid) 14%, var(--strip));
+  --uk-fix-ink: var(--amber-ink);
+  --uk-fix-tint: color-mix(in srgb, var(--amber-solid) 14%, var(--strip));
+  --uk-perf-ink: var(--cyan);
+  --uk-perf-tint: color-mix(in srgb, var(--cyan) 14%, var(--strip));
+  --uk-breaking-ink: var(--red);
+  --uk-breaking-tint: color-mix(in srgb, var(--red) 14%, var(--strip));
+}
+
 :root {
   --body-pad: 24px;
   --card-pad-x: 16px;
