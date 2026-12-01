@@ -103,8 +103,10 @@ Say in one line what you reused and what still has to run.
 ## 1. Census — get the facts
 
 Run the bundled census (no dependencies of its own, reads only; it optionally invokes knip and jscpd when they are already installed — never
-downloads them). knip loads, and so executes, the audited repo's own config files (`knip.json`, `vite.config.*`, …). It lives next to this skill;
-use the skill's own base directory:
+downloads them). It looks them up through `AUDIT_KNIP_BIN` / `AUDIT_JSCPD_BIN` (a path, or `""` for not installed), then `PATH` — never in the
+audited repo's own `node_modules`. knip loads, and so executes, the audited repo's own config files (`knip.json`, `vite.config.*`, …): for a
+checkout you do not trust, run the census with `AUDIT_KNIP_BIN=""` (jscpd reads data only). It lives next to this skill; use the skill's own base
+directory:
 
     node "$CLAUDE_SKILL_DIR/census.mjs" <repo-path> > "$STATE/census.json"
 
