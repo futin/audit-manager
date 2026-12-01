@@ -78,7 +78,7 @@ One pass over the repo, prints one JSON object to stdout. Sections:
   `dangerouslySetInnerHTML`, `pickle.loads`, `yaml.load(`. Counts + files only;
   judgment is the auditor's.
 - **meta** — git churn top-20 files (`git log --name-only` tally, capped at
-  last 500 commits), entry-point candidates (main/index/app files referenced by
+  last 500 commits, counting only files that still exist in the walk), entry-point candidates (main/index/app files referenced by
   manifests), existing `audits/*.md` reports (paths + dates), workspace/monorepo
   markers (pnpm-workspace, lerna, cargo workspace, go.work).
 

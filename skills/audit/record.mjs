@@ -155,7 +155,8 @@ function main(argv) {
   const scope = JSON.parse(fs.readFileSync(path.join(state, "scope.json"), "utf8"));
   const tier = Object.values(scope.dims).some((d) => d.reason === "quick tier") ? "quick" : "deep";
   const { spansByDim, reportedShards } = loadSpans(state);
-  const currentVersions = contentVersions(repoRoot, Object.keys(scope.versions), { git: scope.commit !== null });
+  // Hash with the scheme scope.mjs used (its `git` key); a scope.json written before that key existed falls back to the old commit test.
+  const currentVersions = contentVersions(repoRoot, Object.keys(scope.versions), { git: scope.git ?? scope.commit !== null });
   const entries = buildEntries({ scope, spansByDim, tier, currentVersions, reportedShards });
 
   const ledgerFile = path.join(repoRoot, "audits", "coverage.json");

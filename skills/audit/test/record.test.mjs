@@ -152,7 +152,8 @@ test("applyRun: a non-git run stores its version snapshot", () => {
 
 // ── CLI ─────────────────────────────────────────────────────────────────────
 
-function cliFixture() {
+/** `git`: init the dir and use blob-sha versions (default); false leaves it a plain dir with raw sha1 versions. `scope` overrides header keys. */
+function cliFixture({ git = true, scope: header = {} } = {}) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-record-")));
   const files = {
     "src/x.ts": "x\n".repeat(100), "src/y.ts": "y\n".repeat(100), "src/z.ts": "z\n".repeat(4), "src/s.ts": "s\n".repeat(10),
@@ -162,8 +163,8 @@ function cliFixture() {
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     fs.writeFileSync(path.join(dir, rel), text);
   }
-  execFileSync("git", ["init", "-q"], { cwd: dir });
-  const v = contentVersions(dir, Object.keys(files), { git: true });
+  if (git) execFileSync("git", ["init", "-q"], { cwd: dir });
+  const v = contentVersions(dir, Object.keys(files), { git });
   const scope = {
     runId: RUN, commit: "abc1234def", date: "2026-11-30", dirty: false, scopePath: ".",
     versions: Object.fromEntries(v), bytes: Object.fromEntries(Object.entries(files).map(([r, t]) => [r, t.length])),
@@ -172,6 +173,7 @@ function cliFixture() {
       bugs: dimOf({ changed: ["src/x.ts", "src/y.ts"], dependents: ["src/z.ts"], skipped: ["src/s.ts"] }),
       security: dimOf({ changed: [".env", "server/b.ts"], hits: [".env"] }),
     },
+    ...header,
   };
   const state = fs.mkdtempSync(path.join(os.tmpdir(), "audit-record-state-"));
   fs.writeFileSync(path.join(state, "scope.json"), JSON.stringify(scope));
@@ -197,6 +199,31 @@ test("CLI: writes coverage.json and coverage-stats.json with the per-dimension c
   const ledger = JSON.parse(fs.readFileSync(path.join(dir, "audits", "coverage.json"), "utf8"));
   assert.deepEqual(kinds(ledger.entries), { "server/b.ts#security": "listed", "src/s.ts#bugs": "read", "src/x.ts#bugs": "read", "src/z.ts#bugs": "listed" });
   assert.deepEqual(Object.keys(ledger.runs), [RUN]);
+});
+
+const EXPECTED_KINDS = { "server/b.ts#security": "listed", "src/s.ts#bugs": "read", "src/x.ts#bugs": "read", "src/z.ts#bugs": "listed" };
+
+test("CLI: a git work tree with no commits (commit null, git true) records the same entries as a committed one", () => {
+  const { dir, state } = cliFixture({ scope: { commit: null, git: true } });
+  const r = runCli(dir, state);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), "ledger: 2 read, 2 listed, 2 changed-not-read");
+  assert.deepEqual(kinds(JSON.parse(fs.readFileSync(path.join(dir, "audits", "coverage.json"), "utf8")).entries), EXPECTED_KINDS);
+});
+
+test("CLI: a scope.json without the git key falls back to commit !== null (legacy no-commit run records nothing)", () => {
+  const { dir, state } = cliFixture({ scope: { commit: null } });
+  const r = runCli(dir, state, "--dry-run");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^ledger: 0 read, 0 listed, /);
+});
+
+test("CLI: a non-git dir (commit null, git false) still records with raw sha1 versions", () => {
+  const { dir, state } = cliFixture({ git: false, scope: { commit: null, git: false } });
+  const r = runCli(dir, state);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), "ledger: 2 read, 2 listed, 2 changed-not-read");
+  assert.deepEqual(kinds(JSON.parse(fs.readFileSync(path.join(dir, "audits", "coverage.json"), "utf8")).entries), EXPECTED_KINDS);
 });
 
 test("CLI --dry-run: stats only; coverage.json absent, or byte-identical when it exists", () => {

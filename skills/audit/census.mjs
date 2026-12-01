@@ -1042,6 +1042,9 @@ function buildWorkspaces(ctx) {
 
 /** git log --name-only tally over the last 500 commits, top 20 by commit
  * count (ties broken by path). Empty when the repo isn't a git work tree.
+ * Churn is restricted to the census's own file list (`ctx.files`): a path that was deleted or moved keeps its history in the log, and counting it
+ * would hand the quick tier a file that no longer exists and push a live one out of the top 20, so the filter runs before the slice. Renames are not
+ * folded — git's rename detection misses whole-tree moves, and a file's commits at its current path are what sampling wants.
  * Uses execFileSync with an argv array — never a shell string — since
  * repoPath ultimately comes from user input (CLI arg / caller).
  *
@@ -1098,9 +1101,10 @@ function computeChurnTop(ctx) {
   // are genuinely empty (length 0) — a filename that legally starts or ends
   // with a space is not empty and must survive untouched, so length is the
   // only correct test.
+  const live = new Set(ctx.files);
   const counts = new Map();
   for (const line of out.split("\n")) {
-    if (line.length === 0) continue;
+    if (line.length === 0 || !live.has(line)) continue;
     counts.set(line, (counts.get(line) || 0) + 1);
   }
 
