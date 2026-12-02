@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -202,4 +203,53 @@ test("overall line: an old record with a letter only prints just the letter", ()
   const run = fixture();
   run.overall = { grade: "B" };
   assert.equal(overallLine(renderReport(run)), "**Overall: B.**");
+});
+
+// --- docs-sync labels (spec §6.5); a run with no keyed finding and no left-scope prior renders exactly as before ---------------------------------
+
+/** sha256 of the unmutated fixture's report, recorded before the docs-sync labels landed. */
+const BASELINE_SHA256 = "9f055ed4c2c9673cef5f526e7c98a0a530b03734b544c4360ea33988abce7906";
+const base = { dimensions: ["docs"], severity: "Minor", line: 1, evidence: "e", failureScenario: "", cited: [], firstSeen: "2026-11-01" };
+const withFindings = (findings) => {
+  const run = fixture();
+  run.findings = findings.map((f, i) => ({ ...base, id: `F-x-${i + 1}`, claim: `claim ${f.file}`, ...f }));
+  return renderReport(run);
+};
+const rowOf = (md, title, file) => section(md, title).split("\n").find((r) => r.includes(`\`${file}:`));
+
+test("docs-sync labels: a keyed new Minor reads census-verified, an unkeyed one unverified", () => {
+  const md = withFindings([
+    { file: "docs/a.md", status: "new", verification: "census-verified", key: "docs-sync:docs/a.md" },
+    { file: "docs/b.md", status: "new", verification: "unverified" },
+  ]);
+  assert.ok(rowOf(md, "Minor findings", "docs/b.md").startsWith("| Minor (unverified) |"));
+  assert.ok(rowOf(md, "Minor findings", "docs/a.md").startsWith("| Minor (census-verified) |"));
+});
+
+test("docs-sync labels: resolved rows append the left-scope and plan-removed notes only", () => {
+  const md = withFindings([
+    { file: "docs/DESIGN.md", status: "resolved", verification: "left docs scope (docs-sync plan)" },
+    { file: "docs/a.md", status: "resolved", verification: "docs-sync plan removed", key: "docs-sync:docs/a.md" },
+    { file: "docs/b.md", status: "resolved", verification: "docs-sync: verified current", key: "docs-sync:docs/b.md" },
+    { file: "docs/c.md", status: "resolved", verification: "the doc now names the right flag" },
+  ]);
+  const claim = (file) => rowOf(md, "Resolved since last audit", file).split(" | ")[3].replace(/ \|$/, "");
+  assert.equal(claim("docs/DESIGN.md"), "claim docs/DESIGN.md — left docs scope (docs-sync plan)");
+  assert.equal(claim("docs/a.md"), "claim docs/a.md — docs-sync plan removed");
+  assert.equal(claim("docs/b.md"), "claim docs/b.md");
+  assert.equal(claim("docs/c.md"), "claim docs/c.md");
+});
+
+test("docs-sync labels: a keyed carried-unchanged row shows its verification as its Status", () => {
+  const md = withFindings([
+    { file: "docs/a.md", status: "carried-unchanged", verification: "not re-checked — docs-sync unavailable", key: "docs-sync:docs/a.md" },
+    { file: "docs/b.md", status: "carried-unchanged", verification: "not re-checked" },
+  ]);
+  const status = (file) => rowOf(md, "Still open from last audit", file).split(" | ").at(-1).replace(/ \|$/, "");
+  assert.equal(status("docs/a.md"), "not re-checked — docs-sync unavailable");
+  assert.equal(status("docs/b.md"), "not re-checked — file unchanged");
+});
+
+test("docs-sync labels: the unmutated fixture renders byte for byte as before", () => {
+  assert.equal(crypto.createHash("sha256").update(renderReport(fixture())).digest("hex"), BASELINE_SHA256);
 });
