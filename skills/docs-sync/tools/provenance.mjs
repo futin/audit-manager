@@ -195,13 +195,16 @@ export function writeVerified(text, sha) {
   return appendStamp(stripFrontmatterStamp(text), { ...legacy, verified: sha })
 }
 
+// The git runner: stdout trimmed on exit 0 ('' for an empty success), null on any non-zero exit. The only direct git spawn in this file. It honours the
+// repo's own config (fsmonitor, hooks, filter drivers), which is what /docs-sync on the user's own repo wants; a caller treating the checkout as
+// untrusted — the audit census — passes snapshot a hardened runner with the same contract instead.
 export function git(repo, args) {
   const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8' })
   return r.status === 0 ? r.stdout.trim() : null
 }
 
-export function trackedDocs(repo) {
-  const listed = git(repo, ['ls-files', '--', '*.md'])
+export function trackedDocs(repo, run = git) {
+  const listed = run(repo, ['ls-files', '--', '*.md'])
   if (!listed) return []
   return listed
     .split('\n')
@@ -213,18 +216,16 @@ export function trackedDocs(repo) {
     .filter((doc) => doc.meta !== null)
 }
 
-export function statusOf(repo, doc) {
+export function statusOf(repo, doc, run = git) {
   if (!doc.meta.verified) return { state: 'unstamped' }
   if (doc.meta.sources.length === 0) return { state: 'no-sources' }
 
   // An amended or rebased baseline still resolves — the object survives in the
   // reflog — so ancestry, not existence, is the question worth asking.
-  const ancestor = spawnSync('git', [
-    '-C', repo, 'merge-base', '--is-ancestor', doc.meta.verified, 'HEAD',
-  ])
-  if (ancestor.status !== 0) return { state: 'baseline-missing' }
+  // Exit 1 (not an ancestor) and an unknown object both read as null; exit 0 is ''.
+  if (run(repo, ['merge-base', '--is-ancestor', doc.meta.verified, 'HEAD']) === null) return { state: 'baseline-missing' }
 
-  const out = git(repo, [
+  const out = run(repo, [
     'diff', '--name-only', `${doc.meta.verified}..HEAD`, '--', ...doc.meta.sources,
   ])
   const changed = out ? out.split('\n').filter(Boolean) : []
@@ -423,7 +424,7 @@ export function kindViolations(docs, plan) {
 // cannot grow back silently — not even one that carries no docs-sync blocks.
 // An `as-is` plan keeps the membership checks (planned-missing, planned-untracked,
 // tracked-not-in-plan, out-of-scope-tracked) and drops kind-disagree and the sweep.
-export function planDrift(repo, plan, docs) {
+export function planDrift(repo, plan, docs, run = git) {
   const asIs = plan.layout === 'as-is'
   const drift = []
   const planned = new Map(plan.docs.map((d) => [d.path, d]))
@@ -450,7 +451,7 @@ export function planDrift(repo, plan, docs) {
     else if (!trackedPaths.has(entry.path)) drift.push(`planned-untracked: ${entry.path} is planned but not tracked (no docs-sync stamp closing the file, or not committed to git)`)
   }
 
-  const all = asIs ? [] : (git(repo, ['ls-files', '--', '*.md']) ?? '').split('\n').filter(Boolean)
+  const all = asIs ? [] : (run(repo, ['ls-files', '--', '*.md']) ?? '').split('\n').filter(Boolean)
   for (const rel of all) {
     // Tracked docs already got the more specific complaint above.
     if (planned.has(rel) || covered(rel) || trackedPaths.has(rel)) continue
@@ -531,13 +532,13 @@ export function checkLinks(repo, docPath, text) {
 //              planned doc git lists that carries no closing stamp block
 //   overlaps   overlapWarnings, verbatim
 //   violations kindViolations + planDrift, verbatim, as main prints them
-export function snapshot(repo) {
-  if (git(repo, ['rev-parse', '--is-inside-work-tree']) !== 'true') return { plan: null, docs: [], overlaps: [], violations: [] }
+export function snapshot(repo, { git: run = git } = {}) {
+  if (run(repo, ['rev-parse', '--is-inside-work-tree']) !== 'true') return { plan: null, docs: [], overlaps: [], violations: [] }
   const plan = readPlan(repo)
-  const tracked = trackedDocs(repo)
+  const tracked = trackedDocs(repo, run)
 
   const docs = tracked.map((doc) => {
-    const status = statusOf(repo, doc)
+    const status = statusOf(repo, doc, run)
     const entry = { path: doc.path }
     if (doc.meta.kind !== undefined) entry.kind = doc.meta.kind
     entry.state = status.state
@@ -550,7 +551,7 @@ export function snapshot(repo) {
 
   if (plan) {
     const stamped = new Set(tracked.map((d) => d.path))
-    const listed = new Set((git(repo, ['ls-files', '--', ...plan.docs.map((d) => d.path)]) ?? '').split('\n').filter(Boolean))
+    const listed = new Set((run(repo, ['ls-files', '--', ...plan.docs.map((d) => d.path)]) ?? '').split('\n').filter(Boolean))
     for (const p of plan.docs) {
       if (stamped.has(p.path) || !listed.has(p.path)) continue
       docs.push({ path: p.path, ...(p.kind ? { kind: p.kind } : {}), state: 'untracked', sources: [], deadLinks: [] })
@@ -566,7 +567,7 @@ export function snapshot(repo) {
     },
     docs,
     overlaps: overlapWarnings(tracked, plan),
-    violations: [...kindViolations(tracked, plan), ...(plan ? planDrift(repo, plan, tracked) : [])],
+    violations: [...kindViolations(tracked, plan), ...(plan ? planDrift(repo, plan, tracked, run) : [])],
   }
 }
 

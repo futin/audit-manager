@@ -9,6 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { snapshot } from "../../docs-sync/tools/provenance.mjs";
 import { runCensus } from "../census.mjs";
 import { DIMENSIONS } from "../dimensions.mjs";
 import { gitSafe, hardening } from "../git.mjs";
@@ -243,10 +244,42 @@ test("knip does not run on an untrusted checkout, whatever AUDIT_KNIP_BIN names;
   assert.deepEqual(off.tools.knip, { status: "not-installed" });
 });
 
+test("the docs-sync snapshot the census takes never runs the repo's core.fsmonitor", () => {
+  const { dir, marker, hook } = evilRepo({ "src/a.ts": "export const a = 1;\n" });
+  const b0 = git(dir, "rev-parse", "HEAD");
+  const plan = "docs-sync-plan: 1\nlayout: as-is\ndocs:\n  - path: docs/a.md\n";
+  fs.mkdirSync(path.join(dir, "docs"), { recursive: true });
+  fs.writeFileSync(path.join(dir, "docs", ".docs-sync.yml"), plan);
+  fs.writeFileSync(path.join(dir, "docs", "a.md"), `# A\n\n<!-- docs-sync:\n  sources:\n    - src/a.ts\n  verified: ${b0}\n-->\n`);
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "docs");
+  fs.writeFileSync(path.join(dir, "src", "a.ts"), "export const a = 2;\n");
+  git(dir, "commit", "-q", "-am", "move a");
+  git(dir, "config", "core.fsmonitor", hook);
+
+  // Control: the checker's own default runner honours the repo's config, so the fixture bites.
+  assert.equal(snapshot(dir).docs.find((d) => d.path === "docs/a.md").state, "stale");
+  assert.ok(fs.existsSync(marker), "fixture did not trigger core.fsmonitor through snapshot");
+  fs.rmSync(marker);
+
+  const docs = runCensus(dir).docs;
+  assert.equal(fs.existsSync(marker), false, "the repo's fsmonitor hook ran through the docs-sync snapshot");
+  assert.equal(docs.planError, undefined);
+  assert.ok(docs.plan, "the census lost the docs-sync plan");
+  assert.equal(docs.docs.find((d) => d.path === "docs/a.md").sync.state, "stale");
+});
+
+const DIRECT_GIT = /\b(execFileSync|spawnSync|execFile|spawn|execSync|exec)\(\s*["'`]git["'`]/g;
+
 test("no skill script runs git except through git.mjs", () => {
-  const direct = /\b(execFileSync|spawnSync|execFile|spawn|execSync|exec)\(\s*["'`]git["'`]/;
+  const direct = new RegExp(DIRECT_GIT.source);
   const offenders = fs.readdirSync(SKILL_DIR)
     .filter((name) => name.endsWith(".mjs") && name !== "git.mjs")
     .filter((name) => direct.test(fs.readFileSync(path.join(SKILL_DIR, name), "utf8")));
   assert.deepEqual(offenders, []);
+});
+
+test("the docs-sync checker the census calls spawns git in exactly one place, its injectable default runner", () => {
+  const src = fs.readFileSync(path.join(SKILL_DIR, "..", "docs-sync", "tools", "provenance.mjs"), "utf8");
+  assert.equal(src.match(DIRECT_GIT)?.length ?? 0, 1);
 });

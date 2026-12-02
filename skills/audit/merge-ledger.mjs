@@ -11,10 +11,9 @@ import path from "node:path";
 import { isMain } from "./cli.mjs";
 import { gitSafe } from "./git.mjs";
 import { SCHEMA, contentVersions, serializeLedger } from "./ledger.mjs";
+import { formatReportName, parseReportName } from "./report-name.mjs";
 
 const TIER_RANK = { quick: 0, deep: 1 };
-// <date>-audit[-N] (canonical, what the skill writes) or the legacy <date>-N-audit; a name with a number in both positions is rejected by main().
-const REPORT_RE = /^audits\/(\d{4}-\d{2}-\d{2})(?:-(\d+))?-audit(?:-(\d+))?\.(md|json)$/;
 
 /** Which of two entries for one (file, dimension) survives: matches the merged tree, then deeper tier, then later run date, then larger run id. */
 function pick(x, xRuns, y, yRuns, current) {
@@ -64,8 +63,10 @@ function unmerged(repo) {
 }
 
 const showStage = (repo, stage, rel) => git(repo, ["show", `:${stage}:./${rel}`]);
-const reportName = (date, n, ext) => `audits/${date}-audit${n > 1 ? `-${n}` : ""}.${ext}`;
-const legacyReportName = (date, n, ext) => `audits/${date}-${n}-audit.${ext}`;
+/** `audits/<name>` of report `n` of `date` (report-name.mjs is the grammar). */
+const reportPath = (date, n, ext, spelling) => path.posix.join("audits", formatReportName({ date, n, ext, spelling }));
+/** A conflicted path's report name, or null: only a name directly in audits/ that the grammar accepts is a report. */
+const reportOf = (rel) => (path.posix.dirname(rel) === "audits" ? parseReportName(path.posix.basename(rel)) : null);
 
 function main(argv) {
   if (argv.length !== 1) {
@@ -102,21 +103,21 @@ function main(argv) {
   // Group add/add report conflicts by (date, N) so the .md and .json of theirs move to the same free number.
   const groups = new Map();
   for (const [rel, stages] of conflicts) {
-    const m = REPORT_RE.exec(rel);
-    if (!m || (m[2] && m[3]) || !stages.has(2) || !stages.has(3)) continue;
+    const report = reportOf(rel);
+    if (!report || !stages.has(2) || !stages.has(3)) continue;
     // Keyed by spelling too: a legacy -2-audit pair and a canonical -audit-2 pair are two reports, each moved to its own free number.
-    const key = `${m[1]}#${Number(m[2] ?? m[3] ?? 1)}#${m[2] ? "legacy" : "canonical"}`;
-    if (!groups.has(key)) groups.set(key, { date: m[1], files: [] });
-    groups.get(key).files.push({ rel, ext: m[4] });
+    const key = `${report.date}#${report.n}#${report.spelling}`;
+    if (!groups.has(key)) groups.set(key, { date: report.date, files: [] });
+    groups.get(key).files.push({ rel, ext: report.ext });
   }
   const taken = (rel) => fs.existsSync(path.join(repo, rel)) || git(repo, ["ls-files", "--", rel]).trim() !== "";
   for (const { date, files } of [...groups.values()].sort((x, y) => (x.date < y.date ? -1 : 1))) {
     let n = 2;
-    const numberTaken = (k) => ["md", "json"].some((ext) => taken(reportName(date, k, ext)) || taken(legacyReportName(date, k, ext)));
+    const numberTaken = (k) => ["md", "json"].some((ext) => taken(reportPath(date, k, ext)) || taken(reportPath(date, k, ext, "legacy")));
     while (numberTaken(n)) n++;
-    const newMd = reportName(date, n, "md");
+    const newMd = reportPath(date, n, "md");
     for (const { rel, ext } of files.sort((x, y) => (x.ext === "md" ? -1 : y.ext === "md" ? 1 : 0))) {
-      const target = reportName(date, n, ext);
+      const target = reportPath(date, n, ext);
       let theirs = showStage(repo, 3, rel);
       if (ext === "json") {
         try {

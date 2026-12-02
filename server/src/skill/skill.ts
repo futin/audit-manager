@@ -34,8 +34,12 @@ export type GradeModule = {
   BANDS: readonly (readonly [string, number])[];
 };
 
+/** `skills/audit/report-name.mjs`'s reading of one bare file name: the one report file-name grammar. */
+export type ReportName = { date: string; n: number; spelling: 'canonical' | 'legacy'; ext: 'md' | 'json' };
+
 export type Skill = {
   validateRun(run: unknown): string[];
+  parseReportName(name: string): ReportName | null;
   DIMENSIONS: readonly string[];
   register: RegisterModule;
   grade: GradeModule;
@@ -55,12 +59,14 @@ export function loadSkill(): Promise<Skill> {
     const load = (file: string) => importEsm(pathToFileURL(join(REPO_ROOT, 'skills/audit', file)).href);
     // One at a time: Jest's vm-modules loader fails ("request for 'node:fs' is from a module not been linked") when two graphs that share a module
     // (here `cli.mjs`) link concurrently. Node itself does not care; the cost is a few ms once per process.
-    const runjson = await load('runjson.mjs');
+    const runSchema = await load('run-schema.mjs');
     const dimensions = await load('dimensions.mjs');
     const register = await load('register.mjs');
     const grade = await load('grade.mjs');
+    const reportName = await load('report-name.mjs');
     return {
-      validateRun: runjson.validateRun as Skill['validateRun'],
+      validateRun: runSchema.validateRun as Skill['validateRun'],
+      parseReportName: reportName.parseReportName as Skill['parseReportName'],
       DIMENSIONS: dimensions.DIMENSIONS as readonly string[],
       register: register as RegisterModule,
       grade: { gradeDimension: grade.gradeDimension, overallOf: grade.overallOf, BANDS: grade.BANDS } as GradeModule

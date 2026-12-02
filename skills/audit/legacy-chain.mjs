@@ -5,14 +5,14 @@
 
 import { DIMENSIONS } from "./dimensions.mjs";
 import { countSeverities } from "./grade.mjs";
-import { CARRIED_REASONS, SCHEMA, STATUSES } from "./runjson.mjs";
+import { parseReportName } from "./report-name.mjs";
+import { CARRIED_REASONS, OPEN_STATUSES, SCHEMA, STATUSES } from "./run-schema.mjs";
 
-// Statuses and the carried reason are runjson.mjs's own, so a rename there fails here at load instead of in validateRun.
+// Statuses and the carried reason are run-schema.mjs's own, so a rename there fails here at load instead of in validateRun.
 const known = (list, name) => {
   if (!list.includes(name)) throw new Error(`legacy-chain: ${name} is not one of ${list.join(" | ")}`);
   return name;
 };
-const OPEN = new Set(["new", "still-open", "carried-unchanged", "carried-not-run"].map((s) => known(STATUSES, s)));
 const CARRIED_NOT_RUN = known(STATUSES, "carried-not-run");
 const DIMENSION_NOT_RUN = known(CARRIED_REASONS, "dimension not run");
 // Only *Still open* and *Resolved* rows are the predecessor's findings, so only they are matched.
@@ -20,12 +20,11 @@ const MATCHED_SECTIONS = new Set(["still-open", "resolved"]);
 const SECTION_ORDER = ["critical", "important", "minor", "still-open", "resolved", "refuted"];
 const NEAR = 3; // SKILL.md §4: "within ±3 lines"
 const PER_DAY = 100; // two-digit NN in the runId
-const NAME_RE = /^(\d{4}-\d{2}-\d{2})(?:-(\d+))?-audit(?:-(\d+))?\.(?:md|json)$/;
 
-/** `<day>[-N]-audit[-N].md` → its date and N, the number in either position (1 when absent). */
+/** A report name (report-name.mjs's grammar) → its date and N; `{ date: "", n: 1 }` for any other name, a both-positions one included. */
 export function orderKey(name) {
-  const m = NAME_RE.exec(name);
-  return { date: m ? m[1] : "", n: Number(m?.[2] ?? m?.[3] ?? 1) };
+  const report = parseReportName(name);
+  return report ? { date: report.date, n: report.n } : { date: "", n: 1 };
 }
 
 const byString = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
@@ -139,7 +138,7 @@ export function buildRecord({ parsed, name, date, runId, repo, scope, reportPath
   const rank = (r) => SECTION_ORDER.indexOf(r.section);
   const rows = parsed.rows.map((r, i) => ({ r, i })).sort((a, b) => rank(a.r) - rank(b.r) || a.i - b.i).map(({ r }) => r);
   const prevAids = predecessor?.aids ?? new Map();
-  const open = (predecessor?.findings ?? []).filter((f) => OPEN.has(f.status));
+  const open = (predecessor?.findings ?? []).filter((f) => OPEN_STATUSES.has(f.status));
   const matched = match(rows, open, prevAids);
 
   const aids = new Map();

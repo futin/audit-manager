@@ -2,7 +2,7 @@
 // Every value but the Not covered bullets is read after stripping emphasis and code markup (`**`, `*`, backticks).
 
 import { DIMENSIONS } from "./dimensions.mjs";
-import { CARRIED_REASONS, SEVERITIES, STATUSES } from "./runjson.mjs";
+import { CARRIED_REASONS, SEVERITIES, STATUSES } from "./run-schema.mjs";
 
 const LABELS = ["Tier", "Dimensions run", "Dimensions skipped", "Not requested", "Census topline", "Census", "Scope", "Prior report"];
 const LABEL_RE = new RegExp(`(?:^|\\n|\\s·\\s)(?:-\\s+)?(${LABELS.join("|")}):`, "g");
@@ -157,12 +157,12 @@ export function parseNotCovered(md) {
 // The spec's *Findings* section is the contract: line shapes 1–3, context fills, candidate lines, escaped pipes and the section → status table.
 
 const FINDING_SECTIONS = ["critical", "important", "minor", "still-open", "resolved", "refuted"];
-// Severities, statuses and carried reasons are runjson.mjs's own, so a rename there reaches the importer instead of failing validateRun.
+// Severities, statuses and carried reasons are run-schema.mjs's own, so a rename there reaches the importer instead of failing validateRun.
 const status = (name) => {
-  if (!STATUSES.includes(name)) throw new Error(`legacy-parse: ${name} is not a runjson status`);
+  if (!STATUSES.includes(name)) throw new Error(`legacy-parse: ${name} is not a run.json status`);
   return name;
 };
-const [CRITICAL, IMPORTANT, MINOR] = SEVERITIES; // runjson orders them Critical, Important, Minor
+const [CRITICAL, IMPORTANT, MINOR] = SEVERITIES; // run-schema orders them Critical, Important, Minor
 const SECTION_SEVERITY = { critical: CRITICAL, important: IMPORTANT, minor: MINOR };
 const SECTION_STATUS = { critical: status("new"), important: status("new"), minor: status("new"), resolved: status("resolved"),
   refuted: status("refuted") };

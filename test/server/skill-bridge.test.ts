@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { OPEN_STATUSES } from '../../shared/derive';
 import { REPO_ROOT, loadSkill } from '../../server/src/skill/skill';
 
 const FIXTURE = join(REPO_ROOT, 'skills/audit/test/fixture-report/run.json');
@@ -68,6 +69,19 @@ describe('skill bridge', () => {
     const importEsm = require(join(REPO_ROOT, 'server/src/skill/import-esm.cjs')) as (url: string) => Promise<{ BANDS: unknown }>;
     const { BANDS } = await importEsm(pathToFileURL(join(REPO_ROOT, 'skills/audit/grade.mjs')).href);
     expect((await loadSkill()).grade.BANDS).toEqual(BANDS);
+  });
+
+  it('exposes the report file-name grammar', async () => {
+    const skill = await loadSkill();
+    expect(skill.parseReportName('2026-12-01-audit-2.json')).toEqual({ date: '2026-12-01', n: 2, spelling: 'canonical', ext: 'json' });
+    expect(skill.parseReportName('2026-12-01-2-audit-3.json')).toBeNull();
+  });
+
+  it("run-schema.mjs's open statuses are the board's OPEN_STATUSES", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const importEsm = require(join(REPO_ROOT, 'server/src/skill/import-esm.cjs')) as (url: string) => Promise<{ OPEN_STATUSES: ReadonlySet<string> }>;
+    const schema = await importEsm(pathToFileURL(join(REPO_ROOT, 'skills/audit/run-schema.mjs')).href);
+    expect([...schema.OPEN_STATUSES].sort()).toEqual([...OPEN_STATUSES].sort());
   });
 
   it('memoises: a second call returns the same object', async () => {

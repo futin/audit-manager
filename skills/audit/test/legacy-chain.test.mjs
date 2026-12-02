@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { buildRecord, orderKey, orderReports, runIds, warnings } from "../legacy-chain.mjs";
-import { validateRun } from "../runjson.mjs";
+import { validateRun } from "../run-schema.mjs";
 
 // Inputs are plain objects of legacy-parse's `parseReport` shape, built inline so these tests do not depend on the parser.
 // Three distinct dates throughout: predecessor findings were first seen 2026-08-01, the predecessor ran 2026-09-01, this report is 2026-10-01.
@@ -51,6 +51,11 @@ test("orderKey reads the date and N in either position, N = 1 when absent", () =
   assert.deepEqual(orderKey("2026-10-15-audit.md"), { date: "2026-10-15", n: 1 });
   assert.deepEqual(orderKey("2026-10-15-audit-2.md"), { date: "2026-10-15", n: 2 });
   assert.deepEqual(orderKey("2026-10-15-3-audit.md"), { date: "2026-10-15", n: 3 });
+});
+
+test("orderKey follows report-name.mjs: a both-positions name is not a report, a legacy name is", () => {
+  assert.deepEqual(orderKey("2026-12-01-2-audit-3.md"), { date: "", n: 1 });
+  assert.deepEqual(orderKey("2026-12-01-3-audit.md"), { date: "2026-12-01", n: 3 });
 });
 
 test("the plain name sorts before the same day's -audit-2, and they get runIds 00 and 01", () => {

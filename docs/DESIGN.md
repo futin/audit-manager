@@ -45,6 +45,8 @@ skills/audit/
   reconcile.mjs       §3b routes each open prior finding before any auditor or skeptic sees it
   grade.mjs           §5 per-dimension 0–100 score and letter, plus the capped overall
   runjson.mjs         §6 assembles run.json (docs/subsystems/run-json.md) from $STATE
+  run-schema.mjs      run.json's validateRun and vocabulary, incl. each finding status's open / graded / prior-open class (a leaf)
+  report-name.mjs     the report file-name grammar: <date>-audit[-N] and the legacy <date>-N-audit (a leaf)
   render-report.mjs   §6 renders run.json as the markdown report
   record.mjs          §6 folds this run's read spans into audits/coverage.json (docs/subsystems/coverage-json.md)
   register.mjs        §6 records the audited folder in the board's registry (~/.audit-manager)

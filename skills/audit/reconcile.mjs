@@ -18,9 +18,10 @@ import path from "node:path";
 import { isDocFile } from "./census.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
+import { OPEN_STATUSES } from "./run-schema.mjs";
 
-/** Prior statuses that are still open defects; resolved and refuted priors are history, not routed. */
-const OPEN = new Set([undefined, "new", "still-open", "carried-unchanged", "carried-not-run"]);
+/** A prior is routed while it is an open defect; resolved and refuted priors are history. A record from before statuses has none, and counts as open. */
+const isOpenPrior = (status) => status === undefined || OPEN_STATUSES.has(status);
 
 const inBuckets = (d, rel) => d.changed.includes(rel) || d.dependents.includes(rel) || d.sample.includes(rel);
 
@@ -50,7 +51,7 @@ export function routePriors({ priorRun, scope, full, census }) {
   const order = (dims) => DIMENSIONS.filter((d) => dims.includes(d)).concat(dims.filter((d) => !DIMENSIONS.includes(d)));
   const routed = [];
   for (const f of priorRun.findings ?? []) {
-    if (!OPEN.has(f.status)) continue;
+    if (!isOpenPrior(f.status)) continue;
     // run.json keeps the first sighting of a defect across runs; a prior with no firstSeen of its own was first seen in that prior run.
     const seen = f.firstSeen ?? priorRun.date;
     const push = (entry) => routed.push(seen ? { ...entry, firstSeen: seen } : entry);
