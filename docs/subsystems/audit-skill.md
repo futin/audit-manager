@@ -52,8 +52,11 @@ census table in SKILL.md §1.
 
 The `deadCode` section runs knip and jscpd only when they are already installed. It looks them up through `AUDIT_KNIP_BIN` / `AUDIT_JSCPD_BIN` (an empty
 string means "not installed"), then `PATH`, and never in the audited repo's own `node_modules` — a checkout could commit an executable there, and a test
-plants one to prove it is never run. jscpd writes its report into a temp directory that is removed afterwards. Each tool's outcome is its own `status`
-(`ran`, `not-installed`, `timed-out`, `failed`), so one tool breaking never hides the other.
+plants one to prove it is never run. knip additionally runs only on a trusted checkout (`census.mjs --trusted`, `runCensus(repo, { trusted: true })`):
+it imports the repo's own knip config and every config its plugins detect, so on anything else it would execute that checkout's code, and without the
+flag it reports `untrusted` whatever `AUDIT_KNIP_BIN` names. jscpd reads data only and needs no trust. It writes its report into a temp directory that is
+removed afterwards. Each tool's outcome is its own `status` (`ran`, `not-installed`, `untrusted`, `timed-out`, `failed`), so one tool breaking never hides
+the other.
 
 ### Scope: four buckets per dimension
 
@@ -156,8 +159,11 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
 
 - **Built-ins only.** Every script imports only `node:` modules and sibling skill modules, never the app's dependencies (CLAUDE.md). knip and jscpd are
   run as external binaries when present, never imported, installed or downloaded.
+- **git runs hardened.** Every git call in `skills/audit/*.mjs` goes through `gitSafe` in [`git.mjs`](../../skills/audit/git.mjs), which overrides the
+  audited repo's `core.fsmonitor`, `log.showSignature` and every filter driver its own (local or worktree) config defines, so an untrusted checkout's
+  `.git/config` cannot run code during the audit. System and global filter drivers (git-lfs) are left on. A test fails on any direct `git` spawn.
 - **One entry guard.** Every CLI guards its main with `isMain(import.meta.url)`, which resolves `process.argv[1]` through `fs.realpathSync`; the library
-  modules (`cli`, `dimensions`, `lines`, `ledger`, `reads`, `legacy-parse`, `legacy-chain`) have no main. Tests assert the realpath comparison lives only
+  modules (`cli`, `dimensions`, `git`, `lines`, `ledger`, `reads`, `legacy-parse`, `legacy-chain`) have no main. Tests assert the realpath comparison lives only
   in `cli.mjs` and that every skill CLI still runs its main through a symlinked skill directory. Without it, a CLI reached through the symlink was a
   silent no-op that exited 0 (the comment in `cli.mjs` records the incident).
 - **Strict flags.** Skill CLIs that take flags parse them with `parseCli` (strict `node:util` `parseArgs`); an unknown flag or a flag missing its value is a

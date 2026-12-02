@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // Splits each dimension's deep scope into four buckets against the coverage ledger: changed, dependents, sample, skipped (spec D2/D3).
 // CLI: node scope.mjs <repo> --state <dir> --tier <quick|deep> --dims <a,b> [--full]  →  writes <dir>/scope.json once per run.
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +10,7 @@ import {
 } from "./census.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS, GREP_DIMENSIONS } from "./dimensions.mjs";
+import { gitSafe } from "./git.mjs";
 import { contentVersions, isValid, makeRunId, readLedger, templateHash } from "./ledger.mjs";
 import { countLines } from "./lines.mjs";
 
@@ -28,7 +28,7 @@ const MD_LINK_RE = /\[[^\]]*\]\(([^)]+)\)/g;
 const BACKTICK_RE = /`([^`\n]+)`/g;
 
 function git(repoRoot, args, opts = {}) {
-  return execFileSync("git", args, { cwd: repoRoot, encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"], ...opts });
+  return gitSafe(repoRoot, args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"], ...opts });
 }
 function gitOrNull(repoRoot, args) {
   try {

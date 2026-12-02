@@ -14,8 +14,8 @@ const CENSUS_PATH = path.join(__dirname, "..", "census.mjs");
 const ONE_MB = 1024 * 1024;
 const TOOL_SAMPLES = path.join(__dirname, "fixture-tools");
 
-function runCensusCli(repoPath, env = cliEnv()) {
-  return spawnSync(process.execPath, [CENSUS_PATH, repoPath], { encoding: "utf8", env });
+function runCensusCli(repoPath, env = cliEnv(), flags = []) {
+  return spawnSync(process.execPath, [CENSUS_PATH, repoPath, ...flags], { encoding: "utf8", env });
 }
 
 test("inventory.fileCount counts every file in the fixture", () => {
@@ -770,7 +770,7 @@ function censusWithFakeKnip(fakeEnv, { extraEnv = {} } = {}) {
   const bin = fakeBin(fs.mkdtempSync(path.join(os.tmpdir(), "audit-bin-")), "knip");
   const vars = { AUDIT_KNIP_BIN: bin, ...extraEnv };
   for (const [name, value] of Object.entries(fakeEnv)) vars[`FAKE_KNIP_${name}`] = value;
-  return withEnv(vars, () => runCensus(dir)).deadCode;
+  return withEnv(vars, () => runCensus(dir, { trusted: true })).deadCode;
 }
 
 /** Writes `json` to a fresh tmp file (never inside the repo) and returns its path. */
@@ -983,12 +983,12 @@ test("jscpd no report on the fixture is failed", () => {
 const KNIP_FIXTURE = path.join(TOOL_SAMPLES, "knip-fixture.json");
 
 /**
- * Runs the census CLI on `target` with PATH = `pathDir` and the knip seam deleted so discovery runs (jscpd's seam stays "" unless `extra`
- * deletes it too). Returns the parsed deadCode.
+ * Runs the census CLI with `--trusted` on `target` with PATH = `pathDir` and the knip seam deleted so discovery runs (jscpd's seam stays "" unless
+ * `extra` deletes it too). Returns the parsed deadCode.
  */
 function discoverCensus(target, pathDir, extra = {}) {
   const env = cliEnv({ PATH: pathDir, AUDIT_KNIP_BIN: undefined, FAKE_KNIP_STDOUT_FILE: KNIP_FIXTURE, ...extra });
-  const out = runCensusCli(target, env);
+  const out = runCensusCli(target, env, ["--trusted"]);
   assert.equal(out.status, 0, out.stderr);
   return JSON.parse(out.stdout).deadCode;
 }

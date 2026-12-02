@@ -133,6 +133,12 @@ test("dead-code header variants: n/a without package.json; measurement failed", 
   assert.ok(renderReport(failed).includes("\n- **dead-code tools:** measurement failed — knip exited 2\n"));
 });
 
+test("dead-code header: an untrusted knip reads skipped, with no install hint", () => {
+  const run = fixture();
+  run.census.deadCode = { applicable: true, tools: { knip: "untrusted", jscpd: "ran" } };
+  assert.ok(renderReport(run).includes("\n- **dead-code tools:** knip skipped: untrusted checkout, jscpd ran\n"));
+});
+
 test("every finding line and table row of the trimmed real report survives the render", () => {
   const real = fs.readFileSync(path.join(FIXTURE, "report.md"), "utf8");
   const md = renderReport(fixture());

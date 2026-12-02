@@ -3,7 +3,6 @@
 // CLI: node seed-ledger.mjs <session-id> --at <commit> --tier <quick|deep> [--repo .] [--force] [--after <ISO time>]
 // Only `read` entries (a past run has no dispatch list to derive `listed` from); versions and line counts are taken at --at; the template hash is
 // the current template's (templates edited since that run are treated as unchanged — the plan's accepted risk); dirty is assumed false.
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -11,6 +10,7 @@ import { fileURLToPath } from "node:url";
 
 import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
+import { gitSafe } from "./git.mjs";
 import { SCHEMA, makeRunId, serializeLedger, templateHash } from "./ledger.mjs";
 import { countLines } from "./lines.mjs";
 import { READ_THRESHOLD, coveredFraction, readSpans } from "./reads.mjs";
@@ -83,7 +83,7 @@ function main(argv) {
   const after = args.flags.after ? Date.parse(args.flags.after) : null;
   if (args.flags.after && Number.isNaN(after)) return fail(`--after is not an ISO time: ${args.flags.after}`);
 
-  const git = (gitArgs) => execFileSync("git", gitArgs, { cwd: repoRoot, encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
+  const git = (gitArgs) => gitSafe(repoRoot, gitArgs, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
   let commit;
   try {
     commit = git(["rev-parse", "--verify", `${args.flags.at}^{commit}`]).trim();

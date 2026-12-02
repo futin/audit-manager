@@ -104,11 +104,14 @@ Say in one line what you reused and what still has to run.
 
 Run the bundled census (no dependencies of its own, reads only; it optionally invokes knip and jscpd when they are already installed — never
 downloads them). It looks them up through `AUDIT_KNIP_BIN` / `AUDIT_JSCPD_BIN` (a path, or `""` for not installed), then `PATH` — never in the
-audited repo's own `node_modules`. knip loads, and so executes, the audited repo's own config files (`knip.json`, `vite.config.*`, …): for a
-checkout you do not trust, run the census with `AUDIT_KNIP_BIN=""` (jscpd reads data only). It lives next to this skill; use the skill's own base
+audited repo's own `node_modules`. knip loads, and so executes, the audited repo's own config files (`knip.json`, `vite.config.*`, …), so the census
+runs it only with `--trusted`; without the flag knip reports `untrusted` and does not run (jscpd reads data only and always runs). Pass `--trusted`
+only when the checkout is the user's own working repo: the user started the audit from it, or it is already in `~/.audit-manager/registry.json`. For
+any other checkout, or when unsure, ask the user in one line whether to trust it. git needs no such care: every git call the scripts make overrides
+the repo's own `core.fsmonitor`, filter drivers and `log.showSignature`, always. The census lives next to this skill; use the skill's own base
 directory:
 
-    node "$CLAUDE_SKILL_DIR/census.mjs" <repo-path> > "$STATE/census.json"
+    node "$CLAUDE_SKILL_DIR/census.mjs" <repo-path> [--trusted] > "$STATE/census.json"
 
 Give that Bash call an explicit `timeout` of 300000 ms: the `deadCode` section can take up to ~4 min on a large repo (120 s per tool), past the
 default Bash timeout.
@@ -130,7 +133,7 @@ Top level: `repo`, `generatedAt`, `git` (false = not a git work tree), the eight
 | `docs` | `docs[]` (`path`, `links`, `deadLinks[]`, `staleAgainst[]`) |
 | `security` | `envFiles[]`, `lockfile` (bool), `manifestAgeDays`, `grepHits` (keyed by the literals `eval(`, `child_process`, `exec(`, `dangerouslySetInnerHTML`, `pickle.loads`, `yaml.load(` → `{path, count}[]`) |
 | `meta` | `churnTop[]` (`path`, `commits`; files in the census's own file list only, so no deleted or moved-away path; empty when the top-level `git` is false), `entryPoints[]`, `priorAudits[]` (**string-sorted, NOT newest first** — see step 3b), `workspaces` (`type`, `packages[]`) |
-| `deadCode` | `applicable` (`reason` when false — no `package.json` at the root), `tools.knip` / `tools.jscpd` (`status`: `ran` \| `not-installed` \| `timed-out` \| `failed`, plus `source`, `version`, `secs`, `message`), `unusedFiles[]` (cap 50) + `unusedFileCount`, `unusedExports[]` (`path`, `name`, `line`; cap 50) + `unusedExportCount`, `unusedDeps[]` (`name`, `manifest`, `dev`), `unlistedDeps[]` (`name`, `path`; cap 20) + `unlistedDepCount`, `dupes[]` (`lines`, `a`, `b`; cap 30) + `dupeCount`, `dupePercent`. The list fields are present only for a tool whose status is `ran` (knip's lists for knip, the `dupe*` fields for jscpd) |
+| `deadCode` | `applicable` (`reason` when false — no `package.json` at the root), `tools.knip` / `tools.jscpd` (`status`: `ran` \| `not-installed` \| `untrusted` (knip only: no `--trusted`) \| `timed-out` \| `failed`, plus `source`, `version`, `secs`, `message`), `unusedFiles[]` (cap 50) + `unusedFileCount`, `unusedExports[]` (`path`, `name`, `line`; cap 50) + `unusedExportCount`, `unusedDeps[]` (`name`, `manifest`, `dev`), `unlistedDeps[]` (`name`, `path`; cap 20) + `unlistedDepCount`, `dupes[]` (`lines`, `a`, `b`; cap 30) + `dupeCount`, `dupePercent`. The list fields are present only for a tool whose status is `ran` (knip's lists for knip, the `dupe*` fields for jscpd) |
 
 A section that throws is **omitted from the output entirely** — its key is absent, and the
 reason lands under `errors.<section>: "<message>"` — while every other section still prints. So
@@ -748,7 +751,8 @@ rather than disappearing:
     header: tier (plus `serial` when this invocation used it) · mode — `delta — <D> files dispatched of <S> in scope; sample reached coverage
     dated <date>` (or `sample empty`), `full (requested)` or `full — <reason>` · dimensions run · dimensions skipped · census topline (files, LOC,
     top languages) · `dead-code tools: knip <status>, jscpd <status>` (`dead-code tools: n/a — no package.json` when
-    `deadCode.applicable` is false; `dead-code tools: measurement failed — <errors.deadCode>` when the section errored; append
+    `deadCode.applicable` is false; `dead-code tools: measurement failed — <errors.deadCode>` when the section errored; a tool whose status is
+    `untrusted` reads `<tool> skipped: untrusted checkout`; append
     `install knip / jscpd for measured dead code` when either status is `not-installed`) · prior report link or "first audit" · the
     "census unavailable — figures approximated" stamp when step 1 fell back
     ## Report card
