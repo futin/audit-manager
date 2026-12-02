@@ -150,10 +150,7 @@ export function snapshot(repo, { git: run = git } = {}) {
     if (!entry) return { path: p, state: "unmeasured", why: "new" };
     if (entry.blob !== blobs[p]) return { path: p, state: "stale", why: "source", ...last(entry) };
     if (inputsChanged.length > 0) return { path: p, state: "stale", why: "inputs", ...last(entry) };
-    const linePct = pct(...entry.lines);
-    const branchPct = pct(...entry.branches);
-    const below = !entry.loaded || (linePct !== null && linePct < plan.threshold.lines) || (branchPct !== null && branchPct < plan.threshold.branches);
-    return { path: p, state: below ? "below" : "covered", ...last(entry) };
+    return { path: p, state: stateOf(entry, plan.threshold), ...last(entry) };
   });
   return { plan, stamp, files };
 }
@@ -188,18 +185,28 @@ function linePctKey(f) {
   return f.lines ? (pct(...f.lines) ?? 101) : 101;
 }
 
+// Same idea for branches: no percentage (nothing to branch on) sorts last, an unloaded file is 0 %.
+function branchPctKey(f) {
+  if (f.loaded === false) return 0;
+  return f.branches ? (pct(...f.branches) ?? 101) : 101;
+}
+
 function cell(f, field) {
   if (f.loaded === false) return "0%";
   return f[field] ? fmtPct(...f[field]) : "n/a";
 }
 
 /**
- * The report table: one row per file, worst first (state, then line %, then path), `path  state  lines% / branches%  uncovered`, then
+ * The report table: one row per file, worst first (state, then line %, then branch %, then path), `path  state  lines% / branches%  uncovered`, then
  * `<covered>/<total> covered`, then one line per failed suite. Accepts FileState rows with or without `why` (shown after the state when present).
  */
 export function formatReport(files, suites = []) {
   const rows = [...files].sort(
-    (a, b) => (STATE_RANK[a.state] ?? 0) - (STATE_RANK[b.state] ?? 0) || linePctKey(a) - linePctKey(b) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0),
+    (a, b) =>
+      (STATE_RANK[a.state] ?? 0) - (STATE_RANK[b.state] ?? 0) ||
+      linePctKey(a) - linePctKey(b) ||
+      branchPctKey(a) - branchPctKey(b) ||
+      (a.path < b.path ? -1 : a.path > b.path ? 1 : 0),
   );
   const lines = rows.map((f) => {
     const state = f.why ? `${f.state} (${f.why})` : f.state;
@@ -273,6 +280,10 @@ export function measure(repo, { stamp = false, setup = false, json = null, git: 
   if (loaded.error) return usageError(loaded.error);
   const { root, plan } = loaded;
   if (json !== null && isInside(root, json)) return usageError("--json must name a path outside the repository");
+  if (json !== null) {
+    const dir = path.dirname(path.resolve(json));
+    if (!fs.existsSync(dir)) return usageError(`tests-sync: --json: directory ${dir} does not exist`);
+  }
 
   if (setup && plan.setup) {
     const r = runShell(plan.setup, root);

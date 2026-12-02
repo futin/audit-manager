@@ -47,7 +47,9 @@ export function readPlan(gitRoot) {
 
   const names = new Set();
   const suites = raw.suites.map((suite, i) => {
-    if (suite === null || typeof suite !== "object" || typeof suite.name !== "string" || suite.name === "") throw new PlanError(`suites[${i}]: name is required`);
+    if (suite === null || typeof suite !== "object" || typeof suite.name !== "string" || suite.name === "") {
+      throw new PlanError(`suites[${i}]: name is required`);
+    }
     if (names.has(suite.name)) throw new PlanError(`suite "${suite.name}": name is used twice`);
     names.add(suite.name);
     if (typeof suite.command !== "string" || suite.command.split("{lcov}").length !== 2) {

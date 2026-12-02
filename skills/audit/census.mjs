@@ -132,7 +132,6 @@ const DATA_FILE_CAP = 20;
 const DATA_DIR_SKIP = new Set([".codegraph", ".worktrees"]);
 const QUERY_HIT_PATTERNS = [/\bSELECT\s.+?\sFROM\s/gi, /\.aggregate\(/g, /\.find\(\{/g];
 
-
 function escapeRegex(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }

@@ -264,3 +264,29 @@ test("report rows run worst first: below 40% before below 70% before covered", (
   const order = r.report.split("\n").filter((l) => l.startsWith("src/")).map((l) => l.split(/\s+/)[0]);
   assert.deepEqual(order, ["src/c.js", "src/b.js", "src/a.js"]);
 });
+
+test("--json into a directory that does not exist exits 2 before any suite runs", () => {
+  const dir = tmp();
+  const good = lcovFile(dir, "good.info", lcov("src/a.js"));
+  const ran = path.join(dir, "ran");
+  const repo = repoWith([{ name: "s", command: `touch ${q(ran)} && node ${q(FAKE)} ${q(good)} {lcov}` }]);
+  const out = path.join(dir, "no-such-dir", "out.json");
+  const r = spawnSync(process.execPath, [CLI, "measure", "--json", out], { cwd: repo, encoding: "utf8" });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /^tests-sync: .*--json/m);
+  assert.doesNotMatch(r.stderr, /\n\s+at /);
+  assert.equal(fs.existsSync(ran), false);
+  assert.equal(fs.existsSync(path.dirname(out)), false);
+});
+
+test("rows with equal state and line % are ordered by branch %, then path", () => {
+  const dir = tmp();
+  const rec = (f, bhit) => lcov(f, { hit: 10, b: 10, bhit });
+  const repo = repoWith([suite("one", lcovFile(dir, "one.info", rec("src/a.js", 9), rec("src/b.js", 5), rec("src/c.js", 5), rec("src/d.js", 7)))], {
+    files: { "src/c.js": "c\n", "src/d.js": "d\n" },
+    plan: { threshold: { lines: 80, branches: 99 } },
+  });
+  const r = measure(repo);
+  const order = r.report.split("\n").filter((l) => l.startsWith("src/")).map((l) => l.split(/\s+/)[0]);
+  assert.deepEqual(order, ["src/b.js", "src/c.js", "src/d.js", "src/a.js"]);
+});
