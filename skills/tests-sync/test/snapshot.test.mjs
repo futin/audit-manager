@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { PlanError } from "../tools/plan.mjs";
-import { fmtPct, pct, snapshot } from "../tools/tests-sync.mjs";
+import { currentInputs, fmtPct, pct, snapshot } from "../tools/tests-sync.mjs";
 import { commitAll, git, makeRepo } from "./helpers.mjs";
 
 const PLAN = { schema: 1, suites: [{ name: "unit", command: "x {lcov}" }], sources: ["src/**/*.js"], config: ["package.json"] };
@@ -212,4 +212,50 @@ test("pct floors and is null for found 0; fmtPct prints n/a", () => {
   assert.equal(pct(0, 0), null);
   assert.equal(fmtPct(796, 1000), "79%");
   assert.equal(fmtPct(0, 0), "n/a");
+});
+
+test("currentInputs: a subdirectory gives the root's map; a failing git throws instead of returning {}", () => {
+  const repo = makeRepo(FILES);
+  const plan = snapshot(repo).plan;
+  const inputs = currentInputs(repo, plan);
+  assert.deepEqual(Object.keys(inputs), ["package.json", "src/__snapshots__/a.snap", "src/a.test.js", "test/fixtures/x.json"]);
+  assert.deepEqual(currentInputs(path.join(repo, "src"), plan), inputs);
+  assert.throws(() => currentInputs(repo, plan, { git: () => null }), /cannot list tracked files/);
+  const plain = fs.mkdtempSync(path.join(os.tmpdir(), "tests-sync-plain-"));
+  try {
+    assert.throws(() => currentInputs(plain, plan), /cannot list tracked files/);
+  } finally {
+    fs.rmSync(plain, { recursive: true, force: true });
+  }
+});
+
+// State order: where two rules match one file, the earlier row of the table wins. Each fixture keeps src/b.js untouched where it can.
+test("order: suites-failed beats plan-changed", () => {
+  const repo = stamped({ top: { suites: [{ name: "unit", ok: false }] } });
+  edit(repo, ".tests-sync/plan.json", JSON.stringify({ ...PLAN, threshold: { lines: 50 } }));
+  assert.deepEqual(states(repo), { "src/a.js": "unmeasured/suites-failed", "src/b.js": "unmeasured/suites-failed" });
+});
+
+test("order: plan-changed beats new", () => {
+  const repo = stamped();
+  edit(repo, ".tests-sync/plan.json", JSON.stringify({ ...PLAN, threshold: { lines: 50 } }));
+  edit(repo, "src/c.js", "c\n");
+  assert.deepEqual(states(repo), { "src/a.js": "unmeasured/plan-changed", "src/b.js": "unmeasured/plan-changed", "src/c.js": "unmeasured/plan-changed" });
+});
+
+test("order: new beats changed inputs; stale/source beats changed inputs", () => {
+  const repo = stamped();
+  edit(repo, "src/c.js", "c\n");
+  edit(repo, "src/a.js", "a2\n");
+  edit(repo, "src/a.test.js", "changed\n");
+  assert.deepEqual(states(repo), { "src/a.js": "stale/source", "src/b.js": "stale/inputs", "src/c.js": "unmeasured/new" });
+});
+
+test("order: a stale file whose last-known numbers are below threshold is stale, not below", () => {
+  const r = makeRepo(FILES);
+  stamp(r, { files: { "src/a.js": ent(r, "src/a.js", { lines: [1, 10] }), "src/b.js": ent(r, "src/b.js", { lines: [2, 10] }) } });
+  edit(r, "src/a.js", "a2\n");
+  assert.deepEqual(states(r), { "src/a.js": "stale/source", "src/b.js": "below" });
+  edit(r, "src/a.test.js", "changed\n");
+  assert.deepEqual(states(r), { "src/a.js": "stale/source", "src/b.js": "stale/inputs" });
 });

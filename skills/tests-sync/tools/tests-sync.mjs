@@ -51,9 +51,16 @@ function inputsFrom(blobs, plan) {
   return inputs;
 }
 
-/** The snapshot's `inputs` as the checked-out tree has them now: blob of every tracked test-side file plus every tracked `config` path, keys sorted. */
+/**
+ * The snapshot's `inputs` as the checked-out tree has them now: blob of every tracked test-side file plus every tracked `config` path, keys sorted, paths
+ * relative to the work-tree root (`repo` may be any directory inside it). Throws when `repo` is not in a work tree or git fails: a stamp must never be
+ * written from an empty-looking `{}`.
+ */
 export function currentInputs(repo, plan, { git: run = git } = {}) {
-  return inputsFrom(indexBlobs(repo, run) ?? {}, plan);
+  const root = run(repo, ["rev-parse", "--show-toplevel"]);
+  const blobs = root ? indexBlobs(root, run) : null;
+  if (blobs === null) throw new Error(`cannot list tracked files in ${repo}`);
+  return inputsFrom(blobs, plan);
 }
 
 const isPair = (v) => Array.isArray(v) && v.length === 2 && v.every((n) => Number.isFinite(n));
@@ -83,7 +90,9 @@ function readSnapshot(root) {
     return { error: "snapshot.json suites must be [{ name, ok }]" };
   }
   for (const [file, e] of Object.entries(snap.files)) {
-    if (!isObj(e) || typeof e.blob !== "string" || typeof e.loaded !== "boolean" || !isPair(e.lines) || !isPair(e.branches) || typeof e.uncovered !== "string") {
+    const ok =
+      isObj(e) && typeof e.blob === "string" && typeof e.loaded === "boolean" && isPair(e.lines) && isPair(e.branches) && typeof e.uncovered === "string";
+    if (!ok) {
       return { error: `snapshot.json files["${file}"] needs blob, loaded, lines, branches and uncovered` };
     }
   }
