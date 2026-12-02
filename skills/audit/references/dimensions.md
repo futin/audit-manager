@@ -495,8 +495,8 @@ empty, reply `No findings.` — there is no documentation to audit.
   claims actually drifted, not just that a linked file's timestamp moved.
   With a docs-sync plan, instead: for each entry whose `sync.state` is `stale`, read the doc and run `git diff <sync.verified>..HEAD --
   <each path in sync.changed>`; report every claim in the doc that the diff made false, at the doc line that makes it.
-- Never report a doc's sync state itself — "unstamped", "stale", "untracked", "no sources" or a dead link are already filed by the census script.
-  Report what the doc **says** that is wrong.
+- With a docs-sync plan (`docs.plan` present), never report a doc's sync state itself — "unstamped", "stale", "untracked", "no sources" or a dead
+  link are already filed by the census script. Report what the doc **says** that is wrong.
 - Contradictory instructions — two docs (or a doc and a code comment) giving
   different instructions for the same task, leaving a reader unable to tell
   which is current.

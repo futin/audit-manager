@@ -70,7 +70,7 @@ test("step 3b routes keyed priors to the census script and out-of-plan docs prio
 
 test("references/dimensions.md is byte-identical to the Task 1 import", () => {
   const sha = crypto.createHash("sha256").update(fs.readFileSync(path.join(SKILL_DIR, "references", "dimensions.md"))).digest("hex");
-  assert.equal(sha, "fe048d054585c97c554e814afd71cbfc2b0d65856c2ef4713a8eb36cab1669c0");
+  assert.equal(sha, "cce71114dbf14d6bc5c53b6dca8012055d6d249f3147b131f740c4e5e1e784de");
 });
 
 test("§2 skips an unnamed deep dimension whose census scope is empty, so nothing grades it from zero findings", () => {
@@ -109,4 +109,19 @@ test("skills/docs-sync ships and names no path under ~/.claude/skills", () => {
     .map((e) => path.join(e.parentPath, e.name))
     .filter((f) => fs.readFileSync(f, "utf8").includes(".claude/skills/docs-sync"));
   assert.deepEqual(stale, [], "a shipped file still names the skill by its old user-level path");
+});
+
+test("step 3's census excerpt hands the docs auditor docs.plan and docs.planError, which switch its dead-link rule off", () => {
+  const table = doc.slice(doc.indexOf("| Dimension | Census excerpt = |"));
+  const row = table.split("\n").find((l) => l.startsWith("| `docs` |"));
+  assert.ok(row, "step 3's excerpt table has no docs row");
+  assert.ok(row.includes("`docs.plan`"), "the docs excerpt row does not hand over docs.plan");
+  assert.ok(row.includes("`docs.planError`"), "the docs excerpt row does not hand over docs.planError");
+});
+
+test("the docs auditor's never-report-sync-state rule applies only with a docs-sync plan", () => {
+  const dims = fs.readFileSync(path.join(SKILL_DIR, "references", "dimensions.md"), "utf8").split("\n");
+  const bullet = dims.find((l) => /never report a doc's sync state/i.test(l));
+  assert.ok(bullet, "dimensions.md lost the never-report-sync-state bullet");
+  assert.ok(bullet.startsWith("- With a docs-sync plan"), "the bullet is not scoped to repos with a docs-sync plan");
 });

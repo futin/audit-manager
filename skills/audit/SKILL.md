@@ -395,7 +395,7 @@ auditor to conclude.
 | `db` | all of `db` |
 | `runtime` | `db.deps`, `db.dataFiles`, `db.schemaPaths`, `boundary.beDirs`, `meta.entryPoints`, `meta.churnTop` |
 | `tests` | all of `tests`, plus `meta.churnTop` |
-| `docs` | `docs.docs` |
+| `docs` | `docs.docs`, plus `docs.plan` and `docs.planError` when the census has them |
 | `bugs` | `meta.churnTop`, `meta.entryPoints`, `inventory.fileCount`, `deadCode.applicable`, `deadCode.tools.knip`, `deadCode.unlistedDeps`, `deadCode.unlistedDepCount` |
 | `security` | all of `security`, plus `meta.entryPoints` |
 
