@@ -313,6 +313,56 @@ describe('bin/plugin-sync.js', () => {
     expect(status).toBe(1);
     expect(stderr).toContain('the plugin is no longer installed after the reinstall');
   });
+
+  // The uninstall has already run when the install fails, so the machine is left with no plugin: the message must say so and hand over the fix, and the
+  // install's own error must still propagate (a swallowed one would fall through to the post-install check and blame the payload instead).
+  it('says the plugin is NOT installed and rethrows when the install fails after the uninstall', () => {
+    const env = staleFixture();
+    const cacheDir = join(env.AM_INSTALLED_PLUGINS, '..', 'cache');
+    const stub = stubClaude('exit 1');
+
+    const { status, stdout, stderr } = run([], { ...env, PATH: stub.PATH });
+
+    expect(calls(stub.log)).toEqual([
+      'plugin marketplace update audit-manager-marketplace',
+      `plugin uninstall ${PLUGIN_ID}`,
+      `plugin install ${PLUGIN_ID} -y`
+    ]);
+    expect(status).toBe(1);
+    expect(stderr).toContain(`install failed after the uninstall — ${PLUGIN_ID} is NOT installed right now.`);
+    expect(stderr).toContain(`  claude plugin install ${PLUGIN_ID}`);
+    expect(stderr).toContain(`Command failed: claude plugin install ${PLUGIN_ID} -y`);
+    expect(stderr).not.toContain('the installed payload still differs');
+    expect(stdout).not.toContain('pruned');
+    expect(readdirSync(cacheDir)).toEqual(['0.2.0']);
+  });
+
+  // The one path that ends in success: the stub's install lands the repo's published payload as a new version folder and records it, so the post-install
+  // checks pass, main prunes the older sibling (0.2.0, the stale copy) and keeps the new one, and the user is told to restart.
+  it('prunes the older version folder and prints the restart hint after a reinstall that lands the repo payload', () => {
+    const env = staleFixture();
+    const repo = env.AM_PLUGIN_REPO;
+    const cacheDir = join(env.AM_INSTALLED_PLUGINS, '..', 'cache');
+    writeFileSync(join(cacheDir, '0.2.0', 'old.txt'), 'the stale copy\n');
+    const newPath = join(cacheDir, '0.3.0');
+    const record = JSON.parse(readFileSync(env.AM_INSTALLED_PLUGINS, 'utf8'));
+    record.plugins[PLUGIN_ID][0] = { ...record.plugins[PLUGIN_ID][0], installPath: newPath, version: '0.3.0', gitCommitSha: git(repo, 'rev-parse', 'HEAD') };
+    const after = join(env.AM_INSTALLED_PLUGINS, '..', 'after.json');
+    writeFileSync(after, JSON.stringify(record));
+    const stub = stubClaude(
+      `mkdir -p '${newPath}' && cp -R '${repo}/.claude-plugin' '${repo}/skills' '${repo}/docs' '${newPath}/' && cp '${after}' '${env.AM_INSTALLED_PLUGINS}'`
+    );
+
+    const { status, stdout, stderr } = run([], { ...env, PATH: stub.PATH });
+
+    expect(stderr).toBe('');
+    expect(status).toBe(0);
+    expect(stdout).toContain(`installed v0.3.0 @ ${git(repo, 'rev-parse', '--short=7', 'HEAD')} → ${newPath}`);
+    expect(stdout).toMatch(/pruned 1 stale copy\/copies: 0\.2\.0 \(/);
+    expect(stdout.trim().split('\n').pop()).toBe('restart Claude Code for the new skills to load');
+    expect(readdirSync(cacheDir)).toEqual(['0.3.0']);
+    expect(existsSync(join(newPath, 'skills', 'file.txt'))).toBe(true);
+  });
 });
 
 /** hashTree is the digest both sides of the in-sync check use; imported through the same bridge as pruneOldVersions below. */
