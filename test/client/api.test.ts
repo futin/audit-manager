@@ -1,4 +1,4 @@
-import { ApiDownError, ApiError, getJson } from '../../client/src/lib/api';
+import { ApiDownError, ApiError, REQUEST_TIMEOUT_MS, getJson, isAbort } from '../../client/src/lib/api';
 
 type Reply = { status: number; body: string };
 function reply({ status, body }: Reply) {
@@ -59,5 +59,74 @@ describe('api client error mapping', () => {
     const err = await getJson('/api/x').catch((e) => e);
     expect(err).toBeInstanceOf(ApiError);
     expect(err).toMatchObject({ status: 422, message: 'Request failed (422)', code: null });
+  });
+});
+
+describe('api client timeout and cancellation', () => {
+  /** A fetch that never answers, and rejects with an AbortError once the signal it was given aborts — what the browser's fetch does. */
+  function stall() {
+    const fetchMock = jest.fn(
+      (_url: string, init: { signal: AbortSignal }) =>
+        new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))))
+    );
+    (global as unknown as { fetch: unknown }).fetch = fetchMock;
+    return fetchMock;
+  }
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('REQUEST_TIMEOUT_MS is 15 s', () => {
+    expect(REQUEST_TIMEOUT_MS).toBe(15_000);
+  });
+
+  it('a stalled request rejects with ApiDownError after 15 000 ms, and not before', async () => {
+    stall();
+    let settled: unknown = 'pending';
+    const p = getJson('/api/x').then(
+      () => 'resolved',
+      (e) => e
+    );
+    void p.then((v) => (settled = v));
+    await jest.advanceTimersByTimeAsync(14_999);
+    expect(settled).toBe('pending');
+    await jest.advanceTimersByTimeAsync(1);
+    const err = await p;
+    expect(err).toBeInstanceOf(ApiDownError);
+    expect((err as Error).message).toBe('The board API did not answer in 15 s.');
+  });
+
+  it('a body that stalls after the headers also times out', async () => {
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(() => Promise.resolve({ ok: true, status: 200, text: () => new Promise(() => undefined) }));
+    const p = getJson('/api/x').catch((e) => e);
+    await jest.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+    expect(await p).toBeInstanceOf(ApiDownError);
+  });
+
+  it("aborting the caller's signal rejects with an AbortError, never ApiDownError", async () => {
+    const fetchMock = stall();
+    const ctl = new AbortController();
+    const p = getJson('/api/x', { signal: ctl.signal }).catch((e) => e);
+    ctl.abort();
+    const err = await p;
+    expect(err).not.toBeInstanceOf(ApiDownError);
+    expect((err as Error).name).toBe('AbortError');
+    expect(isAbort(err)).toBe(true);
+    expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('an already-aborted signal rejects with an AbortError without fetching', async () => {
+    const fetchMock = stall();
+    const ctl = new AbortController();
+    ctl.abort();
+    const err = await getJson('/api/x', { signal: ctl.signal }).catch((e) => e);
+    expect(isAbort(err)).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('a request that answers in time leaves no pending timer', async () => {
+    reply({ status: 200, body: JSON.stringify({ a: 1 }) });
+    await expect(getJson('/api/x')).resolves.toEqual({ a: 1 });
+    expect(jest.getTimerCount()).toBe(0);
   });
 });

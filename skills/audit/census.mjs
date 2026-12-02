@@ -13,7 +13,7 @@
 // contract is SKILL.md §1's census table, with `loc` and `scope`). Each one receives the same shared `ctx` (repo
 // root, discovered file list, git flag) so the walk only ever runs once.
 //
-// CLI: node census.mjs [repoPath]   (default ".", prints JSON to stdout)
+// CLI: node census.mjs [repoPath] [--trusted]   (default ".", prints JSON to stdout; --trusted lets knip run, see deadCode below)
 // Library: import { runCensus } from "./census.mjs"
 
 import { execFileSync } from "node:child_process";
@@ -21,7 +21,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { isMain } from "./cli.mjs";
+import { isMain, parseCli } from "./cli.mjs";
+import { gitSafe } from "./git.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
 import { countLines } from "./lines.mjs";
 
@@ -352,11 +353,7 @@ function toPosix(relPath) {
 /** True when `repoPath` is inside a git work tree (git CLI required). */
 function isGitWorkTree(repoPath) {
   try {
-    const out = execFileSync(
-      "git",
-      ["-C", repoPath, "rev-parse", "--is-inside-work-tree"],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
-    ).trim();
+    const out = gitSafe(repoPath, ["rev-parse", "--is-inside-work-tree"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     return out === "true";
   } catch {
     return false;
@@ -377,15 +374,21 @@ export function shouldSkipFile(relPosixPath) {
   return false;
 }
 
-/** File source for a git work tree: tracked files, skip list still applied. */
+/**
+ * File source for a git work tree: tracked files present in the work tree, skip list still applied. `ls-files` lists the index, so a file removed
+ * with plain `rm` (not yet staged) is dropped via `ls-files --deleted`; staged additions stay, untracked files stay out.
+ */
 function listFilesGit(repoPath) {
-  const out = execFileSync("git", ["-C", repoPath, "ls-files", "-z"], {
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  return out
-    .split("\0")
-    .filter((p) => p.length > 0)
+  const lsFiles = (...extra) =>
+    gitSafe(repoPath, ["ls-files", "-z", ...extra], {
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    })
+      .split("\0")
+      .filter((p) => p.length > 0);
+  const deleted = new Set(lsFiles("--deleted"));
+  return lsFiles()
+    .filter((p) => !deleted.has(p))
     .filter((p) => !shouldSkipFile(p));
 }
 
@@ -712,12 +715,22 @@ function buildTests(ctx) {
     if (idx !== -1) depth1Dirs.add(rel.slice(0, idx));
   }
 
+  // A depth-1 dir has tests when test code sits beneath it, or under a root test|tests|__tests__/<dir>/ mirror (test/client/x.test.tsx credits
+  // client). A file directly in the root test dir credits nothing, and fixtures never count (isTestCodeFile is false under a fixture dir). Only the
+  // first mirror level maps back: test/unit/client/ credits `unit`, not `client` — deeper layouts are out of scope.
+  const mirroredTestDirs = new Set();
+  for (const rel of ctx.files) {
+    if (!isTestCodeFile(rel)) continue;
+    const segments = rel.split("/");
+    if (segments.length >= 3 && TEST_DIR_SEGMENTS.has(segments[0])) mirroredTestDirs.add(segments[1]);
+  }
+
   const zeroTestDirs = [];
   for (const dir of depth1Dirs) {
     const prefix = `${dir}/`;
     const filesUnder = ctx.files.filter((rel) => rel.startsWith(prefix));
     const hasSource = filesUnder.some(isSourceFile);
-    const hasTest = filesUnder.some(isTestCodeFile);
+    const hasTest = filesUnder.some(isTestCodeFile) || mirroredTestDirs.has(dir);
     if (hasSource && !hasTest) zeroTestDirs.push(dir);
   }
   zeroTestDirs.sort();
@@ -778,7 +791,7 @@ function lastCommitMs(ctx, relPath) {
       tripDocsGitBreaker(ctx);
     } else {
       try {
-        const out = execFileSync("git", ["-C", ctx.repoPath, "log", "-1", "--format=%ct", "--", `:(literal)${relPath}`], {
+        const out = gitSafe(ctx.repoPath, ["log", "-1", "--format=%ct", "--", `:(literal)${relPath}`], {
           encoding: "utf8",
           stdio: ["ignore", "pipe", "ignore"],
           timeout: remaining,
@@ -891,8 +904,8 @@ function docsSyncState(ctx) {
   let prefix;
   try {
     const opts = { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] };
-    root = execFileSync("git", ["-C", ctx.repoPath, "rev-parse", "--show-toplevel"], opts).trim();
-    prefix = execFileSync("git", ["-C", ctx.repoPath, "rev-parse", "--show-prefix"], opts).trim();
+    root = gitSafe(ctx.repoPath, ["rev-parse", "--show-toplevel"], opts).trim();
+    prefix = gitSafe(ctx.repoPath, ["rev-parse", "--show-prefix"], opts).trim();
   } catch {
     return null;
   }
@@ -1157,7 +1170,7 @@ function buildWorkspaces(ctx) {
  * Churn is restricted to the census's own file list (`ctx.files`): a path that was deleted or moved keeps its history in the log, and counting it
  * would hand the quick tier a file that no longer exists and push a live one out of the top 20, so the filter runs before the slice. Renames are not
  * folded — git's rename detection misses whole-tree moves, and a file's commits at its current path are what sampling wants.
- * Uses execFileSync with an argv array — never a shell string — since
+ * Uses gitSafe with an argv array — never a shell string — since
  * repoPath ultimately comes from user input (CLI arg / caller).
  *
  * Two git quirks `listFilesGit` above doesn't have to deal with (it reads
@@ -1182,11 +1195,9 @@ function computeChurnTop(ctx) {
 
   let out;
   try {
-    out = execFileSync(
-      "git",
+    out = gitSafe(
+      ctx.repoPath,
       [
-        "-C",
-        ctx.repoPath,
         "-c",
         "core.quotePath=false",
         "log",
@@ -1244,6 +1255,9 @@ function buildMeta(ctx) {
 // Runs knip (unused files / exports / dependencies) and jscpd (copy-paste) when they are ALREADY installed — found through the env seam or PATH,
 // never the audited repo's own node_modules (#17), never npx or any fetch-and-run — and returns capped candidate lists for the architecture
 // auditor. Each tool's own failure lands in its status object, never a throw, so one tool breaking never hides the other.
+// knip runs only on a trusted checkout (`--trusted`, `runCensus(repo, { trusted: true })`): it imports the repo's own knip config and every config its
+// plugins detect (vite, vitest, eslint, …), so on any other checkout it would execute that checkout's code, and no knip flag turns that off (#54).
+// Untrusted, it reports `{ status: "untrusted" }` whatever AUDIT_KNIP_BIN names, except "" which still means not installed. jscpd reads data only.
 // The output contract is the `deadCode` row of SKILL.md §1's census table.
 
 const DEAD_CODE_TOOLS = { knip: "AUDIT_KNIP_BIN", jscpd: "AUDIT_JSCPD_BIN" };
@@ -1456,7 +1470,7 @@ function findWorkspaceRoot(ctx) {
   if (!ctx.git) return start;
   let top;
   try {
-    top = realpathOr(execFileSync("git", ["-C", ctx.repoPath, "rev-parse", "--show-toplevel"], {
+    top = realpathOr(gitSafe(ctx.repoPath, ["rev-parse", "--show-toplevel"], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     }).trim());
@@ -1516,6 +1530,10 @@ function buildDeadCode(ctx) {
       result.tools[name] = { status: "not-installed" };
       continue;
     }
+    if (name === "knip" && !ctx.trusted) {
+      result.tools[name] = { status: "untrusted" };
+      continue;
+    }
     const { status, fields } = runners[name](found);
     result.tools[name] = status;
     Object.assign(result, fields);
@@ -1524,7 +1542,7 @@ function buildDeadCode(ctx) {
 }
 
 // Section registry. Every section receives the same shared `ctx`
-// ({ repoPath, files, git }) built once per run — the full eight-section
+// ({ repoPath, files, git, trusted }) built once per run — the full eight-section
 // schema (the output contract is SKILL.md §1's census table).
 const SECTIONS = {
   inventory: buildInventory,
@@ -1652,11 +1670,12 @@ function buildLoc(ctx) {
  * caught per-section and recorded under the returned object's `errors`.
  *
  * @param {string} repoPath
- * @param {{ docsSync?: Function | null }} [options] test seam for the docs-sync checker: omitted → the one loaded at module load; null → as if that
- *   load had failed; a function → called instead of `snapshot` with the git root.
+ * @param {{ trusted?: boolean, docsSync?: Function | null }} [options] trusted: the checkout is the user's own, so knip may run (it executes the
+ *   repo's config files). docsSync: test seam for the docs-sync checker: omitted → the one loaded at module load; null → as if that load had failed;
+ *   a function → called instead of `snapshot` with the git root.
  * @returns {object} census
  */
-export function runCensus(repoPath, { docsSync } = {}) {
+export function runCensus(repoPath, { trusted = false, docsSync } = {}) {
   const absRepoPath = path.resolve(repoPath);
   if (!fs.existsSync(absRepoPath)) {
     throw new Error(`repo path does not exist: ${absRepoPath}`);
@@ -1674,7 +1693,7 @@ export function runCensus(repoPath, { docsSync } = {}) {
     errors.walk = err && err.message ? err.message : String(err);
   }
 
-  const ctx = { repoPath: absRepoPath, files, git, docsSync: docsSync === undefined ? docsSyncSnapshot : docsSync };
+  const ctx = { repoPath: absRepoPath, files, git, trusted, docsSync: docsSync === undefined ? docsSyncSnapshot : docsSync };
 
   const census = {
     repo: absRepoPath,
@@ -1704,9 +1723,14 @@ export function runCensus(repoPath, { docsSync } = {}) {
 }
 
 function main() {
-  const repoArg = process.argv[2] || ".";
+  const cli = parseCli(process.argv.slice(2), { trusted: { type: "boolean" } });
+  if (!cli || cli.positionals.length > 1) {
+    console.error("usage: census.mjs [<repo>] [--trusted]");
+    process.exit(2);
+  }
+  const repoArg = cli.positionals[0] || ".";
   try {
-    const census = runCensus(repoArg);
+    const census = runCensus(repoArg, { trusted: Boolean(cli.values.trusted) });
     console.log(JSON.stringify(census, null, 2));
   } catch (err) {
     console.error(`census: ${err && err.message ? err.message : err}`);

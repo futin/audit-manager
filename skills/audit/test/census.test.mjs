@@ -25,8 +25,8 @@ const CENSUS_PATH = path.join(__dirname, "..", "census.mjs");
 const ONE_MB = 1024 * 1024;
 const TOOL_SAMPLES = path.join(__dirname, "fixture-tools");
 
-function runCensusCli(repoPath, env = cliEnv()) {
-  return spawnSync(process.execPath, [CENSUS_PATH, repoPath], { encoding: "utf8", env });
+function runCensusCli(repoPath, env = cliEnv(), flags = []) {
+  return spawnSync(process.execPath, [CENSUS_PATH, repoPath, ...flags], { encoding: "utf8", env });
 }
 
 test("inventory.fileCount counts every file in the fixture", () => {
@@ -459,6 +459,37 @@ test("tests.zeroTestDirs includes client and shared, excludes server", () => {
   assert.ok(!zeroTestDirs.includes("server"));
 });
 
+function writeFlatRepo(files) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-mirror-"));
+  for (const rel of files) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), "export const x = 1;\n");
+  }
+  return dir;
+}
+
+test("tests.zeroTestDirs credits a dir whose tests live in a root test|tests/<dir>/ mirror", () => {
+  const dir = writeFlatRepo(["client/src/app.ts", "server/main.ts", "shared/types.ts", "test/client/app.test.ts", "tests/server/main.spec.ts"]);
+  assert.deepEqual(runCensus(dir).tests.zeroTestDirs, ["shared"]);
+});
+
+test("tests.zeroTestDirs: a file directly in the root test dir credits nothing", () => {
+  const dir = writeFlatRepo(["bin/run.js", "test/run.test.js"]);
+  assert.deepEqual(runCensus(dir).tests.zeroTestDirs, ["bin"]);
+});
+
+test("tests.zeroTestDirs: a fixture under the root test mirror credits nothing", () => {
+  const dir = writeFlatRepo(["client/a.ts", "test/fixture/client/a.test.ts"]);
+  assert.deepEqual(runCensus(dir).tests.zeroTestDirs, ["client"]);
+});
+
+test("scope.tests leaves out source of a dir covered by a root test mirror", () => {
+  const dir = writeFlatRepo(["client/src/app.ts", "shared/types.ts", "test/client/shell.test.ts"]);
+  const { files } = runCensus(dir).scope.tests;
+  assert.ok(!files.includes("client/src/app.ts"), files.join(","));
+  assert.ok(files.includes("shared/types.ts"), files.join(","));
+});
+
 test("docs README entry has links === 2 and deadLinks == [docs/missing.md]", () => {
   const { dir } = makeTmpRepo();
   const census = runCensus(dir);
@@ -750,7 +781,7 @@ function censusWithFakeKnip(fakeEnv, { extraEnv = {} } = {}) {
   const bin = fakeBin(fs.mkdtempSync(path.join(os.tmpdir(), "audit-bin-")), "knip");
   const vars = { AUDIT_KNIP_BIN: bin, ...extraEnv };
   for (const [name, value] of Object.entries(fakeEnv)) vars[`FAKE_KNIP_${name}`] = value;
-  return withEnv(vars, () => runCensus(dir)).deadCode;
+  return withEnv(vars, () => runCensus(dir, { trusted: true })).deadCode;
 }
 
 /** Writes `json` to a fresh tmp file (never inside the repo) and returns its path. */
@@ -963,12 +994,12 @@ test("jscpd no report on the fixture is failed", () => {
 const KNIP_FIXTURE = path.join(TOOL_SAMPLES, "knip-fixture.json");
 
 /**
- * Runs the census CLI on `target` with PATH = `pathDir` and the knip seam deleted so discovery runs (jscpd's seam stays "" unless `extra`
- * deletes it too). Returns the parsed deadCode.
+ * Runs the census CLI with `--trusted` on `target` with PATH = `pathDir` and the knip seam deleted so discovery runs (jscpd's seam stays "" unless
+ * `extra` deletes it too). Returns the parsed deadCode.
  */
 function discoverCensus(target, pathDir, extra = {}) {
   const env = cliEnv({ PATH: pathDir, AUDIT_KNIP_BIN: undefined, FAKE_KNIP_STDOUT_FILE: KNIP_FIXTURE, ...extra });
-  const out = runCensusCli(target, env);
+  const out = runCensusCli(target, env, ["--trusted"]);
   assert.equal(out.status, 0, out.stderr);
   return JSON.parse(out.stdout).deadCode;
 }
@@ -1278,6 +1309,23 @@ for (const bad of ["abc", "0", "-5"]) {
     assert.deepEqual(staleOf(result, "docs/a.md"), []);
   });
 }
+
+test("an unstaged deletion leaves the file list; a staged, uncommitted addition stays in it", () => {
+  const { dir } = makeTmpRepo({ git: true });
+  fs.writeFileSync(path.join(dir, "a.ts"), "export const a = 1;\n");
+  fs.writeFileSync(path.join(dir, "b.ts"), "export const b = 2;\n");
+  commitAllIn(dir, "a and b");
+  fs.rmSync(path.join(dir, "b.ts"));
+  fs.writeFileSync(path.join(dir, "c.ts"), "export const c = 3;\n");
+  execFileSync("git", ["-C", dir, "add", "c.ts"], { stdio: "ignore" });
+
+  const census = runCensus(dir);
+  const lists = Object.entries(census.scope).map(([dim, s]) => [dim, s.files]);
+  const all = new Set(lists.flatMap(([, files]) => files));
+  assert.ok(all.has("a.ts") && all.has("c.ts"), `a.ts or c.ts missing: ${JSON.stringify([...all])}`);
+  for (const [dim, files] of lists) assert.ok(!files.includes("b.ts"), `${dim} lists the deleted b.ts`);
+  assert.ok(!JSON.stringify(census.inventory).includes('"b.ts"'), "inventory names the deleted b.ts");
+});
 
 // --- docs section with a docs-sync plan (plan 2026-12-01-audit-docs-measure, Task 2) ------------------------------------------------------------------
 

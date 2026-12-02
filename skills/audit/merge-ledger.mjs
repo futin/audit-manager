@@ -5,11 +5,11 @@
 //   and theirs' run.json `reportPath` follows it. The legacy <date>-N-audit spelling is still read, and a number it holds counts as taken, but nothing
 //   writes it any more.
 // CLI: node merge-ledger.mjs <repo>   (run from a merge that stopped on conflicts)
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
 import { isMain } from "./cli.mjs";
+import { gitSafe } from "./git.mjs";
 import { SCHEMA, contentVersions, serializeLedger } from "./ledger.mjs";
 
 const TIER_RANK = { quick: 0, deep: 1 };
@@ -49,7 +49,7 @@ export function mergeLedgers(a, b, currentVersions) {
   return { schema: SCHEMA, scope: a.scope, lastFull, runs, entries };
 }
 
-const git = (cwd, args, opts = {}) => execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 256 * 1024 * 1024, ...opts });
+const git = (repo, args, opts = {}) => gitSafe(repo, args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, ...opts });
 
 /** Unmerged paths (relative to `repo`) → the set of stages present. */
 function unmerged(repo) {

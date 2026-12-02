@@ -1,6 +1,8 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import * as React from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { REQUEST_TIMEOUT_MS } from '../../client/src/lib/api';
 import { tabRows } from '../../client/src/lib/findings';
 import { useRoute } from '../../client/src/lib/route';
 import { RunView } from '../../client/src/views/Run/RunView';
@@ -35,7 +37,7 @@ const bareRow = (state: 'no-run-record' | 'folder-not-found', extra: Partial<Row
 });
 
 function detailOf(run: Run, over: Partial<RunDetail> = {}): RunDetail {
-  return { run, runDay: '2026-11-30', file: '2026-11-30-audit.json', prior: null, open: { C: 0, I: 1, M: 5 }, mode: modeOf(run, DIMS), regraded: null, ...over };
+  return { run, runDay: '2026-11-30', file: '2026-11-30-audit.json', prior: null, open: { C: 0, I: 1, M: 5 }, mode: modeOf(run, DIMS), regraded: null, hasReport: true, ...over };
 }
 const runsList = (...days: [string, string][]): RunListItem[] => days.map(([runId, runDay]) => ({ runId, runDay, tier: 'deep', overall: { grade: 'B', score: null, heldBy: null, regraded: null }, open: { C: 0, I: 0, M: 0 } }));
 
@@ -43,8 +45,10 @@ const json = (body: unknown, status = 200) =>
   Promise.resolve({ ok: status < 400, status, headers: { get: () => 'application/json' }, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 
 /** `detail` answers any `/runs/<id>` request; `byRun` overrides per run id. */
-function mockApi(o: { detail?: RunDetail; runs?: RunListItem[]; runStatus?: number; runMessage?: string; runCode?: string }) {
+function mockApi(o: { detail?: RunDetail; runs?: RunListItem[]; runStatus?: number; runMessage?: string; runCode?: string; down?: boolean; stall?: boolean }) {
   const fetchMock = jest.fn((url: string) => {
+    if (o.down) return Promise.reject(new TypeError('Failed to fetch'));
+    if (o.stall) return new Promise<never>(() => undefined);
     if (url === `/api/rows/${ID}/runs`) return json(o.runs ?? runsList(['r1', '2026-11-30']));
     if (url.startsWith(`/api/rows/${ID}/runs/`)) return o.runStatus ? json({ message: o.runMessage ?? 'No such run.', ...(o.runCode ? { code: o.runCode } : {}) }, o.runStatus) : json(o.detail);
     return json({ message: 'nope' }, 404);
@@ -119,6 +123,15 @@ describe('RunView facts', () => {
     expect(report).toHaveAttribute('href', `/api/rows/${ID}/runs/${run.runId}/report`);
     expect(report).toHaveAttribute('target', '_blank');
     expect(report).toHaveAttribute('rel', 'noopener');
+  });
+
+  it('draws no Markdown report link for a run without a report', async () => {
+    const run = baseRun();
+    mockApi({ detail: detailOf(run, { hasReport: false }) });
+    renderRun(okRow(run.runId));
+    await loaded();
+    expect(screen.queryByRole('link', { name: 'Markdown report' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Markdown report')).not.toBeInTheDocument();
   });
 
   describe('overall score and the line under it', () => {
@@ -343,6 +356,29 @@ describe('RunView findings', () => {
     expect(screen.getByRole('complementary', { name: 'Finding detail' })).toHaveTextContent('Not verified — skeptics check Critical and Important only.');
   });
 
+  it('an Important with an empty verification shows a dash, not the Minor fallback', async () => {
+    const run = baseRun();
+    run.findings = [{ ...run.findings[0], severity: 'Important', status: 'new', verification: '' }];
+    mockApi({ detail: detailOf(run) });
+    renderRun(okRow(run.runId));
+    await loaded();
+    const detail = screen.getByRole('complementary', { name: 'Finding detail' });
+    const section = within(detail).getByRole('heading', { name: 'Verification', level: 4 }).parentElement as HTMLElement;
+    expect(section.querySelector('p')).toHaveTextContent(/^—$/);
+    expect(detail).not.toHaveTextContent('Not verified');
+  });
+
+  it('lists the cited files, with the @ version only where one is recorded', async () => {
+    const run = baseRun();
+    run.findings = [{ ...run.findings[0], status: 'new', cited: [{ path: 'a.ts', v: 'abc' }, { path: 'b.ts' }] }];
+    mockApi({ detail: detailOf(run) });
+    renderRun(okRow(run.runId));
+    await loaded();
+    const detail = screen.getByRole('complementary', { name: 'Finding detail' });
+    expect(within(detail).getByRole('heading', { name: 'Cited files', level: 4 })).toBeInTheDocument();
+    expect([...detail.querySelectorAll('.rv-cited li')].map((li) => li.textContent)).toEqual(['a.ts @ abc', 'b.ts']);
+  });
+
   it('selects the finding named in the route, with its tab', async () => {
     const run = baseRun();
     const resolved = run.findings.find((f) => f.status === 'resolved')!;
@@ -429,7 +465,7 @@ describe('RunView findings in the URL', () => {
   });
 
   it('keeps the clicked tab when the view reads its route from the hash', async () => {
-    // Wired like App: a hashchange would re-key Findings and remount it on the route's tab.
+    // Wired like App: the tab's own hash write comes back as the route's finding id, and must not move the view back to that finding's tab.
     function Routed() {
       const route = useRoute();
       return route.view === 'run' ? <RunView rows={[okRow(run.runId)]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} today={TODAY} /> : null;
@@ -444,6 +480,50 @@ describe('RunView findings in the URL', () => {
     await new Promise((r) => setTimeout(r, 20));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Resolved 0' })).toHaveAttribute('aria-pressed', 'true'));
     expect(screen.getByText('None.')).toBeInTheDocument();
+  });
+});
+
+describe('RunView findings across shell re-renders', () => {
+  const ids = (run: Run, tab: 'new' | 'open' | 'resolved' | 'refuted') => tabRows(run, tab).map((r) => (r.kind === 'finding' ? r.finding.id : null));
+  // Wired like App: the route comes from the hash through useRoute, and `tick` stands in for the shell re-rendering on a background row refresh.
+  let rerenderShell: () => void = () => undefined;
+  function Routed({ run }: { run: Run }) {
+    const route = useRoute();
+    const [, setTick] = React.useState(0);
+    rerenderShell = () => setTick((n) => n + 1);
+    return route.view === 'run' ? <RunView rows={[okRow(run.runId)]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} today={TODAY} /> : null;
+  }
+
+  it('keeps the Refuted tab and the unparsed row through a re-render without a hashchange', async () => {
+    const run = baseRun();
+    window.location.hash = `#/r/${ID}/run/${run.runId}/f/${ids(run, 'new')[0]}`;
+    mockApi({ detail: detailOf(run) });
+    render(<Routed run={run} />);
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: /^Refuted/ }));
+    const unparsed = screen.getByRole('button', { name: /no line number in this auditor line/ });
+    fireEvent.click(unparsed);
+    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}`);
+    act(() => rerenderShell());
+    expect(screen.getByRole('button', { name: /^Refuted/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: /no line number in this auditor line/ })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('a hashchange to another finding selects it and its tab', async () => {
+    const run = baseRun();
+    window.location.hash = `#/r/${ID}/run/${run.runId}/f/${ids(run, 'new')[0]}`;
+    mockApi({ detail: detailOf(run) });
+    render(<Routed run={run} />);
+    await loaded();
+    expect(screen.getByRole('button', { name: /^New/ })).toHaveAttribute('aria-pressed', 'true');
+    const target = ids(run, 'resolved')[0]!;
+    act(() => {
+      window.location.hash = `#/r/${ID}/run/${run.runId}/f/${target}`;
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Resolved/ })).toHaveAttribute('aria-pressed', 'true'));
+    const f = run.findings.find((x) => x.id === target)!;
+    expect(screen.getByRole('complementary', { name: 'Finding detail' })).toHaveTextContent(f.claim!.slice(0, 30));
   });
 });
 
@@ -522,6 +602,33 @@ describe('RunView run picker', () => {
   });
 });
 
+describe('RunView row refresh', () => {
+  it('at an explicit run id, refetches the run list when a re-audit adds a run, and the picker offers it', async () => {
+    const run = baseRun();
+    const f = mockApi({ detail: detailOf(run), runs: runsList(['a', '2026-11-27'], [run.runId, '2026-11-29']) });
+    const view = (row: RowSummary) => <RunView rows={[row]} meta={meta} rowId={ID} runId={run.runId} today={TODAY} />;
+    const { rerender } = render(view(okRow(run.runId)));
+    await loaded();
+    mockApi({ detail: detailOf(run), runs: runsList(['a', '2026-11-27'], [run.runId, '2026-11-29'], ['fresh', '2026-11-30']) });
+    rerender(view({ ...okRow('fresh'), runCount: 4 }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /2026 · / })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /2026 · / }));
+    await waitFor(() => expect(document.querySelector('button[data-day="2026-11-30"]')).not.toHaveAttribute('aria-disabled'));
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+
+  it('refetches nothing when the rows list refreshes with the same run set', async () => {
+    const run = baseRun();
+    const f = mockApi({ detail: detailOf(run) });
+    const view = (row: RowSummary) => <RunView rows={[row]} meta={meta} rowId={ID} runId={run.runId} today={TODAY} />;
+    const { rerender } = render(view(okRow(run.runId)));
+    await loaded();
+    rerender(view({ ...okRow(run.runId), priorGrade: 'D' }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('RunView states', () => {
   it('says No such run. with a link to the latest', async () => {
     mockApi({ runStatus: 404, runMessage: 'No such run.', runCode: 'no-such-run' });
@@ -554,6 +661,26 @@ describe('RunView states', () => {
     mockApi({});
     renderRun(bareRow('folder-not-found'));
     expect(await screen.findByText('folder not found — /x/gone')).toBeInTheDocument();
+  });
+
+  it('says the board API is not reachable when the run fetch fails', async () => {
+    mockApi({ down: true });
+    renderRun(okRow('r1'), { runId: 'r1' });
+    expect(await screen.findByText('The board API is not reachable.')).toBeInTheDocument();
+  });
+
+  // A timeout is the one ApiDownError whose own message differs ('did not answer in 15 s'), so only this case pins RunView's not-reachable wording.
+  it('says the board API is not reachable, not the timeout message, when the run fetch times out', async () => {
+    jest.useFakeTimers();
+    try {
+      mockApi({ stall: true });
+      renderRun(okRow('r1'), { runId: 'r1' });
+      await act(() => jest.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS));
+      expect(screen.getByText('The board API is not reachable.')).toBeInTheDocument();
+      expect(screen.queryByText(/did not answer/)).not.toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('says No such repo. for an unknown row id', async () => {

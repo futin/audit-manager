@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ERROR_CODES } from '../../../../shared/errors';
 import type { Meta, RowSummary, RunDetail, RunListItem } from '../../../../shared/types';
 import { DatePicker, type DatePickerChange, type DatePickerPreset } from '../../components/DatePicker';
-import { ApiDownError, ApiError, getJson } from '../../lib/api';
+import { ApiDownError, ApiError, getJson, isAbort } from '../../lib/api';
 import { formatDay, formatDayFull, todayLocal } from '../../lib/dates';
 import { bareRowText } from '../../lib/rows';
 import { routeHref } from '../../lib/route';
@@ -70,22 +70,29 @@ export function RunView({ rows, meta, rowId, runId, findingId, today = todayLoca
   const row = rows.find((r) => r.id === rowId);
   const wanted = runId ?? row?.latest?.runId;
   const key = `${rowId}|${wanted}`;
+  // Changes when the row's run set does: a new run moves the latest id, a removed older run the count. A refetch trigger only, never part of `key`, so the
+  // old run and picker stay on screen until the new answer arrives.
+  const runSet = `${row?.latest?.runId}|${row?.runCount}`;
   const [state, setState] = useState<State>(null);
 
   useEffect(() => {
     if (!row || row.state !== 'ok' || wanted === undefined) return;
     let live = true;
+    // Aborted in the cleanup, so a superseded fetch stops; its AbortError, like any late answer, never reaches setState.
+    const ctl = new AbortController();
+    const { signal } = ctl;
     const base = `/api/rows/${encodeURIComponent(rowId)}/runs`;
-    Promise.all([getJson<RunDetail>(`${base}/${encodeURIComponent(wanted)}`), getJson<RunListItem[]>(base)]).then(
+    Promise.all([getJson<RunDetail>(`${base}/${encodeURIComponent(wanted)}`, { signal }), getJson<RunListItem[]>(base, { signal })]).then(
       ([detail, runs]) => live && setState({ key, loaded: { detail, runs } }),
-      (error: unknown) => live && setState({ key, error: error instanceof Error ? error : new Error(String(error)) })
+      (error: unknown) => live && !isAbort(error) && setState({ key, error: error instanceof Error ? error : new Error(String(error)) })
     );
     return () => {
       live = false;
+      ctl.abort();
     };
-    // `row` is read for its state only; a refreshed rows list must not refetch the run.
+    // `row` is read for its state and its run set only; a refreshed rows list refetches when the run set changes, not on every new row object.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, row?.state]);
+  }, [key, row?.state, runSet]);
 
   if (!row) return <p className="rv-state">No such repo.</p>;
   if (row.state !== 'ok') {
@@ -134,7 +141,7 @@ export function RunView({ rows, meta, rowId, runId, findingId, today = todayLoca
       {header(line, <RunPicker detail={detail} runs={runs} rowId={rowId} today={today} />, run.runId)}
       <Facts detail={detail} rowId={rowId} today={today} />
       <ReportCards run={run} meta={meta} />
-      <Findings key={`${run.runId}|${findingId}`} run={run} rowId={rowId} findingId={findingId} today={today} />
+      <Findings key={run.runId} run={run} rowId={rowId} findingId={findingId} today={today} />
       {run.notCovered && run.notCovered.length > 0 && (
         <details className="pane rv-nc">
           <summary>Not covered ({run.notCovered.length})</summary>

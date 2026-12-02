@@ -68,9 +68,17 @@ test("step 3b routes keyed priors to the census script and out-of-plan docs prio
   assert.ok(step.includes("| `left-scope` |"), "step 3b has no left-scope route row");
 });
 
-test("references/dimensions.md is byte-identical to the Task 1 import", () => {
+test("references/dimensions.md matches its pinned hash — it changes only with a spec", () => {
   const sha = crypto.createHash("sha256").update(fs.readFileSync(path.join(SKILL_DIR, "references", "dimensions.md"))).digest("hex");
-  assert.equal(sha, "cce71114dbf14d6bc5c53b6dca8012055d6d249f3147b131f740c4e5e1e784de");
+  assert.equal(sha, "d53c52e4fdc281dd48a89ed6fee23a4749253886572051ed154d1c4b8c0302b9");
+});
+
+test("§4's parse rule skips an escaped pipe and a pipe in a code span; §3b's splice escapes the claim's pipes", () => {
+  const parse = flat("4.");
+  assert.ok(parse.includes("not written `\\|`"), "§4 does not name the \\| escape");
+  assert.ok(parse.includes("not inside a matched pair of backticks"), "§4 does not name the backtick code-span exception");
+  assert.ok(parse.includes("turn every `\\|` in the claim and the evidence back into `|`"), "§4 does not unescape \\|");
+  assert.ok(flat("3.").includes("write each `|` in the stored claim as `\\|`"), "§3b's splice does not escape the claim's pipes");
 });
 
 test("§2 skips an unnamed deep dimension whose census scope is empty, so nothing grades it from zero findings", () => {

@@ -20,23 +20,20 @@ type Parsed = { record: RunRecord } | { cause: string };
 
 /**
  * Parsed records by absolute path, each stamped with the file's `mtimeMs` and `size`: a rewritten file has a new stamp, so it is read again and replaces
- * its old entry. `Map` insertion order is recency (a hit is re-set to the end), and past `MEMO_MAX` entries the least recently used is dropped, so a
- * long-lived board does not grow with every rewritten run file, deleted file or unregistered repo.
+ * its old entry under the same key. Bounded by liveness, not by count: `readRows` — the full read behind `GET /api/rows` — drops every key it did not just
+ * read, so a deleted file or an unregistered repo falls out on the next full read and the map never holds more than the live record count. (A count-capped
+ * LRU thrashes once the live records outnumber the cap: each read of a fixed-order pass evicts the entry the next pass needs first.)
  */
 const memo = new Map<string, { mtimeMs: number; size: number; parsed: Parsed }>();
-
-/** Upper bound on memoised records — far above one board refresh's total run count, or every `GET /api/rows` would reparse everything. */
-export const MEMO_MAX = 1000;
 
 /** The memo's current entry count. Tests read it. */
 export const memoSize = (): number => memo.size;
 
 function memoised(path: string, mtimeMs: number, size: number, parse: () => Parsed): Parsed {
   const hit = memo.get(path);
-  memo.delete(path);
-  const parsed = hit && hit.mtimeMs === mtimeMs && hit.size === size ? hit.parsed : parse();
+  if (hit && hit.mtimeMs === mtimeMs && hit.size === size) return hit.parsed;
+  const parsed = parse();
   memo.set(path, { mtimeMs, size, parsed });
-  while (memo.size > MEMO_MAX) memo.delete(memo.keys().next().value as string);
   return parsed;
 }
 
@@ -64,8 +61,19 @@ function parse(file: string, path: string, runDay: string, skill: Skill): Parsed
   return { record: { file, runDay, run, ...(regraded ? { regraded } : {}) } };
 }
 
-/** Reads `<entry.path>/audits/` and nothing else. The record's own `repo` is never compared with `entry.path`. */
-export function readRow(entry: RegistryEntry, skill: Skill): RowData {
+/** Reads every entry's row, then drops every memo key this pass did not read, so the memo holds only live records. */
+export function readRows(entries: RegistryEntry[], skill: Skill): RowData[] {
+  const seen = new Set<string>();
+  const rows = entries.map((entry) => readRow(entry, skill, seen));
+  for (const key of memo.keys()) if (!seen.has(key)) memo.delete(key);
+  return rows;
+}
+
+/**
+ * Reads `<entry.path>/audits/` and nothing else. The record's own `repo` is never compared with `entry.path`. Never prunes the memo; `seen`, when given,
+ * collects every memo key this read touched, for `readRows`.
+ */
+export function readRow(entry: RegistryEntry, skill: Skill, seen?: Set<string>): RowData {
   const row: RowData = { entry, state: 'no-run-record', runs: [], unreadable: [], mdOnly: 0 };
   if (!isDir(entry.path)) return { ...row, state: 'folder-not-found' };
   const audits = join(entry.path, 'audits');
@@ -94,6 +102,7 @@ export function readRow(entry: RegistryEntry, skill: Skill): RowData {
       continue;
     }
     const path = join(audits, name);
+    seen?.add(path);
     const parsed = memoised(path, info.mtimeMs, info.size, () => parse(name, path, info.day, skill));
     if ('record' in parsed) row.runs.push(parsed.record);
     else row.unreadable.push({ file: name, cause: parsed.cause });

@@ -4,7 +4,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { App } from '../../client/src/App';
 import type { ReleasesResponse } from 'ui-kit';
 import { BANDS } from '../bands';
-import type { BoardSettings, Meta, RowSummary, RowsResponse } from '../../shared/types';
+import type { BoardSettings, Meta, RowSummary, RowsResponse, RunDetail } from '../../shared/types';
+import { modeOf } from '../../shared/derive';
+import { baseRun } from '../fixtures';
 
 const meta: Meta = { projectsRoot: '/p', registryCount: 3, dimensions: ['architecture'], bands: BANDS };
 const settings: BoardSettings = { staleDays: 14, overviewSort: 'worst', trendsRange: 'last5' };
@@ -298,6 +300,8 @@ describe('App shell row refresh', () => {
     return fetchMock;
   }
   const list = (...rows: RowSummary[]): RowsResponse => ({ registry: { readable: true }, rows });
+  // jsdom fires `hashchange` as a task: let the one `beforeEach`'s hash write may have queued fire before the shell is listening, so it is not a refresh.
+  const hashSettled = () => new Promise((r) => setTimeout(r, 0));
   const setVisibility = (state: DocumentVisibilityState) => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
 
   it('refetches the rows when the tab becomes visible again', async () => {
@@ -321,6 +325,35 @@ describe('App shell row refresh', () => {
     expect(await rail().findByText('beta')).toBeInTheDocument();
   });
 
+  it('loads the board settings on a refresh when the first load failed, not only on Retry', async () => {
+    const fetchMock = mockRows([list(row('a', 'alpha', 0))]);
+    const fallback = fetchMock.getMockImplementation()!;
+    let settingsCalls = 0;
+    // The first settings read finds the API down; every later one answers.
+    fetchMock.mockImplementation((url: string) => (url === '/api/settings' && settingsCalls++ === 0 ? Promise.reject(new TypeError('Failed to fetch')) : fallback(url)));
+    await hashSettled();
+    render(<App />);
+    expect(await screen.findByText('The board API is not reachable.')).toBeInTheDocument();
+    setVisibility('visible');
+    fireEvent(document, new Event('visibilitychange'));
+    expect(await rail().findByText('alpha')).toBeInTheDocument();
+    window.location.hash = '#/settings';
+    const board = within(await screen.findByRole('region', { name: 'Board' }));
+    await waitFor(() => expect(board.getByLabelText(/stale/i)).toHaveValue(String(settings.staleDays)));
+    expect(board.queryByText('Loading…')).not.toBeInTheDocument();
+  });
+
+  it('once the settings have loaded, a refresh reads the rows only', async () => {
+    const fetchMock = mockRows([list(row('a', 'alpha', 0)), list(row('a', 'alpha', 0), row('b', 'beta', 0))]);
+    await hashSettled();
+    render(<App />);
+    expect(await rail().findByText('alpha')).toBeInTheDocument();
+    setVisibility('visible');
+    fireEvent(document, new Event('visibilitychange'));
+    expect(await rail().findByText('beta')).toBeInTheDocument();
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/settings')).toHaveLength(1);
+  });
+
   it('a slow answer resolving after a newer one never overwrites it', async () => {
     let releaseSlow!: (r: RowsResponse) => void;
     const slow = new Promise<RowsResponse>((resolve) => (releaseSlow = resolve));
@@ -340,3 +373,95 @@ describe('App shell row refresh', () => {
   });
 });
 
+describe('App shell request cancellation and timeout', () => {
+  beforeEach(() => {
+    window.location.hash = '#/';
+    localStorage.clear();
+  });
+  afterEach(() => {
+    cleanup();
+    jest.useRealTimers();
+  });
+  const list = (...rows: RowSummary[]): RowsResponse => ({ registry: { readable: true }, rows });
+  /** A promise that never settles, and rejects with an AbortError once `signal` aborts — what the browser's fetch does. */
+  const stalled = (signal: AbortSignal) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
+
+  it('a second hashchange aborts the first refresh request', async () => {
+    let n = 0;
+    const fetchMock = jest.fn((url: string, init?: { signal?: AbortSignal }) => {
+      if (url === '/api/meta') return json(meta);
+      if (url === '/api/releases') return json(NO_RELEASES);
+      if (url === '/api/settings') return json(settings);
+      if (url === '/api/rows') return n++ === 1 ? stalled(init!.signal!) : json(list(row('a', 'alpha', 0)));
+      return json({ message: 'nope' }, 404);
+    });
+    (global as unknown as { fetch: unknown }).fetch = fetchMock;
+    await new Promise((r) => setTimeout(r, 0));
+    render(<App />);
+    expect(await rail().findByText('alpha')).toBeInTheDocument();
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    const rowsCalls = () => fetchMock.mock.calls.filter(([url]) => url === '/api/rows');
+    await waitFor(() => expect(rowsCalls()).toHaveLength(3));
+    expect(rowsCalls()[1][1]!.signal!.aborted).toBe(true);
+    expect(rowsCalls()[2][1]!.signal!.aborted).toBe(false);
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(screen.queryByText('The board API is not reachable.')).not.toBeInTheDocument();
+    expect(rail().getByText('alpha')).toBeInTheDocument();
+  });
+
+  it('a /api/rows request that stalls past 15 s shows the API-down state', async () => {
+    jest.useFakeTimers();
+    (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string, init?: { signal?: AbortSignal }) => {
+      if (url === '/api/meta') return json(meta);
+      if (url === '/api/releases') return json(NO_RELEASES);
+      if (url === '/api/settings') return json(settings);
+      if (url === '/api/rows') return stalled(init!.signal!);
+      return json({ message: 'nope' }, 404);
+    });
+    render(<App />);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(14_999);
+    });
+    expect(screen.queryByText('The board API is not reachable.')).not.toBeInTheDocument();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1);
+    });
+    expect(screen.getByText('The board API is not reachable.')).toBeInTheDocument();
+  });
+});
+
+describe('App shell error boundary', () => {
+  afterEach(() => {
+    cleanup();
+    jest.restoreAllMocks();
+    window.location.hash = '';
+  });
+
+  it('a Run page that throws while drawing shows an alert beside a live rail, and navigating away clears it', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const run = baseRun();
+    run.runId = 'r1';
+    run.census = { ...run.census!, loc: { source: 1 } as never };
+    const detail: RunDetail = { run, runDay: '2026-11-29', file: '2026-11-29-audit.json', prior: null, open: { C: 0, I: 0, M: 0 }, mode: modeOf(run, ['architecture']), regraded: null, hasReport: true };
+    const fetchMock = mockApi({ registry: { readable: true }, rows: [row('a', 'alpha', 0), row('b', 'beta', 0)] });
+    const rest = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string) => {
+      if (url === '/api/rows/a/runs/r1') return json(detail);
+      if (url === '/api/rows/a/runs') return json([]);
+      return rest(url);
+    });
+    window.location.hash = '#/r/a/run/r1';
+    render(<App />);
+    expect(await screen.findByText(/^This page could not be drawn: /)).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('This page could not be drawn:');
+    expect(rail().getByText('alpha')).toBeInTheDocument();
+    expect(rail().getByText('beta')).toBeInTheDocument();
+    window.location.hash = '#/';
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    await waitFor(() => expect(screen.queryByText(/This page could not be drawn/)).not.toBeInTheDocument());
+    expect(screen.getAllByText('beta').length).toBeGreaterThan(1);
+  });
+});

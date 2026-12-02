@@ -178,6 +178,8 @@ Reply with ONLY finding lines, one per line, each in exactly this format:
 
 `<severity> | <dimension> | <file>:<line> | <claim> | <evidence>`
 
+A `|` inside `<claim>` is written `\|`; the evidence, last on the line, may hold a plain `|`.
+
 At most 15 lines total, across new findings and still-open confirmations
 combined. No recap, no summary section, no preamble, no closing remarks, no
 restated context — the lines themselves are the entire reply. `<severity>`
@@ -270,6 +272,8 @@ this paragraph.*
 Reply with ONLY finding lines, one per line, each in exactly this format:
 
 `<severity> | <dimension> | <file>:<line> | <claim> | <evidence>`
+
+A `|` inside `<claim>` is written `\|`; the evidence, last on the line, may hold a plain `|`.
 
 At most 15 lines total, across new findings and still-open confirmations
 combined. No recap, no summary section, no preamble, no closing remarks, no
@@ -371,6 +375,8 @@ Reply with ONLY finding lines, one per line, each in exactly this format:
 
 `<severity> | <dimension> | <file>:<line> | <claim> | <evidence>`
 
+A `|` inside `<claim>` is written `\|`; the evidence, last on the line, may hold a plain `|`.
+
 At most 15 lines total, across new findings and still-open confirmations
 combined. No recap, no summary section, no preamble, no closing remarks, no
 restated context — the lines themselves are the entire reply. `<severity>`
@@ -463,6 +469,8 @@ this paragraph.*
 Reply with ONLY finding lines, one per line, each in exactly this format:
 
 `<severity> | <dimension> | <file>:<line> | <claim> | <evidence>`
+
+A `|` inside `<claim>` is written `\|`; the evidence, last on the line, may hold a plain `|`.
 
 At most 15 lines total, across new findings and still-open confirmations
 combined. No recap, no summary section, no preamble, no closing remarks, no
@@ -562,6 +570,8 @@ this paragraph.*
 Reply with ONLY finding lines, one per line, each in exactly this format:
 
 `<severity> | <dimension> | <file>:<line> | <claim> | <evidence>`
+
+A `|` inside `<claim>` is written `\|`; the evidence, last on the line, may hold a plain `|`.
 
 At most 15 lines total, across new findings and still-open confirmations
 combined. No recap, no summary section, no preamble, no closing remarks, no
@@ -663,6 +673,8 @@ Reply with ONLY finding lines, one per line, each in exactly this format:
 
 `<severity> | <dimension> | <file>:<line> | <claim> | <evidence>`
 
+A `|` inside `<claim>` is written `\|`; the evidence, last on the line, may hold a plain `|`.
+
 At most 15 lines total, across new findings and still-open confirmations
 combined. No recap, no summary section, no preamble, no closing remarks, no
 restated context — the lines themselves are the entire reply. `<severity>`
@@ -761,6 +773,8 @@ Reply with ONLY finding lines, one per line, each in exactly this format:
 
 `<severity> | <dimension> | <file>:<line> | <claim> | <evidence>`
 
+A `|` inside `<claim>` is written `\|`; the evidence, last on the line, may hold a plain `|`.
+
 At most 15 lines total, across new findings and still-open confirmations
 combined. No recap, no summary section, no preamble, no closing remarks, no
 restated context — the lines themselves are the entire reply. `<severity>`
@@ -855,6 +869,8 @@ this paragraph.*
 Reply with ONLY finding lines, one per line, each in exactly this format:
 
 `<severity> | <dimension> | <file>:<line> | <claim> | <evidence>`
+
+A `|` inside `<claim>` is written `\|`; the evidence, last on the line, may hold a plain `|`.
 
 At most 15 lines total, across new findings and still-open confirmations
 combined. No recap, no summary section, no preamble, no closing remarks, no

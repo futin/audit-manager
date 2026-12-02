@@ -18,21 +18,72 @@ export class ApiError extends Error {
   }
 }
 
-export function getJson<T>(path: string): Promise<T> {
-  return sendJson<T>('GET', path);
+/** How long one request may take, headers and body together, before it is abandoned as `ApiDownError`. */
+export const REQUEST_TIMEOUT_MS = 15_000;
+
+/** `signal` cancels the request: it then rejects with an `AbortError` `DOMException` (see `isAbort`), never `ApiDownError`. */
+export type RequestOpts = { signal?: AbortSignal };
+
+/** True for the rejection a caller-aborted request gives: a superseded request, never a failure to show. */
+export function isAbort(e: unknown): boolean {
+  return typeof e === 'object' && e !== null && (e as { name?: unknown }).name === 'AbortError';
 }
 
-export async function sendJson<T>(method: string, path: string, body?: unknown): Promise<T> {
-  let res: Response;
+const abortError = () => new DOMException('The request was aborted.', 'AbortError');
+
+export function getJson<T>(path: string, opts: RequestOpts = {}): Promise<T> {
+  return sendJson<T>('GET', path, undefined, opts);
+}
+
+/**
+ * One request under its own `AbortController`, aborted after `REQUEST_TIMEOUT_MS` or when the caller's signal aborts — forwarded through an `abort`
+ * listener rather than `AbortSignal.any`, which jsdom lacks. Both the fetch and the body read race that abort, so a server that accepts the connection and
+ * then stalls, before or during the body, still settles. The timer and the listener are cleared however the request ends.
+ */
+export async function sendJson<T>(method: string, path: string, body?: unknown, opts: RequestOpts = {}): Promise<T> {
+  const caller = opts.signal;
+  if (caller?.aborted) throw abortError();
+  const ctl = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    ctl.abort();
+  }, REQUEST_TIMEOUT_MS);
+  const forward = () => ctl.abort();
+  caller?.addEventListener('abort', forward);
+  const aborted = new Promise<never>((_, reject) => ctl.signal.addEventListener('abort', () => reject(new Error('aborted'))));
+  aborted.catch(() => undefined);
+  const raced = <V>(p: Promise<V>) => Promise.race([p, aborted]);
+  // An abort is the caller's (AbortError) or the timeout's (ApiDownError); any other failure to get a response is the API being unreachable.
+  const failure = () => (timedOut ? new ApiDownError(`The board API did not answer in ${REQUEST_TIMEOUT_MS / 1000} s.`) : ctl.signal.aborted ? abortError() : new ApiDownError());
   try {
-    res = await fetch(path, {
-      method,
-      ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-    });
-  } catch {
-    throw new ApiDownError();
+    let res: Response;
+    try {
+      res = await raced(
+        fetch(path, {
+          method,
+          signal: ctl.signal,
+          ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+        })
+      );
+    } catch {
+      throw failure();
+    }
+    let text: string;
+    try {
+      text = await raced(res.text());
+    } catch {
+      if (ctl.signal.aborted) throw failure();
+      text = '';
+    }
+    return parseReply<T>(res, text);
+  } finally {
+    clearTimeout(timer);
+    caller?.removeEventListener('abort', forward);
   }
-  const text = await res.text().catch(() => '');
+}
+
+function parseReply<T>(res: Response, text: string): T {
   let parsed: unknown;
   let isJson = true;
   try {

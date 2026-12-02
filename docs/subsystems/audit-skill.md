@@ -45,7 +45,7 @@ written once per run, after the report; registration comes last.
 
 ### Census
 
-`census.mjs` walks the repo once — `git ls-files` in a work tree, a recursive walk otherwise, both through the same skip predicate (`.git`, `node_modules`,
+`census.mjs` walks the repo once — `git ls-files` in a work tree (less any file deleted but not yet staged), a recursive walk otherwise, both through the same skip predicate (`.git`, `node_modules`,
 build output, lockfiles, binary extensions) — and hands the shared file list to eight independent sections. Each section runs in its own `try/catch`: a
 section that throws is left out and its message lands under `errors.<section>`, while the rest still print. On top of the sections it emits `loc` (the
 source and docs line totals that are the grading denominators) and `scope` (per dimension, the file list its deep template would have an auditor read,
@@ -59,8 +59,11 @@ section falls back to today's list; without a plan file nothing changes. `scope.
 
 The `deadCode` section runs knip and jscpd only when they are already installed. It looks them up through `AUDIT_KNIP_BIN` / `AUDIT_JSCPD_BIN` (an empty
 string means "not installed"), then `PATH`, and never in the audited repo's own `node_modules` — a checkout could commit an executable there, and a test
-plants one to prove it is never run. jscpd writes its report into a temp directory that is removed afterwards. Each tool's outcome is its own `status`
-(`ran`, `not-installed`, `timed-out`, `failed`), so one tool breaking never hides the other.
+plants one to prove it is never run. knip additionally runs only on a trusted checkout (`census.mjs --trusted`, `runCensus(repo, { trusted: true })`):
+it imports the repo's own knip config and every config its plugins detect, so on anything else it would execute that checkout's code, and without the
+flag it reports `untrusted` whatever `AUDIT_KNIP_BIN` names. jscpd reads data only and needs no trust. It writes its report into a temp directory that is
+removed afterwards. Each tool's outcome is its own `status` (`ran`, `not-installed`, `untrusted`, `timed-out`, `failed`), so one tool breaking never hides
+the other.
 
 ### Scope: four buckets per dimension
 
@@ -71,7 +74,7 @@ dispatched). "Changed since" is a `git diff` against the entry's run commit plus
 run stored; a dirty or unknown baseline sends any file with edges to *changed*. Buckets 1–3 are packed into at most six path-sorted shards of about
 500 KB; a grep dimension sizes its shards by its hits only and carries its other files in shard 1.
 
-A dimension runs full instead of delta when the user typed `full`, when the ledger is missing or unusable, on the quick tier (no buckets, no shards), or
+A dimension runs full instead of delta when the user typed `full`, when the ledger is missing or unusable, on the quick tier (no buckets, no shards; `inScope` lists the dimension's census scope instead, the universe its coverage numbers count over), or
 when the census section its scope comes from failed (`census unavailable for <dim>`: no shards, directory dispatch, no ledger entries). The validity rule
 and the ledger's shape are in [coverage-json.md](coverage-json.md).
 
@@ -167,8 +170,19 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
 
 - **Built-ins only.** Every script imports only `node:` modules and sibling skill modules, never the app's dependencies (CLAUDE.md). knip and jscpd are
   run as external binaries when present, never imported, installed or downloaded.
+- **git runs hardened.** Every git call in `skills/audit/*.mjs` goes through `gitSafe` in [`git.mjs`](../../skills/audit/git.mjs), which turns off
+  each way the audited checkout's config or `.git` directory can make those calls run its code: `core.fsmonitor`, hooks (`core.hooksPath=/dev/null`,
+  so neither `.git/hooks` nor a configured hooks directory runs; `status`, `diff` and `add` fire `post-index-change`), `log.showSignature` (and with
+  it `gpg.program`), every filter driver the repo's own (local or worktree) config defines, and lazy fetch of missing objects in a partial clone
+  (`GIT_NO_LAZY_FETCH=1`, git 2.44+; it would run `core.sshCommand` or a remote helper), where such a read now fails and counts as unknown. System
+  and global filter drivers (git-lfs) are left on. A submodule's own config (`.git/modules/<name>/config`) is out of gitSafe's reach, so no call lets
+  git into a submodule's work tree: scope's `status` and `diff` pass `--ignore-submodules=dirty` (a moved submodule pointer still counts;
+  uncommitted edits inside a submodule do not), and merge-ledger only `add`s paths it has just written as regular files. Every other program-naming
+  key (`core.pager`, `diff.<d>.textconv`, `diff.external`, `core.editor`, `credential.helper`, …) was checked against each argv the scripts run and
+  is not reached by them; a new git call, or new flags on an old one, needs the same check (the list is in `git.mjs`'s header). Tests plant each
+  closed path, and one fails on any direct `git` spawn. This covers the git calls only: knip has its own `--trusted` gate above.
 - **One entry guard.** Every CLI guards its main with `isMain(import.meta.url)`, which resolves `process.argv[1]` through `fs.realpathSync`; the library
-  modules (`cli`, `dimensions`, `lines`, `ledger`, `reads`, `legacy-parse`, `legacy-chain`) have no main. Tests assert the realpath comparison lives only
+  modules (`cli`, `dimensions`, `git`, `lines`, `ledger`, `reads`, `legacy-parse`, `legacy-chain`) have no main. Tests assert the realpath comparison lives only
   in `cli.mjs` and that every skill CLI still runs its main through a symlinked skill directory. Without it, a CLI reached through the symlink was a
   silent no-op that exited 0 (the comment in `cli.mjs` records the incident).
 - **Strict flags.** Skill CLIs that take flags parse them with `parseCli` (strict `node:util` `parseArgs`); an unknown flag or a flag missing its value is a

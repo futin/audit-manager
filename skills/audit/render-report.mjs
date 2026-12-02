@@ -49,7 +49,7 @@ function deadCodeLine(dc) {
   if (dc.error) return `- **dead-code tools:** measurement failed — ${dc.error}`;
   if (dc.applicable === false) return "- **dead-code tools:** n/a — no package.json";
   const tools = Object.entries(dc.tools ?? {});
-  const line = tools.map(([name, status]) => `${name} ${status}`).join(", ");
+  const line = tools.map(([name, status]) => (status === "untrusted" ? `${name} skipped: untrusted checkout` : `${name} ${status}`)).join(", ");
   const hint = tools.some(([, status]) => status === "not-installed") ? " · install knip / jscpd for measured dead code" : "";
   return `- **dead-code tools:** ${line}${hint}`;
 }

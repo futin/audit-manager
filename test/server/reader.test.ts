@@ -1,7 +1,7 @@
-import { mkdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { MEMO_MAX, RECORD_RE, memoSize, readRow } from '../../server/src/records/reader';
+import { RECORD_RE, memoSize, readRow, readRows } from '../../server/src/records/reader';
 import { loadSkill, type Skill } from '../../server/src/skill/skill';
 import { baseRun, makeHome, makeRepo, runAt } from '../fixtures';
 
@@ -176,11 +176,61 @@ describe('readRow', () => {
     expect(second).toBe(first);
   });
 
-  it('cap holds', () => {
-    const records = Array.from({ length: MEMO_MAX + 5 }, (_, i) => ({ file: `2026-11-30-audit-${i + 2}.json`, raw: '{nope' }));
-    const path = makeRepo(root, 'r', records);
+  it('a malformed census.loc is unreadable with the validator cause', () => {
+    const path = makeRepo(root, 'r', [{ file: '2026-11-30-audit.json', run: { ...baseRun(), census: { loc: { source: 1200 } } } }]);
     const row = read(path);
-    expect(row.unreadable).toHaveLength(MEMO_MAX + 5);
-    expect(memoSize()).toBe(MEMO_MAX);
+    expect(row.runs).toEqual([]);
+    expect(row.unreadable).toHaveLength(1);
+    expect(row.unreadable[0].cause.startsWith('census.loc.total')).toBe(true);
+  });
+
+  describe('readRows', () => {
+    const at = (id: string, path: string) => ({ ...entry(path), id });
+
+    it('past 1000 live records the second full read is all hits', () => {
+      const N = 1005;
+      const run = JSON.stringify(baseRun());
+      const path = makeRepo(
+        root,
+        'big',
+        Array.from({ length: N }, (_, i) => ({ file: `2026-11-30-audit-${i + 2}.json`, raw: run.replace(/"runId":"[^"]+"/, `"runId":"20261130T${String(i).padStart(6, '0')}-big"`) }))
+      );
+      const spy = jest.spyOn(skill, 'validateRun');
+      try {
+        const [first] = readRows([at('big', path)], skill);
+        const [second] = readRows([at('big', path)], skill);
+        expect(first.runs).toHaveLength(N);
+        second.runs.forEach((r, i) => expect(r).toBe(first.runs[i]));
+        expect(spy).toHaveBeenCalledTimes(N);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('a deleted file falls out on the next full read', () => {
+      const path = makeRepo(root, 'r', [
+        { file: '2026-11-29-audit.json', run: runAt('20261129T090000-aaaaaaa') },
+        { file: '2026-11-30-audit.json', run: runAt('20261130T090000-bbbbbbb') }
+      ]);
+      readRows([at('r', path)], skill);
+      const before = memoSize();
+      unlinkSync(join(path, 'audits', '2026-11-29-audit.json'));
+      readRows([at('r', path)], skill);
+      expect(memoSize()).toBe(before - 1);
+    });
+
+    it("an entry left out of the full read drops that repo's records; a lone readRow prunes nothing", () => {
+      const a = makeRepo(root, 'a', [{ file: '2026-11-30-audit.json', run: runAt('20261130T090000-aaaaaaa') }]);
+      const b = makeRepo(root, 'b', [
+        { file: '2026-11-29-audit.json', run: runAt('20261129T090000-bbbbbbb') },
+        { file: '2026-11-30-audit.json', run: runAt('20261130T090000-bbbbbbb') }
+      ]);
+      readRows([at('a', a), at('b', b)], skill);
+      expect(memoSize()).toBe(3);
+      readRow(at('a', a), skill);
+      expect(memoSize()).toBe(3);
+      readRows([at('a', a)], skill);
+      expect(memoSize()).toBe(1);
+    });
   });
 });

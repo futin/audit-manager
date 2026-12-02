@@ -103,12 +103,13 @@ file → skip silently; any section throwing → its message recorded under the 
 `errors` object as `errors.<section>` and the rest still print. The script must never exit non-zero
 for repo-shaped problems — only for "path does not exist".
 
-CLI: `node census.mjs [repoPath]` (default `.`; output is always JSON).
+CLI: `node census.mjs [repoPath] [--trusted]` (default `.`; output is always JSON; `--trusted` lets knip run, below).
 
 `deadCode` (added 2026-11-27; its spec, `2026-11-27-audit-dead-code-census-design.md`, lives in `~/claude-global/docs/superpowers/specs/`, not
 this repo): on a repo with a root `package.json`, runs
 knip (unused files, exports, dependencies) and jscpd (duplicate blocks) when they are already installed — the env seam (`AUDIT_KNIP_BIN` /
-`AUDIT_JSCPD_BIN`), then `PATH`; never the audited repo's own binaries, never npx or any download. Each tool's timeout, crash or unknown output lands in its own `tools.<tool>.status`,
+`AUDIT_JSCPD_BIN`), then `PATH`; never the audited repo's own binaries, never npx or any download. knip runs only with `--trusted` (it executes the repo's
+config files) and reports `untrusted` otherwise. Each tool's timeout, crash or unknown output lands in its own `tools.<tool>.status`,
 so one breaking never hides the other, and the auditors fall back to grep for any half that did not run.
 Content scans (LOC, greps, link extraction) skip files larger than 1 MB;
 skipped-for-size files are counted in inventory but excluded from content stats.

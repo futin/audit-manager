@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { TrendsView } from '../../client/src/views/Trends/TrendsView';
 import { BANDS } from '../bands';
 import type { AgingItem, Meta, RowSummary, TrendColumn, TrendsResponse } from '../../shared/types';
@@ -293,6 +293,35 @@ describe('TrendsView aging', () => {
     fireEvent.click(within(list).getByText('claim f2'));
     expect(window.location.hash).toBe('#/r/cad/run/r3/f/f2');
   });
+  it.each([
+    ['metaKey', { metaKey: true }],
+    ['ctrlKey', { ctrlKey: true }],
+    ['middle button', { button: 1 }]
+  ])('leaves the hash alone on a %s click, so the browser can open a new tab', async (_name, init) => {
+    mockApi(response());
+    renderTrends(okRow());
+    await loaded();
+    const list = screen.getByRole('region', { name: 'Open the longest' });
+    // Runs after React's root listener, so it sees the component's own decision; then it cancels the click so jsdom's deferred link navigation
+    // (setTimeout in _followAHyperlink) never fires and leaks a hash into the next case.
+    const prevented: boolean[] = [];
+    const record = (e: MouseEvent) => {
+      prevented.push(e.defaultPrevented);
+      e.preventDefault();
+    };
+    document.addEventListener('click', record);
+    try {
+      expect(window.location.hash).toBe('');
+      fireEvent.click(within(list).getByText('claim f2'), init);
+      expect(prevented).toEqual([false]);
+      expect(window.location.hash).toBe('');
+      fireEvent.click(within(list).getByText('claim f2'));
+      expect(prevented).toEqual([false, true]);
+      expect(window.location.hash).toBe('#/r/cad/run/r3/f/f2');
+    } finally {
+      document.removeEventListener('click', record);
+    }
+  });
   it('clamps the age of a future-dated finding at 0 days', async () => {
     mockApi(response({ aging: [aging('f9', '2026-12-05')] }));
     renderTrends(okRow());
@@ -349,5 +378,43 @@ describe('TrendsView load failures', () => {
     (global as unknown as { fetch: unknown }).fetch = jest.fn(() => Promise.reject(new TypeError('Failed to fetch')));
     renderTrends(okRow());
     expect(await screen.findByRole('alert')).toHaveTextContent('The board API is not reachable.');
+  });
+});
+
+describe('TrendsView row refresh', () => {
+  const urls = (f: jest.Mock) => f.mock.calls.map((c) => c[0] as string);
+  const trendsCalls = (f: jest.Mock) => urls(f).filter((u) => u.startsWith(`/api/rows/${ID}/trends?`)).length;
+  const runsCalls = (f: jest.Mock) => urls(f).filter((u) => u === `/api/rows/${ID}/runs`).length;
+  const view = (row: RowSummary) => <TrendsView rows={[row]} meta={meta} rowId={ID} defaultRange="last10" today={TODAY} />;
+
+  it('refetches trends and runs when a re-audit adds a run, keeping the old matrix until the answer arrives', async () => {
+    const f = mockApi(response());
+    const { rerender } = render(view(okRow()));
+    await loaded();
+    expect([trendsCalls(f), runsCalls(f)]).toEqual([1, 1]);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const newer = response({ total: 8, columns: [...response().columns, col('r4', '2026-11-30', 'deep', { C: 0, I: 0, M: 1 })] });
+    f.mockImplementation((url: string) =>
+      url.startsWith(`/api/rows/${ID}/trends?`) ? gate.then(() => json(newer)) : url === `/api/rows/${ID}/runs` ? json([]) : json({ message: 'nope' }, 404)
+    );
+    const reaudited = okRow();
+    reaudited.latest = { ...reaudited.latest!, runId: 'r4', runDay: '2026-11-30' };
+    reaudited.runCount = 8;
+    rerender(view(reaudited));
+    await waitFor(() => expect([trendsCalls(f), runsCalls(f)]).toEqual([2, 2]));
+    // Still the first answer on screen while the second is pending: no blank flash.
+    expect(within(screen.getByRole('region', { name: 'Grades across runs' })).getAllByRole('columnheader')).toHaveLength(4);
+    await act(async () => release());
+    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Grades across runs' })).getAllByRole('columnheader')).toHaveLength(5));
+  });
+
+  it('refetches nothing when the rows list refreshes with the same run set', async () => {
+    const f = mockApi(response());
+    const { rerender } = render(view(okRow()));
+    await loaded();
+    rerender(view({ ...okRow(), priorGrade: 'D' }));
+    await act(async () => new Promise((r) => setTimeout(r, 20)));
+    expect([trendsCalls(f), runsCalls(f)]).toEqual([1, 1]);
   });
 });

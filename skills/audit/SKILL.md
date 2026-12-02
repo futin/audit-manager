@@ -104,11 +104,15 @@ Say in one line what you reused and what still has to run.
 
 Run the bundled census (no dependencies of its own, reads only; it optionally invokes knip and jscpd when they are already installed — never
 downloads them). It looks them up through `AUDIT_KNIP_BIN` / `AUDIT_JSCPD_BIN` (a path, or `""` for not installed), then `PATH` — never in the
-audited repo's own `node_modules`. knip loads, and so executes, the audited repo's own config files (`knip.json`, `vite.config.*`, …): for a
-checkout you do not trust, run the census with `AUDIT_KNIP_BIN=""` (jscpd reads data only). It lives next to this skill; use the skill's own base
+audited repo's own `node_modules`. knip loads, and so executes, the audited repo's own config files (`knip.json`, `vite.config.*`, …), so the census
+runs it only with `--trusted`; without the flag knip reports `untrusted` and does not run (jscpd reads data only and always runs). Pass `--trusted`
+only when the checkout is the user's own working repo: the user started the audit from it, or it is already in `~/.audit-manager/registry.json`. For
+any other checkout, or when unsure, ask the user in one line whether to trust it. git needs no such care: every git call the scripts make turns off
+the repo's own `core.fsmonitor`, hooks, filter drivers, `log.showSignature` and partial-clone lazy fetch, always, and never looks inside a
+submodule's work tree, whose own config it cannot override. The census lives next to this skill; use the skill's own base
 directory:
 
-    node "$CLAUDE_SKILL_DIR/census.mjs" <repo-path> > "$STATE/census.json"
+    node "$CLAUDE_SKILL_DIR/census.mjs" <repo-path> [--trusted] > "$STATE/census.json"
 
 Give that Bash call an explicit `timeout` of 300000 ms: the `deadCode` section can take up to ~4 min on a large repo (120 s per tool), past the
 default Bash timeout.
@@ -130,7 +134,7 @@ Top level: `repo`, `generatedAt`, `git` (false = not a git work tree), the eight
 | `docs` | `docs[]` (`path`, `links`, `deadLinks[]`, `staleAgainst[]`; only with a docs-sync plan: `sync` (`kind?`, `state`, `verified?`, `sources[]`, `changed[]?` — `state` is the checker's: `current`, `stale`, `unstamped`, `baseline-missing`, `no-sources` or `untracked`) and `syncDeadLinks[]` (`line`, `target`, `reason`)); only with a docs-sync plan: `plan` (`path`, `layout`, `planned`, `outOfScope`, `violations[]`); only when the repo has a plan file the checker could not use: `planError` (one line) |
 | `security` | `envFiles[]`, `lockfile` (bool), `manifestAgeDays`, `grepHits` (keyed by the literals `eval(`, `child_process`, `exec(`, `dangerouslySetInnerHTML`, `pickle.loads`, `yaml.load(` → `{path, count}[]`) |
 | `meta` | `churnTop[]` (`path`, `commits`; files in the census's own file list only, so no deleted or moved-away path; empty when the top-level `git` is false), `entryPoints[]`, `priorAudits[]` (**string-sorted, NOT newest first** — see step 3b), `workspaces` (`type`, `packages[]`) |
-| `deadCode` | `applicable` (`reason` when false — no `package.json` at the root), `tools.knip` / `tools.jscpd` (`status`: `ran` \| `not-installed` \| `timed-out` \| `failed`, plus `source`, `version`, `secs`, `message`), `unusedFiles[]` (cap 50) + `unusedFileCount`, `unusedExports[]` (`path`, `name`, `line`; cap 50) + `unusedExportCount`, `unusedDeps[]` (`name`, `manifest`, `dev`), `unlistedDeps[]` (`name`, `path`; cap 20) + `unlistedDepCount`, `dupes[]` (`lines`, `a`, `b`; cap 30) + `dupeCount`, `dupePercent`. The list fields are present only for a tool whose status is `ran` (knip's lists for knip, the `dupe*` fields for jscpd) |
+| `deadCode` | `applicable` (`reason` when false — no `package.json` at the root), `tools.knip` / `tools.jscpd` (`status`: `ran` \| `not-installed` \| `untrusted` (knip only: no `--trusted`) \| `timed-out` \| `failed`, plus `source`, `version`, `secs`, `message`), `unusedFiles[]` (cap 50) + `unusedFileCount`, `unusedExports[]` (`path`, `name`, `line`; cap 50) + `unusedExportCount`, `unusedDeps[]` (`name`, `manifest`, `dev`), `unlistedDeps[]` (`name`, `path`; cap 20) + `unlistedDepCount`, `dupes[]` (`lines`, `a`, `b`; cap 30) + `dupeCount`, `dupePercent`. The list fields are present only for a tool whose status is `ran` (knip's lists for knip, the `dupe*` fields for jscpd) |
 
 With a docs-sync plan (`docs/.docs-sync.yml` at the git root), `docs.docs[]` and the docs dimension's scope are the plan's docs inside the audited
 directory (paths relative to it, as every census path is), `sync.sources` and `sync.changed` stay git-root-relative (they are git pathspecs), and
@@ -253,7 +257,7 @@ under 200 LOC: say so, give both numbers, stop. No fan-out and no report unless 
 `reason` for `full`, the four buckets — `changed` (no valid coverage), `dependents` (unchanged, but something it imports, tests or documents changed),
 `sample` (the rotating ~15% of the rest, unread and oldest first), `skipped` (covered and unchanged; never dispatched) — and `shards`, the file lists
 step 3 dispatches (buckets 1–3, packed ~500 KB per shard, at most 6). The `reason` of a full dimension is one of `requested`, `no coverage ledger`,
-`coverage ledger unreadable: <cause>`, `coverage ledger scope differs`, `quick tier` (the quick tier dispatches as it always has, `shards` null), or
+`coverage ledger unreadable: <cause>`, `coverage ledger scope differs`, `quick tier` (the quick tier dispatches as it always has, `shards` null, and the dimension carries `inScope`, its census scope's files, sorted), or
 `census unavailable for <dim>` (the census failed as a whole or the section that dimension's scope comes from errored: `shards` null, it dispatches by
 directory as today, and no ledger entry is written for it). `scope.mjs` writes `scope.json` once per run and exits at once when it already exists —
 never delete it to "refresh" a resumed run.
@@ -481,7 +485,8 @@ It writes `$STATE/priors-routed.json`: one `{id, route, dim, shard?, firstSeen?}
 | `carried-not-run` | none of its dimensions runs this time (not requested, or skipped in step 2) | nobody — carried ungraded, as `not re-checked — dimension not run` |
 
 A known-findings splice holds the routed findings' 5-field lines — `<severity> | <dimensions joined by +> | <file>:<line> | <claim> | <evidence>`,
-with `-` as the evidence when a prior has none — or the literal word `none`. Keep each finding's original severity: step 4 needs it to restore a `still-open` confirmation's grade.
+with `-` as the evidence when a prior has none — or the literal word `none`. In the claim, write each `|` in the stored claim as `\|`, unless it sits
+inside a backtick pair (step 4's parse rule already skips that one); the evidence goes in raw, since it is last on the line. Keep each finding's original severity: step 4 needs it to restore a `still-open` confirmation's grade.
 
 ### 3c. Checkpoint every reply
 
@@ -521,13 +526,15 @@ Auditors reply in one format, or with the single line `No findings.`:
 
     <severity> | <dimension> | <file>:<line> | <claim> | <evidence>
 
-**Split on the first four `|` only; the fifth field is the entire remainder, unsplit.** Claim
+**Split on the first four separators only; the fifth field is the entire remainder, unsplit.** Claim
 and evidence are prose and may legitimately contain a pipe — a naive split-on-every-pipe turns
-one finding into six fields and corrupts it. So: severity = before the 1st `|`; dimension =
-between 1st and 2nd; `file:line` = between 2nd and 3rd; claim = between 3rd and 4th; evidence =
-everything after the 4th `|`, verbatim. Trim each field.
+one finding into six fields and corrupts it. A `|` is a separator only when it is (a) not written `\|` and (b) not inside a matched pair of backticks
+(a code span on that line). So: severity = before the 1st separator; dimension = between 1st and 2nd; `file:line` = between 2nd and 3rd; claim = between
+3rd and 4th; evidence = everything after the 4th separator, verbatim. Then turn every `\|` in the claim and the evidence back into `|`, and trim each field.
+The contract (`references/dimensions.md`) asks auditors to write a claim's pipe as `\|`; rule (b) recovers one quoted in code without the escape, but a bare
+pipe outside backticks in the claim still mis-splits.
 
-A line with fewer than four `|`, a third field with no `:`, or a severity outside
+A line with fewer than four separators, a third field with no `:`, or a severity outside
 `Critical` / `Important` / `Minor` / `still-open` is malformed: reproduce it verbatim under
 *Refuted*, marked `unparsed`. Never guess its fields, never drop it silently.
 
@@ -781,7 +788,8 @@ rather than disappearing:
     header: tier (plus `serial` when this invocation used it) · mode — `delta — <D> files dispatched of <S> in scope; sample reached coverage
     dated <date>` (or `sample empty`), `full (requested)` or `full — <reason>` · dimensions run · dimensions skipped · census topline (files, LOC,
     top languages) · `dead-code tools: knip <status>, jscpd <status>` (`dead-code tools: n/a — no package.json` when
-    `deadCode.applicable` is false; `dead-code tools: measurement failed — <errors.deadCode>` when the section errored; append
+    `deadCode.applicable` is false; `dead-code tools: measurement failed — <errors.deadCode>` when the section errored; a tool whose status is
+    `untrusted` reads `<tool> skipped: untrusted checkout`; append
     `install knip / jscpd for measured dead code` when either status is `not-installed`) · prior report link or "first audit" · the
     "census unavailable — figures approximated" stamp when step 1 fell back
     ## Report card

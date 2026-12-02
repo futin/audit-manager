@@ -195,6 +195,47 @@ test("CLI: an unknown flag or a flag missing its value → exit 2 with usage, wr
   assert.ok(!fs.existsSync(fx.out));
 });
 
+test("validateRun rejects a malformed census or census.loc with a sentence naming the field", () => {
+  const cases = [
+    [{ loc: { source: 1200 } }, /^census\.loc\.total/],
+    [{ loc: { total: "12", source: null, docs: null } }, /^census\.loc\.total/],
+    [{ loc: { total: 10, source: -1, docs: null } }, /^census\.loc\.source/],
+    [{ loc: { total: 10, source: null, docs: Infinity } }, /^census\.loc\.docs/],
+    [{ loc: 7 }, /^census\.loc /],
+    [7, /^census /],
+    [[], /^census /],
+  ];
+  for (const [census, cause] of cases) {
+    const run = fixture();
+    run.census = census;
+    const errors = validateRun(run);
+    assert.equal(errors.length, 1, `${JSON.stringify(census)}: ${errors.join("; ")}`);
+    assert.match(errors[0], cause);
+  }
+});
+
+test("validateRun accepts census absent, null, loc null, loc with null source/docs and loc with numbers", () => {
+  for (const census of [undefined, null, { loc: null }, { loc: { total: 10, source: null, docs: null } }, { loc: { total: 10 } }, { loc: { total: 10, source: 8, docs: 2 } }]) {
+    const run = fixture();
+    if (census === undefined) delete run.census;
+    else run.census = census;
+    assert.deepEqual(validateRun(run), [], JSON.stringify(census));
+  }
+});
+
+test("buildRun: on the quick tier each dimension's buckets.inScope is its own scope's size", () => {
+  const quickDim = (inScope) => ({ mode: "full", reason: "quick tier", ledger: true, hits: [], changed: [], dependents: [], sample: [], skipped: [], shards: null,
+    sampleOldest: null, inScope });
+  const scope = {
+    runId: "20261130T090503-abc1234", commit: "abc1234def", date: "2026-11-30", dirty: false, scopePath: ".",
+    versions: { "a.md": "va", "x.ts": "vx", "y.ts": "vy" }, bytes: {}, lines: {}, tpl: {},
+    dims: { bugs: quickDim(["a.md", "x.ts", "y.ts"]), docs: quickDim(["a.md"]) },
+  };
+  const run = buildRun({ scope, stats: {}, routed: [], findings: [], grades: {}, census: null, manifest: { repo: "/r", tier: "quick" }, extras: {}, cost: null });
+  assert.equal(run.dimensions.bugs.buckets.inScope, 3);
+  assert.equal(run.dimensions.docs.buckets.inScope, 1);
+});
+
 // --- key: the census script's stable handle passes through, unvalidated ------------------------------------------------------------------------
 
 const keyedRun = (extra) => buildRun({

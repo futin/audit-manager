@@ -96,6 +96,27 @@ function behindFixture(): Record<string, string> {
 }
 
 /**
+ * staleFixture whose install record already matches: a copy of the published paths at HEAD's commit. `gitignore`, when given, is committed as the repo's root
+ * .gitignore first, so the copy carries only what git tracks — as the marketplace's sparse checkout does.
+ */
+function inSyncFixture(gitignore?: string): Record<string, string> {
+  const env = staleFixture();
+  const repo = env.AM_PLUGIN_REPO;
+  if (gitignore !== undefined) {
+    writeFileSync(join(repo, '.gitignore'), gitignore);
+    git(repo, 'add', '.gitignore');
+    git(repo, 'commit', '--quiet', '-m', 'ignore');
+    git(repo, 'push', '--quiet', 'origin', 'main');
+  }
+  const record = JSON.parse(readFileSync(env.AM_INSTALLED_PLUGINS, 'utf8'));
+  const entry = record.plugins[PLUGIN_ID][0];
+  for (const path of ['.claude-plugin', 'skills', 'docs']) cpSync(join(repo, path), join(entry.installPath, path), { recursive: true });
+  entry.gitCommitSha = git(repo, 'rev-parse', 'HEAD');
+  writeFileSync(env.AM_INSTALLED_PLUGINS, JSON.stringify(record));
+  return env;
+}
+
+/**
  * Every `${CLAUDE_PLUGIN_ROOT}/…` reference under `dir` whose target is outside `published`, as `file: target`. The marketplace sparse-checkout carries
  * only the published paths, so such a reference resolves on this checkout and breaks once the plugin is installed somewhere else.
  */
@@ -213,6 +234,46 @@ describe('bin/plugin-sync.js', () => {
     expect(calls(stub.log)).toEqual([]);
   });
 
+  // The installed copy is a sparse checkout of tracked files, so a gitignored file in the repo is never published and must not make the two payloads differ —
+  // or every run reinstalls and then fails the post-install check.
+  it('reports in sync when a gitignored file sits under a published path in the repo only', () => {
+    const env = inSyncFixture('.DS_Store\n');
+    writeFileSync(join(env.AM_PLUGIN_REPO, 'skills', '.DS_Store'), 'finder junk');
+    const stub = stubClaude();
+
+    const { status, stdout } = run([], { ...env, PATH: stub.PATH });
+
+    expect(status).toBe(0);
+    expect(stdout).toContain('in sync — installed v0.2.0');
+    expect(calls(stub.log)).toEqual([]);
+  });
+
+  it('reports in sync when a gitignored directory sits under a published path in the repo only', () => {
+    const env = inSyncFixture('docs/superpowers/reviews/\n');
+    mkdirSync(join(env.AM_PLUGIN_REPO, 'docs', 'superpowers', 'reviews'), { recursive: true });
+    writeFileSync(join(env.AM_PLUGIN_REPO, 'docs', 'superpowers', 'reviews', 'r.md'), '# a reviewer report\n');
+    const stub = stubClaude();
+
+    const { status, stdout } = run([], { ...env, PATH: stub.PATH });
+
+    expect(status).toBe(0);
+    expect(stdout).toContain('in sync — installed v0.2.0');
+    expect(calls(stub.log)).toEqual([]);
+  });
+
+  it('still refuses an untracked file that is not ignored, before any claude call', () => {
+    const env = inSyncFixture('.DS_Store\n');
+    writeFileSync(join(env.AM_PLUGIN_REPO, 'skills', 'new.md'), 'a new skill file\n');
+    const stub = stubClaude();
+
+    const { status, stderr } = run([], { ...env, PATH: stub.PATH });
+
+    expect(status).toBe(1);
+    expect(stderr).toContain('uncommitted changes under');
+    expect(stderr).toContain('skills/new.md');
+    expect(calls(stub.log)).toEqual([]);
+  });
+
   it('refuses with the install command when the plugin is not installed', () => {
     const env = staleFixture();
     rmSync(env.AM_INSTALLED_PLUGINS);
@@ -251,6 +312,81 @@ describe('bin/plugin-sync.js', () => {
 
     expect(status).toBe(1);
     expect(stderr).toContain('the plugin is no longer installed after the reinstall');
+  });
+
+  // The uninstall has already run when the install fails, so the machine is left with no plugin: the message must say so and hand over the fix, and the
+  // install's own error must still propagate (a swallowed one would fall through to the post-install check and blame the payload instead).
+  it('says the plugin is NOT installed and rethrows when the install fails after the uninstall', () => {
+    const env = staleFixture();
+    const cacheDir = join(env.AM_INSTALLED_PLUGINS, '..', 'cache');
+    const stub = stubClaude('exit 1');
+
+    const { status, stdout, stderr } = run([], { ...env, PATH: stub.PATH });
+
+    expect(calls(stub.log)).toEqual([
+      'plugin marketplace update audit-manager-marketplace',
+      `plugin uninstall ${PLUGIN_ID}`,
+      `plugin install ${PLUGIN_ID} -y`
+    ]);
+    expect(status).toBe(1);
+    expect(stderr).toContain(`install failed after the uninstall — ${PLUGIN_ID} is NOT installed right now.`);
+    expect(stderr).toContain(`  claude plugin install ${PLUGIN_ID}`);
+    expect(stderr).toContain(`Command failed: claude plugin install ${PLUGIN_ID} -y`);
+    expect(stderr).not.toContain('the installed payload still differs');
+    expect(stdout).not.toContain('pruned');
+    expect(readdirSync(cacheDir)).toEqual(['0.2.0']);
+  });
+
+  // The one path that ends in success: the stub's install lands the repo's published payload as a new version folder and records it, so the post-install
+  // checks pass, main prunes the older sibling (0.2.0, the stale copy) and keeps the new one, and the user is told to restart.
+  it('prunes the older version folder and prints the restart hint after a reinstall that lands the repo payload', () => {
+    const env = staleFixture();
+    const repo = env.AM_PLUGIN_REPO;
+    const cacheDir = join(env.AM_INSTALLED_PLUGINS, '..', 'cache');
+    writeFileSync(join(cacheDir, '0.2.0', 'old.txt'), 'the stale copy\n');
+    const newPath = join(cacheDir, '0.3.0');
+    const record = JSON.parse(readFileSync(env.AM_INSTALLED_PLUGINS, 'utf8'));
+    record.plugins[PLUGIN_ID][0] = { ...record.plugins[PLUGIN_ID][0], installPath: newPath, version: '0.3.0', gitCommitSha: git(repo, 'rev-parse', 'HEAD') };
+    const after = join(env.AM_INSTALLED_PLUGINS, '..', 'after.json');
+    writeFileSync(after, JSON.stringify(record));
+    const stub = stubClaude(
+      `mkdir -p '${newPath}' && cp -R '${repo}/.claude-plugin' '${repo}/skills' '${repo}/docs' '${newPath}/' && cp '${after}' '${env.AM_INSTALLED_PLUGINS}'`
+    );
+
+    const { status, stdout, stderr } = run([], { ...env, PATH: stub.PATH });
+
+    expect(stderr).toBe('');
+    expect(status).toBe(0);
+    expect(stdout).toContain(`installed v0.3.0 @ ${git(repo, 'rev-parse', '--short=7', 'HEAD')} → ${newPath}`);
+    expect(stdout).toMatch(/pruned 1 stale copy\/copies: 0\.2\.0 \(/);
+    expect(stdout.trim().split('\n').pop()).toBe('restart Claude Code for the new skills to load');
+    expect(readdirSync(cacheDir)).toEqual(['0.3.0']);
+    expect(existsSync(join(newPath, 'skills', 'file.txt'))).toBe(true);
+  });
+});
+
+/** hashTree is the digest both sides of the in-sync check use; imported through the same bridge as pruneOldVersions below. */
+describe('hashTree', () => {
+  type HashTree = (root: string, include?: Set<string>) => string;
+  let hashTree: HashTree;
+
+  beforeAll(async () => {
+    const importEsm = require(join(__dirname, '..', '..', 'server', 'src', 'skill', 'import-esm.cjs')) as (url: string) => Promise<{ hashTree: HashTree }>;
+    ({ hashTree } = await importEsm(pathToFileURL(CLI).href));
+  });
+
+  function tree(files: Record<string, string>): string {
+    const dir = mkdtempSync(join(tmpdir(), 'am-plugin-hash-'));
+    for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), body);
+    return dir;
+  }
+
+  it('hashes only the included paths when given a set', () => {
+    const both = tree({ 'a.txt': 'a', 'b.txt': 'b' });
+    const onlyA = tree({ 'a.txt': 'a' });
+
+    expect(hashTree(both, new Set(['a.txt']))).toBe(hashTree(onlyA));
+    expect(hashTree(both)).not.toBe(hashTree(onlyA));
   });
 });
 

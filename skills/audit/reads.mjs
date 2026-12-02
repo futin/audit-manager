@@ -9,9 +9,10 @@
 //
 // Library: import { readSpans, coveredFraction, transcriptUsage, READ_THRESHOLD, WHOLE_READ_CAP } from "./reads.mjs"
 
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+
+import { gitSafe } from "./git.mjs";
 
 /** Share of a file's lines a dimension's auditor must have read for its coverage to be `read` rather than `listed` (spec D3). */
 export const READ_THRESHOLD = 0.5;
@@ -49,8 +50,8 @@ function defaultAliases(repoRoot) {
   }
   if (real) {
     try {
-      const prefix = execFileSync("git", ["-C", real, "rev-parse", "--show-prefix"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-      const list = execFileSync("git", ["-C", real, "worktree", "list", "--porcelain"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+      const prefix = gitSafe(real, ["rev-parse", "--show-prefix"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+      const list = gitSafe(real, ["worktree", "list", "--porcelain"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
       for (const line of list.split("\n")) {
         if (!line.startsWith("worktree ")) continue;
         const top = line.slice("worktree ".length);
@@ -384,7 +385,7 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files }) {
   const repoFiles = () => {
     if (fileList === null) {
       try {
-        const z = execFileSync("git", ["-C", repoRoot, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+        const z = gitSafe(repoRoot, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
           encoding: "utf8",
           stdio: ["ignore", "pipe", "ignore"],
           maxBuffer: 64 * 1024 * 1024,

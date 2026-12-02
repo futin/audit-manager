@@ -85,6 +85,7 @@ describe('DatePicker', () => {
     fireEvent.keyDown(nov(10), { key: 'ArrowDown' });
     expect(nov(17)).toHaveFocus();
     fireEvent.keyDown(nov(17), { key: 'ArrowUp' });
+    expect(nov(10)).toHaveFocus();
     fireEvent.keyDown(nov(10), { key: 'ArrowLeft' });
     expect(nov(9)).toHaveFocus();
   });

@@ -151,6 +151,18 @@ describe('rows API', () => {
       expect(first.prior).toBeNull();
     });
 
+    it('run detail hasReport: true with the sibling md, false without it, false for a symlinked md', async () => {
+      const url = `/api/rows/${id}/runs/${baseRun().runId}`;
+      expect((await get(url).expect(200)).body.hasReport).toBe(true);
+      expect((await get(`/api/rows/${id}/runs/${r1}`).expect(200)).body.hasReport).toBe(false);
+      const outside = join(root, 'outside.md');
+      writeFileSync(outside, 'OUTSIDE');
+      rmSync(join(p, 'audits', '2026-11-29-audit.md'));
+      expect((await get(url).expect(200)).body.hasReport).toBe(false);
+      symlinkSync(outside, join(p, 'audits', '2026-11-29-audit.md'));
+      expect((await get(url).expect(200)).body.hasReport).toBe(false);
+    });
+
     it('report route serves the sibling md', async () => {
       const res = await get(`/api/rows/${id}/runs/${baseRun().runId}/report`).expect(200);
       expect(res.headers['content-type']).toBe('text/plain; charset=utf-8');

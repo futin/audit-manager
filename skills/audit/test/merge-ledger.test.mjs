@@ -58,8 +58,11 @@ function writeAudits(dir, files) {
   for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, "audits", name), text);
 }
 
-/** A repo whose branches `ours` and `theirs` both added audits/coverage.json and audits/2026-11-30-audit.{md,json}; `ours` is checked out mid-merge. */
-function conflictedRepo({ theirsSchema = 1 } = {}) {
+/**
+ * A repo whose branches `ours` and `theirs` both added audits/coverage.json and audits/2026-11-30-audit.{md,json}; `ours` is checked out mid-merge.
+ * `theirsLedgerText` replaces theirs' coverage.json text verbatim.
+ */
+function conflictedRepo({ theirsSchema = 1, theirsLedgerText } = {}) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-merge-")));
   git(dir, "init", "-q", "-b", "ours");
   fs.writeFileSync(path.join(dir, "x.ts"), "x\n");
@@ -76,7 +79,8 @@ function conflictedRepo({ theirsSchema = 1 } = {}) {
   git(dir, "commit", "-q", "-m", "ours audit");
   git(dir, "checkout", "-q", "theirs");
   writeAudits(dir, {
-    "coverage.json": serializeLedger({ ...L({ "x.ts": { security: e({ v: xv, run: "RT" }) } }, { RT: row("2026-11-30") }), schema: theirsSchema }),
+    "coverage.json":
+      theirsLedgerText ?? serializeLedger({ ...L({ "x.ts": { security: e({ v: xv, run: "RT" }) } }, { RT: row("2026-11-30") }), schema: theirsSchema }),
     "2026-11-30-audit.md": "# theirs\n",
     "2026-11-30-audit.json": JSON.stringify({ reportPath: "audits/2026-11-30-audit.md", who: "theirs" }),
   });
@@ -110,6 +114,18 @@ test("CLI: a schema mismatch exits 1 naming the version", () => {
   const r = spawnSync(process.execPath, [MERGE_CLI, dir], { encoding: "utf8" });
   assert.equal(r.status, 1);
   assert.match(r.stderr, /unknown schema version 2/);
+});
+
+test("CLI: a side of coverage.json that is not valid JSON exits 1 asking for a hand resolution, and leaves the conflict as it was", () => {
+  const dir = conflictedRepo({ theirsLedgerText: "{not json\n" });
+  const ledgerPath = path.join(dir, "audits", "coverage.json");
+  const before = fs.readFileSync(ledgerPath, "utf8");
+  assert.match(before, /^<<<<<<< /m, "fixture must leave conflict markers in coverage.json");
+  const r = spawnSync(process.execPath, [MERGE_CLI, dir], { encoding: "utf8" });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /audits\/coverage\.json: a side is not valid JSON — resolve it by hand/);
+  assert.equal(fs.readFileSync(ledgerPath, "utf8"), before);
+  assert.match(git(dir, "diff", "--name-only", "--diff-filter=U"), /^audits\/coverage\.json$/m);
 });
 
 /**

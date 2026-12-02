@@ -1,9 +1,10 @@
 // The coverage ledger: which file × dimension was last audited at which content version, template and tier. The contract — its shape and the validity
 // rule — is docs/subsystems/coverage-json.md.
-import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+
+import { gitSafe } from "./git.mjs";
 
 export const SCHEMA = 1;
 const TIER_RANK = { quick: 0, deep: 1 };
@@ -20,8 +21,8 @@ export function contentVersions(repoRoot, rels, { git }) {
   const out = new Map();
   if (present.length === 0) return out;
   if (git) {
-    const shas = execFileSync("git", ["hash-object", "--stdin-paths"], {
-      cwd: repoRoot, input: present.map((rel) => path.join(repoRoot, rel)).join("\n") + "\n", encoding: "utf8", maxBuffer: 256 * 1024 * 1024,
+    const shas = gitSafe(repoRoot, ["hash-object", "--stdin-paths"], {
+      input: present.map((rel) => path.join(repoRoot, rel)).join("\n") + "\n", encoding: "utf8", maxBuffer: 256 * 1024 * 1024,
     }).trim().split("\n");
     present.forEach((rel, i) => out.set(rel, shas[i]));
     return out;

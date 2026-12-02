@@ -4,11 +4,12 @@ import { DEFAULT_BOARD_SETTINGS } from '../../shared/settings';
 import type { Meta, RowsResponse } from '../../shared/types';
 import { ApiDown } from './components/ApiDown';
 import { Banner } from './components/Banner';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { ReleasesDrawer } from './components/ReleasesDrawer';
 import { SideRail } from './components/SideRail';
 import { DisplaySettingsProvider } from './hooks/useDisplaySettings';
 import { useBoardSettings } from './hooks/useBoardSettings';
-import { ApiDownError, getJson } from './lib/api';
+import { ApiDownError, getJson, isAbort } from './lib/api';
 import { useRoute } from './lib/route';
 import { sortRows, type OverviewSort } from './lib/rows';
 import { OverviewView } from './views/Overview/OverviewView';
@@ -33,18 +34,24 @@ function Shell() {
   // The version chip and What's new drawer: ui-kit reads /api/releases, keeps the unseen dot and the drawer's open state.
   const whatsNew = useWhatsNew({ storageKey: RELEASES_LAST_SEEN_KEY });
 
-  // Every fetch takes a ticket; only the newest one may write, so a slow answer never overwrites a newer one.
+  // Every fetch aborts the one before it and takes a ticket; only the newest may write, so a slow answer never overwrites a newer one, and a superseded
+  // request stops instead of running on. The abort is the first guard, the ticket the second (an answer can land between the abort and its check).
   const ticket = useRef(0);
+  const inFlight = useRef<AbortController | null>(null);
   const fetchRows = useCallback(async (withSettings: boolean) => {
     const mine = ++ticket.current;
+    inFlight.current?.abort();
+    const ctl = new AbortController();
+    inFlight.current = ctl;
+    const { signal } = ctl;
     try {
-      const [meta, rows] = await Promise.all([getJson<Meta>('/api/meta'), getJson<RowsResponse>('/api/rows'), withSettings ? board.load() : undefined]);
+      const [meta, rows] = await Promise.all([getJson<Meta>('/api/meta', { signal }), getJson<RowsResponse>('/api/rows', { signal }), withSettings ? board.load() : undefined]);
       if (mine !== ticket.current) return;
       setData({ meta, rows });
       setDown(false);
       setFailure(null);
     } catch (e) {
-      if (mine !== ticket.current) return;
+      if (isAbort(e) || mine !== ticket.current) return;
       if (e instanceof ApiDownError) setDown(true);
       else setFailure(e instanceof Error ? e.message : 'Could not load the board.');
     }
@@ -53,15 +60,20 @@ function Shell() {
   // Initial load, Retry and a Settings Remove all come through here.
   const load = useCallback(() => fetchRows(true), [fetchRows]);
 
+  // Mirrors whether the board settings have loaded, for the background refresh below. A ref, not a dep, so a settings change never re-registers the listeners.
+  const haveSettings = useRef(false);
+  haveSettings.current = board.settings !== null;
+
   useEffect(() => {
     void load();
   }, [load]);
 
   // The API re-reads the registry and every audits/ folder per request, so the board refetches the list (keeping what it shows meanwhile) whenever the
   // route changes or the tab comes back: a repo re-audited or registered in another window shows up without a reload, and a vanished latest run stops
-  // resolving to the same stale runId.
+  // resolving to the same stale runId. Until the settings have loaded (a first load that failed and recovered here rather than through Retry), each
+  // refresh asks for them too; once they have, it stays rows-only, so it never races a pending Settings save with a GET.
   useEffect(() => {
-    const refresh = () => void fetchRows(false);
+    const refresh = () => void fetchRows(!haveSettings.current);
     const onVisible = () => {
       if (document.visibilityState === 'visible') refresh();
     };
@@ -74,6 +86,8 @@ function Shell() {
   }, [fetchRows]);
 
   const rows = data?.rows.rows ?? [];
+  // The error boundary's reset key: any navigation clears a page that failed to draw.
+  const routeKey = JSON.stringify(route);
   return (
     <div className="shell">
       <SideRail
@@ -87,27 +101,29 @@ function Shell() {
       <main className="main">
         <div className="wrap wide">
           {data && !data.rows.registry.readable && <Banner cause={data.rows.registry.cause ?? 'unknown cause'} />}
-          {down ? (
-            <ApiDown onRetry={() => void load()} />
-          ) : failure ? (
-            <p className="api-error" role="alert">
-              {failure}
-            </p>
-          ) : data && route.view === 'overview' ? (
-            <OverviewView rows={data.rows.rows} meta={data.meta} staleDays={board.settings?.staleDays ?? DEFAULT_BOARD_SETTINGS.staleDays} sort={sort} onSort={setPickedSort} />
-          ) : data && route.view === 'run' ? (
-            <RunView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} runId={route.runId} findingId={route.findingId} />
-          ) : data && route.view === 'trends' ? (
-            <TrendsView
-              rows={data.rows.rows}
-              meta={data.meta}
-              rowId={route.rowId}
-              range={route.range}
-              defaultRange={board.settings?.trendsRange ?? DEFAULT_BOARD_SETTINGS.trendsRange}
-            />
-          ) : data && route.view === 'settings' ? (
-            <SettingsView board={board} meta={data.meta} onRegistryChanged={load} />
-          ) : null}
+          <ErrorBoundary resetKey={routeKey}>
+            {down ? (
+              <ApiDown onRetry={() => void load()} />
+            ) : failure ? (
+              <p className="api-error" role="alert">
+                {failure}
+              </p>
+            ) : data && route.view === 'overview' ? (
+              <OverviewView rows={data.rows.rows} meta={data.meta} staleDays={board.settings?.staleDays ?? DEFAULT_BOARD_SETTINGS.staleDays} sort={sort} onSort={setPickedSort} />
+            ) : data && route.view === 'run' ? (
+              <RunView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} runId={route.runId} findingId={route.findingId} />
+            ) : data && route.view === 'trends' ? (
+              <TrendsView
+                rows={data.rows.rows}
+                meta={data.meta}
+                rowId={route.rowId}
+                range={route.range}
+                defaultRange={board.settings?.trendsRange ?? DEFAULT_BOARD_SETTINGS.trendsRange}
+              />
+            ) : data && route.view === 'settings' ? (
+              <SettingsView board={board} meta={data.meta} onRegistryChanged={load} />
+            ) : null}
+          </ErrorBoundary>
         </div>
       </main>
     </div>

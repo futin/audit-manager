@@ -113,7 +113,27 @@ test("census unavailable and quick tier shapes", () => {
   for (const dim of DIMENSIONS) {
     assert.deepEqual(pick(quick.dims[dim]), { mode: "full", reason: "quick tier", ledger: true, shards: null }, dim);
     assert.deepEqual(quick.dims[dim].changed, [], dim);
+    assert.deepEqual(quick.dims[dim].inScope, [...census.scope[dim].files].sort(), dim);
   }
+  assert.notDeepEqual(quick.dims.docs.inScope, quick.dims.bugs.inScope);
+  const deep = scopeOf(dir, { missing: true }, { census });
+  for (const dim of DIMENSIONS) assert.ok(!("inScope" in deep.dims[dim]), dim);
+  assert.ok(!("inScope" in sec.dims.security));
+});
+
+test("an unstaged deletion is in no dimension's buckets or shards and not in versions", () => {
+  const { dir, head } = makeRepo(BASE);
+  const run = makeRunId(NOW, head);
+  const entries = cover(dir, Object.keys(BASE), DIMENSIONS, { run });
+  fs.rmSync(path.join(dir, "src", "d.ts"));
+  const s = scopeOf(dir, ledgerOf({ [run]: { date: "2026-11-01", commit: head, dirty: false } }, entries));
+  for (const dim of DIMENSIONS) {
+    const d = s.dims[dim];
+    for (const key of ["changed", "dependents", "sample", "skipped"]) assert.ok(!d[key].includes("src/d.ts"), `${dim}.${key}`);
+    assert.ok(!(d.shards ?? []).flat().includes("src/d.ts"), `${dim}.shards`);
+  }
+  assert.ok(!("src/d.ts" in s.versions));
+  assert.ok(s.dims.bugs.skipped.includes("src/a.ts") || s.dims.bugs.sample.includes("src/a.ts") || s.dims.bugs.dependents.includes("src/a.ts"));
 });
 
 test("changed: new file, edited file, template changed, quick entry on a deep run", () => {
@@ -367,6 +387,15 @@ test("CLI: an unknown flag → exit 2 with usage, writes nothing", () => {
   const r = spawnSync(process.execPath, [SCOPE_CLI, dir, "--state", state, "--tier", "deep", "--bogus", "x"], { encoding: "utf8" });
   assert.equal(r.status, 2);
   assert.match(r.stderr, /^usage: scope\.mjs/);
+  assert.ok(!fs.existsSync(path.join(state, "scope.json")));
+});
+
+test("CLI: --dims naming an unknown dimension → exit 2 naming it, writes nothing", () => {
+  const { dir } = makeTmpRepo();
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), "audit-state-"));
+  const r = spawnSync(process.execPath, [SCOPE_CLI, dir, "--state", state, "--tier", "deep", "--dims", "bugs,test"], { encoding: "utf8" });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /^unknown dimension\(s\): test\n/);
   assert.ok(!fs.existsSync(path.join(state, "scope.json")));
 });
 
