@@ -70,6 +70,9 @@ export function RunView({ rows, meta, rowId, runId, findingId, today = todayLoca
   const row = rows.find((r) => r.id === rowId);
   const wanted = runId ?? row?.latest?.runId;
   const key = `${rowId}|${wanted}`;
+  // Changes when the row's run set does: a new run moves the latest id, a removed older run the count. A refetch trigger only, never part of `key`, so the
+  // old run and picker stay on screen until the new answer arrives.
+  const runSet = `${row?.latest?.runId}|${row?.runCount}`;
   const [state, setState] = useState<State>(null);
 
   useEffect(() => {
@@ -83,9 +86,9 @@ export function RunView({ rows, meta, rowId, runId, findingId, today = todayLoca
     return () => {
       live = false;
     };
-    // `row` is read for its state only; a refreshed rows list must not refetch the run.
+    // `row` is read for its state and its run set only; a refreshed rows list refetches when the run set changes, not on every new row object.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, row?.state]);
+  }, [key, row?.state, runSet]);
 
   if (!row) return <p className="rv-state">No such repo.</p>;
   if (row.state !== 'ok') {
@@ -134,7 +137,7 @@ export function RunView({ rows, meta, rowId, runId, findingId, today = todayLoca
       {header(line, <RunPicker detail={detail} runs={runs} rowId={rowId} today={today} />, run.runId)}
       <Facts detail={detail} rowId={rowId} today={today} />
       <ReportCards run={run} meta={meta} />
-      <Findings key={`${run.runId}|${findingId}`} run={run} rowId={rowId} findingId={findingId} today={today} />
+      <Findings key={run.runId} run={run} rowId={rowId} findingId={findingId} today={today} />
       {run.notCovered && run.notCovered.length > 0 && (
         <details className="pane rv-nc">
           <summary>Not covered ({run.notCovered.length})</summary>

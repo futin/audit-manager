@@ -76,6 +76,9 @@ export function TrendsView({ rows, meta, rowId, range, defaultRange, today = tod
   const effective: RangeValue = range ?? { preset: defaultRange };
   const query = rangeQuery(effective, today);
   const key = `${rowId}|${query}`;
+  // Changes when the row's run set does: a new run moves the latest id, a removed older run the count. A refetch trigger only, never part of `key`, so the
+  // old matrix stays on screen until the new answer arrives.
+  const runSet = `${row?.latest?.runId}|${row?.runCount}`;
   const [state, setState] = useState<State>(null);
 
   useEffect(() => {
@@ -89,9 +92,9 @@ export function TrendsView({ rows, meta, rowId, range, defaultRange, today = tod
     return () => {
       live = false;
     };
-    // `row` is read for its state only; a refreshed rows list must not refetch.
+    // `row` is read for its state and its run set only; a refreshed rows list refetches when the run set changes, not on every new row object.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, row?.state]);
+  }, [key, row?.state, runSet]);
 
   if (!row) return <p className="tr-state">No such repo.</p>;
   if (row.state !== 'ok') {

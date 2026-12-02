@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import * as React from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { tabRows } from '../../client/src/lib/findings';
 import { useRoute } from '../../client/src/lib/route';
 import { RunView } from '../../client/src/views/Run/RunView';
@@ -429,7 +430,7 @@ describe('RunView findings in the URL', () => {
   });
 
   it('keeps the clicked tab when the view reads its route from the hash', async () => {
-    // Wired like App: a hashchange would re-key Findings and remount it on the route's tab.
+    // Wired like App: the tab's own hash write comes back as the route's finding id, and must not move the view back to that finding's tab.
     function Routed() {
       const route = useRoute();
       return route.view === 'run' ? <RunView rows={[okRow(run.runId)]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} today={TODAY} /> : null;
@@ -444,6 +445,50 @@ describe('RunView findings in the URL', () => {
     await new Promise((r) => setTimeout(r, 20));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Resolved 0' })).toHaveAttribute('aria-pressed', 'true'));
     expect(screen.getByText('None.')).toBeInTheDocument();
+  });
+});
+
+describe('RunView findings across shell re-renders', () => {
+  const ids = (run: Run, tab: 'new' | 'open' | 'resolved' | 'refuted') => tabRows(run, tab).map((r) => (r.kind === 'finding' ? r.finding.id : null));
+  // Wired like App: the route comes from the hash through useRoute, and `tick` stands in for the shell re-rendering on a background row refresh.
+  let rerenderShell: () => void = () => undefined;
+  function Routed({ run }: { run: Run }) {
+    const route = useRoute();
+    const [, setTick] = React.useState(0);
+    rerenderShell = () => setTick((n) => n + 1);
+    return route.view === 'run' ? <RunView rows={[okRow(run.runId)]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} today={TODAY} /> : null;
+  }
+
+  it('keeps the Refuted tab and the unparsed row through a re-render without a hashchange', async () => {
+    const run = baseRun();
+    window.location.hash = `#/r/${ID}/run/${run.runId}/f/${ids(run, 'new')[0]}`;
+    mockApi({ detail: detailOf(run) });
+    render(<Routed run={run} />);
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: /^Refuted/ }));
+    const unparsed = screen.getByRole('button', { name: /no line number in this auditor line/ });
+    fireEvent.click(unparsed);
+    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}`);
+    act(() => rerenderShell());
+    expect(screen.getByRole('button', { name: /^Refuted/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: /no line number in this auditor line/ })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('a hashchange to another finding selects it and its tab', async () => {
+    const run = baseRun();
+    window.location.hash = `#/r/${ID}/run/${run.runId}/f/${ids(run, 'new')[0]}`;
+    mockApi({ detail: detailOf(run) });
+    render(<Routed run={run} />);
+    await loaded();
+    expect(screen.getByRole('button', { name: /^New/ })).toHaveAttribute('aria-pressed', 'true');
+    const target = ids(run, 'resolved')[0]!;
+    act(() => {
+      window.location.hash = `#/r/${ID}/run/${run.runId}/f/${target}`;
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Resolved/ })).toHaveAttribute('aria-pressed', 'true'));
+    const f = run.findings.find((x) => x.id === target)!;
+    expect(screen.getByRole('complementary', { name: 'Finding detail' })).toHaveTextContent(f.claim!.slice(0, 30));
   });
 });
 
@@ -519,6 +564,33 @@ describe('RunView run picker', () => {
     expect(screen.getByRole('button', { name: /Previous run/ })).toHaveTextContent('30 Nov');
     fireEvent.click(screen.getByRole('button', { name: /First run/ }));
     expect(window.location.hash).toBe('#/r/cad/run/a');
+  });
+});
+
+describe('RunView row refresh', () => {
+  it('at an explicit run id, refetches the run list when a re-audit adds a run, and the picker offers it', async () => {
+    const run = baseRun();
+    const f = mockApi({ detail: detailOf(run), runs: runsList(['a', '2026-11-27'], [run.runId, '2026-11-29']) });
+    const view = (row: RowSummary) => <RunView rows={[row]} meta={meta} rowId={ID} runId={run.runId} today={TODAY} />;
+    const { rerender } = render(view(okRow(run.runId)));
+    await loaded();
+    mockApi({ detail: detailOf(run), runs: runsList(['a', '2026-11-27'], [run.runId, '2026-11-29'], ['fresh', '2026-11-30']) });
+    rerender(view({ ...okRow('fresh'), runCount: 4 }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /2026 · / })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /2026 · / }));
+    await waitFor(() => expect(document.querySelector('button[data-day="2026-11-30"]')).not.toHaveAttribute('aria-disabled'));
+    expect(f).toHaveBeenCalledTimes(2);
+  });
+
+  it('refetches nothing when the rows list refreshes with the same run set', async () => {
+    const run = baseRun();
+    const f = mockApi({ detail: detailOf(run) });
+    const view = (row: RowSummary) => <RunView rows={[row]} meta={meta} rowId={ID} runId={run.runId} today={TODAY} />;
+    const { rerender } = render(view(okRow(run.runId)));
+    await loaded();
+    rerender(view({ ...okRow(run.runId), priorGrade: 'D' }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(f).toHaveBeenCalledTimes(2);
   });
 });
 

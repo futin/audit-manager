@@ -103,9 +103,12 @@ failed read is the empty shape, never an error status, and the client then shows
 [`App.tsx`](../../client/src/App.tsx) is the shell: a side rail of rows, and one view chosen by the hash route ([`route.ts`](../../client/src/lib/route.ts)):
 Overview, a repo's Run page (optionally a given run and finding), its Trends page (optionally a range), and Settings. Any hash it cannot parse is the
 Overview. The shell loads `/api/meta`, `/api/rows` and the board settings together, and refetches meta and rows on every route change and whenever the tab
-becomes visible again, so a repo re-audited or registered elsewhere shows up without a reload. Every fetch takes a ticket and only the newest may write, so
-a slow answer never overwrites a newer one. The Run and Trends views fetch their own run detail or trends, keyed by row and run or range, and ignore a
-refreshed row list.
+becomes visible again, so a repo re-audited or registered elsewhere shows up without a reload. Until the board settings have loaded (a first load that
+failed and recovered through a refresh rather than Retry), each refresh asks for them too. Every fetch takes a ticket and only the newest may write, so
+a slow answer never overwrites a newer one. The Run and Trends views fetch their own run detail or trends, keyed by row and run or range; a refreshed row
+list refetches them only when the row's run set changes (its latest run id or run count), keeping the old answer on screen until the new one arrives.
+The Run page's findings pane writes each pick into the hash with `replaceState` and is keyed on the run alone, so a re-render that reads that write back
+keeps the picked tab and row, while navigation to another finding selects it.
 
 [`api.ts`](../../client/src/lib/api.ts) separates two failures. A network error, or an empty or non-JSON 5xx (what Vite's proxy answers when the API
 container is down), is `ApiDownError`, and the shell replaces the page with a Retry panel. Anything else is `ApiError` with the API's message and, on a 404,

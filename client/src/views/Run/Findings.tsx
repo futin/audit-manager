@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Run } from '../../../../shared/types';
 import { routeHref } from '../../lib/route';
 import { initialTab, statusTag, tabCounts, tabOf, tabRows, TABS, type Row, type Tab } from '../../lib/findings';
@@ -19,12 +19,27 @@ function start(run: Run, findingId: string | undefined): { tab: Tab; key: string
 
 /**
  * The selection lives in state; each pick is also written into the hash with `replaceState` so a reload or a shared link opens it. `replaceState` adds no
- * history entry and fires no `hashchange`, so the view is not re-keyed and remounted on the route's tab. Nothing is written until the user picks.
+ * history entry and fires no `hashchange`, but `useRoute` re-reads the hash on any render, so the next shell render hands that write back as the
+ * `findingId` prop. The view is keyed on the run only, and `written` tells our own write echoed back (selection stays) from real navigation to another
+ * finding (an aging-list link, a pasted URL), which re-selects it and its tab. Nothing is written until the user picks.
  */
 export function Findings({ run, rowId, findingId, today }: { run: Run; rowId: string; findingId?: string; today: string }) {
   const initial = start(run, findingId);
   const [tab, setTab] = useState<Tab>(initial?.tab ?? 'new');
   const [selected, setSelected] = useState<string | null>(initial?.key ?? null);
+  const written = useRef(findingId);
+
+  useEffect(() => {
+    if (findingId === written.current) return;
+    written.current = findingId;
+    const next = start(run, findingId);
+    if (next) {
+      setTab(next.tab);
+      setSelected(next.key);
+    }
+    // `run` is fixed for this instance: the parent keys Findings on its run id.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [findingId]);
 
   if (initial === null) {
     return (
@@ -41,6 +56,7 @@ export function Findings({ run, rowId, findingId, today }: { run: Run; rowId: st
   const select = (key: string | null, row: Row | undefined) => {
     setSelected(key);
     const id = row?.kind === 'finding' ? row.finding.id : undefined;
+    written.current = id;
     window.history.replaceState(null, '', routeHref({ view: 'run', rowId, runId: run.runId, findingId: id }));
   };
   const pick = (t: Tab) => {
