@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom';
 import * as React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { REQUEST_TIMEOUT_MS } from '../../client/src/lib/api';
 import { tabRows } from '../../client/src/lib/findings';
 import { useRoute } from '../../client/src/lib/route';
 import { RunView } from '../../client/src/views/Run/RunView';
@@ -44,8 +45,10 @@ const json = (body: unknown, status = 200) =>
   Promise.resolve({ ok: status < 400, status, headers: { get: () => 'application/json' }, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 
 /** `detail` answers any `/runs/<id>` request; `byRun` overrides per run id. */
-function mockApi(o: { detail?: RunDetail; runs?: RunListItem[]; runStatus?: number; runMessage?: string; runCode?: string }) {
+function mockApi(o: { detail?: RunDetail; runs?: RunListItem[]; runStatus?: number; runMessage?: string; runCode?: string; down?: boolean; stall?: boolean }) {
   const fetchMock = jest.fn((url: string) => {
+    if (o.down) return Promise.reject(new TypeError('Failed to fetch'));
+    if (o.stall) return new Promise<never>(() => undefined);
     if (url === `/api/rows/${ID}/runs`) return json(o.runs ?? runsList(['r1', '2026-11-30']));
     if (url.startsWith(`/api/rows/${ID}/runs/`)) return o.runStatus ? json({ message: o.runMessage ?? 'No such run.', ...(o.runCode ? { code: o.runCode } : {}) }, o.runStatus) : json(o.detail);
     return json({ message: 'nope' }, 404);
@@ -353,6 +356,29 @@ describe('RunView findings', () => {
     expect(screen.getByRole('complementary', { name: 'Finding detail' })).toHaveTextContent('Not verified — skeptics check Critical and Important only.');
   });
 
+  it('an Important with an empty verification shows a dash, not the Minor fallback', async () => {
+    const run = baseRun();
+    run.findings = [{ ...run.findings[0], severity: 'Important', status: 'new', verification: '' }];
+    mockApi({ detail: detailOf(run) });
+    renderRun(okRow(run.runId));
+    await loaded();
+    const detail = screen.getByRole('complementary', { name: 'Finding detail' });
+    const section = within(detail).getByRole('heading', { name: 'Verification', level: 4 }).parentElement as HTMLElement;
+    expect(section.querySelector('p')).toHaveTextContent(/^—$/);
+    expect(detail).not.toHaveTextContent('Not verified');
+  });
+
+  it('lists the cited files, with the @ version only where one is recorded', async () => {
+    const run = baseRun();
+    run.findings = [{ ...run.findings[0], status: 'new', cited: [{ path: 'a.ts', v: 'abc' }, { path: 'b.ts' }] }];
+    mockApi({ detail: detailOf(run) });
+    renderRun(okRow(run.runId));
+    await loaded();
+    const detail = screen.getByRole('complementary', { name: 'Finding detail' });
+    expect(within(detail).getByRole('heading', { name: 'Cited files', level: 4 })).toBeInTheDocument();
+    expect([...detail.querySelectorAll('.rv-cited li')].map((li) => li.textContent)).toEqual(['a.ts @ abc', 'b.ts']);
+  });
+
   it('selects the finding named in the route, with its tab', async () => {
     const run = baseRun();
     const resolved = run.findings.find((f) => f.status === 'resolved')!;
@@ -635,6 +661,26 @@ describe('RunView states', () => {
     mockApi({});
     renderRun(bareRow('folder-not-found'));
     expect(await screen.findByText('folder not found — /x/gone')).toBeInTheDocument();
+  });
+
+  it('says the board API is not reachable when the run fetch fails', async () => {
+    mockApi({ down: true });
+    renderRun(okRow('r1'), { runId: 'r1' });
+    expect(await screen.findByText('The board API is not reachable.')).toBeInTheDocument();
+  });
+
+  // A timeout is the one ApiDownError whose own message differs ('did not answer in 15 s'), so only this case pins RunView's not-reachable wording.
+  it('says the board API is not reachable, not the timeout message, when the run fetch times out', async () => {
+    jest.useFakeTimers();
+    try {
+      mockApi({ stall: true });
+      renderRun(okRow('r1'), { runId: 'r1' });
+      await act(() => jest.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS));
+      expect(screen.getByText('The board API is not reachable.')).toBeInTheDocument();
+      expect(screen.queryByText(/did not answer/)).not.toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('says No such repo. for an unknown row id', async () => {

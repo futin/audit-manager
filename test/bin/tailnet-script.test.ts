@@ -87,8 +87,8 @@ describe('bin/tailnet.js', () => {
     expect(stdout).toContain('--http=5199 http://127.0.0.1:5199');
   });
 
-  it('refuses a port that is not a port', () => {
-    const { status, stderr } = run(['up', '--dry-run'], { AM_WEB_PORT: '70000' });
+  it.each(['70000', '0'])('refuses a port that is not a port (%s)', (port) => {
+    const { status, stderr } = run(['up', '--dry-run'], { AM_WEB_PORT: port });
 
     expect(status).not.toBe(0);
     expect(stderr).toMatch(/port/i);
