@@ -323,7 +323,8 @@ Only when the census carries `tests.plan`; without it the section reads as today
    tests run is reached only through a child process: stop on that item and report it as needing an `exclude` entry (the guard forbids editing the plan).
 4. **A test that fails because the product is wrong:** do not fix the product. Keep the case as a `todo`/`skip` that names the issue, and file it via
    `/backlog-capture` (bug, with the failing case as repro). A test that fails because the test is wrong is fixed.
-5. **Guard.** Before each commit, the diff may touch only test-side files (§4.2's `inputs` predicate) and `.tests-sync/snapshot.json`. Anything else — `plan.json` included — aborts the pass.
+5. **Guard.** Before each commit, the diff may touch only test-side files (§4.2's `inputs` predicate) and `.tests-sync/snapshot.json`.
+   Anything else — `plan.json` included — aborts the pass.
 6. **Close.** `measure --stamp`; the report lists before → after per file and the bugs filed. PR body from `.github/pull_request_template.md`.
 
 **Dry run — `/tests-sync plan [n | paths]`.** The same baseline and worklist as steps 1–2, then, per item and without writing anything to the repo: the
