@@ -1,0 +1,180 @@
+# Bootstrapping a repo that has no provenance tooling
+
+Reached from step 1 of SKILL.md — when the repo has no checker of its own and either
+nothing is tracked yet or the layout has never been put under contract. The outcome is a
+committed `docs/.docs-sync.yml` (the plan file), a tree that matches it, and docs
+each carrying a `docs-sync` stamp as its last block.
+
+The checker itself is not installed into the repo. It lives with the skill, at
+`$CLAUDE_SKILL_DIR/tools/provenance.mjs`, and is invoked with `--repo`.
+
+## The standard layout (one law for every repo)
+
+Directory structure and doc kinds are global — defined once as `LAYOUT` in
+`tools/provenance.mjs` (`standard-1`), never re-derived per repo:
+
+| kind | where | what it is |
+| --- | --- | --- |
+| `overview` | exactly `docs/overview.md`, exactly one | the repo entry point: what the system is, the doc map, the top-level seams |
+| `subsystem` | direct child of `docs/subsystems/` | one per stable seam — what it owns, its mechanism, interfaces, invariants |
+| `workflow` | direct child of `docs/workflows/` | setup, tests, deploy, pipelines — anything you *run* |
+| `index` | `CLAUDE.md`, `.claude/CLAUDE.md`, or `AGENTS.md` | normative one-liners + a pointer to the overview; explanations live elsewhere |
+| `readme` | exactly `README.md` | the human front door; quick start + pointer to the overview |
+
+What varies per repo — which docs exist, what is out of scope — is frozen in the plan
+file. That split is the point: the schema is global law, the plan is the repo's signed
+instance of it, and a re-run obeys the plan instead of re-deciding anything.
+
+## 0. If the plan file already exists
+
+The layout was already decided. **Follow it strictly**: do not re-derive scope, do not
+propose alternatives, do not rewrite the plan because a different structure seems nicer
+today. Whatever the checker reports as drift is the work-list; close the drift *toward
+the plan*, with the user's confirmation, and nothing else. Editing the plan itself is a
+new sign-off: propose the change, get the yes, commit the plan edit on its own, then
+close the drift it creates.
+
+### The one auto-add case
+
+Sign-off exists because scope is a judgment call — the checker sees a path and a stamp
+block, and cannot tell "this belongs in `docs:`" from "this belongs in `out-of-scope:`"
+from "this should not be tracked at all." But there is one shape where the judgment has
+already been made and the plan is simply behind: a doc that **already satisfies
+`standard-1` in every respect the checker can verify**, and was left out of the plan by
+oversight.
+
+A maintenance pass may append that doc to `docs:` itself, without a round trip, when
+**all four** hold:
+
+1. The violation is exactly `tracked-not-in-plan` — never `out-of-scope-tracked`
+   (the plan already made a contrary decision), never `unaccounted` (no stamp block,
+   so nobody has claimed it as a reference doc), never `kind-disagree`,
+   `planned-missing`, `planned-untracked`, or `layout-drift`.
+2. The doc declares a `kind:` and draws **no** `kindViolations` — no `kindless`,
+   `unknown-kind`, `kind-mismatch` or `duplicate-*`. Its path and its declared kind
+   already agree with `standard-1`, so the entry writes itself.
+3. It carries a `verified:` stamp. An unstamped doc is a draft nobody has read against
+   the code; adopting it into the contract is a scope decision, not a correction.
+4. Nothing else about it is in doubt — no dead links, no `no-sources`.
+
+Write `path` and `kind` only. A `note:` is a human's gloss; omit it, or copy the doc's
+H1 verbatim — never compose one.
+
+Commit the plan edit **alone**, as bootstrap always does, and say plainly in the summary
+that it was auto-added and on which four grounds. That keeps the edit reviewable and
+revertable in one commit.
+
+Anything that fails even one condition is a real scope question. Report it and stop —
+the round trip is the point there.
+
+## 1. Inventory and mapping
+
+List every candidate:
+
+```bash
+git ls-files '*.md'
+```
+
+Classify **every** result into exactly one row of a mapping table:
+
+- **keep** — already a reference doc; gets a target path (derived from its kind) and a kind
+- **merge-group** — N files describing the same subject; one target path, the sources named
+- **delete** — remnants of a rival tree whose content is superseded
+- **out-of-scope** — records of a moment (plans, specs, ADRs, changelogs, session
+  artifacts, study guides, vendored trees), each with a one-line reason. A record that
+  goes stale is doing its job; "bringing it current" would falsify it.
+
+Present the table. Every markdown file in the repo appears in it exactly once — the
+checker will hold the repo to that (`unaccounted` is an error in plan mode). Two
+exemptions the checker never asks about, so they stay out of the table: a `DESIGN.md`, in
+any directory and any case, which is a visual-language spec that design work owns; and
+anything under a `.claude/` directory at any depth, which instructs the agent working on
+the codebase rather than documenting it. Do not guess
+a doc into scope to be thorough: a doc nobody maintains reports stale forever and teaches
+the user to skim the report.
+
+## 2. What has no documentation at all
+
+Scope decides what to *track*; this step asks what is missing, framed by the vocabulary:
+which seams have no `subsystem` doc, which recurring procedures have no `workflow` doc,
+whether an `overview` exists at all. Propose the gaps, each with a one-line description
+of what the doc would cover.
+
+**Write only what the user picks.** Documenting a whole codebase unasked produces prose
+that reads authoritative, was never checked against anything, and would carry a stamp
+claiming otherwise.
+
+## 3. Sign-off
+
+Nothing is written before the user approves the whole table — mapping, kinds, merges,
+deletions, out-of-scope reasons, and the gap list. The approved table becomes the plan
+file verbatim. Sources for each doc are proposed here too (directories are usually the
+right granularity), because a doc pointed at the wrong paths reports `current` forever
+while its real subject drifts.
+
+## 4. Write the plan and commit it alone, first
+
+```yaml
+# docs/.docs-sync.yml — layout contract. Written by /docs-sync bootstrap after
+# user sign-off; every later run reads and obeys it. Edit only via bootstrap.
+docs-sync-plan: 1
+layout: standard-1
+docs:
+  - path: docs/overview.md
+    kind: overview
+  - path: docs/subsystems/parser.md
+    kind: subsystem
+    note: bank statement parsing end to end
+out-of-scope:
+  - path: docs/plans/
+    reason: records of a moment
+```
+
+### `overlap-ok`: when shared sources are the right answer
+
+The overlap warning reads shared sources as a duplicate-home smell, and usually it is
+right. It cannot see the one case where it isn't: **two docs describing the same code at
+different registers** — a reference of what exists beside a rationale for why it is that
+way. Both legitimately watch the whole subsystem, and neither is the wrong home.
+
+Reach for this only after ruling out the merge, and never to quiet a report. The test is
+whether narrowing either doc's `sources` would cost a **true** signal — if the doc would
+stop being flagged for a change it genuinely describes, the sharing is honest and the
+exemption is the correct fix. If narrowing loses nothing, narrow instead.
+
+```yaml
+overlap-ok:
+  - pair: docs/subsystems/api-reference.md ~ docs/subsystems/datastore.md
+    reason: same files, different register — what exists vs why this engine
+```
+
+Both docs must be planned above, the reason is required, and the order does not matter.
+Like every other line in this file it is a sign-off: propose it, get the yes, commit the
+plan edit on its own.
+
+Commit it before any move or merge: `docs: adopt docs-sync layout plan (standard-1)`.
+From this commit on the checker exits non-zero — that red state **is** the migration
+to-do list, and an interrupted migration resumes deterministically: the next run's step 0
+reads the plan and the drift report says what remains.
+
+## 5. Execute
+
+- Existing docs that move, merge, or die: follow `references/migration.md` — it carries
+  the stamp-preservation law and the commit sequence.
+- Missing docs the user picked in step 2: follow `references/authoring.md`, one at a time.
+
+Then run the checker and expect green. The expected asymmetry to state in the summary:
+docs written or merged this pass are stamped only after the user's review; moved-only
+docs keep the stamps they had.
+
+## Guardrails
+
+- **Bootstrap never mints a stamp without a review.** For a pre-existing doc, proposing
+  scope and sources is not the same as someone having read it against the code — it comes
+  out `unstamped`. A moved-only doc keeps its old stamp (the stamp names code, not the
+  doc's path). A merged doc is new prose and comes out unstamped until reviewed. A doc
+  authored this pass is stamped at the commit the user reviewed it against.
+- **Never replace tooling the repo already has.** A repo with its own checker keeps it;
+  bootstrap then only adds what is missing around it, and says so.
+- **The plan is written by this pass, read by every other.** The maintenance pass and the
+  checker never modify it.

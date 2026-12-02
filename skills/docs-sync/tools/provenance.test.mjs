@@ -1,0 +1,942 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import {
+  parseStamp,
+  parseFrontmatterStamp,
+  findStamp,
+  renderStamp,
+  migrateStamp,
+  writeVerified,
+  trackedDocs,
+  statusOf,
+  checkLinks,
+  slugify,
+  parsePlan,
+  coversPath,
+  overlapWarnings,
+  kindViolations,
+  planDrift,
+  PLAN_PATH,
+} from './provenance.mjs'
+
+// The canonical shape: a comment block closing the doc, invisible when rendered.
+const TRACKED = `# Money
+
+Amounts are integer cents.
+
+<!-- docs-sync:
+  sources:
+    - server/src/utils/money.ts
+    - server/src/services/parser/
+  verified: 3f2a1bc
+-->
+`
+
+// The legacy shape, still read so repos stamped by an older skill keep working.
+const LEGACY = `---
+docs-sync:
+  sources:
+    - server/src/utils/money.ts
+    - server/src/services/parser/
+  verified: 3f2a1bc
+---
+
+# Money
+
+Amounts are integer cents.
+`
+
+const META = {
+  sources: ['server/src/utils/money.ts', 'server/src/services/parser/'],
+  verified: '3f2a1bc',
+}
+
+test('parseStamp returns null for an unstamped doc', () => {
+  assert.equal(parseStamp('# Just a heading\n'), null)
+})
+
+test('parseStamp returns null when frontmatter has no docs-sync key', () => {
+  assert.equal(parseStamp('---\ntitle: Money\n---\n\n# Money\n'), null)
+})
+
+test('parseStamp reads sources and verified off the comment stamp', () => {
+  assert.deepEqual(parseStamp(TRACKED), META)
+})
+
+test('parseStamp reads a legacy frontmatter stamp the same way', () => {
+  assert.deepEqual(parseStamp(LEGACY), META)
+  assert.deepEqual(parseFrontmatterStamp(LEGACY), META)
+})
+
+test('parseStamp reports an absent baseline as null, not missing', () => {
+  const text = '# A\n\n<!-- docs-sync:\n  sources:\n    - src/a.ts\n-->\n'
+  assert.deepEqual(parseStamp(text), { sources: ['src/a.ts'], verified: null })
+})
+
+test('parseStamp ignores a trailing comment on verified', () => {
+  const text = '# A\n\n<!-- docs-sync:\n  sources:\n    - src/a.ts\n  verified: abc1234 # set by --stamp\n-->\n'
+  assert.equal(parseStamp(text).verified, 'abc1234')
+})
+
+// The tail anchoring exists for exactly this: docs about docs-sync quote the
+// stamp, and a quoted example must never become the quoting doc's own stamp.
+test('parseStamp ignores a stamp block that does not close the doc', () => {
+  const text = 'Stamp a doc like this:\n\n<!-- docs-sync:\n  sources:\n    - src/example.ts\n-->\n\nThen commit it.\n'
+  assert.equal(parseStamp(text), null)
+})
+
+test('parseStamp reads the closing stamp, not an example above it', () => {
+  const text =
+    'Stamp a doc like this:\n\n<!-- docs-sync:\n  sources:\n    - src/example.ts\n-->\n\nThen commit it.\n' +
+    '\n<!-- docs-sync:\n  sources:\n    - src/real.ts\n-->\n'
+  assert.deepEqual(parseStamp(text).sources, ['src/real.ts'])
+})
+
+test('parseStamp ignores a doc that ends in an unrelated html comment', () => {
+  assert.equal(parseStamp('# A\n\n<!-- todo: rewrite this -->\n'), null)
+})
+
+test('parseStamp finds docs-sync alongside other frontmatter keys', () => {
+  const text = '---\ntitle: Money\ndocs-sync:\n  sources:\n    - src/a.ts\ntags: [finance]\n---\n\n# A\n'
+  assert.deepEqual(parseStamp(text), { sources: ['src/a.ts'], verified: null })
+})
+
+test('parseStamp stops at the next top-level key', () => {
+  const text = '---\ndocs-sync:\n  sources:\n    - src/a.ts\ntags:\n  - finance\n  - notes\n---\n\n# A\n'
+  assert.deepEqual(parseStamp(text).sources, ['src/a.ts'])
+})
+
+test('parseStamp prefers the comment stamp when a doc carries both', () => {
+  const text = '---\ndocs-sync:\n  sources:\n    - src/old.ts\n---\n\n# A\n\n<!-- docs-sync:\n  sources:\n    - src/new.ts\n-->\n'
+  assert.deepEqual(parseStamp(text).sources, ['src/new.ts'])
+})
+
+test('renderStamp emits sources, then kind, then verified', () => {
+  assert.equal(
+    renderStamp({ sources: ['src/a.ts'], kind: 'subsystem', verified: 'abc1234' }),
+    '<!-- docs-sync:\n  sources:\n    - src/a.ts\n  kind: subsystem\n  verified: abc1234\n-->\n',
+  )
+})
+
+test('findStamp locates the block by line, or reports none', () => {
+  const block = findStamp(TRACKED)
+  assert.equal(block.lines[block.open], '<!-- docs-sync:')
+  assert.equal(block.lines[block.close], '-->')
+  assert.equal(findStamp(LEGACY), null)
+})
+
+test('writeVerified replaces an existing baseline in place', () => {
+  const out = writeVerified(TRACKED, 'beefcafe')
+  assert.equal(parseStamp(out).verified, 'beefcafe')
+  assert.ok(!out.includes('3f2a1bc'))
+  assert.ok(out.startsWith('# Money\n'))
+})
+
+test('writeVerified inserts a baseline when there is none', () => {
+  const text = '# A\n\n<!-- docs-sync:\n  sources:\n    - src/a.ts\n-->\n'
+  const out = writeVerified(text, 'beefcafe')
+  assert.equal(parseStamp(out).verified, 'beefcafe')
+  assert.deepEqual(parseStamp(out).sources, ['src/a.ts'])
+})
+
+test('writeVerified is idempotent in shape — restamping does not move the block', () => {
+  const once = writeVerified(TRACKED, 'beefcafe')
+  assert.equal(writeVerified(once, 'beefcafe'), once)
+  assert.equal(writeVerified(once, 'cafe0001'), once.replace('beefcafe', 'cafe0001'))
+})
+
+test('writeVerified converts a legacy stamp into a comment at the bottom', () => {
+  const out = writeVerified(LEGACY, 'beefcafe')
+  assert.ok(!out.includes('---'))
+  assert.ok(out.startsWith('# Money\n'))
+  assert.ok(out.endsWith('-->\n'))
+  assert.deepEqual(parseStamp(out), { ...META, verified: 'beefcafe' })
+})
+
+test('writeVerified keeps a kind and the other frontmatter keys when it converts', () => {
+  const text = '---\ntitle: Money\ndocs-sync:\n  sources:\n    - src/a.ts\n  kind: subsystem\ntags: [finance]\n---\n\n# A\n\nBody text.\n'
+  const out = writeVerified(text, 'beefcafe')
+  assert.ok(out.startsWith('---\ntitle: Money\ntags: [finance]\n---\n'))
+  assert.equal(parseFrontmatterStamp(out), null) // nothing of ours left in the fence
+  assert.ok(out.includes('\n# A\n\nBody text.\n\n<!-- docs-sync:'))
+  assert.deepEqual(parseStamp(out), { sources: ['src/a.ts'], kind: 'subsystem', verified: 'beefcafe' })
+})
+
+test('writeVerified refuses a doc it does not track', () => {
+  assert.throws(() => writeVerified('# A\n', 'beefcafe'), /not tracked/)
+})
+
+test('migrateStamp moves the block and carries the baseline across untouched', () => {
+  const out = migrateStamp(LEGACY)
+  assert.deepEqual(parseStamp(out), META)
+  assert.ok(out.startsWith('# Money\n'))
+  assert.ok(out.endsWith('-->\n'))
+})
+
+test('migrateStamp returns null for a doc already in the canonical shape', () => {
+  assert.equal(migrateStamp(TRACKED), null)
+})
+
+test('migrateStamp refuses a doc it does not track', () => {
+  assert.throws(() => migrateStamp('# A\n'), /not tracked/)
+})
+
+function repoFixture() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'provenance-'))
+  const g = (...args) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8' })
+  g('init', '-q', '-b', 'main')
+  g('config', 'user.email', 'test@example.com')
+  g('config', 'user.name', 'test')
+  const write = (rel, body) => {
+    fs.mkdirSync(path.join(dir, path.dirname(rel)), { recursive: true })
+    fs.writeFileSync(path.join(dir, rel), body)
+  }
+  const commit = (msg) => {
+    g('add', '-A')
+    g('commit', '-q', '-m', msg)
+    return g('rev-parse', 'HEAD').stdout.trim()
+  }
+  return { dir, g, write, commit }
+}
+
+// Fixtures in the canonical shape, so the integration tests exercise the stamp
+// docs actually carry; legacyDoc covers the shape still out there in older repos.
+function docWith(sources, verified) {
+  return `# Doc\n\n` + renderStamp({ sources, verified })
+}
+
+function legacyDoc(sources, verified, kind) {
+  const list = sources.map((s) => `    - ${s}`).join('\n')
+  const k = kind ? `\n  kind: ${kind}` : ''
+  const stamp = verified ? `\n  verified: ${verified}` : ''
+  return `---\ndocs-sync:\n  sources:\n${list}${k}${stamp}\n---\n\n# Doc\n`
+}
+
+test('trackedDocs picks up only docs carrying a docs-sync block', () => {
+  const r = repoFixture()
+  r.write('README.md', docWith(['src/a.ts']))
+  r.write('CHANGELOG.md', '# Changelog\n')
+  r.write('src/a.ts', 'export const a = 1\n')
+  r.commit('init')
+
+  const docs = trackedDocs(r.dir)
+  assert.deepEqual(docs.map((d) => d.path), ['README.md'])
+})
+
+test('trackedDocs ignores markdown that git does not track', () => {
+  const r = repoFixture()
+  r.write('README.md', docWith(['src/a.ts']))
+  r.commit('init')
+  r.write('scratch.md', docWith(['src/a.ts']))
+
+  assert.deepEqual(trackedDocs(r.dir).map((d) => d.path), ['README.md'])
+})
+
+test('statusOf reports a doc with no baseline as unstamped', () => {
+  const r = repoFixture()
+  r.write('README.md', docWith(['src/a.ts']))
+  r.write('src/a.ts', 'export const a = 1\n')
+  r.commit('init')
+
+  assert.deepEqual(statusOf(r.dir, trackedDocs(r.dir)[0]), { state: 'unstamped' })
+})
+
+test('statusOf reports current when nothing under sources changed', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  r.write('other.ts', 'export const b = 1\n')
+  const base = r.commit('init')
+  r.write('README.md', docWith(['src/a.ts'], base))
+  r.write('other.ts', 'export const b = 2\n')
+  r.commit('touch a file the doc does not describe')
+
+  assert.deepEqual(statusOf(r.dir, trackedDocs(r.dir)[0]), { state: 'current' })
+})
+
+test('statusOf reports stale and names the changed files', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  const base = r.commit('init')
+  r.write('README.md', docWith(['src/a.ts'], base))
+  r.write('src/a.ts', 'export const a = 2\n')
+  r.commit('change the file the doc describes')
+
+  assert.deepEqual(statusOf(r.dir, trackedDocs(r.dir)[0]), {
+    state: 'stale',
+    changed: ['src/a.ts'],
+  })
+})
+
+test('statusOf treats a directory source as everything under it', () => {
+  const r = repoFixture()
+  r.write('src/parser/giro.ts', 'export const g = 1\n')
+  const base = r.commit('init')
+  r.write('README.md', docWith(['src/parser/'], base))
+  r.write('src/parser/creditcard.ts', 'export const c = 1\n')
+  r.commit('add a parser')
+
+  assert.deepEqual(statusOf(r.dir, trackedDocs(r.dir)[0]).changed, ['src/parser/creditcard.ts'])
+})
+
+test('statusOf flags a baseline that is not an ancestor of HEAD', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  r.commit('init')
+  r.write('README.md', docWith(['src/a.ts'], 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeef'))
+  r.commit('stamp against a commit that is not in history')
+
+  assert.deepEqual(statusOf(r.dir, trackedDocs(r.dir)[0]), { state: 'baseline-missing' })
+})
+
+test('statusOf flags an empty sources list rather than diffing the whole repo', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  const base = r.commit('init')
+  r.write('README.md', `# Doc\n\n<!-- docs-sync:\n  sources:\n  verified: ${base}\n-->\n`)
+  r.commit('doc with no sources')
+
+  assert.deepEqual(statusOf(r.dir, trackedDocs(r.dir)[0]), { state: 'no-sources' })
+})
+
+test('slugify matches GitHub heading anchors', () => {
+  assert.equal(slugify("Find or bootstrap the repo's checker"), 'find-or-bootstrap-the-repos-checker')
+  assert.equal(slugify('Task 4: Reports & exit codes'), 'task-4-reports--exit-codes')
+})
+
+test('slugify anchors a heading containing a markdown link by its link text', () => {
+  // GitHub parses the markdown first: the anchor comes from the rendered text,
+  // so the URL never contributes characters to the slug.
+  assert.equal(slugify('Core pipeline ([packages/core](../packages/core/))'), 'core-pipeline-packagescore')
+  assert.equal(slugify('Comparator ([indexComparison.ts](../src/indexComparison.ts))'), 'comparator-indexcomparisonts')
+})
+
+test('checkLinks accepts a link to a file that exists', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  r.commit('init')
+  assert.deepEqual(checkLinks(r.dir, 'README.md', 'See [a](src/a.ts).\n'), [])
+})
+
+test('checkLinks reports a link to a file that does not exist', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  r.commit('init')
+  const dead = checkLinks(r.dir, 'README.md', 'See [b](src/b.ts).\n')
+  assert.equal(dead.length, 1)
+  assert.equal(dead[0].target, 'src/b.ts')
+  assert.equal(dead[0].line, 1)
+})
+
+test('checkLinks ignores a trailing line number on the target', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  r.commit('init')
+  assert.deepEqual(checkLinks(r.dir, 'README.md', 'See [a:12](src/a.ts:12).\n'), [])
+})
+
+test('checkLinks resolves a target relative to the repo root as well as the doc', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  r.commit('init')
+  assert.deepEqual(checkLinks(r.dir, 'docs/guide.md', 'See [a](src/a.ts).\n'), [])
+})
+
+test('checkLinks skips external targets', () => {
+  const r = repoFixture()
+  r.write('README.md', '# R\n')
+  r.commit('init')
+  const text = 'See [site](https://example.com) and [mail](mailto:a@example.com).\n'
+  assert.deepEqual(checkLinks(r.dir, 'README.md', text), [])
+})
+
+test('checkLinks accepts an anchor that matches a heading in the target doc', () => {
+  const r = repoFixture()
+  r.write('docs/guide.md', '# Guide\n\n## Money rules\n')
+  r.commit('init')
+  assert.deepEqual(checkLinks(r.dir, 'README.md', 'See [rules](docs/guide.md#money-rules).\n'), [])
+})
+
+test('checkLinks reports an anchor with no matching heading', () => {
+  const r = repoFixture()
+  r.write('docs/guide.md', '# Guide\n\n## Money rules\n')
+  r.commit('init')
+  const dead = checkLinks(r.dir, 'README.md', 'See [rules](docs/guide.md#cash-rules).\n')
+  assert.equal(dead.length, 1)
+  assert.match(dead[0].reason, /heading/)
+})
+
+test('checkLinks checks a same-doc anchor against the doc itself', () => {
+  const r = repoFixture()
+  r.write('README.md', '# R\n')
+  r.commit('init')
+  const text = '# Doc\n\n## Money\n\nSee [money](#money) and [gone](#nowhere).\n'
+  const dead = checkLinks(r.dir, 'README.md', text)
+  assert.equal(dead.length, 1)
+  assert.equal(dead[0].target, '#nowhere')
+})
+
+const SCRIPT = fileURLToPath(new URL('./provenance.mjs', import.meta.url))
+const run = (...args) => spawnSync('node', [SCRIPT, ...args], { encoding: 'utf8' })
+
+test('the report names each doc, its state and what changed', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  const base = r.commit('init')
+  r.write('README.md', docWith(['src/a.ts'], base))
+  r.write('GUIDE.md', docWith(['src/a.ts']))
+  r.write('src/a.ts', 'export const a = 2\n')
+  r.commit('change a')
+
+  const out = run('--repo', r.dir)
+  assert.equal(out.status, 0)
+  assert.match(out.stdout, /README\.md\s+stale/)
+  assert.match(out.stdout, /src\/a\.ts/)
+  assert.match(out.stdout, /GUIDE\.md\s+unstamped/)
+})
+
+test('a dead link exits 1', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  r.write('README.md', '# Doc\n\nSee [b](src/b.ts).\n\n' + renderStamp({ sources: ['src/a.ts'] }))
+  r.commit('init')
+
+  const out = run('--repo', r.dir)
+  assert.equal(out.status, 1)
+  assert.match(out.stdout, /src\/b\.ts/)
+})
+
+// SKILL.md has the script run from the skill's own directory, which may be reached through a symlink (e.g. `~/.claude/skills`).
+// The entry guard once compared that argv path with import.meta.url's real path, never matched, and skipped main(): no output, exit 0 — a
+// repo full of drift read as clean. Invoking through a symlink must run the report exactly as invoking the file does.
+test('invoked through a symlink, the report still runs and a dead link still exits 1', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  r.write('README.md', '# Doc\n\nSee [b](src/b.ts).\n\n' + renderStamp({ sources: ['src/a.ts'] }))
+  r.commit('init')
+  const linkDir = fs.mkdtempSync(path.join(os.tmpdir(), 'provenance-link-'))
+  const link = path.join(linkDir, 'tools')
+  fs.symlinkSync(path.dirname(SCRIPT), link, 'dir')
+
+  const out = spawnSync('node', [path.join(link, 'provenance.mjs'), '--repo', r.dir], { encoding: 'utf8' })
+  assert.equal(out.status, 1)
+  assert.match(out.stdout, /docs-sync — 1 doc\(s\) tracked/)
+  assert.match(out.stdout, /src\/b\.ts/)
+})
+
+test('staleness alone exits 0', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  const base = r.commit('init')
+  r.write('README.md', docWith(['src/a.ts'], base))
+  r.write('src/a.ts', 'export const a = 2\n')
+  r.commit('change a')
+
+  assert.equal(run('--repo', r.dir).status, 0)
+})
+
+test('--stamp writes HEAD into one doc and makes it current', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  r.write('README.md', docWith(['src/a.ts']))
+  r.write('GUIDE.md', docWith(['src/a.ts']))
+  const head = r.commit('init')
+
+  assert.equal(run('--repo', r.dir, '--stamp', 'README.md').status, 0)
+
+  const readme = fs.readFileSync(path.join(r.dir, 'README.md'), 'utf8')
+  assert.equal(parseStamp(readme).verified, head)
+  const guide = fs.readFileSync(path.join(r.dir, 'GUIDE.md'), 'utf8')
+  assert.equal(parseStamp(guide).verified, null)
+})
+
+test('--stamp-all is not a flag and does not quietly do nothing', () => {
+  const r = repoFixture()
+  r.write('README.md', docWith(['src/a.ts']))
+  r.commit('init')
+
+  const out = run('--repo', r.dir, '--stamp-all')
+  assert.equal(out.status, 2)
+  assert.match(out.stderr, /unknown argument/)
+})
+
+// --- the legacy shape, and moving off it ---------------------------------------
+
+test('trackedDocs reads a legacy and a canonical doc side by side', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  const base = r.commit('init')
+  r.write('OLD.md', legacyDoc(['src/a.ts'], base))
+  r.write('NEW.md', docWith(['src/a.ts'], base))
+  r.commit('docs')
+
+  const docs = trackedDocs(r.dir)
+  assert.deepEqual(docs.map((d) => d.path), ['NEW.md', 'OLD.md'])
+  assert.deepEqual(docs.map((d) => statusOf(r.dir, d).state), ['current', 'current'])
+})
+
+test('--stamp converts a legacy doc as it stamps it', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  r.write('README.md', legacyDoc(['src/a.ts'], null, 'readme'))
+  const head = r.commit('init')
+
+  assert.equal(run('--repo', r.dir, '--stamp', 'README.md').status, 0)
+
+  const out = fs.readFileSync(path.join(r.dir, 'README.md'), 'utf8')
+  assert.ok(!out.includes('---'))
+  assert.ok(out.endsWith('-->\n'))
+  assert.deepEqual(parseStamp(out), { sources: ['src/a.ts'], kind: 'readme', verified: head })
+})
+
+test('--migrate moves the stamp and leaves the baseline exactly where it was', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  const base = r.commit('init')
+  r.write('README.md', legacyDoc(['src/a.ts'], base, 'readme'))
+  r.commit('doc')
+
+  const out = run('--repo', r.dir, '--migrate', 'README.md')
+  assert.equal(out.status, 0)
+  assert.match(out.stdout, /moved the stamp to the bottom of README\.md/)
+
+  const text = fs.readFileSync(path.join(r.dir, 'README.md'), 'utf8')
+  assert.ok(!text.includes('---'))
+  assert.deepEqual(parseStamp(text), { sources: ['src/a.ts'], kind: 'readme', verified: base })
+  assert.equal(statusOf(r.dir, trackedDocs(r.dir)[0]).state, 'current')
+})
+
+test('--migrate is a no-op on a doc already in the canonical shape', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  const base = r.commit('init')
+  r.write('README.md', docWith(['src/a.ts'], base))
+  r.commit('doc')
+  const before = fs.readFileSync(path.join(r.dir, 'README.md'), 'utf8')
+
+  const out = run('--repo', r.dir, '--migrate', 'README.md')
+  assert.equal(out.status, 0)
+  assert.match(out.stdout, /already carries a comment stamp/)
+  assert.equal(fs.readFileSync(path.join(r.dir, 'README.md'), 'utf8'), before)
+})
+
+test('--migrate-all converts every legacy doc and counts what it touched', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  const base = r.commit('init')
+  r.write('A.md', legacyDoc(['src/a.ts'], base))
+  r.write('B.md', legacyDoc(['src/a.ts'], base))
+  r.write('C.md', docWith(['src/a.ts'], base))
+  r.commit('docs')
+
+  const out = run('--repo', r.dir, '--migrate-all')
+  assert.equal(out.status, 0)
+  assert.match(out.stdout, /2 of 3 doc\(s\) converted/)
+  for (const rel of ['A.md', 'B.md', 'C.md']) {
+    const text = fs.readFileSync(path.join(r.dir, rel), 'utf8')
+    assert.ok(!text.includes('---'), rel)
+    assert.equal(parseStamp(text).verified, base)
+  }
+})
+
+// --- kind in the stamp -------------------------------------------------------
+
+function kindDoc(sources, kind, verified) {
+  return `# Doc\n\n` + renderStamp({ sources, kind, verified })
+}
+
+test('parseStamp reads a kind', () => {
+  const meta = parseStamp(kindDoc(['src/a.ts'], 'subsystem', 'abc1234'))
+  assert.equal(meta.kind, 'subsystem')
+  assert.deepEqual(meta.sources, ['src/a.ts'])
+  assert.equal(meta.verified, 'abc1234')
+})
+
+test('parseStamp omits the kind key entirely when absent', () => {
+  // deepEqual under strict mode: {kind: undefined} would not equal this shape.
+  assert.deepEqual(parseStamp(TRACKED), {
+    sources: ['server/src/utils/money.ts', 'server/src/services/parser/'],
+    verified: '3f2a1bc',
+  })
+})
+
+test('writeVerified preserves a kind line inside the block', () => {
+  const out = writeVerified(kindDoc(['src/a.ts'], 'workflow'), 'beefcafe')
+  const meta = parseStamp(out)
+  assert.equal(meta.kind, 'workflow')
+  assert.equal(meta.verified, 'beefcafe')
+})
+
+// --- plan file parsing --------------------------------------------------------
+
+const PLAN_FULL = `# layout contract
+docs-sync-plan: 1
+layout: standard-1
+docs:
+  - path: docs/overview.md
+    kind: overview
+  - path: docs/subsystems/parser.md
+    kind: subsystem
+    note: bank statement parsing end to end
+out-of-scope:
+  - path: docs/plans/
+    reason: records of a moment
+`
+
+test('parsePlan reads version, layout, docs and out-of-scope', () => {
+  const plan = parsePlan(PLAN_FULL)
+  assert.equal(plan.version, 1)
+  assert.equal(plan.layout, 'standard-1')
+  assert.deepEqual(plan.docs, [
+    { path: 'docs/overview.md', kind: 'overview' },
+    { path: 'docs/subsystems/parser.md', kind: 'subsystem', note: 'bank statement parsing end to end' },
+  ])
+  assert.deepEqual(plan.outOfScope, [{ path: 'docs/plans/', reason: 'records of a moment' }])
+})
+
+test('parsePlan skips comments and blank lines', () => {
+  const plan = parsePlan('# a\n\ndocs-sync-plan: 1\n\n# b\nlayout: standard-1\n')
+  assert.equal(plan.layout, 'standard-1')
+})
+
+test('parsePlan throws on an unknown top-level key, naming the line', () => {
+  assert.throws(() => parsePlan('docs-sync-plan: 1\nlayout: standard-1\nextras: yes\n'), /plan:3/)
+})
+
+test('parsePlan throws on tab indentation', () => {
+  assert.throws(() => parsePlan('docs-sync-plan: 1\nlayout: standard-1\ndocs:\n\t- path: a.md\n'), /tabs/)
+})
+
+test('parsePlan throws on a duplicate path across both lists', () => {
+  const text = `docs-sync-plan: 1\nlayout: standard-1\ndocs:\n  - path: docs/overview.md\n    kind: overview\nout-of-scope:\n  - path: docs/overview.md\n    reason: also here\n`
+  assert.throws(() => parsePlan(text), /duplicate path/)
+})
+
+test('parsePlan throws on an unknown kind', () => {
+  const text = `docs-sync-plan: 1\nlayout: standard-1\ndocs:\n  - path: a.md\n    kind: essay\n`
+  assert.throws(() => parsePlan(text), /unknown kind/)
+})
+
+test('parsePlan throws when an out-of-scope entry has no reason', () => {
+  const text = `docs-sync-plan: 1\nlayout: standard-1\nout-of-scope:\n  - path: docs/plans/\n`
+  assert.throws(() => parsePlan(text), /no reason/)
+})
+
+const PLAN_OVERLAP = `docs-sync-plan: 1
+layout: standard-1
+docs:
+  - path: docs/subsystems/a.md
+    kind: subsystem
+  - path: docs/subsystems/b.md
+    kind: subsystem
+overlap-ok:
+  - pair: docs/subsystems/a.md ~ docs/subsystems/b.md
+    reason: same files, different register
+`
+
+test('parsePlan reads an overlap-ok pair', () => {
+  const plan = parsePlan(PLAN_OVERLAP)
+  assert.deepEqual(plan.overlapOk, [
+    {
+      pair: ['docs/subsystems/a.md', 'docs/subsystems/b.md'],
+      reason: 'same files, different register',
+    },
+  ])
+})
+
+test('parsePlan throws when an overlap-ok pair has no reason', () => {
+  const text = `docs-sync-plan: 1\nlayout: standard-1\noverlap-ok:\n  - pair: docs/a.md ~ docs/b.md\n`
+  assert.throws(() => parsePlan(text), /no reason/)
+})
+
+test('parsePlan throws on an overlap-ok pair that names one doc twice', () => {
+  const text = `docs-sync-plan: 1\nlayout: standard-1\noverlap-ok:\n  - pair: docs/a.md ~ docs/a.md\n    reason: nope\n`
+  assert.throws(() => parsePlan(text), /two different docs/)
+})
+
+test('parsePlan throws on a malformed overlap-ok pair, naming the line', () => {
+  const text = `docs-sync-plan: 1\nlayout: standard-1\noverlap-ok:\n  - pair: docs/a.md docs/b.md\n    reason: no tilde\n`
+  assert.throws(() => parsePlan(text), /plan:4/)
+})
+
+// A pair naming a doc that is not planned is a typo that would otherwise
+// suppress nothing, silently — the failure mode the whole plan file exists to
+// prevent.
+test('parsePlan throws on an overlap-ok pair naming an unplanned doc', () => {
+  const text = `docs-sync-plan: 1\nlayout: standard-1\ndocs:\n  - path: docs/subsystems/a.md\n    kind: subsystem\noverlap-ok:\n  - pair: docs/subsystems/a.md ~ docs/subsystems/ghost.md\n    reason: typo\n`
+  assert.throws(() => parsePlan(text), /not in the plan/)
+})
+
+test('parsePlan throws when the version key is missing', () => {
+  assert.throws(() => parsePlan('layout: standard-1\n'), /docs-sync-plan must be 1/)
+})
+
+// --- path coverage and overlap ------------------------------------------------
+
+test('coversPath contains at path boundaries only', () => {
+  assert.ok(coversPath('src', 'src/lib/a.ts'))
+  assert.ok(coversPath('src/a.ts', 'src/a.ts'))
+  assert.ok(!coversPath('src/li', 'src/lib'))
+  assert.ok(!coversPath('src/lib', 'src/li'))
+})
+
+const seamDoc = (p, kind, sources) => ({ path: p, meta: { sources, verified: null, kind } })
+
+test('overlapWarnings flags two seam docs with identical sources', () => {
+  const warnings = overlapWarnings([
+    seamDoc('docs/subsystems/a.md', 'subsystem', ['server/x.ts', 'client/y.ts']),
+    seamDoc('docs/subsystems/b.md', 'subsystem', ['server/x.ts', 'client/y.ts']),
+  ])
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0], /2\/2 and 2\/2/)
+})
+
+test('overlapWarnings stays quiet when only one source of many is shared', () => {
+  const warnings = overlapWarnings([
+    seamDoc('docs/subsystems/a.md', 'subsystem', ['shared/types.ts', 'server/a.ts', 'server/b.ts']),
+    seamDoc('docs/subsystems/b.md', 'subsystem', ['shared/types.ts', 'client/c.ts', 'client/d.ts']),
+  ])
+  assert.deepEqual(warnings, [])
+})
+
+test('overlapWarnings suppresses a pair the plan declares overlap-ok', () => {
+  const docs = [
+    seamDoc('docs/subsystems/a.md', 'subsystem', ['server/x.ts', 'client/y.ts']),
+    seamDoc('docs/subsystems/b.md', 'subsystem', ['server/x.ts', 'client/y.ts']),
+  ]
+  const plan = parsePlan(PLAN_OVERLAP)
+  assert.deepEqual(overlapWarnings(docs, plan), [])
+  // Order in the plan must not matter — the relation is symmetric.
+  const flipped = { ...plan, overlapOk: [{ pair: ['docs/subsystems/b.md', 'docs/subsystems/a.md'], reason: 'r' }] }
+  assert.deepEqual(overlapWarnings(docs, flipped), [])
+})
+
+test('overlapWarnings still flags a pair the plan does not declare', () => {
+  const docs = [
+    seamDoc('docs/subsystems/a.md', 'subsystem', ['server/x.ts', 'client/y.ts']),
+    seamDoc('docs/subsystems/c.md', 'subsystem', ['server/x.ts', 'client/y.ts']),
+  ]
+  assert.equal(overlapWarnings(docs, parsePlan(PLAN_OVERLAP)).length, 1)
+})
+
+test('overlapWarnings without a plan is unchanged (legacy mode)', () => {
+  const docs = [
+    seamDoc('docs/subsystems/a.md', 'subsystem', ['server/x.ts']),
+    seamDoc('docs/subsystems/b.md', 'subsystem', ['server/x.ts']),
+  ]
+  assert.equal(overlapWarnings(docs).length, 1)
+  assert.equal(overlapWarnings(docs, null).length, 1)
+})
+
+test('overlapWarnings exempts front-door kinds and kindless docs', () => {
+  const warnings = overlapWarnings([
+    seamDoc('docs/overview.md', 'overview', ['src/']),
+    seamDoc('README.md', 'readme', ['src/']),
+    { path: 'docs/legacy.md', meta: { sources: ['src/'], verified: null } },
+    seamDoc('docs/subsystems/a.md', 'subsystem', ['src/']),
+  ])
+  assert.deepEqual(warnings, [])
+})
+
+// --- kind violations ------------------------------------------------------------
+
+test('kindViolations flags a subsystem outside its directory', () => {
+  const v = kindViolations([seamDoc('docs/felt-board.md', 'subsystem', ['src/'])], null)
+  assert.equal(v.length, 1)
+  assert.match(v[0], /kind-mismatch: docs\/felt-board\.md/)
+})
+
+test('kindViolations rejects a nested child of the kind directory', () => {
+  const v = kindViolations([seamDoc('docs/subsystems/x/y.md', 'subsystem', ['src/'])], null)
+  assert.match(v[0], /direct child/)
+})
+
+test('kindViolations flags two overviews', () => {
+  const v = kindViolations(
+    [seamDoc('docs/overview.md', 'overview', ['src/']), seamDoc('docs/other.md', 'overview', ['src/'])],
+    null,
+  )
+  assert.ok(v.some((x) => x.startsWith('duplicate-overview')))
+})
+
+test('kindViolations accepts an index at .claude/CLAUDE.md and rejects it elsewhere', () => {
+  assert.deepEqual(kindViolations([seamDoc('.claude/CLAUDE.md', 'index', ['package.json'])], null), [])
+  const v = kindViolations([seamDoc('docs/index.md', 'index', ['package.json'])], null)
+  assert.match(v[0], /declares index/)
+})
+
+test('kindViolations flags a kindless doc only when a plan exists', () => {
+  const doc = { path: 'docs/legacy.md', meta: { sources: ['src/'], verified: null } }
+  assert.deepEqual(kindViolations([doc], null), [])
+  const v = kindViolations([doc], { docs: [], outOfScope: [] })
+  assert.match(v[0], /kindless/)
+})
+
+// --- plan drift -------------------------------------------------------------------
+
+function planOf(docs, outOfScope = []) {
+  return { version: 1, layout: 'standard-1', docs, outOfScope }
+}
+
+test('planDrift reports each disagreement between tree and contract', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  r.write('docs/overview.md', kindDoc(['src/a.ts'], 'overview'))
+  r.write('docs/rogue.md', kindDoc(['src/a.ts'], 'subsystem'))
+  r.write('docs/plans/old.md', '# a record\n')
+  r.write('NOTES.md', '# stray\n')
+  r.commit('init')
+
+  const plan = planOf(
+    [
+      { path: 'docs/overview.md', kind: 'overview' },
+      { path: 'docs/subsystems/missing.md', kind: 'subsystem' },
+      { path: 'README.md', kind: 'readme' },
+    ],
+    [{ path: 'docs/plans/', reason: 'records of a moment' }],
+  )
+  r.write('README.md', '# no block\n')
+  r.commit('add readme without a block')
+
+  const drift = planDrift(r.dir, plan, trackedDocs(r.dir))
+  assert.ok(drift.some((d) => d.startsWith('tracked-not-in-plan: docs/rogue.md')))
+  assert.ok(drift.some((d) => d.startsWith('planned-missing: docs/subsystems/missing.md')))
+  assert.ok(drift.some((d) => d.startsWith('planned-untracked: README.md')))
+  assert.ok(drift.some((d) => d.startsWith('unaccounted: NOTES.md')))
+  assert.ok(!drift.some((d) => d.includes('docs/plans/old.md')))
+  assert.ok(!drift.some((d) => d.startsWith('layout-drift')))
+})
+
+test('planDrift never reports a DESIGN.md as unaccounted, in any directory or case', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  r.write('docs/overview.md', kindDoc(['src/a.ts'], 'overview'))
+  r.write('.claude/DESIGN.md', '# visual language\n')
+  r.write('client/design.md', '# notes\n')
+  r.write('DESIGN-NOTES.md', '# stray\n')
+  r.commit('init')
+
+  const drift = planDrift(r.dir, planOf([{ path: 'docs/overview.md', kind: 'overview' }]), trackedDocs(r.dir))
+  assert.ok(!drift.some((d) => d.includes('.claude/DESIGN.md')))
+  assert.ok(!drift.some((d) => d.includes('client/design.md')))
+  assert.ok(drift.some((d) => d.startsWith('unaccounted: DESIGN-NOTES.md')))
+})
+
+test('planDrift never reports a file under a .claude directory as unaccounted, at any depth', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  r.write('docs/overview.md', kindDoc(['src/a.ts'], 'overview'))
+  r.write('.claude/rules/board.md', '# rule\n')
+  r.write('packages/web/.claude/agents/reviewer.md', '# agent\n')
+  r.write('docs/claude.md', '# stray\n')
+  r.write('.claude.md', '# stray\n')
+  r.commit('init')
+
+  const drift = planDrift(r.dir, planOf([{ path: 'docs/overview.md', kind: 'overview' }]), trackedDocs(r.dir))
+  assert.ok(!drift.some((d) => d.includes('.claude/rules/board.md')))
+  assert.ok(!drift.some((d) => d.includes('.claude/agents/reviewer.md')))
+  assert.ok(drift.some((d) => d.startsWith('unaccounted: docs/claude.md')))
+  assert.ok(drift.some((d) => d.startsWith('unaccounted: .claude.md')))
+})
+
+test('planDrift still holds a planned doc under .claude to the plan', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  r.write('.claude/CLAUDE.md', '# index without a block\n')
+  r.commit('init')
+
+  const drift = planDrift(r.dir, planOf([{ path: '.claude/CLAUDE.md', kind: 'index' }]), trackedDocs(r.dir))
+  assert.ok(drift.some((d) => d.startsWith('planned-untracked: .claude/CLAUDE.md')))
+})
+
+test('planDrift reports kind disagreement, out-of-scope tracking and layout drift', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  r.write('docs/overview.md', kindDoc(['src/a.ts'], 'subsystem'))
+  r.write('docs/plans/tracked.md', kindDoc(['src/a.ts'], 'workflow'))
+  r.commit('init')
+
+  const plan = planOf(
+    [{ path: 'docs/overview.md', kind: 'overview' }],
+    [{ path: 'docs/plans/', reason: 'records of a moment' }],
+  )
+  plan.layout = 'standard-0'
+
+  const drift = planDrift(r.dir, plan, trackedDocs(r.dir))
+  assert.ok(drift.some((d) => d.startsWith('kind-disagree: docs/overview.md')))
+  assert.ok(drift.some((d) => d.startsWith('out-of-scope-tracked: docs/plans/tracked.md')))
+  assert.ok(drift.some((d) => d.startsWith('layout-drift')))
+})
+
+// --- CLI with and without a plan -----------------------------------------------
+
+function greenPlanRepo() {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  const base = r.commit('code')
+  r.write('docs/overview.md', kindDoc(['src/a.ts'], 'overview', base))
+  r.write(
+    PLAN_PATH,
+    `docs-sync-plan: 1\nlayout: standard-1\ndocs:\n  - path: docs/overview.md\n    kind: overview\n`,
+  )
+  r.commit('docs')
+  return r
+}
+
+test('an all-green plan repo exits 0 and names the plan', () => {
+  const out = run('--repo', greenPlanRepo().dir)
+  assert.equal(out.status, 0)
+  assert.match(out.stdout, /plan: docs\/\.docs-sync\.yml \(standard-1\)/)
+})
+
+test('a layout violation exits 1 when a plan exists', () => {
+  const r = greenPlanRepo()
+  r.write('docs/rogue.md', docWith(['src/a.ts']))
+  r.commit('rogue doc')
+
+  const out = run('--repo', r.dir)
+  assert.equal(out.status, 1)
+  assert.match(out.stdout, /tracked-not-in-plan: docs\/rogue\.md/)
+})
+
+test('the same violation without a plan keeps the legacy contract (exit 0)', () => {
+  const r = greenPlanRepo()
+  r.write('docs/rogue.md', docWith(['src/a.ts']))
+  fs.rmSync(path.join(r.dir, PLAN_PATH))
+  r.commit('rogue doc, no plan')
+
+  const out = run('--repo', r.dir)
+  assert.equal(out.status, 0)
+  assert.match(out.stdout, /plan: none \(legacy mode/)
+})
+
+test('a malformed plan exits 2 and never downgrades silently', () => {
+  const r = greenPlanRepo()
+  r.write(PLAN_PATH, 'docs-sync-plan: 9\n')
+  r.commit('break the plan')
+
+  const out = run('--repo', r.dir)
+  assert.equal(out.status, 2)
+  assert.match(out.stderr, /plan error:/)
+})
+
+// --- the migration claim, encoded permanently -----------------------------------
+
+test('a git mv of the doc keeps its stamp current', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  const base = r.commit('code')
+  r.write('docs/a.md', docWith(['src/a.ts'], base))
+  r.commit('doc')
+  fs.mkdirSync(path.join(r.dir, 'docs/subsystems'), { recursive: true })
+  r.g('mv', 'docs/a.md', 'docs/subsystems/a.md')
+  r.commit('move the doc')
+
+  const docs = trackedDocs(r.dir)
+  assert.deepEqual(docs.map((d) => d.path), ['docs/subsystems/a.md'])
+  assert.deepEqual(statusOf(r.dir, docs[0]), { state: 'current' })
+})

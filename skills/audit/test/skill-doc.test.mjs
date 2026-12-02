@@ -85,3 +85,15 @@ test("§0's finished-run resume runs ledger and registration", () => {
 test("§6 names the registry as the one write outside the repo", () => {
   assert.ok(flat("6. Write the report").includes("plus the board's registry entry in `~/.audit-manager/`"));
 });
+
+test("skills/docs-sync ships and names no path under ~/.claude/skills", () => {
+  const docsSync = path.join(SKILL_DIR, "..", "docs-sync");
+  assert.ok(fs.existsSync(path.join(docsSync, "SKILL.md")), "skills/docs-sync/SKILL.md is missing");
+  assert.ok(fs.existsSync(path.join(docsSync, "tools", "provenance.mjs")), "skills/docs-sync/tools/provenance.mjs is missing");
+  const stale = fs
+    .readdirSync(docsSync, { recursive: true, withFileTypes: true })
+    .filter((e) => e.isFile())
+    .map((e) => path.join(e.parentPath, e.name))
+    .filter((f) => fs.readFileSync(f, "utf8").includes(".claude/skills/docs-sync"));
+  assert.deepEqual(stale, [], "a shipped file still names the skill by its old user-level path");
+});
