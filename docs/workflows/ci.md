@@ -5,20 +5,23 @@ Both are thin callers of [futin/release-kit](https://github.com/futin/release-ki
 
 ## The gate
 
-`.github/workflows/ci.yml` runs on every PR into `main` (opened, synchronize, reopened, **edited**) and on every push to `main`. It reports three contexts:
+`.github/workflows/ci.yml` runs on every PR into `main` (opened, synchronize, reopened, **edited**) and on every push to `main`. It reports four contexts:
 
 | Context | What it checks |
 |---|---|
 | `ci / checks` | `pnpm typecheck`, `pnpm build`, `pnpm test` (both suites: the node skill tests and Jest) |
 | `ci / pr-title` | the PR title is a Conventional Commit; on `feat` / `fix` / `perf` the body's `## What's new` section is not empty |
 | `ci / skills` | nothing here — no `skills-command` is passed, because `pnpm test` already runs the skill suite; it reports green |
+| `tests-sync` | PRs only (a push to `main` has no base to diff). Fails when a changed source is not covered by the committed stamp, when tests, config or the plan changed without a re-stamp, or when the stamp does not match the merged tree. Fix: `/tests-sync`, or `node skills/tests-sync/tools/tests-sync.mjs measure --stamp` on the branch |
 
 `## What's new` lives in `.github/pull_request_template.md`. To release a PR with nothing user-visible, write `None` (or `None — <reason>`) on its own line
 in that section: the check passes and the release shows no notes for it.
 
+The fourth context is a plain job, so it is named `tests-sync` with no `ci / ` prefix.
+
 **Not enforced.** The repo is private, and GitHub rulesets (release-kit's `main-pr-only`) need GitHub Pro or a public repo, so a red check does not block a
 merge. Read the checks before merging. If the repo goes public, apply release-kit's `scripts/apply-repo-settings.sh futin/audit-manager --dry-run`, then
-without `--dry-run`, once a PR has shown the three contexts by those exact names.
+without `--dry-run`, once a PR has shown the four contexts by those exact names.
 
 ## Releases
 

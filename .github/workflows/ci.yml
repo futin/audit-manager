@@ -1,6 +1,7 @@
 # The CI gate for every PR into main (docs/workflows/ci.md). The job id must stay `ci` and no job may set `name:` — release-kit reports the contexts
-# `ci / checks`, `ci / pr-title` and `ci / skills` by exactly those names. They are not enforced: the repo is private, and GitHub rulesets need Pro or a
-# public repo (docs/superpowers/specs/2026-12-01-ci-release-design.md §Non-goals). Read them before merging.
+# `ci / checks`, `ci / pr-title` and `ci / skills` by exactly those names; the `tests-sync` job below reports as `tests-sync`. They are not enforced: the
+# repo is private, and GitHub rulesets need Pro or a public repo (docs/superpowers/specs/2026-12-01-ci-release-design.md §Non-goals). Read them before
+# merging.
 name: ci
 
 on:
@@ -30,3 +31,18 @@ jobs:
         pnpm typecheck
         pnpm build
         pnpm test
+
+  # The tests-sync gate (docs/workflows/ci.md): PRs only, since a push to main has no base to diff. A plain job reports as `tests-sync`, not `ci / tests-sync`:
+  # the `ci / <x>` names come from the reusable-workflow call above, which prefixes its jobs with the caller's id. It sets no `name:` for the same reason as
+  # the header. No install step: skills/tests-sync is zero-dependency and `check` reads the committed stamp without running the suites.
+  tests-sync:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node skills/tests-sync/tools/tests-sync.mjs check --base "origin/${{ github.base_ref }}"
