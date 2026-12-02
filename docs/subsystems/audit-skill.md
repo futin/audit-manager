@@ -26,10 +26,12 @@ re-dispatched. Step 7 deletes `$STATE` once the report has been checked, and onl
 | 1 Census | [`census.mjs`](../../skills/audit/census.mjs) | the repo | `census.json` (stdout, redirected into `$STATE`) |
 | 2 Recon | model | `census.json` | `manifest.json` |
 | 2 Scope | [`scope.mjs`](../../skills/audit/scope.mjs) | `census.json`, `<repo>/audits/coverage.json`, `references/dimensions.md` | `scope.json` |
-| 3b Priors | [`reconcile.mjs`](../../skills/audit/reconcile.mjs) | `scope.json`, the prior run's `.json` (or a `prior.json` the model built from a markdown-only report) | `priors-routed.json` |
+| 3b Priors | [`reconcile.mjs`](../../skills/audit/reconcile.mjs) | `scope.json`, `census.json`, the prior run's `.json` (or a `prior.json` the model built from a markdown-only report) | `priors-routed.json` |
+| 3 Docs-sync file | [`census-findings.mjs`](../../skills/audit/census-findings.mjs) `file` (when `docs` runs) | `census.json`, `scope.json` | `census-findings.json` |
 | 3 Fan-out | model + `Explore` subagents | `dispatch-<dim>[-<k>of<m>].md` | the agents' transcripts |
 | 3c Checkpoint | [`checkpoint.mjs`](../../skills/audit/checkpoint.mjs) | an auditor's transcript | `findings-raw.md`, `spans/<agentId>.json` |
 | 4 Merge, verify | model + skeptic subagents | `findings-raw.md`, `priors-routed.json` | `findings-verified.md`, `findings.json` |
+| 4 Docs-sync merge | `census-findings.mjs merge` (every run) | `findings.json`, `census-findings.json`, `census.json`, `scope.json`, `priors-routed.json`, the prior | `findings.json`, only when it changed |
 | 5 Grade | [`grade.mjs`](../../skills/audit/grade.mjs) | `findings.json`, `census.json` `loc`, `scope.json` | `grades.json` |
 | 6 Stats | [`record.mjs`](../../skills/audit/record.mjs) `--dry-run` | `scope.json`, `spans/` | `coverage-stats.json` |
 | 6 Record | [`runjson.mjs`](../../skills/audit/runjson.mjs) | every `$STATE` piece, `agents.json`'s transcripts | `audits/<date>-audit[-N].json` |
@@ -49,6 +51,11 @@ section that throws is left out and its message lands under `errors.<section>`, 
 source and docs line totals that are the grading denominators) and `scope` (per dimension, the file list its deep template would have an auditor read,
 plus `hits` for the grep dimensions `db`, `runtime` and `security`). Both are left out when the walk or `inventory` failed. The output contract is the
 census table in SKILL.md §1.
+
+The `docs` section reads the docs-sync plan when the repo has one (`docs/.docs-sync.yml` at the git root). It calls the docs-sync checker's `snapshot()`
+once, keeps the planned docs inside the audited directory, and gives each its `sync` state and `syncDeadLinks`; `docs.docs` and the docs scope are then
+those docs only, and `docs.plan` carries the layout, counts and the checker's layout violations. A plan the checker rejects is `docs.planError` and the
+section falls back to today's list; without a plan file nothing changes. `scope.mjs` puts every planned doc that is not `current` in the *changed* bucket.
 
 The `deadCode` section runs knip and jscpd only when they are already installed. It looks them up through `AUDIT_KNIP_BIN` / `AUDIT_JSCPD_BIN` (an empty
 string means "not installed"), then `PATH`, and never in the audited repo's own `node_modules` — a checkout could commit an executable there, and a test
@@ -79,7 +86,8 @@ that report has a sibling `.json`, the record is the prior; otherwise the model 
 `reconcile.mjs` routes every open prior finding before anyone is dispatched: to the auditor (and shard) whose bucket holds a cited file, as
 `carried-unchanged` when every cited file is skipped at the cited version in every dimension that runs, to one skeptic `recheck` when a cited file was
 deleted, left scope or changed under still-valid coverage, or as `carried-not-run` when none of its dimensions runs. A prior with no stored versions — a
-markdown prior or an imported record — always goes to an auditor. `recheckStatus` maps a re-check's `UPHELD` / `REFUTED` to `still-open` / `resolved`.
+markdown prior or an imported record — always goes to an auditor. Two routes come before all of those: a prior with a `key` (filed by the census
+script) routes `census`, and an unkeyed docs-only prior on a doc file the docs-sync plan does not list routes `left-scope`; nobody is handed either. `recheckStatus` maps a re-check's `UPHELD` / `REFUTED` to `still-open` / `resolved`.
 
 ### Fan-out and checkpoint
 
@@ -98,7 +106,10 @@ read. Those spans are the only source of coverage — an auditor whose reply was
 ### Merge, verify, grade
 
 Parsing, dedupe (same file, lines within ±3), skeptic verification of every Critical and Important finding, and reconciliation with the priors are the
-model's work, and end in `findings.json`. `grade.mjs` then scores each dimension that ran from the graded statuses (`new`, `still-open`,
+model's work, and end in `findings.json`. The docs-sync findings are not: before the fan-out `census-findings.mjs file` turns every planned doc that is
+not verified-current into one keyed Minor (`docs-sync:<doc path>`) that no auditor or skeptic sees, and after `findings.json` its `merge` command drops
+every keyed object and every `census` / `left-scope` prior the model wrote, adds its own entries and those priors' outcomes at their rank, and rewrites
+the file only when that changes it. `grade.mjs` then scores each dimension that ran from the graded statuses (`new`, `still-open`,
 `carried-unchanged`): penalty `10·Critical + 3·Important + Minors per 10 KLOC`, score `round(1000 / (10 + penalty))`, lettered A–F; the overall is the
 rounded mean capped at 15 points above the weakest dimension, and `heldBy` names that dimension only when the cap strictly decided it. SKILL.md §5 has the
 anchor tables; the board imports the same functions rather than restating the formula.

@@ -488,10 +488,15 @@ empty, reply `No findings.` — there is no documentation to audit.
   code it describes.
 - Dead links — an entry with a non-empty `deadLinks` list; confirm the
   target is genuinely still missing rather than trusting the census hit
-  blind.
+  blind. With a docs-sync plan (`docs.plan` present) this bullet does not apply: the census script files dead links itself, and a line of yours
+  for one would count it twice.
 - Staleness — an entry with a non-empty `staleAgainst` list (its mtime is
   older than files it links to); read both sides and confirm the doc's
   claims actually drifted, not just that a linked file's timestamp moved.
+  With a docs-sync plan, instead: for each entry whose `sync.state` is `stale`, read the doc and run `git diff <sync.verified>..HEAD --
+  <each path in sync.changed>`; report every claim in the doc that the diff made false, at the doc line that makes it.
+- With a docs-sync plan (`docs.plan` present), never report a doc's sync state itself — "unstamped", "stale", "untracked", "no sources" or a dead
+  link are already filed by the census script. Report what the doc **says** that is wrong.
 - Contradictory instructions — two docs (or a doc and a code comment) giving
   different instructions for the same task, leaving a reader unable to tell
   which is current.
@@ -508,6 +513,9 @@ empty, reply `No findings.` — there is no documentation to audit.
 `deadLinks`, and any `staleAgainst` hits. If `errors.docs` is present
 instead of this field, that section failed to build this run — work from
 your own reads instead of assuming there's nothing there.
+
+`docs.plan`, and each entry's `sync` (`state`, `sources`, `verified`, and `changed` when stale — paths from the git root) and `syncDeadLinks` — only
+in a repo with a docs-sync plan (`docs/.docs-sync.yml`). There `docs.docs` lists exactly the plan's docs inside the audited directory.
 
 *The orchestrator inserts the actual JSON excerpt for this field below this
 paragraph.*
@@ -528,6 +536,8 @@ for context.*
 - Deep tier: read every entry in `docs.docs`, not just the flagged ones, and
   diff each documented claim against the current code yourself. If sharded
   across multiple dispatches, treat your shard as complete for this pass.
+- With a docs-sync plan — quick tier: read the entries whose `sync.state` is not `current` or whose `syncDeadLinks` is non-empty; deep tier: read
+  every entry (the list is the plan's docs). Your reads stay read-only: `git diff` is a read.
 
 ### Known findings
 

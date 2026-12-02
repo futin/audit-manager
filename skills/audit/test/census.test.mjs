@@ -7,7 +7,18 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { isFixturePath, isTestCodeFile, runCensus } from "../census.mjs";
-import { cliEnv, fakeBin, fakeGitPathEnv, isolatedPathDir, makeTmpRepo, withEnv } from "./helpers.mjs";
+import {
+  cliEnv,
+  docsSyncStamp,
+  fakeBin,
+  fakeGitPathEnv,
+  isolatedPathDir,
+  makeDocsSyncRepo,
+  makeTmpRepo,
+  N9_DOCS,
+  N9_PLAN,
+  withEnv,
+} from "./helpers.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CENSUS_PATH = path.join(__dirname, "..", "census.mjs");
@@ -1267,3 +1278,217 @@ for (const bad of ["abc", "0", "-5"]) {
     assert.deepEqual(staleOf(result, "docs/a.md"), []);
   });
 }
+
+// --- docs section with a docs-sync plan (plan 2026-12-01-audit-docs-measure, Task 2) ------------------------------------------------------------------
+
+const N9_VIOLATIONS = [
+  "planned-untracked: CLAUDE.md is planned but not tracked (no docs-sync stamp closing the file, or not committed to git)",
+  "unaccounted: notes/stray.md is neither planned nor covered by an out-of-scope entry",
+];
+const N9_STATES = {
+  "CLAUDE.md": "untracked",
+  "README.md": "current",
+  "docs/overview.md": "current",
+  "docs/subsystems/lost.md": "baseline-missing",
+  "docs/subsystems/stale.md": "stale",
+  "docs/subsystems/unstamped.md": "unstamped",
+  "docs/workflows/nosrc.md": "no-sources",
+};
+const withoutStamp = (census) => {
+  const { generatedAt, ...rest } = census;
+  return rest;
+};
+const notPromise = (result) => assert.equal(typeof result.then, "undefined");
+
+test("docs-sync: the census reports the plan, its counts and its layout lines", () => {
+  const { dir } = makeDocsSyncRepo();
+  assert.deepEqual(runCensus(dir).docs.plan, {
+    path: "docs/.docs-sync.yml",
+    layout: "standard-1",
+    planned: 7,
+    outOfScope: 1,
+    violations: N9_VIOLATIONS,
+  });
+});
+
+test("docs-sync: docs[] holds exactly the planned docs, each with its sync state", () => {
+  const { dir, b0 } = makeDocsSyncRepo();
+  const { docs } = runCensus(dir).docs;
+  assert.deepEqual(docs.map((d) => d.path), N9_DOCS);
+  for (const d of docs) {
+    for (const key of ["links", "deadLinks", "staleAgainst"]) assert.ok(Object.hasOwn(d, key), `${d.path} ${key}`);
+    assert.equal(d.sync.state, N9_STATES[d.path], d.path);
+  }
+  const by = Object.fromEntries(docs.map((d) => [d.path, d]));
+  assert.deepEqual(by["docs/subsystems/stale.md"].sync, {
+    kind: "subsystem",
+    state: "stale",
+    verified: b0,
+    sources: ["src/b.ts", "src/c.ts"],
+    changed: ["src/b.ts", "src/c.ts"],
+  });
+  assert.deepEqual(by["README.md"].syncDeadLinks, [
+    { line: 3, target: "docs/gone.md", reason: "no such file" },
+    { line: 7, target: "#no-such-heading", reason: "no such heading in this doc" },
+  ]);
+  assert.deepEqual(by["CLAUDE.md"].sync, { kind: "index", state: "untracked", sources: [] });
+});
+
+test("docs-sync: the docs scope is the planned docs", () => {
+  const { dir } = makeDocsSyncRepo();
+  const census = runCensus(dir);
+  assert.deepEqual(census.scope.docs.files, census.docs.docs.map((d) => d.path));
+  assert.deepEqual(census.scope.docs.files, N9_DOCS);
+});
+
+test("docs-sync: loc.docs is the same with and without the plan, and without it the section is today's", () => {
+  const { dir } = makeDocsSyncRepo();
+  const withPlan = runCensus(dir);
+  assert.equal(withPlan.docs.plan.planned, 7);
+  fs.unlinkSync(path.join(dir, "docs/.docs-sync.yml"));
+  const without = runCensus(dir);
+  assert.equal(without.loc.docs, withPlan.loc.docs);
+  assert.equal(Object.hasOwn(without.docs, "plan"), false);
+  assert.equal(Object.hasOwn(without.docs, "planError"), false);
+  assert.deepEqual(without.docs.docs.map((d) => d.path), [
+    "README.md",
+    "docs/overview.md",
+    "docs/subsystems/lost.md",
+    "docs/subsystems/stale.md",
+    "docs/subsystems/unstamped.md",
+    "docs/workflows/nosrc.md",
+  ]);
+});
+
+// Recorded from the census before the docs-sync change: a plan-less repo must audit byte for byte as it did.
+const PLANLESS_PINS = [
+  {
+    git: false,
+    docs: '{"docs":[{"path":"README.md","links":2,"deadLinks":["docs/missing.md"],"staleAgainst":["shared/types.ts"]}]}',
+    scope: '{"files":["README.md"]}',
+  },
+  {
+    git: true,
+    docs: '{"docs":[{"path":"README.md","links":2,"deadLinks":["docs/missing.md"],"staleAgainst":[]}]}',
+    scope: '{"files":["README.md"]}',
+  },
+];
+for (const pin of PLANLESS_PINS) {
+  test(`docs-sync: a plan-less ${pin.git ? "git repo" : "directory"} keeps today's docs section and scope`, () => {
+    const census = runCensus(makeTmpRepo({ git: pin.git }).dir);
+    assert.equal(JSON.stringify(census.docs), pin.docs);
+    assert.equal(JSON.stringify(census.scope.docs), pin.scope);
+  });
+}
+
+function assertPlanlessFallback(dir, result, planError) {
+  notPromise(result);
+  assert.equal(Object.hasOwn(result.docs, "plan"), false);
+  assert.equal(result.docs.planError, planError);
+  assert.equal(result.errors?.docs, undefined);
+  fs.renameSync(path.join(dir, "docs/.docs-sync.yml"), path.join(dir, "plan.yml.off"));
+  const planless = runCensus(dir);
+  fs.renameSync(path.join(dir, "plan.yml.off"), path.join(dir, "docs/.docs-sync.yml"));
+  const { planError: _drop, ...rest } = result.docs;
+  assert.deepEqual(rest, planless.docs);
+  assert.deepEqual(result.scope.docs, planless.scope.docs);
+}
+
+test("docs-sync: a malformed plan degrades to today's section plus planError, never a throw", () => {
+  const { dir, write, commit } = makeDocsSyncRepo();
+  write("docs/.docs-sync.yml", N9_PLAN.replace("docs-sync-plan: 1", "docs-sync-plan: 9"));
+  commit("bad plan");
+  assertPlanlessFallback(dir, runCensus(dir), "plan: docs-sync-plan must be 1 (got 9)");
+});
+
+test("docs-sync: a checker that failed to load degrades to today's section plus planError", () => {
+  const { dir } = makeDocsSyncRepo();
+  assertPlanlessFallback(dir, runCensus(dir, { docsSync: null }), "docs-sync checker could not be loaded");
+});
+
+test("docs-sync: a snapshot that throws for another reason sets planError", () => {
+  const { dir } = makeDocsSyncRepo();
+  fs.unlinkSync(path.join(dir, "docs/subsystems/stale.md"));
+  const result = runCensus(dir);
+  notPromise(result);
+  assert.equal(typeof result.docs.planError, "string");
+  assert.ok(result.docs.planError.length > 0);
+  assert.equal(Object.hasOwn(result.docs, "plan"), false);
+});
+
+test("docs-sync: a failed load in a repo with no plan file changes nothing", () => {
+  const { dir } = makeTmpRepo({ git: true });
+  const failed = runCensus(dir, { docsSync: null });
+  notPromise(failed);
+  assert.equal(Object.hasOwn(failed.docs, "planError"), false);
+  assert.deepEqual(withoutStamp(failed), withoutStamp(runCensus(dir)));
+});
+
+test("docs-sync: runCensus stays synchronous", () => {
+  notPromise(runCensus(makeDocsSyncRepo().dir));
+});
+
+function makePackageRepo() {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "docs-sync-pkg-")));
+  const git = (...args) =>
+    execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  const write = (rel, body) => {
+    fs.mkdirSync(path.join(dir, path.dirname(rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), body);
+  };
+  const commit = () => {
+    git("add", "-A");
+    git("commit", "-q", "-m", "c");
+    return git("rev-parse", "HEAD");
+  };
+  git("init", "-q", "-b", "main");
+  write("apps/web/src/x.ts", "export const x = 1;\n");
+  write("apps/api/src/y.ts", "export const y = 1;\n");
+  write("src/root.ts", "export const r = 1;\n");
+  const b0 = commit();
+  write("README.md", `# Root\n\n${docsSyncStamp({ sources: ["src/root.ts"], kind: "readme", verified: b0 })}`);
+  write("apps/web/README.md", `# Web\n\n${docsSyncStamp({ sources: ["apps/web/src/"], kind: "subsystem" })}`);
+  write("apps/web/docs/guide.md", `# Guide\n\n${docsSyncStamp({ sources: ["apps/web/src/x.ts"], kind: "subsystem", verified: b0 })}`);
+  write("records/r.md", "# r\n");
+  write(
+    "docs/.docs-sync.yml",
+    "docs-sync-plan: 1\nlayout: standard-1\ndocs:\n  - path: README.md\n    kind: readme\n  - path: apps/web/README.md\n    kind: subsystem\n" +
+      "  - path: apps/web/docs/guide.md\n    kind: subsystem\nout-of-scope:\n  - path: records/\n    reason: records\n",
+  );
+  commit();
+  write("apps/web/src/x.ts", "export const x = 2;\n");
+  commit();
+  return dir;
+}
+
+test("docs-sync: a scoped package audits the planned docs inside it, re-based, with the root run's states", () => {
+  const dir = makePackageRepo();
+  const root = runCensus(dir).docs;
+  const web = runCensus(path.join(dir, "apps/web"));
+  const rootBy = Object.fromEntries(root.docs.map((d) => [d.path, d]));
+  assert.deepEqual(web.docs.docs.map((d) => d.path), ["README.md", "docs/guide.md"]);
+  assert.deepEqual(web.docs.docs.map((d) => d.sync.state), ["unstamped", "stale"]);
+  assert.equal(rootBy["apps/web/README.md"].sync.state, "unstamped");
+  assert.equal(rootBy["apps/web/docs/guide.md"].sync.state, "stale");
+  assert.deepEqual(web.docs.docs[1].sync.changed, ["apps/web/src/x.ts"]);
+  assert.equal(web.docs.plan.planned, 2);
+  assert.equal(web.docs.plan.outOfScope, root.plan.outOfScope);
+  assert.deepEqual(web.scope.docs.files, ["README.md", "docs/guide.md"]);
+});
+
+test("docs-sync: a scoped package with no planned doc has an empty docs list and scope", () => {
+  const api = runCensus(path.join(makePackageRepo(), "apps/api"));
+  assert.equal(api.docs.plan.planned, 0);
+  assert.deepEqual(api.docs.docs, []);
+  assert.deepEqual(api.scope.docs.files, []);
+});
+
+test("docs-sync: the census finds its sibling checker when the skill is reached through a symlink", () => {
+  const { dir } = makeDocsSyncRepo();
+  const linkDir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-link-"));
+  const link = path.join(linkDir, "audit");
+  fs.symlinkSync(path.join(__dirname, ".."), link);
+  const result = spawnSync(process.execPath, [path.join(link, "census.mjs"), dir], { encoding: "utf8", env: cliEnv() });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).docs.plan.planned, 7);
+});

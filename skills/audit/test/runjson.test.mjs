@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { transcriptUsage } from "../reads.mjs";
-import { assignIds, sumUsage, validateRun } from "../runjson.mjs";
+import { assignIds, buildRun, sumUsage, validateRun } from "../runjson.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.join(__dirname, "..", "runjson.mjs");
@@ -193,4 +193,26 @@ test("CLI: an unknown flag or a flag missing its value → exit 2 with usage, wr
     assert.match(r.stderr, /^usage: runjson\.mjs/);
   }
   assert.ok(!fs.existsSync(fx.out));
+});
+
+// --- key: the census script's stable handle passes through, unvalidated ------------------------------------------------------------------------
+
+const keyedRun = (extra) => buildRun({
+  scope: { runId: "20261202T100000-abc1234", commit: "abc1234", date: "2026-12-02", scopePath: ".", versions: {}, dims: {} },
+  stats: {}, routed: [], grades: {}, census: {}, manifest: {}, extras: {}, cost: null,
+  findings: [{ dimensions: ["docs"], severity: "Minor", file: "docs/a.md", line: 1, claim: "c", evidence: "e", cited: [{ path: "docs/a.md" }], status: "new", ...extra }],
+});
+
+test("key: a findings.json object's key reaches the run's finding", () => {
+  assert.equal(keyedRun({ key: "docs-sync:docs/a.md" }).findings[0].key, "docs-sync:docs/a.md");
+});
+
+test("key: a finding without one has no own key property", () => {
+  assert.ok(!Object.hasOwn(keyedRun({}).findings[0], "key"));
+});
+
+test("key: validateRun does not check it", () => {
+  const run = keyedRun({ key: "docs-sync:docs/a.md" });
+  run.findings[0].key = 42;
+  assert.deepEqual(validateRun(run), []);
 });

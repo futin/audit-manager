@@ -1,15 +1,21 @@
 #!/usr/bin/env node
-// Routes each open prior finding before any auditor or skeptic sees it (spec D5):
+// Routes each open prior finding before any auditor or skeptic sees it (spec D5). The first two routes are decided before every other rule:
+//   census             a keyed prior (a script-filed docs-sync finding): census-findings.mjs merges it, never a model — even under --full, on the
+//                      quick tier, or when docs did not run;
+//   left-scope         an unkeyed prior whose only dimension is docs, on a doc file the docs-sync plan does not list, while docs runs with a plan:
+//                      the doc left the docs scope, so the prior is retired;
 //   carried-unchanged  every cited file is in the *skipped* bucket of every one of its dimensions that ran, at the version the finding cited;
 //   auditor            a cited file is in *changed*, *dependents* or *sample* of a dimension that ran (or that dimension has no buckets: quick tier,
 //                      census unavailable), or the prior stored no versions, or the run is --full;
 //   recheck            otherwise — a cited file was deleted, left the dimension's scope, or changed under a coverage entry that is still valid;
 //   carried-not-run    none of its dimensions ran in this invocation (excluded from the grade, as today).
 //
-// CLI: node reconcile.mjs --state <dir> [--prior <run.json>]   reads <dir>/scope.json, writes <dir>/priors-routed.json.
+// CLI: node reconcile.mjs --state <dir> [--prior <run.json>]   reads <dir>/scope.json (and <dir>/census.json when it exists), writes
+//      <dir>/priors-routed.json.
 import fs from "node:fs";
 import path from "node:path";
 
+import { isDocFile } from "./census.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
 
@@ -32,8 +38,15 @@ function auditor(f, dim, d, rels) {
   return { id: f.id, route: "auditor", dim, ...(shard !== undefined ? { shard } : {}) };
 }
 
-export function routePriors({ priorRun, scope, full }) {
+/**
+ * @param {{ priorRun: object | null, scope: object, full: boolean, census?: object }} input  without `census`, neither docs-sync route applies
+ * @returns {object[]} one `{ id, route, dim, shard?, firstSeen? }` per open prior
+ */
+export function routePriors({ priorRun, scope, full, census }) {
   if (!priorRun) return [];
+  const plan = scope.dims.docs && census?.docs?.plan ? new Set((census.docs.docs ?? []).map((d) => d.path)) : null;
+  const leftScope = (f) =>
+    plan !== null && f.dimensions.length === 1 && f.dimensions[0] === "docs" && isDocFile(f.file) && !plan.has(f.file);
   const order = (dims) => DIMENSIONS.filter((d) => dims.includes(d)).concat(dims.filter((d) => !DIMENSIONS.includes(d)));
   const routed = [];
   for (const f of priorRun.findings ?? []) {
@@ -41,6 +54,14 @@ export function routePriors({ priorRun, scope, full }) {
     // run.json keeps the first sighting of a defect across runs; a prior with no firstSeen of its own was first seen in that prior run.
     const seen = f.firstSeen ?? priorRun.date;
     const push = (entry) => routed.push(seen ? { ...entry, firstSeen: seen } : entry);
+    if (f.key) {
+      push({ id: f.id, route: "census", dim: "docs" });
+      continue;
+    }
+    if (leftScope(f)) {
+      push({ id: f.id, route: "left-scope", dim: "docs" });
+      continue;
+    }
     const ran = order(f.dimensions.filter((d) => scope.dims[d]));
     if (ran.length === 0) {
       push({ id: f.id, route: "carried-not-run", dim: f.dimensions[0] });
@@ -83,9 +104,11 @@ function main(argv) {
   }
   const scope = JSON.parse(fs.readFileSync(path.join(state, "scope.json"), "utf8"));
   const priorRun = prior ? JSON.parse(fs.readFileSync(prior, "utf8")) : null;
+  const censusFile = path.join(state, "census.json");
+  const census = fs.existsSync(censusFile) ? JSON.parse(fs.readFileSync(censusFile, "utf8")) : undefined;
   const dims = Object.values(scope.dims);
   const full = dims.length > 0 && dims.every((d) => d.reason === "requested");
-  fs.writeFileSync(path.join(state, "priors-routed.json"), `${JSON.stringify(routePriors({ priorRun, scope, full }), null, 2)}\n`);
+  fs.writeFileSync(path.join(state, "priors-routed.json"), `${JSON.stringify(routePriors({ priorRun, scope, full, census }), null, 2)}\n`);
   return 0;
 }
 
