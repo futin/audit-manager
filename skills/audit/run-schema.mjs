@@ -1,0 +1,80 @@
+// The run.json schema's vocabulary and its validator — a leaf module (no imports at all), so the board can load validateRun without the transcript,
+// ledger and census code runjson.mjs assembles a run with. The contract is docs/subsystems/run-json.md.
+
+export const SCHEMA = 1;
+export const SEVERITIES = ["Critical", "Important", "Minor"];
+export const CARRIED_REASONS = ["dimension not run", "auditor at line cap"];
+
+/**
+ * Every finding status, in report order, and what it means for the three questions the skill asks of a status:
+ *   open      still a defect after this run (the board's open counts, the priors reconcile routes);
+ *   graded    counts against its dimensions' grades (a carried-not-run finding is open but its dimension did not run, so it is not graded);
+ *   priorOpen a prior finding still open in this run — the report's *Still open* section.
+ */
+export const STATUS_CLASS = Object.freeze({
+  new: Object.freeze({ open: true, graded: true, priorOpen: false }),
+  "still-open": Object.freeze({ open: true, graded: true, priorOpen: true }),
+  "carried-unchanged": Object.freeze({ open: true, graded: true, priorOpen: true }),
+  "carried-not-run": Object.freeze({ open: true, graded: false, priorOpen: true }),
+  resolved: Object.freeze({ open: false, graded: false, priorOpen: false }),
+  refuted: Object.freeze({ open: false, graded: false, priorOpen: false }),
+});
+
+export const STATUSES = Object.freeze(Object.keys(STATUS_CLASS));
+const statusesWhere = (key) => Object.freeze(new Set(STATUSES.filter((s) => STATUS_CLASS[s][key])));
+export const OPEN_STATUSES = statusesWhere("open");
+export const GRADED_STATUSES = statusesWhere("graded");
+export const PRIOR_OPEN_STATUSES = statusesWhere("priorOpen");
+
+const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const isCount = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0;
+
+/**
+ * `census` absent or null passes; otherwise it is an object whose `loc` is absent, null, or `{ total, source?, docs? }` with `total` a finite number ≥ 0 and
+ * `source` / `docs` each absent, null or one. The board renders `loc.total` unguarded, so a record that breaks this is unreadable rather than a blank page.
+ */
+function censusErrors(census) {
+  if (census === undefined || census === null) return [];
+  if (!isObject(census)) return ["census must be an object or null"];
+  const loc = census.loc;
+  if (loc === undefined || loc === null) return [];
+  if (!isObject(loc)) return ["census.loc must be an object or null"];
+  const errors = [];
+  if (!isCount(loc.total)) errors.push("census.loc.total must be a number of at least 0");
+  for (const key of ["source", "docs"]) {
+    if (loc[key] !== undefined && loc[key] !== null && !isCount(loc[key])) errors.push(`census.loc.${key} must be a number of at least 0 or null`);
+  }
+  return errors;
+}
+
+/** Problems with a run.json, as sentences; empty when it is valid. */
+export function validateRun(run) {
+  if (!run || typeof run !== "object") return ["run.json is not an object"];
+  const errors = [];
+  if (run.schema !== SCHEMA) errors.push(`schema must be ${SCHEMA}, got ${run.schema}`);
+  if (typeof run.runId !== "string" || run.runId === "") errors.push("runId is missing");
+  if (typeof run.date !== "string") errors.push("date is missing");
+  if (!run.dims || !Array.isArray(run.dims.run) || !Array.isArray(run.dims.skipped)) errors.push("dims.run and dims.skipped must be arrays");
+  if (!run.dimensions || typeof run.dimensions !== "object") errors.push("dimensions is missing");
+  const isScore = (v) => Number.isInteger(v) && v >= 0 && v <= 100;
+  for (const [dim, d] of Object.entries(run.dimensions && typeof run.dimensions === "object" ? run.dimensions : {})) {
+    if (d?.score !== undefined && !isScore(d.score)) errors.push(`dimensions.${dim}.score must be an integer from 0 to 100`);
+  }
+  if (run.overall?.score !== undefined && run.overall.score !== null && !isScore(run.overall.score)) {
+    errors.push("overall.score must be an integer from 0 to 100 or null");
+  }
+  if (run.overall?.heldBy !== undefined && typeof run.overall.heldBy !== "string") errors.push("overall.heldBy must be a dimension name");
+  errors.push(...censusErrors(run.census));
+  if (!Array.isArray(run.findings)) return [...errors, "findings must be an array"];
+  run.findings.forEach((f, i) => {
+    const at = `finding ${i + 1}${f && f.id ? ` (${f.id})` : ""}`;
+    if (!f || typeof f.id !== "string" || f.id === "") errors.push(`${at}: id is missing`);
+    if (!STATUSES.includes(f?.status)) errors.push(`${at}: status "${f?.status}" is not one of ${STATUSES.join(" | ")}`);
+    if (!SEVERITIES.includes(f?.severity)) errors.push(`${at}: severity "${f?.severity}" is not one of ${SEVERITIES.join(" | ")}`);
+    if (!Array.isArray(f?.dimensions) || f.dimensions.length === 0) errors.push(`${at}: dimensions must be a non-empty array`);
+    if (f?.status === "carried-not-run" && !CARRIED_REASONS.includes(f.reason)) {
+      errors.push(`${at}: a carried-not-run finding needs reason ${CARRIED_REASONS.join(" | ")}`);
+    }
+  });
+  return errors;
+}

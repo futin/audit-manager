@@ -127,6 +127,15 @@ test("resolved and refuted priors are not routed", () => {
   ]);
 });
 
+test("a prior with no status (a record from before statuses) is routed, and every open status is routed", () => {
+  const scope = scopeOf({ bugs: dimOf({ skipped: ["a.ts"] }) }, ["a.ts"]);
+  const priors = [undefined, "new", "still-open", "carried-unchanged", "carried-not-run"].map((status, i) => {
+    const f = finding(`F${i + 1}`, ["bugs"], ["a.ts"]);
+    return status === undefined ? f : { ...f, status };
+  });
+  assert.deepEqual(route(priors, scope).map((r) => r.id), ["F1", "F2", "F3", "F4", "F5"]);
+});
+
 test("CLI: --prior writes priors-routed.json equal to routePriors; without --prior writes []", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "reconcile-"));
   const scope = scopeOf({ bugs: dimOf({ skipped: ["a.ts"], changed: ["b.ts"] }) }, ["a.ts", "b.ts"]);

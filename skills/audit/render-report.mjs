@@ -11,9 +11,9 @@ import path from "node:path";
 import { isMain } from "./cli.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
 import { CAP_ABOVE_WEAKEST } from "./grade.mjs";
+import { PRIOR_OPEN_STATUSES } from "./run-schema.mjs";
 
 const SEVERITY_ORDER = ["Critical", "Important", "Minor"];
-const STILL_OPEN = ["still-open", "carried-unchanged", "carried-not-run"];
 const NONE = "None.";
 
 const num = (n) => (n === null || n === undefined ? "—" : Number(n).toLocaleString("en-US"));
@@ -140,7 +140,7 @@ export function renderReport(run) {
     ["Minor findings", table("| Severity | Dimension | file:line | Claim |",
       of("new", "Minor").map((f) => `| Minor (${f.key ? "census-verified" : "unverified"}) | ${dimLabel(f)} | ${where(f)} | ${cellText(f.claim)} |`))],
     ["Still open from last audit", table("| Severity | Dimension | file:line | Claim | Status |",
-      ranked(run.findings.filter((f) => STILL_OPEN.includes(f.status)))
+      ranked(run.findings.filter((f) => PRIOR_OPEN_STATUSES.has(f.status)))
         .map((f) => `| ${f.severity} | ${dimLabel(f)} | ${where(f)} | ${cellText(f.claim)} | ${stillOpenStatus(f)} |`))],
     ["Resolved since last audit", table("| Severity | Dimension | file:line | Claim |",
       of("resolved").map((f) => `| ${f.severity} | ${dimLabel(f)} | ${where(f)} | ${cellText(resolvedClaim(f))} |`))],

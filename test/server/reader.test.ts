@@ -1,7 +1,7 @@
 import { mkdirSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { RECORD_RE, memoSize, readRow, readRows } from '../../server/src/records/reader';
+import { memoSize, readRow, readRows } from '../../server/src/records/reader';
 import { loadSkill, type Skill } from '../../server/src/skill/skill';
 import { baseRun, makeHome, makeRepo, runAt } from '../fixtures';
 
@@ -18,9 +18,18 @@ describe('readRow', () => {
   });
   const read = (path: string) => readRow(entry(path), skill);
 
-  it('RECORD_RE accepts the three name shapes only', () => {
-    for (const n of ['2026-11-30-audit.json', '2026-11-30-audit-2.md', '2026-11-30-2-audit.json']) expect(RECORD_RE.test(n)).toBe(true);
-    for (const n of ['notes.md', '2026-11-20-audit.txt', 'x2026-11-30-audit.json']) expect(RECORD_RE.test(n)).toBe(false);
+  it('reads the three name shapes only: a number in both positions is neither read, unreadable nor an md-only report', () => {
+    const path = makeRepo(root, 'r', [
+      { file: '2026-11-30-audit.json', run: runAt('20261130T090000-aaaaaaa') },
+      { file: '2026-11-30-audit-2.json', run: runAt('20261130T100000-bbbbbbb') },
+      { file: '2026-11-30-2-audit.json', run: runAt('20261130T110000-ccccccc') },
+      { file: '2026-11-30-2-audit-3.json', run: runAt('20261130T120000-ddddddd') },
+      { file: '2026-11-30-2-audit-3.md', raw: '# not a report' }
+    ]);
+    const row = read(path);
+    expect(row.runs.map((r) => r.file)).toEqual(['2026-11-30-audit.json', '2026-11-30-audit-2.json', '2026-11-30-2-audit.json']);
+    expect(row.unreadable).toEqual([]);
+    expect(row.mdOnly).toBe(0);
   });
 
   it('latest and prior follow runId, not -N order', () => {

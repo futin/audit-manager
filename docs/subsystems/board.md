@@ -23,9 +23,11 @@ API path is never answered with the SPA's `index.html`. Without a bundle the ser
 
 ### The skill bridge
 
-The board does not copy the skill's logic; it imports it. [`skill.ts`](../../server/src/skill/skill.ts) loads four of `skills/audit/`'s ESM modules once
-per process and provides them as the global `SKILL` token: `validateRun` from `runjson.mjs`, `DIMENSIONS` from `dimensions.mjs`, the registry functions
-from `register.mjs`, and `gradeDimension` / `overallOf` / `BANDS` from `grade.mjs`, which is the one place the score formula lives. The server compiles to
+The board does not copy the skill's logic; it imports it. [`skill.ts`](../../server/src/skill/skill.ts) loads five of `skills/audit/`'s ESM modules once
+per process and provides them as the global `SKILL` token: `validateRun` from `run-schema.mjs`, `DIMENSIONS` from `dimensions.mjs`, the registry functions
+from `register.mjs`, `gradeDimension` / `overallOf` / `BANDS` from `grade.mjs`, which is the one place the score formula lives, and `parseReportName` from
+`report-name.mjs`, the one report file-name grammar. None of their import graphs reaches the transcript, ledger, record or census code (a test reads the
+list out of `skill.ts`), so a failure there cannot stop the board from booting. The server compiles to
 CommonJS, where a dynamic `import()` in a `.ts` file turns into `require()` and cannot load ESM under Jest, so the one real `import()` sits in
 [`import-esm.cjs`](../../server/src/skill/import-esm.cjs), which neither compiler touches. The modules load one at a time because Jest's module linker fails
 when two graphs sharing a module link concurrently. The repo root is found by walking up to `pnpm-workspace.yaml`, which works from both `server/src/` and
@@ -45,7 +47,8 @@ dropped, first one wins. Each entry gets an opaque row id, the first 12 hex char
 ([`row-id.ts`](../../server/src/registry/row-id.ts)): URLs carry that id, never a path.
 
 [`readRow`](../../server/src/records/reader.ts) turns one entry into a row and is the only code that reads an audited repo. It lists `<path>/audits/` and
-keeps names matching `RECORD_RE`, the three shapes `<day>-audit`, `<day>-audit-N` and the older `<day>-N-audit`, each `.json` or `.md`; anything that is not a
+keeps names `parseReportName` accepts, the three shapes `<day>-audit`, `<day>-audit-N` and the older `<day>-N-audit`, each `.json` or `.md` (a name with a
+number in both positions is none of them); anything that is not a
 regular file (`lstat`, so a symlink is skipped) is ignored. Each `.json` is parsed, must have `schema: 1`, and must pass the skill's `validateRun`;
 otherwise it lands in the row's `unreadable` list with its cause instead of failing the row. A `.md` with no `.json` beside it only adds to `mdOnly`. Valid
 records are sorted by `runId`, so the last is the latest run and the one before it the prior. A record's **run day** is the date in its filename, never
@@ -137,8 +140,8 @@ row's path, and the shell reloads. The repo comes back on its next `/audit`, whi
 - **An audited repo's `audits/` folder.** The board's input format is [run-json.md](run-json.md) schema 1, checked by the skill's `validateRun`; anything
   else is reported as unreadable per file, with its cause. The board reads `.json` records, counts `.md`-only reports, and serves a record's sibling `.md`
   as plain text. A repo outside `AM_PROJECTS_ROOT` is not mounted in compose and shows as folder not found.
-- **The skill modules** (`runjson.mjs`, `dimensions.mjs`, `register.mjs`, `grade.mjs`) through [`skill.ts`](../../server/src/skill/skill.ts). Changing a
-  `register.mjs` signature means rerunning `pnpm types:skill`; changing `DIMENSIONS` or `BANDS` reaches the client through `/api/meta` with no client edit.
+- **The skill modules** (`run-schema.mjs`, `dimensions.mjs`, `register.mjs`, `grade.mjs`, `report-name.mjs`) through
+  [`skill.ts`](../../server/src/skill/skill.ts). Changing a `register.mjs` signature means rerunning `pnpm types:skill`; changing `DIMENSIONS` or `BANDS` reaches the client through `/api/meta` with no client edit.
 - **The browser.** Everything is JSON under `/api` except the report route (`text/plain`). The client imports `shared/` relatively, so `shared/` holds no
   Node imports. Display settings stay in the browser's `localStorage`; board settings go through `/api/settings`.
 - **The tailnet.** [`bin/tailnet.js`](../../bin/tailnet.js) (`pnpm run tailnet`) registers a `tailscale serve` that forwards the tailnet's port to
@@ -178,5 +181,5 @@ row's path, and the shell reloads. The repo comes back on its next `/audit`, whi
     - docker-compose.yml
     - Dockerfile
   kind: subsystem
-  verified: 98d6861f4b244f8c534652a397251ad0cd7acd6f
+  verified: 0251161cdd33ae88e26372d6d4b0bb9eae672a75
 -->
