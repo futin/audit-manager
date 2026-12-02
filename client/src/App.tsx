@@ -53,15 +53,20 @@ function Shell() {
   // Initial load, Retry and a Settings Remove all come through here.
   const load = useCallback(() => fetchRows(true), [fetchRows]);
 
+  // Mirrors whether the board settings have loaded, for the background refresh below. A ref, not a dep, so a settings change never re-registers the listeners.
+  const haveSettings = useRef(false);
+  haveSettings.current = board.settings !== null;
+
   useEffect(() => {
     void load();
   }, [load]);
 
   // The API re-reads the registry and every audits/ folder per request, so the board refetches the list (keeping what it shows meanwhile) whenever the
   // route changes or the tab comes back: a repo re-audited or registered in another window shows up without a reload, and a vanished latest run stops
-  // resolving to the same stale runId.
+  // resolving to the same stale runId. Until the settings have loaded (a first load that failed and recovered here rather than through Retry), each
+  // refresh asks for them too; once they have, it stays rows-only, so it never races a pending Settings save with a GET.
   useEffect(() => {
-    const refresh = () => void fetchRows(false);
+    const refresh = () => void fetchRows(!haveSettings.current);
     const onVisible = () => {
       if (document.visibilityState === 'visible') refresh();
     };

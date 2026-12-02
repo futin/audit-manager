@@ -298,6 +298,8 @@ describe('App shell row refresh', () => {
     return fetchMock;
   }
   const list = (...rows: RowSummary[]): RowsResponse => ({ registry: { readable: true }, rows });
+  // jsdom fires `hashchange` as a task: let the one `beforeEach`'s hash write may have queued fire before the shell is listening, so it is not a refresh.
+  const hashSettled = () => new Promise((r) => setTimeout(r, 0));
   const setVisibility = (state: DocumentVisibilityState) => Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
 
   it('refetches the rows when the tab becomes visible again', async () => {
@@ -319,6 +321,35 @@ describe('App shell row refresh', () => {
     window.location.hash = '#/settings';
     fireEvent(window, new HashChangeEvent('hashchange'));
     expect(await rail().findByText('beta')).toBeInTheDocument();
+  });
+
+  it('loads the board settings on a refresh when the first load failed, not only on Retry', async () => {
+    const fetchMock = mockRows([list(row('a', 'alpha', 0))]);
+    const fallback = fetchMock.getMockImplementation()!;
+    let settingsCalls = 0;
+    // The first settings read finds the API down; every later one answers.
+    fetchMock.mockImplementation((url: string) => (url === '/api/settings' && settingsCalls++ === 0 ? Promise.reject(new TypeError('Failed to fetch')) : fallback(url)));
+    await hashSettled();
+    render(<App />);
+    expect(await screen.findByText('The board API is not reachable.')).toBeInTheDocument();
+    setVisibility('visible');
+    fireEvent(document, new Event('visibilitychange'));
+    expect(await rail().findByText('alpha')).toBeInTheDocument();
+    window.location.hash = '#/settings';
+    const board = within(await screen.findByRole('region', { name: 'Board' }));
+    await waitFor(() => expect(board.getByLabelText(/stale/i)).toHaveValue(String(settings.staleDays)));
+    expect(board.queryByText('Loading…')).not.toBeInTheDocument();
+  });
+
+  it('once the settings have loaded, a refresh reads the rows only', async () => {
+    const fetchMock = mockRows([list(row('a', 'alpha', 0)), list(row('a', 'alpha', 0), row('b', 'beta', 0))]);
+    await hashSettled();
+    render(<App />);
+    expect(await rail().findByText('alpha')).toBeInTheDocument();
+    setVisibility('visible');
+    fireEvent(document, new Event('visibilitychange'));
+    expect(await rail().findByText('beta')).toBeInTheDocument();
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/settings')).toHaveLength(1);
   });
 
   it('a slow answer resolving after a newer one never overwrites it', async () => {
