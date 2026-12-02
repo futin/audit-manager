@@ -7,7 +7,8 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { runCensus } from "../census.mjs";
-import { fileFindings } from "../census-findings.mjs";
+import { fileFindings, mergeFindings } from "../census-findings.mjs";
+import { buildRun } from "../runjson.mjs";
 import { makeDocsSyncRepo } from "./helpers.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -187,4 +188,209 @@ test("file: a bad command line exits 2 with usage on stderr", () => {
     assert.equal(out.status, 2, args.join(" "));
     assert.match(out.stderr, /usage: census-findings\.mjs/);
   }
+});
+
+// --- merge mode: the script owns keyed findings and the priors routed to it ----------------------------------------------------------------------
+
+const GRADE = path.join(__dirname, "..", "grade.mjs");
+const RUNJSON = path.join(__dirname, "..", "runjson.mjs");
+const dimEntry = (extra = {}) => ({ mode: "delta", ledger: true, hits: [], changed: [], dependents: [], sample: [], skipped: [], shards: [], sampleOldest: null, ...extra });
+const scopeWith = (dims = ["docs"], extra = {}) => ({
+  runId: "20261202T100000-abc1234", commit: "abc1234", date: "2026-12-02", scopePath: ".", versions: {}, dims: Object.fromEntries(dims.map((d) => [d, dimEntry()])),
+  ...extra,
+});
+const planned = (paths, plan = {}) => ({ scope: {}, docs: { docs: paths.map((p) => doc(p, "current")), plan: { ...PLAN, planned: paths.length, ...plan } } });
+/** A filed census-findings.json entry. */
+const entry = (file, extra = {}) => ({ key: `docs-sync:${file}`, severity: "Minor", file, line: 1, claim: "never verified against the code it describes",
+  evidence: "docs-sync: unstamped; sources: src/b.ts", ...extra });
+/** A keyed prior finding as run.json stores it. */
+const prior = (id, file, extra = {}) => ({ id, severity: "Minor", dimensions: ["docs"], file, line: 1, claim: "never verified against the code it describes",
+  evidence: "docs-sync: unstamped; sources: src/b.ts", failureScenario: "", verification: "census-verified", status: "new", firstSeen: "2026-11-01",
+  cited: [{ path: file, v: "v1" }], key: `docs-sync:${file}`, ...extra });
+const routeOf = (id, route = "census") => ({ id, route, dim: "docs", firstSeen: "2026-11-01" });
+const merge = ({ findings = [], filed = { findings: [], notCovered: [] }, census = planned([]), scope = scopeWith(), priors = [], routed } = {}) =>
+  mergeFindings({ findings, filed, census, scope, routed: routed ?? priors.map((p) => routeOf(p.id)), priorRun: { date: "2026-11-20", findings: priors } });
+const priorOut = (out, id) => {
+  const hits = out.filter((f) => f.priorId === id);
+  assert.equal(hits.length, 1, `exactly one object for ${id}`);
+  return hits[0];
+};
+const BUGS = { dimensions: ["bugs"], severity: "Important", file: "src/x.ts", line: 4, claim: "b", evidence: "e", failureScenario: "fs", verification: "UPHELD",
+  cited: [{ path: "src/x.ts" }], status: "new" };
+const SECURITY = { ...BUGS, dimensions: ["security"], severity: "Minor", file: "src/y.ts", failureScenario: "", verification: "unverified" };
+
+/** A state dir holding each named JSON file; `null` values are not written. */
+const mergeState = (files) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-cf-merge-"));
+  for (const [name, value] of Object.entries(files)) {
+    if (value === null) continue;
+    fs.writeFileSync(path.join(dir, name), typeof value === "string" ? value : `${JSON.stringify(value, null, 2)}\n`);
+  }
+  return dir;
+};
+const priorFile = (priors) => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-cf-prior-")), "prior.json");
+  fs.writeFileSync(file, JSON.stringify({ date: "2026-11-20", findings: priors }));
+  return file;
+};
+
+test("merge 1: added docs entries sit at their rank among the orchestrator's findings", () => {
+  const out = merge({ findings: [BUGS, SECURITY], filed: { findings: [entry("docs/a.md"), entry("docs/b.md")], notCovered: [] } });
+  assert.deepEqual(out.map((f) => f.file), ["src/x.ts", "docs/a.md", "docs/b.md", "src/y.ts"]);
+  assert.equal(out[0], BUGS);
+  assert.equal(out[3], SECURITY);
+  for (const [i, file] of [[1, "docs/a.md"], [2, "docs/b.md"]]) {
+    assert.deepEqual(out[i], {
+      dimensions: ["docs"], severity: "Minor", file, line: 1, claim: "never verified against the code it describes",
+      evidence: "docs-sync: unstamped; sources: src/b.ts", failureScenario: "", verification: "census-verified", cited: [{ path: file }], status: "new",
+      key: `docs-sync:${file}`,
+    });
+  }
+});
+
+test("merge 2: a second run over its own output leaves the file's bytes alone", () => {
+  const dir = mergeState({
+    "findings.json": [BUGS, SECURITY], "census-findings.json": { findings: [entry("docs/a.md"), entry("docs/b.md")], notCovered: [] },
+    "census.json": planned([]), "scope.json": scopeWith(["docs", "bugs", "security"]), "priors-routed.json": [],
+  });
+  for (let i = 0; i < 2; i++) assert.equal(cli("merge", "--state", dir).status, 0);
+  const first = fs.readFileSync(path.join(dir, "findings.json"), "utf8");
+  assert.equal(readJson(path.join(dir, "findings.json")).length, 4);
+  assert.equal(cli("merge", "--state", dir).status, 0);
+  assert.equal(fs.readFileSync(path.join(dir, "findings.json"), "utf8"), first);
+});
+
+test("merge 3: an unkeyed docs finding is passed through beside the keyed one", () => {
+  const unkeyed = { ...SECURITY, dimensions: ["docs"], file: "docs/a.md", line: 2, claim: "describes a removed flag" };
+  const out = merge({ findings: [unkeyed], filed: { findings: [entry("docs/a.md")], notCovered: [] } });
+  assert.equal(out.length, 2);
+  assert.ok(out.includes(unkeyed));
+  assert.deepEqual(unkeyed, { ...SECURITY, dimensions: ["docs"], file: "docs/a.md", line: 2, claim: "describes a removed flag" });
+  assert.equal(out.find((f) => f.key).line, 1);
+});
+
+const STALE = { claim: "not verified since abc1234; its sources changed", evidence: "docs-sync: stale; changed: src/b.ts" };
+
+test("merge 4: a filed entry with an open prior's key is that prior, still open, with this run's claim — and keeps its id and firstSeen", () => {
+  const out = merge({ priors: [prior("F-1", "docs/a.md")], filed: { findings: [entry("docs/a.md", STALE)], notCovered: [] } });
+  assert.equal(out.length, 1);
+  const f = priorOut(out, "F-1");
+  assert.deepEqual([f.status, f.claim, f.evidence, f.key, f.verification], ["still-open", STALE.claim, STALE.evidence, "docs-sync:docs/a.md", "census-verified"]);
+  const scope = scopeWith();
+  const run = buildRun({ scope, stats: {}, routed: [routeOf("F-1")], findings: out, grades: {}, census: {}, manifest: {}, extras: {}, cost: null });
+  assert.deepEqual([run.findings[0].id, run.findings[0].firstSeen], ["F-1", "2026-11-01"]);
+});
+
+test("merge 5: an orchestrator object for a census-routed prior is dropped", () => {
+  const stray = { ...SECURITY, dimensions: ["docs"], file: "docs/a.md", status: "still-open", priorId: "F-1" };
+  const out = merge({ findings: [stray], priors: [prior("F-1", "docs/a.md")], filed: { findings: [entry("docs/a.md", STALE)], notCovered: [] } });
+  assert.ok(!out.includes(stray));
+  assert.equal(priorOut(out, "F-1").claim, STALE.claim);
+});
+
+test("merge 6: a keyed prior whose doc is planned and verified-current resolves, keeping its claim", () => {
+  const out = merge({ priors: [prior("F-1", "docs/a.md")], census: planned(["docs/a.md"]) });
+  const f = priorOut(out, "F-1");
+  assert.deepEqual(f, {
+    dimensions: ["docs"], severity: "Minor", file: "docs/a.md", line: 1, claim: "never verified against the code it describes",
+    evidence: "docs-sync: unstamped; sources: src/b.ts", failureScenario: "", verification: "docs-sync: verified current", cited: [{ path: "docs/a.md" }],
+    status: "resolved", key: "docs-sync:docs/a.md", priorId: "F-1",
+  });
+});
+
+test("merge 7: a keyed prior whose doc left the plan resolves as no longer planned", () => {
+  const f = priorOut(merge({ priors: [prior("F-1", "docs/a.md")], census: planned(["docs/overview.md"]) }), "F-1");
+  assert.deepEqual([f.status, f.verification], ["resolved", "docs-sync: no longer planned"]);
+});
+
+for (const [scopePath, line] of [[".", "docs/a.md"], ["apps/web", "apps/web/docs/a.md"]]) {
+  test(`merge 8: a keyed prior whose planned doc is missing on disk resolves as doc missing (scopePath ${scopePath})`, () => {
+    const census = planned(["docs/overview.md"], { violations: [`planned-missing: ${line} is planned but missing on disk`] });
+    const f = priorOut(merge({ priors: [prior("F-1", "docs/a.md")], census, scope: scopeWith(["docs"], { scopePath }) }), "F-1");
+    assert.deepEqual([f.status, f.verification], ["resolved", "docs-sync: doc missing"]);
+  });
+}
+
+test("merge 9: a keyed prior is carried-not-run when docs did not run, and runjson accepts the state", () => {
+  const dir = mergeState({
+    "findings.json": [], "census-findings.json": null, "census.json": planned([]), "scope.json": scopeWith(["bugs"]), "priors-routed.json": [routeOf("F-1")],
+  });
+  const r = cli("merge", "--state", dir, "--prior", priorFile([prior("F-1", "docs/a.md")]));
+  assert.equal(r.status, 0, r.stderr);
+  const [f] = readJson(path.join(dir, "findings.json"));
+  assert.deepEqual([f.status, f.reason, f.verification, f.priorId], ["carried-not-run", "dimension not run", "not re-checked", "F-1"]);
+  const out = path.join(dir, "out", "run.json");
+  const run = spawnSync(process.execPath, [RUNJSON, "--state", dir, "--out", out], { encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+});
+
+const UNAVAILABLE = "not re-checked — docs-sync unavailable";
+for (const [n, name, census] of [
+  [10, "the plan is unusable", { scope: {}, docs: { docs: [], planError: "plan: docs-sync-plan must be 1 (got 9)" } }],
+  [11, "the census is step 0's approximation", { docs: { docs: [] } }],
+  [12, "the docs section errored", { scope: {}, errors: { docs: "boom" } }],
+]) {
+  test(`merge ${n}: a keyed prior is carried-unchanged when ${name}`, () => {
+    const f = priorOut(merge({ priors: [prior("F-1", "docs/a.md")], census, filed: null }), "F-1");
+    assert.deepEqual([f.status, f.verification, f.claim], ["carried-unchanged", UNAVAILABLE, "never verified against the code it describes"]);
+  });
+}
+
+test("merge 13: a keyed prior resolves when the docs section ran without a plan", () => {
+  const f = priorOut(merge({ priors: [prior("F-1", "docs/a.md")], census: { scope: {}, docs: { docs: [] } }, filed: null }), "F-1");
+  assert.deepEqual([f.status, f.verification], ["resolved", "docs-sync plan removed"]);
+});
+
+test("merge 14: with no census-findings.json, the entries are recomputed — an unstamped doc stays open", () => {
+  const census = { scope: {}, docs: { docs: [doc("docs/a.md", "unstamped", { sync: { sources: ["src/b.ts"] } })], plan: { ...PLAN } } };
+  const dir = mergeState({ "findings.json": [], "census.json": census, "scope.json": scopeWith(), "priors-routed.json": [routeOf("F-1")] });
+  assert.equal(cli("merge", "--state", dir, "--prior", priorFile([prior("F-1", "docs/a.md")])).status, 0);
+  const [f] = readJson(path.join(dir, "findings.json"));
+  assert.deepEqual([f.status, f.priorId, f.verification], ["still-open", "F-1", "census-verified"]);
+});
+
+test("merge 15: a left-scope prior resolves with its own severity and claim", () => {
+  const p = { ...prior("F-9", "docs/DESIGN.md", { severity: "Important", claim: "the design doc names a removed view" }) };
+  delete p.key;
+  const f = priorOut(merge({ priors: [p], routed: [routeOf("F-9", "left-scope")] }), "F-9");
+  assert.deepEqual([f.status, f.verification, f.severity, f.claim, "key" in f], [
+    "resolved", "left docs scope (docs-sync plan)", "Important", "the design doc names a removed view", false,
+  ]);
+});
+
+test("merge 16: with nothing to add or drop, a hand-formatted findings.json is not rewritten", () => {
+  const text = `${JSON.stringify([BUGS, SECURITY, { ...BUGS, file: "src/z.ts" }])}\n`;
+  const dir = mergeState({ "findings.json": text, "census-findings.json": null, "census.json": planned([]), "scope.json": scopeWith(["bugs"]), "priors-routed.json": [] });
+  assert.equal(cli("merge", "--state", dir).status, 0);
+  assert.equal(fs.readFileSync(path.join(dir, "findings.json"), "utf8"), text);
+});
+
+test("merge 17: of two open priors with one key, the first is still open and the second a duplicate", () => {
+  const out = merge({ priors: [prior("F-1", "docs/a.md"), prior("F-2", "docs/a.md")], filed: { findings: [entry("docs/a.md")], notCovered: [] } });
+  assert.equal(out.length, 2);
+  assert.equal(priorOut(out, "F-1").status, "still-open");
+  const second = priorOut(out, "F-2");
+  assert.deepEqual([second.status, second.verification], ["resolved", "docs-sync: duplicate of F-1"]);
+});
+
+test("merge 18: eight keyed Minors over 5892 docs lines grade 42 E; resolved they grade 100 A", () => {
+  const files = Array.from({ length: 8 }, (_, i) => `docs/d${i}.md`);
+  const census = { ...planned([]), loc: { source: 1000, docs: 5892 } };
+  const grade = (dir) => {
+    assert.equal(spawnSync(process.execPath, [GRADE, "--state", dir], { encoding: "utf8" }).status, 0);
+    const { docs } = readJson(path.join(dir, "grades.json"));
+    return [docs.score, docs.grade];
+  };
+
+  const open = mergeState({ "findings.json": [], "census-findings.json": { findings: files.map((f) => entry(f)), notCovered: [] }, "census.json": census,
+    "scope.json": scopeWith(), "priors-routed.json": [] });
+  assert.equal(cli("merge", "--state", open).status, 0);
+  assert.deepEqual(grade(open), [42, "E"]);
+
+  const ids = files.map((_, i) => `F-${i + 1}`);
+  const resolved = mergeState({ "findings.json": [], "census-findings.json": { findings: [], notCovered: [] }, "census.json": { ...census, docs: planned(files).docs },
+    "scope.json": scopeWith(), "priors-routed.json": ids.map((id) => routeOf(id)) });
+  assert.equal(cli("merge", "--state", resolved, "--prior", priorFile(files.map((f, i) => prior(ids[i], f)))).status, 0);
+  assert.ok(readJson(path.join(resolved, "findings.json")).every((f) => f.status === "resolved"));
+  assert.deepEqual(grade(resolved), [100, "A"]);
 });
