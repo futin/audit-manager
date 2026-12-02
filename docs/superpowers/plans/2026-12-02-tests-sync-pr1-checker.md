@@ -75,11 +75,15 @@ literal code. Write the bodies yourself; disagree with the plan where the spec s
 
 **Files:** Create `skills/audit/test-paths.mjs`, `skills/audit/test/test-paths.test.mjs`. Modify `skills/audit/census.mjs` (move `TEST_FILE_BASENAME_RE`,
 `TEST_DIR_SEGMENTS`, `FIXTURE_DIR_SEGMENTS`, `isTestFile`, `isTestCodeFile`, `isFixturePath` with their doc comments; `isSourceFile` and `CODE_EXTENSIONS`
-stay — `isTestCodeFile` needs the extension set, so move `CODE_EXTENSIONS` too and re-import it in `census.mjs`).
+stay — `isTestCodeFile` needs the extension set, so move `CODE_EXTENSIONS` too; `census.mjs` re-imports `CODE_EXTENSIONS` and `TEST_DIR_SEGMENTS`,
+which `buildTests` still uses at `census.mjs:714` and `:733`).
+
+*Plan's call:* the runner-detection rules (`census.mjs:211-236`) stay in `census.mjs`, against spec §5's "move". tests-sync never detects runners
+itself: bootstrap is SKILL.md prose that reads `tests.runners` from the census CLI's output, so no tests-sync module needs them.
 
 **Interfaces — Produces:** `isTestFile(rel: string): boolean`, `isTestCodeFile(rel): boolean`, `isFixturePath(rel): boolean`,
-`isTestSide(rel): boolean`, `CODE_EXTENSIONS: Set<string>`, all from `skills/audit/test-paths.mjs`; `census.mjs` re-exports the first three unchanged.
-`test-paths.mjs` imports nothing from `census.mjs`.
+`isTestSide(rel): boolean`, `CODE_EXTENSIONS: Set<string>`, `TEST_DIR_SEGMENTS: Set<string>`, all from `skills/audit/test-paths.mjs`; `census.mjs`
+re-exports the first three unchanged. `test-paths.mjs` imports nothing from `census.mjs`.
 
 - [ ] **Step 1: Failing tests** in `test-paths.test.mjs`:
   - `isTestSide` true for: `skills/audit/test/fixture-tools/fake-git.mjs`, `skills/audit/test/fixture-legacy/a.md`, `client/src/__snapshots__/x.snap`,
@@ -112,6 +116,7 @@ stay — `isTestCodeFile` needs the extension set, so move `CODE_EXTENSIONS` too
   - absent file → `null`.
   - `{ schema: 1, suites: [{ name: "a", command: "x {lcov}" }], sources: ["src/**/*.js"] }` → threshold `{ lines: 80, branches: 70 }`, `exclude` `[]`,
     `config` `[]`.
+  - `threshold: { lines: 60 }` → `{ lines: 60, branches: 70 }`; `threshold: { lines: 90, branches: 50 }` kept as given.
   - each throws `PlanError`: invalid JSON; `schema: 2`; `suites: []`; a suite with no `name`; two suites with the same `name`; a command with no
     `{lcov}`; a command with `{lcov}` twice; `sources` missing or empty; `threshold.lines` 120 or −1.
 - `matchGlob`: `src/**/*.js` matches `src/a.js` and `src/x/y/a.js`, not `lib/a.js`; `client/src/**/*.{ts,tsx}` matches `client/src/a/b.tsx`, not
@@ -141,6 +146,8 @@ stay — `isTestCodeFile` needs the extension set, so move `CODE_EXTENSIONS` too
   - One file `src/a.js`: `DA:1,1 DA:2,0 DA:3,0 DA:5,1 BRDA:5,0,0,1 BRDA:5,0,1,-` → `lines [2,4]`, `branches [1,2]`, `uncovered "2-3,5"` (line 5 is
     hit but holds an untaken branch).
   - All lines hit, one branch untaken on line 7 → `uncovered "7"`.
+  - Two records in one lcov text, `src/a.js` (`DA:1,1 DA:2,0`) then `src/b.js` (`DA:1,0 DA:2,0 DA:3,1`) → `a` `lines [1,2]`, `b` `lines [1,3]`: the
+    records are not merged.
   - Union: suite A `DA:2,0`, suite B `DA:2,3` for the same file → line 2 hit; suite A `BRDA:4,0,0,0`, suite B `BRDA:4,0,0,2` → taken.
   - `SF:` as `<gitRoot>/src/a.js`, `./src/a.js` and `src/a.js` all key `src/a.js`; `SF:/elsewhere/x.js` dropped.
   - A `sources` path absent from every suite → the `loaded: false` record above.
@@ -174,13 +181,18 @@ State, first match (spec §5 table): `unmeasured/no-snapshot`; `unmeasured/snaps
 Unreadable = invalid JSON, `schema` ≠ 1, or any `files` entry missing `blob`/`loaded`/`lines`/`branches`/`uncovered`, or a missing top-level
 `measured`/`plan`/`inputs`/`files`/`suites`.
 
-- [ ] **Step 1: Failing tests** — build each snapshot by hand (JSON written with real blob shas from `git hash-object`), no suites run:
+- [ ] **Step 1: Failing tests** — build each snapshot by hand (JSON written with real blob shas from `git hash-object`), no suites run. Every fixture
+  holds at least two sources with distinct numbers (e.g. `src/a.js` `lines [9,10]`, `src/b.js` `lines [5,10]`), and each test asserts the untouched
+  file's state too — so a per-file rule applied to every file, or to none, fails:
   - no plan → `plan: null`, `files: []`; malformed plan → throws `PlanError`.
   - plan, no snapshot → every file `unmeasured/no-snapshot`.
   - each state row reached, one test each: `stale/source` after editing `src/a.js`; `stale/inputs` after editing, after adding and after deleting
     `src/a.test.js`, after editing `package.json` listed in `config`, after editing `test/fixtures/x.json` and `src/__snapshots__/a.snap`;
     `unmeasured/plan-changed` after a plan edit (committed); `unmeasured/new` for an added source; `below` at 79.6 % lines (`lines [796,1000]`);
-    `covered` at exactly 80/70; `covered` with `branches [0,0]`; `below` for `loaded: false`; `unmeasured/suites-failed` when a suite has `ok: false`.
+    `covered` at exactly 80/70; `below` at lines 100 % and branches 69 % (`branches [69,100]`); `covered` with `branches [0,0]`; `below` for
+    `loaded: false`; `unmeasured/suites-failed` when a suite has `ok: false`.
+  - a non-default threshold `{ lines: 50, branches: 40 }`: a file at `lines [49,100]` is `below`, one at `lines [50,100] branches [40,100]` is
+    `covered`.
   - `unmeasured/snapshot-unreadable` for each of: conflict markers in the file, `schema: 2`, a `files` entry without `blob` — `stamp.unreadable` set,
     no throw.
   - `inputsChanged` lists at most 5 paths and `inputsChangedCount` the full count (7 test files edited → 5 + 7).
@@ -215,7 +227,10 @@ Report: one row per file, worst first (`below` before `covered`; then line % asc
 
 `--json <file>`: write the `files` array (fresh numbers) as JSON; a path inside the repo → exit 2 before running anything.
 
-`--stamp`: refuse (exit 1, no file written, reason printed) when `git status --porcelain` shows anything other than `.tests-sync/snapshot.json` —
+Without `--stamp`, a failed suite still prints the report and exits 1.
+
+`--stamp`: the suites always run and the report always prints first (spec §4.2: a refused stamp still prints the report); then refuse (exit 1, no file
+written, reason printed after the report) when `git status --porcelain` shows anything other than `.tests-sync/snapshot.json` —
 an uncommitted or untracked `plan.json` included (`commit the plan first`) — or when any suite has `ok: false`. Otherwise write the snapshot (§4.2
 fields: `schema: 1`, `measured` = full HEAD sha, `plan` = plan blob, `inputs` = `currentInputs`, `files` keyed by path with
 `{ blob, loaded, lines, branches, uncovered }`, `suites`) and commit only that path with the exact stamp message.
@@ -226,6 +241,10 @@ fields: `schema: 1`, `measured` = full HEAD sha, `plan` = plan blob, `inputs` = 
   - after `measure` (no stamp) the tree is clean — nothing written inside the repo.
   - refused, exit 1, no snapshot file: dirty tracked file; untracked file; uncommitted `plan.json` edit; untracked `plan.json`; a suite exiting 1; a
     suite exiting 0 with no lcov (`-`); with an empty lcov (`empty`); with an lcov of garbage text.
+  - a refused stamp on a dirty tree still prints the full report (the per-file rows) before the refusal line.
+  - `measure` (no `--stamp`) with one suite exiting 1 → report printed, exit 1. `--setup` runs `plan.setup` before the suites (setup writes a marker
+    outside the repo; marker present); a failing `setup` → exit 1, no suite run.
+  - exact lines: a file at `lines [796,1000] branches [0,0]` prints a row containing `79% / n/a`, and the summary line reads `<covered>/<total> covered`.
   - a snapshot already dirty in the tree (re-stamp before committing) is allowed.
   - `--json /tmp/…/out.json` writes the files array; `--json <repo>/out.json` exits 2 and runs no suite (a suite that would `touch` a marker proves it).
   - no plan → exit 2. unknown flag → exit 2.
@@ -241,12 +260,16 @@ fields: `schema: 1`, `measured` = full HEAD sha, `plan` = plan blob, `inputs` = 
 **Interfaces — Consumes:** `snapshot`, `measure`, `currentInputs`. **Produces:** `gate(repo, { base, measure = false, git } = {}): { exitCode, lines:
 string[] }`; CLI `tests-sync.mjs check [--base <ref>] [--measure]`.
 
+Usage errors, every subcommand (`measure`, `check`, `check --base`), exit 2 with one stderr line: not in a git repo → `not a git repository`; no plan
+→ `no .tests-sync/plan.json — run /tests-sync to bootstrap one`; a `PlanError` → `tests-sync: plan.json: <message>`; an unknown flag or a missing
+value → the usage line.
+
 `check` with no `--base`: print `snapshot()` as the same table `measure` prints (plus each `why`), exit 0; never runs a command. `--measure` without
 `--base` → exit 2.
 
-`check --base <ref>` — exit 2 when: not a git repo (`not a git repository`), no plan, `<ref>` does not resolve (`cannot resolve <ref>`), or no merge
-base. Changed paths = `git diff --name-only <ref>...HEAD`, deleted files dropped. *Changed sources* = changed ∩ `inScopeSources`. Fail (exit 1) when
-any of:
+`check --base <ref>` — exit 2 also when `<ref>` does not resolve (`cannot resolve <ref>`) or there is no merge base. *Diff* = every path in
+`git diff --name-only <ref>...HEAD`, deletions included. *Changed sources* = the diff's paths that still exist ∩ `inScopeSources`. Rules 3 and 4 read the
+full diff, so a PR that only deletes a test file still needs a re-stamp. Fail (exit 1) when any of:
 1. (stamp form) the snapshot is unreadable → one line `tests-sync: snapshot unreadable — <error>`.
 2. a changed source's state is not `covered` → `path  state  lines% / branches%  first uncovered ranges (first 5)`.
 3. (stamp form) the diff touches a test-side file, a `config` file or `.tests-sync/plan.json`, and the snapshot's `inputs`/`plan` do not match HEAD →
@@ -259,14 +282,19 @@ With `--measure`: run `measure` (no stamp), gate rule 2 on the fresh numbers; ru
 - [ ] **Step 1: Failing tests:**
   - a changed `below`, a changed `stale` and a changed `unmeasured` source each fail; a changed `covered` source passes; an unchanged `below` file
     outside the diff prints `info:` and passes.
-  - a changed test file with the old stamp fails (rule 3); after `measure --stamp` on the branch it passes.
+  - a changed test file with the old stamp fails (rule 3); after `measure --stamp` on the branch it passes. A PR that only deletes a test file fails
+    rule 3 the same way.
+  - exact lines: a changed `below` source at `lines [796,1000] branches [0,0]` prints a row with `below  79% / n/a`; a pass prints exactly
+    `tests-sync: 1 changed source(s) covered`; an uncovered file outside the diff prints a line starting `info: `.
+  - every usage error above: exit 2 and its exact line (plain `check` with no plan; a `PlanError` under `measure` and under `check --base`).
   - `check` without `--base` runs no suite (a suite command that would create a marker file; marker absent).
   - bad `<ref>` → 2; no plan → 2; non-git dir → 2 (Review Focus 3).
   - `--measure` with no snapshot at all passes for a covered changed source and fails for a below one.
   - unreadable snapshot → exit 1 with the line above, even with no changed sources.
-  - **two PRs:** branches `a` and `b` off `main`, each editing a different source + test and stamping. Merge `a` into `main` (squash). Check out
-    `b`'s merge with the new `main` (`git checkout b && git merge main` with `snapshot.json` conflict resolved by taking `b`'s, as a careless hand-merge
-    would) → `check --base main` exits 1 (rule 4). Then re-stamp → exits 0.
+  - **two PRs (silent case, spec §4.2):** branches `a` and `b` off `main`, each editing only a different source (no test, no config) and stamping. Merge
+    `a` into `main` (squash). Check out `b`'s merge with the new `main` (`git checkout b && git merge main`, the `snapshot.json` conflict resolved by
+    taking `b`'s, as a careless hand-merge would) → `check --base main` exits 1 and its output contains exactly the rule-4 line and no rule-2 or
+    rule-3 line. Then `measure --stamp` → exits 0.
 - [ ] **Step 2:** FAIL. **Step 3:** Implement. **Step 4:** PASS.
 - [ ] **Step 5:** Commit `feat(tests-sync): check and the PR gate`.
 
@@ -274,9 +302,10 @@ With `--measure`: run `measure` (no stamp), gate rule 2 on the fresh numbers; ru
 
 **Files:** Modify `skills/audit/test/test-paths.test.mjs`.
 
-- [ ] **Step 1: Failing test** (or passing — it guards Task 1's move): a child `node --input-type=module -e` that imports
-  `skills/tests-sync/tools/tests-sync.mjs` and `skills/audit/census.mjs` (both orders) exits 0 within 10 s and prints both modules' export counts.
-- [ ] **Step 2:** Run; it must pass. If it hangs, tests-sync imports `census.mjs` somewhere — fix the import, not the test.
+- [ ] **Step 1: Test** (a guard for PR 2, when the census will `await import()` tests-sync and a back-import would deadlock): a static import-graph
+  assertion in the style of `skills/audit/test/module-graph.test.mjs:18-35` — follow every relative `import` from each file in
+  `skills/tests-sync/tools/` transitively and assert none reaches `skills/audit/census.mjs`; and assert `test-paths.mjs` has no relative import at all.
+- [ ] **Step 2:** Run; it must pass. Prove it can fail: temporarily add `import "../../audit/census.mjs"` to `plan.mjs`, see it fail, revert.
 - [ ] **Step 3:** Commit `test(audit): tests-sync and the census load together`.
 
 ### Task 8: SKILL.md, plugin strings, CI job and docs
@@ -285,7 +314,9 @@ With `--measure`: run `measure` (no stamp), gate rule 2 on the fresh numbers; ru
 `docs/workflows/ci.md`, `CLAUDE.md`, `docs/overview.md`.
 
 - **SKILL.md** (frontmatter `name: tests-sync`, a description in docs-sync's style: what it does + "Use on /tests-sync or 'measure coverage'"):
-  - *Bootstrap* (no plan): run the census (`node skills/audit/census.mjs <repo>`) and read `tests.runners`; propose `plan.json` — one suite per runner
+  - Every command is written against `$CLAUDE_SKILL_DIR`, as the sibling skills do (`skills/docs-sync/SKILL.md:41-43`, `skills/audit/SKILL.md:115`):
+    `node "$CLAUDE_SKILL_DIR/tools/tests-sync.mjs" …`, and the census as `node "$CLAUDE_SKILL_DIR/../audit/census.mjs" <repo>`.
+  - *Bootstrap* (no plan): run the census and read `tests.runners`; propose `plan.json` — one suite per runner
     with the `{lcov}` rule (node:test: `--experimental-test-coverage --test-reporter=lcov --test-reporter-destination={lcov}`; Jest:
     `--coverage --coverageReporters=lcov --coverageDirectory="$(dirname {lcov})"`), `sources` from the source dirs, `config` from the runners' configs
     and lockfile; show it and write only after the user confirms. Then run `measure` once and propose `exclude` entries for files `loaded: false` that a
@@ -297,9 +328,10 @@ With `--measure`: run `measure` (no stamp), gate rule 2 on the fresh numbers; ru
   and tests-sync (/tests-sync) for test coverage stamps`.
 - **ci.yml:** a second job `tests-sync` (no `name:` — see the file's header), `if: github.event_name == 'pull_request'`, `runs-on: ubuntu-latest`,
   steps: `actions/checkout@v4` with `fetch-depth: 0`; `actions/setup-node@v4` `node-version: 22`; run
-  `node skills/tests-sync/tools/tests-sync.mjs check --base "origin/${{ github.base_ref }}"`. No install (zero-dep). Its context reads
-  `ci / tests-sync`.
-- **ci.md `## The gate`:** a fourth table row `ci / tests-sync` — PRs only; fails when a changed source is not covered by the committed stamp, or
+  `node skills/tests-sync/tools/tests-sync.mjs check --base "origin/${{ github.base_ref }}"`. No install (zero-dep). A plain job's check reports as
+  `tests-sync`, not `ci / tests-sync` — the `ci / <x>` names come from the reusable-workflow call (`ci.yml:1-2`, `:21-22`); say so in the job's
+  comment, and confirm the name on this PR's first run before writing it into ci.md.
+- **ci.md `## The gate`:** a fourth table row `tests-sync` (the name the first run showed) — PRs only; fails when a changed source is not covered by the committed stamp, or
   tests/config/plan changed without a re-stamp, or the stamp does not match the merged tree; how to fix (`/tests-sync`, `measure --stamp`). The
   "Not enforced" paragraph's "three contexts" becomes four.
 - **CLAUDE.md:** the zero-dep bullet names `skills/tests-sync/`; the Tests bullet adds `skills/tests-sync/test/*.test.mjs`; the CLI bullet needs no
