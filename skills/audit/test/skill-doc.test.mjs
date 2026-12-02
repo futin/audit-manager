@@ -21,7 +21,7 @@ function section(prefix) {
 test("SKILL.md names every script and $STATE file the incremental run depends on", () => {
   for (const name of [
     "scope.mjs", "record.mjs", "reconcile.mjs", "grade.mjs", "runjson.mjs", "render-report.mjs", "merge-ledger.mjs", "seed-ledger.mjs", "register.mjs",
-    "agents.json", "findings.json",
+    "agents.json", "findings.json", "census-findings.mjs", "census-findings.json",
   ]) {
     assert.ok(doc.includes(name), `SKILL.md does not mention ${name}`);
   }
@@ -53,11 +53,24 @@ test("§5 states the score formula, the six bands, the overall cap and never gra
 test("the report strings the renderer emits are documented", () => {
   assert.ok(doc.includes("not re-checked — file unchanged"));
   assert.ok(doc.includes("changed, not read"));
+  for (const text of ["Minor (census-verified)", "not re-checked — docs-sync unavailable", "left docs scope (docs-sync plan)", "docs-sync plan removed",
+    "no planned docs in"]) {
+    assert.ok(doc.includes(text), `SKILL.md does not mention ${text}`);
+  }
+});
+
+test("step 3b routes keyed priors to the census script and out-of-plan docs priors to left-scope", () => {
+  const start = doc.indexOf("### 3b. Prior report");
+  assert.ok(start >= 0, "SKILL.md has no ### 3b. Prior report heading");
+  const end = doc.indexOf("\n### ", start + 1);
+  const step = doc.slice(start, end < 0 ? undefined : end);
+  assert.ok(step.includes("| `census` |"), "step 3b has no census route row");
+  assert.ok(step.includes("| `left-scope` |"), "step 3b has no left-scope route row");
 });
 
 test("references/dimensions.md is byte-identical to the Task 1 import", () => {
   const sha = crypto.createHash("sha256").update(fs.readFileSync(path.join(SKILL_DIR, "references", "dimensions.md"))).digest("hex");
-  assert.equal(sha, "f1137301519c7d68c2bd0898ac06eaa569c605c7bc9e14f9a2f60de2fbe79455");
+  assert.equal(sha, "fe048d054585c97c554e814afd71cbfc2b0d65856c2ef4713a8eb36cab1669c0");
 });
 
 test("§2 skips an unnamed deep dimension whose census scope is empty, so nothing grades it from zero findings", () => {

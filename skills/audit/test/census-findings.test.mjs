@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { runCensus } from "../census.mjs";
 import { fileFindings, mergeFindings } from "../census-findings.mjs";
 import { buildRun } from "../runjson.mjs";
-import { makeDocsSyncRepo } from "./helpers.mjs";
+import { makeDocsSyncRepo, N9_DOCS } from "./helpers.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.join(__dirname, "..", "census-findings.mjs");
@@ -393,4 +393,24 @@ test("merge 18: eight keyed Minors over 5892 docs lines grade 42 E; resolved the
   assert.equal(cli("merge", "--state", resolved, "--prior", priorFile(files.map((f, i) => prior(ids[i], f)))).status, 0);
   assert.ok(readJson(path.join(resolved, "findings.json")).every((f) => f.status === "resolved"));
   assert.deepEqual(grade(resolved), [100, "A"]);
+});
+
+// --- layouts: the measure is per doc, so the plan's layout never changes the findings (spec §9) ----------------------------------------------------
+
+test("an as-is plan yields the same per-doc findings as standard-1", () => {
+  // One N9 repo measured before and after one further commit — two separate builds would differ in their baseline shas, which the claims name.
+  const repo = makeDocsSyncRepo();
+  const filed = () => fileFindings({ census: runCensus(repo.dir), scopePath: "." }).findings;
+  const expected = filed();
+  assert.equal(expected.length, 6);
+
+  // Layout as-is, and no kind in the plan or any stamp. Each stamp keeps its `verified`, which stays an ancestor of HEAD.
+  const plan = fs.readFileSync(path.join(repo.dir, "docs/.docs-sync.yml"), "utf8");
+  repo.write("docs/.docs-sync.yml", plan.replace("layout: standard-1", "layout: as-is").replace(/^ {4}kind: .*\n/gm, ""));
+  for (const rel of N9_DOCS) repo.write(rel, fs.readFileSync(path.join(repo.dir, rel), "utf8").replace(/^ {2}kind: .*\n/gm, ""));
+  repo.commit("as-is");
+  for (const rel of [...N9_DOCS, "docs/.docs-sync.yml"]) assert.doesNotMatch(fs.readFileSync(path.join(repo.dir, rel), "utf8"), /kind:/, rel);
+  assert.equal(runCensus(repo.dir).docs.plan.layout, "as-is");
+
+  assert.deepEqual(filed(), expected);
 });
