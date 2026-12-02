@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
 import { gitSafe } from "./git.mjs";
-import { SCHEMA, makeRunId, serializeLedger, templateHash } from "./ledger.mjs";
+import { SCHEMA, makeRunId, serializeLedger, templateHash, writeLedgerFile } from "./ledger.mjs";
 import { countLines } from "./lines.mjs";
 import { READ_THRESHOLD, coveredFraction, readSpans } from "./reads.mjs";
 import { scopePathOf } from "./scope.mjs";
@@ -163,8 +163,11 @@ function main(argv) {
     }
   }
   const ledger = { schema: SCHEMA, scope: scopePathOf(repoRoot), lastFull: null, runs: { [runId]: { date, commit, dirty: false } }, entries };
-  fs.mkdirSync(path.dirname(ledgerFile), { recursive: true });
-  fs.writeFileSync(ledgerFile, serializeLedger(ledger));
+  try {
+    writeLedgerFile(repoRoot, serializeLedger(ledger));
+  } catch (err) {
+    return fail(err.message);
+  }
   process.stdout.write(`seeded ${count} entries from ${auditors.length} auditors; skipped ${skipped} agents (no dimension); dirty assumed false\n`);
   return 0;
 }

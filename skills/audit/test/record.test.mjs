@@ -321,3 +321,26 @@ test("applyRun on the quick tier prunes a dimension's entry on a file only anoth
   const after = applyRun(structuredClone(before), {}, scope, { full: false, inScope });
   assert.deepEqual(Object.keys(after.entries["x.ts"]), ["bugs"]);
 });
+
+test("CLI: an audits/coverage.json that is a symlink is refused (exit 1) and its target is left untouched", () => {
+  const { dir, state } = cliFixture();
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "audit-record-outside-"));
+  const target = path.join(outside, ".zshrc");
+  fs.writeFileSync(target, "export PATH=/usr/bin\n");
+  fs.mkdirSync(path.join(dir, "audits"));
+  fs.symlinkSync(target, path.join(dir, "audits", "coverage.json"));
+  const r = runCli(dir, state);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /audits\/coverage\.json is a symlink — refusing to write the ledger through it/);
+  assert.equal(fs.readFileSync(target, "utf8"), "export PATH=/usr/bin\n");
+});
+
+test("CLI: an audits folder that is a symlink is refused (exit 1) and nothing is written into its target", () => {
+  const { dir, state } = cliFixture();
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "audit-record-outside-"));
+  fs.symlinkSync(outside, path.join(dir, "audits"));
+  const r = runCli(dir, state);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /audits is a symlink — refusing to write the ledger through it/);
+  assert.deepEqual(fs.readdirSync(outside), []);
+});

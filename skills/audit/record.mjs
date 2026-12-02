@@ -7,7 +7,7 @@ import path from "node:path";
 
 import { isMain, parseCli } from "./cli.mjs";
 import { GREP_DIMENSIONS } from "./dimensions.mjs";
-import { SCHEMA, contentVersions, isValid, readLedger, serializeLedger } from "./ledger.mjs";
+import { SCHEMA, contentVersions, isValid, readLedger, serializeLedger, writeLedgerFile } from "./ledger.mjs";
 import { READ_THRESHOLD, coveredFraction } from "./reads.mjs";
 
 const BUCKETS = ["changed", "dependents", "sample"];
@@ -171,8 +171,12 @@ function main(argv) {
   fs.writeFileSync(path.join(state, "coverage-stats.json"), `${JSON.stringify(stats, null, 2)}\n`);
 
   if (!dryRun && Object.values(scope.dims).some((d) => d.ledger)) {
-    fs.mkdirSync(path.dirname(ledgerFile), { recursive: true });
-    fs.writeFileSync(ledgerFile, serializeLedger(after));
+    try {
+      writeLedgerFile(repoRoot, serializeLedger(after));
+    } catch (err) {
+      process.stderr.write(`${err.message}\n`);
+      return 1;
+    }
   }
   const sum = (key) => Object.values(stats).reduce((n, s) => n + (s[key] ?? 0), 0);
   process.stdout.write(`ledger: ${sum("read")} read, ${sum("listed")} listed, ${sum("changedNotRead")} changed-not-read\n`);
