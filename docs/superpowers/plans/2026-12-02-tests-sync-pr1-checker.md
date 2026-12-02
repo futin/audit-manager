@@ -62,7 +62,7 @@ literal code. Write the bodies yourself; disagree with the plan where the spec s
 | `package.json:17` | Modify | `test:skill` adds `'skills/tests-sync/test/*.test.mjs'` |
 | `.claude-plugin/plugin.json:3`, `.claude-plugin/marketplace.json:8` | Modify | description names tests-sync |
 | `.github/workflows/ci.yml` | Modify | `tests-sync` job, `pull_request` only |
-| `docs/workflows/ci.md` | Modify `## The gate` | the `ci / tests-sync` context |
+| `docs/workflows/ci.md` | Modify `## The gate` | the `tests-sync` check |
 | `CLAUDE.md`, `docs/overview.md` | Modify | tests-sync in the zero-dep rule, test command and doc map |
 | `.tests-sync/plan.json`, `.tests-sync/snapshot.json` | Create | this repo's plan and first stamp (Task 9) |
 
@@ -243,7 +243,8 @@ fields: `schema: 1`, `measured` = full HEAD sha, `plan` = plan blob, `inputs` = 
     suite exiting 0 with no lcov (`-`); with an empty lcov (`empty`); with an lcov of garbage text.
   - a refused stamp on a dirty tree still prints the full report (the per-file rows) before the refusal line.
   - `measure` (no `--stamp`) with one suite exiting 1 → report printed, exit 1. `--setup` runs `plan.setup` before the suites (setup writes a marker
-    outside the repo; marker present); a failing `setup` → exit 1, no suite run.
+    outside the repo and the fixture suite exits 1 unless the marker exists; with `--setup` → exit 0); `measure` without `--setup` on the same plan
+    → setup not run, marker absent; a failing `setup` → exit 1, no suite run.
   - exact lines: a file at `lines [796,1000] branches [0,0]` prints a row containing `79% / n/a`, and the summary line reads `<covered>/<total> covered`.
   - a snapshot already dirty in the tree (re-stamp before committing) is allowed.
   - `--json /tmp/…/out.json` writes the files array; `--json <repo>/out.json` exits 2 and runs no suite (a suite that would `touch` a marker proves it).
@@ -268,7 +269,7 @@ value → the usage line.
 `--base` → exit 2.
 
 `check --base <ref>` — exit 2 also when `<ref>` does not resolve (`cannot resolve <ref>`) or there is no merge base. *Diff* = every path in
-`git diff --name-only <ref>...HEAD`, deletions included. *Changed sources* = the diff's paths that still exist ∩ `inScopeSources`. Rules 3 and 4 read the
+`git diff --no-renames --name-only <ref>...HEAD`, deletions included (`--no-renames` so a rename lists both the old and the new path). *Changed sources* = the diff's paths that still exist ∩ `inScopeSources`. Rules 3 and 4 read the
 full diff, so a PR that only deletes a test file still needs a re-stamp. Fail (exit 1) when any of:
 1. (stamp form) the snapshot is unreadable → one line `tests-sync: snapshot unreadable — <error>`.
 2. a changed source's state is not `covered` → `path  state  lines% / branches%  first uncovered ranges (first 5)`.
@@ -283,7 +284,7 @@ With `--measure`: run `measure` (no stamp), gate rule 2 on the fresh numbers; ru
   - a changed `below`, a changed `stale` and a changed `unmeasured` source each fail; a changed `covered` source passes; an unchanged `below` file
     outside the diff prints `info:` and passes.
   - a changed test file with the old stamp fails (rule 3); after `measure --stamp` on the branch it passes. A PR that only deletes a test file fails
-    rule 3 the same way.
+    rule 3 the same way, and so does a PR that only renames a `config` file (`git mv`) under the old stamp.
   - exact lines: a changed `below` source at `lines [796,1000] branches [0,0]` prints a row with `below  79% / n/a`; a pass prints exactly
     `tests-sync: 1 changed source(s) covered`; an uncovered file outside the diff prints a line starting `info: `.
   - every usage error above: exit 2 and its exact line (plain `check` with no plan; a `PlanError` under `measure` and under `check --base`).
@@ -294,7 +295,7 @@ With `--measure`: run `measure` (no stamp), gate rule 2 on the fresh numbers; ru
   - **two PRs (silent case, spec §4.2):** branches `a` and `b` off `main`, each editing only a different source (no test, no config) and stamping. Merge
     `a` into `main` (squash). Check out `b`'s merge with the new `main` (`git checkout b && git merge main`, the `snapshot.json` conflict resolved by
     taking `b`'s, as a careless hand-merge would) → `check --base main` exits 1 and its output contains exactly the rule-4 line and no rule-2 or
-    rule-3 line. Then `measure --stamp` → exits 0.
+    rule-3 line. Then `measure --stamp`, and `check --base main` → exit 0 with the pass line.
 - [ ] **Step 2:** FAIL. **Step 3:** Implement. **Step 4:** PASS.
 - [ ] **Step 5:** Commit `feat(tests-sync): check and the PR gate`.
 
@@ -330,8 +331,9 @@ With `--measure`: run `measure` (no stamp), gate rule 2 on the fresh numbers; ru
   steps: `actions/checkout@v4` with `fetch-depth: 0`; `actions/setup-node@v4` `node-version: 22`; run
   `node skills/tests-sync/tools/tests-sync.mjs check --base "origin/${{ github.base_ref }}"`. No install (zero-dep). A plain job's check reports as
   `tests-sync`, not `ci / tests-sync` — the `ci / <x>` names come from the reusable-workflow call (`ci.yml:1-2`, `:21-22`); say so in the job's
-  comment, and confirm the name on this PR's first run before writing it into ci.md.
-- **ci.md `## The gate`:** a fourth table row `tests-sync` (the name the first run showed) — PRs only; fails when a changed source is not covered by the committed stamp, or
+  comment. Task 9's last step confirms the name on the PR's first run.
+- **ci.md `## The gate`:** a fourth table row `tests-sync` — PRs only; fails when a changed source is not covered by the
+  committed stamp, or
   tests/config/plan changed without a re-stamp, or the stamp does not match the merged tree; how to fix (`/tests-sync`, `measure --stamp`). The
   "Not enforced" paragraph's "three contexts" becomes four.
 - **CLAUDE.md:** the zero-dep bullet names `skills/tests-sync/`; the Tests bullet adds `skills/tests-sync/test/*.test.mjs`; the CLI bullet needs no
@@ -362,3 +364,5 @@ With `--measure`: run `measure` (no stamp), gate rule 2 on the fresh numbers; ru
   (this branch's own new files). Record the output and the covered/total count in the PR's `## Verification`; if the gate fails on this branch's own
   sources, that is the honest first reading — say so in the PR body, do not lower the threshold.
 - [ ] **Step 7:** `pnpm test` → PASS.
+- [ ] **Step 8 (after the PR is opened — the user opens it):** read the PR's checks (`gh pr checks`); if the new job's check is not named
+  `tests-sync`, correct the ci.md row and the ci.yml comment to the shown name in one commit.
