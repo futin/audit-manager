@@ -180,6 +180,19 @@ test("dependents: a doc naming a deleted file, and a doc naming a renamed-away f
   assert.ok(s.dims.docs.changed.includes("docs/u.md"));
 });
 
+test("dependents: a doc's root-relative link is an edge; a mailto: link is not", () => {
+  const files = { ...BASE, "docs/r.md": "See [a](/src/a.ts).\n", "docs/m.md": "[mail](mailto:src/a.ts)\n" };
+  const { dir, head } = makeRepo(files);
+  const run = makeRunId(NOW, head);
+  const entries = cover(dir, Object.keys(files), ["docs"], { run });
+  write(dir, { "src/a.ts": "export const a = 2;\n" });
+  commitAll(dir);
+  const s = scopeOf(dir, ledgerOf({ [run]: { date: "2026-11-01", commit: head, dirty: false } }, entries), { dims: ["docs"] });
+  assert.ok(s.dims.docs.dependents.includes("docs/r.md"), JSON.stringify(s.dims.docs));
+  assert.ok(!s.dims.docs.dependents.includes("docs/m.md"), JSON.stringify(s.dims.docs));
+  assert.ok(!s.dims.docs.changed.includes("docs/m.md"), JSON.stringify(s.dims.docs));
+});
+
 test("dependents use each dependent's own coverage commit", () => {
   const files = { "src/a.ts": "export const a = 1;\n", "src/b.ts": 'import { a } from "./a";\n', "src/c.ts": 'import { a } from "./a";\n', "src/d.ts": "export const d = 4;\n" };
   const { dir, head: c1 } = makeRepo(files);
@@ -205,6 +218,17 @@ test("unreachable coverage commit or a dirty run → the would-be dependent goes
     assert.ok(s.dims.bugs.changed.includes("src/b.ts"), JSON.stringify(row));
     assert.ok(!s.dims.bugs.changed.includes("src/d.ts"), "a file with no dependency edge is not a would-be dependent");
   }
+});
+
+test("unknown baseline: a source and its test paired by name only (no import) both go to changed", () => {
+  const files = { ...BASE, "src/p.ts": "export const p = 1;\n", "src/p.test.ts": "// pairs by name only\n" };
+  const { dir, head } = makeRepo(files);
+  const run = "20261101T000000-x";
+  const row = { date: "2026-11-01", commit: head, dirty: true };
+  const s = scopeOf(dir, ledgerOf({ [run]: row }, cover(dir, Object.keys(files), ["tests"], { run })), { dims: ["tests"] });
+  assert.ok(s.dims.tests.changed.includes("src/p.ts"), JSON.stringify(s.dims.tests));
+  assert.ok(s.dims.tests.changed.includes("src/p.test.ts"), JSON.stringify(s.dims.tests));
+  assert.ok(!s.dims.tests.changed.includes("src/d.ts"), JSON.stringify(s.dims.tests));
 });
 
 test("non-git repo: dependents diff against the run's version snapshot", () => {

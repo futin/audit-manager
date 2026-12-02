@@ -13,6 +13,7 @@ import { DIMENSIONS, GREP_DIMENSIONS } from "./dimensions.mjs";
 import { gitSafe } from "./git.mjs";
 import { contentVersions, isValid, makeRunId, readLedger, templateHash } from "./ledger.mjs";
 import { countLines } from "./lines.mjs";
+import { cleanTarget, linkTargets, resolveLinkTarget } from "./md-links.mjs";
 
 export const SAMPLE_FRACTION = 0.15;
 export const SHARD_TARGET_BYTES = 500 * 1024;
@@ -24,7 +25,6 @@ const ERROR_DIMS = {
   security: ["security"], deadCode: [],
 };
 const MARKDOWN_RE = /\.(md|markdown)$/i;
-const MD_LINK_RE = /\[[^\]]*\]\(([^)]+)\)/g;
 const BACKTICK_RE = /`([^`\n]+)`/g;
 
 // status and diff check each submodule for a dirty work tree by running a child git inside it, which reads the submodule's own config
@@ -86,28 +86,23 @@ function emptyDim(mode, reason, ledger, hits) {
   return { mode, reason, ledger, hits, changed: [], dependents: [], sample: [], skipped: [], shards: null, sampleOldest: null };
 }
 
-/** Candidate repo-relative paths a markdown doc at `docRel` names: link targets and path-shaped backtick spans, repo- or doc-relative. */
+/**
+ * Candidate repo-relative paths a markdown doc at `docRel` names: link targets (`linkTargets`, shared with the census) and path-shaped backtick spans,
+ * cleaned by the same rules (`cleanTarget`).
+ * A leading `/` names the repo root; any other target is read both repo-relative and doc-relative.
+ */
 function docReferences(docRel, content) {
-  const raws = [];
-  for (const re of [MD_LINK_RE, BACKTICK_RE]) {
-    re.lastIndex = 0;
-    let m;
-    while ((m = re.exec(content)) !== null) raws.push(m[1].trim());
+  const targets = linkTargets(content);
+  for (const m of content.matchAll(BACKTICK_RE)) {
+    const target = cleanTarget(m[1]);
+    if (target !== null) targets.push(target);
   }
   const out = new Set();
-  const dir = path.posix.dirname(docRel);
-  for (let raw of raws) {
-    if (/^[a-z]+:/i.test(raw) || raw.startsWith("#") || !/[./]/.test(raw)) continue;
-    raw = raw.split("#")[0].replace(/^<|>$/g, "");
-    try {
-      raw = decodeURI(raw);
-    } catch {
-      // keep the raw text
-    }
-    if (!raw) continue;
-    const candidates = raw.startsWith("/") ? [raw.slice(1)] : [raw, path.posix.join(dir, raw)];
-    for (const c of candidates) {
-      const norm = path.posix.normalize(c);
+  for (const target of targets) {
+    if (!/[./]/.test(target)) continue;
+    const resolved = resolveLinkTarget(docRel, target);
+    const candidates = target.startsWith("/") ? [resolved] : [path.posix.normalize(target), resolved];
+    for (const norm of candidates) {
       if (norm && !norm.startsWith("../") && norm !== "." && norm !== "..") out.add(norm);
     }
   }
@@ -137,18 +132,36 @@ function makeEdgeReader(repoRoot) {
   };
 }
 
-/** True when any of `rel`'s edges points at a path in `targets`; imports resolve against `fileSet` (which includes `targets`). */
-function pointsInto(rel, edges, targets, fileSet) {
+/**
+ * A target set indexed for `pointsInto`, built once per set: `set` the paths; `bySourceStem` source stem → the non-test targets with it; `byTestStem`
+ * test stem → the targets with it.
+ */
+function targetIndex(targets) {
+  const bySourceStem = new Map();
+  const byTestStem = new Map();
+  const push = (map, key, rel) => {
+    if (key === null) return;
+    const list = map.get(key);
+    if (list) list.push(rel);
+    else map.set(key, [rel]);
+  };
+  for (const rel of targets) {
+    if (!isTestFile(rel)) push(bySourceStem, sourceStem(rel), rel);
+    push(byTestStem, testStem(rel), rel);
+  }
+  return { set: targets, bySourceStem, byTestStem };
+}
+
+/** True when any of `rel`'s edges points at a path in `index` (`targetIndex`); imports resolve against `fileSet` (which includes the targets). */
+function pointsInto(rel, edges, index, fileSet) {
   for (const spec of edges.specifiers) {
     const resolved = resolveRelativeImport(rel, spec, fileSet);
-    if (resolved !== null && targets.has(resolved)) return true;
+    if (resolved !== null && index.set.has(resolved)) return true;
   }
-  for (const target of targets) {
-    if (target === rel) continue;
-    if (edges.testOf !== null && !isTestFile(target) && sourceStem(target) === edges.testOf) return true;
-    if (edges.sourceOf !== null && testStem(target) === edges.sourceOf) return true;
-  }
-  for (const ref of edges.docRefs) if (targets.has(ref)) return true;
+  const other = (list) => list !== undefined && list.some((target) => target !== rel);
+  if (edges.testOf !== null && other(index.bySourceStem.get(edges.testOf))) return true;
+  if (edges.sourceOf !== null && other(index.byTestStem.get(edges.sourceOf))) return true;
+  for (const ref of edges.docRefs) if (index.set.has(ref)) return true;
   return false;
 }
 
@@ -243,10 +256,20 @@ export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full,
     if (inGit) return row.commit ? gitDiff(row.commit) : null;
     return row.snapshot ? snapshotDiff(row.snapshot, currentVersions) : null;
   };
-  const diffCache = new Map();
-  const changedSinceCached = (run) => {
-    if (!diffCache.has(run)) diffCache.set(run, changedSince(run));
-    return diffCache.get(run);
+  const allIndex = targetIndex(allFiles);
+  /** Per run id, across all dimensions: `{ index, fileSet }` over the paths changed since that run (fileSet = allFiles ∪ them), or null when unknown. */
+  const baselineCache = new Map();
+  const baselineOf = (run) => {
+    if (!baselineCache.has(run)) {
+      const since = changedSince(run);
+      if (since === null) baselineCache.set(run, null);
+      else {
+        const fileSet = new Set(allFiles);
+        for (const rel of since) fileSet.add(rel);
+        baselineCache.set(run, { index: targetIndex(since), fileSet });
+      }
+    }
+    return baselineCache.get(run);
   };
 
   const out = {};
@@ -285,15 +308,14 @@ export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full,
         continue;
       }
       const edges = readEdges(rel);
-      const since = changedSinceCached(entryOf(rel).run);
-      if (since === null) {
+      const baseline = baselineOf(entryOf(rel).run);
+      if (baseline === null) {
         // Unknown baseline: a file that depends on anything might be stale, so it is re-read; one with no edges keeps its valid entry.
-        if (pointsInto(rel, edges, allFiles, allFiles)) changed.push(rel);
+        if (pointsInto(rel, edges, allIndex, allFiles)) changed.push(rel);
         else rest.push(rel);
         continue;
       }
-      const fileSet = new Set([...allFiles, ...since]);
-      if (pointsInto(rel, edges, since, fileSet)) dependents.push(rel);
+      if (pointsInto(rel, edges, baseline.index, baseline.fileSet)) dependents.push(rel);
       else rest.push(rel);
     }
 

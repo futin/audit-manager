@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Stand-in for git in the census docs-pass budget tests, reached through a symlink named `git` (`fakeGitPathDir` in `../helpers.mjs`). Every call whose
+// Stand-in for git in the census docs-pass budget tests, reached through a symlink named `git` (`fakeGitPathEnv` in `../helpers.mjs`). Every call whose
 // argv holds both `log` and `-1` appends one line to FAKE_GIT_LOG and sleeps FAKE_GIT_SLEEP_MS first; then every call runs the real git (FAKE_GIT_REAL)
 // with the same argv and inherited stdio, exiting with its status. A Node sleep, not `sleep(1)`: a killed fake must leave no child holding the pipe.
 import fs from "node:fs";

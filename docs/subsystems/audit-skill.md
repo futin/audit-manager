@@ -56,6 +56,8 @@ The `docs` section reads the docs-sync plan when the repo has one (`docs/.docs-s
 once, keeps the planned docs inside the audited directory, and gives each its `sync` state and `syncDeadLinks`; `docs.docs` and the docs scope are then
 those docs only, and `docs.plan` carries the layout, counts and the checker's layout violations. A plan the checker rejects is `docs.planError` and the
 section falls back to today's list; without a plan file nothing changes. `scope.mjs` puts every planned doc that is not `current` in the *changed* bucket.
+Both read a doc's links through [`md-links.mjs`](../../skills/audit/md-links.mjs), one parser with one set of rules: scheme links (`https:`, `mailto:`, …)
+and anchor-only links name no file and are not counted, a leading `/` is the repo root, and `<…>` and percent-encoded targets are unwrapped and decoded.
 
 The `deadCode` section runs knip and jscpd only when they are already installed. It looks them up through `AUDIT_KNIP_BIN` / `AUDIT_JSCPD_BIN` (an empty
 string means "not installed"), then `PATH`, and never in the audited repo's own `node_modules` — a checkout could commit an executable there, and a test

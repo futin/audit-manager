@@ -499,6 +499,38 @@ test("docs README entry has links === 2 and deadLinks == [docs/missing.md]", () 
   assert.deepEqual(readme.deadLinks, ["docs/missing.md"]);
 });
 
+test("docs: root-relative, encoded and <…> links resolve; mailto/ftp/https/anchor links are not checked", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (repoDir) => {
+      fs.mkdirSync(path.join(repoDir, "docs"), { recursive: true });
+      fs.writeFileSync(path.join(repoDir, "docs", "run-json.md"), "# run\n");
+      fs.writeFileSync(path.join(repoDir, "docs", "a b.md"), "# ab\n");
+      fs.writeFileSync(
+        path.join(repoDir, "README.md"),
+        "[root](/docs/run-json.md) [mail](mailto:a@b.c) [ftp](ftp://h/x) [enc](docs/a%20b.md) [angle](<docs/a b.md>) [anchor](#top)\n" +
+          "[gone](/docs/missing.md) [web](https://x.y)\n",
+      );
+    },
+  });
+  const readme = runCensus(dir).docs.docs.find((d) => d.path === "README.md");
+  assert.equal(readme.links, 4);
+  assert.deepEqual(readme.deadLinks, ["docs/missing.md"]);
+});
+
+test("docs: a nested doc's root-relative and ../ links resolve", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (repoDir) => {
+      fs.mkdirSync(path.join(repoDir, "docs", "sub"), { recursive: true });
+      fs.writeFileSync(path.join(repoDir, "docs", "run-json.md"), "# run\n");
+      fs.writeFileSync(path.join(repoDir, "docs", "sub", "g.md"), "[r](/README.md) [up](../run-json.md)\n");
+    },
+  });
+  const g = runCensus(dir).docs.docs.find((d) => d.path === "docs/sub/g.md");
+  assert.ok(g, "expected a docs/sub/g.md doc entry");
+  assert.equal(g.links, 2);
+  assert.deepEqual(g.deadLinks, []);
+});
+
 test("docs staleAgainst flags a linked file newer than the doc", () => {
   const { dir } = makeTmpRepo({
     mutate: (repoDir) => {
