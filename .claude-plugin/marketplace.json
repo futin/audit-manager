@@ -5,7 +5,7 @@
     {
       "name": "audit-manager",
       "source": "./",
-      "description": "Incremental whole-repo audit (/audit) with a coverage ledger"
+      "description": "Incremental whole-repo audit (/audit) with a coverage ledger, and docs-sync (/docs-sync) for reference docs"
     }
   ]
 }

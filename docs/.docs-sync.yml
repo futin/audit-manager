@@ -41,6 +41,10 @@ out-of-scope:
     reason: the auditors' contract; changed only with a spec
   - path: skills/audit/test/
     reason: test fixtures
+  - path: skills/docs-sync/SKILL.md
+    reason: the skill's own instructions, not a reference doc
+  - path: skills/docs-sync/references/
+    reason: the skill's reference prose, read by the skill at run time
   - path: .github/pull_request_template.md
     reason: PR template
 overlap-ok:

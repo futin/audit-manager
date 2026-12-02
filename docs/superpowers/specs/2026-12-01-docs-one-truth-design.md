@@ -1,7 +1,7 @@
 # Docs: one source of truth — docs-sync in the plugin, `/audit` reads it — design
 
-Date: 2026-12-01 · Status: draft · Size: project (three PRs: the move, the `as-is` layout, the measure) · Spec 1 of the "interactive" phase; the improve loop
-(`2026-12-01-improve-loop-design.md`, parked draft) is built on top of it
+Date: 2026-12-01 · Status: approved 2026-12-02 · Size: project (three PRs: the move, the `as-is` layout, the measure) · Spec 1 of the "interactive" phase;
+the improve loop (`2026-12-01-improve-loop-design.md`, parked draft) is built on top of it
 
 ## 1. Intent
 
@@ -340,7 +340,7 @@ how the docs section shares its git time budget with the checker's git calls; th
 **Decided by the user:** move docs-sync into the plugin; merge before the improve loop; every non-current doc counts; the denominator stays; `/audit`
 stays read-only; the checker gets no fixed file path, and ixray's docs are edited instead.
 
-**Relayed from the user's fork of this session** (not typed here — confirm when approving): the `as-is` layout beside `standard-1` (§5); layout
+**Relayed from the user's fork of this session** (confirmed by the user at approval, 2026-12-02): the `as-is` layout beside `standard-1` (§5); layout
 violations are info only, never graded (§6.3).
 
 **The author's calls:**

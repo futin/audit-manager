@@ -1,12 +1,14 @@
 # audit-manager
 
-- `skills/audit/` scripts are zero-dependency Node ESM (built-ins only), and so is anything the skill runs. App dependencies (server, client,
-  shared, bin) live in the root `package.json`; nothing under `skills/` may import them.
+- `skills/audit/` and `skills/docs-sync/` scripts are zero-dependency Node ESM (built-ins only), and so is anything either skill runs. App dependencies
+  (server, client, shared, bin) live in the root `package.json`; nothing under `skills/` may import them.
 - Tests: `pnpm test` runs both suites — `node --test` over `skills/audit/test/*.test.mjs` (fixture repos built in tmpdirs via
-  `skills/audit/test/helpers.mjs`) and Jest for `server/` and `client/`.
+  `skills/audit/test/helpers.mjs`) and `skills/docs-sync/tools/*.test.mjs`, and Jest for `server/` and `client/`.
 - Every CLI (skill and `bin/`) guards its main with `isMain(import.meta.url)` from `skills/audit/cli.mjs`, which resolves `process.argv[1]` through
   `fs.realpathSync`: the skill is reached through a symlink. Skill CLIs that take flags parse them with that file's strict `parseCli`, except
-  `register.mjs` and `import-legacy.mjs`, which keep `node:util` `parseArgs` (they reject positionals; import-legacy prints the parse error).
+  `register.mjs` and `import-legacy.mjs`, which keep `node:util` `parseArgs` (they reject positionals; import-legacy prints the parse error), and
+  `skills/docs-sync/tools/provenance.mjs`, the exception to both halves: it keeps its own entry guard (which compares real paths, as `isMain` does)
+  and its own hand-rolled flag parsing.
 - Authored prose (comments, docs) wraps at 160 columns; commit bodies at 72.
 - `skills/audit/references/dimensions.md` is the auditors' contract — change it only with a spec.
 - Architecture and the doc map: `docs/overview.md`. Reference docs are kept in sync by `/docs-sync` against `docs/.docs-sync.yml`.
