@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { ERROR_CODES } from '../../../../shared/errors';
 import type { Meta, RowSummary, RunDetail, RunListItem } from '../../../../shared/types';
 import { DatePicker, type DatePickerChange, type DatePickerPreset } from '../../components/DatePicker';
-import { ApiDownError, ApiError, getJson } from '../../lib/api';
+import { ApiDownError, ApiError, getJson, isAbort } from '../../lib/api';
 import { formatDay, formatDayFull, todayLocal } from '../../lib/dates';
 import { bareRowText } from '../../lib/rows';
 import { routeHref } from '../../lib/route';
@@ -78,13 +78,17 @@ export function RunView({ rows, meta, rowId, runId, findingId, today = todayLoca
   useEffect(() => {
     if (!row || row.state !== 'ok' || wanted === undefined) return;
     let live = true;
+    // Aborted in the cleanup, so a superseded fetch stops; its AbortError, like any late answer, never reaches setState.
+    const ctl = new AbortController();
+    const { signal } = ctl;
     const base = `/api/rows/${encodeURIComponent(rowId)}/runs`;
-    Promise.all([getJson<RunDetail>(`${base}/${encodeURIComponent(wanted)}`), getJson<RunListItem[]>(base)]).then(
+    Promise.all([getJson<RunDetail>(`${base}/${encodeURIComponent(wanted)}`, { signal }), getJson<RunListItem[]>(base, { signal })]).then(
       ([detail, runs]) => live && setState({ key, loaded: { detail, runs } }),
-      (error: unknown) => live && setState({ key, error: error instanceof Error ? error : new Error(String(error)) })
+      (error: unknown) => live && !isAbort(error) && setState({ key, error: error instanceof Error ? error : new Error(String(error)) })
     );
     return () => {
       live = false;
+      ctl.abort();
     };
     // `row` is read for its state and its run set only; a refreshed rows list refetches when the run set changes, not on every new row object.
     // eslint-disable-next-line react-hooks/exhaustive-deps

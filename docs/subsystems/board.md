@@ -52,8 +52,11 @@ records are sorted by `runId`, so the last is the latest run and the one before 
 `run.date`; the record's own `repo` field is never compared with the entry's path (the spec's §5 explains both: `date` is UTC, and a record merged from
 another machine carries another path). The row's `state` is `folder-not-found`, `no-run-record` or `ok`.
 
-Parsed records are memoised by absolute path, keyed on `mtimeMs` and `size`, so a rewritten file is read again; the memo is an LRU capped at `MEMO_MAX`
-entries so a long-lived server does not grow with every rewritten or deleted file.
+Parsed records are memoised by absolute path, keyed on `mtimeMs` and `size`, so a rewritten file is read again under the same key. The memo is bounded
+by liveness, not by count: `readRows`, the full read behind the row list, drops every key it did not just read, so a deleted file or an unregistered repo
+falls out on the next list and the memo never holds more than the live record count. A single `readRow` (run detail, run list, trends, report) never
+prunes, and neither does a list over an unreadable registry. A count cap would thrash: a list reads every record in the same order, so past the cap each
+read would evict the one the next list needs first.
 
 A record the skill never scored (anything imported, anything written before scores existed) is scored in memory by
 [`regrade`](../../server/src/records/regrade.ts) with the skill's `grade.mjs`. A record with `overall.score` and a `score` on every ran dimension is served
@@ -65,7 +68,8 @@ an older letter. The input is never mutated. The rules are in the [health-score 
 [`RowsService`](../../server/src/rows/rows.service.ts) builds every response from `readRow` output, fresh per request. The row list carries, per row, the
 latest run's summary (overall, a grade per dimension in the skill's `DIMENSIONS` order, open counts, mode), the prior run's grade and score, the run count,
 `mdOnly` and the unreadable files. The per-row routes return the run list, one run's full record with its prior run, and the `.md` report — always the file
-beside the record's own `.json`, never `run.reportPath`, and only when it is a regular file.
+beside the record's own `.json`, never `run.reportPath`, and only when it is a regular file. The run detail's `hasReport` comes from the same lookup, so
+the Run page draws its Markdown report link only when the report route would serve the file.
 
 The derived values both sides need live in [`shared/derive.ts`](../../shared/derive.ts), so server and client agree: which finding statuses count as open
 (`openCounts` counts each open finding once by severity, however many dimensions it names), the tier and mode label of a run, and calendar-day helpers.
@@ -105,7 +109,8 @@ Overview, a repo's Run page (optionally a given run and finding), its Trends pag
 Overview. The shell loads `/api/meta`, `/api/rows` and the board settings together, and refetches meta and rows on every route change and whenever the tab
 becomes visible again, so a repo re-audited or registered elsewhere shows up without a reload. Until the board settings have loaded (a first load that
 failed and recovered through a refresh rather than Retry), each refresh asks for them too. Every fetch takes a ticket and only the newest may write, so
-a slow answer never overwrites a newer one. The Run and Trends views fetch their own run detail or trends, keyed by row and run or range; a refreshed row
+a slow answer never overwrites a newer one; each fetch also aborts the one before it.
+The Run and Trends views fetch their own run detail or trends, keyed by row and run or range; a refreshed row
 list refetches them only when the row's run set changes (its latest run id or run count), keeping the old answer on screen until the new one arrives.
 The Run page's findings pane writes each pick into the hash with `replaceState` and is keyed on the run alone, so a re-render that reads that write back
 keeps the picked tab and row, while navigation to another finding selects it.
@@ -113,7 +118,12 @@ keeps the picked tab and row, while navigation to another finding selects it.
 [`api.ts`](../../client/src/lib/api.ts) separates two failures. A network error, or an empty or non-JSON 5xx (what Vite's proxy answers when the API
 container is down), is `ApiDownError`, and the shell replaces the page with a Retry panel. Anything else is `ApiError` with the API's message and, on a 404,
 its machine code from [`shared/errors.ts`](../../shared/errors.ts) (`no-such-repo`, `no-such-run`, `report-missing`); the client branches on the code,
-never on the message text.
+never on the message text. Every request is abandoned after `REQUEST_TIMEOUT_MS` (15 s, headers and body together) as `ApiDownError`, so an API that
+accepts the connection and then stalls still shows the Retry panel. A caller may pass an `AbortSignal`; aborting it rejects with an `AbortError`, never
+`ApiDownError`, so a superseded request never shows the panel. The shell and the Run and Trends views abort their own superseded requests.
+
+The view switch sits inside an [`ErrorBoundary`](../../client/src/components/ErrorBoundary.tsx) keyed on the route: a page that throws while drawing is
+replaced by a `This page could not be drawn: <message>` alert, the rail stays usable, and any navigation clears it.
 
 Settings › Registered repos is the one place the board changes the registry: Remove calls `DELETE /api/registry/:id`, which removes every entry for that
 row's path, and the shell reloads. The repo comes back on its next `/audit`, which registers it again.

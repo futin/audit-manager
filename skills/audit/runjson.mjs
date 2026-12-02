@@ -23,6 +23,27 @@ export const CARRIED_REASONS = ["dimension not run", "auditor at line cap"];
 const STAT_KEYS = ["dispatched", "read", "listed", "changedNotRead", "neverCovered", "oldestCoverage", "readShare"];
 const TOP_LANGUAGES = 5;
 
+const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const isCount = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0;
+
+/**
+ * `census` absent or null passes; otherwise it is an object whose `loc` is absent, null, or `{ total, source?, docs? }` with `total` a finite number ≥ 0 and
+ * `source` / `docs` each absent, null or one. The board renders `loc.total` unguarded, so a record that breaks this is unreadable rather than a blank page.
+ */
+function censusErrors(census) {
+  if (census === undefined || census === null) return [];
+  if (!isObject(census)) return ["census must be an object or null"];
+  const loc = census.loc;
+  if (loc === undefined || loc === null) return [];
+  if (!isObject(loc)) return ["census.loc must be an object or null"];
+  const errors = [];
+  if (!isCount(loc.total)) errors.push("census.loc.total must be a number of at least 0");
+  for (const key of ["source", "docs"]) {
+    if (loc[key] !== undefined && loc[key] !== null && !isCount(loc[key])) errors.push(`census.loc.${key} must be a number of at least 0 or null`);
+  }
+  return errors;
+}
+
 /** Problems with a run.json, as sentences; empty when it is valid. */
 export function validateRun(run) {
   if (!run || typeof run !== "object") return ["run.json is not an object"];
@@ -40,6 +61,7 @@ export function validateRun(run) {
     errors.push("overall.score must be an integer from 0 to 100 or null");
   }
   if (run.overall?.heldBy !== undefined && typeof run.overall.heldBy !== "string") errors.push("overall.heldBy must be a dimension name");
+  errors.push(...censusErrors(run.census));
   if (!Array.isArray(run.findings)) return [...errors, "findings must be an array"];
   run.findings.forEach((f, i) => {
     const at = `finding ${i + 1}${f && f.id ? ` (${f.id})` : ""}`;

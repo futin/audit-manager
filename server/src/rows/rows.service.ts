@@ -6,7 +6,7 @@ import { isDay, modeOf, openCounts } from '../../../shared/derive';
 import { ERROR_CODES } from '../../../shared/errors';
 import type { OverallView, RegistryEntry, RunRecord, RowsResponse, RowSummary, RunDetail, RunListItem, TrendsResponse } from '../../../shared/types';
 import { RegistryService } from '../registry/registry.service';
-import { readRow, type RowData } from '../records/reader';
+import { readRow, readRows, type RowData } from '../records/reader';
 import { SKILL, type Skill } from '../skill/skill';
 import { buildTrends, type TrendRange } from './trends';
 
@@ -23,7 +23,9 @@ export class RowsService {
   list(): RowsResponse {
     const read = this.registry.read();
     const registry = read.readable ? { readable: true } : { readable: false, cause: read.cause };
-    return { registry, rows: read.entries.map((e) => this.summary(readRow(e, this.skill))) };
+    // An unreadable registry gives no entries; a pruning read of none would empty the memo for nothing, so only a readable one does the full read.
+    const rows = read.readable ? readRows(read.entries, this.skill) : [];
+    return { registry, rows: rows.map((r) => this.summary(r)) };
   }
 
   private summary({ entry, state, runs, unreadable, mdOnly }: RowData): RowSummary {
@@ -91,18 +93,30 @@ export class RowsService {
       prior: before ? { runId: before.run.runId, runDay: before.runDay } : null,
       open: openCounts(run.findings),
       mode: modeOf(run, this.skill.DIMENSIONS),
-      regraded: row.runs[index].regraded ?? null
+      regraded: row.runs[index].regraded ?? null,
+      hasReport: this.reportPath(row, index) !== null
     };
   }
 
-  /** The `.md` beside the record's own file; `run.reportPath` is never consulted. */
+  /**
+   * The absolute path of the `.md` beside the record's own file when it is a regular file, else null; `run.reportPath` is never consulted. `detail()` and
+   * `report()` both ask here, so the board's link and the route it opens never disagree.
+   */
+  private reportPath(row: RowData, index: number): string | null {
+    const p = join(row.entry.path, 'audits', row.runs[index].file.replace(/\.json$/, '.md'));
+    try {
+      // lstat, not stat: a symlinked .md could point outside audits/, and the reader skips symlinked records the same way.
+      return lstatSync(p).isFile() ? p : null;
+    } catch {
+      return null;
+    }
+  }
+
   report(id: string, runId: string): string {
     const { row, index } = this.find(id, runId);
-    const md = row.runs[index].file.replace(/\.json$/, '.md');
+    const p = this.reportPath(row, index);
     try {
-      const p = join(row.entry.path, 'audits', md);
-      // lstat, not stat: a symlinked .md could point outside audits/, and the reader skips symlinked records the same way.
-      if (!lstatSync(p).isFile()) throw new Error('not a regular file');
+      if (p === null) throw new Error('no regular .md');
       return readFileSync(p, 'utf8');
     } catch {
       throw new NotFoundException({ message: "This run's markdown report is missing.", code: ERROR_CODES.reportMissing });
