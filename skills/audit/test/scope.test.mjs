@@ -378,3 +378,35 @@ test("CLI: --full is a boolean, so the flag after it is still read", () => {
   const s = JSON.parse(fs.readFileSync(path.join(state, "scope.json"), "utf8"));
   for (const dim of ["bugs", "docs"]) assert.deepEqual([s.dims[dim].mode, s.dims[dim].reason], ["full", "requested"], dim);
 });
+
+// --- a planned doc that is not current is always re-read (docs-sync plan) ---------------------------------------------------------------------------
+
+/** Two docs, both validly covered for `docs` at their present content; `states` gives each doc's census `sync.state` (omitted → no `sync` key). */
+function syncScope(states) {
+  const { dir, head } = makeRepo({ "docs/a.md": "# a\n", "docs/b.md": "# b\n", "src/x.ts": "export const x = 1;\n" });
+  const run = makeRunId(NOW, head);
+  const census = runCensus(dir);
+  for (const d of census.docs.docs) if (states[d.path]) d.sync = { state: states[d.path], sources: [] };
+  const entries = cover(dir, ["docs/a.md", "docs/b.md"], ["docs"], { run });
+  return scopeOf(dir, ledgerOf({ [run]: { date: "2026-11-01", commit: head, dirty: false } }, entries), { census, dims: ["docs"] }).dims.docs;
+}
+
+test("docs-sync: a stale planned doc is changed though the ledger covers its content; a current one follows the ledger", () => {
+  const docs = syncScope({ "docs/a.md": "stale", "docs/b.md": "current" });
+  assert.equal(docs.mode, "delta");
+  assert.ok(docs.changed.includes("docs/a.md"));
+  assert.ok(!docs.changed.includes("docs/b.md"));
+  assert.ok(docs.sample.includes("docs/b.md") || docs.skipped.includes("docs/b.md"));
+});
+
+for (const state of ["unstamped", "untracked", "baseline-missing", "no-sources"]) {
+  test(`docs-sync: a planned doc in state ${state} is always changed`, () => {
+    assert.ok(syncScope({ "docs/a.md": state, "docs/b.md": "current" }).changed.includes("docs/a.md"));
+  });
+}
+
+test("docs-sync: without sync (no plan) both covered docs follow the ledger", () => {
+  const docs = syncScope({});
+  assert.ok(!docs.changed.includes("docs/a.md"));
+  assert.ok(!docs.changed.includes("docs/b.md"));
+});
