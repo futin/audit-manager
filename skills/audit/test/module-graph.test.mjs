@@ -1,5 +1,5 @@
-// The board loads runjson, grade, register and dimensions; none of their static import graphs may reach census.mjs, so the server never loads the
-// census to read the dimension list. dimensions.mjs and lines.mjs are leaves.
+// The board loads the skill modules server/src/skill/skill.ts names; their static import graphs reach none of the transcript, ledger, record or census
+// code, so a failure there can never stop the board from booting. dimensions.mjs, lines.mjs, report-name.mjs and run-schema.mjs are leaves.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -9,6 +9,10 @@ import { fileURLToPath } from "node:url";
 import { countLines } from "../lines.mjs";
 
 const SKILL_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+const SKILL_TS = path.join(SKILL_DIR, "..", "..", "server", "src", "skill", "skill.ts");
+
+/** The `load('<file>.mjs')` names in the board's skill bridge — read as text, so this suite never imports app code. */
+const boardRoots = () => [...fs.readFileSync(SKILL_TS, "utf8").matchAll(/\bload\(\s*['"]([^'"]+\.mjs)['"]\s*\)/g)].map((m) => m[1]);
 
 /** Relative `./x.mjs` specifiers of every static `import … from` / `export … from` in `file`, multi-line import lists included. */
 function relativeImports(file) {
@@ -33,14 +37,24 @@ test("the import scan follows multi-line import lists (scope.mjs reaches census.
   assert.ok(graph(["scope.mjs"]).has("census.mjs"));
 });
 
-test("the board's modules never reach census.mjs", () => {
-  const reached = graph(["runjson.mjs", "grade.mjs", "register.mjs", "dimensions.mjs"]);
-  assert.ok(reached.has("checkpoint.mjs") && reached.has("record.mjs"), "scan found runjson's own imports");
-  assert.ok(!reached.has("census.mjs"), [...reached].join(", "));
+test("skill.ts loads exactly run-schema, dimensions, register, grade and report-name", () => {
+  assert.deepEqual(boardRoots().sort(), ["dimensions.mjs", "grade.mjs", "register.mjs", "report-name.mjs", "run-schema.mjs"]);
 });
 
-test("dimensions.mjs and lines.mjs import nothing", () => {
-  for (const f of ["dimensions.mjs", "lines.mjs"]) assert.doesNotMatch(fs.readFileSync(path.join(SKILL_DIR, f), "utf8"), /^\s*import\b/m, f);
+test("the board's modules reach none of runjson, checkpoint, reads, record, ledger or census", () => {
+  const reached = graph(boardRoots());
+  for (const f of ["runjson.mjs", "checkpoint.mjs", "reads.mjs", "record.mjs", "ledger.mjs", "census.mjs"]) {
+    assert.ok(!reached.has(f), `${f} reached: ${[...reached].join(", ")}`);
+  }
+});
+
+test("the scan reaches runjson's own imports from runjson.mjs (it is not blind)", () => {
+  const reached = graph(["runjson.mjs"]);
+  assert.ok(reached.has("checkpoint.mjs") && reached.has("record.mjs") && reached.has("run-schema.mjs"));
+});
+
+test("dimensions.mjs, lines.mjs, report-name.mjs and run-schema.mjs import nothing", () => {
+  for (const f of ["dimensions.mjs", "lines.mjs", "report-name.mjs", "run-schema.mjs"]) assert.doesNotMatch(fs.readFileSync(path.join(SKILL_DIR, f), "utf8"), /^\s*import\b/m, f);
 });
 
 test("census.mjs no longer exports DIMENSIONS, GREP_DIMENSIONS or countLines", async () => {

@@ -4,7 +4,7 @@ audit-manager is two things in one repo. The Claude Code plugin under `skills/` 
 fixed dimensions and writes a severity-ranked report, a machine-readable run record and a coverage ledger into that repo's `audits/` folder; `/docs-sync`
 (`skills/docs-sync/`) keeps reference docs in line with the code by each doc's provenance stamp, against `docs/.docs-sync.yml`. The board under
 `server/`, `client/` and `shared/` is a local, read-only web app that charts those records across every repo the skill has audited. The two meet only
-through files on disk and four skill modules the board imports; neither calls the other. Install, run and develop commands are in the
+through files on disk and five skill modules the board imports; neither calls the other. Install, run and develop commands are in the
 [README](../README.md).
 
 ## Map
@@ -40,8 +40,9 @@ the docs above describe what the code does now.
   `settings.json` and, on Remove, `registry.json`; compose mounts the projects tree read-only. See [board.md](subsystems/board.md).
 - **The run record is the contract between them.** [run-json.md](subsystems/run-json.md) is the schema; the board validates every record with the skill's
   own `validateRun` rather than a copy. The coverage ledger is the skill's alone — the board never reads it.
-- **The board imports the skill, never the other way round.** [`server/src/skill/skill.ts`](../server/src/skill/skill.ts) loads `runjson.mjs`,
-  `dimensions.mjs`, `register.mjs` and `grade.mjs`, so the record check, the dimension order, the registry format and the score formula each have one home.
+- **The board imports the skill, never the other way round.** [`server/src/skill/skill.ts`](../server/src/skill/skill.ts) loads `run-schema.mjs`,
+  `dimensions.mjs`, `register.mjs`, `grade.mjs` and `report-name.mjs`, so the record check, the dimension order, the registry format, the score formula and
+  the report file-name grammar each have one home.
   Nothing under `skills/` imports the app's dependencies.
 - **The audit skill imports one function from the docs-sync skill beside it.** `census.mjs` loads `snapshot()` from
   [`skills/docs-sync/tools/provenance.mjs`](../skills/docs-sync/tools/provenance.mjs), so a repo's docs are measured by the same checker `/docs-sync`

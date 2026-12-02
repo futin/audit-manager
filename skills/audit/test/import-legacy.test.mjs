@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { validateRun } from "../runjson.mjs";
+import { validateRun } from "../run-schema.mjs";
 import { cliEnv, makeLegacyRepo } from "./helpers.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -88,6 +88,17 @@ test("dry run: a garbled Important line shows `unparsed 1` on the report's line,
   assert.match(lines[first + 1], /^\s+\S.*1 unparsed line/);
   const second = lines.findIndex((l) => l.includes("2026-10-08-audit.json"));
   assert.match(lines[second], /unparsed 0\b/);
+});
+
+test("a name with a number in both positions is not a report: only the canonical one is listed and converted", () => {
+  const repo = makeLegacyRepo({
+    "audits/2026-11-30-audit.md": report("2026-11-30", { minor: ["x.ts:10"] }),
+    "audits/2026-11-30-2-audit-3.md": report("2026-11-30", { minor: ["x.ts:20"] }),
+  });
+  const r = run(["--repo", repo, "--write", "--no-register"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, /2026-11-30-2-audit-3/);
+  assert.deepEqual(fs.readdirSync(at(repo, "audits")).sort(), ["2026-11-30-2-audit-3.md", "2026-11-30-audit.json", "2026-11-30-audit.md"]);
 });
 
 // ---- --write ----

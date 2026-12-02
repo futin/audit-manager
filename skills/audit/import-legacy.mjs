@@ -13,11 +13,12 @@ import { isMain } from "./cli.mjs";
 import { buildRecord, chainRunIds, orderKey, orderReports, warnings } from "./legacy-chain.mjs";
 import { parseHeader, parseReport } from "./legacy-parse.mjs";
 import { readRegistry, registryFile, saveRegistry, upsertEntry } from "./register.mjs";
-import { STATUSES, validateRun } from "./runjson.mjs";
+import { parseReportName } from "./report-name.mjs";
+import { STATUSES, validateRun } from "./run-schema.mjs";
 
 const USAGE = "usage: import-legacy.mjs --repo <path> [--repo <path> …] [--write] [--no-register]";
-// The board's RECORD_RE (server/src/records/reader.ts), narrowed to the markdown reports.
-const REPORT_RE = /^(\d{4}-\d{2}-\d{2})(?:-\d+)?-audit(?:-\d+)?\.md$/;
+/** A markdown report by report-name.mjs's grammar — the one the board reads records by. */
+const isReportMd = (name) => parseReportName(name)?.ext === "md";
 
 const say = (msg) => process.stdout.write(`${msg}\n`);
 const warn = (msg) => process.stderr.write(`import-legacy.mjs: ${msg}\n`);
@@ -40,7 +41,7 @@ function reportsIn(dir) {
     if (err.code === "ENOENT" || err.code === "ENOTDIR") return [];
     throw err;
   }
-  return list.filter((e) => e.isFile() && REPORT_RE.test(e.name)).map((e) => e.name);
+  return list.filter((e) => e.isFile() && isReportMd(e.name)).map((e) => e.name);
 }
 
 /** One hop of the chain: the report, the folder its record is relative to (`root`, holding its `audits/`), that folder's scope, and its runId. */
@@ -77,7 +78,7 @@ function scopedPriors(repo, oldest) {
     }
     const auditsDir = path.dirname(real);
     if (auditsDir === path.join(repo, "audits") || seen.has(real)) break;
-    if (!REPORT_RE.test(path.basename(real)) || path.basename(auditsDir) !== "audits") {
+    if (!isReportMd(path.basename(real)) || path.basename(auditsDir) !== "audits") {
       warn(`prior ${shown} is not a <date>-audit[-N].md (or legacy <date>-N-audit.md) in an audits/ folder — ignored`);
       break;
     }

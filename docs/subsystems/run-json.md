@@ -3,8 +3,8 @@
 One file per /audit run, written beside its markdown report as `audits/<date>-audit[-N].json`. `skills/audit/runjson.mjs` assembles it from the run's
 `$STATE`; `skills/audit/render-report.mjs` renders the markdown report from it alone. The board reads this file, the registry
 (`~/.audit-manager/registry.json`) and, from the same `audits/` folder, the `.md` report beside each record (served as is, never parsed) and the count of
-markdown reports that have no record beside them. It treats a record whose `schema` is not 1, or that fails `validateRun`, as unreadable. `validateRun` in `runjson.mjs` checks
-the fields marked *checked*.
+markdown reports that have no record beside them. It treats a record whose `schema` is not 1, or that fails `validateRun`, as unreadable.
+`validateRun` in `skills/audit/run-schema.mjs` checks the fields marked *checked*.
 
 A field the report needs and this page lacks is added here first, then to the code — never improvised in one place.
 
@@ -113,6 +113,7 @@ no tokens; `runjson.mjs` says so on stderr.
 <!-- docs-sync:
   sources:
     - skills/audit/runjson.mjs
+    - skills/audit/run-schema.mjs
     - skills/audit/render-report.mjs
     - skills/audit/import-legacy.mjs
     - server/src/records/

@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { validateRun } from "../runjson.mjs";
+import { validateRun } from "../run-schema.mjs";
 
 const SKILL_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const REPO = path.join(SKILL_DIR, "..", "..");

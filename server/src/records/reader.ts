@@ -5,9 +5,6 @@ import type { RegistryEntry, Run, RunRecord } from '../../../shared/types';
 import type { Skill } from '../skill/skill';
 import { regrade } from './regrade';
 
-/** `<day>[-N]-audit[-N].json|md`: the plain name, the same-day `-audit-2` and the legacy `-2-audit` (older merge-ledger renames). */
-export const RECORD_RE = /^(\d{4}-\d{2}-\d{2})(?:-\d+)?-audit(?:-\d+)?\.(json|md)$/;
-
 export type RowData = {
   entry: RegistryEntry;
   state: 'ok' | 'no-run-record' | 'folder-not-found';
@@ -85,11 +82,12 @@ export function readRow(entry: RegistryEntry, skill: Skill, seen?: Set<string>):
   }
   const regular = new Map<string, { mtimeMs: number; size: number; day: string; ext: string }>();
   for (const name of names.sort()) {
-    const m = RECORD_RE.exec(name);
-    if (!m) continue;
+    // The skill's report-name grammar: the plain name, the same-day `-audit-2` and the legacy `-2-audit` (older merge-ledger renames).
+    const report = skill.parseReportName(name);
+    if (!report) continue;
     try {
       const st = lstatSync(join(audits, name));
-      if (st.isFile()) regular.set(name, { mtimeMs: st.mtimeMs, size: st.size, day: m[1], ext: m[2] });
+      if (st.isFile()) regular.set(name, { mtimeMs: st.mtimeMs, size: st.size, day: report.date, ext: report.ext });
     } catch {
       // vanished between readdir and lstat
     }

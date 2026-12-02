@@ -1,0 +1,112 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import {
+  GRADED_STATUSES, OPEN_STATUSES, PRIOR_OPEN_STATUSES, STATUS_CLASS, STATUSES, validateRun,
+} from "../run-schema.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const fixture = () => JSON.parse(fs.readFileSync(path.join(__dirname, "fixture-report", "run.json"), "utf8"));
+const sorted = (set) => [...set].sort();
+
+test("STATUSES is the six statuses in report order", () => {
+  assert.deepEqual([...STATUSES], ["new", "still-open", "carried-unchanged", "carried-not-run", "resolved", "refuted"]);
+});
+
+test("the open, graded and prior-open sets are exactly the ones the classification names", () => {
+  assert.deepEqual(sorted(OPEN_STATUSES), sorted(["new", "still-open", "carried-unchanged", "carried-not-run"]));
+  assert.deepEqual(sorted(GRADED_STATUSES), sorted(["new", "still-open", "carried-unchanged"]));
+  assert.deepEqual(sorted(PRIOR_OPEN_STATUSES), sorted(["still-open", "carried-unchanged", "carried-not-run"]));
+});
+
+test("every STATUS_CLASS entry is exactly { open, graded, priorOpen } booleans, and graded and priorOpen imply open", () => {
+  assert.deepEqual(Object.keys(STATUS_CLASS), [...STATUSES]);
+  for (const [status, cls] of Object.entries(STATUS_CLASS)) {
+    assert.deepEqual(Object.keys(cls).sort(), ["graded", "open", "priorOpen"], status);
+    for (const v of Object.values(cls)) assert.equal(typeof v, "boolean", status);
+  }
+  for (const s of GRADED_STATUSES) assert.ok(OPEN_STATUSES.has(s), `graded ${s} is open`);
+  for (const s of PRIOR_OPEN_STATUSES) assert.ok(OPEN_STATUSES.has(s), `prior-open ${s} is open`);
+});
+
+test("STATUS_CLASS and STATUSES are frozen", () => {
+  assert.ok(Object.isFrozen(STATUS_CLASS));
+  assert.ok(Object.isFrozen(STATUSES));
+  for (const cls of Object.values(STATUS_CLASS)) assert.ok(Object.isFrozen(cls));
+});
+
+test("validateRun names all six statuses when a finding's status is unknown", () => {
+  const bad = fixture();
+  bad.findings[0].status = "open";
+  const error = validateRun(bad).find((e) => /status/.test(e));
+  assert.match(error, /status "open" is not one of new \| still-open \| carried-unchanged \| carried-not-run \| resolved \| refuted$/);
+});
+
+test("validateRun accepts the fixture and rejects an unknown status and a missing runId", () => {
+  assert.deepEqual(validateRun(fixture()), []);
+  const bad = fixture();
+  bad.findings[0].status = "open";
+  assert.ok(validateRun(bad).some((e) => /status/.test(e) && /open/.test(e)), validateRun(bad).join("; "));
+  const noId = fixture();
+  delete noId.runId;
+  assert.ok(validateRun(noId).some((e) => /runId/.test(e)));
+});
+
+test("validateRun accepts scores, absent scores, an E grade and a null overall.score", () => {
+  const scored = fixture();
+  scored.dimensions[Object.keys(scored.dimensions)[0]].score = 63;
+  scored.overall = { grade: "C", bump: false, score: 63, heldBy: Object.keys(scored.dimensions)[0] };
+  assert.deepEqual(validateRun(scored), []);
+  const e = fixture();
+  e.dimensions[Object.keys(e.dimensions)[0]].grade = "E";
+  e.overall = { grade: "E", bump: false, score: null };
+  assert.deepEqual(validateRun(e), []);
+});
+
+test("validateRun rejects a malformed score or heldBy with one sentence naming the field", () => {
+  const dim = Object.keys(fixture().dimensions)[0];
+  for (const bad of [101, -1, 62.5, "63"]) {
+    const run = fixture();
+    run.dimensions[dim].score = bad;
+    const errors = validateRun(run);
+    assert.equal(errors.length, 1, errors.join("; "));
+    assert.match(errors[0], new RegExp(`dimensions\\.${dim}\\.score`));
+  }
+  const over = fixture();
+  over.overall = { grade: "B", bump: false, score: 100.5 };
+  assert.match(validateRun(over).join("; "), /overall\.score/);
+  const held = fixture();
+  held.overall = { grade: "B", bump: false, score: 50, heldBy: 7 };
+  assert.match(validateRun(held).join("; "), /overall\.heldBy/);
+});
+
+test("validateRun rejects a malformed census or census.loc with a sentence naming the field", () => {
+  const cases = [
+    [{ loc: { source: 1200 } }, /^census\.loc\.total/],
+    [{ loc: { total: "12", source: null, docs: null } }, /^census\.loc\.total/],
+    [{ loc: { total: 10, source: -1, docs: null } }, /^census\.loc\.source/],
+    [{ loc: { total: 10, source: null, docs: Infinity } }, /^census\.loc\.docs/],
+    [{ loc: 7 }, /^census\.loc /],
+    [7, /^census /],
+    [[], /^census /],
+  ];
+  for (const [census, cause] of cases) {
+    const run = fixture();
+    run.census = census;
+    const errors = validateRun(run);
+    assert.equal(errors.length, 1, `${JSON.stringify(census)}: ${errors.join("; ")}`);
+    assert.match(errors[0], cause);
+  }
+});
+
+test("validateRun accepts census absent, null, loc null, loc with null source/docs and loc with numbers", () => {
+  for (const census of [undefined, null, { loc: null }, { loc: { total: 10, source: null, docs: null } }, { loc: { total: 10 } }, { loc: { total: 10, source: 8, docs: 2 } }]) {
+    const run = fixture();
+    if (census === undefined) delete run.census;
+    else run.census = census;
+    assert.deepEqual(validateRun(run), [], JSON.stringify(census));
+  }
+});

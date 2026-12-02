@@ -142,6 +142,12 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
   repo's chain, with [`legacy-parse.mjs`](../../skills/audit/legacy-parse.mjs) (a pure parser) and [`legacy-chain.mjs`](../../skills/audit/legacy-chain.mjs)
   (ordering, run ids, one record per hop). It is a dry run unless given `--write`, and a writing run registers each repo unless given
   `--no-register`. What an imported record holds is in [run-json.md](run-json.md).
+- Two leaf modules, which import nothing, hold what the scripts above and the board share.
+  [`report-name.mjs`](../../skills/audit/report-name.mjs) is the report file-name grammar: `parseReportName` reads `<date>-audit[-N]` and the legacy
+  `<date>-N-audit` (`.md` or `.json`) and rejects a name with a number in both positions, and `formatReportName` writes either spelling; merge-ledger,
+  legacy-chain, import-legacy and the board's reader all go through it. [`run-schema.mjs`](../../skills/audit/run-schema.mjs) holds `validateRun` and
+  the schema's vocabulary, including `STATUS_CLASS` — each finding status marked open, graded and prior-open — from which `STATUSES` and the
+  `OPEN_STATUSES`, `GRADED_STATUSES` and `PRIOR_OPEN_STATUSES` sets that reconcile, legacy-chain, grade and render-report use are derived.
 
 ## Interfaces
 
@@ -150,12 +156,13 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
   the ledger's `scope` field (the package path inside the work tree) makes a ledger from another scope unusable rather than silently reused.
 - **The registry.** `register.mjs` upserts the audited folder (by realpath, with its scope and a display name) into `registry.json` under `AM_HOME` or
   `~/.audit-manager`, with a temp-file-and-rename write. It is the one write outside the audited repo. `--remove` drops a folder's entries.
-- **The board.** The server loads four skill modules at runtime through
-  [`server/src/skill/skill.ts`](../../server/src/skill/skill.ts): `runjson.mjs` for `validateRun`, `dimensions.mjs` for the dimension list, `register.mjs`
-  for the registry functions, and `grade.mjs` for the score formula and letter bands. `register.mjs`'s JSDoc is the board's type for it, emitted into the
-  committed `register.d.mts` by `pnpm types:skill`. A test asserts that none of these four modules' import graphs reaches `census.mjs`, and that
-  `dimensions.mjs` and `lines.mjs` import nothing. What the board reads from `audits/` is listed in [run-json.md](run-json.md); it never reads
-  `coverage.json`.
+- **The board.** The server loads five skill modules at runtime through
+  [`server/src/skill/skill.ts`](../../server/src/skill/skill.ts): `run-schema.mjs` for `validateRun`, `dimensions.mjs` for the dimension list,
+  `register.mjs` for the registry functions, `grade.mjs` for the score formula and letter bands, and `report-name.mjs` for the report file-name grammar.
+  `register.mjs`'s JSDoc is the board's type for it, emitted into the committed `register.d.mts` by `pnpm types:skill`. A test reads the module list out of
+  `skill.ts` and asserts that none of their import graphs reaches `runjson.mjs`, `checkpoint.mjs`, `reads.mjs`, `record.mjs`, `ledger.mjs` or
+  `census.mjs`, and that `dimensions.mjs`, `lines.mjs`, `report-name.mjs` and `run-schema.mjs` import nothing. What the board reads from `audits/` is
+  listed in [run-json.md](run-json.md); it never reads `coverage.json`.
 - **The plugin install.** The skill ships as the `audit-manager` Claude Code plugin (`.claude-plugin/`), and the installed copy is a copy, not a link:
   `pnpm run plugin:sync` ([`bin/plugin-sync.js`](../../bin/plugin-sync.js)) reinstalls it from pushed work. The model runs each script as
   `node "$CLAUDE_SKILL_DIR/<script>"`, where the skill directory is reached through a symlink — which is why every CLI uses the shared
@@ -185,7 +192,7 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
   default runner. That default, used by the standalone `/docs-sync` CLI, keeps the repo's own config, which on the user's own repo is wanted. This
   covers the git calls only: knip has its own `--trusted` gate above.
 - **One entry guard.** Every CLI guards its main with `isMain(import.meta.url)`, which resolves `process.argv[1]` through `fs.realpathSync`; the library
-  modules (`cli`, `dimensions`, `git`, `lines`, `ledger`, `reads`, `legacy-parse`, `legacy-chain`) have no main. Tests assert the realpath comparison lives only
+  modules (`cli`, `dimensions`, `git`, `lines`, `ledger`, `reads`, `legacy-parse`, `legacy-chain`, `report-name`, `run-schema`) have no main. Tests assert the realpath comparison lives only
   in `cli.mjs` and that every skill CLI still runs its main through a symlinked skill directory. Without it, a CLI reached through the symlink was a
   silent no-op that exited 0 (the comment in `cli.mjs` records the incident).
 - **Strict flags.** Skill CLIs that take flags parse them with `parseCli` (strict `node:util` `parseArgs`); an unknown flag or a flag missing its value is a

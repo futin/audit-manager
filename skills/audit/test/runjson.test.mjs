@@ -7,27 +7,17 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { transcriptUsage } from "../reads.mjs";
-import { assignIds, buildRun, sumUsage, validateRun } from "../runjson.mjs";
+import { assignIds, buildRun, sumUsage } from "../runjson.mjs";
+import { validateRun } from "../run-schema.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.join(__dirname, "..", "runjson.mjs");
-const fixture = () => JSON.parse(fs.readFileSync(path.join(__dirname, "fixture-report", "run.json"), "utf8"));
 
 const rec = (id, usage) => JSON.stringify({ type: "assistant", message: { id, role: "assistant", content: [], usage } });
 const U1 = { input_tokens: 10, cache_read_input_tokens: 100, cache_creation_input_tokens: 5, output_tokens: 7 };
 const AUD1 = [rec("m1", U1), rec("m1", U1), rec("m1", U1), rec("m2", { input_tokens: 1, output_tokens: 2 })].join("\n");
 const AUD2 = rec("m3", { input_tokens: 4, cache_read_input_tokens: 40, cache_creation_input_tokens: 0, output_tokens: 3 });
 const SK1 = rec("m4", { input_tokens: 2, output_tokens: 1 });
-
-test("validateRun accepts the fixture and rejects an unknown status and a missing runId", () => {
-  assert.deepEqual(validateRun(fixture()), []);
-  const bad = fixture();
-  bad.findings[0].status = "open";
-  assert.ok(validateRun(bad).some((e) => /status/.test(e) && /open/.test(e)), validateRun(bad).join("; "));
-  const noId = fixture();
-  delete noId.runId;
-  assert.ok(validateRun(noId).some((e) => /runId/.test(e)));
-});
 
 test("assignIds keeps a priorId and numbers the rest in report order; same file:line without priorId is a new finding", () => {
   const out = assignIds([{ priorId: "F-old-1", file: "a.ts", line: 3 }, { file: "b.ts", line: 1 }, { file: "a.ts", line: 3 }], "R1");
@@ -157,34 +147,6 @@ test("buildRun: no cap → no heldBy key; nothing ran → overall.score is null;
   assert.equal(JSON.parse(fs.readFileSync(none.out, "utf8")).overall.score, null);
 });
 
-test("validateRun accepts scores, absent scores, an E grade and a null overall.score", () => {
-  const scored = fixture();
-  scored.dimensions[Object.keys(scored.dimensions)[0]].score = 63;
-  scored.overall = { grade: "C", bump: false, score: 63, heldBy: Object.keys(scored.dimensions)[0] };
-  assert.deepEqual(validateRun(scored), []);
-  const e = fixture();
-  e.dimensions[Object.keys(e.dimensions)[0]].grade = "E";
-  e.overall = { grade: "E", bump: false, score: null };
-  assert.deepEqual(validateRun(e), []);
-});
-
-test("validateRun rejects a malformed score or heldBy with one sentence naming the field", () => {
-  const dim = Object.keys(fixture().dimensions)[0];
-  for (const bad of [101, -1, 62.5, "63"]) {
-    const run = fixture();
-    run.dimensions[dim].score = bad;
-    const errors = validateRun(run);
-    assert.equal(errors.length, 1, errors.join("; "));
-    assert.match(errors[0], new RegExp(`dimensions\\.${dim}\\.score`));
-  }
-  const over = fixture();
-  over.overall = { grade: "B", bump: false, score: 100.5 };
-  assert.match(validateRun(over).join("; "), /overall\.score/);
-  const held = fixture();
-  held.overall = { grade: "B", bump: false, score: 50, heldBy: 7 };
-  assert.match(validateRun(held).join("; "), /overall\.heldBy/);
-});
-
 test("CLI: an unknown flag or a flag missing its value → exit 2 with usage, writes nothing", () => {
   const fx = stateFixture();
   for (const extra of [["--bogus", "x"], ["--state"]]) {
@@ -193,34 +155,6 @@ test("CLI: an unknown flag or a flag missing its value → exit 2 with usage, wr
     assert.match(r.stderr, /^usage: runjson\.mjs/);
   }
   assert.ok(!fs.existsSync(fx.out));
-});
-
-test("validateRun rejects a malformed census or census.loc with a sentence naming the field", () => {
-  const cases = [
-    [{ loc: { source: 1200 } }, /^census\.loc\.total/],
-    [{ loc: { total: "12", source: null, docs: null } }, /^census\.loc\.total/],
-    [{ loc: { total: 10, source: -1, docs: null } }, /^census\.loc\.source/],
-    [{ loc: { total: 10, source: null, docs: Infinity } }, /^census\.loc\.docs/],
-    [{ loc: 7 }, /^census\.loc /],
-    [7, /^census /],
-    [[], /^census /],
-  ];
-  for (const [census, cause] of cases) {
-    const run = fixture();
-    run.census = census;
-    const errors = validateRun(run);
-    assert.equal(errors.length, 1, `${JSON.stringify(census)}: ${errors.join("; ")}`);
-    assert.match(errors[0], cause);
-  }
-});
-
-test("validateRun accepts census absent, null, loc null, loc with null source/docs and loc with numbers", () => {
-  for (const census of [undefined, null, { loc: null }, { loc: { total: 10, source: null, docs: null } }, { loc: { total: 10 } }, { loc: { total: 10, source: 8, docs: 2 } }]) {
-    const run = fixture();
-    if (census === undefined) delete run.census;
-    else run.census = census;
-    assert.deepEqual(validateRun(run), [], JSON.stringify(census));
-  }
 });
 
 test("buildRun: on the quick tier each dimension's buckets.inScope is its own scope's size", () => {

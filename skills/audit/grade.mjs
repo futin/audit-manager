@@ -10,6 +10,7 @@ import path from "node:path";
 
 import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
+import { GRADED_STATUSES } from "./run-schema.mjs";
 
 export const WEIGHT_CRITICAL = 10;
 export const WEIGHT_IMPORTANT = 3;
@@ -51,14 +52,11 @@ export function overallOf(entries) {
   return out;
 }
 
-/** Statuses that describe an open defect in the repo; carried-not-run, resolved and refuted are not graded. */
-const GRADED = new Set(["new", "still-open", "carried-unchanged"]);
-
 /** Graded C / I / M counts of one dimension; a finding with several dimensions counts in each. */
 export function countSeverities(findings, dim) {
   const counts = { C: 0, I: 0, M: 0 };
   const key = { Critical: "C", Important: "I", Minor: "M" };
-  for (const f of findings) if (GRADED.has(f.status) && f.dimensions.includes(dim) && key[f.severity]) counts[key[f.severity]]++;
+  for (const f of findings) if (GRADED_STATUSES.has(f.status) && f.dimensions.includes(dim) && key[f.severity]) counts[key[f.severity]]++;
   return counts;
 }
 
