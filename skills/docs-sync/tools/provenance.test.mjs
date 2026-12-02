@@ -940,3 +940,181 @@ test('a git mv of the doc keeps its stamp current', () => {
   assert.deepEqual(docs.map((d) => d.path), ['docs/subsystems/a.md'])
   assert.deepEqual(statusOf(r.dir, docs[0]), { state: 'current' })
 })
+
+// --- the as-is layout -------------------------------------------------------------
+
+const AS_IS_PLAN = `docs-sync-plan: 1
+layout: as-is
+docs:
+  - path: guides/api.md
+  - path: docs/notes/flow.md
+    kind: workflow
+`
+
+function asIsPlanOf(docs, outOfScope = []) {
+  return { ...planOf(docs, outOfScope), layout: 'as-is' }
+}
+
+const withLayout = (text, id) => text.replace(/^layout: .*$/m, `layout: ${id}`)
+
+test('as-is: parsePlan accepts a kindless doc and omits the kind key', () => {
+  const plan = parsePlan(AS_IS_PLAN)
+  assert.equal(plan.layout, 'as-is')
+  assert.equal(Object.hasOwn(plan.docs[0], 'kind'), false)
+  assert.equal(plan.docs[1].kind, 'workflow')
+})
+
+test('as-is: the same kindless doc under standard-1 still throws', () => {
+  assert.throws(() => parsePlan(withLayout(AS_IS_PLAN, 'standard-1')), /guides\/api\.md has no kind/)
+})
+
+test('as-is: a given kind must still be a real one', () => {
+  const text = `docs-sync-plan: 1\nlayout: as-is\ndocs:\n  - path: guides/api.md\n    kind: gizmo\n`
+  assert.throws(() => parsePlan(text), /has unknown kind gizmo/)
+})
+
+test('as-is: a kindless doc under an unknown layout id still throws', () => {
+  assert.throws(() => parsePlan(withLayout(AS_IS_PLAN, 'foo')), /has no kind/)
+})
+
+function asIsKindRepo() {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  r.write('guides/api.md', docWith(['src/a.ts']))
+  r.write('docs/notes/arch.md', kindDoc(['src/a.ts'], 'subsystem'))
+  r.write('a.md', kindDoc(['src/a.ts'], 'overview'))
+  r.write('b.md', kindDoc(['src/a.ts'], 'overview'))
+  r.commit('init')
+  return r
+}
+const AS_IS_KIND_DOCS = [
+  { path: 'guides/api.md' },
+  { path: 'docs/notes/arch.md', kind: 'subsystem' },
+  { path: 'a.md', kind: 'overview' },
+  { path: 'b.md', kind: 'overview' },
+]
+
+test('as-is: kindViolations does not judge placement, kinds or duplicates', () => {
+  const r = asIsKindRepo()
+  assert.deepEqual(kindViolations(trackedDocs(r.dir), asIsPlanOf(AS_IS_KIND_DOCS)), [])
+})
+
+test('as-is: the same docs under standard-1 are judged (the fixture discriminates)', () => {
+  const r = asIsKindRepo()
+  const v = kindViolations(trackedDocs(r.dir), planOf(AS_IS_KIND_DOCS))
+  assert.ok(v.some((x) => x.startsWith('kindless: guides/api.md')))
+  assert.ok(v.some((x) => x.startsWith('kind-mismatch: docs/notes/arch.md')))
+  assert.ok(v.some((x) => x.startsWith('duplicate-overview')))
+})
+
+test('as-is: planDrift reports no kind-disagree and no unaccounted', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  r.write('guides/api.md', kindDoc(['src/a.ts'], 'subsystem'))
+  r.write('NOTES.md', '# stray\n')
+  r.commit('init')
+
+  const drift = planDrift(r.dir, asIsPlanOf([{ path: 'guides/api.md', kind: 'workflow' }]), trackedDocs(r.dir))
+  assert.ok(!drift.some((d) => d.startsWith('kind-disagree')))
+  assert.ok(!drift.some((d) => d.startsWith('unaccounted')))
+})
+
+test('as-is: planDrift still holds the plan and the tree to each other', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  r.write('bare.md', '# no stamp block\n')
+  r.write('rogue.md', docWith(['src/a.ts']))
+  r.write('records/old.md', docWith(['src/a.ts']))
+  r.commit('init')
+
+  const plan = asIsPlanOf([{ path: 'gone.md' }, { path: 'bare.md' }], [{ path: 'records/', reason: 'records of a moment' }])
+  const drift = planDrift(r.dir, plan, trackedDocs(r.dir))
+  assert.ok(drift.some((d) => d.startsWith('planned-missing: gone.md')))
+  assert.ok(drift.some((d) => d.startsWith('planned-untracked: bare.md')))
+  assert.ok(drift.some((d) => d.startsWith('tracked-not-in-plan: rogue.md')))
+  assert.ok(drift.some((d) => d.startsWith('out-of-scope-tracked: records/old.md')))
+  assert.ok(!drift.some((d) => d.startsWith('layout-drift')))
+})
+
+test('as-is: per-doc states, dead links and the report read the same under both layouts', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  r.write('src/b.ts', 'export const b = 1\n')
+  const base = r.commit('code')
+  r.write('docs/overview.md', kindDoc(['src/a.ts'], 'overview', base))
+  r.write('docs/subsystems/a.md', `# A\n\nSee [the guide](../missing.md).\n\n` + renderStamp({ sources: ['src/b.ts'], kind: 'subsystem', verified: base }))
+  const planText = `docs-sync-plan: 1\nlayout: standard-1\ndocs:\n  - path: docs/overview.md\n    kind: overview\n  - path: docs/subsystems/a.md\n    kind: subsystem\n`
+  r.write(PLAN_PATH, planText)
+  r.commit('docs')
+  r.write('src/a.ts', 'export const a = 2\n')
+  r.commit('change a')
+
+  const snapshot = () => {
+    const docs = trackedDocs(r.dir)
+    return docs.map((d) => ({ path: d.path, status: statusOf(r.dir, d), links: checkLinks(r.dir, d.path, d.text) }))
+  }
+  const std = run('--repo', r.dir)
+  const stdDocs = snapshot()
+
+  r.write(PLAN_PATH, withLayout(planText, 'as-is'))
+  r.commit('as-is')
+  const asIs = run('--repo', r.dir)
+  const asIsDocs = snapshot()
+
+  assert.equal(std.status, 1)
+  assert.equal(asIs.status, 1)
+  assert.equal(stdDocs[0].status.state, 'stale')
+  assert.equal(stdDocs[1].links.length, 1)
+  assert.equal(asIs.stdout.replace('(as-is)', '(standard-1)'), std.stdout)
+  assert.deepEqual(asIsDocs, stdDocs)
+})
+
+function greenAsIsRepo() {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  const base = r.commit('code')
+  r.write('guides/api.md', docWith(['src/a.ts'], base))
+  r.write('NOTES.md', '# stray\n')
+  r.write(PLAN_PATH, `docs-sync-plan: 1\nlayout: as-is\ndocs:\n  - path: guides/api.md\n`)
+  r.commit('docs')
+  return r
+}
+
+test('as-is: a green repo with a stray markdown file exits 0', () => {
+  const out = run('--repo', greenAsIsRepo().dir)
+  assert.equal(out.status, 0)
+  assert.match(out.stdout, /plan: docs\/\.docs-sync\.yml \(as-is\)/)
+  assert.doesNotMatch(out.stdout, /^layout:/m)
+})
+
+test('as-is: a stamp declaring a bogus kind exits 1 with unknown-kind', () => {
+  const r = greenAsIsRepo()
+  const head = r.g('rev-parse', 'HEAD').stdout.trim()
+  r.write('guides/odd.md', kindDoc(['src/a.ts'], 'gizmo', head))
+  r.write(PLAN_PATH, `docs-sync-plan: 1\nlayout: as-is\ndocs:\n  - path: guides/api.md\n  - path: guides/odd.md\n`)
+  r.commit('odd doc')
+
+  const out = run('--repo', r.dir)
+  assert.equal(out.status, 1)
+  assert.match(out.stdout, /unknown-kind: guides\/odd\.md declares gizmo/)
+})
+
+for (const id of ['as_is', 'foo']) {
+  test(`as-is: an unknown layout id ${id} reports layout-drift and exits 1`, () => {
+    const r = greenPlanRepo()
+    const plan = planOf([{ path: 'docs/overview.md', kind: 'overview' }])
+    plan.layout = id
+    const drift = planDrift(r.dir, plan, trackedDocs(r.dir)).filter((d) => d.startsWith('layout-drift'))
+    assert.deepEqual(drift, [
+      `layout-drift: plan declares layout ${id}, this tool implements standard-1, as-is — run migration or update the skill`,
+    ])
+
+    r.write(PLAN_PATH, withLayout(fs.readFileSync(path.join(r.dir, PLAN_PATH), 'utf8'), id))
+    r.commit(`layout ${id}`)
+    assert.equal(run('--repo', r.dir).status, 1)
+  })
+}
+
+test('as-is: a near-miss id is not as-is — a kindless doc throws', () => {
+  assert.throws(() => parsePlan(withLayout(AS_IS_PLAN, 'as_is')), /guides\/api\.md has no kind/)
+})
