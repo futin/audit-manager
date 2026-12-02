@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom';
 import * as React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { REQUEST_TIMEOUT_MS } from '../../client/src/lib/api';
 import { tabRows } from '../../client/src/lib/findings';
 import { useRoute } from '../../client/src/lib/route';
 import { RunView } from '../../client/src/views/Run/RunView';
@@ -44,9 +45,10 @@ const json = (body: unknown, status = 200) =>
   Promise.resolve({ ok: status < 400, status, headers: { get: () => 'application/json' }, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 
 /** `detail` answers any `/runs/<id>` request; `byRun` overrides per run id. */
-function mockApi(o: { detail?: RunDetail; runs?: RunListItem[]; runStatus?: number; runMessage?: string; runCode?: string; down?: boolean }) {
+function mockApi(o: { detail?: RunDetail; runs?: RunListItem[]; runStatus?: number; runMessage?: string; runCode?: string; down?: boolean; stall?: boolean }) {
   const fetchMock = jest.fn((url: string) => {
     if (o.down) return Promise.reject(new TypeError('Failed to fetch'));
+    if (o.stall) return new Promise<never>(() => undefined);
     if (url === `/api/rows/${ID}/runs`) return json(o.runs ?? runsList(['r1', '2026-11-30']));
     if (url.startsWith(`/api/rows/${ID}/runs/`)) return o.runStatus ? json({ message: o.runMessage ?? 'No such run.', ...(o.runCode ? { code: o.runCode } : {}) }, o.runStatus) : json(o.detail);
     return json({ message: 'nope' }, 404);
@@ -665,6 +667,20 @@ describe('RunView states', () => {
     mockApi({ down: true });
     renderRun(okRow('r1'), { runId: 'r1' });
     expect(await screen.findByText('The board API is not reachable.')).toBeInTheDocument();
+  });
+
+  // A timeout is the one ApiDownError whose own message differs ('did not answer in 15 s'), so only this case pins RunView's not-reachable wording.
+  it('says the board API is not reachable, not the timeout message, when the run fetch times out', async () => {
+    jest.useFakeTimers();
+    try {
+      mockApi({ stall: true });
+      renderRun(okRow('r1'), { runId: 'r1' });
+      await act(() => jest.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS));
+      expect(screen.getByText('The board API is not reachable.')).toBeInTheDocument();
+      expect(screen.queryByText(/did not answer/)).not.toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('says No such repo. for an unknown row id', async () => {
