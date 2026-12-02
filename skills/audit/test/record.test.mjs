@@ -294,6 +294,25 @@ test("coverageStats on the quick tier counts each dimension over its own inScope
   assert.equal(stats.bugs.readShare, 0);
 });
 
+test("coverageStats: a quick-tier dim without inScope counts every captured version; a ledger:false dim gets every stat null", () => {
+  const quick = { ...dimOf({ mode: "full", reason: "quick tier", shards: null }) };
+  const scope = scopeOf({ bugs: quick, docs: quick, security: dimOf({ changed: ["x.ts"], ledger: false }) }, { "a.md": 5, "x.ts": 10, "y.ts": 10, "z.ts": 10 });
+  const ledger = ledgerOf({
+    "a.md": { docs: entry({ tpl: "t:docs" }), bugs: entry(), security: entry({ tpl: "t:security" }) },
+    "x.ts": { bugs: entry({ kind: "listed" }), security: entry({ tpl: "t:security" }) },
+  });
+  const stats = coverageStats(scope, {}, ledger);
+  assert.equal(stats.bugs.dispatched, null);
+  assert.equal(stats.docs.dispatched, null);
+  assert.equal(stats.bugs.neverCovered, 2);
+  assert.equal(stats.bugs.readShare, 0.25);
+  assert.equal(stats.docs.neverCovered, 3);
+  assert.equal(stats.docs.readShare, 0.25);
+  assert.deepEqual(stats.security, {
+    dispatched: null, read: null, listed: null, changedNotRead: null, neverCovered: null, oldestCoverage: null, readShare: null,
+  });
+});
+
 test("applyRun on the quick tier prunes a dimension's entry on a file only another dimension's inScope holds", () => {
   const quickDim = (inScope) => ({ ...dimOf({ mode: "full", reason: "quick tier", shards: null }), inScope });
   const scope = scopeOf({ docs: quickDim(["a.md"]), bugs: quickDim(["a.md", "x.ts"]) }, { "a.md": 5, "x.ts": 10 });
