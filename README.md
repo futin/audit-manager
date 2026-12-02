@@ -84,7 +84,8 @@ converted stops its repo's chain there (exit 1) and the error names the file. Re
 
 ## Develop
 
-`pnpm install`, then `pnpm test` — it runs the skill suite (`node --test` over `skills/audit/test/`) and the app suites (Jest over `test/`).
+`pnpm install`, then `pnpm test` — it runs the skill suite (`node --test` over `skills/audit/test/` and `skills/docs-sync/tools/`) and the app suites
+(Jest over `test/`).
 After changing an exported signature in `skills/audit/register.mjs`, run `pnpm types:skill` to regenerate the committed `register.d.mts` the board's
 types come from; a Jest test fails while the two differ.
 
