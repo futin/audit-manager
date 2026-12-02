@@ -164,3 +164,80 @@ test("CLI: an unknown flag or a flag missing its value → exit 2 with usage", (
     assert.match(r.stderr, /^usage: reconcile\.mjs/);
   }
 });
+
+// --- docs-sync routes: `census` (keyed priors) and `left-scope` (docs priors on a doc the plan does not list) ----------------------------------------
+
+const keyed = (id, extra = {}) => ({ ...finding(id, ["docs"], ["docs/a.md"], { severity: "Minor" }), key: "docs-sync:docs/a.md", ...extra });
+const planCensus = (planned = ["docs/overview.md"]) => ({
+  scope: {},
+  docs: { docs: planned.map((p) => ({ path: p })), plan: { path: "docs/.docs-sync.yml", layout: "standard-1", planned: planned.length, outOfScope: 0, violations: [] } },
+});
+const docsRuns = (files = ["docs/a.md", "docs/overview.md"]) => scopeOf({ docs: dimOf({ changed: files }) }, files);
+const quickDocs = (files = ["docs/a.md"]) => scopeOf({ docs: dimOf({ reason: "quick tier", shards: null, mode: "full" }) }, files);
+const routeWith = (findings, scope, census, full = false) => routePriors({ priorRun: { findings }, scope, full, census });
+const routesOf = (out) => out.map(({ route, dim }) => ({ route, dim }));
+
+test("docs-sync: a keyed prior goes to the census script though its doc is in changed", () => {
+  assert.deepEqual(routesOf(routeWith([keyed("F-1")], docsRuns(), planCensus())), [{ route: "census", dim: "docs" }]);
+});
+
+test("docs-sync: a keyed prior goes to the census script when docs did not run", () => {
+  const scope = scopeOf({ bugs: dimOf({ changed: ["a.ts"] }) }, ["a.ts"]);
+  assert.deepEqual(routesOf(routeWith([keyed("F-1")], scope, planCensus())), [{ route: "census", dim: "docs" }]);
+});
+
+test("docs-sync: a keyed prior goes to the census script under --full and on the quick tier", () => {
+  assert.deepEqual(routesOf(routeWith([keyed("F-1")], docsRuns(), planCensus(), true)), [{ route: "census", dim: "docs" }]);
+  assert.deepEqual(routesOf(routeWith([keyed("F-1")], quickDocs(), planCensus())), [{ route: "census", dim: "docs" }]);
+});
+
+test("docs-sync: a resolved keyed prior is not routed", () => {
+  assert.deepEqual(routeWith([keyed("F-1", { status: "resolved" })], docsRuns(), planCensus()), []);
+});
+
+const docsPrior = (file, dimensions = ["docs"]) => finding("F-9", dimensions, [file], { severity: "Minor" });
+
+for (const file of ["docs/superpowers/specs/x.md", "docs/DESIGN.md"]) {
+  test(`docs-sync: an unkeyed docs prior on ${file}, not planned, leaves the docs scope`, () => {
+    assert.deepEqual(routesOf(routeWith([docsPrior(file)], docsRuns([file, "docs/overview.md"]), planCensus())), [{ route: "left-scope", dim: "docs" }]);
+  });
+}
+
+for (const [name, prior, census] of [
+  ["a planned doc", docsPrior("docs/overview.md"), planCensus()],
+  ["a docs+bugs prior", docsPrior("docs/superpowers/specs/x.md", ["docs", "bugs"]), planCensus()],
+  ["a docs prior on code", docsPrior("skills/audit/census.mjs"), planCensus()],
+  ["a census with no plan", docsPrior("docs/superpowers/specs/x.md"), { scope: {}, docs: { docs: [] } }],
+]) {
+  test(`docs-sync: ${name} routes as it would without the census`, () => {
+    const files = [prior.file, "docs/overview.md"];
+    const scope = scopeOf({ docs: dimOf({ changed: files }), bugs: dimOf({ changed: files }) }, files);
+    const out = routeWith([prior], scope, census);
+    assert.deepEqual(out, routePriors({ priorRun: { findings: [prior] }, scope, full: false }));
+    assert.notEqual(out[0].route, "left-scope");
+  });
+}
+
+test("docs-sync: an unkeyed docs prior on an unplanned doc is carried-not-run when docs does not run", () => {
+  const scope = scopeOf({ bugs: dimOf({ changed: ["a.ts"] }) }, ["a.ts"]);
+  assert.deepEqual(routesOf(routeWith([docsPrior("docs/superpowers/specs/x.md")], scope, planCensus())), [{ route: "carried-not-run", dim: "docs" }]);
+});
+
+test("docs-sync: left-scope works on the quick tier", () => {
+  assert.deepEqual(routesOf(routeWith([docsPrior("docs/DESIGN.md")], quickDocs(["docs/DESIGN.md"]), planCensus())), [{ route: "left-scope", dim: "docs" }]);
+});
+
+test("docs-sync CLI: reads census.json beside scope.json and routes census and left-scope with firstSeen", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-reconcile-"));
+  fs.writeFileSync(path.join(dir, "scope.json"), JSON.stringify(docsRuns(["docs/a.md", "docs/superpowers/specs/x.md"])));
+  fs.writeFileSync(path.join(dir, "census.json"), JSON.stringify(planCensus(["docs/a.md"])));
+  const priorFile = path.join(dir, "prior.json");
+  const prior = { date: "2026-11-20", findings: [keyed("F-1", { firstSeen: "2026-11-01" }), docsPrior("docs/superpowers/specs/x.md")] };
+  fs.writeFileSync(priorFile, JSON.stringify(prior));
+  const r = spawnSync(process.execPath, [CLI, "--state", dir, "--prior", priorFile], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, "priors-routed.json"), "utf8")), [
+    { id: "F-1", route: "census", dim: "docs", firstSeen: "2026-11-01" },
+    { id: "F-9", route: "left-scope", dim: "docs", firstSeen: "2026-11-20" },
+  ]);
+});

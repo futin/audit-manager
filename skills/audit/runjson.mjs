@@ -120,6 +120,7 @@ function runFinding(f, { versions, firstSeenOf, date }) {
     id: f.id, severity: f.severity, dimensions: f.dimensions, file: f.file, line: f.line, claim: f.claim, evidence: f.evidence ?? "",
     failureScenario: f.failureScenario ?? "", verification: f.verification ?? "", status: f.status, ...(f.reason ? { reason: f.reason } : {}),
     firstSeen: f.firstSeen ?? firstSeenOf.get(f.id) ?? date, cited, ...(f.fix !== undefined ? { fix: f.fix } : {}),
+    ...(f.key !== undefined ? { key: f.key } : {}),
   };
 }
 

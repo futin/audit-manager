@@ -1,0 +1,416 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { runCensus } from "../census.mjs";
+import { fileFindings, mergeFindings } from "../census-findings.mjs";
+import { buildRun } from "../runjson.mjs";
+import { makeDocsSyncRepo, N9_DOCS } from "./helpers.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const CLI = path.join(__dirname, "..", "census-findings.mjs");
+const B0 = "abc1234def5678abc1234def5678abc1234def56";
+
+const PLAN = { path: "docs/.docs-sync.yml", layout: "standard-1", planned: 1, outOfScope: 1, violations: [] };
+const SCOPE_BULLET = "docs scope follows docs/.docs-sync.yml: 1 planned, 1 out-of-scope entries";
+
+/** A census docs entry with a sync state; `sync` and `syncDeadLinks` overrides go in `extra`. */
+const doc = (p, state, { sync = {}, dead = [] } = {}) => ({
+  path: p, links: 0, deadLinks: [], staleAgainst: [], sync: { state, sources: [], ...sync }, syncDeadLinks: dead,
+});
+const censusOf = (docs, plan = {}) => ({ scope: {}, docs: { docs, plan: { ...PLAN, planned: docs.length, ...plan } } });
+const one = (entry, scopePath = ".") => {
+  const { findings } = fileFindings({ census: censusOf([entry]), scopePath });
+  assert.equal(findings.length, 1);
+  return findings[0];
+};
+const cli = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
+const stateDir = (census, scope = { scopePath: "." }) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-cf-"));
+  fs.writeFileSync(path.join(dir, "census.json"), `${JSON.stringify(census, null, 2)}\n`);
+  fs.writeFileSync(path.join(dir, "scope.json"), `${JSON.stringify(scope, null, 2)}\n`);
+  return dir;
+};
+const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
+
+// --- file mode: one keyed Minor per planned doc that is not verified-current ------------------------------------------------------------------------
+
+test("file: unstamped → never verified, with its sources", () => {
+  assert.deepEqual(one(doc("docs/a.md", "unstamped", { sync: { sources: ["src/b.ts", "src/c.ts"] } })), {
+    key: "docs-sync:docs/a.md",
+    severity: "Minor",
+    file: "docs/a.md",
+    line: 1,
+    claim: "never verified against the code it describes",
+    evidence: "docs-sync: unstamped; sources: src/b.ts, src/c.ts",
+  });
+});
+
+test("file: untracked → planned but carries no stamp", () => {
+  const f = one(doc("CLAUDE.md", "untracked"));
+  assert.deepEqual([f.line, f.claim, f.evidence], [1, "planned but carries no docs-sync stamp", "docs-sync: untracked"]);
+});
+
+test("file: baseline-missing names the baseline's first seven characters", () => {
+  const f = one(doc("docs/a.md", "baseline-missing", { sync: { verified: B0 } }));
+  assert.deepEqual([f.claim, f.evidence], ["its verified baseline abc1234 is not an ancestor of HEAD", "docs-sync: baseline-missing"]);
+});
+
+test("file: no-sources", () => {
+  const f = one(doc("docs/a.md", "no-sources", { sync: { verified: B0 } }));
+  assert.deepEqual([f.claim, f.evidence], ["tracked but declares no sources", "docs-sync: no-sources"]);
+});
+
+test("file: stale names its baseline and the changed sources", () => {
+  const f = one(doc("docs/a.md", "stale", { sync: { verified: B0, sources: ["src/"], changed: ["src/b.ts", "src/c.ts"] } }));
+  assert.deepEqual([f.claim, f.evidence], ["not verified since abc1234; its sources changed", "docs-sync: stale; changed: src/b.ts, src/c.ts"]);
+});
+
+test("file: stale lists five changed paths, then a count", () => {
+  const changed = ["s1.ts", "s2.ts", "s3.ts", "s4.ts", "s5.ts", "s6.ts", "s7.ts"];
+  const f = one(doc("docs/a.md", "stale", { sync: { verified: B0, changed } }));
+  assert.equal(f.evidence, "docs-sync: stale; changed: s1.ts, s2.ts, s3.ts, s4.ts, s5.ts (+2 more)");
+});
+
+test("file: current with dead links sits at the first dead line", () => {
+  const dead = [
+    { line: 9, target: "docs/gone.md", reason: "no such file" },
+    { line: 12, target: "#x", reason: "no such heading in this doc" },
+  ];
+  const f = one(doc("docs/a.md", "current", { dead }));
+  assert.deepEqual([f.line, f.claim, f.evidence], [
+    9,
+    "has dead links or anchors",
+    "docs-sync: 2 dead: docs/gone.md (no such file); #x (no such heading in this doc)",
+  ]);
+});
+
+test("file: four dead links list three and count four", () => {
+  const dead = [1, 2, 3, 4].map((n) => ({ line: n, target: `t${n}.md`, reason: "no such file" }));
+  const f = one(doc("docs/a.md", "current", { dead }));
+  assert.ok(f.evidence.startsWith("docs-sync: 4 dead: "));
+  assert.equal(f.evidence, "docs-sync: 4 dead: t1.md (no such file); t2.md (no such file); t3.md (no such file)");
+});
+
+test("file: stale with a dead link is one entry at line 1", () => {
+  const f = one(doc("docs/a.md", "stale", { sync: { verified: B0, changed: ["src/b.ts"] }, dead: [{ line: 4, target: "docs/gone.md", reason: "no such file" }] }));
+  assert.equal(f.line, 1);
+  assert.equal(f.evidence, "docs-sync: stale; changed: src/b.ts; 1 dead: docs/gone.md (no such file)");
+});
+
+test("file: a current doc with no dead link gives no entry", () => {
+  assert.deepEqual(fileFindings({ census: censusOf([doc("docs/a.md", "current")]), scopePath: "." }).findings, []);
+});
+
+test("file: layout violations are info bullets, never findings", () => {
+  const violations = [
+    "unaccounted: notes/x.md is neither planned nor covered by an out-of-scope entry",
+    "kind-mismatch: docs/a.md declares subsystem but is not a direct child of docs/subsystems/",
+    "planned-missing: docs/b.md is planned but missing on disk",
+  ];
+  const out = fileFindings({ census: censusOf([doc("docs/a.md", "current")], { violations }), scopePath: "." });
+  assert.deepEqual(out.findings, []);
+  assert.deepEqual(out.notCovered, [SCOPE_BULLET, ...violations.map((l) => `docs layout (info, not graded): ${l}`)]);
+});
+
+test("file: layout bullets stop at ten, then count the rest", () => {
+  const violations = Array.from({ length: 12 }, (_, i) => `unaccounted: n${i}.md is neither planned nor covered by an out-of-scope entry`);
+  const { notCovered } = fileFindings({ census: censusOf([doc("docs/a.md", "current")], { violations }), scopePath: "." });
+  assert.equal(notCovered.length, 12);
+  assert.deepEqual(notCovered.slice(1, 11), violations.slice(0, 10).map((l) => `docs layout (info, not graded): ${l}`));
+  assert.equal(notCovered[11], "docs layout (info, not graded): (+2 more)");
+});
+
+for (const [scopePath, prefix] of [[".", ""], ["apps/web", "apps/web/"]]) {
+  test(`file: a planned-untracked line is dropped when its doc has an untracked finding (scopePath ${scopePath})`, () => {
+    const violations = [
+      `planned-untracked: ${prefix}CLAUDE.md is planned but not tracked (no docs-sync stamp closing the file, or not committed to git)`,
+      `planned-untracked: ${prefix}docs/wip.md is planned but not tracked (no docs-sync stamp closing the file, or not committed to git)`,
+    ];
+    const out = fileFindings({ census: censusOf([doc("CLAUDE.md", "untracked")], { violations }), scopePath });
+    assert.deepEqual(out.notCovered.slice(1), [`docs layout (info, not graded): ${violations[1]}`]);
+    assert.deepEqual(out.findings.map((f) => f.key), ["docs-sync:CLAUDE.md"]);
+  });
+}
+
+test("file: an unusable plan gives one bullet and no finding", () => {
+  const census = { scope: {}, docs: { docs: [], planError: "plan: docs-sync-plan must be 1 (got 9)" } };
+  assert.deepEqual(fileFindings({ census, scopePath: "." }), {
+    findings: [],
+    notCovered: ["docs-sync plan unusable — docs audited without it: plan: docs-sync-plan must be 1 (got 9)"],
+  });
+});
+
+test("file: a plan-less census gives nothing, and the CLI still writes the file", () => {
+  const census = { scope: {}, docs: { docs: [{ path: "README.md", links: 0, deadLinks: [], staleAgainst: [] }] } };
+  assert.deepEqual(fileFindings({ census, scopePath: "." }), { findings: [], notCovered: [] });
+  const dir = stateDir(census);
+  const out = cli("file", "--state", dir);
+  assert.equal(out.status, 0, out.stderr);
+  assert.deepEqual(readJson(path.join(dir, "census-findings.json")), { findings: [], notCovered: [] });
+});
+
+test("file: a census whose docs section errored gives nothing and does not throw", () => {
+  assert.deepEqual(fileFindings({ census: { scope: {}, errors: { docs: "boom" } }, scopePath: "." }), { findings: [], notCovered: [] });
+});
+
+test("file: fixture N9 end to end through the CLI", () => {
+  const { dir } = makeDocsSyncRepo();
+  const state = stateDir(runCensus(dir));
+  const out = cli("file", "--state", state);
+  assert.equal(out.status, 0, out.stderr);
+  const text = fs.readFileSync(path.join(state, "census-findings.json"), "utf8");
+  assert.ok(text.endsWith("}\n"));
+  const filed = JSON.parse(text);
+  assert.deepEqual(filed.findings.map((f) => f.key), [
+    "docs-sync:CLAUDE.md",
+    "docs-sync:README.md",
+    "docs-sync:docs/subsystems/lost.md",
+    "docs-sync:docs/subsystems/stale.md",
+    "docs-sync:docs/subsystems/unstamped.md",
+    "docs-sync:docs/workflows/nosrc.md",
+  ]);
+  assert.equal(filed.findings.find((f) => f.file === "README.md").line, 3);
+  assert.deepEqual(filed.notCovered, [
+    "docs scope follows docs/.docs-sync.yml: 7 planned, 1 out-of-scope entries",
+    "docs layout (info, not graded): unaccounted: notes/stray.md is neither planned nor covered by an out-of-scope entry",
+  ]);
+});
+
+test("file: a bad command line exits 2 with usage on stderr", () => {
+  const dir = stateDir({ scope: {} });
+  for (const args of [[], ["bogus", "--state", dir], ["file"]]) {
+    const out = cli(...args);
+    assert.equal(out.status, 2, args.join(" "));
+    assert.match(out.stderr, /usage: census-findings\.mjs/);
+  }
+});
+
+// --- merge mode: the script owns keyed findings and the priors routed to it ----------------------------------------------------------------------
+
+const GRADE = path.join(__dirname, "..", "grade.mjs");
+const RUNJSON = path.join(__dirname, "..", "runjson.mjs");
+const dimEntry = (extra = {}) => ({ mode: "delta", ledger: true, hits: [], changed: [], dependents: [], sample: [], skipped: [], shards: [], sampleOldest: null, ...extra });
+const scopeWith = (dims = ["docs"], extra = {}) => ({
+  runId: "20261202T100000-abc1234", commit: "abc1234", date: "2026-12-02", scopePath: ".", versions: {}, dims: Object.fromEntries(dims.map((d) => [d, dimEntry()])),
+  ...extra,
+});
+const planned = (paths, plan = {}) => ({ scope: {}, docs: { docs: paths.map((p) => doc(p, "current")), plan: { ...PLAN, planned: paths.length, ...plan } } });
+/** A filed census-findings.json entry. */
+const entry = (file, extra = {}) => ({ key: `docs-sync:${file}`, severity: "Minor", file, line: 1, claim: "never verified against the code it describes",
+  evidence: "docs-sync: unstamped; sources: src/b.ts", ...extra });
+/** A keyed prior finding as run.json stores it. */
+const prior = (id, file, extra = {}) => ({ id, severity: "Minor", dimensions: ["docs"], file, line: 1, claim: "never verified against the code it describes",
+  evidence: "docs-sync: unstamped; sources: src/b.ts", failureScenario: "", verification: "census-verified", status: "new", firstSeen: "2026-11-01",
+  cited: [{ path: file, v: "v1" }], key: `docs-sync:${file}`, ...extra });
+const routeOf = (id, route = "census") => ({ id, route, dim: "docs", firstSeen: "2026-11-01" });
+const merge = ({ findings = [], filed = { findings: [], notCovered: [] }, census = planned([]), scope = scopeWith(), priors = [], routed } = {}) =>
+  mergeFindings({ findings, filed, census, scope, routed: routed ?? priors.map((p) => routeOf(p.id)), priorRun: { date: "2026-11-20", findings: priors } });
+const priorOut = (out, id) => {
+  const hits = out.filter((f) => f.priorId === id);
+  assert.equal(hits.length, 1, `exactly one object for ${id}`);
+  return hits[0];
+};
+const BUGS = { dimensions: ["bugs"], severity: "Important", file: "src/x.ts", line: 4, claim: "b", evidence: "e", failureScenario: "fs", verification: "UPHELD",
+  cited: [{ path: "src/x.ts" }], status: "new" };
+const SECURITY = { ...BUGS, dimensions: ["security"], severity: "Minor", file: "src/y.ts", failureScenario: "", verification: "unverified" };
+
+/** A state dir holding each named JSON file; `null` values are not written. */
+const mergeState = (files) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-cf-merge-"));
+  for (const [name, value] of Object.entries(files)) {
+    if (value === null) continue;
+    fs.writeFileSync(path.join(dir, name), typeof value === "string" ? value : `${JSON.stringify(value, null, 2)}\n`);
+  }
+  return dir;
+};
+const priorFile = (priors) => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-cf-prior-")), "prior.json");
+  fs.writeFileSync(file, JSON.stringify({ date: "2026-11-20", findings: priors }));
+  return file;
+};
+
+test("merge 1: added docs entries sit at their rank among the orchestrator's findings", () => {
+  const out = merge({ findings: [BUGS, SECURITY], filed: { findings: [entry("docs/a.md"), entry("docs/b.md")], notCovered: [] } });
+  assert.deepEqual(out.map((f) => f.file), ["src/x.ts", "docs/a.md", "docs/b.md", "src/y.ts"]);
+  assert.equal(out[0], BUGS);
+  assert.equal(out[3], SECURITY);
+  for (const [i, file] of [[1, "docs/a.md"], [2, "docs/b.md"]]) {
+    assert.deepEqual(out[i], {
+      dimensions: ["docs"], severity: "Minor", file, line: 1, claim: "never verified against the code it describes",
+      evidence: "docs-sync: unstamped; sources: src/b.ts", failureScenario: "", verification: "census-verified", cited: [{ path: file }], status: "new",
+      key: `docs-sync:${file}`,
+    });
+  }
+});
+
+test("merge 2: a second run over its own output leaves the file's bytes alone", () => {
+  const dir = mergeState({
+    "findings.json": [BUGS, SECURITY], "census-findings.json": { findings: [entry("docs/a.md"), entry("docs/b.md")], notCovered: [] },
+    "census.json": planned([]), "scope.json": scopeWith(["docs", "bugs", "security"]), "priors-routed.json": [],
+  });
+  for (let i = 0; i < 2; i++) assert.equal(cli("merge", "--state", dir).status, 0);
+  const first = fs.readFileSync(path.join(dir, "findings.json"), "utf8");
+  assert.equal(readJson(path.join(dir, "findings.json")).length, 4);
+  assert.equal(cli("merge", "--state", dir).status, 0);
+  assert.equal(fs.readFileSync(path.join(dir, "findings.json"), "utf8"), first);
+});
+
+test("merge 3: an unkeyed docs finding is passed through beside the keyed one", () => {
+  const unkeyed = { ...SECURITY, dimensions: ["docs"], file: "docs/a.md", line: 2, claim: "describes a removed flag" };
+  const out = merge({ findings: [unkeyed], filed: { findings: [entry("docs/a.md")], notCovered: [] } });
+  assert.equal(out.length, 2);
+  assert.ok(out.includes(unkeyed));
+  assert.deepEqual(unkeyed, { ...SECURITY, dimensions: ["docs"], file: "docs/a.md", line: 2, claim: "describes a removed flag" });
+  assert.equal(out.find((f) => f.key).line, 1);
+});
+
+const STALE = { claim: "not verified since abc1234; its sources changed", evidence: "docs-sync: stale; changed: src/b.ts" };
+
+test("merge 4: a filed entry with an open prior's key is that prior, still open, with this run's claim — and keeps its id and firstSeen", () => {
+  const out = merge({ priors: [prior("F-1", "docs/a.md")], filed: { findings: [entry("docs/a.md", STALE)], notCovered: [] } });
+  assert.equal(out.length, 1);
+  const f = priorOut(out, "F-1");
+  assert.deepEqual([f.status, f.claim, f.evidence, f.key, f.verification], ["still-open", STALE.claim, STALE.evidence, "docs-sync:docs/a.md", "census-verified"]);
+  const scope = scopeWith();
+  const run = buildRun({ scope, stats: {}, routed: [routeOf("F-1")], findings: out, grades: {}, census: {}, manifest: {}, extras: {}, cost: null });
+  assert.deepEqual([run.findings[0].id, run.findings[0].firstSeen], ["F-1", "2026-11-01"]);
+});
+
+test("merge 5: an orchestrator object for a census-routed prior is dropped", () => {
+  const stray = { ...SECURITY, dimensions: ["docs"], file: "docs/a.md", status: "still-open", priorId: "F-1" };
+  const out = merge({ findings: [stray], priors: [prior("F-1", "docs/a.md")], filed: { findings: [entry("docs/a.md", STALE)], notCovered: [] } });
+  assert.ok(!out.includes(stray));
+  assert.equal(priorOut(out, "F-1").claim, STALE.claim);
+});
+
+test("merge 6: a keyed prior whose doc is planned and verified-current resolves, keeping its claim", () => {
+  const out = merge({ priors: [prior("F-1", "docs/a.md")], census: planned(["docs/a.md"]) });
+  const f = priorOut(out, "F-1");
+  assert.deepEqual(f, {
+    dimensions: ["docs"], severity: "Minor", file: "docs/a.md", line: 1, claim: "never verified against the code it describes",
+    evidence: "docs-sync: unstamped; sources: src/b.ts", failureScenario: "", verification: "docs-sync: verified current", cited: [{ path: "docs/a.md" }],
+    status: "resolved", key: "docs-sync:docs/a.md", priorId: "F-1",
+  });
+});
+
+test("merge 7: a keyed prior whose doc left the plan resolves as no longer planned", () => {
+  const f = priorOut(merge({ priors: [prior("F-1", "docs/a.md")], census: planned(["docs/overview.md"]) }), "F-1");
+  assert.deepEqual([f.status, f.verification], ["resolved", "docs-sync: no longer planned"]);
+});
+
+for (const [scopePath, line] of [[".", "docs/a.md"], ["apps/web", "apps/web/docs/a.md"]]) {
+  test(`merge 8: a keyed prior whose planned doc is missing on disk resolves as doc missing (scopePath ${scopePath})`, () => {
+    const census = planned(["docs/overview.md"], { violations: [`planned-missing: ${line} is planned but missing on disk`] });
+    const f = priorOut(merge({ priors: [prior("F-1", "docs/a.md")], census, scope: scopeWith(["docs"], { scopePath }) }), "F-1");
+    assert.deepEqual([f.status, f.verification], ["resolved", "docs-sync: doc missing"]);
+  });
+}
+
+test("merge 9: a keyed prior is carried-not-run when docs did not run, and runjson accepts the state", () => {
+  const dir = mergeState({
+    "findings.json": [], "census-findings.json": null, "census.json": planned([]), "scope.json": scopeWith(["bugs"]), "priors-routed.json": [routeOf("F-1")],
+  });
+  const r = cli("merge", "--state", dir, "--prior", priorFile([prior("F-1", "docs/a.md")]));
+  assert.equal(r.status, 0, r.stderr);
+  const [f] = readJson(path.join(dir, "findings.json"));
+  assert.deepEqual([f.status, f.reason, f.verification, f.priorId], ["carried-not-run", "dimension not run", "not re-checked", "F-1"]);
+  const out = path.join(dir, "out", "run.json");
+  const run = spawnSync(process.execPath, [RUNJSON, "--state", dir, "--out", out], { encoding: "utf8" });
+  assert.equal(run.status, 0, run.stderr);
+});
+
+const UNAVAILABLE = "not re-checked — docs-sync unavailable";
+for (const [n, name, census] of [
+  [10, "the plan is unusable", { scope: {}, docs: { docs: [], planError: "plan: docs-sync-plan must be 1 (got 9)" } }],
+  [11, "the census is step 0's approximation", { docs: { docs: [] } }],
+  [12, "the docs section errored", { scope: {}, errors: { docs: "boom" } }],
+]) {
+  test(`merge ${n}: a keyed prior is carried-unchanged when ${name}`, () => {
+    const f = priorOut(merge({ priors: [prior("F-1", "docs/a.md")], census, filed: null }), "F-1");
+    assert.deepEqual([f.status, f.verification, f.claim], ["carried-unchanged", UNAVAILABLE, "never verified against the code it describes"]);
+  });
+}
+
+test("merge 13: a keyed prior resolves when the docs section ran without a plan", () => {
+  const f = priorOut(merge({ priors: [prior("F-1", "docs/a.md")], census: { scope: {}, docs: { docs: [] } }, filed: null }), "F-1");
+  assert.deepEqual([f.status, f.verification], ["resolved", "docs-sync plan removed"]);
+});
+
+test("merge 14: with no census-findings.json, the entries are recomputed — an unstamped doc stays open", () => {
+  const census = { scope: {}, docs: { docs: [doc("docs/a.md", "unstamped", { sync: { sources: ["src/b.ts"] } })], plan: { ...PLAN } } };
+  const dir = mergeState({ "findings.json": [], "census.json": census, "scope.json": scopeWith(), "priors-routed.json": [routeOf("F-1")] });
+  assert.equal(cli("merge", "--state", dir, "--prior", priorFile([prior("F-1", "docs/a.md")])).status, 0);
+  const [f] = readJson(path.join(dir, "findings.json"));
+  assert.deepEqual([f.status, f.priorId, f.verification], ["still-open", "F-1", "census-verified"]);
+});
+
+test("merge 15: a left-scope prior resolves with its own severity and claim", () => {
+  const p = { ...prior("F-9", "docs/DESIGN.md", { severity: "Important", claim: "the design doc names a removed view" }) };
+  delete p.key;
+  const f = priorOut(merge({ priors: [p], routed: [routeOf("F-9", "left-scope")] }), "F-9");
+  assert.deepEqual([f.status, f.verification, f.severity, f.claim, "key" in f], [
+    "resolved", "left docs scope (docs-sync plan)", "Important", "the design doc names a removed view", false,
+  ]);
+});
+
+test("merge 16: with nothing to add or drop, a hand-formatted findings.json is not rewritten", () => {
+  const text = `${JSON.stringify([BUGS, SECURITY, { ...BUGS, file: "src/z.ts" }])}\n`;
+  const dir = mergeState({ "findings.json": text, "census-findings.json": null, "census.json": planned([]), "scope.json": scopeWith(["bugs"]), "priors-routed.json": [] });
+  assert.equal(cli("merge", "--state", dir).status, 0);
+  assert.equal(fs.readFileSync(path.join(dir, "findings.json"), "utf8"), text);
+});
+
+test("merge 17: of two open priors with one key, the first is still open and the second a duplicate", () => {
+  const out = merge({ priors: [prior("F-1", "docs/a.md"), prior("F-2", "docs/a.md")], filed: { findings: [entry("docs/a.md")], notCovered: [] } });
+  assert.equal(out.length, 2);
+  assert.equal(priorOut(out, "F-1").status, "still-open");
+  const second = priorOut(out, "F-2");
+  assert.deepEqual([second.status, second.verification], ["resolved", "docs-sync: duplicate of F-1"]);
+});
+
+test("merge 18: eight keyed Minors over 5892 docs lines grade 42 E; resolved they grade 100 A", () => {
+  const files = Array.from({ length: 8 }, (_, i) => `docs/d${i}.md`);
+  const census = { ...planned([]), loc: { source: 1000, docs: 5892 } };
+  const grade = (dir) => {
+    assert.equal(spawnSync(process.execPath, [GRADE, "--state", dir], { encoding: "utf8" }).status, 0);
+    const { docs } = readJson(path.join(dir, "grades.json"));
+    return [docs.score, docs.grade];
+  };
+
+  const open = mergeState({ "findings.json": [], "census-findings.json": { findings: files.map((f) => entry(f)), notCovered: [] }, "census.json": census,
+    "scope.json": scopeWith(), "priors-routed.json": [] });
+  assert.equal(cli("merge", "--state", open).status, 0);
+  assert.deepEqual(grade(open), [42, "E"]);
+
+  const ids = files.map((_, i) => `F-${i + 1}`);
+  const resolved = mergeState({ "findings.json": [], "census-findings.json": { findings: [], notCovered: [] }, "census.json": { ...census, docs: planned(files).docs },
+    "scope.json": scopeWith(), "priors-routed.json": ids.map((id) => routeOf(id)) });
+  assert.equal(cli("merge", "--state", resolved, "--prior", priorFile(files.map((f, i) => prior(ids[i], f)))).status, 0);
+  assert.ok(readJson(path.join(resolved, "findings.json")).every((f) => f.status === "resolved"));
+  assert.deepEqual(grade(resolved), [100, "A"]);
+});
+
+// --- layouts: the measure is per doc, so the plan's layout never changes the findings (spec §9) ----------------------------------------------------
+
+test("an as-is plan yields the same per-doc findings as standard-1", () => {
+  // One N9 repo measured before and after one further commit — two separate builds would differ in their baseline shas, which the claims name.
+  const repo = makeDocsSyncRepo();
+  const filed = () => fileFindings({ census: runCensus(repo.dir), scopePath: "." }).findings;
+  const expected = filed();
+  assert.equal(expected.length, 6);
+
+  // Layout as-is, and no kind in the plan or any stamp. Each stamp keeps its `verified`, which stays an ancestor of HEAD.
+  const plan = fs.readFileSync(path.join(repo.dir, "docs/.docs-sync.yml"), "utf8");
+  repo.write("docs/.docs-sync.yml", plan.replace("layout: standard-1", "layout: as-is").replace(/^ {4}kind: .*\n/gm, ""));
+  for (const rel of N9_DOCS) repo.write(rel, fs.readFileSync(path.join(repo.dir, rel), "utf8").replace(/^ {2}kind: .*\n/gm, ""));
+  repo.commit("as-is");
+  for (const rel of [...N9_DOCS, "docs/.docs-sync.yml"]) assert.doesNotMatch(fs.readFileSync(path.join(repo.dir, rel), "utf8"), /kind:/, rel);
+  assert.equal(runCensus(repo.dir).docs.plan.layout, "as-is");
+
+  assert.deepEqual(filed(), expected);
+});

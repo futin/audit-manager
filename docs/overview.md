@@ -43,6 +43,9 @@ the docs above describe what the code does now.
 - **The board imports the skill, never the other way round.** [`server/src/skill/skill.ts`](../server/src/skill/skill.ts) loads `runjson.mjs`,
   `dimensions.mjs`, `register.mjs` and `grade.mjs`, so the record check, the dimension order, the registry format and the score formula each have one home.
   Nothing under `skills/` imports the app's dependencies.
+- **The audit skill imports one function from the docs-sync skill beside it.** `census.mjs` loads `snapshot()` from
+  [`skills/docs-sync/tools/provenance.mjs`](../skills/docs-sync/tools/provenance.mjs), so a repo's docs are measured by the same checker `/docs-sync`
+  reports with; a missing checker only costs the docs section its plan.
 - **The plugin ships only the skills.** The published paths are `.claude-plugin`, `skills` and `docs` ([`bin/plugin-sync.js`](../bin/plugin-sync.js)); the
   board stays in the checkout. `docs` ships because the skill's instructions point at the record schema at runtime.
 

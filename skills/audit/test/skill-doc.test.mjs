@@ -21,7 +21,7 @@ function section(prefix) {
 test("SKILL.md names every script and $STATE file the incremental run depends on", () => {
   for (const name of [
     "scope.mjs", "record.mjs", "reconcile.mjs", "grade.mjs", "runjson.mjs", "render-report.mjs", "merge-ledger.mjs", "seed-ledger.mjs", "register.mjs",
-    "agents.json", "findings.json",
+    "agents.json", "findings.json", "census-findings.mjs", "census-findings.json",
   ]) {
     assert.ok(doc.includes(name), `SKILL.md does not mention ${name}`);
   }
@@ -53,11 +53,24 @@ test("§5 states the score formula, the six bands, the overall cap and never gra
 test("the report strings the renderer emits are documented", () => {
   assert.ok(doc.includes("not re-checked — file unchanged"));
   assert.ok(doc.includes("changed, not read"));
+  for (const text of ["Minor (census-verified)", "not re-checked — docs-sync unavailable", "left docs scope (docs-sync plan)", "docs-sync plan removed",
+    "no planned docs in"]) {
+    assert.ok(doc.includes(text), `SKILL.md does not mention ${text}`);
+  }
+});
+
+test("step 3b routes keyed priors to the census script and out-of-plan docs priors to left-scope", () => {
+  const start = doc.indexOf("### 3b. Prior report");
+  assert.ok(start >= 0, "SKILL.md has no ### 3b. Prior report heading");
+  const end = doc.indexOf("\n### ", start + 1);
+  const step = doc.slice(start, end < 0 ? undefined : end);
+  assert.ok(step.includes("| `census` |"), "step 3b has no census route row");
+  assert.ok(step.includes("| `left-scope` |"), "step 3b has no left-scope route row");
 });
 
 test("references/dimensions.md matches its pinned hash — it changes only with a spec", () => {
   const sha = crypto.createHash("sha256").update(fs.readFileSync(path.join(SKILL_DIR, "references", "dimensions.md"))).digest("hex");
-  assert.equal(sha, "5a2a8c5a59f2e8db097a35fba3a8fc7300d6e6c90787690c4381245ce949c40d");
+  assert.equal(sha, "d53c52e4fdc281dd48a89ed6fee23a4749253886572051ed154d1c4b8c0302b9");
 });
 
 test("§4's parse rule skips an escaped pipe and a pipe in a code span; §3b's splice escapes the claim's pipes", () => {
@@ -104,4 +117,19 @@ test("skills/docs-sync ships and names no path under ~/.claude/skills", () => {
     .map((e) => path.join(e.parentPath, e.name))
     .filter((f) => fs.readFileSync(f, "utf8").includes(".claude/skills/docs-sync"));
   assert.deepEqual(stale, [], "a shipped file still names the skill by its old user-level path");
+});
+
+test("step 3's census excerpt hands the docs auditor docs.plan and docs.planError, which switch its dead-link rule off", () => {
+  const table = doc.slice(doc.indexOf("| Dimension | Census excerpt = |"));
+  const row = table.split("\n").find((l) => l.startsWith("| `docs` |"));
+  assert.ok(row, "step 3's excerpt table has no docs row");
+  assert.ok(row.includes("`docs.plan`"), "the docs excerpt row does not hand over docs.plan");
+  assert.ok(row.includes("`docs.planError`"), "the docs excerpt row does not hand over docs.planError");
+});
+
+test("the docs auditor's never-report-sync-state rule applies only with a docs-sync plan", () => {
+  const dims = fs.readFileSync(path.join(SKILL_DIR, "references", "dimensions.md"), "utf8").split("\n");
+  const bullet = dims.find((l) => /never report a doc's sync state/i.test(l));
+  assert.ok(bullet, "dimensions.md lost the never-report-sync-state bullet");
+  assert.ok(bullet.startsWith("- With a docs-sync plan"), "the bullet is not scoped to repos with a docs-sync plan");
 });

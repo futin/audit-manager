@@ -78,15 +78,16 @@ Array in report order — *checked:* an array. Each:
 | `claim`, `evidence` | The auditor's line fields, verbatim. |
 | `failureScenario` | Concrete inputs or state that go wrong. |
 | `verification` | The skeptic's verdict text (`UPHELD` reason, refutation, or `census-verified`). |
-| `status` | *checked.* `new` \| `still-open` (re-checked) \| `carried-unchanged` (every cited file skipped and unchanged) \| `carried-not-run` \| `resolved` \| `refuted`. |
+| `status` | *checked.* `new` \| `still-open` (re-checked) \| `carried-unchanged` (every cited file skipped and unchanged; for a keyed finding, the census could not re-check it this run) \| `carried-not-run` \| `resolved` \| `refuted`. |
 | `reason` | *checked* for `carried-not-run`: `dimension not run` \| `auditor at line cap`. |
 | `firstSeen` | Date the defect was first reported: the routed prior's `firstSeen` (`priors-routed.json`), else this run's date. |
 | `cited` | `[{ path, v? }]` — every file the finding cites, with its content version (git blob sha) at this run; no `v` for a file this run did not capture (deleted, outside scope). |
 | `fix` | The auditor's suggested fix, when it gave one. |
+| `key` | Present only on a finding the census script filed: `docs-sync:<doc path>`, stable across runs for the same doc. |
 
 Report placement: `new` findings go to Critical / Important / Minor by severity; `still-open`, `carried-unchanged` and `carried-not-run` to *Still open
 from last audit* (Status `re-checked`, `not re-checked — file unchanged`, `not re-checked — <reason>`); `resolved` to *Resolved since last audit*;
-`refuted` to *Refuted*.
+`refuted` to *Refuted*. A keyed `carried-unchanged` finding is one the census could not re-check this run, and its Status cell is its `verification` text.
 
 ## Cost
 

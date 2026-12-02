@@ -524,6 +524,52 @@ export function checkLinks(repo, docPath, text) {
   return dead
 }
 
+// Everything the report prints, as data, for a caller that grades it (`/audit`'s census). Read-only. A malformed plan throws, as readPlan does; outside a
+// git work tree there is nothing to judge — the states are git facts — so the answer is empty whatever is on disk.
+//   plan       null, or { layout, docs: [{ path, kind? }], outOfScope: [path] }
+//   docs       by path: one per tracked doc { path, kind?, state, verified?, sources, changed?, deadLinks }, plus { state: 'untracked' } for a
+//              planned doc git lists that carries no closing stamp block
+//   overlaps   overlapWarnings, verbatim
+//   violations kindViolations + planDrift, verbatim, as main prints them
+export function snapshot(repo) {
+  if (git(repo, ['rev-parse', '--is-inside-work-tree']) !== 'true') return { plan: null, docs: [], overlaps: [], violations: [] }
+  const plan = readPlan(repo)
+  const tracked = trackedDocs(repo)
+
+  const docs = tracked.map((doc) => {
+    const status = statusOf(repo, doc)
+    const entry = { path: doc.path }
+    if (doc.meta.kind !== undefined) entry.kind = doc.meta.kind
+    entry.state = status.state
+    if (doc.meta.verified) entry.verified = doc.meta.verified
+    entry.sources = doc.meta.sources
+    if (status.state === 'stale') entry.changed = status.changed
+    entry.deadLinks = checkLinks(repo, doc.path, doc.text)
+    return entry
+  })
+
+  if (plan) {
+    const stamped = new Set(tracked.map((d) => d.path))
+    const listed = new Set((git(repo, ['ls-files', '--', ...plan.docs.map((d) => d.path)]) ?? '').split('\n').filter(Boolean))
+    for (const p of plan.docs) {
+      if (stamped.has(p.path) || !listed.has(p.path)) continue
+      docs.push({ path: p.path, ...(p.kind ? { kind: p.kind } : {}), state: 'untracked', sources: [], deadLinks: [] })
+    }
+  }
+  docs.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+
+  return {
+    plan: plan && {
+      layout: plan.layout,
+      docs: plan.docs.map((d) => ({ path: d.path, ...(d.kind ? { kind: d.kind } : {}) })),
+      outOfScope: plan.outOfScope.map((o) => o.path),
+    },
+    docs,
+    overlaps: overlapWarnings(tracked, plan),
+    violations: [...kindViolations(tracked, plan), ...(plan ? planDrift(repo, plan, tracked) : [])],
+  }
+}
+
 const USAGE = `usage:
   provenance.mjs [--repo <path>]
   provenance.mjs --stamp <doc> [--repo <path>]

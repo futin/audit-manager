@@ -115,9 +115,14 @@ const entries = (findings) =>
 
 function stillOpenStatus(f) {
   if (f.status === "still-open") return "re-checked";
-  if (f.status === "carried-unchanged") return "not re-checked — file unchanged";
+  // A keyed finding is the census script's: carried-unchanged means docs-sync was unavailable, and its verification says so.
+  if (f.status === "carried-unchanged") return f.key ? f.verification : "not re-checked — file unchanged";
   return `not re-checked — ${f.reason}`;
 }
+
+/** Resolved outcomes the census script writes that a reader cannot infer from the claim; every other resolved row prints its claim alone. */
+const RESOLVED_NOTES = new Set(["left docs scope (docs-sync plan)", "docs-sync plan removed"]);
+const resolvedClaim = (f) => (RESOLVED_NOTES.has(f.verification) ? `${f.claim} — ${f.verification}` : f.claim);
 
 function refuted(run) {
   const parts = ranked(run.findings.filter((f) => f.status === "refuted")).map((f) => `${fiveField(f)}\n\n**Refutation:** ${f.verification}`);
@@ -133,12 +138,12 @@ export function renderReport(run) {
     ["Critical findings", entries(of("new", "Critical"))],
     ["Important findings", entries(of("new", "Important"))],
     ["Minor findings", table("| Severity | Dimension | file:line | Claim |",
-      of("new", "Minor").map((f) => `| Minor (unverified) | ${dimLabel(f)} | ${where(f)} | ${cellText(f.claim)} |`))],
+      of("new", "Minor").map((f) => `| Minor (${f.key ? "census-verified" : "unverified"}) | ${dimLabel(f)} | ${where(f)} | ${cellText(f.claim)} |`))],
     ["Still open from last audit", table("| Severity | Dimension | file:line | Claim | Status |",
       ranked(run.findings.filter((f) => STILL_OPEN.includes(f.status)))
         .map((f) => `| ${f.severity} | ${dimLabel(f)} | ${where(f)} | ${cellText(f.claim)} | ${stillOpenStatus(f)} |`))],
     ["Resolved since last audit", table("| Severity | Dimension | file:line | Claim |",
-      of("resolved").map((f) => `| ${f.severity} | ${dimLabel(f)} | ${where(f)} | ${cellText(f.claim)} |`))],
+      of("resolved").map((f) => `| ${f.severity} | ${dimLabel(f)} | ${where(f)} | ${cellText(resolvedClaim(f))} |`))],
     ["Refuted", refuted(run)],
     ["Not covered", (run.notCovered ?? []).length ? run.notCovered.map((b) => `- ${b}`).join("\n") : NONE],
   ];

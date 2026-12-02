@@ -23,6 +23,7 @@ import {
   planDrift,
   PLAN_PATH,
 } from './provenance.mjs'
+import * as provenance from './provenance.mjs'
 
 // The canonical shape: a comment block closing the doc, invisible when rendered.
 const TRACKED = `# Money
@@ -1117,4 +1118,205 @@ for (const id of ['as_is', 'foo']) {
 
 test('as-is: a near-miss id is not as-is — a kindless doc throws', () => {
   assert.throws(() => parsePlan(withLayout(AS_IS_PLAN, 'as_is')), /guides\/api\.md has no kind/)
+})
+
+// --- snapshot(): the report as data ------------------------------------------
+
+// Fixture N9 (plan 2026-12-01-audit-docs-measure): seven planned docs, one in every state the checker knows, plus one out-of-scope file and one
+// stray. Commit 1 is the baseline B0, commit 2 adds the docs and the plan, commit 3 moves two sources so the doc watching them reads stale.
+const LOST_SHA = '1234567890abcdef1234567890abcdef12345678'
+const N9_PLAN = `docs-sync-plan: 1
+layout: standard-1
+docs:
+  - path: README.md
+    kind: readme
+  - path: CLAUDE.md
+    kind: index
+  - path: docs/overview.md
+    kind: overview
+  - path: docs/subsystems/stale.md
+    kind: subsystem
+  - path: docs/subsystems/unstamped.md
+    kind: subsystem
+  - path: docs/subsystems/lost.md
+    kind: subsystem
+  - path: docs/workflows/nosrc.md
+    kind: workflow
+out-of-scope:
+  - path: records/
+    reason: dated records, never rewritten
+`
+const N9_PLANNED = [
+  ['README.md', 'readme'],
+  ['CLAUDE.md', 'index'],
+  ['docs/overview.md', 'overview'],
+  ['docs/subsystems/stale.md', 'subsystem'],
+  ['docs/subsystems/unstamped.md', 'subsystem'],
+  ['docs/subsystems/lost.md', 'subsystem'],
+  ['docs/workflows/nosrc.md', 'workflow'],
+]
+const N9_SORTED = N9_PLANNED.map(([p]) => p).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+
+function n9Repo() {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  r.write('src/b.ts', 'export const b = 1\n')
+  r.write('src/c.ts', 'export const c = 1\n')
+  const b0 = r.commit('code')
+  r.write('docs/overview.md', `# Overview\n\n` + renderStamp({ sources: ['src/a.ts'], kind: 'overview', verified: b0 }))
+  r.write('docs/subsystems/stale.md', `# Stale\n\n` + renderStamp({ sources: ['src/b.ts', 'src/c.ts'], kind: 'subsystem', verified: b0 }))
+  r.write('docs/subsystems/unstamped.md', `# Unstamped\n\n` + renderStamp({ sources: ['src/b.ts'], kind: 'subsystem' }))
+  r.write('docs/subsystems/lost.md', `# Lost\n\n` + renderStamp({ sources: ['src/a.ts'], kind: 'subsystem', verified: LOST_SHA }))
+  r.write('docs/workflows/nosrc.md', `# No sources\n\n` + renderStamp({ sources: [], kind: 'workflow', verified: b0 }))
+  r.write(
+    'README.md',
+    `# Readme\n\nSee [the gone doc](docs/gone.md).\n\n## Usage\n\nJump to [nowhere](#no-such-heading).\n\n` +
+      renderStamp({ sources: ['src/a.ts'], kind: 'readme', verified: b0 }),
+  )
+  r.write('CLAUDE.md', '# Claude\n\nNo stamp here.\n')
+  r.write('records/old.md', '# Old record\n')
+  r.write('notes/stray.md', '# Stray\n')
+  r.write(PLAN_PATH, N9_PLAN)
+  r.commit('docs')
+  r.write('src/b.ts', 'export const b = 2\n')
+  r.write('src/c.ts', 'export const c = 2\n')
+  r.commit('move b and c')
+  return { ...r, b0 }
+}
+
+test('snapshot fixture N9: the CLI report is the one captured before snapshot existed', () => {
+  const r = n9Repo()
+  const out = run('--repo', r.dir)
+  const sha7 = r.b0.slice(0, 7)
+  const pad = ' '.repeat('docs/subsystems/unstamped.md'.length)
+  assert.equal(out.status, 1)
+  assert.equal(
+    out.stdout,
+    [
+      'docs-sync — 6 doc(s) tracked, plan: docs/.docs-sync.yml (standard-1)',
+      '',
+      'README.md                     current',
+      'docs/overview.md              current',
+      'docs/subsystems/lost.md       baseline-missing',
+      `${pad}  baseline ${LOST_SHA} is not an ancestor of HEAD`,
+      'docs/subsystems/stale.md      stale',
+      `${pad}  baseline ${sha7}`,
+      `${pad}  changed: src/b.ts`,
+      `${pad}  changed: src/c.ts`,
+      'docs/subsystems/unstamped.md  unstamped',
+      `${pad}  sources: src/b.ts`,
+      'docs/workflows/nosrc.md       no-sources',
+      '',
+      'layout: 2 violation(s)',
+      '  planned-untracked: CLAUDE.md is planned but not tracked (no docs-sync stamp closing the file, or not committed to git)',
+      '  unaccounted: notes/stray.md is neither planned nor covered by an out-of-scope entry',
+      '',
+      'overlap: 1 warning(s)',
+      '  docs/subsystems/stale.md ~ docs/subsystems/unstamped.md share 1/2 and 1/1 sources',
+      '',
+      'links: 2 dead',
+      '  README.md:3 -> docs/gone.md (no such file)',
+      '  README.md:7 -> #no-such-heading (no such heading in this doc)',
+      '',
+    ].join('\n'),
+  )
+})
+
+test('snapshot returns the plan as data', () => {
+  const r = n9Repo()
+  assert.deepEqual(provenance.snapshot(r.dir).plan, {
+    layout: 'standard-1',
+    docs: N9_PLANNED.map(([p, kind]) => ({ path: p, kind })),
+    outOfScope: ['records/'],
+  })
+})
+
+test('snapshot lists every planned doc with its state, stamp fields and dead links', () => {
+  const r = n9Repo()
+  const { docs } = provenance.snapshot(r.dir)
+  assert.deepEqual(docs.map((d) => d.path), N9_SORTED)
+  const by = Object.fromEntries(docs.map((d) => [d.path, d]))
+  assert.deepEqual(
+    Object.fromEntries(docs.map((d) => [d.path, d.state])),
+    {
+      'CLAUDE.md': 'untracked',
+      'README.md': 'current',
+      'docs/overview.md': 'current',
+      'docs/subsystems/lost.md': 'baseline-missing',
+      'docs/subsystems/stale.md': 'stale',
+      'docs/subsystems/unstamped.md': 'unstamped',
+      'docs/workflows/nosrc.md': 'no-sources',
+    },
+  )
+  assert.deepEqual(by['docs/subsystems/stale.md'].changed, ['src/b.ts', 'src/c.ts'])
+  assert.equal(by['docs/subsystems/stale.md'].verified, r.b0)
+  assert.equal(Object.hasOwn(by['docs/subsystems/unstamped.md'], 'verified'), false)
+  assert.deepEqual(by['docs/subsystems/unstamped.md'].sources, ['src/b.ts'])
+  assert.equal(by['docs/subsystems/lost.md'].verified, LOST_SHA)
+  assert.deepEqual(by['docs/workflows/nosrc.md'].sources, [])
+  assert.deepEqual(by['README.md'].deadLinks, [
+    { line: 3, target: 'docs/gone.md', reason: 'no such file' },
+    { line: 7, target: '#no-such-heading', reason: 'no such heading in this doc' },
+  ])
+  assert.deepEqual(by['CLAUDE.md'], { path: 'CLAUDE.md', kind: 'index', state: 'untracked', sources: [], deadLinks: [] })
+  assert.deepEqual(docs.filter((d) => Object.hasOwn(d, 'changed')).map((d) => d.path), ['docs/subsystems/stale.md'])
+  assert.equal(by['docs/subsystems/stale.md'].kind, 'subsystem')
+})
+
+test('snapshot returns the layout lines and overlap warnings the report prints', () => {
+  const r = n9Repo()
+  const plan = parsePlan(fs.readFileSync(path.join(r.dir, PLAN_PATH), 'utf8'))
+  const d = trackedDocs(r.dir)
+  const snap = provenance.snapshot(r.dir)
+  assert.deepEqual(snap.violations, [...kindViolations(d, plan), ...planDrift(r.dir, plan, d)])
+  assert.equal(snap.violations.length, 2)
+  assert.ok(snap.violations.some((l) => l.startsWith('planned-untracked: CLAUDE.md')))
+  assert.ok(snap.violations.some((l) => l.startsWith('unaccounted: notes/stray.md')))
+  assert.deepEqual(snap.overlaps, overlapWarnings(d, plan))
+  assert.equal(snap.overlaps.length, 1)
+})
+
+test('snapshot has no entry for a planned doc git does not track, and keeps its planned-untracked line', () => {
+  const r = n9Repo()
+  r.write('docs/subsystems/wip.md', `# WIP\n\n` + renderStamp({ sources: ['src/a.ts'], kind: 'subsystem', verified: r.b0 }))
+  r.write(PLAN_PATH, N9_PLAN.replace('out-of-scope:', '  - path: docs/subsystems/wip.md\n    kind: subsystem\nout-of-scope:'))
+  r.g('add', PLAN_PATH)
+  r.g('commit', '-q', '-m', 'plan wip')
+  const snap = provenance.snapshot(r.dir)
+  assert.equal(snap.docs.some((d) => d.path === 'docs/subsystems/wip.md'), false)
+  assert.ok(snap.violations.some((l) => l.startsWith('planned-untracked: docs/subsystems/wip.md')))
+})
+
+test('snapshot without a plan file: plan is null and the stamped docs are still listed', () => {
+  const r = n9Repo()
+  const before = Object.fromEntries(provenance.snapshot(r.dir).docs.map((d) => [d.path, d.state]))
+  r.g('rm', '-q', PLAN_PATH)
+  r.g('commit', '-q', '-m', 'drop plan')
+  const snap = provenance.snapshot(r.dir)
+  assert.equal(snap.plan, null)
+  assert.deepEqual(snap.docs.map((d) => d.path), N9_SORTED.filter((p) => p !== 'CLAUDE.md'))
+  for (const d of snap.docs) assert.equal(d.state, before[d.path])
+})
+
+test('snapshot throws on a malformed plan, as readPlan does', () => {
+  const r = n9Repo()
+  r.write(PLAN_PATH, N9_PLAN.replace('docs-sync-plan: 1', 'docs-sync-plan: 9'))
+  r.commit('bad plan')
+  assert.throws(() => provenance.snapshot(r.dir), /docs-sync-plan must be 1/)
+})
+
+test('snapshot reads only: the index and the working tree are unchanged', () => {
+  const r = n9Repo()
+  const state = () => [r.g('status', '--porcelain').stdout, r.g('write-tree').stdout]
+  const before = state()
+  provenance.snapshot(r.dir)
+  assert.deepEqual(state(), before)
+})
+
+test('snapshot outside a git work tree is empty, whatever is on disk', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'provenance-nogit-'))
+  fs.mkdirSync(path.join(dir, 'docs'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'docs/overview.md'), `# O\n\n` + renderStamp({ sources: ['src/a.ts'], kind: 'overview', verified: 'abc1234' }))
+  fs.writeFileSync(path.join(dir, PLAN_PATH), N9_PLAN)
+  assert.deepEqual(provenance.snapshot(dir), { plan: null, docs: [], overlaps: [], violations: [] })
 })
