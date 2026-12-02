@@ -25,6 +25,21 @@ What varies per repo — which docs exist, what is out of scope — is frozen in
 file. That split is the point: the schema is global law, the plan is the repo's signed
 instance of it, and a re-run obeys the plan instead of re-deciding anything.
 
+## Two layouts: `standard-1` and `as-is`
+
+`standard-1`, described above, is the recommended layout and the only one this file's tables and paths describe. `as-is` is the second layout, for a repo
+that already has a docs structure it wants to keep: the plan lists the docs **where they already are**.
+
+- A `kind` is optional — on the plan entry and in the stamp. When one is given it must be one of the five above (`unknown-kind` still fires).
+- The checker does not judge placement or kinds (`kindless`, `kind-mismatch`, `duplicate-*`, `kind-disagree` are off) and does not sweep for
+  `unaccounted` markdown.
+- It still holds the plan and the tree to each other: `planned-missing`, `planned-untracked`, `tracked-not-in-plan` and `out-of-scope-tracked` stay on.
+  Stamps, staleness, links and overlap warnings are identical under both layouts.
+
+Under `as-is` the inventory (step 1) has only **keep** rows, each at its current path, and **out-of-scope** rows — no merge groups, no deletions. A
+markdown file in neither is simply not tracked, and nothing will ask about it later. Moving an `as-is` repo to `standard-1` later is a migration like any
+other (`references/migration.md`).
+
 ## 0. If the plan file already exists
 
 The layout was already decided. **Follow it strictly**: do not re-derive scope, do not
@@ -66,6 +81,9 @@ revertable in one commit.
 
 Anything that fails even one condition is a real scope question. Report it and stop —
 the round trip is the point there.
+
+This case is defined by "already satisfies `standard-1`", so it exists under `standard-1` plans only. Under an `as-is` plan a `tracked-not-in-plan` doc
+is always a scope question: report it and stop.
 
 ## 1. Inventory and mapping
 
@@ -112,6 +130,10 @@ file verbatim. Sources for each doc are proposed here too (directories are usual
 right granularity), because a doc pointed at the wrong paths reports `current` forever
 while its real subject drifts.
 
+The same sign-off chooses the layout. Offer both: **`standard-1` (recommended)** — the tree is migrated into the standard layout and every markdown file
+is accounted for, so a stray or rival doc is caught the day it lands; or **`as-is`** — no file moves and the plan lists the docs where they are, at the
+cost that nothing checks whether a new markdown file is accounted for. State that trade; the user picks.
+
 ## 4. Write the plan and commit it alone, first
 
 ```yaml
@@ -157,11 +179,17 @@ From this commit on the checker exits non-zero — that red state **is** the mig
 to-do list, and an interrupted migration resumes deterministically: the next run's step 0
 reads the plan and the drift report says what remains.
 
+Under `as-is` the plan's second line is `layout: as-is`, a `docs:` entry may omit `kind:`, and the commit is
+`docs: adopt docs-sync layout plan (as-is)`.
+
 ## 5. Execute
 
 - Existing docs that move, merge, or die: follow `references/migration.md` — it carries
   the stamp-preservation law and the commit sequence.
 - Missing docs the user picked in step 2: follow `references/authoring.md`, one at a time.
+- Under `as-is` there is no migration: nothing is moved, merged, renamed or deleted. Each listed doc that has no stamp block yet gets one — its
+  approved `sources` (and its `kind` if the plan gives one), no `verified:` line — so it reports `unstamped`. Bootstrap never stamps a doc it did not
+  write.
 
 Then run the checker and expect green. The expected asymmetry to state in the summary:
 docs written or merged this pass are stamped only after the user's review; moved-only

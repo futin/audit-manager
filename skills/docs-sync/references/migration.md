@@ -4,6 +4,9 @@ Reached only from `references/bootstrap.md`, after the mapping table is signed o
 the plan file is committed. This is the one register allowed to move, merge, and delete
 docs. The maintenance pass never enters here.
 
+Moving a repo from the `as-is` layout to `standard-1` is a migration like any other: the mapping is proposed and signed off, the plan's `layout:` line
+changes in the plan commit, and the moves follow this file. A sync pass never does it, however far the repo's own structure is from the standard one.
+
 ## The stamp-preservation law
 
 A `verified:` stamp asserts that someone read the doc's claims against its sources at
