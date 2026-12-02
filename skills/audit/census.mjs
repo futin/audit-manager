@@ -365,15 +365,21 @@ export function shouldSkipFile(relPosixPath) {
   return false;
 }
 
-/** File source for a git work tree: tracked files, skip list still applied. */
+/**
+ * File source for a git work tree: tracked files present in the work tree, skip list still applied. `ls-files` lists the index, so a file removed
+ * with plain `rm` (not yet staged) is dropped via `ls-files --deleted`; staged additions stay, untracked files stay out.
+ */
 function listFilesGit(repoPath) {
-  const out = execFileSync("git", ["-C", repoPath, "ls-files", "-z"], {
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  return out
-    .split("\0")
-    .filter((p) => p.length > 0)
+  const lsFiles = (...extra) =>
+    execFileSync("git", ["-C", repoPath, "ls-files", "-z", ...extra], {
+      encoding: "utf8",
+      maxBuffer: 64 * 1024 * 1024,
+    })
+      .split("\0")
+      .filter((p) => p.length > 0);
+  const deleted = new Set(lsFiles("--deleted"));
+  return lsFiles()
+    .filter((p) => !deleted.has(p))
     .filter((p) => !shouldSkipFile(p));
 }
 

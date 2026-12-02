@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { transcriptUsage } from "../reads.mjs";
-import { assignIds, sumUsage, validateRun } from "../runjson.mjs";
+import { assignIds, buildRun, sumUsage, validateRun } from "../runjson.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.join(__dirname, "..", "runjson.mjs");
@@ -221,4 +221,17 @@ test("validateRun accepts census absent, null, loc null, loc with null source/do
     else run.census = census;
     assert.deepEqual(validateRun(run), [], JSON.stringify(census));
   }
+});
+
+test("buildRun: on the quick tier each dimension's buckets.inScope is its own scope's size", () => {
+  const quickDim = (inScope) => ({ mode: "full", reason: "quick tier", ledger: true, hits: [], changed: [], dependents: [], sample: [], skipped: [], shards: null,
+    sampleOldest: null, inScope });
+  const scope = {
+    runId: "20261130T090503-abc1234", commit: "abc1234def", date: "2026-11-30", dirty: false, scopePath: ".",
+    versions: { "a.md": "va", "x.ts": "vx", "y.ts": "vy" }, bytes: {}, lines: {}, tpl: {},
+    dims: { bugs: quickDim(["a.md", "x.ts", "y.ts"]), docs: quickDim(["a.md"]) },
+  };
+  const run = buildRun({ scope, stats: {}, routed: [], findings: [], grades: {}, census: null, manifest: { repo: "/r", tier: "quick" }, extras: {}, cost: null });
+  assert.equal(run.dimensions.bugs.buckets.inScope, 3);
+  assert.equal(run.dimensions.docs.buckets.inScope, 1);
 });

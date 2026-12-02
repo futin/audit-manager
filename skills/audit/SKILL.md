@@ -249,7 +249,7 @@ under 200 LOC: say so, give both numbers, stop. No fan-out and no report unless 
 `reason` for `full`, the four buckets — `changed` (no valid coverage), `dependents` (unchanged, but something it imports, tests or documents changed),
 `sample` (the rotating ~15% of the rest, unread and oldest first), `skipped` (covered and unchanged; never dispatched) — and `shards`, the file lists
 step 3 dispatches (buckets 1–3, packed ~500 KB per shard, at most 6). The `reason` of a full dimension is one of `requested`, `no coverage ledger`,
-`coverage ledger unreadable: <cause>`, `coverage ledger scope differs`, `quick tier` (the quick tier dispatches as it always has, `shards` null), or
+`coverage ledger unreadable: <cause>`, `coverage ledger scope differs`, `quick tier` (the quick tier dispatches as it always has, `shards` null, and the dimension carries `inScope`, its census scope's files, sorted), or
 `census unavailable for <dim>` (the census failed as a whole or the section that dimension's scope comes from errored: `shards` null, it dispatches by
 directory as today, and no ledger entry is written for it). `scope.mjs` writes `scope.json` once per run and exits at once when it already exists —
 never delete it to "refresh" a resumed run.

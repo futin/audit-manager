@@ -53,7 +53,7 @@ markdown prior.
 | `note` | `severity only: no denominator` when the density ladder had no denominator. |
 | `C`, `I`, `M` | Critical, Important and Minor counts over graded statuses (`new`, `still-open`, `carried-unchanged`); a finding with several dimensions counts in each. |
 | `summary` | The orchestrator's one-line report-card note (`report-extras.json` `cardNotes[dim]`). |
-| `buckets.inScope` | Files in the dimension's scope this run: the four buckets' union, or every captured file on the quick tier. |
+| `buckets.inScope` | Files in the dimension's scope this run: the four buckets' union, or on the quick tier the dimension's census scope (scope.json `inScope`). |
 | `buckets.changed`, `dependents`, `sample`, `skipped` | Bucket sizes from `scope.json` (spec D4). Zero when the dimension has no buckets (quick tier, census unavailable). |
 | `buckets.dispatched` | Files handed to the dimension's auditors (`coverage-stats.json`); null on the quick tier and for a dimension without a ledger. |
 | `buckets.read`, `listed` | Files that got a `read` / `listed` coverage entry this run. |
