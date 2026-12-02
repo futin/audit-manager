@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { runCensus } from "../census.mjs";
 import { DIMENSIONS } from "../dimensions.mjs";
 import { gitSafe, hardening } from "../git.mjs";
-import { contentVersions } from "../ledger.mjs";
+import { contentVersions, templateHash } from "../ledger.mjs";
 import { computeScope } from "../scope.mjs";
 import { makeTmpRepo, withEnv } from "./helpers.mjs";
 
@@ -81,6 +81,52 @@ test("a local filter driver whose name holds '=' is neutralised too", () => {
   const sha = gitSafe(dir, ["hash-object", "--stdin-paths"], { input: `${path.join(dir, "README.md")}\n`, encoding: "utf8" }).trim();
   assert.equal(fs.existsSync(marker), false, "the repo's filter driver ran");
   assert.equal(sha, execFileSync("git", ["hash-object", "--no-filters", "README.md"], { cwd: dir, encoding: "utf8" }).trim());
+});
+
+test("a filter driver defined only in a submodule's own config never runs during scope's status and diff", () => {
+  const { dir, marker, hook } = evilRepo(FILES);
+  const base = git(dir, "rev-parse", "HEAD");
+  const inner = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-inner-")));
+  fs.writeFileSync(path.join(inner, "a.txt"), "a\n");
+  git(inner, "init", "-q");
+  git(inner, "add", "-A");
+  git(inner, "commit", "-q", "-m", "i");
+  git(dir, "-c", "protocol.file.allow=always", "submodule", "add", "-q", inner, "sub");
+  git(dir, "commit", "-q", "-m", "s");
+  // The checkout asks for full dirty checks everywhere it can; the command-line flag must still win.
+  git(dir, "config", "submodule.sub.ignore", "none");
+  git(dir, "config", "diff.ignoreSubmodules", "none");
+  const mod = path.join(dir, ".git", "modules", "sub");
+  git(dir, "config", "-f", path.join(mod, "config"), "filter.evil.clean", hook);
+  git(dir, "config", "-f", path.join(mod, "config"), "filter.evil.required", "true");
+  fs.mkdirSync(path.join(mod, "info"), { recursive: true });
+  fs.writeFileSync(path.join(mod, "info", "attributes"), "* filter=evil\n");
+  const later = new Date(Date.now() + 5000);
+  fs.utimesSync(path.join(dir, "sub", "a.txt"), later, later); // stat-dirty, as in any freshly copied checkout
+
+  // Control: without the flag the fixture does run the submodule's driver, so the assertion below means something.
+  gitSafe(dir, ["status", "--porcelain"], { stdio: "ignore" });
+  assert.ok(fs.existsSync(marker), "fixture did not trigger the submodule's filter");
+  fs.rmSync(marker);
+
+  const run = "2026-11-01T00-00-00Z-base";
+  const v = contentVersions(dir, ["src/a.ts"], { git: true }).get("src/a.ts");
+  const entries = { "src/a.ts": { bugs: { v, tier: "deep", date: "2026-11-01", run, tpl: templateHash(DIM_MD, "bugs"), kind: "read" } } };
+  const scope = computeScope({
+    repoRoot: dir, census: runCensus(dir), tier: "deep", dims: ["bugs"], full: false, dimensionsMd: DIM_MD, now: new Date("2026-12-02T00:00:00Z"),
+    ledgerResult: { ledger: { schema: 1, scope: ".", lastFull: null, runs: { [run]: { date: "2026-11-01", commit: base, dirty: false } }, entries } },
+  });
+  assert.equal(fs.existsSync(marker), false, "the submodule's filter driver ran");
+  assert.equal(scope.dirty, false);
+  assert.equal(scope.dims.bugs.mode, "delta", JSON.stringify(scope.dims.bugs));
+
+  // A moved submodule pointer still makes the checkout dirty.
+  git(path.join(dir, "sub"), "-c", "filter.evil.clean=cat", "commit", "-q", "--allow-empty", "-m", "moved");
+  assert.equal(computeScope({
+    repoRoot: dir, census: runCensus(dir), ledgerResult: { ledger: null, missing: true }, tier: "deep", dims: ["bugs"], full: false,
+    dimensionsMd: DIM_MD, now: new Date("2026-12-02T00:00:00Z"),
+  }).dirty, true);
+  assert.equal(fs.existsSync(marker), false, "the submodule's filter driver ran");
 });
 
 test("a forged gpgsig with local log.showSignature never runs gpg.program; docs and churn still report", () => {

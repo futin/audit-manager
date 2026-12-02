@@ -27,6 +27,12 @@ const MARKDOWN_RE = /\.(md|markdown)$/i;
 const MD_LINK_RE = /\[[^\]]*\]\(([^)]+)\)/g;
 const BACKTICK_RE = /`([^`\n]+)`/g;
 
+// status and diff check each submodule for a dirty work tree by running a child git inside it, which reads the submodule's own config
+// (.git/modules/<name>/config): a filter driver defined only there is one gitSafe never saw, so that child would run it. `dirty` skips the work-tree
+// check but still reports a moved submodule pointer, and as a command-line flag it beats any `submodule.<name>.ignore` or `diff.ignoreSubmodules` the
+// checkout sets. The census never lists a submodule's files, so its uncommitted edits were never the audit's to see.
+const SUBMODULES_DIRTY = "--ignore-submodules=dirty";
+
 function git(repoRoot, args, opts = {}) {
   return gitSafe(repoRoot, args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"], ...opts });
 }
@@ -154,7 +160,8 @@ function makeGitDiffer(repoRoot) {
     if (cache.has(commit)) return cache.get(commit);
     let result = null;
     if (gitOrNull(repoRoot, ["cat-file", "-e", `${commit}^{commit}`]) !== null) {
-      const out = gitOrNull(repoRoot, ["diff", "--name-status", "-M", "-z", "--relative", commit]);
+      // --ignore-submodules=dirty: see SUBMODULES_DIRTY above.
+      const out = gitOrNull(repoRoot, ["diff", "--name-status", "-M", "-z", "--relative", SUBMODULES_DIRTY, commit]);
       if (out !== null) {
         const parts = out.split("\0").filter((p) => p.length > 0);
         result = new Set();
@@ -192,7 +199,7 @@ export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full,
   const head = inGit ? gitOrNull(repoRoot, ["rev-parse", "HEAD"])?.trim() || null : null;
   // Dirty = tracked edits inside the audited directory, not counting any audits/ dir: /audit rewrites its own ledger and reports there, so counting them
   // would make every run after an uncommitted one baseline-unknown (near-full cost), and WIP in a sibling package says nothing about this one.
-  const status = ["status", "--porcelain", "--untracked-files=no", "--", ".", ":(exclude,glob)**/audits/**"];
+  const status = ["status", "--porcelain", "--untracked-files=no", SUBMODULES_DIRTY, "--", ".", ":(exclude,glob)**/audits/**"];
   const dirty = inGit ? (gitOrNull(repoRoot, status) ?? "").trim().length > 0 : false;
   const unavailable = unavailableDims(census);
   const ledger = ledgerResult.ledger ?? null;

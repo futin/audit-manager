@@ -161,7 +161,10 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
   run as external binaries when present, never imported, installed or downloaded.
 - **git runs hardened.** Every git call in `skills/audit/*.mjs` goes through `gitSafe` in [`git.mjs`](../../skills/audit/git.mjs), which overrides the
   audited repo's `core.fsmonitor`, `log.showSignature` and every filter driver its own (local or worktree) config defines, so an untrusted checkout's
-  `.git/config` cannot run code during the audit. System and global filter drivers (git-lfs) are left on. A test fails on any direct `git` spawn.
+  `.git/config` cannot run code during the audit. System and global filter drivers (git-lfs) are left on. A submodule's own config
+  (`.git/modules/<name>/config`) is out of gitSafe's reach, so no call lets git into a submodule's work tree: scope's `status` and `diff` pass
+  `--ignore-submodules=dirty` (a moved submodule pointer still counts; uncommitted edits inside a submodule do not), and merge-ledger only `add`s
+  paths it has just written as regular files. A test fails on any direct `git` spawn, and another plants a filter in a submodule's config.
 - **One entry guard.** Every CLI guards its main with `isMain(import.meta.url)`, which resolves `process.argv[1]` through `fs.realpathSync`; the library
   modules (`cli`, `dimensions`, `git`, `lines`, `ledger`, `reads`, `legacy-parse`, `legacy-chain`) have no main. Tests assert the realpath comparison lives only
   in `cli.mjs` and that every skill CLI still runs its main through a symlinked skill directory. Without it, a CLI reached through the symlink was a

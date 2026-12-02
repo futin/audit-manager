@@ -108,7 +108,8 @@ audited repo's own `node_modules`. knip loads, and so executes, the audited repo
 runs it only with `--trusted`; without the flag knip reports `untrusted` and does not run (jscpd reads data only and always runs). Pass `--trusted`
 only when the checkout is the user's own working repo: the user started the audit from it, or it is already in `~/.audit-manager/registry.json`. For
 any other checkout, or when unsure, ask the user in one line whether to trust it. git needs no such care: every git call the scripts make overrides
-the repo's own `core.fsmonitor`, filter drivers and `log.showSignature`, always. The census lives next to this skill; use the skill's own base
+the repo's own `core.fsmonitor`, filter drivers and `log.showSignature`, always, and never looks inside a submodule's work tree, whose own
+config it cannot override. The census lives next to this skill; use the skill's own base
 directory:
 
     node "$CLAUDE_SKILL_DIR/census.mjs" <repo-path> [--trusted] > "$STATE/census.json"
