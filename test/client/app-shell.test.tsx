@@ -39,13 +39,14 @@ function json(body: unknown, status = 200) {
 
 const NO_RELEASES: ReleasesResponse = { current: null, releases: [] };
 
-// `releases` is the `/api/releases` answer: a body, or 'reject' / 500 for a failed read.
-function mockApi(rows: RowsResponse, m: Meta = meta, releases: ReleasesResponse | 'reject' | 500 = NO_RELEASES, board: BoardSettings = settings) {
+// `releases` is the `/api/releases` answer: a body, 'reject' for a failed fetch, or `{ status, body }` for a reply with a status of its own.
+type ReleasesReply = ReleasesResponse | 'reject' | { status: number; body: unknown };
+function mockApi(rows: RowsResponse, m: Meta = meta, releases: ReleasesReply = NO_RELEASES, board: BoardSettings = settings) {
   const fetchMock = jest.fn((url: string) => {
     if (url === '/api/meta') return json(m);
     if (url === '/api/releases') {
       if (releases === 'reject') return Promise.reject(new TypeError('Failed to fetch'));
-      return releases === 500 ? json({ message: 'boom' }, 500) : json(releases);
+      return 'status' in releases ? json(releases.body, releases.status) : json(releases);
     }
     if (url === '/api/rows') return json(rows);
     if (url === '/api/settings') return json(board);
@@ -57,6 +58,16 @@ function mockApi(rows: RowsResponse, m: Meta = meta, releases: ReleasesResponse 
 
 // The Overview repeats row names in its grid, so rail assertions look inside the nav.
 const rail = () => within(screen.getByRole('navigation', { name: 'Main' }));
+
+/** Waits until the `/api/releases` reply has settled: the fetch has answered and every `.then` ui-kit chains behind it has run. */
+async function releasesSettled(fetchMock: jest.Mock) {
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/releases'));
+  const i = fetchMock.mock.calls.findIndex(([url]) => url === '/api/releases');
+  await act(async () => {
+    await (fetchMock.mock.results[i].value as Promise<unknown>).catch(() => undefined);
+    await new Promise((r) => setTimeout(r, 0));
+  });
+}
 
 describe('App shell', () => {
   beforeEach(() => {
@@ -175,9 +186,10 @@ describe('version chip and What is new drawer', () => {
   afterEach(() => cleanup());
 
   it('no release yet: no version chip, registry line and status dot unchanged', async () => {
-    mockApi(ROWS);
+    const fetchMock = mockApi(ROWS);
     render(<App />);
     expect(await screen.findByText('registry · 3 repos')).toBeInTheDocument();
+    await releasesSettled(fetchMock);
     expect(statusDot()).not.toBeNull();
     expect(screen.queryByRole('button', { name: /^What's new/ })).not.toBeInTheDocument();
   });
@@ -186,17 +198,26 @@ describe('version chip and What is new drawer', () => {
     const fetchMock = mockApi(ROWS, meta, 'reject');
     render(<App />);
     expect(await rail().findByText('alpha')).toBeInTheDocument();
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/releases'));
+    await releasesSettled(fetchMock);
     expect(screen.getByText('registry · 3 repos')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^What's new/ })).not.toBeInTheDocument();
   });
 
-  it('releases read answers 500: no chip', async () => {
-    const fetchMock = mockApi(ROWS, meta, 500);
+  // The 500 carries a body with `current`, so a client that ignored the status would draw a chip; the 200 twin proves that body does draw one.
+  it('releases read answers 500: no chip, even with a releases-shaped body', async () => {
+    const fetchMock = mockApi(ROWS, meta, { status: 500, body: at('0.2.0', 0) });
     render(<App />);
     expect(await rail().findByText('alpha')).toBeInTheDocument();
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/releases'));
+    await releasesSettled(fetchMock);
     expect(screen.queryByRole('button', { name: /^What's new/ })).not.toBeInTheDocument();
+  });
+
+  it('the same releases body with status 200 shows the chip', async () => {
+    const fetchMock = mockApi(ROWS, meta, { status: 200, body: at('0.2.0', 0) });
+    render(<App />);
+    expect(await rail().findByText('alpha')).toBeInTheDocument();
+    await releasesSettled(fetchMock);
+    expect(screen.getByRole('button', { name: "What's new — v0.2.0" })).toBeInTheDocument();
   });
 
   it('chip shows the tag version with commits ahead', async () => {

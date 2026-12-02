@@ -1,12 +1,13 @@
-import { mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 /**
  * bin/tailnet.js publishes the Vite dev server onto the tailnet at the port compose publishes on loopback; the number lives in one place (AM_WEB_PORT).
  * Tested as a CLI, like the other bin scripts: bin/ is ESM (bin/package.json) and Jest cannot import it. `--dry-run` prints the command instead of running
- * it, so the suite never touches the real tailscaled.
+ * it, and the real up/down branches run against a stub CLI named by AM_TAILSCALE_CLI, so the suite never touches the real tailscaled.
  */
 const CLI = join(__dirname, '..', '..', 'bin', 'tailnet.js');
 
@@ -14,6 +15,7 @@ function run(args: string[], env: Record<string, string> = {}, cli = CLI): Spawn
   const clean = { ...process.env };
   delete clean.AM_WEB_PORT;
   delete clean.AM_ENV_FILE;
+  delete clean.AM_TAILSCALE_CLI;
   return spawnSync('node', [cli, ...args], { encoding: 'utf8', env: { ...clean, ...env } });
 }
 
@@ -21,6 +23,47 @@ function envFile(body: string): string {
   const file = join(mkdtempSync(join(tmpdir(), 'am-tailnet-')), '.env');
   writeFileSync(file, body);
   return file;
+}
+
+/**
+ * A stub tailscale CLI: it appends each argv to `log`, answers `status --json` with a MagicDNS name, and exits `serveExit` on everything else (the serve
+ * and serve-off calls).
+ */
+function stubCli(serveExit = 0): { cli: string; log: string } {
+  const dir = mkdtempSync(join(tmpdir(), 'am-tailnet-stub-'));
+  const cli = join(dir, 'tailscale');
+  const log = join(dir, 'calls.log');
+  writeFileSync(
+    cli,
+    [
+      '#!/bin/sh',
+      `echo "$*" >> '${log}'`,
+      'if [ "$1 $2" = "status --json" ]; then echo \'{"Self":{"DNSName":"box.tail1.ts.net."}}\'; exit 0; fi',
+      `exit ${serveExit}`,
+      ''
+    ].join('\n')
+  );
+  chmodSync(cli, 0o755);
+  return { cli, log };
+}
+
+const calls = (log: string) => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []);
+
+function listen(): Promise<Server> {
+  return new Promise((resolve) => {
+    const server = createServer();
+    server.listen(0, '127.0.0.1', () => resolve(server));
+  });
+}
+const portOf = (server: Server) => (server.address() as { port: number }).port;
+const close = (server: Server) => new Promise<void>((resolve) => server.close(() => resolve()));
+
+/** A loopback port with nothing behind it: bound by the kernel, then released. */
+async function freePort(): Promise<number> {
+  const server = await listen();
+  const port = portOf(server);
+  await close(server);
+  return port;
 }
 
 describe('bin/tailnet.js', () => {
@@ -107,5 +150,71 @@ describe('bin/tailnet.js', () => {
 
     expect(status).toBe(0);
     expect(stdout).toBe('');
+  });
+
+  describe('against a stub tailscale CLI', () => {
+    it('up with nothing listening warns, registers the serve and prints the tailnet URL', async () => {
+      const { cli, log } = stubCli();
+      const port = await freePort();
+      const { status, stdout } = run(['up'], { AM_WEB_PORT: String(port), AM_TAILSCALE_CLI: cli });
+
+      expect(status).toBe(0);
+      expect(stdout).toContain(`warning: nothing is listening on 127.0.0.1:${port}`);
+      expect(calls(log)).toEqual([`serve --bg --http=${port} http://127.0.0.1:${port}`, 'status --json']);
+      expect(stdout).toContain(`serving http://box.tail1.ts.net:${port} to your tailnet`);
+    });
+
+    it('up with something listening does not warn', async () => {
+      const { cli } = stubCli();
+      const server = await listen();
+      try {
+        const { status, stdout } = run(['up'], { AM_WEB_PORT: String(portOf(server)), AM_TAILSCALE_CLI: cli });
+
+        expect(status).toBe(0);
+        expect(stdout).not.toContain('warning: nothing is listening');
+        expect(stdout).toContain(`serving http://box.tail1.ts.net:${portOf(server)}`);
+      } finally {
+        await close(server);
+      }
+    });
+
+    it('up whose serve exits non-zero reports the refusal and exits with that status', async () => {
+      const { cli, log } = stubCli(3);
+      const port = await freePort();
+      const { status, stdout, stderr } = run(['up'], { AM_WEB_PORT: String(port), AM_TAILSCALE_CLI: cli });
+
+      expect(status).toBe(3);
+      expect(stderr).toContain(`tailscale refused to serve port ${port}.`);
+      expect(stderr).toContain('sudo tailscale set --operator=$USER');
+      expect(stdout).not.toContain('serving http://');
+      expect(calls(log)).toEqual([`serve --bg --http=${port} http://127.0.0.1:${port}`]);
+    });
+
+    it('down unregisters the port', () => {
+      const { cli, log } = stubCli();
+      const { status, stderr } = run(['down'], { AM_WEB_PORT: '6000', AM_TAILSCALE_CLI: cli });
+
+      expect(status).toBe(0);
+      expect(stderr).toBe('');
+      expect(calls(log)).toEqual(['serve --http=6000 off']);
+    });
+
+    it('down whose serve-off exits non-zero reports the refusal and exits with that status', () => {
+      const { cli } = stubCli(4);
+      const { status, stderr } = run(['down'], { AM_WEB_PORT: '6000', AM_TAILSCALE_CLI: cli });
+
+      expect(status).toBe(4);
+      expect(stderr).toContain('tailscale refused to serve port 6000.');
+    });
+
+    it('no CLI at the named path: "tailscale CLI not found", the path listed, exit 2', () => {
+      const missing = join(mkdtempSync(join(tmpdir(), 'am-tailnet-none-')), 'tailscale');
+      const { status, stdout, stderr } = run(['up'], { AM_WEB_PORT: '6000', AM_TAILSCALE_CLI: missing });
+
+      expect(status).toBe(2);
+      expect(stdout).toBe('');
+      expect(stderr).toContain('tailscale CLI not found. Looked in:');
+      expect(stderr).toContain(`  ${missing}`);
+    });
   });
 });
