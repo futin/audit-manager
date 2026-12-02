@@ -269,7 +269,8 @@ value → the usage line.
 `--base` → exit 2.
 
 `check --base <ref>` — exit 2 also when `<ref>` does not resolve (`cannot resolve <ref>`) or there is no merge base. *Diff* = every path in
-`git diff --no-renames --name-only <ref>...HEAD`, deletions included (`--no-renames` so a rename lists both the old and the new path). *Changed sources* = the diff's paths that still exist ∩ `inScopeSources`. Rules 3 and 4 read the
+`git diff --no-renames --name-only <ref>...HEAD`, deletions included (`--no-renames` so a rename lists both the old and the new
+path). *Changed sources* = the diff's paths that still exist ∩ `inScopeSources`. Rules 3 and 4 read the
 full diff, so a PR that only deletes a test file still needs a re-stamp. Fail (exit 1) when any of:
 1. (stamp form) the snapshot is unreadable → one line `tests-sync: snapshot unreadable — <error>`.
 2. a changed source's state is not `covered` → `path  state  lines% / branches%  first uncovered ranges (first 5)`.
