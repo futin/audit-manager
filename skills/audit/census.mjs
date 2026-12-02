@@ -26,6 +26,9 @@ import { gitSafe } from "./git.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
 import { countLines } from "./lines.mjs";
 import { linkTargets, resolveLinkTarget } from "./md-links.mjs";
+import { CODE_EXTENSIONS, TEST_DIR_SEGMENTS, isFixturePath, isTestCodeFile, isTestFile } from "./test-paths.mjs";
+
+export { isFixturePath, isTestCodeFile, isTestFile };
 
 // The docs-sync checker beside this skill (both ship in the plugin), loaded once. Its `snapshot(gitRoot, { git })` judges the repo's docs-sync plan;
 // a failed load leaves null, and a repo with a plan file then audits its docs as if it had none, with `docs.planError` saying why (buildDocs).
@@ -129,8 +132,6 @@ const DATA_FILE_CAP = 20;
 const DATA_DIR_SKIP = new Set([".codegraph", ".worktrees"]);
 const QUERY_HIT_PATTERNS = [/\bSELECT\s.+?\sFROM\s/gi, /\.aggregate\(/g, /\.find\(\{/g];
 
-const TEST_FILE_BASENAME_RE = /\.(test|spec)\.[^.]+$/;
-const TEST_DIR_SEGMENTS = new Set(["test", "tests", "__tests__"]);
 
 function escapeRegex(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -158,29 +159,11 @@ function containsToken(text, token) {
 const FE_DEP_RE = buildTokenSetRegex(["react", "vue", "svelte", "angular"]);
 const BE_DEP_RE = buildTokenSetRegex(["express", "fastify", "@nestjs/core", "koa", "hapi"]);
 
-/**
- * True when `relPath` lives in test territory — a `*.test.*`/`*.spec.*` basename, or anything under a `test`/`tests`/`__tests__` dir: tests, helpers and
- * fixtures alike. It answers "not this repo's source", never "is a test": count tests with isTestCodeFile.
- */
-export function isTestFile(relPath) {
-  const segments = relPath.split("/");
-  const base = segments[segments.length - 1];
-  if (TEST_FILE_BASENAME_RE.test(base)) return true;
-  return segments.slice(0, -1).some((segment) => TEST_DIR_SEGMENTS.has(segment));
-}
-
 // --- tests + docs heuristics ----------------------------------------------
 //
 // Same "heuristic, not a parser" tradeoff as above: "source file" means "has
 // an extension we treat as code, and isn't a test/config file" — not "an
 // AST says this compiles". See DESIGN.md's "tests" and "docs" bullets.
-
-const CODE_EXTENSIONS = new Set([
-  "js", "jsx", "ts", "tsx", "mjs", "cjs",
-  "py", "rb", "go", "rs", "java", "kt", "kts",
-  "c", "h", "cc", "cpp", "hpp", "cs", "php", "swift",
-  "scala", "sql", "sh", "bash", "vue", "svelte",
-]);
 
 // "*.config.*" (e.g. vitest.config.ts, jest.config.js) — config, not source.
 const CONFIG_BASENAME_RE = /\.config\.[^.]+$/;
@@ -193,20 +176,6 @@ export function isSourceFile(relPath) {
   if (CONFIG_BASENAME_RE.test(base)) return false;
   const ext = path.posix.extname(relPath).slice(1).toLowerCase();
   return CODE_EXTENSIONS.has(ext);
-}
-
-/**
- * True when `relPath` is this repo's test code: a `*.test.*`/`*.spec.*` basename, or a code file under a test dir (test-support helpers included), and
- * never anything under a fixture dir (isFixturePath, `__snapshots__`, `fixture-*`/`fixtures-*`) — a fixture holds another repo's files, its tests too.
- */
-export function isTestCodeFile(relPath) {
-  if (isFixturePath(relPath)) return false;
-  const segments = relPath.split("/");
-  const dirs = segments.slice(0, -1);
-  if (dirs.some((seg) => seg === "__snapshots__" || /^fixtures?-/.test(seg))) return false;
-  if (TEST_FILE_BASENAME_RE.test(segments[segments.length - 1])) return true;
-  const ext = path.posix.extname(relPath).slice(1).toLowerCase();
-  return CODE_EXTENSIONS.has(ext) && dirs.some((seg) => TEST_DIR_SEGMENTS.has(seg));
 }
 
 // Runner detection: a basename match against a known config-file shape, or
@@ -232,18 +201,6 @@ const NODE_VALUE_FLAGS = ["--import", "--loader", "--experimental-loader", "-r",
 const NODE_TEST_RE = new RegExp(
   `(?<![\\w-])node(?:\\s+(?:(?:${NODE_VALUE_FLAGS.join("|")})\\s+[^\\s-]\\S*|-{1,2}[\\w-]+(?:=\\S*)?))*\\s+--test(?![\\w=-])`,
 );
-
-// SKILL.md step 2's fixture set, matched by whole path segment: `fixture`, `fixtures`, `__fixtures__`, `testdata`, or `data` directly under
-// `test`/`tests`. Only directory segments count — the basename is the file itself.
-const FIXTURE_DIR_SEGMENTS = new Set(["fixture", "fixtures", "__fixtures__", "testdata"]);
-
-/** True when `relPath` sits under a fixture or test-data directory (see FIXTURE_DIR_SEGMENTS). */
-export function isFixturePath(relPath) {
-  const dirs = relPath.split("/").slice(0, -1);
-  return dirs.some(
-    (seg, i) => FIXTURE_DIR_SEGMENTS.has(seg) || (seg === "data" && i > 0 && (dirs[i - 1] === "test" || dirs[i - 1] === "tests")),
-  );
-}
 
 const README_BASENAME_RE = /^readme/i;
 const MARKDOWN_EXT_RE = /\.(md|markdown)$/i;
@@ -273,7 +230,7 @@ const GREP_NEEDLES = [
 // Canonical entry-point basenames: exactly one extension segment after the
 // name, so "index.ts" matches but "index.test.ts" (two dot-segments)
 // doesn't — same "single dot-segment" shape as CONFIG_BASENAME_RE/
-// TEST_FILE_BASENAME_RE above, which is what keeps test files out here
+// TEST_FILE_BASENAME_RE in test-paths.mjs, which is what keeps test files out here
 // without a separate isTestFile check.
 const ENTRY_POINT_BASENAME_RE = /^(index|main|app)\.[^.]+$/;
 const ENTRY_POINT_MAX_DEPTH = 3;
