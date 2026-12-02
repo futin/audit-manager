@@ -18,7 +18,9 @@ keeps only judgment for its auditor, a specialist skill fixes. This spec does th
 | Measure | `/tests-sync` (new skill in this plugin) | runs the repo's own suites with coverage **in the user's checkout**, and commits a snapshot stamped with the commit it measured |
 | Grade | `/audit` | reads the committed snapshot — never runs a test — and files one keyed Minor per source file the snapshot does not show as covered |
 | Judge | `/audit`'s tests auditor | spends its lines on what coverage cannot see: tests that execute code without checking it, mirror-case gaps, happy-path-only suites |
+| Plan | `/tests-sync plan` | lists the missing test cases per weak file — from uncovered ranges and the audit's judgment findings — and writes nothing |
 | Fix | `/tests-sync` fix pass | writes tests for the weakest files and the open `tests` findings, re-measures, re-stamps — tests only |
+| Gate | `tests-sync check --base <ref>` in CI | fails a PR whose changed sources are not covered, or that changed tests/config without re-stamping |
 
 `/audit` stays read-only and never executes the audited repo's code for this: the stamp is how coverage reaches it. That is the user's decision, and it is
 the reason the measure lives in a separate skill rather than in the census.
@@ -31,6 +33,8 @@ the reason the measure lives in a separate skill rather than in the census.
 - In a repo with a tests-sync plan, every in-scope source file that is not *verified-covered* is one script-filed Minor in `tests` — no LLM writes it,
   dedupes it or can lose it. Write the tests, re-stamp, and the finding is gone, provably.
 - The fix pass changes tests only. A real bug its new test exposes becomes a backlog bug, never a product-code edit.
+- Missing tests can be listed as proposed cases before any is written (`/tests-sync plan`).
+- A PR gate, like SonarQube's new-code gate: changed files must be covered and the stamp refreshed, checked in CI with no model involved.
 - A repo without a plan audits exactly as it does today.
 
 ### Non-goals
@@ -42,6 +46,8 @@ the reason the measure lives in a separate skill rather than in the census.
 - Coverage for languages other than JS/TS in this slice. The lcov reduction is language-neutral, so a later plan can name any command that writes lcov;
   this spec only proposes `node --test` and Jest commands.
 - Re-routing old unkeyed `tests` findings when a plan appears (docs had `left-scope`; tests does not — §6.4).
+- A whole "final audit phase" on pushed code (security, bugs, docs on the PR diff). `/audit` stays whole-repo; diffs stay `/code-review`'s. The PR gate
+  here covers tests only; a broader gate is a later spec, after the security specialist.
 
 ### Anti-goals — failure even if it works
 
@@ -161,7 +167,23 @@ or config and is merged without a re-stamp turns every file stale until the next
 
 **CLI (execution half — the user's checkout only).** `tests-sync.mjs measure [--stamp]` runs the plan's suites, reduces, prints a per-file table worst
 first (state, line %, branch %, churn rank when available), and with `--stamp` writes and commits the snapshot under §4.2's rules. Exit 0 when it ran,
-1 when a suite failed or a stamp was refused, 2 on usage. `tests-sync.mjs check` is the read half printed — no execution — for CI or a quick look.
+1 when a suite failed or a stamp was refused, 2 on usage. `tests-sync.mjs check` is the read half printed — no execution — for a quick look.
+
+**The PR gate — `tests-sync.mjs check --base <ref>`.** What SonarQube's "new code" quality gate does, deterministically and without a model:
+
+- *Changed sources* = plan sources in `git diff --name-only <ref>...HEAD` (merge-base diff; deleted files dropped).
+- **Fails (exit 1)** when any changed source is not `covered` (`below`, `stale`, `unmeasured`), or when the PR changed any test or `config` file or the
+  plan and the snapshot was not re-stamped (its `inputs`/`plan` blobs do not match HEAD). The second rule is what makes the strict stale rule (§5)
+  workable: a PR cannot merge green and leave every file stale behind it.
+- Passes (exit 0) with a one-line summary otherwise; files outside the PR are reported for information, never gate.
+- Prints one line per failing file: `path  state  lines% / branches%  first uncovered ranges`. Exit 2 on usage, on a `<ref>` git cannot resolve, or
+  with no plan.
+- `--measure` runs the plan's suites first (CI is the repo's own pipeline, so executing tests there is fine — the audit still never does) and gates the
+  changed sources on the fresh numbers instead of the stamp; the stamp-refresh rule still applies. *(Author's call: this repo's CI uses the stamp form —
+  fast, and it enforces re-stamping; `--measure` is for repos that prefer not to commit stamps on every PR.)*
+
+PR 1 adds a `tests-sync` job to this repo's CI workflow running `check --base origin/<PR base>` (fetch depth enough for the merge base), and documents it
+in `docs/workflows/ci.md`. Nothing enforces checks in this repo (private, no ruleset — `CLAUDE.md`), so the gate reports; the user reads it before merging.
 
 **`SKILL.md` in PR 1:** bootstrap (no plan: detect runners as the census does — `tests.runners` — propose `plan.json`, the user confirms before it is
 written) and measure-and-stamp. The fix pass is PR 3.
@@ -263,6 +285,13 @@ Only when the census carries `tests.plan`; without it the section reads as today
 5. **Guard.** Before each commit, the diff may touch only test files (the census's test-path rule) and `.tests-sync/`. Anything else aborts the pass.
 6. **Close.** `measure --stamp`; the report lists before → after per file and the bugs filed. PR body from `.github/pull_request_template.md`.
 
+**Dry run — `/tests-sync plan [n | paths]`.** The same baseline and worklist as steps 1–2, then, per item and without writing anything to the repo: the
+file, its state and numbers, its `uncovered` ranges, the open audit findings on it, and the **proposed test cases** — for each, the behaviour it pins,
+the input or setup, and the exact expected result, mirror and error cases marked. Printed as one markdown report (and saved to the session's scratch
+space, never the repo). `/tests-sync fix` accepts that report as its worklist (`fix --from <report>`), so the user can strike cases before any test is
+written. Proposing cases needs judgment, so this is skill prose, not a script; the worklist itself comes from the script. *(User's decision: plan mode
+beside fix.)*
+
 Proof cases for PR 3: issues #76 (eleven skill-script gaps) and #77 (four board/bin gaps) are worked by the fix pass instead of `/backlog-execute`, and
 closed by its PR.
 
@@ -275,12 +304,15 @@ closed by its PR.
   is still `covered` after that branch is squash-merged onto a main that never had its commits**, and in a `--depth 1` clone; `{lcov}` replaced with a
   path outside the repo and the tree still clean after `measure`; the stamp refused on a dirty tree and on a failed suite (exit 1, no file written); a
   stamp commit touches only `.tests-sync/snapshot.json`; a malformed plan throws from `snapshot`; `check` runs no command (a suite command that would
-  fail if run proves it); tests-sync and the census both load in one process (no import cycle).
+  fail if run proves it); tests-sync and the census both load in one process (no import cycle). Gate: a changed `below`/`stale`/`unmeasured` source
+  fails, a changed `covered` source passes, an unchanged weak file outside the diff does not fail, a changed test file with an un-refreshed stamp fails
+  and passes after re-stamping, a bad `<ref>` and no plan exit 2, `--measure` gates on fresh numbers (fixture suite) not the stamp.
 - **PR 2** — census: no plan → tests section deep-equal to today's on the existing fixtures; plan + snapshot → `tests.plan`/`tests.coverage` as §6.1;
   unusable plan → `planError`; the tests dimension's scope, buckets and ledger are deep-equal with and without a plan. Findings script: one row per state of §6.2's table; unknown state filed; docs
   output unchanged on every existing docs test. Reconcile: a `tests-sync:` prior routes `census` with `dim: tests` and settles by each outcome row;
   `docs-sync:` routing unchanged. Render: a tests keyed Minor prints `Minor (census-verified)`.
-- **PR 3** — the guard: a staged product-code change aborts the pass (fixture repo). The rest is a skill run, proven live on #76/#77: their PR closes
+- **PR 3** — the guard: a staged product-code change aborts the pass (fixture repo); `plan` leaves `git status` empty and `fix --from` works only the
+  report's surviving items. The rest is a skill run, proven live on #76/#77: their PR closes
   both, touches tests and `.tests-sync/` only, and the next `/audit` shows their keyed findings resolved.
 
 ## 10. Left to the builder, and calls to check
@@ -288,7 +320,8 @@ closed by its PR.
 Left to the builder: module and function names inside `skills/tests-sync/` and of the shared rules module; exact suite flags for this repo and how
 `{lcov}` maps onto Jest's directory flag; the `uncovered` range format beyond "compact and readable"; how *file* mode's sources are registered.
 
-Settled with the user: stale rule — any change to the file, a test or runner config since the stamp (§5).
+Settled with the user: stale rule — any change to the file, a test or runner config since the stamp (§5); a PR gate in PR 1 (§5); a dry-run plan mode
+in PR 3 (§8).
 
 Calls I made that the user should check:
 
@@ -299,6 +332,7 @@ Calls I made that the user should check:
 5. **Default thresholds** lines 80 %, branches 70 % (§4.1).
 6. **No `left-scope` route for tests** (§6.4).
 7. **Fix pass default batch of 5**, worklist order keyed findings → churn → branch % (§8).
-8. **A forged snapshot can raise a score.** The audit reads the stamp as the repo's claim and never re-runs it; `census-verified` here means
+8. **This repo's CI gates on the stamp, not `--measure`** (§5) — fast, and forces re-stamping before merge.
+9. **A forged snapshot can raise a score.** The audit reads the stamp as the repo's claim and never re-runs it; `census-verified` here means
    "verified against the committed snapshot". Acceptable because the alternative is the audit executing untrusted code, which the user ruled out; the
    report's coverage bullet names the stamp sha so a reader can re-measure.
