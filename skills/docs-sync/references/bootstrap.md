@@ -34,10 +34,13 @@ that already has a docs structure it wants to keep: the plan lists the docs **wh
 - The checker does not judge placement or kinds (`kindless`, `kind-mismatch`, `duplicate-*`, `kind-disagree` are off) and does not sweep for
   `unaccounted` markdown.
 - It still holds the plan and the tree to each other: `planned-missing`, `planned-untracked`, `tracked-not-in-plan` and `out-of-scope-tracked` stay on.
-  Stamps, staleness, links and overlap warnings are identical under both layouts.
+  Stamps, staleness, links and overlap warnings run the same code under both layouts.
+- Overlap warnings compare only docs that declare `subsystem` or `workflow`, so a kindless doc is never compared. Under `as-is`, give a kind to every
+  doc that should be held to "one home per subject"; a repo that omits every kind has no duplicate-home detection at all.
 
-Under `as-is` the inventory (step 1) has only **keep** rows, each at its current path, and **out-of-scope** rows — no merge groups, no deletions. A
-markdown file in neither is simply not tracked, and nothing will ask about it later. Moving an `as-is` repo to `standard-1` later is a migration like any
+The layout is chosen before the inventory, because it decides the table's shape (step 1). Under `as-is` the table has only **keep** rows, each at its
+current path with an optional kind, and **out-of-scope** rows — no merge groups, no deletions. A markdown file in neither is simply not tracked, and
+nothing will ask about it later. Moving an `as-is` repo to `standard-1` later is a migration like any
 other (`references/migration.md`).
 
 ## 0. If the plan file already exists
@@ -89,6 +92,12 @@ is always a scope question: report it and stop.
 
 List every candidate:
 
+First, the layout — it decides the shape of the table below. Offer both: **`standard-1` (recommended)** — the tree is migrated into the standard
+layout and every markdown file is accounted for, so a stray or rival doc is caught the day it lands; or **`as-is`** — no file moves and the plan lists
+the docs where they are, at two costs: nothing checks whether a new markdown file is accounted for, and a doc without a `subsystem` or `workflow` kind
+is never compared for overlap. State that trade; the user picks. The rest of this step describes the `standard-1` table; the `as-is` table is the one
+described under *Two layouts* above.
+
 ```bash
 git ls-files '*.md'
 ```
@@ -102,8 +111,8 @@ Classify **every** result into exactly one row of a mapping table:
   artifacts, study guides, vendored trees), each with a one-line reason. A record that
   goes stale is doing its job; "bringing it current" would falsify it.
 
-Present the table. Every markdown file in the repo appears in it exactly once — the
-checker will hold the repo to that (`unaccounted` is an error in plan mode). Two
+Present the table. Under `standard-1` every markdown file in the repo appears in it exactly once — the
+checker will hold the repo to that (`unaccounted` is an error in a `standard-1` plan). Two
 exemptions the checker never asks about, so they stay out of the table: a `DESIGN.md`, in
 any directory and any case, which is a visual-language spec that design work owns; and
 anything under a `.claude/` directory at any depth, which instructs the agent working on
@@ -124,15 +133,14 @@ claiming otherwise.
 
 ## 3. Sign-off
 
-Nothing is written before the user approves the whole table — mapping, kinds, merges,
+Nothing is written before the user approves the whole table — the layout, mapping, kinds, merges,
 deletions, out-of-scope reasons, and the gap list. The approved table becomes the plan
 file verbatim. Sources for each doc are proposed here too (directories are usually the
 right granularity), because a doc pointed at the wrong paths reports `current` forever
 while its real subject drifts.
 
-The same sign-off chooses the layout. Offer both: **`standard-1` (recommended)** — the tree is migrated into the standard layout and every markdown file
-is accounted for, so a stray or rival doc is caught the day it lands; or **`as-is`** — no file moves and the plan lists the docs where they are, at the
-cost that nothing checks whether a new markdown file is accounted for. State that trade; the user picks.
+The layout picked in step 1 is part of what the user signs off here. If they change it now, rebuild the table in the other layout's shape and get the
+yes on that table — never write an `as-is` plan from a `standard-1` table or the reverse.
 
 ## 4. Write the plan and commit it alone, first
 
