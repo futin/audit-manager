@@ -302,11 +302,25 @@ describe('TrendsView aging', () => {
     renderTrends(okRow());
     await loaded();
     const list = screen.getByRole('region', { name: 'Open the longest' });
-    const before = window.location.hash;
-    fireEvent.click(within(list).getByText('claim f2'), init);
-    expect(window.location.hash).toBe(before);
-    fireEvent.click(within(list).getByText('claim f2'));
-    expect(window.location.hash).toBe('#/r/cad/run/r3/f/f2');
+    // Runs after React's root listener, so it sees the component's own decision; then it cancels the click so jsdom's deferred link navigation
+    // (setTimeout in _followAHyperlink) never fires and leaks a hash into the next case.
+    const prevented: boolean[] = [];
+    const record = (e: MouseEvent) => {
+      prevented.push(e.defaultPrevented);
+      e.preventDefault();
+    };
+    document.addEventListener('click', record);
+    try {
+      expect(window.location.hash).toBe('');
+      fireEvent.click(within(list).getByText('claim f2'), init);
+      expect(prevented).toEqual([false]);
+      expect(window.location.hash).toBe('');
+      fireEvent.click(within(list).getByText('claim f2'));
+      expect(prevented).toEqual([false, true]);
+      expect(window.location.hash).toBe('#/r/cad/run/r3/f/f2');
+    } finally {
+      document.removeEventListener('click', record);
+    }
   });
   it('clamps the age of a future-dated finding at 0 days', async () => {
     mockApi(response({ aging: [aging('f9', '2026-12-05')] }));
