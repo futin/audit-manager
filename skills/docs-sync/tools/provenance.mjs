@@ -1,0 +1,645 @@
+#!/usr/bin/env node
+// docs-sync provenance checker. Lives with the skill; nothing is installed into
+// the repos it checks.
+//
+//   node "$CLAUDE_SKILL_DIR/tools/provenance.mjs" [--repo <path>]
+//   node "$CLAUDE_SKILL_DIR/tools/provenance.mjs" --stamp <doc> [--repo <path>]
+
+import fs from 'node:fs'
+import path from 'node:path'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+
+const FENCE = /^---\n([\s\S]*?)\n---\n/
+
+// The one place the standard layout is defined. Renaming a directory here is a
+// new layout id — every plan file records the id it was written against.
+export const LAYOUT = {
+  id: 'standard-1',
+  dirs: { subsystem: 'docs/subsystems/', workflow: 'docs/workflows/' },
+  fixed: { overview: 'docs/overview.md', readme: 'README.md' },
+  indexPaths: ['CLAUDE.md', '.claude/CLAUDE.md', 'AGENTS.md'],
+  unique: ['overview', 'readme', 'index'],
+}
+export const KINDS = ['overview', 'subsystem', 'workflow', 'index', 'readme']
+// Markdown files the `unaccounted` sweep never asks about, matched by basename in
+// any directory and any case. A DESIGN.md is a visual-language spec that design
+// work owns — nobody reconciles it against a source diff — so making every repo
+// that carries one (often at `.claude/DESIGN.md`) write an out-of-scope entry for
+// it was pure ceremony. A plan can still list one; this only drops the complaint.
+export const IGNORED_BASENAMES = ['design.md']
+// Directories the same sweep skips, matched as a path segment at any depth. What
+// lives under `.claude/` — rules, agents, skills, design specs — is instruction to
+// the agent working on the codebase, not documentation of it, so it never belongs
+// in the plan. A planned doc there (an index at `.claude/CLAUDE.md`) is still held
+// to the plan; only the unaccounted complaint is dropped.
+export const IGNORED_DIRS = ['.claude']
+export const PLAN_PATH = 'docs/.docs-sync.yml'
+export const OVERLAP_THRESHOLD = 0.5
+
+// ---------------------------------------------------------------------------
+// The stamp. Canonically an HTML comment as the LAST block of the doc:
+//
+//   <!-- docs-sync:
+//     sources:
+//       - server/lib/chat.ts
+//     kind: subsystem
+//     verified: 8326b88
+//   -->
+//
+// A comment because every markdown renderer hides it — GitHub renders leading
+// YAML frontmatter as a table, so the old shape put provenance plumbing at the
+// top of the rendered page. Last-in-the-file because the reader came for the
+// prose, and because anchoring the block to the tail means an example stamp
+// quoted inside a doc can never be mistaken for that doc's own.
+//
+// Frontmatter stamps are the legacy shape. They are still read, so a repo
+// stamped by an older skill keeps working unchanged, and both --stamp and
+// --migrate convert one when they touch the doc.
+
+// Body grammar, shared by both wrappers: `sources:` with `- item` lines, plus
+// `kind:` and `verified:`. Indentation is required — a dedented line ends the
+// block, which is what stops a frontmatter sibling key from being read as ours.
+function parseBody(lines) {
+  const meta = { sources: [], verified: null }
+  let inSources = false
+  for (const line of lines) {
+    if (line.trim() === '') continue
+    if (!/^\s/.test(line)) break // dedent — a sibling key, the block is over
+    if (/^\s+sources:\s*$/.test(line)) {
+      inSources = true
+      continue
+    }
+    const verified = /^\s+verified:\s*([^\s#]+)/.exec(line)
+    if (verified) {
+      inSources = false
+      meta.verified = verified[1]
+      continue
+    }
+    const kind = /^\s+kind:\s*([^\s#]+)/.exec(line)
+    if (kind) {
+      inSources = false
+      // Only set when present: docs without a kind keep the legacy meta shape.
+      meta.kind = kind[1]
+      continue
+    }
+    const item = /^\s+-\s+([^\s#]+)/.exec(line)
+    if (item && inSources) meta.sources.push(item[1])
+  }
+  return meta
+}
+
+// Line-based rather than one regex, so the tail anchoring is legible: the stamp
+// closes the file, nothing but blank lines may follow it, and the scan back to
+// the opener stops at any other comment boundary instead of swallowing it.
+export function findStamp(text) {
+  const lines = text.split('\n')
+  let close = -1
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (lines[i].trim() === '') continue
+    if (/^[ \t]*-->[ \t]*$/.test(lines[i])) close = i
+    break // the last real line either closes a comment or the doc is unstamped
+  }
+  if (close === -1) return null
+  for (let i = close - 1; i >= 0; i--) {
+    if (/^<!--[ \t]*docs-sync:[ \t]*$/.test(lines[i])) return { lines, open: i, close }
+    if (lines[i].includes('<!--') || lines[i].includes('-->')) return null
+  }
+  return null
+}
+
+export function renderStamp(meta) {
+  const out = ['<!-- docs-sync:', '  sources:']
+  for (const s of meta.sources) out.push(`    - ${s}`)
+  if (meta.kind) out.push(`  kind: ${meta.kind}`)
+  if (meta.verified) out.push(`  verified: ${meta.verified}`)
+  out.push('-->')
+  return out.join('\n') + '\n'
+}
+
+// Reads only the docs-sync key. Everything else in the frontmatter is none of
+// this tool's business and must survive a write untouched.
+export function parseFrontmatterStamp(text) {
+  const fence = FENCE.exec(text)
+  if (!fence) return null
+  const lines = fence[1].split('\n')
+  const start = lines.findIndex((l) => l === 'docs-sync:')
+  if (start === -1) return null
+  return parseBody(lines.slice(start + 1))
+}
+
+// The canonical shape wins when a doc somehow carries both: it is the one a
+// write produces, so it is the one that was set last.
+export function parseStamp(text) {
+  const block = findStamp(text)
+  if (block) return parseBody(block.lines.slice(block.open + 1, block.close))
+  return parseFrontmatterStamp(text)
+}
+
+// Drops our block out of the frontmatter and nothing else. The fence itself goes
+// only when docs-sync was the whole of it — other keys belong to whoever put
+// them there.
+export function stripFrontmatterStamp(text) {
+  const fence = FENCE.exec(text)
+  if (!fence) return text
+  const lines = fence[1].split('\n')
+  const start = lines.findIndex((l) => l === 'docs-sync:')
+  if (start === -1) return text
+
+  let end = lines.length
+  for (let i = start + 1; i < lines.length; i++) {
+    if (lines[i].trim() !== '' && !/^\s/.test(lines[i])) {
+      end = i
+      break
+    }
+  }
+  const rest = [...lines.slice(0, start), ...lines.slice(end)]
+  const body = text.slice(fence[0].length)
+  if (rest.some((l) => l.trim() !== '')) return `---\n${rest.join('\n')}\n---\n` + body
+  return body.replace(/^\n+/, '')
+}
+
+function appendStamp(text, meta) {
+  const body = text.replace(/\s+$/, '')
+  return body ? `${body}\n\n${renderStamp(meta)}` : renderStamp(meta)
+}
+
+// Shape conversion only: the baseline is carried across untouched. Moving a
+// stamp is not the same act as setting one, and re-stamping a doc nobody
+// re-read is the one irreversible mistake this tool must not make on its own.
+export function migrateStamp(text) {
+  if (findStamp(text)) return null // already canonical
+  const legacy = parseFrontmatterStamp(text)
+  if (!legacy) throw new Error('doc is not tracked by docs-sync')
+  return appendStamp(stripFrontmatterStamp(text), legacy)
+}
+
+export function writeVerified(text, sha) {
+  const block = findStamp(text)
+  if (block) {
+    // Edited in place, so a hand-written field order or an extra line survives.
+    const body = block.lines.slice(block.open + 1, block.close)
+    const at = body.findIndex((l) => /^\s+verified:/.test(l))
+    if (at === -1) body.push(`  verified: ${sha}`)
+    else body[at] = `  verified: ${sha}`
+    return [...block.lines.slice(0, block.open + 1), ...body, ...block.lines.slice(block.close)].join('\n')
+  }
+
+  const legacy = parseFrontmatterStamp(text)
+  if (!legacy) throw new Error('doc is not tracked by docs-sync')
+  // A legacy stamp is converted rather than updated: the rendered table is what
+  // this shape exists to get rid of, and a write is when we already own the file.
+  return appendStamp(stripFrontmatterStamp(text), { ...legacy, verified: sha })
+}
+
+export function git(repo, args) {
+  const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8' })
+  return r.status === 0 ? r.stdout.trim() : null
+}
+
+export function trackedDocs(repo) {
+  const listed = git(repo, ['ls-files', '--', '*.md'])
+  if (!listed) return []
+  return listed
+    .split('\n')
+    .filter(Boolean)
+    .map((rel) => {
+      const text = fs.readFileSync(path.join(repo, rel), 'utf8')
+      return { path: rel, text, meta: parseStamp(text) }
+    })
+    .filter((doc) => doc.meta !== null)
+}
+
+export function statusOf(repo, doc) {
+  if (!doc.meta.verified) return { state: 'unstamped' }
+  if (doc.meta.sources.length === 0) return { state: 'no-sources' }
+
+  // An amended or rebased baseline still resolves — the object survives in the
+  // reflog — so ancestry, not existence, is the question worth asking.
+  const ancestor = spawnSync('git', [
+    '-C', repo, 'merge-base', '--is-ancestor', doc.meta.verified, 'HEAD',
+  ])
+  if (ancestor.status !== 0) return { state: 'baseline-missing' }
+
+  const out = git(repo, [
+    'diff', '--name-only', `${doc.meta.verified}..HEAD`, '--', ...doc.meta.sources,
+  ])
+  const changed = out ? out.split('\n').filter(Boolean) : []
+  return changed.length ? { state: 'stale', changed } : { state: 'current' }
+}
+
+// ---------------------------------------------------------------------------
+// The plan file: docs/.docs-sync.yml — the repo's layout contract, written by
+// bootstrap under user sign-off. This tool only reads and judges it; the one
+// write surface stays writeVerified. Restricted line grammar in the same
+// spirit as parseFrontmatter — no yaml dependency, any deviation throws.
+export function parsePlan(text) {
+  const plan = { version: null, layout: null, docs: [], outOfScope: [], overlapOk: [] }
+  let list = null // which list the current items belong to
+  let item = null // the item accepting field lines
+  const fail = (n, why) => {
+    throw new Error(`plan:${n}: ${why}`)
+  }
+
+  const lines = text.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    const n = i + 1
+    if (/^\s*#/.test(line) || /^\s*$/.test(line)) continue
+    if (/\t/.test(line)) fail(n, 'tabs are not allowed')
+
+    let m
+    if ((m = /^(docs-sync-plan|layout|docs|out-of-scope|overlap-ok):\s*(\S*)\s*$/.exec(line))) {
+      item = null
+      list = null
+      if (m[1] === 'docs-sync-plan') plan.version = m[2]
+      else if (m[1] === 'layout') plan.layout = m[2]
+      else if (m[2]) fail(n, `${m[1]}: takes no inline value`)
+      else list = m[1]
+      continue
+    }
+    if ((m = /^  - path:\s*(\S+)\s*$/.exec(line))) {
+      if (!list) fail(n, 'list item outside docs: or out-of-scope:')
+      if (list === 'overlap-ok') fail(n, 'overlap-ok items are `- pair: a ~ b`, not paths')
+      item = { path: m[1] }
+      ;(list === 'docs' ? plan.docs : plan.outOfScope).push(item)
+      continue
+    }
+    // The tilde is required and spaced: doc paths may not contain whitespace, so
+    // this cannot ambiguously split a real path.
+    if ((m = /^  - pair:\s*(\S+)\s+~\s+(\S+)\s*$/.exec(line))) {
+      if (list !== 'overlap-ok') fail(n, 'pair: belongs to overlap-ok items')
+      if (m[1] === m[2]) fail(n, 'a pair must name two different docs')
+      item = { pair: [m[1], m[2]] }
+      plan.overlapOk.push(item)
+      continue
+    }
+    if ((m = /^    (kind|note|reason):\s*(.+?)\s*$/.exec(line))) {
+      if (!item) fail(n, `${m[1]}: outside a list item`)
+      if (list === 'docs' && m[1] === 'reason') fail(n, 'reason: belongs to out-of-scope items')
+      if (list === 'out-of-scope' && m[1] !== 'reason') fail(n, `${m[1]}: belongs to docs items`)
+      if (list === 'overlap-ok' && m[1] !== 'reason') fail(n, `${m[1]}: belongs to docs items`)
+      item[m[1]] = m[2]
+      continue
+    }
+    fail(n, `unrecognized line: ${line.trim()}`)
+  }
+
+  if (plan.version !== '1') throw new Error(`plan: docs-sync-plan must be 1 (got ${plan.version ?? 'nothing'})`)
+  if (!plan.layout) throw new Error('plan: layout is required')
+  const seen = new Set()
+  for (const e of [...plan.docs, ...plan.outOfScope]) {
+    if (seen.has(e.path)) throw new Error(`plan: duplicate path ${e.path}`)
+    seen.add(e.path)
+  }
+  for (const d of plan.docs) {
+    if (!d.kind) throw new Error(`plan: ${d.path} has no kind`)
+    if (!KINDS.includes(d.kind)) throw new Error(`plan: ${d.path} has unknown kind ${d.kind}`)
+  }
+  for (const o of plan.outOfScope) {
+    if (!o.reason) throw new Error(`plan: out-of-scope ${o.path} has no reason`)
+  }
+  // An exemption is a claim that two docs SHOULD share sources, so it carries the
+  // same burden as out-of-scope: a stated reason, and both docs actually planned —
+  // a pair naming a doc that does not exist would suppress nothing, silently.
+  const plannedPaths = new Set(plan.docs.map((d) => d.path))
+  for (const o of plan.overlapOk) {
+    const label = o.pair.join(' ~ ')
+    if (!o.reason) throw new Error(`plan: overlap-ok ${label} has no reason`)
+    for (const p of o.pair) {
+      if (!plannedPaths.has(p)) throw new Error(`plan: overlap-ok ${label} names ${p}, which is not in the plan`)
+    }
+  }
+  return {
+    version: 1,
+    layout: plan.layout,
+    docs: plan.docs,
+    outOfScope: plan.outOfScope,
+    overlapOk: plan.overlapOk,
+  }
+}
+
+// Absent file = legacy mode (null). A malformed plan must throw — enforcement
+// never silently downgrades to advisory because someone broke the contract.
+export function readPlan(repo) {
+  const abs = path.join(repo, PLAN_PATH)
+  if (!fs.existsSync(abs)) return null
+  return parsePlan(fs.readFileSync(abs, 'utf8'))
+}
+
+export function normalizeSource(s) {
+  return s.replace(/^\.\//, '').replace(/\/+$/, '')
+}
+
+// Prefix containment at a path boundary: src/ covers src/lib/a.ts, while
+// src/li does not cover src/lib.
+export function coversPath(a, b) {
+  return a === b || b.startsWith(a + '/')
+}
+
+// Two seam docs claiming mostly the same sources is the duplicate-home smell
+// that produced a rival doc tree once. Front-door kinds (overview, readme,
+// index) are legitimately broad and exempt; kindless legacy docs are exempt so
+// legacy-mode output stays stable. Advisory in every mode: a shared types file
+// between two seams is fine, and judgment decides which home survives.
+//
+// A plan may also declare a pair `overlap-ok` with a reason. That is for the
+// legitimate case this heuristic cannot see: two docs describing the SAME code at
+// different registers — a reference of what exists beside a rationale for why —
+// where the shared sources are honest and narrowing either one would trade a true
+// staleness signal for a quiet report.
+export function overlapWarnings(docs, plan = null) {
+  const exempt = new Set((plan?.overlapOk ?? []).map((o) => [...o.pair].sort().join('\0')))
+  const seams = docs.filter((d) => d.meta.kind === 'subsystem' || d.meta.kind === 'workflow')
+  const warnings = []
+  for (let i = 0; i < seams.length; i++) {
+    for (let j = i + 1; j < seams.length; j++) {
+      if (exempt.has([seams[i].path, seams[j].path].sort().join('\0'))) continue
+      const sa = seams[i].meta.sources.map(normalizeSource)
+      const sb = seams[j].meta.sources.map(normalizeSource)
+      if (!sa.length || !sb.length) continue
+      const hits = (xs, ys) =>
+        xs.filter((x) => ys.some((y) => coversPath(x, y) || coversPath(y, x))).length
+      const ca = hits(sa, sb)
+      const cb = hits(sb, sa)
+      if (ca / sa.length >= OVERLAP_THRESHOLD && cb / sb.length >= OVERLAP_THRESHOLD) {
+        warnings.push(
+          `${seams[i].path} ~ ${seams[j].path} share ${ca}/${sa.length} and ${cb}/${sb.length} sources`,
+        )
+      }
+    }
+  }
+  return warnings
+}
+
+// Layout is enforced through paths, which are checkable — doc shape (headings)
+// stays an authoring concern. `plan` only gates the kindless complaint: legacy
+// repos may track docs without kinds forever.
+export function kindViolations(docs, plan) {
+  const violations = []
+  const byKind = {}
+  for (const d of docs) {
+    const kind = d.meta.kind
+    if (kind === undefined) {
+      if (plan) violations.push(`kindless: ${d.path} is tracked but declares no kind`)
+      continue
+    }
+    if (!KINDS.includes(kind)) {
+      violations.push(`unknown-kind: ${d.path} declares ${kind}`)
+      continue
+    }
+    ;(byKind[kind] ??= []).push(d.path)
+    if (kind in LAYOUT.dirs) {
+      const dir = LAYOUT.dirs[kind]
+      const direct = d.path.startsWith(dir) && !d.path.slice(dir.length).includes('/')
+      if (!direct) violations.push(`kind-mismatch: ${d.path} declares ${kind} but is not a direct child of ${dir}`)
+    } else if (kind in LAYOUT.fixed) {
+      if (d.path !== LAYOUT.fixed[kind]) violations.push(`kind-mismatch: ${d.path} declares ${kind} but the ${kind} lives at ${LAYOUT.fixed[kind]}`)
+    } else if (kind === 'index') {
+      if (!LAYOUT.indexPaths.includes(d.path)) violations.push(`kind-mismatch: ${d.path} declares index but only ${LAYOUT.indexPaths.join(', ')} may`)
+    }
+  }
+  for (const kind of LAYOUT.unique) {
+    const paths = byKind[kind] ?? []
+    if (paths.length > 1) violations.push(`duplicate-${kind}: ${paths.join(', ')} — at most one doc may declare ${kind}`)
+  }
+  return violations
+}
+
+// The plan is the contract; this reports every way the tree disagrees with it.
+// `unaccounted` is the rival-tree closer: every git-tracked markdown file must
+// be planned or explicitly out-of-scope, so a duplicate tree cannot grow back
+// silently — not even one that carries no docs-sync blocks.
+export function planDrift(repo, plan, docs) {
+  const drift = []
+  const planned = new Map(plan.docs.map((d) => [d.path, d]))
+  const covered = (p) => plan.outOfScope.some((o) => coversPath(normalizeSource(o.path), p))
+
+  for (const doc of docs) {
+    const entry = planned.get(doc.path)
+    if (!entry) {
+      drift.push(
+        covered(doc.path)
+          ? `out-of-scope-tracked: ${doc.path} carries a docs-sync block but is covered by an out-of-scope entry`
+          : `tracked-not-in-plan: ${doc.path} carries a docs-sync block but is not in the plan`,
+      )
+      continue
+    }
+    if (entry.kind !== doc.meta.kind) {
+      drift.push(`kind-disagree: ${doc.path} — plan says ${entry.kind}, the stamp says ${doc.meta.kind ?? 'nothing'}`)
+    }
+  }
+
+  const trackedPaths = new Set(docs.map((d) => d.path))
+  for (const entry of plan.docs) {
+    if (!fs.existsSync(path.join(repo, entry.path))) drift.push(`planned-missing: ${entry.path} is planned but missing on disk`)
+    else if (!trackedPaths.has(entry.path)) drift.push(`planned-untracked: ${entry.path} is planned but not tracked (no docs-sync stamp closing the file, or not committed to git)`)
+  }
+
+  const all = (git(repo, ['ls-files', '--', '*.md']) ?? '').split('\n').filter(Boolean)
+  for (const rel of all) {
+    // Tracked docs already got the more specific complaint above.
+    if (planned.has(rel) || covered(rel) || trackedPaths.has(rel)) continue
+    if (IGNORED_BASENAMES.includes(path.basename(rel).toLowerCase())) continue
+    if (rel.split('/').slice(0, -1).some((seg) => IGNORED_DIRS.includes(seg))) continue
+    drift.push(`unaccounted: ${rel} is neither planned nor covered by an out-of-scope entry`)
+  }
+
+  if (plan.layout !== LAYOUT.id) {
+    drift.push(`layout-drift: plan declares layout ${plan.layout}, this tool implements ${LAYOUT.id} — run migration or update the skill`)
+  }
+  return drift
+}
+
+const LINK = /\[[^\]]*\]\(([^)\s]+)\)/g
+
+export function slugify(heading) {
+  return heading
+    // GitHub slugs the rendered text: a markdown link contributes its text, never its URL.
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .toLowerCase()
+    .replace(/[^\w\s-]/g, '')
+    .trim()
+    // One hyphen per space, not per run: GitHub strips "&" and keeps the two
+    // spaces around it, so "Reports & exit" anchors as "reports--exit".
+    .replace(/\s/g, '-')
+}
+
+export function headingsOf(text) {
+  return text
+    .split('\n')
+    .filter((line) => /^#{1,6}\s/.test(line))
+    .map((line) => slugify(line.replace(/^#+\s+/, '')))
+}
+
+export function checkLinks(repo, docPath, text) {
+  const own = headingsOf(text)
+  const dead = []
+
+  text.split('\n').forEach((line, i) => {
+    for (const match of line.matchAll(LINK)) {
+      const target = match[1]
+      const at = { line: i + 1, target }
+
+      if (target.startsWith('#')) {
+        if (!own.includes(target.slice(1))) dead.push({ ...at, reason: 'no such heading in this doc' })
+        continue
+      }
+      if (/^[a-z][a-z0-9+.-]*:/i.test(target)) continue // external scheme
+
+      const [rawPath, anchor] = target.split('#')
+      // A :42 suffix is an editor hint, not part of the path.
+      const rel = rawPath.replace(/:\d+$/, '')
+      // Docs here are written both doc-relative and repo-root-relative.
+      const candidates = [
+        path.resolve(repo, path.dirname(docPath), rel),
+        path.resolve(repo, rel),
+      ]
+      const found = candidates.find((abs) => fs.existsSync(abs))
+      if (!found) {
+        dead.push({ ...at, reason: 'no such file' })
+        continue
+      }
+      if (anchor && found.endsWith('.md')) {
+        const headings = headingsOf(fs.readFileSync(found, 'utf8'))
+        if (!headings.includes(anchor)) dead.push({ ...at, reason: 'no such heading in the target doc' })
+      }
+    }
+  })
+
+  return dead
+}
+
+const USAGE = `usage:
+  provenance.mjs [--repo <path>]
+  provenance.mjs --stamp <doc> [--repo <path>]
+  provenance.mjs --migrate <doc>|--migrate-all [--repo <path>]`
+
+export function main(argv) {
+  let repo = process.cwd()
+  let stamp = null
+  let migrate = null
+  let migrateAll = false
+  const args = [...argv]
+  while (args.length) {
+    const arg = args.shift()
+    if (arg === '--repo') repo = path.resolve(args.shift() ?? '.')
+    else if (arg === '--stamp') stamp = args.shift()
+    else if (arg === '--migrate') migrate = args.shift()
+    else if (arg === '--migrate-all') migrateAll = true
+    else {
+      console.error(`unknown argument: ${arg}\n${USAGE}`)
+      return 2
+    }
+  }
+
+  // Shape only, never a baseline: --migrate-all is safe in a way --stamp-all
+  // could never be, because it cannot discard a work-list.
+  if (migrate || migrateAll) {
+    const targets = migrate ? [migrate] : trackedDocs(repo).map((d) => d.path)
+    let moved = 0
+    for (const rel of targets) {
+      const abs = path.join(repo, rel)
+      const out = migrateStamp(fs.readFileSync(abs, 'utf8'))
+      if (out === null) {
+        if (migrate) console.log(`${rel} already carries a comment stamp`)
+        continue
+      }
+      fs.writeFileSync(abs, out)
+      console.log(`moved the stamp to the bottom of ${rel}`)
+      moved++
+    }
+    if (migrateAll) console.log(`\n${moved} of ${targets.length} doc(s) converted`)
+    return 0
+  }
+
+  if (stamp) {
+    const abs = path.join(repo, stamp)
+    const head = git(repo, ['rev-parse', 'HEAD'])
+    if (!head) {
+      console.error(`not a git repository: ${repo}`)
+      return 2
+    }
+    fs.writeFileSync(abs, writeVerified(fs.readFileSync(abs, 'utf8'), head))
+    console.log(`stamped ${stamp} at ${head.slice(0, 7)}`)
+    return 0
+  }
+
+  // The plan is read before anything else: a malformed contract halts loudly
+  // (exit 2) rather than silently downgrading the repo to advisory mode.
+  let plan = null
+  try {
+    plan = readPlan(repo)
+  } catch (e) {
+    console.error(`plan error: ${e.message}`)
+    return 2
+  }
+
+  const docs = trackedDocs(repo)
+  if (docs.length === 0 && !plan) {
+    console.log('no docs carry a docs-sync block — nothing is tracked yet')
+    return 0
+  }
+
+  const width = Math.max(0, ...docs.map((d) => d.path.length))
+  const planNote = plan
+    ? `plan: ${PLAN_PATH} (${plan.layout})`
+    : 'plan: none (legacy mode — layout checks advisory)'
+  console.log(`docs-sync — ${docs.length} doc(s) tracked, ${planNote}\n`)
+  for (const doc of docs) {
+    const status = statusOf(repo, doc)
+    console.log(`${doc.path.padEnd(width)}  ${status.state}`)
+    if (status.state === 'stale') {
+      console.log(`${' '.repeat(width)}  baseline ${doc.meta.verified.slice(0, 7)}`)
+      for (const file of status.changed) console.log(`${' '.repeat(width)}  changed: ${file}`)
+    }
+    if (status.state === 'unstamped') {
+      console.log(`${' '.repeat(width)}  sources: ${doc.meta.sources.join(', ')}`)
+    }
+    if (status.state === 'baseline-missing') {
+      console.log(`${' '.repeat(width)}  baseline ${doc.meta.verified} is not an ancestor of HEAD`)
+    }
+  }
+
+  const layout = [...kindViolations(docs, plan), ...(plan ? planDrift(repo, plan, docs) : [])]
+  if (layout.length) {
+    console.log(`\nlayout: ${layout.length} violation(s)`)
+    for (const l of layout) console.log(`  ${l}`)
+  }
+
+  const overlaps = overlapWarnings(docs, plan)
+  if (overlaps.length) {
+    console.log(`\noverlap: ${overlaps.length} warning(s)`)
+    for (const o of overlaps) console.log(`  ${o}`)
+  }
+
+  const dead = docs.flatMap((doc) =>
+    checkLinks(repo, doc.path, doc.text).map((d) => ({ ...d, doc: doc.path })),
+  )
+  if (dead.length) {
+    console.log(`\nlinks: ${dead.length} dead`)
+    for (const d of dead) console.log(`  ${d.doc}:${d.line} -> ${d.target} (${d.reason})`)
+  }
+
+  // Legacy contract unchanged: without a plan only dead links fail the run.
+  // A plan file is the opt-in that gives layout violations teeth.
+  if (dead.length) return 1
+  if (plan && layout.length) return 1
+  return 0
+}
+
+// Run as a script, not as an import from the tests. Compared by REAL path on both sides: SKILL.md's invocation goes through ~/.claude/skills, a symlink,
+// and argv[1] keeps the link while import.meta.url is already resolved — comparing them raw never matched, skipped main(), and exited 0 with no output, so a
+// repo full of drift read as clean.
+function invokedDirectly() {
+  if (!process.argv[1]) return false
+  try {
+    return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url))
+  } catch {
+    return false
+  }
+}
+
+if (invokedDirectly()) {
+  process.exit(main(process.argv.slice(2)))
+}
