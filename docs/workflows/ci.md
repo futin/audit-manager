@@ -19,6 +19,11 @@ in that section: the check passes and the release shows no notes for it.
 
 The fourth context is a plain job, so it is named `tests-sync` with no `ci / ` prefix.
 
+**Keeping the tests-sync stamp green.** A PR that touches sources, tests, `.tests-sync/plan.json` or its `config` files ends with
+`node skills/tests-sync/tools/tests-sync.mjs measure --stamp` as its own last commit, run after merging or rebasing on `main`. A `snapshot.json` conflict is
+resolved by re-stamping, never by hand. The plan's suites mirror `package.json`: the `skill` suite's globs must match `test:skill`, and the `app` suite's
+env must match `test:app`. JSON takes no comment, so the rule lives here and in the skill; change the script and the suite in the same commit.
+
 **Not enforced.** The repo is private, and GitHub rulesets (release-kit's `main-pr-only`) need GitHub Pro or a public repo, so a red check does not block a
 merge. Read the checks before merging. If the repo goes public, apply release-kit's `scripts/apply-repo-settings.sh futin/audit-manager --dry-run`, then
 without `--dry-run`, once a PR has shown the four contexts by those exact names.

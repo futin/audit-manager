@@ -1,11 +1,11 @@
 # audit-manager — overview
 
-audit-manager is two things in one repo. The Claude Code plugin under `skills/` holds three skills: `/audit` (`skills/audit/`) audits a whole repo across
-fixed dimensions and writes a severity-ranked report, a machine-readable run record and a coverage ledger into that repo's `audits/` folder; `/docs-sync`
-(`skills/docs-sync/`) keeps reference docs in line with the code by each doc's provenance stamp, against `docs/.docs-sync.yml`; `/tests-sync` (`skills/tests-sync/`) measures test coverage per source file and stamps it in the audited repo's `.tests-sync/`. The board under
-`server/`, `client/` and `shared/` is a local, read-only web app that charts those records across every repo the skill has audited. The two meet only
-through files on disk and five skill modules the board imports; neither calls the other. Install, run and develop commands are in the
-[README](../README.md).
+audit-manager is two things in one repo. The Claude Code plugin under `skills/` holds three skills: `/audit` (`skills/audit/`) audits a whole repo across fixed
+dimensions and writes a severity-ranked report, a machine-readable run record and a coverage ledger into that repo's `audits/` folder; `/docs-sync`
+(`skills/docs-sync/`) keeps reference docs in line with the code by each doc's provenance stamp, against `docs/.docs-sync.yml`; `/tests-sync`
+(`skills/tests-sync/`) measures test coverage per source file and stamps it in the measured repo's `.tests-sync/` (`/audit` never writes it). The board under
+`server/`, `client/` and `shared/` is a local, read-only web app that charts those records across every repo the skill has audited. The two meet only through
+files on disk and five skill modules the board imports; neither calls the other. Install, run and develop commands are in the [README](../README.md).
 
 ## Map
 
@@ -49,7 +49,8 @@ the docs above describe what the code does now.
   reports with; a missing checker only costs the docs section its plan.
 - **tests-sync is the tests specialist.** It runs a repo's own suites and commits a per-file coverage stamp, keyed by git blob so it survives squash merges, and
   gates PRs on it ([`skills/tests-sync/`](../skills/tests-sync/SKILL.md)). `/audit` will read that stamp for its tests section (a later PR); today the two
-  share only the census's runner detection.
+  share the test-path rules in [`skills/audit/test-paths.mjs`](../skills/audit/test-paths.mjs). Runner detection stays in the census, and tests-sync's
+  bootstrap reads it through the census CLI.
 - **The plugin ships only the skills.** The published paths are `.claude-plugin`, `skills` and `docs` ([`bin/plugin-sync.js`](../bin/plugin-sync.js)); the
   board stays in the checkout. `docs` ships because the skill's instructions point at the record schema at runtime.
 

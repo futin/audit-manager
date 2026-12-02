@@ -1,8 +1,9 @@
 # audit-manager
 
-Claude Code plugin that holds two skills. `/audit` is a whole-repo weakness audit (architecture, FE/BE seams, DB, runtime, tests, docs drift, bugs,
-security) that writes one severity-ranked report with `file:line` evidence and a 0–100 score with an A–F letter per dimension. `/docs-sync` keeps
-reference docs in line with the code by each doc's provenance stamp, against `docs/.docs-sync.yml`.
+Claude Code plugin that holds three skills. `/audit` is a whole-repo weakness audit (architecture, FE/BE seams, DB, runtime, tests, docs drift, bugs, security)
+that writes one severity-ranked report with `file:line` evidence and a 0–100 score with an A–F letter per dimension. `/docs-sync` keeps reference docs in line
+with the code by each doc's provenance stamp, against `docs/.docs-sync.yml`. `/tests-sync` measures test coverage per source file and commits a stamp that gates
+PRs.
 
 Deep runs are incremental: a per-repo coverage ledger records which files each dimension's auditor actually read, so the next run audits only changed
 files, their dependents and a rotating ~15% sample of the rest. `/audit deep full` ignores the ledger.
@@ -28,6 +29,7 @@ claude plugin install audit-manager@audit-manager-marketplace
 
 - `skills/audit/` — `SKILL.md`, `references/` (auditor templates), zero-dependency Node scripts, `test/`
 - `skills/docs-sync/` — `SKILL.md`, `references/`, `tools/provenance.mjs` (the zero-dependency checker) and its test
+- `skills/tests-sync/` — `SKILL.md`, `tools/` (the zero-dependency coverage checker: `measure`, `check`) and `test/`
 - `server/`, `client/`, `shared/` — the board (NestJS API, React/Vite UI, shared types and theme); `bin/` — its CLIs; `test/` — its Jest suites
 - `docs/` — design (`DESIGN.md`), the original build plan (`PLAN.md`), the `run.json` and `coverage.json` contracts
 
@@ -84,8 +86,8 @@ converted stops its repo's chain there (exit 1) and the error names the file. Re
 
 ## Develop
 
-`pnpm install`, then `pnpm test` — it runs the skill suite (`node --test` over `skills/audit/test/` and `skills/docs-sync/tools/`) and the app suites
-(Jest over `test/`).
+`pnpm install`, then `pnpm test` — it runs the skill suite (`node --test` over `skills/audit/test/`, `skills/docs-sync/tools/` and `skills/tests-sync/test/`)
+and the app suites (Jest over `test/`).
 After changing an exported signature in `skills/audit/register.mjs`, run `pnpm types:skill` to regenerate the committed `register.d.mts` the board's
 types come from; a Jest test fails while the two differ.
 

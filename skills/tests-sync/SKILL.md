@@ -44,11 +44,14 @@ one-line message: that is the cue for bootstrap.
      directory is what the flag takes, so check the suite's lcov really lands at `{lcov}`'s directory under that name before trusting it)
    - `sources`: globs of the source files that count, from the source dirs the census shows. Test files and fixture paths are always excluded.
    - `config`: repo-relative files whose change can change a suite's result — the runners' configs, `package.json`, the lockfile.
+   - Mirror rule: the plan's suite commands must mirror the repo's own test scripts (`package.json` `test:*`): the same globs and env, plus the coverage
+     flags. JSON takes no comment, so when a script changes, change the matching suite in the same commit, or the stamp measures something CI does not run.
    - optional `setup` (a command that makes a fresh checkout runnable, e.g. `pnpm install --frozen-lockfile`; `measure` runs it only with `--setup`),
      `exclude` (globs carved out of `sources`), `threshold` (`{ "lines": 80, "branches": 70 }`).
 3. Show the proposed plan and write it only after the user confirms.
-4. Run `measure` once (below). For every file reported `loaded: false` that a test nonetheless names — typically a CLI a test only spawns, which is never
-   loaded in-process and would stay `below` whatever tests are written — propose an `exclude` entry (or drop it from `sources`). The user confirms each.
+4. Run `measure --json <tmp file>` once (a path outside the repo; the table does not print `loaded`, the JSON does). For every entry with `"loaded": false`
+   that a test nonetheless names — typically a CLI a test only spawns, which is never loaded in-process and would stay `below` whatever tests are written —
+   propose an `exclude` entry (or drop it from `sources`). The user confirms each.
 5. Commit the plan on its own. A stamp is refused while `plan.json` is uncommitted, so the plan must land first.
 
 ## Measure and stamp
