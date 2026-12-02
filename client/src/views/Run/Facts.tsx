@@ -20,7 +20,7 @@ function heldByText(run: RunDetail['run']): string | null {
   return score === null || score === undefined ? `held by ${dim}` : `held by ${dim} (${score})`;
 }
 
-/** The summary strip: overall grade, mode, LOC, dimensions, agents, prior run and the Markdown report link. */
+/** The summary strip: overall grade, mode, LOC, dimensions, agents, prior run and, when the run's `.md` exists, the Markdown report link. */
 export function Facts({ detail, rowId, today }: { detail: RunDetail; rowId: string; today: string }) {
   const { run, prior } = detail;
   const note = modeNote(detail.mode);
@@ -70,9 +70,11 @@ export function Facts({ detail, rowId, today }: { detail: RunDetail; rowId: stri
             )}
           </div>
         </div>
-        <a className="chip" href={`/api/rows/${encodeURIComponent(rowId)}/runs/${encodeURIComponent(run.runId)}/report`} target="_blank" rel="noopener">
-          Markdown report
-        </a>
+        {detail.hasReport && (
+          <a className="chip" href={`/api/rows/${encodeURIComponent(rowId)}/runs/${encodeURIComponent(run.runId)}/report`} target="_blank" rel="noopener">
+            Markdown report
+          </a>
+        )}
       </div>
     </section>
   );

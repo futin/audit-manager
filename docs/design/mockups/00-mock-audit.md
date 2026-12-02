@@ -7,7 +7,7 @@ interaction). This folder and the canvas always hold the latest design only; old
 **The spec wins.** Where a mock and a spec disagree, build what the spec says. Every known difference is listed below, with the spec that owns it;
 anything not listed, the mock is the layout to match. A spec that changes the design updates the boards here and its rows below in the same branch.
 
-Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-design.md), **HS** = [health score](../../superpowers/specs/2026-11-30-health-score-design.md), **CR** = [CI + releases](../../superpowers/specs/2026-12-01-ci-release-design.md).
+Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-design.md), **HS** = [health score](../../superpowers/specs/2026-11-30-health-score-design.md), **CR** = [CI + releases](../../superpowers/specs/2026-12-01-ci-release-design.md), **#50** = backlog item [#50](https://github.com/futin/audit-manager/issues/50) (no spec; a bug fix).
 
 | Spec | Mock | Where | Mock draws | Spec says |
 |---|---|---|---|---|
@@ -21,6 +21,7 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | P1 | Main | KPI "Open Critical" / "Open Important" | counts | open = findings with status `new`, `still-open`, `carried-unchanged`, `carried-not-run`, each counted once |
 | P1 | Run | line under the cards | "Not in this run: architecture, tests, bugs (delta run — no changed files in their scope)" | lists the dimensions in neither `dims.run` nor `dims.skipped`, with **no reason**: run.json carries none, so the board invents none |
 | P1 | Run | "Markdown report" fact | a link | opens the run's `.md` as plain text in a new tab; no markdown rendering in phase 1 |
+| #50 | Run | "Markdown report" fact | always drawn | drawn only when the run's `.md` exists beside its `.json` (`RunDetail.hasReport`); nothing in its place otherwise |
 | P1 | Run | findings | three findings in the New tab | the Refuted tab also lists `unparsed` auditor lines, marked `unparsed` |
 | P1 | Trends | aging list | "1 days" | singular: "1 day" |
 | P1 | Pickers | single mode | days without a run dimmed | the component takes a "can this day be picked" predicate; it knows nothing about runs. The Run page passes "has a run record" |

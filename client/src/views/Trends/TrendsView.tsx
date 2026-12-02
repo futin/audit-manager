@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Meta, RowSummary, RunListItem, TrendsResponse } from '../../../../shared/types';
 import { DatePicker, formatRange, type DatePickerChange } from '../../components/DatePicker';
-import { ApiDownError, getJson } from '../../lib/api';
+import { ApiDownError, getJson, isAbort } from '../../lib/api';
 import { formatDay, last30, todayLocal } from '../../lib/dates';
 import { bareRowText } from '../../lib/rows';
 import { RANGE_PRESETS, rangeQuery, type RangePresetId } from '../../lib/range';
@@ -84,13 +84,17 @@ export function TrendsView({ rows, meta, rowId, range, defaultRange, today = tod
   useEffect(() => {
     if (!row || row.state !== 'ok') return;
     let live = true;
+    // Aborted in the cleanup, so a superseded fetch stops; its AbortError, like any late answer, never reaches setState.
+    const ctl = new AbortController();
+    const { signal } = ctl;
     const base = `/api/rows/${encodeURIComponent(rowId)}`;
-    Promise.all([getJson<TrendsResponse>(`${base}/trends?${query}`), getJson<RunListItem[]>(`${base}/runs`)]).then(
+    Promise.all([getJson<TrendsResponse>(`${base}/trends?${query}`, { signal }), getJson<RunListItem[]>(`${base}/runs`, { signal })]).then(
       ([trends, runs]) => live && setState({ key, loaded: { trends, runs } }),
-      (error: unknown) => live && setState({ key, error: error instanceof Error ? error : new Error(String(error)) })
+      (error: unknown) => live && !isAbort(error) && setState({ key, error: error instanceof Error ? error : new Error(String(error)) })
     );
     return () => {
       live = false;
+      ctl.abort();
     };
     // `row` is read for its state and its run set only; a refreshed rows list refetches when the run set changes, not on every new row object.
     // eslint-disable-next-line react-hooks/exhaustive-deps

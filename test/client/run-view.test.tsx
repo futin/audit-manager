@@ -36,7 +36,7 @@ const bareRow = (state: 'no-run-record' | 'folder-not-found', extra: Partial<Row
 });
 
 function detailOf(run: Run, over: Partial<RunDetail> = {}): RunDetail {
-  return { run, runDay: '2026-11-30', file: '2026-11-30-audit.json', prior: null, open: { C: 0, I: 1, M: 5 }, mode: modeOf(run, DIMS), regraded: null, ...over };
+  return { run, runDay: '2026-11-30', file: '2026-11-30-audit.json', prior: null, open: { C: 0, I: 1, M: 5 }, mode: modeOf(run, DIMS), regraded: null, hasReport: true, ...over };
 }
 const runsList = (...days: [string, string][]): RunListItem[] => days.map(([runId, runDay]) => ({ runId, runDay, tier: 'deep', overall: { grade: 'B', score: null, heldBy: null, regraded: null }, open: { C: 0, I: 0, M: 0 } }));
 
@@ -120,6 +120,15 @@ describe('RunView facts', () => {
     expect(report).toHaveAttribute('href', `/api/rows/${ID}/runs/${run.runId}/report`);
     expect(report).toHaveAttribute('target', '_blank');
     expect(report).toHaveAttribute('rel', 'noopener');
+  });
+
+  it('draws no Markdown report link for a run without a report', async () => {
+    const run = baseRun();
+    mockApi({ detail: detailOf(run, { hasReport: false }) });
+    renderRun(okRow(run.runId));
+    await loaded();
+    expect(screen.queryByRole('link', { name: 'Markdown report' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Markdown report')).not.toBeInTheDocument();
   });
 
   describe('overall score and the line under it', () => {

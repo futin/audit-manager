@@ -126,7 +126,17 @@ export type RowsResponse = { registry: { readable: boolean; cause?: string }; ro
 
 export type RunListItem = { runId: string; runDay: string; tier: string | null; overall: OverallView; open: Counts };
 
-export type RunDetail = { run: Run; runDay: string; file: string; prior: { runId: string; runDay: string } | null; open: Counts; mode: Mode; regraded: { printed: string | null } | null };
+export type RunDetail = {
+  run: Run;
+  runDay: string;
+  file: string;
+  prior: { runId: string; runDay: string } | null;
+  open: Counts;
+  mode: Mode;
+  regraded: { printed: string | null } | null;
+  /** True when the record's sibling `.md` exists as a regular file — the same lookup `GET …/report` serves, so the board shows the link only then. */
+  hasReport: boolean;
+};
 
 export type TrendColumn = {
   runId: string;

@@ -194,3 +194,31 @@ test("CLI: an unknown flag or a flag missing its value → exit 2 with usage, wr
   }
   assert.ok(!fs.existsSync(fx.out));
 });
+
+test("validateRun rejects a malformed census or census.loc with a sentence naming the field", () => {
+  const cases = [
+    [{ loc: { source: 1200 } }, /^census\.loc\.total/],
+    [{ loc: { total: "12", source: null, docs: null } }, /^census\.loc\.total/],
+    [{ loc: { total: 10, source: -1, docs: null } }, /^census\.loc\.source/],
+    [{ loc: { total: 10, source: null, docs: Infinity } }, /^census\.loc\.docs/],
+    [{ loc: 7 }, /^census\.loc /],
+    [7, /^census /],
+    [[], /^census /],
+  ];
+  for (const [census, cause] of cases) {
+    const run = fixture();
+    run.census = census;
+    const errors = validateRun(run);
+    assert.equal(errors.length, 1, `${JSON.stringify(census)}: ${errors.join("; ")}`);
+    assert.match(errors[0], cause);
+  }
+});
+
+test("validateRun accepts census absent, null, loc null, loc with null source/docs and loc with numbers", () => {
+  for (const census of [undefined, null, { loc: null }, { loc: { total: 10, source: null, docs: null } }, { loc: { total: 10 } }, { loc: { total: 10, source: 8, docs: 2 } }]) {
+    const run = fixture();
+    if (census === undefined) delete run.census;
+    else run.census = census;
+    assert.deepEqual(validateRun(run), [], JSON.stringify(census));
+  }
+});

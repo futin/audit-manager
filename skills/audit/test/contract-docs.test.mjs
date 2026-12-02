@@ -56,7 +56,7 @@ function checkedIn(lines) {
 }
 
 test("run-json.md marks exactly the fields validateRun checks", () => {
-  assert.deepEqual(checkedIn(section("Header")), ["date", "dims.run", "dims.skipped", "overall", "runId", "schema"]);
+  assert.deepEqual(checkedIn(section("Header")), ["census.loc", "date", "dims.run", "dims.skipped", "overall", "runId", "schema"]);
   assert.deepEqual(checkedIn(section("`dimensions`")), ["<intro>", "score"]);
   assert.deepEqual(checkedIn(section("`findings`")), ["<intro>", "dimensions", "id", "reason", "severity", "status"]);
 });
@@ -73,6 +73,7 @@ const CHECKED = {
   "dims.skipped": (r) => { r.dims.skipped = null; },
   "overall.score": (r) => { r.overall.score = 101; },
   "overall.heldBy": (r) => { r.overall.heldBy = 3; },
+  "census.loc": (r) => { r.census = { ...r.census, loc: { source: 1200 } }; },
   dimensions: (r) => { r.dimensions = null; },
   "dimensions.*.score": (r) => { r.dimensions[firstDim(r)].score = 1.5; },
   findings: (r) => { r.findings = {}; },
