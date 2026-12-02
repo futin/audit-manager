@@ -293,6 +293,21 @@ describe('TrendsView aging', () => {
     fireEvent.click(within(list).getByText('claim f2'));
     expect(window.location.hash).toBe('#/r/cad/run/r3/f/f2');
   });
+  it.each([
+    ['metaKey', { metaKey: true }],
+    ['ctrlKey', { ctrlKey: true }],
+    ['middle button', { button: 1 }]
+  ])('leaves the hash alone on a %s click, so the browser can open a new tab', async (_name, init) => {
+    mockApi(response());
+    renderTrends(okRow());
+    await loaded();
+    const list = screen.getByRole('region', { name: 'Open the longest' });
+    const before = window.location.hash;
+    fireEvent.click(within(list).getByText('claim f2'), init);
+    expect(window.location.hash).toBe(before);
+    fireEvent.click(within(list).getByText('claim f2'));
+    expect(window.location.hash).toBe('#/r/cad/run/r3/f/f2');
+  });
   it('clamps the age of a future-dated finding at 0 days', async () => {
     mockApi(response({ aging: [aging('f9', '2026-12-05')] }));
     renderTrends(okRow());

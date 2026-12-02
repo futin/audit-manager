@@ -110,10 +110,11 @@ describe('registry API', () => {
 
   (asRoot ? it.skip : it)('DELETE with an unwritable home is 500', async () => {
     writeRegistry(home, [entry('/x/a')]);
+    const before = readFileSync(regFile(), 'utf8');
     chmodSync(home, 0o500);
     const res = await request(app.getHttpServer()).delete(`/api/registry/${rowId('/x/a')}`).expect(500);
     expect(res.body.message).toMatch(/^Could not save registry\.json — /);
-    expect(existsSync(regFile())).toBe(true);
+    expect(readFileSync(regFile(), 'utf8')).toBe(before);
   });
 
   it('GET and DELETE never write into the registered repo', async () => {
