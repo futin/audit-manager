@@ -4,9 +4,12 @@
 
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { isMain, parseCli } from "../../audit/cli.mjs";
 import { isTestSide } from "../../audit/test-paths.mjs";
-import { inScopeSources, readPlan } from "./plan.mjs";
+import { parseLcov, reduceCoverage } from "./lcov.mjs";
+import { PlanError, inScopeSources, readPlan } from "./plan.mjs";
 
 const SNAPSHOT_PATH = ".tests-sync/snapshot.json";
 const PLAN_PATH = ".tests-sync/plan.json";
@@ -154,3 +157,190 @@ export function snapshot(repo, { git: run = git } = {}) {
   });
   return { plan, stamp, files };
 }
+
+const MEASURE_USAGE = "usage: tests-sync.mjs measure [--stamp] [--setup] [--json <file>]";
+
+const usageError = (refused) => ({ exitCode: 2, files: [], suites: [], refused, report: "" });
+
+/**
+ * Resolves the work-tree root and reads the plan: `{ root, plan }`, or `{ error }` holding the one-line usage message (not a repo, no plan, a malformed
+ * plan). Shared by every subcommand so they all refuse in the same words.
+ */
+export function loadPlan(repo, { git: run = git } = {}) {
+  const root = run(repo, ["rev-parse", "--show-toplevel"]);
+  if (!root) return { error: "not a git repository" };
+  let plan;
+  try {
+    plan = readPlan(root);
+  } catch (err) {
+    if (err instanceof PlanError) return { error: `tests-sync: plan.json: ${err.message}` };
+    throw err;
+  }
+  if (!plan) return { error: "no .tests-sync/plan.json — run /tests-sync to bootstrap one" };
+  return { root, plan };
+}
+
+const STATE_RANK = { unmeasured: 0, stale: 1, below: 2, covered: 3 };
+
+// Sort key for a row's line percentage: a file no suite loaded is 0 %, one with nothing executable has no percentage and sorts last.
+function linePctKey(f) {
+  if (f.loaded === false) return 0;
+  return f.lines ? (pct(...f.lines) ?? 101) : 101;
+}
+
+function cell(f, field) {
+  if (f.loaded === false) return "0%";
+  return f[field] ? fmtPct(...f[field]) : "n/a";
+}
+
+/**
+ * The report table: one row per file, worst first (state, then line %, then path), `path  state  lines% / branches%  uncovered`, then
+ * `<covered>/<total> covered`, then one line per failed suite. Accepts FileState rows with or without `why` (shown after the state when present).
+ */
+export function formatReport(files, suites = []) {
+  const rows = [...files].sort(
+    (a, b) => (STATE_RANK[a.state] ?? 0) - (STATE_RANK[b.state] ?? 0) || linePctKey(a) - linePctKey(b) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0),
+  );
+  const lines = rows.map((f) => {
+    const state = f.why ? `${f.state} (${f.why})` : f.state;
+    return [f.path, state, `${cell(f, "lines")} / ${cell(f, "branches")}`, f.uncovered ?? ""].join("  ").trimEnd();
+  });
+  lines.push(`${files.filter((f) => f.state === "covered").length}/${files.length} covered`);
+  for (const s of suites) if (!s.ok) lines.push(`suite ${s.name} failed: ${s.reason}`);
+  return lines.join("\n");
+}
+
+const shellQuote = (p) => `'${p.replace(/'/g, "'\\''")}'`;
+
+// Runs one command through the shell in `cwd`; its stdout and stderr both go to our stderr so a suite never pollutes the report on stdout.
+const runShell = (command, cwd) => spawnSync(command, { shell: true, cwd, stdio: ["ignore", 2, 2] });
+
+// Runs one suite into a fresh temp dir and reads its lcov back; the dir is always removed.
+function runSuite(suite, root) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tests-sync-"));
+  try {
+    const file = path.join(dir, "lcov.info");
+    const r = runShell(suite.command.split("{lcov}").join(shellQuote(file)), root);
+    if (r.status !== 0) return { result: { name: suite.name, ok: false, reason: `exit ${r.status ?? r.signal ?? "error"}` } };
+    if (!fs.existsSync(file)) return { result: { name: suite.name, ok: false, reason: "no lcov written" } };
+    const text = fs.readFileSync(file, "utf8");
+    if (text.length === 0) return { result: { name: suite.name, ok: false, reason: "empty lcov" } };
+    if (!/^SF:/m.test(text)) return { result: { name: suite.name, ok: false, reason: "unparsable lcov" } };
+    return { result: { name: suite.name, ok: true }, parsed: parseLcov(text, root) };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// True when `target` lies inside `root`; the nearest existing ancestor is realpath'd so /var vs /private/var cannot hide a path inside the repo.
+function isInside(root, target) {
+  let probe = path.resolve(target);
+  const tail = [];
+  while (!fs.existsSync(probe) && path.dirname(probe) !== probe) {
+    tail.unshift(path.basename(probe));
+    probe = path.dirname(probe);
+  }
+  const rel = path.relative(fs.realpathSync(root), path.join(fs.realpathSync(probe), ...tail));
+  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
+function stateOf(entry, threshold) {
+  const lp = pct(...entry.lines);
+  const bp = pct(...entry.branches);
+  const below = !entry.loaded || (lp !== null && lp < threshold.lines) || (bp !== null && bp < threshold.branches);
+  return below ? "below" : "covered";
+}
+
+// Why a stamp may not be written from the tree as it stands, or null when it may.
+function stampRefusal(root, run, suites) {
+  const status = run(root, ["status", "--porcelain", "-uall"]);
+  if (status === null) return "cannot read git status";
+  const dirt = status.split("\n").filter((l) => l !== "" && !l.endsWith(` ${SNAPSHOT_PATH}`));
+  if (dirt.some((l) => l.endsWith(` ${PLAN_PATH}`))) return "stamp refused: plan.json is uncommitted or untracked — commit the plan first";
+  if (dirt.length > 0) return `stamp refused: working tree is not clean (${dirt.length} change${dirt.length === 1 ? "" : "s"}, first: ${dirt[0]})`;
+  const failed = suites.filter((s) => !s.ok);
+  if (failed.length > 0) return `stamp refused: ${failed.map((s) => `${s.name} (${s.reason})`).join(", ")} failed`;
+  return null;
+}
+
+/**
+ * Runs every suite of the plan, unions their lcov per in-scope source file and reports. Exit code 0 ran, 1 a suite failed or the stamp was refused,
+ * 2 usage. With `stamp` also writes `.tests-sync/snapshot.json` and commits only that file. `json` is a path outside the repo to write the fresh
+ * `files` array to. `report` is the table for stdout; `refused` the single reason line for stderr.
+ */
+export function measure(repo, { stamp = false, setup = false, json = null, git: run = git } = {}) {
+  const loaded = loadPlan(repo, { git: run });
+  if (loaded.error) return usageError(loaded.error);
+  const { root, plan } = loaded;
+  if (json !== null && isInside(root, json)) return usageError("--json must name a path outside the repository");
+
+  if (setup && plan.setup) {
+    const r = runShell(plan.setup, root);
+    if (r.status !== 0) return { exitCode: 1, files: [], suites: [], refused: `setup failed (exit ${r.status ?? r.signal ?? "error"})`, report: "" };
+  }
+
+  const suites = [];
+  const parsed = [];
+  for (const suite of plan.suites) {
+    const out = runSuite(suite, root);
+    suites.push(out.result);
+    if (out.parsed) parsed.push(out.parsed);
+  }
+
+  const blobs = indexBlobs(root, run);
+  if (blobs === null) return usageError(`cannot list tracked files in ${root}`);
+  const sources = inScopeSources(Object.keys(blobs), plan);
+  const reduced = reduceCoverage(parsed, sources);
+  const files = sources.map((p) => ({ path: p, state: stateOf(reduced[p], plan.threshold), ...reduced[p] }));
+  const report = formatReport(files, suites);
+  if (json !== null) fs.writeFileSync(json, `${JSON.stringify(files, null, 2)}\n`);
+
+  const result = { exitCode: suites.every((s) => s.ok) ? 0 : 1, files, suites, report };
+  if (!stamp) return result;
+
+  const refusal = stampRefusal(root, run, suites);
+  if (refusal) return { ...result, exitCode: 1, refused: refusal };
+  const head = run(root, ["rev-parse", "HEAD"]);
+  if (!head) return { ...result, exitCode: 1, refused: "stamp refused: no commit to stamp" };
+  const snap = {
+    schema: 1,
+    measured: head,
+    plan: blobs[PLAN_PATH],
+    inputs: inputsFrom(blobs, plan),
+    files: Object.fromEntries(
+      sources.map((p) => {
+        const { loaded, lines, branches, uncovered } = reduced[p];
+        return [p, { blob: blobs[p], loaded, lines, branches, uncovered }];
+      }),
+    ),
+    suites: suites.map(({ name, ok }) => ({ name, ok })),
+  };
+  fs.mkdirSync(path.join(root, ".tests-sync"), { recursive: true });
+  fs.writeFileSync(path.join(root, SNAPSHOT_PATH), `${JSON.stringify(snap, null, 2)}\n`);
+  const committed =
+    run(root, ["add", "--", SNAPSHOT_PATH]) !== null &&
+    run(root, ["commit", "-q", "-m", `test(tests-sync): stamp coverage at ${head.slice(0, 7)}`, "--", SNAPSHOT_PATH]) !== null;
+  if (!committed) return { ...result, exitCode: 1, refused: "stamp refused: could not commit the snapshot" };
+  return result;
+}
+
+/** CLI entry: `tests-sync.mjs measure [--stamp] [--setup] [--json <file>]`. Returns the exit code. */
+export function main(argv) {
+  const [command, ...rest] = argv;
+  if (command !== "measure") {
+    console.error(MEASURE_USAGE);
+    return 2;
+  }
+  const parsed = parseCli(rest, { stamp: { type: "boolean" }, setup: { type: "boolean" }, json: { type: "string" } });
+  if (!parsed || parsed.positionals.length > 0) {
+    console.error(MEASURE_USAGE);
+    return 2;
+  }
+  const { values } = parsed;
+  const r = measure(process.cwd(), { stamp: Boolean(values.stamp), setup: Boolean(values.setup), json: values.json ?? null });
+  if (r.report) console.log(r.report);
+  if (r.refused) console.error(r.refused);
+  return r.exitCode;
+}
+
+if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));
