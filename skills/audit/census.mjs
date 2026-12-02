@@ -25,6 +25,7 @@ import { isMain, parseCli } from "./cli.mjs";
 import { gitSafe } from "./git.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
 import { countLines } from "./lines.mjs";
+import { linkTargets, resolveLinkTarget } from "./md-links.mjs";
 
 // The docs-sync checker beside this skill (both ship in the plugin), loaded once. Its `snapshot(gitRoot, { git })` judges the repo's docs-sync plan;
 // a failed load leaves null, and a repo with a plan file then audits its docs as if it had none, with `docs.planError` saying why (buildDocs).
@@ -246,9 +247,6 @@ export function isFixturePath(relPath) {
 
 const README_BASENAME_RE = /^readme/i;
 const MARKDOWN_EXT_RE = /\.(md|markdown)$/i;
-// Inline markdown links only: [text](target). Also matches image syntax
-// (`![alt](src)`) — the leading "!" just sits outside the match.
-const MD_LINK_RE = /\[[^\]]*\]\(([^)]+)\)/g;
 
 // --- security + meta heuristics -------------------------------------------
 //
@@ -765,22 +763,6 @@ export function isDocFile(relPath) {
   return segments.slice(0, -1).includes("docs");
 }
 
-/** Extracts relative link targets out of a doc's markdown `content`: strips
- * `#anchor`, skips `http(s)` links and anchor-only (`#foo`) links. */
-function extractDocLinkTargets(content) {
-  const targets = [];
-  MD_LINK_RE.lastIndex = 0;
-  let match;
-  while ((match = MD_LINK_RE.exec(content)) !== null) {
-    const raw = match[1].trim();
-    if (raw.startsWith("http")) continue;
-    const stripped = raw.split("#")[0];
-    if (stripped.length === 0) continue;
-    targets.push(stripped);
-  }
-  return targets;
-}
-
 /**
  * Committer time (ms) of the last commit touching repo-relative `relPath`, or null (untracked, outside the repo, git failure, budget spent). Cached per
  * ctx. All calls in one run share a wall-clock budget (docsGitBudgetMs), started by the first call that spawns git: each call may use only what is left,
@@ -832,10 +814,11 @@ function tripDocsGitBreaker(ctx) {
 
 /** One `docs.docs[]` entry: link count, dead links (target doesn't exist),
  * and links whose target's mtime is newer than `relPath`'s own mtime (a
- * staleness hint — the doc may not reflect what it links to any more). */
+ * staleness hint — the doc may not reflect what it links to any more).
+ * Targets come from the shared `linkTargets` parser: scheme links (`https:`, `mailto:`, …) and
+ * anchor-only links are not counted, and a leading `/` is the repo root. */
 function analyzeDoc(ctx, relPath) {
   const content = readFileIfSmall(ctx.repoPath, relPath) || "";
-  const docDir = path.posix.dirname(relPath);
   const docAbs = path.join(ctx.repoPath, ...relPath.split("/"));
 
   let docMtimeMs = null;
@@ -845,14 +828,14 @@ function analyzeDoc(ctx, relPath) {
     docMtimeMs = null;
   }
 
-  const targets = extractDocLinkTargets(content);
+  const targets = linkTargets(content);
   const deadLinks = [];
   const staleAgainst = [];
 
   const docCommitMs = ctx.git ? lastCommitMs(ctx, relPath) : null;
 
   for (const target of targets) {
-    const resolvedRel = path.posix.normalize(path.posix.join(docDir, target));
+    const resolvedRel = resolveLinkTarget(relPath, target);
     const resolvedAbs = path.join(ctx.repoPath, ...resolvedRel.split("/"));
 
     let stat;

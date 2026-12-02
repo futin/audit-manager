@@ -57,6 +57,10 @@ test("dimensions.mjs, lines.mjs, report-name.mjs and run-schema.mjs import nothi
   for (const f of ["dimensions.mjs", "lines.mjs", "report-name.mjs", "run-schema.mjs"]) assert.doesNotMatch(fs.readFileSync(path.join(SKILL_DIR, f), "utf8"), /^\s*import\b/m, f);
 });
 
+test("md-links.mjs imports no skill module", () => {
+  assert.deepEqual(relativeImports("md-links.mjs"), []);
+});
+
 test("census.mjs no longer exports DIMENSIONS, GREP_DIMENSIONS or countLines", async () => {
   const keys = Object.keys(await import("../census.mjs"));
   for (const name of ["DIMENSIONS", "GREP_DIMENSIONS", "countLines"]) assert.ok(!keys.includes(name), name);
