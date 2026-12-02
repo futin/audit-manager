@@ -25,6 +25,18 @@ import { isMain } from "./cli.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
 import { countLines } from "./lines.mjs";
 
+// The docs-sync checker beside this skill (both ship in the plugin), loaded once. Its `snapshot(gitRoot)` judges the repo's docs-sync plan; a failed
+// load leaves null, and a repo with a plan file then audits its docs as if it had none, with `docs.planError` saying why (buildDocs).
+let docsSyncSnapshot = null;
+try {
+  const checker = await import("../docs-sync/tools/provenance.mjs");
+  if (typeof checker.snapshot === "function") docsSyncSnapshot = checker.snapshot;
+} catch {
+  docsSyncSnapshot = null;
+}
+
+const DOCS_SYNC_PLAN = "docs/.docs-sync.yml";
+
 // Directory names the walker never enters, regardless of file source.
 const DIR_SKIP = new Set([
   ".git",
@@ -849,12 +861,71 @@ function analyzeDoc(ctx, relPath) {
  * DESIGN.md's "docs" bullet.
  */
 function buildDocs(ctx) {
+  const sync = docsSyncState(ctx);
+  if (sync?.plan) {
+    const docs = sync.entries.map(({ rel, entry }) => {
+      const { path: _path, deadLinks, ...state } = entry;
+      return { ...analyzeDoc(ctx, rel), sync: state, syncDeadLinks: deadLinks };
+    });
+    return { docs, plan: sync.plan };
+  }
+
   const docs = ctx.files
     .filter(isDocFile)
     .sort()
     .map((rel) => analyzeDoc(ctx, rel));
 
-  return { docs };
+  return sync?.planError ? { docs, planError: sync.planError } : { docs };
+}
+
+/**
+ * The repo's docs-sync plan as the docs section uses it. null when there is no plan file at the git root (or no git): the section is then exactly what
+ * it was before docs-sync. `{ planError }` when the file is there but the checker cannot judge it — not loaded, a malformed plan, or any other throw.
+ * Otherwise `{ plan, entries }`: the plan's docs inside the audited directory that the census lists, re-based to it, each with its snapshot entry.
+ * The snapshot is taken at the git root, because the plan is the repository's; `sync.sources` / `sync.changed` stay git-root-relative. Its git calls
+ * run outside the docs git-log budget (lastCommitMs): they are bounded by the number of planned docs, two per stamped doc.
+ */
+function docsSyncState(ctx) {
+  if (!ctx.git) return null;
+  let root;
+  let prefix;
+  try {
+    const opts = { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] };
+    root = execFileSync("git", ["-C", ctx.repoPath, "rev-parse", "--show-toplevel"], opts).trim();
+    prefix = execFileSync("git", ["-C", ctx.repoPath, "rev-parse", "--show-prefix"], opts).trim();
+  } catch {
+    return null;
+  }
+  if (!fs.existsSync(path.join(root, DOCS_SYNC_PLAN))) return null;
+  if (typeof ctx.docsSync !== "function") return { planError: "docs-sync checker could not be loaded" };
+
+  let snap;
+  try {
+    snap = ctx.docsSync(root);
+  } catch (err) {
+    const message = err && err.message ? err.message : String(err);
+    return { planError: message.split("\n")[0] };
+  }
+  if (!snap?.plan) return { planError: "docs-sync checker found no plan" };
+
+  const planned = new Set(snap.plan.docs.map((d) => d.path));
+  const listed = new Set(ctx.files);
+  const entries = snap.docs
+    .filter((entry) => planned.has(entry.path) && entry.path.startsWith(prefix))
+    .map((entry) => ({ rel: entry.path.slice(prefix.length), entry }))
+    .filter(({ rel }) => listed.has(rel))
+    .sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
+
+  return {
+    plan: {
+      path: DOCS_SYNC_PLAN,
+      layout: snap.plan.layout,
+      planned: entries.length,
+      outOfScope: snap.plan.outOfScope.length,
+      violations: snap.violations,
+    },
+    entries,
+  };
 }
 
 /** True when any Global-Constraints lockfile basename exists at repo root.
@@ -1521,7 +1592,8 @@ const SCOPE_BUILDERS = {
     for (const rel of source) if (stems.has(sourceStem(rel))) files.add(rel);
     return { files: sorted(files) };
   },
-  docs: (ctx) => ({ files: sorted(ctx.files.filter(isDocFile)) }),
+  // With a docs-sync plan the dimension covers the planned docs only (buildDocs lists exactly those); without one, every README and docs/ markdown file.
+  docs: (ctx, census) => (census.docs?.plan ? { files: census.docs.docs.map((d) => d.path) } : { files: sorted(ctx.files.filter(isDocFile)) }),
   db: (ctx, census, source) => {
     const { sqlFiles, schemaPaths, queryHits } = census.db;
     const hits = new Set([...sqlFiles, ...expandDirs(schemaPaths, ctx.files), ...queryHits.map((h) => h.path)]);
@@ -1580,9 +1652,11 @@ function buildLoc(ctx) {
  * caught per-section and recorded under the returned object's `errors`.
  *
  * @param {string} repoPath
+ * @param {{ docsSync?: Function | null }} [options] test seam for the docs-sync checker: omitted → the one loaded at module load; null → as if that
+ *   load had failed; a function → called instead of `snapshot` with the git root.
  * @returns {object} census
  */
-export function runCensus(repoPath) {
+export function runCensus(repoPath, { docsSync } = {}) {
   const absRepoPath = path.resolve(repoPath);
   if (!fs.existsSync(absRepoPath)) {
     throw new Error(`repo path does not exist: ${absRepoPath}`);
@@ -1600,7 +1674,7 @@ export function runCensus(repoPath) {
     errors.walk = err && err.message ? err.message : String(err);
   }
 
-  const ctx = { repoPath: absRepoPath, files, git };
+  const ctx = { repoPath: absRepoPath, files, git, docsSync: docsSync === undefined ? docsSyncSnapshot : docsSync };
 
   const census = {
     repo: absRepoPath,

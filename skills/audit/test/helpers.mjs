@@ -181,3 +181,96 @@ export function makeLegacyRepo(files) {
   }
   return dir;
 }
+
+/**
+ * A docs-sync stamp block as the checker writes it: sources, then kind, then verified, each line only when given.
+ * @param {{ sources: string[], kind?: string, verified?: string }} meta
+ * @returns {string}
+ */
+export function docsSyncStamp({ sources, kind, verified }) {
+  const lines = ["<!-- docs-sync:", "  sources:", ...sources.map((s) => `    - ${s}`)];
+  if (kind) lines.push(`  kind: ${kind}`);
+  if (verified) lines.push(`  verified: ${verified}`);
+  lines.push("-->");
+  return `${lines.join("\n")}\n`;
+}
+
+export const N9_LOST_SHA = "1234567890abcdef1234567890abcdef12345678";
+
+export const N9_PLAN = `docs-sync-plan: 1
+layout: standard-1
+docs:
+  - path: README.md
+    kind: readme
+  - path: CLAUDE.md
+    kind: index
+  - path: docs/overview.md
+    kind: overview
+  - path: docs/subsystems/stale.md
+    kind: subsystem
+  - path: docs/subsystems/unstamped.md
+    kind: subsystem
+  - path: docs/subsystems/lost.md
+    kind: subsystem
+  - path: docs/workflows/nosrc.md
+    kind: workflow
+out-of-scope:
+  - path: records/
+    reason: dated records, never rewritten
+`;
+
+/** The seven planned docs of fixture N9, in byte order. */
+export const N9_DOCS = [
+  "CLAUDE.md",
+  "README.md",
+  "docs/overview.md",
+  "docs/subsystems/lost.md",
+  "docs/subsystems/stale.md",
+  "docs/subsystems/unstamped.md",
+  "docs/workflows/nosrc.md",
+];
+
+/**
+ * Fixture N9 of the audit-docs-measure plan: a git repo whose docs-sync plan lists seven docs, one in each state the checker knows (current, stale
+ * with two changed sources, unstamped, baseline-missing, no-sources, current with a dead link and a dead anchor in README.md, untracked CLAUDE.md),
+ * plus an out-of-scope `records/old.md` and an unaccounted `notes/stray.md`. Commit 1 is the baseline B0; commit 2 adds the docs and the plan;
+ * commit 3 edits `src/b.ts` and `src/c.ts`. The README's `docs/gone.md` link is on line 3, its `#no-such-heading` anchor on line 7.
+ * @returns {{ dir: string, b0: string, git: (...args: string[]) => string, commit: (msg: string) => string, write: (rel: string, body: string) => void }}
+ */
+export function makeDocsSyncRepo() {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "docs-sync-")));
+  const git = (...args) =>
+    execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  const write = (rel, body) => {
+    fs.mkdirSync(path.join(dir, path.dirname(rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), body);
+  };
+  const commit = (msg) => {
+    git("add", "-A");
+    git("commit", "-q", "-m", msg);
+    return git("rev-parse", "HEAD");
+  };
+  git("init", "-q", "-b", "main");
+  write("src/a.ts", "export const a = 1;\n");
+  write("src/b.ts", "export const b = 1;\n");
+  write("src/c.ts", "export const c = 1;\n");
+  const b0 = commit("code");
+  write("docs/overview.md", `# Overview\n\n${docsSyncStamp({ sources: ["src/a.ts"], kind: "overview", verified: b0 })}`);
+  write("docs/subsystems/stale.md", `# Stale\n\n${docsSyncStamp({ sources: ["src/b.ts", "src/c.ts"], kind: "subsystem", verified: b0 })}`);
+  write("docs/subsystems/unstamped.md", `# Unstamped\n\n${docsSyncStamp({ sources: ["src/b.ts"], kind: "subsystem" })}`);
+  write("docs/subsystems/lost.md", `# Lost\n\n${docsSyncStamp({ sources: ["src/a.ts"], kind: "subsystem", verified: N9_LOST_SHA })}`);
+  write("docs/workflows/nosrc.md", `# No sources\n\n${docsSyncStamp({ sources: [], kind: "workflow", verified: b0 })}`);
+  write(
+    "README.md",
+    `# Readme\n\nSee [the gone doc](docs/gone.md).\n\n## Usage\n\nJump to [nowhere](#no-such-heading).\n\n${docsSyncStamp({ sources: ["src/a.ts"], kind: "readme", verified: b0 })}`,
+  );
+  write("CLAUDE.md", "# Claude\n\nNo stamp here.\n");
+  write("records/old.md", "# Old record\n");
+  write("notes/stray.md", "# Stray\n");
+  write("docs/.docs-sync.yml", N9_PLAN);
+  commit("docs");
+  write("src/b.ts", "export const b = 2;\n");
+  write("src/c.ts", "export const c = 2;\n");
+  commit("move b and c");
+  return { dir, b0, git, commit, write };
+}
