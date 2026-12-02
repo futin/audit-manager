@@ -1,9 +1,21 @@
 // git.mjs — the one git runner for skills/audit/*.mjs. Built-ins only.
 //
-// An audited checkout is untrusted input, and git runs code its own config names: `core.fsmonitor` on every index refresh (status, diff, ls-files,
-// add), a `filter.<d>.clean`/`process` driver on any file an attribute routes through it (status, diff, hash-object, add), and `gpg.program` under
-// `log.showSignature` for any commit carrying a `gpgsig` header, which a checkout can forge. Every git call here goes through gitSafe, which overrides
-// all three on the command line (command scope beats the repo's local scope) so the census, scope and ledger never execute the checkout's code.
+// An audited checkout is untrusted input, and git runs code its own config and .git directory name. gitSafe closes every such path the commands
+// below reach, on the command line (command scope beats the repo's local scope) and in the environment, so the census, scope and ledger never
+// execute the checkout's code:
+//   - `core.fsmonitor`, run on every index refresh (status, diff, ls-files, add): `-c core.fsmonitor=false`.
+//   - hooks: status, diff and add write the index after a stat refresh and then run `post-index-change`, from .git/hooks or any directory
+//     `core.hooksPath` names: `-c core.hooksPath=/dev/null`, which no hook resolves under, so every hook is off.
+//   - a `filter.<d>.clean`/`process` driver on any file an attribute routes through it (status, diff, hash-object, add): see below.
+//   - `gpg.program` (and `gpg.<format>.program`) under `log.showSignature` for any commit carrying a `gpgsig` header, which a checkout can forge:
+//     `-c log.showSignature=false`.
+//   - lazy fetch: in a partial clone, reading a missing object (show, cat-file, rev-parse <c>:<path>, diff -M) fetches it from the promisor remote,
+//     which runs `core.sshCommand`, a remote helper or an `ext::` command the repo's config names: `GIT_NO_LAZY_FETCH=1` (git 2.44+). The read
+//     then fails instead, which every caller already treats as "unknown".
+// A sweep (fix loop 2 of backlog #54) set every config key `git help --config` lists as naming a program, every hook name, local trace2 targets and
+// a promisor remote, and ran each argv this skill uses: nothing else fired. The keys that stayed silent (core.pager, pager.*, diff.<d>.textconv and
+// .command, diff.external, merge.<d>.driver, core.editor, core.askPass, credential.helper, core.alternateRefsCommand, …) are only read by output
+// to a terminal, patch output, merges, editors or network commands, none of which these calls make.
 //
 // Filter drivers are neutralised only when the repo's own config (scope `local` or `worktree`, an include.path pulled in from local config included)
 // defines them: system and global drivers are the user's own — git-lfs usually lives there — and stay on. They are overridden with `--config-env`,
@@ -19,7 +31,7 @@ import path from "node:path";
 
 const EMPTY_VAR = "AUDIT_GIT_EMPTY";
 const FALSE_VAR = "AUDIT_GIT_FALSE";
-const FIXED = ["-c", "core.fsmonitor=false", "-c", "log.showSignature=false"];
+const FIXED = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false"];
 const driverCache = new Map();
 
 /**
@@ -79,6 +91,6 @@ export function hardening(repoRoot) {
  * @param {import("node:child_process").ExecFileSyncOptions} [opts]
  */
 export function gitSafe(repoRoot, args, opts = {}) {
-  const env = { ...(opts.env ?? process.env), [EMPTY_VAR]: "", [FALSE_VAR]: "false" };
+  const env = { ...(opts.env ?? process.env), [EMPTY_VAR]: "", [FALSE_VAR]: "false", GIT_NO_LAZY_FETCH: "1" };
   return execFileSync("git", ["-C", repoRoot, ...hardening(repoRoot), ...args], { ...opts, env });
 }

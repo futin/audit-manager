@@ -1,6 +1,6 @@
-// An audited checkout must not get its own code run by the audit (#54): git's core.fsmonitor, a local filter driver and log.showSignature's
-// gpg.program are all overridden by git.mjs, and knip runs only on a trusted checkout. Every test plants a hook that writes a marker under its own
-// tmpdir and asserts the marker never appears.
+// An audited checkout must not get its own code run by the audit (#54): git's core.fsmonitor, hooks, a local filter driver (or one in a submodule's
+// config), log.showSignature's gpg.program and a partial clone's lazy fetch are all closed by git.mjs or its callers, and knip runs only on a
+// trusted checkout. Every test plants a hook that writes a marker under its own tmpdir and asserts the marker never appears.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -58,6 +58,70 @@ test("a local core.fsmonitor hook never runs during scope", () => {
   const scope = scopeOf(dir);
   assert.equal(typeof scope, "object");
   assert.equal(fs.existsSync(marker), false, "the repo's fsmonitor hook ran");
+});
+
+test("a hook from .git/hooks or from core.hooksPath never runs during scope or a ledger add", () => {
+  for (const viaConfig of [false, true]) {
+    const { dir, marker, hook } = evilRepo(FILES);
+    const hookDir = viaConfig ? fs.mkdtempSync(path.join(os.tmpdir(), "audit-hooks-")) : path.join(dir, ".git", "hooks");
+    for (const name of ["post-index-change", "reference-transaction", "post-checkout"]) fs.copyFileSync(hook, path.join(hookDir, name));
+    if (viaConfig) git(dir, "config", "core.hooksPath", hookDir);
+    // A stat-only change (same content, new mtime) is what makes status/diff/add rewrite the index and so fire post-index-change; a content edit
+    // leaves the stat stale and the write up to racy-git timing. Control: plain git with the planted hook does run it.
+    const touch = (rel, secs) => fs.utimesSync(path.join(dir, rel), new Date(Date.now() + secs * 1000), new Date(Date.now() + secs * 1000));
+    touch("src/a.ts", 5);
+    execFileSync("git", ["status", "--porcelain"], { cwd: dir, stdio: "ignore" });
+    assert.ok(fs.existsSync(marker), `fixture did not trigger post-index-change (viaConfig=${viaConfig})`);
+    fs.rmSync(marker);
+    touch("src/a.ts", 10);
+    touch("src/b.ts", 10);
+
+    const run = "2026-11-01T00-00-00Z-base";
+    const head = git(dir, "rev-parse", "HEAD");
+    const v = contentVersions(dir, ["src/b.ts"], { git: true }).get("src/b.ts");
+    const entries = { "src/b.ts": { bugs: { v, tier: "deep", date: "2026-11-01", run, tpl: templateHash(DIM_MD, "bugs"), kind: "read" } } };
+    computeScope({ // status and diff, both of which write the index
+      repoRoot: dir, census: runCensus(dir), tier: "deep", dims: ["bugs"], full: false, dimensionsMd: DIM_MD, now: new Date("2026-12-02T00:00:00Z"),
+      ledgerResult: { ledger: { schema: 1, scope: ".", lastFull: null, runs: { [run]: { date: "2026-11-01", commit: head, dirty: false } }, entries } },
+    });
+    touch("src/a.ts", 15);
+    gitSafe(dir, ["add", "--", "src/a.ts"], { stdio: "ignore" }); // merge-ledger's add
+    assert.equal(fs.existsSync(marker), false, `a repo hook ran (viaConfig=${viaConfig})`);
+  }
+});
+
+test("a partial clone's promisor remote is never lazily fetched from, so its core.sshCommand never runs", () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-pc-")));
+  const server = path.join(root, "server");
+  const client = path.join(root, "client");
+  fs.mkdirSync(server);
+  fs.writeFileSync(path.join(server, "a.txt"), "a\n");
+  git(server, "init", "-q");
+  git(server, "config", "uploadpack.allowFilter", "true");
+  git(server, "add", "-A");
+  git(server, "commit", "-q", "-m", "1");
+  git(root, "-c", "protocol.file.allow=always", "clone", "-q", "--filter=blob:none", `file://${server}`, "client");
+  fs.writeFileSync(path.join(server, "b.txt"), "b\n");
+  git(server, "add", "-A");
+  git(server, "commit", "-q", "-m", "2");
+  git(client, "-c", "protocol.file.allow=always", "fetch", "-q", "origin"); // commits and trees only: b.txt's blob stays missing
+  const remoteHead = git(client, "rev-parse", "FETCH_HEAD");
+  const marker = path.join(root, "ran");
+  const ssh = path.join(root, "ssh.sh");
+  fs.writeFileSync(ssh, `#!/bin/sh\necho ran >> '${marker}'\nexit 1\n`, { mode: 0o755 }); // exits at once: a real ssh stand-in would block on stdin
+  git(client, "config", "core.sshCommand", ssh);
+  git(client, "config", "remote.origin.url", "ssh://example.invalid/x");
+
+  // Control: plain git does lazily fetch, through the repo's ssh command.
+  assert.throws(() => execFileSync("git", ["show", `${remoteHead}:./b.txt`], { cwd: client, stdio: "ignore" }));
+  assert.ok(fs.existsSync(marker), "fixture did not trigger a lazy fetch");
+  fs.rmSync(marker);
+
+  // seed-ledger's show and scope's cat-file both fail as "missing" instead.
+  assert.throws(() => gitSafe(client, ["show", `${remoteHead}:./b.txt`], { stdio: "ignore" }));
+  const blob = execFileSync("git", ["rev-parse", "HEAD:b.txt"], { cwd: server, encoding: "utf8" }).trim();
+  assert.throws(() => gitSafe(client, ["cat-file", "-e", blob], { stdio: "ignore" }));
+  assert.equal(fs.existsSync(marker), false, "the repo's core.sshCommand ran");
 });
 
 test("a local filter driver never runs, and content versions match hash-object --no-filters", () => {
@@ -156,7 +220,7 @@ test("a global filter driver is left alone; a local one is overridden", () => {
   const args = withEnv({ GIT_CONFIG_GLOBAL: globalCfg }, () => hardening(dir));
   assert.ok(!args.some((a) => a.includes("filter.g.")), args.join(" "));
   assert.ok(args.includes("--config-env=filter.loc.clean=AUDIT_GIT_EMPTY"), args.join(" "));
-  assert.ok(args.includes("-c") && args.includes("core.fsmonitor=false") && args.includes("log.showSignature=false"), args.join(" "));
+  for (const fixed of ["core.fsmonitor=false", "core.hooksPath=/dev/null", "log.showSignature=false"]) assert.ok(args.includes(fixed), args.join(" "));
 });
 
 test("knip does not run on an untrusted checkout, whatever AUDIT_KNIP_BIN names; it runs with trusted", () => {
