@@ -178,6 +178,21 @@ describe('DatePicker', () => {
     expect(screen.getByText('1 Nov – 2 Nov · 2 days')).toBeInTheDocument();
   });
 
+  it('a mousedown outside the chip and popover discards, like Cancel', () => {
+    const { open, onChange } = rangeSetup();
+    open();
+    fireEvent.click(nov(12));
+    // A mousedown inside the popover keeps it open with the draft in place.
+    fireEvent.mouseDown(screen.getByRole('dialog'));
+    expect(popover()).toBeInTheDocument();
+    fireEvent.mouseDown(document.body);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(popover()).not.toBeInTheDocument();
+    open();
+    expect(screen.getByText('1 Nov – 2 Nov · 2 days')).toBeInTheDocument();
+    expect(nov(12)).not.toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('days outside min and max are disabled', () => {
     const { open, onChange } = setup({ min: '2026-11-10', max: '2026-11-20' });
     open();

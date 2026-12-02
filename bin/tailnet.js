@@ -108,8 +108,18 @@ export const serveArgs = (port) => ['serve', '--bg', `--http=${port}`, `http://1
 /** Undo the above. `off` takes the listener's port, not the target's. */
 export const offArgs = (port) => ['serve', `--http=${port}`, 'off'];
 
-function findCli() {
-  return CLI_CANDIDATES.find((path) => existsSync(path));
+/**
+ * The paths findCli looks in. AM_TAILSCALE_CLI replaces the whole list with the one path it names — the suite's seam for a stub CLI, the same escape hatch
+ * AM_ENV_FILE gives for the port — so a test reaches the real up/down branches without touching this machine's tailscaled, and a path that does not exist
+ * gives "not found" whether or not Tailscale is installed here. It is an explicit setting in this process's own environment, not a PATH lookup, so the
+ * shadowing argument above does not apply to it.
+ */
+function cliCandidates(env = process.env) {
+  return env.AM_TAILSCALE_CLI ? [env.AM_TAILSCALE_CLI] : CLI_CANDIDATES;
+}
+
+function findCli(candidates) {
+  return candidates.find((path) => existsSync(path));
 }
 
 /**
@@ -246,10 +256,11 @@ async function main(argv) {
   // Resolved after the port so that --dry-run works on a machine without
   // Tailscale at all: the command it would run is a fact about this repo's
   // configuration, not about what happens to be installed.
-  const cli = findCli();
+  const candidates = cliCandidates();
+  const cli = findCli(candidates);
   if (!cli && !dryRun) {
     process.stderr.write(
-      `tailscale CLI not found. Looked in:\n${CLI_CANDIDATES.map((p) => `  ${p}`).join('\n')}\n`
+      `tailscale CLI not found. Looked in:\n${candidates.map((p) => `  ${p}`).join('\n')}\n`
     );
     return 2;
   }

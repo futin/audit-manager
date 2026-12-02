@@ -48,4 +48,16 @@ describe('api client error mapping', () => {
     reply({ status: 404, body: JSON.stringify({ message: 'x', code: 7 }) });
     await expect(getJson('/api/x')).rejects.toMatchObject({ status: 404, code: null });
   });
+  it('a 4xx with a non-JSON body is ApiError "Request failed (<status>)"', async () => {
+    reply({ status: 404, body: 'Not Found' });
+    const err = await getJson('/api/x').catch((e) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err).toMatchObject({ status: 404, message: 'Request failed (404)', code: null });
+  });
+  it('a JSON 4xx without a message is ApiError "Request failed (<status>)"', async () => {
+    reply({ status: 422, body: '{}' });
+    const err = await getJson('/api/x').catch((e) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err).toMatchObject({ status: 422, message: 'Request failed (422)', code: null });
+  });
 });
