@@ -1222,6 +1222,19 @@ test('snapshot fixture N9: the CLI report is the one captured before snapshot ex
   )
 })
 
+test('snapshot routes every git call through an injected runner', () => {
+  const r = n9Repo()
+  const calls = []
+  const spy = (repo, args) => {
+    calls.push(args)
+    return provenance.git(repo, args)
+  }
+  assert.deepEqual(provenance.snapshot(r.dir, { git: spy }), provenance.snapshot(r.dir))
+  assert.ok(calls.some((a) => a[0] === 'merge-base' && a[1] === '--is-ancestor'), 'merge-base did not go through the runner')
+  assert.ok(calls.some((a) => a[0] === 'diff' && a[1] === '--name-only'), 'diff did not go through the runner')
+  assert.ok(calls.some((a) => a[0] === 'ls-files'), 'ls-files did not go through the runner')
+})
+
 test('snapshot returns the plan as data', () => {
   const r = n9Repo()
   assert.deepEqual(provenance.snapshot(r.dir).plan, {

@@ -180,7 +180,10 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
   uncommitted edits inside a submodule do not), and merge-ledger only `add`s paths it has just written as regular files. Every other program-naming
   key (`core.pager`, `diff.<d>.textconv`, `diff.external`, `core.editor`, `credential.helper`, …) was checked against each argv the scripts run and
   is not reached by them; a new git call, or new flags on an old one, needs the same check (the list is in `git.mjs`'s header). Tests plant each
-  closed path, and one fails on any direct `git` spawn. This covers the git calls only: knip has its own `--trusted` gate above.
+  closed path, and one fails on any direct `git` spawn. The docs-sync `snapshot()` the `docs` section calls runs its git through `gitSafe` too: the
+  census injects a runner built on it (`snapshot(root, { git })`), and a test fails if `provenance.mjs` gains a second direct git spawn beside its
+  default runner. That default, used by the standalone `/docs-sync` CLI, keeps the repo's own config, which on the user's own repo is wanted. This
+  covers the git calls only: knip has its own `--trusted` gate above.
 - **One entry guard.** Every CLI guards its main with `isMain(import.meta.url)`, which resolves `process.argv[1]` through `fs.realpathSync`; the library
   modules (`cli`, `dimensions`, `git`, `lines`, `ledger`, `reads`, `legacy-parse`, `legacy-chain`) have no main. Tests assert the realpath comparison lives only
   in `cli.mjs` and that every skill CLI still runs its main through a symlinked skill directory. Without it, a CLI reached through the symlink was a
