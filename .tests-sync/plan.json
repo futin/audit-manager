@@ -13,5 +13,5 @@
   "setup": "pnpm install --frozen-lockfile",
   "sources": ["skills/**/*.mjs", "server/src/**/*.ts", "client/src/**/*.{ts,tsx}", "shared/**/*.ts"],
   "exclude": ["server/src/main.ts", "client/src/main.tsx", "shared/types.ts"],
-  "config": ["package.json", "pnpm-lock.yaml", "jest.config.ts", "tsconfig.json"]
+  "config": ["package.json", "pnpm-lock.yaml", "jest.config.ts", "tsconfig.json", "vite.config.ts"]
 }

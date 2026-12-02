@@ -45,4 +45,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node skills/tests-sync/tools/tests-sync.mjs check --base "origin/${{ github.base_ref }}"
+      - env:
+          BASE_REF: ${{ github.base_ref }}
+        run: node skills/tests-sync/tools/tests-sync.mjs check --base "origin/$BASE_REF"
