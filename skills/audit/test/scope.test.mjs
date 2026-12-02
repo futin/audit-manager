@@ -390,6 +390,15 @@ test("CLI: an unknown flag → exit 2 with usage, writes nothing", () => {
   assert.ok(!fs.existsSync(path.join(state, "scope.json")));
 });
 
+test("CLI: --dims naming an unknown dimension → exit 2 naming it, writes nothing", () => {
+  const { dir } = makeTmpRepo();
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), "audit-state-"));
+  const r = spawnSync(process.execPath, [SCOPE_CLI, dir, "--state", state, "--tier", "deep", "--dims", "bugs,test"], { encoding: "utf8" });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /^unknown dimension\(s\): test\n/);
+  assert.ok(!fs.existsSync(path.join(state, "scope.json")));
+});
+
 test("CLI: --full is a boolean, so the flag after it is still read", () => {
   const { dir } = makeTmpRepo();
   const state = fs.mkdtempSync(path.join(os.tmpdir(), "audit-state-"));
