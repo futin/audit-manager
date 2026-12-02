@@ -26,8 +26,8 @@ import { gitSafe } from "./git.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
 import { countLines } from "./lines.mjs";
 
-// The docs-sync checker beside this skill (both ship in the plugin), loaded once. Its `snapshot(gitRoot)` judges the repo's docs-sync plan; a failed
-// load leaves null, and a repo with a plan file then audits its docs as if it had none, with `docs.planError` saying why (buildDocs).
+// The docs-sync checker beside this skill (both ship in the plugin), loaded once. Its `snapshot(gitRoot, { git })` judges the repo's docs-sync plan;
+// a failed load leaves null, and a repo with a plan file then audits its docs as if it had none, with `docs.planError` saying why (buildDocs).
 let docsSyncSnapshot = null;
 try {
   const checker = await import("../docs-sync/tools/provenance.mjs");
@@ -37,6 +37,16 @@ try {
 }
 
 const DOCS_SYNC_PLAN = "docs/.docs-sync.yml";
+
+// The runner the census hands the docs-sync snapshot, so its git calls run hardened like every other census git call: provenance's runner contract
+// (stdout trimmed on exit 0, null on any non-zero exit) over gitSafe. 64 MiB as listFilesGit's ls-files; the 1 MiB default would truncate a big repo.
+function docsSyncGit(repo, args) {
+  try {
+    return gitSafe(repo, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 }).trim();
+  } catch {
+    return null;
+  }
+}
 
 // Directory names the walker never enters, regardless of file source.
 const DIR_SKIP = new Set([
@@ -914,7 +924,7 @@ function docsSyncState(ctx) {
 
   let snap;
   try {
-    snap = ctx.docsSync(root);
+    snap = ctx.docsSync(root, { git: docsSyncGit });
   } catch (err) {
     const message = err && err.message ? err.message : String(err);
     return { planError: message.split("\n")[0] };
@@ -1672,7 +1682,7 @@ function buildLoc(ctx) {
  * @param {string} repoPath
  * @param {{ trusted?: boolean, docsSync?: Function | null }} [options] trusted: the checkout is the user's own, so knip may run (it executes the
  *   repo's config files). docsSync: test seam for the docs-sync checker: omitted → the one loaded at module load; null → as if that load had failed;
- *   a function → called instead of `snapshot` with the git root.
+ *   a function → called instead of `snapshot` with `(gitRoot, { git })`, git being the hardened runner over gitSafe (a one-argument fake still works).
  * @returns {object} census
  */
 export function runCensus(repoPath, { trusted = false, docsSync } = {}) {
