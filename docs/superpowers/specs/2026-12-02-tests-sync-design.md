@@ -99,7 +99,7 @@ zero-dependency without a second hand-rolled YAML reader; one folder keeps the h
 | `schema` | `1` |
 | `suites` | `[{ name, command }]` — each a shell command run from the git root. The command contains the literal placeholder `{lcov}` exactly once (zero or two makes the plan malformed); `/tests-sync` replaces it with a fresh temp-dir path (outside the repo) and reads the lcov written there. A suite that exits 0 but leaves no lcov there, an empty one, or one that does not parse counts as failed (`ok: false`, with the reason). At least one. |
 | `setup` | optional shell command that makes the suites runnable in a fresh checkout (e.g. `pnpm install --frozen-lockfile`). Run by the fix pass in its new worktree (§8), and by `measure` only when asked (`--setup`). |
-| `sources` | glob list of the source files that count (e.g. `["skills/**/*.mjs", "server/src/**/*.ts", "client/src/**/*.{ts,tsx}", "bin/**/*.js"]`) |
+| `sources` | glob list of the source files that count (e.g. `["skills/**/*.mjs", "server/src/**/*.ts", "client/src/**/*.{ts,tsx}"]`). A file the suites reach only through a child process (this repo's `bin/*.js`, which `test/bin/*.test.ts` spawns, `plugin-sync.test.ts:16-20`) is never loaded in-process, so it would stay `below` whatever tests are written: leave it out, or put it in `exclude`. Bootstrap proposes `exclude` entries for the files its first `measure` finds `loaded: false` while a test names them, and the user confirms. |
 | `exclude` | glob list carved out of `sources` (generated code, type-only files, entry shims). Test files and fixture paths are always excluded. |
 | `config` | repo-relative files whose change can change any suite's result (e.g. `["package.json", "jest.config.ts", "pnpm-lock.yaml"]`). Bootstrap proposes them from the runners it detects. |
 | `threshold` | `{ lines: 80, branches: 70 }` by default; per-repo |
@@ -116,7 +116,7 @@ names its file `lcov.info`; how the placeholder maps onto a directory-taking fla
 | `schema` | `1` |
 | `measured` | the full commit sha of HEAD when the suites ran. **Information only** — shown in reports, never used to decide staleness. |
 | `plan` | the git blob sha of `plan.json` as measured |
-| `inputs` | `{ "<path>": "<blob sha>" }` for every test file (the census's test-path rule), every file under a fixture or test-data path (its fixture-path rule — `__snapshots__`, `fixtures/`, `testdata/` and the rest) and every `config` file, as measured — the suites' inputs other than the sources |
+| `inputs` | `{ "<path>": "<blob sha>" }` for every git-tracked *test-side* file and every `config` file, as measured — the suites' inputs other than the sources. A test-side file is one for which the census's `isTestFile` (`census.mjs:164` — any `*.test.*`/`*.spec.*` basename or anything under a `test`/`tests`/`__tests__` dir, helpers and fixtures included) or `isFixturePath` (`census.mjs:241`) is true, or that has a `__snapshots__` or `fixture-*`/`fixtures-*` directory segment. The same predicate excludes files from `sources` and bounds the fix-pass guard (§8). |
 | `files` | `{ "<repo-relative path>": { blob, loaded, lines: [hit, found], branches: [hit, found], uncovered: "<line ranges>" } }` for every in-scope source file, sorted by path; `blob` is the file's git blob sha as measured. A file no suite loaded is present with `loaded: false`, `lines: [0, 0]`, `branches: [0, 0]`, `uncovered: ""` — lcov never lists it, so its line count is unknown — and counts as 0 % (§5) — that is the point of `sources`. `uncovered` is a compact range list (`"12-18,40,77-80"`) of the lines not hit plus the lines holding a branch not taken, for the fixer and the auditor. A loaded file with `found` 0 (nothing executable, e.g. a type-only module) has no percentage: it is `covered` and prints `n/a`. |
 | `suites` | `[{ name, ok }]` — whether each command exited 0 |
 
@@ -154,13 +154,17 @@ graph and the process exits on an unsettled top-level await. Those rules move ou
 |---|---|
 | `plan` | `null` when `.tests-sync/plan.json` is absent; else the parsed plan. A malformed plan throws. |
 | `stamp` | `null` when no snapshot; else `{ measured, planChanged: bool, inputsChanged: [path] (up to 5) + count, suites }` — `inputsChanged` lists test or `config` files added, removed or with a different blob since the snapshot |
-| `files` | one per in-scope source file the census would list (git-tracked, matched by `sources`, not by `exclude`, not a test or fixture path): `{ path, state, why?, lines?, branches?, uncovered? }` |
+| `files` | one per in-scope source file (git-tracked, matched by `sources`, not by `exclude`, not test-side as §4.2's `inputs` defines it): `{ path, state, why?, lines?, branches?, uncovered? }` |
+
+A `snapshot.json` that cannot be read — invalid JSON (conflict markers included), an unknown `schema`, or an entry missing a field §4.2 names — does not
+throw: `stamp` carries `{ unreadable: "<error>" }` and every file is `unmeasured` with `why` `snapshot-unreadable`. The gate (below) exits 1 on it
+with that error line, whatever the diff. A malformed `plan.json` still throws.
 
 Blobs are read with `git ls-files -s` (index) — no history needed, so a shallow clone works. `state` per file, first match:
 
 | State | When | `why` |
 |---|---|---|
-| `unmeasured` | no snapshot, a snapshot recording any suite with `ok: false` (only a hand-edited one can, §4.2), the plan's blob differs from the snapshot's, or the file is absent from it (new since the stamp) | `no-snapshot` / `suites-failed` / `plan-changed` / `new` |
+| `unmeasured` | no snapshot, an unreadable one (above), a snapshot recording any suite with `ok: false` (only a hand-edited one can, §4.2), the plan's blob differs from the snapshot's, or the file is absent from it (new since the stamp) | `no-snapshot` / `snapshot-unreadable` / `suites-failed` / `plan-changed` / `new` |
 | `stale` | the file's own blob differs from the snapshot's; last-known numbers kept | `source` |
 | `stale` | the file is unchanged but any test or `config` file was added, removed or changed since the snapshot (`inputsChanged` non-empty) — every measured file goes stale at once; last-known numbers kept | `inputs` |
 | `below` | measured and current, and line % < `threshold.lines` or (branches found > 0 and) branch % < `threshold.branches`; a `loaded: false` file is always `below` (0 %) | |
@@ -170,7 +174,8 @@ Only `covered` is *verified-covered*, and a `stale` file is a finding even when 
 file, a test or the runner config since the stamp makes coverage stale — nobody raises or keeps a grade by deleting tests. Cost: a PR that touches tests
 or config and is merged without a re-stamp turns every file stale until the next one.)*
 
-**CLI (execution half — the user's checkout only).** `tests-sync.mjs measure [--stamp]` runs the plan's suites, reduces, prints a per-file table worst
+**CLI (execution half — the user's checkout only).** `tests-sync.mjs measure [--stamp] [--json <file>]` (`--json` also writes the fresh per-file rows,
+shaped as `snapshot()`'s `files`, to a path that must be outside the repo) runs the plan's suites, reduces, prints a per-file table worst
 first (state, line %, branch %, churn rank when available), and with `--stamp` writes and commits the snapshot under §4.2's rules. Exit 0 when it ran,
 1 when a suite failed or a stamp was refused, 2 on usage. `tests-sync.mjs check` is the read half printed — no execution — for a quick look.
 
@@ -236,9 +241,13 @@ One entry per in-scope file that is not `covered`. **Key:** `tests-sync:<path>`.
 | `unmeasured`, suites failed | `<file>:1` | `coverage not measured: the snapshot records a failed suite` | `tests-sync: suites failed in <sha7>: <names>` |
 | `unmeasured`, plan changed | `<file>:1` | `coverage not measured since the plan changed` | `tests-sync: plan changed since <sha7>` |
 | `unmeasured`, new file | `<file>:1` | `added since coverage was last measured` | `tests-sync: not in snapshot <sha7>` |
+| `unmeasured`, snapshot unreadable | `<file>:1` | `coverage not measured: the snapshot cannot be read` | `tests-sync: snapshot unreadable — <error>` |
 | `stale`, `source` | `<file>:1` | `changed since coverage was measured at <sha7>` | `tests-sync: stale; last lines <l>%, branches <b>%` |
 | `stale`, `inputs` | `<file>:1` | `tests or runner config changed since coverage was measured at <sha7>` | `tests-sync: stale; inputs changed: <up to 5 paths>[ (+k more)]; last lines <l>%, branches <b>%` |
-| `below` | `<file>:<first uncovered line>` (`:1` when `uncovered` is empty — a `loaded: false` file) | `coverage below threshold: lines <l>%, branches <b>%` (`never loaded by any suite` for a `loaded: false` file) | `tests-sync: <sha7>; uncovered <ranges, first 5>[ (+k more)]` |
+| `below` | `<file>:<first uncovered line>` (`:1` when `uncovered` is empty — a `loaded: false` file) | `coverage below threshold: lines <l>%, branches <b>%` (`never loaded by any suite` for a `loaded: false` file) | `tests-sync: <sha7>; uncovered <ranges, first 5>[ (+k more)]` (`tests-sync: <sha7>; never loaded` for a `loaded: false` file) |
+
+Percentages everywhere (claims, evidence, `measure`/`check` output) are `floor(100 · hit / found)` — so a file at 79.6 % prints `79%` and is `below`
+at 80 — and print `n/a` when `found` is 0 (e.g. `branches n/a` for a file with no branches).
 
 A state this script does not know is filed, never dropped (as docs does, `census-findings.mjs:58-59`). A failed suite in the stamp also gets a *Not
 covered* bullet, verbatim `tests-sync: snapshot <sha7> records failed suites: <names> — coverage treated as unmeasured`: the stamp-writer refuses to
@@ -260,8 +269,11 @@ removed`.
 
 Docs retired unkeyed docs priors on files that left its scope. Tests has no such scope change: the tests dimension still audits the same test and source
 files, and an old unkeyed "untested exports in X" finding is still a judgment claim its auditor re-checks by the existing routes. *(Author's call.)*
-To keep such a prior from counting twice beside a keyed finding on the same file, §7 has the auditor settle an open unkeyed prior of a kind the plan
-now files (zero-test directory, untested exports) as resolved, `superseded by tests-sync:<path>`, instead of carrying it.
+To keep such a prior from counting twice beside a keyed finding on the same file, §7 tells the auditor not to re-confirm a prior of a kind the plan
+now files (zero-test directory, untested exports); a prior its auditor was handed and dropped is settled `resolved` by the existing rule
+(`skills/audit/SKILL.md:571`), with no new route or text. A prior routed `carried-unchanged` (`reconcile.mjs:86-87`) never reaches an auditor and
+stays carried until one of its files changes: that residual double count is accepted as a one-time cost of adopting a plan, since telling "a kind the
+plan files" from free text needs a model and the merge step has none. *(Author's call.)*
 
 ### 6.5 `skills/audit/SKILL.md`, `render-report.mjs`
 
@@ -287,8 +299,8 @@ Only when the census carries `tests.plan`; without it the section reads as today
   tier takes the highest-churn `covered` files in the dimension's scope (the same cap of 15) and reads their tests for the items above; the fallback
   to `tests.testDirs` stays.
 - **Never** restate a keyed finding (coverage below threshold, unmeasured, stale) in a line of its own.
-- **Priors** — an open unkeyed prior of a kind dropped above (zero-test directory, untested exports) on a file that has a keyed finding is settled
-  resolved, `superseded by tests-sync:<path>`, not carried (§6.4).
+- **Priors** — a prior you are handed of a kind dropped above (zero-test directory, untested exports) is not yours to confirm any more: do not
+  return a line for it (it is then settled `resolved`, §6.4).
 
 ## 8. PR 3 — the fix pass (`/tests-sync fix`)
 
@@ -296,19 +308,22 @@ Only when the census carries `tests.plan`; without it the section reads as today
 
 1. **Baseline.** In the new worktree run the plan's `setup` (a fresh worktree has no `node_modules`), then `measure` (no stamp). No `setup` and a suite
    cannot run: stop and say the plan needs one. Refuse to start if a suite fails — a red suite is a bug to file, not a coverage task.
-2. **Worklist.** A script, `tests-sync.mjs worklist [--audit <run.json>] [--limit <n> | <path>...]`, prints it as JSON, one entry per file:
-   `{ path, state, why?, lines?, branches?, uncovered?, findings: [audit finding ids] }`. Inputs: the baseline's fresh numbers (passed by the skill)
-   or, without them, `snapshot()`; and the repo's latest audit record (`--audit`, default the newest `audits/*/run.json`; none is fine). Entries: every
-   file in `below`/`stale`/`unmeasured`, plus any file an open `tests` finding of that record (keyed or judgment) names. Order: files with a finding the
-   audit filed first, then churn (`git log` commit count over the census window), then lowest branch %; ties by path. Paths given restrict the list to
+2. **Worklist.** A script, `tests-sync.mjs worklist [--audit <record>] [--numbers <file>] [--limit <n> | <path>...]`, prints it as JSON, one entry
+   per file: `{ path, state, why?, lines?, branches?, uncovered?, findings: [audit finding ids] }`. Inputs: `--numbers`, the file the baseline's
+   `measure --json <file>` wrote (that flag writes `snapshot()`'s `files` array from the fresh numbers, every file `covered` or `below`); without it,
+   `snapshot()`; and the repo's latest audit record — `--audit`, default the newest `audits/<date>-audit[-N].json` by date then `N`
+   (`docs/subsystems/run-json.md:3`); none is fine. Entries: every file in `below`/`stale`/`unmeasured`, plus any path an open `tests` finding of that
+   record (keyed or judgment) cites; a cited path that is not a plan source (a test file, most often) is listed with `state: "finding-only"` and no
+   numbers. Order: entries with a finding the audit filed first, then churn (`git log` commit count over the census window), then lowest branch %
+   (`finding-only` entries last within their group); ties by path. Paths given restrict the list to
    those paths, in the order given; `--limit` (default 5) cuts it. The user passes either (`/tests-sync fix 5`, `/tests-sync fix
    skills/audit/record.mjs`). *(Author's call.)*
 3. **Per item:** read the source and its `uncovered` ranges, write tests that assert behaviour (not merely execute it — the same bar §7 sets the
-   auditor), run that suite, re-measure the file. Mirror cases and error branches before more happy paths.
+   auditor), run that suite, re-measure the file. Mirror cases and error branches before more happy paths. A file still `loaded: false` after its
+   tests run is reached only through a child process: stop on that item and report it as needing an `exclude` entry (the guard forbids editing the plan).
 4. **A test that fails because the product is wrong:** do not fix the product. Keep the case as a `todo`/`skip` that names the issue, and file it via
    `/backlog-capture` (bug, with the failing case as repro). A test that fails because the test is wrong is fixed.
-5. **Guard.** Before each commit, the diff may touch only test files and fixture paths (the census's test-path and fixture-path rules, as `inputs`
-   uses them, §4.2) and `.tests-sync/snapshot.json`. Anything else — `plan.json` included — aborts the pass.
+5. **Guard.** Before each commit, the diff may touch only test-side files (§4.2's `inputs` predicate) and `.tests-sync/snapshot.json`. Anything else — `plan.json` included — aborts the pass.
 6. **Close.** `measure --stamp`; the report lists before → after per file and the bugs filed. PR body from `.github/pull_request_template.md`.
 
 **Dry run — `/tests-sync plan [n | paths]`.** The same baseline and worklist as steps 1–2, then, per item and without writing anything to the repo: the
@@ -327,7 +342,9 @@ closed by its PR.
   unioned, absolute and `./` paths, a path outside the root dropped); a `sources` file absent from lcov is `loaded: false` and `below`; a loaded file
   with `found` 0 is `covered` and prints `n/a`; a `below` file whose lines are all hit but a branch is not has that branch's line first in
   `uncovered`; a suite exiting 0 with no lcov, an empty lcov or an unparsable one is `ok: false` and refuses the stamp; a `{lcov}` count of 0 or 2
-  makes the plan malformed; a snapshot with a failed suite makes every file `unmeasured/suites-failed`; `exclude` and test/fixture paths
+  makes the plan malformed; a snapshot with a failed suite makes every file `unmeasured/suites-failed`; a snapshot with conflict markers, an unknown
+  `schema` or an entry missing a field makes every file `unmeasured/snapshot-unreadable` without throwing, and the gate exits 1 on it; 79.6 % prints
+  `79%` and is `below`, a zero-branch file prints `branches n/a`; `measure --json` refuses a path inside the repo; `exclude` and test-side paths
   never in scope; every row of §5's state table reached — `stale/source` after editing the file, `stale/inputs` after editing, adding and deleting a test
   file and after editing a `config` file, `unmeasured/plan-changed` after a plan edit, `unmeasured/new` for an added source; **a stamp made on a branch
   is still `covered` after that branch is squash-merged onto a main that never had its commits**, and in a `--depth 1` clone; `{lcov}` replaced with a
@@ -346,9 +363,12 @@ closed by its PR.
   `docs-sync:` routing unchanged. Render: a tests keyed Minor prints `Minor (census-verified)`.
 - **PR 3** — the guard: a staged product-code change aborts the pass, and so does a `plan.json` edit (fixture repo); a fixture-path edit passes it;
   `worklist` orders a fixture repo's files as §8 step 2 says (finding first, then churn, then branch %, then path), includes `stale` files, honours
-  `--limit` and paths, and runs with no audit record; `plan` leaves `git status` empty and `fix --from` works only the report's surviving items. The
-  rest is a skill run, proven live on #76/#77: their PR closes both issues and touches only tests, fixtures and `.tests-sync/snapshot.json`; the next
-  `/audit` settles the unkeyed tests findings those issues came from as resolved, and the files they name are `covered` (no keyed finding on them).
+  `--limit` and paths, runs with no audit record, picks the newest `audits/<date>-audit[-N].json` by default, lists a finding on a test file as
+  `finding-only`, and reads `--numbers` from `measure --json`. The rest is skill prose, proven live on #76/#77: `plan` leaves `git status` empty;
+  `fix --from` works only the report's surviving items; the PR closes both issues and touches only test-side files and `.tests-sync/snapshot.json`;
+  every case the issues cite exists and passes; no touched source's line or branch % fell; and the next `/audit` settles the unkeyed findings those
+  issues came from as `resolved`. (Bringing every named source to 80/70 is not the proof: several findings name test files, and closing a cited gap
+  need not clear a threshold.)
 
 ## 10. Left to the builder, and calls to check
 
