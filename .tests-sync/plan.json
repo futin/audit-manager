@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "suites": [
+    {
+      "name": "skill",
+      "command": "node --test --experimental-test-coverage --test-reporter=lcov --test-reporter-destination={lcov} 'skills/audit/test/*.test.mjs' 'skills/docs-sync/tools/*.test.mjs' 'skills/tests-sync/test/*.test.mjs'"
+    },
+    {
+      "name": "app",
+      "command": "TZ=Europe/Berlin NODE_OPTIONS=--experimental-vm-modules pnpm exec jest --coverage --coverageReporters=lcov --coverageDirectory=\"$(dirname {lcov})\""
+    }
+  ],
+  "setup": "pnpm install --frozen-lockfile",
+  "sources": ["skills/**/*.mjs", "server/src/**/*.ts", "client/src/**/*.{ts,tsx}", "shared/**/*.ts"],
+  "exclude": ["server/src/main.ts", "client/src/main.tsx", "shared/types.ts"],
+  "config": ["package.json", "pnpm-lock.yaml", "jest.config.ts", "tsconfig.json"]
+}
