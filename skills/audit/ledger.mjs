@@ -68,6 +68,27 @@ export function readLedger(file, { scope }) {
   return { ledger };
 }
 
+/**
+ * Write the ledger text to `<repoRoot>/audits/coverage.json`. The audited checkout is untrusted and git stores symlinks, so a committed `audits` or
+ * `audits/coverage.json` symlink would aim this write outside the repo (e.g. at ~/.zshrc): either one is refused with an Error naming it.
+ */
+export function writeLedgerFile(repoRoot, text) {
+  const dir = path.join(repoRoot, "audits");
+  const file = path.join(dir, "coverage.json");
+  for (const [abs, rel] of [[dir, "audits"], [file, "audits/coverage.json"]]) {
+    let stat;
+    try {
+      stat = fs.lstatSync(abs);
+    } catch (err) {
+      if (err.code === "ENOENT") continue;
+      throw err;
+    }
+    if (stat.isSymbolicLink()) throw new Error(`${rel} is a symlink — refusing to write the ledger through it`);
+  }
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(file, text);
+}
+
 /** True when `entry` still counts: same content version and template, recorded at the run's tier or deeper (deep satisfies quick). */
 export function isValid(entry, { v, tpl, tier }) {
   if (!entry) return false;

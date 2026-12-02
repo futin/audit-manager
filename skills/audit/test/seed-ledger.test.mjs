@@ -128,3 +128,27 @@ test("CLI: an unknown flag → exit 2 with usage, writes nothing", () => {
   assert.match(r.stderr, /^usage: seed-ledger\.mjs/);
   assert.ok(!fs.existsSync(path.join(fx.repo, "audits", "coverage.json")));
 });
+
+test("a coverage.json that is a symlink is refused even with --force, and its target is left untouched", () => {
+  const fx = fixture(AGENTS);
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "audit-seed-outside-"));
+  const target = path.join(outside, ".zshrc");
+  fs.writeFileSync(target, "export PATH=/usr/bin\n");
+  fs.mkdirSync(path.join(fx.repo, "audits"));
+  fs.symlinkSync(target, path.join(fx.repo, "audits", "coverage.json"));
+  const r = seed(fx, "--force");
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /audits\/coverage\.json is a symlink — refusing to write the ledger through it/);
+  assert.equal(fs.readFileSync(target, "utf8"), "export PATH=/usr/bin\n");
+});
+
+test("a dangling coverage.json symlink is refused without --force too, and nothing is created at its target", () => {
+  const fx = fixture(AGENTS);
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "audit-seed-outside-"));
+  fs.mkdirSync(path.join(fx.repo, "audits"));
+  fs.symlinkSync(path.join(outside, "planted"), path.join(fx.repo, "audits", "coverage.json"));
+  const r = seed(fx);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /audits\/coverage\.json is a symlink — refusing to write the ledger through it/);
+  assert.deepEqual(fs.readdirSync(outside), []);
+});

@@ -56,6 +56,10 @@ markers`, `invalid JSON` (also any JSON that is not an object), `unknown schema 
 dimension run full, with reason `no coverage ledger`, `coverage ledger unreadable: <cause>` or `coverage ledger scope differs` (run.json `mode`); the run
 then writes a fresh ledger over it. Never hand-repair a ledger.
 
+Every write goes through `writeLedgerFile` (`record.mjs`, `seed-ledger.mjs`), which refuses an `audits` folder or `coverage.json` that is a symlink: the
+audited checkout is untrusted, git stores symlinks, and following one would overwrite a file outside the repo. `merge-ledger.mjs` writes only after
+both conflict sides parse as JSON, which a symlink's blob never does.
+
 ## Writing
 
 - **Folding a run in** (`applyRun` in `record.mjs`): each new entry replaces the old one for its (file, dimension), except that a `quick` entry never replaces

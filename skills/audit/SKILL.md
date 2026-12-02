@@ -777,6 +777,8 @@ Then, in this order — each command run from any directory, `<repo>` the manife
 5. **The ledger:** `node "$CLAUDE_SKILL_DIR/record.mjs" <repo> --state "$STATE"` — writes `<repo>/audits/coverage.json`: a `read` entry for each file
    an auditor read at least half of, a `listed` entry for the other dispatched files where that counts as coverage, nothing for a file edited mid-run
    or a dimension without a ledger. Once per run, after the report — never per checkpoint.
+   If `audits` or `audits/coverage.json` in the checkout is a symlink it writes nothing and exits 1 (the link could aim the write outside the repo):
+   say so in the summary, leave the link alone, and carry on with step 6.
 6. **Register the repo with the board:** `node "$CLAUDE_SKILL_DIR/register.mjs" --repo <repo> --scope <scope>` — `<repo>` and `<scope>` are run.json's
    `repo` and `scope`. It writes `~/.audit-manager/registry.json` (or `$AM_HOME/registry.json`), outside the audited repo; it warns and exits 0 on any
    failure and never blocks the run.
