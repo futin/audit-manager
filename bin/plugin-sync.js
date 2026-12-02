@@ -47,21 +47,25 @@ const git = (args, cwd = REPO_ROOT) => execFileSync('git', args, { cwd, encoding
 
 // Hashes path + bytes, not just bytes, so a rename or a deletion changes the
 // digest too. Sorted, because readdir order is not a promise.
-export function hashTree(root) {
+//
+// `include`, when given, is a set of root-relative paths (forward slashes): only walked files in it are hashed. The repo side passes publishableFiles() so a
+// gitignored file — never published, so never in the installed copy — cannot make the two sides differ.
+export function hashTree(root, include) {
   if (!existsSync(root)) return '';
+  const toRel = (file) => relative(root, file).split('\\').join('/');
   const files = [];
   const walk = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const full = join(dir, entry.name);
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) walk(full);
-      else if (entry.isFile()) files.push(full);
+      else if (entry.isFile() && (!include || include.has(toRel(full)))) files.push(full);
     }
   };
   walk(root);
   const digest = createHash('sha256');
   for (const file of files.sort()) {
-    digest.update(relative(root, file).split('\\').join('/'));
+    digest.update(toRel(file));
     digest.update('\0');
     digest.update(readFileSync(file));
     digest.update('\0');
@@ -74,15 +78,31 @@ export function hashTree(root) {
  * miss a docs/ edit, and those are files the skill's references name at runtime —
  * a stale one fails inside somebody's audit rather than here.
  */
-export function hashPublished(root) {
+export function hashPublished(root, include) {
   const digest = createHash('sha256');
   for (const path of PUBLISHED_PATHS) {
+    // Scope the root-relative set to this path, since hashTree sees paths relative to join(root, path).
+    const scoped = include && new Set([...include].filter((f) => f.startsWith(`${path}/`)).map((f) => f.slice(path.length + 1)));
     digest.update(path);
     digest.update('\0');
-    digest.update(hashTree(join(root, path)));
+    digest.update(hashTree(join(root, path), scoped));
     digest.update('\0');
   }
   return digest.digest('hex');
+}
+
+/**
+ * The files git would publish under PUBLISHED_PATHS, as repo-relative paths: tracked plus untracked-but-not-ignored, so only ignored files drop out. That
+ * matches the dirty check, which leaves ignored files out too — an untracked skill file still changes the hash and is refused as uncommitted, and a tracked
+ * file deleted from disk is listed but absent, so the hash still changes. Not `git ls-tree HEAD`: the in-sync check must see uncommitted edits to tracked
+ * files, which only the working tree has.
+ */
+export function publishableFiles(repoRoot) {
+  const out = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...PUBLISHED_PATHS], {
+    cwd: repoRoot,
+    encoding: 'utf8'
+  });
+  return new Set(out.split('\0').filter(Boolean));
 }
 
 // The installed record is the only thing that knows where the copy landed
@@ -167,7 +187,9 @@ function main(argv) {
   }
 
   const head = git(['rev-parse', 'HEAD']);
-  const repoHash = hashPublished(REPO_ROOT);
+  // Repo side filtered to what git would publish; both installed-side hashes stay unfiltered — that copy is a sparse checkout of tracked files, and a full
+  // walk there still catches a stray file in it.
+  const repoHash = hashPublished(REPO_ROOT, publishableFiles(REPO_ROOT));
 
   if (hashPublished(install.installPath) === repoHash && install.gitCommitSha === head) {
     console.log(`in sync — installed v${install.version} is ${head.slice(0, 7)}, same payload as the working tree`);
