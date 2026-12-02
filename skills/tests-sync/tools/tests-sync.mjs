@@ -324,9 +324,102 @@ export function measure(repo, { stamp = false, setup = false, json = null, git: 
   return result;
 }
 
-/** CLI entry: `tests-sync.mjs measure [--stamp] [--setup] [--json <file>]`. Returns the exit code. */
+const CHECK_USAGE = "usage: tests-sync.mjs check [--base <ref>] [--measure]";
+const UNCOVERED_SHOWN = 5;
+
+// `path  state  lines% / branches%  first uncovered ranges`: one line per file, the gate's failure row and its `info:` row.
+function gateRow(f) {
+  const ranges = (f.uncovered ?? "").split(",").filter(Boolean).slice(0, UNCOVERED_SHOWN).join(",");
+  return [f.path, f.state, `${cell(f, "lines")} / ${cell(f, "branches")}`, ranges].join("  ").trimEnd();
+}
+
+// True when the stamp's recorded plan, inputs or any recorded source blob differs from the checked-out index (a recorded path now absent counts).
+function stampMismatch(root, blobs, plan) {
+  const read = readSnapshot(root);
+  if (!read.snap) return false;
+  const { snap } = read;
+  if (snap.plan !== blobs[PLAN_PATH] || diffInputs(inputsFrom(blobs, plan), snap.inputs).length > 0) return true;
+  return Object.entries(snap.files).some(([p, e]) => e.blob !== blobs[p]);
+}
+
+/**
+ * The PR gate: fails when a source changed since `base` (merge-base diff) is not `covered`, when tests, config or the plan changed under an old stamp,
+ * or when a changed snapshot does not describe the checked-out tree. `measure` runs the suites instead of reading the stamp (rules 1, 3, 4 off). Returns
+ * `{ exitCode, lines }`: 0 pass, 1 fail with the failure lines (or the pass line plus `info:` lines), 2 usage with the one message in `lines`.
+ */
+export function gate(repo, { base, measure: fresh = false, git: run = git } = {}) {
+  const loaded = loadPlan(repo, { git: run });
+  if (loaded.error) return { exitCode: 2, lines: [loaded.error] };
+  const { root, plan } = loaded;
+  if (base.startsWith("-") || run(root, ["rev-parse", "--verify", "--quiet", `${base}^{commit}`]) === null) {
+    return { exitCode: 2, lines: [`cannot resolve ${base}`] };
+  }
+  if (!run(root, ["merge-base", base, "HEAD"])) return { exitCode: 2, lines: [`no merge base with ${base}`] };
+  const diffOut = run(root, ["diff", "--no-renames", "--name-only", "-z", `${base}...HEAD`]);
+  const blobs = indexBlobs(root, run);
+  if (diffOut === null || blobs === null) return { exitCode: 2, lines: [`cannot diff against ${base}`] };
+  const diff = diffOut.split("\0").filter(Boolean);
+
+  let files;
+  let stamp = null;
+  const fail = [];
+  if (fresh) {
+    const m = measure(root, { git: run });
+    if (m.exitCode === 2) return { exitCode: 2, lines: [m.refused] };
+    files = m.files;
+    for (const s of m.suites) if (!s.ok) fail.push(`tests-sync: suite ${s.name} failed: ${s.reason}`);
+  } else {
+    const snap = snapshot(root, { git: run });
+    files = snap.files;
+    stamp = snap.stamp;
+    if (stamp?.unreadable) fail.push(`tests-sync: snapshot unreadable — ${stamp.unreadable}`);
+  }
+
+  const touched = new Set(diff);
+  const changed = new Set(diff.filter((p) => p in blobs));
+  for (const f of files) if (changed.has(f.path) && f.state !== "covered") fail.push(gateRow(f));
+  const stampForm = stamp !== null && !stamp.unreadable;
+  const config = new Set(plan.config ?? []);
+  if (stampForm && diff.some((p) => isTestSide(p) || config.has(p) || p === PLAN_PATH) && (stamp.planChanged || stamp.inputsChangedCount > 0)) {
+    fail.push("tests-sync: tests, config or plan changed without a re-stamp");
+  }
+  if (stampForm && touched.has(SNAPSHOT_PATH) && stampMismatch(root, blobs, plan)) {
+    fail.push("tests-sync: stamp does not match this tree — take the base and re-stamp");
+  }
+  if (fail.length > 0) return { exitCode: 1, lines: fail };
+
+  const n = files.filter((f) => changed.has(f.path)).length;
+  const info = files.filter((f) => !changed.has(f.path) && f.state !== "covered").map((f) => `info: ${gateRow(f)}`);
+  return { exitCode: 0, lines: [`tests-sync: ${n} changed source(s) covered`, ...info] };
+}
+
+function checkMain(rest) {
+  const parsed = parseCli(rest, { base: { type: "string" }, measure: { type: "boolean" } });
+  if (!parsed || parsed.positionals.length > 0 || (parsed.values.measure && parsed.values.base === undefined)) {
+    console.error(CHECK_USAGE);
+    return 2;
+  }
+  const { base, measure: fresh } = parsed.values;
+  if (base !== undefined) {
+    const r = gate(process.cwd(), { base, measure: Boolean(fresh) });
+    for (const line of r.lines) (r.exitCode === 2 ? console.error : console.log)(line);
+    return r.exitCode;
+  }
+  const loaded = loadPlan(process.cwd());
+  if (loaded.error) {
+    console.error(loaded.error);
+    return 2;
+  }
+  const { stamp, files } = snapshot(loaded.root);
+  const suites = (stamp?.suites ?? []).map((s) => ({ ...s, reason: "per the stamp" }));
+  console.log(formatReport(files, suites));
+  return 0;
+}
+
+/** CLI entry: `tests-sync.mjs measure [--stamp] [--setup] [--json <file>]` or `check [--base <ref>] [--measure]`. Returns the exit code. */
 export function main(argv) {
   const [command, ...rest] = argv;
+  if (command === "check") return checkMain(rest);
   if (command !== "measure") {
     console.error(MEASURE_USAGE);
     return 2;
