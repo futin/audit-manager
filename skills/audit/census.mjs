@@ -700,12 +700,22 @@ function buildTests(ctx) {
     if (idx !== -1) depth1Dirs.add(rel.slice(0, idx));
   }
 
+  // A depth-1 dir has tests when test code sits beneath it, or under a root test|tests|__tests__/<dir>/ mirror (test/client/x.test.tsx credits
+  // client). A file directly in the root test dir credits nothing, and fixtures never count (isTestCodeFile is false under a fixture dir). Only the
+  // first mirror level maps back: test/unit/client/ credits `unit`, not `client` — deeper layouts are out of scope.
+  const mirroredTestDirs = new Set();
+  for (const rel of ctx.files) {
+    if (!isTestCodeFile(rel)) continue;
+    const segments = rel.split("/");
+    if (segments.length >= 3 && TEST_DIR_SEGMENTS.has(segments[0])) mirroredTestDirs.add(segments[1]);
+  }
+
   const zeroTestDirs = [];
   for (const dir of depth1Dirs) {
     const prefix = `${dir}/`;
     const filesUnder = ctx.files.filter((rel) => rel.startsWith(prefix));
     const hasSource = filesUnder.some(isSourceFile);
-    const hasTest = filesUnder.some(isTestCodeFile);
+    const hasTest = filesUnder.some(isTestCodeFile) || mirroredTestDirs.has(dir);
     if (hasSource && !hasTest) zeroTestDirs.push(dir);
   }
   zeroTestDirs.sort();

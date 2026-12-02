@@ -448,6 +448,37 @@ test("tests.zeroTestDirs includes client and shared, excludes server", () => {
   assert.ok(!zeroTestDirs.includes("server"));
 });
 
+function writeFlatRepo(files) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-mirror-"));
+  for (const rel of files) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), "export const x = 1;\n");
+  }
+  return dir;
+}
+
+test("tests.zeroTestDirs credits a dir whose tests live in a root test|tests/<dir>/ mirror", () => {
+  const dir = writeFlatRepo(["client/src/app.ts", "server/main.ts", "shared/types.ts", "test/client/app.test.ts", "tests/server/main.spec.ts"]);
+  assert.deepEqual(runCensus(dir).tests.zeroTestDirs, ["shared"]);
+});
+
+test("tests.zeroTestDirs: a file directly in the root test dir credits nothing", () => {
+  const dir = writeFlatRepo(["bin/run.js", "test/run.test.js"]);
+  assert.deepEqual(runCensus(dir).tests.zeroTestDirs, ["bin"]);
+});
+
+test("tests.zeroTestDirs: a fixture under the root test mirror credits nothing", () => {
+  const dir = writeFlatRepo(["client/a.ts", "test/fixture/client/a.test.ts"]);
+  assert.deepEqual(runCensus(dir).tests.zeroTestDirs, ["client"]);
+});
+
+test("scope.tests leaves out source of a dir covered by a root test mirror", () => {
+  const dir = writeFlatRepo(["client/src/app.ts", "shared/types.ts", "test/client/shell.test.ts"]);
+  const { files } = runCensus(dir).scope.tests;
+  assert.ok(!files.includes("client/src/app.ts"), files.join(","));
+  assert.ok(files.includes("shared/types.ts"), files.join(","));
+});
+
 test("docs README entry has links === 2 and deadLinks == [docs/missing.md]", () => {
   const { dir } = makeTmpRepo();
   const census = runCensus(dir);
