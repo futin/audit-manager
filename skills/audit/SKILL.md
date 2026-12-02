@@ -470,7 +470,8 @@ It writes `$STATE/priors-routed.json`: one `{id, route, dim, shard?, firstSeen?}
 | `carried-not-run` | none of its dimensions runs this time (not requested, or skipped in step 2) | nobody — carried ungraded, as `not re-checked — dimension not run` |
 
 A known-findings splice holds the routed findings' 5-field lines — `<severity> | <dimensions joined by +> | <file>:<line> | <claim> | <evidence>`,
-with `-` as the evidence when a prior has none — or the literal word `none`. Keep each finding's original severity: step 4 needs it to restore a `still-open` confirmation's grade.
+with `-` as the evidence when a prior has none — or the literal word `none`. In the claim, write each `|` in the stored claim as `\|`, unless it sits
+inside a backtick pair (step 4's parse rule already skips that one); the evidence goes in raw, since it is last on the line. Keep each finding's original severity: step 4 needs it to restore a `still-open` confirmation's grade.
 
 ### 3c. Checkpoint every reply
 
@@ -510,13 +511,15 @@ Auditors reply in one format, or with the single line `No findings.`:
 
     <severity> | <dimension> | <file>:<line> | <claim> | <evidence>
 
-**Split on the first four `|` only; the fifth field is the entire remainder, unsplit.** Claim
+**Split on the first four separators only; the fifth field is the entire remainder, unsplit.** Claim
 and evidence are prose and may legitimately contain a pipe — a naive split-on-every-pipe turns
-one finding into six fields and corrupts it. So: severity = before the 1st `|`; dimension =
-between 1st and 2nd; `file:line` = between 2nd and 3rd; claim = between 3rd and 4th; evidence =
-everything after the 4th `|`, verbatim. Trim each field.
+one finding into six fields and corrupts it. A `|` is a separator only when it is (a) not written `\|` and (b) not inside a matched pair of backticks
+(a code span on that line). So: severity = before the 1st separator; dimension = between 1st and 2nd; `file:line` = between 2nd and 3rd; claim = between
+3rd and 4th; evidence = everything after the 4th separator, verbatim. Then turn every `\|` in the claim and the evidence back into `|`, and trim each field.
+The contract (`references/dimensions.md`) asks auditors to write a claim's pipe as `\|`; rule (b) recovers one quoted in code without the escape, but a bare
+pipe outside backticks in the claim still mis-splits.
 
-A line with fewer than four `|`, a third field with no `:`, or a severity outside
+A line with fewer than four separators, a third field with no `:`, or a severity outside
 `Critical` / `Important` / `Minor` / `still-open` is malformed: reproduce it verbatim under
 *Refuted*, marked `unparsed`. Never guess its fields, never drop it silently.
 

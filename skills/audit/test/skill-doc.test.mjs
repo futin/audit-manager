@@ -55,9 +55,17 @@ test("the report strings the renderer emits are documented", () => {
   assert.ok(doc.includes("changed, not read"));
 });
 
-test("references/dimensions.md is byte-identical to the Task 1 import", () => {
+test("references/dimensions.md matches its pinned hash — it changes only with a spec", () => {
   const sha = crypto.createHash("sha256").update(fs.readFileSync(path.join(SKILL_DIR, "references", "dimensions.md"))).digest("hex");
-  assert.equal(sha, "f1137301519c7d68c2bd0898ac06eaa569c605c7bc9e14f9a2f60de2fbe79455");
+  assert.equal(sha, "5a2a8c5a59f2e8db097a35fba3a8fc7300d6e6c90787690c4381245ce949c40d");
+});
+
+test("§4's parse rule skips an escaped pipe and a pipe in a code span; §3b's splice escapes the claim's pipes", () => {
+  const parse = flat("4.");
+  assert.ok(parse.includes("not written `\\|`"), "§4 does not name the \\| escape");
+  assert.ok(parse.includes("not inside a matched pair of backticks"), "§4 does not name the backtick code-span exception");
+  assert.ok(parse.includes("turn every `\\|` in the claim and the evidence back into `|`"), "§4 does not unescape \\|");
+  assert.ok(flat("3.").includes("write each `|` in the stored claim as `\\|`"), "§3b's splice does not escape the claim's pipes");
 });
 
 test("§2 skips an unnamed deep dimension whose census scope is empty, so nothing grades it from zero findings", () => {
