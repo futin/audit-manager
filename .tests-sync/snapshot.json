@@ -1,7 +1,7 @@
 {
   "schema": 1,
-  "measured": "b11d035a4435ad2480823faedb82563785ca2482",
-  "plan": "5d4a6517708ffb9c8ebc1142b18d6aa013827f53",
+  "measured": "8e6bbf66caa2a376b3a34bd8e41914d5d48de4ec",
+  "plan": "b4b81ccbba40e85cbbc6f1a4b019b8f7ff998bce",
   "inputs": {
     "jest.config.ts": "d319fc6874a81b5caf0540e689ef59f3caa861ed",
     "package.json": "09fd2eefc471da19bf133e33d14ce465400ffbb2",
@@ -64,7 +64,7 @@
     "skills/tests-sync/test/gate.test.mjs": "1c2dcfb241e8713f4b65623aa679093f177cc1ae",
     "skills/tests-sync/test/helpers.mjs": "d68955487b4fb209d79068768bd823fd3f9bc0e5",
     "skills/tests-sync/test/lcov.test.mjs": "bc7c4cb4707afac730893a2956fdc444f835d34d",
-    "skills/tests-sync/test/measure.test.mjs": "dc4fc1240c7767d1499f7a80fcf908754caee612",
+    "skills/tests-sync/test/measure.test.mjs": "768710beade60012f34afac6b6372ed9286a7c16",
     "skills/tests-sync/test/plan.test.mjs": "7b230c55bd19768f15c33026d37052c72e580323",
     "skills/tests-sync/test/snapshot.test.mjs": "b4c52913a2fa0de53f81437cce9a66814d816c00",
     "test/bands.ts": "1cdc73ee93cb84971147beab753e607b4db2e658",
@@ -106,7 +106,8 @@
     "test/style-stub.cjs": "f053ebf7976e3726d11f3c03fade2170903889a5",
     "test/vite-fs.test.ts": "1aa20344e085e06b0361458777b8d686b255b2e7",
     "test/vite-proxy.test.ts": "f2e1e14da75c2f88d46bf19e2c53d5051079b9f6",
-    "tsconfig.json": "6338f033cf440bc291c63d13fc2c7812bfc37bdd"
+    "tsconfig.json": "6338f033cf440bc291c63d13fc2c7812bfc37bdd",
+    "vite.config.ts": "f2075d1e834e6380813d7380949e7d7d57bf2c70"
   },
   "files": {
     "client/src/App.tsx": {
@@ -955,17 +956,17 @@
       "uncovered": "28-29,38,53,59,80-81,88,100,110,112-113,139,144,205,216"
     },
     "skills/audit/census.mjs": {
-      "blob": "d121b3758d6846a423f0ce584e702fa9144aafa0",
+      "blob": "4c6c0b2d4645966fd8859fe65972f75a1177f630",
       "loaded": true,
       "lines": [
-        1648,
-        1693
+        1647,
+        1692
       ],
       "branches": [
         473,
         528
       ],
-      "uncovered": "39-41,261,331,334,337,368-371,376,385,506-508,526,548,603,607-609,611,656,660,739-740,766,778,784-786,859-861,872,880,899,994,999-1002,1010-1011,1085-1087,1102-1104,1107-1109,1111-1113,1237,1325,1356-1359,1399-1401,1409-1411,1427-1430,1433-1434,1455-1456,1593-1595,1640-1644,1657-1659,1668-1670,1677-1680,1686"
+      "uncovered": "39-41,260,330,333,336,367-370,375,384,505-507,525,547,602,606-608,610,655,659,738-739,765,777,783-785,858-860,871,879,898,993,998-1001,1009-1010,1084-1086,1101-1103,1106-1108,1110-1112,1236,1324,1355-1358,1398-1400,1408-1410,1426-1429,1432-1433,1454-1455,1592-1594,1639-1643,1656-1658,1667-1669,1676-1679,1685"
     },
     "skills/audit/checkpoint.mjs": {
       "blob": "e972a6566524acb3d2289544a42b4ba395cea640",
@@ -1114,14 +1115,14 @@
       "blob": "4551656d43dde852c79a32a30cbb02fb3142bc50",
       "loaded": true,
       "lines": [
-        139,
+        137,
         140
       ],
       "branches": [
         53,
-        65
+        66
       ],
-      "uncovered": "20,26-27,34,44,69,92,114,119"
+      "uncovered": "20,26-27,34,44,69,92,114,119,127-129"
     },
     "skills/audit/reads.mjs": {
       "blob": "0120761d1192173d57ebb5157d07dc1a5b781d72",
@@ -1158,9 +1159,9 @@
       ],
       "branches": [
         92,
-        101
+        100
       ],
-      "uncovered": "18,54,56,72,116,127,138,159,166"
+      "uncovered": "18,54,56,116,127,138,159,166"
     },
     "skills/audit/register.mjs": {
       "blob": "22f93949ddeb6ab8b2fea8b5e3d57a150d944fe6",
@@ -1236,9 +1237,9 @@
       ],
       "branches": [
         179,
-        199
+        200
       ],
-      "uncovered": "50,62,68,70,79,81,102,120-122,173,186,199,204,236-238,256-257,322,328,373"
+      "uncovered": "50,62,68,70,79,81,102,120-122,173,186,199,204,216,236-238,256-257,322,328,373"
     },
     "skills/audit/seed-ledger.mjs": {
       "blob": "e623d9931007cc5d8d3928b13a00d9e53c7fb60a",
@@ -1293,30 +1294,30 @@
       "uncovered": ""
     },
     "skills/tests-sync/tools/plan.mjs": {
-      "blob": "e67315bdca24fcf42105bbe8386998e13bcce6c9",
+      "blob": "e6719493b6286f488a20a018d4e0700020e859e1",
       "loaded": true,
       "lines": [
-        123,
-        123
+        125,
+        125
       ],
       "branches": [
         77,
         81
       ],
-      "uncovered": "44,59,65,119"
+      "uncovered": "44,61,67,121"
     },
     "skills/tests-sync/tools/tests-sync.mjs": {
-      "blob": "773a49ee1156fad539690b1ba099a994fda8d03f",
+      "blob": "7d50847eff2b6486754a6d7c46381f8b1f2607fc",
       "loaded": true,
       "lines": [
-        437,
-        439
+        448,
+        450
       ],
       "branches": [
-        204,
-        229
+        208,
+        233
       ],
-      "uncovered": "38,49,86,89,91-94,126,188,202,250,257,291,304,323,339,341,357,360,368,370,382,405,414"
+      "uncovered": "38,49,86,89,91-94,126,185,191,206,264,302,315,334,350,352,368,371,379,381,393,416,425"
     }
   },
   "suites": [
