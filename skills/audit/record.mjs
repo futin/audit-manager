@@ -24,10 +24,13 @@ function dispatchedFiles(d, reported) {
   return out;
 }
 
-/** The dimension's in-scope files as this run knows them: its four buckets, or (quick tier, no buckets) every captured file. */
+/**
+ * The dimension's in-scope files as this run knows them: its four buckets, or on the quick tier (no buckets) its `inScope` list. A quick-tier scope.json
+ * written before `inScope` existed falls back to every captured file.
+ */
 export function dimUniverse(scope, dim) {
   const d = scope.dims[dim];
-  if (d.reason === "quick tier") return new Set(Object.keys(scope.versions));
+  if (d.reason === "quick tier") return new Set(d.inScope ?? Object.keys(scope.versions));
   return new Set([...d.changed, ...d.dependents, ...d.sample, ...d.skipped]);
 }
 

@@ -43,7 +43,7 @@ written once per run, after the report; registration comes last.
 
 ### Census
 
-`census.mjs` walks the repo once — `git ls-files` in a work tree, a recursive walk otherwise, both through the same skip predicate (`.git`, `node_modules`,
+`census.mjs` walks the repo once — `git ls-files` in a work tree (less any file deleted but not yet staged), a recursive walk otherwise, both through the same skip predicate (`.git`, `node_modules`,
 build output, lockfiles, binary extensions) — and hands the shared file list to eight independent sections. Each section runs in its own `try/catch`: a
 section that throws is left out and its message lands under `errors.<section>`, while the rest still print. On top of the sections it emits `loc` (the
 source and docs line totals that are the grading denominators) and `scope` (per dimension, the file list its deep template would have an auditor read,
@@ -64,7 +64,7 @@ dispatched). "Changed since" is a `git diff` against the entry's run commit plus
 run stored; a dirty or unknown baseline sends any file with edges to *changed*. Buckets 1–3 are packed into at most six path-sorted shards of about
 500 KB; a grep dimension sizes its shards by its hits only and carries its other files in shard 1.
 
-A dimension runs full instead of delta when the user typed `full`, when the ledger is missing or unusable, on the quick tier (no buckets, no shards), or
+A dimension runs full instead of delta when the user typed `full`, when the ledger is missing or unusable, on the quick tier (no buckets, no shards; `inScope` lists the dimension's census scope instead, the universe its coverage numbers count over), or
 when the census section its scope comes from failed (`census unavailable for <dim>`: no shards, directory dispatch, no ledger entries). The validity rule
 and the ledger's shape are in [coverage-json.md](coverage-json.md).
 

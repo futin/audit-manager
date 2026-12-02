@@ -1298,3 +1298,20 @@ for (const bad of ["abc", "0", "-5"]) {
     assert.deepEqual(staleOf(result, "docs/a.md"), []);
   });
 }
+
+test("an unstaged deletion leaves the file list; a staged, uncommitted addition stays in it", () => {
+  const { dir } = makeTmpRepo({ git: true });
+  fs.writeFileSync(path.join(dir, "a.ts"), "export const a = 1;\n");
+  fs.writeFileSync(path.join(dir, "b.ts"), "export const b = 2;\n");
+  commitAllIn(dir, "a and b");
+  fs.rmSync(path.join(dir, "b.ts"));
+  fs.writeFileSync(path.join(dir, "c.ts"), "export const c = 3;\n");
+  execFileSync("git", ["-C", dir, "add", "c.ts"], { stdio: "ignore" });
+
+  const census = runCensus(dir);
+  const lists = Object.entries(census.scope).map(([dim, s]) => [dim, s.files]);
+  const all = new Set(lists.flatMap(([, files]) => files));
+  assert.ok(all.has("a.ts") && all.has("c.ts"), `a.ts or c.ts missing: ${JSON.stringify([...all])}`);
+  for (const [dim, files] of lists) assert.ok(!files.includes("b.ts"), `${dim} lists the deleted b.ts`);
+  assert.ok(!JSON.stringify(census.inventory).includes('"b.ts"'), "inventory names the deleted b.ts");
+});

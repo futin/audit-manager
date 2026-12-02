@@ -250,7 +250,8 @@ export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full,
       continue;
     }
     if (tier === "quick") {
-      out[dim] = emptyDim("full", "quick tier", true, hits);
+      // No buckets on the quick tier, so record the dimension's own census scope: record.mjs counts its coverage over this, not every captured file.
+      out[dim] = { ...emptyDim("full", "quick tier", true, hits), inScope: sortedArray(census.scope[dim].files) };
       continue;
     }
     const files = census.scope[dim].files;
