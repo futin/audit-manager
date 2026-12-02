@@ -136,7 +136,7 @@ Heuristics to implement (from spec):
 Heuristics:
 - Test files: `*.test.*`, `*.spec.*`, or code files under `__tests__|test|tests` dirs — never anything under a fixture dir (`fixture(s)`, `fixture(s)-*`, `__fixtures__`, `testdata`, `__snapshots__`). Source files: code extensions, not config (`*.config.*`), and nothing under a test dir (fixture sources included).
 - Runners: presence of `vitest|jest|playwright|mocha` config file or dep → name; `pytest.ini|conftest.py` → `pytest`; `go.mod` + `*_test.go` → `go`.
-- zeroTestDirs: depth-1 dirs containing ≥ 1 source file and 0 test files anywhere beneath.
+- zeroTestDirs: depth-1 dirs containing ≥ 1 source file and 0 test files, counting both files beneath the dir and files under a root `test|tests|__tests__/<dir>/` mirror.
 - docs: `README*` anywhere + everything under a `docs/` dir, markdown only. Per doc: extract relative link targets from `[..](..)` (strip `#anchor`, skip `http`), `deadLinks` = targets that don't exist; `staleAgainst` = existing linked paths whose mtime > doc mtime.
 
 - [ ] **Step 1: Write failing tests** — cases:
