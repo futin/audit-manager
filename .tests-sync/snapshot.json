@@ -1,0 +1,1332 @@
+{
+  "schema": 1,
+  "measured": "b11d035a4435ad2480823faedb82563785ca2482",
+  "plan": "5d4a6517708ffb9c8ebc1142b18d6aa013827f53",
+  "inputs": {
+    "jest.config.ts": "d319fc6874a81b5caf0540e689ef59f3caa861ed",
+    "package.json": "09fd2eefc471da19bf133e33d14ce465400ffbb2",
+    "pnpm-lock.yaml": "c9f77ef5c8f5c7ee64c7acdb140de4bbda8bc531",
+    "skills/audit/test/census-findings.test.mjs": "62d8eb6e6a821bbda8077e26ed6c51e358de393f",
+    "skills/audit/test/census.test.mjs": "1f6cc05b886285c44082700ab7d81f6ccf97c310",
+    "skills/audit/test/checkpoint.test.mjs": "726dc4bd0a20e5e0983f94391430b4431cc6d8a6",
+    "skills/audit/test/cli.test.mjs": "aa4c199d8d270c9bdcaf122ce1b1facefc13cece",
+    "skills/audit/test/contract-docs.test.mjs": "1e705bd4b66245c43dbe3474d3dfd2979eb89db1",
+    "skills/audit/test/fixture-legacy/bold-lines.md": "df040b1d71252135049dbf5647ee68c5d550841b",
+    "skills/audit/test/fixture-legacy/bullets-heading.md": "27544de9d6bd00bb45f8d8b581563984b91cb6f8",
+    "skills/audit/test/fixture-legacy/bullets-still-open.md": "77838130b84c49b823c0327d2602325d06645406",
+    "skills/audit/test/fixture-legacy/dot-paragraph.md": "e149eedb70054e8a559049594efccf6c7cc69c2f",
+    "skills/audit/test/fixture-legacy/scoped-prior.md": "7ca6ac24e2367b154132c6e306b16a7a82a7561c",
+    "skills/audit/test/fixture-report/report.md": "4975ddfa5e8cc0a0e5d33c042ca1b162e90d6c5c",
+    "skills/audit/test/fixture-report/run.json": "2e5a503df536ecdc9f8ec6bf4ebb4c23b8e9fd66",
+    "skills/audit/test/fixture-tools/README.md": "52bcb43c673b68945f67b5dd80852e50e3321bcd",
+    "skills/audit/test/fixture-tools/fake-git.mjs": "665234fa8d33157ad112e6201c96f39e75c059ee",
+    "skills/audit/test/fixture-tools/fake-tool.mjs": "dee0c4abe8e83fe9d3e01d5759eabcf11cfa6319",
+    "skills/audit/test/fixture-tools/jscpd-sample.json": "af318725c1df055a082d3f8ffc4db8332cd391de",
+    "skills/audit/test/fixture-tools/knip-fixture.json": "65b2e25e1186d6687f584bce9b876f40ac442891",
+    "skills/audit/test/fixture-tools/knip-sample.json": "a009faf9e54f9cdb8e7c2d3ba476eac5ad39660e",
+    "skills/audit/test/fixture-tools/knip-types-off.json": "8bdf0ac7e5ac53b3df9f87a5757cfd453ca31606",
+    "skills/audit/test/fixture/.env": "a327e3be5297d8997e50263a187c984f35346985",
+    "skills/audit/test/fixture/README.md": "1288a9abbaa63cdae91fa961b698ed2f290cc59d",
+    "skills/audit/test/fixture/client/package.json": "440d289a5f2edf8aec312e0d86474afbe73a9f52",
+    "skills/audit/test/fixture/client/src/App.tsx": "aca2c74191e5515f9372406326939cdf750eae14",
+    "skills/audit/test/fixture/package.json": "7bae24ab2e343727b4ccc378e1ded268a2e48a4c",
+    "skills/audit/test/fixture/pnpm-workspace.yaml": "b2eff6c81c4dd70842439d40df0622fc960186aa",
+    "skills/audit/test/fixture/server/db/schema.sql": "fee0024f63555d8479de8d888cdbb97c98c73789",
+    "skills/audit/test/fixture/server/index.test.ts": "b0e6b87ecdb414de3b4806fb7869e52586bdebe6",
+    "skills/audit/test/fixture/server/index.ts": "932c8f7b0c446f3fe0311685696e75012946a3db",
+    "skills/audit/test/fixture/server/package.json": "9781f1e159d78481322bd6773ad5fbc20ff0fd6e",
+    "skills/audit/test/fixture/shared/types.ts": "a21975db1fc335794d88bba7a49ff15f4f71ce52",
+    "skills/audit/test/fixture/vitest.config.ts": "ff8b4c56321a3362fc00224b01800f62466f9a1f",
+    "skills/audit/test/git-hardening.test.mjs": "fdc241c4930c5044a123b23930b1c64705231511",
+    "skills/audit/test/grade.test.mjs": "fc5b626dde5055ff256adddcfe51180a875d63cb",
+    "skills/audit/test/helpers.mjs": "29548c84e977952432e32c53689a3e9e4a7e4066",
+    "skills/audit/test/import-legacy.test.mjs": "977eccfeb1850194d3b95efe93bdeefaa4dea350",
+    "skills/audit/test/ledger.test.mjs": "ce9a6572eb199a5ea80eaf39fd9a82680b48c8cc",
+    "skills/audit/test/legacy-chain.test.mjs": "804feb55ad1df0fc9abbb77f609f021fc8c3137e",
+    "skills/audit/test/legacy-parse.test.mjs": "33aa16e786cc445ddaed41cc38a20b9b40637d2f",
+    "skills/audit/test/md-links.test.mjs": "5991fdc9d36e6e28950b58459a4c3a6c6c951573",
+    "skills/audit/test/merge-ledger.test.mjs": "cf605bb278d1e224673272c89c306920d4abdc39",
+    "skills/audit/test/module-graph.test.mjs": "463b8e55f61dd8b5cccc28c17136dd6f15f822e3",
+    "skills/audit/test/reads.test.mjs": "f88135caa8262e0f0f35f7d46e57893909fca6e3",
+    "skills/audit/test/reconcile.test.mjs": "a52e119d964c18d735ed75481bd07c3c37afcf0a",
+    "skills/audit/test/record.test.mjs": "756741ee07d9ecf094e8e075773fe5c3de1c2dee",
+    "skills/audit/test/register.test.mjs": "92923fe5d069b82042c5003af46930ea4bc0e510",
+    "skills/audit/test/render-report.test.mjs": "864dd27e8a69e023ae006beb491708f8ffe231cf",
+    "skills/audit/test/report-name.test.mjs": "e4a97e17eb19b2f869c12d2d39ca9fb55c3cfca3",
+    "skills/audit/test/run-schema.test.mjs": "1d04b58a6f35a921cb50a1c4f497107c80fc9d15",
+    "skills/audit/test/runjson.test.mjs": "652efa9cd17556a147bf8d4f3c26101c29deae30",
+    "skills/audit/test/scope.test.mjs": "fe7a59e395e6115d847db079e723924b8358bd18",
+    "skills/audit/test/seed-ledger.test.mjs": "57894ee64f389e2ee29c463b88e7be6f131677d3",
+    "skills/audit/test/skill-doc.test.mjs": "6ae4c27cbb9249f239ee164edde08b2e5d2130e3",
+    "skills/audit/test/test-paths.test.mjs": "d4bb585a3a376990a03e1de84876ac245c80edcf",
+    "skills/docs-sync/tools/provenance.test.mjs": "2fbd592bb5838dffd2286c7f8327b89a2a110e00",
+    "skills/tests-sync/test/fake-suite.mjs": "c5dd5f20074256b8f68a2bf825fdd7829de0070f",
+    "skills/tests-sync/test/gate.test.mjs": "1c2dcfb241e8713f4b65623aa679093f177cc1ae",
+    "skills/tests-sync/test/helpers.mjs": "d68955487b4fb209d79068768bd823fd3f9bc0e5",
+    "skills/tests-sync/test/lcov.test.mjs": "bc7c4cb4707afac730893a2956fdc444f835d34d",
+    "skills/tests-sync/test/measure.test.mjs": "dc4fc1240c7767d1499f7a80fcf908754caee612",
+    "skills/tests-sync/test/plan.test.mjs": "7b230c55bd19768f15c33026d37052c72e580323",
+    "skills/tests-sync/test/snapshot.test.mjs": "b4c52913a2fa0de53f81437cce9a66814d816c00",
+    "test/bands.ts": "1cdc73ee93cb84971147beab753e607b4db2e658",
+    "test/bin/plugin-sync.test.ts": "3ec55446552674287ce4cb62afe4d09174f47599",
+    "test/bin/tailnet-script.test.ts": "4adf90b758753d225f68e27c33ffb2a633faa35e",
+    "test/client/api.test.ts": "b57155f9ebdaac4cbda6f422f6e73f3be0f1c497",
+    "test/client/app-shell.test.tsx": "d195922a4f2c0eb7911bd3d34a7f92a4e252bba8",
+    "test/client/date-picker-imports.test.ts": "fdca3a4e6e7a8b46ff9ac6d9789c5b31335a0d86",
+    "test/client/date-picker.test.tsx": "dec47fe268f3e5f205430eb3d89435065debd20a",
+    "test/client/dates.test.ts": "9d9b5f5a0f346d14e8a9538767232ad3a83e2076",
+    "test/client/display-settings.test.ts": "1923bad0922c10d0f00f32836ad1c7e6ff6eac1e",
+    "test/client/findings.test.ts": "03d2588e0cc9c478c24acc8679bf7bed77d260a1",
+    "test/client/grades.test.ts": "0b4bd688f8a235e9e7af953cadf02eabdd874bc4",
+    "test/client/inline-md.test.tsx": "ae2108899e5d676f9c66a860c63eb29ed27eca97",
+    "test/client/overview.test.tsx": "f3916fd9edca40b09a917da28cf785d58ce565f6",
+    "test/client/range.test.ts": "d1e8a4626ca2df2668d17fbc7b39819855fbe212",
+    "test/client/route.test.ts": "6e02a2fd9ead81a6f536354d2aee9a55ba06e4f9",
+    "test/client/run-view.test.tsx": "b4c1ac8c1c7d767e192d99bc19dca593c712eb8f",
+    "test/client/settings-view.test.tsx": "f8cd4004ba1972a74cd4618dabd79c0d25638d29",
+    "test/client/sort-rows.test.ts": "0006e3db1f3a7367df2b5fda7b5d2b6b256bdf81",
+    "test/client/trends-view.test.tsx": "bc242fc985bdd3a4ae5b34743ddb59d39eba6d98",
+    "test/client/ui-kit-theme.test.ts": "480e6248bb3f3adee3d558ea6cde2444da05a865",
+    "test/compose.test.ts": "36553a7187e23ac71883f4001dd582c72c1699ad",
+    "test/fixtures.ts": "bc660ce962a6bfc47f5f5569c6ebd0fb9bd92790",
+    "test/listen-loopback.ts": "73748563c1acc467a41fae4b490d3a9d9e79d0f0",
+    "test/server/derive.test.ts": "7c5f5e2e75265659374e129feb739116c3df4d05",
+    "test/server/host-guard.e2e.test.ts": "25d5904bf4c60acbe93d4bd791bcbecf93eeb235",
+    "test/server/host-guard.test.ts": "1ef5d2a05ff861a3bea666ab40073fed4747268c",
+    "test/server/meta.e2e.test.ts": "f0a02b11c78b94f65b4ebeb96422fc44a463b608",
+    "test/server/reader.test.ts": "ad3e58e109ce8e88f1059687aaccd05a2f0f0adc",
+    "test/server/registry.e2e.test.ts": "ba12e67353e2748b85c48d3075fe26de5e3776a2",
+    "test/server/regrade.test.ts": "68b528ac561fd2c0457d03baeddabaa55e2586f8",
+    "test/server/releases.e2e.test.ts": "14dd579ef953403aa884d3dc91c9ad19e959be83",
+    "test/server/rows.e2e.test.ts": "42168f777619cb79295ba9e15c1cff1a3379111d",
+    "test/server/settings.e2e.test.ts": "b8e0946d40aecbdcd19d2e7c3ab6e9d29669cc68",
+    "test/server/skill-bridge.test.ts": "28462fbcdc8ae74d55095da808773faf060b00c6",
+    "test/server/static.e2e.test.ts": "a9ebf434be4b9ac506cedcddbd9b34de40f777d1",
+    "test/server/trends.test.ts": "c5bfa07c84370b84f26cb418ebb9a922a997c69d",
+    "test/style-stub.cjs": "f053ebf7976e3726d11f3c03fade2170903889a5",
+    "test/vite-fs.test.ts": "1aa20344e085e06b0361458777b8d686b255b2e7",
+    "test/vite-proxy.test.ts": "f2e1e14da75c2f88d46bf19e2c53d5051079b9f6",
+    "tsconfig.json": "6338f033cf440bc291c63d13fc2c7812bfc37bdd"
+  },
+  "files": {
+    "client/src/App.tsx": {
+      "blob": "06932a72eef4edd66ae38466c2e9eac7bc6f59a4",
+      "loaded": true,
+      "lines": [
+        63,
+        63
+      ],
+      "branches": [
+        47,
+        52
+      ],
+      "uncovered": "49,56,103,112,121"
+    },
+    "client/src/components/ApiDown.tsx": {
+      "blob": "37d5a76a97d1915ef6a6aee820ea9002a7e52353",
+      "loaded": true,
+      "lines": [
+        2,
+        2
+      ],
+      "branches": [
+        0,
+        0
+      ],
+      "uncovered": ""
+    },
+    "client/src/components/Banner.tsx": {
+      "blob": "fc13a58693a78ab4c3ea3b3b823bfd3e9ca06f75",
+      "loaded": true,
+      "lines": [
+        2,
+        2
+      ],
+      "branches": [
+        0,
+        0
+      ],
+      "uncovered": ""
+    },
+    "client/src/components/DatePicker/DatePicker.tsx": {
+      "blob": "f24c2bc228cf9dd5c869bfa65c8e27341f8becec",
+      "loaded": true,
+      "lines": [
+        101,
+        101
+      ],
+      "branches": [
+        106,
+        109
+      ],
+      "uncovered": "43,65,129"
+    },
+    "client/src/components/DatePicker/calendar.ts": {
+      "blob": "75177c2d9739e23f5c67def28e529b4d59812a05",
+      "loaded": true,
+      "lines": [
+        42,
+        44
+      ],
+      "branches": [
+        3,
+        3
+      ],
+      "uncovered": "79-80"
+    },
+    "client/src/components/DatePicker/index.ts": {
+      "blob": "68d3145b9f0882803e811aad4591af858a3e88df",
+      "loaded": true,
+      "lines": [
+        2,
+        2
+      ],
+      "branches": [
+        0,
+        0
+      ],
+      "uncovered": ""
+    },
+    "client/src/components/ErrorBoundary.tsx": {
+      "blob": "593f52bd4fa5e2ec1dc4729d91ef1efd63f5d3f4",
+      "loaded": true,
+      "lines": [
+        8,
+        8
+      ],
+      "branches": [
+        4,
+        5
+      ],
+      "uncovered": "14"
+    },
+    "client/src/components/ReleasesDrawer.tsx": {
+      "blob": "3f2f1ed8e698c54efabdd71baad8285458519a23",
+      "loaded": true,
+      "lines": [
+        4,
+        4
+      ],
+      "branches": [
+        0,
+        0
+      ],
+      "uncovered": ""
+    },
+    "client/src/components/SideRail.tsx": {
+      "blob": "82e925a7daed829923f49169eeb51120908d6cb3",
+      "loaded": true,
+      "lines": [
+        8,
+        8
+      ],
+      "branches": [
+        22,
+        24
+      ],
+      "uncovered": "8,19"
+    },
+    "client/src/hooks/useBoardSettings.tsx": {
+      "blob": "76051de8de2d18bd335328891933ff57ce8d4e29",
+      "loaded": true,
+      "lines": [
+        13,
+        13
+      ],
+      "branches": [
+        1,
+        2
+      ],
+      "uncovered": "20"
+    },
+    "client/src/hooks/useDisplaySettings.tsx": {
+      "blob": "1bcba14a9b8dc6ddf0ef16a27afea85bcc5eba8a",
+      "loaded": true,
+      "lines": [
+        20,
+        20
+      ],
+      "branches": [
+        1,
+        2
+      ],
+      "uncovered": "33"
+    },
+    "client/src/lib/api.ts": {
+      "blob": "6330fc58b9d56a6962e8636315c7c3e0f6aab49b",
+      "loaded": true,
+      "lines": [
+        49,
+        50
+      ],
+      "branches": [
+        34,
+        35
+      ],
+      "uncovered": "14,77"
+    },
+    "client/src/lib/dates.ts": {
+      "blob": "2b228c5a2a3b0740ee5484c917a1b2a1aa23e443",
+      "loaded": true,
+      "lines": [
+        16,
+        16
+      ],
+      "branches": [
+        3,
+        3
+      ],
+      "uncovered": ""
+    },
+    "client/src/lib/displaySettings.ts": {
+      "blob": "289ac20e9a358c7cd6f66416d056b41d80320d74",
+      "loaded": true,
+      "lines": [
+        19,
+        19
+      ],
+      "branches": [
+        14,
+        14
+      ],
+      "uncovered": ""
+    },
+    "client/src/lib/findings.ts": {
+      "blob": "dacbebef6053f35c176b066962059d25eedf67c7",
+      "loaded": true,
+      "lines": [
+        20,
+        20
+      ],
+      "branches": [
+        14,
+        15
+      ],
+      "uncovered": "23"
+    },
+    "client/src/lib/grades.ts": {
+      "blob": "1e905da1bcc4d7254fd063ecce1f54162e1192b0",
+      "loaded": true,
+      "lines": [
+        21,
+        21
+      ],
+      "branches": [
+        16,
+        16
+      ],
+      "uncovered": ""
+    },
+    "client/src/lib/inlineMd.tsx": {
+      "blob": "572ecd464fec7036ef519e8f7dd4ec646b12c4c9",
+      "loaded": true,
+      "lines": [
+        7,
+        7
+      ],
+      "branches": [
+        8,
+        8
+      ],
+      "uncovered": ""
+    },
+    "client/src/lib/range.ts": {
+      "blob": "96a2efdfe29ed417630cdf91fc81195de1464a75",
+      "loaded": true,
+      "lines": [
+        12,
+        12
+      ],
+      "branches": [
+        5,
+        5
+      ],
+      "uncovered": ""
+    },
+    "client/src/lib/route.ts": {
+      "blob": "e5d5b8b31273b44c0f00ea4ce302354ffa6b79dc",
+      "loaded": true,
+      "lines": [
+        52,
+        53
+      ],
+      "branches": [
+        43,
+        43
+      ],
+      "uncovered": "57"
+    },
+    "client/src/lib/rows.ts": {
+      "blob": "143f18155c66edfdb233826fb72cc5105e15eebe",
+      "loaded": true,
+      "lines": [
+        24,
+        24
+      ],
+      "branches": [
+        36,
+        45
+      ],
+      "uncovered": "15,18,34,44"
+    },
+    "client/src/views/Overview/GradeGrid.tsx": {
+      "blob": "e7afbc4e48827f3f4d0ade3f480fd66adad5d3ee",
+      "loaded": true,
+      "lines": [
+        25,
+        26
+      ],
+      "branches": [
+        17,
+        19
+      ],
+      "uncovered": "40"
+    },
+    "client/src/views/Overview/Kpis.tsx": {
+      "blob": "292c537b37ca6a15a1355732b94ea5b979a156c9",
+      "loaded": true,
+      "lines": [
+        15,
+        15
+      ],
+      "branches": [
+        12,
+        12
+      ],
+      "uncovered": ""
+    },
+    "client/src/views/Overview/OverviewView.tsx": {
+      "blob": "04a7cecf6ae952a42def6dd739d5f8b9b414be6c",
+      "loaded": true,
+      "lines": [
+        15,
+        15
+      ],
+      "branches": [
+        13,
+        13
+      ],
+      "uncovered": ""
+    },
+    "client/src/views/Run/Facts.tsx": {
+      "blob": "36d97ee826fbfcc3669baff68ad954b549fd9e59",
+      "loaded": true,
+      "lines": [
+        20,
+        20
+      ],
+      "branches": [
+        34,
+        34
+      ],
+      "uncovered": ""
+    },
+    "client/src/views/Run/FindingDetail.tsx": {
+      "blob": "f43db3e65cd4c07d7d7866df9d01b87a28a3dd03",
+      "loaded": true,
+      "lines": [
+        12,
+        12
+      ],
+      "branches": [
+        27,
+        30
+      ],
+      "uncovered": "5-6,47"
+    },
+    "client/src/views/Run/Findings.tsx": {
+      "blob": "9e66b0dcc362cb2c58d8441f8ae222c6ed89bb98",
+      "loaded": true,
+      "lines": [
+        44,
+        44
+      ],
+      "branches": [
+        31,
+        31
+      ],
+      "uncovered": ""
+    },
+    "client/src/views/Run/RepoHeader.tsx": {
+      "blob": "3cd3806395e89b15d9ee14c5e8bbc9426cb46534",
+      "loaded": true,
+      "lines": [
+        3,
+        3
+      ],
+      "branches": [
+        10,
+        10
+      ],
+      "uncovered": ""
+    },
+    "client/src/views/Run/ReportCards.tsx": {
+      "blob": "a286a4e61631984e999f48d2183c5226e97468de",
+      "loaded": true,
+      "lines": [
+        19,
+        19
+      ],
+      "branches": [
+        33,
+        34
+      ],
+      "uncovered": "48"
+    },
+    "client/src/views/Run/RunView.tsx": {
+      "blob": "126e37db1fdcab47982a192d728249175377beb3",
+      "loaded": true,
+      "lines": [
+        67,
+        67
+      ],
+      "branches": [
+        44,
+        45
+      ],
+      "uncovered": "87"
+    },
+    "client/src/views/Settings/BoardPane.tsx": {
+      "blob": "c276102b86a5d2c852dc8b5c9962663b9b798d2d",
+      "loaded": true,
+      "lines": [
+        11,
+        11
+      ],
+      "branches": [
+        6,
+        6
+      ],
+      "uncovered": ""
+    },
+    "client/src/views/Settings/DisplayPane.tsx": {
+      "blob": "7af7ae41d17b3036ad8dcdb61e1012e6ee5b9f1b",
+      "loaded": true,
+      "lines": [
+        13,
+        13
+      ],
+      "branches": [
+        4,
+        4
+      ],
+      "uncovered": ""
+    },
+    "client/src/views/Settings/ReposPane.tsx": {
+      "blob": "b9ff2d6902c96dc95fd4488845d3400a3fe3db52",
+      "loaded": true,
+      "lines": [
+        28,
+        28
+      ],
+      "branches": [
+        14,
+        16
+      ],
+      "uncovered": "17,29"
+    },
+    "client/src/views/Settings/SettingsView.tsx": {
+      "blob": "eaac50c79a0da79dd1cf209def3a7b5a0435e0a6",
+      "loaded": true,
+      "lines": [
+        6,
+        6
+      ],
+      "branches": [
+        0,
+        0
+      ],
+      "uncovered": ""
+    },
+    "client/src/views/Trends/AgingList.tsx": {
+      "blob": "0ad4c9135b203a9824d8399210b7fcbdbf303414",
+      "loaded": true,
+      "lines": [
+        13,
+        13
+      ],
+      "branches": [
+        16,
+        18
+      ],
+      "uncovered": "18"
+    },
+    "client/src/views/Trends/GradeMatrix.tsx": {
+      "blob": "88ca68efbe6bc0026a753381f732184ff41960cb",
+      "loaded": true,
+      "lines": [
+        11,
+        11
+      ],
+      "branches": [
+        18,
+        20
+      ],
+      "uncovered": "11,30"
+    },
+    "client/src/views/Trends/OpenBars.tsx": {
+      "blob": "acdf37378374d48bfbabf8089fce57e078aa396e",
+      "loaded": true,
+      "lines": [
+        19,
+        19
+      ],
+      "branches": [
+        5,
+        6
+      ],
+      "uncovered": "37"
+    },
+    "client/src/views/Trends/TrendsView.tsx": {
+      "blob": "d6f522c7ff6fb1fc196dd9ee5e027ba26960d054",
+      "loaded": true,
+      "lines": [
+        61,
+        63
+      ],
+      "branches": [
+        43,
+        50
+      ],
+      "uncovered": "53,55-56,61,64,66,93"
+    },
+    "server/src/app.module.ts": {
+      "blob": "5cbde5d32ff0ab0ac9c6027358831f5e1c99bd8c",
+      "loaded": true,
+      "lines": [
+        9,
+        9
+      ],
+      "branches": [
+        0,
+        0
+      ],
+      "uncovered": ""
+    },
+    "server/src/app.setup.ts": {
+      "blob": "06d4e41e00d7d74b3c84c761de26c557ed05e91e",
+      "loaded": true,
+      "lines": [
+        6,
+        6
+      ],
+      "branches": [
+        0,
+        0
+      ],
+      "uncovered": ""
+    },
+    "server/src/host-guard.ts": {
+      "blob": "0c1883df6de2f95de80d0d192153a1dbbed4569e",
+      "loaded": true,
+      "lines": [
+        20,
+        20
+      ],
+      "branches": [
+        11,
+        13
+      ],
+      "uncovered": "20,26"
+    },
+    "server/src/meta/meta.controller.ts": {
+      "blob": "e39ba323293807ce0f5990dc5c121d4754003fb8",
+      "loaded": true,
+      "lines": [
+        10,
+        10
+      ],
+      "branches": [
+        0,
+        0
+      ],
+      "uncovered": ""
+    },
+    "server/src/meta/meta.module.ts": {
+      "blob": "8803e138605ab1de85a7695c1d1a58949cb691d3",
+      "loaded": true,
+      "lines": [
+        4,
+        4
+      ],
+      "branches": [
+        0,
+        0
+      ],
+      "uncovered": ""
+    },
+    "server/src/paths.ts": {
+      "blob": "91c00b868707e87d7cd12eb8e125fe7ac3e20536",
+      "loaded": true,
+      "lines": [
+        6,
+        6
+      ],
+      "branches": [
+        4,
+        6
+      ],
+      "uncovered": "6,11"
+    },
+    "server/src/records/reader.ts": {
+      "blob": "fb2b5dd819bd21a6c28381db30a52f680fc10242",
+      "loaded": true,
+      "lines": [
+        57,
+        57
+      ],
+      "branches": [
+        27,
+        28
+      ],
+      "uncovered": "108"
+    },
+    "server/src/records/regrade.ts": {
+      "blob": "ce9d3b794463430b0a061ee294e9b758349ce496",
+      "loaded": true,
+      "lines": [
+        27,
+        27
+      ],
+      "branches": [
+        29,
+        29
+      ],
+      "uncovered": ""
+    },
+    "server/src/registry/registry.controller.ts": {
+      "blob": "47f4a2b650f8410c5ba00bd9d346c39a8ce13807",
+      "loaded": true,
+      "lines": [
+        10,
+        10
+      ],
+      "branches": [
+        2,
+        2
+      ],
+      "uncovered": ""
+    },
+    "server/src/registry/registry.module.ts": {
+      "blob": "6eb9d51f2e36fb1586688518d5d19a593cbe7224",
+      "loaded": true,
+      "lines": [
+        4,
+        4
+      ],
+      "branches": [
+        0,
+        0
+      ],
+      "uncovered": ""
+    },
+    "server/src/registry/registry.service.ts": {
+      "blob": "3d995ed3b9aafc99f8f1b0854fce14bede2ff156",
+      "loaded": true,
+      "lines": [
+        34,
+        34
+      ],
+      "branches": [
+        14,
+        14
+      ],
+      "uncovered": ""
+    },
+    "server/src/registry/row-id.ts": {
+      "blob": "2570c359f0194258933a2fabedb240d689f948e6",
+      "loaded": true,
+      "lines": [
+        3,
+        3
+      ],
+      "branches": [
+        0,
+        0
+      ],
+      "uncovered": ""
+    },
+    "server/src/releases/releases.controller.ts": {
+      "blob": "67ef509163d7de57ba361bcb15cb3df38e36888b",
+      "loaded": true,
+      "lines": [
+        6,
+        6
+      ],
+      "branches": [
+        0,
+        0
+      ],
+      "uncovered": ""
+    },
+    "server/src/releases/releases.module.ts": {
+      "blob": "c8bd948bb4ebe5ab2409888ed635145a9e44b3fb",
+      "loaded": true,
+      "lines": [
+        4,
+        4
+      ],
+      "branches": [
+        0,
+        0
+      ],
+      "uncovered": ""
+    },
+    "server/src/releases/releases.service.ts": {
+      "blob": "bfe47156b5864b7a5b2aae7046deac626f1fccb7",
+      "loaded": true,
+      "lines": [
+        7,
+        7
+      ],
+      "branches": [
+        2,
+        2
+      ],
+      "uncovered": ""
+    },
+    "server/src/rows/rows.controller.ts": {
+      "blob": "f5d14ea7a0d576727d8c5d550dd4dbda7500ab01",
+      "loaded": true,
+      "lines": [
+        14,
+        14
+      ],
+      "branches": [
+        0,
+        0
+      ],
+      "uncovered": ""
+    },
+    "server/src/rows/rows.module.ts": {
+      "blob": "e973678ab3bb9799968df925fcb9926a6487004f",
+      "loaded": true,
+      "lines": [
+        5,
+        5
+      ],
+      "branches": [
+        0,
+        0
+      ],
+      "uncovered": ""
+    },
+    "server/src/rows/rows.service.ts": {
+      "blob": "201c8f45b332858a7c14679868bf9d98a5224605",
+      "loaded": true,
+      "lines": [
+        55,
+        55
+      ],
+      "branches": [
+        46,
+        46
+      ],
+      "uncovered": ""
+    },
+    "server/src/rows/trends.ts": {
+      "blob": "d20c8c0d2ac6f9d4a5d1e399c4b2f81bb1f4bd05",
+      "loaded": true,
+      "lines": [
+        37,
+        37
+      ],
+      "branches": [
+        35,
+        36
+      ],
+      "uncovered": "17"
+    },
+    "server/src/settings/settings.controller.ts": {
+      "blob": "ce3e6e623ca82f95e26fe945b7ad429a1ada7471",
+      "loaded": true,
+      "lines": [
+        8,
+        8
+      ],
+      "branches": [
+        0,
+        0
+      ],
+      "uncovered": ""
+    },
+    "server/src/settings/settings.module.ts": {
+      "blob": "afa2efd1b7a39b0446b0afdc58999f6b2db2e22f",
+      "loaded": true,
+      "lines": [
+        4,
+        4
+      ],
+      "branches": [
+        0,
+        0
+      ],
+      "uncovered": ""
+    },
+    "server/src/settings/settings.service.ts": {
+      "blob": "62232cb1278adc28941f20fa45ed8988d2d81a42",
+      "loaded": true,
+      "lines": [
+        35,
+        35
+      ],
+      "branches": [
+        11,
+        12
+      ],
+      "uncovered": "27"
+    },
+    "server/src/skill/skill.ts": {
+      "blob": "1046872d9936f4d9cff2e4c23fc91b966365b93d",
+      "loaded": true,
+      "lines": [
+        24,
+        25
+      ],
+      "branches": [
+        1,
+        2
+      ],
+      "uncovered": "15,18"
+    },
+    "server/src/static.ts": {
+      "blob": "3c66dd057c01882150dad025f22d586de5e0a006",
+      "loaded": true,
+      "lines": [
+        10,
+        10
+      ],
+      "branches": [
+        2,
+        2
+      ],
+      "uncovered": ""
+    },
+    "shared/derive.ts": {
+      "blob": "b49f3fa3193f0b78eac819d72e43ce1389a7fdd4",
+      "loaded": true,
+      "lines": [
+        37,
+        37
+      ],
+      "branches": [
+        30,
+        30
+      ],
+      "uncovered": ""
+    },
+    "shared/errors.ts": {
+      "blob": "cde01bafc648dfaf7554a51fec11e0a9272f1698",
+      "loaded": true,
+      "lines": [
+        1,
+        1
+      ],
+      "branches": [
+        0,
+        0
+      ],
+      "uncovered": ""
+    },
+    "shared/settings.ts": {
+      "blob": "df6f75a4040f14d99ec8b01a5a07fa8a5534b9e6",
+      "loaded": true,
+      "lines": [
+        2,
+        2
+      ],
+      "branches": [
+        0,
+        0
+      ],
+      "uncovered": ""
+    },
+    "skills/audit/census-findings.mjs": {
+      "blob": "02bc4479e436d620f84c3be78f97d08c8d73522a",
+      "loaded": true,
+      "lines": [
+        234,
+        234
+      ],
+      "branches": [
+        114,
+        132
+      ],
+      "uncovered": "28-29,38,53,59,80-81,88,100,110,112-113,139,144,205,216"
+    },
+    "skills/audit/census.mjs": {
+      "blob": "d121b3758d6846a423f0ce584e702fa9144aafa0",
+      "loaded": true,
+      "lines": [
+        1648,
+        1693
+      ],
+      "branches": [
+        473,
+        528
+      ],
+      "uncovered": "39-41,261,331,334,337,368-371,376,385,506-508,526,548,603,607-609,611,656,660,739-740,766,778,784-786,859-861,872,880,899,994,999-1002,1010-1011,1085-1087,1102-1104,1107-1109,1111-1113,1237,1325,1356-1359,1399-1401,1409-1411,1427-1430,1433-1434,1455-1456,1593-1595,1640-1644,1657-1659,1668-1670,1677-1680,1686"
+    },
+    "skills/audit/checkpoint.mjs": {
+      "blob": "e972a6566524acb3d2289544a42b4ba395cea640",
+      "loaded": true,
+      "lines": [
+        101,
+        103
+      ],
+      "branches": [
+        30,
+        34
+      ],
+      "uncovered": "48,60,68-70,100"
+    },
+    "skills/audit/cli.mjs": {
+      "blob": "85f488cbed48b2960067ceeb2cb0199c1ccaa45b",
+      "loaded": true,
+      "lines": [
+        39,
+        41
+      ],
+      "branches": [
+        5,
+        7
+      ],
+      "uncovered": "17,21-23"
+    },
+    "skills/audit/dimensions.mjs": {
+      "blob": "4d4223a6b19b9aa9e258e577dfa0b28d98b7937a",
+      "loaded": true,
+      "lines": [
+        7,
+        7
+      ],
+      "branches": [
+        1,
+        1
+      ],
+      "uncovered": ""
+    },
+    "skills/audit/git.mjs": {
+      "blob": "a9879d89bce62f27ebbf2947ee05a9786c115cb0",
+      "loaded": true,
+      "lines": [
+        96,
+        96
+      ],
+      "branches": [
+        20,
+        21
+      ],
+      "uncovered": "63"
+    },
+    "skills/audit/grade.mjs": {
+      "blob": "89c056a083e6ad61dd770485d5913270b774614d",
+      "loaded": true,
+      "lines": [
+        93,
+        93
+      ],
+      "branches": [
+        50,
+        70
+      ],
+      "uncovered": "59,68,71,76,81,85,88,93"
+    },
+    "skills/audit/import-legacy.mjs": {
+      "blob": "19f3652fbba569f2c298c19b30a09aece42b3235",
+      "loaded": true,
+      "lines": [
+        253,
+        277
+      ],
+      "branches": [
+        72,
+        91
+      ],
+      "uncovered": "41,63-65,80-84,99,101,120-121,124-126,132,142-145,164-166,171,177-179,192-194,207-210,234-236,269-272"
+    },
+    "skills/audit/ledger.mjs": {
+      "blob": "9e5d94ee0ffa3a17e88f4855b0e8d5a5ef949fc4",
+      "loaded": true,
+      "lines": [
+        121,
+        121
+      ],
+      "branches": [
+        57,
+        62
+      ],
+      "uncovered": "38,65,95,99"
+    },
+    "skills/audit/legacy-chain.mjs": {
+      "blob": "e840908e3f338e1142e967f60f6fe924378a6821",
+      "loaded": true,
+      "lines": [
+        198,
+        198
+      ],
+      "branches": [
+        136,
+        146
+      ],
+      "uncovered": "13,67,89,109,118,161-163,172,176"
+    },
+    "skills/audit/legacy-parse.mjs": {
+      "blob": "81a7399559804536628e6f824152300ee010d1cc",
+      "loaded": true,
+      "lines": [
+        415,
+        416
+      ],
+      "branches": [
+        258,
+        277
+      ],
+      "uncovered": "28,45,77,99,118,139-140,162,180,202,217,253-254,258,260,293,316"
+    },
+    "skills/audit/lines.mjs": {
+      "blob": "3519a07bae9b9a9087310a6d4e3fa676ca58cca0",
+      "loaded": true,
+      "lines": [
+        9,
+        9
+      ],
+      "branches": [
+        8,
+        8
+      ],
+      "uncovered": ""
+    },
+    "skills/audit/md-links.mjs": {
+      "blob": "4154590cf97609abb173223335c69f6b17ca6823",
+      "loaded": true,
+      "lines": [
+        44,
+        44
+      ],
+      "branches": [
+        17,
+        17
+      ],
+      "uncovered": ""
+    },
+    "skills/audit/merge-ledger.mjs": {
+      "blob": "4551656d43dde852c79a32a30cbb02fb3142bc50",
+      "loaded": true,
+      "lines": [
+        139,
+        140
+      ],
+      "branches": [
+        53,
+        65
+      ],
+      "uncovered": "20,26-27,34,44,69,92,114,119"
+    },
+    "skills/audit/reads.mjs": {
+      "blob": "0120761d1192173d57ebb5157d07dc1a5b781d72",
+      "loaded": true,
+      "lines": [
+        531,
+        559
+      ],
+      "branches": [
+        243,
+        291
+      ],
+      "uncovered": "30-32,48-50,58,89,95,100,127,136-139,145-149,174-178,187,199-200,202,207-208,211,215-218,229-231,235,239,246,274-275,283-284,286,296,298,301,312-314,347,365,386-397,460,463,546-547,552,555"
+    },
+    "skills/audit/reconcile.mjs": {
+      "blob": "4c25e0a68e50df0b09c99858fa270c6732dd236c",
+      "loaded": true,
+      "lines": [
+        116,
+        116
+      ],
+      "branches": [
+        71,
+        73
+      ],
+      "uncovered": "53,71"
+    },
+    "skills/audit/record.mjs": {
+      "blob": "ce0996fd69018b62ce4a7085dfe2016ec9c36724",
+      "loaded": true,
+      "lines": [
+        186,
+        186
+      ],
+      "branches": [
+        92,
+        101
+      ],
+      "uncovered": "18,54,56,72,116,127,138,159,166"
+    },
+    "skills/audit/register.mjs": {
+      "blob": "22f93949ddeb6ab8b2fea8b5e3d57a150d944fe6",
+      "loaded": true,
+      "lines": [
+        168,
+        172
+      ],
+      "branches": [
+        30,
+        63
+      ],
+      "uncovered": "28-29,42,51,53,64-65,81-82,87,129,134-137,144-145,151,154,156,159,166-168,172"
+    },
+    "skills/audit/render-report.mjs": {
+      "blob": "7e8744005f3ea3f7cec6d5347cf71d03f0852f0c",
+      "loaded": true,
+      "lines": [
+        162,
+        162
+      ],
+      "branches": [
+        119,
+        135
+      ],
+      "uncovered": "24,48,51,58-61,63,65,68,71,86,90,104,129,148"
+    },
+    "skills/audit/report-name.mjs": {
+      "blob": "7cdbb566ae7169bbf571dff961b3357967ef1f31",
+      "loaded": true,
+      "lines": [
+        20,
+        20
+      ],
+      "branches": [
+        27,
+        34
+      ],
+      "uncovered": "10,17-19"
+    },
+    "skills/audit/run-schema.mjs": {
+      "blob": "df06f1f1ea8a5ffd976654043a69f1b60069136c",
+      "loaded": true,
+      "lines": [
+        80,
+        80
+      ],
+      "branches": [
+        132,
+        151
+      ],
+      "uncovered": "38,40-41,45,52,55-58,60-61,63,66,68,70-71,74-75"
+    },
+    "skills/audit/runjson.mjs": {
+      "blob": "ad0129e1fb1575a538abc2a62fb52f676d630c0a",
+      "loaded": true,
+      "lines": [
+        152,
+        158
+      ],
+      "branches": [
+        55,
+        66
+      ],
+      "uncovered": "46,49,51-52,62,64,84,95,112-115,136-139"
+    },
+    "skills/audit/scope.mjs": {
+      "blob": "678569b08740b93547828cccf07ef0a85fd84a62",
+      "loaded": true,
+      "lines": [
+        392,
+        396
+      ],
+      "branches": [
+        179,
+        199
+      ],
+      "uncovered": "50,62,68,70,79,81,102,120-122,173,186,199,204,236-238,256-257,322,328,373"
+    },
+    "skills/audit/seed-ledger.mjs": {
+      "blob": "e623d9931007cc5d8d3928b13a00d9e53c7fb60a",
+      "loaded": true,
+      "lines": [
+        163,
+        175
+      ],
+      "branches": [
+        32,
+        52
+      ],
+      "uncovered": "28-30,34-35,41,45-47,49-52,57,59-60,80,84,90-92,95,104-107,121,129-131,137,145"
+    },
+    "skills/audit/test-paths.mjs": {
+      "blob": "68ee0fda53b715c35799f5559b1ac40acf07aea0",
+      "loaded": true,
+      "lines": [
+        60,
+        60
+      ],
+      "branches": [
+        28,
+        28
+      ],
+      "uncovered": ""
+    },
+    "skills/docs-sync/tools/provenance.mjs": {
+      "blob": "83820fc5d5dbf739e2b9148ca292a1c28f266e54",
+      "loaded": true,
+      "lines": [
+        697,
+        706
+      ],
+      "branches": [
+        289,
+        311
+      ],
+      "uncovered": "70,109-111,147,150,167,208,266-267,282-285,293,554,560,587,620-623,640-643,696,699-701"
+    },
+    "skills/tests-sync/tools/lcov.mjs": {
+      "blob": "601ab9367cb4d53904a06fc3bd4b25e011509b1c",
+      "loaded": true,
+      "lines": [
+        85,
+        85
+      ],
+      "branches": [
+        51,
+        51
+      ],
+      "uncovered": ""
+    },
+    "skills/tests-sync/tools/plan.mjs": {
+      "blob": "e67315bdca24fcf42105bbe8386998e13bcce6c9",
+      "loaded": true,
+      "lines": [
+        123,
+        123
+      ],
+      "branches": [
+        77,
+        81
+      ],
+      "uncovered": "44,59,65,119"
+    },
+    "skills/tests-sync/tools/tests-sync.mjs": {
+      "blob": "773a49ee1156fad539690b1ba099a994fda8d03f",
+      "loaded": true,
+      "lines": [
+        437,
+        439
+      ],
+      "branches": [
+        204,
+        229
+      ],
+      "uncovered": "38,49,86,89,91-94,126,188,202,250,257,291,304,323,339,341,357,360,368,370,382,405,414"
+    }
+  },
+  "suites": [
+    {
+      "name": "skill",
+      "ok": true
+    },
+    {
+      "name": "app",
+      "ok": true
+    }
+  ]
+}
