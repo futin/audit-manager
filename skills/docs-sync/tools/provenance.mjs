@@ -22,6 +22,9 @@ export const LAYOUT = {
   unique: ['overview', 'readme', 'index'],
 }
 export const KINDS = ['overview', 'subsystem', 'workflow', 'index', 'readme']
+// Every layout id this tool implements. `as-is` is for a repo that keeps its own docs structure: the plan lists the docs where they already are, a kind is
+// optional (when given it must be one of KINDS), and placement, kind and the `unaccounted` sweep are off — plan <-> tree membership stays on.
+export const LAYOUTS = [LAYOUT.id, 'as-is']
 // Markdown files the `unaccounted` sweep never asks about, matched by basename in
 // any directory and any case. A DESIGN.md is a visual-language spec that design
 // work owns — nobody reconciles it against a source diff — so making every repo
@@ -292,8 +295,12 @@ export function parsePlan(text) {
     if (seen.has(e.path)) throw new Error(`plan: duplicate path ${e.path}`)
     seen.add(e.path)
   }
+  // Only the exact id `as-is` lets a doc go kindless: a typo of it, or any other unknown id, is held to standard-1's rule.
   for (const d of plan.docs) {
-    if (!d.kind) throw new Error(`plan: ${d.path} has no kind`)
+    if (!d.kind) {
+      if (plan.layout === 'as-is') continue
+      throw new Error(`plan: ${d.path} has no kind`)
+    }
     if (!KINDS.includes(d.kind)) throw new Error(`plan: ${d.path} has unknown kind ${d.kind}`)
   }
   for (const o of plan.outOfScope) {
@@ -373,21 +380,25 @@ export function overlapWarnings(docs, plan = null) {
 }
 
 // Layout is enforced through paths, which are checkable — doc shape (headings)
-// stays an authoring concern. `plan` only gates the kindless complaint: legacy
-// repos may track docs without kinds forever.
+// stays an authoring concern. Under standard-1 (and any unknown id), `plan` only
+// gates the kindless complaint: legacy repos may track docs without kinds forever.
+// An `as-is` plan judges neither placement nor kinds — only that a declared kind
+// is a real one.
 export function kindViolations(docs, plan) {
+  const asIs = plan?.layout === 'as-is'
   const violations = []
   const byKind = {}
   for (const d of docs) {
     const kind = d.meta.kind
     if (kind === undefined) {
-      if (plan) violations.push(`kindless: ${d.path} is tracked but declares no kind`)
+      if (plan && !asIs) violations.push(`kindless: ${d.path} is tracked but declares no kind`)
       continue
     }
     if (!KINDS.includes(kind)) {
       violations.push(`unknown-kind: ${d.path} declares ${kind}`)
       continue
     }
+    if (asIs) continue
     ;(byKind[kind] ??= []).push(d.path)
     if (kind in LAYOUT.dirs) {
       const dir = LAYOUT.dirs[kind]
@@ -407,10 +418,13 @@ export function kindViolations(docs, plan) {
 }
 
 // The plan is the contract; this reports every way the tree disagrees with it.
-// `unaccounted` is the rival-tree closer: every git-tracked markdown file must
-// be planned or explicitly out-of-scope, so a duplicate tree cannot grow back
-// silently — not even one that carries no docs-sync blocks.
+// Under standard-1, `unaccounted` is the rival-tree closer: every git-tracked
+// markdown file must be planned or explicitly out-of-scope, so a duplicate tree
+// cannot grow back silently — not even one that carries no docs-sync blocks.
+// An `as-is` plan keeps the membership checks (planned-missing, planned-untracked,
+// tracked-not-in-plan, out-of-scope-tracked) and drops kind-disagree and the sweep.
 export function planDrift(repo, plan, docs) {
+  const asIs = plan.layout === 'as-is'
   const drift = []
   const planned = new Map(plan.docs.map((d) => [d.path, d]))
   const covered = (p) => plan.outOfScope.some((o) => coversPath(normalizeSource(o.path), p))
@@ -425,7 +439,7 @@ export function planDrift(repo, plan, docs) {
       )
       continue
     }
-    if (entry.kind !== doc.meta.kind) {
+    if (!asIs && entry.kind !== doc.meta.kind) {
       drift.push(`kind-disagree: ${doc.path} — plan says ${entry.kind}, the stamp says ${doc.meta.kind ?? 'nothing'}`)
     }
   }
@@ -436,7 +450,7 @@ export function planDrift(repo, plan, docs) {
     else if (!trackedPaths.has(entry.path)) drift.push(`planned-untracked: ${entry.path} is planned but not tracked (no docs-sync stamp closing the file, or not committed to git)`)
   }
 
-  const all = (git(repo, ['ls-files', '--', '*.md']) ?? '').split('\n').filter(Boolean)
+  const all = asIs ? [] : (git(repo, ['ls-files', '--', '*.md']) ?? '').split('\n').filter(Boolean)
   for (const rel of all) {
     // Tracked docs already got the more specific complaint above.
     if (planned.has(rel) || covered(rel) || trackedPaths.has(rel)) continue
@@ -445,8 +459,8 @@ export function planDrift(repo, plan, docs) {
     drift.push(`unaccounted: ${rel} is neither planned nor covered by an out-of-scope entry`)
   }
 
-  if (plan.layout !== LAYOUT.id) {
-    drift.push(`layout-drift: plan declares layout ${plan.layout}, this tool implements ${LAYOUT.id} — run migration or update the skill`)
+  if (!LAYOUTS.includes(plan.layout)) {
+    drift.push(`layout-drift: plan declares layout ${plan.layout}, this tool implements ${LAYOUTS.join(', ')} — run migration or update the skill`)
   }
   return drift
 }

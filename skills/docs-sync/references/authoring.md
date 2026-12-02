@@ -30,7 +30,9 @@ doc written by pattern-matching on file names cannot. So:
 - **The kind comes first; the path follows from it.** You do not choose paths. Propose
   the plan entry — `overview`, `subsystem`, or `workflow`, with the path derived from the
   kind per the standard layout — get the user's yes, and land the doc and its plan entry
-  in the same commit, so the checker never sees a tracked-but-unplanned doc.
+  in the same commit, so the checker never sees a tracked-but-unplanned doc. That is
+  `standard-1`. Under an `as-is` plan the path is the user's choice and the `kind` is optional; the doc still lands
+  together with its plan entry, after the user's yes.
 - **One doc per subsystem, with sources you can name.** Write the `sources` list before
   the prose. If you cannot name the paths a doc describes, its scope is wrong — split it
   or narrow it until you can.
@@ -76,7 +78,8 @@ have been confidently wrong in the same way.
 3. **Show it to the user and stop.** They read it against what they know. Corrections go
    in before anything else happens.
 4. **Only after they accept it:** write the stamp — `sources` and `kind` — as the last
-   block in the file, then stamp it:
+   block in the file, then stamp it (under `standard-1` the `kind` is required; under an
+   `as-is` plan it is optional):
 
 ```markdown
 <!-- docs-sync:

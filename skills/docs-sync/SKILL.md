@@ -80,7 +80,8 @@ with a diff — not rewriting docs you think could be better.
   auto-add case in `references/bootstrap.md` — a `tracked-not-in-plan` doc that already
   satisfies `standard-1` on every checkable axis and carries a stamp may be appended to
   `docs:` in its own commit. It is narrow on purpose: it corrects a plan that fell
-  behind, and never decides scope.
+  behind, and never decides scope. It applies to `standard-1` plans only; under an
+  `as-is` plan every `tracked-not-in-plan` doc is a scope question.
 - **Do not add volatile data.** Test counts, row counts, timings, file counts — anything
   that changes without anyone editing the doc. If you find some, remove it and point at
   the command that prints it.
@@ -105,10 +106,12 @@ layout contract — which docs exist, at which paths, of which kind, and what is
 deliberately out of scope. This pass obeys it and the checker enforces it. If the
 checker reports plan drift or a kind mismatch, that is a bootstrap-register
 problem: report it and point at `references/bootstrap.md` / `references/migration.md`;
-never fix layout inline during a sync pass. The lone exception is the auto-add case in
-`references/bootstrap.md` step 0 — read it before acting on a `tracked-not-in-plan`
-line, and route every other violation to the user as before. No plan file means legacy mode —
-layout checks are advisory and nothing below changes.
+never fix layout inline during a sync pass. The lone exception, for `standard-1` plans
+only, is the auto-add case in `references/bootstrap.md` step 0 — read it before acting on
+a `tracked-not-in-plan` line, and route every other violation to the user as before. No
+plan file means legacy mode — layout checks are advisory and nothing below changes.
+An `as-is` plan (`layout: as-is`, a repo that kept its own docs structure) switches off the placement and kind checks and the `unaccounted` sweep,
+keeping `unknown-kind` and the plan ↔ tree membership checks; the pass otherwise runs the same.
 
 ### 1. Find or bootstrap the repo's checker
 
@@ -150,7 +153,7 @@ The output is not equally urgent:
 | Signal | Meaning | Urgency |
 | --- | --- | --- |
 | dead link / anchor | the doc is **wrong** — it points at a file or heading that isn't there | fix first; exits non-zero in every mode |
-| `plan-drift` / `kind-mismatch` / `unaccounted` | the tree and the layout contract disagree — a doc is unplanned, mis-kinded, misplaced, or a stray markdown file is accounted for nowhere | exits non-zero when a plan exists; fix via bootstrap/migration, never inline. Sole exception: a `tracked-not-in-plan` doc meeting all four auto-add conditions in `references/bootstrap.md` step 0 |
+| `plan-drift` / `kind-mismatch` / `unaccounted` | the tree and the layout contract disagree — a doc is unplanned, mis-kinded, misplaced, or a stray markdown file is accounted for nowhere | exits non-zero when a plan exists; fix via bootstrap/migration, never inline. Sole exception, under a `standard-1` plan only: a `tracked-not-in-plan` doc meeting all four auto-add conditions in `references/bootstrap.md` step 0 |
 | `baseline-missing` | the doc's stamp names a commit that is no longer in history — someone amended or rebased under it | fix next; until it is re-reviewed and restamped, this doc has no staleness signal at all |
 | `stale` | the doc **may** be behind — files under its sources changed | the work-list |
 | `unstamped` | staleness unknown — treat the whole doc as suspect | read it, then stamp it |
