@@ -46,8 +46,10 @@ function response(over: Partial<TrendsResponse> = {}): TrendsResponse {
 
 const json = (body: unknown, status = 200) =>
   Promise.resolve({ ok: status < 400, status, headers: { get: () => 'application/json' }, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
-function mockApi(body: TrendsResponse) {
-  const fetchMock = jest.fn((url: string) => (url.startsWith(`/api/rows/${ID}/trends?`) ? json(body) : url === `/api/rows/${ID}/runs` ? json([]) : json({ message: 'nope' }, 404)));
+/** `runDays` feeds the runs list, whose days are the ones the range picker counts as selectable. */
+function mockApi(body: TrendsResponse, runDays: string[] = []) {
+  const runs = runDays.map((runDay, i) => ({ runId: `r${i + 1}`, runDay }));
+  const fetchMock = jest.fn((url: string) => (url.startsWith(`/api/rows/${ID}/trends?`) ? json(body) : url === `/api/rows/${ID}/runs` ? json(runs) : json({ message: 'nope' }, 404)));
   (global as unknown as { fetch: unknown }).fetch = fetchMock;
   return fetchMock;
 }
@@ -55,6 +57,8 @@ function renderTrends(row: RowSummary, over: { range?: Parameters<typeof TrendsV
   return render(<TrendsView rows={[row]} meta={meta} rowId={ID} range={over.range} defaultRange={over.setting ?? 'last10'} today={TODAY} />);
 }
 const loaded = () => screen.findByRole('region', { name: 'Grades across runs' });
+/** The range picker's in-month cell for a November 2026 day, found by its full-date label. */
+const novDay = (d: number) => screen.getByRole('button', { name: new RegExp(`\\b${d} November 2026$`) });
 
 afterEach(() => {
   cleanup();
@@ -96,6 +100,27 @@ describe('TrendsView range', () => {
     fireEvent.click(screen.getByRole('button', { name: '12 Nov – 29 Nov · 3 runs' }));
     fireEvent.click(screen.getByText('All runs'));
     expect(window.location.hash).toBe('#/r/cad/trends?range=all');
+  });
+  it('rewrites the hash with from and to when a custom range is applied', async () => {
+    mockApi(response(), ['2026-11-12', '2026-11-20', '2026-11-29']);
+    renderTrends(okRow());
+    await loaded();
+    fireEvent.click(screen.getByRole('button', { name: '12 Nov – 29 Nov · 3 runs' }));
+    fireEvent.click(novDay(12));
+    fireEvent.click(novDay(20));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(window.location.hash).toBe('#/r/cad/trends?from=2026-11-12&to=2026-11-20');
+  });
+  it('shows a from/to route range as the selected range', async () => {
+    const f = mockApi(response(), ['2026-11-12', '2026-11-20', '2026-11-29']);
+    renderTrends(okRow(), { range: { from: '2026-11-12', to: '2026-11-20' } });
+    await loaded();
+    expect(f.mock.calls[0][0]).toContain('from=2026-11-12&to=2026-11-20');
+    fireEvent.click(screen.getByRole('button', { name: '12 Nov – 29 Nov · 3 runs' }));
+    expect(novDay(12)).toHaveAttribute('aria-pressed', 'true');
+    expect(novDay(20)).toHaveAttribute('aria-pressed', 'true');
+    expect(novDay(19)).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('dialog')).toHaveTextContent('12 Nov – 20 Nov');
   });
 });
 
