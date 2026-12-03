@@ -135,6 +135,8 @@ svg.i { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-widt
 .pill.r { background: var(--t-red); color: var(--red) }
 .pill.a { background: var(--t-amber); color: var(--amber-ink) }
 .pill.g { background: var(--t-green); color: var(--green) }
+/* The ink pill: the report card's `full` mode and its legend (Run.dc.html's .pill.k). */
+.pill.k { background: var(--ink); color: var(--strip) }
 .gr { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 30px; height: 26px; border-radius: 7px; font-weight: 700; font-size: 13px }
 .gr.sm { width: 22px; height: 20px; border-radius: 6px; font-size: 11px }
 .gG { background: var(--t-green); color: var(--green) }
