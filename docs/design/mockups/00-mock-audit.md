@@ -4,14 +4,10 @@ Source: Design canvas "Audit Manager" (https://claude.ai/artifact/73RHR3qiY4fdzt
 `.dc.html` files here are that page's boards; `html/` holds static renders of them, made by `node docs/design/render-mocks.mjs` (initial state, no
 interaction). This folder and the canvas always hold the latest design only; older versions live in git history and the canvas's version list.
 
-**Pending (2026-12-03):** the Run, RunFinding, Pickers and Trends boards are the Run / Trends redesign, copied from the canvas before its spec
-exists. Until that spec rewrites them, the rows below on those boards describe the previous boards; the brief
-[2026-12-03-run-trends-brief.md](../../superpowers/specs/2026-12-03-run-trends-brief.md) lists them.
-
 **The spec wins.** Where a mock and a spec disagree, build what the spec says. Every known difference is listed below, with the spec that owns it;
 anything not listed, the mock is the layout to match. A spec that changes the design updates the boards here and its rows below in the same branch.
 
-Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-design.md), **HS** = [health score](../../superpowers/specs/2026-11-30-health-score-design.md), **CR** = [CI + releases](../../superpowers/specs/2026-12-01-ci-release-design.md), **RS** = [repo state](../../superpowers/specs/2026-12-03-repo-state-design.md), **#50** = backlog item [#50](https://github.com/futin/audit-manager/issues/50) (no spec; a bug fix).
+Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-design.md), **HS** = [health score](../../superpowers/specs/2026-11-30-health-score-design.md), **CR** = [CI + releases](../../superpowers/specs/2026-12-01-ci-release-design.md), **RS** = [repo state](../../superpowers/specs/2026-12-03-repo-state-design.md), **RT** = [Run and Trends redesign](../../superpowers/specs/2026-12-03-run-trends-design.md), **#50** = backlog item [#50](https://github.com/futin/audit-manager/issues/50) (no spec; a bug fix).
 
 | Spec | Mock | Where | Mock draws | Spec says |
 |---|---|---|---|---|
@@ -19,26 +15,24 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | P1 | Main | Grades by repo | one row per repo | one row per registry entry; a scoped audit is its own entry and reads `name › apps/web`. The mock has no scoped repo |
 | P1 | Main, Trends | dimension columns / rows | architecture, fe-be, db, tests, docs, bugs, runtime, security | the skill's order: architecture, fe-be, db, runtime, tests, docs, bugs, security |
 | P1 | Main | lookout row | "31 Oct quick" | same rule written down: a quick-tier run has no mode label |
-| P1 | Run | security card | "read 100% of 42" on a census-unavailable dimension | a dimension with null `readShare` reads "no coverage ledger" |
 | P1 | Main | backlog-manager row | a run from 28 Nov | its reports now sit in `docs/audits/`, which the board does not read: `no-run-record` until its next `/audit` |
 | P1 | Main | guide-manager row | registered with markdown-only reports | same; a repo gets there by a manual `register.mjs` call (no run record yet) |
 | P1 | Main | KPI "Open Critical" / "Open Important" | counts | open = findings with status `new`, `still-open`, `carried-unchanged`, `carried-not-run`, each counted once |
-| P1 | Run | line under the cards | "Not in this run: architecture, tests, bugs (delta run — no changed files in their scope)" | lists the dimensions in neither `dims.run` nor `dims.skipped`, with **no reason**: run.json carries none, so the board invents none |
-| P1 | Run | "Markdown report" fact | a link | opens the run's `.md` as plain text in a new tab; no markdown rendering in phase 1 |
-| #50 | Run | "Markdown report" fact | always drawn | drawn only when the run's `.md` exists beside its `.json` (`RunDetail.hasReport`); nothing in its place otherwise |
-| P1 | Run | findings | three findings in the New tab | the Refuted tab also lists `unparsed` auditor lines, marked `unparsed` |
-| P1 | Trends | aging list | "1 days" | singular: "1 day" |
-| P1 | Pickers | single mode | days without a run dimmed | the component takes a "can this day be picked" predicate; it knows nothing about runs. The Run page passes "has a run record" |
+| P1, RT | Run | report card, a dimension not in the run | "on State · measured 12 Nov" and the State score | the dimensions in neither `dims.run` nor `dims.skipped` carry **no reason** (run.json has none); the line and score come from the repo state, and a dimension the state has not measured shows nothing under its name |
+| P1 | Run | Report tile | "markdown ›" | opens the run's `.md` as plain text in a new tab; no markdown rendering |
+| #50 | Run | Report tile | always drawn | drawn only when the run's `.md` exists beside its `.json` (`RunDetail.hasReport`); nothing in its place otherwise |
+| P1, RT | Run | findings | three findings in the New tab | the Refuted tab also lists `unparsed` auditor lines last, tagged `unparsed`, under "All dimensions" only; they open the modal in its plain form |
+| P1, RT | Pickers | single mode | days without a run dimmed, dots, the day's runs | the component takes a "can this day be picked" predicate, a per-day count (dots, three at most) and the rows for a day; it knows nothing about runs. The Run page passes "has a run record", records per day, and each record's time, what it measured, grade and score |
 | P1 | Pickers | both | November 2026, today 30 | the calendar opens on the month of the current value |
 | P1 | Settings | Theme cards | Daylight, Midnight, Graphite, Amber, Nightshift | backlog-manager's theme set as it stands at build time |
 | P1 | Settings | Stale after | a select showing "14 days" | options 7, 14, 30, 60 days |
 | P1 | Settings | Registered repos | one row per repo | one row per registry entry, scoped ones included; Remove drops that entry |
 | HS | Main, Trends | E chip | D's amber tint with F's red ink, in the mock's own palette | one `.gE` class in `client/src/styles.css`, on the theme tokens (every theme) |
 | HS | Main | legend | five chips with band edges | same bands; the chips come from the shared letter-to-class map |
-| HS | Trends | regraded line under the grades | always drawn ("3 of 5 runs regraded …") | only when a shown run is regraded; the spec gives the exact words and the one-run form |
+| HS, RT | Trends | regraded line in the dimensions legend | always drawn ("3 of 8 runs regraded with the current rule") | only when a shown run is regraded, with HS's tail: "· its markdown report still prints / their markdown reports still print the older letter" |
 | HS | Trends | +new / −resolved | fixed sample counts that add up to the bars | `new` and `resolved` statuses of each shown run; totals over the shown columns |
-| HS | Run | fe-be card | 2 Important, so the cap shows; the findings list below still has the fixture's one | live data |
-| HS | Run | line under `Overall B 78` | the capped state only | four states, in the spec's order of precedence: regraded, capped, none; regraded and capped together |
+| HS | Run | fe-be report-card row | `2 I`, so the cap shows; the findings list below has one fe-be finding | live data |
+| HS, RT | Run | Overall tile hover | the capped state only | four states: regraded, capped, both (regraded sentence first), neither ("Average of N dimensions"); RT gives the words |
 | HS | Settings | side rail | letters only | same: the rail shows no score |
 | CR | all | rail version chip | "v0.1.0", from `package.json` | label from git tags via ui-kit's `chipLabel`: `vX.Y.Z` on the tag, `vX.Y.Z+N` N commits past it; ui-kit's unseen-release dot; absent with no tag or a failed `/api/releases` read |
 | CR | all | chip click | nothing | opens ui-kit's What's new drawer (no board: the drawer's markup is ui-kit's, shared with backlog-manager); Escape closes it; full width at ≤ 700 px |
@@ -55,12 +49,19 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | RS | Main | "Last measured" column | "3 Dec / check · docs" | the newest record's day and mode label, plus the dimensions it measured when it did not measure every applicable one |
 | RS | Main | "vs prior state" | an arrow and a score change | the state's overall minus the overall of the state before the newest record; nothing on a repo with one record |
 | RS | Main | row pill | "1 stale", "all stale" | counts measured dimensions older than Stale after; replaces the P1 row's single "stale" pill |
-| RS | Run | line under the overall fact | not drawn | a run that did not measure every applicable dimension (`RunDetail.stateAfter` non-null) adds "state after this run: B 86", linking to State |
+| RS, RT | Run | "state after run ›" tile | always drawn | only when the run did not measure every applicable dimension (`RunDetail.stateAfter` non-null); links to State |
 | RS | State | summary line | "capped by … · average 87"; the mock's code would print "average of 1 dimensions" | one scored dimension: "average of 1 dimension"; none scored: overall "–" and "no dimension scored yet" |
 | RS | State | whole view | a repo with records | a `no-run-record` or `folder-not-found` row shows the empty state the Run view shows today for that row state |
 | RS | State | age tile on the measuring day | "measured" | "today" |
 | RS | Run | tabs | State / Run / Trends | State is the repo's landing view (`#/r/<row>`); Run opens the newest run |
 | RS | Settings | Stale after hint | "older latest run gets the stale tag" | "a dimension measured longer ago gets the stale tag" |
 | RS | Trends | overall row | the state's overall after each run | same, from each record's state block (or the fold up to that record) |
-| RS | Trends | a not-applicable dimension's cells | "–" in every column, as for never measured | an empty cell with the reason on hover; "–" stays for a dimension with no grade |
+| RS, RT | Trends | a not-applicable dimension (db) | "–" for Now and Change, no points | same; in Scores mode its cells are empty with the reason on hover, and "–" stays for a dimension with no grade |
 | RS | Settings | Overview sort | "Newest run" | "Newest measurement", the Main board's word: the sort orders repos by their newest record, and both views share one label |
+| RT | Run, RunFinding, Trends | skeptic verdict | upheld whenever the finding has a `verification` text | read from `status` and the exact `verification` strings the skill writes (`unverified`, `census-verified`, `re-checked by its auditor`, `not re-checked`, a skeptic's reason); the spec's verdict table |
+| RT | RunFinding | blocks after Verification | none | **Fix** when the finding has one, and **Cited files** as location chips with their short version |
+| RT | Run, Pickers, Trends | time of day | sample times | the runId's UTC stamp in the browser's local time; an imported record's runId (`T0000NN-nogit`) shows the day alone |
+| RT | Pickers | presets | Latest run, First run | same: "Previous run" is dropped, ‹ › replace it |
+| RT | Trends | input tokens tile hover | "Auditors + skeptics, all 8 runs in range." | same, or "…, k of N runs in range; N−k carry no cost." when imported runs have none |
+| RT | Trends | Lines / Scores | Lines on | Lines is the default and is not remembered |
+| RT | Run, Trends, RunFinding | widths | desktop only | at ≤ 700 px the report card drops Changed / Importers / Re-check and the line under each name, Scores scrolls, the modal is full-width |
