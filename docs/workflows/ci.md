@@ -24,10 +24,12 @@ The fourth context is a plain job, so it is named `tests-sync` with no `ci / ` p
 resolved by re-stamping, never by hand. The plan's suites mirror `package.json`: the `skill` suite's globs must match `test:skill`, and the `app` suite's
 env must match `test:app`. JSON takes no comment, so the rule lives here and in the skill; change the script and the suite in the same commit.
 
-**Not enforced** until release-kit's `main-pr-only` ruleset is applied: until then a red check does not block a merge, so read the checks before merging.
-Rulesets need GitHub Pro or a public repo, and the repo was private until it went public for exactly this. Once it is public, run release-kit's
-`scripts/apply-repo-settings.sh futin/audit-manager --dry-run`, then without `--dry-run`, once a PR has shown the four contexts by those exact names; it also
-sets the merge settings below, `allow_auto_merge` included, so `gh pr merge --auto` waits for the required checks.
+**Enforced** on `main` by release-kit's `main-pr-only` ruleset, applied 2026-12-03 with `scripts/apply-repo-settings.sh futin/audit-manager`: changes land
+only by PR, `ci / checks`, `ci / pr-title` and `ci / skills` must pass on a branch up to date with `main`, history stays linear, and `main` cannot be
+force-pushed or deleted. `tests-sync` is **not** required — the ruleset is shared across release-kit callers and names only the three `ci / …` contexts — so
+a red stamp does not block a merge or an auto-merge; read it before merging. The script also set the merge settings below, `allow_auto_merge` included, so
+`gh pr merge --auto` waits for the three required checks. After release-kit changes its ruleset, re-run the script (`--dry-run` first): it finds
+`main-pr-only` by name and updates it in place. Rulesets need GitHub Pro or a public repo; this one is public.
 
 ## Releases
 
@@ -70,8 +72,8 @@ The tag's subject is the release title the board's drawer shows.
 
 ## Repo settings
 
-The merge settings from release-kit's `scripts/apply-repo-settings.sh`, without its ruleset call — for a repo that cannot take the ruleset (see *Not
-enforced*); `apply-repo-settings.sh` sets them along with it:
+The merge settings from release-kit's `scripts/apply-repo-settings.sh`, without its ruleset call — for a repo that cannot take the ruleset (see
+*Enforced*); `apply-repo-settings.sh` sets them along with it:
 
 ```bash
 gh api -X PATCH repos/futin/audit-manager -F allow_squash_merge=true -F allow_merge_commit=false -F allow_rebase_merge=false -F delete_branch_on_merge=true -F allow_auto_merge=true -f squash_merge_commit_title=PR_TITLE -f squash_merge_commit_message=PR_BODY
