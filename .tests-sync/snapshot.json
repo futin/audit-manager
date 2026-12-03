@@ -1,15 +1,15 @@
 {
   "schema": 1,
-  "measured": "13af097b608179a46736b9a37e322af2e767fa3e",
+  "measured": "5cee7dc0316e24ae5625049c302cc6d7696c9ed5",
   "plan": "b4b81ccbba40e85cbbc6f1a4b019b8f7ff998bce",
   "inputs": {
     "jest.config.ts": "d319fc6874a81b5caf0540e689ef59f3caa861ed",
     "package.json": "09fd2eefc471da19bf133e33d14ce465400ffbb2",
     "pnpm-lock.yaml": "c9f77ef5c8f5c7ee64c7acdb140de4bbda8bc531",
-    "skills/audit/test/census-findings.test.mjs": "62d8eb6e6a821bbda8077e26ed6c51e358de393f",
+    "skills/audit/test/census-findings.test.mjs": "5a9524cfaeb52ae9295f541d1eb43a113d24ccb8",
     "skills/audit/test/census.test.mjs": "1f6cc05b886285c44082700ab7d81f6ccf97c310",
     "skills/audit/test/checkpoint.test.mjs": "726dc4bd0a20e5e0983f94391430b4431cc6d8a6",
-    "skills/audit/test/cli.test.mjs": "aa4c199d8d270c9bdcaf122ce1b1facefc13cece",
+    "skills/audit/test/cli.test.mjs": "aec68d3ba7ee26b3b5ca512978f3772e67de1955",
     "skills/audit/test/contract-docs.test.mjs": "1e705bd4b66245c43dbe3474d3dfd2979eb89db1",
     "skills/audit/test/fixture-legacy/bold-lines.md": "df040b1d71252135049dbf5647ee68c5d550841b",
     "skills/audit/test/fixture-legacy/bullets-heading.md": "27544de9d6bd00bb45f8d8b581563984b91cb6f8",
@@ -40,7 +40,7 @@
     "skills/audit/test/git-hardening.test.mjs": "fdc241c4930c5044a123b23930b1c64705231511",
     "skills/audit/test/grade.test.mjs": "fc5b626dde5055ff256adddcfe51180a875d63cb",
     "skills/audit/test/helpers.mjs": "29548c84e977952432e32c53689a3e9e4a7e4066",
-    "skills/audit/test/import-legacy.test.mjs": "977eccfeb1850194d3b95efe93bdeefaa4dea350",
+    "skills/audit/test/import-legacy.test.mjs": "18cf51bbc3445798550a41d731fa3e5b2b603f21",
     "skills/audit/test/ledger.test.mjs": "ce9a6572eb199a5ea80eaf39fd9a82680b48c8cc",
     "skills/audit/test/legacy-chain.test.mjs": "804feb55ad1df0fc9abbb77f609f021fc8c3137e",
     "skills/audit/test/legacy-parse.test.mjs": "33aa16e786cc445ddaed41cc38a20b9b40637d2f",
@@ -48,18 +48,18 @@
     "skills/audit/test/merge-ledger.test.mjs": "cf605bb278d1e224673272c89c306920d4abdc39",
     "skills/audit/test/module-graph.test.mjs": "463b8e55f61dd8b5cccc28c17136dd6f15f822e3",
     "skills/audit/test/reads.test.mjs": "f88135caa8262e0f0f35f7d46e57893909fca6e3",
-    "skills/audit/test/reconcile.test.mjs": "a52e119d964c18d735ed75481bd07c3c37afcf0a",
-    "skills/audit/test/record.test.mjs": "756741ee07d9ecf094e8e075773fe5c3de1c2dee",
+    "skills/audit/test/reconcile.test.mjs": "cec8aa8f0d17a3837386fc02913ccd037b9e0f04",
+    "skills/audit/test/record.test.mjs": "331e25226c2a272499d1a36409db7c88a59881b8",
     "skills/audit/test/register.test.mjs": "92923fe5d069b82042c5003af46930ea4bc0e510",
     "skills/audit/test/render-report.test.mjs": "864dd27e8a69e023ae006beb491708f8ffe231cf",
-    "skills/audit/test/report-name.test.mjs": "e4a97e17eb19b2f869c12d2d39ca9fb55c3cfca3",
+    "skills/audit/test/report-name.test.mjs": "5d191e024a05974871de6bb537b7ca6764100a59",
     "skills/audit/test/run-schema.test.mjs": "1d04b58a6f35a921cb50a1c4f497107c80fc9d15",
-    "skills/audit/test/runjson.test.mjs": "652efa9cd17556a147bf8d4f3c26101c29deae30",
+    "skills/audit/test/runjson.test.mjs": "50a3d229e319124d30d57caaadb08bc664b0d5a6",
     "skills/audit/test/scope.test.mjs": "fe7a59e395e6115d847db079e723924b8358bd18",
-    "skills/audit/test/seed-ledger.test.mjs": "57894ee64f389e2ee29c463b88e7be6f131677d3",
+    "skills/audit/test/seed-ledger.test.mjs": "72945e4b5f020df1025f1785fb0b1ff45fab6507",
     "skills/audit/test/skill-doc.test.mjs": "6ae4c27cbb9249f239ee164edde08b2e5d2130e3",
     "skills/audit/test/test-paths.test.mjs": "d4bb585a3a376990a03e1de84876ac245c80edcf",
-    "skills/docs-sync/tools/provenance.test.mjs": "2fbd592bb5838dffd2286c7f8327b89a2a110e00",
+    "skills/docs-sync/tools/provenance.test.mjs": "1df2d8a3f3ac39455f6f338ce7bd953df6914a68",
     "skills/tests-sync/test/fake-suite.mjs": "c5dd5f20074256b8f68a2bf825fdd7829de0070f",
     "skills/tests-sync/test/gate.test.mjs": "1c2dcfb241e8713f4b65623aa679093f177cc1ae",
     "skills/tests-sync/test/helpers.mjs": "d68955487b4fb209d79068768bd823fd3f9bc0e5",
@@ -950,10 +950,10 @@
         234
       ],
       "branches": [
-        114,
-        133
+        118,
+        137
       ],
-      "uncovered": "28-29,38,53,59,80-81,88,100,110,112-113,139,144,154,205,216"
+      "uncovered": "28-29,38,53,80-81,88,100,110,112-113,139,142,144,154,205,216"
     },
     "skills/audit/census.mjs": {
       "blob": "4c6c0b2d4645966fd8859fe65972f75a1177f630",
@@ -1037,14 +1037,14 @@
       "blob": "19f3652fbba569f2c298c19b30a09aece42b3235",
       "loaded": true,
       "lines": [
-        253,
+        256,
         277
       ],
       "branches": [
         72,
-        91
+        90
       ],
-      "uncovered": "41,63-65,80-84,99,101,120-121,124-126,132,142-145,164-166,171,177-179,192-194,207-210,234-236,269-272"
+      "uncovered": "41,63-65,80,99,101,120-121,124-126,132,142-145,164-166,171,177-179,192-194,207-210,234-236,269-272"
     },
     "skills/audit/ledger.mjs": {
       "blob": "9e5d94ee0ffa3a17e88f4855b0e8d5a5ef949fc4",
@@ -1159,9 +1159,9 @@
       ],
       "branches": [
         92,
-        100
+        99
       ],
-      "uncovered": "18,54,56,116,127,138,159,166"
+      "uncovered": "18,54,56,116,127,138,166"
     },
     "skills/audit/register.mjs": {
       "blob": "22f93949ddeb6ab8b2fea8b5e3d57a150d944fe6",
@@ -1184,23 +1184,23 @@
         162
       ],
       "branches": [
-        119,
-        135
+        120,
+        136
       ],
       "uncovered": "24,48,51,58-61,63,65,68,71,86,90,104,129,148"
     },
     "skills/audit/report-name.mjs": {
-      "blob": "7cdbb566ae7169bbf571dff961b3357967ef1f31",
+      "blob": "60b8802b3cb0399b9f3170152e704355ee0c8229",
       "loaded": true,
       "lines": [
-        20,
-        20
+        22,
+        22
       ],
       "branches": [
-        28,
-        35
+        27,
+        34
       ],
-      "uncovered": "10,17-19"
+      "uncovered": "12,19-21"
     },
     "skills/audit/run-schema.mjs": {
       "blob": "df06f1f1ea8a5ffd976654043a69f1b60069136c",
@@ -1210,8 +1210,8 @@
         80
       ],
       "branches": [
-        131,
-        150
+        132,
+        151
       ],
       "uncovered": "38,40-41,45,52,55-58,60-61,63,66,68,70-71,74-75"
     },
@@ -1224,9 +1224,9 @@
       ],
       "branches": [
         55,
-        66
+        63
       ],
-      "uncovered": "46,49,51-52,62,64,84,95,112-115,136-139"
+      "uncovered": "46,52,62,64,84,95,112-115,136-139"
     },
     "skills/audit/scope.mjs": {
       "blob": "678569b08740b93547828cccf07ef0a85fd84a62",
@@ -1245,14 +1245,14 @@
       "blob": "e623d9931007cc5d8d3928b13a00d9e53c7fb60a",
       "loaded": true,
       "lines": [
-        163,
+        168,
         175
       ],
       "branches": [
-        32,
-        52
+        37,
+        49
       ],
-      "uncovered": "28-30,34-35,41,45-47,49-52,57,59-60,80,84,90-92,95,104-107,121,129-131,137,145"
+      "uncovered": "28-30,41,45-47,49-52,57,59,80,104-107,137"
     },
     "skills/audit/test-paths.mjs": {
       "blob": "68ee0fda53b715c35799f5559b1ac40acf07aea0",
@@ -1271,14 +1271,14 @@
       "blob": "83820fc5d5dbf739e2b9148ca292a1c28f266e54",
       "loaded": true,
       "lines": [
-        697,
+        700,
         706
       ],
       "branches": [
-        289,
-        311
+        305,
+        320
       ],
-      "uncovered": "70,109-111,147,150,167,208,266-267,282-285,293,554,560,587,620-623,640-643,696,699-701"
+      "uncovered": "70,109-111,147,150,167,208,282,554,560,587,640-643,696,699-701"
     },
     "skills/tests-sync/tools/lcov.mjs": {
       "blob": "601ab9367cb4d53904a06fc3bd4b25e011509b1c",
