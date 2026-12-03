@@ -1,8 +1,10 @@
 // The repo state: every dimension's latest measurement plus one overall, carried in each run.json as `state`. Pure functions over parsed records; the
-// git-derived `changedSince` is filled in by runjson.mjs, and the reader `stateOf` is added alongside. Imports stay within grade, dimensions and run-schema.
+// git-derived `changedSince` is filled in by runjson.mjs, and the readers `stateOf` and `stateAfter` live here too.
+// Imports stay within grade, dimensions, report-name and run-schema.
 
 import { DIMENSIONS } from "./dimensions.mjs";
 import { gradeDimension, overallOf } from "./grade.mjs";
+import { parseReportName } from "./report-name.mjs";
 import { isNotRequested } from "./run-schema.mjs";
 
 /**
@@ -100,25 +102,77 @@ export function measuredAll(state, run) {
   return DIMENSIONS.every((dim) => state.dims[dim]?.status === "not-applicable" || (graded.dims.run.includes(dim) && isNum(graded.dimensions?.[dim]?.score)));
 }
 
+/** The newer of two files carrying one run id: higher date, then higher n (numeric); a name that does not parse loses to one that does. */
+function newerFile(a, b) {
+  const base = (f) => parseReportName(String(f).split("/").pop());
+  const pa = base(a);
+  const pb = base(b);
+  if (!pa || !pb) return pb ? b : a;
+  if (pa.date !== pb.date) return pa.date > pb.date ? a : b;
+  return pb.n > pa.n ? b : a;
+}
+
+/**
+ * The state a reader uses: spec "Which state a reader uses". Duplicate run ids keep the newest file; records are ordered by run id. The newest record's
+ * stored block is the state when its basis is exactly the set of run ids present; otherwise every record is regraded and folded from nothing, with
+ * `changedSince` null for every dimension the newest record did not measure (a fold cannot run git).
+ * @param {Array<{ file: string, run: object }>} records
+ * @returns {State|null}
+ */
+export function stateOf(records) {
+  const byId = new Map();
+  for (const rec of records) {
+    const held = byId.get(rec.run.runId);
+    byId.set(rec.run.runId, held ? (newerFile(held.file, rec.file) === held.file ? held : rec) : rec);
+  }
+  const ordered = [...byId.values()].sort((a, b) => (a.run.runId < b.run.runId ? -1 : a.run.runId > b.run.runId ? 1 : 0));
+  if (ordered.length === 0) return null;
+  const newest = ordered[ordered.length - 1].run;
+  const basis = newest.state?.basis;
+  if (Array.isArray(basis) && basis.length === ordered.length && ordered.every((r) => basis.includes(r.run.runId))) return newest.state;
+  let state = null;
+  for (const { run } of ordered) state = applyRun(state, regradeRun(run).run);
+  for (const e of Object.values(state.dims)) if (e.status === "measured" && e.runId !== newest.runId) e.changedSince = null;
+  return state;
+}
+
+/** The state after run `runId`: `stateOf` the records up to and including it, in run-id order. */
+export function stateAfter(records, runId) {
+  return stateOf(records.filter((r) => r.run.runId <= runId));
+}
+
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const nullableNum = (v) => v === null || isNum(v);
 const nullableStr = (v) => v === null || typeof v === "string";
 
-/** Problems with `run.state` as sentences; empty when the block is absent or valid. Keys outside DIMENSIONS are not allowed here (applyRun never writes them). */
+/**
+ * Problems with `run.state` as sentences; empty when the block is absent or valid.
+ * Keys outside DIMENSIONS are not allowed here (applyRun never writes them).
+ */
 export function validateState(run) {
   const state = run?.state;
   if (state === undefined) return [];
   if (!isObject(state)) return ["state must be an object"];
   const errors = [];
-  if (!Array.isArray(state.basis) || state.basis.length === 0 || !state.basis.every((b) => typeof b === "string")) errors.push("state.basis must be a non-empty array of run ids");
+  if (!Array.isArray(state.basis) || state.basis.length === 0 || !state.basis.every((b) => typeof b === "string")) {
+    errors.push("state.basis must be a non-empty array of run ids");
+  }
   else if (state.basis[state.basis.length - 1] !== run.runId) errors.push("state.basis must end with the record's own runId");
   const o = state.overall;
-  if (!isObject(o) || !nullableStr(o.grade) || !nullableNum(o.score) || !nullableStr(o.heldBy)) errors.push("state.overall must be { grade, score, heldBy }, each a value or null");
+  if (!isObject(o) || !nullableStr(o.grade) || !nullableNum(o.score) || !nullableStr(o.heldBy)) {
+    errors.push("state.overall must be { grade, score, heldBy }, each a value or null");
+  }
   if (!isObject(state.dims)) return [...errors, "state.dims must be an object"];
   for (const [dim, e] of Object.entries(state.dims)) {
     const at = `state.dims.${dim}`;
-    if (!DIMENSIONS.includes(dim)) { errors.push(`${at}: not a known dimension`); continue; }
-    if (!isObject(e)) { errors.push(`${at} must be an object`); continue; }
+    if (!DIMENSIONS.includes(dim)) {
+      errors.push(`${at}: not a known dimension`);
+      continue;
+    }
+    if (!isObject(e)) {
+      errors.push(`${at} must be an object`);
+      continue;
+    }
     if (e.status === "measured") {
       if (!Number.isInteger(e.score) || e.score < 0 || e.score > 100) errors.push(`${at}.score must be an integer from 0 to 100`);
       if (typeof e.grade !== "string") errors.push(`${at}.grade must be a letter`);

@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { DIMENSIONS } from "../dimensions.mjs";
 import { gradeDimension } from "../grade.mjs";
 import { isNotRequested, NOT_REQUESTED } from "../run-schema.mjs";
-import { applyRun, measuredAll, regradeRun, validateState } from "../state.mjs";
+import { applyRun, measuredAll, regradeRun, stateAfter, stateOf, validateState } from "../state.mjs";
 
 const SEVEN = { architecture: [80, "B"], "fe-be": [71, "C"], runtime: [97, "A"], tests: [84, "B"], docs: [92, "A"], bugs: [83, "B"], security: [100, "A"] };
 
@@ -163,4 +163,109 @@ test("measuredAll", () => {
   unscored.dimensions.docs = { grade: null };
   assert.equal(measuredAll(naDb, unscored), false);
   assert.equal(DIMENSIONS.length, 8);
+});
+
+// ---- stateOf / stateAfter ----
+
+const stripChanged = (s) => {
+  const c = structuredClone(s);
+  for (const e of Object.values(c.dims)) if (e.status === "measured") delete e.changedSince;
+  return c;
+};
+
+/** Three chained records, each carrying the block applyRun writes; `files` names them. */
+function chain() {
+  const runs = [
+    run("20261201T100000Z-aaaa", SEVEN, { skipped: { db: "no datastore in scope" } }),
+    run("20261202T100000Z-bbbb", { docs: [95, "A"] }, { commit: "bbb2222" }),
+    run("20261203T100000Z-cccc", { tests: [60, "C"] }, { commit: "ccc3333" }),
+  ];
+  let state = null;
+  const records = runs.map((r, i) => {
+    state = applyRun(state, regradeRun(r).run);
+    return { file: `2026-12-0${i + 1}-audit.json`, run: { ...r, state } };
+  });
+  return records;
+}
+
+test("stateOf of nothing is null", () => {
+  assert.equal(stateOf([]), null);
+});
+
+test("stateOf reuses the newest block when its basis is the set of ids present", () => {
+  const records = chain();
+  records[2].run.state.dims.architecture.changedSince = 7;
+  assert.equal(stateOf(records).dims.architecture.changedSince, 7);
+  assert.equal(stateOf([...records].reverse()).dims.architecture.changedSince, 7);
+});
+
+test("stateOf folds when the basis does not match, with changedSince null for what the newest did not measure", () => {
+  const records = chain();
+  records[2].run.state.dims.architecture.changedSince = 7;
+  const s = stateOf([records[0], records[2]]);
+  assert.equal(s.dims.tests.score, 60);
+  assert.deepEqual(s.basis, [records[0].run.runId, records[2].run.runId]);
+  assert.equal(s.dims.tests.changedSince, 0);
+  for (const dim of ["architecture", "fe-be", "runtime", "docs", "bugs", "security"]) assert.equal(s.dims[dim].changedSince, null, dim);
+});
+
+test("stateOf sorts unordered input by run id", () => {
+  const records = chain();
+  const a = stateOf([records[0], records[2]]);
+  assert.deepEqual(stateOf([records[2], records[0]]), a);
+});
+
+test("duplicate run ids keep the newest file by date then n, not by string", () => {
+  const mk = (file, score) => ({ file, run: run("20261201T100000Z-aaaa", { docs: [score, "B"] }) });
+  for (const [lo, hi] of [["2026-12-01-audit.json", "2026-12-01-audit-2.json"], ["2026-12-01-audit-3.json", "2026-12-01-audit-10.json"]]) {
+    const a = mk(lo, 70);
+    const b = mk(hi, 90);
+    assert.equal(stateOf([a, b]).dims.docs.score, 90, `${lo} ${hi}`);
+    assert.equal(stateOf([b, a]).dims.docs.score, 90, `${hi} ${lo}`);
+  }
+});
+
+test("a stored block agrees with the fold of the same records except changedSince", () => {
+  const runs = [
+    run("20261201T100000Z-aaaa", SEVEN, { skipped: { db: "no datastore in scope" } }),
+    run("20261202T100000Z-bbbb", { docs: [95, "A"], bugs: [50, "D"] }, { commit: "bbb2222", tier: "quick", CIM: [0, 0, 1] }),
+    run("20261203T100000Z-cccc", {}, { skipped: { tests: "no test files", security: "Not requested" } }),
+    run("20261204T100000Z-dddd", { tests: [60, "C"], db: [88, "B"] }, { commit: "ddd4444" }),
+  ];
+  let state = null;
+  const records = runs.map((r, i) => {
+    state = applyRun(stateOf(runs.slice(0, i).map((p, j) => ({ file: `f${j}`, run: p }))), regradeRun(r).run);
+    return { file: `2026-12-0${i + 1}-audit.json`, run: { ...r, state } };
+  });
+  let folded = null;
+  for (const r of records) folded = applyRun(folded, regradeRun(r.run).run);
+  assert.deepEqual(stripChanged(stateOf(records)), stripChanged(folded));
+});
+
+test("imports plus one new run keep the imported dimensions", () => {
+  const imp = (runId, dim, C, I, M, extra = {}) => ({
+    file: `${runId}.json`, run: {
+      schema: 1, runId, date: "2026-11-01", findings: [], imported: { from: "x", at: "2026-11-02" }, census: { loc: { total: 1000 } },
+      dims: { run: [dim], skipped: extra.skipped ?? [] }, dimensions: { [dim]: { grade: "B", C, I, M } },
+    },
+  });
+  const records = [
+    imp("20261101T000000Z-i1", "architecture", 0, 1, 2),
+    imp("20261102T000000Z-i2", "tests", 1, 0, 4, { skipped: [{ dim: "security", reason: "no auth surface found" }] }),
+    { file: "2026-12-01-audit.json", run: run("20261201T100000Z-aaaa", { docs: [92, "A"] }) },
+  ];
+  const s = stateOf(records);
+  const a = gradeDimension({ C: 0, I: 1, M: 2, loc: 1000 }).score;
+  const t = gradeDimension({ C: 1, I: 0, M: 4, loc: 1000 }).score;
+  assert.notEqual(a, t);
+  assert.equal(s.dims.architecture.score, a);
+  assert.equal(s.dims.tests.score, t);
+  assert.equal(s.dims.docs.score, 92);
+  assert.equal(s.dims.security, undefined);
+});
+
+test("stateAfter is stateOf of the records up to and including a run", () => {
+  const records = chain();
+  assert.deepEqual(stateAfter(records, records[1].run.runId), stateOf(records.slice(0, 2)));
+  assert.deepEqual(stateAfter(records, records[2].run.runId), stateOf(records));
 });
