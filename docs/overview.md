@@ -5,7 +5,7 @@ dimensions and writes a severity-ranked report, a machine-readable run record an
 (`skills/docs-sync/`) keeps reference docs in line with the code by each doc's provenance stamp, against `docs/.docs-sync.yml`; `/tests-sync`
 (`skills/tests-sync/`) measures test coverage per source file and stamps it in the measured repo's `.tests-sync/` (`/audit` never writes it). The board under
 `server/`, `client/` and `shared/` is a local, read-only web app that charts those records across every repo the skill has audited. The two meet only through
-files on disk and five skill modules the board imports; neither calls the other. Install, run and develop commands are in the [README](../README.md).
+files on disk and six skill modules the board imports; neither calls the other. Install, run and develop commands are in the [README](../README.md).
 
 ## Map
 
@@ -38,11 +38,14 @@ the docs above describe what the code does now.
   [audit-skill.md](subsystems/audit-skill.md).
 - **The board owns no audit data.** Every request reads the registry and each registered repo's `audits/` folder straight off disk. It writes only its own
   `settings.json` and, on Remove, `registry.json`; compose mounts the projects tree read-only. See [board.md](subsystems/board.md).
+- **The board shows the repo's state, not its newest run.** A run may measure only some dimensions, so each record carries a `state` block: every dimension's
+  latest measurement plus one overall (`skills/audit/state.mjs`, [run-json.md](subsystems/run-json.md)). A repo's landing page, the Overview and the Trends
+  grid read it; the Run page still shows one run as it was.
 - **The run record is the contract between them.** [run-json.md](subsystems/run-json.md) is the schema; the board validates every record with the skill's
   own `validateRun` rather than a copy. The coverage ledger is the skill's alone — the board never reads it.
 - **The board imports the skill, never the other way round.** [`server/src/skill/skill.ts`](../server/src/skill/skill.ts) loads `run-schema.mjs`,
-  `dimensions.mjs`, `register.mjs`, `grade.mjs` and `report-name.mjs`, so the record check, the dimension order, the registry format, the score formula and
-  the report file-name grammar each have one home.
+  `dimensions.mjs`, `register.mjs`, `grade.mjs`, `report-name.mjs` and `state.mjs`, so the record check, the dimension order, the registry format, the score
+  formula, the report file-name grammar and the repo-state rules each have one home.
   Nothing under `skills/` imports the app's dependencies.
 - **The audit skill imports one function from the docs-sync skill beside it.** `census.mjs` loads `snapshot()` from
   [`skills/docs-sync/tools/provenance.mjs`](../skills/docs-sync/tools/provenance.mjs), so a repo's docs are measured by the same checker `/docs-sync`

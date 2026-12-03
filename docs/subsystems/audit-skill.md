@@ -34,7 +34,7 @@ re-dispatched. Step 7 deletes `$STATE` once the report has been checked, and onl
 | 4 Docs-sync merge | `census-findings.mjs merge` (every run) | `findings.json`, `census-findings.json`, `census.json`, `scope.json`, `priors-routed.json`, the prior | `findings.json`, only when it changed |
 | 5 Grade | [`grade.mjs`](../../skills/audit/grade.mjs) | `findings.json`, `census.json` `loc`, `scope.json` | `grades.json` |
 | 6 Stats | [`record.mjs`](../../skills/audit/record.mjs) `--dry-run` | `scope.json`, `spans/` | `coverage-stats.json` |
-| 6 Record | [`runjson.mjs`](../../skills/audit/runjson.mjs) | every `$STATE` piece, `agents.json`'s transcripts | `audits/<date>-audit[-N].json` |
+| 6 Record | [`runjson.mjs`](../../skills/audit/runjson.mjs) | every `$STATE` piece, `agents.json`'s transcripts, the other valid records in `audits/` (for the state) | `audits/<date>-audit[-N].json` |
 | 6 Report | [`render-report.mjs`](../../skills/audit/render-report.mjs) | that `.json` alone | the `.md` beside it (stdout) |
 | 6 Ledger | `record.mjs` | `scope.json`, `spans/`, the existing ledger | `audits/coverage.json` |
 | 6 Register | [`register.mjs`](../../skills/audit/register.mjs) | the registry | `~/.audit-manager/registry.json` (or `$AM_HOME`) |
@@ -119,12 +119,32 @@ the file only when that changes it. `grade.mjs` then scores each dimension that 
 rounded mean capped at 15 points above the weakest dimension, and `heldBy` names that dimension only when the cap strictly decided it. SKILL.md §5 has the
 anchor tables; the board imports the same functions rather than restating the formula.
 
+### The repo state
+
+A run measures some of the dimensions, so its own overall describes only those. [`state.mjs`](../../skills/audit/state.mjs) holds the repo's picture: every
+dimension's latest measurement, whichever run made it, plus one overall over all of them. It is a pure module (imports only `grade.mjs`, `dimensions.mjs`,
+`run-schema.mjs` and `report-name.mjs`) and the one place the rules live; the board calls the same functions through the bridge. `applyRun(previous, run)`
+folds one run into the previous state: a dimension the run scored replaces its entry, a dimension recon skipped becomes a not-applicable entry (an
+imported record's skips are free text and change nothing), a dimension nobody requested is left alone, and the overall is recomputed with `grade.mjs`
+`overallOf`. `regradeRun` scores a record that was never scored, in memory, so old and imported records fold too. `stateOf(records)` is what a reader uses:
+it keeps the newer file when a run id repeats (`distinctRecords`) and returns the newest record's stored block when its `basis` is exactly the run ids on
+disk, otherwise it regrades and folds every record from nothing; `stateAfter(records, runId)` is the same up to one run, and `measuredAll` says whether a
+run scored every applicable dimension. `validateState` checks a stored block. The block's fields are in [run-json.md](run-json.md).
+
+`runjson.mjs` is the writer: it reads the other valid records beside the one it is about to write (`siblingRecords`, by the board's reader rules, never
+the record itself, so a retry does not fold its earlier self), folds this run into `stateOf` of them, and sets each older entry's `changedSince` to the
+number of files in that dimension's census scope that `git diff --name-only` (through `gitSafe`) reports between the entry's commit and this run's, null
+when that cannot be known. It also normalises `dims.skipped` so a dimension nobody requested always reads `not requested` (`NOT_REQUESTED`), which is how
+`applyRun` tells it from a census skip. A state block that fails `validateState` stops the write, like `validateRun`.
+
 ### Record, render, ledger
 
 `runjson.mjs` assembles the run record from `$STATE`: it keeps a matched prior's id and numbers every other finding `F-<runId>-<n>`, attaches each cited
 file's version from `scope.json`, and sums the auditors' and skeptics' token usage from the transcripts listed in `agents.json`, once per API message.
 It refuses to write — exit 1, nothing on disk — when `validateRun` fails or when a routed prior finding is missing from `findings.json`, so a prior can
-never silently drop out of the chain. `render-report.mjs` builds the nine-section markdown from that record alone, by concatenation, because finding text
+never silently drop out of the chain. `render-report.mjs` builds the nine-section markdown from that record alone (plus `## State after this run` after the
+report card when the record has a `state` block: the repo's overall and a row per dimension the state holds, or one line when this run measured every
+applicable dimension), by concatenation, because finding text
 fed to `String.prototype.replace` as a replacement would have `` $` `` and `$&` expanded (a test renders both verbatim).
 
 `record.mjs` turns spans into ledger entries: a file whose captured lines an auditor read at least half of is `read`; a dispatched file read less is
@@ -146,9 +166,11 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
   `--no-register`. What an imported record holds is in [run-json.md](run-json.md).
 - Two leaf modules, which import nothing, hold what the scripts above and the board share.
   [`report-name.mjs`](../../skills/audit/report-name.mjs) is the report file-name grammar: `parseReportName` reads `<date>-audit[-N]` and the legacy
-  `<date>-N-audit` (`.md` or `.json`) and rejects a name with a number in both positions, and `formatReportName` writes either spelling; merge-ledger,
+  `<date>-N-audit` (`.md` or `.json`) and rejects a name with a number in both positions or a canonical suffix `formatReportName` never writes (`-audit-1`,
+  `-audit-0`, `-audit-02`), and `formatReportName` writes either spelling; merge-ledger,
   legacy-chain, import-legacy and the board's reader all go through it. [`run-schema.mjs`](../../skills/audit/run-schema.mjs) holds `validateRun` and
-  the schema's vocabulary, including `STATUS_CLASS` — each finding status marked open, graded and prior-open — from which `STATUSES` and the
+  the schema's vocabulary, including `NOT_REQUESTED` (the `dims.skipped` reason of a dimension nobody asked for) and `STATUS_CLASS` — each finding status marked
+  open, graded and prior-open — from which `STATUSES` and the
   `OPEN_STATUSES`, `GRADED_STATUSES` and `PRIOR_OPEN_STATUSES` sets that reconcile, legacy-chain, grade and render-report use are derived.
 
 ## Interfaces
@@ -158,12 +180,14 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
   the ledger's `scope` field (the package path inside the work tree) makes a ledger from another scope unusable rather than silently reused.
 - **The registry.** `register.mjs` upserts the audited folder (by realpath, with its scope and a display name) into `registry.json` under `AM_HOME` or
   `~/.audit-manager`, with a temp-file-and-rename write. It is the one write outside the audited repo. `--remove` drops a folder's entries.
-- **The board.** The server loads five skill modules at runtime through
+- **The board.** The server loads six skill modules at runtime through
   [`server/src/skill/skill.ts`](../../server/src/skill/skill.ts): `run-schema.mjs` for `validateRun`, `dimensions.mjs` for the dimension list,
-  `register.mjs` for the registry functions, `grade.mjs` for the score formula and letter bands, and `report-name.mjs` for the report file-name grammar.
+  `register.mjs` for the registry functions, `grade.mjs` for the score formula and letter bands, `report-name.mjs` for the report file-name grammar, and
+  `state.mjs` for the repo state (regrading, folding, `stateOf` / `stateAfter`, `validateState`).
   `register.mjs`'s JSDoc is the board's type for it, emitted into the committed `register.d.mts` by `pnpm types:skill`. A test reads the module list out of
   `skill.ts` and asserts that none of their import graphs reaches `runjson.mjs`, `checkpoint.mjs`, `reads.mjs`, `record.mjs`, `ledger.mjs` or
-  `census.mjs`, and that `dimensions.mjs`, `lines.mjs`, `report-name.mjs` and `run-schema.mjs` import nothing. What the board reads from `audits/` is
+  `census.mjs`, and that `dimensions.mjs`, `lines.mjs`, `report-name.mjs` and `run-schema.mjs` import nothing, and `state.mjs` imports only `grade.mjs`,
+  `dimensions.mjs`, `run-schema.mjs` and `report-name.mjs`. What the board reads from `audits/` is
   listed in [run-json.md](run-json.md); it never reads `coverage.json`.
 - **The plugin install.** The skill ships as the `audit-manager` Claude Code plugin (`.claude-plugin/`), and the installed copy is a copy, not a link:
   `pnpm run plugin:sync` ([`bin/plugin-sync.js`](../../bin/plugin-sync.js)) reinstalls it from pushed work. The model runs each script as
@@ -194,7 +218,8 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
   default runner. That default, used by the standalone `/docs-sync` CLI, keeps the repo's own config, which on the user's own repo is wanted. This
   covers the git calls only: knip has its own `--trusted` gate above.
 - **One entry guard.** Every CLI guards its main with `isMain(import.meta.url)`, which resolves `process.argv[1]` through `fs.realpathSync`; the library
-  modules (`cli`, `dimensions`, `git`, `lines`, `ledger`, `reads`, `legacy-parse`, `legacy-chain`, `report-name`, `run-schema`, `md-links`, `test-paths`)
+  modules (`cli`, `dimensions`, `git`, `lines`, `ledger`, `reads`, `legacy-parse`, `legacy-chain`, `report-name`, `run-schema`, `state`, `md-links`,
+  `test-paths`)
   have no main. Tests assert the realpath comparison lives only in `cli.mjs` and that every skill CLI still runs its main through a symlinked skill
   directory. Without it, a CLI reached through the symlink was a silent no-op that exited 0 (the comment in `cli.mjs` records the incident).
 - **Strict flags.** Skill CLIs that take flags parse them with `parseCli` (strict `node:util` `parseArgs`); an unknown flag or a flag missing its value is a

@@ -23,10 +23,12 @@ API path is never answered with the SPA's `index.html`. Without a bundle the ser
 
 ### The skill bridge
 
-The board does not copy the skill's logic; it imports it. [`skill.ts`](../../server/src/skill/skill.ts) loads five of `skills/audit/`'s ESM modules once
+The board does not copy the skill's logic; it imports it. [`skill.ts`](../../server/src/skill/skill.ts) loads six of `skills/audit/`'s ESM modules once
 per process and provides them as the global `SKILL` token: `validateRun` from `run-schema.mjs`, `DIMENSIONS` from `dimensions.mjs`, the registry functions
 from `register.mjs`, `gradeDimension` / `overallOf` / `BANDS` from `grade.mjs`, which is the one place the score formula lives, and `parseReportName` from
-`report-name.mjs`, the one report file-name grammar. None of their import graphs reaches the transcript, ledger, record or census code (a test reads the
+`report-name.mjs`, the one report file-name grammar, and the `state` module from `state.mjs` (`regradeRun`, `applyRun`, `measuredAll`, `distinctRecords`,
+`stateOf`, `stateAfter`, `validateState`), the one home of the repo-state rules, loaded after the four modules it imports. None of their import graphs reaches
+the transcript, ledger, record or census code (a test reads the
 list out of `skill.ts`), so a failure there cannot stop the board from booting. The server compiles to
 CommonJS, where a dynamic `import()` in a `.ts` file turns into `require()` and cannot load ESM under Jest, so the one real `import()` sits in
 [`import-esm.cjs`](../../server/src/skill/import-esm.cjs), which neither compiler touches. The modules load one at a time because Jest's module linker fails
@@ -49,7 +51,8 @@ dropped, first one wins. Each entry gets an opaque row id, the first 12 hex char
 [`readRow`](../../server/src/records/reader.ts) turns one entry into a row and is the only code that reads an audited repo. It lists `<path>/audits/` and
 keeps names `parseReportName` accepts, the three shapes `<day>-audit`, `<day>-audit-N` and the older `<day>-N-audit`, each `.json` or `.md` (a name with a
 number in both positions is none of them); anything that is not a
-regular file (`lstat`, so a symlink is skipped) is ignored. Each `.json` is parsed, must have `schema: 1`, and must pass the skill's `validateRun`;
+regular file (`lstat`, so a symlink is skipped) is ignored. Each `.json` is parsed, must have `schema: 1`, and must pass the skill's `validateRun` and, when it
+carries a `state` block, `validateState`;
 otherwise it lands in the row's `unreadable` list with its cause instead of failing the row. A `.md` with no `.json` beside it only adds to `mdOnly`. Valid
 records are sorted by `runId`, so the last is the latest run and the one before it the prior. A record's **run day** is the date in its filename, never
 `run.date`; the record's own `repo` field is never compared with the entry's path (the spec's §5 explains both: `date` is UTC, and a record merged from
@@ -62,23 +65,40 @@ prunes, and neither does a list over an unreadable registry. A count cap would t
 read would evict the one the next list needs first.
 
 A record the skill never scored (anything imported, anything written before scores existed) is scored in memory by
-[`regrade`](../../server/src/records/regrade.ts) with the skill's `grade.mjs`. A record with `overall.score` and a `score` on every ran dimension is served
+[`regrade`](../../server/src/records/regrade.ts), a thin call to the skill's `regradeRun` (which uses `grade.mjs`). A record with `overall.score` and a `score`
+on every ran dimension is served
 as written; anything else is regraded whole, and `regraded.printed` keeps the letter the record itself carried so the UI can say the markdown report prints
 an older letter. The input is never mutated. The rules are in the [health-score spec](../superpowers/specs/2026-11-30-health-score-design.md).
 
 ### Rows, runs and trends
 
 [`RowsService`](../../server/src/rows/rows.service.ts) builds every response from `readRow` output, fresh per request. The row list carries, per row, the
-latest run's summary (overall, a grade per dimension in the skill's `DIMENSIONS` order, open counts, mode), the prior run's grade and score, the run count,
-`mdOnly` and the unreadable files. The per-row routes return the run list, one run's full record with its prior run, and the `.md` report — always the file
+latest run's summary (open counts, mode and the run's own overall and grades), the row's `repoState` (below), whether there is a prior run, the run count,
+`mdOnly` and the unreadable files. The per-row routes return the run list, the repo's state view, one run's full record with its prior run, and the `.md` report
+— always the file
 beside the record's own `.json`, never `run.reportPath`, and only when it is a regular file. The run detail's `hasReport` comes from the same lookup, so
 the Run page draws its Markdown report link only when the report route would serve the file.
 
 The derived values both sides need live in [`shared/derive.ts`](../../shared/derive.ts), so server and client agree: which finding statuses count as open
 (`openCounts` counts each open finding once by severity, however many dimensions it names), the tier and mode label of a run, and calendar-day helpers.
 
+The repo state is read, never rebuilt by the board: [`repo-state.ts`](../../server/src/rows/repo-state.ts) shapes the skill's `stateOf` and `stateAfter`
+(through a `RepoStateReader` over one row's records) and its `measuredAll`, and runs no git, so a state the skill had to fold keeps `changedSince` null. A
+row's `repoState` carries the overall (with `heldBy`), one cell per dimension in `DIMENSIONS` order (grade, score, the measuring record's run day, depth,
+`changedSince`, or why it does not apply, null when nobody requested it), what the newest record measured (its day, mode label and, unless it measured every
+applicable dimension, which dimensions), the overall of the state after the record before it, and the difference. `GET rows/:id/state` returns the State
+view's data: the overall with the mean of the measured scores, the basis (run count and first and last day), open counts from the newest record, a card per
+dimension (with open counts for that dimension, tier, files in scope and read share) and the newest five records as measurements, each with the overall after
+it and its change from the record before. A row with no valid record answers with its row state and no `state`. The run detail adds `stateAfter`: the
+overall of the state after that run, or null when the run measured every applicable dimension of it. Run days come from the measuring record's file name,
+falling back to a run id's digits only when that record is gone. Duplicate run ids are resolved by the skill's `distinctRecords`, the same rule `stateOf`
+applies, so the board and the skill agree on which records count.
+
 [`buildTrends`](../../server/src/rows/trends.ts) is pure — no clock, no I/O. It picks runs by `last=N|all` or by a `from`/`to` pair of run days, builds one
-column per run, and for a dimension a run did not cover carries the most recent real cell from inside the range, marked `carried`. It also returns the up to
+column per run, and draws each column from the repo state after that run (`stateAfter`): a dimension that run did not measure shows its latest earlier
+measurement, marked `carried`, from any
+earlier run, in range or not; a dimension the state holds as not applicable is marked so, with its reason; the column's overall is the state's, not the run's.
+It also returns the up to
 ten longest-open findings of the newest picked run (by first-seen day, then severity). The server never resolves a relative range: "last 30 days" is turned
 into `from`/`to` by the browser ([`range.ts`](../../client/src/lib/range.ts)), and the spec's "one clock" rule (§5) makes the browser's local date the only
 "today". A malformed or inverted range is a 400.
@@ -108,12 +128,13 @@ failed read is the empty shape, never an error status, and the client then shows
 ### The client
 
 [`App.tsx`](../../client/src/App.tsx) is the shell: a side rail of rows, and one view chosen by the hash route ([`route.ts`](../../client/src/lib/route.ts)):
-Overview, a repo's Run page (optionally a given run and finding), its Trends page (optionally a range), and Settings. Any hash it cannot parse is the
+Overview, a repo's State page (`#/r/<row>`, its landing page), its Run page (`#/r/<row>/run`, the newest run, optionally a given run and finding), its Trends
+page (optionally a range), and Settings. Any hash it cannot parse is the
 Overview. The shell loads `/api/meta`, `/api/rows` and the board settings together, and refetches meta and rows on every route change and whenever the tab
 becomes visible again, so a repo re-audited or registered elsewhere shows up without a reload. Until the board settings have loaded (a first load that
 failed and recovered through a refresh rather than Retry), each refresh asks for them too. Every fetch takes a ticket and only the newest may write, so
 a slow answer never overwrites a newer one; each fetch also aborts the one before it.
-The Run and Trends views fetch their own run detail or trends, keyed by row and run or range; a refreshed row
+The State, Run and Trends views fetch their own state, run detail or trends, keyed by row and run or range; a refreshed row
 list refetches them only when the row's run set changes (its latest run id or run count), keeping the old answer on screen until the new one arrives.
 The Run page's findings pane writes each pick into the hash with `replaceState` and is keyed on the run alone, so a re-render that reads that write back
 keeps the picked tab and row, while navigation to another finding selects it.
@@ -124,6 +145,16 @@ its machine code from [`shared/errors.ts`](../../shared/errors.ts) (`no-such-rep
 never on the message text. Every request is abandoned after `REQUEST_TIMEOUT_MS` (15 s, headers and body together) as `ApiDownError`, so an API that
 accepts the connection and then stalls still shows the Retry panel. A caller may pass an `AbortSignal`; aborting it rejects with an `AbortError`, never
 `ApiDownError`, so a superseded request never shows the panel. The shell and the Run and Trends views abort their own superseded requests.
+
+The State view ([`views/State/`](../../client/src/views/State/)) is a repo's landing page, and the side rail, the Overview rows and the Overview's grade grid
+all
+open it. It draws a summary strip (overall, what the newest record measured, how many runs built the state, the oldest measurement, open counts), a card per
+dimension (latest grade and score, age, files changed since and of how many in scope, ledger read share, open counts linking to the newest run, and the
+`/audit <dim>` command to copy), and the newest five measurements linking to their Run pages. A dimension measured more than the Stale after setting ago is
+ringed and tagged stale. The Overview is built from each row's `repoState` the same way: the overall and every dimension cell are the state's, a stale
+cell is ringed, the row's pill counts its stale dimensions, the Stale dimensions KPI sums them across repos, and the Last measured and vs prior state
+columns read the state's newest record and its change. The Run page's summary adds a link to the State when the run left part of its state to earlier
+runs (`stateAfter`).
 
 The view switch sits inside an [`ErrorBoundary`](../../client/src/components/ErrorBoundary.tsx) keyed on the route: a page that throws while drawing is
 replaced by a `This page could not be drawn: <message>` alert, the rail stays usable, and any navigation clears it.
@@ -168,8 +199,9 @@ row's path, and the shell reloads. The repo comes back on its next `/audit`, whi
   leaves the files untouched ([`host-guard.e2e.test.ts`](../../test/server/host-guard.e2e.test.ts)).
 - **Vite serves only `client/`, `shared/` and `node_modules`**, with `fs.strict` on, so the dev server cannot hand out the rest of the checkout
   ([`vite-fs.test.ts`](../../test/vite-fs.test.ts)).
-- **Scores come from the skill.** The board never reimplements the grade formula or the dimension order; it calls `grade.mjs` and reads `DIMENSIONS` and
-  `BANDS` through the bridge.
+- **Scores and the state come from the skill.** The board never reimplements the grade formula, the dimension order or the repo-state rules; it calls
+`grade.mjs`
+  and `state.mjs` and reads `DIMENSIONS` and `BANDS` through the bridge, and it never runs git to refresh a state.
 - **Run day is the filename's date, and the browser's date is the only "today".** The server computes nothing against its own clock.
 - **The client branches on error codes, not messages**, and on `ApiDownError` versus `ApiError` for an unreachable API versus the API's own error.
 

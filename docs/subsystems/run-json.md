@@ -4,7 +4,9 @@ One file per /audit run, written beside its markdown report as `audits/<date>-au
 `$STATE`; `skills/audit/render-report.mjs` renders the markdown report from it alone. The board reads this file, the registry
 (`~/.audit-manager/registry.json`) and, from the same `audits/` folder, the `.md` report beside each record (served as is, never parsed) and the count of
 markdown reports that have no record beside them. It treats a record whose `schema` is not 1, or that fails `validateRun`, as unreadable.
-`validateRun` in `skills/audit/run-schema.mjs` checks the fields marked *checked*.
+`validateRun` in `skills/audit/run-schema.mjs` checks the fields marked *checked*; `validateState` in `skills/audit/state.mjs` checks the `state` block when a
+record has one, and the
+board's reader treats a record that fails either as unreadable.
 
 A field the report needs and this page lacks is added here first, then to the code — never improvised in one place.
 
@@ -23,7 +25,7 @@ A field the report needs and this page lacks is added here first, then to the co
 | `serial` | boolean | The invocation used `serial` (`manifest.json` `serial`, default false). |
 | `mode` | `{ [dim]: { mode, reason? } }` | Per dimension that ran: `delta` or `full`, and for `full` why — `requested`, `no coverage ledger`, `coverage ledger unreadable: <cause>`, `coverage ledger scope differs`, `quick tier`, `census unavailable for <dim>`. |
 | `dims.run` | string[] | *checked.* Dimensions that ran, in the fixed dimension order. |
-| `dims.skipped` | `[{ dim, reason }]` | *checked.* Dimensions recon skipped, with the census reason, and dimensions the user did not request (reason `not requested`) (`report-extras.json` `skippedDims`). |
+| `dims.skipped` | `[{ dim, reason }]` | *checked.* Dimensions recon skipped, with the census reason, and dimensions the user did not request (reason `not requested`, the `NOT_REQUESTED` constant in `run-schema.mjs`) (`report-extras.json` `skippedDims`). `runjson.mjs` normalises it: a reason that reads `not requested` (case and surrounding whitespace ignored) is written as the constant, and every dimension that is neither in `dims.run` nor named in `skippedDims` is added with that reason. Any other wording is a census reason. |
 | `priorReport` | string \| null | Path of the prior markdown report, null on a first audit. |
 | `reportPath` | string | Path of this run's markdown report. |
 | `overall` | `{ grade, bump, score, heldBy? }` | *checked:* `score` an integer 0–100 or null, `heldBy` a string when present. Overall grade (`A`–`F`, null when nothing ran) and score (integer 0–100, null when nothing ran); `heldBy` names the dimension whose cap held the score down, only when the cap applied. `bump` is kept for old records and is always `false` now (`grades.json`). |
@@ -35,6 +37,7 @@ A field the report needs and this page lacks is added here first, then to the co
 | `notCovered` | string[] | The *Not covered* bullets of SKILL.md §6, markdown, without the leading `- `. |
 | `unparsed` | string[] | Auditor lines step 4 could not parse, verbatim. Rendered under *Refuted*, marked `unparsed`. |
 | `cost` | object | See *Cost*. |
+| `state` | object | Optional. The repo's state as of this run; see *`state`*. Absent on records from before it existed and on imported records. |
 
 An imported record holds only what its markdown report states. Its `runId` is `<YYYYMMDD>T0000<NN>-nogit`, `NN` being the report's 0-based position
 among that day's reports. `commit` and `cost` are null, `mode` is `{}`, every dimension's `buckets` is null, `cited` entries carry no `v`, and
@@ -64,6 +67,46 @@ markdown prior.
 | `buckets.sampleOldest` | Oldest coverage date among this run's *sample* files, null with an empty sample. Feeds the Mode header. |
 
 Every `buckets` field from `dispatched` on is null for a dimension that keeps no ledger (census unavailable).
+
+## `state`
+
+The repo's state after this run: every dimension's latest measurement, whichever run made it, and one overall over them. `runjson.mjs` writes it on every
+run, built from the other valid records beside it in `audits/` (not the record being retried) plus this run (`applyRun` in `skills/audit/state.mjs`). A
+record without the block still works everywhere: readers rebuild it from the records. The block never changes a score; it records which run each number
+came from.
+
+| Field | Meaning |
+|---|---|
+| `state.basis` | *checked.* Run ids of every record folded into this state, oldest first; a non-empty array of strings ending in this record's own `runId`. |
+| `state.overall` | *checked.* `{ grade, score, heldBy }`, each a value or null: `overallOf` (`grade.mjs`) over every measured entry's score, so the mean rounded and capped at 15 points above the weakest, `heldBy` naming that dimension only when the cap decided it. Null grade and score when nothing is measured. |
+| `state.dims[dim]` | *checked.* One entry per dimension that was ever measured or that recon skipped; a dimension nobody has requested is absent, and a key outside the skill's dimension list fails validation. |
+
+A **measured** entry, `status: "measured"`:
+
+| Field | Meaning |
+|---|---|
+| `depth` | `audit`; the only value the skill writes. |
+| `score`, `grade`, `C`, `I`, `M` | Copied from the measuring run's `dimensions[dim]`. |
+| `runId`, `commit`, `tier` | The measuring run's. The entry stores no date: a reader takes the measuring record's file day, or the digits of `runId` when that record is gone. |
+| `inScope`, `readShare` | The measuring run's `dimensions[dim].buckets.inScope` and `.readShare`; null when that run had no buckets. |
+| `changedSince` | Files in the dimension's census scope that differ between `commit` and the commit of the run that wrote the block (`git diff --name-only`, through `gitSafe`); 0 for a dimension this run measured; null when it cannot be known (no git, a null commit, no census file list, or a git failure). |
+
+A **not-applicable** entry is `{ status: "not-applicable", reason, runId }`, the reason being the census reason from `dims.skipped`.
+
+How a run updates the block (`applyRun`):
+
+- A dimension in `dims.run` with a numeric `score` replaces its entry with a measured one. A dimension that ran but has no score measured nothing, so its
+  previous entry stays.
+- A skipped dimension whose reason is not `not requested` replaces its entry with a not-applicable one, even over an earlier measurement. A dimension that
+  was not requested is left as it was. An imported record's skips never change the state (their reasons are free text).
+- `overall` is recomputed over every measured entry and the run id is appended to `basis`.
+
+A record with no scores (anything imported, anything from before the health score) is regraded in memory first (`regradeRun`), so it can still be folded.
+
+Which state a reader uses (`stateOf`): records are ordered by run id and a run id that appears twice keeps the newer file (`distinctRecords`). The newest
+record's block is the state when its `basis` is exactly the set of run ids present; otherwise every record is regraded and folded from nothing, with
+`changedSince` null for every dimension the newest record did not measure, since a fold cannot run git. `stateAfter(records, runId)` is the same over the
+records up to and including `runId`; Trends reads one per column.
 
 ## `findings`
 
@@ -105,9 +148,10 @@ no tokens; `runjson.mjs` says so on stderr.
 | `priors-routed.json` | `reconcile.mjs` (§3b) | `firstSeen`; every routed id must appear in `findings`, or `runjson.mjs` refuses to write |
 | `findings.json` | orchestrator (§4) | `findings`, counts |
 | `grades.json` | `grade.mjs` (§5) | `score`, `grade`, `note`, `overall`, `overallScore`, `heldBy` |
-| `census.json` | `census.mjs` (§1) plus the orchestrator's `stamps` | `census` |
+| `census.json` | `census.mjs` (§1) plus the orchestrator's `stamps` | `census`, and each dimension's `scope` file list for `state.dims[dim].changedSince` |
 | `manifest.json` | orchestrator (§2) | `repo`, `tier`, `serial` |
 | `report-extras.json` | orchestrator (§6) | `{ reportPath, priorReport, notCovered, unparsed, skippedDims: { [dim]: reason }, cardNotes: { [dim]: string } }` |
+| the other records in `audits/` | earlier runs | `state`: `runjson.mjs` folds them under the board reader's rules (a report name `parseReportName` accepts, a regular file, schema 1, passing `validateRun` and `validateState`) |
 | `agents.json` | orchestrator (§3c, §4) | `{ auditors: [agentId], skeptics: [agentId] }` for `cost` |
 
 <!-- docs-sync:
