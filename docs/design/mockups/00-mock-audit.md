@@ -75,3 +75,5 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | RT | Run, Trends, RunFinding | widths | desktop only | at ≤ 700 px the report card drops Changed / Importers / Re-check and the line under each name, Scores scrolls, the modal is full-width |
 | RT | Pickers | single mode, the open value's day | drawn filled in ink (the `.one` state in the render) | outlined in ink, as the mock's `.cur` ring; range endpoints stay filled. The Run picker's note says "outlined day = the run that is open" |
 | RT | Trends | open bars, Minor | `--minor` (#c9c9c6) | `--hairline2`: the mock's grey has no theme token, and hairline2 is the closest grey defined in every palette |
+| RT | Trends | Lines table, Low – high cells | "76 – 83" (en dash with spaces) | "76–83": an en dash with no spaces, the spec's "min–max" |
+| RT | Run, Trends, State | C grade chip, score bar, sparkline point | the mock's mustard #cdb93a | the daylight theme's `--mustard` #5f530b, darkened by `shared/theme.css`'s contrast guard so the token also passes as text; a C draws darker than the mock |
