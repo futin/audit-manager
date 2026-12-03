@@ -22,9 +22,9 @@
   (`docs/workflows/ci.md` §Enforced); `tests-sync / check` is not required, so read it before merging.
 - Build every PR body from `.github/pull_request_template.md` and keep its `## What's new` and `## Verification` sections: `gh pr create --body`
   never loads the template, and `ci / pr-title` fails a `feat`/`fix`/`perf` PR whose `## What's new` is missing or empty.
-- A PR that touches sources, tests, `.tests-sync/plan.json` or its `config` files ends with `node skills/tests-sync/tools/tests-sync.mjs measure --stamp`
-  as its own last commit, after taking `main`; a `.tests-sync/snapshot.json` conflict is resolved by re-stamping, never by hand. The plan's `skill`
-  and `app` suites mirror `package.json` `test:skill` / `test:app` — change them together. Details: `docs/workflows/ci.md`.
+- `tests-sync / check` runs in measure mode: it runs the plan's suites on the PR, so no PR re-stamps `.tests-sync/snapshot.json` (refresh it with
+  `/tests-sync` when wanted; a conflict on it is resolved by re-stamping, never by hand). The plan's `skill` and `app` suites mirror `package.json`
+  `test:skill` / `test:app` — change them together. Details: `docs/workflows/ci.md`.
 
 <!-- docs-sync:
   sources:
