@@ -13,7 +13,7 @@ const valid = (n: unknown): number | null => (typeof n === 'number' && Number.is
  * `N C` `N I` `N M` chips, each titled with its severity; a zero chip is outlined and muted. A missing or malformed count draws `–` in an outlined chip, so a
  * record's own gaps never print "undefined".
  */
-export function SeverityCounts({ counts, size = 'md' }: { counts: { [K in keyof Counts]?: unknown }; size?: 'md' | 'lg' }) {
+export function SeverityCounts({ counts, size = 'md' }: { counts: { [K in keyof Counts]?: number | null }; size?: 'md' | 'lg' }) {
   return (
     <span className="sev">
       {COUNTS.map(([k, title, tone]) => {

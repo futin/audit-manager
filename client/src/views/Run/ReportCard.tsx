@@ -127,7 +127,6 @@ export function ReportCard({ run, repoState, meta, rowId, today, onFound }: Prop
                       <ScoreBar score={measured.score} grade={measured.grade} className="rl-bar" />
                     </>
                   )}
-                  {kind === 'out' && !measured && <GradeChip grade={null} />}
                   {kind === 'skipped' && <span className="muted">–</span>}
                 </div>
                 <div role="cell">

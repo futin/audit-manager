@@ -478,8 +478,8 @@ describe('RunView report card', () => {
     // Not measured on State: nothing under the name, no chip.
     const t = cells('tests');
     expect(t[0]).toHaveTextContent(/^tests$/);
-    expect(t[1].querySelector('.gr')).toHaveTextContent('–');
-    expect(t[1]).not.toHaveTextContent(/\d/);
+    expect(t[1].querySelector('.gr')).toBeNull();
+    expect(t[1]).toBeEmptyDOMElement();
   });
 
   it('a dimension skipped as "not requested" is not in the run, not skipped', async () => {
