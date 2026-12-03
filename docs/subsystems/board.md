@@ -184,7 +184,8 @@ id (the first, the record the server opens) for ‹ ›, the picker and its pres
 dot per run on a day (three at most), a day with one run opens it on click, a day with several lists them (newest first: time, what it measured, grade, score)
 and stays open until a row is picked, and the chip shows the day, time, tier and short commit. Presets are Latest run and First run. Opening the run already
 shown changes nothing. The date picker knows nothing about runs: the Run page passes it a "can this day be picked" predicate, a per-day count and the rows for a
-day. The open value's day is outlined, not filled. At ≤ 700 px the day list stacks above the grid.
+day. The open value's day is outlined, not filled. At ≤ 700 px the day list stacks above the grid, and ‹ chip › fit the header column: the chip drops its
+292 px floor and its label ends in an ellipsis.
 
 The summary is the run's overall as a big grade chip, then tiles: overall score (its Tip reads, in order, the regrade sentence, the cap, and otherwise "Average
 of N dimensions"), state after run (only when `stateAfter` is set, linking to State), tier with the mode label (Tip: tier, incremental or full, dimensions that

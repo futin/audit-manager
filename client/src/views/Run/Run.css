@@ -23,6 +23,14 @@
 .rv-rsw .ib.off { opacity: .35; cursor: default }
 .rv-rsw .ib.off:hover { background: var(--strip); color: var(--ink2) }
 .rv-rsw .dp-chip { min-width: 292px }
+/* At 700 px and below ‹ chip › fit the header column: the chip gives up its 292 px floor and shrinks, its label ending in an ellipsis. */
+@media (max-width: 700px) {
+  .rv-rsw { min-width: 0; max-width: 100% }
+  .rv-rsw > .tip { flex: none }
+  .rv-rsw .dp { min-width: 0 }
+  .rv-rsw .dp-chip { min-width: 0; max-width: 100% }
+  .rv-rsw .dp-chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis }
+}
 /* The picker's day-list cells (the mock's .opt .tm / .wh / .sc). */
 .rv-pk-tm { width: 38px; flex: none; font-weight: 600; font-variant-numeric: tabular-nums }
 .rv-pk-wh { flex: 1; min-width: 0; font-size: 12px; color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
