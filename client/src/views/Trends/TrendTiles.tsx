@@ -7,6 +7,8 @@ import { compactNumber, dayTime } from '../../lib/format';
 import { routeHref } from '../../lib/route';
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+/** The unit alone, for a tile's muted suffix after its number. */
+const unit = (n: number, one: string) => `${one}${n === 1 ? '' : 's'}`;
 
 /** A column measured every dimension when each of its applicable cells has a score that this run produced (docs/subsystems/board.md). */
 function measuredAll(c: TrendColumn, dims: string[]): boolean {
@@ -68,7 +70,7 @@ export function TrendTiles({ columns, aging, rowId, today, dims }: { columns: Tr
           tip={`The repo's state after the newest run in range, ${dayTime(last.runDay, last.runId, today)}.`}
         />
         <StatTile value={ch.value} label={ch.label} tip={ch.tip} />
-        <StatTile value={plural(columns.length, 'run')} label={`over ${plural(days, 'day')}`} tip={runsTip} />
+        <StatTile value={columns.length} suffix={unit(columns.length, 'run')} label={`over ${plural(days, 'day')}`} tip={runsTip} />
         <StatTile value={`+${found}`} label="found" />
         <StatTile value={`−${resolved}`} label="resolved" />
         <StatTile
@@ -78,7 +80,8 @@ export function TrendTiles({ columns, aging, rowId, today, dims }: { columns: Tr
         />
         {oldest ? (
           <StatTile
-            value={plural(ageOf(oldest, today), 'day')}
+            value={ageOf(oldest, today)}
+            suffix={unit(ageOf(oldest, today), 'day')}
             label="oldest open"
             tip={[oldest.dimensions.join(', '), loc, `first seen ${formatDay(oldest.firstSeen, today)}`].filter(Boolean).join(' · ')}
           />

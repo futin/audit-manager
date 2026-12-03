@@ -330,6 +330,9 @@ describe('TrendsView tiles', () => {
     it('counts runs and days, and says how many measured every dimension', async () => {
       const t = tileOf(await tiles([colR1(), colR2({}, { docs: cell({ carried: true }) }), colR3()]), 'over 2 days');
       expect(t).toHaveTextContent('3 runs');
+      // The number big, the unit in StatTile's muted suffix (the mock's `8<i> runs</i>`).
+      expect(t.querySelector('b')?.firstChild?.textContent).toBe('3');
+      expect(t.querySelector('b > i')).toHaveTextContent(/^runs$/);
       expect(tipOf(t)).toBe('2 runs on 29 Nov. 2 measured every dimension, 1 only some.');
     });
     it('a never-requested dimension counts as not measured', async () => {
@@ -374,6 +377,8 @@ describe('TrendsView tiles', () => {
     it('age in days with the location and first-seen day in the Tip', async () => {
       const t = tileOf(await tiles(threeCols()), 'oldest open');
       expect(t).toHaveTextContent('10 days');
+      expect(t.querySelector('b')?.firstChild?.textContent).toBe('10');
+      expect(t.querySelector('b > i')).toHaveTextContent(/^days$/);
       expect(tipOf(t)).toBe('docs · a.ts:3 · first seen 20 Nov');
     });
     it('no aging: a dash, no Tip', async () => {
