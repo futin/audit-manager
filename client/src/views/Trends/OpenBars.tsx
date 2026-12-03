@@ -5,10 +5,10 @@ import { dayTime, runTime } from '../../lib/format';
 
 const HEIGHT = 180;
 // Painting order: the stack is column-reverse, so the first entry sits at the bottom. Critical and Important are the base, Minor the cap, as the mock.
-const SEGMENTS = [
+export const SEGMENTS = [
   { key: 'C', label: 'Critical', color: 'var(--red)' },
   { key: 'I', label: 'Important', color: 'var(--amber)' },
-  { key: 'M', label: 'Minor', color: 'var(--minor)' }
+  { key: 'M', label: 'Minor', color: 'var(--strip-hi)' }
 ] as const;
 
 /** Segment height in px: proportional to the tallest bar, but never under 2 px for a non-zero count, so a lone Critical stays visible. */
