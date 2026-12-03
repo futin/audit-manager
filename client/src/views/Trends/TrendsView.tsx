@@ -8,7 +8,7 @@ import { RANGE_PRESETS, rangeQuery, type RangePresetId } from '../../lib/range';
 import { routeHref, type RangeValue } from '../../lib/route';
 import { RepoHeader } from '../Run/RepoHeader';
 import { AgingList } from './AgingList';
-import { GradeMatrix } from './GradeMatrix';
+import { DimensionsTable } from './DimensionsTable';
 import { OpenBars } from './OpenBars';
 import { TrendTiles } from './TrendTiles';
 import './Trends.css';
@@ -81,7 +81,7 @@ export function TrendsView({ rows, meta, rowId, range, defaultRange, today = tod
   const query = rangeQuery(effective, today);
   const key = `${rowId}|${query}`;
   // Changes when the row's run set does: a new run moves the latest id, a removed older run the count. A refetch trigger only, never part of `key`, so the
-  // old matrix stays on screen until the new answer arrives.
+  // old table stays on screen until the new answer arrives.
   const runSet = `${row?.latest?.runId}|${row?.runCount}`;
   const [state, setState] = useState<State>(null);
 
@@ -147,7 +147,7 @@ export function TrendsView({ rows, meta, rowId, range, defaultRange, today = tod
       ) : (
         <>
           <TrendTiles columns={trends.columns} aging={trends.aging} rowId={rowId} today={today} dims={meta.dimensions} />
-          <GradeMatrix columns={trends.columns} dimensions={meta.dimensions} bands={meta.bands} today={today} />
+          <DimensionsTable columns={trends.columns} dims={meta.dimensions} bands={meta.bands} today={today} />
           <div className="tr-split">
             <OpenBars columns={trends.columns} today={today} />
             <AgingList items={trends.aging} rowId={rowId} today={today} />

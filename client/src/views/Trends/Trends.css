@@ -12,15 +12,64 @@
 .tr-tiles { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(94px, 1fr)); gap: 6px }
 
 .tr-scroll { overflow-x: auto }
-.tr-mx { display: grid; width: max-content; min-width: 660px }
-.tr-mrow { display: contents }
-.tr-mx > .tr-mrow > div { padding: 8px 6px; border-bottom: 1px solid var(--hairline); font-size: 13px; display: flex; align-items: center; min-height: 42px }
-.tr-mx > .tr-mrow > .tr-h { font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--ink3); min-height: 0 }
-.tr-mx > .tr-mrow > div[role="cell"] { gap: 8px }
-.tr-sc { font-weight: 600; font-size: 13px; font-variant-numeric: tabular-nums }
-.tr-sc.carried { color: var(--ink3); font-weight: 500 }
-.tr-regraded { margin-top: 10px }
-.gr.tr-carried { background: transparent; box-shadow: inset 0 0 0 1.5px var(--hairline2); color: var(--ink3); font-weight: 600 }
+
+/* Dimensions across runs (the mock's .tr grid). Rows are `display: contents`, so every row's cells sit on one grid; Scores sets its columns inline. */
+.tr-dt { display: grid; grid-template-columns: 190px 92px 86px minmax(320px, 1fr) 86px 124px }
+.tr-drow { display: contents }
+.tr-drow > div {
+  padding: 8px 6px; border-bottom: 1px solid var(--hairline); font-size: 13px; display: flex; align-items: center; gap: 8px; min-height: 60px; min-width: 0;
+}
+.tr-drow > .h { font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--ink3); min-height: 0; align-items: flex-end }
+.tr-drow.off > div { color: var(--ink3) }
+.tr-drow > .tr-tk { padding-left: 26px; padding-right: 20px }
+.tr-drow > .ds { border-left: 1px solid var(--hairline); padding-left: 8px }
+.tr-drow > .tr-run { padding-left: 6px; padding-right: 0 }
+.tr-drow > .tr-runh { flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 1px }
+.tr-runh > i { font-style: normal; font-weight: 500; letter-spacing: 0 }
+.tr-drow > .tr-name { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px }
+.tr-name > b { font-weight: 600 }
+.tr-name.all > b { font-weight: 700 }
+.tr-drow.off .tr-name > b { font-weight: 500 }
+.tr-now { font-weight: 600; font-variant-numeric: tabular-nums }
+.tr-range { font-weight: 500; font-variant-numeric: tabular-nums }
+.tr-two { display: flex; flex-direction: column; gap: 2px; min-width: 0 }
+.tr-two > b { font-weight: 700 }
+.tr-up { color: var(--green) }
+.tr-down { color: var(--red) }
+.tr-eq { color: var(--ink3) }
+
+/* The day ticks over the sparklines, and the sparkline: a polyline under positioned points, each point a Tip trigger. */
+.tr-axis { position: relative; height: 14px; flex: 1 }
+.tr-axis > span { position: absolute; bottom: 0; transform: translateX(-50%); white-space: nowrap }
+.tr-spk { position: relative; height: 40px; flex: 1; min-width: 0 }
+.tr-spk > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible }
+.tr-spk polyline { fill: none; stroke: var(--hairline2); stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-linejoin: round }
+.tr-p { position: absolute; transform: translate(-50%, 50%); display: flex }
+.tr-p:hover { z-index: 7 }
+.tr-p i { display: block; width: 9px; height: 9px; border-radius: 50%; background: var(--ink3) }
+.tr-p i.gG { background: var(--green-solid) }
+.tr-p i.gC { background: var(--mustard) }
+.tr-p i.gD { background: var(--amber) }
+.tr-p i.gE, .tr-p i.gF { background: var(--red) }
+.tr-p i.kept { width: 5px; height: 5px; background: var(--strip); box-shadow: inset 0 0 0 1.2px var(--hairline2) }
+.tr-p i.last { width: 11px; height: 11px; box-shadow: 0 0 0 2px var(--strip), 0 0 0 3.2px var(--ink) }
+.tr-p i:hover { box-shadow: 0 0 0 2px var(--strip), 0 0 0 3.2px var(--ink) }
+/* A point or tile in the right half opens its bubble leftwards, as the mock's .tl. */
+.tr-p.tl .tip-b, .tr-run.tl .tip-b { left: auto; right: 0 }
+
+/* Scores: one tile per run in the grade's colours; outlined when the state kept the score. */
+.tr-hc {
+  position: relative; width: 46px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center;
+  font-weight: 700; font-size: 13px; font-variant-numeric: tabular-nums;
+}
+.tr-hc.kept { background: transparent; box-shadow: inset 0 0 0 1.5px var(--hairline); color: var(--ink3); font-weight: 500 }
+.tr-hc.gN { color: var(--ink3); font-weight: 500 }
+
+.tr-dleg { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 10px }
+.tr-lg { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--ink3); white-space: nowrap }
+.tr-key-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--green-solid) }
+.tr-key-dot.kept { width: 6px; height: 6px; background: transparent; box-shadow: inset 0 0 0 1.2px var(--ink3) }
+.tr-hc.tr-key-tile { width: 26px; height: 18px; border-radius: 6px; font-size: 10px }
 
 .tr-split { display: flex; flex-wrap: wrap; gap: 12px; align-items: stretch }
 .tr-bars { flex: 1 1 360px }

@@ -3,7 +3,7 @@ import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { TrendsView } from '../../client/src/views/Trends/TrendsView';
 import { BANDS } from '../bands';
-import { gradeClass } from '../../client/src/lib/grades';
+import { bandLegend, gradeClass } from '../../client/src/lib/grades';
 import type { AgingItem, Meta, RowSummary, TrendColumn, TrendsResponse } from '../../shared/types';
 
 const DIMS = ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security'];
@@ -57,7 +57,7 @@ function mockApi(body: TrendsResponse, runDays: string[] = []) {
 function renderTrends(row: RowSummary, over: { range?: Parameters<typeof TrendsView>[0]['range']; setting?: 'last5' | 'last10' | 'last30d' | 'all' } = {}) {
   return render(<TrendsView rows={[row]} meta={meta} rowId={ID} range={over.range} defaultRange={over.setting ?? 'last10'} today={TODAY} />);
 }
-const loaded = () => screen.findByRole('region', { name: 'Grades across runs' });
+const loaded = () => screen.findByRole('region', { name: 'Dimensions across runs' });
 /** The range picker's in-month cell for a November 2026 day, found by its full-date label. */
 const novDay = (d: number) => screen.getByRole('button', { name: new RegExp(`\\b${d} November 2026$`) });
 
@@ -140,104 +140,15 @@ describe('TrendsView subtitle', () => {
   });
 });
 
-describe('TrendsView matrix', () => {
-  it('draws oldest-left columns, overall then the dimensions, carried outlined and null as a dash', async () => {
-    mockApi(response());
-    renderTrends(okRow());
-    const matrix = within(await loaded());
-    const heads = matrix.getAllByRole('columnheader').map((h) => h.textContent);
-    expect(heads).toEqual(['Dimension', '12 Nov · deep', '20 Nov · quick', '29 Nov · deep']);
-    const labels = matrix.getAllByRole('rowheader').map((h) => h.textContent);
-    expect(labels).toEqual(['overall', ...DIMS]);
-    const carried = matrix.getByTitle('carried from an earlier run');
-    expect(carried).toHaveClass('carried');
-    expect(carried).toHaveTextContent('C');
-    const dbRow = matrix.getByRole('rowheader', { name: 'db' }).closest('[role="row"]') as HTMLElement;
-    expect(within(dbRow).getAllByRole('cell')[0]).toHaveTextContent('–');
-  });
-});
-
-const SUB =
-  'health score 0–100 · A 90+ · B 75+ · C 60+ · D 45+ · E 30+ · F below 30 · outlined = not measured by that run, the state kept its last score · overall = the state\'s overall after that run';
-
-describe('TrendsView scores and run flow', () => {
-  const flowCols = (regraded: number) =>
+describe('TrendsView run flow', () => {
+  const flowCols = () =>
     [16, 2, 3, 4, 3].map((a, i) => ({
       ...col(`r${i}`, `2026-11-${10 + i}`, 'deep', { C: 0, I: 1, M: i === 4 ? 9 : i + 1 }),
       added: a,
-      resolved: [0, 4, 4, 4, 6][i],
-      regraded: i < regraded
+      resolved: [0, 4, 4, 4, 6][i]
     }));
-  it('shows the score beside the chip, muted when carried, nothing for no grade', async () => {
-    mockApi(
-      response({
-        columns: [
-          col('r1', '2026-11-29', 'deep', { C: 0, I: 0, M: 0 }, {
-            'fe-be': { grade: 'C', score: 65, carried: false },
-            tests: { grade: 'C', score: 68, carried: true },
-            db: { grade: null, score: null, carried: false }
-          })
-        ]
-      })
-    );
-    renderTrends(okRow());
-    const m = within(await loaded());
-    const fe = m.getByText('65');
-    expect(fe.previousElementSibling).toHaveTextContent('C');
-    expect(fe).not.toHaveClass('carried');
-    expect(m.getByText('68')).toHaveClass('carried');
-    const dbRow = m.getByRole('rowheader', { name: 'db' }).closest('[role="row"]') as HTMLElement;
-    expect(within(dbRow).getAllByRole('cell')[0]).toHaveTextContent(/^–$/);
-  });
-  it('a not-applicable dimension is an empty cell with the reason as its title', async () => {
-    mockApi(response({ columns: [col('r1', '2026-11-29', 'deep', { C: 0, I: 0, M: 0 }, { db: { grade: null, score: null, carried: false, notApplicable: { reason: 'no database' } } })] }));
-    renderTrends(okRow());
-    const m = within(await loaded());
-    const dbRow = m.getByRole('rowheader', { name: 'db' }).closest('[role="row"]') as HTMLElement;
-    const c = within(dbRow).getAllByRole('cell')[0];
-    expect(c).toHaveAttribute('title', 'no database');
-    expect(c).toBeEmptyDOMElement();
-  });
-  it("shows a column's overall score in the overall row", async () => {
-    mockApi(response({ columns: [{ ...col('r1', '2026-11-29', 'deep', { C: 0, I: 0, M: 0 }), overallScore: 77 }] }));
-    renderTrends(okRow());
-    const m = within(await loaded());
-    const overall = m.getByRole('rowheader', { name: 'overall' }).closest('[role="row"]') as HTMLElement;
-    expect(within(overall).getAllByRole('cell')[0]).toHaveTextContent(/^B77$/);
-  });
-  it('draws the subtitle text', async () => {
-    mockApi(response());
-    renderTrends(okRow());
-    await loaded();
-    expect(screen.getByText(SUB)).toBeInTheDocument();
-  });
-  it.each([
-    ['A', 85, 'health score 0–100 · A 85+ · B 75+ · C 60+'],
-    ['E', 25, 'E 25+ · F below 25 · outlined']
-  ])('draws the scale from meta.bands (%s at %d)', async (letter, min, text) => {
-    mockApi(response());
-    const bands = BANDS.map((b) => (b.letter === letter ? { ...b, min } : b));
-    render(<TrendsView rows={[okRow()]} meta={{ ...meta, bands }} rowId={ID} defaultRange="last10" today={TODAY} />);
-    await loaded();
-    expect(screen.getByText(new RegExp(text.replace(/[+]/g, '\\+')))).toBeInTheDocument();
-  });
-  it.each([
-    [3, '3 of 5 runs regraded with the current rule · their markdown reports still print the older letter'],
-    [1, '1 of 5 runs regraded with the current rule · its markdown report still prints the older letter']
-  ])('says how many runs are regraded (%i)', async (n, text) => {
-    mockApi(response({ columns: flowCols(n) }));
-    renderTrends(okRow());
-    await loaded();
-    expect(screen.getByText(text)).toBeInTheDocument();
-  });
-  it('draws no regraded line at 0', async () => {
-    mockApi(response({ columns: flowCols(0) }));
-    renderTrends(okRow());
-    await loaded();
-    expect(screen.queryByText(/regraded with the current rule/)).not.toBeInTheDocument();
-  });
   it('draws +N and −N under each bar, red and green', async () => {
-    mockApi(response({ columns: flowCols(0) }));
+    mockApi(response({ columns: flowCols() }));
     renderTrends(okRow());
     await loaded();
     const bars = screen.getByRole('region', { name: 'Open findings per run' });
@@ -247,7 +158,7 @@ describe('TrendsView scores and run flow', () => {
     expect(flow[0].querySelector('.tr-res')).toHaveTextContent('−0');
   });
   it('shows the range totals as computed from the columns', async () => {
-    mockApi(response({ columns: flowCols(0) }));
+    mockApi(response({ columns: flowCols() }));
     renderTrends(okRow());
     await loaded();
     expect(screen.getByText(/in range:/)).toHaveTextContent('in range: +28 found · −18 resolved · 10 open now');
@@ -259,7 +170,7 @@ describe('TrendsView scores and run flow', () => {
     expect(screen.getByText(/in range:/)).toHaveTextContent('in range: +2 found · −9 resolved · 1 open now');
   });
   it('ends the legend with the pair explanation', async () => {
-    mockApi(response({ columns: flowCols(0) }));
+    mockApi(response({ columns: flowCols() }));
     renderTrends(okRow());
     await loaded();
     const legend = screen.getByRole('region', { name: 'Open findings per run' }).querySelector('.tr-legend')!;
@@ -267,7 +178,7 @@ describe('TrendsView scores and run flow', () => {
     expect(legend.textContent).not.toMatch(/refuted/);
   });
   it('puts new and resolved counts in the chart summary', async () => {
-    mockApi(response({ columns: flowCols(0) }));
+    mockApi(response({ columns: flowCols() }));
     renderTrends(okRow());
     await loaded();
     const label = screen.getByRole('img').getAttribute('aria-label')!;
@@ -280,7 +191,11 @@ describe('TrendsView bars', () => {
   it('a carried null grade is a dash, not an empty chip', async () => {
     mockApi(response({ columns: [col('r1', '2026-11-29', 'deep', { C: 0, I: 0, M: 0 }, { db: { grade: null, score: null, carried: true } })] }));
     renderTrends(okRow());
-    expect(within(await loaded()).getByTitle('carried from an earlier run')).toHaveTextContent('–');
+    const table = await loaded();
+    showScores();
+    const tile = runCells(rowOf(table, 'db'))[0].querySelector('.tr-hc');
+    expect(tile).toHaveTextContent(/^–$/);
+    expect(tile).toHaveClass('kept');
   });
   it('shows each run total', async () => {
     mockApi(response());
@@ -310,8 +225,9 @@ describe('TrendsView bars', () => {
   it('draws with one column', async () => {
     mockApi(response({ columns: [col('r1', '2026-11-29', 'deep', { C: 0, I: 1, M: 1 })] }));
     renderTrends(okRow());
-    const matrix = await loaded();
-    expect(within(matrix).getAllByRole('columnheader')).toHaveLength(2);
+    const table = await loaded();
+    showScores();
+    for (const name of ['overall', ...DIMS]) expect(runCells(rowOf(table, name))).toHaveLength(1);
     expect(screen.getByRole('region', { name: 'Open findings per run' }).querySelectorAll('[data-total]')).toHaveLength(1);
   });
 });
@@ -390,7 +306,7 @@ describe('TrendsView states', () => {
     renderTrends(okRow());
     expect(await screen.findByText('No runs in this range.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Last 10 runs/ })).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Grades across runs' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Dimensions across runs' })).not.toBeInTheDocument();
   });
   it('says No such repo. for a row id the board does not list', () => {
     const f = mockApi(response());
@@ -407,7 +323,7 @@ describe('TrendsView load failures', () => {
     );
     renderTrends(okRow());
     expect(await screen.findByRole('alert')).toHaveTextContent('Bad range.');
-    expect(screen.queryByRole('region', { name: 'Grades across runs' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Dimensions across runs' })).not.toBeInTheDocument();
   });
   it('says the API is not reachable when the fetch rejects', async () => {
     (global as unknown as { fetch: unknown }).fetch = jest.fn(() => Promise.reject(new TypeError('Failed to fetch')));
@@ -422,10 +338,12 @@ describe('TrendsView row refresh', () => {
   const runsCalls = (f: jest.Mock) => urls(f).filter((u) => u === `/api/rows/${ID}/runs`).length;
   const view = (row: RowSummary) => <TrendsView rows={[row]} meta={meta} rowId={ID} defaultRange="last10" today={TODAY} />;
 
-  it('refetches trends and runs when a re-audit adds a run, keeping the old matrix until the answer arrives', async () => {
+  it('refetches trends and runs when a re-audit adds a run, keeping the old table until the answer arrives', async () => {
     const f = mockApi(response());
     const { rerender } = render(view(okRow()));
-    await loaded();
+    const table = await loaded();
+    showScores();
+    expect(runCells(rowOf(table, 'overall'))).toHaveLength(3);
     expect([trendsCalls(f), runsCalls(f)]).toEqual([1, 1]);
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
@@ -439,9 +357,11 @@ describe('TrendsView row refresh', () => {
     rerender(view(reaudited));
     await waitFor(() => expect([trendsCalls(f), runsCalls(f)]).toEqual([2, 2]));
     // Still the first answer on screen while the second is pending: no blank flash.
-    expect(within(screen.getByRole('region', { name: 'Grades across runs' })).getAllByRole('columnheader')).toHaveLength(4);
+    expect(runCells(rowOf(screen.getByRole('region', { name: 'Dimensions across runs' }), 'overall'))).toHaveLength(3);
     await act(async () => release());
-    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Grades across runs' })).getAllByRole('columnheader')).toHaveLength(5));
+    // The view does not remount on a refetch, so Scores stays pressed.
+    await waitFor(() => expect(runCells(rowOf(screen.getByRole('region', { name: 'Dimensions across runs' }), 'overall'))).toHaveLength(4));
+    expect(screen.getByRole('button', { name: 'Scores' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('refetches nothing when the rows list refreshes with the same run set', async () => {
@@ -619,5 +539,213 @@ describe('TrendsView tiles', () => {
     fireEvent.click(screen.getByRole('button', { name: '12 Nov – 29 Nov · 3 runs' }));
     expect(novDay(29).querySelectorAll('.dp-dots > *')).toHaveLength(2);
     expect(novDay(12).querySelectorAll('.dp-dots > *')).toHaveLength(1);
+  });
+});
+
+// The dimensions table's cells as the plan fixes them, on Task 9's three columns: architecture measured, kept, measured; runtime kept in every column (a
+// score from before the range); db never scored, then not applicable; security never requested; the other four measured B/80 throughout.
+const NONE = { grade: null, score: null, carried: false };
+const KEPT_RUNTIME = cell({ score: 75, carried: true });
+function dimCols(over: [Partial<TrendColumn>, Partial<TrendColumn>, Partial<TrendColumn>] = [{}, {}, {}]): TrendColumn[] {
+  return [
+    colR1(over[0], { architecture: cell({ grade: 'C', score: 70 }), runtime: KEPT_RUNTIME, db: NONE, security: NONE }),
+    colR2(over[1], { architecture: cell({ grade: 'C', score: 70, carried: true }), runtime: KEPT_RUNTIME, db: NONE, security: NONE }),
+    colR3(over[2], { architecture: cell({ score: 85 }), runtime: KEPT_RUNTIME, db: { ...NONE, notApplicable: { reason: 'no datastore' } }, security: NONE })
+  ];
+}
+async function dimsTable(columns: TrendColumn[] = dimCols()) {
+  mockApi(response({ columns }));
+  renderTrends(okRow());
+  return loaded();
+}
+/** The table row named `name` (the bold text of its row header). */
+function rowOf(table: HTMLElement, name: string): HTMLElement {
+  const row = [...table.querySelectorAll('[role="row"]')].find((r) => r.querySelector('[role="rowheader"] b')?.textContent === name);
+  if (!row) throw new Error(`no row ${name}`);
+  return row as HTMLElement;
+}
+const subOf = (row: HTMLElement) => row.querySelector('[role="rowheader"] .xs')?.textContent;
+/** Lines mode: Now, Change, the sparkline, Low – high, Last measured; Scores mode: Now, Change, then one cell per column. */
+const cellsOf = (row: HTMLElement) => [...row.querySelectorAll<HTMLElement>('[role="cell"]')];
+const runCells = (row: HTMLElement) => [...row.querySelectorAll<HTMLElement>('.tr-run')];
+const pointsOf = (row: HTMLElement) => [...row.querySelectorAll<HTMLElement>('.tr-p')];
+const dotOf = (p: HTMLElement) => p.querySelector('i') as HTMLElement;
+const changeOf = (row: HTMLElement) => {
+  const c = cellsOf(row)[1];
+  return [c.querySelector('b')?.textContent, c.querySelector('span')?.textContent ?? null];
+};
+const showScores = () => fireEvent.click(screen.getByRole('button', { name: 'Scores' }));
+const legendOf = (table: HTMLElement) => table.querySelector('.tr-dleg') as HTMLElement;
+
+describe('TrendsView dimensions table, Lines', () => {
+  it('draws Lines by default with the run count and the hover hint', async () => {
+    const t = await dimsTable();
+    expect(within(t).getByRole('button', { name: 'Lines' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(t).getByRole('button', { name: 'Scores' })).toHaveAttribute('aria-pressed', 'false');
+    expect(within(t).getByText('3 runs in range · oldest left · hover a point or a tile for its run')).toBeInTheDocument();
+  });
+  it('lists overall first, then the dimensions in skill order', async () => {
+    const t = await dimsTable();
+    const names = [...t.querySelectorAll('[role="rowheader"] b')].map((b) => b.textContent);
+    expect(names).toEqual(['overall', ...DIMS]);
+    expect(subOf(rowOf(t, 'overall'))).toBe('the state after each run');
+  });
+  it('the overall row: Now, Change, Low – high and every run', async () => {
+    const row = rowOf(await dimsTable(), 'overall');
+    const [now, , , range, last] = cellsOf(row);
+    expect(now).toHaveTextContent(/^A82$/);
+    expect(changeOf(row)).toEqual(['▲ 12', 'from 70']);
+    expect(range).toHaveTextContent(/^70–82$/);
+    expect(last).toHaveTextContent(/^every run$/);
+  });
+  it('a dimension measured by some runs', async () => {
+    const row = rowOf(await dimsTable(), 'architecture');
+    const [now, , , range, last] = cellsOf(row);
+    expect(now).toHaveTextContent(/^B85$/);
+    expect(now.querySelector('.gr')).toHaveClass(gradeClass('B'));
+    expect(changeOf(row)).toEqual(['▲ 15', 'from 70']);
+    expect(subOf(row)).toBe('measured by 2 of 3 runs');
+    expect(range).toHaveTextContent(/^70–85$/);
+    expect(last).toHaveTextContent(/^29 Nov 18:19$/);
+    const points = pointsOf(row);
+    expect(points.map((p) => dotOf(p).classList.contains('kept'))).toEqual([false, true, false]);
+    expect(dotOf(points[0])).toHaveClass(gradeClass('C'));
+    expect(points.map((p) => tipOf(dotOf(p)))).toEqual([
+      '12 Nov 10:00 · C 70',
+      '29 Nov 09:19 · C 70 · not measured by this run, score kept',
+      '29 Nov 18:19 · B 85'
+    ]);
+    expect(row.querySelector('polyline')).not.toBeNull();
+  });
+  it('a dimension the newest run holds not applicable: the reason, dashes and no points', async () => {
+    const row = rowOf(await dimsTable(), 'db');
+    expect(subOf(row)).toBe('no datastore');
+    expect(cellsOf(row)[0]).toHaveTextContent(/^–$/);
+    expect(changeOf(row)).toEqual(['–', null]);
+    expect(pointsOf(row)).toHaveLength(0);
+  });
+  it('a dimension no run scored: never measured', async () => {
+    const row = rowOf(await dimsTable(), 'security');
+    expect(subOf(row)).toBe('never measured');
+    expect(cellsOf(row)[4]).toHaveTextContent(/^never measured$/);
+    expect(changeOf(row)).toEqual(['–', null]);
+    expect(pointsOf(row)).toHaveLength(0);
+  });
+  it('a dimension scored only by carried cells: before this range', async () => {
+    const row = rowOf(await dimsTable(), 'runtime');
+    const [now, , , range, last] = cellsOf(row);
+    expect(subOf(row)).toBe('measured by 0 of 3 runs');
+    expect(now).toHaveTextContent(/^B75$/);
+    expect(range).toHaveTextContent(/^–$/);
+    expect(last).toHaveTextContent(/^before this range$/);
+    expect(changeOf(row)).toEqual(['= 0', 'from 75']);
+    expect(pointsOf(row).map((p) => dotOf(p).classList.contains('kept'))).toEqual([true, true, true]);
+  });
+  it('one column: a single point per scored row, no line, Change –', async () => {
+    const t = await dimsTable([dimCols()[2]]);
+    for (const name of ['overall', 'architecture', 'fe-be', 'runtime', 'tests', 'docs', 'bugs']) {
+      const row = rowOf(t, name);
+      expect(pointsOf(row)).toHaveLength(1);
+      expect(row.querySelector('polyline')).toBeNull();
+      expect(changeOf(row)).toEqual(['–', null]);
+    }
+    expect(within(t).getByText('1 run in range · oldest left · hover a point or a tile for its run')).toBeInTheDocument();
+  });
+  it('draws a score below 40 at the 40 line', async () => {
+    const t = await dimsTable([
+      colR1({}, { architecture: cell({ grade: 'E', score: 30 }) }),
+      colR2({}, { architecture: cell({ grade: 'E', score: 40 }) }),
+      colR3({}, { architecture: cell({ grade: 'A', score: 100 }) })
+    ]);
+    const [low, forty, top] = pointsOf(rowOf(t, 'architecture'));
+    expect(low.style.bottom).toBe(forty.style.bottom);
+    expect(top.style.bottom).not.toBe(forty.style.bottom);
+  });
+  it('ticks one day per distinct day, at its first column', async () => {
+    const t = await dimsTable();
+    expect([...t.querySelectorAll('.tr-axis > span')].map((s) => s.textContent)).toEqual(['12 Nov', '29 Nov']);
+  });
+});
+
+describe('TrendsView dimensions table, Scores', () => {
+  it('one cell per column per row, headers grouped by day with the time on a busy day', async () => {
+    const t = await dimsTable();
+    showScores();
+    expect(within(t).getByRole('button', { name: 'Scores' })).toHaveAttribute('aria-pressed', 'true');
+    for (const name of ['overall', ...DIMS]) expect(runCells(rowOf(t, name))).toHaveLength(3);
+    const heads = [...t.querySelectorAll('.tr-runh')].map((h) => [h.querySelector('span')?.textContent, h.querySelector('i')?.textContent]);
+    expect(heads).toEqual([
+      ['12 Nov', ''],
+      ['29 Nov', '09:19'],
+      ['', '18:19']
+    ]);
+    expect(t.querySelector('polyline')).toBeNull();
+  });
+  it('a carried cell is outlined, with the kept tail on its Tip', async () => {
+    const t = await dimsTable();
+    showScores();
+    const [r1, r2, r3] = runCells(rowOf(t, 'architecture')).map((c) => c.querySelector('.tr-hc') as HTMLElement);
+    expect(r1).toHaveTextContent('70');
+    expect(r1).toHaveClass(gradeClass('C'));
+    expect(r1).not.toHaveClass('kept');
+    expect(r2).toHaveClass('kept');
+    expect(tipOf(r2)).toBe('29 Nov 09:19 · C 70 · not measured by this run, score kept');
+    expect(tipOf(r3)).toBe('29 Nov 18:19 · B 85');
+  });
+  it('a not-applicable cell is empty with the reason as its Tip; a null score reads –', async () => {
+    const t = await dimsTable();
+    showScores();
+    const db = runCells(rowOf(t, 'db')).map((c) => c.querySelector('.tr-hc') as HTMLElement);
+    expect(db[2]).toBeEmptyDOMElement();
+    expect(tipOf(db[2])).toBe('no datastore');
+    expect(db[0]).toHaveTextContent(/^–$/);
+    expect(runCells(rowOf(t, 'security'))[1].querySelector('.tr-hc')).toHaveTextContent(/^–$/);
+  });
+  it('switching back to Lines restores the sparkline; a new view starts in Lines', async () => {
+    let t = await dimsTable();
+    showScores();
+    fireEvent.click(screen.getByRole('button', { name: 'Lines' }));
+    expect(pointsOf(rowOf(t, 'architecture'))).toHaveLength(3);
+    showScores();
+    cleanup();
+    t = await dimsTable();
+    expect(within(t).getByRole('button', { name: 'Lines' })).toHaveAttribute('aria-pressed', 'true');
+    expect(runCells(rowOf(t, 'overall'))).toHaveLength(0);
+  });
+});
+
+describe('TrendsView dimensions legend', () => {
+  it('Lines: the point key and the scale, no band chips', async () => {
+    const leg = legendOf(await dimsTable());
+    expect(leg).toHaveTextContent('measured by that run, coloured by grade');
+    expect(leg).toHaveTextContent('not measured, the state kept its score');
+    expect(leg).toHaveTextContent('scale 40–100');
+    expect(leg.querySelector('.gr')).toBeNull();
+  });
+  it('Scores: the band chips and the kept tile, no scale', async () => {
+    const t = await dimsTable();
+    showScores();
+    const leg = legendOf(t);
+    const chips = [...leg.querySelectorAll('.gr')].map((g) => ({ letter: g.textContent, label: g.parentElement!.textContent!.slice(g.textContent!.length) }));
+    expect(chips).toEqual(bandLegend(BANDS));
+    expect(leg).toHaveTextContent('not measured, score kept');
+    expect(leg).not.toHaveTextContent('scale 40–100');
+  });
+  it('draws no regraded line when no column is regraded', async () => {
+    const t = await dimsTable();
+    expect(within(t).queryByText(/regraded with the current rule/)).toBeNull();
+  });
+  it.each([
+    ['one', dimCols([{}, { regraded: true }, {}]), '1 of 3 runs regraded with the current rule · its markdown report still prints the older letter'],
+    [
+      'two',
+      dimCols([{ regraded: true }, { regraded: true }, {}]),
+      '2 of 3 runs regraded with the current rule · their markdown reports still print the older letter'
+    ]
+  ])('says how many runs are regraded (%s), in both modes', async (_n, columns, text) => {
+    const t = await dimsTable(columns);
+    expect(legendOf(t)).toHaveTextContent(text);
+    showScores();
+    expect(legendOf(t)).toHaveTextContent(text);
   });
 });
