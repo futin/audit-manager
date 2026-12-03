@@ -51,6 +51,62 @@ describe('Tip', () => {
     expect(button).toHaveAttribute('aria-describedby', screen.getByRole('tooltip').id);
     expect(button).not.toHaveAttribute('tabindex');
   });
+
+  describe('float', () => {
+    /** Stubs an element's box: jsdom lays nothing out. */
+    const box = (el: Element, x: number, y: number, w: number, h: number) =>
+      jest.spyOn(el, 'getBoundingClientRect').mockReturnValue({ x, y, left: x, top: y, width: w, height: h, right: x + w, bottom: y + h, toJSON: () => ({}) });
+    const setup = () => {
+      render(
+        <Tip text="Hello" float>
+          <span>trigger</span>
+        </Tip>
+      );
+      return { tip: screen.getByText('trigger').parentElement as HTMLElement, bubble: screen.getByRole('tooltip') };
+    };
+    beforeEach(() => {
+      Object.assign(window, { innerWidth: 600, innerHeight: 900 });
+    });
+
+    it('on hover fixes the bubble where the stylesheet put it, so a scroller cannot clip it', () => {
+      const { tip, bubble } = setup();
+      expect(tip).toHaveClass('tip', 'float');
+      box(tip, 100, 200, 10, 10);
+      box(bubble, 100, 216, 200, 40);
+      fireEvent.mouseEnter(tip);
+      expect(bubble.style.position).toBe('fixed');
+      expect([bubble.style.left, bubble.style.top]).toEqual(['100px', '216px']);
+    });
+
+    it('keeps the bubble inside the viewport on both sides', () => {
+      const { tip, bubble } = setup();
+      box(tip, 560, 200, 10, 10);
+      box(bubble, 560, 216, 200, 40);
+      fireEvent.mouseEnter(tip);
+      expect(bubble.style.left).toBe('392px');
+      box(bubble, -50, 216, 200, 40);
+      fireEvent.mouseEnter(tip);
+      expect(bubble.style.left).toBe('8px');
+    });
+
+    it('opens above the trigger when there is no room below, and places itself on keyboard focus too', () => {
+      const { tip, bubble } = setup();
+      box(tip, 100, 860, 10, 10);
+      box(bubble, 100, 876, 200, 40);
+      fireEvent.focus(screen.getByText('trigger'));
+      expect(bubble.style.top).toBe('814px');
+    });
+
+    it('a plain Tip leaves the bubble to the stylesheet', () => {
+      render(
+        <Tip text="Hello">
+          <span>trigger</span>
+        </Tip>
+      );
+      fireEvent.mouseEnter(screen.getByText('trigger').parentElement as HTMLElement);
+      expect(screen.getByRole('tooltip').getAttribute('style')).toBeNull();
+    });
+  });
 });
 
 describe('StatTile', () => {

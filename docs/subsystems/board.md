@@ -164,7 +164,9 @@ row's path, and the shell reloads. The repo comes back on its next `/audit`, whi
 #### Shared components
 
 [`components/`](../../client/src/components/) holds the parts State, Run and Trends repeat, styled in `components.css`. `Tip` is the hover and focus tooltip:
-its text sits in the DOM as `role="tooltip"`, the trigger names it with `aria-describedby`, and a non-interactive trigger is made focusable. `StatTile` is a big
+its text sits in the DOM as `role="tooltip"`, the trigger names it with `aria-describedby`, and a non-interactive trigger is made focusable. A `float` Tip is
+for a trigger inside a sideways scroller (Trends' bars, points and score tiles): on hover or focus its bubble is fixed to the viewport where the stylesheet
+would put it, moved inside the viewport's edges and above the trigger when there is no room below, so the scroller cannot clip it. `StatTile` is a big
 value over a small label, with an optional suffix, Tip (the label is then dotted) or link (the label ends in ` ›`). `GradeChip` and `ScoreBar` draw a letter and
 a 6 px bar through `gradeClass`, so colours stay on the theme tokens; `GradeChip` can be outlined (`kept`: the score was carried, not measured).
 `SeverityCounts` (`N C`, `N I`, `N M`, a zero outlined) and `SeverityChip` (one finding's severity) live in `Severity`. `LocationChip` is a mono `file:line`
@@ -247,7 +249,7 @@ The name's second line is "measured by k of N runs", the reason for a not-applic
 each a Tip with the run's day, time, grade and score; then Low – high and Last measured (`before this range` when only carried cells score it). Scores draws one
 tile per run, outlined where kept, and a not-applicable cell empty with its reason on hover; day headers group the columns and a time appears when a day has
 several. The legend follows the mode, plus "N of M runs regraded with the current rule" and the markdown-report tail only when a shown run is regraded. At ≤ 700
-px the table scrolls sideways and the sparkline column narrows.
+px the table scrolls sideways and the sparkline column narrows; at any width a day tick that would touch the one before it is hidden.
 
 #### Trends open bars
 

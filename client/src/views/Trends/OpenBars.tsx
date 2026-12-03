@@ -59,6 +59,7 @@ export function OpenBars({ columns, today }: { columns: TrendColumn[]; today: st
               // A run id is unique in the range; the index only guards a record the API listed twice.
               <div className={`tr-col${i >= columns.length / 2 ? ' tl' : ''}`} key={`${c.runId}|${i}`}>
                 <Tip
+                  float
                   text={`${dayTime(c.runDay, c.runId, today)} · ${totals[i]} open: ${c.open.C} Critical, ${c.open.I} Important, ${c.open.M} Minor · +${c.added} new, −${c.resolved} resolved`}
                 >
                   <div className="tr-bar" data-bar>

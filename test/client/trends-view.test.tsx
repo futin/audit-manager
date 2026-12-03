@@ -544,6 +544,26 @@ describe('TrendsView dimensions table, Lines', () => {
     const t = await dimsTable();
     expect([...t.querySelectorAll('.tr-axis > span')].map((s) => s.textContent)).toEqual(['12 Nov', '29 Nov']);
   });
+  it('hides a tick that would touch the one before it, so a narrow column thins its days', async () => {
+    // A 60 px axis and 36 px labels: each tick's box is its left % of 60 px, ±18.
+    const rect = (x: number, w: number) => ({ x, y: 0, left: x, top: 0, width: w, height: w ? 14 : 0, right: x + w, bottom: w ? 14 : 0, toJSON: () => ({}) });
+    const spy = jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.parentElement?.classList.contains('tr-axis') ? rect((parseFloat(this.style.left) / 100) * 60 - 18, 36) : rect(0, 0);
+    });
+    try {
+      const t = await dimsTable([
+        column('20261112T100000-1111111', '2026-11-12'),
+        column('20261113T100000-2222222', '2026-11-13'),
+        column('20261114T100000-3333333', '2026-11-14'),
+        column('20261129T100000-4444444', '2026-11-29')
+      ]);
+      const ticks = [...t.querySelectorAll('.tr-axis > span')] as HTMLElement[];
+      expect(ticks.map((s) => s.textContent)).toEqual(['12 Nov', '13 Nov', '14 Nov', '29 Nov']);
+      expect(ticks.map((s) => s.style.visibility)).toEqual(['', 'hidden', 'hidden', '']);
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
 
 describe('TrendsView dimensions table, Scores', () => {

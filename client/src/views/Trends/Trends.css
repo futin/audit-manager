@@ -44,7 +44,9 @@
 .tr-spk { position: relative; height: 40px; flex: 1; min-width: 0 }
 .tr-spk > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible }
 .tr-spk polyline { fill: none; stroke: var(--hairline2); stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-linejoin: round }
-.tr-p { position: absolute; transform: translate(-50%, 50%); display: flex }
+/* A point is a zero-size box at its spot with the dot centred on it. Not a transform: a transformed ancestor would trap the floating Tip's fixed bubble. */
+.tr-p { position: absolute; width: 0; height: 0; display: flex; align-items: center; justify-content: center }
+.tr-p > .tip { flex: none; max-width: none }
 .tr-p:hover { z-index: 7 }
 .tr-p i { display: block; width: 9px; height: 9px; border-radius: 50%; background: var(--ink3) }
 .tr-p i.gG { background: var(--green-solid) }

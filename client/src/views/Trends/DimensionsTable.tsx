@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import type { Meta, TrendColumn } from '../../../../shared/types';
 import { GradeChip } from '../../components/GradeChip';
 import { Segmented } from '../../components/Segmented';
@@ -43,6 +43,50 @@ function tipOf(col: TrendColumn, c: Cell, today: string): string {
   return `${when} · ${c.grade ?? '–'} ${c.score}${c.carried ? KEPT_TAIL : ''}`;
 }
 
+/** The least room between two day ticks, in px. */
+const TICK_GAP = 6;
+
+/**
+ * The day ticks over the sparklines, one per day at its first column. A tick that would touch the one before it is hidden (it stays in the DOM), so a narrow
+ * sparkline column (200 px at ≤ 700 px) thins its days instead of overlapping them; re-measured whenever the column resizes.
+ */
+function Axis({ columns, firstOfDay, today }: { columns: TrendColumn[]; firstOfDay: boolean[]; today: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [hidden, setHidden] = useState('');
+  useLayoutEffect(() => {
+    const axis = ref.current;
+    if (!axis) return;
+    const fit = () => {
+      let right = -Infinity;
+      const off: number[] = [];
+      [...axis.children].forEach((tick, i) => {
+        const r = tick.getBoundingClientRect();
+        if (!r.width) return;
+        if (r.left < right + TICK_GAP) off.push(i);
+        else right = r.right;
+      });
+      setHidden(off.join(','));
+    };
+    fit();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(fit);
+    watch.observe(axis);
+    return () => watch.disconnect();
+  }, [columns, today]);
+  const off = new Set(hidden.split(',').filter(Boolean).map(Number));
+  const n = columns.length;
+  const ticks = columns.flatMap((c, i) => (firstOfDay[i] ? [{ c, i }] : []));
+  return (
+    <div className="tr-axis" ref={ref}>
+      {ticks.map(({ c, i }, k) => (
+        <span key={c.runId + i} style={{ left: `${xOf(i, n)}%`, ...(off.has(k) ? { visibility: 'hidden' as const } : {}) }}>
+          {formatDay(c.runDay, today)}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 function Sparkline({ row, columns, today }: { row: Row; columns: TrendColumn[]; today: string }) {
   const n = columns.length;
   const points = row.cells.flatMap((c, i) => (scored(c) ? [{ c, i, x: xOf(i, n), y: yOf(c.score) }] : []));
@@ -55,7 +99,7 @@ function Sparkline({ row, columns, today }: { row: Row; columns: TrendColumn[]; 
       )}
       {points.map(({ c, i, x, y }) => (
         <span key={columns[i].runId + i} className={x > 50 ? 'tr-p tl' : 'tr-p'} style={{ left: `${x}%`, bottom: `${y}%` }}>
-          <Tip text={tipOf(columns[i], c, today)}>
+          <Tip float text={tipOf(columns[i], c, today)}>
             <i className={c.carried ? 'kept' : `${gradeClass(c.grade)}${i === n - 1 ? ' last' : ''}`} />
           </Tip>
         </span>
@@ -69,7 +113,7 @@ function ScoreCell({ col, c, today, edge, right }: { col: TrendColumn; c: Cell; 
   if (c.notApplicable) {
     return (
       <div role="cell" className={cls}>
-        <Tip text={c.notApplicable.reason}>
+        <Tip float text={c.notApplicable.reason}>
           <span className="tr-hc" />
         </Tip>
       </div>
@@ -78,7 +122,7 @@ function ScoreCell({ col, c, today, edge, right }: { col: TrendColumn; c: Cell; 
   const tone = c.carried ? 'kept' : scored(c) ? gradeClass(c.grade) : 'gN';
   return (
     <div role="cell" className={cls}>
-      <Tip text={tipOf(col, c, today)}>
+      <Tip float text={tipOf(col, c, today)}>
         <span className={`tr-hc ${tone}`}>{c.score ?? '–'}</span>
       </Tip>
     </div>
@@ -195,15 +239,7 @@ export function DimensionsTable({ columns, dims, bands, today }: { columns: Tren
             {lines ? (
               <>
                 <div role="columnheader" className="h tr-tk" aria-label="Runs, oldest left">
-                  <div className="tr-axis">
-                    {columns.map((c, i) =>
-                      firstOfDay[i] ? (
-                        <span key={c.runId + i} style={{ left: `${xOf(i, n)}%` }}>
-                          {formatDay(c.runDay, today)}
-                        </span>
-                      ) : null
-                    )}
-                  </div>
+                  <Axis columns={columns} firstOfDay={firstOfDay} today={today} />
                 </div>
                 <div role="columnheader" className="h">
                   Low – high
