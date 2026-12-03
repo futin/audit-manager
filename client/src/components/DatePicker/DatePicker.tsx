@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { MONTH_NAMES, formatRange, fullDate, localToday, monthGrid, parseDay, shiftDay, shiftMonth } from './calendar';
 import './DatePicker.css';
 
@@ -40,6 +40,8 @@ export interface DatePickerProps {
 }
 
 const WEEKDAY_HEADS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+/** The popover's least distance to the viewport's sides, in px: half the 24 px its `max-width` leaves (DatePicker.css). */
+const EDGE = 12;
 
 type Draft = { from: string; to: string | null } | null;
 
@@ -65,6 +67,7 @@ export function DatePicker(props: DatePickerProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
   // Set by keyboard moves so the new cursor cell takes focus; clicks and month buttons leave focus where it is.
   const moveFocus = useRef(false);
 
@@ -101,6 +104,24 @@ export function DatePicker(props: DatePickerProps) {
     if (!open || listDay === null) return;
     const list = listRef.current;
     (list?.querySelector<HTMLButtonElement>('button[aria-current="true"]') ?? list?.querySelector<HTMLButtonElement>('button'))?.focus();
+  }, [open, listDay]);
+
+  // The popover hangs from the chip's right edge; where that puts it past either side of the viewport (a chip near the left at a narrow width), it is
+  // moved back inside, EDGE px from the edge, the left edge winning when it fits neither. Rects are viewport px; the shell's CSS zoom scales the offset.
+  useLayoutEffect(() => {
+    const pop = popRef.current;
+    if (!open || !pop) return;
+    const place = () => {
+      pop.style.right = '';
+      const r = pop.getBoundingClientRect();
+      if (r.width === 0) return;
+      const dx = r.left < EDGE ? EDGE - r.left : r.right > window.innerWidth - EDGE ? Math.max(EDGE - r.left, window.innerWidth - EDGE - r.right) : 0;
+      const zoom = (pop as HTMLElement & { currentCSSZoom?: number }).currentCSSZoom || 1;
+      if (dx !== 0) pop.style.right = `${-dx / zoom}px`;
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
   }, [open, listDay]);
 
   // A click outside the chip and popover discards, like Cancel.
@@ -185,7 +206,7 @@ export function DatePicker(props: DatePickerProps) {
         <Chevron open={open} />
       </button>
       {open && (
-        <div className={`dp-pop${items ? ' has-list' : ''}`} role="dialog" aria-label={mode === 'range' ? 'Pick a date range' : 'Pick a date'} onKeyDown={onKeyDown}>
+        <div ref={popRef} className={`dp-pop${items ? ' has-list' : ''}`} role="dialog" aria-label={mode === 'range' ? 'Pick a date range' : 'Pick a date'} onKeyDown={onKeyDown}>
           <div className="dp-body">
             <div className={`dp-presets${items ? ' wide' : ''}`}>
               {items && (

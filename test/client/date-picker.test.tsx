@@ -230,6 +230,34 @@ describe('DatePicker', () => {
   });
 });
 
+describe('popover placement', () => {
+  // jsdom has no layout: the popover's unshifted rect (hanging from the chip's right edge) is mocked; the viewport is jsdom's 1024 px.
+  const rect = (x: number, w: number) => ({ x, y: 0, left: x, top: 0, width: w, height: w ? 300 : 0, right: x + w, bottom: w ? 300 : 0, toJSON: () => ({}) });
+  const placed = (x: number, w: number) => {
+    jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return (this.classList.contains('dp-pop') ? rect(x, w) : rect(0, 0)) as DOMRect;
+    });
+    const { open } = setup();
+    open();
+    return (popover() as HTMLElement).style.right;
+  };
+  afterEach(() => jest.restoreAllMocks());
+
+  it('moves a popover past the left edge back to 12 px from it', () => {
+    expect(placed(-194, 560)).toBe('-206px');
+  });
+
+  it('moves a popover past the right edge back to 12 px from it', () => {
+    expect(placed(900, 520)).toBe('408px');
+  });
+
+  it('leaves a popover inside the viewport, or one not laid out, where the stylesheet put it', () => {
+    expect(placed(300, 520)).toBe('');
+    cleanup();
+    expect(placed(-194, 0)).toBe('');
+  });
+});
+
 describe('marks and day items', () => {
   const dots = (d: number) => nov(d).querySelectorAll('.dp-dot').length;
   const rows = (cur: string) => ['k1', 'k2', 'k3'].map((key) => ({ key, cells: <span>{`run ${key}`}</span>, current: key === cur }));

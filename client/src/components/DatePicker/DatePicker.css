@@ -66,7 +66,8 @@
   display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--ink);
   font: inherit; font-size: 13px; text-align: left; cursor: pointer
 }
+/* At 700 px and below the left column (day list, presets) stacks above the grid in every popover, so the grid fits a 375 px viewport. */
 @media (max-width: 700px) {
-  .dp-pop.has-list .dp-body { flex-wrap: wrap }
-  .dp-presets.wide { width: 100%; border-right: 0 }
+  .dp-body { flex-wrap: wrap }
+  .dp-presets, .dp-presets.wide { width: 100%; border-right: 0; padding-right: 0 }
 }
