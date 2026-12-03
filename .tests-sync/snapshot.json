@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "measured": "9c7b39c3acbc826261ed618627380ecb0f95166c",
+  "measured": "5bae9dc6ada942d1d59ba96e3c32b0e2e7a0f48d",
   "plan": "b4b81ccbba40e85cbbc6f1a4b019b8f7ff998bce",
   "inputs": {
     "jest.config.ts": "d319fc6874a81b5caf0540e689ef59f3caa861ed",
@@ -102,7 +102,7 @@
     "test/server/releases.e2e.test.ts": "14dd579ef953403aa884d3dc91c9ad19e959be83",
     "test/server/rows.e2e.test.ts": "9419c5f8ccac44bfe1b507da7927cc5682272eb3",
     "test/server/settings.e2e.test.ts": "b8e0946d40aecbdcd19d2e7c3ab6e9d29669cc68",
-    "test/server/skill-bridge.test.ts": "28c2311f7fadad4148db9a7bfe1fff778260249f",
+    "test/server/skill-bridge.test.ts": "c08595672c23e5aa146846090ebf5210e6ff809b",
     "test/server/static.e2e.test.ts": "a9ebf434be4b9ac506cedcddbd9b34de40f777d1",
     "test/server/trends.test.ts": "69ab2b8de71f08b23215515ff5e9dc253284db33",
     "test/style-stub.cjs": "f053ebf7976e3726d11f3c03fade2170903889a5",
@@ -958,17 +958,17 @@
       "uncovered": "27"
     },
     "server/src/skill/skill.ts": {
-      "blob": "18d45dc140692adf6ad106e9a682d9aa02659fdd",
+      "blob": "74d1e3b854756b8e0f80df8c2c78917236fc30d5",
       "loaded": true,
       "lines": [
-        25,
-        26
+        27,
+        27
       ],
       "branches": [
-        1,
-        2
+        3,
+        3
       ],
-      "uncovered": "16,19"
+      "uncovered": ""
     },
     "server/src/static.ts": {
       "blob": "3c66dd057c01882150dad025f22d586de5e0a006",
@@ -1195,14 +1195,14 @@
       "blob": "4551656d43dde852c79a32a30cbb02fb3142bc50",
       "loaded": true,
       "lines": [
-        139,
+        137,
         140
       ],
       "branches": [
         53,
-        65
+        66
       ],
-      "uncovered": "20,26-27,34,44,69,92,114,119"
+      "uncovered": "20,26-27,34,44,69,92,114,119,127-129"
     },
     "skills/audit/reads.mjs": {
       "blob": "0120761d1192173d57ebb5157d07dc1a5b781d72",
@@ -1239,9 +1239,9 @@
       ],
       "branches": [
         92,
-        100
+        99
       ],
-      "uncovered": "18,54,56,72,116,127,138,166"
+      "uncovered": "18,54,56,116,127,138,166"
     },
     "skills/audit/register.mjs": {
       "blob": "22f93949ddeb6ab8b2fea8b5e3d57a150d944fe6",
@@ -1277,8 +1277,8 @@
         22
       ],
       "branches": [
-        25,
-        32
+        27,
+        34
       ],
       "uncovered": "12,19-21"
     },
@@ -1330,9 +1330,9 @@
       ],
       "branches": [
         37,
-        49
+        50
       ],
-      "uncovered": "28-30,41,45-47,49-52,57,59,80,104-107,137"
+      "uncovered": "28-30,41,45-47,49-52,57,59-60,80,104-107,137"
     },
     "skills/audit/state.mjs": {
       "blob": "56c27e6cff8cb89315c9ac69aa163e2605ce8a67",
@@ -1408,9 +1408,9 @@
       ],
       "branches": [
         208,
-        233
+        234
       ],
-      "uncovered": "38,49,86,89,91-94,126,185,191,206,264,302,315,334,350,352,368,371,379,381,393,416,425"
+      "uncovered": "38,49,77,86,89,91-94,126,185,191,206,264,302,315,334,350,352,368,371,379,381,393,416,425"
     }
   },
   "suites": [
