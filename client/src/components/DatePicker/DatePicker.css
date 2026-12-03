@@ -6,7 +6,7 @@
   font: inherit; font-size: 13px; font-weight: 500; display: inline-flex; align-items: center; justify-content: space-between; gap: 6px; white-space: nowrap; cursor: pointer
 }
 .dp-chip.open { border-color: var(--ink); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 8%, transparent) }
-.dp-chip:focus-visible, .dp-opt:focus-visible, .dp-step:focus-visible, .dp-btn:focus-visible, .dp-n:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px }
+.dp-chip:focus-visible, .dp-opt:focus-visible, .dp-step:focus-visible, .dp-it:focus-visible, .dp-btn:focus-visible, .dp-n:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px }
 .dp-pop {
   position: absolute; z-index: 20; top: calc(100% + 6px); right: 0; width: 520px; max-width: calc(100vw - 24px); padding: 6px; border-radius: 14px;
   background: var(--strip); border: 1px solid var(--hairline2); color: var(--ink);
@@ -18,7 +18,7 @@
   display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--ink);
   font: inherit; font-size: 13px; text-align: left; cursor: pointer
 }
-.dp-opt:hover, .dp-opt.on { background: var(--strip-hi) }
+.dp-opt:hover, .dp-opt.on, .dp-it:hover, .dp-it.on { background: var(--strip-hi) }
 .dp-ck { width: 14px; flex: none }
 .dp-opt-label { flex: 1; min-width: 0 }
 .dp-hint { font-size: 11px; color: var(--ink3) }
@@ -31,19 +31,24 @@
 .dp-row { display: grid; grid-template-columns: repeat(7, 38px) }
 .dp-dw { font-size: 11px; color: var(--ink3); text-align: center; height: 22px; line-height: 22px }
 .dp-d.blank { pointer-events: none }
-.dp-d { height: 36px; display: flex; align-items: center; justify-content: center }
+.dp-d { height: 40px; display: flex; align-items: center; justify-content: center }
 .dp-d.in { background: var(--steel) }
 .dp-d.s { background: linear-gradient(90deg, transparent 50%, var(--steel) 50%) }
 .dp-d.e { background: linear-gradient(90deg, var(--steel) 50%, transparent 50%) }
 .dp-n {
-  width: 32px; height: 32px; padding: 0; border: 0; border-radius: 9px; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px;
-  display: flex; align-items: center; justify-content: center; cursor: pointer
+  width: 34px; height: 38px; padding: 0; border: 0; border-radius: 9px; background: transparent; color: var(--ink); font: inherit; font-size: 12.5px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; cursor: pointer
 }
 .dp-n:hover { background: var(--strip-hi) }
 .dp-d.sel .dp-n { background: var(--ink); color: var(--strip); font-weight: 600 }
+.dp-d.cur .dp-n { box-shadow: inset 0 0 0 1.5px var(--ink); font-weight: 600 }
+.dp-dots { display: flex; gap: 2px; height: 4px }
+.dp-dot { width: 4px; height: 4px; border-radius: 50%; background: var(--ink3) }
+.dp-d.sel .dp-dot { background: var(--strip) }
 .dp-d.dis .dp-n { color: var(--ink3); opacity: .45; cursor: default }
 .dp-d.dis .dp-n:hover { background: transparent }
 .dp-n[aria-current="date"] { box-shadow: inset 0 0 0 1px var(--hairline2) }
+.dp-d.cur .dp-n[aria-current="date"] { box-shadow: inset 0 0 0 1.5px var(--ink) }
 .dp-foot { display: flex; align-items: center; gap: 8px; border-top: 1px solid var(--hairline); margin-top: 6px; padding: 10px 8px 4px }
 .dp-note { font-size: 11px; color: var(--ink3) }
 .dp-sp { flex: 1 }
@@ -51,3 +56,17 @@
 .dp-btn.ghost { background: transparent; color: var(--ink2) }
 .dp-btn.ink { background: var(--ink); border-color: var(--ink); color: var(--strip) }
 .dp-btn:disabled { opacity: .4; cursor: default }
+
+/* Day item list: beside the calendar, below it under 700px. The rows' cells are the page's; the mock draws time, what was measured, grade and score. */
+.dp-pop.has-list { width: 780px }
+.dp-list { width: 248px; flex: none; display: flex; flex-direction: column; gap: 1px; padding: 0 8px 0 0; border-right: 1px solid var(--hairline) }
+.dp-list-h { font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--ink3); text-transform: uppercase; padding: 8px 10px 6px }
+.dp-it {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--ink);
+  font: inherit; font-size: 13px; text-align: left; cursor: pointer
+}
+@media (max-width: 700px) {
+  .dp-pop.has-list { width: 520px }
+  .dp-pop.has-list .dp-body { flex-wrap: wrap }
+  .dp-list { width: 100%; border-right: 0; border-bottom: 1px solid var(--hairline); padding: 0 0 6px }
+}
