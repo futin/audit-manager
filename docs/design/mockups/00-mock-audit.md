@@ -1,13 +1,13 @@
 # Mock audit — the board as currently designed
 
-Source: Design canvas "Audit Manager" (https://claude.ai/artifact/73RHR3qiY4fdzt16HzYzbD), its one page `Audit board — current`, canvas Version 19. The
+Source: Design canvas "Audit Manager" (https://claude.ai/artifact/73RHR3qiY4fdzt16HzYzbD), its one page `Audit board — current`, canvas Version 27. The
 `.dc.html` files here are that page's boards; `html/` holds static renders of them, made by `node docs/design/render-mocks.mjs` (initial state, no
 interaction). This folder and the canvas always hold the latest design only; older versions live in git history and the canvas's version list.
 
 **The spec wins.** Where a mock and a spec disagree, build what the spec says. Every known difference is listed below, with the spec that owns it;
 anything not listed, the mock is the layout to match. A spec that changes the design updates the boards here and its rows below in the same branch.
 
-Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-design.md), **HS** = [health score](../../superpowers/specs/2026-11-30-health-score-design.md), **CR** = [CI + releases](../../superpowers/specs/2026-12-01-ci-release-design.md), **#50** = backlog item [#50](https://github.com/futin/audit-manager/issues/50) (no spec; a bug fix).
+Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-design.md), **HS** = [health score](../../superpowers/specs/2026-11-30-health-score-design.md), **CR** = [CI + releases](../../superpowers/specs/2026-12-01-ci-release-design.md), **RS** = [repo state](../../superpowers/specs/2026-12-03-repo-state-design.md), **#50** = backlog item [#50](https://github.com/futin/audit-manager/issues/50) (no spec; a bug fix).
 
 | Spec | Mock | Where | Mock draws | Spec says |
 |---|---|---|---|---|
@@ -38,3 +38,19 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | HS | Settings | side rail | letters only | same: the rail shows no score |
 | CR | all | rail version chip | "v0.1.0", from `package.json` | label from git tags via ui-kit's `chipLabel`: `vX.Y.Z` on the tag, `vX.Y.Z+N` N commits past it; ui-kit's unseen-release dot; absent with no tag or a failed `/api/releases` read |
 | CR | all | chip click | nothing | opens ui-kit's What's new drawer (no board: the drawer's markup is ui-kit's, shared with backlog-manager); Escape closes it; full width at ≤ 700 px |
+| RS | State, Main, Trends | scores, dates, file counts, costs | sample values for one repo and four runs | live data from the state block of the repo's records |
+| RS | State, Main | `check` pill, the 3 Dec check run, "last audit 29 Nov" on the docs card | a no-agent check as the newest measurement | check runs arrive with the next spec: until then every measurement is an audit, the pill always reads `audit`, and no card has a second date line |
+| RS | State | Measurements, Run column | pills `check`, `dimension`, `deep`, `full` with a second label | the board's existing mode label for the run, and the count of dimensions it measured; no new run kinds |
+| RS | State | Measurements | four rows | the newest five records; "All runs ›" opens Trends |
+| RS | State | dimension cards | one flag per card | same: "stale · N d" wins over "caps overall at N" when both apply |
+| RS | State | db card | the only unmeasured card, crossed out | the crossed slot is for a dimension recon skipped. A dimension nobody has requested yet is a dashed slot without the cross, "not measured yet", with its command chip |
+| RS | State | files tile, Ledger row | always a count, a total and a share | `changedSince` null reads "–"; `inScope` null drops "of N"; `readShare` null reads "no coverage ledger" |
+| RS | State | Open row | chips and a chevron | links to the newest run's Run page, unfiltered (no dimension filter in this spec); counts are that record's open findings, not the graded counts in the state block, and a finding naming several dimensions counts on each of their cards |
+| RS | State | command chip | `/audit <dim>` | copies the command; a scoped entry's command carries its scope if the skill's grammar needs one. No Run button in this phase |
+| RS | State | summary, "4 runs · built from" | every run of the repo | the size of the state's `basis`, with its first and last run day |
+| RS | Main | "Last measured" column | "3 Dec / check · docs" | the newest record's day and mode label, plus the dimensions it measured when it did not measure every applicable one |
+| RS | Main | "vs prior state" | an arrow and a score change | the state's overall minus the overall of the state before the newest record; nothing on a repo with one record |
+| RS | Main | row pill | "1 stale", "all stale" | counts measured dimensions older than Stale after; replaces the P1 row's single "stale" pill |
+| RS | Run | line under the overall fact | not drawn | a run that did not measure every state dimension adds "state after this run: B 86", linking to State |
+| RS | Run | tabs | State / Run / Trends | State is the repo's landing view (`#/r/<row>`); Run opens the newest run |
+| RS | Trends | overall row | the state's overall after each run | same, from each record's state block (or the fold up to that record) |

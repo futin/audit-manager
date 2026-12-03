@@ -5,8 +5,8 @@ No `paths:` frontmatter on purpose: a design session starts before any file is t
 - **The canvas:** Design canvas "Audit Manager" — https://claude.ai/artifact/73RHR3qiY4fdzt16HzYzbD (private to the owner's claude.ai account).
   Every audit-manager UI mock lives there. Read it (`Artifact` `action: "read"`) and its `project/canvas.json` before mocking; never create a
   second canvas.
-- **Only the latest design, never versions side by side.** The canvas has one page, `Audit board — current`, with one board per view (Main, Run,
-  Trends, Settings, Pickers). A design round edits those boards in place; a new view gets a new board on that page. Options shown while a round is
+- **Only the latest design, never versions side by side.** The canvas has one page, `Audit board — current`, with one board per view (Main, State,
+  Run, Trends, Settings, Pickers). A design round edits those boards in place; a new view gets a new board on that page. Options shown while a round is
   open may sit as extra boards beside them, but once the user picks, the pick is folded into the view's board and the extras are deleted. No
   per-round pages, no `— locked` copies: history is the canvas's version list and git. (Decided 2026-11-30 — side-by-side versions would confuse
   later work, and `/ui-verify` and FE tests need one current mock per view.)
