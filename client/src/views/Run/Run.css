@@ -63,6 +63,8 @@
 .rl-w b { font-weight: 600 }
 .rl-line { line-height: 1.35 }
 .rl-line a { text-decoration: underline }
+/* The Ledger cell's Tip wrapper is inline-flex and would shrink the ledger to its text: it takes the cell, so the bar spans it and the % sits at its end. */
+.rl [role='cell'] > .tip { flex: 1 }
 .found { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; padding: 0; cursor: pointer; font-size: 11px; text-align: left }
 .found:hover .go { color: var(--ink) }
 /* At 700 px and below the three bucket columns and the line under each name drop (RT row of 00-mock-audit.md); the five columns left keep 630 px and scroll in .rv-scroll. */
