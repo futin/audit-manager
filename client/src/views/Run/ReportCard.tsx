@@ -124,7 +124,8 @@ export function ReportCard({ run, repoState, meta, rowId, today, onFound }: Prop
                     <>
                       <GradeChip grade={measured.grade} />
                       <span className="rl-s">{measured.score}</span>
-                      <ScoreBar score={measured.score} grade={measured.grade} className="rl-bar" />
+                      {/* An empty track: the score is State's, not this run's (Run.dc.html's bN bar). */}
+                      <ScoreBar score={null} grade={null} className="rl-bar" />
                     </>
                   )}
                   {kind === 'skipped' && <span className="muted">–</span>}

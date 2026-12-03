@@ -470,6 +470,10 @@ describe('RunView report card', () => {
     expect(a).toHaveClass('dim');
     const c = cells('architecture');
     expect(c[1]).toHaveTextContent('B80');
+    // The bar is an empty track, as the mock's bN: this run did not measure the score it shows.
+    const fill = c[1].querySelector('.bar > i') as HTMLElement;
+    expect(fill).toHaveClass('bN');
+    expect(fill.style.width).toBe('0%');
     const link = within(c[0]).getByRole('link', { name: 'on State' });
     expect(link).toHaveAttribute('href', '#/r/cad');
     expect(c[0]).toHaveTextContent('on State · measured 12 Nov');
