@@ -187,18 +187,18 @@ export function DatePicker(props: DatePickerProps) {
       {open && (
         <div className={`dp-pop${items ? ' has-list' : ''}`} role="dialog" aria-label={mode === 'range' ? 'Pick a date range' : 'Pick a date'} onKeyDown={onKeyDown}>
           <div className="dp-body">
-            {items && (
-              <div className="dp-list" ref={listRef}>
-                <div className="dp-list-h">{items.heading}</div>
-                {items.rows.map((row) => (
-                  <button key={row.key} type="button" className={`dp-it${row.current ? ' on' : ''}`} aria-current={row.current ? 'true' : undefined} onClick={() => pickItem(row.key)}>
-                    <span className="dp-ck" aria-hidden="true">{row.current ? '✓' : ''}</span>
-                    {row.cells}
-                  </button>
-                ))}
-              </div>
-            )}
-            <div className="dp-presets">
+            <div className={`dp-presets${items ? ' wide' : ''}`}>
+              {items && (
+                <div className="dp-list" ref={listRef}>
+                  <div className="dp-list-h">{items.heading}</div>
+                  {items.rows.map((row) => (
+                    <button key={row.key} type="button" className={`dp-it${row.current ? ' on' : ''}`} aria-current={row.current ? 'true' : undefined} onClick={() => pickItem(row.key)}>
+                      <span className="dp-ck" aria-hidden="true">{row.current ? '✓' : ''}</span>
+                      {row.cells}
+                    </button>
+                  ))}
+                </div>
+              )}
               {presets.map((p) => (
                 <button key={p.id} type="button" className={`dp-opt${p.id === activePresetId ? ' on' : ''}`} aria-pressed={p.id === activePresetId} onClick={() => applyPreset(p.id)}>
                   <span className="dp-ck" aria-hidden="true">{p.id === activePresetId ? '✓' : ''}</span>

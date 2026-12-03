@@ -57,16 +57,17 @@
 .dp-btn.ink { background: var(--ink); border-color: var(--ink); color: var(--strip) }
 .dp-btn:disabled { opacity: .4; cursor: default }
 
-/* Day item list: beside the calendar, below it under 700px. The rows' cells are the page's; the mock draws time, what was measured, grade and score. */
-.dp-pop.has-list { width: 780px }
-.dp-list { width: 248px; flex: none; display: flex; flex-direction: column; gap: 1px; padding: 0 8px 0 0; border-right: 1px solid var(--hairline) }
+/* Day item list: the top of the left column, above the presets (the mock's single view); stacked above the grid under 700px. The rows' cells are the page's. */
+.dp-pop.has-list { width: 560px }
+.dp-presets.wide { width: 248px }
+.dp-presets.wide .dp-opt:first-of-type { margin-top: 0 }
+.dp-list { display: flex; flex-direction: column; gap: 1px; padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid var(--hairline) }
 .dp-list-h { font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--ink3); text-transform: uppercase; padding: 8px 10px 6px }
 .dp-it {
   display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--ink);
   font: inherit; font-size: 13px; text-align: left; cursor: pointer
 }
 @media (max-width: 700px) {
-  .dp-pop.has-list { width: 520px }
   .dp-pop.has-list .dp-body { flex-wrap: wrap }
-  .dp-list { width: 100%; border-right: 0; border-bottom: 1px solid var(--hairline); padding: 0 0 6px }
+  .dp-presets.wide { width: 100%; border-right: 0 }
 }
