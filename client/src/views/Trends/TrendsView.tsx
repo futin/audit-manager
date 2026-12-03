@@ -149,10 +149,8 @@ export function TrendsView({ rows, meta, rowId, range, defaultRange, today = tod
         <>
           <TrendTiles columns={trends.columns} aging={trends.aging} rowId={rowId} today={today} dims={meta.dimensions} />
           <DimensionsTable columns={trends.columns} dims={meta.dimensions} bands={meta.bands} today={today} />
-          <div className="tr-split">
-            <OpenBars columns={trends.columns} today={today} />
-            <LongestOpen items={trends.aging} rowId={rowId} latestRunId={latest.runId} openNow={latest.open.C + latest.open.I + latest.open.M} today={today} />
-          </div>
+          <OpenBars columns={trends.columns} today={today} />
+          <LongestOpen items={trends.aging} rowId={rowId} latestRunId={latest.runId} openNow={latest.open.C + latest.open.I + latest.open.M} today={today} />
         </>
       )}
     </section>

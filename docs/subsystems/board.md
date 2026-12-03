@@ -254,7 +254,8 @@ px the table scrolls sideways and the sparkline column narrows.
 Stacked open findings after each run: Critical at the base, Important, then Minor on top, each segment proportional to the tallest bar and never under 2 px for
 a non-zero count, the total above, the day below (with the local time when the day has several runs) and the run's `+new` and `−resolved` under that. Each bar
 has a Tip, and the chart carries an `aria-label` that reads every column. Minor is drawn in `--hairline2`: the mock's grey has no theme token and hairline2 is
-the closest grey defined in every palette. The bars scroll sideways when the range is wider than the pane.
+the closest grey defined in every palette. The chart is a full-width pane above Open the longest; its columns share the pane's width, and when a column
+would narrow under 52 px the bars, their days and their counts scroll sideways together.
 
 #### Trends longest open
 

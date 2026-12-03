@@ -4,6 +4,8 @@ import { formatDay } from '../../lib/dates';
 import { dayTime, runTime } from '../../lib/format';
 
 const HEIGHT = 180;
+/** A column's narrowest width in px (Trends.css's .tr-col min-width): below it the bars scroll instead of squeezing. */
+const COL_MIN = 52;
 // Painting order: the stack is column-reverse, so the first entry sits at the bottom. Critical and Important are the base, Minor the cap, as the mock.
 export const SEGMENTS = [
   { key: 'C', label: 'Critical', color: 'var(--red)' },
@@ -49,41 +51,46 @@ export function OpenBars({ columns, today }: { columns: TrendColumn[]; today: st
           </span>
         ))}
       </div>
-      <div className="tr-chart" role="img" aria-label={summary(columns, today)}>
-        {columns.map((c, i) => (
-          // A run id is unique in the range; the index only guards a record the API listed twice.
-          <div className={`tr-col${i >= columns.length / 2 ? ' tl' : ''}`} key={`${c.runId}|${i}`}>
-            <Tip
-              text={`${dayTime(c.runDay, c.runId, today)} · ${totals[i]} open: ${c.open.C} Critical, ${c.open.I} Important, ${c.open.M} Minor · +${c.added} new, −${c.resolved} resolved`}
-            >
-              <div className="tr-bar" data-bar>
-                <span className="sm tr-total" data-total>
-                  {totals[i]}
-                </span>
-                <div className="tr-stack">
-                  {SEGMENTS.map((s) => (
-                    <i key={s.key} data-seg={s.key} style={{ height: `${segmentPx(c.open[s.key], max)}px`, background: s.color }} />
-                  ))}
-                </div>
+      {/* One scroller for the bars, their days and their flow, so the three rows stay aligned when the range is wider than the pane. */}
+      <div className="tr-bscroll">
+        <div className="tr-bgrid" style={{ minWidth: `${columns.length * COL_MIN + 16}px` }}>
+          <div className="tr-chart" role="img" aria-label={summary(columns, today)}>
+            {columns.map((c, i) => (
+              // A run id is unique in the range; the index only guards a record the API listed twice.
+              <div className={`tr-col${i >= columns.length / 2 ? ' tl' : ''}`} key={`${c.runId}|${i}`}>
+                <Tip
+                  text={`${dayTime(c.runDay, c.runId, today)} · ${totals[i]} open: ${c.open.C} Critical, ${c.open.I} Important, ${c.open.M} Minor · +${c.added} new, −${c.resolved} resolved`}
+                >
+                  <div className="tr-bar" data-bar>
+                    <span className="sm tr-total" data-total>
+                      {totals[i]}
+                    </span>
+                    <div className="tr-stack">
+                      {SEGMENTS.map((s) => (
+                        <i key={s.key} data-seg={s.key} style={{ height: `${segmentPx(c.open[s.key], max)}px`, background: s.color }} />
+                      ))}
+                    </div>
+                  </div>
+                </Tip>
               </div>
-            </Tip>
+            ))}
           </div>
-        ))}
-      </div>
-      <div className="tr-lbl">
-        {columns.map((c, i) => (
-          <div key={`${c.runId}|${i}`} data-day>
-            <b>{formatDay(c.runDay, today)}</b>
-            {(perDay.get(c.runDay) ?? 0) > 1 ? (runTime(c.runId) ?? '') : ''}
+          <div className="tr-lbl">
+            {columns.map((c, i) => (
+              <div key={`${c.runId}|${i}`} data-day>
+                <b>{formatDay(c.runDay, today)}</b>
+                {(perDay.get(c.runDay) ?? 0) > 1 ? (runTime(c.runId) ?? '') : ''}
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
-      <div className="tr-flow xs">
-        {columns.map((c, i) => (
-          <div key={`${c.runId}|${i}`} data-flow>
-            <span className="tr-new">+{c.added}</span> <span className="tr-res">−{c.resolved}</span>
+          <div className="tr-flow xs">
+            {columns.map((c, i) => (
+              <div key={`${c.runId}|${i}`} data-flow>
+                <span className="tr-new">+{c.added}</span> <span className="tr-res">−{c.resolved}</span>
+              </div>
+            ))}
           </div>
-        ))}
+        </div>
       </div>
     </section>
   );
