@@ -46,6 +46,33 @@ export type DimensionResult = { grade: Grade | null; score?: number | null; note
 
 export type AgentUsage = { inputTotal: number; input: number; cacheRead: number; cacheCreation: number; output: number; messages: number };
 
+/** One dimension in a `RepoState`: its latest measurement (`depth: 'check'` is reserved for a lighter, non-audit measurement) or why it does not apply. */
+export type StateEntry =
+  | {
+      status: 'measured';
+      depth: 'audit' | 'check';
+      score: number;
+      grade: Grade;
+      C: number;
+      I: number;
+      M: number;
+      runId: string;
+      commit: string | null;
+      tier: 'quick' | 'deep' | null;
+      inScope: number | null;
+      readShare: number | null;
+      /** Commits touching the dimension's files since it was measured; null when a reader folded the state and could not run git. */
+      changedSince: number | null;
+    }
+  | { status: 'not-applicable'; reason: string; runId: string };
+
+/** The state block of a run record: `basis` is the run ids folded in, oldest first, ending in the record's own `runId`. */
+export type RepoState = {
+  basis: string[];
+  overall: { grade: Grade | null; score: number | null; heldBy?: string | null };
+  dims: Record<string, StateEntry>;
+};
+
 /** A run record, `audits/<date>-audit[-N].json` (`docs/subsystems/run-json.md`, schema 1). Optional fields are absent from a minimal valid record. */
 export type Run = {
   schema: 1;
@@ -75,6 +102,8 @@ export type Run = {
   dimensions: Record<string, DimensionResult>;
   findings: Finding[];
   cost?: { agents: number; auditors: AgentUsage; skeptics: AgentUsage };
+  /** The repo's state as of this run (`skills/audit/state.mjs`): every dimension's latest measurement plus one overall. Absent on older records. */
+  state?: RepoState;
 };
 
 /** One value from each list in `BOARD_SETTING_VALUES` (`shared/settings.ts`), so adding a value there is the one edit. */

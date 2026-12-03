@@ -90,6 +90,15 @@ describe('readRow', () => {
     expect(read(p2).unreadable[0].cause).toMatch(/ \(\+1 more\)$/);
   });
 
+  it('marks a record whose state.basis does not end in its runId unreadable, naming state', () => {
+    const run = baseRun();
+    run.state = { basis: ['2026-01-01T00:00:00Z-other'], overall: { grade: null, score: null }, dims: {} };
+    const path = makeRepo(root, 'r', [{ file: '2026-11-30-audit.json', run }]);
+    const out = read(path);
+    expect(out.runs).toHaveLength(0);
+    expect(out.unreadable[0].cause).toContain('state');
+  });
+
   it("another machine's repo path still counts", () => {
     const path = makeRepo(root, 'r', [{ file: '2026-11-30-audit.json', run: { ...baseRun(), repo: '/Users/other/x' } }]);
     expect(read(path).runs).toHaveLength(1);

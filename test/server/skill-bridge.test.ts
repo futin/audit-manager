@@ -87,4 +87,15 @@ describe('skill bridge', () => {
   it('memoises: a second call returns the same object', async () => {
     expect(await loadSkill()).toBe(await loadSkill());
   });
+
+  it('exposes the state module', async () => {
+    const skill = await loadSkill();
+    expect(skill.state.stateOf([])).toBeNull();
+    const run = fixture() as never;
+    const { run: graded } = skill.state.regradeRun(run);
+    const state = skill.state.applyRun(null, graded);
+    expect(state.basis).toEqual([graded.runId]);
+    expect(typeof skill.state.measuredAll(state, graded)).toBe('boolean');
+    expect(skill.state.validateState({ ...graded, state: { ...state, basis: ['nope'] } })[0]).toContain('state.basis');
+  });
 });

@@ -37,8 +37,8 @@ test("the import scan follows multi-line import lists (scope.mjs reaches census.
   assert.ok(graph(["scope.mjs"]).has("census.mjs"));
 });
 
-test("skill.ts loads exactly run-schema, dimensions, register, grade and report-name", () => {
-  assert.deepEqual(boardRoots().sort(), ["dimensions.mjs", "grade.mjs", "register.mjs", "report-name.mjs", "run-schema.mjs"]);
+test("skill.ts loads exactly run-schema, dimensions, register, grade, report-name and state", () => {
+  assert.deepEqual(boardRoots().sort(), ["dimensions.mjs", "grade.mjs", "register.mjs", "report-name.mjs", "run-schema.mjs", "state.mjs"]);
 });
 
 test("the board's modules reach none of runjson, checkpoint, reads, record, ledger or census", () => {
