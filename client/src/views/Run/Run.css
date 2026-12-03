@@ -71,13 +71,11 @@
   .rl [role='cell']:nth-child(n+4):nth-child(-n+6), .rl [role='columnheader']:nth-child(n+4):nth-child(-n+6), .rl-line { display: none }
 }
 
-.rv-split { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start }
-.rv-list { flex: 3 1 460px; min-width: 0; display: flex; flex-direction: column }
-.rv-none { padding: 12px 10px; font-size: 13px }
-.rv-frow { display: flex; align-items: flex-start; gap: 10px; width: 100%; text-align: left; padding: 10px; border: 0; border-bottom: 1px solid var(--hairline); background: transparent; border-radius: 0; cursor: pointer; min-height: 44px }
-.rv-frow.on { background: var(--strip-hi); border-radius: 10px; border-bottom-color: transparent }
-.rv-frow .pill { margin-top: 1px }
-.rv-cl { font-size: 13px; line-height: 1.4; flex: 1; min-width: 0; overflow-wrap: anywhere }
+/* Findings (the mock's head row and .flist): the title, the dimension filter, then the status tabs on the right; rows are FindingRows. */
+.rv-fhead { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 6px }
+.rv-flist { display: flex; flex-direction: column }
+.rv-none { padding: 18px 10px }
+/* FindingDetail's panel, unused since the finding modal; it goes with FindingDetail.tsx. */
 .rv-detail { flex: 2 1 340px; min-width: 0; background: var(--board); border-color: transparent }
 .rv-dl { display: flex; flex-direction: column; gap: 12px }
 .rv-dl h4 { margin: 0 0 3px; font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--ink3); text-transform: uppercase }
@@ -91,16 +89,3 @@
 
 .rv-nc > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink2) }
 .rv-notcovered { margin: 10px 0 0; padding-left: 18px; line-height: 1.6; color: var(--ink2) }
-.rv-notcovered code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px }
-
-/* The Findings pane is exactly as tall as the well's visible area (the window less the shell's 12 px frame and the well's padding), and its list and detail
-   scroll inside it. Scroll the well past the header and report cards and the pane fills the screen; the page never grows with the number of findings.
-   Only once the list and the detail sit side by side — a narrower split wraps them into one column, where an inner scroll would nest a second scrollbar.
-   Rows are `flex: none` so a long list scrolls instead of squashing them into each other. */
-@media (min-width: 1120px) {
-  .rv-findings { height: calc(100vh / var(--font-scale, 1) - 24px - 2 * var(--body-pad)); min-height: 320px; display: flex; flex-direction: column }
-  .rv-findings > .rv-split { flex: 1; min-height: 0; flex-wrap: nowrap; align-items: stretch }
-  .rv-findings .rv-list { overflow-y: auto; min-height: 0 }
-  .rv-findings .rv-frow { flex: none }
-  .rv-findings .rv-detail { align-self: flex-start; max-height: 100%; overflow-y: auto }
-}

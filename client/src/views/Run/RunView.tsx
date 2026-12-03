@@ -1,16 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ERROR_CODES } from '../../../../shared/errors';
 import type { Meta, RowSummary, RunDetail, RunListItem } from '../../../../shared/types';
 import { ApiDownError, ApiError, getJson, isAbort } from '../../lib/api';
 import { todayLocal } from '../../lib/dates';
 import { bareRowText } from '../../lib/rows';
 import { routeHref } from '../../lib/route';
-import { Findings } from './Findings';
+import { CodeText } from '../../components/CodeText';
+import { FindingsList } from './FindingsList';
 import { RepoHeader } from './RepoHeader';
 import { ReportCard } from './ReportCard';
 import { RunHeader } from './RunHeader';
 import { RunTiles } from './RunTiles';
-import { inlineMd } from '../../lib/inlineMd';
 import './Run.css';
 
 export type RunViewProps = {
@@ -45,6 +45,11 @@ export function RunView({ rows, meta, rowId, runId, findingId, today = todayLoca
   // old run and picker stay on screen until the new answer arrives.
   const runSet = `${row?.latest?.runId}|${row?.runCount}`;
   const [state, setState] = useState<State>(null);
+  // The findings' dimension filter, tagged with the run it was set on: another run opens on All. `found` counts the report card's Found clicks, so the
+  // list can move off a tab the new filter leaves empty (a filter button keeps the tab).
+  const [filterOn, setFilterOn] = useState<{ runId: string; dim: string | null }>({ runId: '', dim: null });
+  const [found, setFound] = useState(0);
+  const list = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!row || row.state !== 'ok' || wanted === undefined) return;
@@ -106,18 +111,40 @@ export function RunView({ rows, meta, rowId, runId, findingId, today = todayLoca
 
   const { detail, runs } = current.loaded;
   const run = detail.run;
+  const filter = filterOn.runId === run.runId ? filterOn.dim : null;
+  const onFilter = (dim: string | null) => setFilterOn({ runId: run.runId, dim });
+  const onFound = (dim: string) => {
+    onFilter(dim);
+    setFound((n) => n + 1);
+    // jsdom has no scrollIntoView.
+    list.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  };
   return (
     <section className="rv" data-view="run">
       {header(<RunHeader detail={detail} runs={runs} rowId={rowId} today={today} dimCount={meta.dimensions.length} />, run.runId)}
       <RunTiles detail={detail} meta={meta} rowId={rowId} today={today} />
-      <ReportCard run={run} repoState={row.repoState} meta={meta} rowId={rowId} today={today} onFound={() => undefined} />
-      <Findings key={run.runId} run={run} rowId={rowId} findingId={findingId} today={today} />
+      <ReportCard run={run} repoState={row.repoState} meta={meta} rowId={rowId} today={today} onFound={onFound} />
+      <div ref={list}>
+        <FindingsList
+          key={run.runId}
+          run={run}
+          rowId={rowId}
+          findingId={findingId}
+          today={today}
+          dims={meta.dimensions}
+          filter={filter}
+          onFilter={onFilter}
+          found={found}
+        />
+      </div>
       {run.notCovered && run.notCovered.length > 0 && (
         <details className="pane rv-nc">
           <summary>Not covered ({run.notCovered.length})</summary>
           <ul className="sm rv-notcovered">
             {run.notCovered.map((b, i) => (
-              <li key={i}>{inlineMd(b)}</li>
+              <li key={i}>
+                <CodeText text={b} />
+              </li>
             ))}
           </ul>
         </details>

@@ -531,209 +531,213 @@ describe('RunView report card', () => {
 });
 
 describe('RunView findings', () => {
-  it('opens on New with the first row selected, counts on the tabs', async () => {
-    const run = baseRun();
-    mockApi({ detail: detailOf(run) });
-    renderRun(okRow(run.runId));
-    await loaded();
-    for (const label of ['New 3', 'Still open 3', 'Resolved 2', 'Refuted 2']) expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'New 3' })).toHaveAttribute('aria-pressed', 'true');
-    const detail = screen.getByRole('complementary', { name: 'Finding detail' });
-    expect(detail).toHaveTextContent(run.findings[0].claim!.slice(0, 30));
-    expect(screen.getByRole('button', { name: new RegExp('server/lib/management.ts:1099') })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: new RegExp('server/lib/compact-window.ts:52') })).toHaveAttribute('aria-pressed', 'false');
-  });
-
-  it('tags carried rows and shows an unparsed line in Refuted', async () => {
-    const run = baseRun();
-    mockApi({ detail: detailOf(run) });
-    renderRun(okRow(run.runId));
-    await loaded();
-    fireEvent.click(screen.getByRole('button', { name: 'Still open 3' }));
-    expect(screen.getByRole('button', { name: /server\/lib\/transcript.ts:345.*carried — auditor at line cap/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /usage-3-inspector.html:230.*carried — file unchanged/ })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /server\/lib\/scan-snapshot.ts:91.*re-checked/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Refuted 2' }));
-    const unparsed = screen.getByRole('button', { name: /no line number in this auditor line/ });
-    expect(unparsed).toHaveTextContent('unparsed');
-    fireEvent.click(unparsed);
-    expect(screen.getByRole('complementary', { name: 'Finding detail' })).toHaveTextContent('bugs | server/lib/usage.ts | no line number in this auditor line');
-  });
-
-  it('reads None. for an empty tab', async () => {
-    const run = baseRun();
-    run.findings = run.findings.filter((f) => f.status !== 'resolved');
-    mockApi({ detail: detailOf(run) });
-    renderRun(okRow(run.runId));
-    await loaded();
-    fireEvent.click(screen.getByRole('button', { name: 'Resolved 0' }));
-    expect(screen.getByText('None.')).toBeInTheDocument();
-  });
-
-  it('reads No findings in this run. in place of tabs and detail', async () => {
-    const run = baseRun();
-    run.findings = [];
-    run.unparsed = [];
-    mockApi({ detail: detailOf(run) });
-    renderRun(okRow(run.runId));
-    await loaded();
-    expect(screen.getByText('No findings in this run.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^New \d/ })).toBeNull();
-    expect(screen.queryByRole('complementary', { name: 'Finding detail' })).toBeNull();
-  });
-
-  it('detail renders text, not HTML', async () => {
-    const run = baseRun();
-    const f: Finding = { ...run.findings[0], claim: '<img src=x onerror=alert(1)>', evidence: '<b>x</b>' };
-    run.findings = [f];
-    mockApi({ detail: detailOf(run) });
-    renderRun(okRow(run.runId));
-    await loaded();
-    const detail = screen.getByRole('complementary', { name: 'Finding detail' });
-    expect(detail).toHaveTextContent('<img src=x onerror=alert(1)>');
-    expect(detail).toHaveTextContent('<b>x</b>');
-    expect(document.querySelector('img')).toBeNull();
-    expect(detail.querySelector('b')).toBeNull();
-  });
-
-  it('an empty verification shows the fallback, not an empty section', async () => {
-    const run = baseRun();
-    run.findings = [{ ...run.findings[0], severity: 'Minor', status: 'new', verification: '' }];
-    mockApi({ detail: detailOf(run) });
-    renderRun(okRow(run.runId));
-    await loaded();
-    expect(screen.getByRole('complementary', { name: 'Finding detail' })).toHaveTextContent('Not verified — skeptics check Critical and Important only.');
-  });
-
-  it('an Important with an empty verification shows a dash, not the Minor fallback', async () => {
-    const run = baseRun();
-    run.findings = [{ ...run.findings[0], severity: 'Important', status: 'new', verification: '' }];
-    mockApi({ detail: detailOf(run) });
-    renderRun(okRow(run.runId));
-    await loaded();
-    const detail = screen.getByRole('complementary', { name: 'Finding detail' });
-    const section = within(detail).getByRole('heading', { name: 'Verification', level: 4 }).parentElement as HTMLElement;
-    expect(section.querySelector('p')).toHaveTextContent(/^—$/);
-    expect(detail).not.toHaveTextContent('Not verified');
-  });
-
-  it('lists the cited files, with the @ version only where one is recorded', async () => {
-    const run = baseRun();
-    run.findings = [{ ...run.findings[0], status: 'new', cited: [{ path: 'a.ts', v: 'abc' }, { path: 'b.ts' }] }];
-    mockApi({ detail: detailOf(run) });
-    renderRun(okRow(run.runId));
-    await loaded();
-    const detail = screen.getByRole('complementary', { name: 'Finding detail' });
-    expect(within(detail).getByRole('heading', { name: 'Cited files', level: 4 })).toBeInTheDocument();
-    expect([...detail.querySelectorAll('.rv-cited li')].map((li) => li.textContent)).toEqual(['a.ts @ abc', 'b.ts']);
-  });
-
-  it('selects the finding named in the route, with its tab', async () => {
-    const run = baseRun();
-    const resolved = run.findings.find((f) => f.status === 'resolved')!;
-    mockApi({ detail: detailOf(run) });
-    renderRun(okRow(run.runId), { runId: run.runId, findingId: resolved.id });
-    await loaded();
-    expect(screen.getByRole('button', { name: 'Resolved 2' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('complementary', { name: 'Finding detail' })).toHaveTextContent(resolved.claim!.slice(0, 30));
-  });
-
-  it('falls back to the initial tab for an unknown finding id', async () => {
-    const run = baseRun();
-    mockApi({ detail: detailOf(run) });
-    renderRun(okRow(run.runId), { runId: run.runId, findingId: 'F-nope' });
-    await loaded();
-    expect(screen.getByRole('button', { name: 'New 3' })).toHaveAttribute('aria-pressed', 'true');
-  });
-});
-
-describe('RunView findings in the URL', () => {
+  const list = () => screen.getByRole('region', { name: 'Findings' });
+  const group = (name: 'Dimension' | 'Status') => within(list()).getByRole('group', { name });
+  /** Each button of a Segmented group as "<label> <count>" (the count only where it has one). */
+  const labels = (name: 'Dimension' | 'Status') =>
+    [...group(name).querySelectorAll('button')].map((b) => [b.firstChild?.textContent, b.querySelector('.n')?.textContent].filter((x) => x != null).join(' '));
+  const pressed = (name: 'Dimension' | 'Status') => labels(name)[[...group(name).querySelectorAll('button')].findIndex((b) => b.getAttribute('aria-pressed') === 'true')];
+  const dimButton = (label: string) => within(group('Dimension')).getByRole('button', { name: label });
+  const tabButton = (label: string) => [...group('Status').querySelectorAll('button')].find((b) => b.firstChild?.textContent === label) as HTMLElement;
+  const rowButtons = () => within(list()).queryAllByTitle('Open the finding');
+  const dialog = () => screen.queryByRole('dialog');
+  const count = () => dialog()?.querySelector('.fm-count')?.textContent;
   const ids = (run: Run, tab: 'new' | 'open' | 'resolved' | 'refuted') => tabRows(run, tab).map((r) => (r.kind === 'finding' ? r.finding.id : null));
-  const rowButton = (id: string, run: Run) => {
-    const f = run.findings.find((x) => x.id === id)!;
-    return screen.getAllByRole('button', { name: new RegExp(f.claim!.slice(0, 20).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }).find((b) => b.classList.contains('rv-frow'))!;
+  const show = async (run: Run, route: { runId?: string; findingId?: string } = {}) => {
+    mockApi({ detail: detailOf(run) });
+    renderRun(okRow(run.runId), route);
+    await loaded();
   };
 
-  it('clicking a second row of New writes its finding id into the hash', async () => {
-    const run = baseRun();
-    mockApi({ detail: detailOf(run) });
-    renderRun(okRow(run.runId), { runId: run.runId });
-    await loaded();
-    const second = ids(run, 'new')[1]!;
-    fireEvent.click(rowButton(second, run));
-    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}/f/${second}`);
-    expect(rowButton(second, run)).toHaveAttribute('aria-pressed', 'true');
+  it('starts on All dimensions and the first non-empty tab, counts on the tabs, no dialog', async () => {
+    await show(baseRun());
+    expect(pressed('Dimension')).toBe('All dimensions');
+    expect(labels('Status')).toEqual(['New 3', 'Still open 3', 'Resolved 2', 'Refuted 2']);
+    expect(pressed('Status')).toBe('New 3');
+    expect(rowButtons()).toHaveLength(3);
+    expect(dialog()).toBeNull();
   });
 
-  it('replaces the route finding without adding a history entry', async () => {
+  it('offers All, then each dimension with a finding in skill order; a filter narrows the counts and keeps the tab', async () => {
+    await show(baseRun());
+    expect(labels('Dimension')).toEqual(['All dimensions', 'fe-be', 'runtime', 'tests', 'docs', 'bugs', 'security']);
+    fireEvent.click(dimButton('fe-be'));
+    expect(pressed('Dimension')).toBe('fe-be');
+    expect(labels('Status')).toEqual(['New 1', 'Still open 1', 'Resolved 1', 'Refuted 0']);
+    expect(pressed('Status')).toBe('New 1');
+    expect(rowButtons()).toHaveLength(1);
+  });
+
+  it('an empty tab reads per filter; a run with nothing to list reads No findings in this run. and has no tabs', async () => {
+    await show(baseRun());
+    fireEvent.click(dimButton('fe-be'));
+    fireEvent.click(tabButton('Refuted'));
+    expect(within(list()).getByText('No findings for fe-be in this tab.')).toBeInTheDocument();
+    cleanup();
     const run = baseRun();
-    const [f1, f2] = ids(run, 'new') as string[];
-    window.location.hash = `#/r/${ID}/run/${run.runId}/f/${f1}`;
-    const before = window.history.length;
-    mockApi({ detail: detailOf(run) });
-    renderRun(okRow(run.runId), { runId: run.runId, findingId: f1 });
+    run.findings = run.findings.filter((f) => f.status !== 'resolved');
+    await show(run);
+    fireEvent.click(tabButton('Resolved'));
+    expect(within(list()).getByText('No findings in this tab.')).toBeInTheDocument();
+    cleanup();
+    const none = baseRun();
+    none.findings = [];
+    none.unparsed = [];
+    await show(none);
+    expect(within(list()).getByText('No findings in this run.')).toBeInTheDocument();
+    expect(within(list()).queryByRole('group', { name: 'Status' })).toBeNull();
+  });
+
+  it('unparsed only: the tabs show, Refuted 1 selected, the unparsed row listed', async () => {
+    const run = baseRun();
+    run.findings = [];
+    run.unparsed = ['bugs | server/lib/usage.ts | no line number in this auditor line'];
+    await show(run);
+    expect(within(list()).queryByText('No findings in this run.')).toBeNull();
+    expect(labels('Status')).toEqual(['New 0', 'Still open 0', 'Resolved 0', 'Refuted 1']);
+    expect(pressed('Status')).toBe('Refuted 1');
+    expect(rowButtons()).toHaveLength(1);
+    expect(rowButtons()[0]).toHaveTextContent('unparsed');
+    expect(rowButtons()[0]).toHaveTextContent('no line number in this auditor line');
+  });
+
+  it("the report card's Found sets the filter, moves off a tab empty under it, and scrolls the list into view", async () => {
+    const scroll = jest.fn();
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      await show(baseRun());
+      fireEvent.click(tabButton('Resolved'));
+      const card = screen.getByRole('table', { name: 'Dimensions of this run' });
+      const docs = within(card).getAllByRole('row').find((r) => r.querySelector('[role="cell"] b')?.textContent === 'docs') as HTMLElement;
+      fireEvent.click(within(docs).getByTitle("Show this dimension's findings below"));
+      expect(pressed('Dimension')).toBe('docs');
+      expect(pressed('Status')).toBe('New 1');
+      expect(scroll).toHaveBeenCalled();
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
+
+  it('a filter button keeps the tab, even an empty one', async () => {
+    await show(baseRun());
+    fireEvent.click(tabButton('Resolved'));
+    fireEvent.click(dimButton('docs'));
+    expect(pressed('Status')).toBe('Resolved 0');
+    expect(within(list()).getByText('No findings for docs in this tab.')).toBeInTheDocument();
+  });
+
+  it('another run opens on All dimensions', async () => {
+    function Routed() {
+      const route = useRoute();
+      return route.view === 'run' ? <RunView rows={[okRow(C2)]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} today={TODAY} /> : null;
+    }
+    (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string) =>
+      url === `/api/rows/${ID}/runs` ? json(three()) : json(detailOf(runAt(decodeURIComponent(url.split('/').pop()!))))
+    );
+    window.location.hash = `#/r/${ID}/run/${C1}`;
+    render(<Routed />);
     await loaded();
-    fireEvent.click(rowButton(f2, run));
-    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}/f/${f2}`);
+    fireEvent.click(dimButton('fe-be'));
+    expect(pressed('Dimension')).toBe('fe-be');
+    act(() => {
+      window.location.hash = screen.getByRole('link', { name: 'Older run' }).getAttribute('href')!;
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Newer run' })).toHaveAttribute('href', `#/r/${ID}/run/${C1}`));
+    await waitFor(() => expect(pressed('Dimension')).toBe('All dimensions'));
+  });
+
+  it('a row opens the modal on it and writes its id with replaceState; stepping rewrites it; Escape closes and writes the bare run', async () => {
+    const run = baseRun();
+    const [, second, third] = ids(run, 'new') as string[];
+    window.location.hash = `#/r/${ID}/run/${run.runId}`;
+    const before = window.history.length;
+    await show(run, { runId: run.runId });
+    fireEvent.click(rowButtons()[1]);
+    expect(dialog()).toBeInTheDocument();
+    expect(count()).toBe('2 of 3');
+    expect(dialog()).toHaveAccessibleName(run.findings.find((f) => f.id === second)!.claim!.replace(/`/g, ''));
+    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}/f/${second}`);
+    fireEvent.keyDown(dialog()!, { key: 'ArrowRight' });
+    expect(count()).toBe('3 of 3');
+    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}/f/${third}`);
+    fireEvent.keyDown(dialog()!, { key: 'Escape' });
+    expect(dialog()).toBeNull();
+    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}`);
     expect(window.history.length).toBe(before);
   });
 
   it('pins the loaded run id when the route names no run', async () => {
     const run = baseRun();
-    mockApi({ detail: detailOf(run) });
-    renderRun(okRow(run.runId));
-    await loaded();
-    const second = ids(run, 'new')[1]!;
-    fireEvent.click(rowButton(second, run));
-    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}/f/${second}`);
-  });
-
-  it('a tab click writes its first row; an empty tab or an unparsed row writes the bare run', async () => {
-    const run = baseRun();
-    run.findings = run.findings.filter((f) => f.status !== 'resolved');
-    mockApi({ detail: detailOf(run) });
-    renderRun(okRow(run.runId), { runId: run.runId });
-    await loaded();
-    fireEvent.click(screen.getByRole('button', { name: /^Still open/ }));
-    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}/f/${ids(run, 'open')[0]}`);
-    fireEvent.click(screen.getByRole('button', { name: 'Resolved 0' }));
-    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}`);
-    fireEvent.click(screen.getByRole('button', { name: /^Refuted/ }));
-    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}/f/${ids(run, 'refuted')[0]}`);
-    fireEvent.click(screen.getByRole('button', { name: /no line number in this auditor line/ }));
-    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}`);
+    window.location.hash = `#/r/${ID}/run`;
+    await show(run);
+    fireEvent.click(rowButtons()[1]);
+    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}/f/${ids(run, 'new')[1]}`);
   });
 
   it('rendering alone leaves the hash as it was', async () => {
-    const run = baseRun();
     window.location.hash = `#/r/${ID}/run`;
-    mockApi({ detail: detailOf(run) });
-    renderRun(okRow(run.runId));
-    await loaded();
+    await show(baseRun());
     expect(window.location.hash).toBe(`#/r/${ID}/run`);
   });
 
-  it('keeps the clicked tab when the view reads its route from the hash', async () => {
-    // Wired like App: the tab's own hash write comes back as the route's finding id, and must not move the view back to that finding's tab.
-    function Routed() {
-      const route = useRoute();
-      return route.view === 'run' ? <RunView rows={[okRow(run.runId)]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} today={TODAY} /> : null;
-    }
+  it('the modal walks the list as filtered', async () => {
+    await show(baseRun());
+    fireEvent.click(dimButton('fe-be'));
+    fireEvent.click(tabButton('Still open'));
+    fireEvent.click(rowButtons()[0]);
+    expect(count()).toBe('1 of 1');
+    expect(within(dialog()!).getByRole('button', { name: 'Next finding' })).toBeDisabled();
+  });
+
+  it('a route finding in the run opens on All dimensions, its tab and the modal; an unknown id opens nothing', async () => {
     const run = baseRun();
-    run.findings = run.findings.filter((f) => f.status !== 'resolved');
-    window.location.hash = `#/r/${ID}/run/${run.runId}/f/${ids(run, 'new')[0]}`;
-    mockApi({ detail: detailOf(run) });
-    render(<Routed />);
-    await loaded();
-    fireEvent.click(screen.getByRole('button', { name: 'Resolved 0' }));
-    await new Promise((r) => setTimeout(r, 20));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Resolved 0' })).toHaveAttribute('aria-pressed', 'true'));
-    expect(screen.getByText('None.')).toBeInTheDocument();
+    const refuted = ids(run, 'refuted')[0]!;
+    await show(run, { runId: run.runId, findingId: refuted });
+    expect(pressed('Dimension')).toBe('All dimensions');
+    expect(pressed('Status')).toBe('Refuted 2');
+    expect(count()).toBe('1 of 2');
+    expect(dialog()).toHaveTextContent(refuted);
+    cleanup();
+    await show(baseRun(), { runId: run.runId, findingId: 'F-nope' });
+    expect(pressed('Dimension')).toBe('All dimensions');
+    expect(pressed('Status')).toBe('New 3');
+    expect(dialog()).toBeNull();
+  });
+
+  it('under All, the unparsed row opens the modal in its plain form and is part of the walk', async () => {
+    const run = baseRun();
+    await show(run, { runId: run.runId });
+    fireEvent.click(tabButton('Refuted'));
+    fireEvent.click(rowButtons()[1]);
+    expect(count()).toBe('2 of 2');
+    expect(dialog()).toHaveTextContent('An auditor line the skill could not read as a finding.');
+    expect(dialog()).toHaveTextContent('bugs | server/lib/usage.ts | no line number in this auditor line');
+    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}`);
+    fireEvent.keyDown(dialog()!, { key: 'ArrowLeft' });
+    expect(count()).toBe('1 of 2');
+    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}/f/${ids(run, 'refuted')[0]}`);
+  });
+
+  it('claims render as text, not HTML', async () => {
+    const run = baseRun();
+    run.findings = [{ ...run.findings[0], claim: '<img src=x onerror=alert(1)>', evidence: '<b>x</b>' }];
+    await show(run);
+    expect(rowButtons()[0]).toHaveTextContent('<img src=x onerror=alert(1)>');
+    fireEvent.click(rowButtons()[0]);
+    expect(dialog()).toHaveTextContent('<img src=x onerror=alert(1)>');
+    expect(dialog()).toHaveTextContent('<b>x</b>');
+    expect(document.querySelector('img')).toBeNull();
+    const evidence = within(dialog()!).getByRole('heading', { name: 'Evidence', level: 4 }).parentElement as HTMLElement;
+    expect(evidence.querySelector('b')).toBeNull();
   });
 });
 
 describe('RunView findings across shell re-renders', () => {
   const ids = (run: Run, tab: 'new' | 'open' | 'resolved' | 'refuted') => tabRows(run, tab).map((r) => (r.kind === 'finding' ? r.finding.id : null));
+  const list = () => screen.getByRole('region', { name: 'Findings' });
+  const pressedIn = (name: string) => (within(list()).getByRole('group', { name }).querySelector('[aria-pressed="true"]') as HTMLElement).firstChild?.textContent;
+  const dialog = () => screen.queryByRole('dialog');
   // Wired like App: the route comes from the hash through useRoute, and `tick` stands in for the shell re-rendering on a background row refresh.
   let rerenderShell: () => void = () => undefined;
   function Routed({ run }: { run: Run }) {
@@ -742,55 +746,72 @@ describe('RunView findings across shell re-renders', () => {
     rerenderShell = () => setTick((n) => n + 1);
     return route.view === 'run' ? <RunView rows={[okRow(run.runId)]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} today={TODAY} /> : null;
   }
-
-  it('keeps the Refuted tab and the unparsed row through a re-render without a hashchange', async () => {
-    const run = baseRun();
-    window.location.hash = `#/r/${ID}/run/${run.runId}/f/${ids(run, 'new')[0]}`;
-    mockApi({ detail: detailOf(run) });
-    render(<Routed run={run} />);
-    await loaded();
-    fireEvent.click(screen.getByRole('button', { name: /^Refuted/ }));
-    const unparsed = screen.getByRole('button', { name: /no line number in this auditor line/ });
-    fireEvent.click(unparsed);
-    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}`);
-    act(() => rerenderShell());
-    expect(screen.getByRole('button', { name: /^Refuted/ })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: /no line number in this auditor line/ })).toHaveAttribute('aria-pressed', 'true');
-  });
-
-  it('a hashchange to another finding selects it and its tab', async () => {
-    const run = baseRun();
-    window.location.hash = `#/r/${ID}/run/${run.runId}/f/${ids(run, 'new')[0]}`;
-    mockApi({ detail: detailOf(run) });
-    render(<Routed run={run} />);
-    await loaded();
-    expect(screen.getByRole('button', { name: /^New \d/ })).toHaveAttribute('aria-pressed', 'true');
-    const target = ids(run, 'resolved')[0]!;
+  const navigate = (hash: string) =>
     act(() => {
-      window.location.hash = `#/r/${ID}/run/${run.runId}/f/${target}`;
+      window.location.hash = hash;
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
-    await waitFor(() => expect(screen.getByRole('button', { name: /^Resolved/ })).toHaveAttribute('aria-pressed', 'true'));
-    const f = run.findings.find((x) => x.id === target)!;
-    expect(screen.getByRole('complementary', { name: 'Finding detail' })).toHaveTextContent(f.claim!.slice(0, 30));
+
+  it('our own write echoed back keeps the modal, the tab and the filter', async () => {
+    const run = baseRun();
+    window.location.hash = `#/r/${ID}/run/${run.runId}`;
+    mockApi({ detail: detailOf(run) });
+    render(<Routed run={run} />);
+    await loaded();
+    fireEvent.click(within(list()).getByRole('button', { name: 'fe-be' }));
+    fireEvent.click(within(list()).getByRole('button', { name: /^Resolved/ }));
+    fireEvent.click(within(list()).getAllByTitle('Open the finding')[0]);
+    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}/f/${ids(run, 'resolved')[1]}`);
+    act(() => rerenderShell());
+    expect(pressedIn('Dimension')).toBe('fe-be');
+    expect(pressedIn('Status')).toBe('Resolved');
+    expect(dialog()?.querySelector('.fm-count')).toHaveTextContent('1 of 1');
+  });
+
+  it('a hashchange to another finding of the run opens it', async () => {
+    const run = baseRun();
+    window.location.hash = `#/r/${ID}/run/${run.runId}`;
+    mockApi({ detail: detailOf(run) });
+    render(<Routed run={run} />);
+    await loaded();
+    const target = ids(run, 'resolved')[0]!;
+    navigate(`#/r/${ID}/run/${run.runId}/f/${target}`);
+    await waitFor(() => expect(pressedIn('Status')).toBe('Resolved'));
+    expect(dialog()).toHaveTextContent(target);
+  });
+
+  it('route finding resets the filter: a finding in a tab the filter hides opens on All dimensions, its tab and the modal', async () => {
+    const run = baseRun();
+    window.location.hash = `#/r/${ID}/run/${run.runId}`;
+    mockApi({ detail: detailOf(run) });
+    render(<Routed run={run} />);
+    await loaded();
+    fireEvent.click(within(list()).getByRole('button', { name: 'docs' }));
+    expect(pressedIn('Dimension')).toBe('docs');
+    const refuted = ids(run, 'refuted')[0]!;
+    navigate(`#/r/${ID}/run/${run.runId}/f/${refuted}`);
+    await waitFor(() => expect(dialog()).toHaveTextContent(refuted));
+    expect(pressedIn('Dimension')).toBe('All dimensions');
+    expect(pressedIn('Status')).toBe('Refuted');
+    expect(dialog()?.querySelector('.fm-count')).toHaveTextContent('1 of 2');
   });
 });
 
 describe('RunView not covered', () => {
-  it('renders each bullet through inline markdown', async () => {
+  it('a collapsed section after the list, each bullet through CodeText', async () => {
     const run = baseRun();
     run.notCovered = ['the `scripts/` folder', '**generated** code'];
     mockApi({ detail: detailOf(run) });
     renderRun(okRow(run.runId));
     await loaded();
     const section = screen.getByText('Not covered (2)').closest('details') as HTMLDetailsElement;
-    // Collapsed until opened, as the mock's <details>.
     expect(section.open).toBe(false);
     expect(section.querySelectorAll('li')).toHaveLength(2);
-    expect(section.querySelectorAll('code')).toHaveLength(1);
     expect(section.querySelector('code')).toHaveTextContent('scripts/');
-    expect(section.querySelectorAll('strong')).toHaveLength(1);
+    expect(section.querySelector('code')).toHaveClass('k');
     expect(section.querySelector('strong')).toHaveTextContent('generated');
+    const findings = screen.getByRole('region', { name: 'Findings' });
+    expect(findings.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('has no section when notCovered is missing or empty', async () => {
