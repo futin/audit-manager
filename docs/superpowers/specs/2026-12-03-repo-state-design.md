@@ -110,13 +110,20 @@ A skipped entry is `{ status: "not-applicable", reason, runId }`, `reason` being
    skip reasons are free text copied from the old report card and cannot tell "not requested" from "nothing to audit", so its skips never
    change the state **(call)**.
 4. A `not requested` dimension is untouched. `run-schema.mjs` exports the string as `NOT_REQUESTED`; the match trims and ignores case, so a
-   record that wrote "Not requested" still counts **(call)**. `runjson.mjs` writes the constant for every unrequested dimension.
-5. `overall` is recomputed over all measured entries. `basis` is the previous basis plus this run id.
+   record that wrote "Not requested" still counts **(call)**. `runjson.mjs` gets `skippedDims` typed by the orchestrator and cannot tell an
+   unrequested dimension from a recon skip by itself, so it normalises: a reason matching `NOT_REQUESTED` that way is written as the constant,
+   and every dimension in `DIMENSIONS` that is in neither `scope.dims` nor `skippedDims` is added to `dims.skipped` with the constant. Any other
+   wording is a census reason **(call)**.
+5. Keys outside `DIMENSIONS` (a retired dimension name in an old record, which both writers keep) are ignored by `applyRun`, so they never reach
+   the block and never fail `validateState` **(call)**.
+6. `overall` is recomputed over all measured entries. `basis` is the previous basis plus this run id.
 
 `changedSince` is not part of the pure step. `runjson.mjs` computes it for each measured dimension this run did not measure: the files of that
 dimension's census scope that `git diff --name-only --relative <entry commit> <run commit>` lists, run through `git.mjs` `gitSafe` like every
 other git call on an audited checkout. `--relative` re-bases the paths to the audited folder, so a scoped entry matches its census paths. It is
 null when the repo has no git, either commit is null, the census has no scope list for the dimension, or the git call fails for any reason.
+It counts committed changes only: run.json records no dirty flag, so uncommitted edits present at either run are not counted, and a dimension
+measured on a dirty tree can read fewer files changed than it should **(call)**.
 
 ### Which state a reader uses
 
@@ -133,7 +140,8 @@ null when the repo has no git, either commit is null, the census has no scope li
   merged in from another branch, and a deleted record. In a fold `changedSince` is null for every dimension the newest record did not measure,
   because the board cannot run git.
 
-The skill writes a new record's block as `applyRun(stateOf(records already in audits/), this run)`, so the first run after this ships folds once
+The skill writes a new record's block as `applyRun(stateOf(records already in audits/), regradeRun(this run))` — its own run regraded exactly
+as a fold would regrade it, so a ran dimension without a `score` key gets the same score in both — so the first run after this ships folds once
 and every later run reads one block. A retry that rewrites the same report path leaves its own earlier file out of `records`.
 
 The fold and the stored block must agree: whenever the newest record's `basis` equals the run ids present, folding all of them equals that block
@@ -166,10 +174,24 @@ Worked example (the mock's numbers): scores 80, 71, 97, 84, 92, 83, 100 across s
   (`server/src/records/reader.ts`): a name `parseReportName` accepts, with the `.json` extension, a regular file, schema 1, and passing
   `validateRun` and `validateState`. Anything else is ignored. The `--out` file itself is never a sibling. Both sides select the same records,
   so the board does not fall back to a fold.
-- `render-report.mjs` prints a **State after this run** section when the record has a block **(call)**: one line with the state's overall and what
-  caps it, then a table of every state dimension with grade, score and the date and tier of the run that measured it. The existing report card and
-  its `Overall:` line stay as they are and keep describing this run's dimensions only. On a run that measured every applicable dimension the two
-  overalls are equal and the section says so in one line instead of repeating the table.
+- `render-report.mjs` prints a **State after this run** section when the record has a block **(call)**. The existing report card and its
+  `Overall:` line stay as they are and keep describing this run's dimensions only. Exact copy (dates are the `runId` digits as `YYYY-MM-DD`; a
+  null tier prints `—`; dimensions in skill order; a dimension absent from the state gets no row):
+
+  ```
+  ## State after this run
+
+  **Overall: B 86**, capped by fe-be (71 + 15) · average 87 · built from 4 runs.
+
+  | Dimension | Grade | Score | Measured | Tier |
+  |---|---|---|---|---|
+  | architecture | B | 80 | 2026-11-12 | deep |
+  | db | — | — | not applicable: no datastore in scope | — |
+  ```
+
+  Not capped, the line reads `**Overall: B 87** · average of 7 dimensions · built from 4 runs.` ("1 dimension" when one; `**Overall: —**` and
+  "no dimension scored yet" when none). On a run that measured every applicable dimension the section is one line instead:
+  `Same as this run's overall: this run measured every applicable dimension.`
 - `run.overall` keeps its meaning (this run's dimensions). Nothing reads it as the repo's grade any more.
 - `SKILL.md` needs no new step: step 6 already calls `runjson.mjs` and `render-report.mjs`. Its wording about the overall gets one sentence
   pointing at the state.
@@ -206,8 +228,8 @@ Worked example (the mock's numbers): scores 80, 71, 97, 84, 92, 83, 100 across s
   that point. This reverses today's rule that a carry never reaches outside the range (`server/src/rows/trends.ts`, `docs/subsystems/board.md`):
   the state remembers a measurement from any earlier run, which is what the owner asked for. A not-applicable entry is its own cell kind in
   `TrendColumn.grades`, drawn as the grid's empty cell with the reason on hover **(call)**.
-- Run detail (`RunDetail`, `rows.service.ts` `detail`) gains `stateAfter`: the overall (grade, score) of the state after that run, so the Run
-  page can draw its "state after this run" line.
+- Run detail (`RunDetail`, `rows.service.ts` `detail`) gains `stateAfter`: the overall (grade, score) of the state after that run, or null when
+  that run measured every applicable dimension of that state, so the Run page draws its "state after this run" line exactly when it is non-null.
 - A row with no valid record stays `no-run-record` and has no state. `GET rows/:id/state` answers such a row, and a `folder-not-found` row,
   with its row state and no state, and `#/r/<row>` shows the empty state the Run view shows today for that row state **(call)**.
 
@@ -239,7 +261,7 @@ Layouts come from the mocks; where a mock and this text differ, `00-mock-audit.m
   stale" where it used to show one "stale" pill for the newest run. The "Stale dimensions" KPI counts measured dimensions over the threshold across
   all repos. The `worst` sort orders by the state's overall.
 - **Run view** (`Run.dc.html`): the State / Run / Trends tabs. Under the overall fact, a run that did not measure every applicable dimension adds
-  one line, "state after this run: B 86" from `RunDetail.stateAfter`, linking to State **(call)**.
+  one line, "state after this run: B 86" from `RunDetail.stateAfter` (drawn only when it is non-null), linking to State **(call)**.
 - **Trends** (`Trends.dc.html`): the overall row is the state's; the legend says so.
 - **Side rail**: each repo's chip is its state's overall grade.
 - The Stale after setting keeps its values and default; its meaning becomes per dimension. Its hint (`client/src/views/Settings/BoardPane.tsx`)

@@ -51,7 +51,10 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | RS | Main | "Last measured" column | "3 Dec / check · docs" | the newest record's day and mode label, plus the dimensions it measured when it did not measure every applicable one |
 | RS | Main | "vs prior state" | an arrow and a score change | the state's overall minus the overall of the state before the newest record; nothing on a repo with one record |
 | RS | Main | row pill | "1 stale", "all stale" | counts measured dimensions older than Stale after; replaces the P1 row's single "stale" pill |
-| RS | Run | line under the overall fact | not drawn | a run that did not measure every state dimension adds "state after this run: B 86", linking to State |
+| RS | Run | line under the overall fact | not drawn | a run that did not measure every applicable dimension (`RunDetail.stateAfter` non-null) adds "state after this run: B 86", linking to State |
+| RS | State | summary line | "capped by … · average 87"; the mock's code would print "average of 1 dimensions" | one scored dimension: "average of 1 dimension"; none scored: overall "–" and "no dimension scored yet" |
+| RS | State | whole view | a repo with records | a `no-run-record` or `folder-not-found` row shows the empty state the Run view shows today for that row state |
+| RS | State | age tile on the measuring day | "measured" | "today" |
 | RS | Run | tabs | State / Run / Trends | State is the repo's landing view (`#/r/<row>`); Run opens the newest run |
 | RS | Settings | Stale after hint | "older latest run gets the stale tag" | "a dimension measured longer ago gets the stale tag" |
 | RS | Trends | overall row | the state's overall after each run | same, from each record's state block (or the fold up to that record) |
