@@ -259,3 +259,61 @@ test("docs-sync labels: a keyed carried-unchanged row shows its verification as 
 test("docs-sync labels: the unmutated fixture renders byte for byte as before", () => {
   assert.equal(crypto.createHash("sha256").update(renderReport(fixture())).digest("hex"), BASELINE_SHA256);
 });
+
+// ---- State after this run ----
+import { applyRun, regradeRun } from "../state.mjs";
+
+const meas = (score, runId = "20261112T100000-aaaaaaa", tier = "deep") => ({
+  status: "measured", depth: "audit", score, grade: score >= 90 ? "A" : score >= 75 ? "B" : score >= 60 ? "C" : "D", C: 0, I: 0, M: 0, runId, commit: null, tier,
+  inScope: null, readShare: null, changedSince: 0,
+});
+const withState = (dims, basis = 4, overall) => {
+  const run = fixture();
+  run.state = { basis: Array.from({ length: basis }, (_, i) => `2026110${i}T000000-b`), overall, dims };
+  return run;
+};
+const stateBody = (run) => section(renderReport(run), "State after this run");
+const SEVEN = { architecture: meas(80), "fe-be": meas(80), runtime: meas(80), tests: meas(80), docs: meas(80), bugs: meas(80), security: meas(80) };
+
+test("state section: capped line, table rows, not-applicable row, null tier", () => {
+  const dims = { architecture: meas(80), "fe-be": meas(71, "20261120T100000-ccccccc", null), db: { status: "not-applicable", reason: "no datastore in scope", runId: "20261101T000000-b" } };
+  const body = stateBody(withState(dims, 4, { grade: "B", score: 86, heldBy: "fe-be" }));
+  assert.ok(body.split("\n").includes("**Overall: B 86**, capped by fe-be (71 + 15) · average 76 · built from 4 runs."), body);
+  assert.ok(body.includes("| architecture | B | 80 | 2026-11-12 | deep |"));
+  assert.ok(body.includes("| fe-be | C | 71 | 2026-11-20 | — |"));
+  assert.ok(body.includes("| db | — | — | not applicable: no datastore in scope | — |"));
+  assert.ok(body.indexOf("| architecture |") < body.indexOf("| fe-be |") && body.indexOf("| fe-be |") < body.indexOf("| db |"));
+  assert.ok(!body.includes("| runtime |"));
+});
+
+test("state section: not capped, singular and none-scored lines", () => {
+  const seven = stateBody(withState(SEVEN, 4, { grade: "B", score: 80, heldBy: null }));
+  assert.ok(seven.split("\n").includes("**Overall: B 80** · average of 7 dimensions · built from 4 runs."), seven);
+  const one = stateBody(withState({ architecture: meas(80) }, 1, { grade: "B", score: 80, heldBy: null }));
+  assert.ok(one.split("\n").includes("**Overall: B 80** · average of 1 dimension · built from 1 run."), one);
+  const none = stateBody(withState({ db: { status: "not-applicable", reason: "x", runId: "20261101T000000-b" } }, 2, { grade: null, score: null, heldBy: null }));
+  assert.ok(none.split("\n").includes("**Overall: —** · no dimension scored yet · built from 2 runs."), none);
+});
+
+test("state section: a run measuring every applicable dimension prints the one line; a never-requested db still gets the full section", () => {
+  const all = fixture();
+  all.dims = { run: [...Object.keys(SEVEN), "db"], skipped: [] };
+  for (const d of all.dims.run) all.dimensions[d] ??= { grade: "A", C: 0, I: 0, M: 0, summary: "", buckets: {} };
+  const full = applyRun(null, regradeRun(all).run);
+  all.state = full;
+  assert.equal(stateBody(all), "Same as this run's overall: this run measured every applicable dimension.");
+  const md = renderReport(all);
+  assert.ok(md.indexOf("## State after this run") < md.indexOf("## Coverage"));
+
+  const partial = fixture();
+  partial.dims = { run: Object.keys(SEVEN), skipped: [{ dim: "db", reason: "not requested" }] };
+  for (const d of partial.dims.run) partial.dimensions[d] ??= { grade: "A", C: 0, I: 0, M: 0, summary: "", buckets: {} };
+  partial.state = applyRun(null, regradeRun(partial).run);
+  assert.ok(stateBody(partial).includes("| Dimension | Grade | Score | Measured | Tier |"));
+});
+
+test("state section sits between Report card and Coverage; no block, no section", () => {
+  const headings = renderReport(withState(SEVEN, 2, { grade: "B", score: 80, heldBy: null })).split("\n").filter((l) => l.startsWith("## "));
+  assert.deepEqual(headings.slice(0, 3), ["## Report card", "## State after this run", "## Coverage"]);
+  assert.ok(!renderReport(fixture()).includes("State after this run"));
+});
