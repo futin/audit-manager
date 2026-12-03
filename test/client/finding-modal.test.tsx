@@ -148,6 +148,50 @@ describe('FindingModal frame', () => {
     expect(a.onClose).toHaveBeenCalledTimes(3);
   });
 
+  it('wraps Tab from the last control to the first and Shift+Tab from the first to the last', () => {
+    render(<FindingModal rows={threeRows()} index={1} today={TODAY} onIndex={() => {}} onClose={() => {}} />);
+    const prev = screen.getByRole('button', { name: 'Previous finding' });
+    const close = screen.getByRole('button', { name: 'Close' });
+    const buttons = within(screen.getByRole('dialog')).getAllByRole('button');
+    const end = buttons[buttons.length - 1] as HTMLElement;
+    end.focus();
+    expect(fireEvent.keyDown(end, { key: 'Tab' })).toBe(false);
+    expect(prev.closest('.fm')?.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(buttons[0]);
+    expect(fireEvent.keyDown(buttons[0] as Element, { key: 'Tab', shiftKey: true })).toBe(false);
+    expect(document.activeElement).toBe(end);
+    expect(close).toBeInTheDocument();
+  });
+
+  it('lets Tab move on between controls inside the panel', () => {
+    render(<FindingModal rows={threeRows()} index={1} today={TODAY} onIndex={() => {}} onClose={() => {}} />);
+    const prev = screen.getByRole('button', { name: 'Previous finding' });
+    prev.focus();
+    expect(fireEvent.keyDown(prev, { key: 'Tab' })).toBe(true);
+  });
+
+  it('still closes on Escape and steps on arrows after a Tab cycle, and when focus is outside the panel', () => {
+    const onClose = jest.fn();
+    const onIndex = jest.fn();
+    render(<FindingModal rows={threeRows()} index={1} today={TODAY} onIndex={onIndex} onClose={onClose} />);
+    const buttons = within(screen.getByRole('dialog')).getAllByRole('button');
+    const end = buttons[buttons.length - 1] as HTMLElement;
+    end.focus();
+    fireEvent.keyDown(end, { key: 'Tab' });
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    const outside = document.createElement('button');
+    document.body.appendChild(outside);
+    outside.focus();
+    fireEvent.keyDown(outside, { key: 'ArrowRight' });
+    expect(onIndex).toHaveBeenCalledWith(2);
+    fireEvent.keyDown(outside, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(2);
+    fireEvent.keyDown(outside, { key: 'Tab' });
+    expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true);
+    outside.remove();
+  });
+
   it('returns focus to the button that had it before it opened', () => {
     function Harness() {
       const [open, setOpen] = useState(false);

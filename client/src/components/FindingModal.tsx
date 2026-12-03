@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useRef } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { formatDay } from '../lib/dates';
 import { type Row, statusLong, statusShort, VERDICT, verdictOf, verificationText } from '../lib/findings';
@@ -18,6 +18,8 @@ function typing(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target.isContentEditable;
 }
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 function Block({ title, text, tone = '', icon }: { title: string; text: string; tone?: string; icon?: boolean }) {
   return (
@@ -56,17 +58,41 @@ export function FindingModal({ rows, index, today, onIndex, onClose }: Props) {
     if (!panel.current?.contains(at) || (at instanceof HTMLButtonElement && at.disabled)) panel.current?.focus();
   }, [index]);
 
+  // The keys live on the document while the dialog is open, so Escape and the arrows work wherever focus is, and Tab wraps inside the panel.
+  const keys = useRef<(e: globalThis.KeyboardEvent) => void>(() => {});
+  keys.current = (e) => {
+    const p = panel.current;
+    if (e.key === 'Escape') onClose();
+    else if (e.key === 'Tab' && p) {
+      const items = Array.from(p.querySelectorAll<HTMLElement>(FOCUSABLE));
+      const first = items[0];
+      const end = items[items.length - 1];
+      const at = document.activeElement;
+      if (!first || !end) {
+        e.preventDefault();
+        p.focus();
+      } else if (e.shiftKey && (at === first || at === p || !p.contains(at))) {
+        e.preventDefault();
+        end.focus();
+      } else if (!e.shiftKey && (at === end || !p.contains(at))) {
+        e.preventDefault();
+        first.focus();
+      }
+    } else if (typing(e.target)) return;
+    else if (e.key === 'ArrowLeft' && index > 0) onIndex(index - 1);
+    else if (e.key === 'ArrowRight' && index < rows.length - 1) onIndex(index + 1);
+  };
+  useEffect(() => {
+    const on = (e: globalThis.KeyboardEvent) => keys.current(e);
+    document.addEventListener('keydown', on);
+    return () => document.removeEventListener('keydown', on);
+  }, []);
+
   const row = rows[index];
   if (!row) return null;
   const last = rows.length - 1;
   const go = (i: number) => {
     if (i >= 0 && i <= last) onIndex(i);
-  };
-  const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') onClose();
-    else if (typing(e.target)) return;
-    else if (e.key === 'ArrowLeft') go(index - 1);
-    else if (e.key === 'ArrowRight') go(index + 1);
   };
 
   const f = row.kind === 'finding' ? row.finding : null;
@@ -74,7 +100,7 @@ export function FindingModal({ rows, index, today, onIndex, onClose }: Props) {
   const labelId = 'fm-title';
   return (
     <div className="fm-scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={panel} className="fm" role="dialog" aria-modal="true" aria-labelledby={labelId} tabIndex={-1} onKeyDown={onKeyDown}>
+      <div ref={panel} className="fm" role="dialog" aria-modal="true" aria-labelledby={labelId} tabIndex={-1}>
         <div className="fm-head">
           {f ? (
             <>
