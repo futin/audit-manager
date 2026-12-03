@@ -52,7 +52,8 @@ function parse(file: string, path: string, runDay: string, skill: Skill): Parsed
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return { cause: 'run.json is not an object' };
   const schema = (value as { schema?: unknown }).schema;
   if (schema !== 1) return { cause: `schema ${String(schema)} — board knows 1` };
-  const errors = skill.validateRun(value);
+  let errors = skill.validateRun(value);
+  if (errors.length === 0) errors = skill.state.validateState(value as Run);
   if (errors.length > 0) return { cause: errors[0] + (errors.length > 1 ? ` (+${errors.length - 1} more)` : '') };
   const { run, regraded } = regrade(value as Run, skill);
   return { record: { file, runDay, run, ...(regraded ? { regraded } : {}) } };

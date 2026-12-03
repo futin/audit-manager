@@ -12,10 +12,13 @@ import path from "node:path";
 import { findTranscript } from "./checkpoint.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
+import { gitSafe } from "./git.mjs";
 import { countSeverities } from "./grade.mjs";
 import { transcriptUsage } from "./reads.mjs";
 import { dimUniverse } from "./record.mjs";
-import { SCHEMA, validateRun } from "./run-schema.mjs";
+import { parseReportName } from "./report-name.mjs";
+import { NOT_REQUESTED, SCHEMA, isNotRequested, validateRun } from "./run-schema.mjs";
+import { applyRun, regradeRun, stateOf, validateState } from "./state.mjs";
 
 const STAT_KEYS = ["dispatched", "read", "listed", "changedNotRead", "neverCovered", "oldestCoverage", "readShare"];
 const TOP_LANGUAGES = 5;
@@ -90,7 +93,11 @@ export function buildRun({ scope, stats, routed, findings, grades, census, manif
       },
     };
   }
-  const skippedDims = extras.skippedDims ?? {};
+  // A reason that reads "not requested" is written as the constant; a dimension neither run nor named is one nobody asked for.
+  // An empty or non-string reason would fail validateState (a not-applicable entry needs one), so it gets a placeholder instead of blocking the write.
+  const skipReason = (reason) => (isNotRequested(reason) ? NOT_REQUESTED : typeof reason === "string" && reason.trim() !== "" ? reason : "skipped (no reason recorded)");
+  const skippedDims = Object.fromEntries(Object.entries(extras.skippedDims ?? {}).map(([dim, reason]) => [dim, skipReason(reason)]));
+  for (const dim of DIMENSIONS) if (!(dim in scope.dims) && !(dim in skippedDims)) skippedDims[dim] = NOT_REQUESTED;
   return {
     schema: SCHEMA, runId: scope.runId, repo: manifest.repo, scope: scope.scopePath ?? ".", commit: scope.commit, date: scope.date, tier: manifest.tier,
     serial: manifest.serial === true,
@@ -120,6 +127,53 @@ function agentCost(agents) {
   return { agents: auditors.length + skeptics.length, auditors: usageOf(auditors), skeptics: usageOf(skeptics) };
 }
 
+/**
+ * The other records in the folder of `outPath`, read by the board's reader rules (server/src/records/reader.ts): a name `parseReportName` accepts with the
+ * json extension, a regular file, schema 1, passing `validateRun` and `validateState`. `outPath` itself is never one, so a retry does not fold its
+ * earlier self.
+ * @returns {Array<{ file: string, run: object }>}
+ */
+export function siblingRecords(outPath) {
+  const dir = path.dirname(outPath);
+  const self = path.resolve(outPath);
+  let names;
+  try {
+    names = fs.readdirSync(dir).sort();
+  } catch {
+    return [];
+  }
+  const records = [];
+  for (const name of names) {
+    if (parseReportName(name)?.ext !== "json" || path.resolve(dir, name) === self) continue;
+    try {
+      const file = path.join(dir, name);
+      if (!fs.lstatSync(file).isFile()) continue;
+      const run = JSON.parse(fs.readFileSync(file, "utf8"));
+      if (run === null || typeof run !== "object" || Array.isArray(run) || run.schema !== 1) continue;
+      if (validateRun(run).length > 0 || validateState(run).length > 0) continue;
+      records.push({ file: name, run });
+    } catch {
+      // unreadable or not JSON: not a record
+    }
+  }
+  return records;
+}
+
+/**
+ * How many of `files` (a dimension's census scope list) changed between two commits, by `git diff --name-only --relative`; null when the repo has no git,
+ * either commit is null, there is no file list, or git fails. `core.quotePath=false` keeps non-ASCII paths unquoted so they match census paths.
+ */
+export function changedSinceOf(repoRoot, entryCommit, runCommit, files) {
+  if (!entryCommit || !runCommit || !Array.isArray(files)) return null;
+  try {
+    const out = gitSafe(repoRoot, ["-c", "core.quotePath=false", "diff", "--name-only", "--relative", entryCommit, runCommit], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const scope = new Set(files);
+    return out.split("\n").filter((p) => p !== "" && scope.has(p)).length;
+  } catch {
+    return null;
+  }
+}
+
 function main(argv) {
   const args = parseCli(argv, { state: { type: "string" }, out: { type: "string" } });
   const state = args?.values.state;
@@ -137,14 +191,22 @@ function main(argv) {
     process.stderr.write(`runjson: ${path.join(state, "scope.json")} is missing\n`);
     return 1;
   }
+  const rawCensus = read("census.json", {});
   const run = buildRun({
     scope, stats: read("coverage-stats.json", {}), routed: read("priors-routed.json", []), findings: read("findings.json", []),
-    grades: read("grades.json", {}), census: read("census.json", {}), manifest: read("manifest.json", {}), extras: read("report-extras.json", {}),
+    grades: read("grades.json", {}), census: rawCensus, manifest: read("manifest.json", {}), extras: read("report-extras.json", {}),
     cost: agentCost(read("agents.json", {})),
   });
+  // A retry that wrote another report path leaves its earlier self in the folder: that record is the same run, so it never counts as a sibling.
+  const repoState = applyRun(stateOf(siblingRecords(out).filter((s) => s.run.runId !== run.runId)), regradeRun(run).run);
+  for (const [dim, entry] of Object.entries(repoState.dims)) {
+    if (entry.status !== "measured" || entry.runId === run.runId) continue;
+    repoState.dims[dim] = { ...entry, changedSince: changedSinceOf(run.repo, entry.commit, run.commit, rawCensus?.scope?.[dim]?.files ?? null) };
+  }
+  run.state = repoState;
   const ids = new Set(run.findings.map((f) => f.id));
   const dropped = read("priors-routed.json", []).map((r) => r.id).filter((id) => !ids.has(id));
-  const errors = [...validateRun(run), ...(dropped.length ? [`prior finding(s) routed but missing from findings.json: ${dropped.join(", ")}`] : [])];
+  const errors = [...validateRun(run), ...validateState(run), ...(dropped.length ? [`prior finding(s) routed but missing from findings.json: ${dropped.join(", ")}`] : [])];
   if (errors.length) {
     process.stderr.write(`runjson: not written:\n${errors.map((e) => `  - ${e}`).join("\n")}\n`);
     return 1;

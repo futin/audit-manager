@@ -1,5 +1,5 @@
 import { loadSkill } from '../../server/src/skill/skill';
-import { addDays, daysBetween, isDay, modeNote, modeOf, OPEN_STATUSES, openCounts, tierMode } from '../../shared/derive';
+import { addDays, daysBetween, isDay, modeNote, modeOf, OPEN_STATUSES, openCounts, openCountsFor, tierMode } from '../../shared/derive';
 import type { FindingStatus, Run } from '../../shared/types';
 import { baseRun, makeHome, makeRepo, strippedRun } from '../fixtures';
 import { readRow } from '../../server/src/records/reader';
@@ -19,6 +19,14 @@ describe('derive', () => {
       expect(() => isDay(s)).not.toThrow();
       expect(isDay(s)).toBe(false);
     }
+  });
+
+  it('open counts for a dimension count a finding on every dimension it names, open statuses only', () => {
+    const run = baseRun();
+    run.findings.find((f) => f.status === 'carried-unchanged')!.dimensions = ['docs', 'runtime'];
+    expect(openCountsFor(run.findings, 'runtime')).toEqual({ C: 0, I: 0, M: 3 });
+    expect(openCountsFor(run.findings, 'docs')).toEqual({ C: 0, I: 0, M: 2 });
+    expect(openCountsFor(run.findings, 'bugs')).toEqual({ C: 0, I: 0, M: 0 });
   });
 
   it('open counts count a two-dimension finding once and include carried-not-run', () => {

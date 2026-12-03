@@ -742,6 +742,9 @@ below the rounded mean; then `heldBy` names the lowest dimension (on a tie, the 
 *Example:* security 1 Critical + 1 Minor on 100,000 LOC = penalty 10.1 → 50, D; tests 2 Important = 63, C; the other four 100; `db` skipped (`—`).
 The mean is 86 and the cap is 65, so the overall is **65 C, held by security**; the rendered report card says so.
 
+That overall describes this run's dimensions only; the repo's overall is the `state` block in run.json, which `runjson.mjs` builds from this run and the
+earlier ones, and the report prints it as `## State after this run`.
+
 ## 6. Write the report
 
 Path `<repo>/audits/YYYY-MM-DD-audit.md`, where `<repo>` is the path you censused and the date
@@ -783,8 +786,8 @@ Then, in this order — each command run from any directory, `<repo>` the manife
    `repo` and `scope`. It writes `~/.audit-manager/registry.json` (or `$AM_HOME/registry.json`), outside the audited repo; it warns and exits 0 on any
    failure and never blocks the run.
 
-The rendered report holds these sections in exactly this order, all nine `##` sections always present; an empty one says `None.`
-rather than disappearing:
+The rendered report holds these sections in exactly this order, all nine `##` sections always present (plus `## State after this run` right after
+`## Report card` when the record has a `state` block); an empty one says `None.` rather than disappearing:
 
     # Audit — <repo name> — YYYY-MM-DD
     header: tier (plus `serial` when this invocation used it) · mode — `delta — <D> files dispatched of <S> in scope; sample reached coverage
@@ -798,6 +801,9 @@ rather than disappearing:
     | Dimension | Grade | C / I / M | Note |  one row per dimension, skipped ones
     included with grade `—` + census reason, the others as `letter score` (`B 77`); on a delta run a dimension that ran full says so and why in its
     Note; then the overall line `**Overall: C 70.**`, and when the cap decided it, the average and the dimension holding it.
+    ## State after this run
+    only when the record has a `state` block: the repo's overall line and one row per dimension the state holds (grade, score, date measured, tier),
+    or one line when this run measured every applicable dimension.
     ## Coverage
     | Dimension | In scope | Changed | Dependents | Sample | Skipped | Dispatched | Read | Listed | Changed, not read | Never covered |
     Oldest coverage | Read share | — one row per dimension that ran. `changed, not read` counts *changed* files an auditor was handed and did not

@@ -4,10 +4,11 @@ import { BadRequestException, Inject, Injectable, NotFoundException } from '@nes
 
 import { isDay, modeOf, openCounts } from '../../../shared/derive';
 import { ERROR_CODES } from '../../../shared/errors';
-import type { OverallView, RegistryEntry, RunRecord, RowsResponse, RowSummary, RunDetail, RunListItem, TrendsResponse } from '../../../shared/types';
+import type { OverallView, RegistryEntry, RunRecord, RowsResponse, RowSummary, RunDetail, RunListItem, StateView, TrendsResponse } from '../../../shared/types';
 import { RegistryService } from '../registry/registry.service';
 import { readRow, readRows, type RowData } from '../records/reader';
 import { SKILL, type Skill } from '../skill/skill';
+import { stateAfterRun, stateSummary, stateView } from './repo-state';
 import { buildTrends, type TrendRange } from './trends';
 
 /**
@@ -29,20 +30,9 @@ export class RowsService {
   }
 
   private summary({ entry, state, runs, unreadable, mdOnly }: RowData): RowSummary {
-    const newest = runs[runs.length - 1];
-    const prior = runs[runs.length - 2];
-    const latest = newest
-      ? {
-          runId: newest.run.runId,
-          runDay: newest.runDay,
-          mode: modeOf(newest.run, this.skill.DIMENSIONS),
-          overall: overallView(newest),
-          grades: Object.fromEntries(
-            this.skill.DIMENSIONS.map((d) => [d, newest.run.dims.run.includes(d) ? (newest.run.dimensions[d]?.grade ?? null) : null])
-          ),
-          open: openCounts(newest.run.findings)
-        }
-      : null;
+    // The newest record by the skill's duplicate-id rule, the one `repoState` uses, so every count on a row comes from the same file.
+    const newest = this.skill.state.distinctRecords(runs).at(-1);
+    const latest = newest ? { runId: newest.run.runId, open: openCounts(newest.run.findings) } : null;
     return {
       id: entry.id,
       name: entry.name,
@@ -50,9 +40,7 @@ export class RowsService {
       scope: entry.scope,
       state,
       latest,
-      hasPrior: prior !== undefined,
-      priorGrade: prior?.run.overall?.grade ?? null,
-      priorScore: prior?.run.overall?.score ?? null,
+      repoState: stateSummary(runs, this.skill),
       runCount: runs.length,
       mdOnly,
       unreadable
@@ -70,6 +58,12 @@ export class RowsService {
     const index = row.runs.findIndex((r) => r.run.runId === runId);
     if (index < 0) throw new NotFoundException({ message: 'No such run.', code: ERROR_CODES.noSuchRun });
     return { row, index };
+  }
+
+  /** `GET rows/:id/state`: a row with no valid record (or no folder) answers with its row state and no state. */
+  state(id: string): StateView {
+    const row = this.row(id);
+    return { rowState: row.state, state: row.state === 'ok' ? stateView(row.runs, this.skill) : null };
   }
 
   runs(id: string): RunListItem[] {
@@ -94,7 +88,8 @@ export class RowsService {
       open: openCounts(run.findings),
       mode: modeOf(run, this.skill.DIMENSIONS),
       regraded: row.runs[index].regraded ?? null,
-      hasReport: this.reportPath(row, index) !== null
+      hasReport: this.reportPath(row, index) !== null,
+      stateAfter: stateAfterRun(row.runs, runId, this.skill)
     };
   }
 
@@ -126,7 +121,7 @@ export class RowsService {
   trends(id: string, query: { last?: unknown; from?: unknown; to?: unknown }): TrendsResponse {
     const row = this.row(id);
     const range = parseRange(query);
-    return buildTrends(row.runs, range, this.skill.DIMENSIONS, row.mdOnly, row.unreadable.length);
+    return buildTrends(row.runs, range, this.skill, row.mdOnly, row.unreadable.length);
   }
 }
 

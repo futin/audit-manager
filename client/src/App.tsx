@@ -15,6 +15,7 @@ import { sortRows, type OverviewSort } from './lib/rows';
 import { OverviewView } from './views/Overview/OverviewView';
 import { RunView } from './views/Run/RunView';
 import { SettingsView } from './views/Settings/SettingsView';
+import { StateView } from './views/State/StateView';
 import { TrendsView } from './views/Trends/TrendsView';
 
 type Data = { meta: Meta; rows: RowsResponse };
@@ -110,6 +111,8 @@ function Shell() {
               </p>
             ) : data && route.view === 'overview' ? (
               <OverviewView rows={data.rows.rows} meta={data.meta} staleDays={board.settings?.staleDays ?? DEFAULT_BOARD_SETTINGS.staleDays} sort={sort} onSort={setPickedSort} />
+            ) : data && route.view === 'state' ? (
+              <StateView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} staleDays={board.settings?.staleDays ?? DEFAULT_BOARD_SETTINGS.staleDays} />
             ) : data && route.view === 'run' ? (
               <RunView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} runId={route.runId} findingId={route.findingId} />
             ) : data && route.view === 'trends' ? (

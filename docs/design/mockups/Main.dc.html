@@ -28,7 +28,7 @@ button{font:inherit;color:inherit}
 .gr.sm{width:22px;height:20px;border-radius:6px;font-size:11px}
 .gr.big{width:40px;height:36px;border-radius:10px;font-size:18px}
 .gG{background:var(--t-green);color:var(--green)}.gC{background:var(--t-must);color:var(--mustard-ink)}.gD{background:var(--t-amber);color:var(--amber-ink)}.gE{background:var(--t-amber);color:var(--red)}.gF{background:var(--t-red);color:var(--red)}.gN{background:transparent;color:var(--ink3);font-weight:500}
-.chip{height:32px;padding:0 12px;border-radius:10px;border:1px solid var(--hairline2);background:var(--strip);font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;cursor:pointer}
+.gr.stale{box-shadow:0 0 0 2px var(--strip),0 0 0 3.5px var(--amber)}
 .seg{display:inline-flex;background:var(--steel);border-radius:10px;padding:3px;gap:2px}
 .seg>button{height:26px;padding:0 10px;border-radius:8px;border:0;background:transparent;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500;color:var(--ink2);cursor:pointer}
 .seg>button.on{background:var(--strip);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
@@ -39,14 +39,13 @@ html,body{min-height:100%}
 .nav{display:flex;align-items:center;gap:10px;padding:6px;border-radius:10px;font-size:13px;font-weight:500;min-height:40px}
 .nav.on{background:var(--strip);box-shadow:0 1px 2px rgba(0,0,0,.06);font-weight:600}
 .nav.repo{min-height:34px;padding:4px 8px 4px 10px;font-size:12.5px;color:var(--ink2)}
-.mh{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);padding:14px 8px 4px;text-transform:uppercase}
 .hr{height:1px;background:var(--hairline2);margin:10px 6px}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
 .kpi{background:var(--strip);border:1px solid var(--hairline);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
 .kpi-l{font-size:12px;color:var(--ink3)}.kpi-v{font-size:26px;font-weight:600;letter-spacing:-.02em;line-height:1.1}.kpi-s{font-size:11.5px;color:var(--ink3)}
 .pane{background:var(--strip);border:1px solid var(--hairline);border-radius:14px;padding:16px;min-width:0}
 .scroll{overflow-x:auto}
-.grid{display:grid;grid-template-columns:minmax(170px,1.4fr) 84px repeat(8,46px) 104px 100px 118px;min-width:944px}
+.grid{display:grid;grid-template-columns:minmax(170px,1.4fr) 84px repeat(8,46px) 104px 118px 118px;min-width:958px}
 .grid>.h{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);padding:8px 6px;border-bottom:1px solid var(--hairline);white-space:nowrap}
 .grid>.c{padding:10px 6px;border-bottom:1px solid var(--hairline);font-size:13px;min-height:50px;display:flex;align-items:center}
 .up{color:var(--green);font-weight:600}.down{color:var(--red);font-weight:600}.eq{color:var(--ink3)}
@@ -63,7 +62,7 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
     <a class="nav on" href="Main.dc.html"><span class="tile" style="background:var(--ink);color:#fff"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg></span>Overview<span class="sp"></span><span class="pill">6</span></a>
     <div style="display:flex;flex-direction:column;gap:1px;padding:2px 0 6px 30px">
     <sc-for list="{{repos}}" as="r" hint-placeholder-count="6">
-      <a class="nav repo" href="Run.dc.html"><span class="gr sm {{r.cls}}">{{r.overall}}</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{r.name}}</span><span class="sp"></span><sc-if value="{{r.hasCrit}}" hint-placeholder-val="{{false}}"><span class="pill r">{{r.crit}}</span></sc-if></a>
+      <a class="nav repo" href="State.dc.html"><span class="gr sm {{r.cls}}">{{r.overall}}</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{r.name}}</span><span class="sp"></span><sc-if value="{{r.hasCrit}}" hint-placeholder-val="{{false}}"><span class="pill r">{{r.crit}}</span></sc-if></a>
     </sc-for>
     </div>
     <div class="hr"></div>
@@ -78,11 +77,11 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
     <div class="row" style="flex-wrap:wrap;align-items:flex-end;gap:12px">
       <div>
         <div style="font-size:22px;font-weight:600;letter-spacing:-.01em">Overview</div>
-        <div class="sm muted" style="margin-top:2px">6 repos registered · 5 with a run record · newest audit 29 Nov</div>
+        <div class="sm muted" style="margin-top:2px">6 repos registered · 5 with a state · newest measurement 3 Dec</div>
       </div>
       <span class="sp"></span>
       <div class="seg" aria-label="Sort">
-        <button class="on" type="button">Worst first</button><button type="button">Newest run</button><button type="button">Name</button>
+        <button class="on" type="button">Worst first</button><button type="button">Newest measurement</button><button type="button">Name</button>
       </div>
     </div>
 
@@ -90,29 +89,29 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
       <div class="kpi"><div class="kpi-l">Repos audited</div><div class="kpi-v">5<span class="muted" style="font-size:15px;font-weight:500"> / 6</span></div><div class="kpi-s">guide-manager has no run record yet</div></div>
       <div class="kpi"><div class="kpi-l row" style="gap:6px"><span class="dot" style="background:var(--red)"></span>Open Critical</div><div class="kpi-v" style="color:var(--red)">2</div><div class="kpi-s">ixray · lookout</div></div>
       <div class="kpi"><div class="kpi-l row" style="gap:6px"><span class="dot" style="background:var(--amber)"></span>Open Important</div><div class="kpi-v">12</div><div class="kpi-s">across 4 repos</div></div>
-      <div class="kpi"><div class="kpi-l">Stale audits</div><div class="kpi-v">2</div><div class="kpi-s">last run over 14 days ago</div></div>
+      <div class="kpi"><div class="kpi-l">Stale dimensions</div><div class="kpi-v">{{staleTotal}}</div><div class="kpi-s">measured over 14 days ago · {{staleRepos}} repos</div></div>
     </div>
 
-    <section class="pane" aria-label="Grades by repo">
-      <div class="row" style="margin-bottom:10px">
-        <div style="font-size:15px;font-weight:600">Grades by repo</div>
-        <span class="sm muted">latest run of each · overall health score 0–100 · open counts are Critical · Important · Minor</span>
+    <section class="pane" aria-label="Current state by repo">
+      <div class="row" style="margin-bottom:10px;flex-wrap:wrap">
+        <div style="font-size:15px;font-weight:600">Current state by repo</div>
+        <span class="sm muted">each dimension's latest measurement, whichever run made it · overall over every measured dimension · open C · I · M</span>
       </div>
       <div class="scroll">
-        <div class="grid" role="table" aria-label="Latest grade per dimension">
+        <div class="grid" role="table" aria-label="Current grade per dimension">
           <div class="h">Repo</div><div class="h">Overall</div>
           <div class="h">arch</div><div class="h">fe-be</div><div class="h">db</div><div class="h">tests</div><div class="h">docs</div><div class="h">bugs</div><div class="h">runtime</div><div class="h">security</div>
-          <div class="h">Open C · I · M</div><div class="h">Last run</div><div class="h">vs prior</div>
+          <div class="h">Open C · I · M</div><div class="h">Last measured</div><div class="h">vs prior state</div>
           <sc-for list="{{audited}}" as="r" hint-placeholder-count="5">
-            <div class="c" style="gap:8px"><a href="Run.dc.html" style="font-weight:600">{{r.name}}</a><sc-if value="{{r.stale}}" hint-placeholder-val="{{false}}"><span class="pill a">stale</span></sc-if></div>
+            <div class="c" style="gap:8px"><a href="State.dc.html" style="font-weight:600">{{r.name}}</a><sc-if value="{{r.hasStale}}" hint-placeholder-val="{{false}}"><span class="pill a">{{r.staleLabel}}</span></sc-if></div>
             <div class="c" style="gap:8px"><span class="gr big {{r.cls}}">{{r.overall}}</span><span style="font-weight:700;font-size:17px;font-variant-numeric:tabular-nums">{{r.score}}</span></div>
-            <sc-for list="{{r.dims}}" as="d" hint-placeholder-count="8"><div class="c"><span class="gr {{d.cls}}">{{d.g}}</span></div></sc-for>
+            <sc-for list="{{r.dims}}" as="d" hint-placeholder-count="8"><div class="c"><span class="gr {{d.cls}}" title="{{d.tip}}">{{d.g}}</span></div></sc-for>
             <div class="c mono"><span style="color:{{r.critColor}};font-weight:600">{{r.c}}</span>&#160;·&#160;{{r.i}}&#160;·&#160;{{r.m}}</div>
-            <div class="c sm"><span>{{r.last}}<br><span class="muted xs">{{r.tier}}</span></span></div>
+            <div class="c sm"><span>{{r.last}}<br><span class="muted xs">{{r.kind}}</span></span></div>
             <div class="c sm"><span class="{{r.dCls}}">{{r.delta}}</span></div>
           </sc-for>
         </div>
-        <div class="row" style="padding:12px 6px;min-width:944px">
+        <div class="row" style="padding:12px 6px;min-width:958px">
           <span style="font-weight:600;font-size:13px;color:var(--ink2)">guide-manager</span>
           <span class="sm muted">registered · 3 markdown-only reports, no run record — shows here after its next /audit</span>
         </div>
@@ -125,9 +124,10 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
       <span class="row" style="gap:6px"><span class="gr sm gD">D</span>45+</span>
       <span class="row" style="gap:6px"><span class="gr sm gE">E</span>30+</span>
       <span class="row" style="gap:6px"><span class="gr sm gF">F</span>below 30</span>
-      <span class="row" style="gap:6px"><span class="gr sm gN">–</span>dimension not run (skipped by recon)</span>
+      <span class="row" style="gap:6px"><span class="gr sm gG stale">B</span>measured over 14 days ago (hover: date, depth, files changed since)</span>
+      <span class="row" style="gap:6px"><span class="gr sm gN">–</span>never measured</span>
       <span class="sp"></span>
-      <span>Row opens the repo's latest run</span>
+      <span>Row opens the repo's state</span>
     </div>
   </main>
 </div>
@@ -137,30 +137,33 @@ class Component extends DCLogic {
   renderVals() {
     const band = (n) => n >= 90 ? 'A' : n >= 75 ? 'B' : n >= 60 ? 'C' : n >= 45 ? 'D' : n >= 30 ? 'E' : 'F';
     const cls = (g) => (g === 'A' || g === 'B') ? 'gG' : g === 'C' ? 'gC' : g === 'D' ? 'gD' : g === 'E' ? 'gE' : g === 'F' ? 'gF' : 'gN';
-    // Latest score per dimension (arch, fe-be, db, tests, docs, bugs, runtime, security); '-' = not run. Overall follows the rule.
+    const names = ['architecture', 'fe-be', 'db', 'tests', 'docs', 'bugs', 'runtime', 'security'];
+    // Per dimension: latest score from whichever run measured it, and that measurement's age in days ('-' = never measured). Stale = over 14 days.
     const overallOf = (ran) => Math.min(Math.round(ran.reduce((x, y) => x + y, 0) / ran.length), Math.min(...ran) + 15);
     const change = (prior, now) => prior === now ? { delta: `= ${band(now)} ${now}`, dCls: 'eq' }
       : { delta: `${prior < now ? '↑' : '↓'} ${band(prior)} ${prior} → ${band(now)} ${now}`, dCls: prior < now ? 'up' : 'down' };
     const rows = [
-      { name: 'ixray', scores: '66 80 50 64 82 61 - 70', prior: 52, c: 1, i: 5, m: 7, last: '27 Nov', tier: 'deep · incremental', stale: false },
-      { name: 'lookout', scores: '68 79 62 50 84 61 - 77', prior: 76, c: 1, i: 4, m: 12, last: '31 Oct', tier: 'quick', stale: true },
-      { name: 'claude-agents-dashboard', scores: '80 63 - 84 92 83 97 100', prior: 80, c: 0, i: 1, m: 9, last: '29 Nov', tier: 'deep · incremental', stale: false },
-      { name: 'brickwright', scores: '81 - - 72 85 79 - 95', prior: 82, c: 0, i: 2, m: 6, last: '31 Oct', tier: 'deep · full', stale: true },
-      { name: 'backlog-manager', scores: '95 88 - 96 86 100 87 100', prior: 86, c: 0, i: 0, m: 4, last: '28 Nov', tier: 'deep · incremental', stale: false }
+      { name: 'ixray', scores: '66 80 50 64 82 61 - 70', ages: '21 4 4 4 1 4 - 4', prior: 63, c: 1, i: 5, m: 7, last: '2 Dec', kind: 'check · docs' },
+      { name: 'lookout', scores: '68 79 62 50 84 61 - 77', ages: '33 33 33 33 33 33 - 33', prior: 63, c: 1, i: 4, m: 12, last: '31 Oct', kind: 'quick · every dimension' },
+      { name: 'claude-agents-dashboard', scores: '80 71 - 84 92 83 97 100', ages: '21 2 - 4 0 4 4 2', prior: 84, c: 0, i: 1, m: 9, last: '3 Dec', kind: 'check · docs' },
+      { name: 'brickwright', scores: '81 - - 72 85 79 - 95', ages: '33 - - 33 33 33 - 33', prior: 82, c: 0, i: 2, m: 6, last: '31 Oct', kind: 'deep · every dimension' },
+      { name: 'backlog-manager', scores: '95 88 - 96 86 100 87 100', ages: '1 5 - 5 5 5 5 5', prior: 92, c: 0, i: 0, m: 4, last: '2 Dec', kind: 'deep · architecture' }
     ].map((r) => {
-      const list = r.scores.split(' ');
-      const score = overallOf(list.filter((v) => v !== '-').map(Number));
-      return { ...r, score, overall: band(score), dims: list.map((v) => (v === '-' ? '–' : band(Number(v)))).join(' '), ...change(r.prior, score) };
+      const s = r.scores.split(' '), a = r.ages.split(' ');
+      const score = overallOf(s.filter((v) => v !== '-').map(Number));
+      const dims = s.map((v, k) => {
+        if (v === '-') return { g: '–', cls: 'gN', tip: `${names[k]} · never measured` };
+        const g = band(Number(v)), stale = Number(a[k]) > 14;
+        return { g, cls: cls(g) + (stale ? ' stale' : ''), stale, tip: `${names[k]} · ${g} ${v} · measured ${a[k]} days ago${stale ? ' · stale' : ''}` };
+      });
+      const n = dims.filter((d) => d.stale).length;
+      return { ...r, score, overall: band(score), cls: cls(band(score)), dims, staleN: n, hasStale: n > 0, staleLabel: n === dims.filter((d) => d.g !== '–').length ? 'all stale' : `${n} stale`,
+        critColor: r.c > 0 ? 'var(--red)' : 'var(--ink3)', ...change(r.prior, score) };
     });
-    const audited = rows.map((r) => ({
-      ...r,
-      cls: cls(r.overall),
-      critColor: r.c > 0 ? 'var(--red)' : 'var(--ink3)',
-      dims: r.dims.split(' ').map((g) => ({ g, cls: cls(g) }))
-    }));
-    const repos = audited.map((r) => ({ name: r.name, overall: r.overall, cls: r.cls, hasCrit: r.c > 0, crit: r.c + ' Crit' }))
+    const repos = rows.map((r) => ({ name: r.name, overall: r.overall, cls: r.cls, hasCrit: r.c > 0, crit: r.c + ' Crit' }))
       .concat([{ name: 'guide-manager', overall: '–', cls: 'gN', hasCrit: false, crit: '' }]);
-    return { audited, repos };
+    const staleTotal = rows.reduce((x, r) => x + r.staleN, 0), staleRepos = rows.filter((r) => r.hasStale).length;
+    return { audited: rows, repos, staleTotal, staleRepos };
   }
 }
 </script>

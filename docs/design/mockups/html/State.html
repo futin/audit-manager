@@ -1,0 +1,336 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Audit board — repo state</title><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--frame:#e9e9e7;--board:#f4f4f3;--steel:#ededec;--strip:#fff;--strip-hi:#f2f2f1;--hairline:#eaeae8;--hairline2:#dcdcda;--ink:#131313;--ink2:#525252;--ink3:#6b6b6b;--green:#38631a;--green-solid:#7dc242;--amber:#c4761f;--amber-ink:#8a5214;--red:#b03b28;--mustard-ink:#6b5a10;--t-green:#eef6e6;--t-amber:#fbf1e4;--t-red:#fbe9e5;--t-must:#f6f1d9}
+*{box-sizing:border-box}
+body{margin:0;font-family:'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased;background:var(--frame)}
+a{color:inherit;text-decoration:none}a:hover{color:var(--ink)}
+button{font:inherit;color:inherit}
+.sp{flex:1}
+.row{display:flex;align-items:center;gap:8px}
+.muted{color:var(--ink3)}.ink2{color:var(--ink2)}.xs{font-size:11px}.sm{font-size:12px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px}
+.tile{width:28px;height:28px;border-radius:8px;background:var(--strip-hi);color:var(--ink2);display:inline-flex;align-items:center;justify-content:center;flex:none}
+.pill{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:600;background:var(--strip-hi);color:var(--ink2);white-space:nowrap}
+.pill.r{background:var(--t-red);color:var(--red)}.pill.a{background:var(--t-amber);color:var(--amber-ink)}.pill.g{background:var(--t-green);color:var(--green)}
+.pill.k{background:var(--ink);color:#fff}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none;background:var(--ink3)}.dot.g{background:var(--green-solid)}
+.gr{width:30px;height:26px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex:none}
+.gr.sm{width:22px;height:20px;border-radius:6px;font-size:11px}
+.gr.big{width:56px;height:52px;border-radius:14px;font-size:28px}
+.gG{background:var(--t-green);color:var(--green)}.gC{background:var(--t-must);color:var(--mustard-ink)}.gD{background:var(--t-amber);color:var(--amber-ink)}.gF{background:var(--t-red);color:var(--red)}.gN{background:transparent;color:var(--ink3);font-weight:500}
+.gr.stale{box-shadow:0 0 0 2px var(--strip),0 0 0 3.5px var(--amber)}
+.seg{display:inline-flex;background:var(--steel);border-radius:10px;padding:3px;gap:2px;flex-wrap:wrap}
+.seg>a{height:26px;padding:0 10px;border-radius:8px;display:inline-flex;align-items:center;font-size:12.5px;font-weight:500;color:var(--ink2)}
+.seg>a.on{background:var(--strip);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+html,body{min-height:100%}
+.app{display:flex;flex-wrap:wrap;gap:12px;padding:12px;min-height:100vh}
+.rail{flex:1 1 220px;display:flex;flex-direction:column;gap:2px;padding:6px 4px}
+.well{flex:999 1 560px;min-width:0;background:var(--board);border-radius:24px 16px 16px 16px;padding:24px;display:flex;flex-direction:column;gap:18px}
+.nav{display:flex;align-items:center;gap:10px;padding:6px;border-radius:10px;font-size:13px;font-weight:500;min-height:40px}
+.nav.on{background:var(--strip);box-shadow:0 1px 2px rgba(0,0,0,.06);font-weight:600;color:var(--ink)}
+.nav.repo{min-height:34px;padding:4px 8px 4px 10px;font-size:12.5px;color:var(--ink2)}
+.hr{height:1px;background:var(--hairline2);margin:10px 6px}
+.pane{background:var(--strip);border:1px solid var(--hairline);border-radius:14px;padding:16px;min-width:0}
+.pt{font-size:15px;font-weight:600}
+.facts{display:flex;flex-wrap:wrap;gap:10px 28px;align-items:center}
+.fact{display:flex;flex-direction:column;gap:2px}.fact b{font-size:14px;font-weight:600}.fact span{font-size:11.5px;color:var(--ink3)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.card{background:var(--strip);border:1px solid var(--hairline);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:7px;min-width:0}
+.card.stale{border-color:#ecd3b4}
+.meas{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--ink2)}
+.meas>div{display:flex;gap:6px;align-items:baseline}
+.meas .k{width:58px;flex:none;color:var(--ink3);font-size:11px}
+.scroll{overflow-x:auto}
+.tl{display:grid;grid-template-columns:92px 190px minmax(220px,1fr) 110px 150px;min-width:780px}
+.tl>div{padding:10px 6px;border-bottom:1px solid var(--hairline);font-size:13px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-height:46px}
+.tl>.h{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);min-height:0}
+.ft{display:grid;grid-template-columns:90px minmax(260px,1fr) 96px 160px;min-width:640px}
+.ft>div{padding:10px 6px;border-bottom:1px solid var(--hairline);font-size:13px;display:flex;align-items:center;gap:6px;min-height:46px}
+.ft>.h{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);min-height:0}
+.up{color:var(--green);font-weight:600}.down{color:var(--red);font-weight:600}.eq{color:var(--ink3)}
+svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+.gr.lg{width:40px;height:36px;border-radius:10px;font-size:19px}
+.bar{display:block;height:6px;border-radius:99px;background:var(--steel);overflow:hidden;min-width:40px}
+.bar>i{display:block;height:100%;border-radius:99px}
+.bG{background:var(--green-solid)}.bC{background:#cdb93a}.bD{background:var(--amber)}.bF{background:var(--red)}.bN{background:transparent}
+.stats{display:grid;gap:6px}
+.stats.two{grid-template-columns:1fr 1fr}
+.stats.five{grid-template-columns:1.35fr 1.35fr 1fr 1fr 1fr}
+.st{background:var(--board);border-radius:10px;padding:9px 10px 8px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.st b{font-size:18px;font-weight:700;line-height:1.1;letter-spacing:-.01em;white-space:nowrap}
+.st>span{font-size:10.5px;color:var(--ink3);white-space:nowrap}
+.st b i{font-style:normal;font-size:12px;font-weight:500;color:var(--ink3);letter-spacing:0}
+.lab{width:42px;flex:none;color:var(--ink3)}
+.bL{background:var(--ink2)}
+.st.warn{background:var(--t-amber)}.st.warn b{color:var(--amber-ink)}.st.warn span{color:var(--amber-ink)}
+.st.c b{color:var(--red)}.st.i b{color:var(--amber-ink)}.st.z b{color:var(--ink3);font-weight:500}
+.sev{display:inline-flex;gap:4px}
+.sv{height:20px;padding:0 7px;border-radius:6px;font-size:11px;font-weight:600;display:inline-flex;align-items:center;white-space:nowrap;background:var(--strip-hi);color:var(--ink2)}
+.sv.c{background:var(--t-red);color:var(--red)}.sv.i{background:var(--t-amber);color:var(--amber-ink)}
+.sv.z{background:transparent;color:var(--ink3);font-weight:500;box-shadow:inset 0 0 0 1px var(--hairline)}
+.cmd{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 10px;border-radius:8px;border:1px solid var(--hairline2);background:var(--strip);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;color:var(--ink2);white-space:nowrap}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center}
+.legend>span{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--ink3)}
+.ring{width:14px;height:12px;border-radius:4px;background:var(--t-green);box-shadow:0 0 0 2px var(--board),0 0 0 3.5px var(--amber);margin:0 3px}
+/* option 1 — big cards */
+.bcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(225px,1fr));gap:12px}
+.bc{background:var(--strip);border:1px solid var(--hairline);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:11px;min-width:0}
+.bc.stale,.wc.stale{border-color:#ecd3b4}
+.bc.off{border-style:dashed;background:linear-gradient(to top right,transparent calc(50% - .5px),var(--hairline2) calc(50% - .5px),var(--hairline2) calc(50% + .5px),transparent calc(50% + .5px))}
+.bc-na{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;text-align:center}
+.bc-na>span{background:var(--board);padding:2px 10px;border-radius:8px}
+.bc-body{display:flex;flex-direction:column;gap:11px;flex:1}
+.bc-n{font-size:14.5px;font-weight:600}
+.bc-s{font-size:28px;font-weight:700;letter-spacing:-.02em;line-height:1}
+/* option 2 — list */
+.dl{display:grid;grid-template-columns:136px minmax(200px,1fr) 186px 100px 46px 46px 50px 156px;min-width:900px}
+.dl>div{padding:9px 6px;border-bottom:1px solid var(--hairline);font-size:13px;display:flex;align-items:center;gap:8px;min-height:54px;min-width:0}
+.dl>.h{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);min-height:0}
+.dl>.n{justify-content:center;font-weight:700;font-size:14px}
+.dl>.h.n{font-weight:600;font-size:11px}
+.dl .z{color:var(--ink3);font-weight:500}.dl .c{color:var(--red)}.dl .i{color:var(--amber-ink)}
+.dl-s{font-size:17px;font-weight:700;width:34px;flex:none;letter-spacing:-.01em}
+.dl-w{display:flex;flex-direction:column;gap:3px;min-width:0}
+/* option 3 — wide cards */
+.wcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(400px,1fr));gap:12px}
+.wc{background:var(--strip);border:1px solid var(--hairline);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.wc-body{display:flex;flex-direction:column;gap:12px}
+.wc-n{font-size:16px;font-weight:600}
+.wc-s{font-size:34px;font-weight:700;letter-spacing:-.02em;line-height:1}
+.wc-s span{font-size:12px;font-weight:500;color:var(--ink3);letter-spacing:0;margin-left:3px}
+</style>
+</head><body>
+<div class="app">
+  <nav class="rail" aria-label="Main">
+    <div class="row" style="gap:10px;padding:0 6px 16px">
+      <span class="tile" style="background:var(--ink);color:var(--green-solid);border-radius:9px"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5 13 4.5v3.6c0 2.9-2.1 4.8-5 5.4-2.9-.6-5-2.5-5-5.4V4.5z"/><path d="m5.8 8 1.6 1.6L10.4 6.6"/></svg></span>
+      <div style="line-height:1.15"><div style="font-weight:700;font-size:14px">audit manager</div><div class="xs muted">this machine</div></div>
+    </div>
+    <a class="nav" href="Main.html"><span class="tile"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg></span>Overview<span class="sp"></span><span class="pill">6</span></a>
+    <div style="display:flex;flex-direction:column;gap:1px;padding:2px 0 6px 30px">
+    <a class="nav repo" href="State.html"><span class="gr sm gC">C</span>ixray<span class="sp"></span><span class="pill r">1 Crit</span></a>
+    <a class="nav repo" href="State.html"><span class="gr sm gC">C</span>lookout<span class="sp"></span><span class="pill r">1 Crit</span></a>
+    <a class="nav repo on" href="State.html"><span class="gr sm gG">B</span>claude-agents-dashboard</a>
+    <a class="nav repo" href="State.html"><span class="gr sm gG">B</span>brickwright</a>
+    <a class="nav repo" href="State.html"><span class="gr sm gG">A</span>backlog-manager</a>
+    <a class="nav repo" href="State.html"><span class="gr sm gN">–</span>guide-manager</a>
+    </div>
+    <div class="hr"></div>
+    <a class="nav" href="Settings.html"><span class="tile"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5h6M12 5h1M3 11h1M7 11h6"/><circle cx="10.5" cy="5" r="1.5"/><circle cx="5.5" cy="11" r="1.5"/></svg></span>Settings</a>
+    <div class="sp" style="min-height:24px"></div>
+    <div class="row" style="gap:8px;padding:10px;border-radius:12px;background:var(--strip);border:1px solid var(--hairline)">
+      <span class="dot g"></span><span class="sm" style="font-weight:600">v0.1.0</span><span class="sp"></span><span class="xs muted">registry · 6 repos</span>
+    </div>
+  </nav>
+
+  <main class="well">
+    <div class="row sm muted"><a href="Main.html">Overview</a><span>/</span><span class="ink2">claude-agents-dashboard</span></div>
+    <div class="row" style="flex-wrap:wrap;align-items:flex-end;gap:12px;margin-top:-8px">
+      <div style="min-width:0">
+        <div style="font-size:22px;font-weight:600;letter-spacing:-.01em">claude-agents-dashboard</div>
+        <div class="mono muted" style="margin-top:3px">~/Documents/custom-projects/claude-agents-dashboard · scope .</div>
+      </div>
+      <span class="sp"></span>
+      <nav class="seg" aria-label="Repo views"><a class="on" href="State.html">State</a><a href="Run.html">Run</a><a href="Trends.html">Trends</a></nav>
+    </div>
+
+    <section class="pane" aria-label="State summary">
+      <div class="facts">
+        <div class="row" style="gap:12px"><span class="gr big gG">B</span><div class="fact"><b>Overall B 86</b><span>capped by fe-be (71 + 15) · average 87</span></div></div>
+        <div class="fact"><b>3 Dec</b><span>state as of · check · docs</span></div>
+        <div class="fact"><b>4 runs</b><span>built from · 12 Nov → 3 Dec</span></div>
+        <div class="fact"><b style="color:var(--amber-ink)">architecture · 21 days</b><span>oldest measurement</span></div>
+        <div class="fact"><b class="mono" style="font-size:14px">0 · 1 · 10</b><span>open C · I · M</span></div>
+      </div>
+    </section>
+
+    <section aria-label="Dimensions">
+      <div class="row" style="margin-bottom:12px;flex-wrap:wrap;gap:8px 12px"><div class="pt">Dimensions</div><span class="sm muted">the latest measurement of each</span><span class="sp"></span>
+        <div class="legend"><span><span class="pill k">audit</span>auditors read the code</span><span><span class="pill g">check</span>checker only, no agents</span><span><span class="ring"></span>measured over 14 days ago</span></div></div>
+      <div class="bcards">
+        
+          <div class="bc stale">
+            <div class="row" style="min-height:20px"><b class="bc-n">architecture</b><span class="sp"></span><span class="pill a">stale · 21 d</span></div>
+            
+              <div class="bc-body">
+                <div class="row" style="gap:10px"><span class="gr lg gG stale">B</span><span class="bc-s">80</span><span class="sp"></span><span class="pill k">audit</span><span class="xs muted" style="white-space:nowrap;flex:none">12 Nov</span></div>
+                <span class="bar"><i class="bG" style="width:80%"></i></span>
+                <div class="stats two">
+                  <div class="st warn"><b>21 days</b><span>since measured</span></div>
+                  <div class="st" title="Files in this dimension's scope that changed since it was measured, of all files in its scope"><b>34<i> of 212</i></b><span>files changed</span></div>
+                </div>
+                <div class="row xs" title="Coverage ledger: share of this dimension's files the auditors have read"><span class="lab">Ledger</span><span class="bar" style="flex:1"><i class="bL" style="width:88%"></i></span><span class="ink2" style="font-weight:600;white-space:nowrap">88% read</span></div>
+                <a class="row xs" href="Run.html" title="Open findings of this dimension, on the newest run"><span class="lab">Open</span><span class="sev"><span class="sv z" title="Critical">0 C</span><span class="sv z" title="Important">0 I</span><span class="sv " title="Minor">3 M</span></span><span class="sp"></span><span class="muted">›</span></a>
+                <div class="cmd" style="margin-top:auto" title="Copy the command"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></svg>/audit architecture</div>
+              </div>
+            
+            
+            
+          </div>
+        
+          <div class="bc ">
+            <div class="row" style="min-height:20px"><b class="bc-n">fe-be</b><span class="sp"></span><span class="pill k">caps overall at 86</span></div>
+            
+              <div class="bc-body">
+                <div class="row" style="gap:10px"><span class="gr lg gC">C</span><span class="bc-s">71</span><span class="sp"></span><span class="pill k">audit</span><span class="xs muted" style="white-space:nowrap;flex:none">1 Dec</span></div>
+                <span class="bar"><i class="bC" style="width:71%"></i></span>
+                <div class="stats two">
+                  <div class="st"><b>2 days</b><span>since measured</span></div>
+                  <div class="st" title="Files in this dimension's scope that changed since it was measured, of all files in its scope"><b>2<i> of 64</i></b><span>files changed</span></div>
+                </div>
+                <div class="row xs" title="Coverage ledger: share of this dimension's files the auditors have read"><span class="lab">Ledger</span><span class="bar" style="flex:1"><i class="bL" style="width:100%"></i></span><span class="ink2" style="font-weight:600;white-space:nowrap">100% read</span></div>
+                <a class="row xs" href="Run.html" title="Open findings of this dimension, on the newest run"><span class="lab">Open</span><span class="sev"><span class="sv z" title="Critical">0 C</span><span class="sv i" title="Important">1 I</span><span class="sv " title="Minor">1 M</span></span><span class="sp"></span><span class="muted">›</span></a>
+                <div class="cmd" style="margin-top:auto" title="Copy the command"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></svg>/audit fe-be</div>
+              </div>
+            
+            
+            
+          </div>
+        
+          <div class="bc off">
+            <div class="row" style="min-height:20px"><b class="bc-n">db</b><span class="sp"></span></div>
+            
+            
+              <div class="bc-na"><span class="sm ink2" style="font-weight:600">not measured</span><span class="xs muted">no datastore in scope</span></div>
+            
+            
+          </div>
+        
+          <div class="bc ">
+            <div class="row" style="min-height:20px"><b class="bc-n">runtime</b><span class="sp"></span></div>
+            
+              <div class="bc-body">
+                <div class="row" style="gap:10px"><span class="gr lg gG">A</span><span class="bc-s">97</span><span class="sp"></span><span class="pill k">audit</span><span class="xs muted" style="white-space:nowrap;flex:none">29 Nov</span></div>
+                <span class="bar"><i class="bG" style="width:97%"></i></span>
+                <div class="stats two">
+                  <div class="st"><b>4 days</b><span>since measured</span></div>
+                  <div class="st" title="Files in this dimension's scope that changed since it was measured, of all files in its scope"><b>5<i> of 48</i></b><span>files changed</span></div>
+                </div>
+                <div class="row xs" title="Coverage ledger: share of this dimension's files the auditors have read"><span class="lab">Ledger</span><span class="bar" style="flex:1"><i class="bL" style="width:100%"></i></span><span class="ink2" style="font-weight:600;white-space:nowrap">100% read</span></div>
+                <a class="row xs" href="Run.html" title="Open findings of this dimension, on the newest run"><span class="lab">Open</span><span class="sev"><span class="sv z" title="Critical">0 C</span><span class="sv z" title="Important">0 I</span><span class="sv " title="Minor">1 M</span></span><span class="sp"></span><span class="muted">›</span></a>
+                <div class="cmd" style="margin-top:auto" title="Copy the command"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></svg>/audit runtime</div>
+              </div>
+            
+            
+            
+          </div>
+        
+          <div class="bc ">
+            <div class="row" style="min-height:20px"><b class="bc-n">tests</b><span class="sp"></span></div>
+            
+              <div class="bc-body">
+                <div class="row" style="gap:10px"><span class="gr lg gG">B</span><span class="bc-s">84</span><span class="sp"></span><span class="pill k">audit</span><span class="xs muted" style="white-space:nowrap;flex:none">29 Nov</span></div>
+                <span class="bar"><i class="bG" style="width:84%"></i></span>
+                <div class="stats two">
+                  <div class="st"><b>4 days</b><span>since measured</span></div>
+                  <div class="st" title="Files in this dimension's scope that changed since it was measured, of all files in its scope"><b>9<i> of 96</i></b><span>files changed</span></div>
+                </div>
+                <div class="row xs" title="Coverage ledger: share of this dimension's files the auditors have read"><span class="lab">Ledger</span><span class="bar" style="flex:1"><i class="bL" style="width:92%"></i></span><span class="ink2" style="font-weight:600;white-space:nowrap">92% read</span></div>
+                <a class="row xs" href="Run.html" title="Open findings of this dimension, on the newest run"><span class="lab">Open</span><span class="sev"><span class="sv z" title="Critical">0 C</span><span class="sv z" title="Important">0 I</span><span class="sv " title="Minor">2 M</span></span><span class="sp"></span><span class="muted">›</span></a>
+                <div class="cmd" style="margin-top:auto" title="Copy the command"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></svg>/audit tests</div>
+              </div>
+            
+            
+            
+          </div>
+        
+          <div class="bc ">
+            <div class="row" style="min-height:20px"><b class="bc-n">docs</b><span class="sp"></span></div>
+            
+              <div class="bc-body">
+                <div class="row" style="gap:10px"><span class="gr lg gG">A</span><span class="bc-s">92</span><span class="sp"></span><span class="pill g">check</span><span class="xs muted" style="white-space:nowrap;flex:none">3 Dec</span></div>
+                <span class="bar"><i class="bG" style="width:92%"></i></span>
+                <div class="stats two">
+                  <div class="st"><b>today</b><span>measured</span></div>
+                  <div class="st" title="Files in this dimension's scope that changed since it was measured, of all files in its scope"><b>0<i> of 41</i></b><span>files changed</span></div>
+                </div>
+                <div class="row xs" title="Coverage ledger: share of this dimension's files the auditors have read"><span class="lab">Ledger</span><span class="bar" style="flex:1"><i class="bL" style="width:100%"></i></span><span class="ink2" style="font-weight:600;white-space:nowrap">100% read</span></div>
+                <a class="row xs" href="Run.html" title="Open findings of this dimension, on the newest run"><span class="lab">Open</span><span class="sev"><span class="sv z" title="Critical">0 C</span><span class="sv z" title="Important">0 I</span><span class="sv " title="Minor">1 M</span></span><span class="sp"></span><span class="muted">›</span></a>
+                <div class="cmd" style="margin-top:auto" title="Copy the command"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></svg>/audit docs</div>
+              </div>
+            
+            
+            
+          </div>
+        
+          <div class="bc ">
+            <div class="row" style="min-height:20px"><b class="bc-n">bugs</b><span class="sp"></span></div>
+            
+              <div class="bc-body">
+                <div class="row" style="gap:10px"><span class="gr lg gG">B</span><span class="bc-s">83</span><span class="sp"></span><span class="pill k">audit</span><span class="xs muted" style="white-space:nowrap;flex:none">29 Nov</span></div>
+                <span class="bar"><i class="bG" style="width:83%"></i></span>
+                <div class="stats two">
+                  <div class="st"><b>4 days</b><span>since measured</span></div>
+                  <div class="st" title="Files in this dimension's scope that changed since it was measured, of all files in its scope"><b>9<i> of 212</i></b><span>files changed</span></div>
+                </div>
+                <div class="row xs" title="Coverage ledger: share of this dimension's files the auditors have read"><span class="lab">Ledger</span><span class="bar" style="flex:1"><i class="bL" style="width:81%"></i></span><span class="ink2" style="font-weight:600;white-space:nowrap">81% read</span></div>
+                <a class="row xs" href="Run.html" title="Open findings of this dimension, on the newest run"><span class="lab">Open</span><span class="sev"><span class="sv z" title="Critical">0 C</span><span class="sv z" title="Important">0 I</span><span class="sv " title="Minor">2 M</span></span><span class="sp"></span><span class="muted">›</span></a>
+                <div class="cmd" style="margin-top:auto" title="Copy the command"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></svg>/audit bugs</div>
+              </div>
+            
+            
+            
+          </div>
+        
+          <div class="bc ">
+            <div class="row" style="min-height:20px"><b class="bc-n">security</b><span class="sp"></span></div>
+            
+              <div class="bc-body">
+                <div class="row" style="gap:10px"><span class="gr lg gG">A</span><span class="bc-s">100</span><span class="sp"></span><span class="pill k">audit</span><span class="xs muted" style="white-space:nowrap;flex:none">1 Dec</span></div>
+                <span class="bar"><i class="bG" style="width:100%"></i></span>
+                <div class="stats two">
+                  <div class="st"><b>2 days</b><span>since measured</span></div>
+                  <div class="st" title="Files in this dimension's scope that changed since it was measured, of all files in its scope"><b>2<i> of 58</i></b><span>files changed</span></div>
+                </div>
+                <div class="row xs" title="Coverage ledger: share of this dimension's files the auditors have read"><span class="lab">Ledger</span><span class="bar" style="flex:1"><i class="bL" style="width:100%"></i></span><span class="ink2" style="font-weight:600;white-space:nowrap">100% read</span></div>
+                <a class="row xs" href="Run.html" title="Open findings of this dimension, on the newest run"><span class="lab">Open</span><span class="sev"><span class="sv z" title="Critical">0 C</span><span class="sv z" title="Important">0 I</span><span class="sv z" title="Minor">0 M</span></span><span class="sp"></span><span class="muted">›</span></a>
+                <div class="cmd" style="margin-top:auto" title="Copy the command"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></svg>/audit security</div>
+              </div>
+            
+            
+            
+          </div>
+        
+      </div>
+    </section>
+
+    <section class="pane" aria-label="Measurements">
+      <div class="row" style="margin-bottom:6px;flex-wrap:wrap"><span class="pt">Measurements</span><span class="sm muted">the newest 5 runs · a run updates only the dimensions it measured</span><span class="sp"></span><a class="sm" href="Trends.html" style="font-weight:600">All runs ›</a></div>
+      <div class="scroll">
+        <div class="tl" role="table" aria-label="Runs that built the state">
+          <div class="h">When</div><div class="h">Run</div><div class="h">Measured</div><div class="h">Cost</div><div class="h">Overall after</div>
+          
+            <div><a href="Run.html" style="font-weight:600">3 Dec</a></div>
+            <div><span class="pill g">check</span><span class="xs muted">no agents</span></div>
+            <div><span class="pill">docs</span></div>
+            <div class="sm muted">0 tokens</div>
+            <div class="sm"><span class="gr sm gG">B</span><b>86</b><span class="eq">= 86</span></div>
+          
+            <div><a href="Run.html" style="font-weight:600">1 Dec</a></div>
+            <div><span class="pill ">dimension</span><span class="xs muted">deep</span></div>
+            <div><span class="pill">fe-be</span><span class="pill">security</span></div>
+            <div class="sm muted">4.1M input</div>
+            <div class="sm"><span class="gr sm gG">B</span><b>86</b><span class="up">↑ 78 → 86</span></div>
+          
+            <div><a href="Run.html" style="font-weight:600">29 Nov</a></div>
+            <div><span class="pill k">deep</span><span class="xs muted">6 of 7</span></div>
+            <div><span class="pill">fe-be</span><span class="pill">tests</span><span class="pill">docs</span><span class="pill">bugs</span><span class="pill">runtime</span><span class="pill">security</span></div>
+            <div class="sm muted">17.3M input</div>
+            <div class="sm"><span class="gr sm gG">B</span><b>78</b><span class="eq">= 78</span></div>
+          
+            <div><a href="Run.html" style="font-weight:600">12 Nov</a></div>
+            <div><span class="pill k">full</span><span class="xs muted">deep · all 7</span></div>
+            <div><span class="pill">every dimension</span></div>
+            <div class="sm muted">19.7M input</div>
+            <div class="sm"><span class="gr sm gG">B</span><b>78</b><span class="eq">first state</span></div>
+          
+        </div>
+      </div>
+    </section>
+
+      </main>
+</div>
+</body></html>

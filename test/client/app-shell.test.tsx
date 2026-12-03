@@ -20,15 +20,9 @@ function row(id: string, name: string, c: number, grade = 'B', score: number | n
     state: 'ok',
     latest: {
       runId: 'r1',
-      runDay: '2026-11-29',
-      mode: { tier: 'deep', label: 'full', fullDims: [] },
-      overall: { grade, score, heldBy: null, regraded: null },
-      grades: {},
       open: { C: c, I: 0, M: 0 }
     },
-    hasPrior: false,
-    priorGrade: null,
-    priorScore: null,
+    repoState: { overall: { grade, score, heldBy: null }, dims: {}, lastMeasured: { runDay: '2026-11-29', modeLabel: 'deep · full', dims: null }, prior: null, delta: null },
     runCount: 1,
     mdOnly: 0,
     unreadable: []
@@ -89,12 +83,43 @@ describe('App shell', () => {
     expect(screen.getByRole('link', { name: /Settings/ })).toBeInTheDocument();
   });
 
+  it('leads the grid row and the rail repo link to the State view at #/r/<row>', async () => {
+    mockApi({ registry: { readable: true }, rows: [row('a', 'alpha', 0)] });
+    render(<App />);
+    expect(await rail().findByText('alpha')).toBeInTheDocument();
+    expect(rail().getByText('alpha').closest('a')).toHaveAttribute('href', '#/r/a');
+    const grid = within(screen.getByRole('table', { name: 'Current grade per dimension' }));
+    expect(grid.getByRole('link', { name: 'alpha' })).toHaveAttribute('href', '#/r/a');
+  });
+
+  it('#/r/<row> draws the State view from /api/rows/<row>/state and marks the rail row', async () => {
+    const fetchMock = mockApi({ registry: { readable: true }, rows: [row('a', 'alpha', 0)] });
+    const rest = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string) => (url === '/api/rows/a/state' ? json({ rowState: 'no-run-record', state: null }) : rest(url)));
+    window.location.hash = '#/r/a';
+    render(<App />);
+    expect(await screen.findByText('registered · no run record — shows here after its next /audit')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'State' })).toHaveClass('on');
+    expect(rail().getByText('alpha').closest('a')).toHaveClass('on');
+  });
+
   it('keeps the rail letter-only: a scored row shows its grade, never its score', async () => {
     mockApi({ registry: { readable: true }, rows: [row('a', 'alpha', 0, 'C', 65)] });
     render(<App />);
     expect(await rail().findByText('alpha')).toBeInTheDocument();
     expect(rail().getByText('C')).toBeInTheDocument();
     expect(rail().queryByText(/65/)).not.toBeInTheDocument();
+  });
+
+  it("draws each repo's rail chip from its state's overall, not its newest run's", async () => {
+    const r = row('a', 'alpha', 0, 'A', 95);
+    r.repoState = { ...r.repoState!, overall: { grade: 'D', score: 52, heldBy: null } };
+    mockApi({ registry: { readable: true }, rows: [r] });
+    render(<App />);
+    expect(await rail().findByText('alpha')).toBeInTheDocument();
+    const chip = rail().getByText('alpha').closest('a')!.querySelector('.gr');
+    expect(chip).toHaveTextContent(/^D$/);
+    expect(chip).toHaveClass('gD');
   });
 
   it('shows the API-down state and Retry reloads', async () => {
@@ -141,15 +166,18 @@ describe('App shell', () => {
     const d = new Date();
     d.setDate(d.getDate() - 20);
     const twentyDaysAgo = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const at = (r: RowSummary): RowSummary => ({ ...r, latest: { ...r.latest!, runDay: twentyDaysAgo } });
+    const at = (r: RowSummary): RowSummary => ({
+      ...r,
+      repoState: { ...r.repoState!, dims: { architecture: { status: 'measured', grade: 'B', score: 80, runDay: twentyDaysAgo, depth: 'audit', changedSince: 0 } } }
+    });
     const fetchMock = mockApi({ registry: { readable: true }, rows: [at(row('b', 'beta', 0, 'F', 20)), at(row('a', 'alpha', 0, 'A', 93))] }, meta, NO_RELEASES, saved);
     render(<App />);
-    expect(await screen.findByText('last run over 30 days ago')).toBeInTheDocument();
+    expect(await screen.findByText('measured over 30 days ago · 0 repos')).toBeInTheDocument();
     // Sorted by name: alpha before beta, though beta is the worst.
     expect(rail().getAllByRole('link').map((l) => l.textContent).filter((t) => /alpha|beta/.test(t ?? ''))).toEqual([expect.stringContaining('alpha'), expect.stringContaining('beta')]);
     expect(screen.getByRole('button', { name: 'Name' })).toHaveAttribute('aria-pressed', 'true');
-    // A 20-day-old run is stale at 14 days, not at 30.
-    expect(within(screen.getByRole('row', { name: /alpha/ })).queryByText('stale')).not.toBeInTheDocument();
+    // A dimension measured 20 days ago is stale at 14 days, not at 30.
+    expect(within(screen.getByRole('row', { name: /alpha/ })).queryByText(/stale/)).not.toBeInTheDocument();
     window.location.hash = '#/r/a/trends';
     await waitFor(() => expect(fetchMock.mock.calls.map((c) => c[0])).toContain('/api/rows/a/trends?last=all'));
   });
@@ -445,7 +473,7 @@ describe('App shell error boundary', () => {
     const run = baseRun();
     run.runId = 'r1';
     run.census = { ...run.census!, loc: { source: 1 } as never };
-    const detail: RunDetail = { run, runDay: '2026-11-29', file: '2026-11-29-audit.json', prior: null, open: { C: 0, I: 0, M: 0 }, mode: modeOf(run, ['architecture']), regraded: null, hasReport: true };
+    const detail: RunDetail = { run, runDay: '2026-11-29', file: '2026-11-29-audit.json', prior: null, open: { C: 0, I: 0, M: 0 }, mode: modeOf(run, ['architecture']), regraded: null, hasReport: true, stateAfter: null };
     const fetchMock = mockApi({ registry: { readable: true }, rows: [row('a', 'alpha', 0), row('b', 'beta', 0)] });
     const rest = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation((url: string) => {

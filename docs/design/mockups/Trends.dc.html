@@ -72,12 +72,12 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
     </div>
     <a class="nav" href="Main.dc.html"><span class="tile"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg></span>Overview<span class="sp"></span><span class="pill">6</span></a>
     <div style="display:flex;flex-direction:column;gap:1px;padding:2px 0 6px 30px">
-    <a class="nav repo" href="Run.dc.html"><span class="gr sm gC">C</span>ixray<span class="sp"></span><span class="pill r">1 Crit</span></a>
-    <a class="nav repo" href="Run.dc.html"><span class="gr sm gC">C</span>lookout<span class="sp"></span><span class="pill r">1 Crit</span></a>
+    <a class="nav repo" href="State.dc.html"><span class="gr sm gC">C</span>ixray<span class="sp"></span><span class="pill r">1 Crit</span></a>
+    <a class="nav repo" href="State.dc.html"><span class="gr sm gC">C</span>lookout<span class="sp"></span><span class="pill r">1 Crit</span></a>
     <a class="nav repo on" href="Trends.dc.html"><span class="gr sm gG">B</span>claude-agents-dashboard</a>
-    <a class="nav repo" href="Run.dc.html"><span class="gr sm gG">B</span>brickwright</a>
-    <a class="nav repo" href="Run.dc.html"><span class="gr sm gG">A</span>backlog-manager</a>
-    <a class="nav repo" href="Run.dc.html"><span class="gr sm gN">–</span>guide-manager</a>
+    <a class="nav repo" href="State.dc.html"><span class="gr sm gG">B</span>brickwright</a>
+    <a class="nav repo" href="State.dc.html"><span class="gr sm gG">A</span>backlog-manager</a>
+    <a class="nav repo" href="State.dc.html"><span class="gr sm gN">–</span>guide-manager</a>
     </div>
     <div class="hr"></div>
     <a class="nav" href="Settings.dc.html"><span class="tile"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5h6M12 5h1M3 11h1M7 11h6"/><circle cx="10.5" cy="5" r="1.5"/><circle cx="5.5" cy="11" r="1.5"/></svg></span>Settings</a>
@@ -96,11 +96,11 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
       </div>
       <span class="sp"></span>
       <button class="chip" type="button" aria-label="Pick runs to compare" style="min-width:250px">12 Nov – 29 Nov · 5 runs<span class="sp"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></button>
-      <nav class="seg" aria-label="Repo views"><a href="Run.dc.html">Run</a><a class="on" href="Trends.dc.html">Trends</a></nav>
+      <nav class="seg" aria-label="Repo views"><a href="State.dc.html">State</a><a href="Run.dc.html">Run</a><a class="on" href="Trends.dc.html">Trends</a></nav>
     </div>
 
     <section class="pane" aria-label="Grades across runs">
-      <div class="row" style="margin-bottom:6px;flex-wrap:wrap"><span class="pt">Grades across runs</span><span class="sm muted">health score 0–100 · A 90+ · B 75+ · C 60+ · D 45+ · E 30+ · F below 30 · outlined = not run that time, last score carried</span></div>
+      <div class="row" style="margin-bottom:6px;flex-wrap:wrap"><span class="pt">Grades across runs</span><span class="sm muted">health score 0–100 · A 90+ · B 75+ · C 60+ · D 45+ · E 30+ · F below 30 · outlined = not measured by that run, the state kept its last score · overall = the state's overall after that run</span></div>
       <div class="scroll">
         <div class="mx" role="table" aria-label="Grade per dimension per run">
           <div class="h">Dimension</div><div class="h">12 Nov · deep</div><div class="h">20 Nov · quick</div><div class="h">25 Nov · deep</div><div class="h">27 Nov · deep</div><div class="h">29 Nov · deep</div>
@@ -158,8 +158,8 @@ class Component extends DCLogic {
   renderVals() {
     const band = (n) => n >= 90 ? 'A' : n >= 75 ? 'B' : n >= 60 ? 'C' : n >= 45 ? 'D' : n >= 30 ? 'E' : 'F';
     const cls = (g) => (g === 'A' || g === 'B') ? 'gG' : g === 'C' ? 'gC' : g === 'D' ? 'gD' : g === 'E' ? 'gE' : g === 'F' ? 'gF' : 'gN';
-    // Health score per run; '~' = dimension not run, score carried; '-' = never run. Overall follows the rule: mean of the dimensions that ran,
-    // capped at the lowest of them + 15.
+    // Health score per run; '~' = dimension not measured by that run, the state's score carried; '-' = never measured. Overall is the state's after
+    // that run: mean of every measured dimension, carried ones included, capped at the lowest of them + 15.
     const dims = [
       ['architecture', '66 ~66 80 ~80 ~80'],
       ['fe-be', '79 77 81 83 63'],
@@ -171,7 +171,7 @@ class Component extends DCLogic {
       ['security', '96 ~96 98 97 100']
     ].map(([name, s]) => [name, s.split(' ')]);
     const overall = [0, 1, 2, 3, 4].map((k) => {
-      const ran = dims.map(([, c]) => c[k]).filter((v) => /^\d+$/.test(v)).map(Number);
+      const ran = dims.map(([, c]) => c[k]).filter((v) => v !== '-').map((v) => Number(v.replace('~', '')));
       return String(Math.min(Math.round(ran.reduce((x, y) => x + y, 0) / ran.length), Math.min(...ran) + 15));
     });
     const cell = (v) => {

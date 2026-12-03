@@ -19,7 +19,7 @@ button{font:inherit;color:inherit}
 .gr.sm{width:22px;height:20px;border-radius:6px;font-size:11px}
 .gr.big{width:40px;height:36px;border-radius:10px;font-size:18px}
 .gG{background:var(--t-green);color:var(--green)}.gC{background:var(--t-must);color:var(--mustard-ink)}.gD{background:var(--t-amber);color:var(--amber-ink)}.gE{background:var(--t-amber);color:var(--red)}.gF{background:var(--t-red);color:var(--red)}.gN{background:transparent;color:var(--ink3);font-weight:500}
-.chip{height:32px;padding:0 12px;border-radius:10px;border:1px solid var(--hairline2);background:var(--strip);font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;cursor:pointer}
+.gr.stale{box-shadow:0 0 0 2px var(--strip),0 0 0 3.5px var(--amber)}
 .seg{display:inline-flex;background:var(--steel);border-radius:10px;padding:3px;gap:2px}
 .seg>button{height:26px;padding:0 10px;border-radius:8px;border:0;background:transparent;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500;color:var(--ink2);cursor:pointer}
 .seg>button.on{background:var(--strip);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
@@ -30,14 +30,13 @@ html,body{min-height:100%}
 .nav{display:flex;align-items:center;gap:10px;padding:6px;border-radius:10px;font-size:13px;font-weight:500;min-height:40px}
 .nav.on{background:var(--strip);box-shadow:0 1px 2px rgba(0,0,0,.06);font-weight:600}
 .nav.repo{min-height:34px;padding:4px 8px 4px 10px;font-size:12.5px;color:var(--ink2)}
-.mh{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);padding:14px 8px 4px;text-transform:uppercase}
 .hr{height:1px;background:var(--hairline2);margin:10px 6px}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
 .kpi{background:var(--strip);border:1px solid var(--hairline);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:6px}
 .kpi-l{font-size:12px;color:var(--ink3)}.kpi-v{font-size:26px;font-weight:600;letter-spacing:-.02em;line-height:1.1}.kpi-s{font-size:11.5px;color:var(--ink3)}
 .pane{background:var(--strip);border:1px solid var(--hairline);border-radius:14px;padding:16px;min-width:0}
 .scroll{overflow-x:auto}
-.grid{display:grid;grid-template-columns:minmax(170px,1.4fr) 84px repeat(8,46px) 104px 100px 118px;min-width:944px}
+.grid{display:grid;grid-template-columns:minmax(170px,1.4fr) 84px repeat(8,46px) 104px 118px 118px;min-width:958px}
 .grid>.h{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);padding:8px 6px;border-bottom:1px solid var(--hairline);white-space:nowrap}
 .grid>.c{padding:10px 6px;border-bottom:1px solid var(--hairline);font-size:13px;min-height:50px;display:flex;align-items:center}
 .up{color:var(--green);font-weight:600}.down{color:var(--red);font-weight:600}.eq{color:var(--ink3)}
@@ -54,17 +53,17 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
     <a class="nav on" href="Main.html"><span class="tile" style="background:var(--ink);color:#fff"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg></span>Overview<span class="sp"></span><span class="pill">6</span></a>
     <div style="display:flex;flex-direction:column;gap:1px;padding:2px 0 6px 30px">
     
-      <a class="nav repo" href="Run.html"><span class="gr sm gC">C</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">ixray</span><span class="sp"></span><span class="pill r">1 Crit</span></a>
+      <a class="nav repo" href="State.html"><span class="gr sm gC">C</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">ixray</span><span class="sp"></span><span class="pill r">1 Crit</span></a>
     
-      <a class="nav repo" href="Run.html"><span class="gr sm gC">C</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">lookout</span><span class="sp"></span><span class="pill r">1 Crit</span></a>
+      <a class="nav repo" href="State.html"><span class="gr sm gC">C</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">lookout</span><span class="sp"></span><span class="pill r">1 Crit</span></a>
     
-      <a class="nav repo" href="Run.html"><span class="gr sm gG">B</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">claude-agents-dashboard</span><span class="sp"></span></a>
+      <a class="nav repo" href="State.html"><span class="gr sm gG">B</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">claude-agents-dashboard</span><span class="sp"></span></a>
     
-      <a class="nav repo" href="Run.html"><span class="gr sm gG">B</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">brickwright</span><span class="sp"></span></a>
+      <a class="nav repo" href="State.html"><span class="gr sm gG">B</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">brickwright</span><span class="sp"></span></a>
     
-      <a class="nav repo" href="Run.html"><span class="gr sm gG">A</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">backlog-manager</span><span class="sp"></span></a>
+      <a class="nav repo" href="State.html"><span class="gr sm gG">A</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">backlog-manager</span><span class="sp"></span></a>
     
-      <a class="nav repo" href="Run.html"><span class="gr sm gN">–</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">guide-manager</span><span class="sp"></span></a>
+      <a class="nav repo" href="State.html"><span class="gr sm gN">–</span><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">guide-manager</span><span class="sp"></span></a>
     
     </div>
     <div class="hr"></div>
@@ -79,11 +78,11 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
     <div class="row" style="flex-wrap:wrap;align-items:flex-end;gap:12px">
       <div>
         <div style="font-size:22px;font-weight:600;letter-spacing:-.01em">Overview</div>
-        <div class="sm muted" style="margin-top:2px">6 repos registered · 5 with a run record · newest audit 29 Nov</div>
+        <div class="sm muted" style="margin-top:2px">6 repos registered · 5 with a state · newest measurement 3 Dec</div>
       </div>
       <span class="sp"></span>
       <div class="seg" aria-label="Sort">
-        <button class="on" type="button">Worst first</button><button type="button">Newest run</button><button type="button">Name</button>
+        <button class="on" type="button">Worst first</button><button type="button">Newest measurement</button><button type="button">Name</button>
       </div>
     </div>
 
@@ -91,57 +90,57 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
       <div class="kpi"><div class="kpi-l">Repos audited</div><div class="kpi-v">5<span class="muted" style="font-size:15px;font-weight:500"> / 6</span></div><div class="kpi-s">guide-manager has no run record yet</div></div>
       <div class="kpi"><div class="kpi-l row" style="gap:6px"><span class="dot" style="background:var(--red)"></span>Open Critical</div><div class="kpi-v" style="color:var(--red)">2</div><div class="kpi-s">ixray · lookout</div></div>
       <div class="kpi"><div class="kpi-l row" style="gap:6px"><span class="dot" style="background:var(--amber)"></span>Open Important</div><div class="kpi-v">12</div><div class="kpi-s">across 4 repos</div></div>
-      <div class="kpi"><div class="kpi-l">Stale audits</div><div class="kpi-v">2</div><div class="kpi-s">last run over 14 days ago</div></div>
+      <div class="kpi"><div class="kpi-l">Stale dimensions</div><div class="kpi-v">14</div><div class="kpi-s">measured over 14 days ago · 4 repos</div></div>
     </div>
 
-    <section class="pane" aria-label="Grades by repo">
-      <div class="row" style="margin-bottom:10px">
-        <div style="font-size:15px;font-weight:600">Grades by repo</div>
-        <span class="sm muted">latest run of each · overall health score 0–100 · open counts are Critical · Important · Minor</span>
+    <section class="pane" aria-label="Current state by repo">
+      <div class="row" style="margin-bottom:10px;flex-wrap:wrap">
+        <div style="font-size:15px;font-weight:600">Current state by repo</div>
+        <span class="sm muted">each dimension's latest measurement, whichever run made it · overall over every measured dimension · open C · I · M</span>
       </div>
       <div class="scroll">
-        <div class="grid" role="table" aria-label="Latest grade per dimension">
+        <div class="grid" role="table" aria-label="Current grade per dimension">
           <div class="h">Repo</div><div class="h">Overall</div>
           <div class="h">arch</div><div class="h">fe-be</div><div class="h">db</div><div class="h">tests</div><div class="h">docs</div><div class="h">bugs</div><div class="h">runtime</div><div class="h">security</div>
-          <div class="h">Open C · I · M</div><div class="h">Last run</div><div class="h">vs prior</div>
+          <div class="h">Open C · I · M</div><div class="h">Last measured</div><div class="h">vs prior state</div>
           
-            <div class="c" style="gap:8px"><a href="Run.html" style="font-weight:600">ixray</a></div>
+            <div class="c" style="gap:8px"><a href="State.html" style="font-weight:600">ixray</a><span class="pill a">1 stale</span></div>
             <div class="c" style="gap:8px"><span class="gr big gC">C</span><span style="font-weight:700;font-size:17px;font-variant-numeric:tabular-nums">65</span></div>
-            <div class="c"><span class="gr gC">C</span></div><div class="c"><span class="gr gG">B</span></div><div class="c"><span class="gr gD">D</span></div><div class="c"><span class="gr gC">C</span></div><div class="c"><span class="gr gG">B</span></div><div class="c"><span class="gr gC">C</span></div><div class="c"><span class="gr gN">–</span></div><div class="c"><span class="gr gC">C</span></div>
+            <div class="c"><span class="gr gC stale" title="architecture · C 66 · measured 21 days ago · stale">C</span></div><div class="c"><span class="gr gG" title="fe-be · B 80 · measured 4 days ago">B</span></div><div class="c"><span class="gr gD" title="db · D 50 · measured 4 days ago">D</span></div><div class="c"><span class="gr gC" title="tests · C 64 · measured 4 days ago">C</span></div><div class="c"><span class="gr gG" title="docs · B 82 · measured 1 days ago">B</span></div><div class="c"><span class="gr gC" title="bugs · C 61 · measured 4 days ago">C</span></div><div class="c"><span class="gr gN" title="runtime · never measured">–</span></div><div class="c"><span class="gr gC" title="security · C 70 · measured 4 days ago">C</span></div>
             <div class="c mono"><span style="color:var(--red);font-weight:600">1</span>&#160;·&#160;5&#160;·&#160;7</div>
-            <div class="c sm"><span>27 Nov<br><span class="muted xs">deep · incremental</span></span></div>
-            <div class="c sm"><span class="up">↑ D 52 → C 65</span></div>
+            <div class="c sm"><span>2 Dec<br><span class="muted xs">check · docs</span></span></div>
+            <div class="c sm"><span class="up">↑ C 63 → C 65</span></div>
           
-            <div class="c" style="gap:8px"><a href="Run.html" style="font-weight:600">lookout</a><span class="pill a">stale</span></div>
+            <div class="c" style="gap:8px"><a href="State.html" style="font-weight:600">lookout</a><span class="pill a">all stale</span></div>
             <div class="c" style="gap:8px"><span class="gr big gC">C</span><span style="font-weight:700;font-size:17px;font-variant-numeric:tabular-nums">65</span></div>
-            <div class="c"><span class="gr gC">C</span></div><div class="c"><span class="gr gG">B</span></div><div class="c"><span class="gr gC">C</span></div><div class="c"><span class="gr gD">D</span></div><div class="c"><span class="gr gG">B</span></div><div class="c"><span class="gr gC">C</span></div><div class="c"><span class="gr gN">–</span></div><div class="c"><span class="gr gG">B</span></div>
+            <div class="c"><span class="gr gC stale" title="architecture · C 68 · measured 33 days ago · stale">C</span></div><div class="c"><span class="gr gG stale" title="fe-be · B 79 · measured 33 days ago · stale">B</span></div><div class="c"><span class="gr gC stale" title="db · C 62 · measured 33 days ago · stale">C</span></div><div class="c"><span class="gr gD stale" title="tests · D 50 · measured 33 days ago · stale">D</span></div><div class="c"><span class="gr gG stale" title="docs · B 84 · measured 33 days ago · stale">B</span></div><div class="c"><span class="gr gC stale" title="bugs · C 61 · measured 33 days ago · stale">C</span></div><div class="c"><span class="gr gN" title="runtime · never measured">–</span></div><div class="c"><span class="gr gG stale" title="security · B 77 · measured 33 days ago · stale">B</span></div>
             <div class="c mono"><span style="color:var(--red);font-weight:600">1</span>&#160;·&#160;4&#160;·&#160;12</div>
-            <div class="c sm"><span>31 Oct<br><span class="muted xs">quick</span></span></div>
-            <div class="c sm"><span class="down">↓ B 76 → C 65</span></div>
+            <div class="c sm"><span>31 Oct<br><span class="muted xs">quick · every dimension</span></span></div>
+            <div class="c sm"><span class="up">↑ C 63 → C 65</span></div>
           
-            <div class="c" style="gap:8px"><a href="Run.html" style="font-weight:600">claude-agents-dashboard</a></div>
-            <div class="c" style="gap:8px"><span class="gr big gG">B</span><span style="font-weight:700;font-size:17px;font-variant-numeric:tabular-nums">78</span></div>
-            <div class="c"><span class="gr gG">B</span></div><div class="c"><span class="gr gC">C</span></div><div class="c"><span class="gr gN">–</span></div><div class="c"><span class="gr gG">B</span></div><div class="c"><span class="gr gG">A</span></div><div class="c"><span class="gr gG">B</span></div><div class="c"><span class="gr gG">A</span></div><div class="c"><span class="gr gG">A</span></div>
+            <div class="c" style="gap:8px"><a href="State.html" style="font-weight:600">claude-agents-dashboard</a><span class="pill a">1 stale</span></div>
+            <div class="c" style="gap:8px"><span class="gr big gG">B</span><span style="font-weight:700;font-size:17px;font-variant-numeric:tabular-nums">86</span></div>
+            <div class="c"><span class="gr gG stale" title="architecture · B 80 · measured 21 days ago · stale">B</span></div><div class="c"><span class="gr gC" title="fe-be · C 71 · measured 2 days ago">C</span></div><div class="c"><span class="gr gN" title="db · never measured">–</span></div><div class="c"><span class="gr gG" title="tests · B 84 · measured 4 days ago">B</span></div><div class="c"><span class="gr gG" title="docs · A 92 · measured 0 days ago">A</span></div><div class="c"><span class="gr gG" title="bugs · B 83 · measured 4 days ago">B</span></div><div class="c"><span class="gr gG" title="runtime · A 97 · measured 4 days ago">A</span></div><div class="c"><span class="gr gG" title="security · A 100 · measured 2 days ago">A</span></div>
             <div class="c mono"><span style="color:var(--ink3);font-weight:600">0</span>&#160;·&#160;1&#160;·&#160;9</div>
-            <div class="c sm"><span>29 Nov<br><span class="muted xs">deep · incremental</span></span></div>
-            <div class="c sm"><span class="down">↓ B 80 → B 78</span></div>
+            <div class="c sm"><span>3 Dec<br><span class="muted xs">check · docs</span></span></div>
+            <div class="c sm"><span class="up">↑ B 84 → B 86</span></div>
           
-            <div class="c" style="gap:8px"><a href="Run.html" style="font-weight:600">brickwright</a><span class="pill a">stale</span></div>
+            <div class="c" style="gap:8px"><a href="State.html" style="font-weight:600">brickwright</a><span class="pill a">all stale</span></div>
             <div class="c" style="gap:8px"><span class="gr big gG">B</span><span style="font-weight:700;font-size:17px;font-variant-numeric:tabular-nums">82</span></div>
-            <div class="c"><span class="gr gG">B</span></div><div class="c"><span class="gr gN">–</span></div><div class="c"><span class="gr gN">–</span></div><div class="c"><span class="gr gC">C</span></div><div class="c"><span class="gr gG">B</span></div><div class="c"><span class="gr gG">B</span></div><div class="c"><span class="gr gN">–</span></div><div class="c"><span class="gr gG">A</span></div>
+            <div class="c"><span class="gr gG stale" title="architecture · B 81 · measured 33 days ago · stale">B</span></div><div class="c"><span class="gr gN" title="fe-be · never measured">–</span></div><div class="c"><span class="gr gN" title="db · never measured">–</span></div><div class="c"><span class="gr gC stale" title="tests · C 72 · measured 33 days ago · stale">C</span></div><div class="c"><span class="gr gG stale" title="docs · B 85 · measured 33 days ago · stale">B</span></div><div class="c"><span class="gr gG stale" title="bugs · B 79 · measured 33 days ago · stale">B</span></div><div class="c"><span class="gr gN" title="runtime · never measured">–</span></div><div class="c"><span class="gr gG stale" title="security · A 95 · measured 33 days ago · stale">A</span></div>
             <div class="c mono"><span style="color:var(--ink3);font-weight:600">0</span>&#160;·&#160;2&#160;·&#160;6</div>
-            <div class="c sm"><span>31 Oct<br><span class="muted xs">deep · full</span></span></div>
+            <div class="c sm"><span>31 Oct<br><span class="muted xs">deep · every dimension</span></span></div>
             <div class="c sm"><span class="eq">= B 82</span></div>
           
-            <div class="c" style="gap:8px"><a href="Run.html" style="font-weight:600">backlog-manager</a></div>
+            <div class="c" style="gap:8px"><a href="State.html" style="font-weight:600">backlog-manager</a></div>
             <div class="c" style="gap:8px"><span class="gr big gG">A</span><span style="font-weight:700;font-size:17px;font-variant-numeric:tabular-nums">93</span></div>
-            <div class="c"><span class="gr gG">A</span></div><div class="c"><span class="gr gG">B</span></div><div class="c"><span class="gr gN">–</span></div><div class="c"><span class="gr gG">A</span></div><div class="c"><span class="gr gG">B</span></div><div class="c"><span class="gr gG">A</span></div><div class="c"><span class="gr gG">B</span></div><div class="c"><span class="gr gG">A</span></div>
+            <div class="c"><span class="gr gG" title="architecture · A 95 · measured 1 days ago">A</span></div><div class="c"><span class="gr gG" title="fe-be · B 88 · measured 5 days ago">B</span></div><div class="c"><span class="gr gN" title="db · never measured">–</span></div><div class="c"><span class="gr gG" title="tests · A 96 · measured 5 days ago">A</span></div><div class="c"><span class="gr gG" title="docs · B 86 · measured 5 days ago">B</span></div><div class="c"><span class="gr gG" title="bugs · A 100 · measured 5 days ago">A</span></div><div class="c"><span class="gr gG" title="runtime · B 87 · measured 5 days ago">B</span></div><div class="c"><span class="gr gG" title="security · A 100 · measured 5 days ago">A</span></div>
             <div class="c mono"><span style="color:var(--ink3);font-weight:600">0</span>&#160;·&#160;0&#160;·&#160;4</div>
-            <div class="c sm"><span>28 Nov<br><span class="muted xs">deep · incremental</span></span></div>
-            <div class="c sm"><span class="up">↑ B 86 → A 93</span></div>
+            <div class="c sm"><span>2 Dec<br><span class="muted xs">deep · architecture</span></span></div>
+            <div class="c sm"><span class="up">↑ A 92 → A 93</span></div>
           
         </div>
-        <div class="row" style="padding:12px 6px;min-width:944px">
+        <div class="row" style="padding:12px 6px;min-width:958px">
           <span style="font-weight:600;font-size:13px;color:var(--ink2)">guide-manager</span>
           <span class="sm muted">registered · 3 markdown-only reports, no run record — shows here after its next /audit</span>
         </div>
@@ -154,9 +153,10 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
       <span class="row" style="gap:6px"><span class="gr sm gD">D</span>45+</span>
       <span class="row" style="gap:6px"><span class="gr sm gE">E</span>30+</span>
       <span class="row" style="gap:6px"><span class="gr sm gF">F</span>below 30</span>
-      <span class="row" style="gap:6px"><span class="gr sm gN">–</span>dimension not run (skipped by recon)</span>
+      <span class="row" style="gap:6px"><span class="gr sm gG stale">B</span>measured over 14 days ago (hover: date, depth, files changed since)</span>
+      <span class="row" style="gap:6px"><span class="gr sm gN">–</span>never measured</span>
       <span class="sp"></span>
-      <span>Row opens the repo's latest run</span>
+      <span>Row opens the repo's state</span>
     </div>
   </main>
 </div>

@@ -6,14 +6,14 @@ type Props = {
   row: Pick<RowSummary, 'id' | 'name' | 'path' | 'scope'>;
   /** The run the Run link opens; absent means the repo's latest. */
   runId?: string;
-  active: 'run' | 'trends';
-  /** Under the path: `<date> · <tier> · <commit>` on the Run view, the range summary on Trends. */
+  active: 'state' | 'run' | 'trends';
+  /** Under the path: `<date> · <tier> · <commit>` on the Run view, the range summary on Trends; none on State. */
   line?: ReactNode;
   /** The run picker, or Trends' range picker. */
   picker?: ReactNode;
 };
 
-/** Crumb, name, `path · scope`, a line slot, a picker slot and the Run / Trends segment; Run and Trends share it. */
+/** Crumb, name, `path · scope`, a line slot, a picker slot and the State / Run / Trends segment; State, Run and Trends share it. */
 export function RepoHeader({ row, runId, active, line, picker }: Props) {
   return (
     <header className="rv-head">
@@ -30,6 +30,9 @@ export function RepoHeader({ row, runId, active, line, picker }: Props) {
         </div>
         {picker}
         <nav className="seg" aria-label="Repo views">
+          <a className={active === 'state' ? 'on' : undefined} href={routeHref({ view: 'state', rowId: row.id })}>
+            State
+          </a>
           <a className={active === 'run' ? 'on' : undefined} href={routeHref({ view: 'run', rowId: row.id, ...(runId === undefined ? {} : { runId }) })}>
             Run
           </a>

@@ -89,11 +89,20 @@ describe('Settings › Board', () => {
     expect(calls(fetchMock, 'PUT')[0][1].body).toBe('{"staleDays":30}');
   });
 
+  it('says the stale tag is per dimension, keeping the stale pill', async () => {
+    mockApi();
+    renderSettings();
+    await screen.findByRole('combobox', { name: 'Stale after' });
+    const hint = screen.getByText((_, el) => el?.classList.contains('xs') === true && el.textContent === 'a dimension measured longer ago gets the stale tag');
+    expect(within(hint).getByText('stale')).toHaveClass('pill', 'a');
+    expect(screen.queryByText(/older latest run/)).not.toBeInTheDocument();
+  });
+
   it('sends overview sort and trends range as single-field patches', async () => {
     const fetchMock = mockApi();
     renderSettings();
     const sorts = within(await screen.findByRole('group', { name: 'Overview sort' })).getAllByRole('button');
-    expect(sorts.map((b) => b.textContent)).toEqual(['Worst first', 'Newest run', 'Name']);
+    expect(sorts.map((b) => b.textContent)).toEqual(['Worst first', 'Newest measurement', 'Name']);
     fireEvent.click(screen.getByRole('button', { name: 'Name' }));
     await waitFor(() => expect(calls(fetchMock, 'PUT')).toHaveLength(1));
     expect(calls(fetchMock, 'PUT')[0][1].body).toBe('{"overviewSort":"name"}');

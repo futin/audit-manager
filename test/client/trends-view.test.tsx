@@ -13,15 +13,15 @@ const ID = 'cad';
 function okRow(): RowSummary {
   return {
     id: ID, name: 'claude-agents-dashboard', path: '/p/cad', scope: '', state: 'ok',
-    latest: { runId: 'r3', runDay: '2026-11-29', mode: { tier: 'deep', label: 'incremental', fullDims: [] }, overall: { grade: 'B', score: null, heldBy: null, regraded: null }, grades: {}, open: { C: 0, I: 0, M: 2 } },
-    hasPrior: true, priorGrade: 'C', priorScore: null, runCount: 7, mdOnly: 0, unreadable: []
+    latest: { runId: 'r3', open: { C: 0, I: 0, M: 2 } },
+    repoState: null, runCount: 7, mdOnly: 0, unreadable: []
   };
 }
 const bareRow = (state: 'no-run-record' | 'folder-not-found', extra: Partial<RowSummary> = {}): RowSummary => ({
-  id: ID, name: 'guide-manager', path: '/x/gone', scope: '', state, latest: null, hasPrior: false, priorGrade: null, priorScore: null, runCount: 0, mdOnly: 0, unreadable: [], ...extra
+  id: ID, name: 'guide-manager', path: '/x/gone', scope: '', state, latest: null, repoState: null, runCount: 0, mdOnly: 0, unreadable: [], ...extra
 });
 
-function col(runId: string, runDay: string, tier: string, open: { C: number; I: number; M: number }, over: Partial<Record<string, { grade: string | null; score: number | null; carried: boolean }>> = {}): TrendColumn {
+function col(runId: string, runDay: string, tier: string, open: { C: number; I: number; M: number }, over: Partial<TrendColumn['grades']> = {}): TrendColumn {
   const grades: TrendColumn['grades'] = {};
   for (const d of DIMS) grades[d] = { grade: 'B', score: null, carried: false };
   Object.assign(grades, over);
@@ -157,7 +157,7 @@ describe('TrendsView matrix', () => {
 });
 
 const SUB =
-  'health score 0–100 · A 90+ · B 75+ · C 60+ · D 45+ · E 30+ · F below 30 · outlined = not run that time, last score carried';
+  'health score 0–100 · A 90+ · B 75+ · C 60+ · D 45+ · E 30+ · F below 30 · outlined = not measured by that run, the state kept its last score · overall = the state\'s overall after that run';
 
 describe('TrendsView scores and run flow', () => {
   const flowCols = (regraded: number) =>
@@ -187,6 +187,15 @@ describe('TrendsView scores and run flow', () => {
     expect(m.getByText('68')).toHaveClass('carried');
     const dbRow = m.getByRole('rowheader', { name: 'db' }).closest('[role="row"]') as HTMLElement;
     expect(within(dbRow).getAllByRole('cell')[0]).toHaveTextContent(/^–$/);
+  });
+  it('a not-applicable dimension is an empty cell with the reason as its title', async () => {
+    mockApi(response({ columns: [col('r1', '2026-11-29', 'deep', { C: 0, I: 0, M: 0 }, { db: { grade: null, score: null, carried: false, notApplicable: { reason: 'no database' } } })] }));
+    renderTrends(okRow());
+    const m = within(await loaded());
+    const dbRow = m.getByRole('rowheader', { name: 'db' }).closest('[role="row"]') as HTMLElement;
+    const c = within(dbRow).getAllByRole('cell')[0];
+    expect(c).toHaveAttribute('title', 'no database');
+    expect(c).toBeEmptyDOMElement();
   });
   it("shows a column's overall score in the overall row", async () => {
     mockApi(response({ columns: [{ ...col('r1', '2026-11-29', 'deep', { C: 0, I: 0, M: 0 }), overallScore: 77 }] }));
@@ -424,7 +433,7 @@ describe('TrendsView row refresh', () => {
       url.startsWith(`/api/rows/${ID}/trends?`) ? gate.then(() => json(newer)) : url === `/api/rows/${ID}/runs` ? json([]) : json({ message: 'nope' }, 404)
     );
     const reaudited = okRow();
-    reaudited.latest = { ...reaudited.latest!, runId: 'r4', runDay: '2026-11-30' };
+    reaudited.latest = { ...reaudited.latest!, runId: 'r4' };
     reaudited.runCount = 8;
     rerender(view(reaudited));
     await waitFor(() => expect([trendsCalls(f), runsCalls(f)]).toEqual([2, 2]));
@@ -438,7 +447,7 @@ describe('TrendsView row refresh', () => {
     const f = mockApi(response());
     const { rerender } = render(view(okRow()));
     await loaded();
-    rerender(view({ ...okRow(), priorGrade: 'D' }));
+    rerender(view({ ...okRow(), name: 'renamed' }));
     await act(async () => new Promise((r) => setTimeout(r, 20)));
     expect([trendsCalls(f), runsCalls(f)]).toEqual([1, 1]);
   });

@@ -12,6 +12,7 @@ import { isMain } from "./cli.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
 import { CAP_ABOVE_WEAKEST } from "./grade.mjs";
 import { PRIOR_OPEN_STATUSES } from "./run-schema.mjs";
+import { measuredAll } from "./state.mjs";
 
 const SEVERITY_ORDER = ["Critical", "Important", "Minor"];
 const NONE = "None.";
@@ -109,6 +110,33 @@ function coverage(run) {
   return table(header, rows);
 }
 
+const runDate = (runId) => `${runId.slice(0, 4)}-${runId.slice(4, 6)}-${runId.slice(6, 8)}`;
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** The body of `## State after this run`: the repo's overall and one row per dimension the state holds, or one line when this run measured everything. */
+function stateSection(run) {
+  const state = run.state;
+  if (measuredAll(state, run)) return "Same as this run's overall: this run measured every applicable dimension.";
+  const measured = DIMENSIONS.filter((d) => state.dims[d]?.status === "measured");
+  const built = `built from ${plural(state.basis.length, "run")}`;
+  const { grade, score, heldBy } = state.overall;
+  let line;
+  if (measured.length === 0) line = `**Overall: —** · no dimension scored yet · ${built}.`;
+  else {
+    const average = Math.round(measured.reduce((n, d) => n + state.dims[d].score, 0) / measured.length);
+    line = heldBy
+      ? `**Overall: ${grade} ${score}**, capped by ${heldBy} (${state.dims[heldBy].score} + ${CAP_ABOVE_WEAKEST}) · average ${average} · ${built}.`
+      : `**Overall: ${grade} ${score}** · average of ${plural(measured.length, "dimension")} · ${built}.`;
+  }
+  const rows = DIMENSIONS.filter((d) => state.dims[d]).map((d) => {
+    const e = state.dims[d];
+    return e.status === "measured"
+      ? `| ${d} | ${e.grade} | ${e.score} | ${runDate(e.runId)} | ${cell(e.tier)} |`
+      : `| ${d} | — | — | not applicable: ${cellText(e.reason)} | — |`;
+  });
+  return `${line}\n\n${table("| Dimension | Grade | Score | Measured | Tier |", rows)}`;
+}
+
 const entries = (findings) =>
   findings.length === 0 ? NONE
     : findings.map((f) => `${fiveField(f)}\n\n**Failure scenario:** ${f.failureScenario}\n\n**Verification:** ${f.verification}`).join("\n\n");
@@ -134,6 +162,7 @@ export function renderReport(run) {
   const of = (status, severity) => ranked(run.findings.filter((f) => f.status === status && (!severity || f.severity === severity)));
   const sections = [
     ["Report card", reportCard(run)],
+    ...(run.state ? [["State after this run", stateSection(run)]] : []),
     ["Coverage", coverage(run)],
     ["Critical findings", entries(of("new", "Critical"))],
     ["Important findings", entries(of("new", "Important"))],

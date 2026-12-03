@@ -23,21 +23,19 @@ function okRow(runId: string): RowSummary {
     path: '/p/claude-agents-dashboard',
     scope: '',
     state: 'ok',
-    latest: { runId, runDay: '2026-11-30', mode: { tier: 'deep', label: 'incremental', fullDims: [] }, overall: { grade: 'B', score: null, heldBy: null, regraded: null }, grades: {}, open: { C: 0, I: 1, M: 5 } },
-    hasPrior: true,
-    priorGrade: 'C',
-    priorScore: null,
+    latest: { runId, open: { C: 0, I: 1, M: 5 } },
+    repoState: null,
     runCount: 3,
     mdOnly: 0,
     unreadable: []
   };
 }
 const bareRow = (state: 'no-run-record' | 'folder-not-found', extra: Partial<RowSummary> = {}): RowSummary => ({
-  id: ID, name: 'guide-manager', path: '/x/gone', scope: '', state, latest: null, hasPrior: false, priorGrade: null, priorScore: null, runCount: 0, mdOnly: 0, unreadable: [], ...extra
+  id: ID, name: 'guide-manager', path: '/x/gone', scope: '', state, latest: null, repoState: null, runCount: 0, mdOnly: 0, unreadable: [], ...extra
 });
 
 function detailOf(run: Run, over: Partial<RunDetail> = {}): RunDetail {
-  return { run, runDay: '2026-11-30', file: '2026-11-30-audit.json', prior: null, open: { C: 0, I: 1, M: 5 }, mode: modeOf(run, DIMS), regraded: null, hasReport: true, ...over };
+  return { run, runDay: '2026-11-30', file: '2026-11-30-audit.json', prior: null, open: { C: 0, I: 1, M: 5 }, mode: modeOf(run, DIMS), regraded: null, hasReport: true, stateAfter: null, ...over };
 }
 const runsList = (...days: [string, string][]): RunListItem[] => days.map(([runId, runDay]) => ({ runId, runDay, tier: 'deep', overall: { grade: 'B', score: null, heldBy: null, regraded: null }, open: { C: 0, I: 0, M: 0 } }));
 
@@ -80,6 +78,7 @@ describe('RunView header', () => {
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent('Overview / claude-agents-dashboard');
     expect(screen.getByRole('link', { name: 'Trends' })).toHaveAttribute('href', '#/r/cad/trends');
     expect(screen.getByRole('link', { name: 'Run' })).toHaveAttribute('href', `#/r/cad/run/${run.runId}`);
+    expect(screen.getByRole('link', { name: 'State' })).toHaveAttribute('href', '#/r/cad');
   });
 
   it('opens the latest run when the route names none', async () => {
@@ -132,6 +131,33 @@ describe('RunView facts', () => {
     await loaded();
     expect(screen.queryByRole('link', { name: 'Markdown report' })).not.toBeInTheDocument();
     expect(screen.queryByText('Markdown report')).not.toBeInTheDocument();
+  });
+
+  it('a run that left part of the state to earlier runs adds the state after it under the overall, linking to State', async () => {
+    const run = baseRun();
+    run.overall = { grade: 'C', bump: false, score: 70 };
+    mockApi({ detail: detailOf(run, { stateAfter: { grade: 'B', score: 86 } }) });
+    const { container } = renderRun(okRow(run.runId));
+    await loaded();
+    const link = within(fact(container, 'overall')).getByRole('link', { name: 'state after this run: B 86' });
+    expect(link).toHaveAttribute('href', `#/r/${ID}`);
+  });
+
+  it('a state after with no score reads a dash', async () => {
+    const run = baseRun();
+    mockApi({ detail: detailOf(run, { stateAfter: { grade: null, score: null } }) });
+    const { container } = renderRun(okRow(run.runId));
+    await loaded();
+    expect(within(fact(container, 'overall')).getByRole('link', { name: 'state after this run: –' })).toBeInTheDocument();
+  });
+
+  it('a run that measured every dimension of its state draws no state-after line', async () => {
+    const run = baseRun();
+    run.overall = { grade: 'B', bump: false, score: 78 };
+    mockApi({ detail: detailOf(run) });
+    const { container } = renderRun(okRow(run.runId));
+    await loaded();
+    expect(fact(container, 'overall')).not.toHaveTextContent(/state after/);
   });
 
   describe('overall score and the line under it', () => {
@@ -457,11 +483,11 @@ describe('RunView findings in the URL', () => {
 
   it('rendering alone leaves the hash as it was', async () => {
     const run = baseRun();
-    window.location.hash = `#/r/${ID}`;
+    window.location.hash = `#/r/${ID}/run`;
     mockApi({ detail: detailOf(run) });
     renderRun(okRow(run.runId));
     await loaded();
-    expect(window.location.hash).toBe(`#/r/${ID}`);
+    expect(window.location.hash).toBe(`#/r/${ID}/run`);
   });
 
   it('keeps the clicked tab when the view reads its route from the hash', async () => {
@@ -623,7 +649,7 @@ describe('RunView row refresh', () => {
     const view = (row: RowSummary) => <RunView rows={[row]} meta={meta} rowId={ID} runId={run.runId} today={TODAY} />;
     const { rerender } = render(view(okRow(run.runId)));
     await loaded();
-    rerender(view({ ...okRow(run.runId), priorGrade: 'D' }));
+    rerender(view({ ...okRow(run.runId), name: 'renamed' }));
     await new Promise((r) => setTimeout(r, 20));
     expect(f).toHaveBeenCalledTimes(2);
   });
@@ -634,14 +660,14 @@ describe('RunView states', () => {
     mockApi({ runStatus: 404, runMessage: 'No such run.', runCode: 'no-such-run' });
     renderRun(okRow('r1'), { runId: 'bogus' });
     expect(await screen.findByText('No such run.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Latest run' })).toHaveAttribute('href', '#/r/cad');
+    expect(screen.getByRole('link', { name: 'Latest run' })).toHaveAttribute('href', '#/r/cad/run');
   });
 
   it('links to the latest run by the no-such-run code, whatever the message says', async () => {
     mockApi({ runStatus: 404, runMessage: 'Run gone.', runCode: 'no-such-run' });
     renderRun(okRow('r1'), { runId: 'bogus' });
     expect(await screen.findByText('Run gone.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Latest run' })).toHaveAttribute('href', '#/r/cad');
+    expect(screen.getByRole('link', { name: 'Latest run' })).toHaveAttribute('href', '#/r/cad/run');
   });
 
   it('shows no latest-run link for a 404 with another code, even when the message reads No such run.', async () => {

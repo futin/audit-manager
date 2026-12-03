@@ -2,20 +2,21 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Global, Module } from '@nestjs/common';
+import type { Run, RepoState } from '../../../shared/types';
 
 /**
  * Walk up from this file to the folder holding `pnpm-workspace.yaml`. The depth differs between `server/src/skill/` (ts-jest, `nest start`) and
  * `dist/server/src/skill/` (compiled), so a fixed `../..` would be wrong in one of them; the marker is layout-independent.
  */
-function findRepoRoot(): string {
-  let dir = __dirname;
+export function findRepoRoot(start: string = __dirname): string {
+  let dir = start;
   for (let i = 0; i < 8; i += 1) {
     if (existsSync(join(dir, 'pnpm-workspace.yaml'))) return dir;
     const parent = dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
-  throw new Error(`cannot locate the audit-manager repo root from ${__dirname}`);
+  throw new Error(`cannot locate the audit-manager repo root from ${start}`);
 }
 
 export const REPO_ROOT = findRepoRoot();
@@ -37,12 +38,25 @@ export type GradeModule = {
 /** `skills/audit/report-name.mjs`'s reading of one bare file name: the one report file-name grammar. */
 export type ReportName = { date: string; n: number; spelling: 'canonical' | 'legacy'; ext: 'md' | 'json' };
 
+/** `skills/audit/state.mjs`'s exports as the board uses them; a record is `{ file, run }`. */
+export type StateModule = {
+  regradeRun(run: Run): { run: Run; regraded?: { printed: string | null } };
+  applyRun(previous: RepoState | null, run: Run): RepoState;
+  measuredAll(state: RepoState, run: Run): boolean;
+  /** One record per run id (duplicates keep the newer file), ordered by run id: the records `stateOf` folds, as the same objects. */
+  distinctRecords<R extends { file: string; run: Run }>(records: R[]): R[];
+  stateOf(records: { file: string; run: Run }[]): RepoState | null;
+  stateAfter(records: { file: string; run: Run }[], runId: string): RepoState | null;
+  validateState(run: Run): string[];
+};
+
 export type Skill = {
   validateRun(run: unknown): string[];
   parseReportName(name: string): ReportName | null;
   DIMENSIONS: readonly string[];
   register: RegisterModule;
   grade: GradeModule;
+  state: StateModule;
 };
 
 let memo: Promise<Skill> | undefined;
@@ -64,12 +78,15 @@ export function loadSkill(): Promise<Skill> {
     const register = await load('register.mjs');
     const grade = await load('grade.mjs');
     const reportName = await load('report-name.mjs');
+    // After its four imports (grade, dimensions, run-schema, report-name), so each is already linked when state.mjs pulls it in.
+    const state = await load('state.mjs');
     return {
       validateRun: runSchema.validateRun as Skill['validateRun'],
       parseReportName: reportName.parseReportName as Skill['parseReportName'],
       DIMENSIONS: dimensions.DIMENSIONS as readonly string[],
       register: register as RegisterModule,
-      grade: { gradeDimension: grade.gradeDimension, overallOf: grade.overallOf, BANDS: grade.BANDS } as GradeModule
+      grade: { gradeDimension: grade.gradeDimension, overallOf: grade.overallOf, BANDS: grade.BANDS } as GradeModule,
+      state: state as StateModule
     };
   })();
   return memo;

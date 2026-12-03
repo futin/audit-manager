@@ -1,16 +1,29 @@
 import { execSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { OPEN_STATUSES } from '../../shared/derive';
-import { REPO_ROOT, loadSkill } from '../../server/src/skill/skill';
+import { REPO_ROOT, findRepoRoot, loadSkill } from '../../server/src/skill/skill';
 
 const FIXTURE = join(REPO_ROOT, 'skills/audit/test/fixture-report/run.json');
 
 describe('skill bridge', () => {
   const fixture = () => JSON.parse(readFileSync(FIXTURE, 'utf8')) as Record<string, unknown>;
+
+  it('finds the repo root by its pnpm-workspace.yaml marker, from any depth below it', () => {
+    const root = mkdtempSync(join(tmpdir(), 'am-root-'));
+    writeFileSync(join(root, 'pnpm-workspace.yaml'), '');
+    const deep = join(root, 'dist', 'server', 'src', 'skill');
+    mkdirSync(deep, { recursive: true });
+    expect(findRepoRoot(deep)).toBe(root);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it('throws when no folder up to the filesystem root holds the marker', () => {
+    expect(() => findRepoRoot('/')).toThrow('cannot locate the audit-manager repo root from /');
+  });
 
   it('loads the skill and exposes the dimensions in the skill order', async () => {
     const skill = await loadSkill();
@@ -86,5 +99,16 @@ describe('skill bridge', () => {
 
   it('memoises: a second call returns the same object', async () => {
     expect(await loadSkill()).toBe(await loadSkill());
+  });
+
+  it('exposes the state module', async () => {
+    const skill = await loadSkill();
+    expect(skill.state.stateOf([])).toBeNull();
+    const run = fixture() as never;
+    const { run: graded } = skill.state.regradeRun(run);
+    const state = skill.state.applyRun(null, graded);
+    expect(state.basis).toEqual([graded.runId]);
+    expect(typeof skill.state.measuredAll(state, graded)).toBe('boolean');
+    expect(skill.state.validateState({ ...graded, state: { ...state, basis: ['nope'] } })[0]).toContain('state.basis');
   });
 });

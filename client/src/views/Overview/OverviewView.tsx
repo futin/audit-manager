@@ -18,11 +18,14 @@ export type OverviewProps = {
 };
 
 export function OverviewView({ rows, meta, staleDays, sort, onSort, today = todayLocal() }: OverviewProps) {
-  const audited = rows.filter((r) => r.latest);
-  const newestDay = audited.reduce<string | null>((best, r) => (best === null || r.latest!.runDay > best ? r.latest!.runDay : best), null);
+  const stated = rows.filter((r) => r.repoState);
+  const newestDay = stated.reduce<string | null>((best, r) => {
+    const day = r.repoState!.lastMeasured.runDay;
+    return best === null || day > best ? day : best;
+  }, null);
   const subtitle =
-    `${rows.length} ${rows.length === 1 ? 'repo' : 'repos'} registered · ${audited.length} with a run record` +
-    (newestDay ? ` · newest audit ${formatDay(newestDay, today)}` : '');
+    `${rows.length} ${rows.length === 1 ? 'repo' : 'repos'} registered · ${stated.length} with a state` +
+    (newestDay ? ` · newest measurement ${formatDay(newestDay, today)}` : '');
   const sorted = sortRows(rows, sort);
 
   return (
@@ -46,10 +49,10 @@ export function OverviewView({ rows, meta, staleDays, sort, onSort, today = toda
       ) : (
         <>
           <Kpis rows={rows} staleDays={staleDays} today={today} />
-          <section className="pane" aria-label="Grades by repo">
+          <section className="pane" aria-label="Current state by repo">
             <div className="pane-head">
-              <h2 className="pane-title">Grades by repo</h2>
-              <span className="sm muted">latest run of each · overall health score 0–100 · open counts are Critical · Important · Minor</span>
+              <h2 className="pane-title">Current state by repo</h2>
+              <span className="sm muted">each dimension's latest measurement, whichever run made it · overall over every measured dimension · open C · I · M</span>
             </div>
             <GradeGrid rows={sorted} meta={meta} staleDays={staleDays} today={today} />
           </section>
@@ -61,8 +64,12 @@ export function OverviewView({ rows, meta, staleDays, sort, onSort, today = toda
                 {label}
               </span>
             ))}
-            <span className="lg"><span className="gr sm gN">–</span>dimension not run (skipped by recon)</span>
-            <span className="lg-end">Row opens the repo's latest run</span>
+            <span className="lg">
+              <span className="gr sm gG g-stale">B</span>
+              {`measured over ${staleDays} days ago (hover: date, depth, files changed since)`}
+            </span>
+            <span className="lg"><span className="gr sm gN">–</span>never measured</span>
+            <span className="lg-end">Row opens the repo's state</span>
           </div>
         </>
       )}

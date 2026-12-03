@@ -1,0 +1,85 @@
+/* State view (State.dc.html). Colours come from the theme tokens in shared/theme.css; classes are sv-prefixed, the header, .pane, .pill, .gr and the
+   rv-fact strip come from the shell and Run.css. */
+.sv-sum { display: flex; flex-wrap: wrap; gap: 10px 28px; align-items: center }
+.sv-sum .gr.big { width: 56px; height: 52px; border-radius: 14px; font-size: 28px }
+.sv-sum .rv-fact b.warn { color: var(--amber-ink) }
+.sv-open-total { font-size: 14px }
+
+.sv-sect-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px }
+.sv-sect-head.sv-tight { margin-bottom: 6px }
+.sv-all { font-weight: 600 }
+.sv-all:hover { color: var(--ink) }
+.sv-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center }
+.sv-legend > span { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--ink3) }
+.sv-ring { width: 14px; height: 12px; border-radius: 4px; background: var(--t-green); box-shadow: 0 0 0 2px var(--board), 0 0 0 3.5px var(--amber); margin: 0 3px }
+
+/* The depth pill and the cap flag: ink on paper, inverted. */
+.pill.sv-k { background: var(--ink); color: var(--strip) }
+
+.sv-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(225px, 1fr)); gap: 12px }
+.sv-card { background: var(--strip); border: 1px solid var(--hairline); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 11px; min-width: 0 }
+.sv-card.stale { border-color: color-mix(in srgb, var(--amber) 35%, var(--strip)) }
+/* Not applicable: dashed and crossed out corner to corner. Never requested: dashed only. */
+.sv-card.off, .sv-card.unreq { border-style: dashed }
+.sv-card.off {
+  background: linear-gradient(to top right, transparent calc(50% - .5px), var(--hairline2) calc(50% - .5px), var(--hairline2) calc(50% + .5px), transparent calc(50% + .5px));
+}
+.sv-top { display: flex; align-items: center; gap: 8px; min-height: 20px }
+.sv-name { font-size: 14.5px; font-weight: 600 }
+.sv-na { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; text-align: center }
+.sv-na > span { background: var(--board); padding: 2px 10px; border-radius: 8px }
+.sv-na-title { font-weight: 600; color: var(--ink2) }
+.sv-body { display: flex; flex-direction: column; gap: 11px; flex: 1 }
+.sv-head { display: flex; align-items: center; gap: 10px }
+.gr.sv-lg { width: 40px; height: 36px; border-radius: 10px; font-size: 19px }
+.gr.sv-stale { box-shadow: 0 0 0 2px var(--strip), 0 0 0 3.5px var(--amber) }
+.sv-score { font-size: 28px; font-weight: 700; letter-spacing: -.02em; line-height: 1 }
+.sv-day { white-space: nowrap; flex: none }
+
+.sv-bar { display: block; height: 6px; border-radius: 99px; background: var(--steel); overflow: hidden; min-width: 40px }
+.sv-bar > i { display: block; height: 100%; border-radius: 99px }
+.sv-grow { flex: 1 }
+.sv-bG { background: var(--green-solid) }
+.sv-bC { background: var(--mustard) }
+.sv-bD { background: var(--amber) }
+.sv-bE { background: var(--amber) }
+.sv-bF { background: var(--red) }
+.sv-bN { background: transparent }
+.sv-bL { background: var(--ink2) }
+
+.sv-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px }
+.sv-tile { background: var(--board); border-radius: 10px; padding: 9px 10px 8px; display: flex; flex-direction: column; gap: 2px; min-width: 0 }
+.sv-tile b { font-size: 18px; font-weight: 700; line-height: 1.1; letter-spacing: -.01em; white-space: nowrap }
+.sv-tile b i { font-style: normal; font-size: 12px; font-weight: 500; color: var(--ink3); letter-spacing: 0 }
+.sv-tile > span { font-size: 10.5px; color: var(--ink3); white-space: nowrap }
+.sv-tile.warn { background: var(--t-amber) }
+.sv-tile.warn b, .sv-tile.warn > span { color: var(--amber-ink) }
+
+.sv-line { display: flex; align-items: center; gap: 8px }
+a.sv-line:hover { color: var(--ink) }
+.sv-lab { width: 42px; flex: none; color: var(--ink3) }
+.sv-read { color: var(--ink2); font-weight: 600; white-space: nowrap }
+.sv-sev { display: inline-flex; gap: 4px }
+.sv-sv { height: 20px; padding: 0 7px; border-radius: 6px; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; white-space: nowrap; background: var(--strip-hi); color: var(--ink2) }
+.sv-sv.c { background: var(--t-red); color: var(--red) }
+.sv-sv.i { background: var(--t-amber); color: var(--amber-ink) }
+.sv-sv.z { background: transparent; color: var(--ink3); font-weight: 500; box-shadow: inset 0 0 0 1px var(--hairline) }
+
+.sv-cmd {
+  display: inline-flex; align-items: center; gap: 7px; margin-top: auto; height: 28px; padding: 0 10px; border-radius: 8px;
+  border: 1px solid var(--hairline2); background: var(--strip); color: var(--ink2); cursor: pointer; white-space: nowrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px;
+}
+.sv-cmd:hover { color: var(--ink) }
+
+/* The Run column is wider than the mock's 190 px: it holds the board's mode label ("deep · incremental") and a dimension count, not one short pill. */
+.sv-tl { min-width: 804px }
+.sv-tr { display: grid; grid-template-columns: 92px 214px minmax(220px, 1fr) 110px 150px }
+.sv-tr > div { padding: 10px 6px; border-bottom: 1px solid var(--hairline); font-size: 13px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-height: 46px }
+.sv-tr > .h { font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--ink3); min-height: 0 }
+.sv-tr > .sm { font-size: 12px }
+.sv-when { font-weight: 600 }
+.sv-when:hover { color: var(--ink) }
+.sv-tr .up { color: var(--green); font-weight: 600 }
+.sv-tr .down { color: var(--red); font-weight: 600 }
+.sv-tr .eq { color: var(--ink3) }

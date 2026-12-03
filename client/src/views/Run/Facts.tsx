@@ -20,7 +20,10 @@ function heldByText(run: RunDetail['run']): string | null {
   return score === null || score === undefined ? `held by ${dim}` : `held by ${dim} (${score})`;
 }
 
-/** The summary strip: overall grade, mode, LOC, dimensions, agents, prior run and, when the run's `.md` exists, the Markdown report link. */
+/**
+ * The summary strip: overall grade (with the state after the run when the run did not measure the whole state), mode, LOC, dimensions, agents, prior
+ * run and, when the run's `.md` exists, the Markdown report link.
+ */
 export function Facts({ detail, rowId, today }: { detail: RunDetail; rowId: string; today: string }) {
   const { run, prior } = detail;
   const note = modeNote(detail.mode);
@@ -28,6 +31,7 @@ export function Facts({ detail, rowId, today }: { detail: RunDetail; rowId: stri
   const printed = detail.regraded?.printed ?? null;
   const overallLine = printed !== null ? `regraded — report printed ${printed}` : held;
   const score = run.overall?.score;
+  const after = detail.stateAfter;
   return (
     <section className="pane" aria-label="Run summary">
       <div className="rv-facts">
@@ -37,6 +41,14 @@ export function Facts({ detail, rowId, today }: { detail: RunDetail; rowId: stri
             <div className="rv-fact">
               <b>{run.overall?.grade && typeof score === 'number' ? `Overall ${run.overall.grade} ${score}` : 'Overall –'}</b>
               {overallLine && <span>{overallLine}</span>}
+              {/* Drawn only when this run left part of its state to earlier runs (spec "Run view"). */}
+              {after && (
+                <span>
+                  <a href={routeHref({ view: 'state', rowId })}>
+                    {`state after this run: ${after.score === null ? '–' : `${after.grade ?? ''} ${after.score}`.trim()}`}
+                  </a>
+                </span>
+              )}
             </div>
           </div>
           <div className="rv-fact" data-fact="mode">

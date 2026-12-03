@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -7,9 +7,10 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { transcriptUsage } from "../reads.mjs";
-import { assignIds, buildRun, sumUsage } from "../runjson.mjs";
+import { assignIds, buildRun, siblingRecords, sumUsage } from "../runjson.mjs";
 import { renderReport } from "../render-report.mjs";
 import { validateRun } from "../run-schema.mjs";
+import { applyRun, regradeRun, validateState } from "../state.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.join(__dirname, "..", "runjson.mjs");
@@ -94,10 +95,16 @@ test("CLI assembles a valid run.json from $STATE, cost summed from the listed ag
 
   const { findings, dimensions, ...header } = run;
   delete header.cost;
+  assert.deepEqual(header.state.basis, [run.runId]);
+  delete header.state;
   assert.deepEqual(header, {
     schema: 1, runId: "20261130T090503-abc1234", repo: "/repos/demo", scope: ".", commit: "abc1234def", date: "2026-11-30", tier: "deep", serial: false,
     mode: { "fe-be": { mode: "delta" }, security: { mode: "full", reason: "census unavailable for security" } },
-    dims: { run: ["fe-be", "security"], skipped: [{ dim: "db", reason: "no datastore in scope" }] },
+    dims: {
+      run: ["fe-be", "security"],
+      skipped: [{ dim: "architecture", reason: "not requested" }, { dim: "db", reason: "no datastore in scope" }, { dim: "runtime", reason: "not requested" },
+        { dim: "tests", reason: "not requested" }, { dim: "docs", reason: "not requested" }, { dim: "bugs", reason: "not requested" }],
+    },
     priorReport: "2026-11-29-audit.md", reportPath: "audits/2026-11-30-audit.md", overall: { grade: "D", bump: false, score: 52, heldBy: "fe-be" },
     census: {
       files: 3, loc: { total: 155, source: 100, docs: 30 }, topLanguages: [[".ts", 120], [".md", 30], [".json", 5]],
@@ -209,4 +216,200 @@ test("key: validateRun does not check it", () => {
   const run = keyedRun({ key: "docs-sync:docs/a.md" });
   run.findings[0].key = 42;
   assert.deepEqual(validateRun(run), []);
+});
+
+// --- state: the block the run carries, built from the sibling records ---------------------------------------------------------------------------
+
+const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" }).trim();
+const patch = (fx, name, fn) => {
+  const file = path.join(fx.state, name);
+  fs.writeFileSync(file, JSON.stringify(fn(JSON.parse(fs.readFileSync(file, "utf8")))));
+};
+const readOut = (fx) => JSON.parse(fs.readFileSync(fx.out, "utf8"));
+const auditsOf = (fx) => path.dirname(fx.out);
+
+/** A fixture whose single ran dimension is docs, auditing `repo` at `commit`, with a census scope of the given per-dimension file lists. */
+function docsRun({ repo = "/repos/demo", commit = "abc1234def", scopeFiles = {}, skippedDims } = {}) {
+  const fx = stateFixture({ grades: { docs: { score: 90, grade: "A" }, overall: "A", overallScore: 90 }, routed: [] });
+  patch(fx, "scope.json", (s) => ({ ...s, commit, dims: { docs: { mode: "full", ledger: false, hits: [], changed: [], dependents: [], sample: [], skipped: [], shards: null, sampleOldest: null } } }));
+  patch(fx, "manifest.json", (m) => ({ ...m, repo }));
+  patch(fx, "findings.json", () => []);
+  patch(fx, "census.json", (c) => ({ ...c, scope: Object.fromEntries(Object.entries(scopeFiles).map(([d, files]) => [d, { files }])) }));
+  patch(fx, "report-extras.json", (e) => ({ ...e, skippedDims: skippedDims ?? {}, cardNotes: {} }));
+  return fx;
+}
+
+/** A valid earlier record measuring `dims` ({ dim: score }) at `commit`, written as `<audits>/<day>-audit.json`; extra fields via `more`. */
+function sibling(fx, { day = "2026-11-29", dims, commit = "aaaaaaa", skipped = {}, more = {}, name } = {}) {
+  const runId = `${day.replaceAll("-", "")}T090000-${commit.slice(0, 7)}`;
+  const scopeDims = Object.fromEntries(Object.keys(dims).map((d) => [d, { mode: "full", ledger: false, hits: [], changed: [], dependents: [], sample: [], skipped: [], shards: null, sampleOldest: null }]));
+  const run = buildRun({
+    scope: { runId, commit, date: day, scopePath: ".", versions: {}, dims: scopeDims }, stats: {}, routed: [], findings: [],
+    grades: Object.fromEntries(Object.entries(dims).map(([d, score]) => [d, { score, grade: "B" }])),
+    census: {}, manifest: { repo: "/repos/demo", tier: "deep" }, extras: { skippedDims: skipped }, cost: null,
+  });
+  run.state = applyRun(null, regradeRun(run).run);
+  Object.assign(run, more);
+  fs.mkdirSync(auditsOf(fx), { recursive: true });
+  const file = path.join(auditsOf(fx), name ?? `${day}-audit.json`);
+  fs.writeFileSync(file, JSON.stringify(run));
+  return { runId, file, run };
+}
+
+test("state: the first run in an empty audits/ has basis [runId] and changedSince 0 on the dimensions it measured", () => {
+  const fx = docsRun();
+  assert.equal(runCli(fx).status, 0);
+  const run = readOut(fx);
+  assert.deepEqual(run.state.basis, [run.runId]);
+  assert.equal(run.state.dims.docs.status, "measured");
+  assert.equal(run.state.dims.docs.changedSince, 0);
+  assert.deepEqual(validateState(run), []);
+});
+
+test("state: changedSince counts each carried dimension's own scope files changed between its commit and this run's", () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "runjson-git-"));
+  git(repo, "init", "-q");
+  const put = (p, body) => { fs.mkdirSync(path.dirname(path.join(repo, p)), { recursive: true }); fs.writeFileSync(path.join(repo, p), body); };
+  for (const p of ["src/a.js", "src/b.js", "tests/t1.js", "tests/t2.js", "tésts/ünit.test.js", "other/x.js"]) put(p, "1");
+  git(repo, "add", "-A"); git(repo, "commit", "-qm", "a");
+  const A = git(repo, "rev-parse", "HEAD");
+  for (const p of ["src/a.js", "tests/t1.js", "tests/t2.js", "other/x.js", "tésts/ünit.test.js"]) put(p, "2");
+  git(repo, "add", "-A"); git(repo, "commit", "-qm", "b");
+  const B = git(repo, "rev-parse", "HEAD");
+
+  const fx = docsRun({ repo, commit: B, scopeFiles: { architecture: ["src/a.js", "src/b.js"], tests: ["tests/t1.js", "tests/t2.js", "tésts/ünit.test.js"] } });
+  sibling(fx, { dims: { architecture: 80, tests: 70 }, commit: A });
+  assert.equal(runCli(fx).status, 0);
+  const { state } = readOut(fx);
+  assert.equal(state.dims.architecture.changedSince, 1);
+  assert.equal(state.dims.tests.changedSince, 3, "two ASCII paths plus the non-ASCII one");
+  assert.equal(state.dims.docs.changedSince, 0);
+  assert.equal(state.basis.length, 2);
+});
+
+test("state: an audited sub-folder matches its census paths (--relative) and ignores changes outside it", () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "runjson-git-"));
+  git(repo, "init", "-q");
+  const put = (p, body) => { fs.mkdirSync(path.dirname(path.join(repo, p)), { recursive: true }); fs.writeFileSync(path.join(repo, p), body); };
+  put("apps/web/src/a.js", "1"); put("outside/o.js", "1");
+  git(repo, "add", "-A"); git(repo, "commit", "-qm", "a");
+  const A = git(repo, "rev-parse", "HEAD");
+  put("apps/web/src/a.js", "2"); put("outside/o.js", "2");
+  git(repo, "add", "-A"); git(repo, "commit", "-qm", "b");
+  const B = git(repo, "rev-parse", "HEAD");
+
+  const fx = docsRun({ repo: path.join(repo, "apps", "web"), commit: B, scopeFiles: { architecture: ["src/a.js"] } });
+  sibling(fx, { dims: { architecture: 80 }, commit: A });
+  assert.equal(runCli(fx).status, 0);
+  assert.equal(readOut(fx).state.dims.architecture.changedSince, 1);
+});
+
+test("state: changedSince is null when the entry commit is unknown to git, or the census has no scope for the dimension", () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "runjson-git-"));
+  git(repo, "init", "-q");
+  fs.writeFileSync(path.join(repo, "f.js"), "1");
+  git(repo, "add", "-A"); git(repo, "commit", "-qm", "a");
+  const B = git(repo, "rev-parse", "HEAD");
+
+  const unknown = docsRun({ repo, commit: B, scopeFiles: { architecture: ["f.js"] } });
+  sibling(unknown, { dims: { architecture: 80 }, commit: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeef" });
+  assert.equal(runCli(unknown).status, 0);
+  assert.equal(readOut(unknown).state.dims.architecture.changedSince, null);
+
+  const noScope = docsRun({ repo, commit: B, scopeFiles: { tests: ["f.js"] } });
+  sibling(noScope, { dims: { architecture: 80 }, commit: B });
+  assert.equal(runCli(noScope).status, 0);
+  assert.equal(readOut(noScope).state.dims.architecture.changedSince, null);
+});
+
+test("state: an imported sibling's skip reasons never change the state, so an earlier record's docs entry survives", () => {
+  const fx = docsRun();
+  patch(fx, "grades.json", () => ({ tests: { score: 60, grade: "C" }, overall: "C", overallScore: 60 }));
+  patch(fx, "scope.json", (s) => ({ ...s, dims: { tests: { ...s.dims.docs } } }));
+  sibling(fx, { day: "2026-11-20", dims: { docs: 85 }, commit: "1111111" });
+  sibling(fx, { day: "2026-11-25", dims: {}, commit: "2222222", skipped: { docs: "no docs folder" }, more: { imported: { from: "old.md", at: "2026-11-25" } } });
+  assert.equal(runCli(fx).status, 0);
+  const { state } = readOut(fx);
+  assert.equal(state.dims.docs.status, "measured");
+  assert.equal(state.dims.tests.status, "measured");
+  assert.equal(state.basis.length, 3);
+});
+
+test("state: notes.json, a symlinked record, a schema 2 record and a record with a broken state are ignored", () => {
+  const fx = docsRun();
+  const ok = sibling(fx, { day: "2026-11-20", dims: { tests: 70 }, commit: "1111111" });
+  fs.writeFileSync(path.join(auditsOf(fx), "notes.json"), JSON.stringify(ok.run));
+  fs.symlinkSync(ok.file, path.join(auditsOf(fx), "2026-11-21-audit.json"));
+  sibling(fx, { day: "2026-11-22", dims: { bugs: 70 }, commit: "3333333", more: { schema: 2 } });
+  sibling(fx, { day: "2026-11-23", dims: { bugs: 70 }, commit: "4444444", more: { state: { basis: ["nope"], overall: {}, dims: {} } } });
+  assert.equal(runCli(fx).status, 0);
+  const { state, runId } = readOut(fx);
+  assert.deepEqual(state.basis, [ok.runId, runId]);
+});
+
+test("state: skippedDims 'Not requested' is normalised, and every dimension in neither scope nor skippedDims is added as not requested", () => {
+  const fx = docsRun({ skippedDims: { db: "Not requested" } });
+  assert.equal(runCli(fx).status, 0);
+  const { dims } = readOut(fx);
+  assert.deepEqual(dims.run, ["docs"]);
+  assert.deepEqual(dims.skipped.map((s) => s.dim), ["architecture", "fe-be", "db", "runtime", "tests", "bugs", "security"]);
+  assert.ok(dims.skipped.every((s) => s.reason === "not requested"));
+});
+
+test("state: a recon skip reason keeps its wording and becomes a not-applicable entry", () => {
+  const fx = docsRun({ skippedDims: { db: "no datastore in scope" } });
+  assert.equal(runCli(fx).status, 0);
+  const run = readOut(fx);
+  assert.equal(run.dims.skipped.find((s) => s.dim === "db").reason, "no datastore in scope");
+  assert.equal(run.state.dims.db.status, "not-applicable");
+  assert.ok(!("security" in run.state.dims));
+});
+
+test("state: a ran dimension with C/I/M but no score is scored in the state exactly as regradeRun scores it", () => {
+  const fx = docsRun();
+  patch(fx, "grades.json", () => ({ docs: { grade: "B" }, overall: "B" }));
+  assert.equal(runCli(fx).status, 0);
+  const run = readOut(fx);
+  const expected = regradeRun(run).run.dimensions.docs.score;
+  assert.equal(typeof expected, "number");
+  assert.equal(run.state.dims.docs.score, expected);
+  assert.deepEqual(validateState(run), []);
+});
+
+test("state: a retry writing the same --out path leaves its earlier self out of the basis", () => {
+  const fx = docsRun();
+  sibling(fx, { day: "2026-11-20", dims: { tests: 70 }, commit: "1111111" });
+  assert.equal(runCli(fx).status, 0);
+  const first = readOut(fx);
+  assert.equal(first.state.basis.length, 2);
+  assert.equal(runCli(fx).status, 0);
+  assert.deepEqual(readOut(fx).state.basis, first.state.basis);
+});
+
+test("state: siblingRecords excludes the out path itself", () => {
+  const fx = docsRun();
+  const a = sibling(fx, { dims: { tests: 70 } });
+  assert.deepEqual(siblingRecords(path.join(auditsOf(fx), "2026-11-30-audit.json")).map((r) => r.file), ["2026-11-29-audit.json"]);
+  assert.deepEqual(siblingRecords(a.file), []);
+});
+
+test("state: a retry writing a new report path does not put its run id in the basis twice", () => {
+  const fx = docsRun();
+  assert.equal(runCli(fx).status, 0);
+  const first = readOut(fx);
+  const retry = { ...fx, out: path.join(path.dirname(fx.out), "2026-11-30-audit-2.json") };
+  assert.equal(runCli(retry).status, 0);
+  const second = JSON.parse(fs.readFileSync(retry.out, "utf8"));
+  assert.deepEqual(second.state.basis, [first.runId]);
+  assert.deepEqual(validateState(second), []);
+});
+
+test("state: an empty or missing skip reason is written as a placeholder and does not block the record", () => {
+  const fx = docsRun({ skippedDims: { db: "", runtime: "   " } });
+  assert.equal(runCli(fx).status, 0);
+  const run = readOut(fx);
+  assert.equal(run.dims.skipped.find((s) => s.dim === "db").reason, "skipped (no reason recorded)");
+  assert.equal(run.state.dims.db.status, "not-applicable");
+  assert.equal(run.state.dims.runtime.reason, "skipped (no reason recorded)");
+  assert.deepEqual(validateState(run), []);
 });

@@ -1,23 +1,25 @@
 import { sortRows, vsPrior } from '../../client/src/lib/rows';
 import type { RowSummary } from '../../shared/types';
 
-function ok(name: string, grade: string | null, c = 0, i = 0, runId = '20261101T000000Z', score: number | null = null): RowSummary {
+type Overall = { grade: string | null; score: number | null };
+
+/** A row whose state overall is `{ grade, score }`, with `prior` as the overall of the state after the record before the newest. */
+function ok(name: string, grade: string | null, c = 0, i = 0, runId = '20261101T000000Z', score: number | null = null, prior: Overall | null = null): RowSummary {
   return {
     id: name,
     name,
     path: `/p/${name}`,
     scope: '',
     state: 'ok',
-    latest: { runId, runDay: '2026-11-01', mode: { tier: 'deep', label: 'full', fullDims: [] }, overall: { grade, score, heldBy: null, regraded: null }, grades: {}, open: { C: c, I: i, M: 0 } },
-    hasPrior: false,
-    priorGrade: null, priorScore: null,
+    latest: { runId, open: { C: c, I: i, M: 0 } },
+        repoState: { overall: { grade, score, heldBy: null }, dims: {}, lastMeasured: { runDay: '2026-11-01', modeLabel: 'deep · full', dims: null }, prior, delta: prior && prior.score !== null && score !== null ? score - prior.score : null },
     runCount: 1,
     mdOnly: 0,
     unreadable: []
   } as RowSummary;
 }
 function other(name: string, state: 'no-run-record' | 'folder-not-found'): RowSummary {
-  return { id: name, name, path: `/p/${name}`, scope: '', state, latest: null, hasPrior: false, priorGrade: null, priorScore: null, runCount: 0, mdOnly: 0, unreadable: [] };
+  return { id: name, name, path: `/p/${name}`, scope: '', state, latest: null, repoState: null, runCount: 0, mdOnly: 0, unreadable: [] };
 }
 
 const names = (rows: RowSummary[]) => rows.map((r) => r.name);
@@ -60,19 +62,25 @@ describe('worst-first by score', () => {
   });
 });
 
-describe('vsPrior', () => {
-  const withPrior = (grade: string | null, score: number | null, priorGrade: string | null, priorScore: number | null): RowSummary => ({
-    ...ok('x', grade, 0, 0, 'r', score),
-    hasPrior: true,
-    priorGrade,
-    priorScore
+describe("worst-first reads the state's overall", () => {
+  it("puts state overall 60 above 86 whatever else the row carries", () => {
+    const sixty = ok('sixty', 'C', 0, 0, 'r', 60);
+    const eightySix = ok('eighty-six', 'B', 0, 0, 'r', 86);
+    expect(names(sortRows([eightySix, sixty], 'worst'))).toEqual(['sixty', 'eighty-six']);
   });
+});
+
+describe('vsPrior', () => {
+  const withPrior = (grade: string | null, score: number | null, priorGrade: string | null, priorScore: number | null): RowSummary =>
+    ok('x', grade, 0, 0, 'r', score, { grade: priorGrade, score: priorScore });
   it('better score is up', () => expect(vsPrior(withPrior('C', 65, 'D', 52))).toEqual({ text: '↑ D 52 → C 65', dir: 'up' }));
   it('worse score is down', () => expect(vsPrior(withPrior('C', 65, 'B', 76))).toEqual({ text: '↓ B 76 → C 65', dir: 'down' }));
   it('same score is eq', () => expect(vsPrior(withPrior('B', 82, 'B', 82))).toEqual({ text: '= B 82', dir: 'eq' }));
   it('a move inside one letter is up', () => expect(vsPrior(withPrior('D', 52, 'D', 46))).toEqual({ text: '↑ D 46 → D 52', dir: 'up' }));
-  it('no prior score shows a dash', () => expect(vsPrior(withPrior('D', 52, null, null))).toEqual({ text: '↑ – → D 52', dir: 'up' }));
-  it('no score now shows a dash', () => expect(vsPrior(withPrior(null, null, 'D', 52))).toEqual({ text: '↓ D 52 → –', dir: 'down' }));
-  it('neither side scored is eq', () => expect(vsPrior(withPrior(null, null, null, null))).toEqual({ text: '= –', dir: 'eq' }));
-  it('no prior is first record', () => expect(vsPrior(ok('x', 'B'))).toEqual({ text: 'first record', dir: 'first' }));
+  // `delta` is null when either side has no score or the repo has one record: the column then shows nothing.
+  it('no prior score shows nothing', () => expect(vsPrior(withPrior('D', 52, null, null))).toBeNull());
+  it('no score now shows nothing', () => expect(vsPrior(withPrior(null, null, 'D', 52))).toBeNull());
+  it('neither side scored shows nothing', () => expect(vsPrior(withPrior(null, null, null, null))).toBeNull());
+  it('a repo with one record shows nothing', () => expect(vsPrior(ok('x', 'B', 0, 0, 'r', 80))).toBeNull());
+  it('a row without a state shows nothing', () => expect(vsPrior(other('x', 'no-run-record'))).toBeNull());
 });

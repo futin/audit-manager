@@ -27,6 +27,11 @@ export function openCounts(findings: readonly Finding[]): Counts {
   return counts;
 }
 
+/** Open findings that name `dim`, by severity: a finding naming several dimensions counts for each of them, as `grade.mjs` counts it. */
+export function openCountsFor(findings: readonly Finding[], dim: string): Counts {
+  return openCounts(findings.filter((f) => f.dimensions.includes(dim)));
+}
+
 /** `order` is the skill's `DIMENSIONS`; `fullDims` follow it, not the record's key order. */
 export function modeOf(run: Run, order: readonly string[]): Mode {
   const tier = run.tier ?? null;

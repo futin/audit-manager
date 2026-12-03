@@ -4,15 +4,34 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { App } from '../../client/src/App';
 import { OverviewView } from '../../client/src/views/Overview/OverviewView';
 import { BANDS } from '../bands';
-import type { BoardSettings, Meta, RowSummary, RowsResponse } from '../../shared/types';
+import type { BoardSettings, DimCell, Meta, RowSummary, RowsResponse } from '../../shared/types';
 
 const DIMS = ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security'];
 const meta: Meta = { projectsRoot: '/p', registryCount: 4, dimensions: DIMS, bands: BANDS };
 const settings: BoardSettings = { staleDays: 14, overviewSort: 'worst', trendsRange: 'last5' };
 const TODAY = '2026-11-30';
 
-function ok(id: string, name: string, o: { grade?: string; open?: [number, number, number]; runDay?: string; runId?: string; tier?: string; label?: 'incremental' | 'full' | null; grades?: Record<string, string | null>; scope?: string; unreadable?: RowSummary['unreadable']; hasPrior?: boolean; priorGrade?: string | null; score?: number | null; priorScore?: number | null } = {}): RowSummary {
+const SCORE: Record<string, number> = { A: 95, B: 80, C: 66, D: 50, E: 35, F: 20 };
+/** A measured cell: `grade` with its sample score, measured on `runDay` (default the row's newest day), 0 files changed since. */
+const cell = (grade: string, runDay: string, over: Partial<{ score: number; changedSince: number | null }> = {}): DimCell => ({
+  status: 'measured', grade, score: over.score ?? SCORE[grade], runDay, depth: 'audit', changedSince: over.changedSince === undefined ? 0 : over.changedSince
+});
+
+type OkOpts = {
+  grade?: string; open?: [number, number, number]; runDay?: string; runId?: string; tier?: string; label?: 'incremental' | 'full' | null;
+  grades?: Record<string, string | null>; cells?: Record<string, DimCell | null>; lastDims?: string[] | null; modeLabel?: string; scope?: string;
+  unreadable?: RowSummary['unreadable']; prior?: { grade: string | null; score: number | null } | null; score?: number | null;
+  /** The newest run's own overall, when it should differ from the state's. */
+};
+function ok(id: string, name: string, o: OkOpts = {}): RowSummary {
   const [C, I, M] = o.open ?? [0, 0, 0];
+  const runDay = o.runDay ?? '2026-11-29';
+  const tier = o.tier ?? 'deep';
+  const label = o.label === undefined ? 'incremental' : o.label;
+  const grades = o.grades ?? Object.fromEntries(DIMS.map((d) => [d, 'B']));
+  const cells = o.cells ?? Object.fromEntries(DIMS.map((d) => [d, grades[d] ? cell(grades[d]!, runDay) : null]));
+  const score = o.score ?? null;
+  const prior = o.prior === undefined ? { grade: 'C', score: null } : o.prior;
   return {
     id,
     name,
@@ -21,28 +40,28 @@ function ok(id: string, name: string, o: { grade?: string; open?: [number, numbe
     state: 'ok',
     latest: {
       runId: o.runId ?? '20261129T100000Z',
-      runDay: o.runDay ?? '2026-11-29',
-      mode: { tier: o.tier ?? 'deep', label: o.label === undefined ? 'incremental' : o.label, fullDims: [] },
-      overall: { grade: o.grade ?? 'B', score: o.score ?? null, heldBy: null, regraded: null },
-      grades: o.grades ?? Object.fromEntries(DIMS.map((d) => [d, 'B'])),
       open: { C, I, M }
     },
-    hasPrior: o.hasPrior ?? true,
-    priorGrade: o.priorGrade === undefined ? 'C' : o.priorGrade,
-    priorScore: o.priorScore ?? null,
+    repoState: {
+      overall: { grade: o.grade ?? 'B', score, heldBy: null },
+      dims: cells,
+      lastMeasured: { runDay, modeLabel: o.modeLabel ?? (tier === 'quick' ? 'quick' : `${tier} · ${label}`), dims: o.lastDims ?? null },
+      prior,
+      delta: prior && prior.score !== null && score !== null ? score - prior.score : null
+    },
     runCount: 2,
     mdOnly: 0,
     unreadable: o.unreadable ?? []
   };
 }
 function bare(id: string, name: string, state: 'no-run-record' | 'folder-not-found', extra: Partial<RowSummary> = {}): RowSummary {
-  return { id, name, path: `/x/${name === 'gone' ? 'gone' : name}`, scope: '', state, latest: null, hasPrior: false, priorGrade: null, priorScore: null, runCount: 0, mdOnly: 0, unreadable: [], ...extra };
+  return { id, name, path: `/x/${name === 'gone' ? 'gone' : name}`, scope: '', state, latest: null, repoState: null, runCount: 0, mdOnly: 0, unreadable: [], ...extra };
 }
 
 const fixture: RowSummary[] = [
-  ok('a', 'alpha', { grade: 'C', score: 62, priorScore: 62, open: [1, 2, 3], tier: 'deep', label: 'incremental', grades: { ...Object.fromEntries(DIMS.map((d) => [d, 'C'])), docs: null } }),
-  ok('b', 'beta', { grade: 'A', open: [0, 0, 1], priorGrade: 'A' }),
-  ok('c', 'brick › apps/web', { grade: 'D', open: [1, 1, 0], runDay: '2026-11-10', tier: 'quick', label: null, scope: 'apps/web', hasPrior: false, priorGrade: null }),
+  ok('a', 'alpha', { grade: 'C', score: 62, prior: { grade: 'C', score: 62 }, open: [1, 2, 3], tier: 'deep', label: 'incremental', grades: { ...Object.fromEntries(DIMS.map((d) => [d, 'C'])), docs: null } }),
+  ok('b', 'beta', { grade: 'A', open: [0, 0, 1], prior: { grade: 'A', score: null } }),
+  ok('c', 'brick › apps/web', { grade: 'D', open: [1, 1, 0], runDay: '2026-11-10', tier: 'quick', label: null, scope: 'apps/web', prior: null }),
   bare('d', 'noted', 'no-run-record', { mdOnly: 2 })
 ];
 
@@ -56,7 +75,7 @@ afterEach(() => cleanup());
 describe('OverviewView', () => {
   it('writes the subtitle', () => {
     renderView(fixture);
-    expect(screen.getByText('4 repos registered · 3 with a run record · newest audit 29 Nov')).toBeInTheDocument();
+    expect(screen.getByText('4 repos registered · 3 with a state · newest measurement 29 Nov')).toBeInTheDocument();
   });
 
   it('shows the four KPIs', () => {
@@ -67,8 +86,24 @@ describe('OverviewView', () => {
     expect(kpi('Open Critical')).toHaveTextContent('alpha · brick');
     expect(kpi('Open Important')).toHaveTextContent('3');
     expect(kpi('Open Important')).toHaveTextContent('across 2 repos');
-    expect(kpi('Stale audits')).toHaveTextContent('1');
-    expect(kpi('Stale audits')).toHaveTextContent('last run over 14 days ago');
+    // brick's eight dimensions were measured 20 days ago; alpha's and beta's yesterday.
+    expect(kpi('Stale dimensions').querySelector('.kpi-v')).toHaveTextContent(/^8$/);
+    expect(kpi('Stale dimensions')).toHaveTextContent('measured over 14 days ago · 1 repo');
+  });
+
+  it('counts stale dimensions across every repo, against the Stale after setting', () => {
+    const rows = [
+      ok('x', 'xray', { cells: { ...Object.fromEntries(DIMS.map((d) => [d, cell('B', '2026-11-28')])), architecture: cell('C', '2026-11-09') } }),
+      ok('y', 'yak', { runDay: '2026-10-28' }),
+      ok('z', 'zed')
+    ];
+    renderView(rows);
+    expect(kpi('Stale dimensions').querySelector('.kpi-v')).toHaveTextContent(/^9$/);
+    expect(kpi('Stale dimensions')).toHaveTextContent('measured over 14 days ago · 2 repos');
+    cleanup();
+    renderView(rows, { staleDays: 30 });
+    expect(kpi('Stale dimensions').querySelector('.kpi-v')).toHaveTextContent(/^8$/);
+    expect(kpi('Stale dimensions')).toHaveTextContent('measured over 30 days ago · 1 repo');
   });
 
   it('says all audited when every row has a run record', () => {
@@ -77,64 +112,143 @@ describe('OverviewView', () => {
     expect(kpi('Repos audited')).toHaveTextContent('all audited');
   });
 
-  it('draws one column per dimension in meta order, with a dash for a dimension not run', () => {
+  it('draws one column per dimension in meta order, with a dash for a dimension never measured', () => {
     renderView(fixture);
     const headers = screen.getAllByRole('columnheader').map((h) => h.textContent);
     expect(headers.slice(2, 10)).toEqual(['arch', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security']);
+    expect(headers.slice(10)).toEqual(['Open C · I · M', 'Last measured', 'vs prior state']);
     const alpha = screen.getByRole('row', { name: /alpha/ });
     const cells = within(alpha).getAllByRole('cell');
     expect(cells[2 + 5].textContent).toBe('–'); // docs
+    expect(cells[2 + 5].querySelector('.gr')).toHaveAttribute('title', 'docs · never measured');
     expect(cells[2 + 4].textContent).toBe('C'); // tests
   });
 
-  it('names a scoped row, tags stale runs, and shows tier · mode', () => {
+  it("draws the state's overall and cells, not the newest run's", () => {
+    renderView([ok('s', 'stated', { grade: 'C', score: 64, prior: null, grades: Object.fromEntries(DIMS.map((d) => [d, 'C'])) })]);
+    const cells = within(screen.getByRole('row', { name: 'stated' })).getAllByRole('cell');
+    expect(cells[1]).toHaveTextContent(/^C64$/);
+    expect(cells.slice(2, 10).map((c) => c.textContent)).toEqual(Array(8).fill('C'));
+  });
+
+  it('a not-applicable dimension is a dash naming the reason', () => {
+    const cells = { ...Object.fromEntries(DIMS.map((d) => [d, cell('B', '2026-11-29')])), db: { status: 'not-applicable', reason: 'no database' } as DimCell };
+    renderView([ok('n', 'nodb', { cells })]);
+    const db = within(screen.getByRole('row', { name: 'nodb' })).getAllByRole('cell')[2 + 2];
+    expect(db).toHaveTextContent(/^–$/);
+    expect(db.querySelector('.gr')).toHaveAttribute('title', 'db · not measured — no database');
+  });
+
+  it('rings a dimension older than Stale after and names its date, depth and files changed since', () => {
+    const cells = {
+      ...Object.fromEntries(DIMS.map((d) => [d, cell('B', '2026-11-26')])),
+      architecture: cell('C', '2026-11-09', { changedSince: 34 }),
+      tests: cell('B', '2026-11-29', { changedSince: 1 }),
+      docs: cell('A', '2026-11-30', { changedSince: null })
+    };
+    renderView([ok('r', 'ringed', { cells })]);
+    const row = within(screen.getByRole('row', { name: /ringed/ })).getAllByRole('cell');
+    const chip = (i: number) => row[2 + i].querySelector('.gr') as HTMLElement;
+    expect(chip(0)).toHaveClass('g-stale');
+    expect(chip(0)).toHaveAttribute('title', 'architecture · C 66 · audit · measured 9 Nov, 21 days ago · 34 files changed since · stale');
+    expect(chip(1)).not.toHaveClass('g-stale');
+    expect(chip(1)).toHaveAttribute('title', 'fe-be · B 80 · audit · measured 26 Nov, 4 days ago · 0 files changed since');
+    expect(chip(4)).toHaveAttribute('title', 'tests · B 80 · audit · measured 29 Nov, 1 day ago · 1 file changed since');
+    expect(chip(5)).toHaveAttribute('title', 'docs · A 95 · audit · measured 30 Nov, today · – files changed since');
+  });
+
+  it('is not stale at the threshold', () => {
+    renderView([ok('t', 'edge', { runDay: '2026-11-16' })]);
+    const row = screen.getByRole('row', { name: /edge/ });
+    expect(row.querySelector('.g-stale')).toBeNull();
+    expect(within(row).queryByText(/stale/)).not.toBeInTheDocument();
+  });
+
+  it('tags a row with how many measured dimensions are stale', () => {
+    const one = { ...Object.fromEntries(DIMS.map((d) => [d, cell('B', '2026-11-29')])), architecture: cell('C', '2026-11-09') };
+    const sevenOld = { ...Object.fromEntries(DIMS.map((d) => [d, cell('B', '2026-11-01')])), runtime: null };
+    renderView([ok('1', 'one', { cells: one }), ok('8', 'eight', { runDay: '2026-11-01' }), ok('7', 'seven', { cells: sevenOld }), ok('0', 'fresh')]);
+    expect(within(screen.getByRole('row', { name: /^one/ })).getByText('1 stale')).toHaveClass('pill', 'a');
+    expect(within(screen.getByRole('row', { name: /^eight/ })).getByText('all stale')).toHaveClass('pill', 'a');
+    // Every measured dimension is stale; the never-requested one does not count.
+    expect(within(screen.getByRole('row', { name: /^seven/ })).getByText('all stale')).toBeInTheDocument();
+    expect(within(screen.getByRole('row', { name: /^fresh/ })).queryByText(/stale/)).not.toBeInTheDocument();
+  });
+
+  it('names a scoped row as the registry gives it', () => {
     renderView(fixture);
     // The registry already names a scoped entry `brick › apps/web`; the row shows that name once, never `… › apps/web › apps/web`.
     const scoped = screen.getByRole('row', { name: /^brick › apps\/web$/ });
-    expect(within(scoped).getByText('stale')).toBeInTheDocument();
-    expect(within(scoped).getByText('quick')).toBeInTheDocument();
-    expect(within(screen.getByRole('row', { name: /alpha/ })).queryByText('stale')).not.toBeInTheDocument();
-    expect(within(screen.getByRole('row', { name: /alpha/ })).getByText('deep · incremental')).toBeInTheDocument();
+    expect(within(scoped).getByText('brick › apps/web')).toBeInTheDocument();
+    expect(within(scoped).getByText('all stale')).toBeInTheDocument();
   });
 
-  it('shows open counts, last run and vs prior', () => {
+  it("shows Last measured as the newest record's day and mode label, with its dimensions only when it did not measure them all", () => {
+    renderView([...fixture, ok('p', 'partial', { lastDims: ['docs'] }), ok('q', 'pair', { lastDims: ['tests', 'docs'] })]);
+    const last = (name: RegExp) => within(screen.getByRole('row', { name })).getAllByRole('cell')[11];
+    expect(last(/alpha/)).toHaveTextContent(/^29 Novdeep · incremental$/);
+    expect(last(/brick/)).toHaveTextContent(/^10 Novquick$/);
+    expect(last(/partial/)).toHaveTextContent(/^29 Novdeep · incremental · docs$/);
+    expect(last(/pair/)).toHaveTextContent(/^29 Novdeep · incremental · tests, docs$/);
+  });
+
+  it('drops the dash mode label of an imported newest record, leaving only what it measured', () => {
+    renderView([ok('i', 'imported', { modeLabel: '–', lastDims: ['architecture'] })]);
+    expect(within(screen.getByRole('row', { name: /imported/ })).getAllByRole('cell')[11]).toHaveTextContent(/^29 Novarchitecture$/);
+  });
+
+  it('shows open counts and vs prior state, and nothing on a repo with one record', () => {
     renderView(fixture);
     const alpha = screen.getByRole('row', { name: /alpha/ });
     expect(alpha).toHaveTextContent('1 · 2 · 3');
-    expect(alpha).toHaveTextContent('29 Nov');
     expect(alpha).toHaveTextContent('= C 62');
-    expect(screen.getByRole('row', { name: /brick/ })).toHaveTextContent('first record');
+    const brick = within(screen.getByRole('row', { name: /brick/ })).getAllByRole('cell');
+    expect(brick[12].textContent).toBe('');
+    expect(screen.queryByText('first record')).not.toBeInTheDocument();
   });
 
-  it('draws the score beside the big chip, dimension chips letter only, and names the score in the pane subtitle', () => {
-    renderView([ok('s', 'scored', { grade: 'C', score: 65, priorGrade: 'D', priorScore: 52 })]);
+  it('draws the score beside the big chip, dimension chips letter only, and the change from the prior state', () => {
+    renderView([ok('s', 'scored', { grade: 'C', score: 65, prior: { grade: 'D', score: 52 } })]);
     const row = screen.getByRole('row', { name: /scored/ });
     const cells = within(row).getAllByRole('cell');
     expect(cells[1]).toHaveTextContent('C65');
     expect(cells[2]).toHaveTextContent(/^B$/);
-    expect(row).toHaveTextContent('↑ D 52 → C 65');
     expect(within(row).getByText('↑ D 52 → C 65')).toHaveClass('up');
-    expect(screen.getByText(/overall health score 0–100/)).toBeInTheDocument();
   });
 
-  it('mixes scored and unscored rows: worst first puts the unscored last and shows a dash for the change', () => {
+  it('names the pane and its subtitle from the state', () => {
+    renderView(fixture);
+    expect(screen.getByRole('heading', { name: 'Current state by repo' })).toBeInTheDocument();
+    expect(screen.getByText("each dimension's latest measurement, whichever run made it · overall over every measured dimension · open C · I · M")).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Current grade per dimension' })).toBeInTheDocument();
+  });
+
+  it('mixes scored and unscored rows: worst first puts the unscored last and shows no change for it', () => {
     renderView([
-      ok('1', 'unscored', { grade: 'B', score: null, hasPrior: true, priorGrade: null, priorScore: null }),
-      ok('2', 'high', { grade: 'A', score: 93, priorGrade: 'A', priorScore: 93 }),
-      ok('3', 'low', { grade: 'E', score: 44, priorGrade: 'D', priorScore: 52 })
+      ok('1', 'unscored', { grade: 'B', score: null, prior: { grade: null, score: null } }),
+      ok('2', 'high', { grade: 'A', score: 93, prior: { grade: 'A', score: 93 } }),
+      ok('3', 'low', { grade: 'E', score: 44, prior: { grade: 'D', score: 52 } })
     ]);
     const order = screen.getAllByRole('row').map((r) => r.getAttribute('aria-label')).filter((n) => ['unscored', 'high', 'low'].includes(n ?? ''));
     expect(order).toEqual(['low', 'high', 'unscored']);
-    expect(screen.getByRole('row', { name: 'unscored' })).toHaveTextContent('= –');
+    expect(within(screen.getByRole('row', { name: 'unscored' })).getAllByRole('cell')[12].textContent).toBe('');
     expect(screen.getByRole('row', { name: 'low' })).toHaveTextContent('↓ D 52 → E 44');
   });
 
-  it('draws the legend with five band chips from the shared class map', () => {
+  it('draws the legend with five band chips from the shared class map, the stale ring and never measured', () => {
     const { container } = renderView(fixture);
     const legend = container.querySelector('.legend') as HTMLElement;
     const chips = Array.from(legend.querySelectorAll('.gr')).map((c) => [c.textContent, c.className.replace('gr sm ', '')]);
-    expect(chips).toEqual([['B', 'gG'], ['C', 'gC'], ['D', 'gD'], ['E', 'gE'], ['F', 'gF'], ['–', 'gN']]);
+    expect(chips).toEqual([['B', 'gG'], ['C', 'gC'], ['D', 'gD'], ['E', 'gE'], ['F', 'gF'], ['B', 'gG g-stale'], ['–', 'gN']]);
     for (const t of ['A 90+ · B 75+', '60+', '45+', '30+', 'below 30']) expect(within(legend).getByText(t)).toBeInTheDocument();
+    expect(within(legend).getByText('measured over 14 days ago (hover: date, depth, files changed since)')).toBeInTheDocument();
+    expect(within(legend).getByText('never measured')).toBeInTheDocument();
+    expect(within(legend).getByText("Row opens the repo's state")).toBeInTheDocument();
+  });
+
+  it('the legend follows the Stale after setting', () => {
+    const { container } = renderView(fixture, { staleDays: 30 });
+    expect(within(container.querySelector('.legend') as HTMLElement).getByText('measured over 30 days ago (hover: date, depth, files changed since)')).toBeInTheDocument();
   });
 
   it.each([
@@ -149,7 +263,7 @@ describe('OverviewView', () => {
   it('offers the sorts in order', () => {
     renderView(fixture);
     const seg = screen.getByRole('group', { name: 'Sort' });
-    expect(within(seg).getAllByRole('button').map((b) => b.textContent)).toEqual(['Worst first', 'Newest run', 'Name']);
+    expect(within(seg).getAllByRole('button').map((b) => b.textContent)).toEqual(['Worst first', 'Newest measurement', 'Name']);
   });
 
   it('reads the no-run-record and folder-not-found rows', () => {

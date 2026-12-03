@@ -3,9 +3,9 @@ import { join } from 'node:path';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 
-import type { Grade, Run } from '../../shared/types';
+import type { Finding, Grade, RepoState, Run } from '../../shared/types';
 import { rowId } from '../../server/src/registry/row-id';
-import { baseRun, bootApp, makeHome, makeRepo, runAt, strippedRun, writeRegistry } from '../fixtures';
+import { baseRun, bootApp, makeHome, makeRepo, measuredRun, runAt, strippedRun, writeRegistry } from '../fixtures';
 
 const entry = (path: string, extra: object = {}) => ({
   path,
@@ -49,10 +49,7 @@ describe('rows API', () => {
     writeRegistry(home, [entry(brick, { name: 'brick' }), entry(web, { scope: 'apps/web', name: 'brick › apps/web' })]);
     const res = await get('/api/rows').expect(200);
     expect(res.body.registry).toEqual({ readable: true });
-    expect(res.body.rows.map((r: { name: string; latest: { overall: { grade: string } } }) => [r.name, r.latest.overall.grade])).toEqual([
-      ['brick', 'B'],
-      ['brick › apps/web', 'D']
-    ]);
+    expect(res.body.rows.map((r: { name: string }) => r.name)).toEqual(['brick', 'brick › apps/web']);
     expect(res.body.rows[0].id).not.toBe(res.body.rows[1].id);
   });
 
@@ -60,18 +57,16 @@ describe('rows API', () => {
     const p = makeRepo(root, 'a', [{ file: '2026-11-29-audit.json', run: baseRun() }]);
     writeRegistry(home, [entry(p)]);
     const [row] = (await get('/api/rows').expect(200)).body.rows;
-    expect(row.latest.grades).toEqual({ architecture: null, 'fe-be': 'B', db: null, runtime: 'A', tests: null, docs: 'A', bugs: null, security: 'A' });
     expect(row.latest.open).toEqual({ C: 0, I: 1, M: 5 });
-    expect(row.latest.overall).toEqual({ grade: 'A', score: 92, heldBy: null, regraded: { printed: 'B' } });
-    expect(row).toMatchObject({ id: rowId(p), state: 'ok', hasPrior: false, priorGrade: null, priorScore: null, runCount: 1, mdOnly: 0, unreadable: [], scope: '.', path: p });
-    expect(row.latest).toMatchObject({ runId: baseRun().runId, runDay: '2026-11-29' });
+    expect(row).toMatchObject({ id: rowId(p), state: 'ok', runCount: 1, mdOnly: 0, unreadable: [], scope: '.', path: p });
+    expect(row.repoState).toMatchObject({ overall: { grade: 'A', score: 92, heldBy: null }, prior: null, delta: null });
+    expect(row.latest).toEqual({ runId: baseRun().runId, open: { C: 0, I: 1, M: 5 } });
   });
 
   it('a stored, capped record is served as written', async () => {
     const p = makeRepo(root, 'a', [{ file: '2026-11-29-audit.json', run: capped('20261129T090000-aaaaaaa') }]);
     writeRegistry(home, [entry(p)]);
     const [row] = (await get('/api/rows').expect(200)).body.rows;
-    expect(row.latest.overall).toEqual({ grade: 'D', score: 52, heldBy: 'bugs', regraded: null });
     const id = rowId(p);
     expect((await get(`/api/rows/${id}/runs`).expect(200)).body[0].overall).toEqual({ grade: 'D', score: 52, heldBy: 'bugs', regraded: null });
     expect((await get(`/api/rows/${id}/runs/20261129T090000-aaaaaaa`).expect(200)).body.regraded).toBeNull();
@@ -86,17 +81,9 @@ describe('rows API', () => {
     ]);
     writeRegistry(home, [entry(p)]);
     const [row] = (await get('/api/rows').expect(200)).body.rows;
-    expect(row).toMatchObject({ hasPrior: true, priorGrade: 'C', priorScore: 65 });
-  });
-
-  it('prior grade', async () => {
-    const p = makeRepo(root, 'a', [
-      { file: '2026-11-20-audit.json', run: stored(runAt('20261120T090000-aaaaaaa'), 'D') },
-      { file: '2026-11-29-audit.json', run: baseRun() }
-    ]);
-    writeRegistry(home, [entry(p)]);
-    const [row] = (await get('/api/rows').expect(200)).body.rows;
-    expect(row).toMatchObject({ hasPrior: true, priorGrade: 'D', runCount: 2 });
+    // The prior is the state after the older record, not that record's own printed overall (C 65): its four dimensions at 70 give C 70.
+    expect(row).toMatchObject({ runCount: 2 });
+    expect(row.repoState.prior).toEqual({ grade: 'C', score: 70 });
   });
 
   it('states: missing folder, md-only, unreadable', async () => {
@@ -219,15 +206,199 @@ describe('rows API', () => {
     const p = makeRepo(root, 's', [{ file: '2026-11-30-audit.json', run }]);
     writeRegistry(home, [entry(p)]);
     const rows = (await get('/api/rows').expect(200)).body.rows;
-    expect(rows[0].latest.overall).toEqual({ grade: null, score: null, heldBy: null, regraded: { printed: null } });
-    expect(Object.values(rows[0].latest.grades).every((g) => g === null)).toBe(true);
-    expect(rows[0].latest.mode.label).toBeNull();
     const d = (await get(`/api/rows/${rowId(p)}/runs/${run.runId}`).expect(200)).body;
     expect(d.mode.label).toBeNull();
     const t = (await get(`/api/rows/${rowId(p)}/trends?last=all`).expect(200)).body;
     expect(t.aging).toHaveLength(1);
     expect(t.aging[0].firstSeen).toBe('2026-11-30');
     expect((await get(`/api/rows/${rowId(p)}/runs`).expect(200)).body[0].overall).toEqual({ grade: null, score: null, heldBy: null, regraded: { printed: null } });
+  });
+
+  describe('repo state', () => {
+    const SEVEN = { architecture: 80, 'fe-be': 71, runtime: 97, tests: 84, docs: 92, bugs: 83, security: 100 };
+    const NO_DB = [{ dim: 'db', reason: 'no datastore in scope' }];
+    const finding = (id: string, severity: Finding['severity'], dimensions: string[], status: Finding['status'] = 'new'): Finding => ({ id, severity, dimensions, status });
+    const r1 = '20261120T090000-aaaaaaa';
+    const r2 = '20261201T090000-bbbbbbb';
+    /** State overall 82 after r1 (six at 84, docs 70, db not applicable), 86 after r2 (docs only, 98). r2's file day differs from its runId's. */
+    const deltaRepo = () =>
+      makeRepo(root, 'delta', [
+        { file: '2026-11-20-audit.json', run: measuredRun(r1, { architecture: 84, 'fe-be': 84, runtime: 84, tests: 84, docs: 70, bugs: 84, security: 84 }, NO_DB) },
+        { file: '2026-12-02-audit.json', run: measuredRun(r2, { docs: 98 }) }
+      ]);
+    const rowOf = async (p: string) => {
+      writeRegistry(home, [entry(p)]);
+      return (await get('/api/rows').expect(200)).body.rows[0];
+    };
+    const stateOf = async (p: string) => {
+      writeRegistry(home, [entry(p)]);
+      return (await get(`/api/rows/${rowId(p)}/state`).expect(200)).body;
+    };
+
+    it('the worked example: overall B 86 capped by fe-be, mean 87', async () => {
+      const p = makeRepo(root, 'w', [{ file: '2026-12-03-audit.json', run: measuredRun('20261203T090000-aaaaaaa', SEVEN, NO_DB) }]);
+      const row = await rowOf(p);
+      expect(row.repoState.overall).toEqual({ grade: 'B', score: 86, heldBy: 'fe-be' });
+      expect(row.repoState.dims.db).toEqual({ status: 'not-applicable', reason: 'no datastore in scope' });
+      expect(row.repoState.dims['fe-be']).toEqual({ status: 'measured', grade: 'C', score: 71, runDay: '2026-12-03', depth: 'audit', changedSince: 0 });
+      expect(row.repoState.lastMeasured).toEqual({ runDay: '2026-12-03', modeLabel: 'deep · incremental', dims: null });
+      const { rowState, state } = await stateOf(p);
+      expect(rowState).toBe('ok');
+      expect(state.overall).toEqual({ grade: 'B', score: 86, heldBy: 'fe-be', mean: 87 });
+      expect(state.basis).toEqual({ size: 1, first: '2026-12-03', last: '2026-12-03' });
+      expect(state.dims.architecture).toMatchObject({ status: 'measured', score: 80, runId: '20261203T090000-aaaaaaa', tier: 'deep', inScope: null, readShare: null });
+      expect(state.dims.db).toEqual({ status: 'not-applicable', reason: 'no datastore in scope' });
+    });
+
+    it('a newest docs-only record: lastMeasured names docs, delta is the state change, the file day wins over the runId digits', async () => {
+      const p = deltaRepo();
+      const row = await rowOf(p);
+      expect(row.repoState.overall).toEqual({ grade: 'B', score: 86, heldBy: null });
+      expect(row.repoState.prior).toEqual({ grade: 'B', score: 82 });
+      expect(row.repoState.delta).toBe(4);
+      expect(row.repoState.lastMeasured).toEqual({ runDay: '2026-12-02', modeLabel: 'deep · incremental', dims: ['docs'] });
+      expect(row.repoState.dims.docs).toMatchObject({ score: 98, runDay: '2026-12-02', changedSince: 0 });
+      expect(row.repoState.dims.architecture).toMatchObject({ score: 84, runDay: '2026-11-20', changedSince: null });
+      const { state } = await stateOf(p);
+      expect(state.basis).toEqual({ size: 2, first: '2026-11-20', last: '2026-12-02' });
+      expect(state.newest).toEqual(row.repoState.lastMeasured);
+      expect(state.measurements.map((m: { runId: string; delta: number | null }) => [m.runId, m.delta])).toEqual([[r2, 4], [r1, null]]);
+      expect(state.measurements[0]).toEqual({ runDay: '2026-12-02', runId: r2, modeLabel: 'deep · incremental', dims: ['docs'], dimCount: 1, inputTokens: 1200, overall: { grade: 'B', score: 86 }, delta: 4 });
+      // r1 measured every dimension applicable in the state after it (db is not applicable); r2 only docs
+      expect(state.measurements[1]).toMatchObject({ runId: r1, dims: null, dimCount: 7 });
+    });
+
+    it('run detail: a partial run has stateAfter, a run measuring every applicable dimension has none', async () => {
+      const p = deltaRepo();
+      writeRegistry(home, [entry(p)]);
+      expect((await get(`/api/rows/${rowId(p)}/runs/${r2}`).expect(200)).body.stateAfter).toEqual({ grade: 'B', score: 86 });
+      expect((await get(`/api/rows/${rowId(p)}/runs/${r1}`).expect(200)).body.stateAfter).toBeNull();
+    });
+
+    it('one imported record: delta null, inputTokens null', async () => {
+      const run = measuredRun('20261110T090000-aaaaaaa', { docs: 80 }, [], { imported: { from: 'x.md', at: '2026-12-01' }, cost: null });
+      const p = makeRepo(root, 'imp', [{ file: '2026-11-10-audit.json', run }]);
+      const row = await rowOf(p);
+      expect(row.repoState).toMatchObject({ prior: null, delta: null });
+      const { state } = await stateOf(p);
+      expect(state.measurements).toHaveLength(1);
+      expect(state.measurements[0]).toMatchObject({ inputTokens: null, delta: null });
+    });
+
+    it('a two-dimension finding counts on both cards and once in the open total', async () => {
+      const run = measuredRun('20261203T090000-aaaaaaa', SEVEN, NO_DB, {
+        findings: [finding('F-1', 'Important', ['fe-be', 'bugs']), finding('F-2', 'Minor', ['docs'], 'resolved'), finding('F-3', 'Critical', ['bugs'], 'carried-unchanged')]
+      });
+      const { state } = await stateOf(makeRepo(root, 'f', [{ file: '2026-12-03-audit.json', run }]));
+      expect(state.open).toEqual({ C: 1, I: 1, M: 0 });
+      expect(state.dims['fe-be'].open).toEqual({ C: 0, I: 1, M: 0 });
+      expect(state.dims.bugs.open).toEqual({ C: 1, I: 1, M: 0 });
+      expect(state.dims.docs.open).toEqual({ C: 0, I: 0, M: 0 });
+    });
+
+    it('six records give five measurements, newest first', async () => {
+      const ids = [1, 2, 3, 4, 5, 6].map((d) => `202611${String(d).padStart(2, '0')}T090000-aaaaaaa`);
+      const p = makeRepo(root, 'six', ids.map((id, i) => ({ file: `2026-11-0${i + 1}-audit.json`, run: measuredRun(id, { docs: 70 + i }) })));
+      const { state } = await stateOf(p);
+      expect(state.measurements.map((m: { runId: string }) => m.runId)).toEqual(ids.slice(1).reverse());
+      expect(state.measurements.map((m: { delta: number }) => m.delta)).toEqual([1, 1, 1, 1, 1]);
+      expect(state.basis).toEqual({ size: 6, first: '2026-11-01', last: '2026-11-06' });
+    });
+
+    it('rows without a record have no state; an unknown row is 404', async () => {
+      const mdOnly = makeRepo(root, 'md', [], ['2026-11-20-audit.md']);
+      const gone = join(root, 'gone');
+      writeRegistry(home, [entry(mdOnly), entry(gone)]);
+      expect((await get(`/api/rows/${rowId(mdOnly)}/state`).expect(200)).body).toEqual({ rowState: 'no-run-record', state: null });
+      expect((await get(`/api/rows/${rowId(gone)}/state`).expect(200)).body).toEqual({ rowState: 'folder-not-found', state: null });
+      expect((await get('/api/rows').expect(200)).body.rows.map((r: { repoState: unknown }) => r.repoState)).toEqual([null, null]);
+      await get('/api/rows/nope/state').expect(404, { message: 'No such repo.', code: 'no-such-repo' });
+    });
+
+    it('a hand-broken basis is served from the fold: the unmeasured dimension loses its changedSince', async () => {
+      const r3 = '20261203T090000-ccccccc';
+      const broken: RepoState = {
+        basis: [r1, '20261125T090000-gone000', r3],
+        overall: { grade: 'F', score: 10, heldBy: null },
+        dims: {
+          architecture: { status: 'measured', depth: 'audit', score: 80, grade: 'B', C: 0, I: 0, M: 0, runId: r1, commit: null, tier: 'deep', inScope: null, readShare: null, changedSince: 7 },
+          docs: { status: 'measured', depth: 'audit', score: 90, grade: 'A', C: 0, I: 0, M: 0, runId: r3, commit: null, tier: 'deep', inScope: null, readShare: null, changedSince: 0 }
+        }
+      };
+      const p = makeRepo(root, 'broken', [
+        { file: '2026-11-20-audit.json', run: measuredRun(r1, { architecture: 80 }) },
+        { file: '2026-12-03-audit.json', run: measuredRun(r3, { docs: 90 }, [], { state: broken }) }
+      ]);
+      const row = await rowOf(p);
+      expect(row.repoState.overall).toEqual({ grade: 'B', score: 85, heldBy: null });
+      expect(row.repoState.dims.architecture).toMatchObject({ changedSince: null, runDay: '2026-11-20' });
+      expect(row.repoState.dims.docs).toMatchObject({ changedSince: 0 });
+    });
+
+    it('a stored entry naming a record no longer present takes its day from the runId digits', async () => {
+      const r3 = '20261203T090000-ccccccc';
+      const block: RepoState = {
+        basis: [r3],
+        overall: { grade: 'B', score: 80, heldBy: null },
+        dims: { architecture: { status: 'measured', depth: 'audit', score: 80, grade: 'B', C: 0, I: 0, M: 0, runId: '20261105T090000-gone000', commit: null, tier: 'deep', inScope: null, readShare: null, changedSince: 3 } }
+      };
+      const p = makeRepo(root, 'dangling', [{ file: '2026-12-03-audit.json', run: measuredRun(r3, { docs: 90 }, [], { state: block }) }]);
+      const row = await rowOf(p);
+      expect(row.repoState.dims.architecture).toEqual({ status: 'measured', grade: 'B', score: 80, runDay: '2026-11-05', depth: 'audit', changedSince: 3 });
+    });
+
+    it('two files with one runId: the newer file by name (-audit-2) wins', async () => {
+      const p = makeRepo(root, 'dup', [
+        { file: '2026-12-01-audit.json', run: measuredRun(r2, { docs: 70 }) },
+        { file: '2026-12-01-audit-2.json', run: measuredRun(r2, { docs: 90 }) }
+      ]);
+      const row = await rowOf(p);
+      expect(row.repoState.dims.docs).toMatchObject({ score: 90 });
+      const { state } = await stateOf(p);
+      expect(state.measurements).toHaveLength(1);
+      expect(state.basis.size).toBe(1);
+    });
+
+    it('two files with one runId: the row\'s newest record and open counts come from the file the state uses', async () => {
+      const p = makeRepo(root, 'dup-open', [
+        { file: '2026-12-01-audit.json', run: measuredRun(r2, { docs: 70 }, [], { findings: [finding('F-1', 'Critical', ['docs'])] }) },
+        { file: '2026-12-01-audit-2.json', run: measuredRun(r2, { docs: 90 }) }
+      ]);
+      const row = await rowOf(p);
+      expect(row.latest).toEqual({ runId: r2, open: { C: 0, I: 1, M: 5 } });
+      expect(row.repoState.dims.docs).toMatchObject({ score: 90 });
+    });
+
+    it('an all-unscored repo: overall nulls, mean null', async () => {
+      const p = makeRepo(root, 'unscored', [{ file: '2026-11-30-audit.json', run: strippedRun() }]);
+      const row = await rowOf(p);
+      expect(row.repoState.overall).toEqual({ grade: null, score: null, heldBy: null });
+      expect(Object.values(row.repoState.dims).every((c) => c === null)).toBe(true);
+      const { state } = await stateOf(p);
+      expect(state.overall).toEqual({ grade: null, score: null, heldBy: null, mean: null });
+      expect(state.measurements[0].overall).toEqual({ grade: null, score: null });
+    });
+
+    it('an all-not-applicable repo: overall nulls, mean null, every dimension not applicable', async () => {
+      const run = measuredRun('20261130T090000-aaaaaaa', {}, ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security'].map((dim) => ({ dim, reason: 'nothing to audit' })), { findings: [] });
+      const p = makeRepo(root, 'na', [{ file: '2026-11-30-audit.json', run }]);
+      const row = await rowOf(p);
+      expect(row.repoState.overall).toEqual({ grade: null, score: null, heldBy: null });
+      expect(Object.values(row.repoState.dims)).toEqual(Array(8).fill({ status: 'not-applicable', reason: 'nothing to audit' }));
+      const { state } = await stateOf(p);
+      expect(state.overall).toEqual({ grade: null, score: null, heldBy: null, mean: null });
+      expect(state.open).toEqual({ C: 0, I: 0, M: 0 });
+      expect((await get(`/api/rows/${rowId(p)}/runs/20261130T090000-aaaaaaa`).expect(200)).body.stateAfter).toBeNull();
+    });
+
+    it('seven measured with db never requested: db still counts as applicable', async () => {
+      const id = '20261203T090000-aaaaaaa';
+      const p = makeRepo(root, 'nodb', [{ file: '2026-12-03-audit.json', run: measuredRun(id, SEVEN) }]);
+      const row = await rowOf(p);
+      expect(row.repoState.dims.db).toBeNull();
+      expect(row.repoState.lastMeasured.dims).toEqual(['architecture', 'fe-be', 'runtime', 'tests', 'docs', 'bugs', 'security']);
+      expect((await get(`/api/rows/${rowId(p)}/runs/${id}`).expect(200)).body.stateAfter).toEqual({ grade: 'B', score: 86 });
+    });
   });
 
   it('unreadable registry', async () => {
