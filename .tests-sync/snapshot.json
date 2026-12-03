@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "measured": "6bc980213cbeef8c0809cd99b0c7826f642c871d",
+  "measured": "13af097b608179a46736b9a37e322af2e767fa3e",
   "plan": "b4b81ccbba40e85cbbc6f1a4b019b8f7ff998bce",
   "inputs": {
     "jest.config.ts": "d319fc6874a81b5caf0540e689ef59f3caa861ed",
@@ -951,9 +951,9 @@
       ],
       "branches": [
         114,
-        132
+        133
       ],
-      "uncovered": "28-29,38,53,59,80-81,88,100,110,112-113,139,144,205,216"
+      "uncovered": "28-29,38,53,59,80-81,88,100,110,112-113,139,144,154,205,216"
     },
     "skills/audit/census.mjs": {
       "blob": "4c6c0b2d4645966fd8859fe65972f75a1177f630",
@@ -1146,9 +1146,9 @@
       ],
       "branches": [
         71,
-        74
+        73
       ],
-      "uncovered": "48,53,71"
+      "uncovered": "53,71"
     },
     "skills/audit/record.mjs": {
       "blob": "ce0996fd69018b62ce4a7085dfe2016ec9c36724",
@@ -1159,9 +1159,9 @@
       ],
       "branches": [
         92,
-        101
+        100
       ],
-      "uncovered": "18,54,56,72,116,127,138,159,166"
+      "uncovered": "18,54,56,116,127,138,159,166"
     },
     "skills/audit/register.mjs": {
       "blob": "22f93949ddeb6ab8b2fea8b5e3d57a150d944fe6",
@@ -1197,8 +1197,8 @@
         20
       ],
       "branches": [
-        27,
-        34
+        28,
+        35
       ],
       "uncovered": "10,17-19"
     },
@@ -1210,8 +1210,8 @@
         80
       ],
       "branches": [
-        132,
-        151
+        131,
+        150
       ],
       "uncovered": "38,40-41,45,52,55-58,60-61,63,66,68,70-71,74-75"
     },
