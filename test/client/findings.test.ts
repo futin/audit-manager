@@ -1,4 +1,4 @@
-import { filteredCounts, filteredRows, findingDims, initialTab, statusLong, statusShort, statusTag, tabCounts, tabOf, tabRows, verdictOf, VERDICT, verificationText, type Row } from '../../client/src/lib/findings';
+import { filteredCounts, filteredRows, findingDims, initialTab, statusLong, statusShort, tabCounts, tabOf, tabRows, verdictOf, VERDICT, verificationText, type Row } from '../../client/src/lib/findings';
 import type { Finding, Run } from '../../shared/types';
 import { baseRun, strippedRun } from '../fixtures';
 
@@ -14,22 +14,6 @@ describe('tabOf', () => {
     expect(tabOf('carried-not-run')).toBe('open');
     expect(tabOf('resolved')).toBe('resolved');
     expect(tabOf('refuted')).toBe('refuted');
-  });
-});
-
-describe('statusTag', () => {
-  const run = baseRun();
-  const byStatus = (s: Finding['status']) => run.findings.find((f) => f.status === s)!;
-  it('words each status', () => {
-    expect(statusTag(byStatus('still-open'))).toBe('re-checked');
-    expect(statusTag(byStatus('carried-unchanged'))).toBe('carried — file unchanged');
-    expect(statusTag(byStatus('carried-not-run'))).toBe('carried — auditor at line cap');
-    expect(statusTag(byStatus('new'))).toBe('new');
-    expect(statusTag(byStatus('resolved'))).toBe('resolved');
-    expect(statusTag(byStatus('refuted'))).toBe('refuted');
-  });
-  it('words a carried-not-run finding with no reason as bare carried', () => {
-    expect(statusTag(finding('F-1', 'carried-not-run'))).toBe('carried');
   });
 });
 

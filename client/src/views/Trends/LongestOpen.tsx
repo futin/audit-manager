@@ -1,0 +1,53 @@
+import { useState } from 'react';
+import type { AgingItem } from '../../../../shared/types';
+import { daysBetween } from '../../../../shared/derive';
+import { FindingModal } from '../../components/FindingModal';
+import { FindingRow } from '../../components/FindingRow';
+import type { Row } from '../../lib/findings';
+import { routeHref } from '../../lib/route';
+
+type Props = { items: AgingItem[]; rowId: string; /** The newest column's run id, the target of "All N open". */ latestRunId: string; openNow: number; today: string };
+
+/** An aging item is a finding with the run it was read from on top; the shared row and modal take it as one. */
+const toRow = (a: AgingItem): Row => ({ kind: 'finding', finding: a });
+
+/**
+ * The longest-open findings of the newest run, oldest first seen first (docs/subsystems/board.md § Trends longest open). A row opens the FindingModal over Trends,
+ * walking this list; the hash never changes, so the modal state is local.
+ */
+export function LongestOpen({ items, rowId, latestRunId, openNow, today }: Props) {
+  const [open, setOpen] = useState<number | null>(null);
+  const rows = items.map(toRow);
+  return (
+    <section className="pane tr-aging" aria-label="Open the longest">
+      <div className="tr-title">
+        <h2 className="tr-pt">Open the longest</h2>
+        <span className="sm muted">by first seen · a row opens the finding</span>
+        <span className="tr-sp" />
+        <a className="sm" href={routeHref({ view: 'run', rowId, runId: latestRunId })}>
+          All {openNow} open ›
+        </a>
+      </div>
+      {items.length === 0 && <p className="sm muted tr-none">None.</p>}
+      <div className="tr-flist">
+        {items.map((a, i) => {
+          const days = Math.max(0, daysBetween(a.firstSeen, today));
+          return (
+            <FindingRow
+              key={`${a.runId}|${a.id}`}
+              row={rows[i]}
+              today={today}
+              lead={
+                <span className="tr-agec">
+                  <b>{days}</b> {days === 1 ? 'day' : 'days'} open
+                </span>
+              }
+              onOpen={() => setOpen(i)}
+            />
+          );
+        })}
+      </div>
+      {open !== null && <FindingModal rows={rows} index={open} today={today} onIndex={setOpen} onClose={() => setOpen(null)} />}
+    </section>
+  );
+}

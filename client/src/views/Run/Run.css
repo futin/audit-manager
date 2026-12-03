@@ -75,17 +75,6 @@
 .rv-fhead { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 6px }
 .rv-flist { display: flex; flex-direction: column }
 .rv-none { padding: 18px 10px }
-/* FindingDetail's panel, unused since the finding modal; it goes with FindingDetail.tsx. */
-.rv-detail { flex: 2 1 340px; min-width: 0; background: var(--board); border-color: transparent }
-.rv-dl { display: flex; flex-direction: column; gap: 12px }
-.rv-dl h4 { margin: 0 0 3px; font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--ink3); text-transform: uppercase }
-.rv-dl p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink2); overflow-wrap: anywhere; white-space: pre-wrap }
-.rv-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
-.rv-claim { font-size: 15px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere }
-.rv-loc { color: var(--ink2); overflow-wrap: anywhere }
-.rv-meta { display: flex; flex-wrap: wrap; gap: 8px }
-.rv-cited { margin: 0; padding-left: 18px; line-height: 1.6; color: var(--ink2) }
-.rv-mono-text { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px }
 
 .rv-nc > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink2) }
 .rv-notcovered { margin: 10px 0 0; padding-left: 18px; line-height: 1.6; color: var(--ink2) }

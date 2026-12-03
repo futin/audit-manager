@@ -12,20 +12,6 @@ export function tabOf(status: FindingStatus): Tab {
   return 'open';
 }
 
-/** The tag on a list row and in the detail panel. */
-export function statusTag(f: Finding): string {
-  switch (f.status) {
-    case 'still-open':
-      return 're-checked';
-    case 'carried-unchanged':
-      return 'carried — file unchanged';
-    case 'carried-not-run':
-      return f.reason ? `carried — ${f.reason}` : 'carried';
-    default:
-      return f.status;
-  }
-}
-
 export type Verdict = 'refuted' | 'census' | 'none' | 'auditor' | 'carried' | 'docs-sync' | 'closed' | 'upheld';
 
 /** Row chip, modal tile and tone per verdict (docs/subsystems/board.md § Verdict and status). */

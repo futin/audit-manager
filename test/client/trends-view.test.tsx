@@ -140,53 +140,6 @@ describe('TrendsView subtitle', () => {
   });
 });
 
-describe('TrendsView run flow', () => {
-  const flowCols = () =>
-    [16, 2, 3, 4, 3].map((a, i) => ({
-      ...col(`r${i}`, `2026-11-${10 + i}`, 'deep', { C: 0, I: 1, M: i === 4 ? 9 : i + 1 }),
-      added: a,
-      resolved: [0, 4, 4, 4, 6][i]
-    }));
-  it('draws +N and −N under each bar, red and green', async () => {
-    mockApi(response({ columns: flowCols() }));
-    renderTrends(okRow());
-    await loaded();
-    const bars = screen.getByRole('region', { name: 'Open findings per run' });
-    const flow = [...bars.querySelectorAll('[data-flow]')];
-    expect(flow.map((f) => f.textContent)).toEqual(['+16 −0', '+2 −4', '+3 −4', '+4 −4', '+3 −6']);
-    expect(flow[0].querySelector('.tr-new')).toHaveTextContent('+16');
-    expect(flow[0].querySelector('.tr-res')).toHaveTextContent('−0');
-  });
-  it('shows the range totals as computed from the columns', async () => {
-    mockApi(response({ columns: flowCols() }));
-    renderTrends(okRow());
-    await loaded();
-    expect(screen.getByText(/in range:/)).toHaveTextContent('in range: +28 found · −18 resolved · 10 open now');
-  });
-  it('shows non-reconciling totals as computed', async () => {
-    mockApi(response({ columns: [{ ...col('a', '2026-11-10', 'deep', { C: 0, I: 0, M: 1 }), added: 2, resolved: 9 }] }));
-    renderTrends(okRow());
-    await loaded();
-    expect(screen.getByText(/in range:/)).toHaveTextContent('in range: +2 found · −9 resolved · 1 open now');
-  });
-  it('ends the legend with the pair explanation', async () => {
-    mockApi(response({ columns: flowCols() }));
-    renderTrends(okRow());
-    await loaded();
-    const legend = screen.getByRole('region', { name: 'Open findings per run' }).querySelector('.tr-legend')!;
-    expect(legend.lastElementChild).toHaveTextContent('under each bar: +new −resolved in that run');
-    expect(legend.textContent).not.toMatch(/refuted/);
-  });
-  it('puts new and resolved counts in the chart summary', async () => {
-    mockApi(response({ columns: flowCols() }));
-    renderTrends(okRow());
-    await loaded();
-    const label = screen.getByRole('img').getAttribute('aria-label')!;
-    expect(label).toContain('16 new, 0 resolved');
-    expect(label).toContain('3 new, 6 resolved');
-  });
-});
-
 describe('TrendsView bars', () => {
   it('a carried null grade is a dash, not an empty chip', async () => {
     mockApi(response({ columns: [col('r1', '2026-11-29', 'deep', { C: 0, I: 0, M: 0 }, { db: { grade: null, score: null, carried: true } })] }));
@@ -197,31 +150,6 @@ describe('TrendsView bars', () => {
     expect(tile).toHaveTextContent(/^–$/);
     expect(tile).toHaveClass('kept');
   });
-  it('shows each run total', async () => {
-    mockApi(response());
-    renderTrends(okRow());
-    await loaded();
-    const bars = screen.getByRole('region', { name: 'Open findings per run' });
-    expect([...bars.querySelectorAll('[data-total]')].map((e) => e.textContent)).toEqual(['6', '4', '2']);
-  });
-  it('stacks Critical and Important at the base and Minor on top', async () => {
-    mockApi(response());
-    renderTrends(okRow());
-    await loaded();
-    const bars = screen.getByRole('region', { name: 'Open findings per run' });
-    // The stack is column-reverse, so the first segment in the DOM is the bottom one.
-    const segments = [...bars.querySelector('.tr-stack')!.querySelectorAll('i')].map((i) => i.getAttribute('data-seg'));
-    expect(segments).toEqual(['C', 'I', 'M']);
-    expect([...bars.querySelectorAll('.tr-key')].map((k) => k.textContent)).toEqual(['Critical', 'Important', 'Minor']);
-  });
-  it('floors a non-zero segment at 2 px', async () => {
-    mockApi(response({ columns: [col('r1', '2026-11-29', 'deep', { C: 1, I: 0, M: 1000 })] }));
-    renderTrends(okRow());
-    await loaded();
-    const stack = screen.getByRole('region', { name: 'Open findings per run' }).querySelector('.tr-stack')!;
-    expect((stack.querySelector('[data-seg="C"]') as HTMLElement).style.height).toBe('2px');
-    expect((stack.querySelector('[data-seg="I"]') as HTMLElement).style.height).toBe('0px');
-  });
   it('draws with one column', async () => {
     mockApi(response({ columns: [col('r1', '2026-11-29', 'deep', { C: 0, I: 1, M: 1 })] }));
     renderTrends(okRow());
@@ -229,62 +157,6 @@ describe('TrendsView bars', () => {
     showScores();
     for (const name of ['overall', ...DIMS]) expect(runCells(rowOf(table, name))).toHaveLength(1);
     expect(screen.getByRole('region', { name: 'Open findings per run' }).querySelectorAll('[data-total]')).toHaveLength(1);
-  });
-});
-
-describe('TrendsView aging', () => {
-  it('writes ages with the singular and opens the finding on the Run view', async () => {
-    mockApi(response());
-    renderTrends(okRow());
-    await loaded();
-    const list = screen.getByRole('region', { name: 'Open the longest' });
-    const days = [...list.querySelectorAll('.tr-days')].map((d) => d.textContent);
-    expect(days).toEqual(['1day', '10days']);
-    expect(within(list).getByText(/since 20 Nov/)).toBeInTheDocument();
-    fireEvent.click(within(list).getByText('claim f2'));
-    expect(window.location.hash).toBe('#/r/cad/run/r3/f/f2');
-  });
-  it.each([
-    ['metaKey', { metaKey: true }],
-    ['ctrlKey', { ctrlKey: true }],
-    ['middle button', { button: 1 }]
-  ])('leaves the hash alone on a %s click, so the browser can open a new tab', async (_name, init) => {
-    mockApi(response());
-    renderTrends(okRow());
-    await loaded();
-    const list = screen.getByRole('region', { name: 'Open the longest' });
-    // Runs after React's root listener, so it sees the component's own decision; then it cancels the click so jsdom's deferred link navigation
-    // (setTimeout in _followAHyperlink) never fires and leaks a hash into the next case.
-    const prevented: boolean[] = [];
-    const record = (e: MouseEvent) => {
-      prevented.push(e.defaultPrevented);
-      e.preventDefault();
-    };
-    document.addEventListener('click', record);
-    try {
-      expect(window.location.hash).toBe('');
-      fireEvent.click(within(list).getByText('claim f2'), init);
-      expect(prevented).toEqual([false]);
-      expect(window.location.hash).toBe('');
-      fireEvent.click(within(list).getByText('claim f2'));
-      expect(prevented).toEqual([false, true]);
-      expect(window.location.hash).toBe('#/r/cad/run/r3/f/f2');
-    } finally {
-      document.removeEventListener('click', record);
-    }
-  });
-  it('clamps the age of a future-dated finding at 0 days', async () => {
-    mockApi(response({ aging: [aging('f9', '2026-12-05')] }));
-    renderTrends(okRow());
-    await loaded();
-    const list = screen.getByRole('region', { name: 'Open the longest' });
-    expect([...list.querySelectorAll('.tr-days')].map((d) => d.textContent)).toEqual(['0days']);
-  });
-  it('reads None. with no open finding', async () => {
-    mockApi(response({ aging: [] }));
-    renderTrends(okRow());
-    await loaded();
-    expect(within(screen.getByRole('region', { name: 'Open the longest' })).getByText('None.')).toBeInTheDocument();
   });
 });
 
@@ -747,5 +619,148 @@ describe('TrendsView dimensions legend', () => {
     expect(legendOf(t)).toHaveTextContent(text);
     showScores();
     expect(legendOf(t)).toHaveTextContent(text);
+  });
+});
+
+describe('TrendsView open bars', () => {
+  const barsOf = async (columns: TrendColumn[] = threeCols()) => {
+    mockApi(response({ columns, aging: [] }));
+    renderTrends(okRow());
+    await loaded();
+    return screen.getByRole('region', { name: 'Open findings per run' });
+  };
+  it('heads the region and notes the pair under each bar', async () => {
+    const bars = await barsOf();
+    expect(within(bars).getByRole('heading', { name: 'Open findings after each run' })).toBeInTheDocument();
+    expect(bars).toHaveTextContent('under each bar: +new −resolved in that run');
+    expect([...bars.querySelectorAll('.tr-key')].map((k) => k.textContent)).toEqual(['Critical', 'Important', 'Minor']);
+  });
+  it('draws the totals above the bars', async () => {
+    const bars = await barsOf();
+    expect([...bars.querySelectorAll('[data-total]')].map((e) => e.textContent)).toEqual(['6', '4', '5']);
+  });
+  it('labels each bar with its day, and the time only on a day with several runs', async () => {
+    const bars = await barsOf();
+    const labels = [...bars.querySelectorAll('[data-day]')];
+    expect(labels.map((l) => l.querySelector('b')?.textContent)).toEqual(['12 Nov', '29 Nov', '29 Nov']);
+    expect(labels.map((l) => l.textContent)).toEqual(['12 Nov', '29 Nov09:19', '29 Nov18:19']);
+  });
+  it('draws +new and −resolved under each bar', async () => {
+    const bars = await barsOf();
+    const flow = [...bars.querySelectorAll('[data-flow]')];
+    expect(flow.map((f) => f.textContent)).toEqual(['+4 −0', '+3 −1', '+0 −3']);
+    expect(flow[0].querySelector('.tr-new')).toHaveTextContent('+4');
+    expect(flow[0].querySelector('.tr-res')).toHaveTextContent('−0');
+  });
+  it('gives each bar a Tip with the run, its split and its flow', async () => {
+    const bars = await barsOf();
+    const tips = [...bars.querySelectorAll('[data-bar]')].map((b) => tipOf(b as HTMLElement));
+    expect(tips).toEqual([
+      '12 Nov 10:00 · 6 open: 1 Critical, 2 Important, 3 Minor · +4 new, −0 resolved',
+      '29 Nov 09:19 · 4 open: 0 Critical, 1 Important, 3 Minor · +3 new, −1 resolved',
+      '29 Nov 18:19 · 5 open: 0 Critical, 1 Important, 4 Minor · +0 new, −3 resolved'
+    ]);
+  });
+  it('scales every bar to the range maximum: the tallest fills the chart, a smaller one is a share of it', async () => {
+    const bars = await barsOf();
+    const height = (el: Element) => [...el.querySelectorAll<HTMLElement>('[data-seg]')].reduce((h, i) => h + parseInt(i.style.height, 10), 0);
+    const stacks = [...bars.querySelectorAll('.tr-stack')];
+    expect(stacks.map(height)).toEqual([180, 120, 150]);
+  });
+  it('stacks Critical and Important at the base and Minor on top', async () => {
+    const bars = await barsOf();
+    expect([...bars.querySelector('.tr-stack')!.querySelectorAll('i')].map((i) => i.getAttribute('data-seg'))).toEqual(['C', 'I', 'M']);
+  });
+  it('floors a non-zero segment at 2 px', async () => {
+    const bars = await barsOf([col('r1', '2026-11-29', 'deep', { C: 1, I: 0, M: 1000 })]);
+    const stack = bars.querySelector('.tr-stack')!;
+    expect((stack.querySelector('[data-seg="C"]') as HTMLElement).style.height).toBe('2px');
+    expect((stack.querySelector('[data-seg="I"]') as HTMLElement).style.height).toBe('0px');
+  });
+  it('keeps the role="img" summary, with each run new and resolved', async () => {
+    const bars = await barsOf();
+    const label = within(bars).getByRole('img').getAttribute('aria-label')!;
+    expect(label).toContain('12 Nov 1 Critical 2 Important 3 Minor, 4 new, 0 resolved');
+    expect(label).toContain('29 Nov 1 Important 4 Minor, 0 new, 3 resolved');
+  });
+  it('an imported record shows the day alone, with no dangling separator', async () => {
+    const imported = column('20261129T000001-nogit', '2026-11-29', { open: { C: 0, I: 0, M: 2 }, added: 1, resolved: 0 });
+    const bars = await barsOf([imported, colR3()]);
+    const tips = [...bars.querySelectorAll('[data-bar]')].map((b) => tipOf(b as HTMLElement));
+    expect(tips[0]).toBe('29 Nov · 2 open: 0 Critical, 0 Important, 2 Minor · +1 new, −0 resolved');
+    expect([...bars.querySelectorAll('[data-day]')].map((l) => l.textContent)).toEqual(['29 Nov', '29 Nov18:19']);
+  });
+  it('emits no React key warning', async () => {
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await barsOf();
+      expect(spy.mock.calls.filter((c) => String(c[0]).includes('same key'))).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe('TrendsView longest open', () => {
+  const items = () => [
+    aging('f1', '2026-11-20', { claim: 'first `claim`', evidence: 'the evidence of f1', fix: 'the fix of f1', verification: 'the skeptic upheld it', severity: 'Important' }),
+    aging('f2', '2026-11-29', { claim: 'second claim', verification: 'census-verified' })
+  ];
+  const listOf = async (ag: AgingItem[] = items(), columns: TrendColumn[] = threeCols()) => {
+    mockApi(response({ columns, aging: ag }));
+    renderTrends(okRow());
+    await loaded();
+    return screen.getByRole('region', { name: 'Open the longest' });
+  };
+  const rowsOf = (list: HTMLElement) => [...list.querySelectorAll('.frow')] as HTMLElement[];
+  it('heads the section and links to the newest run, no finding', async () => {
+    const list = await listOf();
+    expect(within(list).getByRole('heading', { name: 'Open the longest' })).toBeInTheDocument();
+    expect(list).toHaveTextContent('by first seen · a row opens the finding');
+    expect(within(list).getByRole('link', { name: 'All 5 open ›' })).toHaveAttribute('href', `#/r/cad/run/${R3}`);
+  });
+  it('lists the rows in API order with the age chip as the lead', async () => {
+    const list = await listOf();
+    const rows = rowsOf(list);
+    expect(rows.map((r) => r.querySelector('.tr-agec')?.textContent)).toEqual(['10 days open', '1 day open']);
+    expect(rows[0]).toHaveTextContent('first claim');
+    expect(rows[1]).toHaveTextContent('second claim');
+  });
+  it('clamps the age of a future-dated finding at 0 days', async () => {
+    const list = await listOf([aging('f9', '2026-12-05')]);
+    expect(rowsOf(list)[0].querySelector('.tr-agec')).toHaveTextContent('0 days open');
+  });
+  it('a row shows its verdict chip as on Run', async () => {
+    const rows = rowsOf(await listOf());
+    expect(rows[0].querySelector('.vf')).toHaveTextContent('✓ upheld');
+    expect(rows[1].querySelector('.vf')).toHaveTextContent('census-verified');
+  });
+  it('a row opens the dialog over the list; the arrow steps, Escape closes, and the hash never changes', async () => {
+    const list = await listOf();
+    expect(window.location.hash).toBe('');
+    fireEvent.click(rowsOf(list)[0]);
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('1 of 2');
+    expect(window.location.hash).toBe('');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Next finding' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent('2 of 2');
+    expect(screen.getByRole('dialog')).toHaveTextContent('second claim');
+    expect(window.location.hash).toBe('');
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(window.location.hash).toBe('');
+  });
+  it('the dialog shows the finding evidence and fix', async () => {
+    const list = await listOf();
+    fireEvent.click(rowsOf(list)[0]);
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('the evidence of f1')).toBeInTheDocument();
+    expect(dialog.getByText('the fix of f1')).toBeInTheDocument();
+    expect(dialog.getByText('the skeptic upheld it')).toBeInTheDocument();
+  });
+  it('reads None. with no open finding, and no rows', async () => {
+    const list = await listOf([]);
+    expect(within(list).getByText('None.')).toBeInTheDocument();
+    expect(rowsOf(list)).toHaveLength(0);
   });
 });

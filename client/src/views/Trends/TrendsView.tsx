@@ -7,8 +7,8 @@ import { bareRowText } from '../../lib/rows';
 import { RANGE_PRESETS, rangeQuery, type RangePresetId } from '../../lib/range';
 import { routeHref, type RangeValue } from '../../lib/route';
 import { RepoHeader } from '../Run/RepoHeader';
-import { AgingList } from './AgingList';
 import { DimensionsTable } from './DimensionsTable';
+import { LongestOpen } from './LongestOpen';
 import { OpenBars } from './OpenBars';
 import { TrendTiles } from './TrendTiles';
 import './Trends.css';
@@ -139,6 +139,7 @@ export function TrendsView({ rows, meta, rowId, range, defaultRange, today = tod
   }
 
   const { trends, runs } = current.loaded;
+  const latest = trends.columns[trends.columns.length - 1];
   return (
     <section className="tr" data-view="trends">
       {header(subtitle(trends), runs, trends.columns)}
@@ -150,7 +151,7 @@ export function TrendsView({ rows, meta, rowId, range, defaultRange, today = tod
           <DimensionsTable columns={trends.columns} dims={meta.dimensions} bands={meta.bands} today={today} />
           <div className="tr-split">
             <OpenBars columns={trends.columns} today={today} />
-            <AgingList items={trends.aging} rowId={rowId} today={today} />
+            <LongestOpen items={trends.aging} rowId={rowId} latestRunId={latest.runId} openNow={latest.open.C + latest.open.I + latest.open.M} today={today} />
           </div>
         </>
       )}
