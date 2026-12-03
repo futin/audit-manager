@@ -167,8 +167,8 @@ row's path, and the shell reloads. The repo comes back on its next `/audit`, whi
 its text sits in the DOM as `role="tooltip"`, the trigger names it with `aria-describedby`, and a non-interactive trigger is made focusable. A `float` Tip is
 for a trigger inside a sideways scroller (Trends' bars, points and score tiles): on hover or focus its bubble is fixed to the viewport where the stylesheet
 would put it, moved inside the viewport's edges and above the trigger when there is no room below, so the scroller cannot clip it. `StatTile` is a big
-value over a small label, with an optional suffix, Tip (the label is then dotted) or link (the label ends in ` ›`). `GradeChip` and `ScoreBar` draw a letter and
-a 6 px bar through `gradeClass`, so colours stay on the theme tokens; `GradeChip` can be outlined (`kept`: the score was carried, not measured).
+value over a small label, with an optional suffix, Tip (the label is then dotted) or link (the label ends in ` ›`). `GradeChip` and `ScoreBar` draw a letter
+and a 6 px bar through `gradeClass`, so colours stay on the theme tokens; `GradeChip` can be outlined (`kept`: the score was carried, not measured).
 `SeverityCounts` (`N C`, `N I`, `N M`, a zero outlined) and `SeverityChip` (one finding's severity) live in `Severity`. `LocationChip` is a mono `file:line`
 with an optional ` @ <version>` for a cited file and a copy button that selects the path when the clipboard is unavailable (plain HTTP on the tailnet); it
 never grows past its row, a long path ending in an ellipsis with the whole of it in the chip's title;
@@ -179,14 +179,14 @@ counts.
 #### Run
 
 The Run page ([`views/Run/`](../../client/src/views/Run/)) fetches the run detail and the runs list together, keyed on row and run, and keeps one entry per run
-id (the first, the record the server opens) for ‹ ›, the picker and its presets. Its header is the repo header with a picker slot holding ‹, the run picker and
-›; ‹ › are links to the neighbouring runs, and at either end a disabled button whose Tip says so. The run picker is the shared `DatePicker` in single mode: a
-dot per run on a day (three at most), a day with one run opens it on click, a day with several lists them (newest first: time, what it measured, grade, score)
-and stays open until a row is picked, and the chip shows the day, time, tier and short commit. Presets are Latest run and First run. Opening the run already
-shown changes nothing. The date picker knows nothing about runs: the Run page passes it a "can this day be picked" predicate, a per-day count and the rows for a
-day. The open value's day is outlined, not filled. The popover hangs from the chip's right edge and is moved back inside the viewport, 12 px from its side,
-when that would put it past one. At ≤ 700 px the popover's left column (the day list, or Trends' presets) stacks above the grid, and ‹ chip › fit the header
-column: the chip drops its 292 px floor and its label ends in an ellipsis.
+id (the first, the record the server opens) for ‹ ›, the picker and its presets. Its header is the repo header with a picker slot holding ‹, the run
+picker and ›; ‹ › are links to the neighbouring runs, and at either end a disabled button whose Tip says so. The run picker is the shared `DatePicker` in
+single mode: a dot per run on a day (three at most), a day with one run opens it on click, a day with several lists them (newest first: time, what it measured,
+grade, score) and stays open until a row is picked, and the chip shows the day, time, tier and short commit. Presets are Latest run and First run. Opening the
+run already shown changes nothing. The date picker knows nothing about runs: the Run page passes it a "can this day be picked" predicate, a per-day count and
+the rows for a day. The open value's day is outlined, not filled. The popover hangs from the chip's right edge and is moved back inside the viewport, 12 px from
+its side, when that would put it past one. At ≤ 700 px the popover's left column (the day list, or Trends' presets) stacks above the grid, and ‹ chip ›
+fit the header column: the chip drops its 292 px floor and its label ends in an ellipsis.
 
 The summary is the run's overall as a big grade chip, then tiles: overall score (its Tip reads, in order, the regrade sentence, the cap, and otherwise "Average
 of N dimensions"), state after run (only when `stateAfter` is set, linking to State), tier with the mode label (Tip: tier, incremental or full, dimensions that
@@ -198,8 +198,8 @@ The report card has one row per dimension in the skill's order, as grid cells un
 `full`, `quick`, `not in run`, `skipped`), the Changed, Importers and Re-check counts, the Ledger cell and Found. Mode and the three counts follow the record's
 tier and per-dimension mode, a full mode reading `all` for Changed. A dimension not in the run (absent from `dims.run` and either not skipped or skipped as
 `not requested`) shows the State's latest score under it with a link, or nothing when the state has none; only census skips read `skipped`. Found shows the
-severity chips and, when the dimension has a finding, is a button that filters the list below to it. At ≤ 700 px Changed, Importers, Re-check and the line under
-each name drop, and the card scrolls sideways within its pane.
+severity chips and, when the dimension has a finding, is a button that filters the list below to it. At ≤ 700 px Changed, Importers, Re-check and the line
+under each name drop, and the card scrolls sideways within its pane.
 
 #### Verdict and status
 
@@ -232,12 +232,12 @@ right.
 #### Finding modal
 
 The modal is one component for Run and Trends: a dialog over a scrim, focus taken on open and returned to the opener, Escape and a click on the scrim close it,
-and ← and → step through the rows the list was opened from (as filtered), except inside a text field; the step buttons disable at the ends without losing focus.
-The header carries severity, dimension tags, the long status, "N of M", ‹ › (Tips) and close. Below: the claim, a copyable location chip, four tiles (severity,
-skeptic verdict, first seen, status in this run), then the Evidence, Failure scenario and Verification blocks, **Fix** and **Cited files** (location chips with
-the first seven characters of each file's version) when the finding has them, all through `CodeText`, and the finding id. An unparsed line opens in a plain form
-with its text and a note. On Run, opening a row writes the finding id into the hash; on Trends the modal state is local and the hash does not change. At ≤ 700
-px the panel is full-width with no side margin and its tiles wrap two to a row.
+and ← and → step through the rows the list was opened from (as filtered), except inside a text field; the step buttons disable at the ends without losing
+focus. The header carries severity, dimension tags, the long status, "N of M", ‹ › (Tips) and close. Below: the claim, a copyable location chip, four tiles
+(severity, skeptic verdict, first seen, status in this run), then the Evidence, Failure scenario and Verification blocks, **Fix** and **Cited files** (location
+chips with the first seven characters of each file's version) when the finding has them, all through `CodeText`, and the finding id. An unparsed line opens in a
+plain form with its text and a note. On Run, opening a row writes the finding id into the hash; on Trends the modal state is local and the hash does not change.
+At ≤ 700 px the panel is full-width with no side margin and its tiles wrap two to a row.
 
 #### Trends
 
@@ -250,10 +250,10 @@ tokens (a sum over the columns that carry a cost; the Tip says "k of N runs" whe
 "Dimensions across runs" is overall then one row per dimension in the skill's order, each with Now and Change, then Lines (default, not remembered) or Scores.
 The name's second line is "measured by k of N runs", the reason for a not-applicable dimension, or "never measured". Lines draws a sparkline on a 40–100 scale
 (a score below 40 sits at 40), a point per scored cell coloured by grade, an outlined small point where the state kept an older score, the newest point ringed,
-each a Tip with the run's day, time, grade and score; then Low – high and Last measured (`before this range` when only carried cells score it). Scores draws one
-tile per run, outlined where kept, and a not-applicable cell empty with its reason on hover; day headers group the columns and a time appears when a day has
-several. The legend follows the mode, plus "N of M runs regraded with the current rule" and the markdown-report tail only when a shown run is regraded. At ≤ 700
-px the table scrolls sideways and the sparkline column narrows; at any width a day tick that would touch the one before it is hidden.
+each a Tip with the run's day, time, grade and score; then Low – high and Last measured (`before this range` when only carried cells score it). Scores draws
+one tile per run, outlined where kept, and a not-applicable cell empty with its reason on hover; day headers group the columns and a time appears when a day has
+several. The legend follows the mode, plus "N of M runs regraded with the current rule" and the markdown-report tail only when a shown run is regraded. At ≤
+700 px the table scrolls sideways and the sparkline column narrows; at any width a day tick that would touch the one before it is hidden.
 
 #### Trends open bars
 
