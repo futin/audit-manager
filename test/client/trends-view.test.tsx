@@ -680,8 +680,8 @@ describe('TrendsView open bars', () => {
     expect((stack.querySelector('[data-seg="I"]') as HTMLElement).style.height).toBe('0px');
   });
   // jsdom drops a `var()` background from an inline style, so the colours are pinned on the table the bars and the legend dots both draw from.
-  it('colours the segments with defined tokens, Minor as the Minor severity chip (--strip-hi)', () => {
-    expect(SEGMENTS.map((s) => [s.key, s.color])).toEqual([['C', 'var(--red)'], ['I', 'var(--amber)'], ['M', 'var(--strip-hi)']]);
+  it('colours the segments with defined tokens, Minor as --hairline2', () => {
+    expect(SEGMENTS.map((s) => [s.key, s.color])).toEqual([['C', 'var(--red)'], ['I', 'var(--amber)'], ['M', 'var(--hairline2)']]);
     // Every token used must be declared in the theme or the client CSS (the mock-only --minor once was not).
     const css = ['shared/theme.css', 'client/src/styles.css', 'client/src/components/components.css'].map((f) => readFileSync(f, 'utf8')).join('\n');
     for (const { color } of SEGMENTS) expect(css).toMatch(new RegExp(`${/--[\w-]+/.exec(color)![0]}\\s*:`));

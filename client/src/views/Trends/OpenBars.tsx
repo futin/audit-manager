@@ -8,7 +8,8 @@ const HEIGHT = 180;
 export const SEGMENTS = [
   { key: 'C', label: 'Critical', color: 'var(--red)' },
   { key: 'I', label: 'Important', color: 'var(--amber)' },
-  { key: 'M', label: 'Minor', color: 'var(--strip-hi)' }
+  // The mock's --minor (#c9c9c6) has no theme token; --hairline2 is the closest grey defined in every palette (docs/subsystems/board.md § Trends open bars).
+  { key: 'M', label: 'Minor', color: 'var(--hairline2)' }
 ] as const;
 
 /** Segment height in px: proportional to the tallest bar, but never under 2 px for a non-zero count, so a lone Critical stays visible. */
