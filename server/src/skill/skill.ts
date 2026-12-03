@@ -8,15 +8,15 @@ import type { Run, RepoState } from '../../../shared/types';
  * Walk up from this file to the folder holding `pnpm-workspace.yaml`. The depth differs between `server/src/skill/` (ts-jest, `nest start`) and
  * `dist/server/src/skill/` (compiled), so a fixed `../..` would be wrong in one of them; the marker is layout-independent.
  */
-function findRepoRoot(): string {
-  let dir = __dirname;
+export function findRepoRoot(start: string = __dirname): string {
+  let dir = start;
   for (let i = 0; i < 8; i += 1) {
     if (existsSync(join(dir, 'pnpm-workspace.yaml'))) return dir;
     const parent = dirname(dir);
     if (parent === dir) break;
     dir = parent;
   }
-  throw new Error(`cannot locate the audit-manager repo root from ${__dirname}`);
+  throw new Error(`cannot locate the audit-manager repo root from ${start}`);
 }
 
 export const REPO_ROOT = findRepoRoot();
