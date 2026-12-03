@@ -12,24 +12,25 @@ Both are thin callers of [futin/release-kit](https://github.com/futin/release-ki
 | `ci / checks` | `pnpm typecheck`, `pnpm build`, `pnpm test` (both suites: the node skill tests and Jest) |
 | `ci / pr-title` | the PR title is a Conventional Commit; on `feat` / `fix` / `perf` the body's `## What's new` section is not empty |
 | `ci / skills` | nothing here — no `skills-command` is passed, because `pnpm test` already runs the skill suite; it reports green |
-| `tests-sync` | PRs only (a push to `main` has no base to diff). Fails when a changed source is not covered by the committed stamp, when tests, config or the plan changed without a re-stamp, or when the stamp does not match the merged tree. Fix: `/tests-sync`, or `node skills/tests-sync/tools/tests-sync.mjs measure --stamp` on the branch |
+| `tests-sync / check` | PRs only (a push to `main` has no base to diff, so it reports green there). Fails when a changed source is not covered by the committed stamp, when tests, config or the plan changed without a re-stamp, or when the stamp does not match the merged tree. Fix: `/tests-sync`, or `node skills/tests-sync/tools/tests-sync.mjs measure --stamp` on the branch |
 
 `## What's new` lives in `.github/pull_request_template.md`. To release a PR with nothing user-visible, write `None` (or `None — <reason>`) on its own line
 in that section: the check passes and the release shows no notes for it.
 
-The fourth context is a plain job, so it is named `tests-sync` with no `ci / ` prefix.
+The fourth context comes from a second release-kit caller job, `tests-sync`, which calls `tests-sync.yml@v1` (release-kit README §Adopting the tests-sync
+gate) with `tool-ref` set to the PR's head sha, so a PR that changes `skills/tests-sync` is gated by its own version of the tool.
 
 **Keeping the tests-sync stamp green.** A PR that touches sources, tests, `.tests-sync/plan.json` or its `config` files ends with
 `node skills/tests-sync/tools/tests-sync.mjs measure --stamp` as its own last commit, run after merging or rebasing on `main`. A `snapshot.json` conflict is
 resolved by re-stamping, never by hand. The plan's suites mirror `package.json`: the `skill` suite's globs must match `test:skill`, and the `app` suite's
 env must match `test:app`. JSON takes no comment, so the rule lives here and in the skill; change the script and the suite in the same commit.
 
-**Enforced** on `main` by release-kit's `main-pr-only` ruleset, applied 2026-12-03 with `scripts/apply-repo-settings.sh futin/audit-manager`: changes land
-only by PR, `ci / checks`, `ci / pr-title` and `ci / skills` must pass on a branch up to date with `main`, history stays linear, and `main` cannot be
-force-pushed or deleted. `tests-sync` is **not** required — the ruleset is shared across release-kit callers and names only the three `ci / …` contexts — so
-a red stamp does not block a merge or an auto-merge; read it before merging. The script also set the merge settings below, `allow_auto_merge` included, so
-`gh pr merge --auto` waits for the three required checks. After release-kit changes its ruleset, re-run the script (`--dry-run` first): it finds
-`main-pr-only` by name and updates it in place. Rulesets need GitHub Pro or a public repo; this one is public.
+**Enforced** on `main` by release-kit's `main-pr-only` ruleset, applied 2026-12-03 with `scripts/apply-repo-settings.sh futin/audit-manager`: changes land only
+by PR, `ci / checks`, `ci / pr-title` and `ci / skills` must pass on a branch up to date with `main`, history stays linear, and `main` cannot be force-pushed or
+deleted. `tests-sync / check` is **not** required — the ruleset is shared across release-kit callers and names only the three `ci / …` contexts — so a red stamp
+does not block a merge or an auto-merge; read it before merging. The script also set the merge settings below, `allow_auto_merge` included, so
+`gh pr merge --auto` waits for the three required checks. After release-kit changes its ruleset, re-run the script (`--dry-run` first): it finds `main-pr-only`
+by name and updates it in place. Rulesets need GitHub Pro or a public repo; this one is public.
 
 ## Releases
 
@@ -93,5 +94,5 @@ drawer. With no tag, or a failed read, there is no chip.
     - .github/
     - package.json
   kind: workflow
-  verified: 786247d46d39512cb2c97906e7ee7541551d07ee
+  verified: 96803c429972c58f6a887c2fd56984e14b7835f2
 -->
