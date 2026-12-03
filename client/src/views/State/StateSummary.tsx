@@ -1,5 +1,5 @@
+import { GradeChip } from '../../components/GradeChip';
 import { formatDay } from '../../lib/dates';
-import { Grade } from '../Run/ReportCards';
 import { ageOf, ageText } from './age';
 import type { StateData } from './StateView';
 
@@ -40,7 +40,7 @@ export function StateSummary({ state, dims, staleDays, today }: { state: StateDa
   return (
     <section className="pane sv-sum" aria-label="State summary">
       <div className="rv-fact-grade">
-        <Grade grade={overall.score === null ? null : overall.grade} big />
+        <GradeChip grade={overall.score === null ? null : overall.grade} size="big" />
         <div className="rv-fact">
           <b>Overall {scoreText}</b>
           <span>{overallLine(state)}</span>

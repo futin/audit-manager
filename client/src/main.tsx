@@ -11,6 +11,8 @@ import '@fontsource/hanken-grotesk/700.css';
 // import. Before ours: `styles.css` maps its `--uk-*` tokens and places the chip with `.rail-foot`, which wins on order.
 import 'ui-kit/styles.css';
 import './styles.css';
+// The shared view components' look (components/), imported once here rather than from each component.
+import './components/components.css';
 import { App } from './App';
 
 const root = document.getElementById('root');
