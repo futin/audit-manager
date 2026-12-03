@@ -1,0 +1,292 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { measure, snapshot } from "../tools/tests-sync.mjs";
+import { git, makeRepo } from "./helpers.mjs";
+
+const FAKE = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-suite.mjs");
+const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "tools", "tests-sync.mjs");
+const q = (p) => `'${p.replace(/'/g, "'\\''")}'`;
+
+const scratch = [];
+after(() => {
+  for (const d of scratch) fs.rmSync(d, { recursive: true, force: true });
+});
+const tmp = () => {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tests-sync-m-")));
+  scratch.push(d);
+  return d;
+};
+
+// An lcov record for `file` with `n` lines of which the first `hit` are hit, and `b` branches of which the first `bhit` are taken.
+function lcov(file, { n = 10, hit = 10, b = 0, bhit = 0 } = {}) {
+  const out = [`SF:${file}`];
+  for (let i = 1; i <= n; i++) out.push(`DA:${i},${i <= hit ? 1 : 0}`);
+  for (let i = 0; i < b; i++) out.push(`BRDA:1,0,${i},${i < bhit ? 1 : "-"}`);
+  out.push("end_of_record", "");
+  return out.join("\n");
+}
+const lcovFile = (dir, name, ...records) => {
+  const f = path.join(dir, name);
+  fs.writeFileSync(f, records.join(""));
+  return f;
+};
+const suite = (name, src, code = 0) => ({ name, command: `node ${q(FAKE)} ${q(src)} {lcov} ${code}` });
+
+function repoWith(suites, extra = {}, { commit = true } = {}) {
+  const plan = { schema: 1, suites, sources: ["src/**/*.js"], ...extra.plan };
+  return makeRepo({ ".tests-sync/plan.json": JSON.stringify(plan), "src/a.js": "a\n", "src/b.js": "b\n", ...extra.files }, { commit });
+}
+const noSnapshot = (repo) => assert.equal(fs.existsSync(path.join(repo, ".tests-sync/snapshot.json")), false);
+const tree = (repo) => git(repo, "status", "--porcelain");
+
+test("two suites are unioned into one stamp, committed alone", () => {
+  const dir = tmp();
+  const one = lcovFile(dir, "one.info", lcov("src/a.js", { n: 10, hit: 5 }), lcov("src/b.js", { n: 10, hit: 10 }));
+  const two = lcovFile(dir, "two.info", lcov("src/a.js", { n: 10, hit: 10 }));
+  const repo = repoWith([suite("one", one), suite("two", two)]);
+  const head = git(repo, "rev-parse", "HEAD");
+  const r = measure(repo, { stamp: true });
+  assert.equal(r.exitCode, 0, r.refused);
+  assert.equal(git(repo, "show", "--name-only", "--format=", "HEAD"), ".tests-sync/snapshot.json");
+  assert.equal(git(repo, "log", "-1", "--format=%s"), `test(tests-sync): stamp coverage at ${head.slice(0, 7)}`);
+  assert.equal(tree(repo), "");
+  const snap = JSON.parse(fs.readFileSync(path.join(repo, ".tests-sync/snapshot.json"), "utf8"));
+  assert.equal(snap.schema, 1);
+  assert.equal(snap.measured, head);
+  assert.equal(snap.plan, git(repo, "rev-parse", "HEAD:.tests-sync/plan.json"));
+  assert.deepEqual(snap.suites, [{ name: "one", ok: true }, { name: "two", ok: true }]);
+  assert.deepEqual(Object.keys(snap.files), ["src/a.js", "src/b.js"]);
+  assert.deepEqual(snap.files["src/a.js"], { blob: git(repo, "rev-parse", "HEAD:src/a.js"), loaded: true, lines: [10, 10], branches: [0, 0], uncovered: "" });
+  assert.deepEqual(Object.fromEntries(snapshot(repo).files.map((f) => [f.path, f.state])), { "src/a.js": "covered", "src/b.js": "covered" });
+});
+
+test("a stamp states below for a file under threshold and for one no suite loaded", () => {
+  const dir = tmp();
+  const one = lcovFile(dir, "one.info", lcov("src/a.js", { n: 10, hit: 5 }));
+  const repo = repoWith([suite("one", one)]);
+  assert.equal(measure(repo, { stamp: true }).exitCode, 0);
+  assert.deepEqual(Object.fromEntries(snapshot(repo).files.map((f) => [f.path, f.state])), { "src/a.js": "below", "src/b.js": "below" });
+});
+
+test("measure without --stamp writes nothing into the repo", () => {
+  const dir = tmp();
+  const repo = repoWith([suite("one", lcovFile(dir, "one.info", lcov("src/a.js")))]);
+  const r = measure(repo);
+  assert.equal(r.exitCode, 0);
+  assert.equal(tree(repo), "");
+  assert.deepEqual(r.files.map((f) => f.state), ["covered", "below"]);
+});
+
+test("a stamp is refused, with no file written, for each kind of dirt and each kind of bad suite", () => {
+  const dir = tmp();
+  const good = lcovFile(dir, "good.info", lcov("src/a.js"));
+  const garbage = path.join(dir, "garbage.info");
+  fs.writeFileSync(garbage, "hello world\nnot lcov\n");
+  const cases = {
+    "dirty tracked file": {
+      suites: [suite("one", good)],
+      dirty: (r) => fs.appendFileSync(path.join(r, "src/a.js"), "x\n"),
+      reason: /working tree is not clean/,
+    },
+    "untracked file": { suites: [suite("one", good)], dirty: (r) => fs.writeFileSync(path.join(r, "new.txt"), "x"), reason: /working tree is not clean/ },
+    "edited plan": {
+      suites: [suite("one", good)],
+      dirty: (r) => fs.appendFileSync(path.join(r, ".tests-sync/plan.json"), "\n"),
+      reason: /commit the plan first/,
+    },
+    "suite exits 1": { suites: [suite("one", good, 1)], reason: /one.*exit 1/ },
+    "no lcov written": { suites: [suite("one", "-")], reason: /no lcov written/ },
+    "empty lcov": { suites: [suite("one", "empty")], reason: /empty lcov/ },
+    "garbage lcov": { suites: [suite("one", garbage)], reason: /unparsable lcov/ },
+  };
+  for (const [name, c] of Object.entries(cases)) {
+    const repo = repoWith(c.suites);
+    c.dirty?.(repo);
+    const r = measure(repo, { stamp: true });
+    assert.equal(r.exitCode, 1, name);
+    assert.match(`${r.report}\n${r.refused}`, c.reason, name);
+    noSnapshot(repo);
+  }
+});
+
+test("an untracked plan.json is refused with 'commit the plan first'", () => {
+  const dir = tmp();
+  const repo = repoWith([suite("one", lcovFile(dir, "one.info", lcov("src/a.js")))], {}, { commit: false });
+  git(repo, "add", "src");
+  git(repo, "commit", "-q", "-m", "sources");
+  const r = measure(repo, { stamp: true });
+  assert.equal(r.exitCode, 1);
+  assert.match(r.refused, /commit the plan first/);
+  noSnapshot(repo);
+});
+
+test("a refused stamp still prints the full report before the reason", () => {
+  const dir = tmp();
+  const repo = repoWith([suite("one", lcovFile(dir, "one.info", lcov("src/a.js"), lcov("src/b.js")))]);
+  fs.writeFileSync(path.join(repo, "dirt.txt"), "x");
+  const r = measure(repo, { stamp: true });
+  assert.equal(r.exitCode, 1);
+  assert.match(r.report, /src\/a\.js/);
+  assert.match(r.report, /src\/b\.js/);
+  assert.match(r.report, /2\/2 covered/);
+  assert.ok(r.refused);
+});
+
+test("measure without --stamp prints the report and exits 1 when a suite fails", () => {
+  const dir = tmp();
+  const repo = repoWith([suite("one", lcovFile(dir, "one.info", lcov("src/a.js"))), suite("two", "-", 1)]);
+  const r = measure(repo);
+  assert.equal(r.exitCode, 1);
+  assert.deepEqual(r.suites, [{ name: "one", ok: true }, { name: "two", ok: false, reason: "exit 1" }]);
+  assert.match(r.report, /src\/a\.js/);
+  assert.match(r.report, /two.*exit 1/);
+});
+
+test("--setup runs plan.setup first; without it setup does not run; a failing setup stops everything", () => {
+  const dir = tmp();
+  const good = lcovFile(dir, "good.info", lcov("src/a.js"));
+  const marker = path.join(dir, "marker");
+  const gated = { name: "gated", command: `test -f ${q(marker)} && node ${q(FAKE)} ${q(good)} {lcov}` };
+  const repo = repoWith([gated], { plan: { setup: `touch ${q(marker)}` } });
+  const without = measure(repo);
+  assert.equal(without.exitCode, 1);
+  assert.equal(fs.existsSync(marker), false);
+  const withSetup = measure(repo, { setup: true });
+  assert.equal(withSetup.exitCode, 0, withSetup.refused);
+  assert.equal(fs.existsSync(marker), true);
+
+  const ran = path.join(dir, "ran");
+  const broken = repoWith([{ name: "s", command: `touch ${q(ran)} && node ${q(FAKE)} ${q(good)} {lcov}` }], { plan: { setup: "exit 3" } });
+  const failed = measure(broken, { setup: true });
+  assert.equal(failed.exitCode, 1);
+  assert.equal(fs.existsSync(ran), false);
+});
+
+test("exact lines: 796/1000 prints 79% with branches n/a, and the summary reads covered/total", () => {
+  const dir = tmp();
+  const repo = repoWith([suite("one", lcovFile(dir, "one.info", lcov("src/a.js", { n: 1000, hit: 796 }), lcov("src/b.js")))]);
+  const r = measure(repo);
+  const row = r.report.split("\n").find((l) => l.startsWith("src/a.js"));
+  assert.match(row, /79% \/ n\/a/);
+  assert.match(row, /below/);
+  assert.match(r.report, /^1\/2 covered$/m);
+});
+
+test("a snapshot already dirty in the tree does not block a re-stamp", () => {
+  const dir = tmp();
+  const repo = repoWith([suite("one", lcovFile(dir, "one.info", lcov("src/a.js")))]);
+  assert.equal(measure(repo, { stamp: true }).exitCode, 0);
+  fs.appendFileSync(path.join(repo, ".tests-sync/snapshot.json"), "\n");
+  const r = measure(repo, { stamp: true });
+  assert.equal(r.exitCode, 0, r.refused);
+  assert.equal(tree(repo), "");
+});
+
+test("--json writes the fresh files array; a path inside the repo exits 2 before any suite runs", () => {
+  const dir = tmp();
+  const good = lcovFile(dir, "good.info", lcov("src/a.js"));
+  const ran = path.join(dir, "ran");
+  const repo = repoWith([{ name: "s", command: `touch ${q(ran)} && node ${q(FAKE)} ${q(good)} {lcov}` }]);
+  const out = path.join(dir, "out.json");
+  assert.equal(measure(repo, { json: out }).exitCode, 0);
+  const files = JSON.parse(fs.readFileSync(out, "utf8"));
+  assert.deepEqual(files.map((f) => f.path), ["src/a.js", "src/b.js"]);
+  assert.deepEqual(files[0].lines, [10, 10]);
+
+  fs.rmSync(ran);
+  const inside = measure(repo, { json: path.join(repo, "out.json") });
+  assert.equal(inside.exitCode, 2);
+  assert.equal(fs.existsSync(ran), false);
+  assert.equal(fs.existsSync(path.join(repo, "out.json")), false);
+});
+
+test("no plan and a malformed plan exit 2; outside a repo exits 2", () => {
+  const bare = makeRepo({ "src/a.js": "a\n" });
+  const none = measure(bare);
+  assert.equal(none.exitCode, 2);
+  assert.equal(none.refused, "no .tests-sync/plan.json — run /tests-sync to bootstrap one");
+  const bad = makeRepo({ ".tests-sync/plan.json": "{" });
+  const r = measure(bad);
+  assert.equal(r.exitCode, 2);
+  assert.match(r.refused, /^tests-sync: plan\.json: /);
+  const outside = measure(tmp());
+  assert.equal(outside.exitCode, 2);
+  assert.equal(outside.refused, "not a git repository");
+});
+
+test("the CLI exits 2 with one usage line on an unknown flag, and keeps suite stdout off its own stdout", () => {
+  const dir = tmp();
+  const repo = repoWith([suite("one", lcovFile(dir, "one.info", lcov("src/a.js")))]);
+  const bad = spawnSync("node", [CLI, "measure", "--bogus"], { cwd: repo, encoding: "utf8" });
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /^usage: /);
+  const noValue = spawnSync("node", [CLI, "measure", "--json"], { cwd: repo, encoding: "utf8" });
+  assert.equal(noValue.status, 2);
+  const noCmd = spawnSync("node", [CLI], { cwd: repo, encoding: "utf8" });
+  assert.equal(noCmd.status, 2);
+
+  const chatty = repoWith([{ name: "s", command: `echo SUITE-NOISE; node ${q(FAKE)} ${q(path.join(dir, "one.info"))} {lcov}` }]);
+  const ok = spawnSync("node", [CLI, "measure"], { cwd: chatty, encoding: "utf8" });
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.doesNotMatch(ok.stdout, /SUITE-NOISE/);
+  assert.match(ok.stdout, /src\/a\.js/);
+  assert.match(ok.stderr, /SUITE-NOISE/);
+});
+
+test("a TMPDIR whose name contains a space still stamps", () => {
+  const dir = tmp();
+  const spaced = path.join(dir, "a b");
+  fs.mkdirSync(spaced);
+  const repo = repoWith([suite("one", lcovFile(dir, "one.info", lcov("src/a.js")))]);
+  const before = process.env.TMPDIR;
+  process.env.TMPDIR = spaced;
+  try {
+    const r = measure(repo, { stamp: true });
+    assert.equal(r.exitCode, 0, r.refused);
+  } finally {
+    if (before === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = before;
+  }
+  assert.deepEqual(fs.readdirSync(spaced), []);
+});
+
+test("report rows run worst first: below 40% before below 70% before covered", () => {
+  const dir = tmp();
+  const repo = repoWith([suite("one", lcovFile(dir, "one.info", lcov("src/a.js", { hit: 10 }), lcov("src/b.js", { hit: 7 }), lcov("src/c.js", { hit: 4 })))], {
+    files: { "src/c.js": "c\n" },
+  });
+  const r = measure(repo);
+  const order = r.report.split("\n").filter((l) => l.startsWith("src/")).map((l) => l.split(/\s+/)[0]);
+  assert.deepEqual(order, ["src/c.js", "src/b.js", "src/a.js"]);
+});
+
+test("--json into a directory that does not exist exits 2 before any suite runs", () => {
+  const dir = tmp();
+  const good = lcovFile(dir, "good.info", lcov("src/a.js"));
+  const ran = path.join(dir, "ran");
+  const repo = repoWith([{ name: "s", command: `touch ${q(ran)} && node ${q(FAKE)} ${q(good)} {lcov}` }]);
+  const out = path.join(dir, "no-such-dir", "out.json");
+  const r = spawnSync(process.execPath, [CLI, "measure", "--json", out], { cwd: repo, encoding: "utf8" });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /^tests-sync: .*--json/m);
+  assert.doesNotMatch(r.stderr, /\n\s+at /);
+  assert.equal(fs.existsSync(ran), false);
+  assert.equal(fs.existsSync(path.dirname(out)), false);
+});
+
+test("rows with equal state and line % are ordered by branch %, then path", () => {
+  const dir = tmp();
+  const rec = (f, bhit) => lcov(f, { hit: 10, b: 10, bhit });
+  const repo = repoWith([suite("one", lcovFile(dir, "one.info", rec("src/a.js", 9), rec("src/b.js", 5), rec("src/c.js", 5), rec("src/d.js", 7)))], {
+    files: { "src/c.js": "c\n", "src/d.js": "d\n" },
+    plan: { threshold: { lines: 80, branches: 99 } },
+  });
+  const r = measure(repo);
+  const order = r.report.split("\n").filter((l) => l.startsWith("src/")).map((l) => l.split(/\s+/)[0]);
+  assert.deepEqual(order, ["src/b.js", "src/c.js", "src/d.js", "src/a.js"]);
+});

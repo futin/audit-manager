@@ -1,0 +1,83 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { PlanError, inScopeSources, matchGlob, readPlan } from "../tools/plan.mjs";
+import { makeRepo } from "./helpers.mjs";
+
+const valid = { schema: 1, suites: [{ name: "a", command: "x {lcov}" }], sources: ["src/**/*.js"] };
+
+function repoWithPlan(plan) {
+  return makeRepo({ ".tests-sync/plan.json": typeof plan === "string" ? plan : JSON.stringify(plan) });
+}
+
+test("readPlan returns null when the plan file is absent", () => {
+  assert.equal(readPlan(makeRepo({ "a.txt": "x" })), null);
+});
+
+test("readPlan fills the defaults", () => {
+  const plan = readPlan(repoWithPlan(valid));
+  assert.deepEqual(plan.threshold, { lines: 80, branches: 70 });
+  assert.deepEqual(plan.exclude, []);
+  assert.deepEqual(plan.config, []);
+  assert.deepEqual(plan.sources, ["src/**/*.js"]);
+  assert.deepEqual(plan.suites, [{ name: "a", command: "x {lcov}" }]);
+});
+
+test("readPlan merges a partial threshold and keeps a full one", () => {
+  assert.deepEqual(readPlan(repoWithPlan({ ...valid, threshold: { lines: 60 } })).threshold, { lines: 60, branches: 70 });
+  assert.deepEqual(readPlan(repoWithPlan({ ...valid, threshold: { lines: 90, branches: 50 } })).threshold, { lines: 90, branches: 50 });
+});
+
+test("readPlan keeps setup, exclude and config", () => {
+  const plan = readPlan(repoWithPlan({ ...valid, setup: "pnpm i", exclude: ["src/gen/**"], config: ["jest.config.js"] }));
+  assert.equal(plan.setup, "pnpm i");
+  assert.deepEqual(plan.exclude, ["src/gen/**"]);
+  assert.deepEqual(plan.config, ["jest.config.js"]);
+});
+
+const malformed = {
+  "invalid JSON": "{ nope",
+  "schema 2": { ...valid, schema: 2 },
+  "empty suites": { ...valid, suites: [] },
+  "suite without a name": { ...valid, suites: [{ command: "x {lcov}" }] },
+  "duplicate suite names": { ...valid, suites: [{ name: "a", command: "x {lcov}" }, { name: "a", command: "y {lcov}" }] },
+  "command without {lcov}": { ...valid, suites: [{ name: "a", command: "x" }] },
+  "command with {lcov} twice": { ...valid, suites: [{ name: "a", command: "x {lcov} {lcov}" }] },
+  "sources missing": { schema: 1, suites: valid.suites },
+  "sources empty": { ...valid, sources: [] },
+  "threshold.lines 120": { ...valid, threshold: { lines: 120 } },
+  "threshold.lines -1": { ...valid, threshold: { lines: -1 } },
+};
+for (const [name, plan] of Object.entries(malformed)) {
+  test(`readPlan throws PlanError for ${name}`, () => {
+    const dir = repoWithPlan(plan);
+    assert.throws(() => readPlan(dir), (err) => err instanceof PlanError && err.message.length > 0 && !err.message.includes("\n"));
+  });
+}
+
+test("PlanError names the offending field", () => {
+  const dir = repoWithPlan({ ...valid, suites: [{ name: "a", command: "x" }] });
+  assert.throws(() => readPlan(dir), /suite "a": command must contain \{lcov\} exactly once/);
+  assert.ok(fs.existsSync(path.join(dir, ".tests-sync/plan.json")));
+});
+
+test("matchGlob", () => {
+  assert.equal(matchGlob("src/a.js", "src/**/*.js"), true);
+  assert.equal(matchGlob("src/x/y/a.js", "src/**/*.js"), true);
+  assert.equal(matchGlob("lib/a.js", "src/**/*.js"), false);
+  assert.equal(matchGlob("client/src/a/b.tsx", "client/src/**/*.{ts,tsx}"), true);
+  assert.equal(matchGlob("client/src/a.css", "client/src/**/*.{ts,tsx}"), false);
+  assert.equal(matchGlob("bin/a.js", "bin/*.js"), true);
+  assert.equal(matchGlob("bin/x/a.js", "bin/*.js"), false);
+  assert.equal(matchGlob("src/gen/b.js", "src/gen/**"), true);
+  assert.equal(matchGlob("src/ab.js", "src/a?.js"), true);
+  assert.equal(matchGlob("src/a.js", "src/a?.js"), false);
+  assert.equal(matchGlob("srcXa.js", "src.a.js"), false);
+});
+
+test("inScopeSources applies sources, exclude and the test-side rule, sorted", () => {
+  const tracked = ["src/a.js", "src/a.test.js", "src/gen/b.js", "src/test/h.js", "lib/c.js"];
+  assert.deepEqual(inScopeSources(tracked, { sources: ["src/**/*.js"], exclude: ["src/gen/**"] }), ["src/a.js"]);
+  assert.deepEqual(inScopeSources(["z.js", "a.js"], { sources: ["*.js"], exclude: [] }), ["a.js", "z.js"]);
+});

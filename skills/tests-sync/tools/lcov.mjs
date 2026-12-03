@@ -1,0 +1,85 @@
+// Parses lcov text into per-file line and branch hit counts, and unions several suites' results over the plan's source files. Zero dependencies.
+
+import path from "node:path";
+
+/** Repo-relative POSIX key for an lcov `SF:` path, or `null` when it lies outside `gitRoot`. */
+function repoKey(sf, gitRoot) {
+  const rel = path.relative(gitRoot, path.resolve(gitRoot, sf));
+  if (rel === "" || rel.split(path.sep)[0] === ".." || path.isAbsolute(rel)) return null;
+  return rel.split(path.sep).join("/");
+}
+
+/** Parses one lcov text. Records stay separate per `SF:`; a repeated `DA` line keeps the larger count; `BRDA` taken `-` counts as 0. */
+export function parseLcov(text, gitRoot) {
+  const files = new Map();
+  let current = null;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line.startsWith("SF:")) {
+      const key = repoKey(line.slice(3), gitRoot);
+      if (key === null) {
+        current = null;
+      } else {
+        current = files.get(key) ?? { lines: new Map(), branches: new Map() };
+        files.set(key, current);
+      }
+    } else if (line === "end_of_record") {
+      current = null;
+    } else if (current && line.startsWith("DA:")) {
+      const [ln, count] = line.slice(3).split(",");
+      const n = Number(ln);
+      const hits = Number(count);
+      if (Number.isInteger(n) && Number.isFinite(hits)) current.lines.set(n, Math.max(current.lines.get(n) ?? 0, hits));
+    } else if (current && line.startsWith("BRDA:")) {
+      const [ln, block, branch, taken] = line.slice(5).split(",");
+      const n = Number(ln);
+      if (!Number.isInteger(n)) continue;
+      const key = `${n}:${block}:${branch}`;
+      const hits = taken === "-" ? 0 : Number(taken) || 0;
+      const prev = current.branches.get(key);
+      current.branches.set(key, { line: n, taken: Math.max(prev?.taken ?? 0, hits) });
+    }
+  }
+  return files;
+}
+
+/** Sorted, deduplicated line numbers with runs of two or more written as `a-b`: `[3,1,2,7]` becomes `"1-3,7"`. */
+export function formatRanges(lines) {
+  const sorted = [...new Set(lines)].sort((a, b) => a - b);
+  const parts = [];
+  for (let i = 0; i < sorted.length; ) {
+    let j = i;
+    while (j + 1 < sorted.length && sorted[j + 1] === sorted[j] + 1) j++;
+    parts.push(j > i ? `${sorted[i]}-${sorted[j]}` : String(sorted[i]));
+    i = j + 1;
+  }
+  return parts.join(",");
+}
+
+/** One entry per `sources` path, unioned across suites: a line is hit if any suite hit it, a branch taken if any suite took it. */
+export function reduceCoverage(parsed, sources) {
+  const out = {};
+  for (const source of sources) {
+    const present = parsed.filter((p) => p.has(source)).map((p) => p.get(source));
+    if (present.length === 0) {
+      out[source] = { loaded: false, lines: [0, 0], branches: [0, 0], uncovered: "" };
+      continue;
+    }
+    const lines = new Map();
+    const branches = new Map();
+    for (const file of present) {
+      for (const [n, hits] of file.lines) lines.set(n, Math.max(lines.get(n) ?? 0, hits));
+      for (const [key, b] of file.branches) branches.set(key, { line: b.line, taken: Math.max(branches.get(key)?.taken ?? 0, b.taken) });
+    }
+    const uncovered = [];
+    for (const [n, hits] of lines) if (hits === 0) uncovered.push(n);
+    let branchesHit = 0;
+    for (const b of branches.values()) {
+      if (b.taken > 0) branchesHit++;
+      else uncovered.push(b.line);
+    }
+    const linesHit = [...lines.values()].filter((h) => h > 0).length;
+    out[source] = { loaded: true, lines: [linesHit, lines.size], branches: [branchesHit, branches.size], uncovered: formatRanges(uncovered) };
+  }
+  return out;
+}
