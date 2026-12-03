@@ -18,7 +18,7 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | P1 | Main | backlog-manager row | a run from 28 Nov | its reports now sit in `docs/audits/`, which the board does not read: `no-run-record` until its next `/audit` |
 | P1 | Main | guide-manager row | registered with markdown-only reports | same; a repo gets there by a manual `register.mjs` call (no run record yet) |
 | P1 | Main | KPI "Open Critical" / "Open Important" | counts | open = findings with status `new`, `still-open`, `carried-unchanged`, `carried-not-run`, each counted once |
-| P1, RT | Run | report card, a dimension not in the run | "on State · measured 12 Nov" and the State score | the dimensions in neither `dims.run` nor `dims.skipped` carry **no reason** (run.json has none); the line and score come from the repo state, and a dimension the state has not measured shows nothing under its name |
+| P1, RT | Run | report card, a dimension not in the run | "on State · measured 12 Nov" and the State score | a dimension is not in the run when it is absent from `dims.run` and either absent from `dims.skipped` or skipped as `not requested`; the line and score come from the repo state, and a dimension the state has not measured shows nothing under its name. Only census skips are drawn as skipped |
 | P1 | Run | Report tile | "markdown ›" | opens the run's `.md` as plain text in a new tab; no markdown rendering |
 | #50 | Run | Report tile | always drawn | drawn only when the run's `.md` exists beside its `.json` (`RunDetail.hasReport`); nothing in its place otherwise |
 | P1, RT | Run | findings | three findings in the New tab | the Refuted tab also lists `unparsed` auditor lines last, tagged `unparsed`, under "All dimensions" only; they open the modal in its plain form |
@@ -58,10 +58,14 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | RS | Trends | overall row | the state's overall after each run | same, from each record's state block (or the fold up to that record) |
 | RS, RT | Trends | a not-applicable dimension (db) | "–" for Now and Change, no points | same; in Scores mode its cells are empty with the reason on hover, and "–" stays for a dimension with no grade |
 | RS | Settings | Overview sort | "Newest run" | "Newest measurement", the Main board's word: the sort orders repos by their newest record, and both views share one label |
-| RT | Run, RunFinding, Trends | skeptic verdict | upheld whenever the finding has a `verification` text | read from `status` and the exact `verification` strings the skill writes (`unverified`, `census-verified`, `re-checked by its auditor`, `not re-checked`, a skeptic's reason); the spec's verdict table |
+| RT | Run, RunFinding, Trends | skeptic verdict | upheld whenever the finding has a `verification` text | read from `status` and the exact `verification` strings the skill writes (`unverified`, `census-verified`, `re-checked by its auditor`, `not re-checked…`, the docs-sync texts, a skeptic's reason); a resolved finding's text is shown neutrally; the spec's verdict table |
 | RT | RunFinding | blocks after Verification | none | **Fix** when the finding has one, and **Cited files** as location chips with their short version |
 | RT | Run, Pickers, Trends | time of day | sample times | the runId's UTC stamp in the browser's local time; an imported record's runId (`T0000NN-nogit`) shows the day alone |
 | RT | Pickers | presets | Latest run, First run | same: "Previous run" is dropped, ‹ › replace it |
 | RT | Trends | input tokens tile hover | "Auditors + skeptics, all 8 runs in range." | same, or "…, k of N runs in range; N−k carry no cost." when imported runs have none |
 | RT | Trends | Lines / Scores | Lines on | Lines is the default and is not remembered |
+| RT | Trends | Open the longest rows | no verdict chip | the shared FindingRow, with the verdict chip as on Run |
+| RT | Run | report card, Found on a dimension with no finding | `0 C 0 I 0 M ›` | the zero chips with no › and no click |
+| RT | Trends | Change on one scored column | "= 0" | `–` when the last column has no score or fewer than two columns have one |
+| RT | Trends | Last measured, a dimension scored only by carried cells | not drawn | "before this range"; Low – high `–` |
 | RT | Run, Trends, RunFinding | widths | desktop only | at ≤ 700 px the report card drops Changed / Importers / Re-check and the line under each name, Scores scrolls, the modal is full-width |
