@@ -120,5 +120,5 @@ no tokens; `runjson.mjs` says so on stderr.
     - server/src/rows/
     - shared/types.ts
   kind: subsystem
-  verified: 0251161cdd33ae88e26372d6d4b0bb9eae672a75
+  verified: bbe22ed62bec006d81c733ceaa50fc9a115d1efd
 -->

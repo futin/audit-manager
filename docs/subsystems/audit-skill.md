@@ -194,9 +194,9 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
   default runner. That default, used by the standalone `/docs-sync` CLI, keeps the repo's own config, which on the user's own repo is wanted. This
   covers the git calls only: knip has its own `--trusted` gate above.
 - **One entry guard.** Every CLI guards its main with `isMain(import.meta.url)`, which resolves `process.argv[1]` through `fs.realpathSync`; the library
-  modules (`cli`, `dimensions`, `git`, `lines`, `ledger`, `reads`, `legacy-parse`, `legacy-chain`, `report-name`, `run-schema`) have no main. Tests assert the realpath comparison lives only
-  in `cli.mjs` and that every skill CLI still runs its main through a symlinked skill directory. Without it, a CLI reached through the symlink was a
-  silent no-op that exited 0 (the comment in `cli.mjs` records the incident).
+  modules (`cli`, `dimensions`, `git`, `lines`, `ledger`, `reads`, `legacy-parse`, `legacy-chain`, `report-name`, `run-schema`, `md-links`, `test-paths`)
+  have no main. Tests assert the realpath comparison lives only in `cli.mjs` and that every skill CLI still runs its main through a symlinked skill
+  directory. Without it, a CLI reached through the symlink was a silent no-op that exited 0 (the comment in `cli.mjs` records the incident).
 - **Strict flags.** Skill CLIs that take flags parse them with `parseCli` (strict `node:util` `parseArgs`); an unknown flag or a flag missing its value is a
   usage error with exit 2 and nothing written. `register.mjs` and `import-legacy.mjs` keep their own `parseArgs` call.
 - **The census fails open.** A failing walk or section is recorded under `errors` and never stops the other sections; the census exits non-zero only when
@@ -215,5 +215,5 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
   sources:
     - skills/audit/
   kind: subsystem
-  verified: 0251161cdd33ae88e26372d6d4b0bb9eae672a75
+  verified: bbe22ed62bec006d81c733ceaa50fc9a115d1efd
 -->
