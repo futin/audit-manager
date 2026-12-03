@@ -43,6 +43,8 @@ out-of-scope:
     reason: test fixtures
   - path: skills/docs-sync/SKILL.md
     reason: the skill's own instructions, not a reference doc
+  - path: skills/tests-sync/SKILL.md
+    reason: the skill's own instructions, not a reference doc
   - path: skills/docs-sync/references/
     reason: the skill's reference prose, read by the skill at run time
   - path: .github/pull_request_template.md

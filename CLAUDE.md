@@ -1,9 +1,9 @@
 # audit-manager
 
-- `skills/audit/` and `skills/docs-sync/` scripts are zero-dependency Node ESM (built-ins only), and so is anything either skill runs. App dependencies
-  (server, client, shared, bin) live in the root `package.json`; nothing under `skills/` may import them.
+- `skills/audit/`, `skills/docs-sync/` and `skills/tests-sync/` scripts are zero-dependency Node ESM (built-ins only), and so is anything any of them
+  runs. App dependencies (server, client, shared, bin) live in the root `package.json`; nothing under `skills/` may import them.
 - Tests: `pnpm test` runs both suites — `node --test` over `skills/audit/test/*.test.mjs` (fixture repos built in tmpdirs via
-  `skills/audit/test/helpers.mjs`) and `skills/docs-sync/tools/*.test.mjs`, and Jest for `server/` and `client/`.
+  `skills/audit/test/helpers.mjs`), `skills/docs-sync/tools/*.test.mjs` and `skills/tests-sync/test/*.test.mjs`, and Jest for `server/` and `client/`.
 - Every CLI (skill and `bin/`) guards its main with `isMain(import.meta.url)` from `skills/audit/cli.mjs`, which resolves `process.argv[1]` through
   `fs.realpathSync`: the skill is reached through a symlink. Skill CLIs that take flags parse them with that file's strict `parseCli`, except
   `register.mjs` and `import-legacy.mjs`, which keep `node:util` `parseArgs` (they reject positionals; import-legacy prints the parse error), and
@@ -21,6 +21,9 @@
   PRs need a `## What's new` section. Nothing enforces the checks (private repo, no ruleset), so read them before merging.
 - Build every PR body from `.github/pull_request_template.md` and keep its `## What's new` and `## Verification` sections: `gh pr create --body`
   never loads the template, and `ci / pr-title` fails a `feat`/`fix`/`perf` PR whose `## What's new` is missing or empty.
+- A PR that touches sources, tests, `.tests-sync/plan.json` or its `config` files ends with `node skills/tests-sync/tools/tests-sync.mjs measure --stamp`
+  as its own last commit, after taking `main`; a `.tests-sync/snapshot.json` conflict is resolved by re-stamping, never by hand. The plan's `skill`
+  and `app` suites mirror `package.json` `test:skill` / `test:app` — change them together. Details: `docs/workflows/ci.md`.
 
 <!-- docs-sync:
   sources:

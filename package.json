@@ -14,7 +14,7 @@
     "dev": "nest start --watch --no-shell",
     "dev:web": "vite",
     "test": "pnpm run test:skill && pnpm run test:app",
-    "test:skill": "node --test 'skills/audit/test/*.test.mjs' 'skills/docs-sync/tools/*.test.mjs'",
+    "test:skill": "node --test 'skills/audit/test/*.test.mjs' 'skills/docs-sync/tools/*.test.mjs' 'skills/tests-sync/test/*.test.mjs'",
     "test:app": "TZ=Europe/Berlin NODE_OPTIONS=--experimental-vm-modules jest",
     "typecheck": "tsc --noEmit",
     "types:skill": "tsc --allowJs --declaration --emitDeclarationOnly --skipLibCheck --target ES2022 --module nodenext --moduleResolution nodenext --outDir dist/types-skill skills/audit/register.mjs && cp dist/types-skill/register.d.mts skills/audit/register.d.mts",
