@@ -21,6 +21,9 @@
   PRs need a `## What's new` section. Nothing enforces the checks (private repo, no ruleset), so read them before merging.
 - Build every PR body from `.github/pull_request_template.md` and keep its `## What's new` and `## Verification` sections: `gh pr create --body`
   never loads the template, and `ci / pr-title` fails a `feat`/`fix`/`perf` PR whose `## What's new` is missing or empty.
+- A PR that touches sources, tests, `.tests-sync/plan.json` or its `config` files ends with `node skills/tests-sync/tools/tests-sync.mjs measure --stamp`
+  as its own last commit, after taking `main`; a `.tests-sync/snapshot.json` conflict is resolved by re-stamping, never by hand. The plan's `skill`
+  and `app` suites mirror `package.json` `test:skill` / `test:app` — change them together. Details: `docs/workflows/ci.md`.
 
 <!-- docs-sync:
   sources:
