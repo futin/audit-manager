@@ -60,7 +60,6 @@
 /* Day item list: the top of the left column, above the presets (the mock's single view); stacked above the grid under 700px. The rows' cells are the page's. */
 .dp-pop.has-list { width: 560px }
 .dp-presets.wide { width: 248px }
-.dp-presets.wide .dp-opt:first-of-type { margin-top: 0 }
 .dp-list { display: flex; flex-direction: column; gap: 1px; padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid var(--hairline) }
 .dp-list-h { font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--ink3); text-transform: uppercase; padding: 8px 10px 6px }
 .dp-it {
