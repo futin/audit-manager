@@ -18,7 +18,8 @@
 - The board never writes into an audited repo: it reads the registry (`~/.audit-manager`, `AM_HOME`) and each repo's `audits/` folder, and compose mounts
   the projects tree read-only.
 - CI and releases are release-kit callers (`.github/workflows/`, `docs/workflows/ci.md`): PR titles are Conventional Commits, and `feat`/`fix`/`perf`
-  PRs need a `## What's new` section. Nothing enforces the checks (private repo, no ruleset), so read them before merging.
+  PRs need a `## What's new` section. Until release-kit's ruleset is applied (`docs/workflows/ci.md` §Not enforced) nothing enforces the checks, so
+  read them before merging.
 - Build every PR body from `.github/pull_request_template.md` and keep its `## What's new` and `## Verification` sections: `gh pr create --body`
   never loads the template, and `ci / pr-title` fails a `feat`/`fix`/`perf` PR whose `## What's new` is missing or empty.
 - A PR that touches sources, tests, `.tests-sync/plan.json` or its `config` files ends with `node skills/tests-sync/tools/tests-sync.mjs measure --stamp`
@@ -33,5 +34,5 @@
     - docker-compose.yml
     - .github/
   kind: index
-  verified: 98d6861f4b244f8c534652a397251ad0cd7acd6f
+  verified: 786247d46d39512cb2c97906e7ee7541551d07ee
 -->

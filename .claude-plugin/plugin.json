@@ -1,5 +1,6 @@
 {
   "name": "audit-manager",
   "description": "Incremental whole-repo audit (/audit) with a coverage ledger, docs-sync (/docs-sync) for reference docs, and tests-sync (/tests-sync) for test coverage stamps",
-  "version": "0.3.0"
+  "version": "0.3.0",
+  "license": "MIT"
 }

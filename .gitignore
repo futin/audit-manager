@@ -12,6 +12,8 @@ dist/
 
 # local env
 .env
+# …except the audit test fixture's placeholder, which the census tests count as part of their fixture repo
+!skills/audit/test/fixture/.env
 
 # client build output
 client/dist/
