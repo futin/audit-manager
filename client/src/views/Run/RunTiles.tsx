@@ -1,0 +1,132 @@
+import type { Meta, Run, RunDetail } from '../../../../shared/types';
+import { inputTokensOf } from '../../../../shared/derive';
+import { GradeChip } from '../../components/GradeChip';
+import { StatTile } from '../../components/StatTile';
+import { formatDay } from '../../lib/dates';
+import { compactNumber, runTime } from '../../lib/format';
+import { routeHref } from '../../lib/route';
+
+const num = (n: number) => n.toLocaleString('en-US');
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+/** The Overall tile's Tip: regraded first, then capped; neither gives the plain average (docs/subsystems/board.md). Null when the run has no score. */
+function overallTip(run: Run, regraded: RunDetail['regraded']): string | null {
+  const score = run.overall?.score;
+  if (typeof score !== 'number') return null;
+  // The mean of the measured dimensions: `dims.run` entries with a numeric score.
+  const scores = run.dims.run.map((d) => run.dimensions[d]?.score).filter((s): s is number => typeof s === 'number');
+  const mean = scores.length > 0 ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
+  const parts: string[] = [];
+  if (regraded) {
+    parts.push(
+      regraded.printed === null
+        ? 'The report printed no letter; this older run is shown under the current rule.'
+        : `The report printed ${regraded.printed}; this older run is shown under the current rule.`
+    );
+  }
+  const held = run.overall?.heldBy;
+  if (held) {
+    const heldScore = run.dimensions[held]?.score;
+    parts.push(typeof heldScore === 'number' ? `Capped by ${held}: ${heldScore} + ${score - heldScore}.` : `Capped by ${held}.`);
+    if (mean !== null) parts.push(`The average of the ${scores.length} measured dimensions is ${mean}.`);
+  } else if (!regraded) {
+    parts.push(`Average of ${plural(scores.length, 'dimension')}.`);
+  }
+  return parts.join(' ');
+}
+
+/** The Mode tile's Tip; null for a record with neither a tier nor a mode label (an imported record). */
+function modeTip(mode: RunDetail['mode']): string | null {
+  if (!mode.tier && !mode.label) return null;
+  const parts: string[] = [];
+  if (mode.tier) parts.push(`Tier ${mode.tier}.`);
+  if (mode.label === 'incremental') {
+    parts.push('Incremental: changed files, their importers and a ~15% re-check.');
+    for (const f of mode.fullDims) parts.push(f.reason ? `${f.dim} ran full — ${f.reason}.` : `${f.dim} ran full.`);
+  } else if (mode.label === 'full') {
+    parts.push('Full: every file in scope.');
+  }
+  return parts.join(' ');
+}
+
+function LocTile({ run }: { run: Run }) {
+  const loc = run.census?.loc;
+  if (!loc) return <StatTile value="–" label="source LOC" />;
+  if (loc.source === null || loc.source === undefined) return <StatTile value={compactNumber(loc.total)} label="total LOC" />;
+  return <StatTile value={compactNumber(loc.source)} label="source LOC" tip={`${num(loc.source)} lines of source · ${num(loc.total)} lines in total`} />;
+}
+
+function FileIcon() {
+  return (
+    <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M4 2.5h5.5L12 5v8.5H4z" />
+      <path d="M9.5 2.5V5H12M6 8h4M6 10.5h4" />
+    </svg>
+  );
+}
+
+/** The run summary: a big grade chip of the run's overall, then one row of tiles in the spec's order (docs/subsystems/board.md). */
+export function RunTiles({ detail, meta, rowId, today }: { detail: RunDetail; meta: Meta; rowId: string; today: string }) {
+  const { run, prior, stateAfter, mode } = detail;
+  const score = run.overall?.score;
+  const tokens = inputTokensOf(run);
+  const priorTime = prior ? runTime(prior.runId) : null;
+  return (
+    <section className="pane rv-sum" aria-label="Run summary">
+      <GradeChip grade={run.overall?.grade} size="big" />
+      <div className="rv-tiles">
+        <StatTile value={typeof score === 'number' ? score : '–'} label="overall · this run" tip={overallTip(run, detail.regraded) ?? undefined} />
+        {stateAfter && (
+          <StatTile
+            value={
+              <>
+                <GradeChip grade={stateAfter.grade} size="sm" />
+                {stateAfter.score ?? '–'}
+              </>
+            }
+            label="state after run"
+            href={routeHref({ view: 'state', rowId })}
+            tip="The repo's state once this run was applied: every dimension's latest measurement, whichever run made it."
+          />
+        )}
+        <StatTile value={mode.tier ?? '–'} label={mode.label ?? 'mode'} tip={modeTip(mode) ?? undefined} />
+        <LocTile run={run} />
+        <StatTile value={run.dims.run.length} suffix={`of ${meta.dimensions.length}`} label="dimensions" />
+        <StatTile
+          value={tokens === null ? '–' : compactNumber(tokens)}
+          label="input tokens"
+          tip={run.cost ? `${run.cost.agents} agents: auditors + skeptics` : undefined}
+        />
+        {prior ? (
+          <StatTile
+            value={
+              // The spec labels this tile "prior run" with no ›, so the value is the link rather than the whole tile.
+              <a href={routeHref({ view: 'run', rowId, runId: prior.runId })}>
+                {formatDay(prior.runDay, today)}
+                {priorTime && <i> {priorTime}</i>}
+              </a>
+            }
+            label="prior run"
+          />
+        ) : (
+          <StatTile value="–" label="prior run" tip="This is the repo's first run record." />
+        )}
+        {detail.hasReport && (
+          <StatTile
+            className="rv-st-report"
+            value={
+              <>
+                <FileIcon />
+                Report
+              </>
+            }
+            label="markdown"
+            href={`/api/rows/${encodeURIComponent(rowId)}/runs/${encodeURIComponent(run.runId)}/report`}
+            newTab
+            tip="Opens the run's markdown report in a new tab"
+          />
+        )}
+      </div>
+    </section>
+  );
+}

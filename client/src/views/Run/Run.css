@@ -17,10 +17,25 @@
 .seg .n { font-size: 11px; color: var(--ink3); font-weight: 600 }
 .chip { height: 32px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--hairline2); background: var(--strip); font-size: 13px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap }
 
-.rv-facts { display: flex; align-items: center; gap: 10px 28px }
-/* The facts wrap among themselves; the Markdown report chip never leaves the strip's right edge. */
-.rv-facts-main { flex: 1 1 0; min-width: 0; display: flex; flex-wrap: wrap; gap: 10px 28px; align-items: center }
-.rv-facts > .chip { flex: none }
+/* ‹, the run picker chip, › (the mock's .rsw); a disabled end stays focusable so its Tip shows on keyboard focus. */
+.rv-rsw { display: flex; align-items: center; gap: 6px }
+.rv-rsw .ib { width: 32px; height: 32px; border-radius: 10px }
+.rv-rsw .ib.off { opacity: .35; cursor: default }
+.rv-rsw .ib.off:hover { background: var(--strip); color: var(--ink2) }
+.rv-rsw .dp-chip { min-width: 292px }
+/* The picker's day-list cells (the mock's .opt .tm / .wh / .sc). */
+.rv-pk-tm { width: 38px; flex: none; font-weight: 600; font-variant-numeric: tabular-nums }
+.rv-pk-wh { flex: 1; min-width: 0; font-size: 12px; color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.rv-pk-sc { width: 18px; flex: none; font-size: 12px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums }
+
+/* Summary: the big grade chip, then the tiles (the mock's .stats.sum). */
+.rv-sum { display: flex; flex-wrap: wrap; align-items: stretch; gap: 12px }
+/* The size repeats components.css's .gr.big at a higher specificity: Overview.css's own 40 px .gr.big would otherwise win by load order. */
+.rv-sum > .gr.big { align-self: center; width: 56px; height: 52px; border-radius: 14px; font-size: 28px }
+.rv-tiles { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(94px, 1fr)); gap: 6px }
+.rv-st-report b { display: inline-flex; align-items: center; gap: 6px; height: 20px; font-size: 14px }
+
+/* State's summary strip (StateSummary.tsx) still draws on these. */
 .rv-fact-grade { display: flex; align-items: center; gap: 12px }
 .rv-fact { display: flex; flex-direction: column; gap: 2px }
 .rv-fact b { font-size: 14px; font-weight: 600 }

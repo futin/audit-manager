@@ -4,12 +4,13 @@ import * as React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { REQUEST_TIMEOUT_MS } from '../../client/src/lib/api';
 import { tabRows } from '../../client/src/lib/findings';
+import { gradeClass } from '../../client/src/lib/grades';
 import { useRoute } from '../../client/src/lib/route';
 import { RunView } from '../../client/src/views/Run/RunView';
 import { modeOf } from '../../shared/derive';
 import { BANDS } from '../bands';
 import type { Finding, Meta, RowSummary, Run, RunDetail, RunListItem } from '../../shared/types';
-import { baseRun, strippedRun } from '../fixtures';
+import { baseRun, measuredRun, runAt, strippedRun } from '../fixtures';
 
 const DIMS = ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security'];
 const meta: Meta = { projectsRoot: '/p', registryCount: 3, dimensions: DIMS, bands: BANDS };
@@ -37,7 +38,17 @@ const bareRow = (state: 'no-run-record' | 'folder-not-found', extra: Partial<Row
 function detailOf(run: Run, over: Partial<RunDetail> = {}): RunDetail {
   return { run, runDay: '2026-11-30', file: '2026-11-30-audit.json', prior: null, open: { C: 0, I: 1, M: 5 }, mode: modeOf(run, DIMS), regraded: null, hasReport: true, stateAfter: null, ...over };
 }
-const runsList = (...days: [string, string][]): RunListItem[] => days.map(([runId, runDay]) => ({ runId, runDay, tier: 'deep', overall: { grade: 'B', score: null, heldBy: null, regraded: null }, open: { C: 0, I: 0, M: 0 }, measured: { dims: [], all: false } }));
+/** `[runId, runDay, overrides?]` per run, oldest first as `GET …/runs` serves them. */
+const runsList = (...days: [string, string, Partial<RunListItem>?][]): RunListItem[] =>
+  days.map(([runId, runDay, over]) => ({
+    runId,
+    runDay,
+    tier: 'deep',
+    overall: { grade: 'B', score: null, heldBy: null, regraded: null },
+    open: { C: 0, I: 0, M: 0 },
+    measured: { dims: [], all: false },
+    ...over
+  }));
 
 const json = (body: unknown, status = 200) =>
   Promise.resolve({ ok: status < 400, status, headers: { get: () => 'application/json' }, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
@@ -59,7 +70,6 @@ function renderRun(row: RowSummary, route: { runId?: string; findingId?: string 
   return render(<RunView rows={[row]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} today={TODAY} />);
 }
 const loaded = () => screen.findByRole('region', { name: 'Run summary' });
-const fact = (container: HTMLElement, key: string) => container.querySelector(`[data-fact="${key}"]`) as HTMLElement;
 const card = (name: string) => screen.getByRole('heading', { name, level: 3 }).closest('.rv-card') as HTMLElement;
 
 afterEach(() => {
@@ -67,18 +77,48 @@ afterEach(() => {
   window.location.hash = '';
 });
 
+const A = '20261127T090000-a0a0a0a';
+const C1 = '20261130T080000-c0ffee1';
+const C2 = '20261130T101500-c0ffee2';
+/** An imported record's runId: no time of day. */
+const I = '20261130T000001-nogit';
+const three = () => runsList([A, '2026-11-27'], [C1, '2026-11-30'], [C2, '2026-11-30']);
+
+const summary = () => screen.getByRole('region', { name: 'Run summary' });
+/** The summary tile whose label reads `label` exactly (a link tile's label ends in ` ›`). */
+const tile = (label: string) => within(summary()).getByText(label, { selector: '.st > span' }).closest('.st') as HTMLElement;
+const value = (t: HTMLElement) => t.querySelector('b') as HTMLElement;
+
+/** Opens `runId` (on `runDay`) with `runs` as the row's run list, the hash already on that run. */
+async function loadAt(runId: string, runs: RunListItem[], over: Partial<RunDetail> = {}, runDay = '2026-11-30') {
+  const f = mockApi({ detail: detailOf(runAt(runId), { runDay, ...over }), runs });
+  window.location.hash = `#/r/cad/run/${runId}`;
+  renderRun(okRow(runId), { runId });
+  await loaded();
+  return f;
+}
+
 describe('RunView header', () => {
-  it('writes the run day, tier and short commit, taking the day from runDay and not the record date', async () => {
+  it('labels the chip with the run day, local time, tier and short commit, and draws no line under the path', async () => {
     const run = baseRun();
     expect(run.date).toBe('2026-11-29');
     mockApi({ detail: detailOf(run) });
-    renderRun(okRow(run.runId));
+    const { container } = renderRun(okRow(run.runId));
     await loaded();
-    expect(screen.getByText('30 Nov · deep · f791402')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '30 Nov 2026 · 11:15 · deep · f791402' })).toBeInTheDocument();
+    expect(container.querySelector('.rv-line')).toBeNull();
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent('Overview / claude-agents-dashboard');
     expect(screen.getByRole('link', { name: 'Trends' })).toHaveAttribute('href', '#/r/cad/trends');
     expect(screen.getByRole('link', { name: 'Run' })).toHaveAttribute('href', `#/r/cad/run/${run.runId}`);
     expect(screen.getByRole('link', { name: 'State' })).toHaveAttribute('href', '#/r/cad');
+  });
+
+  it("an imported record's chip reads the day alone", async () => {
+    const run = { ...strippedRun(), runId: I };
+    mockApi({ detail: detailOf(run), runs: runsList([I, '2026-11-30']) });
+    renderRun(okRow(I), { runId: I });
+    await loaded();
+    expect(screen.getByRole('button', { name: '30 Nov 2026' })).toBeInTheDocument();
   });
 
   it('opens the latest run when the route names none', async () => {
@@ -92,167 +132,237 @@ describe('RunView header', () => {
   it('renders a record with only the required fields', async () => {
     const run = strippedRun();
     mockApi({ detail: detailOf(run) });
-    const { container } = renderRun(okRow(run.runId), { runId: run.runId });
+    renderRun(okRow(run.runId), { runId: run.runId });
     await loaded();
-    expect(container.querySelector('.rv-line')).toHaveTextContent(/^30 Nov$/);
-    expect(fact(container, 'overall')).toHaveTextContent('Overall –');
-    expect(fact(container, 'loc').querySelector('b')).toHaveTextContent('–');
-    expect(fact(container, 'agents').querySelector('b')).toHaveTextContent('–');
+    expect(screen.getByRole('button', { name: '30 Nov 2026 · 10:00' })).toBeInTheDocument();
+    expect(value(tile('overall · this run'))).toHaveTextContent(/^–$/);
+    expect(value(tile('mode'))).toHaveTextContent(/^–$/);
+    expect(value(tile('source LOC'))).toHaveTextContent(/^–$/);
+    expect(value(tile('input tokens'))).toHaveTextContent(/^–$/);
     const fe = card('fe-be');
     expect(within(fe).getByText('no coverage ledger')).toBeInTheDocument();
     expect(fe.querySelector('.gr')).toHaveTextContent('–');
   });
 });
 
-describe('RunView facts', () => {
-  it('shows the overall grade, mode note, LOC, dimensions, agents, first record and the report link', async () => {
-    const run = baseRun();
-    run.overall = { grade: 'B', bump: false, score: 78 };
-    mockApi({ detail: detailOf(run) });
-    const { container } = renderRun(okRow(run.runId));
-    await loaded();
-    expect(fact(container, 'overall')).toHaveTextContent('Overall B 78');
-    expect(fact(container, 'mode')).toHaveTextContent('deep · incremental');
-    expect(fact(container, 'mode')).toHaveTextContent('security ran full — census unavailable for security');
-    expect(screen.getByText('66,683 source · 189,949 total')).toBeInTheDocument();
-    expect(screen.getByText('4 run · 1 skipped')).toBeInTheDocument();
-    expect(screen.getByText('9 agents')).toBeInTheDocument();
-    expect(screen.getByText('first record')).toBeInTheDocument();
-    const report = screen.getByRole('link', { name: 'Markdown report' });
-    expect(report).toHaveAttribute('href', `/api/rows/${ID}/runs/${run.runId}/report`);
-    expect(report).toHaveAttribute('target', '_blank');
-    expect(report).toHaveAttribute('rel', 'noopener');
+describe('RunView older and newer', () => {
+  it('on a middle run, ‹ links to the older run and › to the newer, each with a Tip naming it', async () => {
+    await loadAt(C1, three());
+    const older = screen.getByRole('link', { name: 'Older run' });
+    expect(older).toHaveAttribute('href', `#/r/cad/run/${A}`);
+    expect(older).toHaveAccessibleDescription('Older run · 27 Nov 10:00');
+    const newer = screen.getByRole('link', { name: 'Newer run' });
+    expect(newer).toHaveAttribute('href', `#/r/cad/run/${C2}`);
+    expect(newer).toHaveAccessibleDescription('Newer run · 30 Nov 11:15');
   });
 
-  it('draws no Markdown report link for a run without a report', async () => {
-    const run = baseRun();
-    mockApi({ detail: detailOf(run, { hasReport: false }) });
-    renderRun(okRow(run.runId));
-    await loaded();
-    expect(screen.queryByRole('link', { name: 'Markdown report' })).not.toBeInTheDocument();
-    expect(screen.queryByText('Markdown report')).not.toBeInTheDocument();
+  it('on the first run, ‹ is disabled and says so', async () => {
+    await loadAt(A, three(), {}, '2026-11-27');
+    const older = screen.getByRole('button', { name: 'Older run' });
+    expect(older).toHaveAttribute('aria-disabled', 'true');
+    expect(older).toHaveAccessibleDescription('This is the first run');
+    expect(screen.getByRole('link', { name: 'Newer run' })).toHaveAttribute('href', `#/r/cad/run/${C1}`);
   });
 
-  it('a run that left part of the state to earlier runs adds the state after it under the overall, linking to State', async () => {
-    const run = baseRun();
-    run.overall = { grade: 'C', bump: false, score: 70 };
-    mockApi({ detail: detailOf(run, { stateAfter: { grade: 'B', score: 86 } }) });
-    const { container } = renderRun(okRow(run.runId));
+  it('on the latest run, › is disabled and says so', async () => {
+    await loadAt(C2, three());
+    const newer = screen.getByRole('button', { name: 'Newer run' });
+    expect(newer).toHaveAttribute('aria-disabled', 'true');
+    expect(newer).toHaveAccessibleDescription('This is the latest run');
+    expect(screen.getByRole('link', { name: 'Older run' })).toHaveAttribute('href', `#/r/cad/run/${C1}`);
+  });
+});
+
+describe('RunView summary tiles', () => {
+  const show = async (run: Run, over: Partial<RunDetail> = {}) => {
+    mockApi({ detail: detailOf(run, over), runs: runsList([run.runId, '2026-11-30']) });
+    renderRun(okRow(run.runId), { runId: run.runId });
     await loaded();
-    const link = within(fact(container, 'overall')).getByRole('link', { name: 'state after this run: B 86' });
-    expect(link).toHaveAttribute('href', `#/r/${ID}`);
+  };
+  const noTip = (t: HTMLElement) => expect(t).not.toHaveAttribute('aria-describedby');
+  /** fe-be 62, runtime 88, docs 90, security 95: a mean of 84. */
+  const scored = (overall: Run['overall']) => {
+    const run = measuredRun(C1, { 'fe-be': 62, runtime: 88, docs: 90, security: 95 });
+    run.overall = overall;
+    return run;
+  };
+  const CAPPED = 'Capped by fe-be: 62 + 15. The average of the 4 measured dimensions is 84.';
+  const REGRADED_C = 'The report printed C; this older run is shown under the current rule.';
+
+  it('a big grade chip of the run overall, then the tiles in order', async () => {
+    const run = baseRun();
+    await show(run);
+    const big = summary().querySelector('.gr.big');
+    expect(big).toHaveTextContent(/^B$/);
+    expect(big).toHaveClass(gradeClass('B'));
+    const labels = Array.from(summary().querySelectorAll('.st > span')).map((s) => s.textContent);
+    expect(labels).toEqual(['overall · this run', 'incremental', 'source LOC', 'dimensions', 'input tokens', 'prior run', 'markdown ›']);
   });
 
-  it('a state after with no score reads a dash', async () => {
-    const run = baseRun();
-    mockApi({ detail: detailOf(run, { stateAfter: { grade: null, score: null } }) });
-    const { container } = renderRun(okRow(run.runId));
-    await loaded();
-    expect(within(fact(container, 'overall')).getByRole('link', { name: 'state after this run: –' })).toBeInTheDocument();
+  describe('Overall', () => {
+    it('capped: the score, and the cap and the mean on hover', async () => {
+      await show(scored({ grade: 'B', bump: false, score: 77, heldBy: 'fe-be' }));
+      const t = tile('overall · this run');
+      expect(value(t)).toHaveTextContent(/^77$/);
+      expect(t).toHaveAccessibleDescription(CAPPED);
+    });
+
+    it('not capped: the average of the measured dimensions', async () => {
+      await show(scored({ grade: 'B', bump: false, score: 84 }));
+      expect(tile('overall · this run')).toHaveAccessibleDescription('Average of 4 dimensions.');
+    });
+
+    it('one scored dimension is singular', async () => {
+      const run = measuredRun(C1, { docs: 80 });
+      run.overall = { grade: 'B', bump: false, score: 80 };
+      await show(run);
+      expect(tile('overall · this run')).toHaveAccessibleDescription('Average of 1 dimension.');
+    });
+
+    it('regraded and capped: the printed letter first, then the cap', async () => {
+      await show(scored({ grade: 'B', bump: false, score: 77, heldBy: 'fe-be' }), { regraded: { printed: 'C' } });
+      expect(tile('overall · this run')).toHaveAccessibleDescription(`${REGRADED_C} ${CAPPED}`);
+    });
+
+    it('regraded with no printed letter', async () => {
+      await show(scored({ grade: 'B', bump: false, score: 84 }), { regraded: { printed: null } });
+      expect(tile('overall · this run')).toHaveAccessibleDescription('The report printed no letter; this older run is shown under the current rule.');
+    });
+
+    it('no score: a dash and no Tip', async () => {
+      await show(scored({ grade: 'B', bump: false, score: null }));
+      const t = tile('overall · this run');
+      expect(value(t)).toHaveTextContent(/^–$/);
+      noTip(t);
+    });
   });
 
-  it('a run that measured every dimension of its state draws no state-after line', async () => {
-    const run = baseRun();
-    run.overall = { grade: 'B', bump: false, score: 78 };
-    mockApi({ detail: detailOf(run) });
-    const { container } = renderRun(okRow(run.runId));
-    await loaded();
-    expect(fact(container, 'overall')).not.toHaveTextContent(/state after/);
+  it("state after run reads the state's grade and score, links to State and explains itself", async () => {
+    await show(scored({ grade: 'B', bump: false, score: 84 }), { stateAfter: { grade: 'A', score: 91 } });
+    const t = tile('state after run ›');
+    expect(t).toHaveAttribute('href', '#/r/cad');
+    const chip = value(t).querySelector('.gr');
+    expect(chip).toHaveTextContent(/^A$/);
+    expect(chip).toHaveClass('sm', gradeClass('A'));
+    expect(value(t)).toHaveTextContent(/^A\s*91$/);
+    expect(t).toHaveAccessibleDescription("The repo's state once this run was applied: every dimension's latest measurement, whichever run made it.");
   });
 
-  describe('overall score and the line under it', () => {
-    const withOverall = (overall: Run['overall'], scores: Record<string, number | null> = {}) => {
+  it('no state after run when the run measured the whole state', async () => {
+    await show(baseRun());
+    expect(within(summary()).queryByText('state after run ›')).toBeNull();
+  });
+
+  describe('Mode', () => {
+    const withMode = (mode: Run['mode'], tier: Run['tier'] | null = 'deep') => {
       const run = baseRun();
-      run.overall = overall;
-      for (const [d, score] of Object.entries(scores)) if (run.dimensions[d]) run.dimensions[d].score = score;
+      run.mode = mode;
+      if (tier === null) delete run.tier;
+      else run.tier = tier;
       return run;
     };
-    const show = async (run: Run, over: Partial<RunDetail> = {}) => {
-      mockApi({ detail: detailOf(run, over) });
-      const { container } = renderRun(okRow(run.runId));
-      await loaded();
-      return fact(container, 'overall');
-    };
+    const INC = 'Incremental: changed files, their importers and a ~15% re-check.';
 
-    it('plain: letter and score, no second line', async () => {
-      const f = await show(withOverall({ grade: 'B', bump: false, score: 78 }));
-      expect(f.querySelector('b')).toHaveTextContent('Overall B 78');
-      expect(f.querySelector('.rv-fact span')).toBeNull();
-      expect(f.querySelector('.gr.big')).not.toHaveAttribute('title');
+    it('incremental: tier, the mode, and each full dimension with its reason', async () => {
+      await show(withMode({ 'fe-be': { mode: 'delta' }, docs: { mode: 'full', reason: 'no ledger' } }));
+      const t = tile('incremental');
+      expect(value(t)).toHaveTextContent(/^deep$/);
+      expect(t).toHaveAccessibleDescription(`Tier deep. ${INC} docs ran full — no ledger.`);
     });
 
-    it('capped: held by the dimension with its own score', async () => {
-      const f = await show(withOverall({ grade: 'D', bump: false, score: 52, heldBy: 'runtime' }, { runtime: 37 }));
-      expect(f.querySelector('b')).toHaveTextContent('Overall D 52');
-      expect(f.querySelector('.rv-fact span')).toHaveTextContent('held by runtime (37)');
+    it('a full dimension without a reason', async () => {
+      await show(withMode({ 'fe-be': { mode: 'delta' }, docs: { mode: 'full' } }));
+      expect(tile('incremental')).toHaveAccessibleDescription(`Tier deep. ${INC} docs ran full.`);
     });
 
-    it('regraded: the printed letter replaces the line', async () => {
-      const f = await show(withOverall({ grade: 'B', bump: false, score: 78 }), { regraded: { printed: 'F' } });
-      expect(f.querySelector('.rv-fact span')).toHaveTextContent('regraded — report printed F');
+    it('every dimension full', async () => {
+      await show(withMode({ 'fe-be': { mode: 'full' }, docs: { mode: 'full' } }));
+      expect(tile('full')).toHaveAccessibleDescription('Tier deep. Full: every file in scope.');
     });
 
-    it('regraded and capped: regraded line, held-by text on the big chip', async () => {
-      const f = await show(withOverall({ grade: 'C', bump: false, score: 70, heldBy: 'fe-be' }, { 'fe-be': 63 }), { regraded: { printed: 'F' } });
-      expect(f).toHaveTextContent('regraded — report printed F');
-      expect(f).not.toHaveTextContent('held by');
-      expect(f.querySelector('.gr.big')).toHaveAttribute('title', 'held by fe-be (63)');
+    it('quick tier: no mode label', async () => {
+      await show(withMode({ 'fe-be': { mode: 'full', reason: 'quick tier' } }, 'quick'));
+      const t = tile('mode');
+      expect(value(t)).toHaveTextContent(/^quick$/);
+      expect(t).toHaveAccessibleDescription('Tier quick.');
     });
 
-    it('regraded with no printed grade and capped: shows the held-by line', async () => {
-      const f = await show(withOverall({ grade: 'C', bump: false, score: 70, heldBy: 'fe-be' }, { 'fe-be': 63 }), { regraded: { printed: null } });
-      expect(f.querySelector('.rv-fact span')).toHaveTextContent('held by fe-be (63)');
-      expect(f).not.toHaveTextContent('regraded');
-    });
-
-    it('a grade without a score reads Overall –', async () => {
-      const f = await show(withOverall({ grade: 'B', bump: false, score: null }));
-      expect(f.querySelector('b')).toHaveTextContent(/^Overall –$/);
-    });
-
-    it('held by a dimension without a score drops the parenthesis', async () => {
-      const f = await show(withOverall({ grade: 'D', bump: false, score: 52, heldBy: 'runtime' }, { runtime: null }));
-      expect(f.querySelector('.rv-fact span')).toHaveTextContent(/^held by runtime$/);
-    });
-
-    it('never says a bump was applied', async () => {
-      await show(withOverall({ grade: 'B', bump: true, score: 78 }));
-      expect(screen.queryByText(/one-letter bump applied/)).toBeNull();
+    it('no tier but a mode label: the Tip without the tier sentence', async () => {
+      await show(withMode({ 'fe-be': { mode: 'delta' } }, null));
+      const t = tile('incremental');
+      expect(value(t)).toHaveTextContent(/^–$/);
+      expect(t).toHaveAccessibleDescription(INC);
     });
   });
 
-  it('a dimension card shows chip, bold score, then the name; a skipped one shows a dash and no score', async () => {
-    const run = baseRun();
-    run.dimensions['fe-be'].score = 77;
-    mockApi({ detail: detailOf(run) });
-    renderRun(okRow(run.runId));
-    await loaded();
-    const top = card('fe-be').querySelector('.rv-card-top') as HTMLElement;
-    const kids = Array.from(top.children);
-    expect(kids[0]).toHaveClass('gr');
-    expect(kids[1]).toHaveClass('rv-card-score');
-    expect(kids[1]).toHaveTextContent('77');
-    expect(kids[2]).toHaveTextContent('fe-be');
-    const skipped = card(run.dims.skipped[0].dim);
-    expect(skipped.querySelector('.gr')).toHaveTextContent('–');
-    expect(skipped.querySelector('.rv-card-score')).toBeNull();
+  it('source LOC compact, both counts on hover', async () => {
+    await show(baseRun());
+    const t = tile('source LOC');
+    expect(value(t)).toHaveTextContent(/^66\.7K$/);
+    expect(t).toHaveAccessibleDescription('66,683 lines of source · 189,949 lines in total');
   });
 
-  it('links the prior run with its date', async () => {
+  it('no source count: the total, labelled total LOC, no Tip', async () => {
     const run = baseRun();
-    mockApi({ detail: detailOf(run, { prior: { runId: 'rp', runDay: '2026-11-27' } }) });
-    renderRun(okRow(run.runId));
-    await loaded();
-    expect(screen.getByRole('link', { name: '27 Nov' })).toHaveAttribute('href', '#/r/cad/run/rp');
+    run.census!.loc = { total: 189949, source: null as unknown as number, docs: 0 };
+    await show(run);
+    const t = tile('total LOC');
+    expect(value(t)).toHaveTextContent(/^189\.9K$/);
+    noTip(t);
   });
 
-  it('leaves out the total-only source and shows the total alone', async () => {
+  it('dimensions: the run count out of the skill dimensions', async () => {
+    await show(baseRun());
+    const v = value(tile('dimensions'));
+    expect(v).toHaveTextContent(/^4 of 8$/);
+    expect(v.querySelector('i')?.textContent).toBe(' of 8');
+  });
+
+  it('input tokens compact, the agents on hover', async () => {
+    await show(baseRun());
+    const t = tile('input tokens');
+    expect(value(t)).toHaveTextContent(/^1\.2K$/);
+    expect(t).toHaveAccessibleDescription('9 agents: auditors + skeptics');
+  });
+
+  it('prior run: day and time, linking to that run', async () => {
+    await show(baseRun(), { prior: { runId: A, runDay: '2026-11-27' } });
+    const v = value(tile('prior run'));
+    expect(v).toHaveTextContent(/^27 Nov 10:00$/);
+    expect(v.querySelector('i')?.textContent).toBe(' 10:00');
+    expect(within(v).getByRole('link')).toHaveAttribute('href', `#/r/cad/run/${A}`);
+  });
+
+  it("no prior run: a dash, and the repo's first run record on hover", async () => {
+    await show(baseRun());
+    const t = tile('prior run');
+    expect(value(t)).toHaveTextContent(/^–$/);
+    expect(t).toHaveAccessibleDescription("This is the repo's first run record.");
+  });
+
+  it('the report tile opens the markdown report in a new tab', async () => {
     const run = baseRun();
-    run.census!.loc = { total: 1200, source: null as unknown as number, docs: 0 };
-    mockApi({ detail: detailOf(run) });
-    renderRun(okRow(run.runId));
-    await loaded();
-    expect(screen.getByText('1,200 total')).toBeInTheDocument();
+    await show(run);
+    const t = tile('markdown ›');
+    expect(t).toHaveAttribute('href', `/api/rows/${ID}/runs/${run.runId}/report`);
+    expect(t).toHaveAttribute('target', '_blank');
+    expect(value(t)).toHaveTextContent(/^Report$/);
+    expect(t).toHaveAccessibleDescription("Opens the run's markdown report in a new tab");
+  });
+
+  it('no report tile for a run without a report', async () => {
+    await show(baseRun(), { hasReport: false });
+    expect(within(summary()).queryByText('markdown ›')).toBeNull();
+  });
+
+  it('an imported record: dashes, no time, and no null, NaN or dangling separator anywhere', async () => {
+    await show({ ...strippedRun(), runId: I });
+    for (const label of ['overall · this run', 'mode', 'source LOC', 'input tokens', 'prior run']) expect(value(tile(label))).toHaveTextContent(/^–$/);
+    for (const label of ['overall · this run', 'mode', 'source LOC', 'input tokens']) noTip(tile(label));
+    const text = summary().textContent ?? '';
+    expect(text).not.toMatch(/null|NaN|undefined/);
+    expect(text).not.toMatch(/·\s*(·|$)/);
+    for (const t of Array.from(summary().querySelectorAll('.st'))) expect(t.textContent).not.toMatch(/(^\s*·|·\s*$)/);
   });
 });
 
@@ -355,7 +465,7 @@ describe('RunView findings', () => {
     renderRun(okRow(run.runId));
     await loaded();
     expect(screen.getByText('No findings in this run.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^New/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^New \d/ })).toBeNull();
     expect(screen.queryByRole('complementary', { name: 'Finding detail' })).toBeNull();
   });
 
@@ -541,7 +651,7 @@ describe('RunView findings across shell re-renders', () => {
     mockApi({ detail: detailOf(run) });
     render(<Routed run={run} />);
     await loaded();
-    expect(screen.getByRole('button', { name: /^New/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: /^New \d/ })).toHaveAttribute('aria-pressed', 'true');
     const target = ids(run, 'resolved')[0]!;
     act(() => {
       window.location.hash = `#/r/${ID}/run/${run.runId}/f/${target}`;
@@ -587,44 +697,109 @@ describe('RunView not covered', () => {
 });
 
 describe('RunView run picker', () => {
-  const picker = async () => {
-    const run = baseRun();
-    mockApi({ detail: detailOf(run), runs: runsList(['a', '2026-11-27'], ['b', '2026-11-29'], ['c1', '2026-11-30'], ['c2', '2026-11-30']) });
-    renderRun(okRow(run.runId));
-    await loaded();
-    await waitFor(() => expect(screen.getByRole('button', { name: /30 Nov/ })).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: /30 Nov/ }));
-  };
+  const cell = (day: string) => document.querySelector(`button[data-day="${day}"]`) as HTMLButtonElement;
+  const dots = (day: string) => cell(day).querySelectorAll('.dp-dot').length;
+  const rows = () => Array.from(document.querySelectorAll<HTMLElement>('.dp-list .dp-it'));
+  const times = () => rows().map((r) => r.querySelector('.rv-pk-tm')?.textContent ?? null);
+  const open = () => fireEvent.click(screen.getByRole('button', { name: /^30 Nov 2026 · / }));
+  const hint = (name: RegExp) => screen.getByRole('button', { name }).querySelector('.dp-hint');
 
-  it('labels the chip with the day, tier and short commit', async () => {
-    const run = baseRun();
-    mockApi({ detail: detailOf(run), runs: runsList(['a', '2026-11-27']) });
-    renderRun(okRow(run.runId));
-    await loaded();
-    const chip = screen.getByRole('button', { name: /2026 · / });
-    expect(chip.textContent).toMatch(/^\d{1,2} \w{3} 2026 · deep · [0-9a-f]{7}$/);
+  it("opens on the open run's day: its runs newest first, the open one checked, over the footer note", async () => {
+    await loadAt(C1, three());
+    open();
+    expect(screen.getByText('Runs on 30 Nov · 2 runs')).toBeInTheDocument();
+    expect(times()).toEqual(['11:15', '09:00']);
+    expect(rows()[1]).toHaveAttribute('aria-current', 'true');
+    expect(rows()[0]).not.toHaveAttribute('aria-current');
+    expect(screen.getByText('one dot per run that day · a day with one run opens on click · outlined day = the run that is open')).toBeInTheDocument();
+    fireEvent.click(cell('2026-11-30'));
+    expect(screen.getByText('Runs on 30 Nov · 2 runs')).toBeInTheDocument();
   });
 
-  it('enables the days that have a run and disables the others', async () => {
-    await picker();
-    const cell = (d: string) => document.querySelector(`button[data-day="2026-11-${d}"]`) as HTMLButtonElement;
-    expect(cell('27')).not.toHaveAttribute('aria-disabled');
-    expect(cell('29')).not.toHaveAttribute('aria-disabled');
-    expect(cell('28')).toHaveAttribute('aria-disabled', 'true');
+  it('draws a dot per run, disables a day without one, and opens the run of a one-run day', async () => {
+    await loadAt(C1, three());
+    open();
+    expect(dots('2026-11-30')).toBe(2);
+    expect(dots('2026-11-27')).toBe(1);
+    expect(dots('2026-11-28')).toBe(0);
+    expect(cell('2026-11-28')).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(cell('2026-11-27'));
+    expect(window.location.hash).toBe(`#/r/cad/run/${A}`);
   });
 
-  it('opens the newest run of a picked day', async () => {
-    await picker();
-    fireEvent.click(document.querySelector('button[data-day="2026-11-30"]') as HTMLButtonElement);
-    expect(window.location.hash).toBe('#/r/cad/run/c2');
+  it('picking another run of the day opens it', async () => {
+    await loadAt(C1, three());
+    open();
+    fireEvent.click(rows()[0]);
+    expect(window.location.hash).toBe(`#/r/cad/run/${C2}`);
   });
 
-  it('offers Latest, Previous and First with their days as hints', async () => {
-    await picker();
-    expect(screen.getByRole('button', { name: /Latest run/ })).toHaveTextContent('30 Nov');
-    expect(screen.getByRole('button', { name: /Previous run/ })).toHaveTextContent('30 Nov');
-    fireEvent.click(screen.getByRole('button', { name: /First run/ }));
-    expect(window.location.hash).toBe('#/r/cad/run/a');
+  it('picking the open run closes the list without navigating', async () => {
+    const f = await loadAt(C1, three());
+    const calls = f.mock.calls.length;
+    open();
+    fireEvent.click(rows()[1]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(window.location.hash).toBe(`#/r/cad/run/${C1}`);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(f).toHaveBeenCalledTimes(calls);
+  });
+
+  it('each row says what the run measured, then its grade and score', async () => {
+    const X1 = '20261130T120000-c0ffee3';
+    const X2 = '20261130T130000-c0ffee4';
+    const overall = { grade: 'B', score: 77, heldBy: null, regraded: null };
+    const runs = runsList(
+      [A, '2026-11-27'],
+      [C1, '2026-11-30', { measured: { dims: DIMS, all: true }, overall }],
+      [C2, '2026-11-30', { measured: { dims: ['docs'], all: false } }],
+      [X1, '2026-11-30', { measured: { dims: ['docs', 'tests'], all: false } }],
+      [X2, '2026-11-30', { measured: { dims: ['tests', 'docs', 'security'], all: false } }]
+    );
+    await loadAt(C1, runs);
+    open();
+    expect(rows().map((r) => r.querySelector('.rv-pk-wh')?.textContent)).toEqual(['3 of 8 dims', 'docs · tests', 'docs', 'all 8 dims']);
+    const c1 = rows()[3];
+    expect(c1.querySelector('.gr')).toHaveTextContent(/^B$/);
+    expect(c1.querySelector('.gr')).toHaveClass(gradeClass('B'));
+    expect(c1.querySelector('.rv-pk-sc')).toHaveTextContent(/^77$/);
+    expect(rows()[0].querySelector('.rv-pk-sc')).toHaveTextContent(/^–$/);
+  });
+
+  it('offers exactly Latest run and First run, each with its day and time', async () => {
+    await loadAt(C1, three());
+    open();
+    const presets = Array.from(document.querySelectorAll('.dp-opt .dp-opt-label')).map((e) => e.textContent);
+    expect(presets).toEqual(['Latest run', 'First run']);
+    expect(hint(/^Latest run/)).toHaveTextContent(/^30 Nov 11:15$/);
+    expect(hint(/^First run/)).toHaveTextContent(/^27 Nov 10:00$/);
+    expect(screen.queryByRole('button', { name: /Previous run/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^First run/ }));
+    expect(window.location.hash).toBe(`#/r/cad/run/${A}`);
+  });
+
+  it('an imported record in the list shows its day without a time everywhere', async () => {
+    const runs = runsList([A, '2026-11-27'], [I, '2026-11-30'], [C1, '2026-11-30'], [C2, '2026-11-30']);
+    await loadAt(C1, runs, { prior: { runId: I, runDay: '2026-11-30' } });
+    const older = screen.getByRole('link', { name: 'Older run' });
+    expect(older).toHaveAttribute('href', `#/r/cad/run/${I}`);
+    expect(older).toHaveAccessibleDescription('Older run · 30 Nov');
+    expect(value(tile('prior run'))).toHaveTextContent(/^30 Nov$/);
+    open();
+    expect(dots('2026-11-30')).toBe(3);
+    expect(screen.getByText('Runs on 30 Nov · 3 runs')).toBeInTheDocument();
+    expect(times()).toEqual(['11:15', '09:00', '']);
+    expect(hint(/^First run/)).toHaveTextContent(/^27 Nov 10:00$/);
+  });
+
+  it('a run id listed twice counts once', async () => {
+    await loadAt(C1, runsList([A, '2026-11-27'], [C1, '2026-11-30'], [C1, '2026-11-30'], [C2, '2026-11-30']));
+    expect(screen.getByRole('link', { name: 'Older run' })).toHaveAttribute('href', `#/r/cad/run/${A}`);
+    expect(screen.getByRole('link', { name: 'Newer run' })).toHaveAttribute('href', `#/r/cad/run/${C2}`);
+    open();
+    expect(dots('2026-11-30')).toBe(2);
+    expect(rows()).toHaveLength(2);
+    expect(hint(/^Latest run/)).toHaveTextContent(/^30 Nov 11:15$/);
   });
 });
 

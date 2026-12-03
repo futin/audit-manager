@@ -7,9 +7,9 @@ type Props = {
   /** The run the Run link opens; absent means the repo's latest. */
   runId?: string;
   active: 'state' | 'run' | 'trends';
-  /** Under the path: `<date> · <tier> · <commit>` on the Run view, the range summary on Trends; none on State. */
+  /** Under the path: the range summary on Trends; none on State or Run (Run's picker chip carries the run's day, time, tier and commit). */
   line?: ReactNode;
-  /** The run picker, or Trends' range picker. */
+  /** Run's ‹ › and run picker, or Trends' range picker. */
   picker?: ReactNode;
 };
 
