@@ -155,8 +155,9 @@ record with a stale or missing block still gets the right state.
 **Applicable dimensions** are every dimension in `DIMENSIONS` that is not a not-applicable entry in the state. A dimension nobody has requested
 yet counts as applicable. "Measured every applicable dimension" below means every applicable dimension is in that run's `dims.run` with a score.
 
-Duplicate run ids (two files whose records carry the same `runId`): `stateOf` keeps the one whose file name sorts last and ignores the other, in
-the skill and the board alike **(call)**.
+Duplicate run ids (two files whose records carry the same `runId`): `stateOf` keeps the newest file by `parseReportName` — highest date, then
+highest `n` (the same rule SKILL.md uses to pick the prior report; a plain string sort puts `…-audit-2.json` before `…-audit.json`) — and ignores
+the other, in the skill and the board alike **(call)**.
 
 `state.mjs` exports `validateState(run)`, which checks the block when it is present (shapes, known dimension keys, `basis` ending in the record's
 own `runId`). `run-schema.mjs` stays a leaf with no imports; every reader that calls `validateRun` (the server's record reader, `runjson.mjs`'s
@@ -168,8 +169,8 @@ Worked example (the mock's numbers): scores 80, 71, 97, 84, 92, 83, 100 across s
 
 ## The skill
 
-- `skills/audit/state.mjs`: `applyRun`, `stateOf`, `regradeRun` and `validateState`. It imports only `grade.mjs`, `dimensions.mjs` and
-  `run-schema.mjs`.
+- `skills/audit/state.mjs`: `applyRun`, `stateOf`, `regradeRun` and `validateState`. It imports only `grade.mjs`, `dimensions.mjs`,
+  `run-schema.mjs` and `report-name.mjs` (for duplicate run ids).
 - `runjson.mjs` builds the block as above. It finds the other records in the folder of its `--out` path by the board's reader rules
   (`server/src/records/reader.ts`): a name `parseReportName` accepts, with the `.json` extension, a regular file, schema 1, and passing
   `validateRun` and `validateState`. Anything else is ignored. The `--out` file itself is never a sibling. Both sides select the same records,
