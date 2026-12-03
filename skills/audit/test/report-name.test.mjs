@@ -10,6 +10,11 @@ test("parseReportName reads the canonical and legacy spellings", () => {
   assert.deepEqual(parseReportName("2026-12-01-10-audit.json"), { date: "2026-12-01", n: 10, spelling: "legacy", ext: "json" });
 });
 
+const ACCEPTED = [
+  "2026-12-01-audit.md", "2026-12-01-audit.json", "2026-12-01-audit-2.md", "2026-12-01-audit-12.json", "2026-12-01-audit-100.md", "2026-12-01-3-audit.md",
+  "2026-12-01-10-audit.json",
+];
+
 test("parseReportName rejects both-positions, other extensions, paths, prefixes, suffixes, bad dates and other files", () => {
   for (const name of [
     "2026-12-01-2-audit-3.md", "2026-12-01-audit.txt", "2026-12-01-audit", "audits/2026-12-01-audit.md", "x2026-12-01-audit.md",
@@ -17,6 +22,16 @@ test("parseReportName rejects both-positions, other extensions, paths, prefixes,
   ]) {
     assert.equal(parseReportName(name), null, name);
   }
+});
+
+test("parseReportName rejects a canonical suffix format never writes (-1, -0, a leading zero): each would alias another report", () => {
+  for (const name of ["2026-12-01-audit-1.md", "2026-12-01-audit-0.md", "2026-12-01-audit-1.json", "2026-12-01-audit-02.md", "2026-12-01-audit-010.json"]) {
+    assert.equal(parseReportName(name), null, name);
+  }
+});
+
+test("formatReportName(parseReportName(name)) gives every accepted name back", () => {
+  for (const name of ACCEPTED) assert.equal(formatReportName(parseReportName(name)), name, name);
 });
 
 test("formatReportName writes canonical names (no suffix for n 1) and the legacy spelling on request", () => {
