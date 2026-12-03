@@ -50,7 +50,7 @@ export function SideRail({ rows, meta, route, releases = null }: { rows: RowSumm
         <div className="rail-sub">
           {rows.map((r) => (
             <a key={r.id} className={`rail-sublink${activeRow === r.id ? ' on' : ''}`} href={routeHref({ view: 'state', rowId: r.id })}>
-              <GradeLetter grade={r.latest?.overall.grade} />
+              <GradeLetter grade={r.repoState?.overall.grade} />
               <span className="rail-sublabel">{r.name}</span>
               {r.latest && r.latest.open.C > 0 && <span className="pill r">{r.latest.open.C} Crit</span>}
             </a>

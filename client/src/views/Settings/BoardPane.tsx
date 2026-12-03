@@ -30,7 +30,7 @@ export function BoardPane({ board, meta }: { board: ReturnType<typeof useBoardSe
                 Stale after
               </label>
               <div className="xs muted">
-                older latest run gets the <span className="pill a">stale</span> tag
+                a dimension measured longer ago gets the <span className="pill a">stale</span> tag
               </div>
             </div>
             <select id="st-stale" className="st-select" value={String(settings.staleDays)} onChange={(e) => void save({ staleDays: Number(e.target.value) as BoardSettings['staleDays'] })}>

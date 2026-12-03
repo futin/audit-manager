@@ -1,4 +1,5 @@
 import type { BoardSettings, RowSummary } from '../../../shared/types';
+import { staleDims } from './dates';
 
 export type OverviewSort = BoardSettings['overviewSort'];
 
@@ -25,21 +26,28 @@ export function sortRows(rows: RowSummary[], sort: OverviewSort): RowSummary[] {
   return [...okRows, ...noRecord, ...missing];
 }
 
-export type VsPrior = { text: string; dir: 'up' | 'down' | 'eq' | 'first' };
+export type VsPrior = { text: string; dir: 'up' | 'down' | 'eq' };
 
 /**
- * The state's overall against the state after the record before the newest: `↑ D 52 → C 65`, `↓ B 76 → C 65`, `= B 82`, or `first record`. A side with
- * no score shows `–` and ranks below any score.
+ * The state's overall against the state after the record before the newest, by the state's `delta`: `↑ D 52 → C 65`, `↓ B 76 → C 65` or `= B 82`.
+ * Null — the column shows nothing — when `delta` is null: a repo with one record, or a side with no score.
  */
-export function vsPrior(row: RowSummary): VsPrior {
-  const prior = row.repoState?.prior;
-  if (!row.repoState || !prior) return { text: 'first record', dir: 'first' };
-  const { grade, score } = row.repoState.overall;
-  const show = (g: string | null, s: number | null) => (s === null ? '–' : `${g ?? ''} ${s}`.trim());
-  const delta = (score ?? -1) - (prior.score ?? -1);
-  if (delta > 0) return { text: `↑ ${show(prior.grade, prior.score)} → ${show(grade, score)}`, dir: 'up' };
-  if (delta < 0) return { text: `↓ ${show(prior.grade, prior.score)} → ${show(grade, score)}`, dir: 'down' };
-  return { text: `= ${show(grade, score)}`, dir: 'eq' };
+export function vsPrior(row: RowSummary): VsPrior | null {
+  const rs = row.repoState;
+  if (!rs || !rs.prior || rs.delta === null) return null;
+  const now = `${rs.overall.grade ?? ''} ${rs.overall.score}`.trim();
+  const before = `${rs.prior.grade ?? ''} ${rs.prior.score}`.trim();
+  if (rs.delta > 0) return { text: `↑ ${before} → ${now}`, dir: 'up' };
+  if (rs.delta < 0) return { text: `↓ ${before} → ${now}`, dir: 'down' };
+  return { text: `= ${now}`, dir: 'eq' };
+}
+
+/** The row pill: `N stale`, or `all stale` when every measured dimension is; null when none is. */
+export function staleLabel(row: RowSummary, staleDays: number, today: string): string | null {
+  if (!row.repoState) return null;
+  const { stale, measured } = staleDims(row.repoState.dims, staleDays, today);
+  if (stale.length === 0) return null;
+  return stale.length === measured ? 'all stale' : `${stale.length} stale`;
 }
 
 /** What a board row says in place of a run: `folder not found — <path>`, or the registered text for a row with no run record. */

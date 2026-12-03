@@ -41,10 +41,12 @@
 .g-open:hover > .c, .g-open:focus-visible > .c { background: var(--strip-hi) }
 .g-open:focus-visible { outline: 2px solid var(--ink3); outline-offset: -2px }
 .gr.big { width: 40px; height: 36px; border-radius: 10px; font-size: 18px }
+/* A dimension measured longer ago than Stale after (Main.dc.html `.gr.stale`). */
+.gr.g-stale { box-shadow: 0 0 0 2px var(--strip), 0 0 0 3.5px var(--amber) }
 .crit { color: var(--red); font-weight: 600 }
 .up { color: var(--green); font-weight: 600 }
 .down { color: var(--red); font-weight: 600 }
-.eq, .first { color: var(--ink3) }
+.eq { color: var(--ink3) }
 .g-bare { display: flex; align-items: center; gap: 8px; padding: 12px 6px }
 .g-bare-name { font-weight: 600; font-size: 13px; color: var(--ink2) }
 

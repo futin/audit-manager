@@ -1,4 +1,5 @@
 import { addDays, daysBetween } from '../../../shared/derive';
+import type { DimCell } from '../../../shared/types';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -10,6 +11,15 @@ export function todayLocal(now: Date = new Date()): string {
 
 export function isStale(runDay: string, staleDays: number, today: string): boolean {
   return daysBetween(runDay, today) > staleDays;
+}
+
+/**
+ * Stale after, per dimension: the measured dimensions of a state measured more than `staleDays` ago (in the order given), and how many are measured.
+ * A not-applicable or never-requested dimension is neither.
+ */
+export function staleDims(dims: Record<string, DimCell | null | undefined>, staleDays: number, today: string): { stale: string[]; measured: number } {
+  const measured = Object.entries(dims).filter((e): e is [string, Extract<DimCell, { status: 'measured' }>] => e[1]?.status === 'measured');
+  return { stale: measured.filter(([, c]) => isStale(c.runDay, staleDays, today)).map(([d]) => d), measured: measured.length };
 }
 
 /** The last 30 days, today included. */

@@ -134,6 +134,33 @@ describe('RunView facts', () => {
     expect(screen.queryByText('Markdown report')).not.toBeInTheDocument();
   });
 
+  it('a run that left part of the state to earlier runs adds the state after it under the overall, linking to State', async () => {
+    const run = baseRun();
+    run.overall = { grade: 'C', bump: false, score: 70 };
+    mockApi({ detail: detailOf(run, { stateAfter: { grade: 'B', score: 86 } }) });
+    const { container } = renderRun(okRow(run.runId));
+    await loaded();
+    const link = within(fact(container, 'overall')).getByRole('link', { name: 'state after this run: B 86' });
+    expect(link).toHaveAttribute('href', `#/r/${ID}`);
+  });
+
+  it('a state after with no score reads a dash', async () => {
+    const run = baseRun();
+    mockApi({ detail: detailOf(run, { stateAfter: { grade: null, score: null } }) });
+    const { container } = renderRun(okRow(run.runId));
+    await loaded();
+    expect(within(fact(container, 'overall')).getByRole('link', { name: 'state after this run: –' })).toBeInTheDocument();
+  });
+
+  it('a run that measured every dimension of its state draws no state-after line', async () => {
+    const run = baseRun();
+    run.overall = { grade: 'B', bump: false, score: 78 };
+    mockApi({ detail: detailOf(run) });
+    const { container } = renderRun(okRow(run.runId));
+    await loaded();
+    expect(fact(container, 'overall')).not.toHaveTextContent(/state after/);
+  });
+
   describe('overall score and the line under it', () => {
     const withOverall = (overall: Run['overall'], scores: Record<string, number | null> = {}) => {
       const run = baseRun();

@@ -1,4 +1,5 @@
-import { formatDay, isStale, last30, todayLocal } from '../../client/src/lib/dates';
+import { formatDay, isStale, last30, staleDims, todayLocal } from '../../client/src/lib/dates';
+import type { DimCell } from '../../shared/types';
 import { daysBetween } from '../../shared/derive';
 
 describe('dates', () => {
@@ -10,6 +11,20 @@ describe('dates', () => {
   it('is stale only beyond staleDays', () => {
     expect(isStale('2026-11-15', 14, '2026-11-30')).toBe(true);
     expect(isStale('2026-11-16', 14, '2026-11-30')).toBe(false);
+  });
+
+  it('names the measured dimensions older than staleDays and counts the measured ones', () => {
+    const m = (runDay: string): DimCell => ({ status: 'measured', grade: 'B', score: 80, runDay, depth: 'audit', changedSince: 0 });
+    const dims: Record<string, DimCell | null> = {
+      architecture: m('2026-11-09'),
+      'fe-be': m('2026-11-16'),
+      db: { status: 'not-applicable', reason: 'no database' },
+      runtime: null,
+      tests: m('2026-11-15')
+    };
+    expect(staleDims(dims, 14, '2026-11-30')).toEqual({ stale: ['architecture', 'tests'], measured: 3 });
+    expect(staleDims(dims, 30, '2026-11-30')).toEqual({ stale: [], measured: 3 });
+    expect(staleDims({}, 14, '2026-11-30')).toEqual({ stale: [], measured: 0 });
   });
 
   it('spans 30 days inclusive', () => {

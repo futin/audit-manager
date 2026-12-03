@@ -2,9 +2,12 @@ import type { TrendColumn } from '../../../../shared/types';
 import { bandScale, gradeClass, type Band } from '../../lib/grades';
 import { formatDay } from '../../lib/dates';
 
-type Cell = { grade: string | null; score: number | null; carried: boolean };
+type Cell = { grade: string | null; score: number | null; carried: boolean; notApplicable?: { reason: string } };
 
-/** Overall then each dimension, one column per run, oldest left; a carried grade is outlined with its score muted, no grade is a dash. */
+/**
+ * The state's overall then each dimension, one column per run, oldest left; a carried grade is outlined with its score muted, no grade is a dash, and a
+ * dimension the state holds as not applicable is an empty cell titled with the reason.
+ */
 export function GradeMatrix({ columns, dimensions, bands, today }: { columns: TrendColumn[]; dimensions: string[]; bands: Band[]; today: string }) {
   const rows: { name: string; cells: Cell[] }[] = [
     { name: 'overall', cells: columns.map((c) => ({ grade: c.overall, score: c.overallScore, carried: false })) },
@@ -16,7 +19,7 @@ export function GradeMatrix({ columns, dimensions, bands, today }: { columns: Tr
       <div className="tr-title">
         <h2 className="tr-pt">Grades across runs</h2>
         <span className="sm muted">
-          {`health score 0–100 · ${bandScale(bands)} · outlined = not run that time, last score carried`}
+          {`health score 0–100 · ${bandScale(bands)} · outlined = not measured by that run, the state kept its last score · overall = the state's overall after that run`}
         </span>
       </div>
       <div className="tr-scroll">
@@ -36,18 +39,22 @@ export function GradeMatrix({ columns, dimensions, bands, today }: { columns: Tr
               <div role="rowheader" style={{ fontWeight: i === 0 ? 700 : 500 }}>
                 {r.name}
               </div>
-              {r.cells.map((c, j) => (
-                <div role="cell" key={columns[j].runId}>
-                  {c.carried ? (
-                    <span className="gr tr-carried carried" title="carried from an earlier run">
-                      {c.grade ?? '–'}
-                    </span>
-                  ) : (
-                    <span className={`gr ${gradeClass(c.grade)}`}>{c.grade ?? '–'}</span>
-                  )}
-                  {c.score !== null && <span className={`tr-sc${c.carried ? ' carried' : ''}`}>{c.score}</span>}
-                </div>
-              ))}
+              {r.cells.map((c, j) =>
+                c.notApplicable ? (
+                  <div role="cell" key={columns[j].runId} title={c.notApplicable.reason} />
+                ) : (
+                  <div role="cell" key={columns[j].runId}>
+                    {c.carried ? (
+                      <span className="gr tr-carried carried" title="carried from an earlier run">
+                        {c.grade ?? '–'}
+                      </span>
+                    ) : (
+                      <span className={`gr ${gradeClass(c.grade)}`}>{c.grade ?? '–'}</span>
+                    )}
+                    {c.score !== null && <span className={`tr-sc${c.carried ? ' carried' : ''}`}>{c.score}</span>}
+                  </div>
+                )
+              )}
             </div>
           ))}
         </div>
