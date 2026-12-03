@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { DIMENSIONS } from "../dimensions.mjs";
 import { gradeDimension } from "../grade.mjs";
 import { isNotRequested, NOT_REQUESTED } from "../run-schema.mjs";
-import { applyRun, measuredAll, regradeRun, stateAfter, stateOf, validateState } from "../state.mjs";
+import { applyRun, distinctRecords, measuredAll, regradeRun, stateAfter, stateOf, validateState } from "../state.mjs";
 
 const SEVEN = { architecture: [80, "B"], "fe-be": [71, "C"], runtime: [97, "A"], tests: [84, "B"], docs: [92, "A"], bugs: [83, "B"], security: [100, "A"] };
 
@@ -223,6 +223,15 @@ test("duplicate run ids keep the newest file by date then n, not by string", () 
     assert.equal(stateOf([a, b]).dims.docs.score, 90, `${lo} ${hi}`);
     assert.equal(stateOf([b, a]).dims.docs.score, 90, `${hi} ${lo}`);
   }
+});
+
+test("distinctRecords keeps one record per run id, the newer file, ordered by run id, as the same objects", () => {
+  const a = { file: "2026-12-01-audit.json", run: run("20261201T100000Z-aaaa", { docs: [70, "C"] }), extra: 1 };
+  const b = { file: "2026-12-01-audit-2.json", run: run("20261201T100000Z-aaaa", { docs: [90, "A"] }), extra: 2 };
+  const c = { file: "2026-11-20-audit.json", run: run("20261120T100000Z-cccc", { docs: [50, "D"] }), extra: 3 };
+  const out = distinctRecords([a, b, c]);
+  assert.deepEqual(out.map((r) => r.extra), [3, 2]);
+  assert.equal(out[1], b);
 });
 
 test("a stored block agrees with the fold of the same records except changedSince", () => {

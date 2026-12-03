@@ -1,6 +1,6 @@
 import { Controller, Get, Header, Param, Query } from '@nestjs/common';
 
-import type { RowsResponse, RunDetail, RunListItem, TrendsResponse } from '../../../shared/types';
+import type { RowsResponse, RunDetail, RunListItem, StateView, TrendsResponse } from '../../../shared/types';
 import { RowsService } from './rows.service';
 
 @Controller('rows')
@@ -10,6 +10,11 @@ export class RowsController {
   @Get()
   list(): RowsResponse {
     return this.rows.list();
+  }
+
+  @Get(':id/state')
+  state(@Param('id') id: string): StateView {
+    return this.rows.state(id);
   }
 
   @Get(':id/runs')

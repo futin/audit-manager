@@ -113,19 +113,30 @@ function newerFile(a, b) {
 }
 
 /**
- * The state a reader uses: spec "Which state a reader uses". Duplicate run ids keep the newest file; records are ordered by run id. The newest record's
- * stored block is the state when its basis is exactly the set of run ids present; otherwise every record is regraded and folded from nothing, with
- * `changedSince` null for every dimension the newest record did not measure (a fold cannot run git).
- * @param {Array<{ file: string, run: object }>} records
- * @returns {State|null}
+ * The records a reader folds: one per run id (duplicates keep the newer file, `newerFile`), ordered by run id. Returns the same record objects, so a
+ * caller holding richer records (the board's, with `runDay`) gets them back.
+ * @template {{ file: string, run: object }} R
+ * @param {R[]} records
+ * @returns {R[]}
  */
-export function stateOf(records) {
+export function distinctRecords(records) {
   const byId = new Map();
   for (const rec of records) {
     const held = byId.get(rec.run.runId);
     byId.set(rec.run.runId, held ? (newerFile(held.file, rec.file) === held.file ? held : rec) : rec);
   }
-  const ordered = [...byId.values()].sort((a, b) => (a.run.runId < b.run.runId ? -1 : a.run.runId > b.run.runId ? 1 : 0));
+  return [...byId.values()].sort((a, b) => (a.run.runId < b.run.runId ? -1 : a.run.runId > b.run.runId ? 1 : 0));
+}
+
+/**
+ * The state a reader uses: spec "Which state a reader uses". Duplicate run ids keep the newest file; records are ordered by run id (`distinctRecords`).
+ * The newest record's stored block is the state when its basis is exactly the set of run ids present; otherwise every record is regraded and folded from
+ * nothing, with `changedSince` null for every dimension the newest record did not measure (a fold cannot run git).
+ * @param {Array<{ file: string, run: object }>} records
+ * @returns {State|null}
+ */
+export function stateOf(records) {
+  const ordered = distinctRecords(records);
   if (ordered.length === 0) return null;
   const newest = ordered[ordered.length - 1].run;
   const basis = newest.state?.basis;

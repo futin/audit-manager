@@ -69,7 +69,7 @@ export type StateEntry =
 /** The state block of a run record: `basis` is the run ids folded in, oldest first, ending in the record's own `runId`. */
 export type RepoState = {
   basis: string[];
-  overall: { grade: Grade | null; score: number | null; heldBy?: string | null };
+  overall: { grade: Grade | null; score: number | null; heldBy: string | null };
   dims: Record<string, StateEntry>;
 };
 
@@ -101,7 +101,8 @@ export type Run = {
   unparsed?: string[];
   dimensions: Record<string, DimensionResult>;
   findings: Finding[];
-  cost?: { agents: number; auditors: AgentUsage; skeptics: AgentUsage };
+  /** Null on imported records (`legacy-chain.mjs`). */
+  cost?: { agents: number; auditors: AgentUsage; skeptics: AgentUsage } | null;
   /** The repo's state as of this run (`skills/audit/state.mjs`): every dimension's latest measurement plus one overall. Absent on older records. */
   state?: RepoState;
 };
@@ -136,6 +137,52 @@ export type LatestSummary = {
   open: Counts;
 };
 
+/** One dimension of the repo state as the board draws it: the measurement with its run's day, or why it does not apply. */
+export type DimCell =
+  | { status: 'measured'; grade: string; score: number; runDay: string; depth: 'audit' | 'check'; changedSince: number | null }
+  | { status: 'not-applicable'; reason: string };
+
+/** The newest record: its day, its mode label (`tierMode`), and the dimensions it measured — null when it measured every applicable one. */
+export type LastMeasured = { runDay: string; modeLabel: string; dims: string[] | null };
+
+export type StateSummary = {
+  overall: { grade: string | null; score: number | null; heldBy: string | null };
+  /** Every dimension key; null when nobody has requested the dimension yet. */
+  dims: Record<string, DimCell | null>;
+  lastMeasured: LastMeasured;
+  /** The overall of the state after the record before the newest; null with one record. */
+  prior: { grade: string | null; score: number | null } | null;
+  /** `overall.score` minus `prior.score`; null with one record or when either side has no score. */
+  delta: number | null;
+};
+
+export type StateCard = DimCell & { status: 'measured'; runId: string; tier: string | null; inScope: number | null; readShare: number | null; open: Counts };
+
+/** One of the newest five records on the State view, with the state's overall after it and its change from the record before. */
+export type Measurement = {
+  runDay: string;
+  runId: string;
+  modeLabel: string;
+  dims: string[];
+  /** `cost.auditors.inputTotal + cost.skeptics.inputTotal`; null when the record has no cost (imported records). */
+  inputTokens: number | null;
+  overall: { grade: string | null; score: number | null };
+  delta: number | null;
+};
+
+/** `GET /api/rows/:id/state`: what the State view draws; `state` is null for a row with no valid record or no folder. */
+export type StateView = {
+  rowState: RowState;
+  state: null | {
+    overall: { grade: string | null; score: number | null; heldBy: string | null; mean: number | null };
+    basis: { size: number; first: string; last: string };
+    newest: LastMeasured;
+    open: Counts;
+    dims: Record<string, StateCard | (DimCell & { status: 'not-applicable' }) | null>;
+    measurements: Measurement[];
+  };
+};
+
 export type RowSummary = {
   id: string;
   name: string;
@@ -144,8 +191,8 @@ export type RowSummary = {
   state: RowState;
   latest: LatestSummary | null;
   hasPrior: boolean;
-  priorGrade: string | null;
-  priorScore: number | null;
+  /** The repo's state (`skills/audit/state.mjs` `stateOf`) as a row draws it; null when the row has no valid record. */
+  repoState: StateSummary | null;
   runCount: number;
   mdOnly: number;
   unreadable: { file: string; cause: string }[];
@@ -163,6 +210,8 @@ export type RunDetail = {
   open: Counts;
   mode: Mode;
   regraded: { printed: string | null } | null;
+  /** The overall of the state after this run; null when this run measured every applicable dimension of that state. */
+  stateAfter: { grade: string | null; score: number | null } | null;
   /** True when the record's sibling `.md` exists as a regular file — the same lookup `GET …/report` serves, so the board shows the link only then. */
   hasReport: boolean;
 };

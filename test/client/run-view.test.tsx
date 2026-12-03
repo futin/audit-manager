@@ -25,19 +25,18 @@ function okRow(runId: string): RowSummary {
     state: 'ok',
     latest: { runId, runDay: '2026-11-30', mode: { tier: 'deep', label: 'incremental', fullDims: [] }, overall: { grade: 'B', score: null, heldBy: null, regraded: null }, grades: {}, open: { C: 0, I: 1, M: 5 } },
     hasPrior: true,
-    priorGrade: 'C',
-    priorScore: null,
+    repoState: null,
     runCount: 3,
     mdOnly: 0,
     unreadable: []
   };
 }
 const bareRow = (state: 'no-run-record' | 'folder-not-found', extra: Partial<RowSummary> = {}): RowSummary => ({
-  id: ID, name: 'guide-manager', path: '/x/gone', scope: '', state, latest: null, hasPrior: false, priorGrade: null, priorScore: null, runCount: 0, mdOnly: 0, unreadable: [], ...extra
+  id: ID, name: 'guide-manager', path: '/x/gone', scope: '', state, latest: null, hasPrior: false, repoState: null, runCount: 0, mdOnly: 0, unreadable: [], ...extra
 });
 
 function detailOf(run: Run, over: Partial<RunDetail> = {}): RunDetail {
-  return { run, runDay: '2026-11-30', file: '2026-11-30-audit.json', prior: null, open: { C: 0, I: 1, M: 5 }, mode: modeOf(run, DIMS), regraded: null, hasReport: true, ...over };
+  return { run, runDay: '2026-11-30', file: '2026-11-30-audit.json', prior: null, open: { C: 0, I: 1, M: 5 }, mode: modeOf(run, DIMS), regraded: null, hasReport: true, stateAfter: null, ...over };
 }
 const runsList = (...days: [string, string][]): RunListItem[] => days.map(([runId, runDay]) => ({ runId, runDay, tier: 'deep', overall: { grade: 'B', score: null, heldBy: null, regraded: null }, open: { C: 0, I: 0, M: 0 } }));
 
@@ -623,7 +622,7 @@ describe('RunView row refresh', () => {
     const view = (row: RowSummary) => <RunView rows={[row]} meta={meta} rowId={ID} runId={run.runId} today={TODAY} />;
     const { rerender } = render(view(okRow(run.runId)));
     await loaded();
-    rerender(view({ ...okRow(run.runId), priorGrade: 'D' }));
+    rerender(view({ ...okRow(run.runId), hasPrior: false }));
     await new Promise((r) => setTimeout(r, 20));
     expect(f).toHaveBeenCalledTimes(2);
   });

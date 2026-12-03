@@ -27,8 +27,7 @@ function row(id: string, name: string, c: number, grade = 'B', score: number | n
       open: { C: c, I: 0, M: 0 }
     },
     hasPrior: false,
-    priorGrade: null,
-    priorScore: null,
+    repoState: { overall: { grade, score, heldBy: null }, dims: {}, lastMeasured: { runDay: '2026-11-29', modeLabel: 'deep · full', dims: null }, prior: null, delta: null },
     runCount: 1,
     mdOnly: 0,
     unreadable: []
@@ -445,7 +444,7 @@ describe('App shell error boundary', () => {
     const run = baseRun();
     run.runId = 'r1';
     run.census = { ...run.census!, loc: { source: 1 } as never };
-    const detail: RunDetail = { run, runDay: '2026-11-29', file: '2026-11-29-audit.json', prior: null, open: { C: 0, I: 0, M: 0 }, mode: modeOf(run, ['architecture']), regraded: null, hasReport: true };
+    const detail: RunDetail = { run, runDay: '2026-11-29', file: '2026-11-29-audit.json', prior: null, open: { C: 0, I: 0, M: 0 }, mode: modeOf(run, ['architecture']), regraded: null, hasReport: true, stateAfter: null };
     const fetchMock = mockApi({ registry: { readable: true }, rows: [row('a', 'alpha', 0), row('b', 'beta', 0)] });
     const rest = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation((url: string) => {

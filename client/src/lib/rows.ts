@@ -7,10 +7,10 @@ export const SORT_LABELS: Record<OverviewSort, string> = { worst: 'Worst first',
 
 const byName = (a: RowSummary, b: RowSummary) => a.name.localeCompare(b.name);
 
-/** Lowest overall score first, rows without a score last; ties by open Critical, open Important, name. */
+/** Lowest state overall score first, rows without a score last; ties by open Critical, open Important, name. */
 function worst(a: RowSummary, b: RowSummary): number {
-  const sa = a.latest?.overall.score ?? Infinity;
-  const sb = b.latest?.overall.score ?? Infinity;
+  const sa = a.repoState?.overall.score ?? Infinity;
+  const sb = b.repoState?.overall.score ?? Infinity;
   if (sa !== sb) return sa < sb ? -1 : 1;
   return (b.latest?.open.C ?? 0) - (a.latest?.open.C ?? 0) || (b.latest?.open.I ?? 0) - (a.latest?.open.I ?? 0) || byName(a, b);
 }
@@ -27,14 +27,18 @@ export function sortRows(rows: RowSummary[], sort: OverviewSort): RowSummary[] {
 
 export type VsPrior = { text: string; dir: 'up' | 'down' | 'eq' | 'first' };
 
-/** The latest score against the prior run's: `↑ D 52 → C 65`, `↓ B 76 → C 65`, `= B 82`, or `first record`. A side with no score shows `–` and ranks below any score. */
+/**
+ * The state's overall against the state after the record before the newest: `↑ D 52 → C 65`, `↓ B 76 → C 65`, `= B 82`, or `first record`. A side with
+ * no score shows `–` and ranks below any score.
+ */
 export function vsPrior(row: RowSummary): VsPrior {
-  if (!row.hasPrior || !row.latest) return { text: 'first record', dir: 'first' };
-  const { grade, score } = row.latest.overall;
+  const prior = row.repoState?.prior;
+  if (!row.repoState || !prior) return { text: 'first record', dir: 'first' };
+  const { grade, score } = row.repoState.overall;
   const show = (g: string | null, s: number | null) => (s === null ? '–' : `${g ?? ''} ${s}`.trim());
-  const delta = (score ?? -1) - (row.priorScore ?? -1);
-  if (delta > 0) return { text: `↑ ${show(row.priorGrade, row.priorScore)} → ${show(grade, score)}`, dir: 'up' };
-  if (delta < 0) return { text: `↓ ${show(row.priorGrade, row.priorScore)} → ${show(grade, score)}`, dir: 'down' };
+  const delta = (score ?? -1) - (prior.score ?? -1);
+  if (delta > 0) return { text: `↑ ${show(prior.grade, prior.score)} → ${show(grade, score)}`, dir: 'up' };
+  if (delta < 0) return { text: `↓ ${show(prior.grade, prior.score)} → ${show(grade, score)}`, dir: 'down' };
   return { text: `= ${show(grade, score)}`, dir: 'eq' };
 }
 

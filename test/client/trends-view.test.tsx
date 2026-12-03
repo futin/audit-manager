@@ -14,11 +14,11 @@ function okRow(): RowSummary {
   return {
     id: ID, name: 'claude-agents-dashboard', path: '/p/cad', scope: '', state: 'ok',
     latest: { runId: 'r3', runDay: '2026-11-29', mode: { tier: 'deep', label: 'incremental', fullDims: [] }, overall: { grade: 'B', score: null, heldBy: null, regraded: null }, grades: {}, open: { C: 0, I: 0, M: 2 } },
-    hasPrior: true, priorGrade: 'C', priorScore: null, runCount: 7, mdOnly: 0, unreadable: []
+    hasPrior: true, repoState: null, runCount: 7, mdOnly: 0, unreadable: []
   };
 }
 const bareRow = (state: 'no-run-record' | 'folder-not-found', extra: Partial<RowSummary> = {}): RowSummary => ({
-  id: ID, name: 'guide-manager', path: '/x/gone', scope: '', state, latest: null, hasPrior: false, priorGrade: null, priorScore: null, runCount: 0, mdOnly: 0, unreadable: [], ...extra
+  id: ID, name: 'guide-manager', path: '/x/gone', scope: '', state, latest: null, hasPrior: false, repoState: null, runCount: 0, mdOnly: 0, unreadable: [], ...extra
 });
 
 function col(runId: string, runDay: string, tier: string, open: { C: number; I: number; M: number }, over: Partial<Record<string, { grade: string | null; score: number | null; carried: boolean }>> = {}): TrendColumn {
@@ -438,7 +438,7 @@ describe('TrendsView row refresh', () => {
     const f = mockApi(response());
     const { rerender } = render(view(okRow()));
     await loaded();
-    rerender(view({ ...okRow(), priorGrade: 'D' }));
+    rerender(view({ ...okRow(), hasPrior: false }));
     await act(async () => new Promise((r) => setTimeout(r, 20)));
     expect([trendsCalls(f), runsCalls(f)]).toEqual([1, 1]);
   });

@@ -92,7 +92,7 @@ describe('readRow', () => {
 
   it('marks a record whose state.basis does not end in its runId unreadable, naming state', () => {
     const run = baseRun();
-    run.state = { basis: ['2026-01-01T00:00:00Z-other'], overall: { grade: null, score: null }, dims: {} };
+    run.state = { basis: ['2026-01-01T00:00:00Z-other'], overall: { grade: null, score: null, heldBy: null }, dims: {} };
     const path = makeRepo(root, 'r', [{ file: '2026-11-30-audit.json', run }]);
     const out = read(path);
     expect(out.runs).toHaveLength(0);

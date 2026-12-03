@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { Test } from '@nestjs/testing';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 
-import type { Run } from '../shared/types';
+import type { Grade, Run } from '../shared/types';
 import { AppModule } from '../server/src/app.module';
 import { APP_OPTIONS, configureApp } from '../server/src/app.setup';
 import { REPO_ROOT } from '../server/src/skill/skill';
@@ -43,6 +43,20 @@ export function runAt(runId: string, overrides: Partial<Run> = {}): Run {
   run.findings.forEach((f, i) => {
     f.id = `F-${runId}-${i + 1}`;
   });
+  return { ...run, ...overrides };
+}
+
+const letter = (score: number): Grade => (score >= 90 ? 'A' : score >= 75 ? 'B' : score >= 60 ? 'C' : score >= 45 ? 'D' : score >= 30 ? 'E' : 'F');
+
+/**
+ * The base run under `runId`, measuring exactly the dimensions `scores` names (each stored with its score, its band's letter and zero counts) and skipping
+ * those `skipped` names. The record carries a score key on `overall`, so the board reads it as stored and does not regrade it.
+ */
+export function measuredRun(runId: string, scores: Record<string, number>, skipped: { dim: string; reason: string }[] = [], overrides: Partial<Run> = {}): Run {
+  const run = runAt(runId);
+  run.dims = { run: Object.keys(scores), skipped };
+  run.dimensions = Object.fromEntries(Object.entries(scores).map(([d, score]) => [d, { grade: letter(score), score, C: 0, I: 0, M: 0 }]));
+  run.overall = { grade: null, bump: false, score: null };
   return { ...run, ...overrides };
 }
 

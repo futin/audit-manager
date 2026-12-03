@@ -1,7 +1,10 @@
 import { sortRows, vsPrior } from '../../client/src/lib/rows';
 import type { RowSummary } from '../../shared/types';
 
-function ok(name: string, grade: string | null, c = 0, i = 0, runId = '20261101T000000Z', score: number | null = null): RowSummary {
+type Overall = { grade: string | null; score: number | null };
+
+/** A row whose state overall is `{ grade, score }`, with `prior` as the overall of the state after the record before the newest. */
+function ok(name: string, grade: string | null, c = 0, i = 0, runId = '20261101T000000Z', score: number | null = null, prior: Overall | null = null): RowSummary {
   return {
     id: name,
     name,
@@ -9,15 +12,15 @@ function ok(name: string, grade: string | null, c = 0, i = 0, runId = '20261101T
     scope: '',
     state: 'ok',
     latest: { runId, runDay: '2026-11-01', mode: { tier: 'deep', label: 'full', fullDims: [] }, overall: { grade, score, heldBy: null, regraded: null }, grades: {}, open: { C: c, I: i, M: 0 } },
-    hasPrior: false,
-    priorGrade: null, priorScore: null,
+    hasPrior: prior !== null,
+    repoState: { overall: { grade, score, heldBy: null }, dims: {}, lastMeasured: { runDay: '2026-11-01', modeLabel: 'deep · full', dims: null }, prior, delta: null },
     runCount: 1,
     mdOnly: 0,
     unreadable: []
   } as RowSummary;
 }
 function other(name: string, state: 'no-run-record' | 'folder-not-found'): RowSummary {
-  return { id: name, name, path: `/p/${name}`, scope: '', state, latest: null, hasPrior: false, priorGrade: null, priorScore: null, runCount: 0, mdOnly: 0, unreadable: [] };
+  return { id: name, name, path: `/p/${name}`, scope: '', state, latest: null, hasPrior: false, repoState: null, runCount: 0, mdOnly: 0, unreadable: [] };
 }
 
 const names = (rows: RowSummary[]) => rows.map((r) => r.name);
@@ -61,12 +64,8 @@ describe('worst-first by score', () => {
 });
 
 describe('vsPrior', () => {
-  const withPrior = (grade: string | null, score: number | null, priorGrade: string | null, priorScore: number | null): RowSummary => ({
-    ...ok('x', grade, 0, 0, 'r', score),
-    hasPrior: true,
-    priorGrade,
-    priorScore
-  });
+  const withPrior = (grade: string | null, score: number | null, priorGrade: string | null, priorScore: number | null): RowSummary =>
+    ok('x', grade, 0, 0, 'r', score, { grade: priorGrade, score: priorScore });
   it('better score is up', () => expect(vsPrior(withPrior('C', 65, 'D', 52))).toEqual({ text: '↑ D 52 → C 65', dir: 'up' }));
   it('worse score is down', () => expect(vsPrior(withPrior('C', 65, 'B', 76))).toEqual({ text: '↓ B 76 → C 65', dir: 'down' }));
   it('same score is eq', () => expect(vsPrior(withPrior('B', 82, 'B', 82))).toEqual({ text: '= B 82', dir: 'eq' }));

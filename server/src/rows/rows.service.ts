@@ -4,10 +4,11 @@ import { BadRequestException, Inject, Injectable, NotFoundException } from '@nes
 
 import { isDay, modeOf, openCounts } from '../../../shared/derive';
 import { ERROR_CODES } from '../../../shared/errors';
-import type { OverallView, RegistryEntry, RunRecord, RowsResponse, RowSummary, RunDetail, RunListItem, TrendsResponse } from '../../../shared/types';
+import type { OverallView, RegistryEntry, RunRecord, RowsResponse, RowSummary, RunDetail, RunListItem, StateView, TrendsResponse } from '../../../shared/types';
 import { RegistryService } from '../registry/registry.service';
 import { readRow, readRows, type RowData } from '../records/reader';
 import { SKILL, type Skill } from '../skill/skill';
+import { stateAfterRun, stateSummary, stateView } from './repo-state';
 import { buildTrends, type TrendRange } from './trends';
 
 /**
@@ -51,8 +52,7 @@ export class RowsService {
       state,
       latest,
       hasPrior: prior !== undefined,
-      priorGrade: prior?.run.overall?.grade ?? null,
-      priorScore: prior?.run.overall?.score ?? null,
+      repoState: stateSummary(runs, this.skill),
       runCount: runs.length,
       mdOnly,
       unreadable
@@ -70,6 +70,12 @@ export class RowsService {
     const index = row.runs.findIndex((r) => r.run.runId === runId);
     if (index < 0) throw new NotFoundException({ message: 'No such run.', code: ERROR_CODES.noSuchRun });
     return { row, index };
+  }
+
+  /** `GET rows/:id/state`: a row with no valid record (or no folder) answers with its row state and no state. */
+  state(id: string): StateView {
+    const row = this.row(id);
+    return { rowState: row.state, state: row.state === 'ok' ? stateView(row.runs, this.skill) : null };
   }
 
   runs(id: string): RunListItem[] {
@@ -94,7 +100,8 @@ export class RowsService {
       open: openCounts(run.findings),
       mode: modeOf(run, this.skill.DIMENSIONS),
       regraded: row.runs[index].regraded ?? null,
-      hasReport: this.reportPath(row, index) !== null
+      hasReport: this.reportPath(row, index) !== null,
+      stateAfter: stateAfterRun(row.runs, runId, this.skill)
     };
   }
 

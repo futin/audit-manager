@@ -11,7 +11,7 @@ const meta: Meta = { projectsRoot: '/p', registryCount: 4, dimensions: DIMS, ban
 const settings: BoardSettings = { staleDays: 14, overviewSort: 'worst', trendsRange: 'last5' };
 const TODAY = '2026-11-30';
 
-function ok(id: string, name: string, o: { grade?: string; open?: [number, number, number]; runDay?: string; runId?: string; tier?: string; label?: 'incremental' | 'full' | null; grades?: Record<string, string | null>; scope?: string; unreadable?: RowSummary['unreadable']; hasPrior?: boolean; priorGrade?: string | null; score?: number | null; priorScore?: number | null } = {}): RowSummary {
+function ok(id: string, name: string, o: { grade?: string; open?: [number, number, number]; runDay?: string; runId?: string; tier?: string; label?: 'incremental' | 'full' | null; grades?: Record<string, string | null>; scope?: string; unreadable?: RowSummary['unreadable']; prior?: { grade: string | null; score: number | null } | null; score?: number | null } = {}): RowSummary {
   const [C, I, M] = o.open ?? [0, 0, 0];
   return {
     id,
@@ -27,22 +27,27 @@ function ok(id: string, name: string, o: { grade?: string; open?: [number, numbe
       grades: o.grades ?? Object.fromEntries(DIMS.map((d) => [d, 'B'])),
       open: { C, I, M }
     },
-    hasPrior: o.hasPrior ?? true,
-    priorGrade: o.priorGrade === undefined ? 'C' : o.priorGrade,
-    priorScore: o.priorScore ?? null,
+    hasPrior: o.prior !== null,
+    repoState: {
+      overall: { grade: o.grade ?? 'B', score: o.score ?? null, heldBy: null },
+      dims: {},
+      lastMeasured: { runDay: o.runDay ?? '2026-11-29', modeLabel: 'deep · incremental', dims: null },
+      prior: o.prior === undefined ? { grade: 'C', score: null } : o.prior,
+      delta: null
+    },
     runCount: 2,
     mdOnly: 0,
     unreadable: o.unreadable ?? []
   };
 }
 function bare(id: string, name: string, state: 'no-run-record' | 'folder-not-found', extra: Partial<RowSummary> = {}): RowSummary {
-  return { id, name, path: `/x/${name === 'gone' ? 'gone' : name}`, scope: '', state, latest: null, hasPrior: false, priorGrade: null, priorScore: null, runCount: 0, mdOnly: 0, unreadable: [], ...extra };
+  return { id, name, path: `/x/${name === 'gone' ? 'gone' : name}`, scope: '', state, latest: null, hasPrior: false, repoState: null, runCount: 0, mdOnly: 0, unreadable: [], ...extra };
 }
 
 const fixture: RowSummary[] = [
-  ok('a', 'alpha', { grade: 'C', score: 62, priorScore: 62, open: [1, 2, 3], tier: 'deep', label: 'incremental', grades: { ...Object.fromEntries(DIMS.map((d) => [d, 'C'])), docs: null } }),
-  ok('b', 'beta', { grade: 'A', open: [0, 0, 1], priorGrade: 'A' }),
-  ok('c', 'brick › apps/web', { grade: 'D', open: [1, 1, 0], runDay: '2026-11-10', tier: 'quick', label: null, scope: 'apps/web', hasPrior: false, priorGrade: null }),
+  ok('a', 'alpha', { grade: 'C', score: 62, prior: { grade: 'C', score: 62 }, open: [1, 2, 3], tier: 'deep', label: 'incremental', grades: { ...Object.fromEntries(DIMS.map((d) => [d, 'C'])), docs: null } }),
+  ok('b', 'beta', { grade: 'A', open: [0, 0, 1], prior: { grade: 'A', score: null } }),
+  ok('c', 'brick › apps/web', { grade: 'D', open: [1, 1, 0], runDay: '2026-11-10', tier: 'quick', label: null, scope: 'apps/web', prior: null }),
   bare('d', 'noted', 'no-run-record', { mdOnly: 2 })
 ];
 
@@ -107,7 +112,7 @@ describe('OverviewView', () => {
   });
 
   it('draws the score beside the big chip, dimension chips letter only, and names the score in the pane subtitle', () => {
-    renderView([ok('s', 'scored', { grade: 'C', score: 65, priorGrade: 'D', priorScore: 52 })]);
+    renderView([ok('s', 'scored', { grade: 'C', score: 65, prior: { grade: 'D', score: 52 } })]);
     const row = screen.getByRole('row', { name: /scored/ });
     const cells = within(row).getAllByRole('cell');
     expect(cells[1]).toHaveTextContent('C65');
@@ -119,9 +124,9 @@ describe('OverviewView', () => {
 
   it('mixes scored and unscored rows: worst first puts the unscored last and shows a dash for the change', () => {
     renderView([
-      ok('1', 'unscored', { grade: 'B', score: null, hasPrior: true, priorGrade: null, priorScore: null }),
-      ok('2', 'high', { grade: 'A', score: 93, priorGrade: 'A', priorScore: 93 }),
-      ok('3', 'low', { grade: 'E', score: 44, priorGrade: 'D', priorScore: 52 })
+      ok('1', 'unscored', { grade: 'B', score: null, prior: { grade: null, score: null } }),
+      ok('2', 'high', { grade: 'A', score: 93, prior: { grade: 'A', score: 93 } }),
+      ok('3', 'low', { grade: 'E', score: 44, prior: { grade: 'D', score: 52 } })
     ]);
     const order = screen.getAllByRole('row').map((r) => r.getAttribute('aria-label')).filter((n) => ['unscored', 'high', 'low'].includes(n ?? ''));
     expect(order).toEqual(['low', 'high', 'unscored']);

@@ -43,6 +43,8 @@ export type StateModule = {
   regradeRun(run: Run): { run: Run; regraded?: { printed: string | null } };
   applyRun(previous: RepoState | null, run: Run): RepoState;
   measuredAll(state: RepoState, run: Run): boolean;
+  /** One record per run id (duplicates keep the newer file), ordered by run id: the records `stateOf` folds, as the same objects. */
+  distinctRecords<R extends { file: string; run: Run }>(records: R[]): R[];
   stateOf(records: { file: string; run: Run }[]): RepoState | null;
   stateAfter(records: { file: string; run: Run }[], runId: string): RepoState | null;
   validateState(run: Run): string[];
