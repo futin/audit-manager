@@ -73,3 +73,5 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | RT | Run, Pickers | duplicate run ids in the runs list | not drawn | one entry per run id (the first) for ‹ ›, dots, day lists and presets |
 | RT | Trends | Change tile hover | "76 after the first run in range (12 Nov) → 78 now." | "<X> after the first scored run in range (<day>) → <last> now.", X from the first column with an overall score |
 | RT | Run, Trends, RunFinding | widths | desktop only | at ≤ 700 px the report card drops Changed / Importers / Re-check and the line under each name, Scores scrolls, the modal is full-width |
+| RT | Pickers | single mode, the open value's day | drawn filled in ink (the `.one` state in the render) | outlined in ink, as the mock's `.cur` ring; range endpoints stay filled. The Run picker's note says "outlined day = the run that is open" |
+| RT | Trends | open bars, Minor | `--minor` (#c9c9c6) | `--hairline2`: the mock's grey has no theme token, and hairline2 is the closest grey defined in every palette |

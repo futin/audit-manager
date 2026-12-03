@@ -65,9 +65,9 @@
 .rl-line a { text-decoration: underline }
 .found { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; padding: 0; cursor: pointer; font-size: 11px; text-align: left }
 .found:hover .go { color: var(--ink) }
-/* At 700 px and below the three bucket columns and the line under each name drop (RT row of 00-mock-audit.md). */
+/* At 700 px and below the three bucket columns and the line under each name drop (RT row of 00-mock-audit.md); the five columns left keep 630 px and scroll in .rv-scroll. */
 @media (max-width: 700px) {
-  .rl { grid-template-columns: minmax(110px, 1.2fr) 130px 98px minmax(170px, 1.1fr) 122px; min-width: 0 }
+  .rl { grid-template-columns: minmax(110px, 1.2fr) 130px 98px minmax(170px, 1.1fr) 122px; min-width: 630px }
   .rl [role='cell']:nth-child(n+4):nth-child(-n+6), .rl [role='columnheader']:nth-child(n+4):nth-child(-n+6), .rl-line { display: none }
 }
 
