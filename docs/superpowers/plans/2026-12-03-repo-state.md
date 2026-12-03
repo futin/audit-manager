@@ -211,7 +211,7 @@ order; absent dimensions no row; "built from N runs" uses `basis.length` ("built
 ### Task 5: Server bridge — skill.ts, regrade, reader
 
 **Files:**
-- Modify: `server/src/skill/skill.ts` (load `state.mjs`; `Skill` gains `state: { applyRun; stateOf; stateAfter; regradeRun; validateState }`),
+- Modify: `server/src/skill/skill.ts` (load `state.mjs`; `Skill` gains `state: { applyRun; stateOf; stateAfter; regradeRun; validateState; measuredAll }`),
   `server/src/records/regrade.ts` (becomes a call to `skill.state.regradeRun`), `server/src/records/reader.ts` (also rejects a record failing
   `validateState`, same unreadable path as `validateRun`), `shared/types.ts` (`Run.state?: RepoState`, `RepoState`, `StateEntry`), and
   `skills/audit/test/module-graph.test.mjs:40-41`, whose exact list of `skill.ts` roots gains `state.mjs`.
@@ -221,7 +221,7 @@ order; absent dimensions no row; "built from N runs" uses `basis.length` ("built
 - Produces (shared/types.ts): `StateEntry` and `RepoState` mirroring Task 1's `Entry`/`State` (`depth: 'audit' | 'check'`).
 
 - [ ] **Step 1: Tests**: existing `regrade.test.ts` cases pass unchanged against the new wrapper; reader marks a record with `state.basis` not ending
-  in its `runId` unreadable with a cause naming `state`; skill-bridge exposes `state.stateOf`; module-graph still finds no transcript/ledger/record/census reach.
+  in its `runId` unreadable with a cause naming `state`; skill-bridge exposes `state.stateOf` and `state.measuredAll`; module-graph still finds no transcript/ledger/record/census reach.
 - [ ] **Step 2–4:** run the three Jest files and `node --test skills/audit/test/module-graph.test.mjs` FAIL → implement → PASS; `pnpm typecheck` clean.
 - [ ] **Step 5: Commit** `refactor(board): regrade and state through the skill bridge`.
 
@@ -233,7 +233,9 @@ order; absent dimensions no row; "built from N runs" uses `basis.length` ("built
 - Test: `test/server/rows.e2e.test.ts`, `test/server/derive.test.ts` if helpers land in `shared/derive.ts`; and, because `tsconfig.json`
   includes `test/**` and `priorGrade`/`priorScore` disappear, the fixtures in `test/client/overview.test.tsx`, `sort-rows.test.ts`,
   `app-shell.test.tsx`, `run-view.test.tsx`, `trends-view.test.tsx` move to `repoState` (`repoState: null` where the test does not care);
-  `sort-rows.test.ts`'s vsPrior cases (:63-74) become `delta` cases with the same expected arrows (delta +4 → up, −3 → down, null → none).
+  `vsPrior` keeps its `{ text, dir }` output and wording, now comparing `repoState.overall` with `repoState.prior` (no prior → `first record`),
+  so `sort-rows.test.ts`'s vsPrior block (:63-78) and `overview.test.tsx:105-106,115-116,128-129` keep their expected texts (`↑ D 52 → C 65`,
+  `↓ B 76 → C 65`, `= B 82`, `↑ – → D 52`, `= –`, `first record`) with fixtures moved from `priorGrade`/`priorScore` to `repoState.prior`.
 
 **Interfaces:**
 - Produces (shared/types.ts):
@@ -242,6 +244,8 @@ order; absent dimensions no row; "built from N runs" uses `basis.length` ("built
   - `StateSummary = { overall: { grade: string | null; score: number | null; heldBy: string | null }; dims: Record<string, DimCell | null>;
     lastMeasured: { runDay: string; modeLabel: string; dims: string[] | null }; delta: number | null }` — `dims` has every `DIMENSIONS` key (null =
     never requested); `lastMeasured.dims` null when the newest record measured every applicable dimension; `delta` null with one record.
+    `StateSummary` also carries `prior: { grade: string | null; score: number | null } | null` — the overall of the state after the record
+    before the newest (null with one record), which `vsPrior` needs for its `↑ C 63 → C 65` text.
   - `RowSummary` gains `repoState: StateSummary | null` and loses `priorGrade` / `priorScore`. `latest` stays (it names the newest run for links).
   - `StateView = { rowState: RowState; state: null | { overall: { grade; score; heldBy; mean: number | null }; basis: { size: number; first: string;
     last: string }; newest: StateSummary['lastMeasured']; open: Counts; dims: Record<string, (DimCell & { runId: string; tier: string | null;
@@ -292,8 +296,9 @@ Mock: `docs/design/mockups/State.dc.html` (render `docs/design/mockups/html/Stat
 **Files:**
 - Modify: `client/src/lib/route.ts` (`Route` gains `{ view: 'state'; rowId }`; `#/r/<row>` parses to it and `routeHref({view:'state',rowId})`
   emits it; `#/r/<row>/run` parses to `{ view:'run', rowId }` (newest run) and `routeHref({view:'run',rowId})` without a run id now emits
-  `#/r/<row>/run`, not `#/r/<row>` — so today's callers `RepoHeader.tsx:33`, `GradeGrid.tsx:27,43`, `SideRail.tsx:52` keep opening a run until
-  Task 9 retargets the last three to State), `client/src/lib/api.ts` (`getState(id): Promise<StateView>`), `client/src/App.tsx`, `client/src/views/Run/RepoHeader.tsx` (State /
+  `#/r/<row>/run`, not `#/r/<row>`; `RepoHeader.tsx:33` keeps the run route, and in this task `GradeGrid.tsx:27,43` and `SideRail.tsx:52`
+  switch to `routeHref({view:'state',rowId})`, so their href stays `#/r/<row>` and `overview.test.tsx:180` stays green),
+  `client/src/views/Overview/GradeGrid.tsx`, `client/src/components/SideRail.tsx`, `client/src/lib/api.ts` (`getState(id): Promise<StateView>`), `client/src/App.tsx`, `client/src/views/Run/RepoHeader.tsx` (State /
   Run / Trends tabs)
 - Create: `client/src/views/State/StateView.tsx`, `StateSummary.tsx`, `DimensionCard.tsx`, `Measurements.tsx`, `State.css`
 - Test: `test/client/route.test.ts`, `test/client/state-view.test.tsx` (create), `test/client/app-shell.test.tsx`
@@ -310,14 +315,14 @@ five, rows link to their Run page, "All runs ›" to Trends; row states without 
 Summary tiles (value over label, as `State.html` draws them; dates `D Mon`): newest record — "3 Dec" over "state as of · <modeLabel>" plus
 " · <dims joined by ', '>" when `newest.dims` is non-null; basis — "4 runs" ("1 run") over "built from · 12 Nov → 3 Dec" (first → last basis day;
 one day alone when equal); oldest measurement — "architecture · 21 days" ("today" on the day) over "oldest measurement", value amber when its age
-is over Stale after; open total — "0 · 1 · 10" over "open C · I · M" (`open` of the view). Measurements cost column: `inputTokens` as
+is over Stale after, and "–" (never amber) when no dimension is measured; open total — "0 · 1 · 10" over "open C · I · M" (`open` of the view). Measurements cost column: `inputTokens` as
 "17.3M input" (millions, one decimal), "–" when null.
 
 - [ ] **Step 1: Tests** (one fixture per mutually exclusive string group, not one fixture for all): route `#/r/x` → `{ view:'state', rowId:'x' }`,
   `#/r/x/run` → `{ view:'run', rowId:'x' }`, and `routeHref` round-trips both; worked-example fixture (capped) shows "capped by fe-be (71 + 15) ·
   average 87", "4 runs", "built from · 12 Nov → 3 Dec", "architecture · 21 days", "0 · 1 · 10", "17.3M input" and "–" for an imported row; an
   uncapped fixture shows "average of 7 dimensions"; a one-scored fixture "average of 1 dimension"; a none-scored fixture shows overall "–" and
-  "no dimension scored yet" and no crash; a stale fixture (age 21, Stale after 14) shows "stale · 21 d" and not "caps overall"; a null `changedSince` shows "–"; a
+  "no dimension scored yet", "–" over "oldest measurement", and no crash; a GradeGrid row and a side-rail repo link have `href` `#/r/<row>`; a stale fixture (age 21, Stale after 14) shows "stale · 21 d" and not "caps overall"; a null `changedSince` shows "–"; a
   never-requested dim shows "not measured yet" and a copy chip; copy chip calls `navigator.clipboard.writeText('/audit tests')`, and on a scoped row
   (`name › apps/web`) also `'/audit tests'`; `no-run-record` shows
   the empty state.
@@ -336,13 +341,13 @@ Mocks: `docs/design/mockups/Main.dc.html`, `Run.dc.html`, `Trends.dc.html`, `Set
 
 Behaviour: Overview cells from `repoState.dims` with amber ring when older than Stale after, hover "date, depth, files changed since"; row pill
 "N stale" / "all stale" (replaces the single "stale"); "Last measured" column `3 Dec / audit · docs` form (dims only when `lastMeasured.dims`
-non-null); "vs prior state" from `delta` (nothing when null); KPI "Stale dimensions" across all repos; `worst` sort by state overall; rows
-(`GradeGrid.tsx:27,43`) and the side rail's repo links (`SideRail.tsx:52`) link to `routeHref({view:'state',rowId})` = `#/r/<row>`. Run: line "state after this run: B 86" under the overall fact when `stateAfter` non-null, linking to State. Trends: overall row is the
+non-null); "vs prior state" from `delta` (nothing when null); KPI "Stale dimensions" across all repos; `worst` sort by state overall; rows and
+side-rail repo links already lead to State (Task 8). Run: line "state after this run: B 86" under the overall fact when `stateAfter` non-null, linking to State. Trends: overall row is the
 state's, legend says so; not-applicable cell = empty cell with the reason as `title`. Side rail chip = `repoState.overall.grade`. Settings hint
 "a dimension measured longer ago gets the stale tag" keeping the `stale` pill.
 
 - [ ] **Step 1: Tests** for each string and rule above (one stale of eight → "1 stale"; all eight → "all stale"; one-record row → no vs-prior arrow;
-  `worst` puts state overall 60 above 86 regardless of newest run's overall; a GradeGrid row and a side-rail repo link have `href` `#/r/<row>`).
+  `worst` puts state overall 60 above 86 regardless of newest run's overall).
 - [ ] **Step 2–4:** FAIL → implement → PASS; `pnpm typecheck` clean.
 - [ ] **Step 5: Commit** `feat(board): overview, run, trends and settings read the state`.
 
