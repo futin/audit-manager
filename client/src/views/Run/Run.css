@@ -62,7 +62,6 @@
 .rl-w { display: flex; flex-direction: column; gap: 2px; min-width: 0 }
 .rl-w b { font-weight: 600 }
 .rl-line { line-height: 1.35 }
-.rl-line a { text-decoration: underline }
 /* The Ledger cell's Tip wrapper is inline-flex and would shrink the ledger to its text: it takes the cell, so the bar spans it and the % sits at its end. */
 .rl [role='cell'] > .tip { flex: 1 }
 .found { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; padding: 0; cursor: pointer; font-size: 11px; text-align: left }
