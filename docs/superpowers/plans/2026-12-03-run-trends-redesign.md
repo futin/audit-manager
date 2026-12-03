@@ -290,14 +290,17 @@ Mock: `docs/design/mockups/Run.dc.html` (header, tiles), `Pickers.dc.html` (sing
 - Create: `client/src/views/Run/RunHeader.tsx` (‹ › and `RunPicker`), `RunTiles.tsx`
 - Modify: `client/src/views/Run/RunView.tsx`, `RepoHeader.tsx` (no line under the path on Run), `Run.css`; Delete: `Facts.tsx`
 - Test: `test/client/run-view.test.tsx` — replace `describe('RunView header')`, `('RunView facts')`, `('RunView run picker')`; keep `states` and `row refresh`,
-  and keep "opens the latest run when the route names none" and "renders a record with only the required fields" (`strippedRun`) wherever they sit
+  and keep "opens the latest run when the route names none" and "renders a record with only the required fields" (`strippedRun`) wherever they sit;
+  the latter's markup assertions become: chip `30 Nov 2026 · 10:00`, Overall `–`, Mode `–` / `mode`, Source LOC `–`, Input tokens `–` (here), and fe-be
+  "no coverage ledger" with an empty GradeChip (Task 7)
 
 **Interfaces — Consumes:** Tasks 1, 2, 4; `RunListItem.measured` (Task 3).
 
 - [ ] **Step 1: Write the failing tests.** Fixtures: `runsList` items gain `measured` and `overall.score`; three runs A = `20261127T090000-a0a0a0a`, C1 =
   `20261130T080000-c0ffee1`, C2 = `20261130T101500-c0ffee2` (days 27, 30, 30 Nov); the ‹ › and picker cases load C1. **Imported record in the list:** a variant
-  list A, I, C1, C2 with I = `20261128T000001-nogit` (28 Nov) makes ‹ on C1 link to I with Tip "Older run · 28 Nov" (no time), the First run hint stay
-  `27 Nov 10:00`, I's day-list row show no time, and the Prior run tile on C1 read `28 Nov` alone.
+  list A, I, C1, C2 with I = `20261130T000001-nogit` (runDay 30 Nov) makes ‹ on C1 link to I with Tip "Older run · 30 Nov" (no time), 30 Nov draw three
+  dots and list three rows (`11:15`, `09:00`, then I with no time), the First run hint stay `27 Nov 10:00`; with the detail fixture's
+  `prior: { runId: I, runDay: '2026-11-30' }` the Prior run tile on C1 reads `30 Nov` alone.
   - Chip: `detailOf(baseRun())` with runDay 2026-11-30 → `30 Nov 2026 · 11:15 · deep · f791402`; an imported runId (`20261130T000001-nogit`, no tier, no
     commit) → `30 Nov 2026`.
   - ‹ on C1 links to A, its Tip "Older run · 27 Nov 10:00"; › links to C2, Tip "Newer run · 30 Nov 11:15"; on A ‹ is disabled with Tip "This is
@@ -318,8 +321,8 @@ Mock: `docs/design/mockups/Run.dc.html` (header, tiles), `Pickers.dc.html` (sing
   - State after tile: drawn with `A 91` and link to `#/r/cad` when `stateAfter` = `{grade:'A', score:91}` (the run's own overall is B, so the tile must
     read the state); Tip and label as the spec's tile table; absent when null.
   - Mode tile: `deep` / `incremental`; Tip "Tier deep. Incremental: changed files, their importers and a ~15% re-check." plus "docs ran full — no ledger."
-    for a `fullDims` entry with that reason, "docs ran full." without. Full tier: Tip "Full: every file in scope."; tier `quick` → value `quick` and the
-    spec's quick sentence. Imported record (tier null, `mode: {}`): value `–`, label `mode`, no Tip; tier
+    for a `fullDims` entry with that reason, "docs ran full." without. Tier deep with every dimension full: Tip "Tier deep. Full: every file in scope."; tier `quick`
+    (`modeOf` gives no label) → value `quick`, label `mode`, Tip "Tier quick.". Imported record (tier null, `mode: {}`): value `–`, label `mode`, no Tip; tier
     null with a mode label → the Tip without the "Tier" sentence.
   - Source LOC: `66.7K`, Tip "66,683 lines of source · 189,949 lines in total"; source null → `189.9K` label `total LOC` no Tip; no `loc` → `–`.
   - Dimensions: `4` with suffix ` of 8`.
@@ -327,7 +330,7 @@ Mock: `docs/design/mockups/Run.dc.html` (header, tiles), `Pickers.dc.html` (sing
     anywhere in the summary — assert on the region's text).
   - Prior run: `27 Nov` + ` 10:00`, link to that run; none → `–` with Tip "This is the repo's first run record."
   - Report tile: label and Tip as the spec's tile table, link to `/api/rows/cad/runs/<id>/report`, `target="_blank"`; absent when `hasReport` false.
-  - The overall tile's GradeChip is `big` with the run's grade class (and on Trends' State now tile, Task 9).
+  - The big GradeChip before the tiles shows `run.overall.grade` (`B`) with `gradeClass('B')`.
 - [ ] **Step 2–4:** run (FAIL), implement, run (PASS). The summary is `section aria-label="Run summary"` (the existing `loaded()` helper keeps working).
 - [ ] **Step 5: Commit** `feat(board): Run header, run picker and summary tiles`.
 
@@ -414,6 +417,7 @@ is `aria-label="Trends summary"`.
   resolved 1, inputTokens null, open C0 I1 M3), `r3` = `20261129T171900-3333333` (29 Nov, overallScore 82, added 0, resolved 3, open C0 I1 M4,
   inputTokens 2500). Unless a case says otherwise, every grade cell of every column is `{grade:'B', score:80, carried:false}` (override `col()`'s null
   scores). Aging oldest first seen 2026-11-20.
+  - The big GradeChip before the tiles shows the last column's `overall` (set r3's to `A`, r1 and r2 `B`) with `gradeClass('A')`.
   - State now `82`, "state now ›" → `#/r/cad`, Tip "The repo's state after the newest run in range, 29 Nov 18:19."
   - Change `▲ 12`, label "since 12 Nov", Tip "70 after the first scored run in range (12 Nov) → 82 now."; a fall shows `▼ N`; equal `= 0`; last
     column null → `–`, label "since 12 Nov", no Tip; one column → `–`. r1's overall null → `▲ 8`, label "since 29 Nov", Tip "74 after the first
@@ -439,7 +443,8 @@ Mock: `docs/design/mockups/Trends.dc.html` (Dimensions across runs, both modes, 
 region "Dimensions across runs". Cases outside those blocks that read the old matrix get new assertions: 'a carried null grade is a dash, not an
 empty chip' (Scores cell `–` with the outlined class), 'draws with one column' (one Scores column per row), 'says No runs in this range. and keeps the
 picker' and "shows the server's message when the trends read answers 400" (no "Dimensions across runs" region), and 'refetches trends and runs when a
-re-audit adds a run…' (counts Scores column headers, 4 then 5).
+re-audit adds a run…' (click Scores first; the overall row has 3 score cells, then 4 after the refetch, with Scores still pressed since the view does
+not remount).
 
 **Interfaces — Produces:** `DimensionsTable({ columns: TrendColumn[]; dims: string[]; bands: Meta['bands']; today: string })`.
 
