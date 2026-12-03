@@ -155,6 +155,22 @@ test("CLI: --prior writes priors-routed.json equal to routePriors; without --pri
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, "priors-routed.json"), "utf8")), []);
 });
 
+test("CLI: a scope whose dims all have reason requested routes as --full — a prior on a skipped file goes to the auditor, not carried", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "reconcile-"));
+  const scope = scopeOf({ bugs: dimOf({ mode: "full", reason: "requested", skipped: ["a.ts"], changed: ["b.ts"] }) }, ["a.ts", "b.ts"]);
+  fs.writeFileSync(path.join(dir, "scope.json"), JSON.stringify(scope));
+  const priorRun = { runId: "r0", findings: [finding("F1", ["bugs"], ["a.ts"])] };
+  const priorFile = path.join(dir, "prior.json");
+  fs.writeFileSync(priorFile, JSON.stringify(priorRun));
+
+  const r = spawnSync(process.execPath, [CLI, "--state", dir, "--prior", priorFile], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  const written = JSON.parse(fs.readFileSync(path.join(dir, "priors-routed.json"), "utf8"));
+  assert.deepEqual(written, routePriors({ priorRun, scope, full: true }));
+  assert.deepEqual(written.map((x) => x.route), ["auditor"]);
+  assert.notDeepEqual(written, routePriors({ priorRun, scope, full: false }));
+});
+
 test("a routed prior carries its firstSeen, else the prior run's date, so run.json keeps the first sighting", () => {
   const scope = scopeOf({ bugs: dimOf({ skipped: ["a.ts"] }) }, ["a.ts"]);
   const seen = { ...finding("F1", ["bugs"], ["a.ts"]), firstSeen: "2026-11-01" };

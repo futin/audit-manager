@@ -152,8 +152,11 @@ test("applyRun: a non-git run stores its version snapshot", () => {
 
 // ── CLI ─────────────────────────────────────────────────────────────────────
 
-/** `git`: init the dir and use blob-sha versions (default); false leaves it a plain dir with raw sha1 versions. `scope` overrides header keys. */
-function cliFixture({ git = true, scope: header = {} } = {}) {
+/**
+ * `git`: init the dir and use blob-sha versions (default); false leaves it a plain dir with raw sha1 versions. `scope` overrides header keys. `reason`
+ * gives every dimension that reason and mode full (a quick-tier or `--full` run); omitted, both stay delta.
+ */
+function cliFixture({ git = true, scope: header = {}, reason } = {}) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-record-")));
   const files = {
     "src/x.ts": "x\n".repeat(100), "src/y.ts": "y\n".repeat(100), "src/z.ts": "z\n".repeat(4), "src/s.ts": "s\n".repeat(10),
@@ -170,8 +173,8 @@ function cliFixture({ git = true, scope: header = {} } = {}) {
     versions: Object.fromEntries(v), bytes: Object.fromEntries(Object.entries(files).map(([r, t]) => [r, t.length])),
     lines: Object.fromEntries(Object.entries(files).map(([r, t]) => [r, t.split("\n").length - 1])), tpl: { bugs: "t:bugs", security: "t:security" },
     dims: {
-      bugs: dimOf({ changed: ["src/x.ts", "src/y.ts"], dependents: ["src/z.ts"], skipped: ["src/s.ts"] }),
-      security: dimOf({ changed: [".env", "server/b.ts"], hits: [".env"] }),
+      bugs: dimOf({ changed: ["src/x.ts", "src/y.ts"], dependents: ["src/z.ts"], skipped: ["src/s.ts"], ...(reason ? { mode: "full", reason } : {}) }),
+      security: dimOf({ changed: [".env", "server/b.ts"], hits: [".env"], ...(reason ? { mode: "full", reason } : {}) }),
     },
     ...header,
   };
@@ -202,6 +205,26 @@ test("CLI: writes coverage.json and coverage-stats.json with the per-dimension c
 });
 
 const EXPECTED_KINDS = { "server/b.ts#security": "listed", "src/s.ts#bugs": "read", "src/x.ts#bugs": "read", "src/z.ts#bugs": "listed" };
+
+test("CLI: the run's tier and lastFull follow the dims' reasons — quick tier, --full (requested), and delta", () => {
+  const PRIOR_FULL = "2026-10-01";
+  const cases = [
+    ["quick tier", "quick", PRIOR_FULL],
+    ["requested", "deep", "2026-11-30"],
+    [undefined, "deep", PRIOR_FULL],
+  ];
+  for (const [reason, tier, lastFull] of cases) {
+    const { dir, state } = cliFixture({ reason });
+    fs.mkdirSync(path.join(dir, "audits"));
+    fs.writeFileSync(path.join(dir, "audits", "coverage.json"), serializeLedger(ledgerOf({}, {}, PRIOR_FULL)));
+    const r = runCli(dir, state);
+    assert.equal(r.status, 0, `${reason}: ${r.stderr}`);
+    const ledger = JSON.parse(fs.readFileSync(path.join(dir, "audits", "coverage.json"), "utf8"));
+    const tiers = new Set(Object.values(ledger.entries).flatMap((byDim) => Object.values(byDim).map((e) => e.tier)));
+    assert.deepEqual([...tiers], [tier], String(reason));
+    assert.equal(ledger.lastFull, lastFull, String(reason));
+  }
+});
 
 test("CLI: a git work tree with no commits (commit null, git true) records the same entries as a committed one", () => {
   const { dir, state } = cliFixture({ scope: { commit: null, git: true } });

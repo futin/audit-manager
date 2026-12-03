@@ -197,6 +197,8 @@ test("a report with no report card stops its chain: the earlier one is written, 
   assert.equal(fs.existsSync(at(repo, "audits/2026-10-15-audit.json")), false);
   assert.ok(r.stderr.includes(at(repo, "audits/2026-10-08-audit.md")), r.stderr);
   assert.match(r.stderr, /no report card/);
+  // A chain that wrote a root report before it stopped still registers the repo, so the board shows what did convert.
+  assert.deepEqual(entries(r.home), [{ path: repo, scope: "." }]);
 });
 
 test("with two --repos, a failure in the first does not stop the second", () => {
@@ -254,6 +256,22 @@ test("a prior link to a missing file warns `prior … not found` and the chain s
   const root = readJson(at(repo, "audits/2026-10-01-audit.json"));
   assert.equal(root.priorReport, null);
   assert.equal(root.findings[0].id, "F-20261001T000000-nogit-1");
+});
+
+test("a prior link to a file that is not a report in an audits/ folder warns `… — ignored` and the chain starts at the root", () => {
+  for (const rel of ["pkg/audits/notes.md", "pkg/reports/2026-09-03-audit.md"]) {
+    const repo = makeLegacyRepo({
+      [rel]: report("2026-09-03", { minor: ["pkg/x.ts:1"] }),
+      "audits/2026-10-01-audit.md": report("2026-10-01", { prior: `[${rel}](../${rel})`, stillOpen: ["pkg/x.ts:10"] }),
+    });
+    const r = run(["--repo", repo, "--write"]);
+    assert.equal(r.code, 0, r.stderr);
+    assert.ok(r.stderr.includes(`prior ${rel} is not a <date>-audit[-N].md (or legacy <date>-N-audit.md) in an audits/ folder — ignored`), r.stderr);
+    const root = readJson(at(repo, "audits/2026-10-01-audit.json"));
+    assert.equal(root.priorReport, null, rel);
+    assert.equal(root.findings[0].id, "F-20261001T000000-nogit-1", rel);
+    assert.equal(fs.existsSync(at(repo, rel.replace(/\.md$/, ".json"))), false, rel);
+  }
 });
 
 test("a bare Prior report path with no link resolves relative to --repo", () => {
