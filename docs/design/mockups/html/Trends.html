@@ -53,6 +53,99 @@ html,body{min-height:100%}
 .age:last-child{border-bottom:0}
 .days{min-width:54px;font-weight:700;font-size:15px}
 svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+.gr.big{width:56px;height:52px;border-radius:14px;font-size:28px}
+.seg>a,.seg>button{height:26px;padding:0 10px;border-radius:8px;border:0;background:transparent;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500;color:var(--ink2);cursor:pointer}
+.seg>a.on,.seg>button.on{background:var(--strip);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.frow{display:flex;align-items:flex-start;gap:10px;width:100%;text-align:left;padding:10px;border:0;border-bottom:1px solid var(--hairline);background:transparent;border-radius:0;cursor:pointer;min-height:44px}
+.frow.on{background:var(--strip-hi);border-radius:10px;border-bottom-color:transparent}
+.frow .cl{font-size:13px;line-height:1.4;flex:1;min-width:0}
+.stats{display:grid;gap:6px}
+.stats.sum{grid-template-columns:repeat(auto-fit,minmax(94px,1fr));flex:1;min-width:0}
+.stats.four{grid-template-columns:repeat(4,1fr)}
+.st{background:var(--board);border-radius:10px;padding:9px 10px 8px;display:flex;flex-direction:column;gap:2px;min-width:0;position:relative}
+.st b{font-size:18px;font-weight:700;line-height:1.1;letter-spacing:-.01em;white-space:nowrap;display:flex;align-items:center;gap:6px}
+.st>span{font-size:10.5px;color:var(--ink3);white-space:nowrap}
+.st b i{font-style:normal;font-size:12px;font-weight:500;color:var(--ink3);letter-spacing:0}
+.st.w{background:var(--strip)}
+a.st:hover{background:var(--strip-hi)}
+.st[data-tip]>span{text-decoration:underline dotted var(--hairline2);text-underline-offset:3px}
+[data-tip]:hover::after{content:attr(data-tip);position:absolute;left:0;top:calc(100% + 6px);z-index:6;background:var(--ink);color:#fff;font-size:11.5px;font-weight:500;line-height:1.45;letter-spacing:0;padding:7px 10px;border-radius:8px;width:max-content;max-width:270px;white-space:normal;box-shadow:0 6px 18px rgba(0,0,0,.18)}
+.sv{height:20px;padding:0 7px;border-radius:6px;font-size:11px;font-weight:600;display:inline-flex;align-items:center;white-space:nowrap;background:var(--strip-hi);color:var(--ink2);flex:none}
+.sv.c{background:var(--t-red);color:var(--red)}.sv.i{background:var(--t-amber);color:var(--amber-ink)}
+.sv.z{background:transparent;color:var(--ink3);font-weight:500;box-shadow:inset 0 0 0 1px var(--hairline)}
+.sv.lg{height:24px;padding:0 9px;border-radius:7px;font-size:11.5px;min-width:78px;justify-content:center}
+.flist{display:flex;flex-direction:column}
+.frow{align-items:flex-start;gap:12px;padding:12px 8px;border-radius:0}
+.frow:hover{background:var(--strip-hi);border-radius:10px;border-bottom-color:transparent}
+.frow .cl{font-size:13.5px;line-height:1.45;font-weight:500;display:flex;flex-direction:column;gap:7px}
+.fmeta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-weight:400}
+.loc{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:6px;background:var(--board);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:var(--ink2);white-space:nowrap}
+.frow:hover .loc{background:var(--strip)}
+.loc.lg{height:28px;font-size:12px;padding:0 10px;border-radius:8px}
+.tag{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:600;background:var(--strip-hi);color:var(--ink2);white-space:nowrap}
+code.k{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;background:rgba(19,19,19,.07);padding:1px 5px;border-radius:5px;color:var(--ink);white-space:nowrap}
+.hd-t{min-width:0;flex:1 1 220px}
+.up{color:var(--green)}.down{color:var(--red)}.eq{color:var(--ink3)}
+.lg{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--ink3);white-space:nowrap}
+/* A — one row per dimension with a sparkline */
+.tr{display:grid;grid-template-columns:190px 92px 86px minmax(320px,1fr) 86px 124px}
+.tr.sc8{grid-template-columns:190px 92px 86px repeat(8,60px) 1fr}
+.tr>.c{padding-left:6px;padding-right:0}
+.tr>.ds{border-left:1px solid var(--hairline);padding-left:8px}
+.tr>.h.d2{flex-direction:column;align-items:flex-start;gap:1px;justify-content:flex-end}
+.tr>.h.d2 i{font-style:normal;font-weight:500;letter-spacing:0}
+[data-tip].tl:hover::after{left:auto;right:0}
+.spk>i[data-tip]:hover,.hc[data-tip]:hover{z-index:7}
+.spk>i[data-tip]:hover{box-shadow:0 0 0 2px var(--strip),0 0 0 3.2px var(--ink)}
+.col{position:relative}
+.tr>div{padding:8px 6px;border-bottom:1px solid var(--hairline);font-size:13px;display:flex;align-items:center;gap:8px;min-height:60px;min-width:0}
+.tr>.h{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);min-height:0;align-items:flex-end}
+.tr>.off{color:var(--ink3)}
+.tr .two{display:flex;flex-direction:column;gap:2px;min-width:0}
+.tr>.tk{padding-left:26px;padding-right:20px}
+.spk{position:relative;height:40px;flex:1;min-width:0}
+.spk>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.spk>svg polyline{fill:none;stroke:var(--hairline2);stroke-width:1.5;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.spk>i{position:absolute;width:9px;height:9px;border-radius:50%;transform:translate(-50%,50%);background:var(--ink3)}
+.spk>i.gG{background:var(--green-solid)}.spk>i.gC{background:#cdb93a}.spk>i.gD{background:var(--amber)}.spk>i.gE,.spk>i.gF{background:var(--red)}
+.spk>i.carried{width:5px;height:5px;background:var(--strip);box-shadow:inset 0 0 0 1.2px var(--hairline2)}
+.spk>i.last{width:11px;height:11px;box-shadow:0 0 0 2px var(--strip),0 0 0 3.2px var(--ink)}
+.axis{position:relative;height:14px;flex:1}
+.axis>span{position:absolute;bottom:0;transform:translateX(-50%);white-space:nowrap}
+/* B — heat matrix */
+.hm{display:grid;grid-template-columns:150px repeat(8,62px) 24px 92px 86px;min-width:860px}
+.hm>div{padding:6px 4px;border-bottom:1px solid var(--hairline);font-size:13px;display:flex;align-items:center;gap:8px;min-height:44px}
+.hm>.h{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);min-height:0;flex-direction:column;align-items:flex-start;gap:1px;justify-content:flex-end}
+.hm>.h i{font-style:normal;font-weight:500;letter-spacing:0}
+.hm>.ds{border-left:1px solid var(--hairline);padding-left:8px}
+.hm>.c{justify-content:flex-start}
+.hc{position:relative;width:46px;height:30px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;font-variant-numeric:tabular-nums}
+.hc.carried{background:transparent;box-shadow:inset 0 0 0 1.5px var(--hairline);color:#a9a9a6;font-weight:500}
+.hc.gN{color:var(--ink3);font-weight:500}
+/* C — chart */
+.plot{position:relative;height:230px;margin:6px 34px 0 40px}
+.band{position:absolute;left:-40px;right:-34px;display:flex;align-items:center;padding-left:10px;font-size:11px;font-weight:700}
+.plot>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.plot>svg polyline{fill:none;stroke:var(--ink);stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.plot>i{position:absolute;width:11px;height:11px;border-radius:50%;transform:translate(-50%,50%);background:var(--ink);box-shadow:0 0 0 2px var(--strip)}
+.plot>i.carried{background:var(--strip);box-shadow:inset 0 0 0 2px var(--ink3)}
+.plot>b{position:absolute;transform:translate(-50%,-12px);font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;margin-bottom:8px}
+.plot>b.carried{color:var(--ink3);font-weight:500}
+.xl{position:relative;height:34px;margin:6px 34px 0 40px}
+.xl>div{position:absolute;transform:translateX(-50%);text-align:center;font-size:11.5px;color:var(--ink3);line-height:1.3;white-space:nowrap}
+.xl>div b{display:block;color:var(--ink2);font-weight:600}
+.mx8{display:grid;grid-template-columns:130px repeat(8,92px);min-width:860px}
+.mx8>div{padding:8px 6px;border-bottom:1px solid var(--hairline);font-size:13px;display:flex;align-items:center;gap:8px;min-height:42px}
+.mx8>.h{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);min-height:0;flex-direction:column;align-items:flex-start;gap:1px}
+.mx8>.h i{font-style:normal;font-weight:500;letter-spacing:0}
+/* shared lower part */
+.chart{gap:0;height:200px}.lbl,.flow{gap:0}
+.col,.lbl>div,.flow>div{flex:1;width:auto}
+.stack{width:44px}
+.lbl>div{line-height:1.3}.lbl>div b{display:block;font-weight:600;color:var(--ink2)}
+.agec{flex:none;width:74px;height:24px;border-radius:7px;background:var(--board);display:inline-flex;align-items:baseline;justify-content:center;gap:4px;font-size:11px;color:var(--ink3);line-height:24px}
+.agec b{font-size:13.5px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
 </style>
 </head><body>
 <div class="app">
@@ -81,137 +174,207 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
   <main class="well">
     <div class="row sm muted"><a href="Main.html">Overview</a><span>/</span><span class="ink2">claude-agents-dashboard</span></div>
     <div class="row" style="flex-wrap:wrap;align-items:flex-end;gap:12px;margin-top:-8px">
-      <div style="min-width:0">
+      <div class="hd-t">
         <div style="font-size:22px;font-weight:600;letter-spacing:-.01em">claude-agents-dashboard</div>
-        <div class="sm muted" style="margin-top:3px">5 of 5 run records shown · 5 older audits are markdown-only and can't be charted</div>
+        <div class="sm muted" style="margin-top:3px">8 of 8 run records shown · 5 older audits are markdown-only and can't be charted</div>
       </div>
-      <span class="sp"></span>
-      <button class="chip" type="button" aria-label="Pick runs to compare" style="min-width:250px">12 Nov – 29 Nov · 5 runs<span class="sp"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></button>
+      <button class="chip" type="button" aria-label="Pick runs to compare" style="min-width:292px">12 Nov – 29 Nov · 8 runs<span class="sp"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></button>
       <nav class="seg" aria-label="Repo views"><a href="State.html">State</a><a href="Run.html">Run</a><a class="on" href="Trends.html">Trends</a></nav>
     </div>
 
-    <section class="pane" aria-label="Grades across runs">
-      <div class="row" style="margin-bottom:6px;flex-wrap:wrap"><span class="pt">Grades across runs</span><span class="sm muted">health score 0–100 · A 90+ · B 75+ · C 60+ · D 45+ · E 30+ · F below 30 · outlined = not measured by that run, the state kept its last score · overall = the state's overall after that run</span></div>
-      <div class="scroll">
-        <div class="mx" role="table" aria-label="Grade per dimension per run">
-          <div class="h">Dimension</div><div class="h">12 Nov · deep</div><div class="h">20 Nov · quick</div><div class="h">25 Nov · deep</div><div class="h">27 Nov · deep</div><div class="h">29 Nov · deep</div>
-          
-            <div style="font-weight:700">overall</div>
-            <div><span class="gr gG">B</span><span class="sc ">76</span></div><div><span class="gr gG">B</span><span class="sc ">77</span></div><div><span class="gr gG">B</span><span class="sc ">83</span></div><div><span class="gr gG">B</span><span class="sc ">80</span></div><div><span class="gr gG">B</span><span class="sc ">78</span></div>
-          
-            <div style="font-weight:500">architecture</div>
-            <div><span class="gr gC">C</span><span class="sc ">66</span></div><div><span class="gr carried">C</span><span class="sc carried">66</span></div><div><span class="gr gG">B</span><span class="sc ">80</span></div><div><span class="gr carried">B</span><span class="sc carried">80</span></div><div><span class="gr carried">B</span><span class="sc carried">80</span></div>
-          
-            <div style="font-weight:500">fe-be</div>
-            <div><span class="gr gG">B</span><span class="sc ">79</span></div><div><span class="gr gG">B</span><span class="sc ">77</span></div><div><span class="gr gG">B</span><span class="sc ">81</span></div><div><span class="gr gG">B</span><span class="sc ">83</span></div><div><span class="gr gC">C</span><span class="sc ">63</span></div>
-          
-            <div style="font-weight:500">db</div>
-            <div><span class="gr gN">–</span><span class="sc "></span></div><div><span class="gr gN">–</span><span class="sc "></span></div><div><span class="gr gN">–</span><span class="sc "></span></div><div><span class="gr gN">–</span><span class="sc "></span></div><div><span class="gr gN">–</span><span class="sc "></span></div>
-          
-            <div style="font-weight:500">tests</div>
-            <div><span class="gr gC">C</span><span class="sc ">68</span></div><div><span class="gr carried">C</span><span class="sc carried">68</span></div><div><span class="gr gC">C</span><span class="sc ">71</span></div><div><span class="gr gG">B</span><span class="sc ">84</span></div><div><span class="gr carried">B</span><span class="sc carried">84</span></div>
-          
-            <div style="font-weight:500">docs</div>
-            <div><span class="gr gG">B</span><span class="sc ">82</span></div><div><span class="gr gC">C</span><span class="sc ">72</span></div><div><span class="gr gG">B</span><span class="sc ">86</span></div><div><span class="gr gC">C</span><span class="sc ">70</span></div><div><span class="gr gG">A</span><span class="sc ">92</span></div>
-          
-            <div style="font-weight:500">bugs</div>
-            <div><span class="gr gC">C</span><span class="sc ">64</span></div><div><span class="gr gG">B</span><span class="sc ">81</span></div><div><span class="gr gG">B</span><span class="sc ">83</span></div><div><span class="gr carried">B</span><span class="sc carried">83</span></div><div><span class="gr carried">B</span><span class="sc carried">83</span></div>
-          
-            <div style="font-weight:500">runtime</div>
-            <div><span class="gr gG">B</span><span class="sc ">80</span></div><div><span class="gr carried">B</span><span class="sc carried">80</span></div><div><span class="gr carried">B</span><span class="sc carried">80</span></div><div><span class="gr gC">C</span><span class="sc ">66</span></div><div><span class="gr gG">A</span><span class="sc ">97</span></div>
-          
-            <div style="font-weight:500">security</div>
-            <div><span class="gr gG">A</span><span class="sc ">96</span></div><div><span class="gr carried">A</span><span class="sc carried">96</span></div><div><span class="gr gG">A</span><span class="sc ">98</span></div><div><span class="gr gG">A</span><span class="sc ">97</span></div><div><span class="gr gG">A</span><span class="sc ">100</span></div>
-          
+    <section class="pane" aria-label="Range summary">
+      <div class="row" style="gap:12px;align-items:stretch;flex-wrap:wrap">
+        <span class="gr big gG" style="align-self:center">B</span>
+        <div class="stats sum">
+          <a class="st" href="State.html" data-tip="The repo's state after the newest run in range, 29 Nov 18:19."><b>78</b><span>state now ›</span></a>
+          <div class="st" data-tip="76 after the first run in range (12 Nov) → 78 now."><b class="up">▲ 2</b><span>since 12 Nov</span></div>
+          <div class="st" data-tip="3 runs on 29 Nov, 2 on 27 Nov. 4 measured every dimension, 4 only some."><b>8<i> runs</i></b><span>over 5 days</span></div>
+          <div class="st"><b class="down">+28</b><span>found</span></div>
+          <div class="st"><b class="up">−18</b><span>resolved</span></div>
+          <div class="st" data-tip="0 Critical · 1 Important · 9 Minor"><b>10</b><span>open now</span></div>
+          <div class="st" data-tip="runtime · server/lib/scan-snapshot.ts:91 · first seen 20 Nov"><b>10<i> days</i></b><span>oldest open</span></div>
+          <div class="st" data-tip="Auditors + skeptics, all 8 runs in range."><b>96.4M</b><span>input tokens</span></div>
         </div>
       </div>
-      <div class="xs muted" style="margin-top:10px">3 of 5 runs regraded with the current rule · their markdown reports still print the older letter</div>
     </section>
 
-    <div class="split">
-      <section class="pane" style="flex:1 1 360px" aria-label="Open findings per run">
-        <div class="row" style="margin-bottom:14px;flex-wrap:wrap"><span class="pt">Open findings per run</span><span class="sp"></span><span class="sm muted">in range: <span class="up">+28 found</span> · <span class="down">−18 resolved</span> · 10 open now</span></div>
-        <div class="chart" role="img" aria-label="Open findings: 12 Nov 4 Important 12 Minor, 16 new, 0 resolved; 20 Nov 3 Important 11 Minor, 2 new, 4 resolved; 25 Nov 3 Important 10 Minor, 3 new, 4 resolved; 27 Nov 2 Important 11 Minor, 4 new, 4 resolved; 29 Nov 1 Important 9 Minor, 3 new, 6 resolved; no Critical">
-          
-            <div class="col">
-              <span class="sm" style="font-weight:600">16</span>
-              <div class="stack"><i style="height:45px;background:var(--amber)"></i><i style="height:135px;background:var(--minor)"></i></div>
-            </div>
-          
-            <div class="col">
-              <span class="sm" style="font-weight:600">14</span>
-              <div class="stack"><i style="height:34px;background:var(--amber)"></i><i style="height:124px;background:var(--minor)"></i></div>
-            </div>
-          
-            <div class="col">
-              <span class="sm" style="font-weight:600">13</span>
-              <div class="stack"><i style="height:34px;background:var(--amber)"></i><i style="height:113px;background:var(--minor)"></i></div>
-            </div>
-          
-            <div class="col">
-              <span class="sm" style="font-weight:600">13</span>
-              <div class="stack"><i style="height:23px;background:var(--amber)"></i><i style="height:124px;background:var(--minor)"></i></div>
-            </div>
-          
-            <div class="col">
-              <span class="sm" style="font-weight:600">10</span>
-              <div class="stack"><i style="height:11px;background:var(--amber)"></i><i style="height:101px;background:var(--minor)"></i></div>
-            </div>
-          
-        </div>
-        <div class="lbl"><div>12 Nov</div><div>20 Nov</div><div>25 Nov</div><div>27 Nov</div><div>29 Nov</div></div>
-        <div class="flow xs">
-          <div><span class="up">+16</span> <span class="down">−0</span></div><div><span class="up">+2</span> <span class="down">−4</span></div><div><span class="up">+3</span> <span class="down">−4</span></div><div><span class="up">+4</span> <span class="down">−4</span></div><div><span class="up">+3</span> <span class="down">−6</span></div>
-        </div>
-        <div class="row xs muted" style="gap:14px;margin-top:14px;flex-wrap:wrap">
-          <span class="row" style="gap:6px"><i style="width:10px;height:10px;border-radius:3px;background:var(--red);display:inline-block"></i>Critical</span>
-          <span class="row" style="gap:6px"><i style="width:10px;height:10px;border-radius:3px;background:var(--amber);display:inline-block"></i>Important</span>
-          <span class="row" style="gap:6px"><i style="width:10px;height:10px;border-radius:3px;background:var(--minor);display:inline-block"></i>Minor</span>
-          <span class="sp"></span><span>under each bar: <span class="up">+new</span> <span class="down">−resolved</span> in that run</span>
-        </div>
-      </section>
+    <section class="pane" aria-label="Dimensions across runs">
+      <div class="row" style="margin-bottom:6px;flex-wrap:wrap;gap:10px"><span class="pt">Dimensions across runs</span><span class="sm muted">8 runs in range · oldest left · hover a point or a tile for its run</span><span class="sp"></span>
+        <div class="seg" role="group" aria-label="Draw the runs as"><button class="on" type="button">Lines</button><button class="" type="button">Scores</button></div></div>
+      
+      <div class="tr" role="table" aria-label="Trend per dimension">
+        <div class="h">Dimension</div><div class="h">Now</div><div class="h">Change</div>
+        <div class="h tk"><div class="axis"><span style="left:0%">12 Nov</span><span style="left:14.3%">20 Nov</span><span style="left:28.6%">25 Nov</span><span style="left:42.9%">27 Nov</span><span style="left:71.4%">29 Nov</span></div></div>
+        <div class="h">Low – high</div><div class="h">Last measured</div>
+        
+          <div class=""><div class="two"><b style="font-weight:700">overall</b><span class="xs muted">the state after each run</span></div></div>
+          <div class=""><span class="gr gG">B</span><span class="sc">78</span></div>
+          <div class=""><div class="two"><b class="up" style="font-weight:700">▲ 2</b><span class="xs muted">from 76</span></div></div>
+          <div class="tk"><div class="spk"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points="0,40 14.3,38.3 28.6,30 42.9,35 57.1,33.3 71.4,31.700000000000003 85.7,28.299999999999997 100,36.7"/></svg><i class="gG" style="left:0%;bottom:60%" data-tip="12 Nov 16:48 · B 76"></i><i class="gG" style="left:14.3%;bottom:61.7%" data-tip="20 Nov 09:30 · B 77"></i><i class="gG" style="left:28.6%;bottom:70%" data-tip="25 Nov 14:15 · B 82"></i><i class="gG" style="left:42.9%;bottom:65%" data-tip="27 Nov 10:02 · B 79"></i><i class="gG tl" style="left:57.1%;bottom:66.7%" data-tip="27 Nov 16:30 · B 80"></i><i class="gG tl" style="left:71.4%;bottom:68.3%" data-tip="29 Nov 09:41 · B 81"></i><i class="gG tl" style="left:85.7%;bottom:71.7%" data-tip="29 Nov 11:26 · B 83"></i><i class="gG last tl" style="left:100%;bottom:63.3%" data-tip="29 Nov 18:19 · B 78"></i></div></div>
+          <div class=""><span class="sc" style="font-weight:500">76 – 83</span></div>
+          <div class=""><span class="sm muted">every run</span></div>
+        
+          <div class=""><div class="two"><b style="font-weight:600">architecture</b><span class="xs muted">measured by 4 of 8 runs</span></div></div>
+          <div class=""><span class="gr gG">B</span><span class="sc">80</span></div>
+          <div class=""><div class="two"><b class="up" style="font-weight:700">▲ 14</b><span class="xs muted">from 66</span></div></div>
+          <div class="tk"><div class="spk"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points="0,56.7 14.3,50 28.6,33.3 42.9,33.3 57.1,33.3 71.4,33.3 85.7,33.3 100,33.3"/></svg><i class="gC" style="left:0%;bottom:43.3%" data-tip="12 Nov 16:48 · C 66"></i><i class="gC" style="left:14.3%;bottom:50%" data-tip="20 Nov 09:30 · C 70"></i><i class="gG" style="left:28.6%;bottom:66.7%" data-tip="25 Nov 14:15 · B 80"></i><i class="gG" style="left:42.9%;bottom:66.7%" data-tip="27 Nov 10:02 · B 80"></i><i class="carried tl" style="left:57.1%;bottom:66.7%" data-tip="27 Nov 16:30 · B 80 · not measured by this run, score kept"></i><i class="carried tl" style="left:71.4%;bottom:66.7%" data-tip="29 Nov 09:41 · B 80 · not measured by this run, score kept"></i><i class="carried tl" style="left:85.7%;bottom:66.7%" data-tip="29 Nov 11:26 · B 80 · not measured by this run, score kept"></i><i class="carried tl" style="left:100%;bottom:66.7%" data-tip="29 Nov 18:19 · B 80 · not measured by this run, score kept"></i></div></div>
+          <div class=""><span class="sc" style="font-weight:500">66 – 80</span></div>
+          <div class=""><span class="sm muted">27 Nov 10:02</span></div>
+        
+          <div class=""><div class="two"><b style="font-weight:600">fe-be</b><span class="xs muted">measured by 6 of 8 runs</span></div></div>
+          <div class=""><span class="gr gC">C</span><span class="sc">63</span></div>
+          <div class=""><div class="two"><b class="down" style="font-weight:700">▼ 16</b><span class="xs muted">from 79</span></div></div>
+          <div class="tk"><div class="spk"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points="0,35 14.3,38.3 28.6,31.700000000000003 42.9,28.299999999999997 57.1,28.299999999999997 71.4,28.299999999999997 85.7,50 100,61.7"/></svg><i class="gG" style="left:0%;bottom:65%" data-tip="12 Nov 16:48 · B 79"></i><i class="gG" style="left:14.3%;bottom:61.7%" data-tip="20 Nov 09:30 · B 77"></i><i class="gG" style="left:28.6%;bottom:68.3%" data-tip="25 Nov 14:15 · B 81"></i><i class="gG" style="left:42.9%;bottom:71.7%" data-tip="27 Nov 10:02 · B 83"></i><i class="carried tl" style="left:57.1%;bottom:71.7%" data-tip="27 Nov 16:30 · B 83 · not measured by this run, score kept"></i><i class="carried tl" style="left:71.4%;bottom:71.7%" data-tip="29 Nov 09:41 · B 83 · not measured by this run, score kept"></i><i class="gC tl" style="left:85.7%;bottom:50%" data-tip="29 Nov 11:26 · C 70"></i><i class="gC last tl" style="left:100%;bottom:38.3%" data-tip="29 Nov 18:19 · C 63"></i></div></div>
+          <div class=""><span class="sc" style="font-weight:500">63 – 83</span></div>
+          <div class=""><span class="sm muted">29 Nov 18:19</span></div>
+        
+          <div class="off"><div class="two"><b style="font-weight:500">db</b><span class="xs muted">no datastore in scope</span></div></div>
+          <div class="off"><span class="gr gN">–</span><span class="sc"></span></div>
+          <div class="off"><div class="two"><b class="eq" style="font-weight:700">–</b><span class="xs muted"></span></div></div>
+          <div class="tk"><div class="spk"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points=""/></svg></div></div>
+          <div class="off"><span class="sc" style="font-weight:500">–</span></div>
+          <div class="off"><span class="sm muted">never measured</span></div>
+        
+          <div class=""><div class="two"><b style="font-weight:600">runtime</b><span class="xs muted">measured by 6 of 8 runs</span></div></div>
+          <div class=""><span class="gr gG">A</span><span class="sc">97</span></div>
+          <div class=""><div class="two"><b class="up" style="font-weight:700">▲ 17</b><span class="xs muted">from 80</span></div></div>
+          <div class="tk"><div class="spk"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points="0,33.3 14.3,36.7 28.6,43.3 42.9,56.7 57.1,56.7 71.4,56.7 85.7,36.7 100,5"/></svg><i class="gG" style="left:0%;bottom:66.7%" data-tip="12 Nov 16:48 · B 80"></i><i class="gG" style="left:14.3%;bottom:63.3%" data-tip="20 Nov 09:30 · B 78"></i><i class="gC" style="left:28.6%;bottom:56.7%" data-tip="25 Nov 14:15 · C 74"></i><i class="gC" style="left:42.9%;bottom:43.3%" data-tip="27 Nov 10:02 · C 66"></i><i class="carried tl" style="left:57.1%;bottom:43.3%" data-tip="27 Nov 16:30 · C 66 · not measured by this run, score kept"></i><i class="carried tl" style="left:71.4%;bottom:43.3%" data-tip="29 Nov 09:41 · C 66 · not measured by this run, score kept"></i><i class="gG tl" style="left:85.7%;bottom:63.3%" data-tip="29 Nov 11:26 · B 78"></i><i class="gG last tl" style="left:100%;bottom:95%" data-tip="29 Nov 18:19 · A 97"></i></div></div>
+          <div class=""><span class="sc" style="font-weight:500">66 – 97</span></div>
+          <div class=""><span class="sm muted">29 Nov 18:19</span></div>
+        
+          <div class=""><div class="two"><b style="font-weight:600">tests</b><span class="xs muted">measured by 5 of 8 runs</span></div></div>
+          <div class=""><span class="gr gG">B</span><span class="sc">84</span></div>
+          <div class=""><div class="two"><b class="up" style="font-weight:700">▲ 16</b><span class="xs muted">from 68</span></div></div>
+          <div class="tk"><div class="spk"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points="0,53.3 14.3,56.7 28.6,48.3 42.9,40 57.1,26.700000000000003 71.4,26.700000000000003 85.7,26.700000000000003 100,26.700000000000003"/></svg><i class="gC" style="left:0%;bottom:46.7%" data-tip="12 Nov 16:48 · C 68"></i><i class="gC" style="left:14.3%;bottom:43.3%" data-tip="20 Nov 09:30 · C 66"></i><i class="gC" style="left:28.6%;bottom:51.7%" data-tip="25 Nov 14:15 · C 71"></i><i class="gG" style="left:42.9%;bottom:60%" data-tip="27 Nov 10:02 · B 76"></i><i class="gG tl" style="left:57.1%;bottom:73.3%" data-tip="27 Nov 16:30 · B 84"></i><i class="carried tl" style="left:71.4%;bottom:73.3%" data-tip="29 Nov 09:41 · B 84 · not measured by this run, score kept"></i><i class="carried tl" style="left:85.7%;bottom:73.3%" data-tip="29 Nov 11:26 · B 84 · not measured by this run, score kept"></i><i class="carried tl" style="left:100%;bottom:73.3%" data-tip="29 Nov 18:19 · B 84 · not measured by this run, score kept"></i></div></div>
+          <div class=""><span class="sc" style="font-weight:500">66 – 84</span></div>
+          <div class=""><span class="sm muted">27 Nov 16:30</span></div>
+        
+          <div class=""><div class="two"><b style="font-weight:600">docs</b><span class="xs muted">measured by 6 of 8 runs</span></div></div>
+          <div class=""><span class="gr gG">A</span><span class="sc">92</span></div>
+          <div class=""><div class="two"><b class="up" style="font-weight:700">▲ 10</b><span class="xs muted">from 82</span></div></div>
+          <div class="tk"><div class="spk"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points="0,30 14.3,46.7 28.6,23.299999999999997 42.9,50 57.1,50 71.4,16.700000000000003 85.7,16.700000000000003 100,13.299999999999997"/></svg><i class="gG" style="left:0%;bottom:70%" data-tip="12 Nov 16:48 · B 82"></i><i class="gC" style="left:14.3%;bottom:53.3%" data-tip="20 Nov 09:30 · C 72"></i><i class="gG" style="left:28.6%;bottom:76.7%" data-tip="25 Nov 14:15 · B 86"></i><i class="gC" style="left:42.9%;bottom:50%" data-tip="27 Nov 10:02 · C 70"></i><i class="carried tl" style="left:57.1%;bottom:50%" data-tip="27 Nov 16:30 · C 70 · not measured by this run, score kept"></i><i class="gG tl" style="left:71.4%;bottom:83.3%" data-tip="29 Nov 09:41 · A 90"></i><i class="carried tl" style="left:85.7%;bottom:83.3%" data-tip="29 Nov 11:26 · A 90 · not measured by this run, score kept"></i><i class="gG last tl" style="left:100%;bottom:86.7%" data-tip="29 Nov 18:19 · A 92"></i></div></div>
+          <div class=""><span class="sc" style="font-weight:500">70 – 92</span></div>
+          <div class=""><span class="sm muted">29 Nov 18:19</span></div>
+        
+          <div class=""><div class="two"><b style="font-weight:600">bugs</b><span class="xs muted">measured by 5 of 8 runs</span></div></div>
+          <div class=""><span class="gr gG">B</span><span class="sc">83</span></div>
+          <div class=""><div class="two"><b class="up" style="font-weight:700">▲ 19</b><span class="xs muted">from 64</span></div></div>
+          <div class="tk"><div class="spk"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points="0,60 14.3,31.700000000000003 28.6,28.299999999999997 42.9,35 57.1,28.299999999999997 71.4,28.299999999999997 85.7,28.299999999999997 100,28.299999999999997"/></svg><i class="gC" style="left:0%;bottom:40%" data-tip="12 Nov 16:48 · C 64"></i><i class="gG" style="left:14.3%;bottom:68.3%" data-tip="20 Nov 09:30 · B 81"></i><i class="gG" style="left:28.6%;bottom:71.7%" data-tip="25 Nov 14:15 · B 83"></i><i class="gG" style="left:42.9%;bottom:65%" data-tip="27 Nov 10:02 · B 79"></i><i class="gG tl" style="left:57.1%;bottom:71.7%" data-tip="27 Nov 16:30 · B 83"></i><i class="carried tl" style="left:71.4%;bottom:71.7%" data-tip="29 Nov 09:41 · B 83 · not measured by this run, score kept"></i><i class="carried tl" style="left:85.7%;bottom:71.7%" data-tip="29 Nov 11:26 · B 83 · not measured by this run, score kept"></i><i class="carried tl" style="left:100%;bottom:71.7%" data-tip="29 Nov 18:19 · B 83 · not measured by this run, score kept"></i></div></div>
+          <div class=""><span class="sc" style="font-weight:500">64 – 83</span></div>
+          <div class=""><span class="sm muted">27 Nov 16:30</span></div>
+        
+          <div class=""><div class="two"><b style="font-weight:600">security</b><span class="xs muted">measured by 5 of 8 runs</span></div></div>
+          <div class=""><span class="gr gG">A</span><span class="sc">100</span></div>
+          <div class=""><div class="two"><b class="up" style="font-weight:700">▲ 4</b><span class="xs muted">from 96</span></div></div>
+          <div class="tk"><div class="spk"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points="0,6.700000000000003 14.3,6.700000000000003 28.6,3.299999999999997 42.9,5 57.1,5 71.4,5 85.7,5 100,0"/></svg><i class="gG" style="left:0%;bottom:93.3%" data-tip="12 Nov 16:48 · A 96"></i><i class="gG" style="left:14.3%;bottom:93.3%" data-tip="20 Nov 09:30 · A 96"></i><i class="gG" style="left:28.6%;bottom:96.7%" data-tip="25 Nov 14:15 · A 98"></i><i class="gG" style="left:42.9%;bottom:95%" data-tip="27 Nov 10:02 · A 97"></i><i class="carried tl" style="left:57.1%;bottom:95%" data-tip="27 Nov 16:30 · A 97 · not measured by this run, score kept"></i><i class="carried tl" style="left:71.4%;bottom:95%" data-tip="29 Nov 09:41 · A 97 · not measured by this run, score kept"></i><i class="carried tl" style="left:85.7%;bottom:95%" data-tip="29 Nov 11:26 · A 97 · not measured by this run, score kept"></i><i class="gG last tl" style="left:100%;bottom:100%" data-tip="29 Nov 18:19 · A 100"></i></div></div>
+          <div class=""><span class="sc" style="font-weight:500">96 – 100</span></div>
+          <div class=""><span class="sm muted">29 Nov 18:19</span></div>
+        
+      </div>
+      <div class="row" style="margin-top:10px;flex-wrap:wrap;gap:14px">
+        <span class="lg"><i style="width:9px;height:9px;border-radius:50%;background:var(--green-solid);display:inline-block"></i>measured by that run, coloured by grade</span>
+        <span class="lg"><i style="width:6px;height:6px;border-radius:50%;box-shadow:inset 0 0 0 1.2px var(--ink3);display:inline-block"></i>not measured, the state kept its score</span>
+        <span class="lg">scale 40–100</span><span class="sp"></span><span class="xs muted">3 of 8 runs regraded with the current rule</span></div>
+      
+      
+    </section>
 
-      <section class="pane" style="flex:1 1 380px" aria-label="Open the longest">
-        <div class="row" style="margin-bottom:4px"><span class="pt">Open the longest</span><span class="sm muted">by first seen</span></div>
+    <section class="pane" aria-label="Open findings per run">
+      <div class="row" style="margin-bottom:14px;flex-wrap:wrap"><span class="pt">Open findings after each run</span><span class="sm muted">under each bar: <span class="down">+new</span> <span class="up">−resolved</span> in that run</span><span class="sp"></span>
+        <span class="lg"><i style="width:10px;height:10px;border-radius:3px;background:var(--red);display:inline-block"></i>Critical</span>
+        <span class="lg"><i style="width:10px;height:10px;border-radius:3px;background:var(--amber);display:inline-block"></i>Important</span>
+        <span class="lg"><i style="width:10px;height:10px;border-radius:3px;background:var(--minor);display:inline-block"></i>Minor</span></div>
+      <div class="chart" role="img" aria-label="Open findings after each of the 8 runs">
         
-          <div class="age">
-            <div class="days">10<div class="xs muted" style="font-weight:500">days</div></div>
-            <div style="min-width:0;flex:1">
-              <div class="row" style="gap:6px;margin-bottom:3px"><span class="pill ">Minor</span><span class="xs muted">runtime · since 20 Nov · re-checked</span></div>
-              <div style="font-size:13px;line-height:1.4">Every /api/sessions poll (every 3 s per open tab) still runs a fresh listTranscripts.</div>
-              <div class="mono muted" style="margin-top:2px">server/lib/scan-snapshot.ts:91</div>
-            </div>
+          <div class="col " data-tip="12 Nov 16:48 · 16 open: 0 Critical, 4 Important, 12 Minor · +16 new, −0 resolved">
+            <span class="sm" style="font-weight:600">16</span>
+            <div class="stack"><i style="height:38px;background:var(--amber)"></i><i style="height:113px;background:var(--minor)"></i></div>
           </div>
         
-          <div class="age">
-            <div class="days">3<div class="xs muted" style="font-weight:500">days</div></div>
-            <div style="min-width:0;flex:1">
-              <div class="row" style="gap:6px;margin-bottom:3px"><span class="pill ">Minor</span><span class="xs muted">docs · since 27 Nov · carried — file unchanged</span></div>
-              <div style="font-size:13px;line-height:1.4">The usage-3 deck still quotes code that has changed or moved, so 3 of its excerpts fail verify-deck.</div>
-              <div class="mono muted" style="margin-top:2px">docs/guides/tutor/usage/usage-3-inspector.html:230</div>
-            </div>
+          <div class="col " data-tip="20 Nov 09:30 · 14 open: 0 Critical, 3 Important, 11 Minor · +2 new, −4 resolved">
+            <span class="sm" style="font-weight:600">14</span>
+            <div class="stack"><i style="height:28px;background:var(--amber)"></i><i style="height:103px;background:var(--minor)"></i></div>
           </div>
         
-          <div class="age">
-            <div class="days">3<div class="xs muted" style="font-weight:500">days</div></div>
-            <div style="min-width:0;flex:1">
-              <div class="row" style="gap:6px;margin-bottom:3px"><span class="pill ">Minor</span><span class="xs muted">fe-be · since 27 Nov · carried — dimension not run</span></div>
-              <div style="font-size:13px;line-height:1.4">The client fix for subagent launches only went halfway.</div>
-              <div class="mono muted" style="margin-top:2px">server/lib/transcript.ts:345</div>
-            </div>
+          <div class="col " data-tip="25 Nov 14:15 · 13 open: 0 Critical, 3 Important, 10 Minor · +3 new, −4 resolved">
+            <span class="sm" style="font-weight:600">13</span>
+            <div class="stack"><i style="height:28px;background:var(--amber)"></i><i style="height:94px;background:var(--minor)"></i></div>
           </div>
         
-          <div class="age">
-            <div class="days">1<div class="xs muted" style="font-weight:500">days</div></div>
-            <div style="min-width:0;flex:1">
-              <div class="row" style="gap:6px;margin-bottom:3px"><span class="pill a">Important</span><span class="xs muted">fe-be · since 29 Nov · new</span></div>
-              <div style="font-size:13px;line-height:1.4">The server scrubs secrets from hook commands but sends the hook script file those commands point to unredacted.</div>
-              <div class="mono muted" style="margin-top:2px">server/lib/management.ts:1099</div>
-            </div>
+          <div class="col " data-tip="27 Nov 10:02 · 13 open: 0 Critical, 2 Important, 11 Minor · +4 new, −4 resolved">
+            <span class="sm" style="font-weight:600">13</span>
+            <div class="stack"><i style="height:19px;background:var(--amber)"></i><i style="height:103px;background:var(--minor)"></i></div>
           </div>
         
-      </section>
-    </div>
+          <div class="col tl" data-tip="27 Nov 16:30 · 12 open: 0 Critical, 2 Important, 10 Minor · +0 new, −1 resolved">
+            <span class="sm" style="font-weight:600">12</span>
+            <div class="stack"><i style="height:19px;background:var(--amber)"></i><i style="height:94px;background:var(--minor)"></i></div>
+          </div>
+        
+          <div class="col tl" data-tip="29 Nov 09:41 · 11 open: 0 Critical, 2 Important, 9 Minor · +0 new, −1 resolved">
+            <span class="sm" style="font-weight:600">11</span>
+            <div class="stack"><i style="height:19px;background:var(--amber)"></i><i style="height:84px;background:var(--minor)"></i></div>
+          </div>
+        
+          <div class="col tl" data-tip="29 Nov 11:26 · 12 open: 0 Critical, 3 Important, 9 Minor · +1 new, −0 resolved">
+            <span class="sm" style="font-weight:600">12</span>
+            <div class="stack"><i style="height:28px;background:var(--amber)"></i><i style="height:84px;background:var(--minor)"></i></div>
+          </div>
+        
+          <div class="col tl" data-tip="29 Nov 18:19 · 10 open: 0 Critical, 1 Important, 9 Minor · +2 new, −4 resolved">
+            <span class="sm" style="font-weight:600">10</span>
+            <div class="stack"><i style="height:9px;background:var(--amber)"></i><i style="height:84px;background:var(--minor)"></i></div>
+          </div>
+        
+      </div>
+      <div class="lbl"><div><b>12 Nov</b></div><div><b>20 Nov</b></div><div><b>25 Nov</b></div><div><b>27 Nov</b>10:02</div><div><b>27 Nov</b>16:30</div><div><b>29 Nov</b>09:41</div><div><b>29 Nov</b>11:26</div><div><b>29 Nov</b>18:19</div></div>
+      <div class="flow xs" style="margin-top:4px">
+        <div><span class="down">+16</span> <span class="up">−0</span></div><div><span class="down">+2</span> <span class="up">−4</span></div><div><span class="down">+3</span> <span class="up">−4</span></div><div><span class="down">+4</span> <span class="up">−4</span></div><div><span class="down">+0</span> <span class="up">−1</span></div><div><span class="down">+0</span> <span class="up">−1</span></div><div><span class="down">+1</span> <span class="up">−0</span></div><div><span class="down">+2</span> <span class="up">−4</span></div>
+      </div>
+    </section>
+
+    <section class="pane" aria-label="Open the longest">
+      <div class="row" style="margin-bottom:4px"><span class="pt">Open the longest</span><span class="sm muted">by first seen · a row opens the finding</span><span class="sp"></span><a class="sm" href="Run.html">All 10 open ›</a></div>
+      <div class="flist">
+        
+          <button class="frow" type="button" title="Open the finding">
+            <span class="agec"><b>10</b>days open</span>
+            <span class="sv lg ">Minor</span>
+            <span class="cl"><span><span>Every </span><code class="k">/api/sessions</code><span> poll (every 3 s per open tab) still runs a fresh </span><code class="k">listTranscripts</code><span>.</span></span>
+              <span class="fmeta"><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/scan-snapshot.ts:91</span><span class="tag">runtime</span><span class="tag">re-checked</span><span class="xs muted">first seen 20 Nov</span></span>
+            </span>
+            <span class="muted go" style="align-self:center">›</span>
+          </button>
+        
+          <button class="frow" type="button" title="Open the finding">
+            <span class="agec"><b>3</b>days open</span>
+            <span class="sv lg ">Minor</span>
+            <span class="cl"><span><span>The usage-3 deck still quotes code that has changed or moved, so 3 of its excerpts fail </span><code class="k">verify-deck</code><span>.</span></span>
+              <span class="fmeta"><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>docs/guides/tutor/usage/usage-3-inspector.html:230</span><span class="tag">docs</span><span class="tag">carried</span><span class="xs muted">first seen 27 Nov</span></span>
+            </span>
+            <span class="muted go" style="align-self:center">›</span>
+          </button>
+        
+          <button class="frow" type="button" title="Open the finding">
+            <span class="agec"><b>3</b>days open</span>
+            <span class="sv lg ">Minor</span>
+            <span class="cl"><span><span>The client fix for subagent launches only went halfway.</span></span>
+              <span class="fmeta"><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/transcript.ts:345</span><span class="tag">fe-be</span><span class="tag">carried</span><span class="xs muted">first seen 27 Nov</span></span>
+            </span>
+            <span class="muted go" style="align-self:center">›</span>
+          </button>
+        
+          <button class="frow" type="button" title="Open the finding">
+            <span class="agec"><b>1</b>day open</span>
+            <span class="sv lg i">Important</span>
+            <span class="cl"><span><span>The server scrubs secrets from hook commands but sends the hook script file those commands point to unredacted.</span></span>
+              <span class="fmeta"><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/management.ts:1099</span><span class="tag">fe-be</span><span class="tag">new</span><span class="xs muted">first seen 29 Nov</span></span>
+            </span>
+            <span class="muted go" style="align-self:center">›</span>
+          </button>
+        
+      </div>
+    </section>
   </main>
 </div>
 </body></html>

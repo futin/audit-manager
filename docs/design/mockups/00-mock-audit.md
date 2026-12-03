@@ -4,6 +4,10 @@ Source: Design canvas "Audit Manager" (https://claude.ai/artifact/73RHR3qiY4fdzt
 `.dc.html` files here are that page's boards; `html/` holds static renders of them, made by `node docs/design/render-mocks.mjs` (initial state, no
 interaction). This folder and the canvas always hold the latest design only; older versions live in git history and the canvas's version list.
 
+**Pending (2026-12-03):** the Run, RunFinding, Pickers and Trends boards are the Run / Trends redesign, copied from the canvas before its spec
+exists. Until that spec rewrites them, the rows below on those boards describe the previous boards; the brief
+[2026-12-03-run-trends-brief.md](../../superpowers/specs/2026-12-03-run-trends-brief.md) lists them.
+
 **The spec wins.** Where a mock and a spec disagree, build what the spec says. Every known difference is listed below, with the spec that owns it;
 anything not listed, the mock is the layout to match. A spec that changes the design updates the boards here and its rows below in the same branch.
 

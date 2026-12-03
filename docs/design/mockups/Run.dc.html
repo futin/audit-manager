@@ -49,9 +49,6 @@ html,body{min-height:100%}
 .card{background:var(--strip);border:1px solid var(--hairline);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px;min-width:0}
 .bar{height:6px;border-radius:999px;background:var(--steel);overflow:hidden}
 .bar>i{display:block;height:100%;background:var(--ink2);border-radius:999px}
-.split{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
-.list{flex:3 1 460px;min-width:0;display:flex;flex-direction:column;gap:0}
-.detail{flex:2 1 340px;min-width:0}
 .frow{display:flex;align-items:flex-start;gap:10px;width:100%;text-align:left;padding:10px;border:0;border-bottom:1px solid var(--hairline);background:transparent;border-radius:0;cursor:pointer;min-height:44px}
 .frow.on{background:var(--strip-hi);border-radius:10px;border-bottom-color:transparent}
 .frow .cl{font-size:13px;line-height:1.4;flex:1;min-width:0}
@@ -60,6 +57,92 @@ html,body{min-height:100%}
 .dl p{margin:0;font-size:13px;line-height:1.5;color:var(--ink2)}
 details summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--ink2)}
 svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+.pill.k{background:var(--ink);color:#fff}
+.pt{font-size:15px;font-weight:600}
+.app{position:relative}
+.bar{display:block;height:6px;border-radius:99px;background:var(--steel);overflow:hidden;min-width:40px}
+.bar>i{display:block;height:100%;border-radius:99px}
+.bar>i.bG{background:var(--green-solid)}.bar>i.bC{background:#cdb93a}.bar>i.bD{background:var(--amber)}.bar>i.bF{background:var(--red)}.bar>i.bN{background:transparent}.bar>i.bL{background:var(--ink2)}
+.stats{display:grid;gap:6px}
+.stats.sum{grid-template-columns:repeat(auto-fit,minmax(94px,1fr));flex:1;min-width:0}
+.stats.four{grid-template-columns:repeat(4,1fr)}
+.st{background:var(--board);border-radius:10px;padding:9px 10px 8px;display:flex;flex-direction:column;gap:2px;min-width:0;position:relative}
+.st b{font-size:18px;font-weight:700;line-height:1.1;letter-spacing:-.01em;white-space:nowrap;display:flex;align-items:center;gap:6px}
+.st>span{font-size:10.5px;color:var(--ink3);white-space:nowrap}
+.st b i{font-style:normal;font-size:12px;font-weight:500;color:var(--ink3);letter-spacing:0}
+.st.w{background:var(--strip)}
+a.st:hover{background:var(--strip-hi)}
+.st[data-tip]>span{text-decoration:underline dotted var(--hairline2);text-underline-offset:3px}
+[data-tip]:hover::after{content:attr(data-tip);position:absolute;left:0;top:calc(100% + 6px);z-index:6;background:var(--ink);color:#fff;font-size:11.5px;font-weight:500;line-height:1.45;letter-spacing:0;padding:7px 10px;border-radius:8px;width:max-content;max-width:270px;white-space:normal;box-shadow:0 6px 18px rgba(0,0,0,.18)}
+.sev{display:inline-flex;gap:4px}
+.sv{height:20px;padding:0 7px;border-radius:6px;font-size:11px;font-weight:600;display:inline-flex;align-items:center;white-space:nowrap;background:var(--strip-hi);color:var(--ink2);flex:none}
+.sv.c{background:var(--t-red);color:var(--red)}.sv.i{background:var(--t-amber);color:var(--amber-ink)}
+.sv.z{background:transparent;color:var(--ink3);font-weight:500;box-shadow:inset 0 0 0 1px var(--hairline)}
+.sv.lg{height:24px;padding:0 9px;border-radius:7px;font-size:11.5px;min-width:78px;justify-content:center}
+.found{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;padding:0;cursor:pointer;font-size:11px;text-align:left}
+.found:hover .go,.frow:hover .go{color:var(--ink)}
+.scroll{overflow-x:auto}
+.rl{display:grid;grid-template-columns:minmax(190px,1.4fr) 140px 98px 58px 62px 62px minmax(200px,1.1fr) 122px;min-width:930px}
+.rl>div{padding:10px 6px;border-bottom:1px solid var(--hairline);font-size:13px;display:flex;align-items:center;gap:8px;min-height:56px;min-width:0}
+.rl>.h{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);min-height:0}
+.rl>.n{justify-content:center;font-weight:700;font-size:15px}
+.rl>.h.n{font-weight:600;font-size:11px}
+.rl .z{color:var(--ink3);font-weight:500}
+.rl>.dim{opacity:.6}
+.rl-s{font-size:17px;font-weight:700;width:30px;flex:none;letter-spacing:-.01em}
+.rl-w{display:flex;flex-direction:column;gap:2px;min-width:0}
+.led{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
+.flist{display:flex;flex-direction:column}
+.frow{align-items:flex-start;gap:12px;padding:12px 8px;border-radius:0}
+.frow:hover{background:var(--strip-hi);border-radius:10px;border-bottom-color:transparent}
+.frow .cl{font-size:13.5px;line-height:1.45;font-weight:500;display:flex;flex-direction:column;gap:7px}
+.fmeta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-weight:400}
+.loc{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:6px;background:var(--board);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:var(--ink2);white-space:nowrap}
+.frow:hover .loc{background:var(--strip)}
+.loc.lg{height:28px;font-size:12px;padding:0 10px;border-radius:8px}
+.tag{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:600;background:var(--strip-hi);color:var(--ink2);white-space:nowrap}
+.vf{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap;background:transparent;color:var(--ink3);box-shadow:inset 0 0 0 1px var(--hairline)}
+.vf.up{background:var(--t-green);color:var(--green);box-shadow:none}.vf.ref{background:var(--t-red);color:var(--red);box-shadow:none}
+.scrim{position:absolute;inset:0;background:rgba(19,19,19,.36);border-radius:0;display:flex;justify-content:center;align-items:flex-start;padding:var(--mtop,96px) 16px 24px;z-index:20}
+.modal{width:min(760px,100%);background:var(--strip);border-radius:18px;box-shadow:0 24px 60px rgba(0,0,0,.28);padding:18px 20px 16px;display:flex;flex-direction:column;gap:14px}
+.ib{width:30px;height:30px;border-radius:9px;border:1px solid var(--hairline2);background:var(--strip);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;color:var(--ink2);flex:none}
+.ib:hover{background:var(--strip-hi);color:var(--ink)}.ib.off{opacity:.35;cursor:default}
+.mtitle{font-size:18px;font-weight:600;line-height:1.4;letter-spacing:-.01em}
+.blk{border-radius:12px;padding:12px 14px;background:var(--board);display:flex;flex-direction:column;gap:6px}
+.blk h4{margin:0;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--ink3);display:flex;align-items:center;gap:6px}
+.blk p{margin:0;font-size:13.5px;line-height:1.6;color:var(--ink2)}
+.blk.warn{background:var(--t-amber)}.blk.warn h4{color:var(--amber-ink)}.blk.warn p{color:#5f3b10}
+.blk.ok{background:var(--t-green)}.blk.ok h4{color:var(--green)}.blk.ok p{color:#2c4d15}
+.blk.no{background:var(--t-red)}.blk.no h4{color:var(--red)}.blk.no p{color:#7c2a1c}
+code.k{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;background:rgba(19,19,19,.07);padding:1px 5px;border-radius:5px;color:var(--ink);white-space:nowrap}
+kbd{font-family:inherit;font-size:10.5px;font-weight:600;border:1px solid var(--hairline2);border-bottom-width:2px;border-radius:5px;padding:0 5px;color:var(--ink2);background:var(--strip)}
+
+.rsw{position:relative;display:flex;align-items:center;gap:6px}
+.rsw>.ib{width:32px;height:32px;border-radius:10px}
+.hd-t{min-width:0;flex:1 1 220px}.hd-t>.mono{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip.open{border-color:var(--ink);box-shadow:0 0 0 3px rgba(19,19,19,.08)}
+.chip.s{height:28px;padding:0 10px;font-size:12.5px}
+.chip.ghost{border-color:transparent;background:transparent;color:var(--ink2)}
+.pop{position:absolute;right:38px;top:calc(100% + 8px);z-index:15;background:var(--strip);border:1px solid var(--hairline2);border-radius:14px;box-shadow:0 12px 32px rgba(0,0,0,.12),0 2px 6px rgba(0,0,0,.06);padding:6px}
+.opt{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:10px;font-size:13px;cursor:pointer;width:100%;border:0;background:transparent;text-align:left;min-height:36px}
+.opt:hover{background:var(--strip-hi)}.opt.on{background:var(--strip-hi)}
+.opt .tm{font-variant-numeric:tabular-nums;font-weight:600;width:38px;flex:none}
+.opt .wh{flex:1;min-width:0;color:var(--ink2);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.opt .sc{font-size:12px;font-weight:600;width:18px;text-align:right;font-variant-numeric:tabular-nums;flex:none}
+.ck{width:12px;flex:none;color:var(--ink);font-size:12px}
+.pop-h{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);text-transform:uppercase;padding:8px 10px 6px;display:flex;align-items:center;gap:8px}
+.pfoot{display:flex;align-items:center;gap:8px;border-top:1px solid var(--hairline);margin-top:6px;padding:10px 8px 4px}
+.cal{display:grid;grid-template-columns:repeat(7,38px);row-gap:2px}
+.cal>.dw{font-size:11px;color:var(--ink3);text-align:center;height:22px;line-height:22px}
+.cal>.d{height:40px;display:flex;align-items:center;justify-content:center;font-size:12.5px}
+.d>.n{width:34px;height:38px;border-radius:9px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:0;background:transparent;font:inherit;color:inherit;padding:0}
+.d.has>.n{font-weight:600;cursor:pointer}.d.has>.n:hover{background:var(--strip-hi)}
+.d.cur>.n{box-shadow:inset 0 0 0 1.5px var(--ink)}
+.d.one>.n,.d.one>.n:hover{background:var(--ink);color:#fff}
+.d.dis>.n{color:#b9b9b7}
+.dots{display:flex;gap:2px;height:4px}.dots>i{width:4px;height:4px;border-radius:50%;background:var(--ink3)}
+.d.one .dots>i,.d.s .dots>i,.d.e .dots>i{background:#fff}
 </style>
 </helmet>
 <div class="app">
@@ -88,74 +171,96 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
   <main class="well">
     <div class="row sm muted"><a href="Main.dc.html">Overview</a><span>/</span><span class="ink2">claude-agents-dashboard</span></div>
     <div class="row" style="flex-wrap:wrap;align-items:flex-end;gap:12px;margin-top:-8px">
-      <div style="min-width:0">
+      <div class="hd-t">
         <div style="font-size:22px;font-weight:600;letter-spacing:-.01em">claude-agents-dashboard</div>
         <div class="mono muted" style="margin-top:3px">~/Documents/custom-projects/claude-agents-dashboard · scope .</div>
       </div>
-      <span class="sp"></span>
-      <button class="chip" type="button" aria-label="Pick a run" style="min-width:250px">29 Nov 2026 · deep · f791402<span class="sp"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></button>
+      <div class="rsw">
+        <button class="{{olderCls}}" type="button" aria-label="Older run" title="{{olderTip}}" onClick="{{stepOlder}}"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 4.5 6 8l3.5 3.5"/></svg></button>
+        <button class="chip {{chipCls}}" type="button" aria-label="Pick a run" style="min-width:292px" onClick="{{togglePop}}">{{chipLabel}}<span class="sp"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></button>
+        <button class="{{newerCls}}" type="button" aria-label="Newer run" title="{{newerTip}}" onClick="{{stepNewer}}"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 4.5 10 8l-3.5 3.5"/></svg></button>
+        <sc-if value="{{pop}}" hint-placeholder-val="{{false}}">
+        <div class="pop" role="dialog" aria-label="Pick a run" style="width:560px">
+          <div style="display:flex;gap:8px">
+            <div style="width:248px;display:flex;flex-direction:column;gap:1px;padding:0 8px 0 0;border-right:1px solid var(--hairline)">
+              <div class="pop-h"><span>Runs on {{dayTitle}}</span><span class="sp"></span><span>{{dayCount}}</span></div>
+              <sc-for list="{{dayRuns}}" as="r" hint-placeholder-count="3"><button class="opt {{r.on}}" type="button" onClick="{{r.pick}}"><span class="ck">{{r.ck}}</span><span class="tm">{{r.t}}</span><span class="wh">{{r.what}}</span><span class="gr sm {{r.gcls}}">{{r.g}}</span><span class="sc">{{r.s}}</span></button></sc-for>
+              <span class="sp"></span>
+              <div style="border-top:1px solid var(--hairline);margin-top:6px;padding-top:6px;display:flex;flex-direction:column;gap:1px">
+                <sc-for list="{{presets}}" as="p" hint-placeholder-count="2"><button class="opt" type="button" onClick="{{p.pick}}"><span class="ck"></span><span style="flex:1">{{p.label}}</span><span class="xs muted">{{p.at}}</span></button></sc-for>
+              </div>
+            </div>
+            <div style="flex:1;padding:4px 6px 0 4px">
+              <div class="row" style="padding:0 2px 8px"><button class="chip s ghost" type="button" aria-label="Previous month"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 4.5 6 8l3.5 3.5"/></svg></button><span class="sp"></span><span style="font-weight:600;font-size:13px">November 2026</span><span class="sp"></span><button class="chip s ghost" type="button" aria-label="Next month"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 4.5 10 8l-3.5 3.5"/></svg></button></div>
+              <div class="cal">
+                <div class="dw">Mo</div><div class="dw">Tu</div><div class="dw">We</div><div class="dw">Th</div><div class="dw">Fr</div><div class="dw">Sa</div><div class="dw">Su</div>
+                <sc-for list="{{days}}" as="d" hint-placeholder-count="36"><div class="d {{d.cls}}"><button class="n" type="button" onClick="{{d.pick}}"><span>{{d.n}}</span><span class="dots"><sc-for list="{{d.dots}}" as="o" hint-placeholder-count="1"><i></i></sc-for></span></button></div></sc-for>
+              </div>
+            </div>
+          </div>
+          <div class="pfoot"><span class="dots"><i></i></span><span class="xs muted">one dot per run that day · a day with one run opens on click · outlined day = the run that is open</span></div>
+        </div>
+        </sc-if>
+      </div>
       <nav class="seg" aria-label="Repo views"><a href="State.dc.html">State</a><a class="on" href="Run.dc.html">Run</a><a href="Trends.dc.html">Trends</a></nav>
     </div>
 
     <section class="pane" aria-label="Run summary">
-      <div class="facts">
-        <div class="row" style="gap:12px"><span class="gr big gG">B</span><div class="fact"><b>Overall B 78</b><span>held by fe-be (63)</span></div></div>
-        <div class="fact"><b>deep · incremental</b><span>security ran full — census unavailable</span></div>
-        <div class="fact"><b>66,683 LOC</b><span>source · 189,949 total</span></div>
-        <div class="fact"><b>4 run · 1 skipped</b><span>dimensions</span></div>
-        <div class="fact"><b>9 agents</b><span>auditors + skeptics</span></div>
-        <div class="fact"><b>27 Nov</b><span>prior run</span></div>
-        <span class="sp"></span>
-        <a class="chip" href="Run.dc.html"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12M6 8h4M6 10.5h4"/></svg>Markdown report</a>
+      <div class="row" style="gap:12px;align-items:stretch;flex-wrap:wrap">
+        <span class="gr big gG" style="align-self:center">B</span>
+        <div class="stats sum">
+          <div class="st" data-tip="Capped by fe-be: 63 + 15. The average of the 4 measured dimensions is 88."><b>78</b><span>overall · this run</span></div>
+          <a class="st" href="State.dc.html" data-tip="The repo's state once this run was applied: every dimension's latest measurement, whichever run made it."><b><span class="gr sm gG" style="font-size:11px;color:var(--green)">B</span>78</b><span>state after run ›</span></a>
+          <div class="st" data-tip="Tier deep. Incremental: changed files, their importers and a ~15% re-check. security ran full — census unavailable."><b>deep</b><span>incremental</span></div>
+          <div class="st" data-tip="66,683 lines of source · 189,949 lines in total"><b>66.7K</b><span>source LOC</span></div>
+          <div class="st"><b>4<i> of 8</i></b><span>dimensions</span></div>
+          <div class="st" data-tip="9 agents: auditors + skeptics"><b>17.3M</b><span>input tokens</span></div>
+          <div class="st"><b>29 Nov<i> 11:26</i></b><span>prior run</span></div>
+          <a class="st" href="Run.dc.html" data-tip="Opens the run's markdown report in a new tab"><b style="font-size:14px;height:20px"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12M6 8h4M6 10.5h4"/></svg>Report</b><span>markdown ›</span></a>
+        </div>
       </div>
     </section>
 
-    <section aria-label="Report card">
-      <div class="row" style="margin-bottom:10px"><div style="font-size:15px;font-weight:600">Report card</div><span class="sm muted">incremental = only files changed since the last audit, files that import them, and a ~15% re-check of the rest · full = every file in scope</span></div>
-      <div class="cards">
-        <sc-for list="{{dims}}" as="d" hint-placeholder-count="5">
-          <div class="card" style="opacity:{{d.op}}">
-            <div class="row"><span class="gr {{d.cls}}">{{d.g}}</span><b style="font-size:15px;font-weight:700">{{d.score}}</b><b style="font-size:14px">{{d.name}}</b><span class="sp"></span><span class="pill">{{d.mode}}</span></div>
-            <div class="sm ink2" style="line-height:1.4;min-height:34px">{{d.summary}}</div>
-            <sc-if value="{{d.ran}}" hint-placeholder-val="{{true}}">
-              <div class="row xs muted"><span class="mono" style="color:var(--ink)">{{d.cim}}</span><span>C · I · M</span><span class="sp"></span><span>{{d.cov}}</span></div>
-              <div class="bar" role="img" aria-label="{{d.covLabel}}"><i style="width:{{d.pct}}"></i></div>
-              <div class="xs muted">{{d.buckets}}</div>
-            </sc-if>
-          </div>
+    <section class="pane" aria-label="Report card">
+      <div class="row" style="margin-bottom:12px;flex-wrap:wrap;gap:8px 12px"><div class="pt">Report card</div><span class="sm muted">what this run measured</span><span class="sp"></span>
+        <div class="row xs muted" style="gap:14px"><span class="row" style="gap:6px"><span class="pill">incremental</span>changed files, their importers, a ~15% re-check</span><span class="row" style="gap:6px"><span class="pill k">full</span>every file in scope</span></div></div>
+      <div class="scroll"><div class="rl" role="table" aria-label="Dimensions of this run">
+        <div class="h">Dimension</div><div class="h">Score</div><div class="h">Mode</div><div class="h n" title="Files read in this run because they changed">Changed</div><div class="h n" title="Files read in this run because they import a changed file">Importers</div><div class="h n" title="Unchanged files read again in this run (~15%)">Re-check</div><div class="h" title="Coverage ledger: how many of the dimension's files the auditors have read so far, over all runs, at their current version">Ledger · files read so far</div><div class="h">Found</div>
+        <sc-for list="{{dims}}" as="d" hint-placeholder-count="8">
+          <div class="{{d.rowCls}}"><div class="rl-w"><b style="font-weight:600">{{d.name}}</b><span class="xs muted" style="line-height:1.35">{{d.line}}</span></div></div>
+          <div class="{{d.rowCls}}"><span class="gr {{d.cls}}">{{d.g}}</span><span class="rl-s">{{d.score}}</span><span class="bar" style="flex:1"><i class="{{d.barCls}}" style="width:{{d.pct}}%"></i></span></div>
+          <div class="{{d.rowCls}}"><span class="pill {{d.modeCls}}">{{d.modeTxt}}</span></div>
+          <div class="n {{d.rowCls}}"><span class="{{d.chN}}">{{d.chTxt}}</span></div>
+          <div class="n {{d.rowCls}}"><span class="{{d.imN}}">{{d.imTxt}}</span></div>
+          <div class="n {{d.rowCls}}"><span class="{{d.reN}}">{{d.reTxt}}</span></div>
+          <div class="{{d.rowCls}}"><sc-if value="{{d.hasLedger}}" hint-placeholder-val="{{true}}"><div class="led" title="{{d.ledTip}}"><div class="row xs" style="gap:6px"><b style="font-size:13px">{{d.readFiles}}</b><span class="muted">of {{d.total}} files</span><span class="sp"></span><b class="ink2">{{d.read}}%</b></div><span class="bar"><i class="bL" style="width:{{d.read}}%"></i></span></div></sc-if><sc-if value="{{d.noLedger}}" hint-placeholder-val="{{false}}"><span class="xs muted">no coverage ledger</span></sc-if></div>
+          <div class="{{d.rowCls}}"><sc-if value="{{d.ran}}" hint-placeholder-val="{{true}}"><button class="found" type="button" onClick="{{d.pick}}" title="Show this dimension's findings below"><span class="sev"><span class="{{d.cSv}}">{{d.C}} C</span><span class="{{d.iSv}}">{{d.I}} I</span><span class="{{d.mSv}}">{{d.M}} M</span></span><span class="sp"></span><span class="muted go">›</span></button></sc-if></div>
         </sc-for>
-      </div>
-      <div class="sm muted" style="margin-top:8px">Not in this run: architecture, tests, bugs (delta run — no changed files in their scope).</div>
+      </div></div>
     </section>
 
     <section class="pane" aria-label="Findings">
-      <div class="row" style="flex-wrap:wrap;gap:10px;margin-bottom:8px">
-        <div style="font-size:15px;font-weight:600">Findings</div>
+      <div class="row" style="flex-wrap:wrap;gap:10px;margin-bottom:6px">
+        <div class="pt">Findings</div>
+        <div class="seg" role="group" aria-label="Dimension">
+          <sc-for list="{{dimTabs}}" as="t" hint-placeholder-count="6"><button class="{{t.cls}}" type="button" onClick="{{t.pick}}">{{t.label}}</button></sc-for>
+        </div>
         <span class="sp"></span>
         <div class="seg" role="group" aria-label="Status">
           <sc-for list="{{tabs}}" as="t" hint-placeholder-count="4"><button class="{{t.cls}}" type="button" onClick="{{t.pick}}">{{t.label}}<span class="n">{{t.n}}</span></button></sc-for>
         </div>
       </div>
-      <div class="split">
-        <div class="list">
-          <sc-for list="{{rows}}" as="f" hint-placeholder-count="3">
-            <button class="{{f.rowCls}}" type="button" onClick="{{f.pick}}">
-              <span class="pill {{f.sevCls}}" style="margin-top:1px">{{f.sev}}</span>
-              <span class="cl">{{f.claim}}<br><span class="mono muted">{{f.loc}}</span><span class="xs muted">&#160;· {{f.dims}} · {{f.statusShort}}</span></span>
-            </button>
-          </sc-for>
-        </div>
-        <aside class="detail pane" style="background:var(--board);border-color:transparent" aria-label="Finding detail">
-          <div class="dl">
-            <div class="row" style="flex-wrap:wrap"><span class="pill {{sel.sevCls}}">{{sel.sev}}</span><span class="pill">{{sel.dims}}</span><span class="pill">{{sel.statusLong}}</span></div>
-            <div style="font-size:15px;font-weight:600;line-height:1.4">{{sel.claim}}</div>
-            <div class="mono" style="color:var(--ink2)">{{sel.loc}}</div>
-            <sc-if value="{{sel.hasEv}}" hint-placeholder-val="{{true}}"><div><h4>Evidence</h4><p>{{sel.ev}}</p></div></sc-if>
-            <sc-if value="{{sel.hasFs}}" hint-placeholder-val="{{true}}"><div><h4>Failure scenario</h4><p>{{sel.fs}}</p></div></sc-if>
-            <div><h4>Verification</h4><p>{{sel.ver}}</p></div>
-            <div class="row xs muted" style="flex-wrap:wrap"><span>First seen {{sel.first}}</span><span>·</span><span class="mono">{{sel.id}}</span></div>
-          </div>
-        </aside>
+      <sc-if value="{{noRows}}" hint-placeholder-val="{{false}}"><div class="sm muted" style="padding:18px 10px">No findings for {{dimLabel}} in this tab.</div></sc-if>
+      <div class="flist">
+        <sc-for list="{{rows}}" as="f" hint-placeholder-count="3">
+          <button class="frow" type="button" onClick="{{f.open}}" title="Open the finding">
+            <span class="sv lg {{f.sevSv}}">{{f.sev}}</span>
+            <span class="cl"><span><sc-for list="{{f.claimSeg}}" as="s" hint-placeholder-count="3"><sc-if value="{{s.code}}" hint-placeholder-val="{{false}}"><code class="k">{{s.t}}</code></sc-if><sc-if value="{{s.plain}}" hint-placeholder-val="{{true}}"><span>{{s.t}}</span></sc-if></sc-for></span>
+              <span class="fmeta"><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>{{f.loc}}</span><sc-for list="{{f.dimList}}" as="x" hint-placeholder-count="1"><span class="tag">{{x}}</span></sc-for><span class="tag">{{f.statusShort}}</span><span class="vf {{f.vCls}}">{{f.vTxt}}</span><span class="xs muted">first seen {{f.first}}</span></span>
+            </span>
+            <span class="muted go" style="align-self:center">›</span>
+          </button>
+        </sc-for>
       </div>
     </section>
 
@@ -167,42 +272,134 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
       </ul>
     </details>
   </main>
+  <sc-if value="{{open}}" hint-placeholder-val="{{false}}">
+  <div class="scrim" style="--mtop:{{mtop}}">
+    <div class="modal" role="dialog" aria-modal="true" aria-label="Finding">
+      <div class="row" style="flex-wrap:wrap;gap:6px">
+        <span class="sv lg {{sel.sevSv}}">{{sel.sev}}</span>
+        <sc-for list="{{sel.dimList}}" as="x" hint-placeholder-count="1"><span class="tag">{{x}}</span></sc-for>
+        <span class="tag">{{sel.statusLong}}</span>
+        <span class="sp"></span>
+        <span class="sm muted" style="margin-right:4px"><b style="color:var(--ink)">{{pos}}</b> of {{count}}</span>
+        <button class="{{prevCls}}" type="button" onClick="{{prev}}" aria-label="Previous finding"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg></button>
+        <button class="{{nextCls}}" type="button" onClick="{{next}}" aria-label="Next finding"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></button>
+        <button class="ib" type="button" onClick="{{close}}" aria-label="Close" style="margin-left:6px"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+      </div>
+      <div class="mtitle"><sc-for list="{{sel.claimSeg}}" as="s" hint-placeholder-count="3"><sc-if value="{{s.code}}" hint-placeholder-val="{{false}}"><code class="k">{{s.t}}</code></sc-if><sc-if value="{{s.plain}}" hint-placeholder-val="{{true}}"><span>{{s.t}}</span></sc-if></sc-for></div>
+      <div class="row" style="flex-wrap:wrap"><span class="loc lg"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>{{sel.loc}}</span><button class="ib" type="button" title="Copy the path" style="width:28px;height:28px"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></svg></button></div>
+      <div class="stats four">
+        <div class="st"><b style="font-size:15px">{{sel.sev}}</b><span>severity</span></div>
+        <div class="st"><b style="font-size:15px">{{sel.vBig}}</b><span>skeptic verdict</span></div>
+        <div class="st"><b style="font-size:15px">{{sel.first}}</b><span>first seen</span></div>
+        <div class="st"><b style="font-size:15px">{{sel.statusShort}}</b><span>in this run</span></div>
+      </div>
+      <sc-if value="{{sel.hasEv}}" hint-placeholder-val="{{true}}"><div class="blk"><h4>Evidence</h4><p><sc-for list="{{sel.evSeg}}" as="s" hint-placeholder-count="3"><sc-if value="{{s.code}}" hint-placeholder-val="{{false}}"><code class="k">{{s.t}}</code></sc-if><sc-if value="{{s.plain}}" hint-placeholder-val="{{true}}"><span>{{s.t}}</span></sc-if></sc-for></p></div></sc-if>
+      <sc-if value="{{sel.hasFs}}" hint-placeholder-val="{{true}}"><div class="blk warn"><h4><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M8 2.5 14 13H2z"/><path d="M8 6.5v3M8 11.2v.1"/></svg>Failure scenario</h4><p><sc-for list="{{sel.fsSeg}}" as="s" hint-placeholder-count="3"><sc-if value="{{s.code}}" hint-placeholder-val="{{false}}"><code class="k">{{s.t}}</code></sc-if><sc-if value="{{s.plain}}" hint-placeholder-val="{{true}}"><span>{{s.t}}</span></sc-if></sc-for></p></div></sc-if>
+      <div class="blk {{sel.vBlk}}"><h4>Verification</h4><p><sc-for list="{{sel.verSeg}}" as="s" hint-placeholder-count="3"><sc-if value="{{s.code}}" hint-placeholder-val="{{false}}"><code class="k">{{s.t}}</code></sc-if><sc-if value="{{s.plain}}" hint-placeholder-val="{{true}}"><span>{{s.t}}</span></sc-if></sc-for></p></div>
+      <div class="row xs muted" style="flex-wrap:wrap"><span class="mono">{{sel.id}}</span><span class="sp"></span><span><kbd>←</kbd> <kbd>→</kbd> step through the list as filtered · <kbd>Esc</kbd> close</span></div>
+    </div>
+  </div>
+  </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1240}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1270}}'>
 class Component extends DCLogic {
-  constructor(props) { super(props); this.state = { tab: 'new', sel: 0 }; }
+  constructor(props) { super(props); this.state = { tab: 'new', sel: 0, dim: 'all', run: 0, day: 29, pop: false, open: false }; }
   renderVals() {
+    // Text fields keep the auditors' backticks; the board draws a backtick span as a code chip.
     const F = [
-      { id: 'F-20261129T101500-f791402-1', sev: 'Important', st: 'new', dims: 'fe-be', loc: 'server/lib/management.ts:1099', first: '29 Nov', claim: 'The server scrubs secrets from hook commands but sends the hook script file those commands point to unredacted.', ev: 'readHooksConfig scrubs HookInfo.command (management.ts:350) but still resolves scriptPath (:353), and servablePathsOf adds that path to the servable set.', fs: 'A user hook script under ~/.claude/hooks/ holds a token; a LAN device with no ANSWER_TOKEN calls GET /api/configs/file?path=<script> and reads it.', ver: 'Skeptic UPHELD — the claim holds up in the code.' },
-      { id: 'F-20261129T101500-f791402-2', sev: 'Minor', st: 'new', dims: 'runtime', loc: 'server/lib/compact-window.ts:52', first: '29 Nov', claim: 'The frozen map, which pins each transcript’s compact-window snapshot, is never pruned or capped.' },
-      { id: 'F-20261129T101500-f791402-3', sev: 'Minor', st: 'new', dims: 'docs', loc: 'docs/guides/learning/hooks/guide/fail-open.md:70', first: '29 Nov', claim: 'The guide gives exit 0 counts that grep -c no longer returns.' },
-      { id: 'F-20261120T…-4', sev: 'Minor', st: 'still-open', dims: 'runtime', loc: 'server/lib/scan-snapshot.ts:91', first: '20 Nov', claim: 'Every /api/sessions poll (every 3 s per open tab) still runs a fresh listTranscripts.' },
-      { id: 'F-20261127T…-5', sev: 'Minor', st: 'carried-unchanged', dims: 'docs', loc: 'docs/guides/tutor/usage/usage-3-inspector.html:230', first: '27 Nov', claim: 'The usage-3 deck still quotes code that has changed or moved, so 3 of its excerpts fail verify-deck.' },
+      { id: 'F-20261129T101500-f791402-1', sev: 'Important', st: 'new', dims: 'fe-be', loc: 'server/lib/management.ts:1099', first: '29 Nov', v: 'upheld', claim: 'The server scrubs secrets from hook commands but sends the hook script file those commands point to unredacted.', ev: '`readHooksConfig` scrubs `HookInfo.command` (`management.ts:350`) but still resolves `scriptPath` (`:353`), and `servablePathsOf` adds that path to the servable set.', fs: 'A user hook script under `~/.claude/hooks/` holds a token; a LAN device with no `ANSWER_TOKEN` calls `GET /api/configs/file?path=<script>` and reads it.', ver: 'Skeptic upheld the claim: it holds up in the code.' },
+      { id: 'F-20261129T101500-f791402-2', sev: 'Minor', st: 'new', dims: 'runtime', loc: 'server/lib/compact-window.ts:52', first: '29 Nov', claim: 'The `frozen` map, which pins each transcript’s compact-window snapshot, is never pruned or capped.' },
+      { id: 'F-20261129T101500-f791402-3', sev: 'Minor', st: 'new', dims: 'docs', loc: 'docs/guides/learning/hooks/guide/fail-open.md:70', first: '29 Nov', claim: 'The guide gives `exit 0` counts that `grep -c` no longer returns.' },
+      { id: 'F-20261120T…-4', sev: 'Minor', st: 'still-open', dims: 'runtime', loc: 'server/lib/scan-snapshot.ts:91', first: '20 Nov', claim: 'Every `/api/sessions` poll (every 3 s per open tab) still runs a fresh `listTranscripts`.' },
+      { id: 'F-20261127T…-5', sev: 'Minor', st: 'carried-unchanged', dims: 'docs', loc: 'docs/guides/tutor/usage/usage-3-inspector.html:230', first: '27 Nov', claim: 'The usage-3 deck still quotes code that has changed or moved, so 3 of its excerpts fail `verify-deck`.' },
       { id: 'F-20261127T…-6', sev: 'Minor', st: 'carried-not-run', dims: 'fe-be', loc: 'server/lib/transcript.ts:345', first: '27 Nov', claim: 'The client fix for subagent launches only went halfway.' },
-      { id: 'F-20261125T…-7', sev: 'Important', st: 'resolved', dims: 'tests', loc: 'server/api.ts:1167', first: '25 Nov', claim: 'No test checks that POST /api/spawn refuses an untrusted caller.' },
+      { id: 'F-20261125T…-7', sev: 'Important', st: 'resolved', dims: 'tests', loc: 'server/api.ts:1167', first: '25 Nov', v: 'upheld', claim: 'No test checks that `POST /api/spawn` refuses an untrusted caller.' },
       { id: 'F-20261127T…-8', sev: 'Minor', st: 'resolved', dims: 'fe-be, bugs', loc: 'client/src/hooks/useSessions.ts:46', first: '27 Nov', claim: 'When a server scan fails, the Sessions board goes empty but still shows as connected.' },
-      { id: 'F-20261129T101500-f791402-9', sev: 'Important', st: 'refuted', dims: 'security', loc: 'server/api.ts:1983', first: '29 Nov', claim: 'Routines let any client with write access run any bash command on the host.', ev: 'serveRoutineCreate (api.ts:1983) calls refuseWrite, then refuseRoutineWrite.', ver: 'Refuted — the code facts check out, but this is the documented design, not a bypass.' }
+      { id: 'F-20261129T101500-f791402-9', sev: 'Important', st: 'refuted', dims: 'security', loc: 'server/api.ts:1983', first: '29 Nov', v: 'refuted', claim: 'Routines let any client with write access run any bash command on the host.', ev: '`serveRoutineCreate` (`api.ts:1983`) calls `refuseWrite`, then `refuseRoutineWrite`.', ver: 'Skeptic refuted the claim: the code facts check out, but this is the documented design, not a bypass.' }
     ];
+    const seg = (t) => (t || '').split('`').map((x, i) => ({ t: x, code: i % 2 === 1, plain: i % 2 === 0 })).filter((x) => x.t !== '');
     const group = (st) => st === 'new' ? 'new' : st === 'resolved' ? 'resolved' : st === 'refuted' ? 'refuted' : 'open';
-    const long = { 'new': 'new', 'still-open': 'still open · re-checked', 'carried-unchanged': 'still open · not re-checked — file unchanged', 'carried-not-run': 'still open · not re-checked — dimension not run', 'resolved': 'resolved since last audit', 'refuted': 'refuted by skeptic' };
+    const long = { 'new': 'new in this run', 'still-open': 'still open · re-checked', 'carried-unchanged': 'still open · file unchanged', 'carried-not-run': 'still open · dimension not run', 'resolved': 'resolved since last audit', 'refuted': 'refuted by skeptic' };
     const short = { 'new': 'new', 'still-open': 're-checked', 'carried-unchanged': 'carried', 'carried-not-run': 'carried', 'resolved': 'resolved', 'refuted': 'refuted' };
-    const sevCls = (s) => s === 'Critical' ? 'r' : s === 'Important' ? 'a' : '';
+    const sevSv = (s) => s === 'Critical' ? 'c' : s === 'Important' ? 'i' : '';
+    const verdict = { upheld: ['up', '✓ upheld', 'Upheld', 'ok'], refuted: ['ref', '✕ refuted', 'Refuted', 'no'] };
     const tabDefs = [['new', 'New'], ['open', 'Still open'], ['resolved', 'Resolved'], ['refuted', 'Refuted']];
-    const tabs = tabDefs.map(([k, label]) => ({ label, n: F.filter((f) => group(f.st) === k).length, cls: this.state.tab === k ? 'on' : '', pick: () => this.setState({ tab: k, sel: 0 }) }));
-    const list = F.filter((f) => group(f.st) === this.state.tab);
-    const rows = list.map((f, i) => ({ ...f, sevCls: sevCls(f.sev), statusShort: short[f.st], rowCls: 'frow' + (i === this.state.sel ? ' on' : ''), pick: () => this.setState({ sel: i }) }));
-    const s = list[this.state.sel] || list[0];
-    const sel = { ...s, sevCls: sevCls(s.sev), statusLong: long[s.st], hasEv: !!s.ev, hasFs: !!s.fs,
-      ver: s.ver || (s.sev === 'Minor' ? 'Not verified — skeptics check Critical and Important only.' : '—') };
-    const dims = [
-      { g: 'C', cls: 'gC', score: '63', name: 'fe-be', mode: 'incremental', ran: true, op: 1, summary: 'Important: hook script files are served unredacted to tokenless peers.', cim: '0 · 2 · 0', cov: 'read 40% of 300', pct: '40%', covLabel: 'coverage 40 percent', buckets: '10 changed · 5 importers · 15 re-checked' },
-      { g: 'A', cls: 'gG', score: '97', name: 'runtime', mode: 'incremental', ran: true, op: 1, summary: 'An unpruned frozen map and a still-open full-corpus stat walk.', cim: '0 · 0 · 2', cov: 'read 90% of 200', pct: '90%', covLabel: 'coverage 90 percent', buckets: '2 changed · 1 importer · 3 re-checked' },
-      { g: 'A', cls: 'gG', score: '92', name: 'docs', mode: 'incremental', ran: true, op: 1, summary: 'Guide and deck excerpts drifted after #620.', cim: '0 · 0 · 2', cov: 'read 35% of 100', pct: '35%', covLabel: 'coverage 35 percent', buckets: '4 changed · 0 importers · 0 re-checked' },
-      { g: 'A', cls: 'gG', score: '100', name: 'security', mode: 'full', ran: true, op: 1, summary: 'One Important claim refuted; nothing upheld.', cim: '0 · 0 · 0', cov: 'read 100% of 42', pct: '100%', covLabel: 'coverage 100 percent', buckets: 'full run — census unavailable for security' },
-      { g: '–', cls: 'gN', score: '', name: 'db', mode: 'skipped', ran: false, op: 0.7, summary: 'No datastore in scope.' }
+    const inDim = (f) => this.state.dim === 'all' || f.dims.split(', ').includes(this.state.dim);
+    const tabs = tabDefs.map(([k, label]) => ({ label, n: F.filter((f) => group(f.st) === k && inDim(f)).length, cls: this.state.tab === k ? 'on' : '', pick: () => this.setState({ tab: k, sel: 0, open: false }) }));
+    const list = F.filter((f) => group(f.st) === this.state.tab && inDim(f));
+    const dress = (f, i) => { const v = verdict[f.v] || ['', 'not verified', 'Not verified', '']; return { ...f, sevSv: sevSv(f.sev), statusShort: short[f.st], statusLong: long[f.st], dimList: f.dims.split(', '),
+      vCls: v[0], vTxt: v[1], vBig: v[2], vBlk: v[3], claimSeg: seg(f.claim), evSeg: seg(f.ev), fsSeg: seg(f.fs), hasEv: !!f.ev, hasFs: !!f.fs,
+      verSeg: seg(f.ver || 'Not verified — skeptics check Critical and Important findings only.'), open: () => this.setState({ sel: i, open: true }) }; };
+    // Moving between runs. Sample: eight runs over five days, newest first; 29 Nov has three, 27 Nov two. A run is named by what it measured.
+    const RUNS = [
+      { d: 29, t: '18:19', what: '4 of 8 dims', g: 'B', s: 78, sha: 'f791402' },
+      { d: 29, t: '11:26', what: 'fe-be · runtime', g: 'C', s: 74, sha: 'a31c9e0' },
+      { d: 29, t: '09:41', what: 'docs', g: 'A', s: 90, sha: 'a31c9e0' },
+      { d: 27, t: '16:30', what: 'tests · bugs', g: 'B', s: 84, sha: '5d02b77' },
+      { d: 27, t: '10:02', what: 'all 7 dims', g: 'B', s: 80, sha: '5d02b77' },
+      { d: 25, t: '14:15', what: 'all 7 dims', g: 'C', s: 71, sha: 'c81e4aa' },
+      { d: 20, t: '09:30', what: 'all 7 dims', g: 'C', s: 66, sha: '09bd3f1' },
+      { d: 12, t: '16:48', what: 'all 7 dims', g: 'D', s: 58, sha: '2e7a610' }
     ];
-    return { tabs, rows, sel, dims };
+    const swG = (g) => (g === 'A' || g === 'B') ? 'gG' : g === 'C' ? 'gC' : g === 'D' ? 'gD' : 'gF';
+    const ri = this.state.run, cur = RUNS[ri];
+    const go = (i) => () => this.setState({ run: i, day: RUNS[i].d, pop: false });
+    const onDay = (n) => RUNS.filter((r) => r.d === n);
+    const days = [];
+    for (let i = 0; i < 6; i++) days.push({ n: '', cls: 'dis', dots: [], pick: () => {} });
+    for (let n = 1; n <= 30; n++) { const c = onDay(n).length;
+      days.push({ n: String(n), dots: Array.from({ length: Math.min(c, 3) }, () => ({})),
+        cls: (c ? 'has' : 'dis') + (c && n === this.state.day ? ' one' : '') + (n === cur.d ? ' cur' : ''),
+        pick: c === 1 ? go(RUNS.indexOf(onDay(n)[0])) : c ? () => this.setState({ day: n }) : () => {} }); }
+    const dayRuns = onDay(this.state.day).map((r) => { const i = RUNS.indexOf(r); return { ...r, gcls: swG(r.g), on: i === ri ? 'on' : '', ck: i === ri ? '✓' : '', pick: go(i) }; });
+    const older = RUNS[ri + 1], newer = RUNS[ri - 1];
+    const SWV = { chipLabel: cur.d + ' Nov 2026 · ' + cur.t + ' · deep · ' + cur.sha, chipCls: this.state.pop ? 'open' : '', pop: this.state.pop,
+      togglePop: () => this.setState({ pop: !this.state.pop }),
+      olderCls: 'ib' + (older ? '' : ' off'), newerCls: 'ib' + (newer ? '' : ' off'),
+      olderTip: older ? 'Older run · ' + older.d + ' Nov ' + older.t : 'This is the first run', newerTip: newer ? 'Newer run · ' + newer.d + ' Nov ' + newer.t : 'This is the latest run',
+      stepOlder: older ? go(ri + 1) : () => {}, stepNewer: newer ? go(ri - 1) : () => {},
+      days, dayRuns, dayTitle: this.state.day + ' Nov', dayCount: dayRuns.length + (dayRuns.length === 1 ? ' run' : ' runs'),
+      presets: [{ label: 'Latest run', at: '29 Nov 18:19', pick: go(0) }, { label: 'First run', at: '12 Nov 16:48', pick: go(RUNS.length - 1) }] };
+    const rows = list.map(dress);
+    const at = Math.min(this.state.sel, Math.max(rows.length - 1, 0));
+    const sel = rows[at] || dress({ sev: '', st: 'new', dims: '', claim: '' }, 0);
+    const band = (n) => n >= 90 ? 'A' : n >= 75 ? 'B' : n >= 60 ? 'C' : n >= 45 ? 'D' : n >= 30 ? 'E' : 'F';
+    const gcls = (g) => (g === 'A' || g === 'B') ? 'gG' : g === 'C' ? 'gC' : g === 'D' ? 'gD' : g === 'F' ? 'gF' : 'gN';
+    // One row per dimension, in the skill's order. kind: ran (this run measured it), out (not in this run: its latest measurement is on State),
+    // skipped (recon found nothing to audit). read / total = the coverage ledger after this run, as files; read null = no ledger.
+    const D = [
+      { name: 'architecture', kind: 'out', score: 80, date: '12 Nov' },
+      { name: 'fe-be', kind: 'ran', score: 63, mode: 'incremental', C: 0, I: 2, M: 0, changed: 10, importers: 5, rechecked: 15, read: 120, total: 300, summary: 'Hook script files are served unredacted to tokenless peers.' },
+      { name: 'db', kind: 'skipped', note: 'no datastore in scope' },
+      { name: 'runtime', kind: 'ran', score: 97, mode: 'incremental', C: 0, I: 0, M: 2, changed: 2, importers: 1, rechecked: 3, read: 180, total: 200, summary: 'An unpruned frozen map and a still-open full-corpus stat walk.' },
+      { name: 'tests', kind: 'out', score: 84, date: '27 Nov' },
+      { name: 'docs', kind: 'ran', score: 92, mode: 'incremental', C: 0, I: 0, M: 2, changed: 4, importers: 0, rechecked: 0, read: 35, total: 100, summary: 'Guide and deck excerpts drifted after #620.' },
+      { name: 'bugs', kind: 'out', score: 83, date: '27 Nov' },
+      { name: 'security', kind: 'ran', score: 100, mode: 'full', C: 0, I: 0, M: 0, read: null, total: 42, summary: 'One Important claim refuted; nothing upheld.' }
+    ];
+    const zero = (n) => (n ? '' : 'z');
+    const dims = D.map((d) => {
+      const ran = d.kind === 'ran', out = d.kind === 'out', skipped = d.kind === 'skipped';
+      const g = skipped ? '–' : band(d.score), incr = ran && d.mode === 'incremental', full = ran && d.mode === 'full';
+      const num = (n, all) => !incr ? { c: 'z', t: full && all ? 'all' : '–' } : { c: zero(n), t: n };
+      const ch = num(d.changed, true), im = num(d.importers), re = num(d.rechecked);
+      const share = ran && d.read !== null ? Math.round(100 * d.read / d.total) : 0;
+      return { ...d, ran, out, skipped, g, cls: gcls(g), barCls: 'b' + gcls(g).slice(1), score: skipped ? '' : d.score, pct: ran ? d.score : 0,
+        rowCls: ran ? '' : 'dim', modeCls: full ? 'k' : '', modeTxt: ran ? d.mode : out ? 'not in run' : 'skipped',
+        hasLedger: ran && d.read !== null, noLedger: ran && d.read === null, readFiles: d.read, read: share,
+        ledTip: 'The auditors have read ' + d.read + ' of the ' + d.total + ' files in this dimension’s scope so far (' + share + '%), counting every run',
+        line: ran ? d.summary : out ? 'on State · measured ' + d.date : d.note,
+        chN: ch.c, chTxt: ch.t, imN: im.c, imTxt: im.t, reN: re.c, reTxt: re.t,
+        cSv: 'sv ' + (d.C ? 'c' : 'z'), iSv: 'sv ' + (d.I ? 'i' : 'z'), mSv: 'sv ' + (d.M ? '' : 'z'),
+        pick: () => this.setState({ dim: d.name, sel: 0, open: false }) };
+    });
+    const dimNames = ['all', ...D.filter((d) => F.some((f) => f.dims.split(', ').includes(d.name))).map((d) => d.name)];
+    const dimTabs = dimNames.map((n) => ({ label: n === 'all' ? 'All dimensions' : n, cls: this.state.dim === n ? 'on' : '', pick: () => this.setState({ dim: n, sel: 0, open: false }) }));
+    return { ...SWV, tabs, rows, sel, noRows: rows.length === 0, dimLabel: this.state.dim, dims, dimTabs,
+      open: this.state.open && rows.length > 0, mtop: '640px', pos: at + 1, count: rows.length,
+      prevCls: 'ib' + (at === 0 ? ' off' : ''), nextCls: 'ib' + (at >= rows.length - 1 ? ' off' : ''),
+      prev: () => this.setState({ sel: Math.max(at - 1, 0) }), next: () => this.setState({ sel: Math.min(at + 1, rows.length - 1) }), close: () => this.setState({ open: false }) };
   }
 }
 </script>
