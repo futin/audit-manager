@@ -48,7 +48,7 @@ every number shown has its denominator and its source; nothing on the page is a 
 
 | # | Settled | By |
 |---|---|---|
-| O1 | Report card columns read `run.dimensions[d].buckets`: **Changed** = `changed`, **Importers** = `dependents`, **Re-check** = `sample`, **Ledger** = `round(readShare × inScope)` of `inScope` and `round(readShare × 100)`%. `readShare` is the share of in-scope files holding `read` coverage after the run, over every run (`docs/subsystems/run-json.md`), which is what "files read so far" means; `read` / `dispatched` count this run only and stay unused. A `full` dimension shows `all` under Changed and `–` under Importers and Re-check; a dimension with no `buckets`, or the quick tier (buckets all 0, `dispatched` null), shows `–` in the three; a null `readShare` (or no buckets) reads "no coverage ledger". | skill contract |
+| O1 | Report card columns read `run.dimensions[d].buckets`: **Changed** = `changed`, **Importers** = `dependents`, **Re-check** = `sample`, **Ledger** = `round(readShare × inScope)` of `inScope` and `round(readShare × 100)`%. `readShare` is the share of in-scope files holding `read` coverage after the run, over every run (`docs/subsystems/run-json.md`), which is what "files read so far" means; `read` / `dispatched` count this run only and stay unused. The three columns, first match wins: no `buckets`, or tier `quick` (its dimensions carry `mode: full`, buckets all 0) → `–` in all three; `run.mode[d].mode` `full` (a census-unavailable fallback included) → `all`, `–`, `–`; else the three counts; a null `readShare` (or no buckets) reads "no coverage ledger". | skill contract |
 | O2 | The skeptic verdict is read from `status` and `verification` (see § Verdict). The mock's rule (any text = upheld) is wrong: real records carry `unverified`, `re-checked by its auditor`, `not re-checked` and `census-verified` in that field too. | skill contract (`skills/audit/SKILL.md` step 4) |
 | O3 | The modal keeps the finding id (footer, as the mock), and adds **Fix** and **Cited files** blocks the mock dropped. | user |
 | O4 | The run picker drops the **Previous run** preset; ‹ › replace it. Presets: Latest run, First run. | my call: the mock, and ‹ › do the same in one click |
@@ -80,13 +80,13 @@ contract. CSS lives beside each component (or in one `components.css`), on the t
 
 | Component | Draws | Notes |
 |---|---|---|
-| **Tip** | A hover / focus tooltip on any trigger: dark bubble below the trigger, max 270 px wide (the mocks' `[data-tip]`). | The text is in the DOM as `role="tooltip"`, linked by `aria-describedby`; shown on hover and keyboard focus; a non-interactive trigger gets `tabIndex=0`. Every hover in this spec is a Tip, except two that stay native `title`s, as the mocks draw them: the report card's column headers and the SeverityCounts chips. State's existing `title`s stay as they are (no visible change). |
+| **Tip** | A hover / focus tooltip on any trigger: dark bubble below the trigger, max 270 px wide (the mocks' `[data-tip]`). | The text is in the DOM as `role="tooltip"`, linked by `aria-describedby`; shown on hover and keyboard focus; a non-interactive trigger gets `tabIndex=0`. Every hover in this spec is a Tip, including ‹ › and the Ledger cell, which the mocks title natively. Native `title`s stay on: the report card's column headers, the SeverityCounts chips (no title in the mock; kept from State), and the three action titles the mocks draw — the Found button "Show this dimension's findings below", a FindingRow "Open the finding", the copy button (LocationChip). State's existing `title`s stay as they are (no visible change). |
 | **StatTile** | Big value (optional muted suffix, the mocks' `<i>`), small label; optional Tip (label then dotted-underlined); optional link (label ends in ›); `warn` tone; board (grey) or white background. | State's card tiles (`sv-tile`) become StatTiles with no visible change. |
 | **GradeChip** | Letter chip, sizes `sm` / `md` / `big`; `kept` = outlined (score kept, not measured); no grade = the empty chip `–`. | Class from `lib/grades` `gradeClass`; replaces `Grade` in `views/Run/ReportCards.tsx` and the hand-written chips. |
 | **ScoreBar** | 6 px bar, fill = score % in the grade's colour family; a `ledger` variant fills in ink. | Replaces State's `sv-bar` / `sv-b*`. |
 | **SeverityCounts** | `N C` `N I` `N M` chips; a zero chip is outlined and muted; each titled Critical / Important / Minor; size `md` / `lg`. | State's Open row, Run's Found column, Trends' tile hovers use the text form. |
 | **SeverityChip** | One finding's severity (`Critical` red, `Important` amber, `Minor` neutral). | Replaces `sevClass` pills. |
-| **LocationChip** | Mono `file:line` with a file icon; size `md` / `lg`; optional copy button. | Copy uses the clipboard and, when it is missing (plain-HTTP tailnet URL), selects the text and says "Copy failed: the path is selected, press Ctrl+C" in the button title. The same copy routine serves State's command chip (lifted, unchanged behaviour). |
+| **LocationChip** | Mono `file:line` with a file icon; size `md` / `lg`; optional copy button. | Copies the text the chip shows (`file:line`, or `file` alone). Button title "Copy the path"; when the clipboard is missing (plain-HTTP tailnet URL) it selects the text and the title becomes "Copy failed: the path is selected, press Ctrl+C". The routine is lifted from State's command chip and takes its noun from the caller, so State keeps "Copy the command" / "Copy failed: the command is selected, press Ctrl+C". |
 | **Tag** | Neutral rounded tag (dimension, status, `unparsed`). | |
 | **CodeText** | Text whose backtick spans render as code chips (and `**bold**` as strong), as React nodes, never HTML. | `lib/inlineMd` keeps doing the split; CodeText adds the chip class. Every claim, evidence, scenario, verification, fix and Not-covered bullet goes through it. |
 | **Ledger** | Coverage: layout `line` (State's row: label, bar, `N% read`) or `cell` (Run: `120 of 300 files`, `40%`, bar); null share = "no coverage ledger". | `cell` takes the read count, the in-scope count and the share; its Tip is O1's sentence. |
@@ -140,18 +140,22 @@ and the record does not say which.
 
 ### Run picker (DatePicker, single mode)
 
-DatePicker gains two generic props for single mode, and keeps every current behaviour:
+DatePicker gains three generic props for single mode, and keeps every other current behaviour:
 
 - **marks:** `(day) => number` — items that day; the cell draws that many dots under the number, at most three.
 - **dayItems:** `(day) => rows | null` — for a day with several items, the rows to list beside the calendar. Each row: a key, cells the page draws (opaque
   React nodes), and whether it is the current one. Picking a row calls `onChange({ kind: 'item', key })` and closes.
+- **note:** the footer note in single mode; default "Picks on click" (today's). The Run page passes the mock's "one dot per run that day · a day with
+  one run opens on click · outlined day = the run that is open".
 
 Single-mode click on a day: no items → nothing (disabled, as today); one item → `onChange({ kind: 'day', day })` and close (as today); several → the list
-opens beside the calendar under "Runs on 29 Nov · 3 runs" (the page passes the heading) and the popover stays open until a row is picked. The open
+opens beside the calendar under "Runs on 29 Nov · 3 runs" (the page passes the heading) and the popover stays open until a row is picked. On
+opening, the open value's day is listed (current row checked) when it has several items, as the boards draw it; otherwise only the calendar shows. The open
 value's day is outlined. Escape and a click outside close with nothing changed (as today). Range mode is unchanged; it gains the same dots from
 `marks` (the board draws them in both modes).
 
-The Run page passes: `isSelectable` = has a record; `marks` = records that day; `dayItems` = that day's records newest first, each row a check on the
+The Run page first reduces `GET …/runs` to one entry per run id (the first, the record the server opens) for ‹ ›, the picker and the presets. It
+passes: `isSelectable` = has a record; `marks` = records that day; `dayItems` = that day's records newest first, each row a check on the
 open run, the local time, what it measured, the overall grade chip and score. "What it measured": `all N dims` when `measured.all`; the names joined by
 ` · ` when it measured one or two; otherwise `K of 8 dims` (8 = the skill's dimension count). Presets: **Latest run** and **First run**, each with hint
 `<day> <time>` (O4). A day with one record loads it.
@@ -164,7 +168,7 @@ A big GradeChip of `run.overall.grade`, then one row of StatTiles in this order:
 |---|---|---|---|---|
 | Overall | `run.overall.score`, else `–` | overall · this run | regraded first: "The report printed <F>; this older run is shown under the current rule." (`printed` null: "The report printed no letter; this older run is shown under the current rule.") Then capped: "Capped by <dim>: <held score> + <overall − held>. The average of the <N> measured dimensions is <mean>." Neither: "Average of <N> dimensions." (singular "1 dimension"). Regraded and capped: both sentences. | always; no tip when the score is null |
 | State after run | GradeChip `sm` + score | state after run › (links to State) | "The repo's state once this run was applied: every dimension's latest measurement, whichever run made it." | `RunDetail.stateAfter` non-null |
-| Mode | tier (`deep` / `quick`), else `–` | the mode label (`incremental` / `full`), else `mode` | "Tier <tier>." + for incremental "Incremental: changed files, their importers and a ~15% re-check." + each `fullDims` entry as "<dim> ran full — <reason>." (no reason: "<dim> ran full."); for full "Full: every file in scope." | always |
+| Mode | tier (`deep` / `quick`), else `–` | the mode label (`incremental` / `full`), else `mode` | "Tier <tier>." (left out with no tier) + for incremental "Incremental: changed files, their importers and a ~15% re-check." + each `fullDims` entry as "<dim> ran full — <reason>." (no reason: "<dim> ran full."); for full "Full: every file in scope."; no Tip when tier and mode label are both absent (an imported record) | always |
 | Source LOC | compact `census.loc.source` (`66.7K`) | source LOC | "<source> lines of source · <total> lines in total" (thousands separators) | source null → value = compact total, label `total LOC`, no tip; no `loc` → `–` |
 | Dimensions | `<run.dims.run.length>` + suffix ` of <8>` | dimensions | — | always (D4: no skipped count) |
 | Input tokens | compact sum of auditors + skeptics `inputTotal` | input tokens | "<agents> agents: auditors + skeptics" | `cost` null → `–`, no tip |
@@ -189,10 +193,12 @@ Header "Report card", muted "what this run measured", and the legend: `increment
 | Mode | first match: tier `quick` → `quick` pill (the skill writes `mode full`, reason "quick tier", for every quick dimension); `run.mode[d].mode === 'delta'` → `incremental`; `full` → `full` (ink), including a census-unavailable fallback (its reason is in the Mode tile's Tip); no `run.mode[d]` → `–` | `not in run` | `skipped` |
 | Changed / Importers / Re-check | O1 | `–` | `–` |
 | Ledger · files read so far | Ledger `cell` (O1), Tip "The auditors have read <r> of the <n> files in this dimension's scope so far (<p>%), counting every run" | — | — |
-| Found | SeverityCounts of `C`/`I`/`M` + ›; a click sets the findings' dimension filter to this dimension and scrolls the findings into view (D7). A dimension with no finding in this run (any status) shows the zero chips with no › and no click, since the filter has no such entry | — | — |
+| Found | SeverityCounts of `C`/`I`/`M` + ›; a click sets the findings' dimension filter to this dimension and scrolls the findings into view (D7). A dimension with no finding in this run (any status) shows the zero chips with no › and no click, since the filter has no such entry. A missing or non-numeric `C`/`I`/`M` count draws `–` in its chip (as today); the › follows the findings list, not the counts | — | — |
 
 "Not in this run" = not in `dims.run`, and either absent from `dims.skipped` or skipped with the reason the skill writes for a dimension the run did not request
-(`not requested`, `skills/audit/run-schema.mjs` `isNotRequested`; every skill-written record lists such dimensions that way). "Skipped" = in `dims.skipped` with
+(`not requested`; every skill-written record lists such dimensions that way). The client cannot reach the skill's `isNotRequested`
+(`skills/audit/run-schema.mjs`), so `shared/derive.ts` exports its own `isNotRequested` with the same rule (trimmed, case-insensitive), and a server test
+pins it to the skill's `NOT_REQUESTED` constant. "Skipped" = in `dims.skipped` with
 any other reason (a census skip such as "no datastore in scope"). A not-in-run dimension's State entry is the row's current state,
 `RowSummary.repoState.dims[d]` (already in the Run view's props; it carries `grade`, `score` and `runDay`), so no extra fetch. The P1 cards and the "Not in this
 run: …" line are gone.
@@ -224,7 +230,8 @@ so far, over all runs, at their current version".
   filtered** (dimension + tab on Run; the longest-open list on Trends); the buttons are disabled at the ends and the keys do nothing there. Arrow keys
   inside a text selection or an input are not hijacked (none exist today; the rule stands).
 - **Header:** SeverityChip, dimension Tags, the long status, "**k** of n", prev, next, close.
-- **Body:** the claim (CodeText, large); LocationChip `lg` with copy when the finding has a file; four StatTiles, labelled as the mock — `severity`, `skeptic verdict` (modal tile column above), `first seen` (`formatDay`,
+- **Body:** the claim (CodeText, large); LocationChip `lg` with copy when the finding has a file;
+  four StatTiles, labelled as the mock — `severity`, `skeptic verdict` (modal tile column above), `first seen` (`formatDay`,
   `–` without one), `in this run` (the short status); then blocks, each only when its field is present: **Evidence** (neutral), **Failure scenario** (amber),
   **Verification** (tone and text from the verdict table; always shown), **Fix** (neutral), **Cited files** (a wrap of LocationChips, each with ` @ <v first 7>`
   when it has `v`).
@@ -237,7 +244,8 @@ so far, over all runs, at their current version".
 ### Header
 
 Unchanged in behaviour: the range chip and picker (presets `RANGE_PRESETS`, dates with Apply), the subtitle under the repo name (`subtitle()` today). The
-range picker gains the per-day dots (`marks`). Every tile and Change below counts from the **first column in range**. A range with no columns keeps
+range picker gains the per-day dots (`marks`). Every tile below counts from the **first column in range**,
+except Change, which starts at the first column with a score (§ Dimensions). A range with no columns keeps
 today's "No runs in this range." in place of the tiles and every section below them.
 
 ### Summary tiles
@@ -247,7 +255,7 @@ A big GradeChip of the last column's overall, then StatTiles:
 | Tile | Value | Label | Tip |
 |---|---|---|---|
 | State now | last `overallScore` | state now › (links to State) | "The repo's state after the newest run in range, <day> <time>." |
-| Change | `▲ N` / `▼ N` / `= 0` (the dimensions' Change rule on the overall row); `–` when the last column has no score or fewer than two columns have one | since <first day> | "<first score> after the first run in range (<first day>) → <last score> now." |
+| Change | `▲ N` / `▼ N` / `= 0` (the dimensions' Change rule on the overall row: X = the first column with an overall score); `–` when the last column has no score or fewer than two columns have one | since <day of X's column>; `–` case: since <first day in range>, no Tip | "<X> after the first scored run in range (<day of X's column>) → <last score> now." |
 | Runs | `N runs` (`1 run`) | over <D> days (`1 day`), D = distinct run days | days with several runs, most runs first then newest: "3 runs on 29 Nov, 2 on 27 Nov." (left out when no day has two), then "<a> measured every dimension, <b> only some." — a column measured every dimension when each of its cells that is not `notApplicable` has a score and is not `carried` (a dimension no run has requested has a null, uncarried cell, `server/src/rows/trends.ts`, so it counts as not measured) |
 | Found | `+<sum added>` | found | — |
 | Resolved | `−<sum resolved>` (U+2212) | resolved | — |
@@ -317,7 +325,8 @@ Jest (`test/client`, `test/server`), behaviour-level; exact cases are the plan's
   filter and tab counts; Found › sets the filter; empty texts; modal open from row and from URL, walk, URL writes; unparsed rows; Not covered.
 - Trends view: tiles; Lines / Scores; Now / Change / measured-by / Low–high / Last measured; NA and never-measured rows; legend and regraded line; bars;
   longest-open opening the modal.
-- Server: `RunListItem.measured`, `TrendColumn.inputTokens`, `AgingItem`'s new fields (`test/server/trends.test.ts`, `rows.e2e.test.ts`).
+- Server: `RunListItem.measured`, `TrendColumn.inputTokens`, `AgingItem`'s new fields (`test/server/trends.test.ts`, `rows.e2e.test.ts`);
+  `shared/derive.ts` `isNotRequested` agrees with the skill's `NOT_REQUESTED` (`test/server/derive.test.ts`).
 - State: `state-view.test.tsx` unchanged (§ No-change proof).
 
 Last plan task: `/ui-verify` against `docs/design/mockups/` (Run, RunFinding, Trends, Pickers; State for the no-change proof), at desktop and 375 px.

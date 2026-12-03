@@ -68,4 +68,8 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | RT | Run | report card, Found on a dimension with no finding | `0 C 0 I 0 M ›` | the zero chips with no › and no click |
 | RT | Trends | Change on one scored column | "= 0" | `–` when the last column has no score or fewer than two columns have one |
 | RT | Trends | Last measured, a dimension scored only by carried cells | not drawn | "before this range"; Low – high `–` |
+| RT | Run, RunFinding | ‹ › and the Ledger cell hovers | native `title`s | Tips (the shared component); the column headers, Found, row and copy titles stay native |
+| RT | Pickers | single mode, a day with one record | the open day's list always drawn | the list shows only when the open day has several records |
+| RT | Run, Pickers | duplicate run ids in the runs list | not drawn | one entry per run id (the first) for ‹ ›, dots, day lists and presets |
+| RT | Trends | Change tile hover | "76 after the first run in range (12 Nov) → 78 now." | "<X> after the first scored run in range (<day>) → <last> now.", X from the first column with an overall score |
 | RT | Run, Trends, RunFinding | widths | desktop only | at ≤ 700 px the report card drops Changed / Importers / Re-check and the line under each name, Scores scrolls, the modal is full-width |
