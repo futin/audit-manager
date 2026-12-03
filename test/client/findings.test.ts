@@ -28,6 +28,9 @@ describe('statusTag', () => {
     expect(statusTag(byStatus('resolved'))).toBe('resolved');
     expect(statusTag(byStatus('refuted'))).toBe('refuted');
   });
+  it('words a carried-not-run finding with no reason as bare carried', () => {
+    expect(statusTag(finding('F-1', 'carried-not-run'))).toBe('carried');
+  });
 });
 
 describe('on the base fixture', () => {

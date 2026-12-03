@@ -234,6 +234,24 @@ describe('bin/plugin-sync.js', () => {
     expect(calls(stub.log)).toEqual([]);
   });
 
+  // In sync needs both halves: the same payload from an older commit still reinstalls, so the install record catches up with HEAD.
+  it('reinstalls when the payload matches but the installed commit is not HEAD', () => {
+    const env = inSyncFixture();
+    const record = JSON.parse(readFileSync(env.AM_INSTALLED_PLUGINS, 'utf8'));
+    record.plugins[PLUGIN_ID][0].gitCommitSha = 'deadbeef';
+    writeFileSync(env.AM_INSTALLED_PLUGINS, JSON.stringify(record));
+    const stub = stubClaude();
+
+    const { stdout } = run([], { ...env, PATH: stub.PATH });
+
+    expect(stdout).not.toContain('in sync');
+    expect(calls(stub.log)).toEqual([
+      'plugin marketplace update audit-manager-marketplace',
+      `plugin uninstall ${PLUGIN_ID}`,
+      `plugin install ${PLUGIN_ID} -y`
+    ]);
+  });
+
   // The installed copy is a sparse checkout of tracked files, so a gitignored file in the repo is never published and must not make the two payloads differ —
   // or every run reinstalls and then fails the post-install check.
   it('reports in sync when a gitignored file sits under a published path in the repo only', () => {

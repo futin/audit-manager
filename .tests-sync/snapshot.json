@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "measured": "8e6bbf66caa2a376b3a34bd8e41914d5d48de4ec",
+  "measured": "13af097b608179a46736b9a37e322af2e767fa3e",
   "plan": "b4b81ccbba40e85cbbc6f1a4b019b8f7ff998bce",
   "inputs": {
     "jest.config.ts": "d319fc6874a81b5caf0540e689ef59f3caa861ed",
@@ -68,15 +68,15 @@
     "skills/tests-sync/test/plan.test.mjs": "7b230c55bd19768f15c33026d37052c72e580323",
     "skills/tests-sync/test/snapshot.test.mjs": "b4c52913a2fa0de53f81437cce9a66814d816c00",
     "test/bands.ts": "1cdc73ee93cb84971147beab753e607b4db2e658",
-    "test/bin/plugin-sync.test.ts": "3ec55446552674287ce4cb62afe4d09174f47599",
+    "test/bin/plugin-sync.test.ts": "48cb218b92dc9db98910072ca3cd7b0cd482117c",
     "test/bin/tailnet-script.test.ts": "4adf90b758753d225f68e27c33ffb2a633faa35e",
     "test/client/api.test.ts": "b57155f9ebdaac4cbda6f422f6e73f3be0f1c497",
     "test/client/app-shell.test.tsx": "d195922a4f2c0eb7911bd3d34a7f92a4e252bba8",
     "test/client/date-picker-imports.test.ts": "fdca3a4e6e7a8b46ff9ac6d9789c5b31335a0d86",
-    "test/client/date-picker.test.tsx": "dec47fe268f3e5f205430eb3d89435065debd20a",
+    "test/client/date-picker.test.tsx": "9e77ceb57fa9cc38b43fb60095b9add0392172d0",
     "test/client/dates.test.ts": "9d9b5f5a0f346d14e8a9538767232ad3a83e2076",
     "test/client/display-settings.test.ts": "1923bad0922c10d0f00f32836ad1c7e6ff6eac1e",
-    "test/client/findings.test.ts": "03d2588e0cc9c478c24acc8679bf7bed77d260a1",
+    "test/client/findings.test.ts": "48630a326ad6993dbb4c4d89904841ca38079297",
     "test/client/grades.test.ts": "0b4bd688f8a235e9e7af953cadf02eabdd874bc4",
     "test/client/inline-md.test.tsx": "ae2108899e5d676f9c66a860c63eb29ed27eca97",
     "test/client/overview.test.tsx": "f3916fd9edca40b09a917da28cf785d58ce565f6",
@@ -85,7 +85,7 @@
     "test/client/run-view.test.tsx": "b4c1ac8c1c7d767e192d99bc19dca593c712eb8f",
     "test/client/settings-view.test.tsx": "f8cd4004ba1972a74cd4618dabd79c0d25638d29",
     "test/client/sort-rows.test.ts": "0006e3db1f3a7367df2b5fda7b5d2b6b256bdf81",
-    "test/client/trends-view.test.tsx": "bc242fc985bdd3a4ae5b34743ddb59d39eba6d98",
+    "test/client/trends-view.test.tsx": "ad846fe93ce61e42dc316cbcaa2db21d8d2ea572",
     "test/client/ui-kit-theme.test.ts": "480e6248bb3f3adee3d558ea6cde2444da05a865",
     "test/compose.test.ts": "36553a7187e23ac71883f4001dd582c72c1699ad",
     "test/fixtures.ts": "bc660ce962a6bfc47f5f5569c6ebd0fb9bd92790",
@@ -300,10 +300,10 @@
         20
       ],
       "branches": [
-        14,
+        15,
         15
       ],
-      "uncovered": "23"
+      "uncovered": ""
     },
     "client/src/lib/grades.ts": {
       "blob": "1e905da1bcc4d7254fd063ecce1f54162e1192b0",
@@ -582,14 +582,14 @@
       "blob": "d6f522c7ff6fb1fc196dd9ee5e027ba26960d054",
       "loaded": true,
       "lines": [
-        61,
+        63,
         63
       ],
       "branches": [
-        43,
+        48,
         50
       ],
-      "uncovered": "53,55-56,61,64,66,93"
+      "uncovered": "66,93"
     },
     "server/src/app.module.ts": {
       "blob": "5cbde5d32ff0ab0ac9c6027358831f5e1c99bd8c",
@@ -951,9 +951,9 @@
       ],
       "branches": [
         114,
-        132
+        133
       ],
-      "uncovered": "28-29,38,53,59,80-81,88,100,110,112-113,139,144,205,216"
+      "uncovered": "28-29,38,53,59,80-81,88,100,110,112-113,139,144,154,205,216"
     },
     "skills/audit/census.mjs": {
       "blob": "4c6c0b2d4645966fd8859fe65972f75a1177f630",
@@ -1197,8 +1197,8 @@
         20
       ],
       "branches": [
-        27,
-        34
+        28,
+        35
       ],
       "uncovered": "10,17-19"
     },
@@ -1210,8 +1210,8 @@
         80
       ],
       "branches": [
-        132,
-        151
+        131,
+        150
       ],
       "uncovered": "38,40-41,45,52,55-58,60-61,63,66,68,70-71,74-75"
     },

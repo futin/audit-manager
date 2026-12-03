@@ -204,6 +204,14 @@ describe('DatePicker', () => {
     expect(onChange).toHaveBeenCalledWith({ kind: 'day', day: '2026-11-10' });
   });
 
+  // TrendsView passes max={today}, so an inclusive max is what keeps today pickable.
+  it('the max day itself is pickable', () => {
+    const { open, onChange } = setup({ min: '2026-11-10', max: '2026-11-20' });
+    open();
+    fireEvent.click(nov(20));
+    expect(onChange).toHaveBeenCalledWith({ kind: 'day', day: '2026-11-20' });
+  });
+
   it('today is marked', () => {
     const { open } = setup();
     open();
