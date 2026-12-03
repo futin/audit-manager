@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Run } from '../../../../shared/types';
 import { FindingModal } from '../../components/FindingModal';
 import { FindingRow } from '../../components/FindingRow';
 import { Segmented } from '../../components/Segmented';
 import { filteredCounts, filteredRows, findingDims, initialTab, tabOf, TABS, type DimFilter, type Row, type Tab } from '../../lib/findings';
-import { routeHref } from '../../lib/route';
+import { parseRoute, routeHref } from '../../lib/route';
 
 type Props = {
   run: Run;
@@ -29,10 +29,11 @@ const rowKey = (r: Row, i: number) => (r.kind === 'finding' ? r.finding.id : `un
  * modal, which walks that list as filtered. RunView owns the filter (the report card's Found sets it); this view owns the tab and the open row, and is keyed
  * on the run id.
  *
- * Opening a row writes its finding id into the hash with `replaceState` (an unparsed row, or closing, writes the bare run). `replaceState` adds no history
- * entry and fires no `hashchange`, but `useRoute` re-reads the hash on any render, so the next shell render hands that write back as `findingId`. `written`
- * tells our own write echoed back (nothing changes) from navigation to another finding of this run (a pasted URL, an aging-list link), which sets filter
- * All, that finding's tab, and opens it. Nothing is written until the user opens a row.
+ * Opening a row writes its finding id into the hash with `replaceState` (an unparsed row, or closing, writes the bare run). Nothing is written until the
+ * user opens a row. The route's `findingId` is read on mount only: `useRoute` re-reads the hash on any shell render, so later values of the prop are often
+ * our own write echoed back, and a navigation to the id the prop already holds (the same URL pasted again after closing) would not change it at all. Real
+ * navigation is a `hashchange` (`replaceState` fires none), so this view listens for it: a finding of this run sets filter All, that finding's tab, and opens
+ * it; the bare run closes the modal; an id not in the run changes nothing.
  */
 export function FindingsList({ run, rowId, findingId, today, dims, filter, onFilter, found }: Props) {
   const named = (id: string | undefined) => (id === undefined ? undefined : run.findings.find((f) => f.id === id));
@@ -41,20 +42,25 @@ export function FindingsList({ run, rowId, findingId, today, dims, filter, onFil
     return f ? tabOf(f.status) : (initialTab(run) ?? 'new');
   });
   const [open, setOpen] = useState<string | null>(() => named(findingId)?.id ?? null);
-  // null until the first effect, so the route's finding on mount also resets a filter.
-  const written = useRef<string | undefined | null>(null);
 
+  // `run` and `rowId` are fixed for this instance (RunView keys it on the run id), and `onFilter` only sets RunView's state, so both effects run once.
   useEffect(() => {
-    if (findingId === written.current) return;
-    written.current = findingId;
-    const f = named(findingId);
-    if (!f) return;
-    onFilter(null);
-    setTab(tabOf(f.status));
-    setOpen(f.id);
-    // `run` is fixed for this instance (RunView keys it on the run id), and `onFilter` only sets RunView's state.
+    if (named(findingId)) onFilter(null);
+    const onHash = () => {
+      const route = parseRoute(window.location.hash);
+      // Another view, repo or run: RunView re-renders or re-keys this list.
+      if (route.view !== 'run' || route.rowId !== rowId || (route.runId !== undefined && route.runId !== run.runId)) return;
+      if (route.findingId === undefined) return setOpen(null);
+      const f = named(route.findingId);
+      if (!f) return;
+      onFilter(null);
+      setTab(tabOf(f.status));
+      setOpen(f.id);
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [findingId]);
+  }, []);
 
   // A Found click (a new `found`, with `filter` already set) moves off a tab the new filter leaves empty; a filter button keeps the tab.
   const [seenFound, setSeenFound] = useState(found);
@@ -79,7 +85,6 @@ export function FindingsList({ run, rowId, findingId, today, dims, filter, onFil
   const index = open === null ? -1 : rows.findIndex((r, i) => rowKey(r, i) === open);
   const write = (row: Row | undefined) => {
     const id = row?.kind === 'finding' ? row.finding.id : undefined;
-    written.current = id;
     window.history.replaceState(null, '', routeHref({ view: 'run', rowId, runId: run.runId, findingId: id }));
   };
   const show = (i: number) => {

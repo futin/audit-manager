@@ -45,8 +45,8 @@ export function RunView({ rows, meta, rowId, runId, findingId, today = todayLoca
   // old run and picker stay on screen until the new answer arrives.
   const runSet = `${row?.latest?.runId}|${row?.runCount}`;
   const [state, setState] = useState<State>(null);
-  // The findings' dimension filter, tagged with the run it was set on: another run opens on All. `found` counts the report card's Found clicks, so the
-  // list can move off a tab the new filter leaves empty (a filter button keeps the tab).
+  // The findings' dimension filter, tagged with the run it belongs to and reset to All when another run loads. `found` counts the report card's Found
+  // clicks, so the list can move off a tab the new filter leaves empty (a filter button keeps the tab).
   const [filterOn, setFilterOn] = useState<{ runId: string; dim: string | null }>({ runId: '', dim: null });
   const [found, setFound] = useState(0);
   const list = useRef<HTMLDivElement>(null);
@@ -111,6 +111,8 @@ export function RunView({ rows, meta, rowId, runId, findingId, today = todayLoca
 
   const { detail, runs } = current.loaded;
   const run = detail.run;
+  // Reset during render (RunView is not keyed on the run), so a run reopened later starts on All too; the guard keeps this pass on All as well.
+  if (filterOn.runId !== run.runId) setFilterOn({ runId: run.runId, dim: null });
   const filter = filterOn.runId === run.runId ? filterOn.dim : null;
   const onFilter = (dim: string | null) => setFilterOn({ runId: run.runId, dim });
   const onFound = (dim: string) => {

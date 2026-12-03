@@ -626,7 +626,7 @@ describe('RunView findings', () => {
     expect(within(list()).getByText('No findings for docs in this tab.')).toBeInTheDocument();
   });
 
-  it('another run opens on All dimensions', async () => {
+  it('another run opens on All dimensions, and so does the first run again', async () => {
     function Routed() {
       const route = useRoute();
       return route.view === 'run' ? <RunView rows={[okRow(C2)]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} today={TODAY} /> : null;
@@ -645,6 +645,13 @@ describe('RunView findings', () => {
     });
     await waitFor(() => expect(screen.getByRole('link', { name: 'Newer run' })).toHaveAttribute('href', `#/r/${ID}/run/${C1}`));
     await waitFor(() => expect(pressed('Dimension')).toBe('All dimensions'));
+    act(() => {
+      window.location.hash = screen.getByRole('link', { name: 'Newer run' }).getAttribute('href')!;
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Older run' })).toHaveAttribute('href', `#/r/${ID}/run/${A}`));
+    expect(pressed('Dimension')).toBe('All dimensions');
+    expect(pressed('Status')).toBe('New 3');
   });
 
   it('a row opens the modal on it and writes its id with replaceState; stepping rewrites it; Escape closes and writes the bare run', async () => {
@@ -778,6 +785,35 @@ describe('RunView findings across shell re-renders', () => {
     navigate(`#/r/${ID}/run/${run.runId}/f/${target}`);
     await waitFor(() => expect(pressedIn('Status')).toBe('Resolved'));
     expect(dialog()).toHaveTextContent(target);
+  });
+
+  it('a hashchange to the bare run closes the modal', async () => {
+    const run = baseRun();
+    const target = ids(run, 'new')[1]!;
+    window.location.hash = `#/r/${ID}/run/${run.runId}/f/${target}`;
+    mockApi({ detail: detailOf(run) });
+    render(<Routed run={run} />);
+    await loaded();
+    expect(dialog()).toHaveTextContent(target);
+    navigate(`#/r/${ID}/run/${run.runId}`);
+    await waitFor(() => expect(dialog()).toBeNull());
+    expect(pressedIn('Status')).toBe('New');
+  });
+
+  it('the same finding URL again after closing the modal opens it again', async () => {
+    const run = baseRun();
+    const target = ids(run, 'resolved')[0]!;
+    window.location.hash = `#/r/${ID}/run/${run.runId}/f/${target}`;
+    mockApi({ detail: detailOf(run) });
+    render(<Routed run={run} />);
+    await loaded();
+    expect(dialog()).toHaveTextContent(target);
+    fireEvent.keyDown(dialog()!, { key: 'Escape' });
+    expect(dialog()).toBeNull();
+    expect(window.location.hash).toBe(`#/r/${ID}/run/${run.runId}`);
+    navigate(`#/r/${ID}/run/${run.runId}/f/${target}`);
+    await waitFor(() => expect(dialog()).toHaveTextContent(target));
+    expect(pressedIn('Status')).toBe('Resolved');
   });
 
   it('route finding resets the filter: a finding in a tab the filter hides opens on All dimensions, its tab and the modal', async () => {
