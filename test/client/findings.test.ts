@@ -1,4 +1,4 @@
-import { initialTab, statusTag, tabCounts, tabOf, tabRows, type Row } from '../../client/src/lib/findings';
+import { filteredCounts, filteredRows, findingDims, initialTab, statusLong, statusShort, statusTag, tabCounts, tabOf, tabRows, verdictOf, VERDICT, verificationText, type Row } from '../../client/src/lib/findings';
 import type { Finding, Run } from '../../shared/types';
 import { baseRun, strippedRun } from '../fixtures';
 
@@ -70,5 +70,98 @@ describe('initialTab', () => {
   });
   it('is null with no findings and no unparsed lines', () => {
     expect(initialTab(withFindings([]))).toBeNull();
+  });
+});
+
+describe('verdictOf', () => {
+  const v = (status: Finding['status'], verification?: string) => verdictOf({ status, verification });
+  it('lets a refuted status beat any text', () => {
+    expect(v('refuted', 'skeptic UPHELD. x')).toBe('refuted');
+  });
+  it('matches census on the trimmed, case-sensitive text', () => {
+    expect(v('new', 'census-verified')).toBe('census');
+    expect(v('new', ' census-verified ')).toBe('census');
+    expect(v('new', 'Census-verified')).toBe('upheld');
+  });
+  it('reads missing, blank and unverified as none', () => {
+    for (const t of [undefined, '', '  ', 'unverified']) expect(v('new', t)).toBe('none');
+    expect(v('resolved', '')).toBe('none');
+  });
+  it('recognises the auditor, carried and docs-sync texts', () => {
+    expect(v('still-open', 're-checked by its auditor')).toBe('auditor');
+    expect(v('carried-not-run', 'not re-checked')).toBe('carried');
+    expect(v('carried-not-run', 'not re-checked — docs-sync unavailable')).toBe('carried');
+    for (const t of ['docs-sync: duplicate of F-1', 'docs-sync: verified current', 'left docs scope (docs-sync plan)', 'docs-sync plan removed'])
+      expect(v('still-open', t)).toBe('docs-sync');
+  });
+  it('shows other text on a resolved finding as closed, never refuted', () => {
+    expect(v('resolved', 'REFUTED: gone')).toBe('closed');
+  });
+  it('upholds other text on any other status', () => {
+    expect(v('new', 'skeptic UPHELD. The claim holds up in the code.')).toBe('upheld');
+  });
+  it('words the chip, tile and tone per verdict', () => {
+    expect(VERDICT.refuted).toEqual({ chip: '✕ refuted', tile: 'Refuted', tone: 'red' });
+    expect(VERDICT.census).toEqual({ chip: 'census-verified', tile: 'Census-verified', tone: 'neutral' });
+    expect(VERDICT.none).toEqual({ chip: 'not verified', tile: 'Not verified', tone: 'neutral' });
+    expect(VERDICT.auditor).toEqual({ chip: null, tile: 'Re-checked by its auditor', tone: 'neutral' });
+    expect(VERDICT.carried).toEqual({ chip: null, tile: 'Not re-checked', tone: 'neutral' });
+    expect(VERDICT['docs-sync']).toEqual({ chip: null, tile: 'Docs-sync', tone: 'neutral' });
+    expect(VERDICT.closed).toEqual({ chip: null, tile: 'Closed', tone: 'neutral' });
+    expect(VERDICT.upheld).toEqual({ chip: '✓ upheld', tile: 'Upheld', tone: 'green' });
+  });
+});
+
+describe('verificationText', () => {
+  const f = (severity: Finding['severity'], verification?: string): Finding => ({ ...finding('F-1', 'new', severity), verification });
+  it('words the not-verified cases by severity', () => {
+    expect(verificationText(f('Minor', ''))).toBe('Not verified — skeptics check Critical and Important findings only.');
+    expect(verificationText(f('Important', undefined))).toBe('Not verified.');
+  });
+  it('words the census case', () => {
+    expect(verificationText(f('Minor', 'census-verified'))).toBe('Measured by the census script, not an LLM claim.');
+  });
+  it('returns other text trimmed', () => {
+    expect(verificationText(f('Important', '  skeptic UPHELD. Holds.  '))).toBe('skeptic UPHELD. Holds.');
+  });
+});
+
+describe('statusShort and statusLong', () => {
+  it('words all six statuses', () => {
+    const cases: [Finding['status'], string, string][] = [
+      ['new', 'new', 'new in this run'],
+      ['still-open', 're-checked', 'still open · re-checked'],
+      ['carried-unchanged', 'carried', 'still open · file unchanged'],
+      ['carried-not-run', 'carried', 'still open · dimension not run'],
+      ['resolved', 'resolved', 'resolved since last audit'],
+      ['refuted', 'refuted', 'refuted by skeptic'],
+    ];
+    for (const [s, short, long] of cases) {
+      expect(statusShort(finding('F-1', s))).toBe(short);
+      expect(statusLong(finding('F-1', s))).toBe(long);
+    }
+  });
+  it('takes the reason of a carried-not-run finding', () => {
+    expect(statusLong({ ...finding('F-1', 'carried-not-run'), reason: 'auditor at line cap' })).toBe('still open · auditor at line cap');
+  });
+});
+
+describe('dimension filter on the base fixture', () => {
+  const run = baseRun();
+  it('lists the dimensions with findings in the given order', () => {
+    expect(findingDims(run, ['fe-be', 'runtime', 'tests', 'docs', 'bugs', 'security', 'architecture', 'db'])).toEqual([
+      'fe-be', 'runtime', 'tests', 'docs', 'bugs', 'security',
+    ]);
+  });
+  it('counts the tabs for one dimension', () => {
+    expect(filteredCounts(run, 'fe-be')).toEqual({ new: 1, open: 1, resolved: 1, refuted: 0 });
+    expect(filteredCounts(run, null)).toEqual(tabCounts(run));
+  });
+  it('keeps the unparsed rows only for All', () => {
+    const all = filteredRows(run, 'refuted', null);
+    expect(all[all.length - 1].kind).toBe('unparsed');
+    const sec = filteredRows(run, 'refuted', 'security');
+    expect(sec).toHaveLength(1);
+    expect(sec.every((r) => r.kind === 'finding')).toBe(true);
   });
 });
