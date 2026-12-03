@@ -155,6 +155,12 @@ ringed and tagged stale. The Overview is built from each row's `repoState` the s
 ringed, the row's pill counts its stale dimensions, the Stale dimensions KPI sums them across repos, and the Last measured and vs prior state columns read the
 state's newest record and its change. The Run page's summary adds a link to the State when the run left part of its state to earlier runs (`stateAfter`).
 
+The view switch sits inside an [`ErrorBoundary`](../../client/src/components/ErrorBoundary.tsx) keyed on the route: a page that throws while drawing is
+replaced by a `This page could not be drawn: <message>` alert, the rail stays usable, and any navigation clears it.
+
+Settings › Registered repos is the one place the board changes the registry: Remove calls `DELETE /api/registry/:id`, which removes every entry for that
+row's path, and the shell reloads. The repo comes back on its next `/audit`, which registers it again.
+
 #### Shared components
 
 [`components/`](../../client/src/components/) holds the parts State, Run and Trends repeat, styled in `components.css`. `Tip` is the hover and focus tooltip:
@@ -175,7 +181,7 @@ id (the first, the record the server opens) for ‹ ›, the picker and its pres
 dot per run on a day (three at most), a day with one run opens it on click, a day with several lists them (newest first: time, what it measured, grade, score)
 and stays open until a row is picked, and the chip shows the day, time, tier and short commit. Presets are Latest run and First run. Opening the run already
 shown changes nothing. The date picker knows nothing about runs: the Run page passes it a "can this day be picked" predicate, a per-day count and the rows for a
-day. The open value's day is outlined, not filled. At ≤ 700 px the day list moves under the grid.
+day. The open value's day is outlined, not filled. At ≤ 700 px the day list stacks above the grid.
 
 The summary is the run's overall as a big grade chip, then tiles: overall score (its Tip reads, in order, the regrade sentence, the cap, and otherwise "Average
 of N dimensions"), state after run (only when `stateAfter` is set, linking to State), tier with the mode label (Tip: tier, incremental or full, dimensions that
@@ -254,12 +260,6 @@ the closest grey defined in every palette. The bars scroll sideways when the ran
 
 The up to ten longest-open findings of the newest picked run, oldest first seen first, as finding rows led by an age chip (`10 days open`). A row opens the
 finding modal over Trends, walking this list; the modal state is local. "All N open ›" links to the newest column's Run page.
-
-The view switch sits inside an [`ErrorBoundary`](../../client/src/components/ErrorBoundary.tsx) keyed on the route: a page that throws while drawing is
-replaced by a `This page could not be drawn: <message>` alert, the rail stays usable, and any navigation clears it.
-
-Settings › Registered repos is the one place the board changes the registry: Remove calls `DELETE /api/registry/:id`, which removes every entry for that
-row's path, and the shell reloads. The repo comes back on its next `/audit`, which registers it again.
 
 ## Interfaces
 
