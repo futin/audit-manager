@@ -170,7 +170,8 @@ would put it, moved inside the viewport's edges and above the trigger when there
 value over a small label, with an optional suffix, Tip (the label is then dotted) or link (the label ends in ` ›`). `GradeChip` and `ScoreBar` draw a letter and
 a 6 px bar through `gradeClass`, so colours stay on the theme tokens; `GradeChip` can be outlined (`kept`: the score was carried, not measured).
 `SeverityCounts` (`N C`, `N I`, `N M`, a zero outlined) and `SeverityChip` (one finding's severity) live in `Severity`. `LocationChip` is a mono `file:line`
-with an optional ` @ <version>` for a cited file and a copy button that selects the path when the clipboard is unavailable (plain HTTP on the tailnet);
+with an optional ` @ <version>` for a cited file and a copy button that selects the path when the clipboard is unavailable (plain HTTP on the tailnet); it
+never grows past its row, a long path ending in an ellipsis with the whole of it in the chip's title;
 `copy.ts` holds that clipboard logic. `Tag` is a rounded label, `CodeText` renders a finding's text (backtick spans as code, `**bold**`) as React nodes from
 `inlineMd`, never HTML, `Ledger` draws coverage as State's line or Run's cell, and `Segmented` is a group of toggle buttons with `aria-pressed` and optional
 counts.

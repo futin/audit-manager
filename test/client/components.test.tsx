@@ -254,6 +254,13 @@ describe('LocationChip', () => {
     expect(screen.getByText('client/x.ts')).toBeInTheDocument();
   });
 
+  it('carries the whole path in its title, for a chip the row ellipsizes', () => {
+    render(<LocationChip file="server/api.ts" line={1983} version="abcdef1234" />);
+    const path = screen.getByText('server/api.ts:1983');
+    expect(path).toHaveClass('loc-p');
+    expect(path.closest('.loc')).toHaveAttribute('title', 'server/api.ts:1983 @ abcdef1');
+  });
+
   it('adds the version, first 7', () => {
     const { container } = render(<LocationChip file="server/api.ts" version="abcdef1234" />);
     expect(container).toHaveTextContent(/^server\/api\.ts @ abcdef1$/);
