@@ -23,14 +23,13 @@ API path is never answered with the SPA's `index.html`. Without a bundle the ser
 
 ### The skill bridge
 
-The board does not copy the skill's logic; it imports it. [`skill.ts`](../../server/src/skill/skill.ts) loads six of `skills/audit/`'s ESM modules once
-per process and provides them as the global `SKILL` token: `validateRun` from `run-schema.mjs`, `DIMENSIONS` from `dimensions.mjs`, the registry functions
-from `register.mjs`, `gradeDimension` / `overallOf` / `BANDS` from `grade.mjs`, which is the one place the score formula lives, and `parseReportName` from
+The board does not copy the skill's logic; it imports it. [`skill.ts`](../../server/src/skill/skill.ts) loads six of `skills/audit/`'s ESM modules once per
+process and provides them as the global `SKILL` token: `validateRun` from `run-schema.mjs`, `DIMENSIONS` from `dimensions.mjs`, the registry functions from
+`register.mjs`, `gradeDimension` / `overallOf` / `BANDS` from `grade.mjs`, which is the one place the score formula lives, and `parseReportName` from
 `report-name.mjs`, the one report file-name grammar, and the `state` module from `state.mjs` (`regradeRun`, `applyRun`, `measuredAll`, `distinctRecords`,
 `stateOf`, `stateAfter`, `validateState`), the one home of the repo-state rules, loaded after the four modules it imports. None of their import graphs reaches
-the transcript, ledger, record or census code (a test reads the
-list out of `skill.ts`), so a failure there cannot stop the board from booting. The server compiles to
-CommonJS, where a dynamic `import()` in a `.ts` file turns into `require()` and cannot load ESM under Jest, so the one real `import()` sits in
+the transcript, ledger, record or census code (a test reads the list out of `skill.ts`), so a failure there cannot stop the board from booting. The server
+compiles to CommonJS, where a dynamic `import()` in a `.ts` file turns into `require()` and cannot load ESM under Jest, so the one real `import()` sits in
 [`import-esm.cjs`](../../server/src/skill/import-esm.cjs), which neither compiler touches. The modules load one at a time because Jest's module linker fails
 when two graphs sharing a module link concurrently. The repo root is found by walking up to `pnpm-workspace.yaml`, which works from both `server/src/` and
 `dist/`.
@@ -96,12 +95,10 @@ applies, so the board and the skill agree on which records count.
 
 [`buildTrends`](../../server/src/rows/trends.ts) is pure — no clock, no I/O. It picks runs by `last=N|all` or by a `from`/`to` pair of run days, builds one
 column per run, and draws each column from the repo state after that run (`stateAfter`): a dimension that run did not measure shows its latest earlier
-measurement, marked `carried`, from any
-earlier run, in range or not; a dimension the state holds as not applicable is marked so, with its reason; the column's overall is the state's, not the run's.
-It also returns the up to
-ten longest-open findings of the newest picked run (by first-seen day, then severity). The server never resolves a relative range: "last 30 days" is turned
-into `from`/`to` by the browser ([`range.ts`](../../client/src/lib/range.ts)), and the spec's "one clock" rule (§5) makes the browser's local date the only
-"today". A malformed or inverted range is a 400.
+measurement, marked `carried`, from any earlier run, in range or not; a dimension the state holds as not applicable is marked so, with its reason; the column's
+overall is the state's, not the run's. It also returns the up to ten longest-open findings of the newest picked run (by first-seen day, then severity). The
+server never resolves a relative range: "last 30 days" is turned into `from`/`to` by the browser ([`range.ts`](../../client/src/lib/range.ts)), and the spec's
+"one clock" rule (§5) makes the browser's local date the only "today". A malformed or inverted range is a 400.
 
 ### Settings, two kinds
 
@@ -147,14 +144,12 @@ accepts the connection and then stalls still shows the Retry panel. A caller may
 `ApiDownError`, so a superseded request never shows the panel. The shell and the Run and Trends views abort their own superseded requests.
 
 The State view ([`views/State/`](../../client/src/views/State/)) is a repo's landing page, and the side rail, the Overview rows and the Overview's grade grid
-all
-open it. It draws a summary strip (overall, what the newest record measured, how many runs built the state, the oldest measurement, open counts), a card per
+all open it. It draws a summary strip (overall, what the newest record measured, how many runs built the state, the oldest measurement, open counts), a card per
 dimension (latest grade and score, age, files changed since and of how many in scope, ledger read share, open counts linking to the newest run, and the
 `/audit <dim>` command to copy), and the newest five measurements linking to their Run pages. A dimension measured more than the Stale after setting ago is
-ringed and tagged stale. The Overview is built from each row's `repoState` the same way: the overall and every dimension cell are the state's, a stale
-cell is ringed, the row's pill counts its stale dimensions, the Stale dimensions KPI sums them across repos, and the Last measured and vs prior state
-columns read the state's newest record and its change. The Run page's summary adds a link to the State when the run left part of its state to earlier
-runs (`stateAfter`).
+ringed and tagged stale. The Overview is built from each row's `repoState` the same way: the overall and every dimension cell are the state's, a stale cell is
+ringed, the row's pill counts its stale dimensions, the Stale dimensions KPI sums them across repos, and the Last measured and vs prior state columns read the
+state's newest record and its change. The Run page's summary adds a link to the State when the run left part of its state to earlier runs (`stateAfter`).
 
 The view switch sits inside an [`ErrorBoundary`](../../client/src/components/ErrorBoundary.tsx) keyed on the route: a page that throws while drawing is
 replaced by a `This page could not be drawn: <message>` alert, the rail stays usable, and any navigation clears it.
@@ -200,8 +195,7 @@ row's path, and the shell reloads. The repo comes back on its next `/audit`, whi
 - **Vite serves only `client/`, `shared/` and `node_modules`**, with `fs.strict` on, so the dev server cannot hand out the rest of the checkout
   ([`vite-fs.test.ts`](../../test/vite-fs.test.ts)).
 - **Scores and the state come from the skill.** The board never reimplements the grade formula, the dimension order or the repo-state rules; it calls
-`grade.mjs`
-  and `state.mjs` and reads `DIMENSIONS` and `BANDS` through the bridge, and it never runs git to refresh a state.
+  `grade.mjs` and `state.mjs` and reads `DIMENSIONS` and `BANDS` through the bridge, and it never runs git to refresh a state.
 - **Run day is the filename's date, and the browser's date is the only "today".** The server computes nothing against its own clock.
 - **The client branches on error codes, not messages**, and on `ApiDownError` versus `ApiError` for an unreachable API versus the API's own error.
 

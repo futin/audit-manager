@@ -786,8 +786,8 @@ Then, in this order — each command run from any directory, `<repo>` the manife
    `repo` and `scope`. It writes `~/.audit-manager/registry.json` (or `$AM_HOME/registry.json`), outside the audited repo; it warns and exits 0 on any
    failure and never blocks the run.
 
-The rendered report holds these sections in exactly this order, all nine `##` sections always present (plus `## State after this run` right after `## Report card` when the
-record has a `state` block); an empty one says `None.` rather than disappearing:
+The rendered report holds these sections in exactly this order, all nine `##` sections always present (plus `## State after this run` right after
+`## Report card` when the record has a `state` block); an empty one says `None.` rather than disappearing:
 
     # Audit — <repo name> — YYYY-MM-DD
     header: tier (plus `serial` when this invocation used it) · mode — `delta — <D> files dispatched of <S> in scope; sample reached coverage

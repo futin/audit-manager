@@ -167,11 +167,10 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
 - Two leaf modules, which import nothing, hold what the scripts above and the board share.
   [`report-name.mjs`](../../skills/audit/report-name.mjs) is the report file-name grammar: `parseReportName` reads `<date>-audit[-N]` and the legacy
   `<date>-N-audit` (`.md` or `.json`) and rejects a name with a number in both positions or a canonical suffix `formatReportName` never writes (`-audit-1`,
-  `-audit-0`, `-audit-02`), and `formatReportName` writes either spelling; merge-ledger,
-  legacy-chain, import-legacy and the board's reader all go through it. [`run-schema.mjs`](../../skills/audit/run-schema.mjs) holds `validateRun` and
-  the schema's vocabulary, including `NOT_REQUESTED` (the `dims.skipped` reason of a dimension nobody asked for) and `STATUS_CLASS` — each finding status marked
-  open, graded and prior-open — from which `STATUSES` and the
-  `OPEN_STATUSES`, `GRADED_STATUSES` and `PRIOR_OPEN_STATUSES` sets that reconcile, legacy-chain, grade and render-report use are derived.
+  `-audit-0`, `-audit-02`), and `formatReportName` writes either spelling; merge-ledger, legacy-chain, import-legacy and the board's reader all go through it.
+  [`run-schema.mjs`](../../skills/audit/run-schema.mjs) holds `validateRun` and the schema's vocabulary, including `NOT_REQUESTED` (the `dims.skipped` reason of
+  a dimension nobody asked for) and `STATUS_CLASS` — each finding status marked open, graded and prior-open — from which `STATUSES` and the `OPEN_STATUSES`,
+  `GRADED_STATUSES` and `PRIOR_OPEN_STATUSES` sets that reconcile, legacy-chain, grade and render-report use are derived.
 
 ## Interfaces
 
