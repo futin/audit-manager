@@ -61,7 +61,7 @@ every number shown has its denominator and its source; nothing on the page is a 
 
 All three are additive; no field changes meaning.
 
-1. **`RunListItem.measured: { dims: string[]; all: boolean }`.** `dims` = the record's `dims.run` in skill order; `all` = the record measured every
+1. **`RunListItem.measured: { dims: string[]; all: boolean }`.** `dims` = the dimensions the record ran and scored, in skill order (the list `Measurement` uses); `all` = the record measured every
    dimension applicable in the state after it (the same test as `Measurement.dims === null`). The run picker's day list reads it (§ Run picker).
 2. **`TrendColumn.inputTokens: number | null`** = `cost.auditors.inputTotal + cost.skeptics.inputTotal`, null when the record has no `cost` (imported
    records). Same sum as `Measurement.inputTokens`; one shared helper computes both.

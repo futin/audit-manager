@@ -32,7 +32,7 @@ value or case is wrong, say so in your report rather than silently diverging. Th
 
 ## Review Focus
 
-1. **A finding id in the URL that sits in a tab hidden by the filter.** Loading `#/r/cad/run/<run>/<id>` must set filter All and that finding's tab and
+1. **A finding id in the URL that sits in a tab hidden by the filter.** Loading `#/r/cad/run/<run>/f/<id>` must set filter All and that finding's tab and
    open the modal, whatever the filter was. (Task 8 test "route finding resets the filter".)
 2. **A run with zero findings but unparsed lines.** The page must still show the list (Refuted tab, unparsed rows), not "No findings in this run.".
    (Task 8 test "unparsed only".)
@@ -40,7 +40,7 @@ value or case is wrong, say so in your report rather than silently diverging. Th
    test "picking the open run closes the list without navigating".)
 4. **Compact numbers on a boundary:** `999,950` must not print `1000.0K`. Values that round to 1,000.0K print `1.0M`. (Task 2 test.)
 5. **Imported records** (no `cost`, `-nogit` runId, no time): every tile, picker row and hover must drop the time and read `–` for tokens without
-   printing `null`, `NaN` or a dangling ` · `. (Task 6 and Task 9 tests "imported record".)
+   printing `null`, `NaN` or a dangling ` · `. (Task 6 and Task 9 tests "imported record"; Task 6 also puts one in the runs list.)
 
 ---
 
@@ -85,8 +85,10 @@ Mock: `docs/design/mockups/State.dc.html` (no visible change) and the primitives
 - `Tip({ text: string; children: ReactElement | ReactNode; focusable?: boolean })` — renders the trigger and a `role="tooltip"` element with a `useId` id;
   the trigger carries `aria-describedby` = that id. `focusable` (default true for non-interactive triggers) adds `tabIndex=0`. Visible on `:hover` and
   `:focus-within` (CSS), max-width 270 px, dark bubble below.
-- `StatTile({ value: ReactNode; suffix?: ReactNode; label: string; tip?: string; href?: string; newTab?: boolean; warn?: boolean; tone?: 'board' | 'white'; className?: string })`
-  — a `href` makes the label end in ` ›` and the whole tile a link; `tip` dotted-underlines the label and wraps the tile in `Tip`.
+-
+  `StatTile({ value: ReactNode; suffix?: ReactNode; label: string; tip?: string; title?: string; href?: string; newTab?: boolean; warn?: boolean; tone?: 'board' | 'white'; className?: string })`
+  — `title` is a native title (State keeps its own; never with `tip`); a `href` makes the label end in ` ›` and the whole tile a link; `tip` dotted-underlines
+  the label and wraps the tile in `Tip`.
 - `GradeChip({ grade: string | null | undefined; size?: 'sm' | 'md' | 'big'; kept?: boolean; className?: string })` — no grade renders `–` in the empty
   class `gN`.
 - `ScoreBar({ score: number | null; grade?: string | null; variant?: 'grade' | 'ledger'; label?: string; className?: string })` — width clamped 0–100;
@@ -97,8 +99,8 @@ Mock: `docs/design/mockups/State.dc.html` (no visible change) and the primitives
 - `LocationChip({ file: string; line?: number; size?: 'md' | 'lg'; copy?: boolean; version?: string })` — text `file:line` (or `file`), and
   ` @ <version first 7>` when `version` is given; copy button titled "Copy the path", after a failure "Copy failed: the path is selected, press Ctrl+C".
 - `Tag({ children; tone?: 'neutral' | 'ink' })`, `CodeText({ text: string; className?: string })`.
-- `Ledger({ layout: 'line' | 'cell'; share: number | null; read?: number; inScope?: number; tip?: string })` — `line`: "Ledger", bar, `N% read`; `cell`:
-  `<read> of <inScope> files`, `<pct>%`, bar; a null share in either reads "no coverage ledger".
+- `Ledger({ layout: 'line' | 'cell'; share: number | null; read?: number; inScope?: number; tip?: string; title?: string })` — `title` as StatTile's; `line`:
+  "Ledger", bar, `N% read`; `cell`: `<read> of <inScope> files`, `<pct>%`, bar; a null share in either reads "no coverage ledger".
 - `Segmented<K extends string>({ label: string; items: { key: K; label: string; count?: number }[]; value: K; onChange(key: K): void })` —
   `role="group"` with `aria-label`, one button per item with `aria-pressed`, the count in a `.n` span.
 
@@ -106,7 +108,8 @@ Mock: `docs/design/mockups/State.dc.html` (no visible change) and the primitives
   - Tip: trigger has `aria-describedby` equal to the id of the element with `role="tooltip"` and text "Hello"; a `<span>` trigger gets `tabIndex` 0; a
     `<button>` trigger keeps no added tabIndex.
   - StatTile: value `66.7K`, label "source LOC" → both texts present; with `href="#/x"` the label reads "state after run ›" and the tile is a link to `#/x`;
-    with `tip` the label has the dotted class and the tooltip text is in the DOM; `warn` adds the warn class.
+    with `tip` the label has the dotted class and the tooltip text is in the DOM; with `title="t"` the tile has the native title `t` and no tooltip; `warn` adds
+    the warn class.
   - GradeChip: `grade="B"` → text `B` with class `gG` (whatever `gradeClass('B')` returns — assert equality with `gradeClass`); `grade={null}` → `–` and
     `gN`; `kept` adds the outlined class; size `big` adds `big`.
   - ScoreBar: score 140 → fill width `100%`; −5 → `0%`; 62 → `62%`; `variant="ledger"` uses the ink fill class.
@@ -125,10 +128,10 @@ Mock: `docs/design/mockups/State.dc.html` (no visible change) and the primitives
 - [ ] **Step 3: Implement** the components and `components.css` (measurements from the mocks: tile padding 9/10 px, radius 10; chip sizes `sm` 22×20,
   `md` 28×26, `big` 56×52; bar 6 px; Tip bubble 270 px max). Move the grade-chip look out of `Run.css` / `styles.css` `.gr` only if every caller moves;
   otherwise GradeChip renders the existing `.gr` classes.
-- [ ] **Step 4: Move State onto them**: `sv-tile` → `StatTile` (keep the `warn` tile and the `title` texts as they are), StateSummary's `Grade` →
-  `GradeChip size="big"`, `sv-bar`/`sv-b*` → `ScoreBar`, the Open row chips → `SeverityCounts`, the Ledger line → `Ledger layout="line"`, CommandChip's
-  copy → `copyText` (its titles "Copy the command" / "Copy failed: the command is selected, press Ctrl+C" unchanged). Delete the State CSS rules nothing
-  uses any more.
+- [ ] **Step 4: Move State onto them**: `sv-tile` → `StatTile` (keep the `warn` tile; the `title` texts at `DimensionCard.tsx` go through the `title` prop
+  unchanged), StateSummary's `Grade` → `GradeChip size="big"`, `sv-bar`/`sv-b*` → `ScoreBar`, the Open row chips → `SeverityCounts`, the Ledger line →
+  `Ledger layout="line"` with its `title`, CommandChip's copy → `copyText` (its titles "Copy the command" / "Copy failed: the command is selected, press Ctrl+C"
+  unchanged). Delete the State CSS rules nothing uses any more.
 - [ ] **Step 5: Run** `pnpm test:app -- test/client/components.test.tsx test/client/state-view.test.tsx` — PASS, with `state-view.test.tsx` byte-for-byte
   unchanged (`git diff --exit-code test/client/state-view.test.tsx`). If a selector must change, the assertion stays the same and the edit is noted for
   the PR body.
@@ -201,11 +204,12 @@ Mock: `docs/design/mockups/State.dc.html` (no visible change) and the primitives
     not expose the constant, and a text read needs no ESM loader in Jest).
   - derive: `inputTokensOf` of the fixture run → 1200 (auditors 1000 + skeptics 200); `cost: null` → null; no `cost` key → null.
   - trends: a column for the fixture run has `inputTokens` 1200; a column for a run with `cost: null` has null. An aging item for a finding with
-    `evidence`, `verification`, `fix` and two `cited` entries carries all of them unchanged; a finding without them yields an item with none of those
-    keys (`'fix' in item` is false).
+    `evidence`, `failureScenario`, `verification`, `fix` and two `cited` entries carries all of them unchanged; a finding without them yields an item
+    with none of those keys (`'fix' in item` and `'failureScenario' in item` are false).
   - rows e2e (`GET /api/rows/:id/runs`): two records — `measuredRun('20261127T090000-abc1234', {architecture:80, 'fe-be':70, …every dim})` then
     `measuredRun('20261129T101500-f791402', {docs: 90})` — first item `measured` = `{ dims: <all eight in skill order>, all: true }`, second
-    `{ dims: ['docs'], all: false }`. Use dimension names from the skill's `DIMENSIONS`, not literals, for the eight.
+    `{ dims: ['docs'], all: false }`. Use dimension names from the skill's `DIMENSIONS`, not literals, for the eight. A third repo whose one record
+    scores every dimension but db and skips db with "no datastore in scope" → `{ dims: <the seven>, all: true }` (not-applicable db does not count).
   - repo-state: the existing Measurement `inputTokens` assertions still pass (now through `inputTokensOf`).
 - [ ] **Step 2: Run** `pnpm test:app -- test/server/trends.test.ts test/server/rows.e2e.test.ts test/server/derive.test.ts` — FAIL.
 - [ ] **Step 3: Implement.** `runs()` builds one `RepoStateReader` for the row and asks it per record (no second fold per item).
@@ -260,16 +264,17 @@ Mock: `docs/design/mockups/RunFinding.dc.html` (modal) and the rows in `Run.dc.h
   it opened.
 
 - [ ] **Step 1: Write the failing tests** (rows built from `baseRun()` findings; `today` 2026-11-30):
-  - Row for F-…-1 (Important, upheld): text has the claim, `server/lib/management.ts:1099`, `fe-be`, `new`, `✓ upheld`; no "first seen" when absent.
+  - Row for F-…-1 (Important, upheld): text has the claim, `server/lib/management.ts:1099`, `fe-be`, `new`, `✓ upheld`, `first seen 29 Nov`; a finding
+    without `firstSeen` has no "first seen".
   - Row for F-…-4 (refuted): `✕ refuted`; row for F-…-2 (Minor, `''`): `not verified`; a `re-checked by its auditor` finding and a resolved finding with text
     (`closed`): no verdict chip.
   - Unparsed row: `unparsed` tag, the line text.
   - Modal on index 0 of 3: `role="dialog"`, `aria-modal="true"`, labelled by the claim; "1 of 3"; prev disabled, next enabled; focus is inside the dialog.
   - → calls `onIndex(1)`; ← at index 0 does nothing; → at index 2 of 3 does nothing; Escape → `onClose`; click on the scrim → `onClose`; click inside
     the panel → no close; close button → `onClose`.
-  - Tiles (labels as the mock): `severity` `Important`, `skeptic verdict` `Upheld`, `first seen` `–` (none), `in this run` `new`. Blocks: Evidence, Failure
-    scenario (amber), Verification (green, the trimmed text), Fix, Cited files (`server/lib/management.ts @ abc1234` for a cited entry with `v: 'abc1234def'`);
-    a finding without `fix` has no Fix heading. Footer shows the id.
+  - Tiles (labels as the mock): `severity` `Important`, `skeptic verdict` `Upheld`, `first seen` `29 Nov` (`–` for a finding without one), `in this run` `new`.
+    Blocks: Evidence, Failure scenario (amber), Verification (green, the trimmed text), Fix, Cited files (`server/lib/management.ts @ abc1234` for a cited entry
+    with `v: 'abc1234def'`); a finding without `fix` has no Fix heading. Footer shows the id.
   - A Minor `''` finding: Verification block text "Not verified — skeptics check Critical and Important findings only.", neutral tone.
   - Unparsed form: Tag `unparsed`, the line, "An auditor line the skill could not read as a finding.", no tiles.
   - Opening from a focused button then closing returns focus to that button.
@@ -284,12 +289,15 @@ Mock: `docs/design/mockups/Run.dc.html` (header, tiles), `Pickers.dc.html` (sing
 **Files:**
 - Create: `client/src/views/Run/RunHeader.tsx` (‹ › and `RunPicker`), `RunTiles.tsx`
 - Modify: `client/src/views/Run/RunView.tsx`, `RepoHeader.tsx` (no line under the path on Run), `Run.css`; Delete: `Facts.tsx`
-- Test: `test/client/run-view.test.tsx` — replace `describe('RunView header')`, `('RunView facts')`, `('RunView run picker')`; keep `states` and `row refresh`
+- Test: `test/client/run-view.test.tsx` — replace `describe('RunView header')`, `('RunView facts')`, `('RunView run picker')`; keep `states` and `row refresh`,
+  and keep "opens the latest run when the route names none" and "renders a record with only the required fields" (`strippedRun`) wherever they sit
 
 **Interfaces — Consumes:** Tasks 1, 2, 4; `RunListItem.measured` (Task 3).
 
-- [ ] **Step 1: Write the failing tests.** Fixtures: `runsList` items gain `measured` and `overall.score`; three runs
-  A = `20261127T090000-a0a0a0a`, C1 = `20261130T080000-c0ffee1`, C2 = `20261130T101500-c0ffee2` (days 27, 30, 30 Nov); the ‹ › and picker cases load C1.
+- [ ] **Step 1: Write the failing tests.** Fixtures: `runsList` items gain `measured` and `overall.score`; three runs A = `20261127T090000-a0a0a0a`, C1 =
+  `20261130T080000-c0ffee1`, C2 = `20261130T101500-c0ffee2` (days 27, 30, 30 Nov); the ‹ › and picker cases load C1. **Imported record in the list:** a variant
+  list A, I, C1, C2 with I = `20261128T000001-nogit` (28 Nov) makes ‹ on C1 link to I with Tip "Older run · 28 Nov" (no time), the First run hint stay
+  `27 Nov 10:00`, I's day-list row show no time, and the Prior run tile on C1 read `28 Nov` alone.
   - Chip: `detailOf(baseRun())` with runDay 2026-11-30 → `30 Nov 2026 · 11:15 · deep · f791402`; an imported runId (`20261130T000001-nogit`, no tier, no
     commit) → `30 Nov 2026`.
   - ‹ on C1 links to A, its Tip "Older run · 27 Nov 10:00"; › links to C2, Tip "Newer run · 30 Nov 11:15"; on A ‹ is disabled with Tip "This is
@@ -307,16 +315,19 @@ Mock: `docs/design/mockups/Run.dc.html` (header, tiles), `Pickers.dc.html` (sing
     list two rows; Latest run's hint stays `30 Nov 11:15`. The view reduces the list to the first entry per id once, before anything reads it.
   - Picker footer note: "one dot per run that day · a day with one run opens on click · outlined day = the run that is open"; opening the picker on
     C1 shows the 30 Nov list with C1 checked.
-  - State after tile: drawn with `B 80` and link to `#/r/cad` when `stateAfter` = `{grade:'B', score:80}`; absent when null.
+  - State after tile: drawn with `A 91` and link to `#/r/cad` when `stateAfter` = `{grade:'A', score:91}` (the run's own overall is B, so the tile must
+    read the state); Tip and label as the spec's tile table; absent when null.
   - Mode tile: `deep` / `incremental`; Tip "Tier deep. Incremental: changed files, their importers and a ~15% re-check." plus "docs ran full — no ledger."
-    for a `fullDims` entry with that reason, "docs ran full." without. Imported record (tier null, `mode: {}`): value `–`, label `mode`, no Tip; tier
+    for a `fullDims` entry with that reason, "docs ran full." without. Full tier: Tip "Full: every file in scope."; tier `quick` → value `quick` and the
+    spec's quick sentence. Imported record (tier null, `mode: {}`): value `–`, label `mode`, no Tip; tier
     null with a mode label → the Tip without the "Tier" sentence.
   - Source LOC: `66.7K`, Tip "66,683 lines of source · 189,949 lines in total"; source null → `189.9K` label `total LOC` no Tip; no `loc` → `–`.
   - Dimensions: `4` with suffix ` of 8`.
   - Input tokens: `1.2K`, Tip "9 agents: auditors + skeptics"; `cost: null` → `–` and no Tip (**imported record**: no `null`, `NaN`, or trailing ` · `
     anywhere in the summary — assert on the region's text).
   - Prior run: `27 Nov` + ` 10:00`, link to that run; none → `–` with Tip "This is the repo's first run record."
-  - Report tile: link to `/api/rows/cad/runs/<id>/report`, `target="_blank"`; absent when `hasReport` false.
+  - Report tile: label and Tip as the spec's tile table, link to `/api/rows/cad/runs/<id>/report`, `target="_blank"`; absent when `hasReport` false.
+  - The overall tile's GradeChip is `big` with the run's grade class (and on Trends' State now tile, Task 9).
 - [ ] **Step 2–4:** run (FAIL), implement, run (PASS). The summary is `section aria-label="Run summary"` (the existing `loaded()` helper keeps working).
 - [ ] **Step 5: Commit** `feat(board): Run header, run picker and summary tiles`.
 
@@ -331,9 +342,9 @@ Mock: `docs/design/mockups/Run.dc.html` (Report card table).
 
 - [ ] **Step 1: Write the failing tests** (fixture run: ran fe-be, runtime, docs, security; skipped db "no datastore in scope"):
   - Eight rows, in `meta.dimensions` order, in a `role="table"`.
-  - fe-be (ran, `mode.fe-be.mode` `delta`, buckets changed 12, dependents 5, sample 3, inScope 300, readShare 0.4): `incremental` pill; Changed `12`,
-    Importers `5`, Re-check `3`; Ledger `120 of 300 files`, `40%`; Tip "The auditors have read 120 of the 300 files in this dimension's scope so far (40%),
-    counting every run"; Found chips from `C/I/M`.
+  - fe-be (ran, `mode.fe-be.mode` `delta`, buckets changed 10, dependents 5, sample 15, inScope 300, readShare 0.4 as in the fixture): `incremental` pill;
+    Changed `10`, Importers `5`, Re-check `15`; Ledger `120 of 300 files`, `40%`; Tip "The auditors have read 120 of the 300 files in this dimension's scope so
+    far (40%), counting every run"; Found chips from `C/I/M`.
   - A ran dimension with `mode.full`: `full` pill; Changed `all`, Importers `–`, Re-check `–`.
   - Quick tier (`tier:'quick'`, `mode.fe-be` = `{mode:'full', reason:'quick tier'}` as the skill writes it, buckets all 0, `dispatched` null): pill
     `quick`, not `full`; the three columns `–` (not `all`). A deep run with `{mode:'full', reason:'census unavailable for fe-be'}` → `full`.
@@ -354,13 +365,17 @@ Mock: `docs/design/mockups/Run.dc.html` (Report card table).
 
 Mock: `docs/design/mockups/Run.dc.html` (findings list), `RunFinding.dc.html` (modal).
 
-**Files:** Create `client/src/views/Run/FindingsList.tsx`; Delete `Findings.tsx`, `FindingDetail.tsx`; Modify `RunView.tsx` (wires `onFound`, scrolls the
+**Files:** Create `client/src/views/Run/FindingsList.tsx`; Delete `Findings.tsx` (`FindingDetail.tsx` stays until Task 11: `Trends/AgingList.tsx`
+imports its `sevClass`); Modify `RunView.tsx` (wires `onFound`, scrolls the
 list into view), `Run.css`. Test: `test/client/run-view.test.tsx` — replace `describe('RunView findings')`, `('… in the URL')`, `('… across shell
 re-renders')`, `('RunView not covered')`.
 
 **Interfaces — Consumes:** Tasks 2 (`filteredRows`, `filteredCounts`, `findingDims`, `initialTab`), 5 (`FindingRow`, `FindingModal`).
 **Produces:** `FindingsList({ run: Run; rowId: string; findingId?: string; today: string; dims: string[]; filter: string | null; onFilter(d: string | null): void })`
-— RunView owns `filter` so the report card's Found can set it; FindingsList is keyed on the run id as today.
+— plus `found: number`. RunView owns `filter` (so the report card's Found can set it) and `found`, a counter each Found click bumps along with
+setting the filter; RunView resets `filter` to null when the run id changes. FindingsList owns the tab and is keyed on the run id as today. A filter
+button calls `onFilter` and the tab stays; a change of `found` moves the tab to the first non-empty one under the filter when the current tab is empty
+there. A route `findingId` calls `onFilter(null)`.
 
 - [ ] **Step 1: Write the failing tests** (fixture run):
   - Start: filter "All dimensions" pressed; tabs New 3 / Still open 3 / Resolved 2 / Refuted 2 (refuted + unparsed); New pressed; no dialog.
@@ -369,8 +384,10 @@ re-renders')`, `('RunView not covered')`.
   - Under fe-be, the Refuted tab reads "No findings for fe-be in this tab."; under All an empty tab reads "No findings in this tab."; a run with no
     findings and no unparsed lines reads "No findings in this run." and has no tabs.
   - **Unparsed only** (findings `[]`, one unparsed line): tabs shown, Refuted 1 and selected, the unparsed row listed.
-  - Report card Found on docs (with tab Resolved, empty for docs) → filter docs, tab moves to New.
-  - Clicking the second New row opens the modal on it ("2 of 3") and writes `#/r/cad/run/<runId>/<id>` with `replaceState` (history length unchanged);
+  - Report card Found on docs (with tab Resolved, empty for docs) → filter docs, tab moves to New. Filter button docs with tab Resolved → tab stays
+    Resolved, "No findings for docs in this tab."
+  - With filter fe-be, ‹ to another run → filter All on the new run.
+  - Clicking the second New row opens the modal on it ("2 of 3") and writes `#/r/cad/run/<runId>/f/<id>` with `replaceState` (history length unchanged);
     → writes the third id; Escape closes and writes `#/r/cad/run/<runId>`; at route with no run id, the written href pins the loaded run id.
   - The modal walks the list as filtered: under fe-be / Still open it says "1 of 1".
   - Route `findingId` of the refuted finding (with the shell's filter at docs before a hashchange) → **route finding resets the filter**: filter All, tab
@@ -392,18 +409,20 @@ Mock: `docs/design/mockups/Trends.dc.html` (header, tiles), `Pickers.dc.html` (r
 **Interfaces — Produces:** `TrendTiles({ columns: TrendColumn[]; aging: AgingItem[]; rowId: string; today: string; dims: string[] })`; the summary region
 is `aria-label="Trends summary"`.
 
-- [ ] **Step 1: Write the failing tests.** Columns: `r1` 12 Nov (overallScore 70, added 4, resolved 0, inputTokens 1000, open C1 I2 M3), `r2` 29 Nov
-  (`20261129T081900-…`, overallScore 74, added 1, resolved 2, inputTokens null, open C0 I1 M3), `r3` 29 Nov
-  (`20261129T171900-…`, overallScore 82, added 0, resolved 3, open C0 I1 M4, inputTokens 2500); aging oldest first seen 2026-11-20.
+- [ ] **Step 1: Write the failing tests.** Columns (runIds in full, used by Tasks 9–11): `r1` = `20261112T090000-1111111`
+  (12 Nov, overallScore 70, added 4, resolved 0, inputTokens 1000, open C1 I2 M3), `r2` = `20261129T081900-2222222` (29 Nov, overallScore 74, added 3,
+  resolved 1, inputTokens null, open C0 I1 M3), `r3` = `20261129T171900-3333333` (29 Nov, overallScore 82, added 0, resolved 3, open C0 I1 M4,
+  inputTokens 2500). Unless a case says otherwise, every grade cell of every column is `{grade:'B', score:80, carried:false}` (override `col()`'s null
+  scores). Aging oldest first seen 2026-11-20.
   - State now `82`, "state now ›" → `#/r/cad`, Tip "The repo's state after the newest run in range, 29 Nov 18:19."
   - Change `▲ 12`, label "since 12 Nov", Tip "70 after the first scored run in range (12 Nov) → 82 now."; a fall shows `▼ N`; equal `= 0`; last
     column null → `–`, label "since 12 Nov", no Tip; one column → `–`. r1's overall null → `▲ 8`, label "since 29 Nov", Tip "74 after the first
     scored run in range (29 Nov) → 82 now."
-  - Runs `3 runs`, "over 2 days", Tip "2 runs on 29 Nov." then "<a> measured every dimension, <b> only some." (set r2's docs `carried` → `2 measured
-    every dimension, 1 only some.`); a column whose security cell is null and not carried (never requested) counts as "only some"; one column →
-    `1 run`, "over 1 day", no "runs on" clause.
+  - Runs `3 runs`, "over 2 days", Tip "2 runs on 29 Nov." then "<a> measured every dimension, <b> only some." (set r2's docs `carried` →
+    `2 measured every dimension, 1 only some.`); with r3's security cell `{grade:null, score:null, carried:false}` (never requested) as well →
+    `1 measured every dimension, 2 only some.`; one column → `1 run`, "over 1 day", no "runs on" clause.
   - No columns: "No runs in this range." and no summary region.
-  - Found `+5`; Resolved `−5` (U+2212); Open now `5`, Tip "0 Critical · 1 Important · 4 Minor".
+  - Found `+7`; Resolved `−4` (U+2212); Open now `5`, Tip "0 Critical · 1 Important · 4 Minor".
   - Oldest open `10 days` (today 30 Nov), Tip "docs · a.ts:3 · first seen 20 Nov"; no aging → `–`, no Tip; first seen
     29 Nov → `1 day`; first seen 30 Nov → `0 days`.
   - Input tokens `3.5K`, Tip "Auditors + skeptics, 2 of 3 runs in range; 1 carry no cost."; all non-null → "Auditors + skeptics, all 3 runs in range.";
@@ -417,23 +436,28 @@ Mock: `docs/design/mockups/Trends.dc.html` (Dimensions across runs, both modes, 
 
 **Files:** Create `client/src/views/Trends/DimensionsTable.tsx`; Delete `GradeMatrix.tsx`; Modify `TrendsView.tsx`, `Trends.css`. Test:
 `test/client/trends-view.test.tsx` — replace `describe('TrendsView matrix')` and `('TrendsView scores and run flow')` matrix cases; `loaded()` waits for
-region "Dimensions across runs".
+region "Dimensions across runs". Cases outside those blocks that read the old matrix get new assertions: 'a carried null grade is a dash, not an
+empty chip' (Scores cell `–` with the outlined class), 'draws with one column' (one Scores column per row), 'says No runs in this range. and keeps the
+picker' and "shows the server's message when the trends read answers 400" (no "Dimensions across runs" region), and 'refetches trends and runs when a
+re-audit adds a run…' (counts Scores column headers, 4 then 5).
 
 **Interfaces — Produces:** `DimensionsTable({ columns: TrendColumn[]; dims: string[]; bands: Meta['bands']; today: string })`.
 
-- [ ] **Step 1: Write the failing tests** (three columns as Task 9; architecture scores 70 / carried 70 / 85; db notApplicable "no datastore" in r3;
-  security never scored):
+- [ ] **Step 1: Write the failing tests** (three columns as Task 9; cells: architecture 70 / 70 carried / 85; runtime 75 carried in all three; db
+  `{grade:null, score:null, carried:false}` in r1 and r2, notApplicable "no datastore" in r3; security `{grade:null, score:null, carried:false}` in all
+  three; fe-be, tests, docs, bugs `{grade:'B', score:80, carried:false}` in all three):
   - Lines is pressed by default; muted line "3 runs in range · oldest left · hover a point or a tile for its run".
   - overall row first with "the state after each run"; then the eight dims in order.
-  - architecture: Now = r3's GradeChip + `85`; Change `▲ 15` "from 70"; "measured by 2 of 3 runs"; Low – high `70–85`; Last measured `29 Nov 18:19`;
-    sparkline has 2 filled and 1 hollow point, each with a Tip `12 Nov · <grade> 70`, the carried one ending " · not measured by this run, score kept".
+  - architecture: Now = r3's GradeChip + `85`; Change `▲ 15` "from 70"; "measured by 2 of 3 runs"; Low – high `70–85`; Last measured `29 Nov 18:19`; sparkline
+    has 2 filled and 1 hollow point, each with a Tip such as `12 Nov 10:00 · C 70` (grade from the cell), the carried one ending " · not measured by this run,
+    score kept".
   - db: "no datastore" under the name, Now `–`, Change `–`, no points.
   - security: "never measured", Last measured "never measured", Change `–`.
   - overall: Last measured "every run".
   - runtime scored only by carried cells (75 carried in every column): "measured by 0 of 3 runs", Low – high `–`, Last measured "before this range",
     Change `= 0` "from 75", three hollow points.
   - One column: each scored row has a single point and no line; Change `–`.
-  - Scores: clicking Scores shows one cell per column per row; the 29 Nov group header shows `08:19` and `18:19` under the day, 12 Nov shows no time; a
+  - Scores: clicking Scores shows one cell per column per row; the 29 Nov group header shows `09:19` and `18:19` under the day, 12 Nov shows no time; a
     carried cell has the outlined class; db's r3 cell is empty with Tip "no datastore"; a null score cell reads `–`. Switching back to Lines restores the
     sparkline. Re-rendering the view starts in Lines again (not remembered).
   - Legend per mode: Lines — "measured by that run, coloured by grade", "not measured, the state kept its score", "scale 40–100", no band chips; Scores — band
@@ -447,20 +471,20 @@ region "Dimensions across runs".
 
 Mock: `docs/design/mockups/Trends.dc.html` (Open findings after each run, Open the longest), `RunFinding.dc.html` (modal over Trends).
 
-**Files:** Rewrite `client/src/views/Trends/OpenBars.tsx`; Create `LongestOpen.tsx`; Delete `AgingList.tsx`; Modify `TrendsView.tsx`, `Trends.css`,
-`client/src/lib/findings.ts` (delete `statusTag` once unused) and `test/client/findings.test.ts` (its `statusTag` block goes). Test:
-`test/client/trends-view.test.tsx` — replace the bars and aging cases.
+**Files:** Rewrite `client/src/views/Trends/OpenBars.tsx`; Create `LongestOpen.tsx`; Delete `AgingList.tsx` and `Run/FindingDetail.tsx` (its last importer);
+Modify `TrendsView.tsx`, `Trends.css`, `client/src/lib/findings.ts` (delete `statusTag` once unused) and `test/client/findings.test.ts` (its `statusTag` block
+goes). Test: `test/client/trends-view.test.tsx` — replace the bars and aging cases.
 
 **Interfaces — Consumes:** Task 5 (`FindingRow`, `FindingModal`), Task 3 (`AgingItem` text fields). An `AgingItem` becomes a `Row` (`kind: 'finding'`)
 for both components.
 
 - [ ] **Step 1: Write the failing tests:**
   - Region "Open findings per run" with heading "Open findings after each run" and the note "under each bar: +new −resolved in that run"; three bars, totals
-    above (`6`, `4`, `5`), day labels with times only on 29 Nov (`08:19`, `18:19`), `+4 −0` style lines; the bar Tip "29 Nov 18:19 · 5 open: 0 Critical, 1
+    above (`6`, `4`, `5`), day labels with times only on 29 Nov (`09:19`, `18:19`), `+4 −0` style lines; the bar Tip "29 Nov 18:19 · 5 open: 0 Critical, 1
     Important, 4 Minor · +0 new, −3 resolved"; `role="img"` summary label still present.
   - Heights relative to the range max (the 6-total bar is 100 %).
-  - Section "Open the longest": link "All 5 open ›" → `#/r/cad/run/r3`; rows in API order with age chips `10 days open`, `1 day open`; clicking a row opens
-    the dialog ("1 of 2"), → steps to the second, Escape closes; the hash is unchanged throughout. Empty aging → "None.".
+  - Section "Open the longest": link "All 5 open ›" → `#/r/cad/run/20261129T171900-3333333`; rows in API order with age chips `10 days open`, `1 day open`;
+    clicking a row opens the dialog ("1 of 2"), → steps to the second, Escape closes; the hash is unchanged throughout. Empty aging → "None.".
   - The modal shows the AgingItem's evidence and fix when present (Task 3 fields); a row shows its verdict chip as on Run.
 - [ ] **Step 2–4:** run, implement, run. **Step 5: Commit** `feat(board): Trends open bars and longest-open modal`.
 
