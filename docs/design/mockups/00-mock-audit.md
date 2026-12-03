@@ -53,4 +53,5 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | RS | Main | row pill | "1 stale", "all stale" | counts measured dimensions older than Stale after; replaces the P1 row's single "stale" pill |
 | RS | Run | line under the overall fact | not drawn | a run that did not measure every state dimension adds "state after this run: B 86", linking to State |
 | RS | Run | tabs | State / Run / Trends | State is the repo's landing view (`#/r/<row>`); Run opens the newest run |
+| RS | Settings | Stale after hint | "older latest run gets the stale tag" | "a dimension measured longer ago gets the stale tag" |
 | RS | Trends | overall row | the state's overall after each run | same, from each record's state block (or the fold up to that record) |

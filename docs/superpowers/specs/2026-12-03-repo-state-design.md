@@ -92,7 +92,7 @@ A measured entry:
 | `status` | `measured` |
 | `depth` | `audit`. Spec 2 adds `check`. |
 | `score`, `grade`, `C`, `I`, `M` | Copied from the measuring run's `dimensions[dim]`. |
-| `runId`, `commit`, `tier` | The measuring run's. The entry stores no date: the measuring run's day is the first eight digits of `runId` (imported ids too) **(call)**. |
+| `runId`, `commit`, `tier` | The measuring run's. The entry stores no date **(call)**. The board shows the measuring record's `runDay` (its file name's date, as everywhere on the board), found by `runId`; only when that record is gone does it fall back to the first eight digits of `runId` (a UTC stamp). The skill's report uses the `runId` digits. |
 | `inScope`, `readShare` | The measuring run's `buckets.inScope` and `buckets.readShare`; null when that run had no buckets. |
 | `changedSince` | Files in the dimension's scope that differ between `commit` and the commit of the run that wrote this block. 0 for a dimension this run measured. Null when it cannot be known. |
 
@@ -105,16 +105,18 @@ A skipped entry is `{ status: "not-applicable", reason, runId }`, `reason` being
 1. Start from the previous state's `dims`, or none.
 2. Every dimension in `run.dims.run` whose `dimensions[dim].score` is a number replaces its entry with a measured one from this run. A dimension
    that ran but has no score (grade null, a card note instead) leaves the previous entry alone: it measured nothing **(call)**.
-3. Every `run.dims.skipped` entry whose reason is not exactly `not requested` replaces its entry with a not-applicable one, even over an earlier
-   measurement: recon's latest word is that there is nothing to audit **(call)**. An imported record (`imported: true`) is the exception: its
+3. Every `run.dims.skipped` entry whose reason is not `not requested` replaces its entry with a not-applicable one, even over an earlier
+   measurement: recon's latest word is that there is nothing to audit **(call)**. An imported record (one with an `imported` block, `{ from, at }`) is the exception: its
    skip reasons are free text copied from the old report card and cannot tell "not requested" from "nothing to audit", so its skips never
    change the state **(call)**.
-4. A `not requested` dimension is untouched.
+4. A `not requested` dimension is untouched. `run-schema.mjs` exports the string as `NOT_REQUESTED`; the match trims and ignores case, so a
+   record that wrote "Not requested" still counts **(call)**. `runjson.mjs` writes the constant for every unrequested dimension.
 5. `overall` is recomputed over all measured entries. `basis` is the previous basis plus this run id.
 
 `changedSince` is not part of the pure step. `runjson.mjs` computes it for each measured dimension this run did not measure: the files of that
-dimension's census scope that `git diff --name-only <entry commit> <run commit>` lists. It is null when the repo has no git, either commit is null
-or unknown to git, or the census has no scope list for the dimension.
+dimension's census scope that `git diff --name-only --relative <entry commit> <run commit>` lists, run through `git.mjs` `gitSafe` like every
+other git call on an audited checkout. `--relative` re-bases the paths to the audited folder, so a scoped entry matches its census paths. It is
+null when the repo has no git, either commit is null, the census has no scope list for the dimension, or the git call fails for any reason.
 
 ### Which state a reader uses
 
@@ -134,8 +136,19 @@ or unknown to git, or the census has no scope list for the dimension.
 The skill writes a new record's block as `applyRun(stateOf(records already in audits/), this run)`, so the first run after this ships folds once
 and every later run reads one block. A retry that rewrites the same report path leaves its own earlier file out of `records`.
 
-The fold and the stored block must agree: for any list of records, folding all of them equals the newest record's block except for `changedSince`.
-The plan pins this with a test.
+The fold and the stored block must agree: whenever the newest record's `basis` equals the run ids present, folding all of them equals that block
+except for `changedSince`. (When a record was merged or imported later, the stored block is not used, so there is nothing to agree with.) The plan
+pins this with a test.
+
+**The state after run k** means `stateOf(the records up to and including k)`: the stored block of k when its `basis` matches those records, else
+the fold of them. Versus prior, the Measurements rows, Trends columns and the Run page's "state after this run" all use this one rule, so a past
+record with a stale or missing block still gets the right state.
+
+**Applicable dimensions** are every dimension in `DIMENSIONS` that is not a not-applicable entry in the state. A dimension nobody has requested
+yet counts as applicable. "Measured every applicable dimension" below means every applicable dimension is in that run's `dims.run` with a score.
+
+Duplicate run ids (two files whose records carry the same `runId`): `stateOf` keeps the one whose file name sorts last and ignores the other, in
+the skill and the board alike **(call)**.
 
 `state.mjs` exports `validateState(run)`, which checks the block when it is present (shapes, known dimension keys, `basis` ending in the record's
 own `runId`). `run-schema.mjs` stays a leaf with no imports; every reader that calls `validateRun` (the server's record reader, `runjson.mjs`'s
@@ -149,8 +162,10 @@ Worked example (the mock's numbers): scores 80, 71, 97, 84, 92, 83, 100 across s
 
 - `skills/audit/state.mjs`: `applyRun`, `stateOf`, `regradeRun` and `validateState`. It imports only `grade.mjs`, `dimensions.mjs` and
   `run-schema.mjs`.
-- `runjson.mjs` builds the block as above. It finds the other records in the folder of its `--out` path. A sibling file that fails `validateRun`
-  or `validateState` is ignored, as the board ignores it.
+- `runjson.mjs` builds the block as above. It finds the other records in the folder of its `--out` path by the board's reader rules
+  (`server/src/records/reader.ts`): a name `parseReportName` accepts, with the `.json` extension, a regular file, schema 1, and passing
+  `validateRun` and `validateState`. Anything else is ignored. The `--out` file itself is never a sibling. Both sides select the same records,
+  so the board does not fall back to a fold.
 - `render-report.mjs` prints a **State after this run** section when the record has a block **(call)**: one line with the state's overall and what
   caps it, then a table of every state dimension with grade, score and the date and tier of the run that measured it. The existing report card and
   its `Overall:` line stay as they are and keep describing this run's dimensions only. On a run that measured every applicable dimension the two
@@ -174,9 +189,9 @@ Worked example (the mock's numbers): scores 80, 71, 97, 84, 92, 83, 100 across s
     (`Main.dc.html` legend: date, depth, files changed since) draws these **(call)**;
   - open counts: the newest record's open findings, as today;
   - last measured: the newest record's day, its mode label as the board words it today, and the dimensions it measured when it did not measure
-    every applicable one;
-  - versus prior: the state's overall score minus the overall of the state before the newest record (the previous record's block, or the fold
-    without the newest record). This replaces `priorGrade` / `priorScore`, which compared two runs.
+    every applicable dimension;
+  - versus prior: the state's overall score minus the overall of the state after the record before the newest. This replaces `priorGrade` /
+    `priorScore`, which compared two runs.
 - `GET rows/:id/state` — what the State view draws: the overall with its mean and the dimension that caps it; the basis size with its first and last
   day; per dimension the entry above plus the measuring run's day and the dimension's open C / I / M; and the newest five records as measurements
   (day, run id, mode label, measured dimensions, cost, the state's overall after that run and its change from the one before). Cost is drawn as
@@ -191,7 +206,10 @@ Worked example (the mock's numbers): scores 80, 71, 97, 84, 92, 83, 100 across s
   that point. This reverses today's rule that a carry never reaches outside the range (`server/src/rows/trends.ts`, `docs/subsystems/board.md`):
   the state remembers a measurement from any earlier run, which is what the owner asked for. A not-applicable entry is its own cell kind in
   `TrendColumn.grades`, drawn as the grid's empty cell with the reason on hover **(call)**.
-- A row with no valid record stays `no-run-record` and has no state.
+- Run detail (`RunDetail`, `rows.service.ts` `detail`) gains `stateAfter`: the overall (grade, score) of the state after that run, so the Run
+  page can draw its "state after this run" line.
+- A row with no valid record stays `no-run-record` and has no state. `GET rows/:id/state` answers such a row, and a `folder-not-found` row,
+  with its row state and no state, and `#/r/<row>` shows the empty state the Run view shows today for that row state **(call)**.
 
 ### Client
 
@@ -201,7 +219,9 @@ Layouts come from the mocks; where a mock and this text differ, `00-mock-audit.m
   to open the newest run; that view stays at `#/r/<row>/run/<run>` and the Run tab opens the newest one.
   - Summary: overall chip and score; "capped by fe-be (71 + 15) · average 87", or "average of N dimensions" when nothing caps it; the newest
     record's day and what it measured; how many runs the state is built from and their first and last day; the oldest measurement, in amber when
-    stale; the open C · I · M total.
+    stale; the open C · I · M total. With one scored dimension it reads "average of 1 dimension" (one score cannot be capped). With none
+    scored (every record so far has only unscored or not-applicable dimensions), the overall chip and score read "–" and the line reads
+    "no dimension scored yet" **(call)**.
   - One card per dimension, in the skill's dimension order. Measured: name, grade chip, score, a score bar in the grade's colour, the depth pill
     and the measuring run's day, a tile with the age ("21 days", "since measured"; "today" on the day itself), a tile with "34 of 212" files
     changed, the Ledger row (bar and "88% read"), the Open row with three chips linking to the newest run's Run page (unfiltered: the Run page
@@ -218,11 +238,12 @@ Layouts come from the mocks; where a mock and this text differ, `00-mock-audit.m
 - **Overview** (`Main.dc.html`): the grid lists states. A dimension cell older than Stale after gets the amber ring; a row shows "N stale" or "all
   stale" where it used to show one "stale" pill for the newest run. The "Stale dimensions" KPI counts measured dimensions over the threshold across
   all repos. The `worst` sort orders by the state's overall.
-- **Run view** (`Run.dc.html`): the State / Run / Trends tabs. Under the overall fact, a run that did not measure every state dimension adds one
-  line, "state after this run: B 86", linking to State **(call)**.
+- **Run view** (`Run.dc.html`): the State / Run / Trends tabs. Under the overall fact, a run that did not measure every applicable dimension adds
+  one line, "state after this run: B 86" from `RunDetail.stateAfter`, linking to State **(call)**.
 - **Trends** (`Trends.dc.html`): the overall row is the state's; the legend says so.
 - **Side rail**: each repo's chip is its state's overall grade.
-- The Stale after setting keeps its values and default; its meaning becomes per dimension.
+- The Stale after setting keeps its values and default; its meaning becomes per dimension. Its hint (`client/src/views/Settings/BoardPane.tsx`)
+  changes from "older latest run gets the stale tag" to "a dimension measured longer ago gets the stale tag", keeping the `stale` pill.
 
 ## Left to the builder
 
