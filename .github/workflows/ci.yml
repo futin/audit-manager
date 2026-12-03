@@ -33,8 +33,11 @@ jobs:
 
   # The tests-sync gate (docs/workflows/ci.md), through release-kit's reusable tests-sync.yml: the job id must stay `tests-sync` and set no `name:` or `if:`,
   # so it reports as `tests-sync / check` (green on a push by itself). The tool is taken from the PR's own head, as self.yml in release-kit takes its
-  # checker, so a PR that changes skills/tests-sync is gated by its own version; `github.sha` covers a push, where the job checks nothing.
+  # checker, so a PR that changes skills/tests-sync is gated by its own version; `github.sha` covers a push, where the job checks nothing. `measure` runs the
+  # plan's suites on the PR instead of reading the committed stamp: a release-kit bump PR changes package.json and the lockfile (plan `config`) and could
+  # not re-stamp, so in stamp mode every bump would leave main's stamp stale.
   tests-sync:
     uses: futin/release-kit/.github/workflows/tests-sync.yml@v1
     with:
       tool-ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      measure: true
