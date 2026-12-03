@@ -98,3 +98,63 @@ code.k {
 }
 .seg > a.on, .seg > button.on { background: var(--strip); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, .08) }
 .seg .n { font-size: 11px; color: var(--ink3); font-weight: 600 }
+
+/* ── FindingRow (the mocks' .frow): a full-width button, hover lifts the row. */
+.frow {
+  display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 12px 8px; border: 0; border-bottom: 1px solid var(--hairline); background: transparent;
+  color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.frow:hover { background: var(--strip-hi); border-radius: 10px; border-bottom-color: transparent }
+.frow:hover .loc { background: var(--strip) }
+.frow:hover .fr-go { color: var(--ink) }
+.fr-body { display: flex; flex-direction: column; gap: 7px; min-width: 0; flex: 1; font-size: 13.5px; line-height: 1.45; font-weight: 500 }
+.fr-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-weight: 400 }
+.fr-seen { font-size: 11px; color: var(--ink3) }
+.fr-go { align-self: center; color: var(--ink3) }
+.fr-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 400; overflow-wrap: anywhere }
+.vf {
+  display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap;
+  background: transparent; color: var(--ink3); box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.vf.up { background: var(--t-green); color: var(--green); box-shadow: none }
+.vf.ref { background: var(--t-red); color: var(--red); box-shadow: none }
+
+/* ── FindingModal (RunFinding.dc.html): the scrim fills the nearest positioned ancestor; at <= 700 px the panel is full-width. */
+.fm-scrim {
+  position: fixed; inset: 0; z-index: 20; display: flex; justify-content: center; align-items: flex-start; padding: 70px 16px 24px; overflow-y: auto;
+  background: rgba(19, 19, 19, .36);
+}
+.fm {
+  width: min(760px, 100%); background: var(--strip); border-radius: 18px; box-shadow: 0 24px 60px rgba(0, 0, 0, .28); padding: 18px 20px 16px;
+  display: flex; flex-direction: column; gap: 14px; outline: none;
+}
+.fm-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px }
+.fm-sp { flex: 1 }
+.fm-count { font-size: 12px; color: var(--ink3); margin-right: 4px }
+.fm-count b { color: var(--ink) }
+.fm .ib:disabled { opacity: .35; cursor: default }
+.fm .ib:disabled:hover { background: var(--strip); color: var(--ink2) }
+.fm-x { margin-left: 6px }
+.fm-title { font-size: 18px; font-weight: 600; line-height: 1.4; letter-spacing: -.01em }
+.fm-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; font-weight: 400; overflow-wrap: anywhere }
+.fm-note { margin: 0; font-size: 12px; color: var(--ink3) }
+.fm-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px }
+.fm-tile b { font-size: 15px }
+.fm-blk { border-radius: 12px; padding: 12px 14px; background: var(--board); display: flex; flex-direction: column; gap: 6px }
+.fm-blk h4 { margin: 0; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink3); display: flex; align-items: center; gap: 6px }
+.fm-blk p { margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--ink2) }
+.fm-blk.warn { background: var(--t-amber) }
+.fm-blk.warn h4, .fm-blk.warn p { color: var(--amber-ink) }
+.fm-blk.ok { background: var(--t-green) }
+.fm-blk.ok h4, .fm-blk.ok p { color: var(--green) }
+.fm-blk.no { background: var(--t-red) }
+.fm-blk.no h4, .fm-blk.no p { color: var(--red) }
+.fm-cited { display: flex; flex-wrap: wrap; gap: 6px }
+.fm-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 11px; color: var(--ink3) }
+.fm-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace }
+.fm kbd { font: inherit; font-size: 10.5px; font-weight: 600; border: 1px solid var(--hairline2); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; color: var(--ink2); background: var(--strip) }
+@media (max-width: 700px) {
+  .fm-scrim { padding: 0 }
+  .fm { width: 100%; min-height: 100%; border-radius: 0 }
+  .fm-tiles { grid-template-columns: repeat(2, 1fr) }
+}
