@@ -33,7 +33,7 @@
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "reflect-metadata": "^0.2.2",
-    "release-kit": "github:futin/release-kit#v1.4.0",
+    "release-kit": "github:futin/release-kit#v1.6.0",
     "rxjs": "^7.8.2",
     "ui-kit": "github:futin/ui-kit#v0.4.0"
   },
