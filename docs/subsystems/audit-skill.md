@@ -131,11 +131,12 @@ it keeps the newer file when a run id repeats (`distinctRecords`) and returns th
 disk, otherwise it regrades and folds every record from nothing; `stateAfter(records, runId)` is the same up to one run, and `measuredAll` says whether a
 run scored every applicable dimension. `validateState` checks a stored block. The block's fields are in [run-json.md](run-json.md).
 
-`runjson.mjs` is the writer: it reads the other valid records beside the one it is about to write (`siblingRecords`, by the board's reader rules, never
-the record itself, so a retry does not fold its earlier self), folds this run into `stateOf` of them, and sets each older entry's `changedSince` to the
-number of files in that dimension's census scope that `git diff --name-only` (through `gitSafe`) reports between the entry's commit and this run's, null
-when that cannot be known. It also normalises `dims.skipped` so a dimension nobody requested always reads `not requested` (`NOT_REQUESTED`), which is how
-`applyRun` tells it from a census skip. A state block that fails `validateState` stops the write, like `validateRun`.
+`runjson.mjs` is the writer: it reads the other valid records beside the one it is about to write (`siblingRecords`, by the board's reader rules, never the
+record itself, nor any record with this run's id, so a retry does not fold its earlier self), folds this run into `stateOf` of them, and sets each older entry's
+`changedSince` to the number of files in that dimension's census scope that `git diff --name-only` (through `gitSafe`) reports between the entry's commit and
+this run's, null when that cannot be known. It also normalises `dims.skipped` so a dimension nobody requested always reads `not requested` (`NOT_REQUESTED`),
+which is how `applyRun` tells it from a census skip, and writes an empty skip reason as `skipped (no reason recorded)` so it cannot block the write. A state
+block that fails `validateState` stops the write, like `validateRun`.
 
 ### Record, render, ledger
 

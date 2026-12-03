@@ -71,27 +71,27 @@ an older letter. The input is never mutated. The rules are in the [health-score 
 
 ### Rows, runs and trends
 
-[`RowsService`](../../server/src/rows/rows.service.ts) builds every response from `readRow` output, fresh per request. The row list carries, per row, the
-latest run's summary (open counts, mode and the run's own overall and grades), the row's `repoState` (below), whether there is a prior run, the run count,
-`mdOnly` and the unreadable files. The per-row routes return the run list, the repo's state view, one run's full record with its prior run, and the `.md` report
-— always the file
-beside the record's own `.json`, never `run.reportPath`, and only when it is a regular file. The run detail's `hasReport` comes from the same lookup, so
+[`RowsService`](../../server/src/rows/rows.service.ts) builds every response from `readRow` output, fresh per request. The row list carries, per row, the newest
+record's run id and open counts (the newest by `distinctRecords`, the record the state uses), the row's `repoState` (below), the run count, `mdOnly` and the
+unreadable files. The per-row routes return the run list, the repo's state view, one run's full record with its prior run, and the `.md` report — always the
+file beside the record's own `.json`, never `run.reportPath`, and only when it is a regular file. The run detail's `hasReport` comes from the same lookup, so
 the Run page draws its Markdown report link only when the report route would serve the file.
 
 The derived values both sides need live in [`shared/derive.ts`](../../shared/derive.ts), so server and client agree: which finding statuses count as open
 (`openCounts` counts each open finding once by severity, however many dimensions it names), the tier and mode label of a run, and calendar-day helpers.
 
 The repo state is read, never rebuilt by the board: [`repo-state.ts`](../../server/src/rows/repo-state.ts) shapes the skill's `stateOf` and `stateAfter`
-(through a `RepoStateReader` over one row's records) and its `measuredAll`, and runs no git, so a state the skill had to fold keeps `changedSince` null. A
-row's `repoState` carries the overall (with `heldBy`), one cell per dimension in `DIMENSIONS` order (grade, score, the measuring record's run day, depth,
+(through a `RepoStateReader` over one row's records) and its `measuredAll`, and runs no git, so a state the skill had to fold keeps `changedSince` null. A row's
+`repoState` carries the overall (with `heldBy`), one cell per dimension in `DIMENSIONS` order (grade, score, the measuring record's run day, depth,
 `changedSince`, or why it does not apply, null when nobody requested it), what the newest record measured (its day, mode label and, unless it measured every
-applicable dimension, which dimensions), the overall of the state after the record before it, and the difference. `GET rows/:id/state` returns the State
-view's data: the overall with the mean of the measured scores, the basis (run count and first and last day), open counts from the newest record, a card per
-dimension (with open counts for that dimension, tier, files in scope and read share) and the newest five records as measurements, each with the overall after
-it and its change from the record before. A row with no valid record answers with its row state and no `state`. The run detail adds `stateAfter`: the
-overall of the state after that run, or null when the run measured every applicable dimension of it. Run days come from the measuring record's file name,
-falling back to a run id's digits only when that record is gone. Duplicate run ids are resolved by the skill's `distinctRecords`, the same rule `stateOf`
-applies, so the board and the skill agree on which records count.
+applicable dimension, which dimensions), the overall of the state after the record before it, and the difference. `GET rows/:id/state` returns the State view's
+data: the overall with the mean of the measured scores, the basis (run count and first and last day), open counts from the newest record, a card per dimension
+(with open counts for that dimension, tier, files in scope and read share) and the newest five records as measurements, each with the overall after it and its
+change from the record before, and the dimensions it measured (null, drawn as one "every dimension" chip, when it measured every dimension applicable in the
+state after it). A row with no valid record answers with its row state and no `state`. The run detail adds `stateAfter`: the overall of the state after that
+run, or null when the run measured every applicable dimension of it. Run days come from the measuring record's file name, falling back to a run id's digits only
+when that record is gone. Duplicate run ids are resolved by the skill's `distinctRecords`, the same rule `stateOf` applies, so the board and the skill agree on
+which records count.
 
 [`buildTrends`](../../server/src/rows/trends.ts) is pure — no clock, no I/O. It picks runs by `last=N|all` or by a `from`/`to` pair of run days, builds one
 column per run, and draws each column from the repo state after that run (`stateAfter`): a dimension that run did not measure shows its latest earlier
