@@ -88,6 +88,26 @@ describe('App shell', () => {
     expect(screen.getByRole('link', { name: /Settings/ })).toBeInTheDocument();
   });
 
+  it('leads the grid row and the rail repo link to the State view at #/r/<row>', async () => {
+    mockApi({ registry: { readable: true }, rows: [row('a', 'alpha', 0)] });
+    render(<App />);
+    expect(await rail().findByText('alpha')).toBeInTheDocument();
+    expect(rail().getByText('alpha').closest('a')).toHaveAttribute('href', '#/r/a');
+    const grid = within(screen.getByRole('table', { name: 'Latest grade per dimension' }));
+    expect(grid.getByRole('link', { name: 'alpha' })).toHaveAttribute('href', '#/r/a');
+  });
+
+  it('#/r/<row> draws the State view from /api/rows/<row>/state and marks the rail row', async () => {
+    const fetchMock = mockApi({ registry: { readable: true }, rows: [row('a', 'alpha', 0)] });
+    const rest = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string) => (url === '/api/rows/a/state' ? json({ rowState: 'no-run-record', state: null }) : rest(url)));
+    window.location.hash = '#/r/a';
+    render(<App />);
+    expect(await screen.findByText('registered · no run record — shows here after its next /audit')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'State' })).toHaveClass('on');
+    expect(rail().getByText('alpha').closest('a')).toHaveClass('on');
+  });
+
   it('keeps the rail letter-only: a scored row shows its grade, never its score', async () => {
     mockApi({ registry: { readable: true }, rows: [row('a', 'alpha', 0, 'C', 65)] });
     render(<App />);

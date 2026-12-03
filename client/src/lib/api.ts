@@ -1,3 +1,5 @@
+import type { StateView } from '../../../shared/types';
+
 /** The board API could not be reached: a network failure, or an empty or non-JSON 5xx from the dev proxy (the API container is down). */
 export class ApiDownError extends Error {
   constructor(message = 'The board API is not reachable.') {
@@ -30,6 +32,11 @@ export function isAbort(e: unknown): boolean {
 }
 
 const abortError = () => new DOMException('The request was aborted.', 'AbortError');
+
+/** `GET /api/rows/:id/state`: what the State view draws. */
+export function getState(id: string, opts: RequestOpts = {}): Promise<StateView> {
+  return getJson<StateView>(`/api/rows/${encodeURIComponent(id)}/state`, opts);
+}
 
 export function getJson<T>(path: string, opts: RequestOpts = {}): Promise<T> {
   return sendJson<T>('GET', path, undefined, opts);

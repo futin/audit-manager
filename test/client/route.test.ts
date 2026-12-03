@@ -5,7 +5,8 @@ describe('route', () => {
   const cases: [string, Route][] = [
     ['#/', { view: 'overview' }],
     ['#/settings', { view: 'settings' }],
-    ['#/r/row1', { view: 'run', rowId: 'row1' }],
+    ['#/r/row1', { view: 'state', rowId: 'row1' }],
+    ['#/r/row1/run', { view: 'run', rowId: 'row1' }],
     ['#/r/row1/run/2026-11-29-audit', { view: 'run', rowId: 'row1', runId: '2026-11-29-audit' }],
     [
       '#/r/row1/run/r1/f/F-20261129T101500-f791402-1',
@@ -30,6 +31,14 @@ describe('route', () => {
     const route: Route = { view: 'run', rowId: 'a/b c', runId: 'x?y' };
     expect(routeHref(route)).toBe('#/r/a%2Fb%20c/run/x%3Fy');
     expect(parseRoute(routeHref(route))).toEqual(route);
+  });
+
+  it('opens the State view at #/r/<row> and the newest run at #/r/<row>/run', () => {
+    expect(parseRoute('#/r/x')).toEqual({ view: 'state', rowId: 'x' });
+    expect(parseRoute('#/r/x/run')).toEqual({ view: 'run', rowId: 'x' });
+    expect(routeHref({ view: 'state', rowId: 'x' })).toBe('#/r/x');
+    expect(routeHref({ view: 'run', rowId: 'x' })).toBe('#/r/x/run');
+    expect(parseRoute('#/r/x/')).toEqual({ view: 'state', rowId: 'x' });
   });
 
   it('falls back to overview', () => {

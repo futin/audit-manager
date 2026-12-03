@@ -24,7 +24,7 @@ function Unreadable({ row }: { row: RowSummary }) {
 const display = (row: RowSummary) => row.name;
 
 function open(id: string) {
-  window.location.hash = routeHref({ view: 'run', rowId: id });
+  window.location.hash = routeHref({ view: 'state', rowId: id });
 }
 
 function AuditedRow({ row, dims, staleDays, today }: { row: RowSummary; dims: string[]; staleDays: number; today: string }) {
@@ -40,7 +40,7 @@ function AuditedRow({ row, dims, staleDays, today }: { row: RowSummary; dims: st
       onKeyDown={(e) => e.key === 'Enter' && open(row.id)}
     >
       <div className="c g-name" role="cell">
-        <a href={routeHref({ view: 'run', rowId: row.id })}>{display(row)}</a>
+        <a href={routeHref({ view: 'state', rowId: row.id })}>{display(row)}</a>
         {isStale(latest.runDay, staleDays, today) && <span className="pill a">stale</span>}
         <Unreadable row={row} />
       </div>

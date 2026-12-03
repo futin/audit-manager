@@ -8,6 +8,7 @@ export type RangeValue = { preset: BoardSettings['trendsRange'] } | { from: stri
 export type Route =
   | { view: 'overview' }
   | { view: 'settings' }
+  | { view: 'state'; rowId: string }
   | { view: 'run'; rowId: string; runId?: string; findingId?: string }
   | { view: 'trends'; rowId: string; range?: RangeValue };
 
@@ -33,7 +34,10 @@ function parseRange(query: string): RangeValue | undefined {
   return undefined;
 }
 
-/** `#/`, `#/settings`, `#/r/<row>`, `#/r/<row>/run/<run>[/f/<finding>]`, `#/r/<row>/trends[?range=…|?from=…&to=…]`; anything else is the overview. */
+/**
+ * `#/`, `#/settings`, `#/r/<row>` (State), `#/r/<row>/run` (newest run), `#/r/<row>/run/<run>[/f/<finding>]`, `#/r/<row>/trends[?range=…|?from=…&to=…]`;
+ * anything else is the overview.
+ */
 export function parseRoute(hash: string): Route {
   const [path, query = ''] = hash.replace(/^#/, '').split('?', 2);
   const raw = path.split('/').slice(1);
@@ -47,7 +51,8 @@ export function parseRoute(hash: string): Route {
   if (parts.length === 1 && parts[0] === 'settings') return { view: 'settings' };
   if (parts[0] !== 'r' || parts.length < 2) return OVERVIEW;
   const rowId = parts[1];
-  if (parts.length === 2) return { view: 'run', rowId };
+  if (parts.length === 2) return { view: 'state', rowId };
+  if (parts[2] === 'run' && parts.length === 3) return { view: 'run', rowId };
   if (parts[2] === 'trends' && parts.length === 3) {
     const range = parseRange(query);
     return range ? { view: 'trends', rowId, range } : { view: 'trends', rowId };
@@ -64,10 +69,12 @@ export function routeHref(route: Route): string {
       return '#/';
     case 'settings':
       return '#/settings';
+    case 'state':
+      return `#/r/${e(route.rowId)}`;
     case 'run': {
-      let href = `#/r/${e(route.rowId)}`;
+      let href = `#/r/${e(route.rowId)}/run`;
       if (route.runId !== undefined) {
-        href += `/run/${e(route.runId)}`;
+        href += `/${e(route.runId)}`;
         if (route.findingId !== undefined) href += `/f/${e(route.findingId)}`;
       }
       return href;

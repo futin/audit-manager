@@ -79,6 +79,7 @@ describe('RunView header', () => {
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent('Overview / claude-agents-dashboard');
     expect(screen.getByRole('link', { name: 'Trends' })).toHaveAttribute('href', '#/r/cad/trends');
     expect(screen.getByRole('link', { name: 'Run' })).toHaveAttribute('href', `#/r/cad/run/${run.runId}`);
+    expect(screen.getByRole('link', { name: 'State' })).toHaveAttribute('href', '#/r/cad');
   });
 
   it('opens the latest run when the route names none', async () => {
@@ -456,11 +457,11 @@ describe('RunView findings in the URL', () => {
 
   it('rendering alone leaves the hash as it was', async () => {
     const run = baseRun();
-    window.location.hash = `#/r/${ID}`;
+    window.location.hash = `#/r/${ID}/run`;
     mockApi({ detail: detailOf(run) });
     renderRun(okRow(run.runId));
     await loaded();
-    expect(window.location.hash).toBe(`#/r/${ID}`);
+    expect(window.location.hash).toBe(`#/r/${ID}/run`);
   });
 
   it('keeps the clicked tab when the view reads its route from the hash', async () => {
@@ -633,14 +634,14 @@ describe('RunView states', () => {
     mockApi({ runStatus: 404, runMessage: 'No such run.', runCode: 'no-such-run' });
     renderRun(okRow('r1'), { runId: 'bogus' });
     expect(await screen.findByText('No such run.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Latest run' })).toHaveAttribute('href', '#/r/cad');
+    expect(screen.getByRole('link', { name: 'Latest run' })).toHaveAttribute('href', '#/r/cad/run');
   });
 
   it('links to the latest run by the no-such-run code, whatever the message says', async () => {
     mockApi({ runStatus: 404, runMessage: 'Run gone.', runCode: 'no-such-run' });
     renderRun(okRow('r1'), { runId: 'bogus' });
     expect(await screen.findByText('Run gone.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Latest run' })).toHaveAttribute('href', '#/r/cad');
+    expect(screen.getByRole('link', { name: 'Latest run' })).toHaveAttribute('href', '#/r/cad/run');
   });
 
   it('shows no latest-run link for a 404 with another code, even when the message reads No such run.', async () => {
