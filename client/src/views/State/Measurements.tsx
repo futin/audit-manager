@@ -21,19 +21,19 @@ export function Measurements({ measurements, basisSize, rowId, today }: { measur
   const n = measurements.length;
   return (
     <section className="pane" aria-label="Measurements">
-      <div className="st-sect-head st-tight">
+      <div className="sv-sect-head sv-tight">
         <h2 className="rv-sect-title">Measurements</h2>
         <span className="sm muted">
           the newest {n} run{n === 1 ? '' : 's'} · a run updates only the dimensions it measured
         </span>
         <span className="rv-sp" />
-        <a className="sm st-all" href={routeHref({ view: 'trends', rowId })}>
+        <a className="sm sv-all" href={routeHref({ view: 'trends', rowId })}>
           All runs ›
         </a>
       </div>
       <div className="scroll">
-        <div className="st-tl" role="table" aria-label="Runs that built the state">
-          <div className="st-tr" role="row">
+        <div className="sv-tl" role="table" aria-label="Runs that built the state">
+          <div className="sv-tr" role="row">
             {['When', 'Run', 'Measured', 'Cost', 'Overall after'].map((h) => (
               <div className="h" role="columnheader" key={h}>
                 {h}
@@ -44,9 +44,9 @@ export function Measurements({ measurements, basisSize, rowId, today }: { measur
             // The list is newest first; its last row is the repo's first record when it reaches back as far as the state's basis.
             const delta = change(m, i === n - 1 && n >= basisSize);
             return (
-              <div className="st-tr" role="row" key={m.runId}>
+              <div className="sv-tr" role="row" key={m.runId}>
                 <div role="cell">
-                  <a className="st-when" href={routeHref({ view: 'run', rowId, runId: m.runId })}>
+                  <a className="sv-when" href={routeHref({ view: 'run', rowId, runId: m.runId })}>
                     {formatDay(m.runDay, today)}
                   </a>
                 </div>

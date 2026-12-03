@@ -31,13 +31,14 @@ function oldest(state: StateData, dims: string[]): { dim: string; runDay: string
 export function StateSummary({ state, dims, staleDays, today }: { state: StateData; dims: string[]; staleDays: number; today: string }) {
   const { overall, newest, basis, open } = state;
   const scoreText = overall.score === null ? '–' : `${overall.grade ?? ''} ${overall.score}`.trim();
-  const asOf = ['state as of', newest.modeLabel, ...(newest.dims ? [newest.dims.join(', ')] : [])].join(' · ');
+  // An imported record has no tier or mode, and its label is the bare dash: the tile then says only what the record measured.
+  const asOf = ['state as of', ...(newest.modeLabel === '–' ? [] : [newest.modeLabel]), ...(newest.dims ? [newest.dims.join(', ')] : [])].join(' · ');
   const first = formatDay(basis.first, today);
   const last = formatDay(basis.last, today);
   const old = oldest(state, dims);
   const oldAge = old ? ageOf(old.runDay, today) : null;
   return (
-    <section className="pane st-sum" aria-label="State summary">
+    <section className="pane sv-sum" aria-label="State summary">
       <div className="rv-fact-grade">
         <Grade grade={overall.score === null ? null : overall.grade} big />
         <div className="rv-fact">
@@ -60,7 +61,7 @@ export function StateSummary({ state, dims, staleDays, today }: { state: StateDa
         <span>oldest measurement</span>
       </div>
       <div className="rv-fact">
-        <b className="mono st-open-total">
+        <b className="mono sv-open-total">
           {open.C} · {open.I} · {open.M}
         </b>
         <span>open C · I · M</span>

@@ -102,7 +102,7 @@ describe('Settings › Board', () => {
     const fetchMock = mockApi();
     renderSettings();
     const sorts = within(await screen.findByRole('group', { name: 'Overview sort' })).getAllByRole('button');
-    expect(sorts.map((b) => b.textContent)).toEqual(['Worst first', 'Newest run', 'Name']);
+    expect(sorts.map((b) => b.textContent)).toEqual(['Worst first', 'Newest measurement', 'Name']);
     fireEvent.click(screen.getByRole('button', { name: 'Name' }));
     await waitFor(() => expect(calls(fetchMock, 'PUT')).toHaveLength(1));
     expect(calls(fetchMock, 'PUT')[0][1].body).toBe('{"overviewSort":"name"}');

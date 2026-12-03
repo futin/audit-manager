@@ -264,7 +264,7 @@ describe('OverviewView', () => {
   it('offers the sorts in order', () => {
     renderView(fixture);
     const seg = screen.getByRole('group', { name: 'Sort' });
-    expect(within(seg).getAllByRole('button').map((b) => b.textContent)).toEqual(['Worst first', 'Newest run', 'Name']);
+    expect(within(seg).getAllByRole('button').map((b) => b.textContent)).toEqual(['Worst first', 'Newest measurement', 'Name']);
   });
 
   it('reads the no-run-record and folder-not-found rows', () => {

@@ -88,21 +88,21 @@ export function StateView({ rows, meta, rowId, staleDays, today = todayLocal() }
       {header}
       <StateSummary state={state} dims={meta.dimensions} staleDays={staleDays} today={today} />
       <section aria-label="Dimensions">
-        <div className="st-sect-head">
+        <div className="sv-sect-head">
           <h2 className="rv-sect-title">Dimensions</h2>
           <span className="sm muted">the latest measurement of each</span>
           <span className="rv-sp" />
-          <div className="st-legend">
+          <div className="sv-legend">
             <span>
-              <span className="pill st-k">audit</span>auditors read the code
+              <span className="pill sv-k">audit</span>auditors read the code
             </span>
             <span>
-              <span className="st-ring" aria-hidden="true" />
+              <span className="sv-ring" aria-hidden="true" />
               measured over {staleDays} days ago
             </span>
           </div>
         </div>
-        <div className="st-cards">
+        <div className="sv-cards">
           {meta.dimensions.map((dim) => (
             <DimensionCard
               key={dim}

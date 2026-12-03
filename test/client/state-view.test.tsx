@@ -84,7 +84,7 @@ async function renderState(state: Data | null, o: { row?: RowSummary; staleDays?
   if (row.state === 'ok' && state) await screen.findByRole('region', { name: 'State summary' });
   return fetchMock;
 }
-const dimCard = (dim: string) => screen.getByRole('heading', { name: dim, level: 3 }).closest('.st-card') as HTMLElement;
+const dimCard = (dim: string) => screen.getByRole('heading', { name: dim, level: 3 }).closest('.sv-card') as HTMLElement;
 const summary = () => within(screen.getByRole('region', { name: 'State summary' }));
 /** A summary or card tile: the value text over its label. */
 const tile = (scope: HTMLElement, label: string) => within(scope).getByText(label, { selector: 'span' }).parentElement as HTMLElement;
@@ -137,6 +137,11 @@ describe('StateView summary', () => {
     await renderState({ ...uncapped(), newest: { runDay: '2026-12-03', modeLabel: 'deep · full', dims: null } });
     expect(summary().getByText('state as of · deep · full')).toBeInTheDocument();
   });
+
+  it('leaves the bare-dash mode label of an imported record off the newest-record tile', async () => {
+    await renderState({ ...uncapped(), newest: { runDay: '2026-12-03', modeLabel: '–', dims: null } });
+    expect(summary().getByText('state as of')).toBeInTheDocument();
+  });
 });
 
 describe('StateView dimension cards', () => {
@@ -175,7 +180,7 @@ describe('StateView dimension cards', () => {
     const c = dimCard('architecture');
     expect(within(c).getByText('stale · 21 d')).toBeInTheDocument();
     expect(within(c).queryByText(/caps overall/)).not.toBeInTheDocument();
-    expect(c.querySelector('.gr')).toHaveClass('st-stale');
+    expect(c.querySelector('.gr')).toHaveClass('sv-stale');
     expect(tile(c, 'since measured')).toHaveClass('warn');
     expect(screen.queryByText(/caps overall/)).not.toBeInTheDocument();
   });

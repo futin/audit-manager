@@ -58,3 +58,5 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | RS | Run | tabs | State / Run / Trends | State is the repo's landing view (`#/r/<row>`); Run opens the newest run |
 | RS | Settings | Stale after hint | "older latest run gets the stale tag" | "a dimension measured longer ago gets the stale tag" |
 | RS | Trends | overall row | the state's overall after each run | same, from each record's state block (or the fold up to that record) |
+| RS | Trends | a not-applicable dimension's cells | "–" in every column, as for never measured | an empty cell with the reason on hover; "–" stays for a dimension with no grade |
+| RS | Settings | Overview sort | "Newest run" | "Newest measurement", the Main board's word: the sort orders repos by their newest record, and both views share one label |
