@@ -1,4 +1,4 @@
-import { OPEN_STATUSES, openCounts } from '../../../shared/derive';
+import { inputTokensOf, OPEN_STATUSES, openCounts } from '../../../shared/derive';
 import type { Skill } from '../skill/skill';
 import { RepoStateReader } from './repo-state';
 import type { AgingItem, Finding, RunRecord, TrendColumn, TrendsResponse } from '../../../shared/types';
@@ -36,7 +36,8 @@ export function buildTrends(runs: RunRecord[], range: TrendRange, skill: Skill, 
       added: count('new'),
       resolved: count('resolved'),
       grades,
-      open: openCounts(run.findings)
+      open: openCounts(run.findings),
+      inputTokens: inputTokensOf(run)
     };
   });
 
@@ -62,5 +63,10 @@ function agingItem(f: Finding, runId: string, firstSeen: string): AgingItem {
   if (f.claim !== undefined) item.claim = f.claim;
   if (f.file !== undefined) item.file = f.file;
   if (f.line !== undefined) item.line = f.line;
+  if (f.evidence !== undefined) item.evidence = f.evidence;
+  if (f.failureScenario !== undefined) item.failureScenario = f.failureScenario;
+  if (f.verification !== undefined) item.verification = f.verification;
+  if (f.fix !== undefined) item.fix = f.fix;
+  if (f.cited !== undefined) item.cited = f.cited;
   return item;
 }

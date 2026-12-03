@@ -192,4 +192,28 @@ describe('buildTrends', () => {
   it('no runs gives no columns', () => {
     expect(buildTrends([], { last: 'all' }, skill, 0, 0)).toEqual({ total: 0, mdOnly: 0, unreadable: 0, columns: [], aging: [] });
   });
+
+  it('a column carries its input tokens, null without a cost', () => {
+    const withCost = rec(measuredRun('20261101T090000-aaaaaaa', { docs: 80 }));
+    const noCost = rec(measuredRun('20261102T090000-bbbbbbb', { docs: 80 }, [], { cost: null }));
+    const { columns } = buildTrends([withCost, noCost], { last: 'all' }, skill, 0, 0);
+    expect(columns.map((c) => c.inputTokens)).toEqual([1200, null]);
+  });
+
+  it('an aging item carries the finding text it has, and no keys for what it lacks', () => {
+    const full: Finding = {
+      ...finding('F-full', 'still-open', 'Important', '2026-11-01'),
+      evidence: 'ev',
+      failureScenario: 'fs',
+      verification: 'vf',
+      fix: 'fx',
+      cited: [{ path: 'a.ts', v: 'abc' }, { path: 'b.ts' }]
+    };
+    const bare = finding('F-bare', 'still-open', 'Minor', '2026-11-02');
+    const run = measuredRun('20261103T090000-aaaaaaa', { docs: 80 }, [], { findings: [full, bare] });
+    const { aging } = buildTrends([rec(run)], { last: 'all' }, skill, 0, 0);
+    expect(aging[0]).toMatchObject({ id: 'F-full', evidence: 'ev', failureScenario: 'fs', verification: 'vf', fix: 'fx', cited: [{ path: 'a.ts', v: 'abc' }, { path: 'b.ts' }] });
+    expect(aging[1].id).toBe('F-bare');
+    for (const k of ['evidence', 'failureScenario', 'verification', 'fix', 'cited']) expect(k in aging[1]).toBe(false);
+  });
 });

@@ -25,7 +25,7 @@ function col(runId: string, runDay: string, tier: string, open: { C: number; I: 
   const grades: TrendColumn['grades'] = {};
   for (const d of DIMS) grades[d] = { grade: 'B', score: null, carried: false };
   Object.assign(grades, over);
-  return { runId, runDay, tier, overall: 'B', overallScore: null, regraded: false, added: 0, resolved: 0, grades, open };
+  return { runId, runDay, tier, overall: 'B', overallScore: null, regraded: false, added: 0, resolved: 0, grades, open, inputTokens: null };
 }
 const aging = (id: string, firstSeen: string, over: Partial<AgingItem> = {}): AgingItem => ({
   id, runId: 'r3', severity: 'Minor', dimensions: ['docs'], status: 'still-open', claim: `claim ${id}`, file: 'a.ts', line: 3, firstSeen, ...over

@@ -5,6 +5,7 @@ import request from 'supertest';
 
 import type { Finding, Grade, RepoState, Run } from '../../shared/types';
 import { rowId } from '../../server/src/registry/row-id';
+import { loadSkill } from '../../server/src/skill/skill';
 import { baseRun, bootApp, makeHome, makeRepo, measuredRun, runAt, strippedRun, writeRegistry } from '../fixtures';
 
 const entry = (path: string, extra: object = {}) => ({
@@ -123,7 +124,7 @@ describe('rows API', () => {
     it('run list, oldest first', async () => {
       const list = (await get(`/api/rows/${id}/runs`).expect(200)).body;
       expect(list.map((r: { runId: string }) => r.runId)).toEqual([r1, baseRun().runId]);
-      expect(list[1]).toEqual({ runId: baseRun().runId, runDay: '2026-11-29', tier: 'deep', overall: { grade: 'A', score: 92, heldBy: null, regraded: { printed: 'B' } }, open: { C: 0, I: 1, M: 5 } });
+      expect(list[1]).toEqual({ runId: baseRun().runId, runDay: '2026-11-29', tier: 'deep', overall: { grade: 'A', score: 92, heldBy: null, regraded: { printed: 'B' } }, open: { C: 0, I: 1, M: 5 }, measured: { dims: ['fe-be', 'runtime', 'docs', 'security'], all: false } });
     });
 
     it('run detail', async () => {
@@ -273,6 +274,25 @@ describe('rows API', () => {
       writeRegistry(home, [entry(p)]);
       expect((await get(`/api/rows/${rowId(p)}/runs/${r2}`).expect(200)).body.stateAfter).toEqual({ grade: 'B', score: 86 });
       expect((await get(`/api/rows/${rowId(p)}/runs/${r1}`).expect(200)).body.stateAfter).toBeNull();
+    });
+
+    it('run list: measured dims in skill order, and whether the record measured every applicable dimension', async () => {
+      const dims = (await loadSkill()).DIMENSIONS;
+      const every = Object.fromEntries(dims.map((d, i) => [d, 70 + i]));
+      const p = makeRepo(root, 'm', [
+        { file: '2026-11-27-audit.json', run: measuredRun('20261127T090000-abc1234', every) },
+        { file: '2026-11-29-audit.json', run: measuredRun('20261129T101500-f791402', { docs: 90 }) }
+      ]);
+      writeRegistry(home, [entry(p)]);
+      const list = (await get(`/api/rows/${rowId(p)}/runs`).expect(200)).body;
+      expect(list.map((r: { measured: unknown }) => r.measured)).toEqual([{ dims: [...dims], all: true }, { dims: ['docs'], all: false }]);
+      // A not-applicable dimension (skipped with a census reason) does not stop the record from having measured everything.
+      const seven = dims.filter((d) => d !== 'db');
+      const q = makeRepo(root, 'nodb2', [
+        { file: '2026-12-03-audit.json', run: measuredRun('20261203T090000-aaaaaaa', Object.fromEntries(seven.map((d) => [d, 80])), NO_DB) }
+      ]);
+      writeRegistry(home, [entry(q)]);
+      expect((await get(`/api/rows/${rowId(q)}/runs`).expect(200)).body[0].measured).toEqual({ dims: seven, all: true });
     });
 
     it('one imported record: delta null, inputTokens null', async () => {
