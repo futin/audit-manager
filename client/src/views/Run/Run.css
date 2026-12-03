@@ -44,19 +44,32 @@
 
 .rv-sect-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; margin-bottom: 10px }
 .rv-sect-title { font-size: 15px; font-weight: 600 }
-.rv-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px }
-.rv-card-cov > span { white-space: nowrap }
-.rv-card { background: var(--strip); border: 1px solid var(--hairline); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0 }
-.rv-card.muted-card { opacity: .7 }
-.rv-card-top { display: flex; align-items: center; gap: 8px }
-.rv-card-score { font-size: 15px; font-weight: 700 }
-.rv-card-name { font-size: 14px; font-weight: 700 }
-.rv-card-sum { line-height: 1.4; min-height: 34px; color: var(--ink2) }
-.rv-card-cov { display: flex; align-items: center; gap: 8px }
-.rv-cim { color: var(--ink) }
-.rv-bar { height: 6px; border-radius: 999px; background: var(--steel); overflow: hidden }
-.rv-bar > i { display: block; height: 100%; background: var(--ink2); border-radius: 999px }
-.rv-absent { margin-top: 8px }
+/* Report card (the mock's .rl). Rows are `display: contents`, so the cells of every row sit on one grid and its columns align. */
+.rv-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px }
+.rv-legend { display: flex; flex-wrap: wrap; gap: 14px }
+.rv-legend > span { display: inline-flex; align-items: center; gap: 6px }
+.rv-scroll { overflow-x: auto }
+.rl { display: grid; grid-template-columns: minmax(190px, 1.4fr) 140px 98px 58px 62px 62px minmax(200px, 1.1fr) 122px; min-width: 930px }
+.rl-r { display: contents }
+.rl [role='cell'], .rl [role='columnheader'] { padding: 10px 6px; border-bottom: 1px solid var(--hairline); font-size: 13px; display: flex; align-items: center; gap: 8px; min-height: 56px; min-width: 0 }
+.rl [role='columnheader'] { font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--ink3); min-height: 0 }
+.rl .n { justify-content: center; font-weight: 700; font-size: 15px }
+.rl .h.n { font-weight: 600; font-size: 11px }
+.rl .z { color: var(--ink3); font-weight: 500 }
+.rl .dim > [role='cell'] { opacity: .6 }
+.rl-s { font-size: 17px; font-weight: 700; width: 30px; flex: none; letter-spacing: -.01em }
+.rl-bar { flex: 1 }
+.rl-w { display: flex; flex-direction: column; gap: 2px; min-width: 0 }
+.rl-w b { font-weight: 600 }
+.rl-line { line-height: 1.35 }
+.rl-line a { text-decoration: underline }
+.found { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; padding: 0; cursor: pointer; font-size: 11px; text-align: left }
+.found:hover .go { color: var(--ink) }
+/* At 700 px and below the three bucket columns and the line under each name drop (RT row of 00-mock-audit.md). */
+@media (max-width: 700px) {
+  .rl { grid-template-columns: minmax(110px, 1.2fr) 130px 98px minmax(170px, 1.1fr) 122px; min-width: 0 }
+  .rl [role='cell']:nth-child(n+4):nth-child(-n+6), .rl [role='columnheader']:nth-child(n+4):nth-child(-n+6), .rl-line { display: none }
+}
 
 .rv-split { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start }
 .rv-list { flex: 3 1 460px; min-width: 0; display: flex; flex-direction: column }

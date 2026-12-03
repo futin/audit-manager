@@ -6,6 +6,7 @@ import { REQUEST_TIMEOUT_MS } from '../../client/src/lib/api';
 import { tabRows } from '../../client/src/lib/findings';
 import { gradeClass } from '../../client/src/lib/grades';
 import { useRoute } from '../../client/src/lib/route';
+import { ReportCard } from '../../client/src/views/Run/ReportCard';
 import { RunView } from '../../client/src/views/Run/RunView';
 import { modeOf } from '../../shared/derive';
 import { BANDS } from '../bands';
@@ -70,7 +71,6 @@ function renderRun(row: RowSummary, route: { runId?: string; findingId?: string 
   return render(<RunView rows={[row]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} today={TODAY} />);
 }
 const loaded = () => screen.findByRole('region', { name: 'Run summary' });
-const card = (name: string) => screen.getByRole('heading', { name, level: 3 }).closest('.rv-card') as HTMLElement;
 
 afterEach(() => {
   cleanup();
@@ -139,9 +139,6 @@ describe('RunView header', () => {
     expect(value(tile('mode'))).toHaveTextContent(/^–$/);
     expect(value(tile('source LOC'))).toHaveTextContent(/^–$/);
     expect(value(tile('input tokens'))).toHaveTextContent(/^–$/);
-    const fe = card('fe-be');
-    expect(within(fe).getByText('no coverage ledger')).toBeInTheDocument();
-    expect(fe.querySelector('.gr')).toHaveTextContent('–');
   });
 });
 
@@ -366,24 +363,84 @@ describe('RunView summary tiles', () => {
   });
 });
 
-describe('RunView report cards', () => {
-  it('lists the run dimensions in the skill order with coverage and bucket lines', async () => {
-    const run = baseRun();
+describe('RunView report card', () => {
+  const table = () => screen.getByRole('table', { name: 'Dimensions of this run' });
+  /** The data rows (the header row has column headers, not cells). */
+  const rows = () => within(table()).getAllByRole('row').filter((r) => within(r).queryAllByRole('columnheader').length === 0);
+  const row = (dim: string) => rows().find((r) => within(r).getAllByRole('cell')[0].querySelector('b')?.textContent === dim) as HTMLElement;
+  const cells = (dim: string) => within(row(dim)).getAllByRole('cell');
+  const show = async (run: Run, repoState: RowSummary['repoState'] = null) => {
     mockApi({ detail: detailOf(run) });
-    renderRun(okRow(run.runId));
+    renderRun({ ...okRow(run.runId), repoState });
     await loaded();
-    const names = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
-    expect(names).toEqual(['fe-be', 'runtime', 'docs', 'security', 'db']);
-    const fe = card('fe-be');
-    expect(within(fe).getByText('read 40% of 300')).toBeInTheDocument();
-    expect(within(fe).getByText('10 changed · 5 importers · 15 re-checked')).toBeInTheDocument();
-    expect(within(fe).getByText('0 · 1 · 0')).toBeInTheDocument();
-    const sec = card('security');
-    expect(within(sec).getByText('no coverage ledger')).toBeInTheDocument();
-    expect(within(sec).getByText('full run — census unavailable for security')).toBeInTheDocument();
+  };
+  const stateEntry = (grade: string, score: number, runDay: string) => ({
+    overall: { grade, score, heldBy: null },
+    dims: { architecture: { status: 'measured' as const, grade, score, runDay, depth: 'audit' as const, changedSince: null }, tests: null },
+    lastMeasured: { runDay, modeLabel: 'full', dims: null },
+    prior: null,
+    delta: null
   });
 
-  it('prints a missing or malformed card count as –, never "undefined"', async () => {
+  it('draws eight rows in the skill order inside a table', async () => {
+    await show(baseRun());
+    expect(rows().map((r) => within(r).getAllByRole('cell')[0].querySelector('b')?.textContent)).toEqual(DIMS);
+    expect(screen.getByRole('region', { name: 'Report card' })).toHaveTextContent('what this run measured');
+  });
+
+  it('an incremental dimension: pill, bucket counts, ledger with its tip, found chips', async () => {
+    await show(baseRun());
+    const c = cells('fe-be');
+    expect(c[0]).toHaveTextContent('fe-be');
+    expect(within(c[2]).getByText('incremental')).toHaveClass('pill');
+    expect([c[3], c[4], c[5]].map((x) => x.textContent)).toEqual(['10', '5', '15']);
+    expect(c[6]).toHaveTextContent('120 of 300 files');
+    expect(c[6]).toHaveTextContent('40%');
+    expect(within(c[6]).getByRole('tooltip')).toHaveTextContent(
+      "The auditors have read 120 of the 300 files in this dimension's scope so far (40%), counting every run"
+    );
+    expect(c[7].querySelector('.sev')?.textContent).toBe('0 C1 I0 M');
+  });
+
+  it('a full dimension: ink pill, all and dashes; a census-unavailable fallback is full too', async () => {
+    await show(baseRun());
+    const c = cells('security');
+    expect(within(c[2]).getByText('full')).toHaveClass('k');
+    expect([c[3], c[4], c[5]].map((x) => x.textContent)).toEqual(['all', '–', '–']);
+    expect(c[6]).toHaveTextContent('no coverage ledger');
+  });
+
+  it('a quick run: quick pill and dashes, not full and all', async () => {
+    const run = baseRun();
+    run.tier = 'quick';
+    run.mode = { 'fe-be': { mode: 'full', reason: 'quick tier' } };
+    run.dimensions['fe-be'].buckets = { ...run.dimensions['fe-be'].buckets!, changed: 0, dependents: 0, sample: 0, dispatched: null };
+    await show(run);
+    const c = cells('fe-be');
+    expect(within(c[2]).getByText('quick')).not.toHaveClass('k');
+    expect(within(c[2]).queryByText('full')).toBeNull();
+    expect([c[3], c[4], c[5]].map((x) => x.textContent)).toEqual(['–', '–', '–']);
+  });
+
+  it('a deep run with a census fallback reads full', async () => {
+    const run = baseRun();
+    run.mode = { ...run.mode, 'fe-be': { mode: 'full', reason: 'census unavailable for fe-be' } };
+    await show(run);
+    expect(within(cells('fe-be')[2]).getByText('full')).toBeInTheDocument();
+    expect(cells('fe-be')[3]).toHaveTextContent('all');
+  });
+
+  it('a null readShare or missing buckets reads no coverage ledger', async () => {
+    const run = baseRun();
+    run.dimensions.docs.buckets = { ...run.dimensions.docs.buckets!, readShare: null };
+    delete run.dimensions.runtime.buckets;
+    await show(run);
+    expect(cells('docs')[6]).toHaveTextContent('no coverage ledger');
+    expect(cells('runtime')[6]).toHaveTextContent('no coverage ledger');
+    expect([3, 4, 5].map((i) => cells('runtime')[i].textContent)).toEqual(['–', '–', '–']);
+  });
+
+  it('prints a missing or malformed found count as –, never "undefined"', async () => {
     const run = baseRun();
     const { C: _c, I: _i, M: _m, ...bare } = run.dimensions['fe-be'];
     run.dimensions['fe-be'] = bare;
@@ -391,29 +448,85 @@ describe('RunView report cards', () => {
     mockApi({ detail: detailOf(run) });
     const { container } = renderRun(okRow(run.runId));
     await loaded();
-    expect(card('fe-be').querySelector('.rv-cim')).toHaveTextContent(/^– · – · –$/);
-    expect(card('runtime').querySelector('.rv-cim')).toHaveTextContent(/^2 · – · 5$/);
+    expect(cells('fe-be')[7].querySelector('.sev')?.textContent).toBe('– C– I– M');
+    expect(cells('runtime')[7].querySelector('.sev')?.textContent).toBe('2 C– I5 M');
     expect(container).not.toHaveTextContent('undefined');
   });
 
-  it('shows a muted card for a skipped dimension and the not-in-this-run line without a reason', async () => {
-    const run = baseRun();
-    mockApi({ detail: detailOf(run) });
-    renderRun(okRow(run.runId));
-    await loaded();
-    const db = card('db');
-    expect(db).toHaveClass('muted-card');
-    expect(within(db).getByText('no datastore in scope')).toBeInTheDocument();
-    expect(screen.getByText('Not in this run: architecture, tests, bugs')).toBeInTheDocument();
+  it('a skipped dimension is dimmed with its reason and no score, ledger or found', async () => {
+    await show(baseRun());
+    expect(row('db')).toHaveClass('dim');
+    const c = cells('db');
+    expect(c[0]).toHaveTextContent('no datastore in scope');
+    expect(c[1]).toHaveTextContent(/^–$/);
+    expect(within(c[2]).getByText('skipped')).toBeInTheDocument();
+    expect(c[6]).toBeEmptyDOMElement();
+    expect(c[7]).toBeEmptyDOMElement();
   });
 
-  it('has no not-in-this-run line when every dimension ran or was skipped', async () => {
+  it('a dimension not in the run shows its State entry, dimmed, linking to State', async () => {
+    await show(baseRun(), stateEntry('B', 80, '2026-11-12') as RowSummary['repoState']);
+    const a = row('architecture');
+    expect(a).toHaveClass('dim');
+    const c = cells('architecture');
+    expect(c[1]).toHaveTextContent('B80');
+    const link = within(c[0]).getByRole('link', { name: 'on State' });
+    expect(link).toHaveAttribute('href', '#/r/cad');
+    expect(c[0]).toHaveTextContent('on State · measured 12 Nov');
+    expect(within(c[2]).getByText('not in run')).toBeInTheDocument();
+    expect(c[7]).toBeEmptyDOMElement();
+    // Not measured on State: nothing under the name, no chip.
+    const t = cells('tests');
+    expect(t[0]).toHaveTextContent(/^tests$/);
+    expect(t[1].querySelector('.gr')).toHaveTextContent('–');
+    expect(t[1]).not.toHaveTextContent(/\d/);
+  });
+
+  it('a dimension skipped as "not requested" is not in the run, not skipped', async () => {
     const run = baseRun();
-    run.dims = { run: ['architecture', 'fe-be', 'runtime', 'tests', 'docs', 'bugs', 'security'], skipped: [{ dim: 'db', reason: 'no datastore in scope' }] };
-    mockApi({ detail: detailOf(run) });
-    renderRun(okRow(run.runId));
-    await loaded();
-    expect(screen.queryByText(/Not in this run/)).toBeNull();
+    run.dims = { run: run.dims.run, skipped: [...run.dims.skipped, { dim: 'bugs', reason: 'not requested' }] };
+    await show(run);
+    expect(within(cells('bugs')[2]).getByText('not in run')).toBeInTheDocument();
+    expect(row('bugs')).not.toHaveTextContent('not requested');
+    expect(within(cells('db')[2]).getByText('skipped')).toBeInTheDocument();
+  });
+
+  it('a dimension with no finding in the run has zero chips and no Found button', async () => {
+    const run = baseRun();
+    run.findings = run.findings.filter((f) => !f.dimensions.includes('runtime'));
+    await show(run);
+    const c = cells('runtime')[7];
+    expect(c.querySelector('.sev')).not.toBeNull();
+    expect(within(c).queryByRole('button')).toBeNull();
+  });
+
+  it('the column headers carry the four spec titles', async () => {
+    await show(baseRun());
+    const h = (name: string) => within(table()).getByRole('columnheader', { name });
+    expect(h('Changed')).toHaveAttribute('title', 'Files read in this run because they changed');
+    expect(h('Importers')).toHaveAttribute('title', 'Files read in this run because they import a changed file');
+    expect(h('Re-check')).toHaveAttribute('title', 'Unchanged files read again in this run (~15%)');
+    expect(h('Ledger · files read so far')).toHaveAttribute(
+      'title',
+      "Coverage ledger: how many of the dimension's files the auditors have read so far, over all runs, at their current version"
+    );
+  });
+
+  it('Found sets the findings dimension: onFound gets the dimension', async () => {
+    const onFound = jest.fn();
+    const run = baseRun();
+    render(<ReportCard run={run} repoState={null} meta={meta} rowId={ID} today={TODAY} onFound={onFound} />);
+    fireEvent.click(within(cells('fe-be')[7]).getByRole('button', { name: /C.*I.*M/ }));
+    expect(onFound).toHaveBeenCalledWith('fe-be');
+    expect(within(cells('fe-be')[7]).getByRole('button')).toHaveAttribute('title', "Show this dimension's findings below");
+  });
+
+  it('a record with only the required fields: dashes, no ledger, an empty grade chip', async () => {
+    await show(strippedRun());
+    const c = cells('fe-be');
+    expect(c[1].querySelector('.gr')).toHaveTextContent('–');
+    expect(c[6]).toHaveTextContent('no coverage ledger');
+    expect(c[2]).toHaveTextContent(/^–$/);
   });
 });
 

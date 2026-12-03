@@ -7,7 +7,7 @@ import { bareRowText } from '../../lib/rows';
 import { routeHref } from '../../lib/route';
 import { Findings } from './Findings';
 import { RepoHeader } from './RepoHeader';
-import { ReportCards } from './ReportCards';
+import { ReportCard } from './ReportCard';
 import { RunHeader } from './RunHeader';
 import { RunTiles } from './RunTiles';
 import { inlineMd } from '../../lib/inlineMd';
@@ -110,7 +110,7 @@ export function RunView({ rows, meta, rowId, runId, findingId, today = todayLoca
     <section className="rv" data-view="run">
       {header(<RunHeader detail={detail} runs={runs} rowId={rowId} today={today} dimCount={meta.dimensions.length} />, run.runId)}
       <RunTiles detail={detail} meta={meta} rowId={rowId} today={today} />
-      <ReportCards run={run} meta={meta} />
+      <ReportCard run={run} repoState={row.repoState} meta={meta} rowId={rowId} today={today} onFound={() => undefined} />
       <Findings key={run.runId} run={run} rowId={rowId} findingId={findingId} today={today} />
       {run.notCovered && run.notCovered.length > 0 && (
         <details className="pane rv-nc">

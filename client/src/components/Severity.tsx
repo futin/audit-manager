@@ -6,15 +6,24 @@ const COUNTS = [
   ['M', 'Minor', '']
 ] as const;
 
-/** `N C` `N I` `N M` chips, each titled with its severity; a zero chip is outlined and muted. */
-export function SeverityCounts({ counts, size = 'md' }: { counts: Counts; size?: 'md' | 'lg' }) {
+/** A count a record may lack or carry malformed (validateRun does not require C/I/M on a dimension): only an integer ≥ 0 is a number, anything else is null. */
+const valid = (n: unknown): number | null => (typeof n === 'number' && Number.isInteger(n) && n >= 0 ? n : null);
+
+/**
+ * `N C` `N I` `N M` chips, each titled with its severity; a zero chip is outlined and muted. A missing or malformed count draws `–` in an outlined chip, so a
+ * record's own gaps never print "undefined".
+ */
+export function SeverityCounts({ counts, size = 'md' }: { counts: { [K in keyof Counts]?: unknown }; size?: 'md' | 'lg' }) {
   return (
     <span className="sev">
-      {COUNTS.map(([k, title, tone]) => (
-        <span key={k} className={['sv', counts[k] === 0 ? 'z' : tone, size === 'lg' && 'lg'].filter(Boolean).join(' ')} title={title}>
-          {counts[k]} {k}
-        </span>
-      ))}
+      {COUNTS.map(([k, title, tone]) => {
+        const n = valid(counts[k]);
+        return (
+          <span key={k} className={['sv', n ? tone : 'z', size === 'lg' && 'lg'].filter(Boolean).join(' ')} title={title}>
+            {n ?? '–'} {k}
+          </span>
+        );
+      })}
     </span>
   );
 }
