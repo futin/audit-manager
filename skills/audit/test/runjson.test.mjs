@@ -392,3 +392,24 @@ test("state: siblingRecords excludes the out path itself", () => {
   assert.deepEqual(siblingRecords(path.join(auditsOf(fx), "2026-11-30-audit.json")).map((r) => r.file), ["2026-11-29-audit.json"]);
   assert.deepEqual(siblingRecords(a.file), []);
 });
+
+test("state: a retry writing a new report path does not put its run id in the basis twice", () => {
+  const fx = docsRun();
+  assert.equal(runCli(fx).status, 0);
+  const first = readOut(fx);
+  const retry = { ...fx, out: path.join(path.dirname(fx.out), "2026-11-30-audit-2.json") };
+  assert.equal(runCli(retry).status, 0);
+  const second = JSON.parse(fs.readFileSync(retry.out, "utf8"));
+  assert.deepEqual(second.state.basis, [first.runId]);
+  assert.deepEqual(validateState(second), []);
+});
+
+test("state: an empty or missing skip reason is written as a placeholder and does not block the record", () => {
+  const fx = docsRun({ skippedDims: { db: "", runtime: "   " } });
+  assert.equal(runCli(fx).status, 0);
+  const run = readOut(fx);
+  assert.equal(run.dims.skipped.find((s) => s.dim === "db").reason, "skipped (no reason recorded)");
+  assert.equal(run.state.dims.db.status, "not-applicable");
+  assert.equal(run.state.dims.runtime.reason, "skipped (no reason recorded)");
+  assert.deepEqual(validateState(run), []);
+});

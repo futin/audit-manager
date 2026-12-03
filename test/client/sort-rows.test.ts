@@ -11,16 +11,15 @@ function ok(name: string, grade: string | null, c = 0, i = 0, runId = '20261101T
     path: `/p/${name}`,
     scope: '',
     state: 'ok',
-    latest: { runId, runDay: '2026-11-01', mode: { tier: 'deep', label: 'full', fullDims: [] }, overall: { grade, score, heldBy: null, regraded: null }, grades: {}, open: { C: c, I: i, M: 0 } },
-    hasPrior: prior !== null,
-    repoState: { overall: { grade, score, heldBy: null }, dims: {}, lastMeasured: { runDay: '2026-11-01', modeLabel: 'deep · full', dims: null }, prior, delta: prior && prior.score !== null && score !== null ? score - prior.score : null },
+    latest: { runId, open: { C: c, I: i, M: 0 } },
+        repoState: { overall: { grade, score, heldBy: null }, dims: {}, lastMeasured: { runDay: '2026-11-01', modeLabel: 'deep · full', dims: null }, prior, delta: prior && prior.score !== null && score !== null ? score - prior.score : null },
     runCount: 1,
     mdOnly: 0,
     unreadable: []
   } as RowSummary;
 }
 function other(name: string, state: 'no-run-record' | 'folder-not-found'): RowSummary {
-  return { id: name, name, path: `/p/${name}`, scope: '', state, latest: null, hasPrior: false, repoState: null, runCount: 0, mdOnly: 0, unreadable: [] };
+  return { id: name, name, path: `/p/${name}`, scope: '', state, latest: null, repoState: null, runCount: 0, mdOnly: 0, unreadable: [] };
 }
 
 const names = (rows: RowSummary[]) => rows.map((r) => r.name);
@@ -64,11 +63,9 @@ describe('worst-first by score', () => {
 });
 
 describe("worst-first reads the state's overall", () => {
-  it("puts state overall 60 above 86 whatever the newest run's own overall says", () => {
+  it("puts state overall 60 above 86 whatever else the row carries", () => {
     const sixty = ok('sixty', 'C', 0, 0, 'r', 60);
-    sixty.latest!.overall = { grade: 'A', score: 95, heldBy: null, regraded: null };
     const eightySix = ok('eighty-six', 'B', 0, 0, 'r', 86);
-    eightySix.latest!.overall = { grade: 'E', score: 40, heldBy: null, regraded: null };
     expect(names(sortRows([eightySix, sixty], 'worst'))).toEqual(['sixty', 'eighty-six']);
   });
 });

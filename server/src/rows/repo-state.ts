@@ -120,11 +120,14 @@ export function stateView(runs: RunRecord[], skill: Skill): StateView['state'] {
   for (let i = r.records.length - 1; i >= Math.max(0, r.records.length - MEASUREMENTS); i -= 1) {
     const { run, runDay } = r.records[i];
     const cost = run.cost;
+    const measured = r.measuredDims(run);
+    const after = r.stateAfter(run.runId);
     measurements.push({
       runDay,
       runId: run.runId,
       modeLabel: r.modeLabel(run),
-      dims: r.measuredDims(run),
+      dims: after && skill.state.measuredAll(after, run) ? null : measured,
+      dimCount: measured.length,
       inputTokens: cost ? cost.auditors.inputTotal + cost.skeptics.inputTotal : null,
       overall: overallOf(r.stateAfter(run.runId)),
       delta: r.deltaAt(i)

@@ -3,7 +3,7 @@ import { staleDims } from '../../lib/dates';
 
 const names = (rows: RowSummary[]) => rows.map((r) => r.name).join(' · ');
 
-/** The four cards above the grid. Counts come from rows that have a latest run only. */
+/** The four cards above the grid. Open counts come from rows that have a newest record; the Stale dimensions card reads every row's `repoState`. */
 export function Kpis({ rows, staleDays, today }: { rows: RowSummary[]; staleDays: number; today: string }) {
   const audited = rows.filter((r) => r.latest);
   const noRecord = rows.filter((r) => r.state === 'no-run-record');

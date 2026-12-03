@@ -30,20 +30,9 @@ export class RowsService {
   }
 
   private summary({ entry, state, runs, unreadable, mdOnly }: RowData): RowSummary {
-    const newest = runs[runs.length - 1];
-    const prior = runs[runs.length - 2];
-    const latest = newest
-      ? {
-          runId: newest.run.runId,
-          runDay: newest.runDay,
-          mode: modeOf(newest.run, this.skill.DIMENSIONS),
-          overall: overallView(newest),
-          grades: Object.fromEntries(
-            this.skill.DIMENSIONS.map((d) => [d, newest.run.dims.run.includes(d) ? (newest.run.dimensions[d]?.grade ?? null) : null])
-          ),
-          open: openCounts(newest.run.findings)
-        }
-      : null;
+    // The newest record by the skill's duplicate-id rule, the one `repoState` uses, so every count on a row comes from the same file.
+    const newest = this.skill.state.distinctRecords(runs).at(-1);
+    const latest = newest ? { runId: newest.run.runId, open: openCounts(newest.run.findings) } : null;
     return {
       id: entry.id,
       name: entry.name,
@@ -51,7 +40,6 @@ export class RowsService {
       scope: entry.scope,
       state,
       latest,
-      hasPrior: prior !== undefined,
       repoState: stateSummary(runs, this.skill),
       runCount: runs.length,
       mdOnly,

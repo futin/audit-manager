@@ -20,13 +20,8 @@ function row(id: string, name: string, c: number, grade = 'B', score: number | n
     state: 'ok',
     latest: {
       runId: 'r1',
-      runDay: '2026-11-29',
-      mode: { tier: 'deep', label: 'full', fullDims: [] },
-      overall: { grade, score, heldBy: null, regraded: null },
-      grades: {},
       open: { C: c, I: 0, M: 0 }
     },
-    hasPrior: false,
     repoState: { overall: { grade, score, heldBy: null }, dims: {}, lastMeasured: { runDay: '2026-11-29', modeLabel: 'deep · full', dims: null }, prior: null, delta: null },
     runCount: 1,
     mdOnly: 0,
@@ -173,7 +168,6 @@ describe('App shell', () => {
     const twentyDaysAgo = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const at = (r: RowSummary): RowSummary => ({
       ...r,
-      latest: { ...r.latest!, runDay: twentyDaysAgo },
       repoState: { ...r.repoState!, dims: { architecture: { status: 'measured', grade: 'B', score: 80, runDay: twentyDaysAgo, depth: 'audit', changedSince: 0 } } }
     });
     const fetchMock = mockApi({ registry: { readable: true }, rows: [at(row('b', 'beta', 0, 'F', 20)), at(row('a', 'alpha', 0, 'A', 93))] }, meta, NO_RELEASES, saved);

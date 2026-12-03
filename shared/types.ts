@@ -61,7 +61,7 @@ export type StateEntry =
       tier: 'quick' | 'deep' | null;
       inScope: number | null;
       readShare: number | null;
-      /** Commits touching the dimension's files since it was measured; null when a reader folded the state and could not run git. */
+      /** Files of the dimension's scope that changed since it was measured; null when a reader folded the state and could not run git. */
       changedSince: number | null;
     }
   | { status: 'not-applicable'; reason: string; runId: string };
@@ -127,13 +127,9 @@ export type RowState = 'ok' | 'no-run-record' | 'folder-not-found';
 /** The overall result as the API serves it: letter and score, the dimension that capped it, and the printed letter when the board regraded the record. */
 export type OverallView = { grade: string | null; score: number | null; heldBy: string | null; regraded: { printed: string | null } | null };
 
+/** The newest record as a row carries it: its run id (the sort and refetch key) and its open findings. The overall a row shows is `repoState`'s. */
 export type LatestSummary = {
   runId: string;
-  runDay: string;
-  mode: Mode;
-  overall: OverallView;
-  /** Every dimension key; null when the dimension is not in `dims.run` or has no grade. */
-  grades: Record<string, string | null>;
   open: Counts;
 };
 
@@ -163,7 +159,10 @@ export type Measurement = {
   runDay: string;
   runId: string;
   modeLabel: string;
-  dims: string[];
+  /** The dimensions that record scored; null when it measured every dimension applicable in the state after it (`measuredAll`). */
+  dims: string[] | null;
+  /** How many dimensions that record scored (the length of the list `dims` stands for). */
+  dimCount: number;
   /** `cost.auditors.inputTotal + cost.skeptics.inputTotal`; null when the record has no cost (imported records). */
   inputTokens: number | null;
   overall: { grade: string | null; score: number | null };
@@ -190,7 +189,6 @@ export type RowSummary = {
   scope: string;
   state: RowState;
   latest: LatestSummary | null;
-  hasPrior: boolean;
   /** The repo's state (`skills/audit/state.mjs` `stateOf`) as a row draws it; null when the row has no valid record. */
   repoState: StateSummary | null;
   runCount: number;

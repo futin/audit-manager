@@ -94,7 +94,9 @@ export function buildRun({ scope, stats, routed, findings, grades, census, manif
     };
   }
   // A reason that reads "not requested" is written as the constant; a dimension neither run nor named is one nobody asked for.
-  const skippedDims = Object.fromEntries(Object.entries(extras.skippedDims ?? {}).map(([dim, reason]) => [dim, isNotRequested(reason) ? NOT_REQUESTED : reason]));
+  // An empty or non-string reason would fail validateState (a not-applicable entry needs one), so it gets a placeholder instead of blocking the write.
+  const skipReason = (reason) => (isNotRequested(reason) ? NOT_REQUESTED : typeof reason === "string" && reason.trim() !== "" ? reason : "skipped (no reason recorded)");
+  const skippedDims = Object.fromEntries(Object.entries(extras.skippedDims ?? {}).map(([dim, reason]) => [dim, skipReason(reason)]));
   for (const dim of DIMENSIONS) if (!(dim in scope.dims) && !(dim in skippedDims)) skippedDims[dim] = NOT_REQUESTED;
   return {
     schema: SCHEMA, runId: scope.runId, repo: manifest.repo, scope: scope.scopePath ?? ".", commit: scope.commit, date: scope.date, tier: manifest.tier,
@@ -127,7 +129,8 @@ function agentCost(agents) {
 
 /**
  * The other records in the folder of `outPath`, read by the board's reader rules (server/src/records/reader.ts): a name `parseReportName` accepts with the
- * json extension, a regular file, schema 1, passing `validateRun` and `validateState`. `outPath` itself is never one, so a retry does not fold its earlier self.
+ * json extension, a regular file, schema 1, passing `validateRun` and `validateState`. `outPath` itself is never one, so a retry does not fold its
+ * earlier self.
  * @returns {Array<{ file: string, run: object }>}
  */
 export function siblingRecords(outPath) {
@@ -194,7 +197,8 @@ function main(argv) {
     grades: read("grades.json", {}), census: rawCensus, manifest: read("manifest.json", {}), extras: read("report-extras.json", {}),
     cost: agentCost(read("agents.json", {})),
   });
-  const repoState = applyRun(stateOf(siblingRecords(out)), regradeRun(run).run);
+  // A retry that wrote another report path leaves its earlier self in the folder: that record is the same run, so it never counts as a sibling.
+  const repoState = applyRun(stateOf(siblingRecords(out).filter((s) => s.run.runId !== run.runId)), regradeRun(run).run);
   for (const [dim, entry] of Object.entries(repoState.dims)) {
     if (entry.status !== "measured" || entry.runId === run.runId) continue;
     repoState.dims[dim] = { ...entry, changedSince: changedSinceOf(run.repo, entry.commit, run.commit, rawCensus?.scope?.[dim]?.files ?? null) };

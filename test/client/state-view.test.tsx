@@ -13,10 +13,10 @@ type Data = NonNullable<StateViewData['state']>;
 type Dims = Data['dims'];
 
 function okRow(name = 'claude-agents-dashboard', scope = ''): RowSummary {
-  return { id: ID, name, path: `/p/${name}`, scope, state: 'ok', latest: null, hasPrior: true, repoState: null, runCount: 4, mdOnly: 0, unreadable: [] };
+  return { id: ID, name, path: `/p/${name}`, scope, state: 'ok', latest: null, repoState: null, runCount: 4, mdOnly: 0, unreadable: [] };
 }
 const bareRow = (state: 'no-run-record' | 'folder-not-found'): RowSummary => ({
-  id: ID, name: 'guide-manager', path: '/x/gone', scope: '', state, latest: null, hasPrior: false, repoState: null, runCount: 0, mdOnly: 0, unreadable: []
+  id: ID, name: 'guide-manager', path: '/x/gone', scope: '', state, latest: null, repoState: null, runCount: 0, mdOnly: 0, unreadable: []
 });
 
 const card = (grade: string, score: number, runDay: string, over: Partial<StateCard> = {}): StateCard => ({
@@ -26,7 +26,7 @@ const card = (grade: string, score: number, runDay: string, over: Partial<StateC
 const na = (reason: string) => ({ status: 'not-applicable' as const, reason });
 
 const measurement = (runDay: string, over: Partial<Measurement> = {}): Measurement => ({
-  runDay, runId: `${runDay.replace(/-/g, '')}T100000Z`, modeLabel: 'deep · incremental', dims: ['fe-be'], inputTokens: 4_100_000,
+  runDay, runId: `${runDay.replace(/-/g, '')}T100000Z`, modeLabel: 'deep · incremental', dims: ['fe-be'], dimCount: 1, inputTokens: 4_100_000,
   overall: { grade: 'B', score: 86 }, delta: 0, ...over
 });
 
@@ -49,9 +49,9 @@ function workedExample(): Data {
     },
     measurements: [
       measurement('2026-12-03', { dims: ['docs'], overall: { grade: 'B', score: 86 }, delta: 0 }),
-      measurement('2026-12-01', { dims: ['fe-be', 'security'], overall: { grade: 'B', score: 86 }, delta: 8 }),
-      measurement('2026-11-29', { inputTokens: 17_300_000, dims: ['fe-be', 'tests', 'docs', 'bugs', 'runtime', 'security'], overall: { grade: 'B', score: 78 }, delta: 0 }),
-      measurement('2026-11-12', { inputTokens: null, modeLabel: 'deep · full', dims: ['architecture'], overall: { grade: 'B', score: 78 }, delta: null })
+      measurement('2026-12-01', { dims: ['fe-be', 'security'], dimCount: 2, overall: { grade: 'B', score: 86 }, delta: 8 }),
+      measurement('2026-11-29', { inputTokens: 17_300_000, dims: ['fe-be', 'tests', 'docs', 'bugs', 'runtime', 'security'], dimCount: 6, overall: { grade: 'B', score: 78 }, delta: 0 }),
+      measurement('2026-11-12', { inputTokens: null, modeLabel: 'deep · full', dims: null, dimCount: 7, overall: { grade: 'B', score: 78 }, delta: null })
     ]
   };
 }
@@ -231,6 +231,15 @@ describe('StateView dimension cards', () => {
     fireEvent.click(within(dimCard('tests')).getByRole('button', { name: /\/audit tests/ }));
     expect(writeText).toHaveBeenCalledWith('/audit tests');
   });
+
+  it('the command chip selects its text and says so when the clipboard is unavailable (a non-secure origin)', async () => {
+    Object.assign(navigator, { clipboard: undefined });
+    await renderState(workedExample());
+    const chip = within(dimCard('tests')).getByRole('button', { name: /\/audit tests/ });
+    fireEvent.click(chip);
+    expect(chip).toHaveAttribute('title', expect.stringContaining('Copy failed'));
+    expect(window.getSelection()?.toString()).toContain('/audit tests');
+  });
 });
 
 describe('StateView measurements', () => {
@@ -245,6 +254,16 @@ describe('StateView measurements', () => {
     expect(table.getByText('↑ 78 → 86')).toBeInTheDocument();
     expect(table.getByText('first state')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'All runs ›' })).toHaveAttribute('href', `#/r/${ID}/trends`);
+  });
+
+  it('draws one "every dimension" chip for a record that measured every applicable dimension, and names the dimensions otherwise', async () => {
+    await renderState(workedExample());
+    const table = within(screen.getByRole('table', { name: 'Runs that built the state' }));
+    expect(table.getAllByText('every dimension')).toHaveLength(1);
+    expect(table.getByText('7 dimensions')).toBeInTheDocument();
+    expect(table.getByText('2 dimensions')).toBeInTheDocument();
+    expect(table.queryByText('architecture')).toBeNull();
+    expect(table.getAllByText('security').length).toBeGreaterThan(0);
   });
 });
 

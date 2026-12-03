@@ -13,12 +13,12 @@ const ID = 'cad';
 function okRow(): RowSummary {
   return {
     id: ID, name: 'claude-agents-dashboard', path: '/p/cad', scope: '', state: 'ok',
-    latest: { runId: 'r3', runDay: '2026-11-29', mode: { tier: 'deep', label: 'incremental', fullDims: [] }, overall: { grade: 'B', score: null, heldBy: null, regraded: null }, grades: {}, open: { C: 0, I: 0, M: 2 } },
-    hasPrior: true, repoState: null, runCount: 7, mdOnly: 0, unreadable: []
+    latest: { runId: 'r3', open: { C: 0, I: 0, M: 2 } },
+    repoState: null, runCount: 7, mdOnly: 0, unreadable: []
   };
 }
 const bareRow = (state: 'no-run-record' | 'folder-not-found', extra: Partial<RowSummary> = {}): RowSummary => ({
-  id: ID, name: 'guide-manager', path: '/x/gone', scope: '', state, latest: null, hasPrior: false, repoState: null, runCount: 0, mdOnly: 0, unreadable: [], ...extra
+  id: ID, name: 'guide-manager', path: '/x/gone', scope: '', state, latest: null, repoState: null, runCount: 0, mdOnly: 0, unreadable: [], ...extra
 });
 
 function col(runId: string, runDay: string, tier: string, open: { C: number; I: number; M: number }, over: Partial<TrendColumn['grades']> = {}): TrendColumn {
@@ -433,7 +433,7 @@ describe('TrendsView row refresh', () => {
       url.startsWith(`/api/rows/${ID}/trends?`) ? gate.then(() => json(newer)) : url === `/api/rows/${ID}/runs` ? json([]) : json({ message: 'nope' }, 404)
     );
     const reaudited = okRow();
-    reaudited.latest = { ...reaudited.latest!, runId: 'r4', runDay: '2026-11-30' };
+    reaudited.latest = { ...reaudited.latest!, runId: 'r4' };
     reaudited.runCount = 8;
     rerender(view(reaudited));
     await waitFor(() => expect([trendsCalls(f), runsCalls(f)]).toEqual([2, 2]));
@@ -447,7 +447,7 @@ describe('TrendsView row refresh', () => {
     const f = mockApi(response());
     const { rerender } = render(view(okRow()));
     await loaded();
-    rerender(view({ ...okRow(), hasPrior: false }));
+    rerender(view({ ...okRow(), name: 'renamed' }));
     await act(async () => new Promise((r) => setTimeout(r, 20)));
     expect([trendsCalls(f), runsCalls(f)]).toEqual([1, 1]);
   });

@@ -23,8 +23,7 @@ function okRow(runId: string): RowSummary {
     path: '/p/claude-agents-dashboard',
     scope: '',
     state: 'ok',
-    latest: { runId, runDay: '2026-11-30', mode: { tier: 'deep', label: 'incremental', fullDims: [] }, overall: { grade: 'B', score: null, heldBy: null, regraded: null }, grades: {}, open: { C: 0, I: 1, M: 5 } },
-    hasPrior: true,
+    latest: { runId, open: { C: 0, I: 1, M: 5 } },
     repoState: null,
     runCount: 3,
     mdOnly: 0,
@@ -32,7 +31,7 @@ function okRow(runId: string): RowSummary {
   };
 }
 const bareRow = (state: 'no-run-record' | 'folder-not-found', extra: Partial<RowSummary> = {}): RowSummary => ({
-  id: ID, name: 'guide-manager', path: '/x/gone', scope: '', state, latest: null, hasPrior: false, repoState: null, runCount: 0, mdOnly: 0, unreadable: [], ...extra
+  id: ID, name: 'guide-manager', path: '/x/gone', scope: '', state, latest: null, repoState: null, runCount: 0, mdOnly: 0, unreadable: [], ...extra
 });
 
 function detailOf(run: Run, over: Partial<RunDetail> = {}): RunDetail {
@@ -650,7 +649,7 @@ describe('RunView row refresh', () => {
     const view = (row: RowSummary) => <RunView rows={[row]} meta={meta} rowId={ID} runId={run.runId} today={TODAY} />;
     const { rerender } = render(view(okRow(run.runId)));
     await loaded();
-    rerender(view({ ...okRow(run.runId), hasPrior: false }));
+    rerender(view({ ...okRow(run.runId), name: 'renamed' }));
     await new Promise((r) => setTimeout(r, 20));
     expect(f).toHaveBeenCalledTimes(2);
   });

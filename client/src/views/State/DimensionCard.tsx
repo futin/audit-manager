@@ -1,3 +1,5 @@
+import { useRef, useState } from 'react';
+
 import type { Counts } from '../../../../shared/types';
 import { formatDay } from '../../lib/dates';
 import { gradeClass } from '../../lib/grades';
@@ -15,8 +17,25 @@ const BAR: Record<string, string> = { gG: 'sv-bG', gC: 'sv-bC', gD: 'sv-bD', gE:
  */
 function CommandChip({ dim }: { dim: string }) {
   const command = `/audit ${dim}`;
+  const ref = useRef<HTMLButtonElement>(null);
+  const [failed, setFailed] = useState(false);
+  // The clipboard API exists only on a secure origin, and the tailnet URL is plain HTTP: select the text so the user can copy it by hand.
+  const fallback = () => {
+    setFailed(true);
+    const selection = window.getSelection();
+    if (ref.current && selection) {
+      selection.removeAllRanges();
+      const range = document.createRange();
+      range.selectNodeContents(ref.current);
+      selection.addRange(range);
+    }
+  };
+  const copy = () => {
+    if (!navigator.clipboard) return fallback();
+    navigator.clipboard.writeText(command).then(() => setFailed(false), fallback);
+  };
   return (
-    <button type="button" className="sv-cmd" title="Copy the command" onClick={() => void navigator.clipboard?.writeText(command).catch(() => undefined)}>
+    <button ref={ref} type="button" className="sv-cmd" title={failed ? 'Copy failed: the command is selected, press Ctrl+C' : 'Copy the command'} onClick={copy}>
       <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
         <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
         <path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2" />

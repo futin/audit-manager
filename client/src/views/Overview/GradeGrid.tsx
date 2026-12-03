@@ -91,7 +91,7 @@ function AuditedRow({ row, dims, staleDays, today }: { row: RowSummary; dims: st
         <span>
           {formatDay(last.runDay, today)}
           <br />
-          <span className="muted xs">{[last.modeLabel, ...(last.dims ? [last.dims.join(', ')] : [])].join(' · ')}</span>
+          <span className="muted xs">{[...(last.modeLabel === '–' ? [] : [last.modeLabel]), ...(last.dims ? [last.dims.join(', ')] : [])].join(' · ')}</span>
         </span>
       </div>
       <div className="c sm" role="cell">

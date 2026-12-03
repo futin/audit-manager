@@ -53,11 +53,13 @@ export function Measurements({ measurements, basisSize, rowId, today }: { measur
                 <div role="cell">
                   <span className="pill">{m.modeLabel}</span>
                   <span className="xs muted">
-                    {m.dims.length} dimension{m.dims.length === 1 ? '' : 's'}
+                    {m.dimCount} dimension{m.dimCount === 1 ? '' : 's'}
                   </span>
                 </div>
                 <div role="cell">
-                  {m.dims.length === 0 ? (
+                  {m.dims === null ? (
+                    <span className="pill">every dimension</span>
+                  ) : m.dims.length === 0 ? (
                     <span className="muted">none scored</span>
                   ) : (
                     m.dims.map((d) => (

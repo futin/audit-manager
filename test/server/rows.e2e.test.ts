@@ -49,10 +49,7 @@ describe('rows API', () => {
     writeRegistry(home, [entry(brick, { name: 'brick' }), entry(web, { scope: 'apps/web', name: 'brick › apps/web' })]);
     const res = await get('/api/rows').expect(200);
     expect(res.body.registry).toEqual({ readable: true });
-    expect(res.body.rows.map((r: { name: string; latest: { overall: { grade: string } } }) => [r.name, r.latest.overall.grade])).toEqual([
-      ['brick', 'B'],
-      ['brick › apps/web', 'D']
-    ]);
+    expect(res.body.rows.map((r: { name: string }) => r.name)).toEqual(['brick', 'brick › apps/web']);
     expect(res.body.rows[0].id).not.toBe(res.body.rows[1].id);
   });
 
@@ -60,19 +57,16 @@ describe('rows API', () => {
     const p = makeRepo(root, 'a', [{ file: '2026-11-29-audit.json', run: baseRun() }]);
     writeRegistry(home, [entry(p)]);
     const [row] = (await get('/api/rows').expect(200)).body.rows;
-    expect(row.latest.grades).toEqual({ architecture: null, 'fe-be': 'B', db: null, runtime: 'A', tests: null, docs: 'A', bugs: null, security: 'A' });
     expect(row.latest.open).toEqual({ C: 0, I: 1, M: 5 });
-    expect(row.latest.overall).toEqual({ grade: 'A', score: 92, heldBy: null, regraded: { printed: 'B' } });
-    expect(row).toMatchObject({ id: rowId(p), state: 'ok', hasPrior: false, runCount: 1, mdOnly: 0, unreadable: [], scope: '.', path: p });
+    expect(row).toMatchObject({ id: rowId(p), state: 'ok', runCount: 1, mdOnly: 0, unreadable: [], scope: '.', path: p });
     expect(row.repoState).toMatchObject({ overall: { grade: 'A', score: 92, heldBy: null }, prior: null, delta: null });
-    expect(row.latest).toMatchObject({ runId: baseRun().runId, runDay: '2026-11-29' });
+    expect(row.latest).toEqual({ runId: baseRun().runId, open: { C: 0, I: 1, M: 5 } });
   });
 
   it('a stored, capped record is served as written', async () => {
     const p = makeRepo(root, 'a', [{ file: '2026-11-29-audit.json', run: capped('20261129T090000-aaaaaaa') }]);
     writeRegistry(home, [entry(p)]);
     const [row] = (await get('/api/rows').expect(200)).body.rows;
-    expect(row.latest.overall).toEqual({ grade: 'D', score: 52, heldBy: 'bugs', regraded: null });
     const id = rowId(p);
     expect((await get(`/api/rows/${id}/runs`).expect(200)).body[0].overall).toEqual({ grade: 'D', score: 52, heldBy: 'bugs', regraded: null });
     expect((await get(`/api/rows/${id}/runs/20261129T090000-aaaaaaa`).expect(200)).body.regraded).toBeNull();
@@ -88,7 +82,7 @@ describe('rows API', () => {
     writeRegistry(home, [entry(p)]);
     const [row] = (await get('/api/rows').expect(200)).body.rows;
     // The prior is the state after the older record, not that record's own printed overall (C 65): its four dimensions at 70 give C 70.
-    expect(row).toMatchObject({ hasPrior: true, runCount: 2 });
+    expect(row).toMatchObject({ runCount: 2 });
     expect(row.repoState.prior).toEqual({ grade: 'C', score: 70 });
   });
 
@@ -212,9 +206,6 @@ describe('rows API', () => {
     const p = makeRepo(root, 's', [{ file: '2026-11-30-audit.json', run }]);
     writeRegistry(home, [entry(p)]);
     const rows = (await get('/api/rows').expect(200)).body.rows;
-    expect(rows[0].latest.overall).toEqual({ grade: null, score: null, heldBy: null, regraded: { printed: null } });
-    expect(Object.values(rows[0].latest.grades).every((g) => g === null)).toBe(true);
-    expect(rows[0].latest.mode.label).toBeNull();
     const d = (await get(`/api/rows/${rowId(p)}/runs/${run.runId}`).expect(200)).body;
     expect(d.mode.label).toBeNull();
     const t = (await get(`/api/rows/${rowId(p)}/trends?last=all`).expect(200)).body;
@@ -272,7 +263,9 @@ describe('rows API', () => {
       expect(state.basis).toEqual({ size: 2, first: '2026-11-20', last: '2026-12-02' });
       expect(state.newest).toEqual(row.repoState.lastMeasured);
       expect(state.measurements.map((m: { runId: string; delta: number | null }) => [m.runId, m.delta])).toEqual([[r2, 4], [r1, null]]);
-      expect(state.measurements[0]).toEqual({ runDay: '2026-12-02', runId: r2, modeLabel: 'deep · incremental', dims: ['docs'], inputTokens: 1200, overall: { grade: 'B', score: 86 }, delta: 4 });
+      expect(state.measurements[0]).toEqual({ runDay: '2026-12-02', runId: r2, modeLabel: 'deep · incremental', dims: ['docs'], dimCount: 1, inputTokens: 1200, overall: { grade: 'B', score: 86 }, delta: 4 });
+      // r1 measured every dimension applicable in the state after it (db is not applicable); r2 only docs
+      expect(state.measurements[1]).toMatchObject({ runId: r1, dims: null, dimCount: 7 });
     });
 
     it('run detail: a partial run has stateAfter, a run measuring every applicable dimension has none', async () => {
@@ -364,6 +357,16 @@ describe('rows API', () => {
       const { state } = await stateOf(p);
       expect(state.measurements).toHaveLength(1);
       expect(state.basis.size).toBe(1);
+    });
+
+    it('two files with one runId: the row\'s newest record and open counts come from the file the state uses', async () => {
+      const p = makeRepo(root, 'dup-open', [
+        { file: '2026-12-01-audit.json', run: measuredRun(r2, { docs: 70 }, [], { findings: [finding('F-1', 'Critical', ['docs'])] }) },
+        { file: '2026-12-01-audit-2.json', run: measuredRun(r2, { docs: 90 }) }
+      ]);
+      const row = await rowOf(p);
+      expect(row.latest).toEqual({ runId: r2, open: { C: 0, I: 1, M: 5 } });
+      expect(row.repoState.dims.docs).toMatchObject({ score: 90 });
     });
 
     it('an all-unscored repo: overall nulls, mean null', async () => {

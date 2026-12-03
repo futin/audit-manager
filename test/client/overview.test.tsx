@@ -19,10 +19,9 @@ const cell = (grade: string, runDay: string, over: Partial<{ score: number; chan
 
 type OkOpts = {
   grade?: string; open?: [number, number, number]; runDay?: string; runId?: string; tier?: string; label?: 'incremental' | 'full' | null;
-  grades?: Record<string, string | null>; cells?: Record<string, DimCell | null>; lastDims?: string[] | null; scope?: string;
+  grades?: Record<string, string | null>; cells?: Record<string, DimCell | null>; lastDims?: string[] | null; modeLabel?: string; scope?: string;
   unreadable?: RowSummary['unreadable']; prior?: { grade: string | null; score: number | null } | null; score?: number | null;
   /** The newest run's own overall, when it should differ from the state's. */
-  latestOverall?: { grade: string; score: number | null };
 };
 function ok(id: string, name: string, o: OkOpts = {}): RowSummary {
   const [C, I, M] = o.open ?? [0, 0, 0];
@@ -41,17 +40,12 @@ function ok(id: string, name: string, o: OkOpts = {}): RowSummary {
     state: 'ok',
     latest: {
       runId: o.runId ?? '20261129T100000Z',
-      runDay,
-      mode: { tier, label, fullDims: [] },
-      overall: { grade: o.latestOverall?.grade ?? o.grade ?? 'B', score: o.latestOverall ? o.latestOverall.score : score, heldBy: null, regraded: null },
-      grades: o.latestOverall ? Object.fromEntries(DIMS.map((d) => [d, o.latestOverall!.grade])) : grades,
       open: { C, I, M }
     },
-    hasPrior: prior !== null,
     repoState: {
       overall: { grade: o.grade ?? 'B', score, heldBy: null },
       dims: cells,
-      lastMeasured: { runDay, modeLabel: tier === 'quick' ? 'quick' : `${tier} · ${label}`, dims: o.lastDims ?? null },
+      lastMeasured: { runDay, modeLabel: o.modeLabel ?? (tier === 'quick' ? 'quick' : `${tier} · ${label}`), dims: o.lastDims ?? null },
       prior,
       delta: prior && prior.score !== null && score !== null ? score - prior.score : null
     },
@@ -61,7 +55,7 @@ function ok(id: string, name: string, o: OkOpts = {}): RowSummary {
   };
 }
 function bare(id: string, name: string, state: 'no-run-record' | 'folder-not-found', extra: Partial<RowSummary> = {}): RowSummary {
-  return { id, name, path: `/x/${name === 'gone' ? 'gone' : name}`, scope: '', state, latest: null, hasPrior: false, repoState: null, runCount: 0, mdOnly: 0, unreadable: [], ...extra };
+  return { id, name, path: `/x/${name === 'gone' ? 'gone' : name}`, scope: '', state, latest: null, repoState: null, runCount: 0, mdOnly: 0, unreadable: [], ...extra };
 }
 
 const fixture: RowSummary[] = [
@@ -131,7 +125,7 @@ describe('OverviewView', () => {
   });
 
   it("draws the state's overall and cells, not the newest run's", () => {
-    renderView([ok('s', 'stated', { grade: 'C', score: 64, prior: null, latestOverall: { grade: 'A', score: 95 }, grades: Object.fromEntries(DIMS.map((d) => [d, 'C'])) })]);
+    renderView([ok('s', 'stated', { grade: 'C', score: 64, prior: null, grades: Object.fromEntries(DIMS.map((d) => [d, 'C'])) })]);
     const cells = within(screen.getByRole('row', { name: 'stated' })).getAllByRole('cell');
     expect(cells[1]).toHaveTextContent(/^C64$/);
     expect(cells.slice(2, 10).map((c) => c.textContent)).toEqual(Array(8).fill('C'));
@@ -196,6 +190,11 @@ describe('OverviewView', () => {
     expect(last(/brick/)).toHaveTextContent(/^10 Novquick$/);
     expect(last(/partial/)).toHaveTextContent(/^29 Novdeep · incremental · docs$/);
     expect(last(/pair/)).toHaveTextContent(/^29 Novdeep · incremental · tests, docs$/);
+  });
+
+  it('drops the dash mode label of an imported newest record, leaving only what it measured', () => {
+    renderView([ok('i', 'imported', { modeLabel: '–', lastDims: ['architecture'] })]);
+    expect(within(screen.getByRole('row', { name: /imported/ })).getAllByRole('cell')[11]).toHaveTextContent(/^29 Novarchitecture$/);
   });
 
   it('shows open counts and vs prior state, and nothing on a repo with one record', () => {
