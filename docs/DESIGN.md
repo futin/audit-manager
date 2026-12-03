@@ -1,7 +1,8 @@
 # /audit — whole-repo weakness audit skill (design spec)
 
 Date: 2026-08-27
-Status: implemented. This file is kept current with the skill; where it and an in-repo contract disagree, the contract wins.
+Status: implemented; frozen decision record, not maintained. What the skill does now: `docs/subsystems/audit-skill.md` and `skills/audit/SKILL.md`.
+They, and any other in-repo contract, win wherever this file disagrees: its layout, file lists and procedure details may lag the code.
 
 Later audit specs live in `~/claude-global/docs/superpowers/specs/`: `2026-11-25-audit-serial-design.md`, `2026-11-27-audit-dead-code-census-design.md`,
 and `2026-11-30-audit-manager-incremental-design.md` (this repo's move and the coverage ledger). The in-repo contracts are `docs/subsystems/coverage-json.md` (the

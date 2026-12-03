@@ -6,7 +6,7 @@ first; it lists every place this spec overrides a mock. Canvas: https://claude.a
 
 ## 1. Intent
 
-`/audit` now writes a machine-readable record of every run (`audits/<date>-audit[-N].json`, run.json schema 1, [`docs/subsystems/run-json.md`](../../run-json.md))
+`/audit` now writes a machine-readable record of every run (`audits/<date>-audit[-N].json`, run.json schema 1, [`docs/subsystems/run-json.md`](../../subsystems/run-json.md))
 beside the markdown report, in every repo it audits. Today the only way to see how a repo stands, or how it moved, is to open markdown files one by one,
 repo by repo. The board puts every audited repo on one local page: where each stands now, what one run found, and how a repo's grades and open findings
 moved across runs.
