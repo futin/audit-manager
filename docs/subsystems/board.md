@@ -225,7 +225,8 @@ whatever the filter was. A run's "Not covered (N)" bullets sit under the list in
 
 A finding row is a full-width button: severity chip, the claim, then its location chip, one tag per dimension, the status tag, the verdict chip, "first seen
 <day>" and `›`. An unparsed line shows the `unparsed` tag and its text in mono. A `lead` slot before the severity chip is where Trends puts the age chip. Run
-and Trends draw the same row.
+and Trends draw the same row. At ≤ 700 px the lead and severity chips take a line of their own and the claim spans the row beneath them; `›` stays on the
+right.
 
 #### Finding modal
 
