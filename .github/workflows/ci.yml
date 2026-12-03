@@ -1,7 +1,6 @@
 # The CI gate for every PR into main (docs/workflows/ci.md). The job id must stay `ci` and no job may set `name:` — release-kit reports the contexts
-# `ci / checks`, `ci / pr-title` and `ci / skills` by exactly those names; the `tests-sync` job below reports as `tests-sync`. They are not enforced: the
-# repo is private, and GitHub rulesets need Pro or a public repo (docs/superpowers/specs/2026-12-01-ci-release-design.md §Non-goals). Read them before
-# merging.
+# `ci / checks`, `ci / pr-title` and `ci / skills` by exactly those names; the `tests-sync` job below reports as `tests-sync`. They are not enforced until
+# release-kit's ruleset is applied, which needs a public repo or Pro (docs/workflows/ci.md §Not enforced). Read them before merging.
 name: ci
 
 on:

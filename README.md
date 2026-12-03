@@ -31,11 +31,13 @@ claude plugin install audit-manager@audit-manager-marketplace
 - `skills/docs-sync/` — `SKILL.md`, `references/`, `tools/provenance.mjs` (the zero-dependency checker) and its test
 - `skills/tests-sync/` — `SKILL.md`, `tools/` (the zero-dependency coverage checker: `measure`, `check`) and `test/`
 - `server/`, `client/`, `shared/` — the board (NestJS API, React/Vite UI, shared types and theme); `bin/` — its CLIs; `test/` — its Jest suites
-- `docs/` — design (`DESIGN.md`), the original build plan (`PLAN.md`), the `run.json` and `coverage.json` contracts
+- `docs/` — the architecture and doc map ([overview.md](docs/overview.md)), per-subsystem references and the `run.json` / `coverage.json` contracts
+  (`subsystems/`), CI and releases (`workflows/ci.md`), the UI mocks (`design/`), the original design and build plan (`DESIGN.md`, `PLAN.md`), and
+  per-branch specs and plans (`superpowers/`)
 
 ## Board
 
-A local, read-only board over the audits of every registered repo. Start it and open http://localhost:5179:
+A local, read-only board over the audits of every registered repo. It needs Docker. Start it and open http://localhost:5179:
 
 ```bash
 docker compose up
@@ -86,10 +88,20 @@ converted stops its repo's chain there (exit 1) and the error names the file. Re
 
 ## Develop
 
+Needs Node 22 or newer and pnpm (the version pinned in `package.json` `packageManager`). The skills themselves need only Node: their scripts are
+zero-dependency.
+
 `pnpm install`, then `pnpm test` — it runs the skill suite (`node --test` over `skills/audit/test/`, `skills/docs-sync/tools/` and `skills/tests-sync/test/`)
 and the app suites (Jest over `test/`).
 After changing an exported signature in `skills/audit/register.mjs`, run `pnpm types:skill` to regenerate the committed `register.d.mts` the board's
 types come from; a Jest test fails while the two differ.
+
+Every PR into `main` runs CI: typecheck, build, both suites, a Conventional Commits title check and the tests-sync coverage gate. Merged `feat` / `fix` /
+`perf` PRs ship in a nightly release. Details, including the PR body rules and the stamp to commit last: [docs/workflows/ci.md](docs/workflows/ci.md).
+
+## License
+
+[MIT](LICENSE)
 
 <!-- docs-sync:
   sources:

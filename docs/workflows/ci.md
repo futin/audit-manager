@@ -24,9 +24,10 @@ The fourth context is a plain job, so it is named `tests-sync` with no `ci / ` p
 resolved by re-stamping, never by hand. The plan's suites mirror `package.json`: the `skill` suite's globs must match `test:skill`, and the `app` suite's
 env must match `test:app`. JSON takes no comment, so the rule lives here and in the skill; change the script and the suite in the same commit.
 
-**Not enforced.** The repo is private, and GitHub rulesets (release-kit's `main-pr-only`) need GitHub Pro or a public repo, so a red check does not block a
-merge. Read the checks before merging. If the repo goes public, apply release-kit's `scripts/apply-repo-settings.sh futin/audit-manager --dry-run`, then
-without `--dry-run`, once a PR has shown the four contexts by those exact names.
+**Not enforced** until release-kit's `main-pr-only` ruleset is applied: until then a red check does not block a merge, so read the checks before merging.
+Rulesets need GitHub Pro or a public repo, and the repo was private until it went public for exactly this. Once it is public, run release-kit's
+`scripts/apply-repo-settings.sh futin/audit-manager --dry-run`, then without `--dry-run`, once a PR has shown the four contexts by those exact names; it also
+sets the merge settings below, `allow_auto_merge` included, so `gh pr merge --auto` waits for the required checks.
 
 ## Releases
 
@@ -69,7 +70,8 @@ The tag's subject is the release title the board's drawer shows.
 
 ## Repo settings
 
-The merge settings from release-kit's `scripts/apply-repo-settings.sh`, without its ruleset call (see *Not enforced*):
+The merge settings from release-kit's `scripts/apply-repo-settings.sh`, without its ruleset call — for a repo that cannot take the ruleset (see *Not
+enforced*); `apply-repo-settings.sh` sets them along with it:
 
 ```bash
 gh api -X PATCH repos/futin/audit-manager -F allow_squash_merge=true -F allow_merge_commit=false -F allow_rebase_merge=false -F delete_branch_on_merge=true -F allow_auto_merge=true -f squash_merge_commit_title=PR_TITLE -f squash_merge_commit_message=PR_BODY
