@@ -3,6 +3,7 @@ import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { TrendsView } from '../../client/src/views/Trends/TrendsView';
 import { BANDS } from '../bands';
+import { gradeClass } from '../../client/src/lib/grades';
 import type { AgingItem, Meta, RowSummary, TrendColumn, TrendsResponse } from '../../shared/types';
 
 const DIMS = ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security'];
@@ -450,5 +451,173 @@ describe('TrendsView row refresh', () => {
     rerender(view({ ...okRow(), name: 'renamed' }));
     await act(async () => new Promise((r) => setTimeout(r, 20)));
     expect([trendsCalls(f), runsCalls(f)]).toEqual([1, 1]);
+  });
+});
+
+// Columns shared with the dimensions table and the bars tests: r1 and r2 and r3 as the plan fixes them, every grade cell measured B/80 unless overridden.
+const R1 = '20261112T090000-1111111';
+const R2 = '20261129T081900-2222222';
+const R3 = '20261129T171900-3333333';
+const cell = (over: Partial<TrendColumn['grades'][string]> = {}): TrendColumn['grades'][string] => ({ grade: 'B', score: 80, carried: false, ...over });
+function column(runId: string, runDay: string, over: Partial<TrendColumn> = {}, cells: Partial<TrendColumn['grades']> = {}): TrendColumn {
+  const grades: TrendColumn['grades'] = {};
+  for (const d of DIMS) grades[d] = cell();
+  Object.assign(grades, cells);
+  return { runId, runDay, tier: 'deep', overall: 'B', overallScore: 80, regraded: false, added: 0, resolved: 0, grades, open: { C: 0, I: 0, M: 0 }, inputTokens: null, ...over };
+}
+const colR1 = (over: Partial<TrendColumn> = {}, cells: Partial<TrendColumn['grades']> = {}) =>
+  column(R1, '2026-11-12', { overallScore: 70, added: 4, resolved: 0, inputTokens: 1000, open: { C: 1, I: 2, M: 3 }, ...over }, cells);
+const colR2 = (over: Partial<TrendColumn> = {}, cells: Partial<TrendColumn['grades']> = {}) =>
+  column(R2, '2026-11-29', { overallScore: 74, added: 3, resolved: 1, inputTokens: null, open: { C: 0, I: 1, M: 3 }, ...over }, cells);
+const colR3 = (over: Partial<TrendColumn> = {}, cells: Partial<TrendColumn['grades']> = {}) =>
+  column(R3, '2026-11-29', { overall: 'A', overallScore: 82, added: 0, resolved: 3, inputTokens: 2500, open: { C: 0, I: 1, M: 4 }, ...over }, cells);
+const threeCols = () => [colR1(), colR2(), colR3()];
+const agingOldest = (firstSeen = '2026-11-20', over: Partial<AgingItem> = {}) => aging('f1', firstSeen, over);
+
+async function tiles(columns: TrendColumn[], ag: AgingItem[] = [agingOldest()], runDays: string[] = []) {
+  mockApi(response({ columns, aging: ag }), runDays);
+  renderTrends(okRow());
+  return within(await screen.findByRole('region', { name: 'Trends summary' }));
+}
+const tileOf = (s: ReturnType<typeof within>, label: string | RegExp) => {
+  const el = s.getByText(label).closest('.st') as HTMLElement;
+  expect(el).not.toBeNull();
+  return el;
+};
+const tipOf = (el: HTMLElement) => el.closest(".tip")?.querySelector('[role="tooltip"]')?.textContent ?? null;
+
+describe('TrendsView tiles', () => {
+  it('draws the big chip of the last overall, then the tiles in order', async () => {
+    const s = await tiles(threeCols());
+    const chip = document.querySelector('.tr-sum > .gr.big') as HTMLElement;
+    expect(chip).toHaveTextContent('A');
+    expect(chip.className).toContain(gradeClass('A'));
+    const labels = Array.from(document.querySelectorAll('.tr-tiles .st > span')).map((l) => l.textContent);
+    expect(labels).toEqual(['state now ›', 'since 12 Nov', 'over 2 days', 'found', 'resolved', 'open now', 'oldest open', 'input tokens']);
+  });
+  it('State now: the last score, linked to State, with the newest run in the Tip', async () => {
+    const s = await tiles(threeCols());
+    const t = tileOf(s, 'state now ›');
+    expect(t).toHaveTextContent('82');
+    expect(t).toHaveAttribute('href', '#/r/cad');
+    expect(tipOf(t)).toBe("The repo's state after the newest run in range, 29 Nov 18:19.");
+  });
+  describe('Change', () => {
+    it('a rise', async () => {
+      const t = tileOf(await tiles(threeCols()), 'since 12 Nov');
+      expect(t).toHaveTextContent('▲ 12');
+      expect(tipOf(t)).toBe('70 after the first scored run in range (12 Nov) → 82 now.');
+    });
+    it('a fall', async () => {
+      const t = tileOf(await tiles([colR1({ overallScore: 90 }), colR3({ overallScore: 82 })]), 'since 12 Nov');
+      expect(t).toHaveTextContent('▼ 8');
+    });
+    it('equal', async () => {
+      const t = tileOf(await tiles([colR1({ overallScore: 82 }), colR3()]), 'since 12 Nov');
+      expect(t).toHaveTextContent('= 0');
+    });
+    it('last column unscored: a dash, since the first day, no Tip', async () => {
+      const t = tileOf(await tiles([colR1(), colR2(), colR3({ overallScore: null })]), 'since 12 Nov');
+      expect(t).toHaveTextContent('–');
+      expect(tipOf(t)).toBeNull();
+    });
+    it('one column: a dash', async () => {
+      const t = tileOf(await tiles([colR3()]), 'since 29 Nov');
+      expect(t).toHaveTextContent('–');
+      expect(tipOf(t)).toBeNull();
+    });
+    it('starts at the first column with a score', async () => {
+      const t = tileOf(await tiles([colR1({ overallScore: null }), colR2(), colR3()]), 'since 29 Nov');
+      expect(t).toHaveTextContent('▲ 8');
+      expect(tipOf(t)).toBe('74 after the first scored run in range (29 Nov) → 82 now.');
+    });
+  });
+  describe('Runs', () => {
+    it('counts runs and days, and says how many measured every dimension', async () => {
+      const t = tileOf(await tiles([colR1(), colR2({}, { docs: cell({ carried: true }) }), colR3()]), 'over 2 days');
+      expect(t).toHaveTextContent('3 runs');
+      expect(tipOf(t)).toBe('2 runs on 29 Nov. 2 measured every dimension, 1 only some.');
+    });
+    it('a never-requested dimension counts as not measured', async () => {
+      const t = tileOf(
+        await tiles([colR1(), colR2({}, { docs: cell({ carried: true }) }), colR3({}, { security: { grade: null, score: null, carried: false } })]),
+        'over 2 days'
+      );
+      expect(tipOf(t)).toBe('2 runs on 29 Nov. 1 measured every dimension, 2 only some.');
+    });
+    it('a not-applicable dimension does not count against a column', async () => {
+      const t = tileOf(await tiles([colR3({}, { db: { grade: null, score: null, carried: false, notApplicable: { reason: 'no database' } } })]), 'over 1 day');
+      expect(tipOf(t)).toBe('1 measured every dimension, 0 only some.');
+    });
+    it('several busy days: most runs first, then newest', async () => {
+      const t = tileOf(
+        await tiles([colR1(), colR1(), colR2(), colR2(), colR2(), column('20261127T100000-4444444', '2026-11-27'), column('20261127T110000-5555555', '2026-11-27')]),
+        'over 3 days'
+      );
+      expect(tipOf(t)).toMatch(/^3 runs on 29 Nov, 2 on 27 Nov, 2 on 12 Nov\. /);
+    });
+    it('one column: singular, no "runs on" clause', async () => {
+      const t = tileOf(await tiles([colR3()]), 'over 1 day');
+      expect(t).toHaveTextContent('1 run');
+      expect(tipOf(t)).toBe('1 measured every dimension, 0 only some.');
+    });
+  });
+  it('No columns: the empty line and no summary region', async () => {
+    mockApi(response({ columns: [], aging: [] }));
+    renderTrends(okRow());
+    expect(await screen.findByText('No runs in this range.')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Trends summary' })).toBeNull();
+  });
+  it('Found, Resolved and Open now', async () => {
+    const s = await tiles(threeCols());
+    expect(tileOf(s, 'found')).toHaveTextContent('+7');
+    expect(tileOf(s, 'resolved')).toHaveTextContent('−4');
+    const open = tileOf(s, 'open now');
+    expect(open).toHaveTextContent('5');
+    expect(tipOf(open)).toBe('0 Critical · 1 Important · 4 Minor');
+  });
+  describe('Oldest open', () => {
+    it('age in days with the location and first-seen day in the Tip', async () => {
+      const t = tileOf(await tiles(threeCols()), 'oldest open');
+      expect(t).toHaveTextContent('10 days');
+      expect(tipOf(t)).toBe('docs · a.ts:3 · first seen 20 Nov');
+    });
+    it('no aging: a dash, no Tip', async () => {
+      const t = tileOf(await tiles(threeCols(), []), 'oldest open');
+      expect(t).toHaveTextContent('–');
+      expect(tipOf(t)).toBeNull();
+    });
+    it('one day and zero days', async () => {
+      expect(tileOf(await tiles(threeCols(), [agingOldest('2026-11-29')]), 'oldest open')).toHaveTextContent('1 day');
+      cleanup();
+      expect(tileOf(await tiles(threeCols(), [agingOldest('2026-11-30')]), 'oldest open')).toHaveTextContent('0 days');
+    });
+    it('no location: the Tip leaves it out', async () => {
+      const t = tileOf(await tiles(threeCols(), [agingOldest('2026-11-20', { file: undefined, line: undefined })]), 'oldest open');
+      expect(tipOf(t)).toBe('docs · first seen 20 Nov');
+    });
+  });
+  describe('Input tokens', () => {
+    it('sums the costed runs and says how many carry none', async () => {
+      const t = tileOf(await tiles(threeCols()), 'input tokens');
+      expect(t).toHaveTextContent('3.5K');
+      expect(tipOf(t)).toBe('Auditors + skeptics, 2 of 3 runs in range; 1 carry no cost.');
+    });
+    it('all costed', async () => {
+      const t = tileOf(await tiles([colR1(), colR2({ inputTokens: 10 }), colR3()]), 'input tokens');
+      expect(tipOf(t)).toBe('Auditors + skeptics, all 3 runs in range.');
+    });
+    it('imported record: all null reads a dash, never NaN', async () => {
+      const t = tileOf(await tiles([colR1({ inputTokens: null }), colR2(), colR3({ inputTokens: null })]), 'input tokens');
+      expect(t).toHaveTextContent('–');
+      expect(t.textContent).not.toMatch(/NaN|null/);
+      expect(tipOf(t)).toBeNull();
+    });
+  });
+  it('the range picker draws two dots on a day with two runs', async () => {
+    await tiles(threeCols(), [agingOldest()], ['2026-11-12', '2026-11-29', '2026-11-29']);
+    fireEvent.click(screen.getByRole('button', { name: '12 Nov – 29 Nov · 3 runs' }));
+    expect(novDay(29).querySelectorAll('.dp-dots > *')).toHaveLength(2);
+    expect(novDay(12).querySelectorAll('.dp-dots > *')).toHaveLength(1);
   });
 });

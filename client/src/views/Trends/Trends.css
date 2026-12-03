@@ -6,6 +6,11 @@
 .tr-pt { font-size: 15px; font-weight: 600 }
 .tr-none { padding: 10px 0; font-size: 13px }
 
+.tr-sum { display: flex; flex-wrap: wrap; align-items: stretch; gap: 12px }
+/* The size repeats components.css's .gr.big at a higher specificity, as Run's summary does. */
+.tr-sum > .gr.big { align-self: center; width: 56px; height: 52px; border-radius: 14px; font-size: 28px }
+.tr-tiles { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(94px, 1fr)); gap: 6px }
+
 .tr-scroll { overflow-x: auto }
 .tr-mx { display: grid; width: max-content; min-width: 660px }
 .tr-mrow { display: contents }
