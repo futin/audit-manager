@@ -5,6 +5,11 @@ export const SCHEMA = 1;
 export const SEVERITIES = ["Critical", "Important", "Minor"];
 export const CARRIED_REASONS = ["dimension not run", "auditor at line cap"];
 
+/** The `dims.skipped` reason of a dimension nobody asked this run to measure (as opposed to a census reason: nothing to audit). */
+export const NOT_REQUESTED = "not requested";
+/** True when a skip reason is `NOT_REQUESTED`, ignoring case and surrounding whitespace. */
+export const isNotRequested = (reason) => typeof reason === "string" && reason.trim().toLowerCase() === NOT_REQUESTED;
+
 /**
  * Every finding status, in report order, and what it means for the three questions the skill asks of a status:
  *   open      still a defect after this run (the board's open counts, the priors reconcile routes);

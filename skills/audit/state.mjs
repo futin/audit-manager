@@ -1,0 +1,136 @@
+// The repo state: every dimension's latest measurement plus one overall, carried in each run.json as `state`. Pure functions over parsed records; the
+// git-derived `changedSince` is filled in by runjson.mjs, and the reader `stateOf` is added alongside. Imports stay within grade, dimensions and run-schema.
+
+import { DIMENSIONS } from "./dimensions.mjs";
+import { gradeDimension, overallOf } from "./grade.mjs";
+import { isNotRequested } from "./run-schema.mjs";
+
+/**
+ * @typedef {{ status: "measured", depth: "audit", score: number, grade: string, C: number, I: number, M: number, runId: string, commit: string|null,
+ *   tier: string|null, inScope: number|null, readShare: number|null, changedSince: number|null }} MeasuredEntry
+ * @typedef {{ status: "not-applicable", reason: string, runId: string }} NotApplicableEntry
+ * @typedef {MeasuredEntry | NotApplicableEntry} Entry
+ * @typedef {{ basis: string[], overall: { grade: string|null, score: number|null, heldBy: string|null }, dims: Record<string, Entry> }} State
+ */
+
+const isNum = (v) => typeof v === "number";
+/** A recorded count: a whole number, zero or more. Anything else counts as not recorded. */
+const isCount = (v) => Number.isInteger(v) && v >= 0;
+const hasKey = (o, k) => o !== undefined && o !== null && Object.prototype.hasOwnProperty.call(o, k);
+
+/** The denominator of a dimension's Minor term: source LOC (docs LOC for docs) above 0; for an imported record only, total LOC; otherwise none. */
+function denominator(run, dim) {
+  const loc = run.census?.loc;
+  if (!loc) return undefined;
+  const own = dim === "docs" ? loc.docs : loc.source;
+  if (isNum(own) && own > 0) return own;
+  if (run.imported && isNum(loc.total) && loc.total > 0) return loc.total;
+  return undefined;
+}
+
+/**
+ * Scores a record the skill never scored, in memory, with grade.mjs. A record that carries scores (`overall.score` and a `score` on every ran dimension,
+ * null allowed) is returned as is (same object); anything else is regraded whole, and `regraded.printed` keeps the letter the record itself printed.
+ * Pure: the input is never mutated.
+ * @returns {{ run: object, regraded?: { printed: string|null } }}
+ */
+export function regradeRun(run) {
+  const recorded = hasKey(run.overall, "score") && run.dims.run.every((d) => hasKey(run.dimensions[d], "score"));
+  if (recorded) return { run };
+
+  const dimensions = { ...run.dimensions };
+  const entries = [];
+  for (const dim of DIMENSIONS) {
+    if (!run.dims.run.includes(dim)) continue;
+    const d = run.dimensions[dim];
+    if (!d || !isCount(d.C) || !isCount(d.I) || !isCount(d.M)) {
+      const { note: _note, ...rest } = d ?? {};
+      dimensions[dim] = { ...rest, grade: null, score: null };
+      continue;
+    }
+    const { score, grade } = gradeDimension({ C: d.C, I: d.I, M: d.M, loc: denominator(run, dim) });
+    const { note: _note, ...rest } = d;
+    dimensions[dim] = { ...rest, score, grade };
+    entries.push([dim, score]);
+  }
+  const { overallScore, overall, heldBy } = overallOf(entries);
+  return {
+    run: { ...run, dimensions, overall: { grade: overall, bump: false, score: overallScore, ...(heldBy ? { heldBy } : {}) } },
+    regraded: { printed: run.overall?.grade ?? null },
+  };
+}
+
+/** @returns {State["overall"]} the overall over every measured entry, in DIMENSIONS order. */
+function overallOfDims(dims) {
+  const entries = DIMENSIONS.filter((d) => dims[d]?.status === "measured").map((d) => [d, dims[d].score]);
+  const { overallScore, overall, heldBy } = overallOf(entries);
+  return { grade: overall ?? null, score: overallScore ?? null, heldBy: heldBy ?? null };
+}
+
+/**
+ * Folds one (already regraded) run into the previous state: spec "How a run updates the state". Pure. `changedSince` is 0 for a dimension this run measured and
+ * the previous entry's value for the rest; runjson.mjs overwrites those with git's answer.
+ * @param {State|null} previous
+ * @param {object} run
+ * @returns {State}
+ */
+export function applyRun(previous, run) {
+  const dims = { ...(previous?.dims ?? {}) };
+  for (const dim of DIMENSIONS) {
+    const d = run.dimensions?.[dim];
+    if (run.dims.run.includes(dim) && isNum(d?.score)) {
+      dims[dim] = {
+        status: "measured", depth: "audit", score: d.score, grade: d.grade, C: d.C, I: d.I, M: d.M, runId: run.runId, commit: run.commit ?? null,
+        tier: run.tier ?? null, inScope: d.buckets?.inScope ?? null, readShare: d.buckets?.readShare ?? null, changedSince: 0,
+      };
+    }
+  }
+  if (!run.imported) {
+    for (const { dim, reason } of run.dims.skipped) {
+      if (!DIMENSIONS.includes(dim) || isNotRequested(reason)) continue;
+      dims[dim] = { status: "not-applicable", reason, runId: run.runId };
+    }
+  }
+  return { basis: [...(previous?.basis ?? []), run.runId], overall: overallOfDims(dims), dims };
+}
+
+/** True when every applicable dimension of `state` (a DIMENSIONS member not a not-applicable entry, never-requested ones included) was scored by `run`. */
+export function measuredAll(state, run) {
+  const { run: graded } = regradeRun(run);
+  return DIMENSIONS.every((dim) => state.dims[dim]?.status === "not-applicable" || (graded.dims.run.includes(dim) && isNum(graded.dimensions?.[dim]?.score)));
+}
+
+const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const nullableNum = (v) => v === null || isNum(v);
+const nullableStr = (v) => v === null || typeof v === "string";
+
+/** Problems with `run.state` as sentences; empty when the block is absent or valid. Keys outside DIMENSIONS are not allowed here (applyRun never writes them). */
+export function validateState(run) {
+  const state = run?.state;
+  if (state === undefined) return [];
+  if (!isObject(state)) return ["state must be an object"];
+  const errors = [];
+  if (!Array.isArray(state.basis) || state.basis.length === 0 || !state.basis.every((b) => typeof b === "string")) errors.push("state.basis must be a non-empty array of run ids");
+  else if (state.basis[state.basis.length - 1] !== run.runId) errors.push("state.basis must end with the record's own runId");
+  const o = state.overall;
+  if (!isObject(o) || !nullableStr(o.grade) || !nullableNum(o.score) || !nullableStr(o.heldBy)) errors.push("state.overall must be { grade, score, heldBy }, each a value or null");
+  if (!isObject(state.dims)) return [...errors, "state.dims must be an object"];
+  for (const [dim, e] of Object.entries(state.dims)) {
+    const at = `state.dims.${dim}`;
+    if (!DIMENSIONS.includes(dim)) { errors.push(`${at}: not a known dimension`); continue; }
+    if (!isObject(e)) { errors.push(`${at} must be an object`); continue; }
+    if (e.status === "measured") {
+      if (!Number.isInteger(e.score) || e.score < 0 || e.score > 100) errors.push(`${at}.score must be an integer from 0 to 100`);
+      if (typeof e.grade !== "string") errors.push(`${at}.grade must be a letter`);
+      for (const k of ["C", "I", "M"]) if (!isCount(e[k])) errors.push(`${at}.${k} must be a whole number of at least 0`);
+      if (typeof e.runId !== "string") errors.push(`${at}.runId must be a run id`);
+      if (e.depth !== "audit") errors.push(`${at}.depth must be "audit"`);
+      for (const k of ["commit", "tier"]) if (!nullableStr(e[k])) errors.push(`${at}.${k} must be a string or null`);
+      for (const k of ["inScope", "readShare", "changedSince"]) if (!nullableNum(e[k])) errors.push(`${at}.${k} must be a number or null`);
+    } else if (e.status === "not-applicable") {
+      if (typeof e.reason !== "string" || e.reason === "") errors.push(`${at}.reason must be a non-empty string`);
+      if (typeof e.runId !== "string") errors.push(`${at}.runId must be a run id`);
+    } else errors.push(`${at}.status must be "measured" or "not-applicable"`);
+  }
+  return errors;
+}
