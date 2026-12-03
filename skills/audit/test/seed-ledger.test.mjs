@@ -152,3 +152,50 @@ test("a dangling coverage.json symlink is refused without --force too, and nothi
   assert.match(r.stderr, /audits\/coverage\.json is a symlink — refusing to write the ledger through it/);
   assert.deepEqual(fs.readdirSync(outside), []);
 });
+
+// ── Input failures: each exits 1 with its reason and writes no coverage.json ──
+
+const noLedger = (repo) => assert.ok(!fs.existsSync(path.join(repo, "audits", "coverage.json")));
+
+test("--after that is not an ISO time → exit 1 naming it, writes nothing", () => {
+  const fx = fixture(AGENTS);
+  const r = seed(fx, "--after", "yesterday");
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /--after is not an ISO time: yesterday/);
+  noLedger(fx.repo);
+});
+
+test("--at that is not a commit → exit 1 naming it, writes nothing", () => {
+  const fx = fixture(AGENTS);
+  const r = seed({ ...fx, commit: "no-such-ref" });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /not a commit in .*: no-such-ref/);
+  noLedger(fx.repo);
+});
+
+test("no session with that id under the projects dir → exit 1, writes nothing", () => {
+  const fx = fixture(AGENTS);
+  const other = "99999999-8888-7777-6666-555555555555";
+  const r = spawnSync(process.execPath, [SEED_CLI, other, "--at", fx.commit, "--tier", "deep", "--repo", fx.repo], {
+    encoding: "utf8", env: { ...process.env, HOME: fx.home },
+  });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, new RegExp(`no session ${other} under ~/\\.claude/projects`));
+  noLedger(fx.repo);
+});
+
+test("a session whose agents name no dimension → exit 1 counting the skipped agents, writes nothing", () => {
+  const fx = fixture({ sk: AGENTS.sk, other: { description: "explore the repo", ts: "2026-11-29T12:31:00.000Z", prompt: "Look around.", reads: [["src/b.ts"]] } });
+  const r = seed(fx);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, new RegExp(`no auditors found in session ${SID} \\(skipped 2 agents with no dimension\\)`));
+  noLedger(fx.repo);
+});
+
+test("a file the transcript read that does not exist at --at gets no entry; the files that do still seed", () => {
+  const fx = fixture({ bug: { description: "audit bugs 1/1", ts: "2026-11-29T12:15:00.000Z", prompt: "x", reads: [["src/b.ts"], ["src/new.ts"]] } });
+  fs.writeFileSync(path.join(fx.repo, "src", "new.ts"), "n\n".repeat(10));
+  const r = seed(fx);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(Object.keys(ledgerOf(fx.repo).entries), ["src/b.ts"]);
+});

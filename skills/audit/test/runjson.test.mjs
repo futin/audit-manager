@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { transcriptUsage } from "../reads.mjs";
 import { assignIds, buildRun, sumUsage } from "../runjson.mjs";
+import { renderReport } from "../render-report.mjs";
 import { validateRun } from "../run-schema.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -32,8 +33,12 @@ test("sumUsage: two auditor transcripts, one repeating a message id three times 
 
 /** A $STATE as SKILL.md leaves it before §6, plus a HOME holding the agents' transcripts. */
 const SCORED = { "fe-be": { score: 37, grade: "D" }, security: { score: 90, grade: "A" }, overall: "D", overallScore: 52, heldBy: "fe-be" };
+const CENSUS = {
+  inventory: { fileCount: 3, locByLang: { ".json": 5, ".ts": 120, ".md": 30 } }, loc: { source: 100, docs: 30 },
+  deadCode: { applicable: true, tools: { knip: { status: "ran", source: "local", version: "5.88.1" }, jscpd: { status: "not-installed" } } },
+};
 
-function stateFixture({ routed = [{ id: "F-old-3", route: "carried-unchanged", dim: "fe-be", firstSeen: "2026-11-01" }], grades = SCORED } = {}) {
+function stateFixture({ routed = [{ id: "F-old-3", route: "carried-unchanged", dim: "fe-be", firstSeen: "2026-11-01" }], grades = SCORED, census = CENSUS } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "runjson-"));
   const state = path.join(root, "state");
   const home = path.join(root, "home");
@@ -65,10 +70,7 @@ function stateFixture({ routed = [{ id: "F-old-3", route: "carried-unchanged", d
     finding({ file: "c.ts", line: 2, status: "carried-unchanged", priorId: "F-old-3" }),
   ]);
   w("grades.json", grades);
-  w("census.json", {
-    inventory: { fileCount: 3, locByLang: { ".json": 5, ".ts": 120, ".md": 30 } }, loc: { source: 100, docs: 30 },
-    deadCode: { applicable: true, tools: { knip: { status: "ran", source: "local", version: "5.88.1" }, jscpd: { status: "not-installed" } } },
-  });
+  w("census.json", census);
   w("manifest.json", { invokedAt: "/repos/demo", repo: "/repos/demo", tier: "deep", dimensions: ["fe-be", "security"], date: "2026-11-30" });
   w("report-extras.json", {
     reportPath: "audits/2026-11-30-audit.md", priorReport: "2026-11-29-audit.md", notCovered: ["nothing else"], unparsed: ["bad | line"],
@@ -145,6 +147,23 @@ test("buildRun: no cap → no heldBy key; nothing ran → overall.score is null;
   const none = stateFixture({ grades: { overall: null, overallScore: null } });
   assert.equal(runCli(none).status, 0);
   assert.equal(JSON.parse(fs.readFileSync(none.out, "utf8")).overall.score, null);
+});
+
+test("census deadCode: a measurement error and a not-applicable census each reach run.json and the report header", () => {
+  const cases = [
+    [{ ...CENSUS, errors: { deadCode: "boom" } }, { error: "boom" }, "- **dead-code tools:** measurement failed — boom"],
+    [{ ...CENSUS, deadCode: { applicable: false, reason: "no package.json at repo root" } }, { applicable: false, reason: "no package.json at repo root" },
+      "- **dead-code tools:** n/a — no package.json"],
+  ];
+  for (const [census, deadCode, line] of cases) {
+    const fx = stateFixture({ census });
+    const r = runCli(fx);
+    assert.equal(r.status, 0, r.stderr);
+    const run = JSON.parse(fs.readFileSync(fx.out, "utf8"));
+    assert.deepEqual(validateRun(run), []);
+    assert.deepEqual(run.census.deadCode, deadCode);
+    assert.ok(renderReport(run).split("\n").includes(line), line);
+  }
 });
 
 test("CLI: an unknown flag or a flag missing its value → exit 2 with usage, writes nothing", () => {

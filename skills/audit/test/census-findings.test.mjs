@@ -102,6 +102,13 @@ test("file: stale with a dead link is one entry at line 1", () => {
   assert.equal(f.evidence, "docs-sync: stale; changed: src/b.ts; 1 dead: docs/gone.md (no such file)");
 });
 
+test("file: a sync state this script does not know is filed under its own name, never dropped; dead links still append", () => {
+  const f = one(doc("docs/a.md", "exotic"));
+  assert.deepEqual([f.key, f.line, f.claim, f.evidence], ["docs-sync:docs/a.md", 1, "docs-sync reports it exotic", "docs-sync: exotic"]);
+  const dead = one(doc("docs/a.md", "exotic", { dead: [{ line: 4, target: "docs/gone.md", reason: "no such file" }] }));
+  assert.equal(dead.evidence, "docs-sync: exotic; 1 dead: docs/gone.md (no such file)");
+});
+
 test("file: a current doc with no dead link gives no entry", () => {
   assert.deepEqual(fileFindings({ census: censusOf([doc("docs/a.md", "current")]), scopePath: "." }).findings, []);
 });

@@ -617,6 +617,35 @@ test('parsePlan throws on a duplicate path across both lists', () => {
   assert.throws(() => parsePlan(text), /duplicate path/)
 })
 
+test('parsePlan throws on each misplaced line, naming the rule', () => {
+  const HEAD = 'docs-sync-plan: 1\nlayout: standard-1\n'
+  const cases = [
+    ['docs: inline', `${HEAD}docs: a.md\n`, /plan:3.*docs: takes no inline value/],
+    ['path outside a list', `${HEAD}  - path: a.md\n`, /plan:3.*list item outside docs: or out-of-scope:/],
+    ['path under overlap-ok', `${HEAD}overlap-ok:\n  - path: a.md\n`, /plan:4.*overlap-ok items are `- pair: a ~ b`, not paths/],
+    ['pair outside overlap-ok', `${HEAD}docs:\n  - pair: a.md ~ b.md\n`, /plan:4.*pair: belongs to overlap-ok items/],
+    ['reason on a docs item', `${HEAD}docs:\n  - path: a.md\n    reason: why\n`, /plan:5.*reason: belongs to out-of-scope items/],
+    ['kind on an out-of-scope item', `${HEAD}out-of-scope:\n  - path: a.md\n    kind: guide\n`, /plan:5.*kind: belongs to docs items/],
+    ['note on an overlap-ok item', `${HEAD}overlap-ok:\n  - pair: a.md ~ b.md\n    note: x\n`, /plan:5.*note: belongs to docs items/],
+    ['no layout', 'docs-sync-plan: 1\ndocs:\n  - path: a.md\n    kind: overview\n', /plan: layout is required/],
+  ]
+  for (const [name, text, re] of cases) assert.throws(() => parsePlan(text), re, name)
+})
+
+test('--stamp outside a git repository exits 2 and leaves the doc byte-identical', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'provenance-nogit-'))
+  const doc = path.join(dir, 'README.md')
+  const body = docWith(['src/a.ts'])
+  fs.writeFileSync(doc, body)
+  const r = spawnSync('node', [SCRIPT, '--repo', dir, '--stamp', 'README.md'], {
+    encoding: 'utf8',
+    env: { ...process.env, GIT_CEILING_DIRECTORIES: path.dirname(dir) },
+  })
+  assert.equal(r.status, 2, r.stderr)
+  assert.match(r.stderr, /not a git repository/)
+  assert.equal(fs.readFileSync(doc, 'utf8'), body)
+})
+
 test('parsePlan throws on an unknown kind', () => {
   const text = `docs-sync-plan: 1\nlayout: standard-1\ndocs:\n  - path: a.md\n    kind: essay\n`
   assert.throws(() => parsePlan(text), /unknown kind/)

@@ -16,7 +16,8 @@ const REPO = path.join(SKILL_DIR, "..", "..");
 const CLI_URL = pathToFileURL(path.join(SKILL_DIR, "cli.mjs")).href;
 
 const SKILL_CLIS = [
-  "census", "checkpoint", "grade", "import-legacy", "merge-ledger", "reconcile", "record", "register", "render-report", "runjson", "scope", "seed-ledger",
+  "census", "census-findings", "checkpoint", "grade", "import-legacy", "merge-ledger", "reconcile", "record", "register", "render-report", "runjson", "scope",
+  "seed-ledger",
 ].map((n) => `${n}.mjs`);
 const BIN_CLIS = ["plugin-sync.js", "tailnet.js"];
 
@@ -82,6 +83,11 @@ test("the realpath entry guard lives in cli.mjs only, and every CLI uses isMain(
   for (const f of [...SKILL_CLIS.map((n) => path.join(SKILL_DIR, n)), ...BIN_CLIS.map((n) => path.join(REPO, "bin", n))]) {
     assert.match(fs.readFileSync(f, "utf8"), /isMain\(import\.meta\.url\)/, `${path.relative(REPO, f)} does not use the shared guard`);
   }
+});
+
+test("SKILL_CLIS is exactly the skills/audit/ scripts that guard a main with isMain(import.meta.url), so the two tests above miss no CLI", () => {
+  const guarded = fs.readdirSync(SKILL_DIR).filter((f) => f.endsWith(".mjs") && /isMain\(import\.meta\.url\)/.test(fs.readFileSync(path.join(SKILL_DIR, f), "utf8")));
+  assert.deepEqual([...SKILL_CLIS].sort(), guarded.sort());
 });
 
 test("through a symlink to skills/audit/, every skill CLI run with no arguments still runs its main", () => {
