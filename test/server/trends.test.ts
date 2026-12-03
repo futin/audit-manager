@@ -1,20 +1,20 @@
 import { buildTrends } from '../../server/src/rows/trends';
 import { OPEN_STATUSES, openCounts } from '../../shared/derive';
 import type { Finding, Run, RunRecord } from '../../shared/types';
-import { baseRun, runAt } from '../fixtures';
+import { loadSkill } from '../../server/src/skill/skill';
+import type { Skill } from '../../server/src/skill/skill';
+import { measuredRun, runAt } from '../fixtures';
 
-const DIMS = ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security'];
+let skill: Skill;
+beforeAll(async () => {
+  skill = await loadSkill();
+});
 const rec = (run: Run, runDay = run.runId.slice(0, 4) + '-' + run.runId.slice(4, 6) + '-' + run.runId.slice(6, 8)): RunRecord => ({
   file: `${runDay}-audit.json`,
   runDay,
   run
 });
-const withDims = (runId: string, ran: string[], grades: Record<string, 'A' | 'B' | 'C' | 'D' | 'E' | 'F'>, scores: Record<string, number> = {}): Run => {
-  const run = runAt(runId);
-  run.dims = { run: ran, skipped: [] };
-  run.dimensions = Object.fromEntries(Object.entries(grades).map(([d, grade]) => [d, { grade, score: scores[d] ?? null, C: 0, I: 0, M: 0 }]));
-  return run;
-};
+const withScores = (runId: string, scores: Record<string, number>, skipped: { dim: string; reason: string }[] = []): Run => measuredRun(runId, scores, skipped);
 const finding = (id: string, status: Finding['status'], severity: Finding['severity'], firstSeen: string): Finding => ({
   id,
   status,
@@ -27,11 +27,11 @@ const finding = (id: string, status: Finding['status'], severity: Finding['sever
 describe('buildTrends', () => {
   it('carried grade', () => {
     const runs = [
-      rec(withDims('20261101T090000-aaaaaaa', ['fe-be'], { 'fe-be': 'C' }, { 'fe-be': 65 })),
-      rec(withDims('20261102T090000-bbbbbbb', ['docs'], { docs: 'A' }, { docs: 95 })),
-      rec(withDims('20261103T090000-ccccccc', ['fe-be', 'security'], { 'fe-be': 'B', security: 'A' }, { 'fe-be': 80, security: 91 }))
+      rec(withScores('20261101T090000-aaaaaaa', { 'fe-be': 65 })),
+      rec(withScores('20261102T090000-bbbbbbb', { docs: 95 })),
+      rec(withScores('20261103T090000-ccccccc', { 'fe-be': 80, security: 91 }))
     ];
-    const t = buildTrends(runs, { last: 'all' }, DIMS, 0, 0);
+    const t = buildTrends(runs, { last: 'all' }, skill, 0, 0);
     expect(t.columns.map((c) => c.grades['fe-be'])).toEqual([
       { grade: 'C', score: 65, carried: false },
       { grade: 'C', score: 65, carried: true },
@@ -59,7 +59,7 @@ describe('buildTrends', () => {
       '20261129T090000-fffffff',
       '20261129T150000-ggggggg'
     ];
-    const t = buildTrends(ids.map((id) => rec(runAt(id))), { last: 5 }, DIMS, 0, 0);
+    const t = buildTrends(ids.map((id) => rec(runAt(id))), { last: 5 }, skill, 0, 0);
     expect(t.columns.map((c) => c.runId)).toEqual(ids.slice(2));
     expect(t.total).toBe(7);
     expect(t.columns.filter((c) => c.runDay === '2026-11-29')).toHaveLength(2);
@@ -67,17 +67,38 @@ describe('buildTrends', () => {
 
   it('from/to inclusive', () => {
     const runs = ['20261101T090000-aaaaaaa', '20261115T090000-bbbbbbb', '20261130T090000-ccccccc'].map((id) => rec(runAt(id)));
-    const t = buildTrends(runs, { from: '2026-11-15', to: '2026-11-30' }, DIMS, 0, 0);
+    const t = buildTrends(runs, { from: '2026-11-15', to: '2026-11-30' }, skill, 0, 0);
     expect(t.columns.map((c) => c.runDay)).toEqual(['2026-11-15', '2026-11-30']);
   });
 
-  it('carry starts inside the range', () => {
+  it('a range showing only the newest two of four runs carries a dimension last measured before it', () => {
     const runs = [
-      rec(withDims('20261101T090000-aaaaaaa', ['fe-be'], { 'fe-be': 'C' })),
-      rec(withDims('20261102T090000-bbbbbbb', ['docs'], { docs: 'A' }))
+      rec(withScores('20261101T090000-aaaaaaa', { 'fe-be': 65 })),
+      rec(withScores('20261102T090000-bbbbbbb', { docs: 95 })),
+      rec(withScores('20261103T090000-ccccccc', { security: 91 })),
+      rec(withScores('20261104T090000-ddddddd', { docs: 96 }))
     ];
-    const t = buildTrends(runs, { last: 1 }, DIMS, 0, 0);
-    expect(t.columns[0].grades['fe-be']).toEqual({ grade: null, score: null, carried: false });
+    const t = buildTrends(runs, { last: 2 }, skill, 0, 0);
+    expect(t.columns.map((c) => c.grades['fe-be'])).toEqual([
+      { grade: 'C', score: 65, carried: true },
+      { grade: 'C', score: 65, carried: true }
+    ]);
+    expect(t.columns.map((c) => c.grades.docs)).toEqual([
+      { grade: 'A', score: 95, carried: true },
+      { grade: 'A', score: 96, carried: false }
+    ]);
+  });
+
+  it('a not-applicable dimension has no grade, is not carried and says why', () => {
+    const runs = [
+      rec(withScores('20261101T090000-aaaaaaa', { 'fe-be': 65 }, [{ dim: 'db', reason: 'no database in this repo' }])),
+      rec(withScores('20261102T090000-bbbbbbb', { docs: 95 }))
+    ];
+    const t = buildTrends(runs, { last: 'all' }, skill, 0, 0);
+    expect(t.columns.map((c) => c.grades.db)).toEqual([
+      { grade: null, score: null, carried: false, notApplicable: { reason: 'no database in this repo' } },
+      { grade: null, score: null, carried: false, notApplicable: { reason: 'no database in this repo' } }
+    ]);
   });
 
   it('aging order', () => {
@@ -90,7 +111,7 @@ describe('buildTrends', () => {
       finding('e', 'refuted', 'Critical', '2026-11-01'),
       finding('f', 'carried-not-run', 'Important', '2026-11-27')
     ];
-    const t = buildTrends([rec(run)], { last: 'all' }, DIMS, 0, 0);
+    const t = buildTrends([rec(run)], { last: 'all' }, skill, 0, 0);
     // `carried-not-run` is still open: its dimension did not run, so nothing resolved it.
     expect(t.aging.map((a) => a.id)).toEqual(['b', 'c', 'f', 'a']);
     expect(t.aging[0]).toMatchObject({ runId: run.runId, firstSeen: '2026-11-20', claim: 'b', status: 'still-open' });
@@ -100,7 +121,7 @@ describe('buildTrends', () => {
     const run = runAt('20261130T090000-aaaaaaa');
     const statuses: Finding['status'][] = ['new', 'still-open', 'carried-unchanged', 'carried-not-run', 'resolved', 'refuted'];
     run.findings = statuses.map((s) => finding(s, s, 'Minor', '2026-11-27'));
-    const t = buildTrends([rec(run)], { last: 'all' }, DIMS, 0, 0);
+    const t = buildTrends([rec(run)], { last: 'all' }, skill, 0, 0);
     expect(new Set(t.aging.map((a) => a.status))).toEqual(new Set(statuses.filter((s) => OPEN_STATUSES.has(s))));
     expect(t.aging).toHaveLength(openCounts(run.findings).M);
   });
@@ -108,21 +129,21 @@ describe('buildTrends', () => {
   it('aging caps at 10 from 12 open findings', () => {
     const run = runAt('20261130T090000-aaaaaaa');
     run.findings = Array.from({ length: 12 }, (_, i) => finding(`f${i}`, 'new', 'Minor', `2026-11-${String(10 + i).padStart(2, '0')}`));
-    const t = buildTrends([rec(run)], { last: 'all' }, DIMS, 0, 0);
+    const t = buildTrends([rec(run)], { last: 'all' }, skill, 0, 0);
     expect(t.aging).toHaveLength(10);
     expect(t.aging[0].id).toBe('f0');
   });
 
-  it('a range starting mid-history carries nothing in from before it, and the first column carries no score', () => {
+  it('a range starting mid-history carries from before it, and each column shows the state after its run', () => {
     const runs = [
-      rec(withDims('20261101T090000-aaaaaaa', ['fe-be'], { 'fe-be': 'C' }, { 'fe-be': 65 })),
-      rec(withDims('20261102T090000-bbbbbbb', ['docs'], { docs: 'A' }, { docs: 95 })),
-      rec(withDims('20261103T090000-ccccccc', ['fe-be'], { 'fe-be': 'B' }, { 'fe-be': 80 })),
-      rec(withDims('20261104T090000-ddddddd', ['security'], { security: 'A' }, { security: 91 }))
+      rec(withScores('20261101T090000-aaaaaaa', { 'fe-be': 65 })),
+      rec(withScores('20261102T090000-bbbbbbb', { docs: 95 })),
+      rec(withScores('20261103T090000-ccccccc', { 'fe-be': 80 })),
+      rec(withScores('20261104T090000-ddddddd', { security: 91 }))
     ];
-    const t = buildTrends(runs, { from: '2026-11-02', to: '2026-11-04' }, DIMS, 0, 0);
+    const t = buildTrends(runs, { from: '2026-11-02', to: '2026-11-04' }, skill, 0, 0);
     expect(t.columns.map((c) => c.grades['fe-be'])).toEqual([
-      { grade: null, score: null, carried: false },
+      { grade: 'C', score: 65, carried: true },
       { grade: 'B', score: 80, carried: false },
       { grade: 'B', score: 80, carried: true }
     ]);
@@ -131,6 +152,7 @@ describe('buildTrends', () => {
       { grade: 'A', score: 95, carried: true },
       { grade: 'A', score: 95, carried: true }
     ]);
+    expect(t.columns.map((c) => c.overallScore)).toEqual(runs.slice(1).map((r, i) => skill.state.stateAfter(runs.slice(0, i + 2), r.run.runId)?.overall.score));
   });
 
   it('columns count their own new and resolved findings', () => {
@@ -145,7 +167,7 @@ describe('buildTrends', () => {
     ];
     const newer = runAt('20261102T090000-bbbbbbb');
     newer.findings = [finding('g', 'new', 'Minor', '2026-11-02'), ...['h', 'i', 'j', 'k'].map((id) => finding(id, 'resolved', 'Minor', '2026-10-01'))];
-    const t = buildTrends([rec(older), rec(newer)], { last: 'all' }, DIMS, 2, 3);
+    const t = buildTrends([rec(older), rec(newer)], { last: 'all' }, skill, 2, 3);
     expect(t.columns.map((c) => [c.added, c.resolved])).toEqual([
       [3, 2],
       [1, 4]
@@ -154,19 +176,20 @@ describe('buildTrends', () => {
     expect(t).not.toHaveProperty('newest');
   });
 
-  it('overallScore comes from the record and regraded only from a regraded record', () => {
-    const scored = runAt('20261101T090000-aaaaaaa');
-    scored.overall = { grade: 'D', bump: false, score: 52, heldBy: 'bugs' };
-    const unscored = runAt('20261102T090000-bbbbbbb');
-    unscored.overall = { grade: 'A', bump: false, score: 92 };
-    const t = buildTrends([rec(scored), { ...rec(unscored), regraded: { printed: 'B' } }], { last: 'all' }, DIMS, 0, 0);
+  it('overall and overallScore are the state after that run, and regraded only marks a regraded record', () => {
+    const first = withScores('20261101T090000-aaaaaaa', { 'fe-be': 50 });
+    const second = withScores('20261102T090000-bbbbbbb', { docs: 95 });
+    const recs = [rec(first), { ...rec(second), regraded: { printed: 'B' } }];
+    const t = buildTrends(recs, { last: 'all' }, skill, 0, 0);
+    const after = recs.map((r) => skill.state.stateAfter(recs, r.run.runId)!.overall);
     expect(t.columns.map((c) => [c.overall, c.overallScore, c.regraded])).toEqual([
-      ['D', 52, false],
-      ['A', 92, true]
+      [after[0].grade, after[0].score, false],
+      [after[1].grade, after[1].score, true]
     ]);
+    expect(after[1].score).not.toBe(second.overall?.score);
   });
 
   it('no runs gives no columns', () => {
-    expect(buildTrends([], { last: 'all' }, DIMS, 0, 0)).toEqual({ total: 0, mdOnly: 0, unreadable: 0, columns: [], aging: [] });
+    expect(buildTrends([], { last: 'all' }, skill, 0, 0)).toEqual({ total: 0, mdOnly: 0, unreadable: 0, columns: [], aging: [] });
   });
 });

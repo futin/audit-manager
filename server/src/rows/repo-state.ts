@@ -20,8 +20,8 @@ const diff = (a: number | null, b: number | null): number | null => (a === null 
 
 const overallOf = (state: RepoState | null): Overall => ({ grade: state?.overall.grade ?? null, score: state?.overall.score ?? null });
 
-/** One repo's records as `stateOf` reads them, with lookups the shapes below share. */
-class RepoStateReader {
+/** One repo's records as `stateOf` reads them, with lookups the shapes below share (Trends reads its per-column states through it too). */
+export class RepoStateReader {
   /** One record per run id, ordered by run id: the skill's rule for duplicate ids. */
   readonly records: RunRecord[];
   private readonly days: Map<string, string>;

@@ -133,7 +133,7 @@ export class RowsService {
   trends(id: string, query: { last?: unknown; from?: unknown; to?: unknown }): TrendsResponse {
     const row = this.row(id);
     const range = parseRange(query);
-    return buildTrends(row.runs, range, this.skill.DIMENSIONS, row.mdOnly, row.unreadable.length);
+    return buildTrends(row.runs, range, this.skill, row.mdOnly, row.unreadable.length);
   }
 }
 

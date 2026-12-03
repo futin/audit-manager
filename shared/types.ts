@@ -227,7 +227,8 @@ export type TrendColumn = {
   /** Findings with status `new` / `resolved` in this run's own record. */
   added: number;
   resolved: number;
-  grades: Record<string, { grade: string | null; score: number | null; carried: boolean }>;
+  /** `carried`: the state's entry for the dimension came from an earlier run than this column's. `notApplicable`: the state holds it as not applicable. */
+  grades: Record<string, { grade: string | null; score: number | null; carried: boolean; notApplicable?: { reason: string } }>;
   open: Counts;
 };
 
