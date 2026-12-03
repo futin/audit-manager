@@ -7,7 +7,7 @@ import type { StateData } from './StateView';
 type Entry = StateData['dims'][string];
 
 /** The score bar's fill class: the grade chip's colour family. */
-const BAR: Record<string, string> = { gG: 'bG', gC: 'bC', gD: 'bD', gE: 'bE', gF: 'bF', gN: 'bN' };
+const BAR: Record<string, string> = { gG: 'st-bG', gC: 'st-bC', gD: 'st-bD', gE: 'st-bE', gF: 'st-bF', gN: 'st-bN' };
 
 /**
  * `/audit <dim>` copied to the clipboard. The same for a scoped registry entry: SKILL.md's invocation grammar has no scope token, a scoped audit is
@@ -91,7 +91,7 @@ export function DimensionCard({ dim, entry, heldBy, overall, openHref, staleDays
       </div>
       <div className="st-body">
         <div className="st-head">
-          <span className={`gr st-lg ${cls}${stale ? ' stale' : ''}`}>{entry.grade}</span>
+          <span className={`gr st-lg ${cls}${stale ? ' st-stale' : ''}`}>{entry.grade}</span>
           <span className="st-score">{entry.score}</span>
           <span className="rv-sp" />
           <span className="pill st-k">{entry.depth}</span>
@@ -120,7 +120,7 @@ export function DimensionCard({ dim, entry, heldBy, overall, openHref, staleDays
           ) : (
             <>
               <span className="st-bar st-grow">
-                <i className="bL" style={{ width: `${pct}%` }} />
+                <i className="st-bL" style={{ width: `${pct}%` }} />
               </span>
               <span className="st-read">{pct}% read</span>
             </>

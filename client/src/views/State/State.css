@@ -32,20 +32,20 @@
 .st-body { display: flex; flex-direction: column; gap: 11px; flex: 1 }
 .st-head { display: flex; align-items: center; gap: 10px }
 .gr.st-lg { width: 40px; height: 36px; border-radius: 10px; font-size: 19px }
-.gr.stale { box-shadow: 0 0 0 2px var(--strip), 0 0 0 3.5px var(--amber) }
+.gr.st-stale { box-shadow: 0 0 0 2px var(--strip), 0 0 0 3.5px var(--amber) }
 .st-score { font-size: 28px; font-weight: 700; letter-spacing: -.02em; line-height: 1 }
 .st-day { white-space: nowrap; flex: none }
 
 .st-bar { display: block; height: 6px; border-radius: 99px; background: var(--steel); overflow: hidden; min-width: 40px }
 .st-bar > i { display: block; height: 100%; border-radius: 99px }
 .st-grow { flex: 1 }
-.bG { background: var(--green-solid) }
-.bC { background: var(--mustard) }
-.bD { background: var(--amber) }
-.bE { background: var(--amber) }
-.bF { background: var(--red) }
-.bN { background: transparent }
-.bL { background: var(--ink2) }
+.st-bG { background: var(--green-solid) }
+.st-bC { background: var(--mustard) }
+.st-bD { background: var(--amber) }
+.st-bE { background: var(--amber) }
+.st-bF { background: var(--red) }
+.st-bN { background: transparent }
+.st-bL { background: var(--ink2) }
 
 .st-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px }
 .st-tile { background: var(--board); border-radius: 10px; padding: 9px 10px 8px; display: flex; flex-direction: column; gap: 2px; min-width: 0 }

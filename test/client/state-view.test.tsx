@@ -12,8 +12,8 @@ const ID = 'cad';
 type Data = NonNullable<StateViewData['state']>;
 type Dims = Data['dims'];
 
-function okRow(name = 'claude-agents-dashboard'): RowSummary {
-  return { id: ID, name, path: `/p/${name}`, scope: '', state: 'ok', latest: null, hasPrior: true, repoState: null, runCount: 4, mdOnly: 0, unreadable: [] };
+function okRow(name = 'claude-agents-dashboard', scope = ''): RowSummary {
+  return { id: ID, name, path: `/p/${name}`, scope, state: 'ok', latest: null, hasPrior: true, repoState: null, runCount: 4, mdOnly: 0, unreadable: [] };
 }
 const bareRow = (state: 'no-run-record' | 'folder-not-found'): RowSummary => ({
   id: ID, name: 'guide-manager', path: '/x/gone', scope: '', state, latest: null, hasPrior: false, repoState: null, runCount: 0, mdOnly: 0, unreadable: []
@@ -175,7 +175,7 @@ describe('StateView dimension cards', () => {
     const c = dimCard('architecture');
     expect(within(c).getByText('stale · 21 d')).toBeInTheDocument();
     expect(within(c).queryByText(/caps overall/)).not.toBeInTheDocument();
-    expect(c.querySelector('.gr')).toHaveClass('stale');
+    expect(c.querySelector('.gr')).toHaveClass('st-stale');
     expect(tile(c, 'since measured')).toHaveClass('warn');
     expect(screen.queryByText(/caps overall/)).not.toBeInTheDocument();
   });
@@ -217,12 +217,12 @@ describe('StateView dimension cards', () => {
   });
 
   it.each([
-    ['an unscoped row', 'claude-agents-dashboard'],
-    ['a scoped row', 'brick › apps/web']
-  ])('the command chip copies /audit <dim> on %s', async (_label, name) => {
+    ['an unscoped row', 'claude-agents-dashboard', ''],
+    ['a scoped row', 'brick › apps/web', 'apps/web']
+  ])('the command chip copies /audit <dim> on %s', async (_label, name, scope) => {
     const writeText = jest.fn(() => Promise.resolve());
     Object.assign(navigator, { clipboard: { writeText } });
-    await renderState(workedExample(), { row: okRow(name) });
+    await renderState(workedExample(), { row: okRow(name, scope) });
     fireEvent.click(within(dimCard('tests')).getByRole('button', { name: /\/audit tests/ }));
     expect(writeText).toHaveBeenCalledWith('/audit tests');
   });
