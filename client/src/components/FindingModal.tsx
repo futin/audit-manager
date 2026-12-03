@@ -50,6 +50,12 @@ export function FindingModal({ rows, index, today, onIndex, onClose }: Props) {
     return () => before?.focus();
   }, []);
 
+  // Stepping to an end disables the focused button; keep focus in the dialog so Escape and the arrows keep working.
+  useEffect(() => {
+    const at = document.activeElement;
+    if (!panel.current?.contains(at) || (at instanceof HTMLButtonElement && at.disabled)) panel.current?.focus();
+  }, [index]);
+
   const row = rows[index];
   if (!row) return null;
   const last = rows.length - 1;
@@ -125,8 +131,8 @@ export function FindingModal({ rows, index, today, onIndex, onClose }: Props) {
               <div className="fm-blk">
                 <h4>Cited files</h4>
                 <div className="fm-cited">
-                  {f.cited.map((c) => (
-                    <LocationChip key={c.path} file={c.path} version={c.v} />
+                  {f.cited.map((c, i) => (
+                    <LocationChip key={`${i}-${c.path}`} file={c.path} version={c.v} />
                   ))}
                 </div>
               </div>

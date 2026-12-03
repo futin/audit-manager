@@ -19,7 +19,7 @@ export function SeverityCounts({ counts, size = 'md' }: { counts: Counts; size?:
   );
 }
 
-const TONE: Record<Severity, string> = { Critical: 'pill r', Important: 'pill a', Minor: 'pill' };
+const TONE: Record<Severity, string> = { Critical: 'sv lg r', Important: 'sv lg a', Minor: 'sv lg' };
 
 /** One finding's severity: Critical red, Important amber, Minor neutral. */
 export function SeverityChip({ severity }: { severity: Severity }) {

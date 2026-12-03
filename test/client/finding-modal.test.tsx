@@ -107,6 +107,24 @@ describe('FindingModal frame', () => {
     expect(screen.getByRole('button', { name: 'Next finding' })).toBeDisabled();
   });
 
+  it('keeps focus in the dialog when Next turns disabled at the last item', () => {
+    function Walk() {
+      const [i, setI] = useState(1);
+      return <FindingModal rows={threeRows()} index={i} today={TODAY} onIndex={setI} onClose={onClose} />;
+    }
+    const onClose = jest.fn();
+    render(<Walk />);
+    const next = screen.getByRole('button', { name: 'Next finding' });
+    next.focus();
+    fireEvent.click(next);
+    expect(next).toBeDisabled();
+    const dialog = screen.getByRole('dialog');
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(next);
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it('ignores arrows typed in an input or textarea', () => {
     const a = modal();
     const input = document.createElement('input');
