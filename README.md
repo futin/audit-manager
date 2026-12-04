@@ -1,5 +1,13 @@
 # audit-manager
 
+Code-health grades for every repo you work on. Claude Code skills audit a codebase across eight dimensions and write a severity-ranked report with
+`file:line` evidence; a local board gathers every audited repo's grades, open findings and trend in one place, so you can see at a glance which repo needs
+attention and whether it is getting better or worse.
+
+![Board overview: each repo's overall grade, per-dimension grades, open findings and change since its prior state](docs/images/overview.png)
+
+<sub>The board's overview, shown with demo data.</sub>
+
 Claude Code plugin that holds four skills. `/audit` is a whole-repo weakness audit (architecture, FE/BE seams, DB, runtime, tests, docs drift, bugs, security)
 that writes one severity-ranked report with `file:line` evidence and a 0–100 score with an A–F letter per dimension. `/docs-sync` keeps reference docs in line
 with the code by each doc's provenance stamp, against `docs/.docs-sync.yml`. `/tests-sync` measures test coverage per source file and commits a stamp that gates
