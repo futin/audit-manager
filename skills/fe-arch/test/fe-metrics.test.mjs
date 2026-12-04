@@ -1,0 +1,406 @@
+// Tests for fe-metrics.mjs: fixture source trees built in tmpdirs, scanned in-process; only exit codes and --json spawn the CLI.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import { layerOf, renderText, scan } from "../tools/fe-metrics.mjs";
+
+const CLI = new URL("../tools/fe-metrics.mjs", import.meta.url).pathname;
+
+const made = [];
+process.on("exit", () => {
+  for (const dir of made) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+/** Writes `files` (relative path to content) into a fresh tmpdir and returns its real path. */
+function tree(files) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fe-metrics-")));
+  made.push(dir);
+  for (const [rel, content] of Object.entries(files)) {
+    const abs = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, content);
+  }
+  return dir;
+}
+
+const edge = (m, from, to) => m.edges.find((e) => e.from === from && e.to === to);
+
+test("layerOf: first segment, second under components/ and features/, (root) and (app)", () => {
+  assert.equal(layerOf("lib/x.ts"), "lib");
+  assert.equal(layerOf("components/board/A.tsx"), "components/board");
+  assert.equal(layerOf("components/board/orchestrate/T.ts"), "components/board");
+  assert.equal(layerOf("components/Side.tsx"), "components/(root)");
+  assert.equal(layerOf("features/auth/x.ts"), "features/auth");
+  assert.equal(layerOf("features/f.ts"), "features/(root)");
+  assert.equal(layerOf("App.tsx"), "(app)");
+});
+
+test("scan skips tests, node_modules, dist, build and non-source files", () => {
+  const root = tree({
+    "lib/a.ts": "",
+    "lib/a.test.ts": "",
+    "lib/b.spec.tsx": "",
+    "lib/__tests__/c.ts": "",
+    "node_modules/p/i.js": "",
+    "dist/x.js": "",
+    "build/y.js": "",
+    "styles.css": "",
+  });
+  assert.equal(scan(root).totals.files, 1);
+});
+
+test("scan counts the five import forms, not require, and edges only source specifiers", () => {
+  const root = tree({
+    "components/archive/A.tsx": [
+      "import x from 'react'",
+      "import type { T } from '../board/T'",
+      "import './A.css'",
+      "export { y } from '../board/Y'",
+      "const L = () => import('../board/L')",
+      "const r = require('../board/R')",
+    ].join("\n"),
+  });
+  const m = scan(root);
+  assert.equal(m.totals.imports, 5);
+  assert.equal(m.totals.typeOnlyImports, 1);
+  assert.equal(m.edges.length, 1);
+  const e = m.edges[0];
+  assert.deepEqual([e.from, e.to, e.count, e.typeOnlyCount, e.typeOnly], ["components/archive", "components/board", 3, 1, false]);
+});
+
+test("inline type specifiers: all typed is type-only, mixed is not", () => {
+  const all = scan(tree({ "components/archive/A.tsx": "import { type A, type B } from '../board/T'\n" }));
+  assert.equal(all.totals.typeOnlyImports, 1);
+  assert.equal(all.edges[0].typeOnly, true);
+  const mixed = scan(tree({ "components/archive/A.tsx": "import { type A, b } from '../board/T'\n" }));
+  assert.equal(mixed.totals.typeOnlyImports, 0);
+  assert.equal(mixed.edges[0].typeOnly, false);
+});
+
+test("imports inside comments are not counted; strings with // are not comments; line numbers survive", () => {
+  const root = tree({
+    "components/archive/A.tsx": [
+      "/* header",
+      "   still header",
+      "*/ import a from '../board/A'",
+      "// import b from '../board/B'",
+      "/* import c from '../board/C' */",
+      "const u = 'http://x'; import d from '../board/D'",
+    ].join("\n"),
+  });
+  const m = scan(root);
+  assert.equal(m.totals.imports, 2);
+  assert.deepEqual(edge(m, "components/archive", "components/board").examples, ["components/archive/A.tsx:3", "components/archive/A.tsx:6"]);
+});
+
+test("an import after a 3-line block comment reports line 4", () => {
+  const m = scan(tree({ "components/archive/A.tsx": "/*\n note\n*/\nimport b from '../board/B'\n" }));
+  assert.deepEqual(m.edges[0].examples, ["components/archive/A.tsx:4"]);
+});
+
+test("a multi-line import counts once and reports its first line", () => {
+  const m = scan(tree({ "components/archive/A.tsx": "const z = 1\nimport {\n  a,\n  b,\n} from '../board/B'\n" }));
+  assert.equal(m.totals.imports, 1);
+  assert.deepEqual(m.edges[0].examples, ["components/archive/A.tsx:2"]);
+});
+
+test("deep relative imports count from ../../.. and leave root as (outside root)", () => {
+  const m = scan(tree({ "components/board/A.tsx": "import t from '../../../shared/t'\nimport u from '../../x'\n" }));
+  assert.equal(m.totals.deepRelativeImports, 1);
+  assert.ok(edge(m, "components/board", "(outside root)"));
+  assert.ok(edge(m, "components/board", "(app)"));
+});
+
+test("a folder import resolves to its index file's layer; index.ts is a barrel", () => {
+  const m = scan(tree({ "lib/a.ts": "import c from '../components'\n", "components/index.ts": "" }));
+  assert.ok(edge(m, "lib", "components/(root)"));
+  assert.equal(m.totals.barrelFiles, 1);
+});
+
+test("an import within one layer makes no edge", () => {
+  const m = scan(tree({ "lib/a.ts": "import b from './b'\n", "lib/b.ts": "" }));
+  assert.deepEqual(m.edges, []);
+  assert.equal(m.totals.imports, 1);
+});
+
+test("an edge keeps the first three examples in path order", () => {
+  const files = {};
+  for (const n of ["D", "B", "A", "C"]) files[`components/archive/${n}.tsx`] = "import b from '../board/B'\n";
+  const e = scan(tree(files)).edges[0];
+  assert.equal(e.count, 4);
+  assert.deepEqual(e.examples, ["components/archive/A.tsx:1", "components/archive/B.tsx:1", "components/archive/C.tsx:1"]);
+});
+
+test("edges sort by count descending, then from, then to", () => {
+  const m = scan(
+    tree({
+      "lib/a.ts": "import h from '../hooks/h'\n",
+      "lib/b.ts": "import h from '../hooks/h'\n",
+      "hooks/h.ts": "import l from '../lib/a'\n",
+      "components/a/X.tsx": "import l from '../../lib/a'\n",
+    }),
+  );
+  assert.deepEqual(
+    m.edges.map((e) => `${e.from}>${e.to}`),
+    ["lib>hooks", "components/a>lib", "hooks>lib"],
+  );
+});
+
+test("an empty root reports zero totals and no edges", () => {
+  const m = scan(tree({}));
+  assert.deepEqual(m.totals, { files: 0, imports: 0, typeOnlyImports: 0, deepRelativeImports: 0, barrelFiles: 0 });
+  assert.deepEqual(m.edges, []);
+});
+
+test("a missing root or a file as root throws an error naming the path", () => {
+  const root = tree({ "f.ts": "" });
+  const missing = path.join(root, "nope");
+  assert.throws(() => scan(missing), (err) => err.message.includes(missing));
+  const file = path.join(root, "f.ts");
+  assert.throws(() => scan(file), (err) => err.message.includes(file));
+});
+
+test("symlinked directories are not followed", () => {
+  const root = tree({ "lib/a.ts": "", "hooks/h.ts": "" });
+  fs.symlinkSync("..", path.join(root, "lib", "loop"));
+  assert.equal(scan(root).totals.files, 2);
+});
+
+const pairs = (list) => list.map((e) => `${e.from}>${e.to}`);
+
+test("upward: lower ranked layers importing higher ones, unranked ends never", () => {
+  const m = scan(
+    tree({
+      "lib/x.ts": "import type { T } from '../components/ui/Pill'\n",
+      "components/ui/Pill.tsx": "",
+      "hooks/useA.ts": "import x from '../lib/x'\n",
+      "lib/y.ts": "import a from '../hooks/useA'\n",
+      "components/board/B.tsx": "import App from '../../App'\n",
+      "App.tsx": "",
+      "lib/z.ts": "import V from '../views/V'\n",
+      "features/auth/a.ts": "import App from '../../App'\n",
+    }),
+  );
+  assert.deepEqual(pairs(m.upward).sort(), ["components/board>(app)", "features/auth>(app)", "lib>components/ui", "lib>hooks"]);
+  assert.equal(m.upward.find((e) => e.to === "components/ui").typeOnly, true);
+  assert.ok(edge(m, "hooks", "lib") && edge(m, "lib", "views"));
+});
+
+test("cross-feature: two different feature layers; ui and (root) are shared", () => {
+  const m = scan(
+    tree({
+      "components/archive/A.tsx": "import B from '../board/B'\nimport C from '../ui/C'\n",
+      "components/ui/X.tsx": "import B from '../board/B'\n",
+      "components/board/A.tsx": "import F from '../../features/F'\n",
+    }),
+  );
+  assert.deepEqual(pairs(m.crossFeature), ["components/archive>components/board"]);
+});
+
+test("single-feature: hooks and ui files whose importers all sit in one feature layer", () => {
+  const base = {
+    "hooks/useX.ts": "",
+    "components/jira/A.tsx": "import x from '../../hooks/useX'\nimport o from '../../lib/only'\n",
+    "components/jira/B.tsx": "import x from '../../hooks/useX'\n",
+    "components/ui/P.tsx": "",
+    "components/runs/R.tsx": "import P from '../ui/P'\n",
+    "lib/only.ts": "",
+    "hooks/useLonely.ts": "",
+  };
+  assert.deepEqual(scan(tree(base)).singleFeature, [
+    { file: "components/ui/P.tsx", feature: "components/runs" },
+    { file: "hooks/useX.ts", feature: "components/jira" },
+  ]);
+  for (const [rel, src] of [
+    ["components/board/Z.tsx", "import x from '../../hooks/useX'\n"],
+    ["App.tsx", "import x from './hooks/useX'\n"],
+    ["hooks/useY.ts", "import x from './useX'\n"],
+  ]) {
+    const files = scan(tree({ ...base, [rel]: src })).singleFeature.map((s) => s.file);
+    assert.deepEqual(files, ["components/ui/P.tsx"], rel);
+  }
+});
+
+test("largest: top 15 by non-blank, non-comment lines, ties by path", () => {
+  const code = (n) => Array.from({ length: n }, (_, i) => `const v${i} = ${i}`);
+  const files = {
+    "lib/c.ts": [...code(10), ...Array.from({ length: 30 }, () => "// note")].join("\n"),
+    "lib/d.ts": [...code(20), "", "", "", "", ""].join("\n"),
+  };
+  for (let i = 0; i < 14; i++) files[`lib/t${String(i).padStart(2, "0")}.ts`] = code(1).join("\n");
+  const m = scan(tree(files));
+  assert.equal(m.largest.length, 15);
+  assert.deepEqual(m.largest[0], { file: "lib/d.ts", lines: 20 });
+  assert.deepEqual(m.largest[1], { file: "lib/c.ts", lines: 10 });
+  assert.deepEqual(m.largest[2], { file: "lib/t00.ts", lines: 1 });
+  assert.equal(m.largest[14].file, "lib/t12.ts");
+});
+
+/** A repo dir R holding `files`; the scan root is R/src and the tsconfig search stops at R. */
+function aliasScan(files) {
+  const R = tree(files);
+  return { R, m: scan(path.join(R, "src"), { stopAt: R }) };
+}
+
+const usesX = { "src/components/board/A.tsx": "import x from '@/lib/x'\n", "src/lib/x.ts": "" };
+
+test("tsconfig paths: a prefix/* alias resolves to its layer and names the source", () => {
+  const { R, m } = aliasScan({ ...usesX, "tsconfig.json": '{ "compilerOptions": { "paths": { "@/*": ["src/*"] } } }' });
+  assert.ok(edge(m, "components/board", "lib"));
+  assert.equal(m.aliasSource, `tsconfig ${path.join(R, "tsconfig.json")}`);
+});
+
+test("tsconfig paths resolve against baseUrl when set", () => {
+  const { m } = aliasScan({ ...usesX, "tsconfig.json": '{ "compilerOptions": { "baseUrl": "./src", "paths": { "@/*": ["*"] } } }' });
+  assert.ok(edge(m, "components/board", "lib"));
+});
+
+test("an exact alias key resolves whole", () => {
+  const { m } = aliasScan({
+    "src/components/board/A.tsx": "import c from '~cfg'\n",
+    "src/lib/config.ts": "",
+    "tsconfig.json": '{ "compilerOptions": { "paths": { "~cfg": ["src/lib/config.ts"] } } }',
+  });
+  assert.ok(edge(m, "components/board", "lib"));
+});
+
+test("a tsconfig with comments and trailing commas parses", () => {
+  const { m } = aliasScan({
+    ...usesX,
+    "tsconfig.json": '{\n  // paths\n  "compilerOptions": { /* x */ "paths": { "@/*": ["src/*",], }, },\n}\n',
+  });
+  assert.ok(edge(m, "components/board", "lib"));
+});
+
+test("an unparseable tsconfig warns on stderr and scans without aliases", () => {
+  const writes = [];
+  const orig = process.stderr.write;
+  process.stderr.write = (chunk) => (writes.push(String(chunk)), true);
+  let R, m;
+  try {
+    ({ R, m } = aliasScan({ ...usesX, "tsconfig.json": "{ nope" }));
+  } finally {
+    process.stderr.write = orig;
+  }
+  assert.equal(m.aliasSource, "none");
+  assert.ok(writes.join("").includes(path.join(R, "tsconfig.json")));
+  assert.deepEqual(m.edges, []);
+});
+
+test("no tsconfig, or one without paths, means no aliases", () => {
+  const none = aliasScan(usesX).m;
+  assert.equal(none.aliasSource, "none");
+  assert.deepEqual(none.edges, []);
+  const bare = aliasScan({ ...usesX, "tsconfig.json": '{ "compilerOptions": { "strict": true } }' }).m;
+  assert.equal(bare.aliasSource, "none");
+  assert.deepEqual(bare.edges, []);
+});
+
+// Five distinct non-zero totals: files 6, imports 9, type-only 2, deep relative 3, barrels 1.
+const SIX = {
+  "components/index.ts": "",
+  "components/ui/Pill.tsx": "",
+  "hooks/h.ts": "",
+  "lib/x.ts": "import type { T } from '../components/ui/Pill'\n",
+  "components/board/A.tsx": [
+    "import a from '../../../s1'",
+    "import b from '../../../s2'",
+    "import c from '../../../s3'",
+    "import B from '../archive/B'",
+    "import React from 'react'",
+    "import './a.css'",
+  ].join("\n"),
+  "components/archive/B.tsx": "import type { U } from '../../lib/x'\nimport h from '../../hooks/h'\n",
+};
+const TOTALS_LINE = /^Totals: files (\d+), imports (\d+), type-only (\d+), deep relative \(\.\.\/\.\.\/\.\.\) (\d+), barrels (\d+)$/m;
+const SECTIONS = ["Layer edges", "Upward imports", "Cross-feature imports", "Single-feature shared modules", "Largest files (non-comment lines)"];
+const run = (args, cwd) => spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: "utf8" });
+
+test("renderText: header, totals, aliases and the five sections in order", () => {
+  const root = tree(SIX);
+  const m = scan(root);
+  assert.deepEqual(m.totals, { files: 6, imports: 9, typeOnlyImports: 2, deepRelativeImports: 3, barrelFiles: 1 });
+  const text = renderText(m);
+  const lines = text.split("\n");
+  assert.equal(lines[0], `fe-metrics — ${root}`);
+  assert.deepEqual(text.match(TOTALS_LINE).slice(1).map(Number), [6, 9, 2, 3, 1]);
+  assert.ok(lines.includes("Aliases: none"));
+  const at = SECTIONS.map((h) => lines.indexOf(h));
+  assert.ok(at.every((i) => i > 0), JSON.stringify(at));
+  assert.deepEqual([...at].sort((a, b) => a - b), at);
+  const up = lines.slice(at[1] + 1, at[2]);
+  assert.ok(up.some((l) => l.includes("lib → components/ui") && l.includes("1") && l.includes(" (type-only)")), up.join("\n"));
+});
+
+test("renderText prints none under each empty section", () => {
+  const lines = renderText(scan(tree({}))).split("\n");
+  for (const h of SECTIONS) assert.equal(lines[lines.indexOf(h) + 1], "  none", h);
+});
+
+test("CLI --json carries the same numbers as scan and the text output", () => {
+  const root = tree(SIX);
+  const json = run(["--root", root, "--json"]);
+  assert.equal(json.status, 0, json.stderr);
+  const parsed = JSON.parse(json.stdout);
+  assert.deepEqual(parsed.totals, scan(root).totals);
+  const text = run(["--root", root]);
+  assert.equal(text.status, 0);
+  assert.deepEqual(text.stdout.match(TOTALS_LINE).slice(1).map(Number), Object.values(parsed.totals));
+});
+
+test("CLI: a relative root with a trailing slash gives the absolute run's JSON", () => {
+  const root = tree(SIX);
+  const abs = run(["--root", root, "--json"]).stdout;
+  const rel = run(["--root", `${path.basename(root)}/`, "--json"], path.dirname(root));
+  assert.equal(rel.status, 0, rel.stderr);
+  assert.deepEqual(JSON.parse(rel.stdout), JSON.parse(abs));
+});
+
+test("CLI: a missing root or a file root exits 1 naming the path", () => {
+  const missing = run(["--root", "/nonexistent-fe-metrics"]);
+  assert.equal(missing.status, 1);
+  assert.ok(missing.stderr.includes("/nonexistent-fe-metrics"));
+  const file = path.join(tree({ "f.ts": "" }), "f.ts");
+  assert.equal(run(["--root", file]).status, 1);
+});
+
+test("CLI: no root, an unknown flag or a stray positional exits 2 with the usage line", () => {
+  const root = tree({});
+  for (const args of [[], ["--root", root, "--bogus"], ["--root", root, "extra"]]) {
+    const r = run(args);
+    assert.equal(r.status, 2, args.join(" "));
+    assert.ok(r.stderr.includes("usage: fe-metrics.mjs --root <dir> [--json]"), r.stderr);
+  }
+});
+
+test("CLI: an empty root exits 0 with zero totals", () => {
+  const r = run(["--root", tree({})]);
+  assert.equal(r.status, 0);
+  assert.deepEqual(r.stdout.match(TOTALS_LINE).slice(1).map(Number), [0, 0, 0, 0, 0]);
+});
+
+test("regex literals and JSX text holding /* do not open a comment", () => {
+  const m = scan(
+    tree({
+      "components/archive/A.tsx": [
+        "const a = s.replace(/\\/*$/, '')",
+        "const b = /[/*]/.test(s)",
+        "const P = () => <p>globs like src/*</p>",
+        "const L = () => import('../board/L')",
+      ].join("\n"),
+    }),
+  );
+  assert.ok(edge(m, "components/archive", "components/board"));
+  assert.deepEqual(m.largest[0], { file: "components/archive/A.tsx", lines: 4 });
+});
+
+test("dot dirs, coverage and out are not scanned", () => {
+  const m = scan(tree({ "lib/a.ts": "", ".next/server/x.js": "import a from '../../lib/a'\n", "coverage/c.js": "", "out/o.js": "" }));
+  assert.equal(m.totals.files, 1);
+  assert.deepEqual(m.edges, []);
+});

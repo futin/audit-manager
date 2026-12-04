@@ -1,9 +1,10 @@
 # audit-manager — overview
 
-audit-manager is two things in one repo. The Claude Code plugin under `skills/` holds three skills: `/audit` (`skills/audit/`) audits a whole repo across fixed
+audit-manager is two things in one repo. The Claude Code plugin under `skills/` holds four skills: `/audit` (`skills/audit/`) audits a whole repo across fixed
 dimensions and writes a severity-ranked report, a machine-readable run record and a coverage ledger into that repo's `audits/` folder; `/docs-sync`
 (`skills/docs-sync/`) keeps reference docs in line with the code by each doc's provenance stamp, against `docs/.docs-sync.yml`; `/tests-sync`
-(`skills/tests-sync/`) measures test coverage per source file and stamps it in the measured repo's `.tests-sync/` (`/audit` never writes it). The board under
+(`skills/tests-sync/`) measures test coverage per source file and stamps it in the measured repo's `.tests-sync/` (`/audit` never writes it); `/fe-arch`
+(`skills/fe-arch/`) reviews a frontend's architecture read-only, from a measurement and 42 vendored rules. The board under
 `server/`, `client/` and `shared/` is a local, read-only web app that charts those records across every repo the skill has audited. The two meet only through
 files on disk and six skill modules the board imports; neither calls the other. Install, run and develop commands are in the [README](../README.md).
 

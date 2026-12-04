@@ -1,0 +1,364 @@
+// fe-metrics.mjs — measures a frontend source tree for /fe-arch: layers, cross-layer import edges, upward and cross-feature imports, shared modules
+// used by one feature, and the largest files. Zero-dependency (built-ins only); read-only.
+// CLI:     node fe-metrics.mjs --root <dir> [--json]
+// Library: import { scan, renderText, layerOf } from "./fe-metrics.mjs"
+import fs from "node:fs";
+import path from "node:path";
+
+import { isMain, parseCli } from "../../audit/cli.mjs";
+
+const SOURCE_EXTS = [".ts", ".tsx", ".js", ".jsx"];
+const EDGE_EXTS = new Set(["", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"]);
+// Build output, dependencies and tests; directories starting with "." (.next, .turbo, .git, …) are skipped too.
+const SKIP_DIRS = new Set(["node_modules", "dist", "build", "out", "coverage", "__tests__"]);
+const OUTSIDE = "(outside root)";
+const MAX_EXAMPLES = 3;
+const MAX_LARGEST = 15;
+
+// Upward-import ranks: a lower-ranked layer importing a higher-ranked one is upward. Layers not listed here are unranked and never upward.
+const BASE_RANKS = { lib: 0, utils: 0, shared: 0, types: 0, hooks: 1, "(app)": 3 };
+/** @returns {number | undefined} */
+function rankOf(layer) {
+  if (layer.startsWith("components/") || layer.startsWith("features/")) return 2;
+  return BASE_RANKS[layer];
+}
+
+/** A feature layer is `components/<x>` or `features/<x>`, other than the shared `components/ui` and the two `(root)` layers. */
+function isFeatureLayer(layer) {
+  return /^(components|features)\/[^/]+$/.test(layer) && layer !== "components/ui" && !layer.endsWith("/(root)");
+}
+
+// The five counted forms, matched on comment-stripped text: dynamic import('x'), import … from 'x', side-effect import 'x', export … from 'x'.
+// The lookbehind keeps `foo.import(…)` and identifiers ending in "import" out.
+const IMPORT_RE = new RegExp(
+  [
+    String.raw`(?<![\w$.])import\s*\(\s*(['"\x60])([^'"\x60\n]+)\1\s*\)`,
+    String.raw`(?<![\w$.])import\s+(type\s+)?([\w$*{}\s,]+?)\s*from\s*(['"])([^'"\n]+)\5`,
+    String.raw`(?<![\w$.])import\s*(['"])([^'"\n]+)\7`,
+    String.raw`(?<![\w$.])export\s+(type\s+)?(\*(?:\s+as\s+[\w$]+)?|\{[^}]*\})\s*from\s*(['"])([^'"\n]+)\11`,
+  ].join("|"),
+  "g",
+);
+
+/**
+ * The layer of a root-relative POSIX path: its first segment; under `components/` or `features/` the second (`components/(root)` for a file directly
+ * there); `(app)` for a file at root.
+ * @param {string} relPath
+ * @returns {string}
+ */
+export function layerOf(relPath) {
+  const parts = relPath.split("/");
+  if (parts.length === 1) return "(app)";
+  if (parts[0] === "components" || parts[0] === "features") return parts.length === 2 ? `${parts[0]}/(root)` : `${parts[0]}/${parts[1]}`;
+  return parts[0];
+}
+
+/**
+ * Blanks out block and line comments, keeping string and template-literal contents and every newline, so offsets and line numbers stay true.
+ * @param {string} text
+ * @returns {string}
+ */
+export function stripComments(text) {
+  let out = "";
+  let i = 0;
+  const n = text.length;
+  while (i < n) {
+    const c = text[i];
+    const next = text[i + 1];
+    if (c === "'" || c === '"' || c === "`") {
+      let j = i + 1;
+      while (j < n && text[j] !== c) {
+        if (text[j] === "\\") j++;
+        else if (c !== "`" && text[j] === "\n") break;
+        j++;
+      }
+      out += text.slice(i, j + 1);
+      i = j + 1;
+    } else if (c === "/" && next === "/") {
+      while (i < n && text[i] !== "\n") {
+        out += " ";
+        i++;
+      }
+    } else if (c === "/" && next === "*" && text.indexOf("*/", i + 2) !== -1) {
+      const stop = text.indexOf("*/", i + 2) + 2;
+      out += text.slice(i, stop).replace(/[^\n]/g, " ");
+      i = stop;
+    } else if (c === "/" && next !== "/" && next !== "*" && regexMayStart(out)) {
+      const end = regexEnd(text, i);
+      out += text.slice(i, end);
+      i = end;
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
+
+/** True when a `/` after the already-copied `out` starts a regex literal rather than a division: after an operator, an opening bracket or a keyword. */
+function regexMayStart(out) {
+  const before = out.trimEnd();
+  if (before === "" || /[(,=:[!&|?{};+\-*%<>~^]$/.test(before)) return true;
+  return /(?<![\w$])(return|typeof|case|yield|await|throw|void|delete|in|of)$/.test(before);
+}
+
+/** The index just past a regex literal opening at `start` (escapes and `[…]` classes honoured), or `start + 1` when it does not close on its line. */
+function regexEnd(text, start) {
+  let inClass = false;
+  for (let j = start + 1; j < text.length; j++) {
+    const ch = text[j];
+    if (ch === "\n") break;
+    if (ch === "\\") j++;
+    else if (ch === "[") inClass = true;
+    else if (ch === "]") inClass = false;
+    else if (ch === "/" && !inClass) return j + 1;
+  }
+  return start + 1;
+}
+
+/** True when a braced specifier list names at least one specifier and every one carries an inline `type`. */
+function allInlineTypes(clause) {
+  const body = clause.trim();
+  if (!body.startsWith("{") || !body.endsWith("}")) return false;
+  const specs = body
+    .slice(1, -1)
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  return specs.length > 0 && specs.every((s) => /^type\s/.test(s));
+}
+
+/**
+ * Every counted import in comment-stripped `text`, in text order: `{ spec, line, typeOnly }`, `line` 1-based where the statement starts.
+ * @param {string} text
+ * @returns {{ spec: string, line: number, typeOnly: boolean }[]}
+ */
+function findImports(text) {
+  const found = [];
+  let line = 1;
+  let pos = 0;
+  for (const m of text.matchAll(IMPORT_RE)) {
+    for (; pos < m.index; pos++) if (text.charCodeAt(pos) === 10) line++;
+    let spec;
+    let typeOnly = false;
+    if (m[2] !== undefined) spec = m[2];
+    else if (m[6] !== undefined) {
+      spec = m[6];
+      typeOnly = Boolean(m[3]) || allInlineTypes(m[4]);
+    } else if (m[8] !== undefined) spec = m[8];
+    else {
+      spec = m[12];
+      typeOnly = Boolean(m[9]) || allInlineTypes(m[10]);
+    }
+    found.push({ spec, line, typeOnly });
+  }
+  return found;
+}
+
+/** Sorted root-relative POSIX paths of the source files under `dir`, skipping symlinks, skipped dirs and test files. */
+function walk(root) {
+  const files = [];
+  const visit = (dir) => {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (ent.isSymbolicLink()) continue;
+      const abs = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        if (!SKIP_DIRS.has(ent.name) && !ent.name.startsWith(".")) visit(abs);
+      } else if (ent.isFile() && SOURCE_EXTS.includes(path.extname(ent.name)) && !/\.(test|spec)\./.test(ent.name)) {
+        files.push(path.relative(root, abs).split(path.sep).join("/"));
+      }
+    }
+  };
+  visit(root);
+  return files.sort();
+}
+
+/**
+ * Resolves `base` the way a bundler would: the exact file, then each source extension, then `index` with each. `found` is false when nothing exists,
+ * and `abs` is then `base` itself (the layer is still taken from it).
+ */
+function resolveFile(base, isFile) {
+  if (isFile(base)) return { abs: base, found: true };
+  for (const ext of SOURCE_EXTS) if (isFile(base + ext)) return { abs: base + ext, found: true };
+  for (const ext of SOURCE_EXTS) {
+    const idx = path.join(base, `index${ext}`);
+    if (isFile(idx)) return { abs: idx, found: true };
+  }
+  return { abs: base, found: false };
+}
+
+/**
+ * The path aliases of the nearest `tsconfig.json` at or above `root` (not above `stopAt`): `{ source, resolve }`, where `resolve(spec)` returns the
+ * unresolved absolute base for an aliased specifier, or null. `extends` and `tsconfig.app.json` are not followed; an unparseable file warns on stderr.
+ */
+function loadAliases(root, stopAt) {
+  const none = { source: "none", resolve: () => null };
+  const limit = stopAt === undefined ? undefined : path.resolve(stopAt);
+  let dir = root;
+  let file;
+  for (;;) {
+    const candidate = path.join(dir, "tsconfig.json");
+    if (fs.existsSync(candidate)) {
+      file = candidate;
+      break;
+    }
+    const parent = path.dirname(dir);
+    if (dir === limit || parent === dir) return none;
+    dir = parent;
+  }
+  let config;
+  try {
+    config = JSON.parse(stripComments(fs.readFileSync(file, "utf8")).replace(/,(\s*[}\]])/g, "$1"));
+  } catch (err) {
+    process.stderr.write(`fe-metrics: cannot parse ${file} (${err.message}); scanning without aliases\n`);
+    return none;
+  }
+  const options = config?.compilerOptions ?? {};
+  const paths = options.paths;
+  if (!paths || typeof paths !== "object") return none;
+  const base = typeof options.baseUrl === "string" ? path.resolve(dir, options.baseUrl) : dir;
+  const exact = new Map();
+  const prefixes = [];
+  for (const [key, targets] of Object.entries(paths)) {
+    if (!Array.isArray(targets) || typeof targets[0] !== "string") continue;
+    if (key.endsWith("/*")) prefixes.push([key.slice(0, -1), targets[0]]);
+    else if (!key.includes("*")) exact.set(key, targets[0]);
+  }
+  prefixes.sort((a, b) => b[0].length - a[0].length);
+  const resolve = (spec) => {
+    if (exact.has(spec)) return path.resolve(base, exact.get(spec));
+    for (const [prefix, target] of prefixes) if (spec.startsWith(prefix)) return path.resolve(base, target.replace("*", spec.slice(prefix.length)));
+    return null;
+  };
+  return { source: `tsconfig ${file}`, resolve };
+}
+
+const byEdgeOrder = (a, b) => b.count - a.count || cmp(a.from, b.from) || cmp(a.to, b.to);
+function cmp(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/**
+ * Measures the source tree under `root`. Throws when root is missing or not a directory. `opts.stopAt` bounds the upward tsconfig search.
+ * @param {string} root
+ * @param {{ stopAt?: string }} [opts]
+ */
+export function scan(root, opts = {}) {
+  const absRoot = path.resolve(root);
+  let stat;
+  try {
+    stat = fs.statSync(absRoot);
+  } catch {
+    throw new Error(`fe-metrics: root not found: ${absRoot}`);
+  }
+  if (!stat.isDirectory()) throw new Error(`fe-metrics: root is not a directory: ${absRoot}`);
+
+  const fileCache = new Map();
+  const isFile = (p) => {
+    if (!fileCache.has(p)) {
+      let ok = false;
+      try {
+        ok = fs.statSync(p).isFile();
+      } catch {}
+      fileCache.set(p, ok);
+    }
+    return fileCache.get(p);
+  };
+
+  const aliases = loadAliases(absRoot, opts.stopAt);
+  const files = walk(absRoot);
+  const totals = { files: files.length, imports: 0, typeOnlyImports: 0, deepRelativeImports: 0, barrelFiles: 0 };
+  const edgeMap = new Map();
+  const importers = new Map(); // target root-relative path → Set of importer layers
+  const sizes = [];
+
+  for (const rel of files) {
+    if (/^index\.tsx?$/.test(path.posix.basename(rel))) totals.barrelFiles++;
+    const abs = path.join(absRoot, rel);
+    const fromLayer = layerOf(rel);
+    const text = stripComments(fs.readFileSync(abs, "utf8"));
+    sizes.push({ file: rel, lines: text.split("\n").filter((l) => l.trim() !== "").length });
+    for (const imp of findImports(text)) {
+      totals.imports++;
+      if (imp.typeOnly) totals.typeOnlyImports++;
+      if (imp.spec.startsWith("../../../")) totals.deepRelativeImports++;
+      const relative = imp.spec === "." || imp.spec === ".." || imp.spec.startsWith("./") || imp.spec.startsWith("../");
+      const base = relative ? path.resolve(path.dirname(abs), imp.spec) : aliases.resolve(imp.spec);
+      if (base === null) continue;
+      const target = resolveFile(base, isFile);
+      if (!EDGE_EXTS.has(path.extname(target.abs))) continue;
+      const targetRel = path.relative(absRoot, target.abs).split(path.sep).join("/");
+      const toLayer = targetRel.startsWith("../") || targetRel === ".." || path.isAbsolute(targetRel) ? OUTSIDE : layerOf(targetRel);
+      if (toLayer !== OUTSIDE) {
+        if (!importers.has(targetRel)) importers.set(targetRel, new Set());
+        importers.get(targetRel).add(fromLayer);
+      }
+      if (toLayer === fromLayer) continue;
+      const key = `${fromLayer}\0${toLayer}`;
+      let e = edgeMap.get(key);
+      if (!e) edgeMap.set(key, (e = { from: fromLayer, to: toLayer, count: 0, typeOnlyCount: 0, typeOnly: false, examples: [] }));
+      e.count++;
+      if (imp.typeOnly) e.typeOnlyCount++;
+      if (e.examples.length < MAX_EXAMPLES) e.examples.push(`${rel}:${imp.line}`);
+    }
+  }
+
+  const edges = [...edgeMap.values()].sort(byEdgeOrder);
+  for (const e of edges) e.typeOnly = e.typeOnlyCount === e.count;
+  const upward = edges.filter((e) => rankOf(e.from) !== undefined && rankOf(e.to) !== undefined && rankOf(e.from) < rankOf(e.to));
+  const crossFeature = edges.filter((e) => isFeatureLayer(e.from) && isFeatureLayer(e.to));
+  const singleFeature = [];
+  for (const rel of files) {
+    if (!rel.startsWith("hooks/") && !rel.startsWith("components/ui/")) continue;
+    const layers = [...(importers.get(rel) ?? [])];
+    if (layers.length === 1 && isFeatureLayer(layers[0])) singleFeature.push({ file: rel, feature: layers[0] });
+  }
+  const largest = sizes.sort((a, b) => b.lines - a.lines || cmp(a.file, b.file)).slice(0, MAX_LARGEST);
+  return { root: absRoot, aliasSource: aliases.source, totals, edges, upward, crossFeature, singleFeature, largest };
+}
+
+/** One edge as a text line: `  <from> → <to> ×<count>[ (type-only)]  e.g. <file:line>, …`. */
+function edgeLine(e) {
+  const kind = e.typeOnly ? " (type-only)" : e.typeOnlyCount > 0 ? ` (${e.typeOnlyCount} type-only)` : "";
+  return `  ${e.from} → ${e.to} ×${e.count}${kind}  e.g. ${e.examples.join(", ")}`;
+}
+
+/**
+ * The readable summary of a scan: a header, the totals and alias lines, then five sections; an empty section prints `  none`.
+ * @param {ReturnType<typeof scan>} m
+ * @returns {string}
+ */
+export function renderText(m) {
+  const t = m.totals;
+  const out = [
+    `fe-metrics — ${m.root}`,
+    `Totals: files ${t.files}, imports ${t.imports}, type-only ${t.typeOnlyImports}, ` +
+      `deep relative (../../..) ${t.deepRelativeImports}, barrels ${t.barrelFiles}`,
+    `Aliases: ${m.aliasSource}`,
+  ];
+  const section = (title, lines) => out.push("", title, ...(lines.length ? lines : ["  none"]));
+  section("Layer edges", m.edges.map(edgeLine));
+  section("Upward imports", m.upward.map(edgeLine));
+  section("Cross-feature imports", m.crossFeature.map(edgeLine));
+  section("Single-feature shared modules", m.singleFeature.map((s) => `  ${s.file} — only ${s.feature}`));
+  section("Largest files (non-comment lines)", m.largest.map((f) => `  ${f.file}  ${f.lines}`));
+  return out.join("\n") + "\n";
+}
+
+const USAGE = "usage: fe-metrics.mjs --root <dir> [--json]";
+
+if (isMain(import.meta.url)) {
+  const args = parseCli(process.argv.slice(2), { root: { type: "string" }, json: { type: "boolean" } });
+  if (!args || args.positionals.length > 0 || !args.values.root) {
+    process.stderr.write(`${USAGE}\n`);
+    process.exit(2);
+  }
+  let m;
+  try {
+    m = scan(args.values.root);
+  } catch (err) {
+    process.stderr.write(`${err.message}\n`);
+    process.exit(1);
+  }
+  process.stdout.write(args.values.json ? `${JSON.stringify(m, null, 2)}\n` : renderText(m));
+}

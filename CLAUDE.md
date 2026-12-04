@@ -1,9 +1,10 @@
 # audit-manager
 
-- `skills/audit/`, `skills/docs-sync/` and `skills/tests-sync/` scripts are zero-dependency Node ESM (built-ins only), and so is anything any of them
-  runs. App dependencies (server, client, shared, bin) live in the root `package.json`; nothing under `skills/` may import them.
+- `skills/audit/`, `skills/docs-sync/`, `skills/tests-sync/` and `skills/fe-arch/` scripts are zero-dependency Node ESM (built-ins only), and so is
+  anything any of them runs. App dependencies (server, client, shared, bin) live in the root `package.json`; nothing under `skills/` may import them.
 - Tests: `pnpm test` runs both suites — `node --test` over `skills/audit/test/*.test.mjs` (fixture repos built in tmpdirs via
-  `skills/audit/test/helpers.mjs`), `skills/docs-sync/tools/*.test.mjs` and `skills/tests-sync/test/*.test.mjs`, and Jest for `server/` and `client/`.
+  `skills/audit/test/helpers.mjs`), `skills/docs-sync/tools/*.test.mjs`, `skills/tests-sync/test/*.test.mjs` and `skills/fe-arch/test/*.test.mjs`, and
+  Jest for `server/` and `client/`.
 - Every CLI (skill and `bin/`) guards its main with `isMain(import.meta.url)` from `skills/audit/cli.mjs`, which resolves `process.argv[1]` through
   `fs.realpathSync`: the skill is reached through a symlink. Skill CLIs that take flags parse them with that file's strict `parseCli`, except
   `register.mjs` and `import-legacy.mjs`, which keep `node:util` `parseArgs` (they reject positionals; import-legacy prints the parse error), and
