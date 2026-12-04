@@ -367,3 +367,28 @@ test("CLI: an audits folder that is a symlink is refused (exit 1) and nothing is
   assert.match(r.stderr, /audits is a symlink — refusing to write the ledger through it/);
   assert.deepEqual(fs.readdirSync(outside), []);
 });
+
+test("CLI: an unusable ledger is replaced by a fresh one holding only this run — invalid JSON, conflict markers, unknown schema, other scope", () => {
+  // A seeded ledger that applyRun would otherwise carry forward: an R0 run, a docs entry on src/y.ts and a lastFull.
+  const seeded = (over = {}) => serializeLedger({ ...ledgerOf({ "src/y.ts": { docs: entry({ tpl: "t:docs" }) } }, undefined, "2026-10-01"), ...over });
+  const valid = seeded();
+  const cases = {
+    "invalid JSON": valid.slice(0, -10),
+    "merge-conflict markers": `<<<<<<< HEAD\n${valid}=======\n${valid}>>>>>>> other\n`,
+    "schema 99": seeded({ schema: 99 }),
+    "a ledger for packages/api": seeded({ scope: "packages/api" }),
+  };
+  for (const [name, text] of Object.entries(cases)) {
+    const { dir, state } = cliFixture();
+    fs.mkdirSync(path.join(dir, "audits"));
+    fs.writeFileSync(path.join(dir, "audits", "coverage.json"), text);
+    const r = runCli(dir, state);
+    assert.equal(r.status, 0, `${name}: ${r.stderr}`);
+    const ledger = JSON.parse(fs.readFileSync(path.join(dir, "audits", "coverage.json"), "utf8"));
+    assert.equal(ledger.schema, 1, name);
+    assert.equal(ledger.scope, ".", name);
+    assert.equal(ledger.lastFull, null, name);
+    assert.deepEqual(Object.keys(ledger.runs), [RUN], name);
+    assert.deepEqual(kinds(ledger.entries), EXPECTED_KINDS, name);
+  }
+});

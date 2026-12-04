@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { gate, measure } from "../tools/tests-sync.mjs";
+import { gate, git as runGit, measure } from "../tools/tests-sync.mjs";
 import { commitAll, git, makeRepo } from "./helpers.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -214,4 +214,36 @@ test("two PRs: the silent stale stamp is caught by rule 4 only, and a re-stamp f
   assert.deepEqual(lines(repo), { exitCode: 1, lines: [RULE4] });
   stampIt(repo);
   assert.deepEqual(lines(repo), { exitCode: 0, lines: [PASS] });
+});
+
+test("--measure with a failing suite fails with the suite's own line, through gate and the CLI", () => {
+  const dir = tmp();
+  const lcovFile = path.join(dir, "cov.info");
+  fs.writeFileSync(lcovFile, lcov("src/a.js", 10));
+  const plan = { schema: 1, suites: [{ name: "unit", command: `node ${q(FAKE)} ${q(lcovFile)} {lcov} 1` }], sources: ["src/**/*.js"] };
+  const repo = makeRepo({ ".tests-sync/plan.json": JSON.stringify(plan), "src/a.js": "a\n" });
+  git(repo, "branch", "-M", "main");
+  git(repo, "checkout", "-q", "-b", "feat");
+  edit(repo, "src/a.js", "a2\n");
+  const want = "tests-sync: suite unit failed: exit 1";
+  const r = lines(repo, { measure: true });
+  assert.notEqual(r.exitCode, 0);
+  assert.ok(r.lines.includes(want), r.lines.join("\n"));
+  const c = spawnSync("node", [CLI, "check", "--base", "main", "--measure"], { cwd: repo, encoding: "utf8" });
+  assert.notEqual(c.status, 0);
+  assert.ok(c.stdout.split("\n").includes(want), c.stdout);
+});
+
+test("a base with no merge base with HEAD exits 2 with its own line", () => {
+  const f = fixture();
+  git(f.repo, "checkout", "-q", "--orphan", "island");
+  commitAll(f.repo, "unrelated root");
+  git(f.repo, "checkout", "-q", "feat");
+  assert.deepEqual(lines(f.repo, { base: "island" }), { exitCode: 2, lines: ["no merge base with island"] });
+});
+
+test("a diff git cannot produce exits 2 with cannot diff against <base>", () => {
+  const f = fixture();
+  const run = (repo, args) => (args[0] === "diff" ? null : runGit(repo, args));
+  assert.deepEqual(lines(f.repo, { git: run }), { exitCode: 2, lines: ["cannot diff against main"] });
 });

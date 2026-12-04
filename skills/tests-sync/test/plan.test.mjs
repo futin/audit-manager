@@ -56,6 +56,34 @@ for (const [name, plan] of Object.entries(malformed)) {
   });
 }
 
+test("readPlan accepts the inclusive threshold bounds 0 and 100", () => {
+  assert.deepEqual(readPlan(repoWithPlan({ ...valid, threshold: { lines: 0, branches: 100 } })).threshold, { lines: 0, branches: 100 });
+});
+
+// Each refusal with the message it must carry, so a check that stops firing cannot hide behind an earlier one.
+const refusals = {
+  "threshold.branches 101": [{ ...valid, threshold: { branches: 101 } }, /^threshold\.branches must be a number from 0 to 100$/],
+  "threshold as an array": [{ ...valid, threshold: [80] }, /^threshold must be an object$/],
+  "threshold as a string": [{ ...valid, threshold: "80" }, /^threshold must be an object$/],
+  "setup as a number": [{ ...valid, setup: 1 }, /^setup must be a string$/],
+  "a top-level array": [[valid], /^plan\.json must be a JSON object$/],
+  "a literal null": ["null", /^plan\.json must be a JSON object$/],
+  "an empty source pattern": [{ ...valid, sources: [""] }, /^sources must be an array of non-empty strings$/],
+  "an empty exclude pattern": [{ ...valid, exclude: [""] }, /^exclude must be an array of non-empty strings$/],
+};
+for (const [name, [plan, message]] of Object.entries(refusals)) {
+  test(`readPlan refuses ${name}`, () => {
+    const dir = repoWithPlan(plan);
+    assert.throws(() => readPlan(dir), (err) => err instanceof PlanError && message.test(err.message));
+  });
+}
+
+test("readPlan refuses a plan.json that exists but cannot be read, rather than reading it as absent", () => {
+  const dir = makeRepo({ "a.txt": "x" });
+  fs.mkdirSync(path.join(dir, ".tests-sync", "plan.json"), { recursive: true });
+  assert.throws(() => readPlan(dir), (err) => err instanceof PlanError && /^cannot read \.tests-sync\/plan\.json: /.test(err.message));
+});
+
 test("PlanError names the offending field", () => {
   const dir = repoWithPlan({ ...valid, suites: [{ name: "a", command: "x" }] });
   assert.throws(() => readPlan(dir), /suite "a": command must contain \{lcov\} exactly once/);
