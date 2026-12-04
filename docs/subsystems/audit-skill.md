@@ -108,7 +108,9 @@ When an auditor returns, `checkpoint.mjs` finds its transcript under `~/.claude/
 that ends on a usage-limit notice has no reply: the script exits 1 and writes nothing, which a resume reads as "not done". With `--spans` it also writes
 the auditor's read spans, computed by [`reads.mjs`](../../skills/audit/reads.mjs) from the same transcript: only `Read` calls and plain Bash reads count
 (a grep, or a read piped into a filter, covers nothing), and a Bash output Claude Code persisted to a file is credited only for the lines the agent then
-read. Those spans are the only source of coverage — an auditor whose reply was typed in by hand earns none.
+read. A read counts for a file only when its path resolves under the audited checkout — any spelling, symlinks resolved; another worktree's copy of
+the file never counts, since it may sit on another branch with other bytes. Those spans are the only source of coverage — an auditor whose reply was
+typed in by hand earns none.
 
 ### Merge, verify, grade
 
