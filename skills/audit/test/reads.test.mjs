@@ -133,7 +133,8 @@ test("transcriptUsage counts each message.id once", () => {
   assert.deepEqual(transcriptUsage(j), { inputTotal: 116, input: 11, cacheRead: 100, cacheCreation: 5, output: 9, messages: 2 });
 });
 
-test("aliases default to the realpath and every worktree of the repo", () => {
+/** A one-file git repo `src/a.ts` (two lines) at a realpath'd temp dir. */
+function gitRepo() {
   const real = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-reads-")));
   fs.mkdirSync(path.join(real, "src"));
   fs.writeFileSync(path.join(real, "src", "a.ts"), "1\n2\n");
@@ -141,12 +142,46 @@ test("aliases default to the realpath and every worktree of the repo", () => {
   execFileSync("git", ["init", "-q"], { cwd: real });
   execFileSync("git", ["add", "-A"], { cwd: real });
   execFileSync("git", [...g, "commit", "-q", "-m", "c"], { cwd: real });
-  const wt = path.join(fs.realpathSync(os.tmpdir()), `audit-wt-${process.pid}-${Date.now()}`);
-  execFileSync("git", ["worktree", "add", "-q", wt], { cwd: real });
+  return real;
+}
+
+function siblingWorktree(real) {
+  const wt = path.join(fs.realpathSync(os.tmpdir()), `audit-wt-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  execFileSync("git", ["worktree", "add", "-q", "--detach", wt], { cwd: real });
+  return wt;
+}
+
+test("aliases default to the repo root and its realpath: a symlinked spelling merges", () => {
+  const real = gitRepo();
   const link = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-link-")), "repo");
   fs.symlinkSync(real, link);
-  const j = jsonl(read(`${real}/src/a.ts`, { offset: 1, limit: 1 }), read(`${wt}/src/a.ts`, { offset: 2, limit: 1 }));
+  const j = jsonl(read(`${real}/src/a.ts`, { offset: 1, limit: 1 }), read(`${link}/src/a.ts`, { offset: 2, limit: 1 }));
   const m = readSpans(j, { repoRoot: link, lineCount: () => 2 });
+  assert.deepEqual([...m.keys()], ["src/a.ts"]);
+  assert.deepEqual(m.get("src/a.ts").spans, [[1, 2]]);
+});
+
+test("a sibling worktree's copy of a file is never credited to the audited checkout", () => {
+  const real = gitRepo();
+  const wt = siblingWorktree(real);
+  const j = jsonl(read(`${real}/src/a.ts`, { offset: 1, limit: 1 }), read(`${wt}/src/a.ts`, { offset: 2, limit: 1 }));
+  const m = readSpans(j, { repoRoot: real, lineCount: () => 2 });
+  assert.deepEqual([...m.keys()], ["src/a.ts"]);
+  assert.deepEqual(m.get("src/a.ts").spans, [[1, 1]]);
+});
+
+test("a worktree nested under the repo keeps its own path and is not folded onto the repo's file", () => {
+  const real = gitRepo();
+  execFileSync("git", ["worktree", "add", "-q", "--detach", path.join(real, ".worktrees", "x")], { cwd: real });
+  const m = readSpans(jsonl(read(`${real}/.worktrees/x/src/a.ts`, { offset: 1, limit: 1 })), { repoRoot: real, lineCount: () => 2 });
+  assert.deepEqual([...m.keys()], [".worktrees/x/src/a.ts"]);
+});
+
+test("an explicit aliases option still credits another directory's reads", () => {
+  const real = gitRepo();
+  const wt = siblingWorktree(real);
+  const j = jsonl(read(`${real}/src/a.ts`, { offset: 1, limit: 1 }), read(`${wt}/src/a.ts`, { offset: 2, limit: 1 }));
+  const m = readSpans(j, { repoRoot: real, aliases: [wt], lineCount: () => 2 });
   assert.deepEqual([...m.keys()], ["src/a.ts"]);
   assert.deepEqual(m.get("src/a.ts").spans, [[1, 2]]);
 });

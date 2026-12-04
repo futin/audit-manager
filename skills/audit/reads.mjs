@@ -38,28 +38,17 @@ function contentOf(rec) {
   return Array.isArray(rec?.message?.content) ? rec.message.content : [];
 }
 
-/** Roots that mean this repo, longest first so a nested worktree under the repo (`.worktrees/x`) wins over the repo itself. */
+/**
+ * Roots that mean the audited checkout: the root as given and its realpath, nothing more. A read counts only when it resolves under the checkout itself;
+ * another worktree of the same repo may sit on another branch with other bytes, so its copy of a file never counts. A caller that knows another
+ * directory holds the same bytes passes it as `aliases`.
+ */
 function defaultAliases(repoRoot) {
   const roots = new Set([path.resolve(repoRoot)]);
-  let real = null;
   try {
-    real = fs.realpathSync(repoRoot);
-    roots.add(real);
+    roots.add(fs.realpathSync(repoRoot));
   } catch {
     // A repo root that does not exist (tests with synthetic paths) has no realpath.
-  }
-  if (real) {
-    try {
-      const prefix = gitSafe(real, ["rev-parse", "--show-prefix"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
-      const list = gitSafe(real, ["worktree", "list", "--porcelain"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-      for (const line of list.split("\n")) {
-        if (!line.startsWith("worktree ")) continue;
-        const top = line.slice("worktree ".length);
-        roots.add(prefix ? path.join(top, prefix) : top);
-      }
-    } catch {
-      // Not a git repo: the realpath is the only alias.
-    }
   }
   return [...roots];
 }
