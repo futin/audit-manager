@@ -202,3 +202,19 @@ test("atomic write leaves no temp file", () => {
   run(["--repo", mk(s.root, "repo-a")], s);
   assert.deepEqual(fs.readdirSync(s.home), ["registry.json"]);
 });
+
+test("a linked worktree registers under its main checkout, so a second call from the main checkout leaves one entry", () => {
+  const s = sandbox();
+  const main = mk(s.root, "main");
+  const git = (...a) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: main, encoding: "utf8" });
+  git("init", "-q"); fs.writeFileSync(path.join(main, "f.txt"), "1"); git("add", "-A"); git("commit", "-qm", "a");
+  const wt = path.join(s.root, "wt");
+  assert.equal(git("worktree", "add", "-q", wt, "-b", "side").status, 0);
+
+  assert.equal(run(["--repo", wt], s).code, 0);
+  assert.equal(readJson(s.file).repos[0].path, fs.realpathSync(main));
+  assert.equal(run(["--repo", main], s).code, 0);
+  assert.equal(readJson(s.file).repos.length, 1);
+  assert.equal(run(["--remove", "--repo", wt], s).code, 0);
+  assert.equal(readJson(s.file).repos.length, 0);
+});

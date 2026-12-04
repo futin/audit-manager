@@ -185,7 +185,7 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
 - **The audited repo's `audits/` folder.** The skill reads prior reports (`*-audit*.md`, and the `.json` beside one) and `coverage.json`, and writes
   exactly three things there: the report, its run record, and the ledger. A run scoped to a workspace package uses that package's `audits/` folder, and
   the ledger's `scope` field (the package path inside the work tree) makes a ledger from another scope unusable rather than silently reused.
-- **The registry.** `register.mjs` upserts the audited folder (by realpath, with its scope and a display name) into `registry.json` under `AM_HOME` or
+- **The registry.** `register.mjs` upserts the audited folder (by identity — the realpath, or for a linked worktree its main checkout's path (`identity.mjs`) — with its scope and a display name) into `registry.json` under `AM_HOME` or
   `~/.audit-manager`, with a temp-file-and-rename write. It is the one write outside the audited repo. `--remove` drops a folder's entries.
 - **The board.** The server loads six skill modules at runtime through
   [`server/src/skill/skill.ts`](../../server/src/skill/skill.ts): `run-schema.mjs` for `validateRun`, `dimensions.mjs` for the dimension list,
