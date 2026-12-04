@@ -71,8 +71,12 @@ Written by the round session as its last act, to `round-<n>.json`. A session tha
 | `findings[].note` | string | How it was fixed, why it is not a defect, or why it was skipped. |
 | `choices` | string[] | *checked:* an array of strings. The fix-choice log: one line per finding that had two reasonable fixes and which was taken. |
 | `checks` | object \| null | *checked.* Null in an audit-only round, else `{ command, result, tail }`. |
-| `checks.result` | string | *checked.* `pass` or `fail`; `tail` is the end of a failing run's output. |
-| `prs` | object | *checked.* `{ audit, fix }`, each `{ title, body }` or null (no audits branch; no fix commits). Bodies follow the repo's PR template. |
+| `checks.command` | string | *checked.* The repo checks' command. |
+| `checks.result` | string | *checked.* `pass` or `fail`. |
+| `checks.tail` | string | *checked.* The end of a failing run's output; empty on a pass. |
+| `prs` | object | *checked.* `{ audit, fix }`, each null (no audits branch; no fix commits) or `{ title, body }`; bodies follow the repo's PR template. |
+| `prs.audit` | object \| null | *checked.* Null or `{ title, body }` with both strings. |
+| `prs.fix` | object \| null | *checked.* Null or `{ title, body }` with both strings. |
 
 ```json
 {

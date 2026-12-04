@@ -35,10 +35,36 @@ test("the doc marks exactly the fields validateLoop checks", () => {
   assert.deepEqual(checkedIn(section("loop.json")), ["dimension", "loopId", "rounds", "schema", "status", "target.score"]);
 });
 
-test("the doc marks exactly the fields validateRound checks", () => {
-  assert.deepEqual(checkedIn(section("round.json")), [
-    "checks", "checks.result", "choices", "findings", "findings[].id", "findings[].outcome", "findings[].severity", "prs", "reused", "round", "run", "schema", "stop",
-  ]);
+// One break per *checked* round.json field; each must make validateRound complain. The doc's marks must be exactly these keys.
+const ROUND_BREAKS = {
+  schema: (r) => { r.schema = 2; },
+  round: (r) => { r.round = 0; },
+  run: (r) => { delete r.run; },
+  reused: (r) => { r.reused = "no"; },
+  stop: (r) => { r.stop = "budget"; },
+  findings: (r) => { r.findings = {}; },
+  "findings[].id": (r) => { delete r.findings[0].id; },
+  "findings[].severity": (r) => { r.findings[0].severity = "Major"; },
+  "findings[].outcome": (r) => { r.findings[0].outcome = "fixed"; },
+  choices: (r) => { r.choices = "x"; },
+  checks: (r) => { r.checks = "pass"; },
+  "checks.command": (r) => { delete r.checks.command; },
+  "checks.result": (r) => { r.checks.result = "ok"; },
+  "checks.tail": (r) => { delete r.checks.tail; },
+  prs: (r) => { delete r.prs; },
+  "prs.audit": (r) => { r.prs.audit = { title: "t" }; },
+  "prs.fix": (r) => { r.prs.fix = { body: "b" }; },
+};
+
+test("the doc marks exactly the fields validateRound checks, and each is rejected when broken", () => {
+  assert.deepEqual(checkedIn(section("round.json")), Object.keys(ROUND_BREAKS).sort());
+  const base = example(section("round.json"));
+  assert.deepEqual(validateRound(base), []);
+  for (const [field, breakIt] of Object.entries(ROUND_BREAKS)) {
+    const r = structuredClone(base);
+    breakIt(r);
+    assert.ok(validateRound(r).length > 0, `validateRound accepts a broken ${field}`);
+  }
 });
 
 test("the doc's examples are valid", () => {
