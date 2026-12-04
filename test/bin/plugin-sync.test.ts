@@ -6,9 +6,9 @@ import { pathToFileURL } from 'node:url';
 
 /**
  * bin/plugin-sync.js reinstalls this repo's plugin from the pushed HEAD. Tested mostly as a CLI (bin/ is ESM through bin/package.json, so Jest's own require
- * cannot load it; pruneOldVersions alone is imported, through the server's import-esm.cjs bridge, below). AM_PLUGIN_REPO and AM_INSTALLED_PLUGINS point it
- * at a throwaway repo and a fixture install record, so nothing here touches the real ~/.claude; --dry-run prints the `claude` commands instead of running
- * them, and a real run gets a stub `claude` first on PATH.
+ * cannot load it; readInstall, hashTree and pruneOldVersions are imported directly, through the server's import-esm.cjs bridge, below). AM_PLUGIN_REPO and
+ * AM_INSTALLED_PLUGINS point it at a throwaway repo and a fixture install record, so nothing here touches the real ~/.claude; --dry-run prints the `claude`
+ * commands instead of running them, and a real run gets a stub `claude` first on PATH.
  */
 const CLI = join(__dirname, '..', '..', 'bin', 'plugin-sync.js');
 const PLUGIN_ID = 'audit-manager@audit-manager-marketplace';
@@ -380,6 +380,83 @@ describe('bin/plugin-sync.js', () => {
     expect(stdout.trim().split('\n').pop()).toBe('restart Claude Code for the new skills to load');
     expect(readdirSync(cacheDir)).toEqual(['0.3.0']);
     expect(existsSync(join(newPath, 'skills', 'file.txt'))).toBe(true);
+  });
+
+  // A project-scope record can sit beside the user one, and listed first. The sync must compare against and prune the user install only: picking the
+  // project record would compare the wrong copy and, worse, prune version folders beside a project install it never reinstalled.
+  it('syncs and prunes the user install when a project install is listed first', () => {
+    const env = staleFixture();
+    const repo = env.AM_PLUGIN_REPO;
+    const root = join(env.AM_INSTALLED_PLUGINS, '..');
+    const cacheDir = join(root, 'cache');
+    const projectCache = join(root, 'project-cache');
+    const projectPath = join(projectCache, '0.1.0');
+    for (const version of ['0.0.9', '0.1.0']) {
+      mkdirSync(join(projectCache, version), { recursive: true });
+      writeFileSync(join(projectCache, version, 'file.txt'), version);
+    }
+    const project = { scope: 'project', projectPath: '/somewhere', installPath: projectPath, version: '0.1.0', gitCommitSha: 'cafef00d' };
+    const record = JSON.parse(readFileSync(env.AM_INSTALLED_PLUGINS, 'utf8'));
+    record.plugins[PLUGIN_ID] = [project, record.plugins[PLUGIN_ID][0]];
+    writeFileSync(env.AM_INSTALLED_PLUGINS, JSON.stringify(record));
+    const newPath = join(cacheDir, '0.3.0');
+    const user = { scope: 'user', installPath: newPath, version: '0.3.0', gitCommitSha: git(repo, 'rev-parse', 'HEAD') };
+    const after = join(root, 'after.json');
+    writeFileSync(after, JSON.stringify({ ...record, plugins: { [PLUGIN_ID]: [project, user] } }));
+    const stub = stubClaude(
+      `mkdir -p '${newPath}' && cp -R '${repo}/.claude-plugin' '${repo}/skills' '${repo}/docs' '${newPath}/' && cp '${after}' '${env.AM_INSTALLED_PLUGINS}'`
+    );
+
+    const { status, stdout, stderr } = run([], { ...env, PATH: stub.PATH });
+
+    expect(stderr).toBe('');
+    expect(status).toBe(0);
+    expect(stdout).toContain(`installed v0.3.0 @ ${git(repo, 'rev-parse', '--short=7', 'HEAD')} → ${newPath}`);
+    expect(stdout).toMatch(/pruned 1 stale copy\/copies: 0\.2\.0 \(/);
+    expect(readdirSync(cacheDir)).toEqual(['0.3.0']);
+    expect(readdirSync(projectCache).sort()).toEqual(['0.0.9', '0.1.0']);
+  });
+});
+
+/**
+ * readInstall picks which install record the sync compares against and whose sibling version folders it prunes, so its choice among several records is
+ * tested directly, through the same bridge as hashTree below.
+ */
+describe('readInstall', () => {
+  type Entry = { scope: string; installPath: string };
+  let readInstall: (installedPath: string) => Entry | undefined;
+
+  beforeAll(async () => {
+    const importEsm = require(join(__dirname, '..', '..', 'server', 'src', 'skill', 'import-esm.cjs')) as (url: string) => Promise<{ readInstall: typeof readInstall }>;
+    ({ readInstall } = await importEsm(pathToFileURL(CLI).href));
+  });
+
+  /** An installed_plugins.json holding `plugins`, in a fresh tmpdir. */
+  function record(plugins: unknown): string {
+    const file = join(mkdtempSync(join(tmpdir(), 'am-plugin-record-')), 'installed_plugins.json');
+    writeFileSync(file, JSON.stringify({ version: 2, plugins }));
+    return file;
+  }
+
+  it('picks the user install even when a project install is listed first', () => {
+    const file = record({ [PLUGIN_ID]: [{ scope: 'project', installPath: 'P' }, { scope: 'user', installPath: 'U' }] });
+
+    expect(readInstall(file)).toEqual({ scope: 'user', installPath: 'U' });
+  });
+
+  it('falls back to the only record when there is no user install', () => {
+    const file = record({ [PLUGIN_ID]: [{ scope: 'project', installPath: 'P' }] });
+
+    expect(readInstall(file)).toEqual({ scope: 'project', installPath: 'P' });
+  });
+
+  it('returns undefined when the plugin has no record, or its record is not a list', () => {
+    expect(readInstall(record({ 'other@marketplace': [{ scope: 'user', installPath: 'O' }] }))).toBeUndefined();
+    expect(readInstall(record({ [PLUGIN_ID]: { scope: 'user', installPath: 'U' } }))).toBeUndefined();
+  });
+
+  it('returns undefined when the record file does not exist', () => {
+    expect(readInstall(join(mkdtempSync(join(tmpdir(), 'am-plugin-record-')), 'missing.json'))).toBeUndefined();
   });
 });
 
