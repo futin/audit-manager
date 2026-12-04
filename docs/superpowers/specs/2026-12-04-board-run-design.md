@@ -171,8 +171,8 @@ repo", "An audit of <n> dimensions", or "An audit typed in a terminal". `spawnAv
 into that launch record. A typed `/improve` without `--launch` behaves exactly as the `/improve` spec says.
 
 The modal's command chip shows the command without `--launch` (the copy for typing it by hand when the dashboard is down). A typed `/improve measure`
-without `--launch` makes its own record through `trace.mjs` (`origin: 'typed'`, `kind: 'measure'`) once its preflight passes, so the board sees it
-and the one-run gate holds while it audits; tested with the trace cases (§9).
+without `--launch` makes its own record (`origin: 'typed'`, `kind: 'measure'`) once its preflight passes and from then on uses that id as its
+`--launch`, so the board sees it and the one-run gate holds while it audits; tested with the Measure form cases (§9).
 
 ## 6. What the board reads
 
@@ -265,9 +265,9 @@ which mints the `loopId` and the worktree path as `start` does and writes nothin
 installed as `/improve` §5 does), `/audit` with the given words inside it (`--trusted`, as `/improve` round step 1), the `audits/` files committed on
 `measure/<loopId>`. Once its preflight passes it writes `started` with `phase: 'audit'` into the launch record, and the audit beats that record (`/audit --trace
 <launchId>`, §7.6). It then writes `<AM_HOME>/improve/<loopId>/measure.json` (`prs.audit { title, body }`, title `docs: add the <day> audit report`, body from
-the template, validated as `round.json`'s `prs` is), runs `loop.mjs measure --repo <dir> --loop-id <id> [--launch <launchId>] <dims…>`, which writes `loop.json`
-and spawns the driver detached as `start` does, writes `loopId` into the launch record, and ends its turn. A typed `/improve measure` passes no `--launch`; its
-trace record (§5.1) is the one the board reads. The driver's Measure path is the audits-PR path alone: push, open the PR from `measure.json`, wait for every
+the template, validated as `round.json`'s `prs` is), runs `loop.mjs measure --repo <dir> --loop-id <id> --launch <launchId> <dims…>`, which writes `loop.json`
+and spawns the driver detached as `start` does, writes `loopId` into the launch record, and ends its turn. A typed `/improve measure` passes the id of the
+record it made (§5.1). The driver's Measure path is the audits-PR path alone: push, open the PR from `measure.json`, wait for every
 check, squash-merge when green and auto-merge is allowed, then the fast-forward (§7.4), then `outcome: 'merged'` *(author's call: a new outcome value)*. With
 auto-merge off it ends with the PR left open, outcome `opened` *(author's call: a new outcome value)*. A red check ends `failed` (an audits PR has nothing to
 fix). `loop.json` gets `kind: 'measure'` and `dims` (the dimensions the record measured); `rounds` holds the one audit.
@@ -378,7 +378,7 @@ Measure runs, its own box under the facts. Greyed Run buttons carry the hover of
 - Run posts the route; the modal closes on 200 and the card shows "Starting…"; a 4xx/5xx keeps the modal open with the reason.
 
 **Estimates.** "files to read" for Deep is the state's changed-since count plus importers plus the 15% sample the skill would take, from what the state
-block and the newest ledger already carry; for Quick it is the recon sample size; "est. tokens" is a per-file constant times that. Both are labelled
+block and the newest record's buckets already carry; for Quick it is the dimensions' in-scope count; "est. tokens" is a per-file constant times that. Both are labelled
 estimates. *(Left to the builder: the constant, from the records' `cost` fields.)*
 
 ## 9. Invariants and tests
