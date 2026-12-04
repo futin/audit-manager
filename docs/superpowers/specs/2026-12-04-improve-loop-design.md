@@ -90,8 +90,8 @@ fetch; fresh worktree at origin/<default>      ──spawn──▶  1 audit    
                                                            2 decide   read the new run record: reached? Critical open?  → stop here if so
                                                            3 fix      every open Minor/Important of <dim> → commits on branch B
                                                            4 report   round.json: findings addressed/disputed/skipped, PR texts
-push A → PR → auto-merge → wait merged         ◀──exit──
-push B → PR → auto-merge → wait merged (update when behind; one CI-fix session on red)
+push A → PR → all checks green → squash-merge         ◀──exit──
+push B → PR → all checks green → squash-merge (update when behind; one CI-fix session on red)
 measure: read the merged run record; apply stop rules; next round or finish
 ```
 
