@@ -265,11 +265,11 @@ On a branch destined for a squash merge, use one of these:
   simplest correct order, and the one to prefer when you know the merge style up front; or
 - **stamp on the branch and re-stamp once it lands** — fine, provided someone actually
   does it. The prose is correct either way; only the provenance pointer dangles.
-- **on a docs-only branch, stamp at the base commit before the prose is committed.** `--stamp` records `HEAD`. Before your first commit, `HEAD` is the
-  base commit, which is already on the base branch and so survives any merge style. That baseline is honest only because the branch changes no source a
-  doc names: the code you read *is* the code at the base commit. Stamp every reviewed doc there, then commit prose and stamps together. That one commit
-  is the exception to "commit the prose first, then stamp". If the branch touches any source a doc claims, this does not apply. Use one of the two
-  options above.
+- **per doc, stamp at the base commit before the prose is committed.** A doc none of whose sources the branch changes may be stamped there, whatever else
+  the branch changes. `--stamp` records `HEAD`, and before your first commit `HEAD` is the base commit, which is already on the base branch and so survives any
+  merge style. That baseline is honest for that doc because the code you read for it *is* the code at the base commit. Stamp those docs there, then commit
+  their prose and stamps together. That one commit is the exception to "commit the prose first, then stamp". A doc whose sources the branch changes cannot
+  take this; use one of the two options above for it.
 
 A true merge commit keeps the branch's commits in history, so stamps set on the branch
 stay valid and nothing extra is needed. If you don't know the repo's merge style, ask —
