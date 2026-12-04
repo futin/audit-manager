@@ -971,6 +971,48 @@ test("a resumed loop starts without the dead driver's step.session", async () =>
   assert.ok(![...w.contents].some((c) => c.includes("dead-session")));
 });
 
+test("SIGTERM during a call that would be retried: no second child, outcome stopped", async () => {
+  const s = setup();
+  const w = world(s);
+  let seen = 0;
+  const runner = (cmd, args) => {
+    if (cmd === "gh" && args[0] === "repo") {
+      seen++;
+      process.emit("SIGTERM"); // abandon arrives while this call runs; the call comes back failed
+      return { status: 1, stdout: "", stderr: "killed" };
+    }
+    return w.runner(cmd, args);
+  };
+  const loop = await runLoop({ dir: s.dir, runner, spawnSession: w.spawnSession, install: () => ok(), now: () => w.clock.t, sleep: async () => {}, pid: 4242, killSessions: () => {} });
+  assert.equal(seen, 1, "the failed call was not retried");
+  assert.equal(loop.outcome, "stopped");
+  assert.match(loop.reason, /^abandoned while running/);
+  assert.equal(w.sessions.length, 0);
+  assert.equal(readLoop(s.dir).loop.outcome, "stopped");
+});
+
+test("SIGTERM during the install: outcome stopped (not failed), no session spawned", async () => {
+  const s = setup();
+  const w = world(s);
+  const install = async () => {
+    process.emit("SIGTERM");
+    return { status: 1, stdout: "", stderr: "terminated" };
+  };
+  const loop = await runLoop({ dir: s.dir, runner: w.runner, spawnSession: w.spawnSession, install, now: () => w.clock.t, sleep: async () => {}, pid: 4242, killSessions: () => {} });
+  assert.equal(loop.outcome, "stopped");
+  assert.match(loop.reason, /^abandoned while running/);
+  assert.equal(w.sessions.length, 0);
+});
+
+test("makeAsyncRunner: a child that ignores SIGTERM is sent SIGKILL after the grace", async () => {
+  const run = makeAsyncRunner(150, { graceMs: 100 });
+  const started = Date.now();
+  const r = await run(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"]);
+  assert.ok(Date.now() - started < 5000);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /timed out after 0\.15 s/);
+});
+
 const initLine = (id) => `${JSON.stringify({ type: "system", subtype: "init", session_id: id })}\n`;
 const fakeClaude = (body) => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), "claude-"));

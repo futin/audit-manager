@@ -80,9 +80,10 @@ export function makeRunner(timeoutMs) {
 /**
  * The driver's runner: like `makeRunner`, but each call is an asynchronous child process (its own process group), so the event loop keeps turning while
  * it runs: the heartbeat still ticks and SIGTERM is heard. A running call is killed with the sessions (`killSessions`) when the driver is told to stop.
- * Resolves `{ status, stdout, stderr }`; a spawn error or a timeout is status 1 with the reason as stderr.
+ * Resolves `{ status, stdout, stderr }`; a spawn error or a timeout is status 1 with the reason as stderr. A group that ignores the timeout's SIGTERM is
+ * sent SIGKILL after `graceMs`, so a stubborn child cannot hang the await.
  */
-export function makeAsyncRunner(timeoutMs) {
+export function makeAsyncRunner(timeoutMs, { graceMs = 2000 } = {}) {
   return (cmd, args, opts = {}) =>
     new Promise((resolve) => {
       let stdout = "";
@@ -99,7 +100,7 @@ export function makeAsyncRunner(timeoutMs) {
       };
       const timer = setTimeout(() => {
         timedOut = true;
-        if (child?.pid) killGroup(child.pid);
+        if (child?.pid) terminate(child.pid, graceMs);
       }, timeoutMs);
       try {
         child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"], detached: true, ...opts });
@@ -125,9 +126,16 @@ const killGroup = (pid, signal = "SIGTERM") => {
     /* already gone */
   }
 };
-/** SIGTERM to every running session's process group: what the driver does when it is told to stop. */
-export function killSessions() {
-  for (const pid of liveSessions) killGroup(pid);
+/** SIGTERM to a process group, then SIGKILL after `graceMs` if it is still one of ours and running (it leaves `liveSessions` when it exits). */
+const terminate = (pid, graceMs) => {
+  killGroup(pid);
+  setTimeout(() => {
+    if (liveSessions.has(pid)) killGroup(pid, "SIGKILL");
+  }, graceMs).unref();
+};
+/** SIGTERM to every running session's and call's process group (SIGKILL after `graceMs`): what the driver does when it is told to stop. */
+export function killSessions({ graceMs = 2000 } = {}) {
+  for (const pid of liveSessions) terminate(pid, graceMs);
 }
 export const asyncRunner = makeAsyncRunner(RUNNER_TIMEOUT_MS);
 const installRunner = makeAsyncRunner(INSTALL_TIMEOUT_MS);
@@ -284,14 +292,21 @@ export async function runLoop(o) {
   const call = async (cmd, args, opts = {}) => {
     guard();
     let r = await runner(cmd, args, opts);
+    // A call killed by `abandon` fails: it ends the loop `stopped`, and no second child is started.
+    if (r.status !== 0) guard();
     if (r.status !== 0) r = await runner(cmd, args, opts);
+    if (r.status !== 0) guard();
     if (r.status !== 0) fail(`${where}: ${describe(cmd, args)} failed twice: ${lastLine(r.stderr || r.stdout) || `exit ${r.status}`}`);
     return r;
   };
   const git = async (cwd, ...args) => (await call("git", ["-C", cwd, ...args])).stdout;
   const gh = async (cwd, ...args) => (await call("gh", args, { cwd })).stdout;
   /** A git call whose non-zero exit is an answer, not an error (a merge that conflicts). */
-  const probe = async (cwd, ...args) => await runner("git", ["-C", cwd, ...args]);
+  const probe = async (cwd, ...args) => {
+    const r = await runner("git", ["-C", cwd, ...args]);
+    guard();
+    return r;
+  };
 
   const parseJson = (text, what) => {
     try {
@@ -552,6 +567,7 @@ export async function runLoop(o) {
         save();
       }
       const inst = await install(wt);
+      guard();
       if (inst?.status !== 0) fail(`${where}: dependency install failed in ${wt}: ${lastLine(inst?.stderr || inst?.stdout) || `exit ${inst?.status}`}`);
       fs.rmSync(roundFile, { force: true });
       const prompt = [
