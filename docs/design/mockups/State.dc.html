@@ -110,6 +110,31 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
 .wc-n{font-size:16px;font-weight:600}
 .wc-s{font-size:34px;font-weight:700;letter-spacing:-.02em;line-height:1}
 .wc-s span{font-size:12px;font-weight:500;color:var(--ink3);letter-spacing:0;margin-left:3px}
+/* run from the board: the Run row, and the live strip a run or loop draws on its card */
+.run{height:30px;padding:0 12px;border-radius:9px;border:0;background:var(--ink);color:#fff;font-size:12.5px;font-weight:600;display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.run:hover{color:#fff}
+.ib{width:30px;height:30px;border-radius:9px;border:1px solid var(--hairline2);background:var(--strip);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;color:var(--ink2);flex:none}
+.dot.live{background:var(--green-solid);animation:pl 1.4s ease-in-out infinite}
+@keyframes pl{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.dot.live{animation:none}}
+.lv{background:var(--board);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:9px}
+.lv.ok{background:var(--t-green)}.lv.need{background:var(--t-amber)}.lv.bad{background:var(--t-red)}
+.lv-t{font-size:12px;font-weight:700}
+.trail{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.tg{height:20px;padding:0 6px;border-radius:6px;font-size:11px;font-weight:700;display:inline-flex;align-items:center;white-space:nowrap}
+.tg.gN{box-shadow:inset 0 0 0 1px var(--hairline2)}
+.ta{font-size:11px;color:var(--ink3)}
+.steps{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:3px}
+.sg{display:flex;flex-direction:column;gap:4px;align-items:center;font-size:10px;color:var(--ink3);white-space:nowrap}
+.sg>i{display:block;width:100%;height:5px;border-radius:99px;background:var(--hairline2)}
+.sg.ok>i{background:var(--green-solid)}.sg.on>i{background:var(--ink)}
+.sg.on{color:var(--ink);font-weight:700}
+.lk{font-weight:600;color:var(--ink2);white-space:nowrap}
+.mini{height:24px;padding:0 8px;border-radius:7px;border:1px solid var(--hairline2);background:var(--strip);color:var(--ink);font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:4px}
+.mini:hover{background:var(--strip-hi);color:var(--ink)}
+.mini>svg.i{width:11px;height:11px;color:var(--ink3)}
+.xb{width:20px;height:20px;border:0;border-radius:6px;background:transparent;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;color:var(--ink3)}
+button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 </style>
 </helmet>
 <div class="app">
@@ -146,14 +171,22 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
       <nav class="seg" aria-label="Repo views"><a class="on" href="State.dc.html">State</a><a href="Run.dc.html">Run</a><a href="Trends.dc.html">Trends</a></nav>
     </div>
 
-    <section class="pane" aria-label="State summary">
-      <div class="facts">
+    <section class="pane" aria-label="State summary" style="display:flex;align-items:center;gap:14px 16px;flex-wrap:wrap">
+      <div class="facts" style="flex:1;min-width:0;column-gap:20px">
         <div class="row" style="gap:12px"><span class="gr big {{ovCls}}">{{ovG}}</span><div class="fact"><b>Overall {{ovG}} {{ovScore}}</b><span>{{ovHeld}}</span></div></div>
         <div class="fact"><b>3 Dec</b><span>state as of · check · docs</span></div>
         <div class="fact"><b>4 runs</b><span>built from · 12 Nov → 3 Dec</span></div>
         <div class="fact"><b style="color:var(--amber-ink)">architecture · 21 days</b><span>oldest measurement</span></div>
         <div class="fact"><b class="mono" style="font-size:14px">0 · 1 · 10</b><span>open C · I · M</span></div>
       </div>
+      <a class="run" href="StateRunModal.dc.html" title="{{repoRunTip}}" style="{{repoRunStyle}}"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.8v8.4L12 8z"/></svg>Run</a>
+      <sc-if value="{{repoLive}}" hint-placeholder-val="{{false}}">
+        <div class="lv" style="flex-basis:100%;flex-direction:row;align-items:center;gap:10px 16px;flex-wrap:wrap">
+          <div class="row xs" style="gap:6px"><span class="dot live"></span><b class="lv-t" style="white-space:nowrap">{{repoHead}}</b><span class="muted" style="white-space:nowrap">{{repoSub}}</span></div>
+          <div class="steps" style="flex:1;min-width:200px" title="The steps of this audit: one audit, one PR for every dimension"><sc-for list="{{repoSteps}}" as="p" hint-placeholder-count="3"><span class="{{p.cls}}"><i></i>{{p.txt}}</span></sc-for></div>
+          <div class="row" style="gap:6px"><span class="xs muted" style="white-space:nowrap;margin-right:4px">{{repoTime}}</span><a class="mini" href="#" title="{{repoSessionTip}}">Session</a><a class="mini" href="#" title="Opens on GitHub">{{repoPr}}<svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5h6.5V10M12.5 3.5l-9 9"/></svg></a></div>
+        </div>
+      </sc-if>
     </section>
 
     <section aria-label="Dimensions">
@@ -173,7 +206,19 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
                 </div>
                 <div class="row xs" title="Coverage ledger: share of this dimension's files the auditors have read"><span class="lab">Ledger</span><span class="bar" style="flex:1"><i class="bL" style="width:{{d.read}}%"></i></span><span class="ink2" style="font-weight:600;white-space:nowrap">{{d.read}}% read</span></div>
                 <a class="row xs" href="Run.dc.html" title="Open findings of this dimension, on the newest run"><span class="lab">Open</span><span class="sev"><span class="{{d.cSv}}" title="Critical">{{d.C}} C</span><span class="{{d.iSv}}" title="Important">{{d.I}} I</span><span class="{{d.mSv}}" title="Minor">{{d.M}} M</span></span><span class="sp"></span><span class="muted">›</span></a>
-                <div class="cmd" style="margin-top:auto" title="Copy the command"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></svg>{{d.cmd}}</div>
+                <div style="margin-top:auto;display:flex;flex-direction:column;gap:11px">
+                  <sc-if value="{{d.live}}" hint-placeholder-val="{{false}}">
+                    <div class="{{d.lvCls}}">
+                      <div class="row xs" style="gap:6px"><span class="{{d.dotCls}}"></span><b class="lv-t" style="white-space:nowrap">{{d.head}}</b><span class="sp"></span><span class="muted" style="white-space:nowrap">{{d.headTime}}</span>
+                        <sc-if value="{{d.canDismiss}}" hint-placeholder-val="{{false}}"><button class="xb" type="button" aria-label="Dismiss"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/></svg></button></sc-if></div>
+                      <sc-if value="{{d.hasMid}}" hint-placeholder-val="{{false}}"><div class="row" style="gap:6px"><sc-if value="{{d.hasTrail}}" hint-placeholder-val="{{false}}"><div class="trail" title="The dimension's score after each round's audit"><sc-for list="{{d.trail}}" as="t" hint-placeholder-count="3"><span class="{{t.cls}}">{{t.txt}}</span></sc-for></div></sc-if><span class="sp"></span><span class="xs muted" style="white-space:nowrap" title="Running for">{{d.footTime}}</span></div></sc-if>
+                      <sc-if value="{{d.hasSteps}}" hint-placeholder-val="{{false}}"><div class="steps" title="{{d.stepsTip}}"><sc-for list="{{d.steps}}" as="p" hint-placeholder-count="5"><span class="{{p.cls}}"><i></i>{{p.txt}}</span></sc-for></div></sc-if>
+                      <sc-if value="{{d.hasReason}}" hint-placeholder-val="{{false}}"><div class="xs" style="font-weight:500;line-height:1.35">{{d.reason}}</div></sc-if>
+                      <div class="row" style="gap:5px;flex-wrap:wrap"><sc-for list="{{d.links}}" as="l" hint-placeholder-count="2"><a class="mini" href="#" title="{{l.tip}}">{{l.txt}}<sc-if value="{{l.ext}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5h6.5V10M12.5 3.5l-9 9"/></svg></sc-if></a></sc-for><span class="sp"></span><span class="xs muted" style="white-space:nowrap">{{d.linkTime}}</span></div>
+                    </div>
+                  </sc-if>
+                  <div class="row" style="gap:6px"><a class="run" href="StateRunModal.dc.html" title="{{d.runTip}}" style="{{d.runStyle}}"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.8v8.4L12 8z"/></svg>Run</a><span class="sp"></span><button class="ib" type="button" aria-label="Copy the command" title="{{d.cmdTip}}"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></svg></button></div>
+                </div>
               </div>
             </sc-if>
             <sc-if value="{{d.unmeasured}}" hint-placeholder-val="{{false}}">
@@ -204,7 +249,7 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
       </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1200}}'>
+<script type="text/x-dc" data-dc-script data-props='{"running":{"editor":"enum","options":["loop on tests","audit on runtime","audit in Desktop on runtime","audit on the whole repo","nothing"],"default":"loop on tests"},"$preview":{"width":1280,"height":1440}}'>
 class Component extends DCLogic {
   renderVals() {
     const band = (n) => n >= 90 ? 'A' : n >= 75 ? 'B' : n >= 60 ? 'C' : n >= 45 ? 'D' : n >= 30 ? 'E' : 'F';
@@ -222,6 +267,31 @@ class Component extends DCLogic {
       { name: 'bugs', score: 83, kind: 'audit', date: '29 Nov', age: 4, files: 9, total: 212, read: 81, C: 0, I: 0, M: 2 },
       { name: 'security', score: 100, kind: 'audit', date: '1 Dec', age: 2, files: 2, total: 58, read: 100, C: 0, I: 0, M: 0 }
     ];
+    // Run from the board. One run per repo at a time (the Tweak picks which); an ended loop keeps its outcome on the card until dismissed or the next run.
+    // A trail is the dimension's score after each round's audit, null = the round still running. The card above it is the checkout's newest record, so it
+    // lags the trail until the checkout pulls the merged audit. The steps are the running round's only: every round of a loop repeats them.
+    const trail = (scores) => scores.flatMap((n, i) => [
+      ...(i ? [{ cls: 'ta', txt: '›' }] : []),
+      n === null ? { cls: 'tg gN', txt: '…' } : { cls: 'tg ' + cls(band(n)), txt: band(n) + ' ' + n }
+    ]);
+    const steps = (names, at) => names.map((txt, i) => ({ txt, cls: 'sg ' + (i < at ? 'ok' : i === at ? 'on' : '') }));
+    // One Session button on every box. It opens the run where it was started: a Dashboard run in claude-agents-dashboard, a Desktop run in the app.
+    const DASH = { txt: 'Session', ext: false, tip: 'Opens this run’s session in claude-agents-dashboard: what it is doing right now, its transcript and cost' };
+    const DESK = { txt: 'Session', ext: false, tip: 'Opens this run’s session in the desktop app, where it was started' };
+    const pr = (txt) => ({ txt, ext: true, tip: 'Opens on GitHub' });
+    const ROUND = 'The steps of the round that is running: one session audits and fixes, then the audits PR and the fix PR each wait for their checks and merge. Every round repeats them';
+    const running = this.props.running ?? 'loop on tests';
+    const desktop = running === 'audit in Desktop on runtime';
+    const runner = running === 'loop on tests' ? 'tests' : running === 'audit on runtime' || desktop ? 'runtime' : running === 'audit on the whole repo' ? 'all' : null;
+    const LIVE = {
+      tests: runner === 'tests' ? { head: 'Improving · 2 of 5', time: '24 min', trail: trail([84, 91, null]), steps: steps(['audit + fix', 'audits PR', 'fix PR'], 1), stepsTip: ROUND, links: [DASH, pr('PR #212')] } : null,
+      runtime: runner === 'runtime' ? { head: 'Auditing · deep', time: '6 min', steps: steps(['audit', 'PR', 'merge'], 0), stepsTip: 'The steps of this audit', links: [desktop ? DESK : DASH] } : null,
+      security: { tone: 'ok', head: 'Reached 100', time: '41 min', trail: trail([88, 100]), reason: '1 fix round · 3 PRs merged', links: [pr('3 PRs')] },
+      bugs: { tone: 'need', head: 'Needs you', time: '18 min', trail: trail([64, 83]), reason: '2 findings left, both disputed. Nothing more to fix unattended.', links: [DASH] }
+    };
+    // One audit of the whole repo (or of several dimensions) has its box in the summary and shows on every card it measures: Session and, once it is open, the PR. No box has a Stop: a run is stopped from its session.
+    const WHOLE = { head: 'Auditing · deep', time: '9 min', steps: steps(['audit', 'PR', 'merge'], 1), stepsTip: 'The steps of this audit: one audit, one PR for every dimension', links: [DASH, pr('PR #214')] };
+    const BUSY = (runner === 'all' ? 'An audit of the whole repo' : runner) + ' is running on this repo: one run at a time';
     const ran = D.filter((d) => d.score !== null);
     const mean = Math.round(ran.reduce((x, d) => x + d.score, 0) / ran.length);
     const low = Math.min(...ran.map((d) => d.score));
@@ -234,7 +304,12 @@ class Component extends DCLogic {
       const ago = !measured ? '' : d.age === 0 ? 'today' : d.age === 1 ? '1 day ago' : d.age + ' days ago';
       const num = (n, k) => !measured ? { cls: 'z', txt: '–' } : { cls: n ? k : 'z', txt: n };
       const c = num(d.C, 'c'), i = num(d.I, 'i'), m = num(d.M, '');
-      return { ...d, g, measured, unmeasured: !measured, holds, score: measured ? d.score : '', pct: measured ? d.score : 0,
+      const isRunner = measured && (runner === 'all' || d.name === runner), x = (runner === 'all' ? (measured ? WHOLE : null) : LIVE[d.name]) || null, blocked = !!runner;
+      return { live: !!x, lvCls: 'lv' + (x && x.tone ? ' ' + x.tone : ''), dotCls: isRunner ? 'dot live' : 'dot', head: x ? x.head : '', headTime: x && !isRunner ? x.time : '', footTime: x && isRunner && x.trail ? x.time : '', linkTime: x && isRunner && !x.trail ? x.time : '',
+        hasMid: !!(x && x.trail), hasTrail: !!(x && x.trail), trail: (x && x.trail) || [], hasSteps: !!(x && x.steps), steps: (x && x.steps) || [], stepsTip: (x && x.stepsTip) || '', hasReason: !!(x && x.reason), reason: x ? x.reason : '',
+        links: x ? x.links : [], canDismiss: !!x && !isRunner,
+        runStyle: blocked ? 'background:var(--steel);color:var(--ink3);pointer-events:none' : '', runTip: blocked ? BUSY : 'Run an audit or an improve loop on ' + d.name,
+        cmdTip: 'Copy /audit ' + d.name, ...d, g, measured, unmeasured: !measured, holds, score: measured ? d.score : '', pct: measured ? d.score : 0,
         grCls: cls(g) + (stale ? ' stale' : ''), barCls: 'b' + cls(g).slice(1), cardCls: stale ? 'stale' : measured ? '' : 'off',
         hasFlag: !!flag, flag, flagCls: stale ? 'a' : 'k', kindCls: d.kind === 'check' ? 'g' : 'k', hasAudit: !!d.audit,
         ageBig: d.age === 0 ? 'today' : d.age === 1 ? '1 day' : d.age + ' days', ageLbl: d.age === 0 ? 'measured' : 'since measured', ageSt: 'st' + (stale ? ' warn' : ''),
@@ -251,7 +326,8 @@ class Component extends DCLogic {
       { day: '29 Nov', kind: 'deep', kCls: 'k', depth: '6 of 7', dims: ['fe-be', 'tests', 'docs', 'bugs', 'runtime', 'security'], cost: '17.3M input', g: 'B', score: 78, delta: '= 78', dCls: 'eq' },
       { day: '12 Nov', kind: 'full', kCls: 'k', depth: 'deep · all 7', dims: ['every dimension'], cost: '19.7M input', g: 'B', score: 78, delta: 'first state', dCls: 'eq' }
     ].map((r) => ({ ...r, cls: cls(r.g) }));
-        return { dims, runs, ovScore, ovG: band(ovScore), ovCls: cls(band(ovScore)), ovHeld: holder ? `capped by ${holder} (${low} + 15) · average ${mean}` : `average of ${ran.length} dimensions` };
+        return { repoLive: runner === 'all', repoHead: 'Auditing the whole repo · deep', repoSub: dims.filter((d) => d.live).length + ' dimensions · one PR', repoTime: WHOLE.time, repoSteps: WHOLE.steps, repoSessionTip: DASH.tip, repoPr: 'PR #214', repoRunStyle: 'flex:none' + (runner ? ';background:var(--steel);color:var(--ink3);pointer-events:none' : ''),
+          repoRunTip: runner ? BUSY : 'Audit the whole repo or any dimensions, or improve one', dims, runs, ovScore, ovG: band(ovScore), ovCls: cls(band(ovScore)), ovHeld: holder ? `capped by ${holder} (${low} + 15) · average ${mean}` : `average of ${ran.length} dimensions` };
   }
 }
 </script>
