@@ -61,6 +61,26 @@ describe('AgentsClient', () => {
     await stub.close();
   });
 
+  it('a body that stalls after the headers is all false within the timeout', async () => {
+    const stub = await startStub({ 'GET /api/health': { stall: true } });
+    process.env.AM_AGENTS_URL = stub.url;
+    const c = new AgentsClient();
+    c.timeoutMs = 300;
+    const t0 = Date.now();
+    expect(await c.health()).toEqual(OFF);
+    expect(Date.now() - t0).toBeLessThan(2000);
+    await stub.close();
+  });
+
+  it('spawn has its own budget and a timeout is a refusal', async () => {
+    const stub = await startStub({ 'POST /api/spawn': { hang: true } });
+    process.env.AM_AGENTS_URL = stub.url;
+    const c = new AgentsClient();
+    c.spawnTimeoutMs = 300;
+    expect(await c.spawn({ project: '-a', prompt: 'p', surface: 'dashboard', permissionMode: 'auto', oneShot: true })).toEqual({ refused: 'the dashboard did not answer' });
+    await stub.close();
+  });
+
   it('projectFor matches the repo path against the dashboard project list', async () => {
     const stub = await startStub({
       'GET /api/configs': { body: { projects: [{ dirName: '-a', path: '/a' }, { dirName: '-b', path: '/b' }, { dirName: 'bad' }] } }

@@ -9,6 +9,10 @@ import type { AgentsHealth } from '../../../shared/types';
  */
 
 export const AGENTS_TIMEOUT_MS = 3_000;
+/** A spawn may take longer than a health or project read. */
+export const SPAWN_TIMEOUT_MS = 15_000;
+
+type Answer = { ok: boolean; status: number; json: unknown };
 
 export type AgentsConfig = { url: string; publicUrl: string; token: string };
 
@@ -29,6 +33,10 @@ const MODES = ['plan', 'acceptEdits', 'auto', 'bypassPermissions'];
 
 @Injectable()
 export class AgentsClient {
+  /** Budgets, injectable for tests: reads (health, projects) and spawn. */
+  timeoutMs = AGENTS_TIMEOUT_MS;
+  spawnTimeoutMs = SPAWN_TIMEOUT_MS;
+
   config(env: NodeJS.ProcessEnv = process.env): AgentsConfig {
     const clean = (v: string | undefined, fallback: string) => ((v ?? '').trim() || fallback).replace(/\/+$/, '');
     return {
@@ -42,7 +50,7 @@ export class AgentsClient {
   async health(): Promise<HealthAnswer> {
     const res = await this.call('GET', '/api/health');
     if (!res || !res.ok) return OFF;
-    const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    const body = res.json as Record<string, unknown> | null;
     if (!body || typeof body !== 'object') return OFF;
     const ceiling = typeof body.spawnMaxPermission === 'string' && MODES.includes(body.spawnMaxPermission) ? body.spawnMaxPermission : null;
     return { reachable: true, spawnAvailable: body.spawnAvailable === true, desktopAvailable: body.desktopAvailable === true, spawnMaxPermission: ceiling };
@@ -52,7 +60,7 @@ export class AgentsClient {
   async projectFor(repoPath: string): Promise<string | null> {
     const res = await this.call('GET', '/api/configs');
     if (!res || !res.ok) return null;
-    const body = (await res.json().catch(() => null)) as { projects?: { dirName?: unknown; path?: unknown }[] } | null;
+    const body = res.json as { projects?: { dirName?: unknown; path?: unknown }[] } | null;
     const hit = (body?.projects ?? []).find((p) => typeof p.path === 'string' && typeof p.dirName === 'string' && p.path === repoPath);
     return hit ? (hit.dirName as string) : null;
   }
@@ -67,27 +75,35 @@ export class AgentsClient {
       permissionMode: req.permissionMode,
       oneShot: req.oneShot
     };
-    const res = await this.call('POST', '/api/spawn', body);
+    const res = await this.call('POST', '/api/spawn', body, this.spawnTimeoutMs);
     if (!res) return { refused: 'the dashboard did not answer' };
-    const answer = (await res.json().catch(() => null)) as { sessionId?: unknown; error?: unknown } | null;
+    const answer = res.json as { sessionId?: unknown; error?: unknown } | null;
     if (!res.ok) return { refused: typeof answer?.error === 'string' ? answer.error : `the dashboard answered ${res.status}` };
     // A desktop launch may come back without an id: the app holds the session until the owner's go.
     if (typeof answer?.sessionId !== 'string') return { refused: 'the dashboard returned no session id' };
     return { sessionId: answer.sessionId };
   }
 
-  /** One call under the 3 s budget; null when nothing came back (refused connection, timeout). */
-  private async call(method: 'GET' | 'POST', path: string, body?: unknown): Promise<Response | null> {
+  /** One call under its budget, the body read included; null when nothing complete came back (refused connection, timeout, a body that stalls). */
+  private async call(method: 'GET' | 'POST', path: string, body?: unknown, budgetMs = this.timeoutMs): Promise<Answer | null> {
     const cfg = this.config();
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), AGENTS_TIMEOUT_MS);
+    const timer = setTimeout(() => ctl.abort(), budgetMs);
     try {
-      return await fetch(`${cfg.url}${path}`, {
+      const res = await fetch(`${cfg.url}${path}`, {
         method,
         headers: { ...(cfg.token ? { authorization: `Bearer ${cfg.token}` } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal: ctl.signal
       });
+      const text = await res.text();
+      let json: unknown = null;
+      try {
+        json = JSON.parse(text);
+      } catch {
+        // not JSON: callers treat it as no body
+      }
+      return { ok: res.ok, status: res.status, json };
     } catch {
       return null;
     } finally {

@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 export type Seen = { method: string; url: string; auth: string | undefined; body: unknown };
-export type Reply = { status?: number; body?: unknown; hang?: boolean };
+export type Reply = { status?: number; body?: unknown; hang?: boolean; stall?: boolean };
 
 /** A stand-in for claude-agents-dashboard on 127.0.0.1: `routes` maps `"<METHOD> <path>"` to a reply; every request is recorded in `seen`. */
 export async function startStub(routes: Record<string, Reply>): Promise<{ url: string; seen: Seen[]; close: () => Promise<void> }> {
@@ -16,6 +16,7 @@ export async function startStub(routes: Record<string, Reply>): Promise<{ url: s
       const reply = routes[`${req.method} ${req.url}`];
       if (!reply) return void res.writeHead(404).end('{}');
       if (reply.hang) return;
+      if (reply.stall) return void res.writeHead(200, { 'content-type': 'application/json' }).write('{"spawn');
       res.writeHead(reply.status ?? 200, { 'content-type': 'application/json' }).end(JSON.stringify(reply.body ?? {}));
     });
   });
