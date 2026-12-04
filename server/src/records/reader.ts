@@ -55,8 +55,15 @@ function parse(file: string, path: string, runDay: string, skill: Skill): Parsed
   let errors = skill.validateRun(value);
   if (errors.length === 0) errors = skill.state.validateState(value as Run);
   if (errors.length > 0) return { cause: errors[0] + (errors.length > 1 ? ` (+${errors.length - 1} more)` : '') };
-  const { run, regraded } = regrade(value as Run, skill);
-  return { record: { file, runDay, run, ...(regraded ? { regraded } : {}) } };
+  // A record past the validators can still make the skill throw. Regrade it and fold it once here, so the throw lands in this row's `unreadable` (and is
+  // memoised) instead of escaping later from the per-request state fold, where it would 500 `GET /api/rows` for every repo.
+  try {
+    const { run, regraded } = regrade(value as Run, skill);
+    skill.state.applyRun(null, run);
+    return { record: { file, runDay, run, ...(regraded ? { regraded } : {}) } };
+  } catch (e) {
+    return { cause: `could not read the record — ${e instanceof Error ? e.message : String(e)}` };
+  }
 }
 
 /** Reads every entry's row, then drops every memo key this pass did not read, so the memo holds only live records. */

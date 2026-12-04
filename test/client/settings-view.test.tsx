@@ -123,6 +123,49 @@ describe('Settings › Board', () => {
     expect(screen.getByRole('combobox', { name: 'Stale after' })).toHaveValue('30');
   });
 
+  it('sends a second change only after the first PUT answers, so the select ends on the last pick', async () => {
+    let release: (v: unknown) => void = () => undefined;
+    const held = new Promise((r) => (release = r));
+    const answers = [() => held.then(() => json({ staleDays: 30, overviewSort: 'worst', trendsRange: 'last5' })), () => json({ staleDays: 60, overviewSort: 'worst', trendsRange: 'last5' })];
+    const fetchMock = mockApi({ put: () => answers.shift()!() });
+    renderSettings();
+    const select = await screen.findByRole('combobox', { name: 'Stale after' });
+    await waitFor(() => expect(select).toHaveValue('14'));
+    fireEvent.change(select, { target: { value: '30' } });
+    await waitFor(() => expect(calls(fetchMock, 'PUT')).toHaveLength(1));
+    fireEvent.change(select, { target: { value: '60' } });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(calls(fetchMock, 'PUT')).toHaveLength(1);
+    await act(async () => {
+      release(undefined);
+    });
+    await waitFor(() => expect(calls(fetchMock, 'PUT')).toHaveLength(2));
+    expect(calls(fetchMock, 'PUT').map(([, init]) => init.body)).toEqual(['{"staleDays":30}', '{"staleDays":60}']);
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Stale after' })).toHaveValue('60'));
+  });
+
+  it('still sends the next change after a failed save, and its success clears the message', async () => {
+    let release: (v: unknown) => void = () => undefined;
+    const held = new Promise((r) => (release = r));
+    const answers = [() => held.then(() => json({ message: 'Could not save settings.json — EACCES' }, 500)), () => json({ staleDays: 60, overviewSort: 'worst', trendsRange: 'last5' })];
+    const fetchMock = mockApi({ put: () => answers.shift()!() });
+    renderSettings();
+    const select = await screen.findByRole('combobox', { name: 'Stale after' });
+    await waitFor(() => expect(select).toHaveValue('14'));
+    fireEvent.change(select, { target: { value: '30' } });
+    await waitFor(() => expect(calls(fetchMock, 'PUT')).toHaveLength(1));
+    fireEvent.change(select, { target: { value: '60' } });
+    await act(async () => {
+      release(undefined);
+    });
+    await waitFor(() => expect(calls(fetchMock, 'PUT')).toHaveLength(2));
+    expect(calls(fetchMock, 'PUT')[1][1].body).toBe('{"staleDays":60}');
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Stale after' })).toHaveValue('60'));
+    expect(screen.queryByText('Could not save settings.json — EACCES')).not.toBeInTheDocument();
+  });
+
   it('shows the projects folder as read-only text, not an input', async () => {
     mockApi();
     renderSettings();

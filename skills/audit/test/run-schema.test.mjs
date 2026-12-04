@@ -110,3 +110,30 @@ test("validateRun accepts census absent, null, loc null, loc with null source/do
     assert.deepEqual(validateRun(run), [], JSON.stringify(census));
   }
 });
+
+test("validateRun rejects a malformed dims.skipped entry, dims.run entry or overall with a sentence naming the field", () => {
+  const cases = [
+    [(r) => { r.dims.skipped = [null]; }, /^dims\.skipped\[0\] must be \{ dim, reason \}/],
+    [(r) => { r.dims.skipped = [{ dim: 1, reason: "x" }]; }, /^dims\.skipped\[0\] must be \{ dim, reason \}/],
+    [(r) => { r.dims.skipped = [{ dim: "docs" }]; }, /^dims\.skipped\[0\] must be \{ dim, reason \}/],
+    [(r) => { r.dims.run = [null]; }, /^dims\.run\[0\] must be a dimension name/],
+    [(r) => { r.overall = 5; }, /^overall must be an object or null/],
+    [(r) => { r.overall = []; }, /^overall must be an object or null/],
+  ];
+  for (const [mutate, cause] of cases) {
+    const run = fixture();
+    mutate(run);
+    const errors = validateRun(run);
+    assert.equal(errors.length, 1, `${mutate}: ${errors.join("; ")}`);
+    assert.match(errors[0], cause);
+  }
+});
+
+test("validateRun still accepts a null overall and a null dimension entry", () => {
+  const run = fixture();
+  run.overall = null;
+  assert.deepEqual(validateRun(run), []);
+  const dim = fixture();
+  dim.dimensions[Object.keys(dim.dimensions)[0]] = null;
+  assert.deepEqual(validateRun(dim), []);
+});

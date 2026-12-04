@@ -60,11 +60,20 @@ export function validateRun(run) {
   if (typeof run.runId !== "string" || run.runId === "") errors.push("runId is missing");
   if (typeof run.date !== "string") errors.push("date is missing");
   if (!run.dims || !Array.isArray(run.dims.run) || !Array.isArray(run.dims.skipped)) errors.push("dims.run and dims.skipped must be arrays");
+  else {
+    run.dims.run.forEach((d, i) => {
+      if (typeof d !== "string") errors.push(`dims.run[${i}] must be a dimension name`);
+    });
+    run.dims.skipped.forEach((s, i) => {
+      if (!isObject(s) || typeof s.dim !== "string" || typeof s.reason !== "string") errors.push(`dims.skipped[${i}] must be { dim, reason }`);
+    });
+  }
   if (!run.dimensions || typeof run.dimensions !== "object") errors.push("dimensions is missing");
   const isScore = (v) => Number.isInteger(v) && v >= 0 && v <= 100;
   for (const [dim, d] of Object.entries(run.dimensions && typeof run.dimensions === "object" ? run.dimensions : {})) {
     if (d?.score !== undefined && !isScore(d.score)) errors.push(`dimensions.${dim}.score must be an integer from 0 to 100`);
   }
+  if (run.overall !== undefined && run.overall !== null && !isObject(run.overall)) errors.push("overall must be an object or null");
   if (run.overall?.score !== undefined && run.overall.score !== null && !isScore(run.overall.score)) {
     errors.push("overall.score must be an integer from 0 to 100 or null");
   }
