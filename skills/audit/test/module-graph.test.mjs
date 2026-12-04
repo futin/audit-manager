@@ -1,5 +1,6 @@
 // The board loads the skill modules server/src/skill/skill.ts names; their static import graphs reach none of the transcript, ledger, record or census
-// code, so a failure there can never stop the board from booting. dimensions.mjs, lines.mjs, report-name.mjs and run-schema.mjs are leaves.
+// code, so a failure there can never stop the board from booting. dimensions.mjs, lines.mjs, report-name.mjs and run-schema.mjs are leaves, and
+// state.mjs imports only four of them.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -55,6 +56,10 @@ test("the scan reaches runjson's own imports from runjson.mjs (it is not blind)"
 
 test("dimensions.mjs, lines.mjs, report-name.mjs and run-schema.mjs import nothing", () => {
   for (const f of ["dimensions.mjs", "lines.mjs", "report-name.mjs", "run-schema.mjs"]) assert.doesNotMatch(fs.readFileSync(path.join(SKILL_DIR, f), "utf8"), /^\s*import\b/m, f);
+});
+
+test("state.mjs imports only grade, dimensions, run-schema and report-name", () => {
+  assert.deepEqual(relativeImports("state.mjs").sort(), ["dimensions.mjs", "grade.mjs", "report-name.mjs", "run-schema.mjs"]);
 });
 
 test("docs-sync's md-links.mjs, which census and scope import, imports no skill module", () => {
