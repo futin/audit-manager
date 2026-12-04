@@ -476,20 +476,19 @@ export async function runLoop(o) {
    * Pushes `branch`, opens its PR (or picks up the recorded one), waits for every check and squash-merges it; deletes the remote branch when GitHub
    * kept it. `resumedAt` is the step the loop was resumed at, when this PR's phase is where it was killed.
    */
-  const land = async ({ n, wt, step, kind, text, resumedAt }) => {
-    const branch = branchOf(n, kind);
+  const land = async ({ n, wt, step, kind, text, resumedAt, branch = branchOf(n, kind), footer, lookup = resumedAt === `pr-${kind}`, label = `round ${n} pr-${kind}`, onGreen }) => {
     await git(wt, "switch", branch);
     let pr = step.prs[kind];
     let expectHead = null;
     if (!pr) {
       await git(wt, "push", "origin", branch);
       expectHead = (await git(wt, "rev-parse", branch)).trim();
-      pr = await openPr(wt, n, branch, text, resumedAt === `pr-${kind}`);
+      pr = await openPr(wt, n, branch, text, lookup, footer);
       step.prs[kind] = pr;
       save();
       await sleep(t.pollMs);
     }
-    where = `round ${n} pr-${kind} (PR #${pr.number})`;
+    where = `${label} (PR #${pr.number})`;
     let ciUsed = step.ciFix === true;
     let resumeCiFix = kind === "fix" && resumedAt === "ci-fix";
     let deadline = now() + t.checkMs;
@@ -525,6 +524,8 @@ export async function runLoop(o) {
         continue;
       }
       if (state === "green") {
+        // `onGreen` may keep the PR open (the Measure form with auto-merge off) or mark the merge step before it happens.
+        if ((await onGreen?.(pr)) === "opened") return "opened";
         await gh(wt, "pr", "merge", String(pr.number), "--squash");
         break;
       }
@@ -534,6 +535,7 @@ export async function runLoop(o) {
     if ((await git(wt, "ls-remote", "--heads", "origin", branch)).trim()) await git(wt, "push", "origin", "--delete", branch);
     pr.pulled = await pullDefault();
     save();
+    return "merged";
   };
 
   /**
@@ -556,58 +558,25 @@ export async function runLoop(o) {
       await git(loop.repo, "worktree", "prune");
       await git(loop.repo, "worktree", "add", wt, branch);
     }
-    let pr = step.prs.audit;
-    let expectHead = null;
-    if (!pr) {
-      await git(wt, "push", "origin", branch);
-      expectHead = (await git(wt, "rev-parse", branch)).trim();
-      pr = await openPr(wt, 1, branch, m.measure.prs.audit, true, `_/improve measure \`${loop.loopId}\`._`);
-      step.prs.audit = pr;
-      save();
-      await sleep(t.pollMs);
-    }
-    where = `measure pr-audit (PR #${pr.number})`;
-    let deadline = now() + t.checkMs;
-    let opened = false;
-    for (;;) {
-      const view = await viewPr(wt, pr.number);
-      let state = classifyPr(view);
-      const stale = expectHead && typeof view?.headRefOid === "string" && view.headRefOid !== expectHead;
-      if (stale && state !== "merged" && state !== "closed") state = "pending";
-      if (state === "merged") break;
-      if (state === "closed") throw new Halt("stopped", `${where}: closed by someone else, not merged`);
-      if (state === "conflicted") {
-        const conflicts = await trialMerge(wt);
-        fail(`${where}: GitHub reports conflicts${conflicts.length ? ` (${conflicts.join(", ")})` : ""}; PR left open`, { conflicts });
-      }
-      if (state === "behind") {
-        await updateBranch(wt, branch);
-        expectHead = (await git(wt, "rev-parse", branch)).trim();
-        deadline = now() + t.checkMs;
-        await sleep(t.pollMs);
-        continue;
-      }
-      if (state === "red") {
-        const names = failingChecks(view).map((c) => c.name).join(", ");
-        fail(`${where}: check red on the audits PR (${names}); its files are never edited, so nothing to fix; PR left open`);
-      }
-      if (state === "green") {
-        if (loop.allowAutoMerge !== true) {
-          opened = true;
-          break;
-        }
+    const landed = await land({
+      n: 1,
+      wt,
+      step,
+      kind: "audit",
+      text: m.measure.prs.audit,
+      branch,
+      footer: `_/improve measure \`${loop.loopId}\`._`,
+      lookup: true,
+      label: "measure pr-audit",
+      onGreen: () => {
+        if (loop.allowAutoMerge !== true) return "opened";
         step.merging = true;
         save();
-        await gh(wt, "pr", "merge", String(pr.number), "--squash");
-        break;
-      }
-      if (now() >= deadline) fail(`${where}: checks timed out after ${minutes(t.checkMs)} min; PR left open`);
-      await sleep(t.pollMs);
-    }
-    if (!opened) {
-      if ((await git(wt, "ls-remote", "--heads", "origin", branch)).trim()) await git(wt, "push", "origin", "--delete", branch);
-      pr.pulled = await pullDefault();
-    }
+        return null;
+      },
+    });
+    const opened = landed === "opened";
+    const pr = step.prs.audit;
     loop.rounds.push({ n: 1, ...(m.measure.run ? { run: m.measure.run } : {}), dims: loop.dims, prs: { audit: pr }, ...(lastSession ? { session: lastSession } : {}) });
     finish(opened ? "opened" : "merged", opened ? `the audits PR #${pr.number} is open for you to merge: this repo does not allow auto-merge` : `the audits PR #${pr.number} merged`);
     // Best effort, as a round's: a leftover worktree or local branch costs disk, not correctness.
@@ -908,16 +877,9 @@ export async function cliMain(argv, deps = {}) {
     if (newest && !newest.loop.outcome && !isRunning(newest.loop, { kill })) return refuse(unfinishedLine(newest), undefined, 3);
     const { refusal, allowAutoMerge } = preflight({ repoDir, dim: req.dimension, amHome: home, runner, launchId: v.launch, now: new Date(now()) });
     if (refusal) return refuse(refusal, allowAutoMerge, 1);
-    let def;
-    try {
-      def = JSON.parse(runner("gh", ["repo", "view", "--json", "defaultBranchRef"], { cwd: repoDir }).stdout).defaultBranchRef.name;
-    } catch {
-      return refuse("gh repo view named no default branch", allowAutoMerge, 1);
-    }
-    runner("git", ["-C", repoDir, "fetch", "origin", def]);
-    const sha = runner("git", ["-C", repoDir, "rev-parse", `origin/${def}`]);
-    if (sha.status !== 0) return refuse(`no origin/${def} in ${repoDir}: ${lastLine(sha.stderr)}`, allowAutoMerge, 1);
-    const loopId = newLoopId(new Date(now()), req.dimension, sha.stdout.trim());
+    const tip = defaultTip(repoDir, runner);
+    if (tip.error) return refuse(tip.error, allowAutoMerge, 1);
+    const loopId = newLoopId(new Date(now()), req.dimension, tip.sha);
     const dir = loopDir(home, loopId);
     writeLoop(dir, {
       schema: SCHEMA,
