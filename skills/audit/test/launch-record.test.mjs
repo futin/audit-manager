@@ -1,0 +1,165 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+
+import { isRepoBusy, launchFile, launchesDir, liveness, listLaunches, newLaunchId, readLaunch, updateLaunch, writeLaunch } from "../launch-record.mjs";
+
+const T = new Date("2026-12-04T12:00:00Z");
+const ago = (min) => new Date(T.getTime() - min * 60_000).toISOString();
+const tmpHome = () => fs.mkdtempSync(path.join(os.tmpdir(), "launch-record-"));
+const rec = (over = {}) => ({ schema: 1, launchId: "L1", repo: "/r", kind: "improve", surface: "dashboard", status: "starting", startedAt: ago(60), updatedAt: ago(1), ...over });
+
+test("newLaunchId uses UTC digits and the hex suffix", () => {
+  assert.equal(newLaunchId(new Date("2026-12-04T09:05:07Z"), "a1b2c3"), "20261204T090507-a1b2c3");
+});
+
+test("paths live under <home>/launches", () => {
+  assert.equal(launchesDir("/h"), "/h/launches");
+  assert.equal(launchFile("/h", "x"), "/h/launches/x.json");
+});
+
+test("readLaunch reports missing, unparsable, non-object and other-schema files", () => {
+  const home = tmpHome();
+  const f = (n, body) => {
+    const p = path.join(home, n);
+    fs.writeFileSync(p, body);
+    return p;
+  };
+  assert.ok(readLaunch(path.join(home, "nope.json")).error);
+  assert.ok(readLaunch(f("a.json", "{")).error);
+  assert.ok(readLaunch(f("b.json", "[]")).error);
+  assert.ok(readLaunch(f("c.json", '{"schema":2}')).error);
+  assert.deepEqual(readLaunch(f("d.json", '{"schema":1}')), { record: { schema: 1 } });
+});
+
+test("listLaunches skips unreadable and other-schema files and filters by repo", () => {
+  const home = tmpHome();
+  writeLaunch(launchFile(home, "good"), rec({ launchId: "good" }));
+  writeLaunch(launchFile(home, "other"), rec({ launchId: "other", repo: "/x" }));
+  fs.writeFileSync(path.join(launchesDir(home), "bad.json"), "{");
+  fs.writeFileSync(path.join(launchesDir(home), "v2.json"), '{"schema":2}');
+  const all = listLaunches(home);
+  assert.equal(all.launches.length, 2);
+  assert.equal(all.skipped, 2);
+  assert.equal(listLaunches(home, "/r").launches.length, 1);
+  assert.deepEqual(listLaunches(tmpHome()), { launches: [], skipped: 0 });
+});
+
+test("updateLaunch applies only the fields the writer owns", () => {
+  const file = launchFile(tmpHome(), "L1");
+  writeLaunch(file, rec({ sessionId: "s0" }));
+  assert.equal(updateLaunch(file, "skill", { sessionId: "x" }, T).record.sessionId, "s0");
+  assert.deepEqual(updateLaunch(file, "skill", { scored: ["db"] }, T).record.scored, ["db"]);
+  assert.equal(updateLaunch(file, "board", { loopId: "y" }, T).record.loopId, undefined);
+  assert.equal(updateLaunch(file, "board", { sessionId: "s1" }, T).record.sessionId, "s1");
+  assert.ok(updateLaunch(path.join(path.dirname(file), "missing.json"), "skill", {}, T).error);
+});
+
+test("status only moves forward", () => {
+  const status = (from, writer, to) => {
+    const file = launchFile(tmpHome(), "L1");
+    writeLaunch(file, rec({ status: from }));
+    return updateLaunch(file, writer, { status: to }, T).record.status;
+  };
+  assert.equal(status("starting", "skill", "started"), "started");
+  assert.equal(status("starting", "skill", "refused"), "refused");
+  assert.equal(status("starting", "board", "failed"), "failed");
+  assert.equal(status("started", "skill", "starting"), "started");
+  assert.equal(status("refused", "skill", "started"), "refused");
+  assert.equal(status("failed", "skill", "started"), "failed");
+  assert.equal(status("started", "board", "failed"), "started");
+  assert.equal(status("starting", "board", "started"), "starting");
+});
+
+test("every successful update sets updatedAt", () => {
+  const file = launchFile(tmpHome(), "L1");
+  writeLaunch(file, rec());
+  assert.equal(updateLaunch(file, "skill", { phase: "audit" }, T).record.updatedAt, T.toISOString());
+  assert.equal(updateLaunch(file, "board", {}, new Date(T.getTime() + 1000)).record.updatedAt, new Date(T.getTime() + 1000).toISOString());
+});
+
+test("a stale copy never clobbers the other writer's field", () => {
+  const file = launchFile(tmpHome(), "L1");
+  writeLaunch(file, rec());
+  const stale = readLaunch(file).record;
+  updateLaunch(file, "skill", { phase: "audit" }, T);
+  updateLaunch(file, "board", { dismissedAt: ago(0), ...stale }, T);
+  const now = readLaunch(file).record;
+  assert.equal(now.phase, "audit");
+  assert.equal(now.dismissedAt, ago(0));
+});
+
+const LIVENESS = [
+  ["starting dashboard 9 min", rec({ updatedAt: ago(9) }), undefined, { state: "live" }],
+  ["starting dashboard 11 min", rec({ updatedAt: ago(11) }), undefined, { state: "lost", quietMin: 11 }],
+  ["starting desktop 3 days", rec({ surface: "desktop", updatedAt: ago(3 * 1440) }), undefined, { state: "live" }],
+  ["starting desktop dismissed", rec({ surface: "desktop", dismissedAt: ago(1) }), undefined, { state: "ended" }],
+  ["audit beat 4", rec({ status: "started", phase: "audit", beat: ago(4) }), undefined, { state: "live", noWord: false }],
+  ["audit beat 6", rec({ status: "started", phase: "audit", beat: ago(6) }), undefined, { state: "live", noWord: true, quietMin: 6 }],
+  ["audit beat 31", rec({ status: "started", phase: "audit", beat: ago(31) }), undefined, { state: "lost", quietMin: 31 }],
+  ["typed trace beat 6", rec({ origin: "typed", kind: "audit", status: "started", beat: ago(6) }), undefined, { state: "live", noWord: true, quietMin: 6 }],
+  ["typed measure with loop", rec({ origin: "typed", kind: "measure", status: "started", loopId: "l", beat: ago(40) }), { beat: ago(1) }, { state: "live", noWord: false }],
+  ["loop file absent", rec({ status: "started", loopId: "l", updatedAt: ago(6) }), null, { state: "lost", quietMin: 6 }],
+  ["loop beat 4", rec({ status: "started", loopId: "l" }), { beat: ago(4) }, { state: "live", noWord: false }],
+  ["loop beat 6", rec({ status: "started", loopId: "l" }), { beat: ago(6) }, { state: "lost", quietMin: 6 }],
+  ["loop no beat", rec({ status: "started", loopId: "l" }), { startedAt: ago(6) }, { state: "lost", quietMin: 6 }],
+  ["loop outcome", rec({ status: "started", loopId: "l" }), { outcome: "reached", beat: ago(60) }, { state: "ended" }],
+  ["trace done", rec({ origin: "typed", kind: "audit", status: "started", outcome: "done", beat: ago(1) }), undefined, { state: "ended" }],
+  ["refused", rec({ status: "refused" }), undefined, { state: "ended" }],
+  ["audit phase with loop", rec({ status: "started", phase: "audit", loopId: "l", beat: ago(40) }), { beat: ago(1) }, { state: "live", noWord: false }],
+  ["improve no stamps but startedAt", { schema: 1, kind: "improve", status: "started", startedAt: ago(6) }, undefined, { state: "lost", quietMin: 6 }],
+];
+for (const [name, launch, loop, expected] of LIVENESS) {
+  test(`liveness: ${name}`, () => assert.deepEqual(liveness({ launch, loop, now: T }), expected));
+}
+
+const putLoop = (home, id, loop) => {
+  fs.mkdirSync(path.join(home, "improve", id), { recursive: true });
+  fs.writeFileSync(path.join(home, "improve", id, "loop.json"), JSON.stringify(loop));
+};
+const putLaunch = (home, id, over) => writeLaunch(launchFile(home, id), rec({ launchId: id, ...over }));
+
+test("isRepoBusy: loops", () => {
+  const home = tmpHome();
+  putLoop(home, "a", { repo: "/other", dimension: "tests", beat: ago(1) });
+  assert.deepEqual(isRepoBusy(home, "/r", T), { busy: false });
+  putLoop(home, "b", { repo: "/r", dimension: "tests", beat: ago(1) });
+  assert.deepEqual(isRepoBusy(home, "/r", T), { busy: true, what: "tests", loopId: "b" });
+  putLoop(home, "b", { repo: "/r", dimension: "tests", beat: ago(1), outcome: "reached" });
+  assert.deepEqual(isRepoBusy(home, "/r", T), { busy: false });
+  putLoop(home, "c", { repo: "/r", dims: ["tests", "docs"], beat: ago(1) });
+  assert.equal(isRepoBusy(home, "/r", T).what, "An audit of 2 dimensions");
+});
+
+test("isRepoBusy: launches name what is running", () => {
+  const measure = (over) => ({ kind: "measure", status: "started", phase: "audit", beat: ago(1), ...over });
+  const what = (over) => {
+    const home = tmpHome();
+    putLaunch(home, "L1", measure(over));
+    const r = isRepoBusy(home, "/r", T);
+    assert.equal(r.launchId, "L1");
+    return r.what;
+  };
+  assert.equal(what({ dims: null }), "An audit of the whole repo");
+  assert.equal(what({ dims: ["a", "b", "c"] }), "An audit of 3 dimensions");
+  assert.equal(what({ dims: ["db"] }), "db");
+  assert.equal(what({ origin: "typed", kind: "audit" }), "An audit typed in a terminal");
+  assert.equal(what({ origin: "typed", dims: null }), "An audit of the whole repo");
+  assert.equal(what({ kind: "improve", dim: "docs", phase: undefined, beat: undefined, updatedAt: ago(1) }), "docs");
+});
+
+test("isRepoBusy: exceptLaunchId skips the named record and its loop", () => {
+  const home = tmpHome();
+  putLaunch(home, "L1", { kind: "measure", status: "started", loopId: "lp", dims: null });
+  putLoop(home, "lp", { repo: "/r", dims: ["a", "b"], beat: ago(1), launch: "L1" });
+  assert.equal(isRepoBusy(home, "/r", T).busy, true);
+  assert.deepEqual(isRepoBusy(home, "/r", T, { exceptLaunchId: "L1" }), { busy: false });
+});
+
+test("isRepoBusy: a live launch in another repo does not block", () => {
+  const home = tmpHome();
+  putLaunch(home, "L1", { repo: "/x", status: "starting" });
+  assert.deepEqual(isRepoBusy(home, "/r", T), { busy: false });
+});
