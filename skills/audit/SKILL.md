@@ -105,7 +105,9 @@ Say in one line what you reused and what still has to run.
 Run the bundled census (no dependencies of its own, reads only; it optionally invokes knip and jscpd when they are already installed — never
 downloads them). It looks them up through `AUDIT_KNIP_BIN` / `AUDIT_JSCPD_BIN` (a path, or `""` for not installed), then `PATH` — never in the
 audited repo's own `node_modules`. knip loads, and so executes, the audited repo's own config files (`knip.json`, `vite.config.*`, …), so the census
-runs it only with `--trusted`; without the flag knip reports `untrusted` and does not run (jscpd reads data only and always runs). Pass `--trusted`
+runs it only with `--trusted`; without the flag knip reports `untrusted` and does not run. jscpd always runs, from a census-owned temp dir, so it
+reads none of the checkout's jscpd config (`.jscpd.json`, `package.json`'s `jscpd` key), which could otherwise turn on an unhardened `git blame` or
+name a `store` module to `require` (#71). Pass `--trusted`
 only when the checkout is the user's own working repo: the user started the audit from it, or it is already in `~/.audit-manager/registry.json`. For
 any other checkout, or when unsure, ask the user in one line whether to trust it. git needs no such care: every git call the scripts make turns off
 the repo's own `core.fsmonitor`, hooks, filter drivers, `log.showSignature` and partial-clone lazy fetch, always, and never looks inside a

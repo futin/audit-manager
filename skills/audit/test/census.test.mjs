@@ -962,9 +962,15 @@ function argValue(args, flag) {
 
 const JSCPD_SAMPLE = path.join(TOOL_SAMPLES, "jscpd-sample.json");
 
+/** The first call the fake recorded (the `--version` call records nothing). */
+function recordedCall(recordFile) {
+  return JSON.parse(fs.readFileSync(recordFile, "utf8").trim().split("\n")[0]);
+}
+
 test("jscpd recorded report parses, sorts and rounds; temp dir removed", () => {
   const record = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-rec-")), "rec.jsonl");
-  const deadCode = censusWithFakeJscpd({ REPORT_FILE: JSCPD_SAMPLE, RECORD: record });
+  const dir = makeTmpRepo().dir;
+  const deadCode = censusWithFakeJscpd({ REPORT_FILE: JSCPD_SAMPLE, RECORD: record }, dir);
   const { jscpd } = deadCode.tools;
   assert.equal(jscpd.status, "ran");
   assert.equal(jscpd.source, "env");
@@ -981,6 +987,37 @@ test("jscpd recorded report parses, sorts and rounds; temp dir removed", () => {
   const ignore = argValue(args, "--ignore");
   assert.ok(ignore.includes("**/node_modules/**"), ignore);
   assert.ok(ignore.includes("**/__tests__/**"), ignore);
+  // jscpd runs from the census-owned --output dir, never the checkout, and scans the censused dir by its real path (#71).
+  const { cwd } = recordedCall(record);
+  assert.notEqual(cwd, dir);
+  assert.equal(cwd, argValue(args, "--output"));
+  assert.equal(args.at(-1), fs.realpathSync(dir));
+  assert.ok(!args.includes("."), args.join(" "));
+});
+
+test("jscpd names are rebased to the censused dir", () => {
+  const dir = makeTmpRepo().dir;
+  const root = fs.realpathSync(dir);
+  const file = (name) => ({ name, start: 1, end: 9 });
+  const duplicates = [
+    { format: "typescript", lines: 3, fragment: "", tokens: 0, firstFile: file(`${root}/src/a.ts`), secondFile: file("/elsewhere/x.ts") },
+    { format: "typescript", lines: 2, fragment: "", tokens: 0, firstFile: file("@SCAN_REL@/src/b.ts"), secondFile: file("./src/c.ts") },
+  ];
+  const deadCode = censusWithFakeJscpd({ REPORT_FILE: tmpJson({ statistics: { total: { percentage: 1 } }, duplicates }) }, dir);
+  assert.equal(deadCode.tools.jscpd.status, "ran");
+  assert.deepEqual(deadCode.dupes.map((d) => [d.a.path, d.b.path]), [["src/a.ts", "/elsewhere/x.ts"], ["src/b.ts", "src/c.ts"]]);
+});
+
+test("jscpd never sees the checkout's own config", () => {
+  const dir = makeTmpRepo().dir;
+  fs.writeFileSync(path.join(dir, ".jscpd.json"), JSON.stringify({ blame: true, store: "x" }));
+  const manifest = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+  fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ ...manifest, jscpd: { blame: true } }));
+  const record = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-rec-")), "rec.jsonl");
+  censusWithFakeJscpd({ REPORT_FILE: JSCPD_SAMPLE, RECORD: record }, dir);
+  const call = recordedCall(record);
+  assert.equal(call.cwdHasJscpdJson, false);
+  assert.equal(call.cwdHasPackageJson, false);
 });
 
 test("jscpd dupes are capped at 30 with the true count", () => {
