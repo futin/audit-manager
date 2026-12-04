@@ -1,7 +1,11 @@
-// fe-metrics.mjs — measures a frontend source tree for /fe-arch: layers, cross-layer import edges, totals. Zero-dependency (built-ins only).
-// Library: import { scan, layerOf } from "./fe-metrics.mjs"
+// fe-metrics.mjs — measures a frontend source tree for /fe-arch: layers, cross-layer import edges, upward and cross-feature imports, shared modules
+// used by one feature, and the largest files. Zero-dependency (built-ins only); read-only.
+// CLI:     node fe-metrics.mjs --root <dir> [--json]
+// Library: import { scan, renderText, layerOf } from "./fe-metrics.mjs"
 import fs from "node:fs";
 import path from "node:path";
+
+import { isMain, parseCli } from "../../audit/cli.mjs";
 
 const SOURCE_EXTS = [".ts", ".tsx", ".js", ".jsx"];
 const EDGE_EXTS = new Set(["", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"]);
@@ -286,4 +290,50 @@ export function scan(root, opts = {}) {
   }
   const largest = sizes.sort((a, b) => b.lines - a.lines || cmp(a.file, b.file)).slice(0, MAX_LARGEST);
   return { root: absRoot, aliasSource: aliases.source, totals, edges, upward, crossFeature, singleFeature, largest };
+}
+
+/** One edge as a text line: `  <from> → <to> ×<count>[ (type-only)]  e.g. <file:line>, …`. */
+function edgeLine(e) {
+  const kind = e.typeOnly ? " (type-only)" : e.typeOnlyCount > 0 ? ` (${e.typeOnlyCount} type-only)` : "";
+  return `  ${e.from} → ${e.to} ×${e.count}${kind}  e.g. ${e.examples.join(", ")}`;
+}
+
+/**
+ * The readable summary of a scan: a header, the totals and alias lines, then five sections; an empty section prints `  none`.
+ * @param {ReturnType<typeof scan>} m
+ * @returns {string}
+ */
+export function renderText(m) {
+  const t = m.totals;
+  const out = [
+    `fe-metrics — ${m.root}`,
+    `Totals: files ${t.files}, imports ${t.imports}, type-only ${t.typeOnlyImports}, ` +
+      `deep relative (../../..) ${t.deepRelativeImports}, barrels ${t.barrelFiles}`,
+    `Aliases: ${m.aliasSource}`,
+  ];
+  const section = (title, lines) => out.push("", title, ...(lines.length ? lines : ["  none"]));
+  section("Layer edges", m.edges.map(edgeLine));
+  section("Upward imports", m.upward.map(edgeLine));
+  section("Cross-feature imports", m.crossFeature.map(edgeLine));
+  section("Single-feature shared modules", m.singleFeature.map((s) => `  ${s.file} — only ${s.feature}`));
+  section("Largest files (non-comment lines)", m.largest.map((f) => `  ${f.file}  ${f.lines}`));
+  return out.join("\n") + "\n";
+}
+
+const USAGE = "usage: fe-metrics.mjs --root <dir> [--json]";
+
+if (isMain(import.meta.url)) {
+  const args = parseCli(process.argv.slice(2), { root: { type: "string" }, json: { type: "boolean" } });
+  if (!args || args.positionals.length > 0 || !args.values.root) {
+    process.stderr.write(`${USAGE}\n`);
+    process.exit(2);
+  }
+  let m;
+  try {
+    m = scan(args.values.root);
+  } catch (err) {
+    process.stderr.write(`${err.message}\n`);
+    process.exit(1);
+  }
+  process.stdout.write(args.values.json ? `${JSON.stringify(m, null, 2)}\n` : renderText(m));
 }

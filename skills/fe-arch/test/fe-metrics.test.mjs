@@ -2,11 +2,14 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { layerOf, scan } from "../tools/fe-metrics.mjs";
+import { layerOf, renderText, scan } from "../tools/fe-metrics.mjs";
+
+const CLI = new URL("../tools/fe-metrics.mjs", import.meta.url).pathname;
 
 const made = [];
 process.on("exit", () => {
@@ -296,4 +299,87 @@ test("no tsconfig, or one without paths, means no aliases", () => {
   const bare = aliasScan({ ...usesX, "tsconfig.json": '{ "compilerOptions": { "strict": true } }' }).m;
   assert.equal(bare.aliasSource, "none");
   assert.deepEqual(bare.edges, []);
+});
+
+// Five distinct non-zero totals: files 6, imports 9, type-only 2, deep relative 3, barrels 1.
+const SIX = {
+  "components/index.ts": "",
+  "components/ui/Pill.tsx": "",
+  "hooks/h.ts": "",
+  "lib/x.ts": "import type { T } from '../components/ui/Pill'\n",
+  "components/board/A.tsx": [
+    "import a from '../../../s1'",
+    "import b from '../../../s2'",
+    "import c from '../../../s3'",
+    "import B from '../archive/B'",
+    "import React from 'react'",
+    "import './a.css'",
+  ].join("\n"),
+  "components/archive/B.tsx": "import type { U } from '../../lib/x'\nimport h from '../../hooks/h'\n",
+};
+const TOTALS_LINE = /^Totals: files (\d+), imports (\d+), type-only (\d+), deep relative \(\.\.\/\.\.\/\.\.\) (\d+), barrels (\d+)$/m;
+const SECTIONS = ["Layer edges", "Upward imports", "Cross-feature imports", "Single-feature shared modules", "Largest files (non-comment lines)"];
+const run = (args, cwd) => spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: "utf8" });
+
+test("renderText: header, totals, aliases and the five sections in order", () => {
+  const root = tree(SIX);
+  const m = scan(root);
+  assert.deepEqual(m.totals, { files: 6, imports: 9, typeOnlyImports: 2, deepRelativeImports: 3, barrelFiles: 1 });
+  const text = renderText(m);
+  const lines = text.split("\n");
+  assert.equal(lines[0], `fe-metrics — ${root}`);
+  assert.deepEqual(text.match(TOTALS_LINE).slice(1).map(Number), [6, 9, 2, 3, 1]);
+  assert.ok(lines.includes("Aliases: none"));
+  const at = SECTIONS.map((h) => lines.indexOf(h));
+  assert.ok(at.every((i) => i > 0), JSON.stringify(at));
+  assert.deepEqual([...at].sort((a, b) => a - b), at);
+  const up = lines.slice(at[1] + 1, at[2]);
+  assert.ok(up.some((l) => l.includes("lib → components/ui") && l.includes("1") && l.includes(" (type-only)")), up.join("\n"));
+});
+
+test("renderText prints none under each empty section", () => {
+  const lines = renderText(scan(tree({}))).split("\n");
+  for (const h of SECTIONS) assert.equal(lines[lines.indexOf(h) + 1], "  none", h);
+});
+
+test("CLI --json carries the same numbers as scan and the text output", () => {
+  const root = tree(SIX);
+  const json = run(["--root", root, "--json"]);
+  assert.equal(json.status, 0, json.stderr);
+  const parsed = JSON.parse(json.stdout);
+  assert.deepEqual(parsed.totals, scan(root).totals);
+  const text = run(["--root", root]);
+  assert.equal(text.status, 0);
+  assert.deepEqual(text.stdout.match(TOTALS_LINE).slice(1).map(Number), Object.values(parsed.totals));
+});
+
+test("CLI: a relative root with a trailing slash gives the absolute run's JSON", () => {
+  const root = tree(SIX);
+  const abs = run(["--root", root, "--json"]).stdout;
+  const rel = run(["--root", `${path.basename(root)}/`, "--json"], path.dirname(root));
+  assert.equal(rel.status, 0, rel.stderr);
+  assert.deepEqual(JSON.parse(rel.stdout), JSON.parse(abs));
+});
+
+test("CLI: a missing root or a file root exits 1 naming the path", () => {
+  const missing = run(["--root", "/nonexistent-fe-metrics"]);
+  assert.equal(missing.status, 1);
+  assert.ok(missing.stderr.includes("/nonexistent-fe-metrics"));
+  const file = path.join(tree({ "f.ts": "" }), "f.ts");
+  assert.equal(run(["--root", file]).status, 1);
+});
+
+test("CLI: no root, an unknown flag or a stray positional exits 2 with the usage line", () => {
+  const root = tree({});
+  for (const args of [[], ["--root", root, "--bogus"], ["--root", root, "extra"]]) {
+    const r = run(args);
+    assert.equal(r.status, 2, args.join(" "));
+    assert.ok(r.stderr.includes("usage: fe-metrics.mjs --root <dir> [--json]"), r.stderr);
+  }
+});
+
+test("CLI: an empty root exits 0 with zero totals", () => {
+  const r = run(["--root", tree({})]);
+  assert.equal(r.status, 0);
+  assert.deepEqual(r.stdout.match(TOTALS_LINE).slice(1).map(Number), [0, 0, 0, 0, 0]);
 });
