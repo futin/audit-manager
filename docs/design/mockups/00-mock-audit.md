@@ -1,13 +1,13 @@
 # Mock audit — the board as currently designed
 
-Source: Design canvas "Audit Manager" (https://claude.ai/artifact/73RHR3qiY4fdzt16HzYzbD), its one page `Audit board — current`, canvas Version 27. The
+Source: Design canvas "Audit Manager" (https://claude.ai/artifact/73RHR3qiY4fdzt16HzYzbD), its one page `Audit board — current`, canvas Version 27 (State and StateRunModal: version 1796406798-da40, 2026-12-04). The
 `.dc.html` files here are that page's boards; `html/` holds static renders of them, made by `node docs/design/render-mocks.mjs` (initial state, no
 interaction). This folder and the canvas always hold the latest design only; older versions live in git history and the canvas's version list.
 
 **The spec wins.** Where a mock and a spec disagree, build what the spec says. Every known difference is listed below, with the spec that owns it;
 anything not listed, the mock is the layout to match. A spec that changes the design updates the boards here and its rows below in the same branch.
 
-Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-design.md), **HS** = [health score](../../superpowers/specs/2026-11-30-health-score-design.md), **CR** = [CI + releases](../../superpowers/specs/2026-12-01-ci-release-design.md), **RS** = [repo state](../../superpowers/specs/2026-12-03-repo-state-design.md), **RT** = [Run and Trends redesign](../../superpowers/specs/2026-12-03-run-trends-design.md), **#50** = backlog item [#50](https://github.com/futin/audit-manager/issues/50) (no spec; a bug fix).
+Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-design.md), **HS** = [health score](../../superpowers/specs/2026-11-30-health-score-design.md), **CR** = [CI + releases](../../superpowers/specs/2026-12-01-ci-release-design.md), **RS** = [repo state](../../superpowers/specs/2026-12-03-repo-state-design.md), **RT** = [Run and Trends redesign](../../superpowers/specs/2026-12-03-run-trends-design.md), **#50** = backlog item [#50](https://github.com/futin/audit-manager/issues/50) (no spec; a bug fix), **BR** = [board Run](../../superpowers/specs/2026-12-04-board-run-design.md).
 
 | Spec | Mock | Where | Mock draws | Spec says |
 |---|---|---|---|---|
@@ -44,7 +44,7 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | RS | State | db card | the only unmeasured card, crossed out | the crossed slot is for a dimension recon skipped. A dimension nobody has requested yet is a dashed slot without the cross, "not measured yet", with its command chip |
 | RS | State | files tile, Ledger row | always a count, a total and a share | `changedSince` null reads "–"; `inScope` null drops "of N"; `readShare` null reads "no coverage ledger" |
 | RS | State | Open row | chips and a chevron | links to the newest run's Run page, unfiltered (no dimension filter in this spec); counts are that record's open findings, not the graded counts in the state block, and a finding naming several dimensions counts on each of their cards |
-| RS | State | command chip | `/audit <dim>` | copies the command; a scoped entry's command carries its scope if the skill's grammar needs one. No Run button in this phase |
+| RS | State | command chip | `/audit <dim>` | copies the command; a scoped entry's command carries its scope if the skill's grammar needs one. No Run button in this phase (BR adds it) |
 | RS | State | summary, "4 runs · built from" | every run of the repo | the size of the state's `basis`, with its first and last run day |
 | RS | Main | "Last measured" column | "3 Dec / check · docs" | the newest record's day and mode label, plus the dimensions it measured when it did not measure every applicable one |
 | RS | Main | "vs prior state" | an arrow and a score change | the state's overall minus the overall of the state before the newest record; nothing on a repo with one record |
@@ -77,3 +77,18 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | RT | Trends | open bars, Minor | `--minor` (#c9c9c6) | `--hairline2`: the mock's grey has no theme token, and hairline2 is the closest grey defined in every palette |
 | RT | Trends | Lines table, Low – high cells | "76 – 83" (en dash with spaces) | "76–83": an en dash with no spaces, the spec's "min–max" |
 | RT | Run, Trends, State | C grade chip, score bar, sparkline point | the mock's mustard #cdb93a | the daylight theme's `--mustard` #5f530b, darkened by `shared/theme.css`'s contrast guard so the token also passes as text; a C draws darker than the mock |
+| BR | State, StateRunModal | runs, scores, sessions, PRs, times | sample values (tests loop, runtime audit, a whole-repo audit) | live from `AM_HOME/launches/*.json` and `AM_HOME/improve/*/loop.json` (BR §6); nothing drawn when the repo has no run |
+| BR | State | Tweak `running` | five states on one board | not a control: one state per row of BR §6's table, chosen by the data |
+| BR | State | live box, states | running, needs you, reached | also starting ("Waiting for you in the app" on Desktop), failed, lost, refused, stopped at budget / stalled, opened ("PR open · merge it", amber), and "merged · pull to see it" (BR §6) |
+| BR | State | Session button, Desktop run | the same Session button | opens `claude://resume?session=<id>`; a Dashboard run opens the dashboard's session page at `AM_AGENTS_PUBLIC_URL` |
+| BR | StateRunModal | Measure command chip | `/audit [deep] [serial] [full] [dims]` | `/improve measure [deep] [serial] [full] [dims]`, the command the session is given (BR §5.1) |
+| BR | StateRunModal | tiles "files to read", "est. tokens" | fixed sample numbers | estimates from the state block and ledger, labelled as such (BR §8) |
+| BR | StateRunModal | Tweak `situation` | four states | notes from what the board knows: a live run, the dashboard's health, auto-merge when a past preflight recorded it (BR §8, §10) |
+| BR | StateRunModal | Target field | letter chips and a score | same; letters whose band floor is at or below the current score disabled; score 1–100 above the current score |
+| BR | State | box for an `/audit` typed in a terminal | not drawn | the same box: "Auditing · quick/deep", sub "typed in a terminal", elapsed, no steps; ends "Audited" (BR §6, §7.6) |
+| BR | State | Session button hover | "Opens this run’s session in claude-agents-dashboard…" / "…in the desktop app…" | same, plus on a loop: "To stop it, run:" and the loop's full `stopCommand` from `loop.json` (BR §4 decision 6, §6, §7.7) |
+| BR | State | ended and final-audit boxes | reached, needs you, budget only | also "Measured", "Stopped", "Improving · final audit", and a "<k> PRs" list of PR buttons (BR §6) |
+| BR | StateRunModal | live-run note (`situation` running) | "tests is being improved on this repo (round 2 of 3). One run per repo at a time." | the `run-live` message, the words the greyed Run carries: "<what> is running on this repo: one run at a time" (BR §5, §8) |
+| BR | StateRunModal | Improve auto-merge note | red, Run disabled | same text plus "(as last seen; the session checks again)"; Run stays enabled, since the value is a past preflight's (BR §8) |
+| BR | StateRunModal | Improve dimension never scored | not drawn | disabled with "measure it first" (BR §8) |
+| BR | StateRunModal | Improve with no dimension below 100 | not drawn | the tab reads "Nothing to improve: no scored dimension is below 100", Run disabled (BR §8) |
