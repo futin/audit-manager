@@ -8,6 +8,20 @@ const EDGE_EXTS = new Set(["", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"]);
 const SKIP_DIRS = new Set(["node_modules", "dist", "build", "__tests__"]);
 const OUTSIDE = "(outside root)";
 const MAX_EXAMPLES = 3;
+const MAX_LARGEST = 15;
+
+// Upward-import ranks: a lower-ranked layer importing a higher-ranked one is upward. Layers not listed here are unranked and never upward.
+const BASE_RANKS = { lib: 0, utils: 0, shared: 0, types: 0, hooks: 1, "(app)": 3 };
+/** @returns {number | undefined} */
+function rankOf(layer) {
+  if (layer.startsWith("components/") || layer.startsWith("features/")) return 2;
+  return BASE_RANKS[layer];
+}
+
+/** A feature layer is `components/<x>` or `features/<x>`, other than the shared `components/ui` and the two `(root)` layers. */
+function isFeatureLayer(layer) {
+  return /^(components|features)\/[^/]+$/.test(layer) && layer !== "components/ui" && !layer.endsWith("/(root)");
+}
 
 // The five counted forms, matched on comment-stripped text: dynamic import('x'), import … from 'x', side-effect import 'x', export … from 'x'.
 // The lookbehind keeps `foo.import(…)` and identifiers ending in "import" out.
@@ -179,12 +193,16 @@ export function scan(root, opts = {}) {
   const files = walk(absRoot);
   const totals = { files: files.length, imports: 0, typeOnlyImports: 0, deepRelativeImports: 0, barrelFiles: 0 };
   const edgeMap = new Map();
+  const importers = new Map(); // target root-relative path → Set of importer layers
+  const sizes = [];
 
   for (const rel of files) {
     if (/^index\.tsx?$/.test(path.posix.basename(rel))) totals.barrelFiles++;
     const abs = path.join(absRoot, rel);
     const fromLayer = layerOf(rel);
-    for (const imp of findImports(stripComments(fs.readFileSync(abs, "utf8")))) {
+    const text = stripComments(fs.readFileSync(abs, "utf8"));
+    sizes.push({ file: rel, lines: text.split("\n").filter((l) => l.trim() !== "").length });
+    for (const imp of findImports(text)) {
       totals.imports++;
       if (imp.typeOnly) totals.typeOnlyImports++;
       if (imp.spec.startsWith("../../../")) totals.deepRelativeImports++;
@@ -194,6 +212,10 @@ export function scan(root, opts = {}) {
       if (!EDGE_EXTS.has(path.extname(target.abs))) continue;
       const targetRel = path.relative(absRoot, target.abs).split(path.sep).join("/");
       const toLayer = targetRel.startsWith("../") || targetRel === ".." || path.isAbsolute(targetRel) ? OUTSIDE : layerOf(targetRel);
+      if (toLayer !== OUTSIDE) {
+        if (!importers.has(targetRel)) importers.set(targetRel, new Set());
+        importers.get(targetRel).add(fromLayer);
+      }
       if (toLayer === fromLayer) continue;
       const key = `${fromLayer}\0${toLayer}`;
       let e = edgeMap.get(key);
@@ -206,5 +228,14 @@ export function scan(root, opts = {}) {
 
   const edges = [...edgeMap.values()].sort(byEdgeOrder);
   for (const e of edges) e.typeOnly = e.typeOnlyCount === e.count;
-  return { root: absRoot, aliasSource: "none", totals, edges, upward: [], crossFeature: [], singleFeature: [], largest: [] };
+  const upward = edges.filter((e) => rankOf(e.from) !== undefined && rankOf(e.to) !== undefined && rankOf(e.from) < rankOf(e.to));
+  const crossFeature = edges.filter((e) => isFeatureLayer(e.from) && isFeatureLayer(e.to));
+  const singleFeature = [];
+  for (const rel of files) {
+    if (!rel.startsWith("hooks/") && !rel.startsWith("components/ui/")) continue;
+    const layers = [...(importers.get(rel) ?? [])];
+    if (layers.length === 1 && isFeatureLayer(layers[0])) singleFeature.push({ file: rel, feature: layers[0] });
+  }
+  const largest = sizes.sort((a, b) => b.lines - a.lines || cmp(a.file, b.file)).slice(0, MAX_LARGEST);
+  return { root: absRoot, aliasSource: "none", totals, edges, upward, crossFeature, singleFeature, largest };
 }

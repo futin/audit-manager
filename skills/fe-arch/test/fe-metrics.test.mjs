@@ -167,3 +167,73 @@ test("symlinked directories are not followed", () => {
   fs.symlinkSync("..", path.join(root, "lib", "loop"));
   assert.equal(scan(root).totals.files, 2);
 });
+
+const pairs = (list) => list.map((e) => `${e.from}>${e.to}`);
+
+test("upward: lower ranked layers importing higher ones, unranked ends never", () => {
+  const m = scan(
+    tree({
+      "lib/x.ts": "import type { T } from '../components/ui/Pill'\n",
+      "components/ui/Pill.tsx": "",
+      "hooks/useA.ts": "import x from '../lib/x'\n",
+      "lib/y.ts": "import a from '../hooks/useA'\n",
+      "components/board/B.tsx": "import App from '../../App'\n",
+      "App.tsx": "",
+      "lib/z.ts": "import V from '../views/V'\n",
+      "features/auth/a.ts": "import App from '../../App'\n",
+    }),
+  );
+  assert.deepEqual(pairs(m.upward).sort(), ["components/board>(app)", "features/auth>(app)", "lib>components/ui", "lib>hooks"]);
+  assert.equal(m.upward.find((e) => e.to === "components/ui").typeOnly, true);
+  assert.ok(edge(m, "hooks", "lib") && edge(m, "lib", "views"));
+});
+
+test("cross-feature: two different feature layers; ui and (root) are shared", () => {
+  const m = scan(
+    tree({
+      "components/archive/A.tsx": "import B from '../board/B'\nimport C from '../ui/C'\n",
+      "components/ui/X.tsx": "import B from '../board/B'\n",
+      "components/board/A.tsx": "import F from '../../features/F'\n",
+    }),
+  );
+  assert.deepEqual(pairs(m.crossFeature), ["components/archive>components/board"]);
+});
+
+test("single-feature: hooks and ui files whose importers all sit in one feature layer", () => {
+  const base = {
+    "hooks/useX.ts": "",
+    "components/jira/A.tsx": "import x from '../../hooks/useX'\nimport o from '../../lib/only'\n",
+    "components/jira/B.tsx": "import x from '../../hooks/useX'\n",
+    "components/ui/P.tsx": "",
+    "components/runs/R.tsx": "import P from '../ui/P'\n",
+    "lib/only.ts": "",
+    "hooks/useLonely.ts": "",
+  };
+  assert.deepEqual(scan(tree(base)).singleFeature, [
+    { file: "components/ui/P.tsx", feature: "components/runs" },
+    { file: "hooks/useX.ts", feature: "components/jira" },
+  ]);
+  for (const [rel, src] of [
+    ["components/board/Z.tsx", "import x from '../../hooks/useX'\n"],
+    ["App.tsx", "import x from './hooks/useX'\n"],
+    ["hooks/useY.ts", "import x from './useX'\n"],
+  ]) {
+    const files = scan(tree({ ...base, [rel]: src })).singleFeature.map((s) => s.file);
+    assert.deepEqual(files, ["components/ui/P.tsx"], rel);
+  }
+});
+
+test("largest: top 15 by non-blank, non-comment lines, ties by path", () => {
+  const code = (n) => Array.from({ length: n }, (_, i) => `const v${i} = ${i}`);
+  const files = {
+    "lib/c.ts": [...code(10), ...Array.from({ length: 30 }, () => "// note")].join("\n"),
+    "lib/d.ts": [...code(20), "", "", "", "", ""].join("\n"),
+  };
+  for (let i = 0; i < 14; i++) files[`lib/t${String(i).padStart(2, "0")}.ts`] = code(1).join("\n");
+  const m = scan(tree(files));
+  assert.equal(m.largest.length, 15);
+  assert.deepEqual(m.largest[0], { file: "lib/d.ts", lines: 20 });
+  assert.deepEqual(m.largest[1], { file: "lib/c.ts", lines: 10 });
+  assert.deepEqual(m.largest[2], { file: "lib/t00.ts", lines: 1 });
+  assert.equal(m.largest[14].file, "lib/t12.ts");
+});
