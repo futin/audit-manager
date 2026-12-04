@@ -1,0 +1,44 @@
+import { createServer, type IncomingMessage, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+export type Seen = { method: string; url: string; auth: string | undefined; body: unknown };
+export type Reply = { status?: number; body?: unknown; hang?: boolean };
+
+/** A stand-in for claude-agents-dashboard on 127.0.0.1: `routes` maps `"<METHOD> <path>"` to a reply; every request is recorded in `seen`. */
+export async function startStub(routes: Record<string, Reply>): Promise<{ url: string; seen: Seen[]; close: () => Promise<void> }> {
+  const seen: Seen[] = [];
+  const sockets = new Set<import('node:net').Socket>();
+  const server: Server = createServer((req: IncomingMessage, res) => {
+    let raw = '';
+    req.on('data', (c) => (raw += c));
+    req.on('end', () => {
+      seen.push({ method: req.method ?? '', url: req.url ?? '', auth: req.headers.authorization, body: raw ? JSON.parse(raw) : undefined });
+      const reply = routes[`${req.method} ${req.url}`];
+      if (!reply) return void res.writeHead(404).end('{}');
+      if (reply.hang) return;
+      res.writeHead(reply.status ?? 200, { 'content-type': 'application/json' }).end(JSON.stringify(reply.body ?? {}));
+    });
+  });
+  server.on('connection', (s) => {
+    sockets.add(s);
+    s.on('close', () => sockets.delete(s));
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  return {
+    url,
+    seen,
+    close: () =>
+      new Promise<void>((r) => {
+        for (const s of sockets) s.destroy();
+        server.close(() => r());
+      })
+  };
+}
+
+/** A loopback port nothing listens on. */
+export async function deadUrl(): Promise<string> {
+  const s = await startStub({});
+  await s.close();
+  return s.url;
+}

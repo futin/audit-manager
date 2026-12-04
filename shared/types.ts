@@ -266,3 +266,49 @@ export type TrendsResponse = {
   columns: TrendColumn[];
   aging: AgingItem[];
 };
+
+/** Where a launched session runs: the claude-agents-dashboard's headless session, or the Claude desktop app. */
+export type LaunchSurface = 'dashboard' | 'desktop';
+
+type LaunchCommon = { surface: LaunchSurface; model?: string; effort?: string };
+
+/** `POST /api/rows/:row/launches` body (board-run spec §5). `dims: null` is every applicable dimension, recon picks. */
+export type LaunchBody =
+  | (LaunchCommon & { kind: 'measure'; dims: string[] | null; depth: 'quick' | 'deep'; serial: boolean; full: boolean })
+  | (LaunchCommon & { kind: 'improve'; dim: string; target: number; rounds: number });
+
+/** `GET /api/agents/health`: all false when the dashboard did not answer. */
+export type AgentsHealth = { reachable: boolean; spawnAvailable: boolean; desktopAvailable: boolean };
+
+export type BoxState =
+  | 'starting'
+  | 'waiting'
+  | 'auditing'
+  | 'improving'
+  | 'measured'
+  | 'reached'
+  | 'stopped'
+  | 'needs-human'
+  | 'budget'
+  | 'stalled'
+  | 'opened'
+  | 'failed'
+  | 'lost'
+  | 'refused';
+
+/** One box of the run view: the board-run spec's §6 table row as data. */
+export type Box = {
+  state: BoxState;
+  head: string;
+  sub: string | null;
+  steps: { label: string; at: boolean; done: boolean }[] | null;
+  stepAt: string | null;
+  trail: (number | null)[];
+  elapsedFrom: string | null;
+  reason: string | null;
+  session: { surface: LaunchSurface; id: string; url: string; stopCommand: string | null } | null;
+  prs: { number: number; url: string }[];
+};
+
+/** `GET /api/rows/:row/live`. */
+export type RunView = { live: boolean; repo: Box | null; dims: Record<string, Box>; allowAutoMerge: boolean | null };
