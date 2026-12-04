@@ -256,7 +256,7 @@ Built on the merged `/improve` code; each is a task of this spec's plan.
 
 ### 7.1 Measure form
 
-`/improve measure …` parses the `/audit` words (`deep`, `serial`, `full`, a dimension list; `full` without `deep` refused as `/audit` refuses it).
+`/improve measure …` parses the `/audit` words (`deep`, `serial`, `full`, a dimension list; `full` without `deep` refused: "full needs deep: only a deep audit reads the coverage ledger").
 Preflight is `/improve`'s minus the parts that only matter to a fix loop: GitHub remote and `gh` auth, the repo registered, no live run on the repo, and
 for a dimension list each name known and applicable. `allow_auto_merge` is **read, not required**: off means the PR is opened and left for the owner.
 
