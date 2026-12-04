@@ -38,6 +38,7 @@ its exit code:
 |---|---|---|
 | 0 | Loop started | Report the loop directory and the log path it printed, and that the loop runs detached: they can close this session. Say nothing is being waited on. |
 | 1 | Refused (preflight or a bad request) | Relay its one-line message as printed; start nothing else. |
+| 2 | Usage error: the command line itself was malformed (a missing `--repo`, an unknown flag) | Relay the `usage:` line it printed; start nothing else. Check the command you ran against the one above. |
 | 3 | An unfinished loop with a dead pid for this repo and dimension | See below. |
 
 ## An unfinished loop (exit 3)

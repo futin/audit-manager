@@ -12,8 +12,8 @@ Claude Code plugin that holds five skills. `/audit` is a whole-repo weakness aud
 that writes one severity-ranked report with `file:line` evidence and a 0–100 score with an A–F letter per dimension. `/docs-sync` keeps reference docs in line
 with the code by each doc's provenance stamp, against `docs/.docs-sync.yml`. `/tests-sync` measures test coverage per source file and commits a stamp that gates
 PRs. `/fe-arch` reviews a frontend's architecture — module boundaries, layer leaks, cross-feature imports — and files only what names a
-concrete cost. `/improve` raises one dimension's grade unattended: a detached driver runs audit, fix, PR and squash-merge rounds until the target score is reached
-or a stop rule fires.
+concrete cost. `/improve` raises one dimension's grade unattended: a detached driver runs audit, fix, PR and squash-merge rounds until the target score is
+reached or a stop rule fires.
 
 Deep runs are incremental: a per-repo coverage ledger records which files each dimension's auditor actually read, so the next run audits only changed
 files, their dependents and a rotating ~15% sample of the rest. `/audit deep full` ignores the ledger.
@@ -105,9 +105,8 @@ converted stops its repo's chain there (exit 1) and the error names the file. Re
 Needs Node 22 or newer and pnpm (the version pinned in `package.json` `packageManager`). The skills themselves need only Node: their scripts are
 zero-dependency.
 
-`pnpm install`, then `pnpm test` — it runs the skill suite (`node --test` over `skills/audit/test/`, `skills/docs-sync/tools/`, `skills/tests-sync/test/`, `skills/fe-arch/test/` and
-`skills/improve/test/`)
-and the app suites (Jest over `test/`).
+`pnpm install`, then `pnpm test` — it runs the skill suite (`node --test` over `skills/audit/test/`, `skills/docs-sync/tools/`, `skills/tests-sync/test/`,
+`skills/fe-arch/test/` and `skills/improve/test/`) and the app suites (Jest over `test/`).
 After changing an exported signature in `skills/audit/register.mjs`, run `pnpm types:skill` to regenerate the committed `register.d.mts` the board's
 types come from; a Jest test fails while the two differ.
 

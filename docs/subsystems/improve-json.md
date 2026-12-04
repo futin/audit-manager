@@ -36,9 +36,8 @@ A loop is *running* while it has no `outcome` and its recorded `pid` is alive (s
 
 A `rounds[]` entry is `{ n, run, score, grade, resolved, stillOpen, new, addressed, disputed, skipped, prs }`: the round's audit record file name, its score and
 grade for the dimension, the counts resolved against the previous record and open now, the session's finding outcomes, and the PRs the round opened
-(`prs` `{ audit, fix }`, each null or `{ number, url }`). The
-final audit-only session is one more entry, `n` the last fix round + 1 with `final: true`, its fix fields `0` and `prs` holding only the audits PR. The
-loop's final score is the last entry's `score`.
+(`prs` `{ audit, fix }`, each null or `{ number, url }`). The final audit-only session is one more entry, `n` the last fix round + 1 with `final: true`, its
+fix fields `0` and `prs` holding only the audits PR. The loop's final score is the last entry's `score`.
 
 ```json
 {
@@ -75,8 +74,8 @@ does not list as `skipped` with `stop: needs-human`; fix commits that change any
 | `findings[].severity` | string | *checked.* `Critical`, `Important` or `Minor`. A Critical is never fixed: its `outcome` is `skipped`, and a round that lists one has `stop: needs-human`. |
 | `findings[].outcome` | string | *checked.* `addressed`, `disputed` or `skipped`. A non-empty list with no `addressed` entry has `stop: needs-human`; `reached` has no `addressed` entry. |
 | `findings[].note` | string | How it was fixed, why it is not a defect, or why it was skipped. |
-| `choices` | string[] | *checked:* an array of strings. The fix-choice log: one line per finding that had two reasonable fixes and which was taken. |
-| `checks` | object \| null | *checked.* Null in an audit-only round, else `{ command, result, tail }`. |
+| `choices` | string[] | *checked:* an array of strings. Lines for a reader, never parsed: the fix-choice log (one line per finding that had two reasonable fixes and which was taken), plus the lines the session's steps 2 and 4 add — decide's `failed` reason, `checks: the repo names no check command`, `docs-sync: <failure>`. |
+| `checks` | object \| null | *checked.* Null when the round committed no fix (an audit-only round, a round that stopped at step 2, or one whose fixes changed nothing), else `{ command, result, tail }`. A `fail` ends the loop `failed` before any PR is opened. |
 | `checks.command` | string | *checked.* The repo checks' command. |
 | `checks.result` | string | *checked.* `pass` or `fail`. |
 | `checks.tail` | string | *checked.* The end of a failing run's output; empty on a pass. |

@@ -17,19 +17,20 @@ described in [audit-skill.md](audit-skill.md).
    passing start creates the loop directory under `$AM_HOME/improve/<loopId>/` and spawns `loop.mjs run` detached, so the loop outlives the typing session.
 2. **A round, session side.** The driver fetches, makes a fresh worktree at `origin/<default>`, installs dependencies from the lockfile it finds, and spawns one
    headless `/improve-round` session, with `--add-dir <loop dir>` so its report there is an allowed write. The session audits (`/audit deep <dim>`, or reuses
-   the newest record when nothing outside `audits/` has changed since its commit; `decide.mjs --reusable`), decides (`decide.mjs`: reached, stalled, or the list
-   of open findings), fixes every open Minor and Important finding of the dimension, runs the repo's checks, and writes `round-<n>.json`. A specialist
-   (`references/specialists.md`, today `docs`) adds steps to the fix. Its audit files go on the local branch `improve/<loopId>/r<n>-audit`, its fixes on
-   `improve/<loopId>/r<n>-fix`.
+   the newest record when it is a deep run that measured the dimension and nothing outside `audits/` has changed since its commit; `decide.mjs --reusable`),
+   decides (`decide.mjs`: reached, stalled, or the list of open findings), fixes every open Minor and Important finding of the dimension, runs the repo's
+   checks, and writes `round-<n>.json`. A specialist (`references/specialists.md`, today `docs`) adds steps to the fix. Its audit files go on the local branch
+   `improve/<loopId>/r<n>-audit`, its fixes on `improve/<loopId>/r<n>-fix`.
 3. **A round, driver side.** Before it pushes anything the driver holds `round.json` against the run record and the branches — a `reached` the score does not
    bear out, a graded Critical not recorded `skipped` in a round with fix commits, fix commits that change `audits/` — and fails the loop on any of them
    ([improve-json.md](improve-json.md)). Then for the audits branch, then the fix branch (when it has commits): push, open the PR from `round.json`'s text, wait
    for every check (the non-required `tests-sync / check` included), update the branch by a local merge when GitHub reports it behind, and squash-merge with
    `gh pr merge --squash` once everything is green. A red check on the fix PR gets one CI-fix session; a second red ends the loop `failed`. `github.mjs`
-   classifies a PR from `gh` JSON (merged, closed, conflicted, behind, pending, failing, green).
-4. **Measure and stop.** The next round's audit is the measurement of the previous round's fixes; when the loop is about to end `budget` or `needs-human`
-   after merged fixes, one final audit-only session measures them. `stop.mjs` applies the stop rules in order: `reached`, `needs-human`, `budget`, `stalled`,
-   `failed`, otherwise the next round. `stopped` is the driver's own (a PR closed by someone else, or an abandoned loop).
+   classifies a PR from `gh` JSON (merged, closed, conflicted, behind, pending, red, green).
+4. **Measure and stop.** The next round's audit is the measurement of the previous round's fixes; when the loop is about to end `budget` or `needs-human` after
+   merged fixes, one final audit-only session measures them. `stop.mjs` applies the stop rules in order: `reached`, `needs-human`, `stalled` (the session's
+   `stalled`, or a round whose fix branch had no commits: nothing to measure, so it ends here rather than `budget`), `budget`, otherwise the next round.
+   `failed` and `stopped` are the driver's own: any failure on the way, and a PR closed by someone else or an abandoned loop.
 5. **Resume.** `loop.json` records a `step` while running, rewritten at every phase change. `loop.mjs resume` re-reads GitHub for each recorded PR and
    continues from the step; a PR the user merged by hand counts as merged.
 
@@ -37,12 +38,12 @@ described in [audit-skill.md](audit-skill.md).
 
 | Command | Does |
 |---|---|
-| `node loop.mjs start --repo <dir> <dim> [to <target>] [max <N>]` | Parse, preflight, create the loop, spawn `run` detached; exit 0 started, 1 refused, 3 an unfinished dead loop exists |
+| `node loop.mjs start --repo <dir> <dim> [to <target>] [max <N>]` | Parse, preflight, create the loop, spawn `run` detached; exit 0 started, 1 refused, 2 a usage error, 3 an unfinished dead loop exists |
 | `node loop.mjs run --loop <dir>` | The driver itself; only `start` and `resume` launch it |
 | `node loop.mjs status --repo <dir>` | One line per loop of the repo: id, status, round, outcome |
 | `node loop.mjs resume --loop <dir>` | Spawn `run` detached for a dead, unfinished loop |
 | `node loop.mjs abandon --loop <dir>` | End a dead, unfinished loop `stopped`; touches no branch or PR |
-| `node decide.mjs --repo <dir> --dim <dim> [--reusable]` | The round's step-2 decision, or whether the newest run record can be reused |
+| `node decide.mjs --repo <dir> --dim <dim> (--reusable \| --target <n> [--prev <run file>] [--final] [--reused])` | `--reusable`: whether the newest run record can be reused (step 1); `--target`: the round's step-2 decision |
 | `node round.mjs --round <file>` or `--ci-fix <file>` | A session's own check of its report before it ends |
 
 | Module | Role |
