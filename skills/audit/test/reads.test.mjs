@@ -274,6 +274,26 @@ test("persisted Bash output read only in part credits only the lines the agent s
   assert.deepEqual(tail.get("src/b.ts")?.spans, [[1, 20]]);
 });
 
+test("a later Bash sed -n or cat of a persisted output file credits the source lines the saved layout maps them to", () => {
+  // Output layout: 1 echo line, a.ts 1–100 at lines 2–101, 1 echo line, b.ts 1–20 at lines 103–122.
+  const cmd = `for f in src/a.ts src/b.ts; do echo "=== $f"; cat -n $f; done`;
+  const persisted = bash(cmd, { cwd: ROOT, result: persistedTo(SAVED) });
+  const part = spansOf(jsonl(persisted, bash(`sed -n '2,51p' ${SAVED}`, { cwd: ROOT })), LOOP_LINES, { files: FILES });
+  assert.deepEqual(part.get("src/a.ts")?.spans, [[1, 50]]);
+  assert.equal(part.get("src/b.ts")?.spans?.length ?? 0, 0);
+  const whole = spansOf(jsonl(persisted, bash(`cat ${SAVED}`, { cwd: ROOT })), LOOP_LINES, { files: FILES });
+  assert.deepEqual(whole.get("src/a.ts")?.spans, [[1, 100]]);
+  assert.deepEqual(whole.get("src/b.ts")?.spans, [[1, 20]]);
+});
+
+test("a failed Bash read of a persisted output file credits nothing", () => {
+  const cmd = `for f in src/a.ts src/b.ts; do echo "=== $f"; cat -n $f; done`;
+  const failed = bash(`cat ${SAVED}`, { cwd: ROOT, isError: true, result: "cat: no such file" });
+  const m = spansOf(jsonl(bash(cmd, { cwd: ROOT, result: persistedTo(SAVED) }), failed), LOOP_LINES, { files: FILES });
+  assert.equal(m.get("src/a.ts")?.spans?.length ?? 0, 0);
+  assert.equal(m.get("src/b.ts")?.spans?.length ?? 0, 0);
+});
+
 test("a Read of some other tool-results file credits nothing", () => {
   const cmd = "cat -n src/a.ts";
   const m = spansOf(jsonl(bash(cmd, { cwd: ROOT, result: persistedTo(SAVED) }), read(SAVED.replace("bloop", "other"))), LOOP_LINES, { files: FILES });

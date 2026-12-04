@@ -513,6 +513,30 @@ test('--stamp-all is not a flag and does not quietly do nothing', () => {
   assert.match(out.stderr, /unknown argument/)
 })
 
+test('a value flag given no value is refused and touches no doc', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  const base = r.commit('init')
+  r.write('README.md', docWith(['src/a.ts']))
+  r.write('OLD.md', legacyDoc(['src/a.ts'], base))
+  r.commit('docs')
+  const docs = () => ['README.md', 'OLD.md'].map((p) => fs.readFileSync(path.join(r.dir, p), 'utf8'))
+  const before = docs()
+
+  const cases = [
+    ['--stamp', ['--repo', r.dir, '--stamp']],
+    ['--migrate', ['--repo', r.dir, '--migrate']],
+    ['--repo', ['--repo']],
+    ['--stamp', ['--stamp', '--repo', r.dir]],
+  ]
+  for (const [flag, args] of cases) {
+    const out = spawnSync('node', [SCRIPT, ...args], { encoding: 'utf8', cwd: r.dir })
+    assert.equal(out.status, 2, args.join(' '))
+    assert.match(out.stderr, new RegExp(`^missing value for ${flag}\nusage:`), args.join(' '))
+    assert.deepEqual(docs(), before, args.join(' '))
+  }
+})
+
 // --- the legacy shape, and moving off it ---------------------------------------
 
 test('trackedDocs reads a legacy and a canonical doc side by side', () => {

@@ -577,7 +577,12 @@ export function main(argv) {
   const args = [...argv]
   while (args.length) {
     const arg = args.shift()
-    if (arg === '--repo') repo = path.resolve(args.shift() ?? '.')
+    // A value flag at the end, or followed by another flag, would otherwise read as absent and fall through to the report with exit 0.
+    if ((arg === '--repo' || arg === '--stamp' || arg === '--migrate') && (args[0] === undefined || args[0].startsWith('--'))) {
+      console.error(`missing value for ${arg}\n${USAGE}`)
+      return 2
+    }
+    if (arg === '--repo') repo = path.resolve(args.shift())
     else if (arg === '--stamp') stamp = args.shift()
     else if (arg === '--migrate') migrate = args.shift()
     else if (arg === '--migrate-all') migrateAll = true
