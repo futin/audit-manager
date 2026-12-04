@@ -1,4 +1,4 @@
-import { modeOf, openCounts, openCountsFor, tierMode } from '../../../shared/derive';
+import { inputTokensOf, modeOf, openCounts, openCountsFor, tierMode } from '../../../shared/derive';
 import type { DimCell, LastMeasured, Measurement, RepoState, Run, RunDetail, RunRecord, StateEntry, StateSummary, StateView } from '../../../shared/types';
 import type { Skill } from '../skill/skill';
 
@@ -119,7 +119,6 @@ export function stateView(runs: RunRecord[], skill: Skill): StateView['state'] {
   const measurements: Measurement[] = [];
   for (let i = r.records.length - 1; i >= Math.max(0, r.records.length - MEASUREMENTS); i -= 1) {
     const { run, runDay } = r.records[i];
-    const cost = run.cost;
     const measured = r.measuredDims(run);
     const after = r.stateAfter(run.runId);
     measurements.push({
@@ -128,7 +127,7 @@ export function stateView(runs: RunRecord[], skill: Skill): StateView['state'] {
       modeLabel: r.modeLabel(run),
       dims: after && skill.state.measuredAll(after, run) ? null : measured,
       dimCount: measured.length,
-      inputTokens: cost ? cost.auditors.inputTotal + cost.skeptics.inputTotal : null,
+      inputTokens: inputTokensOf(run),
       overall: overallOf(r.stateAfter(run.runId)),
       delta: r.deltaAt(i)
     });

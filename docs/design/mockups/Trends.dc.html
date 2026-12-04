@@ -62,6 +62,99 @@ html,body{min-height:100%}
 .age:last-child{border-bottom:0}
 .days{min-width:54px;font-weight:700;font-size:15px}
 svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+.gr.big{width:56px;height:52px;border-radius:14px;font-size:28px}
+.seg>a,.seg>button{height:26px;padding:0 10px;border-radius:8px;border:0;background:transparent;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500;color:var(--ink2);cursor:pointer}
+.seg>a.on,.seg>button.on{background:var(--strip);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.frow{display:flex;align-items:flex-start;gap:10px;width:100%;text-align:left;padding:10px;border:0;border-bottom:1px solid var(--hairline);background:transparent;border-radius:0;cursor:pointer;min-height:44px}
+.frow.on{background:var(--strip-hi);border-radius:10px;border-bottom-color:transparent}
+.frow .cl{font-size:13px;line-height:1.4;flex:1;min-width:0}
+.stats{display:grid;gap:6px}
+.stats.sum{grid-template-columns:repeat(auto-fit,minmax(94px,1fr));flex:1;min-width:0}
+.stats.four{grid-template-columns:repeat(4,1fr)}
+.st{background:var(--board);border-radius:10px;padding:9px 10px 8px;display:flex;flex-direction:column;gap:2px;min-width:0;position:relative}
+.st b{font-size:18px;font-weight:700;line-height:1.1;letter-spacing:-.01em;white-space:nowrap;display:flex;align-items:center;gap:6px}
+.st>span{font-size:10.5px;color:var(--ink3);white-space:nowrap}
+.st b i{font-style:normal;font-size:12px;font-weight:500;color:var(--ink3);letter-spacing:0}
+.st.w{background:var(--strip)}
+a.st:hover{background:var(--strip-hi)}
+.st[data-tip]>span{text-decoration:underline dotted var(--hairline2);text-underline-offset:3px}
+[data-tip]:hover::after{content:attr(data-tip);position:absolute;left:0;top:calc(100% + 6px);z-index:6;background:var(--ink);color:#fff;font-size:11.5px;font-weight:500;line-height:1.45;letter-spacing:0;padding:7px 10px;border-radius:8px;width:max-content;max-width:270px;white-space:normal;box-shadow:0 6px 18px rgba(0,0,0,.18)}
+.sv{height:20px;padding:0 7px;border-radius:6px;font-size:11px;font-weight:600;display:inline-flex;align-items:center;white-space:nowrap;background:var(--strip-hi);color:var(--ink2);flex:none}
+.sv.c{background:var(--t-red);color:var(--red)}.sv.i{background:var(--t-amber);color:var(--amber-ink)}
+.sv.z{background:transparent;color:var(--ink3);font-weight:500;box-shadow:inset 0 0 0 1px var(--hairline)}
+.sv.lg{height:24px;padding:0 9px;border-radius:7px;font-size:11.5px;min-width:78px;justify-content:center}
+.flist{display:flex;flex-direction:column}
+.frow{align-items:flex-start;gap:12px;padding:12px 8px;border-radius:0}
+.frow:hover{background:var(--strip-hi);border-radius:10px;border-bottom-color:transparent}
+.frow .cl{font-size:13.5px;line-height:1.45;font-weight:500;display:flex;flex-direction:column;gap:7px}
+.fmeta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-weight:400}
+.loc{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:6px;background:var(--board);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:var(--ink2);white-space:nowrap}
+.frow:hover .loc{background:var(--strip)}
+.loc.lg{height:28px;font-size:12px;padding:0 10px;border-radius:8px}
+.tag{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:600;background:var(--strip-hi);color:var(--ink2);white-space:nowrap}
+code.k{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;background:rgba(19,19,19,.07);padding:1px 5px;border-radius:5px;color:var(--ink);white-space:nowrap}
+.hd-t{min-width:0;flex:1 1 220px}
+.up{color:var(--green)}.down{color:var(--red)}.eq{color:var(--ink3)}
+.lg{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--ink3);white-space:nowrap}
+/* A — one row per dimension with a sparkline */
+.tr{display:grid;grid-template-columns:190px 92px 86px minmax(320px,1fr) 86px 124px}
+.tr.sc8{grid-template-columns:190px 92px 86px repeat(8,60px) 1fr}
+.tr>.c{padding-left:6px;padding-right:0}
+.tr>.ds{border-left:1px solid var(--hairline);padding-left:8px}
+.tr>.h.d2{flex-direction:column;align-items:flex-start;gap:1px;justify-content:flex-end}
+.tr>.h.d2 i{font-style:normal;font-weight:500;letter-spacing:0}
+[data-tip].tl:hover::after{left:auto;right:0}
+.spk>i[data-tip]:hover,.hc[data-tip]:hover{z-index:7}
+.spk>i[data-tip]:hover{box-shadow:0 0 0 2px var(--strip),0 0 0 3.2px var(--ink)}
+.col{position:relative}
+.tr>div{padding:8px 6px;border-bottom:1px solid var(--hairline);font-size:13px;display:flex;align-items:center;gap:8px;min-height:60px;min-width:0}
+.tr>.h{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);min-height:0;align-items:flex-end}
+.tr>.off{color:var(--ink3)}
+.tr .two{display:flex;flex-direction:column;gap:2px;min-width:0}
+.tr>.tk{padding-left:26px;padding-right:20px}
+.spk{position:relative;height:40px;flex:1;min-width:0}
+.spk>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.spk>svg polyline{fill:none;stroke:var(--hairline2);stroke-width:1.5;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.spk>i{position:absolute;width:9px;height:9px;border-radius:50%;transform:translate(-50%,50%);background:var(--ink3)}
+.spk>i.gG{background:var(--green-solid)}.spk>i.gC{background:#cdb93a}.spk>i.gD{background:var(--amber)}.spk>i.gE,.spk>i.gF{background:var(--red)}
+.spk>i.carried{width:5px;height:5px;background:var(--strip);box-shadow:inset 0 0 0 1.2px var(--hairline2)}
+.spk>i.last{width:11px;height:11px;box-shadow:0 0 0 2px var(--strip),0 0 0 3.2px var(--ink)}
+.axis{position:relative;height:14px;flex:1}
+.axis>span{position:absolute;bottom:0;transform:translateX(-50%);white-space:nowrap}
+/* B — heat matrix */
+.hm{display:grid;grid-template-columns:150px repeat(8,62px) 24px 92px 86px;min-width:860px}
+.hm>div{padding:6px 4px;border-bottom:1px solid var(--hairline);font-size:13px;display:flex;align-items:center;gap:8px;min-height:44px}
+.hm>.h{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);min-height:0;flex-direction:column;align-items:flex-start;gap:1px;justify-content:flex-end}
+.hm>.h i{font-style:normal;font-weight:500;letter-spacing:0}
+.hm>.ds{border-left:1px solid var(--hairline);padding-left:8px}
+.hm>.c{justify-content:flex-start}
+.hc{position:relative;width:46px;height:30px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;font-variant-numeric:tabular-nums}
+.hc.carried{background:transparent;box-shadow:inset 0 0 0 1.5px var(--hairline);color:#a9a9a6;font-weight:500}
+.hc.gN{color:var(--ink3);font-weight:500}
+/* C — chart */
+.plot{position:relative;height:230px;margin:6px 34px 0 40px}
+.band{position:absolute;left:-40px;right:-34px;display:flex;align-items:center;padding-left:10px;font-size:11px;font-weight:700}
+.plot>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.plot>svg polyline{fill:none;stroke:var(--ink);stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.plot>i{position:absolute;width:11px;height:11px;border-radius:50%;transform:translate(-50%,50%);background:var(--ink);box-shadow:0 0 0 2px var(--strip)}
+.plot>i.carried{background:var(--strip);box-shadow:inset 0 0 0 2px var(--ink3)}
+.plot>b{position:absolute;transform:translate(-50%,-12px);font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;margin-bottom:8px}
+.plot>b.carried{color:var(--ink3);font-weight:500}
+.xl{position:relative;height:34px;margin:6px 34px 0 40px}
+.xl>div{position:absolute;transform:translateX(-50%);text-align:center;font-size:11.5px;color:var(--ink3);line-height:1.3;white-space:nowrap}
+.xl>div b{display:block;color:var(--ink2);font-weight:600}
+.mx8{display:grid;grid-template-columns:130px repeat(8,92px);min-width:860px}
+.mx8>div{padding:8px 6px;border-bottom:1px solid var(--hairline);font-size:13px;display:flex;align-items:center;gap:8px;min-height:42px}
+.mx8>.h{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);min-height:0;flex-direction:column;align-items:flex-start;gap:1px}
+.mx8>.h i{font-style:normal;font-weight:500;letter-spacing:0}
+/* shared lower part */
+.chart{gap:0;height:200px}.lbl,.flow{gap:0}
+.col,.lbl>div,.flow>div{flex:1;width:auto}
+.stack{width:44px}
+.lbl>div{line-height:1.3}.lbl>div b{display:block;font-weight:600;color:var(--ink2)}
+.agec{flex:none;width:74px;height:24px;border-radius:7px;background:var(--board);display:inline-flex;align-items:baseline;justify-content:center;gap:4px;font-size:11px;color:var(--ink3);line-height:24px}
+.agec b{font-size:13.5px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
 </style>
 </helmet>
 <div class="app">
@@ -90,108 +183,168 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
   <main class="well">
     <div class="row sm muted"><a href="Main.dc.html">Overview</a><span>/</span><span class="ink2">claude-agents-dashboard</span></div>
     <div class="row" style="flex-wrap:wrap;align-items:flex-end;gap:12px;margin-top:-8px">
-      <div style="min-width:0">
+      <div class="hd-t">
         <div style="font-size:22px;font-weight:600;letter-spacing:-.01em">claude-agents-dashboard</div>
-        <div class="sm muted" style="margin-top:3px">5 of 5 run records shown · 5 older audits are markdown-only and can't be charted</div>
+        <div class="sm muted" style="margin-top:3px">8 of 8 run records shown · 5 older audits are markdown-only and can't be charted</div>
       </div>
-      <span class="sp"></span>
-      <button class="chip" type="button" aria-label="Pick runs to compare" style="min-width:250px">12 Nov – 29 Nov · 5 runs<span class="sp"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></button>
+      <button class="chip" type="button" aria-label="Pick runs to compare" style="min-width:292px">12 Nov – 29 Nov · 8 runs<span class="sp"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></button>
       <nav class="seg" aria-label="Repo views"><a href="State.dc.html">State</a><a href="Run.dc.html">Run</a><a class="on" href="Trends.dc.html">Trends</a></nav>
     </div>
 
-    <section class="pane" aria-label="Grades across runs">
-      <div class="row" style="margin-bottom:6px;flex-wrap:wrap"><span class="pt">Grades across runs</span><span class="sm muted">health score 0–100 · A 90+ · B 75+ · C 60+ · D 45+ · E 30+ · F below 30 · outlined = not measured by that run, the state kept its last score · overall = the state's overall after that run</span></div>
-      <div class="scroll">
-        <div class="mx" role="table" aria-label="Grade per dimension per run">
-          <div class="h">Dimension</div><div class="h">12 Nov · deep</div><div class="h">20 Nov · quick</div><div class="h">25 Nov · deep</div><div class="h">27 Nov · deep</div><div class="h">29 Nov · deep</div>
-          <sc-for list="{{mx}}" as="r" hint-placeholder-count="9">
-            <div style="font-weight:{{r.w}}">{{r.name}}</div>
-            <sc-for list="{{r.cells}}" as="c" hint-placeholder-count="5"><div><span class="gr {{c.cls}}">{{c.g}}</span><span class="sc {{c.scCls}}">{{c.score}}</span></div></sc-for>
-          </sc-for>
+    <section class="pane" aria-label="Range summary">
+      <div class="row" style="gap:12px;align-items:stretch;flex-wrap:wrap">
+        <span class="gr big gG" style="align-self:center">B</span>
+        <div class="stats sum">
+          <a class="st" href="State.dc.html" data-tip="The repo's state after the newest run in range, 29 Nov 18:19."><b>78</b><span>state now ›</span></a>
+          <div class="st" data-tip="76 after the first run in range (12 Nov) → 78 now."><b class="up">▲ 2</b><span>since 12 Nov</span></div>
+          <div class="st" data-tip="3 runs on 29 Nov, 2 on 27 Nov. 4 measured every dimension, 4 only some."><b>8<i> runs</i></b><span>over 5 days</span></div>
+          <div class="st"><b class="down">{{flow.foundTxt}}</b><span>found</span></div>
+          <div class="st"><b class="up">{{flow.resolvedTxt}}</b><span>resolved</span></div>
+          <div class="st" data-tip="0 Critical · 1 Important · 9 Minor"><b>{{flow.open}}</b><span>open now</span></div>
+          <div class="st" data-tip="runtime · server/lib/scan-snapshot.ts:91 · first seen 20 Nov"><b>10<i> days</i></b><span>oldest open</span></div>
+          <div class="st" data-tip="Auditors + skeptics, all 8 runs in range."><b>96.4M</b><span>input tokens</span></div>
         </div>
       </div>
-      <div class="xs muted" style="margin-top:10px">3 of 5 runs regraded with the current rule · their markdown reports still print the older letter</div>
     </section>
 
-    <div class="split">
-      <section class="pane" style="flex:1 1 360px" aria-label="Open findings per run">
-        <div class="row" style="margin-bottom:14px;flex-wrap:wrap"><span class="pt">Open findings per run</span><span class="sp"></span><span class="sm muted">in range: <span class="up">+{{flow.found}} found</span> · <span class="down">−{{flow.resolved}} resolved</span> · {{flow.open}} open now</span></div>
-        <div class="chart" role="img" aria-label="Open findings: 12 Nov 4 Important 12 Minor, 16 new, 0 resolved; 20 Nov 3 Important 11 Minor, 2 new, 4 resolved; 25 Nov 3 Important 10 Minor, 3 new, 4 resolved; 27 Nov 2 Important 11 Minor, 4 new, 4 resolved; 29 Nov 1 Important 9 Minor, 3 new, 6 resolved; no Critical">
-          <sc-for list="{{bars}}" as="b" hint-placeholder-count="5">
-            <div class="col">
-              <span class="sm" style="font-weight:600">{{b.total}}</span>
-              <div class="stack"><i style="height:{{b.hi}};background:var(--amber)"></i><i style="height:{{b.hm}};background:var(--minor)"></i></div>
-            </div>
-          </sc-for>
-        </div>
-        <div class="lbl"><div>12 Nov</div><div>20 Nov</div><div>25 Nov</div><div>27 Nov</div><div>29 Nov</div></div>
-        <div class="flow xs">
-          <sc-for list="{{bars}}" as="b" hint-placeholder-count="5"><div><span class="up">+{{b.added}}</span> <span class="down">−{{b.resolved}}</span></div></sc-for>
-        </div>
-        <div class="row xs muted" style="gap:14px;margin-top:14px;flex-wrap:wrap">
-          <span class="row" style="gap:6px"><i style="width:10px;height:10px;border-radius:3px;background:var(--red);display:inline-block"></i>Critical</span>
-          <span class="row" style="gap:6px"><i style="width:10px;height:10px;border-radius:3px;background:var(--amber);display:inline-block"></i>Important</span>
-          <span class="row" style="gap:6px"><i style="width:10px;height:10px;border-radius:3px;background:var(--minor);display:inline-block"></i>Minor</span>
-          <span class="sp"></span><span>under each bar: <span class="up">+new</span> <span class="down">−resolved</span> in that run</span>
-        </div>
-      </section>
+    <section class="pane" aria-label="Dimensions across runs">
+      <div class="row" style="margin-bottom:6px;flex-wrap:wrap;gap:10px"><span class="pt">Dimensions across runs</span><span class="sm muted">8 runs in range · oldest left · hover a point or a tile for its run</span><span class="sp"></span>
+        <div class="seg" role="group" aria-label="Draw the runs as"><button class="{{vLines}}" type="button" onClick="{{showLines}}">Lines</button><button class="{{vScores}}" type="button" onClick="{{showScores}}">Scores</button></div></div>
+      <sc-if value="{{isLines}}" hint-placeholder-val="{{true}}">
+      <div class="tr" role="table" aria-label="Trend per dimension">
+        <div class="h">Dimension</div><div class="h">Now</div><div class="h">Change</div>
+        <div class="h tk"><div class="axis"><sc-for list="{{ticks}}" as="t" hint-placeholder-count="5"><span style="left:{{t.x}}%">{{t.label}}</span></sc-for></div></div>
+        <div class="h">Low – high</div><div class="h">Last measured</div>
+        <sc-for list="{{rows}}" as="r" hint-placeholder-count="9">
+          <div class="{{r.off}}"><div class="two"><b style="font-weight:{{r.w}}">{{r.name}}</b><span class="xs muted">{{r.sub}}</span></div></div>
+          <div class="{{r.off}}"><span class="gr {{r.cls}}">{{r.g}}</span><span class="sc">{{r.now}}</span></div>
+          <div class="{{r.off}}"><div class="two"><b class="{{r.dCls}}" style="font-weight:700">{{r.delta}}</b><span class="xs muted">{{r.from}}</span></div></div>
+          <div class="tk"><div class="spk"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline points="{{r.pts}}"/></svg><sc-for list="{{r.dots}}" as="p" hint-placeholder-count="8"><i class="{{p.cls}}" style="left:{{p.x}}%;bottom:{{p.y}}%" data-tip="{{p.tip}}"></i></sc-for></div></div>
+          <div class="{{r.off}}"><span class="sc" style="font-weight:500">{{r.range}}</span></div>
+          <div class="{{r.off}}"><span class="sm muted">{{r.last}}</span></div>
+        </sc-for>
+      </div>
+      <div class="row" style="margin-top:10px;flex-wrap:wrap;gap:14px">
+        <span class="lg"><i style="width:9px;height:9px;border-radius:50%;background:var(--green-solid);display:inline-block"></i>measured by that run, coloured by grade</span>
+        <span class="lg"><i style="width:6px;height:6px;border-radius:50%;box-shadow:inset 0 0 0 1.2px var(--ink3);display:inline-block"></i>not measured, the state kept its score</span>
+        <span class="lg">scale 40–100</span><span class="sp"></span><span class="xs muted">3 of 8 runs regraded with the current rule</span></div>
+      </sc-if>
+      <sc-if value="{{isScores}}" hint-placeholder-val="{{false}}">
+      <div class="tr sc8" role="table" aria-label="Score per dimension per run">
+        <div class="h">Dimension</div><div class="h">Now</div><div class="h">Change</div>
+        <sc-for list="{{runs}}" as="u" hint-placeholder-count="8"><div class="h d2 {{u.ds}}"><span>{{u.dayLabel}}</span><i>{{u.t}}</i></div></sc-for>
+        <div class="h"></div>
+        <sc-for list="{{rows}}" as="r" hint-placeholder-count="9">
+          <div class="{{r.off}}"><div class="two"><b style="font-weight:{{r.w}}">{{r.name}}</b><span class="xs muted">{{r.sub}}</span></div></div>
+          <div class="{{r.off}}"><span class="gr {{r.cls}}">{{r.g}}</span><span class="sc">{{r.now}}</span></div>
+          <div class="{{r.off}}"><div class="two"><b class="{{r.dCls}}" style="font-weight:700">{{r.delta}}</b><span class="xs muted">{{r.from}}</span></div></div>
+          <sc-for list="{{r.cells}}" as="c" hint-placeholder-count="8"><div class="c {{c.ds}}"><span class="hc {{c.cls}} {{c.tl}}" data-tip="{{c.tip}}">{{c.v}}</span></div></sc-for>
+          <div></div>
+        </sc-for>
+      </div>
+      <div class="row" style="margin-top:10px;flex-wrap:wrap;gap:14px">
+        <sc-for list="{{legend}}" as="l" hint-placeholder-count="6"><span class="lg"><span class="gr sm {{l.cls}}">{{l.g}}</span>{{l.t}}</span></sc-for>
+        <span class="lg"><span class="hc carried" style="width:26px;height:18px;border-radius:6px;font-size:10px">80</span>not measured, score kept</span><span class="sp"></span><span class="xs muted">3 of 8 runs regraded with the current rule</span></div>
+      </sc-if>
+    </section>
 
-      <section class="pane" style="flex:1 1 380px" aria-label="Open the longest">
-        <div class="row" style="margin-bottom:4px"><span class="pt">Open the longest</span><span class="sm muted">by first seen</span></div>
-        <sc-for list="{{aging}}" as="a" hint-placeholder-count="4">
-          <div class="age">
-            <div class="days">{{a.days}}<div class="xs muted" style="font-weight:500">days</div></div>
-            <div style="min-width:0;flex:1">
-              <div class="row" style="gap:6px;margin-bottom:3px"><span class="pill {{a.sevCls}}">{{a.sev}}</span><span class="xs muted">{{a.dim}} · since {{a.first}} · {{a.status}}</span></div>
-              <div style="font-size:13px;line-height:1.4">{{a.claim}}</div>
-              <div class="mono muted" style="margin-top:2px">{{a.loc}}</div>
-            </div>
+    <section class="pane" aria-label="Open findings per run">
+      <div class="row" style="margin-bottom:14px;flex-wrap:wrap"><span class="pt">Open findings after each run</span><span class="sm muted">under each bar: <span class="down">+new</span> <span class="up">−resolved</span> in that run</span><span class="sp"></span>
+        <span class="lg"><i style="width:10px;height:10px;border-radius:3px;background:var(--red);display:inline-block"></i>Critical</span>
+        <span class="lg"><i style="width:10px;height:10px;border-radius:3px;background:var(--amber);display:inline-block"></i>Important</span>
+        <span class="lg"><i style="width:10px;height:10px;border-radius:3px;background:var(--minor);display:inline-block"></i>Minor</span></div>
+      <div class="chart" role="img" aria-label="Open findings after each of the 8 runs">
+        <sc-for list="{{bars}}" as="b" hint-placeholder-count="8">
+          <div class="col {{b.tl}}" data-tip="{{b.tip}}">
+            <span class="sm" style="font-weight:600">{{b.total}}</span>
+            <div class="stack"><i style="height:{{b.hi}};background:var(--amber)"></i><i style="height:{{b.hm}};background:var(--minor)"></i></div>
           </div>
         </sc-for>
-      </section>
-    </div>
+      </div>
+      <div class="lbl"><sc-for list="{{runs}}" as="u" hint-placeholder-count="8"><div><b>{{u.day}}</b>{{u.t}}</div></sc-for></div>
+      <div class="flow xs" style="margin-top:4px">
+        <sc-for list="{{bars}}" as="b" hint-placeholder-count="8"><div><span class="down">+{{b.added}}</span> <span class="up">−{{b.resolved}}</span></div></sc-for>
+      </div>
+    </section>
+
+    <section class="pane" aria-label="Open the longest">
+      <div class="row" style="margin-bottom:4px"><span class="pt">Open the longest</span><span class="sm muted">by first seen · a row opens the finding</span><span class="sp"></span><a class="sm" href="Run.dc.html">All 10 open ›</a></div>
+      <div class="flist">
+        <sc-for list="{{aging}}" as="a" hint-placeholder-count="4">
+          <button class="frow" type="button" title="Open the finding">
+            <span class="agec"><b>{{a.days}}</b>{{a.unit}}</span>
+            <span class="sv lg {{a.sevSv}}">{{a.sev}}</span>
+            <span class="cl"><span><sc-for list="{{a.seg}}" as="s" hint-placeholder-count="3"><sc-if value="{{s.code}}" hint-placeholder-val="{{false}}"><code class="k">{{s.t}}</code></sc-if><sc-if value="{{s.plain}}" hint-placeholder-val="{{true}}"><span>{{s.t}}</span></sc-if></sc-for></span>
+              <span class="fmeta"><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>{{a.loc}}</span><span class="tag">{{a.dim}}</span><span class="tag">{{a.status}}</span><span class="xs muted">first seen {{a.first}}</span></span>
+            </span>
+            <span class="muted go" style="align-self:center">›</span>
+          </button>
+        </sc-for>
+      </div>
+    </section>
   </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1040}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1640}}'>
 class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { view: 'lines' }; }
   renderVals() {
     const band = (n) => n >= 90 ? 'A' : n >= 75 ? 'B' : n >= 60 ? 'C' : n >= 45 ? 'D' : n >= 30 ? 'E' : 'F';
     const cls = (g) => (g === 'A' || g === 'B') ? 'gG' : g === 'C' ? 'gC' : g === 'D' ? 'gD' : g === 'E' ? 'gE' : g === 'F' ? 'gF' : 'gN';
-    // Health score per run; '~' = dimension not measured by that run, the state's score carried; '-' = never measured. Overall is the state's after
-    // that run: mean of every measured dimension, carried ones included, capped at the lowest of them + 15.
+    // Eight runs over five days, oldest first. A run on a day with several runs is told apart by its time.
+    const R = [['12 Nov', '16:48'], ['20 Nov', '09:30'], ['25 Nov', '14:15'], ['27 Nov', '10:02'], ['27 Nov', '16:30'], ['29 Nov', '09:41'], ['29 Nov', '11:26'], ['29 Nov', '18:19']];
+    const N = R.length, X = (i) => Math.round(i / (N - 1) * 1000) / 10, Y = (v) => Math.round((Math.max(40, Math.min(100, v)) - 40) / 60 * 1000) / 10;
+    const multi = (d) => R.filter(([x]) => x === d).length > 1;
+    const runs = R.map(([day, t], i) => { const first = i === 0 || R[i - 1][0] !== day;
+      return { day, t: multi(day) ? t : '', full: day + ' ' + t, dayLabel: first ? day : '', ds: first && i ? 'ds' : '', x: X(i) }; });
+    const ticks = runs.filter((u) => u.dayLabel).map((u) => ({ x: u.x, label: u.day }));
+    // Health score after each run, in the skill's dimension order; '~' = not measured by that run, the state kept its score; '-' = never measured.
     const dims = [
-      ['architecture', '66 ~66 80 ~80 ~80'],
-      ['fe-be', '79 77 81 83 63'],
-      ['db', '- - - - -'],
-      ['tests', '68 ~68 71 84 ~84'],
-      ['docs', '82 72 86 70 92'],
-      ['bugs', '64 81 83 ~83 ~83'],
-      ['runtime', '80 ~80 ~80 66 97'],
-      ['security', '96 ~96 98 97 100']
+      ['architecture', '66 70 80 80 ~80 ~80 ~80 ~80'],
+      ['fe-be', '79 77 81 83 ~83 ~83 70 63'],
+      ['db', '- - - - - - - -'],
+      ['runtime', '80 78 74 66 ~66 ~66 78 97'],
+      ['tests', '68 66 71 76 84 ~84 ~84 ~84'],
+      ['docs', '82 72 86 70 ~70 90 ~90 92'],
+      ['bugs', '64 81 83 79 83 ~83 ~83 ~83'],
+      ['security', '96 96 98 97 ~97 ~97 ~97 100']
     ].map(([name, s]) => [name, s.split(' ')]);
-    const overall = [0, 1, 2, 3, 4].map((k) => {
+    const overall = R.map((_, k) => {
       const ran = dims.map(([, c]) => c[k]).filter((v) => v !== '-').map((v) => Number(v.replace('~', '')));
       return String(Math.min(Math.round(ran.reduce((x, y) => x + y, 0) / ran.length), Math.min(...ran) + 15));
     });
-    const cell = (v) => {
-      if (v === '-') return { g: '–', cls: 'gN', score: '', scCls: '' };
-      const carried = v.startsWith('~');
-      const n = Number(carried ? v.slice(1) : v);
-      return { g: band(n), cls: carried ? 'carried' : cls(band(n)), score: n, scCls: carried ? 'carried' : '' };
-    };
-    const mx = [['overall', overall], ...dims].map(([name, cells], i) => ({ name, w: i === 0 ? 700 : 500, cells: cells.map(cell) }));
+    const rows = [['overall', overall], ...dims].map(([name, raw], ri) => {
+      const cells = raw.map((v, i) => { if (v === '-') return { v: '–', n: null, carried: false, cls: 'gN', g: '–', ds: runs[i].ds, tl: '', tip: runs[i].full + ' · not measured' };
+        const carried = v.startsWith('~'), n = Number(carried ? v.slice(1) : v), g = band(n);
+        return { v: n, n, carried, g, cls: carried ? 'carried' : cls(g), ds: runs[i].ds, tl: i >= N / 2 ? 'tl' : '',
+          tip: runs[i].full + ' · ' + g + ' ' + n + (carried ? ' · not measured by this run, score kept' : '') }; });
+      const have = cells.filter((c) => c.n !== null), meas = have.filter((c) => !c.carried);
+      if (!have.length) return { name, w: 500, off: 'off', sub: 'no datastore in scope', g: '–', cls: 'gN', now: '', delta: '–', dCls: 'eq', from: '', range: '–', last: 'never measured', pts: '', dots: [], cells };
+      const now = have[have.length - 1].n, first = have[0].n, d = now - first;
+      const lastI = cells.map((c) => c.n !== null && !c.carried).lastIndexOf(true);
+      return { name, w: ri === 0 ? 700 : 600, off: '', sub: ri === 0 ? 'the state after each run' : 'measured by ' + meas.length + ' of ' + N + ' runs',
+        g: band(now), cls: cls(band(now)), now, delta: d > 0 ? '▲ ' + d : d < 0 ? '▼ ' + (-d) : '= 0', dCls: d > 0 ? 'up' : d < 0 ? 'down' : 'eq', from: 'from ' + first,
+        range: Math.min(...meas.map((c) => c.n)) + ' – ' + Math.max(...meas.map((c) => c.n)), last: ri === 0 ? 'every run' : runs[lastI].full,
+        pts: cells.map((c, i) => X(i) + ',' + (100 - Y(c.n))).join(' '),
+        dots: cells.map((c, i) => ({ x: X(i), y: Y(c.n), c: c.carried ? 'carried' : '', v: c.n, cls: (c.carried ? 'carried' : cls(c.g)) + (i === N - 1 && !c.carried ? ' last' : '') + (c.tl ? ' tl' : ''), tip: c.tip })), cells };
+    });
+    const legend = [['A', '90+'], ['B', '75+'], ['C', '60+'], ['D', '45+'], ['E', '30+'], ['F', 'below 30']].map(([g, t]) => ({ g, t, cls: cls(g) }));
     const max = 16;
-    const bars = [[0, 4, 12, 16, 0], [0, 3, 11, 2, 4], [0, 3, 10, 3, 4], [0, 2, 11, 4, 4], [0, 1, 9, 3, 6]]
-      .map(([c, i, m, added, resolved]) => ({ total: c + i + m, hi: Math.round(i / max * 180) + 'px', hm: Math.round(m / max * 180) + 'px', added, resolved }));
+    const bars = [[0, 4, 12, 16, 0], [0, 3, 11, 2, 4], [0, 3, 10, 3, 4], [0, 2, 11, 4, 4], [0, 2, 10, 0, 1], [0, 2, 9, 0, 1], [0, 3, 9, 1, 0], [0, 1, 9, 2, 4]]
+      .map(([c, i, m, added, resolved], k) => ({ total: c + i + m, hi: Math.round(i / max * 150) + 'px', hm: Math.round(m / max * 150) + 'px', added, resolved,
+        tl: k >= 4 ? 'tl' : '', tip: R[k][0] + ' ' + R[k][1] + ' · ' + (c + i + m) + ' open: ' + c + ' Critical, ' + i + ' Important, ' + m + ' Minor · +' + added + ' new, −' + resolved + ' resolved' }));
     const flow = { found: bars.reduce((x, b) => x + b.added, 0), resolved: bars.reduce((x, b) => x + b.resolved, 0), open: bars[bars.length - 1].total };
+    flow.foundTxt = "+" + flow.found; flow.resolvedTxt = "−" + flow.resolved;
+    const seg = (t) => t.split('`').map((x, i) => ({ t: x, code: i % 2 === 1, plain: i % 2 === 0 })).filter((x) => x.t !== '');
     const aging = [
-      { days: 10, sev: 'Minor', sevCls: '', dim: 'runtime', first: '20 Nov', status: 're-checked', claim: 'Every /api/sessions poll (every 3 s per open tab) still runs a fresh listTranscripts.', loc: 'server/lib/scan-snapshot.ts:91' },
-      { days: 3, sev: 'Minor', sevCls: '', dim: 'docs', first: '27 Nov', status: 'carried — file unchanged', claim: 'The usage-3 deck still quotes code that has changed or moved, so 3 of its excerpts fail verify-deck.', loc: 'docs/guides/tutor/usage/usage-3-inspector.html:230' },
-      { days: 3, sev: 'Minor', sevCls: '', dim: 'fe-be', first: '27 Nov', status: 'carried — dimension not run', claim: 'The client fix for subagent launches only went halfway.', loc: 'server/lib/transcript.ts:345' },
-      { days: 1, sev: 'Important', sevCls: 'a', dim: 'fe-be', first: '29 Nov', status: 'new', claim: 'The server scrubs secrets from hook commands but sends the hook script file those commands point to unredacted.', loc: 'server/lib/management.ts:1099' }
-    ];
-    return { mx, bars, flow, aging };
+      { days: 10, sev: 'Minor', dim: 'runtime', first: '20 Nov', status: 're-checked', claim: 'Every `/api/sessions` poll (every 3 s per open tab) still runs a fresh `listTranscripts`.', loc: 'server/lib/scan-snapshot.ts:91' },
+      { days: 3, sev: 'Minor', dim: 'docs', first: '27 Nov', status: 'carried', claim: 'The usage-3 deck still quotes code that has changed or moved, so 3 of its excerpts fail `verify-deck`.', loc: 'docs/guides/tutor/usage/usage-3-inspector.html:230' },
+      { days: 3, sev: 'Minor', dim: 'fe-be', first: '27 Nov', status: 'carried', claim: 'The client fix for subagent launches only went halfway.', loc: 'server/lib/transcript.ts:345' },
+      { days: 1, sev: 'Important', dim: 'fe-be', first: '29 Nov', status: 'new', claim: 'The server scrubs secrets from hook commands but sends the hook script file those commands point to unredacted.', loc: 'server/lib/management.ts:1099' }
+    ].map((a) => ({ ...a, unit: a.days === 1 ? 'day open' : 'days open', seg: seg(a.claim), sevSv: a.sev === 'Critical' ? 'c' : a.sev === 'Important' ? 'i' : '' }));
+    const lines = this.state.view === 'lines';
+    return { rows, runs, ticks, legend, bars, flow, aging, isLines: lines, isScores: !lines, vLines: lines ? 'on' : '', vScores: lines ? '' : 'on',
+      showLines: () => this.setState({ view: 'lines' }), showScores: () => this.setState({ view: 'scores' }) };
   }
 }
 </script>

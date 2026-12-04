@@ -230,6 +230,136 @@ describe('DatePicker', () => {
   });
 });
 
+describe('popover placement', () => {
+  // jsdom has no layout: the popover's unshifted rect (hanging from the chip's right edge) is mocked; the viewport is jsdom's 1024 px.
+  const rect = (x: number, w: number) => ({ x, y: 0, left: x, top: 0, width: w, height: w ? 300 : 0, right: x + w, bottom: w ? 300 : 0, toJSON: () => ({}) });
+  const placed = (x: number, w: number) => {
+    jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return (this.classList.contains('dp-pop') ? rect(x, w) : rect(0, 0)) as DOMRect;
+    });
+    const { open } = setup();
+    open();
+    return (popover() as HTMLElement).style.right;
+  };
+  afterEach(() => jest.restoreAllMocks());
+
+  it('moves a popover past the left edge back to 12 px from it', () => {
+    expect(placed(-194, 560)).toBe('-206px');
+  });
+
+  it('moves a popover past the right edge back to 12 px from it', () => {
+    expect(placed(900, 520)).toBe('408px');
+  });
+
+  it('leaves a popover inside the viewport, or one not laid out, where the stylesheet put it', () => {
+    expect(placed(300, 520)).toBe('');
+    cleanup();
+    expect(placed(-194, 0)).toBe('');
+  });
+});
+
+describe('marks and day items', () => {
+  const dots = (d: number) => nov(d).querySelectorAll('.dp-dot').length;
+  const rows = (cur: string) => ['k1', 'k2', 'k3'].map((key) => ({ key, cells: <span>{`run ${key}`}</span>, current: key === cur }));
+  const dayItems: DatePickerProps['dayItems'] = (day) => (day === '2026-11-29' ? { heading: 'Runs on 29 Nov · 3 runs', rows: rows('k2') } : null);
+
+  it('draws one dot per item, three at most', () => {
+    const { open } = setup({ marks: (d) => ({ '2026-11-13': 1, '2026-11-14': 3, '2026-11-15': 5 })[d] ?? 0 });
+    open();
+    expect(dots(12)).toBe(0);
+    expect(dots(13)).toBe(1);
+    expect(dots(14)).toBe(3);
+    expect(dots(15)).toBe(3);
+  });
+
+  it('range mode draws the dots too and still emits a range', () => {
+    const { open, onChange } = setup({ mode: 'range', value: null, marks: (d) => (d === '2026-11-12' ? 2 : 0) });
+    open();
+    expect(dots(12)).toBe(2);
+    fireEvent.click(nov(10));
+    fireEvent.click(nov(12));
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(onChange).toHaveBeenCalledWith({ kind: 'range', from: '2026-11-10', to: '2026-11-12' });
+  });
+
+  it('a day without a list picks on click and closes', () => {
+    const { open, onChange } = setup({ dayItems });
+    open();
+    fireEvent.click(nov(27));
+    expect(onChange).toHaveBeenCalledWith({ kind: 'day', day: '2026-11-27' });
+    expect(popover()).not.toBeInTheDocument();
+  });
+
+  it('a day with several items lists them and waits for a pick', () => {
+    const { open, onChange } = setup({ dayItems, value: '2026-11-27' });
+    open();
+    expect(screen.queryByText('Runs on 29 Nov · 3 runs')).toBeNull();
+    fireEvent.click(nov(29));
+    expect(screen.getByText('Runs on 29 Nov · 3 runs')).toBeInTheDocument();
+    const list = within(document.querySelector('.dp-list') as HTMLElement);
+    expect(list.getAllByRole('button')).toHaveLength(3);
+    expect(list.getByRole('button', { name: /run k2/ })).toHaveAttribute('aria-current', 'true');
+    expect(list.getByRole('button', { name: /run k1/ })).not.toHaveAttribute('aria-current');
+    expect(list.getByRole('button', { name: /run k2/ })).toHaveFocus();
+    expect(popover()).toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.click(list.getByRole('button', { name: /run k3/ }));
+    expect(onChange).toHaveBeenCalledWith({ kind: 'item', key: 'k3' });
+    expect(popover()).not.toBeInTheDocument();
+  });
+
+  it('Escape and an outside mousedown close the open list without a change', () => {
+    const { open, onChange, chip } = setup({ dayItems });
+    open();
+    expect(screen.getByText('Runs on 29 Nov · 3 runs')).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('button', { name: /run k2/ }), { key: 'Escape' });
+    expect(popover()).not.toBeInTheDocument();
+    expect(chip).toHaveFocus();
+    open();
+    fireEvent.mouseDown(document.body);
+    expect(popover()).not.toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('Enter on a several-item day opens the list', () => {
+    const { open, onChange } = setup({ dayItems, value: '2026-11-27' });
+    open();
+    focus(nov(29));
+    fireEvent.keyDown(nov(29), { key: 'Enter' });
+    expect(screen.getByText('Runs on 29 Nov · 3 runs')).toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("outlines the value's day", () => {
+    const { open } = setup({ dayItems });
+    open();
+    expect(nov(29).closest('.dp-d')).toHaveClass('cur');
+    expect(nov(27).closest('.dp-d')).not.toHaveClass('cur');
+  });
+
+  it("opens with the value's day listed when it has several items, and not otherwise", () => {
+    const a = setup({ dayItems });
+    a.open();
+    expect(screen.getByText('Runs on 29 Nov · 3 runs')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /run k2/ })).toHaveAttribute('aria-current', 'true');
+    cleanup();
+    const b = setup({ dayItems, value: '2026-11-27' });
+    b.open();
+    expect(document.querySelector('.dp-list')).toBeNull();
+  });
+
+  it('the footer note defaults to "Picks on click" and takes a note', () => {
+    const a = setup();
+    a.open();
+    expect(screen.getByText('Picks on click')).toBeInTheDocument();
+    cleanup();
+    const b = setup({ note: 'x' });
+    b.open();
+    expect(screen.getByText('x')).toBeInTheDocument();
+    expect(screen.queryByText('Picks on click')).toBeNull();
+  });
+});
+
 describe('calendar helpers', () => {
   it('monthGrid is 6 Monday-first rows including outside days', () => {
     const g = monthGrid(2026, 11);

@@ -1,7 +1,6 @@
 /* State view (State.dc.html). Colours come from the theme tokens in shared/theme.css; classes are sv-prefixed, the header, .pane, .pill, .gr and the
-   rv-fact strip come from the shell and Run.css. */
+   rv-fact strip come from the shell and Run.css, the tiles, bars, ledger line and severity chips from the shared components (components.css). */
 .sv-sum { display: flex; flex-wrap: wrap; gap: 10px 28px; align-items: center }
-.sv-sum .gr.big { width: 56px; height: 52px; border-radius: 14px; font-size: 28px }
 .sv-sum .rv-fact b.warn { color: var(--amber-ink) }
 .sv-open-total { font-size: 14px }
 
@@ -36,34 +35,11 @@
 .sv-score { font-size: 28px; font-weight: 700; letter-spacing: -.02em; line-height: 1 }
 .sv-day { white-space: nowrap; flex: none }
 
-.sv-bar { display: block; height: 6px; border-radius: 99px; background: var(--steel); overflow: hidden; min-width: 40px }
-.sv-bar > i { display: block; height: 100%; border-radius: 99px }
-.sv-grow { flex: 1 }
-.sv-bG { background: var(--green-solid) }
-.sv-bC { background: var(--mustard) }
-.sv-bD { background: var(--amber) }
-.sv-bE { background: var(--amber) }
-.sv-bF { background: var(--red) }
-.sv-bN { background: transparent }
-.sv-bL { background: var(--ink2) }
-
 .sv-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px }
-.sv-tile { background: var(--board); border-radius: 10px; padding: 9px 10px 8px; display: flex; flex-direction: column; gap: 2px; min-width: 0 }
-.sv-tile b { font-size: 18px; font-weight: 700; line-height: 1.1; letter-spacing: -.01em; white-space: nowrap }
-.sv-tile b i { font-style: normal; font-size: 12px; font-weight: 500; color: var(--ink3); letter-spacing: 0 }
-.sv-tile > span { font-size: 10.5px; color: var(--ink3); white-space: nowrap }
-.sv-tile.warn { background: var(--t-amber) }
-.sv-tile.warn b, .sv-tile.warn > span { color: var(--amber-ink) }
 
 .sv-line { display: flex; align-items: center; gap: 8px }
 a.sv-line:hover { color: var(--ink) }
 .sv-lab { width: 42px; flex: none; color: var(--ink3) }
-.sv-read { color: var(--ink2); font-weight: 600; white-space: nowrap }
-.sv-sev { display: inline-flex; gap: 4px }
-.sv-sv { height: 20px; padding: 0 7px; border-radius: 6px; font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; white-space: nowrap; background: var(--strip-hi); color: var(--ink2) }
-.sv-sv.c { background: var(--t-red); color: var(--red) }
-.sv-sv.i { background: var(--t-amber); color: var(--amber-ink) }
-.sv-sv.z { background: transparent; color: var(--ink3); font-weight: 500; box-shadow: inset 0 0 0 1px var(--hairline) }
 
 .sv-cmd {
   display: inline-flex; align-items: center; gap: 7px; margin-top: auto; height: 28px; padding: 0 10px; border-radius: 8px;

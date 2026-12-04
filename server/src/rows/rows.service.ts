@@ -8,7 +8,7 @@ import type { OverallView, RegistryEntry, RunRecord, RowsResponse, RowSummary, R
 import { RegistryService } from '../registry/registry.service';
 import { readRow, readRows, type RowData } from '../records/reader';
 import { SKILL, type Skill } from '../skill/skill';
-import { stateAfterRun, stateSummary, stateView } from './repo-state';
+import { RepoStateReader, stateAfterRun, stateSummary, stateView } from './repo-state';
 import { buildTrends, type TrendRange } from './trends';
 
 /**
@@ -67,13 +67,20 @@ export class RowsService {
   }
 
   runs(id: string): RunListItem[] {
-    return this.row(id).runs.map((rec) => ({
-      runId: rec.run.runId,
-      runDay: rec.runDay,
-      tier: rec.run.tier ?? null,
-      overall: overallView(rec),
-      open: openCounts(rec.run.findings)
-    }));
+    // One reader for the row: each record's state after it is memoised, so `measured` costs no second fold per item.
+    const { runs } = this.row(id);
+    const reader = new RepoStateReader(runs, this.skill);
+    return runs.map((rec) => {
+      const after = reader.stateAfter(rec.run.runId);
+      return {
+        runId: rec.run.runId,
+        runDay: rec.runDay,
+        tier: rec.run.tier ?? null,
+        overall: overallView(rec),
+        open: openCounts(rec.run.findings),
+        measured: { dims: reader.measuredDims(rec.run), all: after ? this.skill.state.measuredAll(after, rec.run) : false }
+      };
+    });
   }
 
   detail(id: string, runId: string): RunDetail {

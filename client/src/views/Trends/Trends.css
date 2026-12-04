@@ -6,41 +6,103 @@
 .tr-pt { font-size: 15px; font-weight: 600 }
 .tr-none { padding: 10px 0; font-size: 13px }
 
-.tr-scroll { overflow-x: auto }
-.tr-mx { display: grid; width: max-content; min-width: 660px }
-.tr-mrow { display: contents }
-.tr-mx > .tr-mrow > div { padding: 8px 6px; border-bottom: 1px solid var(--hairline); font-size: 13px; display: flex; align-items: center; min-height: 42px }
-.tr-mx > .tr-mrow > .tr-h { font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--ink3); min-height: 0 }
-.tr-mx > .tr-mrow > div[role="cell"] { gap: 8px }
-.tr-sc { font-weight: 600; font-size: 13px; font-variant-numeric: tabular-nums }
-.tr-sc.carried { color: var(--ink3); font-weight: 500 }
-.tr-regraded { margin-top: 10px }
-.gr.tr-carried { background: transparent; box-shadow: inset 0 0 0 1.5px var(--hairline2); color: var(--ink3); font-weight: 600 }
+.tr-sum { display: flex; flex-wrap: wrap; align-items: stretch; gap: 12px }
+/* The size repeats components.css's .gr.big at a higher specificity, as Run's summary does. */
+.tr-sum > .gr.big { align-self: center; width: 56px; height: 52px; border-radius: 14px; font-size: 28px }
+.tr-tiles { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(94px, 1fr)); gap: 6px }
 
-.tr-split { display: flex; flex-wrap: wrap; gap: 12px; align-items: stretch }
-.tr-bars { flex: 1 1 360px }
-.tr-aging { flex: 1 1 380px }
-.tr-chart { display: flex; align-items: flex-end; gap: 18px; min-height: 210px; padding: 0 8px; border-bottom: 1px solid var(--hairline2); overflow-x: auto }
-.tr-col { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 52px; flex: none }
+.tr-scroll { overflow-x: auto }
+
+/* Dimensions across runs (the mock's .tr grid). Rows are `display: contents`, so every row's cells sit on one grid; Scores sets its columns inline. */
+.tr-dt { display: grid; grid-template-columns: 190px 92px 86px minmax(320px, 1fr) 86px 124px }
+.tr-drow { display: contents }
+.tr-drow > div {
+  padding: 8px 6px; border-bottom: 1px solid var(--hairline); font-size: 13px; display: flex; align-items: center; gap: 8px; min-height: 60px; min-width: 0;
+}
+.tr-drow > .h { font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--ink3); min-height: 0; align-items: flex-end }
+.tr-drow.off > div { color: var(--ink3) }
+.tr-drow > .tr-tk { padding-left: 26px; padding-right: 20px }
+.tr-drow > .ds { border-left: 1px solid var(--hairline); padding-left: 8px }
+.tr-drow > .tr-run { padding-left: 6px; padding-right: 0 }
+.tr-drow > .tr-runh { flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 1px }
+.tr-runh > i { font-style: normal; font-weight: 500; letter-spacing: 0 }
+.tr-drow > .tr-name { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px }
+.tr-name > b { font-weight: 600 }
+.tr-name.all > b { font-weight: 700 }
+.tr-drow.off .tr-name > b { font-weight: 500 }
+.tr-now { font-weight: 600; font-variant-numeric: tabular-nums }
+.tr-range { font-weight: 500; font-variant-numeric: tabular-nums }
+.tr-two { display: flex; flex-direction: column; gap: 2px; min-width: 0 }
+.tr-two > b { font-weight: 700 }
+.tr-up { color: var(--green) }
+.tr-down { color: var(--red) }
+.tr-eq { color: var(--ink3) }
+
+/* The day ticks over the sparklines, and the sparkline: a polyline under positioned points, each point a Tip trigger. */
+.tr-axis { position: relative; height: 14px; flex: 1 }
+.tr-axis > span { position: absolute; bottom: 0; transform: translateX(-50%); white-space: nowrap }
+.tr-spk { position: relative; height: 40px; flex: 1; min-width: 0 }
+.tr-spk > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible }
+.tr-spk polyline { fill: none; stroke: var(--hairline2); stroke-width: 1.5; vector-effect: non-scaling-stroke; stroke-linejoin: round }
+/* A point is a zero-size box at its spot with the dot centred on it. Not a transform: a transformed ancestor would trap the floating Tip's fixed bubble. */
+.tr-p { position: absolute; width: 0; height: 0; display: flex; align-items: center; justify-content: center }
+.tr-p > .tip { flex: none; max-width: none }
+.tr-p:hover { z-index: 7 }
+.tr-p i { display: block; width: 9px; height: 9px; border-radius: 50%; background: var(--ink3) }
+.tr-p i.gG { background: var(--green-solid) }
+.tr-p i.gC { background: var(--mustard) }
+.tr-p i.gD { background: var(--amber) }
+.tr-p i.gE, .tr-p i.gF { background: var(--red) }
+.tr-p i.kept { width: 5px; height: 5px; background: var(--strip); box-shadow: inset 0 0 0 1.2px var(--hairline2) }
+.tr-p i.last { width: 11px; height: 11px; box-shadow: 0 0 0 2px var(--strip), 0 0 0 3.2px var(--ink) }
+.tr-p i:hover { box-shadow: 0 0 0 2px var(--strip), 0 0 0 3.2px var(--ink) }
+/* A point or tile in the right half opens its bubble leftwards, as the mock's .tl. */
+.tr-p.tl .tip-b, .tr-run.tl .tip-b { left: auto; right: 0 }
+
+/* Scores: one tile per run in the grade's colours; outlined when the state kept the score. */
+.tr-hc {
+  position: relative; width: 46px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center;
+  font-weight: 700; font-size: 13px; font-variant-numeric: tabular-nums;
+}
+.tr-hc.kept { background: transparent; box-shadow: inset 0 0 0 1.5px var(--hairline); color: var(--ink3); font-weight: 500 }
+.tr-hc.gN { color: var(--ink3); font-weight: 500 }
+
+.tr-dleg { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 10px }
+.tr-lg { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--ink3); white-space: nowrap }
+.tr-key-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--green-solid) }
+.tr-key-dot.kept { width: 6px; height: 6px; background: transparent; box-shadow: inset 0 0 0 1.2px var(--ink3) }
+.tr-hc.tr-key-tile { width: 26px; height: 18px; border-radius: 6px; font-size: 10px }
+
+/* Open bars and Open the longest are two full-width panes, stacked (Trends.dc.html). The bars share the pane's width, one column each (the mock's
+   `.col { flex: 1 }`); a column never narrows under 52 px (OpenBars' COL_MIN sets .tr-bgrid's min-width), so a wide range scrolls the one .tr-bscroll. */
+.tr-bscroll { overflow-x: auto }
+.tr-chart { display: flex; align-items: flex-end; min-height: 210px; padding: 0 8px; border-bottom: 1px solid var(--hairline2) }
+.tr-col { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: 1 1 0; min-width: 52px }
 .tr-total { font-weight: 600 }
-.tr-stack { width: 36px; display: flex; flex-direction: column-reverse; border-radius: 6px; overflow: hidden }
+.tr-bar { display: flex; flex-direction: column; align-items: center; gap: 6px }
+.tr-stack { width: 44px; display: flex; flex-direction: column-reverse; border-radius: 6px; overflow: hidden }
 .tr-stack > i { display: block; width: 100% }
-.tr-lbl { display: flex; gap: 18px; padding: 6px 8px 0; overflow-x: auto }
-.tr-lbl > div { width: 52px; flex: none; text-align: center; font-size: 11.5px; color: var(--ink3) }
-.tr-flow { display: flex; gap: 18px; padding: 2px 8px 0; overflow-x: auto }
-.tr-flow > div { width: 52px; flex: none; text-align: center; white-space: nowrap }
+.tr-lbl { display: flex; padding: 6px 8px 0 }
+.tr-lbl > div { flex: 1 1 0; min-width: 52px; text-align: center; font-size: 11.5px; color: var(--ink3); line-height: 1.3 }
+.tr-lbl > div > b { display: block; font-weight: 600; color: var(--ink2) }
+.tr-flow { display: flex; padding: 2px 8px 0 }
+.tr-flow > div { flex: 1 1 0; min-width: 52px; text-align: center; white-space: nowrap }
 .tr-new { color: var(--red); font-weight: 600 }
 .tr-res { color: var(--green); font-weight: 600 }
-.tr-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: 14px }
 .tr-key { display: inline-flex; align-items: center; gap: 6px }
+.tr-col.tl .tip-b { left: auto; right: 0 }
 .tr-key > i { width: 10px; height: 10px; border-radius: 3px; display: inline-block }
 
-.tr-age { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--hairline); min-height: 44px; color: inherit }
-.tr-age:last-child { border-bottom: 0 }
-.tr-age:hover { background: var(--strip-hi) }
-.tr-days { min-width: 54px; font-weight: 700; font-size: 15px }
-.tr-days-unit { display: block; font-weight: 500 }
-.tr-agebody { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 }
-.tr-agehead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px }
-.tr-claim { font-size: 13px; line-height: 1.4; overflow-wrap: anywhere }
-.tr-loc { overflow-wrap: anywhere }
+.tr-flist { display: flex; flex-direction: column }
+/* The age chip, the lead of a longest-open row (the mock's .agec); its text is "10 days open", so the width follows the text. */
+.tr-agec {
+  flex: none; min-width: 74px; height: 24px; padding: 0 8px; border-radius: 7px; background: var(--board); display: inline-flex; align-items: baseline; justify-content: center;
+  gap: 4px; font-size: 11px; color: var(--ink3); line-height: 24px; white-space: nowrap
+}
+.tr-agec > b { font-size: 13.5px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums }
+
+/* At 700 px and below the Lines table narrows: the sparkline column keeps 200 px instead of 320 and the page scrolls it sideways (.tr-scroll); Scores sets
+   its own columns inline and scrolls the same way. The sparkline's own width stays fluid (its points are percentages of it). */
+@media (max-width: 700px) {
+  .tr-dt:not(.sc) { grid-template-columns: 150px 80px 80px minmax(200px, 1fr) 80px 110px }
+}

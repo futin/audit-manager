@@ -40,9 +40,6 @@ html,body{min-height:100%}
 .card{background:var(--strip);border:1px solid var(--hairline);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px;min-width:0}
 .bar{height:6px;border-radius:999px;background:var(--steel);overflow:hidden}
 .bar>i{display:block;height:100%;background:var(--ink2);border-radius:999px}
-.split{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
-.list{flex:3 1 460px;min-width:0;display:flex;flex-direction:column;gap:0}
-.detail{flex:2 1 340px;min-width:0}
 .frow{display:flex;align-items:flex-start;gap:10px;width:100%;text-align:left;padding:10px;border:0;border-bottom:1px solid var(--hairline);background:transparent;border-radius:0;cursor:pointer;min-height:44px}
 .frow.on{background:var(--strip-hi);border-radius:10px;border-bottom-color:transparent}
 .frow .cl{font-size:13px;line-height:1.4;flex:1;min-width:0}
@@ -51,6 +48,92 @@ html,body{min-height:100%}
 .dl p{margin:0;font-size:13px;line-height:1.5;color:var(--ink2)}
 details summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--ink2)}
 svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+.pill.k{background:var(--ink);color:#fff}
+.pt{font-size:15px;font-weight:600}
+.app{position:relative}
+.bar{display:block;height:6px;border-radius:99px;background:var(--steel);overflow:hidden;min-width:40px}
+.bar>i{display:block;height:100%;border-radius:99px}
+.bar>i.bG{background:var(--green-solid)}.bar>i.bC{background:#cdb93a}.bar>i.bD{background:var(--amber)}.bar>i.bF{background:var(--red)}.bar>i.bN{background:transparent}.bar>i.bL{background:var(--ink2)}
+.stats{display:grid;gap:6px}
+.stats.sum{grid-template-columns:repeat(auto-fit,minmax(94px,1fr));flex:1;min-width:0}
+.stats.four{grid-template-columns:repeat(4,1fr)}
+.st{background:var(--board);border-radius:10px;padding:9px 10px 8px;display:flex;flex-direction:column;gap:2px;min-width:0;position:relative}
+.st b{font-size:18px;font-weight:700;line-height:1.1;letter-spacing:-.01em;white-space:nowrap;display:flex;align-items:center;gap:6px}
+.st>span{font-size:10.5px;color:var(--ink3);white-space:nowrap}
+.st b i{font-style:normal;font-size:12px;font-weight:500;color:var(--ink3);letter-spacing:0}
+.st.w{background:var(--strip)}
+a.st:hover{background:var(--strip-hi)}
+.st[data-tip]>span{text-decoration:underline dotted var(--hairline2);text-underline-offset:3px}
+[data-tip]:hover::after{content:attr(data-tip);position:absolute;left:0;top:calc(100% + 6px);z-index:6;background:var(--ink);color:#fff;font-size:11.5px;font-weight:500;line-height:1.45;letter-spacing:0;padding:7px 10px;border-radius:8px;width:max-content;max-width:270px;white-space:normal;box-shadow:0 6px 18px rgba(0,0,0,.18)}
+.sev{display:inline-flex;gap:4px}
+.sv{height:20px;padding:0 7px;border-radius:6px;font-size:11px;font-weight:600;display:inline-flex;align-items:center;white-space:nowrap;background:var(--strip-hi);color:var(--ink2);flex:none}
+.sv.c{background:var(--t-red);color:var(--red)}.sv.i{background:var(--t-amber);color:var(--amber-ink)}
+.sv.z{background:transparent;color:var(--ink3);font-weight:500;box-shadow:inset 0 0 0 1px var(--hairline)}
+.sv.lg{height:24px;padding:0 9px;border-radius:7px;font-size:11.5px;min-width:78px;justify-content:center}
+.found{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;padding:0;cursor:pointer;font-size:11px;text-align:left}
+.found:hover .go,.frow:hover .go{color:var(--ink)}
+.scroll{overflow-x:auto}
+.rl{display:grid;grid-template-columns:minmax(190px,1.4fr) 140px 98px 58px 62px 62px minmax(200px,1.1fr) 122px;min-width:930px}
+.rl>div{padding:10px 6px;border-bottom:1px solid var(--hairline);font-size:13px;display:flex;align-items:center;gap:8px;min-height:56px;min-width:0}
+.rl>.h{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);min-height:0}
+.rl>.n{justify-content:center;font-weight:700;font-size:15px}
+.rl>.h.n{font-weight:600;font-size:11px}
+.rl .z{color:var(--ink3);font-weight:500}
+.rl>.dim{opacity:.6}
+.rl-s{font-size:17px;font-weight:700;width:30px;flex:none;letter-spacing:-.01em}
+.rl-w{display:flex;flex-direction:column;gap:2px;min-width:0}
+.led{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
+.flist{display:flex;flex-direction:column}
+.frow{align-items:flex-start;gap:12px;padding:12px 8px;border-radius:0}
+.frow:hover{background:var(--strip-hi);border-radius:10px;border-bottom-color:transparent}
+.frow .cl{font-size:13.5px;line-height:1.45;font-weight:500;display:flex;flex-direction:column;gap:7px}
+.fmeta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-weight:400}
+.loc{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:6px;background:var(--board);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:var(--ink2);white-space:nowrap}
+.frow:hover .loc{background:var(--strip)}
+.loc.lg{height:28px;font-size:12px;padding:0 10px;border-radius:8px}
+.tag{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:600;background:var(--strip-hi);color:var(--ink2);white-space:nowrap}
+.vf{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:600;white-space:nowrap;background:transparent;color:var(--ink3);box-shadow:inset 0 0 0 1px var(--hairline)}
+.vf.up{background:var(--t-green);color:var(--green);box-shadow:none}.vf.ref{background:var(--t-red);color:var(--red);box-shadow:none}
+.scrim{position:absolute;inset:0;background:rgba(19,19,19,.36);border-radius:0;display:flex;justify-content:center;align-items:flex-start;padding:var(--mtop,96px) 16px 24px;z-index:20}
+.modal{width:min(760px,100%);background:var(--strip);border-radius:18px;box-shadow:0 24px 60px rgba(0,0,0,.28);padding:18px 20px 16px;display:flex;flex-direction:column;gap:14px}
+.ib{width:30px;height:30px;border-radius:9px;border:1px solid var(--hairline2);background:var(--strip);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;color:var(--ink2);flex:none}
+.ib:hover{background:var(--strip-hi);color:var(--ink)}.ib.off{opacity:.35;cursor:default}
+.mtitle{font-size:18px;font-weight:600;line-height:1.4;letter-spacing:-.01em}
+.blk{border-radius:12px;padding:12px 14px;background:var(--board);display:flex;flex-direction:column;gap:6px}
+.blk h4{margin:0;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--ink3);display:flex;align-items:center;gap:6px}
+.blk p{margin:0;font-size:13.5px;line-height:1.6;color:var(--ink2)}
+.blk.warn{background:var(--t-amber)}.blk.warn h4{color:var(--amber-ink)}.blk.warn p{color:#5f3b10}
+.blk.ok{background:var(--t-green)}.blk.ok h4{color:var(--green)}.blk.ok p{color:#2c4d15}
+.blk.no{background:var(--t-red)}.blk.no h4{color:var(--red)}.blk.no p{color:#7c2a1c}
+code.k{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;background:rgba(19,19,19,.07);padding:1px 5px;border-radius:5px;color:var(--ink);white-space:nowrap}
+kbd{font-family:inherit;font-size:10.5px;font-weight:600;border:1px solid var(--hairline2);border-bottom-width:2px;border-radius:5px;padding:0 5px;color:var(--ink2);background:var(--strip)}
+
+.rsw{position:relative;display:flex;align-items:center;gap:6px}
+.rsw>.ib{width:32px;height:32px;border-radius:10px}
+.hd-t{min-width:0;flex:1 1 220px}.hd-t>.mono{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip.open{border-color:var(--ink);box-shadow:0 0 0 3px rgba(19,19,19,.08)}
+.chip.s{height:28px;padding:0 10px;font-size:12.5px}
+.chip.ghost{border-color:transparent;background:transparent;color:var(--ink2)}
+.pop{position:absolute;right:38px;top:calc(100% + 8px);z-index:15;background:var(--strip);border:1px solid var(--hairline2);border-radius:14px;box-shadow:0 12px 32px rgba(0,0,0,.12),0 2px 6px rgba(0,0,0,.06);padding:6px}
+.opt{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:10px;font-size:13px;cursor:pointer;width:100%;border:0;background:transparent;text-align:left;min-height:36px}
+.opt:hover{background:var(--strip-hi)}.opt.on{background:var(--strip-hi)}
+.opt .tm{font-variant-numeric:tabular-nums;font-weight:600;width:38px;flex:none}
+.opt .wh{flex:1;min-width:0;color:var(--ink2);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.opt .sc{font-size:12px;font-weight:600;width:18px;text-align:right;font-variant-numeric:tabular-nums;flex:none}
+.ck{width:12px;flex:none;color:var(--ink);font-size:12px}
+.pop-h{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);text-transform:uppercase;padding:8px 10px 6px;display:flex;align-items:center;gap:8px}
+.pfoot{display:flex;align-items:center;gap:8px;border-top:1px solid var(--hairline);margin-top:6px;padding:10px 8px 4px}
+.cal{display:grid;grid-template-columns:repeat(7,38px);row-gap:2px}
+.cal>.dw{font-size:11px;color:var(--ink3);text-align:center;height:22px;line-height:22px}
+.cal>.d{height:40px;display:flex;align-items:center;justify-content:center;font-size:12.5px}
+.d>.n{width:34px;height:38px;border-radius:9px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:0;background:transparent;font:inherit;color:inherit;padding:0}
+.d.has>.n{font-weight:600;cursor:pointer}.d.has>.n:hover{background:var(--strip-hi)}
+.d.cur>.n{box-shadow:inset 0 0 0 1.5px var(--ink)}
+.d.one>.n,.d.one>.n:hover{background:var(--ink);color:#fff}
+.d.dis>.n{color:#b9b9b7}
+.dots{display:flex;gap:2px;height:4px}.dots>i{width:4px;height:4px;border-radius:50%;background:var(--ink3)}
+.d.one .dots>i,.d.s .dots>i,.d.e .dots>i{background:#fff}
 </style>
 </head><body>
 <div class="app">
@@ -79,120 +162,154 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
   <main class="well">
     <div class="row sm muted"><a href="Main.html">Overview</a><span>/</span><span class="ink2">claude-agents-dashboard</span></div>
     <div class="row" style="flex-wrap:wrap;align-items:flex-end;gap:12px;margin-top:-8px">
-      <div style="min-width:0">
+      <div class="hd-t">
         <div style="font-size:22px;font-weight:600;letter-spacing:-.01em">claude-agents-dashboard</div>
         <div class="mono muted" style="margin-top:3px">~/Documents/custom-projects/claude-agents-dashboard · scope .</div>
       </div>
-      <span class="sp"></span>
-      <button class="chip" type="button" aria-label="Pick a run" style="min-width:250px">29 Nov 2026 · deep · f791402<span class="sp"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></button>
+      <div class="rsw">
+        <button class="ib" type="button" aria-label="Older run" title="Older run · 29 Nov 11:26"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 4.5 6 8l3.5 3.5"/></svg></button>
+        <button class="chip " type="button" aria-label="Pick a run" style="min-width:292px">29 Nov 2026 · 18:19 · deep · f791402<span class="sp"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></button>
+        <button class="ib off" type="button" aria-label="Newer run" title="This is the latest run"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 4.5 10 8l-3.5 3.5"/></svg></button>
+        
+      </div>
       <nav class="seg" aria-label="Repo views"><a href="State.html">State</a><a class="on" href="Run.html">Run</a><a href="Trends.html">Trends</a></nav>
     </div>
 
     <section class="pane" aria-label="Run summary">
-      <div class="facts">
-        <div class="row" style="gap:12px"><span class="gr big gG">B</span><div class="fact"><b>Overall B 78</b><span>held by fe-be (63)</span></div></div>
-        <div class="fact"><b>deep · incremental</b><span>security ran full — census unavailable</span></div>
-        <div class="fact"><b>66,683 LOC</b><span>source · 189,949 total</span></div>
-        <div class="fact"><b>4 run · 1 skipped</b><span>dimensions</span></div>
-        <div class="fact"><b>9 agents</b><span>auditors + skeptics</span></div>
-        <div class="fact"><b>27 Nov</b><span>prior run</span></div>
-        <span class="sp"></span>
-        <a class="chip" href="Run.html"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12M6 8h4M6 10.5h4"/></svg>Markdown report</a>
+      <div class="row" style="gap:12px;align-items:stretch;flex-wrap:wrap">
+        <span class="gr big gG" style="align-self:center">B</span>
+        <div class="stats sum">
+          <div class="st" data-tip="Capped by fe-be: 63 + 15. The average of the 4 measured dimensions is 88."><b>78</b><span>overall · this run</span></div>
+          <a class="st" href="State.html" data-tip="The repo's state once this run was applied: every dimension's latest measurement, whichever run made it."><b><span class="gr sm gG" style="font-size:11px;color:var(--green)">B</span>78</b><span>state after run ›</span></a>
+          <div class="st" data-tip="Tier deep. Incremental: changed files, their importers and a ~15% re-check. security ran full — census unavailable."><b>deep</b><span>incremental</span></div>
+          <div class="st" data-tip="66,683 lines of source · 189,949 lines in total"><b>66.7K</b><span>source LOC</span></div>
+          <div class="st"><b>4<i> of 8</i></b><span>dimensions</span></div>
+          <div class="st" data-tip="9 agents: auditors + skeptics"><b>17.3M</b><span>input tokens</span></div>
+          <div class="st"><b>29 Nov<i> 11:26</i></b><span>prior run</span></div>
+          <a class="st" href="Run.html" data-tip="Opens the run's markdown report in a new tab"><b style="font-size:14px;height:20px"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12M6 8h4M6 10.5h4"/></svg>Report</b><span>markdown ›</span></a>
+        </div>
       </div>
     </section>
 
-    <section aria-label="Report card">
-      <div class="row" style="margin-bottom:10px"><div style="font-size:15px;font-weight:600">Report card</div><span class="sm muted">incremental = only files changed since the last audit, files that import them, and a ~15% re-check of the rest · full = every file in scope</span></div>
-      <div class="cards">
+    <section class="pane" aria-label="Report card">
+      <div class="row" style="margin-bottom:12px;flex-wrap:wrap;gap:8px 12px"><div class="pt">Report card</div><span class="sm muted">what this run measured</span><span class="sp"></span>
+        <div class="row xs muted" style="gap:14px"><span class="row" style="gap:6px"><span class="pill">incremental</span>changed files, their importers, a ~15% re-check</span><span class="row" style="gap:6px"><span class="pill k">full</span>every file in scope</span></div></div>
+      <div class="scroll"><div class="rl" role="table" aria-label="Dimensions of this run">
+        <div class="h">Dimension</div><div class="h">Score</div><div class="h">Mode</div><div class="h n" title="Files read in this run because they changed">Changed</div><div class="h n" title="Files read in this run because they import a changed file">Importers</div><div class="h n" title="Unchanged files read again in this run (~15%)">Re-check</div><div class="h" title="Coverage ledger: how many of the dimension's files the auditors have read so far, over all runs, at their current version">Ledger · files read so far</div><div class="h">Found</div>
         
-          <div class="card" style="opacity:1">
-            <div class="row"><span class="gr gC">C</span><b style="font-size:15px;font-weight:700">63</b><b style="font-size:14px">fe-be</b><span class="sp"></span><span class="pill">incremental</span></div>
-            <div class="sm ink2" style="line-height:1.4;min-height:34px">Important: hook script files are served unredacted to tokenless peers.</div>
-            
-              <div class="row xs muted"><span class="mono" style="color:var(--ink)">0 · 2 · 0</span><span>C · I · M</span><span class="sp"></span><span>read 40% of 300</span></div>
-              <div class="bar" role="img" aria-label="coverage 40 percent"><i style="width:40%"></i></div>
-              <div class="xs muted">10 changed · 5 importers · 15 re-checked</div>
-            
-          </div>
+          <div class="dim"><div class="rl-w"><b style="font-weight:600">architecture</b><span class="xs muted" style="line-height:1.35">on State · measured 12 Nov</span></div></div>
+          <div class="dim"><span class="gr gG">B</span><span class="rl-s">80</span><span class="bar" style="flex:1"><i class="bG" style="width:0%"></i></span></div>
+          <div class="dim"><span class="pill ">not in run</span></div>
+          <div class="n dim"><span class="z">–</span></div>
+          <div class="n dim"><span class="z">–</span></div>
+          <div class="n dim"><span class="z">–</span></div>
+          <div class="dim"></div>
+          <div class="dim"></div>
         
-          <div class="card" style="opacity:1">
-            <div class="row"><span class="gr gG">A</span><b style="font-size:15px;font-weight:700">97</b><b style="font-size:14px">runtime</b><span class="sp"></span><span class="pill">incremental</span></div>
-            <div class="sm ink2" style="line-height:1.4;min-height:34px">An unpruned frozen map and a still-open full-corpus stat walk.</div>
-            
-              <div class="row xs muted"><span class="mono" style="color:var(--ink)">0 · 0 · 2</span><span>C · I · M</span><span class="sp"></span><span>read 90% of 200</span></div>
-              <div class="bar" role="img" aria-label="coverage 90 percent"><i style="width:90%"></i></div>
-              <div class="xs muted">2 changed · 1 importer · 3 re-checked</div>
-            
-          </div>
+          <div class=""><div class="rl-w"><b style="font-weight:600">fe-be</b><span class="xs muted" style="line-height:1.35">Hook script files are served unredacted to tokenless peers.</span></div></div>
+          <div class=""><span class="gr gC">C</span><span class="rl-s">63</span><span class="bar" style="flex:1"><i class="bC" style="width:63%"></i></span></div>
+          <div class=""><span class="pill ">incremental</span></div>
+          <div class="n "><span class="">10</span></div>
+          <div class="n "><span class="">5</span></div>
+          <div class="n "><span class="">15</span></div>
+          <div class=""><div class="led" title="The auditors have read 120 of the 300 files in this dimension’s scope so far (40%), counting every run"><div class="row xs" style="gap:6px"><b style="font-size:13px">120</b><span class="muted">of 300 files</span><span class="sp"></span><b class="ink2">40%</b></div><span class="bar"><i class="bL" style="width:40%"></i></span></div></div>
+          <div class=""><button class="found" type="button" title="Show this dimension's findings below"><span class="sev"><span class="sv z">0 C</span><span class="sv i">2 I</span><span class="sv z">0 M</span></span><span class="sp"></span><span class="muted go">›</span></button></div>
         
-          <div class="card" style="opacity:1">
-            <div class="row"><span class="gr gG">A</span><b style="font-size:15px;font-weight:700">92</b><b style="font-size:14px">docs</b><span class="sp"></span><span class="pill">incremental</span></div>
-            <div class="sm ink2" style="line-height:1.4;min-height:34px">Guide and deck excerpts drifted after #620.</div>
-            
-              <div class="row xs muted"><span class="mono" style="color:var(--ink)">0 · 0 · 2</span><span>C · I · M</span><span class="sp"></span><span>read 35% of 100</span></div>
-              <div class="bar" role="img" aria-label="coverage 35 percent"><i style="width:35%"></i></div>
-              <div class="xs muted">4 changed · 0 importers · 0 re-checked</div>
-            
-          </div>
+          <div class="dim"><div class="rl-w"><b style="font-weight:600">db</b><span class="xs muted" style="line-height:1.35">no datastore in scope</span></div></div>
+          <div class="dim"><span class="gr gN">–</span><span class="rl-s"></span><span class="bar" style="flex:1"><i class="bN" style="width:0%"></i></span></div>
+          <div class="dim"><span class="pill ">skipped</span></div>
+          <div class="n dim"><span class="z">–</span></div>
+          <div class="n dim"><span class="z">–</span></div>
+          <div class="n dim"><span class="z">–</span></div>
+          <div class="dim"></div>
+          <div class="dim"></div>
         
-          <div class="card" style="opacity:1">
-            <div class="row"><span class="gr gG">A</span><b style="font-size:15px;font-weight:700">100</b><b style="font-size:14px">security</b><span class="sp"></span><span class="pill">full</span></div>
-            <div class="sm ink2" style="line-height:1.4;min-height:34px">One Important claim refuted; nothing upheld.</div>
-            
-              <div class="row xs muted"><span class="mono" style="color:var(--ink)">0 · 0 · 0</span><span>C · I · M</span><span class="sp"></span><span>read 100% of 42</span></div>
-              <div class="bar" role="img" aria-label="coverage 100 percent"><i style="width:100%"></i></div>
-              <div class="xs muted">full run — census unavailable for security</div>
-            
-          </div>
+          <div class=""><div class="rl-w"><b style="font-weight:600">runtime</b><span class="xs muted" style="line-height:1.35">An unpruned frozen map and a still-open full-corpus stat walk.</span></div></div>
+          <div class=""><span class="gr gG">A</span><span class="rl-s">97</span><span class="bar" style="flex:1"><i class="bG" style="width:97%"></i></span></div>
+          <div class=""><span class="pill ">incremental</span></div>
+          <div class="n "><span class="">2</span></div>
+          <div class="n "><span class="">1</span></div>
+          <div class="n "><span class="">3</span></div>
+          <div class=""><div class="led" title="The auditors have read 180 of the 200 files in this dimension’s scope so far (90%), counting every run"><div class="row xs" style="gap:6px"><b style="font-size:13px">180</b><span class="muted">of 200 files</span><span class="sp"></span><b class="ink2">90%</b></div><span class="bar"><i class="bL" style="width:90%"></i></span></div></div>
+          <div class=""><button class="found" type="button" title="Show this dimension's findings below"><span class="sev"><span class="sv z">0 C</span><span class="sv z">0 I</span><span class="sv ">2 M</span></span><span class="sp"></span><span class="muted go">›</span></button></div>
         
-          <div class="card" style="opacity:0.7">
-            <div class="row"><span class="gr gN">–</span><b style="font-size:15px;font-weight:700"></b><b style="font-size:14px">db</b><span class="sp"></span><span class="pill">skipped</span></div>
-            <div class="sm ink2" style="line-height:1.4;min-height:34px">No datastore in scope.</div>
-            
-          </div>
+          <div class="dim"><div class="rl-w"><b style="font-weight:600">tests</b><span class="xs muted" style="line-height:1.35">on State · measured 27 Nov</span></div></div>
+          <div class="dim"><span class="gr gG">B</span><span class="rl-s">84</span><span class="bar" style="flex:1"><i class="bG" style="width:0%"></i></span></div>
+          <div class="dim"><span class="pill ">not in run</span></div>
+          <div class="n dim"><span class="z">–</span></div>
+          <div class="n dim"><span class="z">–</span></div>
+          <div class="n dim"><span class="z">–</span></div>
+          <div class="dim"></div>
+          <div class="dim"></div>
         
-      </div>
-      <div class="sm muted" style="margin-top:8px">Not in this run: architecture, tests, bugs (delta run — no changed files in their scope).</div>
+          <div class=""><div class="rl-w"><b style="font-weight:600">docs</b><span class="xs muted" style="line-height:1.35">Guide and deck excerpts drifted after #620.</span></div></div>
+          <div class=""><span class="gr gG">A</span><span class="rl-s">92</span><span class="bar" style="flex:1"><i class="bG" style="width:92%"></i></span></div>
+          <div class=""><span class="pill ">incremental</span></div>
+          <div class="n "><span class="">4</span></div>
+          <div class="n "><span class="z">0</span></div>
+          <div class="n "><span class="z">0</span></div>
+          <div class=""><div class="led" title="The auditors have read 35 of the 100 files in this dimension’s scope so far (35%), counting every run"><div class="row xs" style="gap:6px"><b style="font-size:13px">35</b><span class="muted">of 100 files</span><span class="sp"></span><b class="ink2">35%</b></div><span class="bar"><i class="bL" style="width:35%"></i></span></div></div>
+          <div class=""><button class="found" type="button" title="Show this dimension's findings below"><span class="sev"><span class="sv z">0 C</span><span class="sv z">0 I</span><span class="sv ">2 M</span></span><span class="sp"></span><span class="muted go">›</span></button></div>
+        
+          <div class="dim"><div class="rl-w"><b style="font-weight:600">bugs</b><span class="xs muted" style="line-height:1.35">on State · measured 27 Nov</span></div></div>
+          <div class="dim"><span class="gr gG">B</span><span class="rl-s">83</span><span class="bar" style="flex:1"><i class="bG" style="width:0%"></i></span></div>
+          <div class="dim"><span class="pill ">not in run</span></div>
+          <div class="n dim"><span class="z">–</span></div>
+          <div class="n dim"><span class="z">–</span></div>
+          <div class="n dim"><span class="z">–</span></div>
+          <div class="dim"></div>
+          <div class="dim"></div>
+        
+          <div class=""><div class="rl-w"><b style="font-weight:600">security</b><span class="xs muted" style="line-height:1.35">One Important claim refuted; nothing upheld.</span></div></div>
+          <div class=""><span class="gr gG">A</span><span class="rl-s">100</span><span class="bar" style="flex:1"><i class="bG" style="width:100%"></i></span></div>
+          <div class=""><span class="pill k">full</span></div>
+          <div class="n "><span class="z">all</span></div>
+          <div class="n "><span class="z">–</span></div>
+          <div class="n "><span class="z">–</span></div>
+          <div class=""><span class="xs muted">no coverage ledger</span></div>
+          <div class=""><button class="found" type="button" title="Show this dimension's findings below"><span class="sev"><span class="sv z">0 C</span><span class="sv z">0 I</span><span class="sv z">0 M</span></span><span class="sp"></span><span class="muted go">›</span></button></div>
+        
+      </div></div>
     </section>
 
     <section class="pane" aria-label="Findings">
-      <div class="row" style="flex-wrap:wrap;gap:10px;margin-bottom:8px">
-        <div style="font-size:15px;font-weight:600">Findings</div>
+      <div class="row" style="flex-wrap:wrap;gap:10px;margin-bottom:6px">
+        <div class="pt">Findings</div>
+        <div class="seg" role="group" aria-label="Dimension">
+          <button class="on" type="button">All dimensions</button><button class="" type="button">fe-be</button><button class="" type="button">runtime</button><button class="" type="button">tests</button><button class="" type="button">docs</button><button class="" type="button">bugs</button><button class="" type="button">security</button>
+        </div>
         <span class="sp"></span>
         <div class="seg" role="group" aria-label="Status">
           <button class="on" type="button">New<span class="n">3</span></button><button class="" type="button">Still open<span class="n">3</span></button><button class="" type="button">Resolved<span class="n">2</span></button><button class="" type="button">Refuted<span class="n">1</span></button>
         </div>
       </div>
-      <div class="split">
-        <div class="list">
-          
-            <button class="frow on" type="button">
-              <span class="pill a" style="margin-top:1px">Important</span>
-              <span class="cl">The server scrubs secrets from hook commands but sends the hook script file those commands point to unredacted.<br><span class="mono muted">server/lib/management.ts:1099</span><span class="xs muted">&#160;· fe-be · new</span></span>
-            </button>
-          
-            <button class="frow" type="button">
-              <span class="pill " style="margin-top:1px">Minor</span>
-              <span class="cl">The frozen map, which pins each transcript’s compact-window snapshot, is never pruned or capped.<br><span class="mono muted">server/lib/compact-window.ts:52</span><span class="xs muted">&#160;· runtime · new</span></span>
-            </button>
-          
-            <button class="frow" type="button">
-              <span class="pill " style="margin-top:1px">Minor</span>
-              <span class="cl">The guide gives exit 0 counts that grep -c no longer returns.<br><span class="mono muted">docs/guides/learning/hooks/guide/fail-open.md:70</span><span class="xs muted">&#160;· docs · new</span></span>
-            </button>
-          
-        </div>
-        <aside class="detail pane" style="background:var(--board);border-color:transparent" aria-label="Finding detail">
-          <div class="dl">
-            <div class="row" style="flex-wrap:wrap"><span class="pill a">Important</span><span class="pill">fe-be</span><span class="pill">new</span></div>
-            <div style="font-size:15px;font-weight:600;line-height:1.4">The server scrubs secrets from hook commands but sends the hook script file those commands point to unredacted.</div>
-            <div class="mono" style="color:var(--ink2)">server/lib/management.ts:1099</div>
-            <div><h4>Evidence</h4><p>readHooksConfig scrubs HookInfo.command (management.ts:350) but still resolves scriptPath (:353), and servablePathsOf adds that path to the servable set.</p></div>
-            <div><h4>Failure scenario</h4><p>A user hook script under ~/.claude/hooks/ holds a token; a LAN device with no ANSWER_TOKEN calls GET /api/configs/file?path=&lt;script&gt; and reads it.</p></div>
-            <div><h4>Verification</h4><p>Skeptic UPHELD — the claim holds up in the code.</p></div>
-            <div class="row xs muted" style="flex-wrap:wrap"><span>First seen 29 Nov</span><span>·</span><span class="mono">F-20261129T101500-f791402-1</span></div>
-          </div>
-        </aside>
+      
+      <div class="flist">
+        
+          <button class="frow" type="button" title="Open the finding">
+            <span class="sv lg i">Important</span>
+            <span class="cl"><span><span>The server scrubs secrets from hook commands but sends the hook script file those commands point to unredacted.</span></span>
+              <span class="fmeta"><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/management.ts:1099</span><span class="tag">fe-be</span><span class="tag">new</span><span class="vf up">✓ upheld</span><span class="xs muted">first seen 29 Nov</span></span>
+            </span>
+            <span class="muted go" style="align-self:center">›</span>
+          </button>
+        
+          <button class="frow" type="button" title="Open the finding">
+            <span class="sv lg ">Minor</span>
+            <span class="cl"><span><span>The </span><code class="k">frozen</code><span> map, which pins each transcript’s compact-window snapshot, is never pruned or capped.</span></span>
+              <span class="fmeta"><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>server/lib/compact-window.ts:52</span><span class="tag">runtime</span><span class="tag">new</span><span class="vf ">not verified</span><span class="xs muted">first seen 29 Nov</span></span>
+            </span>
+            <span class="muted go" style="align-self:center">›</span>
+          </button>
+        
+          <button class="frow" type="button" title="Open the finding">
+            <span class="sv lg ">Minor</span>
+            <span class="cl"><span><span>The guide gives </span><code class="k">exit 0</code><span> counts that </span><code class="k">grep -c</code><span> no longer returns.</span></span>
+              <span class="fmeta"><span class="loc"><svg class="i" viewBox="0 0 16 16" aria-hidden="true" style="width:12px;height:12px"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12"/></svg>docs/guides/learning/hooks/guide/fail-open.md:70</span><span class="tag">docs</span><span class="tag">new</span><span class="vf ">not verified</span><span class="xs muted">first seen 29 Nov</span></span>
+            </span>
+            <span class="muted go" style="align-self:center">›</span>
+          </button>
+        
       </div>
     </section>
 
@@ -204,5 +321,6 @@ svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stro
       </ul>
     </details>
   </main>
+  
 </div>
 </body></html>

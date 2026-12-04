@@ -91,42 +91,65 @@ body{background:#fff}
 .d.today>.n{box-shadow:inset 0 0 0 1px var(--hairline2)}
 .field{height:32px;border-radius:10px;border:1px solid var(--hairline2);padding:0 10px;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;flex:1}
 .field>span:first-child{color:var(--ink3)}
+.opt{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:10px;font-size:13px;cursor:pointer;width:100%;border:0;background:transparent;text-align:left;min-height:36px}
+.opt:hover{background:var(--strip-hi)}.opt.on{background:var(--strip-hi)}
+.opt .tm{font-variant-numeric:tabular-nums;font-weight:600;width:38px;flex:none}
+.opt .wh{flex:1;min-width:0;color:var(--ink2);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.opt .sc{font-size:12px;font-weight:600;width:18px;text-align:right;font-variant-numeric:tabular-nums;flex:none}
+.ck{width:12px;flex:none;color:var(--ink);font-size:12px}
+.pop-h{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);text-transform:uppercase;padding:8px 10px 6px;display:flex;align-items:center;gap:8px}
+.pfoot{display:flex;align-items:center;gap:8px;border-top:1px solid var(--hairline);margin-top:6px;padding:10px 8px 4px}
+.cal{display:grid;grid-template-columns:repeat(7,38px);row-gap:2px}
+.cal>.dw{font-size:11px;color:var(--ink3);text-align:center;height:22px;line-height:22px}
+.cal>.d{height:40px;display:flex;align-items:center;justify-content:center;font-size:12.5px}
+.d>.n{width:34px;height:38px;border-radius:9px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:0;background:transparent;font:inherit;color:inherit;padding:0}
+.d.has>.n{font-weight:600;cursor:pointer}.d.has>.n:hover{background:var(--strip-hi)}
+.d.cur>.n{box-shadow:inset 0 0 0 1.5px var(--ink)}
+.d.one>.n,.d.one>.n:hover{background:var(--ink);color:#fff}
+.d.dis>.n{color:#b9b9b7}
+.dots{display:flex;gap:2px;height:4px}.dots>i{width:4px;height:4px;border-radius:50%;background:var(--ink3)}
+.d.one .dots>i,.d.s .dots>i,.d.e .dots>i{background:#fff}
+.ib{width:32px;height:32px;border-radius:10px;border:1px solid var(--hairline2);background:var(--strip);display:inline-flex;align-items:center;justify-content:center;color:var(--ink2);flex:none}.ib.off{opacity:.35}
+.d.in,.d.s,.d.e{border-radius:0}
 </style>
 </helmet>
 <div class="ab">
   <div>
     <div class="ab-t">Date picker — one component, two modes</div>
-    <div class="ab-s">Run and Trends use the same generic picker in the same 250px slot before the Run / Trends switch. It knows nothing about audits: the page passes the presets and which days can be picked, and writes its own chip label. Built here first, shaped so it can move into the shared ui-kit later.</div>
+    <div class="ab-s">Run and Trends use the same generic picker in the slot before the State / Run / Trends switch. It knows nothing about audits: the page passes the presets, which days can be picked, how many items each day holds and the rows for a picked day, and writes its own chip label. Built here first, shaped so it can move into the shared ui-kit later.</div>
   </div>
   <div class="cols">
-    <div style="display:flex;flex-direction:column;gap:10px;width:560px">
+    <div style="display:flex;flex-direction:column;gap:10px;width:600px">
       <div class="tag">single · Run view</div>
       <div class="stage">
-        <div class="row"><button class="chip open" type="button" style="min-width:250px" aria-expanded="true">29 Nov 2026 · deep · f791402<span class="sp"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 9.5 8 6l3.5 3.5"/></svg></button></div>
-        <div class="pop" role="dialog" aria-label="Pick a run" style="width:520px">
+        <div class="row" style="gap:6px"><span class="ib" aria-hidden="true"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 4.5 6 8l3.5 3.5"/></svg></span><button class="chip open" type="button" style="min-width:292px" aria-expanded="true">29 Nov 2026 · 18:19 · deep · f791402<span class="sp"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 9.5 8 6l3.5 3.5"/></svg></button><span class="ib off" aria-hidden="true"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 4.5 10 8l-3.5 3.5"/></svg></span></div>
+        <div class="pop" role="dialog" aria-label="Pick a run" style="width:560px">
           <div style="display:flex;gap:8px">
-            <div style="width:170px;display:flex;flex-direction:column;gap:1px;padding:4px 8px 0 0;border-right:1px solid var(--hairline)">
-              <sc-for list="{{oneP}}" as="p" hint-placeholder-count="4">
-                <button class="opt {{p.on}}" type="button"><span class="ck">{{p.ck}}</span><span style="flex:1">{{p.label}}</span><span class="xs muted">{{p.n}}</span></button>
-              </sc-for>
+            <div style="width:248px;display:flex;flex-direction:column;gap:1px;padding:0 8px 0 0;border-right:1px solid var(--hairline)">
+              <div class="pop-h"><span>Runs on {{dayTitle}}</span><span class="sp"></span><span>{{dayCount}}</span></div>
+              <sc-for list="{{dayRuns}}" as="r" hint-placeholder-count="3"><button class="opt {{r.on}}" type="button" onClick="{{r.pick}}"><span class="ck">{{r.ck}}</span><span class="tm">{{r.t}}</span><span class="wh">{{r.what}}</span><span class="gr sm {{r.gcls}}">{{r.g}}</span><span class="sc">{{r.s}}</span></button></sc-for>
+              <span class="sp"></span>
+              <div style="border-top:1px solid var(--hairline);margin-top:6px;padding-top:6px;display:flex;flex-direction:column;gap:1px">
+                <sc-for list="{{oneP}}" as="p" hint-placeholder-count="2"><button class="opt" type="button" onClick="{{p.pick}}"><span class="ck"></span><span style="flex:1">{{p.label}}</span><span class="xs muted">{{p.at}}</span></button></sc-for>
+              </div>
             </div>
             <div style="flex:1;padding:4px 6px 0 4px">
               <div class="row" style="padding:0 2px 8px"><button class="chip s ghost" type="button" aria-label="Previous month"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 4.5 6 8l3.5 3.5"/></svg></button><span class="sp"></span><span style="font-weight:600;font-size:13px">November 2026</span><span class="sp"></span><button class="chip s ghost" type="button" aria-label="Next month"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 4.5 10 8l-3.5 3.5"/></svg></button></div>
               <div class="cal">
                 <div class="dw">Mo</div><div class="dw">Tu</div><div class="dw">We</div><div class="dw">Th</div><div class="dw">Fr</div><div class="dw">Sa</div><div class="dw">Su</div>
-                <sc-for list="{{oneD}}" as="d" hint-placeholder-count="36"><div class="d {{d.cls}}"><span class="n">{{d.n}}</span></div></sc-for>
+                <sc-for list="{{oneD}}" as="d" hint-placeholder-count="36"><div class="d {{d.cls}}"><button class="n" type="button" onClick="{{d.pick}}"><span>{{d.n}}</span><span class="dots"><sc-for list="{{d.dots}}" as="o" hint-placeholder-count="1"><i></i></sc-for></span></button></div></sc-for>
               </div>
             </div>
           </div>
-          <div class="pfoot"><span class="xs muted">Picks on click</span></div>
+          <div class="pfoot"><span class="dots"><i></i></span><span class="xs muted">one dot per run that day · a day with one run opens on click · outlined day = the run that is open</span></div>
         </div>
       </div>
-      <div class="note"><b>Single</b> applies on click and closes. Days the page disables are dimmed; here that is every day without a run. A day with two runs opens the newest one.</div>
+      <div class="note"><b>Single</b>: a day that holds one item applies on click and closes. A day that holds several lists them beside the calendar and waits for the pick, which applies and closes; the page draws the rows (here: time, what the run measured, grade). Each day shows one dot per item, three at most. Days the page disables are dimmed; here that is every day without a run. The ‹ › beside the chip belong to the Run page, not the picker: they step to the older / newer run.</div>
     </div>
     <div style="display:flex;flex-direction:column;gap:10px;width:560px">
       <div class="tag">range · Trends view</div>
       <div class="stage">
-        <div class="row"><button class="chip open" type="button" style="min-width:250px" aria-expanded="true">12 Nov – 29 Nov · 5 runs<span class="sp"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 9.5 8 6l3.5 3.5"/></svg></button></div>
+        <div class="row"><button class="chip open" type="button" style="min-width:250px" aria-expanded="true">12 Nov – 29 Nov · 8 runs<span class="sp"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 9.5 8 6l3.5 3.5"/></svg></button></div>
         <div class="pop" role="dialog" aria-label="Pick runs to compare" style="width:520px">
           <div style="display:flex;gap:8px">
             <div style="width:170px;display:flex;flex-direction:column;gap:1px;padding:4px 8px 0 0;border-right:1px solid var(--hairline)">
@@ -138,35 +161,47 @@ body{background:#fff}
               <div class="row" style="padding:0 2px 8px"><button class="chip s ghost" type="button" aria-label="Previous month"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 4.5 6 8l3.5 3.5"/></svg></button><span class="sp"></span><span style="font-weight:600;font-size:13px">November 2026</span><span class="sp"></span><button class="chip s ghost" type="button" aria-label="Next month"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 4.5 10 8l-3.5 3.5"/></svg></button></div>
               <div class="cal">
                 <div class="dw">Mo</div><div class="dw">Tu</div><div class="dw">We</div><div class="dw">Th</div><div class="dw">Fr</div><div class="dw">Sa</div><div class="dw">Su</div>
-                <sc-for list="{{rngD}}" as="d" hint-placeholder-count="36"><div class="d {{d.cls}}"><span class="n">{{d.n}}</span></div></sc-for>
+                <sc-for list="{{rngD}}" as="d" hint-placeholder-count="36"><div class="d {{d.cls}}"><span class="n"><span>{{d.n}}</span><span class="dots"><sc-for list="{{d.dots}}" as="o" hint-placeholder-count="1"><i></i></sc-for></span></span></div></sc-for>
               </div>
             </div>
           </div>
           <div class="pfoot"><span class="xs muted">12 Nov – 29 Nov · 18 days</span><span class="sp"></span><button class="chip s ghost" type="button">Cancel</button><button class="chip s ink" type="button">Apply</button></div>
         </div>
       </div>
-      <div class="note"><b>Range</b>: presets apply at once; a calendar range needs Apply. The first click sets From, the second sets To. A range with no runs disables Apply. The default comes from Settings › Trends range.</div>
+      <div class="note"><b>Range</b>: presets apply at once; a calendar range needs Apply. The first click sets From, the second sets To. A range with no runs disables Apply. The dots are the same per-day count as in single mode. The default comes from Settings › Trends range.</div>
     </div>
   </div>
-  <div class="note" style="max-width:1100px"><b>Generic props</b>: mode (single or range) · value · presets (label, value, optional hint) · which days can be picked · min / max · chip label · week starts Monday · keyboard: arrows move by day, PageUp / PageDown by month, Enter picks, Esc closes.</div>
+  <div class="note" style="max-width:1100px"><b>Generic props</b>: mode (single or range) · value · presets (label, value, optional hint) · which days can be picked · marks (items per day, drawn as dots) · day items (single mode: the rows the page lists for a day that holds several) · min / max · chip label · week starts Monday · keyboard: arrows move by day, PageUp / PageDown by month, Enter picks, Esc closes.</div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":700}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":760}}'>
 class Component extends DCLogic {
   renderVals() {
-    const runDays = [12, 20, 25, 27, 29];
+    const RUNS = [
+      { d: 29, t: '18:19', what: '4 of 8 dims', g: 'B', s: 78, sha: 'f791402' },
+      { d: 29, t: '11:26', what: 'fe-be · runtime', g: 'C', s: 74, sha: 'a31c9e0' },
+      { d: 29, t: '09:41', what: 'docs', g: 'A', s: 90, sha: 'a31c9e0' },
+      { d: 27, t: '16:30', what: 'tests · bugs', g: 'B', s: 84, sha: '5d02b77' },
+      { d: 27, t: '10:02', what: 'all 7 dims', g: 'B', s: 80, sha: '5d02b77' },
+      { d: 25, t: '14:15', what: 'all 7 dims', g: 'C', s: 71, sha: 'c81e4aa' },
+      { d: 20, t: '09:30', what: 'all 7 dims', g: 'C', s: 66, sha: '09bd3f1' },
+      { d: 12, t: '16:48', what: 'all 7 dims', g: 'D', s: 58, sha: '2e7a610' }
+    ];
+    const onDay = (n) => RUNS.filter((r) => r.d === n);
+    const swG = (g) => (g === 'A' || g === 'B') ? 'gG' : g === 'C' ? 'gC' : g === 'D' ? 'gD' : 'gF';
     const month = (fn) => {
       const days = [];
-      for (let i = 0; i < 6; i++) days.push({ n: '', cls: '' });
-      for (let n = 1; n <= 30; n++) days.push({ n: String(n), cls: fn(n) + (n === 30 ? ' today' : '') });
+      for (let i = 0; i < 6; i++) days.push({ n: '', cls: '', dots: [] });
+      for (let n = 1; n <= 30; n++) days.push({ n: String(n), cls: fn(n), dots: Array.from({ length: Math.min(onDay(n).length, 3) }, () => ({})) });
       return days;
     };
-    const oneD = month((n) => n === 29 ? 'one' : runDays.includes(n) ? '' : 'dis');
+    const oneD = month((n) => n === 29 ? 'has one' : onDay(n).length ? 'has' : 'dis');
     const rngD = month((n) => n === 12 ? 's' : n === 29 ? 'e' : (n > 12 && n < 29) ? 'in' : '');
+    const dayRuns = onDay(29).map((r, i) => ({ ...r, gcls: swG(r.g), on: i === 0 ? 'on' : '', ck: i === 0 ? '✓' : '' }));
+    const oneP = [{ label: 'Latest run', at: '29 Nov 18:19' }, { label: 'First run', at: '12 Nov 16:48' }];
     const pre = (list) => list.map(([label, n, on]) => ({ label, n, on: on ? 'on' : '', ck: on ? '✓' : '' }));
-    const oneP = pre([['Latest run', '29 Nov', true], ['Previous run', '27 Nov', false], ['First run', '12 Nov', false]]);
-    const rngP = pre([['Last 5 runs', '5', true], ['Last 10 runs', '5', false], ['Last 30 days', '5', false], ['All runs', '5', false]]);
-    return { oneD, rngD, oneP, rngP };
+    const rngP = pre([['Last 5 runs', '5', false], ['Last 10 runs', '8', true], ['Last 30 days', '8', false], ['All runs', '8', false]]);
+    return { oneD, rngD, oneP, rngP, dayRuns, dayTitle: '29 Nov', dayCount: '3 runs' };
   }
 }
 </script>

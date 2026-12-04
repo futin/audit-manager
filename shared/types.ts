@@ -198,7 +198,15 @@ export type RowSummary = {
 
 export type RowsResponse = { registry: { readable: boolean; cause?: string }; rows: RowSummary[] };
 
-export type RunListItem = { runId: string; runDay: string; tier: string | null; overall: OverallView; open: Counts };
+export type RunListItem = {
+  runId: string;
+  runDay: string;
+  tier: string | null;
+  overall: OverallView;
+  open: Counts;
+  /** `dims`: the dimensions the record ran and scored, in skill order. `all`: it measured every dimension applicable in the state after it. */
+  measured: { dims: string[]; all: boolean };
+};
 
 export type RunDetail = {
   run: Run;
@@ -228,6 +236,8 @@ export type TrendColumn = {
   /** `carried`: the state's entry for the dimension came from an earlier run than this column's. `notApplicable`: the state holds it as not applicable. */
   grades: Record<string, { grade: string | null; score: number | null; carried: boolean; notApplicable?: { reason: string } }>;
   open: Counts;
+  /** `cost.auditors.inputTotal + cost.skeptics.inputTotal`; null when the record has no cost (imported records). */
+  inputTokens: number | null;
 };
 
 export type AgingItem = {
@@ -240,6 +250,11 @@ export type AgingItem = {
   claim?: string;
   file?: string;
   line?: number;
+  evidence?: string;
+  failureScenario?: string;
+  verification?: string;
+  fix?: string;
+  cited?: { path: string; v?: string }[];
   firstSeen: string;
 };
 

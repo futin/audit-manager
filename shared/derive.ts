@@ -15,6 +15,17 @@ const IS_OPEN: Record<FindingStatus, boolean> = {
 export const OPEN_STATUSES: ReadonlySet<FindingStatus> = new Set((Object.keys(IS_OPEN) as FindingStatus[]).filter((s) => IS_OPEN[s]));
 const DAY_MS = 86_400_000;
 
+/** The skill's `isNotRequested` (`skills/audit/run-schema.mjs`), which the client cannot import: trimmed, case-insensitive; a server test pins it to the skill's constant. */
+export function isNotRequested(reason: string): boolean {
+  return reason.trim().toLowerCase() === 'not requested';
+}
+
+/** `cost.auditors.inputTotal + cost.skeptics.inputTotal`; null when the record has no cost (imported records). */
+export function inputTokensOf(run: Run): number | null {
+  const cost = run.cost;
+  return cost ? cost.auditors.inputTotal + cost.skeptics.inputTotal : null;
+}
+
 /** Open findings (new, still-open, carried-unchanged, carried-not-run) counted once each by severity, however many dimensions they name. */
 export function openCounts(findings: readonly Finding[]): Counts {
   const counts: Counts = { C: 0, I: 0, M: 0 };

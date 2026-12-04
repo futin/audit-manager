@@ -93,6 +93,12 @@ run, or null when the run measured every applicable dimension of it. Run days co
 when that record is gone. Duplicate run ids are resolved by the skill's `distinctRecords`, the same rule `stateOf` applies, so the board and the skill agree on
 which records count.
 
+Three fields serve the Run and Trends views, all additive. `RunListItem.measured` (`{ dims, all }`) is the dimensions the record ran and scored, in the skill's
+order, and whether it measured every dimension applicable in the state after it (the test behind `Measurement.dims === null`); the run picker's day list reads
+it. `TrendColumn.inputTokens` is the record's auditor plus skeptic input tokens, null when it has no `cost` (an imported record); one shared helper computes it
+and `Measurement.inputTokens`. `AgingItem` carries the finding's `evidence`, `failureScenario`, `verification`, `fix` and `cited`, each copied only when
+present, so the Trends modal needs no second fetch.
+
 [`buildTrends`](../../server/src/rows/trends.ts) is pure — no clock, no I/O. It picks runs by `last=N|all` or by a `from`/`to` pair of run days, builds one
 column per run, and draws each column from the repo state after that run (`stateAfter`): a dimension that run did not measure shows its latest earlier
 measurement, marked `carried`, from any earlier run, in range or not; a dimension the state holds as not applicable is marked so, with its reason; the column's
@@ -133,8 +139,6 @@ failed and recovered through a refresh rather than Retry), each refresh asks for
 a slow answer never overwrites a newer one; each fetch also aborts the one before it.
 The State, Run and Trends views fetch their own state, run detail or trends, keyed by row and run or range; a refreshed row
 list refetches them only when the row's run set changes (its latest run id or run count), keeping the old answer on screen until the new one arrives.
-The Run page's findings pane writes each pick into the hash with `replaceState` and is keyed on the run alone, so a re-render that reads that write back
-keeps the picked tab and row, while navigation to another finding selects it.
 
 [`api.ts`](../../client/src/lib/api.ts) separates two failures. A network error, or an empty or non-JSON 5xx (what Vite's proxy answers when the API
 container is down), is `ApiDownError`, and the shell replaces the page with a Retry panel. Anything else is `ApiError` with the API's message and, on a 404,
@@ -157,6 +161,113 @@ replaced by a `This page could not be drawn: <message>` alert, the rail stays us
 Settings › Registered repos is the one place the board changes the registry: Remove calls `DELETE /api/registry/:id`, which removes every entry for that
 row's path, and the shell reloads. The repo comes back on its next `/audit`, which registers it again.
 
+#### Shared components
+
+[`components/`](../../client/src/components/) holds the parts State, Run and Trends repeat, styled in `components.css`. `Tip` is the hover and focus tooltip:
+its text sits in the DOM as `role="tooltip"`, the trigger names it with `aria-describedby`, and a non-interactive trigger is made focusable. A `float` Tip is
+for a trigger inside a sideways scroller (Trends' bars, points and score tiles): on hover or focus its bubble is fixed to the viewport where the stylesheet
+would put it, moved inside the viewport's edges and above the trigger when there is no room below, so the scroller cannot clip it. `StatTile` is a big
+value over a small label, with an optional suffix, Tip (the label is then dotted) or link (the label ends in ` ›`). `GradeChip` and `ScoreBar` draw a letter
+and a 6 px bar through `gradeClass`, so colours stay on the theme tokens; `GradeChip` can be outlined (`kept`: the score was carried, not measured).
+`SeverityCounts` (`N C`, `N I`, `N M`, a zero outlined) and `SeverityChip` (one finding's severity) live in `Severity`. `LocationChip` is a mono `file:line`
+with an optional ` @ <version>` for a cited file and a copy button that selects the path when the clipboard is unavailable (plain HTTP on the tailnet); it
+never grows past its row, a long path ending in an ellipsis with the whole of it in the chip's title;
+`copy.ts` holds that clipboard logic. `Tag` is a rounded label, `CodeText` renders a finding's text (backtick spans as code, `**bold**`) as React nodes from
+`inlineMd`, never HTML, `Ledger` draws coverage as State's line or Run's cell, and `Segmented` is a group of toggle buttons with `aria-pressed` and optional
+counts.
+
+#### Run
+
+The Run page ([`views/Run/`](../../client/src/views/Run/)) fetches the run detail and the runs list together, keyed on row and run, and keeps one entry per run
+id (the first, the record the server opens) for ‹ ›, the picker and its presets. Its header is the repo header with a picker slot holding ‹, the run
+picker and ›; ‹ › are links to the neighbouring runs, and at either end a disabled button whose Tip says so. The run picker is the shared `DatePicker` in
+single mode: a dot per run on a day (three at most), a day with one run opens it on click, a day with several lists them (newest first: time, what it measured,
+grade, score) and stays open until a row is picked, and the chip shows the day, time, tier and short commit. Presets are Latest run and First run. Opening the
+run already shown changes nothing. The date picker knows nothing about runs: the Run page passes it a "can this day be picked" predicate, a per-day count and
+the rows for a day. The open value's day is outlined, not filled. The popover hangs from the chip's right edge and is moved back inside the viewport, 12 px from
+its side, when that would put it past one. At ≤ 700 px the popover's left column (the day list, or Trends' presets) stacks above the grid, and ‹ chip ›
+fit the header column: the chip drops its 292 px floor and its label ends in an ellipsis.
+
+The summary is the run's overall as a big grade chip, then tiles: overall score (its Tip reads, in order, the regrade sentence, the cap, and otherwise "Average
+of N dimensions"), state after run (only when `stateAfter` is set, linking to State), tier with the mode label (Tip: tier, incremental or full, dimensions that
+ran full), source LOC, dimensions run of the skill's count, input tokens, prior run (a link) and the markdown report link, drawn only when `hasReport`. Times
+are the runId's UTC stamp in the browser's local zone (`runTime`); an imported record's runId carries none and shows the day alone. Numbers over a thousand
+print compact (`66.7K`, `17.3M`; a value that rounds to 1000.0K moves to M) through `compactNumber` in [`format.ts`](../../client/src/lib/format.ts).
+
+The report card has one row per dimension in the skill's order, as grid cells under `display: contents` rows: score chip, number and bar, mode (`incremental`,
+`full`, `quick`, `not in run`, `skipped`), the Changed, Importers and Re-check counts, the Ledger cell and Found. Mode and the three counts follow the record's
+tier and per-dimension mode, a full mode reading `all` for Changed. A dimension not in the run (absent from `dims.run` and either not skipped or skipped as
+`not requested`) shows the State's latest score under it with a link, or nothing when the state has none; only census skips read `skipped`. Found shows the
+severity chips and, when the dimension has a finding, is a button that filters the list below to it. At ≤ 700 px Changed, Importers, Re-check and the line
+under each name drop, and the card scrolls sideways within its pane.
+
+#### Verdict and status
+
+A finding's skeptic verdict is read from its `status` and its `verification` text by `verdictOf` ([`findings.ts`](../../client/src/lib/findings.ts)), the first
+match winning, with the text trimmed and compared exactly as the skill writes it: status `refuted` is Refuted (`✕ refuted`, red); `census-verified` is
+Census-verified; empty or `unverified` is Not verified; `re-checked by its auditor` is Re-checked by its auditor; text starting `not re-checked` is Not
+re-checked; text starting `docs-sync` or `left docs scope` is Docs-sync; any other text is Closed when the finding is resolved (shown neutrally, never as a
+refutation) and Upheld (`✓ upheld`, green) otherwise. Only Refuted, Census-verified, Not verified and Upheld draw a chip on a row; every verdict has a modal
+tile. The row's status tag is short (`new`, `re-checked` for still open, `carried` for either carried status, `resolved`, `refuted`) and the modal's is long
+(`new in this run`, `still open · re-checked`, `still open · file unchanged`, `still open · <reason>`, `resolved since last audit`, `refuted by skeptic`). A
+finding's tab is its status for New, Resolved and Refuted, and Still open for every other status.
+
+#### Findings list
+
+The findings pane has a dimension filter (All, then each dimension with a finding), the status tabs with their counts under the filter, and the rows of the open
+tab grouped Critical, Important, Minor in report order. The first tab with rows opens first. The Refuted tab also lists the auditor lines the skill could not
+parse, last, tagged `unparsed`, under All dimensions only; a run with no findings but unparsed lines still shows the list. The filter belongs to RunView and
+resets to All whenever another run loads; a Found click on the report card sets it, scrolls to the list and moves off a tab it leaves empty, where a filter
+button keeps the tab. The pane writes each pick into the hash with `replaceState` and is keyed on the run alone, so a re-render that reads that write back keeps
+the picked tab and row; real navigation is a `hashchange`, and a finding of this run in the URL sets filter All, that finding's tab and opens the modal,
+whatever the filter was. A run's "Not covered (N)" bullets sit under the list in a collapsed section, each through `CodeText`.
+
+#### Finding row
+
+A finding row is a full-width button: severity chip, the claim, then its location chip, one tag per dimension, the status tag, the verdict chip, "first seen
+<day>" and `›`. An unparsed line shows the `unparsed` tag and its text in mono. A `lead` slot before the severity chip is where Trends puts the age chip. Run
+and Trends draw the same row. At ≤ 700 px the lead and severity chips take a line of their own and the claim spans the row beneath them; `›` stays on the
+right.
+
+#### Finding modal
+
+The modal is one component for Run and Trends: a dialog over a scrim, focus taken on open and returned to the opener, Escape and a click on the scrim close it,
+and ← and → step through the rows the list was opened from (as filtered), except inside a text field; the step buttons disable at the ends without losing
+focus. The header carries severity, dimension tags, the long status, "N of M", ‹ › (Tips) and close. Below: the claim, a copyable location chip, four tiles
+(severity, skeptic verdict, first seen, status in this run), then the Evidence, Failure scenario and Verification blocks, **Fix** and **Cited files** (location
+chips with the first seven characters of each file's version) when the finding has them, all through `CodeText`, and the finding id. An unparsed line opens in a
+plain form with its text and a note. On Run, opening a row writes the finding id into the hash; on Trends the modal state is local and the hash does not change.
+At ≤ 700 px the panel is full-width with no side margin and its tiles wrap two to a row.
+
+#### Trends
+
+The Trends page ([`views/Trends/`](../../client/src/views/Trends/)) fetches the trends and the runs list, keyed on row and range, and its header picker is the
+`DatePicker` in range mode (presets, dots per run day, no day after today). The summary is the newest column's overall as a big grade chip, then tiles: state
+now (a link to State), change since the first scored run in range (`–` when the last column has no score or fewer than two do), runs over days (Tip: days with
+several runs, how many measured every dimension), found, resolved, open now (Tip: by severity), oldest open (Tip: dimension, location, first seen) and input
+tokens (a sum over the columns that carry a cost; the Tip says "k of N runs" when imported runs carry none).
+
+"Dimensions across runs" is overall then one row per dimension in the skill's order, each with Now and Change, then Lines (default, not remembered) or Scores.
+The name's second line is "measured by k of N runs", the reason for a not-applicable dimension, or "never measured". Lines draws a sparkline on a 40–100 scale
+(a score below 40 sits at 40), a point per scored cell coloured by grade, an outlined small point where the state kept an older score, the newest point ringed,
+each a Tip with the run's day, time, grade and score; then Low – high and Last measured (`before this range` when only carried cells score it). Scores draws
+one tile per run, outlined where kept, and a not-applicable cell empty with its reason on hover; day headers group the columns and a time appears when a day has
+several. The legend follows the mode, plus "N of M runs regraded with the current rule" and the markdown-report tail only when a shown run is regraded. At ≤
+700 px the table scrolls sideways and the sparkline column narrows; at any width a day tick that would touch the one before it is hidden.
+
+#### Trends open bars
+
+Stacked open findings after each run: Critical at the base, Important, then Minor on top, each segment proportional to the tallest bar and never under 2 px for
+a non-zero count, the total above, the day below (with the local time when the day has several runs) and the run's `+new` and `−resolved` under that. Each bar
+has a Tip, and the chart carries an `aria-label` that reads every column. Minor is drawn in `--hairline2`: the mock's grey has no theme token and hairline2 is
+the closest grey defined in every palette. The chart is a full-width pane above Open the longest; its columns share the pane's width, and when a column
+would narrow under 52 px the bars, their days and their counts scroll sideways together.
+
+#### Trends longest open
+
+The up to ten longest-open findings of the newest picked run, oldest first seen first, as finding rows led by an age chip (`10 days open`). A row opens the
+finding modal over Trends, walking this list; the modal state is local. "All N open ›" links to the newest column's Run page.
+
 ## Interfaces
 
 - **`registry.json`** (`AM_HOME`, default `~/.audit-manager`). Written by the skill's `register.mjs` (each `/audit`, or by hand) and read here through the
@@ -168,7 +279,8 @@ row's path, and the shell reloads. The repo comes back on its next `/audit`, whi
   as plain text. A repo outside `AM_PROJECTS_ROOT` is not mounted in compose and shows as folder not found.
 - **The skill modules** (`run-schema.mjs`, `dimensions.mjs`, `register.mjs`, `grade.mjs`, `report-name.mjs`) through
   [`skill.ts`](../../server/src/skill/skill.ts). Changing a `register.mjs` signature means rerunning `pnpm types:skill`; changing `DIMENSIONS` or `BANDS` reaches the client through `/api/meta` with no client edit.
-- **The browser.** Everything is JSON under `/api` except the report route (`text/plain`). The client imports `shared/` relatively, so `shared/` holds no
+- **The browser.** Everything is JSON under `/api` except the report route (`text/plain`); the run list, trends and aging items carry the fields named
+  under Rows, runs and trends. The client imports `shared/` relatively, so `shared/` holds no
   Node imports. Display settings stay in the browser's `localStorage`; board settings go through `/api/settings`.
 - **The tailnet.** [`bin/tailnet.js`](../../bin/tailnet.js) (`pnpm run tailnet`) registers a `tailscale serve` that forwards the tailnet's port to
   `http://127.0.0.1:<AM_WEB_PORT>`, reading the port from the same `.env` compose reads, so the two cannot drift. The board is then addressed as

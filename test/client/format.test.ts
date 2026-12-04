@@ -1,0 +1,31 @@
+import { compactNumber, dayTime, runTime } from '../../client/src/lib/format';
+
+describe('compactNumber', () => {
+  it('prints small numbers whole and larger ones with one decimal', () => {
+    const cases: [number, string][] = [[0, '0'], [950, '950'], [999, '999'], [1000, '1.0K'], [66683, '66.7K'], [999949, '999.9K'], [999950, '1.0M'], [1000000, '1.0M'], [17300000, '17.3M']];
+    for (const [n, out] of cases) expect(compactNumber(n)).toBe(out);
+  });
+});
+
+describe('runTime', () => {
+  it('reads the UTC stamp as local HH:MM', () => {
+    expect(runTime('20261129T101500-f791402')).toBe('11:15');
+    expect(runTime('20260715T101500-abc1234')).toBe('12:15');
+    expect(runTime('20261129T233000-abc1234')).toBe('00:30');
+  });
+  it('keeps the time of a run outside git', () => {
+    expect(runTime('20261129T101500-nogit')).toBe('11:15');
+  });
+  it('is null for imported and malformed ids', () => {
+    for (const id of ['20261129T000001-nogit', '20261129T000012-nogit', 'garbage', '20261129T1015-abc1234']) expect(runTime(id)).toBeNull();
+  });
+});
+
+describe('dayTime', () => {
+  it('adds the time to the day', () => {
+    expect(dayTime('2026-11-29', '20261129T101500-f791402', '2026-11-30')).toBe('29 Nov 11:15');
+  });
+  it('shows the day alone for an imported run', () => {
+    expect(dayTime('2026-11-29', '20261129T000012-nogit', '2026-11-30')).toBe('29 Nov');
+  });
+});

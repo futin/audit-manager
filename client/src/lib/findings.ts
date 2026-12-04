@@ -12,18 +12,87 @@ export function tabOf(status: FindingStatus): Tab {
   return 'open';
 }
 
-/** The tag on a list row and in the detail panel. */
-export function statusTag(f: Finding): string {
+export type Verdict = 'refuted' | 'census' | 'none' | 'auditor' | 'carried' | 'docs-sync' | 'closed' | 'upheld';
+
+/** Row chip, modal tile and tone per verdict (docs/subsystems/board.md § Verdict and status). */
+export const VERDICT: Record<Verdict, { chip: string | null; tile: string; tone: 'red' | 'green' | 'neutral' }> = {
+  refuted: { chip: '✕ refuted', tile: 'Refuted', tone: 'red' },
+  census: { chip: 'census-verified', tile: 'Census-verified', tone: 'neutral' },
+  none: { chip: 'not verified', tile: 'Not verified', tone: 'neutral' },
+  auditor: { chip: null, tile: 'Re-checked by its auditor', tone: 'neutral' },
+  carried: { chip: null, tile: 'Not re-checked', tone: 'neutral' },
+  'docs-sync': { chip: null, tile: 'Docs-sync', tone: 'neutral' },
+  closed: { chip: null, tile: 'Closed', tone: 'neutral' },
+  upheld: { chip: '✓ upheld', tile: 'Upheld', tone: 'green' },
+};
+
+/** First match wins; the text is matched trimmed and case-sensitive, as the skill writes it. A resolved finding's other text is never a refutation. */
+export function verdictOf(f: Pick<Finding, 'status' | 'verification'>): Verdict {
+  if (f.status === 'refuted') return 'refuted';
+  const t = (f.verification ?? '').trim();
+  if (t === 'census-verified') return 'census';
+  if (t === '' || t === 'unverified') return 'none';
+  if (t === 're-checked by its auditor') return 'auditor';
+  if (t.startsWith('not re-checked')) return 'carried';
+  if (t.startsWith('docs-sync') || t.startsWith('left docs scope')) return 'docs-sync';
+  return f.status === 'resolved' ? 'closed' : 'upheld';
+}
+
+/** The Verification block's text. */
+export function verificationText(f: Finding): string {
+  const v = verdictOf(f);
+  if (v === 'census') return 'Measured by the census script, not an LLM claim.';
+  if (v === 'none') return f.severity === 'Minor' ? 'Not verified — skeptics check Critical and Important findings only.' : 'Not verified.';
+  return (f.verification ?? '').trim();
+}
+
+/** The row tag. */
+export function statusShort(f: Finding): string {
   switch (f.status) {
     case 'still-open':
       return 're-checked';
     case 'carried-unchanged':
-      return 'carried — file unchanged';
     case 'carried-not-run':
-      return f.reason ? `carried — ${f.reason}` : 'carried';
+      return 'carried';
     default:
       return f.status;
   }
+}
+
+/** The modal header's status. */
+export function statusLong(f: Finding): string {
+  switch (f.status) {
+    case 'new':
+      return 'new in this run';
+    case 'still-open':
+      return 'still open · re-checked';
+    case 'carried-unchanged':
+      return 'still open · file unchanged';
+    case 'carried-not-run':
+      return `still open · ${f.reason || 'dimension not run'}`;
+    case 'resolved':
+      return 'resolved since last audit';
+    case 'refuted':
+      return 'refuted by skeptic';
+  }
+}
+
+/** The dimension filter: a dimension id, or null for All. */
+export type DimFilter = string | null;
+
+/** One tab's rows, narrowed to a dimension; the unparsed lines belong to All only. */
+export function filteredRows(run: Run, tab: Tab, dim: DimFilter): Row[] {
+  if (dim === null) return tabRows(run, tab);
+  return tabRows(run, tab).filter((r) => r.kind === 'finding' && r.finding.dimensions.includes(dim));
+}
+
+export function filteredCounts(run: Run, dim: DimFilter): Record<Tab, number> {
+  return Object.fromEntries(TABS.map((t) => [t, filteredRows(run, t, dim).length])) as Record<Tab, number>;
+}
+
+/** The dimensions with at least one finding of any status, in `order`. */
+export function findingDims(run: Run, order: string[]): string[] {
+  return order.filter((d) => run.findings.some((f) => f.dimensions.includes(d)));
 }
 
 /** One tab's rows: findings grouped Critical, Important, Minor (report order inside a group); for Refuted, the unparsed lines follow. */

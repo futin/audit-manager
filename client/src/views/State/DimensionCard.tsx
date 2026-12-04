@@ -1,15 +1,15 @@
-import { useRef, useState } from 'react';
-
 import type { Counts } from '../../../../shared/types';
+import { useCopy } from '../../components/copy';
+import { GradeChip } from '../../components/GradeChip';
+import { Ledger } from '../../components/Ledger';
+import { ScoreBar } from '../../components/ScoreBar';
+import { SeverityCounts } from '../../components/Severity';
+import { StatTile } from '../../components/StatTile';
 import { formatDay } from '../../lib/dates';
-import { gradeClass } from '../../lib/grades';
 import { ageOf, ageText } from './age';
 import type { StateData } from './StateView';
 
 type Entry = StateData['dims'][string];
-
-/** The score bar's fill class: the grade chip's colour family. */
-const BAR: Record<string, string> = { gG: 'sv-bG', gC: 'sv-bC', gD: 'sv-bD', gE: 'sv-bE', gF: 'sv-bF', gN: 'sv-bN' };
 
 /**
  * `/audit <dim>` copied to the clipboard. The same for a scoped registry entry: SKILL.md's invocation grammar has no scope token, a scoped audit is
@@ -17,23 +17,7 @@ const BAR: Record<string, string> = { gG: 'sv-bG', gC: 'sv-bC', gD: 'sv-bD', gE:
  */
 function CommandChip({ dim }: { dim: string }) {
   const command = `/audit ${dim}`;
-  const ref = useRef<HTMLButtonElement>(null);
-  const [failed, setFailed] = useState(false);
-  // The clipboard API exists only on a secure origin, and the tailnet URL is plain HTTP: select the text so the user can copy it by hand.
-  const fallback = () => {
-    setFailed(true);
-    const selection = window.getSelection();
-    if (ref.current && selection) {
-      selection.removeAllRanges();
-      const range = document.createRange();
-      range.selectNodeContents(ref.current);
-      selection.addRange(range);
-    }
-  };
-  const copy = () => {
-    if (!navigator.clipboard) return fallback();
-    navigator.clipboard.writeText(command).then(() => setFailed(false), fallback);
-  };
+  const { ref, failed, copy } = useCopy<HTMLButtonElement>(command);
   return (
     <button ref={ref} type="button" className="sv-cmd" title={failed ? 'Copy failed: the command is selected, press Ctrl+C' : 'Copy the command'} onClick={copy}>
       <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
@@ -45,24 +29,12 @@ function CommandChip({ dim }: { dim: string }) {
   );
 }
 
-const SEV = [
-  ['C', 'Critical', 'c'],
-  ['I', 'Important', 'i'],
-  ['M', 'Minor', '']
-] as const;
-
 /** The Open row: the dimension's open C / I / M on the newest record, linking to that record's Run page. */
 function OpenRow({ open, href }: { open: Counts; href?: string }) {
   return (
     <a className="sv-line xs" href={href} title="Open findings of this dimension, on the newest run">
       <span className="sv-lab">Open</span>
-      <span className="sv-sev">
-        {SEV.map(([k, title, cls]) => (
-          <span key={k} className={`sv-sv ${open[k] === 0 ? 'z' : cls}`} title={title}>
-            {open[k]} {k}
-          </span>
-        ))}
-      </span>
+      <SeverityCounts counts={open} />
       <span className="rv-sp" />
       <span className="muted">›</span>
     </a>
@@ -99,8 +71,6 @@ export function DimensionCard({ dim, entry, heldBy, overall, openHref, staleDays
 
   const age = ageOf(entry.runDay, today);
   const stale = age > staleDays;
-  const cls = gradeClass(entry.grade);
-  const pct = entry.readShare === null ? null : Math.round(entry.readShare * 100);
   return (
     <div className={`sv-card${stale ? ' stale' : ''}`}>
       <div className="sv-top">
@@ -110,41 +80,23 @@ export function DimensionCard({ dim, entry, heldBy, overall, openHref, staleDays
       </div>
       <div className="sv-body">
         <div className="sv-head">
-          <span className={`gr sv-lg ${cls}${stale ? ' sv-stale' : ''}`}>{entry.grade}</span>
+          <GradeChip grade={entry.grade} className={stale ? 'sv-lg sv-stale' : 'sv-lg'} />
           <span className="sv-score">{entry.score}</span>
           <span className="rv-sp" />
           <span className="pill sv-k">{entry.depth}</span>
           <span className="xs muted sv-day">{formatDay(entry.runDay, today)}</span>
         </div>
-        <span className="sv-bar" role="img" aria-label={`score ${entry.score}`}>
-          <i className={BAR[cls]} style={{ width: `${Math.max(0, Math.min(100, entry.score))}%` }} />
-        </span>
+        <ScoreBar score={entry.score} grade={entry.grade} label={`score ${entry.score}`} />
         <div className="sv-tiles">
-          <div className={`sv-tile${stale ? ' warn' : ''}`}>
-            <b>{ageText(age)}</b>
-            <span>since measured</span>
-          </div>
-          <div className="sv-tile" title="Files in this dimension's scope that changed since it was measured, of all files in its scope">
-            <b>
-              {entry.changedSince === null ? '–' : entry.changedSince}
-              {entry.changedSince !== null && entry.inScope !== null && <i> of {entry.inScope}</i>}
-            </b>
-            <span>files changed</span>
-          </div>
+          <StatTile value={ageText(age)} label="since measured" warn={stale} />
+          <StatTile
+            value={entry.changedSince === null ? '–' : entry.changedSince}
+            suffix={entry.changedSince !== null && entry.inScope !== null ? `of ${entry.inScope}` : undefined}
+            label="files changed"
+            title="Files in this dimension's scope that changed since it was measured, of all files in its scope"
+          />
         </div>
-        <div className="sv-line xs" title="Coverage ledger: share of this dimension's files the auditors have read">
-          <span className="sv-lab">Ledger</span>
-          {pct === null ? (
-            <span className="muted">no coverage ledger</span>
-          ) : (
-            <>
-              <span className="sv-bar sv-grow">
-                <i className="sv-bL" style={{ width: `${pct}%` }} />
-              </span>
-              <span className="sv-read">{pct}% read</span>
-            </>
-          )}
-        </div>
+        <Ledger layout="line" share={entry.readShare} title="Coverage ledger: share of this dimension's files the auditors have read" />
         <OpenRow open={entry.open} href={openHref} />
         <CommandChip dim={dim} />
       </div>

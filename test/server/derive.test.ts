@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { loadSkill } from '../../server/src/skill/skill';
-import { addDays, daysBetween, isDay, modeNote, modeOf, OPEN_STATUSES, openCounts, openCountsFor, tierMode } from '../../shared/derive';
+import { addDays, daysBetween, inputTokensOf, isDay, isNotRequested, modeNote, modeOf, OPEN_STATUSES, openCounts, openCountsFor, tierMode } from '../../shared/derive';
 import type { FindingStatus, Run } from '../../shared/types';
+import { REPO_ROOT } from '../../server/src/skill/skill';
 import { baseRun, makeHome, makeRepo, strippedRun } from '../fixtures';
 import { readRow } from '../../server/src/records/reader';
 
@@ -117,5 +120,24 @@ describe('modeOf with a malformed mode map', () => {
     const run = { tier: 'deep', mode: { architecture: null, docs: { mode: 'full' } } } as unknown as Parameters<typeof modeOf>[0];
     expect(() => modeOf(run, ['architecture', 'docs'])).not.toThrow();
     expect(modeOf(run, ['architecture', 'docs'])).toEqual({ tier: 'deep', label: 'incremental', fullDims: [{ dim: 'docs' }] });
+  });
+
+  it('isNotRequested is a trimmed, case-insensitive match and agrees with the skill constant', () => {
+    expect(isNotRequested('not requested')).toBe(true);
+    expect(isNotRequested(' Not Requested ')).toBe(true);
+    expect(isNotRequested('no datastore in scope')).toBe(false);
+    expect(isNotRequested('')).toBe(false);
+    // The bridge does not expose the constant and a text read needs no ESM loader in Jest.
+    const src = readFileSync(join(REPO_ROOT, 'skills/audit/run-schema.mjs'), 'utf8');
+    const literal = /NOT_REQUESTED = "([^"]+)"/.exec(src)?.[1];
+    expect(literal).toBeDefined();
+    expect(isNotRequested(literal as string)).toBe(true);
+  });
+
+  it('inputTokensOf sums auditors and skeptics input, null without a cost', () => {
+    expect(inputTokensOf(baseRun())).toBe(1200);
+    expect(inputTokensOf({ ...baseRun(), cost: null })).toBeNull();
+    const { cost: _cost, ...noCost } = baseRun();
+    expect(inputTokensOf(noCost as Run)).toBeNull();
   });
 });

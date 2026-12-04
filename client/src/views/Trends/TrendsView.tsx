@@ -7,9 +7,10 @@ import { bareRowText } from '../../lib/rows';
 import { RANGE_PRESETS, rangeQuery, type RangePresetId } from '../../lib/range';
 import { routeHref, type RangeValue } from '../../lib/route';
 import { RepoHeader } from '../Run/RepoHeader';
-import { AgingList } from './AgingList';
-import { GradeMatrix } from './GradeMatrix';
+import { DimensionsTable } from './DimensionsTable';
+import { LongestOpen } from './LongestOpen';
 import { OpenBars } from './OpenBars';
+import { TrendTiles } from './TrendTiles';
 import './Trends.css';
 
 export type TrendsViewProps = {
@@ -49,6 +50,8 @@ function chipLabel(columns: TrendsResponse['columns'] | undefined, fallback: str
 
 function RangePicker({ range, runs, rowId, today, columns }: { range: RangeValue; runs: RunListItem[]; rowId: string; today: string; columns?: TrendsResponse['columns'] }) {
   const days = new Set(runs.map((r) => r.runDay));
+  const perDay = new Map<string, number>();
+  for (const r of runs) perDay.set(r.runDay, (perDay.get(r.runDay) ?? 0) + 1);
   const custom = 'from' in range;
   const preset = custom ? undefined : RANGE_PRESETS.find((p) => p.id === range.preset);
   const onChange = (change: DatePickerChange) => {
@@ -62,6 +65,7 @@ function RangePicker({ range, runs, rowId, today, columns }: { range: RangeValue
       onChange={onChange}
       presets={RANGE_PRESETS}
       isSelectable={(day) => days.has(day)}
+      marks={(day) => perDay.get(day) ?? 0}
       max={today}
       label={chipLabel(columns, custom ? formatRange(range.from, range.to) : (preset?.label ?? ''), today)}
       today={today}
@@ -77,7 +81,7 @@ export function TrendsView({ rows, meta, rowId, range, defaultRange, today = tod
   const query = rangeQuery(effective, today);
   const key = `${rowId}|${query}`;
   // Changes when the row's run set does: a new run moves the latest id, a removed older run the count. A refetch trigger only, never part of `key`, so the
-  // old matrix stays on screen until the new answer arrives.
+  // old table stays on screen until the new answer arrives.
   const runSet = `${row?.latest?.runId}|${row?.runCount}`;
   const [state, setState] = useState<State>(null);
 
@@ -135,6 +139,7 @@ export function TrendsView({ rows, meta, rowId, range, defaultRange, today = tod
   }
 
   const { trends, runs } = current.loaded;
+  const latest = trends.columns[trends.columns.length - 1];
   return (
     <section className="tr" data-view="trends">
       {header(subtitle(trends), runs, trends.columns)}
@@ -142,11 +147,10 @@ export function TrendsView({ rows, meta, rowId, range, defaultRange, today = tod
         <p className="tr-state muted">No runs in this range.</p>
       ) : (
         <>
-          <GradeMatrix columns={trends.columns} dimensions={meta.dimensions} bands={meta.bands} today={today} />
-          <div className="tr-split">
-            <OpenBars columns={trends.columns} today={today} />
-            <AgingList items={trends.aging} rowId={rowId} today={today} />
-          </div>
+          <TrendTiles columns={trends.columns} aging={trends.aging} rowId={rowId} today={today} dims={meta.dimensions} />
+          <DimensionsTable columns={trends.columns} dims={meta.dimensions} bands={meta.bands} today={today} />
+          <OpenBars columns={trends.columns} today={today} />
+          <LongestOpen items={trends.aging} rowId={rowId} latestRunId={latest.runId} openNow={latest.open.C + latest.open.I + latest.open.M} today={today} />
         </>
       )}
     </section>

@@ -1,11 +1,16 @@
 import type { TrendColumn } from '../../../../shared/types';
+import { Tip } from '../../components/Tip';
 import { formatDay } from '../../lib/dates';
+import { dayTime, runTime } from '../../lib/format';
 
 const HEIGHT = 180;
+/** A column's narrowest width in px (Trends.css's .tr-col min-width): below it the bars scroll instead of squeezing. */
+const COL_MIN = 52;
 // Painting order: the stack is column-reverse, so the first entry sits at the bottom. Critical and Important are the base, Minor the cap, as the mock.
-const SEGMENTS = [
+export const SEGMENTS = [
   { key: 'C', label: 'Critical', color: 'var(--red)' },
   { key: 'I', label: 'Important', color: 'var(--amber)' },
+  // The mock's --minor (#c9c9c6) has no theme token; --hairline2 is the closest grey defined in every palette (docs/subsystems/board.md § Trends open bars).
   { key: 'M', label: 'Minor', color: 'var(--hairline2)' }
 ] as const;
 
@@ -22,58 +27,71 @@ function summary(columns: TrendColumn[], today: string): string {
   return `Open findings: ${parts.join('; ')}`;
 }
 
-/** Stacked Critical / Important / Minor open findings per run, the total above each bar, and under each date that run's +new and −resolved counts. */
+/**
+ * Stacked Critical / Important / Minor open findings after each run (docs/subsystems/board.md § Trends open bars): the total above each bar, the day under it
+ * (with the run's local time when that day has several columns), then that run's +new and −resolved counts. Each bar carries its Tip.
+ */
 export function OpenBars({ columns, today }: { columns: TrendColumn[]; today: string }) {
   const totals = columns.map((c) => c.open.C + c.open.I + c.open.M);
   const max = Math.max(1, ...totals);
-  const found = columns.reduce((n, c) => n + c.added, 0);
-  const resolved = columns.reduce((n, c) => n + c.resolved, 0);
+  const perDay = new Map<string, number>();
+  for (const c of columns) perDay.set(c.runDay, (perDay.get(c.runDay) ?? 0) + 1);
   return (
     <section className="pane tr-bars" aria-label="Open findings per run">
       <div className="tr-title">
-        <h2 className="tr-pt">Open findings per run</h2>
-        <span className="tr-sp" />
+        <h2 className="tr-pt">Open findings after each run</h2>
         <span className="sm muted">
-          in range: <span className="tr-new">+{found} found</span> · <span className="tr-res">−{resolved} resolved</span> · {totals[totals.length - 1] ?? 0} open now
+          under each bar: <span className="tr-new">+new</span> <span className="tr-res">−resolved</span> in that run
         </span>
-      </div>
-      <div className="tr-chart" role="img" aria-label={summary(columns, today)}>
-        {columns.map((c, i) => (
-          <div className="tr-col" key={c.runId}>
-            <span className="sm tr-total" data-total>
-              {totals[i]}
-            </span>
-            <div className="tr-stack">
-              {SEGMENTS.map((s) => (
-                <i key={s.key} data-seg={s.key} style={{ height: `${segmentPx(c.open[s.key], max)}px`, background: s.color }} />
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="tr-lbl">
-        {columns.map((c) => (
-          <div key={c.runId}>{formatDay(c.runDay, today)}</div>
-        ))}
-      </div>
-      <div className="tr-flow xs">
-        {columns.map((c) => (
-          <div key={c.runId} data-flow>
-            <span className="tr-new">+{c.added}</span> <span className="tr-res">−{c.resolved}</span>
-          </div>
-        ))}
-      </div>
-      <div className="xs muted tr-legend">
+        <span className="tr-sp" />
         {SEGMENTS.map((s) => (
-          <span className="tr-key" key={s.key}>
+          <span className="xs muted tr-key" key={s.key}>
             <i style={{ background: s.color }} />
             {s.label}
           </span>
         ))}
-        <span className="tr-sp" />
-        <span>
-          under each bar: <span className="tr-new">+new</span> <span className="tr-res">−resolved</span> in that run
-        </span>
+      </div>
+      {/* One scroller for the bars, their days and their flow, so the three rows stay aligned when the range is wider than the pane. */}
+      <div className="tr-bscroll">
+        <div className="tr-bgrid" style={{ minWidth: `${columns.length * COL_MIN + 16}px` }}>
+          <div className="tr-chart" role="img" aria-label={summary(columns, today)}>
+            {columns.map((c, i) => (
+              // A run id is unique in the range; the index only guards a record the API listed twice.
+              <div className={`tr-col${i >= columns.length / 2 ? ' tl' : ''}`} key={`${c.runId}|${i}`}>
+                <Tip
+                  float
+                  text={`${dayTime(c.runDay, c.runId, today)} · ${totals[i]} open: ${c.open.C} Critical, ${c.open.I} Important, ${c.open.M} Minor · +${c.added} new, −${c.resolved} resolved`}
+                >
+                  <div className="tr-bar" data-bar>
+                    <span className="sm tr-total" data-total>
+                      {totals[i]}
+                    </span>
+                    <div className="tr-stack">
+                      {SEGMENTS.map((s) => (
+                        <i key={s.key} data-seg={s.key} style={{ height: `${segmentPx(c.open[s.key], max)}px`, background: s.color }} />
+                      ))}
+                    </div>
+                  </div>
+                </Tip>
+              </div>
+            ))}
+          </div>
+          <div className="tr-lbl">
+            {columns.map((c, i) => (
+              <div key={`${c.runId}|${i}`} data-day>
+                <b>{formatDay(c.runDay, today)}</b>
+                {(perDay.get(c.runDay) ?? 0) > 1 ? (runTime(c.runId) ?? '') : ''}
+              </div>
+            ))}
+          </div>
+          <div className="tr-flow xs">
+            {columns.map((c, i) => (
+              <div key={`${c.runId}|${i}`} data-flow>
+                <span className="tr-new">+{c.added}</span> <span className="tr-res">−{c.resolved}</span>
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
     </section>
   );
