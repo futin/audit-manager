@@ -9,7 +9,8 @@ import { isMain, parseCli } from "../../audit/cli.mjs";
 
 const SOURCE_EXTS = [".ts", ".tsx", ".js", ".jsx"];
 const EDGE_EXTS = new Set(["", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"]);
-const SKIP_DIRS = new Set(["node_modules", "dist", "build", "__tests__"]);
+// Build output, dependencies and tests; directories starting with "." (.next, .turbo, .git, …) are skipped too.
+const SKIP_DIRS = new Set(["node_modules", "dist", "build", "out", "coverage", "__tests__"]);
 const OUTSIDE = "(outside root)";
 const MAX_EXAMPLES = 3;
 const MAX_LARGEST = 15;
@@ -78,17 +79,41 @@ export function stripComments(text) {
         out += " ";
         i++;
       }
-    } else if (c === "/" && next === "*") {
-      const end = text.indexOf("*/", i + 2);
-      const stop = end === -1 ? n : end + 2;
+    } else if (c === "/" && next === "*" && text.indexOf("*/", i + 2) !== -1) {
+      const stop = text.indexOf("*/", i + 2) + 2;
       out += text.slice(i, stop).replace(/[^\n]/g, " ");
       i = stop;
+    } else if (c === "/" && next !== "/" && next !== "*" && regexMayStart(out)) {
+      const end = regexEnd(text, i);
+      out += text.slice(i, end);
+      i = end;
     } else {
       out += c;
       i++;
     }
   }
   return out;
+}
+
+/** True when a `/` after the already-copied `out` starts a regex literal rather than a division: after an operator, an opening bracket or a keyword. */
+function regexMayStart(out) {
+  const before = out.trimEnd();
+  if (before === "" || /[(,=:[!&|?{};+\-*%<>~^]$/.test(before)) return true;
+  return /(?<![\w$])(return|typeof|case|yield|await|throw|void|delete|in|of)$/.test(before);
+}
+
+/** The index just past a regex literal opening at `start` (escapes and `[…]` classes honoured), or `start + 1` when it does not close on its line. */
+function regexEnd(text, start) {
+  let inClass = false;
+  for (let j = start + 1; j < text.length; j++) {
+    const ch = text[j];
+    if (ch === "\n") break;
+    if (ch === "\\") j++;
+    else if (ch === "[") inClass = true;
+    else if (ch === "]") inClass = false;
+    else if (ch === "/" && !inClass) return j + 1;
+  }
+  return start + 1;
 }
 
 /** True when a braced specifier list names at least one specifier and every one carries an inline `type`. */
@@ -138,7 +163,7 @@ function walk(root) {
       if (ent.isSymbolicLink()) continue;
       const abs = path.join(dir, ent.name);
       if (ent.isDirectory()) {
-        if (!SKIP_DIRS.has(ent.name)) visit(abs);
+        if (!SKIP_DIRS.has(ent.name) && !ent.name.startsWith(".")) visit(abs);
       } else if (ent.isFile() && SOURCE_EXTS.includes(path.extname(ent.name)) && !/\.(test|spec)\./.test(ent.name)) {
         files.push(path.relative(root, abs).split(path.sep).join("/"));
       }

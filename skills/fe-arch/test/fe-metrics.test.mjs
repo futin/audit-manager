@@ -383,3 +383,24 @@ test("CLI: an empty root exits 0 with zero totals", () => {
   assert.equal(r.status, 0);
   assert.deepEqual(r.stdout.match(TOTALS_LINE).slice(1).map(Number), [0, 0, 0, 0, 0]);
 });
+
+test("regex literals and JSX text holding /* do not open a comment", () => {
+  const m = scan(
+    tree({
+      "components/archive/A.tsx": [
+        "const a = s.replace(/\\/*$/, '')",
+        "const b = /[/*]/.test(s)",
+        "const P = () => <p>globs like src/*</p>",
+        "const L = () => import('../board/L')",
+      ].join("\n"),
+    }),
+  );
+  assert.ok(edge(m, "components/archive", "components/board"));
+  assert.deepEqual(m.largest[0], { file: "components/archive/A.tsx", lines: 4 });
+});
+
+test("dot dirs, coverage and out are not scanned", () => {
+  const m = scan(tree({ "lib/a.ts": "", ".next/server/x.js": "import a from '../../lib/a'\n", "coverage/c.js": "", "out/o.js": "" }));
+  assert.equal(m.totals.files, 1);
+  assert.deepEqual(m.edges, []);
+});
