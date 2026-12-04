@@ -364,6 +364,20 @@ export async function runLoop(o) {
   };
 
   /**
+   * Fast-forwards the registered checkout's default branch after a merge (spec §7.4), only when that checkout has it checked out with no change to a
+   * tracked file (untracked files cannot be overwritten by a fast-forward, which refuses then) and `git merge --ff-only origin/<default>` succeeds
+   * after a fetch. Otherwise the checkout is left alone. Returns whether it moved to origin/<default>; never fails the loop.
+   */
+  const pullDefault = () => {
+    const repo = loop.repo;
+    if (lastLine(probe(repo, "symbolic-ref", "--short", "-q", "HEAD").stdout) !== def) return false;
+    const status = probe(repo, "status", "--porcelain", "--untracked-files=no");
+    if (status.status !== 0 || status.stdout.trim()) return false;
+    if (probe(repo, "fetch", "origin").status !== 0) return false;
+    return probe(repo, "merge", "--ff-only", `origin/${def}`).status === 0;
+  };
+
+  /**
    * Pushes `branch`, opens its PR (or picks up the recorded one), waits for every check and squash-merges it; deletes the remote branch when GitHub
    * kept it. `resumedAt` is the step the loop was resumed at, when this PR's phase is where it was killed.
    */
@@ -423,6 +437,8 @@ export async function runLoop(o) {
       await sleep(t.pollMs);
     }
     if (git(wt, "ls-remote", "--heads", "origin", branch).trim()) git(wt, "push", "origin", "--delete", branch);
+    pr.pulled = pullDefault();
+    save();
   };
 
   /** One round, from its session (or the step it was killed at) to its measurement. */

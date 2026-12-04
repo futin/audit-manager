@@ -995,6 +995,88 @@ test("CLI start writes stopCommand: node <abs loop.mjs> abandon --loop <abs loop
   assert.ok(fs.existsSync(LOOP_MJS));
 });
 
+// ---- fast-forward of the checkout after a merge (spec §7.4) ----
+
+const sh = (cwd, ...args) => {
+  const r = spawnSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" });
+  assert.equal(r.status, 0, `git ${args.join(" ")}: ${r.stderr}`);
+  return r.stdout.trim();
+};
+const commitFile = (cwd, name, text) => {
+  fs.writeFileSync(path.join(cwd, name), text);
+  sh(cwd, "add", name);
+  sh(cwd, "commit", "-q", "-m", `edit ${name}`);
+};
+
+/** A loop whose `repo` is a real clone of a real bare origin, with a newer commit on origin/main than the clone has. */
+function realCheckout() {
+  const s = setup({ maxRounds: 1 });
+  const origin = path.join(s.root, "origin.git");
+  const other = path.join(s.root, "other");
+  fs.rmSync(s.repo, { recursive: true });
+  sh(s.root, "init", "-q", "--bare", "-b", "main", origin);
+  sh(s.root, "clone", "-q", origin, other);
+  commitFile(other, "a.txt", "1");
+  sh(other, "push", "-q", "origin", "HEAD:main");
+  sh(s.root, "clone", "-q", origin, s.repo);
+  commitFile(other, "b.txt", "2");
+  sh(other, "push", "-q", "origin", "HEAD:main");
+  return { ...s, other, newHead: sh(other, "rev-parse", "HEAD"), oldHead: sh(s.repo, "rev-parse", "HEAD") };
+}
+
+/** Runs one round that merges only its audits PR; the driver's calls on the real checkout for the fast-forward go to real git. */
+async function mergeWithRealCheckout(c) {
+  const w = world(c, { sessions: [writes(roundJson(1, { stop: "reached", run: REACHED }))] });
+  const fake = w.runner;
+  const realSubs = new Set(["symbolic-ref", "status", "fetch", "merge"]);
+  w.runner = (cmd, args) => {
+    const [dash, dir, sub] = args;
+    if (cmd === "git" && dash === "-C" && dir === c.repo && realSubs.has(sub)) {
+      w.calls.push([cmd, ...args].join(" "));
+      const r = spawnSync("git", args, { encoding: "utf8" });
+      return { status: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+    }
+    return fake(cmd, args);
+  };
+  return drive(c, w);
+}
+
+test("a clean checkout on the default branch is fast-forwarded after the merge: pulled true", async () => {
+  const c = realCheckout();
+  const loop = await mergeWithRealCheckout(c);
+  assert.equal(loop.outcome, "reached");
+  assert.equal(loop.rounds[0].prs.audit.pulled, true);
+  assert.equal(sh(c.repo, "rev-parse", "HEAD"), c.newHead);
+  assert.equal(readLoop(c.dir).loop.rounds[0].prs.audit.pulled, true);
+});
+
+test("a dirty checkout is left alone: pulled false", async () => {
+  const c = realCheckout();
+  fs.writeFileSync(path.join(c.repo, "a.txt"), "changed");
+  const loop = await mergeWithRealCheckout(c);
+  assert.equal(loop.rounds[0].prs.audit.pulled, false);
+  assert.equal(sh(c.repo, "rev-parse", "HEAD"), c.oldHead);
+  assert.equal(fs.readFileSync(path.join(c.repo, "a.txt"), "utf8"), "changed");
+});
+
+test("a checkout on another branch is left alone: pulled false", async () => {
+  const c = realCheckout();
+  sh(c.repo, "switch", "-q", "-c", "feature");
+  const loop = await mergeWithRealCheckout(c);
+  assert.equal(loop.rounds[0].prs.audit.pulled, false);
+  assert.equal(sh(c.repo, "rev-parse", "main"), c.oldHead);
+  assert.equal(sh(c.repo, "rev-parse", "--abbrev-ref", "HEAD"), "feature");
+});
+
+test("a diverged local main (--ff-only fails) is left unchanged: pulled false", async () => {
+  const c = realCheckout();
+  commitFile(c.repo, "local.txt", "mine");
+  const mine = sh(c.repo, "rev-parse", "HEAD");
+  const loop = await mergeWithRealCheckout(c);
+  assert.equal(loop.rounds[0].prs.audit.pulled, false);
+  assert.equal(sh(c.repo, "rev-parse", "HEAD"), mine);
+});
+
 // ---- the real git/gh runner ----
 
 test("makeRunner kills a call past its timeout and reports a failed call naming it; realRunner's timeout is a few minutes", () => {
