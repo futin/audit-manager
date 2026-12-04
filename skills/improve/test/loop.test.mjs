@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cliMain, installCommand, realSpawnSession, runLoop } from "../loop.mjs";
+import { RUNNER_TIMEOUT_MS, cliMain, installCommand, makeRunner, realSpawnSession, runLoop } from "../loop.mjs";
 import { SCHEMA, loopDir, readLoop, writeLoop } from "../loop-state.mjs";
 import { identityOf } from "../../audit/identity.mjs";
 
@@ -25,7 +25,14 @@ const record = (score, ids = [], status = "new") => ({
   dimensions: score === null ? { docs: {} } : { docs: { score } },
   findings: ids.map((id) => ({ id, dimensions: ["docs"], status, severity: "Minor" })),
 });
-const RECORDS = () => ({ [RUN(1)]: record(80, ["a", "b"]), [RUN(2)]: record(95, ["b"], "still-open"), [RUN(3)]: record(100) });
+/** The record a `reached` round names by default: at the target, and still listing `b` so round 2 resolves one finding and leaves one open. */
+const REACHED = RUN(9);
+const RECORDS = () => ({
+  [RUN(1)]: record(80, ["a", "b"]),
+  [RUN(2)]: record(95, ["b"], "still-open"),
+  [RUN(3)]: record(100),
+  [REACHED]: record(100, ["b"], "still-open"),
+});
 /** RECORDS with `RUN(1)` also holding a finding `c` of severity Critical, `status` and `dimensions` as given. */
 const withCritical = ({ status = "new", dimensions = ["docs"] } = {}) => {
   const r1 = record(80, ["a", "b"]);
@@ -33,9 +40,9 @@ const withCritical = ({ status = "new", dimensions = ["docs"] } = {}) => {
   return { ...RECORDS(), [RUN(1)]: r1 };
 };
 
-
 /** A valid round.json. `fix` false: no fix branch (stop at step 2, or the final audit-only session). */
-function roundJson(n, { run = RUN(n), stop = null, reused = false, audit = !reused, fix = stop === null, findings, checks } = {}) {
+function roundJson(n, o = {}) {
+  const { stop = null, run = stop === "reached" ? REACHED : RUN(n), reused = false, audit = !reused, fix = stop === null, findings, checks } = o;
   return {
     schema: 1,
     round: n,
@@ -95,8 +102,12 @@ function fakeGit(w, args) {
       return ok();
     case "ls-remote":
       return ok(w.remote.has(r.at(-1)) ? `abc\trefs/heads/${r.at(-1)}\n` : "");
-    case "diff":
+    case "diff": {
+      // A `<from>..<to>` range is the driver's audits/ guard on the fix commits; the two-ref form is discardRound's look at the audits branch.
+      const range = r.find((x) => x.includes(".."));
+      if (range) return ok((w.rangeFiles[range] ?? []).join("\n"));
       return ok((r.includes("--diff-filter=U") ? w.conflicts : w.auditFiles).join("\n"));
+    }
     case "for-each-ref":
       return ok([...w.localBranches].filter((b) => r.includes(`refs/heads/${b}`)).join("\n"));
     case "branch":
@@ -173,6 +184,7 @@ function world(s, o = {}) {
     githubDeletes: o.githubDeletes ?? false,
     localBranches: new Set(o.localBranches ?? []),
     auditFiles: o.auditFiles ?? [],
+    rangeFiles: o.rangeFiles ?? {},
     conflicts: o.conflicts ?? [],
     head: "h0",
     queue: [...(o.sessions ?? [])],
@@ -252,7 +264,7 @@ test("one round reaching the target at step 2: no fix PR, outcome reached, no fi
   assert.equal(loop.outcome, "reached");
   assert.equal(loop.rounds.length, 1);
   assert.equal(loop.rounds[0].final, undefined);
-  assert.equal(loop.rounds[0].score, 80);
+  assert.equal(loop.rounds[0].score, 100);
   assert.equal(prCreates(w).length, 1);
   assert.match(prCreates(w)[0], /--head improve\/\S+\/r1-audit/);
   assert.equal(count(w, /gh pr merge \d+ --squash/), 1);
@@ -540,6 +552,17 @@ const nothingLanded = (w) => {
   assert.equal(count(w, /gh pr merge/), 0);
 };
 
+test("a session claiming reached below the target: failed, nothing pushed", async () => {
+  const s = setup();
+  const w = world(s, { sessions: [writes(roundJson(1, { stop: "reached", run: RUN(1) }))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /reached/);
+  assert.match(loop.reason, /80/);
+  assert.match(loop.reason, /target 100/);
+  nothingLanded(w);
+});
+
 test("a graded Critical the session left out of findings, stop null: failed, its fix never lands", async () => {
   const s = setup();
   const w = world(s, { records: withCritical(), sessions: [writes(roundJson(1))] });
@@ -579,6 +602,28 @@ test("a resolved Critical, or one of another dimension, does not stop a round's 
     assert.equal(loop.outcome, "budget");
     assert.equal(count(w, /gh pr merge 11 --squash/), 1);
   }
+});
+
+test("fix commits that change audits/: failed naming the paths, nothing pushed", async () => {
+  const s = setup();
+  const w = world(s, { rangeFiles: { [`h0..${FIX(1)}`]: ["audits/coverage.json"] }, sessions: [writes(roundJson(1))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /audits\/coverage\.json/);
+  assert.ok(count(w, new RegExp(`diff --name-only h0\\.\\.${FIX(1)} -- audits/`)) >= 1);
+  nothingLanded(w);
+});
+
+test("a CI-fix commit that changes audits/: failed, nothing pushed, PR open", async () => {
+  const s = setup({ maxRounds: 1 });
+  const rangeFiles = { "h0..h0+ci": ["audits/2026-12-04-audit.json"] };
+  const w = world(s, { views: { fix: ["red", "green"] }, rangeFiles, sessions: [writes(roundJson(1)), ciFix(1)] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /audits\/2026-12-04-audit\.json/);
+  const spawn = index(w, /^session \/improve-round docs ci-fix/);
+  assert.equal(w.calls.slice(spawn).filter((c) => /git -C \S+ push origin improve/.test(c)).length, 0);
+  assert.equal(count(w, /gh pr merge 11/), 0);
 });
 
 // ---- CI-fix session failures ----
@@ -809,6 +854,40 @@ test("realSpawnSession with a command that cannot start resolves once with the e
   assert.equal(loop.step, undefined);
   assert.equal(typeof loop.endedAt, "string");
   assert.deepEqual(readLoop(s.dir).loop, loop);
+});
+
+test("every session may write in the loop dir: runLoop passes it, realSpawnSession puts --add-dir <dir> on the command line", async () => {
+  const s = setup({ maxRounds: 1 });
+  const w = world(s, { views: { fix: ["red", "green"] }, sessions: [writes(roundJson(1)), ciFix(1), finalSession(2)] });
+  await drive(s, w);
+  assert.equal(w.sessions.length, 3);
+  for (const o of w.sessions) assert.equal(o.addDir, s.dir, `${o.prompt}: no addDir`);
+
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "argv-"));
+  const command = path.join(d, "echo-argv");
+  fs.writeFileSync(command, '#!/bin/sh\nfor a in "$@"; do printf \'%s\\n\' "$a"; done\n', { mode: 0o755 });
+  const outFile = path.join(d, "o");
+  const opts = { prompt: "x", cwd: d, name: "n", outFile, errFile: path.join(d, "e"), timeoutMs: 60_000, command, addDir: "/tmp/loop dir" };
+  const r = await realSpawnSession(opts);
+  assert.equal(r.status, 0);
+  const argv = fs.readFileSync(outFile, "utf8").split("\n");
+  const at = argv.indexOf("--add-dir");
+  assert.ok(at > 0, `no --add-dir in ${JSON.stringify(argv)}`);
+  assert.equal(argv[at + 1], "/tmp/loop dir");
+  assert.ok(argv[at + 2].startsWith("-"), "the variadic --add-dir is followed by a flag, so it takes one directory");
+});
+
+// ---- the real git/gh runner ----
+
+test("makeRunner kills a call past its timeout and reports a failed call naming it; realRunner's timeout is a few minutes", () => {
+  const run = makeRunner(200);
+  const started = Date.now();
+  const r = run(process.execPath, ["-e", "setTimeout(() => {}, 20000)"]);
+  assert.ok(Date.now() - started < 10_000, "the hung call was killed");
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /timed out after 0\.2 s/);
+  assert.equal(run(process.execPath, ["-e", "process.stdout.write('hi')"]).stdout, "hi");
+  assert.ok(RUNNER_TIMEOUT_MS >= 60_000 && RUNNER_TIMEOUT_MS <= 10 * 60_000, `RUNNER_TIMEOUT_MS ${RUNNER_TIMEOUT_MS}`);
 });
 
 // ---- CLI ----

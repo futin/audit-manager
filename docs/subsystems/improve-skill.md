@@ -15,13 +15,16 @@ described in [audit-skill.md](audit-skill.md).
    what to fix, when the dimension is unknown, the repo has no GitHub remote, `gh` is not authenticated, the repo does not allow auto-merge, another loop for
    the repo is running, the default branch has no run record, the dimension is `not-applicable` in the newest record, or the repo is not registered. A
    passing start creates the loop directory under `$AM_HOME/improve/<loopId>/` and spawns `loop.mjs run` detached, so the loop outlives the typing session.
-2. **A round, session side.** The driver fetches, makes a fresh worktree at `origin/<default>`, installs dependencies from the lockfile it finds, and spawns
-   one headless `/improve-round` session. The session audits (`/audit deep <dim>`, or reuses the newest record when nothing outside `audits/` has changed
-   since its commit; `decide.mjs --reusable`), decides (`decide.mjs`: reached, stalled, or the list of open findings), fixes every open Minor and Important
-   finding of the dimension, runs the repo's checks, and writes `round-<n>.json`. A specialist (`references/specialists.md`, today `docs`) adds steps to the
-   fix. Its audit files go on the local branch `improve/<loopId>/r<n>-audit`, its fixes on `improve/<loopId>/r<n>-fix`.
-3. **A round, driver side.** For the audits branch, then the fix branch (when it has commits): push, open the PR from `round.json`'s text, wait for every
-   check (the non-required `tests-sync / check` included), update the branch by a local merge when GitHub reports it behind, and squash-merge with
+2. **A round, session side.** The driver fetches, makes a fresh worktree at `origin/<default>`, installs dependencies from the lockfile it finds, and spawns one
+   headless `/improve-round` session, with `--add-dir <loop dir>` so its report there is an allowed write. The session audits (`/audit deep <dim>`, or reuses
+   the newest record when nothing outside `audits/` has changed since its commit; `decide.mjs --reusable`), decides (`decide.mjs`: reached, stalled, or the list
+   of open findings), fixes every open Minor and Important finding of the dimension, runs the repo's checks, and writes `round-<n>.json`. A specialist
+   (`references/specialists.md`, today `docs`) adds steps to the fix. Its audit files go on the local branch `improve/<loopId>/r<n>-audit`, its fixes on
+   `improve/<loopId>/r<n>-fix`.
+3. **A round, driver side.** Before it pushes anything the driver holds `round.json` against the run record and the branches — a `reached` the score does not
+   bear out, a graded Critical not recorded `skipped` in a round with fix commits, fix commits that change `audits/` — and fails the loop on any of them
+   ([improve-json.md](improve-json.md)). Then for the audits branch, then the fix branch (when it has commits): push, open the PR from `round.json`'s text, wait
+   for every check (the non-required `tests-sync / check` included), update the branch by a local merge when GitHub reports it behind, and squash-merge with
    `gh pr merge --squash` once everything is green. A red check on the fix PR gets one CI-fix session; a second red ends the loop `failed`. `github.mjs`
    classifies a PR from `gh` JSON (merged, closed, conflicted, behind, pending, failing, green).
 4. **Measure and stop.** The next round's audit is the measurement of the previous round's fixes; when the loop is about to end `budget` or `needs-human`
@@ -60,6 +63,9 @@ and `register`. The score formula lives in `grade.mjs` alone.
 - **The dependency runs one way.** Nothing under `skills/audit/` imports from `skills/improve/`; `skills/audit/test/module-graph.test.mjs` holds it, and holds
   the import allowlist above.
 - **`audits/` is never edited by hand.** Only `/audit` writes there, and a round commits what it wrote unedited; the board's read-only rule still holds.
+  The driver enforces it: fix or CI-fix commits that change anything under `audits/` fail the loop before they are pushed.
+- **No call hangs the driver.** Every `git` and `gh` call is killed after 5 minutes and counts as a failed call (retried once), the dependency install
+  after 30 minutes, a session after 90; a check wait gives up after 45.
 - **Red is never merged.** The driver merges only when every check on the PR, `tests-sync / check` included, is green, and it never turns on GitHub
   auto-merge (which would merge past a red non-required check). Preflight requires `allow_auto_merge` only as the repo's statement that unattended merges
   are fine.

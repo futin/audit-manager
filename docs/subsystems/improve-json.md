@@ -59,8 +59,9 @@ loop's final score is the last entry's `score`.
 ## round.json
 
 Written by the round session as its last act, to `round-<n>.json`. A session that exits without a valid one fails the loop. The driver also holds it
-against the run record before it pushes anything: a round with fix commits fails the loop when the record has a graded Critical of the dimension that
-`findings` does not list as `skipped` with `stop: needs-human`.
+against the run record and the branches before it pushes anything, and each of these fails the loop with nothing pushed: `stop: reached` while the
+record's score for the dimension is below the target; a round with fix commits while the record has a graded Critical of the dimension that `findings`
+does not list as `skipped` with `stop: needs-human`; fix commits that change anything under `audits/`.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -68,7 +69,7 @@ against the run record before it pushes anything: a round with fix commits fails
 | `round` | integer | *checked.* The round number, 1 or more. |
 | `run` | string | *checked.* File name of the audit's run record in `audits/` (reused or newly made). |
 | `reused` | boolean | *checked.* True when the round reused a record already on `main` and so has no audits branch. |
-| `stop` | string \| null | *checked.* `reached` or `stalled` (decided at step 2, before any fix), `needs-human`, or null. The driver never overrides a `stop`. |
+| `stop` | string \| null | *checked.* `reached` or `stalled` (decided at step 2, before any fix), `needs-human`, or null. The driver never overrides a `stop`; a `reached` the record's score does not bear out fails the loop. |
 | `findings` | array | *checked:* an array, empty when the session stopped at step 2. Each entry is `{ id, severity, outcome, note }`. |
 | `findings[].id` | string | *checked.* The finding's id in the run record. |
 | `findings[].severity` | string | *checked.* `Critical`, `Important` or `Minor`. A Critical is never fixed: its `outcome` is `skipped`, and a round that lists one has `stop: needs-human`. |
@@ -106,7 +107,8 @@ against the run record before it pushes anything: a round with fix commits fails
 
 Written by the CI-fix session as its last act, to `ci-fix-r<n>.json` in the same directory, after it committed its fix on the round's fix branch. The driver
 pushes only when the file is valid and `checks.result` is `pass`; a missing or invalid file, or a `fail`, ends the loop `failed` with nothing pushed. A
-session that found nothing in the repo to fix commits nothing: with no new commit on the branch the driver ends the loop `failed`, `note` as the reason.
+session that found nothing in the repo to fix commits nothing: with no new commit on the branch the driver ends the loop `failed`, `note` as the reason. A
+CI-fix commit that changes anything under `audits/` also ends it `failed` with nothing pushed.
 
 | Field | Type | Meaning |
 |---|---|---|

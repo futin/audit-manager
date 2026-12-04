@@ -60,11 +60,25 @@ function describe(cmd, args) {
 
 // ---- real side effects, wired by the CLI ----
 
-/** `{ status, stdout, stderr }` of a synchronous child process; a spawn error (a missing binary) is status 1 with its message as stderr. */
-export function realRunner(cmd, args, opts = {}) {
-  const r = spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, ...opts });
-  return { status: r.status ?? 1, stdout: r.stdout ?? "", stderr: `${r.stderr ?? ""}${r.error ? r.error.message : ""}` };
+/** How long one `git`/`gh` call may run before it is killed and counts as failed: a hung `gh` (an auth prompt, a dead network) must not stall the driver. */
+export const RUNNER_TIMEOUT_MS = 5 * 60_000;
+/** The dependency install's limit: a cold `pnpm install` takes longer than any `git`/`gh` call. */
+const INSTALL_TIMEOUT_MS = 30 * 60_000;
+
+/**
+ * A runner whose calls are killed at `timeoutMs`. Each call resolves `{ status, stdout, stderr }` of a synchronous child process; a spawn error (a
+ * missing binary) or a timeout is status 1 with the reason as stderr.
+ */
+export function makeRunner(timeoutMs) {
+  return (cmd, args, opts = {}) => {
+    const r = spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: timeoutMs, ...opts });
+    const why = r.error?.code === "ETIMEDOUT" ? `timed out after ${timeoutMs / 1000} s` : r.error ? r.error.message : "";
+    return { status: r.error ? 1 : (r.status ?? 1), stdout: r.stdout ?? "", stderr: `${r.stderr ?? ""}${why}` };
+  };
 }
+
+export const realRunner = makeRunner(RUNNER_TIMEOUT_MS);
+const installRunner = makeRunner(INSTALL_TIMEOUT_MS);
 
 /** The install command for the lockfile in `dir` (spec §5): pnpm for pnpm-lock.yaml, npm ci for package-lock.json, null without one. */
 export function installCommand(dir) {
@@ -75,19 +89,24 @@ export function installCommand(dir) {
 
 export function realInstall(cwd) {
   const c = installCommand(cwd);
-  return c ? realRunner(c[0], c[1], { cwd }) : { status: 0, stdout: "", stderr: "" };
+  return c ? installRunner(c[0], c[1], { cwd }) : { status: 0, stdout: "", stderr: "" };
 }
 
 /**
- * One headless session, backlog-manager's dispatch line: `claude -p <prompt> --output-format stream-json --verbose --permission-mode auto -n <name>`
- * in `cwd`, stdout and stderr appended to `outFile` / `errFile`. Killed at `timeoutMs`. Resolves `{ status, timedOut }`, plus `error` when the
- * process could not start, exactly once (a spawn failure emits both `error` and `close`); never rejects. `command` is a test seam.
+ * One headless session, backlog-manager's dispatch line: `claude -p <prompt> --output-format stream-json --verbose --permission-mode auto
+ * [--add-dir <addDir>] -n <name>` in `cwd`, stdout and stderr appended to `outFile` / `errFile`. `addDir` is the loop dir, outside `cwd`, where the
+ * session writes its JSON report: named so that write is allowed rather than left to auto mode's judgement. Killed at `timeoutMs`. Resolves
+ * `{ status, timedOut }`, plus `error` when the process could not start, exactly once (a spawn failure emits both `error` and `close`); never rejects.
+ * `command` is a test seam.
  */
-export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutMs, command = "claude" }) {
+export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutMs, addDir, command = "claude" }) {
   return new Promise((resolve) => {
     const out = fs.openSync(outFile, "a");
     const err = fs.openSync(errFile, "a");
-    const args = ["-p", prompt, "--output-format", "stream-json", "--verbose", "--permission-mode", "auto", "-n", name];
+    // `--add-dir` is variadic: `-n` right after it ends its list.
+    const args = ["-p", prompt, "--output-format", "stream-json", "--verbose", "--permission-mode", "auto"];
+    if (addDir) args.push("--add-dir", addDir);
+    args.push("-n", name);
     const child = spawn(command, args, { cwd, stdio: ["ignore", out, err] });
     let timedOut = false;
     let settled = false;
@@ -161,6 +180,8 @@ export async function runLoop(o) {
     }
   };
   const readRecord = (wt, ref, file) => parseJson(git(wt, "show", `${ref}:audits/${file}`), `audits/${file} at ${ref}`);
+  /** Paths under `audits/` that commits `from..to` change: a session's commits may never touch them, only `/audit` writes there. */
+  const auditsTouched = (wt, from, to) => lines(git(wt, "diff", "--name-only", `${from}..${to}`, "--", "audits/"));
   const unmerged = (wt) => lines(git(wt, "diff", "--name-only", "--diff-filter=U"));
 
   const finish = (outcome, reason, extra = {}) => {
@@ -177,7 +198,7 @@ export async function runLoop(o) {
   const session = async ({ prompt, cwd, name, log }) => {
     const started = now();
     const files = { outFile: path.join(logs, `${log}.jsonl`), errFile: path.join(logs, `${log}.err`) };
-    const r = await spawnSession({ prompt, cwd, name, ...files, timeoutMs: t.sessionMs });
+    const r = await spawnSession({ prompt, cwd, name, ...files, timeoutMs: t.sessionMs, addDir: dir });
     if (r?.error) fail(`${where}: the session could not start: ${r.error}`);
     if (r?.timedOut || now() - started > t.sessionMs) fail(`${where}: session timed out after ${minutes(t.sessionMs)} min`);
     return r;
@@ -279,6 +300,8 @@ export async function runLoop(o) {
     }
     const after = git(wt, "rev-parse", branch).trim();
     if (after === before) fail(`${where}: the CI-fix session made no commit (${r.ciFix.note}); nothing pushed, PR left open`);
+    const touched = auditsTouched(wt, before, after);
+    if (touched.length) fail(`${where}: the CI-fix commit changes ${touched.join(", ")}; nothing pushed, PR left open`);
     git(wt, "push", "origin", branch);
     step.at = "pr-fix";
     where = `round ${n} pr-fix (PR #${pr.number})`;
@@ -410,6 +433,10 @@ export async function runLoop(o) {
     const run = readRecord(wt, auditRef, round.run);
     const score = dimScore(run, dim);
     if (score === null) fail(`${where}: no score for ${dim} in ${round.run}`);
+    // A reached the record does not bear out is a session error, not a stop: the driver verifies it rather than override it.
+    if (round.stop === "reached" && score < loop.target.score) {
+      fail(`${where}: round-${n}.json says reached, but ${round.run} scores ${score} for ${dim}, below the target ${loop.target.score}; nothing pushed`);
+    }
     const fixText = final ? null : round.prs.fix;
     const fixCommits = fixText ? Number(git(wt, "rev-list", "--count", `${step.base}..${branchOf(n, "fix")}`).trim()) || 0 : 0;
     if (fixText && fixCommits > 0) {
@@ -420,6 +447,11 @@ export async function runLoop(o) {
       if (unheld.length) {
         const ids = unheld.map((id) => `Critical ${id}`).join(", ");
         fail(`${where}: ${ids} in ${round.run} is not recorded skipped with stop needs-human, yet the round has fix commits; nothing pushed`);
+      }
+      // Checked before the fix PR's first push only: once pushed, a local update merge brings the merged audits PR's files into the branch.
+      if (!step.prs.fix) {
+        const touched = auditsTouched(wt, step.base, branchOf(n, "fix"));
+        if (touched.length) fail(`${where}: the fix commits change ${touched.join(", ")}; only /audit writes there; nothing pushed`);
       }
     }
 
