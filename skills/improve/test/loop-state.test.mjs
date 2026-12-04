@@ -92,3 +92,17 @@ test("findLoops filters by repo and dimension, newest first, skips unreadable", 
   assert.equal(findLoops(home, "/A")[0].dir, loopDir(home, "a3"));
   assert.deepEqual(findLoops(path.join(home, "nothing"), "/A"), []);
 });
+
+test("validateLoop accepts beat, stopCommand and step.session; a loop without them (an old file) still validates", () => {
+  assert.deepEqual(validateLoop(loop()), []);
+  const live = loop({
+    beat: "2026-12-04T09:06:00.000Z",
+    stopCommand: "node /a/loop.mjs abandon --loop /b",
+    step: { round: 1, at: "session", session: "s-1" },
+    rounds: [{ n: 1, session: "s-1" }],
+  });
+  assert.deepEqual(validateLoop(live), []);
+  assert.ok(validateLoop(loop({ beat: 5 })).length > 0);
+  assert.ok(validateLoop(loop({ stopCommand: {} })).length > 0);
+  assert.ok(validateLoop(loop({ step: { round: 1, at: "session", session: 3 } })).length > 0);
+});

@@ -30,6 +30,10 @@ export function validateLoop(loop) {
   const score = loop.target?.score;
   if (!Number.isInteger(score) || score < 1 || score > 100) errors.push("target.score must be an integer from 1 to 100");
   if (!Array.isArray(loop.rounds)) errors.push("rounds must be an array");
+  // Optional, absent from files an older driver wrote: the heartbeat, the stop command, the session the driver is waiting on.
+  if (loop.beat !== undefined && typeof loop.beat !== "string") errors.push("beat must be an ISO time string");
+  if (loop.stopCommand !== undefined && typeof loop.stopCommand !== "string") errors.push("stopCommand must be a string");
+  if (loop.step?.session !== undefined && typeof loop.step.session !== "string") errors.push("step.session must be a string");
   return errors;
 }
 

@@ -97,9 +97,10 @@ export function realInstall(cwd) {
  * [--add-dir <addDir>] -n <name>` in `cwd`, stdout and stderr appended to `outFile` / `errFile`. `addDir` is the loop dir, outside `cwd`, where the
  * session writes its JSON report: named so that write is allowed rather than left to auto mode's judgement. Killed at `timeoutMs`. Resolves
  * `{ status, timedOut }`, plus `error` when the process could not start, exactly once (a spawn failure emits both `error` and `close`); never rejects.
- * `command` is a test seam.
+ * `onSession(id)` is called once with the `session_id` of the stream-json `init` event, found by reading `outFile` as it grows (every `sessionPollMs`)
+ * and once more at exit. `command` is a test seam.
  */
-export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutMs, addDir, command = "claude" }) {
+export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutMs, addDir, command = "claude", onSession, sessionPollMs = 500 }) {
   return new Promise((resolve) => {
     const out = fs.openSync(outFile, "a");
     const err = fs.openSync(errFile, "a");
@@ -108,6 +109,39 @@ export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutM
     if (addDir) args.push("--add-dir", addDir);
     args.push("-n", name);
     const child = spawn(command, args, { cwd, stdio: ["ignore", out, err] });
+    const rd = onSession ? fs.openSync(outFile, "r") : null; // `out` is append-only: the id is read through a second descriptor
+    let pos = fs.fstatSync(out).size;
+    let partial = "";
+    let reported = false;
+    /** Reads what the session appended since the last look and reports its id from the first complete `init` line. */
+    const scan = () => {
+      if (reported || !onSession) return;
+      try {
+        const size = fs.fstatSync(rd).size;
+        if (size <= pos) return;
+        const buf = Buffer.alloc(size - pos);
+        const n = fs.readSync(rd, buf, 0, buf.length, pos);
+        pos += n;
+        const chunks = (partial + buf.subarray(0, n).toString("utf8")).split("\n");
+        partial = chunks.pop();
+        for (const line of chunks) {
+          let ev;
+          try {
+            ev = JSON.parse(line);
+          } catch {
+            continue;
+          }
+          if (ev?.type === "system" && ev.subtype === "init" && typeof ev.session_id === "string") {
+            reported = true;
+            onSession(ev.session_id);
+            return;
+          }
+        }
+      } catch {
+        /* the file is being closed or unreadable: the next look or the exit scan tries again */
+      }
+    };
+    const poll = onSession ? setInterval(scan, sessionPollMs) : null;
     let timedOut = false;
     let settled = false;
     const timer = setTimeout(() => {
@@ -118,7 +152,10 @@ export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutM
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      for (const fd of [out, err]) {
+      if (poll) clearInterval(poll);
+      scan();
+      for (const fd of [out, err, rd]) {
+        if (fd === null) continue;
         try {
           fs.closeSync(fd);
         } catch {
@@ -141,7 +178,12 @@ export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutM
  *   timeouts?: Partial<typeof TIMEOUTS>, pid?: number }} o
  */
 export async function runLoop(o) {
-  const { runner, spawnSession, install, now = Date.now, timeouts = {}, pid = process.pid } = o;
+  const { runner, spawnSession, install, now = Date.now, timeouts = {}, pid = process.pid, beatMs = 60_000 } = o;
+  const every = o.every ?? ((fn, ms) => {
+    const h = setInterval(fn, ms);
+    h.unref?.();
+    return () => clearInterval(h);
+  });
   const sleep = o.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
   const dir = path.resolve(o.dir);
   const t = { ...TIMEOUTS, ...timeouts };
@@ -153,7 +195,12 @@ export async function runLoop(o) {
   const dim = loop.dimension;
   const logs = path.join(dir, "logs");
   fs.mkdirSync(logs, { recursive: true });
-  const save = () => writeLoop(dir, loop);
+  /** Every write is also a heartbeat. */
+  const save = () => {
+    loop.beat = new Date(now()).toISOString();
+    writeLoop(dir, loop);
+  };
+  let lastSession = null;
   const wtOf = (n) => path.join(dir, `wt-r${n}`);
   const branchOf = (n, kind) => `improve/${loop.loopId}/r${n}-${kind}`;
   let where = "start";
@@ -198,7 +245,14 @@ export async function runLoop(o) {
   const session = async ({ prompt, cwd, name, log }) => {
     const started = now();
     const files = { outFile: path.join(logs, `${log}.jsonl`), errFile: path.join(logs, `${log}.err`) };
-    const r = await spawnSession({ prompt, cwd, name, ...files, timeoutMs: t.sessionMs, addDir: dir });
+    const onSession = (id) => {
+      lastSession = id;
+      if (loop.step) loop.step.session = id;
+      save();
+    };
+    const r = await spawnSession({ prompt, cwd, name, ...files, timeoutMs: t.sessionMs, addDir: dir, onSession });
+    if (loop.step) delete loop.step.session;
+    save();
     if (r?.error) fail(`${where}: the session could not start: ${r.error}`);
     if (r?.timedOut || now() - started > t.sessionMs) fail(`${where}: session timed out after ${minutes(t.sessionMs)} min`);
     return r;
@@ -375,6 +429,7 @@ export async function runLoop(o) {
   const playRound = async ({ n, final, pending, resume }) => {
     const wt = wtOf(n);
     currentWt = wt;
+    lastSession = null;
     const step = resume ? { ...resume } : { round: n, at: "session", ...(final ? { final: true, pending } : {}) };
     step.prs ??= { audit: null, fix: null };
     loop.step = step;
@@ -482,6 +537,7 @@ export async function runLoop(o) {
       disputed: tally("disputed"),
       skipped: tally("skipped"),
       prs: final ? { audit: step.prs.audit } : { audit: step.prs.audit, fix: step.prs.fix },
+      ...(lastSession ? { session: lastSession } : {}),
       ...(final ? { final: true } : {}),
     };
     return { round, fixCommits, entry };
@@ -508,6 +564,10 @@ export async function runLoop(o) {
 
   loop.pid = pid;
   save();
+  // The beat also ticks while the driver only waits on a session or a check.
+  const stopBeat = every(() => {
+    if (!loop.outcome) save();
+  }, beatMs);
   try {
     def = parseJson(gh(loop.repo, "repo", "view", "--json", "defaultBranchRef"), "gh repo view")?.defaultBranchRef?.name;
     if (!def) fail("start: gh repo view named no default branch");
@@ -542,6 +602,8 @@ export async function runLoop(o) {
     const kept = currentWt && fs.existsSync(currentWt) ? `; worktree kept at ${currentWt}` : "";
     finish(halt.outcome, `${halt.message}${kept}`, halt.extra);
     return loop;
+  } finally {
+    stopBeat();
   }
 }
 
@@ -631,6 +693,7 @@ export async function cliMain(argv, deps = {}) {
       maxRounds: req.maxRounds,
       status: "round",
       rounds: [],
+      stopCommand: `node ${SELF} abandon --loop ${dir}`,
       startedAt: new Date(now()).toISOString(),
     });
     const { pid, logFile } = spawnDriver(dir);

@@ -877,6 +877,124 @@ test("every session may write in the loop dir: runLoop passes it, realSpawnSessi
   assert.ok(argv[at + 2].startsWith("-"), "the variadic --add-dir is followed by a flag, so it takes one directory");
 });
 
+// ---- heartbeat, session id, stop command (spec §7.2, §7.3, §7.7) ----
+
+test("beat: rewritten at least every beatMs while a session runs (fake clock and timer), and once more after it", async () => {
+  const s = setup({ maxRounds: 1 });
+  let tick = null;
+  const beats = [];
+  const slow = async (o, w) => {
+    for (let i = 0; i < 3; i++) {
+      w.clock.t += 50_000;
+      tick();
+      beats.push(readLoop(s.dir).loop.beat);
+    }
+    await writes(roundJson(1, { stop: "reached", run: REACHED }))(o, w);
+  };
+  const w = world(s, { sessions: [slow] });
+  const loop = await runLoop({
+    dir: s.dir, runner: w.runner, spawnSession: w.spawnSession, install: () => ok(), now: () => w.clock.t, sleep: async (ms) => { w.clock.t += ms; }, pid: 4242,
+    beatMs: 60_000,
+    every: (fn, ms) => { assert.equal(ms, 60_000); tick = fn; return () => { tick = null; }; },
+  });
+  assert.equal(beats.length, 3);
+  assert.deepEqual(beats, [50_000, 100_000, 150_000].map((d) => new Date(START + d).toISOString()));
+  assert.equal(tick, null, "the timer is cancelled when the loop ends");
+  assert.equal(loop.beat, new Date(w.clock.t).toISOString());
+  assert.ok(Date.parse(loop.beat) >= START + 150_000);
+  assert.equal(readLoop(s.dir).loop.beat, loop.beat);
+});
+
+test("beat: the real timer fires on beatMs while the driver waits", async () => {
+  const s = setup({ maxRounds: 1 });
+  const seen = new Set();
+  const w = world(s, { sessions: [async (o, w) => {
+    for (let i = 0; i < 6; i++) {
+      await new Promise((r) => setTimeout(r, 25));
+      w.clock.t += 1000;
+      seen.add(readLoop(s.dir).loop.beat);
+    }
+    await writes(roundJson(1, { stop: "reached", run: REACHED }))(o, w);
+  }] });
+  await runLoop({ dir: s.dir, runner: w.runner, spawnSession: w.spawnSession, install: () => ok(), now: () => w.clock.t, sleep: async () => {}, pid: 4242, beatMs: 10 });
+  assert.ok(seen.size >= 3, `only ${seen.size} distinct beats`);
+});
+
+const initLine = (id) => `${JSON.stringify({ type: "system", subtype: "init", session_id: id })}\n`;
+const fakeClaude = (body) => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "claude-"));
+  const command = path.join(d, "claude");
+  fs.writeFileSync(command, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  return { d, command };
+};
+
+test("the stream-json init event sets step.session while the session runs; afterwards it is gone and rounds[0].session keeps it", async () => {
+  const s = setup({ maxRounds: 1 });
+  const flag = path.join(s.root, "go");
+  const { command } = fakeClaude(`printf '%s\\n' '${initLine("s-1").trim()}'\nwhile [ ! -f '${flag}' ]; do sleep 0.02; done`);
+  const w = world(s, { sessions: [writes(roundJson(1, { stop: "reached", run: REACHED }))] });
+  const during = [];
+  const after = [];
+  let ended = false;
+  const runner = (cmd, args) => {
+    after.push([ended, readLoop(s.dir).loop.step?.session]);
+    return w.runner(cmd, args);
+  };
+  const loop = await runLoop({
+    dir: s.dir, runner, install: () => ok(), now: () => w.clock.t, sleep: async () => {}, pid: 4242,
+    spawnSession: async (o) => {
+      const r = await realSpawnSession({ ...o, command, sessionPollMs: 10, onSession: (id) => {
+        o.onSession(id);
+        during.push(readLoop(s.dir).loop.step.session);
+        fs.writeFileSync(flag, "");
+      } });
+      ended = true;
+      await w.spawnSession(o);
+      return r;
+    },
+  });
+  assert.deepEqual(during, ["s-1"]);
+  assert.ok(after.filter(([e]) => e).length > 0);
+  for (const [e, id] of after) if (e) assert.equal(id, undefined, "step.session cleared once the session exited");
+  assert.equal(loop.outcome, "reached");
+  assert.equal(loop.rounds[0].session, "s-1");
+  assert.equal(readLoop(s.dir).loop.rounds[0].session, "s-1");
+});
+
+test("realSpawnSession reports an init event that arrives only at exit, once, and ignores other lines", async () => {
+  const { d, command } = fakeClaude(`printf '%s\\n' '{"type":"assistant"}' 'not json' '${initLine("s-9").trim()}' '${initLine("s-10").trim()}'`);
+  const ids = [];
+  const r = await realSpawnSession({ prompt: "x", cwd: d, name: "n", outFile: path.join(d, "o"), errFile: path.join(d, "e"), timeoutMs: 60_000, command, onSession: (id) => ids.push(id) });
+  assert.equal(r.status, 0);
+  assert.deepEqual(ids, ["s-9"]);
+});
+
+test("CLI start writes stopCommand: node <abs loop.mjs> abandon --loop <abs loop dir>", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "loopstart-"));
+  const repoDir = path.join(root, "repo");
+  const home = path.join(root, "am");
+  fs.mkdirSync(path.join(repoDir, "audits"), { recursive: true });
+  fs.mkdirSync(home, { recursive: true });
+  fs.writeFileSync(path.join(repoDir, "audits", "2026-12-04-audit.json"), JSON.stringify({ state: { dims: { docs: { status: "measured" } } } }));
+  fs.writeFileSync(path.join(home, "registry.json"), JSON.stringify({ schema: 1, repos: [{ name: "repo", path: identityOf(repoDir) }] }));
+  const runner = (cmd, args) => {
+    const line = args.join(" ");
+    if (/remote get-url/.test(line)) return ok("git@github.com:acme/widgets.git\n");
+    if (args[0] === "api") return ok(JSON.stringify({ allow_auto_merge: true }));
+    if (/repo view/.test(line)) return ok(JSON.stringify({ defaultBranchRef: { name: "main" } }));
+    if (/rev-parse/.test(line)) return ok("abc1234deadbeef\n");
+    return ok();
+  };
+  const c = capture();
+  const code = await cliMain(["start", "--repo", repoDir, "docs"], { env: { AM_HOME: home }, kill: dead, runner, spawnDriver: () => ({ pid: 5, logFile: "x" }), ...c });
+  assert.equal(code, 0, c.out.join("\n"));
+  const dir = c.out[0].replace(/^loop /, "");
+  const loop = readLoop(dir).loop;
+  assert.match(loop.stopCommand, /^node \/.+\/loop\.mjs abandon --loop \/.+$/);
+  assert.equal(loop.stopCommand, `node ${LOOP_MJS} abandon --loop ${dir}`);
+  assert.ok(fs.existsSync(LOOP_MJS));
+});
+
 // ---- the real git/gh runner ----
 
 test("makeRunner kills a call past its timeout and reports a failed call naming it; realRunner's timeout is a few minutes", () => {
