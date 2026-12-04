@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cliMain, installCommand, runLoop } from "../loop.mjs";
+import { cliMain, installCommand, realSpawnSession, runLoop } from "../loop.mjs";
 import { SCHEMA, loopDir, readLoop, writeLoop } from "../loop-state.mjs";
 import { identityOf } from "../../audit/identity.mjs";
 
@@ -660,6 +660,37 @@ test("resume at session without the audits commit: respawned from step 1", async
   assert.equal(loop.outcome, "reached");
 });
 
+/** Session handler that records which local round branches exist when the session starts, then writes `json`. */
+const seesBranches = (json, seen) => async (o, w) => {
+  seen.push([...w.localBranches]);
+  await writes(json)(o, w);
+};
+
+test("resume at session with a record-less audits branch: the stale branch is deleted before the respawn", async () => {
+  const s = resumable("session", { round: null });
+  const seen = [];
+  const w = world(s, { localBranches: [AUDIT(1)], auditFiles: [], sessions: [seesBranches(roundJson(1, { stop: "reached" }), seen)] });
+  const loop = await drive(s, w);
+  assert.equal(count(w, new RegExp(`branch -D ${AUDIT(1)}$`)), 1);
+  assert.ok(index(w, new RegExp(`branch -D ${AUDIT(1)}$`)) < index(w, /^session/));
+  assert.deepEqual(seen[0], [], "the session starts with no round branch");
+  assert.equal(w.sessions[0].prompt, `/improve-round docs round 1 of 1 target 100 loop ${s.dir}`);
+  assert.equal(loop.outcome, "reached");
+});
+
+test("resume at session with the worktree gone: rebuilt at the recorded base, stale round branches deleted", async () => {
+  const s = resumable("session", { round: null });
+  fs.rmSync(path.join(s.dir, "wt-r1"), { recursive: true });
+  const seen = [];
+  const w = world(s, { localBranches: [AUDIT(1), FIX(1)], auditFiles: [], sessions: [seesBranches(roundJson(1, { stop: "reached" }), seen)] });
+  const loop = await drive(s, w);
+  assert.equal(count(w, new RegExp(`worktree add --detach ${path.join(s.dir, "wt-r1")} h0$`)), 1, "at the recorded base, not origin/main");
+  assert.ok(index(w, /worktree prune/) < index(w, /worktree add/));
+  assert.deepEqual(seen[0], []);
+  assert.equal(w.sessions[0].prompt, `/improve-round docs round 1 of 1 target 100 loop ${s.dir}`);
+  assert.equal(loop.outcome, "reached");
+});
+
 test("resume at pr-audit with the PR open: no new push or PR, the wait resumes on the recorded number", async () => {
   const s = resumable("pr-audit", { prs: RESUME_PRS(3, null), round: roundJson(1, { stop: "reached" }) });
   const w = world(s, { prs: { 3: { head: AUDIT(1), views: ["pending", "green"] } } });
@@ -690,6 +721,37 @@ test("a finished loop is returned untouched", async () => {
   const loop = await drive(s, w);
   assert.equal(loop.outcome, "reached");
   assert.equal(w.calls.length, 0);
+});
+
+// ---- the real session spawn ----
+
+test("realSpawnSession with a command that cannot start resolves once with the error, and the loop ends failed", async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "spawn-"));
+  const command = path.join(d, "no-such-claude");
+  let resolutions = 0;
+  const r = await realSpawnSession({ prompt: "x", cwd: d, name: "n", outFile: path.join(d, "o"), errFile: path.join(d, "e"), timeoutMs: 60_000, command })
+    .then((v) => (resolutions++, v));
+  await new Promise((res) => setTimeout(res, 50)); // a second settle (close after error) would throw EBADF here
+  assert.equal(resolutions, 1);
+  assert.equal(r.status, null);
+  assert.match(r.error, /ENOENT/);
+
+  const s = setup();
+  const w = world(s);
+  const loop = await runLoop({
+    dir: s.dir,
+    runner: w.runner,
+    spawnSession: (o) => realSpawnSession({ ...o, command }),
+    install: () => ok(),
+    now: () => w.clock.t,
+    sleep: async () => {},
+    pid: 4242,
+  });
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /round 1 session: the session could not start: .*ENOENT/);
+  assert.equal(loop.step, undefined);
+  assert.equal(typeof loop.endedAt, "string");
+  assert.deepEqual(readLoop(s.dir).loop, loop);
 });
 
 // ---- CLI ----

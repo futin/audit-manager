@@ -74,23 +74,32 @@ export function realInstall(cwd) {
 
 /**
  * One headless session, backlog-manager's dispatch line: `claude -p <prompt> --output-format stream-json --verbose --permission-mode auto -n <name>`
- * in `cwd`, stdout and stderr appended to `outFile` / `errFile`. Killed at `timeoutMs`. Resolves `{ status, timedOut }`; never rejects.
+ * in `cwd`, stdout and stderr appended to `outFile` / `errFile`. Killed at `timeoutMs`. Resolves `{ status, timedOut }`, plus `error` when the
+ * process could not start, exactly once (a spawn failure emits both `error` and `close`); never rejects. `command` is a test seam.
  */
-export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutMs }) {
+export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutMs, command = "claude" }) {
   return new Promise((resolve) => {
     const out = fs.openSync(outFile, "a");
     const err = fs.openSync(errFile, "a");
     const args = ["-p", prompt, "--output-format", "stream-json", "--verbose", "--permission-mode", "auto", "-n", name];
-    const child = spawn("claude", args, { cwd, stdio: ["ignore", out, err] });
+    const child = spawn(command, args, { cwd, stdio: ["ignore", out, err] });
     let timedOut = false;
+    let settled = false;
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill("SIGTERM");
     }, timeoutMs);
     const done = (status, error) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
-      fs.closeSync(out);
-      fs.closeSync(err);
+      for (const fd of [out, err]) {
+        try {
+          fs.closeSync(fd);
+        } catch {
+          /* already closed: nothing to release */
+        }
+      }
       resolve({ status, timedOut, ...(error ? { error } : {}) });
     };
     child.once("error", (e) => done(null, e.message));
@@ -163,13 +172,15 @@ export async function runLoop(o) {
     const started = now();
     const files = { outFile: path.join(logs, `${log}.jsonl`), errFile: path.join(logs, `${log}.err`) };
     const r = await spawnSession({ prompt, cwd, name, ...files, timeoutMs: t.sessionMs });
+    if (r?.error) fail(`${where}: the session could not start: ${r.error}`);
     if (r?.timedOut || now() - started > t.sessionMs) fail(`${where}: session timed out after ${minutes(t.sessionMs)} min`);
     return r;
   };
 
   /**
    * A killed round's kept worktree, made ready to respawn its session (spec §6 Resume): uncommitted changes and the fix branch discarded, HEAD back
-   * at the base. Returns the run record the local audits branch committed, or null when it has no such commit (the session starts at step 1).
+   * at the base. Returns the run record the local audits branch committed, or null when it has no such commit (the session starts at step 1); a
+   * record-less audits branch is deleted too, so the respawned session creates it afresh.
    */
   const discardRound = (n, wt, base) => {
     git(wt, "reset", "--hard");
@@ -181,7 +192,9 @@ export async function runLoop(o) {
     if (have.includes(fixB)) git(wt, "branch", "-D", fixB);
     if (!have.includes(auditB)) return null;
     const files = lines(git(wt, "diff", "--name-only", base, auditB, "--", "audits/")).map((f) => f.replace(/^audits\//, ""));
-    return files.find((f) => parseReportName(f)?.ext === "json") ?? null;
+    const run = files.find((f) => parseReportName(f)?.ext === "json") ?? null;
+    if (!run) git(wt, "branch", "-D", auditB);
+    return run;
   };
 
   const openPr = (wt, n, branch, text, lookup) => {
@@ -349,7 +362,12 @@ export async function runLoop(o) {
     if (step.at === "session") {
       setAt("session", "round");
       let resumeAudit = null;
-      if (resume && step.base && fs.existsSync(wt)) {
+      if (resume && step.base) {
+        // A kept worktree is reused; a missing one is rebuilt at the recorded base, so the round's local branches are judged against that base.
+        if (!fs.existsSync(wt)) {
+          git(loop.repo, "worktree", "prune");
+          git(loop.repo, "worktree", "add", "--detach", wt, step.base);
+        }
         resumeAudit = discardRound(n, wt, step.base);
       } else {
         if (fs.existsSync(wt)) git(loop.repo, "worktree", "remove", "--force", wt);
