@@ -35,5 +35,5 @@
     - docker-compose.yml
     - .github/
   kind: index
-  verified: 786247d46d39512cb2c97906e7ee7541551d07ee
+  verified: 0f4c034c4eafed962053f9ec296b92bef79e17e8
 -->

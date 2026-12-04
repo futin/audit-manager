@@ -47,8 +47,9 @@ An entry is **valid** for a run — the file needs no re-read on its own account
 - `tpl` equals the dimension's current template hash;
 - `tier` is the run's tier or deeper (`deep` satisfies `quick`, never the reverse).
 
-A file with no valid entry is *changed*. A file with a valid entry is a *dependent* when something it imports, tests or documents changed since its entry's
-run, else it goes to the *sample* or is *skipped* (`scope.mjs`). When the entry's run gives no baseline (unknown run, dirty, no commit or snapshot), a file
+A file with no valid entry is *changed*. In the `docs` dimension, so is a doc the docs-sync plan lists that is not `current`, whatever its entry says. A file
+with a valid entry is a *dependent* when something it imports, tests or documents changed since its entry's run, else it goes to the *sample* or is
+*skipped* (`scope.mjs`). When the entry's run gives no baseline (unknown run, dirty, no commit or snapshot), a file
 with any edges is treated as *changed*.
 
 `readLedger` returns one of `{ ledger }`, `{ missing: true }` (no file), or `{ unusable: <cause> }` where the cause is exactly one of `merge-conflict
@@ -77,5 +78,5 @@ both conflict sides parse as JSON, which a symlink's blob never does.
     - skills/audit/seed-ledger.mjs
     - skills/audit/merge-ledger.mjs
   kind: subsystem
-  verified: 98d6861f4b244f8c534652a397251ad0cd7acd6f
+  verified: 0f4c034c4eafed962053f9ec296b92bef79e17e8
 -->
