@@ -102,7 +102,8 @@ Written by the round session as its last act, to `round-<n>.json`. A session tha
 ## ci-fix-r<n>.json
 
 Written by the CI-fix session as its last act, to `ci-fix-r<n>.json` in the same directory, after it committed its fix on the round's fix branch. The driver
-pushes only when the file is valid and `checks.result` is `pass`; a missing or invalid file, or a `fail`, ends the loop `failed` with nothing pushed.
+pushes only when the file is valid and `checks.result` is `pass`; a missing or invalid file, or a `fail`, ends the loop `failed` with nothing pushed. A
+session that found nothing in the repo to fix commits nothing: with no new commit on the branch the driver ends the loop `failed`, `note` as the reason.
 
 | Field | Type | Meaning |
 |---|---|---|

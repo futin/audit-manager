@@ -13,7 +13,8 @@ without a valid one fails the loop.
 
 ## Rules for the whole session
 
-- **Unattended.** Ask nothing (no AskUserQuestion, no "shall I"). Where a skill you run would ask, take its default and go on.
+- **Unattended.** Ask nothing (no AskUserQuestion, no "shall I"). Where a skill you run would ask, answer it as this skill says (step 1's table for
+  `/audit`, the specialist for its skill); never take a skill's own default, which assumes a person is there.
 - **Never push, never open a PR, never merge**, and never call `gh` or anything else that writes to a remote. The only git writes are commits on the two
   local branches named below. The driver does every GitHub step.
 - **Never edit, add or delete anything under `audits/`.** Only `/audit` writes there, and what it writes is committed unedited.
@@ -75,9 +76,20 @@ It prints `{"run": <file name>}` or `{"run": null}`. A file name means that reco
 changed since its commit: reuse it (`reused` true, no audits branch, no audits PR) and go to step 2.
 
 `{"run": null}` → run the audit: invoke this plugin's `audit` skill (`/audit`; namespaced it may be listed as `audit-manager:audit`) with the arguments
-`deep <dim>` — that is, `/audit deep <dim>` — and follow it to its end, report and registration included. It is the normal incremental run: add no `full`.
-Its census runs with `--trusted` and asks nothing: the driver's preflight only starts a loop on a repo in the registry, and the audit skill's trust rule
-counts this linked worktree of it as registered. If `/audit` asks anything else, take its default.
+`deep <dim>` — that is, `/audit deep <dim>` — and follow it through its report, ledger, registration and state check. It is the normal incremental run:
+add no `full`. Every question `/audit` can raise on the way has its answer here; ask none of them:
+
+| `/audit` would ask | Your answer |
+|---|---|
+| Trust the checkout? (step 1, census) | Yes: pass `--trusted`. The driver's preflight only starts a loop on a repo in the registry, and the audit skill's trust rule counts this linked worktree of it as registered. |
+| Monorepo: which package, or all? (step 2, when `meta.workspaces.type` is not null) | `all`: keep the root census. The loop audits the whole repo, never one package. |
+| Resume, or a fresh run? (step 0, a `$STATE` left by a killed session) | Resume, exactly as its step 0 says; never ask for a fresh run. |
+| Seed the coverage ledger from an older session? (edge cases) | No: no seed; a run without a ledger runs full. |
+| Too little to audit: write a report anyway? (step 2) | No. It writes no run record, so step 1's check below ends the round. |
+| Promote these to the backlog? (step 7, the closing offer) | File nothing: do not make the offer, do not run `backlog-capture`, write no `backlog/`. The round's findings go to step 3, not to a backlog. |
+
+Any other question `/audit` raises: take the answer that writes nothing outside `audits/` and lets the run go on; when no answer does, let the audit stop,
+and step 1's check below ends the round. If the audit stops on a usage limit, end the same way: the driver fails the loop and a resume re-runs the audit.
 
 Then:
 
@@ -143,7 +155,8 @@ Every finding in `open` becomes one `findings` entry with `id` and `severity` co
 **Stamps** — only when `<dim>` is `docs` and the repo has a docs-sync plan (`docs/.docs-sync.yml`); every other round skips to the commit. After the fixes
 and before the first commit (HEAD is still `<base>`, which is on the default branch, so a stamp there survives the squash merge):
 
-1. Run the docs-sync checker (the specialist names it) and confirm its *Done check*.
+1. Run the docs-sync checker (the specialist names it) and check its *Done check*. When it does not hold, follow the specialist's *Done check* for the
+   failure (its finding `skipped`, no stamp for a doc the failure concerns) and go on.
 2. List the uncommitted changes: `git status --porcelain --untracked-files=all`.
 3. For each planned doc the specialist's pass read (edited or not) whose `sources:` (in its stamp; a directory covers every path under it) include **none**
    of those changed paths: stamp it, `node "$CLAUDE_SKILL_DIR/../docs-sync/tools/provenance.mjs" --repo <worktree> --stamp <doc>` (or the repo's own
@@ -196,7 +209,8 @@ Then validate it:
 
     node "$CLAUDE_SKILL_DIR/../improve/round.mjs" --round <loopDir>/round-<n>.json
 
-It prints `ok`, or the first problem and exits 1: fix the file and run it again until `ok`. End with one line: the round, `run`, the score, `stop`, and the
+It prints `ok`, or the first problem and exits 1: fix the file and run it again, at most three runs in all. Still not `ok` → delete the file and end
+without round.json, naming the problem. End with one line: the round, `run`, the score, `stop`, and the
 count of findings addressed, disputed and skipped.
 
 ## CI-fix mode
@@ -210,7 +224,8 @@ CI-fix attempt the PR gets; a second red ends the loop `failed`.
 3. Fix **only what the log shows** — not the round's findings, not anything else. Never edit `audits/`; never stamp a doc (HEAD is a branch commit, and a
    stamp there does not survive the squash merge); never delete true content; never skip, disable or loosen a test or check to turn it green.
 4. Commit the fix on the branch as a new commit (never amend: the branch is pushed and the driver pushes fast-forward). When nothing in the repo can fix it
-   — a runner or network failure, a missing secret, a flaky step — commit nothing and say so in `note`.
+   — a runner or network failure, a missing secret, a flaky step — commit nothing and say so in `note`: the driver ends the loop `failed` with that note as
+   the reason, since there is nothing new to push.
 5. Run the repo's checks as step 4 does: the command its `CLAUDE.md` (or `AGENTS.md`) names, else the `package.json` `test` script, at most three runs.
 6. Write `<loopDir>/ci-fix-r<n>.json` last:
 
@@ -218,5 +233,6 @@ CI-fix attempt the PR gets; a second red ends the loop `failed`.
    { "schema": 1, "round": <n>, "checks": { "command": "pnpm test", "result": "pass", "tail": "" }, "note": "<what the log showed and what you changed>" }
    ```
 
-   `checks` is never null here. Validate it with `node "$CLAUDE_SKILL_DIR/../improve/round.mjs" --ci-fix <loopDir>/ci-fix-r<n>.json` until it prints `ok`.
+   `checks` is never null here. Validate it with `node "$CLAUDE_SKILL_DIR/../improve/round.mjs" --ci-fix <loopDir>/ci-fix-r<n>.json`, at most three runs
+   as in step 5.
    The driver pushes only a valid file with `result` `"pass"`; anything else ends the loop `failed` with nothing pushed.

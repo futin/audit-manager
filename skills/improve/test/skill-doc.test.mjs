@@ -47,14 +47,37 @@ test("step 1 audits with --trusted; the session never pushes, opens a PR or merg
   assert.ok(s.includes("--trusted"), "no --trusted");
   assert.match(s, /never push/i);
   assert.match(s, /never [^.]*open a PR/i);
-  assert.match(s, /merge/i);
+  assert.match(s, /never [^.]*merge/i);
+});
+
+test("step 1 answers every question /audit can raise in a deep run: no backlog filing, monorepo `all`, no seed, no fresh run", () => {
+  const answers = section(round, "1. Audit").split("\n");
+  const row = (start) => {
+    const line = answers.find((l) => l.startsWith(`| ${start}`));
+    assert.ok(line, `step 1's answer table has no row for ${start}`);
+    return line;
+  };
+  assert.match(row("Promote these to the backlog?"), /file nothing/i);
+  assert.match(row("Monorepo"), /`all`/);
+  assert.match(row("Trust"), /--trusted/);
+  assert.match(row("Seed the coverage ledger"), /no/i);
+  assert.match(row("Resume"), /resume/i);
+  assert.match(flat(section(round, "1. Audit")), /any other question[^.]*nothing outside `audits\/`/i);
+});
+
+test("specialists' docs section answers docs-sync's questions: merge style is squash, no bootstrap", () => {
+  const docs = flat(section(specialists, "docs"));
+  assert.match(docs, /merge style[^.]*squash/i);
+  assert.match(docs, /bootstrap/);
 });
 
 test("the fix rules: a Critical is skipped: needs a person, references/dimensions.md is skipped: needs a spec, audits/ is never touched", () => {
   const s = flat(round);
   assert.ok(s.includes("skipped: needs a person"));
-  assert.ok(s.includes("references/dimensions.md"));
-  assert.ok(s.includes("skipped: needs a spec"));
+  const spec = s.indexOf("`references/dimensions.md`");
+  assert.ok(spec >= 0, "no `references/dimensions.md`");
+  const rule = s.slice(spec, s.indexOf(". ", s.indexOf("skipped: needs a spec", spec)));
+  assert.ok(rule.length < 300 && rule.includes("skipped: needs a spec"), "references/dimensions.md and skipped: needs a spec are not one rule");
   assert.match(s, /never (edit|touch)[^.]*`audits\/`/i);
 });
 

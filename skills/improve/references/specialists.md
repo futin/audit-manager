@@ -23,7 +23,8 @@ bootstrap, no maintenance pass, no stamps), and step 3 is the generic fixer alon
 Before the findings, with HEAD at the base commit and nothing changed yet, run a docs-sync maintenance pass over every planned doc the checker does not
 report `current`:
 
-1. Run the checker (`node "$CLAUDE_SKILL_DIR/../docs-sync/tools/provenance.mjs" --repo <worktree>`) and read its whole report (docs-sync step 2).
+1. Run the checker — the repo's own, else `node "$CLAUDE_SKILL_DIR/../docs-sync/tools/provenance.mjs" --repo <worktree>` — and read its whole report
+   (docs-sync step 2).
 2. Fix the hard failures it reports (docs-sync step 3).
 3. For each `stale`, `unstamped` or `baseline-missing` doc, work from the diff, not from the doc (docs-sync step 4). A `baseline-missing` doc is a
    from-scratch read. A long work-list may fan out as docs-sync's *A large pass* says, with every agent waited for before you go on.
@@ -47,8 +48,13 @@ stamp it: record it `skipped`, note `sources changed by this round's fixes; the 
   merge).
 - A layout problem (`plan-drift`, `kind-mismatch`, `unaccounted`) other than docs-sync's own auto-add case goes through its bootstrap, which needs a person:
   record the finding it causes `skipped`, note `needs a person: docs-sync layout`.
+- docs-sync's other questions, answered — ask none of them. *Which merge style?* Squash: the driver merges every PR with `gh pr merge --squash`, so docs
+  stamp at the base commit as the round's step 4 says. *Set the mechanism up?* Never bootstrap: a repo without a plan is a skip (see *Skill*). *The doc's
+  structure is now wrong?* Reconcile what the diff allows, restructure nothing, and record the finding `skipped`, note `needs a person: restructure`.
 
 ### Done check
 
 Before the round's step 4, the docs-sync checker reports no hard failure: it exits 0, with no dead link and, under the plan, no layout violation. After step
-4's stamps, every doc it stamped reads `current`. A hard failure the round cannot clear stays named in the note of the finding it belongs to (`skipped`).
+4's stamps, every doc it stamped reads `current`. When a hard failure remains that the round cannot clear, the round goes on: record the failure in the
+note of the finding it belongs to (`skipped`), stamp no doc it concerns, and name a failure that belongs to no finding in one `choices` line,
+`docs-sync: <failure>`.
