@@ -118,7 +118,7 @@ for (const [name, launch, loop, expected] of LIVENESS) {
 
 const putLoop = (home, id, loop) => {
   fs.mkdirSync(path.join(home, "improve", id), { recursive: true });
-  fs.writeFileSync(path.join(home, "improve", id, "loop.json"), JSON.stringify(loop));
+  fs.writeFileSync(path.join(home, "improve", id, "loop.json"), JSON.stringify({ schema: 1, ...loop }));
 };
 const putLaunch = (home, id, over) => writeLaunch(launchFile(home, id), rec({ launchId: id, ...over }));
 
