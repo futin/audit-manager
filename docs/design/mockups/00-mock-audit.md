@@ -86,3 +86,5 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | BR | StateRunModal | Tweak `situation` | four states | notes from what the board knows: a live run, the dashboard's health, auto-merge when a past preflight recorded it (BR §8, §10) |
 | BR | StateRunModal | Target field | letter chips and a score | same; letters whose band floor is at or below the current score disabled; score 1–100 above the current score |
 | BR | State | box for an `/audit` typed in a terminal | not drawn | the same box: "Auditing · quick/deep", sub "typed in a terminal", elapsed, no steps; ends "Audited" (BR §6, §7.6) |
+| BR | State | Session button hover | "Opens this run’s session in claude-agents-dashboard…" / "…in the desktop app…" | same, plus on a loop: "To stop it, run loop.mjs abandon in a terminal" (BR §4 decision 6, §7.7) |
+| BR | State | ended and final-audit boxes | reached, needs you, budget only | also "Measured", "Stopped", "Improving · final audit", and a "<k> PRs" list of PR buttons (BR §6) |
