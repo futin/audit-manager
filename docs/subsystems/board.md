@@ -360,7 +360,8 @@ finding modal over Trends, walking this list; the modal state is local. "All N o
 
 ## Invariants
 
-- **The board never writes into an audited repo, and never runs `git` or `gh`.** Its only writes are `AM_HOME/launches/`, `settings.json` and `registry.json`, each by temp file plus rename.
+- **The board never writes into an audited repo, and never runs `git` or `gh`.** Its only writes are `AM_HOME/launches/`, `settings.json` and
+  `registry.json`, each by temp file plus rename.
   No server code path writes under a registered path; an e2e test runs every read route plus a Remove and
   asserts the repo's file listing is unchanged ([`registry.e2e.test.ts`](../../test/server/registry.e2e.test.ts)). Compose mounts `AM_PROJECTS_ROOT`
   read-only, and [`compose.test.ts`](../../test/compose.test.ts) asserts the `:ro`. `AM_HOME` is the one read-write mount, mounted as a directory because
