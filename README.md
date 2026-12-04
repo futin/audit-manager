@@ -51,7 +51,8 @@ claude plugin install audit-manager@audit-manager-marketplace
 
 ## Board
 
-A local board over the audits of every registered repo: it reads them, and can start a run from the State page. It needs Docker. Start it and open http://localhost:5179:
+A local board over the audits of every registered repo: it reads them, and can start a run from the State page. It needs Docker.
+Start it and open http://localhost:5179:
 
 ```bash
 docker compose up

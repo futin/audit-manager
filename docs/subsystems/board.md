@@ -4,7 +4,8 @@ The board is the app half of this repo: a NestJS API ([`server/`](../../server/s
 derivations and theme both of them import ([`shared/`](../../shared/)). It owns no audit data. Each request reads the registry (`registry.json` under
 `AM_HOME`, default `~/.audit-manager`) and the `audits/` folder of every registered repo straight off disk, so there is no database, no ingest step and
 nothing to sync (`docker-compose.yml` header; [board phase-1 spec](../superpowers/specs/2026-11-30-board-phase1-design.md) §2). The only files it writes are
-`settings.json`, `registry.json` and the launch records under `launches/` in `AM_HOME`, and none of them into an audited repo. How to start it, the `.env` keys and the tailnet command are in the [README § Board](../../README.md#board);
+`settings.json`, `registry.json` and the launch records under `launches/` in `AM_HOME`, and none of them into an audited repo. How to start it, the `.env`
+keys and the tailnet command are in the [README § Board](../../README.md#board);
 the record it reads is specified in [run-json.md](run-json.md); the views are drawn from the mocks in [`docs/design/mockups/`](../design/mockups/).
 
 ## Mechanism
@@ -136,9 +137,10 @@ failed read is the empty shape, never an error status, and the client then shows
 
 The Run button on a repo's State page starts an audit or an `/improve` loop in a session on this machine, and each dimension's card then draws that run as a
 box. The board starts nothing itself: it asks claude-agents-dashboard to spawn a session that types the command, and reads what the run writes back.
-[`AgentsClient`](../../server/src/agents/agents.client.ts) is the one dashboard caller: reads (`/api/health`, `/api/projects`) time out after 3 s, a spawn
-(`/api/spawn`) after 15 s, every call carries `AM_AGENTS_TOKEN` as a bearer token when one is set, and the repo's dashboard project is the one whose `path`
-equals the registry path. Its settings come from the server's environment, which compose passes through from `.env` ([README § Board](../../README.md#board)):
+[`AgentsClient`](../../server/src/agents/agents.client.ts) is the one dashboard caller: reads (`/api/health`, `/api/configs`) time out after 3 s, a spawn
+(`/api/spawn`) after 15 s, every call carries `AM_AGENTS_TOKEN` as a bearer token when one is set, and the repo's dashboard project is the entry of
+`/api/configs`' `projects[]` whose `path` equals the registry path (its `dirName` is what a spawn names). Its settings come from the server's environment, which
+compose passes through from `.env` ([README § Board](../../README.md#board)):
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -358,7 +360,8 @@ finding modal over Trends, walking this list; the modal state is local. "All N o
 
 ## Invariants
 
-- **The board never writes into an audited repo, and never runs `git` or `gh`.** Its only writes are `AM_HOME/launches/`, `settings.json` and `registry.json`, each by temp file plus rename. No server code path writes under a registered path; an e2e test runs every read route plus a Remove and
+- **The board never writes into an audited repo, and never runs `git` or `gh`.** Its only writes are `AM_HOME/launches/`, `settings.json` and `registry.json`, each by temp file plus rename.
+  No server code path writes under a registered path; an e2e test runs every read route plus a Remove and
   asserts the repo's file listing is unchanged ([`registry.e2e.test.ts`](../../test/server/registry.e2e.test.ts)). Compose mounts `AM_PROJECTS_ROOT`
   read-only, and [`compose.test.ts`](../../test/compose.test.ts) asserts the `:ro`. `AM_HOME` is the one read-write mount, mounted as a directory because
   both writers save by temp file plus rename.
@@ -377,7 +380,9 @@ finding modal over Trends, walking this list; the modal state is local. "All N o
   ([`vite-fs.test.ts`](../../test/vite-fs.test.ts)).
 - **Scores and the state come from the skill.** The board never reimplements the grade formula, the dimension order or the repo-state rules; it calls
   `grade.mjs` and `state.mjs` and reads `DIMENSIONS` and `BANDS` through the bridge, and it never runs git to refresh a state.
-- **Run day is the filename's date, and the browser's date is the only "today".** The server computes nothing against its own clock, with one exception: the run view's liveness compares a launch record's or loop's `beat` and `startedAt` with the server's `now`, because the board cannot see host pids. Run days, trends and ages stay the browser's.
+- **Run day is the filename's date, and the browser's date is the only "today".** The server computes nothing against its own clock,
+  with one exception: the run view's liveness compares a launch record's or loop's `beat` and `startedAt` with the server's `now`, because the board cannot see
+  host pids. Run days, trends and ages stay the browser's.
 - **The client branches on error codes, not messages**, and on `ApiDownError` versus `ApiError` for an unreachable API versus the API's own error.
 
 <!-- docs-sync:
@@ -389,5 +394,5 @@ finding modal over Trends, walking this list; the modal state is local. "All N o
     - skills/audit/launch-record.mjs
     - Dockerfile
   kind: subsystem
-  verified: 558404e9c2ef3ed9b55684b08c8682e02a3fd167
+  verified: 84309f865e427beab82ec25dc8bae2c49f1bb7d2
 -->
