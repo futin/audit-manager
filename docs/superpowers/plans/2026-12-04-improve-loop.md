@@ -132,8 +132,8 @@ task's commit body. Length targets are soft.
 
 **Interfaces:**
 - Consumes: `listRunRecords`, `compareRecords`, `dimScore` (Task 3).
-- Produces: `decide({ repoDir, dim, target, prevRunFile, final }): { run: string, reused: boolean, score, grade, stop: null|"reached"|"stalled"|"failed",
-  reason?: string, open: { id, severity, file, line, claim, key? }[] }` and CLI
+- Produces: `decide({ repoDir, dim, target, prevRunFile, final, reused = false }): { run: string, reused: boolean, score, grade,
+  stop: null|"reached"|"stalled"|"failed", reason?: string, open: { id, severity, file, line, claim, key? }[] }` and CLI
   `node decide.mjs --repo <dir> --dim <d> --target <n> [--prev <file>] [--final] [--reused]` printing that JSON (exit 0; exit 2 on bad flags with a
   usage line). `run` is the newest record's file name (`listRunRecords`); `reused` echoes `--reused`, which the session passes when step 1 reused a
   record instead of auditing.
@@ -149,8 +149,7 @@ task's commit body. Length targets are soft.
   - no `--prev` (round 1) → never `stalled`.
   - `--final` → `stalled` is never returned (the driver ignores it anyway, §5; the script does not emit it).
   - Review Focus 1: `dimensions.docs.score` null → `stop: "failed"`, `reason: "no score for docs"`; `dimensions.docs` absent → same.
-    `round.json` cannot carry `failed`: on it the session writes `round.json` with `stop: null`, `findings: []`, no fix, and the decide `reason` as its
-    one `choices` entry; the driver re-checks the round's record with `dimScore` and ends `failed` (Task 9 case).
+    (`round.json` cannot carry `failed`; Task 8 Step 3 says what the session writes instead, and Task 9 ends the loop.)
   - `open` lists graded findings of `dim` (`new`, `still-open`, `carried-unchanged`), Criticals included, each with `key` when present
     (`docs-sync:<path>`); a `carried-not-run` finding is not listed.
   - `run` and `reused`: two records `-audit-3` and `-audit-4` → `run` is `…-audit-4.json`; without `--reused` → `reused: false`, with it → `true`.
@@ -232,11 +231,13 @@ task's commit body. Length targets are soft.
 
 - [ ] **Step 1: Write the failing tests.**
   - `classifyPr`: `state: MERGED` → merged; `CLOSED` → closed; `mergeStateStatus: DIRTY` → conflicted; `BEHIND` → behind; Review Focus 4: `UNKNOWN` →
-    pending; any check `IN_PROGRESS`/`QUEUED`/`PENDING` (incl. `tests-sync / check`) → pending; all `SUCCESS`/`SKIPPED`/`NEUTRAL` → green; any
-    `FAILURE`/`CANCELLED`/`TIMED_OUT` → red — `tests-sync / check` failing with the three `ci / …` green → red. Precedence: merged/closed > conflicted >
-    behind > red > pending > green. Empty `statusCheckRollup` (checks not yet registered after a push) → pending, never green. `BLOCKED`/`CLEAN`/
-    `UNSTABLE`/`HAS_HOOKS` → classified by the checks alone (a `BLOCKED` with all green is `green`; the merge call then reports any refusal). Any
-    conclusion not in the lists above (`ACTION_REQUIRED`, `STARTUP_FAILURE`, `STALE`, `ERROR`, …) → red.
+    pending. Per check, in this order: not completed (a check run whose `status` is not `COMPLETED`, so its `conclusion` is empty; a status context
+    whose `state` is `PENDING`, `EXPECTED`, `WAITING` or `REQUESTED`) → pending; completed `SUCCESS`/`SKIPPED`/`NEUTRAL` → green; any other completed
+    conclusion or state (`FAILURE`, `CANCELLED`, `TIMED_OUT`, `ERROR`, …) → red. Cases: one check `IN_PROGRESS` with empty conclusion, rest green →
+    pending (incl. `tests-sync / check`); all green → green; `tests-sync / check` failing with the three `ci / …` green → red.
+    Precedence: merged/closed > conflicted > behind > red > pending > green. Empty `statusCheckRollup` (checks not yet registered after a push) →
+    pending, never green. `BLOCKED`/`CLEAN`/`UNSTABLE`/`HAS_HOOKS` → classified by the checks alone (a `BLOCKED` with all green is `green`; the merge
+    call then reports any refusal). A completed `ACTION_REQUIRED`, `STARTUP_FAILURE` or `STALE` → red.
   - `preflight`, one test per §4 condition in this order, each asserting its message names what to fix: unknown dimension; no GitHub remote; `gh auth
     status` non-zero; `allow_auto_merge` false; a running loop for the same repo, any
     dimension (`findLoops(amHome, repo)` + `isRunning`; a running loop on another repo does not refuse — spec §4: two loops on one repo collide on
@@ -249,23 +250,28 @@ task's commit body. Length targets are soft.
 
 **Files:**
 - Create: `skills/improve-round/SKILL.md`, `skills/improve/references/specialists.md`, `skills/improve/test/skill-doc.test.mjs`
+- Modify: `skills/improve/round.mjs` (add `validateCiFix`), `skills/improve/test/round.test.mjs`
 
 **Interfaces:**
 - Consumes: `decide.mjs` CLI (Task 4), `round.json` contract (Task 5).
 - Produces: the prompt contract the driver sends: `/improve-round <dim> round <n> of <N> target <score> loop <loopDir> [prev <runFile>] [final]
   [resume-audit <runFile>]`, and for the CI-fix session `/improve-round <dim> ci-fix round <n> loop <loopDir> log <logFile>`.
 - Produces: the CI-fix output `ci-fix-r<n>.json` in the loop dir: `{ schema: 1, round, checks: { command, result, tail }, note }`, validated by
-  `validateCiFix(obj): string[]` added to `round.mjs` (Task 5's module; its test goes in `round.test.mjs`: valid → `[]`; missing `checks` → one error).
+  `validateCiFix(obj): string[]` added to `round.mjs` (Task 5's module).
 
-- [ ] **Step 1: Write the failing doc test** (`skill-doc.test.mjs`, pattern of `skills/audit/test/skill-doc.test.mjs`): `improve-round/SKILL.md` names
+- [ ] **Step 1: Write the failing tests.** In `round.test.mjs`, `validateCiFix`: a valid example → `[]`; missing `checks`, `schema` 2,
+  `checks.result: "ok"` → one error each. The doc test (`skill-doc.test.mjs`, pattern of `skills/audit/test/skill-doc.test.mjs`): `improve-round/SKILL.md` names
   `decide.mjs`, `round.json`, every `round.json` field of Task 5, the three `stop` values, `--trusted`, "never push", `references/dimensions.md` as
   `skipped: needs a spec`, and `skipped: needs a person` for a Critical,
+  the `stop: "failed"` handling (`stop: null` and the reason in `choices`),
   and a `ci-fix` section naming `ci-fix-r<n>.json`; `specialists.md` has a `## docs` section with exactly the four headings
   *Skill*, *Fix step*, *Guardrails*, *Done check*.
 - [ ] **Step 2:** FAIL.
 - [ ] **Step 3: Write `improve-round/SKILL.md`** (wording is the builder's, §10), following §5 steps 1–5 exactly: unattended, no questions; step 1 via
   `/audit deep <dim>` with `--trusted` unless `decide`'s `reusableRecord` (or `resume-audit`) names a record; commit `audits/` on
-  `improve/<loopId>/r<n>-audit` without editing; step 2 = run `decide.mjs` and obey its `stop`; step 3 fix rules (addressed / disputed / skipped,
+  `improve/<loopId>/r<n>-audit` without editing; step 2 = run `decide.mjs` and obey its `stop` — on
+  `stop: "failed"` write `round.json` with `stop: null`, `findings: []`, no fix branch, and decide's `reason` as the one `choices` entry, then end
+  (the driver re-checks the record with `dimScore` and ends `failed`); step 3 fix rules (addressed / disputed / skipped,
   Critical never fixed, two-forms rule, no deleting true content, never touch `audits/`), fixes left uncommitted; step 4 stamps only for `docs` with a
   docs-sync plan (§5 step 4, §8); commit fixes on `improve/<loopId>/r<n>-fix`; run the repo's checks (`pnpm test` here) and record `checks`; step 5
   write `round.json` last. `final` → steps 1, 2 and 5 only. `ci-fix` mode (spec §5): on the round's fix branch, read the failing check's log file,
@@ -303,6 +309,8 @@ task's commit body. Length targets are soft.
     session, then green → merged; red twice → `failed`, PR left open; behind then red → the CI-fix session runs on the updated head.
   - audits PR red → `failed`, no CI-fix session. Conflicted → `failed`, `conflicts` filled. Closed → `stopped`. `gh pr merge` refused → `failed`.
   - install failure → `failed` before any session; session exits with no or invalid `round.json` → `failed`; `checks.result: "fail"` → `failed`.
+  - CI-fix session exits with no or invalid `ci-fix-r<n>.json`, or `checks.result: "fail"` → `failed`, nothing pushed; valid and `pass` → the
+    driver pushes the new commit and waits again.
   - Review Focus 5 / resume: `loop.json` at `step: { round: 1, at: "pr-fix" }` with the recorded PR `MERGED` on GitHub → no push, measuring continues;
     `at: "session"` with a committed local audits branch → worktree's uncommitted changes discarded, session respawned with `resume-audit <runFile>`;
     `at: "session"` without that commit → respawned without `resume-audit` (step 1); `at: "pr-audit"` with the PR open → no new push or PR, waiting
