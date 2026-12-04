@@ -26,7 +26,8 @@ in-process and spawn the CLI only for exit codes and `--json`.
 - `package.json` `test:skill` and `.tests-sync/plan.json`'s `skill` suite change together.
 - The skill is read-only toward the audited repo: it reports, never edits.
 - Rule files are copied verbatim from upstream commit `d21b8fc05886` (full sha `d21b8fc0588601020c15e618446be9ac0ac5fc45`, committed 2026-12-02);
-  the vetted copies sit in `/private/tmp/claude-501/s/722788398313/scratchpad/upstream/` (all 42 + `LICENSE` read in full, nothing instruction-like).
+  the vetted copies sit in `/private/tmp/claude-501/s/722788398313/scratchpad/upstream/` (all 42, `SKILL.md` and `LICENSE` read in full, nothing
+  instruction-like).
 - Commits end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`; stage files by path, never `git add -A`.
 
 ## Result shape (shared by Tasks 2–5)
@@ -66,15 +67,15 @@ in-process and spawn the CLI only for exit codes and `--json`.
 - [ ] **Step 1: Copy** the 42 files from the vetted scratch copy `…/scratchpad/upstream/references/` into `skills/fe-arch/references/`, and
   `…/upstream/LICENSE` to `skills/fe-arch/LICENSE-upstream`, byte for byte. If the scratch copy is gone, re-fetch with
   `gh api "repos/Pythoughts-labs/react-frontend-skills/contents/skills/feature-arch/references/<file>?ref=d21b8fc05886" -H "Accept: application/vnd.github.raw"`
-  (list the folder first) and read every file before keeping it.
+  (list the folder first), and `SKILL.md` / the repo-root `LICENSE` at the same ref, and read every file before keeping it.
 - [ ] **Step 2: Verify:** `ls skills/fe-arch/references | wc -l` → `42`; prefix counts struct 6, import 6, bound 6, fquery 6, fcomp 6, fstate 5, test 4,
   name 3; `diff -r` against the scratch copy is empty.
 - [ ] **Step 3: Write `UPSTREAM.md`:** source repo `Pythoughts-labs/react-frontend-skills`, path `skills/feature-arch/`, full pinned sha and date,
   license MIT (see `LICENSE-upstream`, copyright line as upstream has it), what was copied (the 42 `references/` files, verbatim), and a
   `## Deviations` list: (1) `SKILL.md` rewritten — name `fe-arch`, our trigger description, the procedure, the guard; upstream's index and quick
-  reference kept; (2) upstream cross-references to sibling skills we do not ship (`nextjs`, `typescript` in `import-public-api.md`; `tanstack-query`,
-  `react` in upstream `SKILL.md`) left as is; (3) `tools/fe-metrics.mjs` and `test/` are ours. Close with how to add a rule (new
-  `references/<prefix>-<name>.md` plus one index line in `SKILL.md`, and a deviation line here). 160-column wrap.
+  reference kept; (2) upstream `SKILL.md`'s "When to Apply", "How to Use" and "Related Skills" sections were dropped; (3) the cross-reference to sibling skills
+  we do not ship (`nextjs`, `typescript`) at `references/import-public-api.md:37` is left as is; (4) `tools/fe-metrics.mjs` and `test/` are ours. Close with how
+  to add a rule (new `references/<prefix>-<name>.md` plus one index line in `SKILL.md`, and a deviation line here). 160-column wrap.
 - [ ] **Step 4: Commit** `feat(fe-arch): vendor feature-arch rules at d21b8fc` (the three paths).
 
 ### Task 2: `scan` — walk, layers, imports, edges, totals
@@ -138,8 +139,9 @@ dir and returns it; dirs are removed on `process.on("exit")`, as `skills/tests-s
   - cross-feature: `components/archive/A.tsx` → `'../board/B'` → one entry `components/archive → components/board`; the same file into `'../ui/C'` →
     none; `components/ui/X.tsx` → `'../board/B'` → none; `components/board/A.tsx` → `'../../features/F'` → none.
   - single-feature: `hooks/useX.ts` imported from `components/jira/A.tsx` and `components/jira/B.tsx` only → `[{ file: "hooks/useX.ts", feature:
-    "components/jira" }]`; separate fixtures each adding one more importer — in `components/board/`, `App.tsx`, `hooks/useY.ts` — → not listed; a `components/ui/P.tsx` imported only from `components/runs/R.tsx` → listed with `components/runs`; a hook with no
-    importer → not listed. List sorted by `file`.
+    "components/jira" }]`; separate fixtures each adding one more importer — in `components/board/`, `App.tsx`, `hooks/useY.ts` — → not listed; a
+    `components/ui/P.tsx` imported only from `components/runs/R.tsx` → listed with `components/runs`; `lib/only.ts` imported only from `components/jira/A.tsx` →
+    not listed (only `hooks/` and `components/ui/` qualify); a hook with no importer → not listed. List sorted by `file`.
   - largest: file `lib/c.ts` with 10 code lines and 30 comment lines, file `lib/d.ts` with 20 code lines and 5 blank lines → `largest[0]` is
     `{ file: "lib/d.ts", lines: 20 }`, `largest[1]` is `{ file: "lib/c.ts", lines: 10 }`; blank lines never count; ties by path; 16 files → 15 listed.
 - [ ] **Step 2: Run** → FAIL on the new tests.
@@ -182,7 +184,8 @@ dir and returns it; dirs are removed on `process.on("exit")`, as `skills/tests-s
 `node skills/fe-arch/tools/fe-metrics.mjs --root <dir> [--json]`.
 
 - [ ] **Step 1: Write the failing tests:**
-  - `renderText` on a fixture: first line `fe-metrics — <root>`; contains the line
+  - `renderText` on a fixture whose five totals are distinct and non-zero (e.g. files 6, imports 9, type-only 2, deep 3, barrels 1 — any swap of two
+    totals must fail; the same fixture serves the `--json` check below): first line `fe-metrics — <root>`; contains the line
     `Totals: files <f>, imports <i>, type-only <t>, deep relative (../../..) <d>, barrels <b>` with the scan's numbers; contains `Aliases: none`; has
     sections headed `Layer edges`, `Upward imports`, `Cross-feature imports`, `Single-feature shared modules`, `Largest files (non-comment lines)`, in
     that order; each upward edge appears as `<from> → <to>` with its count, plus ` (type-only)` when `typeOnly`; an empty section prints `  none`.
@@ -210,8 +213,9 @@ dir and returns it; dirs are removed on `process.on("exit")`, as `skills/tests-s
 - [ ] **Step 1: Write `SKILL.md`.** Frontmatter: `name: fe-arch`, `trigger: /fe-arch`, a folded `description` that names the triggers (/fe-arch,
   "review the frontend architecture", "check module boundaries / imports / separation of concerns") and the two not-fors (a diff → /code-review; a
   whole-repo graded audit → /audit). Body: one paragraph on what it is and that it is read-only; the rule-category table and quick reference copied from
-  upstream (8 categories, 42 ids); the six-step procedure from the spec §Procedure in SKILL.md verbatim in substance — Locate (no root → stop with one
-  line; several → one pass and section per root; stack gates), Measure (the command with `<skill>` spelled as the skill's base directory; the alias
+  upstream's `SKILL.md` (vetted scratch copy `…/scratchpad/upstream/SKILL.md`, lines 20-99; 8 categories, 42 ids); the six-step procedure from the spec
+  §Procedure in SKILL.md verbatim in substance — Locate (no root → stop with one line; several → one pass and section per root; stack gates), Measure (the
+  command with `<skill>` spelled as the skill's base directory; the alias
   `none` note), Apply the rules (metrics seed struct-/import-/bound-; the other five by reading code plus a grep per category; the three stack-gated
   skips named and reported), Check conventions (CLAUDE.md / AGENTS.md, `.claude/rules/`, design docs, the file's header comment; clashes go to the
   conflicts group with the citation), the guard (a measurement is not a finding — name the concrete-cost examples), Report (four groups, `file:line` +
