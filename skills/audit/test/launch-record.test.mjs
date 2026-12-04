@@ -163,3 +163,17 @@ test("isRepoBusy: a live launch in another repo does not block", () => {
   putLaunch(home, "L1", { repo: "/x", status: "starting" });
   assert.deepEqual(isRepoBusy(home, "/r", T), { busy: false });
 });
+
+test("the board's failed carries the dashboard's reason, only when it takes the status", () => {
+  const file = launchFile(tmpHome(), "L1");
+  writeLaunch(file, rec({ status: "starting" }));
+  const failed = updateLaunch(file, "board", { status: "failed", reason: "the dashboard answered 500" }, T).record;
+  assert.equal(failed.status, "failed");
+  assert.equal(failed.reason, "the dashboard answered 500");
+  const other = launchFile(tmpHome(), "L2");
+  writeLaunch(other, rec({ status: "refused", reason: "preflight line" }));
+  assert.equal(updateLaunch(other, "board", { status: "failed", reason: "late" }, T).record.reason, "preflight line");
+  const third = launchFile(tmpHome(), "L3");
+  writeLaunch(third, rec({ status: "starting" }));
+  assert.equal(updateLaunch(third, "board", { reason: "no status" }, T).record.reason, undefined);
+});

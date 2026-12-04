@@ -294,7 +294,11 @@ export type BoxState =
   | 'opened'
   | 'failed'
   | 'lost'
-  | 'refused';
+  | 'refused'
+  | 'audited';
+
+/** The mock's tone of a box: green reached or measured, amber needs-human or opened, red failed, grey stopped. */
+export type BoxTone = 'green' | 'amber' | 'red' | 'grey';
 
 /** One box of the run view: the board-run spec's §6 table row as data. */
 export type Box = {
@@ -306,8 +310,18 @@ export type Box = {
   trail: (number | null)[];
   elapsedFrom: string | null;
   reason: string | null;
-  session: { surface: LaunchSurface; id: string; url: string; stopCommand: string | null } | null;
+  /** `hover` is the Session button's tooltip: "To stop it, run: <stopCommand>" on a live loop. */
+  session: { surface: LaunchSurface; id: string; url: string; stopCommand: string | null; hover: string | null } | null;
   prs: { number: number; url: string }[];
+  /** The ended boxes' total-time end; null while the run is live. */
+  elapsedTo: string | null;
+  tone: BoxTone | null;
+  /** Hover on the current step: "fixing a red check" on a CI-fix. */
+  stepTip: string | null;
+  /** Whether the box carries a dismiss x: ended, lost, refused, a Desktop launch still starting, a typed or pre-driver audit with no word. */
+  dismissable: boolean;
+  launchId: string;
+  loopId: string | null;
 };
 
 /** `GET /api/rows/:row/live`. */

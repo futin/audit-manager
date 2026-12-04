@@ -1,0 +1,267 @@
+import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import request from 'supertest';
+
+import { composeCommand } from '../../shared/launch';
+import { rowId } from '../../server/src/registry/row-id';
+import { bootApp, makeHome, makeRepo, measuredRun, writeRegistry } from '../fixtures';
+import { startStub, type Reply } from './agents-stub';
+
+const MIN = 60_000;
+const iso = (agoMin: number) => new Date(Date.now() - agoMin * MIN).toISOString();
+
+/** Every path under `dir` with its type, size and mtime, so any create, write or touch shows as a difference. */
+function listing(dir: string): string[] {
+  const out: string[] = [];
+  const walk = (d: string) => {
+    for (const name of readdirSync(d).sort()) {
+      const p = join(d, name);
+      const st = lstatSync(p);
+      out.push(`${p} ${st.isDirectory() ? 'dir' : 'file'} ${st.size} ${st.mtimeMs}`);
+      if (st.isDirectory()) walk(p);
+    }
+  };
+  walk(dir);
+  return out;
+}
+
+describe('launch routes', () => {
+  let app: NestExpressApplication;
+  let home: string;
+  let root: string;
+  let repo: string;
+  let id: string;
+  let routes: Record<string, Reply>;
+  let stub: Awaited<ReturnType<typeof startStub>>;
+
+  beforeEach(async () => {
+    home = makeHome();
+    root = makeHome();
+    repo = makeRepo(root, 'app', [{ file: '2026-11-30-audit.json', run: measuredRun('20261130T090000-aaaaaaa', { tests: 60, docs: 70 }) }]);
+    id = rowId(repo);
+    writeRegistry(home, [{ path: repo, scope: '.', name: 'app', registeredAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-02T00:00:00.000Z' }]);
+    routes = {
+      'GET /api/health': { body: { spawnAvailable: true, desktopAvailable: true, spawnMaxPermission: 'auto' } },
+      'GET /api/configs': { body: { projects: [{ dirName: 'app-proj', path: repo }] } },
+      'POST /api/spawn': { body: { sessionId: 'sess-1' } }
+    };
+    stub = await startStub(routes);
+    process.env.AM_AGENTS_URL = stub.url;
+    app = await bootApp({ AM_HOME: home, AM_PROJECTS_ROOT: root });
+  });
+  afterEach(async () => {
+    delete process.env.AM_AGENTS_URL;
+    await app.close();
+    await stub.close();
+  });
+
+  const http = () => request(app.getHttpServer());
+  const measure = { kind: 'measure', surface: 'dashboard', model: 'sonnet', effort: 'high', dims: ['docs'], depth: 'quick', serial: false, full: false };
+  const launches = () => readdirSync(join(home, 'launches')).map((f) => JSON.parse(readFileSync(join(home, 'launches', f), 'utf8')));
+  const writeRecord = (launchId: string, extra: object) => {
+    mkdirSync(join(home, 'launches'), { recursive: true });
+    const at = iso(1);
+    writeFileSync(
+      join(home, 'launches', `${launchId}.json`),
+      JSON.stringify({ schema: 1, launchId, row: id, repo, kind: 'measure', surface: 'dashboard', status: 'started', startedAt: at, updatedAt: at, beat: at, ...extra })
+    );
+  };
+  const writeLoop = (loopId: string, extra: object) => {
+    mkdirSync(join(home, 'improve', loopId), { recursive: true });
+    writeFileSync(join(home, 'improve', loopId, 'loop.json'), JSON.stringify({ schema: 1, loopId, repo, kind: 'improve', dimension: 'tests', maxRounds: 3, target: { score: 100 }, status: 'round', rounds: [], startedAt: iso(30), beat: iso(1), ...extra }));
+  };
+
+  describe('POST launches', () => {
+    it('a Measure: writes the record, spawns on the dashboard with auto and one-shot, records the session', async () => {
+      const res = await http().post(`/api/rows/${id}/launches`).send(measure).expect(200);
+      const [record] = launches();
+      expect(res.body).toEqual({ launchId: record.launchId });
+      expect(record.launchId).toMatch(/^\d{8}T\d{6}-[0-9a-f]{6}$/);
+      expect(record).toMatchObject({ schema: 1, row: id, repo, kind: 'measure', dims: ['docs'], status: 'starting', sessionId: 'sess-1', model: 'sonnet' });
+      expect(record.command).toBe(composeCommand(measure as never, record.launchId));
+      expect(record.command).toBe(`/improve measure docs --launch ${record.launchId}`);
+      const spawn = stub.seen.find((s) => s.url === '/api/spawn');
+      expect(spawn?.body).toEqual({ project: 'app-proj', prompt: record.command, model: 'sonnet', effort: 'high', surface: 'dashboard', permissionMode: 'auto', oneShot: true });
+    });
+
+    it('an Improve', async () => {
+      const body = { kind: 'improve', surface: 'dashboard', model: 'opus', effort: 'max', dim: 'tests', target: 90, rounds: 2 };
+      await http().post(`/api/rows/${id}/launches`).send(body).expect(200);
+      expect(launches()[0].command).toMatch(/^\/improve tests to 90 max 2 --launch /);
+    });
+
+    it('a launch id in the body is ignored', async () => {
+      const res = await http().post(`/api/rows/${id}/launches`).send({ ...measure, launchId: '../../evil' }).expect(200);
+      expect(res.body.launchId).toMatch(/^\d{8}T\d{6}-[0-9a-f]{6}$/);
+    });
+
+    it('two simultaneous POSTs: one 200, one 409 run-live', async () => {
+      const [a, b] = await Promise.all([http().post(`/api/rows/${id}/launches`).send(measure), http().post(`/api/rows/${id}/launches`).send(measure)]);
+      expect([a.status, b.status].sort()).toEqual([200, 409]);
+      const loser = a.status === 409 ? a : b;
+      expect(loser.body.code).toBe('run-live');
+      expect(loser.body.message).toBe('docs is running on this repo: one run at a time');
+      expect(launches()).toHaveLength(1);
+    });
+
+    it('a live typed loop gives 409 run-live naming its dimension', async () => {
+      writeLoop('L-typed', {});
+      const res = await http().post(`/api/rows/${id}/launches`).send(measure).expect(409);
+      expect(res.body).toEqual({ message: 'tests is running on this repo: one run at a time', code: 'run-live' });
+    });
+
+    it('agents-down, desktop-unavailable, project-unknown and permission-ceiling', async () => {
+      const post = (b: object = measure) => http().post(`/api/rows/${id}/launches`).send(b);
+      routes['GET /api/health'] = { body: { spawnAvailable: false } };
+      expect((await post().expect(409)).body).toEqual({
+        message: 'The dashboard on this machine did not answer, so nothing can be started from here. Copy the command and type it instead.',
+        code: 'agents-down'
+      });
+      routes['GET /api/health'] = { body: { spawnAvailable: true, desktopAvailable: false, spawnMaxPermission: 'auto' } };
+      expect((await post({ kind: 'measure', surface: 'desktop', dims: null, depth: 'quick', serial: false, full: false }).expect(409)).body).toEqual({
+        message: 'The desktop app is not available to the dashboard: run on Dashboard',
+        code: 'desktop-unavailable'
+      });
+      routes['GET /api/health'] = { body: { spawnAvailable: true, spawnMaxPermission: 'acceptEdits' } };
+      expect((await post().expect(409)).body).toEqual({
+        message: "The dashboard's permission ceiling is below auto: raise it in the dashboard to run from the board",
+        code: 'permission-ceiling'
+      });
+      routes['GET /api/health'] = { body: { spawnAvailable: true, spawnMaxPermission: 'auto' } };
+      routes['GET /api/configs'] = { body: { projects: [] } };
+      expect((await post().expect(409)).body).toEqual({ message: 'open this repo once in Claude Code, or pin it in the dashboard', code: 'project-unknown' });
+      expect(() => launches()).toThrow();
+    });
+
+    it('a refused spawn answers 502 and marks the record failed with the reason', async () => {
+      routes['POST /api/spawn'] = { status: 500, body: { error: 'no such project' } };
+      const res = await http().post(`/api/rows/${id}/launches`).send(measure).expect(502);
+      expect(res.body.message).toBe('no such project');
+      expect(launches()[0]).toMatchObject({ status: 'failed', reason: 'no such project' });
+      // a failed record does not hold the repo
+      routes['POST /api/spawn'] = { body: { sessionId: 's2' } };
+      await http().post(`/api/rows/${id}/launches`).send(measure).expect(200);
+    });
+
+    it('hostile or out-of-vocabulary bodies are 400, an unknown row 404, a foreign Host 403', async () => {
+      const bad = [{}, 'x', null, { ...measure, kind: '../x' }, { ...measure, model: 'gpt' }, { ...measure, dims: ['nope'] }, { ...measure, dims: [] }, { kind: 'improve', surface: 'desktop' }, { kind: 'improve', surface: 'dashboard', dim: 'tests', target: 50, rounds: 2 }, { ...measure, surface: 'desktop' }];
+      for (const b of bad) await http().post(`/api/rows/${id}/launches`).send(b as never).expect(400);
+      await http().post('/api/rows/nope/launches').send(measure).expect(404);
+      await http().post(`/api/rows/${id}/launches`).set('Host', 'evil.example:4323').send(measure).expect(403);
+      expect(() => launches()).toThrow();
+    });
+  });
+
+  describe('GET live', () => {
+    const live = () => http().get(`/api/rows/${id}/live`);
+
+    it('no records', async () => {
+      expect((await live().expect(200)).body).toEqual({ live: false, repo: null, dims: {}, allowAutoMerge: null });
+      await http().get('/api/rows/nope/live').expect(404);
+    });
+
+    it('a Measure with no dims boxes every applicable dimension, then only the loop dims', async () => {
+      writeRecord('L1', { dims: null, depth: 'deep', allowAutoMerge: false });
+      const before = (await live().expect(200)).body;
+      expect(before.live).toBe(true);
+      expect(Object.keys(before.dims).sort()).toEqual(['architecture', 'bugs', 'db', 'docs', 'fe-be', 'runtime', 'security', 'tests']);
+      expect(before.repo).toMatchObject({ head: 'Auditing the whole repo · deep', sub: '8 dimensions · one PR' });
+      expect(before.allowAutoMerge).toBe(false);
+      writeLoop('M1', { kind: 'measure', dims: ['docs', 'tests'], dimension: undefined, target: undefined, launch: 'L1', allowAutoMerge: true, step: { at: 'pr-audit', prs: {} } });
+      writeRecord('L1', { dims: null, depth: 'deep', loopId: 'M1' });
+      const after = (await live().expect(200)).body;
+      expect(Object.keys(after.dims).sort()).toEqual(['docs', 'tests']);
+      expect(after.repo).toMatchObject({ head: 'Auditing 2 dimensions · deep', sub: '2 dimensions · one PR' });
+      expect(after.allowAutoMerge).toBe(true);
+    });
+
+    it('a typed loop draws on its dimension, and an unparsable record is skipped', async () => {
+      writeLoop('T1', { rounds: [{ n: 1, score: 80 }], step: { round: 2, at: 'pr-fix', session: 's7' } });
+      mkdirSync(join(home, 'launches'), { recursive: true });
+      writeFileSync(join(home, 'launches', 'junk.json'), '{');
+      const body = (await live().expect(200)).body;
+      expect(body.live).toBe(true);
+      expect(body.dims.tests).toMatchObject({ head: 'Improving · 2 of 3', stepAt: 'fix PR', trail: [80, null] });
+      expect(body.dims.tests.session.url).toBe('http://localhost:4173/?session=s7');
+    });
+
+    it('which record draws a card: ended stays beside a live run elsewhere, a new run replaces, a dismissed one draws nothing', async () => {
+      writeRecord('A-old', { kind: 'improve', dim: 'tests', loopId: 'E1', startedAt: iso(90), beat: iso(80) });
+      writeLoop('E1', { outcome: 'reached', startedAt: iso(90), endedAt: iso(70), launch: 'A-old', rounds: [{ n: 1, score: 95, prs: { audit: null, fix: { number: 3, url: 'u' } } }] });
+      writeRecord('B-docs', { kind: 'improve', dim: 'docs', loopId: 'E2', startedAt: iso(10) });
+      writeLoop('E2', { dimension: 'docs', startedAt: iso(10), launch: 'B-docs' });
+      let body = (await live().expect(200)).body;
+      expect(body.live).toBe(true);
+      expect(body.dims.tests).toMatchObject({ state: 'reached', head: 'Reached 95' });
+      expect(body.dims.docs).toMatchObject({ state: 'improving' });
+      // a newer run on tests replaces the ended box
+      writeRecord('C-tests', { kind: 'improve', dim: 'tests', loopId: 'E3', startedAt: iso(2) });
+      writeLoop('E3', { startedAt: iso(2), beat: iso(1), launch: 'C-tests' });
+      writeRecord('B-docs', { kind: 'improve', dim: 'docs', loopId: 'E2', startedAt: iso(10), dismissedAt: iso(5) });
+      body = (await live().expect(200)).body;
+      expect(body.dims.tests.state).toBe('improving');
+      expect(body.dims.docs).toBeUndefined();
+    });
+  });
+
+  describe('POST live/dismiss', () => {
+    const dismiss = (b: unknown) => http().post(`/api/rows/${id}/live/dismiss`).send(b as never);
+
+    it('an ended run: 204 and dismissedAt, then it draws nothing', async () => {
+      writeRecord('L1', { outcome: 'failed', reason: 'x' });
+      await dismiss({ launchId: 'L1' }).expect(204);
+      expect(launches()[0].dismissedAt).toBeDefined();
+      expect((await http().get(`/api/rows/${id}/live`).expect(200)).body).toMatchObject({ live: false, repo: null, dims: {} });
+    });
+
+    it('a live loop is 409 run-live', async () => {
+      writeRecord('L1', { kind: 'improve', dim: 'tests', loopId: 'P1' });
+      writeLoop('P1', { launch: 'L1' });
+      const res = await dismiss({ launchId: 'L1' }).expect(409);
+      expect(res.body).toEqual({ message: 'tests is running on this repo: one run at a time', code: 'run-live' });
+      await dismiss({ loopId: 'P1' }).expect(409);
+    });
+
+    it('a Desktop launch at starting, and a Measure with no beat for 6 min, are dismissable; one with a 2 min beat is not', async () => {
+      writeRecord('D1', { surface: 'desktop', status: 'starting' });
+      await dismiss({ launchId: 'D1' }).expect(204);
+      writeRecord('M6', { phase: 'audit', beat: iso(6), updatedAt: iso(6), startedAt: iso(7) });
+      await dismiss({ launchId: 'M6' }).expect(204);
+      writeRecord('M2', { phase: 'audit', beat: iso(2) });
+      await dismiss({ launchId: 'M2' }).expect(409);
+    });
+
+    it('a hand-typed loop: ended gives 204 and a small record; a live one 409', async () => {
+      writeLoop('H1', { outcome: 'budget', endedAt: iso(3), reason: 'budget', rounds: [{ n: 1, score: 71 }] });
+      await dismiss({ loopId: 'H1' }).expect(204);
+      const [record] = launches();
+      expect(record).toMatchObject({ schema: 1, loopId: 'H1', repo, origin: 'typed', status: 'started' });
+      expect(record.dismissedAt).toBeDefined();
+      expect((await http().get(`/api/rows/${id}/live`).expect(200)).body.dims).toEqual({});
+      writeLoop('H2', {});
+      await dismiss({ loopId: 'H2' }).expect(409);
+    });
+
+    it('400, 404', async () => {
+      await dismiss({}).expect(400);
+      await dismiss({ launchId: 'a', loopId: 'b' }).expect(400);
+      await dismiss({ launchId: '../x' }).expect(400);
+      await dismiss({ launchId: 7 }).expect(400);
+      await dismiss('x').expect(400);
+      await dismiss({ launchId: 'missing' }).expect(404);
+      await dismiss({ loopId: 'missing' }).expect(404);
+      await http().post('/api/rows/nope/live/dismiss').send({ launchId: 'x' }).expect(404);
+    });
+  });
+
+  it('writes nothing into the audited repo or its parent', async () => {
+    const before = listing(root);
+    expect(before.length).toBeGreaterThan(2);
+    await http().post(`/api/rows/${id}/launches`).send(measure).expect(200);
+    await http().get(`/api/rows/${id}/live`).expect(200);
+    writeLoop('H1', { outcome: 'stopped' });
+    await http().post(`/api/rows/${id}/live/dismiss`).send({ loopId: 'H1' }).expect(204);
+    expect(listing(root)).toEqual(before);
+  });
+});

@@ -87,7 +87,11 @@ export function updateLaunch(file, writer, patch, now) {
   for (const [key, value] of Object.entries(patch ?? {})) {
     if (fields.has(key)) record[key] = value;
   }
-  if (statuses.has(patch?.status) && record.status === "starting") record.status = patch.status;
+  if (statuses.has(patch?.status) && record.status === "starting") {
+    record.status = patch.status;
+    // The board's own `failed` (the dashboard refused the spawn) carries the dashboard's reason; `reason` is otherwise the skill's field.
+    if (writer === "board" && typeof patch.reason === "string") record.reason = patch.reason;
+  }
   record.updatedAt = now.toISOString();
   writeLaunch(file, record);
   return { record };
