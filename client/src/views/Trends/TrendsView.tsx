@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
 import type { Meta, RowSummary, RunListItem, TrendsResponse } from '../../../../shared/types';
 import { DatePicker, formatRange, type DatePickerChange } from '../../components/DatePicker';
-import { ApiDownError, getJson, isAbort } from '../../lib/api';
+import { useRowLoad } from '../../hooks/useRowLoad';
+import { ApiDownError, getJson } from '../../lib/api';
 import { formatDay, last30, todayLocal } from '../../lib/dates';
 import { bareRowText } from '../../lib/rows';
 import { RANGE_PRESETS, rangeQuery, type RangePresetId } from '../../lib/range';
@@ -26,7 +26,6 @@ export type TrendsViewProps = {
 };
 
 type Loaded = { trends: TrendsResponse; runs: RunListItem[] };
-type State = { key: string; loaded: Loaded } | { key: string; error: Error } | null;
 
 const go = (rowId: string, range: RangeValue) => {
   window.location.hash = routeHref({ view: 'trends', rowId, range });
@@ -83,26 +82,14 @@ export function TrendsView({ rows, meta, rowId, range, defaultRange, today = tod
   // Changes when the row's run set does: a new run moves the latest id, a removed older run the count. A refetch trigger only, never part of `key`, so the
   // old table stays on screen until the new answer arrives.
   const runSet = `${row?.latest?.runId}|${row?.runCount}`;
-  const [state, setState] = useState<State>(null);
-
-  useEffect(() => {
-    if (!row || row.state !== 'ok') return;
-    let live = true;
-    // Aborted in the cleanup, so a superseded fetch stops; its AbortError, like any late answer, never reaches setState.
-    const ctl = new AbortController();
-    const { signal } = ctl;
+  const current = useRowLoad<Loaded>(key, row?.state === 'ok', runSet, async (signal) => {
     const base = `/api/rows/${encodeURIComponent(rowId)}`;
-    Promise.all([getJson<TrendsResponse>(`${base}/trends?${query}`, { signal }), getJson<RunListItem[]>(`${base}/runs`, { signal })]).then(
-      ([trends, runs]) => live && setState({ key, loaded: { trends, runs } }),
-      (error: unknown) => live && !isAbort(error) && setState({ key, error: error instanceof Error ? error : new Error(String(error)) })
-    );
-    return () => {
-      live = false;
-      ctl.abort();
-    };
-    // `row` is read for its state and its run set only; a refreshed rows list refetches when the run set changes, not on every new row object.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, row?.state, runSet]);
+    const [trends, runs] = await Promise.all([
+      getJson<TrendsResponse>(`${base}/trends?${query}`, { signal }),
+      getJson<RunListItem[]>(`${base}/runs`, { signal })
+    ]);
+    return { trends, runs };
+  });
 
   if (!row) return <p className="tr-state">No such repo.</p>;
   if (row.state !== 'ok') {
@@ -114,7 +101,6 @@ export function TrendsView({ rows, meta, rowId, range, defaultRange, today = tod
     );
   }
 
-  const current = state && state.key === key ? state : null;
   const header = (line?: string, runs: RunListItem[] = [], columns?: TrendsResponse['columns']) => (
     <RepoHeader row={row} active="trends" line={line} picker={<RangePicker range={effective} runs={runs} rowId={rowId} today={today} columns={columns} />} />
   );
