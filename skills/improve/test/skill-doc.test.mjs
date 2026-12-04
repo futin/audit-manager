@@ -102,3 +102,32 @@ test("specialists.md has a ## docs section with exactly the four headings", () =
   assert.deepEqual(headings, ["Skill", "Fix step", "Guardrails", "Done check"]);
   assert.match(flat(docs), /docs-sync/);
 });
+
+// The improve skill: what a person types, and what the skill does with the driver's exit codes.
+const improve = fs.readFileSync(path.join(IMPROVE, "SKILL.md"), "utf8");
+
+test("improve's frontmatter triggers on /improve and the sentence forms", () => {
+  const front = improve.match(/^---\n([\s\S]*?)\n---\n/);
+  assert.ok(front, "SKILL.md has no frontmatter");
+  assert.match(front[1], /^name: improve$/m);
+  assert.match(flat(front[1]), /improve the tests grade/);
+  assert.match(flat(front[1]), /get docs to A/);
+});
+
+test("improve documents §4's invocation table verbatim", () => {
+  const s = flat(improve);
+  for (const cell of ["`/improve tests`", "`/improve docs to B` · `/improve docs to 85`", "`/improve security max 2`", "target 100, at most 3 fix rounds",
+    "At most 2 fix rounds (allowed 1–5)", "`F` is 0, always reached, so rejected"]) assert.ok(s.includes(cell), `invocation table lacks ${cell}`);
+});
+
+test("improve starts with loop.mjs start, reports status, never waits, and asks about a dead loop", () => {
+  const s = flat(improve);
+  assert.ok(s.includes("loop.mjs start --repo"));
+  assert.ok(s.includes("loop.mjs status --repo"));
+  assert.ok(s.includes("loop.mjs resume --loop") && s.includes("loop.mjs abandon --loop"));
+  assert.match(s, /never wait/i);
+  assert.match(s, /never push, open a PR, merge/i);
+  assert.match(s, /AskUserQuestion/);
+  assert.match(s, /resume of a dead loop is asked interactively/i);
+  assert.match(s, /\| 3 \|/);
+});
