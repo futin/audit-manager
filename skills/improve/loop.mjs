@@ -8,9 +8,13 @@
 //   node loop.mjs status --repo <dir>                                       one line per loop of the repo
 //   node loop.mjs resume --loop <dir>                                       spawn `run` detached for a dead, unfinished loop
 //   node loop.mjs abandon --loop <dir>                                      end an unfinished loop `stopped` (SIGTERM to a running driver); touches no branch or PR
+//   node loop.mjs measure-preflight --repo <dir> [--launch <id>] [deep] [serial] [full] [<dims>]   the Measure form's preflight (spec board-run §7.1)
+//   node loop.mjs measure-id --repo <dir>                                   the Measure session's loopId and worktree path; writes nothing
+//   node loop.mjs measure --repo <dir> --loop-id <id> --launch <id> [<dims>]   validate measure.json, write loop.json, spawn the driver
 //
 // Library: runLoop({ dir, runner, spawnSession, install, now, sleep }) — every side effect injected; cliMain(argv, deps) — the CLI, injectable too.
 import { spawn, spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,14 +22,14 @@ import { isMain, parseCli } from "../audit/cli.mjs";
 import { letterOf } from "../audit/grade.mjs";
 import { identityOf } from "../audit/identity.mjs";
 import { parseReportName } from "../audit/report-name.mjs";
-import { launchFile, readLaunch, updateLaunch } from "../audit/launch-record.mjs";
+import { LAUNCH_SCHEMA, launchFile, newLaunchId, readLaunch, updateLaunch, writeLaunch } from "../audit/launch-record.mjs";
 import { GRADED_STATUSES } from "../audit/run-schema.mjs";
 import { classifyPr, failingChecks } from "./github.mjs";
 import { SCHEMA, amHome, findLoops, isRunning, loopDir, newLoopId, readLoop, writeLoop } from "./loop-state.mjs";
-import { preflight } from "./preflight.mjs";
+import { preflight, preflightMeasure } from "./preflight.mjs";
 import { compareRecords, dimScore } from "./records.mjs";
 import { parseRequest } from "./request.mjs";
-import { readCiFix, readRound } from "./round.mjs";
+import { readCiFix, readMeasure, readRound } from "./round.mjs";
 import { afterRound } from "./stop.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
@@ -369,12 +373,12 @@ export async function runLoop(o) {
     return run;
   };
 
-  const openPr = async (wt, n, branch, text, lookup) => {
+  const openPr = async (wt, n, branch, text, lookup, footer = `_/improve loop \`${loop.loopId}\`, round ${n}._`) => {
     if (lookup) {
       const found = parseJson(await gh(wt, "pr", "list", "--head", branch, "--state", "all", "--json", "number,url"), "gh pr list")[0];
       if (found) return { number: found.number, url: found.url };
     }
-    const body = `${text.body.trimEnd()}\n\n_/improve loop \`${loop.loopId}\`, round ${n}._\n`;
+    const body = `${text.body.trimEnd()}\n\n${footer}\n`;
     const url = lastLine(await gh(wt, "pr", "create", "--base", def, "--head", branch, "--title", text.title, "--body", body));
     const number = Number(/\/pull\/(\d+)/.exec(url)?.[1]);
     if (!number) fail(`${where}: gh pr create printed no PR URL`);
@@ -532,6 +536,86 @@ export async function runLoop(o) {
     save();
   };
 
+  /**
+   * The Measure form's driver path (spec board-run §7.1): the audits PR alone. Pushes `measure/<loopId>` (committed by the session in worktree wt-r1), opens
+   * the PR from measure.json, waits for every check, squash-merges when green and the repo allows auto-merge, fast-forwards the checkout, ends `merged`.
+   * Auto-merge off: green ends `opened`, the PR left for the owner. A red check ends `failed`: an audits PR has nothing to fix.
+   */
+  const runMeasure = async () => {
+    const wt = wtOf(1);
+    currentWt = wt;
+    const branch = `measure/${loop.loopId}`;
+    where = "measure pr-audit";
+    const m = readMeasure(path.join(dir, "measure.json"));
+    if (m.error) fail(`${where}: no valid measure.json (${m.error})`);
+    const step = (loop.step ??= { at: "pr-audit", prs: {} });
+    step.prs ??= {};
+    loop.status = "merging";
+    save();
+    if (!fs.existsSync(wt)) {
+      await git(loop.repo, "worktree", "prune");
+      await git(loop.repo, "worktree", "add", wt, branch);
+    }
+    let pr = step.prs.audit;
+    let expectHead = null;
+    if (!pr) {
+      await git(wt, "push", "origin", branch);
+      expectHead = (await git(wt, "rev-parse", branch)).trim();
+      pr = await openPr(wt, 1, branch, m.measure.prs.audit, true, `_/improve measure \`${loop.loopId}\`._`);
+      step.prs.audit = pr;
+      save();
+      await sleep(t.pollMs);
+    }
+    where = `measure pr-audit (PR #${pr.number})`;
+    let deadline = now() + t.checkMs;
+    let opened = false;
+    for (;;) {
+      const view = await viewPr(wt, pr.number);
+      let state = classifyPr(view);
+      const stale = expectHead && typeof view?.headRefOid === "string" && view.headRefOid !== expectHead;
+      if (stale && state !== "merged" && state !== "closed") state = "pending";
+      if (state === "merged") break;
+      if (state === "closed") throw new Halt("stopped", `${where}: closed by someone else, not merged`);
+      if (state === "conflicted") {
+        const conflicts = await trialMerge(wt);
+        fail(`${where}: GitHub reports conflicts${conflicts.length ? ` (${conflicts.join(", ")})` : ""}; PR left open`, { conflicts });
+      }
+      if (state === "behind") {
+        await updateBranch(wt, branch);
+        expectHead = (await git(wt, "rev-parse", branch)).trim();
+        deadline = now() + t.checkMs;
+        await sleep(t.pollMs);
+        continue;
+      }
+      if (state === "red") {
+        const names = failingChecks(view).map((c) => c.name).join(", ");
+        fail(`${where}: check red on the audits PR (${names}); its files are never edited, so nothing to fix; PR left open`);
+      }
+      if (state === "green") {
+        if (loop.allowAutoMerge !== true) {
+          opened = true;
+          break;
+        }
+        step.merging = true;
+        save();
+        await gh(wt, "pr", "merge", String(pr.number), "--squash");
+        break;
+      }
+      if (now() >= deadline) fail(`${where}: checks timed out after ${minutes(t.checkMs)} min; PR left open`);
+      await sleep(t.pollMs);
+    }
+    if (!opened) {
+      if ((await git(wt, "ls-remote", "--heads", "origin", branch)).trim()) await git(wt, "push", "origin", "--delete", branch);
+      pr.pulled = await pullDefault();
+    }
+    loop.rounds.push({ n: 1, ...(m.measure.run ? { run: m.measure.run } : {}), dims: loop.dims, prs: { audit: pr }, ...(lastSession ? { session: lastSession } : {}) });
+    finish(opened ? "opened" : "merged", opened ? `the audits PR #${pr.number} is open for you to merge: this repo does not allow auto-merge` : `the audits PR #${pr.number} merged`);
+    // Best effort, as a round's: a leftover worktree or local branch costs disk, not correctness.
+    if (fs.existsSync(wt)) await runner("git", ["-C", loop.repo, "worktree", "remove", "--force", wt]);
+    await runner("git", ["-C", loop.repo, "branch", "-D", branch]);
+    currentWt = null;
+  };
+
   /** One round, from its session (or the step it was killed at) to its measurement. */
   const playRound = async ({ n, final, pending, resume }) => {
     const wt = wtOf(n);
@@ -682,6 +766,10 @@ export async function runLoop(o) {
   try {
     def = parseJson(await gh(loop.repo, "repo", "view", "--json", "defaultBranchRef"), "gh repo view")?.defaultBranchRef?.name;
     if (!def) fail("start: gh repo view named no default branch");
+    if (loop.kind === "measure") {
+      await runMeasure();
+      return loop;
+    }
     let resume = loop.step ?? null;
     let n = resume?.round ?? loop.rounds.length + 1;
     let final = resume?.final === true;
@@ -723,7 +811,8 @@ export async function runLoop(o) {
 
 const USAGE =
   "usage: loop.mjs start --repo <dir> <dimension> [to <target>] [max <N>] | run --loop <dir> | status --repo <dir> | resume --loop <dir> |" +
-  " abandon --loop <dir> (start also takes --launch <id>)";
+  " abandon --loop <dir> (start also takes --launch <id>) | measure-preflight --repo <dir> [--launch <id>] [deep] [serial] [full] [<dims>] |" +
+  " measure-id --repo <dir> | measure --repo <dir> --loop-id <id> --launch <id> [<dims>]";
 
 /** Spawns `loop.mjs run --loop <dir>` detached, its output appended to `<dir>/logs/driver.log`. */
 export function spawnDetachedDriver(dir) {
@@ -781,16 +870,27 @@ export async function cliMain(argv, deps = {}) {
   const { abandonWaitMs = 30_000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = deps;
   const { log = console.log, error = console.error } = deps;
   const [sub, ...rest] = argv;
-  const parsed = parseCli(rest, { repo: { type: "string" }, loop: { type: "string" }, launch: { type: "string" } });
+  const parsed = parseCli(rest, { repo: { type: "string" }, loop: { type: "string" }, launch: { type: "string" }, "loop-id": { type: "string" } });
   const v = parsed?.values ?? {};
   const pos = parsed?.positionals ?? [];
-  const wants = { start: "repo", status: "repo", run: "loop", resume: "loop", abandon: "loop" }[sub];
+  const wants = {
+    start: "repo", status: "repo", run: "loop", resume: "loop", abandon: "loop", "measure-preflight": "repo", "measure-id": "repo", measure: "repo",
+  }[sub];
   const other = wants === "repo" ? "loop" : "repo";
-  if (!parsed || !wants || !v[wants] || v[other] !== undefined || (sub !== "start" && (pos.length || v.launch !== undefined))) {
+  const takesWords = sub === "start" || sub === "measure-preflight" || sub === "measure";
+  const takesLaunch = sub === "start" || sub === "measure-preflight" || sub === "measure";
+  if (
+    !parsed || !wants || !v[wants] || v[other] !== undefined || (!takesWords && pos.length) || (!takesLaunch && v.launch !== undefined) ||
+    (sub === "measure" ? !v.launch || !v["loop-id"] : v["loop-id"] !== undefined)
+  ) {
     error(USAGE);
     return 2;
   }
   const home = amHome(env);
+
+  if (sub === "measure-preflight" || sub === "measure-id" || sub === "measure") {
+    return measureCli(sub, { v, pos, home, runner, kill, spawnDriver, now, log, error });
+  }
 
   if (sub === "start") {
     const repoDir = path.resolve(v.repo);
@@ -846,7 +946,7 @@ export async function cliMain(argv, deps = {}) {
     if (!loops.length) log("no loops");
     for (const { loop } of loops) {
       const state = loop.outcome ? loop.status : isRunning(loop, { kill }) ? loop.status : `${loop.status} (dead)`;
-      log(`${loop.loopId} ${loop.dimension} status ${state} round ${roundOf(loop)} outcome ${loop.outcome ?? "-"}`);
+      log(`${loop.loopId} ${loop.kind === "measure" ? "measure" : loop.dimension} status ${state} round ${roundOf(loop)} outcome ${loop.outcome ?? "-"}`);
     }
     return 0;
   }
@@ -882,6 +982,108 @@ export async function cliMain(argv, deps = {}) {
 
   // abandon of a dead loop: the loop ends `stopped`; no branch, PR or worktree is touched.
   return writeStopped(dir, d.loop, "abandoned", { log, now });
+}
+
+/** The default branch's name and `origin/<default>`'s commit, fetched first; `{ error }` (one line) when either is unknown. */
+function defaultTip(repoDir, runner) {
+  let def;
+  try {
+    def = JSON.parse(runner("gh", ["repo", "view", "--json", "defaultBranchRef"], { cwd: repoDir }).stdout).defaultBranchRef.name;
+  } catch {
+    return { error: "gh repo view named no default branch" };
+  }
+  runner("git", ["-C", repoDir, "fetch", "origin", def]);
+  const sha = runner("git", ["-C", repoDir, "rev-parse", `origin/${def}`]);
+  return sha.status === 0 ? { def, sha: sha.stdout.trim() } : { error: `no origin/${def} in ${repoDir}: ${lastLine(sha.stderr)}` };
+}
+
+/** `measure-preflight`, `measure-id` and `measure`: the Measure form's three steps (spec board-run §5.1, §7.1). Resolves the exit code. */
+async function measureCli(sub, { v, pos, home, runner, kill, spawnDriver, now, log, error }) {
+  const repoDir = path.resolve(v.repo);
+
+  if (sub === "measure-id") {
+    const tip = defaultTip(repoDir, runner);
+    if (tip.error) return error(tip.error), 1;
+    const loopId = newLoopId(new Date(now()), "measure", tip.sha);
+    log(`loopId ${loopId}`);
+    log(`worktree ${path.join(loopDir(home, loopId), "wt-r1")}`);
+    return 0;
+  }
+
+  const gate = launchGate(home, v.launch);
+  if (gate.stop) return error(gate.stop), 1;
+  const req = parseRequest(["measure", ...pos]);
+
+  if (sub === "measure") {
+    const fail = (line) => (error(line), 1);
+    if (req.error) return fail(req.error);
+    if (!gate.file) return fail(`no launch record for ${v.launch}: run measure-preflight first and pass the id it printed`);
+    if (!/^[A-Za-z0-9._-]+$/.test(v["loop-id"]) || v["loop-id"].startsWith(".")) return fail(`loop id "${v["loop-id"]}" is not one path segment`);
+    const dir = loopDir(home, v["loop-id"]);
+    const m = readMeasure(path.join(dir, "measure.json"));
+    if (m.error) return fail(m.error);
+    const dims = req.dims ?? m.measure.dims;
+    if (!dims) return fail(`${path.join(dir, "measure.json")}: name the dimensions the record measured: dims`);
+    const launch = readLaunch(gate.file).record;
+    const loopId = v["loop-id"];
+    writeLoop(dir, {
+      schema: SCHEMA,
+      loopId,
+      kind: "measure",
+      repo: identityOf(repoDir),
+      dims,
+      status: "merging",
+      step: { at: "pr-audit", prs: {} },
+      rounds: [],
+      stopCommand: `node ${SELF} abandon --loop ${dir}`,
+      launch: v.launch,
+      allowAutoMerge: launch.allowAutoMerge === true,
+      startedAt: new Date(now()).toISOString(),
+    });
+    updateLaunch(gate.file, "skill", { loopId }, new Date(now()));
+    const { pid, logFile } = spawnDriver(dir);
+    recordPid(dir, pid);
+    log(`loop ${dir}`);
+    log(`log ${logFile}`);
+    return 0;
+  }
+
+  // measure-preflight: under a known launch every refusal is written into the record as well as printed; a typed one makes its own record on a pass.
+  const refuse = (line, allowAutoMerge) => {
+    if (gate.file) {
+      updateLaunch(gate.file, "skill", { status: "refused", reason: line, ...(typeof allowAutoMerge === "boolean" ? { allowAutoMerge } : {}) }, new Date(now()));
+    }
+    return error(line), 1;
+  };
+  if (req.error) return refuse(req.error);
+  const { refusal, allowAutoMerge } = preflightMeasure({ repoDir, dims: req.dims, amHome: home, runner, launchId: v.launch, now: new Date(now()) });
+  if (refusal) return refuse(refusal, allowAutoMerge);
+  let launchId = v.launch;
+  if (gate.file) {
+    updateLaunch(gate.file, "skill", { status: "started", phase: "audit", allowAutoMerge, beat: new Date(now()).toISOString() }, new Date(now()));
+  } else {
+    const at = new Date(now());
+    launchId = newLaunchId(at, crypto.randomBytes(3).toString("hex"));
+    writeLaunch(launchFile(home, launchId), {
+      schema: LAUNCH_SCHEMA,
+      launchId,
+      origin: "typed",
+      kind: "measure",
+      repo: identityOf(repoDir),
+      depth: req.depth,
+      serial: req.serial,
+      full: req.full,
+      dims: req.dims,
+      status: "started",
+      phase: "audit",
+      allowAutoMerge,
+      startedAt: at.toISOString(),
+      beat: at.toISOString(),
+      updatedAt: at.toISOString(),
+    });
+  }
+  log(`launch ${launchId}`);
+  return 0;
 }
 
 /** Ends `loop` `stopped` with `what` and the kept worktree as its reason, and says so. */

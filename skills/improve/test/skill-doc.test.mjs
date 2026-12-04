@@ -131,3 +131,18 @@ test("improve starts with loop.mjs start, reports status, never waits, and asks 
   assert.match(s, /resume of a dead loop is asked interactively/i);
   assert.match(s, /\| 3 \|/);
 });
+
+test("improve's Measure steps: the three subcommands in order, --trace <launchId>, the monorepo pre-answer, the PR title; improve-round passes --no-trace", () => {
+  const s = flat(section(improve, "Measure"));
+  const at = ["loop.mjs measure-preflight", "loop.mjs measure-id", "/audit <the Measure words> --trusted --trace <launchId>", "measure.json", "loop.mjs measure --repo"].map((w) => {
+    const i = s.indexOf(w);
+    assert.ok(i >= 0, `no ${w}`);
+    return i;
+  });
+  assert.deepEqual([...at].sort((a, b) => a - b), at, "the Measure steps are out of order");
+  assert.match(s, /monorepo workspace question[^.]*`all`/);
+  assert.ok(s.includes("docs: add the <day> audit report"));
+  assert.ok(s.includes(".github/pull_request_template.md"));
+  assert.match(s, /Desktop only[^.]*waits for the owner's go before step 2/);
+  assert.match(flat(round), /\/audit deep <dim> --no-trace/);
+});

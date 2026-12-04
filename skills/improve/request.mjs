@@ -20,8 +20,35 @@ const targetOf = (token) => {
   return band ? band[1] : null;
 };
 
-/** `/improve` tokens → `{ dimension, target: { score, grade, source }, maxRounds }`, or `{ error }` naming the allowed forms. */
+const MEASURE_USAGE = "usage: /improve measure [deep] [serial] [full] [<dimension>,<dimension>…]";
+
+/** The Measure form's words (`/audit`'s own grammar, in any order) → `{ kind: 'measure', depth, serial, full, dims }`, or `{ error }` naming the first bad token. */
+function parseMeasure(words) {
+  let depth = "quick";
+  let serial = false;
+  let full = false;
+  let dims = null;
+  for (const word of words) {
+    if (word === "deep") depth = "deep";
+    else if (word === "serial") serial = true;
+    else if (word === "full") full = true;
+    else if (dims === null && word !== "" && !word.startsWith("-")) {
+      const names = word.split(",");
+      const bad = names.find((n) => !DIMENSIONS.includes(n));
+      if (bad !== undefined) return { error: `unknown dimension "${bad}" in "${word}": use ${DIMENSIONS.join(", ")}. ${MEASURE_USAGE}` };
+      dims = [...new Set(names)];
+    } else return { error: `unexpected "${word}". ${MEASURE_USAGE}` };
+  }
+  if (full && depth !== "deep") return { error: "full needs deep: only a deep audit reads the coverage ledger" };
+  return { kind: "measure", depth, serial, full, dims };
+}
+
+/**
+ * `/improve` tokens → `{ dimension, target: { score, grade, source }, maxRounds }`, or `{ error }` naming the allowed forms. A first token `measure` is the
+ * Measure form (an audit that ends in an audits-only PR): `{ kind: 'measure', depth, serial, full, dims }`, `dims` null when none are named.
+ */
 export function parseRequest(tokens) {
+  if (tokens?.[0] === "measure") return parseMeasure(tokens.slice(1));
   const [dimension, ...rest] = tokens ?? [];
   if (!DIMENSIONS.includes(dimension)) return { error: `dimension must be one of ${DIMENSIONS.join(", ")}. ${USAGE}` };
   let score = null;

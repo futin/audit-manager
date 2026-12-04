@@ -126,7 +126,7 @@ function fakeGh(w, args) {
   if (a === "pr" && b === "create") {
     const head = opt("--head");
     const n = w.nextPr++;
-    w.prs.set(n, { head, state: "OPEN", queue: [...w.views[head.endsWith("-audit") ? "audit" : "fix"]], title: opt("--title"), body: opt("--body") });
+    w.prs.set(n, { head, state: "OPEN", queue: [...w.views[head.endsWith("-audit") || head.startsWith("measure/") ? "audit" : "fix"]], title: opt("--title"), body: opt("--body") });
     return ok(`https://github.com/acme/widgets/pull/${n}\n`);
   }
   if (a === "pr" && b === "list") return ok("[]");
@@ -1472,4 +1472,244 @@ test("the CLI as a process: abandon works through the entry guard, no subcommand
   const u = spawnSync(process.execPath, [LOOP_MJS], { encoding: "utf8" });
   assert.equal(u.status, 2);
   assert.match(u.stderr, /usage: loop\.mjs/);
+});
+
+// ---- the Measure form (spec board-run §5.1, §7.1) ----
+
+const MEASURE_ID = "20261204T100000-measure-abc1234";
+const MEASURE_JSON = { schema: 1, run: "2026-12-04-audit.json", dims: ["docs", "tests"], prs: { audit: { title: "docs: add the 2026-12-04 audit report", body: "## What's new\n\nNone\n\n## Verification\n\naudit" } } };
+
+/** A Measure home: a registered repo, a launch record, and (when `json` is not null) the session's measure.json for MEASURE_ID. */
+function measureHome({ autoMerge = true, launch = {}, noRecord = false, json = MEASURE_JSON, record = { state: { dims: { docs: { status: "measured" }, tests: { status: "measured" } } } } } = {}) {
+  const h = launchHome({ autoMerge, record, launch: { kind: "measure", status: "starting", dim: undefined, ...launch } });
+  if (noRecord) fs.rmSync(h.file);
+  const dir = loopDir(h.home, MEASURE_ID);
+  if (json !== null) {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "measure.json"), typeof json === "string" ? json : JSON.stringify(json));
+  }
+  const cli = (argv, over = {}) => {
+    const c = capture();
+    let spawned = 0;
+    const NOW = Date.parse("2026-12-04T10:00:30Z");
+    const runner = (cmd, args) => {
+      const line = args.join(" ");
+      if (/remote get-url/.test(line)) return ok("git@github.com:acme/widgets.git\n");
+      if (args[0] === "api") return ok(JSON.stringify({ allow_auto_merge: autoMerge }));
+      if (/repo view/.test(line)) return ok(JSON.stringify({ defaultBranchRef: { name: "main" } }));
+      if (/rev-parse/.test(line)) return ok("abc1234deadbeef\n");
+      return ok();
+    };
+    return cliMain(argv, { env: { AM_HOME: h.home }, kill: dead, runner, now: () => NOW, spawnDriver: () => (spawned++, { pid: 5, logFile: "x" }), ...over, ...c }).then((code) => ({ code, out: c.out, spawned }));
+  };
+  return { ...h, dir, cli, pre: (extra = []) => cli(["measure-preflight", "--repo", h.repoDir, ...extra]) };
+}
+
+test("measure-preflight --launch, a pass: the record is started, phase audit, allowAutoMerge; the id is printed", async () => {
+  const h = measureHome();
+  const r = await h.pre(["--launch", h.launchId, "deep", "docs,tests"]);
+  assert.equal(r.code, 0, r.out.join("\n"));
+  assert.equal(h.rec().status, "started");
+  assert.equal(h.rec().phase, "audit");
+  assert.equal(h.rec().allowAutoMerge, true);
+  assert.deepEqual(r.out, [`launch ${h.launchId}`]);
+});
+
+test("measure-preflight --launch, auto-merge off: started with allowAutoMerge false, exit 0", async () => {
+  const h = measureHome({ autoMerge: false });
+  const r = await h.pre(["--launch", h.launchId]);
+  assert.equal(r.code, 0, r.out.join("\n"));
+  assert.equal(h.rec().status, "started");
+  assert.equal(h.rec().allowAutoMerge, false);
+});
+
+test("measure-preflight --launch, a refusal: refused with the line, exit 1; a bad request and the gate's stops likewise", async () => {
+  const h = measureHome({ record: { state: { dims: { docs: { status: "not-applicable" } } } } });
+  const r = await h.pre(["--launch", h.launchId, "docs"]);
+  assert.equal(r.code, 1);
+  assert.equal(h.rec().status, "refused");
+  assert.equal(h.rec().reason, r.out[0]);
+  assert.match(r.out[0], /docs as not-applicable/);
+  const b = measureHome();
+  const r2 = await b.pre(["--launch", b.launchId, "full"]);
+  assert.equal(r2.code, 1);
+  assert.equal(b.rec().reason, "full needs deep: only a deep audit reads the coverage ledger");
+  const f = measureHome({ launch: { status: "failed" } });
+  const r3 = await f.pre(["--launch", f.launchId]);
+  assert.deepEqual([r3.code, r3.out], [1, ["the board marked this launch failed"]]);
+});
+
+test("typed measure-preflight (no --launch) creates its own record; a second typed call on the repo is refused", async () => {
+  const h = measureHome({ noRecord: true });
+  const r = await h.pre(["deep", "serial", "tests,docs"]);
+  assert.equal(r.code, 0, r.out.join("\n"));
+  const id = /^launch (\S+)$/.exec(r.out[0])[1];
+  const rec = readLaunch(launchFile(h.home, id)).record;
+  assert.equal(rec.origin, "typed");
+  assert.equal(rec.kind, "measure");
+  assert.equal(rec.status, "started");
+  assert.equal(rec.phase, "audit");
+  assert.equal(rec.depth, "deep");
+  assert.equal(rec.serial, true);
+  assert.deepEqual(rec.dims, ["tests", "docs"]);
+  assert.equal(rec.repo, identityOf(h.repoDir));
+  const again = await h.pre(["deep"]);
+  assert.equal(again.code, 1);
+  assert.match(again.out[0], /is running on this repo: one run at a time/);
+});
+
+test("measure-preflight --launch <unknown id> creates a typed record and prints its new id", async () => {
+  const h = measureHome({ noRecord: true });
+  const r = await h.pre(["--launch", "nope"]);
+  assert.equal(r.code, 0, r.out.join("\n"));
+  const id = /^launch (\S+)$/.exec(r.out[0])[1];
+  assert.notEqual(id, "nope");
+  assert.equal(readLaunch(launchFile(h.home, id)).record.origin, "typed");
+});
+
+test("measure-id prints a loopId carrying `measure` and the worktree path, and writes nothing", async () => {
+  const h = measureHome({ json: null });
+  const before = fs.readdirSync(h.home).sort();
+  const r = await h.cli(["measure-id", "--repo", h.repoDir]);
+  assert.equal(r.code, 0, r.out.join("\n"));
+  assert.equal(r.out[0], "loopId 20261204T100030-measure-abc1234");
+  assert.equal(r.out[1], `worktree ${path.join(h.home, "improve", "20261204T100030-measure-abc1234", "wt-r1")}`);
+  assert.deepEqual(fs.readdirSync(h.home).sort(), before);
+  assert.equal(fs.existsSync(path.join(h.home, "improve")), false);
+});
+
+test("measure: a missing or invalid measure.json exits 1 naming the file and writes no loop", async () => {
+  for (const json of [null, "{not json", { schema: 1, prs: { audit: null } }]) {
+    const h = measureHome({ json, launch: { status: "started", phase: "audit" } });
+    const r = await h.cli(["measure", "--repo", h.repoDir, "--loop-id", MEASURE_ID, "--launch", h.launchId]);
+    assert.equal(r.code, 1);
+    assert.match(r.out[0], /measure\.json/);
+    assert.equal(r.spawned, 0);
+    assert.equal(fs.existsSync(path.join(h.dir, "loop.json")), false);
+    assert.equal(h.rec().loopId, undefined);
+  }
+});
+
+test("measure: a valid measure.json writes loop.json (kind, dims, merging, step, launch, allowAutoMerge, stopCommand), loopId into the record, spawns the driver", async () => {
+  const h = measureHome({ launch: { status: "started", phase: "audit", allowAutoMerge: false } });
+  const r = await h.cli(["measure", "--repo", h.repoDir, "--loop-id", MEASURE_ID, "--launch", h.launchId]);
+  assert.equal(r.code, 0, r.out.join("\n"));
+  assert.equal(r.spawned, 1);
+  const { loop } = readLoop(h.dir);
+  assert.equal(loop.kind, "measure");
+  assert.deepEqual(loop.dims, ["docs", "tests"]);
+  assert.equal(loop.status, "merging");
+  assert.deepEqual(loop.step, { at: "pr-audit", prs: {} });
+  assert.equal(loop.launch, h.launchId);
+  assert.equal(loop.allowAutoMerge, false);
+  assert.equal(loop.pid, 5);
+  assert.equal(loop.stopCommand, `node ${LOOP_MJS} abandon --loop ${h.dir}`);
+  assert.equal(h.rec().loopId, MEASURE_ID);
+  assert.equal(loop.dimension, undefined);
+  assert.equal(loop.target, undefined);
+});
+
+test("measure: the dims on the command line win over measure.json's; without any it is refused", async () => {
+  const h = measureHome({ launch: { status: "started" } });
+  const r = await h.cli(["measure", "--repo", h.repoDir, "--loop-id", MEASURE_ID, "--launch", h.launchId, "security"]);
+  assert.equal(r.code, 0, r.out.join("\n"));
+  assert.deepEqual(readLoop(h.dir).loop.dims, ["security"]);
+  const n = measureHome({ json: { ...MEASURE_JSON, dims: undefined }, launch: { status: "started" } });
+  const r2 = await n.cli(["measure", "--repo", n.repoDir, "--loop-id", MEASURE_ID, "--launch", n.launchId]);
+  assert.equal(r2.code, 1);
+  assert.match(r2.out[0], /dims/);
+});
+
+test("measure subcommands: usage errors", async () => {
+  const h = measureHome();
+  for (const argv of [["measure", "--repo", h.repoDir, "--launch", "x"], ["measure", "--repo", h.repoDir, "--loop-id", "i"], ["measure-id", "--repo", h.repoDir, "deep"],
+    ["measure-id", "--repo", h.repoDir, "--launch", "x"], ["start", "--repo", h.repoDir, "--loop-id", "i", "docs"]]) {
+    assert.equal((await h.cli(argv)).code, 2, argv.join(" "));
+  }
+});
+
+/** A Measure loop dir ready for the driver: loop.json (as `measure` writes it) and measure.json. */
+function measureLoop({ allowAutoMerge = true, step } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "measure-"));
+  const repo = path.join(root, "repo");
+  fs.mkdirSync(repo);
+  const dir = loopDir(path.join(root, "am"), MEASURE_ID);
+  writeLoop(dir, {
+    schema: SCHEMA, loopId: MEASURE_ID, kind: "measure", repo: identityOf(repo), dims: ["docs", "tests"], status: "merging", step: step ?? { at: "pr-audit", prs: {} }, rounds: [],
+    allowAutoMerge, startedAt: "2026-12-04T09:00:00.000Z",
+  });
+  fs.writeFileSync(path.join(dir, "measure.json"), JSON.stringify(MEASURE_JSON));
+  return { root, repo, dir };
+}
+
+test("Measure driver, merge allowed: push measure/<id>, PR from measure.json, squash-merge, outcome merged, step.merging while merging", async () => {
+  const s = measureLoop();
+  const w = world(s, { views: { audit: ["pending", "green"] } });
+  const merging = [];
+  const run = w.runner;
+  w.runner = (cmd, args) => {
+    if (cmd === "gh" && args[1] === "merge") merging.push(JSON.parse(fs.readFileSync(path.join(s.dir, "loop.json"), "utf8")).step?.merging);
+    return run(cmd, args);
+  };
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "merged", loop.reason);
+  assert.equal(loop.status, "done");
+  assert.equal(loop.step, undefined);
+  assert.deepEqual(merging, [true]);
+  assert.ok(w.calls.some((c) => c.endsWith(`push origin measure/${MEASURE_ID}`)));
+  assert.equal(prCreates(w).length, 1);
+  assert.match(prCreates(w)[0], new RegExp(`--head measure/${MEASURE_ID} `));
+  assert.equal(w.prs.get(10).title, "docs: add the 2026-12-04 audit report");
+  assert.equal(count(w, /gh pr merge 10 --squash/), 1);
+  assert.equal(w.sessions.length, 0, "the driver spawns no session: the Measure session ran the audit itself");
+  assert.equal(loop.rounds.length, 1);
+  assert.equal(loop.rounds[0].run, "2026-12-04-audit.json");
+  assert.equal(loop.rounds[0].prs.audit.number, 10);
+  assert.equal(typeof loop.rounds[0].prs.audit.pulled, "boolean");
+});
+
+test("Measure driver, auto-merge not allowed: green ends opened, the PR left open and never merged", async () => {
+  const s = measureLoop({ allowAutoMerge: false });
+  const w = world(s, {});
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "opened", loop.reason);
+  assert.equal(loop.status, "done");
+  assert.equal(count(w, /gh pr merge/), 0);
+  assert.equal(w.prs.get(10).state, "OPEN");
+  assert.equal(loop.rounds[0].prs.audit.number, 10);
+  assert.match(loop.reason, /PR #10/);
+});
+
+test("Measure driver, a red check: failed, nothing to fix, no session, PR left open", async () => {
+  const s = measureLoop();
+  const w = world(s, { views: { audit: ["pending", "red"] } });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /check red on the audits PR/);
+  assert.equal(count(w, /gh pr merge/), 0);
+  assert.equal(w.sessions.length, 0);
+});
+
+test("Measure driver, a missing measure.json: failed naming it", async () => {
+  const s = measureLoop();
+  fs.rmSync(path.join(s.dir, "measure.json"));
+  const loop = await drive(s, world(s, {}));
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /measure\.json/);
+});
+
+test("Measure driver resumed with the PR recorded: no push, no new PR, the wait goes on", async () => {
+  const s = measureLoop({ step: { at: "pr-audit", prs: { audit: { number: 10, url: "https://github.com/acme/widgets/pull/10" } } } });
+  const w = world(s, { prs: { 10: { head: `measure/${MEASURE_ID}`, views: ["green"] } } });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "merged", loop.reason);
+  assert.equal(count(w, /git -C \S+ push origin measure/), 0);
+  assert.equal(prCreates(w).length, 0);
+});
+
+test("CLI status names a Measure loop `measure`", async () => {
+  const s = measureLoop();
+  const c = capture();
+  await cliMain(["status", "--repo", s.repo], { env: { AM_HOME: path.join(s.root, "am") }, kill: dead, ...c });
+  assert.match(c.out[0], new RegExp(`^${MEASURE_ID} measure status merging \\(dead\\)`));
 });

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { preflight } from "../preflight.mjs";
+import { preflight, preflightMeasure } from "../preflight.mjs";
 import { identityOf } from "../../audit/identity.mjs";
 import { SCHEMA, writeLoop } from "../loop-state.mjs";
 import { LAUNCH_SCHEMA, launchFile, writeLaunch } from "../../audit/launch-record.mjs";
@@ -107,4 +107,35 @@ test("dimension not-applicable in the newest record", () => {
 
 test("repo not in the registry", () => {
   assert.match(preflight(base(setup({ registered: false }))).refusal, /registry|register/i);
+});
+
+// ---- the Measure form's preflight ----
+
+const mbase = (s, over = {}) => ({ repoDir: s.repoDir, dims: null, amHome: s.amHome, runner: runner(), ...over });
+
+test("preflightMeasure: all conditions met; auto-merge off is read, not a refusal; no run record is fine", () => {
+  assert.deepEqual(preflightMeasure(mbase(setup())), { refusal: null, allowAutoMerge: true });
+  assert.deepEqual(preflightMeasure(mbase(setup(), { runner: runner({ autoMerge: false }) })), { refusal: null, allowAutoMerge: false });
+  assert.deepEqual(preflightMeasure(mbase(setup({ record: null }), { dims: ["docs"] })), { refusal: null, allowAutoMerge: true });
+});
+
+test("preflightMeasure: remote, gh auth, registry, an unknown or not-applicable dimension; allowAutoMerge is null before it was read", () => {
+  const no = preflightMeasure(mbase(setup(), { runner: runner({ remote: "" }) }));
+  assert.match(no.refusal, /GitHub remote/);
+  assert.equal(no.allowAutoMerge, null);
+  assert.match(preflightMeasure(mbase(setup(), { runner: runner({ auth: 1 }) })).refusal, /gh auth login/);
+  const reg = preflightMeasure(mbase(setup({ registered: false })));
+  assert.match(reg.refusal, /registry|register/i);
+  assert.equal(reg.allowAutoMerge, true);
+  assert.match(preflightMeasure(mbase(setup(), { dims: ["nope"] })).refusal, /unknown dimension "nope"/);
+  const na = setup({ record: { state: { dims: { docs: { status: "not-applicable" } } } } });
+  assert.match(preflightMeasure(mbase(na, { dims: ["docs"] })).refusal, /docs as not-applicable/);
+  assert.equal(preflightMeasure(mbase(na, { dims: ["tests"] })).refusal, null);
+});
+
+test("preflightMeasure: a live run on the repo refuses; its own launch id is skipped", () => {
+  const s = setup();
+  const id = launchFor(s);
+  assert.equal(preflightMeasure(mbase(s, { now: NOW })).refusal, "An audit of the whole repo is running on this repo: one run at a time");
+  assert.equal(preflightMeasure(mbase(s, { now: NOW, launchId: id })).refusal, null);
 });

@@ -1,7 +1,7 @@
 ---
 name: improve
 description: >-
-  Start the /improve loop: raise one dimension's audit score by repeated audit-fix-PR-merge rounds that run unattended in a detached driver. Use for /improve <dim> [to <target>] [max <N>], "improve the tests grade", "get docs to A". Starts the loop and reports where its state and log are; it does not wait for it.
+  Start the /improve loop: raise one dimension's audit score by repeated audit-fix-PR-merge rounds that run unattended in a detached driver. Use for /improve <dim> [to <target>] [max <N>], "improve the tests grade", "get docs to A"; also /improve measure [deep] [serial] [full] [<dims>], an audit that ends in an audits-only PR. Starts the loop and reports where its state and log are; it does not wait for it.
 ---
 
 # /improve — raise one dimension's grade, unattended
@@ -62,6 +62,35 @@ node $CLAUDE_SKILL_DIR/loop.mjs abandon --loop <dir>
 
 `resume` continues from the recorded step and exits 1 when the loop is still running or already finished: relay that. `abandon` sets the outcome `stopped`;
 after it, offer to run `start` again. Report the loop directory and log the same way as for a fresh start.
+
+## Measure: `/improve measure [deep] [serial] [full] [<dims>] [--launch <launchId>]`
+
+An audit that ends in an audits-only PR (spec board-run §5.1, §7.1): the words are `/audit`'s own (`deep`, `serial`, `full`, a comma-separated dimension list;
+`full` without `deep` is refused). Unlike a loop, **you** run the audit, so it is the session the owner watches; the driver only lands the PR. Steps, in order:
+
+1. **Desktop only:** the first turn ends with the short plan (the audit's words, the repo) and the session waits for the owner's go before step 2. A headless
+   session goes straight on.
+2. `node $CLAUDE_SKILL_DIR/loop.mjs measure-preflight --repo <repo> [--launch <launchId>] <the Measure words, as typed>`. Exit 1 is a refusal (a bad word, a
+   live run, no remote, an unknown or not-applicable dimension): relay its line, start nothing; under `--launch` it is already written into the launch
+   record, and you never ask. On a pass it prints `launch <id>`: keep that id, the one you were given or, for a typed command, the one it made. It is
+   `<launchId>` below. A launch the board marked failed or dismissed stops with its line.
+3. `node $CLAUDE_SKILL_DIR/loop.mjs measure-id --repo <repo>` prints `loopId <id>` and `worktree <abs path>`; it writes nothing.
+4. A fresh worktree at that path on `origin/<default>`: `git -C <repo> fetch origin <default>` then `git -C <repo> worktree add --detach <path> origin/<default>`.
+   Install dependencies there as `/improve`'s round does (the lockfile's manager: `pnpm install --frozen-lockfile`, or `npm ci`; none without a lockfile).
+5. In that worktree run `/audit <the Measure words> --trusted --trace <launchId>` (`--trace <launchId>` is `/audit`'s internal word: it beats the launch
+   record instead of making a second one). Headless, pre-answer `/audit`'s monorepo workspace question as `improve-round` does: `all`, keep the root
+   census; the trust question: yes; resume a killed run, never a fresh one; no ledger seed; no backlog filing. Any other question: the answer that writes
+   nothing outside `audits/`. `--trusted` goes on the census command, as in `improve-round`'s table. If the audit writes no new run record, stop here and
+   say why: `--trace` has already recorded the failure.
+6. `git status --porcelain --untracked-files=all` must list paths under `audits/` only; then `git switch -C measure/<loopId>`, `git add audits/` and
+   `git commit -m "docs: add the <day> audit report"`.
+7. Write `<AM_HOME>/improve/<loopId>/measure.json` (`AM_HOME` defaults to `~/.audit-manager`): `{ "schema": 1, "run": "<the new run record's file name>",
+   "dims": [<the dimensions that record measured>], "prs": { "audit": { "title": "docs: add the <day> audit report", "body": "<…>" } } }`, `<day>` being
+   the record's date (`YYYY-MM-DD`). The body is `.github/pull_request_template.md` filled in (keep its `## What's new` and `## Verification` sections), or a
+   short summary when the repo has none. Step 8 validates the file and names it when it is wrong.
+8. `node $CLAUDE_SKILL_DIR/loop.mjs measure --repo <repo> --loop-id <loopId> --launch <launchId> [<dims>]` writes `loop.json`, writes `loopId` into the
+   launch record and spawns the driver detached. Report the loop directory and log it printed, and end the turn: never wait, push, open the PR or merge,
+   the driver does all three (it squash-merges when the repo allows auto-merge, otherwise leaves the PR open for the owner).
 
 ## Status
 

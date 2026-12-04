@@ -77,7 +77,8 @@ changed since its commit: reuse it (`reused` true, no audits branch, no audits P
 without round.json, naming the last line of its stderr.
 
 `{"run": null}` → run the audit: invoke this plugin's `audit` skill (`/audit`; namespaced it may be listed as `audit-manager:audit`) with the arguments
-`deep <dim>` — that is, `/audit deep <dim>`, nothing more — and follow it through its report, ledger, registration and state check. It is the normal incremental
+`deep <dim> --no-trace` — that is, `/audit deep <dim> --no-trace`, nothing more (`--no-trace` is `/audit`'s internal word: this round already has its
+loop.json, so the audit writes no trace record of its own) — and follow it through its report, ledger, registration and state check. It is the normal incremental
 run: add no `full`. `--trusted` is not an argument of `/audit`: it goes on the census command the audit skill runs, as the table says. Every question `/audit`
 can raise on the way has its answer here; ask none of them:
 
