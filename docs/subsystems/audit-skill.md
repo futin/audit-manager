@@ -64,8 +64,9 @@ decoded, and a link title and a trailing `:<line>` editor hint are dropped.
 The `deadCode` section runs knip and jscpd only when they are already installed. It looks them up through `AUDIT_KNIP_BIN` / `AUDIT_JSCPD_BIN` (an empty
 string means "not installed"), then `PATH`, and never in the audited repo's own `node_modules` — a checkout could commit an executable there, and a test
 plants one to prove it is never run. knip additionally runs only on a trusted checkout (`census.mjs --trusted`, `runCensus(repo, { trusted: true })`):
-it imports the repo's own knip config and every config its plugins detect, so on anything else it would execute that checkout's code, and without the
-flag it reports `untrusted` whatever `AUDIT_KNIP_BIN` names. jscpd needs no trust because it runs from a census-owned temp directory with the censused
+it imports the repo's own knip config and every config its plugins detect, so on anything else it would execute that checkout's code. The lookup comes
+first: a knip that is not found (an empty `AUDIT_KNIP_BIN` included) reports `not-installed`, and a knip that is found reports `untrusted` without the
+flag, whatever `AUDIT_KNIP_BIN` names. jscpd needs no trust because it runs from a census-owned temp directory with the censused
 dir passed by path, so it reads none of the checkout's jscpd config (`.jscpd.json`, `package.json`'s `jscpd` key); that config could otherwise turn on
 `blame`, an unhardened `git blame` that runs the checkout's filter drivers, or name a `store` module for jscpd to `require` (#71). The same temp directory
 takes its report and is removed afterwards; dupe paths are rebased onto the censused dir. Each tool's outcome is its own `status` (`ran`, `not-installed`, `untrusted`, `timed-out`, `failed`), so one tool breaking never hides
@@ -246,5 +247,5 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
   sources:
     - skills/audit/
   kind: subsystem
-  verified: 0f4c034c4eafed962053f9ec296b92bef79e17e8
+  verified: 986714cfea3bb962a7ebd963bd2f14993bbb86aa
 -->
