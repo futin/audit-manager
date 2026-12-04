@@ -51,7 +51,7 @@ claude plugin install audit-manager@audit-manager-marketplace
 
 ## Board
 
-A local, read-only board over the audits of every registered repo. It needs Docker. Start it and open http://localhost:5179:
+A local board over the audits of every registered repo: it reads them, and can start a run from the State page. It needs Docker. Start it and open http://localhost:5179:
 
 ```bash
 docker compose up
@@ -65,6 +65,14 @@ Optional settings go in `.env` (copy `.env.example`; every key is commented with
 | `AM_API_PORT` | Host port of the API (default 4323) |
 | `AM_PROJECTS_ROOT` | Tree mounted read-only into the server so registered repos resolve (default `~/Documents/custom-projects`) |
 | `AM_HOME` | Registry and board settings folder (default `~/.audit-manager`) |
+| `AM_AGENTS_URL` | claude-agents-dashboard's API as the server reaches it (default `http://host.docker.internal:4173`) |
+| `AM_AGENTS_PUBLIC_URL` | The dashboard as your browser reaches it, for the Session links (default `http://localhost:4173`) |
+| `AM_AGENTS_TOKEN` | The dashboard's token, sent as a bearer token on every call; from Docker the dashboard refuses writes without it |
+
+The State page's Run button starts an audit or an `/improve` loop in a session on this machine, and needs claude-agents-dashboard running (the three
+`AM_AGENTS_*` keys point at it); without it the modal offers the command to type by hand. A run draws as a box on its dimension's card, and the box's Session
+hover shows the `stopCommand` that stops a loop from a terminal. The board writes only into `AM_HOME` (launch records, settings, the registry), never into an
+audited repo.
 
 Both ports are published on `127.0.0.1` only. To reach the board from a phone on your tailnet, run `pnpm run tailnet` (`status` and `down` are the other
 subcommands); it serves the same port number over Tailscale.

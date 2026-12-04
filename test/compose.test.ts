@@ -36,6 +36,12 @@ describe('docker-compose.yml', () => {
     expect(code.some((line) => line.trim() === 'AM_HOME: ${AM_HOME:-${HOME}/.audit-manager}')).toBe(true);
   });
 
+  it('passes the dashboard settings through to the server', () => {
+    for (const name of ['AM_AGENTS_URL', 'AM_AGENTS_PUBLIC_URL', 'AM_AGENTS_TOKEN']) {
+      expect(code.some((line) => line.trim().startsWith(`${name}: $\{${name}:-`))).toBe(true);
+    }
+  });
+
   it('has no mongo service', () => {
     expect(code.join('\n')).not.toMatch(/mongo/i);
   });
@@ -59,6 +65,6 @@ describe('docker-compose.yml', () => {
 
 describe('.env.example', () => {
   it('names every variable compose reads', () => {
-    for (const name of ['AM_WEB_PORT', 'AM_API_PORT', 'AM_PROJECTS_ROOT', 'AM_HOME']) expect(env).toContain(name);
+    for (const name of ['AM_WEB_PORT', 'AM_API_PORT', 'AM_PROJECTS_ROOT', 'AM_HOME', 'AM_AGENTS_URL', 'AM_AGENTS_PUBLIC_URL', 'AM_AGENTS_TOKEN']) expect(env).toContain(name);
   });
 });

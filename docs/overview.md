@@ -42,7 +42,7 @@ the docs above describe what the code does now.
   orchestrating model makes the judgment calls; the zero-dependency `.mjs` scripts do everything deterministic. See
   [audit-skill.md](subsystems/audit-skill.md).
 - **The board owns no audit data.** Every request reads the registry and each registered repo's `audits/` folder straight off disk. It writes only its own
-  `settings.json` and, on Remove, `registry.json`; compose mounts the projects tree read-only. See [board.md](subsystems/board.md).
+  `settings.json`, the launch records of the runs it starts (`launches/`) and, on Remove, `registry.json`, all under `AM_HOME`; compose mounts the projects tree read-only. See [board.md](subsystems/board.md).
 - **The board shows the repo's state, not its newest run.** A run may measure only some dimensions, so each record carries a `state` block: every dimension's
   latest measurement plus one overall (`skills/audit/state.mjs`, [run-json.md](subsystems/run-json.md)). A repo's landing page, the Overview and the Trends
   grid read it; the Run page still shows one run as it was.
