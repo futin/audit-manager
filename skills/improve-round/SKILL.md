@@ -73,29 +73,32 @@ Otherwise first ask whether the newest record already on the default branch can 
     node "$CLAUDE_SKILL_DIR/../improve/decide.mjs" --repo <worktree> --dim <dim> --reusable
 
 It prints `{"run": <file name>}` or `{"run": null}`. A file name means that record is a deep run that measured `<dim>` and nothing outside `audits/` has
-changed since its commit: reuse it (`reused` true, no audits branch, no audits PR) and go to step 2.
+changed since its commit: reuse it (`reused` true, no audits branch, no audits PR) and go to step 2. If the script exits non-zero or prints no JSON, end
+without round.json, naming the last line of its stderr.
 
 `{"run": null}` → run the audit: invoke this plugin's `audit` skill (`/audit`; namespaced it may be listed as `audit-manager:audit`) with the arguments
-`deep <dim>` — that is, `/audit deep <dim>` — and follow it through its report, ledger, registration and state check. It is the normal incremental run:
-add no `full`. Every question `/audit` can raise on the way has its answer here; ask none of them:
+`deep <dim>` — that is, `/audit deep <dim>`, nothing more — and follow it through its report, ledger, registration and state check. It is the normal incremental
+run: add no `full`. `--trusted` is not an argument of `/audit`: it goes on the census command the audit skill runs, as the table says. Every question `/audit`
+can raise on the way has its answer here; ask none of them:
 
 | `/audit` would ask | Your answer |
 |---|---|
-| Trust the checkout? (step 1, census) | Yes: pass `--trusted`. The driver's preflight only starts a loop on a repo in the registry, and the audit skill's trust rule counts this linked worktree of it as registered. |
+| Trust the checkout? (step 1, census) | Yes: where the audit skill runs its census script, add `--trusted` to that command (the audit skill's `node "$CLAUDE_SKILL_DIR/census.mjs" <repo-path> --trusted`, its own skill directory there, not this one). The driver's preflight only starts a loop on a repo in the registry, and the audit skill's trust rule counts this linked worktree of it as registered. |
 | Monorepo: which package, or all? (step 2, when `meta.workspaces.type` is not null) | `all`: keep the root census. The loop audits the whole repo, never one package. |
 | Resume, or a fresh run? (step 0, a `$STATE` left by a killed session) | Resume, exactly as its step 0 says; never ask for a fresh run. |
 | Seed the coverage ledger from an older session? (edge cases) | No: no seed; a run without a ledger runs full. |
 | Too little to audit: write a report anyway? (step 2) | No. It writes no run record, so step 1's check below ends the round. |
 | Promote these to the backlog? (step 7, the closing offer) | File nothing: do not make the offer, do not run `backlog-capture`, write no `backlog/`. The round's findings go to step 3, not to a backlog. |
 
-Any other question `/audit` raises: take the answer that writes nothing outside `audits/` and lets the run go on; when no answer does, let the audit stop,
-and step 1's check below ends the round. If the audit stops on a usage limit, end the same way: the driver fails the loop and a resume re-runs the audit.
+Any other question `/audit` raises: take the answer that writes nothing outside `audits/` and lets the run go on; when no answer does, let the audit stop, and
+step 1's check below ends the round. If the audit stops on a usage limit, end the same way: leave the work tree as it is and commit nothing (no audits branch).
+The driver ends the loop `failed` and keeps the worktree; the next `/improve` starts from a fresh worktree and audits again.
 
 Then:
 
-1. `git status --porcelain` must list paths under `audits/` only, a new run record `audits/<date>-audit[-N].json` among them. If the audit wrote no new run
-   record, end without round.json, naming the audit's failure: decide would otherwise judge an older record. If anything outside `audits/` changed, end
-   without round.json, naming those paths.
+1. `git status --porcelain --untracked-files=all` must list paths under `audits/` only, a new run record `audits/<date>-audit[-N].json` among them. If the audit
+   wrote no new run record, end without round.json, naming the audit's failure: decide would otherwise judge an older record. If anything outside `audits/`
+   changed, end without round.json, naming those paths.
 2. `git switch -C improve/<loopId>/r<n>-audit`
 3. `git add audits/` and `git commit -m "chore(audit): <dim> audit, improve round <n>"` — the files exactly as `/audit` wrote them.
 
@@ -106,12 +109,13 @@ Then:
 Pass `--prev` when the prompt has `prev`, `--final` when it has `final`, and `--reused` when step 1 reused a record. It reads the newest run record in
 `audits/` and prints one JSON object: `run` (that record's file name), `reused`, `score` and `grade` for `<dim>`, `stop`, `reason` (only with
 `"failed"`), and `open` — every graded finding of `<dim>` (`new`, `still-open`, `carried-unchanged`, census-filed `docs-sync:<path>` ones included), each
-`{ id, severity, file, line, claim, key? }`. Keep the output: `open` is step 3's work-list. Then obey `stop`; the script decides it, never you:
+`{ id, severity, file, line, claim, key? }`. Keep the output: `open` is step 3's work-list. If the script exits non-zero or prints no JSON, end without
+round.json, naming the last line of its stderr. Otherwise obey `stop`; the script decides it, never you:
 
 | `stop` | What you do |
 |---|---|
 | `"reached"` | The score meets the target. Fix nothing: go to step 5 with `stop` `"reached"`, `findings` `[]`, `checks` null, `prs.fix` null. |
-| `"stalled"` | The previous round resolved none of the previous record's findings and the score did not rise. Fix nothing: step 5 with `stop` `"stalled"`, `findings` `[]`, `checks` null, `prs.fix` null. |
+| `"stalled"` | The previous round made fixes, this audit shows they resolved none of the previous record's findings, and the score did not rise (the driver passes `prev` only after a round whose fixes merged: a round without fix commits ends the loop). Fix nothing: step 5 with `stop` `"stalled"`, `findings` `[]`, `checks` null, `prs.fix` null. |
 | `"failed"` | The record cannot be judged (decide's `reason` says why, e.g. `no score for <dim>`). Fix nothing and make no fix branch: step 5 with `"stop": null`, `"findings": []`, `"checks": null`, `prs.fix` null, and decide's `reason` as the one entry of `choices`. The driver re-reads the record and ends the loop `failed`. When decide's `run` is null too (no run record at all), round.json cannot name one: end without round.json. |
 | `null`, with `final` | The audit-only session measured the last fixes; it never fixes. Step 5 with `stop` null, `findings` `[]`, `checks` null, `prs.fix` null. |
 | `null` | Go to step 3. |
@@ -132,9 +136,12 @@ alone.
 **Each finding in `open`** gets exactly one outcome, decided in this order:
 
 1. **A Critical is never fixed.** Do not touch it: record it `skipped`, note `needs a person` — `skipped: needs a person`. It makes this the loop's last
-   round (step 5's `stop` `"needs-human"`), but fix the other findings anyway: they merge before the loop stops.
+   round (step 5's `stop` `"needs-human"`), but fix the other findings anyway: they merge before the loop stops. The driver holds this against the run
+   record: when the round has fix commits and any graded Critical of `<dim>` is missing from `findings`, or is not `skipped`, or `stop` is not
+   `"needs-human"`, none of the round's fixes land and the loop ends `failed`.
 2. **A fix that would touch a file only a spec may change** — `references/dimensions.md` (the auditors' contract), or any file the repo's `CLAUDE.md` says
-   changes only with a spec — is not made: record it `skipped`, note `needs a spec` — `skipped: needs a spec`.
+   changes only with a spec — is not made: record it `skipped`, note `needs a spec` — `skipped: needs a spec`. When the fix needs such a file and files you
+   may change, make no part of it and record it the same way, unless the part you may make is by itself a complete fix of the claim.
 3. Otherwise re-read the cited `file:line` and the code it describes, then make the claim true:
    - `addressed` — fixed; the note says how.
    - `disputed` — not a defect; the note says why and cites the `file:line` that shows it. Change nothing; it stays open.
@@ -143,7 +150,7 @@ alone.
 
 While fixing:
 
-- **Two reasonable forms** (2026-12-04: add the test a doc promises, or reword the doc): take the one that makes the claim true without deleting true
+- **Two reasonable forms** (for example: add the test a doc promises, or reword the doc): take the one that makes the claim true without deleting true
   content, and log the choice as one line in `choices`: `<id>: <what you did> instead of <the other form>`.
 - Never edit `audits/`, never delete true content (the session rules above), and stay on the findings: no refactor, rename or cleanup no finding asks for.
 - A finding's `file` may be gone or moved since the audit; read where the claim now lives before calling it `disputed`.
@@ -155,29 +162,36 @@ Every finding in `open` becomes one `findings` entry with `id` and `severity` co
 **Stamps** — only when `<dim>` is `docs` and the repo has a docs-sync plan (`docs/.docs-sync.yml`); every other round skips to the commit. After the fixes
 and before the first commit (HEAD is still `<base>`, which is on the default branch, so a stamp there survives the squash merge):
 
-1. Run the docs-sync checker (the specialist names it) and check its *Done check*. When it does not hold, follow the specialist's *Done check* for the
-   failure (its finding `skipped`, no stamp for a doc the failure concerns) and go on.
+1. Run the docs-sync checker — the repo's own when it has one, else `node "$CLAUDE_SKILL_DIR/../docs-sync/tools/provenance.mjs" --repo <worktree>`
+   (specialists.md's *Skill* and *Fix step* say which) — and check the specialist's *Done check*. When it does not hold, follow that *Done check* for the
+   failure: the finding it belongs to is `skipped` with the failure in its note, and its edits are undone (`git checkout <base> -- <path>` for each file
+   it changed, delete a file it added), so a skipped finding leaves no partial change; stamp no doc the failure concerns; a failure that belongs to no
+   finding is one `choices` line, `docs-sync: <failure>`. Then go on.
 2. List the uncommitted changes: `git status --porcelain --untracked-files=all`.
 3. For each planned doc the specialist's pass read (edited or not) whose `sources:` (in its stamp; a directory covers every path under it) include **none**
    of those changed paths: stamp it, `node "$CLAUDE_SKILL_DIR/../docs-sync/tools/provenance.mjs" --repo <worktree> --stamp <doc>` (or the repo's own
-   checker's stamp command). `--stamp` records HEAD, the base commit.
+   checker's stamp command), `<doc>` the repo-relative path. `--stamp` records HEAD, the base commit.
 4. A doc whose sources the fixes change is left unstamped: the next round's audit files it as a `docs-sync:` Minor, and that round stamps it. Never stamp a
    doc the pass did not read.
 
 **Commit.** If `git status --porcelain` prints nothing, the round made no change: no fix commits, `prs.fix` null, `checks` null; go to step 5. A listed
-path under `audits/` is a mistake of this round: restore it first (`git checkout <base> -- <path>`, or delete it when `<base>` has no such file). Then
+path under `audits/` is a mistake of this round: restore it first (`git checkout <base> -- <path>`, or delete it when `<base>` has no such file) — the
+driver lands no fix commit that changes `audits/`. Then
 `git add -A` and commit on `improve/<loopId>/r<n>-fix` — one commit, or a few by topic, each with a Conventional Commits subject. Prose edits and their
 stamps go in together.
 
 **Checks.** The command is the one the repo's `CLAUDE.md` names (`pnpm test` in audit-manager); without one, the `package.json` `test` script run with the
 lockfile's manager (`pnpm test`, `npm test`, `yarn test`); without that, there is none — record `checks` `{ "command": "none", "result": "pass", "tail": "" }`
 and a `choices` line `checks: the repo names no check command`. Run it in the foreground (Bash `timeout` 600000), its output sent to a temp file outside
-the worktree (`mktemp`):
+the worktree (`mktemp`). A run killed at that timeout is a failing run.
+
+The checks must pass before the session ends, or nothing of the round lands:
 
 - It passes → `checks` `{ command, result: "pass", tail: "" }`.
 - It fails → read the output. When a fix of this round caused it, repair it with a new commit, or undo that finding's fix with a new commit and record the
   finding `skipped` with why; then run the checks again. At most three runs in all. Still failing, or failing for a reason no fix of this round caused →
-  `checks` `{ command, result: "fail", tail: <the last 40 lines> }`. The driver then ends the loop `failed` and opens no PR.
+  `checks` `{ command, result: "fail", tail: <the last 40 lines> }`, which is how the round reports checks it could not make pass: the driver then lands
+  nothing — it ends the loop `failed` before opening any PR, the audits PR included.
 
 ## 5. Report — round.json, written last
 
@@ -189,7 +203,7 @@ Write `<loopDir>/round-<n>.json` (contract: `docs/subsystems/improve-json.md` in
 | `round` | `<n>` |
 | `run` | decide's `run`: the run record's file name in `audits/`. |
 | `reused` | `true` when step 1 reused a record (no audits branch), else `false`. |
-| `stop` | `"reached"` or `"stalled"` when step 2 said so. Else `"needs-human"` when a Critical is among `findings`, or `findings` is not empty and none is `addressed`. Else `null`. |
+| `stop` | `"reached"` or `"stalled"` when step 2 said so; `null` when step 2 said `"failed"`. Else `"needs-human"` when a Critical is among `findings`, or `findings` is not empty and none is `addressed`. Else `null`. |
 | `findings` | Step 3's entries, each with `id`, `severity`, `outcome` and `note`; `[]` when the round stopped at step 2 or is `final`. |
 | `choices` | Strings: the fix-choice log, plus the lines steps 2 and 4 add; `[]` when there are none. |
 | `checks` | Step 4's `{ command, result, tail }` — `command` the command run, `result` `"pass"` or `"fail"`, `tail` the end of a failing run's output (empty on a pass); `null` when no fix was committed. |
@@ -221,12 +235,16 @@ CI-fix attempt the PR gets; a second red ends the loop `failed`.
 
 1. `git branch --show-current` must print `improve/<loopId>/r<n>-fix`, and `git status --porcelain` nothing. If not, end without writing a file.
 2. Read the log at `<logFile>` and find the failure it shows.
-3. Fix **only what the log shows** — not the round's findings, not anything else. Never edit `audits/`; never stamp a doc (HEAD is a branch commit, and a
-   stamp there does not survive the squash merge); never delete true content; never skip, disable or loosen a test or check to turn it green.
+3. Fix **only what the log shows** — not the round's findings, not anything else. Never edit `audits/` (the driver pushes no CI-fix commit that changes it);
+   never stamp a doc (HEAD is a branch commit, and a stamp there does not survive the squash merge); never delete true content; never skip, disable or
+   loosen a test or check to turn it green.
 4. Commit the fix on the branch as a new commit (never amend: the branch is pushed and the driver pushes fast-forward). When nothing in the repo can fix it
-   — a runner or network failure, a missing secret, a flaky step — commit nothing and say so in `note`: the driver ends the loop `failed` with that note as
-   the reason, since there is nothing new to push.
-5. Run the repo's checks as step 4 does: the command its `CLAUDE.md` (or `AGENTS.md`) names, else the `package.json` `test` script, at most three runs.
+   — a runner or network failure, a missing secret, a flaky step, or a failure only a change the repo's rules forbid would clear (a test loosened, a
+   snapshot the repo says no PR re-stamps) — commit nothing and say so in `note`: the driver ends the loop `failed` with that note as the reason, since
+   there is nothing new to push.
+5. Run the repo's checks as the round's step 4 does: the command its `CLAUDE.md` (or `AGENTS.md`) names, else the `package.json` `test` script, at most
+   three runs, a run killed at the timeout counted as failing. Run them even when step 4 committed nothing, and record their actual result in `checks`:
+   with no new commit the driver ends the loop `failed` whatever `checks` says.
 6. Write `<loopDir>/ci-fix-r<n>.json` last:
 
    ```json
