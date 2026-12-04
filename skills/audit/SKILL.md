@@ -31,6 +31,10 @@ dispatch (step 3); the bare token `full` anywhere makes every in-scope file *cha
 step 6); a comma-separated list of dimension names is the override set. The eight names are `architecture`,
 `fe-be`, `db`, `runtime`, `tests`, `docs`, `bugs`, `security`. Any other token — ask, don't guess.
 
+Two internal words, never typed by a person, come from `/improve` and the board: `--no-trace` (this audit is a round of a loop that already has its own
+record: write no trace at all) and `--trace <launchId>` (a board Measure session: beat that launch record, never create one). They are not part of the
+tier, dimension set or `full` identity above.
+
 **Deep runs are incremental by default.** `audits/coverage.json` (the coverage ledger) records which files each dimension's auditors read, at which
 content version; a deep run dispatches only the files that changed, the files depending on them, and a rotating ~15% sample of the rest, and carries
 the rest as covered (step 2's `scope.mjs`). No ledger, or one that cannot be used, runs full and says why. The quick tier keeps its own sampling: it
@@ -94,11 +98,26 @@ no-test-infrastructure case). Skipped dimensions are not in it.
 - `findings-verified.md` present → step 4 dispatches a skeptic **only** for post-dedupe
   Critical/Important findings whose `file:line` has no verdict line in it, and a re-check only for a prior id with no `recheck` line.
 - `report-path.txt` present → that run reached step 6. If the report at that path exists the
-  run rendered its report: run the ledger and registration commands (step 6's fifth and sixth; the ledger writes the same entries again), say the run
+  run rendered its report: run the ledger and registration commands (step 6's fifth and sixth; the ledger writes the same entries again) and close the trace (its seventh), say the run
   had finished, and stop unless the user wants a fresh one. If it does not, redo step 6 from its first command at **that same path** — never re-derive a `-2`
   suffix.
 
 Say in one line what you reused and what still has to run.
+
+**The trace — what the board sees of a typed audit.** Unless `--no-trace` was given, run state exists now, so open the trace once (it only writes under
+`~/.audit-manager`, or `$AM_HOME`, never in the audited repo, and warns and exits 0 on any failure; none of its calls ever blocks the run):
+
+- `--trace <launchId>`: `TRACE=<launchId>`; nothing to start.
+- otherwise, when `$STATE/trace.txt` exists (a resume), `TRACE` is its content — the resumed run keeps its trace. When it does not:
+  `TRACE=$(node "$CLAUDE_SKILL_DIR/trace.mjs" start --repo <abs path the user pointed at> --depth <tier> [--dims <a,b>] [--session <your session id, when you know it>])`,
+  then store it: `printf '%s' "$TRACE" > "$STATE/trace.txt"`. `--dims` is the typed dimension list (none when recon picks). It prints nothing, and
+  warns "a board run is live on this repo; this audit is not shown on the board", when another run is live on the repo: then `TRACE` is empty, the audit
+  goes on, and every trace call below is skipped.
+
+Whenever `TRACE` is set, run `node "$CLAUDE_SKILL_DIR/trace.mjs" beat --launch "$TRACE"` at each step boundary (the start of steps 1–6) and after each
+checkpoint (3c, and each skeptic verdict in step 4): it is the board's proof of life. When the audit stops on an error you report (a failed section that
+halts it, a usage limit, a refusal), run `trace.mjs end --launch "$TRACE" --outcome failed --reason "<that line>"` before you say so. Under
+`--trace <launchId>` that is all you ever write to the record: the Measure session writes the rest.
 
 ## 1. Census — get the facts
 
@@ -499,6 +518,8 @@ with it:
     ### <dimension>
     <the auditor's reply, verbatim — its finding lines, or `No findings.`>
 
+After each checkpoint, beat the trace (step 0's `trace.mjs beat`).
+
 Verbatim and un-merged: a resume re-parses this file as step 4's input, and a reflowed line is a
 corrupted finding. One `### <dimension>` block per dimension, written once; a sharded dimension
 writes one `### <dimension> · shard <k>/<m>` block per shard instead, so a resume can tell which shards are done.
@@ -788,6 +809,9 @@ Then, in this order — each command run from any directory, `<repo>` the manife
 6. **Register the repo with the board:** `node "$CLAUDE_SKILL_DIR/register.mjs" --repo <repo> --scope <scope>` — `<repo>` and `<scope>` are run.json's
    `repo` and `scope`. It writes `~/.audit-manager/registry.json` (or `$AM_HOME/registry.json`), outside the audited repo; it warns and exits 0 on any
    failure and never blocks the run.
+7. **Close the trace** (unless `--no-trace`, or `TRACE` is empty, or `--trace <launchId>`, whose Measure session closes its own record):
+   `node "$CLAUDE_SKILL_DIR/trace.mjs" end --launch "$TRACE" --outcome done --scored <the dimensions that were scored, comma-separated>`. Same
+   rules: it warns and exits 0, and never blocks the run.
 
 The rendered report holds these sections in exactly this order, all nine `##` sections always present (plus `## State after this run` right after
 `## Report card` when the record has a `state` block); an empty one says `None.` rather than disappearing:
