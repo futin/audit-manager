@@ -167,7 +167,7 @@ test("dependents: importer, paired test, doc naming the file — cross-dimension
 });
 
 test("dependents: a doc naming a deleted file, and a doc naming a renamed-away file", () => {
-  const files = { ...BASE, "src/gone.ts": "export const g = 1;\n", "docs/y.md": "Uses `src/gone.ts`.\n", "docs/ü file.md": "# u\n", "docs/z.md": "See [u](ü file.md).\n" };
+  const files = { ...BASE, "src/gone.ts": "export const g = 1;\n", "docs/y.md": "Uses `src/gone.ts`.\n", "docs/ü file.md": "# u\n", "docs/z.md": "See [u](<ü file.md>).\n" };
   const { dir, head } = makeRepo(files);
   const run = makeRunId(NOW, head);
   const entries = cover(dir, Object.keys(files), ["docs"], { run });

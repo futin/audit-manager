@@ -13,7 +13,7 @@ import { DIMENSIONS, GREP_DIMENSIONS } from "./dimensions.mjs";
 import { gitSafe } from "./git.mjs";
 import { contentVersions, isValid, makeRunId, readLedger, templateHash } from "./ledger.mjs";
 import { countLines } from "./lines.mjs";
-import { cleanTarget, linkTargets, resolveLinkTarget } from "./md-links.mjs";
+import { cleanTarget, linkTargets, resolveLinkTarget } from "../docs-sync/tools/md-links.mjs";
 
 export const SAMPLE_FRACTION = 0.15;
 export const SHARD_TARGET_BYTES = 500 * 1024;
