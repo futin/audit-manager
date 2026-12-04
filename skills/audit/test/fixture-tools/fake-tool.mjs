@@ -16,12 +16,19 @@ if (args.includes("--version")) {
   process.exit(0);
 }
 
-if (env("RECORD")) fs.appendFileSync(env("RECORD"), `${JSON.stringify({ cwd: process.cwd(), args })}\n`);
+// The cwd is a temp dir the census removes once the tool exits, so what the tool can see there is recorded while it runs (#71).
+const seen = (file) => fs.existsSync(path.join(process.cwd(), file));
+if (env("RECORD")) {
+  const record = { cwd: process.cwd(), args, cwdHasJscpdJson: seen(".jscpd.json"), cwdHasPackageJson: seen("package.json") };
+  fs.appendFileSync(env("RECORD"), `${JSON.stringify(record)}\n`);
+}
 if (env("SLEEP_MS")) sleep(env("SLEEP_MS"));
 if (env("STDERR")) process.stderr.write(env("STDERR"));
 if (env("STDOUT_FILE")) process.stdout.write(fs.readFileSync(env("STDOUT_FILE")));
 if (env("REPORT_FILE")) {
   const outDir = args[args.indexOf("--output") + 1];
-  fs.copyFileSync(env("REPORT_FILE"), path.join(outDir, "jscpd-report.json"));
+  // `@SCAN_REL@` becomes the scan path (the last arg) relative to the cwd — how jscpd 4.3.0 prints a name scanned from outside its cwd.
+  const report = fs.readFileSync(env("REPORT_FILE"), "utf8").replaceAll("@SCAN_REL@", path.relative(process.cwd(), args.at(-1)));
+  fs.writeFileSync(path.join(outDir, "jscpd-report.json"), report);
 }
 process.exitCode = Number(env("EXIT") ?? 0);
