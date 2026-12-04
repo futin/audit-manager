@@ -72,11 +72,19 @@ export function RunBox({ box, bands, now, summary, label, onDismiss }: Props) {
       <b className="rb-t">{box.head}</b>
       {box.sub && <span className="muted rb-nw">{box.sub}</span>}
       <span className="rv-sp" />
-      {!summary && time && <span className="muted rb-nw">{time}</span>}
+      {!summary && !live && time && <span className="muted rb-nw">{time}</span>}
       {box.dismissable && !summary && <DismissButton onClick={() => onDismiss(box)} />}
     </div>
   );
-  const trail = box.trail.length > 0 && <Trail scores={box.trail} bands={bands} />;
+  // A live run's time sits where the mock draws it: at the right of the trail row, or of the buttons row when there is no trail; an ended box's is in its head.
+  const clock = time && <span className="xs muted rb-nw" title="Running for">{time}</span>;
+  const trail = box.trail.length > 0 && (
+    <div className="rb-row">
+      <Trail scores={box.trail} bands={bands} />
+      <span className="rv-sp" />
+      {live && !summary && clock}
+    </div>
+  );
   const steps = box.steps && (
     <div className="rb-steps" title={stepsTip}>
       {box.steps.map((s) => (
@@ -89,6 +97,7 @@ export function RunBox({ box, bands, now, summary, label, onDismiss }: Props) {
   );
   const buttons = (
     <div className="rb-row rb-btns">
+      {summary && time && <span className="xs muted rb-nw rb-clock">{time}</span>}
       {session && (
         <button type="button" className="rb-mini" title={sessionTip} onClick={() => open(session.url)}>
           Session
@@ -105,7 +114,7 @@ export function RunBox({ box, bands, now, summary, label, onDismiss }: Props) {
         ))}
       {listed && prList && box.prs.map((p) => <PrButton key={p.number} pr={p} />)}
       <span className="rv-sp" />
-      {summary && time && <span className="xs muted rb-nw">{time}</span>}
+      {live && !summary && box.trail.length === 0 && clock}
       {summary && box.dismissable && <DismissButton onClick={() => onDismiss(box)} />}
     </div>
   );

@@ -95,6 +95,11 @@ describe('RunModal: where it opens', () => {
     expect(pressed('fe-be')).toBe(false);
   });
 
+  it('the header says when the dimension was measured and how long ago, as the mock draws it', async () => {
+    await open({ from: 'tests' });
+    expect(screen.getByText(/84 now · measured 1 Dec, \d+ days? ago|84 now · measured 1 Dec, today/)).toBeInTheDocument();
+  });
+
   it('from the summary: Measure with All; its Improve tab starts on the weakest scored dimension', async () => {
     await open({ from: null });
     expect(pressed('All')).toBe(true);

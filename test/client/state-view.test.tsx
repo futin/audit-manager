@@ -381,6 +381,8 @@ describe('StateView live boxes', () => {
     const b = within(box('tests'));
     expect(b.getByText('Improving · 3 of 5')).toBeInTheDocument();
     expect(b.getByText('24 min')).toBeInTheDocument();
+    // The mock puts a live run's time at the right of the trail row, not in the head.
+    expect(b.getByText('24 min').parentElement).toBe(b.getByText('B 84').closest('.rb-trail')?.parentElement);
     expect(['B 84', 'A 91', '…'].map((t) => b.getByText(t).textContent)).toEqual(['B 84', 'A 91', '…']);
     expect(b.getByText('audits PR')).toHaveAttribute('aria-current', 'step');
     expect(b.getByText('audit + fix')).not.toHaveAttribute('aria-current');

@@ -6,6 +6,7 @@ import { GradeChip } from '../../components/GradeChip';
 import { getAgentsHealth, getLive, postLaunch } from '../../lib/api';
 import { runLiveNote } from './liveRun';
 import { formatDay } from '../../lib/dates';
+import { ageOf, ageText } from './age';
 import { estimate } from './runEstimate';
 import type { StateData } from './StateView';
 
@@ -163,7 +164,10 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onClose, t
   const oneCard = oneEntry && oneEntry.status === 'measured' ? oneEntry : null;
   const headGrade = oneCard ? oneCard.grade : state.overall.grade;
   const title = one ? `Run · ${one}` : sel === null ? 'Run · every dimension' : `Run · ${sel.length} dimensions`;
-  const sub = oneCard ? `${oneCard.score} now · measured ${formatDay(oneCard.runDay, today)}` : `overall ${state.overall.score ?? '–'} · ${repoName}`;
+  // The mock's line: when it was measured, how long ago, and whether it holds the overall down.
+  const ago = oneCard ? ageOf(oneCard.runDay, today) : 0;
+  const caps = one !== null && state.overall.heldBy === one && state.overall.score !== null ? ` · caps overall at ${state.overall.score}` : '';
+  const sub = oneCard ? `${oneCard.score} now · measured ${formatDay(oneCard.runDay, today)}, ${ago === 0 ? 'today' : `${ageText(ago)} ago`}${caps}` : `overall ${state.overall.score ?? '–'} · ${repoName}`;
   const est = estimate(state, sel, dims, depth, fullOn);
   const band = (n: number) => bands.find((b) => n >= b.min)?.letter ?? '';
   const letters = bands.filter((b) => b.min > 0).slice(0, 4);

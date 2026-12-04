@@ -82,7 +82,8 @@ a.sv-line:hover { color: var(--ink) }
 .rb .dot.rb-live { background: var(--green-solid); animation: rb-pulse 1.4s ease-in-out infinite }
 @keyframes rb-pulse { 50% { opacity: .35 } }
 @media (prefers-reduced-motion: reduce) { .rb .dot.rb-live { animation: none } }
-.rb-trail { display: flex; align-items: center; gap: 4px; flex-wrap: wrap }
+.rb-trail { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; min-width: 0 }
+.rb-clock { margin-right: 4px }
 .rb-tr { display: inline-flex; align-items: center; gap: 4px }
 .rb-tg { height: 20px; padding: 0 6px; border-radius: 6px; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; white-space: nowrap }
 .rb-tg.gN { box-shadow: inset 0 0 0 1px var(--hairline2) }
