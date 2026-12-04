@@ -25,7 +25,7 @@ button on it. The board stays the read-only window it is today, plus the one act
   audits-only PR, merged when green.
 - Improve takes one dimension, a target (letter or score, default 100) and a round budget (1–5, default 3), and starts `/improve` as typed.
 - Pick where it runs: **Dashboard** (headless, in claude-agents-dashboard) or **Desktop** (the Claude desktop app, as backlog-manager launches). Model and
-  effort are picked too. Loops are Dashboard only.
+  effort are picked on Dashboard (the desktop app uses its own). Loops are Dashboard only.
 - Follow it on the card: a live box above the card's Run button with the head ("Improving · 2 of 5", "Auditing · deep"), elapsed time, the score trail
   across rounds, the running round's steps, a **Session** button and a **PR** button. A whole-repo or several-dimension run shows the same box on every
   card it measures and one more under the summary facts.
@@ -36,9 +36,9 @@ button on it. The board stays the read-only window it is today, plus the one act
 
 - Several dimensions in one improve loop (the `/improve` spec's non-goal stands).
 - A Stop button. The owner decided (2026-12-04) the board shows no Stop anywhere. A loop, and a Measure once its driver ships, is stopped from a
-  terminal with `node "$CLAUDE_SKILL_DIR/loop.mjs" abandon --loop "$AM_HOME/improve/<loopId>"` (§7.7): the dashboard stops only sessions it spawned and still
-  holds, and the round sessions and the detached
-  driver are not those. A Measure still auditing is stopped in its own session.
+  terminal with the loop's own stop command, `node <installed skill dir>/loop.mjs abandon --loop <loop dir>` with both paths in full, which the driver
+  records in `loop.json` as `stopCommand` and the box's Session hover shows (§7.7): the dashboard stops only sessions it spawned and still
+  holds, and the round sessions and the detached driver are not those. A Measure still auditing is stopped in its own session.
 - `/docs-sync` or `/tests-sync` as their own board actions; they run inside a docs or tests improve round when the specialist calls them.
 - Starting runs on another machine, or from the Overview. One repo, from its State page, on this Mac.
 - A history of launches. The board shows the running run and each dimension's last ended run until dismissed; the record of what happened is the run
@@ -112,7 +112,7 @@ From the canvas rounds and questions of 2026-12-04, as decided:
 ## 5. How a run starts
 
 ```
-State page ─Run─▶ modal ─Run─▶ POST /api/rows/:row/runs ─▶ dashboard POST /api/spawn ─▶ session types the command
+State page ─Run─▶ modal ─Run─▶ POST /api/rows/:row/launches ─▶ dashboard POST /api/spawn ─▶ session types the command
                                      │ writes AM_HOME/launches/<launchId>.json            │ improve skill: preflight
                                      ▼                                                     ├─ refused → writes the reason into the launch record
                                box: "Starting…"                                            └─ starts the work → writes loopId into the launch record
@@ -124,7 +124,7 @@ State page ─Run─▶ modal ─Run─▶ POST /api/rows/:row/runs ─▶ dashb
 |---|---|---|
 | `POST /api/rows/:row/launches` (body below) | 200 `{ launchId }` | 400 a field outside its vocabulary; 404 unknown row; 409 with a code (below); 502 the dashboard refused the spawn |
 | `GET /api/rows/:row/live` | 200 the run view: `{ live: boolean, repo: Box \| null, dims: { <dim>: Box }, allowAutoMerge: boolean \| null }` | 404 unknown row |
-| `POST /api/rows/:row/live/dismiss`, body `{ launchId }` or `{ loopId }` | 204 | 400; 404 unknown row or id; 409 `run-live` when that run is still live |
+| `POST /api/rows/:row/live/dismiss`, body `{ launchId }` or `{ loopId }` | 204 | 400; 404 unknown row or id; 409 `run-live` when that run is still live, except a Desktop launch at `starting` and an audit with no beat for 5 minutes (§6) |
 | `GET /api/agents/health` | 200 `{ reachable, spawnAvailable, desktopAvailable }` (all false when unreachable) | — |
 
 `Box` is the §6 table's row as data (`state`, `head`, `sub`, `steps`, `stepAt`, `trail`, `elapsedFrom`, `reason`, `session`, `prs`). The launch body
@@ -134,7 +134,8 @@ State page ─Run─▶ modal ─Run─▶ POST /api/rows/:row/runs ─▶ dashb
   (`quick` | `deep`), `serial` (boolean), `full` (boolean, only with `deep`).
 - Improve: `dim` (one `DIMENSIONS` name, applicable, score below 100), `target` (1–100, above the current score), `rounds` (1–5); `surface` must be
   `dashboard`.
-- `model` and `effort` from a fixed list in `shared/` (the dashboard's own vocabulary); anything outside it is a 400.
+- `model` and `effort` from a fixed list in `shared/` (the dashboard's own vocabulary); anything outside it is a 400. On `desktop` both are absent
+  (the desktop app uses its own); a value there is a 400.
 
 Every field is checked against a closed vocabulary; the row id is matched against the registry as today, never turned into a path. Refusals, each a 409
 with a code the client branches on (`shared/errors.ts`) and the message the modal shows:
@@ -142,16 +143,18 @@ with a code the client branches on (`shared/errors.ts`) and the message the moda
 | Code | Message |
 |---|---|
 | `run-live` | "<what> is running on this repo: one run at a time" |
-| `agents-down` | "claude-agents-dashboard is not answering: copy the command and type it instead" |
+| `agents-down` | "The dashboard on this machine did not answer, so nothing can be started from here. Copy the command and type it instead." |
 | `desktop-unavailable` | "The desktop app is not available to the dashboard: run on Dashboard" |
 | `project-unknown` | "open this repo once in Claude Code, or pin it in the dashboard" |
 | `permission-ceiling` | "The dashboard's permission ceiling is below auto: raise it in the dashboard to run from the board" |
 
-`<what>` is the live run's head in words: "Improving <dim>", "An audit", or "An audit typed in a terminal". `spawnAvailable: false` answers
+`<what>` names the live run as the mock's greyed Run does: the dimension (`tests`) for a loop or a one-dimension Measure, "An audit of the whole
+repo", "An audit of <n> dimensions", or "An audit typed in a terminal". `spawnAvailable: false` answers
 `agents-down`. The server then:
 
 1. Writes `AM_HOME/launches/<launchId>.json` (temp file + rename, as settings): `schema` 1, `launchId` (`<YYYYMMDDTHHMMSS>-<6 hex>`), `row`, `repo` (the
-   registry path), `kind`, the validated choices, `surface`, `command` (the exact prompt), `status: 'starting'`, `startedAt`.
+   registry path), `kind`, the validated choices, `surface`, `command` (the exact prompt), `status: 'starting'`, `startedAt`, `updatedAt` (set again by
+   every writer on every write, §7.5).
 2. Composes the prompt server-side (§5.1) and calls `POST /api/spawn` with the row's dashboard project, the prompt, model, effort, surface, and the
    permission mode `/improve` already uses for its sessions (`auto`).
 3. On success records `sessionId` in the launch record; on any dashboard refusal deletes nothing, sets `status: 'failed'` with the dashboard's reason, and
@@ -181,19 +184,22 @@ The server builds a **run view** per row from two places under `AM_HOME`, and no
 **Liveness.** The board cannot see host pids. Liveness is the one thing the server computes against its own clock (the container shares the host's):
 it compares `beat` and `startedAt` to now, and stamps `startedAt` and the launch id. `board.md`'s "The server computes nothing against its own clock"
 gains that exception (§12). The driver rewrites `loop.json`'s `beat` (ISO time) at least every 60 s while it runs (§7.3). A run is
-**live** while its launch record is `starting` or `started` and, once a `loopId` is known, its `loop.json` has no `outcome` and a `beat` younger than
-5 minutes. A loop whose beat is older than 5 minutes is **lost**: the box reads "Lost" with the reason "no word from the run for N min" and Session, and the
-repo's Run buttons come back.
+**live** while its launch record is `starting` or `started`, has no `outcome` and no `dismissedAt`, and, once a `loopId` is known, its `loop.json` has
+no `outcome` and a `beat` younger than 5 minutes (a `loop.json` without `beat` — written by a driver older than §7.3, or before its first beat — is aged
+from its `startedAt`). A launch record or loop with an `outcome` is ended: never live, never lost. A record that does not parse or has another
+`schema` is skipped (the run view logs it once). A loop whose beat is older than 5 minutes is **lost**: the box reads "Lost" with the reason "no word from the
+run for N min" and Session, and the repo's Run buttons come back.
 
-Before its driver exists a Measure has no `loop.json`, so its launch record carries the beat: the session writes `started` with `phase: 'audit'` as
-soon as its preflight passes, and the audit rewrites the record's `beat` at every step boundary and checkpoint (§7.6), with the typed audit's 30-minute
-window. A Dashboard launch still `starting` after 10 minutes is lost. A Desktop launch still `starting` is never lost — the session waits for the owner's
-go — and its box reads "Waiting for you in the app" with Session and ×; dismissing it releases the repo, and a later go in that session is refused
-by the skill ("this launch was dismissed on the board"), which starts nothing when its launch record has `dismissedAt`. *(Author's calls: the windows, tune at
-build; the
-Desktop wait.)* The skill's own "no live run" preflight reads the same launch records, not only `loop.json` pids, so a Measure still auditing or a typed
-audit blocks a typed `/improve` too; it skips the record named by its own `--launch`. The server creates launch records under a per-repo lock (one
-process serves the board): of two simultaneous `POST`s the first to take the lock writes its record and spawns, the second sees it live and gets the 409.
+Before its driver exists a Measure has no `loop.json`, so its launch record carries the beat: the session writes `started` with `phase: 'audit'` as soon as its
+preflight passes, and the audit rewrites the record's `beat` at every step boundary and checkpoint (§7.6), with the typed audit's 30-minute window. A Measure
+still auditing, or a typed audit, whose `beat` is older than 5 minutes stays live, but its box adds "no word from the run for N min" and a ×: the terminal may
+be closed, so the owner can release the repo at once instead of waiting out the window. A Dashboard launch still `starting` after 10 minutes is lost. A Desktop
+launch still `starting` is never lost — the session waits for the owner's go — and its box reads "Waiting for you in the app" with Session and ×; dismissing it
+releases the repo, and a later go in that session is refused by the skill ("this launch was dismissed on the board"), which starts nothing when its launch
+record has `dismissedAt`. *(Author's calls: the windows, tune at build; the Desktop wait.)* The skill's own "no live run" preflight reads the same launch
+records, not only `loop.json` pids, so a Measure still auditing or a typed audit blocks a typed `/improve` too; it skips the record named by its own `--launch`.
+The server creates launch records under a per-repo lock (one process serves the board): of two simultaneous `POST`s the first to take the lock writes its record
+and spawns, the second sees it live and gets the 409.
 
 **One run per repo.** A repo has at most one live run: a live launch record (the board's, or a typed `/audit`'s trace, §7.6), or a live `loop.json` for
 the repo however it was started (a loop or an audit typed in a terminal greys the board's Run buttons too).
@@ -222,7 +228,7 @@ step boundaries and checkpoints, and a deep fan-out can run that long between th
 | failed / lost / refused | "Failed" / "Lost" / "Refused" | — | — | Session (when there is one) |
 
 "<k> PRs" opens a short list of the loop's PRs, one "PR #n" button each, from `rounds[].prs` (`{ number, url }`). A lost box's reason is always
-"no word from the run for <N> min", N from the last `beat` (or from `startedAt` for a launch that never started).
+"no word from the run for <N> min", N from the last `beat` (or from the record's `updatedAt` when it has none).
 
 Each ended box carries the driver's or the preflight's one-line `reason`, a dismiss ×, and the tone of the mock (green reached, amber needs-human, red
 failed). After a merge whose fast-forward did not happen, the reason line reads "merged · pull to see it". The current step comes from `loop.json` `step.at`:
@@ -234,7 +240,8 @@ An ended box stays until dismissed (× writes `dismissedAt` into the launch reco
 the next run on that dimension starts.
 
 **Session.** Dashboard: the dashboard's page for `loop.json` `step.session` (the round's session, §7.2) or, before the loop starts and for Measure's audit
-step, the launch record's `sessionId`. Desktop: `claude://resume?session=<sessionId>`. The server sends `AM_AGENTS_TOKEN` as `Authorization: Bearer` on
+step, the launch record's `sessionId`. Desktop: `claude://resume?session=<sessionId>`. On a loop the hover adds "To stop it, run:" and
+`loop.json` `stopCommand` (§7.7). The server sends `AM_AGENTS_TOKEN` as `Authorization: Bearer` on
 every dashboard call: from Docker the dashboard sees the board as a LAN peer and refuses writes without it (backlog-manager's `BM_AGENTS_TOKEN` is the
 model). The dashboard's base URL as the browser sees it is a setting
 (`AM_AGENTS_PUBLIC_URL`, default `http://localhost:4173`), separate from the URL the server calls (`AM_AGENTS_URL`, default
@@ -253,16 +260,17 @@ Built on the merged `/improve` code; each is a task of this spec's plan.
 Preflight is `/improve`'s minus the parts that only matter to a fix loop: GitHub remote and `gh` auth, the repo registered, no live run on the repo, and
 for a dimension list each name known and applicable. `allow_auto_merge` is **read, not required**: off means the PR is opened and left for the owner.
 
-Then the session (not the driver) runs the audit, so it is the session the owner watches, on either surface: a fresh worktree at `origin/<default>`
-(dependencies installed as `/improve` §5 does), `/audit` with the given words inside it (`--trusted`, as `/improve` round step 1), the `audits/` files
-committed on `measure/<loopId>`. Once its preflight passes it writes `started` with `phase: 'audit'` into the launch record, and the audit beats
-that record (`/audit --trace <launchId>`, §7.6). It then starts `loop.mjs --measure` detached on that worktree and branch, writes `loopId` into the
-launch record, and ends its turn. `loop.mjs --measure` is the driver's audits-PR path alone: push, open the PR (title `docs: add the <day> audit report`, body
-from the template), wait for every check, squash-merge when green and auto-merge is allowed, then the fast-forward (§7.4), then `outcome: 'merged'` *(author's
-call: a new outcome
-value)*. With
-auto-merge off it ends with the PR left open, outcome `opened` *(author's call: a new outcome value)*. A red check ends `failed` (an
-audits PR has nothing to fix). `loop.json` gets `kind: 'measure'` and `dims` (the dimensions the record measured); `rounds` holds the one audit.
+Then the session (not the driver) runs the audit, so it is the session the owner watches, on either surface. It first runs `loop.mjs measure-id --repo <dir>`,
+which mints the `loopId` and the worktree path as `start` does and writes nothing; then a fresh worktree at that path on `origin/<default>` (dependencies
+installed as `/improve` §5 does), `/audit` with the given words inside it (`--trusted`, as `/improve` round step 1), the `audits/` files committed on
+`measure/<loopId>`. Once its preflight passes it writes `started` with `phase: 'audit'` into the launch record, and the audit beats that record (`/audit --trace
+<launchId>`, §7.6). It then writes `<AM_HOME>/improve/<loopId>/measure.json` (`prs.audit { title, body }`, title `docs: add the <day> audit report`, body from
+the template, validated as `round.json`'s `prs` is), runs `loop.mjs measure --repo <dir> --loop-id <id> [--launch <launchId>] <dims…>`, which writes `loop.json`
+and spawns the driver detached as `start` does, writes `loopId` into the launch record, and ends its turn. A typed `/improve measure` passes no `--launch`; its
+trace record (§5.1) is the one the board reads. The driver's Measure path is the audits-PR path alone: push, open the PR from `measure.json`, wait for every
+check, squash-merge when green and auto-merge is allowed, then the fast-forward (§7.4), then `outcome: 'merged'` *(author's call: a new outcome value)*. With
+auto-merge off it ends with the PR left open, outcome `opened` *(author's call: a new outcome value)*. A red check ends `failed` (an audits PR has nothing to
+fix). `loop.json` gets `kind: 'measure'` and `dims` (the dimensions the record measured); `rounds` holds the one audit.
 
 On Desktop the session's first turn is the dashboard's short kickoff; the audit starts when the owner says go in the app. The box reads "Waiting for you
 in the app" until the skill writes `started`. A headless Measure pre-answers `/audit`'s monorepo workspace question as `improve-round` does.
@@ -295,19 +303,23 @@ false` on the merged PR in `loop.json`; the board's "merged · pull to see it" r
 `--launch <id>`: the skill never asks under a launch — the unfinished-loop case (`/improve`'s exit 3) writes `refused` with its `unfinished loop …`
 line instead of asking. Otherwise it writes `refused` + reason, or `started` (Measure: then `loopId` once the driver starts; Improve: with `loopId`), into
 `AM_HOME/launches/<id>.json` (atomic, the board's schema), with `allowAutoMerge` as its preflight read it, on pass and on refuse alike (the preflight reads it
-before it can refuse on it); the driver copies the launch id into `loop.json` as `launch`, and `allowAutoMerge` too, so a typed loop carries it. The
-run view's `allowAutoMerge` is the newest value among the repo's launch records and loops; none means unknown and no note. A launch id that does not name an
+before it can refuse on it); the driver copies the launch id into `loop.json` as `launch`, and `allowAutoMerge` too, so a typed loop carries it. The run view's
+`allowAutoMerge` is the newest value among the repo's launch records and loops; none means unknown and no note. The skill starts nothing on a launch record with
+`status: 'failed'` ("the board marked this launch failed") or with `dismissedAt` ("this launch was dismissed on the board"). A launch id that does not name an
 existing file is ignored (a typed command never fails on it).
-Each writer re-reads the record just before its rename and changes only its own fields. The board owns the create, `sessionId`, `status: 'failed'`
-and `dismissedAt`; the skill (and `trace.mjs`) own `status` `refused` / `started`, `phase`, `loopId`, `beat`, `allowAutoMerge`, `outcome` and `reason`.
-Status moves only forward: `starting` → `refused` | `started` | `failed`; `refused` and `failed` are never overwritten, and `started` replaces only
+
+Each writer re-reads the record just before its rename, changes only its own fields, and sets `updatedAt`. The board owns the create, `sessionId`, `status:
+'failed'` and `dismissedAt`; the skill (and `trace.mjs`) own `status` `refused` / `started`, `phase`, `loopId`, `beat`, `allowAutoMerge`, `outcome` and
+`reason`. Status moves only forward: `starting` → `refused` | `started` | `failed`; `refused` and `failed` are never overwritten, and `started` replaces only
 `starting`.
 
 The stop file the earlier draft listed is **dropped**: stopping is `loop.mjs abandon` from a terminal (decision 6, §7.7).
 
 ### 7.7 Abandon a running loop
 
-Today `loop.mjs abandon --loop <dir>` refuses a running loop ("loop … is running (pid …)", exit 1) and only closes a dead one. It now also takes a
+The driver writes `stopCommand` into `loop.json` at start: `node <absolute path of its own loop.mjs> abandon --loop <absolute loop dir>`, the host's
+paths, so it runs as typed in any terminal (`$CLAUDE_SKILL_DIR` exists only inside a skill, and `AM_HOME` may be unset). Today
+`loop.mjs abandon --loop <dir>` refuses a running loop ("loop … is running (pid …)", exit 1) and only closes a dead one. It now also takes a
 running one: it sends SIGTERM to the recorded driver pid; the driver, on SIGTERM, kills the session or `gh` wait it is running (its child process
 group), writes `outcome: 'stopped'` with the reason "abandoned while running" (plus the kept worktree, as today), and exits. If the pid is still alive
 after 30 s, `abandon` writes that outcome itself and says the driver did not answer. Branches, PRs and worktrees are left as they are, as today. The same
@@ -351,10 +363,17 @@ Measure runs, its own box under the facts. Greyed Run buttons carry the hover of
 - Measure: Dimensions chips (All + each dimension; `not-applicable` disabled with the reason), Quick | Deep, "One agent at a time" (`serial`), "Ignore the
   ledger" (`full`, Deep only), the tiles "files to read", "est. tokens", "changed".
 - Improve: dimension chips with their scores (100 and not-applicable disabled), Target (letters whose band floor is at or below the current score disabled;
-  a score field 1–100), Rounds 1–5, Desktop disabled with "loops run headless".
-- Run on Dashboard | Desktop (Desktop only when the dashboard's health says `desktopAvailable`), Model + effort.
-- Notes before the click, from what the board knows: a live run on the repo (red, Run disabled); the dashboard not answering (red, Run disabled, "copy the
-  command and type it instead"); auto-merge off, when known (§7.5) — amber on Measure ("the audit PR stays open for you to merge"), red on Improve.
+  a score field 1–100), Rounds 1–5, Desktop disabled with the title "A loop runs one headless session per round" and the hint "a loop is headless: one
+  session per round". A dimension at 100 is disabled with "Already at 100", a not-applicable one with its reason.
+- Run on Dashboard | Desktop (Desktop only when the dashboard's health says `desktopAvailable`), hint "headless · follow it from the card" /
+  "opens in the desktop app · you steer it"; Model + effort, disabled on Desktop with "the desktop app uses its own".
+- Notes before the click, from what the board knows, word for word:
+  - a live run on the repo (red, Run disabled): the `run-live` message (§5);
+  - the dashboard not answering (red, Run disabled): the `agents-down` message (§5);
+  - auto-merge off, when known (§7.5), on Measure (amber): "Auto-merge is off for this repo: the audit PR stays open for you to merge.";
+  - auto-merge off, when known, on Improve (red): "A loop needs auto-merge: every round must land on main before the next one measures. Turn it on in
+    the repo settings. (as last seen; the session checks again)". Run stays enabled: the value is a past preflight's, so a stale `false` never
+    blocks, and the session's preflight refuses if it is still off.
 - The command chip is the exact command, as §5.1.
 - Run posts the route; the modal closes on 200 and the card shows "Starting…"; a 4xx/5xx keeps the modal open with the reason.
 
@@ -371,15 +390,19 @@ estimates. *(Left to the builder: the constant, from the records' `cost` fields.
   composed prompt for every valid body matches its grammar.
 - **One run per repo**: a second `POST` while the first is live is a 409, whether the live run came from the board or from a typed `/improve`.
 - **Liveness**, per kind: a loop's `beat` older than 5 minutes is lost; a Measure `started` with no `loopId` yet, or a typed trace, is lost 30 minutes
-  after its last `beat`; an Improve `started` whose `loop.json` never appears is lost 5 minutes after `started`; a Dashboard `starting` after 10.
+  after its last `beat`; an Improve `started` whose `loop.json` never appears is lost 5 minutes after the record's `updatedAt`; a Dashboard `starting` after 10.
 - **Desktop and Improve**: `surface: 'desktop'` with `kind: 'improve'` is a 400.
-- **A Measure still auditing and a typed audit are live**: a launch record at `started` with `phase: 'audit'`, or a typed trace, with a `beat` under
-  30 minutes greys Run and makes a second `POST` a 409; a Desktop launch at `starting` stays live at any age until dismissed.
+- **A Measure still auditing and a typed audit are live**: a launch record at `started` with `phase: 'audit'`, or a typed trace, with a `beat` under 30 minutes
+  greys Run and makes a second `POST` a 409; a Desktop launch at `starting` stays live at any age until dismissed, and the dismiss route takes it (204, not
+  409).
+- **Ended and dismissed records**: a launch record or `loop.json` with an `outcome` is never live and never lost, whatever its `beat`; a record with
+  `dismissedAt` is never live. A Measure at `phase: 'audit'` or a typed trace with no beat for 5 minutes stays live, shows "no word from the run",
+  and the dismiss route takes it (204); with a beat under 5 minutes the dismiss is a 409.
 - Trace (`trace.mjs`, `node --test`): created at Step 0, the same id on resume, beat rewritten, `done` / `failed` written, `--no-trace` writes nothing,
   `--trace <id>` beats that record instead of creating one, and an unwritable `AM_HOME` warns and exits 0.
-- Driver additions get `node --test` cases beside `/improve`'s: measure form parse and refusals, `--measure` path with auto-merge on and off, `step.session`
-  set and cleared, `beat` cadence (fake clock), fast-forward taken and skipped (dirty tree, other branch, diverged), launch write-back for refused,
-  started and unknown id.
+- Driver additions get `node --test` cases beside `/improve`'s: measure form parse and refusals, `measure-id` (writes nothing) and `measure` (refuses a missing
+  or invalid `measure.json`), the Measure path with auto-merge on and off, `step.session` set and cleared, `beat` cadence (fake clock), fast-forward taken and
+  skipped (dirty tree, other branch, diverged), launch write-back for refused, started and unknown id, and nothing started on a `failed` or dismissed record.
 - Client: the box model's rows (§6 table) as unit tests on the mapper; the modal's choices produce the commands of §5.1.
 
 ## 10. Left to the builder
@@ -415,8 +438,8 @@ estimates. *(Left to the builder: the constant, from the records' `cost` fields.
   the dashboard settings.
 - `docs/subsystems/improve.md` (or wherever `/improve` documents its driver once merged): measure form, `step.session`, `beat`, `pulled`, `launch`,
   `opened`.
-- `README.md` § Board: the three new `.env` keys; that Run needs claude-agents-dashboard running; how to stop a loop from a terminal (`node
-  "$CLAUDE_SKILL_DIR/loop.mjs" abandon --loop "$AM_HOME/improve/<loopId>"`).
+- `README.md` § Board: the three new `.env` keys; that Run needs claude-agents-dashboard running; how to stop a loop from a terminal (the
+  `stopCommand` the box's Session hover shows, §7.7).
 - `skills/audit/SKILL.md`: the trace (§7.6) and the internal words `--no-trace` / `--trace <launchId>`; the audit subsystem doc likewise.
 - `docs/design/mockups/`: `State.dc.html`, `StateRunModal.dc.html`, their renders, and the `BR` rows of `00-mock-audit.md`; `.claude/rules/design.md` lists
   the StateRunModal board.
