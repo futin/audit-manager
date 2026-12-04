@@ -47,6 +47,12 @@ out-of-scope:
     reason: the skill's own instructions, not a reference doc
   - path: skills/docs-sync/references/
     reason: the skill's reference prose, read by the skill at run time
+  - path: skills/fe-arch/SKILL.md
+    reason: the skill's own instructions, not a reference doc
+  - path: skills/fe-arch/references/
+    reason: vendored upstream rule prose, read by the skill at run time
+  - path: skills/fe-arch/UPSTREAM.md
+    reason: provenance of the vendored rules
   - path: .github/pull_request_template.md
     reason: PR template
 overlap-ok:

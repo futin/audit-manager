@@ -5,7 +5,7 @@
     {
       "name": "audit-manager",
       "source": "./",
-      "description": "Incremental whole-repo audit (/audit) with a coverage ledger, docs-sync (/docs-sync) for reference docs, and tests-sync (/tests-sync) for test coverage stamps"
+      "description": "Incremental whole-repo audit (/audit) with a coverage ledger, docs-sync (/docs-sync) for reference docs, tests-sync (/tests-sync) for test coverage stamps, and fe-arch (/fe-arch) for frontend architecture reviews"
     }
   ]
 }
