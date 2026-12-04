@@ -1,6 +1,6 @@
 # Improve loop — design
 
-Date: 2026-12-04 · Status: draft for approval · Size: project · Supersedes the parked `2026-12-01-improve-loop-design.md` draft (never committed; its
+Date: 2026-12-04 · Status: approved (autopilot run, 2026-12-04) · Size: project · Supersedes the parked `2026-12-01-improve-loop-design.md` draft (never committed; its
 sections on intent, anti-goals and the record are carried over where they still hold).
 
 ## 1. Intent
