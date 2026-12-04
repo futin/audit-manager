@@ -480,12 +480,13 @@ export function slugify(heading) {
     .replace(/\s/g, '-')
 }
 
-// Headings outside code: a `# comment` inside a fenced shell block is not one.
+// Headings outside fenced blocks: `stripCode` only decides which lines are headings, so a `# comment` inside a fenced shell block is not one. The
+// slug comes from the original line, because a heading's inline code span is part of its GitHub slug (`## The \`foo\` option` → `the-foo-option`).
 export function headingsOf(text) {
+  const raw = text.split('\n')
   return stripCode(text)
     .split('\n')
-    .filter((line) => /^#{1,6}\s/.test(line))
-    .map((line) => slugify(line.replace(/^#+\s+/, '')))
+    .flatMap((line, i) => (/^#{1,6}\s/.test(line) ? [slugify(raw[i].replace(/^#+\s+/, ''))] : []))
 }
 
 // Dead links and anchors in one doc, read through md-links.mjs's parser (code spans and fenced blocks are not links). A leading `/` is the repo root;

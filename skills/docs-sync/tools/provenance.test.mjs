@@ -411,6 +411,24 @@ test('checkLinks reports a missing file, keeping the raw target and its line', (
   ])
 })
 
+test('checkLinks resolves an anchor to a heading that holds inline code (the span is part of the slug)', () => {
+  const r = repoFixture()
+  r.write('docs/run-json.md', '# Run\n\n## `state`\n\n## The `foo` option\n\n```sh\n# not a heading\n```\n')
+  r.commit('init')
+  const text = '[s](run-json.md#state) [f](run-json.md#the-foo-option) [n](run-json.md#not-a-heading)\n'
+  assert.deepEqual(checkLinks(r.dir, 'docs/x.md', text), [
+    { line: 1, target: 'run-json.md#not-a-heading', reason: 'no such heading in the target doc' },
+  ])
+})
+
+test('checkLinks skips links with an RFC 3986 scheme holding a digit, +, - or .', () => {
+  const r = repoFixture()
+  r.write('README.md', '# R\n')
+  r.commit('init')
+  const text = '[r](git+ssh://host/repo.git) [s](ms-settings:display) [t](x-man-page://ls) [u](s3://bucket/key) [v](a.b:x)\n'
+  assert.deepEqual(checkLinks(r.dir, 'README.md', text), [])
+})
+
 const SCRIPT = fileURLToPath(new URL('./provenance.mjs', import.meta.url))
 const run = (...args) => spawnSync('node', [SCRIPT, ...args], { encoding: 'utf8' })
 

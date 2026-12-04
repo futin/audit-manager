@@ -108,3 +108,10 @@ test("parseLinks: scheme links are dropped; an anchor-only link has a null path"
 test("parseLinks: links inside code spans and fences are not links", () => {
   assert.deepEqual(parseLinks("`[t](shared/types.ts)`\n```\n[u](u.md)\n```\n[v](v.md:3)"), [{ line: 5, raw: "v.md:3", path: "v.md", anchor: null }]);
 });
+
+test("parseLinks: any RFC 3986 scheme is dropped (git+ssh:, x-man-page:, s3:), but a path:line editor hint is not a scheme", () => {
+  assert.deepEqual(linkTargets("[r](git+ssh://h/r.git) [t](x-man-page://ls) [u](s3://b/k) [v](ms-settings:display)"), []);
+  assert.deepEqual(linkTargets("[a](a.ts:12) [b](README.md:3#h) [c](src/a.ts:7)"), ["a.ts", "README.md", "src/a.ts"]);
+  assert.equal(cleanTarget("git+ssh://h/r.git"), null);
+  assert.equal(cleanTarget("a.ts:12"), "a.ts");
+});

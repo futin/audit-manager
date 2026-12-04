@@ -8,7 +8,8 @@ import path from "node:path";
 // matches too; the "!" sits outside the match. Group 1 is a `<…>` target (spaces allowed), group 2 a bare one (no whitespace): as in CommonMark,
 // `[a](x y.md)` is not a link at all. Module-private, because a /g regex carries `lastIndex` between calls.
 const MD_LINK_RE = /\[[^\]]*\]\(\s*(?:<([^>\n]*)>|([^\s)]+))(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?\s*\)/g;
-const SCHEME_RE = /^[a-z]+:/i;
+// An RFC 3986 scheme (`https:`, `git+ssh:`, `x-man-page:`, `s3:`), but not a `path:<line>` editor hint such as `a.ts:12` or `README.md:3#h`.
+const SCHEME_RE = /^[a-z][a-z0-9+.-]*:(?!\d+(?:#|$))/i;
 const FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const FENCE_CLOSE_RE = /^ {0,3}(`{3,}|~{3,})[ \t\r]*$/;
 // A newline that ends a paragraph: the next line holds only whitespace (or the text ends). Sticky, so it tests at one index.
