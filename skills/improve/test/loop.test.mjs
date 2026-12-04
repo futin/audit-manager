@@ -26,6 +26,13 @@ const record = (score, ids = [], status = "new") => ({
   findings: ids.map((id) => ({ id, dimensions: ["docs"], status, severity: "Minor" })),
 });
 const RECORDS = () => ({ [RUN(1)]: record(80, ["a", "b"]), [RUN(2)]: record(95, ["b"], "still-open"), [RUN(3)]: record(100) });
+/** RECORDS with `RUN(1)` also holding a finding `c` of severity Critical, `status` and `dimensions` as given. */
+const withCritical = ({ status = "new", dimensions = ["docs"] } = {}) => {
+  const r1 = record(80, ["a", "b"]);
+  r1.findings.push({ id: "c", dimensions, status, severity: "Critical" });
+  return { ...RECORDS(), [RUN(1)]: r1 };
+};
+
 
 /** A valid round.json. `fix` false: no fix branch (stop at step 2, or the final audit-only session). */
 function roundJson(n, { run = RUN(n), stop = null, reused = false, audit = !reused, fix = stop === null, findings, checks } = {}) {
@@ -522,6 +529,56 @@ test("a round whose record has no score for the dimension: failed, no score for 
   assert.equal(loop.outcome, "failed");
   assert.match(loop.reason, /no score for docs/);
   assert.equal(prCreates(w).length, 0);
+});
+
+// ---- what the driver re-checks before it lands anything ----
+
+/** Nothing of round 1 was pushed and no PR opened. */
+const nothingLanded = (w) => {
+  assert.equal(count(w, /git -C \S+ push/), 0);
+  assert.equal(prCreates(w).length, 0);
+  assert.equal(count(w, /gh pr merge/), 0);
+};
+
+test("a graded Critical the session left out of findings, stop null: failed, its fix never lands", async () => {
+  const s = setup();
+  const w = world(s, { records: withCritical(), sessions: [writes(roundJson(1))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /Critical c/);
+  nothingLanded(w);
+});
+
+test("a graded Critical with stop needs-human but not recorded skipped: failed, its fix never lands", async () => {
+  const s = setup();
+  const findings = [{ id: "a", severity: "Minor", outcome: "addressed", note: "reworded" }];
+  const w = world(s, { records: withCritical(), sessions: [writes(roundJson(1, { stop: "needs-human", fix: true, findings }))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /Critical c/);
+  nothingLanded(w);
+});
+
+test("a graded Critical recorded skipped with stop needs-human: the other fixes land, outcome needs-human", async () => {
+  const s = setup();
+  const findings = [
+    { id: "c", severity: "Critical", outcome: "skipped", note: "needs a person" },
+    { id: "a", severity: "Minor", outcome: "addressed", note: "reworded" },
+  ];
+  const w = world(s, { records: withCritical(), sessions: [writes(roundJson(1, { stop: "needs-human", fix: true, findings })), finalSession(2)] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "needs-human");
+  assert.equal(count(w, /gh pr merge 11 --squash/), 1, "the fix PR merged");
+});
+
+test("a resolved Critical, or one of another dimension, does not stop a round's fixes", async () => {
+  for (const records of [withCritical({ status: "resolved" }), withCritical({ dimensions: ["security"] })]) {
+    const s = setup({ maxRounds: 1 });
+    const w = world(s, { records, sessions: [writes(roundJson(1)), finalSession(2)] });
+    const loop = await drive(s, w);
+    assert.equal(loop.outcome, "budget");
+    assert.equal(count(w, /gh pr merge 11 --squash/), 1);
+  }
 });
 
 // ---- CI-fix session failures ----

@@ -18,6 +18,7 @@ import { isMain, parseCli } from "../audit/cli.mjs";
 import { letterOf } from "../audit/grade.mjs";
 import { identityOf } from "../audit/identity.mjs";
 import { parseReportName } from "../audit/report-name.mjs";
+import { GRADED_STATUSES } from "../audit/run-schema.mjs";
 import { classifyPr, failingChecks } from "./github.mjs";
 import { SCHEMA, amHome, findLoops, isRunning, loopDir, newLoopId, readLoop, writeLoop } from "./loop-state.mjs";
 import { preflight } from "./preflight.mjs";
@@ -46,6 +47,11 @@ const fail = (reason, extra) => {
 const lastLine = (s) => String(s ?? "").trim().split("\n").filter(Boolean).at(-1) ?? "";
 const minutes = (ms) => Math.round(ms / 60_000);
 const lines = (s) => String(s).split("\n").map((l) => l.trim()).filter(Boolean);
+/** Ids of the run record's graded Critical findings of `dim`: the ones no round may fix unattended. */
+const gradedCriticals = (run, dim) =>
+  (Array.isArray(run?.findings) ? run.findings : [])
+    .filter((f) => f?.severity === "Critical" && GRADED_STATUSES.has(f.status) && Array.isArray(f.dimensions) && f.dimensions.includes(dim))
+    .map((f) => f.id);
 /** A call as it reads in a reason: `git push origin <branch>`, `gh pr create` — never `-C <dir>` or a PR body. */
 function describe(cmd, args) {
   const shown = cmd === "git" && args[0] === "-C" ? args.slice(2) : args;
@@ -406,6 +412,16 @@ export async function runLoop(o) {
     if (score === null) fail(`${where}: no score for ${dim} in ${round.run}`);
     const fixText = final ? null : round.prs.fix;
     const fixCommits = fixText ? Number(git(wt, "rev-list", "--count", `${step.base}..${branchOf(n, "fix")}`).trim()) || 0 : 0;
+    if (fixText && fixCommits > 0) {
+      // A Critical is never fixed unattended: every graded Critical of the dimension must be in findings as skipped, and the round must stop
+      // needs-human. Checked against the record, not the session's word, before anything is pushed.
+      const listed = new Set(round.findings.filter((f) => f.severity === "Critical" && f.outcome === "skipped").map((f) => f.id));
+      const unheld = gradedCriticals(run, dim).filter((id) => !listed.has(id) || round.stop !== "needs-human");
+      if (unheld.length) {
+        const ids = unheld.map((id) => `Critical ${id}`).join(", ");
+        fail(`${where}: ${ids} in ${round.run} is not recorded skipped with stop needs-human, yet the round has fix commits; nothing pushed`);
+      }
+    }
 
     const order = { session: 0, "pr-audit": 1, "pr-fix": 2, "ci-fix": 2 };
     if (round.prs.audit && order[step.at] <= 1) {

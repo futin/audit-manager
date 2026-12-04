@@ -58,7 +58,9 @@ loop's final score is the last entry's `score`.
 
 ## round.json
 
-Written by the round session as its last act, to `round-<n>.json`. A session that exits without a valid one fails the loop.
+Written by the round session as its last act, to `round-<n>.json`. A session that exits without a valid one fails the loop. The driver also holds it
+against the run record before it pushes anything: a round with fix commits fails the loop when the record has a graded Critical of the dimension that
+`findings` does not list as `skipped` with `stop: needs-human`.
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -69,7 +71,7 @@ Written by the round session as its last act, to `round-<n>.json`. A session tha
 | `stop` | string \| null | *checked.* `reached` or `stalled` (decided at step 2, before any fix), `needs-human`, or null. The driver never overrides a `stop`. |
 | `findings` | array | *checked:* an array, empty when the session stopped at step 2. Each entry is `{ id, severity, outcome, note }`. |
 | `findings[].id` | string | *checked.* The finding's id in the run record. |
-| `findings[].severity` | string | *checked.* `Critical`, `Important` or `Minor`. A Critical is never fixed, so a round that lists one has `stop: needs-human`. |
+| `findings[].severity` | string | *checked.* `Critical`, `Important` or `Minor`. A Critical is never fixed: its `outcome` is `skipped`, and a round that lists one has `stop: needs-human`. |
 | `findings[].outcome` | string | *checked.* `addressed`, `disputed` or `skipped`. A non-empty list with no `addressed` entry has `stop: needs-human`; `reached` has no `addressed` entry. |
 | `findings[].note` | string | How it was fixed, why it is not a defect, or why it was skipped. |
 | `choices` | string[] | *checked:* an array of strings. The fix-choice log: one line per finding that had two reasonable fixes and which was taken. |

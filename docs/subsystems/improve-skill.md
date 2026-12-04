@@ -63,7 +63,9 @@ and `register`. The score formula lives in `grade.mjs` alone.
 - **Red is never merged.** The driver merges only when every check on the PR, `tests-sync / check` included, is green, and it never turns on GitHub
   auto-merge (which would merge past a red non-required check). Preflight requires `allow_auto_merge` only as the repo's statement that unattended merges
   are fine.
-- **A Critical is never fixed unattended.** A round records it `skipped: needs a person` and the loop ends `needs-human`.
+- **A Critical is never fixed unattended.** A round records it `skipped: needs a person` and the loop ends `needs-human`. The session's word is not the
+  only guard: `round.mjs` rejects a `round.json` whose Critical has any outcome but `skipped`, and the driver opens no fix PR while the run record has a
+  graded Critical of the dimension that `round.json` does not list as `skipped` with `stop: needs-human` — the loop ends `failed` with nothing pushed.
 - **Headless sessions never push, open a PR or merge.** They commit to two local branches and write one JSON file; the driver does every GitHub step.
 - **A session never deletes true content** so that a finding disappears, and never amends or rebases a commit (the driver pushes fast-forward only).
 - **No loop state is committed.** Its audits and fixes are already on the default branch, each with its PR; the board reads `$AM_HOME`.

@@ -57,6 +57,21 @@ test("a Critical needs stop needs-human", () => {
   assert.deepEqual(validateRound(r), []);
 });
 
+test("a Critical is never fixed: any outcome but skipped is an error, even with stop needs-human", () => {
+  for (const outcome of ["addressed", "disputed"]) {
+    const r = valid();
+    r.findings = [
+      { id: "F-1", severity: "Critical", outcome, note: "fixed it anyway" },
+      { id: "F-2", severity: "Minor", outcome: "addressed", note: "n" },
+    ];
+    r.stop = "needs-human";
+    const errors = validateRound(r);
+    assert.equal(errors.length, 1, `${outcome}: ${JSON.stringify(errors)}`);
+    assert.match(errors[0], /Critical/);
+    assert.match(errors[0], /skipped/);
+  }
+});
+
 test("all-disputed/skipped findings need needs-human", () => {
   const r = valid();
   r.findings = [

@@ -51,6 +51,8 @@ export function validateRound(r) {
   // Consistency with the stop table: only judged once every finding is well formed.
   if (findingsOk && errors.length === 0) {
     const list = r.findings;
+    const fixedCritical = list.find((f) => f.severity === "Critical" && f.outcome !== "skipped");
+    if (fixedCritical) errors.push(`Critical ${fixedCritical.id} is never fixed unattended: its outcome must be skipped, got ${fixedCritical.outcome}`);
     if (list.some((f) => f.severity === "Critical") && r.stop !== "needs-human") errors.push("a Critical finding needs stop needs-human");
     else if (list.length > 0 && list.every((f) => f.outcome !== "addressed") && r.stop !== "needs-human") {
       errors.push("findings that are all disputed or skipped need stop needs-human");

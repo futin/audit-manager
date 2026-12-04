@@ -68,6 +68,25 @@ test("the doc marks exactly the fields validateRound checks, and each is rejecte
   }
 });
 
+// Rules between round.json fields, not one field's shape: each is stated in the doc (the phrase) and rejected by validateRound (the break).
+const ROUND_RULES = [
+  [/A Critical is never fixed: its `outcome` is `skipped`/, (r) => { r.findings[0].severity = "Critical"; r.stop = "needs-human"; }],
+  [/a round that lists one has `stop: needs-human`/, (r) => { r.findings[0].severity = "Critical"; r.findings[0].outcome = "skipped"; }],
+  [/A non-empty list with no `addressed` entry has `stop: needs-human`/, (r) => { r.findings[0].outcome = "disputed"; }],
+  [/`reached` has no `addressed` entry/, (r) => { r.stop = "reached"; }],
+];
+
+test("the doc states each round.json consistency rule validateRound enforces", () => {
+  const text = section("round.json").join(" ").replace(/\s+/g, " ");
+  const base = example(section("round.json"));
+  for (const [phrase, breakIt] of ROUND_RULES) {
+    assert.match(text, phrase);
+    const r = structuredClone(base);
+    breakIt(r);
+    assert.ok(validateRound(r).length > 0, `validateRound accepts a round that breaks ${phrase}`);
+  }
+});
+
 // The same for ci-fix-r<n>.json and validateCiFix.
 const CI_FIX_BREAKS = {
   schema: (r) => { r.schema = 2; },
