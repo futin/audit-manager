@@ -41,12 +41,15 @@
 a.sv-line:hover { color: var(--ink) }
 .sv-lab { width: 42px; flex: none; color: var(--ink3) }
 
-.sv-cmd {
-  display: inline-flex; align-items: center; gap: 7px; margin-top: auto; height: 28px; padding: 0 10px; border-radius: 8px;
-  border: 1px solid var(--hairline2); background: var(--strip); color: var(--ink2); cursor: pointer; white-space: nowrap;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px;
+/* The card's bottom (State.dc.html): the run box above the Run row, the icon-only copy button at its right. */
+.sv-foot { margin-top: auto; display: flex; flex-direction: column; gap: 11px }
+.sv-runrow { display: flex; align-items: center; gap: 6px }
+.sv-ib {
+  width: 30px; height: 30px; border-radius: 9px; border: 1px solid var(--hairline2); background: var(--strip); color: var(--ink2); cursor: pointer; flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
 }
-.sv-cmd:hover { color: var(--ink) }
+.sv-ib:hover { color: var(--ink) }
+.sv-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap }
 
 /* The Run column is wider than the mock's 190 px: it holds the board's mode label ("deep · incremental") and a dimension count, not one short pill. */
 .sv-tl { min-width: 804px }
@@ -60,12 +63,51 @@ a.sv-line:hover { color: var(--ink) }
 .sv-tr .down { color: var(--red); font-weight: 600 }
 .sv-tr .eq { color: var(--ink3) }
 
-/* The Run button on a card and the summary (State.dc.html's bottom row). */
+/* The Run button on a card and the summary (State.dc.html's bottom row); greyed while a run holds the repo. */
 .sv-run {
-  display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--ink); background: var(--ink);
-  color: var(--strip); font-size: 12px; font-weight: 600; cursor: pointer; align-self: flex-start;
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 9px; border: 0; background: var(--ink);
+  color: var(--strip); font-size: 12.5px; font-weight: 600; cursor: pointer; flex: none;
 }
-.sv-run:hover { opacity: .88 }
+.sv-run:hover:not(:disabled) { opacity: .88 }
+.sv-run:disabled { background: var(--steel); color: var(--ink3); cursor: default }
+
+/* The run box (State.dc.html's .lv): a card's live strip, or the summary's row. Tones: ok green, need amber, bad red, none grey. */
+.rb { background: var(--board); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 9px; min-width: 0 }
+.rb.ok { background: var(--t-green) }
+.rb.need { background: var(--t-amber) }
+.rb.bad { background: var(--t-red) }
+.rb-row { display: flex; align-items: center; gap: 6px }
+.rb-t { font-size: 12px; font-weight: 700; white-space: nowrap }
+.rb-nw { white-space: nowrap }
+.rb .dot.rb-live { background: var(--green-solid); animation: rb-pulse 1.4s ease-in-out infinite }
+@keyframes rb-pulse { 50% { opacity: .35 } }
+@media (prefers-reduced-motion: reduce) { .rb .dot.rb-live { animation: none } }
+.rb-trail { display: flex; align-items: center; gap: 4px; flex-wrap: wrap }
+.rb-tr { display: inline-flex; align-items: center; gap: 4px }
+.rb-tg { height: 20px; padding: 0 6px; border-radius: 6px; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; white-space: nowrap }
+.rb-tg.gN { box-shadow: inset 0 0 0 1px var(--hairline2) }
+.rb-ta { font-size: 11px; color: var(--ink3) }
+.rb-steps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px }
+.rb-sg { display: flex; flex-direction: column; gap: 4px; align-items: center; font-size: 10px; color: var(--ink3); white-space: nowrap }
+.rb-sg > i { display: block; width: 100%; height: 5px; border-radius: 99px; background: var(--hairline2) }
+.rb-sg.ok > i { background: var(--green-solid) }
+.rb-sg.on > i { background: var(--ink) }
+.rb-sg.on { color: var(--ink); font-weight: 700 }
+.rb-reason { font-weight: 500; line-height: 1.35 }
+.rb-btns { flex-wrap: wrap; gap: 5px }
+.rb-mini {
+  height: 24px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--hairline2); background: var(--strip); color: var(--ink); font-size: 11px; font-weight: 600;
+  cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;
+}
+.rb-mini:hover { background: var(--strip-hi) }
+.rb-mini > svg.i { width: 11px; height: 11px; color: var(--ink3) }
+.rb-x { width: 20px; height: 20px; border: 0; border-radius: 6px; background: transparent; color: var(--ink3); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex: none; padding: 0 }
+.rb-x:hover { background: var(--hairline); color: var(--ink) }
+.rb-x > svg.i { width: 12px; height: 12px }
+/* The summary's box runs under the facts as one row: head, steps, then the buttons and the time. */
+.rb.rb-sum { flex-basis: 100%; flex-direction: row; align-items: center; flex-wrap: wrap; gap: 10px 16px }
+.rb-sum .rb-steps { flex: 1; min-width: 200px }
+.rb-sum .rb-btns { flex: none }
 
 /* The Run modal (StateRunModal.dc.html): rm-prefixed; the scrim is fixed over the viewport like FindingModal's. */
 .rm-scrim { position: fixed; inset: 0; z-index: 20; display: flex; justify-content: center; align-items: flex-start; padding: 70px 16px 24px; overflow-y: auto; background: rgba(19, 19, 19, .36) }

@@ -4,6 +4,7 @@ import { composeCommand, EFFORTS, MAX_ROUNDS, MODELS, validateLaunchBody } from 
 import { useCopy } from '../../components/copy';
 import { GradeChip } from '../../components/GradeChip';
 import { getAgentsHealth, getLive, postLaunch } from '../../lib/api';
+import { runLiveNote } from './liveRun';
 import { formatDay } from '../../lib/dates';
 import { estimate } from './runEstimate';
 import type { StateData } from './StateView';
@@ -24,21 +25,9 @@ export type RunModalProps = {
 type Tab = 'measure' | 'improve';
 type Entry = StateData['dims'][string];
 
-const LIVE_STATES: Box['state'][] = ['starting', 'waiting', 'auditing', 'improving'];
-const isLive = (b: Box | null | undefined): b is Box => !!b && LIVE_STATES.includes(b.state);
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
 const score = (e: Entry): number | null => (e && e.status === 'measured' ? e.score : null);
-
-/** The words `<what> is running on this repo` takes, from the boxes the run view carries (board-run spec §5). */
-function whatIsRunning(view: RunView): string {
-  const dims = Object.entries(view.dims).filter(([, b]) => isLive(b));
-  if (view.repo && isLive(view.repo) && view.repo.sub?.includes('typed in a terminal')) return 'An audit typed in a terminal';
-  if (dims.length === 1 && !isLive(view.repo)) return dims[0][0];
-  if (dims.length > 1) return `An audit of ${dims.length} dimensions`;
-  if (isLive(view.repo)) return 'An audit of the whole repo';
-  return 'A run';
-}
 
 function Tile({ value, suffix, label, title }: { value: string; suffix?: string; label: string; title?: string }) {
   return (
@@ -162,7 +151,7 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onClose, t
   const command = composeCommand(body);
   const { ref: cmdRef, failed: copyFailed, copy } = useCopy<HTMLButtonElement>(command);
 
-  const liveNote = live?.live ? `${whatIsRunning(live)} is running on this repo: one run at a time` : null;
+  const liveNote = runLiveNote(live);
   const agentsDown = health !== null && !health.spawnAvailable;
   const autoMergeOff = live?.allowAutoMerge === false;
   const blocked = liveNote !== null || agentsDown || 'error' in checked || (!isMeasure && idim === null) || busy;
