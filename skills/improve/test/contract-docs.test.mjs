@@ -1,4 +1,5 @@
-// improve-json.md's *checked* marks must be exactly the fields validateLoop / validateRound reject on, and its JSON examples must parse and validate.
+// improve-json.md's *checked* marks must be exactly the fields validateLoop / validateRound / validateCiFix reject on, and its JSON examples must parse
+// and validate.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -6,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { validateLoop } from "../loop-state.mjs";
-import { validateRound } from "../round.mjs";
+import { validateCiFix, validateRound } from "../round.mjs";
 
 const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const doc = fs.readFileSync(path.join(REPO, "docs", "subsystems", "improve-json.md"), "utf8");
@@ -67,7 +68,29 @@ test("the doc marks exactly the fields validateRound checks, and each is rejecte
   }
 });
 
+// The same for ci-fix-r<n>.json and validateCiFix.
+const CI_FIX_BREAKS = {
+  schema: (r) => { r.schema = 2; },
+  round: (r) => { r.round = 0; },
+  checks: (r) => { delete r.checks; },
+  "checks.command": (r) => { delete r.checks.command; },
+  "checks.result": (r) => { r.checks.result = "ok"; },
+  "checks.tail": (r) => { r.checks.tail = null; },
+  note: (r) => { delete r.note; },
+};
+
+test("the doc marks exactly the fields validateCiFix checks, and each is rejected when broken", () => {
+  assert.deepEqual(checkedIn(section("ci-fix-r<n>.json")), Object.keys(CI_FIX_BREAKS).sort());
+  const base = example(section("ci-fix-r<n>.json"));
+  for (const [field, breakIt] of Object.entries(CI_FIX_BREAKS)) {
+    const r = structuredClone(base);
+    breakIt(r);
+    assert.ok(validateCiFix(r).length > 0, `validateCiFix accepts a broken ${field}`);
+  }
+});
+
 test("the doc's examples are valid", () => {
   assert.deepEqual(validateLoop(example(section("loop.json"))), []);
   assert.deepEqual(validateRound(example(section("round.json"))), []);
+  assert.deepEqual(validateCiFix(example(section("ci-fix-r<n>.json"))), []);
 });

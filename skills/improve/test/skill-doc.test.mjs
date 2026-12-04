@@ -1,0 +1,81 @@
+// Text guards on improve-round's SKILL.md and the specialists reference: the prose is the headless round session's program, so a script, field or rule
+// it stops naming is a step the next round silently skips.
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+
+const IMPROVE = path.join(import.meta.dirname, "..");
+const round = fs.readFileSync(path.join(IMPROVE, "..", "improve-round", "SKILL.md"), "utf8");
+const specialists = fs.readFileSync(path.join(IMPROVE, "references", "specialists.md"), "utf8");
+
+/** Whitespace runs collapsed to one space, since the prose wraps at 160 columns. */
+const flat = (text) => text.replace(/\s+/g, " ");
+
+/** The body of the level-2 section whose heading starts with `## <prefix>`, up to the next level-2 heading. */
+function section(doc, prefix) {
+  const lines = doc.split("\n");
+  const start = lines.findIndex((l) => l.startsWith(`## ${prefix}`));
+  assert.ok(start >= 0, `no "## ${prefix}" section`);
+  const end = lines.findIndex((l, i) => i > start && /^## /.test(l));
+  return lines.slice(start + 1, end < 0 ? undefined : end).join("\n");
+}
+
+test("the frontmatter says the driver dispatches it, not a person", () => {
+  const front = round.match(/^---\n([\s\S]*?)\n---\n/);
+  assert.ok(front, "SKILL.md has no frontmatter");
+  assert.match(front[1], /^name: improve-round$/m);
+  assert.match(flat(front[1]), /dispatched by `?\/improve`?'s driver/i);
+  assert.match(flat(front[1]), /not typed/i);
+});
+
+test("it names decide.mjs, round.json and every round.json field", () => {
+  for (const name of ["decide.mjs", "round.json", "round-<n>.json", "--reusable", "--prev", "--final"]) assert.ok(round.includes(name), `no ${name}`);
+  for (const field of ["schema", "round", "run", "reused", "stop", "findings", "id", "severity", "outcome", "note", "choices", "checks", "command",
+    "result", "tail", "prs", "audit", "fix", "title", "body"]) {
+    assert.ok(round.includes(`\`${field}\``), `round.json field \`${field}\` is not named`);
+  }
+});
+
+test("it names the three stop values the session writes", () => {
+  for (const stop of ["reached", "stalled", "needs-human"]) assert.ok(round.includes(`"${stop}"`) || round.includes(`\`${stop}\``), `no stop ${stop}`);
+});
+
+test("step 1 audits with --trusted; the session never pushes, opens a PR or merges", () => {
+  const s = flat(round);
+  assert.ok(s.includes("/audit deep <dim>"), "no /audit deep <dim>");
+  assert.ok(s.includes("--trusted"), "no --trusted");
+  assert.match(s, /never push/i);
+  assert.match(s, /never [^.]*open a PR/i);
+  assert.match(s, /merge/i);
+});
+
+test("the fix rules: a Critical is skipped: needs a person, references/dimensions.md is skipped: needs a spec, audits/ is never touched", () => {
+  const s = flat(round);
+  assert.ok(s.includes("skipped: needs a person"));
+  assert.ok(s.includes("references/dimensions.md"));
+  assert.ok(s.includes("skipped: needs a spec"));
+  assert.match(s, /never (edit|touch)[^.]*`audits\/`/i);
+});
+
+test("decide's failed stop: round.json with stop null, no findings, and the reason as the one choices entry", () => {
+  const passage = round.split("\n").find((l) => l.startsWith('| `"failed"` |'));
+  assert.ok(passage, 'step 2\'s stop table has no `"failed"` row');
+  assert.ok(passage.includes('"stop": null') || passage.includes("`stop: null`"), "failed handling does not write stop null");
+  assert.ok(passage.includes("reason"), "failed handling does not carry decide's reason");
+  assert.ok(passage.includes("choices"), "failed handling does not put the reason in choices");
+});
+
+test("a ci-fix section names ci-fix-r<n>.json and the log", () => {
+  const s = flat(section(round, "CI-fix"));
+  assert.ok(s.includes("ci-fix-r<n>.json"));
+  assert.ok(s.includes("log <logFile>"));
+  assert.match(s, /audits\//);
+});
+
+test("specialists.md has a ## docs section with exactly the four headings", () => {
+  const docs = section(specialists, "docs");
+  const headings = docs.split("\n").filter((l) => /^#{3,} /.test(l)).map((l) => l.replace(/^#+ /, "").trim());
+  assert.deepEqual(headings, ["Skill", "Fix step", "Guardrails", "Done check"]);
+  assert.match(flat(docs), /docs-sync/);
+});

@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
 import { test } from "node:test";
 
-import { readRound, validateRound } from "../round.mjs";
+import { readCiFix, readRound, validateCiFix, validateRound } from "../round.mjs";
+
+const CLI = path.join(import.meta.dirname, "..", "round.mjs");
 
 const valid = () => ({
   schema: 1,
@@ -84,4 +87,56 @@ test("readRound: valid file, bad JSON, invalid content, missing file", () => {
   fs.writeFileSync(f, JSON.stringify({ ...valid(), schema: 2 }));
   assert.match(readRound(f).error, /schema/);
   assert.ok(readRound(path.join(dir, "nope.json")).error);
+});
+
+const validCiFix = () => ({
+  schema: 1,
+  round: 2,
+  checks: { command: "pnpm test", result: "pass", tail: "" },
+  note: "the lint step flagged an unused import in server/app.ts; removed it",
+});
+
+test("validateCiFix: a valid ci-fix report has no errors", () => {
+  assert.deepEqual(validateCiFix(validCiFix()), []);
+});
+
+test("validateCiFix: missing checks, schema 2 and checks.result ok each yield one error naming the field", () => {
+  const cases = {
+    checks: (r) => { delete r.checks; },
+    schema: (r) => { r.schema = 2; },
+    "checks.result": (r) => { r.checks.result = "ok"; },
+  };
+  for (const [field, breakIt] of Object.entries(cases)) {
+    const r = validCiFix();
+    breakIt(r);
+    const errors = validateCiFix(r);
+    assert.equal(errors.length, 1, `${field}: ${JSON.stringify(errors)}`);
+    assert.ok(errors[0].includes(field), `${field}: ${errors[0]}`);
+  }
+  assert.deepEqual(validateCiFix([]), ["ci-fix report is not an object"]);
+});
+
+test("readCiFix: valid file, invalid content, missing file", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cifix-"));
+  const f = path.join(dir, "ci-fix-r2.json");
+  fs.writeFileSync(f, JSON.stringify(validCiFix()));
+  assert.deepEqual(readCiFix(f), { ciFix: validCiFix() });
+  fs.writeFileSync(f, JSON.stringify({ ...validCiFix(), checks: null }));
+  assert.match(readCiFix(f).error, /checks/);
+  assert.ok(readCiFix(path.join(dir, "nope.json")).error);
+});
+
+test("CLI: prints ok for a valid file, the first error and exit 1 for an invalid one, usage and exit 2 for bad flags", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "round-cli-"));
+  const round = path.join(dir, "round-1.json");
+  const ciFix = path.join(dir, "ci-fix-r1.json");
+  fs.writeFileSync(round, JSON.stringify(valid()));
+  fs.writeFileSync(ciFix, JSON.stringify(validCiFix()));
+  assert.equal(execFileSync("node", [CLI, "--round", round], { encoding: "utf8" }).trim(), "ok");
+  assert.equal(execFileSync("node", [CLI, "--ci-fix", ciFix], { encoding: "utf8" }).trim(), "ok");
+  const wrong = spawnSync("node", [CLI, "--ci-fix", round], { encoding: "utf8" });
+  assert.equal(wrong.status, 1);
+  assert.match(wrong.stdout, /checks|note/);
+  assert.equal(spawnSync("node", [CLI, "--round", round, "--ci-fix", ciFix], { encoding: "utf8" }).status, 2);
+  assert.equal(spawnSync("node", [CLI], { encoding: "utf8" }).status, 2);
 });

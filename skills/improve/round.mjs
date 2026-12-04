@@ -1,5 +1,7 @@
-// round.json: the headless round session's report, written as its last act. The contract is docs/subsystems/improve-json.md.
+// round.json: the headless round session's report, written as its last act; ci-fix-r<n>.json: the CI-fix session's. The contract is
+// docs/subsystems/improve-json.md. As a CLI it is the sessions' own check before they end: `node round.mjs --round <file>` or `--ci-fix <file>`.
 import fs from "node:fs";
+import { isMain, parseCli } from "../audit/cli.mjs";
 
 export const SCHEMA = 1;
 const STOPS = ["reached", "stalled", "needs-human"];
@@ -9,6 +11,15 @@ const OUTCOMES = ["addressed", "disputed", "skipped"];
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const isText = (v) => typeof v === "string";
 const isPr = (v) => v === null || (isObject(v) && isText(v.title) && isText(v.body));
+
+/** Problems with a `checks` object `{ command, result, tail }`. */
+function checksErrors(c) {
+  const errors = [];
+  if (!isText(c.command)) errors.push("checks.command must be a string");
+  if (c.result !== "pass" && c.result !== "fail") errors.push("checks.result must be pass or fail");
+  if (!isText(c.tail)) errors.push("checks.tail must be a string");
+  return errors;
+}
 
 /** Problems with a round.json, as sentences; empty when it is valid. */
 export function validateRound(r) {
@@ -33,11 +44,7 @@ export function validateRound(r) {
   if (!Array.isArray(r.choices) || !r.choices.every(isText)) errors.push("choices must be an array of strings");
   if (r.checks !== null) {
     if (!isObject(r.checks)) errors.push("checks must be an object or null");
-    else {
-      if (!isText(r.checks.command)) errors.push("checks.command must be a string");
-      if (r.checks.result !== "pass" && r.checks.result !== "fail") errors.push("checks.result must be pass or fail");
-      if (!isText(r.checks.tail)) errors.push("checks.tail must be a string");
-    }
+    else errors.push(...checksErrors(r.checks));
   }
   if (!isObject(r.prs) || !isPr(r.prs.audit) || !isPr(r.prs.fix)) errors.push("prs must be { audit, fix }, each { title, body } or null");
 
@@ -53,14 +60,44 @@ export function validateRound(r) {
   return errors;
 }
 
-/** The round.json at `file`: `{ round }`, or `{ error }` (one line) when it is missing, unparseable or invalid. */
-export function readRound(file) {
-  let round;
+/** Problems with a ci-fix-r<n>.json, as sentences; empty when it is valid. `checks` is never null: the CI-fix session always runs them. */
+export function validateCiFix(r) {
+  if (!isObject(r)) return ["ci-fix report is not an object"];
+  const errors = [];
+  if (r.schema !== SCHEMA) errors.push(`schema must be ${SCHEMA}, got ${r.schema}`);
+  if (!Number.isInteger(r.round) || r.round < 1) errors.push("round must be an integer of at least 1");
+  if (!isObject(r.checks)) errors.push("checks must be an object");
+  else errors.push(...checksErrors(r.checks));
+  if (!isText(r.note)) errors.push("note must be a string");
+  return errors;
+}
+
+/** The JSON at `file` checked by `validate`: `{ [key]: value }`, or `{ error }` (one line) when it is missing, unparseable or invalid. */
+function readChecked(file, validate, key) {
+  let value;
   try {
-    round = JSON.parse(fs.readFileSync(file, "utf8"));
+    value = JSON.parse(fs.readFileSync(file, "utf8"));
   } catch (e) {
     return { error: `${file}: ${String(e.message).split("\n")[0]}` };
   }
-  const errors = validateRound(round);
-  return errors.length ? { error: `${file}: ${errors[0]}` } : { round };
+  const errors = validate(value);
+  return errors.length ? { error: `${file}: ${errors[0]}` } : { [key]: value };
+}
+
+/** The round.json at `file`: `{ round }`, or `{ error }` (one line) when it is missing, unparseable or invalid. */
+export const readRound = (file) => readChecked(file, validateRound, "round");
+
+/** The ci-fix-r<n>.json at `file`: `{ ciFix }`, or `{ error }` (one line) when it is missing, unparseable or invalid. */
+export const readCiFix = (file) => readChecked(file, validateCiFix, "ciFix");
+
+if (isMain(import.meta.url)) {
+  const parsed = parseCli(process.argv.slice(2), { round: { type: "string" }, "ci-fix": { type: "string" } });
+  const v = parsed?.values;
+  if (!v || parsed.positionals.length || Boolean(v.round) === Boolean(v["ci-fix"])) {
+    console.error("usage: round.mjs (--round <round-<n>.json> | --ci-fix <ci-fix-r<n>.json>)");
+    process.exit(2);
+  }
+  const read = v.round ? readRound(v.round) : readCiFix(v["ci-fix"]);
+  console.log(read.error ?? "ok");
+  process.exit(read.error ? 1 : 0);
 }

@@ -1,11 +1,13 @@
 # improve state files — schema 1
 
-`/improve` keeps two JSON files per loop in its state directory, `$AM_HOME/improve/<loopId>/` (`AM_HOME` resolved as `registryFile` in `skills/audit/register.mjs`
-resolves the registry, default `~/.audit-manager`): `loop.json`, the driver's live state, and one `round-<n>.json` per round, the headless session's report.
-Nothing here is committed to the audited repo; the board reads `$AM_HOME`. `skills/improve/loop-state.mjs` reads and writes `loop.json`
-(`validateLoop`, `readLoop`, `writeLoop`); `skills/improve/round.mjs` validates and reads `round.json` (`validateRound`, `readRound`). Both refuse any `schema`
-other than 1, and a reader that cannot parse a file returns a one-line `{ error }` instead of throwing. The fields marked *checked* are the ones the validator
-rejects on; every other field is read by its consumer with a default.
+`/improve` keeps its JSON files per loop in its state directory, `$AM_HOME/improve/<loopId>/` (`AM_HOME` resolved as `registryFile` in
+`skills/audit/register.mjs` resolves the registry, default `~/.audit-manager`): `loop.json`, the driver's live state, one `round-<n>.json` per round, the
+headless session's report, and a `ci-fix-r<n>.json` for each CI-fix session. Nothing here is committed to the audited repo; the board reads `$AM_HOME`.
+`skills/improve/loop-state.mjs` reads and writes `loop.json` (`validateLoop`, `readLoop`, `writeLoop`); `skills/improve/round.mjs` validates and reads
+`round.json` (`validateRound`, `readRound`) and, when a fix PR's check went red, the CI-fix session's `ci-fix-r<n>.json` (`validateCiFix`, `readCiFix`); its
+CLI, `node round.mjs --round <file>` or `--ci-fix <file>`, is the sessions' own check before they end (prints `ok`, or the first problem and exits 1). All of
+them refuse any `schema` other than 1, and a reader that cannot parse a file returns a one-line `{ error }` instead of throwing. The fields marked *checked* are
+the ones the validator rejects on; every other field is read by its consumer with a default.
 
 A field a consumer needs and this page lacks is added here first, then to the code — never improvised in one place.
 
@@ -94,5 +96,29 @@ Written by the round session as its last act, to `round-<n>.json`. A session tha
     "audit": { "title": "chore(audit): docs audit, round 1", "body": "## What's new\n\nn/a\n\n## Verification\n\nAudit run." },
     "fix": { "title": "fix(docs): round 1 findings", "body": "## What's new\n\nDocs match the code.\n\n## Verification\n\n`pnpm test` passes." }
   }
+}
+```
+
+## ci-fix-r<n>.json
+
+Written by the CI-fix session as its last act, to `ci-fix-r<n>.json` in the same directory, after it committed its fix on the round's fix branch. The driver
+pushes only when the file is valid and `checks.result` is `pass`; a missing or invalid file, or a `fail`, ends the loop `failed` with nothing pushed.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema` | `1` | *checked.* Schema version. |
+| `round` | integer | *checked.* The round whose fix PR went red, 1 or more. |
+| `checks` | object | *checked.* `{ command, result, tail }`, never null: the session always runs the repo's checks after its fix. |
+| `checks.command` | string | *checked.* The repo checks' command. |
+| `checks.result` | string | *checked.* `pass` or `fail`. |
+| `checks.tail` | string | *checked.* The end of a failing run's output; empty on a pass. |
+| `note` | string | *checked.* What the failing check's log showed and what was changed, or why nothing in the repo could fix it. |
+
+```json
+{
+  "schema": 1,
+  "round": 2,
+  "checks": { "command": "pnpm test", "result": "pass", "tail": "" },
+  "note": "ci / lint flagged an unused import in server/app.ts; removed it"
 }
 ```
