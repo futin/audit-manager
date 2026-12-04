@@ -47,9 +47,11 @@ the docs above describe what the code does now.
   `dimensions.mjs`, `register.mjs`, `grade.mjs`, `report-name.mjs` and `state.mjs`, so the record check, the dimension order, the registry format, the score
   formula, the report file-name grammar and the repo-state rules each have one home.
   Nothing under `skills/` imports the app's dependencies.
-- **The audit skill imports one function from the docs-sync skill beside it.** `census.mjs` loads `snapshot()` from
+- **The audit skill imports from the docs-sync skill beside it.** `census.mjs` loads `snapshot()` from
   [`skills/docs-sync/tools/provenance.mjs`](../skills/docs-sync/tools/provenance.mjs), so a repo's docs are measured by the same checker `/docs-sync`
-  reports with; a missing checker only costs the docs section its plan.
+  reports with; a missing checker only costs the docs section its plan. `census.mjs` and `scope.mjs` also import the one markdown-link parser,
+  [`skills/docs-sync/tools/md-links.mjs`](../skills/docs-sync/tools/md-links.mjs), statically — it lives in docs-sync because docs-sync also ships
+  standalone and must stay self-contained — so a missing docs-sync folder breaks the audit loudly rather than degrading it.
 - **tests-sync is the tests specialist.** It runs a repo's own suites and commits a per-file coverage stamp, keyed by git blob so it survives squash merges, and
   gates PRs on it ([`skills/tests-sync/`](../skills/tests-sync/SKILL.md)). `/audit` will read that stamp for its tests section (a later PR); today the two
   share the test-path rules in [`skills/audit/test-paths.mjs`](../skills/audit/test-paths.mjs). Runner detection stays in the census, and tests-sync's

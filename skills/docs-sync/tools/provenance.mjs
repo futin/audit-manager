@@ -10,6 +10,8 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
+import { parseLinks, resolveLinkTarget, stripCode } from './md-links.mjs'
+
 const FENCE = /^---\n([\s\S]*?)\n---\n/
 
 // The one place the standard layout is defined. Renaming a directory here is a
@@ -466,8 +468,6 @@ export function planDrift(repo, plan, docs, run = git) {
   return drift
 }
 
-const LINK = /\[[^\]]*\]\(([^)\s]+)\)/g
-
 export function slugify(heading) {
   return heading
     // GitHub slugs the rendered text: a markdown link contributes its text, never its URL.
@@ -480,47 +480,39 @@ export function slugify(heading) {
     .replace(/\s/g, '-')
 }
 
+// Headings outside code: a `# comment` inside a fenced shell block is not one.
 export function headingsOf(text) {
-  return text
+  return stripCode(text)
     .split('\n')
     .filter((line) => /^#{1,6}\s/.test(line))
     .map((line) => slugify(line.replace(/^#+\s+/, '')))
 }
 
+// Dead links and anchors in one doc, read through md-links.mjs's parser (code spans and fenced blocks are not links). A leading `/` is the repo root;
+// anything else is tried doc-relative first, then repo-relative, since docs here are written both ways. `target` is the link as written.
 export function checkLinks(repo, docPath, text) {
   const own = headingsOf(text)
+  const docRel = docPath.split(path.sep).join('/')
   const dead = []
 
-  text.split('\n').forEach((line, i) => {
-    for (const match of line.matchAll(LINK)) {
-      const target = match[1]
-      const at = { line: i + 1, target }
-
-      if (target.startsWith('#')) {
-        if (!own.includes(target.slice(1))) dead.push({ ...at, reason: 'no such heading in this doc' })
-        continue
-      }
-      if (/^[a-z][a-z0-9+.-]*:/i.test(target)) continue // external scheme
-
-      const [rawPath, anchor] = target.split('#')
-      // A :42 suffix is an editor hint, not part of the path.
-      const rel = rawPath.replace(/:\d+$/, '')
-      // Docs here are written both doc-relative and repo-root-relative.
-      const candidates = [
-        path.resolve(repo, path.dirname(docPath), rel),
-        path.resolve(repo, rel),
-      ]
-      const found = candidates.find((abs) => fs.existsSync(abs))
-      if (!found) {
-        dead.push({ ...at, reason: 'no such file' })
-        continue
-      }
-      if (anchor && found.endsWith('.md')) {
-        const headings = headingsOf(fs.readFileSync(found, 'utf8'))
-        if (!headings.includes(anchor)) dead.push({ ...at, reason: 'no such heading in the target doc' })
-      }
+  for (const link of parseLinks(text)) {
+    const at = { line: link.line, target: link.raw }
+    if (link.path === null) {
+      if (link.anchor !== null && !own.includes(link.anchor)) dead.push({ ...at, reason: 'no such heading in this doc' })
+      continue
     }
-  })
+    const resolved = resolveLinkTarget(docRel, link.path)
+    const candidates = link.path.startsWith('/') ? [resolved] : [resolved, path.posix.normalize(link.path)]
+    const found = candidates.map((rel) => path.join(repo, rel)).find((abs) => fs.existsSync(abs))
+    if (!found) {
+      dead.push({ ...at, reason: 'no such file' })
+      continue
+    }
+    if (link.anchor !== null && found.endsWith('.md')) {
+      const headings = headingsOf(fs.readFileSync(found, 'utf8'))
+      if (!headings.includes(link.anchor)) dead.push({ ...at, reason: 'no such heading in the target doc' })
+    }
+  }
 
   return dead
 }

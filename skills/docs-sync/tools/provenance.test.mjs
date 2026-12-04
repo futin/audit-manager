@@ -381,6 +381,36 @@ test('checkLinks checks a same-doc anchor against the doc itself', () => {
   assert.equal(dead[0].target, '#nowhere')
 })
 
+test('checkLinks agrees with md-links: a leading / is the repo root, <…> is unwrapped, %-escapes decode, code spans are not links', () => {
+  const r = repoFixture()
+  r.write('docs/overview.md', '# Overview\n')
+  r.write('docs/subsystems/board.md', '# Board\n')
+  const text = '[a](/docs/overview.md) [b](<subsystems/board.md>) [c](overview%2Emd)\n\n`[types](shared/types.ts)`\n'
+  r.write('docs/x.md', text)
+  r.commit('init')
+  assert.deepEqual(checkLinks(r.dir, 'docs/x.md', text), [])
+})
+
+test('checkLinks skips links inside a fenced block, and a # line inside one is not a heading', () => {
+  const r = repoFixture()
+  r.write('README.md', '# R\n')
+  r.commit('init')
+  const text = '# Doc\n\n```sh\n# comment\n[x](nope.md)\n```\n\nSee [c](#comment).\n'
+  const dead = checkLinks(r.dir, 'README.md', text)
+  assert.deepEqual(dead, [{ line: 8, target: '#comment', reason: 'no such heading in this doc' }])
+})
+
+test('checkLinks reports a missing file, keeping the raw target and its line', () => {
+  const r = repoFixture()
+  r.write('README.md', '# R\n')
+  r.commit('init')
+  const dead = checkLinks(r.dir, 'docs/x.md', 'one\n[n](#nope) [m](<gone file.md#h> "t")\n')
+  assert.deepEqual(dead, [
+    { line: 2, target: '#nope', reason: 'no such heading in this doc' },
+    { line: 2, target: 'gone file.md#h', reason: 'no such file' },
+  ])
+})
+
 const SCRIPT = fileURLToPath(new URL('./provenance.mjs', import.meta.url))
 const run = (...args) => spawnSync('node', [SCRIPT, ...args], { encoding: 'utf8' })
 

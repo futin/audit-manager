@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { isFixturePath, isTestCodeFile, runCensus } from "../census.mjs";
+import { fileFindings } from "../census-findings.mjs";
 import {
   cliEnv,
   docsSyncStamp,
@@ -1449,6 +1450,23 @@ test("docs-sync: docs[] holds exactly the planned docs, each with its sync state
     { line: 7, target: "#no-such-heading", reason: "no such heading in this doc" },
   ]);
   assert.deepEqual(by["CLAUDE.md"].sync, { kind: "index", state: "untracked", sources: [] });
+});
+
+test("docs-sync: a code-span link and a repo-root link on a current planned doc are not dead, and nothing is filed for them", () => {
+  const { dir, b0, write, commit } = makeDocsSyncRepo();
+  write(
+    "docs/overview.md",
+    `# Overview\n\nShown as code: \`[t](nope.md)\`; a real link: [a](/docs/overview.md).\n\n${docsSyncStamp({ sources: ["src/a.ts"], kind: "overview", verified: b0 })}`,
+  );
+  commit("overview links");
+  const census = runCensus(dir);
+  const entry = census.docs.docs.find((d) => d.path === "docs/overview.md");
+  assert.equal(entry.sync.state, "current");
+  assert.deepEqual(entry.syncDeadLinks, []);
+  assert.deepEqual(entry.deadLinks, []);
+  assert.equal(entry.links, 1);
+  const filed = fileFindings({ census, scopePath: "." }).findings.filter((f) => f.file === "docs/overview.md");
+  assert.deepEqual(filed, []);
 });
 
 test("docs-sync: the docs scope is the planned docs", () => {

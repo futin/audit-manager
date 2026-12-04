@@ -25,7 +25,7 @@ import { isMain, parseCli } from "./cli.mjs";
 import { gitSafe } from "./git.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
 import { countLines } from "./lines.mjs";
-import { linkTargets, resolveLinkTarget } from "./md-links.mjs";
+import { linkTargets, resolveLinkTarget } from "../docs-sync/tools/md-links.mjs";
 import { CODE_EXTENSIONS, TEST_DIR_SEGMENTS, isFixturePath, isTestCodeFile, isTestFile } from "./test-paths.mjs";
 
 export { isFixturePath, isTestCodeFile, isTestFile };
