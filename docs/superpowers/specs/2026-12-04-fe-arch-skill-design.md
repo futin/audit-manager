@@ -54,9 +54,11 @@ that repo's documented conventions (central `test/<feature>/`, one global styles
 
 ### Procedure in SKILL.md
 
-1. **Locate** the frontend source root(s) (e.g. `client/src`, `src`, `apps/web/src`); ask if ambiguous. Detect stack facts that gate rules: Next.js / RSC
-   present? TanStack Query present? Path aliases configured (tsconfig `paths`, Vite `resolve.alias`)?
-2. **Measure** with `node <skill>/tools/fe-metrics.mjs --root <src> [--json]`.
+1. **Locate** the frontend source root(s) (e.g. `client/src`, `src`, `apps/web/src`); ask if ambiguous. No root found ends the run with a one-line
+   message saying so; several roots mean one measure-and-report pass per root, each its own report section headed by the root.
+   Detect stack facts that gate rules: Next.js / RSC present? TanStack Query present? Path aliases configured (tsconfig `paths`, Vite `resolve.alias`)?
+2. **Measure** with `node <skill>/tools/fe-metrics.mjs --root <src> [--json]`. When its alias source is `none` but step 1 found aliases (Vite
+   `resolve.alias`, or `paths` only in a tsconfig the tool does not follow), the report says aliased imports were not counted.
 3. **Apply the rules** to the measured candidates, reading `references/<rule>.md` for each category that has candidates. The metrics seed `struct-`,
    `import-` and `bound-`; `fquery-`, `fcomp-`, `fstate-`, `test-` and `name-` get candidates by reading code: the largest files, the files named in
    edges, and a grep per category (fetch / `useQuery` / `useEffect` data loading, `createContext` and stores, the test folder layout, file-name casing).
@@ -68,8 +70,8 @@ that repo's documented conventions (central `test/<feature>/`, one global styles
 5. **The guard — a measurement is not a finding.** Size, count, depth or "not colocated" alone is never filed as worth fixing; a line must name a concrete
    cost (a cycle, a layer leak a change already had to work around, a component that cannot move without dragging another feature, a fix duplicated).
 6. **Report** in four groups, each line with `file:line`, the rule id and a one-line fix: **Worth fixing (cheap)**, **Real but costly**,
-   **Conflicts with documented conventions (rejected)** with the citation, **Already in line**. A bare measurement that names no cost and clashes with no convention is dropped, and the report ends with one line counting
-   them (`N bare measurements dropped`). The report goes to chat; offer to save it if asked.
+   **Conflicts with documented conventions (rejected)** with the citation, **Already in line**. A bare measurement that names no cost and clashes with no
+   convention is dropped, and the report ends with one line counting them (`N bare measurements dropped`). The report goes to chat; offer to save it if asked.
 
 ### fe-metrics.mjs behaviour
 
@@ -83,6 +85,8 @@ An **import** is any of: `import … from 'x'`, `import type … from 'x'`, a si
 with a string literal; `require()` is not counted. It is **type-only** when written `import type` / `export type`, or when every named specifier carries an
 inline `type`. Package imports count toward the import totals but never make an edge. A relative or aliased specifier resolves to a path (trying the
 exact path, then the four extensions, then `index` with each); the layer is taken from that path whether or not the file exists.
+Only a specifier with no extension or a source extension (`.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`) makes an edge; others (`.css`, `.svg`, `.json`, …)
+count toward the totals only. Imports are matched on the file's text after block and line comments are stripped.
 
 Reports:
 
@@ -91,8 +95,8 @@ Reports:
 - upward imports: edges from a lower layer into a higher one, where `lib`, `utils`, `shared`, `types` are lower than `hooks`, which is lower than
   `components/*` and `features/*` (their `(root)` included), which are lower than `(app)`. An edge with an unranked end (`views`, `pages`, `routes`,
   `store`, `(outside root)`, any other folder) is never upward. Type-only edges are counted and flagged as type-only.
-- cross-feature imports: edges between two different `components/<x>` / `features/<x>` layers, excluding `components/ui` and `components/(root)`
-  as targets (shared by definition).
+- cross-feature imports: edges whose two ends are different feature layers (defined below), so an edge from or into `components/ui`,
+  `components/(root)` or `features/(root)` is never cross-feature (those are shared by definition).
 - single-feature shared modules: files in `hooks/` or `components/ui/` whose importers all sit in one and the same feature layer. A **feature layer** is
   `components/<x>` or `features/<x>` other than `components/ui`, `components/(root)` and `features/(root)`; one importer outside a feature layer
   (`(app)`, `views`, another hook, a barrel) disqualifies the file, as does having no importer.
@@ -101,8 +105,8 @@ Reports:
 Path aliases: the nearest `tsconfig.json` at or above root is read (comments and trailing commas stripped; `extends` and `tsconfig.app.json` are not
 followed). When it has `compilerOptions.paths`, aliased specifiers resolve through it (simple `prefix/*` and exact mappings, first target only), against
 `compilerOptions.baseUrl` when set, else the tsconfig's own folder. An unparseable tsconfig prints a warning to stderr and the scan continues without
-aliases. The output names the alias source (`tsconfig <path>` or `none`), so a repo with only a Vite `resolve.alias` shows `none` and step 1 says its
-aliased imports went uncounted. Bare specifiers that match no alias are packages and make no edge.
+aliases. The output names the alias source: `tsconfig <path>` when `paths` were loaded, else `none` (no tsconfig, no `paths`, or unparseable), which step 2
+turns into a note. Bare specifiers that match no alias are packages and make no edge.
 
 CLI edges: an unknown flag or a stray positional prints a usage line and exits 2; a root with no source files reports zero totals and exits 0;
 symlinked directories are not followed. Order is deterministic: edges by count descending, then `from`, then `to`; largest files by line count
@@ -124,6 +128,9 @@ Test cases (the plan pins exact expectations):
 - missing or non-directory `--root` exits non-zero with a message.
 - an unknown flag exits 2 with the usage line; an empty root reports zero files and exits 0.
 - two edges with different counts come out count-descending; equal counts come out by `from`.
+- `components/ui/X` importing `../board/B` makes no cross-feature edge; `components/board/A` importing `../../features/F` (a file directly under
+  `features/`) makes none either.
+- `import './A.css'` counts toward the totals and makes no edge; an import inside a `/* … */` or `//` comment is not counted.
 
 ### Repo touch-points
 
