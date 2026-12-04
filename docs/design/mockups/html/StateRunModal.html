@@ -1,0 +1,129 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Audit board — run a dimension</title><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--frame:#e9e9e7;--board:#f4f4f3;--steel:#ededec;--strip:#fff;--strip-hi:#f2f2f1;--hairline:#eaeae8;--hairline2:#dcdcda;--ink:#131313;--ink2:#525252;--ink3:#6b6b6b;--green:#38631a;--green-solid:#7dc242;--amber:#c4761f;--amber-ink:#8a5214;--red:#b03b28;--mustard-ink:#6b5a10;--t-green:#eef6e6;--t-amber:#fbf1e4;--t-red:#fbe9e5;--t-must:#f6f1d9}
+*{box-sizing:border-box}
+body{margin:0;font-family:'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased;background:var(--frame)}
+a{color:inherit;text-decoration:none}a:hover{color:var(--ink)}
+button,input{font:inherit;color:inherit}
+.sp{flex:1}
+.row{display:flex;align-items:center;gap:8px}
+.muted{color:var(--ink3)}.ink2{color:var(--ink2)}.xs{font-size:11px}.sm{font-size:12px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px}
+.pill{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:600;background:var(--strip-hi);color:var(--ink2);white-space:nowrap}
+.pill.k{background:var(--ink);color:#fff}
+.gr{width:30px;height:26px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex:none}
+.gr.lg{width:40px;height:36px;border-radius:10px;font-size:19px}
+.gG{background:var(--t-green);color:var(--green)}.gC{background:var(--t-must);color:var(--mustard-ink)}.gD{background:var(--t-amber);color:var(--amber-ink)}
+svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.seg{display:inline-flex;background:var(--steel);border-radius:10px;padding:3px;gap:2px}
+.seg>button,.seg>a{height:28px;padding:0 12px;border:0;border-radius:8px;background:transparent;display:inline-flex;align-items:center;font-size:12.5px;font-weight:500;color:var(--ink2);cursor:pointer}
+.seg>.on{background:var(--strip);color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.seg>button:disabled{opacity:.4;cursor:default}
+.seg.lg>button{height:32px;padding:0 16px;font-size:13px}
+.bc{background:var(--strip);border:1px solid var(--hairline);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:11px;flex:1;min-width:0;height:150px}
+.bc-n{font-size:14.5px;font-weight:600}.bc-s{font-size:28px;font-weight:700;letter-spacing:-.02em;line-height:1}
+.scrim{position:absolute;inset:0;background:rgba(19,19,19,.36);display:flex;justify-content:center;align-items:flex-start;padding:84px 16px 24px}
+.modal{width:min(640px,100%);background:var(--strip);border-radius:18px;box-shadow:0 24px 60px rgba(0,0,0,.28);padding:18px 20px 16px;display:flex;flex-direction:column;gap:16px}
+.mt{font-size:17px;font-weight:600;letter-spacing:-.01em}
+.ib{width:30px;height:30px;border-radius:9px;border:1px solid var(--hairline2);background:var(--strip);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;color:var(--ink2);flex:none}
+.stats{display:grid;gap:6px;grid-auto-flow:column;grid-auto-columns:1fr}
+.st{background:var(--board);border-radius:10px;padding:9px 10px 8px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.st>b{font-size:18px;font-weight:700;line-height:1.1;letter-spacing:-.01em;white-space:nowrap}
+.st>b>i{font-style:normal;font-size:12px;font-weight:500;color:var(--ink3);letter-spacing:0}
+.st>span{font-size:10.5px;color:var(--ink3);white-space:nowrap}
+.form{display:grid;grid-template-columns:84px minmax(0,1fr);gap:12px 12px;align-items:center}
+.fl{font-size:12px;font-weight:500;color:var(--ink3)}
+.fc{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
+.num{width:64px;height:34px;border-radius:9px;border:1px solid var(--hairline2);background:var(--strip);padding:0 10px;font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
+.lt{height:28px;min-width:54px;padding:0 9px;border-radius:8px;border:1px solid var(--hairline2);background:var(--strip);font-size:12px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+.lt.on{border-color:var(--ink);box-shadow:0 0 0 3px rgba(19,19,19,.08)}
+.lt:disabled{opacity:.4;cursor:default}
+.lt.tk{min-width:0}
+.lt.tk.on{background:var(--ink);border-color:var(--ink);color:#fff;box-shadow:none}
+.lt.tk.on>i{color:#d4d4d2}
+.lt>i{font-style:normal;font-weight:500;color:var(--ink3)}
+.step{display:inline-flex;align-items:center;border:1px solid var(--hairline2);border-radius:9px;height:34px;overflow:hidden}
+.step>button{width:32px;height:100%;border:0;background:var(--strip);cursor:pointer;font-size:16px;color:var(--ink2)}
+.step>button:disabled{opacity:.35;cursor:default}
+.step>b{width:34px;text-align:center;font-size:14px;font-variant-numeric:tabular-nums}
+.sel{height:32px;border-radius:9px;border:1px solid var(--hairline2);background:var(--strip);padding:0 8px;font-size:12.5px;font-weight:500;cursor:pointer}
+.sel:disabled{opacity:.45;cursor:default}
+.rule{height:22px;padding:0 8px;border-radius:6px;font-size:11px;font-weight:600;display:inline-flex;align-items:center;background:var(--strip-hi);color:var(--ink2);white-space:nowrap}
+.cmd{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 10px;border-radius:8px;border:1px solid var(--hairline2);background:var(--strip);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;color:var(--ink2);white-space:nowrap;cursor:pointer}
+.note{display:flex;gap:9px;align-items:flex-start;padding:10px 12px;border-radius:10px;background:var(--t-amber);color:var(--amber-ink);font-size:12.5px;line-height:1.4;font-weight:500}
+.note.r{background:var(--t-red);color:var(--red)}
+.btn{height:36px;padding:0 16px;border-radius:10px;border:1px solid var(--hairline2);background:var(--strip);font-size:13px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:7px}
+.btn.p{background:var(--ink);border-color:var(--ink);color:#fff}
+.btn:disabled{opacity:.4;cursor:default}
+.foot{display:flex;align-items:center;gap:8px;padding-top:14px;border-top:1px solid var(--hairline)}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+</style>
+</head><body>
+<div style="width:1280px;height:900px;position:relative;overflow:hidden;background:var(--board)">
+  <div style="padding:24px;display:flex;flex-direction:column;gap:18px">
+    <div class="row sm muted"><span>Overview</span><span>/</span><span class="ink2">claude-agents-dashboard</span></div>
+    <div class="row" style="align-items:flex-end;margin-top:-8px">
+      <div><div style="font-size:22px;font-weight:600;letter-spacing:-.01em">claude-agents-dashboard</div><div class="mono muted" style="margin-top:3px">~/Documents/custom-projects/claude-agents-dashboard · scope .</div></div>
+      <span class="sp"></span>
+      <nav class="seg" aria-label="Repo views"><a class="on" href="State.html">State</a><a href="Run.html">Run</a><a href="Trends.html">Trends</a></nav>
+    </div>
+    <div class="row" style="gap:12px;align-items:stretch">
+      <div class="bc"><b class="bc-n">architecture</b><div class="row" style="gap:10px"><span class="gr lg gG">B</span><span class="bc-s">80</span></div></div>
+      <div class="bc"><b class="bc-n">fe-be</b><div class="row" style="gap:10px"><span class="gr lg gC">C</span><span class="bc-s">71</span></div></div>
+      <div class="bc"><b class="bc-n">runtime</b><div class="row" style="gap:10px"><span class="gr lg gG">A</span><span class="bc-s">97</span></div></div>
+      <div class="bc"><b class="bc-n">tests</b><div class="row" style="gap:10px"><span class="gr lg gG">B</span><span class="bc-s">84</span></div></div>
+    </div>
+  </div>
+
+  <div class="scrim">
+    <div class="modal" role="dialog" aria-modal="true" aria-label="Run">
+      <div class="row" style="gap:12px">
+        <span class="gr lg gC">C</span>
+        <div style="min-width:0"><div class="mt">Run · fe-be</div><div class="xs muted">71 now · measured 1 Dec, 2 days ago · caps overall at 86</div></div>
+        <span class="sp"></span>
+        <button class="ib" type="button" aria-label="Close"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"/></svg></button>
+      </div>
+
+      <div class="seg lg" role="tablist" aria-label="What to run" style="align-self:flex-start">
+        <button class="on" type="button" role="tab">Measure</button>
+        <button class="" type="button" role="tab">Improve</button>
+      </div>
+
+      
+
+      
+        <div class="stats">
+          <div class="st" title="Files this run hands to the auditors, of all files in the dimension's scope"><b>12<i> of 64</i></b><span>files to read</span></div>
+          <div class="st" title="Estimated from this repo's last run at the same depth"><b>~4M</b><span>input tokens, estimated</span></div>
+          <div class="st"><b>2<i> changed</i></b><span>files since measured</span></div>
+        </div>
+        <div class="form">
+          <span class="fl">Dimensions</span>
+          <div class="fc" style="gap:5px"><button class="lt tk " type="button" aria-pressed="false" disabled="false" title="Every dimension that applies to this repo: recon picks them">All</button><button class="lt tk " type="button" aria-pressed="false" disabled="false" title="Audit architecture">architecture</button><button class="lt tk on" type="button" aria-pressed="true" disabled="false" title="Audit fe-be">fe-be</button><button class="lt tk " type="button" aria-pressed="false" disabled="true" title="Does not apply: no datastore in scope">db</button><button class="lt tk " type="button" aria-pressed="false" disabled="false" title="Audit runtime">runtime</button><button class="lt tk " type="button" aria-pressed="false" disabled="false" title="Audit tests">tests</button><button class="lt tk " type="button" aria-pressed="false" disabled="false" title="Audit docs">docs</button><button class="lt tk " type="button" aria-pressed="false" disabled="false" title="Audit bugs">bugs</button><button class="lt tk " type="button" aria-pressed="false" disabled="false" title="Audit security">security</button></div>
+          <span class="fl">Depth</span>
+          <div class="fc"><div class="seg" role="group" aria-label="Depth"><button class="" type="button">Quick</button><button class="on" type="button">Deep</button></div><span class="xs muted">changed files, what imports them, and a 15% sample</span></div>
+          <span class="fl">Options</span>
+          <div class="fc" style="gap:5px"><button class="lt tk " type="button" aria-pressed="false" title="serial: auditors are dispatched one at a time. Slower, lighter on rate limits">One agent at a time</button><button class="lt tk " type="button" aria-pressed="false" disabled="false" title="full: a deep run that ignores the coverage ledger and reads every file again">Ignore the ledger</button><span class="xs muted"></span></div>
+          <span class="fl">Run on</span>
+          <div class="fc"><div class="seg" role="group" aria-label="Run on"><button class="on" type="button">Dashboard</button><button class="" type="button">Desktop</button></div><span class="xs muted">headless · follow it from the card</span></div>
+          <label class="fl" for="rm-model">Model</label>
+          <div class="fc"><select class="sel" id="rm-model" aria-label="Model" disabled="false"><option>default</option><option>fable</option><option>opus</option><option>sonnet</option><option>haiku</option></select><label class="xs muted" for="rm-effort">effort</label><select class="sel" id="rm-effort" aria-label="Effort" disabled="false"><option>default</option><option>low</option><option>medium</option><option>high</option><option>xhigh</option><option>max</option></select><span class="xs muted"></span></div>
+          <span class="fl">Result</span>
+          <div class="fc" style="gap:5px"><span class="rule">worktree at origin/main</span><span class="rule">audits-only PR</span><span class="rule">merged when green</span></div>
+        </div>
+      
+
+      
+
+      <div class="foot">
+        <button class="cmd" type="button" title="Copy the command, to type it yourself"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2"/></svg>/audit deep fe-be</button>
+        <span class="sp"></span>
+        <button class="btn" type="button">Cancel</button>
+        <button class="btn p" type="button" disabled="false"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.8v8.4L12 8z"/></svg>Run audit</button>
+      </div>
+    </div>
+  </div>
+</div>
+</body></html>
