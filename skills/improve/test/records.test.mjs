@@ -1,0 +1,43 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { listRunRecords, compareRecords, dimScore } from "../records.mjs";
+
+test("listRunRecords: newest first by (date, n) numerically; junk skipped", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "improve-records-"));
+  for (const f of ["2026-12-04-audit-4.json", "2026-12-04-audit-10.json", "2026-12-03-audit.json"]) fs.writeFileSync(path.join(dir, f), JSON.stringify({ f }));
+  fs.writeFileSync(path.join(dir, "notes.json"), "{}");
+  fs.writeFileSync(path.join(dir, "2026-12-02-audit.json"), "{ broken");
+  const got = listRunRecords(dir);
+  assert.deepEqual(got.map((r) => r.file), ["2026-12-04-audit-10.json", "2026-12-04-audit-4.json", "2026-12-03-audit.json"]);
+  assert.deepEqual(got[0].run, { f: "2026-12-04-audit-10.json" });
+});
+
+test("listRunRecords: missing dir is []", () => assert.deepEqual(listRunRecords("/nonexistent/improve-audits"), []));
+
+const f = (id, status, dimensions = ["docs"]) => ({ id, status, dimensions });
+
+test("compareRecords", () => {
+  const prev = { findings: [f("F1", "new"), f("F2", "still-open"), f("F3", "still-open"), f("F4", "new"), f("F6", "new"), f("F7", "new", ["bugs"])] };
+  const next = {
+    findings: [f("F2", "resolved"), f("F3", "still-open"), f("F4", "carried-not-run"), f("F5", "new"), f("F6", "refuted"), f("F7", "still-open", ["bugs"])],
+  };
+  const r = compareRecords(prev, next, "docs");
+  assert.deepEqual(r.resolved.sort(), ["F1", "F2"]);
+  assert.deepEqual(r.stillOpen.sort(), ["F3", "F4"]);
+  assert.deepEqual(r.new, ["F5"]);
+});
+
+test("compareRecords: F6 refuted is in no list", () => {
+  const r = compareRecords({ findings: [f("F6", "new")] }, { findings: [f("F6", "refuted")] }, "docs");
+  assert.deepEqual(r, { resolved: [], stillOpen: [], new: [] });
+});
+
+test("dimScore", () => {
+  assert.equal(dimScore({ dimensions: { docs: { score: 72 } } }, "docs"), 72);
+  assert.equal(dimScore({ dimensions: {} }, "docs"), null);
+  assert.equal(dimScore({ dimensions: { docs: { score: null } } }, "docs"), null);
+  assert.equal(dimScore({}, "docs"), null);
+});
