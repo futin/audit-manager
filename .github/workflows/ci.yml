@@ -1,6 +1,7 @@
 # The CI gate for every PR into main (docs/workflows/ci.md). The job id must stay `ci` and no job may set `name:` — release-kit reports the contexts
-# `ci / checks`, `ci / pr-title` and `ci / skills` by exactly those names; release-kit's tests-sync workflow below reports as `tests-sync / check`. The three
-# `ci / …` contexts are required by release-kit's `main-pr-only` ruleset (docs/workflows/ci.md §Enforced); `tests-sync / check` is not, so read it before merging.
+# `ci / checks`, `ci / pr-title` and `ci / skills` by exactly those names; release-kit's tests-sync workflow below reports as `tests-sync / check`.
+# The three `ci / …` contexts are required by release-kit's `main-pr-only` ruleset (docs/workflows/ci.md §Enforced); `tests-sync / check` is not,
+# so read it before merging.
 name: ci
 
 on:
