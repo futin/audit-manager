@@ -2,7 +2,7 @@
 // first), every session through a fake spawnSession that writes the round's JSON. Nothing touches the network or spawns `claude`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -1176,6 +1176,70 @@ test("CLI abandon: outcome stopped, the worktree named, no git or gh call", asyn
   assert.equal(loop.status, "done");
   assert.equal(loop.step, undefined);
   assert.equal(typeof loop.endedAt, "string");
+});
+
+/** Waits (real time, short polls) until `fn()` is truthy. */
+const until = async (fn, what) => {
+  for (let i = 0; i < 300; i++) {
+    if (fn()) return;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  assert.fail(`timed out waiting for ${what}`);
+};
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+test("CLI abandon on a running driver: SIGTERM, the driver kills its session's process group and writes stopped, abandon exits 0", async () => {
+  const s = setup();
+  const pidFile = path.join(s.root, "session.pid");
+  const { command } = fakeClaude(`echo $$ > '${pidFile}'\nsleep 600`);
+  const driver = spawn(process.execPath, [path.join(path.dirname(LOOP_MJS), "test", "fake-driver.mjs"), s.dir, command], { stdio: "ignore" });
+  const exited = new Promise((r) => driver.once("exit", (code, sig) => r({ code, sig })));
+  try {
+    await until(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, "utf8").trim(), "the fake session to start");
+    const sessionPid = Number(fs.readFileSync(pidFile, "utf8"));
+    assert.equal(readLoop(s.dir).loop.pid, driver.pid);
+    const c = capture();
+    const code = await cliMain(["abandon", "--loop", s.dir], { ...c });
+    assert.equal(code, 0, c.out.join("\n"));
+    const loop = readLoop(s.dir).loop;
+    assert.equal(loop.outcome, "stopped");
+    assert.match(loop.reason, /^abandoned while running/);
+    assert.equal(loop.status, "done");
+    assert.equal(loop.step, undefined);
+    assert.doesNotMatch(loop.reason, /did not answer/);
+    assert.equal((await exited).code, 0);
+    assert.equal(alive(sessionPid), false, "the session's process group was killed");
+  } finally {
+    if (driver.exitCode === null && driver.signalCode === null) driver.kill("SIGKILL");
+  }
+});
+
+test("CLI abandon on a driver that ignores SIGTERM: after the wait, abandon writes stopped itself and says the driver did not answer", async () => {
+  const s = setup();
+  const stubborn = spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); console.log('ready'); setInterval(() => {}, 1000)"], { stdio: ["ignore", "pipe", "ignore"] });
+  try {
+    await new Promise((r) => stubborn.stdout.once("data", r)); // the handler is installed before the signal is sent
+    writeLoop(s.dir, { ...readLoop(s.dir).loop, pid: stubborn.pid, status: "merging", step: { round: 1, at: "pr-audit" } });
+    const c = capture();
+    const code = await cliMain(["abandon", "--loop", s.dir], { abandonWaitMs: 300, ...c });
+    assert.equal(code, 0);
+    const loop = readLoop(s.dir).loop;
+    assert.equal(loop.outcome, "stopped");
+    assert.match(loop.reason, /^abandoned while running/);
+    assert.match(loop.reason, /did not answer/);
+    assert.equal(loop.status, "done");
+    assert.ok(c.out.some((l) => /did not answer/.test(l)), c.out.join("\n"));
+    assert.equal(alive(stubborn.pid), true, "nothing but SIGTERM was sent");
+  } finally {
+    stubborn.kill("SIGKILL");
+  }
 });
 
 test("CLI status: one line per loop", async () => {

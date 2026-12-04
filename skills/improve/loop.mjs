@@ -7,7 +7,7 @@
 //   node loop.mjs run --loop <dir>                                          the driver itself (resumes when loop.json has a `step`)
 //   node loop.mjs status --repo <dir>                                       one line per loop of the repo
 //   node loop.mjs resume --loop <dir>                                       spawn `run` detached for a dead, unfinished loop
-//   node loop.mjs abandon --loop <dir>                                      end a dead, unfinished loop `stopped`; touches no branch or PR
+//   node loop.mjs abandon --loop <dir>                                      end an unfinished loop `stopped` (SIGTERM to a running driver); touches no branch or PR
 //
 // Library: runLoop({ dir, runner, spawnSession, install, now, sleep }) — every side effect injected; cliMain(argv, deps) — the CLI, injectable too.
 import { spawn, spawnSync } from "node:child_process";
@@ -78,6 +78,20 @@ export function makeRunner(timeoutMs) {
 }
 
 export const realRunner = makeRunner(RUNNER_TIMEOUT_MS);
+
+/** Pids of the sessions `realSpawnSession` has running; each is a process group leader (spawned `detached`), so one signal reaches its whole tree. */
+const liveSessions = new Set();
+const killGroup = (pid, signal = "SIGTERM") => {
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    /* already gone */
+  }
+};
+/** SIGTERM to every running session's process group: what the driver does when it is told to stop. */
+export function killSessions() {
+  for (const pid of liveSessions) killGroup(pid);
+}
 const installRunner = makeRunner(INSTALL_TIMEOUT_MS);
 
 /** The install command for the lockfile in `dir` (spec §5): pnpm for pnpm-lock.yaml, npm ci for package-lock.json, null without one. */
@@ -108,7 +122,8 @@ export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutM
     const args = ["-p", prompt, "--output-format", "stream-json", "--verbose", "--permission-mode", "auto"];
     if (addDir) args.push("--add-dir", addDir);
     args.push("-n", name);
-    const child = spawn(command, args, { cwd, stdio: ["ignore", out, err] });
+    const child = spawn(command, args, { cwd, stdio: ["ignore", out, err], detached: true });
+    if (child.pid) liveSessions.add(child.pid);
     const rd = onSession ? fs.openSync(outFile, "r") : null; // `out` is append-only: the id is read through a second descriptor
     let pos = fs.fstatSync(out).size;
     let partial = "";
@@ -146,11 +161,12 @@ export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutM
     let settled = false;
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill("SIGTERM");
+      if (child.pid) killGroup(child.pid);
     }, timeoutMs);
     const done = (status, error) => {
       if (settled) return;
       settled = true;
+      liveSessions.delete(child.pid);
       clearTimeout(timer);
       if (poll) clearInterval(poll);
       scan();
@@ -184,7 +200,26 @@ export async function runLoop(o) {
     h.unref?.();
     return () => clearInterval(h);
   });
-  const sleep = o.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+  const rawSleep = o.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+  // `abandon` sends SIGTERM (spec §7.7): the sessions' process groups are killed, and the next step the driver takes ends the loop `stopped`.
+  let stopping = false;
+  let wake;
+  const woken = new Promise((r) => {
+    wake = r;
+  });
+  const onTerm = () => {
+    stopping = true;
+    (o.killSessions ?? killSessions)();
+    wake();
+  };
+  const guard = () => {
+    if (stopping) throw new Halt("stopped", "abandoned while running");
+  };
+  const sleep = async (ms) => {
+    await Promise.race([rawSleep(ms), woken]);
+    guard();
+  };
+  process.on("SIGTERM", onTerm);
   const dir = path.resolve(o.dir);
   const t = { ...TIMEOUTS, ...timeouts };
   const read = readLoop(dir);
@@ -209,6 +244,7 @@ export async function runLoop(o) {
 
   /** A git/gh call retried once on non-zero; a second failure ends the loop with the step and the error. */
   const call = (cmd, args, opts = {}) => {
+    guard();
     let r = runner(cmd, args, opts);
     if (r.status !== 0) r = runner(cmd, args, opts);
     if (r.status !== 0) fail(`${where}: ${describe(cmd, args)} failed twice: ${lastLine(r.stderr || r.stdout) || `exit ${r.status}`}`);
@@ -251,6 +287,7 @@ export async function runLoop(o) {
       save();
     };
     const r = await spawnSession({ prompt, cwd, name, ...files, timeoutMs: t.sessionMs, addDir: dir, onSession });
+    guard();
     if (loop.step) delete loop.step.session;
     save();
     if (r?.error) fail(`${where}: the session could not start: ${r.error}`);
@@ -620,6 +657,7 @@ export async function runLoop(o) {
     return loop;
   } finally {
     stopBeat();
+    process.off("SIGTERM", onTerm);
   }
 }
 
@@ -663,10 +701,12 @@ function dormant(dir, { kill, error }) {
 /**
  * The CLI; resolves the exit code. `deps` replaces the real side effects in tests.
  * @param {string[]} argv
- * @param {{ runner?: Function, env?: object, kill?: Function, spawnDriver?: Function, log?: Function, error?: Function, now?: () => number }} [deps]
+ * @param {{ runner?: Function, env?: object, kill?: Function, spawnDriver?: Function, log?: Function, error?: Function, now?: () => number,
+ *   abandonWaitMs?: number, sleep?: (ms: number) => Promise<void> }} [deps]
  */
 export async function cliMain(argv, deps = {}) {
   const { runner = realRunner, env = process.env, kill = process.kill, spawnDriver = spawnDetachedDriver, now = Date.now } = deps;
+  const { abandonWaitMs = 30_000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = deps;
   const { log = console.log, error = console.error } = deps;
   const [sub, ...rest] = argv;
   const parsed = parseCli(rest, { repo: { type: "string" }, loop: { type: "string" } });
@@ -740,6 +780,13 @@ export async function cliMain(argv, deps = {}) {
     return 0;
   }
 
+  if (sub === "abandon") {
+    const r = readLoop(dir);
+    if (!r.error && !r.loop.outcome && r.loop.pid !== process.pid && isRunning(r.loop, { kill })) {
+      return stopRunning(dir, r.loop, { kill, sleep, waitMs: abandonWaitMs, log, error, now });
+    }
+  }
+
   const d = dormant(dir, { kill, error });
   if (d.code !== undefined) return d.code;
 
@@ -751,17 +798,45 @@ export async function cliMain(argv, deps = {}) {
     return 0;
   }
 
-  // abandon: the loop ends `stopped`; no branch, PR or worktree is touched.
-  const loop = d.loop;
+  // abandon of a dead loop: the loop ends `stopped`; no branch, PR or worktree is touched.
+  return writeStopped(dir, d.loop, "abandoned", { log, now });
+}
+
+/** Ends `loop` `stopped` with `what` and the kept worktree as its reason, and says so. */
+function writeStopped(dir, loop, what, { log, now }) {
   const wt = path.join(dir, `wt-r${loop.step?.round ?? loop.rounds.length + 1}`);
   loop.outcome = "stopped";
-  loop.reason = fs.existsSync(wt) ? `abandoned; worktree kept at ${wt}` : "abandoned; no worktree";
+  loop.reason = fs.existsSync(wt) ? `${what}; worktree kept at ${wt}` : `${what}; no worktree`;
   loop.status = "done";
   delete loop.step;
   loop.endedAt = new Date(now()).toISOString();
   writeLoop(dir, loop);
   log(`loop ${loop.loopId}: stopped (${loop.reason})`);
   return 0;
+}
+
+/**
+ * Abandon of a running loop (spec §7.7): SIGTERM to the driver, which ends the loop itself. If its pid is still alive after `waitMs` (polled every
+ * 100 ms through `sleep`), the outcome is written here and the line says the driver did not answer. Branches, PRs and worktrees stay as they are.
+ */
+async function stopRunning(dir, loop, { kill, sleep, waitMs, log, error, now }) {
+  try {
+    kill(loop.pid, "SIGTERM");
+  } catch (e) {
+    if (e?.code !== "ESRCH") return error(`cannot signal the driver (pid ${loop.pid}): ${e?.message ?? e}`), 1;
+  }
+  const step = Math.min(100, waitMs);
+  for (let waited = 0; waited < waitMs && isRunning(loop, { kill }); waited += step) await sleep(step);
+  const after = readLoop(dir);
+  if (after.loop?.outcome) {
+    log(`loop ${after.loop.loopId}: ${after.loop.outcome} (${after.loop.reason})`);
+    return 0;
+  }
+  const base = after.loop ?? loop;
+  const what = isRunning(base, { kill })
+    ? `abandoned while running; the driver (pid ${loop.pid}) did not answer SIGTERM within ${waitMs / 1000} s`
+    : "abandoned while running; the driver exited without recording an outcome";
+  return writeStopped(dir, base, what, { log, now });
 }
 
 if (isMain(import.meta.url)) {
