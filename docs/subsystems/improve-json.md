@@ -1,0 +1,94 @@
+# improve state files — schema 1
+
+`/improve` keeps two JSON files per loop in its state directory, `$AM_HOME/improve/<loopId>/` (`AM_HOME` resolved as `registryFile` in `skills/audit/register.mjs`
+resolves the registry, default `~/.audit-manager`): `loop.json`, the driver's live state, and one `round-<n>.json` per round, the headless session's report.
+Nothing here is committed to the audited repo; the board reads `$AM_HOME`. `skills/improve/loop-state.mjs` reads and writes `loop.json`
+(`validateLoop`, `readLoop`, `writeLoop`); `skills/improve/round.mjs` validates and reads `round.json` (`validateRound`, `readRound`). Both refuse any `schema`
+other than 1, and a reader that cannot parse a file returns a one-line `{ error }` instead of throwing. The fields marked *checked* are the ones the validator
+rejects on; every other field is read by its consumer with a default.
+
+A field a consumer needs and this page lacks is added here first, then to the code — never improvised in one place.
+
+## loop.json
+
+Rewritten atomically (a temp file in the same directory, then `rename`) at every phase change, so a driver killed mid-write leaves the previous file whole.
+A loop is *running* while it has no `outcome` and its recorded `pid` is alive (signal 0; a pid the OS refuses to signal still exists).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema` | `1` | *checked.* Schema version; a reader refuses any other. |
+| `loopId` | string | *checked.* `<YYYYMMDDTHHMMSS>-<dim>-<7-char start commit>`, UTC. Also the state directory's name and the round branches' prefix `improve/<loopId>/`. |
+| `repo` | string | The main checkout's absolute path, the registry identity. |
+| `dimension` | string | *checked.* The one dimension the loop improves. |
+| `target.score` | integer | *checked.* The score the loop stops at, 1–100 (default 100). |
+| `target.grade`, `target.source` | string | The target's letter grade when it was typed as one, and `typed` or `default`. |
+| `maxRounds` | integer | Fix rounds allowed, 1–5 (default 3). |
+| `status` | string | *checked.* `round`, `merging`, `measuring` or `done`. |
+| `step` | `{ round, at }` | While running: the round and where the driver is, `at` one of `session`, `pr-audit`, `pr-fix`, `ci-fix`. |
+| `rounds` | array | *checked:* an array (empty before the first round ends). One entry per round, below. |
+| `outcome` | string | Once done: `reached`, `needs-human`, `budget`, `stalled`, `failed` or `stopped`. |
+| `reason` | string | One line explaining `outcome`; a failed or stopped loop names its kept worktree here. |
+| `conflicts` | string[] | Only when a PR ended conflicted: the conflicting files. |
+| `pid` | integer | The driver's process id. |
+| `startedAt`, `endedAt` | ISO timestamp | `endedAt` once done. |
+
+A `rounds[]` entry is `{ n, run, score, grade, resolved, stillOpen, new, addressed, disputed, skipped, prs }`: the round's audit record file name, its score and
+grade for the dimension, the counts resolved against the previous record and open now, the session's finding outcomes, and the PRs the round opened. The
+final audit-only session is one more entry, `n` the last fix round + 1 with `final: true`, its fix fields `0` and `prs` holding only the audits PR. The
+loop's final score is the last entry's `score`.
+
+```json
+{
+  "schema": 1,
+  "loopId": "20261204T090507-docs-1ddbded",
+  "repo": "/Users/me/code/app",
+  "dimension": "docs",
+  "target": { "score": 100, "grade": "A", "source": "default" },
+  "maxRounds": 3,
+  "status": "round",
+  "step": { "round": 1, "at": "session" },
+  "rounds": [],
+  "pid": 4242,
+  "startedAt": "2026-12-04T09:05:07.000Z"
+}
+```
+
+## round.json
+
+Written by the round session as its last act, to `round-<n>.json`. A session that exits without a valid one fails the loop.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema` | `1` | *checked.* Schema version. |
+| `round` | integer | *checked.* The round number, 1 or more. |
+| `run` | string | *checked.* File name of the audit's run record in `audits/` (reused or newly made). |
+| `reused` | boolean | *checked.* True when the round reused a record already on `main` and so has no audits branch. |
+| `stop` | string \| null | *checked.* `reached` or `stalled` (decided at step 2, before any fix), `needs-human`, or null. The driver never overrides a `stop`. |
+| `findings` | array | *checked:* an array, empty when the session stopped at step 2. Each entry is `{ id, severity, outcome, note }`. |
+| `findings[].id` | string | *checked.* The finding's id in the run record. |
+| `findings[].severity` | string | *checked.* `Critical`, `Important` or `Minor`. A Critical is never fixed, so a round that lists one has `stop: needs-human`. |
+| `findings[].outcome` | string | *checked.* `addressed`, `disputed` or `skipped`. A non-empty list with no `addressed` entry has `stop: needs-human`; `reached` has no `addressed` entry. |
+| `findings[].note` | string | How it was fixed, why it is not a defect, or why it was skipped. |
+| `choices` | string[] | *checked:* an array of strings. The fix-choice log: one line per finding that had two reasonable fixes and which was taken. |
+| `checks` | object \| null | *checked.* Null in an audit-only round, else `{ command, result, tail }`. |
+| `checks.result` | string | *checked.* `pass` or `fail`; `tail` is the end of a failing run's output. |
+| `prs` | object | *checked.* `{ audit, fix }`, each `{ title, body }` or null (no audits branch; no fix commits). Bodies follow the repo's PR template. |
+
+```json
+{
+  "schema": 1,
+  "round": 1,
+  "run": "2026-12-04-audit-4.json",
+  "reused": false,
+  "stop": null,
+  "findings": [
+    { "id": "F-20261204T080000-abc1234-1", "severity": "Minor", "outcome": "addressed", "note": "reworded the stale paragraph" }
+  ],
+  "choices": ["F-20261204T080000-abc1234-1: reworded the doc instead of adding the test it promised"],
+  "checks": { "command": "pnpm test", "result": "pass", "tail": "" },
+  "prs": {
+    "audit": { "title": "chore(audit): docs audit, round 1", "body": "## What's new\n\nn/a\n\n## Verification\n\nAudit run." },
+    "fix": { "title": "fix(docs): round 1 findings", "body": "## What's new\n\nDocs match the code.\n\n## Verification\n\n`pnpm test` passes." }
+  }
+}
+```
