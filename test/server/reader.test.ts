@@ -202,6 +202,39 @@ describe('readRow', () => {
     expect(row.unreadable[0].cause.startsWith('census.loc.total')).toBe(true);
   });
 
+  it('a record whose fold throws is unreadable with the cause, and the row\'s other records still read', () => {
+    const path = makeRepo(root, 'r', [
+      { file: '2026-11-29-audit.json', run: runAt('20261129T090000-aaaaaaa') },
+      { file: '2026-11-30-audit.json', run: runAt('20261130T090000-bbbbbbb') }
+    ]);
+    const boom = (run: { runId: string }) => {
+      if (run.runId.startsWith('20261130')) throw new Error('boom');
+    };
+    const throwing: Skill = {
+      ...skill,
+      state: {
+        ...skill.state,
+        applyRun: (previous, run) => {
+          boom(run);
+          return skill.state.applyRun(previous, run);
+        }
+      }
+    };
+    const row = readRow(entry(path), throwing);
+    expect(row.runs.map((r) => r.file)).toEqual(['2026-11-29-audit.json']);
+    expect(row.unreadable).toEqual([{ file: '2026-11-30-audit.json', cause: 'could not read the record — boom' }]);
+    expect(row.state).toBe('ok');
+  });
+
+  it('a record with overall: null reads and is regraded', () => {
+    const path = makeRepo(root, 'r', [{ file: '2026-11-30-audit.json', run: { ...baseRun(), overall: null } as never }]);
+    const row = read(path);
+    expect(row.unreadable).toEqual([]);
+    expect(row.runs).toHaveLength(1);
+    expect(row.runs[0].regraded).toEqual({ printed: null });
+    expect(typeof row.runs[0].run.overall?.score).toBe('number');
+  });
+
   describe('readRows', () => {
     const at = (id: string, path: string) => ({ ...entry(path), id });
 

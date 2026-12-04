@@ -56,15 +56,19 @@ The `docs` section reads the docs-sync plan when the repo has one (`docs/.docs-s
 once, keeps the planned docs inside the audited directory, and gives each its `sync` state and `syncDeadLinks`; `docs.docs` and the docs scope are then
 those docs only, and `docs.plan` carries the layout, counts and the checker's layout violations. A plan the checker rejects is `docs.planError` and the
 section falls back to today's list; without a plan file nothing changes. `scope.mjs` puts every planned doc that is not `current` in the *changed* bucket.
-Both read a doc's links through [`md-links.mjs`](../../skills/audit/md-links.mjs), one parser with one set of rules: scheme links (`https:`, `mailto:`, …)
-and anchor-only links name no file and are not counted, a leading `/` is the repo root, and `<…>` and percent-encoded targets are unwrapped and decoded.
+Both read a doc's links through docs-sync's [`md-links.mjs`](../../skills/docs-sync/tools/md-links.mjs), the parser docs-sync's own `checkLinks` uses too, so
+the census's `deadLinks` and the checker's `syncDeadLinks` agree: links inside inline code spans and fenced blocks are not links, scheme links (`https:`,
+`mailto:`, …) and anchor-only links name no file and are not counted, a leading `/` is the repo root, `<…>` and percent-encoded targets are unwrapped and
+decoded, and a link title and a trailing `:<line>` editor hint are dropped.
 
 The `deadCode` section runs knip and jscpd only when they are already installed. It looks them up through `AUDIT_KNIP_BIN` / `AUDIT_JSCPD_BIN` (an empty
 string means "not installed"), then `PATH`, and never in the audited repo's own `node_modules` — a checkout could commit an executable there, and a test
 plants one to prove it is never run. knip additionally runs only on a trusted checkout (`census.mjs --trusted`, `runCensus(repo, { trusted: true })`):
 it imports the repo's own knip config and every config its plugins detect, so on anything else it would execute that checkout's code, and without the
-flag it reports `untrusted` whatever `AUDIT_KNIP_BIN` names. jscpd reads data only and needs no trust. It writes its report into a temp directory that is
-removed afterwards. Each tool's outcome is its own `status` (`ran`, `not-installed`, `untrusted`, `timed-out`, `failed`), so one tool breaking never hides
+flag it reports `untrusted` whatever `AUDIT_KNIP_BIN` names. jscpd needs no trust because it runs from a census-owned temp directory with the censused
+dir passed by path, so it reads none of the checkout's jscpd config (`.jscpd.json`, `package.json`'s `jscpd` key); that config could otherwise turn on
+`blame`, an unhardened `git blame` that runs the checkout's filter drivers, or name a `store` module for jscpd to `require` (#71). The same temp directory
+takes its report and is removed afterwards; dupe paths are rebased onto the censused dir. Each tool's outcome is its own `status` (`ran`, `not-installed`, `untrusted`, `timed-out`, `failed`), so one tool breaking never hides
 the other.
 
 ### Scope: four buckets per dimension
@@ -106,7 +110,9 @@ When an auditor returns, `checkpoint.mjs` finds its transcript under `~/.claude/
 that ends on a usage-limit notice has no reply: the script exits 1 and writes nothing, which a resume reads as "not done". With `--spans` it also writes
 the auditor's read spans, computed by [`reads.mjs`](../../skills/audit/reads.mjs) from the same transcript: only `Read` calls and plain Bash reads count
 (a grep, or a read piped into a filter, covers nothing), and a Bash output Claude Code persisted to a file is credited only for the lines the agent then
-read. Those spans are the only source of coverage — an auditor whose reply was typed in by hand earns none.
+read. A read counts for a file only when its path resolves under the audited checkout — any spelling, symlinks resolved; another worktree's copy of
+the file never counts, since it may sit on another branch with other bytes. Those spans are the only source of coverage — an auditor whose reply was
+typed in by hand earns none.
 
 ### Merge, verify, grade
 
@@ -218,7 +224,7 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
   default runner. That default, used by the standalone `/docs-sync` CLI, keeps the repo's own config, which on the user's own repo is wanted. This
   covers the git calls only: knip has its own `--trusted` gate above.
 - **One entry guard.** Every CLI guards its main with `isMain(import.meta.url)`, which resolves `process.argv[1]` through `fs.realpathSync`; the library
-  modules (`cli`, `dimensions`, `git`, `lines`, `ledger`, `reads`, `legacy-parse`, `legacy-chain`, `report-name`, `run-schema`, `state`, `md-links`,
+  modules (`cli`, `dimensions`, `git`, `lines`, `ledger`, `reads`, `legacy-parse`, `legacy-chain`, `report-name`, `run-schema`, `state`,
   `test-paths`)
   have no main. Tests assert the realpath comparison lives only in `cli.mjs` and that every skill CLI still runs its main through a symlinked skill
   directory. Without it, a CLI reached through the symlink was a silent no-op that exited 0 (the comment in `cli.mjs` records the incident).

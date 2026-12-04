@@ -25,7 +25,7 @@ import { isMain, parseCli } from "./cli.mjs";
 import { gitSafe } from "./git.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
 import { countLines } from "./lines.mjs";
-import { linkTargets, resolveLinkTarget } from "./md-links.mjs";
+import { linkTargets, resolveLinkTarget } from "../docs-sync/tools/md-links.mjs";
 import { CODE_EXTENSIONS, TEST_DIR_SEGMENTS, isFixturePath, isTestCodeFile, isTestFile } from "./test-paths.mjs";
 
 export { isFixturePath, isTestCodeFile, isTestFile };
@@ -1206,7 +1206,9 @@ function buildMeta(ctx) {
 // auditor. Each tool's own failure lands in its status object, never a throw, so one tool breaking never hides the other.
 // knip runs only on a trusted checkout (`--trusted`, `runCensus(repo, { trusted: true })`): it imports the repo's own knip config and every config its
 // plugins detect (vite, vitest, eslint, …), so on any other checkout it would execute that checkout's code, and no knip flag turns that off (#54).
-// Untrusted, it reports `{ status: "untrusted" }` whatever AUDIT_KNIP_BIN names, except "" which still means not installed. jscpd reads data only.
+// Untrusted, it reports `{ status: "untrusted" }` whatever AUDIT_KNIP_BIN names, except "" which still means not installed. jscpd always runs, from a
+// census-owned temp dir with the censused dir passed by path, so it reads none of the checkout's jscpd config (`.jscpd.json`, `package.json`'s `jscpd`
+// key), which could otherwise turn on `blame` (an unhardened `git blame` that runs the checkout's filter drivers) or name a `store` module to require (#71).
 // The output contract is the `deadCode` row of SKILL.md §1's census table.
 
 const DEAD_CODE_TOOLS = { knip: "AUDIT_KNIP_BIN", jscpd: "AUDIT_JSCPD_BIN" };
@@ -1349,15 +1351,25 @@ function runKnip(bin, source, ctx, workspace) {
 const JS_TS_EXTENSIONS = new Set([".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts"]);
 const JSCPD_TEST_GLOBS = ["**/*.test.*", "**/*.spec.*", "**/test/**", "**/tests/**", "**/__tests__/**"];
 
-/** Maps jscpd 4.x JSON (`{statistics: {total: {percentage}}, duplicates: [{lines, firstFile, secondFile}]}`) onto the deadCode fields. */
-function parseJscpd(json) {
+/**
+ * Maps jscpd 4.x JSON (`{statistics: {total: {percentage}}, duplicates: [{lines, firstFile, secondFile}]}`) onto the deadCode fields. jscpd prints a
+ * name relative to its own cwd (4.3.0) or absolute; one that resolves, against `cwd`, inside `root` becomes `root`-relative. Any other name is kept as
+ * printed, less a leading `./`.
+ * @param {string} root  the censused dir's real path
+ * @param {string} cwd  the real path jscpd ran in
+ */
+function parseJscpd(json, root, cwd) {
   const isSpan = (file) => file && typeof file.name === "string" && typeof file.start === "number" && typeof file.end === "number";
   if (!json || !json.statistics || !json.statistics.total || typeof json.statistics.total.percentage !== "number" || !Array.isArray(json.duplicates)) {
     throw new ToolShapeError();
   }
   if (!json.duplicates.every((d) => d && typeof d.lines === "number" && isSpan(d.firstFile) && isSpan(d.secondFile))) throw new ToolShapeError();
 
-  const span = (file) => ({ path: file.name.replace(/^\.\//, ""), start: file.start, end: file.end });
+  const rebase = (name) => {
+    const rel = path.relative(root, path.resolve(cwd, name));
+    return rel && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel) ? rel.split(path.sep).join("/") : name.replace(/^\.\//, "");
+  };
+  const span = (file) => ({ path: rebase(file.name), start: file.start, end: file.end });
   const dupes = json.duplicates
     .map((d) => ({ lines: d.lines, a: span(d.firstFile), b: span(d.secondFile) }))
     .sort((x, y) => y.lines - x.lines || byString(x.a.path, y.a.path));
@@ -1368,16 +1380,20 @@ function parseJscpd(json) {
   };
 }
 
-/** Runs jscpd on the censused dir into a private temp dir, removed on every path. */
-function runJscpd(bin, source, ctx) {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "audit-jscpd-"));
+/**
+ * Runs jscpd on the censused dir (`root`, its real path) from a private temp dir that also takes the report and is removed on every path. The temp
+ * cwd holds no `.jscpd.json` or `package.json`, so none of the checkout's jscpd config is read (#71); `--gitignore` still applies, as jscpd walks up
+ * from the scan path, not the cwd.
+ */
+function runJscpd(bin, source, ctx, root) {
+  const tmp = realpathOr(fs.mkdtempSync(path.join(os.tmpdir(), "audit-jscpd-")));
   try {
     const ignore = [...[...DIR_SKIP].map((dir) => `**/${dir}/**`), ...JSCPD_TEST_GLOBS].join(",");
     const args = [
-      ".", "--reporters", "json", "--output", tmp, "--silent", "--gitignore", "--format", "javascript,jsx,typescript,tsx",
-      "--max-lines", "100000", "--max-size", "1mb", "--ignore", ignore,
+      "--reporters", "json", "--output", tmp, "--silent", "--gitignore", "--format", "javascript,jsx,typescript,tsx",
+      "--max-lines", "100000", "--max-size", "1mb", "--ignore", ignore, root,
     ];
-    return runDeadCodeTool("jscpd", bin, source, args, ctx.repoPath, () => {
+    return runDeadCodeTool("jscpd", bin, source, args, tmp, () => {
       const report = path.join(tmp, "jscpd-report.json");
       if (!fs.existsSync(report)) {
         // jscpd writes no report when it finds nothing to scan — fine for a repo with no non-test JS/TS, a failure otherwise.
@@ -1385,7 +1401,7 @@ function runJscpd(bin, source, ctx) {
         if (hasJsTs) throw new Error("jscpd wrote no report");
         return { dupes: [], dupeCount: 0, dupePercent: 0 };
       }
-      return parseJscpd(JSON.parse(fs.readFileSync(report, "utf8")));
+      return parseJscpd(JSON.parse(fs.readFileSync(report, "utf8")), root, tmp);
     });
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -1471,7 +1487,7 @@ function buildDeadCode(ctx) {
   const flag = workspaceRoot === censused ? null : path.relative(workspaceRoot, censused).split(path.sep).join("/");
   const runners = {
     knip: (found) => runKnip(found.bin, found.source, ctx, { root: workspaceRoot, flag }),
-    jscpd: (found) => runJscpd(found.bin, found.source, ctx),
+    jscpd: (found) => runJscpd(found.bin, found.source, ctx, censused),
   };
   for (const name of Object.keys(DEAD_CODE_TOOLS)) {
     const found = findTool(name);

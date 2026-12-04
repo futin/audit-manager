@@ -54,6 +54,20 @@ describe('rows API', () => {
     expect(res.body.rows[0].id).not.toBe(res.body.rows[1].id);
   });
 
+  it('a record with a null dims.skipped entry is unreadable in its row, and every row still lists', async () => {
+    const bad = runAt('20261130T090000-aaaaaaa');
+    bad.dims = { run: bad.dims.run, skipped: [null as never] };
+    const a = makeRepo(root, 'a', [{ file: '2026-11-30-audit.json', run: bad }]);
+    const b = makeRepo(root, 'b', [{ file: '2026-11-29-audit.json', run: baseRun() }]);
+    writeRegistry(home, [entry(a), entry(b)]);
+    const { rows } = (await get('/api/rows').expect(200)).body;
+    expect(rows.map((r: { name: string }) => r.name)).toEqual(['a', 'b']);
+    expect(rows[0]).toMatchObject({ state: 'no-run-record', runCount: 0 });
+    expect(rows[0].unreadable).toHaveLength(1);
+    expect(rows[0].unreadable[0].file).toBe('2026-11-30-audit.json');
+    expect(rows[1]).toMatchObject({ state: 'ok', runCount: 1, unreadable: [] });
+  });
+
   it('row summary', async () => {
     const p = makeRepo(root, 'a', [{ file: '2026-11-29-audit.json', run: baseRun() }]);
     writeRegistry(home, [entry(p)]);

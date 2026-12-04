@@ -1,0 +1,117 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { cleanTarget, linkTargets, parseLinks, resolveLinkTarget, stripCode } from "./md-links.mjs";
+
+test("cleanTarget: trims, drops scheme and anchor-only links, cuts anchors, unwraps <…>, decodes", () => {
+  const cases = [
+    ["  docs/a.md  ", "docs/a.md"],
+    ["mailto:a@b.c", null],
+    ["https://x.y/z.md", null],
+    ["FTP://h/x", null],
+    ["#top", null],
+    ["docs/a.md#sec", "docs/a.md"],
+    ["<docs/a b.md>", "docs/a b.md"],
+    ["docs/a%20b.md", "docs/a b.md"],
+    ["docs/100%.md", "docs/100%.md"],
+    ["httpdocs/x.md", "httpdocs/x.md"],
+    ["", null],
+    ["src/a.ts:12", "src/a.ts"],
+    ["<src/a.ts:12>", "src/a.ts"],
+  ];
+  for (const [raw, want] of cases) assert.equal(cleanTarget(raw), want, JSON.stringify(raw));
+});
+
+test("linkTargets: document order, duplicates kept, non-path links dropped, no shared regex state", () => {
+  const content = "[a](x.md) [b](mailto:q@r.s) [c](x.md) [d](#h) [e](<y z.md>)";
+  assert.deepEqual(linkTargets(content), ["x.md", "x.md", "y z.md"]);
+  assert.deepEqual(linkTargets(content), ["x.md", "x.md", "y z.md"]);
+});
+
+test("resolveLinkTarget: leading / is the repo root, anything else is doc-relative, normalized", () => {
+  const cases = [
+    ["docs/sub/g.md", "/docs/run-json.md", "docs/run-json.md"],
+    ["docs/sub/g.md", "../run-json.md", "docs/run-json.md"],
+    ["README.md", "docs/x.md", "docs/x.md"],
+    ["docs/g.md", "./a/../b.md", "docs/b.md"],
+    ["README.md", "../out.md", "../out.md"],
+  ];
+  for (const [docRel, target, want] of cases) assert.equal(resolveLinkTarget(docRel, target), want, `${docRel} → ${target}`);
+});
+
+test("cleanTarget: a trailing :<digits> editor hint is dropped (src/a.ts:12 → src/a.ts)", () => {
+  assert.equal(cleanTarget("src/a.ts:12"), "src/a.ts");
+  assert.equal(cleanTarget("src/a.ts:12#h"), "src/a.ts");
+  assert.equal(cleanTarget("src/a:b.ts"), "src/a:b.ts");
+});
+
+test("stripCode: an inline code span becomes spaces, same length, no link left", () => {
+  const src = "a `[x](y.md)` b";
+  const out = stripCode(src);
+  assert.equal(out.length, src.length);
+  assert.equal(out, "a             b");
+  assert.deepEqual(linkTargets(src), []);
+});
+
+test("stripCode: a double-backtick span holding a backtick and a link is stripped", () => {
+  const src = "a ``x ` [l](m.md)`` b [k](n.md)";
+  const out = stripCode(src);
+  assert.equal(out.length, src.length);
+  assert.doesNotMatch(out, /m\.md/);
+  assert.deepEqual(linkTargets(src), ["n.md"]);
+});
+
+test("stripCode: an unclosed backtick run is literal text, so its link stays", () => {
+  const src = "a `[x](y.md) b";
+  assert.equal(stripCode(src), src);
+  assert.deepEqual(linkTargets(src), ["y.md"]);
+});
+
+test("stripCode: ``` and ~~~ fenced blocks are blanked, line count unchanged", () => {
+  for (const fence of ["```", "~~~"]) {
+    const src = `before [a](a.md)\n${fence}sh\n[x](inside.md)\n${fence}\nafter [b](b.md)\n`;
+    const out = stripCode(src);
+    assert.equal(out.length, src.length, fence);
+    assert.equal(out.split("\n").length, src.split("\n").length, fence);
+    assert.deepEqual(linkTargets(src), ["a.md", "b.md"], fence);
+  }
+});
+
+test("stripCode: a fence closes only on the same char at least as long; an unclosed fence strips to EOF", () => {
+  assert.deepEqual(linkTargets("````\n```\n~~~~\n[x](in.md)\n````\n[y](out.md)\n"), ["out.md"]);
+  const src = "[a](a.md)\n```\n[x](x.md)\n\n[y](y.md)\n";
+  assert.deepEqual(linkTargets(src), ["a.md"]);
+  assert.equal(stripCode(src).split("\n").length, src.split("\n").length);
+});
+
+test("stripCode: a code span does not run across a blank line", () => {
+  assert.deepEqual(linkTargets("a `open\n\n[x](x.md) `b`"), ["x.md"]);
+});
+
+test("parseLinks: line, raw, path and anchor per inline link; <…> keeps spaces; a title is dropped", () => {
+  assert.deepEqual(parseLinks('l1\n[a](<b c.md#h>) [d](e.md "t")\n'), [
+    { line: 2, raw: "b c.md#h", path: "b c.md", anchor: "h" },
+    { line: 2, raw: "e.md", path: "e.md", anchor: null },
+  ]);
+});
+
+test("parseLinks: a bare target with a space and no quoted title is not a link (CommonMark); single-quoted and (…) titles are dropped", () => {
+  assert.deepEqual(parseLinks("[a](x y.md)"), []);
+  assert.deepEqual(linkTargets("[a](x.md 't') [b](y.md (t)) [c]( z.md )"), ["x.md", "y.md", "z.md"]);
+});
+
+test("parseLinks: scheme links are dropped; an anchor-only link has a null path", () => {
+  assert.deepEqual(parseLinks("[x](https://e.com)"), []);
+  assert.deepEqual(parseLinks("[x](#top)"), [{ line: 1, raw: "#top", path: null, anchor: "top" }]);
+});
+
+test("parseLinks: links inside code spans and fences are not links", () => {
+  assert.deepEqual(parseLinks("`[t](shared/types.ts)`\n```\n[u](u.md)\n```\n[v](v.md:3)"), [{ line: 5, raw: "v.md:3", path: "v.md", anchor: null }]);
+});
+
+test("parseLinks: any RFC 3986 scheme is dropped (git+ssh:, x-man-page:, s3:), but a path:line editor hint is not a scheme", () => {
+  assert.deepEqual(linkTargets("[r](git+ssh://h/r.git) [t](x-man-page://ls) [u](s3://b/k) [v](ms-settings:display)"), []);
+  assert.deepEqual(linkTargets("[a](a.ts:12) [b](README.md:3#h) [c](src/a.ts:7)"), ["a.ts", "README.md", "src/a.ts"]);
+  assert.equal(cleanTarget("git+ssh://h/r.git"), null);
+  assert.equal(cleanTarget("a.ts:12"), "a.ts");
+});

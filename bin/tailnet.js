@@ -83,13 +83,15 @@ export function readEnvVar(file, name) {
 
 /**
  * The port, resolved the way compose resolves it: an exported variable wins
- * over the file, and the fallback is the default written into the compose
- * mapping. AM_ENV_FILE exists so the suite can point this at a temp file —
- * same escape hatch skills/audit/register.mjs gives with AM_HOME.
+ * over the file even when it is empty, and an unset or empty value falls back
+ * to 5179, as `${AM_WEB_PORT:-5179}` in the compose mapping does.
+ * AM_ENV_FILE exists so the suite can point this at a temp file — same
+ * escape hatch skills/audit/register.mjs gives with AM_HOME.
  */
 export function resolveWebPort(env = process.env) {
   const file = env.AM_ENV_FILE || join(REPO_ROOT, '.env');
-  const raw = env.AM_WEB_PORT ?? readEnvVar(file, 'AM_WEB_PORT') ?? '5179';
+  const chosen = env.AM_WEB_PORT ?? readEnvVar(file, 'AM_WEB_PORT');
+  const raw = chosen === undefined || chosen === '' ? '5179' : chosen;
   const port = Number(raw);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error(`AM_WEB_PORT is not a usable port: ${JSON.stringify(raw)}`);

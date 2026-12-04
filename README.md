@@ -28,7 +28,8 @@ claude plugin install audit-manager@audit-manager-marketplace
 ## Layout
 
 - `skills/audit/` — `SKILL.md`, `references/` (auditor templates), zero-dependency Node scripts, `test/`
-- `skills/docs-sync/` — `SKILL.md`, `references/`, `tools/provenance.mjs` (the zero-dependency checker) and its test
+- `skills/docs-sync/` — `SKILL.md`, `references/`, `tools/provenance.mjs` (the zero-dependency checker), `tools/md-links.mjs` (the markdown-link parser
+  the checker and `/audit` share) and their tests
 - `skills/tests-sync/` — `SKILL.md`, `tools/` (the zero-dependency coverage checker: `measure`, `check`) and `test/`
 - `server/`, `client/`, `shared/` — the board (NestJS API, React/Vite UI, shared types and theme); `bin/` — its CLIs; `test/` — its Jest suites
 - `docs/` — the architecture and doc map ([overview.md](docs/overview.md)), per-subsystem references and the `run.json` / `coverage.json` contracts

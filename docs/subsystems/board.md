@@ -52,7 +52,9 @@ keeps names `parseReportName` accepts, the three shapes `<day>-audit`, `<day>-au
 number in both positions is none of them); anything that is not a
 regular file (`lstat`, so a symlink is skipped) is ignored. Each `.json` is parsed, must have `schema: 1`, and must pass the skill's `validateRun` and, when it
 carries a `state` block, `validateState`;
-otherwise it lands in the row's `unreadable` list with its cause instead of failing the row. A `.md` with no `.json` beside it only adds to `mdOnly`. Valid
+otherwise it lands in the row's `unreadable` list with its cause instead of failing the row. A record that passes both but still makes the skill throw when
+it is regraded or folded once into an empty state lands there too, as `could not read the record — <message>`, so no record can fail the state fold at
+request time and 500 `GET /api/rows` for every repo. A `.md` with no `.json` beside it only adds to `mdOnly`. Valid
 records are sorted by `runId`, so the last is the latest run and the one before it the prior. A record's **run day** is the date in its filename, never
 `run.date`; the record's own `repo` field is never compared with the entry's path (the spec's §5 explains both: `date` is UTC, and a record merged from
 another machine carries another path). The row's `state` is `folder-not-found`, `no-run-record` or `ok`.
@@ -112,7 +114,9 @@ Board settings — stale-after days, the Overview's default sort, the Trends def
 ([`SettingsService`](../../server/src/settings/settings.service.ts)). Their allowed values and defaults are one list in
 [`shared/settings.ts`](../../shared/settings.ts), from which the `BoardSettings` type, the server's validation and the client's controls all derive. A
 missing or invalid file reads as the defaults, an invalid field as its default with the others kept. A `PUT` rejects an unknown key or value with 400,
-merges the rest over the current settings and writes through a temp file plus rename.
+merges the rest over the current settings and writes through a temp file plus rename. The client ([`useBoardSettings`](../../client/src/hooks/useBoardSettings.tsx))
+sends saves one at a time, each `PUT` only after the previous response is applied, so two quick changes reach the server in the order they were made and
+the control ends on the file's value.
 
 Display settings — theme, density, text size, content width — never reach the server. They live in the browser's `localStorage`
 ([`displaySettings.ts`](../../client/src/lib/displaySettings.ts)) so each device keeps its own, and

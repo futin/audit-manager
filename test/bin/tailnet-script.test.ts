@@ -87,6 +87,27 @@ describe('bin/tailnet.js', () => {
     expect(stdout).toContain('--http=5199 http://127.0.0.1:5199');
   });
 
+  it('treats an exported empty AM_WEB_PORT as unset and serves 5179, as compose does', () => {
+    const { status, stdout } = run(['up', '--dry-run'], { AM_WEB_PORT: '', AM_ENV_FILE: envFile('') });
+
+    expect(status).toBe(0);
+    expect(stdout).toContain('--http=5179 http://127.0.0.1:5179');
+  });
+
+  it('lets an exported empty AM_WEB_PORT win over .env, then falls back to 5179, as compose does', () => {
+    const { status, stdout } = run(['up', '--dry-run'], { AM_WEB_PORT: '', AM_ENV_FILE: envFile('AM_WEB_PORT=5199\n') });
+
+    expect(status).toBe(0);
+    expect(stdout).toContain('--http=5179 http://127.0.0.1:5179');
+  });
+
+  it('treats an empty AM_WEB_PORT line in .env as unset and serves 5179', () => {
+    const { status, stdout } = run(['up', '--dry-run'], { AM_ENV_FILE: envFile('AM_WEB_PORT=\n') });
+
+    expect(status).toBe(0);
+    expect(stdout).toContain('--http=5179 http://127.0.0.1:5179');
+  });
+
   it.each(['70000', '0'])('refuses a port that is not a port (%s)', (port) => {
     const { status, stderr } = run(['up', '--dry-run'], { AM_WEB_PORT: port });
 
