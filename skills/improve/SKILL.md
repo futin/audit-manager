@@ -27,7 +27,7 @@ absolute path, and run every command with the repo to improve (`git rev-parse --
 Run, passing the user's request tokens after `--repo` untouched (`tests`, `docs to B`, `security max 2`; map the sentence forms to the same tokens):
 
 ```
-node $CLAUDE_SKILL_DIR/loop.mjs start --repo <repo> <request tokens…>
+node $CLAUDE_SKILL_DIR/loop.mjs start --repo <repo> <request tokens…> [--launch <launchId>]
 ```
 
 `loop.mjs start` parses the request, runs the preflight (dimension known, GitHub remote, `gh` authenticated, auto-merge allowed, no other loop running for the
@@ -40,6 +40,14 @@ its exit code:
 | 1 | Refused (preflight or a bad request) | Relay its one-line message as printed; start nothing else. |
 | 2 | Usage error: the command line itself was malformed (a missing `--repo`, an unknown flag) | Relay the `usage:` line it printed; start nothing else. Check the command you ran against the one above. |
 | 3 | An unfinished loop with a dead pid for this repo and dimension | See below. |
+
+## Under `--launch <id>`
+
+When the command carries `--launch <launchId>` (the board's Run button types it; spec board-run §5.1, §7.5), pass `--launch <launchId>` through to
+`loop.mjs start` unchanged, and **never ask**: `start` writes `refused` (with its line as the reason) or `started` (with the loop id) into the board's launch
+record itself. Exit 3 (an unfinished loop) is then a refusal like exit 1: relay the `unfinished loop …` line as printed, do not offer Resume or Abandon, start
+nothing. `start` also stops on a launch the board marked failed or dismissed ("the board marked this launch failed", "this launch was dismissed on the board");
+relay that line. An id that names no launch record is ignored.
 
 ## An unfinished loop (exit 3)
 

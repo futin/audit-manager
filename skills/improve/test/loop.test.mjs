@@ -7,9 +7,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { RUNNER_TIMEOUT_MS, cliMain, installCommand, makeAsyncRunner, makeRunner, realSpawnSession, runLoop } from "../loop.mjs";
+import { RUNNER_TIMEOUT_MS, cliMain, launchGate, installCommand, makeAsyncRunner, makeRunner, realSpawnSession, runLoop } from "../loop.mjs";
 import { SCHEMA, loopDir, readLoop, writeLoop } from "../loop-state.mjs";
 import { identityOf } from "../../audit/identity.mjs";
+import { launchFile, readLaunch, writeLaunch } from "../../audit/launch-record.mjs";
 
 const LOOP_MJS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "loop.mjs");
 const LOOP_ID = "20261204T090000-docs-abc1234";
@@ -1086,6 +1087,125 @@ test("CLI start writes stopCommand: node <abs loop.mjs> abandon --loop <abs loop
   assert.match(loop.stopCommand, /^node \/.+\/loop\.mjs abandon --loop \/.+$/);
   assert.equal(loop.stopCommand, `node ${LOOP_MJS} abandon --loop ${dir}`);
   assert.ok(fs.existsSync(LOOP_MJS));
+});
+
+// ---- launch write-back (spec §7.5) ----
+
+function launchHome({ record = { state: { dims: { docs: { status: "measured" } } } }, registered = true, launch = {}, autoMerge = true, loopOver } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "launchwb-"));
+  const repoDir = path.join(root, "repo");
+  const home = path.join(root, "am");
+  fs.mkdirSync(path.join(repoDir, "audits"), { recursive: true });
+  fs.mkdirSync(home, { recursive: true });
+  if (record) fs.writeFileSync(path.join(repoDir, "audits", "2026-12-04-audit.json"), JSON.stringify(record));
+  fs.writeFileSync(path.join(home, "registry.json"), JSON.stringify({ schema: 1, repos: registered ? [{ name: "repo", path: identityOf(repoDir) }] : [] }));
+  const launchId = "20261204T100000-abc123";
+  const file = launchFile(home, launchId);
+  writeLaunch(file, {
+    schema: 1, launchId, row: "r", repo: identityOf(repoDir), kind: "improve", dim: "docs", surface: "dashboard", status: "starting",
+    startedAt: "2026-12-04T10:00:00.000Z", updatedAt: "2026-12-04T10:00:00.000Z", ...launch,
+  });
+  const runner = (cmd, args) => {
+    const line = args.join(" ");
+    if (/remote get-url/.test(line)) return ok("git@github.com:acme/widgets.git\n");
+    if (args[0] === "api") return ok(JSON.stringify({ allow_auto_merge: autoMerge }));
+    if (/repo view/.test(line)) return ok(JSON.stringify({ defaultBranchRef: { name: "main" } }));
+    if (/rev-parse/.test(line)) return ok("abc1234deadbeef\n");
+    return ok();
+  };
+  const run = (extra = [], dim = "docs") => {
+    const c = capture();
+    let spawned = 0;
+    const NOW = Date.parse("2026-12-04T10:00:30Z");
+    return cliMain(["start", "--repo", repoDir, dim, ...extra], { env: { AM_HOME: home }, kill: dead, runner, now: () => NOW, spawnDriver: () => (spawned++, { pid: 5, logFile: "x" }), ...c }).then((code) => ({ code, out: c.out, spawned }));
+  };
+  return { root, repoDir, home, file, launchId, run, rec: () => readLaunch(file).record };
+}
+
+test("--launch, auto-merge off: record refused with the preflight line and allowAutoMerge false", async () => {
+  const h = launchHome({ autoMerge: false });
+  const r = await h.run(["--launch", h.launchId]);
+  assert.equal(r.code, 1);
+  assert.equal(h.rec().status, "refused");
+  assert.equal(h.rec().reason, r.out[0]);
+  assert.match(h.rec().reason, /auto-merge/);
+  assert.equal(h.rec().allowAutoMerge, false);
+});
+
+test("--launch, a later refusal: allowAutoMerge true", async () => {
+  const h = launchHome({ record: null });
+  const r = await h.run(["--launch", h.launchId]);
+  assert.equal(r.code, 1);
+  assert.equal(h.rec().status, "refused");
+  assert.equal(h.rec().reason, "no audit has run on this repo: run /audit first");
+  assert.equal(h.rec().allowAutoMerge, true);
+});
+
+test("--launch, an unfinished loop: refused with the unfinished line, nothing asked, exit 3", async () => {
+  const h = launchHome();
+  const dir = path.join(h.home, "improve", LOOP_ID);
+  writeLoop(dir, {
+    schema: SCHEMA, loopId: LOOP_ID, repo: identityOf(h.repoDir), dimension: "docs", target: { score: 100, grade: "A", source: "default" }, maxRounds: 3,
+    status: "merging", step: { round: 2, at: "pr-fix" }, rounds: [], pid: 4242, startedAt: "2026-12-04T09:00:00.000Z",
+  });
+  const r = await h.run(["--launch", h.launchId]);
+  assert.equal(r.code, 3);
+  assert.match(h.rec().reason, /^unfinished loop /);
+  assert.equal(h.rec().reason, r.out[0]);
+  assert.equal(h.rec().status, "refused");
+  assert.equal(r.spawned, 0);
+});
+
+test("--launch, a good start: record started with loopId and allowAutoMerge; loop.json carries launch and allowAutoMerge", async () => {
+  const h = launchHome();
+  const r = await h.run(["--launch", h.launchId]);
+  assert.equal(r.code, 0, r.out.join("\n"));
+  const loop = readLoop(r.out[0].replace(/^loop /, "")).loop;
+  assert.equal(h.rec().status, "started");
+  assert.equal(h.rec().loopId, loop.loopId);
+  assert.equal(h.rec().allowAutoMerge, true);
+  assert.equal(loop.launch, h.launchId);
+  assert.equal(loop.allowAutoMerge, true);
+});
+
+test("launchGate: a failed record or a dismissed one stops with its line; an unknown id is ignored", async () => {
+  const f = launchHome({ launch: { status: "failed" } });
+  const r = await f.run(["--launch", f.launchId]);
+  assert.equal(r.code, 1);
+  assert.deepEqual(r.out, ["the board marked this launch failed"]);
+  assert.equal(r.spawned, 0);
+  assert.equal(f.rec().status, "failed");
+  const d = launchHome({ launch: { dismissedAt: "2026-12-04T10:00:10.000Z" } });
+  const r2 = await d.run(["--launch", d.launchId]);
+  assert.equal(r2.code, 1);
+  assert.deepEqual(r2.out, ["this launch was dismissed on the board"]);
+  assert.equal(r2.spawned, 0);
+  const u = launchHome();
+  assert.deepEqual(launchGate(u.home, "nope"), {});
+  assert.deepEqual(launchGate(u.home, undefined), {});
+  assert.deepEqual(launchGate(u.home, u.launchId), { file: u.file });
+  fs.rmSync(u.file);
+  const r3 = await u.run(["--launch", "nope"]);
+  assert.equal(r3.code, 0);
+  assert.equal(r3.spawned, 1);
+});
+
+test("--launch: another live launch record on the repo refuses; the launch's own id is skipped", async () => {
+  const h = launchHome();
+  writeLaunch(launchFile(h.home, "20261204T095900-other1"), {
+    schema: 1, launchId: "20261204T095900-other1", row: "r", repo: identityOf(h.repoDir), kind: "measure", surface: "dashboard", status: "started", phase: "audit",
+    startedAt: "2026-12-04T10:00:00.000Z", updatedAt: "2026-12-04T10:00:00.000Z", beat: "2026-12-04T10:00:00.000Z",
+  });
+  const r = await h.run(["--launch", h.launchId]);
+  assert.equal(r.code, 1);
+  assert.equal(r.out[0], "An audit of the whole repo is running on this repo: one run at a time");
+  assert.equal(h.rec().status, "refused");
+});
+
+test("--launch: its own live record does not block the start", async () => {
+  const h = launchHome({ launch: { status: "started", phase: "audit", kind: "measure", beat: "2026-12-04T10:00:00.000Z" } });
+  const r = await h.run(["--launch", h.launchId]);
+  assert.equal(r.code, 0, r.out.join("\n"));
 });
 
 // ---- fast-forward of the checkout after a merge (spec §7.4) ----

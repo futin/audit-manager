@@ -18,6 +18,7 @@ import { isMain, parseCli } from "../audit/cli.mjs";
 import { letterOf } from "../audit/grade.mjs";
 import { identityOf } from "../audit/identity.mjs";
 import { parseReportName } from "../audit/report-name.mjs";
+import { launchFile, readLaunch, updateLaunch } from "../audit/launch-record.mjs";
 import { GRADED_STATUSES } from "../audit/run-schema.mjs";
 import { classifyPr, failingChecks } from "./github.mjs";
 import { SCHEMA, amHome, findLoops, isRunning, loopDir, newLoopId, readLoop, writeLoop } from "./loop-state.mjs";
@@ -722,7 +723,7 @@ export async function runLoop(o) {
 
 const USAGE =
   "usage: loop.mjs start --repo <dir> <dimension> [to <target>] [max <N>] | run --loop <dir> | status --repo <dir> | resume --loop <dir> |" +
-  " abandon --loop <dir>";
+  " abandon --loop <dir> (start also takes --launch <id>)";
 
 /** Spawns `loop.mjs run --loop <dir>` detached, its output appended to `<dir>/logs/driver.log`. */
 export function spawnDetachedDriver(dir) {
@@ -739,6 +740,20 @@ const roundOf = (loop) => loop.step?.round ?? loop.rounds.at(-1)?.n ?? 0;
 const unfinishedLine = ({ dir, loop }) =>
   `unfinished loop ${loop.loopId} (round ${loop.step?.round ?? loop.rounds.length + 1}, ${loop.step?.at ?? loop.status}): ` +
   `run "loop.mjs resume --loop ${dir}" or "loop.mjs abandon --loop ${dir}"`;
+
+/**
+ * The launch record a `--launch <id>` names (spec §7.5): `{ file }` to write back into, `{ stop }` (the line to print) when the board marked the launch failed
+ * or dismissed it, `{}` for no id or an id that names no readable record (a typed command never fails on it).
+ */
+export function launchGate(home, launchId) {
+  if (!launchId) return {};
+  const file = launchFile(home, launchId);
+  const read = readLaunch(file);
+  if (read.error) return {};
+  if (read.record.status === "failed") return { stop: "the board marked this launch failed" };
+  if (read.record.dismissedAt) return { stop: "this launch was dismissed on the board" };
+  return { file };
+}
 
 /** Records the spawned driver's pid unless the driver already wrote loop.json itself. */
 function recordPid(dir, pid) {
@@ -766,12 +781,12 @@ export async function cliMain(argv, deps = {}) {
   const { abandonWaitMs = 30_000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = deps;
   const { log = console.log, error = console.error } = deps;
   const [sub, ...rest] = argv;
-  const parsed = parseCli(rest, { repo: { type: "string" }, loop: { type: "string" } });
+  const parsed = parseCli(rest, { repo: { type: "string" }, loop: { type: "string" }, launch: { type: "string" } });
   const v = parsed?.values ?? {};
   const pos = parsed?.positionals ?? [];
   const wants = { start: "repo", status: "repo", run: "loop", resume: "loop", abandon: "loop" }[sub];
   const other = wants === "repo" ? "loop" : "repo";
-  if (!parsed || !wants || !v[wants] || v[other] !== undefined || (sub !== "start" && pos.length)) {
+  if (!parsed || !wants || !v[wants] || v[other] !== undefined || (sub !== "start" && (pos.length || v.launch !== undefined))) {
     error(USAGE);
     return 2;
   }
@@ -779,22 +794,29 @@ export async function cliMain(argv, deps = {}) {
 
   if (sub === "start") {
     const repoDir = path.resolve(v.repo);
+    const gate = launchGate(home, v.launch);
+    if (gate.stop) return error(gate.stop), 1;
+    // Under a launch the skill never asks: every refusal is written into the record as well as printed.
+    const refuse = (line, allowAutoMerge, code) => {
+      if (gate.file) updateLaunch(gate.file, "skill", { status: "refused", reason: line, ...(allowAutoMerge === undefined ? {} : { allowAutoMerge }) }, new Date(now()));
+      return error(line), code;
+    };
     const req = parseRequest(pos);
-    if (req.error) return error(req.error), 1;
+    if (req.error) return refuse(req.error, undefined, 1);
     const repo = identityOf(repoDir);
     const [newest] = findLoops(home, repo, req.dimension);
-    if (newest && !newest.loop.outcome && !isRunning(newest.loop, { kill })) return error(unfinishedLine(newest)), 3;
-    const refusal = preflight({ repoDir, dim: req.dimension, amHome: home, runner, kill });
-    if (refusal) return error(refusal), 1;
+    if (newest && !newest.loop.outcome && !isRunning(newest.loop, { kill })) return refuse(unfinishedLine(newest), undefined, 3);
+    const { refusal, allowAutoMerge } = preflight({ repoDir, dim: req.dimension, amHome: home, runner, launchId: v.launch, now: new Date(now()) });
+    if (refusal) return refuse(refusal, allowAutoMerge, 1);
     let def;
     try {
       def = JSON.parse(runner("gh", ["repo", "view", "--json", "defaultBranchRef"], { cwd: repoDir }).stdout).defaultBranchRef.name;
     } catch {
-      return error("gh repo view named no default branch"), 1;
+      return refuse("gh repo view named no default branch", allowAutoMerge, 1);
     }
     runner("git", ["-C", repoDir, "fetch", "origin", def]);
     const sha = runner("git", ["-C", repoDir, "rev-parse", `origin/${def}`]);
-    if (sha.status !== 0) return error(`no origin/${def} in ${repoDir}: ${lastLine(sha.stderr)}`), 1;
+    if (sha.status !== 0) return refuse(`no origin/${def} in ${repoDir}: ${lastLine(sha.stderr)}`, allowAutoMerge, 1);
     const loopId = newLoopId(new Date(now()), req.dimension, sha.stdout.trim());
     const dir = loopDir(home, loopId);
     writeLoop(dir, {
@@ -807,10 +829,13 @@ export async function cliMain(argv, deps = {}) {
       status: "round",
       rounds: [],
       stopCommand: `node ${SELF} abandon --loop ${dir}`,
+      ...(gate.file ? { launch: v.launch } : {}),
+      allowAutoMerge,
       startedAt: new Date(now()).toISOString(),
     });
     const { pid, logFile } = spawnDriver(dir);
     recordPid(dir, pid);
+    if (gate.file) updateLaunch(gate.file, "skill", { status: "started", loopId, allowAutoMerge }, new Date(now()));
     log(`loop ${dir}`);
     log(`log ${logFile}`);
     return 0;

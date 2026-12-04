@@ -6,6 +6,7 @@ import path from "node:path";
 import { preflight } from "../preflight.mjs";
 import { identityOf } from "../../audit/identity.mjs";
 import { SCHEMA, writeLoop } from "../loop-state.mjs";
+import { LAUNCH_SCHEMA, launchFile, writeLaunch } from "../../audit/launch-record.mjs";
 
 function setup({ record = { state: { dims: { docs: { status: "measured" } } } }, registered = true } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "pf-"));
@@ -31,55 +32,79 @@ function runner({ remote = "git@github.com:acme/widgets.git", auth = 0, autoMerg
 const base = (s, over = {}) => ({ repoDir: s.repoDir, dim: "docs", amHome: s.amHome, runner: runner(), ...over });
 
 test("all conditions met gives null", () => {
-  assert.equal(preflight(base(setup())), null);
+  assert.deepEqual(preflight(base(setup())), { refusal: null, allowAutoMerge: true });
 });
 
 test("unknown dimension", () => {
-  assert.match(preflight(base(setup(), { dim: "nope" })), /dimension.*nope/i);
+  assert.match(preflight(base(setup(), { dim: "nope" })).refusal, /dimension.*nope/i);
 });
 
 test("no GitHub remote", () => {
-  assert.match(preflight(base(setup(), { runner: runner({ remote: "" }) })), /GitHub remote/);
+  assert.match(preflight(base(setup(), { runner: runner({ remote: "" }) })).refusal, /GitHub remote/);
 });
 
 test("gh not authenticated", () => {
-  assert.match(preflight(base(setup(), { runner: runner({ auth: 1 }) })), /gh auth login/);
+  assert.match(preflight(base(setup(), { runner: runner({ auth: 1 }) })).refusal, /gh auth login/);
 });
 
 test("auto-merge not allowed", () => {
-  assert.match(preflight(base(setup(), { runner: runner({ autoMerge: false }) })), /allow_auto_merge|auto-merge/i);
+  assert.match(preflight(base(setup(), { runner: runner({ autoMerge: false }) })).refusal, /allow_auto_merge|auto-merge/i);
 });
+
+const NOW = new Date("2026-12-04T10:00:00Z");
 
 function loopFor(s, repo, over = {}) {
   const dir = path.join(s.amHome, "improve", over.loopId ?? "l1");
   fs.mkdirSync(dir, { recursive: true });
-  writeLoop(dir, { schema: SCHEMA, loopId: over.loopId ?? "l1", repo, dimension: over.dimension ?? "tests", status: "round", pid: 4242, startedAt: "2026-12-04T00:00:00Z", target: { score: 100 }, rounds: [] });
+  writeLoop(dir, { schema: SCHEMA, loopId: over.loopId ?? "l1", repo, dimension: over.dimension ?? "tests", status: "round", pid: 4242, startedAt: over.beat ?? "2026-12-04T09:59:00Z", beat: over.beat ?? "2026-12-04T09:59:00Z", target: { score: 100 }, rounds: [], ...(over.launch ? { launch: over.launch } : {}) });
 }
 
-test("a running loop on the same repo, any dimension, refuses", () => {
+test("a live loop on the same repo, any dimension, refuses with <what> is running", () => {
   const s = setup();
   loopFor(s, identityOf(s.repoDir));
-  assert.match(preflight(base(s, { kill: () => true })), /already running/);
+  assert.equal(preflight(base(s, { now: NOW })).refusal, "tests is running on this repo: one run at a time");
 });
 
-test("a running loop on another repo does not refuse; a dead one does not either", () => {
+test("a live loop on another repo does not refuse; one with no word for 5 minutes does not either", () => {
   const s = setup();
   loopFor(s, "/somewhere/else");
-  assert.equal(preflight(base(s, { kill: () => true })), null);
+  assert.equal(preflight(base(s, { now: NOW })).refusal, null);
   const t = setup();
-  loopFor(t, identityOf(t.repoDir));
-  assert.equal(preflight(base(t, { kill: () => { throw Object.assign(new Error("x"), { code: "ESRCH" }); } })), null);
+  loopFor(t, identityOf(t.repoDir), { beat: "2026-12-04T09:50:00Z" });
+  assert.equal(preflight(base(t, { now: NOW })).refusal, null);
+});
+
+function launchFor(s, over = {}) {
+  const launchId = over.launchId ?? "20261204T095900-abc123";
+  writeLaunch(launchFile(s.amHome, launchId), {
+    schema: LAUNCH_SCHEMA, launchId, row: "r", repo: identityOf(s.repoDir), kind: "measure", surface: "dashboard", status: "started", phase: "audit",
+    startedAt: "2026-12-04T09:59:00Z", updatedAt: "2026-12-04T09:59:00Z", beat: "2026-12-04T09:59:00Z", ...over,
+  });
+  return launchId;
+}
+
+test("a live whole-repo Measure launch record refuses; its own launch id is skipped", () => {
+  const s = setup();
+  const id = launchFor(s);
+  assert.equal(preflight(base(s, { now: NOW })).refusal, "An audit of the whole repo is running on this repo: one run at a time");
+  assert.equal(preflight(base(s, { now: NOW, launchId: id })).refusal, null);
+});
+
+test("allowAutoMerge is false on the auto-merge refusal, absent before it was read", () => {
+  assert.equal(preflight(base(setup(), { runner: runner({ autoMerge: false }) })).allowAutoMerge, false);
+  assert.equal(preflight(base(setup(), { dim: "nope" })).allowAutoMerge, undefined);
+  assert.equal(preflight(base(setup({ record: null }))).allowAutoMerge, true);
 });
 
 test("no run record", () => {
-  assert.match(preflight(base(setup({ record: null }))), /\/audit/);
+  assert.match(preflight(base(setup({ record: null }))).refusal, /\/audit/);
 });
 
 test("dimension not-applicable in the newest record", () => {
   const s = setup({ record: { state: { dims: { docs: { status: "not-applicable", reason: "no docs" } } } } });
-  assert.match(preflight(base(s)), /not-applicable/);
+  assert.match(preflight(base(s)).refusal, /not-applicable/);
 });
 
 test("repo not in the registry", () => {
-  assert.match(preflight(base(setup({ registered: false }))), /registry|register/i);
+  assert.match(preflight(base(setup({ registered: false }))).refusal, /registry|register/i);
 });

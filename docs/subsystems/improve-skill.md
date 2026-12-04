@@ -56,8 +56,8 @@ described in [audit-skill.md](audit-skill.md).
 | `github.mjs` | PR-state classification and the repo slug |
 | `preflight.mjs`, `request.mjs` | The refusals and the request grammar |
 
-It imports only built-ins, its own siblings and eight `skills/audit/` modules: `grade`, `dimensions`, `run-schema`, `report-name`, `cli`, `git`, `identity`
-and `register`. The score formula lives in `grade.mjs` alone.
+It imports only built-ins, its own siblings and nine `skills/audit/` modules: `grade`, `dimensions`, `run-schema`, `report-name`, `cli`, `git`, `identity`,
+`register` and `launch-record`. The score formula lives in `grade.mjs` alone.
 
 ## Invariants
 
