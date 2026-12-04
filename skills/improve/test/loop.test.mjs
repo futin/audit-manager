@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { RUNNER_TIMEOUT_MS, cliMain, installCommand, makeRunner, realSpawnSession, runLoop } from "../loop.mjs";
+import { RUNNER_TIMEOUT_MS, cliMain, installCommand, makeAsyncRunner, makeRunner, realSpawnSession, runLoop } from "../loop.mjs";
 import { SCHEMA, loopDir, readLoop, writeLoop } from "../loop-state.mjs";
 import { identityOf } from "../../audit/identity.mjs";
 
@@ -918,6 +918,57 @@ test("beat: the real timer fires on beatMs while the driver waits", async () => 
   }] });
   await runLoop({ dir: s.dir, runner: w.runner, spawnSession: w.spawnSession, install: () => ok(), now: () => w.clock.t, sleep: async () => {}, pid: 4242, beatMs: 10 });
   assert.ok(seen.size >= 3, `only ${seen.size} distinct beats`);
+});
+
+test("beat: rewritten while a slow asynchronous install runs (the event loop is not blocked)", async () => {
+  const s = setup({ maxRounds: 1 });
+  const w = world(s, { sessions: [writes(roundJson(1, { stop: "reached", run: REACHED }))] });
+  const seen = new Set();
+  const install = async () => {
+    for (let i = 0; i < 8; i++) {
+      await new Promise((r) => setTimeout(r, 25));
+      w.clock.t += 1000;
+      seen.add(readLoop(s.dir).loop.beat);
+    }
+    return ok();
+  };
+  await runLoop({ dir: s.dir, runner: w.runner, spawnSession: w.spawnSession, install, now: () => w.clock.t, sleep: async () => {}, pid: 4242, beatMs: 10 });
+  assert.ok(seen.size >= 4, `only ${seen.size} distinct beats during the install`);
+});
+
+test("makeAsyncRunner: output, exit status, a spawn error and a timeout (naming it) without blocking the event loop", async () => {
+  const run = makeAsyncRunner(300);
+  const r = await run(process.execPath, ["-e", "process.stdout.write('hi'); process.stderr.write('e'); process.exit(3)"]);
+  assert.deepEqual(r, { status: 3, stdout: "hi", stderr: "e" });
+  assert.equal((await run("/no/such/binary", [])).status, 1);
+  let ticks = 0;
+  const t = setInterval(() => ticks++, 20);
+  const slow = await run(process.execPath, ["-e", "setTimeout(() => {}, 20000)"]);
+  clearInterval(t);
+  assert.notEqual(slow.status, 0);
+  assert.match(slow.stderr, /timed out after 0\.3 s/);
+  assert.ok(ticks >= 5, `the event loop ran ${ticks} ticks during the call`);
+});
+
+test("runLoop leaves no SIGTERM listener behind: after a finished loop, an unreadable one and a normal end", async () => {
+  const before = process.listenerCount("SIGTERM");
+  const s = setup({ maxRounds: 1 });
+  const w = world(s, { sessions: [writes(roundJson(1, { stop: "reached", run: REACHED }))] });
+  await drive(s, w);
+  assert.equal(process.listenerCount("SIGTERM"), before);
+  await drive(s, w); // finished: returned untouched
+  assert.equal(process.listenerCount("SIGTERM"), before);
+  await assert.rejects(runLoop({ dir: path.join(s.root, "none"), runner: w.runner, spawnSession: w.spawnSession, install: () => ok() }));
+  assert.equal(process.listenerCount("SIGTERM"), before);
+});
+
+test("a resumed loop starts without the dead driver's step.session", async () => {
+  const s = setup({ maxRounds: 1, step: { round: 1, at: "session", session: "dead-session" } });
+  const w = world(s, { sessions: [writes(roundJson(1, { stop: "reached", run: REACHED }))] });
+  await drive(s, w);
+  const first = [...w.contents].map((c) => JSON.parse(c))[0];
+  assert.equal(first.step.session, undefined);
+  assert.ok(![...w.contents].some((c) => c.includes("dead-session")));
 });
 
 const initLine = (id) => `${JSON.stringify({ type: "system", subtype: "init", session_id: id })}\n`;
