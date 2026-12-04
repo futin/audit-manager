@@ -141,15 +141,16 @@ Overview. The shell loads `/api/meta`, `/api/rows` and the board settings togeth
 becomes visible again, so a repo re-audited or registered elsewhere shows up without a reload. Until the board settings have loaded (a first load that
 failed and recovered through a refresh rather than Retry), each refresh asks for them too. Every fetch takes a ticket and only the newest may write, so
 a slow answer never overwrites a newer one; each fetch also aborts the one before it.
-The State, Run and Trends views fetch their own state, run detail or trends, keyed by row and run or range; a refreshed row
-list refetches them only when the row's run set changes (its latest run id or run count), keeping the old answer on screen until the new one arrives.
+The State, Run and Trends views fetch their own state, run detail or trends through one hook,
+[`useRowLoad`](../../client/src/hooks/useRowLoad.ts), keyed by row and run or range; a refreshed row list refetches them only when the row's run set
+changes (its latest run id or run count), keeping the old answer on screen until the new one arrives.
 
 [`api.ts`](../../client/src/lib/api.ts) separates two failures. A network error, or an empty or non-JSON 5xx (what Vite's proxy answers when the API
 container is down), is `ApiDownError`, and the shell replaces the page with a Retry panel. Anything else is `ApiError` with the API's message and, on a 404,
 its machine code from [`shared/errors.ts`](../../shared/errors.ts) (`no-such-repo`, `no-such-run`, `report-missing`); the client branches on the code,
 never on the message text. Every request is abandoned after `REQUEST_TIMEOUT_MS` (15 s, headers and body together) as `ApiDownError`, so an API that
 accepts the connection and then stalls still shows the Retry panel. A caller may pass an `AbortSignal`; aborting it rejects with an `AbortError`, never
-`ApiDownError`, so a superseded request never shows the panel. The shell and the Run and Trends views abort their own superseded requests.
+`ApiDownError`, so a superseded request never shows the panel. The shell and `useRowLoad` abort their own superseded requests.
 
 The State view ([`views/State/`](../../client/src/views/State/)) is a repo's landing page, and the side rail, the Overview rows and the Overview's grade grid
 all open it. It draws a summary strip (overall, what the newest record measured, how many runs built the state, the oldest measurement, open counts), a card per

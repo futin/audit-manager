@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
 import type { Meta, RowSummary, StateView as StateViewData } from '../../../../shared/types';
-import { ApiDownError, getState, isAbort } from '../../lib/api';
+import { useRowLoad } from '../../hooks/useRowLoad';
+import { ApiDownError, getState } from '../../lib/api';
 import { todayLocal } from '../../lib/dates';
 import { bareRowText } from '../../lib/rows';
 import { routeHref } from '../../lib/route';
@@ -23,37 +23,18 @@ export type StateViewProps = {
 
 export type StateData = NonNullable<StateViewData['state']>;
 
-type Loaded = { key: string; view: StateViewData } | { key: string; error: Error } | null;
-
 /** A repo's landing page (`State.dc.html`): every dimension's latest measurement, the overall they make, and the records that built it. */
 export function StateView({ rows, meta, rowId, staleDays, today = todayLocal() }: StateViewProps) {
   const row = rows.find((r) => r.id === rowId);
   // Refetch when the row's run set changes (a new run, a removed one); never part of `key`, so the old state stays on screen until the new answer lands.
   const runSet = `${row?.latest?.runId}|${row?.runCount}`;
-  const [loaded, setLoaded] = useState<Loaded>(null);
-
-  useEffect(() => {
-    if (!row || row.state !== 'ok') return;
-    let live = true;
-    const ctl = new AbortController();
-    getState(rowId, { signal: ctl.signal }).then(
-      (view) => live && setLoaded({ key: rowId, view }),
-      (error: unknown) => live && !isAbort(error) && setLoaded({ key: rowId, error: error instanceof Error ? error : new Error(String(error)) })
-    );
-    return () => {
-      live = false;
-      ctl.abort();
-    };
-    // `row` is read for its state and run set only, so a refreshed rows list refetches when the run set changes, not on every new row object.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rowId, row?.state, runSet]);
+  const current = useRowLoad<StateViewData>(rowId, row?.state === 'ok', runSet, (signal) => getState(rowId, { signal }));
 
   if (!row) return <p className="rv-state">No such repo.</p>;
   const header = <RepoHeader row={row} active="state" />;
-  const current = row.state === 'ok' && loaded && loaded.key === rowId ? loaded : null;
 
   // A row with no valid record or no folder has no state: the Run view's empty state for that row state, from the rows list or the answer.
-  const bareState = row.state !== 'ok' ? row.state : current && 'view' in current && current.view.state === null ? current.view.rowState : null;
+  const bareState = row.state !== 'ok' ? row.state : current && 'loaded' in current && current.loaded.state === null ? current.loaded.rowState : null;
   if (bareState && bareState !== 'ok') {
     return (
       <section className="rv" data-view="state">
@@ -72,7 +53,7 @@ export function StateView({ rows, meta, rowId, staleDays, today = todayLocal() }
       </section>
     );
   }
-  const state = current && 'view' in current ? current.view.state : null;
+  const state = current && 'loaded' in current ? current.loaded.state : null;
   if (!state) {
     return (
       <section className="rv" data-view="state">
