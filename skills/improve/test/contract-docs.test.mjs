@@ -33,7 +33,7 @@ function example(lines) {
 }
 
 test("the doc marks exactly the fields validateLoop checks", () => {
-  assert.deepEqual(checkedIn(section("loop.json")), ["dimension", "loopId", "rounds", "schema", "status", "target.score"]);
+  assert.deepEqual(checkedIn(section("loop.json")), ["beat", "dimension", "dims", "kind", "loopId", "rounds", "schema", "status", "stopCommand", "target.score"]);
 });
 
 // One break per *checked* round.json field; each must make validateRound complain. The doc's marks must be exactly these keys.

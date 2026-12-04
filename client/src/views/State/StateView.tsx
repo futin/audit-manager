@@ -1,12 +1,16 @@
-import type { Meta, RowSummary, StateView as StateViewData } from '../../../../shared/types';
+import { useEffect, useState } from 'react';
+import type { Box, Meta, RowSummary, StateView as StateViewData } from '../../../../shared/types';
+import { useLiveRun } from '../../hooks/useLiveRun';
 import { useRowLoad } from '../../hooks/useRowLoad';
-import { ApiDownError, getState } from '../../lib/api';
+import { ApiDownError, dismissLive, getState } from '../../lib/api';
 import { todayLocal } from '../../lib/dates';
 import { bareRowText } from '../../lib/rows';
 import { routeHref } from '../../lib/route';
 import { RepoHeader } from '../Run/RepoHeader';
 import { DimensionCard } from './DimensionCard';
+import { runLiveNote } from './liveRun';
 import { Measurements } from './Measurements';
+import { RunModal } from './RunModal';
 import { StateSummary } from './StateSummary';
 import '../Run/Run.css';
 import './State.css';
@@ -28,7 +32,23 @@ export function StateView({ rows, meta, rowId, staleDays, today = todayLocal() }
   const row = rows.find((r) => r.id === rowId);
   // Refetch when the row's run set changes (a new run, a removed one); never part of `key`, so the old state stays on screen until the new answer lands.
   const runSet = `${row?.latest?.runId}|${row?.runCount}`;
+  // The Run modal: the card it was opened from, or null for the summary; undefined while closed.
+  const [runFrom, setRunFrom] = useState<string | null | undefined>(undefined);
   const current = useRowLoad<StateViewData>(rowId, row?.state === 'ok', runSet, (signal) => getState(rowId, { signal }));
+  // The run view: boxes of what is running or just ended, refetched every 5 s while one is live (board-run spec §6).
+  const { view: runView, drop, reload } = useLiveRun(rowId, row?.state === 'ok', runSet);
+  // Elapsed times read this clock; it moves with every poll and a minute tick, so a quiet box does not freeze.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    setNow(Date.now());
+  }, [runView]);
+  const dismiss = (box: Box) => {
+    // A refused or failed dismissal leaves the box where it was; the next read restores whatever the board holds.
+    dismissLive(rowId, box.loopId ? { loopId: box.loopId } : { launchId: box.launchId }).then(
+      () => drop(box.launchId),
+      () => undefined
+    );
+  };
 
   if (!row) return <p className="rv-state">No such repo.</p>;
   const header = <RepoHeader row={row} active="state" />;
@@ -62,12 +82,24 @@ export function StateView({ rows, meta, rowId, staleDays, today = todayLocal() }
     );
   }
 
+  const busy = runLiveNote(runView);
   // The Open chips lead to the newest record: its findings are the ones the chips count.
   const newestRunId = state.measurements[0]?.runId;
   return (
     <section className="rv" data-view="state">
       {header}
-      <StateSummary state={state} dims={meta.dimensions} staleDays={staleDays} today={today} />
+      <StateSummary
+        state={state}
+        dims={meta.dimensions}
+        staleDays={staleDays}
+        today={today}
+        onRun={() => setRunFrom(null)}
+        busy={busy}
+        box={runView?.repo ?? null}
+        bands={meta.bands}
+        now={now}
+        onDismiss={dismiss}
+      />
       <section aria-label="Dimensions">
         <div className="sv-sect-head">
           <h2 className="rv-sect-title">Dimensions</h2>
@@ -94,11 +126,20 @@ export function StateView({ rows, meta, rowId, staleDays, today = todayLocal() }
               openHref={newestRunId === undefined ? undefined : routeHref({ view: 'run', rowId, runId: newestRunId })}
               staleDays={staleDays}
               today={today}
+              onRun={() => setRunFrom(dim)}
+              busy={busy}
+              box={runView?.dims[dim] ?? null}
+              bands={meta.bands}
+              now={now}
+              onDismiss={dismiss}
             />
           ))}
         </div>
       </section>
       <Measurements measurements={state.measurements} basisSize={state.basis.size} rowId={rowId} today={today} />
+      {runFrom !== undefined && (
+        <RunModal rowId={rowId} repoName={row.name} state={state} dims={meta.dimensions} bands={meta.bands} from={{ dim: runFrom }} onLaunched={reload} onClose={() => setRunFrom(undefined)} today={today} />
+      )}
     </section>
   );
 }

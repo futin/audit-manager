@@ -1,0 +1,456 @@
+/** @jest-environment jsdom */
+import '@testing-library/jest-dom';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { RunModal } from '../../client/src/views/State/RunModal';
+import { StateView } from '../../client/src/views/State/StateView';
+import { composeCommand } from '../../shared/launch';
+import { BANDS } from '../bands';
+import type { AgentsHealth, Box, LaunchBody, Meta, RowSummary, RunView, StateCard, StateView as StateViewData } from '../../shared/types';
+
+const DIMS = ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security'];
+const ID = 'cad';
+type Data = NonNullable<StateViewData['state']>;
+type Dims = Data['dims'];
+
+const card = (grade: string, score: number, over: Partial<StateCard> = {}): StateCard => ({
+  status: 'measured', grade, score, runDay: '2026-12-01', depth: 'audit', changedSince: 2, runId: '20261201T100000Z', tier: 'deep', inScope: 64, readShare: 1,
+  open: { C: 0, I: 0, M: 0 }, buckets: { dependents: 1, sample: 2 }, ...over
+});
+const na = (reason: string) => ({ status: 'not-applicable' as const, reason });
+
+function stateWith(over: Dims = {}): Data {
+  const dims: Dims = {
+    architecture: card('B', 80, { changedSince: 34, inScope: 212, buckets: { dependents: 10, sample: 20 } }),
+    'fe-be': card('C', 71),
+    db: na('no datastore in scope'),
+    runtime: card('A', 97),
+    tests: card('B', 84, { changedSince: 12, inScope: 96, buckets: { dependents: 5, sample: 6 } }),
+    docs: card('A', 92),
+    bugs: card('B', 83),
+    security: card('A', 100),
+    ...over
+  };
+  return {
+    overall: { grade: 'B', score: 86, heldBy: 'fe-be', mean: 87 },
+    basis: { size: 1, first: '2026-12-01', last: '2026-12-01' },
+    newest: { runDay: '2026-12-01', modeLabel: 'deep · incremental', dims: null },
+    open: { C: 0, I: 0, M: 0 },
+    dims,
+    measurements: []
+  };
+}
+
+const box = (over: Partial<Box> = {}): Box => ({
+  state: 'improving', head: 'Improving', sub: null, steps: null, stepAt: null, trail: [], elapsedFrom: null, reason: null, session: null, prs: [],
+  elapsedTo: null, tone: null, stepTip: null, dismissable: false, ...over
+} as Box);
+
+type Api = { live?: Partial<RunView>; health?: Partial<AgentsHealth>; post?: { status: number; body: unknown } };
+const json = (body: unknown, status = 200) =>
+  Promise.resolve({ ok: status < 400, status, headers: { get: () => 'application/json' }, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
+
+function mockApi(api: Api = {}) {
+  const live: RunView = { live: false, repo: null, dims: {}, allowAutoMerge: null, ...api.live };
+  const health: AgentsHealth = { reachable: true, spawnAvailable: true, desktopAvailable: true, ...api.health };
+  const fetchMock = jest.fn((url: string, init?: { method?: string }) => {
+    if (url === `/api/rows/${ID}/live`) return json(live);
+    if (url === '/api/agents/health') return json(health);
+    if (url === `/api/rows/${ID}/launches` && init?.method === 'POST') return json(api.post?.body ?? { launchId: 'L1' }, api.post?.status ?? 200);
+    return json({ message: 'nope' }, 404);
+  });
+  (global as unknown as { fetch: unknown }).fetch = fetchMock;
+  return fetchMock;
+}
+const posted = (fetchMock: jest.Mock): LaunchBody => JSON.parse(fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')![1].body);
+
+async function open(o: { from?: string | null; state?: Data; api?: Api; onClose?: () => void } = {}) {
+  const fetchMock = mockApi(o.api);
+  const onClose = o.onClose ?? jest.fn();
+  render(<RunModal rowId={ID} repoName="claude-agents-dashboard" state={o.state ?? stateWith()} dims={DIMS} bands={BANDS} from={{ dim: o.from === undefined ? null : o.from }} onClose={onClose} today="2026-12-03" />);
+  // The live run and the dashboard's health are read on open; wait for both so a note is never one tick late.
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/agents/health', expect.anything()));
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(`/api/rows/${ID}/live`, expect.anything()));
+  await settle();
+  return { fetchMock, onClose };
+}
+
+/** Lets the answers already in flight land inside act. */
+const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 0)));
+const dlg = () => within(screen.getByRole('dialog'));
+const chip = (name: string | RegExp) => dlg().getByRole('button', { name });
+const runBtn = () => dlg().getByRole('button', { name: /^(Run audit|Start loop|Open in Desktop)$/ });
+const tab = (name: string) => dlg().getByRole('tab', { name });
+const tileValue = (label: string) => (within(screen.getByRole('dialog')).getByText(label).parentElement!.querySelector('[data-v]') as HTMLElement).textContent;
+const commandText = () => (screen.getByTitle('Copy the command, to type it yourself') as HTMLElement).textContent;
+const pressed = (name: string | RegExp) => chip(name).getAttribute('aria-pressed') === 'true';
+
+afterEach(cleanup);
+
+describe('RunModal: where it opens', () => {
+  it('from a card: Measure with that dimension selected', async () => {
+    await open({ from: 'tests' });
+    expect(tab('Measure')).toHaveAttribute('aria-selected', 'true');
+    expect(pressed('tests')).toBe(true);
+    expect(pressed('All')).toBe(false);
+    expect(pressed('fe-be')).toBe(false);
+  });
+
+  it('the header says when the dimension was measured and how long ago, as the mock draws it', async () => {
+    await open({ from: 'tests' });
+    expect(screen.getByText(/84 now · measured 1 Dec, \d+ days? ago|84 now · measured 1 Dec, today/)).toBeInTheDocument();
+  });
+
+  it('from the summary: Measure with All; its Improve tab starts on the weakest scored dimension', async () => {
+    await open({ from: null });
+    expect(pressed('All')).toBe(true);
+    fireEvent.click(tab('Improve'));
+    expect(pressed(/^fe-be/)).toBe(true);
+    expect(tileValue('now')).toBe('71');
+  });
+
+  it('a card at 100 opens Improve on the weakest instead', async () => {
+    await open({ from: 'security' });
+    fireEvent.click(tab('Improve'));
+    expect(pressed(/^fe-be/)).toBe(true);
+  });
+
+  it('a card Improve starts on that dimension when it can improve', async () => {
+    await open({ from: 'tests' });
+    fireEvent.click(tab('Improve'));
+    expect(pressed(/^tests/)).toBe(true);
+  });
+});
+
+describe('RunModal: opened from the State page', () => {
+  const meta: Meta = { projectsRoot: '/p', registryCount: 1, dimensions: DIMS, bands: BANDS };
+  const row: RowSummary = { id: ID, name: 'claude-agents-dashboard', path: '/p/x', scope: '', state: 'ok', latest: null, repoState: null, runCount: 1, mdOnly: 0, unreadable: [] };
+
+  async function stateView() {
+    const base = mockApi();
+    const fetchMock = jest.fn((url: string, init?: { method?: string }) => (url === `/api/rows/${ID}/state` ? json({ rowState: 'ok', state: stateWith() }) : base(url, init)));
+    (global as unknown as { fetch: unknown }).fetch = fetchMock;
+    render(<StateView rows={[row]} meta={meta} rowId={ID} staleDays={14} today="2026-12-03" />);
+    await screen.findByRole('region', { name: 'State summary' });
+  }
+
+  it('the tests card Run opens Measure with tests selected', async () => {
+    await stateView();
+    const testsCard = screen.getByRole('heading', { name: 'tests', level: 3 }).closest('.sv-card') as HTMLElement;
+    fireEvent.click(within(testsCard).getByRole('button', { name: 'Run' }));
+    expect(pressed('tests')).toBe(true);
+    expect(pressed('All')).toBe(false);
+    await settle();
+  });
+
+  it('the summary Run opens Measure with All, and Close closes it', async () => {
+    await stateView();
+    fireEvent.click(within(screen.getByRole('region', { name: 'State summary' })).getByRole('button', { name: 'Run' }));
+    expect(pressed('All')).toBe(true);
+    await settle();
+    fireEvent.click(dlg().getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('a successful launch reads the run view again, so the card can show the new run', async () => {
+    await stateView();
+    const liveReads = () => (global.fetch as jest.Mock).mock.calls.filter(([u]) => u === `/api/rows/${ID}/live`).length;
+    const testsCard = screen.getByRole('heading', { name: 'tests', level: 3 }).closest('.sv-card') as HTMLElement;
+    fireEvent.click(within(testsCard).getByRole('button', { name: 'Run' }));
+    await waitFor(() => expect(dlg().getByRole('button', { name: /^Run audit$/ })).toBeEnabled());
+    await settle();
+    const before = liveReads();
+    fireEvent.click(runBtn());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await settle();
+    // One read for the modal's own open is already counted; the page's reload after the 200 is the extra one.
+    expect(liveReads()).toBeGreaterThan(before);
+  });
+});
+
+describe('RunModal: Improve', () => {
+  const improve = async (o: Parameters<typeof open>[0] = {}) => {
+    const r = await open({ from: 'tests', ...o });
+    fireEvent.click(tab('Improve'));
+    return r;
+  };
+
+  it('a dimension at 100 is disabled with "Already at 100"; an unscored one with "measure it first"; not applicable with its reason', async () => {
+    await improve({ state: stateWith({ bugs: null }) });
+    expect(chip(/^security/)).toBeDisabled();
+    expect(chip(/^security/)).toHaveAttribute('title', 'Already at 100');
+    expect(chip(/^bugs/)).toBeDisabled();
+    expect(chip(/^bugs/)).toHaveAttribute('title', expect.stringContaining('measure it first'));
+    expect(chip(/^db/)).toBeDisabled();
+    expect(chip(/^db/)).toHaveAttribute('title', 'no datastore in scope');
+  });
+
+  it('no scored dimension below 100: says so and Run is disabled', async () => {
+    const all100 = Object.fromEntries(DIMS.filter((d) => d !== 'db').map((d) => [d, card('A', 100)]));
+    await improve({ state: stateWith(all100) });
+    expect(dlg().getByText('Nothing to improve: no scored dimension is below 100')).toBeInTheDocument();
+    expect(runBtn()).toBeDisabled();
+  });
+
+  it('target letters at or below the current band floor are disabled; the others set the score', async () => {
+    await improve({ from: 'fe-be' });
+    // fe-be is 71: A 90 and B 75 are above it, C 60 and D 45 are not.
+    expect(chip(/^A 90$/)).toBeEnabled();
+    expect(chip(/^B 75$/)).toBeEnabled();
+    expect(chip(/^C 60$/)).toBeDisabled();
+    expect(chip(/^D 45$/)).toBeDisabled();
+    fireEvent.click(chip(/^B 75$/));
+    expect(dlg().getByLabelText('Target')).toHaveValue(75);
+    expect(commandText()).toBe('/improve fe-be to 75 max 3');
+  });
+
+  it('the score field rejects a value at or below the current score: invalid, Run disabled', async () => {
+    await improve({ from: 'fe-be' });
+    const field = dlg().getByLabelText('Target');
+    fireEvent.change(field, { target: { value: '71' } });
+    expect(field).toBeInvalid();
+    expect(runBtn()).toBeDisabled();
+    fireEvent.change(field, { target: { value: '72' } });
+    expect(field).toBeValid();
+    expect(runBtn()).toBeEnabled();
+    fireEvent.change(field, { target: { value: '101' } });
+    expect(field).toBeInvalid();
+  });
+
+  it('Desktop is disabled with the loop reason, even when the dashboard offers it', async () => {
+    await improve();
+    const desktop = dlg().getByRole('button', { name: 'Desktop' });
+    expect(desktop).toBeDisabled();
+    expect(desktop).toHaveAttribute('title', 'A loop runs one headless session per round');
+    expect(dlg().getByText('a loop is headless: one session per round')).toBeInTheDocument();
+  });
+
+  it('rounds step between 1 and 5', async () => {
+    await improve();
+    const group = within(dlg().getByRole('group', { name: 'Fix rounds' }));
+    for (let i = 0; i < 5; i += 1) fireEvent.click(group.getByRole('button', { name: 'One round more' }));
+    expect(group.getByRole('button', { name: 'One round more' })).toBeDisabled();
+    expect(commandText()).toContain('max 5');
+    for (let i = 0; i < 5; i += 1) fireEvent.click(group.getByRole('button', { name: 'One round fewer' }));
+    expect(group.getByRole('button', { name: 'One round fewer' })).toBeDisabled();
+    expect(commandText()).toContain('max 1');
+  });
+});
+
+describe('RunModal: Measure', () => {
+  it('full is enabled only with Deep', async () => {
+    await open({ from: 'tests' });
+    expect(chip('Ignore the ledger')).toBeEnabled();
+    fireEvent.click(chip('Quick'));
+    expect(chip('Ignore the ledger')).toBeDisabled();
+    fireEvent.click(chip('Deep'));
+    expect(chip('Ignore the ledger')).toBeEnabled();
+  });
+
+  it('turning Quick on drops full from the command', async () => {
+    await open({ from: 'tests' });
+    fireEvent.click(chip('Ignore the ledger'));
+    expect(commandText()).toBe('/improve measure deep full tests');
+    fireEvent.click(chip('Quick'));
+    expect(commandText()).toBe('/improve measure tests');
+  });
+
+  it('a not-applicable dimension is a disabled chip carrying its reason', async () => {
+    await open({ from: 'tests' });
+    expect(chip('db')).toBeDisabled();
+    expect(chip('db')).toHaveAttribute('title', 'no datastore in scope');
+  });
+
+  it('chips toggle: All clears the picks, the last pick going off returns to All', async () => {
+    await open({ from: 'tests' });
+    fireEvent.click(chip('docs'));
+    expect(commandText()).toBe('/improve measure deep tests,docs');
+    fireEvent.click(chip('All'));
+    expect(pressed('All')).toBe(true);
+    fireEvent.click(chip('docs'));
+    fireEvent.click(chip('docs'));
+    expect(pressed('All')).toBe(true);
+  });
+
+  it('All is the recon case: the command has no dimension words and the body has dims null', async () => {
+    const { fetchMock } = await open({ from: null });
+    expect(commandText()).toBe('/improve measure deep');
+    fireEvent.click(runBtn());
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
+    expect(posted(fetchMock)).toMatchObject({ kind: 'measure', dims: null });
+  });
+});
+
+describe('RunModal: estimate tiles', () => {
+  it('Quick: files to read is the sum of the selected dimensions\' in-scope counts', async () => {
+    await open({ from: 'tests', state: stateWith({ tests: card('B', 84, { inScope: 37 }) }) });
+    fireEvent.click(chip('Quick'));
+    expect(tileValue('files to read')).toBe('37');
+  });
+
+  it('Deep: changedSince + dependents + sample (12 + 5 + 6 = 23), summed over the selected dimensions', async () => {
+    await open({ from: 'tests' });
+    expect(tileValue('files to read')).toBe('23');
+    expect(tileValue('changed')).toBe('12');
+    fireEvent.click(chip('architecture'));
+    expect(tileValue('files to read')).toBe(String(23 + 34 + 10 + 20));
+    expect(tileValue('changed')).toBe(String(12 + 34));
+  });
+
+  it('a selected dimension with changedSince null makes the Deep tiles read "—"', async () => {
+    await open({ from: 'tests', state: stateWith({ tests: card('B', 84, { changedSince: null }) }) });
+    expect(tileValue('files to read')).toBe('—');
+    expect(tileValue('changed')).toBe('—');
+    expect(tileValue('est. tokens')).toBe('—');
+  });
+
+  it('full reads every file in scope; tokens are a per-file constant times the files, labelled an estimate', async () => {
+    await open({ from: 'tests' });
+    fireEvent.click(chip('Ignore the ledger'));
+    expect(tileValue('files to read')).toBe('96');
+    expect(screen.getByText('est. tokens').closest('[title]')).toHaveAttribute('title', expect.stringMatching(/estimate/i));
+    expect(tileValue('est. tokens')).toMatch(/^~\d+(\.\d)?M$/);
+  });
+});
+
+describe('RunModal: surface, model and effort', () => {
+  it('Desktop disables model and effort with the hint, and the body carries neither', async () => {
+    const { fetchMock } = await open({ from: 'tests' });
+    fireEvent.change(dlg().getByLabelText('Model'), { target: { value: 'opus' } });
+    fireEvent.click(dlg().getByRole('button', { name: 'Desktop' }));
+    expect(dlg().getByLabelText('Model')).toBeDisabled();
+    expect(dlg().getByLabelText(/^effort$/i)).toBeDisabled();
+    expect(dlg().getByText('the desktop app uses its own')).toBeInTheDocument();
+    expect(dlg().getByText('opens in the desktop app · you steer it')).toBeInTheDocument();
+    fireEvent.click(runBtn());
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
+    const body = posted(fetchMock);
+    expect(body).toMatchObject({ kind: 'measure', surface: 'desktop' });
+    expect(body).not.toHaveProperty('model');
+    expect(body).not.toHaveProperty('effort');
+  });
+
+  it('Desktop is disabled when the dashboard does not offer it', async () => {
+    await open({ from: 'tests', api: { health: { desktopAvailable: false } } });
+    expect(dlg().getByRole('button', { name: 'Desktop' })).toBeDisabled();
+  });
+
+  it('a chosen model and effort travel in the body; "default" sends neither', async () => {
+    const { fetchMock } = await open({ from: 'tests' });
+    expect(dlg().getByText('headless · follow it from the card')).toBeInTheDocument();
+    fireEvent.change(dlg().getByLabelText('Model'), { target: { value: 'opus' } });
+    fireEvent.change(dlg().getByLabelText(/^effort$/i), { target: { value: 'high' } });
+    fireEvent.click(runBtn());
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(true));
+    expect(posted(fetchMock)).toMatchObject({ surface: 'dashboard', model: 'opus', effort: 'high' });
+  });
+});
+
+describe('RunModal: notes', () => {
+  it('a live run: the run-live message, red, Run disabled', async () => {
+    await open({ from: 'tests', api: { live: { live: true, repo: null, dims: { tests: box() } } } });
+    const note = await dlg().findByText('tests is running on this repo: one run at a time');
+    expect(note.closest('.rm-note')).toHaveClass('r');
+    expect(runBtn()).toBeDisabled();
+  });
+
+  it('names a live whole-repo audit and a live multi-dimension one', async () => {
+    await open({ from: 'tests', api: { live: { live: true, repo: box({ state: 'auditing' }), dims: {} } } });
+    expect(await dlg().findByText('An audit of the whole repo is running on this repo: one run at a time')).toBeInTheDocument();
+    cleanup();
+    await open({ from: 'tests', api: { live: { live: true, repo: box({ state: 'auditing' }), dims: { tests: box({ state: 'auditing' }), docs: box({ state: 'auditing' }) } } } });
+    expect(await dlg().findByText('An audit of 2 dimensions is running on this repo: one run at a time')).toBeInTheDocument();
+  });
+
+  it('a whole-repo Measure: the server\'s own wording, not "8 dimensions"', async () => {
+    const eight = Object.fromEntries(DIMS.map((d) => [d, box({ state: 'auditing' })]));
+    await open({ from: 'tests', api: { live: { live: true, repo: box({ state: 'auditing' }), dims: eight, what: 'An audit of the whole repo' } } });
+    expect(await dlg().findByText('An audit of the whole repo is running on this repo: one run at a time')).toBeInTheDocument();
+  });
+
+  it('the dashboard not answering: the agents-down message, red, Run disabled', async () => {
+    await open({ from: 'tests', api: { health: { reachable: false, spawnAvailable: false, desktopAvailable: false } } });
+    const note = await dlg().findByText('The dashboard on this machine did not answer, so nothing can be started from here. Copy the command and type it instead.');
+    expect(note.closest('.rm-note')).toHaveClass('r');
+    expect(runBtn()).toBeDisabled();
+  });
+
+  it('auto-merge false on Measure: the amber note, Run enabled', async () => {
+    await open({ from: 'tests', api: { live: { allowAutoMerge: false } } });
+    const note = await dlg().findByText('Auto-merge is off for this repo: the audit PR stays open for you to merge.');
+    expect(note.closest('.rm-note')).not.toHaveClass('r');
+    expect(runBtn()).toBeEnabled();
+  });
+
+  it('auto-merge false on Improve: the red note with the as-last-seen tail, Run stays enabled', async () => {
+    await open({ from: 'tests', api: { live: { allowAutoMerge: false } } });
+    fireEvent.click(tab('Improve'));
+    const note = await dlg().findByText(
+      'A loop needs auto-merge: every round must land on main before the next one measures. Turn it on in the repo settings. (as last seen; the session checks again)'
+    );
+    expect(note.closest('.rm-note')).toHaveClass('r');
+    expect(runBtn()).toBeEnabled();
+  });
+
+  it('auto-merge true or unknown draws no note', async () => {
+    await open({ from: 'tests', api: { live: { allowAutoMerge: true } } });
+    expect(dlg().queryByText(/Auto-merge is off/)).toBeNull();
+    cleanup();
+    await open({ from: 'tests', api: { live: { allowAutoMerge: null } } });
+    expect(dlg().queryByText(/Auto-merge is off/)).toBeNull();
+  });
+});
+
+describe('RunModal: command chip and Run', () => {
+  const measureBody = (b: Partial<Extract<LaunchBody, { kind: 'measure' }>>): LaunchBody => ({ kind: 'measure', surface: 'dashboard', dims: ['tests'], depth: 'deep', serial: false, full: false, ...b });
+
+  it('the chip is composeCommand of the body, with no --launch, on each tab', async () => {
+    await open({ from: 'tests' });
+    expect(commandText()).toBe(composeCommand(measureBody({})));
+    fireEvent.click(chip('One agent at a time'));
+    expect(commandText()).toBe(composeCommand(measureBody({ serial: true })));
+    expect(commandText()).not.toContain('--launch');
+    fireEvent.click(tab('Improve'));
+    const improve: LaunchBody = { kind: 'improve', surface: 'dashboard', dim: 'tests', target: 100, rounds: 3 };
+    expect(commandText()).toBe(composeCommand(improve));
+    expect(commandText()).not.toContain('--launch');
+  });
+
+  it('Run posts the body as chosen and closes on 200', async () => {
+    const { fetchMock, onClose } = await open({ from: 'tests' });
+    fireEvent.click(chip('Quick'));
+    fireEvent.click(chip('One agent at a time'));
+    fireEvent.click(runBtn());
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(posted(fetchMock)).toEqual({ kind: 'measure', surface: 'dashboard', dims: ['tests'], depth: 'quick', serial: true, full: false });
+  });
+
+  it('an Improve Run posts dim, target and rounds', async () => {
+    const { fetchMock, onClose } = await open({ from: 'fe-be' });
+    fireEvent.click(tab('Improve'));
+    fireEvent.click(chip(/^B 75$/));
+    fireEvent.click(dlg().getByRole('button', { name: 'One round fewer' }));
+    fireEvent.click(runBtn());
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(posted(fetchMock)).toEqual({ kind: 'improve', surface: 'dashboard', dim: 'fe-be', target: 75, rounds: 2 });
+  });
+
+  it.each([
+    [409, 'tests is running on this repo: one run at a time', 'run-live'],
+    [502, 'the dashboard refused the spawn', undefined]
+  ])('a %i stays open and shows the message', async (status, message, code) => {
+    const { onClose } = await open({ from: 'tests', api: { post: { status, body: { message, ...(code ? { code } : {}) } } } });
+    fireEvent.click(runBtn());
+    expect(await dlg().findByRole('alert')).toHaveTextContent(message);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(runBtn()).toBeEnabled();
+  });
+
+  it('Escape and Cancel close without posting', async () => {
+    const { fetchMock, onClose } = await open({ from: 'tests' });
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.click(dlg().getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+  });
+});

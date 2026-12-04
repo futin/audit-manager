@@ -1,10 +1,11 @@
-# Board — the read-only audit board
+# Board — the audit board
 
 The board is the app half of this repo: a NestJS API ([`server/`](../../server/src/)), a React/Vite client ([`client/`](../../client/src/)) and the types,
 derivations and theme both of them import ([`shared/`](../../shared/)). It owns no audit data. Each request reads the registry (`registry.json` under
 `AM_HOME`, default `~/.audit-manager`) and the `audits/` folder of every registered repo straight off disk, so there is no database, no ingest step and
 nothing to sync (`docker-compose.yml` header; [board phase-1 spec](../superpowers/specs/2026-11-30-board-phase1-design.md) §2). The only files it writes are
-`settings.json` and `registry.json` in `AM_HOME`. How to start it, the `.env` keys and the tailnet command are in the [README § Board](../../README.md#board);
+`settings.json`, `registry.json` and the launch records under `launches/` in `AM_HOME`, and none of them into an audited repo. How to start it, the `.env`
+keys and the tailnet command are in the [README § Board](../../README.md#board);
 the record it reads is specified in [run-json.md](run-json.md); the views are drawn from the mocks in [`docs/design/mockups/`](../design/mockups/).
 
 ## Mechanism
@@ -131,6 +132,66 @@ here. [`ReleasesService`](../../server/src/releases/releases.service.ts) reads t
 checkout, through release-kit's `createReleasesReader`; the checkout is `AM_RELEASES_ROOT` when set (the test seam), else found from the server's files. A
 failed read is the empty shape, never an error status, and the client then shows no chip. The tags are cut by the release workflow
 ([ci.md](../workflows/ci.md)); the chip and the What's new drawer are ui-kit components fed by `useWhatsNew`.
+
+### Run: launches and the run view
+
+The Run button on a repo's State page starts an audit or an `/improve` loop in a session on this machine, and each dimension's card then draws that run as a
+box. The board starts nothing itself: it asks claude-agents-dashboard to spawn a session that types the command, and reads what the run writes back.
+[`AgentsClient`](../../server/src/agents/agents.client.ts) is the one dashboard caller: reads (`/api/health`, `/api/configs`) time out after 3 s, a spawn
+(`/api/spawn`) after 15 s, every call carries `AM_AGENTS_TOKEN` as a bearer token when one is set, and the repo's dashboard project is the entry of
+`/api/configs`' `projects[]` whose `path` equals the registry path (its `dirName` is what a spawn names). Its settings come from the server's environment, which
+compose passes through from `.env` ([README § Board](../../README.md#board)):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `AM_AGENTS_URL` | `http://host.docker.internal:4173` | The dashboard's API as the server container reaches it |
+| `AM_AGENTS_PUBLIC_URL` | `http://localhost:4173` | The dashboard as the browser reaches it; a session's link is `<base>/?session=<id>` |
+| `AM_AGENTS_TOKEN` | empty | Sent as `Authorization: Bearer`; from Docker the dashboard sees the board as a LAN peer and refuses writes without it |
+
+The routes ([`LaunchesController`](../../server/src/launches/launches.controller.ts), [`AgentsController`](../../server/src/agents/agents.controller.ts)):
+
+| Route | Answers | Errors |
+|---|---|---|
+| `POST /api/rows/:row/launches` | 200 `{ launchId }` | 400 a field outside its vocabulary; 404 unknown row; 409 with a code; 502 the dashboard refused the spawn |
+| `GET /api/rows/:row/live` | 200 the run view `{ live, repo, dims, allowAutoMerge }`: one `Box` for the repo and one per dimension | 404 unknown row |
+| `POST /api/rows/:row/live/dismiss`, body `{ launchId }` or `{ loopId }` | 204 | 400; 404 unknown row or run; 409 `run-live` when the run is still live and not releasable |
+| `GET /api/agents/health` | 200 `{ reachable, spawnAvailable, desktopAvailable, spawnMaxPermission }`, all false and null when the dashboard did not answer | none |
+
+The launch body is `{ kind: 'measure' | 'improve', surface: 'dashboard' | 'desktop', model?, effort?, … }`, checked by
+[`validateLaunchBody`](../../shared/launch.ts) against closed lists (`MODELS`, `EFFORTS`, the dimension names, the row's state). A Measure carries `dims` (null
+for all, else a non-empty list of applicable dimensions), `depth` (`quick` or `deep`), `serial` and `full` (only with `deep`); an Improve carries `dim`
+(applicable, scored, below 100), `target` (above the current score, at most 100) and `rounds` (1 to 5) and is Dashboard-only. A Desktop launch carries no model
+or effort. The 409 codes are in [`shared/errors.ts`](../../shared/errors.ts), and the client branches on them: `run-live` ("<what> is running on this repo:
+one run at a time"), `agents-down`, `desktop-unavailable`, `project-unknown` and `permission-ceiling` (the dashboard's spawn ceiling is below `auto`).
+
+[`LaunchesService`](../../server/src/launches/launches.service.ts) creates a launch under a per-repo lock, so of two simultaneous requests the second sees
+the first's record and gets `run-live`. Under the lock it checks `isRepoBusy`, the dashboard's health and the project; writes
+`AM_HOME/launches/<launchId>.json` with `status: 'starting'` and the exact command (`/improve measure [deep] [serial] [full] [<dims>] --launch <id>` or
+`/improve <dim> to <target> max <rounds> --launch <id>`); then spawns outside the lock and records the `sessionId`, or sets `status: 'failed'` with the
+dashboard's reason and answers 502. A launch record is schema 1, owned by [`launch-record.mjs`](../../skills/audit/launch-record.mjs), which the server, the
+audit skill's trace and the `/improve` driver all write through: each writer re-reads the file just before its temp-file-plus-rename write, changes only
+its own fields and sets `updatedAt`. The board owns the create, `sessionId`, the board-side `failed` and `dismissedAt`; the skill owns `refused` / `started`,
+`phase`, `loopId`, `beat`, `allowAutoMerge`, `outcome` and `reason`. `status` only moves forward from `starting`.
+
+**The run view** ([`run-view.ts`](../../server/src/launches/run-view.ts), [`run-box.ts`](../../shared/run-box.ts)) reads the repo's launch records and
+`improve/<loopId>/loop.json` files, found through a record's `loopId` or, for a loop typed by hand, by `repo`. A file that does not parse, or has another
+schema or foreign field types, is skipped and logged once. `toBox` is one pure function from record, loop and liveness to the box the client draws
+([`RunBox.tsx`](../../client/src/views/State/RunBox.tsx), [`RunModal.tsx`](../../client/src/views/State/RunModal.tsx)); the client refetches the view every
+5 s while it is live ([`useLiveRun`](../../client/src/hooks/useLiveRun.ts)). A box shows the head ("Auditing · quick", "Improving · 2 of 3", "Reached 100",
+"PR open · merge it", "Failed", "Lost"), the elapsed time, the steps (audit, PR, merge), a Session button, the PR buttons and the run's one-line `reason`. An
+ended box stays until dismissed or until the next run on that dimension starts. The Session link is the dashboard's page for `loop.json` `step.session`, or
+before the loop exists the launch's `sessionId`; on Desktop it is `claude://resume?session=<id>`. On a loop the hover adds "To stop it, run:" and the loop's
+`stopCommand` (an `abandon` command to type in a terminal; [improve-skill.md](improve-skill.md)). After a merge the box reads "merged · pull to see it" when
+the driver's fast-forward did not happen (`pulled: false`).
+
+**Liveness** is `liveness` in [`launch-record.mjs`](../../skills/audit/launch-record.mjs), and it is the one place the server compares a file's time with its
+own clock, because the board cannot see host pids. A run is live while its record is `starting` or `started` with no `outcome` and no `dismissedAt`, and its
+`loop.json` (once a `loopId` is known) has no `outcome` and a `beat` younger than 5 minutes; a loop without a `beat` is aged from its `startedAt`. A run past
+its window is lost, and the box says "no word from the run for N min". The windows: a loop, 5 minutes; a Measure still auditing before its driver exists, and
+an audit typed in a terminal (its trace record), 30 minutes, though past 5 minutes the box adds "no word" and a × so the owner can release the repo at once; a
+Dashboard launch still `starting`, 10 minutes; a Desktop launch still `starting` is never lost (the session waits for the owner's go in the app). A run with
+an `outcome` is ended, never lost. At most one run is live per repo: a live launch record or a live `loop.json` however it was started, so a loop typed in a
+terminal greys the board's Run buttons too.
 
 ### The client
 
@@ -287,6 +348,11 @@ finding modal over Trends, walking this list; the modal state is local. "All N o
 - **The browser.** Everything is JSON under `/api` except the report route (`text/plain`); the run list, trends and aging items carry the fields named
   under Rows, runs and trends. The client imports `shared/` relatively, so `shared/` holds no
   Node imports. Display settings stay in the browser's `localStorage`; board settings go through `/api/settings`.
+- **`AM_HOME/launches/`.** The launch records above, one file per run. The board creates them and writes its own fields; the skill and the driver write
+  theirs. [`improve-json.md`](improve-json.md) specifies the `loop.json` the board reads next to them.
+- **claude-agents-dashboard** (`AM_AGENTS_URL`), read for health and projects and written to once per launch, with a 3 s read and a 15 s spawn timeout. The
+  Run button needs it running; without it the modal refuses with `agents-down` and offers the command to type by hand, and the boxes of existing runs still
+  draw from disk.
 - **The tailnet.** [`bin/tailnet.js`](../../bin/tailnet.js) (`pnpm run tailnet`) registers a `tailscale serve` that forwards the tailnet's port to
   `http://127.0.0.1:<AM_WEB_PORT>`, reading the port from the same `.env` compose reads, so the two cannot drift. The board is then addressed as
   `<node>.<tailnet>.ts.net`, which is why both the Host guard and Vite accept `*.ts.net`.
@@ -294,7 +360,9 @@ finding modal over Trends, walking this list; the modal state is local. "All N o
 
 ## Invariants
 
-- **The board never writes into an audited repo.** No server code path writes under a registered path; an e2e test runs every read route plus a Remove and
+- **The board never writes into an audited repo, and never runs `git` or `gh`.** Its only writes are `AM_HOME/launches/`, `settings.json` and
+  `registry.json`, each by temp file plus rename.
+  No server code path writes under a registered path; an e2e test runs every read route plus a Remove and
   asserts the repo's file listing is unchanged ([`registry.e2e.test.ts`](../../test/server/registry.e2e.test.ts)). Compose mounts `AM_PROJECTS_ROOT`
   read-only, and [`compose.test.ts`](../../test/compose.test.ts) asserts the `:ro`. `AM_HOME` is the one read-write mount, mounted as a directory because
   both writers save by temp file plus rename.
@@ -313,7 +381,9 @@ finding modal over Trends, walking this list; the modal state is local. "All N o
   ([`vite-fs.test.ts`](../../test/vite-fs.test.ts)).
 - **Scores and the state come from the skill.** The board never reimplements the grade formula, the dimension order or the repo-state rules; it calls
   `grade.mjs` and `state.mjs` and reads `DIMENSIONS` and `BANDS` through the bridge, and it never runs git to refresh a state.
-- **Run day is the filename's date, and the browser's date is the only "today".** The server computes nothing against its own clock.
+- **Run day is the filename's date, and the browser's date is the only "today".** The server computes nothing against its own clock,
+  with one exception: the run view's liveness compares a launch record's or loop's `beat` and `startedAt` with the server's `now`, because the board cannot see
+  host pids. Run days, trends and ages stay the browser's.
 - **The client branches on error codes, not messages**, and on `ApiDownError` versus `ApiError` for an unreachable API versus the API's own error.
 
 <!-- docs-sync:
@@ -322,7 +392,8 @@ finding modal over Trends, walking this list; the modal state is local. "All N o
     - client/src/
     - shared/
     - docker-compose.yml
+    - skills/audit/launch-record.mjs
     - Dockerfile
   kind: subsystem
-  verified: 684133cad6ac30c049a93a9cc8e55b5351bf67ce
+  verified: 0a0e0d8c2fd38ac2ae00b29d37caa2f70fb4a230
 -->

@@ -133,3 +133,13 @@ test("the docs auditor's never-report-sync-state rule applies only with a docs-s
   assert.ok(bullet, "dimensions.md lost the never-report-sync-state bullet");
   assert.ok(bullet.startsWith("- With a docs-sync plan"), "the bullet is not scoped to repos with a docs-sync plan");
 });
+
+test("the typed-audit trace: both internal words and the start, beat and end calls are documented", () => {
+  assert.ok(section("Invocation").includes("`--no-trace`") && section("Invocation").includes("`--trace <launchId>`"));
+  const step0 = section("0.");
+  assert.match(step0, /trace\.mjs" start --repo/);
+  assert.match(step0, /trace\.mjs" beat --launch/);
+  assert.match(step0, /trace\.mjs end --launch "\$TRACE" --outcome failed/);
+  assert.match(section("6."), /trace\.mjs" end --launch "\$TRACE" --outcome done --scored/);
+  assert.match(section("3."), /beat the trace/);
+});

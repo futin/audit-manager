@@ -92,3 +92,43 @@ test("findLoops filters by repo and dimension, newest first, skips unreadable", 
   assert.equal(findLoops(home, "/A")[0].dir, loopDir(home, "a3"));
   assert.deepEqual(findLoops(path.join(home, "nothing"), "/A"), []);
 });
+
+test("validateLoop accepts beat, stopCommand and step.session; a loop without them (an old file) still validates", () => {
+  assert.deepEqual(validateLoop(loop()), []);
+  const live = loop({
+    beat: "2026-12-04T09:06:00.000Z",
+    stopCommand: "node /a/loop.mjs abandon --loop /b",
+    step: { round: 1, at: "session", session: "s-1" },
+    rounds: [{ n: 1, session: "s-1" }],
+  });
+  assert.deepEqual(validateLoop(live), []);
+  assert.ok(validateLoop(loop({ beat: 5 })).length > 0);
+  assert.ok(validateLoop(loop({ stopCommand: {} })).length > 0);
+  assert.ok(validateLoop(loop({ step: { round: 1, at: "session", session: 3 } })).length > 0);
+});
+
+// ---- Measure loops ----
+
+const measure = (over = {}) => ({
+  schema: 1, loopId: "20261204T100000-measure-abc1234", kind: "measure", repo: "/r", dims: ["docs", "tests"], status: "merging",
+  step: { at: "pr-audit", prs: {} }, rounds: [], pid: 1, startedAt: "2026-12-04T10:00:00.000Z", ...over,
+});
+
+test("validateLoop: a measure loop needs non-empty dims and no dimension or target; an unknown kind is rejected", () => {
+  assert.deepEqual(validateLoop(measure()), []);
+  assert.match(validateLoop(measure({ dims: [] }))[0], /dims/);
+  assert.match(validateLoop(measure({ dims: undefined }))[0], /dims/);
+  assert.match(validateLoop(measure({ dims: [1] }))[0], /dims/);
+  assert.match(validateLoop(measure({ kind: "other" }))[0], /kind/);
+  assert.deepEqual(validateLoop(loop({ kind: "improve" })), []);
+  assert.match(validateLoop({ ...loop(), dimension: undefined })[0], /dimension/);
+});
+
+test("findLoops returns Measure loops of the repo, and an Improve-dimension filter leaves them out", () => {
+  const home = tmp();
+  writeLoop(loopDir(home, "m1"), measure({ loopId: "m1" }));
+  writeLoop(loopDir(home, "i1"), loop({ loopId: "i1", startedAt: "2026-12-04T09:00:00.000Z" }));
+  assert.deepEqual(findLoops(home, "/r").map((e) => e.loop.loopId), ["m1", "i1"]);
+  assert.deepEqual(findLoops(home, "/r", "docs").map((e) => e.loop.loopId), ["i1"]);
+  assert.deepEqual(findLoops(home, "/other").map((e) => e.loop.loopId), []);
+});

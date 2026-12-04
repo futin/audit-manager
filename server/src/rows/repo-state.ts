@@ -113,7 +113,9 @@ export function stateView(runs: RunRecord[], skill: Skill): StateView['state'] {
     if (!e) dims[d] = null;
     else if (e.status === 'not-applicable') dims[d] = { status: 'not-applicable', reason: e.reason };
     else {
-      dims[d] = { ...r.measuredCell(e), runId: e.runId, tier: e.tier, inScope: e.inScope, readShare: e.readShare, open: openCountsFor(findings, d) };
+      const b = newest.run.dimensions[d]?.buckets;
+      const buckets = b ? { dependents: b.dependents, sample: b.sample } : null;
+      dims[d] = { ...r.measuredCell(e), runId: e.runId, tier: e.tier, inScope: e.inScope, readShare: e.readShare, open: openCountsFor(findings, d), buckets };
     }
   }
   const measurements: Measurement[] = [];

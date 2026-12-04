@@ -17,7 +17,7 @@ const CLI_URL = pathToFileURL(path.join(SKILL_DIR, "cli.mjs")).href;
 
 const SKILL_CLIS = [
   "census", "census-findings", "checkpoint", "grade", "import-legacy", "merge-ledger", "reconcile", "record", "register", "render-report", "runjson", "scope",
-  "seed-ledger",
+  "seed-ledger", "trace",
 ].map((n) => `${n}.mjs`);
 const BIN_CLIS = ["plugin-sync.js", "tailnet.js"];
 
@@ -100,9 +100,9 @@ test("through a symlink to skills/audit/, every skill CLI run with no arguments 
     if (cli === "census.mjs") {
       assert.equal(r.status, 0, `${cli}: ${r.stderr}`);
       assert.equal(typeof JSON.parse(r.stdout), "object");
-    } else if (cli === "register.mjs") {
+    } else if (cli === "register.mjs" || cli === "trace.mjs") {
       assert.equal(r.status, 0, `${cli}: ${r.stderr}`);
-      assert.match(r.stderr, /^register\.mjs: usage:/);
+      assert.match(r.stderr, /^(register|trace)\.mjs: usage:/);
     } else {
       assert.equal(r.status, 2, `${cli} exited ${r.status}: ${r.stderr}`);
       assert.match(r.stderr, /usage:/, cli);

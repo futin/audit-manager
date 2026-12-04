@@ -2,14 +2,15 @@
 // first), every session through a fake spawnSession that writes the round's JSON. Nothing touches the network or spawns `claude`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { RUNNER_TIMEOUT_MS, cliMain, installCommand, makeRunner, realSpawnSession, runLoop } from "../loop.mjs";
+import { RUNNER_TIMEOUT_MS, cliMain, launchGate, installCommand, makeAsyncRunner, makeRunner, realSpawnSession, runLoop } from "../loop.mjs";
 import { SCHEMA, loopDir, readLoop, writeLoop } from "../loop-state.mjs";
 import { identityOf } from "../../audit/identity.mjs";
+import { launchFile, readLaunch, writeLaunch } from "../../audit/launch-record.mjs";
 
 const LOOP_MJS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "loop.mjs");
 const LOOP_ID = "20261204T090000-docs-abc1234";
@@ -125,7 +126,7 @@ function fakeGh(w, args) {
   if (a === "pr" && b === "create") {
     const head = opt("--head");
     const n = w.nextPr++;
-    w.prs.set(n, { head, state: "OPEN", queue: [...w.views[head.endsWith("-audit") ? "audit" : "fix"]], title: opt("--title"), body: opt("--body") });
+    w.prs.set(n, { head, state: "OPEN", queue: [...w.views[head.endsWith("-audit") || head.startsWith("measure/") ? "audit" : "fix"]], title: opt("--title"), body: opt("--body") });
     return ok(`https://github.com/acme/widgets/pull/${n}\n`);
   }
   if (a === "pr" && b === "list") return ok("[]");
@@ -877,6 +878,418 @@ test("every session may write in the loop dir: runLoop passes it, realSpawnSessi
   assert.ok(argv[at + 2].startsWith("-"), "the variadic --add-dir is followed by a flag, so it takes one directory");
 });
 
+// ---- heartbeat, session id, stop command (spec §7.2, §7.3, §7.7) ----
+
+test("beat: rewritten at least every beatMs while a session runs (fake clock and timer), and once more after it", async () => {
+  const s = setup({ maxRounds: 1 });
+  let tick = null;
+  const beats = [];
+  const slow = async (o, w) => {
+    for (let i = 0; i < 3; i++) {
+      w.clock.t += 50_000;
+      tick();
+      beats.push(readLoop(s.dir).loop.beat);
+    }
+    await writes(roundJson(1, { stop: "reached", run: REACHED }))(o, w);
+  };
+  const w = world(s, { sessions: [slow] });
+  const loop = await runLoop({
+    dir: s.dir, runner: w.runner, spawnSession: w.spawnSession, install: () => ok(), now: () => w.clock.t, sleep: async (ms) => { w.clock.t += ms; }, pid: 4242,
+    beatMs: 60_000,
+    every: (fn, ms) => { assert.equal(ms, 60_000); tick = fn; return () => { tick = null; }; },
+  });
+  assert.equal(beats.length, 3);
+  assert.deepEqual(beats, [50_000, 100_000, 150_000].map((d) => new Date(START + d).toISOString()));
+  assert.equal(tick, null, "the timer is cancelled when the loop ends");
+  assert.equal(loop.beat, new Date(w.clock.t).toISOString());
+  assert.ok(Date.parse(loop.beat) >= START + 150_000);
+  assert.equal(readLoop(s.dir).loop.beat, loop.beat);
+});
+
+test("beat: the real timer fires on beatMs while the driver waits", async () => {
+  const s = setup({ maxRounds: 1 });
+  const seen = new Set();
+  const w = world(s, { sessions: [async (o, w) => {
+    for (let i = 0; i < 6; i++) {
+      await new Promise((r) => setTimeout(r, 25));
+      w.clock.t += 1000;
+      seen.add(readLoop(s.dir).loop.beat);
+    }
+    await writes(roundJson(1, { stop: "reached", run: REACHED }))(o, w);
+  }] });
+  await runLoop({ dir: s.dir, runner: w.runner, spawnSession: w.spawnSession, install: () => ok(), now: () => w.clock.t, sleep: async () => {}, pid: 4242, beatMs: 10 });
+  assert.ok(seen.size >= 3, `only ${seen.size} distinct beats`);
+});
+
+test("beat: rewritten while a slow asynchronous install runs (the event loop is not blocked)", async () => {
+  const s = setup({ maxRounds: 1 });
+  const w = world(s, { sessions: [writes(roundJson(1, { stop: "reached", run: REACHED }))] });
+  const seen = new Set();
+  const install = async () => {
+    for (let i = 0; i < 8; i++) {
+      await new Promise((r) => setTimeout(r, 25));
+      w.clock.t += 1000;
+      seen.add(readLoop(s.dir).loop.beat);
+    }
+    return ok();
+  };
+  await runLoop({ dir: s.dir, runner: w.runner, spawnSession: w.spawnSession, install, now: () => w.clock.t, sleep: async () => {}, pid: 4242, beatMs: 10 });
+  assert.ok(seen.size >= 4, `only ${seen.size} distinct beats during the install`);
+});
+
+test("makeAsyncRunner: output, exit status, a spawn error and a timeout (naming it) without blocking the event loop", async () => {
+  const run = makeAsyncRunner(300);
+  const r = await run(process.execPath, ["-e", "process.stdout.write('hi'); process.stderr.write('e'); process.exit(3)"]);
+  assert.deepEqual(r, { status: 3, stdout: "hi", stderr: "e" });
+  assert.equal((await run("/no/such/binary", [])).status, 1);
+  let ticks = 0;
+  const t = setInterval(() => ticks++, 20);
+  const slow = await run(process.execPath, ["-e", "setTimeout(() => {}, 20000)"]);
+  clearInterval(t);
+  assert.notEqual(slow.status, 0);
+  assert.match(slow.stderr, /timed out after 0\.3 s/);
+  assert.ok(ticks >= 5, `the event loop ran ${ticks} ticks during the call`);
+});
+
+test("runLoop leaves no SIGTERM listener behind: after a finished loop, an unreadable one and a normal end", async () => {
+  const before = process.listenerCount("SIGTERM");
+  const s = setup({ maxRounds: 1 });
+  const w = world(s, { sessions: [writes(roundJson(1, { stop: "reached", run: REACHED }))] });
+  await drive(s, w);
+  assert.equal(process.listenerCount("SIGTERM"), before);
+  await drive(s, w); // finished: returned untouched
+  assert.equal(process.listenerCount("SIGTERM"), before);
+  await assert.rejects(runLoop({ dir: path.join(s.root, "none"), runner: w.runner, spawnSession: w.spawnSession, install: () => ok() }));
+  assert.equal(process.listenerCount("SIGTERM"), before);
+});
+
+test("a resumed loop starts without the dead driver's step.session", async () => {
+  const s = setup({ maxRounds: 1, step: { round: 1, at: "session", session: "dead-session" } });
+  const w = world(s, { sessions: [writes(roundJson(1, { stop: "reached", run: REACHED }))] });
+  await drive(s, w);
+  const first = [...w.contents].map((c) => JSON.parse(c))[0];
+  assert.equal(first.step.session, undefined);
+  assert.ok(![...w.contents].some((c) => c.includes("dead-session")));
+});
+
+test("SIGTERM during a call that would be retried: no second child, outcome stopped", async () => {
+  const s = setup();
+  const w = world(s);
+  let seen = 0;
+  const runner = (cmd, args) => {
+    if (cmd === "gh" && args[0] === "repo") {
+      seen++;
+      process.emit("SIGTERM"); // abandon arrives while this call runs; the call comes back failed
+      return { status: 1, stdout: "", stderr: "killed" };
+    }
+    return w.runner(cmd, args);
+  };
+  const loop = await runLoop({ dir: s.dir, runner, spawnSession: w.spawnSession, install: () => ok(), now: () => w.clock.t, sleep: async () => {}, pid: 4242, killSessions: () => {} });
+  assert.equal(seen, 1, "the failed call was not retried");
+  assert.equal(loop.outcome, "stopped");
+  assert.match(loop.reason, /^abandoned while running/);
+  assert.equal(w.sessions.length, 0);
+  assert.equal(readLoop(s.dir).loop.outcome, "stopped");
+});
+
+test("SIGTERM during the install: outcome stopped (not failed), no session spawned", async () => {
+  const s = setup();
+  const w = world(s);
+  const install = async () => {
+    process.emit("SIGTERM");
+    return { status: 1, stdout: "", stderr: "terminated" };
+  };
+  const loop = await runLoop({ dir: s.dir, runner: w.runner, spawnSession: w.spawnSession, install, now: () => w.clock.t, sleep: async () => {}, pid: 4242, killSessions: () => {} });
+  assert.equal(loop.outcome, "stopped");
+  assert.match(loop.reason, /^abandoned while running/);
+  assert.equal(w.sessions.length, 0);
+});
+
+test("makeAsyncRunner: a child that ignores SIGTERM is sent SIGKILL after the grace", async () => {
+  const run = makeAsyncRunner(150, { graceMs: 100 });
+  const started = Date.now();
+  const r = await run(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"]);
+  assert.ok(Date.now() - started < 5000);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /timed out after 0\.15 s/);
+});
+
+const initLine = (id) => `${JSON.stringify({ type: "system", subtype: "init", session_id: id })}\n`;
+const fakeClaude = (body) => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "claude-"));
+  const command = path.join(d, "claude");
+  fs.writeFileSync(command, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  return { d, command };
+};
+
+test("the stream-json init event sets step.session while the session runs; afterwards it is gone and rounds[0].session keeps it", async () => {
+  const s = setup({ maxRounds: 1 });
+  const flag = path.join(s.root, "go");
+  const { command } = fakeClaude(`printf '%s\\n' '${initLine("s-1").trim()}'\nwhile [ ! -f '${flag}' ]; do sleep 0.02; done`);
+  const w = world(s, { sessions: [writes(roundJson(1, { stop: "reached", run: REACHED }))] });
+  const during = [];
+  const after = [];
+  let ended = false;
+  const runner = (cmd, args) => {
+    after.push([ended, readLoop(s.dir).loop.step?.session]);
+    return w.runner(cmd, args);
+  };
+  const loop = await runLoop({
+    dir: s.dir, runner, install: () => ok(), now: () => w.clock.t, sleep: async () => {}, pid: 4242,
+    spawnSession: async (o) => {
+      const r = await realSpawnSession({ ...o, command, sessionPollMs: 10, onSession: (id) => {
+        o.onSession(id);
+        during.push(readLoop(s.dir).loop.step.session);
+        fs.writeFileSync(flag, "");
+      } });
+      ended = true;
+      await w.spawnSession(o);
+      return r;
+    },
+  });
+  assert.deepEqual(during, ["s-1"]);
+  assert.ok(after.filter(([e]) => e).length > 0);
+  for (const [e, id] of after) if (e) assert.equal(id, undefined, "step.session cleared once the session exited");
+  assert.equal(loop.outcome, "reached");
+  assert.equal(loop.rounds[0].session, "s-1");
+  assert.equal(readLoop(s.dir).loop.rounds[0].session, "s-1");
+});
+
+test("realSpawnSession reports an init event that arrives only at exit, once, and ignores other lines", async () => {
+  const { d, command } = fakeClaude(`printf '%s\\n' '{"type":"assistant"}' 'not json' '${initLine("s-9").trim()}' '${initLine("s-10").trim()}'`);
+  const ids = [];
+  const r = await realSpawnSession({ prompt: "x", cwd: d, name: "n", outFile: path.join(d, "o"), errFile: path.join(d, "e"), timeoutMs: 60_000, command, onSession: (id) => ids.push(id) });
+  assert.equal(r.status, 0);
+  assert.deepEqual(ids, ["s-9"]);
+});
+
+test("CLI start writes stopCommand: node <abs loop.mjs> abandon --loop <abs loop dir>", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "loopstart-"));
+  const repoDir = path.join(root, "repo");
+  const home = path.join(root, "am");
+  fs.mkdirSync(path.join(repoDir, "audits"), { recursive: true });
+  fs.mkdirSync(home, { recursive: true });
+  fs.writeFileSync(path.join(repoDir, "audits", "2026-12-04-audit.json"), JSON.stringify({ state: { dims: { docs: { status: "measured" } } } }));
+  fs.writeFileSync(path.join(home, "registry.json"), JSON.stringify({ schema: 1, repos: [{ name: "repo", path: identityOf(repoDir) }] }));
+  const runner = (cmd, args) => {
+    const line = args.join(" ");
+    if (/remote get-url/.test(line)) return ok("git@github.com:acme/widgets.git\n");
+    if (args[0] === "api") return ok(JSON.stringify({ allow_auto_merge: true }));
+    if (/repo view/.test(line)) return ok(JSON.stringify({ defaultBranchRef: { name: "main" } }));
+    if (/rev-parse/.test(line)) return ok("abc1234deadbeef\n");
+    return ok();
+  };
+  const c = capture();
+  const code = await cliMain(["start", "--repo", repoDir, "docs"], { env: { AM_HOME: home }, kill: dead, runner, spawnDriver: () => ({ pid: 5, logFile: "x" }), ...c });
+  assert.equal(code, 0, c.out.join("\n"));
+  const dir = c.out[0].replace(/^loop /, "");
+  const loop = readLoop(dir).loop;
+  assert.match(loop.stopCommand, /^node \/.+\/loop\.mjs abandon --loop \/.+$/);
+  assert.equal(loop.stopCommand, `node ${LOOP_MJS} abandon --loop ${dir}`);
+  assert.ok(fs.existsSync(LOOP_MJS));
+});
+
+// ---- launch write-back (spec §7.5) ----
+
+function launchHome({ record = { state: { dims: { docs: { status: "measured" } } } }, registered = true, launch = {}, autoMerge = true, loopOver } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "launchwb-"));
+  const repoDir = path.join(root, "repo");
+  const home = path.join(root, "am");
+  fs.mkdirSync(path.join(repoDir, "audits"), { recursive: true });
+  fs.mkdirSync(home, { recursive: true });
+  if (record) fs.writeFileSync(path.join(repoDir, "audits", "2026-12-04-audit.json"), JSON.stringify(record));
+  fs.writeFileSync(path.join(home, "registry.json"), JSON.stringify({ schema: 1, repos: registered ? [{ name: "repo", path: identityOf(repoDir) }] : [] }));
+  const launchId = "20261204T100000-abc123";
+  const file = launchFile(home, launchId);
+  writeLaunch(file, {
+    schema: 1, launchId, row: "r", repo: identityOf(repoDir), kind: "improve", dim: "docs", surface: "dashboard", status: "starting",
+    startedAt: "2026-12-04T10:00:00.000Z", updatedAt: "2026-12-04T10:00:00.000Z", ...launch,
+  });
+  const runner = (cmd, args) => {
+    const line = args.join(" ");
+    if (/remote get-url/.test(line)) return ok("git@github.com:acme/widgets.git\n");
+    if (args[0] === "api") return ok(JSON.stringify({ allow_auto_merge: autoMerge }));
+    if (/repo view/.test(line)) return ok(JSON.stringify({ defaultBranchRef: { name: "main" } }));
+    if (/rev-parse/.test(line)) return ok("abc1234deadbeef\n");
+    return ok();
+  };
+  const run = (extra = [], dim = "docs") => {
+    const c = capture();
+    let spawned = 0;
+    const NOW = Date.parse("2026-12-04T10:00:30Z");
+    return cliMain(["start", "--repo", repoDir, dim, ...extra], { env: { AM_HOME: home }, kill: dead, runner, now: () => NOW, spawnDriver: () => (spawned++, { pid: 5, logFile: "x" }), ...c }).then((code) => ({ code, out: c.out, spawned }));
+  };
+  return { root, repoDir, home, file, launchId, run, rec: () => readLaunch(file).record };
+}
+
+test("--launch, auto-merge off: record refused with the preflight line and allowAutoMerge false", async () => {
+  const h = launchHome({ autoMerge: false });
+  const r = await h.run(["--launch", h.launchId]);
+  assert.equal(r.code, 1);
+  assert.equal(h.rec().status, "refused");
+  assert.equal(h.rec().reason, r.out[0]);
+  assert.match(h.rec().reason, /auto-merge/);
+  assert.equal(h.rec().allowAutoMerge, false);
+});
+
+test("--launch, a later refusal: allowAutoMerge true", async () => {
+  const h = launchHome({ record: null });
+  const r = await h.run(["--launch", h.launchId]);
+  assert.equal(r.code, 1);
+  assert.equal(h.rec().status, "refused");
+  assert.equal(h.rec().reason, "no audit has run on this repo: run /audit first");
+  assert.equal(h.rec().allowAutoMerge, true);
+});
+
+test("--launch, an unfinished loop: refused with the unfinished line, nothing asked, exit 3", async () => {
+  const h = launchHome();
+  const dir = path.join(h.home, "improve", LOOP_ID);
+  writeLoop(dir, {
+    schema: SCHEMA, loopId: LOOP_ID, repo: identityOf(h.repoDir), dimension: "docs", target: { score: 100, grade: "A", source: "default" }, maxRounds: 3,
+    status: "merging", step: { round: 2, at: "pr-fix" }, rounds: [], pid: 4242, startedAt: "2026-12-04T09:00:00.000Z",
+  });
+  const r = await h.run(["--launch", h.launchId]);
+  assert.equal(r.code, 3);
+  assert.match(h.rec().reason, /^unfinished loop /);
+  assert.equal(h.rec().reason, r.out[0]);
+  assert.equal(h.rec().status, "refused");
+  assert.equal(r.spawned, 0);
+});
+
+test("--launch, a good start: record started with loopId and allowAutoMerge; loop.json carries launch and allowAutoMerge", async () => {
+  const h = launchHome();
+  const r = await h.run(["--launch", h.launchId]);
+  assert.equal(r.code, 0, r.out.join("\n"));
+  const loop = readLoop(r.out[0].replace(/^loop /, "")).loop;
+  assert.equal(h.rec().status, "started");
+  assert.equal(h.rec().loopId, loop.loopId);
+  assert.equal(h.rec().allowAutoMerge, true);
+  assert.equal(loop.launch, h.launchId);
+  assert.equal(loop.allowAutoMerge, true);
+});
+
+test("launchGate: a failed record or a dismissed one stops with its line; an unknown id is ignored", async () => {
+  const f = launchHome({ launch: { status: "failed" } });
+  const r = await f.run(["--launch", f.launchId]);
+  assert.equal(r.code, 1);
+  assert.deepEqual(r.out, ["the board marked this launch failed"]);
+  assert.equal(r.spawned, 0);
+  assert.equal(f.rec().status, "failed");
+  const d = launchHome({ launch: { dismissedAt: "2026-12-04T10:00:10.000Z" } });
+  const r2 = await d.run(["--launch", d.launchId]);
+  assert.equal(r2.code, 1);
+  assert.deepEqual(r2.out, ["this launch was dismissed on the board"]);
+  assert.equal(r2.spawned, 0);
+  const u = launchHome();
+  assert.deepEqual(launchGate(u.home, "nope"), {});
+  assert.deepEqual(launchGate(u.home, undefined), {});
+  assert.deepEqual(launchGate(u.home, u.launchId), { file: u.file });
+  fs.rmSync(u.file);
+  const r3 = await u.run(["--launch", "nope"]);
+  assert.equal(r3.code, 0);
+  assert.equal(r3.spawned, 1);
+});
+
+test("--launch: another live launch record on the repo refuses; the launch's own id is skipped", async () => {
+  const h = launchHome();
+  writeLaunch(launchFile(h.home, "20261204T095900-other1"), {
+    schema: 1, launchId: "20261204T095900-other1", row: "r", repo: identityOf(h.repoDir), kind: "measure", surface: "dashboard", status: "started", phase: "audit",
+    startedAt: "2026-12-04T10:00:00.000Z", updatedAt: "2026-12-04T10:00:00.000Z", beat: "2026-12-04T10:00:00.000Z",
+  });
+  const r = await h.run(["--launch", h.launchId]);
+  assert.equal(r.code, 1);
+  assert.equal(r.out[0], "An audit of the whole repo is running on this repo: one run at a time");
+  assert.equal(h.rec().status, "refused");
+});
+
+test("--launch: its own live record does not block the start", async () => {
+  const h = launchHome({ launch: { status: "started", phase: "audit", kind: "measure", beat: "2026-12-04T10:00:00.000Z" } });
+  const r = await h.run(["--launch", h.launchId]);
+  assert.equal(r.code, 0, r.out.join("\n"));
+});
+
+// ---- fast-forward of the checkout after a merge (spec §7.4) ----
+
+const sh = (cwd, ...args) => {
+  const r = spawnSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" });
+  assert.equal(r.status, 0, `git ${args.join(" ")}: ${r.stderr}`);
+  return r.stdout.trim();
+};
+const commitFile = (cwd, name, text) => {
+  fs.writeFileSync(path.join(cwd, name), text);
+  sh(cwd, "add", name);
+  sh(cwd, "commit", "-q", "-m", `edit ${name}`);
+};
+
+/** A loop whose `repo` is a real clone of a real bare origin, with a newer commit on origin/main than the clone has. */
+function realCheckout() {
+  const s = setup({ maxRounds: 1 });
+  const origin = path.join(s.root, "origin.git");
+  const other = path.join(s.root, "other");
+  fs.rmSync(s.repo, { recursive: true });
+  sh(s.root, "init", "-q", "--bare", "-b", "main", origin);
+  sh(s.root, "clone", "-q", origin, other);
+  commitFile(other, "a.txt", "1");
+  sh(other, "push", "-q", "origin", "HEAD:main");
+  sh(s.root, "clone", "-q", origin, s.repo);
+  commitFile(other, "b.txt", "2");
+  sh(other, "push", "-q", "origin", "HEAD:main");
+  return { ...s, other, newHead: sh(other, "rev-parse", "HEAD"), oldHead: sh(s.repo, "rev-parse", "HEAD") };
+}
+
+/** Runs one round that merges only its audits PR; the driver's calls on the real checkout for the fast-forward go to real git. */
+async function mergeWithRealCheckout(c) {
+  const w = world(c, { sessions: [writes(roundJson(1, { stop: "reached", run: REACHED }))] });
+  const fake = w.runner;
+  const realSubs = new Set(["symbolic-ref", "status", "fetch", "merge"]);
+  w.runner = (cmd, args) => {
+    const [dash, dir, sub] = args;
+    if (cmd === "git" && dash === "-C" && dir === c.repo && realSubs.has(sub)) {
+      w.calls.push([cmd, ...args].join(" "));
+      const r = spawnSync("git", args, { encoding: "utf8" });
+      return { status: r.status ?? 1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+    }
+    return fake(cmd, args);
+  };
+  return drive(c, w);
+}
+
+test("a clean checkout on the default branch is fast-forwarded after the merge: pulled true", async () => {
+  const c = realCheckout();
+  const loop = await mergeWithRealCheckout(c);
+  assert.equal(loop.outcome, "reached");
+  assert.equal(loop.rounds[0].prs.audit.pulled, true);
+  assert.equal(sh(c.repo, "rev-parse", "HEAD"), c.newHead);
+  assert.equal(readLoop(c.dir).loop.rounds[0].prs.audit.pulled, true);
+});
+
+test("a dirty checkout is left alone: pulled false", async () => {
+  const c = realCheckout();
+  fs.writeFileSync(path.join(c.repo, "a.txt"), "changed");
+  const loop = await mergeWithRealCheckout(c);
+  assert.equal(loop.rounds[0].prs.audit.pulled, false);
+  assert.equal(sh(c.repo, "rev-parse", "HEAD"), c.oldHead);
+  assert.equal(fs.readFileSync(path.join(c.repo, "a.txt"), "utf8"), "changed");
+});
+
+test("a checkout on another branch is left alone: pulled false", async () => {
+  const c = realCheckout();
+  sh(c.repo, "switch", "-q", "-c", "feature");
+  const loop = await mergeWithRealCheckout(c);
+  assert.equal(loop.rounds[0].prs.audit.pulled, false);
+  assert.equal(sh(c.repo, "rev-parse", "main"), c.oldHead);
+  assert.equal(sh(c.repo, "rev-parse", "--abbrev-ref", "HEAD"), "feature");
+});
+
+test("a diverged local main (--ff-only fails) is left unchanged: pulled false", async () => {
+  const c = realCheckout();
+  commitFile(c.repo, "local.txt", "mine");
+  const mine = sh(c.repo, "rev-parse", "HEAD");
+  const loop = await mergeWithRealCheckout(c);
+  assert.equal(loop.rounds[0].prs.audit.pulled, false);
+  assert.equal(sh(c.repo, "rev-parse", "HEAD"), mine);
+});
+
 // ---- the real git/gh runner ----
 
 test("makeRunner kills a call past its timeout and reports a failed call naming it; realRunner's timeout is a few minutes", () => {
@@ -978,6 +1391,70 @@ test("CLI abandon: outcome stopped, the worktree named, no git or gh call", asyn
   assert.equal(typeof loop.endedAt, "string");
 });
 
+/** Waits (real time, short polls) until `fn()` is truthy. */
+const until = async (fn, what) => {
+  for (let i = 0; i < 300; i++) {
+    if (fn()) return;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  assert.fail(`timed out waiting for ${what}`);
+};
+const alive = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+test("CLI abandon on a running driver: SIGTERM, the driver kills its session's process group and writes stopped, abandon exits 0", async () => {
+  const s = setup();
+  const pidFile = path.join(s.root, "session.pid");
+  const { command } = fakeClaude(`echo $$ > '${pidFile}'\nsleep 600`);
+  const driver = spawn(process.execPath, [path.join(path.dirname(LOOP_MJS), "test", "fake-driver.mjs"), s.dir, command], { stdio: "ignore" });
+  const exited = new Promise((r) => driver.once("exit", (code, sig) => r({ code, sig })));
+  try {
+    await until(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, "utf8").trim(), "the fake session to start");
+    const sessionPid = Number(fs.readFileSync(pidFile, "utf8"));
+    assert.equal(readLoop(s.dir).loop.pid, driver.pid);
+    const c = capture();
+    const code = await cliMain(["abandon", "--loop", s.dir], { ...c });
+    assert.equal(code, 0, c.out.join("\n"));
+    const loop = readLoop(s.dir).loop;
+    assert.equal(loop.outcome, "stopped");
+    assert.match(loop.reason, /^abandoned while running/);
+    assert.equal(loop.status, "done");
+    assert.equal(loop.step, undefined);
+    assert.doesNotMatch(loop.reason, /did not answer/);
+    assert.equal((await exited).code, 0);
+    assert.equal(alive(sessionPid), false, "the session's process group was killed");
+  } finally {
+    if (driver.exitCode === null && driver.signalCode === null) driver.kill("SIGKILL");
+  }
+});
+
+test("CLI abandon on a driver that ignores SIGTERM: after the wait, abandon writes stopped itself and says the driver did not answer", async () => {
+  const s = setup();
+  const stubborn = spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); console.log('ready'); setInterval(() => {}, 1000)"], { stdio: ["ignore", "pipe", "ignore"] });
+  try {
+    await new Promise((r) => stubborn.stdout.once("data", r)); // the handler is installed before the signal is sent
+    writeLoop(s.dir, { ...readLoop(s.dir).loop, pid: stubborn.pid, status: "merging", step: { round: 1, at: "pr-audit" } });
+    const c = capture();
+    const code = await cliMain(["abandon", "--loop", s.dir], { abandonWaitMs: 300, ...c });
+    assert.equal(code, 0);
+    const loop = readLoop(s.dir).loop;
+    assert.equal(loop.outcome, "stopped");
+    assert.match(loop.reason, /^abandoned while running/);
+    assert.match(loop.reason, /did not answer/);
+    assert.equal(loop.status, "done");
+    assert.ok(c.out.some((l) => /did not answer/.test(l)), c.out.join("\n"));
+    assert.equal(alive(stubborn.pid), true, "nothing but SIGTERM was sent");
+  } finally {
+    stubborn.kill("SIGKILL");
+  }
+});
+
 test("CLI status: one line per loop", async () => {
   const h = cliHome();
   const c = capture();
@@ -995,4 +1472,244 @@ test("the CLI as a process: abandon works through the entry guard, no subcommand
   const u = spawnSync(process.execPath, [LOOP_MJS], { encoding: "utf8" });
   assert.equal(u.status, 2);
   assert.match(u.stderr, /usage: loop\.mjs/);
+});
+
+// ---- the Measure form (spec board-run §5.1, §7.1) ----
+
+const MEASURE_ID = "20261204T100000-measure-abc1234";
+const MEASURE_JSON = { schema: 1, run: "2026-12-04-audit.json", dims: ["docs", "tests"], prs: { audit: { title: "docs: add the 2026-12-04 audit report", body: "## What's new\n\nNone\n\n## Verification\n\naudit" } } };
+
+/** A Measure home: a registered repo, a launch record, and (when `json` is not null) the session's measure.json for MEASURE_ID. */
+function measureHome({ autoMerge = true, launch = {}, noRecord = false, json = MEASURE_JSON, record = { state: { dims: { docs: { status: "measured" }, tests: { status: "measured" } } } } } = {}) {
+  const h = launchHome({ autoMerge, record, launch: { kind: "measure", status: "starting", dim: undefined, ...launch } });
+  if (noRecord) fs.rmSync(h.file);
+  const dir = loopDir(h.home, MEASURE_ID);
+  if (json !== null) {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "measure.json"), typeof json === "string" ? json : JSON.stringify(json));
+  }
+  const cli = (argv, over = {}) => {
+    const c = capture();
+    let spawned = 0;
+    const NOW = Date.parse("2026-12-04T10:00:30Z");
+    const runner = (cmd, args) => {
+      const line = args.join(" ");
+      if (/remote get-url/.test(line)) return ok("git@github.com:acme/widgets.git\n");
+      if (args[0] === "api") return ok(JSON.stringify({ allow_auto_merge: autoMerge }));
+      if (/repo view/.test(line)) return ok(JSON.stringify({ defaultBranchRef: { name: "main" } }));
+      if (/rev-parse/.test(line)) return ok("abc1234deadbeef\n");
+      return ok();
+    };
+    return cliMain(argv, { env: { AM_HOME: h.home }, kill: dead, runner, now: () => NOW, spawnDriver: () => (spawned++, { pid: 5, logFile: "x" }), ...over, ...c }).then((code) => ({ code, out: c.out, spawned }));
+  };
+  return { ...h, dir, cli, pre: (extra = []) => cli(["measure-preflight", "--repo", h.repoDir, ...extra]) };
+}
+
+test("measure-preflight --launch, a pass: the record is started, phase audit, allowAutoMerge; the id is printed", async () => {
+  const h = measureHome();
+  const r = await h.pre(["--launch", h.launchId, "deep", "docs,tests"]);
+  assert.equal(r.code, 0, r.out.join("\n"));
+  assert.equal(h.rec().status, "started");
+  assert.equal(h.rec().phase, "audit");
+  assert.equal(h.rec().allowAutoMerge, true);
+  assert.deepEqual(r.out, [`launch ${h.launchId}`]);
+});
+
+test("measure-preflight --launch, auto-merge off: started with allowAutoMerge false, exit 0", async () => {
+  const h = measureHome({ autoMerge: false });
+  const r = await h.pre(["--launch", h.launchId]);
+  assert.equal(r.code, 0, r.out.join("\n"));
+  assert.equal(h.rec().status, "started");
+  assert.equal(h.rec().allowAutoMerge, false);
+});
+
+test("measure-preflight --launch, a refusal: refused with the line, exit 1; a bad request and the gate's stops likewise", async () => {
+  const h = measureHome({ record: { state: { dims: { docs: { status: "not-applicable" } } } } });
+  const r = await h.pre(["--launch", h.launchId, "docs"]);
+  assert.equal(r.code, 1);
+  assert.equal(h.rec().status, "refused");
+  assert.equal(h.rec().reason, r.out[0]);
+  assert.match(r.out[0], /docs as not-applicable/);
+  const b = measureHome();
+  const r2 = await b.pre(["--launch", b.launchId, "full"]);
+  assert.equal(r2.code, 1);
+  assert.equal(b.rec().reason, "full needs deep: only a deep audit reads the coverage ledger");
+  const f = measureHome({ launch: { status: "failed" } });
+  const r3 = await f.pre(["--launch", f.launchId]);
+  assert.deepEqual([r3.code, r3.out], [1, ["the board marked this launch failed"]]);
+});
+
+test("typed measure-preflight (no --launch) creates its own record; a second typed call on the repo is refused", async () => {
+  const h = measureHome({ noRecord: true });
+  const r = await h.pre(["deep", "serial", "tests,docs"]);
+  assert.equal(r.code, 0, r.out.join("\n"));
+  const id = /^launch (\S+)$/.exec(r.out[0])[1];
+  const rec = readLaunch(launchFile(h.home, id)).record;
+  assert.equal(rec.origin, "typed");
+  assert.equal(rec.kind, "measure");
+  assert.equal(rec.status, "started");
+  assert.equal(rec.phase, "audit");
+  assert.equal(rec.depth, "deep");
+  assert.equal(rec.serial, true);
+  assert.deepEqual(rec.dims, ["tests", "docs"]);
+  assert.equal(rec.repo, identityOf(h.repoDir));
+  const again = await h.pre(["deep"]);
+  assert.equal(again.code, 1);
+  assert.match(again.out[0], /is running on this repo: one run at a time/);
+});
+
+test("measure-preflight --launch <unknown id> creates a typed record and prints its new id", async () => {
+  const h = measureHome({ noRecord: true });
+  const r = await h.pre(["--launch", "nope"]);
+  assert.equal(r.code, 0, r.out.join("\n"));
+  const id = /^launch (\S+)$/.exec(r.out[0])[1];
+  assert.notEqual(id, "nope");
+  assert.equal(readLaunch(launchFile(h.home, id)).record.origin, "typed");
+});
+
+test("measure-id prints a loopId carrying `measure` and the worktree path, and writes nothing", async () => {
+  const h = measureHome({ json: null });
+  const before = fs.readdirSync(h.home).sort();
+  const r = await h.cli(["measure-id", "--repo", h.repoDir]);
+  assert.equal(r.code, 0, r.out.join("\n"));
+  assert.equal(r.out[0], "loopId 20261204T100030-measure-abc1234");
+  assert.equal(r.out[1], `worktree ${path.join(h.home, "improve", "20261204T100030-measure-abc1234", "wt-r1")}`);
+  assert.deepEqual(fs.readdirSync(h.home).sort(), before);
+  assert.equal(fs.existsSync(path.join(h.home, "improve")), false);
+});
+
+test("measure: a missing or invalid measure.json exits 1 naming the file and writes no loop", async () => {
+  for (const json of [null, "{not json", { schema: 1, prs: { audit: null } }]) {
+    const h = measureHome({ json, launch: { status: "started", phase: "audit" } });
+    const r = await h.cli(["measure", "--repo", h.repoDir, "--loop-id", MEASURE_ID, "--launch", h.launchId]);
+    assert.equal(r.code, 1);
+    assert.match(r.out[0], /measure\.json/);
+    assert.equal(r.spawned, 0);
+    assert.equal(fs.existsSync(path.join(h.dir, "loop.json")), false);
+    assert.equal(h.rec().loopId, undefined);
+  }
+});
+
+test("measure: a valid measure.json writes loop.json (kind, dims, merging, step, launch, allowAutoMerge, stopCommand), loopId into the record, spawns the driver", async () => {
+  const h = measureHome({ launch: { status: "started", phase: "audit", allowAutoMerge: false } });
+  const r = await h.cli(["measure", "--repo", h.repoDir, "--loop-id", MEASURE_ID, "--launch", h.launchId]);
+  assert.equal(r.code, 0, r.out.join("\n"));
+  assert.equal(r.spawned, 1);
+  const { loop } = readLoop(h.dir);
+  assert.equal(loop.kind, "measure");
+  assert.deepEqual(loop.dims, ["docs", "tests"]);
+  assert.equal(loop.status, "merging");
+  assert.deepEqual(loop.step, { at: "pr-audit", prs: {} });
+  assert.equal(loop.launch, h.launchId);
+  assert.equal(loop.allowAutoMerge, false);
+  assert.equal(loop.pid, 5);
+  assert.equal(loop.stopCommand, `node ${LOOP_MJS} abandon --loop ${h.dir}`);
+  assert.equal(h.rec().loopId, MEASURE_ID);
+  assert.equal(loop.dimension, undefined);
+  assert.equal(loop.target, undefined);
+});
+
+test("measure: the dims on the command line win over measure.json's; without any it is refused", async () => {
+  const h = measureHome({ launch: { status: "started" } });
+  const r = await h.cli(["measure", "--repo", h.repoDir, "--loop-id", MEASURE_ID, "--launch", h.launchId, "security"]);
+  assert.equal(r.code, 0, r.out.join("\n"));
+  assert.deepEqual(readLoop(h.dir).loop.dims, ["security"]);
+  const n = measureHome({ json: { ...MEASURE_JSON, dims: undefined }, launch: { status: "started" } });
+  const r2 = await n.cli(["measure", "--repo", n.repoDir, "--loop-id", MEASURE_ID, "--launch", n.launchId]);
+  assert.equal(r2.code, 1);
+  assert.match(r2.out[0], /dims/);
+});
+
+test("measure subcommands: usage errors", async () => {
+  const h = measureHome();
+  for (const argv of [["measure", "--repo", h.repoDir, "--launch", "x"], ["measure", "--repo", h.repoDir, "--loop-id", "i"], ["measure-id", "--repo", h.repoDir, "deep"],
+    ["measure-id", "--repo", h.repoDir, "--launch", "x"], ["start", "--repo", h.repoDir, "--loop-id", "i", "docs"]]) {
+    assert.equal((await h.cli(argv)).code, 2, argv.join(" "));
+  }
+});
+
+/** A Measure loop dir ready for the driver: loop.json (as `measure` writes it) and measure.json. */
+function measureLoop({ allowAutoMerge = true, step } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "measure-"));
+  const repo = path.join(root, "repo");
+  fs.mkdirSync(repo);
+  const dir = loopDir(path.join(root, "am"), MEASURE_ID);
+  writeLoop(dir, {
+    schema: SCHEMA, loopId: MEASURE_ID, kind: "measure", repo: identityOf(repo), dims: ["docs", "tests"], status: "merging", step: step ?? { at: "pr-audit", prs: {} }, rounds: [],
+    allowAutoMerge, startedAt: "2026-12-04T09:00:00.000Z",
+  });
+  fs.writeFileSync(path.join(dir, "measure.json"), JSON.stringify(MEASURE_JSON));
+  return { root, repo, dir };
+}
+
+test("Measure driver, merge allowed: push measure/<id>, PR from measure.json, squash-merge, outcome merged, step.merging while merging", async () => {
+  const s = measureLoop();
+  const w = world(s, { views: { audit: ["pending", "green"] } });
+  const merging = [];
+  const run = w.runner;
+  w.runner = (cmd, args) => {
+    if (cmd === "gh" && args[1] === "merge") merging.push(JSON.parse(fs.readFileSync(path.join(s.dir, "loop.json"), "utf8")).step?.merging);
+    return run(cmd, args);
+  };
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "merged", loop.reason);
+  assert.equal(loop.status, "done");
+  assert.equal(loop.step, undefined);
+  assert.deepEqual(merging, [true]);
+  assert.ok(w.calls.some((c) => c.endsWith(`push origin measure/${MEASURE_ID}`)));
+  assert.equal(prCreates(w).length, 1);
+  assert.match(prCreates(w)[0], new RegExp(`--head measure/${MEASURE_ID} `));
+  assert.equal(w.prs.get(10).title, "docs: add the 2026-12-04 audit report");
+  assert.equal(count(w, /gh pr merge 10 --squash/), 1);
+  assert.equal(w.sessions.length, 0, "the driver spawns no session: the Measure session ran the audit itself");
+  assert.equal(loop.rounds.length, 1);
+  assert.equal(loop.rounds[0].run, "2026-12-04-audit.json");
+  assert.equal(loop.rounds[0].prs.audit.number, 10);
+  assert.equal(typeof loop.rounds[0].prs.audit.pulled, "boolean");
+});
+
+test("Measure driver, auto-merge not allowed: green ends opened, the PR left open and never merged", async () => {
+  const s = measureLoop({ allowAutoMerge: false });
+  const w = world(s, {});
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "opened", loop.reason);
+  assert.equal(loop.status, "done");
+  assert.equal(count(w, /gh pr merge/), 0);
+  assert.equal(w.prs.get(10).state, "OPEN");
+  assert.equal(loop.rounds[0].prs.audit.number, 10);
+  assert.match(loop.reason, /PR #10/);
+});
+
+test("Measure driver, a red check: failed, nothing to fix, no session, PR left open", async () => {
+  const s = measureLoop();
+  const w = world(s, { views: { audit: ["pending", "red"] } });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /check red on the audits PR/);
+  assert.equal(count(w, /gh pr merge/), 0);
+  assert.equal(w.sessions.length, 0);
+});
+
+test("Measure driver, a missing measure.json: failed naming it", async () => {
+  const s = measureLoop();
+  fs.rmSync(path.join(s.dir, "measure.json"));
+  const loop = await drive(s, world(s, {}));
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /measure\.json/);
+});
+
+test("Measure driver resumed with the PR recorded: no push, no new PR, the wait goes on", async () => {
+  const s = measureLoop({ step: { at: "pr-audit", prs: { audit: { number: 10, url: "https://github.com/acme/widgets/pull/10" } } } });
+  const w = world(s, { prs: { 10: { head: `measure/${MEASURE_ID}`, views: ["green"] } } });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "merged", loop.reason);
+  assert.equal(count(w, /git -C \S+ push origin measure/), 0);
+  assert.equal(prCreates(w).length, 0);
+});
+
+test("CLI status names a Measure loop `measure`", async () => {
+  const s = measureLoop();
+  const c = capture();
+  await cliMain(["status", "--repo", s.repo], { env: { AM_HOME: path.join(s.root, "am") }, kill: dead, ...c });
+  assert.match(c.out[0], new RegExp(`^${MEASURE_ID} measure status merging \\(dead\\)`));
 });

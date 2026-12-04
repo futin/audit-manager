@@ -1,4 +1,4 @@
-import type { Counts } from '../../../../shared/types';
+import type { Box, Counts, Meta } from '../../../../shared/types';
 import { useCopy } from '../../components/copy';
 import { GradeChip } from '../../components/GradeChip';
 import { Ledger } from '../../components/Ledger';
@@ -7,24 +7,25 @@ import { SeverityCounts } from '../../components/Severity';
 import { StatTile } from '../../components/StatTile';
 import { formatDay } from '../../lib/dates';
 import { ageOf, ageText } from './age';
+import { RunBox } from './RunBox';
 import type { StateData } from './StateView';
 
 type Entry = StateData['dims'][string];
 
 /**
- * `/audit <dim>` copied to the clipboard. The same for a scoped registry entry: SKILL.md's invocation grammar has no scope token, a scoped audit is
- * run from inside its folder.
+ * The icon-only copy button beside Run: `/audit <dim>` to the clipboard. The same for a scoped registry entry: SKILL.md's invocation grammar has no scope
+ * token, a scoped audit is run from inside its folder. The command rides in a visually hidden span so a failed copy has text to select.
  */
-function CommandChip({ dim }: { dim: string }) {
+function CopyButton({ dim }: { dim: string }) {
   const command = `/audit ${dim}`;
   const { ref, failed, copy } = useCopy<HTMLButtonElement>(command);
   return (
-    <button ref={ref} type="button" className="sv-cmd" title={failed ? 'Copy failed: the command is selected, press Ctrl+C' : 'Copy the command'} onClick={copy}>
+    <button ref={ref} type="button" className="sv-ib" aria-label="Copy the command" title={failed ? 'Copy failed: the command is selected, press Ctrl+C' : `Copy ${command}`} onClick={copy}>
       <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
         <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
         <path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2" />
       </svg>
-      {command}
+      <span className="sv-sr">{command}</span>
     </button>
   );
 }
@@ -41,6 +42,18 @@ function OpenRow({ open, href }: { open: Counts; href?: string }) {
   );
 }
 
+/** The Run button: opens the Run modal; greyed with the `run-live` message as its hover while a run holds the repo. */
+export function RunButton({ onRun, busy }: { onRun: () => void; busy?: string | null }) {
+  return (
+    <button type="button" className="sv-run" disabled={!!busy} title={busy ?? undefined} onClick={onRun}>
+      <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M5.5 3.8v8.4L12 8z" />
+      </svg>
+      Run
+    </button>
+  );
+}
+
 type Props = {
   dim: string;
   /** The state's entry; null when nobody has requested the dimension yet. */
@@ -50,10 +63,34 @@ type Props = {
   openHref?: string;
   staleDays: number;
   today: string;
+  /** Opens the Run modal on this dimension. */
+  onRun?: () => void;
+  /** The run view's box on this dimension, drawn above Run; null when it has none. */
+  box?: Box | null;
+  /** The `run-live` message while any run holds the repo: Run is greyed and says it. */
+  busy?: string | null;
+  bands?: Meta['bands'];
+  now?: number;
+  onDismiss?: (box: Box) => void;
 };
 
+/** The card's bottom: the live box (if any) above the Run row, the copy button at its right (State.dc.html). */
+function CardFoot({ dim, box, busy, bands, now, onRun, onDismiss }: Pick<Props, 'box' | 'busy' | 'bands' | 'now' | 'onRun' | 'onDismiss'> & { dim: string }) {
+  return (
+    <div className="sv-foot">
+      {box && bands && <RunBox box={box} bands={bands} now={now ?? Date.now()} label={`run of ${dim}`} onDismiss={onDismiss ?? (() => undefined)} />}
+      <div className="sv-runrow">
+        {onRun && <RunButton onRun={onRun} busy={busy} />}
+        <span className="rv-sp" />
+        <CopyButton dim={dim} />
+      </div>
+    </div>
+  );
+}
+
 /** One dimension of the State view: its latest measurement, why it does not apply, or that nobody has measured it yet. */
-export function DimensionCard({ dim, entry, heldBy, overall, openHref, staleDays, today }: Props) {
+export function DimensionCard({ dim, entry, heldBy, overall, openHref, staleDays, today, onRun, box, busy, bands, now, onDismiss }: Props) {
+  const foot = <CardFoot dim={dim} box={box} busy={busy} bands={bands} now={now} onRun={onRun} onDismiss={onDismiss} />;
   const name = <h3 className="sv-name">{dim}</h3>;
   if (entry === null || entry.status === 'not-applicable') {
     const applies = entry === null;
@@ -64,7 +101,7 @@ export function DimensionCard({ dim, entry, heldBy, overall, openHref, staleDays
           <span className="sm sv-na-title">{applies ? 'not measured yet' : 'not measured'}</span>
           {!applies && <span className="xs muted">{entry.reason}</span>}
         </div>
-        {applies && <CommandChip dim={dim} />}
+        {applies && foot}
       </div>
     );
   }
@@ -98,7 +135,7 @@ export function DimensionCard({ dim, entry, heldBy, overall, openHref, staleDays
         </div>
         <Ledger layout="line" share={entry.readShare} title="Coverage ledger: share of this dimension's files the auditors have read" />
         <OpenRow open={entry.open} href={openHref} />
-        <CommandChip dim={dim} />
+        {foot}
       </div>
     </div>
   );

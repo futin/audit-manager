@@ -10,7 +10,7 @@ const OUTCOMES = ["addressed", "disputed", "skipped"];
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const isText = (v) => typeof v === "string";
-const isPr = (v) => v === null || (isObject(v) && isText(v.title) && isText(v.body));
+export const isPr = (v) => v === null || (isObject(v) && isText(v.title) && isText(v.body));
 
 /** Problems with a `checks` object `{ command, result, tail }`. */
 function checksErrors(c) {
@@ -74,6 +74,20 @@ export function validateCiFix(r) {
   return errors;
 }
 
+/**
+ * Problems with a measure.json, as sentences; empty when it is valid: `{ schema, run?, dims?, prs: { audit: { title, body } } }`. The Measure session writes it
+ * after its audit; `prs.audit` is checked as round.json's `prs` is, and is never null.
+ */
+export function validateMeasure(m) {
+  if (!isObject(m)) return ["measure.json is not an object"];
+  const errors = [];
+  if (m.schema !== SCHEMA) errors.push(`schema must be ${SCHEMA}, got ${m.schema}`);
+  if (m.run !== undefined && (!isText(m.run) || m.run === "")) errors.push("run must be a record file name");
+  if (m.dims !== undefined && (!Array.isArray(m.dims) || m.dims.length === 0 || !m.dims.every(isText))) errors.push("dims must be a non-empty array of strings");
+  if (!isObject(m.prs) || m.prs.audit === null || !isPr(m.prs.audit)) errors.push("prs must be { audit: { title, body } }");
+  return errors;
+}
+
 /** The JSON at `file` checked by `validate`: `{ [key]: value }`, or `{ error }` (one line) when it is missing, unparseable or invalid. */
 function readChecked(file, validate, key) {
   let value;
@@ -88,6 +102,9 @@ function readChecked(file, validate, key) {
 
 /** The round.json at `file`: `{ round }`, or `{ error }` (one line) when it is missing, unparseable or invalid. */
 export const readRound = (file) => readChecked(file, validateRound, "round");
+
+/** The measure.json at `file`: `{ measure }`, or `{ error }` (one line) when it is missing, unparseable or invalid. */
+export const readMeasure = (file) => readChecked(file, validateMeasure, "measure");
 
 /** The ci-fix-r<n>.json at `file`: `{ ciFix }`, or `{ error }` (one line) when it is missing, unparseable or invalid. */
 export const readCiFix = (file) => readChecked(file, validateCiFix, "ciFix");

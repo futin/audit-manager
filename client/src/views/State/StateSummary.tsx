@@ -1,6 +1,9 @@
+import type { Box, Meta } from '../../../../shared/types';
 import { GradeChip } from '../../components/GradeChip';
 import { formatDay } from '../../lib/dates';
 import { ageOf, ageText } from './age';
+import { RunButton } from './DimensionCard';
+import { RunBox } from './RunBox';
 import type { StateData } from './StateView';
 
 /** The line under the overall: what caps it and the mean, the mean alone, or that nothing is scored yet. */
@@ -27,8 +30,23 @@ function oldest(state: StateData, dims: string[]): { dim: string; runDay: string
   return found;
 }
 
-/** The State view's summary strip: overall, newest record, basis, oldest measurement, open total. */
-export function StateSummary({ state, dims, staleDays, today }: { state: StateData; dims: string[]; staleDays: number; today: string }) {
+type SummaryProps = {
+  state: StateData;
+  dims: string[];
+  staleDays: number;
+  today: string;
+  onRun?: () => void;
+  /** The `run-live` message while a run holds the repo: Run is greyed and says it. */
+  busy?: string | null;
+  /** The whole-repo or several-dimension Measure's box, under the facts. */
+  box?: Box | null;
+  bands?: Meta['bands'];
+  now?: number;
+  onDismiss?: (box: Box) => void;
+};
+
+/** The State view's summary strip: overall, newest record, basis, oldest measurement, open total; Run at its right, a whole-repo Measure's box under it. */
+export function StateSummary({ state, dims, staleDays, today, onRun, busy, box, bands, now, onDismiss }: SummaryProps) {
   const { overall, newest, basis, open } = state;
   const scoreText = overall.score === null ? '–' : `${overall.grade ?? ''} ${overall.score}`.trim();
   // An imported record has no tier or mode, and its label is the bare dash: the tile then says only what the record measured.
@@ -66,6 +84,13 @@ export function StateSummary({ state, dims, staleDays, today }: { state: StateDa
         </b>
         <span>open C · I · M</span>
       </div>
+      {onRun && (
+        <>
+          <span className="rv-sp" />
+          <RunButton onRun={onRun} busy={busy} />
+        </>
+      )}
+      {box && bands && <RunBox box={box} bands={bands} now={now ?? Date.now()} summary label="run of the repo" onDismiss={onDismiss ?? (() => undefined)} />}
     </section>
   );
 }

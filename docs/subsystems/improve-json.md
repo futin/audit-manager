@@ -2,7 +2,7 @@
 
 `/improve` keeps its JSON files per loop in its state directory, `$AM_HOME/improve/<loopId>/` (`AM_HOME` resolved as `registryFile` in
 `skills/audit/register.mjs` resolves the registry, default `~/.audit-manager`): `loop.json`, the driver's live state, one `round-<n>.json` per round, the
-headless session's report, and a `ci-fix-r<n>.json` for each CI-fix session. Nothing here is committed to the audited repo; the board reads `$AM_HOME`.
+headless session's report, a `ci-fix-r<n>.json` for each CI-fix session and, for a Measure, one `measure.json`. Nothing here is committed to the audited repo; the board reads `$AM_HOME`.
 `skills/improve/loop-state.mjs` reads and writes `loop.json` (`validateLoop`, `readLoop`, `writeLoop`); `skills/improve/round.mjs` validates and reads
 `round.json` (`validateRound`, `readRound`) and, when a fix PR's check went red, the CI-fix session's `ci-fix-r<n>.json` (`validateCiFix`, `readCiFix`); its
 CLI, `node round.mjs --round <file>` or `--ci-fix <file>`, is the sessions' own check before they end (prints `ok`, or the first problem and exits 1). All of
@@ -14,29 +14,35 @@ A field a consumer needs and this page lacks is added here first, then to the co
 ## loop.json
 
 Rewritten atomically (a temp file in the same directory, then `rename`) at every phase change, so a driver killed mid-write leaves the previous file whole.
-A loop is *running* while it has no `outcome` and its recorded `pid` is alive (signal 0; a pid the OS refuses to signal still exists).
+A loop is *running* while it has no `outcome` and its recorded `pid` is alive (signal 0; a pid the OS refuses to signal still exists). `abandon` on a running loop sends that pid SIGTERM; the driver ends the loop `stopped` with the reason "abandoned while running", or, if the pid is still alive after 30 s, `abandon` writes that outcome itself.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `schema` | `1` | *checked.* Schema version; a reader refuses any other. |
-| `loopId` | string | *checked.* `<YYYYMMDDTHHMMSS>-<dim>-<7-char start commit>`, UTC. Also the state directory's name and the round branches' prefix `improve/<loopId>/`. |
+| `loopId` | string | *checked.* `<YYYYMMDDTHHMMSS>-<dim>-<7-char start commit>`, UTC (`measure` in place of `<dim>` for a Measure). Also the state directory's name and the round branches' prefix `improve/<loopId>/`. |
+| `kind` | string | *checked* when present: `improve` (the default when absent) or `measure`. A `measure` loop has `dims` and no `dimension` or `target`. |
+| `dims` | string[] | *checked, Measure only:* a non-empty list of the dimensions the audit record measured. |
 | `repo` | string | The main checkout's absolute path, the registry identity. |
-| `dimension` | string | *checked.* The one dimension the loop improves. |
-| `target.score` | integer | *checked.* The score the loop stops at, 1–100 (default 100). |
+| `dimension` | string | *checked, Improve only.* The one dimension the loop improves. |
+| `target.score` | integer | *checked, Improve only.* The score the loop stops at, 1–100 (default 100). |
 | `target.grade`, `target.source` | string | The target's letter grade when it was typed as one, and `typed` or `default`. |
 | `maxRounds` | integer | Fix rounds allowed, 1–5 (default 3). |
 | `status` | string | *checked.* `round`, `merging`, `measuring` or `done`. |
-| `step` | `{ round, at, base, prs, ciFix, final, pending }` | While running: the round and where the driver is, `at` one of `session`, `pr-audit`, `pr-fix`, `ci-fix`. What a resume needs: `base` the commit the round's worktree was cut from, `prs` `{ audit, fix }` the PRs opened so far (each null or `{ number, url }`), `ciFix` true once the fix PR's one CI-fix session is spent, and for the final audit-only session `final` true with `pending` the outcome it may replace (`budget` or `needs-human`). |
+| `step` | `{ round, at, base, prs, ciFix, final, pending, session, merging }` | While running: the round and where the driver is, `at` one of `session`, `pr-audit`, `pr-fix`, `ci-fix`. What a resume needs: `base` the commit the round's worktree was cut from, `prs` `{ audit, fix }` the PRs opened so far (each null or `{ number, url }`), `ciFix` true once the fix PR's one CI-fix session is spent, and for the final audit-only session `final` true with `pending` the outcome it may replace (`budget` or `needs-human`). `session` (rejected unless a string, when present) is the id of the headless session the driver is waiting on, read from `claude -p`'s stream-json `init` event and cleared between sessions; `merging` is true once the PR is green and the driver is merging it (a Measure's merge step). |
 | `rounds` | array | *checked:* an array (empty before the first round ends). One entry per round, below. |
-| `outcome` | string | Once done: `reached`, `needs-human`, `budget`, `stalled`, `failed` or `stopped`. |
+| `outcome` | string | Once done: `reached`, `needs-human`, `budget`, `stalled`, `failed` or `stopped`; a Measure ends `merged` (its audits PR squash-merged), `opened` (the PR left open because the repo does not allow auto-merge), `failed` or `stopped`. |
 | `reason` | string | One line explaining `outcome`; a failed or stopped loop names its kept worktree here. |
 | `conflicts` | string[] | Only when a PR ended conflicted: the conflicting files. |
 | `pid` | integer | The driver's process id. |
+| `beat` | ISO timestamp | *checked* as a string when present. Rewritten with every state write and at least every 60 s while the driver runs, including while it waits on a session or a check. The board calls a loop lost when it is older than 5 minutes; a file without one is aged from `startedAt`. |
+| `stopCommand` | string | *checked* as a string when present. `node <absolute path of loop.mjs> abandon --loop <absolute loop dir>`, written at start in the host's paths so it runs as typed in any terminal; the board's Session hover shows it. |
+| `launch` | string | The launch record's id (`$AM_HOME/launches/<id>.json`), when the run was started with `--launch`. |
+| `allowAutoMerge` | boolean | Whether the repo allowed auto-merge when the preflight read it; a Measure with it off ends `opened`. |
 | `startedAt`, `endedAt` | ISO timestamp | `endedAt` once done. |
 
-A `rounds[]` entry is `{ n, run, score, grade, resolved, stillOpen, new, addressed, disputed, skipped, prs }`: the round's audit record file name, its score and
+A `rounds[]` entry is `{ n, run, score, grade, resolved, stillOpen, new, addressed, disputed, skipped, prs, session }`: the round's audit record file name, its score and
 grade for the dimension, the counts resolved against the previous record and open now, the session's finding outcomes, and the PRs the round opened
-(`prs` `{ audit, fix }`, each null or `{ number, url }`). The final audit-only session is one more entry, `n` the last fix round + 1 with `final: true`, its
+(`prs` `{ audit, fix }`, each null or `{ number, url, pulled }`; `pulled` is set once the PR is merged: true when the driver fast-forwarded the registered checkout's default branch, false when it left the checkout alone) and `session`, the id of the round's last session, which an ended box's Session button opens. The final audit-only session is one more entry, `n` the last fix round + 1 with `final: true`, its
 fix fields `0` and `prs` holding only the audits PR. The loop's final score is the last entry's `score`.
 
 ```json
@@ -99,6 +105,27 @@ does not list as `skipped` with `stop: needs-human`; fix commits that change any
     "audit": { "title": "chore(audit): docs audit, round 1", "body": "## What's new\n\nn/a\n\n## Verification\n\nAudit run." },
     "fix": { "title": "fix(docs): round 1 findings", "body": "## What's new\n\nDocs match the code.\n\n## Verification\n\n`pnpm test` passes." }
   }
+}
+```
+
+## measure.json
+
+Written by a Measure session (`/improve measure`) after its audit, to `measure.json` in the loop directory, before it runs `loop.mjs measure`; the driver's
+Measure path reads it (`validateMeasure`, `readMeasure`) and a missing or invalid file ends the loop `failed` with nothing pushed.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema` | `1` | *checked.* Schema version. |
+| `run` | string | *checked* when present: file name of the audit's run record in `audits/`. |
+| `dims` | string[] | *checked* when present: the dimensions the record measured, non-empty; `loop.json`'s `dims` comes from it when the command named none. |
+| `prs.audit` | object | *checked.* `{ title, body }` with both strings, never null; the title is `docs: add the <day> audit report`, the body follows the repo's PR template. |
+
+```json
+{
+  "schema": 1,
+  "run": "2026-12-04-audit-5.json",
+  "dims": ["tests", "docs"],
+  "prs": { "audit": { "title": "docs: add the 2026-12-04 audit report", "body": "## What's new\n\nn/a\n\n## Verification\n\nAudit run." } }
 }
 ```
 

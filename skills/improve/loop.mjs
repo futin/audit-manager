@@ -7,10 +7,14 @@
 //   node loop.mjs run --loop <dir>                                          the driver itself (resumes when loop.json has a `step`)
 //   node loop.mjs status --repo <dir>                                       one line per loop of the repo
 //   node loop.mjs resume --loop <dir>                                       spawn `run` detached for a dead, unfinished loop
-//   node loop.mjs abandon --loop <dir>                                      end a dead, unfinished loop `stopped`; touches no branch or PR
+//   node loop.mjs abandon --loop <dir>                                      end an unfinished loop `stopped` (SIGTERM to a running driver); touches no branch or PR
+//   node loop.mjs measure-preflight --repo <dir> [--launch <id>] [deep] [serial] [full] [<dims>]   the Measure form's preflight (spec board-run §7.1)
+//   node loop.mjs measure-id --repo <dir>                                   the Measure session's loopId and worktree path; writes nothing
+//   node loop.mjs measure --repo <dir> --loop-id <id> --launch <id> [<dims>]   validate measure.json, write loop.json, spawn the driver
 //
 // Library: runLoop({ dir, runner, spawnSession, install, now, sleep }) — every side effect injected; cliMain(argv, deps) — the CLI, injectable too.
 import { spawn, spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,13 +22,14 @@ import { isMain, parseCli } from "../audit/cli.mjs";
 import { letterOf } from "../audit/grade.mjs";
 import { identityOf } from "../audit/identity.mjs";
 import { parseReportName } from "../audit/report-name.mjs";
+import { LAUNCH_SCHEMA, launchFile, newLaunchId, readLaunch, updateLaunch, writeLaunch } from "../audit/launch-record.mjs";
 import { GRADED_STATUSES } from "../audit/run-schema.mjs";
 import { classifyPr, failingChecks } from "./github.mjs";
 import { SCHEMA, amHome, findLoops, isRunning, loopDir, newLoopId, readLoop, writeLoop } from "./loop-state.mjs";
-import { preflight } from "./preflight.mjs";
+import { preflight, preflightMeasure } from "./preflight.mjs";
 import { compareRecords, dimScore } from "./records.mjs";
 import { parseRequest } from "./request.mjs";
-import { readCiFix, readRound } from "./round.mjs";
+import { readCiFix, readMeasure, readRound } from "./round.mjs";
 import { afterRound } from "./stop.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
@@ -77,8 +82,68 @@ export function makeRunner(timeoutMs) {
   };
 }
 
+/**
+ * The driver's runner: like `makeRunner`, but each call is an asynchronous child process (its own process group), so the event loop keeps turning while
+ * it runs: the heartbeat still ticks and SIGTERM is heard. A running call is killed with the sessions (`killSessions`) when the driver is told to stop.
+ * Resolves `{ status, stdout, stderr }`; a spawn error or a timeout is status 1 with the reason as stderr. A group that ignores the timeout's SIGTERM is
+ * sent SIGKILL after `graceMs`, so a stubborn child cannot hang the await.
+ */
+export function makeAsyncRunner(timeoutMs, { graceMs = 2000 } = {}) {
+  return (cmd, args, opts = {}) =>
+    new Promise((resolve) => {
+      let stdout = "";
+      let stderr = "";
+      let timedOut = false;
+      let settled = false;
+      let child;
+      const done = (status, why = "") => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (child?.pid) liveSessions.delete(child.pid);
+        resolve({ status, stdout, stderr: `${stderr}${why}` });
+      };
+      const timer = setTimeout(() => {
+        timedOut = true;
+        if (child?.pid) terminate(child.pid, graceMs);
+      }, timeoutMs);
+      try {
+        child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"], detached: true, ...opts });
+      } catch (e) {
+        return done(1, e.message);
+      }
+      if (child.pid) liveSessions.add(child.pid);
+      child.stdout.on("data", (d) => (stdout += d));
+      child.stderr.on("data", (d) => (stderr += d));
+      child.once("error", (e) => done(1, e.message));
+      child.once("close", (code) => (timedOut ? done(1, `timed out after ${timeoutMs / 1000} s`) : done(code ?? 1)));
+    });
+}
+
 export const realRunner = makeRunner(RUNNER_TIMEOUT_MS);
-const installRunner = makeRunner(INSTALL_TIMEOUT_MS);
+
+/** Pids of the sessions `realSpawnSession` has running; each is a process group leader (spawned `detached`), so one signal reaches its whole tree. */
+const liveSessions = new Set();
+const killGroup = (pid, signal = "SIGTERM") => {
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    /* already gone */
+  }
+};
+/** SIGTERM to a process group, then SIGKILL after `graceMs` if it is still one of ours and running (it leaves `liveSessions` when it exits). */
+const terminate = (pid, graceMs) => {
+  killGroup(pid);
+  setTimeout(() => {
+    if (liveSessions.has(pid)) killGroup(pid, "SIGKILL");
+  }, graceMs).unref();
+};
+/** SIGTERM to every running session's and call's process group (SIGKILL after `graceMs`): what the driver does when it is told to stop. */
+export function killSessions({ graceMs = 2000 } = {}) {
+  for (const pid of liveSessions) terminate(pid, graceMs);
+}
+export const asyncRunner = makeAsyncRunner(RUNNER_TIMEOUT_MS);
+const installRunner = makeAsyncRunner(INSTALL_TIMEOUT_MS);
 
 /** The install command for the lockfile in `dir` (spec §5): pnpm for pnpm-lock.yaml, npm ci for package-lock.json, null without one. */
 export function installCommand(dir) {
@@ -87,7 +152,8 @@ export function installCommand(dir) {
   return null;
 }
 
-export function realInstall(cwd) {
+/** Asynchronous, so the driver's heartbeat keeps ticking through a long install. */
+export async function realInstall(cwd) {
   const c = installCommand(cwd);
   return c ? installRunner(c[0], c[1], { cwd }) : { status: 0, stdout: "", stderr: "" };
 }
@@ -97,9 +163,10 @@ export function realInstall(cwd) {
  * [--add-dir <addDir>] -n <name>` in `cwd`, stdout and stderr appended to `outFile` / `errFile`. `addDir` is the loop dir, outside `cwd`, where the
  * session writes its JSON report: named so that write is allowed rather than left to auto mode's judgement. Killed at `timeoutMs`. Resolves
  * `{ status, timedOut }`, plus `error` when the process could not start, exactly once (a spawn failure emits both `error` and `close`); never rejects.
- * `command` is a test seam.
+ * `onSession(id)` is called once with the `session_id` of the stream-json `init` event, found by reading `outFile` as it grows (every `sessionPollMs`)
+ * and once more at exit. `command` is a test seam.
  */
-export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutMs, addDir, command = "claude" }) {
+export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutMs, addDir, command = "claude", onSession, sessionPollMs = 500 }) {
   return new Promise((resolve) => {
     const out = fs.openSync(outFile, "a");
     const err = fs.openSync(errFile, "a");
@@ -107,18 +174,56 @@ export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutM
     const args = ["-p", prompt, "--output-format", "stream-json", "--verbose", "--permission-mode", "auto"];
     if (addDir) args.push("--add-dir", addDir);
     args.push("-n", name);
-    const child = spawn(command, args, { cwd, stdio: ["ignore", out, err] });
+    const child = spawn(command, args, { cwd, stdio: ["ignore", out, err], detached: true });
+    if (child.pid) liveSessions.add(child.pid);
+    const rd = onSession ? fs.openSync(outFile, "r") : null; // `out` is append-only: the id is read through a second descriptor
+    let pos = fs.fstatSync(out).size;
+    let partial = "";
+    let reported = false;
+    /** Reads what the session appended since the last look and reports its id from the first complete `init` line. */
+    const scan = () => {
+      if (reported || !onSession) return;
+      try {
+        const size = fs.fstatSync(rd).size;
+        if (size <= pos) return;
+        const buf = Buffer.alloc(size - pos);
+        const n = fs.readSync(rd, buf, 0, buf.length, pos);
+        pos += n;
+        const chunks = (partial + buf.subarray(0, n).toString("utf8")).split("\n");
+        partial = chunks.pop();
+        for (const line of chunks) {
+          let ev;
+          try {
+            ev = JSON.parse(line);
+          } catch {
+            continue;
+          }
+          if (ev?.type === "system" && ev.subtype === "init" && typeof ev.session_id === "string") {
+            reported = true;
+            onSession(ev.session_id);
+            return;
+          }
+        }
+      } catch {
+        /* the file is being closed or unreadable: the next look or the exit scan tries again */
+      }
+    };
+    const poll = onSession ? setInterval(scan, sessionPollMs) : null;
     let timedOut = false;
     let settled = false;
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill("SIGTERM");
+      if (child.pid) killGroup(child.pid);
     }, timeoutMs);
     const done = (status, error) => {
       if (settled) return;
       settled = true;
+      liveSessions.delete(child.pid);
       clearTimeout(timer);
-      for (const fd of [out, err]) {
+      if (poll) clearInterval(poll);
+      scan();
+      for (const fd of [out, err, rd]) {
+        if (fd === null) continue;
         try {
           fs.closeSync(fd);
         } catch {
@@ -141,8 +246,31 @@ export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutM
  *   timeouts?: Partial<typeof TIMEOUTS>, pid?: number }} o
  */
 export async function runLoop(o) {
-  const { runner, spawnSession, install, now = Date.now, timeouts = {}, pid = process.pid } = o;
-  const sleep = o.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+  const { runner, spawnSession, install, now = Date.now, timeouts = {}, pid = process.pid, beatMs = 60_000 } = o;
+  const every = o.every ?? ((fn, ms) => {
+    const h = setInterval(fn, ms);
+    h.unref?.();
+    return () => clearInterval(h);
+  });
+  const rawSleep = o.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+  // `abandon` sends SIGTERM (spec §7.7): the sessions' process groups are killed, and the next step the driver takes ends the loop `stopped`.
+  let stopping = false;
+  let wake;
+  const woken = new Promise((r) => {
+    wake = r;
+  });
+  const onTerm = () => {
+    stopping = true;
+    (o.killSessions ?? killSessions)();
+    wake();
+  };
+  const guard = () => {
+    if (stopping) throw new Halt("stopped", "abandoned while running");
+  };
+  const sleep = async (ms) => {
+    await Promise.race([rawSleep(ms), woken]);
+    guard();
+  };
   const dir = path.resolve(o.dir);
   const t = { ...TIMEOUTS, ...timeouts };
   const read = readLoop(dir);
@@ -153,7 +281,12 @@ export async function runLoop(o) {
   const dim = loop.dimension;
   const logs = path.join(dir, "logs");
   fs.mkdirSync(logs, { recursive: true });
-  const save = () => writeLoop(dir, loop);
+  /** Every write is also a heartbeat. */
+  const save = () => {
+    loop.beat = new Date(now()).toISOString();
+    writeLoop(dir, loop);
+  };
+  let lastSession = null;
   const wtOf = (n) => path.join(dir, `wt-r${n}`);
   const branchOf = (n, kind) => `improve/${loop.loopId}/r${n}-${kind}`;
   let where = "start";
@@ -161,16 +294,24 @@ export async function runLoop(o) {
   let def = null;
 
   /** A git/gh call retried once on non-zero; a second failure ends the loop with the step and the error. */
-  const call = (cmd, args, opts = {}) => {
-    let r = runner(cmd, args, opts);
-    if (r.status !== 0) r = runner(cmd, args, opts);
+  const call = async (cmd, args, opts = {}) => {
+    guard();
+    let r = await runner(cmd, args, opts);
+    // A call killed by `abandon` fails: it ends the loop `stopped`, and no second child is started.
+    if (r.status !== 0) guard();
+    if (r.status !== 0) r = await runner(cmd, args, opts);
+    if (r.status !== 0) guard();
     if (r.status !== 0) fail(`${where}: ${describe(cmd, args)} failed twice: ${lastLine(r.stderr || r.stdout) || `exit ${r.status}`}`);
     return r;
   };
-  const git = (cwd, ...args) => call("git", ["-C", cwd, ...args]).stdout;
-  const gh = (cwd, ...args) => call("gh", args, { cwd }).stdout;
+  const git = async (cwd, ...args) => (await call("git", ["-C", cwd, ...args])).stdout;
+  const gh = async (cwd, ...args) => (await call("gh", args, { cwd })).stdout;
   /** A git call whose non-zero exit is an answer, not an error (a merge that conflicts). */
-  const probe = (cwd, ...args) => runner("git", ["-C", cwd, ...args]);
+  const probe = async (cwd, ...args) => {
+    const r = await runner("git", ["-C", cwd, ...args]);
+    guard();
+    return r;
+  };
 
   const parseJson = (text, what) => {
     try {
@@ -179,10 +320,10 @@ export async function runLoop(o) {
       return fail(`${where}: ${what} is not JSON`);
     }
   };
-  const readRecord = (wt, ref, file) => parseJson(git(wt, "show", `${ref}:audits/${file}`), `audits/${file} at ${ref}`);
+  const readRecord = async (wt, ref, file) => parseJson(await git(wt, "show", `${ref}:audits/${file}`), `audits/${file} at ${ref}`);
   /** Paths under `audits/` that commits `from..to` change: a session's commits may never touch them, only `/audit` writes there. */
-  const auditsTouched = (wt, from, to) => lines(git(wt, "diff", "--name-only", `${from}..${to}`, "--", "audits/"));
-  const unmerged = (wt) => lines(git(wt, "diff", "--name-only", "--diff-filter=U"));
+  const auditsTouched = async (wt, from, to) => lines(await git(wt, "diff", "--name-only", `${from}..${to}`, "--", "audits/"));
+  const unmerged = async (wt) => lines(await git(wt, "diff", "--name-only", "--diff-filter=U"));
 
   const finish = (outcome, reason, extra = {}) => {
     loop.outcome = outcome;
@@ -198,7 +339,15 @@ export async function runLoop(o) {
   const session = async ({ prompt, cwd, name, log }) => {
     const started = now();
     const files = { outFile: path.join(logs, `${log}.jsonl`), errFile: path.join(logs, `${log}.err`) };
-    const r = await spawnSession({ prompt, cwd, name, ...files, timeoutMs: t.sessionMs, addDir: dir });
+    const onSession = (id) => {
+      lastSession = id;
+      if (loop.step) loop.step.session = id;
+      save();
+    };
+    const r = await spawnSession({ prompt, cwd, name, ...files, timeoutMs: t.sessionMs, addDir: dir, onSession });
+    guard();
+    if (loop.step) delete loop.step.session;
+    save();
     if (r?.error) fail(`${where}: the session could not start: ${r.error}`);
     if (r?.timedOut || now() - started > t.sessionMs) fail(`${where}: session timed out after ${minutes(t.sessionMs)} min`);
     return r;
@@ -209,60 +358,60 @@ export async function runLoop(o) {
    * at the base. Returns the run record the local audits branch committed, or null when it has no such commit (the session starts at step 1); a
    * record-less audits branch is deleted too, so the respawned session creates it afresh.
    */
-  const discardRound = (n, wt, base) => {
-    git(wt, "reset", "--hard");
-    git(wt, "clean", "-fd");
-    git(wt, "switch", "--detach", base);
+  const discardRound = async (n, wt, base) => {
+    await git(wt, "reset", "--hard");
+    await git(wt, "clean", "-fd");
+    await git(wt, "switch", "--detach", base);
     const auditB = branchOf(n, "audit");
     const fixB = branchOf(n, "fix");
-    const have = lines(git(wt, "for-each-ref", "--format=%(refname:short)", `refs/heads/${auditB}`, `refs/heads/${fixB}`));
-    if (have.includes(fixB)) git(wt, "branch", "-D", fixB);
+    const have = lines(await git(wt, "for-each-ref", "--format=%(refname:short)", `refs/heads/${auditB}`, `refs/heads/${fixB}`));
+    if (have.includes(fixB)) await git(wt, "branch", "-D", fixB);
     if (!have.includes(auditB)) return null;
-    const files = lines(git(wt, "diff", "--name-only", base, auditB, "--", "audits/")).map((f) => f.replace(/^audits\//, ""));
+    const files = lines(await git(wt, "diff", "--name-only", base, auditB, "--", "audits/")).map((f) => f.replace(/^audits\//, ""));
     const run = files.find((f) => parseReportName(f)?.ext === "json") ?? null;
-    if (!run) git(wt, "branch", "-D", auditB);
+    if (!run) await git(wt, "branch", "-D", auditB);
     return run;
   };
 
-  const openPr = (wt, n, branch, text, lookup) => {
+  const openPr = async (wt, n, branch, text, lookup, footer = `_/improve loop \`${loop.loopId}\`, round ${n}._`) => {
     if (lookup) {
-      const found = parseJson(gh(wt, "pr", "list", "--head", branch, "--state", "all", "--json", "number,url"), "gh pr list")[0];
+      const found = parseJson(await gh(wt, "pr", "list", "--head", branch, "--state", "all", "--json", "number,url"), "gh pr list")[0];
       if (found) return { number: found.number, url: found.url };
     }
-    const body = `${text.body.trimEnd()}\n\n_/improve loop \`${loop.loopId}\`, round ${n}._\n`;
-    const url = lastLine(gh(wt, "pr", "create", "--base", def, "--head", branch, "--title", text.title, "--body", body));
+    const body = `${text.body.trimEnd()}\n\n${footer}\n`;
+    const url = lastLine(await gh(wt, "pr", "create", "--base", def, "--head", branch, "--title", text.title, "--body", body));
     const number = Number(/\/pull\/(\d+)/.exec(url)?.[1]);
     if (!number) fail(`${where}: gh pr create printed no PR URL`);
     return { number, url };
   };
 
-  const viewPr = (wt, number) =>
-    parseJson(gh(wt, "pr", "view", String(number), "--json", "state,mergeStateStatus,statusCheckRollup,headRefOid"), `gh pr view ${number}`);
+  const viewPr = async (wt, number) =>
+    parseJson(await gh(wt, "pr", "view", String(number), "--json", "state,mergeStateStatus,statusCheckRollup,headRefOid"), `gh pr view ${number}`);
 
   /** Files that conflict when origin/<default> is merged into the worktree's branch; the merge is always aborted. */
-  const trialMerge = (wt) => {
-    git(wt, "fetch", "origin");
-    const m = probe(wt, "merge", "--no-commit", "--no-ff", `origin/${def}`);
-    const conflicts = m.status !== 0 ? unmerged(wt) : [];
-    probe(wt, "merge", "--abort");
+  const trialMerge = async (wt) => {
+    await git(wt, "fetch", "origin");
+    const m = await probe(wt, "merge", "--no-commit", "--no-ff", `origin/${def}`);
+    const conflicts = m.status !== 0 ? await unmerged(wt) : [];
+    await probe(wt, "merge", "--abort");
     return conflicts;
   };
 
   /** A behind PR, updated locally (spec §5): fetch, merge origin/<default> into the branch, push. A conflict ends the loop with the PR left open. */
-  const updateBranch = (wt, branch) => {
-    git(wt, "fetch", "origin");
-    const m = probe(wt, "merge", "--no-edit", `origin/${def}`);
+  const updateBranch = async (wt, branch) => {
+    await git(wt, "fetch", "origin");
+    const m = await probe(wt, "merge", "--no-edit", `origin/${def}`);
     if (m.status !== 0) {
-      const conflicts = unmerged(wt);
-      probe(wt, "merge", "--abort");
+      const conflicts = await unmerged(wt);
+      await probe(wt, "merge", "--abort");
       const named = conflicts.length ? ` (${conflicts.join(", ")})` : `: ${lastLine(m.stderr || m.stdout)}`;
       fail(`${where}: merging origin/${def} into ${branch} conflicts${named}; PR left open`, { conflicts });
     }
-    git(wt, "push", "origin", branch);
+    await git(wt, "push", "origin", branch);
   };
 
   /** The failing checks' logs into `file`: `gh run view <id> --log-failed` per GitHub Actions run, a pointer for any other check. */
-  const writeCiLog = (wt, view, file) => {
+  const writeCiLog = async (wt, view, file) => {
     const parts = [];
     const seen = new Set();
     for (const c of failingChecks(view)) {
@@ -270,7 +419,7 @@ export async function runLoop(o) {
       if (!id) parts.push(`=== ${c.name}: not a GitHub Actions run, no log here; see ${c.link ?? "(no link)"}`);
       else if (!seen.has(id)) {
         seen.add(id);
-        parts.push(`=== ${c.name} (run ${id})\n${gh(wt, "run", "view", id, "--log-failed")}`);
+        parts.push(`=== ${c.name} (run ${id})\n${await gh(wt, "run", "view", id, "--log-failed")}`);
       }
     }
     fs.writeFileSync(file, `${parts.join("\n\n")}\n`);
@@ -283,10 +432,10 @@ export async function runLoop(o) {
     where = `round ${n} ci-fix (PR #${pr.number})`;
     save();
     const logFile = path.join(logs, `r${n}-ci.log`);
-    writeCiLog(wt, view, logFile);
-    git(wt, "reset", "--hard");
-    git(wt, "clean", "-fd");
-    const before = git(wt, "rev-parse", branch).trim();
+    await writeCiLog(wt, view, logFile);
+    await git(wt, "reset", "--hard");
+    await git(wt, "clean", "-fd");
+    const before = (await git(wt, "rev-parse", branch)).trim();
     const file = path.join(dir, `ci-fix-r${n}.json`);
     fs.rmSync(file, { force: true });
     const prompt = `/improve-round ${dim} ci-fix round ${n} loop ${dir} log ${logFile}`;
@@ -298,11 +447,11 @@ export async function runLoop(o) {
       const { command, tail } = r.ciFix.checks;
       fail(`${where}: the repo's checks still fail after the CI fix (${command}): ${lastLine(tail)}; nothing pushed, PR left open`);
     }
-    const after = git(wt, "rev-parse", branch).trim();
+    const after = (await git(wt, "rev-parse", branch)).trim();
     if (after === before) fail(`${where}: the CI-fix session made no commit (${r.ciFix.note}); nothing pushed, PR left open`);
-    const touched = auditsTouched(wt, before, after);
+    const touched = await auditsTouched(wt, before, after);
     if (touched.length) fail(`${where}: the CI-fix commit changes ${touched.join(", ")}; nothing pushed, PR left open`);
-    git(wt, "push", "origin", branch);
+    await git(wt, "push", "origin", branch);
     step.at = "pr-fix";
     where = `round ${n} pr-fix (PR #${pr.number})`;
     save();
@@ -310,23 +459,36 @@ export async function runLoop(o) {
   };
 
   /**
+   * Fast-forwards the registered checkout's default branch after a merge (spec §7.4), only when that checkout has it checked out with no change to a
+   * tracked file (untracked files cannot be overwritten by a fast-forward, which refuses then) and `git merge --ff-only origin/<default>` succeeds
+   * after a fetch. Otherwise the checkout is left alone. Returns whether it moved to origin/<default>; never fails the loop.
+   */
+  const pullDefault = async () => {
+    const repo = loop.repo;
+    if (lastLine((await probe(repo, "symbolic-ref", "--short", "-q", "HEAD")).stdout) !== def) return false;
+    const status = await probe(repo, "status", "--porcelain", "--untracked-files=no");
+    if (status.status !== 0 || status.stdout.trim()) return false;
+    if ((await probe(repo, "fetch", "origin")).status !== 0) return false;
+    return (await probe(repo, "merge", "--ff-only", `origin/${def}`)).status === 0;
+  };
+
+  /**
    * Pushes `branch`, opens its PR (or picks up the recorded one), waits for every check and squash-merges it; deletes the remote branch when GitHub
    * kept it. `resumedAt` is the step the loop was resumed at, when this PR's phase is where it was killed.
    */
-  const land = async ({ n, wt, step, kind, text, resumedAt }) => {
-    const branch = branchOf(n, kind);
-    git(wt, "switch", branch);
+  const land = async ({ n, wt, step, kind, text, resumedAt, branch = branchOf(n, kind), footer, lookup = resumedAt === `pr-${kind}`, label = `round ${n} pr-${kind}`, onGreen }) => {
+    await git(wt, "switch", branch);
     let pr = step.prs[kind];
     let expectHead = null;
     if (!pr) {
-      git(wt, "push", "origin", branch);
-      expectHead = git(wt, "rev-parse", branch).trim();
-      pr = openPr(wt, n, branch, text, resumedAt === `pr-${kind}`);
+      await git(wt, "push", "origin", branch);
+      expectHead = (await git(wt, "rev-parse", branch)).trim();
+      pr = await openPr(wt, n, branch, text, lookup, footer);
       step.prs[kind] = pr;
       save();
       await sleep(t.pollMs);
     }
-    where = `round ${n} pr-${kind} (PR #${pr.number})`;
+    where = `${label} (PR #${pr.number})`;
     let ciUsed = step.ciFix === true;
     let resumeCiFix = kind === "fix" && resumedAt === "ci-fix";
     let deadline = now() + t.checkMs;
@@ -336,7 +498,7 @@ export async function runLoop(o) {
       await sleep(t.pollMs);
     };
     for (;;) {
-      const view = viewPr(wt, pr.number);
+      const view = await viewPr(wt, pr.number);
       let state = classifyPr(view);
       // Right after a push GitHub may still report the old head's checks: until the PR's head is the pushed commit, it is pending.
       const stale = expectHead && typeof view?.headRefOid === "string" && view.headRefOid !== expectHead;
@@ -344,12 +506,12 @@ export async function runLoop(o) {
       if (state === "merged") break;
       if (state === "closed") throw new Halt("stopped", `${where}: closed by someone else, not merged`);
       if (state === "conflicted") {
-        const conflicts = trialMerge(wt);
+        const conflicts = await trialMerge(wt);
         fail(`${where}: GitHub reports conflicts${conflicts.length ? ` (${conflicts.join(", ")})` : ""}; PR left open`, { conflicts });
       }
       if (state === "behind") {
-        updateBranch(wt, branch);
-        await pushed(git(wt, "rev-parse", branch).trim());
+        await updateBranch(wt, branch);
+        await pushed((await git(wt, "rev-parse", branch)).trim());
         continue;
       }
       if (state === "red") {
@@ -362,19 +524,72 @@ export async function runLoop(o) {
         continue;
       }
       if (state === "green") {
-        gh(wt, "pr", "merge", String(pr.number), "--squash");
+        // `onGreen` may keep the PR open (the Measure form with auto-merge off) or mark the merge step before it happens.
+        if ((await onGreen?.(pr)) === "opened") return "opened";
+        await gh(wt, "pr", "merge", String(pr.number), "--squash");
         break;
       }
       if (now() >= deadline) fail(`${where}: checks timed out after ${minutes(t.checkMs)} min; PR left open`);
       await sleep(t.pollMs);
     }
-    if (git(wt, "ls-remote", "--heads", "origin", branch).trim()) git(wt, "push", "origin", "--delete", branch);
+    if ((await git(wt, "ls-remote", "--heads", "origin", branch)).trim()) await git(wt, "push", "origin", "--delete", branch);
+    pr.pulled = await pullDefault();
+    save();
+    return "merged";
+  };
+
+  /**
+   * The Measure form's driver path (spec board-run §7.1): the audits PR alone. Pushes `measure/<loopId>` (committed by the session in worktree wt-r1), opens
+   * the PR from measure.json, waits for every check, squash-merges when green and the repo allows auto-merge, fast-forwards the checkout, ends `merged`.
+   * Auto-merge off: green ends `opened`, the PR left for the owner. A red check ends `failed`: an audits PR has nothing to fix.
+   */
+  const runMeasure = async () => {
+    const wt = wtOf(1);
+    currentWt = wt;
+    const branch = `measure/${loop.loopId}`;
+    where = "measure pr-audit";
+    const m = readMeasure(path.join(dir, "measure.json"));
+    if (m.error) fail(`${where}: no valid measure.json (${m.error})`);
+    const step = (loop.step ??= { at: "pr-audit", prs: {} });
+    step.prs ??= {};
+    loop.status = "merging";
+    save();
+    if (!fs.existsSync(wt)) {
+      await git(loop.repo, "worktree", "prune");
+      await git(loop.repo, "worktree", "add", wt, branch);
+    }
+    const landed = await land({
+      n: 1,
+      wt,
+      step,
+      kind: "audit",
+      text: m.measure.prs.audit,
+      branch,
+      footer: `_/improve measure \`${loop.loopId}\`._`,
+      lookup: true,
+      label: "measure pr-audit",
+      onGreen: () => {
+        if (loop.allowAutoMerge !== true) return "opened";
+        step.merging = true;
+        save();
+        return null;
+      },
+    });
+    const opened = landed === "opened";
+    const pr = step.prs.audit;
+    loop.rounds.push({ n: 1, ...(m.measure.run ? { run: m.measure.run } : {}), dims: loop.dims, prs: { audit: pr }, ...(lastSession ? { session: lastSession } : {}) });
+    finish(opened ? "opened" : "merged", opened ? `the audits PR #${pr.number} is open for you to merge: this repo does not allow auto-merge` : `the audits PR #${pr.number} merged`);
+    // Best effort, as a round's: a leftover worktree or local branch costs disk, not correctness.
+    if (fs.existsSync(wt)) await runner("git", ["-C", loop.repo, "worktree", "remove", "--force", wt]);
+    await runner("git", ["-C", loop.repo, "branch", "-D", branch]);
+    currentWt = null;
   };
 
   /** One round, from its session (or the step it was killed at) to its measurement. */
   const playRound = async ({ n, final, pending, resume }) => {
     const wt = wtOf(n);
     currentWt = wt;
+    lastSession = null;
     const step = resume ? { ...resume } : { round: n, at: "session", ...(final ? { final: true, pending } : {}) };
     step.prs ??= { audit: null, fix: null };
     loop.step = step;
@@ -394,18 +609,19 @@ export async function runLoop(o) {
       if (resume && step.base) {
         // A kept worktree is reused; a missing one is rebuilt at the recorded base, so the round's local branches are judged against that base.
         if (!fs.existsSync(wt)) {
-          git(loop.repo, "worktree", "prune");
-          git(loop.repo, "worktree", "add", "--detach", wt, step.base);
+          await git(loop.repo, "worktree", "prune");
+          await git(loop.repo, "worktree", "add", "--detach", wt, step.base);
         }
-        resumeAudit = discardRound(n, wt, step.base);
+        resumeAudit = await discardRound(n, wt, step.base);
       } else {
-        if (fs.existsSync(wt)) git(loop.repo, "worktree", "remove", "--force", wt);
-        git(loop.repo, "fetch", "origin");
-        git(loop.repo, "worktree", "add", "--detach", wt, `origin/${def}`);
-        step.base = git(wt, "rev-parse", "HEAD").trim();
+        if (fs.existsSync(wt)) await git(loop.repo, "worktree", "remove", "--force", wt);
+        await git(loop.repo, "fetch", "origin");
+        await git(loop.repo, "worktree", "add", "--detach", wt, `origin/${def}`);
+        step.base = (await git(wt, "rev-parse", "HEAD")).trim();
         save();
       }
       const inst = await install(wt);
+      guard();
       if (inst?.status !== 0) fail(`${where}: dependency install failed in ${wt}: ${lastLine(inst?.stderr || inst?.stdout) || `exit ${inst?.status}`}`);
       fs.rmSync(roundFile, { force: true });
       const prompt = [
@@ -430,7 +646,7 @@ export async function runLoop(o) {
     if (round.checks?.result === "fail") fail(`${where}: the repo's checks fail (${round.checks.command}): ${lastLine(round.checks.tail)}`);
     // Re-checked here, whatever the session decided: a record that measured nothing for the dimension ends the loop before any PR.
     const auditRef = round.prs.audit ? branchOf(n, "audit") : step.base;
-    const run = readRecord(wt, auditRef, round.run);
+    const run = await readRecord(wt, auditRef, round.run);
     const score = dimScore(run, dim);
     if (score === null) fail(`${where}: no score for ${dim} in ${round.run}`);
     // A reached the record does not bear out is a session error, not a stop: the driver verifies it rather than override it.
@@ -438,7 +654,7 @@ export async function runLoop(o) {
       fail(`${where}: round-${n}.json says reached, but ${round.run} scores ${score} for ${dim}, below the target ${loop.target.score}; nothing pushed`);
     }
     const fixText = final ? null : round.prs.fix;
-    const fixCommits = fixText ? Number(git(wt, "rev-list", "--count", `${step.base}..${branchOf(n, "fix")}`).trim()) || 0 : 0;
+    const fixCommits = fixText ? Number((await git(wt, "rev-list", "--count", `${step.base}..${branchOf(n, "fix")}`)).trim()) || 0 : 0;
     if (fixText && fixCommits > 0) {
       // A Critical is never fixed unattended: every graded Critical of the dimension must be in findings as skipped, and the round must stop
       // needs-human. Checked against the record, not the session's word, before anything is pushed.
@@ -450,7 +666,7 @@ export async function runLoop(o) {
       }
       // Checked before the fix PR's first push only: once pushed, a local update merge brings the merged audits PR's files into the branch.
       if (!step.prs.fix) {
-        const touched = auditsTouched(wt, step.base, branchOf(n, "fix"));
+        const touched = await auditsTouched(wt, step.base, branchOf(n, "fix"));
         if (touched.length) fail(`${where}: the fix commits change ${touched.join(", ")}; only /audit writes there; nothing pushed`);
       }
     }
@@ -468,7 +684,7 @@ export async function runLoop(o) {
     loop.status = "measuring";
     where = `round ${n} measuring`;
     save();
-    const cmp = compareRecords(prev ? readRecord(wt, step.base, prev) : {}, run, dim);
+    const cmp = compareRecords(prev ? await readRecord(wt, step.base, prev) : {}, run, dim);
     const tally = (outcome) => (final ? 0 : round.findings.filter((f) => f.outcome === outcome).length);
     const entry = {
       n,
@@ -482,18 +698,19 @@ export async function runLoop(o) {
       disputed: tally("disputed"),
       skipped: tally("skipped"),
       prs: final ? { audit: step.prs.audit } : { audit: step.prs.audit, fix: step.prs.fix },
+      ...(lastSession ? { session: lastSession } : {}),
       ...(final ? { final: true } : {}),
     };
     return { round, fixCommits, entry };
   };
 
   /** Best effort once the round's state is saved: a leftover worktree or local branch costs disk, not correctness. */
-  const cleanup = (n) => {
-    const quiet = (args) => runner("git", args).status === 0 || runner("git", args);
-    if (fs.existsSync(wtOf(n))) quiet(["-C", loop.repo, "worktree", "remove", "--force", wtOf(n)]);
+  const cleanup = async (n) => {
+    const quiet = async (args) => (await runner("git", args)).status === 0 || (await runner("git", args));
+    if (fs.existsSync(wtOf(n))) await quiet(["-C", loop.repo, "worktree", "remove", "--force", wtOf(n)]);
     const refs = [branchOf(n, "audit"), branchOf(n, "fix")].map((b) => `refs/heads/${b}`);
-    const local = lines(runner("git", ["-C", loop.repo, "for-each-ref", "--format=%(refname:short)", ...refs]).stdout ?? "");
-    if (local.length) quiet(["-C", loop.repo, "branch", "-D", ...local]);
+    const local = lines((await runner("git", ["-C", loop.repo, "for-each-ref", "--format=%(refname:short)", ...refs])).stdout ?? "");
+    if (local.length) await quiet(["-C", loop.repo, "branch", "-D", ...local]);
     currentWt = null;
   };
 
@@ -507,10 +724,21 @@ export async function runLoop(o) {
   };
 
   loop.pid = pid;
+  // A resumed loop's step may name the session of the driver that died.
+  if (loop.step) delete loop.step.session;
   save();
+  process.on("SIGTERM", onTerm);
+  // The beat also ticks while the driver only waits on a session or a check.
+  const stopBeat = every(() => {
+    if (!loop.outcome) save();
+  }, beatMs);
   try {
-    def = parseJson(gh(loop.repo, "repo", "view", "--json", "defaultBranchRef"), "gh repo view")?.defaultBranchRef?.name;
+    def = parseJson(await gh(loop.repo, "repo", "view", "--json", "defaultBranchRef"), "gh repo view")?.defaultBranchRef?.name;
     if (!def) fail("start: gh repo view named no default branch");
+    if (loop.kind === "measure") {
+      await runMeasure();
+      return loop;
+    }
     let resume = loop.step ?? null;
     let n = resume?.round ?? loop.rounds.length + 1;
     let final = resume?.final === true;
@@ -524,7 +752,7 @@ export async function runLoop(o) {
       // The round's entry and what comes next are saved in one write, so a kill between them cannot lose a pending final audit.
       if (outcome && !needsFinalAudit) {
         finish(outcome, reasonOf(outcome, res, n));
-        cleanup(n);
+        await cleanup(n);
         return loop;
       }
       if (needsFinalAudit) {
@@ -534,7 +762,7 @@ export async function runLoop(o) {
       loop.step = { round: n + 1, at: "session", ...(final ? { final: true, pending } : {}) };
       loop.status = "round";
       save();
-      cleanup(n);
+      await cleanup(n);
       n += 1;
     }
   } catch (e) {
@@ -542,6 +770,9 @@ export async function runLoop(o) {
     const kept = currentWt && fs.existsSync(currentWt) ? `; worktree kept at ${currentWt}` : "";
     finish(halt.outcome, `${halt.message}${kept}`, halt.extra);
     return loop;
+  } finally {
+    stopBeat();
+    process.off("SIGTERM", onTerm);
   }
 }
 
@@ -549,7 +780,8 @@ export async function runLoop(o) {
 
 const USAGE =
   "usage: loop.mjs start --repo <dir> <dimension> [to <target>] [max <N>] | run --loop <dir> | status --repo <dir> | resume --loop <dir> |" +
-  " abandon --loop <dir>";
+  " abandon --loop <dir> (start also takes --launch <id>) | measure-preflight --repo <dir> [--launch <id>] [deep] [serial] [full] [<dims>] |" +
+  " measure-id --repo <dir> | measure --repo <dir> --loop-id <id> --launch <id> [<dims>]";
 
 /** Spawns `loop.mjs run --loop <dir>` detached, its output appended to `<dir>/logs/driver.log`. */
 export function spawnDetachedDriver(dir) {
@@ -566,6 +798,20 @@ const roundOf = (loop) => loop.step?.round ?? loop.rounds.at(-1)?.n ?? 0;
 const unfinishedLine = ({ dir, loop }) =>
   `unfinished loop ${loop.loopId} (round ${loop.step?.round ?? loop.rounds.length + 1}, ${loop.step?.at ?? loop.status}): ` +
   `run "loop.mjs resume --loop ${dir}" or "loop.mjs abandon --loop ${dir}"`;
+
+/**
+ * The launch record a `--launch <id>` names (spec §7.5): `{ file }` to write back into, `{ stop }` (the line to print) when the board marked the launch failed
+ * or dismissed it, `{}` for no id or an id that names no readable record (a typed command never fails on it).
+ */
+export function launchGate(home, launchId) {
+  if (!launchId) return {};
+  const file = launchFile(home, launchId);
+  const read = readLaunch(file);
+  if (read.error) return {};
+  if (read.record.status === "failed") return { stop: "the board marked this launch failed" };
+  if (read.record.dismissedAt) return { stop: "this launch was dismissed on the board" };
+  return { file };
+}
 
 /** Records the spawned driver's pid unless the driver already wrote loop.json itself. */
 function recordPid(dir, pid) {
@@ -585,42 +831,55 @@ function dormant(dir, { kill, error }) {
 /**
  * The CLI; resolves the exit code. `deps` replaces the real side effects in tests.
  * @param {string[]} argv
- * @param {{ runner?: Function, env?: object, kill?: Function, spawnDriver?: Function, log?: Function, error?: Function, now?: () => number }} [deps]
+ * @param {{ runner?: Function, env?: object, kill?: Function, spawnDriver?: Function, log?: Function, error?: Function, now?: () => number,
+ *   abandonWaitMs?: number, sleep?: (ms: number) => Promise<void> }} [deps]
  */
 export async function cliMain(argv, deps = {}) {
   const { runner = realRunner, env = process.env, kill = process.kill, spawnDriver = spawnDetachedDriver, now = Date.now } = deps;
+  const { abandonWaitMs = 30_000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = deps;
   const { log = console.log, error = console.error } = deps;
   const [sub, ...rest] = argv;
-  const parsed = parseCli(rest, { repo: { type: "string" }, loop: { type: "string" } });
+  const parsed = parseCli(rest, { repo: { type: "string" }, loop: { type: "string" }, launch: { type: "string" }, "loop-id": { type: "string" } });
   const v = parsed?.values ?? {};
   const pos = parsed?.positionals ?? [];
-  const wants = { start: "repo", status: "repo", run: "loop", resume: "loop", abandon: "loop" }[sub];
+  const wants = {
+    start: "repo", status: "repo", run: "loop", resume: "loop", abandon: "loop", "measure-preflight": "repo", "measure-id": "repo", measure: "repo",
+  }[sub];
   const other = wants === "repo" ? "loop" : "repo";
-  if (!parsed || !wants || !v[wants] || v[other] !== undefined || (sub !== "start" && pos.length)) {
+  const takesWords = sub === "start" || sub === "measure-preflight" || sub === "measure";
+  const takesLaunch = sub === "start" || sub === "measure-preflight" || sub === "measure";
+  if (
+    !parsed || !wants || !v[wants] || v[other] !== undefined || (!takesWords && pos.length) || (!takesLaunch && v.launch !== undefined) ||
+    (sub === "measure" ? !v.launch || !v["loop-id"] : v["loop-id"] !== undefined)
+  ) {
     error(USAGE);
     return 2;
   }
   const home = amHome(env);
 
+  if (sub === "measure-preflight" || sub === "measure-id" || sub === "measure") {
+    return measureCli(sub, { v, pos, home, runner, kill, spawnDriver, now, log, error });
+  }
+
   if (sub === "start") {
     const repoDir = path.resolve(v.repo);
+    const gate = launchGate(home, v.launch);
+    if (gate.stop) return error(gate.stop), 1;
+    // Under a launch the skill never asks: every refusal is written into the record as well as printed.
+    const refuse = (line, allowAutoMerge, code) => {
+      if (gate.file) updateLaunch(gate.file, "skill", { status: "refused", reason: line, ...(allowAutoMerge === undefined ? {} : { allowAutoMerge }) }, new Date(now()));
+      return error(line), code;
+    };
     const req = parseRequest(pos);
-    if (req.error) return error(req.error), 1;
+    if (req.error) return refuse(req.error, undefined, 1);
     const repo = identityOf(repoDir);
     const [newest] = findLoops(home, repo, req.dimension);
-    if (newest && !newest.loop.outcome && !isRunning(newest.loop, { kill })) return error(unfinishedLine(newest)), 3;
-    const refusal = preflight({ repoDir, dim: req.dimension, amHome: home, runner, kill });
-    if (refusal) return error(refusal), 1;
-    let def;
-    try {
-      def = JSON.parse(runner("gh", ["repo", "view", "--json", "defaultBranchRef"], { cwd: repoDir }).stdout).defaultBranchRef.name;
-    } catch {
-      return error("gh repo view named no default branch"), 1;
-    }
-    runner("git", ["-C", repoDir, "fetch", "origin", def]);
-    const sha = runner("git", ["-C", repoDir, "rev-parse", `origin/${def}`]);
-    if (sha.status !== 0) return error(`no origin/${def} in ${repoDir}: ${lastLine(sha.stderr)}`), 1;
-    const loopId = newLoopId(new Date(now()), req.dimension, sha.stdout.trim());
+    if (newest && !newest.loop.outcome && !isRunning(newest.loop, { kill })) return refuse(unfinishedLine(newest), undefined, 3);
+    const { refusal, allowAutoMerge } = preflight({ repoDir, dim: req.dimension, amHome: home, runner, launchId: v.launch, now: new Date(now()) });
+    if (refusal) return refuse(refusal, allowAutoMerge, 1);
+    const tip = defaultTip(repoDir, runner);
+    if (tip.error) return refuse(tip.error, allowAutoMerge, 1);
+    const loopId = newLoopId(new Date(now()), req.dimension, tip.sha);
     const dir = loopDir(home, loopId);
     writeLoop(dir, {
       schema: SCHEMA,
@@ -631,10 +890,14 @@ export async function cliMain(argv, deps = {}) {
       maxRounds: req.maxRounds,
       status: "round",
       rounds: [],
+      stopCommand: `node ${SELF} abandon --loop ${dir}`,
+      ...(gate.file ? { launch: v.launch } : {}),
+      allowAutoMerge,
       startedAt: new Date(now()).toISOString(),
     });
     const { pid, logFile } = spawnDriver(dir);
     recordPid(dir, pid);
+    if (gate.file) updateLaunch(gate.file, "skill", { status: "started", loopId, allowAutoMerge }, new Date(now()));
     log(`loop ${dir}`);
     log(`log ${logFile}`);
     return 0;
@@ -645,7 +908,7 @@ export async function cliMain(argv, deps = {}) {
     if (!loops.length) log("no loops");
     for (const { loop } of loops) {
       const state = loop.outcome ? loop.status : isRunning(loop, { kill }) ? loop.status : `${loop.status} (dead)`;
-      log(`${loop.loopId} ${loop.dimension} status ${state} round ${roundOf(loop)} outcome ${loop.outcome ?? "-"}`);
+      log(`${loop.loopId} ${loop.kind === "measure" ? "measure" : loop.dimension} status ${state} round ${roundOf(loop)} outcome ${loop.outcome ?? "-"}`);
     }
     return 0;
   }
@@ -656,9 +919,16 @@ export async function cliMain(argv, deps = {}) {
     const r = readLoop(dir);
     if (r.error) return error(r.error), 1;
     if (!r.loop.outcome && r.loop.pid !== process.pid && isRunning(r.loop, { kill })) return error(`loop ${r.loop.loopId} is running (pid ${r.loop.pid})`), 1;
-    const loop = await runLoop({ dir, runner, spawnSession: realSpawnSession, install: realInstall });
+    const loop = await runLoop({ dir, runner: deps.runner ?? asyncRunner, spawnSession: realSpawnSession, install: realInstall });
     log(`${loop.loopId}: ${loop.outcome} — ${loop.reason}`);
     return 0;
+  }
+
+  if (sub === "abandon") {
+    const r = readLoop(dir);
+    if (!r.error && !r.loop.outcome && r.loop.pid !== process.pid && isRunning(r.loop, { kill })) {
+      return stopRunning(dir, r.loop, { kill, sleep, waitMs: abandonWaitMs, log, error, now });
+    }
   }
 
   const d = dormant(dir, { kill, error });
@@ -672,17 +942,147 @@ export async function cliMain(argv, deps = {}) {
     return 0;
   }
 
-  // abandon: the loop ends `stopped`; no branch, PR or worktree is touched.
-  const loop = d.loop;
+  // abandon of a dead loop: the loop ends `stopped`; no branch, PR or worktree is touched.
+  return writeStopped(dir, d.loop, "abandoned", { log, now });
+}
+
+/** The default branch's name and `origin/<default>`'s commit, fetched first; `{ error }` (one line) when either is unknown. */
+function defaultTip(repoDir, runner) {
+  let def;
+  try {
+    def = JSON.parse(runner("gh", ["repo", "view", "--json", "defaultBranchRef"], { cwd: repoDir }).stdout).defaultBranchRef.name;
+  } catch {
+    return { error: "gh repo view named no default branch" };
+  }
+  runner("git", ["-C", repoDir, "fetch", "origin", def]);
+  const sha = runner("git", ["-C", repoDir, "rev-parse", `origin/${def}`]);
+  return sha.status === 0 ? { def, sha: sha.stdout.trim() } : { error: `no origin/${def} in ${repoDir}: ${lastLine(sha.stderr)}` };
+}
+
+/** `measure-preflight`, `measure-id` and `measure`: the Measure form's three steps (spec board-run §5.1, §7.1). Resolves the exit code. */
+async function measureCli(sub, { v, pos, home, runner, kill, spawnDriver, now, log, error }) {
+  const repoDir = path.resolve(v.repo);
+
+  if (sub === "measure-id") {
+    const tip = defaultTip(repoDir, runner);
+    if (tip.error) return error(tip.error), 1;
+    const loopId = newLoopId(new Date(now()), "measure", tip.sha);
+    log(`loopId ${loopId}`);
+    log(`worktree ${path.join(loopDir(home, loopId), "wt-r1")}`);
+    return 0;
+  }
+
+  const gate = launchGate(home, v.launch);
+  if (gate.stop) return error(gate.stop), 1;
+  const req = parseRequest(["measure", ...pos]);
+
+  if (sub === "measure") {
+    const fail = (line) => (error(line), 1);
+    if (req.error) return fail(req.error);
+    if (!gate.file) return fail(`no launch record for ${v.launch}: run measure-preflight first and pass the id it printed`);
+    if (!/^[A-Za-z0-9._-]+$/.test(v["loop-id"]) || v["loop-id"].startsWith(".")) return fail(`loop id "${v["loop-id"]}" is not one path segment`);
+    const dir = loopDir(home, v["loop-id"]);
+    const m = readMeasure(path.join(dir, "measure.json"));
+    if (m.error) return fail(m.error);
+    const dims = req.dims ?? m.measure.dims;
+    if (!dims) return fail(`${path.join(dir, "measure.json")}: name the dimensions the record measured: dims`);
+    const launch = readLaunch(gate.file).record;
+    const loopId = v["loop-id"];
+    writeLoop(dir, {
+      schema: SCHEMA,
+      loopId,
+      kind: "measure",
+      repo: identityOf(repoDir),
+      dims,
+      status: "merging",
+      step: { at: "pr-audit", prs: {} },
+      rounds: [],
+      stopCommand: `node ${SELF} abandon --loop ${dir}`,
+      launch: v.launch,
+      allowAutoMerge: launch.allowAutoMerge === true,
+      startedAt: new Date(now()).toISOString(),
+    });
+    updateLaunch(gate.file, "skill", { loopId }, new Date(now()));
+    const { pid, logFile } = spawnDriver(dir);
+    recordPid(dir, pid);
+    log(`loop ${dir}`);
+    log(`log ${logFile}`);
+    return 0;
+  }
+
+  // measure-preflight: under a known launch every refusal is written into the record as well as printed; a typed one makes its own record on a pass.
+  const refuse = (line, allowAutoMerge) => {
+    if (gate.file) {
+      updateLaunch(gate.file, "skill", { status: "refused", reason: line, ...(typeof allowAutoMerge === "boolean" ? { allowAutoMerge } : {}) }, new Date(now()));
+    }
+    return error(line), 1;
+  };
+  if (req.error) return refuse(req.error);
+  const { refusal, allowAutoMerge } = preflightMeasure({ repoDir, dims: req.dims, amHome: home, runner, launchId: v.launch, now: new Date(now()) });
+  if (refusal) return refuse(refusal, allowAutoMerge);
+  let launchId = v.launch;
+  if (gate.file) {
+    updateLaunch(gate.file, "skill", { status: "started", phase: "audit", allowAutoMerge, beat: new Date(now()).toISOString() }, new Date(now()));
+  } else {
+    const at = new Date(now());
+    launchId = newLaunchId(at, crypto.randomBytes(3).toString("hex"));
+    writeLaunch(launchFile(home, launchId), {
+      schema: LAUNCH_SCHEMA,
+      launchId,
+      origin: "typed",
+      kind: "measure",
+      repo: identityOf(repoDir),
+      depth: req.depth,
+      serial: req.serial,
+      full: req.full,
+      dims: req.dims,
+      status: "started",
+      phase: "audit",
+      allowAutoMerge,
+      startedAt: at.toISOString(),
+      beat: at.toISOString(),
+      updatedAt: at.toISOString(),
+    });
+  }
+  log(`launch ${launchId}`);
+  return 0;
+}
+
+/** Ends `loop` `stopped` with `what` and the kept worktree as its reason, and says so. */
+function writeStopped(dir, loop, what, { log, now }) {
   const wt = path.join(dir, `wt-r${loop.step?.round ?? loop.rounds.length + 1}`);
   loop.outcome = "stopped";
-  loop.reason = fs.existsSync(wt) ? `abandoned; worktree kept at ${wt}` : "abandoned; no worktree";
+  loop.reason = fs.existsSync(wt) ? `${what}; worktree kept at ${wt}` : `${what}; no worktree`;
   loop.status = "done";
   delete loop.step;
   loop.endedAt = new Date(now()).toISOString();
   writeLoop(dir, loop);
   log(`loop ${loop.loopId}: stopped (${loop.reason})`);
   return 0;
+}
+
+/**
+ * Abandon of a running loop (spec §7.7): SIGTERM to the driver, which ends the loop itself. If its pid is still alive after `waitMs` (polled every
+ * 100 ms through `sleep`), the outcome is written here and the line says the driver did not answer. Branches, PRs and worktrees stay as they are.
+ */
+async function stopRunning(dir, loop, { kill, sleep, waitMs, log, error, now }) {
+  try {
+    kill(loop.pid, "SIGTERM");
+  } catch (e) {
+    if (e?.code !== "ESRCH") return error(`cannot signal the driver (pid ${loop.pid}): ${e?.message ?? e}`), 1;
+  }
+  const step = Math.min(100, waitMs);
+  for (let waited = 0; waited < waitMs && isRunning(loop, { kill }); waited += step) await sleep(step);
+  const after = readLoop(dir);
+  if (after.loop?.outcome) {
+    log(`loop ${after.loop.loopId}: ${after.loop.outcome} (${after.loop.reason})`);
+    return 0;
+  }
+  const base = after.loop ?? loop;
+  const what = isRunning(base, { kill })
+    ? `abandoned while running; the driver (pid ${loop.pid}) did not answer SIGTERM within ${waitMs / 1000} s`
+    : "abandoned while running; the driver exited without recording an outcome";
+  return writeStopped(dir, base, what, { log, now });
 }
 
 if (isMain(import.meta.url)) {

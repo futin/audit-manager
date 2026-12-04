@@ -152,7 +152,16 @@ export type StateSummary = {
   delta: number | null;
 };
 
-export type StateCard = DimCell & { status: 'measured'; runId: string; tier: string | null; inScope: number | null; readShare: number | null; open: Counts };
+/** `buckets` is the newest record's importer and 15% sample counts for the dimension (the Run modal's Deep estimate); null when that record has none. */
+export type StateCard = DimCell & {
+  status: 'measured';
+  runId: string;
+  tier: string | null;
+  inScope: number | null;
+  readShare: number | null;
+  open: Counts;
+  buckets: { dependents: number; sample: number } | null;
+};
 
 /** One of the newest five records on the State view, with the state's overall after it and its change from the record before. */
 export type Measurement = {
@@ -265,4 +274,71 @@ export type TrendsResponse = {
   unreadable: number;
   columns: TrendColumn[];
   aging: AgingItem[];
+};
+
+/** Where a launched session runs: the claude-agents-dashboard's headless session, or the Claude desktop app. */
+export type LaunchSurface = 'dashboard' | 'desktop';
+
+type LaunchCommon = { surface: LaunchSurface; model?: string; effort?: string };
+
+/** `POST /api/rows/:row/launches` body (board-run spec §5). `dims: null` is every applicable dimension, recon picks. */
+export type LaunchBody =
+  | (LaunchCommon & { kind: 'measure'; dims: string[] | null; depth: 'quick' | 'deep'; serial: boolean; full: boolean })
+  | (LaunchCommon & { kind: 'improve'; dim: string; target: number; rounds: number });
+
+/** `GET /api/agents/health`: all false when the dashboard did not answer. */
+export type AgentsHealth = { reachable: boolean; spawnAvailable: boolean; desktopAvailable: boolean };
+
+export type BoxState =
+  | 'starting'
+  | 'waiting'
+  | 'auditing'
+  | 'improving'
+  | 'measured'
+  | 'reached'
+  | 'stopped'
+  | 'needs-human'
+  | 'budget'
+  | 'stalled'
+  | 'opened'
+  | 'failed'
+  | 'lost'
+  | 'refused'
+  | 'audited';
+
+/** The mock's tone of a box: green reached or measured, amber needs-human or opened, red failed, grey stopped. */
+export type BoxTone = 'green' | 'amber' | 'red' | 'grey';
+
+/** One box of the run view: the board-run spec's §6 table row as data. */
+export type Box = {
+  state: BoxState;
+  head: string;
+  sub: string | null;
+  steps: { label: string; at: boolean; done: boolean }[] | null;
+  stepAt: string | null;
+  trail: (number | null)[];
+  elapsedFrom: string | null;
+  reason: string | null;
+  /** `hover` is the Session button's tooltip: "To stop it, run: <stopCommand>" on a live loop. */
+  session: { surface: LaunchSurface; id: string; url: string; stopCommand: string | null; hover: string | null } | null;
+  prs: { number: number; url: string }[];
+  /** The ended boxes' total-time end; null while the run is live. */
+  elapsedTo: string | null;
+  tone: BoxTone | null;
+  /** Hover on the current step: "fixing a red check" on a CI-fix. */
+  stepTip: string | null;
+  /** Whether the box carries a dismiss x: ended, lost, refused, a Desktop launch still starting, a typed or pre-driver audit with no word. */
+  dismissable: boolean;
+  launchId: string;
+  loopId: string | null;
+};
+
+/** `GET /api/rows/:row/live`. */
+export type RunView = {
+  live: boolean;
+  repo: Box | null;
+  dims: Record<string, Box>;
+  allowAutoMerge: boolean | null;
+  /** What holds the repo, in the server's own words (the `<what>` its run-live 409 names); null when nothing does. The client falls back to deriving it. */
+  what?: string | null;
 };

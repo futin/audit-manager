@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Global, Module } from '@nestjs/common';
+import type { LaunchRec, Liveness, LoopRec } from '../../../shared/run-box';
 import type { Run, RepoState } from '../../../shared/types';
 
 /**
@@ -50,6 +51,19 @@ export type StateModule = {
   validateState(run: Run): string[];
 };
 
+/** `skills/audit/launch-record.mjs` as the board uses it: the launch record's one reader/writer, its liveness rule and the one-run-per-repo gate. */
+export type LaunchRecordModule = {
+  newLaunchId(date: Date, hex6: string): string;
+  launchFile(home: string, launchId: string): string;
+  readLaunch(file: string): { record: Record<string, unknown> } | { error: string };
+  writeLaunch(file: string, record: Record<string, unknown>): void;
+  listLaunches(home: string, repo?: string): { launches: { file: string; record: LaunchRec }[]; skipped: number; skippedFiles: string[] };
+  listLoops(home: string, repo: string): { id: string; file: string; loop: LoopRec }[];
+  updateLaunch(file: string, writer: 'board' | 'skill', patch: Record<string, unknown>, now: Date): { record: Record<string, unknown> } | { error: string };
+  liveness(args: { launch: LaunchRec; loop?: LoopRec | null; now: Date }): Liveness;
+  isRepoBusy(home: string, repo: string, now: Date, opts?: { exceptLaunchId?: string }): { busy: false } | { busy: true; what: string; launchId?: string; loopId?: string };
+};
+
 export type Skill = {
   validateRun(run: unknown): string[];
   parseReportName(name: string): ReportName | null;
@@ -57,6 +71,7 @@ export type Skill = {
   register: RegisterModule;
   grade: GradeModule;
   state: StateModule;
+  launch: LaunchRecordModule;
 };
 
 let memo: Promise<Skill> | undefined;
@@ -80,13 +95,15 @@ export function loadSkill(): Promise<Skill> {
     const reportName = await load('report-name.mjs');
     // After its four imports (grade, dimensions, run-schema, report-name), so each is already linked when state.mjs pulls it in.
     const state = await load('state.mjs');
+    const launch = await load('launch-record.mjs');
     return {
       validateRun: runSchema.validateRun as Skill['validateRun'],
       parseReportName: reportName.parseReportName as Skill['parseReportName'],
       DIMENSIONS: dimensions.DIMENSIONS as readonly string[],
       register: register as RegisterModule,
       grade: { gradeDimension: grade.gradeDimension, overallOf: grade.overallOf, BANDS: grade.BANDS } as GradeModule,
-      state: state as StateModule
+      state: state as StateModule,
+      launch: launch as LaunchRecordModule
     };
   })();
   return memo;

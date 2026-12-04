@@ -1,0 +1,104 @@
+import { ERROR_CODES } from '../../shared/errors';
+import { composeCommand, EFFORTS, MODELS, validateLaunchBody } from '../../shared/launch';
+import type { LaunchBody } from '../../shared/types';
+
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+// The skill's own parser is plain ESM: loaded through the server's import-esm.cjs bridge, the one real `import()` Jest has.
+type Parse = (tokens: string[]) => { error?: string };
+let parseRequest: Parse;
+beforeAll(async () => {
+  const importEsm = require(join(__dirname, '..', '..', 'server', 'src', 'skill', 'import-esm.cjs')) as (url: string) => Promise<{ parseRequest: Parse }>;
+  ({ parseRequest } = await importEsm(pathToFileURL(join(__dirname, '..', '..', 'skills', 'improve', 'request.mjs')).href));
+});
+
+const DIMS = ['architecture', 'tests', 'docs', 'security'];
+const ctx = {
+  dimensions: DIMS,
+  applicable: ['architecture', 'tests', 'docs'],
+  scores: { architecture: 100, tests: 60, docs: null, security: 50 } as Record<string, number | null>
+};
+const measure = (o: Record<string, unknown> = {}) => ({ kind: 'measure', surface: 'dashboard', dims: null, depth: 'quick', serial: false, full: false, ...o });
+const improve = (o: Record<string, unknown> = {}) => ({ kind: 'improve', surface: 'dashboard', dim: 'tests', target: 90, rounds: 3, ...o });
+
+describe('error codes', () => {
+  it('carries the launch refusals', () => {
+    expect(ERROR_CODES).toMatchObject({
+      runLive: 'run-live',
+      agentsDown: 'agents-down',
+      desktopUnavailable: 'desktop-unavailable',
+      projectUnknown: 'project-unknown',
+      permissionCeiling: 'permission-ceiling'
+    });
+  });
+});
+
+describe('composeCommand', () => {
+  it.each<[string, LaunchBody, string | undefined, string]>([
+    ['deep serial with dims', measure({ depth: 'deep', serial: true, dims: ['tests', 'docs'] }) as LaunchBody, 'L1', '/improve measure deep serial tests,docs --launch L1'],
+    ['no id is the chip', measure({ depth: 'deep', serial: true, dims: ['tests', 'docs'] }) as LaunchBody, undefined, '/improve measure deep serial tests,docs'],
+    ['quick all', measure() as LaunchBody, 'L1', '/improve measure --launch L1'],
+    ['deep full', measure({ depth: 'deep', full: true }) as LaunchBody, undefined, '/improve measure deep full'],
+    ['improve', improve() as LaunchBody, 'L1', '/improve tests to 90 max 3 --launch L1'],
+    ['improve chip', improve() as LaunchBody, undefined, '/improve tests to 90 max 3']
+  ])('%s', (_n, body, id, want) => {
+    expect(composeCommand(body, id)).toBe(want);
+  });
+});
+
+describe('validateLaunchBody', () => {
+  it.each<[string, unknown]>([
+    ['dimension --x', measure({ dims: ['--x'] })],
+    ['model "; rm"', measure({ model: '; rm' })],
+    ['rounds 6', improve({ rounds: 6 })],
+    ['rounds 0', improve({ rounds: 0 })],
+    ['target 0', improve({ target: 0 })],
+    ['target 101', improve({ target: 101 })],
+    ['full with quick', measure({ full: true })],
+    ['improve on desktop', improve({ surface: 'desktop' })],
+    ['model on desktop', measure({ surface: 'desktop', model: 'opus' })],
+    ['effort on desktop', measure({ surface: 'desktop', effort: 'low' })],
+    ['effort turbo', measure({ effort: 'turbo' })],
+    ['surface cloud', measure({ surface: 'cloud' })],
+    ['kind fix', { ...measure(), kind: 'fix' }],
+    ['depth medium', measure({ depth: 'medium' })],
+    ['serial yes', measure({ serial: 'yes' })],
+    ['improve on a 100', improve({ dim: 'architecture' })],
+    ['improve unscored', improve({ dim: 'docs' })],
+    ['improve not-applicable', improve({ dim: 'security' })],
+    ['target at the score', improve({ target: 60 })],
+    ['target below the score', improve({ target: 50 })],
+    ['measure not-applicable', measure({ dims: ['security'] })],
+    ['empty dims', measure({ dims: [] })],
+    ['unknown dim', improve({ dim: 'nope' })],
+    ['not an object', 'x']
+  ])('rejects %s', (_n, body) => {
+    expect(validateLaunchBody(body, ctx)).toEqual({ error: expect.any(String) });
+  });
+
+  const valid: [string, Record<string, unknown>][] = [
+    ['measure all', measure()],
+    ['measure deep full serial dims', measure({ depth: 'deep', full: true, serial: true, dims: ['tests', 'docs'], model: 'fable', effort: 'xhigh' })],
+    ['measure on desktop', measure({ surface: 'desktop' })],
+    ['improve', improve()],
+    ['improve with model', improve({ model: 'opus', effort: 'max', target: 100, rounds: 5 })]
+  ];
+  it.each(valid)('accepts %s and its command parses as the skill grammar', (_n, body) => {
+    const res = validateLaunchBody(body, ctx);
+    expect(res).toEqual({ ok: body });
+    const cmd = composeCommand((res as { ok: LaunchBody }).ok, 'L1');
+    expect(cmd).toMatch(/^\/improve (measure( deep)?( serial)?( full)?( [a-z-]+(,[a-z-]+)*)?|[a-z-]+ to \d+ max [1-5]) --launch L1$/);
+    const parsed = parseRequest(cmd.replace(/ --launch L1$/, '').split(' ').slice(1));
+    expect(parsed.error).toBeUndefined();
+  });
+
+  it('drops unknown fields', () => {
+    expect(validateLaunchBody(measure({ evil: 1 }), ctx)).toEqual({ ok: measure() });
+  });
+
+  it('lists the dashboard vocabulary', () => {
+    expect([...MODELS]).toEqual(['opus', 'sonnet', 'haiku', 'fable']);
+    expect([...EFFORTS]).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
+  });
+});

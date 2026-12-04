@@ -5,6 +5,7 @@ import { registryFile } from "../audit/register.mjs";
 
 export const SCHEMA = 1;
 const STATUSES = ["round", "merging", "measuring", "done"];
+const KINDS = ["improve", "measure"];
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
 /** The audit-manager home, resolved exactly as the registry's directory is (`AM_HOME`, else `~/.audit-manager`). */
@@ -25,11 +26,21 @@ export function validateLoop(loop) {
   const errors = [];
   if (loop.schema !== SCHEMA) errors.push(`schema must be ${SCHEMA}, got ${loop.schema}`);
   if (typeof loop.loopId !== "string" || loop.loopId === "") errors.push("loopId is missing");
-  if (typeof loop.dimension !== "string" || loop.dimension === "") errors.push("dimension is missing");
+  if (loop.kind !== undefined && !KINDS.includes(loop.kind)) errors.push(`kind must be one of ${KINDS.join(", ")}`);
+  if (loop.kind === "measure") {
+    // A Measure loop measures a set of dimensions and has no target: `dims` takes the place of `dimension` and `target`.
+    if (!Array.isArray(loop.dims) || loop.dims.length === 0 || !loop.dims.every((d) => typeof d === "string" && d !== "")) errors.push("dims must be a non-empty array of dimension names");
+  } else {
+    if (typeof loop.dimension !== "string" || loop.dimension === "") errors.push("dimension is missing");
+    const score = loop.target?.score;
+    if (!Number.isInteger(score) || score < 1 || score > 100) errors.push("target.score must be an integer from 1 to 100");
+  }
   if (!STATUSES.includes(loop.status)) errors.push(`status must be one of ${STATUSES.join(", ")}`);
-  const score = loop.target?.score;
-  if (!Number.isInteger(score) || score < 1 || score > 100) errors.push("target.score must be an integer from 1 to 100");
   if (!Array.isArray(loop.rounds)) errors.push("rounds must be an array");
+  // Optional, absent from files an older driver wrote: the heartbeat, the stop command, the session the driver is waiting on.
+  if (loop.beat !== undefined && typeof loop.beat !== "string") errors.push("beat must be an ISO time string");
+  if (loop.stopCommand !== undefined && typeof loop.stopCommand !== "string") errors.push("stopCommand must be a string");
+  if (loop.step?.session !== undefined && typeof loop.step.session !== "string") errors.push("step.session must be a string");
   return errors;
 }
 

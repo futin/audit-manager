@@ -30,6 +30,11 @@ services:
       HOME: ${HOME}
       AM_HOME: ${AM_HOME:-${HOME}/.audit-manager}
       AM_PROJECTS_ROOT: ${AM_PROJECTS_ROOT:-${HOME}/Documents/custom-projects}
+      # The Run button talks to claude-agents-dashboard. From inside the container the host's dashboard is host.docker.internal; the browser-facing base is what
+      # the session link opens. All three are optional: unset, the server falls back to these defaults and the token to empty.
+      AM_AGENTS_URL: ${AM_AGENTS_URL:-http://host.docker.internal:4173}
+      AM_AGENTS_PUBLIC_URL: ${AM_AGENTS_PUBLIC_URL:-http://localhost:4173}
+      AM_AGENTS_TOKEN: ${AM_AGENTS_TOKEN:-}
     # Loopback only. This port answers the API and — once `pnpm run build` has run — the built client bundle, and nothing is in front of it asking who you are,
     # so a wildcard bind would offer every audit report on this machine to every network the laptop joins. The client container does not use this mapping: it
     # reaches the API by service name over the compose network (API_HOST below), so the publish is for host-side curl and nothing else.

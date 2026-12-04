@@ -38,10 +38,26 @@ re-dispatched. Step 7 deletes `$STATE` once the report has been checked, and onl
 | 6 Report | [`render-report.mjs`](../../skills/audit/render-report.mjs) | that `.json` alone | the `.md` beside it (stdout) |
 | 6 Ledger | `record.mjs` | `scope.json`, `spans/`, the existing ledger | `audits/coverage.json` |
 | 6 Register | [`register.mjs`](../../skills/audit/register.mjs) | the registry | `~/.audit-manager/registry.json` (or `$AM_HOME`) |
+| 0, every boundary, 6 Trace | [`trace.mjs`](../../skills/audit/trace.mjs) `start` / `beat` / `end` | the launch record | `<AM_HOME>/launches/<launchId>.json`, `$STATE/trace.txt` |
 
 The order inside step 6 is fixed by SKILL.md (a doc test pins registration after the ledger): the report path goes to `report-path.txt` before
 anything else, so a retry reuses the same `-N` suffix; the record is written before the report because the report is rendered from it; the ledger is
 written once per run, after the report; registration comes last.
+
+### The typed-audit trace
+
+So the board can show an audit someone typed in a terminal, step 0 runs `trace.mjs start --repo <dir> --depth quick|deep [--dims a,b] [--session <id>]`
+once the run state exists. It writes a launch record (`origin: 'typed'`, `kind: 'audit'`, `status: 'started'`) under `<AM_HOME>/launches/` through
+`launch-record.mjs` and prints its id, which the skill keeps in `$STATE/trace.txt` so a resumed run reuses it. Every step boundary and checkpoint runs
+`trace.mjs beat --launch <id>` (a typed audit stays live on the board for 30 minutes after its last beat), the end of step 6 runs `end --outcome done
+--scored <dims>`, and a stop the skill reports runs `end --outcome failed --reason <line>`. A run that finds another live on the repo
+(`isRepoBusy`) writes no trace and warns "a board run is live on this repo; this audit is not shown on the board": the audit is a local, read-only
+measurement, so it carries on. Every `trace.mjs` failure is one `trace.mjs: ` stderr line with exit 0, and it writes only under `AM_HOME`, never in the
+audited repo.
+
+Two internal invocation words steer it, neither typed by a person: `--no-trace` (an audit that is a round of an `/improve` loop, which already has its
+own records: no trace at all) and `--trace <launchId>` (an audit run by a board Measure session: it beats that launch record, writes `outcome: 'failed'`
+when the audit stops on an error, and never creates a record; the Measure session writes the rest).
 
 ### Census
 

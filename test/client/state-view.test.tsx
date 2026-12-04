@@ -1,9 +1,10 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StateView } from '../../client/src/views/State/StateView';
 import { BANDS } from '../bands';
-import type { Measurement, Meta, RowSummary, StateCard, StateView as StateViewData } from '../../shared/types';
+import { toBox, type LaunchRec, type LoopRec } from '../../shared/run-box';
+import type { Box, Measurement, Meta, RowSummary, RunView, StateCard, StateView as StateViewData } from '../../shared/types';
 
 const DIMS = ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security'];
 const meta: Meta = { projectsRoot: '/p', registryCount: 3, dimensions: DIMS, bands: BANDS };
@@ -21,7 +22,7 @@ const bareRow = (state: 'no-run-record' | 'folder-not-found'): RowSummary => ({
 
 const card = (grade: string, score: number, runDay: string, over: Partial<StateCard> = {}): StateCard => ({
   status: 'measured', grade, score, runDay, depth: 'audit', changedSince: 2, runId: `${runDay.replace(/-/g, '')}T100000Z`, tier: 'deep', inScope: 64,
-  readShare: 1, open: { C: 0, I: 0, M: 1 }, ...over
+  readShare: 1, open: { C: 0, I: 0, M: 1 }, buckets: null, ...over
 });
 const na = (reason: string) => ({ status: 'not-applicable' as const, reason });
 
@@ -71,15 +72,20 @@ function only(dims: Partial<Dims>, overall: Data['overall']): Data {
 const json = (body: unknown, status = 200) =>
   Promise.resolve({ ok: status < 400, status, headers: { get: () => 'application/json' }, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 
-function mockApi(view: StateViewData) {
-  const fetchMock = jest.fn((url: string) => (url === `/api/rows/${ID}/state` ? json(view) : json({ message: 'nope' }, 404)));
+function mockApi(view: StateViewData, live?: () => RunView) {
+  const fetchMock = jest.fn((url: string, init?: { method?: string }) => {
+    if (url === `/api/rows/${ID}/state`) return json(view);
+    if (live && url === `/api/rows/${ID}/live`) return json(live());
+    if (url === `/api/rows/${ID}/live/dismiss` && init?.method === 'POST') return Promise.resolve({ ok: true, status: 204, headers: { get: () => null }, text: () => Promise.resolve('') });
+    return json({ message: 'nope' }, 404);
+  });
   (global as unknown as { fetch: unknown }).fetch = fetchMock;
   return fetchMock;
 }
 
-async function renderState(state: Data | null, o: { row?: RowSummary; staleDays?: number } = {}) {
+async function renderState(state: Data | null, o: { row?: RowSummary; staleDays?: number; live?: () => RunView } = {}) {
   const row = o.row ?? okRow();
-  const fetchMock = mockApi({ rowState: row.state, state });
+  const fetchMock = mockApi({ rowState: row.state, state }, o.live);
   render(<StateView rows={[row]} meta={meta} rowId={ID} staleDays={o.staleDays ?? 14} today={TODAY} />);
   if (row.state === 'ok' && state) await screen.findByRole('region', { name: 'State summary' });
   return fetchMock;
@@ -218,24 +224,24 @@ describe('StateView dimension cards', () => {
     expect(c).toHaveClass('unreq');
     expect(c).not.toHaveClass('off');
     expect(within(c).getByText('not measured yet')).toBeInTheDocument();
-    expect(within(c).getByRole('button', { name: /\/audit tests/ })).toBeInTheDocument();
+    expect(within(c).getByRole('button', { name: 'Copy the command' })).toBeInTheDocument();
   });
 
   it.each([
     ['an unscoped row', 'claude-agents-dashboard', ''],
     ['a scoped row', 'brick › apps/web', 'apps/web']
-  ])('the command chip copies /audit <dim> on %s', async (_label, name, scope) => {
+  ])('the icon-only copy button copies /audit <dim> on %s', async (_label, name, scope) => {
     const writeText = jest.fn(() => Promise.resolve());
     Object.assign(navigator, { clipboard: { writeText } });
     await renderState(workedExample(), { row: okRow(name, scope) });
-    fireEvent.click(within(dimCard('tests')).getByRole('button', { name: /\/audit tests/ }));
+    fireEvent.click(within(dimCard('tests')).getByRole('button', { name: 'Copy the command' }));
     expect(writeText).toHaveBeenCalledWith('/audit tests');
   });
 
-  it('the command chip selects its text and says so when the clipboard is unavailable (a non-secure origin)', async () => {
+  it('the copy button selects the command and says so when the clipboard is unavailable (a non-secure origin)', async () => {
     Object.assign(navigator, { clipboard: undefined });
     await renderState(workedExample());
-    const chip = within(dimCard('tests')).getByRole('button', { name: /\/audit tests/ });
+    const chip = within(dimCard('tests')).getByRole('button', { name: 'Copy the command' });
     fireEvent.click(chip);
     expect(chip).toHaveAttribute('title', expect.stringContaining('Copy failed'));
     expect(window.getSelection()?.toString()).toContain('/audit tests');
@@ -294,5 +300,205 @@ describe('StateView states', () => {
     mockApi({ rowState: 'ok', state: null });
     render(<StateView rows={[]} meta={meta} rowId={ID} staleDays={14} today={TODAY} />);
     expect(screen.getByText('No such repo.')).toBeInTheDocument();
+  });
+});
+
+// ---- live run boxes (board-run spec §6, §8; State.dc.html Tweak `running`) ----
+
+const T0 = '2026-12-04T09:00:00.000Z';
+const AT = (min: number) => new Date(Date.parse(T0) + min * 60_000);
+const live = { state: 'live' as const, noWord: false };
+const launchRec = (extra: Partial<LaunchRec> = {}): LaunchRec => ({ launchId: 'L1', kind: 'measure', surface: 'dashboard', status: 'started', depth: 'quick', startedAt: T0, updatedAt: T0, dims: ['tests'], ...extra });
+const loopRec = (extra: Partial<LoopRec> = {}): LoopRec => ({ loopId: 'P1', kind: 'improve', dimension: 'tests', maxRounds: 5, rounds: [], startedAt: T0, ...extra });
+const pr = (n: number, extra: object = {}) => ({ number: n, url: `https://gh/pull/${n}`, ...extra });
+const boxOf = (l: LaunchRec, p: LoopRec | null, liveness: Parameters<typeof toBox>[0]['liveness'] = live, summary?: number): Box =>
+  toBox({ launch: l, loop: p, liveness, agentsPublicUrl: 'http://localhost:4173', summary });
+const view = (dims: Record<string, Box>, o: { repo?: Box | null; live?: boolean } = {}): RunView => ({
+  live: o.live ?? true,
+  repo: o.repo ?? null,
+  dims,
+  allowAutoMerge: null
+});
+const improving = () =>
+  boxOf(
+    launchRec({ kind: 'improve', sessionId: 'S0' }),
+    loopRec({ rounds: [{ n: 1, score: 84 }, { n: 2, score: 91 }], stopCommand: 'node loop.mjs abandon --loop /x', step: { round: 3, at: 'pr-audit', session: 'S2', prs: { fix: pr(212) } } })
+  );
+const reached = () =>
+  boxOf(launchRec({ kind: 'improve' }), loopRec({ outcome: 'reached', reason: '1 fix round · 3 PRs merged', endedAt: AT(41).toISOString(), rounds: [{ n: 1, score: 88, prs: { audit: pr(1), fix: pr(2) } }, { n: 2, score: 100, prs: { audit: pr(3) } }] }), {
+    state: 'ended'
+  });
+const opened = () => boxOf(launchRec({ outcome: 'opened', updatedAt: AT(5).toISOString() }), loopRec({ kind: 'measure', outcome: 'opened', endedAt: AT(5).toISOString(), step: { at: 'pr-audit', prs: { audit: pr(9) } }, rounds: [{ n: 1, prs: { audit: pr(9) } }] }), { state: 'ended' });
+const box = (dim: string) => screen.getByRole('group', { name: new RegExp(`run of ${dim}$`) });
+
+describe('StateView live boxes', () => {
+  beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
+    jest.setSystemTime(AT(24));
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  const tick = (ms = 0) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+  async function show(v: RunView | (() => RunView), o: { state?: Data } = {}) {
+    const fetchMock = await renderState(o.state ?? workedExample(), { live: typeof v === 'function' ? v : () => v });
+    await tick();
+    return fetchMock;
+  }
+  const liveCalls = (f: jest.Mock) => f.mock.calls.filter(([u]) => u === `/api/rows/${ID}/live`).length;
+  const runButton = (dim: string) => within(dimCard(dim)).getByRole('button', { name: 'Run' });
+
+  it('greys every Run with the run-live hover while a run is live, the summary too', async () => {
+    await show(view({ tests: improving() }));
+    const tip = 'tests is running on this repo: one run at a time';
+    for (const dim of ['architecture', 'tests', 'security']) {
+      expect(runButton(dim)).toBeDisabled();
+      expect(runButton(dim)).toHaveAttribute('title', tip);
+    }
+    const sumRun = summary().getByRole('button', { name: 'Run' });
+    expect(sumRun).toBeDisabled();
+    expect(sumRun).toHaveAttribute('title', tip);
+  });
+
+  it('keeps Run enabled when the only box is an opened PR, and draws the box', async () => {
+    await show(view({ runtime: opened() }, { live: false }));
+    expect(runButton('runtime')).toBeEnabled();
+    expect(summary().getByRole('button', { name: 'Run' })).toBeEnabled();
+    const b = within(box('runtime'));
+    expect(b.getByText('PR open · merge it')).toBeInTheDocument();
+    expect(b.getByRole('button', { name: /PR #9/ })).toBeInTheDocument();
+  });
+
+  it('draws no box and an enabled Run when the repo has no run', async () => {
+    await show(view({}, { live: false }));
+    expect(screen.queryByRole('group', { name: /run of/ })).not.toBeInTheDocument();
+    expect(runButton('tests')).toBeEnabled();
+  });
+
+  it('draws an Improve box: head, trail, the current step marked, time, Session and PR on one line, both buttons', async () => {
+    await show(view({ tests: improving() }));
+    const b = within(box('tests'));
+    expect(b.getByText('Improving · 3 of 5')).toBeInTheDocument();
+    expect(b.getByText('24 min')).toBeInTheDocument();
+    // The mock puts a live run's time at the right of the trail row, not in the head.
+    expect(b.getByText('24 min').parentElement).toBe(b.getByText('B 84').closest('.rb-trail')?.parentElement);
+    expect(['B 84', 'A 91', '…'].map((t) => b.getByText(t).textContent)).toEqual(['B 84', 'A 91', '…']);
+    expect(b.getByText('audits PR')).toHaveAttribute('aria-current', 'step');
+    expect(b.getByText('audit + fix')).not.toHaveAttribute('aria-current');
+    const session = b.getByRole('button', { name: 'Session' });
+    const prBtn = b.getByRole('button', { name: /PR #212/ });
+    expect(session.parentElement).toBe(prBtn.parentElement);
+    expect(b.queryByRole('link')).not.toBeInTheDocument();
+    expect(b.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument();
+  });
+
+  it('Session opens the session url and PR opens the PR, each in a new window', async () => {
+    const open = jest.spyOn(window, 'open').mockImplementation(() => null);
+    await show(view({ tests: improving() }));
+    fireEvent.click(within(box('tests')).getByRole('button', { name: 'Session' }));
+    expect(open).toHaveBeenCalledWith('http://localhost:4173/?session=S2', '_blank', 'noopener');
+    fireEvent.click(within(box('tests')).getByRole('button', { name: /PR #212/ }));
+    expect(open).toHaveBeenCalledWith('https://gh/pull/212', '_blank', 'noopener');
+    open.mockRestore();
+  });
+
+  it('Session hover on a loop shows "To stop it, run:" and the stop command; a Desktop audit says where it opens', async () => {
+    const desk = boxOf(launchRec({ surface: 'desktop', sessionId: 'S7', dims: ['runtime'] }), null);
+    await show(view({ tests: improving(), runtime: desk }, { live: true }));
+    expect(within(box('tests')).getByRole('button', { name: 'Session' })).toHaveAttribute('title', 'To stop it, run: node loop.mjs abandon --loop /x');
+    expect(within(box('runtime')).getByRole('button', { name: 'Session' })).toHaveAttribute('title', expect.stringContaining('desktop app'));
+  });
+
+  it('marks a CI-fix step with its hover', async () => {
+    const ci = boxOf(launchRec({ kind: 'improve' }), loopRec({ rounds: [{ n: 1, score: 84 }], step: { round: 2, at: 'ci-fix' } }));
+    await show(view({ tests: ci }));
+    expect(within(box('tests')).getByText('fix PR')).toHaveAttribute('title', 'fixing a red check');
+  });
+
+  it('draws an ended box: head, trail, reason, and "<k> PRs" opening a list of PR buttons', async () => {
+    const open = jest.spyOn(window, 'open').mockImplementation(() => null);
+    await show(view({ security: reached() }, { live: false }));
+    const b = within(box('security'));
+    expect(b.getByText('Reached 100')).toBeInTheDocument();
+    expect(b.getByText('B 88')).toBeInTheDocument();
+    expect(b.getByText('1 fix round · 3 PRs merged')).toBeInTheDocument();
+    expect(b.queryByRole('button', { name: /^PR #/ })).not.toBeInTheDocument();
+    fireEvent.click(b.getByRole('button', { name: '3 PRs' }));
+    expect(['PR #1', 'PR #2', 'PR #3'].map((n) => b.getByRole('button', { name: new RegExp(`^${n}`) }).textContent)).toEqual(['PR #1', 'PR #2', 'PR #3']);
+    fireEvent.click(b.getByRole('button', { name: /^PR #2/ }));
+    expect(open).toHaveBeenCalledWith('https://gh/pull/2', '_blank', 'noopener');
+    open.mockRestore();
+  });
+
+  it('× dismisses an ended box: posts the id, the box goes', async () => {
+    const fetchMock = await show(view({ security: reached() }, { live: false }));
+    fireEvent.click(within(box('security')).getByRole('button', { name: 'Dismiss' }));
+    await tick();
+    expect(fetchMock).toHaveBeenCalledWith(`/api/rows/${ID}/live/dismiss`, expect.objectContaining({ method: 'POST', body: JSON.stringify({ loopId: 'P1' }) }));
+    expect(screen.queryByRole('group', { name: /run of security/ })).not.toBeInTheDocument();
+  });
+
+  it('a box with no word keeps the run live and still carries ×', async () => {
+    const quiet = boxOf(launchRec(), null, { state: 'live', noWord: true, quietMin: 7 });
+    await show(view({ runtime: quiet }));
+    const b = within(box('runtime'));
+    expect(b.getByText('no word from the run for 7 min')).toBeInTheDocument();
+    expect(b.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
+    expect(runButton('tests')).toBeDisabled();
+  });
+
+  it('draws the summary box under the facts for a whole-repo Measure, and the same box on the cards it measures', async () => {
+    const whole = boxOf(launchRec({ dims: null, depth: 'deep' }), loopRec({ kind: 'measure', step: { at: 'pr-audit', prs: { audit: pr(214) } } }), live, 7);
+    await show(view({ tests: whole, security: whole }, { repo: whole }));
+    const s = within(screen.getByRole('region', { name: 'State summary' }));
+    expect(s.getByText('Auditing the whole repo · deep')).toBeInTheDocument();
+    expect(s.getByText('7 dimensions · one PR')).toBeInTheDocument();
+    expect(s.getByRole('button', { name: /PR #214/ })).toBeInTheDocument();
+    expect(within(box('tests')).getByText('Auditing the whole repo · deep')).toBeInTheDocument();
+  });
+
+  it('refetches the run view every 5 s while live', async () => {
+    const f = await show(view({ tests: improving() }));
+    expect(liveCalls(f)).toBe(1);
+    await tick(5000);
+    expect(liveCalls(f)).toBe(2);
+    await tick(5000);
+    expect(liveCalls(f)).toBe(3);
+  });
+
+  it('sets no timer when nothing is live', async () => {
+    const f = await show(view({}, { live: false }));
+    await tick(30_000);
+    expect(liveCalls(f)).toBe(1);
+  });
+
+  it('stops polling once the run is over', async () => {
+    let now = view({ tests: improving() });
+    const f = await show(() => now);
+    now = view({ tests: reached() }, { live: false });
+    await tick(5000);
+    expect(liveCalls(f)).toBe(2);
+    await tick(20_000);
+    expect(liveCalls(f)).toBe(2);
+    expect(within(box('tests')).getByText('Reached 100')).toBeInTheDocument();
+  });
+
+  it('refetches when the tab becomes visible', async () => {
+    const f = await show(view({}, { live: false }));
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await tick();
+    expect(liveCalls(f)).toBe(1);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await tick();
+    expect(liveCalls(f)).toBe(2);
+  });
+
+  it('opens the Run modal from the card with that dimension', async () => {
+    await show(view({}, { live: false }));
+    fireEvent.click(runButton('tests'));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 });

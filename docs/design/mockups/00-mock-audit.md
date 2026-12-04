@@ -92,3 +92,5 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | BR | StateRunModal | Improve auto-merge note | red, Run disabled | same text plus "(as last seen; the session checks again)"; Run stays enabled, since the value is a past preflight's (BR §8) |
 | BR | StateRunModal | Improve dimension never scored | not drawn | disabled with "measure it first" (BR §8) |
 | BR | StateRunModal | Improve with no dimension below 100 | not drawn | the tab reads "Nothing to improve: no scored dimension is below 100", Run disabled (BR §8) |
+| BR | State | "<k> PRs" button on reached, stopped and budget boxes | "3 PRs" with the external-link arrow | no arrow: it opens the list of the loop's PRs in the box, and each PR button in the list carries the arrow (BR §6) |
+| BR | StateRunModal | stat tiles' labels | "input tokens, estimated", "files since measured" | "est. tokens", "changed": the names BR §8 gives the tiles, the first still labelled an estimate |

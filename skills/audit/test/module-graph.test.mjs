@@ -38,8 +38,8 @@ test("the import scan follows multi-line import lists (scope.mjs reaches census.
   assert.ok(graph(["scope.mjs"]).has("census.mjs"));
 });
 
-test("skill.ts loads exactly run-schema, dimensions, register, grade, report-name and state", () => {
-  assert.deepEqual(boardRoots().sort(), ["dimensions.mjs", "grade.mjs", "register.mjs", "report-name.mjs", "run-schema.mjs", "state.mjs"]);
+test("skill.ts loads exactly run-schema, dimensions, register, grade, report-name, state and launch-record", () => {
+  assert.deepEqual(boardRoots().sort(), ["dimensions.mjs", "grade.mjs", "launch-record.mjs", "register.mjs", "report-name.mjs", "run-schema.mjs", "state.mjs"]);
 });
 
 test("the board's modules reach none of runjson, checkpoint, reads, record, ledger or census", () => {
@@ -67,7 +67,7 @@ test("docs-sync's md-links.mjs, which census and scope import, imports no skill 
 });
 
 const IMPROVE_DIR = path.join(SKILL_DIR, "..", "improve");
-const IMPROVE_AUDIT_IMPORTS = ["grade", "dimensions", "run-schema", "report-name", "cli", "git", "identity", "register"].map((n) => `../audit/${n}.mjs`);
+const IMPROVE_AUDIT_IMPORTS = ["grade", "dimensions", "run-schema", "report-name", "cli", "git", "identity", "register", "launch-record"].map((n) => `../audit/${n}.mjs`);
 
 /** Every static `import … from` / `export … from` specifier of a source text, relative or bare. */
 const specifiers = (src) => [...src.matchAll(/^\s*(?:import|export)\b[^;]*?\bfrom\s*["']([^"']+)["']|^\s*import\s*["']([^"']+)["']/gm)].map((m) => m[1] ?? m[2]);
@@ -81,7 +81,7 @@ test("nothing under skills/audit/ imports from skills/improve/ (the dependency r
   }
 });
 
-test("skills/improve/*.mjs import only built-ins, siblings and the eight allowed ../audit/ modules", () => {
+test("skills/improve/*.mjs import only built-ins, siblings and the nine allowed ../audit/ modules", () => {
   const files = fs.readdirSync(IMPROVE_DIR).filter((f) => f.endsWith(".mjs"));
   assert.ok(files.length > 5, "found no improve modules");
   for (const f of files) {

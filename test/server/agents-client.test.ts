@@ -1,0 +1,138 @@
+import { AgentsClient } from '../../server/src/agents/agents.client';
+import { deadUrl, startStub } from './agents-stub';
+
+const OFF = { reachable: false, spawnAvailable: false, desktopAvailable: false, spawnMaxPermission: null };
+const saved = { ...process.env };
+afterEach(() => {
+  for (const k of ['AM_AGENTS_URL', 'AM_AGENTS_PUBLIC_URL', 'AM_AGENTS_TOKEN']) {
+    if (saved[k] === undefined) delete process.env[k];
+    else process.env[k] = saved[k];
+  }
+});
+
+describe('AgentsClient', () => {
+  const client = new AgentsClient();
+
+  it('reads its three variables per call, with defaults', () => {
+    delete process.env.AM_AGENTS_URL;
+    delete process.env.AM_AGENTS_PUBLIC_URL;
+    delete process.env.AM_AGENTS_TOKEN;
+    expect(client.config()).toEqual({ url: 'http://host.docker.internal:4173', publicUrl: 'http://localhost:4173', token: '' });
+    process.env.AM_AGENTS_URL = 'http://x:1/';
+    process.env.AM_AGENTS_TOKEN = 't';
+    expect(client.config()).toMatchObject({ url: 'http://x:1', token: 't' });
+  });
+
+  it('health reads the three booleans and the permission ceiling, with the bearer token', async () => {
+    const stub = await startStub({ 'GET /api/health': { body: { spawnAvailable: true, spawnMaxPermission: 'auto', desktopAvailable: false } } });
+    process.env.AM_AGENTS_URL = stub.url;
+    process.env.AM_AGENTS_TOKEN = 'secret';
+    expect(await client.health()).toEqual({ reachable: true, spawnAvailable: true, desktopAvailable: false, spawnMaxPermission: 'auto' });
+    expect(stub.seen[0].auth).toBe('Bearer secret');
+    await stub.close();
+  });
+
+  it('health is strict: only literal true counts and an unknown ceiling is null', async () => {
+    const stub = await startStub({ 'GET /api/health': { body: { spawnAvailable: 'yes', desktopAvailable: 1, spawnMaxPermission: 'root' } } });
+    process.env.AM_AGENTS_URL = stub.url;
+    expect(await client.health()).toEqual({ reachable: true, spawnAvailable: false, desktopAvailable: false, spawnMaxPermission: null });
+    await stub.close();
+  });
+
+  it('connection refused is all false', async () => {
+    process.env.AM_AGENTS_URL = await deadUrl();
+    expect(await client.health()).toEqual(OFF);
+  });
+
+  it('a non-2xx health is all false', async () => {
+    const stub = await startStub({ 'GET /api/health': { status: 401 } });
+    process.env.AM_AGENTS_URL = stub.url;
+    expect(await client.health()).toEqual(OFF);
+    await stub.close();
+  });
+
+  it('a hang past 3 s is all false', async () => {
+    const stub = await startStub({ 'GET /api/health': { hang: true } });
+    process.env.AM_AGENTS_URL = stub.url;
+    const t0 = Date.now();
+    expect(await client.health()).toEqual(OFF);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(2900);
+    expect(Date.now() - t0).toBeLessThan(5000);
+    await stub.close();
+  });
+
+  it('a body that stalls after the headers is all false within the timeout', async () => {
+    const stub = await startStub({ 'GET /api/health': { stall: true } });
+    process.env.AM_AGENTS_URL = stub.url;
+    const c = new AgentsClient();
+    c.timeoutMs = 300;
+    const t0 = Date.now();
+    expect(await c.health()).toEqual(OFF);
+    expect(Date.now() - t0).toBeLessThan(2000);
+    await stub.close();
+  });
+
+  it('spawn has its own budget and a timeout is a refusal', async () => {
+    const stub = await startStub({ 'POST /api/spawn': { hang: true } });
+    process.env.AM_AGENTS_URL = stub.url;
+    const c = new AgentsClient();
+    c.spawnTimeoutMs = 300;
+    expect(await c.spawn({ project: '-a', prompt: 'p', surface: 'dashboard', permissionMode: 'auto', oneShot: true })).toEqual({ refused: 'the dashboard did not answer' });
+    await stub.close();
+  });
+
+  it('projectFor matches the repo path against the dashboard project list', async () => {
+    const stub = await startStub({
+      'GET /api/configs': { body: { projects: [{ dirName: '-a', path: '/a' }, { dirName: '-b', path: '/b' }, { dirName: 'bad' }] } }
+    });
+    process.env.AM_AGENTS_URL = stub.url;
+    expect(await client.projectFor('/b')).toBe('-b');
+    expect(await client.projectFor('/zzz')).toBeNull();
+    await stub.close();
+  });
+
+  it('projectFor is null when the dashboard is down', async () => {
+    process.env.AM_AGENTS_URL = await deadUrl();
+    expect(await client.projectFor('/a')).toBeNull();
+  });
+
+  it('spawn posts the body and returns the session id', async () => {
+    const stub = await startStub({ 'POST /api/spawn': { body: { sessionId: 's-1' } } });
+    process.env.AM_AGENTS_URL = stub.url;
+    process.env.AM_AGENTS_TOKEN = 'secret';
+    const out = await client.spawn({ project: '-a', prompt: '/improve tests to 90 max 3', model: 'opus', effort: 'high', surface: 'dashboard', permissionMode: 'auto', oneShot: true });
+    expect(out).toEqual({ sessionId: 's-1' });
+    expect(stub.seen[0].auth).toBe('Bearer secret');
+    expect(stub.seen[0].body).toEqual({ project: '-a', prompt: '/improve tests to 90 max 3', model: 'opus', effort: 'high', surface: 'dashboard', permissionMode: 'auto', oneShot: true });
+    await stub.close();
+  });
+
+  it('spawn omits model and effort when absent', async () => {
+    const stub = await startStub({ 'POST /api/spawn': { body: { sessionId: 's-1' } } });
+    process.env.AM_AGENTS_URL = stub.url;
+    await client.spawn({ project: '-a', prompt: 'p', surface: 'desktop', permissionMode: 'auto', oneShot: false });
+    expect(stub.seen[0].body).toEqual({ project: '-a', prompt: 'p', surface: 'desktop', permissionMode: 'auto', oneShot: false });
+    await stub.close();
+  });
+
+  it('spawn 4xx is a refusal carrying the dashboard reason', async () => {
+    const stub = await startStub({ 'POST /api/spawn': { status: 400, body: { error: 'unknown project: -a' } } });
+    process.env.AM_AGENTS_URL = stub.url;
+    expect(await client.spawn({ project: '-a', prompt: 'p', surface: 'dashboard', permissionMode: 'auto', oneShot: true })).toEqual({ refused: 'unknown project: -a' });
+    await stub.close();
+  });
+
+  it('spawn with no reason or no session id is still a refusal', async () => {
+    const stub = await startStub({ 'POST /api/spawn': { status: 200, body: {} } });
+    process.env.AM_AGENTS_URL = stub.url;
+    expect(await client.spawn({ project: '-a', prompt: 'p', surface: 'dashboard', permissionMode: 'auto', oneShot: true })).toEqual({ refused: 'the dashboard returned no session id' });
+    await stub.close();
+  });
+
+  it('spawn with the dashboard down is a refusal', async () => {
+    process.env.AM_AGENTS_URL = await deadUrl();
+    expect(await client.spawn({ project: '-a', prompt: 'p', surface: 'dashboard', permissionMode: 'auto', oneShot: true })).toEqual({
+      refused: expect.stringContaining('did not answer')
+    });
+  });
+});
