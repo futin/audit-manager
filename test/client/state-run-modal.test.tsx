@@ -150,6 +150,21 @@ describe('RunModal: opened from the State page', () => {
     fireEvent.click(dlg().getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+
+  it('a successful launch reads the run view again, so the card can show the new run', async () => {
+    await stateView();
+    const liveReads = () => (global.fetch as jest.Mock).mock.calls.filter(([u]) => u === `/api/rows/${ID}/live`).length;
+    const testsCard = screen.getByRole('heading', { name: 'tests', level: 3 }).closest('.sv-card') as HTMLElement;
+    fireEvent.click(within(testsCard).getByRole('button', { name: 'Run' }));
+    await waitFor(() => expect(dlg().getByRole('button', { name: /^Run audit$/ })).toBeEnabled());
+    await settle();
+    const before = liveReads();
+    fireEvent.click(runBtn());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await settle();
+    // One read for the modal's own open is already counted; the page's reload after the 200 is the extra one.
+    expect(liveReads()).toBeGreaterThan(before);
+  });
 });
 
 describe('RunModal: Improve', () => {

@@ -36,7 +36,7 @@ export function StateView({ rows, meta, rowId, staleDays, today = todayLocal() }
   const [runFrom, setRunFrom] = useState<string | null | undefined>(undefined);
   const current = useRowLoad<StateViewData>(rowId, row?.state === 'ok', runSet, (signal) => getState(rowId, { signal }));
   // The run view: boxes of what is running or just ended, refetched every 5 s while one is live (board-run spec §6).
-  const { view: runView, drop } = useLiveRun(rowId, row?.state === 'ok', runSet);
+  const { view: runView, drop, reload } = useLiveRun(rowId, row?.state === 'ok', runSet);
   // Elapsed times read this clock; it moves with every poll and a minute tick, so a quiet box does not freeze.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -138,7 +138,7 @@ export function StateView({ rows, meta, rowId, staleDays, today = todayLocal() }
       </section>
       <Measurements measurements={state.measurements} basisSize={state.basis.size} rowId={rowId} today={today} />
       {runFrom !== undefined && (
-        <RunModal rowId={rowId} repoName={row.name} state={state} dims={meta.dimensions} bands={meta.bands} from={{ dim: runFrom }} onClose={() => setRunFrom(undefined)} today={today} />
+        <RunModal rowId={rowId} repoName={row.name} state={state} dims={meta.dimensions} bands={meta.bands} from={{ dim: runFrom }} onLaunched={reload} onClose={() => setRunFrom(undefined)} today={today} />
       )}
     </section>
   );

@@ -19,6 +19,8 @@ export type RunModalProps = {
   bands: Meta['bands'];
   /** The card it opened from, or null for the summary. */
   from: { dim: string | null };
+  /** Called when the board accepted the launch, before the modal closes: the page reads the run view again so the card shows "Starting…". */
+  onLaunched?: () => void;
   onClose: () => void;
   today: string;
 };
@@ -67,7 +69,7 @@ const Field = ({ label, htmlFor, children, tight }: { label: string; htmlFor?: s
 );
 
 /** The Run modal (`StateRunModal.dc.html`): Measure or Improve a dimension, and post the launch. */
-export function RunModal({ rowId, repoName, state, dims, bands, from, onClose, today }: RunModalProps) {
+export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched, onClose, today }: RunModalProps) {
   const applicable = dims.filter((d) => state.dims[d]?.status !== 'not-applicable');
   const scores = Object.fromEntries(dims.map((d) => [d, score(state.dims[d] ?? null)]));
   const improvable = applicable.filter((d) => (scores[d] ?? 100) < 100);
@@ -179,6 +181,7 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onClose, t
     setError(null);
     try {
       await postLaunch(rowId, checked.ok);
+      onLaunched?.();
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The launch failed.');
