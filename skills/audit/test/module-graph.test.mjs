@@ -66,6 +66,32 @@ test("docs-sync's md-links.mjs, which census and scope import, imports no skill 
   assert.deepEqual(relativeImports("../docs-sync/tools/md-links.mjs"), []);
 });
 
+const IMPROVE_DIR = path.join(SKILL_DIR, "..", "improve");
+const IMPROVE_AUDIT_IMPORTS = ["grade", "dimensions", "run-schema", "report-name", "cli", "git", "identity", "register"].map((n) => `../audit/${n}.mjs`);
+
+/** Every static `import … from` / `export … from` specifier of a source text, relative or bare. */
+const specifiers = (src) => [...src.matchAll(/^\s*(?:import|export)\b[^;]*?\bfrom\s*["']([^"']+)["']|^\s*import\s*["']([^"']+)["']/gm)].map((m) => m[1] ?? m[2]);
+
+test("nothing under skills/audit/ imports from skills/improve/ (the dependency runs one way)", () => {
+  const files = fs.readdirSync(SKILL_DIR, { recursive: true }).filter((f) => f.endsWith(".mjs"));
+  assert.ok(files.length > 10, "found no audit modules");
+  for (const f of files) {
+    const bad = specifiers(fs.readFileSync(path.join(SKILL_DIR, f), "utf8")).filter((s) => /\bimprove\b/.test(s));
+    assert.deepEqual(bad, [], `${f} imports from skills/improve/`);
+  }
+});
+
+test("skills/improve/*.mjs import only built-ins, siblings and the eight allowed ../audit/ modules", () => {
+  const files = fs.readdirSync(IMPROVE_DIR).filter((f) => f.endsWith(".mjs"));
+  assert.ok(files.length > 5, "found no improve modules");
+  for (const f of files) {
+    for (const s of specifiers(fs.readFileSync(path.join(IMPROVE_DIR, f), "utf8"))) {
+      const ok = s.startsWith("node:") || /^\.\/[\w-]+\.mjs$/.test(s) || IMPROVE_AUDIT_IMPORTS.includes(s);
+      assert.ok(ok, `${f} imports ${s}`);
+    }
+  }
+});
+
 test("census.mjs no longer exports DIMENSIONS, GREP_DIMENSIONS or countLines", async () => {
   const keys = Object.keys(await import("../census.mjs"));
   for (const name of ["DIMENSIONS", "GREP_DIMENSIONS", "countLines"]) assert.ok(!keys.includes(name), name);

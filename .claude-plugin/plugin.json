@@ -1,6 +1,6 @@
 {
   "name": "audit-manager",
-  "description": "Incremental whole-repo audit (/audit) with a coverage ledger, docs-sync (/docs-sync) for reference docs, tests-sync (/tests-sync) for test coverage stamps, and fe-arch (/fe-arch) for frontend architecture reviews",
-  "version": "0.3.0",
+  "description": "Incremental whole-repo audit (/audit) with a coverage ledger, docs-sync (/docs-sync) for reference docs, tests-sync (/tests-sync) for test coverage stamps, fe-arch (/fe-arch) for frontend architecture reviews, and improve (/improve) to raise one dimension's grade through unattended audit-fix-PR rounds",
+  "version": "0.4.0",
   "license": "MIT"
 }

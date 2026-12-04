@@ -9,6 +9,12 @@ docs:
   - path: docs/subsystems/audit-skill.md
     kind: subsystem
     note: the /audit pipeline — census, scope, auditor fan-out, record, render, register
+  - path: docs/subsystems/improve-skill.md
+    kind: subsystem
+    note: the /improve loop — preflight, driver, headless rounds, PRs, stop rules, specialists
+  - path: docs/subsystems/improve-json.md
+    kind: subsystem
+    note: loop.json, round-<n>.json and ci-fix-r<n>.json schema 1, the improve loop's state files
   - path: docs/subsystems/board.md
     kind: subsystem
     note: the read-only board — Nest API, React client, shared types, registry
@@ -47,6 +53,12 @@ out-of-scope:
     reason: the skill's own instructions, not a reference doc
   - path: skills/docs-sync/references/
     reason: the skill's reference prose, read by the skill at run time
+  - path: skills/improve/SKILL.md
+    reason: the skill's own instructions, not a reference doc
+  - path: skills/improve-round/SKILL.md
+    reason: the skill's own instructions, not a reference doc
+  - path: skills/improve/references/
+    reason: the round session's specialist prose, read by the skill at run time
   - path: skills/fe-arch/SKILL.md
     reason: the skill's own instructions, not a reference doc
   - path: skills/fe-arch/references/
@@ -56,6 +68,8 @@ out-of-scope:
   - path: .github/pull_request_template.md
     reason: PR template
 overlap-ok:
+  - pair: docs/subsystems/improve-skill.md ~ docs/subsystems/improve-json.md
+    reason: same scripts, different register — the loop that writes the state files vs the files' schema
   - pair: docs/subsystems/audit-skill.md ~ docs/subsystems/run-json.md
     reason: same scripts, different register — the pipeline that writes the record vs the record's schema
   - pair: docs/subsystems/audit-skill.md ~ docs/subsystems/coverage-json.md

@@ -1,10 +1,11 @@
 # audit-manager — overview
 
-audit-manager is two things in one repo. The Claude Code plugin under `skills/` holds four skills: `/audit` (`skills/audit/`) audits a whole repo across fixed
+audit-manager is two things in one repo. The Claude Code plugin under `skills/` holds five skills: `/audit` (`skills/audit/`) audits a whole repo across fixed
 dimensions and writes a severity-ranked report, a machine-readable run record and a coverage ledger into that repo's `audits/` folder; `/docs-sync`
 (`skills/docs-sync/`) keeps reference docs in line with the code by each doc's provenance stamp, against `docs/.docs-sync.yml`; `/tests-sync`
 (`skills/tests-sync/`) measures test coverage per source file and stamps it in the measured repo's `.tests-sync/` (`/audit` never writes it); `/fe-arch`
-(`skills/fe-arch/`) reviews a frontend's architecture read-only, from a measurement and 42 vendored rules. The board under
+(`skills/fe-arch/`) reviews a frontend's architecture read-only, from a measurement and 42 vendored rules; `/improve` (`skills/improve/`, with the headless `skills/improve-round/`) raises one dimension's grade through
+unattended audit-fix-PR rounds. The board under
 `server/`, `client/` and `shared/` is a local, read-only web app that charts those records across every repo the skill has audited. The two meet only through
 files on disk and six skill modules the board imports; neither calls the other. Install, run and develop commands are in the [README](../README.md).
 
@@ -12,6 +13,9 @@ files on disk and six skill modules the board imports; neither calls the other. 
 
 - [subsystems/audit-skill.md](subsystems/audit-skill.md) — the `/audit` pipeline: census, scope, auditor fan-out, prior findings, grading, record, render,
   ledger, registration, and the side tools (seed, merge, legacy import).
+- [subsystems/improve-skill.md](subsystems/improve-skill.md) — the `/improve` loop: preflight, the detached driver, headless rounds, PRs and merges, stop
+  rules and specialists.
+- [subsystems/improve-json.md](subsystems/improve-json.md) — `loop.json`, `round-<n>.json` and `ci-fix-r<n>.json` schema 1, the improve loop's state files.
 - [subsystems/board.md](subsystems/board.md) — the read-only board: the Nest API, the React client, the skill bridge, settings, releases and the security
   invariants that keep it read-only and loopback-only.
 - [subsystems/run-json.md](subsystems/run-json.md) — `run.json` schema 1, the per-run record the skill writes and the board reads.
@@ -57,6 +61,9 @@ the docs above describe what the code does now.
   gates PRs on it ([`skills/tests-sync/`](../skills/tests-sync/SKILL.md)). `/audit` will read that stamp for its tests section (a later PR); today the two
   share the test-path rules in [`skills/audit/test-paths.mjs`](../skills/audit/test-paths.mjs). Runner detection stays in the census, and tests-sync's
   bootstrap reads it through the census CLI.
+- **/improve drives /audit, one way.** `skills/improve/` imports a fixed set of `skills/audit/` modules (grade, dimensions, run-schema, report-name, cli, git,
+  identity, register); nothing under `skills/audit/` imports it, and a module-graph test holds that. It never writes `audits/` itself: each round's audit
+  is a headless `/audit` session whose files are committed unedited. See [improve-skill.md](subsystems/improve-skill.md).
 - **The plugin ships only the skills.** The published paths are `.claude-plugin`, `skills` and `docs` ([`bin/plugin-sync.js`](../bin/plugin-sync.js)); the
   board stays in the checkout. `docs` ships because the skill's instructions point at the record schema at runtime.
 
