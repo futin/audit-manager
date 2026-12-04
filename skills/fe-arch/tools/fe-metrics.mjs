@@ -158,6 +158,52 @@ function resolveFile(base, isFile) {
   return { abs: base, found: false };
 }
 
+/**
+ * The path aliases of the nearest `tsconfig.json` at or above `root` (not above `stopAt`): `{ source, resolve }`, where `resolve(spec)` returns the
+ * unresolved absolute base for an aliased specifier, or null. `extends` and `tsconfig.app.json` are not followed; an unparseable file warns on stderr.
+ */
+function loadAliases(root, stopAt) {
+  const none = { source: "none", resolve: () => null };
+  const limit = stopAt === undefined ? undefined : path.resolve(stopAt);
+  let dir = root;
+  let file;
+  for (;;) {
+    const candidate = path.join(dir, "tsconfig.json");
+    if (fs.existsSync(candidate)) {
+      file = candidate;
+      break;
+    }
+    const parent = path.dirname(dir);
+    if (dir === limit || parent === dir) return none;
+    dir = parent;
+  }
+  let config;
+  try {
+    config = JSON.parse(stripComments(fs.readFileSync(file, "utf8")).replace(/,(\s*[}\]])/g, "$1"));
+  } catch (err) {
+    process.stderr.write(`fe-metrics: cannot parse ${file} (${err.message}); scanning without aliases\n`);
+    return none;
+  }
+  const options = config?.compilerOptions ?? {};
+  const paths = options.paths;
+  if (!paths || typeof paths !== "object") return none;
+  const base = typeof options.baseUrl === "string" ? path.resolve(dir, options.baseUrl) : dir;
+  const exact = new Map();
+  const prefixes = [];
+  for (const [key, targets] of Object.entries(paths)) {
+    if (!Array.isArray(targets) || typeof targets[0] !== "string") continue;
+    if (key.endsWith("/*")) prefixes.push([key.slice(0, -1), targets[0]]);
+    else if (!key.includes("*")) exact.set(key, targets[0]);
+  }
+  prefixes.sort((a, b) => b[0].length - a[0].length);
+  const resolve = (spec) => {
+    if (exact.has(spec)) return path.resolve(base, exact.get(spec));
+    for (const [prefix, target] of prefixes) if (spec.startsWith(prefix)) return path.resolve(base, target.replace("*", spec.slice(prefix.length)));
+    return null;
+  };
+  return { source: `tsconfig ${file}`, resolve };
+}
+
 const byEdgeOrder = (a, b) => b.count - a.count || cmp(a.from, b.from) || cmp(a.to, b.to);
 function cmp(a, b) {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -190,6 +236,7 @@ export function scan(root, opts = {}) {
     return fileCache.get(p);
   };
 
+  const aliases = loadAliases(absRoot, opts.stopAt);
   const files = walk(absRoot);
   const totals = { files: files.length, imports: 0, typeOnlyImports: 0, deepRelativeImports: 0, barrelFiles: 0 };
   const edgeMap = new Map();
@@ -207,8 +254,9 @@ export function scan(root, opts = {}) {
       if (imp.typeOnly) totals.typeOnlyImports++;
       if (imp.spec.startsWith("../../../")) totals.deepRelativeImports++;
       const relative = imp.spec === "." || imp.spec === ".." || imp.spec.startsWith("./") || imp.spec.startsWith("../");
-      if (!relative) continue;
-      const target = resolveFile(path.resolve(path.dirname(abs), imp.spec), isFile);
+      const base = relative ? path.resolve(path.dirname(abs), imp.spec) : aliases.resolve(imp.spec);
+      if (base === null) continue;
+      const target = resolveFile(base, isFile);
       if (!EDGE_EXTS.has(path.extname(target.abs))) continue;
       const targetRel = path.relative(absRoot, target.abs).split(path.sep).join("/");
       const toLayer = targetRel.startsWith("../") || targetRel === ".." || path.isAbsolute(targetRel) ? OUTSIDE : layerOf(targetRel);
@@ -237,5 +285,5 @@ export function scan(root, opts = {}) {
     if (layers.length === 1 && isFeatureLayer(layers[0])) singleFeature.push({ file: rel, feature: layers[0] });
   }
   const largest = sizes.sort((a, b) => b.lines - a.lines || cmp(a.file, b.file)).slice(0, MAX_LARGEST);
-  return { root: absRoot, aliasSource: "none", totals, edges, upward, crossFeature, singleFeature, largest };
+  return { root: absRoot, aliasSource: aliases.source, totals, edges, upward, crossFeature, singleFeature, largest };
 }

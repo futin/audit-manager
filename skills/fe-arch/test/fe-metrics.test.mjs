@@ -237,3 +237,63 @@ test("largest: top 15 by non-blank, non-comment lines, ties by path", () => {
   assert.deepEqual(m.largest[2], { file: "lib/t00.ts", lines: 1 });
   assert.equal(m.largest[14].file, "lib/t12.ts");
 });
+
+/** A repo dir R holding `files`; the scan root is R/src and the tsconfig search stops at R. */
+function aliasScan(files) {
+  const R = tree(files);
+  return { R, m: scan(path.join(R, "src"), { stopAt: R }) };
+}
+
+const usesX = { "src/components/board/A.tsx": "import x from '@/lib/x'\n", "src/lib/x.ts": "" };
+
+test("tsconfig paths: a prefix/* alias resolves to its layer and names the source", () => {
+  const { R, m } = aliasScan({ ...usesX, "tsconfig.json": '{ "compilerOptions": { "paths": { "@/*": ["src/*"] } } }' });
+  assert.ok(edge(m, "components/board", "lib"));
+  assert.equal(m.aliasSource, `tsconfig ${path.join(R, "tsconfig.json")}`);
+});
+
+test("tsconfig paths resolve against baseUrl when set", () => {
+  const { m } = aliasScan({ ...usesX, "tsconfig.json": '{ "compilerOptions": { "baseUrl": "./src", "paths": { "@/*": ["*"] } } }' });
+  assert.ok(edge(m, "components/board", "lib"));
+});
+
+test("an exact alias key resolves whole", () => {
+  const { m } = aliasScan({
+    "src/components/board/A.tsx": "import c from '~cfg'\n",
+    "src/lib/config.ts": "",
+    "tsconfig.json": '{ "compilerOptions": { "paths": { "~cfg": ["src/lib/config.ts"] } } }',
+  });
+  assert.ok(edge(m, "components/board", "lib"));
+});
+
+test("a tsconfig with comments and trailing commas parses", () => {
+  const { m } = aliasScan({
+    ...usesX,
+    "tsconfig.json": '{\n  // paths\n  "compilerOptions": { /* x */ "paths": { "@/*": ["src/*",], }, },\n}\n',
+  });
+  assert.ok(edge(m, "components/board", "lib"));
+});
+
+test("an unparseable tsconfig warns on stderr and scans without aliases", () => {
+  const writes = [];
+  const orig = process.stderr.write;
+  process.stderr.write = (chunk) => (writes.push(String(chunk)), true);
+  let R, m;
+  try {
+    ({ R, m } = aliasScan({ ...usesX, "tsconfig.json": "{ nope" }));
+  } finally {
+    process.stderr.write = orig;
+  }
+  assert.equal(m.aliasSource, "none");
+  assert.ok(writes.join("").includes(path.join(R, "tsconfig.json")));
+  assert.deepEqual(m.edges, []);
+});
+
+test("no tsconfig, or one without paths, means no aliases", () => {
+  const none = aliasScan(usesX).m;
+  assert.equal(none.aliasSource, "none");
+  assert.deepEqual(none.edges, []);
+  const bare = aliasScan({ ...usesX, "tsconfig.json": '{ "compilerOptions": { "strict": true } }' }).m;
+  assert.equal(bare.aliasSource, "none");
+  assert.deepEqual(bare.edges, []);
+});
