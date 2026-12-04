@@ -92,7 +92,7 @@ export function toBox({ launch, loop, liveness, agentsPublicUrl, summary }: BoxI
   const ended = liveness.state === 'ended' || !!(loop?.outcome ?? launch.outcome);
   const outcome = loop?.outcome ?? launch.outcome;
 
-  const sessionId = surface === 'desktop' ? launch.sessionId : (loop?.step?.session ?? launch.sessionId ?? [...rounds].reverse().find((r) => r.session)?.session);
+  const sessionId = surface === 'desktop' ? launch.sessionId : (loop?.step?.session ?? [...rounds].reverse().find((r) => r.session)?.session ?? launch.sessionId);
   const stop = loop?.stopCommand ?? null;
   const session: Box['session'] = sessionId
     ? {

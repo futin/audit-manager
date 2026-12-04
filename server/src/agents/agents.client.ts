@@ -29,7 +29,8 @@ export type SpawnRequest = {
 export type HealthAnswer = AgentsHealth & { spawnMaxPermission: string | null };
 
 const OFF: HealthAnswer = { reachable: false, spawnAvailable: false, desktopAvailable: false, spawnMaxPermission: null };
-const MODES = ['plan', 'acceptEdits', 'auto', 'bypassPermissions'];
+/** The dashboard's permission modes, lowest first. */
+export const MODES = ['plan', 'acceptEdits', 'auto', 'bypassPermissions'];
 
 @Injectable()
 export class AgentsClient {

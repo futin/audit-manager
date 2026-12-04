@@ -57,7 +57,8 @@ export type LaunchRecordModule = {
   launchFile(home: string, launchId: string): string;
   readLaunch(file: string): { record: Record<string, unknown> } | { error: string };
   writeLaunch(file: string, record: Record<string, unknown>): void;
-  listLaunches(home: string, repo?: string): { launches: { file: string; record: LaunchRec }[]; skipped: number };
+  listLaunches(home: string, repo?: string): { launches: { file: string; record: LaunchRec }[]; skipped: number; skippedFiles: string[] };
+  listLoops(home: string, repo: string): { id: string; file: string; loop: LoopRec }[];
   updateLaunch(file: string, writer: 'board' | 'skill', patch: Record<string, unknown>, now: Date): { record: Record<string, unknown> } | { error: string };
   liveness(args: { launch: LaunchRec; loop?: LoopRec | null; now: Date }): Liveness;
   isRepoBusy(home: string, repo: string, now: Date, opts?: { exceptLaunchId?: string }): { busy: false } | { busy: true; what: string; launchId?: string; loopId?: string };

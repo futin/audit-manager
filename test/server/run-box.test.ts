@@ -109,4 +109,15 @@ describe('toBox: the §6 table', () => {
     expect(b).toMatchObject({ state: 'auditing', reason: 'no word from the run for 6 min', dismissable: true });
     expect(box(launch({ phase: 'audit' }), null, { state: 'live', noWord: false }).dismissable).toBe(false);
   });
+
+  it('Session target: the loop owns it once it exists, the launch session only before', () => {
+    const rounds = [{ n: 1, score: 80, session: 'R1' }, { n: 2, score: 85, session: 'R2' }];
+    const ended = box(launch({ kind: 'improve', sessionId: 'S0' }), loop({ outcome: 'budget', rounds }), { state: 'ended' });
+    expect(ended.session?.id).toBe('R2');
+    const between = box(launch({ kind: 'improve', sessionId: 'S0' }), loop({ rounds, step: { round: 3, at: 'session' } }));
+    expect(between.session?.id).toBe('R2');
+    expect(box(launch({ kind: 'improve', sessionId: 'S0' }), loop({ rounds, step: { round: 3, at: 'session', session: 'R3' } })).session?.id).toBe('R3');
+    expect(box(launch({ sessionId: 'S0' }), null).session?.id).toBe('S0');
+    expect(box(launch({ kind: 'improve', sessionId: 'S0' }), loop({ step: { round: 1, at: 'session' } })).session?.id).toBe('S0');
+  });
 });

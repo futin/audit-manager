@@ -51,7 +51,7 @@ export function writeLaunch(file, record) {
   }
 }
 
-/** Every readable schema-1 record under `<home>/launches` (of `repo` when given); unreadable or other-schema files are counted in `skipped`. */
+/** Every readable schema-1 record under `<home>/launches` (of `repo` when given); unreadable or other-schema files are counted in `skipped` and named in `skippedFiles`. */
 export function listLaunches(home, repo) {
   const dir = launchesDir(home);
   let names = [];
@@ -61,17 +61,19 @@ export function listLaunches(home, repo) {
     /* no directory yet */
   }
   const launches = [];
+  const skippedFiles = [];
   let skipped = 0;
   for (const name of names.sort()) {
     const file = path.join(dir, name);
     const read = readLaunch(file);
     if (read.error) {
       skipped++;
+      skippedFiles.push(file);
       continue;
     }
     if (repo === undefined || read.record.repo === repo) launches.push({ file, record: read.record });
   }
-  return { launches, skipped };
+  return { launches, skipped, skippedFiles };
 }
 
 /**
@@ -144,6 +146,22 @@ function readLoop(home, loopId) {
   }
 }
 
+/** The schema-1 `loop.json` files of `repo` under `<home>/improve/*`, as `{ id, file, loop }` (`id` the directory name); a missing, unparsable or other-schema file is skipped. */
+export function listLoops(home, repo) {
+  let ids = [];
+  try {
+    ids = fs.readdirSync(path.join(home, "improve")).sort();
+  } catch {
+    return [];
+  }
+  const out = [];
+  for (const id of ids) {
+    const loop = readLoop(home, id);
+    if (loop && loop.schema === 1 && loop.repo === repo) out.push({ id, file: path.join(home, "improve", id, "loop.json"), loop });
+  }
+  return out;
+}
+
 const dimsWhat = (dims) => {
   if (Array.isArray(dims) && dims.length === 1) return dims[0];
   if (Array.isArray(dims) && dims.length > 1) return `An audit of ${dims.length} dimensions`;
@@ -169,16 +187,8 @@ export function isRepoBusy(home, repo, now, { exceptLaunchId } = {}) {
       return { busy: true, what: launchWhat(record, loop), launchId: record.launchId, ...(record.loopId ? { loopId: record.loopId } : {}) };
     }
   }
-  let ids = [];
-  try {
-    ids = fs.readdirSync(path.join(home, "improve"));
-  } catch {
-    /* no loops yet */
-  }
-  for (const loopId of ids.sort()) {
-    if (claimed.has(loopId)) continue;
-    const loop = readLoop(home, loopId);
-    if (!loop || loop.repo !== repo || (exceptLaunchId && loop.launch === exceptLaunchId)) continue;
+  for (const { id: loopId, loop } of listLoops(home, repo)) {
+    if (claimed.has(loopId) || (exceptLaunchId && loop.launch === exceptLaunchId)) continue;
     if (liveness({ launch: { status: "started", loopId }, loop, now }).state === "live") return { busy: true, what: loopWhat(loop), loopId };
   }
   return { busy: false };

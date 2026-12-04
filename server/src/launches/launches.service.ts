@@ -1,48 +1,26 @@
 import { randomBytes } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { BadGatewayException, BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 
 import { ERROR_CODES } from '../../../shared/errors';
 import { composeCommand, validateLaunchBody, type LaunchContext } from '../../../shared/launch';
-import { toBox, type LoopRec } from '../../../shared/run-box';
+import { toBox, type LaunchRec, type LoopRec } from '../../../shared/run-box';
 import type { RegistryEntry, RunView } from '../../../shared/types';
-import { AgentsClient } from '../agents/agents.client';
+import { AgentsClient, MODES } from '../agents/agents.client';
 import { amHome } from '../paths';
 import { RegistryService } from '../registry/registry.service';
 import { RowsService } from '../rows/rows.service';
 import { SKILL, type Skill } from '../skill/skill';
-import { buildRunView, collectRuns } from './run-view';
+import { buildRunView, collectRuns, wellFormedLaunch, wellFormedLoop } from './run-view';
 
-/** The permission modes the dashboard offers, lowest first: a ceiling below `auto` cannot run the board's sessions. */
-const MODE_ORDER = ['plan', 'acceptEdits', 'auto', 'bypassPermissions'];
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** The loops of `repo` under `<home>/improve/*`; a file that is missing, unparsable or of another schema is skipped. */
-function readLoops(home: string, repo: string): LoopRec[] {
-  let names: string[] = [];
-  try {
-    names = readdirSync(join(home, 'improve'));
-  } catch {
-    return [];
-  }
-  const out: LoopRec[] = [];
-  for (const name of names.sort()) {
-    try {
-      const loop: unknown = JSON.parse(readFileSync(join(home, 'improve', name, 'loop.json'), 'utf8'));
-      if (isObject(loop) && loop.schema === 1 && typeof loop.loopId === 'string' && loop.repo === repo) out.push(loop as unknown as LoopRec);
-    } catch {
-      // unreadable: not a run to draw
-    }
-  }
-  return out;
-}
-
 @Injectable()
 export class LaunchesService {
   private readonly locks = new Map<string, Promise<void>>();
+  private readonly logger = new Logger(LaunchesService.name);
+  private readonly logged = new Set<string>();
 
   constructor(
     @Inject(SKILL) private readonly skill: Skill,
@@ -50,6 +28,25 @@ export class LaunchesService {
     private readonly rows: RowsService,
     private readonly agents: AgentsClient
   ) {}
+
+  private skip(file: string, why: string): void {
+    if (this.logged.has(file)) return;
+    this.logged.add(file);
+    this.logger.warn(`run view skips ${file}: ${why}`);
+  }
+
+  /** The repo's launch records and loops the run view can read; a file of the wrong schema or with foreign field shapes is skipped and logged once. */
+  private read(repo: string): { launches: { file: string; record: LaunchRec }[]; loops: LoopRec[] } {
+    const home = amHome();
+    const listed = this.skill.launch.listLaunches(home, repo);
+    for (const f of listed.skippedFiles) this.skip(f, 'not a readable schema-1 launch record');
+    const launches = listed.launches.filter((l) => wellFormedLaunch(l.record) || (this.skip(l.file, 'launch record fields have the wrong shape'), false));
+    const loops = this.skill.launch
+      .listLoops(home, repo)
+      .filter((l) => wellFormedLoop(l.loop) || (this.skip(l.file, 'loop.json fields have the wrong shape'), false))
+      .map((l) => l.loop);
+    return { launches, loops };
+  }
 
   private entry(id: string): RegistryEntry {
     const entry = this.registry.read().entries.find((e) => e.id === id);
@@ -111,7 +108,7 @@ export class LaunchesService {
       if (body.surface === 'desktop' && !health.desktopAvailable) {
         throw new ConflictException({ message: 'The desktop app is not available to the dashboard: run on Dashboard', code: ERROR_CODES.desktopUnavailable });
       }
-      if (health.spawnMaxPermission !== null && MODE_ORDER.indexOf(health.spawnMaxPermission) < MODE_ORDER.indexOf('auto')) {
+      if (health.spawnMaxPermission !== null && MODES.indexOf(health.spawnMaxPermission) < MODES.indexOf('auto')) {
         throw new ConflictException({
           message: "The dashboard's permission ceiling is below auto: raise it in the dashboard to run from the board",
           code: ERROR_CODES.permissionCeiling
@@ -160,8 +157,7 @@ export class LaunchesService {
     const home = amHome();
     const now = new Date();
     return buildRunView({
-      launches: this.skill.launch.listLaunches(home, entry.path).launches,
-      loops: readLoops(home, entry.path),
+      ...this.read(entry.path),
       dimensions: ctx.dimensions,
       applicable: ctx.applicable,
       now,
@@ -182,8 +178,7 @@ export class LaunchesService {
     const lib = this.skill.launch;
     const now = new Date();
     const runs = collectRuns({
-      launches: lib.listLaunches(home, entry.path).launches,
-      loops: readLoops(home, entry.path),
+      ...this.read(entry.path),
       now,
       liveness: (a) => lib.liveness(a)
     });

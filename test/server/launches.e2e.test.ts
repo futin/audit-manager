@@ -186,6 +186,17 @@ describe('launch routes', () => {
       expect(body.dims.tests.session.url).toBe('http://localhost:4173/?session=s7');
     });
 
+    it('a malformed record and a malformed loop.json are skipped, and the good run still draws', async () => {
+      writeRecord('bad-rec', { dims: 'x', rounds: {}, beat: 12, startedAt: 5 });
+      writeLoop('bad-loop', { dimension: 'docs', rounds: {}, step: 5, beat: 12, dims: 'x' });
+      writeLoop('bad-loop2', { dimension: 'bugs', rounds: [null], step: { prs: 3 } });
+      writeLoop('good', { dimension: 'tests', rounds: [{ n: 1, score: 80 }] });
+      const body = (await live().expect(200)).body;
+      expect(Object.keys(body.dims)).toEqual(['tests']);
+      expect(body.dims.tests.state).toBe('improving');
+      await http().post(`/api/rows/${id}/live/dismiss`).send({ launchId: 'bad-rec' }).expect(404);
+    });
+
     it('which record draws a card: ended stays beside a live run elsewhere, a new run replaces, a dismissed one draws nothing', async () => {
       writeRecord('A-old', { kind: 'improve', dim: 'tests', loopId: 'E1', startedAt: iso(90), beat: iso(80) });
       writeLoop('E1', { outcome: 'reached', startedAt: iso(90), endedAt: iso(70), launch: 'A-old', rounds: [{ n: 1, score: 95, prs: { audit: null, fix: { number: 3, url: 'u' } } }] });

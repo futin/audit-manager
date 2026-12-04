@@ -43,8 +43,9 @@ test("listLaunches skips unreadable and other-schema files and filters by repo",
   const all = listLaunches(home);
   assert.equal(all.launches.length, 2);
   assert.equal(all.skipped, 2);
+  assert.deepEqual(all.skippedFiles.map((f) => path.basename(f)).sort(), ["bad.json", "v2.json"]);
   assert.equal(listLaunches(home, "/r").launches.length, 1);
-  assert.deepEqual(listLaunches(tmpHome()), { launches: [], skipped: 0 });
+  assert.deepEqual(listLaunches(tmpHome()), { launches: [], skipped: 0, skippedFiles: [] });
 });
 
 test("updateLaunch applies only the fields the writer owns", () => {
