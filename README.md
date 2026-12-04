@@ -109,7 +109,7 @@ After changing an exported signature in `skills/audit/register.mjs`, run `pnpm t
 types come from; a Jest test fails while the two differ.
 
 Every PR into `main` runs CI: typecheck, build, both suites, a Conventional Commits title check and the tests-sync coverage gate. Merged `feat` / `fix` /
-`perf` PRs ship in a nightly release. Details, including the PR body rules and the stamp to commit last: [docs/workflows/ci.md](docs/workflows/ci.md).
+`perf` PRs ship in a nightly release. Details, including the PR body rules: [docs/workflows/ci.md](docs/workflows/ci.md).
 
 ## License
 
@@ -125,5 +125,5 @@ Every PR into `main` runs CI: typecheck, build, both suites, a Conventional Comm
     - skills/audit/register.mjs
     - skills/audit/import-legacy.mjs
   kind: readme
-  verified: 0f4c034c4eafed962053f9ec296b92bef79e17e8
+  verified: 684133cad6ac30c049a93a9cc8e55b5351bf67ce
 -->

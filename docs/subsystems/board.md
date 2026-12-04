@@ -282,7 +282,7 @@ finding modal over Trends, walking this list; the modal state is local. "All N o
 - **An audited repo's `audits/` folder.** The board's input format is [run-json.md](run-json.md) schema 1, checked by the skill's `validateRun`; anything
   else is reported as unreadable per file, with its cause. The board reads `.json` records, counts `.md`-only reports, and serves a record's sibling `.md`
   as plain text. A repo outside `AM_PROJECTS_ROOT` is not mounted in compose and shows as folder not found.
-- **The skill modules** (`run-schema.mjs`, `dimensions.mjs`, `register.mjs`, `grade.mjs`, `report-name.mjs`) through
+- **The skill modules** (`run-schema.mjs`, `dimensions.mjs`, `register.mjs`, `grade.mjs`, `report-name.mjs`, `state.mjs`) through
   [`skill.ts`](../../server/src/skill/skill.ts). Changing a `register.mjs` signature means rerunning `pnpm types:skill`; changing `DIMENSIONS` or `BANDS` reaches the client through `/api/meta` with no client edit.
 - **The browser.** Everything is JSON under `/api` except the report route (`text/plain`); the run list, trends and aging items carry the fields named
   under Rows, runs and trends. The client imports `shared/` relatively, so `shared/` holds no
@@ -324,5 +324,5 @@ finding modal over Trends, walking this list; the modal state is local. "All N o
     - docker-compose.yml
     - Dockerfile
   kind: subsystem
-  verified: 0f4c034c4eafed962053f9ec296b92bef79e17e8
+  verified: 684133cad6ac30c049a93a9cc8e55b5351bf67ce
 -->
