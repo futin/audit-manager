@@ -152,7 +152,16 @@ export type StateSummary = {
   delta: number | null;
 };
 
-export type StateCard = DimCell & { status: 'measured'; runId: string; tier: string | null; inScope: number | null; readShare: number | null; open: Counts };
+/** `buckets` is the newest record's importer and 15% sample counts for the dimension (the Run modal's Deep estimate); null when that record has none. */
+export type StateCard = DimCell & {
+  status: 'measured';
+  runId: string;
+  tier: string | null;
+  inScope: number | null;
+  readShare: number | null;
+  open: Counts;
+  buckets: { dependents: number; sample: number } | null;
+};
 
 /** One of the newest five records on the State view, with the state's overall after it and its change from the record before. */
 export type Measurement = {

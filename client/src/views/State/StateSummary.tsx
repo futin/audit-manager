@@ -1,6 +1,7 @@
 import { GradeChip } from '../../components/GradeChip';
 import { formatDay } from '../../lib/dates';
 import { ageOf, ageText } from './age';
+import { RunButton } from './DimensionCard';
 import type { StateData } from './StateView';
 
 /** The line under the overall: what caps it and the mean, the mean alone, or that nothing is scored yet. */
@@ -28,7 +29,7 @@ function oldest(state: StateData, dims: string[]): { dim: string; runDay: string
 }
 
 /** The State view's summary strip: overall, newest record, basis, oldest measurement, open total. */
-export function StateSummary({ state, dims, staleDays, today }: { state: StateData; dims: string[]; staleDays: number; today: string }) {
+export function StateSummary({ state, dims, staleDays, today, onRun }: { state: StateData; dims: string[]; staleDays: number; today: string; onRun?: () => void }) {
   const { overall, newest, basis, open } = state;
   const scoreText = overall.score === null ? '–' : `${overall.grade ?? ''} ${overall.score}`.trim();
   // An imported record has no tier or mode, and its label is the bare dash: the tile then says only what the record measured.
@@ -66,6 +67,12 @@ export function StateSummary({ state, dims, staleDays, today }: { state: StateDa
         </b>
         <span>open C · I · M</span>
       </div>
+      {onRun && (
+        <>
+          <span className="rv-sp" />
+          <RunButton onRun={onRun} />
+        </>
+      )}
     </section>
   );
 }

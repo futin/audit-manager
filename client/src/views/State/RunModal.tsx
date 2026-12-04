@@ -1,0 +1,456 @@
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import type { AgentsHealth, Box, LaunchBody, LaunchSurface, Meta, RunView } from '../../../../shared/types';
+import { composeCommand, EFFORTS, MAX_ROUNDS, MODELS, validateLaunchBody } from '../../../../shared/launch';
+import { useCopy } from '../../components/copy';
+import { GradeChip } from '../../components/GradeChip';
+import { getAgentsHealth, getLive, postLaunch } from '../../lib/api';
+import { formatDay } from '../../lib/dates';
+import { estimate } from './runEstimate';
+import type { StateData } from './StateView';
+
+export type RunModalProps = {
+  rowId: string;
+  repoName: string;
+  state: StateData;
+  /** Every dimension, in skill order. */
+  dims: string[];
+  bands: Meta['bands'];
+  /** The card it opened from, or null for the summary. */
+  from: { dim: string | null };
+  onClose: () => void;
+  today: string;
+};
+
+type Tab = 'measure' | 'improve';
+type Entry = StateData['dims'][string];
+
+const LIVE_STATES: Box['state'][] = ['starting', 'waiting', 'auditing', 'improving'];
+const isLive = (b: Box | null | undefined): b is Box => !!b && LIVE_STATES.includes(b.state);
+const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
+
+const score = (e: Entry): number | null => (e && e.status === 'measured' ? e.score : null);
+
+/** The words `<what> is running on this repo` takes, from the boxes the run view carries (board-run spec §5). */
+function whatIsRunning(view: RunView): string {
+  const dims = Object.entries(view.dims).filter(([, b]) => isLive(b));
+  if (view.repo && isLive(view.repo) && view.repo.sub?.includes('typed in a terminal')) return 'An audit typed in a terminal';
+  if (dims.length === 1 && !isLive(view.repo)) return dims[0][0];
+  if (dims.length > 1) return `An audit of ${dims.length} dimensions`;
+  if (isLive(view.repo)) return 'An audit of the whole repo';
+  return 'A run';
+}
+
+function Tile({ value, suffix, label, title }: { value: string; suffix?: string; label: string; title?: string }) {
+  return (
+    <div className="rm-st" title={title}>
+      <b>
+        <span data-v>{value}</span>
+        {suffix && <i> {suffix}</i>}
+      </b>
+      <span>{label}</span>
+    </div>
+  );
+}
+
+const Note = ({ red, children }: { red?: boolean; children: ReactNode }) => (
+  <div className={`rm-note${red ? ' r' : ''}`}>
+    <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="M8 5.2v3.4M8 10.8v.1" />
+    </svg>
+    <span>{children}</span>
+  </div>
+);
+
+/** One row of the form grid: the label cell and its controls. */
+const Field = ({ label, htmlFor, children, tight }: { label: string; htmlFor?: string; children: ReactNode; tight?: boolean }) => (
+  <>
+    {htmlFor ? (
+      <label className="rm-fl" htmlFor={htmlFor}>
+        {label}
+      </label>
+    ) : (
+      <span className="rm-fl">{label}</span>
+    )}
+    <div className={`rm-fc${tight ? ' tight' : ''}`}>{children}</div>
+  </>
+);
+
+/** The Run modal (`StateRunModal.dc.html`): Measure or Improve a dimension, and post the launch. */
+export function RunModal({ rowId, repoName, state, dims, bands, from, onClose, today }: RunModalProps) {
+  const applicable = dims.filter((d) => state.dims[d]?.status !== 'not-applicable');
+  const scores = Object.fromEntries(dims.map((d) => [d, score(state.dims[d] ?? null)]));
+  const improvable = applicable.filter((d) => (scores[d] ?? 100) < 100);
+  const weakest = improvable.reduce<string | null>((w, d) => (w === null || (scores[d] as number) < (scores[w] as number) ? d : w), null);
+
+  const [tab, setTab] = useState<Tab>('measure');
+  // Measure: null = every dimension (recon picks), else a list. A card opens it with its own dimension, the summary with All.
+  const [sel, setSel] = useState<string[] | null>(from.dim !== null && applicable.includes(from.dim) ? [from.dim] : null);
+  const [depth, setDepth] = useState<'quick' | 'deep'>('deep');
+  const [serial, setSerial] = useState(false);
+  const [full, setFull] = useState(false);
+  const [surface, setSurface] = useState<LaunchSurface>('dashboard');
+  const [model, setModel] = useState('');
+  const [effort, setEffort] = useState('');
+  // Improve: one dimension per loop; the summary starts on the weakest.
+  const [idim, setIdim] = useState<string | null>(from.dim !== null && improvable.includes(from.dim) ? from.dim : weakest);
+  const [targetText, setTargetText] = useState('100');
+  const [rounds, setRounds] = useState(3);
+
+  const [live, setLive] = useState<RunView | null>(null);
+  const [health, setHealth] = useState<AgentsHealth | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const ctl = new AbortController();
+    // A failed read (or an abort) leaves the board knowing nothing: no note is drawn and the route decides when Run is pressed.
+    const quiet = () => undefined;
+    getLive(rowId, { signal: ctl.signal }).then(setLive, quiet);
+    getAgentsHealth({ signal: ctl.signal }).then(setHealth, quiet);
+    return () => ctl.abort();
+  }, [rowId]);
+
+  const panel = useRef<HTMLDivElement>(null);
+  const keys = useRef<(e: KeyboardEvent) => void>(() => {});
+  keys.current = (e) => {
+    const p = panel.current;
+    if (e.key === 'Escape') onClose();
+    else if (e.key === 'Tab' && p) {
+      const items = Array.from(p.querySelectorAll<HTMLElement>(FOCUSABLE));
+      const first = items[0];
+      const end = items[items.length - 1];
+      const at = document.activeElement;
+      if (!first || !end) {
+        e.preventDefault();
+        p.focus();
+      } else if (e.shiftKey && (at === first || at === p || !p.contains(at))) {
+        e.preventDefault();
+        end.focus();
+      } else if (!e.shiftKey && (at === end || !p.contains(at))) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+  };
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => keys.current(e);
+    document.addEventListener('keydown', on);
+    panel.current?.focus();
+    return () => document.removeEventListener('keydown', on);
+  }, []);
+
+  const isMeasure = tab === 'measure';
+  const deep = depth === 'deep';
+  const desk = isMeasure && surface === 'desktop';
+  const fullOn = deep && full;
+  const now = idim === null ? null : (scores[idim] as number);
+  const target = /^\d+$/.test(targetText) ? Number(targetText) : NaN;
+  const targetBad = now === null || !(target > now && target <= 100);
+
+  const pick = (list: string[] | null, d: string) => {
+    const cur = list ?? [];
+    const next = cur.includes(d) ? cur.filter((n) => n !== d) : [...cur, d];
+    return next.length ? applicable.filter((n) => next.includes(n)) : null;
+  };
+
+  const common = desk ? { surface } : { surface, ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+  const body: LaunchBody = isMeasure
+    ? { kind: 'measure', ...common, dims: sel, depth, serial, full: fullOn }
+    : { kind: 'improve', ...common, surface: 'dashboard', dim: idim ?? '', target: Number.isFinite(target) ? target : 0, rounds };
+  const checked = validateLaunchBody(body, { dimensions: dims, applicable, scores });
+  const command = composeCommand(body);
+  const { ref: cmdRef, failed: copyFailed, copy } = useCopy<HTMLButtonElement>(command);
+
+  const liveNote = live?.live ? `${whatIsRunning(live)} is running on this repo: one run at a time` : null;
+  const agentsDown = health !== null && !health.spawnAvailable;
+  const autoMergeOff = live?.allowAutoMerge === false;
+  const blocked = liveNote !== null || agentsDown || 'error' in checked || (!isMeasure && idim === null) || busy;
+
+  const names = sel === null ? applicable : sel;
+  const picked = names.flatMap((d) => (state.dims[d]?.status === 'measured' ? [d] : []));
+  const one = isMeasure ? (picked.length === 1 && sel !== null ? picked[0] : null) : idim;
+  const oneEntry = one === null ? null : state.dims[one];
+  const oneCard = oneEntry && oneEntry.status === 'measured' ? oneEntry : null;
+  const headGrade = oneCard ? oneCard.grade : state.overall.grade;
+  const title = one ? `Run · ${one}` : sel === null ? 'Run · every dimension' : `Run · ${sel.length} dimensions`;
+  const sub = oneCard ? `${oneCard.score} now · measured ${formatDay(oneCard.runDay, today)}` : `overall ${state.overall.score ?? '–'} · ${repoName}`;
+  const est = estimate(state, sel, dims, depth, fullOn);
+  const band = (n: number) => bands.find((b) => n >= b.min)?.letter ?? '';
+  const letters = bands.filter((b) => b.min > 0).slice(0, 4);
+  const dash = (n: number | null) => (n === null ? '—' : String(n));
+
+  const run = async () => {
+    if ('error' in checked) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await postLaunch(rowId, checked.ok);
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'The launch failed.');
+      setBusy(false);
+    }
+  };
+
+  const surfaceControl = (
+    <div className="seg" role="group" aria-label="Run on">
+      <button type="button" className={desk ? undefined : 'on'} onClick={() => setSurface('dashboard')}>
+        Dashboard
+      </button>
+      {isMeasure ? (
+        <button type="button" className={desk ? 'on' : undefined} disabled={health === null || !health.desktopAvailable} onClick={() => setSurface('desktop')}>
+          Desktop
+        </button>
+      ) : (
+        <button type="button" disabled title="A loop runs one headless session per round">
+          Desktop
+        </button>
+      )}
+    </div>
+  );
+  const modelId = isMeasure ? 'rm-model' : 'rm-model-i';
+  const effortId = isMeasure ? 'rm-effort' : 'rm-effort-i';
+  const modelControl = (hint: string) => (
+    <Field label="Model" htmlFor={modelId}>
+      <select className="rm-sel" id={modelId} value={model} disabled={desk} onChange={(e) => setModel(e.target.value)}>
+        <option value="">default</option>
+        {MODELS.map((m) => (
+          <option key={m}>{m}</option>
+        ))}
+      </select>
+      <label className="xs muted" htmlFor={effortId}>
+        effort
+      </label>
+      <select className="rm-sel" id={effortId} value={effort} disabled={desk} onChange={(e) => setEffort(e.target.value)}>
+        <option value="">default</option>
+        {EFFORTS.map((m) => (
+          <option key={m}>{m}</option>
+        ))}
+      </select>
+      <span className="xs muted">{desk ? 'the desktop app uses its own' : hint}</span>
+    </Field>
+  );
+
+  return (
+    <div className="rm-scrim" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div ref={panel} className="rm" role="dialog" aria-modal="true" aria-label="Run" tabIndex={-1}>
+        <div className="rm-row">
+          <GradeChip grade={headGrade} size="big" className="rm-g" />
+          <div className="rm-ht">
+            <div className="rm-title">{title}</div>
+            <div className="xs muted">{sub}</div>
+          </div>
+          <span className="rv-sp" />
+          <button type="button" className="ib" aria-label="Close" onClick={onClose}>
+            <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="m4 4 8 8M12 4l-8 8" />
+            </svg>
+          </button>
+        </div>
+
+        <div className="seg lg" role="tablist" aria-label="What to run">
+          <button type="button" role="tab" aria-selected={isMeasure} className={isMeasure ? 'on' : undefined} onClick={() => setTab('measure')}>
+            Measure
+          </button>
+          <button type="button" role="tab" aria-selected={!isMeasure} className={!isMeasure ? 'on' : undefined} onClick={() => setTab('improve')}>
+            Improve
+          </button>
+        </div>
+
+        {liveNote && <Note red>{liveNote}</Note>}
+        {agentsDown && (
+          <Note red>The dashboard on this machine did not answer, so nothing can be started from here. Copy the command and type it instead.</Note>
+        )}
+        {autoMergeOff && isMeasure && <Note>Auto-merge is off for this repo: the audit PR stays open for you to merge.</Note>}
+        {autoMergeOff && !isMeasure && (
+          <Note red>
+            A loop needs auto-merge: every round must land on main before the next one measures. Turn it on in the repo settings. (as last seen; the session
+            checks again)
+          </Note>
+        )}
+
+        {isMeasure ? (
+          <>
+            <div className="rm-stats">
+              <Tile
+                value={dash(est.files)}
+                suffix={est.total === null ? undefined : `of ${est.total}`}
+                label="files to read"
+                title="Files this run hands to the auditors, of all files in the selected dimensions' scope: an estimate"
+              />
+              <Tile
+                value={est.tokens === null ? '—' : `~${(est.tokens / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`}
+                label="est. tokens"
+                title="An estimate: a per-file constant times the files to read"
+              />
+              <Tile value={dash(est.changed)} label="changed" title="Files that changed since these dimensions were measured" />
+            </div>
+            <div className="rm-form">
+              <Field label="Dimensions" tight>
+                <button type="button" className={`lt tk${sel === null ? ' on' : ''}`} aria-pressed={sel === null} title="Every dimension that applies to this repo: recon picks them" onClick={() => setSel(null)}>
+                  All
+                </button>
+                {dims.map((d) => {
+                  const e = state.dims[d];
+                  const off = e?.status === 'not-applicable';
+                  const on = sel !== null && sel.includes(d);
+                  return (
+                    <button key={d} type="button" className={`lt tk${on ? ' on' : ''}`} aria-pressed={on} disabled={off} title={off ? e.reason : `Audit ${d}`} onClick={() => setSel(pick(sel, d))}>
+                      {d}
+                    </button>
+                  );
+                })}
+              </Field>
+              <Field label="Depth">
+                <div className="seg" role="group" aria-label="Depth">
+                  <button type="button" className={!deep ? 'on' : undefined} onClick={() => setDepth('quick')}>
+                    Quick
+                  </button>
+                  <button type="button" className={deep ? 'on' : undefined} onClick={() => setDepth('deep')}>
+                    Deep
+                  </button>
+                </div>
+                <span className="xs muted">{deep ? 'changed files, what imports them, and a 15% sample' : 'a sample of the scope · does not read the ledger'}</span>
+              </Field>
+              <Field label="Options" tight>
+                <button type="button" className={`lt tk${serial ? ' on' : ''}`} aria-pressed={serial} title="serial: auditors are dispatched one at a time. Slower, lighter on rate limits" onClick={() => setSerial(!serial)}>
+                  One agent at a time
+                </button>
+                <button type="button" className={`lt tk${fullOn ? ' on' : ''}`} aria-pressed={fullOn} disabled={!deep} title="full: a deep run that ignores the coverage ledger and reads every file again" onClick={() => setFull(!full)}>
+                  Ignore the ledger
+                </button>
+                <span className="xs muted">{!deep ? 'the ledger is a deep-run thing' : fullOn ? 'reads every file again' : ''}</span>
+              </Field>
+              <Field label="Run on">
+                {surfaceControl}
+                <span className="xs muted">{desk ? 'opens in the desktop app · you steer it' : 'headless · follow it from the card'}</span>
+              </Field>
+              {modelControl('')}
+              <Field label="Result" tight>
+                <span className="rm-rule">worktree at origin/main</span>
+                <span className="rm-rule">audits-only PR</span>
+                <span className="rm-rule">{autoMergeOff ? 'PR left open' : 'merged when green'}</span>
+              </Field>
+            </div>
+          </>
+        ) : improvable.length === 0 ? (
+          <p className="rm-empty">Nothing to improve: no scored dimension is below 100</p>
+        ) : (
+          <>
+            <div className="rm-stats">
+              <Tile value={dash(now)} suffix={now === null ? undefined : band(now)} label="now" />
+              <Tile value={Number.isFinite(target) ? String(target) : '—'} suffix={Number.isFinite(target) ? band(target) : undefined} label="target" />
+              <Tile value={String(rounds)} label={rounds === 1 ? 'fix round' : 'fix rounds, at most'} title="Each round audits, then fixes what the audit found" />
+              <Tile value={String(rounds + 1)} label="audits, at most" title="One audit per round, plus a last one that measures the final fixes" />
+            </div>
+            <div className="rm-form">
+              <Field label="Dimension" tight>
+                {dims.map((d) => {
+                  const e = state.dims[d];
+                  const s = scores[d];
+                  const off = e?.status === 'not-applicable' ? e.reason : s === null ? 'Never scored: measure it first' : s >= 100 ? 'Already at 100' : null;
+                  return (
+                    <button
+                      key={d}
+                      type="button"
+                      className={`lt tk${d === idim ? ' on' : ''}`}
+                      aria-pressed={d === idim}
+                      disabled={off !== null}
+                      title={off ?? `Improve ${d}`}
+                      onClick={() => {
+                        setIdim(d);
+                        setTargetText('100');
+                      }}
+                    >
+                      {d}
+                      {s !== null && <i> {s}</i>}
+                    </button>
+                  );
+                })}
+              </Field>
+              <Field label="Target" htmlFor="rm-target">
+                <input
+                  className="rm-num"
+                  id="rm-target"
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={targetText}
+                  aria-invalid={targetBad}
+                  onChange={(e) => setTargetText(e.target.value)}
+                />
+                {letters.map((b) => {
+                  const off = now !== null && b.min <= now;
+                  return (
+                    <button
+                      key={b.letter}
+                      type="button"
+                      className={`lt${target === b.min ? ' on' : ''}`}
+                      disabled={off}
+                      title={off ? `${idim} is already at ${now}` : `Stop once ${idim} reaches ${b.min}`}
+                      onClick={() => setTargetText(String(b.min))}
+                    >
+                      {b.letter}
+                      <i> {b.min}</i>
+                    </button>
+                  );
+                })}
+                {targetBad && <span className="xs rm-bad">above {now} and at most 100</span>}
+              </Field>
+              <Field label="Rounds">
+                <div className="rm-step" role="group" aria-label="Fix rounds">
+                  <button type="button" aria-label="One round fewer" disabled={rounds <= 1} onClick={() => setRounds(rounds - 1)}>
+                    −
+                  </button>
+                  <b>{rounds}</b>
+                  <button type="button" aria-label="One round more" disabled={rounds >= MAX_ROUNDS} onClick={() => setRounds(rounds + 1)}>
+                    +
+                  </button>
+                </div>
+                <span className="xs muted">1 fixes once · {MAX_ROUNDS} at most</span>
+              </Field>
+              <Field label="Run on">
+                {surfaceControl}
+                <span className="xs muted">a loop is headless: one session per round</span>
+              </Field>
+              {modelControl('for every round’s session')}
+              <Field label="Each round" tight>
+                <span className="rm-rule">audit deep</span>
+                <span className="rm-rule">fix Minor + Important</span>
+                <span className="rm-rule">2 PRs, merged when green</span>
+                <span className="rm-rule">stops on a Critical</span>
+              </Field>
+            </div>
+          </>
+        )}
+
+        {error && (
+          <div className="rm-note r" role="alert">
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div className="rm-foot">
+          <button ref={cmdRef} type="button" className="rm-cmd" title={copyFailed ? 'Copy failed: the command is selected, press Ctrl+C' : 'Copy the command, to type it yourself'} onClick={copy}>
+            <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
+              <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+              <path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2" />
+            </svg>
+            {command}
+          </button>
+          <span className="rv-sp" />
+          <button type="button" className="rm-btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className="rm-btn p" disabled={blocked} title={liveNote ?? undefined} onClick={run}>
+            <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M5.5 3.8v8.4L12 8z" />
+            </svg>
+            {!isMeasure ? 'Start loop' : desk ? 'Open in Desktop' : 'Run audit'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

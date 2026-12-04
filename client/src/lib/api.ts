@@ -1,4 +1,4 @@
-import type { StateView } from '../../../shared/types';
+import type { AgentsHealth, LaunchBody, RunView, StateView } from '../../../shared/types';
 
 /** The board API could not be reached: a network failure, or an empty or non-JSON 5xx from the dev proxy (the API container is down). */
 export class ApiDownError extends Error {
@@ -107,4 +107,24 @@ function parseReply<T>(res: Response, text: string): T {
   const message = isJson && parsed && typeof parsed === 'object' && typeof (parsed as { message?: unknown }).message === 'string' ? (parsed as { message: string }).message : `Request failed (${res.status})`;
   const code = isJson && parsed && typeof parsed === 'object' && typeof (parsed as { code?: unknown }).code === 'string' ? (parsed as { code: string }).code : null;
   throw new ApiError(res.status, message, code);
+}
+
+/** `POST /api/rows/:row/launches`: starts a run. 200 `{ launchId }`; an `ApiError` with the refusal's message and `code` otherwise. */
+export function postLaunch(rowId: string, body: LaunchBody, opts: RequestOpts = {}): Promise<{ launchId: string }> {
+  return sendJson<{ launchId: string }>('POST', `/api/rows/${encodeURIComponent(rowId)}/launches`, body, opts);
+}
+
+/** `GET /api/rows/:row/live`: the run view (boxes of what is running or just ended on the repo). */
+export function getLive(rowId: string, opts: RequestOpts = {}): Promise<RunView> {
+  return getJson<RunView>(`/api/rows/${encodeURIComponent(rowId)}/live`, opts);
+}
+
+/** `POST /api/rows/:row/live/dismiss`: removes one ended box, named by its launch or loop id (204). */
+export function dismissLive(rowId: string, id: { launchId: string } | { loopId: string }, opts: RequestOpts = {}): Promise<void> {
+  return sendJson<void>('POST', `/api/rows/${encodeURIComponent(rowId)}/live/dismiss`, id, opts);
+}
+
+/** `GET /api/agents/health`: what the local dashboard can do; all false when it did not answer. */
+export function getAgentsHealth(opts: RequestOpts = {}): Promise<AgentsHealth> {
+  return getJson<AgentsHealth>('/api/agents/health', opts);
 }

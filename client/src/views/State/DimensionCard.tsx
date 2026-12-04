@@ -41,6 +41,18 @@ function OpenRow({ open, href }: { open: Counts; href?: string }) {
   );
 }
 
+/** The Run button: opens the Run modal. */
+export function RunButton({ onRun }: { onRun: () => void }) {
+  return (
+    <button type="button" className="sv-run" onClick={onRun}>
+      <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
+        <path d="M5.5 3.8v8.4L12 8z" />
+      </svg>
+      Run
+    </button>
+  );
+}
+
 type Props = {
   dim: string;
   /** The state's entry; null when nobody has requested the dimension yet. */
@@ -50,10 +62,12 @@ type Props = {
   openHref?: string;
   staleDays: number;
   today: string;
+  /** Opens the Run modal on this dimension. */
+  onRun?: () => void;
 };
 
 /** One dimension of the State view: its latest measurement, why it does not apply, or that nobody has measured it yet. */
-export function DimensionCard({ dim, entry, heldBy, overall, openHref, staleDays, today }: Props) {
+export function DimensionCard({ dim, entry, heldBy, overall, openHref, staleDays, today, onRun }: Props) {
   const name = <h3 className="sv-name">{dim}</h3>;
   if (entry === null || entry.status === 'not-applicable') {
     const applies = entry === null;
@@ -65,6 +79,7 @@ export function DimensionCard({ dim, entry, heldBy, overall, openHref, staleDays
           {!applies && <span className="xs muted">{entry.reason}</span>}
         </div>
         {applies && <CommandChip dim={dim} />}
+        {applies && onRun && <RunButton onRun={onRun} />}
       </div>
     );
   }
@@ -99,6 +114,7 @@ export function DimensionCard({ dim, entry, heldBy, overall, openHref, staleDays
         <Ledger layout="line" share={entry.readShare} title="Coverage ledger: share of this dimension's files the auditors have read" />
         <OpenRow open={entry.open} href={openHref} />
         <CommandChip dim={dim} />
+        {onRun && <RunButton onRun={onRun} />}
       </div>
     </div>
   );

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { Meta, RowSummary, StateView as StateViewData } from '../../../../shared/types';
 import { useRowLoad } from '../../hooks/useRowLoad';
 import { ApiDownError, getState } from '../../lib/api';
@@ -7,6 +8,7 @@ import { routeHref } from '../../lib/route';
 import { RepoHeader } from '../Run/RepoHeader';
 import { DimensionCard } from './DimensionCard';
 import { Measurements } from './Measurements';
+import { RunModal } from './RunModal';
 import { StateSummary } from './StateSummary';
 import '../Run/Run.css';
 import './State.css';
@@ -28,6 +30,8 @@ export function StateView({ rows, meta, rowId, staleDays, today = todayLocal() }
   const row = rows.find((r) => r.id === rowId);
   // Refetch when the row's run set changes (a new run, a removed one); never part of `key`, so the old state stays on screen until the new answer lands.
   const runSet = `${row?.latest?.runId}|${row?.runCount}`;
+  // The Run modal: the card it was opened from, or null for the summary; undefined while closed.
+  const [runFrom, setRunFrom] = useState<string | null | undefined>(undefined);
   const current = useRowLoad<StateViewData>(rowId, row?.state === 'ok', runSet, (signal) => getState(rowId, { signal }));
 
   if (!row) return <p className="rv-state">No such repo.</p>;
@@ -67,7 +71,7 @@ export function StateView({ rows, meta, rowId, staleDays, today = todayLocal() }
   return (
     <section className="rv" data-view="state">
       {header}
-      <StateSummary state={state} dims={meta.dimensions} staleDays={staleDays} today={today} />
+      <StateSummary state={state} dims={meta.dimensions} staleDays={staleDays} today={today} onRun={() => setRunFrom(null)} />
       <section aria-label="Dimensions">
         <div className="sv-sect-head">
           <h2 className="rv-sect-title">Dimensions</h2>
@@ -94,11 +98,15 @@ export function StateView({ rows, meta, rowId, staleDays, today = todayLocal() }
               openHref={newestRunId === undefined ? undefined : routeHref({ view: 'run', rowId, runId: newestRunId })}
               staleDays={staleDays}
               today={today}
+              onRun={() => setRunFrom(dim)}
             />
           ))}
         </div>
       </section>
       <Measurements measurements={state.measurements} basisSize={state.basis.size} rowId={rowId} today={today} />
+      {runFrom !== undefined && (
+        <RunModal rowId={rowId} repoName={row.name} state={state} dims={meta.dimensions} bands={meta.bands} from={{ dim: runFrom }} onClose={() => setRunFrom(undefined)} today={today} />
+      )}
     </section>
   );
 }

@@ -21,7 +21,7 @@ const bareRow = (state: 'no-run-record' | 'folder-not-found'): RowSummary => ({
 
 const card = (grade: string, score: number, runDay: string, over: Partial<StateCard> = {}): StateCard => ({
   status: 'measured', grade, score, runDay, depth: 'audit', changedSince: 2, runId: `${runDay.replace(/-/g, '')}T100000Z`, tier: 'deep', inScope: 64,
-  readShare: 1, open: { C: 0, I: 0, M: 1 }, ...over
+  readShare: 1, open: { C: 0, I: 0, M: 1 }, buckets: null, ...over
 });
 const na = (reason: string) => ({ status: 'not-applicable' as const, reason });
 

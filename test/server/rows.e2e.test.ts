@@ -265,6 +265,15 @@ describe('rows API', () => {
       expect(state.dims.db).toEqual({ status: 'not-applicable', reason: 'no datastore in scope' });
     });
 
+    it('a measured card carries the newest record\'s dependents and sample counts, null when that record has no buckets for it', async () => {
+      const run = measuredRun('20261203T090000-aaaaaaa', { architecture: 80, tests: 84 }, NO_DB);
+      run.dimensions.architecture.buckets = { inScope: 212, changed: 34, dependents: 5, sample: 6, skipped: 0, dispatched: null, read: null, listed: null } as never;
+      const p = makeRepo(root, 'bk', [{ file: '2026-12-03-audit.json', run }]);
+      const { state } = await stateOf(p);
+      expect(state.dims.architecture.buckets).toEqual({ dependents: 5, sample: 6 });
+      expect(state.dims.tests.buckets).toBeNull();
+    });
+
     it('a newest docs-only record: lastMeasured names docs, delta is the state change, the file day wins over the runId digits', async () => {
       const p = deltaRepo();
       const row = await rowOf(p);
