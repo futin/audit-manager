@@ -1,0 +1,105 @@
+// round.json: the headless round session's report, written as its last act; ci-fix-r<n>.json: the CI-fix session's. The contract is
+// docs/subsystems/improve-json.md. As a CLI it is the sessions' own check before they end: `node round.mjs --round <file>` or `--ci-fix <file>`.
+import fs from "node:fs";
+import { isMain, parseCli } from "../audit/cli.mjs";
+
+export const SCHEMA = 1;
+const STOPS = ["reached", "stalled", "needs-human"];
+const SEVERITIES = ["Critical", "Important", "Minor"];
+const OUTCOMES = ["addressed", "disputed", "skipped"];
+
+const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const isText = (v) => typeof v === "string";
+const isPr = (v) => v === null || (isObject(v) && isText(v.title) && isText(v.body));
+
+/** Problems with a `checks` object `{ command, result, tail }`. */
+function checksErrors(c) {
+  const errors = [];
+  if (!isText(c.command)) errors.push("checks.command must be a string");
+  if (c.result !== "pass" && c.result !== "fail") errors.push("checks.result must be pass or fail");
+  if (!isText(c.tail)) errors.push("checks.tail must be a string");
+  return errors;
+}
+
+/** Problems with a round.json, as sentences; empty when it is valid. */
+export function validateRound(r) {
+  if (!isObject(r)) return ["round.json is not an object"];
+  const errors = [];
+  if (r.schema !== SCHEMA) errors.push(`schema must be ${SCHEMA}, got ${r.schema}`);
+  if (!Number.isInteger(r.round) || r.round < 1) errors.push("round must be an integer of at least 1");
+  if (!isText(r.run) || r.run === "") errors.push("run must be a record file name");
+  if (typeof r.reused !== "boolean") errors.push("reused must be a boolean");
+  if (r.stop !== null && !STOPS.includes(r.stop)) errors.push(`stop must be null or one of ${STOPS.join(", ")}`);
+
+  let findingsOk = Array.isArray(r.findings);
+  if (!findingsOk) errors.push("findings must be an array");
+  else {
+    r.findings.forEach((f, i) => {
+      if (!isObject(f)) return (findingsOk = false), errors.push(`findings[${i}] must be an object`);
+      if (!isText(f.id) || f.id === "") findingsOk = false, errors.push(`findings[${i}].id is missing`);
+      if (!SEVERITIES.includes(f.severity)) findingsOk = false, errors.push(`findings[${i}].severity must be one of ${SEVERITIES.join(", ")}`);
+      if (!OUTCOMES.includes(f.outcome)) findingsOk = false, errors.push(`findings[${i}].outcome must be one of ${OUTCOMES.join(", ")}`);
+    });
+  }
+  if (!Array.isArray(r.choices) || !r.choices.every(isText)) errors.push("choices must be an array of strings");
+  if (r.checks !== null) {
+    if (!isObject(r.checks)) errors.push("checks must be an object or null");
+    else errors.push(...checksErrors(r.checks));
+  }
+  if (!isObject(r.prs) || !isPr(r.prs.audit) || !isPr(r.prs.fix)) errors.push("prs must be { audit, fix }, each { title, body } or null");
+
+  // Consistency with the stop table: only judged once every finding is well formed.
+  if (findingsOk && errors.length === 0) {
+    const list = r.findings;
+    const fixedCritical = list.find((f) => f.severity === "Critical" && f.outcome !== "skipped");
+    if (fixedCritical) errors.push(`Critical ${fixedCritical.id} is never fixed unattended: its outcome must be skipped, got ${fixedCritical.outcome}`);
+    if (list.some((f) => f.severity === "Critical") && r.stop !== "needs-human") errors.push("a Critical finding needs stop needs-human");
+    else if (list.length > 0 && list.every((f) => f.outcome !== "addressed") && r.stop !== "needs-human") {
+      errors.push("findings that are all disputed or skipped need stop needs-human");
+    }
+    if (r.stop === "reached" && list.some((f) => f.outcome === "addressed")) errors.push("stop reached is decided before any fix, so no finding is addressed");
+  }
+  return errors;
+}
+
+/** Problems with a ci-fix-r<n>.json, as sentences; empty when it is valid. `checks` is never null: the CI-fix session always runs them. */
+export function validateCiFix(r) {
+  if (!isObject(r)) return ["ci-fix report is not an object"];
+  const errors = [];
+  if (r.schema !== SCHEMA) errors.push(`schema must be ${SCHEMA}, got ${r.schema}`);
+  if (!Number.isInteger(r.round) || r.round < 1) errors.push("round must be an integer of at least 1");
+  if (!isObject(r.checks)) errors.push("checks must be an object");
+  else errors.push(...checksErrors(r.checks));
+  if (!isText(r.note)) errors.push("note must be a string");
+  return errors;
+}
+
+/** The JSON at `file` checked by `validate`: `{ [key]: value }`, or `{ error }` (one line) when it is missing, unparseable or invalid. */
+function readChecked(file, validate, key) {
+  let value;
+  try {
+    value = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch (e) {
+    return { error: `${file}: ${String(e.message).split("\n")[0]}` };
+  }
+  const errors = validate(value);
+  return errors.length ? { error: `${file}: ${errors[0]}` } : { [key]: value };
+}
+
+/** The round.json at `file`: `{ round }`, or `{ error }` (one line) when it is missing, unparseable or invalid. */
+export const readRound = (file) => readChecked(file, validateRound, "round");
+
+/** The ci-fix-r<n>.json at `file`: `{ ciFix }`, or `{ error }` (one line) when it is missing, unparseable or invalid. */
+export const readCiFix = (file) => readChecked(file, validateCiFix, "ciFix");
+
+if (isMain(import.meta.url)) {
+  const parsed = parseCli(process.argv.slice(2), { round: { type: "string" }, "ci-fix": { type: "string" } });
+  const v = parsed?.values;
+  if (!v || parsed.positionals.length || Boolean(v.round) === Boolean(v["ci-fix"])) {
+    console.error("usage: round.mjs (--round <round-<n>.json> | --ci-fix <ci-fix-r<n>.json>)");
+    process.exit(2);
+  }
+  const read = v.round ? readRound(v.round) : readCiFix(v["ci-fix"]);
+  console.log(read.error ?? "ok");
+  process.exit(read.error ? 1 : 0);
+}

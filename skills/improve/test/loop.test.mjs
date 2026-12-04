@@ -1,0 +1,998 @@
+// The driver: every git/gh call goes through a fake world (a stateful fake GitHub and git, with a script of `{ match, result, times }` overrides taken
+// first), every session through a fake spawnSession that writes the round's JSON. Nothing touches the network or spawns `claude`.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { RUNNER_TIMEOUT_MS, cliMain, installCommand, makeRunner, realSpawnSession, runLoop } from "../loop.mjs";
+import { SCHEMA, loopDir, readLoop, writeLoop } from "../loop-state.mjs";
+import { identityOf } from "../../audit/identity.mjs";
+
+const LOOP_MJS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "loop.mjs");
+const LOOP_ID = "20261204T090000-docs-abc1234";
+const RUN = (n) => (n === 1 ? "2026-12-04-audit.json" : `2026-12-04-audit-${n}.json`);
+const AUDIT = (n) => `improve/${LOOP_ID}/r${n}-audit`;
+const FIX = (n) => `improve/${LOOP_ID}/r${n}-fix`;
+const START = Date.parse("2026-12-04T09:00:00Z");
+const MIN = 60_000;
+
+const record = (score, ids = [], status = "new") => ({
+  tier: "deep",
+  commit: "c0",
+  dimensions: score === null ? { docs: {} } : { docs: { score } },
+  findings: ids.map((id) => ({ id, dimensions: ["docs"], status, severity: "Minor" })),
+});
+/** The record a `reached` round names by default: at the target, and still listing `b` so round 2 resolves one finding and leaves one open. */
+const REACHED = RUN(9);
+const RECORDS = () => ({
+  [RUN(1)]: record(80, ["a", "b"]),
+  [RUN(2)]: record(95, ["b"], "still-open"),
+  [RUN(3)]: record(100),
+  [REACHED]: record(100, ["b"], "still-open"),
+});
+/** RECORDS with `RUN(1)` also holding a finding `c` of severity Critical, `status` and `dimensions` as given. */
+const withCritical = ({ status = "new", dimensions = ["docs"] } = {}) => {
+  const r1 = record(80, ["a", "b"]);
+  r1.findings.push({ id: "c", dimensions, status, severity: "Critical" });
+  return { ...RECORDS(), [RUN(1)]: r1 };
+};
+
+/** A valid round.json. `fix` false: no fix branch (stop at step 2, or the final audit-only session). */
+function roundJson(n, o = {}) {
+  const { stop = null, run = stop === "reached" ? REACHED : RUN(n), reused = false, audit = !reused, fix = stop === null, findings, checks } = o;
+  return {
+    schema: 1,
+    round: n,
+    run,
+    reused,
+    stop,
+    findings: findings ?? (fix ? [{ id: "a", severity: "Minor", outcome: "addressed", note: "reworded" }] : []),
+    choices: [],
+    checks: checks !== undefined ? checks : fix ? { command: "pnpm test", result: "pass", tail: "" } : null,
+    prs: {
+      audit: audit ? { title: `chore(audit): docs audit, improve round ${n}`, body: "## What's new\n\nNone\n\n## Verification\n\naudit" } : null,
+      fix: fix ? { title: `docs: round ${n} findings`, body: "## What's new\n\nNone\n\n## Verification\n\npnpm test" } : null,
+    },
+  };
+}
+
+const check = (conclusion, status = "COMPLETED") => ({
+  __typename: "CheckRun",
+  name: "ci / test",
+  status,
+  conclusion,
+  detailsUrl: "https://github.com/acme/widgets/actions/runs/777/job/9",
+});
+const VIEW = {
+  green: { state: "OPEN", mergeStateStatus: "CLEAN", statusCheckRollup: [check("SUCCESS")] },
+  red: { state: "OPEN", mergeStateStatus: "BLOCKED", statusCheckRollup: [check("FAILURE")] },
+  pending: { state: "OPEN", mergeStateStatus: "BLOCKED", statusCheckRollup: [check("", "IN_PROGRESS")] },
+  behind: { state: "OPEN", mergeStateStatus: "BEHIND", statusCheckRollup: [check("SUCCESS")] },
+  dirty: { state: "OPEN", mergeStateStatus: "DIRTY", statusCheckRollup: [check("SUCCESS")] },
+  closed: { state: "CLOSED", mergeStateStatus: "UNKNOWN", statusCheckRollup: [] },
+  merged: { state: "MERGED", mergeStateStatus: "UNKNOWN", statusCheckRollup: [] },
+};
+
+const ok = (stdout = "") => ({ status: 0, stdout, stderr: "" });
+
+function fakeGit(w, args) {
+  const a = args[0] === "-C" ? args.slice(2) : args;
+  const [sub, ...r] = a;
+  switch (sub) {
+    case "worktree":
+      if (r[0] === "add") fs.mkdirSync(r[2], { recursive: true });
+      if (r[0] === "remove") fs.rmSync(r.at(-1), { recursive: true, force: true });
+      return ok();
+    case "rev-parse":
+      return ok(`${w.head}\n`);
+    case "show": {
+      const file = r[0].split(":audits/")[1];
+      return w.records[file] ? ok(JSON.stringify(w.records[file])) : { status: 128, stdout: "", stderr: `fatal: path 'audits/${file}' does not exist` };
+    }
+    case "rev-list": {
+      const b = r.at(-1).split("..")[1];
+      return ok(`${w.commits[b] ?? (b.endsWith("-fix") ? 1 : 0)}\n`);
+    }
+    case "push":
+      if (r[1] === "--delete") w.remote.delete(r[2]);
+      else w.remote.add(r[1]);
+      return ok();
+    case "ls-remote":
+      return ok(w.remote.has(r.at(-1)) ? `abc\trefs/heads/${r.at(-1)}\n` : "");
+    case "diff": {
+      // A `<from>..<to>` range is the driver's audits/ guard on the fix commits; the two-ref form is discardRound's look at the audits branch.
+      const range = r.find((x) => x.includes(".."));
+      if (range) return ok((w.rangeFiles[range] ?? []).join("\n"));
+      return ok((r.includes("--diff-filter=U") ? w.conflicts : w.auditFiles).join("\n"));
+    }
+    case "for-each-ref":
+      return ok([...w.localBranches].filter((b) => r.includes(`refs/heads/${b}`)).join("\n"));
+    case "branch":
+      if (r[0] === "-D") r.slice(1).forEach((b) => w.localBranches.delete(b));
+      return ok();
+    default:
+      return ok();
+  }
+}
+
+function fakeGh(w, args) {
+  const [a, b, ...r] = args;
+  const opt = (name) => r[r.indexOf(name) + 1];
+  if (a === "repo" && b === "view") return ok(JSON.stringify({ defaultBranchRef: { name: "main" } }));
+  if (a === "pr" && b === "create") {
+    const head = opt("--head");
+    const n = w.nextPr++;
+    w.prs.set(n, { head, state: "OPEN", queue: [...w.views[head.endsWith("-audit") ? "audit" : "fix"]], title: opt("--title"), body: opt("--body") });
+    return ok(`https://github.com/acme/widgets/pull/${n}\n`);
+  }
+  if (a === "pr" && b === "list") return ok("[]");
+  if (a === "pr" && b === "view") {
+    const pr = w.prs.get(Number(r[0]));
+    if (pr.state === "MERGED") return ok(JSON.stringify(VIEW.merged));
+    const v = pr.queue.length > 1 ? pr.queue.shift() : pr.queue[0];
+    return ok(JSON.stringify(typeof v === "string" ? VIEW[v] : v));
+  }
+  if (a === "pr" && b === "merge") {
+    const pr = w.prs.get(Number(r[0]));
+    pr.state = "MERGED";
+    if (w.githubDeletes) w.remote.delete(pr.head);
+    return ok();
+  }
+  if (a === "run" && b === "view") return ok(`log of run ${r[0]}: TypeError in server/app.ts`);
+  return { status: 1, stdout: "", stderr: `unexpected gh ${args.join(" ")}` };
+}
+
+/** A loop dir with loop.json; `step` makes it a killed loop to resume. */
+function setup({ maxRounds = 3, target = 100, step, rounds = [] } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "loop-"));
+  const repo = path.join(root, "repo");
+  fs.mkdirSync(repo);
+  const dir = loopDir(path.join(root, "am"), LOOP_ID);
+  writeLoop(dir, {
+    schema: SCHEMA,
+    loopId: LOOP_ID,
+    repo,
+    dimension: "docs",
+    target: { score: target, grade: "A", source: "default" },
+    maxRounds,
+    status: "round",
+    rounds,
+    startedAt: "2026-12-04T09:00:00.000Z",
+    ...(step ? { step } : {}),
+  });
+  return { root, repo, dir };
+}
+
+function world(s, o = {}) {
+  const w = {
+    dir: s.dir,
+    calls: [],
+    phases: [],
+    contents: new Set(),
+    sessions: [],
+    clock: { t: START },
+    records: o.records ?? RECORDS(),
+    views: { audit: ["green"], fix: ["green"], ...o.views },
+    script: (o.script ?? []).map((e) => ({ times: 1, ...e })),
+    commits: { ...o.commits },
+    remote: new Set(o.remote ?? []),
+    prs: new Map(Object.entries(o.prs ?? {}).map(([k, v]) => [Number(k), { state: "OPEN", ...v, queue: [...v.views] }])),
+    nextPr: 10,
+    githubDeletes: o.githubDeletes ?? false,
+    localBranches: new Set(o.localBranches ?? []),
+    auditFiles: o.auditFiles ?? [],
+    rangeFiles: o.rangeFiles ?? {},
+    conflicts: o.conflicts ?? [],
+    head: "h0",
+    queue: [...(o.sessions ?? [])],
+  };
+  const observe = () => {
+    const raw = fs.readFileSync(path.join(w.dir, "loop.json"), "utf8");
+    w.contents.add(raw);
+    const l = JSON.parse(raw);
+    w.phases.push(`${l.status}/${l.step?.at ?? "-"}`);
+  };
+  w.runner = (cmd, args) => {
+    const line = [cmd, ...args].join(" ");
+    w.calls.push(line);
+    observe();
+    const hit = w.script.find((e) => e.times > 0 && e.match.test(line));
+    if (hit) {
+      hit.times -= 1;
+      return { status: 0, stdout: "", stderr: "", ...hit.result };
+    }
+    return cmd === "git" ? fakeGit(w, args) : fakeGh(w, args);
+  };
+  w.spawnSession = async (opts) => {
+    w.sessions.push(opts);
+    w.calls.push(`session ${opts.prompt}`);
+    observe();
+    const h = w.queue.shift();
+    if (!h) throw new Error(`unexpected session: ${opts.prompt}`);
+    await h(opts, w);
+    return { status: 0 };
+  };
+  return w;
+}
+
+/** Session handler: writes `json` as round-<n>.json; `commits` sets the fix branch's commit count; `advance` moves the clock. */
+const writes = (json, { commits, advance } = {}) => async (_o, w) => {
+  fs.writeFileSync(path.join(w.dir, `round-${json.round}.json`), JSON.stringify(json));
+  if (commits !== undefined) w.commits[FIX(json.round)] = commits;
+  if (advance) w.clock.t += advance;
+};
+/** Session handler that writes nothing (or `raw` as round-<n>.json). */
+const writesRaw = (n, raw) => async (_o, w) => {
+  if (raw !== undefined) fs.writeFileSync(path.join(w.dir, `round-${n}.json`), raw);
+};
+/** CI-fix session handler: commits (moves the head) and writes ci-fix-r<n>.json unless told otherwise. */
+const ciFix = (n, { result = "pass", commit = true, write = true, raw } = {}) => async (_o, w) => {
+  if (commit) w.head = `${w.head}+ci`;
+  const file = path.join(w.dir, `ci-fix-r${n}.json`);
+  const report = { schema: 1, round: n, checks: { command: "pnpm test", result, tail: "" }, note: "nothing to fix: runner flake" };
+  if (raw !== undefined) fs.writeFileSync(file, raw);
+  else if (write) fs.writeFileSync(file, JSON.stringify(report));
+};
+const finalSession = (n) => writes(roundJson(n, { fix: false }));
+
+const drive = (s, w, over = {}) =>
+  runLoop({
+    dir: s.dir,
+    runner: w.runner,
+    spawnSession: w.spawnSession,
+    install: over.install ?? (() => ok()),
+    now: () => w.clock.t,
+    sleep: async (ms) => {
+      w.clock.t += ms;
+    },
+    pid: 4242,
+  });
+
+const count = (w, re) => w.calls.filter((c) => re.test(c)).length;
+const index = (w, re) => w.calls.findIndex((c) => re.test(c));
+const prCreates = (w) => w.calls.filter((c) => c.startsWith("gh pr create"));
+
+// ---- happy paths and stop rules ----
+
+test("one round reaching the target at step 2: no fix PR, outcome reached, no final entry", async () => {
+  const s = setup();
+  const w = world(s, { sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "reached");
+  assert.equal(loop.rounds.length, 1);
+  assert.equal(loop.rounds[0].final, undefined);
+  assert.equal(loop.rounds[0].score, 100);
+  assert.equal(prCreates(w).length, 1);
+  assert.match(prCreates(w)[0], /--head improve\/\S+\/r1-audit/);
+  assert.equal(count(w, /gh pr merge \d+ --squash/), 1);
+  assert.equal(w.sessions[0].prompt, `/improve-round docs round 1 of 3 target 100 loop ${s.dir}`);
+  assert.equal(w.sessions[0].cwd, path.join(s.dir, "wt-r1"));
+  assert.match(w.sessions[0].name, /^improve 20261204T090000-docs-abc1234 r1$/);
+  assert.equal(count(w, /--auto|update-branch/), 0, "never auto-merge, never GitHub's update button");
+  assert.equal(loop.status, "done");
+  assert.equal(loop.step, undefined);
+  assert.equal(typeof loop.endedAt, "string");
+  assert.equal(loop.pid, 4242);
+  assert.equal(fs.existsSync(path.join(s.dir, "wt-r1")), false, "a finished round's worktree is removed");
+  assert.deepEqual(readLoop(s.dir).loop, loop);
+});
+
+test("the PR body is round.json's, with the loop id line appended; the worktree comes from origin/<default>", async () => {
+  const s = setup();
+  const w = world(s, { sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  await drive(s, w);
+  const pr = w.prs.get(10);
+  assert.equal(pr.title, "chore(audit): docs audit, improve round 1");
+  assert.ok(pr.body.startsWith("## What's new\n\nNone\n\n## Verification\n\naudit"));
+  assert.match(pr.body, new RegExp(LOOP_ID));
+  assert.ok(count(w, new RegExp(`worktree add --detach ${path.join(s.dir, "wt-r1")} origin/main`)) === 1);
+  assert.ok(index(w, /git -C \S+ fetch origin/) < index(w, /worktree add/));
+});
+
+test("round 1's fixes merge, round 2 reaches: two audits PRs, one fix PR, prev passed on", async () => {
+  const s = setup();
+  const w = world(s, { sessions: [writes(roundJson(1)), writes(roundJson(2, { stop: "reached" }))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "reached");
+  assert.equal(prCreates(w).length, 3);
+  assert.equal(w.sessions[1].prompt, `/improve-round docs round 2 of 3 target 100 loop ${s.dir} prev ${RUN(1)}`);
+  assert.equal(loop.rounds.length, 2);
+  assert.deepEqual(
+    { resolved: loop.rounds[1].resolved, stillOpen: loop.rounds[1].stillOpen, new: loop.rounds[1].new },
+    { resolved: 1, stillOpen: 1, new: 0 },
+  );
+  assert.equal(loop.rounds[0].addressed, 1);
+  assert.equal(loop.rounds[0].prs.fix.number, 11);
+});
+
+test("round 2 reusing a record has no audits PR", async () => {
+  const s = setup();
+  const w = world(s, { sessions: [writes(roundJson(1)), writes(roundJson(2, { stop: "reached", reused: true }))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "reached");
+  assert.equal(prCreates(w).length, 2);
+  assert.equal(prCreates(w).filter((c) => /r2-audit/.test(c)).length, 0);
+  assert.equal(loop.rounds[1].prs.audit, null);
+});
+
+test("max 1: a final audit-only session measures round 1's fixes, outcome budget", async () => {
+  const s = setup({ maxRounds: 1 });
+  const w = world(s, { sessions: [writes(roundJson(1)), finalSession(2)] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "budget");
+  assert.equal(w.sessions[1].prompt, `/improve-round docs round 2 of 1 target 100 loop ${s.dir} prev ${RUN(1)} final`);
+  assert.equal(loop.rounds.length, 2);
+  assert.equal(loop.rounds[1].final, true);
+  assert.equal(loop.rounds[1].score, 95);
+  assert.deepEqual([loop.rounds[1].addressed, loop.rounds[1].disputed, loop.rounds[1].skipped], [0, 0, 0]);
+  assert.deepEqual(Object.keys(loop.rounds[1].prs), ["audit"]);
+});
+
+test("max 1: the final session reporting reached makes the outcome reached", async () => {
+  const s = setup({ maxRounds: 1 });
+  const w = world(s, { sessions: [writes(roundJson(1)), writes(roundJson(2, { stop: "reached" }))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "reached");
+  assert.equal(loop.rounds[1].final, true);
+});
+
+test("a fix branch with no commits opens no fix PR and stalls", async () => {
+  const s = setup();
+  const w = world(s, { sessions: [writes(roundJson(1), { commits: 0 })] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "stalled");
+  assert.equal(prCreates(w).filter((c) => /r1-fix/.test(c)).length, 0);
+});
+
+// ---- the fix PR's checks ----
+
+test("fix PR behind: local merge of origin/main and a push, never GitHub's update; green then squash-merged", async () => {
+  const s = setup({ maxRounds: 1 });
+  const w = world(s, { views: { fix: ["behind", "green"] }, sessions: [writes(roundJson(1)), finalSession(2)] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "budget");
+  const merge = index(w, /git -C \S+wt-r1 merge --no-edit origin\/main/);
+  assert.ok(merge > 0);
+  assert.ok(w.calls.slice(merge).some((c) => new RegExp(`push origin ${FIX(1)}$`).test(c)), "pushes after the merge");
+  assert.equal(count(w, /update-branch/), 0);
+  assert.equal(count(w, /gh pr merge 11 --squash/), 1);
+});
+
+test("fix PR red: one CI-fix session on the failing check's log, the driver pushes, then green → merged", async () => {
+  const s = setup({ maxRounds: 1 });
+  const w = world(s, { views: { fix: ["red", "green"] }, sessions: [writes(roundJson(1)), ciFix(1), finalSession(2)] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "budget");
+  const log = path.join(s.dir, "logs", "r1-ci.log");
+  assert.equal(w.sessions[1].prompt, `/improve-round docs ci-fix round 1 loop ${s.dir} log ${log}`);
+  assert.equal(w.sessions[1].cwd, path.join(s.dir, "wt-r1"));
+  assert.match(fs.readFileSync(log, "utf8"), /log of run 777/);
+  assert.equal(count(w, /gh run view 777 --log-failed/), 1);
+  const spawn = index(w, /^session \/improve-round docs ci-fix/);
+  assert.ok(w.calls.slice(spawn).some((c) => new RegExp(`push origin ${FIX(1)}$`).test(c)), "the driver pushes the CI fix");
+  assert.equal(count(w, /gh pr merge 11 --squash/), 1);
+});
+
+test("fix PR red twice: failed, the PR left open", async () => {
+  const s = setup({ maxRounds: 1 });
+  const w = world(s, { views: { fix: ["red"] }, sessions: [writes(roundJson(1)), ciFix(1)] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /one CI fix/);
+  assert.equal(count(w, /gh pr (merge|close) 11/), 0);
+  assert.equal(w.sessions.length, 2);
+});
+
+test("behind then red: the CI-fix session runs on the updated head", async () => {
+  const s = setup({ maxRounds: 1 });
+  const w = world(s, { views: { fix: ["behind", "red", "green"] }, sessions: [writes(roundJson(1)), ciFix(1), finalSession(2)] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "budget");
+  const merge = index(w, /merge --no-edit origin\/main/);
+  const spawn = index(w, /^session \/improve-round docs ci-fix/);
+  assert.ok(merge > 0 && spawn > merge);
+  assert.ok(w.calls.slice(merge, spawn).some((c) => new RegExp(`push origin ${FIX(1)}$`).test(c)));
+});
+
+test("a red PR whose head is not yet the pushed commit is still pending", async () => {
+  const s = setup({ maxRounds: 1 });
+  const stale = { ...VIEW.red, headRefOid: "old" };
+  const fresh = { ...VIEW.green, headRefOid: "h0" };
+  const w = world(s, { views: { fix: [stale, fresh] }, sessions: [writes(roundJson(1)), finalSession(2)] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "budget");
+  assert.equal(w.sessions.length, 2, "no CI-fix session");
+});
+
+// ---- other PR endings ----
+
+test("audits PR red: failed, no CI-fix session, worktree kept and named", async () => {
+  const s = setup();
+  const w = world(s, { views: { audit: ["red"] }, sessions: [writes(roundJson(1))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.equal(w.sessions.length, 1);
+  const wt = path.join(s.dir, "wt-r1");
+  assert.ok(loop.reason.includes(`worktree kept at ${wt}`));
+  assert.ok(fs.existsSync(wt));
+  assert.equal(loop.status, "done");
+  assert.equal(loop.step, undefined);
+  assert.equal(typeof loop.endedAt, "string");
+});
+
+test("conflicted PR: failed, the conflicting files in loop.json", async () => {
+  const s = setup();
+  const w = world(s, {
+    views: { audit: ["dirty"] },
+    conflicts: ["audits/coverage.json"],
+    script: [{ match: /merge --no-commit --no-ff origin\/main/, result: { status: 1, stderr: "CONFLICT" } }],
+    sessions: [writes(roundJson(1))],
+  });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.deepEqual(loop.conflicts, ["audits/coverage.json"]);
+  assert.match(loop.reason, /conflict/);
+  assert.ok(count(w, /merge --abort/) >= 1);
+  assert.equal(count(w, /gh pr merge/), 0);
+});
+
+test("PR closed by someone else: stopped", async () => {
+  const s = setup();
+  const w = world(s, { views: { audit: ["closed"] }, sessions: [writes(roundJson(1))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "stopped");
+  assert.match(loop.reason, /closed/);
+  assert.ok(loop.reason.includes("worktree kept at"));
+});
+
+test("gh pr merge refused: failed", async () => {
+  const s = setup();
+  const w = world(s, {
+    script: [{ match: /gh pr merge/, result: { status: 1, stderr: "base branch policy prohibits the merge" }, times: 2 }],
+    sessions: [writes(roundJson(1, { stop: "reached" }))],
+  });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /gh pr merge/);
+  assert.match(loop.reason, /prohibits/);
+});
+
+test("local update merge conflicts: failed, the PR left open, conflicts filled", async () => {
+  const s = setup({ maxRounds: 1 });
+  const w = world(s, {
+    views: { fix: ["behind"] },
+    conflicts: ["docs/overview.md"],
+    script: [{ match: /merge --no-edit origin\/main/, result: { status: 1, stderr: "CONFLICT (content)" } }],
+    sessions: [writes(roundJson(1))],
+  });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.deepEqual(loop.conflicts, ["docs/overview.md"]);
+  assert.equal(count(w, /gh pr (merge|close) 11/), 0);
+  assert.ok(count(w, /merge --abort/) >= 1);
+});
+
+test("after a merge the round branch is deleted on the remote when GitHub kept it, and not when it is gone", async () => {
+  const s1 = setup();
+  const w1 = world(s1, { sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  await drive(s1, w1);
+  assert.equal(count(w1, /push origin --delete/), 1);
+  assert.equal(count(w1, new RegExp(`push origin --delete ${AUDIT(1)}$`)), 1);
+
+  const s2 = setup();
+  const w2 = world(s2, { githubDeletes: true, sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  await drive(s2, w2);
+  assert.equal(count(w2, /push origin --delete/), 0);
+});
+
+// ---- session and install failures ----
+
+test("install failure: failed before any session", async () => {
+  const s = setup();
+  const w = world(s, { sessions: [writes(roundJson(1))] });
+  const loop = await drive(s, w, { install: () => ({ status: 1, stdout: "", stderr: "ERR_PNPM_OUTDATED_LOCKFILE" }) });
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /install/);
+  assert.match(loop.reason, /ERR_PNPM_OUTDATED_LOCKFILE/);
+  assert.equal(w.sessions.length, 0);
+});
+
+test("installCommand picks the lockfile's manager, nothing without one", () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "inst-"));
+  assert.equal(installCommand(d), null);
+  fs.writeFileSync(path.join(d, "package-lock.json"), "{}");
+  assert.deepEqual(installCommand(d), ["npm", ["ci"]]);
+  fs.writeFileSync(path.join(d, "pnpm-lock.yaml"), "");
+  assert.deepEqual(installCommand(d), ["pnpm", ["install", "--frozen-lockfile"]]);
+});
+
+for (const [label, handler] of [
+  ["no round.json", writesRaw(1)],
+  ["an unparseable round.json", writesRaw(1, "{ not json")],
+  ["an invalid round.json", writesRaw(1, JSON.stringify({ ...roundJson(1), schema: 2 }))],
+]) {
+  test(`a session leaving ${label}: failed, nothing pushed`, async () => {
+    const s = setup();
+    const w = world(s, { sessions: [handler] });
+    const loop = await drive(s, w);
+    assert.equal(loop.outcome, "failed");
+    assert.match(loop.reason, /round\.json/);
+    assert.equal(count(w, /git -C \S+ push/), 0);
+  });
+}
+
+test("round.json checks fail: failed, no PR", async () => {
+  const s = setup();
+  const w = world(s, { sessions: [writes(roundJson(1, { checks: { command: "pnpm test", result: "fail", tail: "1 failing" } }))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /pnpm test/);
+  assert.equal(prCreates(w).length, 0);
+});
+
+test("a round whose record has no score for the dimension: failed, no score for docs", async () => {
+  const s = setup();
+  const records = { ...RECORDS(), [RUN(1)]: record(null) };
+  const w = world(s, { records, sessions: [writes(roundJson(1, { fix: false, findings: [] }))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /no score for docs/);
+  assert.equal(prCreates(w).length, 0);
+});
+
+// ---- what the driver re-checks before it lands anything ----
+
+/** Nothing of round 1 was pushed and no PR opened. */
+const nothingLanded = (w) => {
+  assert.equal(count(w, /git -C \S+ push/), 0);
+  assert.equal(prCreates(w).length, 0);
+  assert.equal(count(w, /gh pr merge/), 0);
+};
+
+test("a session claiming reached below the target: failed, nothing pushed", async () => {
+  const s = setup();
+  const w = world(s, { sessions: [writes(roundJson(1, { stop: "reached", run: RUN(1) }))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /reached/);
+  assert.match(loop.reason, /80/);
+  assert.match(loop.reason, /target 100/);
+  nothingLanded(w);
+});
+
+test("a graded Critical the session left out of findings, stop null: failed, its fix never lands", async () => {
+  const s = setup();
+  const w = world(s, { records: withCritical(), sessions: [writes(roundJson(1))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /Critical c/);
+  nothingLanded(w);
+});
+
+test("a graded Critical with stop needs-human but not recorded skipped: failed, its fix never lands", async () => {
+  const s = setup();
+  const findings = [{ id: "a", severity: "Minor", outcome: "addressed", note: "reworded" }];
+  const w = world(s, { records: withCritical(), sessions: [writes(roundJson(1, { stop: "needs-human", fix: true, findings }))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /Critical c/);
+  nothingLanded(w);
+});
+
+test("a graded Critical recorded skipped with stop needs-human: the other fixes land, outcome needs-human", async () => {
+  const s = setup();
+  const findings = [
+    { id: "c", severity: "Critical", outcome: "skipped", note: "needs a person" },
+    { id: "a", severity: "Minor", outcome: "addressed", note: "reworded" },
+  ];
+  const w = world(s, { records: withCritical(), sessions: [writes(roundJson(1, { stop: "needs-human", fix: true, findings })), finalSession(2)] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "needs-human");
+  assert.equal(count(w, /gh pr merge 11 --squash/), 1, "the fix PR merged");
+});
+
+test("a resolved Critical, or one of another dimension, does not stop a round's fixes", async () => {
+  for (const records of [withCritical({ status: "resolved" }), withCritical({ dimensions: ["security"] })]) {
+    const s = setup({ maxRounds: 1 });
+    const w = world(s, { records, sessions: [writes(roundJson(1)), finalSession(2)] });
+    const loop = await drive(s, w);
+    assert.equal(loop.outcome, "budget");
+    assert.equal(count(w, /gh pr merge 11 --squash/), 1);
+  }
+});
+
+test("fix commits that change audits/: failed naming the paths, nothing pushed", async () => {
+  const s = setup();
+  const w = world(s, { rangeFiles: { [`h0..${FIX(1)}`]: ["audits/coverage.json"] }, sessions: [writes(roundJson(1))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /audits\/coverage\.json/);
+  assert.ok(count(w, new RegExp(`diff --name-only h0\\.\\.${FIX(1)} -- audits/`)) >= 1);
+  nothingLanded(w);
+});
+
+test("a CI-fix commit that changes audits/: failed, nothing pushed, PR open", async () => {
+  const s = setup({ maxRounds: 1 });
+  const rangeFiles = { "h0..h0+ci": ["audits/2026-12-04-audit.json"] };
+  const w = world(s, { views: { fix: ["red", "green"] }, rangeFiles, sessions: [writes(roundJson(1)), ciFix(1)] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /audits\/2026-12-04-audit\.json/);
+  const spawn = index(w, /^session \/improve-round docs ci-fix/);
+  assert.equal(w.calls.slice(spawn).filter((c) => /git -C \S+ push origin improve/.test(c)).length, 0);
+  assert.equal(count(w, /gh pr merge 11/), 0);
+});
+
+// ---- CI-fix session failures ----
+
+for (const [label, opts, re] of [
+  ["no ci-fix file", { write: false }, /ci-fix-r1\.json/],
+  ["an invalid ci-fix file", { raw: JSON.stringify({ schema: 1, round: 1, checks: null, note: "x" }) }, /ci-fix-r1\.json/],
+  ["checks fail", { result: "fail" }, /checks/],
+  ["no new commit", { commit: false }, /no commit.*runner flake/],
+]) {
+  test(`CI-fix session with ${label}: failed, nothing pushed, PR open`, async () => {
+    const s = setup({ maxRounds: 1 });
+    const w = world(s, { views: { fix: ["red", "green"] }, sessions: [writes(roundJson(1)), ciFix(1, opts)] });
+    const loop = await drive(s, w);
+    assert.equal(loop.outcome, "failed");
+    assert.match(loop.reason, re);
+    const spawn = index(w, /^session \/improve-round docs ci-fix/);
+    assert.equal(w.calls.slice(spawn).filter((c) => /git -C \S+ push origin improve/.test(c)).length, 0);
+    assert.equal(count(w, /gh pr merge 11/), 0);
+  });
+}
+
+// ---- retries and timeouts ----
+
+test("a gh call failing once then succeeding: the loop goes on", async () => {
+  const s = setup();
+  const w = world(s, { script: [{ match: /gh pr create/, result: { status: 1, stderr: "HTTP 502" } }], sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "reached");
+  assert.equal(count(w, /gh pr create/), 2);
+});
+
+test("a gh call failing twice: failed, the step in the reason", async () => {
+  const s = setup();
+  const script = [{ match: /gh pr create/, result: { status: 1, stderr: "HTTP 502" }, times: 2 }];
+  const w = world(s, { script, sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /round 1 pr-audit/);
+  assert.match(loop.reason, /gh pr create/);
+  assert.match(loop.reason, /HTTP 502/);
+});
+
+test("a git call failing twice: failed", async () => {
+  const s = setup();
+  const w = world(s, { script: [{ match: /worktree add/, result: { status: 128, stderr: "fatal: invalid reference" }, times: 2 }], sessions: [] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /git worktree add/);
+});
+
+test("a session past its timeout: failed, the timeout named", async () => {
+  const s = setup();
+  const w = world(s, { sessions: [writes(roundJson(1), { advance: 91 * MIN })] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /timed out after 90 min/);
+  assert.equal(prCreates(w).length, 0);
+});
+
+test("checks pending past the wait timeout: failed, the timeout named, PR open", async () => {
+  const s = setup();
+  const w = world(s, { views: { audit: ["pending"] }, sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /timed out after 45 min/);
+  assert.equal(count(w, /gh pr merge/), 0);
+  assert.ok(w.clock.t - START >= 45 * MIN);
+});
+
+// ---- state writes ----
+
+test("every phase change rewrites loop.json; the end is stamped and the worktrees are gone", async () => {
+  const s = setup({ maxRounds: 1 });
+  const w = world(s, { views: { fix: ["red", "green"] }, sessions: [writes(roundJson(1)), ciFix(1), finalSession(2)] });
+  const loop = await drive(s, w);
+  const phases = new Set(w.phases);
+  for (const p of ["round/session", "merging/pr-audit", "merging/pr-fix", "merging/ci-fix"]) assert.ok(phases.has(p), `phase ${p} seen`);
+  assert.ok([...phases].some((p) => p.startsWith("measuring/")), "measuring seen");
+  assert.ok(w.contents.size >= phases.size, "at least one write per phase");
+  assert.equal(loop.outcome, "budget");
+  assert.match(loop.reason, /1 fix round/);
+  assert.equal(loop.endedAt, new Date(w.clock.t).toISOString());
+  assert.equal(fs.existsSync(path.join(s.dir, "wt-r1")), false);
+  assert.equal(fs.existsSync(path.join(s.dir, "wt-r2")), false);
+});
+
+// ---- resume ----
+
+const prRef = (number) => number && { number, url: `https://github.com/acme/widgets/pull/${number}` };
+const RESUME_PRS = (audit, fix) => ({ audit: prRef(audit), fix: prRef(fix) });
+
+function resumable(at, { prs = RESUME_PRS(null, null), round = roundJson(1), maxRounds = 1, extra = {} } = {}) {
+  const s = setup({ maxRounds, step: { round: 1, at, base: "h0", prs, ...extra } });
+  fs.mkdirSync(path.join(s.dir, "wt-r1"));
+  if (round) fs.writeFileSync(path.join(s.dir, "round-1.json"), JSON.stringify(round));
+  return s;
+}
+
+test("resume at pr-fix with the PR merged by hand: no push, measuring goes on", async () => {
+  const s = resumable("pr-fix", { prs: RESUME_PRS(3, 7) });
+  const w = world(s, { prs: { 7: { head: FIX(1), views: ["merged"] } }, sessions: [finalSession(2)] });
+  const loop = await drive(s, w);
+  assert.equal(count(w, /push origin improve\/\S+\/r1-/), 0);
+  assert.equal(count(w, /gh pr create .*r1-/), 0);
+  assert.equal(count(w, /gh pr merge 7/), 0);
+  assert.equal(loop.rounds[0].prs.fix.number, 7);
+  assert.equal(loop.rounds[0].prs.audit.number, 3);
+  assert.equal(loop.outcome, "budget");
+  assert.equal(w.sessions.length, 1);
+});
+
+test("resume at session with the audits branch committed: changes discarded, respawned with resume-audit", async () => {
+  const s = resumable("session", { round: null });
+  const w = world(s, {
+    localBranches: [AUDIT(1), FIX(1)],
+    auditFiles: [`audits/${RUN(1)}`, "audits/coverage.json"],
+    sessions: [writes(roundJson(1, { stop: "reached" }))],
+  });
+  const loop = await drive(s, w);
+  assert.ok(count(w, /wt-r1 reset --hard/) === 1);
+  assert.ok(count(w, /wt-r1 clean -fd/) === 1);
+  assert.equal(count(w, new RegExp(`branch -D ${FIX(1)}`)), 1, "the unmeasured fix branch is discarded");
+  assert.equal(count(w, /worktree add/), 0, "the kept worktree is reused");
+  assert.ok(index(w, /reset --hard/) < index(w, /^session/));
+  assert.equal(w.sessions[0].prompt, `/improve-round docs round 1 of 1 target 100 loop ${s.dir} resume-audit ${RUN(1)}`);
+  assert.equal(loop.outcome, "reached");
+});
+
+test("resume at session without the audits commit: respawned from step 1", async () => {
+  const s = resumable("session", { round: null });
+  const w = world(s, { sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  const loop = await drive(s, w);
+  assert.ok(count(w, /reset --hard/) === 1);
+  assert.equal(w.sessions[0].prompt, `/improve-round docs round 1 of 1 target 100 loop ${s.dir}`);
+  assert.equal(loop.outcome, "reached");
+});
+
+/** Session handler that records which local round branches exist when the session starts, then writes `json`. */
+const seesBranches = (json, seen) => async (o, w) => {
+  seen.push([...w.localBranches]);
+  await writes(json)(o, w);
+};
+
+test("resume at session with a record-less audits branch: the stale branch is deleted before the respawn", async () => {
+  const s = resumable("session", { round: null });
+  const seen = [];
+  const w = world(s, { localBranches: [AUDIT(1)], auditFiles: [], sessions: [seesBranches(roundJson(1, { stop: "reached" }), seen)] });
+  const loop = await drive(s, w);
+  assert.equal(count(w, new RegExp(`branch -D ${AUDIT(1)}$`)), 1);
+  assert.ok(index(w, new RegExp(`branch -D ${AUDIT(1)}$`)) < index(w, /^session/));
+  assert.deepEqual(seen[0], [], "the session starts with no round branch");
+  assert.equal(w.sessions[0].prompt, `/improve-round docs round 1 of 1 target 100 loop ${s.dir}`);
+  assert.equal(loop.outcome, "reached");
+});
+
+test("resume at session with the worktree gone: rebuilt at the recorded base, stale round branches deleted", async () => {
+  const s = resumable("session", { round: null });
+  fs.rmSync(path.join(s.dir, "wt-r1"), { recursive: true });
+  const seen = [];
+  const w = world(s, { localBranches: [AUDIT(1), FIX(1)], auditFiles: [], sessions: [seesBranches(roundJson(1, { stop: "reached" }), seen)] });
+  const loop = await drive(s, w);
+  assert.equal(count(w, new RegExp(`worktree add --detach ${path.join(s.dir, "wt-r1")} h0$`)), 1, "at the recorded base, not origin/main");
+  assert.ok(index(w, /worktree prune/) < index(w, /worktree add/));
+  assert.deepEqual(seen[0], []);
+  assert.equal(w.sessions[0].prompt, `/improve-round docs round 1 of 1 target 100 loop ${s.dir}`);
+  assert.equal(loop.outcome, "reached");
+});
+
+test("resume at pr-audit with the PR open: no new push or PR, the wait resumes on the recorded number", async () => {
+  const s = resumable("pr-audit", { prs: RESUME_PRS(3, null), round: roundJson(1, { stop: "reached" }) });
+  const w = world(s, { prs: { 3: { head: AUDIT(1), views: ["pending", "green"] } } });
+  const loop = await drive(s, w);
+  assert.equal(count(w, new RegExp(`push origin ${AUDIT(1)}$`)), 0);
+  assert.equal(prCreates(w).length, 0);
+  assert.equal(count(w, /gh pr merge 3 --squash/), 1);
+  assert.equal(w.sessions.length, 0);
+  assert.equal(loop.outcome, "reached");
+});
+
+test("resume at ci-fix: the CI-fix session respawns once, then a red ends failed", async () => {
+  const s = resumable("ci-fix", { prs: RESUME_PRS(null, 7), round: roundJson(1, { reused: true }), extra: { ciFix: true } });
+  const w = world(s, { prs: { 7: { head: FIX(1), views: ["red"] } }, sessions: [ciFix(1)] });
+  const loop = await drive(s, w);
+  assert.equal(w.sessions.length, 1);
+  assert.match(w.sessions[0].prompt, /ci-fix round 1/);
+  assert.equal(count(w, new RegExp(`push origin ${FIX(1)}$`)), 1);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /one CI fix/);
+});
+
+test("a finished loop is returned untouched", async () => {
+  const s = setup();
+  const l = readLoop(s.dir).loop;
+  writeLoop(s.dir, { ...l, status: "done", outcome: "reached", reason: "x" });
+  const w = world(s);
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "reached");
+  assert.equal(w.calls.length, 0);
+});
+
+// ---- the real session spawn ----
+
+test("realSpawnSession with a command that cannot start resolves once with the error, and the loop ends failed", async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "spawn-"));
+  const command = path.join(d, "no-such-claude");
+  let resolutions = 0;
+  const r = await realSpawnSession({ prompt: "x", cwd: d, name: "n", outFile: path.join(d, "o"), errFile: path.join(d, "e"), timeoutMs: 60_000, command })
+    .then((v) => (resolutions++, v));
+  await new Promise((res) => setTimeout(res, 50)); // a second settle (close after error) would throw EBADF here
+  assert.equal(resolutions, 1);
+  assert.equal(r.status, null);
+  assert.match(r.error, /ENOENT/);
+
+  const s = setup();
+  const w = world(s);
+  const loop = await runLoop({
+    dir: s.dir,
+    runner: w.runner,
+    spawnSession: (o) => realSpawnSession({ ...o, command }),
+    install: () => ok(),
+    now: () => w.clock.t,
+    sleep: async () => {},
+    pid: 4242,
+  });
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /round 1 session: the session could not start: .*ENOENT/);
+  assert.equal(loop.step, undefined);
+  assert.equal(typeof loop.endedAt, "string");
+  assert.deepEqual(readLoop(s.dir).loop, loop);
+});
+
+test("every session may write in the loop dir: runLoop passes it, realSpawnSession puts --add-dir <dir> on the command line", async () => {
+  const s = setup({ maxRounds: 1 });
+  const w = world(s, { views: { fix: ["red", "green"] }, sessions: [writes(roundJson(1)), ciFix(1), finalSession(2)] });
+  await drive(s, w);
+  assert.equal(w.sessions.length, 3);
+  for (const o of w.sessions) assert.equal(o.addDir, s.dir, `${o.prompt}: no addDir`);
+
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "argv-"));
+  const command = path.join(d, "echo-argv");
+  fs.writeFileSync(command, '#!/bin/sh\nfor a in "$@"; do printf \'%s\\n\' "$a"; done\n', { mode: 0o755 });
+  const outFile = path.join(d, "o");
+  const opts = { prompt: "x", cwd: d, name: "n", outFile, errFile: path.join(d, "e"), timeoutMs: 60_000, command, addDir: "/tmp/loop dir" };
+  const r = await realSpawnSession(opts);
+  assert.equal(r.status, 0);
+  const argv = fs.readFileSync(outFile, "utf8").split("\n");
+  const at = argv.indexOf("--add-dir");
+  assert.ok(at > 0, `no --add-dir in ${JSON.stringify(argv)}`);
+  assert.equal(argv[at + 1], "/tmp/loop dir");
+  assert.ok(argv[at + 2].startsWith("-"), "the variadic --add-dir is followed by a flag, so it takes one directory");
+});
+
+// ---- the real git/gh runner ----
+
+test("makeRunner kills a call past its timeout and reports a failed call naming it; realRunner's timeout is a few minutes", () => {
+  const run = makeRunner(200);
+  const started = Date.now();
+  const r = run(process.execPath, ["-e", "setTimeout(() => {}, 20000)"]);
+  assert.ok(Date.now() - started < 10_000, "the hung call was killed");
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /timed out after 0\.2 s/);
+  assert.equal(run(process.execPath, ["-e", "process.stdout.write('hi')"]).stdout, "hi");
+  assert.ok(RUNNER_TIMEOUT_MS >= 60_000 && RUNNER_TIMEOUT_MS <= 10 * 60_000, `RUNNER_TIMEOUT_MS ${RUNNER_TIMEOUT_MS}`);
+});
+
+// ---- CLI ----
+
+function cliHome({ outcome, pid = 999999, step = { round: 2, at: "pr-fix", base: "h0" } } = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "loopcli-"));
+  const repoDir = path.join(root, "repo");
+  fs.mkdirSync(repoDir);
+  const home = path.join(root, "am");
+  const dir = loopDir(home, LOOP_ID);
+  writeLoop(dir, {
+    schema: SCHEMA,
+    loopId: LOOP_ID,
+    repo: identityOf(repoDir),
+    dimension: "docs",
+    target: { score: 100, grade: "A", source: "default" },
+    maxRounds: 3,
+    status: "merging",
+    step,
+    rounds: [],
+    pid,
+    startedAt: "2026-12-04T09:00:00.000Z",
+    ...(outcome ? { outcome, status: "done" } : {}),
+  });
+  return { root, repoDir, home, dir };
+}
+
+const dead = () => {
+  throw Object.assign(new Error("no such process"), { code: "ESRCH" });
+};
+const capture = () => {
+  const out = [];
+  return { out, log: (m) => out.push(m), error: (m) => out.push(m) };
+};
+const noRunner = () => {
+  throw new Error("no git/gh call expected");
+};
+
+test("CLI start on a dead unfinished loop: exit 3 and the resume-or-abandon line", async () => {
+  const h = cliHome();
+  const c = capture();
+  const code = await cliMain(["start", "--repo", h.repoDir, "docs"], { env: { AM_HOME: h.home }, kill: dead, runner: noRunner, ...c });
+  assert.equal(code, 3);
+  assert.deepEqual(c.out, [`unfinished loop ${LOOP_ID} (round 2, pr-fix): run "loop.mjs resume --loop ${h.dir}" or "loop.mjs abandon --loop ${h.dir}"`]);
+});
+
+test("CLI start with a bad request: exit 1 naming the allowed forms", async () => {
+  const h = cliHome();
+  const c = capture();
+  const code = await cliMain(["start", "--repo", h.repoDir, "docs", "to", "F"], { env: { AM_HOME: h.home }, kill: dead, runner: noRunner, ...c });
+  assert.equal(code, 1);
+  assert.match(c.out[0], /letter A–E/);
+});
+
+test("CLI resume on a running loop: exit 1, nothing spawned", async () => {
+  const h = cliHome({ pid: process.pid });
+  const c = capture();
+  let spawned = 0;
+  const code = await cliMain(["resume", "--loop", h.dir], { env: { AM_HOME: h.home }, spawnDriver: () => (spawned++, { pid: 1, logFile: "x" }), ...c });
+  assert.equal(code, 1);
+  assert.equal(spawned, 0);
+  assert.match(c.out[0], /running/);
+});
+
+test("CLI resume on a finished loop: exit 1; on a dead one: spawns the driver", async () => {
+  const done = cliHome({ outcome: "reached" });
+  assert.equal(await cliMain(["resume", "--loop", done.dir], { kill: dead, spawnDriver: () => assert.fail("spawned"), ...capture() }), 1);
+  const h = cliHome();
+  const c = capture();
+  let spawned = null;
+  const spawnDriver = (d) => ((spawned = d), { pid: 777, logFile: path.join(d, "logs", "driver.log") });
+  const code = await cliMain(["resume", "--loop", h.dir], { kill: dead, spawnDriver, ...c });
+  assert.equal(code, 0);
+  assert.equal(spawned, h.dir);
+  assert.equal(readLoop(h.dir).loop.pid, 777);
+});
+
+test("CLI abandon: outcome stopped, the worktree named, no git or gh call", async () => {
+  const h = cliHome();
+  fs.mkdirSync(path.join(h.dir, "wt-r2"));
+  const code = await cliMain(["abandon", "--loop", h.dir], { kill: dead, runner: noRunner, ...capture() });
+  assert.equal(code, 0);
+  const loop = readLoop(h.dir).loop;
+  assert.equal(loop.outcome, "stopped");
+  assert.equal(loop.reason, `abandoned; worktree kept at ${path.join(h.dir, "wt-r2")}`);
+  assert.equal(loop.status, "done");
+  assert.equal(loop.step, undefined);
+  assert.equal(typeof loop.endedAt, "string");
+});
+
+test("CLI status: one line per loop", async () => {
+  const h = cliHome();
+  const c = capture();
+  const code = await cliMain(["status", "--repo", h.repoDir], { env: { AM_HOME: h.home }, kill: dead, ...c });
+  assert.equal(code, 0);
+  assert.equal(c.out.length, 1);
+  assert.match(c.out[0], new RegExp(`^${LOOP_ID} .*round 2.*outcome -`));
+});
+
+test("the CLI as a process: abandon works through the entry guard, no subcommand is a usage error", () => {
+  const h = cliHome();
+  const r = spawnSync(process.execPath, [LOOP_MJS, "abandon", "--loop", h.dir], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readLoop(h.dir).loop.outcome, "stopped");
+  const u = spawnSync(process.execPath, [LOOP_MJS], { encoding: "utf8" });
+  assert.equal(u.status, 2);
+  assert.match(u.stderr, /usage: loop\.mjs/);
+});

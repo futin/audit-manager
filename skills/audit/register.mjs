@@ -9,6 +9,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { isMain } from "./cli.mjs";
+import { identityOf } from "./identity.mjs";
 
 // Types: the JSDoc below is the board's type for this module. After changing an exported signature, run `pnpm types:skill` to regenerate the committed
 // register.d.mts beside it (never hand-edit that file); a Jest test fails while the two differ.
@@ -145,6 +146,7 @@ export function main(argv, env = process.env) {
       if (!values.remove) return warn(`${abs} does not exist — not registered`), 0;
       target = abs;
     }
+    target = identityOf(target);
 
     const file = registryFile(env);
     const read = readRegistry(file);

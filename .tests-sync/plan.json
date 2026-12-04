@@ -3,7 +3,7 @@
   "suites": [
     {
       "name": "skill",
-      "command": "node --test --experimental-test-coverage --test-reporter=lcov --test-reporter-destination={lcov} 'skills/audit/test/*.test.mjs' 'skills/docs-sync/tools/*.test.mjs' 'skills/tests-sync/test/*.test.mjs' 'skills/fe-arch/test/*.test.mjs'"
+      "command": "node --test --experimental-test-coverage --test-reporter=lcov --test-reporter-destination={lcov} 'skills/audit/test/*.test.mjs' 'skills/docs-sync/tools/*.test.mjs' 'skills/tests-sync/test/*.test.mjs' 'skills/fe-arch/test/*.test.mjs' 'skills/improve/test/*.test.mjs'"
     },
     {
       "name": "app",

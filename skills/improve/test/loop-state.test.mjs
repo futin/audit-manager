@@ -1,0 +1,94 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { amHome, findLoops, isRunning, loopDir, newLoopId, readLoop, validateLoop, writeLoop } from "../loop-state.mjs";
+
+const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "loop-"));
+const loop = (over = {}) => ({
+  schema: 1, loopId: "20261204T090507-docs-1ddbded", repo: "/r", dimension: "docs",
+  target: { score: 100, grade: "A", source: "default" }, maxRounds: 3, status: "round", rounds: [], pid: 1, startedAt: "2026-12-04T09:05:07.000Z", ...over,
+});
+
+test("amHome follows AM_HOME, else ~/.audit-manager", () => {
+  assert.equal(amHome({ AM_HOME: "/x/y" }), "/x/y");
+  assert.equal(amHome({}), path.join(os.homedir(), ".audit-manager"));
+});
+
+test("loopDir and newLoopId", () => {
+  assert.equal(loopDir("/h", "id"), path.join("/h", "improve", "id"));
+  assert.equal(newLoopId(new Date("2026-12-04T09:05:07Z"), "docs", "1ddbded9aaaa"), "20261204T090507-docs-1ddbded");
+});
+
+test("validateLoop accepts the doc's example and rejects the absence of each checked field", () => {
+  const md = fs.readFileSync(path.join(REPO, "docs", "subsystems", "improve-json.md"), "utf8");
+  const example = () => JSON.parse(md.match(/## loop\.json[\s\S]*?```json\n([\s\S]*?)\n```/)[1]);
+  assert.deepEqual(validateLoop(example()), []);
+  const breaks = {
+    schema: (l) => { delete l.schema; },
+    loopId: (l) => { delete l.loopId; },
+    dimension: (l) => { delete l.dimension; },
+    status: (l) => { delete l.status; },
+    "target.score": (l) => { delete l.target.score; },
+    rounds: (l) => { delete l.rounds; },
+    "rounds (not an array)": (l) => { l.rounds = {}; },
+    "schema 2": (l) => { l.schema = 2; },
+  };
+  for (const [field, breakIt] of Object.entries(breaks)) {
+    const l = example();
+    breakIt(l);
+    assert.ok(validateLoop(l).length > 0, `accepts a loop without ${field}`);
+  }
+  assert.deepEqual(validateLoop(null), ["loop.json is not an object"]);
+});
+
+test("writeLoop/readLoop round-trip; no temp file left; rewrite replaces by rename", () => {
+  const dir = path.join(tmp(), "nested", "id");
+  writeLoop(dir, loop());
+  assert.deepEqual(readLoop(dir), { loop: loop() });
+  const ino = fs.statSync(path.join(dir, "loop.json")).ino;
+  writeLoop(dir, loop({ status: "merging" }));
+  assert.notEqual(fs.statSync(path.join(dir, "loop.json")).ino, ino);
+  assert.deepEqual(fs.readdirSync(dir), ["loop.json"]);
+  assert.equal(readLoop(dir).loop.status, "merging");
+});
+
+test("readLoop: truncated, wrong schema, missing -> one-line { error }", () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, "loop.json"), '{"schema": 1, "loop');
+  const bad = readLoop(dir);
+  assert.ok(typeof bad.error === "string" && bad.error.length > 0 && !bad.error.includes("\n"));
+  fs.writeFileSync(path.join(dir, "loop.json"), JSON.stringify(loop({ schema: 2 })));
+  assert.match(readLoop(dir).error, /schema/);
+  assert.ok(readLoop(path.join(dir, "none")).error);
+});
+
+test("isRunning", () => {
+  assert.equal(isRunning(loop({ outcome: "reached" }), { kill: () => true }), false);
+  assert.equal(isRunning(loop(), { kill: () => true }), true);
+  assert.equal(isRunning(loop({ pid: process.pid })), true);
+  const err = (code) => () => { throw Object.assign(new Error(code), { code }); };
+  assert.equal(isRunning(loop(), { kill: err("ESRCH") }), false);
+  assert.equal(isRunning(loop(), { kill: err("EPERM") }), true);
+  assert.equal(isRunning(loop({ pid: undefined }), { kill: () => true }), false);
+});
+
+test("findLoops filters by repo and dimension, newest first, skips unreadable", () => {
+  const home = tmp();
+  const mk = (id, repo, dimension, startedAt) => writeLoop(loopDir(home, id), loop({ loopId: id, repo, dimension, startedAt }));
+  mk("a1", "/A", "docs", "2026-12-01T00:00:00.000Z");
+  mk("a2", "/A", "tests", "2026-12-02T00:00:00.000Z");
+  mk("a3", "/A", "docs", "2026-12-03T00:00:00.000Z");
+  mk("b1", "/B", "docs", "2026-12-04T00:00:00.000Z");
+  fs.mkdirSync(loopDir(home, "broken"), { recursive: true });
+  fs.writeFileSync(path.join(loopDir(home, "broken"), "loop.json"), "{");
+  const ids = (rows) => rows.map((r) => r.loop.loopId);
+  assert.deepEqual(ids(findLoops(home, "/A", "docs")), ["a3", "a1"]);
+  assert.deepEqual(ids(findLoops(home, "/A")), ["a3", "a2", "a1"]);
+  assert.equal(findLoops(home, "/A")[0].dir, loopDir(home, "a3"));
+  assert.deepEqual(findLoops(path.join(home, "nothing"), "/A"), []);
+});

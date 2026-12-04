@@ -14,6 +14,7 @@ import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
 import { gitSafe } from "./git.mjs";
 import { countSeverities } from "./grade.mjs";
+import { identityOf } from "./identity.mjs";
 import { transcriptUsage } from "./reads.mjs";
 import { dimUniverse } from "./record.mjs";
 import { parseReportName } from "./report-name.mjs";
@@ -99,7 +100,7 @@ export function buildRun({ scope, stats, routed, findings, grades, census, manif
   const skippedDims = Object.fromEntries(Object.entries(extras.skippedDims ?? {}).map(([dim, reason]) => [dim, skipReason(reason)]));
   for (const dim of DIMENSIONS) if (!(dim in scope.dims) && !(dim in skippedDims)) skippedDims[dim] = NOT_REQUESTED;
   return {
-    schema: SCHEMA, runId: scope.runId, repo: manifest.repo, scope: scope.scopePath ?? ".", commit: scope.commit, date: scope.date, tier: manifest.tier,
+    schema: SCHEMA, runId: scope.runId, repo: typeof manifest.repo === "string" ? identityOf(manifest.repo) : manifest.repo, scope: scope.scopePath ?? ".", commit: scope.commit, date: scope.date, tier: manifest.tier,
     serial: manifest.serial === true,
     mode: Object.fromEntries(ran.map((dim) => [dim, { mode: scope.dims[dim].mode, ...(scope.dims[dim].reason ? { reason: scope.dims[dim].reason } : {}) }])),
     dims: { run: ran, skipped: byDimensionOrder(Object.keys(skippedDims)).map((dim) => ({ dim, reason: skippedDims[dim] })) },

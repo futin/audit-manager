@@ -413,3 +413,17 @@ test("state: an empty or missing skip reason is written as a placeholder and doe
   assert.equal(run.state.dims.runtime.reason, "skipped (no reason recorded)");
   assert.deepEqual(validateState(run), []);
 });
+
+// --- identity: a linked worktree is recorded under its main checkout ---------------------------------------------------------------------------
+
+test("repo: a manifest naming a linked worktree writes the main checkout as run.json repo; the output stays where --out says", () => {
+  const main = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "runjson-main-")));
+  git(main, "init", "-q"); fs.writeFileSync(path.join(main, "f.txt"), "1"); git(main, "add", "-A"); git(main, "commit", "-qm", "a");
+  const wt = path.join(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "runjson-wt-"))), "wt");
+  git(main, "worktree", "add", "-q", wt, "-b", "side");
+
+  const fx = docsRun({ repo: wt, commit: git(main, "rev-parse", "HEAD") });
+  assert.equal(runCli(fx).status, 0);
+  assert.equal(readOut(fx).repo, main);
+  assert.ok(fs.existsSync(fx.out));
+});

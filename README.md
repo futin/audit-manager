@@ -8,11 +8,12 @@ attention and whether it is getting better or worse.
 
 <sub>The board's overview, shown with demo data.</sub>
 
-Claude Code plugin that holds four skills. `/audit` is a whole-repo weakness audit (architecture, FE/BE seams, DB, runtime, tests, docs drift, bugs, security)
+Claude Code plugin that holds five skills. `/audit` is a whole-repo weakness audit (architecture, FE/BE seams, DB, runtime, tests, docs drift, bugs, security)
 that writes one severity-ranked report with `file:line` evidence and a 0–100 score with an A–F letter per dimension. `/docs-sync` keeps reference docs in line
 with the code by each doc's provenance stamp, against `docs/.docs-sync.yml`. `/tests-sync` measures test coverage per source file and commits a stamp that gates
 PRs. `/fe-arch` reviews a frontend's architecture — module boundaries, layer leaks, cross-feature imports — and files only what names a
-concrete cost.
+concrete cost. `/improve` raises one dimension's grade unattended: a detached driver runs audit, fix, PR and squash-merge rounds until the target score is
+reached or a stop rule fires.
 
 Deep runs are incremental: a per-repo coverage ledger records which files each dimension's auditor actually read, so the next run audits only changed
 files, their dependents and a rotating ~15% sample of the rest. `/audit deep full` ignores the ledger.
@@ -41,6 +42,8 @@ claude plugin install audit-manager@audit-manager-marketplace
   the checker and `/audit` share) and their tests
 - `skills/tests-sync/` — `SKILL.md`, `tools/` (the zero-dependency coverage checker: `measure`, `check`) and `test/`
 - `skills/fe-arch/` — `SKILL.md`, `references/` (42 upstream rules, verbatim), `UPSTREAM.md`, `tools/fe-metrics.mjs` (zero-dependency) and `test/`
+- `skills/improve/` — `SKILL.md`, `loop.mjs` (the driver, no model) and its zero-dependency helpers, `references/specialists.md` and `test/`;
+  `skills/improve-round/` — `SKILL.md`, the headless round session
 - `server/`, `client/`, `shared/` — the board (NestJS API, React/Vite UI, shared types and theme); `bin/` — its CLIs; `test/` — its Jest suites
 - `docs/` — the architecture and doc map ([overview.md](docs/overview.md)), per-subsystem references and the `run.json` / `coverage.json` contracts
   (`subsystems/`), CI and releases (`workflows/ci.md`), the UI mocks (`design/`), the original design and build plan (`DESIGN.md`, `PLAN.md`), and
@@ -102,9 +105,8 @@ converted stops its repo's chain there (exit 1) and the error names the file. Re
 Needs Node 22 or newer and pnpm (the version pinned in `package.json` `packageManager`). The skills themselves need only Node: their scripts are
 zero-dependency.
 
-`pnpm install`, then `pnpm test` — it runs the skill suite (`node --test` over `skills/audit/test/`, `skills/docs-sync/tools/`, `skills/tests-sync/test/` and
-`skills/fe-arch/test/`)
-and the app suites (Jest over `test/`).
+`pnpm install`, then `pnpm test` — it runs the skill suite (`node --test` over `skills/audit/test/`, `skills/docs-sync/tools/`, `skills/tests-sync/test/`,
+`skills/fe-arch/test/` and `skills/improve/test/`) and the app suites (Jest over `test/`).
 After changing an exported signature in `skills/audit/register.mjs`, run `pnpm types:skill` to regenerate the committed `register.d.mts` the board's
 types come from; a Jest test fails while the two differ.
 

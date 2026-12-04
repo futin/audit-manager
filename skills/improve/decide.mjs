@@ -1,0 +1,89 @@
+// The round's deterministic step-2 decision: reached / stalled / failed from the newest run record, plus the open findings to fix. With `--reusable`
+// it is the session's first call: it names a record step 1 can reuse instead of auditing. Built-ins and ../audit/ only.
+import fs from "node:fs";
+import path from "node:path";
+import { isMain, parseCli } from "../audit/cli.mjs";
+import { gitSafe } from "../audit/git.mjs";
+import { letterOf } from "../audit/grade.mjs";
+import { GRADED_STATUSES } from "../audit/run-schema.mjs";
+import { compareRecords, dimScore, listRunRecords } from "./records.mjs";
+
+const USAGE = "usage: decide.mjs --repo <dir> --dim <dimension> (--reusable | --target <n> [--prev <run file>] [--final] [--reused])";
+
+const auditsOf = (repoDir) => path.join(repoDir, "audits");
+
+/**
+ * The newest record's file name when it is a deep run that measured `dim`, its commit is an ancestor of HEAD and nothing outside `audits/` changed
+ * since; else null.
+ */
+export function reusableRecord({ repoDir, dim }) {
+  const [newest] = listRunRecords(auditsOf(repoDir));
+  if (!newest) return null;
+  const { run } = newest;
+  if (run.tier !== "deep" || dimScore(run, dim) === null || typeof run.commit !== "string" || !run.commit) return null;
+  try {
+    gitSafe(repoDir, ["merge-base", "--is-ancestor", run.commit, "HEAD"], { stdio: "ignore" });
+    const changed = gitSafe(repoDir, ["diff", "--name-only", `${run.commit}..HEAD`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
+      .split("\n")
+      .filter(Boolean);
+    return changed.every((file) => file.startsWith("audits/")) ? newest.file : null;
+  } catch {
+    return null;
+  }
+}
+
+const openOf = (run, dim) =>
+  (Array.isArray(run.findings) ? run.findings : [])
+    .filter((f) => Array.isArray(f.dimensions) && f.dimensions.includes(dim) && GRADED_STATUSES.has(f.status))
+    .map((f) => ({ id: f.id, severity: f.severity, file: f.file, line: f.line, claim: f.claim, ...(f.key ? { key: f.key } : {}) }));
+
+/** The step-2 verdict over the repo's newest record; `stop` is null to continue. */
+export function decide({ repoDir, dim, target, prevRunFile, final = false, reused = false }) {
+  const records = listRunRecords(auditsOf(repoDir));
+  const newest = records[0];
+  if (!newest) return { run: null, reused, score: null, grade: null, stop: "failed", reason: "no run record", open: [] };
+  const score = dimScore(newest.run, dim);
+  const out = { run: newest.file, reused, score, grade: score === null ? null : letterOf(score) };
+  if (score === null) return { ...out, stop: "failed", reason: `no score for ${dim}`, open: [] };
+  if (score >= target) return { ...out, stop: "reached", open: [] };
+  let stop = null;
+  if (prevRunFile && !final) {
+    const prev = listRunRecords(auditsOf(repoDir)).find((r) => r.file === path.basename(prevRunFile)) ?? readRecord(repoDir, prevRunFile);
+    if (prev) {
+      const prevScore = dimScore(prev.run, dim);
+      const resolvedNone = compareRecords(prev.run, newest.run, dim).resolved.length === 0;
+      if (resolvedNone && (prevScore === null || score <= prevScore)) stop = "stalled";
+    }
+  }
+  return { ...out, stop, open: openOf(newest.run, dim) };
+}
+
+function readRecord(repoDir, file) {
+  try {
+    return { run: JSON.parse(fs.readFileSync(path.resolve(auditsOf(repoDir), file), "utf8")) };
+  } catch {
+    return null;
+  }
+}
+
+if (isMain(import.meta.url)) {
+  const options = {
+    repo: { type: "string" },
+    dim: { type: "string" },
+    target: { type: "string" },
+    prev: { type: "string" },
+    final: { type: "boolean" },
+    reused: { type: "boolean" },
+    reusable: { type: "boolean" },
+  };
+  const parsed = parseCli(process.argv.slice(2), options);
+  const v = parsed?.values;
+  const target = Number(v?.target);
+  const ok = v && !parsed.positionals.length && v.repo && v.dim && (v.reusable || (v.target !== undefined && Number.isFinite(target)));
+  if (!ok) {
+    console.error(USAGE);
+    process.exit(2);
+  }
+  if (v.reusable) console.log(JSON.stringify({ run: reusableRecord({ repoDir: v.repo, dim: v.dim }) }));
+  else console.log(JSON.stringify(decide({ repoDir: v.repo, dim: v.dim, target, prevRunFile: v.prev, final: Boolean(v.final), reused: Boolean(v.reused) })));
+}

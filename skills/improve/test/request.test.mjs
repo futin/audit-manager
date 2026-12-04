@@ -1,0 +1,28 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { parseRequest } from "../request.mjs";
+
+const ok = (tokens, dimension, score, grade, source, maxRounds) =>
+  assert.deepEqual(parseRequest(tokens), { dimension, target: { score, grade, source }, maxRounds });
+
+test("defaults: target 100 / A, 3 rounds", () => ok(["tests"], "tests", 100, "A", "default", 3));
+test("target letter", () => ok(["docs", "to", "B"], "docs", 75, "B", "typed", 3));
+test("target score", () => ok(["docs", "to", "85"], "docs", 85, "B", "typed", 3));
+test("target letter is case-insensitive", () => ok(["docs", "to", "a"], "docs", 90, "A", "typed", 3));
+test("max alone", () => assert.equal(parseRequest(["security", "max", "2"]).maxRounds, 2));
+test("max before to", () => ok(["docs", "max", "2", "to", "C"], "docs", 60, "C", "typed", 2));
+test("to before max", () => ok(["docs", "to", "C", "max", "5"], "docs", 60, "C", "typed", 5));
+
+const bad = (tokens, re) => {
+  const r = parseRequest(tokens);
+  assert.equal(typeof r.error, "string", JSON.stringify(tokens));
+  assert.match(r.error, re);
+};
+for (const t of ["F", "G", "0", "101", "7.5"]) test(`target ${t} rejected`, () => bad(["docs", "to", t], /target must be a letter A–E or a score 1–100/));
+for (const m of ["0", "6"]) test(`max ${m} rejected`, () => bad(["docs", "max", m], /max must be 1–5/));
+test("unknown dimension", () => bad(["perf"], /dimension must be one of .*architecture.*docs/));
+test("stray token", () => bad(["docs", "fast"], /usage: /i));
+test("empty input", () => bad([], /dimension must be one of/));
+test("missing target value", () => bad(["docs", "to"], /target must be/));
+test("missing max value", () => bad(["docs", "max"], /max must be 1–5/));
+test("repeated keyword", () => bad(["docs", "max", "2", "max", "3"], /usage: /i));

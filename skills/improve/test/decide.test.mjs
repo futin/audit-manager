@@ -1,0 +1,170 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { makeTmpRepo } from "../../audit/test/helpers.mjs";
+import { decide, reusableRecord } from "../decide.mjs";
+
+const CLI = path.join(import.meta.dirname, "..", "decide.mjs");
+const git = (dir, ...args) =>
+  execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+
+const finding = (id, status, extra = {}) => ({ id, severity: "Important", dimensions: ["docs"], file: "a.md", line: 3, claim: `claim ${id}`, status, ...extra });
+const record = ({ score = 80, findings = [], commit = null, tier = "deep", dimensions } = {}) => ({
+  commit,
+  tier,
+  dimensions: dimensions ?? { docs: { score } },
+  findings,
+});
+
+/** A git repo (fixture + audits/) and a writer for run records. */
+function fixture() {
+  const { dir } = makeTmpRepo({ git: true });
+  const audits = path.join(dir, "audits");
+  fs.mkdirSync(audits, { recursive: true });
+  const write = (name, run) => fs.writeFileSync(path.join(audits, name), JSON.stringify(run));
+  return { dir, write, head: () => git(dir, "rev-parse", "HEAD") };
+}
+
+const P = "2026-12-04-audit-3.json";
+const N = "2026-12-04-audit-4.json";
+const base = { repoDir: undefined, dim: "docs", target: 90 };
+
+test("score at or above target is reached with no open list", () => {
+  const f = fixture();
+  f.write(N, record({ score: 92, findings: [finding("F1", "new")] }));
+  const r = decide({ ...base, repoDir: f.dir });
+  assert.equal(r.stop, "reached");
+  assert.deepEqual(r.open, []);
+  assert.equal(r.score, 92);
+  assert.equal(r.grade, "A");
+  assert.equal(r.run, N);
+});
+
+test("stall rule: nothing resolved and score not up", () => {
+  const f = fixture();
+  f.write(P, record({ score: 80, findings: [finding("F1", "new")] }));
+  f.write(N, record({ score: 80, findings: [finding("F1", "still-open")] }));
+  assert.equal(decide({ ...base, repoDir: f.dir, prevRunFile: P }).stop, "stalled");
+  f.write(N, record({ score: 70, findings: [finding("F1", "still-open")] }));
+  assert.equal(decide({ ...base, repoDir: f.dir, prevRunFile: P }).stop, "stalled");
+});
+
+test("a round that resolved something continues, even with a lower score", () => {
+  const f = fixture();
+  f.write(P, record({ score: 80, findings: [finding("F1", "new"), finding("F2", "new")] }));
+  f.write(N, record({ score: 70, findings: [finding("F1", "resolved"), finding("F2", "still-open")] }));
+  assert.equal(decide({ ...base, repoDir: f.dir, prevRunFile: P }).stop, null);
+});
+
+test("nothing resolved but the score rose continues", () => {
+  const f = fixture();
+  f.write(P, record({ score: 80, findings: [finding("F1", "new")] }));
+  f.write(N, record({ score: 85, findings: [finding("F1", "still-open")] }));
+  assert.equal(decide({ ...base, repoDir: f.dir, prevRunFile: P }).stop, null);
+});
+
+test("--prev given as an absolute path works", () => {
+  const f = fixture();
+  f.write(P, record({ score: 80, findings: [finding("F1", "new")] }));
+  f.write(N, record({ score: 80, findings: [finding("F1", "still-open")] }));
+  assert.equal(decide({ ...base, repoDir: f.dir, prevRunFile: path.join(f.dir, "audits", P) }).stop, "stalled");
+});
+
+test("never stalled without prev or with final", () => {
+  const f = fixture();
+  f.write(P, record({ score: 80, findings: [finding("F1", "new")] }));
+  f.write(N, record({ score: 80, findings: [finding("F1", "still-open")] }));
+  assert.equal(decide({ ...base, repoDir: f.dir }).stop, null);
+  assert.equal(decide({ ...base, repoDir: f.dir, prevRunFile: P, final: true }).stop, null);
+});
+
+test("no score for the dimension is failed, not reached", () => {
+  const f = fixture();
+  f.write(N, record({ dimensions: { docs: { score: null } } }));
+  const r = decide({ ...base, repoDir: f.dir, target: 0 });
+  assert.equal(r.stop, "failed");
+  assert.equal(r.reason, "no score for docs");
+  f.write(N, record({ dimensions: {} }));
+  const r2 = decide({ ...base, repoDir: f.dir });
+  assert.equal(r2.stop, "failed");
+  assert.equal(r2.reason, "no score for docs");
+});
+
+test("open lists graded findings of dim with key when present", () => {
+  const f = fixture();
+  f.write(
+    N,
+    record({
+      score: 50,
+      findings: [
+        finding("F1", "new", { severity: "Critical" }),
+        finding("F2", "still-open"),
+        finding("F3", "carried-unchanged", { key: "docs-sync:docs/x.md" }),
+        finding("F4", "carried-not-run"),
+        finding("F5", "resolved"),
+        finding("F6", "new", { dimensions: ["bugs"] }),
+      ],
+    }),
+  );
+  const { open } = decide({ ...base, repoDir: f.dir });
+  assert.deepEqual(open.map((o) => o.id), ["F1", "F2", "F3"]);
+  assert.deepEqual(open[0], { id: "F1", severity: "Critical", file: "a.md", line: 3, claim: "claim F1" });
+  assert.equal(open[2].key, "docs-sync:docs/x.md");
+  assert.equal("key" in open[0], false);
+});
+
+test("run is the newest record; reused echoes the flag", () => {
+  const f = fixture();
+  f.write(P, record({ score: 50 }));
+  f.write(N, record({ score: 50 }));
+  assert.equal(decide({ ...base, repoDir: f.dir }).run, N);
+  assert.equal(decide({ ...base, repoDir: f.dir }).reused, false);
+  assert.equal(decide({ ...base, repoDir: f.dir, reused: true }).reused, true);
+});
+
+test("reusableRecord: deep, measured, only audits/ changed since", () => {
+  const f = fixture();
+  f.write(P, record({ commit: f.head() }));
+  f.write(N, record({ commit: f.head() }));
+  git(f.dir, "add", "-A");
+  git(f.dir, "commit", "-q", "-m", "audits");
+  assert.equal(reusableRecord({ repoDir: f.dir, dim: "docs" }), N);
+  const out = JSON.parse(execFileSync("node", [CLI, "--repo", f.dir, "--dim", "docs", "--reusable"], { encoding: "utf8" }));
+  assert.deepEqual(out, { run: N });
+  fs.writeFileSync(path.join(f.dir, "README.md"), "changed\n");
+  git(f.dir, "add", "-A");
+  git(f.dir, "commit", "-q", "-m", "src");
+  assert.equal(reusableRecord({ repoDir: f.dir, dim: "docs" }), null);
+  const out2 = JSON.parse(execFileSync("node", [CLI, "--repo", f.dir, "--dim", "docs", "--reusable"], { encoding: "utf8" }));
+  assert.deepEqual(out2, { run: null });
+});
+
+test("reusableRecord: quick tier, unmeasured dim, orphan commit and no records are null", () => {
+  const f = fixture();
+  assert.equal(reusableRecord({ repoDir: f.dir, dim: "docs" }), null);
+  f.write(N, record({ commit: f.head(), tier: "quick" }));
+  assert.equal(reusableRecord({ repoDir: f.dir, dim: "docs" }), null);
+  f.write(N, record({ commit: f.head(), dimensions: {} }));
+  assert.equal(reusableRecord({ repoDir: f.dir, dim: "docs" }), null);
+  f.write(N, record({ commit: "1234567890abcdef1234567890abcdef12345678" }));
+  assert.equal(reusableRecord({ repoDir: f.dir, dim: "docs" }), null);
+});
+
+test("CLI: bad flags exit 2 with a usage line; decide prints JSON", () => {
+  const bad = (() => {
+    try {
+      execFileSync("node", [CLI, "--nope"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    } catch (e) {
+      return e;
+    }
+  })();
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /usage/);
+  const f = fixture();
+  f.write(N, record({ score: 95 }));
+  const out = JSON.parse(execFileSync("node", [CLI, "--repo", f.dir, "--dim", "docs", "--target", "90", "--reused"], { encoding: "utf8" }));
+  assert.equal(out.stop, "reached");
+  assert.equal(out.reused, true);
+});

@@ -17,7 +17,7 @@ A field the report needs and this page lacks is added here first, then to the co
 | `schema` | `1` | *checked.* Schema version; a reader refuses any other. |
 | `imported` | `{ from, at }` | Only on a record `skills/audit/import-legacy.mjs` built from a legacy markdown report: `from` is that report's filename, `at` the ISO timestamp of the import. Absent on records `/audit` writes. |
 | `runId` | string | *checked.* `YYYYMMDDTHHMMSS-<7-char commit>` (or `-nogit`), from `scope.json`. Also the prefix of new finding ids. |
-| `repo` | string | Absolute path that was censused (`manifest.json` `repo`). The report title uses its basename. |
+| `repo` | string | The main checkout of the censused path (`identity.mjs`): a linked worktree maps to its main checkout, keeping the sub-path; otherwise the censused path. The report title uses its basename. |
 | `scope` | string | Path of the audited package relative to the repo root, `.` for the whole repo (`scope.json` `scopePath`). |
 | `commit` | string \| null | `HEAD` sha the run audited; null outside git or before the repo's first commit. |
 | `date` | `YYYY-MM-DD` | *checked.* UTC date of the run (`toISOString`); a run just after local midnight carries the previous day. The report filename carries the local date. |

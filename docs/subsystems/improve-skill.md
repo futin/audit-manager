@@ -1,0 +1,79 @@
+# The /improve skill
+
+`skills/improve/` and `skills/improve-round/` are `/improve`: given one dimension (`tests`, `docs`, `security`, …) it raises that dimension's audit score by
+repeated audit, fix, pull-request and squash-merge rounds that run unattended, until the target score is reached or a stop rule fires. The work is split three
+ways. [`improve/SKILL.md`](../../skills/improve/SKILL.md) is read by the typing session, which only starts or inspects a loop and says where its state and log
+are. `loop.mjs`, the driver, uses no model: it makes worktrees, spawns headless sessions, does every `git` and `gh` step and applies the stop rules.
+[`improve-round/SKILL.md`](../../skills/improve-round/SKILL.md) is read by one headless session per round, which does the judgment work (audit, decide, fix) and
+leaves it on local branches plus one JSON file. The files the loop writes are specified in [improve-json.md](improve-json.md); the audit it drives is
+described in [audit-skill.md](audit-skill.md).
+
+## Mechanism
+
+1. **Start.** `/improve <dim> [to <target>] [max <N>]` runs `node loop.mjs start --repo <repo> <tokens>`. `request.mjs` parses the request (default target
+   100, `max` 3, allowed 1 to 5; a letter target is the lowest score of its band in `BANDS`, and `F` is refused). `preflight.mjs` refuses, with one line naming
+   what to fix, when the dimension is unknown, the repo has no GitHub remote, `gh` is not authenticated, the repo does not allow auto-merge, another loop for
+   the repo is running, the default branch has no run record, the dimension is `not-applicable` in the newest record, or the repo is not registered. A
+   passing start creates the loop directory under `$AM_HOME/improve/<loopId>/` and spawns `loop.mjs run` detached, so the loop outlives the typing session.
+2. **A round, session side.** The driver fetches, makes a fresh worktree at `origin/<default>`, installs dependencies from the lockfile it finds, and spawns one
+   headless `/improve-round` session, with `--add-dir <loop dir>` so its report there is an allowed write. The session audits (`/audit deep <dim>`, or reuses
+   the newest record when it is a deep run that measured the dimension and nothing outside `audits/` has changed since its commit; `decide.mjs --reusable`),
+   decides (`decide.mjs`: reached, stalled, or the list of open findings), fixes every open Minor and Important finding of the dimension, runs the repo's
+   checks, and writes `round-<n>.json`. A specialist (`references/specialists.md`, today `docs`) adds steps to the fix. Its audit files go on the local branch
+   `improve/<loopId>/r<n>-audit`, its fixes on `improve/<loopId>/r<n>-fix`.
+3. **A round, driver side.** Before it pushes anything the driver holds `round.json` against the run record and the branches — a `reached` the score does not
+   bear out, a graded Critical not recorded `skipped` in a round with fix commits, fix commits that change `audits/` — and fails the loop on any of them
+   ([improve-json.md](improve-json.md)). Then for the audits branch, then the fix branch (when it has commits): push, open the PR from `round.json`'s text, wait
+   for every check (the non-required `tests-sync / check` included), update the branch by a local merge when GitHub reports it behind, and squash-merge with
+   `gh pr merge --squash` once everything is green. A red check on the fix PR gets one CI-fix session; a second red ends the loop `failed`. `github.mjs`
+   classifies a PR from `gh` JSON (merged, closed, conflicted, behind, pending, red, green).
+4. **Measure and stop.** The next round's audit is the measurement of the previous round's fixes; when the loop is about to end `budget` or `needs-human` after
+   merged fixes, one final audit-only session measures them. `stop.mjs` applies the stop rules in order: `reached`, `needs-human`, `stalled` (the session's
+   `stalled`, or a round whose fix branch had no commits: nothing to measure, so it ends here rather than `budget`), `budget`, otherwise the next round.
+   `failed` and `stopped` are the driver's own: any failure on the way, and a PR closed by someone else or an abandoned loop.
+5. **Resume.** `loop.json` records a `step` while running, rewritten at every phase change. `loop.mjs resume` re-reads GitHub for each recorded PR and
+   continues from the step; a PR the user merged by hand counts as merged.
+
+## Interfaces
+
+| Command | Does |
+|---|---|
+| `node loop.mjs start --repo <dir> <dim> [to <target>] [max <N>]` | Parse, preflight, create the loop, spawn `run` detached; exit 0 started, 1 refused, 2 a usage error, 3 an unfinished dead loop exists |
+| `node loop.mjs run --loop <dir>` | The driver itself; only `start` and `resume` launch it |
+| `node loop.mjs status --repo <dir>` | One line per loop of the repo: id, status, round, outcome |
+| `node loop.mjs resume --loop <dir>` | Spawn `run` detached for a dead, unfinished loop |
+| `node loop.mjs abandon --loop <dir>` | End a dead, unfinished loop `stopped`; touches no branch or PR |
+| `node decide.mjs --repo <dir> --dim <dim> (--reusable \| --target <n> [--prev <run file>] [--final] [--reused])` | `--reusable`: whether the newest run record can be reused (step 1); `--target`: the round's step-2 decision |
+| `node round.mjs --round <file>` or `--ci-fix <file>` | A session's own check of its report before it ends |
+
+| Module | Role |
+|---|---|
+| `loop.mjs` | The driver and its CLI; every side effect (`gh`, `git`, sessions, install, clock) is injected so tests never touch the network |
+| `loop-state.mjs` | `loop.json`: schema, atomic write, `findLoops`, liveness of the recorded pid |
+| `round.mjs` | `round.json` and `ci-fix-r<n>.json` validation and reading |
+| `decide.mjs`, `records.mjs` | Newest run record by `(date, n)`, finding matching by id between two records, the reached and stalled decisions |
+| `stop.mjs` | The driver's stop rules after a round settles |
+| `github.mjs` | PR-state classification and the repo slug |
+| `preflight.mjs`, `request.mjs` | The refusals and the request grammar |
+
+It imports only built-ins, its own siblings and eight `skills/audit/` modules: `grade`, `dimensions`, `run-schema`, `report-name`, `cli`, `git`, `identity`
+and `register`. The score formula lives in `grade.mjs` alone.
+
+## Invariants
+
+- **The dependency runs one way.** Nothing under `skills/audit/` imports from `skills/improve/`; `skills/audit/test/module-graph.test.mjs` holds it, and holds
+  the import allowlist above.
+- **`audits/` is never edited by hand.** Only `/audit` writes there, and a round commits what it wrote unedited; the board's read-only rule still holds.
+  The driver enforces it: fix or CI-fix commits that change anything under `audits/` fail the loop before they are pushed.
+- **No call hangs the driver.** Every `git` and `gh` call is killed after 5 minutes and counts as a failed call (retried once), the dependency install
+  after 30 minutes, a session after 90; a check wait gives up after 45.
+- **Red is never merged.** The driver merges only when every check on the PR, `tests-sync / check` included, is green, and it never turns on GitHub
+  auto-merge (which would merge past a red non-required check). Preflight requires `allow_auto_merge` only as the repo's statement that unattended merges
+  are fine.
+- **A Critical is never fixed unattended.** A round records it `skipped: needs a person` and the loop ends `needs-human`. The session's word is not the
+  only guard: `round.mjs` rejects a `round.json` whose Critical has any outcome but `skipped`, and the driver opens no fix PR while the run record has a
+  graded Critical of the dimension that `round.json` does not list as `skipped` with `stop: needs-human` — the loop ends `failed` with nothing pushed.
+- **Headless sessions never push, open a PR or merge.** They commit to two local branches and write one JSON file; the driver does every GitHub step.
+- **A session never deletes true content** so that a finding disappears, and never amends or rebases a commit (the driver pushes fast-forward only).
+- **No loop state is committed.** Its audits and fixes are already on the default branch, each with its PR; the board reads `$AM_HOME`.
+- **A damaged state file refuses, it does not crash.** A reader that cannot parse `loop.json` returns one line, and writes are a temp file then `rename`.

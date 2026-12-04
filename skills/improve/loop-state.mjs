@@ -1,0 +1,91 @@
+// loop.json: the improve driver's live state under $AM_HOME/improve/<loopId>/. The contract is docs/subsystems/improve-json.md.
+import fs from "node:fs";
+import path from "node:path";
+import { registryFile } from "../audit/register.mjs";
+
+export const SCHEMA = 1;
+const STATUSES = ["round", "merging", "measuring", "done"];
+const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+
+/** The audit-manager home, resolved exactly as the registry's directory is (`AM_HOME`, else `~/.audit-manager`). */
+export const amHome = (env = process.env) => path.dirname(registryFile(env));
+
+/** A loop's state directory. */
+export const loopDir = (home, loopId) => path.join(home, "improve", loopId);
+
+/** `<YYYYMMDDTHHMMSS>-<dim>-<7-char commit>`, the time in UTC. */
+export function newLoopId(date, dim, sha) {
+  const stamp = date.toISOString().slice(0, 19).replace(/[-:]/g, "");
+  return `${stamp}-${dim}-${String(sha).slice(0, 7)}`;
+}
+
+/** Problems with a loop.json, as sentences; empty when it is valid. */
+export function validateLoop(loop) {
+  if (!isObject(loop)) return ["loop.json is not an object"];
+  const errors = [];
+  if (loop.schema !== SCHEMA) errors.push(`schema must be ${SCHEMA}, got ${loop.schema}`);
+  if (typeof loop.loopId !== "string" || loop.loopId === "") errors.push("loopId is missing");
+  if (typeof loop.dimension !== "string" || loop.dimension === "") errors.push("dimension is missing");
+  if (!STATUSES.includes(loop.status)) errors.push(`status must be one of ${STATUSES.join(", ")}`);
+  const score = loop.target?.score;
+  if (!Number.isInteger(score) || score < 1 || score > 100) errors.push("target.score must be an integer from 1 to 100");
+  if (!Array.isArray(loop.rounds)) errors.push("rounds must be an array");
+  return errors;
+}
+
+/** Writes `<dir>/loop.json` atomically: a temp file in the same directory, then a rename. */
+export function writeLoop(dir, loop) {
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, "loop.json");
+  const tmp = `${file}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(tmp, `${JSON.stringify(loop, null, 2)}\n`);
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    throw e;
+  }
+}
+
+/** The loop in `dir`: `{ loop }`, or `{ error }` (one line) when it is missing, unparseable, of another schema or invalid. Never throws. */
+export function readLoop(dir) {
+  const file = path.join(dir, "loop.json");
+  let loop;
+  try {
+    loop = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch (e) {
+    return { error: `${file}: ${String(e.message).split("\n")[0]}` };
+  }
+  const errors = validateLoop(loop);
+  return errors.length ? { error: `${file}: ${errors[0]}` } : { loop };
+}
+
+/** Running: no `outcome` and the recorded pid is alive. A pid the OS will not let us signal (EPERM) still exists. */
+export function isRunning(loop, { kill = process.kill } = {}) {
+  if (loop.outcome || !Number.isInteger(loop.pid)) return false;
+  try {
+    kill(loop.pid, 0);
+    return true;
+  } catch (e) {
+    return e?.code === "EPERM";
+  }
+}
+
+/** Loops of `repo` (and `dim` when given) under `<home>/improve/*`, newest `startedAt` first; unreadable entries are skipped. */
+export function findLoops(home, repo, dim) {
+  const root = path.join(home, "improve");
+  let names;
+  try {
+    names = fs.readdirSync(root);
+  } catch {
+    return [];
+  }
+  const out = [];
+  for (const name of names) {
+    const dir = path.join(root, name);
+    const read = readLoop(dir);
+    if (read.error || read.loop.repo !== repo || (dim !== undefined && read.loop.dimension !== dim)) continue;
+    out.push({ dir, loop: read.loop });
+  }
+  return out.sort((a, b) => String(b.loop.startedAt).localeCompare(String(a.loop.startedAt)));
+}
