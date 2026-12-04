@@ -78,7 +78,8 @@ state are. It does not wait for the loop. The board's Run button will start `loo
 
 **Preflight — refuse before spending anything** when: the dimension is not one of `DIMENSIONS`; the repo has no GitHub remote, `gh` is not authenticated,
 or the repo does not allow auto-merge (`gh api repos/<owner>/<repo>` `allow_auto_merge`); another loop for the same repo is running (state file, §6);
-the default branch has no run record for any dimension (no audit has ever run: run `/audit` first). Each refusal is one line naming what to fix.
+the default branch has no run record for any dimension (no audit has ever run: run `/audit` first); the repo is not in the registry
+(`register.mjs`). Each refusal is one line naming what to fix.
 
 ## 5. The loop
 
@@ -96,35 +97,49 @@ measure: read the merged run record; apply stop rules; next round or finish
 
 **Round, session side.** The session starts in the driver's worktree, detached at the newest `origin/<default>` commit.
 
-1. *Audit.* `/audit deep <dim>`, unchanged: the normal incremental run. Skipped when the newest run record on `main` already covers this dimension at
-   this commit (the previous round's measuring audit, or a fresh one the user just ran); the round reuses it. Its `audits/` files are committed on branch
+1. *Audit.* `/audit deep <dim>`, unchanged: the normal incremental run, with `--trusted` for the census (the loop only runs on a registered repo, §4,
+   and the audit skill trusts a registered checkout; the round's prompt says the worktree belongs to it). Skipped when the newest run record on `main`
+   already covers this dimension at this commit, meaning: it is a deep run that measured this dimension, and `git diff --name-only <its commit>..HEAD`
+   lists nothing outside `audits/` (the previous round's audits PR changes only `audits/`; a fresh audit the user just ran also qualifies). The round
+   then reuses that record and has no audits branch. *(Author's call.)* Otherwise its `audits/` files are committed on branch
    `improve/<loopId>/r<n>-audit`, unedited.
-2. *Decide.* From that run record, this dimension only: the score has reached the target → write `round.json` with `stop: reached`, no fixes. Otherwise
-   list every graded finding of the dimension (`new`, `still-open`, `carried-unchanged`, including census-filed ones like `docs-sync:<path>`).
-3. *Fix.* On branch `improve/<loopId>/r<n>-fix` from the same commit. For each listed finding: re-read the cited lines and the code they describe, then
-   make the claim true. Each finding ends `addressed` (how), `disputed` (why it is not a defect, with the lines that show it; it stays open) or `skipped`
-   (why not now). A **Critical** is never fixed: it is recorded `skipped: needs a person` and makes this the last round. A finding whose fix would touch a
-   file only a spec may change (`references/dimensions.md`) is `skipped: needs a spec`. When a fix has two reasonable forms (2026-12-04: add the test the doc
-   promises, or reword the doc), take the one that makes the claim true without deleting true content, and log the choice in `round.json`. The specialist
-   for the dimension, if any, runs here too (§7). The repo's own checks must pass before the session ends (`pnpm test` here; whatever the repo's
-   `CLAUDE.md` names elsewhere).
-4. *Stamps.* After the fixes, the docs-sync checker runs. A planned doc that is not `current` and whose sources this branch does **not** change is read
-   against its diff and stamped at the branch's base commit (still on `main`, so it survives the squash). A doc whose sources this branch changes is left
-   stale: the next round's audit files it as a `docs-sync:` Minor, and that round's stamp step clears it. This is what the 2026-12-04 run did with two PRs
-   in a row; inside one branch the rule gives the same result one round later.
+2. *Decide.* From that run record, this dimension only, before any fix, and in this order. The score has reached the target: write `round.json` with
+   `stop: reached`, and make no fixes. The previous round made fixes and this audit shows it resolved none of the previous record's findings (matched by
+   id, below) and the score did not rise: `stop: stalled`, no fixes. The driver passes in the previous round's run-record file name for that check. So
+   both audit-based stops are judged by the audit that measures the round before, ahead of any new fix. *(Author's call: the session, not the driver,
+   applies them, so no fix PR is opened only to be thrown away.)* Otherwise list every graded finding of the dimension (`new`, `still-open`,
+   `carried-unchanged`, including census-filed ones like `docs-sync:<path>`).
+3. *Fix.* On branch `improve/<loopId>/r<n>-fix` from the same commit, left **uncommitted** until step 4 has stamped. For each listed finding: re-read the cited
+   lines and the code they describe, then make the claim true. Each finding ends `addressed` (how), `disputed` (why it is not a defect, with the lines that show
+   it; it stays open) or `skipped` (why not now). A **Critical** is never fixed: it is recorded `skipped: needs a person` and makes this the last round. A
+   finding whose fix would touch a file only a spec may change (`references/dimensions.md`) is `skipped: needs a spec`. When a fix has two reasonable forms
+   (2026-12-04: add the test the doc promises, or reword the doc), take the one that makes the claim true without deleting true content, and log the choice in
+   `round.json`. The specialist for the dimension, if any, runs here too (§7). The repo's own checks must pass before the session ends (`pnpm test` here;
+   whatever the repo's `CLAUDE.md` names elsewhere).
+4. *Stamps.* After the fixes and before the first commit, the docs-sync checker runs. HEAD is still the base commit (on `main`, so it survives the squash), and
+   `provenance.mjs --stamp` records HEAD, so no docs-sync change is needed. A planned doc that is not `current` and whose sources the uncommitted fixes do
+   **not** change is read against its diff and stamped there. A doc whose sources the fixes change is left stale: the next round's audit files it as a
+   `docs-sync:` Minor, and that round's stamp step clears it. Then fixes and stamps go in as the branch's commit(s). This is what the 2026-12-04 run did with
+   two PRs in a row; inside one branch the rule gives the same result one round later. *(Author's call: ordering instead of a new `--at <commit>` flag or a
+   second worktree.)*
 5. *Report.* `round.json` in the loop's state directory: the audit's run-record file name, per-finding outcomes, the fix-choice log, the two PR titles
    and bodies (from the repo's template, `## What's new` filled for `feat`/`fix`), `stop` if step 2 or a Critical decided it, and nothing else.
 
-**Round, driver side.** For branch A, then branch B (when it has commits): push, open the PR from `round.json`'s text, enable auto-merge (squash), and
-wait. While waiting it updates the PR branch whenever GitHub reports it behind. A required check that fails gets **one** CI-fix session (headless, on that
-branch, handed the failing check's log); it commits, the driver pushes, and a second red ends the loop `failed` with the PR left open. A PR closed by
-someone else ends the loop `stopped`.
+**Round, driver side.** For branch A, then branch B (when it has commits): push, open the PR from `round.json`'s text, and wait for **every** check on the PR,
+the non-required `tests-sync / check` included (`CLAUDE.md`: read it before merging). When all are green the driver merges it itself (`gh pr merge --squash`);
+it does not turn on GitHub auto-merge, which would merge past a red `tests-sync / check`. Preflight still requires `allow_auto_merge`, as the repo's own
+statement that unattended merges are fine. While waiting it updates the PR branch whenever GitHub reports it behind. A failing check, required or not, gets
+**one** CI-fix session (headless, on that branch, handed the failing check's log); it commits, the driver pushes, and a second red ends the loop `failed` with
+the PR left open. A PR GitHub reports as conflicted (`dirty`, e.g. the user ran `/audit` mid-loop and `audits/coverage.json` collides) ends the loop `failed`
+with the PR left open and the conflicting files named in `loop.json`; no resolve session in this slice *(author's call)*. A PR closed by someone else ends the
+loop `stopped`.
 
 **Measure.** The loop's progress is read from run records only. After round `n`'s PRs merge, round `n + 1`'s audit is the measurement of round `n`'s
 fixes. When round `N`'s fixes have merged, the driver spawns one last session that audits only (steps 1–2 and 5), so every finished loop ends on a
 measured score: at most `N + 1` audits.
 
-**Stop rules,** checked by the driver after each round in this order:
+**Stop rules,** in this order. `reached` and the score/resolved half of `stalled` come from the session's step 2 (`round.json` `stop`); the driver applies the
+rest after the round's PRs settle:
 
 | Condition | Outcome |
 |---|---|
@@ -169,10 +184,12 @@ sample) do not by themselves stall the loop: a round that resolved something con
 
 ## 8. Changes outside `skills/improve/`
 
-- **Worktree identity in `/audit`.** Every round audits from a linked worktree. Today that records the worktree's path as `repo` in run.json and would
-  register a second board row (on 2026-12-04 it was fixed up by hand). `/audit`'s manifest `repo` and `register.mjs` both resolve a path inside a linked
-  worktree to its main checkout (`git rev-parse --git-common-dir`). A plain checkout and a non-git directory are unchanged. This is the one place
-  `/audit` changes, and it is about worktrees, not loops.
+- **Worktree identity in `/audit`.** Every round audits from a linked worktree. Today that records the worktree's path as `repo` in run.json and would register
+  a second board row (on 2026-12-04 it was fixed up by hand). Only the **identity** changes: run.json's `repo` and the path `register.mjs` upserts resolve a
+  path inside a linked worktree to its main checkout (`git rev-parse --git-common-dir`). The manifest's `repo` stays the censused path, so census, scope,
+  checkpoint, the report and `audits/` writes all stay in the worktree and nothing is written into the main checkout. `docs/subsystems/run-json.md`'s `repo` row
+  changes meaning to "the main checkout of the censused path"; plain checkouts and non-git directories are unchanged. This is the one place `/audit` changes,
+  and it is about worktrees, not loops.
 - **Docs.** New `docs/subsystems/improve-skill.md` (mechanism, interfaces, invariants) and `docs/subsystems/improve-json.md` (the `loop.json` contract),
   both added to `docs/.docs-sync.yml`; approving this spec signs off that plan edit. `docs/overview.md`'s map, `README.md` (what the plugin holds) and
   `CLAUDE.md` (the `skills/` rule names `skills/improve/`; the test line) follow.
@@ -191,11 +208,15 @@ injectable runner, so no test touches the network or spawns a session. Cases, as
   finding resolved continues; `needs-human` when every open finding is disputed or skipped.
 - **Resolved.** Matched by id across two run records: a prior id absent or `resolved` in the new record → resolved; graded in both → still open; only in
   the new → new; `refuted` counts nowhere.
-- **Merge waiting.** Behind → branch updated, then waits again; merged → next step; closed → `stopped`; red → one CI-fix session, then `failed` on a
-  second red. Driven by a scripted runner returning those GitHub states.
+- **Merge waiting.** Behind → branch updated, then waits again; all checks green (a pending or red `tests-sync / check` included) → the driver merges;
+  closed → `stopped`; conflicted → `failed`; red → one CI-fix session, then `failed` on a second red. Driven by a scripted runner returning those GitHub
+  states.
+- **Decide and reuse.** Target reached → `stop: reached`, no fix branch; previous round resolved nothing and score flat → `stop: stalled`; a deep record
+  whose commit differs from HEAD only under `audits/` is reused, one differing anywhere else is not, and a quick record never is.
 - **State.** `loop.json` writes are atomic; `validateLoop` accepts the contract doc's example and rejects each checked field's absence; resume continues
   from each `step` without repeating a merged PR; a live pid blocks a second loop on the same repo.
-- **Worktree identity.** A path in a linked worktree registers and records the main checkout; a plain repo and a non-git directory are unchanged.
+- **Worktree identity.** A path in a linked worktree registers and records the main checkout in run.json `repo`, while the manifest's `repo` and every
+  write stay in the worktree; a plain repo and a non-git directory are unchanged.
 
 The prose is checked the way `/audit`'s was: a fresh-session read of `improve-round`'s `SKILL.md` (can it run a round from the text alone?), then one
 live loop on this repo as acceptance — `/improve tests max 1` (tests is the dimension below target): its PRs, its `loop.json` and the next audit are the
@@ -223,3 +244,10 @@ target 100. Everything below is the author's proposal:
 7. `/audit` and `register.mjs` map a linked worktree to its main checkout (§8).
 8. Two new reference docs added to the docs-sync plan under this spec's approval.
 9. No new specialist in this slice; `docs` is the only one.
+10. The session's step 2 judges `reached` and `stalled` before fixing, against the previous round's run record (builder check, 2026-12-04).
+11. Audit reuse = a deep run of this dimension whose commit differs from HEAD only under `audits/`.
+12. Stamps are set while HEAD is still the base commit: fixes stay uncommitted until step 4, so docs-sync needs no `--at` flag.
+13. The driver waits for every check, `tests-sync / check` included, and merges itself; GitHub auto-merge stays off.
+14. Round audits pass `--trusted`; preflight requires the repo to be registered.
+15. A conflicted PR ends the loop `failed`; no resolve session yet.
+16. Worktree identity changes run.json's `repo` and the registry path only; the manifest's `repo` stays the worktree.
