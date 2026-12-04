@@ -1,0 +1,630 @@
+// loop.mjs — the /improve driver (spec §5–§6). No model: per round it makes a worktree at origin/<default>, installs dependencies, spawns one headless
+// `/improve-round` session, reads its round-<n>.json, pushes the round's audits and fix branches, opens their PRs, waits for every check, updates a
+// behind branch by a local merge, spends one CI-fix session on a red fix PR, squash-merges, measures and applies the stop rules. State lives in
+// loop.json (docs/subsystems/improve-json.md), rewritten at every phase change, so a killed driver resumes from its `step`.
+//
+//   node loop.mjs start --repo <dir> <dimension> [to <target>] [max <N>]    parse, preflight, create the loop, spawn `run` detached
+//   node loop.mjs run --loop <dir>                                          the driver itself (resumes when loop.json has a `step`)
+//   node loop.mjs status --repo <dir>                                       one line per loop of the repo
+//   node loop.mjs resume --loop <dir>                                       spawn `run` detached for a dead, unfinished loop
+//   node loop.mjs abandon --loop <dir>                                      end a dead, unfinished loop `stopped`; touches no branch or PR
+//
+// Library: runLoop({ dir, runner, spawnSession, install, now, sleep }) — every side effect injected; cliMain(argv, deps) — the CLI, injectable too.
+import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { isMain, parseCli } from "../audit/cli.mjs";
+import { letterOf } from "../audit/grade.mjs";
+import { identityOf } from "../audit/identity.mjs";
+import { parseReportName } from "../audit/report-name.mjs";
+import { classifyPr, failingChecks } from "./github.mjs";
+import { SCHEMA, amHome, findLoops, isRunning, loopDir, newLoopId, readLoop, writeLoop } from "./loop-state.mjs";
+import { preflight } from "./preflight.mjs";
+import { compareRecords, dimScore } from "./records.mjs";
+import { parseRequest } from "./request.mjs";
+import { readCiFix, readRound } from "./round.mjs";
+import { afterRound } from "./stop.mjs";
+
+const SELF = fileURLToPath(import.meta.url);
+
+/** Poll interval and timeouts (spec §10; CI took 2–5 minutes per PR on 2026-12-04). Overridable through runLoop's `timeouts`. */
+export const TIMEOUTS = Object.freeze({ pollMs: 30_000, checkMs: 45 * 60_000, sessionMs: 90 * 60_000 });
+
+/** Ends the loop: `outcome` `failed` or `stopped`, a one-line reason, and extra loop.json fields (`conflicts`). */
+class Halt extends Error {
+  constructor(outcome, reason, extra = {}) {
+    super(reason);
+    this.outcome = outcome;
+    this.extra = extra;
+  }
+}
+const fail = (reason, extra) => {
+  throw new Halt("failed", reason, extra);
+};
+
+const lastLine = (s) => String(s ?? "").trim().split("\n").filter(Boolean).at(-1) ?? "";
+const minutes = (ms) => Math.round(ms / 60_000);
+const lines = (s) => String(s).split("\n").map((l) => l.trim()).filter(Boolean);
+/** A call as it reads in a reason: `git push origin <branch>`, `gh pr create` — never `-C <dir>` or a PR body. */
+function describe(cmd, args) {
+  const shown = cmd === "git" && args[0] === "-C" ? args.slice(2) : args;
+  return [cmd, ...shown.slice(0, cmd === "gh" ? 2 : 3)].join(" ");
+}
+
+// ---- real side effects, wired by the CLI ----
+
+/** `{ status, stdout, stderr }` of a synchronous child process; a spawn error (a missing binary) is status 1 with its message as stderr. */
+export function realRunner(cmd, args, opts = {}) {
+  const r = spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, ...opts });
+  return { status: r.status ?? 1, stdout: r.stdout ?? "", stderr: `${r.stderr ?? ""}${r.error ? r.error.message : ""}` };
+}
+
+/** The install command for the lockfile in `dir` (spec §5): pnpm for pnpm-lock.yaml, npm ci for package-lock.json, null without one. */
+export function installCommand(dir) {
+  if (fs.existsSync(path.join(dir, "pnpm-lock.yaml"))) return ["pnpm", ["install", "--frozen-lockfile"]];
+  if (fs.existsSync(path.join(dir, "package-lock.json"))) return ["npm", ["ci"]];
+  return null;
+}
+
+export function realInstall(cwd) {
+  const c = installCommand(cwd);
+  return c ? realRunner(c[0], c[1], { cwd }) : { status: 0, stdout: "", stderr: "" };
+}
+
+/**
+ * One headless session, backlog-manager's dispatch line: `claude -p <prompt> --output-format stream-json --verbose --permission-mode auto -n <name>`
+ * in `cwd`, stdout and stderr appended to `outFile` / `errFile`. Killed at `timeoutMs`. Resolves `{ status, timedOut }`; never rejects.
+ */
+export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutMs }) {
+  return new Promise((resolve) => {
+    const out = fs.openSync(outFile, "a");
+    const err = fs.openSync(errFile, "a");
+    const args = ["-p", prompt, "--output-format", "stream-json", "--verbose", "--permission-mode", "auto", "-n", name];
+    const child = spawn("claude", args, { cwd, stdio: ["ignore", out, err] });
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGTERM");
+    }, timeoutMs);
+    const done = (status, error) => {
+      clearTimeout(timer);
+      fs.closeSync(out);
+      fs.closeSync(err);
+      resolve({ status, timedOut, ...(error ? { error } : {}) });
+    };
+    child.once("error", (e) => done(null, e.message));
+    child.once("close", (code) => done(code));
+  });
+}
+
+// ---- the driver ----
+
+/**
+ * Runs (or resumes) the loop in `dir` to its end and returns the final loop.json. Never throws for a loop failure: those end `failed` or `stopped`
+ * with a reason; throws only when loop.json itself cannot be read.
+ * @param {{ dir: string, runner: Function, spawnSession: Function, install: Function, now?: () => number, sleep?: (ms: number) => Promise<void>,
+ *   timeouts?: Partial<typeof TIMEOUTS>, pid?: number }} o
+ */
+export async function runLoop(o) {
+  const { runner, spawnSession, install, now = Date.now, timeouts = {}, pid = process.pid } = o;
+  const sleep = o.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+  const dir = path.resolve(o.dir);
+  const t = { ...TIMEOUTS, ...timeouts };
+  const read = readLoop(dir);
+  if (read.error) throw new Error(read.error);
+  const loop = read.loop;
+  if (loop.outcome) return loop;
+
+  const dim = loop.dimension;
+  const logs = path.join(dir, "logs");
+  fs.mkdirSync(logs, { recursive: true });
+  const save = () => writeLoop(dir, loop);
+  const wtOf = (n) => path.join(dir, `wt-r${n}`);
+  const branchOf = (n, kind) => `improve/${loop.loopId}/r${n}-${kind}`;
+  let where = "start";
+  let currentWt = null;
+  let def = null;
+
+  /** A git/gh call retried once on non-zero; a second failure ends the loop with the step and the error. */
+  const call = (cmd, args, opts = {}) => {
+    let r = runner(cmd, args, opts);
+    if (r.status !== 0) r = runner(cmd, args, opts);
+    if (r.status !== 0) fail(`${where}: ${describe(cmd, args)} failed twice: ${lastLine(r.stderr || r.stdout) || `exit ${r.status}`}`);
+    return r;
+  };
+  const git = (cwd, ...args) => call("git", ["-C", cwd, ...args]).stdout;
+  const gh = (cwd, ...args) => call("gh", args, { cwd }).stdout;
+  /** A git call whose non-zero exit is an answer, not an error (a merge that conflicts). */
+  const probe = (cwd, ...args) => runner("git", ["-C", cwd, ...args]);
+
+  const parseJson = (text, what) => {
+    try {
+      return JSON.parse(text);
+    } catch {
+      return fail(`${where}: ${what} is not JSON`);
+    }
+  };
+  const readRecord = (wt, ref, file) => parseJson(git(wt, "show", `${ref}:audits/${file}`), `audits/${file} at ${ref}`);
+  const unmerged = (wt) => lines(git(wt, "diff", "--name-only", "--diff-filter=U"));
+
+  const finish = (outcome, reason, extra = {}) => {
+    loop.outcome = outcome;
+    loop.reason = reason;
+    if (extra.conflicts) loop.conflicts = extra.conflicts;
+    loop.status = "done";
+    delete loop.step;
+    loop.endedAt = new Date(now()).toISOString();
+    save();
+  };
+
+  /** Spawns a session and fails the loop when it ran past its timeout. */
+  const session = async ({ prompt, cwd, name, log }) => {
+    const started = now();
+    const files = { outFile: path.join(logs, `${log}.jsonl`), errFile: path.join(logs, `${log}.err`) };
+    const r = await spawnSession({ prompt, cwd, name, ...files, timeoutMs: t.sessionMs });
+    if (r?.timedOut || now() - started > t.sessionMs) fail(`${where}: session timed out after ${minutes(t.sessionMs)} min`);
+    return r;
+  };
+
+  /**
+   * A killed round's kept worktree, made ready to respawn its session (spec §6 Resume): uncommitted changes and the fix branch discarded, HEAD back
+   * at the base. Returns the run record the local audits branch committed, or null when it has no such commit (the session starts at step 1).
+   */
+  const discardRound = (n, wt, base) => {
+    git(wt, "reset", "--hard");
+    git(wt, "clean", "-fd");
+    git(wt, "switch", "--detach", base);
+    const auditB = branchOf(n, "audit");
+    const fixB = branchOf(n, "fix");
+    const have = lines(git(wt, "for-each-ref", "--format=%(refname:short)", `refs/heads/${auditB}`, `refs/heads/${fixB}`));
+    if (have.includes(fixB)) git(wt, "branch", "-D", fixB);
+    if (!have.includes(auditB)) return null;
+    const files = lines(git(wt, "diff", "--name-only", base, auditB, "--", "audits/")).map((f) => f.replace(/^audits\//, ""));
+    return files.find((f) => parseReportName(f)?.ext === "json") ?? null;
+  };
+
+  const openPr = (wt, n, branch, text, lookup) => {
+    if (lookup) {
+      const found = parseJson(gh(wt, "pr", "list", "--head", branch, "--state", "all", "--json", "number,url"), "gh pr list")[0];
+      if (found) return { number: found.number, url: found.url };
+    }
+    const body = `${text.body.trimEnd()}\n\n_/improve loop \`${loop.loopId}\`, round ${n}._\n`;
+    const url = lastLine(gh(wt, "pr", "create", "--base", def, "--head", branch, "--title", text.title, "--body", body));
+    const number = Number(/\/pull\/(\d+)/.exec(url)?.[1]);
+    if (!number) fail(`${where}: gh pr create printed no PR URL`);
+    return { number, url };
+  };
+
+  const viewPr = (wt, number) =>
+    parseJson(gh(wt, "pr", "view", String(number), "--json", "state,mergeStateStatus,statusCheckRollup,headRefOid"), `gh pr view ${number}`);
+
+  /** Files that conflict when origin/<default> is merged into the worktree's branch; the merge is always aborted. */
+  const trialMerge = (wt) => {
+    git(wt, "fetch", "origin");
+    const m = probe(wt, "merge", "--no-commit", "--no-ff", `origin/${def}`);
+    const conflicts = m.status !== 0 ? unmerged(wt) : [];
+    probe(wt, "merge", "--abort");
+    return conflicts;
+  };
+
+  /** A behind PR, updated locally (spec §5): fetch, merge origin/<default> into the branch, push. A conflict ends the loop with the PR left open. */
+  const updateBranch = (wt, branch) => {
+    git(wt, "fetch", "origin");
+    const m = probe(wt, "merge", "--no-edit", `origin/${def}`);
+    if (m.status !== 0) {
+      const conflicts = unmerged(wt);
+      probe(wt, "merge", "--abort");
+      const named = conflicts.length ? ` (${conflicts.join(", ")})` : `: ${lastLine(m.stderr || m.stdout)}`;
+      fail(`${where}: merging origin/${def} into ${branch} conflicts${named}; PR left open`, { conflicts });
+    }
+    git(wt, "push", "origin", branch);
+  };
+
+  /** The failing checks' logs into `file`: `gh run view <id> --log-failed` per GitHub Actions run, a pointer for any other check. */
+  const writeCiLog = (wt, view, file) => {
+    const parts = [];
+    const seen = new Set();
+    for (const c of failingChecks(view)) {
+      const id = /\/actions\/runs\/(\d+)/.exec(c.link ?? "")?.[1];
+      if (!id) parts.push(`=== ${c.name}: not a GitHub Actions run, no log here; see ${c.link ?? "(no link)"}`);
+      else if (!seen.has(id)) {
+        seen.add(id);
+        parts.push(`=== ${c.name} (run ${id})\n${gh(wt, "run", "view", id, "--log-failed")}`);
+      }
+    }
+    fs.writeFileSync(file, `${parts.join("\n\n")}\n`);
+  };
+
+  /** The one CI-fix session of a red fix PR. Pushes its commit only when ci-fix-r<n>.json is valid, `pass`, and the branch moved. */
+  const runCiFix = async (n, wt, step, branch, pr, view) => {
+    step.at = "ci-fix";
+    step.ciFix = true;
+    where = `round ${n} ci-fix (PR #${pr.number})`;
+    save();
+    const logFile = path.join(logs, `r${n}-ci.log`);
+    writeCiLog(wt, view, logFile);
+    git(wt, "reset", "--hard");
+    git(wt, "clean", "-fd");
+    const before = git(wt, "rev-parse", branch).trim();
+    const file = path.join(dir, `ci-fix-r${n}.json`);
+    fs.rmSync(file, { force: true });
+    const prompt = `/improve-round ${dim} ci-fix round ${n} loop ${dir} log ${logFile}`;
+    await session({ prompt, cwd: wt, name: `improve ${loop.loopId} r${n} ci-fix`, log: `r${n}-ci` });
+    const r = readCiFix(file);
+    if (r.error) fail(`${where}: no valid ci-fix-r${n}.json (${r.error}); nothing pushed, PR left open`);
+    if (r.ciFix.round !== n) fail(`${where}: ci-fix-r${n}.json names round ${r.ciFix.round}; nothing pushed, PR left open`);
+    if (r.ciFix.checks.result !== "pass") {
+      const { command, tail } = r.ciFix.checks;
+      fail(`${where}: the repo's checks still fail after the CI fix (${command}): ${lastLine(tail)}; nothing pushed, PR left open`);
+    }
+    const after = git(wt, "rev-parse", branch).trim();
+    if (after === before) fail(`${where}: the CI-fix session made no commit (${r.ciFix.note}); nothing pushed, PR left open`);
+    git(wt, "push", "origin", branch);
+    step.at = "pr-fix";
+    where = `round ${n} pr-fix (PR #${pr.number})`;
+    save();
+    return after;
+  };
+
+  /**
+   * Pushes `branch`, opens its PR (or picks up the recorded one), waits for every check and squash-merges it; deletes the remote branch when GitHub
+   * kept it. `resumedAt` is the step the loop was resumed at, when this PR's phase is where it was killed.
+   */
+  const land = async ({ n, wt, step, kind, text, resumedAt }) => {
+    const branch = branchOf(n, kind);
+    git(wt, "switch", branch);
+    let pr = step.prs[kind];
+    let expectHead = null;
+    if (!pr) {
+      git(wt, "push", "origin", branch);
+      expectHead = git(wt, "rev-parse", branch).trim();
+      pr = openPr(wt, n, branch, text, resumedAt === `pr-${kind}`);
+      step.prs[kind] = pr;
+      save();
+      await sleep(t.pollMs);
+    }
+    where = `round ${n} pr-${kind} (PR #${pr.number})`;
+    let ciUsed = step.ciFix === true;
+    let resumeCiFix = kind === "fix" && resumedAt === "ci-fix";
+    let deadline = now() + t.checkMs;
+    const pushed = async (head) => {
+      expectHead = head;
+      deadline = now() + t.checkMs;
+      await sleep(t.pollMs);
+    };
+    for (;;) {
+      const view = viewPr(wt, pr.number);
+      let state = classifyPr(view);
+      // Right after a push GitHub may still report the old head's checks: until the PR's head is the pushed commit, it is pending.
+      const stale = expectHead && typeof view?.headRefOid === "string" && view.headRefOid !== expectHead;
+      if (stale && state !== "merged" && state !== "closed") state = "pending";
+      if (state === "merged") break;
+      if (state === "closed") throw new Halt("stopped", `${where}: closed by someone else, not merged`);
+      if (state === "conflicted") {
+        const conflicts = trialMerge(wt);
+        fail(`${where}: GitHub reports conflicts${conflicts.length ? ` (${conflicts.join(", ")})` : ""}; PR left open`, { conflicts });
+      }
+      if (state === "behind") {
+        updateBranch(wt, branch);
+        await pushed(git(wt, "rev-parse", branch).trim());
+        continue;
+      }
+      if (state === "red") {
+        const names = failingChecks(view).map((c) => c.name).join(", ");
+        if (kind === "audit") fail(`${where}: check red on the audits PR (${names}); its files are never edited, so nothing to fix; PR left open`);
+        if (ciUsed && !resumeCiFix) fail(`${where}: still red after one CI fix (${names}); PR left open`);
+        ciUsed = true;
+        resumeCiFix = false;
+        await pushed(await runCiFix(n, wt, step, branch, pr, view));
+        continue;
+      }
+      if (state === "green") {
+        gh(wt, "pr", "merge", String(pr.number), "--squash");
+        break;
+      }
+      if (now() >= deadline) fail(`${where}: checks timed out after ${minutes(t.checkMs)} min; PR left open`);
+      await sleep(t.pollMs);
+    }
+    if (git(wt, "ls-remote", "--heads", "origin", branch).trim()) git(wt, "push", "origin", "--delete", branch);
+  };
+
+  /** One round, from its session (or the step it was killed at) to its measurement. */
+  const playRound = async ({ n, final, pending, resume }) => {
+    const wt = wtOf(n);
+    currentWt = wt;
+    const step = resume ? { ...resume } : { round: n, at: "session", ...(final ? { final: true, pending } : {}) };
+    step.prs ??= { audit: null, fix: null };
+    loop.step = step;
+    const resumedAt = resume?.at ?? null;
+    const setAt = (at, status) => {
+      step.at = at;
+      loop.status = status;
+      where = `round ${n} ${at}`;
+      save();
+    };
+    const roundFile = path.join(dir, `round-${n}.json`);
+    const prev = loop.rounds.at(-1)?.run ?? null;
+
+    if (step.at === "session") {
+      setAt("session", "round");
+      let resumeAudit = null;
+      if (resume && step.base && fs.existsSync(wt)) {
+        resumeAudit = discardRound(n, wt, step.base);
+      } else {
+        if (fs.existsSync(wt)) git(loop.repo, "worktree", "remove", "--force", wt);
+        git(loop.repo, "fetch", "origin");
+        git(loop.repo, "worktree", "add", "--detach", wt, `origin/${def}`);
+        step.base = git(wt, "rev-parse", "HEAD").trim();
+        save();
+      }
+      const inst = await install(wt);
+      if (inst?.status !== 0) fail(`${where}: dependency install failed in ${wt}: ${lastLine(inst?.stderr || inst?.stdout) || `exit ${inst?.status}`}`);
+      fs.rmSync(roundFile, { force: true });
+      const prompt = [
+        `/improve-round ${dim} round ${n} of ${loop.maxRounds} target ${loop.target.score} loop ${dir}`,
+        prev && `prev ${prev}`,
+        final && "final",
+        resumeAudit && `resume-audit ${resumeAudit}`,
+      ]
+        .filter(Boolean)
+        .join(" ");
+      await session({ prompt, cwd: wt, name: `improve ${loop.loopId} r${n}`, log: `r${n}` });
+    } else {
+      loop.status = "merging";
+      where = `round ${n} ${step.at}`;
+      save();
+    }
+
+    const got = readRound(roundFile);
+    if (got.error) fail(`${where}: the session left no valid round.json (${got.error})`);
+    const round = got.round;
+    if (round.round !== n) fail(`${where}: round-${n}.json names round ${round.round}`);
+    if (round.checks?.result === "fail") fail(`${where}: the repo's checks fail (${round.checks.command}): ${lastLine(round.checks.tail)}`);
+    // Re-checked here, whatever the session decided: a record that measured nothing for the dimension ends the loop before any PR.
+    const auditRef = round.prs.audit ? branchOf(n, "audit") : step.base;
+    const run = readRecord(wt, auditRef, round.run);
+    const score = dimScore(run, dim);
+    if (score === null) fail(`${where}: no score for ${dim} in ${round.run}`);
+    const fixText = final ? null : round.prs.fix;
+    const fixCommits = fixText ? Number(git(wt, "rev-list", "--count", `${step.base}..${branchOf(n, "fix")}`).trim()) || 0 : 0;
+
+    const order = { session: 0, "pr-audit": 1, "pr-fix": 2, "ci-fix": 2 };
+    if (round.prs.audit && order[step.at] <= 1) {
+      setAt("pr-audit", "merging");
+      await land({ n, wt, step, kind: "audit", text: round.prs.audit, resumedAt });
+    }
+    if (fixText && fixCommits > 0) {
+      if (step.at !== "ci-fix") setAt("pr-fix", "merging");
+      await land({ n, wt, step, kind: "fix", text: fixText, resumedAt });
+    }
+
+    loop.status = "measuring";
+    where = `round ${n} measuring`;
+    save();
+    const cmp = compareRecords(prev ? readRecord(wt, step.base, prev) : {}, run, dim);
+    const tally = (outcome) => (final ? 0 : round.findings.filter((f) => f.outcome === outcome).length);
+    const entry = {
+      n,
+      run: round.run,
+      score,
+      grade: letterOf(score),
+      resolved: cmp.resolved.length,
+      stillOpen: cmp.stillOpen.length,
+      new: cmp.new.length,
+      addressed: tally("addressed"),
+      disputed: tally("disputed"),
+      skipped: tally("skipped"),
+      prs: final ? { audit: step.prs.audit } : { audit: step.prs.audit, fix: step.prs.fix },
+      ...(final ? { final: true } : {}),
+    };
+    return { round, fixCommits, entry };
+  };
+
+  /** Best effort once the round's state is saved: a leftover worktree or local branch costs disk, not correctness. */
+  const cleanup = (n) => {
+    const quiet = (args) => runner("git", args).status === 0 || runner("git", args);
+    if (fs.existsSync(wtOf(n))) quiet(["-C", loop.repo, "worktree", "remove", "--force", wtOf(n)]);
+    const refs = [branchOf(n, "audit"), branchOf(n, "fix")].map((b) => `refs/heads/${b}`);
+    const local = lines(runner("git", ["-C", loop.repo, "for-each-ref", "--format=%(refname:short)", ...refs]).stdout ?? "");
+    if (local.length) quiet(["-C", loop.repo, "branch", "-D", ...local]);
+    currentWt = null;
+  };
+
+  const reasonOf = (outcome, { round, fixCommits, entry }, n) => {
+    const s = `score ${entry.score}, target ${loop.target.score}`;
+    if (outcome === "reached") return `${entry.final ? "the final audit" : `round ${n}`} reached the target: ${s}`;
+    if (outcome === "needs-human") return `a finding needs a person (a Critical, or every finding disputed or skipped): ${s}`;
+    if (outcome === "budget") return `${loop.maxRounds} fix round${loop.maxRounds === 1 ? "" : "s"} done: ${s}`;
+    if (round.stop !== "stalled" && fixCommits === 0) return `round ${n} made no fix commits: ${s}`;
+    return `round ${n} resolved no prior finding and the score did not rise: ${s}`;
+  };
+
+  loop.pid = pid;
+  save();
+  try {
+    def = parseJson(gh(loop.repo, "repo", "view", "--json", "defaultBranchRef"), "gh repo view")?.defaultBranchRef?.name;
+    if (!def) fail("start: gh repo view named no default branch");
+    let resume = loop.step ?? null;
+    let n = resume?.round ?? loop.rounds.length + 1;
+    let final = resume?.final === true;
+    let pending = resume?.pending ?? null;
+    for (;;) {
+      const res = await playRound({ n, final, pending, resume });
+      resume = null;
+      const stop = { round: res.round, n, maxRounds: loop.maxRounds, fixCommits: res.fixCommits, final, priorOutcome: pending };
+      const { outcome, needsFinalAudit } = afterRound(stop);
+      loop.rounds.push(res.entry);
+      // The round's entry and what comes next are saved in one write, so a kill between them cannot lose a pending final audit.
+      if (outcome && !needsFinalAudit) {
+        finish(outcome, reasonOf(outcome, res, n));
+        cleanup(n);
+        return loop;
+      }
+      if (needsFinalAudit) {
+        pending = outcome;
+        final = true;
+      }
+      loop.step = { round: n + 1, at: "session", ...(final ? { final: true, pending } : {}) };
+      loop.status = "round";
+      save();
+      cleanup(n);
+      n += 1;
+    }
+  } catch (e) {
+    const halt = e instanceof Halt ? e : new Halt("failed", `${where}: ${e?.message ?? e}`);
+    const kept = currentWt && fs.existsSync(currentWt) ? `; worktree kept at ${currentWt}` : "";
+    finish(halt.outcome, `${halt.message}${kept}`, halt.extra);
+    return loop;
+  }
+}
+
+// ---- CLI ----
+
+const USAGE =
+  "usage: loop.mjs start --repo <dir> <dimension> [to <target>] [max <N>] | run --loop <dir> | status --repo <dir> | resume --loop <dir> |" +
+  " abandon --loop <dir>";
+
+/** Spawns `loop.mjs run --loop <dir>` detached, its output appended to `<dir>/logs/driver.log`. */
+export function spawnDetachedDriver(dir) {
+  const logFile = path.join(dir, "logs", "driver.log");
+  fs.mkdirSync(path.dirname(logFile), { recursive: true });
+  const fd = fs.openSync(logFile, "a");
+  const child = spawn(process.execPath, [SELF, "run", "--loop", dir], { detached: true, stdio: ["ignore", fd, fd] });
+  child.unref();
+  fs.closeSync(fd);
+  return { pid: child.pid, logFile };
+}
+
+const roundOf = (loop) => loop.step?.round ?? loop.rounds.at(-1)?.n ?? 0;
+const unfinishedLine = ({ dir, loop }) =>
+  `unfinished loop ${loop.loopId} (round ${loop.step?.round ?? loop.rounds.length + 1}, ${loop.step?.at ?? loop.status}): ` +
+  `run "loop.mjs resume --loop ${dir}" or "loop.mjs abandon --loop ${dir}"`;
+
+/** Records the spawned driver's pid unless the driver already wrote loop.json itself. */
+function recordPid(dir, pid) {
+  const r = readLoop(dir);
+  if (r.loop && !Number.isInteger(r.loop.pid)) writeLoop(dir, { ...r.loop, pid });
+}
+
+/** A loop dir's loop for resume/abandon: `{ loop }`, or `{ code }` after printing why it is refused. */
+function dormant(dir, { kill, error }) {
+  const r = readLoop(dir);
+  if (r.error) return error(r.error), { code: 1 };
+  if (r.loop.outcome) return error(`loop ${r.loop.loopId} is finished (${r.loop.outcome})`), { code: 1 };
+  if (isRunning(r.loop, { kill })) return error(`loop ${r.loop.loopId} is running (pid ${r.loop.pid})`), { code: 1 };
+  return { loop: r.loop };
+}
+
+/**
+ * The CLI; resolves the exit code. `deps` replaces the real side effects in tests.
+ * @param {string[]} argv
+ * @param {{ runner?: Function, env?: object, kill?: Function, spawnDriver?: Function, log?: Function, error?: Function, now?: () => number }} [deps]
+ */
+export async function cliMain(argv, deps = {}) {
+  const { runner = realRunner, env = process.env, kill = process.kill, spawnDriver = spawnDetachedDriver, now = Date.now } = deps;
+  const { log = console.log, error = console.error } = deps;
+  const [sub, ...rest] = argv;
+  const parsed = parseCli(rest, { repo: { type: "string" }, loop: { type: "string" } });
+  const v = parsed?.values ?? {};
+  const pos = parsed?.positionals ?? [];
+  const wants = { start: "repo", status: "repo", run: "loop", resume: "loop", abandon: "loop" }[sub];
+  const other = wants === "repo" ? "loop" : "repo";
+  if (!parsed || !wants || !v[wants] || v[other] !== undefined || (sub !== "start" && pos.length)) {
+    error(USAGE);
+    return 2;
+  }
+  const home = amHome(env);
+
+  if (sub === "start") {
+    const repoDir = path.resolve(v.repo);
+    const req = parseRequest(pos);
+    if (req.error) return error(req.error), 1;
+    const repo = identityOf(repoDir);
+    const [newest] = findLoops(home, repo, req.dimension);
+    if (newest && !newest.loop.outcome && !isRunning(newest.loop, { kill })) return error(unfinishedLine(newest)), 3;
+    const refusal = preflight({ repoDir, dim: req.dimension, amHome: home, runner, kill });
+    if (refusal) return error(refusal), 1;
+    let def;
+    try {
+      def = JSON.parse(runner("gh", ["repo", "view", "--json", "defaultBranchRef"], { cwd: repoDir }).stdout).defaultBranchRef.name;
+    } catch {
+      return error("gh repo view named no default branch"), 1;
+    }
+    runner("git", ["-C", repoDir, "fetch", "origin", def]);
+    const sha = runner("git", ["-C", repoDir, "rev-parse", `origin/${def}`]);
+    if (sha.status !== 0) return error(`no origin/${def} in ${repoDir}: ${lastLine(sha.stderr)}`), 1;
+    const loopId = newLoopId(new Date(now()), req.dimension, sha.stdout.trim());
+    const dir = loopDir(home, loopId);
+    writeLoop(dir, {
+      schema: SCHEMA,
+      loopId,
+      repo,
+      dimension: req.dimension,
+      target: req.target,
+      maxRounds: req.maxRounds,
+      status: "round",
+      rounds: [],
+      startedAt: new Date(now()).toISOString(),
+    });
+    const { pid, logFile } = spawnDriver(dir);
+    recordPid(dir, pid);
+    log(`loop ${dir}`);
+    log(`log ${logFile}`);
+    return 0;
+  }
+
+  if (sub === "status") {
+    const loops = findLoops(home, identityOf(path.resolve(v.repo)));
+    if (!loops.length) log("no loops");
+    for (const { loop } of loops) {
+      const state = loop.outcome ? loop.status : isRunning(loop, { kill }) ? loop.status : `${loop.status} (dead)`;
+      log(`${loop.loopId} ${loop.dimension} status ${state} round ${roundOf(loop)} outcome ${loop.outcome ?? "-"}`);
+    }
+    return 0;
+  }
+
+  const dir = path.resolve(v.loop);
+
+  if (sub === "run") {
+    const r = readLoop(dir);
+    if (r.error) return error(r.error), 1;
+    if (!r.loop.outcome && r.loop.pid !== process.pid && isRunning(r.loop, { kill })) return error(`loop ${r.loop.loopId} is running (pid ${r.loop.pid})`), 1;
+    const loop = await runLoop({ dir, runner, spawnSession: realSpawnSession, install: realInstall });
+    log(`${loop.loopId}: ${loop.outcome} — ${loop.reason}`);
+    return 0;
+  }
+
+  const d = dormant(dir, { kill, error });
+  if (d.code !== undefined) return d.code;
+
+  if (sub === "resume") {
+    const { pid, logFile } = spawnDriver(dir);
+    writeLoop(dir, { ...readLoop(dir).loop, pid });
+    log(`loop ${dir}`);
+    log(`log ${logFile}`);
+    return 0;
+  }
+
+  // abandon: the loop ends `stopped`; no branch, PR or worktree is touched.
+  const loop = d.loop;
+  const wt = path.join(dir, `wt-r${loop.step?.round ?? loop.rounds.length + 1}`);
+  loop.outcome = "stopped";
+  loop.reason = fs.existsSync(wt) ? `abandoned; worktree kept at ${wt}` : "abandoned; no worktree";
+  loop.status = "done";
+  delete loop.step;
+  loop.endedAt = new Date(now()).toISOString();
+  writeLoop(dir, loop);
+  log(`loop ${loop.loopId}: stopped (${loop.reason})`);
+  return 0;
+}
+
+if (isMain(import.meta.url)) {
+  cliMain(process.argv.slice(2)).then(
+    (code) => process.exit(code),
+    (e) => {
+      console.error(e?.stack ?? String(e));
+      process.exit(1);
+    },
+  );
+}

@@ -26,7 +26,7 @@ A loop is *running* while it has no `outcome` and its recorded `pid` is alive (s
 | `target.grade`, `target.source` | string | The target's letter grade when it was typed as one, and `typed` or `default`. |
 | `maxRounds` | integer | Fix rounds allowed, 1–5 (default 3). |
 | `status` | string | *checked.* `round`, `merging`, `measuring` or `done`. |
-| `step` | `{ round, at }` | While running: the round and where the driver is, `at` one of `session`, `pr-audit`, `pr-fix`, `ci-fix`. |
+| `step` | `{ round, at, base, prs, ciFix, final, pending }` | While running: the round and where the driver is, `at` one of `session`, `pr-audit`, `pr-fix`, `ci-fix`. What a resume needs: `base` the commit the round's worktree was cut from, `prs` `{ audit, fix }` the PRs opened so far (each null or `{ number, url }`), `ciFix` true once the fix PR's one CI-fix session is spent, and for the final audit-only session `final` true with `pending` the outcome it may replace (`budget` or `needs-human`). |
 | `rounds` | array | *checked:* an array (empty before the first round ends). One entry per round, below. |
 | `outcome` | string | Once done: `reached`, `needs-human`, `budget`, `stalled`, `failed` or `stopped`. |
 | `reason` | string | One line explaining `outcome`; a failed or stopped loop names its kept worktree here. |
@@ -35,7 +35,8 @@ A loop is *running* while it has no `outcome` and its recorded `pid` is alive (s
 | `startedAt`, `endedAt` | ISO timestamp | `endedAt` once done. |
 
 A `rounds[]` entry is `{ n, run, score, grade, resolved, stillOpen, new, addressed, disputed, skipped, prs }`: the round's audit record file name, its score and
-grade for the dimension, the counts resolved against the previous record and open now, the session's finding outcomes, and the PRs the round opened. The
+grade for the dimension, the counts resolved against the previous record and open now, the session's finding outcomes, and the PRs the round opened
+(`prs` `{ audit, fix }`, each null or `{ number, url }`). The
 final audit-only session is one more entry, `n` the last fix round + 1 with `final: true`, its fix fields `0` and `prs` holding only the audits PR. The
 loop's final score is the last entry's `score`.
 
