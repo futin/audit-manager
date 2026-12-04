@@ -334,4 +334,11 @@ export type Box = {
 };
 
 /** `GET /api/rows/:row/live`. */
-export type RunView = { live: boolean; repo: Box | null; dims: Record<string, Box>; allowAutoMerge: boolean | null };
+export type RunView = {
+  live: boolean;
+  repo: Box | null;
+  dims: Record<string, Box>;
+  allowAutoMerge: boolean | null;
+  /** What holds the repo, in the server's own words (the `<what>` its run-live 409 names); null when nothing does. The client falls back to deriving it. */
+  what?: string | null;
+};

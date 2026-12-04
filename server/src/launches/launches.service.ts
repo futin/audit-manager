@@ -156,7 +156,7 @@ export class LaunchesService {
     const ctx = this.context(id);
     const home = amHome();
     const now = new Date();
-    return buildRunView({
+    const view = buildRunView({
       ...this.read(entry.path),
       dimensions: ctx.dimensions,
       applicable: ctx.applicable,
@@ -164,6 +164,9 @@ export class LaunchesService {
       liveness: (a) => this.skill.launch.liveness(a),
       agentsPublicUrl: this.agents.config().publicUrl
     });
+    // The busy gate's own wording, so a greyed Run and the 409 it would have drawn read the same.
+    const busy = this.skill.launch.isRepoBusy(home, entry.path, now);
+    return { ...view, what: busy.busy ? busy.what : null };
   }
 
   dismiss(id: string, raw: unknown): void {

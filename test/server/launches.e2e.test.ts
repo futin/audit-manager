@@ -157,7 +157,7 @@ describe('launch routes', () => {
     const live = () => http().get(`/api/rows/${id}/live`);
 
     it('no records', async () => {
-      expect((await live().expect(200)).body).toEqual({ live: false, repo: null, dims: {}, allowAutoMerge: null });
+      expect((await live().expect(200)).body).toEqual({ live: false, repo: null, dims: {}, allowAutoMerge: null, what: null });
       await http().get('/api/rows/nope/live').expect(404);
     });
 
@@ -168,12 +168,14 @@ describe('launch routes', () => {
       expect(Object.keys(before.dims).sort()).toEqual(['architecture', 'bugs', 'db', 'docs', 'fe-be', 'runtime', 'security', 'tests']);
       expect(before.repo).toMatchObject({ head: 'Auditing the whole repo · deep', sub: '8 dimensions · one PR' });
       expect(before.allowAutoMerge).toBe(false);
+      expect(before.what).toBe('An audit of the whole repo');
       writeLoop('M1', { kind: 'measure', dims: ['docs', 'tests'], dimension: undefined, target: undefined, launch: 'L1', allowAutoMerge: true, step: { at: 'pr-audit', prs: {} } });
       writeRecord('L1', { dims: null, depth: 'deep', loopId: 'M1' });
       const after = (await live().expect(200)).body;
       expect(Object.keys(after.dims).sort()).toEqual(['docs', 'tests']);
       expect(after.repo).toMatchObject({ head: 'Auditing 2 dimensions · deep', sub: '2 dimensions · one PR' });
       expect(after.allowAutoMerge).toBe(true);
+      expect(after.what).toBe('An audit of 2 dimensions');
     });
 
     it('a typed loop draws on its dimension, and an unparsable record is skipped', async () => {

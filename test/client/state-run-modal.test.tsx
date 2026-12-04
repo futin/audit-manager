@@ -361,6 +361,12 @@ describe('RunModal: notes', () => {
     expect(await dlg().findByText('An audit of 2 dimensions is running on this repo: one run at a time')).toBeInTheDocument();
   });
 
+  it('a whole-repo Measure: the server\'s own wording, not "8 dimensions"', async () => {
+    const eight = Object.fromEntries(DIMS.map((d) => [d, box({ state: 'auditing' })]));
+    await open({ from: 'tests', api: { live: { live: true, repo: box({ state: 'auditing' }), dims: eight, what: 'An audit of the whole repo' } } });
+    expect(await dlg().findByText('An audit of the whole repo is running on this repo: one run at a time')).toBeInTheDocument();
+  });
+
   it('the dashboard not answering: the agents-down message, red, Run disabled', async () => {
     await open({ from: 'tests', api: { health: { reachable: false, spawnAvailable: false, desktopAvailable: false } } });
     const note = await dlg().findByText('The dashboard on this machine did not answer, so nothing can be started from here. Copy the command and type it instead.');

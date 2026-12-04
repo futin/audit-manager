@@ -15,9 +15,9 @@ export function whatIsRunning(view: RunView): string {
   return 'A run';
 }
 
-/** The `run-live` message: what a greyed Run says on hover (board-run spec §5, §8). Null when nothing is live. */
+/** The `run-live` message: what a greyed Run says on hover (board-run spec §5, §8). Null when nothing is live. The server's `what` wins over the derived one. */
 export function runLiveNote(view: RunView | null): string | null {
-  return view?.live ? `${whatIsRunning(view)} is running on this repo: one run at a time` : null;
+  return view?.live ? `${view.what ?? whatIsRunning(view)} is running on this repo: one run at a time` : null;
 }
 
 /** A run's time as the box shows it: whole minutes ("24 min", "1 h 5 min"), "<1 min" under one; null without a start. `to` is the ended boxes’ stop. */
