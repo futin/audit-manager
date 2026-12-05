@@ -174,10 +174,12 @@ export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutM
     const args = ["-p", prompt, "--output-format", "stream-json", "--verbose", "--permission-mode", "auto"];
     if (addDir) args.push("--add-dir", addDir);
     args.push("-n", name);
+    // The scan starts where the file ends before the child exists: read after `spawn`, a fast child's `init` line could already be counted as old
+    // bytes and never seen (dash on Linux won that race, and the session ran to its timeout).
+    let pos = fs.fstatSync(out).size;
     const child = spawn(command, args, { cwd, stdio: ["ignore", out, err], detached: true });
     if (child.pid) liveSessions.add(child.pid);
     const rd = onSession ? fs.openSync(outFile, "r") : null; // `out` is append-only: the id is read through a second descriptor
-    let pos = fs.fstatSync(out).size;
     let partial = "";
     let reported = false;
     /** Reads what the session appended since the last look and reports its id from the first complete `init` line. */
