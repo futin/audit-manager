@@ -489,6 +489,33 @@ test("after a merge the round branch is deleted on the remote when GitHub kept i
   assert.equal(count(w2, /push origin --delete/), 0);
 });
 
+test("a round branch GitHub deletes between the look and the delete is gone, which is what the delete wanted: the loop carries on", async () => {
+  const s = setup();
+  // ls-remote still lists the branch once; by the push GitHub's delete-on-merge has removed it, so the push is refused.
+  const w = world(s, {
+    githubDeletes: true,
+    script: [
+      { match: /ls-remote --heads origin .*r1-audit$/, result: { stdout: `abc\trefs/heads/${AUDIT(1)}\n` } },
+      { match: /push origin --delete/, result: { status: 1, stderr: "error: failed to push some refs to 'https://github.com/acme/widgets.git'" }, times: 2 },
+    ],
+    sessions: [writes(roundJson(1, { stop: "reached" }))],
+  });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "reached");
+  assert.equal(count(w, /push origin --delete/), 1);
+});
+
+test("a round branch still on the remote after its delete fails twice ends the loop failed", async () => {
+  const s = setup();
+  const w = world(s, {
+    script: [{ match: /push origin --delete/, result: { status: 1, stderr: "error: failed to push some refs" }, times: 3 }],
+    sessions: [writes(roundJson(1, { stop: "reached" }))],
+  });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /round 1 pr-audit .*push origin --delete .*failed twice/);
+});
+
 // ---- session and install failures ----
 
 test("install failure: failed before any session", async () => {
