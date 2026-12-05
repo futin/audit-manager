@@ -182,7 +182,9 @@ schema or foreign field types, is skipped and logged once. `toBox` is one pure f
 `run-live` hover uses the view's `what`, the same words as the 409. A box shows the head ("Auditing · quick", "Improving · 2 of 3", "Reached 100",
 "PR open · merge it", "Failed", "Lost"), the elapsed time, the steps (audit, PR, merge), a Session button, the PR buttons and the run's one-line `reason`. An
 ended box stays until dismissed or until the next run on that dimension starts. The Session link is the dashboard's page for `loop.json` `step.session`, or
-before the loop exists the launch's `sessionId`; on Desktop it is `claude://resume?session=<id>`. On a loop the hover adds "To stop it, run:" and the loop's
+before the loop exists the launch's `sessionId`; on Desktop it is `claude://resume?session=<id>`. A dashboard
+link opens in one named tab (`claude-agents-dashboard`), so a second click loads the next session there instead of stacking tabs; only a tab the board
+opened itself is reused. On a loop the hover adds "To stop it, run:" and the loop's
 `stopCommand` (an `abandon` command to type in a terminal; [improve-skill.md](improve-skill.md)). After a merge the box reads "merged · pull to see it" when
 the driver's fast-forward did not happen (`pulled: false`).
 
@@ -397,5 +399,5 @@ finding modal over Trends, walking this list; the modal state is local. "All N o
     - skills/audit/launch-record.mjs
     - Dockerfile
   kind: subsystem
-  verified: d8fa463fba7003a653d0a51f55e7abbaf593ed97
+  verified: 740e2b4b779da3c3f31fee726729736379edfbd2
 -->

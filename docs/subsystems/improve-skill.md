@@ -71,7 +71,7 @@ described in [audit-skill.md](audit-skill.md).
 |---|---|
 | `loop.mjs` | The driver and its CLI; every side effect (`gh`, `git`, sessions, install, clock) is injected so tests never touch the network |
 | `loop-state.mjs` | `loop.json`: schema, atomic write, `findLoops`, liveness of the recorded pid |
-| `round.mjs` | `round.json` and `ci-fix-r<n>.json` validation and reading |
+| `round.mjs` | `round.json`, `ci-fix-r<n>.json` and `measure.json` validation and reading |
 | `decide.mjs`, `records.mjs` | Newest run record by `(date, n)`, finding matching by id between two records, the reached and stalled decisions |
 | `stop.mjs` | The driver's stop rules after a round settles |
 | `github.mjs` | PR-state classification and the repo slug |
