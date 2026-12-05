@@ -393,13 +393,23 @@ describe('StateView live boxes', () => {
     expect(b.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument();
   });
 
-  it('Session opens the session url and PR opens the PR, each in a new window', async () => {
+  it('a dashboard Session opens in the one claude-agents-dashboard tab, reused by every later click; PR opens the PR in a new window', async () => {
     const open = jest.spyOn(window, 'open').mockImplementation(() => null);
     await show(view({ tests: improving() }));
     fireEvent.click(within(box('tests')).getByRole('button', { name: 'Session' }));
-    expect(open).toHaveBeenCalledWith('http://localhost:4173/?session=S2', '_blank', 'noopener');
+    // Named and without noopener: a browser ignores the name of a noopener open, so every click would open a new tab again.
+    expect(open).toHaveBeenCalledWith('http://localhost:4173/?session=S2', 'claude-agents-dashboard');
     fireEvent.click(within(box('tests')).getByRole('button', { name: /PR #212/ }));
     expect(open).toHaveBeenCalledWith('https://gh/pull/212', '_blank', 'noopener');
+    open.mockRestore();
+  });
+
+  it('a desktop Session still opens in a new window: its link hands off to the app, it is not a dashboard page', async () => {
+    const open = jest.spyOn(window, 'open').mockImplementation(() => null);
+    const desk = boxOf(launchRec({ surface: 'desktop', sessionId: 'S7', dims: ['runtime'] }), null);
+    await show(view({ runtime: desk }, { live: true }));
+    fireEvent.click(within(box('runtime')).getByRole('button', { name: 'Session' }));
+    expect(open).toHaveBeenCalledWith(expect.any(String), '_blank', 'noopener');
     open.mockRestore();
   });
 

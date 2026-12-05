@@ -15,6 +15,12 @@ const LIST_STATES: Box['state'][] = ['reached', 'stopped', 'budget', 'stalled'];
 const TONE: Record<string, string> = { green: ' ok', amber: ' need', red: ' bad' };
 
 const open = (url: string) => window.open(url, '_blank', 'noopener');
+/**
+ * A dashboard session opens in one named tab, so a second click loads the next session there instead of stacking tabs. No `noopener`: browsers ignore a
+ * window name under it. The board cannot find a dashboard tab opened by hand (unnamed, another origin); only the tab it opened itself is reused.
+ */
+const DASH_TAB = 'claude-agents-dashboard';
+const openSession = (s: NonNullable<Box['session']>) => (s.surface === 'desktop' ? open(s.url) : window.open(s.url, DASH_TAB));
 
 function Ext() {
   return (
@@ -99,7 +105,7 @@ export function RunBox({ box, bands, now, summary, label, onDismiss }: Props) {
     <div className="rb-row rb-btns">
       {summary && time && <span className="xs muted rb-nw rb-clock">{time}</span>}
       {session && (
-        <button type="button" className="rb-mini" title={sessionTip} onClick={() => open(session.url)}>
+        <button type="button" className="rb-mini" title={sessionTip} onClick={() => openSession(session)}>
           Session
         </button>
       )}
