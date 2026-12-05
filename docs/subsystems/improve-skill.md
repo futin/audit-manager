@@ -42,7 +42,8 @@ described in [audit-skill.md](audit-skill.md).
    `failed`.
 6. **After a merge.** The driver fast-forwards the registered checkout's default branch only when that checkout has it checked out, no tracked file is
    modified and `git merge --ff-only origin/<default>` succeeds after a fetch; otherwise nothing is written into the main checkout. Either way it records
-   `pulled: true | false` on the merged PR, which is what the board's "merged · pull to see it" reads.
+   `pulled: true | false` on the merged PR. The board reads it only for a Measure that ended `merged`, whose box then says "merged · pull to see it"; an
+   /improve loop's ended box shows the loop's `reason`.
 7. **Launch records.** Under `--launch <launchId>` (the board's Run button types it) the skill never asks: a refusal, including an unfinished loop (exit 3),
    is written as `status: 'refused'` with its line into `$AM_HOME/launches/<launchId>.json`, and a start as `status: 'started'` with the `loopId` and
    `allowAutoMerge` as preflight read it; the driver copies the launch id and `allowAutoMerge` into `loop.json`. A launch the board marked failed or dismissed
@@ -100,3 +101,11 @@ It imports only built-ins, its own siblings and nine `skills/audit/` modules: `g
   `loop.json`'s fields, the board reads them. Nothing here is written into the audited repo's main checkout except the fast-forward of step 6.
 - **No loop state is committed.** Its audits and fixes are already on the default branch, each with its PR; the board reads `$AM_HOME`.
 - **A damaged state file refuses, it does not crash.** A reader that cannot parse `loop.json` returns one line, and writes are a temp file then `rename`.
+
+<!-- docs-sync:
+  sources:
+    - skills/improve/
+    - skills/improve-round/
+  kind: subsystem
+  verified: 83d5c57286aaafc84689f3d226d00d8b2b9644aa
+-->

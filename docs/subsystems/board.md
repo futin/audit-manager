@@ -185,8 +185,8 @@ ended box stays until dismissed or until the next run on that dimension starts. 
 before the loop exists the launch's `sessionId`; on Desktop it is `claude://resume?session=<id>`. A dashboard
 link opens in one named tab (`claude-agents-dashboard`), so a second click loads the next session there instead of stacking tabs; only a tab the board
 opened itself is reused. On a loop the hover adds "To stop it, run:" and the loop's
-`stopCommand` (an `abandon` command to type in a terminal; [improve-skill.md](improve-skill.md)). After a merge the box reads "merged · pull to see it" when
-the driver's fast-forward did not happen (`pulled: false`).
+`stopCommand` (an `abandon` command to type in a terminal; [improve-skill.md](improve-skill.md)). A Measure that ended `merged` reads "merged · pull to see it"
+when the driver's fast-forward did not happen (`pulled: false`); an /improve loop's ended box shows the loop's `reason` whatever `pulled` says.
 
 **Liveness** is `liveness` in [`launch-record.mjs`](../../skills/audit/launch-record.mjs), and it is the one place the server compares a file's time with its
 own clock, because the board cannot see host pids. A run is live while its record is `starting` or `started` with no `outcome` and no `dismissedAt`, and its
@@ -399,5 +399,5 @@ finding modal over Trends, walking this list; the modal state is local. "All N o
     - skills/audit/launch-record.mjs
     - Dockerfile
   kind: subsystem
-  verified: 740e2b4b779da3c3f31fee726729736379edfbd2
+  verified: 83d5c57286aaafc84689f3d226d00d8b2b9644aa
 -->
