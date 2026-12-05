@@ -78,7 +78,8 @@ audited repo.
 Both ports are published on `127.0.0.1` only. To reach the board from a phone on your tailnet, run `pnpm run tailnet` (`status` and `down` are the other
 subcommands); it serves the same port number over Tailscale.
 
-A repo appears on the board once it is registered. `/audit` registers the repo it audits; to do it by hand:
+A repo appears on the board once it is registered. `/audit` registers the repo it audits (a linked git worktree registers as its main checkout); to do it
+by hand:
 
 ```bash
 node skills/audit/register.mjs --repo <path> [--scope <scope>]
@@ -136,5 +137,5 @@ Every PR into `main` runs CI: typecheck, build, both suites, a Conventional Comm
     - skills/audit/register.mjs
     - skills/audit/import-legacy.mjs
   kind: readme
-  verified: 684133cad6ac30c049a93a9cc8e55b5351bf67ce
+  verified: d8fa463fba7003a653d0a51f55e7abbaf593ed97
 -->

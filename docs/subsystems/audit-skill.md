@@ -42,7 +42,7 @@ re-dispatched. Step 7 deletes `$STATE` once the report has been checked, and onl
 
 The order inside step 6 is fixed by SKILL.md (a doc test pins registration after the ledger): the report path goes to `report-path.txt` before
 anything else, so a retry reuses the same `-N` suffix; the record is written before the report because the report is rendered from it; the ledger is
-written once per run, after the report; registration comes last.
+written once per run, after the report; registration comes after it, and closing the trace (`trace.mjs end`) is the last call.
 
 ### The typed-audit trace
 
@@ -203,11 +203,13 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
   the ledger's `scope` field (the package path inside the work tree) makes a ledger from another scope unusable rather than silently reused.
 - **The registry.** `register.mjs` upserts the audited folder (by identity — the realpath, or for a linked worktree its main checkout's path (`identity.mjs`) —
   with its scope and a display name) into `registry.json` under `AM_HOME` or
-  `~/.audit-manager`, with a temp-file-and-rename write. It is the one write outside the audited repo. `--remove` drops a folder's entries.
-- **The board.** The server loads six skill modules at runtime through
+  `~/.audit-manager`, with a temp-file-and-rename write. It is the one write to the registry; the trace's launch record and `$STATE/trace.txt` are the
+  other writes outside the audited repo (see *Invariants*). `--remove` drops a folder's entries.
+- **The board.** The server loads seven skill modules at runtime through
   [`server/src/skill/skill.ts`](../../server/src/skill/skill.ts): `run-schema.mjs` for `validateRun`, `dimensions.mjs` for the dimension list,
   `register.mjs` for the registry functions, `grade.mjs` for the score formula and letter bands, `report-name.mjs` for the report file-name grammar, and
-  `state.mjs` for the repo state (regrading, folding, `stateOf` / `stateAfter`, `validateState`).
+  `state.mjs` for the repo state (regrading, folding, `stateOf` / `stateAfter`, `validateState`), and `launch-record.mjs` (loaded as `launch`) for the
+  launch record the board and the trace share.
   `register.mjs`'s JSDoc is the board's type for it, emitted into the committed `register.d.mts` by `pnpm types:skill`. A test reads the module list out of
   `skill.ts` and asserts that none of their import graphs reaches `runjson.mjs`, `checkpoint.mjs`, `reads.mjs`, `record.mjs`, `ledger.mjs` or
   `census.mjs`, and that `dimensions.mjs`, `lines.mjs`, `report-name.mjs` and `run-schema.mjs` import nothing, and `state.mjs` imports only `grade.mjs`,
@@ -243,7 +245,7 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
   covers the git calls only: knip has its own `--trusted` gate above.
 - **One entry guard.** Every CLI guards its main with `isMain(import.meta.url)`, which resolves `process.argv[1]` through `fs.realpathSync`; the library
   modules (`cli`, `dimensions`, `git`, `lines`, `ledger`, `reads`, `legacy-parse`, `legacy-chain`, `report-name`, `run-schema`, `state`,
-  `test-paths`)
+  `test-paths`, `identity`, `launch-record`)
   have no main. Tests assert the realpath comparison lives only in `cli.mjs` and that every skill CLI still runs its main through a symlinked skill
   directory. Without it, a CLI reached through the symlink was a silent no-op that exited 0 (the comment in `cli.mjs` records the incident).
 - **Strict flags.** Skill CLIs that take flags parse them with `parseCli` (strict `node:util` `parseArgs`); an unknown flag or a flag missing its value is a
@@ -251,8 +253,9 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
 - **The census fails open.** A failing walk or section is recorded under `errors` and never stops the other sections; the census exits non-zero only when
   the repo path does not exist. SKILL.md turns that into a rule for the model: a failed section never reads as "no signal" — the dimension still runs.
 - **Read-only in the audited repo, except three files.** The census and the auditors only read; the run's writes inside the repo are the report, its
-  `.json` and `audits/coverage.json`, and the only other write is the registry entry. `register.mjs` never blocks a run: every failure is one stderr line
-  and exit 0, and an unreadable registry is left byte-identical.
+  `.json` and `audits/coverage.json`. Outside the repo the skill writes only the registry entry (`registry.json` under `AM_HOME` or `~/.audit-manager`),
+  the trace's launch record (`<AM_HOME>/launches/<launchId>.json`) and the run state's `$STATE/trace.txt`. `register.mjs` and `trace.mjs` never block a
+  run: every failure is one stderr line and exit 0, and an unreadable registry is left byte-identical.
 - **`scope.json` is captured once.** The CLI never recomputes an existing one; every later step reads versions and buckets from it.
 - **No dropped priors.** Every id in `priors-routed.json` must appear in the run record, or `runjson.mjs` writes nothing.
 - **No coverage without evidence.** Coverage comes only from transcript read spans; a file edited mid-run, an unread *changed* file, and every file of
@@ -264,5 +267,5 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
   sources:
     - skills/audit/
   kind: subsystem
-  verified: 986714cfea3bb962a7ebd963bd2f14993bbb86aa
+  verified: d8fa463fba7003a653d0a51f55e7abbaf593ed97
 -->
