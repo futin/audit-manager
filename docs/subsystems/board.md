@@ -24,11 +24,12 @@ API path is never answered with the SPA's `index.html`. Without a bundle the ser
 
 ### The skill bridge
 
-The board does not copy the skill's logic; it imports it. [`skill.ts`](../../server/src/skill/skill.ts) loads six of `skills/audit/`'s ESM modules once per
+The board does not copy the skill's logic; it imports it. [`skill.ts`](../../server/src/skill/skill.ts) loads seven of `skills/audit/`'s ESM modules once per
 process and provides them as the global `SKILL` token: `validateRun` from `run-schema.mjs`, `DIMENSIONS` from `dimensions.mjs`, the registry functions from
 `register.mjs`, `gradeDimension` / `overallOf` / `BANDS` from `grade.mjs`, which is the one place the score formula lives, and `parseReportName` from
 `report-name.mjs`, the one report file-name grammar, and the `state` module from `state.mjs` (`regradeRun`, `applyRun`, `measuredAll`, `distinctRecords`,
-`stateOf`, `stateAfter`, `validateState`), the one home of the repo-state rules, loaded after the four modules it imports. None of their import graphs reaches
+`stateOf`, `stateAfter`, `validateState`), the one home of the repo-state rules, loaded after the four modules it imports, and the `launch-record.mjs`
+module (as `launch`: `liveness`, `isRepoBusy`, the launch-record readers and writers). None of their import graphs reaches
 the transcript, ledger, record or census code (a test reads the list out of `skill.ts`), so a failure there cannot stop the board from booting. The server
 compiles to CommonJS, where a dynamic `import()` in a `.ts` file turns into `require()` and cannot load ESM under Jest, so the one real `import()` sits in
 [`import-esm.cjs`](../../server/src/skill/import-esm.cjs), which neither compiler touches. The modules load one at a time because Jest's module linker fails
@@ -153,9 +154,9 @@ The routes ([`LaunchesController`](../../server/src/launches/launches.controller
 | Route | Answers | Errors |
 |---|---|---|
 | `POST /api/rows/:row/launches` | 200 `{ launchId }` | 400 a field outside its vocabulary; 404 unknown row; 409 with a code; 502 the dashboard refused the spawn |
-| `GET /api/rows/:row/live` | 200 the run view `{ live, repo, dims, allowAutoMerge }`: one `Box` for the repo and one per dimension | 404 unknown row |
+| `GET /api/rows/:row/live` | 200 the run view `{ live, repo, dims, allowAutoMerge, what }`: one `Box` for the repo and one per dimension; `what` is `isRepoBusy`'s name for what holds the repo, null when nothing does | 404 unknown row |
 | `POST /api/rows/:row/live/dismiss`, body `{ launchId }` or `{ loopId }` | 204 | 400; 404 unknown row or run; 409 `run-live` when the run is still live and not releasable |
-| `GET /api/agents/health` | 200 `{ reachable, spawnAvailable, desktopAvailable, spawnMaxPermission }`, all false and null when the dashboard did not answer | none |
+| `GET /api/agents/health` | 200 `{ reachable, spawnAvailable, desktopAvailable }`, all false when the dashboard did not answer; the permission ceiling stays server-side | none |
 
 The launch body is `{ kind: 'measure' | 'improve', surface: 'dashboard' | 'desktop', model?, effort?, … }`, checked by
 [`validateLaunchBody`](../../shared/launch.ts) against closed lists (`MODELS`, `EFFORTS`, the dimension names, the row's state). A Measure carries `dims` (null
@@ -171,13 +172,14 @@ the first's record and gets `run-live`. Under the lock it checks `isRepoBusy`, t
 dashboard's reason and answers 502. A launch record is schema 1, owned by [`launch-record.mjs`](../../skills/audit/launch-record.mjs), which the server, the
 audit skill's trace and the `/improve` driver all write through: each writer re-reads the file just before its temp-file-plus-rename write, changes only
 its own fields and sets `updatedAt`. The board owns the create, `sessionId`, the board-side `failed` and `dismissedAt`; the skill owns `refused` / `started`,
-`phase`, `loopId`, `beat`, `allowAutoMerge`, `outcome` and `reason`. `status` only moves forward from `starting`.
+`phase`, `loopId`, `beat`, `allowAutoMerge`, `outcome`, `reason` and `scored`. `status` only moves forward from `starting`.
 
 **The run view** ([`run-view.ts`](../../server/src/launches/run-view.ts), [`run-box.ts`](../../shared/run-box.ts)) reads the repo's launch records and
 `improve/<loopId>/loop.json` files, found through a record's `loopId` or, for a loop typed by hand, by `repo`. A file that does not parse, or has another
 schema or foreign field types, is skipped and logged once. `toBox` is one pure function from record, loop and liveness to the box the client draws
 ([`RunBox.tsx`](../../client/src/views/State/RunBox.tsx), [`RunModal.tsx`](../../client/src/views/State/RunModal.tsx)); the client refetches the view every
-5 s while it is live ([`useLiveRun`](../../client/src/hooks/useLiveRun.ts)). A box shows the head ("Auditing · quick", "Improving · 2 of 3", "Reached 100",
+5 s while it is live ([`useLiveRun`](../../client/src/hooks/useLiveRun.ts)), and once at once after the Run modal's launch is accepted. A greyed Run's
+`run-live` hover uses the view's `what`, the same words as the 409. A box shows the head ("Auditing · quick", "Improving · 2 of 3", "Reached 100",
 "PR open · merge it", "Failed", "Lost"), the elapsed time, the steps (audit, PR, merge), a Session button, the PR buttons and the run's one-line `reason`. An
 ended box stays until dismissed or until the next run on that dimension starts. The Session link is the dashboard's page for `loop.json` `step.session`, or
 before the loop exists the launch's `sessionId`; on Desktop it is `claude://resume?session=<id>`. On a loop the hover adds "To stop it, run:" and the loop's
@@ -343,7 +345,7 @@ finding modal over Trends, walking this list; the modal state is local. "All N o
 - **An audited repo's `audits/` folder.** The board's input format is [run-json.md](run-json.md) schema 1, checked by the skill's `validateRun`; anything
   else is reported as unreadable per file, with its cause. The board reads `.json` records, counts `.md`-only reports, and serves a record's sibling `.md`
   as plain text. A repo outside `AM_PROJECTS_ROOT` is not mounted in compose and shows as folder not found.
-- **The skill modules** (`run-schema.mjs`, `dimensions.mjs`, `register.mjs`, `grade.mjs`, `report-name.mjs`, `state.mjs`) through
+- **The skill modules** (`run-schema.mjs`, `dimensions.mjs`, `register.mjs`, `grade.mjs`, `report-name.mjs`, `state.mjs`, `launch-record.mjs`) through
   [`skill.ts`](../../server/src/skill/skill.ts). Changing a `register.mjs` signature means rerunning `pnpm types:skill`; changing `DIMENSIONS` or `BANDS` reaches the client through `/api/meta` with no client edit.
 - **The browser.** Everything is JSON under `/api` except the report route (`text/plain`); the run list, trends and aging items carry the fields named
   under Rows, runs and trends. The client imports `shared/` relatively, so `shared/` holds no
@@ -395,5 +397,5 @@ finding modal over Trends, walking this list; the modal state is local. "All N o
     - skills/audit/launch-record.mjs
     - Dockerfile
   kind: subsystem
-  verified: 0a0e0d8c2fd38ac2ae00b29d37caa2f70fb4a230
+  verified: d8fa463fba7003a653d0a51f55e7abbaf593ed97
 -->
