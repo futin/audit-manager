@@ -314,6 +314,16 @@ export async function runLoop(o) {
     guard();
     return r;
   };
+  const onRemote = async (wt, branch) => Boolean((await git(wt, "ls-remote", "--heads", "origin", branch)).trim());
+  /**
+   * Deletes a merged round branch on the remote if it is still there. A repo with delete-on-merge removes it seconds after the merge, so it can vanish
+   * between the look and the push: a refused delete is checked again, and a branch already gone is the outcome wanted, not a failure.
+   */
+  const deleteRemote = async (wt, branch) => {
+    if (!(await onRemote(wt, branch))) return;
+    if ((await probe(wt, "push", "origin", "--delete", branch)).status === 0) return;
+    if (await onRemote(wt, branch)) await git(wt, "push", "origin", "--delete", branch);
+  };
 
   const parseJson = (text, what) => {
     try {
@@ -534,7 +544,7 @@ export async function runLoop(o) {
       if (now() >= deadline) fail(`${where}: checks timed out after ${minutes(t.checkMs)} min; PR left open`);
       await sleep(t.pollMs);
     }
-    if ((await git(wt, "ls-remote", "--heads", "origin", branch)).trim()) await git(wt, "push", "origin", "--delete", branch);
+    await deleteRemote(wt, branch);
     pr.pulled = await pullDefault();
     save();
     return "merged";
