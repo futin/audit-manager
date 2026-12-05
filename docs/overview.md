@@ -16,7 +16,8 @@ neither calls the other. Install, run and develop commands are in the [README](.
   ledger, registration, and the side tools (seed, merge, legacy import).
 - [subsystems/improve-skill.md](subsystems/improve-skill.md) — the `/improve` loop: preflight, the detached driver, headless rounds, PRs and merges, stop
   rules and specialists.
-- [subsystems/improve-json.md](subsystems/improve-json.md) — `loop.json`, `round-<n>.json` and `ci-fix-r<n>.json` schema 1, the improve loop's state files.
+- [subsystems/improve-json.md](subsystems/improve-json.md) — `loop.json`, `round-<n>.json`, `ci-fix-r<n>.json` and `measure.json` schema 1, the improve loop's state
+  files.
 - [subsystems/board.md](subsystems/board.md) — the board: the Nest API, the React client, the skill bridge, settings, runs started from the State page,
   releases and the security invariants that keep it out of the audited repos and loopback-only.
 - [subsystems/run-json.md](subsystems/run-json.md) — `run.json` schema 1, the per-run record the skill writes and the board reads.
@@ -79,5 +80,5 @@ the docs above describe what the code does now.
     - server/src/skill/skill.ts
     - skills/audit/SKILL.md
   kind: overview
-  verified: d8fa463fba7003a653d0a51f55e7abbaf593ed97
+  verified: 740e2b4b779da3c3f31fee726729736379edfbd2
 -->
