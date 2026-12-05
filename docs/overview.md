@@ -6,8 +6,9 @@ dimensions and writes a severity-ranked report, a machine-readable run record an
 (`skills/tests-sync/`) measures test coverage per source file and stamps it in the measured repo's `.tests-sync/` (`/audit` never writes it); `/fe-arch`
 (`skills/fe-arch/`) reviews a frontend's architecture read-only, from a measurement and 42 vendored rules; `/improve` (`skills/improve/`, with the headless
 `skills/improve-round/`) raises one dimension's grade through unattended audit-fix-PR rounds. The board under
-`server/`, `client/` and `shared/` is a local, read-only web app that charts those records across every repo the skill has audited. The two meet only through
-files on disk and six skill modules the board imports; neither calls the other. Install, run and develop commands are in the [README](../README.md).
+`server/`, `client/` and `shared/` is a local web app that charts those records across every repo the skill has audited and can start a run, through a
+session that types the command; it never writes into an audited repo. The two meet only through files on disk and seven skill modules the board imports;
+neither calls the other. Install, run and develop commands are in the [README](../README.md).
 
 ## Map
 
@@ -16,8 +17,8 @@ files on disk and six skill modules the board imports; neither calls the other. 
 - [subsystems/improve-skill.md](subsystems/improve-skill.md) — the `/improve` loop: preflight, the detached driver, headless rounds, PRs and merges, stop
   rules and specialists.
 - [subsystems/improve-json.md](subsystems/improve-json.md) — `loop.json`, `round-<n>.json` and `ci-fix-r<n>.json` schema 1, the improve loop's state files.
-- [subsystems/board.md](subsystems/board.md) — the read-only board: the Nest API, the React client, the skill bridge, settings, releases and the security
-  invariants that keep it read-only and loopback-only.
+- [subsystems/board.md](subsystems/board.md) — the board: the Nest API, the React client, the skill bridge, settings, runs started from the State page,
+  releases and the security invariants that keep it out of the audited repos and loopback-only.
 - [subsystems/run-json.md](subsystems/run-json.md) — `run.json` schema 1, the per-run record the skill writes and the board reads.
 - [subsystems/coverage-json.md](subsystems/coverage-json.md) — `coverage.json` schema 1, the ledger that makes deep runs incremental; only the skill reads it.
 - [workflows/ci.md](workflows/ci.md) — the CI gate and the release workflow, both release-kit callers.
@@ -31,14 +32,16 @@ the docs above describe what the code does now.
 ```
   audited repo                       ~/.audit-manager (AM_HOME)
   └── audits/                        ├── registry.json  ◄── register.mjs (skill) · Remove (board)
-      ├── <date>-audit[-N].md        └── settings.json  ◄── board only
+      ├── <date>-audit[-N].md        ├── settings.json  ◄── board only
+      │                              └── launches/      ◄── board · trace.mjs (skill) · /improve driver
       ├── <date>-audit[-N].json  ◄── runjson.mjs
       └── coverage.json          ◄── record.mjs
             │                                  │
             └──────────── read by ─────────────┴──► board (server/ → client/)
 ```
 
-- **The skill owns every audit file.** A run writes exactly three files in the audited repo's `audits/` folder and one registry entry outside it. The
+- **The skill owns every audit file.** A run writes exactly three files in the audited repo's `audits/` folder; outside it, under `AM_HOME`, it writes the
+  registry entry and, unless it is a round of an `/improve` loop, its launch record in `launches/` (the trace). The
   orchestrating model makes the judgment calls; the zero-dependency `.mjs` scripts do everything deterministic. See
   [audit-skill.md](subsystems/audit-skill.md).
 - **The board owns no audit data.** Every request reads the registry and each registered repo's `audits/` folder straight off disk. It writes only its own
@@ -50,8 +53,8 @@ the docs above describe what the code does now.
 - **The run record is the contract between them.** [run-json.md](subsystems/run-json.md) is the schema; the board validates every record with the skill's
   own `validateRun` rather than a copy. The coverage ledger is the skill's alone — the board never reads it.
 - **The board imports the skill, never the other way round.** [`server/src/skill/skill.ts`](../server/src/skill/skill.ts) loads `run-schema.mjs`,
-  `dimensions.mjs`, `register.mjs`, `grade.mjs`, `report-name.mjs` and `state.mjs`, so the record check, the dimension order, the registry format, the score
-  formula, the report file-name grammar and the repo-state rules each have one home.
+  `dimensions.mjs`, `register.mjs`, `grade.mjs`, `report-name.mjs`, `state.mjs` and `launch-record.mjs`, so the record check, the dimension order, the
+  registry format, the score formula, the report file-name grammar, the repo-state rules and the launch record each have one home.
   Nothing under `skills/` imports the app's dependencies.
 - **The audit skill imports from the docs-sync skill beside it.** `census.mjs` loads `snapshot()` from
   [`skills/docs-sync/tools/provenance.mjs`](../skills/docs-sync/tools/provenance.mjs), so a repo's docs are measured by the same checker `/docs-sync`
@@ -63,8 +66,8 @@ the docs above describe what the code does now.
   share the test-path rules in [`skills/audit/test-paths.mjs`](../skills/audit/test-paths.mjs). Runner detection stays in the census, and tests-sync's
   bootstrap reads it through the census CLI.
 - **/improve drives /audit, one way.** `skills/improve/` imports a fixed set of `skills/audit/` modules (grade, dimensions, run-schema, report-name, cli, git,
-  identity, register); nothing under `skills/audit/` imports it, and a module-graph test holds that. It never writes `audits/` itself: each round's audit
-  is a headless `/audit` session whose files are committed unedited. See [improve-skill.md](subsystems/improve-skill.md).
+  identity, register, launch-record); nothing under `skills/audit/` imports it, and a module-graph test holds that. It never writes `audits/` itself: each
+  round's audit is a headless `/audit` session whose files are committed unedited. See [improve-skill.md](subsystems/improve-skill.md).
 - **The plugin ships only the skills.** The published paths are `.claude-plugin`, `skills` and `docs` ([`bin/plugin-sync.js`](../bin/plugin-sync.js)); the
   board stays in the checkout. `docs` ships because the skill's instructions point at the record schema at runtime.
 
@@ -76,5 +79,5 @@ the docs above describe what the code does now.
     - server/src/skill/skill.ts
     - skills/audit/SKILL.md
   kind: overview
-  verified: 0f4c034c4eafed962053f9ec296b92bef79e17e8
+  verified: d8fa463fba7003a653d0a51f55e7abbaf593ed97
 -->
