@@ -1035,7 +1035,8 @@ test("the stream-json init event sets step.session while the session runs; after
     return w.runner(cmd, args);
   };
   const loop = await runLoop({
-    dir: s.dir, runner, install: () => ok(), now: () => w.clock.t, sleep: async () => {}, pid: 4242,
+    // A missed init line leaves the child waiting for the flag: the short session timeout fails the test in seconds, not 90 minutes.
+    dir: s.dir, runner, install: () => ok(), now: () => w.clock.t, sleep: async () => {}, pid: 4242, timeouts: { sessionMs: 15_000 },
     spawnSession: async (o) => {
       const r = await realSpawnSession({ ...o, command, sessionPollMs: 10, onSession: (id) => {
         o.onSession(id);
