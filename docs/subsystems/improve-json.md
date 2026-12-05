@@ -158,3 +158,12 @@ CI-fix commit that changes anything under `audits/` also ends it `failed` with n
   "note": "ci / lint flagged an unused import in server/app.ts; removed it"
 }
 ```
+
+<!-- docs-sync:
+  sources:
+    - skills/improve/loop-state.mjs
+    - skills/improve/round.mjs
+    - skills/improve/loop.mjs
+  kind: subsystem
+  verified: 83d5c57286aaafc84689f3d226d00d8b2b9644aa
+-->
