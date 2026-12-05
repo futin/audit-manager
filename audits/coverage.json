@@ -47,8 +47,8 @@
     "docs/overview.md": {"docs":{"date":"2026-12-04","kind":"read","run":"20261204T222829-a64ea4d","tier":"deep","tpl":"7adbd505d6d5017417ab560f6bc25c3c6d8d935df8395ee384574b1a8a5a03d0","v":"4c9453605e26d49261ea9c0607dc62f448106ab3"}},
     "docs/subsystems/audit-skill.md": {"docs":{"date":"2026-12-04","kind":"read","run":"20261204T161951-7bb64d0","tier":"deep","tpl":"7adbd505d6d5017417ab560f6bc25c3c6d8d935df8395ee384574b1a8a5a03d0","v":"10140a1737bb95ae19a4d220af4a34562b62217e"}},
     "docs/subsystems/board.md": {"docs":{"date":"2026-12-04","kind":"read","run":"20261204T222829-a64ea4d","tier":"deep","tpl":"7adbd505d6d5017417ab560f6bc25c3c6d8d935df8395ee384574b1a8a5a03d0","v":"cc6f2d2d3edb707e2965f08bc8ea068b67ce1022"}},
-    "docs/subsystems/coverage-json.md": {"docs":{"date":"2026-12-04","kind":"listed","run":"20261204T222829-a64ea4d","tier":"deep","tpl":"7adbd505d6d5017417ab560f6bc25c3c6d8d935df8395ee384574b1a8a5a03d0","v":"3601167dc349410bf7ed3eec8434181eb3934d67"}},
-    "docs/subsystems/improve-skill.md": {"docs":{"date":"2026-12-04","kind":"read","run":"20261204T222829-a64ea4d","tier":"deep","tpl":"7adbd505d6d5017417ab560f6bc25c3c6d8d935df8395ee384574b1a8a5a03d0","v":"99e02fa4a7128d44ab139b49a54a0723c45ae9ec"}},
+    "docs/subsystems/coverage-json.md": {"docs":{"date":"2026-12-05","kind":"listed","run":"20261205T095806-a8203d5","tier":"deep","tpl":"7adbd505d6d5017417ab560f6bc25c3c6d8d935df8395ee384574b1a8a5a03d0","v":"3601167dc349410bf7ed3eec8434181eb3934d67"}},
+    "docs/subsystems/improve-skill.md": {"docs":{"date":"2026-12-05","kind":"read","run":"20261205T095806-a8203d5","tier":"deep","tpl":"7adbd505d6d5017417ab560f6bc25c3c6d8d935df8395ee384574b1a8a5a03d0","v":"99e02fa4a7128d44ab139b49a54a0723c45ae9ec"}},
     "docs/subsystems/run-json.md": {"docs":{"date":"2026-12-04","kind":"read","run":"20261204T160940-dae7079","tier":"deep","tpl":"7adbd505d6d5017417ab560f6bc25c3c6d8d935df8395ee384574b1a8a5a03d0","v":"4b1298876b8d961f317859019c3480be54a720c8"}},
     "docs/workflows/ci.md": {"docs":{"date":"2026-12-04","kind":"read","run":"20261204T222829-a64ea4d","tier":"deep","tpl":"7adbd505d6d5017417ab560f6bc25c3c6d8d935df8395ee384574b1a8a5a03d0","v":"391165df3c4d9bc8efad09a4c9064bcc49d755f5"}},
     "jest.config.ts": {"tests":{"date":"2026-12-04","kind":"read","run":"20261204T113809-7413590","tier":"deep","tpl":"758c8333b9fbfc8a3b0e756c2b4657750a275e6d870cc7b332428a4f11055594","v":"d319fc6874a81b5caf0540e689ef59f3caa861ed"}},
@@ -195,7 +195,8 @@
     "20261204T113809-7413590": {"commit":"7413590374f61ba2b58e49419e8ba6a63c233f18","date":"2026-12-04","dirty":false},
     "20261204T160940-dae7079": {"commit":"dae7079159539f42e46a3ec394a719593ae8e24c","date":"2026-12-04","dirty":false},
     "20261204T161951-7bb64d0": {"commit":"7bb64d0ce9a382263b8a1266522240f16e13fcd2","date":"2026-12-04","dirty":false},
-    "20261204T222829-a64ea4d": {"commit":"a64ea4d6703d95ff56957750c84928e4388fdf30","date":"2026-12-04","dirty":false}
+    "20261204T222829-a64ea4d": {"commit":"a64ea4d6703d95ff56957750c84928e4388fdf30","date":"2026-12-04","dirty":false},
+    "20261205T095806-a8203d5": {"commit":"a8203d53d28063249fb9ef2bfdf43b37cf3c493a","date":"2026-12-05","dirty":false}
   },
   "schema": 1,
   "scope": "."
