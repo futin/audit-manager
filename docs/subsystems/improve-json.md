@@ -25,8 +25,8 @@ A loop is *running* while it has no `outcome` and its recorded `pid` is alive (s
 | `repo` | string | The main checkout's absolute path, the registry identity. |
 | `dimension` | string | *checked, Improve only.* The one dimension the loop improves. |
 | `target.score` | integer | *checked, Improve only.* The score the loop stops at, 1–100 (default 100). |
-| `target.grade`, `target.source` | string | The target's letter grade when it was typed as one, and `typed` or `default`. |
-| `maxRounds` | integer | Fix rounds allowed, 1–5 (default 3). |
+| `target.grade`, `target.source` | string | *Improve only.* The target score's letter grade (always set, whether the target was typed as a letter, typed as a score or left to its default), and `typed` or `default`. |
+| `maxRounds` | integer | *Improve only.* Fix rounds allowed, 1–5 (default 3); a Measure loop has none. |
 | `status` | string | *checked.* `round`, `merging`, `measuring` or `done`. |
 | `step` | `{ round, at, base, prs, ciFix, final, pending, session, merging }` | While running: the round and where the driver is, `at` one of `session`, `pr-audit`, `pr-fix`, `ci-fix`. What a resume needs: `base` the commit the round's worktree was cut from, `prs` `{ audit, fix }` the PRs opened so far (each null or `{ number, url }`), `ciFix` true once the fix PR's one CI-fix session is spent, and for the final audit-only session `final` true with `pending` the outcome it may replace (`budget` or `needs-human`). `session` (rejected unless a string, when present) is the id of the headless session the driver is waiting on, read from `claude -p`'s stream-json `init` event and cleared between sessions; `merging` is true once the PR is green and the driver is merging it (a Measure's merge step). |
 | `rounds` | array | *checked:* an array (empty before the first round ends). One entry per round, below. |
@@ -44,6 +44,10 @@ A `rounds[]` entry is `{ n, run, score, grade, resolved, stillOpen, new, address
 grade for the dimension, the counts resolved against the previous record and open now, the session's finding outcomes, and the PRs the round opened
 (`prs` `{ audit, fix }`, each null or `{ number, url, pulled }`; `pulled` is set once the PR is merged: true when the driver fast-forwarded the registered checkout's default branch, false when it left the checkout alone) and `session`, the id of the round's last session, which an ended box's Session button opens. The final audit-only session is one more entry, `n` the last fix round + 1 with `final: true`, its
 fix fields `0` and `prs` holding only the audits PR. The loop's final score is the last entry's `score`.
+
+A Measure loop has one `rounds[]` entry, pushed once its audits PR has merged or been left open: `{ n: 1, run, dims, prs, session }`, with `run` the
+audit record's file name (only when `measure.json` names one), `dims` the loop's own `dims`, `prs` `{ audit }` alone, and `session` as above. It has no
+score, grade or finding counts.
 
 ```json
 {
