@@ -192,9 +192,9 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
   importing from a linked worktree registers its main checkout, as `register.mjs` does. What an imported record holds is in [run-json.md](run-json.md).
 - [`audits-write.mjs`](../../skills/audit/audits-write.mjs) is the one way the skill writes into the audited repo's `audits/` folder. The checkout is
   untrusted and git stores symlinks, so `writeAuditsFile` refuses (throws, writing nothing) when `audits` or the target is a symlink, dangling or not,
-  then writes a temp file with `O_EXCL` and renames it over the target; runjson, `render-report.mjs --out`, the ledger (`writeLedgerFile`) and
-  merge-ledger all write through it. `nextReportName` is the report-name pick behind `report-path.mjs`: the first number none of whose four files exists
-  by `lstat`, so a committed link is never chosen as a path to write through.
+  then writes a temp file with `O_EXCL` and renames it over the target; runjson, `render-report.mjs --out`, the ledger (`writeLedgerFile`),
+  merge-ledger and import-legacy all write through it. `nextReportName` is the report-name pick behind `report-path.mjs`: the first number none of
+  whose four files exists by `lstat`, so a committed link is never chosen as a path to write through.
 - Two leaf modules, which import nothing, hold what the scripts above and the board share.
   [`report-name.mjs`](../../skills/audit/report-name.mjs) is the report file-name grammar: `parseReportName` reads `<date>-audit[-N]` and the legacy
   `<date>-N-audit` (`.md` or `.json`) and rejects a name with a number in both positions or a canonical suffix `formatReportName` never writes (`-audit-1`,
