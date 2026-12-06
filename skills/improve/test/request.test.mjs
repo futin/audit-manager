@@ -39,3 +39,10 @@ test("measure: full without deep, an unknown token, an unknown dimension, a seco
   bad(["measure", "tests", "docs"], /unexpected "docs"/);
   bad(["measure", "--trusted"], /unexpected "--trusted"/);
 });
+
+test("the ends of each range are accepted: to 1, to 100, letter E, max 1", () => {
+  ok(["docs", "to", "1"], "docs", 1, "F", "typed", 3);
+  ok(["docs", "to", "100"], "docs", 100, "A", "typed", 3);
+  ok(["docs", "to", "E"], "docs", 30, "E", "typed", 3);
+  ok(["docs", "max", "1"], "docs", 100, "A", "default", 1);
+});

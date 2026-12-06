@@ -1,5 +1,5 @@
-// improve-json.md's *checked* marks must be exactly the fields validateLoop / validateRound / validateCiFix reject on, and its JSON examples must parse
-// and validate.
+// improve-json.md's *checked* marks must be exactly the fields validateLoop / validateRound / validateMeasure / validateCiFix reject on, and its JSON
+// examples must parse and validate.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { validateLoop } from "../loop-state.mjs";
-import { validateCiFix, validateRound } from "../round.mjs";
+import { validateCiFix, validateMeasure, validateRound } from "../round.mjs";
 
 const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const doc = fs.readFileSync(path.join(REPO, "docs", "subsystems", "improve-json.md"), "utf8");
@@ -32,8 +32,34 @@ function example(lines) {
   return JSON.parse(text[1]);
 }
 
-test("the doc marks exactly the fields validateLoop checks", () => {
-  assert.deepEqual(checkedIn(section("loop.json")), ["beat", "dimension", "dims", "kind", "loopId", "rounds", "schema", "status", "stopCommand", "target.score"]);
+/** Field names of every table row (the first backticked name of the row's first cell). */
+const fieldsIn = (lines) => lines.filter((l) => /^\| `/.test(l)).map((l) => l.match(/^\| `([^`]+)`/)[1]);
+
+/** `obj` with the dotted `field` set to `value`, creating the objects on the way. */
+function setPath(obj, field, value) {
+  const keys = field.split(".");
+  let at = obj;
+  for (const k of keys.slice(0, -1)) at = at[k] = at[k] !== null && typeof at[k] === "object" ? at[k] : {};
+  at[keys.at(-1)] = value;
+  return obj;
+}
+
+// Derived, not listed: every field the loop.json table names is set to a value of the wrong type for all of them (an object holding a bogus key), on
+// an Improve loop or, for a row marked Measure only, on a Measure loop; the fields validateLoop then rejects must be exactly the rows marked *checked*.
+test("the doc marks exactly the fields validateLoop rejects when broken", () => {
+  const rows = section("loop.json");
+  const improve = example(rows);
+  const measure = { ...structuredClone(improve), kind: "measure", dims: ["docs"], dimension: undefined, target: undefined };
+  assert.deepEqual(validateLoop(measure), []);
+  const rejected = fieldsIn(rows)
+    .filter((field) => {
+      const row = rows.find((l) => l.startsWith(`| \`${field}\``));
+      const loop = structuredClone(/Measure only/.test(row) ? measure : improve);
+      return validateLoop(setPath(loop, field, { bogus: true })).length > 0;
+    })
+    .sort();
+  assert.deepEqual(checkedIn(rows), rejected);
+  assert.ok(rejected.includes("step.session"), "step.session is rejected unless a string");
 });
 
 // One break per *checked* round.json field; each must make validateRound complain. The doc's marks must be exactly these keys.
@@ -87,6 +113,25 @@ test("the doc states each round.json consistency rule validateRound enforces", (
   }
 });
 
+// The same for measure.json and validateMeasure.
+const MEASURE_BREAKS = {
+  schema: (m) => { m.schema = 2; },
+  run: (m) => { m.run = ""; },
+  dims: (m) => { m.dims = []; },
+  "prs.audit": (m) => { m.prs.audit = null; },
+};
+
+test("the doc marks exactly the fields validateMeasure checks, and each is rejected when broken", () => {
+  assert.deepEqual(checkedIn(section("measure.json")), Object.keys(MEASURE_BREAKS).sort());
+  const base = example(section("measure.json"));
+  assert.deepEqual(validateMeasure(base), []);
+  for (const [field, breakIt] of Object.entries(MEASURE_BREAKS)) {
+    const m = structuredClone(base);
+    breakIt(m);
+    assert.ok(validateMeasure(m).length > 0, `validateMeasure accepts a broken ${field}`);
+  }
+});
+
 // The same for ci-fix-r<n>.json and validateCiFix.
 const CI_FIX_BREAKS = {
   schema: (r) => { r.schema = 2; },
@@ -111,5 +156,6 @@ test("the doc marks exactly the fields validateCiFix checks, and each is rejecte
 test("the doc's examples are valid", () => {
   assert.deepEqual(validateLoop(example(section("loop.json"))), []);
   assert.deepEqual(validateRound(example(section("round.json"))), []);
+  assert.deepEqual(validateMeasure(example(section("measure.json"))), []);
   assert.deepEqual(validateCiFix(example(section("ci-fix-r<n>.json"))), []);
 });

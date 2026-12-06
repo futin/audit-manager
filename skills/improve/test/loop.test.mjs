@@ -552,6 +552,45 @@ for (const [label, handler] of [
   });
 }
 
+test("a round-<n>.json naming another round: failed naming both, no PR", async () => {
+  const s = setup();
+  const w = world(s, { sessions: [writesRaw(1, JSON.stringify(roundJson(2)))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /round-1\.json names round 2/);
+  assert.equal(prCreates(w).length, 0);
+});
+
+test("a ci-fix-r<n>.json naming another round: failed, nothing pushed after the session, the PR left open", async () => {
+  const s = setup({ maxRounds: 1 });
+  const report = { schema: 1, round: 2, checks: { command: "pnpm test", result: "pass", tail: "" }, note: "n" };
+  const w = world(s, { views: { fix: ["red"] }, sessions: [writes(roundJson(1)), ciFix(1, { raw: JSON.stringify(report) })] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /ci-fix-r1\.json names round 2; nothing pushed, PR left open/);
+  const spawn = index(w, /^session \/improve-round docs ci-fix/);
+  assert.equal(w.calls.slice(spawn).filter((c) => / push /.test(c)).length, 0);
+  assert.equal(count(w, /gh pr (merge|close) 11/), 0);
+});
+
+test("gh pr create printing no PR URL: failed, the step named", async () => {
+  const s = setup();
+  const w = world(s, { script: [{ match: /^gh pr create/, result: { stdout: "Creating pull request...\n" } }], sessions: [writes(roundJson(1))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /gh pr create printed no PR URL/);
+  assert.equal(count(w, /gh pr merge/), 0);
+});
+
+test("gh repo view naming no default branch: failed at start, before any session", async () => {
+  const s = setup();
+  const w = world(s, { script: [{ match: /^gh repo view/, result: { stdout: JSON.stringify({ defaultBranchRef: null }) } }] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /start: gh repo view named no default branch/);
+  assert.equal(w.sessions.length, 0);
+});
+
 test("round.json checks fail: failed, no PR", async () => {
   const s = setup();
   const w = world(s, { sessions: [writes(roundJson(1, { checks: { command: "pnpm test", result: "fail", tail: "1 failing" } }))] });
@@ -1653,6 +1692,17 @@ test("measure subcommands: usage errors", async () => {
   for (const argv of [["measure", "--repo", h.repoDir, "--launch", "x"], ["measure", "--repo", h.repoDir, "--loop-id", "i"], ["measure-id", "--repo", h.repoDir, "deep"],
     ["measure-id", "--repo", h.repoDir, "--launch", "x"], ["start", "--repo", h.repoDir, "--loop-id", "i", "docs"]]) {
     assert.equal((await h.cli(argv)).code, 2, argv.join(" "));
+  }
+});
+
+test("measure: a --loop-id that is not one path segment is refused before measure.json is read, and writes no loop", async () => {
+  for (const id of ["../x", "a/b", ".x"]) {
+    const h = measureHome({ launch: { status: "started", phase: "audit" } });
+    const r = await h.cli(["measure", "--repo", h.repoDir, "--loop-id", id, "--launch", h.launchId]);
+    assert.equal(r.code, 1, id);
+    assert.equal(r.out[0], `loop id "${id}" is not one path segment`);
+    assert.equal(r.spawned, 0);
+    assert.equal(h.rec().loopId, undefined);
   }
 });
 

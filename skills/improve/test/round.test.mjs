@@ -5,7 +5,7 @@ import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { test } from "node:test";
 
-import { readCiFix, readRound, validateCiFix, validateRound } from "../round.mjs";
+import { readCiFix, readMeasure, readRound, validateCiFix, validateMeasure, validateRound } from "../round.mjs";
 
 const CLI = path.join(import.meta.dirname, "..", "round.mjs");
 
@@ -47,6 +47,28 @@ test("each bad field yields one error naming it", () => {
     assert.ok(errors[0].includes(field.split("[")[0]), `${field}: ${errors[0]}`);
   }
   assert.deepEqual(validateRound(null), ["round.json is not an object"]);
+});
+
+test("each malformed finding, run, reused, choices, checks and prs shape yields exactly one error naming it", () => {
+  const cases = {
+    "findings[0]": (r) => { r.findings[0] = "F-1"; },
+    "findings[0].id": (r) => { delete r.findings[0].id; },
+    "findings[0].id (empty)": (r) => { r.findings[0].id = ""; },
+    "findings[0].severity": (r) => { r.findings[0].severity = "Major"; },
+    run: (r) => { r.run = ""; },
+    reused: (r) => { r.reused = "no"; },
+    choices: (r) => { r.choices = ["ok", 3]; },
+    checks: (r) => { r.checks = "pass"; },
+    "prs (audit)": (r) => { r.prs.audit = { title: "t" }; },
+    "prs (fix)": (r) => { r.prs.fix = { title: "t", body: 1 }; },
+  };
+  for (const [field, breakIt] of Object.entries(cases)) {
+    const r = valid();
+    breakIt(r);
+    const errors = validateRound(r);
+    assert.equal(errors.length, 1, `${field}: ${JSON.stringify(errors)}`);
+    assert.ok(errors[0].startsWith(field.split(" ")[0]), `${field}: ${errors[0]}`);
+  }
 });
 
 test("a Critical needs stop needs-human", () => {
@@ -154,4 +176,50 @@ test("CLI: prints ok for a valid file, the first error and exit 1 for an invalid
   assert.match(wrong.stdout, /checks|note/);
   assert.equal(spawnSync("node", [CLI, "--round", round, "--ci-fix", ciFix], { encoding: "utf8" }).status, 2);
   assert.equal(spawnSync("node", [CLI], { encoding: "utf8" }).status, 2);
+});
+
+const validMeasure = () => ({
+  schema: 1,
+  run: "2026-12-04-audit-5.json",
+  dims: ["tests", "docs"],
+  prs: { audit: { title: "docs: add the 2026-12-04 audit report", body: "b" } },
+});
+
+test("validateMeasure: valid with or without the optional run and dims; each bad field yields one error naming it", () => {
+  assert.deepEqual(validateMeasure(validMeasure()), []);
+  const bare = validMeasure();
+  delete bare.run;
+  delete bare.dims;
+  assert.deepEqual(validateMeasure(bare), []);
+  const cases = {
+    "dims (empty)": (m) => { m.dims = []; },
+    "dims (not strings)": (m) => { m.dims = ["tests", 2]; },
+    "run (empty)": (m) => { m.run = ""; },
+    "schema (2)": (m) => { m.schema = 2; },
+    "prs (audit null)": (m) => { m.prs.audit = null; },
+  };
+  for (const [field, breakIt] of Object.entries(cases)) {
+    const m = validMeasure();
+    breakIt(m);
+    const errors = validateMeasure(m);
+    assert.equal(errors.length, 1, `${field}: ${JSON.stringify(errors)}`);
+    assert.ok(errors[0].startsWith(field.split(" ")[0]), `${field}: ${errors[0]}`);
+  }
+  assert.deepEqual(validateMeasure([]), ["measure.json is not an object"]);
+});
+
+test("readMeasure: valid file, each invalid field as a one-line error, bad JSON, missing file", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "measure-"));
+  const f = path.join(dir, "measure.json");
+  fs.writeFileSync(f, JSON.stringify(validMeasure()));
+  assert.deepEqual(readMeasure(f), { measure: validMeasure() });
+  for (const [over, re] of [[{ dims: [] }, /dims/], [{ dims: [1] }, /dims/], [{ run: "" }, /run/], [{ schema: 2 }, /schema/]]) {
+    fs.writeFileSync(f, JSON.stringify({ ...validMeasure(), ...over }));
+    const { error } = readMeasure(f);
+    assert.match(error, re);
+    assert.ok(error.startsWith(f) && !error.includes("\n"));
+  }
+  fs.writeFileSync(f, "{");
+  assert.ok(readMeasure(f).error.startsWith(f));
+  assert.ok(readMeasure(path.join(dir, "nope.json")).error);
 });
