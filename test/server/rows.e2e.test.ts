@@ -412,6 +412,26 @@ describe('rows API', () => {
       expect(row.repoState.dims.docs).toMatchObject({ score: 90 });
     });
 
+    it('two files with one runId: the run list, run detail and report all serve the file the state uses', async () => {
+      const p = makeRepo(root, 'dup-run', [
+        { file: '2026-11-20-audit.json', run: measuredRun(r1, { docs: 60 }) },
+        { file: '2026-12-01-audit.json', run: measuredRun(r2, { docs: 70 }, [], { findings: [finding('F-1', 'Critical', ['docs'])] }) },
+        { file: '2026-12-01-audit-2.json', run: measuredRun(r2, { docs: 90 }) }
+      ]);
+      writeFileSync(join(p, 'audits', '2026-12-01-audit.md'), '# older copy\n');
+      writeFileSync(join(p, 'audits', '2026-12-01-audit-2.md'), '# newer copy\n');
+      writeRegistry(home, [entry(p)]);
+      const base = `/api/rows/${rowId(p)}/runs`;
+      const list = (await get(base).expect(200)).body;
+      expect(list.map((r: { runId: string }) => r.runId)).toEqual([r1, r2]);
+      expect(list[1].open).toEqual({ C: 0, I: 1, M: 5 });
+      const d = (await get(`${base}/${r2}`).expect(200)).body;
+      expect(d.file).toBe('2026-12-01-audit-2.json');
+      expect(d.open).toEqual({ C: 0, I: 1, M: 5 });
+      expect(d.prior).toEqual({ runId: r1, runDay: '2026-11-20' });
+      expect((await get(`${base}/${r2}/report`).expect(200)).text).toBe('# newer copy\n');
+    });
+
     it('an all-unscored repo: overall nulls, mean null', async () => {
       const p = makeRepo(root, 'unscored', [{ file: '2026-11-30-audit.json', run: strippedRun() }]);
       const row = await rowOf(p);
