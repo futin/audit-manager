@@ -8,7 +8,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { isMain } from "./cli.mjs";
+import { writeAuditsFile } from "./audits-write.mjs";
+import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
 import { CAP_ABOVE_WEAKEST } from "./grade.mjs";
 import { PRIOR_OPEN_STATUSES } from "./run-schema.mjs";
@@ -179,12 +180,26 @@ export function renderReport(run) {
   return `${header(run)}\n${sections.map(([title, body]) => `\n## ${title}\n\n${body}\n`).join("")}`;
 }
 
+/** Prints the report to stdout, or with `--out <md>` writes it there through writeAuditsFile (never through a symlink) and prints the path. */
 function main(argv) {
-  if (argv.length !== 1) {
-    process.stderr.write("usage: render-report.mjs <run.json>\n");
+  const args = parseCli(argv, { out: { type: "string" } });
+  if (!args || args.positionals.length !== 1) {
+    process.stderr.write("usage: render-report.mjs <run.json> [--out <report.md>]\n");
     return 2;
   }
-  process.stdout.write(renderReport(JSON.parse(fs.readFileSync(argv[0], "utf8"))));
+  const md = renderReport(JSON.parse(fs.readFileSync(args.positionals[0], "utf8")));
+  const out = args.values.out;
+  if (out === undefined) {
+    process.stdout.write(md);
+    return 0;
+  }
+  try {
+    writeAuditsFile(out, md);
+  } catch (err) {
+    process.stderr.write(`render-report: not written: ${err.message}\n`);
+    return 1;
+  }
+  process.stdout.write(`${out}\n`);
   return 0;
 }
 

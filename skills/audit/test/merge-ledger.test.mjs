@@ -210,3 +210,46 @@ test("CLI: a legacy -2-audit and a canonical -audit-2 conflict on the same day m
   for (const n of [3, 4]) assert.equal(JSON.parse(read(`2026-11-30-audit-${n}.json`)).reportPath, `audits/2026-11-30-audit-${n}.md`);
   assert.equal(git(dir, "diff", "--name-only", "--diff-filter=U").trim(), "");
 });
+
+test("CLI: a report committed as a symlink on both sides is never written through — exit 1, the outside file unchanged, conflict left (#120)", () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-merge-")));
+  const outside = path.join(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-merge-out-"))), "outside.txt");
+  fs.writeFileSync(outside, "keep\n");
+  git(dir, "init", "-q", "-b", "ours");
+  fs.writeFileSync(path.join(dir, "x.ts"), "x\n");
+  writeAudits(dir, plainPair);
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "base");
+  git(dir, "branch", "theirs");
+  writeAudits(dir, { "2026-11-30-audit-2.md": "# ours\n" });
+  fs.symlinkSync(outside, path.join(dir, "audits", "2026-11-30-audit-2.json"));
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "ours audit");
+  git(dir, "checkout", "-q", "theirs");
+  // Theirs is a link too: a file against a link is a type clash git resolves itself (it renames theirs), so only link against link stops on a 2/3 conflict.
+  writeAudits(dir, { "2026-11-30-audit-2.md": "# theirs\n" });
+  fs.symlinkSync(`${outside}.theirs`, path.join(dir, "audits", "2026-11-30-audit-2.json"));
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "theirs audit");
+  git(dir, "checkout", "-q", "ours");
+  spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "merge", "theirs"], { cwd: dir, encoding: "utf8" });
+  assert.match(git(dir, "diff", "--name-only", "--diff-filter=U"), /audits\/2026-11-30-audit-2\.json/, "fixture must stop on the conflict");
+
+  const r = spawnSync(process.execPath, [MERGE_CLI, dir], { encoding: "utf8" });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /audits\/2026-11-30-audit-2\.json is a symlink/);
+  assert.equal(fs.readFileSync(outside, "utf8"), "keep\n");
+  assert.match(git(dir, "diff", "--name-only", "--diff-filter=U"), /audits\/2026-11-30-audit-2\.json/);
+  assert.equal(fs.existsSync(path.join(dir, "audits", "2026-11-30-audit-3.md")), false, "nothing of the group is written before the refusal");
+});
+
+test("CLI: an untracked dangling symlink at the next number counts as taken, so theirs moves past it and nothing is created at its target (#120)", () => {
+  const dir = addAddRepo(plainPair, "2026-11-30-audit-2");
+  const target = path.join(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-merge-out-"))), "never.md");
+  fs.symlinkSync(target, path.join(dir, "audits", "2026-11-30-audit-3.md"));
+  const r = spawnSync(process.execPath, [MERGE_CLI, dir], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /audits\/2026-11-30-audit-2\.md → audits\/2026-11-30-audit-4\.md/);
+  assert.equal(fs.existsSync(target), false);
+  assert.equal(fs.readFileSync(path.join(dir, "audits", "2026-11-30-audit-4.md"), "utf8"), "# theirs 2026-11-30-audit-2\n");
+});

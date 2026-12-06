@@ -136,6 +136,20 @@ test("CLI refuses a run that drops a routed prior finding", () => {
   assert.equal(fs.existsSync(fx.out), false);
 });
 
+test("CLI: an --out committed as a symlink to a file outside the repo is refused — exit 1, nothing written, the outside file unchanged (#120)", () => {
+  const fx = stateFixture();
+  const outside = path.join(path.dirname(fx.state), "outside.txt");
+  fs.writeFileSync(outside, "keep\n");
+  fs.mkdirSync(path.dirname(fx.out), { recursive: true });
+  fs.symlinkSync(outside, fx.out);
+  const r = runCli(fx);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^runjson: not written: audits\/2026-11-30-audit\.json is a symlink/);
+  assert.equal(r.stdout, "");
+  assert.equal(fs.readFileSync(outside, "utf8"), "keep\n");
+  assert.ok(fs.lstatSync(fx.out).isSymbolicLink());
+});
+
 test("buildRun: no cap → no heldBy key; nothing ran → overall.score is null; an unscored grades.json gives no dimension score", () => {
   const uncapped = stateFixture({
     grades: { "fe-be": { score: 80, grade: "B" }, security: { score: 90, grade: "A" }, overall: "B", overallScore: 85 },

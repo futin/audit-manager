@@ -16,8 +16,8 @@ const REPO = path.join(SKILL_DIR, "..", "..");
 const CLI_URL = pathToFileURL(path.join(SKILL_DIR, "cli.mjs")).href;
 
 const SKILL_CLIS = [
-  "census", "census-findings", "checkpoint", "grade", "import-legacy", "merge-ledger", "reconcile", "record", "register", "render-report", "runjson", "scope",
-  "seed-ledger", "trace",
+  "census", "census-findings", "checkpoint", "grade", "import-legacy", "merge-ledger", "reconcile", "record", "register", "render-report", "report-path",
+  "runjson", "scope", "seed-ledger", "trace",
 ].map((n) => `${n}.mjs`);
 const BIN_CLIS = ["plugin-sync.js", "tailnet.js"];
 
