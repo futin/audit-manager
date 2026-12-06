@@ -478,7 +478,8 @@ export function slugify(heading) {
     // GitHub slugs the rendered text: a markdown link contributes its text, never its URL.
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .toLowerCase()
-    .replace(/[^\w\s-]/g, '')
+    // Unicode-aware, as GitHub's slugger is: letters, marks and numbers in any script survive (`## Café` → `café`), and so do `_` and `-`.
+    .replace(/[^\p{L}\p{M}\p{N}\s_-]/gu, '')
     .trim()
     // One hyphen per space, not per run: GitHub strips "&" and keeps the two
     // spaces around it, so "Reports & exit" anchors as "reports--exit".
@@ -487,11 +488,21 @@ export function slugify(heading) {
 
 // Headings outside fenced blocks: `stripCode` only decides which lines are headings, so a `# comment` inside a fenced shell block is not one. The
 // slug comes from the original line, because a heading's inline code span is part of its GitHub slug (`## The \`foo\` option` → `the-foo-option`).
+// A slug already taken in this doc gets GitHub's `-1`, `-2`, … suffix, skipping any suffixed form that is itself taken (`## Notes` twice → `notes`,
+// `notes-1`).
 export function headingsOf(text) {
   const raw = text.split('\n')
+  const seen = new Set()
   return stripCode(text)
     .split('\n')
-    .flatMap((line, i) => (/^#{1,6}\s/.test(line) ? [slugify(raw[i].replace(/^#+\s+/, ''))] : []))
+    .flatMap((line, i) => {
+      if (!/^#{1,6}\s/.test(line)) return []
+      const base = slugify(raw[i].replace(/^#+\s+/, ''))
+      let slug = base
+      for (let n = 1; seen.has(slug); n++) slug = `${base}-${n}`
+      seen.add(slug)
+      return [slug]
+    })
 }
 
 // Dead links and anchors in one doc, read through md-links.mjs's parser (code spans and fenced blocks are not links). A leading `/` is the repo root;

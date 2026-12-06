@@ -64,7 +64,7 @@ const CLI_CANDIDATES = [
 
 /**
  * Read one variable out of an .env file. Deliberately not a dotenv dependency:
- * this needs a single unquoted line, and the file is also parsed by compose,
+ * this needs a single `NAME=value` line, and the file is also parsed by compose,
  * whose own interpolation rules are the ones that matter. Anything fancier here
  * would be a second dialect of the same file.
  */
@@ -76,9 +76,19 @@ export function readEnvVar(file, name) {
     const eq = trimmed.indexOf('=');
     if (eq === -1) continue;
     if (trimmed.slice(0, eq).trim() !== name) continue;
-    return trimmed.slice(eq + 1).trim().replace(/^['"]|['"]$/g, '');
+    return envValue(trimmed.slice(eq + 1).trim());
   }
   return undefined;
+}
+
+/**
+ * A value as compose reads it: a quoted value is what sits between its quotes, anything after the closing quote ignored; an unquoted one ends at a
+ * ` #` comment, while a `#` with no whitespace before it is part of the value (`5180#x` stays as written, and is then refused as a port).
+ */
+function envValue(raw) {
+  const quoted = /^(['"])(.*?)\1/.exec(raw);
+  if (quoted) return quoted[2];
+  return raw.replace(/\s+#.*$/, '');
 }
 
 /**
