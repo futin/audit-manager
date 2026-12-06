@@ -269,6 +269,15 @@ test("an exact alias key resolves whole", () => {
   assert.ok(edge(m, "components/board", "lib"));
 });
 
+test("the longest matching alias prefix wins, whatever order paths lists them in", () => {
+  const { m } = aliasScan({
+    "src/lib/a.ts": "import x from '@/components/x'\n",
+    "src/ui/x.ts": "",
+    "tsconfig.json": '{ "compilerOptions": { "paths": { "@/*": ["src/*"], "@/components/*": ["src/ui/*"] } } }',
+  });
+  assert.ok(edge(m, "lib", "ui"));
+});
+
 test("a tsconfig with comments and trailing commas parses", () => {
   const { m } = aliasScan({
     ...usesX,

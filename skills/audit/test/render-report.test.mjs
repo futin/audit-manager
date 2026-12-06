@@ -112,6 +112,19 @@ test("splicing is safe: $` and $& in a claim render verbatim", () => {
   assert.equal(md.split(claim).length, 3);
 });
 
+test("a | in a claim is escaped in the Minor, Still-open and Resolved table rows", () => {
+  const run = fixture();
+  const claim = "`a | b` splits the cell";
+  const byStatus = (status) => run.findings.find((f) => f.status === status && f.severity === "Minor");
+  for (const status of ["new", "still-open", "resolved"]) byStatus(status).claim = claim;
+  const md = renderReport(run);
+  for (const s of ["Minor findings", "Still open from last audit", "Resolved since last audit"]) {
+    const row = section(md, s).split("\n").find((l) => l.includes("splits the cell"));
+    assert.ok(row?.includes("| `a \\| b` splits the cell |"), `${s}: ${row}`);
+    assert.ok(!row.includes("a | b"), s);
+  }
+});
+
 test("fixture extras land where SKILL.md §6 puts them: stamp, dead-code line, Not covered bullet, unparsed line", () => {
   const md = renderReport(fixture());
   const header = md.slice(0, md.indexOf("\n## "));
