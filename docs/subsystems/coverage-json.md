@@ -79,5 +79,5 @@ conflict sides parse as JSON.
     - skills/audit/seed-ledger.mjs
     - skills/audit/merge-ledger.mjs
   kind: subsystem
-  verified: 0f4c034c4eafed962053f9ec296b92bef79e17e8
+  verified: e3fbfdbde5796355aafe1205e97186480a536d1d
 -->
