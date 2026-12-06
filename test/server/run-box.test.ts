@@ -89,6 +89,22 @@ describe('toBox: the §6 table', () => {
     expect(end('failed', { reason: 'checks failed' })).toMatchObject({ state: 'failed', head: 'Failed', tone: 'red', reason: 'checks failed' });
   });
 
+  it('an ended run with no outcome draws Stopped; an outcome the table does not know draws Failed', () => {
+    expect(box(launch({ kind: 'improve' }), loop(), { state: 'ended' })).toMatchObject({ state: 'stopped', head: 'Stopped', tone: 'grey', dismissable: true });
+    const odd = box(launch({ kind: 'improve' }), loop({ outcome: 'exploded', reason: 'who knows' }), { state: 'ended' });
+    expect(odd).toMatchObject({ state: 'failed', head: 'Failed', tone: 'red', reason: 'who knows', dismissable: true });
+  });
+
+  it('an ended or a lost loop offers no stop hover: there is nothing left to stop', () => {
+    const stopCommand = 'node loop.mjs abandon --loop /x';
+    const step = { round: 1, at: 'session', session: 'S2' };
+    const ended = box(launch({ kind: 'improve' }), loop({ stopCommand, step, outcome: 'stopped' }), { state: 'ended' });
+    expect(ended.session).toMatchObject({ id: 'S2', stopCommand, hover: null });
+    const lost = box(launch({ kind: 'improve' }), loop({ stopCommand, step }), { state: 'lost', quietMin: 9 });
+    expect(lost.state).toBe('lost');
+    expect(lost.session).toMatchObject({ id: 'S2', stopCommand, hover: null });
+  });
+
   it('failed, lost and refused', () => {
     expect(box(launch({ status: 'refused', reason: 'unfinished loop x' }), null, { state: 'ended' })).toMatchObject({ state: 'refused', head: 'Refused', reason: 'unfinished loop x', tone: 'red' });
     expect(box(launch({ status: 'failed', reason: 'the dashboard answered 500' }), null, { state: 'ended' })).toMatchObject({ state: 'failed', head: 'Failed', reason: 'the dashboard answered 500' });

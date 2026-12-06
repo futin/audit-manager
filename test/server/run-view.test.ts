@@ -52,6 +52,20 @@ describe('collectRuns', () => {
   });
 });
 
+describe('buildRunView', () => {
+  it('dismissing the newer of two runs on one dimension draws nothing: the older ended run does not come back', () => {
+    const older = rec({ launchId: 'L-old', status: 'started', loopId: 'lp-old', startedAt: ago(90), updatedAt: ago(70) });
+    const olderLoop = loop({ loopId: 'lp-old', launch: 'L-old', outcome: 'reached', startedAt: ago(90), endedAt: ago(70), beat: ago(70), rounds: [{ n: 1, score: 95 }] });
+    const newer = rec({ launchId: 'L-new', status: 'started', loopId: 'lp-new', startedAt: ago(30), updatedAt: ago(10) });
+    const newerLoop = loop({ loopId: 'lp-new', launch: 'L-new', outcome: 'stopped', startedAt: ago(30), endedAt: ago(10), beat: ago(10) });
+
+    expect(view([older, newer], [olderLoop, newerLoop]).dims.tests).toMatchObject({ state: 'stopped', launchId: 'L-new' });
+    const v = view([older, { ...newer, dismissedAt: ago(5) }], [olderLoop, newerLoop]);
+    expect(v.dims).toEqual({});
+    expect(v.repo).toBeNull();
+  });
+});
+
 /** The pairing cases: the one-run gate (isRepoBusy, reading files) and the run view (buildRunView) must agree on each. */
 const CASES: [string, Record<string, unknown>[], Record<string, unknown>[], boolean][] = [
   ['starting, no loopId, a fresh loop names it', [{ status: 'starting' }], [{}], true],
