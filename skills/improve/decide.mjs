@@ -78,8 +78,9 @@ if (isMain(import.meta.url)) {
   };
   const parsed = parseCli(process.argv.slice(2), options);
   const v = parsed?.values;
+  // A blank --target is refused, not read as 0: Number("") is 0, and a target of 0 would call every score reached.
   const target = Number(v?.target);
-  const ok = v && !parsed.positionals.length && v.repo && v.dim && (v.reusable || (v.target !== undefined && Number.isFinite(target)));
+  const ok = v && !parsed.positionals.length && v.repo && v.dim && (v.reusable || (v.target !== undefined && v.target.trim() !== "" && Number.isFinite(target)));
   if (!ok) {
     console.error(USAGE);
     process.exit(2);

@@ -139,3 +139,18 @@ test("preflightMeasure: a live run on the repo refuses; its own launch id is ski
   assert.equal(preflightMeasure(mbase(s, { now: NOW })).refusal, "An audit of the whole repo is running on this repo: one run at a time");
   assert.equal(preflightMeasure(mbase(s, { now: NOW, launchId: id })).refusal, null);
 });
+
+test("an unreadable registry refuses, in preflight and preflightMeasure", () => {
+  const s = setup();
+  fs.writeFileSync(path.join(s.amHome, "registry.json"), "{ not json");
+  assert.deepEqual(preflight(base(s)), { refusal: "the registry is unreadable (invalid JSON): fix or remove it", allowAutoMerge: true });
+  assert.deepEqual(preflightMeasure(mbase(s)), { refusal: "the registry is unreadable (invalid JSON): fix or remove it", allowAutoMerge: true });
+});
+
+test("a gh api answer that is not JSON counts as auto-merge off, in preflight and preflightMeasure", () => {
+  const garbled = (cmd, args) => (args[0] === "api" ? { status: 0, stdout: "<html>rate limited</html>", stderr: "" } : runner()(cmd, args));
+  const r = preflight(base(setup(), { runner: garbled }));
+  assert.match(r.refusal, /does not allow auto-merge/);
+  assert.equal(r.allowAutoMerge, false);
+  assert.deepEqual(preflightMeasure(mbase(setup(), { runner: garbled })), { refusal: null, allowAutoMerge: false });
+});

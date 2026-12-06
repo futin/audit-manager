@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { makeTmpRepo } from "../../audit/test/helpers.mjs";
 import { decide, reusableRecord } from "../decide.mjs";
 
@@ -167,4 +167,24 @@ test("CLI: bad flags exit 2 with a usage line; decide prints JSON", () => {
   const out = JSON.parse(execFileSync("node", [CLI, "--repo", f.dir, "--dim", "docs", "--target", "90", "--reused"], { encoding: "utf8" }));
   assert.equal(out.stop, "reached");
   assert.equal(out.reused, true);
+});
+
+test("--prev naming no readable record never stalls; a prev record with no score for the dimension stalls when nothing resolved", () => {
+  const f = fixture();
+  f.write(N, record({ score: 80, findings: [finding("F1", "still-open")] }));
+  assert.equal(decide({ ...base, repoDir: f.dir, prevRunFile: "2026-12-01-audit-9.json" }).stop, null);
+  fs.writeFileSync(path.join(f.dir, "audits", "not-a-record.json"), "{");
+  assert.equal(decide({ ...base, repoDir: f.dir, prevRunFile: "not-a-record.json" }).stop, null);
+  f.write(P, record({ dimensions: {}, findings: [finding("F1", "new")] }));
+  assert.equal(decide({ ...base, repoDir: f.dir, prevRunFile: P }).stop, "stalled");
+});
+
+test("CLI: a non-numeric or blank --target, or none without --reusable, is a usage error", () => {
+  const f = fixture();
+  f.write(N, record({ score: 95 }));
+  for (const extra of [["--target", "abc"], ["--target", ""], ["--target", " "], []]) {
+    const r = spawnSync("node", [CLI, "--repo", f.dir, "--dim", "docs", ...extra], { encoding: "utf8" });
+    assert.equal(r.status, 2, extra.join(" "));
+    assert.match(r.stderr, /usage/);
+  }
 });

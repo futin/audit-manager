@@ -132,3 +132,9 @@ test("findLoops returns Measure loops of the repo, and an Improve-dimension filt
   assert.deepEqual(findLoops(home, "/r", "docs").map((e) => e.loop.loopId), ["i1"]);
   assert.deepEqual(findLoops(home, "/other").map((e) => e.loop.loopId), []);
 });
+
+test("validateLoop: target.score must be an integer from 1 to 100; status must be a known value", () => {
+  for (const score of [0, 101, 50.5]) assert.match(validateLoop(loop({ target: { score, grade: "A", source: "typed" } }))[0], /target\.score/, `score ${score}`);
+  for (const score of [1, 100]) assert.deepEqual(validateLoop(loop({ target: { score, grade: "A", source: "typed" } })), [], `score ${score}`);
+  assert.match(validateLoop(loop({ status: "paused" }))[0], /status must be one of round, merging, measuring, done/);
+});
