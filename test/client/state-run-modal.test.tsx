@@ -45,17 +45,27 @@ const box = (over: Partial<Box> = {}): Box => ({
   elapsedTo: null, tone: null, stepTip: null, dismissable: false, ...over
 } as Box);
 
-type Api = { live?: Partial<RunView>; health?: Partial<AgentsHealth>; post?: { status: number; body: unknown } };
+/** `post: 'down'` rejects the launch's fetch (an ApiDownError); `liveAfter` is what `GET …/live` answers after the first read — `'down'` rejects it. */
+type Api = { live?: Partial<RunView>; liveAfter?: Partial<RunView> | 'down'; health?: Partial<AgentsHealth>; post?: { status: number; body: unknown } | 'down' };
 const json = (body: unknown, status = 200) =>
   Promise.resolve({ ok: status < 400, status, headers: { get: () => 'application/json' }, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 
 function mockApi(api: Api = {}) {
   const live: RunView = { live: false, repo: null, dims: {}, allowAutoMerge: null, ...api.live };
   const health: AgentsHealth = { reachable: true, spawnAvailable: true, desktopAvailable: true, ...api.health };
+  let liveReads = 0;
   const fetchMock = jest.fn((url: string, init?: { method?: string }) => {
-    if (url === `/api/rows/${ID}/live`) return json(live);
+    if (url === `/api/rows/${ID}/live`) {
+      liveReads += 1;
+      if (liveReads === 1 || api.liveAfter === undefined) return json(live);
+      if (api.liveAfter === 'down') return Promise.reject(new TypeError('Failed to fetch'));
+      return json({ live: false, repo: null, dims: {}, allowAutoMerge: null, ...api.liveAfter });
+    }
     if (url === '/api/agents/health') return json(health);
-    if (url === `/api/rows/${ID}/launches` && init?.method === 'POST') return json(api.post?.body ?? { launchId: 'L1' }, api.post?.status ?? 200);
+    if (url === `/api/rows/${ID}/launches` && init?.method === 'POST') {
+      if (api.post === 'down') return Promise.reject(new TypeError('Failed to fetch'));
+      return json(api.post?.body ?? { launchId: 'L1' }, api.post?.status ?? 200);
+    }
     return json({ message: 'nope' }, 404);
   });
   (global as unknown as { fetch: unknown }).fetch = fetchMock;
@@ -63,10 +73,12 @@ function mockApi(api: Api = {}) {
 }
 const posted = (fetchMock: jest.Mock): LaunchBody => JSON.parse(fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')![1].body);
 
-async function open(o: { from?: string | null; state?: Data; api?: Api; onClose?: () => void } = {}) {
+async function open(o: { from?: string | null; state?: Data; api?: Api; onClose?: () => void; onLaunched?: () => void } = {}) {
   const fetchMock = mockApi(o.api);
   const onClose = o.onClose ?? jest.fn();
-  render(<RunModal rowId={ID} repoName="claude-agents-dashboard" state={o.state ?? stateWith()} dims={DIMS} bands={BANDS} from={{ dim: o.from === undefined ? null : o.from }} onClose={onClose} today="2026-12-03" />);
+  render(
+    <RunModal rowId={ID} repoName="claude-agents-dashboard" state={o.state ?? stateWith()} dims={DIMS} bands={BANDS} from={{ dim: o.from === undefined ? null : o.from }} onLaunched={o.onLaunched} onClose={onClose} today="2026-12-03" />
+  );
   // The live run and the dashboard's health are read on open; wait for both so a note is never one tick late.
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/agents/health', expect.anything()));
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(`/api/rows/${ID}/live`, expect.anything()));
@@ -443,6 +455,50 @@ describe('RunModal: command chip and Run', () => {
     expect(await dlg().findByRole('alert')).toHaveTextContent(message);
     expect(onClose).not.toHaveBeenCalled();
     expect(runBtn()).toBeEnabled();
+  });
+
+  it('a 409 run-live does not read the run view again', async () => {
+    const { fetchMock } = await open({ from: 'tests', api: { post: { status: 409, body: { message: 'tests is running on this repo: one run at a time', code: 'run-live' } } } });
+    fireEvent.click(runBtn());
+    await dlg().findByRole('alert');
+    await settle();
+    expect(fetchMock.mock.calls.filter(([u]) => u === `/api/rows/${ID}/live`)).toHaveLength(1);
+  });
+
+  describe('a launch the board could not confirm (ApiDownError) reads the run view again', () => {
+    const liveReads = (fetchMock: jest.Mock) => fetchMock.mock.calls.filter(([u]) => u === `/api/rows/${ID}/live`).length;
+
+    it('a run that started: no error, the red run-live note, Run disabled, onLaunched once, modal open', async () => {
+      const onLaunched = jest.fn();
+      const { fetchMock, onClose } = await open({ from: 'tests', onLaunched, api: { post: 'down', liveAfter: { live: true, repo: null, dims: { tests: box() } } } });
+      fireEvent.click(runBtn());
+      const note = await dlg().findByText('tests is running on this repo: one run at a time');
+      expect(note.closest('.rm-note')).toHaveClass('r');
+      expect(dlg().queryByRole('alert')).toBeNull();
+      expect(runBtn()).toBeDisabled();
+      expect(onLaunched).toHaveBeenCalledTimes(1);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(liveReads(fetchMock)).toBe(2);
+    });
+
+    it('no live run after all: the original error, Run enabled, onLaunched not called', async () => {
+      const onLaunched = jest.fn();
+      const { fetchMock } = await open({ from: 'tests', onLaunched, api: { post: 'down', liveAfter: { live: false } } });
+      fireEvent.click(runBtn());
+      expect(await dlg().findByRole('alert')).toHaveTextContent('The board API is not reachable.');
+      expect(runBtn()).toBeEnabled();
+      expect(onLaunched).not.toHaveBeenCalled();
+      expect(liveReads(fetchMock)).toBe(2);
+    });
+
+    it('the re-read fails too: the original error, Run enabled', async () => {
+      const onLaunched = jest.fn();
+      await open({ from: 'tests', onLaunched, api: { post: 'down', liveAfter: 'down' } });
+      fireEvent.click(runBtn());
+      expect(await dlg().findByRole('alert')).toHaveTextContent('The board API is not reachable.');
+      expect(runBtn()).toBeEnabled();
+      expect(onLaunched).not.toHaveBeenCalled();
+    });
   });
 
   it('Escape and Cancel close without posting', async () => {

@@ -3,7 +3,7 @@ import type { AgentsHealth, Box, LaunchBody, LaunchSurface, Meta, RunView } from
 import { composeCommand, EFFORTS, MAX_ROUNDS, MODELS, validateLaunchBody } from '../../../../shared/launch';
 import { useCopy } from '../../components/copy';
 import { GradeChip } from '../../components/GradeChip';
-import { getAgentsHealth, getLive, postLaunch } from '../../lib/api';
+import { ApiDownError, getAgentsHealth, getLive, isAbort, postLaunch } from '../../lib/api';
 import { runLiveNote } from './liveRun';
 import { formatDay } from '../../lib/dates';
 import { ageOf, ageText } from './age';
@@ -103,6 +103,10 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
     return () => ctl.abort();
   }, [rowId]);
 
+  // Aborts a post-failure re-read of the run view when the modal unmounts, so it never sets state on a closed modal.
+  const reread = useRef<AbortController | null>(null);
+  useEffect(() => () => reread.current?.abort(), []);
+
   const panel = useRef<HTMLDivElement>(null);
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e) => {
@@ -184,6 +188,25 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
       onLaunched?.();
       onClose();
     } catch (e) {
+      // An ApiDownError (timed out, or unreachable) does not mean nothing started: the server may have taken the launch. Read the run view once; if it
+      // shows a run, draw its run-live note (Run stays disabled) instead of an error. An ApiError is the server's own answer and needs no re-read.
+      if (e instanceof ApiDownError) {
+        const ctl = new AbortController();
+        reread.current = ctl;
+        let view: RunView | null = null;
+        try {
+          view = await getLive(rowId, { signal: ctl.signal });
+        } catch (again) {
+          if (isAbort(again)) return;
+        }
+        if (ctl.signal.aborted) return;
+        if (view !== null && runLiveNote(view) !== null) {
+          setLive(view);
+          setBusy(false);
+          onLaunched?.();
+          return;
+        }
+      }
       setError(e instanceof Error ? e.message : 'The launch failed.');
       setBusy(false);
     }

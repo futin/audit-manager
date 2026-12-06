@@ -20,11 +20,21 @@ export class ApiError extends Error {
   }
 }
 
-/** How long one request may take, headers and body together, before it is abandoned as `ApiDownError`. */
+/** How long one request may take, headers and body together, before it is abandoned as `ApiDownError`. Every request but a launch gets this. */
 export const REQUEST_TIMEOUT_MS = 15_000;
+
+/**
+ * How long `postLaunch` waits. It must exceed the server's launch chain — `agents.health()` and `agents.projectFor()` (`AGENTS_TIMEOUT_MS` each) then
+ * `agents.spawn()` (`SPAWN_TIMEOUT_MS`), 2 × 3 s + 15 s = 21 s in `server/src/agents/agents.client.ts` — with margin for the per-repo lock wait and the two
+ * launch-record writes; a shorter budget reports a failure for a launch the server goes on to start. `test/server/agents-client.test.ts` guards the sum.
+ */
+export const LAUNCH_TIMEOUT_MS = 30_000;
 
 /** `signal` cancels the request: it then rejects with an `AbortError` `DOMException` (see `isAbort`), never `ApiDownError`. */
 export type RequestOpts = { signal?: AbortSignal };
+
+/** `sendJson`'s own options: `timeoutMs` replaces `REQUEST_TIMEOUT_MS` for this one request. */
+export type SendOpts = RequestOpts & { timeoutMs?: number };
 
 /** True for the rejection a caller-aborted request gives: a superseded request, never a failure to show. */
 export function isAbort(e: unknown): boolean {
@@ -43,26 +53,27 @@ export function getJson<T>(path: string, opts: RequestOpts = {}): Promise<T> {
 }
 
 /**
- * One request under its own `AbortController`, aborted after `REQUEST_TIMEOUT_MS` or when the caller's signal aborts — forwarded through an `abort`
- * listener rather than `AbortSignal.any`, which jsdom lacks. Both the fetch and the body read race that abort, so a server that accepts the connection and
- * then stalls, before or during the body, still settles. The timer and the listener are cleared however the request ends.
+ * One request under its own `AbortController`, aborted after `opts.timeoutMs` (default `REQUEST_TIMEOUT_MS`) or when the caller's signal aborts — forwarded
+ * through an `abort` listener rather than `AbortSignal.any`, which jsdom lacks. Both the fetch and the body read race that abort, so a server that accepts
+ * the connection and then stalls, before or during the body, still settles. The timer and the listener are cleared however the request ends.
  */
-export async function sendJson<T>(method: string, path: string, body?: unknown, opts: RequestOpts = {}): Promise<T> {
+export async function sendJson<T>(method: string, path: string, body?: unknown, opts: SendOpts = {}): Promise<T> {
   const caller = opts.signal;
+  const timeoutMs = opts.timeoutMs ?? REQUEST_TIMEOUT_MS;
   if (caller?.aborted) throw abortError();
   const ctl = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
     ctl.abort();
-  }, REQUEST_TIMEOUT_MS);
+  }, timeoutMs);
   const forward = () => ctl.abort();
   caller?.addEventListener('abort', forward);
   const aborted = new Promise<never>((_, reject) => ctl.signal.addEventListener('abort', () => reject(new Error('aborted'))));
   aborted.catch(() => undefined);
   const raced = <V>(p: Promise<V>) => Promise.race([p, aborted]);
   // An abort is the caller's (AbortError) or the timeout's (ApiDownError); any other failure to get a response is the API being unreachable.
-  const failure = () => (timedOut ? new ApiDownError(`The board API did not answer in ${REQUEST_TIMEOUT_MS / 1000} s.`) : ctl.signal.aborted ? abortError() : new ApiDownError());
+  const failure = () => (timedOut ? new ApiDownError(`The board API did not answer in ${timeoutMs / 1000} s.`) : ctl.signal.aborted ? abortError() : new ApiDownError());
   try {
     let res: Response;
     try {
@@ -109,9 +120,12 @@ function parseReply<T>(res: Response, text: string): T {
   throw new ApiError(res.status, message, code);
 }
 
-/** `POST /api/rows/:row/launches`: starts a run. 200 `{ launchId }`; an `ApiError` with the refusal's message and `code` otherwise. */
+/**
+ * `POST /api/rows/:row/launches`: starts a run, waiting up to `LAUNCH_TIMEOUT_MS`. 200 `{ launchId }`; an `ApiError` with the refusal's message and `code`
+ * otherwise.
+ */
 export function postLaunch(rowId: string, body: LaunchBody, opts: RequestOpts = {}): Promise<{ launchId: string }> {
-  return sendJson<{ launchId: string }>('POST', `/api/rows/${encodeURIComponent(rowId)}/launches`, body, opts);
+  return sendJson<{ launchId: string }>('POST', `/api/rows/${encodeURIComponent(rowId)}/launches`, body, { signal: opts.signal, timeoutMs: LAUNCH_TIMEOUT_MS });
 }
 
 /** `GET /api/rows/:row/live`: the run view (boxes of what is running or just ended on the repo). */
