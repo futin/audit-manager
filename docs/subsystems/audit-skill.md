@@ -252,7 +252,7 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
   covers the git calls only: knip has its own `--trusted` gate above.
 - **One entry guard.** Every CLI guards its main with `isMain(import.meta.url)`, which resolves `process.argv[1]` through `fs.realpathSync`; the library
   modules (`cli`, `dimensions`, `git`, `lines`, `ledger`, `reads`, `legacy-parse`, `legacy-chain`, `report-name`, `run-schema`, `state`,
-  `test-paths`, `identity`, `launch-record`)
+  `test-paths`, `identity`, `launch-record`, `audits-write`)
   have no main. Tests assert the realpath comparison lives only in `cli.mjs` and that every skill CLI still runs its main through a symlinked skill
   directory. Without it, a CLI reached through the symlink was a silent no-op that exited 0 (the comment in `cli.mjs` records the incident).
 - **Strict flags.** Skill CLIs that take flags parse them with `parseCli` (strict `node:util` `parseArgs`); an unknown flag or a flag missing its value is a
@@ -274,5 +274,5 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
   sources:
     - skills/audit/
   kind: subsystem
-  verified: d8fa463fba7003a653d0a51f55e7abbaf593ed97
+  verified: e3fbfdbde5796355aafe1205e97186480a536d1d
 -->
