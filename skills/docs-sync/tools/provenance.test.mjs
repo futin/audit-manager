@@ -16,6 +16,7 @@ import {
   statusOf,
   checkLinks,
   slugify,
+  headingsOf,
   parsePlan,
   coversPath,
   overlapWarnings,
@@ -332,6 +333,27 @@ test('slugify anchors a heading containing a markdown link by its link text', ()
   // so the URL never contributes characters to the slug.
   assert.equal(slugify('Core pipeline ([packages/core](../packages/core/))'), 'core-pipeline-packagescore')
   assert.equal(slugify('Comparator ([indexComparison.ts](../src/indexComparison.ts))'), 'comparator-indexcomparisonts')
+})
+
+test('slugify keeps non-ASCII letters and numbers, as GitHub does', () => {
+  assert.equal(slugify('Café'), 'café')
+  assert.equal(slugify('Über die Größe'), 'über-die-größe')
+  assert.equal(slugify('日本語 ok'), '日本語-ok')
+  assert.equal(slugify('snake_case & ü'), 'snake_case--ü')
+})
+
+test('headingsOf suffixes a repeated slug -1, -2, as GitHub does', () => {
+  assert.deepEqual(headingsOf('# Doc\n\n## Notes\n\n## Notes\n\n## Notes\n'), ['doc', 'notes', 'notes-1', 'notes-2'])
+  // The suffixed slug is itself taken, so the counter moves past it.
+  assert.deepEqual(headingsOf('## A\n\n## A-1\n\n## A\n'), ['a', 'a-1', 'a-2'])
+})
+
+test('checkLinks resolves a non-ASCII anchor and the second of two same-named headings', () => {
+  const r = repoFixture()
+  r.write('README.md', '# R\n')
+  r.commit('init')
+  const text = '# Doc\n\n## Café\n\n## Notes\n\n## Notes\n\nSee [c](#café), [n](#notes-1) and [x](#notes-2).\n'
+  assert.deepEqual(checkLinks(r.dir, 'README.md', text), [{ line: 9, target: '#notes-2', reason: 'no such heading in this doc' }])
 })
 
 test('checkLinks accepts a link to a file that exists', () => {
