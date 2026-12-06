@@ -1513,3 +1513,26 @@ test('snapshot outside a git work tree is empty, whatever is on disk', () => {
   fs.writeFileSync(path.join(dir, PLAN_PATH), N9_PLAN)
   assert.deepEqual(provenance.snapshot(dir), { plan: null, docs: [], overlaps: [], violations: [] })
 })
+
+// Both once threw out of main(): a stack trace on exit 1, the code that means "dead links found".
+test('--stamp on a missing doc exits 2 with one clear line, not a stack trace', () => {
+  const r = repoFixture()
+  r.write('README.md', docWith(['src/a.ts']))
+  r.commit('init')
+  const out = run('--repo', r.dir, '--stamp', 'docs/missing.md')
+  assert.equal(out.status, 2, out.stderr)
+  assert.equal(out.stderr, 'cannot read docs/missing.md: no such file\n')
+  assert.equal(out.stdout, '')
+})
+
+test('--stamp on an unstamped doc exits 2 with one clear line and leaves it byte-identical', () => {
+  const r = repoFixture()
+  const body = '# Plain\n\nNo stamp here.\n'
+  r.write('docs/plain.md', body)
+  r.commit('init')
+  const out = run('--repo', r.dir, '--stamp', 'docs/plain.md')
+  assert.equal(out.status, 2, out.stderr)
+  assert.equal(out.stderr, 'docs/plain.md: doc is not tracked by docs-sync\n')
+  assert.equal(out.stdout, '')
+  assert.equal(fs.readFileSync(path.join(r.dir, 'docs/plain.md'), 'utf8'), body)
+})

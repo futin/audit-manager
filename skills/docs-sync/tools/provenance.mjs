@@ -635,7 +635,22 @@ export function main(argv) {
       console.error(`not a git repository: ${repo}`)
       return 2
     }
-    fs.writeFileSync(abs, writeVerified(fs.readFileSync(abs, 'utf8'), head))
+    // A missing or untracked doc is a usage error (exit 2), never a stack trace on exit 1, which reads as "dead links found".
+    let text
+    try {
+      text = fs.readFileSync(abs, 'utf8')
+    } catch (e) {
+      console.error(`cannot read ${stamp}: ${e.code === 'ENOENT' ? 'no such file' : e.message}`)
+      return 2
+    }
+    let out
+    try {
+      out = writeVerified(text, head)
+    } catch (e) {
+      console.error(`${stamp}: ${e.message}`)
+      return 2
+    }
+    fs.writeFileSync(abs, out)
     console.log(`stamped ${stamp} at ${head.slice(0, 7)}`)
     return 0
   }
