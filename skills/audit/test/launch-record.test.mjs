@@ -166,7 +166,7 @@ test("isRepoBusy: a loop whose launch is exceptLaunchId does not block even when
   const home = tmpHome();
   putLaunch(home, "L1", { kind: "measure", status: "started", dims: null, updatedAt: ago(60) });
   putLoop(home, "lp", { repo: "/r", dims: ["a", "b"], beat: ago(1), launch: "L1" });
-  assert.deepEqual(isRepoBusy(home, "/r", T), { busy: true, what: "An audit of 2 dimensions", loopId: "lp" });
+  assert.deepEqual(isRepoBusy(home, "/r", T), { busy: true, what: "An audit of 2 dimensions", launchId: "L1", loopId: "lp" });
   assert.deepEqual(isRepoBusy(home, "/r", T, { exceptLaunchId: "L1" }), { busy: false });
 });
 
