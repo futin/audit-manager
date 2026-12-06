@@ -72,12 +72,21 @@ describe('AgentsClient', () => {
     await stub.close();
   });
 
-  it('spawn has its own budget and a timeout is a refusal', async () => {
+  it('spawn has its own budget, and a timeout is unknown: the dashboard took the request and a session may exist', async () => {
     const stub = await startStub({ 'POST /api/spawn': { hang: true } });
     process.env.AM_AGENTS_URL = stub.url;
     const c = new AgentsClient();
     c.spawnTimeoutMs = 300;
-    expect(await c.spawn({ project: '-a', prompt: 'p', surface: 'dashboard', permissionMode: 'auto', oneShot: true })).toEqual({ refused: 'the dashboard did not answer' });
+    expect(await c.spawn({ project: '-a', prompt: 'p', surface: 'dashboard', permissionMode: 'auto', oneShot: true })).toEqual({ unknown: 'the dashboard did not answer in time' });
+    await stub.close();
+  });
+
+  it('a spawn whose body stalls past the budget is unknown too', async () => {
+    const stub = await startStub({ 'POST /api/spawn': { stall: true } });
+    process.env.AM_AGENTS_URL = stub.url;
+    const c = new AgentsClient();
+    c.spawnTimeoutMs = 300;
+    expect(await c.spawn({ project: '-a', prompt: 'p', surface: 'dashboard', permissionMode: 'auto', oneShot: true })).toEqual({ unknown: 'the dashboard did not answer in time' });
     await stub.close();
   });
 
@@ -122,17 +131,24 @@ describe('AgentsClient', () => {
     await stub.close();
   });
 
-  it('spawn with no reason or no session id is still a refusal', async () => {
+  it('spawn 5xx with no reason is a refusal naming the status', async () => {
+    const stub = await startStub({ 'POST /api/spawn': { status: 500, body: {} } });
+    process.env.AM_AGENTS_URL = stub.url;
+    expect(await client.spawn({ project: '-a', prompt: 'p', surface: 'dashboard', permissionMode: 'auto', oneShot: true })).toEqual({ refused: 'the dashboard answered 500' });
+    await stub.close();
+  });
+
+  it('a 2xx with no session id is unknown, not a refusal', async () => {
     const stub = await startStub({ 'POST /api/spawn': { status: 200, body: {} } });
     process.env.AM_AGENTS_URL = stub.url;
-    expect(await client.spawn({ project: '-a', prompt: 'p', surface: 'dashboard', permissionMode: 'auto', oneShot: true })).toEqual({ refused: 'the dashboard returned no session id' });
+    expect(await client.spawn({ project: '-a', prompt: 'p', surface: 'dashboard', permissionMode: 'auto', oneShot: true })).toEqual({ unknown: 'the dashboard returned no session id' });
     await stub.close();
   });
 
   it('spawn with the dashboard down is a refusal', async () => {
     process.env.AM_AGENTS_URL = await deadUrl();
     expect(await client.spawn({ project: '-a', prompt: 'p', surface: 'dashboard', permissionMode: 'auto', oneShot: true })).toEqual({
-      refused: expect.stringContaining('did not answer')
+      refused: 'the dashboard did not answer'
     });
   });
 });

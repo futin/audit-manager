@@ -12,6 +12,8 @@ export type RunViewInput = {
   applicable: readonly string[];
   now: Date;
   liveness: (a: { launch: LaunchRec; loop: LoopRec | null; now: Date }) => Liveness;
+  /** The one launch↔loop pairing rule, `pairLoop` in skills/audit/launch-record.mjs: the one-run gate uses it too, so the two never disagree. */
+  pair: (record: LaunchRec, loops: LoopRec[]) => LoopRec | null;
   agentsPublicUrl: string;
 };
 
@@ -34,12 +36,11 @@ export function launchForLoop(loop: LoopRec, repo?: string): LaunchRec & { repo?
 }
 
 /** Every run of the repo: its launch records (dismissed ones included, so a dismissed run still shadows an older one) and its unclaimed loops. */
-export function collectRuns(input: Pick<RunViewInput, 'launches' | 'loops' | 'now' | 'liveness'>): RunEntry[] {
-  const byId = new Map(input.loops.map((l) => [l.loopId, l]));
+export function collectRuns(input: Pick<RunViewInput, 'launches' | 'loops' | 'now' | 'liveness' | 'pair'>): RunEntry[] {
   const claimed = new Set<string>();
   const out: RunEntry[] = [];
   for (const { file, record } of input.launches) {
-    const loop = (record.loopId ? byId.get(record.loopId) : undefined) ?? input.loops.find((l) => l.launch === record.launchId) ?? null;
+    const loop = input.pair(record, input.loops);
     if (record.loopId) claimed.add(record.loopId);
     if (loop) claimed.add(loop.loopId);
     out.push({ launch: record, loop, file, liveness: input.liveness({ launch: record, loop, now: input.now }) });

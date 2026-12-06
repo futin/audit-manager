@@ -143,6 +143,12 @@ export class LaunchesService {
       permissionMode: 'auto',
       oneShot: body.surface === 'dashboard'
     });
+    if ('unknown' in spawned) {
+      // The dashboard took the request, so a session may be running: the record stays `starting`, and the liveness windows (or the skill's own
+      // `started`) decide what it becomes. Only a definite refusal is a `failed`, which the skill can never take back.
+      this.logger.warn(`launch ${made.launchId}: ${spawned.unknown}; left starting`);
+      return { launchId: made.launchId };
+    }
     if ('refused' in spawned) {
       lib.updateLaunch(made.file, 'board', { status: 'failed', reason: spawned.refused }, new Date());
       throw new BadGatewayException({ message: spawned.refused });
@@ -162,6 +168,7 @@ export class LaunchesService {
       applicable: ctx.applicable,
       now,
       liveness: (a) => this.skill.launch.liveness(a),
+      pair: (r, l) => this.skill.launch.pairLoop(r, l),
       agentsPublicUrl: this.agents.config().publicUrl
     });
     // The busy gate's own wording, so a greyed Run and the 409 it would have drawn read the same.
@@ -183,9 +190,11 @@ export class LaunchesService {
     const runs = collectRuns({
       ...this.read(entry.path),
       now,
-      liveness: (a) => lib.liveness(a)
+      liveness: (a) => lib.liveness(a),
+      pair: (r, l) => lib.pairLoop(r, l)
     });
-    const run = runs.find((r) => (launchId !== undefined ? r.file !== null && r.launch.launchId === named : r.loop?.loopId === named));
+    // A box's loopId is the loop's, or the record's when its loop.json is missing or unreadable (shared/run-box.ts), so either one finds the run.
+    const run = runs.find((r) => (launchId !== undefined ? r.file !== null && r.launch.launchId === named : r.loop?.loopId === named || r.launch.loopId === named));
     if (!run) throw new NotFoundException({ message: 'No such run.', code: ERROR_CODES.noSuchRun });
 
     const box = toBox({ launch: run.launch, loop: run.loop, liveness: run.liveness, agentsPublicUrl: this.agents.config().publicUrl });
@@ -195,7 +204,9 @@ export class LaunchesService {
     }
     const stamp = now.toISOString();
     if (run.file !== null) {
-      lib.updateLaunch(run.file, 'board', { dismissedAt: stamp }, now);
+      const written = lib.updateLaunch(run.file, 'board', { dismissedAt: stamp }, now);
+      // Another writer held the record past the lock's wait (or it vanished): nothing was written, and the client leaves the box for the next try.
+      if ('error' in written) throw new ConflictException({ message: 'The run record is being written by another process: try again.' });
       return;
     }
     // A loop typed by hand has no record: a small one, carrying the loop id and the dismissal, stands in for it from here on.

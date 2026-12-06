@@ -155,7 +155,7 @@ The routes ([`LaunchesController`](../../server/src/launches/launches.controller
 |---|---|---|
 | `POST /api/rows/:row/launches` | 200 `{ launchId }` | 400 a field outside its vocabulary; 404 unknown row; 409 with a code; 502 the dashboard refused the spawn |
 | `GET /api/rows/:row/live` | 200 the run view `{ live, repo, dims, allowAutoMerge, what }`: one `Box` for the repo and one per dimension; `what` is `isRepoBusy`'s name for what holds the repo, null when nothing does | 404 unknown row |
-| `POST /api/rows/:row/live/dismiss`, body `{ launchId }` or `{ loopId }` | 204 | 400; 404 unknown row or run; 409 `run-live` when the run is still live and not releasable |
+| `POST /api/rows/:row/live/dismiss`, body `{ launchId }` or `{ loopId }` | 204 | 400; 404 unknown row or run; 409 `run-live` when the run is still live and not releasable, or a bare 409 when another writer holds the record's lock |
 | `GET /api/agents/health` | 200 `{ reachable, spawnAvailable, desktopAvailable }`, all false when the dashboard did not answer; the permission ceiling stays server-side | none |
 
 The launch body is `{ kind: 'measure' | 'improve', surface: 'dashboard' | 'desktop', model?, effort?, … }`, checked by
@@ -168,14 +168,20 @@ one run at a time"), `agents-down`, `desktop-unavailable`, `project-unknown` and
 [`LaunchesService`](../../server/src/launches/launches.service.ts) creates a launch under a per-repo lock, so of two simultaneous requests the second sees
 the first's record and gets `run-live`. Under the lock it checks `isRepoBusy`, the dashboard's health and the project; writes
 `AM_HOME/launches/<launchId>.json` with `status: 'starting'` and the exact command (`/improve measure [deep] [serial] [full] [<dims>] --launch <id>` or
-`/improve <dim> to <target> max <rounds> --launch <id>`); then spawns outside the lock and records the `sessionId`, or sets `status: 'failed'` with the
-dashboard's reason and answers 502. A launch record is schema 1, owned by [`launch-record.mjs`](../../skills/audit/launch-record.mjs), which the server, the
-audit skill's trace and the `/improve` driver all write through: each writer re-reads the file just before its temp-file-plus-rename write, changes only
-its own fields and sets `updatedAt`. The board owns the create, `sessionId`, the board-side `failed` and `dismissedAt`; the skill owns `refused` / `started`,
+`/improve <dim> to <target> max <rounds> --launch <id>`); then spawns outside the lock and records the `sessionId`. Only on a refusal — a non-2xx answer, or
+a dashboard it could not reach — does it set `status: 'failed'` with the dashboard's reason and answer 502. When the 15 s spawn budget runs out, or the
+dashboard answers 2xx with no session id (a desktop launch held in the app), the outcome is unknown and a session may exist, so it writes nothing more and
+answers 200: the record stays `starting`, and the liveness windows below, or the skill's own `started`, decide what it becomes. A launch record is schema 1,
+owned by [`launch-record.mjs`](../../skills/audit/launch-record.mjs), which the server, the audit skill's trace and the `/improve` driver all write through:
+each writer takes `<file>.lock` (an exclusive create; it waits up to 2 s, and breaks a lock older than 10 s that a dead writer left), re-reads the file,
+writes it back by temp file plus rename and drops the lock, so writers in separate processes never interleave and drop each other's fields. A writer that
+cannot get the lock writes nothing and gets `{ error }` (the trace warns; a dismissal answers 409). Each changes only its own fields and sets `updatedAt`. The board owns the create, `sessionId`, the board-side `failed` and `dismissedAt`; the skill owns `refused` / `started`,
 `phase`, `loopId`, `beat`, `allowAutoMerge`, `outcome`, `reason` and `scored`. `status` only moves forward from `starting`.
 
 **The run view** ([`run-view.ts`](../../server/src/launches/run-view.ts), [`run-box.ts`](../../shared/run-box.ts)) reads the repo's launch records and
-`improve/<loopId>/loop.json` files, found through a record's `loopId` or, for a loop typed by hand, by `repo`. A file that does not parse, or has another
+`improve/*/loop.json` files of the repo, and pairs each record with its loop by `pairLoop` in `launch-record.mjs` — the loop its `loopId` names, else the
+loop whose `launch` names the record — the one rule the one-run gate uses too, so a greyed Run and the 409 never disagree; a loop no record pairs with was
+typed by hand. A dismissal names the run by `launchId`, or by `loopId`, which matches the loop's id or the record's own when its loop.json is missing. A file that does not parse, or has another
 schema or foreign field types, is skipped and logged once. `toBox` is one pure function from record, loop and liveness to the box the client draws
 ([`RunBox.tsx`](../../client/src/views/State/RunBox.tsx), [`RunModal.tsx`](../../client/src/views/State/RunModal.tsx)); the client refetches the view every
 5 s while it is live ([`useLiveRun`](../../client/src/hooks/useLiveRun.ts)), and once at once after the Run modal's launch is accepted. A greyed Run's
@@ -190,10 +196,10 @@ when the driver's fast-forward did not happen (`pulled: false`); an /improve loo
 
 **Liveness** is `liveness` in [`launch-record.mjs`](../../skills/audit/launch-record.mjs), and it is the one place the server compares a file's time with its
 own clock, because the board cannot see host pids. A run is live while its record is `starting` or `started` with no `outcome` and no `dismissedAt`, and its
-`loop.json` (once a `loopId` is known) has no `outcome` and a `beat` younger than 5 minutes; a loop without a `beat` is aged from its `startedAt`. A run past
+paired `loop.json` (once one exists) has no `outcome` and a `beat` younger than 5 minutes; a loop without a `beat` is aged from its `startedAt`. A run past
 its window is lost, and the box says "no word from the run for N min". The windows: a loop, 5 minutes; a Measure still auditing before its driver exists, and
 an audit typed in a terminal (its trace record), 30 minutes, though past 5 minutes the box adds "no word" and a × so the owner can release the repo at once; a
-Dashboard launch still `starting`, 10 minutes; a Desktop launch still `starting` is never lost (the session waits for the owner's go in the app). A run with
+Dashboard launch still `starting` with no loop, 10 minutes (a record still `starting` whose loop exists is judged by the loop); a Desktop launch still `starting` is never lost (the session waits for the owner's go in the app). A run with
 an `outcome` is ended, never lost. At most one run is live per repo: a live launch record or a live `loop.json` however it was started, so a loop typed in a
 terminal greys the board's Run buttons too.
 
