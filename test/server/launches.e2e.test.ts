@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
@@ -135,6 +135,17 @@ describe('launch routes', () => {
       expect(() => launches()).toThrow();
     });
 
+    it('the permission ceiling passes when the dashboard names none, and when it is above auto', async () => {
+      routes['GET /api/health'] = { body: { spawnAvailable: true, desktopAvailable: true } };
+      await http().post(`/api/rows/${id}/launches`).send(measure).expect(200);
+      expect(launches()).toHaveLength(1);
+      // That launch holds the repo now (one run at a time): clear it so the second one reaches the ceiling check.
+      rmSync(join(home, 'launches'), { recursive: true });
+      routes['GET /api/health'] = { body: { spawnAvailable: true, desktopAvailable: true, spawnMaxPermission: 'bypassPermissions' } };
+      await http().post(`/api/rows/${id}/launches`).send(measure).expect(200);
+      expect(launches()).toHaveLength(1);
+    });
+
     it('a refused spawn answers 502 and marks the record failed with the reason', async () => {
       routes['POST /api/spawn'] = { status: 500, body: { error: 'no such project' } };
       const res = await http().post(`/api/rows/${id}/launches`).send(measure).expect(502);
@@ -231,6 +242,18 @@ describe('launch routes', () => {
       body = (await live().expect(200)).body;
       expect(body.dims.tests.state).toBe('improving');
       expect(body.dims.docs).toBeUndefined();
+    });
+  });
+
+  describe('GET live: a typed audit', () => {
+    it('as the newest run it is the repo box and draws on no dimension', async () => {
+      writeRecord('A-imp', { kind: 'improve', dim: 'tests', loopId: 'E1', startedAt: iso(60) });
+      writeLoop('E1', { outcome: 'reached', startedAt: iso(60), endedAt: iso(40), launch: 'A-imp', rounds: [{ n: 1, score: 95 }] });
+      writeRecord('T-audit', { kind: 'audit', origin: 'typed', tier: 'deep', startedAt: iso(2), beat: iso(1) });
+      const body = (await http().get(`/api/rows/${id}/live`).expect(200)).body;
+      expect(body.repo).toMatchObject({ state: 'auditing', head: 'Auditing · deep', sub: 'typed in a terminal', launchId: 'T-audit' });
+      expect(Object.keys(body.dims)).toEqual(['tests']);
+      expect(body.dims.tests).toMatchObject({ state: 'reached', launchId: 'A-imp' });
     });
   });
 

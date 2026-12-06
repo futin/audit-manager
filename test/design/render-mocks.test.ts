@@ -89,4 +89,10 @@ describe('renderBoard', () => {
     expect(boards.length).toBeGreaterThan(0);
     for (const name of boards) expect(() => renderBoard(readFileSync(join(MOCKUPS, name), 'utf8'))).not.toThrow();
   });
+
+  // /ui-verify and the FE tests open html/<Board>.html as the mock: a board edited without re-running render-mocks.mjs leaves them checking the old design.
+  it.each(readdirSync(MOCKUPS).filter((name) => name.endsWith('.dc.html')))('html/ render of %s is current (re-run node docs/design/render-mocks.mjs)', (name) => {
+    const committed = readFileSync(join(MOCKUPS, 'html', name.replace(/\.dc\.html$/, '.html')), 'utf8');
+    expect(renderBoard(readFileSync(join(MOCKUPS, name), 'utf8'))).toBe(committed);
+  });
 });
