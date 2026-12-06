@@ -90,11 +90,13 @@ The repo state is read, never rebuilt by the board: [`repo-state.ts`](../../serv
 `changedSince`, or why it does not apply, null when nobody requested it), what the newest record measured (its day, mode label and, unless it measured every
 applicable dimension, which dimensions), the overall of the state after the record before it, and the difference. `GET rows/:id/state` returns the State view's
 data: the overall with the mean of the measured scores, the basis (run count and first and last day), open counts from the newest record, a card per dimension
-(with open counts for that dimension, tier, files in scope and read share) and the newest five records as measurements, each with the overall after it and its
-change from the record before, and the dimensions it measured (null, drawn as one "every dimension" chip, when it measured every dimension applicable in the
-state after it). A row with no valid record answers with its row state and no `state`. The run detail adds `stateAfter`: the overall of the state after that
-run, or null when the run measured every applicable dimension of it. Run days come from the measuring record's file name, falling back to a run id's digits only
-when that record is gone. Duplicate run ids are resolved by the skill's `distinctRecords`, the same rule `stateOf` applies, so the board and the skill agree on
+(with open counts for that dimension, tier, files in scope, read share and `buckets` — the newest record's importer and 15% sample counts for that
+dimension, which the Run modal's Deep estimate reads, null when that record has none) and the newest five records as measurements, each with the
+overall after it and its change from the record before, and the dimensions it measured (null, drawn as one "every dimension" chip, when it measured every
+dimension applicable in the state after it). A row with no valid record answers with its row state and no `state`. The run detail adds `stateAfter`:
+the overall of the state after that run, or null when the run measured every applicable dimension of it. Run days come from the measuring record's file
+name, falling back to a run id's digits only when that record is gone.
+Duplicate run ids are resolved by the skill's `distinctRecords`, the same rule `stateOf` applies, so the board and the skill agree on
 which records count: the row summary, the state, the trends, the runs list, a run's detail (its `prior` included) and its report all read the newer file.
 
 Three fields serve the Run and Trends views, all additive. `RunListItem.measured` (`{ dims, all }`) is the dimensions the record ran and scored, in the skill's
@@ -405,5 +407,5 @@ finding modal over Trends, walking this list; the modal state is local. "All N o
     - skills/audit/launch-record.mjs
     - Dockerfile
   kind: subsystem
-  verified: 83d5c57286aaafc84689f3d226d00d8b2b9644aa
+  verified: e3fbfdbde5796355aafe1205e97186480a536d1d
 -->
