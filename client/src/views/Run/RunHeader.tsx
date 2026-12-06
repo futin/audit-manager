@@ -8,7 +8,7 @@ import { routeHref } from '../../lib/route';
 
 type Props = {
   detail: RunDetail;
-  /** The row's runs, oldest first, one entry per run id (RunView reduces `GET …/runs` before passing it). */
+  /** The row's runs, oldest first, one entry per run id (`GET …/runs` already lists one per id). */
   runs: RunListItem[];
   rowId: string;
   today: string;
