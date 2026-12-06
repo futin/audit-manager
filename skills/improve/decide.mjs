@@ -23,7 +23,7 @@ export function reusableRecord({ repoDir, dim }) {
   if (run.tier !== "deep" || dimScore(run, dim) === null || typeof run.commit !== "string" || !run.commit) return null;
   try {
     gitSafe(repoDir, ["merge-base", "--is-ancestor", run.commit, "HEAD"], { stdio: "ignore" });
-    const changed = gitSafe(repoDir, ["diff", "--name-only", `${run.commit}..HEAD`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
+    const changed = gitSafe(repoDir, ["diff", "--name-only", `${run.commit}..HEAD`], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] })
       .split("\n")
       .filter(Boolean);
     return changed.every((file) => file.startsWith("audits/")) ? newest.file : null;

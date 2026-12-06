@@ -274,3 +274,26 @@ export function makeDocsSyncRepo() {
   commit("move b and c");
   return { dir, b0, git, commit, write };
 }
+
+/**
+ * Commits `count` new empty files under `dir/` (relative to the repo) in one commit without writing them to the work tree: one blob, one
+ * `update-index --index-info` batch, so ~12 000 files take well under a second. Each name is padded to `nameLength` characters, so the commit's
+ * `git diff --name-only` output is about `count * (nameLength + 1)` bytes — past Node's 1 MiB `maxBuffer` default with the defaults.
+ * Returns the paths and the new commit.
+ * @param {string} repo a git repo with at least one commit
+ * @param {{ dir: string, count?: number, nameLength?: number }} opts
+ * @returns {{ paths: string[], commit: string }}
+ */
+export function commitManyFiles(repo, { dir, count = 12_000, nameLength = 100 }) {
+  const run = (args, input) =>
+    execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8", input, maxBuffer: 256 * 1024 * 1024 }).trim();
+  const blob = run(["hash-object", "-w", "--stdin"], "");
+  const paths = [];
+  for (let i = 0; i < count; i++) {
+    const stem = `${dir}/f${String(i).padStart(6, "0")}-`;
+    paths.push(stem.padEnd(nameLength - 4, "x") + ".txt");
+  }
+  run(["update-index", "--index-info"], paths.map((p) => `100644 ${blob}\t${p}\n`).join(""));
+  run(["commit", "-q", "-m", `${count} files under ${dir}/`]);
+  return { paths, commit: run(["rev-parse", "HEAD"]) };
+}

@@ -26,7 +26,8 @@ gates on numbers measured on the PR, not on the committed stamp.
 PR has to re-stamp. `.tests-sync/snapshot.json` stays as a record that `/tests-sync` (`measure --stamp`) refreshes when wanted; a stale one does not affect
 the gate, and a conflict on it is resolved by re-stamping, never by hand. The plan's suites mirror `package.json`, and CI now runs them: the `skill`
 suite's globs must match `test:skill`, and the `app` suite's env must match `test:app`. JSON takes no comment, so the rule lives here and in the skill;
-change the script and the suite in the same commit.
+change the script and the suite in the same commit. Each suite (and the plan's `setup`) is bounded by the plan's `timeoutMinutes`, 30 when unset as it is
+here: a suite that runs past it is killed with its whole process tree and fails the check with `timed out after <N> min`.
 
 **Enforced** on `main` by release-kit's `main-pr-only` ruleset, applied 2026-12-03 with `scripts/apply-repo-settings.sh futin/audit-manager`: changes land only
 by PR, `ci / checks`, `ci / pr-title` and `ci / skills` must pass on a branch up to date with `main`, history stays linear, and `main` cannot be force-pushed or

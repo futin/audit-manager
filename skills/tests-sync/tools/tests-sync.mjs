@@ -2,7 +2,7 @@
 // state. Content-addressed: a file is current when its git blob equals the blob the stamp recorded, whatever the history (squash merges and shallow
 // clones keep that true). Zero dependencies. Blobs come from the index (`git ls-files -s`), so no history is needed.
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -219,16 +219,68 @@ export function formatReport(files, suites = []) {
 
 const shellQuote = (p) => `'${p.replace(/'/g, "'\\''")}'`;
 
-// Runs one command through the shell in `cwd`; its stdout and stderr both go to our stderr so a suite never pollutes the report on stdout.
-const runShell = (command, cwd) => spawnSync(command, { shell: true, cwd, stdio: ["ignore", 2, 2] });
+/** The bound on `setup` and on each suite when the plan sets no `timeoutMinutes`. */
+export const DEFAULT_TIMEOUT_MINUTES = 30;
+const GRACE_MS = 5000;
+const minutesOf = (ms) => `${ms / 60_000} min`;
+
+/** Process groups of the shell commands running now: the CLI kills them when it is itself told to stop, since they do not share its group. */
+const liveGroups = new Set();
+const killGroup = (pid, signal) => {
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    /* already gone */
+  }
+};
+
+// Runs one command through the shell in `cwd`; its stdout and stderr both go to our stderr so a suite never pollutes the report on stdout. The shell
+// leads its own process group (`detached`), so a timeout reaches the test runner and its workers too, not only the shell: SIGTERM to the group at
+// `timeoutMs`, SIGKILL after a grace if the shell has not closed, and SIGKILL once it closes to whatever in the group outlived it. Resolves
+// `{ status, signal, timedOut }` exactly once; status is null when the command could not start.
+function runShell(command, cwd, timeoutMs) {
+  return new Promise((resolve) => {
+    let child;
+    let timedOut = false;
+    let settled = false;
+    let grace = null;
+    const done = (status, signal) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      clearTimeout(grace);
+      if (child?.pid) {
+        if (timedOut) killGroup(child.pid, "SIGKILL");
+        liveGroups.delete(child.pid);
+      }
+      resolve({ status, signal, timedOut });
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killGroup(child.pid, "SIGTERM");
+      grace = setTimeout(() => killGroup(child.pid, "SIGKILL"), GRACE_MS);
+    }, timeoutMs);
+    try {
+      child = spawn(command, { shell: true, cwd, stdio: ["ignore", 2, 2], detached: true });
+    } catch {
+      return done(null, null);
+    }
+    if (child.pid) liveGroups.add(child.pid);
+    child.once("error", () => done(null, null));
+    child.once("close", (code, signal) => done(code, signal));
+  });
+}
+
+// Why a shell command failed: the timeout, else its exit code or signal.
+const failureOf = (r, timeoutMs) => (r.timedOut ? `timed out after ${minutesOf(timeoutMs)}` : `exit ${r.status ?? r.signal ?? "error"}`);
 
 // Runs one suite into a fresh temp dir and reads its lcov back; the dir is always removed.
-function runSuite(suite, root) {
+async function runSuite(suite, root, timeoutMs) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tests-sync-"));
   try {
     const file = path.join(dir, "lcov.info");
-    const r = runShell(suite.command.split("{lcov}").join(shellQuote(file)), root);
-    if (r.status !== 0) return { result: { name: suite.name, ok: false, reason: `exit ${r.status ?? r.signal ?? "error"}` } };
+    const r = await runShell(suite.command.split("{lcov}").join(shellQuote(file)), root, timeoutMs);
+    if (r.status !== 0 || r.timedOut) return { result: { name: suite.name, ok: false, reason: failureOf(r, timeoutMs) } };
     if (!fs.existsSync(file)) return { result: { name: suite.name, ok: false, reason: "no lcov written" } };
     const text = fs.readFileSync(file, "utf8");
     if (text.length === 0) return { result: { name: suite.name, ok: false, reason: "empty lcov" } };
@@ -273,12 +325,14 @@ function stampRefusal(root, run, suites) {
 /**
  * Runs every suite of the plan, unions their lcov per in-scope source file and reports. Exit code 0 ran, 1 a suite failed or the stamp was refused,
  * 2 usage. With `stamp` also writes `.tests-sync/snapshot.json` and commits only that file. `json` is a path outside the repo to write the fresh
- * `files` array to. `report` is the table for stdout; `refused` the single reason line for stderr.
+ * `files` array to. `report` is the table for stdout; `refused` the single reason line for stderr. `setup` and each suite are bounded by the plan's
+ * `timeoutMinutes` (default 30); `timeoutMs` overrides it and is a test seam the CLI never passes.
  */
-export function measure(repo, { stamp = false, setup = false, json = null, git: run = git } = {}) {
+export async function measure(repo, { stamp = false, setup = false, json = null, git: run = git, timeoutMs } = {}) {
   const loaded = loadPlan(repo, { git: run });
   if (loaded.error) return usageError(loaded.error);
   const { root, plan } = loaded;
+  const limitMs = timeoutMs ?? (plan.timeoutMinutes ?? DEFAULT_TIMEOUT_MINUTES) * 60_000;
   if (json !== null && isInside(root, json)) return usageError("--json must name a path outside the repository");
   if (json !== null) {
     const dir = path.dirname(path.resolve(json));
@@ -286,14 +340,14 @@ export function measure(repo, { stamp = false, setup = false, json = null, git: 
   }
 
   if (setup && plan.setup) {
-    const r = runShell(plan.setup, root);
-    if (r.status !== 0) return { exitCode: 1, files: [], suites: [], refused: `setup failed (exit ${r.status ?? r.signal ?? "error"})`, report: "" };
+    const r = await runShell(plan.setup, root, limitMs);
+    if (r.status !== 0 || r.timedOut) return { exitCode: 1, files: [], suites: [], refused: `setup failed (${failureOf(r, limitMs)})`, report: "" };
   }
 
   const suites = [];
   const parsed = [];
   for (const suite of plan.suites) {
-    const out = runSuite(suite, root);
+    const out = await runSuite(suite, root, limitMs);
     suites.push(out.result);
     if (out.parsed) parsed.push(out.parsed);
   }
@@ -358,7 +412,7 @@ function stampMismatch(root, blobs, plan) {
  * or when a changed snapshot does not describe the checked-out tree. `measure` runs the suites instead of reading the stamp (rules 1, 3, 4 off). Returns
  * `{ exitCode, lines }`: 0 pass, 1 fail with the failure lines (or the pass line plus `info:` lines), 2 usage with the one message in `lines`.
  */
-export function gate(repo, { base, measure: fresh = false, git: run = git } = {}) {
+export async function gate(repo, { base, measure: fresh = false, git: run = git } = {}) {
   const loaded = loadPlan(repo, { git: run });
   if (loaded.error) return { exitCode: 2, lines: [loaded.error] };
   const { root, plan } = loaded;
@@ -375,7 +429,7 @@ export function gate(repo, { base, measure: fresh = false, git: run = git } = {}
   let stamp = null;
   const fail = [];
   if (fresh) {
-    const m = measure(root, { git: run });
+    const m = await measure(root, { git: run });
     if (m.exitCode === 2) return { exitCode: 2, lines: [m.refused] };
     files = m.files;
     for (const s of m.suites) if (!s.ok) fail.push(`tests-sync: suite ${s.name} failed: ${s.reason}`);
@@ -404,7 +458,7 @@ export function gate(repo, { base, measure: fresh = false, git: run = git } = {}
   return { exitCode: 0, lines: [`tests-sync: ${n} changed source(s) covered`, ...info] };
 }
 
-function checkMain(rest) {
+async function checkMain(rest) {
   const parsed = parseCli(rest, { base: { type: "string" }, measure: { type: "boolean" } });
   if (!parsed || parsed.positionals.length > 0 || (parsed.values.measure && parsed.values.base === undefined)) {
     console.error(CHECK_USAGE);
@@ -412,7 +466,7 @@ function checkMain(rest) {
   }
   const { base, measure: fresh } = parsed.values;
   if (base !== undefined) {
-    const r = gate(process.cwd(), { base, measure: Boolean(fresh) });
+    const r = await gate(process.cwd(), { base, measure: Boolean(fresh) });
     for (const line of r.lines) (r.exitCode === 2 ? console.error : console.log)(line);
     return r.exitCode;
   }
@@ -427,8 +481,8 @@ function checkMain(rest) {
   return 0;
 }
 
-/** CLI entry: `tests-sync.mjs measure [--stamp] [--setup] [--json <file>]` or `check [--base <ref>] [--measure]`. Returns the exit code. */
-export function main(argv) {
+/** CLI entry: `tests-sync.mjs measure [--stamp] [--setup] [--json <file>]` or `check [--base <ref>] [--measure]`. Resolves the exit code. */
+export async function main(argv) {
   const [command, ...rest] = argv;
   if (command === "check") return checkMain(rest);
   if (command !== "measure") {
@@ -441,10 +495,19 @@ export function main(argv) {
     return 2;
   }
   const { values } = parsed;
-  const r = measure(process.cwd(), { stamp: Boolean(values.stamp), setup: Boolean(values.setup), json: values.json ?? null });
+  const r = await measure(process.cwd(), { stamp: Boolean(values.stamp), setup: Boolean(values.setup), json: values.json ?? null });
   if (r.report) console.log(r.report);
   if (r.refused) console.error(r.refused);
   return r.exitCode;
 }
 
-if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+if (isMain(import.meta.url)) {
+  // The suites run in their own process groups, so a Ctrl-C or a cancelled CI job would not reach them: pass it on, then exit as the signal would.
+  for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]]) {
+    process.once(signal, () => {
+      for (const pid of liveGroups) killGroup(pid, "SIGKILL");
+      process.exit(code);
+    });
+  }
+  main(process.argv.slice(2)).then((code) => (process.exitCode = code));
+}

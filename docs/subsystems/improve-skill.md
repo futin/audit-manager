@@ -88,7 +88,7 @@ It imports only built-ins, its own siblings and nine `skills/audit/` modules: `g
 - **`audits/` is never edited by hand.** Only `/audit` writes there, and a round commits what it wrote unedited; the board's read-only rule still holds.
   The driver enforces it: fix or CI-fix commits that change anything under `audits/` fail the loop before they are pushed.
 - **No call hangs the driver.** Every `git` and `gh` call is killed after 5 minutes and counts as a failed call (retried once), the dependency install
-  after 30 minutes, a session after 90; a check wait gives up after 45.
+  after 30 minutes, a session after 90 (its whole process group, with SIGKILL 2 s after a SIGTERM it ignores); a check wait gives up after 45.
 - **Red is never merged.** The driver merges only when every check on the PR, `tests-sync / check` included, is green, and it never turns on GitHub
   auto-merge (which would merge past a red non-required check). Preflight requires `allow_auto_merge` only as the repo's statement that unattended merges
   are fine.

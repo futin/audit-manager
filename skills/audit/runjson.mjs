@@ -168,7 +168,7 @@ export function siblingRecords(outPath) {
 export function changedSinceOf(repoRoot, entryCommit, runCommit, files) {
   if (!entryCommit || !runCommit || !Array.isArray(files)) return null;
   try {
-    const out = gitSafe(repoRoot, ["-c", "core.quotePath=false", "diff", "--name-only", "--relative", entryCommit, runCommit], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const out = gitSafe(repoRoot, ["-c", "core.quotePath=false", "diff", "--name-only", "--relative", entryCommit, runCommit], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
     const scope = new Set(files);
     return out.split("\n").filter((p) => p !== "" && scope.has(p)).length;
   } catch {
