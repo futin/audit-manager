@@ -59,6 +59,9 @@ export function readPlan(gitRoot) {
   });
 
   if (raw.setup !== undefined && typeof raw.setup !== "string") throw new PlanError("setup must be a string");
+  if (raw.timeoutMinutes !== undefined && !(Number.isInteger(raw.timeoutMinutes) && raw.timeoutMinutes > 0)) {
+    throw new PlanError("timeoutMinutes must be a positive integer");
+  }
   const sources = stringList(raw.sources, "sources", { required: true });
   const exclude = stringList(raw.exclude, "exclude");
   const config = stringList(raw.config, "config");
@@ -74,6 +77,7 @@ export function readPlan(gitRoot) {
 
   const plan = { schema: 1, suites, sources, exclude, config, threshold };
   if (raw.setup !== undefined) plan.setup = raw.setup;
+  if (raw.timeoutMinutes !== undefined) plan.timeoutMinutes = raw.timeoutMinutes;
   return plan;
 }
 

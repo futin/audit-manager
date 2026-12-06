@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
-import { makeTmpRepo } from "../../audit/test/helpers.mjs";
+import { commitManyFiles, makeTmpRepo } from "../../audit/test/helpers.mjs";
 import { decide, reusableRecord } from "../decide.mjs";
 
 const CLI = path.join(import.meta.dirname, "..", "decide.mjs");
@@ -139,6 +139,15 @@ test("reusableRecord: deep, measured, only audits/ changed since", () => {
   assert.equal(reusableRecord({ repoDir: f.dir, dim: "docs" }), null);
   const out2 = JSON.parse(execFileSync("node", [CLI, "--repo", f.dir, "--dim", "docs", "--reusable"], { encoding: "utf8" }));
   assert.deepEqual(out2, { run: null });
+});
+
+test("reusableRecord: more than 1 MiB of changed paths, all under audits/, still reuses the record", () => {
+  const f = fixture();
+  f.write(N, record({ commit: f.head() }));
+  git(f.dir, "add", "-A");
+  git(f.dir, "commit", "-q", "-m", "audits");
+  commitManyFiles(f.dir, { dir: "audits/bulk" });
+  assert.equal(reusableRecord({ repoDir: f.dir, dim: "docs" }), N);
 });
 
 test("reusableRecord: quick tier, unmeasured dim, orphan commit and no records are null", () => {
