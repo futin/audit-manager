@@ -126,3 +126,34 @@ test("an unwritable AM_HOME warns, exits 0, and nothing lands in the repo", () =
   }
   assert.deepEqual(files(s.repo), ["a.txt"]);
 });
+
+test("a launch id that is not one path segment is refused before any file is touched", () => {
+  const s = sandbox();
+  const old = "2020-01-01T00:00:00.000Z";
+  // A record waiting where each bad id would land if it were joined into a path: a loosened validId beats it, and this test sees the beat move.
+  const plant = (file) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ schema: 1, launchId: "x", repo: s.repo, kind: "audit", origin: "typed", status: "started", startedAt: old, beat: old, updatedAt: old }));
+    return file;
+  };
+  const usage = /^trace\.mjs: usage: trace\.mjs start/;
+  for (const id of ["..", "../x", "a/b"]) {
+    const file = plant(launchFile(s.home, id));
+    for (const args of [["beat", "--launch", id], ["end", "--launch", id, "--outcome", "done"]]) {
+      const r = run(args, s);
+      assert.equal(r.code, 0, args.join(" "));
+      assert.match(r.stderr, usage, args.join(" "));
+      assert.equal(rec(s.home, id).beat, old, args.join(" "));
+      assert.ok(!("outcome" in readLaunch(file).record), args.join(" "));
+    }
+  }
+});
+
+test("start with a --depth other than quick or deep warns and writes nothing", () => {
+  const s = sandbox();
+  const r = run(["start", "--repo", s.repo, "--depth", "bogus"], s);
+  assert.equal(r.code, 0);
+  assert.equal(r.stdout, "");
+  assert.equal(r.stderr, "trace.mjs: --depth must be quick or deep\n");
+  assert.ok(!fs.existsSync(path.join(s.home, "launches")));
+});
