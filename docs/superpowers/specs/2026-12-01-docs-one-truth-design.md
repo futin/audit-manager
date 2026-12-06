@@ -148,9 +148,9 @@ and no docs — the checker's states are git facts.
 tests for the plan file itself (`docs/.docs-sync.yml` at the git root), so it knows a plan exists even when the checker cannot be used.
 
 - **No plan file** (or not a git repository): the section's output is byte-identical to today's — no new key at all.
-- **Plan file present but unusable** — the plan is malformed, the import failed, or the snapshot threw for any other reason (a tracked markdown file
-  deleted from the working tree is enough): the output is today's plus `docs.planError` (one line), which becomes a *Not covered* bullet. `docs.plan`
-  stays absent.
+- **Plan file present but unusable** — the plan is malformed, the import failed, or the snapshot threw for any other reason (an unreadable doc; a tracked doc
+  deleted from the working tree no longer counts, #119 — it is `planned-missing`): the output is today's plus `docs.planError` (one line), which becomes a *Not
+  covered* bullet. `docs.plan` stays absent.
 - **Plan present:**
   - `docs.plan` = `{ path: "docs/.docs-sync.yml", layout, planned: <n>, outOfScope: <n>, violations: [string] }`.
   - `docs.docs[]` lists **only the plan's docs** that exist. Each entry keeps `path`, `links`, `deadLinks`, `staleAgainst` and gains

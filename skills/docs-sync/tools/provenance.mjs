@@ -205,12 +205,17 @@ export function git(repo, args) {
   return r.status === 0 ? r.stdout.trim() : null
 }
 
+// The git-tracked files matching pathspecs that are also on disk, as real paths. `-z` because ls-files otherwise C-quotes any non-ASCII name
+// (core.quotePath), and it lists index entries, not files: a doc deleted but not committed is still listed, and planDrift's `planned-missing` is
+// what reports a planned one gone missing, so every reader here sees only files it can open.
+export function lsFiles(repo, pathspecs, run = git) {
+  return (run(repo, ['ls-files', '-z', '--', ...pathspecs]) ?? '')
+    .split('\0')
+    .filter((rel) => rel && fs.statSync(path.join(repo, rel), { throwIfNoEntry: false })?.isFile())
+}
+
 export function trackedDocs(repo, run = git) {
-  const listed = run(repo, ['ls-files', '--', '*.md'])
-  if (!listed) return []
-  return listed
-    .split('\n')
-    .filter(Boolean)
+  return lsFiles(repo, ['*.md'], run)
     .map((rel) => {
       const text = fs.readFileSync(path.join(repo, rel), 'utf8')
       return { path: rel, text, meta: parseStamp(text) }
@@ -453,7 +458,7 @@ export function planDrift(repo, plan, docs, run = git) {
     else if (!trackedPaths.has(entry.path)) drift.push(`planned-untracked: ${entry.path} is planned but not tracked (no docs-sync stamp closing the file, or not committed to git)`)
   }
 
-  const all = asIs ? [] : (run(repo, ['ls-files', '--', '*.md']) ?? '').split('\n').filter(Boolean)
+  const all = asIs ? [] : lsFiles(repo, ['*.md'], run)
   for (const rel of all) {
     // Tracked docs already got the more specific complaint above.
     if (planned.has(rel) || covered(rel) || trackedPaths.has(rel)) continue
@@ -544,7 +549,7 @@ export function snapshot(repo, { git: run = git } = {}) {
 
   if (plan) {
     const stamped = new Set(tracked.map((d) => d.path))
-    const listed = new Set((run(repo, ['ls-files', '--', ...plan.docs.map((d) => d.path)]) ?? '').split('\n').filter(Boolean))
+    const listed = new Set(lsFiles(repo, plan.docs.map((d) => d.path), run))
     for (const p of plan.docs) {
       if (stamped.has(p.path) || !listed.has(p.path)) continue
       docs.push({ path: p.path, ...(p.kind ? { kind: p.kind } : {}), state: 'untracked', sources: [], deadLinks: [] })
