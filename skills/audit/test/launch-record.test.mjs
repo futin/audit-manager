@@ -162,6 +162,32 @@ test("isRepoBusy: exceptLaunchId skips the named record and its loop", () => {
   assert.deepEqual(isRepoBusy(home, "/r", T, { exceptLaunchId: "L1" }), { busy: false });
 });
 
+test("isRepoBusy: a loop whose launch is exceptLaunchId does not block even when the record names no loopId", () => {
+  const home = tmpHome();
+  putLaunch(home, "L1", { kind: "measure", status: "started", dims: null, updatedAt: ago(60) });
+  putLoop(home, "lp", { repo: "/r", dims: ["a", "b"], beat: ago(1), launch: "L1" });
+  assert.deepEqual(isRepoBusy(home, "/r", T), { busy: true, what: "An audit of 2 dimensions", launchId: "L1", loopId: "lp" });
+  assert.deepEqual(isRepoBusy(home, "/r", T, { exceptLaunchId: "L1" }), { busy: false });
+});
+
+// A record's loopId is joined into a path: one that is empty or leaves <home>/improve/<one segment> must never reach a loop.json. Each case plants a
+// live loop where the crafted id would land, in another repo so listLoops never counts it, and a stale record; reading the loop would make it busy.
+for (const [name, loopId, loopDir] of [
+  ["empty", "", ["improve"]],
+  ["with /", "a/b", ["improve", "a", "b"]],
+  ["with \\", "a\\b", ["improve", "a\\b"]],
+  ["..", "..", []],
+  ["../x", "../x", ["x"]],
+]) {
+  test(`isRepoBusy: a loopId ${name} is refused, not read`, () => {
+    const home = tmpHome();
+    fs.mkdirSync(path.join(home, ...loopDir), { recursive: true });
+    fs.writeFileSync(path.join(home, ...loopDir, "loop.json"), JSON.stringify({ schema: 1, repo: "/other", dimension: "tests", beat: ago(1) }));
+    putLaunch(home, "L1", { status: "started", loopId, startedAt: ago(60), updatedAt: ago(60) });
+    assert.deepEqual(isRepoBusy(home, "/r", T), { busy: false });
+  });
+}
+
 test("isRepoBusy: a live launch in another repo does not block", () => {
   const home = tmpHome();
   putLaunch(home, "L1", { repo: "/x", status: "starting" });
