@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
+import { writeAuditsFile } from "./audits-write.mjs";
 import { gitSafe } from "./git.mjs";
 
 export const SCHEMA = 1;
@@ -70,23 +71,11 @@ export function readLedger(file, { scope }) {
 
 /**
  * Write the ledger text to `<repoRoot>/audits/coverage.json`. The audited checkout is untrusted and git stores symlinks, so a committed `audits` or
- * `audits/coverage.json` symlink would aim this write outside the repo (e.g. at ~/.zshrc): either one is refused with an Error naming it.
+ * `audits/coverage.json` symlink would aim this write outside the repo (e.g. at ~/.zshrc): either one is refused with an Error naming it — the rule
+ * every write under audits/ shares, in audits-write.mjs.
  */
 export function writeLedgerFile(repoRoot, text) {
-  const dir = path.join(repoRoot, "audits");
-  const file = path.join(dir, "coverage.json");
-  for (const [abs, rel] of [[dir, "audits"], [file, "audits/coverage.json"]]) {
-    let stat;
-    try {
-      stat = fs.lstatSync(abs);
-    } catch (err) {
-      if (err.code === "ENOENT") continue;
-      throw err;
-    }
-    if (stat.isSymbolicLink()) throw new Error(`${rel} is a symlink — refusing to write the ledger through it`);
-  }
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(file, text);
+  writeAuditsFile(path.join(repoRoot, "audits", "coverage.json"), text, { label: "the ledger" });
 }
 
 /** True when `entry` still counts: same content version and template, recorded at the run's tier or deeper (deep satisfies quick). */

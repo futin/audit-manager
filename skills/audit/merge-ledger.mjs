@@ -8,6 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { assertWritable, writeAuditsFile } from "./audits-write.mjs";
 import { isMain } from "./cli.mjs";
 import { gitSafe } from "./git.mjs";
 import { SCHEMA, contentVersions, serializeLedger } from "./ledger.mjs";
@@ -95,7 +96,12 @@ function main(argv) {
       process.stderr.write(`${ledgerRel}: ${err.message}\n`);
       return 1;
     }
-    fs.writeFileSync(path.join(repo, ledgerRel), serializeLedger(merged));
+    try {
+      writeAuditsFile(path.join(repo, ledgerRel), serializeLedger(merged));
+    } catch (err) {
+      process.stderr.write(`${err.message} — resolve it by hand\n`);
+      return 1;
+    }
     git(repo, ["add", "--", ledgerRel]);
     process.stdout.write(`merged ${ledgerRel}\n`);
   }
@@ -110,12 +116,28 @@ function main(argv) {
     if (!groups.has(key)) groups.set(key, { date: report.date, files: [] });
     groups.get(key).files.push({ rel, ext: report.ext });
   }
-  const taken = (rel) => fs.existsSync(path.join(repo, rel)) || git(repo, ["ls-files", "--", rel]).trim() !== "";
+  // lstat, not existsSync: a dangling symlink in the folder holds its number too, so theirs is never moved onto a path that would be written through.
+  const exists = (abs) => {
+    try {
+      fs.lstatSync(abs);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const taken = (rel) => exists(path.join(repo, rel)) || git(repo, ["ls-files", "--", rel]).trim() !== "";
   for (const { date, files } of [...groups.values()].sort((x, y) => (x.date < y.date ? -1 : 1))) {
     let n = 2;
     const numberTaken = (k) => ["md", "json"].some((ext) => taken(reportPath(date, k, ext)) || taken(reportPath(date, k, ext, "legacy")));
     while (numberTaken(n)) n++;
     const newMd = reportPath(date, n, "md");
+    // Every path of the group is checked before any is written, so a refusal leaves the whole group conflicted rather than half resolved.
+    try {
+      for (const { rel, ext } of files) for (const p of [rel, reportPath(date, n, ext)]) assertWritable(path.join(repo, p));
+    } catch (err) {
+      process.stderr.write(`${err.message} — resolve it by hand\n`);
+      return 1;
+    }
     for (const { rel, ext } of files.sort((x, y) => (x.ext === "md" ? -1 : y.ext === "md" ? 1 : 0))) {
       const target = reportPath(date, n, ext);
       let theirs = showStage(repo, 3, rel);
@@ -128,8 +150,8 @@ function main(argv) {
           // not JSON: moved as is
         }
       }
-      fs.writeFileSync(path.join(repo, rel), showStage(repo, 2, rel));
-      fs.writeFileSync(path.join(repo, target), theirs);
+      writeAuditsFile(path.join(repo, rel), showStage(repo, 2, rel));
+      writeAuditsFile(path.join(repo, target), theirs);
       git(repo, ["add", "--", rel, target]);
       process.stdout.write(`renamed theirs: ${rel} → ${target}\n`);
     }

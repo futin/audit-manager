@@ -1,7 +1,8 @@
 # run.json — schema 1
 
 One file per /audit run, written beside its markdown report as `audits/<date>-audit[-N].json`. `skills/audit/runjson.mjs` assembles it from the run's
-`$STATE`; `skills/audit/render-report.mjs` renders the markdown report from it alone. The board reads this file, the registry
+`$STATE`; `skills/audit/render-report.mjs` renders the markdown report from it alone. Both write through `skills/audit/audits-write.mjs`, which refuses
+a symlinked `audits` folder or target. The board reads this file, the registry
 (`~/.audit-manager/registry.json`) and, from the same `audits/` folder, the `.md` report beside each record (served as is, never parsed) and the count of
 markdown reports that have no record beside them. It treats a record whose `schema` is not 1, or that fails `validateRun`, as unreadable.
 `validateRun` in `skills/audit/run-schema.mjs` checks the fields marked *checked*; `validateState` in `skills/audit/state.mjs` checks the `state` block when a

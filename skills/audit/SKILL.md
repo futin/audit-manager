@@ -771,12 +771,15 @@ earlier ones, and the report prints it as `## State after this run`.
 
 ## 6. Write the report
 
-Path `<repo>/audits/YYYY-MM-DD-audit.md`, where `<repo>` is the path you censused and the date
-is today's local one. If that file exists insert `-2` before `.md`, then `-3`, and so on —
-never overwrite a prior report, and skip a number a legacy `YYYY-MM-DD-N-audit.md` already holds. Create `audits/` if missing. Write the chosen path to `$STATE/report-path.txt` **before** writing
-anything else, so an interruption does not shift the suffix on the retry. Its `run.json` takes the same name with `.json` for `.md`
-(`2026-11-30-audit-2.md` → `2026-11-30-audit-2.json`). The report, its `run.json` and `audits/coverage.json` are the only files you write in the
-audited repo, plus the board's registry entry in `~/.audit-manager/`.
+Path `<repo>/audits/YYYY-MM-DD-audit.md`, where `<repo>` is the path you censused and the date is today's local one, with `-2`, `-3`, … before `.md`
+when that number is taken. Never pick it by hand:
+`P=$(node "$CLAUDE_SKILL_DIR/report-path.mjs" <repo>) && printf '%s\n' "$P" > "$STATE/report-path.txt"` — the script prints the absolute path of the
+first number none of whose `.md`/`.json` files (either spelling, legacy `YYYY-MM-DD-N-audit.md` included) exists; a committed symlink, dangling or not,
+counts as taken, so it is never chosen as a path to write through. It exits 1 when `<repo>/audits` is a symlink: write nothing, say so in the summary,
+and end the run there (the `&&` leaves no `report-path.txt` behind). The chosen path goes to `$STATE/report-path.txt` **before** anything else, so an
+interruption does not shift the suffix on the retry (a retry reads that file, never re-runs the pick). Its `run.json` takes the same name with `.json`
+for `.md` (`2026-11-30-audit-2.md` → `2026-11-30-audit-2.json`). The report, its `run.json` and `audits/coverage.json` are the only files you write in
+the audited repo, plus the board's registry entry in `~/.audit-manager/`.
 
 Then, in this order — each command run from any directory, `<repo>` the manifest's `repo`:
 
@@ -796,8 +799,12 @@ Then, in this order — each command run from any directory, `<repo>` the manife
 3. **run.json:** `node "$CLAUDE_SKILL_DIR/runjson.mjs" --state "$STATE" --out <the .json path>` — assembles the run from `$STATE` (contract:
    `docs/subsystems/run-json.md` in this plugin) and validates it. A non-zero exit writes nothing and names what is wrong — most often a prior finding missing
    from `findings.json`: fix `findings.json` and run it again. Never write the report around it.
-4. **The report:** `node "$CLAUDE_SKILL_DIR/render-report.mjs" <the .json path> > <the .md path>`. The renderer builds the markdown from run.json
-   alone, by concatenation; never hand-edit its output and never assemble a report yourself. If you ever must splice finding text into a template,
+   If `audits` or the `.json` in the checkout is a symlink it writes nothing and exits 1 with `runjson: not written: … is a symlink`: leave the link
+   alone, say so in the summary, and end the run there — unlike the ledger, there is no report to carry on without.
+4. **The report:** `node "$CLAUDE_SKILL_DIR/render-report.mjs" <the .json path> --out <the .md path>` — never a `>` redirect, which opens the path
+   through any symlink. A symlinked `audits` or `.md` is refused the same way (`render-report: not written: …`, exit 1, nothing written): say so and end
+   the run there. The renderer builds the markdown from run.json alone, by concatenation; never hand-edit its output and never assemble a report yourself.
+   If you ever must splice finding text into a template,
    never as a replacement string: `String.prototype.replace(placeholder, text)` reads `` $` ``, `$'`, `$&` and `$1` inside `text` as patterns, and
    finding lines quote shell metacharacters all the time — on 2026-10-15 one ``($`, …)`` in a security finding pasted the whole report prefix into the
    Minor table, twice. Pass a function (`.replace(ph, () => text)`), or concatenate. Same for `sed` with untrusted text in the RHS.
