@@ -53,11 +53,20 @@ export class RowsService {
     return readRow(entry, this.skill);
   }
 
-  private find(id: string, runId: string): { row: RowData; index: number } {
+  /**
+   * One record per run id by the skill's duplicate-id rule (the newer file wins), ordered by run id: the list the row summary, state and trends read, so
+   * the run list, a run's detail, its prior and its report all come from the same file they do.
+   */
+  private records(row: RowData): RunRecord[] {
+    return this.skill.state.distinctRecords(row.runs);
+  }
+
+  private find(id: string, runId: string): { row: RowData; records: RunRecord[]; index: number } {
     const row = this.row(id);
-    const index = row.runs.findIndex((r) => r.run.runId === runId);
+    const records = this.records(row);
+    const index = records.findIndex((r) => r.run.runId === runId);
     if (index < 0) throw new NotFoundException({ message: 'No such run.', code: ERROR_CODES.noSuchRun });
-    return { row, index };
+    return { row, records, index };
   }
 
   /** `GET rows/:id/state`: a row with no valid record (or no folder) answers with its row state and no state. */
@@ -67,10 +76,9 @@ export class RowsService {
   }
 
   runs(id: string): RunListItem[] {
-    // One reader for the row: each record's state after it is memoised, so `measured` costs no second fold per item.
-    const { runs } = this.row(id);
-    const reader = new RepoStateReader(runs, this.skill);
-    return runs.map((rec) => {
+    // One reader for the row: its records are the deduped list, and each record's state after it is memoised, so `measured` costs no second fold.
+    const reader = new RepoStateReader(this.row(id).runs, this.skill);
+    return reader.records.map((rec) => {
       const after = reader.stateAfter(rec.run.runId);
       return {
         runId: rec.run.runId,
@@ -84,9 +92,10 @@ export class RowsService {
   }
 
   detail(id: string, runId: string): RunDetail {
-    const { row, index } = this.find(id, runId);
-    const { run, runDay, file } = row.runs[index];
-    const before = row.runs[index - 1];
+    const { row, records, index } = this.find(id, runId);
+    const record = records[index];
+    const { run, runDay, file } = record;
+    const before = records[index - 1];
     return {
       run,
       runDay,
@@ -94,8 +103,8 @@ export class RowsService {
       prior: before ? { runId: before.run.runId, runDay: before.runDay } : null,
       open: openCounts(run.findings),
       mode: modeOf(run, this.skill.DIMENSIONS),
-      regraded: row.runs[index].regraded ?? null,
-      hasReport: this.reportPath(row, index) !== null,
+      regraded: record.regraded ?? null,
+      hasReport: this.reportPath(row, record) !== null,
       stateAfter: stateAfterRun(row.runs, runId, this.skill)
     };
   }
@@ -104,8 +113,8 @@ export class RowsService {
    * The absolute path of the `.md` beside the record's own file when it is a regular file, else null; `run.reportPath` is never consulted. `detail()` and
    * `report()` both ask here, so the board's link and the route it opens never disagree.
    */
-  private reportPath(row: RowData, index: number): string | null {
-    const p = join(row.entry.path, 'audits', row.runs[index].file.replace(/\.json$/, '.md'));
+  private reportPath(row: RowData, record: RunRecord): string | null {
+    const p = join(row.entry.path, 'audits', record.file.replace(/\.json$/, '.md'));
     try {
       // lstat, not stat: a symlinked .md could point outside audits/, and the reader skips symlinked records the same way.
       return lstatSync(p).isFile() ? p : null;
@@ -115,8 +124,8 @@ export class RowsService {
   }
 
   report(id: string, runId: string): string {
-    const { row, index } = this.find(id, runId);
-    const p = this.reportPath(row, index);
+    const { row, records, index } = this.find(id, runId);
+    const p = this.reportPath(row, records[index]);
     try {
       if (p === null) throw new Error('no regular .md');
       return readFileSync(p, 'utf8');

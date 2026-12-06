@@ -965,16 +965,6 @@ describe('RunView run picker', () => {
     expect(times()).toEqual(['11:15', '09:00', '']);
     expect(hint(/^First run/)).toHaveTextContent(/^27 Nov 10:00$/);
   });
-
-  it('a run id listed twice counts once', async () => {
-    await loadAt(C1, runsList([A, '2026-11-27'], [C1, '2026-11-30'], [C1, '2026-11-30'], [C2, '2026-11-30']));
-    expect(screen.getByRole('link', { name: 'Older run' })).toHaveAttribute('href', `#/r/cad/run/${A}`);
-    expect(screen.getByRole('link', { name: 'Newer run' })).toHaveAttribute('href', `#/r/cad/run/${C2}`);
-    open();
-    expect(dots('2026-11-30')).toBe(2);
-    expect(rows()).toHaveLength(2);
-    expect(hint(/^Latest run/)).toHaveTextContent(/^30 Nov 11:15$/);
-  });
 });
 
 describe('RunView row refresh', () => {

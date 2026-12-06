@@ -26,16 +26,6 @@ export type RunViewProps = {
 
 type Loaded = { detail: RunDetail; runs: RunListItem[] };
 
-/** One entry per run id, the first: the record the server opens for that id (`rows.service.ts` `find`). ‹ ›, the picker and its presets read this list. */
-function firstPerId(runs: RunListItem[]): RunListItem[] {
-  const seen = new Set<string>();
-  return runs.filter((r) => {
-    if (seen.has(r.runId)) return false;
-    seen.add(r.runId);
-    return true;
-  });
-}
-
 /** One audited repo's page: header with ‹ › and the run picker, summary tiles, report cards, findings, and what the run did not cover (a collapsed section). */
 export function RunView({ rows, meta, rowId, runId, findingId, today = todayLocal() }: RunViewProps) {
   const row = rows.find((r) => r.id === rowId);
@@ -51,7 +41,7 @@ export function RunView({ rows, meta, rowId, runId, findingId, today = todayLoca
       getJson<RunDetail>(`${base}/${encodeURIComponent(wanted as string)}`, { signal }),
       getJson<RunListItem[]>(base, { signal })
     ]);
-    return { detail, runs: firstPerId(runs) };
+    return { detail, runs };
   });
   // The findings' dimension filter, tagged with the run it belongs to and reset to All when another run loads. `found` counts the report card's Found
   // clicks, so the list can move off a tab the new filter leaves empty (a filter button keeps the tab).

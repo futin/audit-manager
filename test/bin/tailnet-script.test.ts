@@ -131,6 +131,27 @@ describe('bin/tailnet.js', () => {
     expect(stdout).toContain('--http=5180 http://127.0.0.1:5180');
   });
 
+  it('drops an inline comment after an unquoted .env value, as compose does', () => {
+    const { status, stdout } = run(['up', '--dry-run'], { AM_ENV_FILE: envFile('AM_WEB_PORT=5180 # moved off 5179\n') });
+
+    expect(status).toBe(0);
+    expect(stdout).toContain('--http=5180 http://127.0.0.1:5180');
+  });
+
+  it('drops an inline comment after a quoted .env value', () => {
+    const { status, stdout } = run(['up', '--dry-run'], { AM_ENV_FILE: envFile("AM_WEB_PORT='5181' # quoted\n") });
+
+    expect(status).toBe(0);
+    expect(stdout).toContain('--http=5181 http://127.0.0.1:5181');
+  });
+
+  it('keeps a # with no space before it as part of an unquoted .env value, as compose does', () => {
+    const { status, stderr } = run(['up', '--dry-run'], { AM_ENV_FILE: envFile('AM_WEB_PORT=5180#x\n') });
+
+    expect(status).not.toBe(0);
+    expect(stderr).toContain('"5180#x"');
+  });
+
   it('unregisters the configured port on down', () => {
     const { status, stdout } = run(['down', '--dry-run'], { AM_WEB_PORT: '6000' });
 

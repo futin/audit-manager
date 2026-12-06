@@ -36,7 +36,7 @@ A field the report needs and this page lacks is added here first, then to the co
 | `census.stamps` | string[] | Header stamps the orchestrator set on `census.json`, e.g. `census unavailable — figures approximated`. |
 | `notCovered` | string[] | The *Not covered* bullets of SKILL.md §6, markdown, without the leading `- `. |
 | `unparsed` | string[] | Auditor lines step 4 could not parse, verbatim. Rendered under *Refuted*, marked `unparsed`. |
-| `cost` | object | See *Cost*. |
+| `cost` | object \| null | *checked:* absent, null, or an object whose `agents` and every `auditors` / `skeptics` field below is a number ≥ 0. See *Cost*. |
 | `state` | object | Optional. The repo's state as of this run; see *`state`*. Absent on records from before it existed and on imported records. |
 
 An imported record holds only what its markdown report states. Its `runId` is `<YYYYMMDD>T0000<NN>-nogit`, `NN` being the report's 0-based position

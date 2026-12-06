@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { validateRun } from "../run-schema.mjs";
-import { cliEnv, makeLegacyRepo } from "./helpers.mjs";
+import { cliEnv, makeLegacyRepo, makeTmpRepo } from "./helpers.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT = path.join(HERE, "..", "import-legacy.mjs");
@@ -115,6 +115,21 @@ test("--write: each record passes validateRun, the second chains to the first, a
   assert.equal(first.priorReport, null);
   assert.equal(second.priorReport, "audits/2026-08-27-audit.md");
   assert.deepEqual(entries(r.home), [{ path: repo, scope: "." }]);
+});
+
+test("--write on a linked worktree: records land in the worktree, but the registry entry and each record's repo are the main checkout", () => {
+  const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, stdio: "ignore" });
+  const main = fs.realpathSync(makeTmpRepo({ git: true }).dir);
+  const wt = path.join(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "legacy-wt-"))), "wt");
+  git(main, "worktree", "add", "-q", wt, "-b", "side");
+  fs.mkdirSync(at(wt, "audits"));
+  fs.writeFileSync(at(wt, "audits/2026-08-27-audit.md"), fx("bullets-heading.md"));
+  const r = run(["--repo", wt, "--write"]);
+  assert.equal(r.code, 0, r.stderr);
+  const record = readJson(at(wt, "audits/2026-08-27-audit.json"));
+  assert.equal(record.repo, main);
+  assert.equal(fs.existsSync(at(main, "audits/2026-08-27-audit.json")), false);
+  assert.deepEqual(entries(r.home), [{ path: main, scope: "." }]);
 });
 
 test("--write --no-register: the records are written and nothing is registered", () => {

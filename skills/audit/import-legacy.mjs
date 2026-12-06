@@ -10,6 +10,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { isMain } from "./cli.mjs";
+import { identityOf } from "./identity.mjs";
 import { buildRecord, chainRunIds, orderKey, orderReports, warnings } from "./legacy-chain.mjs";
 import { parseHeader, parseReport } from "./legacy-parse.mjs";
 import { readRegistry, registryFile, saveRegistry, upsertEntry } from "./register.mjs";
@@ -103,7 +104,7 @@ function readRecord(file) {
 }
 
 function build(h, parsed, predecessor, runId, importedAt) {
-  return buildRecord({ parsed, name: h.name, date: orderKey(h.name).date, runId, repo: h.root, scope: h.scope,
+  return buildRecord({ parsed, name: h.name, date: orderKey(h.name).date, runId, repo: identityOf(h.root), scope: h.scope,
     reportPath: path.relative(h.root, h.md), priorReport: predecessor ? path.relative(h.root, predecessor.md) : null, predecessor, importedAt });
 }
 
@@ -181,8 +182,12 @@ function convert(h, predecessor, repo, opts) {
   return { predecessor: { md: h.md, date: run.date, findings: run.findings, aids } };
 }
 
-/** Registers `repo` with scope `.`; a registry that cannot be read or saved is one warning line and changes nothing else. */
-function register(repo, env) {
+/**
+ * Registers `repo`'s identity (`identity.mjs`: a linked worktree maps to its main checkout, as `register.mjs` does) with scope `.`; a registry that
+ * cannot be read or saved is one warning line and changes nothing else.
+ */
+function register(worktree, env) {
+  const repo = identityOf(worktree);
   const file = registryFile(env);
   const read = readRegistry(file);
   if (read.unreadable !== undefined) return warn(`registry.json could not be read — ${read.unreadable} — ${repo} not registered`);

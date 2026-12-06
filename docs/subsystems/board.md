@@ -95,7 +95,7 @@ change from the record before, and the dimensions it measured (null, drawn as on
 state after it). A row with no valid record answers with its row state and no `state`. The run detail adds `stateAfter`: the overall of the state after that
 run, or null when the run measured every applicable dimension of it. Run days come from the measuring record's file name, falling back to a run id's digits only
 when that record is gone. Duplicate run ids are resolved by the skill's `distinctRecords`, the same rule `stateOf` applies, so the board and the skill agree on
-which records count.
+which records count: the row summary, the state, the trends, the runs list, a run's detail (its `prior` included) and its report all read the newer file.
 
 Three fields serve the Run and Trends views, all additive. `RunListItem.measured` (`{ dims, all }`) is the dimensions the record ran and scored, in the skill's
 order, and whether it measured every dimension applicable in the state after it (the test behind `Measurement.dims === null`); the run picker's day list reads
@@ -248,8 +248,8 @@ counts.
 
 #### Run
 
-The Run page ([`views/Run/`](../../client/src/views/Run/)) fetches the run detail and the runs list together, keyed on row and run, and keeps one entry per run
-id (the first, the record the server opens) for ‹ ›, the picker and its presets. Its header is the repo header with a picker slot holding ‹, the run
+The Run page ([`views/Run/`](../../client/src/views/Run/)) fetches the run detail and the runs list together, keyed on row and run; the server already lists one entry per run
+id, the record it opens, which ‹ ›, the picker and its presets read. Its header is the repo header with a picker slot holding ‹, the run
 picker and ›; ‹ › are links to the neighbouring runs, and at either end a disabled button whose Tip says so. The run picker is the shared `DatePicker` in
 single mode: a dot per run on a day (three at most), a day with one run opens it on click, a day with several lists them (newest first: time, what it measured,
 grade, score) and stays open until a row is picked, and the chip shows the day, time, tier and short commit. Presets are Latest run and First run. Opening the
