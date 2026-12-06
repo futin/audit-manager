@@ -68,6 +68,22 @@ describe('rows API', () => {
     expect(rows[1]).toMatchObject({ state: 'ok', runCount: 1, unreadable: [] });
   });
 
+  it('a record whose cost lacks auditors and skeptics is unreadable, and state, trends and the run list still answer 200', async () => {
+    const bad = runAt('20261130T090000-aaaaaaa');
+    bad.cost = { agents: 3 } as never;
+    const p = makeRepo(root, 'costly', [
+      { file: '2026-11-29-audit.json', run: runAt('20261129T090000-bbbbbbb') },
+      { file: '2026-11-30-audit.json', run: bad }
+    ]);
+    writeRegistry(home, [entry(p)]);
+    const { rows } = (await get('/api/rows').expect(200)).body;
+    expect(rows[0]).toMatchObject({ state: 'ok', runCount: 1 });
+    expect(rows[0].unreadable).toEqual([{ file: '2026-11-30-audit.json', cause: expect.stringMatching(/^cost\.auditors /) }]);
+    await get(`/api/rows/${rowId(p)}/state`).expect(200);
+    await get(`/api/rows/${rowId(p)}/trends?last=all`).expect(200);
+    await get(`/api/rows/${rowId(p)}/runs`).expect(200);
+  });
+
   it('row summary', async () => {
     const p = makeRepo(root, 'a', [{ file: '2026-11-29-audit.json', run: baseRun() }]);
     writeRegistry(home, [entry(p)]);

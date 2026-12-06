@@ -137,3 +137,33 @@ test("validateRun still accepts a null overall and a null dimension entry", () =
   dim.dimensions[Object.keys(dim.dimensions)[0]] = null;
   assert.deepEqual(validateRun(dim), []);
 });
+
+test("validateRun rejects a malformed cost with a sentence naming each bad field", () => {
+  const usage = { inputTotal: 10, input: 4, cacheRead: 3, cacheCreation: 3, output: 2, messages: 1 };
+  const cases = [
+    [{ agents: 3 }, /^cost\.auditors /, /^cost\.skeptics /],
+    [{ agents: 3, auditors: usage }, /^cost\.skeptics /],
+    [{ agents: "3", auditors: usage, skeptics: usage }, /^cost\.agents /],
+    [{ agents: 3, auditors: { ...usage, inputTotal: "10" }, skeptics: usage }, /^cost\.auditors\.inputTotal /],
+    [{ agents: 3, auditors: usage, skeptics: { ...usage, messages: -1 } }, /^cost\.skeptics\.messages /],
+    [{ agents: 3, auditors: [], skeptics: usage }, /^cost\.auditors /],
+    [7, /^cost /],
+    [[], /^cost /],
+  ];
+  for (const [cost, ...causes] of cases) {
+    const run = fixture();
+    run.cost = cost;
+    const errors = validateRun(run);
+    assert.equal(errors.length, causes.length, `${JSON.stringify(cost)}: ${errors.join("; ")}`);
+    causes.forEach((cause, i) => assert.match(errors[i], cause));
+  }
+});
+
+test("validateRun accepts cost absent, null and the fixture's full cost", () => {
+  for (const cost of [undefined, null, "fixture"]) {
+    const run = fixture();
+    if (cost === undefined) delete run.cost;
+    else if (cost !== "fixture") run.cost = cost;
+    assert.deepEqual(validateRun(run), [], String(cost));
+  }
+});
