@@ -187,7 +187,8 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
 - [`import-legacy.mjs`](../../skills/audit/import-legacy.mjs) converts markdown-only reports into schema-1 records beside them, oldest first along each
   repo's chain, with [`legacy-parse.mjs`](../../skills/audit/legacy-parse.mjs) (a pure parser) and [`legacy-chain.mjs`](../../skills/audit/legacy-chain.mjs)
   (ordering, run ids, one record per hop). It is a dry run unless given `--write`, and a writing run registers each repo unless given
-  `--no-register`. What an imported record holds is in [run-json.md](run-json.md).
+  `--no-register`. Records land beside the reports, but the registry entry and each record's `repo` use the repo's identity (`identity.mjs`), so
+  importing from a linked worktree registers its main checkout, as `register.mjs` does. What an imported record holds is in [run-json.md](run-json.md).
 - Two leaf modules, which import nothing, hold what the scripts above and the board share.
   [`report-name.mjs`](../../skills/audit/report-name.mjs) is the report file-name grammar: `parseReportName` reads `<date>-audit[-N]` and the legacy
   `<date>-N-audit` (`.md` or `.json`) and rejects a name with a number in both positions or a canonical suffix `formatReportName` never writes (`-audit-1`,

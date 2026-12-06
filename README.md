@@ -105,7 +105,8 @@ Then write the records:
 node skills/audit/import-legacy.mjs --repo <path> [--repo <path> …] --write [--no-register]
 ```
 
-`--write` also registers each repo with the board (scope `.`, same registry and `AM_HOME` as `register.mjs`); `--no-register` skips that. An existing
+`--write` also registers each repo with the board (scope `.`, same registry and `AM_HOME` as `register.mjs`, and like it a linked worktree registers
+its main checkout); `--no-register` skips that. An existing
 `.json` is never overwritten — it is skipped and read as the next report's predecessor — so the command is safe to re-run. A report that cannot be
 converted stops its repo's chain there (exit 1) and the error names the file. Record fields are documented under `imported` in
 [docs/subsystems/run-json.md](docs/subsystems/run-json.md).
