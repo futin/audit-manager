@@ -93,6 +93,15 @@ describe('validateLaunchBody', () => {
     expect(parsed.error).toBeUndefined();
   });
 
+  it('accepts an Improve of one round, the lower bound', () => {
+    expect(validateLaunchBody(improve({ rounds: 1 }), ctx)).toEqual({ ok: improve({ rounds: 1 }) });
+  });
+
+  it('collapses a dimension named twice in a Measure to one', () => {
+    expect(validateLaunchBody(measure({ dims: ['tests', 'tests'] }), ctx)).toEqual({ ok: measure({ dims: ['tests'] }) });
+    expect(validateLaunchBody(measure({ dims: ['docs', 'tests', 'docs'] }), ctx)).toEqual({ ok: measure({ dims: ['docs', 'tests'] }) });
+  });
+
   it('drops unknown fields', () => {
     expect(validateLaunchBody(measure({ evil: 1 }), ctx)).toEqual({ ok: measure() });
   });

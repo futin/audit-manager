@@ -147,7 +147,8 @@ export function toBox({ launch, loop, liveness, agentsPublicUrl, summary }: BoxI
   if (liveness.state === 'lost') return done('lost', 'Lost', { tone: 'red', reason: noWord(liveness.quietMin), elapsedFrom: null, elapsedTo: null });
   if (liveness.state === 'ended') return done('stopped', 'Stopped', { tone: 'grey' });
 
-  if (launch.status === 'starting') {
+  // A record still `starting` whose loop exists did start (its `started` write-back did not land): draw the loop.
+  if (launch.status === 'starting' && !loop) {
     return surface === 'desktop'
       ? { ...base, state: 'waiting', head: 'Waiting for you in the app', dismissable: true }
       : { ...base, state: 'starting', head: 'Starting…' };

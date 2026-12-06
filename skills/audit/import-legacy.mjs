@@ -9,6 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
+import { writeAuditsFile } from "./audits-write.mjs";
 import { isMain } from "./cli.mjs";
 import { identityOf } from "./identity.mjs";
 import { buildRecord, chainRunIds, orderKey, orderReports, warnings } from "./legacy-chain.mjs";
@@ -134,16 +135,9 @@ function summary(run) {
     `skipped ${names(run.dims.skipped.map((s) => s.dim))}`, counts.join(", ") || "no findings", `unparsed ${run.unparsed.length}`].join(" · ");
 }
 
-/** Atomic write: temp file in the same folder, then rename. Throws on failure. */
+/** Atomic write through writeAuditsFile: temp file in the same folder, then rename, refusing a symlinked audits/ or target. Throws on failure. */
 function writeRecord(file, run) {
-  const tmp = path.join(path.dirname(file), `.${path.basename(file)}.${process.pid}.tmp`);
-  try {
-    fs.writeFileSync(tmp, `${JSON.stringify(run, null, 2)}\n`, { flag: "wx" });
-    fs.renameSync(tmp, file);
-  } catch (err) {
-    fs.rmSync(tmp, { force: true });
-    throw err;
-  }
+  writeAuditsFile(file, `${JSON.stringify(run, null, 2)}\n`);
 }
 
 /** One hop: `{ predecessor }` for the next hop, or `{ error }`. An existing `.json` is loaded, never rewritten. */

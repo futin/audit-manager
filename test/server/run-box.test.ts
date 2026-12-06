@@ -18,6 +18,13 @@ describe('toBox: the §6 table', () => {
     expect(d.session).toMatchObject({ surface: 'desktop', url: 'claude://resume?session=S9' });
   });
 
+  it('a record still starting whose loop exists draws the loop, not "Starting…" or "Waiting"', () => {
+    const b = box(launch({ kind: 'improve', status: 'starting' }), loop({ step: { round: 1, at: 'session' } }));
+    expect(b).toMatchObject({ state: 'improving', head: 'Improving · 1 of 5' });
+    const d = box(launch({ kind: 'improve', status: 'starting', surface: 'desktop' }), loop({ step: { round: 1, at: 'session' } }));
+    expect(d.state).toBe('improving');
+  });
+
   it('a live Measure walks audit > PR > merge', () => {
     const a = box(launch({ sessionId: 'S1' }), null);
     expect(a).toMatchObject({ state: 'auditing', head: 'Auditing · quick', stepAt: 'audit', dismissable: false });
@@ -80,6 +87,22 @@ describe('toBox: the §6 table', () => {
     expect(end('budget').head).toBe('Stopped at 71 · budget');
     expect(end('stalled').head).toBe('Stopped at 71 · stalled');
     expect(end('failed', { reason: 'checks failed' })).toMatchObject({ state: 'failed', head: 'Failed', tone: 'red', reason: 'checks failed' });
+  });
+
+  it('an ended run with no outcome draws Stopped; an outcome the table does not know draws Failed', () => {
+    expect(box(launch({ kind: 'improve' }), loop(), { state: 'ended' })).toMatchObject({ state: 'stopped', head: 'Stopped', tone: 'grey', dismissable: true });
+    const odd = box(launch({ kind: 'improve' }), loop({ outcome: 'exploded', reason: 'who knows' }), { state: 'ended' });
+    expect(odd).toMatchObject({ state: 'failed', head: 'Failed', tone: 'red', reason: 'who knows', dismissable: true });
+  });
+
+  it('an ended or a lost loop offers no stop hover: there is nothing left to stop', () => {
+    const stopCommand = 'node loop.mjs abandon --loop /x';
+    const step = { round: 1, at: 'session', session: 'S2' };
+    const ended = box(launch({ kind: 'improve' }), loop({ stopCommand, step, outcome: 'stopped' }), { state: 'ended' });
+    expect(ended.session).toMatchObject({ id: 'S2', stopCommand, hover: null });
+    const lost = box(launch({ kind: 'improve' }), loop({ stopCommand, step }), { state: 'lost', quietMin: 9 });
+    expect(lost.state).toBe('lost');
+    expect(lost.session).toMatchObject({ id: 'S2', stopCommand, hover: null });
   });
 
   it('failed, lost and refused', () => {

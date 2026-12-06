@@ -33,15 +33,16 @@ re-dispatched. Step 7 deletes `$STATE` once the report has been checked, and onl
 | 4 Merge, verify | model + skeptic subagents | `findings-raw.md`, `priors-routed.json` | `findings-verified.md`, `findings.json` |
 | 4 Docs-sync merge | `census-findings.mjs merge` (every run) | `findings.json`, `census-findings.json`, `census.json`, `scope.json`, `priors-routed.json`, the prior | `findings.json`, only when it changed |
 | 5 Grade | [`grade.mjs`](../../skills/audit/grade.mjs) | `findings.json`, `census.json` `loc`, `scope.json` | `grades.json` |
+| 6 Report path | [`report-path.mjs`](../../skills/audit/report-path.mjs) | `<repo>/audits/` (by `lstat`) | `$STATE/report-path.txt` (stdout, written only on success) |
 | 6 Stats | [`record.mjs`](../../skills/audit/record.mjs) `--dry-run` | `scope.json`, `spans/` | `coverage-stats.json` |
 | 6 Record | [`runjson.mjs`](../../skills/audit/runjson.mjs) | every `$STATE` piece, `agents.json`'s transcripts, the other valid records in `audits/` (for the state) | `audits/<date>-audit[-N].json` |
-| 6 Report | [`render-report.mjs`](../../skills/audit/render-report.mjs) | that `.json` alone | the `.md` beside it (stdout) |
+| 6 Report | [`render-report.mjs`](../../skills/audit/render-report.mjs) | that `.json` alone | the `.md` beside it (`--out`) |
 | 6 Ledger | `record.mjs` | `scope.json`, `spans/`, the existing ledger | `audits/coverage.json` |
 | 6 Register | [`register.mjs`](../../skills/audit/register.mjs) | the registry | `~/.audit-manager/registry.json` (or `$AM_HOME`) |
 | 0, every boundary, 6 Trace | [`trace.mjs`](../../skills/audit/trace.mjs) `start` / `beat` / `end` | the launch record | `<AM_HOME>/launches/<launchId>.json`, `$STATE/trace.txt` |
 
-The order inside step 6 is fixed by SKILL.md (a doc test pins registration after the ledger): the report path goes to `report-path.txt` before
-anything else, so a retry reuses the same `-N` suffix; the record is written before the report because the report is rendered from it; the ledger is
+The order inside step 6 is fixed by SKILL.md (a doc test pins registration after the ledger): the report path, picked by `report-path.mjs`, goes to
+`report-path.txt` before anything else, so a retry reuses the same `-N` suffix; the record is written before the report because the report is rendered from it; the ledger is
 written once per run, after the report; registration comes after it, and closing the trace (`trace.mjs end`) is the last call.
 
 ### The typed-audit trace
@@ -189,6 +190,11 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
   (ordering, run ids, one record per hop). It is a dry run unless given `--write`, and a writing run registers each repo unless given
   `--no-register`. Records land beside the reports, but the registry entry and each record's `repo` use the repo's identity (`identity.mjs`), so
   importing from a linked worktree registers its main checkout, as `register.mjs` does. What an imported record holds is in [run-json.md](run-json.md).
+- [`audits-write.mjs`](../../skills/audit/audits-write.mjs) is the one way the skill writes into the audited repo's `audits/` folder. The checkout is
+  untrusted and git stores symlinks, so `writeAuditsFile` refuses (throws, writing nothing) when `audits` or the target is a symlink, dangling or not,
+  then writes a temp file with `O_EXCL` and renames it over the target; runjson, `render-report.mjs --out`, the ledger (`writeLedgerFile`),
+  merge-ledger and import-legacy all write through it. `nextReportName` is the report-name pick behind `report-path.mjs`: the first number none of
+  whose four files exists by `lstat`, so a committed link is never chosen as a path to write through.
 - Two leaf modules, which import nothing, hold what the scripts above and the board share.
   [`report-name.mjs`](../../skills/audit/report-name.mjs) is the report file-name grammar: `parseReportName` reads `<date>-audit[-N]` and the legacy
   `<date>-N-audit` (`.md` or `.json`) and rejects a name with a number in both positions or a canonical suffix `formatReportName` never writes (`-audit-1`,
@@ -255,7 +261,7 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
   the repo path does not exist. SKILL.md turns that into a rule for the model: a failed section never reads as "no signal" — the dimension still runs.
 - **Read-only in the audited repo, except three files.** The census and the auditors only read; the run's writes inside the repo are the report, its
   `.json` and `audits/coverage.json`. Outside the repo the skill writes only the registry entry (`registry.json` under `AM_HOME` or `~/.audit-manager`),
-  the trace's launch record (`<AM_HOME>/launches/<launchId>.json`) and the run state's `$STATE/trace.txt`. `register.mjs` and `trace.mjs` never block a
+  the trace's launch record (`<AM_HOME>/launches/<launchId>.json`, with the `.lock` beside it that lives only while one write lasts) and the run state's `$STATE/trace.txt`. `register.mjs` and `trace.mjs` never block a
   run: every failure is one stderr line and exit 0, and an unreadable registry is left byte-identical.
 - **`scope.json` is captured once.** The CLI never recomputes an existing one; every later step reads versions and buckets from it.
 - **No dropped priors.** Every id in `priors-routed.json` must appear in the run record, or `runjson.mjs` writes nothing.

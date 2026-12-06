@@ -1,9 +1,10 @@
-import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 
 import { composeCommand } from '../../shared/launch';
+import { loadSkill } from '../../server/src/skill/skill';
 import { rowId } from '../../server/src/registry/row-id';
 import { bootApp, makeHome, makeRepo, measuredRun, writeRegistry } from '../fixtures';
 import { startStub, type Reply } from './agents-stub';
@@ -58,7 +59,7 @@ describe('launch routes', () => {
 
   const http = () => request(app.getHttpServer());
   const measure = { kind: 'measure', surface: 'dashboard', model: 'sonnet', effort: 'high', dims: ['docs'], depth: 'quick', serial: false, full: false };
-  const launches = () => readdirSync(join(home, 'launches')).map((f) => JSON.parse(readFileSync(join(home, 'launches', f), 'utf8')));
+  const launches = () => readdirSync(join(home, 'launches')).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(join(home, 'launches', f), 'utf8')));
   const writeRecord = (launchId: string, extra: object) => {
     mkdirSync(join(home, 'launches'), { recursive: true });
     const at = iso(1);
@@ -134,6 +135,17 @@ describe('launch routes', () => {
       expect(() => launches()).toThrow();
     });
 
+    it('the permission ceiling passes when the dashboard names none, and when it is above auto', async () => {
+      routes['GET /api/health'] = { body: { spawnAvailable: true, desktopAvailable: true } };
+      await http().post(`/api/rows/${id}/launches`).send(measure).expect(200);
+      expect(launches()).toHaveLength(1);
+      // That launch holds the repo now (one run at a time): clear it so the second one reaches the ceiling check.
+      rmSync(join(home, 'launches'), { recursive: true });
+      routes['GET /api/health'] = { body: { spawnAvailable: true, desktopAvailable: true, spawnMaxPermission: 'bypassPermissions' } };
+      await http().post(`/api/rows/${id}/launches`).send(measure).expect(200);
+      expect(launches()).toHaveLength(1);
+    });
+
     it('a refused spawn answers 502 and marks the record failed with the reason', async () => {
       routes['POST /api/spawn'] = { status: 500, body: { error: 'no such project' } };
       const res = await http().post(`/api/rows/${id}/launches`).send(measure).expect(502);
@@ -142,6 +154,21 @@ describe('launch routes', () => {
       // a failed record does not hold the repo
       routes['POST /api/spawn'] = { body: { sessionId: 's2' } };
       await http().post(`/api/rows/${id}/launches`).send(measure).expect(200);
+    });
+
+    it('a spawn whose outcome is unknown answers 200 and leaves the record starting, so the skill can still start it', async () => {
+      routes['POST /api/spawn'] = { status: 200, body: {} };
+      const res = await http().post(`/api/rows/${id}/launches`).send(measure).expect(200);
+      const [record] = launches();
+      expect(res.body).toEqual({ launchId: record.launchId });
+      expect(record.status).toBe('starting');
+      expect(record.reason).toBeUndefined();
+      expect(record.sessionId).toBeUndefined();
+      const lib = (await loadSkill()).launch;
+      lib.updateLaunch(join(home, 'launches', `${record.launchId}.json`), 'skill', { status: 'started', loopId: 'M1' }, new Date());
+      expect(launches()[0]).toMatchObject({ status: 'started', loopId: 'M1' });
+      writeLoop('M1', { kind: 'measure', dims: ['docs'], dimension: undefined, launch: record.launchId });
+      expect(lib.isRepoBusy(home, repo, new Date())).toMatchObject({ busy: true, launchId: record.launchId, loopId: 'M1' });
     });
 
     it('hostile or out-of-vocabulary bodies are 400, an unknown row 404, a foreign Host 403', async () => {
@@ -218,6 +245,18 @@ describe('launch routes', () => {
     });
   });
 
+  describe('GET live: a typed audit', () => {
+    it('as the newest run it is the repo box and draws on no dimension', async () => {
+      writeRecord('A-imp', { kind: 'improve', dim: 'tests', loopId: 'E1', startedAt: iso(60) });
+      writeLoop('E1', { outcome: 'reached', startedAt: iso(60), endedAt: iso(40), launch: 'A-imp', rounds: [{ n: 1, score: 95 }] });
+      writeRecord('T-audit', { kind: 'audit', origin: 'typed', tier: 'deep', startedAt: iso(2), beat: iso(1) });
+      const body = (await http().get(`/api/rows/${id}/live`).expect(200)).body;
+      expect(body.repo).toMatchObject({ state: 'auditing', head: 'Auditing · deep', sub: 'typed in a terminal', launchId: 'T-audit' });
+      expect(Object.keys(body.dims)).toEqual(['tests']);
+      expect(body.dims.tests).toMatchObject({ state: 'reached', launchId: 'A-imp' });
+    });
+  });
+
   describe('POST live/dismiss', () => {
     const dismiss = (b: unknown) => http().post(`/api/rows/${id}/live/dismiss`).send(b as never);
 
@@ -254,6 +293,29 @@ describe('launch routes', () => {
       expect((await http().get(`/api/rows/${id}/live`).expect(200)).body.dims).toEqual({});
       writeLoop('H2', {});
       await dismiss({ loopId: 'H2' }).expect(409);
+    });
+
+    it('a record whose loop.json is missing or unparsable is dismissed by its loopId', async () => {
+      const old = { kind: 'improve', dim: 'tests', startedAt: iso(60), updatedAt: iso(60), beat: iso(60) };
+      writeRecord('R1', { ...old, loopId: 'gone' });
+      const before = (await http().get(`/api/rows/${id}/live`).expect(200)).body;
+      expect(before.dims.tests).toMatchObject({ state: 'lost', dismissable: true, loopId: 'gone' });
+      await dismiss({ loopId: 'gone' }).expect(204);
+      expect(launches().find((r) => r.launchId === 'R1').dismissedAt).toBeDefined();
+      expect((await http().get(`/api/rows/${id}/live`).expect(200)).body.dims).toEqual({});
+
+      writeRecord('R2', { ...old, kind: 'improve', dim: 'docs', loopId: 'broken', startedAt: iso(50) });
+      mkdirSync(join(home, 'improve', 'broken'), { recursive: true });
+      writeFileSync(join(home, 'improve', 'broken', 'loop.json'), '{');
+      await dismiss({ loopId: 'broken' }).expect(204);
+      expect((await http().get(`/api/rows/${id}/live`).expect(200)).body.dims).toEqual({});
+    });
+
+    it('a record another writer holds locked is 409, and nothing is written', async () => {
+      writeRecord('L1', { outcome: 'failed', reason: 'x' });
+      writeFileSync(join(home, 'launches', 'L1.json.lock'), '1 now\n');
+      await dismiss({ launchId: 'L1' }).expect(409);
+      expect(launches()[0].dismissedAt).toBeUndefined();
     });
 
     it('400, 404', async () => {

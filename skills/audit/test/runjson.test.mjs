@@ -7,7 +7,8 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { transcriptUsage } from "../reads.mjs";
-import { assignIds, buildRun, siblingRecords, sumUsage } from "../runjson.mjs";
+import { assignIds, buildRun, changedSinceOf, siblingRecords, sumUsage } from "../runjson.mjs";
+import { commitManyFiles } from "./helpers.mjs";
 import { renderReport } from "../render-report.mjs";
 import { validateRun } from "../run-schema.mjs";
 import { applyRun, regradeRun, validateState } from "../state.mjs";
@@ -134,6 +135,20 @@ test("CLI refuses a run that drops a routed prior finding", () => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /F-old-8/);
   assert.equal(fs.existsSync(fx.out), false);
+});
+
+test("CLI: an --out committed as a symlink to a file outside the repo is refused — exit 1, nothing written, the outside file unchanged (#120)", () => {
+  const fx = stateFixture();
+  const outside = path.join(path.dirname(fx.state), "outside.txt");
+  fs.writeFileSync(outside, "keep\n");
+  fs.mkdirSync(path.dirname(fx.out), { recursive: true });
+  fs.symlinkSync(outside, fx.out);
+  const r = runCli(fx);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^runjson: not written: audits\/2026-11-30-audit\.json is a symlink/);
+  assert.equal(r.stdout, "");
+  assert.equal(fs.readFileSync(outside, "utf8"), "keep\n");
+  assert.ok(fs.lstatSync(fx.out).isSymbolicLink());
 });
 
 test("buildRun: no cap → no heldBy key; nothing ran → overall.score is null; an unscored grades.json gives no dimension score", () => {
@@ -302,6 +317,17 @@ test("state: an audited sub-folder matches its census paths (--relative) and ign
   sibling(fx, { dims: { architecture: 80 }, commit: A });
   assert.equal(runCli(fx).status, 0);
   assert.equal(readOut(fx).state.dims.architecture.changedSince, 1);
+});
+
+test("changedSinceOf: a diff naming more than 1 MiB of paths still counts (no ENOBUFS read as null)", () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "runjson-big-"));
+  git(repo, "init", "-q");
+  fs.writeFileSync(path.join(repo, "a.txt"), "1");
+  git(repo, "add", "-A"); git(repo, "commit", "-qm", "a");
+  const c1 = git(repo, "rev-parse", "HEAD");
+  const { paths, commit: c2 } = commitManyFiles(repo, { dir: "vendor" });
+  assert.ok(paths.reduce((n, p) => n + p.length + 1, 0) > 1024 * 1024, "the fixture's --name-only output is past 1 MiB");
+  assert.equal(changedSinceOf(repo, c1, c2, [paths[0]]), 1);
 });
 
 test("state: changedSince is null when the entry commit is unknown to git, or the census has no scope for the dimension", () => {

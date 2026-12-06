@@ -449,6 +449,30 @@ describe('StateView live boxes', () => {
     expect(screen.queryByRole('group', { name: /run of security/ })).not.toBeInTheDocument();
   });
 
+  // A refused or failed launch never made a loop: the dismissal names the launch record instead.
+  const launchOnly = () => boxOf(launchRec({ status: 'failed', reason: 'the dashboard answered 500' }), null, { state: 'ended' });
+
+  it('× on a launch-only box posts its launchId, and the box goes', async () => {
+    const fetchMock = await show(view({ tests: launchOnly() }, { live: false }));
+    fireEvent.click(within(box('tests')).getByRole('button', { name: 'Dismiss' }));
+    await tick();
+    expect(fetchMock).toHaveBeenCalledWith(`/api/rows/${ID}/live/dismiss`, expect.objectContaining({ method: 'POST', body: JSON.stringify({ launchId: 'L1' }) }));
+    expect(screen.queryByRole('group', { name: /run of tests$/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [409, { message: 'tests is running on this repo: one run at a time', code: 'run-live' }],
+    [404, { message: 'no such run' }]
+  ])('a dismissal the server answers %i keeps the box', async (status, body) => {
+    const fetchMock = await show(view({ tests: launchOnly() }, { live: false }));
+    const base = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string, init?: { method?: string }) => (url === `/api/rows/${ID}/live/dismiss` ? json(body, status) : base(url, init)));
+    fireEvent.click(within(box('tests')).getByRole('button', { name: 'Dismiss' }));
+    await tick();
+    expect(fetchMock).toHaveBeenCalledWith(`/api/rows/${ID}/live/dismiss`, expect.objectContaining({ method: 'POST' }));
+    expect(within(box('tests')).getByText('the dashboard answered 500')).toBeInTheDocument();
+  });
+
   it('a box with no word keeps the run live and still carries ×', async () => {
     const quiet = boxOf(launchRec(), null, { state: 'live', noWord: true, quietMin: 7 });
     await show(view({ runtime: quiet }));

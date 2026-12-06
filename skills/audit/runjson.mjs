@@ -9,6 +9,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { writeAuditsFile } from "./audits-write.mjs";
 import { findTranscript } from "./checkpoint.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
@@ -167,7 +168,7 @@ export function siblingRecords(outPath) {
 export function changedSinceOf(repoRoot, entryCommit, runCommit, files) {
   if (!entryCommit || !runCommit || !Array.isArray(files)) return null;
   try {
-    const out = gitSafe(repoRoot, ["-c", "core.quotePath=false", "diff", "--name-only", "--relative", entryCommit, runCommit], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const out = gitSafe(repoRoot, ["-c", "core.quotePath=false", "diff", "--name-only", "--relative", entryCommit, runCommit], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
     const scope = new Set(files);
     return out.split("\n").filter((p) => p !== "" && scope.has(p)).length;
   } catch {
@@ -212,8 +213,12 @@ function main(argv) {
     process.stderr.write(`runjson: not written:\n${errors.map((e) => `  - ${e}`).join("\n")}\n`);
     return 1;
   }
-  fs.mkdirSync(path.dirname(out), { recursive: true });
-  fs.writeFileSync(out, `${JSON.stringify(run, null, 2)}\n`);
+  try {
+    writeAuditsFile(out, `${JSON.stringify(run, null, 2)}\n`);
+  } catch (err) {
+    process.stderr.write(`runjson: not written: ${err.message}\n`);
+    return 1;
+  }
   process.stdout.write(`${out}\n`);
   return 0;
 }

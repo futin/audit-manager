@@ -58,8 +58,9 @@ dimension run full, with reason `no coverage ledger`, `coverage ledger unreadabl
 then writes a fresh ledger over it. Never hand-repair a ledger.
 
 Every write goes through `writeLedgerFile` (`record.mjs`, `seed-ledger.mjs`), which refuses an `audits` folder or `coverage.json` that is a symlink: the
-audited checkout is untrusted, git stores symlinks, and following one would overwrite a file outside the repo. `merge-ledger.mjs` writes only after
-both conflict sides parse as JSON, which a symlink's blob never does.
+audited checkout is untrusted, git stores symlinks, and following one would overwrite a file outside the repo. It is built on `writeAuditsFile`
+(`audits-write.mjs`), the rule every write under `audits/` shares; `merge-ledger.mjs` writes its merged ledger through that too, and only after both
+conflict sides parse as JSON.
 
 ## Writing
 

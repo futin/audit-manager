@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -173,6 +174,42 @@ test("CLI prints renderReport's markdown", () => {
   const r = spawnSync(process.execPath, [CLI, RUN_FILE], { encoding: "utf8" });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, renderReport(fixture()));
+});
+
+/** A tmp repo with an empty audits/ folder, and outside it a dir the tests can point a dangling link into. */
+function outDir() {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "render-report-")));
+  fs.mkdirSync(path.join(root, "repo", "audits"), { recursive: true });
+  return { root, audits: path.join(root, "repo", "audits") };
+}
+
+test("CLI --out writes the stdout rendering to the file and prints its path", () => {
+  const { audits } = outDir();
+  const md = path.join(audits, "2026-12-05-audit.md");
+  const r = spawnSync(process.execPath, [CLI, RUN_FILE, "--out", md], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, `${md}\n`);
+  assert.equal(fs.readFileSync(md, "utf8"), renderReport(fixture()));
+});
+
+test("CLI --out on a dangling .md symlink is refused — exit 1, nothing created at the link target (#120)", () => {
+  const { root, audits } = outDir();
+  const target = path.join(root, "never.md");
+  const md = path.join(audits, "2026-12-05-audit.md");
+  fs.symlinkSync(target, md);
+  const r = spawnSync(process.execPath, [CLI, RUN_FILE, "--out", md], { encoding: "utf8" });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^render-report: not written: audits\/2026-12-05-audit\.md is a symlink/);
+  assert.equal(r.stdout, "");
+  assert.equal(fs.existsSync(target), false);
+});
+
+test("CLI: no run.json, two positionals, an unknown flag or --out with no value → exit 2 with usage", () => {
+  for (const args of [[], [RUN_FILE, RUN_FILE], [RUN_FILE, "--nope"], [RUN_FILE, "--out"]]) {
+    const r = spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
+    assert.equal(r.status, 2, args.join(" "));
+    assert.equal(r.stderr, "usage: render-report.mjs <run.json> [--out <report.md>]\n");
+  }
 });
 
 /** The fixture with scores on its four dimensions and an overall line in the new shape. */

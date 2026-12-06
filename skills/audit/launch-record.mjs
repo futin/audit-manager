@@ -76,27 +76,75 @@ export function listLaunches(home, repo) {
   return { launches, skipped, skippedFiles };
 }
 
+const LOCK_WAIT_MS = 2_000; // how long a writer waits for another one's lock before giving up
+const LOCK_STALE_MS = 10_000; // a lock older than this was left by a writer that died holding it
+const LOCK_RETRY_MS = 5; // the most a waiter sleeps between tries, jittered so two waiters do not retry in step
+
+/** A synchronous sleep: every caller of updateLaunch is synchronous (the server, the trace CLI, the /improve driver). */
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
 /**
- * Re-reads `file`, applies only the fields `writer` owns (§7.5), moves `status` only forward, sets `updatedAt` and writes it back.
- * Returns `{ record }` or `{ error }`.
+ * Takes `<file>.lock` (exclusive create, the pid and a timestamp inside). `"taken"`, `"busy"` once LOCK_WAIT_MS has passed with another writer holding it,
+ * or `"absent"` when the launches directory does not exist (there is no record to protect, and the read that follows reports it). A lock older than
+ * LOCK_STALE_MS is removed and the take retried.
+ */
+function takeLock(lock) {
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    try {
+      const fd = fs.openSync(lock, "wx");
+      try {
+        fs.writeSync(fd, `${process.pid} ${new Date().toISOString()}\n`);
+      } finally {
+        fs.closeSync(fd);
+      }
+      return "taken";
+    } catch (e) {
+      if (e.code === "ENOENT") return "absent";
+      if (e.code !== "EEXIST") throw e;
+    }
+    try {
+      if (Date.now() - fs.statSync(lock).mtimeMs > LOCK_STALE_MS) {
+        fs.rmSync(lock, { force: true });
+        continue;
+      }
+    } catch {
+      continue; // released between the take and the stat: try again at once
+    }
+    if (Date.now() >= deadline) return "busy";
+    sleep(1 + Math.floor(Math.random() * LOCK_RETRY_MS));
+  }
+}
+
+/**
+ * Re-reads `file`, applies only the fields `writer` owns (§7.5), moves `status` only forward, sets `updatedAt` and writes it back, all under `<file>.lock`
+ * so the board, the trace and the /improve driver (separate processes) never interleave a read-patch-write and drop each other's fields.
+ * Returns `{ record }`, or `{ error }` — `<file>: locked` when another writer held the lock for LOCK_WAIT_MS, and then nothing is written.
  */
 export function updateLaunch(file, writer, patch, now) {
-  const read = readLaunch(file);
-  if (read.error) return read;
-  const record = { ...read.record };
-  const fields = writer === "board" ? BOARD_FIELDS : SKILL_FIELDS;
-  const statuses = writer === "board" ? BOARD_STATUS : SKILL_STATUS;
-  for (const [key, value] of Object.entries(patch ?? {})) {
-    if (fields.has(key)) record[key] = value;
+  const lock = `${file}.lock`;
+  const held = takeLock(lock);
+  if (held === "busy") return { error: `${file}: locked` };
+  try {
+    const read = readLaunch(file);
+    if (read.error) return read;
+    const record = { ...read.record };
+    const fields = writer === "board" ? BOARD_FIELDS : SKILL_FIELDS;
+    const statuses = writer === "board" ? BOARD_STATUS : SKILL_STATUS;
+    for (const [key, value] of Object.entries(patch ?? {})) {
+      if (fields.has(key)) record[key] = value;
+    }
+    if (statuses.has(patch?.status) && record.status === "starting") {
+      record.status = patch.status;
+      // The board's own `failed` (the dashboard refused the spawn) carries the dashboard's reason; `reason` is otherwise the skill's field.
+      if (writer === "board" && typeof patch.reason === "string") record.reason = patch.reason;
+    }
+    record.updatedAt = now.toISOString();
+    writeLaunch(file, record);
+    return { record };
+  } finally {
+    if (held === "taken") fs.rmSync(lock, { force: true });
   }
-  if (statuses.has(patch?.status) && record.status === "starting") {
-    record.status = patch.status;
-    // The board's own `failed` (the dashboard refused the spawn) carries the dashboard's reason; `reason` is otherwise the skill's field.
-    if (writer === "board" && typeof patch.reason === "string") record.reason = patch.reason;
-  }
-  record.updatedAt = now.toISOString();
-  writeLaunch(file, record);
-  return { record };
 }
 
 const ms = (iso) => {
@@ -116,12 +164,14 @@ function aged(stamps, now, window) {
 /** The §6 rule: `{ state: 'live' | 'lost' | 'ended', quietMin?, noWord? }`. `loop` is the launch's loop.json (or a loop typed by hand), or null/undefined. */
 export function liveness({ launch, loop, now }) {
   if (launch.outcome || launch.dismissedAt || loop?.outcome) return { state: "ended" };
-  if (launch.status === "starting") {
+  // A record still `starting` whose loop exists did start: the skill's own `started` write-back may simply not have landed. The loop decides.
+  const status = launch.status === "starting" && loop ? "started" : launch.status;
+  if (status === "starting") {
     if (launch.surface === "desktop") return { state: "live" };
     const r = aged([launch.updatedAt, launch.startedAt], now, STARTING_WINDOW);
     return r.state === "live" ? { state: "live" } : { state: "lost", quietMin: r.quietMin };
   }
-  if (launch.status !== "started") return { state: "ended" };
+  if (status !== "started") return { state: "ended" };
 
   if (launch.loopId || loop) {
     const r = loop ? aged([loop.beat, loop.startedAt], now, BEAT_WINDOW) : aged([launch.beat, launch.updatedAt, launch.startedAt], now, BEAT_WINDOW);
@@ -176,20 +226,33 @@ function launchWhat(launch, loop) {
 
 const loopWhat = (loop) => (typeof loop.dimension === "string" && loop.dimension !== "" ? loop.dimension : dimsWhat(loop.dims));
 
+/**
+ * The loop a launch record belongs to: the one its `loopId` names, else the one whose `launch` names the record (the driver writes `launch` into loop.json
+ * before it writes `loopId` back into the record, and that write-back can fail), else null. `loops` carry their `loopId`. The one pairing rule: the gate
+ * below and the board's run view (server/src/launches/run-view.ts, through the Skill bridge) both use it, so they cannot disagree about a run.
+ */
+export function pairLoop(record, loops) {
+  const byId = typeof record.loopId === "string" && record.loopId !== "" ? loops.find((l) => l.loopId === record.loopId) : undefined;
+  return byId ?? loops.find((l) => typeof l.launch === "string" && l.launch === record.launchId) ?? null;
+}
+
 /** Whether `repo` has a live run: a live launch record, or a live loop.json however it was started. `exceptLaunchId` skips that record and its loop. */
 export function isRepoBusy(home, repo, now, { exceptLaunchId } = {}) {
+  const loops = listLoops(home, repo).map(({ id, loop }) => ({ ...loop, loopId: id }));
   const claimed = new Set();
   for (const { record } of listLaunches(home, repo).launches) {
+    const loop = pairLoop(record, loops);
     if (record.loopId) claimed.add(record.loopId);
+    if (loop) claimed.add(loop.loopId);
     if (record.launchId === exceptLaunchId) continue;
-    const loop = readLoop(home, record.loopId);
     if (liveness({ launch: record, loop, now }).state === "live") {
-      return { busy: true, what: launchWhat(record, loop), launchId: record.launchId, ...(record.loopId ? { loopId: record.loopId } : {}) };
+      const loopId = loop?.loopId ?? record.loopId;
+      return { busy: true, what: launchWhat(record, loop), launchId: record.launchId, ...(loopId ? { loopId } : {}) };
     }
   }
-  for (const { id: loopId, loop } of listLoops(home, repo)) {
-    if (claimed.has(loopId) || (exceptLaunchId && loop.launch === exceptLaunchId)) continue;
-    if (liveness({ launch: { status: "started", loopId }, loop, now }).state === "live") return { busy: true, what: loopWhat(loop), loopId };
+  for (const loop of loops) {
+    if (claimed.has(loop.loopId) || (exceptLaunchId && loop.launch === exceptLaunchId)) continue;
+    if (liveness({ launch: { status: "started", loopId: loop.loopId }, loop, now }).state === "live") return { busy: true, what: loopWhat(loop), loopId: loop.loopId };
   }
   return { busy: false };
 }

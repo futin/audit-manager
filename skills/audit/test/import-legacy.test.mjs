@@ -457,3 +457,13 @@ test("a scoped prior and the oldest root report on the same day get distinct run
     assert.equal(new Set(found).size, found.length, found.join());
   }
 });
+
+test("--write with a committed audits symlink to a folder outside the repo writes no record there, exit 1 naming the link (#120)", () => {
+  const outside = makeLegacyRepo({ "2026-08-27-audit.md": fx("bullets-heading.md") });
+  const repo = makeLegacyRepo({ "x.ts": "x\n" });
+  fs.symlinkSync(outside, at(repo, "audits"));
+  const r = run(["--repo", repo, "--write", "--no-register"]);
+  assert.equal(r.code, 1);
+  assert.match(r.stdout + r.stderr, /audits is a symlink — refusing to write through it/);
+  assert.deepEqual(fs.readdirSync(outside), ["2026-08-27-audit.md"]);
+});

@@ -20,7 +20,8 @@ function section(prefix) {
 
 test("SKILL.md names every script and $STATE file the incremental run depends on", () => {
   for (const name of [
-    "scope.mjs", "record.mjs", "reconcile.mjs", "grade.mjs", "runjson.mjs", "render-report.mjs", "merge-ledger.mjs", "seed-ledger.mjs", "register.mjs",
+    "scope.mjs", "record.mjs", "reconcile.mjs", "grade.mjs", "runjson.mjs", "render-report.mjs", "report-path.mjs", "merge-ledger.mjs", "seed-ledger.mjs",
+    "register.mjs",
     "agents.json", "findings.json", "census-findings.mjs", "census-findings.json",
   ]) {
     assert.ok(doc.includes(name), `SKILL.md does not mention ${name}`);

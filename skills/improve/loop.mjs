@@ -161,12 +161,13 @@ export async function realInstall(cwd) {
 /**
  * One headless session, backlog-manager's dispatch line: `claude -p <prompt> --output-format stream-json --verbose --permission-mode auto
  * [--add-dir <addDir>] -n <name>` in `cwd`, stdout and stderr appended to `outFile` / `errFile`. `addDir` is the loop dir, outside `cwd`, where the
- * session writes its JSON report: named so that write is allowed rather than left to auto mode's judgement. Killed at `timeoutMs`. Resolves
+ * session writes its JSON report: named so that write is allowed rather than left to auto mode's judgement. Killed at `timeoutMs`; SIGKILL after `graceMs`
+ * if the group ignores SIGTERM. Resolves
  * `{ status, timedOut }`, plus `error` when the process could not start, exactly once (a spawn failure emits both `error` and `close`); never rejects.
  * `onSession(id)` is called once with the `session_id` of the stream-json `init` event, found by reading `outFile` as it grows (every `sessionPollMs`)
  * and once more at exit. `command` is a test seam.
  */
-export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutMs, addDir, command = "claude", onSession, sessionPollMs = 500 }) {
+export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutMs, graceMs = 2000, addDir, command = "claude", onSession, sessionPollMs = 500 }) {
   return new Promise((resolve) => {
     const out = fs.openSync(outFile, "a");
     const err = fs.openSync(errFile, "a");
@@ -215,7 +216,7 @@ export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutM
     let settled = false;
     const timer = setTimeout(() => {
       timedOut = true;
-      if (child.pid) killGroup(child.pid);
+      if (child.pid) terminate(child.pid, graceMs);
     }, timeoutMs);
     const done = (status, error) => {
       if (settled) return;
@@ -447,7 +448,13 @@ export async function runLoop(o) {
     await writeCiLog(wt, view, logFile);
     await git(wt, "reset", "--hard");
     await git(wt, "clean", "-fd");
-    const before = (await git(wt, "rev-parse", branch)).trim();
+    // Recorded once, before the session can commit: a resume after a killed CI-fix session then measures from where the fix began, so a commit the
+    // killed session already made is judged (audits/ guard, "made no commit") together with the respawned session's.
+    if (typeof step.ciBase !== "string") {
+      step.ciBase = (await git(wt, "rev-parse", branch)).trim();
+      save();
+    }
+    const before = step.ciBase;
     const file = path.join(dir, `ci-fix-r${n}.json`);
     fs.rmSync(file, { force: true });
     const prompt = `/improve-round ${dim} ci-fix round ${n} loop ${dir} log ${logFile}`;
@@ -465,6 +472,7 @@ export async function runLoop(o) {
     if (touched.length) fail(`${where}: the CI-fix commit changes ${touched.join(", ")}; nothing pushed, PR left open`);
     await git(wt, "push", "origin", branch);
     step.at = "pr-fix";
+    delete step.ciBase;
     where = `round ${n} pr-fix (PR #${pr.number})`;
     save();
     return after;
