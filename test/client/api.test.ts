@@ -1,4 +1,4 @@
-import { ApiDownError, ApiError, REQUEST_TIMEOUT_MS, getJson, isAbort } from '../../client/src/lib/api';
+import { ApiDownError, ApiError, LAUNCH_TIMEOUT_MS, REQUEST_TIMEOUT_MS, getJson, isAbort, postLaunch } from '../../client/src/lib/api';
 
 type Reply = { status: number; body: string };
 function reply({ status, body }: Reply) {
@@ -93,6 +93,28 @@ describe('api client timeout and cancellation', () => {
     const err = await p;
     expect(err).toBeInstanceOf(ApiDownError);
     expect((err as Error).message).toBe('The board API did not answer in 15 s.');
+  });
+
+  it('LAUNCH_TIMEOUT_MS is 30 s', () => {
+    expect(LAUNCH_TIMEOUT_MS).toBe(30_000);
+  });
+
+  it('a stalled launch is still pending at 15 s and rejects with ApiDownError naming 30 s at LAUNCH_TIMEOUT_MS', async () => {
+    stall();
+    let settled: unknown = 'pending';
+    const p = postLaunch('cad', { kind: 'measure', surface: 'dashboard', dims: null, depth: 'deep', serial: false, full: false }).then(
+      () => 'resolved',
+      (e) => e
+    );
+    void p.then((v) => (settled = v));
+    await jest.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+    expect(settled).toBe('pending');
+    await jest.advanceTimersByTimeAsync(LAUNCH_TIMEOUT_MS - REQUEST_TIMEOUT_MS - 1);
+    expect(settled).toBe('pending');
+    await jest.advanceTimersByTimeAsync(1);
+    const err = await p;
+    expect(err).toBeInstanceOf(ApiDownError);
+    expect((err as Error).message).toBe('The board API did not answer in 30 s.');
   });
 
   it('a body that stalls after the headers also times out', async () => {

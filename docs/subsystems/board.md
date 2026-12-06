@@ -173,7 +173,9 @@ the first's record and gets `run-live`. Under the lock it checks `isRepoBusy`, t
 `/improve <dim> to <target> max <rounds> --launch <id>`); then spawns outside the lock and records the `sessionId`. Only on a refusal — a non-2xx answer, or
 a dashboard it could not reach — does it set `status: 'failed'` with the dashboard's reason and answer 502. When the 15 s spawn budget runs out, or the
 dashboard answers 2xx with no session id (a desktop launch held in the app), the outcome is unknown and a session may exist, so it writes nothing more and
-answers 200: the record stays `starting`, and the liveness windows below, or the skill's own `started`, decide what it becomes. A launch record is schema 1,
+answers 200: the record stays `starting`, and the liveness windows below, or the skill's own `started`, decide what it becomes. The whole chain — health and
+project (3 s each) then the spawn (15 s) — can take ~21 s, so the client waits up to `LAUNCH_TIMEOUT_MS` (30 s) for `POST /api/rows/:row/launches` rather
+than the 15 s every other request gets. A launch record is schema 1,
 owned by [`launch-record.mjs`](../../skills/audit/launch-record.mjs), which the server, the audit skill's trace and the `/improve` driver all write through:
 each writer takes `<file>.lock` (an exclusive create; it waits up to 2 s, and breaks a lock older than 10 s that a dead writer left), re-reads the file,
 writes it back by temp file plus rename and drops the lock, so writers in separate processes never interleave and drop each other's fields. A writer that
@@ -186,7 +188,9 @@ loop whose `launch` names the record — the one rule the one-run gate uses too,
 typed by hand. A dismissal names the run by `launchId`, or by `loopId`, which matches the loop's id or the record's own when its loop.json is missing. A file that does not parse, or has another
 schema or foreign field types, is skipped and logged once. `toBox` is one pure function from record, loop and liveness to the box the client draws
 ([`RunBox.tsx`](../../client/src/views/State/RunBox.tsx), [`RunModal.tsx`](../../client/src/views/State/RunModal.tsx)); the client refetches the view every
-5 s while it is live ([`useLiveRun`](../../client/src/hooks/useLiveRun.ts)), and once at once after the Run modal's launch is accepted. A greyed Run's
+5 s while it is live ([`useLiveRun`](../../client/src/hooks/useLiveRun.ts)), and once at once after the Run modal's launch is accepted. A launch the modal
+could not confirm (an `ApiDownError`: timed out or unreachable) re-reads the run view once, and shows the run's run-live note instead of the error if one
+started. A greyed Run's
 `run-live` hover uses the view's `what`, the same words as the 409. A box shows the head ("Auditing · quick", "Improving · 2 of 3", "Reached 100",
 "PR open · merge it", "Failed", "Lost"), the elapsed time, the steps (audit, PR, merge), a Session button, the PR buttons and the run's one-line `reason`. An
 ended box stays until dismissed or until the next run on that dimension starts. The Session link is the dashboard's page for `loop.json` `step.session`, or
@@ -221,7 +225,8 @@ changes (its latest run id or run count), keeping the old answer on screen until
 [`api.ts`](../../client/src/lib/api.ts) separates two failures. A network error, or an empty or non-JSON 5xx (what Vite's proxy answers when the API
 container is down), is `ApiDownError`, and the shell replaces the page with a Retry panel. Anything else is `ApiError` with the API's message and, on a 404,
 its machine code from [`shared/errors.ts`](../../shared/errors.ts) (`no-such-repo`, `no-such-run`, `report-missing`); the client branches on the code,
-never on the message text. Every request is abandoned after `REQUEST_TIMEOUT_MS` (15 s, headers and body together) as `ApiDownError`, so an API that
+never on the message text. Every request is abandoned after `REQUEST_TIMEOUT_MS` (15 s, headers and body together) as `ApiDownError` — except a launch,
+which gets `LAUNCH_TIMEOUT_MS` (30 s) — so an API that
 accepts the connection and then stalls still shows the Retry panel. A caller may pass an `AbortSignal`; aborting it rejects with an `AbortError`, never
 `ApiDownError`, so a superseded request never shows the panel. The shell and `useRowLoad` abort their own superseded requests.
 
@@ -407,5 +412,5 @@ finding modal over Trends, walking this list; the modal state is local. "All N o
     - skills/audit/launch-record.mjs
     - Dockerfile
   kind: subsystem
-  verified: e3fbfdbde5796355aafe1205e97186480a536d1d
+  verified: 18551edb808d6dfb0edd74c6edaed28283f7db03
 -->
