@@ -1469,6 +1469,17 @@ test("docs-sync: a code-span link and a repo-root link on a current planned doc 
   assert.deepEqual(filed, []);
 });
 
+test("docs-sync: a tracked doc deleted from the working tree or named in non-ASCII keeps the verdict, no planError", () => {
+  const { dir, write, commit } = makeDocsSyncRepo();
+  write("docs/subsystems/café.md", "# Café\n");
+  write("docs/.docs-sync.yml", N9_PLAN.replace("out-of-scope:", "  - path: docs/subsystems/café.md\n    kind: subsystem\nout-of-scope:"));
+  commit("non-ascii doc");
+  fs.unlinkSync(path.join(dir, "docs/subsystems/stale.md"));
+  const census = runCensus(dir);
+  assert.equal(Object.hasOwn(census.docs, "planError"), false, census.docs.planError);
+  assert.equal(census.docs.docs.find((d) => d.path === "docs/subsystems/café.md")?.sync?.state, "untracked");
+});
+
 test("docs-sync: the docs scope is the planned docs", () => {
   const { dir } = makeDocsSyncRepo();
   const census = runCensus(dir);
@@ -1543,11 +1554,13 @@ test("docs-sync: a checker that failed to load degrades to today's section plus 
 
 test("docs-sync: a snapshot that throws for another reason sets planError", () => {
   const { dir } = makeDocsSyncRepo();
-  fs.unlinkSync(path.join(dir, "docs/subsystems/stale.md"));
-  const result = runCensus(dir);
+  const result = runCensus(dir, {
+    docsSync: () => {
+      throw new Error("EACCES: permission denied, open 'docs/overview.md'\n    at a stack line");
+    },
+  });
   notPromise(result);
-  assert.equal(typeof result.docs.planError, "string");
-  assert.ok(result.docs.planError.length > 0);
+  assert.equal(result.docs.planError, "EACCES: permission denied, open 'docs/overview.md'");
   assert.equal(Object.hasOwn(result.docs, "plan"), false);
 });
 
