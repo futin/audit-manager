@@ -68,6 +68,22 @@ describe('rows API', () => {
     expect(rows[1]).toMatchObject({ state: 'ok', runCount: 1, unreadable: [] });
   });
 
+  it('a record whose cost lacks auditors and skeptics is unreadable, and state, trends and the run list still answer 200', async () => {
+    const bad = runAt('20261130T090000-aaaaaaa');
+    bad.cost = { agents: 3 } as never;
+    const p = makeRepo(root, 'costly', [
+      { file: '2026-11-29-audit.json', run: runAt('20261129T090000-bbbbbbb') },
+      { file: '2026-11-30-audit.json', run: bad }
+    ]);
+    writeRegistry(home, [entry(p)]);
+    const { rows } = (await get('/api/rows').expect(200)).body;
+    expect(rows[0]).toMatchObject({ state: 'ok', runCount: 1 });
+    expect(rows[0].unreadable).toEqual([{ file: '2026-11-30-audit.json', cause: expect.stringMatching(/^cost\.auditors /) }]);
+    await get(`/api/rows/${rowId(p)}/state`).expect(200);
+    await get(`/api/rows/${rowId(p)}/trends?last=all`).expect(200);
+    await get(`/api/rows/${rowId(p)}/runs`).expect(200);
+  });
+
   it('row summary', async () => {
     const p = makeRepo(root, 'a', [{ file: '2026-11-29-audit.json', run: baseRun() }]);
     writeRegistry(home, [entry(p)]);
@@ -410,6 +426,49 @@ describe('rows API', () => {
       const row = await rowOf(p);
       expect(row.latest).toEqual({ runId: r2, open: { C: 0, I: 1, M: 5 } });
       expect(row.repoState.dims.docs).toMatchObject({ score: 90 });
+    });
+
+    describe('two files with one runId whose name order disagrees with the newer-file rule (-audit-2 sorts first, -audit-3 is newer)', () => {
+      const OLDER_OPEN = { C: 1, I: 0, M: 0 };
+      const NEWER_OPEN = { C: 0, I: 1, M: 5 };
+      let base: string;
+      beforeEach(() => {
+        const older = (runId: string) => measuredRun(runId, { docs: 60 }, [], { findings: [finding('F-1', 'Critical', ['docs'])] });
+        const p = makeRepo(root, 'dup-run', [
+          { file: '2026-11-20-audit-2.json', run: older(r1) },
+          { file: '2026-11-20-audit-3.json', run: measuredRun(r1, { docs: 80 }) },
+          { file: '2026-12-01-audit-2.json', run: older(r2) },
+          { file: '2026-12-01-audit-3.json', run: measuredRun(r2, { docs: 90 }) }
+        ]);
+        writeFileSync(join(p, 'audits', '2026-12-01-audit-2.md'), '# older copy\n');
+        writeFileSync(join(p, 'audits', '2026-12-01-audit-3.md'), '# newer copy\n');
+        writeRegistry(home, [entry(p)]);
+        base = `/api/rows/${rowId(p)}/runs`;
+      });
+
+      it('the run list has one entry per run id, each with the newer file\'s open counts', async () => {
+        const list = (await get(base).expect(200)).body;
+        expect(list.map((r: { runId: string; open: object }) => [r.runId, r.open])).toEqual([
+          [r1, NEWER_OPEN],
+          [r2, NEWER_OPEN]
+        ]);
+      });
+
+      it('the run detail opens the newer file, with its open counts', async () => {
+        const d = (await get(`${base}/${r2}`).expect(200)).body;
+        expect(d.file).toBe('2026-12-01-audit-3.json');
+        expect(d.open).toEqual(NEWER_OPEN);
+        expect(d.open).not.toEqual(OLDER_OPEN);
+      });
+
+      it('the run detail\'s prior is the earlier run id, never the other copy of the run opened', async () => {
+        expect((await get(`${base}/${r2}`).expect(200)).body.prior).toEqual({ runId: r1, runDay: '2026-11-20' });
+        expect((await get(`${base}/${r1}`).expect(200)).body.prior).toBeNull();
+      });
+
+      it('the report is the newer file\'s markdown', async () => {
+        expect((await get(`${base}/${r2}/report`).expect(200)).text).toBe('# newer copy\n');
+      });
     });
 
     it('an all-unscored repo: overall nulls, mean null', async () => {

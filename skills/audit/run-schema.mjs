@@ -52,6 +52,30 @@ function censusErrors(census) {
   return errors;
 }
 
+const USAGE_KEYS = ["inputTotal", "input", "cacheRead", "cacheCreation", "output", "messages"];
+
+/**
+ * Problems with `cost`, as sentences: absent or null is fine (imported records carry null); otherwise `agents` and every `auditors` / `skeptics` token
+ * field must be a number of at least 0, so the board's `inputTokensOf` never reads a field that is not there.
+ * @param {unknown} cost
+ * @returns {string[]}
+ */
+function costErrors(cost) {
+  if (cost === undefined || cost === null) return [];
+  if (!isObject(cost)) return ["cost must be an object or null"];
+  const errors = [];
+  if (!isCount(cost.agents)) errors.push("cost.agents must be a number of at least 0");
+  for (const side of ["auditors", "skeptics"]) {
+    const usage = cost[side];
+    if (!isObject(usage)) {
+      errors.push(`cost.${side} must be an object of token counts`);
+      continue;
+    }
+    for (const key of USAGE_KEYS) if (!isCount(usage[key])) errors.push(`cost.${side}.${key} must be a number of at least 0`);
+  }
+  return errors;
+}
+
 /** Problems with a run.json, as sentences; empty when it is valid. */
 export function validateRun(run) {
   if (!run || typeof run !== "object") return ["run.json is not an object"];
@@ -79,6 +103,7 @@ export function validateRun(run) {
   }
   if (run.overall?.heldBy !== undefined && typeof run.overall.heldBy !== "string") errors.push("overall.heldBy must be a dimension name");
   errors.push(...censusErrors(run.census));
+  errors.push(...costErrors(run.cost));
   if (!Array.isArray(run.findings)) return [...errors, "findings must be an array"];
   run.findings.forEach((f, i) => {
     const at = `finding ${i + 1}${f && f.id ? ` (${f.id})` : ""}`;

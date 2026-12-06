@@ -16,6 +16,7 @@ import {
   statusOf,
   checkLinks,
   slugify,
+  headingsOf,
   parsePlan,
   coversPath,
   overlapWarnings,
@@ -238,6 +239,24 @@ test('trackedDocs ignores markdown that git does not track', () => {
   assert.deepEqual(trackedDocs(r.dir).map((d) => d.path), ['README.md'])
 })
 
+test('trackedDocs skips a tracked doc deleted from the working tree instead of throwing', () => {
+  const r = repoFixture()
+  r.write('README.md', docWith(['src/a.ts']))
+  r.write('docs/gone.md', docWith(['src/a.ts']))
+  r.commit('init')
+  fs.rmSync(path.join(r.dir, 'docs/gone.md'))
+
+  assert.deepEqual(trackedDocs(r.dir).map((d) => d.path), ['README.md'])
+})
+
+test('trackedDocs reads a doc with a non-ASCII name under its real path', () => {
+  const r = repoFixture()
+  r.write('docs/café.md', docWith(['src/a.ts']))
+  r.commit('init')
+
+  assert.deepEqual(trackedDocs(r.dir).map((d) => d.path), ['docs/café.md'])
+})
+
 test('statusOf reports a doc with no baseline as unstamped', () => {
   const r = repoFixture()
   r.write('README.md', docWith(['src/a.ts']))
@@ -314,6 +333,27 @@ test('slugify anchors a heading containing a markdown link by its link text', ()
   // so the URL never contributes characters to the slug.
   assert.equal(slugify('Core pipeline ([packages/core](../packages/core/))'), 'core-pipeline-packagescore')
   assert.equal(slugify('Comparator ([indexComparison.ts](../src/indexComparison.ts))'), 'comparator-indexcomparisonts')
+})
+
+test('slugify keeps non-ASCII letters and numbers, as GitHub does', () => {
+  assert.equal(slugify('Café'), 'café')
+  assert.equal(slugify('Über die Größe'), 'über-die-größe')
+  assert.equal(slugify('日本語 ok'), '日本語-ok')
+  assert.equal(slugify('snake_case & ü'), 'snake_case--ü')
+})
+
+test('headingsOf suffixes a repeated slug -1, -2, as GitHub does', () => {
+  assert.deepEqual(headingsOf('# Doc\n\n## Notes\n\n## Notes\n\n## Notes\n'), ['doc', 'notes', 'notes-1', 'notes-2'])
+  // The suffixed slug is itself taken, so the counter moves past it.
+  assert.deepEqual(headingsOf('## A\n\n## A-1\n\n## A\n'), ['a', 'a-1', 'a-2'])
+})
+
+test('checkLinks resolves a non-ASCII anchor and the second of two same-named headings', () => {
+  const r = repoFixture()
+  r.write('README.md', '# R\n')
+  r.commit('init')
+  const text = '# Doc\n\n## Café\n\n## Notes\n\n## Notes\n\nSee [c](#café), [n](#notes-1) and [x](#notes-2).\n'
+  assert.deepEqual(checkLinks(r.dir, 'README.md', text), [{ line: 9, target: '#notes-2', reason: 'no such heading in this doc' }])
 })
 
 test('checkLinks accepts a link to a file that exists', () => {
@@ -1024,6 +1064,45 @@ test('a malformed plan exits 2 and never downgrades silently', () => {
   const out = run('--repo', r.dir)
   assert.equal(out.status, 2)
   assert.match(out.stderr, /plan error:/)
+})
+
+test('a planned doc deleted from the working tree is reported planned-missing, not a crash', () => {
+  const r = greenPlanRepo()
+  fs.rmSync(path.join(r.dir, 'docs/overview.md'))
+
+  const out = run('--repo', r.dir)
+  assert.equal(out.stderr, '')
+  assert.equal(out.status, 1)
+  assert.match(out.stdout, /planned-missing: docs\/overview\.md/)
+  const snap = provenance.snapshot(r.dir)
+  assert.ok(snap.violations.includes('planned-missing: docs/overview.md is planned but missing on disk'), snap.violations.join('\n'))
+  assert.deepEqual(snap.docs, [])
+})
+
+test('an unplanned tracked doc deleted from the working tree is not reported unaccounted', () => {
+  const r = greenPlanRepo()
+  r.write('docs/stray.md', '# Stray\n')
+  r.commit('stray')
+  fs.rmSync(path.join(r.dir, 'docs/stray.md'))
+
+  assert.deepEqual(provenance.snapshot(r.dir).violations, [])
+})
+
+test('a planned doc with a non-ASCII name is judged under its real path', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  const base = r.commit('code')
+  r.write('docs/overview.md', kindDoc(['src/a.ts'], 'overview', base))
+  r.write('docs/subsystems/café.md', '# Café\n')
+  r.write(
+    PLAN_PATH,
+    `docs-sync-plan: 1\nlayout: standard-1\ndocs:\n  - path: docs/overview.md\n    kind: overview\n  - path: docs/subsystems/café.md\n    kind: subsystem\n`,
+  )
+  r.commit('docs')
+
+  const snap = provenance.snapshot(r.dir)
+  assert.deepEqual(snap.violations.filter((v) => !v.startsWith('planned-untracked: docs/subsystems/café.md')), [])
+  assert.deepEqual(snap.docs.map((d) => [d.path, d.state]), [['docs/overview.md', 'current'], ['docs/subsystems/café.md', 'untracked']])
 })
 
 // --- the migration claim, encoded permanently -----------------------------------

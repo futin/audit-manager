@@ -205,12 +205,17 @@ export function git(repo, args) {
   return r.status === 0 ? r.stdout.trim() : null
 }
 
+// The git-tracked files matching pathspecs that are also on disk, as real paths. `-z` because ls-files otherwise C-quotes any non-ASCII name
+// (core.quotePath), and it lists index entries, not files: a doc deleted but not committed is still listed, and planDrift's `planned-missing` is
+// what reports a planned one gone missing, so every reader here sees only files it can open.
+export function lsFiles(repo, pathspecs, run = git) {
+  return (run(repo, ['ls-files', '-z', '--', ...pathspecs]) ?? '')
+    .split('\0')
+    .filter((rel) => rel && fs.statSync(path.join(repo, rel), { throwIfNoEntry: false })?.isFile())
+}
+
 export function trackedDocs(repo, run = git) {
-  const listed = run(repo, ['ls-files', '--', '*.md'])
-  if (!listed) return []
-  return listed
-    .split('\n')
-    .filter(Boolean)
+  return lsFiles(repo, ['*.md'], run)
     .map((rel) => {
       const text = fs.readFileSync(path.join(repo, rel), 'utf8')
       return { path: rel, text, meta: parseStamp(text) }
@@ -453,7 +458,7 @@ export function planDrift(repo, plan, docs, run = git) {
     else if (!trackedPaths.has(entry.path)) drift.push(`planned-untracked: ${entry.path} is planned but not tracked (no docs-sync stamp closing the file, or not committed to git)`)
   }
 
-  const all = asIs ? [] : (run(repo, ['ls-files', '--', '*.md']) ?? '').split('\n').filter(Boolean)
+  const all = asIs ? [] : lsFiles(repo, ['*.md'], run)
   for (const rel of all) {
     // Tracked docs already got the more specific complaint above.
     if (planned.has(rel) || covered(rel) || trackedPaths.has(rel)) continue
@@ -473,7 +478,8 @@ export function slugify(heading) {
     // GitHub slugs the rendered text: a markdown link contributes its text, never its URL.
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .toLowerCase()
-    .replace(/[^\w\s-]/g, '')
+    // Unicode-aware, as GitHub's slugger is: letters, marks and numbers in any script survive (`## Café` → `café`), and so do `_` and `-`.
+    .replace(/[^\p{L}\p{M}\p{N}\s_-]/gu, '')
     .trim()
     // One hyphen per space, not per run: GitHub strips "&" and keeps the two
     // spaces around it, so "Reports & exit" anchors as "reports--exit".
@@ -482,11 +488,21 @@ export function slugify(heading) {
 
 // Headings outside fenced blocks: `stripCode` only decides which lines are headings, so a `# comment` inside a fenced shell block is not one. The
 // slug comes from the original line, because a heading's inline code span is part of its GitHub slug (`## The \`foo\` option` → `the-foo-option`).
+// A slug already taken in this doc gets GitHub's `-1`, `-2`, … suffix, skipping any suffixed form that is itself taken (`## Notes` twice → `notes`,
+// `notes-1`).
 export function headingsOf(text) {
   const raw = text.split('\n')
+  const seen = new Set()
   return stripCode(text)
     .split('\n')
-    .flatMap((line, i) => (/^#{1,6}\s/.test(line) ? [slugify(raw[i].replace(/^#+\s+/, ''))] : []))
+    .flatMap((line, i) => {
+      if (!/^#{1,6}\s/.test(line)) return []
+      const base = slugify(raw[i].replace(/^#+\s+/, ''))
+      let slug = base
+      for (let n = 1; seen.has(slug); n++) slug = `${base}-${n}`
+      seen.add(slug)
+      return [slug]
+    })
 }
 
 // Dead links and anchors in one doc, read through md-links.mjs's parser (code spans and fenced blocks are not links). A leading `/` is the repo root;
@@ -544,7 +560,7 @@ export function snapshot(repo, { git: run = git } = {}) {
 
   if (plan) {
     const stamped = new Set(tracked.map((d) => d.path))
-    const listed = new Set((run(repo, ['ls-files', '--', ...plan.docs.map((d) => d.path)]) ?? '').split('\n').filter(Boolean))
+    const listed = new Set(lsFiles(repo, plan.docs.map((d) => d.path), run))
     for (const p of plan.docs) {
       if (stamped.has(p.path) || !listed.has(p.path)) continue
       docs.push({ path: p.path, ...(p.kind ? { kind: p.kind } : {}), state: 'untracked', sources: [], deadLinks: [] })
