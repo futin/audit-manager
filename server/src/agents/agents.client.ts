@@ -14,6 +14,12 @@ export const SPAWN_TIMEOUT_MS = 15_000;
 
 type Answer = { ok: boolean; status: number; json: unknown };
 
+/**
+ * A spawn's outcome. `refused`: the dashboard said no (a non-2xx) or could not be reached, so nothing started. `unknown`: it took the request but no
+ * session id came back — the budget ran out, or a desktop launch is held in the app — so a session may exist and the launch must not be marked failed.
+ */
+export type SpawnAnswer = { sessionId: string } | { refused: string } | { unknown: string };
+
 export type AgentsConfig = { url: string; publicUrl: string; token: string };
 
 export type SpawnRequest = {
@@ -66,7 +72,7 @@ export class AgentsClient {
     return hit ? (hit.dirName as string) : null;
   }
 
-  async spawn(req: SpawnRequest): Promise<{ sessionId: string } | { refused: string }> {
+  async spawn(req: SpawnRequest): Promise<SpawnAnswer> {
     const body = {
       project: req.project,
       prompt: req.prompt,
@@ -76,17 +82,24 @@ export class AgentsClient {
       permissionMode: req.permissionMode,
       oneShot: req.oneShot
     };
-    const res = await this.call('POST', '/api/spawn', body, this.spawnTimeoutMs);
-    if (!res) return { refused: 'the dashboard did not answer' };
+    const res = await this.send('POST', '/api/spawn', body, this.spawnTimeoutMs);
+    if (res === 'timeout') return { unknown: 'the dashboard did not answer in time' };
+    if (res === 'unreachable') return { refused: 'the dashboard did not answer' };
     const answer = res.json as { sessionId?: unknown; error?: unknown } | null;
     if (!res.ok) return { refused: typeof answer?.error === 'string' ? answer.error : `the dashboard answered ${res.status}` };
     // A desktop launch may come back without an id: the app holds the session until the owner's go.
-    if (typeof answer?.sessionId !== 'string') return { refused: 'the dashboard returned no session id' };
+    if (typeof answer?.sessionId !== 'string') return { unknown: 'the dashboard returned no session id' };
     return { sessionId: answer.sessionId };
   }
 
   /** One call under its budget, the body read included; null when nothing complete came back (refused connection, timeout, a body that stalls). */
   private async call(method: 'GET' | 'POST', path: string, body?: unknown, budgetMs = this.timeoutMs): Promise<Answer | null> {
+    const res = await this.send(method, path, body, budgetMs);
+    return typeof res === 'string' ? null : res;
+  }
+
+  /** `call`, telling its own budget running out (`timeout`: the request may have been taken) apart from a call that never got through (`unreachable`). */
+  private async send(method: 'GET' | 'POST', path: string, body?: unknown, budgetMs = this.timeoutMs): Promise<Answer | 'timeout' | 'unreachable'> {
     const cfg = this.config();
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), budgetMs);
@@ -106,7 +119,7 @@ export class AgentsClient {
       }
       return { ok: res.ok, status: res.status, json };
     } catch {
-      return null;
+      return ctl.signal.aborted ? 'timeout' : 'unreachable';
     } finally {
       clearTimeout(timer);
     }

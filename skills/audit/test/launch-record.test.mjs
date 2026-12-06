@@ -4,7 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { isRepoBusy, launchFile, launchesDir, liveness, listLaunches, newLaunchId, readLaunch, updateLaunch, writeLaunch } from "../launch-record.mjs";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+import { isRepoBusy, launchFile, launchesDir, liveness, listLaunches, listLoops, newLaunchId, pairLoop, readLaunch, updateLaunch, writeLaunch } from "../launch-record.mjs";
 
 const T = new Date("2026-12-04T12:00:00Z");
 const ago = (min) => new Date(T.getTime() - min * 60_000).toISOString();
@@ -177,4 +180,104 @@ test("the board's failed carries the dashboard's reason, only when it takes the 
   const third = launchFile(tmpHome(), "L3");
   writeLaunch(third, rec({ status: "starting" }));
   assert.equal(updateLaunch(third, "board", { reason: "no status" }, T).record.reason, undefined);
+});
+
+test("pairLoop: the loop named by loopId first, else the one whose launch names the record, else null", () => {
+  const byId = { loopId: "a", launch: "other" };
+  const byLaunch = { loopId: "b", launch: "L1" };
+  assert.equal(pairLoop({ launchId: "L1", loopId: "a" }, [byLaunch, byId]), byId);
+  assert.equal(pairLoop({ launchId: "L1" }, [byId, byLaunch]), byLaunch);
+  assert.equal(pairLoop({ launchId: "L1", loopId: "gone" }, [byLaunch]), byLaunch);
+  assert.equal(pairLoop({ launchId: "L9" }, [byId, byLaunch]), null);
+});
+
+test("liveness: a record still starting with a loop is judged by the loop, not the starting window", () => {
+  const launch = rec({ status: "starting", startedAt: ago(20), updatedAt: ago(20) });
+  assert.deepEqual(liveness({ launch, loop: { beat: ago(1) }, now: T }), { state: "live", noWord: false });
+  assert.deepEqual(liveness({ launch, loop: { beat: ago(1), outcome: "done" }, now: T }), { state: "ended" });
+  assert.deepEqual(liveness({ launch, loop: { beat: ago(7) }, now: T }), { state: "lost", quietMin: 7 });
+  assert.deepEqual(liveness({ launch, loop: null, now: T }), { state: "lost", quietMin: 20 });
+});
+
+// The pairing cases the board's run view and the one-run gate must agree on (test/server/run-view.test.ts feeds the same ones to buildRunView).
+test("isRepoBusy pairs a loop by its launch when the record has no loopId", () => {
+  const home = tmpHome();
+  putLaunch(home, "L1", { kind: "improve", dim: "tests", status: "starting", startedAt: ago(20), updatedAt: ago(20) });
+  putLoop(home, "lp", { repo: "/r", loopId: "lp", dimension: "tests", beat: ago(1), launch: "L1" });
+  assert.deepEqual(isRepoBusy(home, "/r", T), { busy: true, what: "tests", launchId: "L1", loopId: "lp" });
+  putLoop(home, "lp", { repo: "/r", loopId: "lp", dimension: "tests", beat: ago(1), launch: "L1", outcome: "done" });
+  assert.deepEqual(isRepoBusy(home, "/r", T), { busy: false });
+});
+
+test("isRepoBusy: a started record without loopId whose loop (paired by launch) has an outcome is not busy", () => {
+  const home = tmpHome();
+  putLaunch(home, "L1", { kind: "improve", dim: "tests", status: "started", updatedAt: ago(1) });
+  putLoop(home, "lp", { repo: "/r", loopId: "lp", dimension: "tests", beat: ago(1), launch: "L1", outcome: "reached" });
+  assert.deepEqual(isRepoBusy(home, "/r", T), { busy: false });
+});
+
+test("listLoops reads each loop once, keyed by its directory", () => {
+  const home = tmpHome();
+  putLoop(home, "x", { repo: "/r", loopId: "x" });
+  assert.deepEqual(listLoops(home, "/r").map((l) => l.id), ["x"]);
+});
+
+test("updateLaunch: a held fresh lock refuses the write and leaves the record as it was", () => {
+  const file = launchFile(tmpHome(), "L1");
+  writeLaunch(file, rec());
+  fs.writeFileSync(`${file}.lock`, "999999 now\n");
+  const before = fs.readFileSync(file, "utf8");
+  const out = updateLaunch(file, "board", { dismissedAt: ago(0) }, T);
+  assert.match(out.error, /locked/);
+  assert.equal(fs.readFileSync(file, "utf8"), before);
+  assert.ok(fs.existsSync(`${file}.lock`), "someone else's lock is never removed");
+});
+
+test("updateLaunch breaks a lock older than the stale limit", () => {
+  const file = launchFile(tmpHome(), "L1");
+  writeLaunch(file, rec());
+  fs.writeFileSync(`${file}.lock`, "999999 long ago\n");
+  const old = new Date(Date.now() - 60_000);
+  fs.utimesSync(`${file}.lock`, old, old);
+  assert.equal(updateLaunch(file, "board", { dismissedAt: ago(0) }, T).record.dismissedAt, ago(0));
+  assert.equal(fs.existsSync(`${file}.lock`), false);
+});
+
+test("updateLaunch removes its lock after a successful and after a throwing write", () => {
+  const file = launchFile(tmpHome(), "L1");
+  writeLaunch(file, rec());
+  updateLaunch(file, "skill", { phase: "audit" }, T);
+  assert.equal(fs.existsSync(`${file}.lock`), false);
+  assert.throws(() => updateLaunch(file, "skill", { beat: 1n }, T));
+  assert.equal(fs.existsSync(`${file}.lock`), false);
+  assert.equal(updateLaunch(file, "skill", { phase: "fix" }, T).record.phase, "fix");
+});
+
+test("two processes updating one record concurrently lose neither writer's field", async () => {
+  const file = launchFile(tmpHome(), "L1");
+  writeLaunch(file, rec());
+  const lib = fileURLToPath(new URL("../launch-record.mjs", import.meta.url));
+  const script = `
+    import { readLaunch, updateLaunch } from ${JSON.stringify(lib)};
+    const [file, writer, key] = process.argv.slice(1);
+    for (let i = 1; i <= 100; i++) {
+      const out = updateLaunch(file, writer, { [key]: String(i) }, new Date());
+      if (out.error) { console.error(out.error); process.exit(1); }
+      // A write the other process clobbered shows here as this writer's own value going backwards.
+      const back = Number(readLaunch(file).record?.[key]);
+      if (!(back >= i)) { console.error(\`lost write: \${key} \${back} after \${i}\`); process.exit(2); }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1); // a real writer pauses between updates; this keeps both interleaving
+    }`;
+  const run = (writer, key) =>
+    new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, ["--input-type=module", "-e", script, file, writer, key], { stdio: ["ignore", "ignore", "pipe"] });
+      let err = "";
+      child.stderr.on("data", (c) => (err += c));
+      child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`${writer} exited ${code}: ${err}`))));
+    });
+  await Promise.all([run("skill", "beat"), run("board", "sessionId")]);
+  const final = readLaunch(file).record;
+  assert.equal(final.beat, "100");
+  assert.equal(final.sessionId, "100");
+  assert.deepEqual(fs.readdirSync(path.dirname(file)).sort(), ["L1.json"]);
 });

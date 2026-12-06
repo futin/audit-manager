@@ -18,6 +18,13 @@ describe('toBox: the §6 table', () => {
     expect(d.session).toMatchObject({ surface: 'desktop', url: 'claude://resume?session=S9' });
   });
 
+  it('a record still starting whose loop exists draws the loop, not "Starting…" or "Waiting"', () => {
+    const b = box(launch({ kind: 'improve', status: 'starting' }), loop({ step: { round: 1, at: 'session' } }));
+    expect(b).toMatchObject({ state: 'improving', head: 'Improving · 1 of 5' });
+    const d = box(launch({ kind: 'improve', status: 'starting', surface: 'desktop' }), loop({ step: { round: 1, at: 'session' } }));
+    expect(d.state).toBe('improving');
+  });
+
   it('a live Measure walks audit > PR > merge', () => {
     const a = box(launch({ sessionId: 'S1' }), null);
     expect(a).toMatchObject({ state: 'auditing', head: 'Auditing · quick', stepAt: 'audit', dismissable: false });

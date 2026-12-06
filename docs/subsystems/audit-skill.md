@@ -261,7 +261,7 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
   the repo path does not exist. SKILL.md turns that into a rule for the model: a failed section never reads as "no signal" — the dimension still runs.
 - **Read-only in the audited repo, except three files.** The census and the auditors only read; the run's writes inside the repo are the report, its
   `.json` and `audits/coverage.json`. Outside the repo the skill writes only the registry entry (`registry.json` under `AM_HOME` or `~/.audit-manager`),
-  the trace's launch record (`<AM_HOME>/launches/<launchId>.json`) and the run state's `$STATE/trace.txt`. `register.mjs` and `trace.mjs` never block a
+  the trace's launch record (`<AM_HOME>/launches/<launchId>.json`, with the `.lock` beside it that lives only while one write lasts) and the run state's `$STATE/trace.txt`. `register.mjs` and `trace.mjs` never block a
   run: every failure is one stderr line and exit 0, and an unreadable registry is left byte-identical.
 - **`scope.json` is captured once.** The CLI never recomputes an existing one; every later step reads versions and buckets from it.
 - **No dropped priors.** Every id in `priors-routed.json` must appear in the run record, or `runjson.mjs` writes nothing.

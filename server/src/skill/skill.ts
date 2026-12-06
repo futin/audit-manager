@@ -61,6 +61,7 @@ export type LaunchRecordModule = {
   listLoops(home: string, repo: string): { id: string; file: string; loop: LoopRec }[];
   updateLaunch(file: string, writer: 'board' | 'skill', patch: Record<string, unknown>, now: Date): { record: Record<string, unknown> } | { error: string };
   liveness(args: { launch: LaunchRec; loop?: LoopRec | null; now: Date }): Liveness;
+  pairLoop<L extends { loopId: string; launch?: string }>(record: { launchId?: string; loopId?: string }, loops: L[]): L | null;
   isRepoBusy(home: string, repo: string, now: Date, opts?: { exceptLaunchId?: string }): { busy: false } | { busy: true; what: string; launchId?: string; loopId?: string };
 };
 
