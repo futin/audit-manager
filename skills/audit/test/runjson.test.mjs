@@ -7,7 +7,8 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { transcriptUsage } from "../reads.mjs";
-import { assignIds, buildRun, siblingRecords, sumUsage } from "../runjson.mjs";
+import { assignIds, buildRun, changedSinceOf, siblingRecords, sumUsage } from "../runjson.mjs";
+import { commitManyFiles } from "./helpers.mjs";
 import { renderReport } from "../render-report.mjs";
 import { validateRun } from "../run-schema.mjs";
 import { applyRun, regradeRun, validateState } from "../state.mjs";
@@ -316,6 +317,17 @@ test("state: an audited sub-folder matches its census paths (--relative) and ign
   sibling(fx, { dims: { architecture: 80 }, commit: A });
   assert.equal(runCli(fx).status, 0);
   assert.equal(readOut(fx).state.dims.architecture.changedSince, 1);
+});
+
+test("changedSinceOf: a diff naming more than 1 MiB of paths still counts (no ENOBUFS read as null)", () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "runjson-big-"));
+  git(repo, "init", "-q");
+  fs.writeFileSync(path.join(repo, "a.txt"), "1");
+  git(repo, "add", "-A"); git(repo, "commit", "-qm", "a");
+  const c1 = git(repo, "rev-parse", "HEAD");
+  const { paths, commit: c2 } = commitManyFiles(repo, { dir: "vendor" });
+  assert.ok(paths.reduce((n, p) => n + p.length + 1, 0) > 1024 * 1024, "the fixture's --name-only output is past 1 MiB");
+  assert.equal(changedSinceOf(repo, c1, c2, [paths[0]]), 1);
 });
 
 test("state: changedSince is null when the entry commit is unknown to git, or the census has no scope for the dimension", () => {

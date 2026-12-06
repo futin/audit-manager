@@ -47,7 +47,9 @@ one-line message: that is the cue for bootstrap.
    - Mirror rule: the plan's suite commands must mirror the repo's own test scripts (`package.json` `test:*`): the same globs and env, plus the coverage
      flags. JSON takes no comment, so when a script changes, change the matching suite in the same commit, or the stamp measures something CI does not run.
    - optional `setup` (a command that makes a fresh checkout runnable, e.g. `pnpm install --frozen-lockfile`; `measure` runs it only with `--setup`),
-     `exclude` (globs carved out of `sources`), `threshold` (`{ "lines": 80, "branches": 70 }`).
+     `timeoutMinutes` (a positive integer, default 30: the bound on `setup` and on each suite, past which its whole process tree is killed and the suite
+     fails with `timed out after <N> min`, so a runner left in watch mode cannot hang `measure`), `exclude` (globs carved out of `sources`), `threshold`
+     (`{ "lines": 80, "branches": 70 }`).
 3. Show the proposed plan and write it only after the user confirms.
 4. Run `measure --json <tmp file>` once (a path outside the repo; the table does not print `loaded`, the JSON does). For every entry with `"loaded": false`
    that a test nonetheless names — typically a CLI a test only spawns, which is never loaded in-process and would stay `below` whatever tests are written —

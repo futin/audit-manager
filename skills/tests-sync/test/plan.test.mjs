@@ -36,6 +36,11 @@ test("readPlan keeps setup, exclude and config", () => {
   assert.deepEqual(plan.config, ["jest.config.js"]);
 });
 
+test("readPlan keeps a positive integer timeoutMinutes and leaves it out when absent", () => {
+  assert.equal(readPlan(repoWithPlan({ ...valid, timeoutMinutes: 5 })).timeoutMinutes, 5);
+  assert.equal("timeoutMinutes" in readPlan(repoWithPlan(valid)), false);
+});
+
 const malformed = {
   "invalid JSON": "{ nope",
   "schema 2": { ...valid, schema: 2 },
@@ -66,6 +71,9 @@ const refusals = {
   "threshold as an array": [{ ...valid, threshold: [80] }, /^threshold must be an object$/],
   "threshold as a string": [{ ...valid, threshold: "80" }, /^threshold must be an object$/],
   "setup as a number": [{ ...valid, setup: 1 }, /^setup must be a string$/],
+  "timeoutMinutes 0": [{ ...valid, timeoutMinutes: 0 }, /^timeoutMinutes must be a positive integer$/],
+  "timeoutMinutes as a string": [{ ...valid, timeoutMinutes: "5" }, /^timeoutMinutes must be a positive integer$/],
+  "timeoutMinutes 1.5": [{ ...valid, timeoutMinutes: 1.5 }, /^timeoutMinutes must be a positive integer$/],
   "a top-level array": [[valid], /^plan\.json must be a JSON object$/],
   "a literal null": ["null", /^plan\.json must be a JSON object$/],
   "an empty source pattern": [{ ...valid, sources: [""] }, /^sources must be an array of non-empty strings$/],

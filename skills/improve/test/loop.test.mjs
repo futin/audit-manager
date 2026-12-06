@@ -882,6 +882,45 @@ test("resume at ci-fix: the CI-fix session respawns once, then a red ends failed
   assert.match(loop.reason, /one CI fix/);
 });
 
+test("resume at ci-fix with ciBase recorded: the killed session's commit is judged with the new one, and an audits/ change is never pushed", async () => {
+  const s = resumable("ci-fix", { prs: RESUME_PRS(null, 7), round: roundJson(1, { reused: true }), extra: { ciFix: true, ciBase: "h0" } });
+  const w = world(s, { prs: { 7: { head: FIX(1), views: ["red"] } }, rangeFiles: { "h0..h0+prior": ["audits/x.md"] }, sessions: [ciFix(1, { commit: false })] });
+  w.head = "h0+prior";
+  const loop = await drive(s, w);
+  assert.equal(w.sessions.length, 1);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /the CI-fix commit changes audits\/x\.md/);
+  assert.equal(count(w, new RegExp(`push origin ${FIX(1)}$`)), 0);
+});
+
+test("resume at ci-fix with ciBase recorded and a prior commit outside audits/: the fix branch is pushed and ciBase is dropped with the move to pr-fix", async () => {
+  const s = resumable("ci-fix", { prs: RESUME_PRS(null, 7), round: roundJson(1, { reused: true }), extra: { ciFix: true, ciBase: "h0" } });
+  const w = world(s, { prs: { 7: { head: FIX(1), views: ["red"] } }, rangeFiles: { "h0..h0+prior": [] }, sessions: [ciFix(1, { commit: false })] });
+  w.head = "h0+prior";
+  const loop = await drive(s, w);
+  assert.equal(count(w, new RegExp(`push origin ${FIX(1)}$`)), 1, "the fix branch is pushed once");
+  const states = [...w.contents].map((raw) => JSON.parse(raw).step).filter(Boolean);
+  const afterPush = states.filter((st) => st.at === "pr-fix");
+  assert.ok(afterPush.length > 0, "pr-fix was written");
+  for (const st of afterPush) assert.equal(st.ciBase, undefined, "no ciBase once the step is pr-fix");
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /one CI fix/);
+});
+
+test("a fresh red fix PR: loop.json carries step.ciBase while the CI-fix session runs", async () => {
+  const s = setup({ maxRounds: 1 });
+  const seen = [];
+  const watching = async (o, w) => {
+    seen.push(readLoop(s.dir).loop.step.ciBase);
+    await ciFix(1)(o, w);
+  };
+  const w = world(s, { views: { fix: ["red", "green"] }, sessions: [writes(roundJson(1)), watching, finalSession(2)] });
+  const loop = await drive(s, w);
+  assert.deepEqual(seen, ["h0"]);
+  assert.equal(count(w, new RegExp(`push origin ${FIX(1)}$`)), 2, "the first push and the CI-fix push");
+  assert.equal(loop.outcome, "budget");
+});
+
 test("a finished loop is returned untouched", async () => {
   const s = setup();
   const l = readLoop(s.dir).loop;
@@ -1078,6 +1117,28 @@ test("makeAsyncRunner: a child that ignores SIGTERM is sent SIGKILL after the gr
   assert.ok(Date.now() - started < 5000);
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /timed out after 0\.15 s/);
+});
+
+test("realSpawnSession: a session group that ignores SIGTERM is sent SIGKILL after the grace", { timeout: 10_000 }, async () => {
+  const pidFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "spawnpid-")), "pid");
+  const { d, command } = fakeClaude(`trap '' TERM\nsleep 60 &\necho $! > '${pidFile}'\nwait`);
+  const started = Date.now();
+  // 1.5 s, not less: macOS can take a few hundred ms on the first exec of a new script, and a SIGTERM before the `trap` line ends the test early.
+  const r = await realSpawnSession({ prompt: "x", cwd: d, name: "n", outFile: path.join(d, "o"), errFile: path.join(d, "e"), timeoutMs: 1500, graceMs: 100, command });
+  assert.ok(Date.now() - started < 6000);
+  assert.equal(r.timedOut, true);
+  assert.notEqual(r.status, 0);
+  const pid = Number(fs.readFileSync(pidFile, "utf8"));
+  const alive = () => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  for (let i = 0; i < 40 && alive(); i++) await new Promise((res) => setTimeout(res, 50));
+  assert.equal(alive(), false, "the sleep in the session's group is gone");
 });
 
 const initLine = (id) => `${JSON.stringify({ type: "system", subtype: "init", session_id: id })}\n`;
