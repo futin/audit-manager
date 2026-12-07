@@ -397,9 +397,10 @@ anything. You make no edits; you only read and report. Use the literal tag
 ### What to look for
 
 Without `tests.plan` in your census excerpt, look for all six items below. With a tests-sync plan (`tests.plan` present), coverage already files every
-in-scope source file that is not `covered` as its own keyed finding, so drop *zero-test source directories that matter* and *untested exports in
-high-churn files* — a line of yours on the same file would count twice — and lead with assertion-free tests, mirror-case gaps, happy-path-only coverage
-and runner/config mismatches, plus one item only a plan brings:
+in-scope source file that is not `covered` as its own keyed finding, so for a file `tests.coverage` lists, drop *zero-test source directories that
+matter* and *untested exports in high-churn files* — a line of yours on the same file would count twice. A source file `tests.coverage` does not list
+is outside the plan's `sources` and nothing measures it, so both items still apply to it. Lead with assertion-free tests, mirror-case gaps,
+happy-path-only coverage and runner/config mismatches, plus one item only a plan brings:
 
 - With a tests-sync plan: **covered but unchecked** — a file `tests.coverage` shows `covered` whose tests execute its lines without asserting on what
   they produce. Coverage proves execution, never checking; that gap is now your main job.
@@ -474,8 +475,8 @@ can match the two. If the code has changed
 enough that the claim no longer holds, drop it silently — never report a
 fixed finding. Confirming known findings is nearly free, so do it first;
 then spend the rest of your line budget on new findings this pass turns up.
-With a tests-sync plan, a known finding of a kind dropped above (a zero-test directory, untested exports) is no longer yours to confirm: return no line
-for it.
+With a tests-sync plan, a known finding of a kind dropped above (a zero-test directory, untested exports) on a file `tests.coverage` lists is no longer
+yours to confirm: return no line for it. One on a file `tests.coverage` does not list you re-check as usual.
 
 *The orchestrator inserts this dimension's known findings (or "none") below
 this paragraph.*
