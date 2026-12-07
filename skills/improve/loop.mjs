@@ -38,7 +38,17 @@ const SELF = fileURLToPath(import.meta.url);
  * Poll interval and timeouts (spec §10; CI took 2–5 minutes per PR on 2026-12-04). Overridable through runLoop's `timeouts`. `noChecksMs` is how long a
  * PR may report no check at all before the loop decides the repo runs no CI on it (bug #118): long enough for a queued runner or slow external CI.
  */
-export const TIMEOUTS = Object.freeze({ pollMs: 30_000, checkMs: 45 * 60_000, noChecksMs: 10 * 60_000, sessionMs: 90 * 60_000 });
+export const TIMEOUTS = Object.freeze({
+  pollMs: 30_000,
+  checkMs: 45 * 60_000,
+  noChecksMs: 10 * 60_000,
+  sessionMs: 90 * 60_000,
+  // A session the account's usage limit stopped (bug #156): the driver waits for the reset plus `limitMarginMs` and replays the step, when the reset is
+  // at most `limitWaitMs` away (a five-hour window, not a weekly one) and the loop has waited fewer than `limitWaits` times.
+  limitWaitMs: 6 * 60 * 60_000,
+  limitMarginMs: 2 * 60_000,
+  limitWaits: 3,
+});
 
 /** Ends the loop: `outcome` `failed` or `stopped`, a one-line reason, and extra loop.json fields (`conflicts`). */
 class Halt extends Error {
@@ -51,6 +61,47 @@ class Halt extends Error {
 const fail = (reason, extra) => {
   throw new Halt("failed", reason, extra);
 };
+/** A session the account's usage limit stopped before it wrote its report: `ended` is sessionEnd's view of it. Caught by the round loop, never final. */
+class Limited extends Error {
+  constructor(ended) {
+    super(ended.text || ended.apiError || "usage limit reached");
+    this.ended = ended;
+  }
+}
+
+/**
+ * How a stream-json session ended, from the text it wrote: the last `result` event as `{ isError, apiError, apiErrorStatus, text, resetsAt, limitType }`,
+ * or null when it wrote none (killed, or never started). `resetsAt` (ms) and `limitType` come from the last `rate_limit_event` whose status is
+ * `rejected` — the CLI's signal that the account's usage limit stopped the turn — and are null without one. A usage-limit stop still says
+ * `subtype: "success"`; `is_error` and `api_error` are what tell it apart.
+ * @param {string} text
+ */
+export function sessionEnd(text) {
+  let result = null;
+  let rejected = null;
+  for (const line of String(text).split("\n")) {
+    if (!line.includes('"type":"result"') && !line.includes('"type":"rate_limit_event"')) continue;
+    let ev;
+    try {
+      ev = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (ev?.type === "result") result = ev;
+    else if (ev?.type === "rate_limit_event" && ev.rate_limit_info?.status === "rejected") rejected = ev.rate_limit_info;
+  }
+  if (!result) return null;
+  const resetsAt = Number.isFinite(rejected?.resetsAt) ? rejected.resetsAt * 1000 : null;
+  return {
+    isError: result.is_error === true,
+    apiError: typeof result.api_error === "string" ? result.api_error : null,
+    apiErrorStatus: Number.isInteger(result.api_error_status) ? result.api_error_status : null,
+    text: typeof result.result === "string" ? result.result : "",
+    resetsAt,
+    limitType: typeof rejected?.rateLimitType === "string" ? rejected.rateLimitType : null,
+  };
+}
+const isUsageLimit = (ended) => ended?.isError === true && (ended.apiError === "usage_limit_reached" || ended.apiErrorStatus === 429);
 
 const lastLine = (s) => String(s ?? "").trim().split("\n").filter(Boolean).at(-1) ?? "";
 const minutes = (ms) => Math.round(ms / 60_000);
@@ -166,7 +217,8 @@ export async function realInstall(cwd) {
  * [--add-dir <addDir>] -n <name>` in `cwd`, stdout and stderr appended to `outFile` / `errFile`. `addDir` is the loop dir, outside `cwd`, where the
  * session writes its JSON report: named so that write is allowed rather than left to auto mode's judgement. Killed at `timeoutMs`; SIGKILL after `graceMs`
  * if the group ignores SIGTERM. Resolves
- * `{ status, timedOut }`, plus `error` when the process could not start, exactly once (a spawn failure emits both `error` and `close`); never rejects.
+ * `{ status, timedOut, ended }`, plus `error` when the process could not start, exactly once (a spawn failure emits both `error` and `close`); never
+ * rejects. `ended` is sessionEnd over the bytes this spawn appended to `outFile` (a replayed round appends to the same log), null when there are none.
  * `onSession(id)` is called once with the `session_id` of the stream-json `init` event, found by reading `outFile` as it grows (every `sessionPollMs`)
  * and once more at exit. `command` is a test seam.
  */
@@ -181,6 +233,7 @@ export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutM
     // The scan starts where the file ends before the child exists: read after `spawn`, a fast child's `init` line could already be counted as old
     // bytes and never seen (dash on Linux won that race, and the session ran to its timeout).
     let pos = fs.fstatSync(out).size;
+    const from = pos;
     const child = spawn(command, args, { cwd, stdio: ["ignore", out, err], detached: true });
     if (child.pid) liveSessions.add(child.pid);
     const rd = onSession ? fs.openSync(outFile, "r") : null; // `out` is append-only: the id is read through a second descriptor
@@ -236,11 +289,29 @@ export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutM
           /* already closed: nothing to release */
         }
       }
-      resolve({ status, timedOut, ...(error ? { error } : {}) });
+      resolve({ status, timedOut, ended: error ? null : endOf(outFile, from), ...(error ? { error } : {}) });
     };
     child.once("error", (e) => done(null, e.message));
     child.once("close", (code) => done(code));
   });
+}
+
+/** sessionEnd over `file` from byte `from` on; null when it cannot be read. */
+function endOf(file, from) {
+  try {
+    const fd = fs.openSync(file, "r");
+    try {
+      const size = fs.fstatSync(fd).size;
+      if (size <= from) return null;
+      const buf = Buffer.alloc(size - from);
+      const n = fs.readSync(fd, buf, 0, buf.length, from);
+      return sessionEnd(buf.subarray(0, n).toString("utf8"));
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
 }
 
 // ---- the driver ----
@@ -370,6 +441,16 @@ export async function runLoop(o) {
   };
 
   /**
+   * A session left no valid report. A usage-limit stop is not a failure: it throws Limited for the round loop to wait out. Any other error the session
+   * ended with is quoted after `what`, so the reason says why the report is missing.
+   */
+  const noReport = (r, what) => {
+    if (isUsageLimit(r?.ended)) throw new Limited(r.ended);
+    const why = r?.ended?.isError ? `; the session ended with an error: ${r.ended.text || r.ended.apiError || "unknown"}` : "";
+    fail(`${where}: ${what}${why}`);
+  };
+
+  /**
    * A killed round's kept worktree, made ready to respawn its session (spec §6 Resume): uncommitted changes and the fix branch discarded, HEAD back
    * at the base. Returns the run record the local audits branch committed, or null when it has no such commit (the session starts at step 1); a
    * record-less audits branch is deleted too, so the respawned session creates it afresh.
@@ -461,9 +542,9 @@ export async function runLoop(o) {
     const file = path.join(dir, `ci-fix-r${n}.json`);
     fs.rmSync(file, { force: true });
     const prompt = `/improve-round ${dim} ci-fix round ${n} loop ${dir} log ${logFile}`;
-    await session({ prompt, cwd: wt, name: `improve ${loop.loopId} r${n} ci-fix`, log: `r${n}-ci` });
+    const ran = await session({ prompt, cwd: wt, name: `improve ${loop.loopId} r${n} ci-fix`, log: `r${n}-ci` });
     const r = readCiFix(file);
-    if (r.error) fail(`${where}: no valid ci-fix-r${n}.json (${r.error}); nothing pushed, PR left open`);
+    if (r.error) noReport(ran, `no valid ci-fix-r${n}.json (${r.error}); nothing pushed, PR left open`);
     if (r.ciFix.round !== n) fail(`${where}: ci-fix-r${n}.json names round ${r.ciFix.round}; nothing pushed, PR left open`);
     if (r.ciFix.checks.result !== "pass") {
       const { command, tail } = r.ciFix.checks;
@@ -634,6 +715,7 @@ export async function runLoop(o) {
     };
     const roundFile = path.join(dir, `round-${n}.json`);
     const prev = loop.rounds.at(-1)?.run ?? null;
+    let ran = null;
 
     if (step.at === "session") {
       setAt("session", "round");
@@ -664,7 +746,7 @@ export async function runLoop(o) {
       ]
         .filter(Boolean)
         .join(" ");
-      await session({ prompt, cwd: wt, name: `improve ${loop.loopId} r${n}`, log: `r${n}` });
+      ran = await session({ prompt, cwd: wt, name: `improve ${loop.loopId} r${n}`, log: `r${n}` });
     } else {
       loop.status = "merging";
       where = `round ${n} ${step.at}`;
@@ -672,7 +754,7 @@ export async function runLoop(o) {
     }
 
     const got = readRound(roundFile);
-    if (got.error) fail(`${where}: the session left no valid round.json (${got.error})`);
+    if (got.error) noReport(ran, `the session left no valid round.json (${got.error})`);
     const round = got.round;
     if (round.round !== n) fail(`${where}: round-${n}.json names round ${round.round}`);
     if (round.checks?.result === "fail") fail(`${where}: the repo's checks fail (${round.checks.command}): ${lastLine(round.checks.tail)}`);
@@ -755,9 +837,29 @@ export async function runLoop(o) {
     return `round ${n} resolved no prior finding and the score did not rise: ${s}`;
   };
 
+  /**
+   * Waits out a usage limit (bug #156): saves `step.waitUntil`, sleeps until then (an abandon still wakes it), and clears it. Fails the loop instead when
+   * the reset is unknown, more than `limitWaitMs` away, or this is wait number `limitWaits + 1`.
+   */
+  const waitOutLimit = async (ended, nth) => {
+    const kind = [ended.limitType, ended.resetsAt !== null && `resets ${new Date(ended.resetsAt).toISOString()}`].filter(Boolean).join(", ");
+    const why = `${where}: usage limit reached${kind ? ` (${kind})` : ""}: ${ended.text || ended.apiError}`;
+    if (ended.resetsAt === null || ended.resetsAt - now() > t.limitWaitMs) fail(why);
+    if (nth > t.limitWaits) fail(`${why}; already waited ${t.limitWaits} times in this loop`);
+    const until = ended.resetsAt + t.limitMarginMs;
+    loop.step.waitUntil = new Date(until).toISOString();
+    save();
+    await sleep(Math.max(0, until - now()));
+    delete loop.step.waitUntil;
+    save();
+  };
+
   loop.pid = pid;
-  // A resumed loop's step may name the session of the driver that died.
-  if (loop.step) delete loop.step.session;
+  // A resumed loop's step may name the session of the driver that died, or the usage-limit wait it died in (the replay runs at once).
+  if (loop.step) {
+    delete loop.step.session;
+    delete loop.step.waitUntil;
+  }
   save();
   process.on("SIGTERM", onTerm);
   // The beat also ticks while the driver only waits on a session or a check.
@@ -775,8 +877,19 @@ export async function runLoop(o) {
     let n = resume?.round ?? loop.rounds.length + 1;
     let final = resume?.final === true;
     let pending = resume?.pending ?? null;
+    let limitWaits = 0;
     for (;;) {
-      const res = await playRound({ n, final, pending, resume });
+      let res;
+      try {
+        res = await playRound({ n, final, pending, resume });
+      } catch (e) {
+        if (!(e instanceof Limited)) throw e;
+        limitWaits += 1;
+        await waitOutLimit(e.ended, limitWaits);
+        // The step the stop left is a resume point like a killed driver's: the session step replays the round from its base, ci-fix reruns the CI fix.
+        resume = loop.step;
+        continue;
+      }
       resume = null;
       const stop = { round: res.round, n, maxRounds: loop.maxRounds, fixCommits: res.fixCommits, final, priorOutcome: pending };
       const { outcome, needsFinalAudit } = afterRound(stop);
