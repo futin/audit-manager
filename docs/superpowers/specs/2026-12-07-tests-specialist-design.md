@@ -81,7 +81,8 @@ stamp stays what it was for a hand-run `/audit` and the CI gate — an optional 
 
 All of the tests-sync spec's anti-goals, plus:
 
-- **A kept test case that covers nothing new**, or that failed any run of the flake check. Padding passes the grade and rots the suite.
+- **A kept test case, written for a keyed coverage finding, that covers nothing new**, or any kept case that failed a run of the flake check. Padding
+  passes the grade and rots the suite. (A product-bug `skip`/`todo` case, §4.5, and a fix for a judgment finding, §5.2 step 5, are not coverage cases.)
 - **A test that pins a bug.** A test that fails because the product is wrong is never "fixed" by asserting the wrong result.
 - **Coverage bought with snapshots.** A `toMatchSnapshot()` (or inline snapshot) as a new test's only assertion.
 - **The fixer edits product code, the plan, or a runner config** to make coverage move.
@@ -89,7 +90,7 @@ All of the tests-sync spec's anti-goals, plus:
 
 ## 4. PR 3 (revised) — `/tests-sync fix`
 
-The tests-sync spec §8 stands — baseline, worklist script, per-item work, product-bug rule, guard, the `/tests-sync plan` dry run, proof issues #76/#77 —
+The tests-sync spec §8 stands — baseline, worklist script, per-item work, product-bug rule, guard, the `/tests-sync plan` dry run —
 with these changes.
 
 ### 4.1 Two modes
@@ -105,10 +106,17 @@ The skill prose has one section per mode; the steps they share are written once.
 ### 4.2 Worklist
 
 `tests-sync.mjs worklist` as §8.2 specifies, plus `--findings <file>`: a JSON array of finding keys (`tests-sync:<path>`, the round's `open` list) that
-restricts the worklist to those files. With `--findings`, the order is **smallest gap first**: the number of uncovered lines plus uncovered branches the
-file needs to reach both thresholds (from `--numbers`), ties by path; `finding-only` entries last. The point is that a round turns as many findings
-`covered` as it can — a file raised but still `below` is re-filed under the same key, resolves nothing, and two such rounds stop the loop as `stalled`
-(`decide.mjs:50-56`). *(Author's call, from the builder check.)* Default limit stays 5 by hand; a round uses its own limit (§5).
+restricts the worklist to those files (it lists `tests-sync:` keys only, so no `finding-only` entry occurs). With `--findings`, the order is **smallest
+gap first**, from `--numbers`:
+
+    need(hit, found, T) = found === 0 ? 0 : max(0, ceil(T · found / 100) − hit)
+    gap = need(lines, T.lines) + need(branches, T.branches)
+
+the lines and branches a file still has to hit to read `covered` (whose test is `floor(100 · hit / found) >= T`). Ties by path. A `loaded: false` file
+(`[0, 0]` both, `lcov.mjs:65`) has no known size: it sorts after every loaded file, by path. Example, thresholds 80/70: lines `[70, 100]` → need 10,
+branches `[10, 20]` → need 4, gap 14. The point is that a round turns as many findings `covered` as it can: a file raised but still `below` is re-filed
+under the same key and resolves nothing (§5.2 *Outcomes*). *(Author's call, from the builder check.)* Default limit stays 5 by hand; a round uses its own
+limit (§5).
 
 ### 4.3 The acceptance filter (from TestGen-LLM)
 
@@ -160,8 +168,10 @@ suite in `plan.json` gains two optional fields:
 - `scoped` — a shell command with the literal placeholder `{files}` exactly once, replaced by the space-separated, shell-quoted test paths; no `{lcov}`.
   Bootstrap proposes it from the runner: Jest `<the repo's jest command> --runTestsByPath {files}`, node:test `node --test {files}`, with the suite's env.
 
-A file matched by no suite's `tests`, or a suite without `scoped`: steps 1–2 run that suite's full `command` (coverage written to a throwaway path) — slower,
-same result. Plan validation accepts both fields and checks the placeholder count; the mirror rule of the tests-sync spec covers them. Adding them changes
+Which suites run a test file in steps 1–2: every suite whose `tests` matches it, with its `scoped` command (two matching suites: both run), and every
+suite that has no `tests` field, with its full `command` (membership unknown; coverage written to a throwaway path) — slower, same result. A suite that
+matches but has no `scoped` also runs its full `command`. A new test file no suite would run (every suite has `tests` and none matches) is dropped, reason
+`no suite runs <path>`: a test must sit where the repo's suites pick it up. Plan validation accepts both fields and checks the placeholder count; the mirror rule of the tests-sync spec covers them. Adding them changes
 the plan, so a stamp reads `plan-changed` once until it is re-stamped; rounds do not read the stamp. *(Author's call, from the builder check.)*
 
 ### 4.7 Guard (tightened)
@@ -174,41 +184,64 @@ directory is test-side and allowed.
 
 ### 5.1 `improve-round` step 1 — measure before the audit
 
-When `<dim>` is `tests` and the repo has `.tests-sync/plan.json`: before running `/audit`, at the base commit with the tree clean, run
-`tests-sync.mjs measure --json <loopDir>/coverage-r<n>.json` (a path outside the repo), and hand that file to `/audit` (§6). A failing suite is recorded in
-the file (`ok: false`) and the audit files it as the tests-sync spec's *suites failed* rows; the round goes on. The file stays in the loop directory; the
-fix step reuses it as its baseline.
+When `<dim>` is `tests` and the repo has `.tests-sync/plan.json`:
+
+- **No reuse.** The `--reusable` check is skipped: a reused record may have been graded from the stamp, and its coverage file would not exist. The round
+  always audits (or, with `resume-audit`, keeps the committed audit, which was graded fresh).
+- **Measure.** Whenever `<loopDir>/coverage-r<n>.json` is absent — a fresh round, or a resumed one whose earlier session died before writing it — run, at
+  the base commit with the tree clean, `tests-sync.mjs measure --json <loopDir>/coverage-r<n>.json` (a path outside the repo; the file's shape is §6's). A
+  present file is reused: it was measured at the same base. Then hand the file to `/audit` (§6), unless `resume-audit` skips the audit. The fix step
+  reuses the file as its baseline.
+- **Exit 1** (a suite failed): the file is written with that suite `ok: false`; the audit files the *suites failed* rows (§6) and the round goes on to
+  §5.2's red-base rule.
+- **Exit 2** (usage, no plan, a malformed plan — no file is written): end without round.json, naming the last line of stderr. A broken plan needs a person.
+- **Too slow.** The measure runs in the foreground with Bash `timeout` 600000, like the checks (`improve-round/SKILL.md:186`); background commands are
+  forbidden (`:24`). A measure killed at that timeout: end without round.json, `tests-sync measure took over 10 min`. A repo whose full suites take longer
+  does not fit this specialist; named in §8.
+- **Dirty tree.** After the measure, `git status --porcelain` must print nothing (a suite must write only to `{lcov}`); otherwise end without round.json,
+  naming the paths.
+- **Clock.** Step 0 of the round (every session, resumed ones too) writes `date -u +%s` to `<loopDir>/session-r<n>.start`, overwriting; the fix step's
+  time budget (§5.2) reads it.
 
 ### 5.2 `specialists.md` `## tests`
 
-The four fixed headings, as `## docs` has.
+Exactly the four fixed headings, as `## docs` has (`skills/improve/test/skill-doc.test.mjs:99-102` pins them): *Skill*, *Fix step*, *Guardrails*, *Done
+check*. Everything below sits under one of them.
 
 **Skill.** tests-sync, shipped in this plugin: `$CLAUDE_SKILL_DIR/../tests-sync/SKILL.md` (its unattended mode) and `tools/tests-sync.mjs`. Applies only
 when the repo has `.tests-sync/plan.json`; without one the round is the generic fixer alone (as docs without `docs/.docs-sync.yml`).
 
 **Fix step.**
 
-1. Baseline: `<loopDir>/coverage-r<n>.json` from step 1. A failing suite there: no tests are written; every `tests-sync:` finding is `skipped`, note
-   `suite red at base: <names>`, and one `choices` line names the suites.
+1. Baseline: `<loopDir>/coverage-r<n>.json` from step 1. **Red at base** (a suite `ok: false`): nothing is written — neither tests nor the generic
+   fixer's changes, since the round's checks would fail and nothing would land. Every `tests` finding is `skipped`, note `suite red at base: <names>`, and
+   one `choices` line names the suites. With every finding skipped the round reports `needs-human` (`skills/improve/round.mjs:57-58`) and the loop ends
+   there (`skills/improve/stop.mjs:10`): a red suite is a bug for a person.
 2. Worklist: `worklist --numbers <that file> --findings <the round's open tests-sync: keys>`, cut to the round's limit — **3 files** by default, a constant
-   in the section. Keyed findings beyond it are `skipped`, note `batch limit; a later round takes it`.
-3. **Time budget.** The round session has 90 minutes (`loop.mjs` `sessionMs`). The fix step starts no new file once 50 minutes of the session have passed,
-   so the checks and round.json still fit; files not started are `skipped`, note `time budget; a later round takes it`. *(Author's call, from the builder
-   check: a smaller batch and a cut-off inside the round, no `loop.mjs` change.)*
+   in the section. Keyed findings beyond it are `skipped`, note `batch limit`.
+3. **Time budget.** The round session has 90 minutes (`loop.mjs` `sessionMs`). Before each file, read `<loopDir>/session-r<n>.start` (§5.1); once 50
+   minutes have passed, start no new file, so the checks and round.json still fit. Files not started are `skipped`, note `time budget`. *(Author's call,
+   from the builder check: a smaller batch and a cut-off inside the round, no `loop.mjs` change.)*
 4. Each file: the fix pass's per-file work and acceptance filter (§4.3), aiming to bring the file to `covered`.
 5. Judgment `tests` findings (assertion-free, mirror-case gap, happy-path-only, covered-but-unchecked) are fixed by the generic fixer's rule, with the guides
-   and the filter's steps 1, 2 and 4 (coverage need not move for them).
+   and the filter's steps 1, 2 and 4 (coverage need not move for them). A finding whose fix needs a non-test file — a runner/config mismatch, a product
+   change — is refused by the guard (§4.7): `skipped`, note `needs a person: outside test files`.
 
-**Outcomes.** A keyed finding is `addressed` only when its file reaches `covered` in the pass's last measure. A file raised but still `below` is
-`skipped`, note `raised lines <a>→<b>%, branches <c>→<d>%; still below` — its tests are committed (they passed the filter) and the next round's audit
-re-files what remains. A file whose tests all failed the filter is `skipped` with the reason.
+Outcomes. A keyed finding is `addressed` only when its file reaches `covered` in the pass's last measure. A file raised but still `below` is `skipped`,
+note `raised lines <a>→<b>%, branches <c>→<d>%; still below` — its tests are committed (they passed the filter), and if the loop goes on, the next round's
+audit re-files what remains. A file whose tests all failed the filter is `skipped` with the reason. **The loop goes on only when the round addressed at
+least one finding:** a round whose findings are all skipped or disputed must report `needs-human` (`round.mjs:57-58`), and the driver ends the loop
+(`stop.mjs:10`, with a final audit when the round committed fixes). So a round that raised files but closed none ends the loop `needs-human` — accepted:
+the smallest-gap order (§4.2) exists to make at least one file cross, and a round that cannot close even the closest file needs a person. A round that
+closes at least one goes on; if two rounds in a row resolve nothing and the score does not rise, `decide.mjs:50-56` stops it `stalled`.
 
 **Guardrails.** §4.7's guard; never edit `plan.json` (a file that needs an `exclude` is `skipped`, note `needs a person: plan exclude`); never more than
-the limit; never stamp; every rule of the round skill.
+the limit; every rule of the round skill. Never stamp — not in step 4, not in CI-fix mode, nowhere in the round: the next round measures fresh at its own
+base (the merged `main`).
 
-**Done check.** Before the commit: every suite green under the plan's commands, no kept case outside the filter, no diff outside §4.7's guard.
-
-No stamp in step 4, in CI-fix mode or anywhere else in the round: the next round measures fresh at its own base (the merged `main`).
+**Done check.** Before the commit: every suite green under the plan's commands, no kept case outside the filter, no diff outside §4.7's guard. When a
+suite is red: revert the pass's changes file by file, newest first, re-running that suite after each, until it is green; the files reverted become
+`skipped`, note `reverted: suite <name> red`. Nothing of the pass may be left that keeps a suite red.
 
 ## 6. PR 2 — coverage feeds the grade
 
@@ -216,13 +249,28 @@ As the tests-sync spec §6–7 (census `tests.plan`/`tests.coverage`, `census-fi
 `tests-sync:<path>`, reconcile by prefix, the auditors' contract change in `references/dimensions.md` `## tests`), with one change: **fresh numbers
 override the stamp.**
 
-- `/audit` accepts a coverage file — the rows `measure --json` writes — passed by the caller (the builder picks the channel: a census flag, an env var
-  the skill passes through, or an `/audit` argument; it must reach `census.mjs` unchanged). The census then builds `tests.coverage` from that file:
-  every row `covered` or `below` by the plan's threshold, a failed suite as *suites failed*, `tests.plan.measured` the base commit, and a `tests.plan.source`
-  of `fresh` (vs `stamp`). A plan source missing from the file is `unmeasured`, `new`. The stamp is not read.
-- Without the file, the census reads the stamp exactly as the tests-sync spec says.
-- The report's coverage bullet (tests-sync spec §6.5) names the source: `tests coverage measured fresh at <sha7>: <covered>/<total> covered` or the stamp
-  wording.
+- **`measure --json` changes shape (this PR).** Today it writes only the `files` array (`skills/tests-sync/tools/tests-sync.mjs:361`), so a red suite is
+  invisible in it. It writes `{ "schema": 1, "commit": <HEAD sha at the measure>, "suites": [{ "name", "ok", "error"? }], "files": [<rows as today>] }`.
+  `worklist --numbers` (PR 3, and the tests-sync spec §8.2) reads this shape, not a bare array.
+- `/audit` accepts such a coverage file, passed by the caller (the builder picks the channel: a census flag, an env var the skill passes through, or an
+  `/audit` argument; it must reach `census.mjs` unchanged). The census then builds `tests.coverage` from it: every row `covered` or `below` by the plan's
+  threshold, `tests.plan.measured` the file's `commit`, `tests.plan.source` `fresh` (vs `stamp`). A suite `ok: false` makes every file `unmeasured`,
+  `suites-failed`, as a stamp with a failed suite does. A plan source missing from `files` is `unmeasured`, `new`. The stamp is not read.
+- **An unusable coverage file** — missing, not JSON, not the shape above, or a `commit` other than the audited HEAD — is never silently replaced by the
+  stamp: the census sets `tests.planError` to `coverage file unusable: <reason>` and the tests dimension is audited as the tests-sync spec's *plan present
+  but unusable* path (a *Not covered* bullet, no keyed findings).
+- Without a coverage file, the census reads the stamp exactly as the tests-sync spec says.
+- **Fresh wording** — every place the tests-sync spec §6.2 and §6.5 name the snapshot gets a fresh form:
+
+  | Case | Claim | Evidence / bullet |
+  |---|---|---|
+  | suites failed | `coverage not measured: a suite failed at <sha7>` | `tests-sync: fresh measure at <sha7>, suites failed: <names>` |
+  | not in the file | `not in the fresh coverage measure` | `tests-sync: fresh measure at <sha7> has no row` |
+  | `below` | as the stamp form | `tests-sync: fresh <sha7>; uncovered <ranges>…` (`…; never loaded` for a `loaded: false` file) |
+  | *Not covered* bullet, suites failed | — | `tests-sync: fresh measure at <sha7> records failed suites: <names> — coverage treated as unmeasured` |
+  | coverage bullet | — | `tests coverage measured fresh at <sha7>: <covered>/<total> covered` |
+
+  A fresh file never yields `stale`, `plan-changed` or `snapshot unreadable` rows.
 - `/audit` never produces the file and never runs a suite; a hand-run `/audit` reads the stamp.
 
 Its line references predate a week of merges; the builder re-locates each before relying on it. `dimensions.md` changes only with a spec: §7 of the
@@ -240,12 +288,15 @@ limit.
 
 Testing:
 
-- **PR 2** — as the tests-sync spec §9, plus: a coverage file overrides the stamp (fresh rows only, a stale stamp ignored); a plan source missing from the
-  file is `unmeasured`/`new`; a failed suite in the file files *suites failed*; without the file, output is byte-identical to the stamp path.
+- **PR 2** — as the tests-sync spec §9, plus: `measure --json` writes `{ schema, commit, suites, files }` with a red suite `ok: false`; a coverage file
+  overrides the stamp (fresh rows only, a stale stamp ignored); a plan source missing from the file is `unmeasured`/`new`; a failed suite in the file files
+  *suites failed* with the fresh wording; a missing, non-JSON, wrongly shaped or other-commit file sets `tests.planError` `coverage file unusable: …` and
+  files no keyed finding; without the file, output is byte-identical to the stamp path.
 - **PR 3** — `node:test` with fixture repos (existing helpers): `worklist --findings` restriction and smallest-gap order with exact expected order on fixed
   numbers; plan validation of `tests`/`scoped` (placeholder count 0 or 2 refused, absent fields fine); `{files}` quoting of a path with a space; the guard
   refuses a `plan.json`, config or `package.json` change; the filter's coverage comparison as a pure function (lines up / branches up / neither / file
-  absent from the fresh rows). Prose steps (writing tests, classifying files) are proved by the lookout run and #76/#77, not unit tests.
+  absent from the fresh rows); `worklist --numbers` reads the new `{ … files }` shape. Prose steps (writing tests, classifying files) are proved by hand:
+`/tests-sync fix 3` on audit-manager itself (it has a plan), whose PR is PR 3's proof, and later by the lookout run.
 - **PR 4** — the round's measure-before-audit and the specialist section; mirror any structure test `improve` has for `## docs`; the lookout run is the
   proof.
 
@@ -255,3 +306,5 @@ Testing:
 - Scoped-run flags for runners beyond Jest and `node --test`.
 - Flake-run count (3 here; the TestGen-LLM paper used 5) and the round's batch limit and time cut-off, if lookout's suite is slow.
 - The guide texts, within §4.4's rules.
+- Known limit, not solved here: a repo whose full suites take over 10 minutes cannot measure inside a round (§5.1). If lookout hits it, the fix is a
+  later change to the round's foreground limit, not a background run.
