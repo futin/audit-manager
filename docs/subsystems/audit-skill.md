@@ -280,5 +280,5 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
   sources:
     - skills/audit/
   kind: subsystem
-  verified: e3fbfdbde5796355aafe1205e97186480a536d1d
+  verified: 037f1d68ef4344370f2f129994d7325dae4c1e11
 -->
