@@ -176,7 +176,7 @@ export class LaunchesService {
     });
     // The busy gate's own wording, so a greyed Run and the 409 it would have drawn read the same; `what` is non-null exactly when `live` is.
     const busy = this.skill.launch.isRepoBusy(home, entry.path, now);
-    return { ...view, what: busy.busy ? busy.what : view.live ? ANY_RUN : null };
+    return { ...view, what: view.live ? (busy.busy ? busy.what : ANY_RUN) : null };
   }
 
   dismiss(id: string, raw: unknown): void {

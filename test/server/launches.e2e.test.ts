@@ -220,6 +220,17 @@ describe('launch routes', () => {
       }
     });
 
+    it('not live while the busy gate still finds a run (a record the view skips): what stays null', async () => {
+      const skill = app.get<Skill>(SKILL);
+      const real = skill.launch;
+      skill.launch = { ...real, isRepoBusy: () => ({ busy: true, what: 'tests', launchId: 'L9' }) } as Skill['launch'];
+      try {
+        expect((await live().expect(200)).body).toMatchObject({ live: false, what: null });
+      } finally {
+        skill.launch = real;
+      }
+    });
+
     it('a typed loop draws on its dimension, and an unparsable record is skipped', async () => {
       writeLoop('T1', { rounds: [{ n: 1, score: 80 }], step: { round: 2, at: 'pr-fix', session: 's7' } });
       mkdirSync(join(home, 'launches'), { recursive: true });
