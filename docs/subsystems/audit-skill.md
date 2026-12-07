@@ -72,7 +72,9 @@ census table in SKILL.md §1.
 The `docs` section reads the docs-sync plan when the repo has one (`docs/.docs-sync.yml` at the git root). It calls the docs-sync checker's `snapshot()`
 once, keeps the planned docs inside the audited directory, and gives each its `sync` state and `syncDeadLinks`; `docs.docs` and the docs scope are then
 those docs only, and `docs.plan` carries the layout, counts and the checker's layout violations. A plan the checker rejects is `docs.planError` and the
-section falls back to today's list; without a plan file nothing changes. `scope.mjs` puts every planned doc that is not `current` in the *changed* bucket.
+section falls back to today's list; without a plan file nothing changes. That list is every `README*` and every markdown file under a `docs/` dir except
+those under `docs/superpowers/` (`isDocFile`'s `IGNORED_DOC_DIRS`): specs and plans are pruned in time, so the census never scans them or counts them in
+`loc.docs`. `scope.mjs` puts every planned doc that is not `current` in the *changed* bucket.
 Both read a doc's links through docs-sync's [`md-links.mjs`](../../skills/docs-sync/tools/md-links.mjs), the parser docs-sync's own `checkLinks` uses too, so
 the census's `deadLinks` and the checker's `syncDeadLinks` agree: links inside inline code spans and fenced blocks are not links, scheme links (`https:`,
 `mailto:`, …) and anchor-only links name no file and are not counted, a leading `/` is the repo root, `<…>` and percent-encoded targets are unwrapped and

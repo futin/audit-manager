@@ -160,7 +160,8 @@ Top level: `repo`, `generatedAt`, `git` (false = not a git work tree), the eight
 
 With a docs-sync plan (`docs/.docs-sync.yml` at the git root), `docs.docs[]` and the docs dimension's scope are the plan's docs inside the audited
 directory (paths relative to it, as every census path is), `sync.sources` and `sync.changed` stay git-root-relative (they are git pathspecs), and
-`loc.docs` is unaffected: still every README and `docs/` markdown file. Without a plan file the `docs` section is exactly what it was before.
+`loc.docs` is unaffected: still every README and `docs/` markdown file. Without a plan file the `docs` section is exactly what it was before. Either way,
+markdown under a `docs/superpowers/` dir (specs and plans, pruned in time) is never a doc: not in `docs.docs`, the docs scope or `loc.docs`.
 
 A section that throws is **omitted from the output entirely** — its key is absent, and the
 reason lands under `errors.<section>: "<message>"` — while every other section still prints. So
