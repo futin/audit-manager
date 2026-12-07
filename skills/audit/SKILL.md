@@ -165,7 +165,9 @@ directory (paths relative to it, as every census path is), `sync.sources` and `s
 `loc.docs` is unaffected: still every README and `docs/` markdown file. Without a plan file the `docs` section is exactly what it was before. Either way,
 markdown under a `docs/superpowers/` dir (specs and plans, pruned in time) is never a doc: not in `docs.docs`, the docs scope or `loc.docs`.
 
-With a tests-sync plan the census adds those `tests` fields (without one the section is unchanged); a coverage file passed as `--tests-coverage <file>` (a `tests-sync measure --json` output at the audited HEAD) replaces the committed stamp, and one that cannot be used is a `planError`, never a silent fallback to the stamp.
+With a tests-sync plan the census adds those `tests` fields (without one the section is unchanged); a coverage file passed as `--tests-coverage <file>` (a
+`tests-sync measure --json` output at the audited HEAD) replaces the committed stamp, and one that cannot be used is a `planError`, never a silent fallback to
+the stamp.
 
 A section that throws is **omitted from the output entirely** — its key is absent, and the
 reason lands under `errors.<section>: "<message>"` — while every other section still prints. So

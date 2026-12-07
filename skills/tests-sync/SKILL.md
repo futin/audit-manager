@@ -52,7 +52,8 @@ one-line message: that is the cue for bootstrap.
      (`{ "lines": 80, "branches": 70 }`).
 3. Show the proposed plan and write it only after the user confirms.
 4. Run `measure --json <tmp file>` once (a path outside the repo; the table does not print `loaded`; the JSON's `files[]` rows do). For every
-   `files[]` entry with `"loaded": false` that a test nonetheless names — typically a CLI a test only spawns, which is never loaded in-process and would stay `below` whatever tests are written —
+   `files[]` entry with `"loaded": false` that a test nonetheless names — typically a CLI a test only spawns, which is never loaded in-process and would stay
+   `below` whatever tests are written —
    propose an `exclude` entry (or drop it from `sources`). The user confirms each.
 5. Commit the plan on its own. A stamp is refused while `plan.json` is uncommitted, so the plan must land first.
 
