@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Routes each open prior finding before any auditor or skeptic sees it (spec D5). The first two routes are decided before every other rule:
-//   census             a keyed prior (a script-filed docs-sync finding): census-findings.mjs merges it, never a model — even under --full, on the
-//                      quick tier, or when docs did not run;
+//   census             a keyed prior (a script-filed docs-sync or tests-sync finding): census-findings.mjs merges it, never a model — even under
+//                      --full, on the quick tier, or when its dimension did not run;
 //   left-scope         an unkeyed prior whose only dimension is docs, on a doc file the docs-sync plan does not list, while docs runs with a plan:
 //                      the doc left the docs scope, so the prior is retired;
 //   carried-unchanged  every cited file is in the *skipped* bucket of every one of its dimensions that ran, at the version the finding cited;
@@ -16,6 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { isDocPath } from "./census.mjs";
+import { dimOfKey } from "./census-findings.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
 import { OPEN_STATUSES } from "./run-schema.mjs";
@@ -56,7 +57,7 @@ export function routePriors({ priorRun, scope, full, census }) {
     const seen = f.firstSeen ?? priorRun.date;
     const push = (entry) => routed.push(seen ? { ...entry, firstSeen: seen } : entry);
     if (f.key) {
-      push({ id: f.id, route: "census", dim: "docs" });
+      push({ id: f.id, route: "census", dim: dimOfKey(f.key) });
       continue;
     }
     if (leftScope(f)) {

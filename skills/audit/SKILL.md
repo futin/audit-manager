@@ -31,8 +31,10 @@ dispatch (step 3); the bare token `full` anywhere makes every in-scope file *cha
 step 6); a comma-separated list of dimension names is the override set. The eight names are `architecture`,
 `fe-be`, `db`, `runtime`, `tests`, `docs`, `bugs`, `security`. Any other token — ask, don't guess.
 
-Two internal words, never typed by a person, come from `/improve` and the board: `--no-trace` (this audit is a round of a loop that already has its own
-record: write no trace at all) and `--trace <launchId>` (a board Measure session: beat that launch record, never create one). They are not part of the
+Three internal words, never typed by a person, come from `/improve` and the board: `--no-trace` (this audit is a round of a loop that already has its own
+record: write no trace at all), `--trace <launchId>` (a board Measure session: beat that launch record, never create one) and `--tests-coverage <file>`
+(an `/improve` round's fresh `tests-sync measure --json` file: pass it unchanged to every `census.mjs` call — step 1's and step 2's per-package re-run —
+whose tests section then uses it instead of the committed stamp; a hand-run `/audit` has none and reads the stamp). They are not part of the
 tier, dimension set or `full` identity above.
 
 **Deep runs are incremental by default.** `audits/coverage.json` (the coverage ledger) records which files each dimension's auditors read, at which
@@ -134,7 +136,7 @@ the repo's own `core.fsmonitor`, hooks, filter drivers, `log.showSignature` and 
 submodule's work tree, whose own config it cannot override. The census lives next to this skill; use the skill's own base
 directory:
 
-    node "$CLAUDE_SKILL_DIR/census.mjs" <repo-path> [--trusted] > "$STATE/census.json"
+    node "$CLAUDE_SKILL_DIR/census.mjs" <repo-path> [--trusted] [--tests-coverage <file>] > "$STATE/census.json"
 
 Give that Bash call an explicit `timeout` of 300000 ms: the `deadCode` section can take up to ~4 min on a large repo (120 s per tool), past the
 default Bash timeout.
@@ -152,7 +154,7 @@ Top level: `repo`, `generatedAt`, `git` (false = not a git work tree), the eight
 | `inventory` | `fileCount`, `locByLang` (extension → LOC; key `""` = extensionless), `biggestFiles[]` (`path`, `loc`; top 20), `skippedForSize` |
 | `boundary` | `feDirs[]`, `beDirs[]`, `sharedTypeFiles[]`, `crossImports[]` (`from`, `to`; capped at 50), `crossImportCount` |
 | `db` | `deps[]`, `schemaPaths[]`, `sqlFiles[]`, `queryHits[]` (`path`, `count`), `dataFiles[]` (`path`, `bytes`, `walBytes`; SQLite-style files found by their own walk, gitignored ones included, largest first, top 20) |
-| `tests` | `testFileCount`, `sourceFileCount`, `runners[]`, `testDirs[]`, `zeroTestDirs[]` |
+| `tests` | `testFileCount`, `sourceFileCount`, `runners[]`, `testDirs[]`, `zeroTestDirs[]`; only with a tests-sync plan (`.tests-sync/plan.json` at the git root): `plan` (`path`, `measured` (commit or null), `source?` (`"fresh"`), `planChanged`, `inputsChanged[]` (≤ 5) + `inputsChangedCount`, `suitesFailed[]`, `threshold` (`lines`, `branches`), `counts` (`covered`, `below`, `stale`, `unmeasured`), `snapshotError?`) and `coverage[]` (`path`, `state`, `why?`, `loaded?`, `lines?`, `branches?`, `uncovered?`; the plan's sources inside the audited directory); only when the plan file is there but unusable: `planError` (one line) |
 | `docs` | `docs[]` (`path`, `links`, `deadLinks[]`, `staleAgainst[]`; only with a docs-sync plan: `sync` (`kind?`, `state`, `verified?`, `sources[]`, `changed[]?` — `state` is the checker's: `current`, `stale`, `unstamped`, `baseline-missing`, `no-sources` or `untracked`) and `syncDeadLinks[]` (`line`, `target`, `reason`)); only with a docs-sync plan: `plan` (`path`, `layout`, `planned`, `outOfScope`, `violations[]`); only when the repo has a plan file the checker could not use: `planError` (one line) |
 | `security` | `envFiles[]`, `lockfile` (bool), `manifestAgeDays`, `grepHits` (keyed by the literals `eval(`, `child_process`, `exec(`, `dangerouslySetInnerHTML`, `pickle.loads`, `yaml.load(` → `{path, count}[]`) |
 | `meta` | `churnTop[]` (`path`, `commits`; files in the census's own file list only, so no deleted or moved-away path; empty when the top-level `git` is false), `entryPoints[]`, `priorAudits[]` (**string-sorted, NOT newest first** — see step 3b), `workspaces` (`type`, `packages[]`) |
@@ -162,6 +164,10 @@ With a docs-sync plan (`docs/.docs-sync.yml` at the git root), `docs.docs[]` and
 directory (paths relative to it, as every census path is), `sync.sources` and `sync.changed` stay git-root-relative (they are git pathspecs), and
 `loc.docs` is unaffected: still every README and `docs/` markdown file. Without a plan file the `docs` section is exactly what it was before. Either way,
 markdown under a `docs/superpowers/` dir (specs and plans, pruned in time) is never a doc: not in `docs.docs`, the docs scope or `loc.docs`.
+
+With a tests-sync plan the census adds those `tests` fields (without one the section is unchanged); a coverage file passed as `--tests-coverage <file>` (a
+`tests-sync measure --json` output at the audited HEAD) replaces the committed stamp, and one that cannot be used is a `planError`, never a silent fallback to
+the stamp.
 
 A section that throws is **omitted from the output entirely** — its key is absent, and the
 reason lands under `errors.<section>: "<message>"` — while every other section still prints. So
@@ -266,7 +272,8 @@ package, or all. Options: each `meta.workspaces.packages` entry (globs like `pac
 resolved to the real directories they match), or the marker's name when that list is empty,
 plus "all". On a single package, **re-run the census against its directory** — `census.mjs`
 takes any subdirectory and re-bases churn to it — and use that census from here on. Ask once,
-never per dimension. The re-run is the same Bash call as step 1, with the same explicit 300000 ms `timeout`. On "all", keep step 1's census of the root.
+never per dimension. The re-run is the same Bash call as step 1, with the same explicit 300000 ms `timeout` (and the same `--tests-coverage <file>`, when
+one was given). On "all", keep step 1's census of the root.
 
 **Too little to audit** — `inventory.fileCount` under 10, or `inventory.locByLang` summing
 under 200 LOC: say so, give both numbers, stop. No fan-out and no report unless asked.
@@ -290,14 +297,16 @@ never delete it to "refresh" a resumed run.
 Dispatch every applicable dimension in a **single message** carrying one Agent call
 each. They are independent; running them in sequence wastes the whole design — except under `serial`, below.
 
-**Docs-sync findings first.** When `docs` is among the dimensions that run, before the fan-out:
+**Census-script findings first.** When `docs` **or** `tests` is among the dimensions that run, before the fan-out:
 
     node "$CLAUDE_SKILL_DIR/census-findings.mjs" file --state "$STATE"
 
 It writes `$STATE/census-findings.json`: one keyed Minor (`key` `docs-sync:<doc path>`) for each planned doc that docs-sync does not report
 verified-current — unstamped, untracked, stale, baseline-missing, no-sources, or current with dead links — plus the *Not covered* bullets for the docs
-scope. Those findings are the script's: never append them to `findings-raw.md`, never hand them to an auditor or a skeptic, never re-word them. Step 4's
-merge command adds them to `findings.json`. Without a docs-sync plan the file holds no finding and nothing changes.
+scope, when `docs` runs; and, when `tests` runs, one keyed Minor (`key` `tests-sync:<path>`) for every in-scope source file whose `tests.coverage` state
+is not `covered` — `below`, `stale` or `unmeasured` — plus the tests coverage bullet for *Not covered*. Those findings are the script's: never append them
+to `findings-raw.md`, never hand them to an auditor or a skeptic, never re-word them. Step 4's
+merge command adds them to `findings.json`. Without a docs-sync or tests-sync plan the file holds no finding and nothing changes.
 
 **Batch in waves of at most 20.** The harness enforces a hard concurrent-subagent cap — 20
 unless `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` says otherwise — and every call past it is
@@ -500,7 +509,7 @@ It writes `$STATE/priors-routed.json`: one `{id, route, dim, shard?, firstSeen?}
 
 | route | Means | Goes to |
 |---|---|---|
-| `census` | a prior with a `key` — filed by the census script, decided before every other route, whatever ran, also under `full` and on the quick tier | nobody — step 4's merge command settles it |
+| `census` | a prior with a `key` (`docs-sync:` or `tests-sync:`) — filed by the census script, decided before every other route, whatever ran, also under `full` and on the quick tier | nobody — step 4's merge command settles it |
 | `left-scope` | an unkeyed prior whose only dimension is `docs`, on a doc file the docs-sync plan does not list, while `docs` runs with a plan | nobody — step 4's merge command writes it `resolved`, `left docs scope (docs-sync plan)` |
 | `auditor` | a cited file is in *changed*, *dependents* or *sample* of a dimension that runs (or that dimension has no shards, or the prior stored no versions, or `full`) | the *known findings* splice of dispatch `dim` (shard `shard` when sharded) |
 | `carried-unchanged` | every cited file is in the *skipped* bucket of every dimension of the finding that runs, at the cited version | nobody — step 4 carries it, graded, with no auditor or skeptic spend |
@@ -677,16 +686,16 @@ or Minor), refuted ones, and every prior finding from `priors-routed.json` in it
 | `status` | `new`, `refuted`, `still-open`, `carried-unchanged`, `carried-not-run` or `resolved` |
 | `reason` | `carried-not-run` only: `dimension not run` or `auditor at line cap` |
 | `priorId` | the prior finding's `id` whenever this finding is, or absorbed, a prior one; else omit |
-| `key` | script-filed findings only (`docs-sync:<doc path>`) — never set it by hand |
+| `key` | script-filed findings only (`docs-sync:<doc path>`, `tests-sync:<path>`) — never set it by hand |
 
 Every id in `priors-routed.json` must appear as a `priorId` exactly once — after the merge below, not before it: step 6's `runjson.mjs` refuses to
 write a run that drops one. When dedupe
 folds two prior findings into one, that finding takes the first one's id in `priors-routed.json` order, and the other is written as its own
 `still-open` entry with its prior fields and `priorId`.
 
-### Merge the docs-sync findings
+### Merge the census-script findings
 
-Then, on **every** run — a first audit, a run without `docs` and a repo without a docs-sync plan included — before step 5:
+Then, on **every** run — a first audit, a run without `docs` or `tests` and a repo without a docs-sync or tests-sync plan included — before step 5:
 
     node "$CLAUDE_SKILL_DIR/census-findings.mjs" merge --state "$STATE" --prior <the same prior you passed reconcile.mjs>
 
@@ -697,6 +706,11 @@ untouched. So never write, dedupe or re-word a keyed finding or a `census` / `le
 `carried-not-run` when `docs` did not run; `carried-unchanged` with `not re-checked — docs-sync unavailable` when the census could not re-check it (the
 plan is unusable, or the docs section failed); `resolved` when its doc is verified current, missing, or no longer planned, or with
 `docs-sync plan removed` once the plan file is gone. A `left-scope` prior comes back `resolved` with `left docs scope (docs-sync plan)`.
+A `tests-sync:` prior settles the same way against `tests` and its coverage: `carried-not-run` (`not re-checked`, reason `dimension not run`) when
+`tests` did not run; `carried-unchanged` with `not re-checked — tests-sync unavailable` when the tests section failed or the plan or coverage file is
+unusable; `resolved` with `tests-sync: duplicate of <id>` when an earlier prior took its key; `still-open` when this run files the same key again;
+otherwise `resolved` with `tests-sync: verified covered` (its file is `covered` now), `tests-sync: no longer in scope` (its file is not in
+`tests.coverage` at all), or `tests-sync plan removed` once the plan file is gone.
 
 ## 5. Grade
 
@@ -862,7 +876,8 @@ The rendered report holds these sections in exactly this order, all nine `##` se
     Step 3b re-reads every row, so keep the columns. `None.` on a first audit.
     ## Resolved since last audit
     table only — | Severity | Dimension | file:line | Claim | — each prior finding step 4
-    marked resolved, cited as the prior report cited it; a row resolved `left docs scope (docs-sync plan)` or `docs-sync plan removed` appends
+    marked resolved, cited as the prior report cited it; a row resolved `left docs scope (docs-sync plan)`, `docs-sync plan removed` or
+    `tests-sync plan removed` appends
     ` — <that text>` to its claim. `None.` on a first audit.
     ## Refuted
     appendix: the finding, then the skeptic's refutation. Malformed auditor lines go
@@ -878,6 +893,7 @@ The rendered report holds these sections in exactly this order, all nine `##` se
       - "no churn data (not a git work tree)" when the census's `git` is false
       - any section that failed (`errors.<section>`), and each dimension that ran without a ledger because of it
       - docs-sync: the docs-scope line and the layout notes `census-findings.mjs file` wrote, or why the plan was unusable
+      - tests-sync: the coverage bullet `census-findings.mjs file` wrote, or why the plan or coverage file was unusable
       - deep tier by directory: whatever the auditors' own Glob enumeration left out
 
 ## 7. Chat output

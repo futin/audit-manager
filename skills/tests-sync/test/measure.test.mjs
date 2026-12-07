@@ -227,14 +227,18 @@ test("a snapshot already dirty in the tree does not block a re-stamp", async () 
   assert.equal(tree(repo), "");
 });
 
-test("--json writes the fresh files array; a path inside the repo exits 2 before any suite runs", async () => {
+test("--json writes { schema, commit, suites, files }; a path inside the repo exits 2 before any suite runs", async () => {
   const dir = tmp();
   const good = lcovFile(dir, "good.info", lcov("src/a.js"));
   const ran = path.join(dir, "ran");
   const repo = repoWith([{ name: "s", command: `touch ${q(ran)} && node ${q(FAKE)} ${q(good)} {lcov}` }]);
   const out = path.join(dir, "out.json");
   assert.equal((await measure(repo, { json: out })).exitCode, 0);
-  const files = JSON.parse(fs.readFileSync(out, "utf8"));
+  const written = JSON.parse(fs.readFileSync(out, "utf8"));
+  assert.equal(written.schema, 1);
+  assert.equal(written.commit, git(repo, "rev-parse", "HEAD"));
+  assert.deepEqual(written.suites, [{ name: "s", ok: true }]);
+  const { files } = written;
   assert.deepEqual(files.map((f) => f.path), ["src/a.js", "src/b.js"]);
   assert.deepEqual(files[0].lines, [10, 10]);
 
@@ -243,6 +247,19 @@ test("--json writes the fresh files array; a path inside the repo exits 2 before
   assert.equal(inside.exitCode, 2);
   assert.equal(fs.existsSync(ran), false);
   assert.equal(fs.existsSync(path.join(repo, "out.json")), false);
+});
+
+test("a red suite is ok:false with its error in the --json file", async () => {
+  const dir = tmp();
+  const info = lcovFile(dir, "one.info", lcov("src/a.js"));
+  const repo = repoWith([
+    { name: "good", command: `node ${q(FAKE)} ${q(info)} {lcov}` },
+    { name: "bad", command: `node ${q(FAKE)} ${q(info)} {lcov} 1` },
+  ]);
+  const out = path.join(dir, "out.json");
+  assert.equal((await measure(repo, { json: out })).exitCode, 1);
+  const written = JSON.parse(fs.readFileSync(out, "utf8"));
+  assert.deepEqual(written.suites, [{ name: "good", ok: true }, { name: "bad", ok: false, error: "exit 1" }]);
 });
 
 test("no plan and a malformed plan exit 2; outside a repo exits 2", async () => {

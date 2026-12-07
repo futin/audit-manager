@@ -270,8 +270,8 @@ removed`.
 Docs retired unkeyed docs priors on files that left its scope. Tests has no such scope change: the tests dimension still audits the same test and source
 files, and an old unkeyed "untested exports in X" finding is still a judgment claim its auditor re-checks by the existing routes. *(Author's call.)*
 To keep such a prior from counting twice beside a keyed finding on the same file, §7 tells the auditor not to re-confirm a prior of a kind the plan
-now files (zero-test directory, untested exports); a prior its auditor was handed and dropped is settled `resolved` by the existing rule
-(`skills/audit/SKILL.md:571`), with no new route or text. A prior routed `carried-unchanged` (`reconcile.mjs:86-87`) never reaches an auditor and
+now files (zero-test directory, untested exports) on a file the plan measures; a prior its auditor was handed and dropped is settled `resolved` by the
+existing rule (`skills/audit/SKILL.md:571`), with no new route or text. A prior routed `carried-unchanged` (`reconcile.mjs:86-87`) never reaches an auditor and
 stays carried until one of its files changes: that residual double count is accepted as a one-time cost of adopting a plan, since telling "a kind the
 plan files" from free text needs a model and the merge step has none. *(Author's call.)*
 
@@ -288,10 +288,13 @@ as today.
 Only when the census carries `tests.plan`; without it the section reads as today.
 
 - **Census fields** gain `tests.plan` and `tests.coverage`.
-- **What to look for** — with a plan, drop *zero-test directories that matter* and *untested exports in high-churn files*: coverage files those, keyed,
-  and an auditor line on the same file would double-count. Keep and lead with: **assertion-free tests**, **mirror-case gaps**, **happy-path-only
-  coverage**, **runner/config mismatch** — and one new item: **covered but unchecked** — a file the snapshot shows `covered` whose tests execute its
-  lines without asserting on what they produce. Coverage proves execution, never checking; that gap is now the auditor's main job.
+- **What to look for** — with a plan, drop *zero-test directories that matter* and *untested exports in high-churn files* for a file `tests.coverage`
+  lists: coverage files those, keyed, and an auditor line on the same file would double-count. A source file outside the plan's `sources` (not in
+  `tests.coverage`) is measured by nothing, so both items still apply to it — without this, a repo whose plan leaves out `bin/` loses those checks
+  there and a prior on such a file resolves unfixed (found by a real `/audit tests` run on this branch, 2026-12-07). Keep and lead with:
+  **assertion-free tests**, **mirror-case gaps**, **happy-path-only coverage**, **runner/config mismatch** — and one new item:
+  **covered but unchecked** — a file the snapshot shows `covered` whose tests execute its lines without asserting on what they produce.
+  Coverage proves execution, never checking; that gap is now the auditor's main job.
 - **Sampling, deep tier** — read the test files of every `covered` file in the dimension's scope first (that is where false confidence hides once
   coverage is green), then the rest as today. Files in `below`/`stale`/`unmeasured` are already filed; the auditor may still file a judgment finding on
   one, at a line other than the keyed one's.
@@ -299,8 +302,8 @@ Only when the census carries `tests.plan`; without it the section reads as today
   tier takes the highest-churn `covered` files in the dimension's scope (the same cap of 15) and reads their tests for the items above; the fallback
   to `tests.testDirs` stays.
 - **Never** restate a keyed finding (coverage below threshold, unmeasured, stale) in a line of its own.
-- **Priors** — a prior you are handed of a kind dropped above (zero-test directory, untested exports) is not yours to confirm any more: do not
-  return a line for it (it is then settled `resolved`, §6.4).
+- **Priors** — a prior you are handed of a kind dropped above (zero-test directory, untested exports) on a file `tests.coverage` lists is not yours
+  to confirm any more: do not return a line for it (it is then settled `resolved`, §6.4). One on a file outside `tests.coverage` is re-checked as usual.
 
 ## 8. PR 3 — the fix pass (`/tests-sync fix`)
 

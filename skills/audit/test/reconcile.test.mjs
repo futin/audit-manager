@@ -216,6 +216,16 @@ test("docs-sync: a keyed prior goes to the census script under --full and on the
   assert.deepEqual(routesOf(routeWith([keyed("F-1")], quickDocs(), planCensus())), [{ route: "census", dim: "docs" }]);
 });
 
+test("routes a keyed prior by its key prefix, not its dimensions", () => {
+  const prior = (key) => ({ ...keyed("F-1"), key, dimensions: ["docs"] });
+  const tests = [{ route: "census", dim: "tests" }];
+  assert.deepEqual(routesOf(routeWith([prior("tests-sync:src/a.js")], docsRuns(), planCensus())), tests);
+  const noTests = scopeOf({ bugs: dimOf({ changed: ["a.ts"] }) }, ["a.ts"]);
+  assert.deepEqual(routesOf(routeWith([prior("tests-sync:src/a.js")], noTests, planCensus())), tests);
+  assert.deepEqual(routesOf(routeWith([prior("tests-sync:src/a.js")], docsRuns(), planCensus(), true)), tests);
+  assert.deepEqual(routesOf(routeWith([prior("docs-sync:docs/a.md")], docsRuns(), planCensus())), [{ route: "census", dim: "docs" }]);
+});
+
 test("docs-sync: a resolved keyed prior is not routed", () => {
   assert.deepEqual(routeWith([keyed("F-1", { status: "resolved" })], docsRuns(), planCensus()), []);
 });

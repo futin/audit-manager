@@ -55,7 +55,8 @@ test("the report strings the renderer emits are documented", () => {
   assert.ok(doc.includes("not re-checked — file unchanged"));
   assert.ok(doc.includes("changed, not read"));
   for (const text of ["Minor (census-verified)", "not re-checked — docs-sync unavailable", "left docs scope (docs-sync plan)", "docs-sync plan removed",
-    "no planned docs in"]) {
+    "no planned docs in", "not re-checked — tests-sync unavailable", "tests-sync plan removed", "tests-sync: verified covered",
+    "tests-sync: no longer in scope", "--tests-coverage"]) {
     assert.ok(doc.includes(text), `SKILL.md does not mention ${text}`);
   }
 });
@@ -71,7 +72,18 @@ test("step 3b routes keyed priors to the census script and out-of-plan docs prio
 
 test("references/dimensions.md matches its pinned hash — it changes only with a spec", () => {
   const sha = crypto.createHash("sha256").update(fs.readFileSync(path.join(SKILL_DIR, "references", "dimensions.md"))).digest("hex");
-  assert.equal(sha, "d53c52e4fdc281dd48a89ed6fee23a4749253886572051ed154d1c4b8c0302b9");
+  assert.equal(sha, "15f1ecb5dbf2cbe1e594229a86ace15fd80068e5473154e21f3619af28b30858");
+});
+
+test("dimensions.md's tests section names the coverage fields only with a tests-sync plan", () => {
+  const dims = fs.readFileSync(path.join(SKILL_DIR, "references", "dimensions.md"), "utf8");
+  const start = dims.indexOf("\n## tests\n");
+  assert.ok(start >= 0, "dimensions.md has no ## tests section");
+  const end = dims.indexOf("\n## ", start + 1);
+  const tests = dims.slice(start, end < 0 ? undefined : end);
+  assert.ok(tests.includes("`tests.plan`"), "the tests section does not name tests.plan");
+  assert.ok(tests.includes("`tests.coverage`"), "the tests section does not name tests.coverage");
+  assert.ok(tests.includes("**covered but unchecked**"), "the tests section has no covered-but-unchecked item");
 });
 
 test("§4's parse rule skips an escaped pipe and a pipe in a code span; §3b's splice escapes the claim's pipes", () => {

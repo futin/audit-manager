@@ -63,7 +63,8 @@ the docs above describe what the code does now.
   [`skills/docs-sync/tools/md-links.mjs`](../skills/docs-sync/tools/md-links.mjs), statically — it lives in docs-sync because docs-sync also ships
   standalone and must stay self-contained — so a missing docs-sync folder breaks the audit loudly rather than degrading it.
 - **tests-sync is the tests specialist.** It runs a repo's own suites and commits a per-file coverage stamp, keyed by git blob so it survives squash merges, and
-  gates PRs on it ([`skills/tests-sync/`](../skills/tests-sync/SKILL.md)). `/audit` will read that stamp for its tests section (a later PR); today the two
+  gates PRs on it ([`skills/tests-sync/`](../skills/tests-sync/SKILL.md)). `/audit` reads that stamp for its tests section (or, under `/improve`, a fresh
+  `tests-sync measure --json` file passed as `census.mjs --tests-coverage`) and files one Minor per source file that is not covered; the two also
   share the test-path rules in [`skills/audit/test-paths.mjs`](../skills/audit/test-paths.mjs). Runner detection stays in the census, and tests-sync's
   bootstrap reads it through the census CLI.
 - **/improve drives /audit, one way.** `skills/improve/` imports a fixed set of `skills/audit/` modules (grade, dimensions, run-schema, report-name, cli, git,
@@ -80,5 +81,5 @@ the docs above describe what the code does now.
     - server/src/skill/skill.ts
     - skills/audit/SKILL.md
   kind: overview
-  verified: e3fbfdbde5796355aafe1205e97186480a536d1d
+  verified: e267bcd0b3f5a8b6fed5d119cc6d6b628f9e9761
 -->

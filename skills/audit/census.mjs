@@ -13,7 +13,8 @@
 // contract is SKILL.md §1's census table, with `loc` and `scope`). Each one receives the same shared `ctx` (repo
 // root, discovered file list, git flag) so the walk only ever runs once.
 //
-// CLI: node census.mjs [repoPath] [--trusted]   (default ".", prints JSON to stdout; --trusted lets knip run, see deadCode below)
+// CLI: node census.mjs [repoPath] [--trusted] [--tests-coverage <file>]   (default ".", prints JSON to stdout; --trusted lets knip run, see deadCode below;
+// --tests-coverage names a `tests-sync measure --json` file the tests section uses instead of the committed stamp)
 // Library: import { runCensus } from "./census.mjs"
 
 import { execFileSync } from "node:child_process";
@@ -40,7 +41,20 @@ try {
   docsSyncSnapshot = null;
 }
 
+// The tests-sync checker beside this skill, loaded the same way: `snapshot` reads the committed stamp, `freshSnapshot` a `measure --json` file. A failed
+// load leaves null, and a repo with a tests-sync plan then reports `tests.planError`.
+let testsSyncChecker = null;
+try {
+  const checker = await import("../tests-sync/tools/tests-sync.mjs");
+  if (typeof checker.snapshot === "function" && typeof checker.freshSnapshot === "function") {
+    testsSyncChecker = { snapshot: checker.snapshot, freshSnapshot: checker.freshSnapshot };
+  }
+} catch {
+  testsSyncChecker = null;
+}
+
 const DOCS_SYNC_PLAN = "docs/.docs-sync.yml";
+const TESTS_SYNC_PLAN = ".tests-sync/plan.json";
 
 // The runner the census hands the docs-sync snapshot, so its git calls run hardened like every other census git call: provenance's runner contract
 // (stdout trimmed on exit 0, null on any non-zero exit) over gitSafe. 64 MiB as listFilesGit's ls-files; the 1 MiB default would truncate a big repo.
@@ -709,7 +723,68 @@ function buildTests(ctx) {
     runners: [...runners].sort(),
     testDirs: [...testDirs].sort(),
     zeroTestDirs,
+    ...testsSyncState(ctx),
   };
+}
+
+/**
+ * The repo's tests-sync plan as the tests section uses it: `{}` when there is no plan file at the git root (or no git), so the section is exactly what it
+ * was before tests-sync. `{ planError }` when the file is there but the checker cannot judge it (not loaded, no plan, any throw, an unusable coverage
+ * file). Otherwise `{ plan, coverage }`: the checker's rows inside the audited directory that the census lists, re-based to it and sorted, with `plan`
+ * summarising the stamp (or, with `ctx.testsCoverage`, the fresh coverage file, the stamp then unread) and counting those rows.
+ */
+function testsSyncState(ctx) {
+  if (!ctx.git) return {};
+  let root;
+  let prefix;
+  try {
+    const opts = { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] };
+    root = gitSafe(ctx.repoPath, ["rev-parse", "--show-toplevel"], opts).trim();
+    prefix = gitSafe(ctx.repoPath, ["rev-parse", "--show-prefix"], opts).trim();
+  } catch {
+    return {};
+  }
+  if (!fs.existsSync(path.join(root, TESTS_SYNC_PLAN))) return {};
+  const checker = ctx.testsSync;
+  if (!checker || typeof checker.snapshot !== "function" || typeof checker.freshSnapshot !== "function") {
+    return { planError: "tests-sync checker could not be loaded" };
+  }
+
+  const fresh = typeof ctx.testsCoverage === "string";
+  let snap;
+  try {
+    snap = fresh ? checker.freshSnapshot(root, ctx.testsCoverage, { git: docsSyncGit }) : checker.snapshot(root, { git: docsSyncGit });
+  } catch (err) {
+    const message = err && err.message ? err.message : String(err);
+    return { planError: message.split("\n")[0] };
+  }
+  if (!snap?.plan) return { planError: "tests-sync checker found no plan" };
+  if (snap.unusable) return { planError: `coverage file unusable: ${snap.unusable}` };
+
+  const listed = new Set(ctx.files);
+  const coverage = snap.files
+    .filter((row) => row.path.startsWith(prefix))
+    .map((row) => ({ ...row, path: row.path.slice(prefix.length) }))
+    .filter((row) => listed.has(row.path))
+    .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const counts = { covered: 0, below: 0, stale: 0, unmeasured: 0 };
+  for (const row of coverage) if (row.state in counts) counts[row.state]++;
+
+  const stamp = snap.stamp ?? null;
+  const suitesFailed = (stamp?.suites ?? []).filter((suite) => !suite.ok).map((suite) => suite.name);
+  const plan = {
+    path: TESTS_SYNC_PLAN,
+    measured: stamp?.measured ?? null,
+    ...(fresh ? { source: "fresh" } : {}),
+    planChanged: stamp?.planChanged ?? false,
+    inputsChanged: stamp?.inputsChanged ?? [],
+    inputsChangedCount: stamp?.inputsChangedCount ?? 0,
+    suitesFailed,
+    threshold: snap.plan.threshold,
+    counts,
+    ...(!fresh && stamp?.unreadable ? { snapshotError: stamp.unreadable } : {}),
+  };
+  return { plan, coverage };
 }
 
 /** True when `relPath` sits where docs live: `README*` at any depth, or any
@@ -1647,12 +1722,15 @@ function buildLoc(ctx) {
  * caught per-section and recorded under the returned object's `errors`.
  *
  * @param {string} repoPath
- * @param {{ trusted?: boolean, docsSync?: Function | null }} [options] trusted: the checkout is the user's own, so knip may run (it executes the
+ * @param {{ trusted?: boolean, docsSync?: Function | null, testsSync?: { snapshot: Function, freshSnapshot: Function } | null,
+ *   testsCoverage?: string }} [options] trusted: the checkout is the user's own, so knip may run (it executes the
  *   repo's config files). docsSync: test seam for the docs-sync checker: omitted → the one loaded at module load; null → as if that load had failed;
  *   a function → called instead of `snapshot` with `(gitRoot, { git })`, git being the hardened runner over gitSafe (a one-argument fake still works).
+ *   testsSync: the same seam for the tests-sync checker: omitted → the loaded `{ snapshot, freshSnapshot }`; null → as if the load had failed; an object
+ *   → its two functions are called instead. testsCoverage: a `tests-sync measure --json` file the tests section reads instead of the committed stamp.
  * @returns {object} census
  */
-export function runCensus(repoPath, { trusted = false, docsSync } = {}) {
+export function runCensus(repoPath, { trusted = false, docsSync, testsSync, testsCoverage } = {}) {
   const absRepoPath = path.resolve(repoPath);
   if (!fs.existsSync(absRepoPath)) {
     throw new Error(`repo path does not exist: ${absRepoPath}`);
@@ -1670,7 +1748,15 @@ export function runCensus(repoPath, { trusted = false, docsSync } = {}) {
     errors.walk = err && err.message ? err.message : String(err);
   }
 
-  const ctx = { repoPath: absRepoPath, files, git, trusted, docsSync: docsSync === undefined ? docsSyncSnapshot : docsSync };
+  const ctx = {
+    repoPath: absRepoPath,
+    files,
+    git,
+    trusted,
+    docsSync: docsSync === undefined ? docsSyncSnapshot : docsSync,
+    testsSync: testsSync === undefined ? testsSyncChecker : testsSync,
+    testsCoverage,
+  };
 
   const census = {
     repo: absRepoPath,
@@ -1700,14 +1786,17 @@ export function runCensus(repoPath, { trusted = false, docsSync } = {}) {
 }
 
 function main() {
-  const cli = parseCli(process.argv.slice(2), { trusted: { type: "boolean" } });
+  const cli = parseCli(process.argv.slice(2), { trusted: { type: "boolean" }, "tests-coverage": { type: "string" } });
   if (!cli || cli.positionals.length > 1) {
-    console.error("usage: census.mjs [<repo>] [--trusted]");
+    console.error("usage: census.mjs [<repo>] [--trusted] [--tests-coverage <file>]");
     process.exit(2);
   }
   const repoArg = cli.positionals[0] || ".";
   try {
-    const census = runCensus(repoArg, { trusted: Boolean(cli.values.trusted) });
+    const census = runCensus(repoArg, {
+      trusted: Boolean(cli.values.trusted),
+      testsCoverage: cli.values["tests-coverage"] === undefined ? undefined : path.resolve(cli.values["tests-coverage"]),
+    });
     console.log(JSON.stringify(census, null, 2));
   } catch (err) {
     console.error(`census: ${err && err.message ? err.message : err}`);

@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 // Script-filed docs findings (docs-sync). With a docs-sync plan the census attaches each planned doc's sync state; every planned doc that is not
 // verified-current (state `current` and no dead link) is one keyed Minor finding that no model writes, dedupes or re-words.
+// Script-filed tests findings (tests-sync), the second keyed source: with a tests-sync plan the census attaches each source file's coverage row; every
+// row that is not `covered` is one keyed Minor finding the same way. A key's prefix names its source and so its dimension (`dimOfKey`).
 //
-//   file   step 3, before the fan-out, when docs runs: reads <state>/census.json and <state>/scope.json, writes <state>/census-findings.json —
+//   file   step 3, before the fan-out, for each source whose dimension runs: reads <state>/census.json and <state>/scope.json, writes
+//          <state>/census-findings.json —
 //          { findings: [{ key, severity, file, line, claim, evidence }], notCovered: [string] }. Its entries never reach an auditor or a skeptic.
 //   merge  step 4, after the orchestrator writes findings.json: the script owns every keyed object and every prior reconcile routed `census` or
 //          `left-scope`. It drops those from the array, adds its own at their rank, and rewrites findings.json only when the array changed.
@@ -15,9 +18,11 @@ import { isDeepStrictEqual } from "node:util";
 
 import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
+import { fmtPct } from "../tests-sync/tools/tests-sync.mjs";
 
 const USAGE = "usage: census-findings.mjs file --state <dir>\n       census-findings.mjs merge --state <dir> [--prior <run.json>]\n";
 const KEY_PREFIX = "docs-sync:";
+const TESTS_PREFIX = "tests-sync:";
 const OWNED_ROUTES = new Set(["census", "left-scope"]);
 const SEVERITY_ORDER = ["Critical", "Important", "Minor"];
 const CHANGED_SHOWN = 5;
@@ -65,7 +70,7 @@ function findingOf(entry) {
  * @param {{ census: object, scopePath?: string }} input  `scopePath` is scope.json's: the audited directory relative to the git root, "." at the top
  * @returns {{ findings: object[], notCovered: string[] }}
  */
-export function fileFindings({ census, scopePath = "." }) {
+function docsFile(census, scopePath) {
   const docs = census?.docs;
   if (!docs) return { findings: [], notCovered: [] };
   if (!docs.plan) {
@@ -93,6 +98,147 @@ export function fileFindings({ census, scopePath = "." }) {
   return { findings, notCovered };
 }
 
+/** A keyed finding's dimension, by its key's prefix: `tests-sync:` is tests; every other key (docs-sync's, and any older one) is docs. */
+export function dimOfKey(key) {
+  return typeof key === "string" && key.startsWith(TESTS_PREFIX) ? "tests" : "docs";
+}
+
+const RANGES_SHOWN = 5;
+const INPUTS_SHOWN = 5;
+const lastPct = (row) => `last lines ${fmtPct(...(row.lines ?? [0, 0]))}, branches ${fmtPct(...(row.branches ?? [0, 0]))}`;
+
+/** Claim and evidence for one coverage row that is not `covered` (tests-sync spec §6.2, fresh forms from the tests spec §6). */
+function testsRowOf(row, plan) {
+  const sha = (plan.measured ?? "").slice(0, 7);
+  const fresh = plan.source === "fresh";
+  const failed = (plan.suitesFailed ?? []).join(", ");
+  if (row.state === "unmeasured") {
+    const byWhy = {
+      "no-snapshot": () => ["coverage never measured", "tests-sync: no snapshot"],
+      "suites-failed": () => fresh
+        ? [`coverage not measured: a suite failed at ${sha}`, `tests-sync: fresh measure at ${sha}, suites failed: ${failed}`]
+        : ["coverage not measured: the snapshot records a failed suite", `tests-sync: suites failed in ${sha}: ${failed}`],
+      "plan-changed": () => ["coverage not measured since the plan changed", `tests-sync: plan changed since ${sha}`],
+      new: () => fresh
+        ? ["not in the fresh coverage measure", `tests-sync: fresh measure at ${sha} has no row`]
+        : ["added since coverage was last measured", `tests-sync: not in snapshot ${sha}`],
+      "snapshot-unreadable": () => ["coverage not measured: the snapshot cannot be read", `tests-sync: snapshot unreadable — ${plan.snapshotError}`],
+    };
+    const hit = byWhy[row.why]?.();
+    if (hit) return { line: 1, claim: hit[0], evidence: hit[1] };
+  } else if (row.state === "stale" && row.why === "source") {
+    return { line: 1, claim: `changed since coverage was measured at ${sha}`, evidence: `tests-sync: stale; ${lastPct(row)}` };
+  } else if (row.state === "stale" && row.why === "inputs") {
+    const inputs = plan.inputsChanged ?? [];
+    const shown = inputs.slice(0, INPUTS_SHOWN);
+    const rest = (plan.inputsChangedCount ?? inputs.length) - shown.length;
+    const more = rest > 0 ? ` (+${rest} more)` : "";
+    return {
+      line: 1, claim: `tests or runner config changed since coverage was measured at ${sha}`,
+      evidence: `tests-sync: stale; inputs changed: ${shown.join(", ")}${more}; ${lastPct(row)}`,
+    };
+  } else if (row.state === "below") {
+    const head = fresh ? `tests-sync: fresh ${sha}` : `tests-sync: ${sha}`;
+    if (row.loaded === false) return { line: 1, claim: "never loaded by any suite", evidence: `${head}; never loaded` };
+    const ranges = (row.uncovered ?? "").split(",").filter(Boolean);
+    const more = ranges.length > RANGES_SHOWN ? ` (+${ranges.length - RANGES_SHOWN} more)` : "";
+    const first = Number.parseInt(ranges[0], 10);
+    return {
+      line: Number.isInteger(first) && first > 0 ? first : 1,
+      claim: `coverage below threshold: lines ${fmtPct(...(row.lines ?? [0, 0]))}, branches ${fmtPct(...(row.branches ?? [0, 0]))}`,
+      evidence: `${head}; uncovered ${ranges.slice(0, RANGES_SHOWN).join(",")}${more}`,
+    };
+  }
+  // A state or reason this script does not know is still not covered: filed under its own name, never dropped.
+  return { line: 1, claim: `tests-sync reports it ${row.state}`, evidence: `tests-sync: ${row.state}` };
+}
+
+/** The tests source's *file* step: keyed findings and bullets from the census's tests section. Its paths are already relative to the audited dir. */
+function testsFile(census) {
+  const tests = census?.tests;
+  if (!tests) return { findings: [], notCovered: [] };
+  if (tests.planError !== undefined) return { findings: [], notCovered: [`tests-sync plan unusable — tests audited without it: ${tests.planError}`] };
+  const { plan } = tests;
+  if (!plan) return { findings: [], notCovered: [] };
+
+  const coverage = tests.coverage ?? [];
+  const findings = coverage
+    .filter((row) => row.state !== "covered")
+    .map((row) => ({ key: `${TESTS_PREFIX}${row.path}`, severity: "Minor", file: row.path, ...testsRowOf(row, plan) }))
+    .sort(byFile);
+
+  const fresh = plan.source === "fresh";
+  const sha = typeof plan.measured === "string" && plan.measured ? plan.measured.slice(0, 7) : null;
+  const notCovered = [];
+  if (sha) {
+    const tally = `${plan.counts?.covered ?? 0}/${coverage.length} covered`;
+    notCovered.push(fresh ? `tests coverage measured fresh at ${sha}: ${tally}` : `tests coverage from .tests-sync/snapshot.json measured at ${sha}: ${tally}`);
+    const failed = plan.suitesFailed ?? [];
+    if (failed.length) {
+      const names = failed.join(", ");
+      notCovered.push(fresh
+        ? `tests-sync: fresh measure at ${sha} records failed suites: ${names} — coverage treated as unmeasured`
+        : `tests-sync: snapshot ${sha} records failed suites: ${names} — coverage treated as unmeasured`);
+    }
+  } else if (!fresh && plan.snapshotError === undefined) {
+    notCovered.push("tests-sync: no snapshot yet");
+  }
+  return { findings, notCovered };
+}
+
+/** The tests source's settle step for a prior whose key this run did not file: its path's row now, or the plan's absence. */
+function testsSettle(p, census) {
+  const { plan, coverage = [] } = census.tests;
+  if (!plan) return "tests-sync plan removed";
+  const file = p.key?.startsWith(TESTS_PREFIX) ? p.key.slice(TESTS_PREFIX.length) : p.file;
+  const row = coverage.find((r) => r.path === file);
+  return row?.state === "covered" ? "tests-sync: verified covered" : "tests-sync: no longer in scope";
+}
+
+/** The docs source's settle step: verified current, missing on disk, out of the plan, or the plan gone. */
+function docsSettle(p, census, scopePath) {
+  const plan = census?.docs?.plan;
+  if (!plan) return "docs-sync plan removed";
+  const plannedPaths = new Set((census.docs.docs ?? []).map((d) => d.path));
+  const rootPath = (file) => (scopePath === "." ? file : `${scopePath}/${file}`);
+  const docPath = p.key?.startsWith(KEY_PREFIX) ? p.key.slice(KEY_PREFIX.length) : p.file;
+  const missing = `planned-missing: ${rootPath(docPath)} `;
+  return plannedPaths.has(docPath) ? "docs-sync: verified current"
+    : (plan.violations ?? []).some((line) => line.startsWith(missing)) ? "docs-sync: doc missing"
+    : "docs-sync: no longer planned";
+}
+
+/** The keyed sources, in filing order. A source is unavailable when its census section is missing, errored or unusable, or the census is step 0's. */
+const SOURCES = [
+  {
+    name: "docs-sync", dim: "docs", file: docsFile, settle: docsSettle,
+    unavailable: (c) => !c?.docs || c.errors?.docs !== undefined || !c.scope || c.docs.planError !== undefined,
+  },
+  {
+    name: "tests-sync", dim: "tests", file: testsFile, settle: testsSettle,
+    unavailable: (c) => !c?.tests || c.errors?.tests !== undefined || !c.scope || c.tests.planError !== undefined,
+  },
+];
+const sourceOf = (key) => SOURCES.find((s) => s.dim === dimOfKey(key));
+
+/**
+ * The *file* step: keyed findings and the report's *Not covered* bullets from each source whose dimension runs — docs first, then tests. Pure.
+ * @param {{ census: object, scopePath?: string, dims?: object }} input  `scopePath` is scope.json's: the audited directory relative to the git root,
+ *   "." at the top; `dims` is scope.json's `dims`, and when omitted every source runs
+ * @returns {{ findings: object[], notCovered: string[] }}
+ */
+export function fileFindings({ census, scopePath = ".", dims }) {
+  const findings = [];
+  const notCovered = [];
+  for (const source of SOURCES) {
+    if (dims && !dims[source.dim]) continue;
+    const out = source.file(census, scopePath);
+    findings.push(...out.findings);
+    notCovered.push(...out.notCovered);
+  }
+  return { findings, notCovered };
+}
+
 /** Step 4's rank: severity, then the first dimension's place in the fixed order. Lower sorts first. */
 const rankOf = (f) => {
   const sev = SEVERITY_ORDER.indexOf(f.severity);
@@ -116,7 +262,7 @@ function priorFields(p) {
 
 /** A filed entry as a findings.json object; `priorId` when it is an open prior's sighting. */
 const fromEntry = (e, priorId) => ({
-  dimensions: ["docs"], severity: e.severity, file: e.file, line: e.line, claim: e.claim, evidence: e.evidence, failureScenario: "",
+  dimensions: [dimOfKey(e.key)], severity: e.severity, file: e.file, line: e.line, claim: e.claim, evidence: e.evidence, failureScenario: "",
   verification: "census-verified", cited: [{ path: e.file }], status: priorId ? "still-open" : "new", key: e.key, ...(priorId ? { priorId } : {}),
 });
 
@@ -135,16 +281,12 @@ function outcome(p, { status, verification, reason }) {
 export function mergeFindings({ findings, filed, census, scope, routed, priorRun }) {
   const owned = new Set(routed.filter((r) => OWNED_ROUTES.has(r.route)).map((r) => r.id));
   const kept = findings.filter((f) => !f.key && !(f.priorId !== undefined && owned.has(f.priorId)));
-  const docsRan = Boolean(scope.dims?.docs);
+  const ran = (source) => Boolean(scope.dims?.[source.dim]);
   const scopePath = scope.scopePath ?? ".";
 
-  // A skipped *file* step must not read as "every doc verified": with docs run and no census-findings.json, the entries are computed here.
-  const entries = filed ? filed.findings ?? [] : docsRan ? fileFindings({ census, scopePath }).findings : [];
+  // A skipped *file* step must not read as "every doc verified": with no census-findings.json, each source that ran computes its entries here.
+  const entries = filed ? filed.findings ?? [] : fileFindings({ census, scopePath, dims: scope.dims ?? {} }).findings;
   const byKey = new Map(entries.map((e) => [e.key, e]));
-  const unavailable = !census?.docs || census.errors?.docs !== undefined || !census.scope || census.docs.planError !== undefined;
-  const plan = census?.docs?.plan;
-  const plannedPaths = new Set((census?.docs?.docs ?? []).map((d) => d.path));
-  const rootPath = (file) => (scopePath === "." ? file : `${scopePath}/${file}`);
 
   const priors = new Map((priorRun?.findings ?? []).map((p) => [p.id, p]));
   const claimed = new Map(); // key → the first prior's id that took the key's entry (row 3)
@@ -156,23 +298,17 @@ export function mergeFindings({ findings, filed, census, scope, routed, priorRun
       added.push(outcome(p, { status: "resolved", verification: "left docs scope (docs-sync plan)" }));
       continue;
     }
-    if (!docsRan) {
+    const source = sourceOf(p.key);
+    if (!ran(source)) {
       added.push(outcome(p, { status: "carried-not-run", verification: "not re-checked", reason: "dimension not run" }));
-    } else if (unavailable) {
-      added.push(outcome(p, { status: "carried-unchanged", verification: "not re-checked — docs-sync unavailable" }));
+    } else if (source.unavailable(census)) {
+      added.push(outcome(p, { status: "carried-unchanged", verification: `not re-checked — ${source.name} unavailable` }));
     } else if (claimed.has(p.key)) {
-      added.push(outcome(p, { status: "resolved", verification: `docs-sync: duplicate of ${claimed.get(p.key)}` }));
+      added.push(outcome(p, { status: "resolved", verification: `${source.name}: duplicate of ${claimed.get(p.key)}` }));
     } else if (byKey.has(p.key)) {
       claimed.set(p.key, p.id);
-    } else if (plan) {
-      const docPath = p.key?.startsWith(KEY_PREFIX) ? p.key.slice(KEY_PREFIX.length) : p.file;
-      const missing = `planned-missing: ${rootPath(docPath)} `;
-      const verification = plannedPaths.has(docPath) ? "docs-sync: verified current"
-        : (plan.violations ?? []).some((line) => line.startsWith(missing)) ? "docs-sync: doc missing"
-        : "docs-sync: no longer planned";
-      added.push(outcome(p, { status: "resolved", verification }));
     } else {
-      added.push(outcome(p, { status: "resolved", verification: "docs-sync plan removed" }));
+      added.push(outcome(p, { status: "resolved", verification: source.settle(p, census, scopePath) }));
     }
   }
   for (const e of entries) added.push(fromEntry(e, claimed.get(e.key)));
@@ -213,7 +349,7 @@ function main(argv) {
   const scope = readJson(path.join(state, "scope.json"));
   if (command === "file") {
     const census = readJson(path.join(state, "census.json"));
-    writeJson(path.join(state, "census-findings.json"), fileFindings({ census, scopePath: scope.scopePath ?? "." }));
+    writeJson(path.join(state, "census-findings.json"), fileFindings({ census, scopePath: scope.scopePath ?? ".", dims: scope.dims }));
     return 0;
   }
   const findingsFile = path.join(state, "findings.json");

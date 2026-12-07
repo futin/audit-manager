@@ -297,3 +297,65 @@ export function commitManyFiles(repo, { dir, count = 12_000, nameLength = 100 })
   run(["commit", "-q", "-m", `${count} files under ${dir}/`]);
   return { paths, commit: run(["rev-parse", "HEAD"]) };
 }
+
+const FAKE_SUITE = path.join(__dirname, "..", "..", "tests-sync", "test", "fake-suite.mjs");
+const shq = (p) => `'${p.replace(/'/g, "'\\''")}'`;
+
+/**
+ * A git repo carrying a tests-sync plan (`.tests-sync/plan.json`: sources `src/**`, one suite `unit` that copies an lcov file to `{lcov}` through
+ * tests-sync's fake-suite), `src/a.js`, `src/b.js` and `src/a.test.js`, all committed. The lcov file lives in a tmpdir outside the repo (an untracked
+ * file inside it would make the stamp refuse); it reports `src/a.js` covered (lines 10/10, branches 4/4) and `src/b.js` below (lines 5/10, branches 1/4,
+ * uncovered `6-10`). With `stamp: true` the snapshot is real: tests-sync's `measure({ stamp: true })` has run, which commits the snapshot itself.
+ * @param {{ files?: Record<string, string>, plan?: object, stamp?: boolean }} [opts] files: extra or replacement files (repo-relative path → body);
+ *   plan: fields merged over the default plan
+ * @returns {Promise<{ repo: string, lcovFile: string }>}
+ */
+export async function makeTestsSyncRepo({ files = {}, plan = {}, stamp = false } = {}) {
+  const { measure } = await import("../../tests-sync/tools/tests-sync.mjs");
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-ts-")));
+  const lcovDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-ts-lcov-")));
+  const lcovFile = path.join(lcovDir, "cov.info");
+  const record = (file, hit, bhit) => {
+    const out = [`SF:${file}`];
+    for (let i = 1; i <= 10; i++) out.push(`DA:${i},${i <= hit ? 1 : 0}`);
+    for (let i = 0; i < 4; i++) out.push(`BRDA:7,0,${i},${i < bhit ? 1 : "-"}`);
+    out.push("end_of_record", "");
+    return out.join("\n");
+  };
+  fs.writeFileSync(lcovFile, record("src/a.js", 10, 4) + record("src/b.js", 5, 1));
+  const body = {
+    schema: 1,
+    sources: ["src/**"],
+    suites: [{ name: "unit", command: `node ${shq(FAKE_SUITE)} ${shq(lcovFile)} {lcov}` }],
+    ...plan,
+  };
+  const all = {
+    ".tests-sync/plan.json": JSON.stringify(body),
+    "src/a.js": "export const a = 1;\n",
+    "src/b.js": "export const b = 1;\n",
+    "src/a.test.js": "// test\n",
+    ...files,
+  };
+  for (const [rel, text] of Object.entries(all)) {
+    fs.mkdirSync(path.join(repo, path.dirname(rel)), { recursive: true });
+    fs.writeFileSync(path.join(repo, rel), text);
+  }
+  const git = (...args) => execFileSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { stdio: "ignore" });
+  git("init", "-q", "-b", "main");
+  git("add", "-A");
+  git("commit", "-q", "-m", "fixture");
+  if (stamp) {
+    const ident = { GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
+    const saved = Object.fromEntries(Object.keys(ident).map((k) => [k, process.env[k]]));
+    Object.assign(process.env, ident);
+    let r;
+    try {
+      r = await measure(repo, { stamp: true });
+    } finally {
+      for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    if (r.exitCode !== 0) throw new Error(`makeTestsSyncRepo: stamp failed: ${r.refused ?? r.report}`);
+  }
+  return { repo, lcovFile };
+}

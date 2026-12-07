@@ -144,13 +144,13 @@ const entries = (findings) =>
 
 function stillOpenStatus(f) {
   if (f.status === "still-open") return "re-checked";
-  // A keyed finding is the census script's: carried-unchanged means docs-sync was unavailable, and its verification says so.
+  // A keyed finding is the census script's: carried-unchanged means its checker (docs-sync or tests-sync) was unavailable, and its verification says so.
   if (f.status === "carried-unchanged") return f.key ? f.verification : "not re-checked — file unchanged";
   return `not re-checked — ${f.reason}`;
 }
 
 /** Resolved outcomes the census script writes that a reader cannot infer from the claim; every other resolved row prints its claim alone. */
-const RESOLVED_NOTES = new Set(["left docs scope (docs-sync plan)", "docs-sync plan removed"]);
+const RESOLVED_NOTES = new Set(["left docs scope (docs-sync plan)", "docs-sync plan removed", "tests-sync plan removed"]);
 const resolvedClaim = (f) => (RESOLVED_NOTES.has(f.verification) ? `${f.claim} — ${f.verification}` : f.claim);
 
 function refuted(run) {

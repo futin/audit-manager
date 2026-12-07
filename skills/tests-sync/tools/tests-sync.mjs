@@ -14,6 +14,7 @@ import { PlanError, inScopeSources, readPlan } from "./plan.mjs";
 const SNAPSHOT_PATH = ".tests-sync/snapshot.json";
 const PLAN_PATH = ".tests-sync/plan.json";
 const INPUTS_SHOWN = 5;
+const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 
 /** The git runner: stdout trimmed on exit 0 (`""` for an empty success), `null` on any non-zero exit. Same contract as docs-sync's `provenance.mjs` git. */
 export function git(repo, args) {
@@ -82,7 +83,6 @@ function readSnapshot(root) {
   } catch (err) {
     return { error: `snapshot.json is not valid JSON: ${err.message.split("\n")[0]}` };
   }
-  const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
   if (!isObj(snap)) return { error: "snapshot.json must be a JSON object" };
   if (snap.schema !== 1) return { error: "snapshot.json schema must be 1" };
   for (const key of ["measured", "plan", "inputs", "files", "suites"]) {
@@ -112,20 +112,26 @@ function last(entry) {
   return { loaded: entry.loaded, lines: entry.lines, branches: entry.branches, uncovered: entry.uncovered };
 }
 
+// The work-tree root, plan, index blobs and in-scope source paths `snapshot` and `freshSnapshot` both start from; null outside a work tree or with no plan.
+// A malformed plan throws PlanError.
+function readTree(repo, run) {
+  const root = run(repo, ["rev-parse", "--show-toplevel"]);
+  if (!root) return null;
+  const plan = readPlan(root);
+  if (!plan) return null;
+  const blobs = indexBlobs(root, run);
+  if (blobs === null) return null;
+  return { root, plan, blobs, paths: inScopeSources(Object.keys(blobs), plan) };
+}
+
 /**
  * Reads the stamp and states every in-scope source file. `repo` may be any directory inside the work tree. Outside one, or with no plan:
  * `{ plan: null, stamp: null, files: [] }`. A malformed plan throws PlanError. States: covered | below | stale | unmeasured, each with a `why` except covered.
  */
 export function snapshot(repo, { git: run = git } = {}) {
-  const root = run(repo, ["rev-parse", "--show-toplevel"]);
-  const empty = { plan: null, stamp: null, files: [] };
-  if (!root) return empty;
-  const plan = readPlan(root);
-  if (!plan) return empty;
-  const blobs = indexBlobs(root, run);
-  if (blobs === null) return empty;
-
-  const paths = inScopeSources(Object.keys(blobs), plan);
+  const tree = readTree(repo, run);
+  if (!tree) return { plan: null, stamp: null, files: [] };
+  const { root, plan, blobs, paths } = tree;
   const unmeasured = (why) => paths.map((p) => ({ path: p, state: "unmeasured", why }));
   const read = readSnapshot(root);
   if (read.missing) return { plan, stamp: null, files: unmeasured("no-snapshot") };
@@ -150,6 +156,65 @@ export function snapshot(repo, { git: run = git } = {}) {
     if (!entry) return { path: p, state: "unmeasured", why: "new" };
     if (entry.blob !== blobs[p]) return { path: p, state: "stale", why: "source", ...last(entry) };
     if (inputsChanged.length > 0) return { path: p, state: "stale", why: "inputs", ...last(entry) };
+    return { path: p, state: stateOf(entry, plan.threshold), ...last(entry) };
+  });
+  return { plan, stamp, files };
+}
+
+const SHORT = 7;
+const validSuite = (s) => isObj(s) && typeof s.name === "string" && typeof s.ok === "boolean";
+const validRow = (f) =>
+  isObj(f) && typeof f.path === "string" && typeof f.loaded === "boolean" && isPair(f.lines) && isPair(f.branches) && typeof f.uncovered === "string";
+
+/**
+ * Like `snapshot`, but states the files from a `measure --json` coverage file instead of the committed stamp: every in-scope source of the current index gets
+ * a row, its state recomputed from the file's numbers against the plan's threshold. Outside a work tree or with no plan:
+ * `{ plan: null, stamp: null, files: [] }`; a malformed plan throws PlanError. A file that is missing, not JSON, not the measure shape, or measured at another
+ * commit
+ * than HEAD gives `{ plan, unusable: <reason> }`. Never yields stale, plan-changed or snapshot-unreadable.
+ */
+export function freshSnapshot(repo, coverageFile, { git: run = git } = {}) {
+  const tree = readTree(repo, run);
+  if (!tree) return { plan: null, stamp: null, files: [] };
+  const { root, plan, paths } = tree;
+
+  let text;
+  try {
+    text = fs.readFileSync(coverageFile, "utf8");
+  } catch {
+    return { plan, unusable: `no such file: ${coverageFile}` };
+  }
+  let cov;
+  try {
+    cov = JSON.parse(text);
+  } catch {
+    return { plan, unusable: "not valid JSON" };
+  }
+  const shaped =
+    isObj(cov) &&
+    cov.schema === 1 &&
+    typeof cov.commit === "string" &&
+    Array.isArray(cov.suites) &&
+    cov.suites.every(validSuite) &&
+    Array.isArray(cov.files) &&
+    cov.files.every(validRow);
+  if (!shaped) return { plan, unusable: "not the measure --json shape ({ schema: 1, commit, suites, files })" };
+  const head = run(root, ["rev-parse", "HEAD"]);
+  if (cov.commit !== head) return { plan, unusable: `measured at ${cov.commit.slice(0, SHORT)}, the audited HEAD is ${(head ?? "none").slice(0, SHORT)}` };
+
+  const stamp = {
+    measured: cov.commit,
+    source: "fresh",
+    planChanged: false,
+    inputsChanged: [],
+    inputsChangedCount: 0,
+    suites: cov.suites.map(({ name, ok }) => ({ name, ok })),
+  };
+  if (cov.suites.some((s) => !s.ok)) return { plan, stamp, files: paths.map((p) => ({ path: p, state: "unmeasured", why: "suites-failed" })) };
+  const rows = new Map(cov.files.map((f) => [f.path, f]));
+  const files = paths.map((p) => {
+    const entry = rows.get(p);
+    if (!entry) return { path: p, state: "unmeasured", why: "new" };
     return { path: p, state: stateOf(entry, plan.threshold), ...last(entry) };
   });
   return { plan, stamp, files };
@@ -323,10 +388,11 @@ function stampRefusal(root, run, suites) {
 }
 
 /**
- * Runs every suite of the plan, unions their lcov per in-scope source file and reports. Exit code 0 ran, 1 a suite failed or the stamp was refused,
- * 2 usage. With `stamp` also writes `.tests-sync/snapshot.json` and commits only that file. `json` is a path outside the repo to write the fresh
- * `files` array to. `report` is the table for stdout; `refused` the single reason line for stderr. `setup` and each suite are bounded by the plan's
- * `timeoutMinutes` (default 30); `timeoutMs` overrides it and is a test seam the CLI never passes.
+ * Runs every suite of the plan, unions their lcov per in-scope source file and reports. Exit code 0 ran, 1 a suite failed or the stamp was refused, 2 usage.
+ * With `stamp` also writes `.tests-sync/snapshot.json` and commits only that file. `json` is a path outside the repo to write `{ schema: 1, commit, suites,
+ * files }` to: `commit` is HEAD at the measure (null with no commit), `suites` is `[{ name, ok, error? }]` (`error` is the suite's failure reason, only when
+ * `ok` is false) and `files` the per-file rows. `report` is the table for stdout; `refused` the single reason line for stderr. `setup` and each suite are
+ * bounded by the plan's `timeoutMinutes` (default 30); `timeoutMs` overrides it and is a test seam the CLI never passes.
  */
 export async function measure(repo, { stamp = false, setup = false, json = null, git: run = git, timeoutMs } = {}) {
   const loaded = loadPlan(repo, { git: run });
@@ -358,7 +424,11 @@ export async function measure(repo, { stamp = false, setup = false, json = null,
   const reduced = reduceCoverage(parsed, sources);
   const files = sources.map((p) => ({ path: p, state: stateOf(reduced[p], plan.threshold), ...reduced[p] }));
   const report = formatReport(files, suites);
-  if (json !== null) fs.writeFileSync(json, `${JSON.stringify(files, null, 2)}\n`);
+  if (json !== null) {
+    const commit = run(root, ["rev-parse", "HEAD"]) || null;
+    const written = suites.map((s) => (s.ok ? { name: s.name, ok: true } : { name: s.name, ok: false, error: s.reason }));
+    fs.writeFileSync(json, `${JSON.stringify({ schema: 1, commit, suites: written, files }, null, 2)}\n`);
+  }
 
   const result = { exitCode: suites.every((s) => s.ok) ? 0 : 1, files, suites, report };
   if (!stamp) return result;
