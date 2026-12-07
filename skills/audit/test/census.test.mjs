@@ -1261,6 +1261,27 @@ test("loc.source sums isSourceFile files only; loc.docs isDocFile files only", (
   assert.deepEqual(census.loc, { source: 3, docs: 2 });
 });
 
+test("isDocFile skips the ignored doc dirs (docs/superpowers/) at any depth, and only those", () => {
+  const ignored = ["docs/superpowers/specs/s.md", "docs/superpowers/plans/p.md", "docs/superpowers/x.md", "pkg/docs/superpowers/specs/s.md", "docs/superpowers/README.md"];
+  for (const p of ignored) assert.equal(isDocFile(p), false, p);
+  for (const p of ["docs/superpowers.md", "docs/a/superpowers/x.md", "superpowers/docs/x.md", "docs/superpowersX/x.md", "superpowers/README.md"]) {
+    assert.equal(isDocFile(p), true, p);
+  }
+});
+
+test("docs/superpowers/ markdown is neither in the docs section, the docs scope nor loc.docs", () => {
+  const dir = writeRepo({
+    "README.md": "a\nb\n",
+    "docs/guide.md": "g\n",
+    "docs/superpowers/specs/2026-01-01-x-design.md": "1\n2\n3\n4\n[dead](nope.md)\n",
+    "docs/superpowers/plans/2026-01-01-x.md": "1\n2\n3\n",
+  });
+  const census = runCensus(dir);
+  assert.deepEqual(census.docs.docs.map((d) => d.path), ["README.md", "docs/guide.md"]);
+  assert.deepEqual(census.scope.docs.files, ["README.md", "docs/guide.md"]);
+  assert.equal(census.loc.docs, 3);
+});
+
 test("deep scope per dimension on one layout", () => {
   const census = runCensus(writeRepo(SCOPE_LAYOUT));
   const s = census.scope;

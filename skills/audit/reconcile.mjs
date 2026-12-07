@@ -15,7 +15,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { isDocFile } from "./census.mjs";
+import { isDocPath } from "./census.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
 import { OPEN_STATUSES } from "./run-schema.mjs";
@@ -47,7 +47,7 @@ export function routePriors({ priorRun, scope, full, census }) {
   if (!priorRun) return [];
   const plan = scope.dims.docs && census?.docs?.plan ? new Set((census.docs.docs ?? []).map((d) => d.path)) : null;
   const leftScope = (f) =>
-    plan !== null && f.dimensions.length === 1 && f.dimensions[0] === "docs" && isDocFile(f.file) && !plan.has(f.file);
+    plan !== null && f.dimensions.length === 1 && f.dimensions[0] === "docs" && isDocPath(f.file) && !plan.has(f.file);
   const order = (dims) => DIMENSIONS.filter((d) => dims.includes(d)).concat(dims.filter((d) => !DIMENSIONS.includes(d)));
   const routed = [];
   for (const f of priorRun.findings ?? []) {

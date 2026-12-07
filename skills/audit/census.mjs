@@ -203,6 +203,10 @@ const NODE_TEST_RE = new RegExp(
 
 const README_BASENAME_RE = /^readme/i;
 const MARKDOWN_EXT_RE = /\.(md|markdown)$/i;
+// Doc dirs the docs section never scans, as consecutive path segments matched at any depth: records of a moment that are pruned in time, not reference
+// docs. superpowers' specs and plans are one branch's scaffolding; auditing them for drift files findings on documents that are meant to go stale, and
+// counting their lines in loc.docs dilutes the docs grade.
+const IGNORED_DOC_DIRS = [["docs", "superpowers"]];
 
 // --- security + meta heuristics -------------------------------------------
 //
@@ -708,15 +712,23 @@ function buildTests(ctx) {
   };
 }
 
-/** True when `relPath` is a doc the docs section should scan: `README*` at
- * any depth, or any markdown file under a `docs/` dir — markdown only in
- * both cases, since link extraction is a markdown-syntax regex. */
-export function isDocFile(relPath) {
+/** True when `relPath` sits where docs live: `README*` at any depth, or any
+ * markdown file under a `docs/` dir — markdown only in both cases, since link
+ * extraction is a markdown-syntax regex. Ignored doc dirs included: reconcile
+ * uses this to retire old docs findings on docs that left the scope. */
+export function isDocPath(relPath) {
   if (!MARKDOWN_EXT_RE.test(relPath)) return false;
   const segments = relPath.split("/");
-  const base = segments[segments.length - 1];
-  if (README_BASENAME_RE.test(base)) return true;
+  if (README_BASENAME_RE.test(segments[segments.length - 1])) return true;
   return segments.slice(0, -1).includes("docs");
+}
+
+/** True when `relPath` is a doc the docs section should scan: an isDocPath
+ * file that does not sit under an IGNORED_DOC_DIRS dir. */
+export function isDocFile(relPath) {
+  if (!isDocPath(relPath)) return false;
+  const dirs = relPath.split("/").slice(0, -1);
+  return !IGNORED_DOC_DIRS.some((ignored) => dirs.some((_, i) => ignored.every((seg, j) => dirs[i + j] === seg)));
 }
 
 /**
