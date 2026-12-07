@@ -396,6 +396,13 @@ anything. You make no edits; you only read and report. Use the literal tag
 
 ### What to look for
 
+Without `tests.plan` in your census excerpt, look for all six items below. With a tests-sync plan (`tests.plan` present), coverage already files every
+in-scope source file that is not `covered` as its own keyed finding, so drop *zero-test source directories that matter* and *untested exports in
+high-churn files* — a line of yours on the same file would count twice — and lead with assertion-free tests, mirror-case gaps, happy-path-only coverage
+and runner/config mismatches, plus one item only a plan brings:
+
+- With a tests-sync plan: **covered but unchecked** — a file `tests.coverage` shows `covered` whose tests execute its lines without asserting on what
+  they produce. Coverage proves execution, never checking; that gap is now your main job.
 - Zero-test source directories that matter — a directory in
   `tests.zeroTestDirs` that is also high-churn (appears in `meta.churnTop`)
   or otherwise high-risk (an entry point, a security-sensitive path), where
@@ -419,8 +426,9 @@ anything. You make no edits; you only read and report. Use the literal tag
 ### Census fields you receive
 
 `tests.testFileCount`, `tests.sourceFileCount`, `tests.runners`,
-`tests.testDirs`, `tests.zeroTestDirs`, `meta.churnTop`. If `errors.tests`
-or `errors.meta` is present instead of the field(s) above, that section
+`tests.testDirs`, `tests.zeroTestDirs`, `meta.churnTop`; with a tests-sync plan also `tests.plan` (the measured commit, threshold and per-state
+counts) and `tests.coverage` (one row per in-scope source file: `path`, `state` — `covered`, `below`, `stale` or `unmeasured` — and its numbers).
+If `errors.tests` or `errors.meta` is present instead of the field(s) above, that section
 failed to build this run — work from your own reads instead of assuming
 there's nothing there.
 
@@ -441,10 +449,16 @@ for context.*
   `tests.testDirs` held more churn candidates than the cap let you take,
   name what you didn't reach so the report's *Not covered* section can
   carry it.
+  With a tests-sync plan, take instead the highest-churn files `tests.coverage` shows `covered` (the same cap of 15) and read their tests for the items
+  above; the fallback to `tests.testDirs` stays.
 - Deep tier: read every file under every directory in `tests.zeroTestDirs`,
   plus every existing test file paired against its source file, not just
   the churn intersection. If sharded across multiple dispatches, treat your
   shard as complete for this pass.
+  With a tests-sync plan, first read the tests of every file `tests.coverage` shows `covered` in your scope — that is where false confidence hides once
+  coverage is green — then the rest as above.
+- With a tests-sync plan, never restate a keyed finding — coverage below threshold, unmeasured or stale — in a line of your own. Files in `below`,
+  `stale` or `unmeasured` are already filed; you may still file a judgment finding on one, at a line other than the keyed one's.
 
 ### Known findings
 
@@ -460,6 +474,8 @@ can match the two. If the code has changed
 enough that the claim no longer holds, drop it silently — never report a
 fixed finding. Confirming known findings is nearly free, so do it first;
 then spend the rest of your line budget on new findings this pass turns up.
+With a tests-sync plan, a known finding of a kind dropped above (a zero-test directory, untested exports) is no longer yours to confirm: return no line
+for it.
 
 *The orchestrator inserts this dimension's known findings (or "none") below
 this paragraph.*
