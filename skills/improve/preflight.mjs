@@ -1,14 +1,34 @@
 // Refuses a loop before it spends anything (spec §4): `{ refusal }` is the first unmet condition's one-line message or null, and `allowAutoMerge` is the
 // repo setting as read (absent when the preflight refused before it could read it; spec §7.5).
+// A repo that plainly runs no CI is refused too: the loop merges only on green checks, so its PRs could never land (bug #118).
 import path from "node:path";
 import { DIMENSIONS } from "../audit/dimensions.mjs";
 import { identityOf } from "../audit/identity.mjs";
 import { isRepoBusy } from "../audit/launch-record.mjs";
 import { readRegistry, registryFile } from "../audit/register.mjs";
-import { repoSlug } from "./github.mjs";
+import { repoHasChecks, repoSlug } from "./github.mjs";
 import { listRunRecords } from "./records.mjs";
 
+/** The repo's `allow_auto_merge` and `default_branch` from one `gh api repos/<slug>` read; an unreadable answer is auto-merge off, no branch. */
+function readRepo(runner, repoDir, slug) {
+  try {
+    const j = JSON.parse(runner("gh", ["api", `repos/${slug}`], { cwd: repoDir }).stdout);
+    return { allowed: j?.allow_auto_merge === true, defaultBranch: typeof j?.default_branch === "string" && j.default_branch ? j.default_branch : null };
+  } catch {
+    return { allowed: false, defaultBranch: null };
+  }
+}
+
+/** The no-CI refusal, or null: only a definite "no checks" refuses; an unknown answer or a missing default branch is left to the loop's runtime guard. */
+function noChecksRefusal(runner, repoDir, slug, defaultBranch) {
+  if (!defaultBranch || repoHasChecks(runner, repoDir, slug, defaultBranch) !== false) return null;
+  const why = `no Actions workflows, nothing reported on ${defaultBranch}`;
+  return `${slug} has no CI checks (${why}): the loop merges only on green checks, so add a CI workflow first`;
+}
+
 /**
+ * Refuses, in order: an unknown dimension, no GitHub remote, gh not authenticated, auto-merge off, no CI checks on the repo, a live run, no run record,
+ * a not-applicable dimension, the registry unreadable or missing the repo.
  * @param {{ repoDir: string, dim: string, amHome: string, runner: (cmd: string, args: string[], opts?: object) => { status: number, stdout: string, stderr: string },
  *   launchId?: string, now?: Date }} o `launchId` is the caller's own launch record, which does not count as a live run.
  * @returns {{ refusal: string | null, allowAutoMerge?: boolean }}
@@ -18,13 +38,10 @@ export function preflight({ repoDir, dim, amHome, runner, launchId, now = new Da
   const slug = repoSlug(runner, repoDir);
   if (!slug) return { refusal: "the repo has no GitHub remote: add a github.com `origin` remote" };
   if (runner("gh", ["auth", "status"], { cwd: repoDir }).status !== 0) return { refusal: "gh is not authenticated: run `gh auth login`" };
-  let allowed = false;
-  try {
-    allowed = JSON.parse(runner("gh", ["api", `repos/${slug}`], { cwd: repoDir }).stdout).allow_auto_merge === true;
-  } catch {
-    /* unreadable answer: treated as not allowed */
-  }
+  const { allowed, defaultBranch } = readRepo(runner, repoDir, slug);
   if (!allowed) return { refusal: `${slug} does not allow auto-merge: turn on "Allow auto-merge" in the repo's settings`, allowAutoMerge: false };
+  const noChecks = noChecksRefusal(runner, repoDir, slug, defaultBranch);
+  if (noChecks) return { refusal: noChecks, allowAutoMerge: true };
   const repo = identityOf(repoDir);
   const busy = isRepoBusy(amHome, repo, now, { exceptLaunchId: launchId });
   if (busy.busy) return { refusal: `${busy.what} is running on this repo: one run at a time`, allowAutoMerge: true };
@@ -41,8 +58,9 @@ export function preflight({ repoDir, dim, amHome, runner, launchId, now = new Da
 
 /**
  * The Measure form's preflight (spec board-run §7.1): `/improve`'s minus what only matters to a fix loop. Auto-merge is read, not required: off is a
- * `false`, never a refusal. `allowAutoMerge` is null until it was read. Each listed dimension must be known and not `not-applicable` in the newest run
- * record (a repo with no record yet is fine: a Measure is how the first record gets made).
+ * `false`, never a refusal. A repo with no CI checks is refused, as in `preflight`: the audits PR could never go green. `allowAutoMerge` is null until it
+ * was read. Each listed dimension must be known and not `not-applicable` in the newest run record (a repo with no record yet is fine: a Measure is how the
+ * first record gets made).
  * @param {{ repoDir: string, dims: string[] | null, amHome: string, runner: Function, launchId?: string, now?: Date }} o
  * @returns {{ refusal: string | null, allowAutoMerge: boolean | null }}
  */
@@ -52,12 +70,9 @@ export function preflightMeasure({ repoDir, dims, amHome, runner, launchId, now 
   const slug = repoSlug(runner, repoDir);
   if (!slug) return { refusal: "the repo has no GitHub remote: add a github.com `origin` remote", allowAutoMerge: null };
   if (runner("gh", ["auth", "status"], { cwd: repoDir }).status !== 0) return { refusal: "gh is not authenticated: run `gh auth login`", allowAutoMerge: null };
-  let allowed = false;
-  try {
-    allowed = JSON.parse(runner("gh", ["api", `repos/${slug}`], { cwd: repoDir }).stdout).allow_auto_merge === true;
-  } catch {
-    /* unreadable answer: treated as not allowed */
-  }
+  const { allowed, defaultBranch } = readRepo(runner, repoDir, slug);
+  const noChecks = noChecksRefusal(runner, repoDir, slug, defaultBranch);
+  if (noChecks) return { refusal: noChecks, allowAutoMerge: allowed };
   const repo = identityOf(repoDir);
   const busy = isRepoBusy(amHome, repo, now, { exceptLaunchId: launchId });
   if (busy.busy) return { refusal: `${busy.what} is running on this repo: one run at a time`, allowAutoMerge: allowed };

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { classifyPr, failingChecks, repoSlug } from "../github.mjs";
+import { classifyPr, failingChecks, repoHasChecks, repoSlug } from "../github.mjs";
 
 const run = (name, status, conclusion) => ({ __typename: "CheckRun", name, status, conclusion, detailsUrl: `https://ci/${name}` });
 const ctx = (context, state) => ({ __typename: "StatusContext", context, state, targetUrl: `https://ctx/${context}` });
@@ -45,9 +45,16 @@ test("status contexts: pending states, success, failure and error", () => {
   assert.equal(classifyPr(view({ statusCheckRollup: [ctx("c", "ERROR")] })), "red");
 });
 
-test("an empty or missing rollup is pending, never green", () => {
-  assert.equal(classifyPr(view({ statusCheckRollup: [] })), "pending");
-  assert.equal(classifyPr({ state: "OPEN", mergeStateStatus: "CLEAN" }), "pending");
+test("an empty or missing rollup is none, never green", () => {
+  assert.equal(classifyPr(view({ statusCheckRollup: [] })), "none");
+  assert.equal(classifyPr({ state: "OPEN", mergeStateStatus: "CLEAN" }), "none");
+});
+
+test("an empty rollup keeps the merge-state precedence: merged, conflicted, behind and UNKNOWN win over none", () => {
+  assert.equal(classifyPr(view({ mergeStateStatus: "UNKNOWN", statusCheckRollup: [] })), "pending");
+  assert.equal(classifyPr(view({ state: "MERGED", statusCheckRollup: [] })), "merged");
+  assert.equal(classifyPr(view({ mergeStateStatus: "DIRTY", statusCheckRollup: [] })), "conflicted");
+  assert.equal(classifyPr(view({ mergeStateStatus: "BEHIND", statusCheckRollup: [] })), "behind");
 });
 
 test("BLOCKED, CLEAN, UNSTABLE and HAS_HOOKS classify by the checks alone", () => {
@@ -70,4 +77,45 @@ test("repoSlug parses a github.com origin URL (https and ssh) or gives null", ()
   assert.equal(repoSlug(r("git@github.com:acme/widgets.git"), "/d"), "acme/widgets");
   assert.equal(repoSlug(r("https://gitlab.com/acme/widgets.git"), "/d"), null);
   assert.equal(repoSlug(r("", 128), "/d"), null);
+});
+
+/** A runner answering the three `gh api` reads of repoHasChecks from `answers` (path suffix → result), recording each call. */
+function apiRunner(answers) {
+  const calls = [];
+  const runner = (cmd, args) => {
+    calls.push([cmd, ...args].join(" "));
+    const key = Object.keys(answers).find((k) => args[1]?.endsWith(k));
+    const a = key === undefined ? { status: 1, stdout: "" } : answers[key];
+    return { stderr: "", ...a, stdout: typeof a.stdout === "string" ? a.stdout : JSON.stringify(a.stdout) };
+  };
+  return { runner, calls };
+}
+const count = (n) => ({ status: 0, stdout: { total_count: n } });
+
+test("repoHasChecks: a workflow is enough, and nothing more is read", () => {
+  const r = apiRunner({ "/actions/workflows": count(2) });
+  assert.equal(repoHasChecks(r.runner, "/d", "acme/widgets", "main"), true);
+  assert.deepEqual(r.calls, ["gh api repos/acme/widgets/actions/workflows"]);
+});
+
+test("repoHasChecks: no workflow but a check run, or a commit status, on the default branch's head is true", () => {
+  const runs = apiRunner({ "/actions/workflows": count(0), "/check-runs": count(1) });
+  assert.equal(repoHasChecks(runs.runner, "/d", "acme/widgets", "main"), true);
+  assert.deepEqual(runs.calls.at(-1), "gh api repos/acme/widgets/commits/main/check-runs");
+  assert.equal(runs.calls.length, 2);
+  const status = apiRunner({ "/actions/workflows": count(0), "/check-runs": count(0), "/status": count(1) });
+  assert.equal(repoHasChecks(status.runner, "/d", "acme/widgets", "main"), true);
+  assert.deepEqual(status.calls.at(-1), "gh api repos/acme/widgets/commits/main/status");
+});
+
+test("repoHasChecks: all three read and zero is false", () => {
+  const r = apiRunner({ "/actions/workflows": count(0), "/check-runs": count(0), "/status": count(0) });
+  assert.equal(repoHasChecks(r.runner, "/d", "acme/widgets", "main"), false);
+  assert.equal(r.calls.length, 3);
+});
+
+test("repoHasChecks: a failed call or unparseable JSON is null (unknown)", () => {
+  assert.equal(repoHasChecks(apiRunner({ "/actions/workflows": { status: 1, stdout: "" } }).runner, "/d", "acme/widgets", "main"), null);
+  const garbled = apiRunner({ "/actions/workflows": count(0), "/check-runs": { status: 0, stdout: "<html>rate limited</html>" } });
+  assert.equal(repoHasChecks(garbled.runner, "/d", "acme/widgets", "main"), null);
 });
