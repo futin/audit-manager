@@ -169,8 +169,8 @@ const validRow = (f) =>
 /**
  * Like `snapshot`, but states the files from a `measure --json` coverage file instead of the committed stamp: every in-scope source of the current index gets
  * a row, its state recomputed from the file's numbers against the plan's threshold. Outside a work tree or with no plan:
- * `{ plan: null, stamp: null, files: [] }`; a malformed plan throws PlanError. A file that is missing, not JSON, not the measure shape, or measured at another commit than HEAD gives
- * `{ plan, unusable: <reason> }`. Never yields stale, plan-changed or snapshot-unreadable.
+ * `{ plan: null, stamp: null, files: [] }`; a malformed plan throws PlanError. A file that is missing, not JSON, not the measure shape, or measured at another commit
+ * than HEAD gives `{ plan, unusable: <reason> }`. Never yields stale, plan-changed or snapshot-unreadable.
  */
 export function freshSnapshot(repo, coverageFile, { git: run = git } = {}) {
   const tree = readTree(repo, run);
