@@ -12,6 +12,9 @@ import { RowsService } from '../rows/rows.service';
 import { SKILL, type Skill } from '../skill/skill';
 import { buildRunView, collectRuns, wellFormedLaunch, wellFormedLoop } from './run-view';
 
+/** The `<what>` when a run holds the repo but the busy gate cannot name it. */
+const ANY_RUN = 'A run';
+
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -171,9 +174,9 @@ export class LaunchesService {
       pair: (r, l) => this.skill.launch.pairLoop(r, l),
       agentsPublicUrl: this.agents.config().publicUrl
     });
-    // The busy gate's own wording, so a greyed Run and the 409 it would have drawn read the same.
+    // The busy gate's own wording, so a greyed Run and the 409 it would have drawn read the same; `what` is non-null exactly when `live` is.
     const busy = this.skill.launch.isRepoBusy(home, entry.path, now);
-    return { ...view, what: busy.busy ? busy.what : null };
+    return { ...view, what: busy.busy ? busy.what : view.live ? ANY_RUN : null };
   }
 
   dismiss(id: string, raw: unknown): void {
@@ -200,7 +203,7 @@ export class LaunchesService {
     const box = toBox({ launch: run.launch, loop: run.loop, liveness: run.liveness, agentsPublicUrl: this.agents.config().publicUrl });
     if (run.liveness.state === 'live' && !box.dismissable) {
       const busy = lib.isRepoBusy(home, entry.path, now);
-      throw this.runLive(busy.busy ? busy.what : 'A run');
+      throw this.runLive(busy.busy ? busy.what : ANY_RUN);
     }
     const stamp = now.toISOString();
     if (run.file !== null) {

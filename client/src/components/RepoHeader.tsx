@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import type { RowSummary } from '../../../../shared/types';
-import { routeHref } from '../../lib/route';
+import type { RowSummary } from '../../../shared/types';
+import { routeHref } from '../lib/route';
 
 type Props = {
   row: Pick<RowSummary, 'id' | 'name' | 'path' | 'scope'>;

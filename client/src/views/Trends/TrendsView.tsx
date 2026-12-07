@@ -6,7 +6,7 @@ import { formatDay, last30, todayLocal } from '../../lib/dates';
 import { bareRowText } from '../../lib/rows';
 import { RANGE_PRESETS, rangeQuery, type RangePresetId } from '../../lib/range';
 import { routeHref, type RangeValue } from '../../lib/route';
-import { RepoHeader } from '../Run/RepoHeader';
+import { RepoHeader } from '../../components/RepoHeader';
 import { DimensionsTable } from './DimensionsTable';
 import { LongestOpen } from './LongestOpen';
 import { OpenBars } from './OpenBars';

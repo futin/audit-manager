@@ -6,7 +6,7 @@ import { ApiDownError, dismissLive, getState } from '../../lib/api';
 import { todayLocal } from '../../lib/dates';
 import { bareRowText } from '../../lib/rows';
 import { routeHref } from '../../lib/route';
-import { RepoHeader } from '../Run/RepoHeader';
+import { RepoHeader } from '../../components/RepoHeader';
 import { DimensionCard } from './DimensionCard';
 import { runLiveNote } from './liveRun';
 import { Measurements } from './Measurements';

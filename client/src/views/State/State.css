@@ -1,5 +1,6 @@
-/* State view (State.dc.html). Colours come from the theme tokens in shared/theme.css; classes are sv-prefixed, the header, .pane, .pill, .gr and the
-   rv-fact strip come from the shell and Run.css, the tiles, bars, ledger line and severity chips from the shared components (components.css). */
+/* State view (State.dc.html). Colours come from the theme tokens in shared/theme.css; classes are sv-prefixed, the header is RepoHeader's (components.css),
+   .pane, .pill, .gr and the rv-fact strip come from the shell and Run.css, the tiles, bars, ledger line and severity chips from the shared components
+   (components.css). */
 .sv-sum { display: flex; flex-wrap: wrap; gap: 10px 28px; align-items: center }
 .sv-sum .rv-fact b.warn { color: var(--amber-ink) }
 .sv-open-total { font-size: 14px }

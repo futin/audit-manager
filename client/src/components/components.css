@@ -92,6 +92,17 @@ code.k {
 .led-row > .led-pct { color: var(--ink2) }
 .led-sp { flex: 1 }
 
+/* ── RepoHeader: crumb, name, `path · scope`, the line and picker slots (State, Run and Trends); its links take the .seg look below. */
+.rv-head { display: flex; flex-direction: column; gap: 10px }
+.rv-crumb a:hover { color: var(--ink) }
+.rv-crumb-here { color: var(--ink2) }
+.rv-headrow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px }
+/* Takes the room the picker and segment leave, so they stay on the title row's right; a long path wraps inside it. */
+.rv-who { flex: 1 1 320px; min-width: 0 }
+.rv-name { font-size: 22px; font-weight: 600; letter-spacing: -.01em }
+.rv-path { margin-top: 3px; overflow-wrap: anywhere }
+.rv-line { margin-top: 4px }
+
 /* ── Segmented, and RepoHeader's State / Run / Trends links on the same look. */
 .seg { display: inline-flex; flex-wrap: wrap; background: var(--steel); border-radius: 10px; padding: 3px; gap: 2px }
 .seg > a, .seg > button {

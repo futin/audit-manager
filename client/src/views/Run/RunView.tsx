@@ -8,7 +8,7 @@ import { bareRowText } from '../../lib/rows';
 import { routeHref } from '../../lib/route';
 import { CodeText } from '../../components/CodeText';
 import { FindingsList } from './FindingsList';
-import { RepoHeader } from './RepoHeader';
+import { RepoHeader } from '../../components/RepoHeader';
 import { ReportCard } from './ReportCard';
 import { RunHeader } from './RunHeader';
 import { RunTiles } from './RunTiles';
