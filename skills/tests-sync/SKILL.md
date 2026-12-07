@@ -63,8 +63,8 @@ node "$CLAUDE_SKILL_DIR/tools/tests-sync.mjs" measure
 ```
 
 Runs every suite, prints a per-file table worst first, writes nothing. Exit 0 when it ran, 1 when a suite failed, 2 on usage or a missing or malformed
-plan. Flags: `--setup` runs the plan's `setup` first; `--json <file>` also writes `{ schema, commit, suites, files }` (HEAD, each suite's `ok` and `error`, the fresh per-file
-rows) to a path outside the repo.
+plan. Flags: `--setup` runs the plan's `setup` first; `--json <file>` also writes `{ schema, commit, suites, files }` (HEAD, each suite's `ok` and
+`error`, the fresh per-file rows) to a path outside the repo.
 
 ```bash
 node "$CLAUDE_SKILL_DIR/tools/tests-sync.mjs" measure --stamp

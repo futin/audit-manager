@@ -323,11 +323,11 @@ function stampRefusal(root, run, suites) {
 }
 
 /**
- * Runs every suite of the plan, unions their lcov per in-scope source file and reports. Exit code 0 ran, 1 a suite failed or the stamp was refused,
- * 2 usage. With `stamp` also writes `.tests-sync/snapshot.json` and commits only that file. `json` is a path outside the repo to write
- * `{ schema: 1, commit, suites, files }` to: `commit` is HEAD at the measure (null with no commit), `suites` is `[{ name, ok, error? }]` (`error` is the
- * suite's failure reason, only when `ok` is false) and `files` the per-file rows. `report` is the table for stdout; `refused` the single reason line for stderr. `setup` and each suite are bounded by the plan's
- * `timeoutMinutes` (default 30); `timeoutMs` overrides it and is a test seam the CLI never passes.
+ * Runs every suite of the plan, unions their lcov per in-scope source file and reports. Exit code 0 ran, 1 a suite failed or the stamp was refused, 2 usage.
+ * With `stamp` also writes `.tests-sync/snapshot.json` and commits only that file. `json` is a path outside the repo to write `{ schema: 1, commit, suites,
+ * files }` to: `commit` is HEAD at the measure (null with no commit), `suites` is `[{ name, ok, error? }]` (`error` is the suite's failure reason, only when
+ * `ok` is false) and `files` the per-file rows. `report` is the table for stdout; `refused` the single reason line for stderr. `setup` and each suite are
+ * bounded by the plan's `timeoutMinutes` (default 30); `timeoutMs` overrides it and is a test seam the CLI never passes.
  */
 export async function measure(repo, { stamp = false, setup = false, json = null, git: run = git, timeoutMs } = {}) {
   const loaded = loadPlan(repo, { git: run });
