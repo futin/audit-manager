@@ -117,7 +117,8 @@ that report has a sibling `.json`, the record is the prior; otherwise the model 
 deleted, left scope or changed under still-valid coverage, or as `carried-not-run` when none of its dimensions runs. A prior with no stored versions — a
 markdown prior or an imported record — always goes to an auditor. Two routes come before all of those: a prior with a `key` (filed by the census
 script) routes `census`, its `dim` taken from the key prefix (`docs-sync:` is `docs`, `tests-sync:` is `tests`),
-and an unkeyed docs-only prior on a doc file the docs-sync plan does not list routes `left-scope`; nobody is handed either. `recheckStatus` maps a re-check's `UPHELD` / `REFUTED` to `still-open` / `resolved`.
+and an unkeyed docs-only prior on a doc file the docs-sync plan does not list routes `left-scope`; nobody is handed either.
+`recheckStatus` maps a re-check's `UPHELD` / `REFUTED` to `still-open` / `resolved`.
 
 ### Fan-out and checkpoint
 
