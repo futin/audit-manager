@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { runCensus } from "../census.mjs";
-import { fileFindings, mergeFindings } from "../census-findings.mjs";
+import { dimOfKey, fileFindings, mergeFindings } from "../census-findings.mjs";
 import { buildRun } from "../runjson.mjs";
 import { makeDocsSyncRepo, N9_DOCS } from "./helpers.mjs";
 
@@ -420,4 +420,171 @@ test("an as-is plan yields the same per-doc findings as standard-1", () => {
   assert.equal(runCensus(repo.dir).docs.plan.layout, "as-is");
 
   assert.deepEqual(filed(), expected);
+});
+
+// --- tests-sync: a second keyed source, one Minor per coverage row that is not covered ---------------------------------------------------------------
+
+const SHA_T = "abc1234".padEnd(40, "0");
+const SHA_F = "def5678".padEnd(40, "0");
+const PLAN_T = {
+  path: ".tests-sync/plan.json", measured: SHA_T, planChanged: false, inputsChanged: [], inputsChangedCount: 0, suitesFailed: [],
+  threshold: { lines: 80, branches: 70 }, counts: { covered: 1, below: 1, stale: 0, unmeasured: 1 },
+};
+const testsCensus = (coverage, plan = {}, extra = {}) => ({ scope: {}, tests: { plan: { ...PLAN_T, ...plan }, coverage }, ...extra });
+const fresh = (plan = {}) => ({ source: "fresh", measured: SHA_F, ...plan });
+const rows = (findings) => findings.map((f) => [f.file, f.line, f.claim, f.evidence]);
+const unmeasured = (p, why) => ({ path: p, state: "unmeasured", why });
+
+test("tests rows: one finding per state", () => {
+  const coverage = [
+    { path: "src/a.js", state: "below", loaded: true, lines: [70, 100], branches: [6, 10], uncovered: "12-15,20,31-33,40,41,50-52,60" },
+    { path: "src/b.js", state: "below", loaded: false, lines: [0, 10], branches: [0, 2], uncovered: "1-10" },
+    { path: "src/c.js", state: "covered", loaded: true, lines: [10, 10], branches: [4, 4], uncovered: "" },
+    unmeasured("src/d.js", "no-snapshot"),
+    unmeasured("src/e.js", "suites-failed"),
+    unmeasured("src/f.js", "plan-changed"),
+    unmeasured("src/g.js", "new"),
+    unmeasured("src/h.js", "snapshot-unreadable"),
+    { path: "src/i.js", state: "stale", why: "inputs", lines: [9, 10], branches: [4, 5] },
+    { path: "src/n.js", state: "below", loaded: true, lines: [796, 1000], branches: [0, 0], uncovered: "5" },
+    { path: "src/s.js", state: "stale", why: "source", lines: [50, 100], branches: [1, 4] },
+    { path: "src/w.js", state: "weird" },
+  ];
+  const inputsChanged = ["t/1.test.js", "t/2.test.js", "t/3.test.js", "t/4.test.js", "t/5.test.js"];
+  const census = testsCensus(coverage, {
+    suitesFailed: ["unit", "e2e"], inputsChanged, inputsChangedCount: 7, snapshotError: "snapshot.json is not valid JSON: x",
+  });
+  const { findings } = fileFindings({ census, scopePath: "." });
+  assert.deepEqual(rows(findings), [
+    ["src/a.js", 12, "coverage below threshold: lines 70%, branches 60%", "tests-sync: abc1234; uncovered 12-15,20,31-33,40,41 (+2 more)"],
+    ["src/b.js", 1, "never loaded by any suite", "tests-sync: abc1234; never loaded"],
+    ["src/d.js", 1, "coverage never measured", "tests-sync: no snapshot"],
+    ["src/e.js", 1, "coverage not measured: the snapshot records a failed suite", "tests-sync: suites failed in abc1234: unit, e2e"],
+    ["src/f.js", 1, "coverage not measured since the plan changed", "tests-sync: plan changed since abc1234"],
+    ["src/g.js", 1, "added since coverage was last measured", "tests-sync: not in snapshot abc1234"],
+    ["src/h.js", 1, "coverage not measured: the snapshot cannot be read", "tests-sync: snapshot unreadable — snapshot.json is not valid JSON: x"],
+    ["src/i.js", 1, "tests or runner config changed since coverage was measured at abc1234",
+      "tests-sync: stale; inputs changed: t/1.test.js, t/2.test.js, t/3.test.js, t/4.test.js, t/5.test.js (+2 more); last lines 90%, branches 80%"],
+    ["src/n.js", 5, "coverage below threshold: lines 79%, branches n/a", "tests-sync: abc1234; uncovered 5"],
+    ["src/s.js", 1, "changed since coverage was measured at abc1234", "tests-sync: stale; last lines 50%, branches 25%"],
+    ["src/w.js", 1, "tests-sync reports it weird", "tests-sync: weird"],
+  ]);
+  for (const f of findings) assert.deepEqual([f.key, f.severity], [`tests-sync:${f.file}`, "Minor"]);
+});
+
+test("tests rows: fresh wording", () => {
+  const coverage = [
+    { path: "src/a.js", state: "below", loaded: true, lines: [70, 100], branches: [6, 10], uncovered: "12-15" },
+    { path: "src/b.js", state: "below", loaded: false, lines: [0, 10], branches: [0, 2], uncovered: "1-10" },
+    unmeasured("src/e.js", "suites-failed"),
+    unmeasured("src/g.js", "new"),
+  ];
+  const { findings } = fileFindings({ census: testsCensus(coverage, fresh({ suitesFailed: ["unit", "e2e"] })), scopePath: "." });
+  assert.deepEqual(rows(findings), [
+    ["src/a.js", 12, "coverage below threshold: lines 70%, branches 60%", "tests-sync: fresh def5678; uncovered 12-15"],
+    ["src/b.js", 1, "never loaded by any suite", "tests-sync: fresh def5678; never loaded"],
+    ["src/e.js", 1, "coverage not measured: a suite failed at def5678", "tests-sync: fresh measure at def5678, suites failed: unit, e2e"],
+    ["src/g.js", 1, "not in the fresh coverage measure", "tests-sync: fresh measure at def5678 has no row"],
+  ]);
+});
+
+test("tests bullets", () => {
+  const three = [
+    { path: "src/a.js", state: "covered", loaded: true, lines: [1, 1], branches: [0, 0], uncovered: "" },
+    unmeasured("src/b.js", "new"),
+    unmeasured("src/c.js", "new"),
+  ];
+  const bullets = (census) => fileFindings({ census, scopePath: "." }).notCovered;
+  assert.deepEqual(bullets(testsCensus(three)), ["tests coverage from .tests-sync/snapshot.json measured at abc1234: 1/3 covered"]);
+  assert.deepEqual(bullets(testsCensus(three, fresh())), ["tests coverage measured fresh at def5678: 1/3 covered"]);
+  assert.deepEqual(bullets(testsCensus([unmeasured("src/b.js", "no-snapshot")], { measured: null, counts: { covered: 0, below: 0, stale: 0, unmeasured: 1 } })),
+    ["tests-sync: no snapshot yet"]);
+  assert.deepEqual(bullets(testsCensus(three, { suitesFailed: ["unit", "e2e"] })), [
+    "tests coverage from .tests-sync/snapshot.json measured at abc1234: 1/3 covered",
+    "tests-sync: snapshot abc1234 records failed suites: unit, e2e — coverage treated as unmeasured",
+  ]);
+  assert.deepEqual(bullets(testsCensus(three, fresh({ suitesFailed: ["unit"] }))), [
+    "tests coverage measured fresh at def5678: 1/3 covered",
+    "tests-sync: fresh measure at def5678 records failed suites: unit — coverage treated as unmeasured",
+  ]);
+  assert.deepEqual(fileFindings({ census: { scope: {}, tests: { planError: "coverage file unusable: not valid JSON" } }, scopePath: "." }), {
+    findings: [],
+    notCovered: ["tests-sync plan unusable — tests audited without it: coverage file unusable: not valid JSON"],
+  });
+  assert.deepEqual(fileFindings({ census: testsCensus([], { counts: { covered: 0, below: 0, stale: 0, unmeasured: 0 } }), scopePath: "." }), {
+    findings: [],
+    notCovered: ["tests coverage from .tests-sync/snapshot.json measured at abc1234: 0/0 covered"],
+  });
+  assert.deepEqual(fileFindings({ census: { scope: {}, tests: { runners: [] } }, scopePath: "." }), { findings: [], notCovered: [] });
+});
+
+const BELOW_A = { path: "src/a.js", state: "below", loaded: true, lines: [70, 100], branches: [6, 10], uncovered: "12-15" };
+const bothCensus = () => ({ ...censusOf([doc("docs/a.md", "stale", { sync: { verified: B0, changed: ["src/b.ts"] } })]), tests: testsCensus([BELOW_A]).tests });
+
+test("file mode runs only the sources whose dimension runs", () => {
+  const census = bothCensus();
+  const only = (dims) => fileFindings({ census, scopePath: ".", dims });
+  const docsOnly = only({ docs: {} });
+  assert.deepEqual(docsOnly.findings.map((f) => f.key), ["docs-sync:docs/a.md"]);
+  assert.deepEqual(docsOnly.notCovered, [SCOPE_BULLET]);
+  const testsOnly = only({ tests: {} });
+  assert.deepEqual(testsOnly.findings.map((f) => f.key), ["tests-sync:src/a.js"]);
+  assert.deepEqual(testsOnly.notCovered, ["tests coverage from .tests-sync/snapshot.json measured at abc1234: 1/1 covered"]);
+  const all = only(undefined);
+  assert.deepEqual(all.findings.map((f) => f.key), ["docs-sync:docs/a.md", "tests-sync:src/a.js"]);
+  assert.deepEqual(all.notCovered, [SCOPE_BULLET, "tests coverage from .tests-sync/snapshot.json measured at abc1234: 1/1 covered"]);
+});
+
+const tPrior = (id, file, extra = {}) => prior(id, file, { dimensions: ["tests"], key: `tests-sync:${file}`, claim: "coverage never measured",
+  evidence: "tests-sync: no snapshot", ...extra });
+const tEntry = (file) => ({ key: `tests-sync:${file}`, severity: "Minor", file, line: 1, claim: "coverage never measured",
+  evidence: "tests-sync: no snapshot" });
+
+test("merge settles tests priors by prefix", () => {
+  const settle = (opts) => {
+    const out = merge({ priors: [tPrior("F-1", "src/a.js")], scope: scopeWith(["tests"]), filed: { findings: [], notCovered: [] }, ...opts });
+    const f = priorOut(out, "F-1");
+    return [f.status, f.verification, f.reason, f.dimensions];
+  };
+  const T = ["tests"];
+  assert.deepEqual(settle({ scope: scopeWith(["docs"]), census: testsCensus([]) }), ["carried-not-run", "not re-checked", "dimension not run", T]);
+  const UNAV = "not re-checked — tests-sync unavailable";
+  for (const census of [
+    { scope: {} },
+    { scope: {}, tests: testsCensus([]).tests, errors: { tests: "boom" } },
+    { tests: testsCensus([]).tests },
+    { scope: {}, tests: { planError: "boom" } },
+  ]) assert.deepEqual(settle({ census }), ["carried-unchanged", UNAV, undefined, T]);
+  const covered = { path: "src/a.js", state: "covered", loaded: true, lines: [1, 1], branches: [0, 0], uncovered: "" };
+  assert.deepEqual(settle({ census: testsCensus([covered]) }), ["resolved", "tests-sync: verified covered", undefined, T]);
+  assert.deepEqual(settle({ census: testsCensus([]) }), ["resolved", "tests-sync: no longer in scope", undefined, T]);
+  assert.deepEqual(settle({ census: { scope: {}, tests: { runners: [] } } }), ["resolved", "tests-sync plan removed", undefined, T]);
+  assert.deepEqual(settle({ census: testsCensus([unmeasured("src/a.js", "no-snapshot")]), filed: { findings: [tEntry("src/a.js")], notCovered: [] } }),
+    ["still-open", "census-verified", undefined, T]);
+
+  const out = merge({ priors: [tPrior("F-1", "src/a.js"), tPrior("F-2", "src/a.js")], scope: scopeWith(["tests"]), census: testsCensus([]),
+    filed: { findings: [tEntry("src/a.js")], notCovered: [] } });
+  assert.deepEqual([priorOut(out, "F-1").status, priorOut(out, "F-1").dimensions], ["still-open", T]);
+  assert.deepEqual([priorOut(out, "F-2").status, priorOut(out, "F-2").verification], ["resolved", "tests-sync: duplicate of F-1"]);
+  const filedNew = merge({ scope: scopeWith(["tests"]), census: testsCensus([]), filed: { findings: [tEntry("src/b.js")], notCovered: [] } });
+  assert.deepEqual([filedNew[0].dimensions, filedNew[0].status, filedNew[0].key], [T, "new", "tests-sync:src/b.js"]);
+});
+
+test("merge: two sources, one ran", () => {
+  const census = { ...planned(["docs/a.md"]), tests: testsCensus([BELOW_A]).tests };
+  const out = merge({ priors: [prior("F-1", "docs/a.md"), tPrior("F-2", "src/a.js")], census, filed: null, scope: scopeWith(["docs"]) });
+  assert.deepEqual([priorOut(out, "F-1").status, priorOut(out, "F-1").verification], ["resolved", "docs-sync: verified current"]);
+  assert.deepEqual([priorOut(out, "F-2").status, priorOut(out, "F-2").reason], ["carried-not-run", "dimension not run"]);
+  assert.equal(out.length, 2);
+});
+
+test("merge: with no census-findings.json and tests run, the tests entries are computed from the census", () => {
+  const out = merge({ priors: [tPrior("F-1", "src/a.js")], census: testsCensus([BELOW_A]), filed: null, scope: scopeWith(["tests"]) });
+  assert.equal(out.length, 1);
+  const f = priorOut(out, "F-1");
+  assert.deepEqual([f.status, f.claim, f.line, f.dimensions], ["still-open", "coverage below threshold: lines 70%, branches 60%", 12, ["tests"]]);
+});
+
+test("dimOfKey maps a key's prefix to its dimension", () => {
+  assert.deepEqual(["tests-sync:x", "docs-sync:x", "other:x"].map(dimOfKey), ["tests", "docs", "docs"]);
 });
