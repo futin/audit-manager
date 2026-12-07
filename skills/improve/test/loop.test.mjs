@@ -75,6 +75,7 @@ const VIEW = {
   dirty: { state: "OPEN", mergeStateStatus: "DIRTY", statusCheckRollup: [check("SUCCESS")] },
   closed: { state: "CLOSED", mergeStateStatus: "UNKNOWN", statusCheckRollup: [] },
   merged: { state: "MERGED", mergeStateStatus: "UNKNOWN", statusCheckRollup: [] },
+  none: { state: "OPEN", mergeStateStatus: "BLOCKED", statusCheckRollup: [] },
 };
 
 const ok = (stdout = "") => ({ status: 0, stdout, stderr: "" });
@@ -759,6 +760,50 @@ test("checks pending past the wait timeout: failed, the timeout named, PR open",
   assert.match(loop.reason, /timed out after 45 min/);
   assert.equal(count(w, /gh pr merge/), 0);
   assert.ok(w.clock.t - START >= 45 * MIN);
+});
+
+// ---- a PR whose rollup stays empty (no CI on the repo) ----
+
+/** Records the fake clock at each `gh pr create`, so a test can measure from the PR's open. */
+const openedAt = (w) => {
+  const at = [];
+  const run = w.runner;
+  w.runner = (cmd, args) => {
+    if (cmd === "gh" && args[0] === "pr" && args[1] === "create") at.push(w.clock.t);
+    return run(cmd, args);
+  };
+  return at;
+};
+const times = (n, v) => Array(n).fill(v);
+
+test("a fix PR with no checks on every poll fails after 10 min, not 45, the PR left open", async () => {
+  const s = setup({ maxRounds: 1 });
+  const w = world(s, { views: { fix: ["none"] }, sessions: [writes(roundJson(1))] });
+  const at = openedAt(w);
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /round 1 pr-fix \(PR #11\): no checks reported after 10 min/);
+  assert.equal(count(w, /gh pr merge 11/), 0);
+  const waited = w.clock.t - at[1];
+  assert.ok(waited >= 10 * MIN && waited < 11 * MIN, `failed ${waited / MIN} min after the PR opened`);
+});
+
+test("no checks for two polls, then green: merged as usual", async () => {
+  const s = setup({ maxRounds: 1 });
+  const w = world(s, { views: { fix: ["none", "none", "green"] }, sessions: [writes(roundJson(1)), finalSession(2)] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "budget", loop.reason);
+  assert.equal(count(w, /gh pr merge 11 --squash/), 1);
+});
+
+test("a push resets the no-checks timer: 9 min none, behind, 9 min none, then green merges", async () => {
+  const s = setup({ maxRounds: 1 });
+  const fix = [...times(18, "none"), "behind", ...times(18, "none"), "green"];
+  const w = world(s, { views: { fix }, sessions: [writes(roundJson(1)), finalSession(2)] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "budget", loop.reason);
+  assert.equal(count(w, /merge --no-edit origin\/main/), 1);
+  assert.equal(count(w, /gh pr merge 11 --squash/), 1);
 });
 
 // ---- state writes ----
@@ -1827,6 +1872,16 @@ test("Measure driver, a red check: failed, nothing to fix, no session, PR left o
   assert.match(loop.reason, /check red on the audits PR/);
   assert.equal(count(w, /gh pr merge/), 0);
   assert.equal(w.sessions.length, 0);
+});
+
+test("Measure driver, no checks on the PR: failed after 10 min with the no-checks reason, PR left open", async () => {
+  const s = measureLoop();
+  const w = world(s, { views: { audit: ["none"] } });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /measure pr-audit \(PR #10\): no checks reported after 10 min/);
+  assert.equal(count(w, /gh pr merge/), 0);
+  assert.ok(w.clock.t - START < 11 * MIN);
 });
 
 test("Measure driver, a missing measure.json: failed naming it", async () => {

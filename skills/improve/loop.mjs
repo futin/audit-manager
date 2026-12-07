@@ -34,8 +34,11 @@ import { afterRound } from "./stop.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
 
-/** Poll interval and timeouts (spec §10; CI took 2–5 minutes per PR on 2026-12-04). Overridable through runLoop's `timeouts`. */
-export const TIMEOUTS = Object.freeze({ pollMs: 30_000, checkMs: 45 * 60_000, sessionMs: 90 * 60_000 });
+/**
+ * Poll interval and timeouts (spec §10; CI took 2–5 minutes per PR on 2026-12-04). Overridable through runLoop's `timeouts`. `noChecksMs` is how long a
+ * PR may report no check at all before the loop decides the repo runs no CI on it (bug #118): long enough for a queued runner or slow external CI.
+ */
+export const TIMEOUTS = Object.freeze({ pollMs: 30_000, checkMs: 45 * 60_000, noChecksMs: 10 * 60_000, sessionMs: 90 * 60_000 });
 
 /** Ends the loop: `outcome` `failed` or `stopped`, a one-line reason, and extra loop.json fields (`conflicts`). */
 class Halt extends Error {
@@ -512,9 +515,12 @@ export async function runLoop(o) {
     let ciUsed = step.ciFix === true;
     let resumeCiFix = kind === "fix" && resumedAt === "ci-fix";
     let deadline = now() + t.checkMs;
+    // When the PR's rollup first read empty (`none`) in the current unbroken run of empty reads; any other state, a stale head or a push resets it.
+    let noneSince = null;
     const pushed = async (head) => {
       expectHead = head;
       deadline = now() + t.checkMs;
+      noneSince = null;
       await sleep(t.pollMs);
     };
     for (;;) {
@@ -523,6 +529,12 @@ export async function runLoop(o) {
       // Right after a push GitHub may still report the old head's checks: until the PR's head is the pushed commit, it is pending.
       const stale = expectHead && typeof view?.headRefOid === "string" && view.headRefOid !== expectHead;
       if (stale && state !== "merged" && state !== "closed") state = "pending";
+      if (state === "none") {
+        noneSince ??= now();
+        if (now() - noneSince >= t.noChecksMs) {
+          fail(`${where}: no checks reported after ${minutes(t.noChecksMs)} min; the repo runs no CI on this PR, so it cannot go green; PR left open`);
+        }
+      } else noneSince = null;
       if (state === "merged") break;
       if (state === "closed") throw new Halt("stopped", `${where}: closed by someone else, not merged`);
       if (state === "conflicted") {

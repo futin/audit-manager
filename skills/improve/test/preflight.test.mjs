@@ -20,14 +20,26 @@ function setup({ record = { state: { dims: { docs: { status: "measured" } } } },
   return { repoDir, amHome };
 }
 
-function runner({ remote = "git@github.com:acme/widgets.git", auth = 0, autoMerge = true } = {}) {
+/**
+ * `checks` answers the three CI reads by path: `{ workflows, checkRuns, status }` are total_counts, `null` a failed call; the default is one workflow, so
+ * a repo has CI unless a test says otherwise.
+ */
+function runner({ remote = "git@github.com:acme/widgets.git", auth = 0, autoMerge = true, checks = { workflows: 1, checkRuns: 0, status: 0 } } = {}) {
+  const count = (n) => (n === null ? { status: 1, stdout: "", stderr: "HTTP 502" } : { status: 0, stdout: JSON.stringify({ total_count: n }), stderr: "" });
   return (cmd, args) => {
     if (cmd === "git") return { status: remote ? 0 : 1, stdout: remote + "\n", stderr: "" };
     if (args[0] === "auth") return { status: auth, stdout: "", stderr: "" };
-    if (args[0] === "api") return { status: 0, stdout: JSON.stringify({ allow_auto_merge: autoMerge }), stderr: "" };
+    if (args[0] === "api") {
+      const p = args[1];
+      if (p.endsWith("/actions/workflows")) return count(checks.workflows);
+      if (p.endsWith("/check-runs")) return count(checks.checkRuns);
+      if (p.endsWith("/status")) return count(checks.status);
+      return { status: 0, stdout: JSON.stringify({ allow_auto_merge: autoMerge, default_branch: "main" }), stderr: "" };
+    }
     return { status: 1, stdout: "", stderr: "" };
   };
 }
+const NO_CI = { workflows: 0, checkRuns: 0, status: 0 };
 
 const base = (s, over = {}) => ({ repoDir: s.repoDir, dim: "docs", amHome: s.amHome, runner: runner(), ...over });
 
@@ -153,4 +165,27 @@ test("a gh api answer that is not JSON counts as auto-merge off, in preflight an
   assert.match(r.refusal, /does not allow auto-merge/);
   assert.equal(r.allowAutoMerge, false);
   assert.deepEqual(preflightMeasure(mbase(setup(), { runner: garbled })), { refusal: null, allowAutoMerge: false });
+});
+
+test("a repo with no CI checks refuses, after the auto-merge refusal, in preflight", () => {
+  const r = preflight(base(setup(), { runner: runner({ checks: NO_CI }) }));
+  assert.match(r.refusal, /no CI checks/);
+  assert.equal(r.refusal, "acme/widgets has no CI checks (no Actions workflows, nothing reported on main): the loop merges only on green checks, so add a CI workflow first");
+  assert.equal(r.allowAutoMerge, true);
+  assert.match(preflight(base(setup(), { runner: runner({ checks: NO_CI, autoMerge: false }) })).refusal, /does not allow auto-merge/);
+});
+
+test("an unknown CI answer never refuses, in preflight and preflightMeasure", () => {
+  const unknown = runner({ checks: { workflows: null, checkRuns: 0, status: 0 } });
+  assert.deepEqual(preflight(base(setup(), { runner: unknown })), { refusal: null, allowAutoMerge: true });
+  assert.deepEqual(preflightMeasure(mbase(setup(), { runner: unknown })), { refusal: null, allowAutoMerge: true });
+});
+
+test("preflightMeasure: a repo with no CI checks refuses, allowAutoMerge as read", () => {
+  const on = preflightMeasure(mbase(setup(), { runner: runner({ checks: NO_CI }) }));
+  assert.match(on.refusal, /no CI checks/);
+  assert.equal(on.allowAutoMerge, true);
+  const off = preflightMeasure(mbase(setup(), { runner: runner({ checks: NO_CI, autoMerge: false }) }));
+  assert.match(off.refusal, /no CI checks/);
+  assert.equal(off.allowAutoMerge, false);
 });

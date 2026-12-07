@@ -16,10 +16,11 @@ function checkState(c) {
 const checksOf = (view) => (Array.isArray(view?.statusCheckRollup) ? view.statusCheckRollup : []);
 
 /**
- * Where a PR stands, from `gh pr view --json state,mergeStateStatus,statusCheckRollup`. Precedence: merged/closed > conflicted > behind > red >
- * pending > green. `UNKNOWN` (GitHub still computing) and an empty rollup (checks not registered yet) are pending, never conflicted or green.
+ * Where a PR stands, from `gh pr view --json state,mergeStateStatus,statusCheckRollup`. Precedence: merged/closed > conflicted > behind > `UNKNOWN`
+ * (GitHub still computing: pending) > red > pending > none > green. `none` is an empty or missing rollup: no check registered on the PR, which is normal
+ * for the first seconds after a push and permanent on a repo that runs no CI — the caller tells the two apart by how long it lasts. Never green.
  * Other merge states (BLOCKED, CLEAN, UNSTABLE, HAS_HOOKS) are decided by the checks alone.
- * @returns {"merged"|"closed"|"conflicted"|"behind"|"pending"|"green"|"red"}
+ * @returns {"merged"|"closed"|"conflicted"|"behind"|"pending"|"none"|"green"|"red"}
  */
 export function classifyPr(view) {
   if (view?.state === "MERGED") return "merged";
@@ -29,7 +30,8 @@ export function classifyPr(view) {
   if (view?.mergeStateStatus === "UNKNOWN") return "pending";
   const states = checksOf(view).map(checkState);
   if (states.includes("red")) return "red";
-  if (states.length === 0 || states.includes("pending")) return "pending";
+  if (states.includes("pending")) return "pending";
+  if (states.length === 0) return "none";
   return "green";
 }
 
@@ -46,4 +48,27 @@ export function repoSlug(runner, dir) {
   if (r.status !== 0) return null;
   const m = /github\.com[:/]([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?\s*$/.exec(String(r.stdout).trim());
   return m ? `${m[1]}/${m[2]}` : null;
+}
+
+/**
+ * Whether the repo runs any CI: `true` at the first positive of its Actions workflows, then the check runs, then the commit statuses on
+ * `defaultBranch`'s head (so a repo on external CI counts); `false` when all three were read and are zero; `null` (unknown) when any call exits
+ * non-zero or prints unparseable JSON. Same runner signature as `repoSlug`.
+ * @returns {boolean | null}
+ */
+export function repoHasChecks(runner, dir, slug, defaultBranch) {
+  const reads = [`repos/${slug}/actions/workflows`, `repos/${slug}/commits/${defaultBranch}/check-runs`, `repos/${slug}/commits/${defaultBranch}/status`];
+  for (const p of reads) {
+    const r = runner("gh", ["api", p], { cwd: dir });
+    if (r.status !== 0) return null;
+    let total;
+    try {
+      total = JSON.parse(r.stdout).total_count;
+    } catch {
+      return null;
+    }
+    if (typeof total !== "number") return null;
+    if (total > 0) return true;
+  }
+  return false;
 }

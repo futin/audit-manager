@@ -10,11 +10,12 @@ described in [audit-skill.md](audit-skill.md).
 
 ## Mechanism
 
-1. **Start.** `/improve <dim> [to <target>] [max <N>]` runs `node loop.mjs start --repo <repo> <tokens>`. `request.mjs` parses the request (default target
-   100, `max` 3, allowed 1 to 5; a letter target is the lowest score of its band in `BANDS`, and `F` is refused). `preflight.mjs` refuses, with one line naming
-   what to fix, when the dimension is unknown, the repo has no GitHub remote, `gh` is not authenticated, the repo does not allow auto-merge, another loop for
-   the repo is running, the default branch has no run record, the dimension is `not-applicable` in the newest record, or the repo is not registered. A
-   passing start creates the loop directory under `$AM_HOME/improve/<loopId>/` and spawns `loop.mjs run` detached, so the loop outlives the typing session.
+1. **Start.** `/improve <dim> [to <target>] [max <N>]` runs `node loop.mjs start --repo <repo> <tokens>`. `request.mjs` parses the request (default target 100,
+   `max` 3, allowed 1 to 5; a letter target is the lowest score of its band in `BANDS`, and `F` is refused). `preflight.mjs` refuses, with one line naming what
+   to fix, when the dimension is unknown, the repo has no GitHub remote, `gh` is not authenticated, the repo does not allow auto-merge,
+   the repo has no CI checks (no Actions workflows and no check run or commit status on the default branch's head; an unknown answer never refuses), another
+   loop for the repo is running, the default branch has no run record, the dimension is `not-applicable` in the newest record, or the repo is not registered. A passing start creates
+   the loop directory under `$AM_HOME/improve/<loopId>/` and spawns `loop.mjs run` detached, so the loop outlives the typing session.
 2. **A round, session side.** The driver fetches, makes a fresh worktree at `origin/<default>`, installs dependencies from the lockfile it finds, and spawns one
    headless `/improve-round` session, with `--add-dir <loop dir>` so its report there is an allowed write. The session audits (`/audit deep <dim>`, or reuses
    the newest record when it is a deep run that measured the dimension and nothing outside `audits/` has changed since its commit; `decide.mjs --reusable`),
@@ -25,21 +26,23 @@ described in [audit-skill.md](audit-skill.md).
    bear out, a graded Critical not recorded `skipped` in a round with fix commits, fix commits that change `audits/` — and fails the loop on any of them
    ([improve-json.md](improve-json.md)). Then for the audits branch, then the fix branch (when it has commits): push, open the PR from `round.json`'s text, wait
    for every check (the non-required `tests-sync / check` included), update the branch by a local merge when GitHub reports it behind, and squash-merge with
-   `gh pr merge --squash` once everything is green. A red check on the fix PR gets one CI-fix session; a second red ends the loop `failed`. `github.mjs`
-   classifies a PR from `gh` JSON (merged, closed, conflicted, behind, pending, red, green).
+   `gh pr merge --squash` once everything is green. A red check on the fix PR gets one CI-fix session; a second red ends the loop `failed`. `github.mjs` classifies
+   a PR from `gh` JSON (merged, closed, conflicted, behind, pending, none, red, green); `none` is an empty check rollup, which the driver waits out like
+   `pending` but fails the PR after 10 min of it (`TIMEOUTS.noChecksMs`, reset by any other state or a push): no checks reported means the repo runs no CI on
+   the PR, so it could never go green, and "no checks" is never treated as green.
 4. **Measure and stop.** The next round's audit is the measurement of the previous round's fixes; when the loop is about to end `budget` or `needs-human` after
    merged fixes, one final audit-only session measures them. `stop.mjs` applies the stop rules in order: `reached`, `needs-human`, `stalled` (the session's
    `stalled`, or a round whose fix branch had no commits: nothing to measure, so it ends here rather than `budget`), `budget`, otherwise the next round.
    `failed` and `stopped` are the driver's own: any failure on the way, and a PR closed by someone else or an abandoned loop, dead or running. The driver also
    writes a heartbeat (`beat`) with every state write and at least every 60 s, so the board can tell a live loop from a dead one, and a `stopCommand` at start.
 5. **Measure form.** `/improve measure [deep] [serial] [full] [<dims>]` audits and ships the record without a fix loop. `loop.mjs measure-preflight` is
-   `/improve`'s preflight minus what only a fix loop needs (no live run, GitHub remote and `gh` auth, the repo registered, each named dimension known and
-   applicable; `allow_auto_merge` is read, not required). The session, not the driver, then runs the audit, so it is the session the owner watches: `measure-id`
-   mints the `loopId` and a worktree path and writes nothing, the session makes the worktree at `origin/<default>`, runs `/audit <words> --trusted --trace
-   <launchId>` in it, commits the `audits/` files on `measure/<loopId>`, writes `measure.json` and runs `loop.mjs measure`, which writes `loop.json` and
-   spawns the driver. The driver's Measure path is the audits PR alone: push, open the PR from `measure.json`, wait for every check, squash-merge when green
-   and the repo allows auto-merge, then the fast-forward; outcome `merged`. With auto-merge off it leaves the PR open and ends `opened`. A red check ends
-   `failed`.
+   `/improve`'s preflight minus what only a fix loop needs (no live run, GitHub remote and `gh` auth, the repo has CI checks, the repo registered, each named
+   dimension known and applicable; `allow_auto_merge` is read, not required). The session, not the driver, then runs the audit, so it is the session the owner
+   watches: `measure-id` mints the `loopId` and a worktree path and writes nothing, the session makes the worktree at `origin/<default>`, runs `/audit <words>
+   --trusted --trace <launchId>` in it, commits the `audits/` files on `measure/<loopId>`, writes `measure.json` and runs `loop.mjs measure`, which writes
+   `loop.json` and spawns the driver. The driver's Measure path is the audits PR alone: push, open the PR from `measure.json`, wait for every check,
+   squash-merge when green and the repo allows auto-merge, then the fast-forward; outcome `merged`. With auto-merge off it leaves the PR open and ends `opened`.
+   A red check ends `failed`.
 6. **After a merge.** The driver fast-forwards the registered checkout's default branch only when that checkout has it checked out, no tracked file is
    modified and `git merge --ff-only origin/<default>` succeeds after a fetch; otherwise nothing is written into the main checkout. Either way it records
    `pulled: true | false` on the merged PR. The board reads it only for a Measure that ended `merged`, whose box then says "merged · pull to see it"; an
@@ -87,8 +90,9 @@ It imports only built-ins, its own siblings and nine `skills/audit/` modules: `g
   the import allowlist above.
 - **`audits/` is never edited by hand.** Only `/audit` writes there, and a round commits what it wrote unedited; the board's read-only rule still holds.
   The driver enforces it: fix or CI-fix commits that change anything under `audits/` fail the loop before they are pushed.
-- **No call hangs the driver.** Every `git` and `gh` call is killed after 5 minutes and counts as a failed call (retried once), the dependency install
-  after 30 minutes, a session after 90 (its whole process group, with SIGKILL 2 s after a SIGTERM it ignores); a check wait gives up after 45.
+- **No call hangs the driver.** Every `git` and `gh` call is killed after 5 minutes and counts as a failed call (retried once), the dependency install after 30
+  minutes, a session after 90 (its whole process group, with SIGKILL 2 s after a SIGTERM it ignores); a check wait gives up after 45, and after 10 when the PR
+  reports no check at all.
 - **Red is never merged.** The driver merges only when every check on the PR, `tests-sync / check` included, is green, and it never turns on GitHub
   auto-merge (which would merge past a red non-required check). Preflight requires `allow_auto_merge` only as the repo's statement that unattended merges
   are fine.
