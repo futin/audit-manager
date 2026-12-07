@@ -51,8 +51,8 @@ one-line message: that is the cue for bootstrap.
      fails with `timed out after <N> min`, so a runner left in watch mode cannot hang `measure`), `exclude` (globs carved out of `sources`), `threshold`
      (`{ "lines": 80, "branches": 70 }`).
 3. Show the proposed plan and write it only after the user confirms.
-4. Run `measure --json <tmp file>` once (a path outside the repo; the table does not print `loaded`, the JSON does). For every entry with `"loaded": false`
-   that a test nonetheless names — typically a CLI a test only spawns, which is never loaded in-process and would stay `below` whatever tests are written —
+4. Run `measure --json <tmp file>` once (a path outside the repo; the table does not print `loaded`; the JSON's `files[]` rows do). For every
+   `files[]` entry with `"loaded": false` that a test nonetheless names — typically a CLI a test only spawns, which is never loaded in-process and would stay `below` whatever tests are written —
    propose an `exclude` entry (or drop it from `sources`). The user confirms each.
 5. Commit the plan on its own. A stamp is refused while `plan.json` is uncommitted, so the plan must land first.
 
@@ -63,7 +63,8 @@ node "$CLAUDE_SKILL_DIR/tools/tests-sync.mjs" measure
 ```
 
 Runs every suite, prints a per-file table worst first, writes nothing. Exit 0 when it ran, 1 when a suite failed, 2 on usage or a missing or malformed
-plan. Flags: `--setup` runs the plan's `setup` first; `--json <file>` also writes the fresh per-file rows to a path outside the repo.
+plan. Flags: `--setup` runs the plan's `setup` first; `--json <file>` also writes `{ schema, commit, suites, files }` (HEAD, each suite's `ok` and `error`, the fresh per-file
+rows) to a path outside the repo.
 
 ```bash
 node "$CLAUDE_SKILL_DIR/tools/tests-sync.mjs" measure --stamp
