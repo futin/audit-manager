@@ -48,7 +48,7 @@ with two keyed sources (docs-sync, tests-sync), and reconcile derives a keyed pr
 ### Task 1: `measure --json` writes `{ schema, commit, suites, files }`
 
 **Files:**
-- Modify: `skills/tests-sync/tools/tests-sync.mjs:327-361` (`measure`, its doc comment and the `--json` write)
+- Modify: `skills/tests-sync/tools/tests-sync.mjs:325-361` (`measure`, its doc comment and the `--json` write)
 - Modify: `skills/tests-sync/SKILL.md:54` and `:66` (the JSON is now an object; `loaded` sits under `files[]`)
 - Test: `skills/tests-sync/test/measure.test.mjs` (the `--json writes the fresh files array…` test at `:230`)
 
@@ -87,10 +87,10 @@ with two keyed sources (docs-sync, tests-sync), and reconcile derives a keyed pr
     files })`; `measured at <sha7 of file.commit>, the audited HEAD is <sha7 of HEAD>`. The shape check: an object, `schema === 1`, `commit` a string,
     `suites` an array of `{ name: string, ok: boolean }`, `files` an array of `{ path: string, loaded: boolean, lines: [n, n], branches: [n, n],
     uncovered: string }`.
-- `snapshot`'s `stamp` already carries `inputsChangedCount` (`:138`); unchanged.
+- `snapshot`'s `stamp` already carries `inputsChangedCount` (`:142`); unchanged.
 
 - [ ] **Step 1: Write `fresh.test.mjs`** with fixture repos from `skills/tests-sync/test/helpers.mjs` (`makeRepo`, `git`) and a coverage file written
-  by hand into a tmp dir outside the repo (plan `{ sources: ["src/**"], suites: [{ name: "unit", command: "true {lcov}" }] }`, threshold default 80/70,
+  by hand into a tmp dir outside the repo (plan `{ schema: 1, sources: ["src/**"], suites: [{ name: "unit", command: "true {lcov}" }] }`, threshold default 80/70,
   sources `src/a.js`, `src/b.js`, `src/c.js`):
   - "a usable file states every in-scope source from its rows": rows `src/a.js` lines `[9,10]` branches `[3,4]`, `src/b.js` lines `[5,10]` branches
     `[0,0]`, `src/c.js` absent, plus a row `src/gone.js` → files deep-equal `[a covered (lines [9,10], branches [3,4], loaded true, uncovered as given),
@@ -98,7 +98,8 @@ with two keyed sources (docs-sync, tests-sync), and reconcile derives a keyed pr
   - "the row's state is recomputed": a row with `state: "covered"` but lines `[1,10]` comes back `below`.
   - "a failed suite makes every file unmeasured/suites-failed": suites `[{ name: "unit", ok: false, error: "exit 1" }]` → three rows, `why`
     `suites-failed`; `stamp.suites` deep-equals `[{ name: "unit", ok: false }]`.
-  - "unusable files": missing path → `no such file: <path>`; `{` → `not valid JSON`; a bare array of rows (Task 1's old shape) and `{ schema: 2, … }`
+  - "unusable files": missing path → `no such file: <path>`; `{` → `not valid JSON`; a bare array of rows (Task 1's old shape), `{ schema: 2, … }`, a row
+    without `lines`, a row with `branches: [1]`, a suite without `ok` and `commit: null` — each
     → the shape reason; `commit` = another sha (`"f00dbab".padEnd(40, "0")`) → `measured at f00dbab, the audited HEAD is <HEAD sha7>`.
   - "no plan → empty, as snapshot": a repo without `.tests-sync/plan.json` → `{ plan: null, stamp: null, files: [] }`.
   - "a malformed plan throws": `plan.json` `{` → `assert.throws(…, PlanError)`, as `snapshot.test.mjs:54` does.
@@ -137,20 +138,21 @@ with two keyed sources (docs-sync, tests-sync), and reconcile derives a keyed pr
         inputsChangedCount: 0, suitesFailed, threshold, counts }`. The stamp is not read.
       - `coverage = [{ path, state, why?, loaded?, lines?, branches?, uncovered? }]` — the checker's rows inside the audited directory (git-root path
         starts with `git rev-parse --show-prefix`), re-based to it, kept only when the census's file list has them, sorted. `counts` are over these rows.
-    - unusable → `planError` (one line) and neither `plan` nor `coverage`: the checker not loaded → `tests-sync checker could not be loaded`; a throw
+    - unusable → `planError` (one line) and neither `plan` nor `coverage`: the checker not loaded → `tests-sync checker could not be loaded`; the checker returning `plan: null` while the file exists →
+      `tests-sync checker found no plan`; a throw
       (malformed plan included) → its message's first line; `freshSnapshot` returned `unusable` → `coverage file unusable: <unusable>`.
   - `census.scope.tests`, `loc`, and every other tests key are untouched by a plan.
 
 - [ ] **Step 1: Add `makeTestsSyncRepo({ files, plan, stamp })` to `skills/audit/test/helpers.mjs`**: a git repo with `.tests-sync/plan.json`
-  (`{ sources: ["src/**"], suites: [{ name: "unit", command: "node <fake-suite> <lcov> {lcov}" }] }` using `skills/tests-sync/test/fake-suite.mjs`),
-  sources and a test file, committed; with `stamp: true` it runs tests-sync's `measure({ stamp: true })` so the snapshot is real. Returns
+  (`{ schema: 1, sources: ["src/**"], suites: [{ name: "unit", command: "node <fake-suite> <lcov> {lcov}" }] }` using `skills/tests-sync/test/fake-suite.mjs`),
+  sources and a test file, committed (the lcov file lives in a tmp dir outside the repo — an untracked file inside it would make the stamp refuse); with `stamp: true` it runs tests-sync's `measure({ stamp: true })` so the snapshot is real. Returns
   `{ repo, lcovFile }`. Pick lcov so `src/a.js` is covered (lines 10/10, branches 4/4) and `src/b.js` is below (lines 5/10, branches 1/4, uncovered
   `6-10`).
 - [ ] **Step 2: Write `census-tests-sync.test.mjs`**:
   - "no plan → the tests section has exactly today's keys": on the existing `fixture`, `Object.keys(census.tests).sort()` deep-equals
     `["runners", "sourceFileCount", "testDirs", "testFileCount", "zeroTestDirs"]`; with `testsSync: null` too.
-  - "plan + stamp → plan and coverage": on a stamped repo, `tests.plan` deep-equals `{ path: ".tests-sync/plan.json", measured: <HEAD before the stamp
-    commit, from the snapshot>, planChanged: false, inputsChanged: [], inputsChangedCount: 0, suitesFailed: [], threshold: { lines: 80, branches: 70 },
+  - "plan + stamp → plan and coverage": on a stamped repo, `tests.plan` deep-equals `{ path: ".tests-sync/plan.json", measured: <`git rev-parse HEAD` taken before
+    stamping>, planChanged: false, inputsChanged: [], inputsChangedCount: 0, suitesFailed: [], threshold: { lines: 80, branches: 70 },
     counts: { covered: 1, below: 1, stale: 0, unmeasured: 0 } }` and has no `source`; `tests.coverage.map(r => [r.path, r.state])` is
     `[["src/a.js", "covered"], ["src/b.js", "below"]]`.
   - "plan, no snapshot": `measured: null`, every row `unmeasured`/`no-snapshot`, counts `{ 0, 0, 0, 2 }`.
@@ -188,7 +190,8 @@ with two keyed sources (docs-sync, tests-sync), and reconcile derives a keyed pr
 - Test: `skills/audit/test/census-findings.test.mjs` (add cases; change none)
 
 **Interfaces:**
-- Consumes: Task 3's `census.tests.{plan, coverage, planError}`; `pct`/`fmtPct` from `../tests-sync/tools/tests-sync.mjs`.
+- Consumes: Task 3's `census.tests.{plan, coverage, planError}`; `pct`/`fmtPct` from `../tests-sync/tools/tests-sync.mjs`, imported statically (both
+  skills ship together, as `census.mjs:28` already imports docs-sync's `md-links.mjs`); only the census guards its load.
 - Produces:
   - `export function dimOfKey(key: string) → "docs" | "tests"` — `tests-sync:` → `tests`; anything else → `docs` (today's assumption for every key).
   - `fileFindings({ census, scopePath = ".", dims })` — `dims` is `scope.json`'s `dims` object; omitted → every source runs (keeps existing callers).
@@ -218,7 +221,7 @@ with two keyed sources (docs-sync, tests-sync), and reconcile derives a keyed pr
   <covered>/<total> covered`, fresh `tests coverage measured fresh at <sha7>: <covered>/<total> covered`; stamp with no snapshot (`measured` null, no
   `snapshotError`) → `tests-sync: no snapshot yet`; plus, when `suitesFailed` is non-empty, stamp `tests-sync: snapshot <sha7> records failed suites:
   <names> — coverage treated as unmeasured`, fresh `tests-sync: fresh measure at <sha7> records failed suites: <names> — coverage treated as
-  unmeasured`. `<total>` is `tests.coverage.length`. No `tests` section or no plan and no `planError` → nothing.
+  unmeasured`. `<covered>` is `plan.counts.covered`, `<total>` is `tests.coverage.length`. No `tests` section or no plan and no `planError` → nothing.
 - Merge outcomes for a `tests-sync:` prior (docs rows unchanged): tests not run → `carried-not-run`, `not re-checked`, reason `dimension not run`;
   unavailable (`!census.tests`, `census.errors.tests`, no `census.scope`, or `tests.planError`) → `carried-unchanged`,
   `not re-checked — tests-sync unavailable`; duplicate key → `resolved`, `tests-sync: duplicate of <id>`; key in this run's entries → `still-open`
@@ -245,7 +248,7 @@ with two keyed sources (docs-sync, tests-sync), and reconcile derives a keyed pr
   - "file mode runs only the sources whose dimension runs": a census with both a docs plan (one stale doc) and a tests plan (one below file):
     `dims: { docs: {} }` → only the `docs-sync:` finding and docs bullets; `dims: { tests: {} }` → only the tests one; `dims` omitted → both, docs first.
   - "merge settles tests priors by prefix": one call per outcome row above, each asserting `status`, `verification`, `reason` and `dimensions`.
-  - "two sources, one ran": priors `docs-sync:docs/a.md` (doc now current → `docs-sync: verified current`) and `tests-sync:src/a.js`, scope
+  - "two sources, one ran": the census carries both a docs plan and a tests plan; priors `docs-sync:docs/a.md` (doc now current → `docs-sync: verified current`) and `tests-sync:src/a.js`, scope
     `dims: { docs: … }` only → docs prior `resolved`, tests prior `carried-not-run`.
   - "no census-findings.json and tests ran": `filed: null` → the tests entries are computed from the census, as docs are.
   - `dimOfKey`: `tests-sync:x` → `tests`, `docs-sync:x` → `docs`, `other:x` → `docs`.
@@ -265,11 +268,12 @@ with two keyed sources (docs-sync, tests-sync), and reconcile derives a keyed pr
 **Interfaces:**
 - Consumes: `dimOfKey` (Task 4) — reconcile imports it from `./census-findings.mjs` (no cycle: census-findings imports neither reconcile nor census).
 
-- [ ] **Step 1: Tests**: reconcile — an open prior with `key: "tests-sync:src/a.js"`, `dimensions: ["tests"]` routes `{ route: "census", dim: "tests" }`
-  even when tests did not run and under `full: true`; a `docs-sync:` prior still routes `dim: "docs"`. Render — a `new` keyed tests finding prints
-  `| Minor (census-verified) | tests |` (match the existing docs case's assertion style); a resolved prior with verification `tests-sync plan removed`
-  gets ` — tests-sync plan removed` appended to its claim in *Resolved since last audit*.
-- [ ] **Step 2: Run** both files — the new cases fail.
+- [ ] **Step 1: Tests**: reconcile — an open prior with `key: "tests-sync:src/a.js"` and `dimensions: ["docs"]` (prefix and dimensions disagree, so
+  only the prefix can give the answer) routes `{ route: "census", dim: "tests" }`, also when tests did not run and under `full: true`. Render — a
+  resolved prior with verification `tests-sync plan removed` gets ` — tests-sync plan removed` appended to its claim in *Resolved since last audit*.
+  Guards that already pass and must keep passing: a `docs-sync:` prior routes `dim: "docs"`; a `new` keyed tests finding prints
+  `| Minor (census-verified) | tests |`.
+- [ ] **Step 2: Run** both files — the `tests-sync:` routing case and the `tests-sync plan removed` suffix fail; the two guards pass.
 - [ ] **Step 3: Implement**; reword the docs-only comments to name both keyed checkers.
 - [ ] **Step 4: Run** `pnpm run test:skill` — all pass.
 - [ ] **Step 5: Commit** `feat(audit): route tests-sync priors to the census script`.
@@ -285,8 +289,8 @@ with two keyed sources (docs-sync, tests-sync), and reconcile derives a keyed pr
 
 - [ ] **Step 1: Tests** in `skill-doc.test.mjs`: the documented-strings list gains `not re-checked — tests-sync unavailable`, `tests-sync plan removed`,
   `tests-sync: verified covered`, `tests-sync: no longer in scope` and `--tests-coverage`; a new test "dimensions.md's tests section names the coverage
-  fields only with a tests-sync plan": the `## tests` section mentions `tests.plan` and `tests.coverage` and the item **covered but unchecked**. Leave the
-  hash test failing until step 3.
+  fields only with a tests-sync plan": the `## tests` section mentions `tests.plan` and `tests.coverage` and the item **covered but unchecked**. The hash test
+  fails once step 3 edits `dimensions.md`, until the pin is updated.
 - [ ] **Step 2: Run** `node --test skills/audit/test/skill-doc.test.mjs` — the new assertions fail.
 - [ ] **Step 3: Edit the prose**:
   - SKILL.md: `--tests-coverage <file>` is an internal word from `/improve` (never typed by a person): pass it unchanged to every `census.mjs` call
@@ -298,7 +302,7 @@ with two keyed sources (docs-sync, tests-sync), and reconcile derives a keyed pr
     today): census fields gain `tests.plan`, `tests.coverage`; with a plan *What to look for* drops zero-test directories and untested exports, leads
     with assertion-free tests, mirror-case gaps, happy-path-only coverage, runner/config mismatch, and adds **covered but unchecked**; deep sampling
     reads the tests of every `covered` file in scope first; quick sampling takes the highest-churn `covered` files (cap 15) instead of intersecting
-    `zeroTestDirs`, `tests.testDirs` fallback kept; never restate a keyed finding; a prior of a dropped kind is not confirmed (no line returned).
+    `zeroTestDirs`, `tests.testDirs` fallback kept; never restate a keyed finding (a judgment finding on a `below`/`stale`/`unmeasured` file at a line other than the keyed one's is allowed); a prior of a dropped kind is not confirmed (no line returned).
   - Recompute the dimensions.md sha256 and update the pin.
 - [ ] **Step 4: Run** `pnpm run test:skill` — all pass.
 - [ ] **Step 5: Commit** `docs(audit): tests auditor reads coverage; SKILL.md names tests-sync findings`.
