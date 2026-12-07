@@ -296,6 +296,18 @@ test("docs-sync labels: resolved rows append the left-scope and plan-removed not
   assert.equal(claim("docs/c.md"), "claim docs/c.md");
 });
 
+test("tests-sync labels: a keyed new Minor reads census-verified; a resolved plan-removed note is appended", () => {
+  const md = withFindings([
+    { file: "src/a.js", status: "new", verification: "census-verified", key: "tests-sync:src/a.js", dimensions: ["tests"] },
+    { file: "src/b.js", status: "resolved", verification: "tests-sync plan removed", key: "tests-sync:src/b.js", dimensions: ["tests"] },
+    { file: "src/c.js", status: "resolved", verification: "tests-sync: verified covered", key: "tests-sync:src/c.js", dimensions: ["tests"] },
+  ]);
+  assert.ok(rowOf(md, "Minor findings", "src/a.js").startsWith("| Minor (census-verified) | tests |"));
+  const claim = (file) => rowOf(md, "Resolved since last audit", file).split(" | ")[3].replace(/ \|$/, "");
+  assert.equal(claim("src/b.js"), "claim src/b.js — tests-sync plan removed");
+  assert.equal(claim("src/c.js"), "claim src/c.js");
+});
+
 test("docs-sync labels: a keyed carried-unchanged row shows its verification as its Status", () => {
   const md = withFindings([
     { file: "docs/a.md", status: "carried-unchanged", verification: "not re-checked — docs-sync unavailable", key: "docs-sync:docs/a.md" },
