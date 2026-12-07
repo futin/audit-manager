@@ -55,6 +55,12 @@ described in [audit-skill.md](audit-skill.md).
    blocks a loop ([board.md](board.md) § Run).
 8. **Resume.** `loop.json` records a `step` while running, rewritten at every phase change. `loop.mjs resume` re-reads GitHub for each recorded PR and
    continues from the step; a PR the user merged by hand counts as merged.
+9. **Usage limit.** A round or CI-fix session that the account's usage limit stops before it writes its report is not a failed round. The driver reads how
+   the session ended from its own stream-json (`sessionEnd` in `loop.mjs`: the last `result` event with `api_error: usage_limit_reached`, and the reset time of
+   the last `rate_limit_event` marked `rejected`), records `step.waitUntil` (the reset plus two minutes), waits, and replays the step the way a resume does:
+   the round from its base, or the CI fix. It waits at most three times per loop and only for a reset at most six hours away; otherwise, or with no reset time,
+   the loop ends `failed` with `usage limit reached` and the session's own message as the reason. Any other error a session ended with is quoted after the
+   missing-report reason.
 
 ## Interfaces
 

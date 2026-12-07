@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { RUNNER_TIMEOUT_MS, cliMain, launchGate, installCommand, makeAsyncRunner, makeRunner, realSpawnSession, runLoop } from "../loop.mjs";
+import { RUNNER_TIMEOUT_MS, TIMEOUTS, cliMain, launchGate, installCommand, makeAsyncRunner, makeRunner, realSpawnSession, runLoop, sessionEnd } from "../loop.mjs";
 import { SCHEMA, loopDir, readLoop, writeLoop } from "../loop-state.mjs";
 import { identityOf } from "../../audit/identity.mjs";
 import { launchFile, readLaunch, writeLaunch } from "../../audit/launch-record.mjs";
@@ -214,8 +214,8 @@ function world(s, o = {}) {
     observe();
     const h = w.queue.shift();
     if (!h) throw new Error(`unexpected session: ${opts.prompt}`);
-    await h(opts, w);
-    return { status: 0 };
+    const extra = await h(opts, w);
+    return { status: 0, ...(extra ?? {}) };
   };
   return w;
 }
@@ -239,6 +239,13 @@ const ciFix = (n, { result = "pass", commit = true, write = true, raw } = {}) =>
   else if (write) fs.writeFileSync(file, JSON.stringify(report));
 };
 const finalSession = (n) => writes(roundJson(n, { fix: false }));
+/** What the 2026-12-07 usage-limit stop printed in its stream-json `result` event (loop 20261207T112635-docs-e003ef8, round 3). */
+const LIMIT_TEXT = "You've hit your 5-hour limit · resets 3pm (Europe/Berlin)";
+/** Session handler for a session the usage limit stopped: writes nothing unless `then` (another handler) is given, and reports how it ended. */
+const limited = (resetsAt, { limitType = "five_hour", then } = {}) => async (o, w) => {
+  if (then) await then(o, w);
+  return { ended: { isError: true, apiError: "usage_limit_reached", apiErrorStatus: 429, text: LIMIT_TEXT, resetsAt, limitType } };
+};
 
 const drive = (s, w, over = {}) =>
   runLoop({
@@ -1906,4 +1913,155 @@ test("CLI status names a Measure loop `measure`", async () => {
   const c = capture();
   await cliMain(["status", "--repo", s.repo], { env: { AM_HOME: path.join(s.root, "am") }, kill: dead, ...c });
   assert.match(c.out[0], new RegExp(`^${MEASURE_ID} measure status merging \\(dead\\)`));
+});
+
+// ---- a session stopped by the usage limit (#156) ----
+
+const rateLine = (status, resetsAt = 1796652000) =>
+  JSON.stringify({ type: "rate_limit_event", rate_limit_info: { status, resetsAt, rateLimitType: "five_hour", utilization: status === "rejected" ? 1 : 0.99 } });
+const resultLine = (o = {}) =>
+  JSON.stringify({ type: "result", subtype: "success", is_error: false, terminal_reason: "completed", api_error_status: null, result: "done", ...o });
+const LIMIT_RESULT = { is_error: true, terminal_reason: "api_error", api_error_status: 429, api_error_type: "rate_limit_error", api_error: "usage_limit_reached", result: LIMIT_TEXT };
+
+test("sessionEnd: a usage-limit stop reports the API error and the rejected event's reset time in ms", () => {
+  const text = [initLine("s").trim(), rateLine("allowed_warning", 1), "not json", rateLine("rejected"), JSON.stringify({ type: "assistant" }), resultLine(LIMIT_RESULT), ""].join("\n");
+  assert.deepEqual(sessionEnd(text), {
+    isError: true, apiError: "usage_limit_reached", apiErrorStatus: 429, text: LIMIT_TEXT, resetsAt: 1796652000000, limitType: "five_hour",
+  });
+});
+
+test("sessionEnd: a completed session is no error with no reset; a stream without a result line is null", () => {
+  assert.deepEqual(sessionEnd(`${rateLine("allowed_warning")}\n${resultLine()}\n`), {
+    isError: false, apiError: null, apiErrorStatus: null, text: "done", resetsAt: null, limitType: null,
+  });
+  assert.equal(sessionEnd(`${initLine("s")}${rateLine("rejected")}\n`), null);
+  assert.equal(sessionEnd(""), null);
+});
+
+test("realSpawnSession reports how this spawn ended, never an earlier attempt's lines in the same log", async () => {
+  const lines = [rateLine("rejected"), resultLine(LIMIT_RESULT)].map((l) => `'${l.replace(/'/g, "'\\''")}'`).join(" ");
+  const { d, command } = fakeClaude(`printf '%s\\n' ${lines}`);
+  const outFile = path.join(d, "o");
+  const spawnOnce = () => realSpawnSession({ prompt: "x", cwd: d, name: "n", outFile, errFile: path.join(d, "e"), timeoutMs: 60_000, command });
+  const first = await spawnOnce();
+  assert.equal(first.status, 0);
+  assert.equal(first.ended.apiError, "usage_limit_reached");
+  assert.equal(first.ended.resetsAt, 1796652000000);
+  // The resumed round appends to the same log: its own clean ending must not read as the earlier stop.
+  fs.writeFileSync(command, `#!/bin/sh\nprintf '%s\\n' '${resultLine()}'\n`, { mode: 0o755 });
+  const second = await spawnOnce();
+  assert.equal(second.ended.isError, false);
+  assert.equal(second.ended.resetsAt, null);
+});
+
+test("a round session stopped by the usage limit: the driver waits for the reset, records waitUntil, then replays the round", async () => {
+  const s = setup();
+  const reset = START + 30 * MIN;
+  const w = world(s, { sessions: [limited(reset), writes(roundJson(1, { stop: "reached" }))] });
+  const waits = [];
+  const loop = await runLoop({
+    dir: s.dir, runner: w.runner, spawnSession: w.spawnSession, install: () => ok(), now: () => w.clock.t, pid: 4242,
+    sleep: async (ms) => {
+      waits.push([ms, readLoop(s.dir).loop.step?.waitUntil]);
+      w.clock.t += ms;
+    },
+  });
+  assert.equal(loop.outcome, "reached");
+  assert.equal(w.sessions.length, 2);
+  assert.equal(w.sessions[1].prompt, `/improve-round docs round 1 of 3 target 100 loop ${s.dir}`, "the same round, replayed from step 1");
+  assert.deepEqual(waits[0], [32 * MIN, new Date(reset + 2 * MIN).toISOString()]);
+  assert.ok(count(w, /wt-r1 reset --hard/) >= 1, "the cut-off session's changes are discarded before the replay");
+  assert.equal(loop.rounds.length, 1);
+  assert.equal(loop.step, undefined);
+});
+
+test("a usage-limit stop whose session still wrote round.json: no wait, the round goes on", async () => {
+  const s = setup();
+  const w = world(s, { sessions: [limited(START + 30 * MIN, { then: writes(roundJson(1, { stop: "reached" })) })] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "reached");
+  assert.equal(w.sessions.length, 1);
+});
+
+for (const [label, resetsAt] of [
+  ["a reset further away than limitWaitMs", START + TIMEOUTS.limitWaitMs + 3 * MIN],
+  ["no reset time", null],
+]) {
+  test(`a usage-limit stop with ${label}: failed with the limit as the reason, not the missing round.json`, async () => {
+    const s = setup();
+    const w = world(s, { sessions: [limited(resetsAt, { limitType: resetsAt ? "seven_day" : null })] });
+    const loop = await drive(s, w);
+    assert.equal(loop.outcome, "failed");
+    assert.match(loop.reason, /^round 1 session: usage limit reached/);
+    assert.ok(loop.reason.includes(LIMIT_TEXT));
+    assert.doesNotMatch(loop.reason, /no valid round\.json/);
+    assert.match(loop.reason, /worktree kept at/);
+    assert.equal(w.sessions.length, 1);
+  });
+}
+
+test("more usage-limit stops than limitWaits in one loop: failed with the limit as the reason", async () => {
+  const s = setup();
+  const n = TIMEOUTS.limitWaits + 1;
+  const w = world(s, { sessions: Array.from({ length: n }, () => limited(START + 10 * MIN)) });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /usage limit reached/);
+  assert.equal(w.sessions.length, n);
+});
+
+test("SIGTERM while waiting out a usage limit: outcome stopped", async () => {
+  const s = setup();
+  const w = world(s, { sessions: [limited(START + 30 * MIN)] });
+  const loop = await runLoop({
+    dir: s.dir, runner: w.runner, spawnSession: w.spawnSession, install: () => ok(), now: () => w.clock.t, pid: 4242, killSessions: () => {},
+    sleep: async () => {
+      process.emit("SIGTERM");
+    },
+  });
+  assert.equal(loop.outcome, "stopped");
+  assert.match(loop.reason, /^abandoned while running/);
+  assert.equal(w.sessions.length, 1);
+});
+
+test("a CI-fix session stopped by the usage limit: the driver waits, the CI fix respawns, the PR merges", async () => {
+  const s = setup({ maxRounds: 1 });
+  const w = world(s, { views: { fix: ["red", "red", "green"] }, sessions: [writes(roundJson(1)), limited(START + 20 * MIN), ciFix(1), finalSession(2)] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "budget");
+  assert.equal(w.sessions.filter((o) => /ci-fix/.test(o.prompt)).length, 2);
+  assert.equal(count(w, /gh pr merge 11 --squash/), 1);
+  assert.equal(prCreates(w).filter((c) => /r1-fix/.test(c)).length, 1, "the replay reuses the open fix PR");
+});
+
+test("a session ending with another API error and no report: failed, no valid round.json, the session's words quoted", async () => {
+  const s = setup();
+  const ended = { isError: true, apiError: "overloaded", apiErrorStatus: 529, text: "API Error: Overloaded", resetsAt: null, limitType: null };
+  const w = world(s, { sessions: [async () => ({ ended })] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /the session left no valid round\.json .*the session ended with an error: API Error: Overloaded/);
+  assert.equal(w.sessions.length, 1);
+});
+
+test("a session ending cleanly with no report keeps the reason: no valid round.json, nothing about a limit", async () => {
+  const s = setup();
+  const ended = { isError: false, apiError: null, apiErrorStatus: null, text: "done", resetsAt: null, limitType: null };
+  const w = world(s, { sessions: [async () => ({ ended })] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /^round 1 session: the session left no valid round\.json \(.*ENOENT/);
+  assert.doesNotMatch(loop.reason, /limit|ended with an error/);
+});
+
+test("a driver resumed while its loop.json still holds step.waitUntil: cleared before the replayed session", async () => {
+  const s = resumable("session", { round: null, extra: { waitUntil: "2026-12-04T09:30:00.000Z" } });
+  let seen = "unset";
+  const w = world(s, { sessions: [async (o, ww) => {
+    seen = readLoop(s.dir).loop.step?.waitUntil;
+    await writes(roundJson(1, { stop: "reached" }))(o, ww);
+  }] });
+  const loop = await drive(s, w);
+  assert.equal(seen, undefined);
+  assert.equal(loop.outcome, "reached");
 });
