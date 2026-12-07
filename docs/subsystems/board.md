@@ -191,7 +191,8 @@ schema or foreign field types, is skipped and logged once. `toBox` is one pure f
 5 s while it is live ([`useLiveRun`](../../client/src/hooks/useLiveRun.ts)), and once at once after the Run modal's launch is accepted. A launch the modal
 could not confirm (an `ApiDownError`: timed out or unreachable) re-reads the run view once, and shows the run's run-live note instead of the error if one
 started. A greyed Run's
-`run-live` hover uses the view's `what`, the same words as the 409. A box shows the head ("Auditing · quick", "Improving · 2 of 3", "Reached 100",
+`run-live` hover uses the view's `what`, the same words as the 409: the server sends it exactly when the view is live (`A run` when the busy gate names
+nothing), and the client never derives it from the boxes. A box shows the head ("Auditing · quick", "Improving · 2 of 3", "Reached 100",
 "PR open · merge it", "Failed", "Lost"), the elapsed time, the steps (audit, PR, merge), a Session button, the PR buttons and the run's one-line `reason`. An
 ended box stays until dismissed or until the next run on that dimension starts. The Session link is the dashboard's page for `loop.json` `step.session`, or
 before the loop exists the launch's `sessionId`; on Desktop it is `claude://resume?session=<id>`. A dashboard

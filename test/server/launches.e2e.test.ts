@@ -4,7 +4,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 
 import { composeCommand } from '../../shared/launch';
-import { loadSkill } from '../../server/src/skill/skill';
+import { loadSkill, SKILL, type Skill } from '../../server/src/skill/skill';
 import { rowId } from '../../server/src/registry/row-id';
 import { bootApp, makeHome, makeRepo, measuredRun, writeRegistry } from '../fixtures';
 import { startStub, type Reply } from './agents-stub';
@@ -203,6 +203,32 @@ describe('launch routes', () => {
       expect(after.repo).toMatchObject({ head: 'Auditing 2 dimensions · deep', sub: '2 dimensions · one PR' });
       expect(after.allowAutoMerge).toBe(true);
       expect(after.what).toBe('An audit of 2 dimensions');
+    });
+
+    it('live while the busy gate names nothing: what is "A run", so what is non-null exactly when live is', async () => {
+      writeRecord('L1', { dims: ['docs'] });
+      // The launch module is an ES module namespace (read-only), so the skill object's `launch` is swapped for a copy whose gate finds nothing.
+      const skill = app.get<Skill>(SKILL);
+      const real = skill.launch;
+      skill.launch = { ...real, isRepoBusy: () => ({ busy: false }) } as Skill['launch'];
+      try {
+        const body = (await live().expect(200)).body;
+        expect(body.live).toBe(true);
+        expect(body.what).toBe('A run');
+      } finally {
+        skill.launch = real;
+      }
+    });
+
+    it('not live while the busy gate still finds a run (a record the view skips): what stays null', async () => {
+      const skill = app.get<Skill>(SKILL);
+      const real = skill.launch;
+      skill.launch = { ...real, isRepoBusy: () => ({ busy: true, what: 'tests', launchId: 'L9' }) } as Skill['launch'];
+      try {
+        expect((await live().expect(200)).body).toMatchObject({ live: false, what: null });
+      } finally {
+        skill.launch = real;
+      }
     });
 
     it('a typed loop draws on its dimension, and an unparsable record is skipped', async () => {

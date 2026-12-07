@@ -1,17 +1,9 @@
-/* Run view (Run.dc.html). Colours come from the theme tokens in shared/theme.css; classes are rv-prefixed, the generic .seg/.pane/.pill come from the shell. */
+/* Run view (Run.dc.html). Colours come from the theme tokens in shared/theme.css; classes are rv-prefixed, the generic .seg/.pane/.pill come from the shell.
+   The shared header's rules live with RepoHeader in components.css. */
 .rv { display: flex; flex-direction: column; gap: 18px }
 .rv-state { padding: 24px 0; font-size: 14px }
 .rv-sp { flex: 1 }
 
-.rv-head { display: flex; flex-direction: column; gap: 10px }
-.rv-crumb a:hover { color: var(--ink) }
-.rv-crumb-here { color: var(--ink2) }
-.rv-headrow { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px }
-/* Takes the room the picker and segment leave, so they stay on the title row's right; a long path wraps inside it. */
-.rv-who { flex: 1 1 320px; min-width: 0 }
-.rv-name { font-size: 22px; font-weight: 600; letter-spacing: -.01em }
-.rv-path { margin-top: 3px; overflow-wrap: anywhere }
-.rv-line { margin-top: 4px }
 .seg > a { height: 26px; padding: 0 10px; border-radius: 8px; display: inline-flex; align-items: center; font-size: 12.5px; font-weight: 500; color: var(--ink2) }
 .seg > a.on { background: var(--strip); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, .08) }
 .seg .n { font-size: 11px; color: var(--ink3); font-weight: 600 }

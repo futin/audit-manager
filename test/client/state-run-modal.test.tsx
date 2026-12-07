@@ -51,7 +51,7 @@ const json = (body: unknown, status = 200) =>
   Promise.resolve({ ok: status < 400, status, headers: { get: () => 'application/json' }, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 
 function mockApi(api: Api = {}) {
-  const live: RunView = { live: false, repo: null, dims: {}, allowAutoMerge: null, ...api.live };
+  const live: RunView = { live: false, repo: null, dims: {}, allowAutoMerge: null, what: null, ...api.live };
   const health: AgentsHealth = { reachable: true, spawnAvailable: true, desktopAvailable: true, ...api.health };
   let liveReads = 0;
   const fetchMock = jest.fn((url: string, init?: { method?: string }) => {
@@ -59,7 +59,7 @@ function mockApi(api: Api = {}) {
       liveReads += 1;
       if (liveReads === 1 || api.liveAfter === undefined) return json(live);
       if (api.liveAfter === 'down') return Promise.reject(new TypeError('Failed to fetch'));
-      return json({ live: false, repo: null, dims: {}, allowAutoMerge: null, ...api.liveAfter });
+      return json({ live: false, repo: null, dims: {}, allowAutoMerge: null, what: null, ...api.liveAfter });
     }
     if (url === '/api/agents/health') return json(health);
     if (url === `/api/rows/${ID}/launches` && init?.method === 'POST') {
@@ -359,18 +359,34 @@ describe('RunModal: surface, model and effort', () => {
 
 describe('RunModal: notes', () => {
   it('a live run: the run-live message, red, Run disabled', async () => {
-    await open({ from: 'tests', api: { live: { live: true, repo: null, dims: { tests: box() } } } });
+    await open({ from: 'tests', api: { live: { live: true, repo: null, dims: { tests: box() }, what: 'tests' } } });
     const note = await dlg().findByText('tests is running on this repo: one run at a time');
     expect(note.closest('.rm-note')).toHaveClass('r');
     expect(runBtn()).toBeDisabled();
   });
 
-  it('names a live whole-repo audit and a live multi-dimension one', async () => {
-    await open({ from: 'tests', api: { live: { live: true, repo: box({ state: 'auditing' }), dims: {} } } });
+  it("shows the server's what for a whole-repo audit and a multi-dimension one, never a wording derived from the boxes", async () => {
+    await open({ from: 'tests', api: { live: { live: true, repo: box({ state: 'auditing' }), dims: {}, what: 'An audit of the whole repo' } } });
     expect(await dlg().findByText('An audit of the whole repo is running on this repo: one run at a time')).toBeInTheDocument();
     cleanup();
-    await open({ from: 'tests', api: { live: { live: true, repo: box({ state: 'auditing' }), dims: { tests: box({ state: 'auditing' }), docs: box({ state: 'auditing' }) } } } });
+    const two = { tests: box({ state: 'auditing' }), docs: box({ state: 'auditing' }) };
+    await open({ from: 'tests', api: { live: { live: true, repo: box({ state: 'auditing' }), dims: two, what: 'An audit of 2 dimensions' } } });
     expect(await dlg().findByText('An audit of 2 dimensions is running on this repo: one run at a time')).toBeInTheDocument();
+  });
+
+  it("a typed audit's box: the note reads the server's what, not the box's display text", async () => {
+    const typed = box({ state: 'auditing', head: 'Auditing · deep', sub: 'typed in a terminal' });
+    await open({ from: 'tests', api: { live: { live: true, repo: typed, dims: {}, what: 'An audit of the whole repo' } } });
+    expect(await dlg().findByText('An audit of the whole repo is running on this repo: one run at a time')).toBeInTheDocument();
+  });
+
+  it('live with no what from the server: "A run", even for a typed audit\'s box or a live dimension', async () => {
+    const typed = box({ state: 'auditing', head: 'Auditing · deep', sub: 'typed in a terminal' });
+    await open({ from: 'tests', api: { live: { live: true, repo: typed, dims: {}, what: null } } });
+    expect(await dlg().findByText('A run is running on this repo: one run at a time')).toBeInTheDocument();
+    cleanup();
+    await open({ from: 'tests', api: { live: { live: true, repo: null, dims: { tests: box() }, what: null } } });
+    expect(await dlg().findByText('A run is running on this repo: one run at a time')).toBeInTheDocument();
   });
 
   it('a whole-repo Measure: the server\'s own wording, not "8 dimensions"', async () => {
@@ -470,7 +486,7 @@ describe('RunModal: command chip and Run', () => {
 
     it('a run that started: no error, the red run-live note, Run disabled, onLaunched once, modal open', async () => {
       const onLaunched = jest.fn();
-      const { fetchMock, onClose } = await open({ from: 'tests', onLaunched, api: { post: 'down', liveAfter: { live: true, repo: null, dims: { tests: box() } } } });
+      const { fetchMock, onClose } = await open({ from: 'tests', onLaunched, api: { post: 'down', liveAfter: { live: true, repo: null, dims: { tests: box() }, what: 'tests' } } });
       fireEvent.click(runBtn());
       const note = await dlg().findByText('tests is running on this repo: one run at a time');
       expect(note.closest('.rm-note')).toHaveClass('r');

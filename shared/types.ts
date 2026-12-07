@@ -339,6 +339,6 @@ export type RunView = {
   repo: Box | null;
   dims: Record<string, Box>;
   allowAutoMerge: boolean | null;
-  /** What holds the repo, in the server's own words (the `<what>` its run-live 409 names); null when nothing does. The client falls back to deriving it. */
-  what?: string | null;
+  /** Non-null exactly when `live`: the server's run-live wording (the `<what>` its 409 names), built once by `skills/audit/launch-record.mjs`. */
+  what: string | null;
 };

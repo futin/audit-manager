@@ -313,11 +313,12 @@ const loopRec = (extra: Partial<LoopRec> = {}): LoopRec => ({ loopId: 'P1', kind
 const pr = (n: number, extra: object = {}) => ({ number: n, url: `https://gh/pull/${n}`, ...extra });
 const boxOf = (l: LaunchRec, p: LoopRec | null, liveness: Parameters<typeof toBox>[0]['liveness'] = live, summary?: number): Box =>
   toBox({ launch: l, loop: p, liveness, agentsPublicUrl: 'http://localhost:4173', summary });
-const view = (dims: Record<string, Box>, o: { repo?: Box | null; live?: boolean } = {}): RunView => ({
+const view = (dims: Record<string, Box>, o: { repo?: Box | null; live?: boolean; what?: string | null } = {}): RunView => ({
   live: o.live ?? true,
   repo: o.repo ?? null,
   dims,
-  allowAutoMerge: null
+  allowAutoMerge: null,
+  what: o.what !== undefined ? o.what : (o.live ?? true) ? 'tests' : null
 });
 const improving = () =>
   boxOf(
