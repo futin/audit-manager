@@ -141,7 +141,8 @@ export function stateView(runs: RunRecord[], skill: Skill): StateView['state'] {
       heldBy: state.overall.heldBy,
       mean: scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : null
     },
-    basis: { size: state.basis.length, first: r.dayOf(state.basis[0]), last: r.dayOf(state.basis[state.basis.length - 1]) },
+    // Run ids sort by time; a reconciled block ends in its own id, which need not be the newest, so the span is the smallest and largest id.
+    basis: { size: state.basis.length, first: r.dayOf([...state.basis].sort()[0]), last: r.dayOf([...state.basis].sort().at(-1) as string) },
     newest: r.lastMeasured(state, newest),
     open: openCounts(findings),
     dims,
