@@ -148,3 +148,10 @@ test("duplicateRunId: the same runId in another file → that id; the same file 
   assert.equal(duplicateRunId(dir, "RUN-A", "audits/2026-12-09-audit.json"), null);
   assert.equal(duplicateRunId(dir, "RUN-Z", "audits/2026-12-09-audit.json"), null);
 });
+
+test("an unknown ref throws instead of reading as an absent file (readLedgerAt, freeReportName default and landing ref)", () => {
+  const dir = repoWith({ [REC]: record("RUN-D") });
+  assert.throws(() => readLedgerAt(dir, "no-such-ref"), /unknown git ref no-such-ref/);
+  assert.throws(() => freeReportName(dir, REC, "RUN-L", "no-such-ref"), /unknown git ref no-such-ref/);
+  assert.throws(() => freeReportName(dir, REC, "RUN-L", "main", "no-such-ref"), /unknown git ref no-such-ref/);
+});

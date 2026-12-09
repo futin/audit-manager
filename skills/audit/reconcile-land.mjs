@@ -16,8 +16,18 @@ export class Refusal extends Error {}
 const LEDGER_REL = "audits/coverage.json";
 const git = (repo, args, opts = {}) => gitSafe(repo, args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, ...opts });
 
-/** The text of `rel` at git ref `ref`, or null when the ref has no such file (or no such ref). */
+/** Throws a plain Error (a caller bug, not a Refusal) unless `ref` names a commit: an unknown ref must never read as "the file is absent". */
+function assertRef(repo, ref) {
+  try {
+    git(repo, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { stdio: ["ignore", "pipe", "ignore"] });
+  } catch {
+    throw new Error(`unknown git ref ${ref}`);
+  }
+}
+
+/** The text of `rel` at git ref `ref`, or null when the ref has no such file; an unknown `ref` throws. */
 function showAt(repo, ref, rel) {
+  assertRef(repo, ref);
   try {
     return git(repo, ["show", `${ref}:${rel}`], { stdio: ["ignore", "pipe", "ignore"] });
   } catch {
@@ -87,6 +97,8 @@ const outsideState = (text) => {
  * duplicate run id, which is a Refusal and never an overwrite. A taken name moves to the next free `<date>-audit-N`. Nothing is written.
  */
 export function freeReportName(repo, recordRel, runId, defaultRef, landingRef) {
+  assertRef(repo, defaultRef);
+  if (landingRef != null) assertRef(repo, landingRef);
   const report = parseReportName(path.posix.basename(recordRel));
   if (!report) return recordRel;
   const dir = path.posix.dirname(recordRel);
