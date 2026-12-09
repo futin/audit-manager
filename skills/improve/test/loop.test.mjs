@@ -247,6 +247,17 @@ const ciFix = (n, { result = "pass", commit = true, write = true, raw } = {}) =>
   if (raw !== undefined) fs.writeFileSync(file, raw);
   else if (write) fs.writeFileSync(file, JSON.stringify(report));
 };
+/** Resolve session handler: writes resolve-r<n>.json unless told otherwise; `touch` is audits/ files it changed (the three-dot range). */
+const resolveSession = (n, { result = "pass", write = true, raw, tail = "", touch } = {}) => async (_o, w) => {
+  const file = path.join(w.dir, `resolve-r${n}.json`);
+  const report = { schema: 1, round: n, checks: { command: "pnpm test", result, tail }, note: "kept both sides of src/a.ts" };
+  if (raw !== undefined) fs.writeFileSync(file, raw);
+  else if (write) fs.writeFileSync(file, JSON.stringify(report));
+  if (touch) w.rangeFiles["origin/main..." + FIX(n)] = touch;
+};
+/** The merge is finished: `rev-parse --verify MERGE_HEAD` finds nothing. */
+const NO_MERGE_HEAD = { match: /rev-parse -q --verify MERGE_HEAD/, result: { status: 1 }, times: 9999 };
+const CONFLICT = { match: /merge --no-edit origin\/main/, result: { status: 1, stderr: "CONFLICT (content)" } };
 const finalSession = (n) => writes(roundJson(n, { fix: false }));
 /** What the 2026-12-07 usage-limit stop printed in its stream-json `result` event (loop 20261207T112635-docs-e003ef8, round 3). */
 const LIMIT_TEXT = "You've hit your 5-hour limit · resets 3pm (Europe/Berlin)";
@@ -482,13 +493,13 @@ test("gh pr merge refused: failed", async () => {
   assert.match(loop.reason, /prohibits/);
 });
 
-test("local update merge conflicts: failed, the PR left open, conflicts filled", async () => {
+test("local update merge conflicts twice: the resolve session runs once, then failed, the PR left open, conflicts filled", async () => {
   const s = setup({ maxRounds: 1 });
   const w = world(s, {
-    views: { fix: ["behind"] },
+    views: { fix: ["behind", "behind"] },
     conflicts: ["docs/overview.md"],
-    script: [{ match: /merge --no-edit origin\/main/, result: { status: 1, stderr: "CONFLICT (content)" } }],
-    sessions: [writes(roundJson(1))],
+    script: [{ match: /merge --no-edit origin\/main/, result: { status: 1, stderr: "CONFLICT (content)" }, times: 2 }, NO_MERGE_HEAD],
+    sessions: [writes(roundJson(1)), resolveSession(1)],
   });
   const loop = await drive(s, w);
   assert.equal(loop.outcome, "failed");
@@ -2485,4 +2496,108 @@ test("Measure: a stale tip opens measure/<loopId>-reconcile", async () => {
   assert.match(prCreates(w)[1], new RegExp(`--head measure/${MEASURE_ID}-reconcile`));
   assert.ok(reconcileCalls(w)[0].includes("--record audits/2026-12-04-audit.json"));
   assert.equal(count(w, /gh pr merge 11 --squash/), 1);
+});
+
+// ---- the resolve session (spec 4.4) ----
+
+const RESOLVE_WHERE = "round 1 resolve (PR #11)";
+
+test("a fix-branch update conflict spawns one resolve session; a valid pass with a finished merge is pushed and checks resume", async () => {
+  const s = setup({ maxRounds: 1 });
+  const w = world(s, {
+    views: { fix: ["behind", "green"] },
+    conflicts: ["src/a.ts"],
+    script: [CONFLICT, NO_MERGE_HEAD],
+    sessions: [writes(roundJson(1)), resolveSession(1), finalSession(2)],
+  });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "budget", loop.reason);
+  assert.equal(w.sessions[1].prompt, `/improve-round docs resolve round 1 loop ${s.dir}`);
+  assert.equal(w.sessions[1].name, `improve ${LOOP_ID} r1 resolve`);
+  assert.equal(path.basename(w.sessions[1].outFile), "r1-resolve.jsonl");
+  assert.equal(count(w, /^session .*resolve/), 1);
+  assert.equal(count(w, /merge --abort/), 0, "the stopped merge is left for the session");
+  const spawn = index(w, /^session \/improve-round docs resolve/);
+  assert.ok(w.calls.slice(spawn).some((c) => new RegExp(`push origin ${FIX(1)}$`).test(c)), "the driver pushes the resolved branch");
+  assert.equal(count(w, /gh pr merge 11 --squash/), 1);
+});
+
+test("GitHub reports the fix PR conflicted → the same resolve session", async () => {
+  const s = setup({ maxRounds: 1 });
+  const w = world(s, {
+    views: { fix: ["dirty", "green"] },
+    script: [CONFLICT, NO_MERGE_HEAD],
+    sessions: [writes(roundJson(1)), resolveSession(1), finalSession(2)],
+  });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "budget", loop.reason);
+  assert.equal(w.sessions[1].prompt, `/improve-round docs resolve round 1 loop ${s.dir}`);
+  const spawn = index(w, /^session \/improve-round docs resolve/);
+  assert.ok(index(w, /merge --no-edit origin\/main/) < spawn, "the driver starts the merge before the session");
+  assert.ok(w.calls.slice(spawn).some((c) => new RegExp(`push origin ${FIX(1)}$`).test(c)));
+  assert.equal(count(w, /gh pr merge 11 --squash/), 1);
+});
+
+test("a second conflict on the same PR: still conflicted after the resolve session (src/a.ts); PR left open", async () => {
+  const s = setup({ maxRounds: 1 });
+  const w = world(s, {
+    views: { fix: ["dirty", "dirty"] },
+    conflicts: ["src/a.ts"],
+    script: [{ match: /merge --no-commit --no-ff origin\/main/, result: { status: 1, stderr: "CONFLICT" } }, CONFLICT, NO_MERGE_HEAD],
+    sessions: [writes(roundJson(1)), resolveSession(1)],
+  });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.equal(loop.reason.split("; worktree kept")[0], "round 1 pr-fix (PR #11): still conflicted after the resolve session (src/a.ts); PR left open");
+  assert.equal(count(w, /^session .*resolve/), 1, "one resolve session per PR");
+  assert.equal(count(w, /gh pr merge/) - count(w, /gh pr merge 10/), 0);
+});
+
+for (const [name, opts, want, setupWorld] of [
+  ["no file", { write: false }, `${RESOLVE_WHERE}: no valid resolve-r1.json (`, null],
+  ["an invalid file", { raw: JSON.stringify({ schema: 1, round: 1, checks: null, note: "x" }) }, `${RESOLVE_WHERE}: no valid resolve-r1.json (`, null],
+  [
+    "a fail report",
+    { result: "fail", tail: "1 failing\nTests: 3 failed" },
+    `${RESOLVE_WHERE}: the resolve session reports fail (pnpm test): Tests: 3 failed; nothing pushed, PR left open`,
+    null,
+  ],
+  ["a merge left unfinished", {}, `${RESOLVE_WHERE}: the resolve session left the merge unfinished; nothing pushed, PR left open`, "merge-head"],
+  [
+    "a changed audits/ file",
+    { touch: ["audits/x.json"] },
+    `${RESOLVE_WHERE}: the resolve session changed audits/ (audits/x.json); nothing pushed, PR left open`,
+    null,
+  ],
+]) {
+  test(`resolve session with ${name}: failed, nothing pushed, the PR left open`, async () => {
+    const s = setup({ maxRounds: 1 });
+    const w = world(s, {
+      views: { fix: ["behind", "green"] },
+      conflicts: ["src/a.ts"],
+      script: [CONFLICT, ...(setupWorld === "merge-head" ? [] : [NO_MERGE_HEAD])],
+      sessions: [writes(roundJson(1)), resolveSession(1, opts)],
+    });
+    const loop = await drive(s, w);
+    assert.equal(loop.outcome, "failed");
+    assert.ok(loop.reason.startsWith(want), loop.reason);
+    const spawn = index(w, /^session \/improve-round docs resolve/);
+    assert.equal(w.calls.slice(spawn).filter((c) => new RegExp(`push origin ${FIX(1)}$`).test(c)).length, 0, "nothing pushed after the session");
+    assert.equal(count(w, /gh pr (merge|close) 11/), 0);
+  });
+}
+
+test("resume at resolve: the resolve session reruns from a clean merge, then the push and the wait", async () => {
+  const s = resumable("resolve", { prs: RESUME_PRS(null, 7), round: roundJson(1, { reused: true }), extra: { resolved: true } });
+  const w = world(s, {
+    prs: { 7: { head: FIX(1), views: ["dirty", "green"] } },
+    script: [CONFLICT, NO_MERGE_HEAD],
+    sessions: [resolveSession(1), finalSession(2)],
+  });
+  const loop = await drive(s, w);
+  assert.equal(w.sessions.filter((o) => /resolve/.test(o.prompt)).length, 1);
+  assert.match(w.sessions[0].prompt, /resolve round 1/);
+  assert.ok(index(w, /merge --abort/) < index(w, /switch /), "a leftover merge is aborted before the switch");
+  assert.equal(count(w, new RegExp(`push origin ${FIX(1)}$`)), 1);
+  assert.equal(count(w, /gh pr merge 7 --squash/), 1, loop.reason);
 });

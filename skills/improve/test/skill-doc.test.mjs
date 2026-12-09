@@ -96,6 +96,15 @@ test("a ci-fix section names ci-fix-r<n>.json and the log", () => {
   assert.match(s, /audits\//);
 });
 
+test("a resolve section documents the invocation and resolve-r<n>.json, and never edits audits/ or re-fixes findings", () => {
+  const s = flat(section(round, "Resolve"));
+  assert.ok(s.includes("/improve-round <dim> resolve round <n> loop <loopDir>"));
+  assert.ok(s.includes("resolve-r<n>.json"));
+  assert.match(s, /never edits? `audits\/`/i);
+  assert.match(s, /never re-fix(es)? (the )?findings/i);
+  assert.ok(flat(round).includes("/improve-round <dim> resolve round <n> loop <loopDir>"), "the invocation block lists it");
+});
+
 test("specialists.md has a ## docs section with exactly the four headings", () => {
   const docs = section(specialists, "docs");
   const headings = docs.split("\n").filter((l) => /^#{3,} /.test(l)).map((l) => l.replace(/^#+ /, "").trim());

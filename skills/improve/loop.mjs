@@ -32,7 +32,7 @@ import { SCHEMA, amHome, findLoops, isRunning, loopDir, newLoopId, readLoop, wri
 import { preflight, preflightMeasure } from "./preflight.mjs";
 import { compareRecords, dimScore } from "./records.mjs";
 import { parseRequest } from "./request.mjs";
-import { readCiFix, readMeasure, readRound } from "./round.mjs";
+import { readCiFix, readMeasure, readResolve, readRound } from "./round.mjs";
 import { afterRound } from "./stop.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
@@ -502,20 +502,27 @@ export async function runLoop(o) {
     return conflicts;
   };
 
-  /** A behind fix PR, updated locally (spec §5): fetch, merge origin/<default> into the branch, push. A conflict ends the loop with the PR left open. */
-  const updateBranch = async (wt, branch, kind) => {
+  /**
+   * A behind PR, updated locally (spec §5): fetch, merge origin/<default> into the branch, push. A conflict ends the loop with the PR left open, except on
+   * a fix PR that has not had its resolve session (`resolve` "open"): then the merge is left in progress and the conflicted files are returned, for
+   * `runResolve`. A second conflict on a fix PR (`resolve` "spent") ends the loop with the §4.6 string.
+   */
+  const updateBranch = async (wt, branch, kind, resolve) => {
     await git(wt, "fetch", "origin");
     const m = await probe(wt, "merge", "--no-edit", `origin/${def}`);
     if (m.status !== 0) {
       const conflicts = await unmerged(wt);
+      if (resolve === "open" && conflicts.length) return conflicts;
       await probe(wt, "merge", "--abort");
       const named = conflicts.length ? ` (${conflicts.join(", ")})` : `: ${lastLine(m.stderr || m.stdout)}`;
+      if (resolve === "spent") fail(`${where}: still conflicted after the resolve session${conflicts.length ? named : ""}; PR left open`, { conflicts });
       fail(`${where}: merging origin/${def} into ${branch} conflicts${named}; PR left open`, { conflicts });
     }
     // Three-dot, so the audits PR files the default branch brought in with this merge are not the fix branch's own.
     const touched = kind === "fix" ? lines(await git(wt, "diff", "--name-only", `origin/${def}...${branch}`, "--", "audits/")) : [];
     if (touched.length) fail(`${where}: the fix commits change ${touched.join(", ")}; only /audit writes there; nothing pushed, PR left open`);
     await git(wt, "push", "origin", branch);
+    return null;
   };
 
   /** Fails unless the audits branch's own changes (three-dot against the default branch, so merged-in default files do not count) are all under audits/. */
@@ -636,6 +643,47 @@ export async function runLoop(o) {
     where = `round ${n} pr-fix (PR #${pr.number})`;
     save();
     return after;
+  };
+
+  /**
+   * The one resolve session of a conflicted fix PR (spec §4.4). `started` says the default branch's merge is already in progress in the worktree (the
+   * behind path left it so); otherwise the worktree is made clean and the merge begun here, which may also come out clean. Pushes only a valid `pass`
+   * report whose merge is complete and whose branch changes nothing under audits/ (three-dot against the default branch, as the behind path's check).
+   */
+  const runResolve = async (n, wt, step, branch, pr, started) => {
+    step.at = "resolve";
+    step.resolved = true;
+    where = `round ${n} resolve (PR #${pr.number})`;
+    save();
+    if (!started) {
+      await probe(wt, "merge", "--abort");
+      await git(wt, "reset", "--hard");
+      await git(wt, "clean", "-fd");
+      await git(wt, "fetch", "origin");
+      await probe(wt, "merge", "--no-edit", `origin/${def}`);
+    }
+    const file = path.join(dir, `resolve-r${n}.json`);
+    fs.rmSync(file, { force: true });
+    const prompt = `/improve-round ${dim} resolve round ${n} loop ${dir}`;
+    const ran = await session({ prompt, cwd: wt, name: `improve ${loop.loopId} r${n} resolve`, log: `r${n}-resolve` });
+    const r = readResolve(file);
+    if (r.error) noReport(ran, `no valid resolve-r${n}.json (${r.error}); nothing pushed, PR left open`);
+    if (r.resolve.round !== n) fail(`${where}: resolve-r${n}.json names round ${r.resolve.round}; nothing pushed, PR left open`);
+    if (r.resolve.checks.result !== "pass") {
+      const { command, tail } = r.resolve.checks;
+      fail(`${where}: the resolve session reports fail (${command}): ${lastLine(tail)}; nothing pushed, PR left open`);
+    }
+    // Unfinished: the merge still stopped, or the session aborted it and the default branch is not in the branch.
+    if ((await probe(wt, "rev-parse", "-q", "--verify", "MERGE_HEAD")).status === 0 || (await baseMoved(wt, branch))) {
+      fail(`${where}: the resolve session left the merge unfinished; nothing pushed, PR left open`);
+    }
+    const touched = lines(await git(wt, "diff", "--name-only", `origin/${def}...${branch}`, "--", "audits/"));
+    if (touched.length) fail(`${where}: the resolve session changed audits/ (${touched.join(", ")}); nothing pushed, PR left open`);
+    await git(wt, "push", "origin", branch);
+    step.at = "pr-fix";
+    where = `round ${n} pr-fix (PR #${pr.number})`;
+    save();
+    return (await git(wt, "rev-parse", branch)).trim();
   };
 
   /**
@@ -760,6 +808,11 @@ export async function runLoop(o) {
     n, wt, step, kind, text, resumedAt, branch = branchOf(n, kind), footer, lookup = resumedAt === `pr-${kind}`,
     label = `round ${n} pr-${kind}`, onGreen, record, repairBranch = branchOf(n, "reconcile"), checkWindow = true,
   }) => {
+    // A killed resolve session leaves a merge in progress, which `switch` refuses; the resolve step starts the merge afresh.
+    if (resumedAt === "resolve") {
+      await probe(wt, "merge", "--abort");
+      await git(wt, "reset", "--hard");
+    }
     await git(wt, "switch", branch);
     let pr = step.prs[kind];
     let expectHead = null;
@@ -775,6 +828,7 @@ export async function runLoop(o) {
     where = `${label} (PR #${pr.number})`;
     let ciUsed = step.ciFix === true;
     let resumeCiFix = kind === "fix" && resumedAt === "ci-fix";
+    let resumeResolve = kind === "fix" && resumedAt === "resolve";
     let deadline = now() + t.checkMs;
     // When the PR's rollup first read empty (`none`) in the current unbroken run of empty reads; any other state, a stale head or a push resets it.
     let noneSince = null;
@@ -820,12 +874,24 @@ export async function runLoop(o) {
           continue;
         }
       }
+      const resolve = kind !== "fix" ? undefined : !step.resolved || resumeResolve ? "open" : "spent";
       if (state === "conflicted") {
+        if (resolve === "open") {
+          resumeResolve = false;
+          await pushed(await runResolve(n, wt, step, branch, pr, false));
+          continue;
+        }
         const conflicts = await trialMerge(wt);
-        fail(`${where}: GitHub reports conflicts${conflicts.length ? ` (${conflicts.join(", ")})` : ""}; PR left open`, { conflicts });
+        const named = conflicts.length ? ` (${conflicts.join(", ")})` : "";
+        const what = resolve === "spent" ? "still conflicted after the resolve session" : "GitHub reports conflicts";
+        fail(`${where}: ${what}${named}; PR left open`, { conflicts });
       }
       if (state === "behind") {
-        await updateBranch(wt, branch, kind);
+        if (await updateBranch(wt, branch, kind, resolve)) {
+          resumeResolve = false;
+          await pushed(await runResolve(n, wt, step, branch, pr, true));
+          continue;
+        }
         await pushed((await git(wt, "rev-parse", branch)).trim());
         continue;
       }
@@ -993,13 +1059,13 @@ export async function runLoop(o) {
       }
     }
 
-    const order = { session: 0, "pr-audit": 1, "pr-fix": 2, "ci-fix": 2 };
+    const order = { session: 0, "pr-audit": 1, "pr-fix": 2, "ci-fix": 2, resolve: 2 };
     if (round.prs.audit && order[step.at] <= 1) {
       setAt("pr-audit", "merging");
       await land({ n, wt, step, kind: "audit", text: round.prs.audit, resumedAt, record: round.run });
     }
     if (fixText && fixCommits > 0) {
-      if (step.at !== "ci-fix") setAt("pr-fix", "merging");
+      if (step.at !== "ci-fix" && step.at !== "resolve") setAt("pr-fix", "merging");
       await land({ n, wt, step, kind: "fix", text: fixText, resumedAt });
     }
 
@@ -1094,7 +1160,7 @@ export async function runLoop(o) {
         if (!(e instanceof Limited)) throw e;
         limitWaits += 1;
         await waitOutLimit(e.ended, limitWaits);
-        // The step the stop left is a resume point like a killed driver's: the session step replays the round from its base, ci-fix reruns the CI fix.
+        // The step the stop left is a resume point like a killed driver's: the session step replays the round from its base, ci-fix and resolve rerun their session.
         resume = loop.step;
         continue;
       }
