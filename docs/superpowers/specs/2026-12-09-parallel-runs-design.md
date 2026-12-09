@@ -112,7 +112,8 @@ run's audit files on a branch that has just merged the default branch" into a co
    `scope` and wins a full tie), the landing branch's ledger before the merge second, `currentVersions` from the merged tree. This runs **on every
    merge of the default branch into an audits branch, conflicted or not**: a clean textual merge of two JSON ledgers is not a valid merge (duplicate
    keys, a stale `lastFull`, `runs` out of step).
-2. **Report name.** If the landing run's report name is taken on the default branch, the **landing run's** `.md` and `.json` move to the next free
+2. **Report name.** If the landing run's report name is taken on the default branch (a `.json` of that name there holds another run id, or a `.md`
+   of that name exists there without a `.json` of the landing run id), the **landing run's** `.md` and `.json` move to the next free
    `<date>-audit-N` and its `reportPath` follows. Never the default branch's files (anti-goal). Note the existing `merge-ledger.mjs` moves *theirs*:
    in the driver's merge direction (default branch merged into the run's branch), theirs is the default branch, so the driver cannot reuse that rule
    as is — the side to move is a parameter (the landing run), not a fixed git stage. Reconcile prints the record's final file name (moved or not).
@@ -156,11 +157,13 @@ Callers:
   outside `audits/` there is a driver bug and fails the loop.
   **The last window.** Between the final "moved?" check and `gh pr merge --squash` the default branch can still move, and GitHub then squash-merges a
   clean textual merge. That window is accepted, not closed, and repaired after the fact: after every audits-PR merge the driver fetches and checks the
-  default branch with `stateOf`'s stored-block test and `mergeLedgers` of the merge's two sides. If either is off, it runs reconcile on a fresh
-  branch from the default tip with the just-merged record as the landing record, and ships that as a reconcile-only audits PR through the same
-  path (it touches only `audits/`). Until that merges, readers refold (correct scores, `changedSince` null), which is today's behaviour. In this
-  repair there is no merge, so the two ledger sides are named explicitly: the default side is the squash commit's parent, the landing side the PR
-  head the driver pushed; step 2 does not count the landing record's own file as taken. The driver records the check as done on the step
+  default branch's fetched tip with `stateOf`'s stored-block test and by checking that `mergeLedgers(tip ledger, PR-head ledger)` equals the tip's
+  ledger (the tip may already be past the squash commit: another run may have landed since, and its entries must survive). If either is off, it runs
+  reconcile on a fresh branch from the tip with the just-merged record as the landing record, and ships that as a reconcile-only audits PR through
+  the same path (it touches only `audits/`); a reconcile that stages nothing ships nothing. Until that merges, readers refold (correct scores,
+  `changedSince` null), which is today's behaviour. In this repair there is no merge, so the two ledger sides are named explicitly: the default side
+  is the tip, the landing side the PR head the driver pushed; the landing record's own file at the tip holds its own run id, so step 2 does not count
+  it as taken. The driver records the check as done on the step
   (`step.checked`) only after it ran, so a driver that dies between the merge and the check runs it on resume.
 - **`/improve measure`.** The Measure path's audits PR goes through the same step, which is what makes a split measurement (several Measures side by
   side) land as one state.
@@ -283,8 +286,9 @@ The board stays read-only toward audited repos, and **board launches stay one at
   merge of the default branch.
 - Board server: unchanged behaviour with two typed loops live on different dimensions — the gate refuses (409 `run-live`) and `what` names the first.
   The State summary's basis span with a reconciled newest block whose own id is not the largest: `first` / `last` are the smallest / largest run id.
-- Post-merge repair: sides read from the squash parent and the pushed PR head; the landing record's own file is not "taken"; a driver killed after
-  the merge and before `step.checked` runs the check on resume.
+- Post-merge repair: sides read from the fetched tip and the pushed PR head (also when another run landed after the squash commit, whose entries
+  survive); the landing record's own file is not "taken"; a repair that stages nothing opens no PR; a driver killed after the merge and before
+  `step.checked` runs the check on resume.
 
 ## 8. Calls made after the builder check (author's calls, not the user's)
 

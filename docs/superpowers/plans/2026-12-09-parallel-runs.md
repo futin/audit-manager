@@ -43,8 +43,8 @@ two-machine case. Readers trust any stored block whose basis equals the set pres
    moved name (`loop.step.run`), not the session's `round-<n>.json` `run`, which no longer exists on the audits branch. Test in Task 8.
 2. **A reconciled record that is not the newest by run id** must still be the state (reader rule), and the board's basis span must not show its own id
    as the newest. Tests in Tasks 1 and 6.
-3. **A clean textual merge of `coverage.json`** (no conflict) must still be replaced by `mergeLedgers` — in the driver (Task 4) and in
-   `merge-ledger.mjs`'s stopped-merge state (Task 5).
+3. **A clean textual merge of `coverage.json`** (no conflict) must still be replaced by `mergeLedgers` — in `reconcile-land.mjs` (Task 4), the driver's
+   use of it (Task 8) and `merge-ledger.mjs`'s stopped-merge state (Task 5).
 4. **Same-second duplicate run id** across two files must refuse, never silently drop a record (`distinctRecords` keeps one). Tests in Tasks 3 and 5.
 5. **The audits-only checks after a merge of the default branch**: three-dot diff, so the default branch's own fix files do not trip the check. Test in
    Task 8.
@@ -84,7 +84,8 @@ two-machine case. Readers trust any stored block whose basis equals the set pres
 - Modify: `skills/audit/launch-record.mjs` (`isRepoBusy` :240-258, near `launchWhat` :222)
 - Modify: `skills/improve/preflight.mjs` (`preflight` :47, `preflightMeasure` :77)
 - Modify: `skills/audit/trace.mjs` (`start`, the `isRepoBusy` line)
-- Test: `skills/audit/test/launch-record.test.mjs`, `skills/improve/test/preflight.test.mjs`, `skills/audit/test/trace.test.mjs`
+- Test: `skills/audit/test/launch-record.test.mjs`, `skills/improve/test/preflight.test.mjs`, `skills/audit/test/trace.test.mjs`,
+  `skills/improve/test/loop.test.mjs`, `test/server/launches.e2e.test.ts`
 
 **Interfaces:**
 - Produces: `claimOf(launch: object|null, loop: object|null) -> string[]` — spec §8 "Reading a claim": an improve launch → `[launch.dim]`, else
@@ -106,6 +107,12 @@ two-machine case. Readers trust any stored block whose basis equals the set pres
     ["tests","security"]`) against a whole-repo Measure → `docs, An audit of 2 dimensions are running on this repo: one run per dimension (tests, docs,
     security)` (`<shared>` follows `DIMENSIONS`: architecture, fe-be, db, runtime, tests, docs, bugs, security);
     a whole-repo Measure beside a `docs` loop → `docs is running on this repo: one run per dimension (docs)`.
+  - existing assertions that change, each rewritten knowingly: `preflight.test.mjs:74-77` (a live `tests` loop no longer refuses `/improve docs`:
+    rename it to the overlap case, `/improve tests` → `tests is running on this repo: one run per dimension (tests)`, and add the disjoint pass);
+    `preflight.test.mjs:101` and `:151` and `loop.test.mjs:1381` (a dimensionless run claims all → `An audit of the whole repo is running on this
+    repo: one run per dimension (<the requested dims>)`); `loop.test.mjs:1738` (regex becomes `/is running on this repo: one run per dimension/`).
+  - board gate (spec §7): `launches.e2e.test.ts` beside `:109` — two typed loops live on different dimensions → 409 `run-live`, message names the first
+    loop's `what` with today's `one run at a time` copy (the board keeps the repo-wide guard).
   - trace: `start --dims tests` beside a live `docs` loop writes a launch record (prints its id, no warning); `start` (no dims) beside it keeps today's
     warning `a board run is live on this repo; this audit is not shown on the board` and writes no record.
 - [ ] **Step 2: Run** the three test files — new cases FAIL.
@@ -125,23 +132,29 @@ two-machine case. Readers trust any stored block whose basis equals the set pres
 - Consumes: `mergeLedgers` (`merge-ledger.mjs`), `contentVersions`/`serializeLedger` (`ledger.mjs`), `parseReportName`/`formatReportName`
   (`report-name.mjs`), `writeAuditsFile`/`assertWritable` (`audits-write.mjs`), `gitSafe` (`git.mjs`).
 - Produces (all exported; `repo` absolute):
-  - `readLedgerAt(repo, ref) -> object` — `audits/coverage.json` at a git ref; throws with `audits/coverage.json at <ref> is not valid JSON`.
+  - `readLedgerAt(repo, ref) -> object|null` — `audits/coverage.json` at a git ref; `null` when the ref has no ledger (a first Measure's base); throws a
+    `Refusal` `audits/coverage.json at <ref> is not valid JSON` otherwise. `mergeSides` with one side `null` returns the other side as is; both `null` →
+    no ledger is written. `merge-ledger.mjs` catches this refusal and keeps printing its own line `audits/coverage.json: a side is not valid JSON —
+    resolve it by hand` (`merge-ledger.test.mjs:126` stays green).
   - `mergeSides(repo, defaultLedger, landingLedger) -> object` — throws `scope differs (<a> vs <b>)` when `scope` differs; else `mergeLedgers(default,
     landing, contentVersions(repo, rels, { git: true }))` over the union of entry keys.
-  - `freeReportName(repo, recordRel, { ownFile }) -> string` — `recordRel` (`audits/<name>.json`) unchanged when its name is free on the checked-out tree
-    (not counting `ownFile`, the landing record's own path, which the repair passes), else the next free `<date>-audit-N` (both `.md` and `.json`, both
-    spellings, lstat as `merge-ledger.mjs` does today — move that helper here and import it back there).
-  - `duplicateRunId(repo, record, recordRel) -> string|null` — the run id when another `audits/*.json` record on the tree carries the same `runId`.
+  - `freeReportName(repo, recordRel, runId, defaultRef) -> string` — "taken" is judged on `defaultRef`, never on the checked-out tree (where the
+    landing record always sits after a merge): the name is taken when `defaultRef` holds a `.json` of that name with another `runId`, or a `.md` of that
+    name without a `.json` of `runId` (spec §4.2 step 2). Free → `recordRel` unchanged. Taken → the next `<date>-audit-N` free on both `defaultRef` and the
+    checked-out tree (both `.md` and `.json`, both spellings, lstat as `merge-ledger.mjs` does today — move that helper here and import it back there).
+    No `ownFile` parameter: the repair (Task 9) needs none, since its landing file at the tip holds its own run id.
+  - `duplicateRunId(repo, runId, recordRel) -> string|null` — `runId` when an `audits/*.json` record on the checked-out tree other than `recordRel`
+    carries it. The two-machine caller (Task 5) runs it for every record the two sides added (`git diff --name-only --diff-filter=A <base>..<side>`),
+    after report moves.
   - `class Refusal extends Error` — a refusal (exit 1) as opposed to a bug.
 
 - [ ] **Step 1: Write the failing tests** (two runs branched from one base, `docs` on one branch and `tests` on the other, both committing
   `audits/2026-12-09-audit.{md,json}` and a `coverage.json` touching disjoint entries):
   - `mergeSides: equals mergeLedgers of both sides with the default side first` (deep-equal).
   - `mergeSides: differing scope throws a Refusal "scope differs (. vs src)"`.
-  - `mergeSides: a clean textual merge of coverage.json is still replaced` — branches edit different lines so `git merge` succeeds; the merged-text file
-    differs from the `mergeSides` result, and the test asserts the latter is what reconcile writes (via Task 4's CLI case).
-  - `freeReportName: the landing name taken on the default side → 2026-12-09-audit-2`; `free → unchanged`; `ownFile is not counted as taken`; a legacy
-    `2026-12-09-2-audit.json` holds number 2 → `-audit-3`.
+  - `freeReportName`: the landing name held on `defaultRef` by another run id → `2026-12-09-audit-2`; **no clash** (fixture: the default side's run
+    wrote `2026-12-08-audit.json`, the landing run `2026-12-09-audit.json`; after `git merge`, the landing file is on the tree) → unchanged; the landing
+    file at `defaultRef` with the landing run id (the repair case) → unchanged; a legacy `2026-12-09-2-audit.json` holds number 2 → `-audit-3`.
   - `duplicateRunId: same runId in another file → that id; same file → null`.
 - [ ] **Step 2: Run** `node --test skills/audit/test/reconcile-land.test.mjs` — FAIL (module missing).
 - [ ] **Step 3: Implement** the functions; header comment states the module's job and cites spec §4.2 by the lasting doc `docs/subsystems/run-json.md`
@@ -157,15 +170,19 @@ two-machine case. Readers trust any stored block whose basis equals the set pres
 
 **Interfaces:**
 - Consumes: Task 1 `foldState`, `validateState`; `validateRun` (`run-schema.mjs`); `changedSinceOf` (`runjson.mjs`); `runCensus` (`census.mjs`,
-  `trusted: false`); the render entry of `render-report.mjs`.
+  `trusted: false`); `renderReport(run)` (`render-report.mjs:162`).
 - Produces:
   - `rebuildState(repo, record, asOf, { census = runCensus } = {}) -> State` — `foldState` of every valid record in `audits/` (the landing record as it
     now stands included); `basis` = the other ids in run-id order, then `record.runId`; `asOf` set; for every measured dim, `changedSince =
     changedSinceOf(repo, entry.commit, asOf, scope[dim].files)` where `scope` is `census(repo).scope`; if `census` throws, every `changedSince` is null
     except the landing record's own measured dims (0). `census` is injectable for the throw test.
-  - `reconcileLand({ repo, recordRel, defaultRef, landingRef, ownFile? }) -> { record: string }` — steps 1-4 of spec §4.2 on the checked-out tree,
+  - `reconcileLand({ repo, recordRel, defaultRef, landingRef }) -> { record: string }` — steps 1-4 of spec §4.2 on the checked-out tree,
     `git add` of every file written; throws `Refusal` for scope, duplicate run id, an invalid record (`validateRun`/`validateState` errors joined by
-    `; `). Writes nothing before every check has passed.
+    `; `). Writes nothing before every check has passed. **Conflicted `audits/` paths** (an unmerged merge): before any read, every unmerged path
+    under `audits/` other than `coverage.json` gets the default side's content (`git show <defaultRef>:<path>`) written and staged — a record the
+    default branch holds is never edited or removed; the landing record is read from `landingRef:<recordRel>`, never from the tree. When the report
+    moves, the old name keeps (or gets back) the default side's files; nothing is deleted. A record that fails to parse on the tree is a `Refusal`
+    naming it, never skipped.
   - CLI `main(argv) -> exit code` per Global Constraints; usage line `usage: reconcile-land.mjs --repo <dir> --record <audits/<name>.json> --default
     <ref> --landing <ref>`.
 - [ ] **Step 1: Write the failing tests** (both landing orders: `docs` lands first then `tests` reconciles, and the reverse):
@@ -178,13 +195,17 @@ two-machine case. Readers trust any stored block whose basis equals the set pres
   - the landing `.md` is re-rendered and moved with the `.json`, `reportPath` follows; the default side's files are byte-identical before and after;
   - CLI: stdout exactly `record audits/2026-12-09-audit-2.json`, exit 0, `git diff --cached --name-only` lists the written files and `git log` gains no
     commit; scope mismatch → exit 1, one stderr line `scope differs (. vs src)`, `git status --porcelain` unchanged; duplicate run id → exit 1 `duplicate
-    run id <id>`; missing `--landing` → exit 2 with the usage line.
+    run id <id>`; a landing record that fails `validateRun` → exit 1, one stderr line starting with the record path, nothing written; missing
+    `--landing` → exit 2 with the usage line;
+  - a clean textual merge of `coverage.json` (the branches edit different entries, `git merge` succeeds) is still replaced: the written ledger
+    deep-equals `mergeSides` of both sides and differs from the textual result (fixture makes `lastFull` or `runs` differ);
+  - add/add clash on `audits/2026-12-09-audit.{md,json}` in a stopped merge: after reconcile, `audits/2026-12-09-audit.*` equal the default side's
+    bytes, the landing run sits at `-audit-2`, nothing is unmerged in `audits/`.
 - [ ] **Step 2: Run** — FAIL.
-- [ ] **Step 3: Implement.** Order inside `reconcileLand`: read both ledgers, `mergeSides`, duplicate check, `freeReportName`, read the record, compute the
-  state (on the record with its final `reportPath`), validate, then write ledger, record, rendered `.md`, `git rm --cached`/remove the old name when
-  moved, `git add`. Re-render only when the record or name changed.
-- [ ] **Step 4: Run** the file, then `node --test skills/audit/test/*.test.mjs` — PASS. Add `reconcile-land.mjs` to the `skill-doc.test.mjs` list only if
-  Task 11 names it in `SKILL.md`'s script table (it does: the Measure hand-merge command).
+- [ ] **Step 3: Implement.** Order inside `reconcileLand`: restore conflicted `audits/` paths to the default side, read both ledgers, `mergeSides`,
+  duplicate check, `freeReportName`, read the record from `landingRef`, compute the state (on the record with its final `reportPath`), validate, then
+  write ledger, record, rendered `.md` (the old name keeps the default side's files, never removed), `git add`. Re-render only when the record or name changed.
+- [ ] **Step 4: Run** the file, then `node --test skills/audit/test/*.test.mjs` — PASS.
 - [ ] **Step 5: Commit** `feat(skill): reconcile-land rebuilds the state with asOf`.
 
 ### Task 5: `merge-ledger.mjs` — two entry states and state rebuild
@@ -194,7 +215,8 @@ two-machine case. Readers trust any stored block whose basis equals the set pres
 - Test: `skills/audit/test/merge-ledger.test.mjs`
 
 **Interfaces:**
-- Consumes: Task 3 `readLedgerAt`, `mergeSides`, `duplicateRunId`, `Refusal`; Task 4 `rebuildState` and the render helper.
+- Consumes: Task 3 `readLedgerAt`, `mergeSides`, `duplicateRunId`, `Refusal`; Task 4 `rebuildState`; `renderReport` (`render-report.mjs:162`).
+  The duplicate check runs in both entry states, after theirs' report moves, over every record either side added since the merge base.
 - Produces: CLI shape unchanged (`merge-ledger.mjs <repo>`); entry state detected as: `MERGE_HEAD` exists → stopped merge; `HEAD^2` exists and nothing
   unmerged → merge commit; else exit 2.
 
@@ -220,8 +242,8 @@ two-machine case. Readers trust any stored block whose basis equals the set pres
 - Test: `test/server/rows.e2e.test.ts` (near the basis assertions at :279-364)
 
 - [ ] **Step 1: Write the failing test** `a reconciled newest-qualifying block whose own id is not the largest: first/last are the smallest/largest run
-  id` — fixture records r1 (2026-11-20), r3 (2026-12-02), and r2 (2026-11-25) carrying the stored block with basis `[r1, r3, r2]`: expect `basis`
-  `{ size: 3, first: '2026-11-20', last: '2026-12-02' }`.
+  id` — fixture records r1 (2026-11-20), r3 (2026-12-02), and r2 (2026-11-25) carrying the stored block with basis `[r3, r1, r2]` (neither end is the
+  min or max): expect `basis` `{ size: 3, first: '2026-11-20', last: '2026-12-02' }`.
 - [ ] **Step 2: Run** `pnpm run test:app -- test/server/rows.e2e.test.ts` — FAIL (`last` is 2026-11-25). The server picks the state through the skill
   bridge's `stateOf` (`server/src/skill/skill.ts:49`), so Task 1's reader rule already applies here; assert too that the served state is r2's block
   (its `overall` differs from the refold's in the fixture).
@@ -237,10 +259,12 @@ two-machine case. Readers trust any stored block whose basis equals the set pres
 - Test: `skills/improve/test/round.test.mjs`
 
 **Interfaces:**
-- Produces: `validateResolve(obj) -> string[]`, `readResolve(file) -> { resolve } | { error }` (same shape as `readCiFix`). Fields: `round` (integer ≥ 1),
+- Produces: `validateResolve(obj) -> string[]`, `readResolve(file) -> { resolve } | { error }` (same shape as `readCiFix`). Fields: `schema` (`SCHEMA`,
+  as `validateCiFix` checks at `round.mjs:69`), `round` (integer ≥ 1),
   `checks` (`{ result: "pass"|"fail", command: string, tail: string }`, as in ci-fix), `note` (string). CLI: exactly one of `--round`, `--ci-fix`,
   `--resolve`; usage `usage: round.mjs (--round <round-<n>.json> | --ci-fix <ci-fix-r<n>.json> | --resolve <resolve-r<n>.json>)`.
-- [ ] **Step 1: Tests**: valid file passes; missing `checks`, `checks.result: "maybe"`, `round: 0` each give one named error; two modes at once → exit 2
+- [ ] **Step 1: Tests**: valid file passes; wrong `schema`, missing `checks`, `checks.result: "maybe"`, `round: 0` each give one named error;
+  two modes at once → exit 2
   with the new usage line; existing `--round` / `--ci-fix` cases unchanged.
 - [ ] **Step 2: Run** — FAIL. **Step 3: Implement.** **Step 4: Run** `node --test skills/improve/test/round.test.mjs` — PASS.
 - [ ] **Step 5: Commit** `feat(improve): resolve-r<n>.json schema and round.mjs --resolve`.
@@ -269,7 +293,9 @@ two-machine case. Readers trust any stored block whose basis equals the set pres
     `loop.json` after the round has `rounds.at(-1).run === "2026-12-09-audit-2.json"`; the next round's `prev` is that name.
   - `resume after a reconcile reads the score from loop.step.run` — start from a saved `loop.json` with `step.at: "pr-audit"` and `step.run` set while
     `round-<n>.json` still names the old file; the score read (`git show <ref>:audits/<step.run>`) and the entry use `step.run`.
-  - Measure: the same reconcile before merge; `loop.rounds[0].run` is the moved name.
+  - Measure: the same reconcile before merge; `loop.rounds[0].run` is the moved name. A `measure.json` with no `run` (optional, `round.mjs:85`): the
+    driver takes the one `audits/*.json` the branch adds (`git diff --name-only --diff-filter=A origin/<default>...<branch> -- audits/`); none or
+    several → it merges without reconcile, as today (test both: one added record is reconciled, two are not).
   - `five reconcile passes on one PR fail: <where>: the default branch keeps moving (5 reconcile passes); PR left open`.
   - audits-only checks before every push, three-dot: `git diff --name-only origin/main...<branch>`; an audits branch with `src/x.ts` →
     `<where>: the audits branch changes files outside audits/ (src/x.ts); nothing pushed, PR left open`; after a merge of the default branch whose own
@@ -293,15 +319,18 @@ two-machine case. Readers trust any stored block whose basis equals the set pres
 
 - [ ] **Step 1: Tests.**
   - `after an audits-PR merge the driver checks the default branch; a stale stored state opens a reconcile-only audits PR` — the fake reports the
-    newest-qualifying test failing; assert the reconcile CLI gets `--default <squash parent sha> --landing <pushed PR head sha>` and the record's own
-    path is passed so it is not counted taken; the PR is opened, merged, then `step.checked: true`.
-  - `a consistent default branch → no PR, step.checked: true`.
+    stored-block test failing at the fetched tip; assert the reconcile CLI gets `--default <fetched tip sha> --landing <pushed PR head sha>` (the four
+    flags only), the PR is opened and merged, then `step.checked: true`.
+  - `another run landed after the squash commit` — the tip is past it and carries a `tests` record: the check reads the tip, the repair keeps that
+    run's ledger entries (the CLI is called with the tip as `--default`).
+  - `a consistent default branch → no PR, step.checked: true`; `a repair whose reconcile stages nothing → no commit, no PR, step.checked: true`.
   - `a driver killed after the merge and before step.checked runs the check on resume` — saved `loop.json` with the audits PR merged and no `checked`.
 - [ ] **Step 2: Run** — FAIL.
 - [ ] **Step 3: Implement** the check as two pure reads, through the injected runner so tests fake them: read every `audits/*.json` at the fetched
   default tip (`git ls-tree` + `git show`) and test whether some record's stored block has a basis equal to the set present (Task 1's rule, imported
-  from `state.mjs`); read `coverage.json` at the squash parent and the PR head and compare `mergeSides` of them (imported from `reconcile-land.mjs`)
-  with the tip's ledger. Either off → the repair branch from the tip, reconcile with `ownFile`, commit, `land` it. **Step 4: Run** `pnpm test` — PASS.
+  from `state.mjs`); read `coverage.json` at the tip and at the PR head and check `mergeSides(tip, head)` deep-equals the tip's ledger (spec §4.2 "The
+  last window"). Either off → the repair branch from the tip, reconcile (`--default <tip> --landing <PR head>`), commit only when something is
+  staged, `land` it. **Step 4: Run** `pnpm test` — PASS.
 - [ ] **Step 5: Commit** `feat(improve): repair a state that landed stale in the last window`.
 
 ### Task 10: Driver — one resolve session for a conflicted fix PR
@@ -314,7 +343,8 @@ two-machine case. Readers trust any stored block whose basis equals the set pres
 
 **Interfaces:**
 - Consumes: Task 7 `readResolve`.
-- Produces: prompt `/improve-round <dim> resolve round <n> loop <dir> log <logFile>`; step flags `step.at = "resolve"`, `step.resolved = true` (one per
+- Produces: prompt `/improve-round <dim> resolve round <n> loop <dir>` (no log: the conflict is in the worktree; the rest of the wording is yours,
+  spec §9); step flags `step.at = "resolve"`, `step.resolved = true` (one per
   PR); session name `improve <loopId> r<n> resolve`, log `r<n>-resolve`.
 
 - [ ] **Step 1: Tests** (each failure string exact, spec §4.6):
@@ -346,8 +376,9 @@ two-machine case. Readers trust any stored block whose basis equals the set pres
   `skills/audit/test/skill-doc.test.mjs`
 
 - [ ] **Step 1:** Add contract-doc assertions that fail now: `run-json.md` names `asOf`; `improve-json.md` names `resolve-r<n>.json` and each new `step`
-  field; `skills/improve/SKILL.md` contains the exact command `node skills/audit/reconcile-land.mjs --repo . --record`; `skill-doc.test.mjs` list gains
-  `reconcile-land.mjs`.
+  field; `skills/improve/SKILL.md` contains the exact command `node skills/audit/reconcile-land.mjs --repo . --record`; `skills/audit/test/skill-doc.test.mjs`'s
+  script list (:21-27, it checks `skills/audit/SKILL.md`) gains `reconcile-land.mjs`, and `skills/audit/SKILL.md` names it where it names
+  `merge-ledger.mjs`.
 - [ ] **Step 2: Run** — FAIL. **Step 3:** Write the docs (160 columns, cite `docs/subsystems/…`, never `docs/superpowers/`). Run `/docs-sync` check mode
   if the docs carry provenance stamps for the touched sections (`docs/.docs-sync.yml`), and re-stamp only what you changed.
 - [ ] **Step 4: Run** `pnpm test` — PASS.
@@ -356,6 +387,7 @@ two-machine case. Readers trust any stored block whose basis equals the set pres
 ### Task 12: Whole-branch verification
 
 - [ ] `pnpm test` — every suite green; paste the summary lines.
-- [ ] `awk 'length>160' $(git diff --name-only origin/main...HEAD -- '*.md' '*.mjs' '*.ts')` prints nothing for new lines (old lines are not reflowed).
+- [ ] `git diff -U0 origin/main...HEAD -- '*.md' '*.mjs' '*.ts' | grep '^+[^+]' | awk 'length>161'` prints nothing for prose lines (comments,
+  docs); a long code line is fine (the 160 rule covers authored prose).
 - [ ] `grep -rn "one run at a time" skills/` — only the board-facing strings remain (preflights now say "one run per dimension").
 - [ ] No UI change ships (spec §6), so `/ui-verify` does not apply; say so in the final report.
