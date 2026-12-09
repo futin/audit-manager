@@ -500,7 +500,7 @@ export async function runLoop(o) {
   };
 
   /** A behind fix PR, updated locally (spec §5): fetch, merge origin/<default> into the branch, push. A conflict ends the loop with the PR left open. */
-  const updateBranch = async (wt, branch) => {
+  const updateBranch = async (wt, branch, kind) => {
     await git(wt, "fetch", "origin");
     const m = await probe(wt, "merge", "--no-edit", `origin/${def}`);
     if (m.status !== 0) {
@@ -510,7 +510,7 @@ export async function runLoop(o) {
       fail(`${where}: merging origin/${def} into ${branch} conflicts${named}; PR left open`, { conflicts });
     }
     // Three-dot, so the audits PR files the default branch brought in with this merge are not the fix branch's own.
-    const touched = lines(await git(wt, "diff", "--name-only", `origin/${def}...${branch}`, "--", "audits/"));
+    const touched = kind === "fix" ? lines(await git(wt, "diff", "--name-only", `origin/${def}...${branch}`, "--", "audits/")) : [];
     if (touched.length) fail(`${where}: the fix commits change ${touched.join(", ")}; only /audit writes there; nothing pushed, PR left open`);
     await git(wt, "push", "origin", branch);
   };
@@ -522,13 +522,10 @@ export async function runLoop(o) {
   };
 
   /**
-   * Whether the default branch has commits the audits branch lacks: after a fetch, `origin/<default>` is not an ancestor of the branch. Chosen over
+   * Whether the default branch has commits the audits branch lacks: `origin/<default>` (fetched by the caller) is not an ancestor of the branch. Chosen over
    * comparing merge-bases with a fetched tip because one exit code answers it, and GitHub's own state (green, behind) never has to be trusted for it.
    */
-  const baseMoved = async (wt, branch) => {
-    await git(wt, "fetch", "origin");
-    return (await probe(wt, "merge-base", "--is-ancestor", `origin/${def}`, branch)).status !== 0;
-  };
+  const baseMoved = async (wt, branch) => (await probe(wt, "merge-base", "--is-ancestor", `origin/${def}`, branch)).status !== 0;
 
   /** The one `audits/*.json` report a branch adds over the default branch (a Measure whose measure.json names no run); null for none or several. */
   const addedRecord = async (wt, branch) => {
@@ -701,6 +698,16 @@ export async function runLoop(o) {
       // An audits PR is reconciled onto a moved default branch whatever GitHub says (even green: two loops' ledgers merge clean and still clobber).
       if (kind === "audit" && ["green", "behind", "conflicted"].includes(state)) {
         // A Measure whose measure.json names no run reconciles the one report its branch adds; with none or several it merges as it always did.
+        await git(wt, "fetch", "origin");
+        // A driver killed after a reconcile commit but before its push leaves the branch ahead of the remote, where origin/<default> is already an
+        // ancestor, so "moved" reads false: push what is local first (audits-only checked), and the checks then run on the pushed head.
+        const ahead = await probe(wt, "rev-list", "--count", `origin/${branch}..${branch}`);
+        if (ahead.status === 0 && Number(ahead.stdout.trim()) > 0) {
+          await auditsOnly(wt, branch);
+          await git(wt, "push", "origin", branch);
+          await pushed((await git(wt, "rev-parse", branch)).trim());
+          continue;
+        }
         const name = recordName(step, record ?? (await addedRecord(wt, branch)));
         if (name && (await baseMoved(wt, branch))) {
           await pushed(await reconcileAudits(wt, branch, step, name));
@@ -712,7 +719,7 @@ export async function runLoop(o) {
         fail(`${where}: GitHub reports conflicts${conflicts.length ? ` (${conflicts.join(", ")})` : ""}; PR left open`, { conflicts });
       }
       if (state === "behind") {
-        await updateBranch(wt, branch);
+        await updateBranch(wt, branch, kind);
         await pushed((await git(wt, "rev-parse", branch)).trim());
         continue;
       }

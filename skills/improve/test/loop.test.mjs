@@ -2077,6 +2077,8 @@ const reconciled = (name = RUN(1), { status = 0, stderr = "", times = 1 } = {}) 
   result: status === 0 ? { stdout: `record audits/${name}\n` } : { status, stderr },
   times,
 });
+/** The audits branch holds a commit origin/<branch> lacks, for the first look only (the push that follows clears it). */
+const aheadOnce = { match: /rev-list --count origin\/\S+r1-audit\.\.\S+r1-audit$/, result: { stdout: "1\n" }, times: 1 };
 const reconcileCalls = (w) => w.calls.filter((c) => /^node \S+reconcile-land\.mjs /.test(c));
 
 test("audits PR whose base moved is merged, reconciled, pushed, re-checked, then squash-merged, also when GitHub reports it green (not behind)", async () => {
@@ -2294,4 +2296,35 @@ test("Measure with no run in measure.json and two added reports: merged without 
   assert.equal(reconcileCalls(w).length, 0);
   assert.equal(count(w, /gh pr merge 10 --squash/), 1);
   assert.equal(loop.rounds[0].run, undefined);
+});
+
+test("a behind Measure audits PR that is not reconciled (no run, two added records) merges as today: no audits/ failure from the update merge", async () => {
+  const s = measureNoRun();
+  const key = `origin/main...measure/${MEASURE_ID}`;
+  const w = world(s, { views: { audit: ["behind", "green"] }, rangeFiles: { [key]: ["audits/2026-12-09-audit.json", "audits/2026-12-09-audit-2.json"] } });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "merged", loop.reason);
+  assert.equal(reconcileCalls(w).length, 0);
+  assert.equal(count(w, /git -C \S+ merge --no-edit origin\/main/), 1);
+  assert.equal(count(w, /gh pr merge 10 --squash/), 1);
+});
+
+test("resume with a reconcile commit still local (ahead of origin/<branch>): pushed, audits-only checked, before the squash-merge", async () => {
+  const s = resumable("pr-audit", { prs: RESUME_PRS(3, null), round: roundJson(1, { stop: "reached" }), extra: { run: REACHED, reconciles: 1 } });
+  const w = world(s, { script: [aheadOnce], prs: { 3: { head: AUDIT(1), views: ["green"] } } });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "reached", loop.reason);
+  const push = index(w, new RegExp(`push origin ${AUDIT(1)}$`));
+  assert.ok(push > 0 && push < index(w, /gh pr merge 3 --squash/), w.calls.join("\n"));
+  assert.ok(index(w, /diff --name-only origin\/main\.\.\.\S+r1-audit$/) < push, "audits-only check before the push");
+  assert.ok(count(w, /gh pr view 3/) >= 2, "checks read again after the push");
+});
+
+test("resume with a local commit ahead and a file outside audits/: nothing pushed, failed", async () => {
+  const s = resumable("pr-audit", { prs: RESUME_PRS(3, null), round: roundJson(1, { stop: "reached" }) });
+  const w = world(s, { script: [aheadOnce], rangeFiles: { [`origin/main...${AUDIT(1)}`]: ["src/x.ts"] }, prs: { 3: { head: AUDIT(1), views: ["green"] } } });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /outside audits\/ \(src\/x\.ts\); nothing pushed/);
+  assert.equal(count(w, /gh pr merge/), 0);
 });
