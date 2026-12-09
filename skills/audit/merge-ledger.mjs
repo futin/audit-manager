@@ -1,18 +1,25 @@
 #!/usr/bin/env node
-// Resolves the audit files of a conflicted merge between two machines' branches (spec D2 "two machines"):
-// - audits/coverage.json: a per-(file, dimension) merge of stages :2: (ours) and :3: (theirs), staged with `git add`;
+// Resolves the audit files of a merge between two machines' branches (spec D2 "two machines", parallel-runs spec 4.2), in one of two entry states:
+// - a merge stopped on conflicts (MERGE_HEAD): the ledger and theirs' clashing report below; it prints that the merge is to be committed and this run again;
+// - a merge commit (HEAD^2, nothing unmerged): the ledger again, and the newest record's `state` rebuilt with `asOf` = HEAD (reconcile-land.mjs).
+// Anywhere else it exits 2. Both entry states refuse (exit 1, nothing written) on a scope mismatch or a run id carried by two records.
+// - audits/coverage.json: a per-(file, dimension) merge of the two sides' ledgers (HEAD and MERGE_HEAD / HEAD^1 and HEAD^2), staged with `git add`;
 // - an add/add conflict on audits/<date>-audit[-N].md/.json: ours keeps the name, theirs moves to the next free canonical <date>-audit-N (both files),
 //   and theirs' run.json `reportPath` follows it. The legacy <date>-N-audit spelling is still read, and a number it holds counts as taken, but nothing
 //   writes it any more.
-// CLI: node merge-ledger.mjs <repo>   (run from a merge that stopped on conflicts)
+// CLI: node merge-ledger.mjs <repo>   (run from a merge stopped on conflicts, or on a merge commit)
 import path from "node:path";
 
 import { assertWritable, writeAuditsFile } from "./audits-write.mjs";
 import { isMain } from "./cli.mjs";
 import { gitSafe } from "./git.mjs";
-import { SCHEMA, contentVersions, serializeLedger } from "./ledger.mjs";
-import { firstFreeNumber } from "./reconcile-land.mjs";
+import { SCHEMA, serializeLedger } from "./ledger.mjs";
+import { Refusal, firstFreeNumber, mergeSides, readLedgerAt, rebuildState } from "./reconcile-land.mjs";
+import { renderReport } from "./render-report.mjs";
 import { formatReportName, parseReportName } from "./report-name.mjs";
+import { validateRun } from "./run-schema.mjs";
+import { siblingRecords } from "./runjson.mjs";
+import { validateState } from "./state.mjs";
 
 const TIER_RANK = { quick: 0, deep: 1 };
 
@@ -49,6 +56,7 @@ export function mergeLedgers(a, b, currentVersions) {
   return { schema: SCHEMA, scope: a.scope, lastFull, runs, entries };
 }
 
+const LEDGER_REL = "audits/coverage.json";
 const git = (repo, args, opts = {}) => gitSafe(repo, args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, ...opts });
 
 /** Unmerged paths (relative to `repo`) → the set of stages present. */
@@ -69,6 +77,68 @@ const reportPath = (date, n, ext, spelling) => path.posix.join("audits", formatR
 /** A conflicted path's report name, or null: only a name directly in audits/ that the grammar accepts is a report. */
 const reportOf = (rel) => (path.posix.dirname(rel) === "audits" ? parseReportName(path.posix.basename(rel)) : null);
 
+const hasRef = (repo, ref) => {
+  try {
+    git(repo, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { stdio: ["ignore", "pipe", "ignore"] });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Every run id carried by two records, or null. Records are read from the two sides' commits (a stopped merge's tree may hold conflict markers):
+ * every report `.json` directly in audits/ of either tree, keyed by its planned name, so theirs' clashing records (`clashing`) count as moved to
+ * a name of their own. A name both sides hold is one record. Files that are not JSON or carry no run id are not records.
+ */
+function duplicateAcross(repo, [oursRef, theirsRef], clashing) {
+  const names = new Map();
+  for (const [side, ref] of [["ours", oursRef], ["theirs", theirsRef]]) {
+    for (const rel of git(repo, ["ls-tree", "-r", "--name-only", ref, "--", "audits"]).split("\n").filter(Boolean)) {
+      if (reportOf(rel)?.ext !== "json") continue;
+      let id;
+      try {
+        id = JSON.parse(git(repo, ["show", `${ref}:${rel}`])).runId;
+      } catch {
+        continue;
+      }
+      if (typeof id !== "string") continue;
+      const key = side === "theirs" && clashing.has(rel) ? `theirs:${rel}` : rel;
+      if (!names.has(id)) names.set(id, new Set());
+      names.get(id).add(key);
+    }
+  }
+  return [...names].find(([, keys]) => keys.size > 1)?.[0] ?? null;
+}
+
+/** The ledger of the two sides, merged; a message for the caller to print and exit 1 on, or `{ merged }` (null when neither side has one). */
+function mergedLedger(repo, [oursRef, theirsRef]) {
+  try {
+    return { merged: mergeSides(repo, readLedgerAt(repo, oursRef), readLedgerAt(repo, theirsRef)) };
+  } catch (err) {
+    if (!(err instanceof Refusal)) return { error: `${LEDGER_REL}: ${err.message}` };
+    if (/not valid JSON/.test(err.message)) return { error: `${LEDGER_REL}: a side is not valid JSON — resolve it by hand` };
+    return { error: `${LEDGER_REL}: ${err.message} — resolve it by hand` };
+  }
+}
+
+/** The newest record (by run id) of the checked-out tree gets its `state` rebuilt against HEAD and is re-rendered; staged. Returns its file, or null. */
+function rebuildNewest(repo) {
+  const newest = siblingRecords(path.join(repo, "audits", "-")).sort((x, y) => (x.run.runId < y.run.runId ? -1 : 1)).pop();
+  if (!newest) return null;
+  const run = { ...newest.run };
+  run.state = rebuildState(repo, run, git(repo, ["rev-parse", "HEAD"]).trim());
+  const errors = [...validateRun(run), ...validateState(run)];
+  if (errors.length > 0) throw new Refusal(`audits/${newest.file}: ${errors.join("; ")}`);
+  const rel = `audits/${newest.file}`;
+  const md = rel.replace(/\.json$/, ".md");
+  for (const p of [rel, md]) assertWritable(path.join(repo, p));
+  writeAuditsFile(path.join(repo, rel), `${JSON.stringify(run, null, 2)}\n`);
+  writeAuditsFile(path.join(repo, md), renderReport(run));
+  git(repo, ["add", "--", rel, md]);
+  return newest.file;
+}
+
 function main(argv) {
   if (argv.length !== 1) {
     process.stderr.write("usage: merge-ledger.mjs <repo>\n");
@@ -76,34 +146,46 @@ function main(argv) {
   }
   const repo = path.resolve(argv[0]);
   const conflicts = unmerged(repo);
+  const stopped = hasRef(repo, "MERGE_HEAD");
+  const commit = !stopped && hasRef(repo, "HEAD^2") && git(repo, ["ls-files", "-u"]).trim() === "";
+  if (!stopped && !commit) {
+    process.stderr.write("merge-ledger.mjs: run it in a merge stopped on conflicts or on a merge commit\n");
+    return 2;
+  }
+  const sides = stopped ? ["HEAD", "MERGE_HEAD"] : ["HEAD^1", "HEAD^2"];
 
-  const ledgerRel = "audits/coverage.json";
-  if (conflicts.get(ledgerRel)?.has(2) && conflicts.get(ledgerRel)?.has(3)) {
-    let a;
-    let b;
+  // Everything that can refuse runs before anything is written.
+  const ledger = mergedLedger(repo, sides);
+  if (ledger.error) {
+    process.stderr.write(`${ledger.error}\n`);
+    return 1;
+  }
+  const clashing = new Set([...conflicts].filter(([, stages]) => stages.has(2) && stages.has(3)).map(([rel]) => rel));
+  const dup = duplicateAcross(repo, sides, clashing);
+  if (dup) {
+    process.stderr.write(`duplicate run id ${dup} — resolve it by hand\n`);
+    return 1;
+  }
+  if (ledger.merged) {
     try {
-      a = JSON.parse(showStage(repo, 2, ledgerRel));
-      b = JSON.parse(showStage(repo, 3, ledgerRel));
-    } catch {
-      process.stderr.write(`${ledgerRel}: a side is not valid JSON — resolve it by hand\n`);
-      return 1;
-    }
-    let merged;
-    try {
-      const rels = [...new Set([...Object.keys(a.entries ?? {}), ...Object.keys(b.entries ?? {})])];
-      merged = mergeLedgers(a, b, contentVersions(repo, rels, { git: true }));
-    } catch (err) {
-      process.stderr.write(`${ledgerRel}: ${err.message}\n`);
-      return 1;
-    }
-    try {
-      writeAuditsFile(path.join(repo, ledgerRel), serializeLedger(merged));
+      writeAuditsFile(path.join(repo, LEDGER_REL), serializeLedger(ledger.merged));
     } catch (err) {
       process.stderr.write(`${err.message} — resolve it by hand\n`);
       return 1;
     }
-    git(repo, ["add", "--", ledgerRel]);
-    process.stdout.write(`merged ${ledgerRel}\n`);
+    git(repo, ["add", "--", LEDGER_REL]);
+    process.stdout.write(`merged ${LEDGER_REL}\n`);
+  }
+
+  if (commit) {
+    try {
+      const file = rebuildNewest(repo);
+      if (file) process.stdout.write(`rebuilt state of audits/${file}\n`);
+    } catch (err) {
+      process.stderr.write(`${err.message}\n`);
+      return err instanceof Refusal ? 1 : 2;
+    }
+    return 0;
   }
 
   // Group add/add report conflicts by (date, N) so the .md and .json of theirs move to the same free number.
@@ -144,6 +226,7 @@ function main(argv) {
       process.stdout.write(`renamed theirs: ${rel} → ${target}\n`);
     }
   }
+  if (unmerged(repo).size === 0) process.stdout.write("commit the merge, then run merge-ledger.mjs again to rebuild the state\n");
   return 0;
 }
 
