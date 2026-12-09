@@ -5,13 +5,13 @@
 //   and theirs' run.json `reportPath` follows it. The legacy <date>-N-audit spelling is still read, and a number it holds counts as taken, but nothing
 //   writes it any more.
 // CLI: node merge-ledger.mjs <repo>   (run from a merge that stopped on conflicts)
-import fs from "node:fs";
 import path from "node:path";
 
 import { assertWritable, writeAuditsFile } from "./audits-write.mjs";
 import { isMain } from "./cli.mjs";
 import { gitSafe } from "./git.mjs";
 import { SCHEMA, contentVersions, serializeLedger } from "./ledger.mjs";
+import { firstFreeNumber } from "./reconcile-land.mjs";
 import { formatReportName, parseReportName } from "./report-name.mjs";
 
 const TIER_RANK = { quick: 0, deep: 1 };
@@ -116,20 +116,8 @@ function main(argv) {
     if (!groups.has(key)) groups.set(key, { date: report.date, files: [] });
     groups.get(key).files.push({ rel, ext: report.ext });
   }
-  // lstat, not existsSync: a dangling symlink in the folder holds its number too, so theirs is never moved onto a path that would be written through.
-  const exists = (abs) => {
-    try {
-      fs.lstatSync(abs);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  const taken = (rel) => exists(path.join(repo, rel)) || git(repo, ["ls-files", "--", rel]).trim() !== "";
   for (const { date, files } of [...groups.values()].sort((x, y) => (x.date < y.date ? -1 : 1))) {
-    let n = 2;
-    const numberTaken = (k) => ["md", "json"].some((ext) => taken(reportPath(date, k, ext)) || taken(reportPath(date, k, ext, "legacy")));
-    while (numberTaken(n)) n++;
+    const n = firstFreeNumber(repo, date);
     const newMd = reportPath(date, n, "md");
     // Every path of the group is checked before any is written, so a refusal leaves the whole group conflicted rather than half resolved.
     try {
