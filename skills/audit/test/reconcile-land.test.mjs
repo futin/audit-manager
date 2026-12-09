@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { contentVersions, serializeLedger } from "../ledger.mjs";
 import { mergeLedgers } from "../merge-ledger.mjs";
-import { Refusal, duplicateRunId, freeReportName, mergeSides, readLedgerAt } from "../reconcile-land.mjs";
+import { Refusal, duplicateRunId, freeReportName, mergeSides, readLedgerAt, rebuildState, reconcileLand } from "../reconcile-land.mjs";
+import { renderReport } from "../render-report.mjs";
+import { foldState, stateOf } from "../state.mjs";
 import { makeTmpRepo } from "./helpers.mjs";
 
 const git = (dir, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: dir, encoding: "utf8" });
@@ -154,4 +157,292 @@ test("an unknown ref throws instead of reading as an absent file (readLedgerAt, 
   assert.throws(() => readLedgerAt(dir, "no-such-ref"), /unknown git ref no-such-ref/);
   assert.throws(() => freeReportName(dir, REC, "RUN-L", "no-such-ref"), /unknown git ref no-such-ref/);
   assert.throws(() => freeReportName(dir, REC, "RUN-L", "main", "no-such-ref"), /unknown git ref no-such-ref/);
+});
+
+// ---- rebuildState, reconcileLand, CLI ----
+
+const SCRIPT = fileURLToPath(new URL("../reconcile-land.mjs", import.meta.url));
+const cli = (dir, args) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd: dir, encoding: "utf8" });
+const flags = (dir, rec, def = "main", land = "landing") => ["--repo", dir, "--record", rec, "--default", def, "--landing", land];
+const status = (dir) => git(dir, "status", "--porcelain=v1");
+const readJson = (dir, rel) => JSON.parse(fs.readFileSync(path.join(dir, rel), "utf8"));
+const readText = (dir, rel) => fs.readFileSync(path.join(dir, rel), "utf8");
+const sha = (dir, ref) => git(dir, "rev-parse", ref).trim();
+const ID_D = "20261209T100000-aaaaaaa";
+const ID_L = "20261209T100500-bbbbbbb";
+const NAME_A = "audits/2026-12-09-audit.json";
+const NAME_B = "audits/2026-12-09-audit-2.json";
+const mdOf = (rel) => rel.replace(/\.json$/, ".md");
+
+/** A schema-1 record of one measured dimension, no state block. */
+function mkRun(runId, dim, { commit = null, score = 80, rel = NAME_A, extra = {} } = {}) {
+  return {
+    schema: 1, runId, repo: "r", scope: ".", commit, date: "2026-12-09", tier: "deep", serial: false,
+    mode: { [dim]: { mode: "full" } }, dims: { run: [dim], skipped: [] }, priorReport: null, reportPath: mdOf(rel),
+    overall: { grade: "B", bump: false, score },
+    census: { loc: { source: 100, docs: 10, total: 110 } }, notCovered: [], unparsed: [],
+    dimensions: { [dim]: { grade: "B", score, C: 0, I: 1, M: 2, buckets: { inScope: 3, readShare: null } } }, findings: [], cost: null, ...extra,
+  };
+}
+const json = (run) => `${JSON.stringify(run, null, 2)}\n`;
+const ledgerOf = (dim, run, rel, scope = ".") => serializeLedger(L({ [rel]: { [dim]: e({ run }) } }, { [run]: row }, scope));
+const FILE_OF = { docs: "README.md", tests: "server/index.ts" };
+
+/**
+ * `main` carries `defaultFiles(base)` over a base commit, `landing` carries `landingFiles(base)`; the tree is `landing` with `main` merged in.
+ * A merge that stops on conflicts stays stopped when `stop` is set. Returns the dir and the base sha (a real commit for a record's `commit`).
+ */
+function scenario({ defaultFiles, landingFiles, stop = false }) {
+  const dir = repoWith();
+  const base = sha(dir, "HEAD");
+  branchWith(dir, "landing", landingFiles(base));
+  for (const [rel, text] of Object.entries(defaultFiles(base))) put(dir, rel, text);
+  commit(dir, "default side");
+  git(dir, "checkout", "-q", "-b", "work", "landing"); // the merge lands on `work`, so `landing` stays the PR head the caller names
+  try {
+    git(dir, "merge", "--no-edit", "main");
+  } catch (err) {
+    if (!stop) throw err;
+  }
+  return { dir, base };
+}
+
+/** The `-audit[-N].json` records on the tree, as the reader sees them. */
+const recordsOf = (dir) =>
+  fs.readdirSync(path.join(dir, "audits")).filter((n) => /-audit(-\d+)?\.json$/.test(n)).map((n) => ({ file: n, run: readJson(dir, `audits/${n}`) }));
+const noChanged = (dims) => Object.fromEntries(Object.entries(dims).map(([k, v]) => [k, { ...v, changedSince: null }]));
+
+/** docs/tests run on main (`idD`, NAME_A) and on landing (`idL`, NAME_B), the ledgers add/add so the merge stops. */
+function twoDims(defDim, landDim, idD, idL) {
+  return scenario({
+    stop: true,
+    defaultFiles: (base) => ({
+      [NAME_A]: json(mkRun(idD, defDim, { commit: base })), [mdOf(NAME_A)]: "# default report\n",
+      "audits/coverage.json": ledgerOf(defDim, idD, FILE_OF[defDim]), "README.md": "changed on the default side\n",
+    }),
+    landingFiles: (base) => ({
+      [NAME_B]: json(mkRun(idL, landDim, { commit: base, rel: NAME_B })), [mdOf(NAME_B)]: "# stale landing report\n",
+      "audits/coverage.json": ledgerOf(landDim, idL, FILE_OF[landDim]),
+    }),
+  });
+}
+
+for (const [label, defDim, landDim, idD, idL] of [
+  ["docs lands first, then tests reconciles", "docs", "tests", ID_D, ID_L],
+  ["tests lands first, then docs reconciles (the landing run id is the older)", "tests", "docs", ID_L, ID_D],
+]) {
+  test(`reconcileLand: ${label}`, () => {
+    const { dir } = twoDims(defDim, landDim, idD, idL);
+    const idLanding = idL === idD ? null : idL;
+    const defaultJson = git(dir, "show", `main:${NAME_A}`);
+    const defaultMd = git(dir, "show", `main:${mdOf(NAME_A)}`);
+    const tip = sha(dir, "main");
+    const head = sha(dir, "HEAD");
+    assert.deepEqual(reconcileLand({ repo: dir, recordRel: NAME_B, defaultRef: "main", landingRef: "landing" }), { record: NAME_B });
+    assert.equal(sha(dir, "HEAD"), head, "no commit");
+    const recs = recordsOf(dir);
+    const mine = recs.find((r) => r.run.runId === idLanding).run;
+    const folded = foldState(recs);
+    assert.deepEqual(mine.state.overall, folded.overall);
+    assert.deepEqual(noChanged(mine.state.dims), noChanged(folded.dims));
+    assert.deepEqual(mine.state.basis, [idD, idLanding], "other ids first, the landing id last");
+    assert.match(mine.state.asOf, /^[0-9a-f]{40}$/);
+    assert.equal(mine.state.asOf, tip);
+    for (const entry of Object.values(mine.state.dims)) assert.equal(typeof entry.changedSince, "number");
+    assert.ok(stateOf(recs) === mine.state, "stateOf returns the stored block by identity whichever record is newest by run id");
+    assert.equal(readText(dir, NAME_A), defaultJson, "the default side's record is byte-identical");
+    assert.equal(readText(dir, mdOf(NAME_A)), defaultMd);
+    assert.equal(readText(dir, mdOf(NAME_B)), renderReport(mine), "the landing report is re-rendered");
+    assert.equal(git(dir, "ls-files", "-u", "--", "audits"), "", "nothing is left unmerged");
+    assert.deepEqual(Object.keys(readJson(dir, "audits/coverage.json").runs).sort(), [idD, idLanding].sort());
+  });
+}
+
+test("rebuildState: an injected census that throws leaves other dimensions' changedSince null and the landing run's own 0; the block is still written", () => {
+  const { dir } = twoDims("docs", "tests", ID_D, ID_L);
+  const boom = () => {
+    throw new Error("census exploded");
+  };
+  const own = JSON.parse(git(dir, "show", `landing:${NAME_B}`));
+  const mainTip = sha(dir, "main");
+  const others = [{ file: "2026-12-09-audit.json", run: JSON.parse(git(dir, "show", `main:${NAME_A}`)) }];
+  const state = rebuildState(dir, own, mainTip, { census: boom, records: others });
+  assert.equal(state.dims.docs.changedSince, null);
+  assert.equal(state.dims.tests.changedSince, 0);
+  assert.equal(state.asOf, mainTip);
+  reconcileLand({ repo: dir, recordRel: NAME_B, defaultRef: "main", landingRef: "landing" }, { census: boom });
+  const written = readJson(dir, NAME_B).state;
+  assert.equal(written.dims.docs.changedSince, null);
+  assert.equal(written.dims.tests.changedSince, 0);
+  assert.equal(written.asOf, mainTip);
+});
+
+test("reconcileLand: two machines measured docs — the higher run id's docs entry wins in state.dims.docs", () => {
+  const hi = "20261209T120000-ccccccc";
+  const { dir } = scenario({
+    stop: true,
+    defaultFiles: (base) => ({ [NAME_A]: json(mkRun(hi, "docs", { commit: base, score: 90 })), "audits/coverage.json": ledgerOf("docs", hi, "README.md") }),
+    landingFiles: (base) => ({ [NAME_B]: json(mkRun(ID_D, "docs", { commit: base, score: 70, rel: NAME_B })), "audits/coverage.json": ledgerOf("docs", ID_D, "README.md") }),
+  });
+  reconcileLand({ repo: dir, recordRel: NAME_B, defaultRef: "main", landingRef: "landing" });
+  const state = readJson(dir, NAME_B).state;
+  assert.equal(state.dims.docs.runId, hi);
+  assert.equal(state.dims.docs.score, 90);
+  assert.deepEqual(state.basis, [hi, ID_D]);
+});
+
+test("reconcileLand: a clean textual merge of coverage.json is still replaced by mergeSides of both sides", () => {
+  // The branches edit lines far apart, so git merges the ledger without a conflict, keeping runs that no entry refers to any more.
+  const LATE = "RZZ-late";
+  const runs = Object.fromEntries(["RA", "RF", "RM", "RP", "RZ"].map((id) => [id, row]));
+  const mid = Object.fromEntries(["b", "c", "d", "e"].map((n, i) => [`${n}.ts`, { bugs: e({ run: ["RA", "RM", "RP", "RZ"][i] }) }]));
+  const base = serializeLedger(L({ "README.md": { docs: e({ run: "RF" }) }, ...mid }, runs));
+  const dir = repoWith({ "audits/coverage.json": base });
+  const baseSha = sha(dir, "HEAD");
+  const defLedger = L({ "README.md": { docs: e({ run: ID_D, tpl: "d" }) }, ...mid }, { [ID_D]: row, ...runs });
+  const landLedger = L({ "README.md": { docs: e({ run: "RF" }) }, ...mid, "server/index.ts": { tests: e({ run: LATE }) } }, { ...runs, [LATE]: row });
+  branchWith(dir, "landing", { [NAME_B]: json(mkRun(LATE, "tests", { commit: baseSha, rel: NAME_B })), "audits/coverage.json": serializeLedger(landLedger) });
+  put(dir, NAME_A, json(mkRun(ID_D, "docs", { commit: baseSha })));
+  put(dir, "audits/coverage.json", serializeLedger(defLedger));
+  commit(dir, "default side");
+  git(dir, "checkout", "-q", "-b", "work", "landing");
+  git(dir, "merge", "-q", "--no-edit", "main");
+  const textual = readText(dir, "audits/coverage.json");
+  const expected = serializeLedger(mergeSides(dir, defLedger, landLedger));
+  assert.notEqual(textual, expected, "fixture: the textual merge is not the valid merge");
+  reconcileLand({ repo: dir, recordRel: NAME_B, defaultRef: "main", landingRef: "landing" });
+  assert.equal(readText(dir, "audits/coverage.json"), expected);
+});
+
+test("reconcileLand: add/add clash on 2026-12-09-audit.* in a stopped merge — the default side's bytes stay, the landing run moves to -audit-2, nothing unmerged", () => {
+  const { dir } = scenario({
+    stop: true,
+    defaultFiles: (base) => ({ [NAME_A]: json(mkRun(ID_D, "docs", { commit: base })), [mdOf(NAME_A)]: "# default report\n", "audits/coverage.json": ledgerOf("docs", ID_D, "README.md") }),
+    landingFiles: (base) => ({ [NAME_A]: json(mkRun(ID_L, "tests", { commit: base })), [mdOf(NAME_A)]: "# landing report\n", "audits/coverage.json": ledgerOf("tests", ID_L, "server/index.ts") }),
+  });
+  assert.ok(git(dir, "ls-files", "-u", "--", "audits").length > 0, "fixture: the merge is stopped on conflicts");
+  const defJson = git(dir, "show", `main:${NAME_A}`);
+  const defMd = git(dir, "show", `main:${mdOf(NAME_A)}`);
+  const out = reconcileLand({ repo: dir, recordRel: NAME_A, defaultRef: "main", landingRef: "landing" });
+  assert.deepEqual(out, { record: NAME_B });
+  assert.equal(readText(dir, NAME_A), defJson);
+  assert.equal(readText(dir, mdOf(NAME_A)), defMd);
+  const moved = readJson(dir, NAME_B);
+  assert.equal(moved.runId, ID_L);
+  assert.equal(moved.reportPath, mdOf(NAME_B));
+  assert.equal(readText(dir, mdOf(NAME_B)), renderReport(moved));
+  assert.equal(git(dir, "ls-files", "-u", "--", "audits"), "");
+  const recs = recordsOf(dir);
+  assert.ok(stateOf(recs) === recs.find((r) => r.run.runId === ID_L).run.state);
+});
+
+test("reconcileLand: the same stopped merge with a scope mismatch refuses and leaves the tree byte-identical", () => {
+  const { dir } = scenario({
+    stop: true,
+    defaultFiles: (base) => ({ [NAME_A]: json(mkRun(ID_D, "docs", { commit: base })), "audits/coverage.json": ledgerOf("docs", ID_D, "README.md", ".") }),
+    landingFiles: (base) => ({ [NAME_A]: json(mkRun(ID_L, "tests", { commit: base })), "audits/coverage.json": ledgerOf("tests", ID_L, "server/index.ts", "src") }),
+  });
+  const before = status(dir);
+  const files = fs.readFileSync(path.join(dir, "audits/coverage.json"), "utf8");
+  const r = cli(dir, flags(dir, NAME_A));
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, "scope differs (. vs src)\n");
+  assert.equal(r.stdout, "");
+  assert.equal(status(dir), before);
+  assert.equal(readText(dir, "audits/coverage.json"), files);
+});
+
+test("reconcileLand: the repair layout keeps the later run's entries, the name, and rebuilds a basis of every record with asOf at the tip", () => {
+  const idT = "20261209T110000-ddddddd";
+  const dir = repoWith();
+  const baseSha = sha(dir, "HEAD");
+  branchWith(dir, "landing", { [NAME_A]: json(mkRun(ID_D, "docs", { commit: baseSha })), "audits/coverage.json": ledgerOf("docs", ID_D, "README.md") });
+  // the default branch squash-merged the docs PR, then a tests run landed on top of it
+  git(dir, "checkout", "-q", "-b", "tip", "main");
+  put(dir, NAME_A, json(mkRun(ID_D, "docs", { commit: baseSha })));
+  put(dir, "audits/coverage.json", ledgerOf("docs", ID_D, "README.md"));
+  commit(dir, "docs landed");
+  put(dir, NAME_B, json(mkRun(idT, "tests", { commit: baseSha, rel: NAME_B })));
+  put(dir, "audits/coverage.json", serializeLedger(L({ "README.md": { docs: e({ run: ID_D }) }, "server/index.ts": { tests: e({ run: idT }) } }, { [ID_D]: row, [idT]: row })));
+  commit(dir, "tests landed");
+  const out = reconcileLand({ repo: dir, recordRel: NAME_A, defaultRef: "tip", landingRef: "landing" });
+  assert.deepEqual(out, { record: NAME_A });
+  const ledger = readJson(dir, "audits/coverage.json");
+  assert.ok(ledger.entries["server/index.ts"].tests, "the tests entry survives");
+  const state = readJson(dir, NAME_A).state;
+  assert.deepEqual(state.basis, [idT, ID_D].sort().reverse().filter((x) => x !== ID_D).concat(ID_D));
+  assert.equal(state.asOf, sha(dir, "tip"));
+  assert.ok(state.dims.tests && state.dims.docs);
+});
+
+test("CLI: success prints the final record path, stages the written files and commits nothing", () => {
+  const { dir } = twoDims("docs", "tests", ID_D, ID_L);
+  const head = sha(dir, "HEAD");
+  const r = cli(dir, flags(dir, NAME_B));
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, "record audits/2026-12-09-audit-2.json\n");
+  assert.equal(r.stderr, "");
+  assert.equal(sha(dir, "HEAD"), head);
+  const staged = git(dir, "diff", "--cached", "--name-only").split("\n").filter(Boolean);
+  assert.ok(staged.includes(NAME_B) && staged.includes("audits/coverage.json"), staged.join(","));
+});
+
+test("CLI: a duplicate run id in another file → exit 1, one stderr line, nothing written", () => {
+  const { dir } = scenario({
+    defaultFiles: (base) => ({ [NAME_A]: json(mkRun(ID_D, "docs", { commit: base })) }),
+    landingFiles: (base) => ({ [NAME_B]: json(mkRun(ID_D, "docs", { commit: base, rel: NAME_B })) }),
+  });
+  const before = status(dir);
+  const r = cli(dir, flags(dir, NAME_B));
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, `duplicate run id ${ID_D}\n`);
+  assert.equal(status(dir), before);
+});
+
+test("CLI: same name, same run id, a different dimension measured → exit 1 duplicate run id, nothing written", () => {
+  const { dir } = scenario({
+    stop: true,
+    defaultFiles: (base) => ({ [NAME_A]: json(mkRun(ID_L, "docs", { commit: base })), "audits/coverage.json": ledgerOf("docs", ID_L, "README.md") }),
+    landingFiles: (base) => ({ [NAME_A]: json(mkRun(ID_L, "tests", { commit: base })), "audits/coverage.json": ledgerOf("tests", ID_L, "server/index.ts") }),
+  });
+  const before = status(dir);
+  const r = cli(dir, flags(dir, NAME_A));
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, `duplicate run id ${ID_L}\n`);
+  assert.equal(status(dir), before);
+});
+
+test("CLI: a landing record that fails validateRun → exit 1, one stderr line starting with the record path, nothing written", () => {
+  const bad = { ...mkRun(ID_L, "tests", { rel: NAME_B }), findings: [{ id: "x" }] };
+  const { dir } = scenario({ defaultFiles: () => ({ [NAME_A]: json(mkRun(ID_D, "docs")) }), landingFiles: () => ({ [NAME_B]: json(bad) }) });
+  const before = status(dir);
+  const r = cli(dir, flags(dir, NAME_B));
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr.split("\n").length, 2, "one line");
+  assert.ok(r.stderr.startsWith(`${NAME_B}: `), r.stderr);
+  assert.equal(status(dir), before);
+});
+
+test("CLI: a record on the tree that does not parse is a Refusal naming it, never skipped", () => {
+  const { dir } = scenario({
+    defaultFiles: () => ({ [NAME_A]: "{nope\n" }),
+    landingFiles: (base) => ({ [NAME_B]: json(mkRun(ID_L, "tests", { commit: base, rel: NAME_B })) }),
+  });
+  const before = status(dir);
+  const r = cli(dir, flags(dir, NAME_B));
+  assert.equal(r.status, 1);
+  assert.ok(r.stderr.startsWith(NAME_A), r.stderr);
+  assert.equal(status(dir), before);
+});
+
+test("CLI: a missing flag → exit 2 with the usage line; an unknown ref → exit 2, one stderr line", () => {
+  const { dir } = twoDims("docs", "tests", ID_D, ID_L);
+  const usage = "usage: reconcile-land.mjs --repo <dir> --record <audits/<name>.json> --default <ref> --landing <ref>\n";
+  const r = cli(dir, ["--repo", dir, "--record", NAME_B, "--default", "main"]);
+  assert.equal(r.status, 2);
+  assert.equal(r.stderr, usage);
+  assert.equal(cli(dir, [...flags(dir, NAME_B), "--bogus"]).status, 2);
+  const bad = cli(dir, flags(dir, NAME_B, "main", "no-such-ref"));
+  assert.equal(bad.status, 2);
+  assert.equal(bad.stderr, "unknown git ref no-such-ref\n");
 });
