@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { DIMENSIONS } from "../dimensions.mjs";
 import { gradeDimension } from "../grade.mjs";
 import { isNotRequested, NOT_REQUESTED } from "../run-schema.mjs";
-import { applyRun, distinctRecords, measuredAll, regradeRun, stateAfter, stateOf, validateState } from "../state.mjs";
+import { applyRun, distinctRecords, foldState, measuredAll, regradeRun, stateAfter, stateOf, storedState, validateState } from "../state.mjs";
 
 const SEVEN = { architecture: [80, "B"], "fe-be": [71, "C"], runtime: [97, "A"], tests: [84, "B"], docs: [92, "A"], bugs: [83, "B"], security: [100, "A"] };
 
@@ -277,4 +277,62 @@ test("stateAfter is stateOf of the records up to and including a run", () => {
   const records = chain();
   assert.deepEqual(stateAfter(records, records[1].run.runId), stateOf(records.slice(0, 2)));
   assert.deepEqual(stateAfter(records, records[2].run.runId), stateOf(records));
+});
+
+// ---- reader rule: any block whose basis is complete (parallel runs) ----
+
+test("stateOf: a stored block whose basis equals the set present is used even when its record is not the newest by run id", () => {
+  const [r1, r2, r3] = chain();
+  r2.run.state = { ...r2.run.state, basis: [r1.run.runId, r3.run.runId, r2.run.runId] };
+  r3.run.state = { ...r3.run.state, basis: [r1.run.runId, r3.run.runId] };
+  assert.equal(stateOf([r1, r2, r3]), r2.run.state);
+});
+
+test("stateOf: two qualifying blocks → the newer record's", () => {
+  const records = chain();
+  const [r1, r2, r3] = records;
+  r2.run.state = { ...r2.run.state, basis: [r1.run.runId, r3.run.runId, r2.run.runId] };
+  assert.equal(stateOf(records), r3.run.state);
+});
+
+test("stateOf: no qualifying block → refold, changedSince null except the newest record's dimensions", () => {
+  const records = chain();
+  records[2].run.state.dims.architecture.changedSince = 7;
+  const s = stateOf([records[0], records[2]]);
+  assert.equal(s.dims.tests.changedSince, 0);
+  assert.equal(s.dims.architecture.changedSince, null);
+});
+
+test("storedState returns the qualifying block by identity, or null when none qualifies", () => {
+  const records = chain();
+  assert.equal(storedState(records), records[2].run.state);
+  assert.equal(storedState([records[0], records[2]]), null);
+  assert.equal(storedState([]), null);
+});
+
+test("foldState equals stateOf's refold for the same records", () => {
+  const records = [chain()[0], chain()[2]];
+  const folded = foldState(records);
+  const refold = stateOf(records);
+  assert.equal(folded.overall.score, refold.overall.score);
+  assert.deepEqual(folded.overall, refold.overall);
+  for (const dim of Object.keys(refold.dims)) {
+    assert.equal(folded.dims[dim].score, refold.dims[dim].score, dim);
+    assert.equal(folded.dims[dim].runId, refold.dims[dim].runId, dim);
+  }
+  assert.equal(foldState([]), null);
+});
+
+test("validateState: asOf", () => {
+  const r = chain()[0].run;
+  const check = (asOf) => validateState({ ...r, state: { ...r.state, asOf } });
+  assert.deepEqual(check("a".repeat(40)), []);
+  assert.deepEqual(validateState(r), []);
+  for (const bad of ["abc", "a".repeat(41), 7, null]) assert.deepEqual(check(bad), ["state.asOf must be a 40-character commit sha"], String(bad));
+});
+
+test("validateState: a reconciled basis (others in run-id order, own id last) passes the unchanged basis rules", () => {
+  const [r1, r2, r3] = chain();
+  const state = { ...r2.run.state, basis: [r1.run.runId, r3.run.runId, r2.run.runId] };
+  assert.deepEqual(validateState({ ...r2.run, state }), []);
 });
