@@ -18,10 +18,13 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { isMain, parseCli } from "../audit/cli.mjs";
 import { letterOf } from "../audit/grade.mjs";
 import { identityOf } from "../audit/identity.mjs";
+import { Refusal, mergeSides } from "../audit/reconcile-land.mjs";
 import { parseReportName } from "../audit/report-name.mjs";
+import { storedState } from "../audit/state.mjs";
 import { LAUNCH_SCHEMA, launchFile, newLaunchId, readLaunch, updateLaunch, writeLaunch } from "../audit/launch-record.mjs";
 import { GRADED_STATUSES } from "../audit/run-schema.mjs";
 import { classifyPr, failingChecks } from "./github.mjs";
@@ -650,12 +653,112 @@ export async function runLoop(o) {
   };
 
   /**
+   * The last window (spec 4.2): after an audits PR is squash-merged, the default branch may have moved again before GitHub merged it, leaving a stale
+   * `state` block or a ledger missing entries. Checked at the fetched tip (not the squash commit: another run may have landed since, and its entries must
+   * survive) on a worktree made from that tip, so `mergeSides` hashes the tip's files: the stored-block test (`storedState`) over every report there, and
+   * `mergeSides(tip ledger, PR-head ledger)` equal to the tip's ledger. Either off: reconcile on a fresh branch from the tip, landing record `name`, the PR
+   * head the driver pushed as the landing side; commit only what it staged; ship it through `land` (which does not check its own merge, so the repair is
+   * one level deep). Records `step.checked` only after all of it ran; a driver killed before that runs it again on resume.
+   */
+  const repairLastWindow = async ({ n, wt, step, branch, name, repairBranch }) => {
+    if (!name) {
+      // Nothing names the landing record (a Measure with no run, resumed after its merge), so there is nothing to reconcile from.
+      step.checked = true;
+      save();
+      return;
+    }
+    const rwt = path.join(dir, `wt-r${n}-reconcile`);
+    await git(wt, "fetch", "origin");
+    const tip = (await git(wt, "rev-parse", `origin/${def}`)).trim();
+    const head = (await git(wt, "rev-parse", branch)).trim();
+    if (fs.existsSync(rwt)) await git(loop.repo, "worktree", "remove", "--force", rwt);
+    await git(loop.repo, "worktree", "prune");
+    await git(loop.repo, "worktree", "add", "--detach", rwt, tip);
+    const resumed = Boolean(step.repair?.prs?.audit);
+    if (!resumed) {
+      const showAt = async (ref, file) => {
+        const r = await probe(rwt, "show", `${ref}:audits/${file}`);
+        return r.status === 0 ? r.stdout : null;
+      };
+      const records = [];
+      for (const f of lines(await git(rwt, "ls-tree", "--name-only", tip, "audits/")).map((x) => path.posix.basename(x))) {
+        if (f === "coverage.json" || parseReportName(f)?.ext !== "json") continue;
+        try {
+          records.push({ file: f, run: JSON.parse(await showAt(tip, f)) });
+        } catch {
+          // a record that is not JSON cannot hold a stored block; reconcile decides what to do with it
+        }
+      }
+      const ledgerAt = async (ref) => {
+        const text = await showAt(ref, "coverage.json");
+        if (text === null) return null;
+        try {
+          return JSON.parse(text);
+        } catch {
+          return fail(`${where}: audits/coverage.json at ${ref} is not JSON; the PR is already merged, nothing repaired`);
+        }
+      };
+      const tipLedger = await ledgerAt(tip);
+      let merged;
+      try {
+        merged = mergeSides(rwt, tipLedger, await ledgerAt(head));
+      } catch (err) {
+        if (!(err instanceof Refusal)) throw err;
+        fail(`${where}: reconcile refused: ${err.message}; the PR is already merged, nothing repaired`);
+      }
+      if (storedState(records) && isDeepStrictEqual(merged, tipLedger)) {
+        await git(loop.repo, "worktree", "remove", "--force", rwt);
+        step.checked = true;
+        save();
+        return;
+      }
+      await git(rwt, "switch", "-C", repairBranch);
+      const args = [RECONCILE, "--repo", rwt, "--record", `audits/${name}`, "--default", tip, "--landing", head];
+      const r = await runner("node", args);
+      guard();
+      if (r.status !== 0) {
+        const why = lastLine(r.stderr || r.stdout);
+        const what = r.status === 1 ? "reconcile refused" : `reconcile failed (exit ${r.status})`;
+        fail(`${where}: ${what}: ${why}; the PR is already merged, nothing repaired`);
+      }
+      if (!lines(await git(rwt, "diff", "--cached", "--name-only")).length) {
+        await git(loop.repo, "worktree", "remove", "--force", rwt);
+        step.checked = true;
+        save();
+        return;
+      }
+      await git(rwt, "commit", "-m", `chore(audit): reconcile ${name} onto ${def}`);
+      step.repair = { prs: { audit: null, fix: null } };
+      save();
+    }
+    await land({
+      n,
+      wt: rwt,
+      step: step.repair,
+      kind: "audit",
+      branch: repairBranch,
+      text: {
+        title: "chore(audit): reconcile the audits state after the last merge",
+        body: "## What's new\n\nNone\n\n## Verification\n\nreconcile-land.mjs rebuilt the state block and the ledger from the default branch's tip.",
+      },
+      footer: `_/improve loop \`${loop.loopId}\`, reconcile after the last window._`,
+      lookup: resumed,
+      label: `${repairBranch} pr-audit`,
+      record: name,
+      checkWindow: false,
+    });
+    await git(loop.repo, "worktree", "remove", "--force", rwt);
+    step.checked = true;
+    save();
+  };
+
+  /**
    * Pushes `branch`, opens its PR (or picks up the recorded one), waits for every check and squash-merges it; deletes the remote branch when GitHub
    * kept it. `resumedAt` is the step the loop was resumed at, when this PR's phase is where it was killed.
    */
   const land = async ({
     n, wt, step, kind, text, resumedAt, branch = branchOf(n, kind), footer, lookup = resumedAt === `pr-${kind}`,
-    label = `round ${n} pr-${kind}`, onGreen, record,
+    label = `round ${n} pr-${kind}`, onGreen, record, repairBranch = branchOf(n, "reconcile"), checkWindow = true,
   }) => {
     await git(wt, "switch", branch);
     let pr = step.prs[kind];
@@ -675,6 +778,8 @@ export async function runLoop(o) {
     let deadline = now() + t.checkMs;
     // When the PR's rollup first read empty (`none`) in the current unbroken run of empty reads; any other state, a stale head or a push resets it.
     let noneSince = null;
+    // The landing record's name as the last pre-merge look found it (a Measure with no run names it only there).
+    let named = record ?? null;
     const pushed = async (head) => {
       expectHead = head;
       deadline = now() + t.checkMs;
@@ -709,6 +814,7 @@ export async function runLoop(o) {
           continue;
         }
         const name = recordName(step, record ?? (await addedRecord(wt, branch)));
+        named = name ?? named;
         if (name && (await baseMoved(wt, branch))) {
           await pushed(await reconcileAudits(wt, branch, step, name));
           continue;
@@ -744,6 +850,9 @@ export async function runLoop(o) {
     await deleteRemote(wt, branch);
     pr.pulled = await pullDefault();
     save();
+    if (kind === "audit" && checkWindow && step.checked !== true) {
+      await repairLastWindow({ n, wt, step, branch, name: recordName(step, named), repairBranch });
+    }
     return "merged";
   };
 
@@ -778,6 +887,7 @@ export async function runLoop(o) {
       lookup: true,
       label: "measure pr-audit",
       record: m.measure.run ?? null,
+      repairBranch: `measure/${loop.loopId}-reconcile`,
       onGreen: () => {
         if (loop.allowAutoMerge !== true) return "opened";
         step.merging = true;

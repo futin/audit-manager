@@ -168,6 +168,15 @@ function setup({ maxRounds = 3, target = 100, step, rounds = [] } = {}) {
   return { root, repo, dir };
 }
 
+/**
+ * The default branch's tip, as the post-merge check reads it when a test says nothing: one record whose stored state is consistent, no ledger on either
+ * side. Last in the script, so a test's own entries win.
+ */
+const DEFAULT_TIP = [
+  { match: /ls-tree --name-only \S+ audits\/$/, result: { stdout: "audits/2026-12-01-audit.json\n" }, times: 9999 },
+  { match: /show \S+:audits\/2026-12-01-audit\.json$/, result: { stdout: JSON.stringify({ runId: "D", state: { basis: ["D"] } }) }, times: 9999 },
+];
+
 function world(s, o = {}) {
   const w = {
     dir: s.dir,
@@ -178,7 +187,7 @@ function world(s, o = {}) {
     clock: { t: START },
     records: o.records ?? RECORDS(),
     views: { audit: ["green"], fix: ["green"], ...o.views },
-    script: (o.script ?? []).map((e) => ({ times: 1, ...e })),
+    script: [...(o.script ?? []), ...DEFAULT_TIP].map((e) => ({ times: 1, ...e })),
     commits: { ...o.commits },
     remote: new Set(o.remote ?? []),
     prs: new Map(Object.entries(o.prs ?? {}).map(([k, v]) => [Number(k), { state: "OPEN", ...v, queue: [...v.views] }])),
@@ -253,7 +262,11 @@ const drive = (s, w, over = {}) =>
     runner: w.runner,
     spawnSession: w.spawnSession,
     install: over.install ?? (() => ok()),
-    now: () => w.clock.t,
+    now: () => {
+      // `watch`: also look at loop.json here, since the saves after the driver's last git/gh call (step.checked) are otherwise never seen
+      if (over.watch) w.contents.add(fs.readFileSync(path.join(w.dir, "loop.json"), "utf8"));
+      return w.clock.t;
+    },
     sleep: async (ms) => {
       w.clock.t += ms;
     },
@@ -866,7 +879,7 @@ test("resume at session with the audits branch committed: changes discarded, res
   assert.ok(count(w, /wt-r1 reset --hard/) === 1);
   assert.ok(count(w, /wt-r1 clean -fd/) === 1);
   assert.equal(count(w, new RegExp(`branch -D ${FIX(1)}`)), 1, "the unmeasured fix branch is discarded");
-  assert.equal(count(w, /worktree add/), 0, "the kept worktree is reused");
+  assert.equal(count(w, /worktree add(?!.*-reconcile)/), 0, "the kept worktree is reused");
   assert.ok(index(w, /reset --hard/) < index(w, /^session/));
   assert.equal(w.sessions[0].prompt, `/improve-round docs round 1 of 1 target 100 loop ${s.dir} resume-audit ${RUN(1)}`);
   assert.equal(loop.outcome, "reached");
@@ -2327,4 +2340,149 @@ test("resume with a local commit ahead and a file outside audits/: nothing pushe
   assert.equal(loop.outcome, "failed");
   assert.match(loop.reason, /outside audits\/ \(src\/x\.ts\); nothing pushed/);
   assert.equal(count(w, /gh pr merge/), 0);
+});
+
+// ---- the last window: a state that landed stale after the squash (parallel runs) ----
+
+const TIP = "tip1";
+const RECON_WT = (s, n = 1) => path.join(s.dir, `wt-r${n}-reconcile`);
+const REPAIR = `improve/${LOOP_ID}/r1-reconcile`;
+const tipIs = { match: /rev-parse origin\/main$/, result: { stdout: `${TIP}\n` }, times: 99 };
+/** `git ls-tree` of the tip: these report names are in audits/. */
+const tipHas = (...names) => ({
+  match: new RegExp(`ls-tree --name-only ${TIP} audits/$`),
+  result: { stdout: names.map((n) => `audits/${n}\n`).join("") },
+  times: 99,
+});
+/** `git show <ref>:audits/<file>` answers `json`. */
+const showing = (ref, file, json) => ({
+  match: new RegExp(`show ${ref}:audits/${file.replace(/\./g, "\\.")}$`),
+  result: { stdout: JSON.stringify(json) },
+  times: 99,
+});
+const runWith = (runId, basis) => ({ schema: 1, runId, ...(basis ? { state: { basis } } : {}) });
+const ledger = (entries, runs = {}) => ({ schema: 1, scope: "s", lastFull: null, runs, entries });
+const entry = (run) => ({ run, version: "v", template: "t", tier: "deep" });
+/** `git diff --cached --name-only` in the repair worktree: what reconcile staged. */
+const staged = (...files) => ({ match: /diff --cached --name-only/, result: { stdout: files.join("\n") }, times: 99 });
+const stale = (name = REACHED) => [tipIs, tipHas(name), showing(TIP, name, runWith("A", ["Z"]))];
+const snapshots = (w) => [...w.contents].map((c) => JSON.parse(c));
+
+test("after an audits-PR merge a stale stored state at the tip opens a reconcile-only audits PR, merged, then step.checked", async () => {
+  const s = setup();
+  const w = world(s, { script: [...stale(), reconciled(), staged(`audits/${REACHED}`)], sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  const loop = await drive(s, w, { watch: true });
+  assert.equal(loop.outcome, "reached", loop.reason);
+  assert.equal(reconcileCalls(w).length, 1);
+  assert.equal(
+    reconcileCalls(w)[0],
+    `node ${path.join(path.dirname(LOOP_MJS), "..", "audit", "reconcile-land.mjs")} --repo ${RECON_WT(s)}` +
+      ` --record audits/${REACHED} --default ${TIP} --landing h0`,
+  );
+  assert.match(prCreates(w)[1], new RegExp(`--head ${REPAIR}`));
+  assert.equal(count(w, /gh pr merge 11 --squash/), 1);
+  assert.ok(index(w, /gh pr merge 10 --squash/) < index(w, /reconcile-land/) && index(w, /reconcile-land/) < index(w, /gh pr merge 11 --squash/));
+  assert.ok(index(w, new RegExp(`worktree add --detach ${RECON_WT(s)} ${TIP}`)) < index(w, /reconcile-land/), "the repair worktree is made from the tip");
+  const snaps = snapshots(w).map((l) => l.step);
+  assert.ok(snaps.some((st) => st?.repair && !st.checked), "the repair is on the step while it runs, unchecked");
+  assert.ok(snaps.some((st) => st?.checked === true), "step.checked saved after the check");
+  assert.ok(count(w, /commit -m chore\(audit\): reconcile/) >= 1);
+  assert.equal(fs.existsSync(RECON_WT(s)), false);
+});
+
+test("another run landed after the squash commit: the check reads the tip, and the repair is reconciled against the tip as --default", async () => {
+  const s = setup();
+  const tipLedger = ledger({ "b.js": { tests: entry("T") } }, { T: {} });
+  const headLedger = ledger({ "a.js": { docs: entry("A") } }, { A: {} });
+  const script = [
+    tipIs,
+    tipHas(REACHED, RUN(5)),
+    showing(TIP, REACHED, runWith("A", ["A", "T"])),
+    showing(TIP, RUN(5), runWith("T", ["A", "T"])),
+    showing(TIP, "coverage.json", tipLedger),
+    showing("h0", "coverage.json", headLedger),
+    reconciled(),
+    staged("audits/coverage.json"),
+  ];
+  const w = world(s, { script, sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  const loop = await drive(s, w, { watch: true });
+  assert.equal(loop.outcome, "reached", loop.reason);
+  assert.equal(reconcileCalls(w).length, 1, "the stored state is fine; the ledger is missing the PR's entries");
+  assert.ok(reconcileCalls(w)[0].endsWith(`--default ${TIP} --landing h0`));
+  assert.equal(count(w, /gh pr merge 11 --squash/), 1);
+});
+
+test("a consistent default branch: no reconcile, no PR, the worktree removed, step.checked true", async () => {
+  const s = setup();
+  const w = world(s, { script: [tipIs, tipHas(REACHED), showing(TIP, REACHED, runWith("A", ["A"]))], sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  const loop = await drive(s, w, { watch: true });
+  assert.equal(loop.outcome, "reached", loop.reason);
+  assert.equal(reconcileCalls(w).length, 0);
+  assert.equal(prCreates(w).length, 1);
+  assert.equal(count(w, /gh pr merge/), 1);
+  assert.equal(count(w, new RegExp(`worktree remove --force ${RECON_WT(s)}$`)), 1);
+  assert.ok(snapshots(w).some((l) => l.step?.checked === true));
+});
+
+test("a repair whose reconcile stages nothing: no commit, no PR, step.checked true", async () => {
+  const s = setup();
+  const w = world(s, { script: [...stale(), reconciled(), staged()], sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  const loop = await drive(s, w, { watch: true });
+  assert.equal(loop.outcome, "reached", loop.reason);
+  assert.equal(reconcileCalls(w).length, 1);
+  assert.equal(count(w, /commit -m/), 0);
+  assert.equal(prCreates(w).length, 1);
+  assert.equal(count(w, /gh pr merge/), 1);
+  assert.ok(snapshots(w).some((l) => l.step?.checked === true));
+});
+
+test("a driver killed after the merge and before step.checked runs the check on resume", async () => {
+  const s = resumable("pr-audit", { prs: RESUME_PRS(3, null), round: roundJson(1, { stop: "reached" }) });
+  const w = world(s, { script: [...stale(), reconciled(), staged(`audits/${REACHED}`)], prs: { 3: { head: AUDIT(1), views: ["merged"] } } });
+  const loop = await drive(s, w, { watch: true });
+  assert.equal(loop.outcome, "reached", loop.reason);
+  assert.equal(count(w, /gh pr merge 3/), 0);
+  assert.equal(reconcileCalls(w).length, 1);
+  assert.equal(count(w, /gh pr merge 10 --squash/), 1, "the repair PR (the fake numbers it 10)");
+});
+
+test("resume with step.checked already true: the check does not run again", async () => {
+  const s = resumable("pr-audit", { prs: RESUME_PRS(3, null), round: roundJson(1, { stop: "reached" }), extra: { checked: true } });
+  const w = world(s, { script: stale(), prs: { 3: { head: AUDIT(1), views: ["merged"] } } });
+  const loop = await drive(s, w, { watch: true });
+  assert.equal(loop.outcome, "reached", loop.reason);
+  assert.equal(count(w, /ls-tree/), 0);
+  assert.equal(reconcileCalls(w).length, 0);
+});
+
+test("the repair's own merge is not checked again (single level)", async () => {
+  const s = setup();
+  const w = world(s, { script: [...stale(), reconciled(), staged(`audits/${REACHED}`)], sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  await drive(s, w, { watch: true });
+  assert.equal(count(w, /ls-tree/), 1);
+});
+
+test("the ledger check refusing (scope differs) fails the loop, saying the PR is already merged", async () => {
+  const s = setup();
+  const script = [
+    tipIs,
+    tipHas(REACHED),
+    showing(TIP, REACHED, runWith("A", ["A"])),
+    showing(TIP, "coverage.json", ledger({})),
+    showing("h0", "coverage.json", { ...ledger({}), scope: "other" }),
+  ];
+  const w = world(s, { script, sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  const loop = await drive(s, w, { watch: true });
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /round 1 pr-audit \(PR #10\): reconcile refused: scope differs \(s vs other\); the PR is already merged, nothing repaired/);
+});
+
+test("Measure: a stale tip opens measure/<loopId>-reconcile", async () => {
+  const s = measureLoop();
+  const w = world(s, { script: [...stale("2026-12-04-audit.json"), reconciled("2026-12-04-audit.json"), staged("audits/coverage.json")] });
+  const loop = await drive(s, w, { watch: true });
+  assert.equal(loop.outcome, "merged", loop.reason);
+  assert.match(prCreates(w)[1], new RegExp(`--head measure/${MEASURE_ID}-reconcile`));
+  assert.ok(reconcileCalls(w)[0].includes("--record audits/2026-12-04-audit.json"));
+  assert.equal(count(w, /gh pr merge 11 --squash/), 1);
 });
