@@ -81,6 +81,7 @@ came from.
 |---|---|
 | `state.basis` | *checked.* Run ids of every record folded into this state, oldest first; a non-empty array of strings ending in this record's own `runId`. |
 | `state.overall` | *checked.* `{ grade, score, heldBy }`, each a value or null: `overallOf` (`grade.mjs`) over every measured entry's score, so the mean rounded and capped at 15 points above the weakest, `heldBy` naming that dimension only when the cap decided it. Null grade and score when nothing is measured. |
+| `state.asOf` | *checked* when present: a 40-hex-character string, the commit `changedSince` was measured against. Written only on a reconciled block (below); its presence is what marks one. |
 | `state.dims[dim]` | *checked.* One entry per dimension that was ever measured or that recon skipped; a dimension nobody has requested is absent, and a key outside the skill's dimension list fails validation. |
 
 A **measured** entry, `status: "measured"`:
@@ -105,10 +106,36 @@ How a run updates the block (`applyRun`):
 
 A record with no scores (anything imported, anything from before the health score) is regraded in memory first (`regradeRun`), so it can still be folded.
 
-Which state a reader uses (`stateOf`): records are ordered by run id and a run id that appears twice keeps the newer file (`distinctRecords`). The newest
-record's block is the state when its `basis` is exactly the set of run ids present; otherwise every record is regraded and folded from nothing, with
-`changedSince` null for every dimension the newest record did not measure, since a fold cannot run git. `stateAfter(records, runId)` is the same over the
+Which state a reader uses (`stateOf`, through `storedState`): records are ordered by run id and a run id that appears twice keeps the newer file
+(`distinctRecords`). The state is the stored block of any record whose `basis` is exactly the set of run ids present; when several qualify, the newest of
+them by run id. A reconciled record need not be the newest, because a run that started earlier can land after a later one. When none qualifies, every
+record is regraded and folded from nothing, with `changedSince` null for every dimension the newest record did not measure, since a fold cannot run git. `stateAfter(records, runId)` is the same over the
 records up to and including `runId`; Trends reads one per column.
+
+## Reconcile
+
+Runs on disjoint dimensions can be live at once (or on two machines), so a run may land on a default branch that moved since it started. `reconcile-land.mjs`
+(`skills/audit/`) turns the landing run's audit files, on a branch that has just merged the default branch, into one consistent tree. Only the landing run's own
+files change; another run's record or report is never rewritten. In order:
+
+1. **Ledger.** `audits/coverage.json` becomes `mergeLedgers(default side, landing side)`, the default side first (it supplies `scope` and wins a full tie).
+   It runs on every merge of the default branch into an audits branch, conflicted or not: a clean textual merge of two ledgers is not a valid ledger. The two
+   sides must carry the same `scope`, else it refuses (`scope differs (<a> vs <b>)`).
+2. **Report name.** When the landing run's report name is taken on the default branch by another run, the landing run's `.md` and `.json` move to the next free
+   `<date>-audit-N` and its `reportPath` follows; the default branch's files never move. A record whose run id is already on the default branch from another
+   file is a refusal (`duplicate run id <id>`), never a silent drop.
+3. **State.** The landing record's `state` is rebuilt as a full fold of every record now in `audits/`, in run-id order, from nothing (the fold `stateOf` falls
+   back to), so the latest measurement per dimension is the highest run id that measured it, whatever the landing order. `basis` lists every other run id in
+   run-id order and then the record's own id last, so the basis rule above still holds and an install without this reader still accepts the record.
+   `changedSince` is computed with git for every measured dimension against the tip of the default branch that was merged in, written as `state.asOf`; it is
+   null where it cannot be known, exactly as `runjson.mjs` leaves it, and every one but the landing run's own dimensions (0) is null when the census throws.
+4. **Report.** The landing run's markdown report is rendered again from the record.
+
+CLI: `node reconcile-land.mjs --repo <dir> --record <audits/<name>.json> --default <ref> --landing <ref>`. `--record` is the landing record as it stands on
+`--landing`; `--default` and `--landing` name the two ledger sides. It works on the checked-out tree, which must already contain the default side, stages the
+result and commits nothing. Stdout is one line, `record <final audits/ path>` (the name after any move), exit 0; a refusal prints one line to stderr, writes
+nothing and exits 1; a usage error or an unknown ref exits 2. `merge-ledger.mjs` uses the same functions for two machines' merges, and the `/improve` driver
+runs it before it merges any audits PR ([improve-skill.md](improve-skill.md)).
 
 ## `findings`
 

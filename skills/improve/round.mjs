@@ -1,4 +1,5 @@
-// round.json: the headless round session's report, written as its last act; ci-fix-r<n>.json: the CI-fix session's. The contract is
+// round.json: the headless round session's report, written as its last act; ci-fix-r<n>.json: the CI-fix session's; resolve-r<n>.json: the resolve
+// session's (a fix PR whose merge with the default branch conflicted). The contract is
 // docs/subsystems/improve-json.md. As a CLI it is the sessions' own check before they end: `node round.mjs --round <file>`, `--ci-fix <file>` or
 // `--resolve <file>`.
 import fs from "node:fs";

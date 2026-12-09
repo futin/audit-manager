@@ -2,10 +2,10 @@
 
 `/improve` keeps its JSON files per loop in its state directory, `$AM_HOME/improve/<loopId>/` (`AM_HOME` resolved as `registryFile` in
 `skills/audit/register.mjs` resolves the registry, default `~/.audit-manager`): `loop.json`, the driver's live state, one `round-<n>.json` per round, the
-headless session's report, a `ci-fix-r<n>.json` for each CI-fix session and, for a Measure, one `measure.json`. Nothing here is committed to the audited repo; the board reads `$AM_HOME`.
+headless session's report, a `ci-fix-r<n>.json` for each CI-fix session, a `resolve-r<n>.json` for each resolve session and, for a Measure, one `measure.json`. Nothing here is committed to the audited repo; the board reads `$AM_HOME`.
 `skills/improve/loop-state.mjs` reads and writes `loop.json` (`validateLoop`, `readLoop`, `writeLoop`); `skills/improve/round.mjs` validates and reads
 `round.json` (`validateRound`, `readRound`) and, when a fix PR's check went red, the CI-fix session's `ci-fix-r<n>.json` (`validateCiFix`, `readCiFix`); its
-CLI, `node round.mjs --round <file>` or `--ci-fix <file>`, is the sessions' own check before they end (prints `ok`, or the first problem and exits 1). All of
+CLI, `node round.mjs --round <file>`, `--ci-fix <file>` or `--resolve <file>` (`validateResolve`, `readResolve`), is the sessions' own check before they end (prints `ok`, or the first problem and exits 1). All of
 them refuse any `schema` other than 1, and a reader that cannot parse a file returns a one-line `{ error }` instead of throwing. The fields marked *checked* are
 the ones the validator rejects on; every other field is read by its consumer with a default.
 
@@ -28,8 +28,12 @@ A loop is *running* while it has no `outcome` and its recorded `pid` is alive (s
 | `target.grade`, `target.source` | string | *Improve only.* The target score's letter grade (always set, whether the target was typed as a letter, typed as a score or left to its default), and `typed` or `default`. |
 | `maxRounds` | integer | *Improve only.* Fix rounds allowed, 1–5 (default 3); a Measure loop has none. |
 | `status` | string | *checked.* `round`, `merging`, `measuring` or `done`. |
-| `step` | `{ round, at, base, prs, ciFix, ciBase, final, pending, session, waitUntil, merging }` | While running: the round and where the driver is, `at` one of `session`, `pr-audit`, `pr-fix`, `ci-fix`. What a resume needs: `base` the commit the round's worktree was cut from, `prs` `{ audit, fix }` the PRs opened so far (each null or `{ number, url }`), `ciFix` true once the fix PR's one CI-fix session is spent, `ciBase` the fix branch's commit when the CI-fix session started, kept until its push so a resumed CI fix measures its commits (the `audits/` guard, "made no commit") from it, and for the final audit-only session `final` true with `pending` the outcome it may replace (`budget` or `needs-human`). `session` and `waitUntil` are the next rows; `merging` is true once the PR is green and the driver is merging it (a Measure's merge step). |
+| `step` | `{ round, at, base, prs, ciFix, ciBase, final, pending, session, waitUntil, merging, run, reconciles, checked, resolved }` | While running: the round and where the driver is, `at` one of `session`, `pr-audit`, `pr-fix`, `ci-fix`, `resolve`. What a resume needs: `base` the commit the round's worktree was cut from, `prs` `{ audit, fix }` the PRs opened so far (each null or `{ number, url }`), `ciFix` true once the fix PR's one CI-fix session is spent, `ciBase` the fix branch's commit when the CI-fix session started, kept until its push so a resumed CI fix measures its commits (the `audits/` guard, "made no commit") from it, and for the final audit-only session `final` true with `pending` the outcome it may replace (`budget` or `needs-human`). `session`, `waitUntil`, `run`, `reconciles`, `checked` and `resolved` are the next rows; `merging` is true once the PR is green and the driver is merging it (a Measure's merge step). |
 | `step.session` | string | *checked* as a string when present. The id of the headless session the driver is waiting on, read from `claude -p`'s stream-json `init` event and cleared between sessions. |
+| `step.run` | string | The file name of the round's (or Measure's) run record in `audits/` after reconcile moved it to the next free `<date>-audit-N` because another run took its name. Every read of that record (the score, the `rounds[]` entry, a resume, the next round's previous record) uses it in place of the name in `round-<n>.json`. |
+| `step.reconciles` | integer | Reconcile passes the PR in flight has had; at 5 the loop ends `failed` because the default branch keeps moving. |
+| `step.checked` | boolean | True once the post-merge check of the default branch's tip ran after an audits PR merged (and, when it was stale, its repair PR landed). A driver killed between the merge and the check runs it on resume. |
+| `step.resolved` | boolean | True once the fix PR's one resolve session is spent; a second conflict on the same PR ends the loop `failed`. |
 | `step.waitUntil` | string | Only while the driver waits out the account's usage limit (a session stopped by it before writing its report): the ISO time it will replay the step, the limit's reset plus two minutes. Cleared when the wait ends, and by a driver that resumes the loop. |
 | `rounds` | array | *checked:* an array (empty before the first round ends). One entry per round, below. |
 | `outcome` | string | Once done: `reached`, `needs-human`, `budget`, `stalled`, `failed` or `stopped`; a Measure ends `merged` (its audits PR squash-merged), `opened` (the PR left open because the repo does not allow auto-merge), `failed` or `stopped`. |
@@ -160,6 +164,52 @@ CI-fix commit that changes anything under `audits/` also ends it `failed` with n
   "note": "ci / lint flagged an unused import in server/app.ts; removed it"
 }
 ```
+
+## resolve-r<n>.json
+
+Written by the resolve session as its last act, to `resolve-r<n>.json` in the same directory, after it finished the merge of the default branch into the round's
+fix branch. The session runs when that merge conflicts, or GitHub reports the fix PR conflicted, because another loop's fixes touched the same code; each fix
+PR gets one. The driver pushes only when the file is valid, `checks.result` is `pass`, the merge is complete and nothing under `audits/` changed; it then waits
+for checks as usual (a red check may still get the CI-fix session). The fields are those of `ci-fix-r<n>.json`; `note` says how the conflicts were resolved.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema` | `1` | *checked.* Schema version. |
+| `round` | integer | *checked.* The round whose fix PR conflicted, 1 or more; the driver also fails the loop when it is not the round it asked about. |
+| `checks` | object | *checked.* `{ command, result, tail }`, never null: the session always runs the repo's checks after resolving. |
+| `checks.command` | string | *checked.* The repo checks' command. |
+| `checks.result` | string | *checked.* `pass` or `fail`. |
+| `checks.tail` | string | *checked.* The end of a failing run's output; empty on a pass. |
+| `note` | string | *checked.* Which files conflicted and how each was resolved. |
+
+```json
+{
+  "schema": 1,
+  "round": 2,
+  "checks": { "command": "pnpm test", "result": "pass", "tail": "" },
+  "note": "server/app.ts: kept both loops' new imports; the docs loop's change to the same function was folded into the tests loop's version"
+}
+```
+
+## Failure reasons of parallel runs
+
+Each ends the loop `failed` with the PR left open (`<where>` is the round-and-PR prefix every `reason` starts with). Reconcile's own stderr line follows
+`reconcile refused:`; any other non-zero exit reads `reconcile failed (exit <n>): <line>`.
+
+- `<where>: reconcile refused: scope differs (<default scope> vs <landing scope>); PR left open`
+- `<where>: reconcile refused: duplicate run id <id>; PR left open`
+- `<where>: merging origin/<default> into <branch> conflicts outside audits/ (<files>); PR left open` (an audits branch holds only `audits/` files)
+- `<where>: the default branch keeps moving (5 reconcile passes); PR left open`
+- `<where>: the audits branch changes files outside audits/ (<files>); nothing pushed, PR left open`
+- `<where>: still conflicted after the resolve session (<files>); PR left open` (the second conflict on a fix PR)
+- `<where>: no valid resolve-r<n>.json (<error>); nothing pushed, PR left open`
+- `<where>: resolve-r<n>.json names round <m>; nothing pushed, PR left open`
+- `<where>: the resolve session reports fail (<command>): <last line>; nothing pushed, PR left open`
+- `<where>: the resolve session left the merge unfinished; nothing pushed, PR left open`
+- `<where>: the resolve session changed audits/ (<files>); nothing pushed, PR left open`
+
+The post-merge repair (improve-skill.md) fails differently, because its PR is already merged: `<where>: reconcile refused: <line>; the PR is already merged,
+nothing repaired`.
 
 <!-- docs-sync:
   sources:

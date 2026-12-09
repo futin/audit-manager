@@ -52,8 +52,11 @@ once the run state exists. It writes a launch record (`origin: 'typed'`, `kind: 
 `launch-record.mjs` and prints its id, which the skill keeps in `$STATE/trace.txt` so a resumed run reuses it. Every step boundary and checkpoint runs
 `trace.mjs beat --launch <id>` (a typed audit stays live on the board for 30 minutes after its last beat), the end of step 6 runs `end --outcome done
 --scored <dims>`, and a stop the skill reports runs `end --outcome failed --reason <line>`. A run that finds another live on the repo
-(`isRepoBusy`) writes no trace and warns "a board run is live on this repo; this audit is not shown on the board": the audit is a local, read-only
-measurement, so it carries on. Every `trace.mjs` failure is one `trace.mjs: ` stderr line with exit 0, and it writes only under `AM_HOME`, never in the
+(`isRepoBusy`, asked with the dimensions of the audit being started, all of them for a bare `/audit`) writes no trace and warns "a board run is live on this
+repo; this audit is not shown on the board": the audit is a local, read-only measurement, so it carries on. A live run on other dimensions is no overlap: the
+audit then writes its launch record as when nothing is live. The guard is per dimension: every live run claims some (a loop its `dimension`, a Measure its
+`dims`, a run with no list all of them), `isRepoBusy` with `dims` is busy only when a claim overlaps and returns `holders`, and without `dims` it stays repo-wide.
+Every `trace.mjs` failure is one `trace.mjs: ` stderr line with exit 0, and it writes only under `AM_HOME`, never in the
 audited repo.
 
 Two internal invocation words steer it, neither typed by a person: `--no-trace` (an audit that is a round of an `/improve` loop, which already has its
@@ -157,8 +160,8 @@ dimension's latest measurement, whichever run made it, plus one overall over all
 folds one run into the previous state: a dimension the run scored replaces its entry, a dimension recon skipped becomes a not-applicable entry (an
 imported record's skips are free text and change nothing), a dimension nobody requested is left alone, and the overall is recomputed with `grade.mjs`
 `overallOf`. `regradeRun` scores a record that was never scored, in memory, so old and imported records fold too. `stateOf(records)` is what a reader uses:
-it keeps the newer file when a run id repeats (`distinctRecords`) and returns the newest record's stored block when its `basis` is exactly the run ids on
-disk, otherwise it regrades and folds every record from nothing; `stateAfter(records, runId)` is the same up to one run, and `measuredAll` says whether a
+it keeps the newer file when a run id repeats (`distinctRecords`) and returns the stored block of the newest record whose `basis` is exactly the run ids on
+disk (a reconciled record need not be the newest), otherwise it regrades and folds every record from nothing; `stateAfter(records, runId)` is the same up to one run, and `measuredAll` says whether a
 run scored every applicable dimension. `validateState` checks a stored block. The block's fields are in [run-json.md](run-json.md).
 
 `runjson.mjs` is the writer: it reads the other valid records beside the one it is about to write (`siblingRecords`, by the board's reader rules, never the
@@ -189,8 +192,15 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
 - [`seed-ledger.mjs`](../../skills/audit/seed-ledger.mjs) builds a first ledger from a finished audit session's auditor transcripts, at a given commit,
   so the first delta run need not be full. It writes `read` entries only, and stamps them with the current template hash, so templates edited since that
   run are treated as unchanged — the risk SKILL.md tells the model to state before running it.
-- [`merge-ledger.mjs`](../../skills/audit/merge-ledger.mjs) resolves a merge that stopped on audit files: it merges the two sides of `coverage.json` per
-  file and dimension and stages it, and moves the incoming side of a colliding report pair to the next free `<date>-audit-N`, rewriting its `reportPath`.
+- [`reconcile-land.mjs`](../../skills/audit/reconcile-land.mjs) makes a landing run's audit files consistent on a branch that has just merged the default
+  branch: it merges the ledger (`mergeLedgers`, default side first), moves the landing run's own colliding report pair to the next free `<date>-audit-N`,
+  rebuilds the landing record's `state` as a full fold of every record with `state.asOf` set, and re-renders the report. The `/improve` driver runs it before
+  every audits-PR merge; the design is in [run-json.md](run-json.md) § Reconcile.
+- [`merge-ledger.mjs`](../../skills/audit/merge-ledger.mjs) is the same for two machines, in two entry states. In *a merge stopped on conflicts* it reads the
+  two ledgers from `HEAD` and `MERGE_HEAD` (also when `coverage.json` merged textually, which is not a valid merge), merges them, moves the incoming side of a
+  colliding report pair, and prints `commit the merge, then run merge-ledger.mjs again to rebuild the state`. On *a merge commit* (two parents, nothing
+  unmerged) it reads `HEAD^1` and `HEAD^2` and also rebuilds the state and report of the newest record by run id, `asOf` being `HEAD`. Either way the result is
+  staged and uncommitted. A scope mismatch or a duplicate run id exits 1 with nothing written; anywhere else it exits 2.
 - [`import-legacy.mjs`](../../skills/audit/import-legacy.mjs) converts markdown-only reports into schema-1 records beside them, oldest first along each
   repo's chain, with [`legacy-parse.mjs`](../../skills/audit/legacy-parse.mjs) (a pure parser) and [`legacy-chain.mjs`](../../skills/audit/legacy-chain.mjs)
   (ordering, run ids, one record per hop). It is a dry run unless given `--write`, and a writing run registers each repo unless given
