@@ -105,8 +105,8 @@ and writes no record, as today.
 
 ### 4.2 Reconcile: one step, three callers
 
-A new module `skills/audit/reconcile.mjs` (zero-dependency, `isMain` CLI) turns "the landing run's audit files on a branch that has just merged the
-default branch" into a consistent tree. In order:
+A new module `skills/audit/reconcile-land.mjs` (zero-dependency, `isMain` CLI; `reconcile.mjs` is taken by §3b prior routing) turns "the landing
+run's audit files on a branch that has just merged the default branch" into a consistent tree. In order:
 
 1. **Ledger.** `audits/coverage.json` = `mergeLedgers(defaultSide, landingSide, currentVersions)`: the default branch's ledger first (it supplies
    `scope` and wins a full tie), the landing branch's ledger before the merge second, `currentVersions` from the merged tree. This runs **on every
@@ -138,12 +138,12 @@ default branch" into a consistent tree. In order:
    `runjson.mjs` does today (a null commit, no file list for the dimension, a git failure); if `runCensus` throws, every `changedSince` except the
    landing run's own dimensions (0) is null and the block is still written, with `asOf`.
 4. **Report.** Re-render the landing run's markdown report from its record (`render-report.mjs`) when anything it shows changed.
-**CLI.** `node reconcile.mjs --repo <dir> --record <audits/<name>.json> --default <ref> --landing <ref>`, flags parsed with `parseCli`
+**CLI.** `node reconcile-land.mjs --repo <dir> --record <audits/<name>.json> --default <ref> --landing <ref>`, flags parsed with `parseCli`
 (`skills/audit/cli.mjs`), main guarded by `isMain`. `--record` is the landing record as it stands on `--landing`; `--default` and `--landing` name
 the two ledger sides. It works on the checked-out tree, which must already contain the default side (after a merge, or the repair branch), stages
 the result and commits nothing; the driver commits (step 5). Stdout on success is one line, `record <final audits/ path>`; exit 0. A refusal
 (scope differs, duplicate run id, an invalid record) prints one line to stderr and exits 1 with nothing written; a usage error exits 2.
-`merge-ledger.mjs` imports the same functions from `reconcile.mjs`; the file name is fixed.
+`merge-ledger.mjs` imports the same functions from `reconcile-land.mjs`; the file name is fixed.
 
 5. **Commit** the result on the audits branch (a merge commit, or a follow-up commit after a clean merge), validated by `validateRun` and
    `validateState`.
@@ -234,7 +234,7 @@ Reconcile's own stderr line (4.2, CLI) follows `reconcile refused:` in the first
 - `docs/subsystems/run-json.md` § `state`: the new reader rule, the reconciled basis order (own id last), the `asOf` field.
 - `docs/subsystems/improve-skill.md` and `improve-json.md`: dimension claims, reconcile before merging an audits PR, the resolve session and
   `resolve-r<n>.json`, the new failure reasons.
-- `docs/subsystems/audit-skill.md`: `reconcile.mjs`, `merge-ledger.mjs`'s state rebuild and two entry states, and the dimension-aware guard (the
+- `docs/subsystems/audit-skill.md`: `reconcile-land.mjs`, `merge-ledger.mjs`'s state rebuild and two entry states, and the dimension-aware guard (the
   `/audit` trace warning keeps the repo-wide form and its wording).
 - `skills/improve/SKILL.md`, `skills/improve-round/SKILL.md` (resolve mode), and their skill-doc / contract-doc tests.
 
@@ -255,7 +255,8 @@ The board stays read-only toward audited repos, and **board launches stay one at
 
 ## 7. Testing
 
-- `reconcile.mjs`: fixture repos (`skills/audit/test/helpers.mjs`) with two runs branched from one base on disjoint dimensions, landed in both orders —
+- `reconcile-land.mjs` (`skills/audit/test/reconcile-land.test.mjs`): fixture repos (`skills/audit/test/helpers.mjs`) with two runs branched
+  from one base on disjoint dimensions, landed in both orders —
   merged ledger equals `mergeLedgers` of both sides; the landing run's report moves on a name clash and the default branch's never does; the state block
   equals the run-id-order fold; `stateOf` returns it stored (no refold) whichever record is newest by run id; `changedSince` non-null for every measured
   dimension in the fixture (all have commits and census file lists); a `runCensus` throw leaves them null and still writes the block. A clean
@@ -309,7 +310,7 @@ A builder-check pass (2026-12-09) raised these; each is settled here and open to
   the loop ends `failed` (today every `/improve` audit uses scope `.`). The default branch's side is passed first (4.2 step 1).
 - **Measure path.** The driver reconciles the Measure audits PR before merging it, exactly as for a round's audits PR. An auto-merge-off Measure that ends
   `opened` leaves the PR to the user; if it goes stale and is merged by hand, `stateOf` refolds (correct scores, `changedSince` null), and before merging
-  it by hand the user can restore a stored block by merging the default branch into it and running `node skills/audit/reconcile.mjs --repo .
+  it by hand the user can restore a stored block by merging the default branch into it and running `node skills/audit/reconcile-land.mjs --repo .
   --record <its audits record> --default origin/<default> --landing HEAD^1`, then committing. The skill doc gives that command.
 
 ## 9. Left to the builder
