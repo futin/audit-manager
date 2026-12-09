@@ -10,6 +10,7 @@ import os from "node:os";
 import path from "node:path";
 
 import { isMain, parseCli } from "./cli.mjs";
+import { DIMENSIONS } from "./dimensions.mjs";
 import { identityOf } from "./identity.mjs";
 import { isRepoBusy, launchFile, LAUNCH_SCHEMA, newLaunchId, updateLaunch, writeLaunch } from "./launch-record.mjs";
 
@@ -35,7 +36,7 @@ function start(v, home, now) {
   if (!v.repo) return warn(USAGE);
   if (v.depth !== "quick" && v.depth !== "deep") return warn("--depth must be quick or deep");
   const repo = identityOf(v.repo);
-  if (isRepoBusy(home, repo, now).busy) return warn("a board run is live on this repo; this audit is not shown on the board");
+  if (isRepoBusy(home, repo, now, { dims: v.dims ? list(v.dims) : DIMENSIONS }).busy) return warn("a board run is live on this repo; this audit is not shown on the board");
   const launchId = newLaunchId(now, crypto.randomBytes(3).toString("hex"));
   const stamp = now.toISOString();
   writeLaunch(launchFile(home, launchId), {

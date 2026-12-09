@@ -112,6 +112,13 @@ describe('launch routes', () => {
       expect(res.body).toEqual({ message: 'tests is running on this repo: one run at a time', code: 'run-live' });
     });
 
+    it('two typed loops live on different dimensions give 409 run-live naming the first: the board keeps the repo-wide guard', async () => {
+      writeLoop('L-a', { dimension: 'docs' });
+      writeLoop('L-b', { dimension: 'tests' });
+      const res = await http().post(`/api/rows/${id}/launches`).send(measure).expect(409);
+      expect(res.body).toEqual({ message: 'docs is running on this repo: one run at a time', code: 'run-live' });
+    });
+
     it('agents-down, desktop-unavailable, project-unknown and permission-ceiling', async () => {
       const post = (b: object = measure) => http().post(`/api/rows/${id}/launches`).send(b);
       routes['GET /api/health'] = { body: { spawnAvailable: false } };
@@ -223,7 +230,7 @@ describe('launch routes', () => {
     it('not live while the busy gate still finds a run (a record the view skips): what stays null', async () => {
       const skill = app.get<Skill>(SKILL);
       const real = skill.launch;
-      skill.launch = { ...real, isRepoBusy: () => ({ busy: true, what: 'tests', launchId: 'L9' }) } as Skill['launch'];
+      skill.launch = { ...real, isRepoBusy: () => ({ busy: true, what: 'tests', launchId: 'L9', holders: [{ what: 'tests', dims: ['tests'], launchId: 'L9' }] }) } as Skill['launch'];
       try {
         expect((await live().expect(200)).body).toMatchObject({ live: false, what: null });
       } finally {

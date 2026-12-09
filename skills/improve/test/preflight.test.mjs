@@ -71,10 +71,11 @@ function loopFor(s, repo, over = {}) {
   writeLoop(dir, { schema: SCHEMA, loopId: over.loopId ?? "l1", repo, dimension: over.dimension ?? "tests", status: "round", pid: 4242, startedAt: over.beat ?? "2026-12-04T09:59:00Z", beat: over.beat ?? "2026-12-04T09:59:00Z", target: { score: 100 }, rounds: [], ...(over.launch ? { launch: over.launch } : {}) });
 }
 
-test("a live loop on the same repo, any dimension, refuses with <what> is running", () => {
+test("a live loop on the same dimension refuses with <what> is running; a disjoint dimension passes the guard", () => {
   const s = setup();
   loopFor(s, identityOf(s.repoDir));
-  assert.equal(preflight(base(s, { now: NOW })).refusal, "tests is running on this repo: one run at a time");
+  assert.equal(preflight(base(s, { now: NOW, dim: "tests" })).refusal, "tests is running on this repo: one run per dimension (tests)");
+  assert.equal(preflight(base(s, { now: NOW })).refusal, null);
 });
 
 test("a live loop on another repo does not refuse; one with no word for 5 minutes does not either", () => {
@@ -98,7 +99,7 @@ function launchFor(s, over = {}) {
 test("a live whole-repo Measure launch record refuses; its own launch id is skipped", () => {
   const s = setup();
   const id = launchFor(s);
-  assert.equal(preflight(base(s, { now: NOW })).refusal, "An audit of the whole repo is running on this repo: one run at a time");
+  assert.equal(preflight(base(s, { now: NOW })).refusal, "An audit of the whole repo is running on this repo: one run per dimension (docs)");
   assert.equal(preflight(base(s, { now: NOW, launchId: id })).refusal, null);
 });
 
@@ -148,8 +149,27 @@ test("preflightMeasure: remote, gh auth, registry, an unknown or not-applicable 
 test("preflightMeasure: a live run on the repo refuses; its own launch id is skipped", () => {
   const s = setup();
   const id = launchFor(s);
-  assert.equal(preflightMeasure(mbase(s, { now: NOW })).refusal, "An audit of the whole repo is running on this repo: one run at a time");
+  assert.equal(
+    preflightMeasure(mbase(s, { now: NOW })).refusal,
+    "An audit of the whole repo is running on this repo: one run per dimension (architecture, fe-be, db, runtime, tests, docs, bugs, security)",
+  );
   assert.equal(preflightMeasure(mbase(s, { now: NOW, launchId: id })).refusal, null);
+});
+
+test("preflightMeasure: a whole-repo Measure beside a docs loop; two holders are both named, shared dims in DIMENSIONS order", () => {
+  const s = setup();
+  loopFor(s, identityOf(s.repoDir), { dimension: "docs" });
+  assert.equal(preflightMeasure(mbase(s, { now: NOW })).refusal, "docs is running on this repo: one run per dimension (docs)");
+  assert.equal(preflightMeasure(mbase(s, { now: NOW, dims: ["tests"] })).refusal, null);
+  const t = setup();
+  loopFor(t, identityOf(t.repoDir), { loopId: "a", dimension: "docs" });
+  const dir = path.join(t.amHome, "improve", "b");
+  fs.mkdirSync(dir, { recursive: true });
+  writeLoop(dir, { schema: SCHEMA, loopId: "b", repo: identityOf(t.repoDir), dims: ["tests", "security"], status: "round", pid: 4243, startedAt: "2026-12-04T09:59:00Z", beat: "2026-12-04T09:59:00Z", rounds: [] });
+  assert.equal(
+    preflightMeasure(mbase(t, { now: NOW })).refusal,
+    "docs, An audit of 2 dimensions are running on this repo: one run per dimension (tests, docs, security)",
+  );
 });
 
 test("an unreadable registry refuses, in preflight and preflightMeasure", () => {

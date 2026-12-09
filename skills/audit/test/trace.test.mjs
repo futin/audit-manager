@@ -68,6 +68,21 @@ test("start while a board run is live writes nothing and warns", () => {
   assert.deepEqual(files(path.join(s.home, "launches")), ["B1.json"]);
 });
 
+test("start --dims tests beside a live docs loop writes a record; start with no dims still warns", () => {
+  const s = sandbox();
+  const now = new Date().toISOString();
+  fs.mkdirSync(path.join(s.home, "improve", "lp"), { recursive: true });
+  fs.writeFileSync(path.join(s.home, "improve", "lp", "loop.json"), JSON.stringify({ schema: 1, repo: s.repo, dimension: "docs", beat: now }));
+  const ok = run(["start", "--repo", s.repo, "--depth", "quick", "--dims", "tests"], s);
+  assert.equal(ok.stderr, "");
+  assert.match(ok.stdout, /^\d{8}T\d{6}-[0-9a-f]{6}$/);
+  assert.deepEqual(rec(s.home, ok.stdout).dims, ["tests"]);
+  const warned = run(["start", "--repo", s.repo, "--depth", "quick"], s);
+  assert.equal(warned.stdout, "");
+  assert.equal(warned.stderr, "trace.mjs: a board run is live on this repo; this audit is not shown on the board\n");
+  assert.equal(files(path.join(s.home, "launches")).length, 1);
+});
+
 test("beat rewrites beat only; end writes outcome, scored, reason", () => {
   const s = sandbox();
   const id = run(["start", "--repo", s.repo, "--depth", "quick"], s).stdout;

@@ -1378,7 +1378,7 @@ test("--launch: another live launch record on the repo refuses; the launch's own
   });
   const r = await h.run(["--launch", h.launchId]);
   assert.equal(r.code, 1);
-  assert.equal(r.out[0], "An audit of the whole repo is running on this repo: one run at a time");
+  assert.equal(r.out[0], "An audit of the whole repo is running on this repo: one run per dimension (docs)");
   assert.equal(h.rec().status, "refused");
 });
 
@@ -1735,7 +1735,7 @@ test("typed measure-preflight (no --launch) creates its own record; a second typ
   assert.equal(rec.repo, identityOf(h.repoDir));
   const again = await h.pre(["deep"]);
   assert.equal(again.code, 1);
-  assert.match(again.out[0], /is running on this repo: one run at a time/);
+  assert.match(again.out[0], /is running on this repo: one run per dimension/);
 });
 
 test("measure-preflight --launch <unknown id> creates a typed record and prints its new id", async () => {
