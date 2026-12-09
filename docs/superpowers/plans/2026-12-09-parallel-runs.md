@@ -143,6 +143,9 @@ two-machine case. Readers trust any stored block whose basis equals the set pres
     name without a `.json` of `runId` (spec §4.2 step 2). Free → `recordRel` unchanged. Taken → the next `<date>-audit-N` free on both `defaultRef` and the
     checked-out tree (both `.md` and `.json`, both spellings, lstat as `merge-ledger.mjs` does today — move that helper here and import it back there).
     No `ownFile` parameter: the repair (Task 9) needs none, since its landing file at the tip holds its own run id.
+    **Same name, same run id** (a same-second run from the same commit, `ledger.mjs:107-110`): `defaultRef:<recordRel>` carries the landing run id but
+    differs from `landingRef:<recordRel>` outside `state` → `Refusal` `duplicate run id <id>` (never an overwrite); identical outside `state` (the
+    repair) → not taken. Test: same name, same id, different dimension measured → exit 1, nothing written.
   - `duplicateRunId(repo, runId, recordRel) -> string|null` — `runId` when an `audits/*.json` record on the checked-out tree other than `recordRel`
     carries it. The two-machine caller (Task 5) runs it for every record the two sides added (`git diff --name-only --diff-filter=A <base>..<side>`),
     after report moves.
@@ -178,8 +181,9 @@ two-machine case. Readers trust any stored block whose basis equals the set pres
     except the landing record's own measured dims (0). `census` is injectable for the throw test.
   - `reconcileLand({ repo, recordRel, defaultRef, landingRef }) -> { record: string }` — steps 1-4 of spec §4.2 on the checked-out tree,
     `git add` of every file written; throws `Refusal` for scope, duplicate run id, an invalid record (`validateRun`/`validateState` errors joined by
-    `; `). Writes nothing before every check has passed. **Conflicted `audits/` paths** (an unmerged merge): before any read, every unmerged path
-    under `audits/` other than `coverage.json` gets the default side's content (`git show <defaultRef>:<path>`) written and staged — a record the
+    `; `). Writes nothing before every check has passed. **Conflicted `audits/` paths** (an unmerged merge): every check reads them from `defaultRef`
+    in memory (never the conflict-marked tree file); only after every check passed does each unmerged path under `audits/` other than
+    `coverage.json` get the default side's content (`git show <defaultRef>:<path>`) written and staged — a record the
     default branch holds is never edited or removed; the landing record is read from `landingRef:<recordRel>`, never from the tree. When the report
     moves, the old name keeps (or gets back) the default side's files; nothing is deleted. A record that fails to parse on the tree is a `Refusal`
     naming it, never skipped.
@@ -200,11 +204,16 @@ two-machine case. Readers trust any stored block whose basis equals the set pres
   - a clean textual merge of `coverage.json` (the branches edit different entries, `git merge` succeeds) is still replaced: the written ledger
     deep-equals `mergeSides` of both sides and differs from the textual result (fixture makes `lastFull` or `runs` differ);
   - add/add clash on `audits/2026-12-09-audit.{md,json}` in a stopped merge: after reconcile, `audits/2026-12-09-audit.*` equal the default side's
-    bytes, the landing run sits at `-audit-2`, nothing is unmerged in `audits/`.
+    bytes, the landing run sits at `-audit-2`, nothing is unmerged in `audits/`; the same stopped merge with a scope mismatch → exit 1 and `git status
+    --porcelain` byte-identical before and after;
+  - repair layout (spec §4.2 "The last window"): tree checked out at a tip that carries the landing `docs` record and a later `tests` record with its
+    ledger entries, `--default` the tip, `--landing` the older `docs` PR head → the `tests` entries are kept, the name is unchanged, the basis lists
+    every record, `asOf` is the tip.
 - [ ] **Step 2: Run** — FAIL.
-- [ ] **Step 3: Implement.** Order inside `reconcileLand`: restore conflicted `audits/` paths to the default side, read both ledgers, `mergeSides`,
-  duplicate check, `freeReportName`, read the record from `landingRef`, compute the state (on the record with its final `reportPath`), validate, then
-  write ledger, record, rendered `.md` (the old name keeps the default side's files, never removed), `git add`. Re-render only when the record or name changed.
+- [ ] **Step 3: Implement.** Order inside `reconcileLand`: read both ledgers, `mergeSides`, duplicate check, `freeReportName`, read the record from
+  `landingRef` (conflicted paths read from `defaultRef`), compute the state (on the record with its final `reportPath`), validate; then write: restore
+  conflicted `audits/` paths to the default side, ledger, record, rendered `.md` (the old name keeps the default side's files, never removed),
+  `git add`. Re-render only when the record or name changed.
 - [ ] **Step 4: Run** the file, then `node --test skills/audit/test/*.test.mjs` — PASS.
 - [ ] **Step 5: Commit** `feat(skill): reconcile-land rebuilds the state with asOf`.
 
@@ -216,7 +225,9 @@ two-machine case. Readers trust any stored block whose basis equals the set pres
 
 **Interfaces:**
 - Consumes: Task 3 `readLedgerAt`, `mergeSides`, `duplicateRunId`, `Refusal`; Task 4 `rebuildState`; `renderReport` (`render-report.mjs:162`).
-  The duplicate check runs in both entry states, after theirs' report moves, over every record either side added since the merge base.
+  The duplicate check runs in both entry states before anything is written: on the planned names, with records read from stages `:2:` / `:3:` in a
+  stopped merge (as `merge-ledger.mjs:68` reads the ledger) or from `HEAD^1` / `HEAD^2` on a merge commit, over every record either side added since
+  the merge base; theirs' report moves only after it passes.
 - Produces: CLI shape unchanged (`merge-ledger.mjs <repo>`); entry state detected as: `MERGE_HEAD` exists → stopped merge; `HEAD^2` exists and nothing
   unmerged → merge commit; else exit 2.
 
@@ -294,8 +305,10 @@ two-machine case. Readers trust any stored block whose basis equals the set pres
   - `resume after a reconcile reads the score from loop.step.run` — start from a saved `loop.json` with `step.at: "pr-audit"` and `step.run` set while
     `round-<n>.json` still names the old file; the score read (`git show <ref>:audits/<step.run>`) and the entry use `step.run`.
   - Measure: the same reconcile before merge; `loop.rounds[0].run` is the moved name. A `measure.json` with no `run` (optional, `round.mjs:85`): the
-    driver takes the one `audits/*.json` the branch adds (`git diff --name-only --diff-filter=A origin/<default>...<branch> -- audits/`); none or
-    several → it merges without reconcile, as today (test both: one added record is reconciled, two are not).
+    driver takes the one added `audits/` file that `parseReportName` accepts with ext `json` (`git diff --name-only --diff-filter=A
+    origin/<default>...<branch> -- audits/`; `coverage.json` never counts); none or several → it merges without reconcile, as today. Tests: a
+    branch adding `coverage.json` and one record is reconciled with that record; two records are not. The post-merge check (Task 9) uses the same
+    name.
   - `five reconcile passes on one PR fail: <where>: the default branch keeps moving (5 reconcile passes); PR left open`.
   - audits-only checks before every push, three-dot: `git diff --name-only origin/main...<branch>`; an audits branch with `src/x.ts` →
     `<where>: the audits branch changes files outside audits/ (src/x.ts); nothing pushed, PR left open`; after a merge of the default branch whose own
@@ -326,7 +339,9 @@ two-machine case. Readers trust any stored block whose basis equals the set pres
   - `a consistent default branch → no PR, step.checked: true`; `a repair whose reconcile stages nothing → no commit, no PR, step.checked: true`.
   - `a driver killed after the merge and before step.checked runs the check on resume` — saved `loop.json` with the audits PR merged and no `checked`.
 - [ ] **Step 2: Run** — FAIL.
-- [ ] **Step 3: Implement** the check as two pure reads, through the injected runner so tests fake them: read every `audits/*.json` at the fetched
+- [ ] **Step 3: Implement** the check on the repair branch's worktree, created from the fetched tip before the check (so `mergeSides`'
+  `contentVersions` hashes the tip's tree; it is removed when the check passes), as two reads through the injected runner: read every
+  `audits/*.json` at the fetched
   default tip (`git ls-tree` + `git show`) and test whether some record's stored block has a basis equal to the set present (Task 1's rule, imported
   from `state.mjs`); read `coverage.json` at the tip and at the PR head and check `mergeSides(tip, head)` deep-equals the tip's ledger (spec §4.2 "The
   last window"). Either off → the repair branch from the tip, reconcile (`--default <tip> --landing <PR head>`), commit only when something is

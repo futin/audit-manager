@@ -113,7 +113,8 @@ run's audit files on a branch that has just merged the default branch" into a co
    merge of the default branch into an audits branch, conflicted or not**: a clean textual merge of two JSON ledgers is not a valid merge (duplicate
    keys, a stale `lastFull`, `runs` out of step).
 2. **Report name.** If the landing run's report name is taken on the default branch (a `.json` of that name there holds another run id, or a `.md`
-   of that name exists there without a `.json` of the landing run id), the **landing run's** `.md` and `.json` move to the next free
+   of that name exists there without a `.json` of the landing run id; a `.json` of that name with the landing run id that differs from the landing
+   record outside `state` is a duplicate run id, below), the **landing run's** `.md` and `.json` move to the next free
    `<date>-audit-N` and its `reportPath` follows. Never the default branch's files (anti-goal). Note the existing `merge-ledger.mjs` moves *theirs*:
    in the driver's merge direction (default branch merged into the run's branch), theirs is the default branch, so the driver cannot reuse that rule
    as is — the side to move is a parameter (the landing run), not a fixed git stage. Reconcile prints the record's final file name (moved or not).
