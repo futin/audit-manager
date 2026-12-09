@@ -33,6 +33,11 @@ import { readCiFix, readMeasure, readRound } from "./round.mjs";
 import { afterRound } from "./stop.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
+const RECONCILE = path.join(path.dirname(SELF), "..", "audit", "reconcile-land.mjs");
+/** Reconcile passes one audits PR may take before the loop gives up on a default branch that keeps moving. */
+const MAX_RECONCILES = 5;
+/** The one read path for a round's or Measure's record name: the name reconcile moved it to when it did, else the session's. */
+const recordName = (step, fallback) => step.run ?? fallback;
 
 /**
  * Poll interval and timeouts (spec §10; CI took 2–5 minutes per PR on 2026-12-04). Overridable through runLoop's `timeouts`. `noChecksMs` is how long a
@@ -494,7 +499,7 @@ export async function runLoop(o) {
     return conflicts;
   };
 
-  /** A behind PR, updated locally (spec §5): fetch, merge origin/<default> into the branch, push. A conflict ends the loop with the PR left open. */
+  /** A behind fix PR, updated locally (spec §5): fetch, merge origin/<default> into the branch, push. A conflict ends the loop with the PR left open. */
   const updateBranch = async (wt, branch) => {
     await git(wt, "fetch", "origin");
     const m = await probe(wt, "merge", "--no-edit", `origin/${def}`);
@@ -504,7 +509,78 @@ export async function runLoop(o) {
       const named = conflicts.length ? ` (${conflicts.join(", ")})` : `: ${lastLine(m.stderr || m.stdout)}`;
       fail(`${where}: merging origin/${def} into ${branch} conflicts${named}; PR left open`, { conflicts });
     }
+    // Three-dot, so the audits PR files the default branch brought in with this merge are not the fix branch's own.
+    const touched = lines(await git(wt, "diff", "--name-only", `origin/${def}...${branch}`, "--", "audits/"));
+    if (touched.length) fail(`${where}: the fix commits change ${touched.join(", ")}; only /audit writes there; nothing pushed, PR left open`);
     await git(wt, "push", "origin", branch);
+  };
+
+  /** Fails unless the audits branch's own changes (three-dot against the default branch, so merged-in default files do not count) are all under audits/. */
+  const auditsOnly = async (wt, branch) => {
+    const outside = lines(await git(wt, "diff", "--name-only", `origin/${def}...${branch}`)).filter((f) => !f.startsWith("audits/"));
+    if (outside.length) fail(`${where}: the audits branch changes files outside audits/ (${outside.join(", ")}); nothing pushed, PR left open`);
+  };
+
+  /**
+   * Whether the default branch has commits the audits branch lacks: after a fetch, `origin/<default>` is not an ancestor of the branch. Chosen over
+   * comparing merge-bases with a fetched tip because one exit code answers it, and GitHub's own state (green, behind) never has to be trusted for it.
+   */
+  const baseMoved = async (wt, branch) => {
+    await git(wt, "fetch", "origin");
+    return (await probe(wt, "merge-base", "--is-ancestor", `origin/${def}`, branch)).status !== 0;
+  };
+
+  /** The one `audits/*.json` report a branch adds over the default branch (a Measure whose measure.json names no run); null for none or several. */
+  const addedRecord = async (wt, branch) => {
+    const added = lines(await git(wt, "diff", "--name-only", "--diff-filter=A", `origin/${def}...${branch}`, "--", "audits/"));
+    const names = added.map((f) => path.posix.basename(f)).filter((f) => f !== "coverage.json" && parseReportName(f)?.ext === "json");
+    return names.length === 1 ? names[0] : null;
+  };
+
+  /**
+   * One reconcile pass on an audits PR (spec 4.2): merge origin/<default> into the branch (a clean merge too, reconcile replaces the ledger), let
+   * reconcile-land rebuild the record, state and ledger, commit, check the branch is audits-only, push. A conflict outside audits/ or a refusal ends
+   * the loop with the PR left open. Returns the pushed head. `name` is the landing record's current file name.
+   */
+  const reconcileAudits = async (wt, branch, step, name) => {
+    if ((step.reconciles ?? 0) >= MAX_RECONCILES) fail(`${where}: the default branch keeps moving (${MAX_RECONCILES} reconcile passes); PR left open`);
+    step.reconciles = (step.reconciles ?? 0) + 1;
+    save();
+    await git(wt, "fetch", "origin");
+    const landing = (await git(wt, "rev-parse", branch)).trim();
+    const m = await probe(wt, "merge", "--no-edit", `origin/${def}`);
+    if (m.status !== 0) {
+      const conflicts = await unmerged(wt);
+      const outside = conflicts.filter((f) => !f.startsWith("audits/"));
+      if (outside.length || !conflicts.length) {
+        await probe(wt, "merge", "--abort");
+        const named = outside.length ? ` outside audits/ (${outside.join(", ")})` : `: ${lastLine(m.stderr || m.stdout)}`;
+        fail(`${where}: merging origin/${def} into ${branch} conflicts${named}; PR left open`, { conflicts });
+      }
+    }
+    {
+      const args = [RECONCILE, "--repo", wt, "--record", `audits/${name}`, "--default", `origin/${def}`, "--landing", landing];
+      const r = await runner("node", args);
+      guard();
+      if (r.status !== 0) {
+        await probe(wt, "merge", "--abort");
+        const why = lastLine(r.stderr || r.stdout);
+        fail(r.status === 1 ? `${where}: reconcile refused: ${why}; PR left open` : `${where}: reconcile failed (exit ${r.status}): ${why}; PR left open`);
+      }
+      const moved = /^record audits\/([^/\s]+)$/m.exec(r.stdout ?? "")?.[1];
+      if (moved) {
+        step.run = moved;
+        save();
+      }
+    }
+    // A stopped merge is concluded by this commit; after a clean merge it records what reconcile staged, and a refusal here means nothing was staged.
+    const c = await probe(wt, "commit", "-m", `chore(audit): reconcile with ${def}`);
+    if (c.status !== 0 && (await probe(wt, "status", "--porcelain", "--untracked-files=no")).stdout.trim()) {
+      fail(`${where}: git commit failed: ${lastLine(c.stderr || c.stdout)}; PR left open`);
+    }
+    await auditsOnly(wt, branch);
+    await git(wt, "push", "origin", branch);
+    return (await git(wt, "rev-parse", branch)).trim();
   };
 
   /** The failing checks' logs into `file`: `gh run view <id> --log-failed` per GitHub Actions run, a pointer for any other check. */
@@ -580,11 +656,15 @@ export async function runLoop(o) {
    * Pushes `branch`, opens its PR (or picks up the recorded one), waits for every check and squash-merges it; deletes the remote branch when GitHub
    * kept it. `resumedAt` is the step the loop was resumed at, when this PR's phase is where it was killed.
    */
-  const land = async ({ n, wt, step, kind, text, resumedAt, branch = branchOf(n, kind), footer, lookup = resumedAt === `pr-${kind}`, label = `round ${n} pr-${kind}`, onGreen }) => {
+  const land = async ({
+    n, wt, step, kind, text, resumedAt, branch = branchOf(n, kind), footer, lookup = resumedAt === `pr-${kind}`,
+    label = `round ${n} pr-${kind}`, onGreen, record,
+  }) => {
     await git(wt, "switch", branch);
     let pr = step.prs[kind];
     let expectHead = null;
     if (!pr) {
+      if (kind === "audit") await auditsOnly(wt, branch);
       await git(wt, "push", "origin", branch);
       expectHead = (await git(wt, "rev-parse", branch)).trim();
       pr = await openPr(wt, n, branch, text, lookup, footer);
@@ -618,6 +698,15 @@ export async function runLoop(o) {
       } else noneSince = null;
       if (state === "merged") break;
       if (state === "closed") throw new Halt("stopped", `${where}: closed by someone else, not merged`);
+      // An audits PR is reconciled onto a moved default branch whatever GitHub says (even green: two loops' ledgers merge clean and still clobber).
+      if (kind === "audit" && ["green", "behind", "conflicted"].includes(state)) {
+        // A Measure whose measure.json names no run reconciles the one report its branch adds; with none or several it merges as it always did.
+        const name = recordName(step, record ?? (await addedRecord(wt, branch)));
+        if (name && (await baseMoved(wt, branch))) {
+          await pushed(await reconcileAudits(wt, branch, step, name));
+          continue;
+        }
+      }
       if (state === "conflicted") {
         const conflicts = await trialMerge(wt);
         fail(`${where}: GitHub reports conflicts${conflicts.length ? ` (${conflicts.join(", ")})` : ""}; PR left open`, { conflicts });
@@ -681,6 +770,7 @@ export async function runLoop(o) {
       footer: `_/improve measure \`${loop.loopId}\`._`,
       lookup: true,
       label: "measure pr-audit",
+      record: m.measure.run ?? null,
       onGreen: () => {
         if (loop.allowAutoMerge !== true) return "opened";
         step.merging = true;
@@ -690,7 +780,8 @@ export async function runLoop(o) {
     });
     const opened = landed === "opened";
     const pr = step.prs.audit;
-    loop.rounds.push({ n: 1, ...(m.measure.run ? { run: m.measure.run } : {}), dims: loop.dims, prs: { audit: pr }, ...(lastSession ? { session: lastSession } : {}) });
+    const run = recordName(step, m.measure.run);
+    loop.rounds.push({ n: 1, ...(run ? { run } : {}), dims: loop.dims, prs: { audit: pr }, ...(lastSession ? { session: lastSession } : {}) });
     finish(opened ? "opened" : "merged", opened ? `the audits PR #${pr.number} is open for you to merge: this repo does not allow auto-merge` : `the audits PR #${pr.number} merged`);
     // Best effort, as a round's: a leftover worktree or local branch costs disk, not correctness.
     if (fs.existsSync(wt)) await runner("git", ["-C", loop.repo, "worktree", "remove", "--force", wt]);
@@ -760,9 +851,9 @@ export async function runLoop(o) {
     if (round.checks?.result === "fail") fail(`${where}: the repo's checks fail (${round.checks.command}): ${lastLine(round.checks.tail)}`);
     // Re-checked here, whatever the session decided: a record that measured nothing for the dimension ends the loop before any PR.
     const auditRef = round.prs.audit ? branchOf(n, "audit") : step.base;
-    const run = await readRecord(wt, auditRef, round.run);
+    const run = await readRecord(wt, auditRef, recordName(step, round.run));
     const score = dimScore(run, dim);
-    if (score === null) fail(`${where}: no score for ${dim} in ${round.run}`);
+    if (score === null) fail(`${where}: no score for ${dim} in ${recordName(step, round.run)}`);
     // A reached the record does not bear out is a session error, not a stop: the driver verifies it rather than override it.
     if (round.stop === "reached" && score < loop.target.score) {
       fail(`${where}: round-${n}.json says reached, but ${round.run} scores ${score} for ${dim}, below the target ${loop.target.score}; nothing pushed`);
@@ -788,7 +879,7 @@ export async function runLoop(o) {
     const order = { session: 0, "pr-audit": 1, "pr-fix": 2, "ci-fix": 2 };
     if (round.prs.audit && order[step.at] <= 1) {
       setAt("pr-audit", "merging");
-      await land({ n, wt, step, kind: "audit", text: round.prs.audit, resumedAt });
+      await land({ n, wt, step, kind: "audit", text: round.prs.audit, resumedAt, record: round.run });
     }
     if (fixText && fixCommits > 0) {
       if (step.at !== "ci-fix") setAt("pr-fix", "merging");
@@ -802,7 +893,7 @@ export async function runLoop(o) {
     const tally = (outcome) => (final ? 0 : round.findings.filter((f) => f.outcome === outcome).length);
     const entry = {
       n,
-      run: round.run,
+      run: recordName(step, round.run),
       score,
       grade: letterOf(score),
       resolved: cmp.resolved.length,

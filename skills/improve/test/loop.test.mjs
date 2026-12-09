@@ -2065,3 +2065,233 @@ test("a driver resumed while its loop.json still holds step.waitUntil: cleared b
   assert.equal(seen, undefined);
   assert.equal(loop.outcome, "reached");
 });
+
+// ---- reconcile before an audits PR merges (parallel runs) ----
+
+const MOVED_RUN = "2026-12-09-audit-2.json";
+/** The default branch has commits the audits branch lacks: `merge-base --is-ancestor` answers 1, `times` times. */
+const moved = (times = 1) => ({ match: /merge-base --is-ancestor origin\/main/, result: { status: 1 }, times });
+/** A reconcile-land.mjs run that printed `record audits/<name>`, or exited `status` with `stderr`. */
+const reconciled = (name = RUN(1), { status = 0, stderr = "", times = 1 } = {}) => ({
+  match: /^node \S+reconcile-land\.mjs /,
+  result: status === 0 ? { stdout: `record audits/${name}\n` } : { status, stderr },
+  times,
+});
+const reconcileCalls = (w) => w.calls.filter((c) => /^node \S+reconcile-land\.mjs /.test(c));
+
+test("audits PR whose base moved is merged, reconciled, pushed, re-checked, then squash-merged, also when GitHub reports it green (not behind)", async () => {
+  const s = setup();
+  const w = world(s, { views: { audit: ["green"] }, script: [moved(), reconciled()], sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "reached", loop.reason);
+  const at = (re, from = 0) => from + w.calls.slice(from).findIndex((c) => re.test(c));
+  const merge = at(/git -C \S+wt-r1 merge --no-edit origin\/main/);
+  const rec = at(/^node \S+reconcile-land\.mjs /, merge);
+  const commit = at(/git -C \S+wt-r1 commit /, rec);
+  const push = at(new RegExp(`push origin ${AUDIT(1)}$`), commit);
+  const squash = at(/gh pr merge 10 --squash/, push);
+  assert.ok(merge > 0 && rec > merge && commit > rec && push > commit && squash > push, w.calls.join("\n"));
+  assert.ok(w.calls.slice(at(/merge-base --is-ancestor/), merge).some((c) => /fetch origin/.test(c)), "fetched between the moved check and the merge");
+  assert.equal(count(w, /gh pr view 10/), 2, "checks read again after the push");
+  const wt = path.join(s.dir, "wt-r1");
+  assert.equal(
+    reconcileCalls(w)[0],
+    `node ${path.join(path.dirname(LOOP_MJS), "..", "audit", "reconcile-land.mjs")} --repo ${wt} --record audits/${REACHED} --default origin/main --landing h0`,
+  );
+  assert.equal(count(w, /update-branch/), 0);
+  assert.equal(loop.step, undefined);
+});
+
+test("a base that has not moved is merged without a merge or a reconcile", async () => {
+  const s = setup();
+  const w = world(s, { sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  await drive(s, w);
+  assert.equal(reconcileCalls(w).length, 0);
+  assert.equal(count(w, /git -C \S+ merge --no-edit/), 0);
+  assert.equal(count(w, /gh pr merge 10 --squash/), 1);
+});
+
+test("a conflict on an audits branch inside audits/ is resolved by reconcile (the stopped merge, then reconcile), not failed", async () => {
+  const s = setup();
+  const w = world(s, {
+    conflicts: ["audits/coverage.json", `audits/${RUN(1)}`],
+    script: [moved(), { match: /merge --no-edit origin\/main/, result: { status: 1, stderr: "CONFLICT (content)" } }, reconciled()],
+    sessions: [writes(roundJson(1, { stop: "reached" }))],
+  });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "reached", loop.reason);
+  assert.equal(reconcileCalls(w).length, 1);
+  assert.equal(count(w, /merge --abort/), 0, "the stopped merge is concluded by the commit, not aborted");
+  assert.ok(index(w, /commit /) > index(w, /reconcile-land/));
+});
+
+test("a conflict outside audits/ on an audits branch fails: merging origin/main into <branch> conflicts outside audits/ (src/a.ts)", async () => {
+  const s = setup();
+  const w = world(s, {
+    conflicts: ["audits/coverage.json", "src/a.ts"],
+    script: [moved(), { match: /merge --no-edit origin\/main/, result: { status: 1, stderr: "CONFLICT (content)" } }],
+    sessions: [writes(roundJson(1, { stop: "reached" }))],
+  });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  const want = `round 1 pr-audit (PR #10): merging origin/main into ${AUDIT(1)} conflicts outside audits/ (src/a.ts); PR left open`;
+  assert.ok(loop.reason.includes(want), loop.reason);
+  assert.deepEqual(loop.conflicts, ["audits/coverage.json", "src/a.ts"]);
+  assert.equal(reconcileCalls(w).length, 0);
+  assert.ok(count(w, /merge --abort/) >= 1);
+  assert.equal(count(w, /gh pr merge/), 0);
+});
+
+test("reconcile refusing (exit 1) fails with its message after `reconcile refused: `, the PR left open", async () => {
+  for (const why of ["scope differs (. vs src)", "duplicate run id X"]) {
+    const s = setup();
+    const script = [moved(), reconciled(RUN(1), { status: 1, stderr: `${why}\n` })];
+    const w = world(s, { script, sessions: [writes(roundJson(1, { stop: "reached" }))] });
+    const loop = await drive(s, w);
+    assert.equal(loop.outcome, "failed");
+    assert.ok(loop.reason.includes(`round 1 pr-audit (PR #10): reconcile refused: ${why}; PR left open`), loop.reason);
+    assert.equal(count(w, /gh pr merge/), 0);
+    assert.equal(count(w, new RegExp(`push origin ${AUDIT(1)}$`)), 1, "only the PR's first push");
+  }
+});
+
+test("reconcile exiting 2 (usage, unknown ref) fails the loop too, the PR left open", async () => {
+  const s = setup();
+  const script = [moved(), reconciled(RUN(1), { status: 2, stderr: "unknown git ref origin/main\n" })];
+  const w = world(s, { script, sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.ok(loop.reason.includes("pr-audit (PR #10): reconcile failed (exit 2): unknown git ref origin/main; PR left open"), loop.reason);
+  assert.equal(count(w, /gh pr merge/), 0);
+});
+
+test("a moved report is saved as loop.step.run and used by the loop.rounds[] entry; the next round's prev is that name", async () => {
+  const s = setup({ maxRounds: 2 });
+  const seenRun = [];
+  const w = world(s, {
+    records: { ...RECORDS(), [MOVED_RUN]: record(80, ["a", "b"]) },
+    script: [moved(), reconciled(MOVED_RUN)],
+    sessions: [writes(roundJson(1)), writes(roundJson(2, { stop: "reached" }))],
+  });
+  const base = w.runner;
+  w.runner = (cmd, args) => {
+    const r = base(cmd, args);
+    if (/commit /.test(args.join(" "))) seenRun.push(JSON.parse(fs.readFileSync(path.join(s.dir, "loop.json"), "utf8")).step.run);
+    return r;
+  };
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "reached", loop.reason);
+  assert.ok(seenRun.includes(MOVED_RUN), "step.run is saved before the commit");
+  assert.equal(loop.rounds[0].run, MOVED_RUN);
+  assert.equal(w.sessions[1].prompt, `/improve-round docs round 2 of 2 target 100 loop ${s.dir} prev ${MOVED_RUN}`);
+  assert.equal(loop.rounds[1].run, REACHED);
+});
+
+test("resume after a reconcile reads the score from loop.step.run, not round-<n>.json's run", async () => {
+  const round = roundJson(1, { stop: "reached", run: RUN(1) });
+  const s = resumable("pr-audit", { prs: RESUME_PRS(3, null), round, extra: { run: MOVED_RUN, reconciles: 1 } });
+  const w = world(s, { records: { [RUN(1)]: record(80, ["a"]), [MOVED_RUN]: record(100) }, prs: { 3: { head: AUDIT(1), views: ["green"] } } });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "reached", loop.reason);
+  assert.ok(count(w, new RegExp(`show \\S*${AUDIT(1)}:audits/${MOVED_RUN}$`)) >= 1);
+  assert.equal(count(w, new RegExp(`show \\S*:audits/${RUN(1)}$`)), 0);
+  assert.equal(loop.rounds[0].run, MOVED_RUN);
+  assert.equal(loop.rounds[0].score, 100);
+});
+
+test("five reconcile passes on one PR fail: <where>: the default branch keeps moving (5 reconcile passes); PR left open", async () => {
+  const s = setup();
+  const w = world(s, { script: [moved(99), reconciled(RUN(1), { times: 99 })], sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.ok(loop.reason.includes("round 1 pr-audit (PR #10): the default branch keeps moving (5 reconcile passes); PR left open"), loop.reason);
+  assert.equal(reconcileCalls(w).length, 5);
+  assert.equal(count(w, /gh pr merge/), 0);
+});
+
+test("an audits branch with a file outside audits/ is never pushed: <where>: the audits branch changes files outside audits/ (src/x.ts)", async () => {
+  const s = setup();
+  const rangeFiles = { [`origin/main...${AUDIT(1)}`]: ["audits/coverage.json", "src/x.ts"] };
+  const w = world(s, { rangeFiles, sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.ok(loop.reason.includes("round 1 pr-audit: the audits branch changes files outside audits/ (src/x.ts); nothing pushed, PR left open"), loop.reason);
+  nothingLanded(w);
+});
+
+test("the audits-only check before the reconcile push is three-dot: fails on the branch's own src file, passes on the default branch's", async () => {
+  const bad = setup();
+  const wb = world(bad, {
+    script: [moved(), reconciled()],
+    rangeFiles: { [`origin/main...${AUDIT(1)}`]: ["src/x.ts"] },
+    sessions: [writes(roundJson(1, { stop: "reached" }))],
+  });
+  // The first push is checked too, so let it through once and fail the one after the merge.
+  const diffs = wb.runner;
+  let seen = 0;
+  wb.runner = (cmd, args) => {
+    if (args.includes(`origin/main...${AUDIT(1)}`)) wb.rangeFiles[`origin/main...${AUDIT(1)}`] = seen++ === 0 ? [] : ["src/x.ts"];
+    return diffs(cmd, args);
+  };
+  const loop = await drive(bad, wb);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /outside audits\/ \(src\/x\.ts\); nothing pushed/);
+  assert.equal(count(wb, new RegExp(`push origin ${AUDIT(1)}$`)), 1, "only the first push");
+
+  const good = setup();
+  const rangeFiles = { [`origin/main...${AUDIT(1)}`]: ["audits/coverage.json"] };
+  const wg = world(good, { script: [moved(), reconciled()], rangeFiles, sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  assert.equal((await drive(good, wg)).outcome, "reached");
+  assert.ok(count(wg, /diff --name-only origin\/main\.\.\.\S+r1-audit$/) >= 2);
+});
+
+test("a behind fix PR whose branch changes audits/ is never pushed after the update merge", async () => {
+  const s = setup({ maxRounds: 1 });
+  const w = world(s, { views: { fix: ["behind"] }, rangeFiles: { [`origin/main...${FIX(1)}`]: ["audits/coverage.json"] }, sessions: [writes(roundJson(1))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /the fix commits change audits\/coverage\.json; only \/audit writes there; nothing pushed/);
+  assert.equal(count(w, new RegExp(`push origin ${FIX(1)}$`)), 1, "only the first push");
+});
+
+test("Measure: the same reconcile before merge, and loop.rounds[0].run is the moved name", async () => {
+  const s = measureLoop();
+  const w = world(s, { script: [moved(), reconciled(MOVED_RUN)] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "merged", loop.reason);
+  assert.equal(reconcileCalls(w).length, 1);
+  assert.ok(reconcileCalls(w)[0].includes("--record audits/2026-12-04-audit.json"));
+  assert.ok(index(w, /reconcile-land/) < index(w, /gh pr merge 10 --squash/));
+  assert.equal(loop.rounds[0].run, MOVED_RUN);
+});
+
+/** A Measure loop whose measure.json names no run. */
+function measureNoRun() {
+  const s = measureLoop();
+  const { run, ...rest } = MEASURE_JSON;
+  void run;
+  fs.writeFileSync(path.join(s.dir, "measure.json"), JSON.stringify(rest));
+  return s;
+}
+
+test("Measure with no run in measure.json: the one added report (never coverage.json) is reconciled", async () => {
+  const s = measureNoRun();
+  const added = { [`origin/main...measure/${MEASURE_ID}`]: ["audits/coverage.json", "audits/2026-12-09-audit.json", "audits/2026-12-09-audit.md"] };
+  const w = world(s, { rangeFiles: added, script: [moved(), reconciled("2026-12-09-audit.json")] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "merged", loop.reason);
+  assert.equal(reconcileCalls(w).length, 1);
+  assert.ok(reconcileCalls(w)[0].includes("--record audits/2026-12-09-audit.json"));
+  assert.equal(loop.rounds[0].run, "2026-12-09-audit.json");
+});
+
+test("Measure with no run in measure.json and two added reports: merged without reconcile, as today", async () => {
+  const s = measureNoRun();
+  const added = { [`origin/main...measure/${MEASURE_ID}`]: ["audits/2026-12-09-audit.json", "audits/2026-12-09-audit-2.json"] };
+  const w = world(s, { rangeFiles: added, script: [moved(99)] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "merged", loop.reason);
+  assert.equal(reconcileCalls(w).length, 0);
+  assert.equal(count(w, /gh pr merge 10 --squash/), 1);
+  assert.equal(loop.rounds[0].run, undefined);
+});
