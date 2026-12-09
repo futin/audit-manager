@@ -63,9 +63,9 @@ export function validateRound(r) {
   return errors;
 }
 
-/** Problems with a ci-fix-r<n>.json, as sentences; empty when it is valid. `checks` is never null: the CI-fix session always runs them. */
-export function validateCiFix(r) {
-  if (!isObject(r)) return ["ci-fix report is not an object"];
+/** Problems with a session report that carries `{ schema, round, checks, note }`, as sentences; `label` names it in the not-an-object message. */
+function reportErrors(r, label) {
+  if (!isObject(r)) return [`${label} report is not an object`];
   const errors = [];
   if (r.schema !== SCHEMA) errors.push(`schema must be ${SCHEMA}, got ${r.schema}`);
   if (!Number.isInteger(r.round) || r.round < 1) errors.push("round must be an integer of at least 1");
@@ -75,20 +75,14 @@ export function validateCiFix(r) {
   return errors;
 }
 
+/** Problems with a ci-fix-r<n>.json, as sentences; empty when it is valid. `checks` is never null: the CI-fix session always runs them. */
+export const validateCiFix = (r) => reportErrors(r, "ci-fix");
+
 /**
  * Problems with a resolve-r<n>.json, as sentences; empty when it is valid. The resolve session writes it after merging the base into a fix PR whose code
  * conflicts with another loop's merged fixes; `checks` is never null, since the session always runs them.
  */
-export function validateResolve(r) {
-  if (!isObject(r)) return ["resolve report is not an object"];
-  const errors = [];
-  if (r.schema !== SCHEMA) errors.push(`schema must be ${SCHEMA}, got ${r.schema}`);
-  if (!Number.isInteger(r.round) || r.round < 1) errors.push("round must be an integer of at least 1");
-  if (!isObject(r.checks)) errors.push("checks must be an object");
-  else errors.push(...checksErrors(r.checks));
-  if (!isText(r.note)) errors.push("note must be a string");
-  return errors;
-}
+export const validateResolve = (r) => reportErrors(r, "resolve");
 
 /**
  * Problems with a measure.json, as sentences; empty when it is valid: `{ schema, run?, dims?, prs: { audit: { title, body } } }`. The Measure session writes it
