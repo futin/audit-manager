@@ -382,3 +382,61 @@ test("CLI: a duplicate run id on a merge commit exits 1 and leaves the tree alon
   assert.equal(r.stderr, `duplicate run id ${ID_A} — resolve it by hand\n`);
   assert.equal(git(dir, "status", "--porcelain").trim(), "");
 });
+
+/** `main` and `other` branch from a base holding `baseFiles`; each then adds its `files` (relative to audits/); `other` is merged into `main`, uncommitted. */
+function addedRecords(baseFiles, mainFiles, otherFiles) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-merge-")));
+  git(dir, "init", "-q", "-b", "main");
+  fs.writeFileSync(path.join(dir, "x.ts"), "x\n");
+  writeAudits(dir, baseFiles);
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "base");
+  git(dir, "branch", "other");
+  for (const [who, files] of [["main", mainFiles], ["other", otherFiles]]) {
+    git(dir, "checkout", "-q", who);
+    writeAudits(dir, files);
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", who);
+  }
+  git(dir, "checkout", "-q", "main");
+  spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "merge", "--no-commit", "--no-ff", "other"], { cwd: dir, encoding: "utf8" });
+  return dir;
+}
+
+test("CLI: the same run under two names (identical outside state and reportPath) is no duplicate: ours stays, theirs' copy is dropped", () => {
+  const a = "audits/2026-12-09-audit.json";
+  const b = "audits/2026-12-09-audit-2.json";
+  const dir = addedRecords(
+    {},
+    { "2026-12-09-audit.json": json(mkRun(ID_B, "tests", a, null)), "2026-12-09-audit.md": "# ours\n" },
+    { "2026-12-09-audit-2.json": json(mkRun(ID_B, "tests", b, null)), "2026-12-09-audit-2.md": "# theirs\n" },
+  );
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /dropped theirs' copy of a run already held: audits\/2026-12-09-audit-2\.json/);
+  assert.equal(fs.existsSync(path.join(dir, "audits", "2026-12-09-audit-2.json")), false);
+  assert.equal(fs.existsSync(path.join(dir, "audits", "2026-12-09-audit-2.md")), false);
+  assert.equal(readJson(dir, a).runId, ID_B);
+  assert.equal(git(dir, "ls-files", "--", "audits/2026-12-09-audit-2.json").trim(), "", "removed from the index too");
+});
+
+test("CLI: a side adds a record whose run id an existing record already carries, with other content: exit 1, nothing written", () => {
+  const a = "audits/2026-12-09-audit.json";
+  const dir = addedRecords(
+    { "2026-12-09-audit.json": json(mkRun(ID_A, "docs", a, null)) },
+    { "2026-12-09-notes.txt": "n\n" },
+    { "2026-12-09-audit-3.json": json(mkRun(ID_A, "tests", "audits/2026-12-09-audit-3.json", null)) },
+  );
+  const before = git(dir, "status", "--porcelain");
+  const r = run(dir);
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, `duplicate run id ${ID_A} — resolve it by hand\n`);
+  assert.equal(git(dir, "status", "--porcelain"), before);
+});
+
+test("CLI: a record both sides already hold (not added by this merge) is not a duplicate of its own name", () => {
+  const a = "audits/2026-12-09-audit.json";
+  const dir = addedRecords({ "2026-12-09-audit.json": json(mkRun(ID_A, "docs", a, null)) }, { "a.txt": "a\n" }, { "b.txt": "b\n" });
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+});

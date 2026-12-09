@@ -9,6 +9,7 @@
 //   writes it any more.
 // CLI: node merge-ledger.mjs <repo>   (run from a merge stopped on conflicts, or on a merge commit)
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { assertWritable, writeAuditsFile } from "./audits-write.mjs";
 import { isMain } from "./cli.mjs";
@@ -86,29 +87,52 @@ const hasRef = (repo, ref) => {
   }
 };
 
+// `reportPath` is left out too: a copy moved to a new name has its reportPath rewritten, and is still the same run.
+const outsideState = ({ state: _state, reportPath: _reportPath, ...rest }) => rest;
+
 /**
- * Every run id carried by two records, or null. Records are read from the two sides' commits (a stopped merge's tree may hold conflict markers):
- * every report `.json` directly in audits/ of either tree, keyed by its planned name, so theirs' clashing records (`clashing`) count as moved to
- * a name of their own. A name both sides hold is one record. Files that are not JSON or carry no run id are not records.
+ * The records a merge brings together, judged for run ids. Records are read from the two sides' commits (a stopped merge's tree may hold conflict
+ * markers): every report `.json` directly in audits/ of either side and of the merge base, a name both sides hold being one record, except that
+ * theirs' clashing records (`clashing`) count as moved to a name of their own. Only a record a side added since the merge base is checked, against
+ * every other record. The same run id with a record identical outside `state` is the same run under a moved name, not a duplicate: ours stays and
+ * theirs' added copy is listed in `drop` (as its rel on theirs). The same run id with a record that differs is a duplicate (`dup`).
+ * Files that are not JSON or carry no run id are not records.
+ * @returns {{ dup: string|null, drop: Set<string> }}
  */
-function duplicateAcross(repo, [oursRef, theirsRef], clashing) {
-  const names = new Map();
-  for (const [side, ref] of [["ours", oursRef], ["theirs", theirsRef]]) {
-    for (const rel of git(repo, ["ls-tree", "-r", "--name-only", ref, "--", "audits"]).split("\n").filter(Boolean)) {
-      if (reportOf(rel)?.ext !== "json") continue;
-      let id;
+function judgeRunIds(repo, [oursRef, theirsRef], clashing) {
+  let base = null;
+  try {
+    base = git(repo, ["merge-base", oursRef, theirsRef]).trim();
+  } catch {
+    // unrelated histories: everything is added
+  }
+  const jsonNames = (out) => out.split("\n").filter((rel) => rel && reportOf(rel)?.ext === "json");
+  const entries = new Map(); // key -> { key, rel, side, id, rest }
+  const added = new Set();
+  for (const [side, ref] of [["ours", oursRef], ["theirs", theirsRef], ["base", base]]) {
+    if (ref === null) continue;
+    const addedHere = new Set(side === "base" ? [] : jsonNames(git(repo, ["diff", "--name-only", "--diff-filter=A", ...(base ? [base] : ["4b825dc642cb6eb9a060e54bf8d69288fbf2e904"]), ref, "--", "audits"])));
+    for (const rel of jsonNames(git(repo, ["ls-tree", "-r", "--name-only", ref, "--", "audits"]))) {
+      let run;
       try {
-        id = JSON.parse(git(repo, ["show", `${ref}:${rel}`])).runId;
+        run = JSON.parse(git(repo, ["show", `${ref}:${rel}`]));
       } catch {
         continue;
       }
-      if (typeof id !== "string") continue;
+      if (run === null || typeof run !== "object" || typeof run.runId !== "string") continue;
       const key = side === "theirs" && clashing.has(rel) ? `theirs:${rel}` : rel;
-      if (!names.has(id)) names.set(id, new Set());
-      names.get(id).add(key);
+      if (!entries.has(key)) entries.set(key, { key, rel, side, id: run.runId, rest: outsideState(run) });
+      if (addedHere.has(rel)) added.add(key);
     }
   }
-  return [...names].find(([, keys]) => keys.size > 1)?.[0] ?? null;
+  const dropped = new Set(); // keys
+  for (const r of [...entries.values()].filter((x) => added.has(x.key))) {
+    const same = [...entries.values()].filter((o) => o.key !== r.key && o.id === r.id && !dropped.has(o.key));
+    if (same.some((o) => !isDeepStrictEqual(r.rest, o.rest))) return { dup: r.id, drop: new Set() };
+    if (same.length > 0 && r.side === "theirs") dropped.add(r.key);
+  }
+  const drop = new Set([...dropped].map((key) => entries.get(key).rel));
+  return { dup: null, drop };
 }
 
 /** The ledger of the two sides, merged; a message for the caller to print and exit 1 on, or `{ merged }` (null when neither side has one). */
@@ -161,7 +185,7 @@ function main(argv) {
     return 1;
   }
   const clashing = new Set([...conflicts].filter(([, stages]) => stages.has(2) && stages.has(3)).map(([rel]) => rel));
-  const dup = duplicateAcross(repo, sides, clashing);
+  const { dup, drop } = judgeRunIds(repo, sides, clashing);
   if (dup) {
     process.stderr.write(`duplicate run id ${dup} — resolve it by hand\n`);
     return 1;
@@ -175,6 +199,13 @@ function main(argv) {
     }
     git(repo, ["add", "--", LEDGER_REL]);
     process.stdout.write(`merged ${LEDGER_REL}\n`);
+  }
+
+  // The same run under a second name (theirs' copy, identical outside `state`): ours stays and theirs' copy is not written twice.
+  for (const rel of drop) {
+    if (clashing.has(rel)) continue; // restored to ours with its group below
+    git(repo, ["rm", "-q", "-f", "--ignore-unmatch", "--", rel, rel.replace(/\.json$/, ".md")]);
+    process.stdout.write(`dropped theirs' copy of a run already held: ${rel}\n`);
   }
 
   if (commit) {
@@ -199,6 +230,14 @@ function main(argv) {
     groups.get(key).files.push({ rel, ext: report.ext });
   }
   for (const { date, files } of [...groups.values()].sort((x, y) => (x.date < y.date ? -1 : 1))) {
+    if (files.some((f) => f.ext === "json" && drop.has(f.rel))) {
+      for (const { rel } of files) {
+        writeAuditsFile(path.join(repo, rel), showStage(repo, 2, rel));
+        git(repo, ["add", "--", rel]);
+      }
+      process.stdout.write(`dropped theirs' copy of a run already held: ${files.map((f) => f.rel).join(", ")}\n`);
+      continue;
+    }
     const n = firstFreeNumber(repo, date);
     const newMd = reportPath(date, n, "md");
     // Every path of the group is checked before any is written, so a refusal leaves the whole group conflicted rather than half resolved.
