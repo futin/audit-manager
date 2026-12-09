@@ -82,30 +82,46 @@ Code conflicts (user picked, 2026-12-09): **one resolve session**, rather than f
 
 ### 4.1 Guard: claims by dimension
 
-`isRepoBusy` becomes dimension-aware. Every live run claims a set of dimensions: a loop its `dimension`, a launch record its `dims`, a run with no
-dimension list (a bare `/audit`, a launch without `dims`) **all** dimensions. A new start passes the dimensions it would claim; it is refused only when a
-live run claims one of them, and the refusal names the holder and the shared dimensions (e.g. "docs is running on this repo: one run per dimension").
-The old repo-wide answer stays available for callers that want it (board views, §6).
+`isRepoBusy` becomes dimension-aware. Every live run claims a set of dimensions (the claim rule is in §8 "Reading a claim"); a run with no dimension
+list (a bare `/audit`, a launch with `dims: null`) claims **all** dimensions. `isRepoBusy(home, repo, now, { exceptLaunchId, dims })`:
+
+- with `dims` (a non-empty list): busy only when a live run's claim overlaps it;
+- without `dims`: repo-wide, busy when any run is live — today's behaviour, used unchanged by the board (§6) and by `/audit`'s trace warning
+  (`skills/audit/trace.mjs`).
+
+Both forms return `{ busy, what, holders }`: `holders` is every live run that made it busy, each `{ what, dims, launchId?, loopId? }` in the order
+today's scan meets them (launch records, then unpaired loops); `what` is the first holder's `what`, exactly as today, so existing callers and their
+strings do not change. The improve and Measure preflights pass their dimensions and refuse with exactly:
+`<what> is running on this repo: one run per dimension (<shared dims, comma-separated>)` for one holder, and with the holders' `what` joined by `, `
+and `are running` for several (e.g. `docs, tests are running on this repo: one run per dimension (docs, tests)`).
 
 ### 4.2 Reconcile: one step, three callers
 
 A new module `skills/audit/reconcile.mjs` (zero-dependency, `isMain` CLI) turns "the landing run's audit files on a branch that has just merged the
 default branch" into a consistent tree. In order:
 
-1. **Ledger.** `audits/coverage.json` = `mergeLedgers(ours, theirs, currentVersions)` where ours is the landing branch's ledger before the merge and
-   theirs the default branch's, `currentVersions` from the merged tree. This runs **on every merge of the default branch into an audits branch, conflicted
+1. **Ledger.** `audits/coverage.json` = `mergeLedgers(defaultSide, landingSide, currentVersions)`: the default branch's ledger first (it supplies
+   `scope` and wins a full tie), the landing branch's ledger before the merge second, `currentVersions` from the merged tree. This runs **on every merge of the default branch into an audits branch, conflicted
    or not**: a clean textual merge of two JSON ledgers is not a valid merge (duplicate keys, a stale `lastFull`, `runs` out of step).
 2. **Report name.** If the landing run's report name is taken on the default branch, the **landing run's** `.md` and `.json` move to the next free
    `<date>-audit-N` and its `reportPath` follows. Never the default branch's files (anti-goal). Note the existing `merge-ledger.mjs` moves *theirs*:
    in the driver's merge direction (default branch merged into the run's branch), theirs is the default branch, so the driver cannot reuse that rule
-   as is — the side to move is a parameter (the landing run), not a fixed git stage.
+   as is — the side to move is a parameter (the landing run), not a fixed git stage. Reconcile prints the record's final file name (moved or not).
+   The driver stores a round's record by file name (`loop.rounds[].run`, also the Measure's `run`) and reads the next round's previous record by it,
+   so after reconcile it rewrites that `run` to the printed name and saves `loop.json` before anything reads it; a stale name would compare findings
+   against another run's record with no error.
+   **Duplicate run id.** A run id is `YYYYMMDDTHHMMSS-<sha7>` (`makeRunId`), so two runs started from one commit in the same second share it, and
+   `distinctRecords` would silently keep one. If the landing record's run id equals a record already on the default branch from another file,
+   reconcile refuses ("duplicate run id <id>") and the driver ends the loop `failed` with the PR open: a measurement is never dropped silently.
 3. **State.** The landing record's `state` block is rebuilt as a **full fold** of every record now in `audits/`, in run-id order, from nothing — the
    same fold `stateOf` falls back to (`applyRun` over `regradeRun`, imported records and not-applicable entries handled exactly as there), never an
    incremental update of the default branch's newest block. So "latest measurement per dimension" means the highest run id that measured it, whatever
-   the landing order (anti-goal). `basis` is every run id present in run-id order (the fold order); it ends in the record's own id only when that record
-   is also the newest by run id (4.3). `changedSince` is computed with git for every measured dimension, against the tip of the default branch that was
-   merged in (the "as of" commit of a reconciled block), because the landing run's own audited commit may be older than other dimensions'
-   measurements. The per-dimension file lists it needs come from running `runCensus` (`census.mjs`, without `--trusted`: only `scope` is read) on the
+   the landing order (anti-goal). `basis` is every other run id present in run-id order, then the record's own id **last** — so today's
+   `validateState` rule "basis must end with the record's own runId" still holds and an install that has not updated still accepts the record (4.3).
+   `changedSince` is computed with git for every measured dimension, against the tip of the default branch that was merged in, written as
+   `state.asOf` (that commit's full sha). `asOf` is written **only** on a reconciled block, and its presence is what marks one; today's
+   `validateState` ignores an unknown top-level key of the block (it restricts only `dims` keys), so older readers accept it. The landing run's own
+   audited commit may be older than other dimensions' measurements, which is why the reference is the merged tip. The per-dimension file lists it needs come from running `runCensus` (`census.mjs`, without `--trusted`: only `scope` is read) on the
    merged tree; a committed record carries census totals only, and today's lists live in a run's temporary `$STATE/census.json`.
 4. **Report.** Re-render the landing run's markdown report from its record (`render-report.mjs`) when anything it shows changed.
 5. **Commit** the result on the audits branch (a merge commit, or a follow-up commit after a clean merge), validated by `validateRun` and
@@ -117,19 +133,28 @@ Callers:
   when GitHub says `behind`: a repo that does not require up-to-date branches would otherwise merge a stale state). If it moved: merge it in locally, run
   reconcile, push, wait for checks again. Because an audits branch holds only `audits/` files, every conflict on it is reconcile's to resolve; a conflict
   outside `audits/` there is a driver bug and fails the loop.
+  **The last window.** Between the final "moved?" check and `gh pr merge --squash` the default branch can still move, and GitHub then squash-merges a
+  clean textual merge. That window is accepted, not closed, and repaired after the fact: after every audits-PR merge the driver fetches and checks the
+  default branch with `stateOf`'s stored-block test and `mergeLedgers` of the merge's two sides. If either is off, it runs reconcile on a fresh
+  branch from the default tip with the just-merged record as the landing record, and ships that as a reconcile-only audits PR through the same
+  path (it touches only `audits/`). Until that merges, readers refold (correct scores, `changedSince` null), which is today's behaviour.
 - **`/improve measure`.** The Measure path's audits PR goes through the same step, which is what makes a split measurement (several Measures side by
   side) land as one state.
-- **Two machines.** `merge-ledger.mjs` gains the state rebuild (step 3) and re-render (step 4) for the record it keeps, so a hand merge of two
-  machines' branches ends with a stored state that covers both. Its CLI shape stays `merge-ledger.mjs <repo>`.
+- **Two machines.** `merge-ledger.mjs <repo>` (CLI shape unchanged) gains the state rebuild (step 3) and re-render (step 4). Both sides' records are
+  kept, as today; the target record whose block is rebuilt is the **newest by run id** in the merged tree, so its basis ends in its own id naturally.
+  `asOf` is `HEAD` (the first parent, the user's own branch) at the time the CLI runs. Two entry states: in a merge stopped on conflicts it reads the
+  sides from stages `:2:` / `:3:` as today; after a clean merge commit (`HEAD` has two parents, nothing unmerged) it reads the sides from `HEAD^1` /
+  `HEAD^2`. Either way it leaves the result staged and uncommitted for the user to commit. Run anywhere else it prints one line and exits 2.
 
 ### 4.3 Readers: which stored block is the state
 
 `stateOf` today trusts only the newest record by run id. A reconciled record need not be the newest: a loop that started at 10:00 (run id 10:00) and
 lands after a run started at 10:30 has already merged is older by run id. So the reader rule becomes: **the state is the stored block of a record whose
 `basis` is exactly the set of run ids present**; when several qualify, the newest of them by run id; when none does, the refold as today.
-`validateState`'s "basis must end with the record's own runId" is relaxed for a reconciled block to "basis must contain the record's own runId", and a
-reconciled block records the commit its `changedSince` was measured against (a new optional field, e.g. `state.asOf`; name is the builder's). Every
-change here is documented in `docs/subsystems/run-json.md` § `state`. `stateAfter(records, runId)` keeps its meaning (state up to and including a run,
+`validateState` keeps its basis rules unchanged (the own id is last in a reconciled basis, 4.2 step 3) and gains only: `asOf`, when present, is a
+40-hex-character string. No schema bump: an install that has not updated accepts a reconciled record and, reading with the old rule, refolds when the
+reconciled record is not the newest (correct scores, `changedSince` null) — degraded, never a skipped record. Every change here is documented in
+`docs/subsystems/run-json.md` § `state`. `stateAfter(records, runId)` keeps its meaning (state up to and including a run,
 in run-id order); it folds when no stored block matches the filtered set, as today.
 
 The next run started on the default branch after a reconcile builds its block incrementally from `stateOf`, as today; nothing else in `runjson.mjs`
@@ -159,19 +184,21 @@ resolve session never re-fixes findings and never edits `audits/`.
 - `docs/subsystems/run-json.md` § `state`: the new reader rule, the relaxed basis rule, the "as of" field.
 - `docs/subsystems/improve-skill.md` and `improve-json.md`: dimension claims, reconcile before merging an audits PR, the resolve session and
   `resolve-r<n>.json`, the new failure reasons.
-- `docs/subsystems/audit-skill.md`: `reconcile.mjs`, `merge-ledger.mjs`'s state rebuild, the dimension-aware guard and the per-dimension wording of the
-  "board run is live" warning.
+- `docs/subsystems/audit-skill.md`: `reconcile.mjs`, `merge-ledger.mjs`'s state rebuild and two entry states, and the dimension-aware guard (the
+  `/audit` trace warning keeps the repo-wide form and its wording).
 - `skills/improve/SKILL.md`, `skills/improve-round/SKILL.md` (resolve mode), and their skill-doc / contract-doc tests.
 
 ## 6. Board
 
-The board stays read-only toward audited repos. In this spec it only has to stay **correct** with several live runs:
+The board stays read-only toward audited repos, and **board launches stay one at a time** in this spec: parallel runs are started by typing
+`/improve` and `/improve measure` in terminals.
 
-- The Run gate (`launches.service.ts`) and the live view use the dimension-aware guard: a board launch refuses (409 `run-live`) only on an overlapping
-  claim, and the live view's per-dimension boxes show the run that holds each dimension. `what` naming several holders is the builder's wording.
-- `docs/subsystems/board.md`'s "at most one run is live per repo" becomes "at most one run per dimension".
-- Any visual change beyond that (several live runs side by side, a combined progress view) waits for a canvas round per `.claude/rules/design.md`, in
-  its own spec.
+- The Run gate (`launches.service.ts`) and the live view keep the repo-wide guard (no `dims`), so the 409 `run-live`, the client's disabled Run
+  (`client/src/views/State/liveRun.ts`, `RunModal.tsx`, `StateView.tsx`) and the mock-backed "one run at a time" copy (`State.dc.html`,
+  `00-mock-audit.md`) are all unchanged; no mock-audit rows change. With several runs live, the live view names the first holder (`what`), as today.
+- `docs/subsystems/board.md` gains one sentence: typed runs on disjoint dimensions may be live together; the board still launches only when nothing is
+  live, and its live view shows the first.
+- Board launches in parallel, and any view of several live runs, wait for a canvas round per `.claude/rules/design.md`, in their own spec.
 
 ## 7. Testing
 
@@ -180,45 +207,48 @@ The board stays read-only toward audited repos. In this spec it only has to stay
   equals the run-id-order fold; `stateOf` returns it stored (no refold) whichever record is newest by run id; `changedSince` non-null for every measured
   dimension. A clean textual merge of the two ledgers still goes through `mergeLedgers`. Same-dimension overlap (two machines) keeps the higher run id's
   measurement.
-- `state.mjs`: the new reader rule (several qualifying blocks → newest; none → refold), the relaxed `validateState` for reconciled blocks, and that a
-  non-reconciled record keeps the old rule.
-- `merge-ledger.mjs`: its existing cases plus the state rebuild after a two-machine merge.
-- `launch-record.mjs`: claims by dimension — disjoint passes, overlap refuses and names holder and dimensions, a dimensionless run claims all.
+  A reconciled basis ends in the landing record's own id and carries `asOf`. Duplicate run id from another file → refusal, nothing written.
+- `state.mjs`: the new reader rule (several qualifying blocks → newest; none → refold); `validateState` accepts a 40-hex `asOf` and rejects any other
+  value; a reconciled record passes today's (unchanged) basis rules.
+- `merge-ledger.mjs`: its existing cases, plus the state rebuild on the newest-by-run-id record in both entry states (conflicted merge; clean merge
+  commit read through `HEAD^1`/`HEAD^2`), result staged and uncommitted; exit 2 outside a merge.
+- `launch-record.mjs`: claims by dimension — disjoint passes, overlap refuses; a board improve launch claims `[dim]` before its loop exists; a typed
+  loop claims its `dimension`; a dimensionless run claims all; `holders` lists every overlapping live run and `what` is the first; without `dims` the
+  answer equals today's. Preflight refusal copy for one and for two holders, exactly as 4.1.
 - `loop.mjs` (injected git/gh/session fakes, as today): an audits PR whose base moved is merged, reconciled, pushed and re-checked before squash-merge,
   also when GitHub does not report `behind`; a fix-branch conflict spawns one resolve session, a valid `pass` is pushed, a second conflict / `fail` /
-  unfinished merge / `audits/` change fails the loop with the PR open.
-- Board server: the Run gate refuses only on overlap; the live view with two live loops on different dimensions.
+  unfinished merge / `audits/` change fails the loop with the PR open. A report moved by reconcile rewrites `loop.rounds[].run` (and the Measure's
+  `run`) before the next round reads its previous record. A post-merge check that finds a stale state opens a reconcile-only audits PR. Five
+  reconcile passes on one PR end the loop `failed`. Both audits-only checks run before every push and pass after a merge of the default branch.
+- Board server: unchanged behaviour with two typed loops live on different dimensions — the gate refuses (409 `run-live`) and `what` names the first.
 
 ## 8. Calls made after the builder check (author's calls, not the user's)
 
 A builder-check pass (2026-12-09) raised these; each is settled here and open to the user's correction.
 
-- **Reading a claim.** A run's claim is `launch.dims ?? loop.dimension ?? loop.dims`, read after `pairLoop` pairs the launch with its loop; only when
-  all three are absent does it claim every dimension. The `/improve` launch writes `dims: [<dimension>]` into its launch record at start, so a launch
-  whose `loop.json` does not exist yet still claims just its dimension.
-- **Several holders.** The dimension-aware guard returns every live holder whose claim overlaps (the repo-wide form returns all live holders). The
-  refusal names each holder and the shared dimensions. The board's Run gate claims the dimensions of the run being requested, which its request body
-  already names; the gate reads them before the launch record exists.
+- **Reading a claim.** Read after `pairLoop` pairs a launch record with its loop: an improve launch claims `[launch.dim]` (the board writes `dim` at
+  launch, `shared/launch.ts`; `launchWhat` already reads it), else `[loop.dimension]`; any other launch claims `launch.dims`, else `loop.dims`; `null`
+  or absent everywhere claims every dimension. An unpaired loop claims `[loop.dimension]` (improve) or `loop.dims` (Measure). A typed `/improve` writes
+  no launch record, so its loop's `dimension` is its claim. No field-ownership change in `launch-record.mjs`.
+- **Several holders.** Shapes and copy are in 4.1. Since board launches stay repo-wide (§6), no board gate reads claims.
 - **Start race.** Two typed starts that check the guard in the same instant can both pass; that window is accepted. Reconcile keeps the data correct
   either way, and a same-dimension overlap at worst costs a resolve session or a `failed` loop. The board keeps its existing launch lock.
 - **Re-reconcile.** When the default branch moves again between push and merge, the driver merges and reconciles again; each pass is zero-model. After
   5 passes on one PR the loop ends `failed` ("default branch keeps moving") with the PR open.
 - **Resolve and measurement.** Order is unchanged: a round's audits PR lands before its fix PR, and the audit measured the round's base. A resolved
   fix is measured by the next round's audit like any fix; the resolve session changes nothing about what was already measured.
-- **Audits-only guard.** The driver's "fix commits must not touch `audits/`" and "audits branch holds only `audits/`" checks diff against the round
-  base today; after a merge of the default branch they diff against the merge's first parent chain (the branch's own commits), not the moved base, so
-  the default branch's files do not trip them.
+- **Audits-only checks.** Today only the fix-branch check exists ("fix commits must not touch `audits/`"), run once before the first push against
+  the round base. This spec adds an audits-branch check ("an audits branch changes only `audits/`") and runs **both before every push**, including
+  after a reconcile or a resolve session. Each compares `git diff --name-only origin/<default>...<branch>` (three dots: since the merge base), so once
+  the default branch is merged in, its files are behind the merge base and do not trip the check.
 - **Ledger scope.** `mergeLedgers` takes `scope` from its first argument. Both sides must carry the same `scope`; if they differ, reconcile refuses and
-  the loop ends `failed` (today every `/improve` audit uses scope `.`). On equal footing elsewhere, the default branch's side is passed first, so its
-  run entries win a tie.
+  the loop ends `failed` (today every `/improve` audit uses scope `.`). The default branch's side is passed first (4.2 step 1).
 - **Measure path.** The driver reconciles the Measure audits PR before merging it, exactly as for a round's audits PR. An auto-merge-off Measure that ends
   `opened` leaves the PR to the user; if it goes stale and is merged by hand, `stateOf` refolds (correct scores, `changedSince` null), and running
   `reconcile.mjs` on the branch first restores a stored block. The skill doc says so.
 
 ## 9. Left to the builder
 
-- The name and exact shape of the "as of" field on a reconciled state block, and whether `state.asOf` is also written (equal to the run's commit) on
-  non-reconciled blocks for uniformity.
 - Whether reconcile lives in a new `reconcile.mjs` that `merge-ledger.mjs` calls, or `merge-ledger.mjs` grows a mode — as long as the driver and the
   two-machine CLI run the same code.
 - The resolve session's prompt wording and its `resolve-r<n>.json` field names beyond those named in 4.4.
