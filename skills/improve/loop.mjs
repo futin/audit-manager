@@ -808,8 +808,9 @@ export async function runLoop(o) {
     n, wt, step, kind, text, resumedAt, branch = branchOf(n, kind), footer, lookup = resumedAt === `pr-${kind}`,
     label = `round ${n} pr-${kind}`, onGreen, record, repairBranch = branchOf(n, "reconcile"), checkWindow = true,
   }) => {
-    // A killed resolve session leaves a merge in progress, which `switch` refuses; the resolve step starts the merge afresh.
-    if (resumedAt === "resolve") {
+    // A killed resolve session or reconcile pass (between its merge and its commit) leaves a merge in progress, which `switch` refuses even onto the
+    // current branch; abort it so the resolve step or the reconcile starts the merge afresh.
+    if (resumedAt === "resolve" || (await probe(wt, "rev-parse", "-q", "--verify", "MERGE_HEAD")).status === 0) {
       await probe(wt, "merge", "--abort");
       await git(wt, "reset", "--hard");
     }
@@ -875,6 +876,7 @@ export async function runLoop(o) {
         }
       }
       const resolve = kind !== "fix" ? undefined : !step.resolved || resumeResolve ? "open" : "spent";
+      if (state !== "conflicted") resumeResolve = false;
       if (state === "conflicted") {
         if (resolve === "open") {
           resumeResolve = false;
@@ -1160,7 +1162,8 @@ export async function runLoop(o) {
         if (!(e instanceof Limited)) throw e;
         limitWaits += 1;
         await waitOutLimit(e.ended, limitWaits);
-        // The step the stop left is a resume point like a killed driver's: the session step replays the round from its base, ci-fix and resolve rerun their session.
+        // The step the stop left is a resume point like a killed driver's: the session step replays the round from its base, ci-fix and resolve rerun their
+        // session.
         resume = loop.step;
         continue;
       }

@@ -158,6 +158,6 @@ test("improve's Measure steps: the three subcommands in order, --trace <launchId
 
 test("improve documents parallel loops and the hand-merge reconcile command for an opened Measure", () => {
   const s = flat(improve);
-  assert.ok(s.includes("node skills/audit/reconcile-land.mjs --repo . --record"));
+  assert.ok(s.includes('node "$CLAUDE_SKILL_DIR/../audit/reconcile-land.mjs" --repo . --record'));
   assert.match(s, /disjoint dimensions/);
 });

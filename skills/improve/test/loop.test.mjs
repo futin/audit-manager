@@ -89,6 +89,7 @@ function fakeGit(w, args) {
       if (r[0] === "remove") fs.rmSync(r.at(-1), { recursive: true, force: true });
       return ok();
     case "rev-parse":
+      if (r.includes("MERGE_HEAD")) return { status: 1, stdout: "", stderr: "" };
       return ok(`${w.head}\n`);
     case "show": {
       const file = r[0].split(":audits/")[1];
@@ -2575,7 +2576,7 @@ for (const [name, opts, want, setupWorld] of [
     const w = world(s, {
       views: { fix: ["behind", "green"] },
       conflicts: ["src/a.ts"],
-      script: [CONFLICT, ...(setupWorld === "merge-head" ? [] : [NO_MERGE_HEAD])],
+      script: [CONFLICT, ...(setupWorld === "merge-head" ? [{ ...NO_MERGE_HEAD, result: { status: 0, stdout: "deadbeef\n" } }] : [NO_MERGE_HEAD])],
       sessions: [writes(roundJson(1)), resolveSession(1, opts)],
     });
     const loop = await drive(s, w);
@@ -2586,6 +2587,18 @@ for (const [name, opts, want, setupWorld] of [
     assert.equal(count(w, /gh pr (merge|close) 11/), 0);
   });
 }
+
+test("resume at pr-audit with MERGE_HEAD left by a killed reconcile: the merge is aborted before the switch, then the reconcile reruns clean", async () => {
+  const s = resumable("pr-audit", { prs: RESUME_PRS(3, null), round: roundJson(1, { stop: "reached" }), extra: { run: REACHED, reconciles: 1 } });
+  const mergeHead = { match: /rev-parse -q --verify MERGE_HEAD/, result: { status: 0, stdout: "deadbeef\n" }, times: 1 };
+  const w = world(s, { script: [mergeHead, moved(), reconciled()], prs: { 3: { head: AUDIT(1), views: ["green"] } } });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "reached", loop.reason);
+  assert.ok(index(w, /merge --abort/) < index(w, /switch /), "the stopped merge is aborted before the switch");
+  assert.ok(index(w, /reset --hard/) < index(w, /switch /));
+  assert.equal(reconcileCalls(w).length, 1, "the reconcile reruns");
+  assert.ok(index(w, /merge --abort/) < index(w, /reconcile-land/));
+});
 
 test("resume at resolve: the resolve session reruns from a clean merge, then the push and the wait", async () => {
   const s = resumable("resolve", { prs: RESUME_PRS(null, 7), round: roundJson(1, { reused: true }), extra: { resolved: true } });
@@ -2600,4 +2613,18 @@ test("resume at resolve: the resolve session reruns from a clean merge, then the
   assert.ok(index(w, /merge --abort/) < index(w, /switch /), "a leftover merge is aborted before the switch");
   assert.equal(count(w, new RegExp(`push origin ${FIX(1)}$`)), 1);
   assert.equal(count(w, /gh pr merge 7 --squash/), 1, loop.reason);
+});
+
+test("resumed at resolve, first poll not conflicted, a later conflict: no second resolve session, still conflicted after the resolve session", async () => {
+  const s = resumable("resolve", { prs: RESUME_PRS(null, 7), round: roundJson(1, { reused: true }), extra: { resolved: true } });
+  const w = world(s, {
+    prs: { 7: { head: FIX(1), views: ["pending", "dirty"] } },
+    conflicts: ["src/a.ts"],
+    script: [CONFLICT, NO_MERGE_HEAD],
+    sessions: [resolveSession(1)],
+  });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /pr-fix \(PR #7\): still conflicted after the resolve session/);
+  assert.equal(w.sessions.filter((o) => /resolve/.test(o.prompt)).length, 0, "no resolve session runs");
 });
