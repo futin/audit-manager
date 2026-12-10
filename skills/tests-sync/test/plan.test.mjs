@@ -78,6 +78,9 @@ const refusals = {
   "a literal null": ["null", /^plan\.json must be a JSON object$/],
   "an empty source pattern": [{ ...valid, sources: [""] }, /^sources must be an array of non-empty strings$/],
   "an empty exclude pattern": [{ ...valid, exclude: [""] }, /^exclude must be an array of non-empty strings$/],
+  "config as a string": [{ ...valid, config: "jest.config.js" }, /^config must be an array of non-empty strings$/],
+  "an empty config pattern": [{ ...valid, config: [""] }, /^config must be an array of non-empty strings$/],
+  "a non-string config entry": [{ ...valid, config: [1] }, /^config must be an array of non-empty strings$/],
 };
 for (const [name, [plan, message]] of Object.entries(refusals)) {
   test(`readPlan refuses ${name}`, () => {
@@ -110,6 +113,17 @@ test("matchGlob", () => {
   assert.equal(matchGlob("src/ab.js", "src/a?.js"), true);
   assert.equal(matchGlob("src/a.js", "src/a?.js"), false);
   assert.equal(matchGlob("srcXa.js", "src.a.js"), false);
+});
+
+test("matchGlob: a ** that does not start a segment crosses directories, and a { with no } is literal", () => {
+  assert.equal(matchGlob("src/ab/c/d.js", "src/a**.js"), true);
+  assert.equal(matchGlob("src/ab/c/d.js", "src/a**d.js"), true);
+  assert.equal(matchGlob("src/a.js", "src/a**.js"), true);
+  assert.equal(matchGlob("src/x/a.js", "src/a**.js"), false);
+  assert.equal(matchGlob("src/{a.js", "src/{a.js"), true);
+  assert.equal(matchGlob("src/a.js", "src/{a.js"), false);
+  assert.equal(matchGlob("src/{a,b.js", "src/{a,b.js"), true);
+  assert.equal(matchGlob("src/b.js", "src/{a,b.js"), false);
 });
 
 test("inScopeSources applies sources, exclude and the test-side rule, sorted", () => {

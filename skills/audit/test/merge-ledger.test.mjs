@@ -442,3 +442,57 @@ test("CLI: a record both sides already hold (not added by this merge) is not a d
   const r = run(dir);
   assert.equal(r.status, 0, r.stderr);
 });
+
+test("CLI: an add/add on one name where theirs is the same run (identical outside state and reportPath) restores ours for the whole group, no -audit-2", () => {
+  const a = "audits/2026-12-09-audit.json";
+  const dir = addedRecords(
+    {},
+    { "2026-12-09-audit.json": json(mkRun(ID_B, "tests", a, null)), "2026-12-09-audit.md": "# ours\n" },
+    { "2026-12-09-audit.json": json({ ...mkRun(ID_B, "tests", a, null), reportPath: "audits/elsewhere.md" }), "2026-12-09-audit.md": "# theirs\n" },
+  );
+  assert.match(git(dir, "ls-files", "-u", "--", a), /\S/, "fixture: the record conflicts");
+  assert.match(git(dir, "ls-files", "-u", "--", "audits/2026-12-09-audit.md"), /\S/, "fixture: the report conflicts");
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /dropped theirs' copy of a run already held: audits\/2026-12-09-audit\.json, audits\/2026-12-09-audit\.md|dropped theirs' copy of a run already held: audits\/2026-12-09-audit\.md, audits\/2026-12-09-audit\.json/);
+  assert.doesNotMatch(r.stdout, /renamed theirs/);
+  assert.equal(readJson(dir, a).reportPath, "audits/2026-12-09-audit.md", "ours restored");
+  assert.equal(fs.readFileSync(path.join(dir, "audits", "2026-12-09-audit.md"), "utf8"), "# ours\n");
+  assert.equal(fs.existsSync(path.join(dir, "audits", "2026-12-09-audit-2.json")), false);
+  assert.equal(fs.existsSync(path.join(dir, "audits", "2026-12-09-audit-2.md")), false);
+  assert.equal(git(dir, "ls-files", "-u").trim(), "", "nothing left conflicted");
+});
+
+/** A merge of `other` (adding one record `name`, built by `mutate` from a valid one) into `main`, committed; the CLI is then pointed at the merge commit. */
+function mergeCommitWith(name, mutate, after = () => {}) {
+  const rel = `audits/${name}.json`;
+  const dir = addedRecords({}, { "a.txt": "a\n" }, { [`${name}.json`]: json(mutate(mkRun(ID_B, "tests", rel, null))), [`${name}.md`]: "# theirs\n" });
+  after(dir);
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "merge");
+  return dir;
+}
+
+test("CLI: on a merge commit, a rebuilt record that fails validation exits 1 with its file and the errors, and writes nothing", () => {
+  // `commit: 5` passes validateRun (the record is read) but the rebuilt state's `commit` must be a string or null.
+  const dir = mergeCommitWith("2026-12-09-audit-2", (rec) => ({ ...rec, commit: 5 }));
+  const r = run(dir);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /^audits\/2026-12-09-audit-2\.json: .*state\.dims\.tests\.commit must be a string or null\n$/);
+  assert.equal(r.stdout, "");
+  assert.equal(git(dir, "status", "--porcelain").trim(), "");
+});
+
+test("CLI: on a merge commit, a failure that is not a Refusal (the report is a committed symlink) exits 2 and writes nothing", () => {
+  const dir = mergeCommitWith("2026-12-09-audit-2", (rec) => rec, (d) => {
+    const md = path.join(d, "audits", "2026-12-09-audit-2.md");
+    fs.rmSync(md);
+    fs.symlinkSync(path.join(d, "..", "outside-target.md"), md);
+  });
+  const r = run(dir);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /audits\/2026-12-09-audit-2\.md is a symlink — refusing to write through it\n$/);
+  assert.equal(r.stdout, "");
+  assert.equal(readJson(dir, "audits/2026-12-09-audit-2.json").state, undefined, "no record rewritten");
+  assert.equal(git(dir, "status", "--porcelain").trim(), "");
+});

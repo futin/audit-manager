@@ -513,6 +513,33 @@ describe('StateView live boxes', () => {
     expect(screen.queryByRole('group', { name: /run of tests$/ })).toBeNull();
   });
 
+  it('× on the whole-repo Measure box posts its id and the summary box goes at once', async () => {
+    const ended = boxOf(launchRec({ dims: null, depth: 'deep', outcome: 'opened' }), loopRec({ kind: 'measure', outcome: 'opened', endedAt: AT(5).toISOString(), step: { at: 'pr-audit', prs: { audit: pr(9) } } }), { state: 'ended' });
+    const fetchMock = await show(view({}, { repo: ended, live: false }));
+    const s = within(screen.getByRole('region', { name: 'State summary' }));
+    fireEvent.click(s.getByRole('button', { name: 'Dismiss' }));
+    await tick();
+    expect(fetchMock).toHaveBeenCalledWith(`/api/rows/${ID}/live/dismiss`, expect.objectContaining({ method: 'POST', body: JSON.stringify({ loopId: 'P1' }) }));
+    expect(within(screen.getByRole('region', { name: 'State summary' })).queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument();
+  });
+
+  it('a failed read keeps what was shown: the box stays and polling goes on', async () => {
+    let down = false;
+    const f = await show(() => {
+      if (down) throw new TypeError('Failed to fetch');
+      return view({ tests: improving() });
+    });
+    expect(box('tests')).toBeInTheDocument();
+    down = true;
+    await tick(5000);
+    expect(liveCalls(f)).toBe(2);
+    expect(box('tests')).toBeInTheDocument();
+    down = false;
+    await tick(5000);
+    expect(liveCalls(f)).toBe(3);
+    expect(box('tests')).toBeInTheDocument();
+  });
+
   it('refetches the run view every 5 s while live', async () => {
     const f = await show(view({ tests: improving() }));
     expect(liveCalls(f)).toBe(1);

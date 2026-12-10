@@ -1536,3 +1536,51 @@ test('--stamp on an unstamped doc exits 2 with one clear line and leaves it byte
   assert.equal(out.stdout, '')
   assert.equal(fs.readFileSync(path.join(r.dir, 'docs/plain.md'), 'utf8'), body)
 })
+
+test('--migrate on a missing doc exits 2 with one clear line, not a stack trace', () => {
+  const r = repoFixture()
+  r.write('README.md', docWith(['src/a.ts']))
+  r.commit('init')
+  const out = run('--repo', r.dir, '--migrate', 'docs/missing.md')
+  assert.equal(out.status, 2, out.stderr)
+  assert.equal(out.stderr, 'docs/missing.md: cannot read: no such file\n')
+  assert.equal(out.stdout, '')
+})
+
+test('--migrate on an unstamped doc exits 2 with one clear line and leaves it byte-identical', () => {
+  const r = repoFixture()
+  const body = '# Plain\n\nNo stamp here.\n'
+  r.write('docs/plain.md', body)
+  r.commit('init')
+  const out = run('--repo', r.dir, '--migrate', 'docs/plain.md')
+  assert.equal(out.status, 2, out.stderr)
+  assert.equal(out.stderr, 'docs/plain.md: doc is not tracked by docs-sync\n')
+  assert.equal(out.stdout, '')
+  assert.equal(fs.readFileSync(path.join(r.dir, 'docs/plain.md'), 'utf8'), body)
+})
+
+test('report mode outside a git repository exits 2 instead of reporting nothing tracked', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'provenance-nogit-'))
+  fs.writeFileSync(path.join(dir, 'README.md'), docWith(['src/a.ts']))
+  const r = spawnSync('node', [SCRIPT, '--repo', dir], {
+    encoding: 'utf8',
+    env: { ...process.env, GIT_CEILING_DIRECTORIES: path.dirname(dir) },
+  })
+  assert.equal(r.status, 2, r.stderr)
+  assert.match(r.stderr, /not a git repository/)
+  assert.equal(r.stdout, '')
+})
+
+test('checkLinks calls a link that resolves above the repo root dead, even when the file exists on this disk', () => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'provenance-out-'))
+  const repo = path.join(parent, 'repo')
+  fs.mkdirSync(path.join(repo, 'docs'), { recursive: true })
+  fs.mkdirSync(path.join(parent, 'sibling'))
+  fs.writeFileSync(path.join(parent, 'sibling', 'README.md'), '# Sibling\n')
+  assert.deepEqual(checkLinks(repo, 'README.md', 'See [s](../sibling/README.md).\n'), [
+    { line: 1, target: '../sibling/README.md', reason: 'outside the repo' },
+  ])
+  assert.deepEqual(checkLinks(repo, 'docs/guide.md', 'See [s](../../sibling/README.md).\n'), [
+    { line: 1, target: '../../sibling/README.md', reason: 'outside the repo' },
+  ])
+})

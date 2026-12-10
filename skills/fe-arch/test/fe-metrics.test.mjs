@@ -73,6 +73,30 @@ test("scan counts the five import forms, not require, and edges only source spec
   assert.deepEqual([e.from, e.to, e.count, e.typeOnlyCount, e.typeOnly], ["components/archive", "components/board", 3, 1, false]);
 });
 
+test("export * from, export * as ns from and export type {…} from count as imports and edges; type-only only for the last", () => {
+  const root = tree({
+    "components/archive/A.tsx": [
+      "export * from '../board/All'",
+      "export * as ns from '../board/Ns'",
+      "export type { T } from '../board/T'",
+      "export type { U, V } from '../../lib/types'",
+      "export * from './Local'",
+    ].join("\n"),
+    "components/archive/Local.ts": "export const l = 1\n",
+    "components/board/All.ts": "export const a = 1\n",
+    "components/board/Ns.ts": "export const n = 1\n",
+    "components/board/T.ts": "export type T = 1\n",
+    "lib/types.ts": "export type U = 1\n",
+  });
+  const m = scan(root);
+  assert.equal(m.totals.imports, 5);
+  assert.equal(m.totals.typeOnlyImports, 2);
+  const toBoard = edge(m, "components/archive", "components/board");
+  assert.deepEqual([toBoard.count, toBoard.typeOnlyCount, toBoard.typeOnly], [3, 1, false]);
+  const toLib = edge(m, "components/archive", "lib");
+  assert.deepEqual([toLib.count, toLib.typeOnlyCount, toLib.typeOnly], [1, 1, true]);
+});
+
 test("inline type specifiers: all typed is type-only, mixed is not", () => {
   const all = scan(tree({ "components/archive/A.tsx": "import { type A, type B } from '../board/T'\n" }));
   assert.equal(all.totals.typeOnlyImports, 1);

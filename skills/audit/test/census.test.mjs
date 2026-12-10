@@ -693,6 +693,70 @@ test("meta.workspaces detects the pnpm workspace and its packages", () => {
   assert.deepEqual(census.meta.workspaces, { type: "pnpm", packages: ["client", "server"] });
 });
 
+/** The fixture repo with its pnpm marker removed and `files` (path → text) written in its place. */
+function workspaceRepo(files) {
+  return makeTmpRepo({
+    mutate: (repoDir) => {
+      fs.rmSync(path.join(repoDir, "pnpm-workspace.yaml"));
+      for (const [rel, text] of Object.entries(files)) fs.writeFileSync(path.join(repoDir, rel), text);
+    },
+  }).dir;
+}
+
+test("meta.workspaces: lerna.json gives a lerna workspace with no package list", () => {
+  assert.deepEqual(runCensus(workspaceRepo({ "lerna.json": "{}" })).meta.workspaces, { type: "lerna", packages: [] });
+});
+
+test("meta.workspaces: a Cargo.toml with [workspace] gives a cargo workspace; one without gives none", () => {
+  assert.deepEqual(runCensus(workspaceRepo({ "Cargo.toml": '[workspace]\nmembers = ["a"]\n' })).meta.workspaces, { type: "cargo", packages: [] });
+  assert.deepEqual(runCensus(workspaceRepo({ "Cargo.toml": '[package]\nname = "x"\n' })).meta.workspaces, { type: null, packages: [] });
+});
+
+test("meta.workspaces: go.work gives a go workspace; no marker gives none", () => {
+  assert.deepEqual(runCensus(workspaceRepo({ "go.work": "go 1.21\n" })).meta.workspaces, { type: "go", packages: [] });
+  assert.deepEqual(runCensus(workspaceRepo({})).meta.workspaces, { type: null, packages: [] });
+});
+
+test("meta.workspaces: markers are checked in the order pnpm, lerna, cargo, go", () => {
+  const all = { "lerna.json": "{}", "Cargo.toml": "[workspace]\n", "go.work": "go 1.21\n" };
+  assert.equal(runCensus(workspaceRepo(all)).meta.workspaces.type, "lerna");
+  delete all["lerna.json"];
+  assert.equal(runCensus(workspaceRepo(all)).meta.workspaces.type, "cargo");
+});
+
+test("fail-open: a section that throws lands in census.errors[name] while the other sections still build", () => {
+  const { dir } = makeTmpRepo({
+    git: true,
+    mutate: (repoDir) => {
+      fs.mkdirSync(path.join(repoDir, ".tests-sync"));
+      fs.writeFileSync(path.join(repoDir, ".tests-sync", "plan.json"), "{}");
+    },
+  });
+  const boom = {
+    get snapshot() {
+      throw new Error("checker exploded");
+    },
+  };
+  const census = runCensus(dir, { testsSync: boom });
+  assert.deepEqual(census.errors, { tests: "checker exploded" });
+  assert.equal("tests" in census, false);
+  for (const name of ["inventory", "boundary", "db", "docs", "security", "meta", "deadCode", "loc", "scope"]) assert.ok(census[name], `${name} still built`);
+});
+
+test("fail-open: a file listing that fails lands in errors.walk, skips loc and scope, and the sections still run", () => {
+  const { dir } = makeTmpRepo({ git: true });
+  // A corrupt index: rev-parse still sees a work tree, but ls-files refuses to read it.
+  fs.writeFileSync(path.join(dir, ".git", "index"), "not an index");
+  const census = runCensus(dir);
+  assert.equal(census.git, true);
+  assert.equal(typeof census.errors.walk, "string");
+  assert.ok(census.errors.walk.length > 0);
+  assert.equal("loc" in census, false);
+  assert.equal("scope" in census, false);
+  assert.deepEqual(census.inventory.locByLang, {});
+  assert.ok(census.meta, "sections still ran on the empty file list");
+});
+
 test("meta.churnTop paths are raw POSIX: unquoted non-ASCII, untrimmed padding", () => {
   const { dir } = makeTmpRepo({
     git: true,

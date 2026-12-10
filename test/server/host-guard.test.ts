@@ -20,7 +20,7 @@ describe('isAllowedHost', () => {
     expect(isAllowedHost(host)).toBe(true);
   });
 
-  it.each([undefined, '', 'evil.example', 'evil.example:4323', 'localhost.evil.example', 'ts.net.evil.example', 'evilts.net', 'server:4323', 'evil.ts.net.example.com', '::evil', 'fe80::1::2'])(
+  it.each([undefined, '', 'evil.example', 'evil.example:4323', 'localhost.evil.example', 'ts.net.evil.example', 'evilts.net', 'server:4323', 'evil.ts.net.example.com', '::evil', 'fe80::1::2', '[::1', '[', '[::1:4323', ':4323', ' ', '[]', '[]:4323'])(
     'refuses %s',
     (host) => {
       expect(isAllowedHost(host)).toBe(false);

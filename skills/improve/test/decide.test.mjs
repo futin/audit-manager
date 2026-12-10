@@ -42,6 +42,19 @@ test("score at or above target is reached with no open list", () => {
   assert.equal(r.run, N);
 });
 
+test("score exactly at the target is reached; one point under is not", () => {
+  const f = fixture();
+  f.write(N, record({ score: 90, findings: [finding("F1", "new")] }));
+  const at = decide({ ...base, repoDir: f.dir });
+  assert.equal(at.stop, "reached");
+  assert.deepEqual(at.open, []);
+  assert.equal(at.score, 90);
+  f.write(N, record({ score: 89, findings: [finding("F1", "new")] }));
+  const under = decide({ ...base, repoDir: f.dir });
+  assert.equal(under.stop, null);
+  assert.equal(under.open.length, 1);
+});
+
 test("stall rule: nothing resolved and score not up", () => {
   const f = fixture();
   f.write(P, record({ score: 80, findings: [finding("F1", "new")] }));

@@ -30,6 +30,15 @@ test("parseReportName rejects a canonical suffix format never writes (-1, -0, a 
   }
 });
 
+test("parseReportName's legacy spelling accepts a leading-zero or zero number: pinned: it aliases the plain number and is written back normalised", () => {
+  assert.deepEqual(parseReportName("2026-12-01-02-audit.md"), { date: "2026-12-01", n: 2, spelling: "legacy", ext: "md" });
+  assert.deepEqual(parseReportName("2026-12-01-0-audit.json"), { date: "2026-12-01", n: 0, spelling: "legacy", ext: "json" });
+  assert.deepEqual(parseReportName("2026-12-01-1-audit.md"), { date: "2026-12-01", n: 1, spelling: "legacy", ext: "md" });
+  // Read-only aliasing: `-02-` and `-2-` are the same report n 2, and the name written back is the normalised legacy one, never the leading-zero input.
+  assert.deepEqual(parseReportName("2026-12-01-02-audit.md"), parseReportName("2026-12-01-2-audit.md"));
+  assert.equal(formatReportName(parseReportName("2026-12-01-02-audit.md")), "2026-12-01-2-audit.md");
+});
+
 test("formatReportName(parseReportName(name)) gives every accepted name back", () => {
   for (const name of ACCEPTED) assert.equal(formatReportName(parseReportName(name)), name, name);
 });

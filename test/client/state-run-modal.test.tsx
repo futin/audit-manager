@@ -311,6 +311,14 @@ describe('RunModal: estimate tiles', () => {
     expect(tileValue('changed')).toBe(String(12 + 34));
   });
 
+  it('est. tokens is 120k per file to read: 23 files (Deep) is ~2.8M, 96 files (Quick) is ~11.5M', async () => {
+    await open({ from: 'tests' });
+    expect(tileValue('est. tokens')).toBe('~2.8M');
+    fireEvent.click(chip('Quick'));
+    expect(tileValue('files to read')).toBe('96');
+    expect(tileValue('est. tokens')).toBe('~11.5M');
+  });
+
   it('a selected dimension with changedSince null makes the Deep tiles read "—"', async () => {
     await open({ from: 'tests', state: stateWith({ tests: card('B', 84, { changedSince: null }) }) });
     expect(tileValue('files to read')).toBe('—');
@@ -323,7 +331,8 @@ describe('RunModal: estimate tiles', () => {
     fireEvent.click(chip('Ignore the ledger'));
     expect(tileValue('files to read')).toBe('96');
     expect(screen.getByText('est. tokens').closest('[title]')).toHaveAttribute('title', expect.stringMatching(/estimate/i));
-    expect(tileValue('est. tokens')).toMatch(/^~\d+(\.\d)?M$/);
+    // 96 files × 120 000 tokens per file = 11.52M.
+    expect(tileValue('est. tokens')).toBe('~11.5M');
   });
 });
 

@@ -152,6 +152,45 @@ test("validateState", () => {
   assert.ok(withState((s) => { s.dims.docs.status = "weird"; }).length > 0);
 });
 
+test("validateState rejects each broken per-entry rule with its own message", () => {
+  const r = first();
+  const check = (mutate) => {
+    const state = structuredClone(applyRun(null, r));
+    mutate(state);
+    return validateState({ ...r, state });
+  };
+  const only = (errors, re) => {
+    assert.equal(errors.length, 1, errors.join("; "));
+    assert.match(errors[0], re);
+  };
+  for (const k of ["C", "I", "M"]) {
+    for (const bad of [-1, 1.5, "2", null]) only(check((s) => { s.dims.docs[k] = bad; }), new RegExp(`state\\.dims\\.docs\\.${k} must be a whole number of at least 0`));
+  }
+  only(check((s) => { s.dims.docs.depth = "quick"; }), /state\.dims\.docs\.depth must be "audit"/);
+  only(check((s) => { delete s.dims.docs.depth; }), /state\.dims\.docs\.depth must be "audit"/);
+  for (const k of ["commit", "tier"]) only(check((s) => { s.dims.docs[k] = 7; }), new RegExp(`state\\.dims\\.docs\\.${k} must be a string or null`));
+  for (const k of ["inScope", "readShare", "changedSince"]) {
+    only(check((s) => { s.dims.docs[k] = "x"; }), new RegExp(`state\\.dims\\.docs\\.${k} must be a number or null`));
+  }
+  only(check((s) => { s.dims.docs.runId = 5; }), /state\.dims\.docs\.runId must be a run id/);
+  only(check((s) => { s.dims.docs.score = 101; }), /state\.dims\.docs\.score must be an integer from 0 to 100/);
+  only(check((s) => { s.dims.docs.grade = 1; }), /state\.dims\.docs\.grade must be a letter/);
+  // not-applicable entries
+  const na = Object.keys(applyRun(null, r).dims).find((d) => applyRun(null, r).dims[d].status === "not-applicable");
+  assert.ok(na, "fixture has a not-applicable dimension");
+  for (const bad of ["", 3, undefined]) only(check((s) => { s.dims[na].reason = bad; }), new RegExp(`state\\.dims\\.${na}\\.reason must be a non-empty string`));
+  only(check((s) => { s.dims[na].runId = null; }), new RegExp(`state\\.dims\\.${na}\\.runId must be a run id`));
+  only(check((s) => { s.dims.docs = "x"; }), /state\.dims\.docs must be an object/);
+  only(check((s) => { s.dims.perf = s.dims.docs; }), /state\.dims\.perf: not a known dimension/);
+  // overall
+  for (const bad of [null, [], "A", { grade: 1, score: 2, heldBy: null }, { grade: "A", score: "2", heldBy: null }, { grade: "A", score: 2, heldBy: 3 }, { grade: "A", score: 2 }]) {
+    only(check((s) => { s.overall = bad; }), /state\.overall must be \{ grade, score, heldBy \}, each a value or null/);
+  }
+  // dims container
+  for (const bad of [null, [], "x"]) assert.deepEqual(check((s) => { s.dims = bad; }), ["state.dims must be an object"]);
+  assert.deepEqual(validateState({ ...r, state: "x" }), ["state must be an object"]);
+});
+
 test("measuredAll", () => {
   const seven = (extra = {}) => run("20261202T100000Z-bbbb", SEVEN, extra);
   const naDb = applyRun(null, first());
