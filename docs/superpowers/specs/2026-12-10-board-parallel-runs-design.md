@@ -112,6 +112,8 @@ one-dimension Measure or an Improve of a free dimension is not affected.
     never changes the user's pick behind their back.
   - The `ApiDownError` re-read counts the launch as taken only when every dimension of the submitted claim is now in `view.busy.dims` (for All, when
     `view.live`: All is only enabled while nothing was live); otherwise the error shows. `view.live` alone is not enough: other runs were already live.
+    Each claimed dimension must also have been free in the view held before the POST (for All, that view not live); with no view before (the read on
+    open failed, so Run was enabled blind) the error shows. Added after the final review (2026-12-10).
 
 ## 6. Mocks
 

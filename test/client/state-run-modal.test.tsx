@@ -45,8 +45,9 @@ const box = (over: Partial<Box> = {}): Box => ({
   elapsedTo: null, tone: null, stepTip: null, dismissable: false, ...over
 } as Box);
 
-/** `post: 'down'` rejects the launch's fetch (an ApiDownError); `liveAfter` is what `GET …/live` answers after the first read — `'down'` rejects it. */
-type Api = { live?: Partial<RunView>; liveAfter?: Partial<RunView> | 'down'; health?: Partial<AgentsHealth>; post?: { status: number; body: unknown } | 'down' };
+/** `post: 'down'` rejects the launch's fetch (an ApiDownError); `liveAfter` is what `GET …/live` answers after the first read — `'down'` rejects it;
+ *  `liveFirst: 'down'` rejects the read on open. */
+type Api = { live?: Partial<RunView>; liveFirst?: 'down'; liveAfter?: Partial<RunView> | 'down'; health?: Partial<AgentsHealth>; post?: { status: number; body: unknown } | 'down' };
 const json = (body: unknown, status = 200) =>
   Promise.resolve({ ok: status < 400, status, headers: { get: () => 'application/json' }, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 
@@ -57,6 +58,7 @@ function mockApi(api: Api = {}) {
   const fetchMock = jest.fn((url: string, init?: { method?: string }) => {
     if (url === `/api/rows/${ID}/live`) {
       liveReads += 1;
+      if (liveReads === 1 && api.liveFirst === 'down') return Promise.reject(new TypeError('Failed to fetch'));
       if (liveReads === 1 || api.liveAfter === undefined) return json(live);
       if (api.liveAfter === 'down') return Promise.reject(new TypeError('Failed to fetch'));
       return json({ live: false, repo: null, dims: {}, allowAutoMerge: null, busy: { repo: null, dims: {}, several: null }, ...api.liveAfter });
@@ -614,6 +616,24 @@ describe('RunModal: command chip and Run', () => {
       const onLaunched = jest.fn();
       await open({ from: 'security', onLaunched, api: { post: 'down', liveAfter: busyView(['security']) } });
       fireEvent.click(chip('architecture'));
+      fireEvent.click(runBtn());
+      expect(await dlg().findByRole('alert')).toHaveTextContent(NOT_REACHABLE);
+      expect(onLaunched).not.toHaveBeenCalled();
+    });
+
+    it('the read on open failed: a tests launch the re-read shows busy is still the error (the board never saw tests free)', async () => {
+      const onLaunched = jest.fn();
+      const { fetchMock } = await open({ from: 'tests', onLaunched, api: { liveFirst: 'down', post: 'down', liveAfter: busyView(['tests']) } });
+      expect(runBtn()).toBeEnabled();
+      fireEvent.click(runBtn());
+      expect(await dlg().findByRole('alert')).toHaveTextContent(NOT_REACHABLE);
+      expect(onLaunched).not.toHaveBeenCalled();
+      expect(liveReads(fetchMock)).toBe(2);
+    });
+
+    it('the read on open failed: an All Measure the re-read shows live is still the error', async () => {
+      const onLaunched = jest.fn();
+      await open({ from: null, onLaunched, api: { liveFirst: 'down', post: 'down', liveAfter: busyView(['docs']) } });
       fireEvent.click(runBtn());
       expect(await dlg().findByRole('alert')).toHaveTextContent(NOT_REACHABLE);
       expect(onLaunched).not.toHaveBeenCalled();

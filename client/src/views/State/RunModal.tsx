@@ -211,6 +211,7 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
 
   const run = async () => {
     if ('error' in checked) return;
+    const before = view;
     setBusy(true);
     setError(null);
     try {
@@ -220,7 +221,9 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
     } catch (e) {
       // Two answers say the run view may have changed under the modal: a 409 run-live (a run claimed the dimension first) and an ApiDownError (timed
       // out, or unreachable, so the server may have taken the launch). Read the run view once for either: it redraws the pickers and notes. Only an
-      // ApiDownError can mean "taken": every dimension of the claim is busy in the fresh view, or for All a live run. A 409 keeps its own message.
+      // ApiDownError can mean "taken": every dimension of the claim is busy in the fresh view and was free in the view held before the POST, or for All
+      // a live run now and none before. With no view before (the read on open failed) the board cannot tell, so it shows the error. A 409 keeps its own
+      // message.
       const refused = e instanceof ApiError && e.code === ERROR_CODES.runLive;
       if (e instanceof ApiDownError || refused) {
         const claim = checked.ok;
@@ -236,7 +239,9 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
         if (fresh !== null) {
           applyView.current(fresh);
           const names = claim.kind === 'measure' ? claim.dims : [claim.dim];
-          const taken = names === null ? fresh.live : names.every((d) => d in fresh.busy.dims);
+          const taken =
+            before != null &&
+            (names === null ? fresh.live && !before.live : names.every((d) => d in fresh.busy.dims && !(d in before.busy.dims)));
           if (!refused && taken) {
             setBusy(false);
             onLaunched?.();

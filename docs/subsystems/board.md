@@ -195,7 +195,8 @@ schema or foreign field types, is skipped and logged once. `toBox` is one pure f
 ([`RunBox.tsx`](../../client/src/views/State/RunBox.tsx), [`RunModal.tsx`](../../client/src/views/State/RunModal.tsx)); the client refetches the view every
 5 s while it is live ([`useLiveRun`](../../client/src/hooks/useLiveRun.ts)), and once at once after the Run modal's launch is accepted. A launch the modal
 could not confirm (an `ApiDownError`: timed out or unreachable) re-reads the run view once, and counts the launch as taken, showing no error, only when every
-dimension it claimed is now in `busy.dims` (for a whole-repo Measure, when the view is live); other runs being live already is not enough. A greyed Run's hover
+dimension it claimed is now in `busy.dims` and was free in the view the modal held before the POST (for a whole-repo Measure, when the view is live now and
+was not before); other runs being live already is not enough, and with no view before (the read on open failed) the error shows. A greyed Run's hover
 uses the view's `busy`, built by [`busyOf`](../../server/src/launches/run-busy.ts) from the live holders with the same words as the 409, and the client never
 derives it from the boxes: `busy.repo` (non-null exactly when the view is live; "<whats> is|are running on this repo: a whole-repo run waits until nothing
 runs", `A run` naming a live run the gate cannot name) greys the summary's Run; `busy.dims[dim]` (one entry per dimension a live run claims, in the board's
