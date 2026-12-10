@@ -2190,6 +2190,22 @@ test("a conflict outside audits/ on an audits branch fails: merging origin/main 
   assert.equal(count(w, /gh pr merge/), 0);
 });
 
+test("a merge that fails without leaving a conflict (dirty tree, unrelated histories) fails: conflicts: <its last line>, no reconcile", async () => {
+  const s = setup();
+  const w = world(s, {
+    conflicts: [],
+    script: [moved(), { match: /merge --no-commit --no-ff origin\/main/, result: { status: 128, stderr: "fatal: refusing to merge unrelated histories\n" } }],
+    sessions: [writes(roundJson(1, { stop: "reached" }))],
+  });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  const want = `round 1 pr-audit (PR #10): merging origin/main into ${AUDIT(1)} conflicts: fatal: refusing to merge unrelated histories; PR left open`;
+  assert.ok(loop.reason.includes(want), loop.reason);
+  assert.equal(reconcileCalls(w).length, 0, "a merge that never started does not fall through to reconcile-land");
+  assert.ok(count(w, /merge --abort/) >= 1);
+  assert.equal(count(w, /gh pr merge/), 0);
+});
+
 test("reconcile refusing (exit 1) fails with its message after `reconcile refused: `, the PR left open", async () => {
   for (const why of ["scope differs (. vs src)", "duplicate run id X"]) {
     const s = setup();
@@ -2552,6 +2568,20 @@ test("resume with step.checked already true: the check does not run again", asyn
   assert.equal(loop.outcome, "reached", loop.reason);
   assert.equal(count(w, /ls-tree/), 0);
   assert.equal(reconcileCalls(w).length, 0);
+});
+
+test("the repair's reconcile-land exiting 1 or 2 fails the loop, the PR already merged, nothing repaired, step never checked", async () => {
+  for (const [status, what] of [[1, "reconcile refused"], [2, "reconcile failed (exit 2)"]]) {
+    const s = setup();
+    const w = world(s, { script: [...stale(), reconciled(REACHED, { status, stderr: "bad record\n" }), staged(`audits/${REACHED}`)], sessions: [writes(roundJson(1, { stop: "reached" }))] });
+    const loop = await drive(s, w, { watch: true });
+    assert.equal(loop.outcome, "failed", `exit ${status}`);
+    assert.ok(loop.reason.includes(`round 1 pr-audit (PR #10): ${what}: bad record; the PR is already merged, nothing repaired`), loop.reason);
+    assert.equal(count(w, /diff --cached --name-only/), 0, "a failed repair is never read as staged changes");
+    assert.equal(count(w, /commit -m chore\(audit\): reconcile/), 0);
+    assert.equal(count(w, /gh pr merge 11/), 0, "no repair PR");
+    assert.ok(!snapshots(w).some((l) => l.step?.checked === true), "step.checked is never saved over a failed repair");
+  }
 });
 
 test("the repair's own merge is not checked again (single level)", async () => {

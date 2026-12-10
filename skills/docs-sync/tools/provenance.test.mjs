@@ -1571,6 +1571,19 @@ test('report mode outside a git repository exits 2 instead of reporting nothing 
   assert.equal(r.stdout, '')
 })
 
+test('checkLinks keeps a ../ link that resolves inside the repo live, and still checks its anchor', () => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'provenance-in-'))
+  const repo = path.join(parent, 'repo')
+  fs.mkdirSync(path.join(repo, 'docs', 'subsystems'), { recursive: true })
+  fs.writeFileSync(path.join(repo, 'docs', 'overview.md'), '# Overview\n\n## Doc map\n')
+  // The same name beside the repo must not be what makes it live.
+  fs.writeFileSync(path.join(parent, 'overview.md'), '# Outside\n')
+  assert.deepEqual(checkLinks(repo, 'docs/subsystems/a.md', 'See [o](../overview.md) and [m](../overview.md#doc-map).\n'), [])
+  assert.deepEqual(checkLinks(repo, 'docs/subsystems/a.md', 'See [m](../overview.md#nope).\n'), [
+    { line: 1, target: '../overview.md#nope', reason: 'no such heading in the target doc' },
+  ])
+})
+
 test('checkLinks calls a link that resolves above the repo root dead, even when the file exists on this disk', () => {
   const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'provenance-out-'))
   const repo = path.join(parent, 'repo')

@@ -75,6 +75,12 @@ test("a skipped file read ≥ 50% → read entry", () => {
   assert.deepEqual(kinds(entries), { "k.ts#bugs": "read" });
 });
 
+test("a skipped file read < 50% → no entry: it is neither read nor dispatched, so it is not listed", () => {
+  const scope = scopeOf({ bugs: dimOf({ skipped: ["k.ts"] }) }, { "k.ts": 10 });
+  const entries = buildEntries({ scope, spansByDim: spansOf({ bugs: { "k.ts": read(1, 4) } }), tier: "deep", currentVersions: current(scope) });
+  assert.deepEqual(entries, {});
+});
+
 test("no spans for a dimension → none of its dispatched files get entries; a sharded dim records only reporting shards", () => {
   const scope = scopeOf({ bugs: dimOf({ sample: ["a.ts", "b.ts"], shards: [["a.ts"], ["b.ts"]] }) }, { "a.ts": 10, "b.ts": 10 });
   assert.deepEqual(buildEntries({ scope, spansByDim: new Map(), tier: "deep", currentVersions: current(scope) }), {});

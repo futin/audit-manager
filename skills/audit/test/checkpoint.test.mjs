@@ -51,6 +51,12 @@ test("extractReply returns null when the agent ended on a usage-limit notice, an
   assert.equal(extractReply([limit, assistant(text("I | db | q.sql:4 | c | e"))].join("\n")), "I | db | q.sql:4 | c | e");
 });
 
+test("extractReply keeps a handback delivered before a usage-limit notice: the reply was already made", () => {
+  const limit = JSON.stringify({ type: "assistant", isApiErrorMessage: true,
+    message: { role: "assistant", content: [text("You've hit your session limit · resets 5:30pm (Europe/Berlin)")] } });
+  assert.equal(extractReply([assistant(text("reading db/")), assistant(handback("I | db | q.sql:4 | c | e")), limit].join("\n")), "I | db | q.sql:4 | c | e");
+});
+
 test("extractReply returns null for a transcript with no reply and skips malformed lines", () => {
   assert.equal(extractReply([user("go"), "{not json", assistant({ type: "tool_use", name: "Grep", input: {} })].join("\n")), null);
 });
@@ -100,13 +106,14 @@ test("CLI still runs when invoked through a symlinked skills directory", () => {
   assert.equal(fs.readFileSync(out, "utf8"), "M | z.ts:1 | c\n");
 });
 
-test("CLI: an unknown flag, or --spans without --dim → exit 2 with usage, writes nothing", () => {
+test("CLI: an unknown flag, --spans without --dim, or a third positional → exit 2 with usage, writes nothing", () => {
   const home = makeHome("abc123", [assistant(text("reply"))]);
   const out = path.join(home, "out.md");
-  for (const extra of [["--bogus=x"], ["--spans", path.join(home, "spans")]]) {
+  for (const extra of [["--bogus=x"], ["--spans", path.join(home, "spans")], [path.join(home, "extra.md")]]) {
     const r = runCli(home, ["abc123", out, ...extra]);
     assert.equal(r.status, 2, extra.join(" "));
     assert.match(r.stderr, /^usage: checkpoint\.mjs/);
   }
   assert.ok(!fs.existsSync(out));
+  assert.ok(!fs.existsSync(path.join(home, "extra.md")));
 });
