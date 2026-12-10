@@ -27,8 +27,8 @@ button on it. The board stays the read-only window it is today, plus the one act
 - Pick where it runs: **Dashboard** (headless, in claude-agents-dashboard) or **Desktop** (the Claude desktop app, as backlog-manager launches). Model and
   effort are picked on Dashboard (the desktop app uses its own). Loops are Dashboard only.
 - Follow it on the card: a live box above the card's Run button with the head ("Improving · 2 of 5", "Auditing · deep"), elapsed time, the score trail
-  across rounds, the running round's steps, a **Session** button and a **PR** button. A whole-repo or several-dimension run shows the same box on every
-  card it measures and one more under the summary facts.
+  across rounds, the running round's steps, a **Session** button and a **PR** button. A whole-repo or several-dimension run shows one box under the summary facts and none on
+  the cards (changed 2026-12-10: eight copies of one session read as eight sessions).
 - Say why a run cannot start **before** the click (auto-merge off, a run already going, the dashboard not answering), not after.
 - After a merge, the new record is visible on the board without the owner pulling by hand, when that is safe.
 
@@ -99,8 +99,8 @@ From the canvas rounds and questions of 2026-12-04, as decided:
    the same line.
 6. **No Stop anywhere.** A loop is stopped from a terminal (`loop.mjs abandon --loop <dir>`, §7.7); `board.md` and the Session button's hover say so. *(Owner,
    after the builder check showed the dashboard cannot stop the driver's round sessions: terminal only, no stop file.)*
-7. **Whole-repo (or several-dimension) Measure**: started from the summary's Run; it shows the same box on every card it measures (a dimension it does not
-   measure has none), plus one box under the summary facts: "Auditing the whole repo · deep", how many dimensions, "one PR", steps, elapsed, Session, PR.
+7. **Whole-repo (or several-dimension) Measure**: started from the summary's Run; it draws no box on the cards (changed 2026-12-10: eight copies of one
+   session read as eight sessions), only one box under the summary facts: "Auditing the whole repo · deep", how many dimensions, "one PR", steps, elapsed, Session, PR.
 8. **Improve is one dimension per loop.**
 9. **Pull gap**: after a merge the host side fast-forwards the checkout's local default branch when that is safe; otherwise the box says
    "merged · pull to see it".

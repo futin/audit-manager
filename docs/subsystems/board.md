@@ -138,8 +138,9 @@ failed read is the empty shape, never an error status, and the client then shows
 
 ### Run: launches and the run view
 
-The Run button on a repo's State page starts an audit or an `/improve` loop in a session on this machine, and each dimension's card then draws that run as a
-box. The board starts nothing itself: it asks claude-agents-dashboard to spawn a session that types the command, and reads what the run writes back.
+The Run button on a repo's State page starts an audit or an `/improve` loop in a session on this machine, and the board then draws that run as a box: on the
+dimension's card for an Improve or a one-dimension Measure, and only under the State summary for a whole-repo or several-dimension Measure, which is one
+session and one PR however many dimensions it audits (it still clears an older run's box from the cards it measures). The board starts nothing itself: it asks claude-agents-dashboard to spawn a session that types the command, and reads what the run writes back.
 [`AgentsClient`](../../server/src/agents/agents.client.ts) is the one dashboard caller: reads (`/api/health`, `/api/configs`) time out after 3 s, a spawn
 (`/api/spawn`) after 15 s, every call carries `AM_AGENTS_TOKEN` as a bearer token when one is set, and the repo's dashboard project is the entry of
 `/api/configs`' `projects[]` whose `path` equals the registry path (its `dirName` is what a spawn names). Its settings come from the server's environment, which

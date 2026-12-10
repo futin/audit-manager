@@ -1722,6 +1722,14 @@ test("measure-preflight --launch, a pass: the record is started, phase audit, al
   assert.deepEqual(r.out, [`launch ${h.launchId}`]);
 });
 
+test("measure-preflight --launch drops a leading `measure` word: the record starts, never refused as an unknown dimension", async () => {
+  const h = measureHome();
+  const r = await h.pre(["--launch", h.launchId, "measure", "deep"]);
+  assert.equal(r.code, 0, r.out.join("\n"));
+  assert.equal(h.rec().status, "started");
+  assert.deepEqual(r.out, [`launch ${h.launchId}`]);
+});
+
 test("measure-preflight --launch, auto-merge off: started with allowAutoMerge false, exit 0", async () => {
   const h = measureHome({ autoMerge: false });
   const r = await h.pre(["--launch", h.launchId]);
