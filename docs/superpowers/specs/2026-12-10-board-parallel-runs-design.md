@@ -87,19 +87,24 @@ one-dimension Measure or an Improve of a free dimension is not affected.
 - `StateView.tsx`: a card's `busy` = `runView?.busy.dims[dim] ?? null`; the summary's `busy` = `runView?.busy.repo ?? null`. Boxes are unchanged: each run
   already draws on its own card (`run-view.ts`).
 - `RunModal.tsx` (opened from a free card while others run; the summary's Run cannot open it while anything runs):
-  - Opening selection: Measure and Improve both start on the card's own dimension, which is free when its Run was clickable (builder's call: the summary
-    cannot open the modal while anything runs, so the "weakest dimension" default only applies when nothing is live).
+  - Opening selection: Measure starts on the card's own dimension, which is free when its Run was clickable. Improve starts on the card's dimension when it
+    is improvable; otherwise (never measured, or at 100) on the weakest improvable dimension not in `busy.dims`, or on none (Run disabled) when every
+    improvable one is busy. That fallback is computed when the live view arrives, and only while the user has not picked in the Improve picker.
   - Measure picker: a dimension in `busy.dims` is disabled with that message as its hover; **All** is disabled while `live`, hover "Not while a dimension
-    has a run: pick the free ones" (builder's call: gating on `live`, not on `busy.dims`, covers a holder that claims only non-applicable dimensions). An
-    empty Measure selection stays empty with Run disabled instead of turning into All while `live`.
+    has a run: pick the free ones" (builder's call: gating on `live`, not on `busy.dims`, covers a holder that claims only non-applicable dimensions). The Measure
+    selection gets separate values for All (`null`) and empty (`[]`): unpicking the last chip leaves it empty with Run disabled, never All. All already
+    pressed while the view says `live` (a stale view, or a 409 re-read after an All submit) stays pressed and disabled, with Run disabled until the user picks
+    dimensions.
   - Improve picker: the same disabling and hover.
-  - Note (neutral, Run enabled) while `busy.dims` has keys: `<busy dims joined> <is|are> running on this repo, so <it is|they are> greyed: one run per
-    dimension.`
+  - Note (neutral, Run enabled) while `busy.dims` has keys: `<busy dims joined by ", "> <is|are> running on this repo, so <it is|they are> greyed: one run
+    per dimension.` — e.g. "tests, docs are running on this repo, so they are greyed: one run per dimension." and "fe-be, bugs are running on this repo, so
+    they are greyed: one run per dimension."
   - Note (red, Run disabled) when the Measure selection has more than one dimension and `busy.several` is set: `busy.several`'s message.
-  - The modal's live view is read at open (as today); until it arrives, Run stays disabled. A 409 `run-live` on submit re-reads the view once and redraws
+  - The modal's live view is read at open (as today); until it arrives, Run stays disabled; a failed read leaves Run enabled with no note and the route decides (today's rule). A 409 `run-live` on submit re-reads the view once and redraws
     the pickers and notes from it; the 409's message shows as the error. A selected dimension that has become busy stays selected (shown disabled) and Run
     stays disabled until the user picks another — builder's call: the modal never changes the user's pick behind their back.
-  - The `ApiDownError` re-read keeps its rule, testing `view.live`.
+  - The `ApiDownError` re-read counts the launch as taken only when every dimension of the submitted claim is now in `view.busy.dims` (for All, when
+    `view.live`: All is only enabled while nothing was live); otherwise the error shows. `view.live` alone is not enough: other runs were already live.
 
 ## 6. Mocks
 
@@ -112,7 +117,7 @@ spec overrides their copy (rows tagged **PB** in `00-mock-audit.md`):
 | State, a busy card's Run hover | "docs is being improved on docs: one run per dimension. The other cards can still run" | `oneRunPerDimension`: "docs is running on this repo: one run per dimension (docs)" |
 | State, summary Run hover | "tests, docs are running on this repo: the whole-repo Run waits until nothing runs. Start another dimension from its card" | `busy.repo`: "tests, docs are running on this repo: a whole-repo run waits until nothing runs" |
 | StateRunModal, busy chip hover | "tests is being improved: one run per dimension" | `busy.dims[d]` |
-| StateRunModal, neutral note | "… Any other dimension can start now." | §5's sentence, without that tail |
+| StateRunModal, neutral note | "tests and docs are being improved on this repo, so they are greyed: one run per dimension. Any other dimension can start now." / "An audit of fe-be, bugs is running, so they are greyed: one run per dimension." | names the dimensions, not the runs: "tests, docs are running on this repo, so they are greyed: one run per dimension." / "fe-be, bugs are running on this repo, so they are greyed: one run per dimension." |
 | StateRunModal, red note | "An audit of fe-be, bugs is running … Pick one dimension, or improve one." | `busy.several`: "An audit of 2 dimensions is running on this repo: one audit of several dimensions at a time" (`what` names counts, not lists) |
 
 The existing BR row for the live-run note (`situation` running, "one run per repo at a time") is replaced by these.
@@ -124,7 +129,10 @@ The existing BR row for the live-run note (`situation` running, "one run per rep
   two-dimension Measure, a second two-dimension Measure of other dimensions is 409 (several), a one-dimension Measure of a free dimension is accepted.
 - Run view: `busy.dims` holds exactly the claimed applicable dimensions; `busy.repo` joins every holder; `busy.several` is set only with a holder of more than
   one dimension; nothing live → `repo` null, `dims` empty, `several` null.
-- Client (`state-view.test.tsx`, `state-run-modal.test.tsx`): a busy card's Run is disabled with its hover, a free card's is enabled; the summary's Run is
+- Client (`state-view.test.tsx`, `state-run-modal.test.tsx`): with `docs` live and the view showing it before the POST, an `ApiDownError` on a `tests`
+  launch shows the error unless the re-read lists `tests` in `busy.dims`; a failed live-view read leaves Run enabled; unpicking the last Measure chip leaves Run
+  disabled, not All; a never-measured card's Improve opens on the weakest free improvable dimension.
+- Client, also: a busy card's Run is disabled with its hover, a free card's is enabled; the summary's Run is
   disabled while anything is live; the modal disables busy chips and All, shows the neutral note, and the red note only for a several-dimension Measure while
   `several` is set; a 409 re-reads the view.
 - Existing tests that assert "one run at a time" are updated to the new wording.
