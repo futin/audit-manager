@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { serializeLedger } from "../ledger.mjs";
+import { renderReport } from "../render-report.mjs";
 import { mergeLedgers } from "../merge-ledger.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -340,6 +341,7 @@ test("CLI: a merge commit rebuilds the newest record's state with asOf = HEAD, b
   assert.deepEqual(newest.state.basis, [ID_A, ID_B]);
   assert.deepEqual(Object.keys(newest.state.dims).sort(), ["docs", "tests"].sort());
   assert.equal(readJson(dir, "audits/2026-12-09-audit.json").state, undefined, "only the newest record is rewritten");
+  assert.equal(fs.readFileSync(path.join(dir, "audits/2026-12-09-audit-2.md"), "utf8"), renderReport(newest), "its report is re-rendered");
   assert.match(git(dir, "diff", "--cached", "--name-only"), /audits\/2026-12-09-audit-2\.json/);
   assert.equal(git(dir, "diff", "--name-only").trim(), "", "everything it wrote is staged");
 });

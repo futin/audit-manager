@@ -248,7 +248,9 @@ for (const [label, defDim, landDim, idD, idL] of [
     assert.deepEqual(mine.state.basis, [idD, idLanding], "other ids first, the landing id last");
     assert.match(mine.state.asOf, /^[0-9a-f]{40}$/);
     assert.equal(mine.state.asOf, tip);
-    for (const entry of Object.values(mine.state.dims)) assert.equal(typeof entry.changedSince, "number");
+    // Both runs measured at `base`; the default side changed README.md since, which is in the docs census scope only.
+    const changed = Object.fromEntries(Object.entries(mine.state.dims).map(([dim, e]) => [dim, e.changedSince]));
+    assert.deepEqual(changed, { docs: 1, tests: 0 });
     assert.ok(stateOf(recs) === mine.state, "stateOf returns the stored block by identity whichever record is newest by run id");
     assert.equal(readText(dir, NAME_A), defaultJson, "the default side's record is byte-identical");
     assert.equal(readText(dir, mdOf(NAME_A)), defaultMd);

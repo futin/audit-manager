@@ -197,12 +197,13 @@ serialises with sorted keys and one line per file so the ledger diffs and merges
 - [`reconcile-land.mjs`](../../skills/audit/reconcile-land.mjs) makes a landing run's audit files consistent on a branch that has just merged the default
   branch: it merges the ledger (`mergeLedgers`, default side first), moves the landing run's own colliding report pair to the next free `<date>-audit-N`,
   rebuilds the landing record's `state` as a full fold of every record with `state.asOf` set, and re-renders the report. The `/improve` driver runs it before
-  every audits-PR merge; the design is in [run-json.md](run-json.md) § Reconcile.
+  merging an audits PR whose `origin/<default>` moved (never for a Measure with no run that adds no report or several); the design is in
+  [run-json.md](run-json.md) § Reconcile.
 - [`merge-ledger.mjs`](../../skills/audit/merge-ledger.mjs) is the same for two machines, in two entry states. In *a merge stopped on conflicts* it reads the
   two ledgers from `HEAD` and `MERGE_HEAD` (also when `coverage.json` merged textually, which is not a valid merge), merges them, moves the incoming side of a
-  colliding report pair, and prints `commit the merge, then run merge-ledger.mjs again to rebuild the state`. On *a merge commit* (two parents, nothing
-  unmerged) it reads `HEAD^1` and `HEAD^2` and also rebuilds the state and report of the newest record by run id, `asOf` being `HEAD`. Either way the result is
-  staged and uncommitted. A scope mismatch or a duplicate run id exits 1 with nothing written; anywhere else it exits 2.
+  colliding report pair, and, once nothing is left unmerged, prints `commit the merge, then run merge-ledger.mjs again to rebuild the state`. On *a merge
+  commit* (two parents, nothing unmerged) it reads `HEAD^1` and `HEAD^2` and also rebuilds the state and report of the newest record by run id, `asOf`
+  being `HEAD`. Either way the result is staged and uncommitted. A scope mismatch or a duplicate run id exits 1 with nothing written; anywhere else it exits 2.
 - [`import-legacy.mjs`](../../skills/audit/import-legacy.mjs) converts markdown-only reports into schema-1 records beside them, oldest first along each
   repo's chain, with [`legacy-parse.mjs`](../../skills/audit/legacy-parse.mjs) (a pure parser) and [`legacy-chain.mjs`](../../skills/audit/legacy-chain.mjs)
   (ordering, run ids, one record per hop). It is a dry run unless given `--write`, and a writing run registers each repo unless given

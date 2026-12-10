@@ -515,7 +515,7 @@ export async function runLoop(o) {
       if (resolve === "open" && conflicts.length) return conflicts;
       await probe(wt, "merge", "--abort");
       const named = conflicts.length ? ` (${conflicts.join(", ")})` : `: ${lastLine(m.stderr || m.stdout)}`;
-      if (resolve === "spent") fail(`${where}: still conflicted after the resolve session${conflicts.length ? named : ""}; PR left open`, { conflicts });
+      if (resolve === "spent" && conflicts.length) fail(`${where}: still conflicted after the resolve session${named}; PR left open`, { conflicts });
       fail(`${where}: merging origin/${def} into ${branch} conflicts${named}; PR left open`, { conflicts });
     }
     // Three-dot, so the audits PR files the default branch brought in with this merge are not the fix branch's own.
@@ -555,7 +555,9 @@ export async function runLoop(o) {
     save();
     await git(wt, "fetch", "origin");
     const landing = (await git(wt, "rev-parse", branch)).trim();
-    const m = await probe(wt, "merge", "--no-edit", `origin/${def}`);
+    // --no-commit --no-ff: even a clean merge stays in progress (MERGE_HEAD set) until the reconcile commit concludes it, so a driver killed between
+    // the two resumes with the merge aborted (land's guard) instead of pushing a textual merge that reconcile-land never saw.
+    const m = await probe(wt, "merge", "--no-commit", "--no-ff", `origin/${def}`);
     if (m.status !== 0) {
       const conflicts = await unmerged(wt);
       const outside = conflicts.filter((f) => !f.startsWith("audits/"));
@@ -580,7 +582,7 @@ export async function runLoop(o) {
         save();
       }
     }
-    // A stopped merge is concluded by this commit; after a clean merge it records what reconcile staged, and a refusal here means nothing was staged.
+    // This commit concludes the merge (stopped on conflicts or held open by --no-commit) with what reconcile staged.
     const c = await probe(wt, "commit", "-m", `chore(audit): reconcile with ${def}`);
     if (c.status !== 0 && (await probe(wt, "status", "--porcelain", "--untracked-files=no")).stdout.trim()) {
       fail(`${where}: git commit failed: ${lastLine(c.stderr || c.stdout)}; PR left open`);
@@ -708,9 +710,11 @@ export async function runLoop(o) {
    * head the driver pushed as the landing side; commit only what it staged; ship it through `land` (which does not check its own merge, so the repair is
    * one level deep). Records `step.checked` only after all of it ran; a driver killed before that runs it again on resume.
    */
-  const repairLastWindow = async ({ n, wt, step, branch, name, repairBranch }) => {
+  const repairLastWindow = async ({ n, wt, step, branch, name: given, repairBranch }) => {
+    // A Measure with no run, resumed after its merge, names its record from the branch (three-dot, which the squash merge does not change).
+    const name = given ?? (await addedRecord(wt, branch));
     if (!name) {
-      // Nothing names the landing record (a Measure with no run, resumed after its merge), so there is nothing to reconcile from.
+      // Nothing names the landing record (none or several reports added), so there is nothing to reconcile from.
       step.checked = true;
       save();
       return;
@@ -722,7 +726,8 @@ export async function runLoop(o) {
     if (fs.existsSync(rwt)) await git(loop.repo, "worktree", "remove", "--force", rwt);
     await git(loop.repo, "worktree", "prune");
     await git(loop.repo, "worktree", "add", "--detach", rwt, tip);
-    const resumed = Boolean(step.repair?.prs?.audit);
+    // Once the repair commit exists (step.repair), a resume ships that branch: it may already be pushed, with its PR open but not yet recorded.
+    const resumed = Boolean(step.repair);
     if (!resumed) {
       const showAt = async (ref, file) => {
         const r = await probe(rwt, "show", `${ref}:audits/${file}`);
@@ -876,7 +881,6 @@ export async function runLoop(o) {
         }
       }
       const resolve = kind !== "fix" ? undefined : !step.resolved || resumeResolve ? "open" : "spent";
-      if (state !== "conflicted") resumeResolve = false;
       if (state === "conflicted") {
         if (resolve === "open") {
           resumeResolve = false;
@@ -894,6 +898,8 @@ export async function runLoop(o) {
           await pushed(await runResolve(n, wt, step, branch, pr, true));
           continue;
         }
+        // A clean update: the conflict the killed resolve session was resuming is gone, so a later one is a new conflict after the resolve step.
+        resumeResolve = false;
         await pushed((await git(wt, "rev-parse", branch)).trim());
         continue;
       }

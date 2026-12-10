@@ -49,6 +49,7 @@ describe('toBox: the §6 table', () => {
     const ci = at('ci-fix');
     expect(ci).toMatchObject({ stepAt: 'fix PR', stepTip: 'fixing a red check' });
     expect(at('pr-fix').stepTip).toBeNull();
+    expect(at('resolve')).toMatchObject({ stepAt: 'fix PR', stepTip: 'resolving a merge conflict' });
   });
 
   it('the loop hover carries the stop command, and the round session beats the launch one', () => {
