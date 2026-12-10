@@ -50,7 +50,9 @@ test("inventory.biggestFiles is sorted descending by loc and capped at 20", () =
   const { biggestFiles } = census.inventory;
   assert.ok(biggestFiles.length <= 20);
   assert.ok(biggestFiles.length > 0);
-  assert.ok(biggestFiles[0].loc >= biggestFiles.at(-1).loc);
+  for (let i = 1; i < biggestFiles.length; i++) {
+    assert.ok(biggestFiles[i - 1].loc >= biggestFiles[i].loc, `${biggestFiles[i - 1].path} (${biggestFiles[i - 1].loc}) before ${biggestFiles[i].path} (${biggestFiles[i].loc})`);
+  }
 });
 
 test("oversize files are excluded from content scans but still counted", () => {
@@ -90,7 +92,9 @@ test("CLI contract: valid repo exits 0 with JSON, missing repo exits 1", () => {
   assert.equal(missing.status, 1);
 });
 
-test("fail-open: an unreadable file does not crash the census", () => {
+test("fail-open: an unreadable file does not crash the census, and the other sections still report", (t) => {
+  const readable = makeTmpRepo();
+  const baseline = runCensus(readable.dir);
   const { dir } = makeTmpRepo({
     mutate: (repoDir) => {
       fs.chmodSync(path.join(repoDir, "server", "index.ts"), 0o000);
@@ -101,6 +105,21 @@ test("fail-open: an unreadable file does not crash the census", () => {
   assert.equal(result.status, 0, result.stderr);
   const parsed = JSON.parse(result.stdout);
   assert.ok(parsed.inventory, "expected inventory to still be present");
+  for (const key of ["tests", "docs", "meta", "boundary", "security", "db", "loc"]) assert.ok(parsed[key], `expected ${key} to still be present`);
+  assert.deepEqual(parsed.boundary.feDirs, baseline.boundary.feDirs);
+  assert.deepEqual(parsed.boundary.beDirs, baseline.boundary.beDirs);
+  assert.equal(parsed.inventory.fileCount, baseline.inventory.fileCount, "an unreadable file is still counted");
+
+  // Root (or a filesystem that ignores modes) can still read the file, so the skip assertions only apply when it really is unreadable.
+  let readableAnyway = true;
+  try {
+    fs.readFileSync(path.join(dir, "server", "index.ts"));
+  } catch {
+    readableAnyway = false;
+  }
+  if (readableAnyway) return t.skip("the process can read a mode-000 file (root?)");
+  assert.equal(parsed.inventory.biggestFiles.some((f) => f.path === "server/index.ts"), false, "the unreadable file has no loc, so it is not ranked");
+  assert.ok(parsed.inventory.locByLang.ts < baseline.inventory.locByLang.ts, "its lines are not counted");
 });
 
 test("boundary.feDirs includes client, boundary.beDirs includes server", () => {

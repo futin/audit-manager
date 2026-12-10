@@ -439,8 +439,14 @@ test("CLI: a side adds a record whose run id an existing record already carries,
 test("CLI: a record both sides already hold (not added by this merge) is not a duplicate of its own name", () => {
   const a = "audits/2026-12-09-audit.json";
   const dir = addedRecords({ "2026-12-09-audit.json": json(mkRun(ID_A, "docs", a, null)) }, { "a.txt": "a\n" }, { "b.txt": "b\n" });
+  const before = fs.readFileSync(path.join(dir, a), "utf8");
   const r = run(dir);
   assert.equal(r.status, 0, r.stderr);
+  assert.equal(fs.readFileSync(path.join(dir, a), "utf8"), before, "the shared record is unchanged");
+  assert.equal(readJson(dir, a).runId, ID_A);
+  assert.equal(fs.existsSync(path.join(dir, "audits", "2026-12-09-audit-2.json")), false);
+  assert.equal(fs.existsSync(path.join(dir, "audits", "2026-12-09-audit-2.md")), false);
+  assert.doesNotMatch(r.stdout, /renamed theirs|dropped theirs/);
 });
 
 test("CLI: an add/add on one name where theirs is the same run (identical outside state and reportPath) restores ours for the whole group, no -audit-2", () => {

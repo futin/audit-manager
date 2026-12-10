@@ -84,6 +84,16 @@ test("stripCode: a fence closes only on the same char at least as long; an unclo
   assert.equal(stripCode(src).split("\n").length, src.split("\n").length);
 });
 
+test("stripCode: a backtick fence whose info string holds a backtick does not open a fence", () => {
+  assert.deepEqual(linkTargets("```a`b`\n[x](dead.md)\n"), ["dead.md"]);
+  // the same info string on a tilde fence is legal, so that fence does open and hides the link
+  assert.deepEqual(linkTargets("~~~a`b`\n[x](dead.md)\n~~~\n"), []);
+});
+
+test("stripCode: a closing fence with trailing text does not close the fence", () => {
+  assert.deepEqual(linkTargets("```\n[x](in.md)\n``` x\n[y](still-in.md)\n```\n[z](out.md)\n"), ["out.md"]);
+});
+
 test("stripCode: a code span does not run across a blank line", () => {
   assert.deepEqual(linkTargets("a `open\n\n[x](x.md) `b`"), ["x.md"]);
 });

@@ -1,10 +1,18 @@
 import { LAUNCH_TIMEOUT_MS } from '../../client/src/lib/api';
 import { AGENTS_TIMEOUT_MS, AgentsClient, SPAWN_TIMEOUT_MS } from '../../server/src/agents/agents.client';
-import { deadUrl, startStub } from './agents-stub';
+import { deadUrl, startStub as startRawStub } from './agents-stub';
 
 const OFF = { reachable: false, spawnAvailable: false, desktopAvailable: false, spawnMaxPermission: null };
 const saved = { ...process.env };
-afterEach(() => {
+// Every stub a test opens is closed after it, pass or fail (close is idempotent), so a failing assert leaves no server or socket behind.
+const opened: Awaited<ReturnType<typeof startRawStub>>[] = [];
+const startStub: typeof startRawStub = async (routes) => {
+  const stub = await startRawStub(routes);
+  opened.push(stub);
+  return stub;
+};
+afterEach(async () => {
+  await Promise.all(opened.splice(0).map((s) => s.close()));
   for (const k of ['AM_AGENTS_URL', 'AM_AGENTS_PUBLIC_URL', 'AM_AGENTS_TOKEN']) {
     if (saved[k] === undefined) delete process.env[k];
     else process.env[k] = saved[k];
