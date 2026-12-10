@@ -67,8 +67,8 @@ function touched(e: RunEntry, input: RunViewInput): string[] {
 
 const isSummary = (e: RunEntry, dims: string[]) => e.launch.kind !== 'audit' && (e.launch.kind === 'measure' || e.loop?.kind === 'measure') && (dims.length > 1 || e.launch.dims === null);
 
-/** The run view without `what`, which `LaunchesService.live` adds from the busy gate. */
-export function buildRunView(input: RunViewInput): Omit<RunView, 'what'> {
+/** The run view without `busy`, which `LaunchesService.live` adds from the busy gate. */
+export function buildRunView(input: RunViewInput): Omit<RunView, 'busy'> {
   const runs = collectRuns(input);
   const boxOf = (e: RunEntry, summary?: number): Box => toBox({ launch: e.launch, loop: e.loop, liveness: e.liveness, agentsPublicUrl: input.agentsPublicUrl, summary });
 

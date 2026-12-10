@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { StateView } from '../../client/src/views/State/StateView';
 import { BANDS } from '../bands';
 import { toBox, type LaunchRec, type LoopRec } from '../../shared/run-box';
-import type { Box, Measurement, Meta, RowSummary, RunView, StateCard, StateView as StateViewData } from '../../shared/types';
+import type { Box, Measurement, Meta, RowSummary, RunBusy, RunView, StateCard, StateView as StateViewData } from '../../shared/types';
 
 const DIMS = ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security'];
 const meta: Meta = { projectsRoot: '/p', registryCount: 3, dimensions: DIMS, bands: BANDS };
@@ -313,12 +313,12 @@ const loopRec = (extra: Partial<LoopRec> = {}): LoopRec => ({ loopId: 'P1', kind
 const pr = (n: number, extra: object = {}) => ({ number: n, url: `https://gh/pull/${n}`, ...extra });
 const boxOf = (l: LaunchRec, p: LoopRec | null, liveness: Parameters<typeof toBox>[0]['liveness'] = live, summary?: number): Box =>
   toBox({ launch: l, loop: p, liveness, agentsPublicUrl: 'http://localhost:4173', summary });
-const view = (dims: Record<string, Box>, o: { repo?: Box | null; live?: boolean; what?: string | null } = {}): RunView => ({
+const view = (dims: Record<string, Box>, o: { repo?: Box | null; live?: boolean; what?: string | null; busyDims?: Record<string, string> } = {}): RunView => ({
   live: o.live ?? true,
   repo: o.repo ?? null,
   dims,
   allowAutoMerge: null,
-  what: o.what !== undefined ? o.what : (o.live ?? true) ? 'tests' : null
+  busy: { repo: (o.what !== undefined ? o.what : (o.live ?? true) ? 'tests' : null) === null ? null : `${o.what ?? 'tests'} is running on this repo: one run per dimension`, dims: o.busyDims ?? {}, several: null } satisfies RunBusy
 });
 const improving = () =>
   boxOf(
@@ -350,16 +350,36 @@ describe('StateView live boxes', () => {
   const liveCalls = (f: jest.Mock) => f.mock.calls.filter(([u]) => u === `/api/rows/${ID}/live`).length;
   const runButton = (dim: string) => within(dimCard(dim)).getByRole('button', { name: 'Run' });
 
-  it('greys every Run with the run-live hover while a run is live, the summary too', async () => {
-    await show(view({ tests: improving() }));
-    const tip = 'tests is running on this repo: one run at a time';
-    for (const dim of ['architecture', 'tests', 'security']) {
+  it('greys only the cards a live run claims, with the gate sentence, and the summary with the repo sentence', async () => {
+    const dims = { tests: 'tests is running on this repo: one run per dimension (tests)', docs: 'docs is running on this repo: one run per dimension (docs)' };
+    await show(view({ tests: improving() }, { busyDims: dims }));
+    for (const dim of ['tests', 'docs']) {
       expect(runButton(dim)).toBeDisabled();
-      expect(runButton(dim)).toHaveAttribute('title', tip);
+      expect(runButton(dim)).toHaveAttribute('title', dims[dim as 'tests' | 'docs']);
     }
+    expect(runButton('security')).toBeEnabled();
+    expect(runButton('security')).not.toHaveAttribute('title');
     const sumRun = summary().getByRole('button', { name: 'Run' });
     expect(sumRun).toBeDisabled();
-    expect(sumRun).toHaveAttribute('title', tip);
+    expect(sumRun).toHaveAttribute('title', 'tests is running on this repo: one run per dimension');
+  });
+
+  it('keeps every card Run enabled when the view is live but the gate names no dimension; the summary is greyed', async () => {
+    await show(view({}, { what: 'A run' }));
+    for (const dim of ['architecture', 'tests', 'security']) expect(runButton(dim)).toBeEnabled();
+    expect(summary().getByRole('button', { name: 'Run' })).toBeDisabled();
+  });
+
+  it('enables every Run, the summary too, when nothing is live', async () => {
+    await show(view({}, { live: false }));
+    for (const dim of ['architecture', 'tests', 'docs', 'security']) expect(runButton(dim)).toBeEnabled();
+    expect(summary().getByRole('button', { name: 'Run' })).toBeEnabled();
+  });
+
+  it('draws an ended box on docs and keeps its Run enabled when nothing is live', async () => {
+    await show(view({ docs: reached() }, { live: false }));
+    expect(within(box('docs')).getByText(/reached/i)).toBeInTheDocument();
+    expect(runButton('docs')).toBeEnabled();
   });
 
   it('keeps Run enabled when the only box is an opened PR, and draws the box', async () => {
@@ -462,7 +482,7 @@ describe('StateView live boxes', () => {
   });
 
   it.each([
-    [409, { message: 'tests is running on this repo: one run at a time', code: 'run-live' }],
+    [409, { message: 'tests is running on this repo: one run per dimension (tests)', code: 'run-live' }],
     [404, { message: 'no such run' }]
   ])('a dismissal the server answers %i keeps the box', async (status, body) => {
     const fetchMock = await show(view({ tests: launchOnly() }, { live: false }));
@@ -476,11 +496,11 @@ describe('StateView live boxes', () => {
 
   it('a box with no word keeps the run live and still carries ×', async () => {
     const quiet = boxOf(launchRec(), null, { state: 'live', noWord: true, quietMin: 7 });
-    await show(view({ runtime: quiet }));
+    await show(view({ runtime: quiet }, { busyDims: { runtime: 'tests is running on this repo: one run per dimension (runtime)' } }));
     const b = within(box('runtime'));
     expect(b.getByText('no word from the run for 7 min')).toBeInTheDocument();
     expect(b.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
-    expect(runButton('tests')).toBeDisabled();
+    expect(runButton('runtime')).toBeDisabled();
   });
 
   it('draws the summary box under the facts for a whole-repo Measure, and no box on the cards', async () => {

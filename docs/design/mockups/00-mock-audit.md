@@ -1,13 +1,13 @@
 # Mock audit — the board as currently designed
 
-Source: Design canvas "Audit Manager" (https://claude.ai/artifact/73RHR3qiY4fdzt16HzYzbD), its one page `Audit board — current`, canvas Version 27 (State and StateRunModal: version 1796406798-da40, 2026-12-04). The
+Source: Design canvas "Audit Manager" (https://claude.ai/artifact/73RHR3qiY4fdzt16HzYzbD), its one page `Audit board — current`, canvas Version 27 (State and StateRunModal: version 1796911396-8e74, 2026-12-10). The
 `.dc.html` files here are that page's boards; `html/` holds static renders of them, made by `node docs/design/render-mocks.mjs` (initial state, no
 interaction). This folder and the canvas always hold the latest design only; older versions live in git history and the canvas's version list.
 
 **The spec wins.** Where a mock and a spec disagree, build what the spec says. Every known difference is listed below, with the spec that owns it;
 anything not listed, the mock is the layout to match. A spec that changes the design updates the boards here and its rows below in the same branch.
 
-Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-design.md), **HS** = [health score](../../superpowers/specs/2026-11-30-health-score-design.md), **CR** = [CI + releases](../../superpowers/specs/2026-12-01-ci-release-design.md), **RS** = [repo state](../../superpowers/specs/2026-12-03-repo-state-design.md), **RT** = [Run and Trends redesign](../../superpowers/specs/2026-12-03-run-trends-design.md), **#50** = backlog item [#50](https://github.com/futin/audit-manager/issues/50) (no spec; a bug fix), **BR** = [board Run](../../superpowers/specs/2026-12-04-board-run-design.md).
+Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-design.md), **HS** = [health score](../../superpowers/specs/2026-11-30-health-score-design.md), **CR** = [CI + releases](../../superpowers/specs/2026-12-01-ci-release-design.md), **RS** = [repo state](../../superpowers/specs/2026-12-03-repo-state-design.md), **RT** = [Run and Trends redesign](../../superpowers/specs/2026-12-03-run-trends-design.md), **#50** = backlog item [#50](https://github.com/futin/audit-manager/issues/50) (no spec; a bug fix), **BR** = [board Run](../../superpowers/specs/2026-12-04-board-run-design.md), **PB** = [board parallel runs](../../superpowers/specs/2026-12-10-board-parallel-runs-design.md).
 
 | Spec | Mock | Where | Mock draws | Spec says |
 |---|---|---|---|---|
@@ -78,19 +78,23 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | RT | Trends | Lines table, Low – high cells | "76 – 83" (en dash with spaces) | "76–83": an en dash with no spaces, the spec's "min–max" |
 | RT | Run, Trends, State | C grade chip, score bar, sparkline point | the mock's mustard #cdb93a | the daylight theme's `--mustard` #5f530b, darkened by `shared/theme.css`'s contrast guard so the token also passes as text; a C draws darker than the mock |
 | BR | State, StateRunModal | runs, scores, sessions, PRs, times | sample values (tests loop, runtime audit, a whole-repo audit) | live from `AM_HOME/launches/*.json` and `AM_HOME/improve/*/loop.json` (BR §6); nothing drawn when the repo has no run |
-| BR | State | Tweak `running` | five states on one board | not a control: one state per row of BR §6's table, chosen by the data |
+| BR | State | Tweak `running` | six states on one board | not a control: one state per row of BR §6's table, chosen by the data |
 | BR | State | live box, states | running, needs you, reached | also starting ("Waiting for you in the app" on Desktop), failed, lost, refused, stopped at budget / stalled, opened ("PR open · merge it", amber), and "merged · pull to see it" (BR §6) |
 | BR | State | Session button, Desktop run | the same Session button | opens `claude://resume?session=<id>`; a Dashboard run opens the dashboard's session page at `AM_AGENTS_PUBLIC_URL` |
 | BR | StateRunModal | Measure command chip | `/audit [deep] [serial] [full] [dims]` | `/improve measure [deep] [serial] [full] [dims]`, the command the session is given (BR §5.1) |
 | BR | StateRunModal | tiles "files to read", "est. tokens" | fixed sample numbers | estimates from the state block and ledger, labelled as such (BR §8) |
-| BR | StateRunModal | Tweak `situation` | four states | notes from what the board knows: a live run, the dashboard's health, auto-merge when a past preflight recorded it (BR §8, §10) |
+| BR | StateRunModal | Tweak `situation` | five states | notes from what the board knows: a live run, the dashboard's health, auto-merge when a past preflight recorded it (BR §8, §10) |
 | BR | StateRunModal | Target field | letter chips and a score | same; letters whose band floor is at or below the current score disabled; score 1–100 above the current score |
 | BR | State | box for an `/audit` typed in a terminal | not drawn | the same box: "Auditing · quick/deep", sub "typed in a terminal", elapsed, no steps; ends "Audited" (BR §6, §7.6) |
 | BR | State | Session button hover | "Opens this run’s session in claude-agents-dashboard…" / "…in the desktop app…" | same, plus on a loop: "To stop it, run:" and the loop's full `stopCommand` from `loop.json` (BR §4 decision 6, §6, §7.7) |
 | BR | State | ended and final-audit boxes | reached, needs you, budget only | also "Measured", "Stopped", "Improving · final audit", and a "<k> PRs" list of PR buttons (BR §6) |
-| BR | StateRunModal | live-run note (`situation` running) | "tests is being improved on this repo (round 2 of 3). One run per repo at a time." | the `run-live` message, the words the greyed Run carries: "<what> is running on this repo: one run at a time" (BR §5, §8) |
 | BR | StateRunModal | Improve auto-merge note | red, Run disabled | same text plus "(as last seen; the session checks again)"; Run stays enabled, since the value is a past preflight's (BR §8) |
 | BR | StateRunModal | Improve dimension never scored | not drawn | disabled with "measure it first" (BR §8) |
 | BR | StateRunModal | Improve with no dimension below 100 | not drawn | the tab reads "Nothing to improve: no scored dimension is below 100", Run disabled (BR §8) |
 | BR | State | "<k> PRs" button on reached, stopped and budget boxes | "3 PRs" with the external-link arrow | no arrow: it opens the list of the loop's PRs in the box, and each PR button in the list carries the arrow (BR §6) |
 | BR | StateRunModal | stat tiles' labels | "input tokens, estimated", "files since measured" | "est. tokens", "changed": the names BR §8 gives the tiles, the first still labelled an estimate |
+| PB | State | busy card's Run hover | "docs is being improved on docs: one run per dimension. The other cards can still run" | `busy.dims[dim]`, `oneRunPerDimension`'s words: "docs is running on this repo: one run per dimension (docs)" (PB §4) |
+| PB | State | summary Run hover while anything runs | "tests, docs are running on this repo: the whole-repo Run waits until nothing runs. Start another dimension from its card" | `busy.repo`: "tests, docs are running on this repo: a whole-repo run waits until nothing runs" (PB §4) |
+| PB | StateRunModal | busy dimension chip hover | "tests is being improved: one run per dimension" | `busy.dims[d]` (PB §5) |
+| PB | StateRunModal | neutral note (`situation` two loops / audit of fe-be, bugs) | "tests and docs are being improved on this repo, so they are greyed: one run per dimension. Any other dimension can start now." / "An audit of fe-be, bugs is running, so they are greyed: one run per dimension." | names the busy dimensions: "tests, docs are running on this repo, so they are greyed: one run per dimension." / "fe-be, bugs are running on this repo, so they are greyed: one run per dimension." (PB §5) |
+| PB | StateRunModal | red note (`situation` audit of fe-be, bugs) | "An audit of fe-be, bugs is running … Pick one dimension, or improve one." | `busy.several`: "An audit of 2 dimensions is running on this repo: one audit of several dimensions at a time" (PB §4) |

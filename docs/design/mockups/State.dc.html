@@ -249,7 +249,7 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
       </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"running":{"editor":"enum","options":["loop on tests","audit on runtime","audit in Desktop on runtime","audit on the whole repo","nothing"],"default":"loop on tests"},"$preview":{"width":1280,"height":1440}}'>
+<script type="text/x-dc" data-dc-script data-props='{"running":{"editor":"enum","options":["loops on tests and docs","loop on tests","loop on tests + audit of fe-be, bugs","audit in Desktop on runtime","audit on the whole repo","nothing"],"default":"loops on tests and docs"},"$preview":{"width":1280,"height":1440}}'>
 class Component extends DCLogic {
   renderVals() {
     const band = (n) => n >= 90 ? 'A' : n >= 75 ? 'B' : n >= 60 ? 'C' : n >= 45 ? 'D' : n >= 30 ? 'E' : 'F';
@@ -267,7 +267,7 @@ class Component extends DCLogic {
       { name: 'bugs', score: 83, kind: 'audit', date: '29 Nov', age: 4, files: 9, total: 212, read: 81, C: 0, I: 0, M: 2 },
       { name: 'security', score: 100, kind: 'audit', date: '1 Dec', age: 2, files: 2, total: 58, read: 100, C: 0, I: 0, M: 0 }
     ];
-    // Run from the board. One run per repo at a time (the Tweak picks which); an ended loop keeps its outcome on the card until dismissed or the next run.
+    // Run from the board. One run per dimension at a time (the Tweak picks which); an ended loop keeps its outcome on the card until dismissed or the next run.
     // A trail is the dimension's score after each round's audit, null = the round still running. The card above it is the checkout's newest record, so it
     // lags the trail until the checkout pulls the merged audit. The steps are the running round's only: every round of a loop repeats them.
     const trail = (scores) => scores.flatMap((n, i) => [
@@ -280,18 +280,31 @@ class Component extends DCLogic {
     const DESK = { txt: 'Session', ext: false, tip: 'Opens this run’s session in the desktop app, where it was started' };
     const pr = (txt) => ({ txt, ext: true, tip: 'Opens on GitHub' });
     const ROUND = 'The steps of the round that is running: one session audits and fixes, then the audits PR and the fix PR each wait for their checks and merge. Every round repeats them';
-    const running = this.props.running ?? 'loop on tests';
-    const desktop = running === 'audit in Desktop on runtime';
-    const runner = running === 'loop on tests' ? 'tests' : running === 'audit on runtime' || desktop ? 'runtime' : running === 'audit on the whole repo' ? 'all' : null;
+    // One run per DIMENSION (board parallel runs, 10 Dec). A card's Run greys only while a live run claims that dimension; the others stay free.
+    const running = this.props.running ?? 'loops on tests and docs';
+    const loops = running === 'loops on tests and docs' ? ['tests', 'docs'] : running.startsWith('loop on tests') ? ['tests'] : [];
+    const measure = running === 'audit on the whole repo' ? 'all' : running.endsWith('fe-be, bugs') ? ['fe-be', 'bugs'] : null;
+    const LOOP = {
+      tests: { head: 'Improving · 2 of 5', time: '24 min', trail: trail([84, 91, null]), steps: steps(['audit + fix', 'audits PR', 'fix PR'], 1), stepsTip: ROUND, links: [DASH, pr('PR #212')] },
+      docs: { head: 'Improving · 1 of 3', time: '6 min', trail: trail([null]), steps: steps(['audit + fix', 'audits PR', 'fix PR'], 0), stepsTip: ROUND, links: [DASH] }
+    };
     const LIVE = {
-      tests: runner === 'tests' ? { head: 'Improving · 2 of 5', time: '24 min', trail: trail([84, 91, null]), steps: steps(['audit + fix', 'audits PR', 'fix PR'], 1), stepsTip: ROUND, links: [DASH, pr('PR #212')] } : null,
-      runtime: runner === 'runtime' ? { head: 'Auditing · deep', time: '6 min', steps: steps(['audit', 'PR', 'merge'], 0), stepsTip: 'The steps of this audit', links: [desktop ? DESK : DASH] } : null,
       security: { tone: 'ok', head: 'Reached 100', time: '41 min', trail: trail([88, 100]), reason: '1 fix round · 3 PRs merged', links: [pr('3 PRs')] },
       bugs: { tone: 'need', head: 'Needs you', time: '18 min', trail: trail([64, 83]), reason: '2 findings left, both disputed. Nothing more to fix unattended.', links: [DASH] }
     };
-    // One audit of the whole repo (or of several dimensions) has its box in the summary and shows on every card it measures: Session and, once it is open, the PR. No box has a Stop: a run is stopped from its session.
-    const WHOLE = { head: 'Auditing · deep', time: '9 min', steps: steps(['audit', 'PR', 'merge'], 1), stepsTip: 'The steps of this audit: one audit, one PR for every dimension', links: [DASH, pr('PR #214')] };
-    const BUSY = (runner === 'all' ? 'An audit of the whole repo' : runner) + ' is running on this repo: one run at a time';
+    for (const d of loops) LIVE[d] = LOOP[d];
+    // A one-dimension audit has its box on its card. Desktop: its Session button opens the app.
+    const desk = running === 'audit in Desktop on runtime';
+    if (desk) LIVE.runtime = { head: 'Auditing · deep', time: '6 min', steps: steps(['audit', 'PR', 'merge'], 0), stepsTip: 'The steps of this audit', links: [DESK] };
+    // A Measure of several dimensions (or the whole repo) is one session and one PR: its box sits in the summary only, and greys the cards it measures.
+    const mDims = measure === 'all' ? D.filter((d) => d.score !== null).map((d) => d.name) : measure || [];
+    const mWhat = measure === 'all' ? 'An audit of the whole repo' : measure ? 'An audit of ' + measure.join(', ') : '';
+    for (const d of mDims) delete LIVE[d];
+    const WHOLE = { head: 'Auditing · deep', time: '9 min', steps: steps(['audit', 'PR', 'merge'], 1), stepsTip: 'The steps of this audit: one audit, one PR for every dimension it measures', links: [DASH, pr('PR #214')] };
+    const holderOf = (name) => loops.includes(name) ? name + ' is being improved' : desk && name === 'runtime' ? 'An audit of runtime is running' : mDims.includes(name) ? mWhat + ' is running' : null;
+    const busyDims = D.filter((d) => holderOf(d.name)).map((d) => d.name);
+    const applicable = D.filter((d) => d.score !== null).map((d) => d.name);
+    const runner = null, BUSY = '';
     const ran = D.filter((d) => d.score !== null);
     const mean = Math.round(ran.reduce((x, d) => x + d.score, 0) / ran.length);
     const low = Math.min(...ran.map((d) => d.score));
@@ -304,11 +317,11 @@ class Component extends DCLogic {
       const ago = !measured ? '' : d.age === 0 ? 'today' : d.age === 1 ? '1 day ago' : d.age + ' days ago';
       const num = (n, k) => !measured ? { cls: 'z', txt: '–' } : { cls: n ? k : 'z', txt: n };
       const c = num(d.C, 'c'), i = num(d.I, 'i'), m = num(d.M, '');
-      const isRunner = measured && (runner === 'all' || d.name === runner), x = (runner === 'all' ? (measured ? WHOLE : null) : LIVE[d.name]) || null, blocked = !!runner;
+      const isRunner = measured && (loops.includes(d.name) || (desk && d.name === 'runtime')), x = LIVE[d.name] || null, runHold = holderOf(d.name), blocked = !!runHold;
       return { live: !!x, lvCls: 'lv' + (x && x.tone ? ' ' + x.tone : ''), dotCls: isRunner ? 'dot live' : 'dot', head: x ? x.head : '', headTime: x && !isRunner ? x.time : '', footTime: x && isRunner && x.trail ? x.time : '', linkTime: x && isRunner && !x.trail ? x.time : '',
         hasMid: !!(x && x.trail), hasTrail: !!(x && x.trail), trail: (x && x.trail) || [], hasSteps: !!(x && x.steps), steps: (x && x.steps) || [], stepsTip: (x && x.stepsTip) || '', hasReason: !!(x && x.reason), reason: x ? x.reason : '',
         links: x ? x.links : [], canDismiss: !!x && !isRunner,
-        runStyle: blocked ? 'background:var(--steel);color:var(--ink3);pointer-events:none' : '', runTip: blocked ? BUSY : 'Run an audit or an improve loop on ' + d.name,
+        runStyle: blocked ? 'background:var(--steel);color:var(--ink3);pointer-events:none' : '', runTip: blocked ? runHold + ' on ' + d.name + ': one run per dimension. The other cards can still run' : 'Run an audit or an improve loop on ' + d.name,
         cmdTip: 'Copy /audit ' + d.name, ...d, g, measured, unmeasured: !measured, holds, score: measured ? d.score : '', pct: measured ? d.score : 0,
         grCls: cls(g) + (stale ? ' stale' : ''), barCls: 'b' + cls(g).slice(1), cardCls: stale ? 'stale' : measured ? '' : 'off',
         hasFlag: !!flag, flag, flagCls: stale ? 'a' : 'k', kindCls: d.kind === 'check' ? 'g' : 'k', hasAudit: !!d.audit,
@@ -326,8 +339,9 @@ class Component extends DCLogic {
       { day: '29 Nov', kind: 'deep', kCls: 'k', depth: '6 of 7', dims: ['fe-be', 'tests', 'docs', 'bugs', 'runtime', 'security'], cost: '17.3M input', g: 'B', score: 78, delta: '= 78', dCls: 'eq' },
       { day: '12 Nov', kind: 'full', kCls: 'k', depth: 'deep · all 7', dims: ['every dimension'], cost: '19.7M input', g: 'B', score: 78, delta: 'first state', dCls: 'eq' }
     ].map((r) => ({ ...r, cls: cls(r.g) }));
-        return { repoLive: runner === 'all', repoHead: 'Auditing the whole repo · deep', repoSub: dims.filter((d) => d.live).length + ' dimensions · one PR', repoTime: WHOLE.time, repoSteps: WHOLE.steps, repoSessionTip: DASH.tip, repoPr: 'PR #214', repoRunStyle: 'flex:none' + (runner ? ';background:var(--steel);color:var(--ink3);pointer-events:none' : ''),
-          repoRunTip: runner ? BUSY : 'Audit the whole repo or any dimensions, or improve one', dims, runs, ovScore, ovG: band(ovScore), ovCls: cls(band(ovScore)), ovHeld: holder ? `capped by ${holder} (${low} + 15) · average ${mean}` : `average of ${ran.length} dimensions` };
+        const repoBlocked = busyDims.length > 0;
+        return { repoLive: !!measure, repoHead: measure === 'all' ? 'Auditing the whole repo · deep' : 'Auditing ' + mDims.join(', ') + ' · deep', repoSub: mDims.length + ' dimensions · one PR', repoTime: WHOLE.time, repoSteps: WHOLE.steps, repoSessionTip: DASH.tip, repoPr: 'PR #214', repoRunStyle: 'flex:none' + (repoBlocked ? ';background:var(--steel);color:var(--ink3);pointer-events:none' : ''),
+          repoRunTip: measure ? mWhat + ' is running on this repo: the whole-repo Run waits until nothing runs' : busyDims.length ? busyDims.join(', ') + (busyDims.length > 1 ? ' are' : ' is') + ' running on this repo: the whole-repo Run waits until nothing runs. Start another dimension from its card' : 'Audit the whole repo or any dimensions, or improve one', dims, runs, ovScore, ovG: band(ovScore), ovCls: cls(band(ovScore)), ovHeld: holder ? `capped by ${holder} (${low} + 15) · average ${mean}` : `average of ${ran.length} dimensions` };
   }
 }
 </script>

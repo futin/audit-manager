@@ -10,10 +10,8 @@ import { amHome } from '../paths';
 import { RegistryService } from '../registry/registry.service';
 import { RowsService } from '../rows/rows.service';
 import { SKILL, type Skill } from '../skill/skill';
+import { busyOf, dismissText, repoBusyText, severalHolder, severalText } from './run-busy';
 import { buildRunView, collectRuns, wellFormedLaunch, wellFormedLoop } from './run-view';
-
-/** The `<what>` when a run holds the repo but the busy gate cannot name it. */
-const ANY_RUN = 'A run';
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
@@ -86,8 +84,8 @@ export class LaunchesService {
     }
   }
 
-  private runLive(what: string): ConflictException {
-    return new ConflictException({ message: `${what} is running on this repo: one run at a time`, code: ERROR_CODES.runLive });
+  private runLive(message: string): ConflictException {
+    return new ConflictException({ message, code: ERROR_CODES.runLive });
   }
 
   async create(id: string, raw: unknown): Promise<{ launchId: string }> {
@@ -99,8 +97,16 @@ export class LaunchesService {
     const lib = this.skill.launch;
 
     const made = await this.locked(entry.path, async () => {
-      const busy = lib.isRepoBusy(home, entry.path, new Date());
-      if (busy.busy) throw this.runLive(busy.what);
+      // The claim: the dimensions this launch would run on (none for a whole-repo Measure). A run on another dimension does not block it.
+      const claim = body.kind === 'improve' ? [body.dim] : body.dims ?? null;
+      const at = new Date();
+      const busy = lib.isRepoBusy(home, entry.path, at, claim ? { dims: claim } : {});
+      if (busy.busy) throw this.runLive(claim ? lib.oneRunPerDimension(busy, claim) : repoBusyText(busy.holders));
+      if (claim && claim.length > 1) {
+        const all = lib.isRepoBusy(home, entry.path, at);
+        const several = all.busy ? severalHolder(all.holders) : null;
+        if (several) throw this.runLive(severalText(several.what));
+      }
       const health = await this.agents.health();
       if (!health.spawnAvailable) {
         throw new ConflictException({
@@ -174,9 +180,16 @@ export class LaunchesService {
       pair: (r, l) => this.skill.launch.pairLoop(r, l),
       agentsPublicUrl: this.agents.config().publicUrl
     });
-    // The busy gate's own wording, so a greyed Run and the 409 it would have drawn read the same; `what` is non-null exactly when `live` is.
-    const busy = this.skill.launch.isRepoBusy(home, entry.path, now);
-    return { ...view, what: view.live ? (busy.busy ? busy.what : ANY_RUN) : null };
+    // The busy gate's own wording, so a greyed Run and the 409 it would have drawn read the same; `busy.repo` is non-null exactly when `live` is.
+    const gate = this.skill.launch.isRepoBusy(home, entry.path, now);
+    const busy = busyOf({
+      live: view.live,
+      holders: gate.busy ? gate.holders : [],
+      dimensions: ctx.dimensions,
+      applicable: ctx.applicable,
+      perDim: (b, dims) => this.skill.launch.oneRunPerDimension(b, dims)
+    });
+    return { ...view, busy };
   }
 
   dismiss(id: string, raw: unknown): void {
@@ -202,8 +215,9 @@ export class LaunchesService {
 
     const box = toBox({ launch: run.launch, loop: run.loop, liveness: run.liveness, agentsPublicUrl: this.agents.config().publicUrl });
     if (run.liveness.state === 'live' && !box.dismissable) {
-      const busy = lib.isRepoBusy(home, entry.path, now);
-      throw this.runLive(busy.busy ? busy.what : ANY_RUN);
+      const gate = lib.isRepoBusy(home, entry.path, now);
+      const holder = gate.busy ? gate.holders.find((h) => (launchId !== undefined ? h.launchId === named : h.loopId === named)) : undefined;
+      throw this.runLive(dismissText(holder ? holder.what : 'A run'));
     }
     const stamp = now.toISOString();
     if (run.file !== null) {

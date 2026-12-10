@@ -157,20 +157,24 @@ The routes ([`LaunchesController`](../../server/src/launches/launches.controller
 | Route | Answers | Errors |
 |---|---|---|
 | `POST /api/rows/:row/launches` | 200 `{ launchId }` | 400 a field outside its vocabulary; 404 unknown row; 409 with a code; 502 the dashboard refused the spawn |
-| `GET /api/rows/:row/live` | 200 the run view `{ live, repo, dims, allowAutoMerge, what }`: one `Box` for the repo and one per dimension; `what` is `isRepoBusy`'s name for what holds the repo, null when nothing does | 404 unknown row |
-| `POST /api/rows/:row/live/dismiss`, body `{ launchId }` or `{ loopId }` | 204 | 400; 404 unknown row or run; 409 `run-live` when the run is still live and not releasable, or a bare 409 when another writer holds the record's lock |
+| `GET /api/rows/:row/live` | 200 the run view `{ live, repo, dims, allowAutoMerge, busy }`: one `Box` for the repo and one per dimension; `busy` is `{ repo, dims, several }`, the wording for what holds the repo (below) | 404 unknown row |
+| `POST /api/rows/:row/live/dismiss`, body `{ launchId }` or `{ loopId }` | 204 | 400; 404 unknown row or run; 409 `run-live` naming only that run ("<what> is still running: only a run that has stopped can be dismissed") when it is still live and not releasable, or a bare 409 when another writer holds the record's lock |
 | `GET /api/agents/health` | 200 `{ reachable, spawnAvailable, desktopAvailable }`, all false when the dashboard did not answer; the permission ceiling stays server-side | none |
 
 The launch body is `{ kind: 'measure' | 'improve', surface: 'dashboard' | 'desktop', model?, effort?, … }`, checked by
 [`validateLaunchBody`](../../shared/launch.ts) against closed lists (`MODELS`, `EFFORTS`, the dimension names, the row's state). A Measure carries `dims` (null
 for all, else a non-empty list of applicable dimensions), `depth` (`quick` or `deep`), `serial` and `full` (only with `deep`); an Improve carries `dim`
 (applicable, scored, below 100), `target` (above the current score, at most 100) and `rounds` (1 to 5) and is Dashboard-only. A Desktop launch carries no model
-or effort. The 409 codes are in [`shared/errors.ts`](../../shared/errors.ts), and the client branches on them: `run-live` ("<what> is running on this repo:
-one run at a time"), `agents-down`, `desktop-unavailable`, `project-unknown` and `permission-ceiling` (the dashboard's spawn ceiling is below `auto`).
+or effort. The 409 codes are in [`shared/errors.ts`](../../shared/errors.ts), and the client branches on them: `run-live` (per dimension: "<what> is running on
+this repo: one run per dimension (<dim>)"; for a whole-repo Measure, "a whole-repo run waits until nothing runs"; for a second several-dimension Measure, "one
+audit of several dimensions at a time"), `agents-down`, `desktop-unavailable`, `project-unknown` and `permission-ceiling` (the dashboard's spawn ceiling is
+below `auto`).
 
 [`LaunchesService`](../../server/src/launches/launches.service.ts) creates a launch under a per-repo lock, so of two simultaneous requests the second sees
-the first's record and gets `run-live`. Under the lock it checks `isRepoBusy`, the dashboard's health and the project; writes
-`AM_HOME/launches/<launchId>.json` with `status: 'starting'` and the exact command (`/improve measure [deep] [serial] [full] [<dims>] --launch <id>` or
+the first's record and gets `run-live`; two launches on different dimensions both go through. Under the lock it checks `isRepoBusy` for the launch's own
+dimensions only (a whole-repo Measure claims every dimension), then, for a Measure of several dimensions or of the whole repo, that no live run already claims
+more than one; then the dashboard's health and the project; writes `AM_HOME/launches/<launchId>.json` with `status: 'starting'` and the exact command (`/improve
+measure [deep] [serial] [full] [<dims>] --launch <id>` or
 `/improve <dim> to <target> max <rounds> --launch <id>`); then spawns outside the lock and records the `sessionId`. Only on a refusal — a non-2xx answer, or
 a dashboard it could not reach — does it set `status: 'failed'` with the dashboard's reason and answer 502. When the 15 s spawn budget runs out, or the
 dashboard answers 2xx with no session id (a desktop launch held in the app), the outcome is unknown and a session may exist, so it writes nothing more and
@@ -190,10 +194,22 @@ typed by hand. A dismissal names the run by `launchId`, or by `loopId`, which ma
 schema or foreign field types, is skipped and logged once. `toBox` is one pure function from record, loop and liveness to the box the client draws
 ([`RunBox.tsx`](../../client/src/views/State/RunBox.tsx), [`RunModal.tsx`](../../client/src/views/State/RunModal.tsx)); the client refetches the view every
 5 s while it is live ([`useLiveRun`](../../client/src/hooks/useLiveRun.ts)), and once at once after the Run modal's launch is accepted. A launch the modal
-could not confirm (an `ApiDownError`: timed out or unreachable) re-reads the run view once, and shows the run's run-live note instead of the error if one
-started. A greyed Run's
-`run-live` hover uses the view's `what`, the same words as the 409: the server sends it exactly when the view is live (`A run` when the busy gate names
-nothing), and the client never derives it from the boxes. A box shows the head ("Auditing · quick", "Improving · 2 of 3", "Reached 100",
+could not confirm (an `ApiDownError`: timed out or unreachable) re-reads the run view once, and counts the launch as taken, showing no error, only when every
+dimension it claimed is now in `busy.dims` and was free in the view the modal held before the POST (for a whole-repo Measure, when the view is live now and
+was not before); other runs being live already is not enough, and with no view before (the read on open failed) the error shows. A greyed Run's hover
+uses the view's `busy`, built by [`busyOf`](../../server/src/launches/run-busy.ts) from the live holders with the same words as the 409, and the client never
+derives it from the boxes: `busy.repo` (non-null exactly when the view is live; "<whats> is|are running on this repo: a whole-repo run waits until nothing
+runs", `A run` naming a live run the gate cannot name) greys the summary's Run; `busy.dims[dim]` (one entry per dimension a live run claims, in the board's
+dimension order) greys that dimension's card only, so with `docs` improving the `tests` card's Run stays live; `busy.several` (non-null while a live run claims
+more than one dimension) is the several-dimension refusal's message. The Run modal opens from a free card: it reads the view once at open (Run disabled until
+it arrives; a failed read leaves Run enabled and the route decides), disables a busy dimension's chip in both pickers with `busy.dims[dim]` as its hover (a
+picked Measure chip that turns busy stays enabled, so it can be unpicked) and
+**All** while the view is live, and notes "<dims> <is|are> running on this repo, so <it|they> <is|are> greyed: one run per dimension." (neutral, Run enabled);
+a Measure of several dimensions while `busy.several` is set shows that message in red with Run disabled. It opens Measure on the card's dimension and Improve
+on the card's dimension if improvable, else the weakest improvable one that is not busy (none, with Run disabled, when all are busy); once the user has picked
+in the Improve picker the modal never moves the pick, so a dimension that turns busy stays selected and disabled. A 409 `run-live` re-reads the view once,
+redraws the pickers and notes from it, and shows the 409's message as the error. Unpicking the last Measure chip leaves it empty (Run disabled), never All. A
+box shows the head ("Auditing · quick", "Improving · 2 of 3", "Reached 100",
 "PR open · merge it", "Failed", "Lost"), the elapsed time, the steps (audit, PR, merge), a Session button, the PR buttons and the run's one-line `reason`. An
 ended box stays until dismissed or until the next run on that dimension starts. The Session link is the dashboard's page for `loop.json` `step.session`, or
 before the loop exists the launch's `sessionId`; on Desktop it is `claude://resume?session=<id>`. A dashboard
@@ -207,13 +223,11 @@ own clock, because the board cannot see host pids. A run is live while its recor
 paired `loop.json` (once one exists) has no `outcome` and a `beat` younger than 5 minutes; a loop without a `beat` is aged from its `startedAt`. A run past
 its window is lost, and the box says "no word from the run for N min". The windows: a loop, 5 minutes; a Measure still auditing before its driver exists, and
 an audit typed in a terminal (its trace record), 30 minutes, though past 5 minutes the box adds "no word" and a × so the owner can release the repo at once; a
-Dashboard launch still `starting` with no loop, 10 minutes (a record still `starting` whose loop exists is judged by the loop); a Desktop launch still `starting` is never lost (the session waits for the owner's go in the app). A run with
-an `outcome` is ended, never lost. At most one run is live per repo as far as the board is concerned: a live launch record or a live `loop.json` however it was
-started, so a loop typed in a
-terminal greys the board's Run buttons too. Typed runs on disjoint dimensions may be live together (the guard is per dimension for them, repo-wide for the
-board's gate); the
-board still launches only when nothing is live, and its live view shows the first.
-
+Dashboard launch still `starting` with no loop, 10 minutes (a record still `starting` whose loop exists is judged by the loop); a Desktop launch still
+`starting` is never lost (the session waits for the owner's go in the app). A run with an `outcome` is ended, never lost. A live launch record or a live
+`loop.json`, however it was started, holds the dimensions it claims, so a loop typed in a terminal greys the board's Run buttons for its dimensions too. Runs on
+disjoint dimensions may be live together, typed or from the board: the gate is one run per dimension, and the summary's whole-repo Run waits until nothing is
+live. At most one Measure of several dimensions is live at a time from the board; typed ones can make two, and the summary shows the newest.
 ### The client
 
 [`App.tsx`](../../client/src/App.tsx) is the shell: a side rail of rows, and one view chosen by the hash route ([`route.ts`](../../client/src/lib/route.ts)):

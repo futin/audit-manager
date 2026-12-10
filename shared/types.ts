@@ -342,6 +342,16 @@ export type RunView = {
   repo: Box | null;
   dims: Record<string, Box>;
   allowAutoMerge: boolean | null;
-  /** Non-null exactly when `live`: the server's run-live wording (the `<what>` its 409 names), built once by `skills/audit/launch-record.mjs`. */
-  what: string | null;
+  /** What a launch would be refused for: the server's own sentences, so a greyed control and the 409 it would draw read the same. */
+  busy: RunBusy;
+};
+
+/** The run view's `busy` block. */
+export type RunBusy = {
+  /** Why a whole-repo run waits: non-null exactly when `live`. */
+  repo: string | null;
+  /** Per dimension a live run claims (applicable ones only, in dimension order): why a run on it waits. */
+  dims: Record<string, string>;
+  /** Why a launch of several dimensions waits, when a live run claims more than one; else null. */
+  several: string | null;
 };
