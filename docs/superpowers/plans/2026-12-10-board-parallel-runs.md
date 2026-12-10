@@ -105,9 +105,9 @@ Server side of spec §3–§4. The client keeps compiling through a one-line shi
       board refuses only the overlapping dimension).
     - :157 the second `docs` Measure still overlaps the first, so the clearing stays; its comment says "one run per dimension".
     - :205-221 whole-repo Measure: `before.what` → `before.busy` `{ repo: 'An audit of the whole repo is running on this repo: a whole-repo run waits until
-      nothing runs', dims: <all 8 dimensions, `db` included (the fixture skips none, :42), each with the holder's per-dimension sentence>, several: 'An audit of the whole repo is running on this repo: one audit of several dimensions at a
-      time' }`; `after.what` → `after.busy.repo` 'An audit of 2 dimensions is running on this repo: a whole-repo run waits until nothing runs' and
-      `after.busy.several` naming "An audit of 2 dimensions".
+      nothing runs', dims: <all 8 dimensions, `db` included (the fixture skips none, :42), each with the holder's per-dimension sentence>, several: 'An audit of
+      the whole repo is running on this repo: one audit of several dimensions at a time' }`; `after.what` → `after.busy.repo` 'An audit of 2 dimensions is
+      running on this repo: a whole-repo run waits until nothing runs' and `after.busy.several` naming "An audit of 2 dimensions".
     - :223-235 gate names nothing: `body.what` → `body.busy` `{ repo: 'A run is running on this repo: a whole-repo run waits until nothing runs', dims: {},
       several: null }`; rename the case ("busy.repo is non-null exactly when live").
     - :311-315 dismissing a live `tests` loop → "tests is still running: only a run that has stopped can be dismissed".
