@@ -5,10 +5,9 @@ const LIVE_STATES: Box['state'][] = ['starting', 'waiting', 'auditing', 'improvi
 /** A box of a run that is still going: the ended ones (reached, failed, opened, ...) do not hold the repo. */
 export const isLive = (b: Box | null | undefined): b is Box => !!b && LIVE_STATES.includes(b.state);
 
-/** The `run-live` message: what a greyed Run says on hover (board-run spec §5, §8). Null when nothing is live. `<what>` is the server's; `A run` only
- *  guards a server that sends `live` without it. */
+/** The `run-live` message: what a greyed Run says on hover. Null when nothing is live. The server's `busy.repo` sentence (shim: Task 2 reads `busy` directly). */
 export function runLiveNote(view: RunView | null): string | null {
-  return view?.live ? `${view.what ?? 'A run'} is running on this repo: one run at a time` : null;
+  return view?.live ? view.busy.repo : null;
 }
 
 /** A run's time as the box shows it: whole minutes ("24 min", "1 h 5 min"), "<1 min" under one; null without a start. `to` is the ended boxes’ stop. */

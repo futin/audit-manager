@@ -318,7 +318,7 @@ const view = (dims: Record<string, Box>, o: { repo?: Box | null; live?: boolean;
   repo: o.repo ?? null,
   dims,
   allowAutoMerge: null,
-  what: o.what !== undefined ? o.what : (o.live ?? true) ? 'tests' : null
+  busy: { repo: (o.what !== undefined ? o.what : (o.live ?? true) ? 'tests' : null) === null ? null : `${o.what ?? 'tests'} is running on this repo: one run at a time`, dims: {}, several: null }
 });
 const improving = () =>
   boxOf(

@@ -10,6 +10,7 @@ import { bootApp, makeHome, makeRepo, measuredRun, writeRegistry } from '../fixt
 import { startStub, type Reply } from './agents-stub';
 
 const MIN = 60_000;
+const DIMS = ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security'];
 const iso = (agoMin: number) => new Date(Date.now() - agoMin * MIN).toISOString();
 
 /** Every path under `dir` with its type, size and mtime, so any create, write or touch shows as a difference. */
@@ -102,7 +103,7 @@ describe('launch routes', () => {
       expect([a.status, b.status].sort()).toEqual([200, 409]);
       const loser = a.status === 409 ? a : b;
       expect(loser.body.code).toBe('run-live');
-      expect(loser.body.message).toBe('docs is running on this repo: one run at a time');
+      expect(loser.body.message).toBe('docs is running on this repo: one run per dimension (docs)');
       expect(launches()).toHaveLength(1);
     });
 
@@ -110,21 +111,50 @@ describe('launch routes', () => {
       writeRecord('L-all', { dims: null, depth: 'deep' });
       const improve = { kind: 'improve', surface: 'dashboard', dim: 'tests', target: 90, rounds: 2 };
       const res = await http().post(`/api/rows/${id}/launches`).send(improve).expect(409);
-      expect(res.body).toEqual({ message: 'An audit of the whole repo is running on this repo: one run at a time', code: 'run-live' });
+      expect(res.body).toEqual({ message: 'An audit of the whole repo is running on this repo: one run per dimension (tests)', code: 'run-live' });
       expect(launches()).toHaveLength(1);
     });
 
-    it('a live typed loop gives 409 run-live naming its dimension', async () => {
+    it('a live typed loop on another dimension does not block a Measure', async () => {
       writeLoop('L-typed', {});
-      const res = await http().post(`/api/rows/${id}/launches`).send(measure).expect(409);
-      expect(res.body).toEqual({ message: 'tests is running on this repo: one run at a time', code: 'run-live' });
+      await http().post(`/api/rows/${id}/launches`).send(measure).expect(200);
     });
 
-    it('two typed loops live on different dimensions give 409 run-live naming the first: the board keeps the repo-wide guard', async () => {
+    it('two typed loops live on docs and tests: the board refuses only the overlapping dimension', async () => {
       writeLoop('L-a', { dimension: 'docs' });
       writeLoop('L-b', { dimension: 'tests' });
       const res = await http().post(`/api/rows/${id}/launches`).send(measure).expect(409);
-      expect(res.body).toEqual({ message: 'docs is running on this repo: one run at a time', code: 'run-live' });
+      expect(res.body).toEqual({ message: 'docs is running on this repo: one run per dimension (docs)', code: 'run-live' });
+    });
+
+    describe.each([
+      ['a typed loop.json', () => writeLoop('L-docs', { dimension: 'docs' })],
+      ['a board launch record', () => writeRecord('L-docs', { kind: 'improve', dim: 'docs' })]
+    ])('a live improve on docs (%s)', (_name, setup) => {
+      const improve = (dim: string) => ({ kind: 'improve', surface: 'dashboard', dim, target: 90, rounds: 2 });
+      const post = (b: object) => http().post(`/api/rows/${id}/launches`).send(b);
+      const docs = { message: 'docs is running on this repo: one run per dimension (docs)', code: 'run-live' };
+
+      it('lets a tests Improve and a tests Measure through, refuses docs and a docs,tests Measure, and a whole-repo Measure waits', async () => {
+        setup();
+        await post(improve('tests')).expect(200);
+        rmSync(join(home, 'launches', launches().find((l) => l.dim === 'tests').launchId + '.json'));
+        await post({ ...measure, dims: ['tests'] }).expect(200);
+        rmSync(join(home, 'launches', launches().find((l) => l.kind === 'measure' && l.dims?.[0] === 'tests').launchId + '.json'));
+        expect((await post(improve('docs')).expect(409)).body).toEqual(docs);
+        expect((await post({ ...measure, dims: ['docs', 'tests'] }).expect(409)).body).toEqual(docs);
+        expect((await post({ ...measure, dims: null }).expect(409)).body).toEqual({
+          message: 'docs is running on this repo: a whole-repo run waits until nothing runs',
+          code: 'run-live'
+        });
+      });
+    });
+
+    it('a live Measure of fe-be,bugs: a several-dimension Measure waits, a one-dimension one does not', async () => {
+      writeRecord('L-two', { dims: ['fe-be', 'bugs'] });
+      const res = await http().post(`/api/rows/${id}/launches`).send({ ...measure, dims: ['tests', 'docs'] }).expect(409);
+      expect(res.body).toEqual({ message: 'An audit of 2 dimensions is running on this repo: one audit of several dimensions at a time', code: 'run-live' });
+      await http().post(`/api/rows/${id}/launches`).send({ ...measure, dims: ['tests'] }).expect(200);
     });
 
     it('agents-down, desktop-unavailable, project-unknown and permission-ceiling', async () => {
@@ -154,7 +184,7 @@ describe('launch routes', () => {
       routes['GET /api/health'] = { body: { spawnAvailable: true, desktopAvailable: true } };
       await http().post(`/api/rows/${id}/launches`).send(measure).expect(200);
       expect(launches()).toHaveLength(1);
-      // That launch holds the repo now (one run at a time): clear it so the second one reaches the ceiling check.
+      // That launch holds docs now (one run per dimension): clear it so the second one reaches the ceiling check.
       rmSync(join(home, 'launches'), { recursive: true });
       routes['GET /api/health'] = { body: { spawnAvailable: true, desktopAvailable: true, spawnMaxPermission: 'bypassPermissions' } };
       await http().post(`/api/rows/${id}/launches`).send(measure).expect(200);
@@ -199,7 +229,7 @@ describe('launch routes', () => {
     const live = () => http().get(`/api/rows/${id}/live`);
 
     it('no records', async () => {
-      expect((await live().expect(200)).body).toEqual({ live: false, repo: null, dims: {}, allowAutoMerge: null, what: null });
+      expect((await live().expect(200)).body).toEqual({ live: false, repo: null, dims: {}, allowAutoMerge: null, busy: { repo: null, dims: {}, several: null } });
       await http().get('/api/rows/nope/live').expect(404);
     });
 
@@ -210,17 +240,22 @@ describe('launch routes', () => {
       expect(before.dims).toEqual({});
       expect(before.repo).toMatchObject({ head: 'Auditing the whole repo · deep', sub: '8 dimensions · one PR' });
       expect(before.allowAutoMerge).toBe(false);
-      expect(before.what).toBe('An audit of the whole repo');
+      expect(before.busy).toEqual({
+        repo: 'An audit of the whole repo is running on this repo: a whole-repo run waits until nothing runs',
+        dims: Object.fromEntries(DIMS.map((d) => [d, 'An audit of the whole repo is running on this repo: one run per dimension (' + d + ')'])),
+        several: 'An audit of the whole repo is running on this repo: one audit of several dimensions at a time'
+      });
       writeLoop('M1', { kind: 'measure', dims: ['docs', 'tests'], dimension: undefined, target: undefined, launch: 'L1', allowAutoMerge: true, step: { at: 'pr-audit', prs: {} } });
       writeRecord('L1', { dims: null, depth: 'deep', loopId: 'M1' });
       const after = (await live().expect(200)).body;
       expect(after.dims).toEqual({});
       expect(after.repo).toMatchObject({ head: 'Auditing 2 dimensions · deep', sub: '2 dimensions · one PR' });
       expect(after.allowAutoMerge).toBe(true);
-      expect(after.what).toBe('An audit of 2 dimensions');
+      expect(after.busy.repo).toBe('An audit of 2 dimensions is running on this repo: a whole-repo run waits until nothing runs');
+      expect(after.busy.several).toContain('An audit of 2 dimensions');
     });
 
-    it('live while the busy gate names nothing: what is "A run", so what is non-null exactly when live is', async () => {
+    it('live while the busy gate names nothing: busy.repo is non-null exactly when live', async () => {
       writeRecord('L1', { dims: ['docs'] });
       // The launch module is an ES module namespace (read-only), so the skill object's `launch` is swapped for a copy whose gate finds nothing.
       const skill = app.get<Skill>(SKILL);
@@ -229,7 +264,7 @@ describe('launch routes', () => {
       try {
         const body = (await live().expect(200)).body;
         expect(body.live).toBe(true);
-        expect(body.what).toBe('A run');
+        expect(body.busy).toEqual({ repo: 'A run is running on this repo: a whole-repo run waits until nothing runs', dims: {}, several: null });
       } finally {
         skill.launch = real;
       }
@@ -240,7 +275,7 @@ describe('launch routes', () => {
       const real = skill.launch;
       skill.launch = { ...real, isRepoBusy: () => ({ busy: true, what: 'tests', launchId: 'L9', holders: [{ what: 'tests', dims: ['tests'], launchId: 'L9' }] }) } as Skill['launch'];
       try {
-        expect((await live().expect(200)).body).toMatchObject({ live: false, what: null });
+        expect((await live().expect(200)).body).toMatchObject({ live: false, busy: { repo: null, dims: {}, several: null } });
       } finally {
         skill.launch = real;
       }
@@ -265,6 +300,14 @@ describe('launch routes', () => {
       expect(Object.keys(body.dims)).toEqual(['tests']);
       expect(body.dims.tests.state).toBe('improving');
       await http().post(`/api/rows/${id}/live/dismiss`).send({ launchId: 'bad-rec' }).expect(404);
+    });
+
+    it('GET live with docs and tests loops live: busy.dims has exactly those, in dimension order, and repo names both', async () => {
+      writeLoop('A-docs', { dimension: 'docs' });
+      writeLoop('B-tests', { dimension: 'tests' });
+      const { busy } = (await live().expect(200)).body;
+      expect(Object.keys(busy.dims)).toEqual(['tests', 'docs']);
+      expect(busy.repo).toBe('docs, tests are running on this repo: a whole-repo run waits until nothing runs');
     });
 
     it('which record draws a card: ended stays beside a live run elsewhere, a new run replaces, a dismissed one draws nothing', async () => {
@@ -312,7 +355,7 @@ describe('launch routes', () => {
       writeRecord('L1', { kind: 'improve', dim: 'tests', loopId: 'P1' });
       writeLoop('P1', { launch: 'L1' });
       const res = await dismiss({ launchId: 'L1' }).expect(409);
-      expect(res.body).toEqual({ message: 'tests is running on this repo: one run at a time', code: 'run-live' });
+      expect(res.body).toEqual({ message: 'tests is still running: only a run that has stopped can be dismissed', code: 'run-live' });
       await dismiss({ loopId: 'P1' }).expect(409);
     });
 
@@ -323,6 +366,13 @@ describe('launch routes', () => {
       await dismiss({ launchId: 'M6' }).expect(204);
       writeRecord('M2', { phase: 'audit', beat: iso(2) });
       await dismiss({ launchId: 'M2' }).expect(409);
+    });
+
+    it('dismissing the second of two live loops names that loop, not the first holder', async () => {
+      writeLoop('A-docs', { dimension: 'docs' });
+      writeLoop('B-tests', { dimension: 'tests' });
+      const res = await dismiss({ loopId: 'B-tests' }).expect(409);
+      expect(res.body).toEqual({ message: 'tests is still running: only a run that has stopped can be dismissed', code: 'run-live' });
     });
 
     it('a hand-typed loop: ended gives 204 and a small record; a live one 409', async () => {
