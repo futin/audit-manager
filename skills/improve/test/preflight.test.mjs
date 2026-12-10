@@ -24,7 +24,7 @@ function setup({ record = { state: { dims: { docs: { status: "measured" } } } },
  * `checks` answers the three CI reads by path: `{ workflows, checkRuns, status }` are total_counts, `null` a failed call; the default is one workflow, so
  * a repo has CI unless a test says otherwise.
  */
-function runner({ remote = "git@github.com:acme/widgets.git", auth = 0, autoMerge = true, checks = { workflows: 1, checkRuns: 0, status: 0 } } = {}) {
+function runner({ remote = "git@github.com:acme/widgets.git", auth = 0, autoMerge = true, defaultBranch = "main", checks = { workflows: 1, checkRuns: 0, status: 0 } } = {}) {
   const count = (n) => (n === null ? { status: 1, stdout: "", stderr: "HTTP 502" } : { status: 0, stdout: JSON.stringify({ total_count: n }), stderr: "" });
   return (cmd, args) => {
     if (cmd === "git") return { status: remote ? 0 : 1, stdout: remote + "\n", stderr: "" };
@@ -34,7 +34,7 @@ function runner({ remote = "git@github.com:acme/widgets.git", auth = 0, autoMerg
       if (p.endsWith("/actions/workflows")) return count(checks.workflows);
       if (p.endsWith("/check-runs")) return count(checks.checkRuns);
       if (p.endsWith("/status")) return count(checks.status);
-      return { status: 0, stdout: JSON.stringify({ allow_auto_merge: autoMerge, default_branch: "main" }), stderr: "" };
+      return { status: 0, stdout: JSON.stringify({ allow_auto_merge: autoMerge, ...(defaultBranch === null ? {} : { default_branch: defaultBranch }) }), stderr: "" };
     }
     return { status: 1, stdout: "", stderr: "" };
   };
@@ -193,6 +193,14 @@ test("a repo with no CI checks refuses, after the auto-merge refusal, in preflig
   assert.equal(r.refusal, "acme/widgets has no CI checks (no Actions workflows, nothing reported on main): the loop merges only on green checks, so add a CI workflow first");
   assert.equal(r.allowAutoMerge, true);
   assert.match(preflight(base(setup(), { runner: runner({ checks: NO_CI, autoMerge: false }) })).refusal, /does not allow auto-merge/);
+});
+
+test("a repo answer with no default branch is left to the loop's runtime guard: no CI refusal even when every CI read says none", () => {
+  // null leaves default_branch out of the answer; "" is present but empty.
+  for (const defaultBranch of [null, ""]) {
+    const r = preflight(base(setup(), { runner: runner({ checks: NO_CI, defaultBranch }) }));
+    assert.deepEqual(r, { refusal: null, allowAutoMerge: true }, JSON.stringify(defaultBranch));
+  }
 });
 
 test("an unknown CI answer never refuses, in preflight and preflightMeasure", () => {

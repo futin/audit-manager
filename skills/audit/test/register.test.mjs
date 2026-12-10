@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { entryName, registryFile, removeEntry, upsertEntry } from "../register.mjs";
+import { entryName, readRegistry, registryFile, removeEntry, upsertEntry } from "../register.mjs";
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "register.mjs");
 
@@ -129,12 +129,27 @@ test("nonexistent --repo is a warning, not an entry", () => {
   assert.ok(!fs.existsSync(s.file));
 });
 
+test("a registry.json that cannot be read for a reason other than ENOENT is unreadable, not empty, and is left alone", () => {
+  const s = sandbox();
+  const repo = mk(s.root, "repo-a");
+  fs.mkdirSync(s.file, { recursive: true });
+  const got = readRegistry(s.file);
+  assert.ok("unreadable" in got, "a directory at registry.json must not read as an empty registry");
+  assert.match(got.unreadable, /EISDIR/);
+  const r = run(["--repo", repo], s);
+  assert.equal(r.code, 0);
+  assert.match(r.stderr, /^register\.mjs: registry\.json could not be read — .*EISDIR.* — left unchanged\n$/);
+  assert.ok(fs.statSync(s.file).isDirectory());
+  assert.deepEqual(fs.readdirSync(s.file), []);
+});
+
 test("unreadable registry stays byte-identical", () => {
   for (const [body, cause] of [
     ["{not json", "invalid JSON"],
     ['{"schema":2,"repos":[]}', "schema 2 — expected 1"],
     ['{"schema":2}', "schema 2 — expected 1"],
     ["[]", "invalid JSON"],
+    ["null", "invalid JSON"],
     ['{"schema":1,"repos":{}}', "invalid JSON"],
   ]) {
     const s = sandbox();

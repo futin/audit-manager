@@ -77,7 +77,9 @@ describe('settings API', () => {
   });
 
   it('PUT rejects a non-object body', async () => {
-    await request(app.getHttpServer()).put('/api/settings').send([1]).expect(400);
+    // The message proves the object guard answered: without it, [1] would reach the key check and fail as 'Unknown setting: 0'.
+    const res = await request(app.getHttpServer()).put('/api/settings').send([1]).expect(400);
+    expect(res.body.message).toBe('Settings must be a JSON object.');
   });
 
   (asRoot ? it.skip : it)('PUT with an unwritable home is 500', async () => {

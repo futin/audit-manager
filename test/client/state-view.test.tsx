@@ -430,7 +430,7 @@ describe('StateView live boxes', () => {
     const desk = boxOf(launchRec({ surface: 'desktop', sessionId: 'S7', dims: ['runtime'] }), null);
     await show(view({ runtime: desk }, { live: true }));
     fireEvent.click(within(box('runtime')).getByRole('button', { name: 'Session' }));
-    expect(open).toHaveBeenCalledWith(expect.any(String), '_blank', 'noopener');
+    expect(open).toHaveBeenCalledWith('claude://resume?session=S7', '_blank', 'noopener');
     open.mockRestore();
   });
 
