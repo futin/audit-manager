@@ -2,10 +2,12 @@
 
 `/improve` keeps its JSON files per loop in its state directory, `$AM_HOME/improve/<loopId>/` (`AM_HOME` resolved as `registryFile` in
 `skills/audit/register.mjs` resolves the registry, default `~/.audit-manager`): `loop.json`, the driver's live state, one `round-<n>.json` per round, the
-headless session's report, a `ci-fix-r<n>.json` for each CI-fix session, a `resolve-r<n>.json` for each resolve session and, for a Measure, one `measure.json`. Nothing here is committed to the audited repo; the board reads `$AM_HOME`.
+headless session's report, a `ci-fix-r<n>.json` for each CI-fix session, a `resolve-r<n>.json` for each resolve session and, for a Measure, one `measure.json`.
+Nothing here is committed to the audited repo; the board reads `$AM_HOME`.
 `skills/improve/loop-state.mjs` reads and writes `loop.json` (`validateLoop`, `readLoop`, `writeLoop`); `skills/improve/round.mjs` validates and reads
 `round.json` (`validateRound`, `readRound`) and, when a fix PR's check went red, the CI-fix session's `ci-fix-r<n>.json` (`validateCiFix`, `readCiFix`); its
-CLI, `node round.mjs --round <file>`, `--ci-fix <file>` or `--resolve <file>` (`validateResolve`, `readResolve`), is the sessions' own check before they end (prints `ok`, or the first problem and exits 1). All of
+CLI, `node round.mjs --round <file>`, `--ci-fix <file>` or `--resolve <file>` (`validateResolve`, `readResolve`), is the sessions' own check before they end
+(prints `ok`, or the first problem and exits 1). All of
 them refuse any `schema` other than 1, and a reader that cannot parse a file returns a one-line `{ error }` instead of throwing. The fields marked *checked* are
 the ones the validator rejects on; every other field is read by its consumer with a default.
 

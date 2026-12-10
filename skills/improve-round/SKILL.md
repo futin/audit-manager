@@ -23,9 +23,8 @@ without a valid one fails the loop.
 - **Never amend or rebase a commit.** Every commit is a new one: a stamp records a commit, and the driver pushes fast-forward only.
 - **Nothing left running.** Start no background shell command (`run_in_background`, `&`, `nohup`), and never end your turn while a command or an agent —
   `/audit`'s auditors included — is still running: a headless session ends with its turn, and whatever it started dies with it.
-- **The JSON file is written last** (step 5, or the CI-fix or resolve mode's last step), then validated. When a step below says *end without round.json*, write no
-  file and
-  end with one line saying why: the driver reads a missing file as `failed`.
+- **The JSON file is written last** (step 5, or the CI-fix or resolve mode's last step), then validated. When a step below says *end without round.json*,
+  write no file and end with one line saying why: the driver reads a missing file as `failed`.
 
 ## Invocation
 

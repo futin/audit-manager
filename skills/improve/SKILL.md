@@ -101,10 +101,11 @@ A Measure that ended `opened` leaves its PR to the owner. If that PR goes stale 
 To restore a stored state first, merge the default branch into the PR branch and run, from that checkout:
 
 ```
-node skills/audit/reconcile-land.mjs --repo . --record <its audits record> --default origin/<default> --landing HEAD^1
+node "$CLAUDE_SKILL_DIR/../audit/reconcile-land.mjs" --repo . --record <its audits record> --default origin/<default> --landing HEAD^1
 ```
 
-then commit what it staged.
+Use `--landing HEAD^1` after a finished merge commit, and `--landing HEAD` when the merge stopped on conflicts (no merge commit exists yet); then commit what
+it staged.
 
 ## Status
 

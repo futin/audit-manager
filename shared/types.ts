@@ -66,7 +66,10 @@ export type StateEntry =
     }
   | { status: 'not-applicable'; reason: string; runId: string };
 
-/** The state block of a run record: `basis` is the run ids folded in, ending in the record's own `runId`; a reconciled block ends in its own id, which need not be the newest. */
+/**
+ * The state block of a run record: `basis` is the run ids folded in, ending in the record's own `runId`; a reconciled block ends in its own id, which need
+ * not be the newest.
+ */
 export type RepoState = {
   basis: string[];
   overall: { grade: Grade | null; score: number | null; heldBy: string | null };

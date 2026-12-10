@@ -207,8 +207,10 @@ paired `loop.json` (once one exists) has no `outcome` and a `beat` younger than 
 its window is lost, and the box says "no word from the run for N min". The windows: a loop, 5 minutes; a Measure still auditing before its driver exists, and
 an audit typed in a terminal (its trace record), 30 minutes, though past 5 minutes the box adds "no word" and a × so the owner can release the repo at once; a
 Dashboard launch still `starting` with no loop, 10 minutes (a record still `starting` whose loop exists is judged by the loop); a Desktop launch still `starting` is never lost (the session waits for the owner's go in the app). A run with
-an `outcome` is ended, never lost. At most one run is live per repo as far as the board is concerned: a live launch record or a live `loop.json` however it was started, so a loop typed in a
-terminal greys the board's Run buttons too. Typed runs on disjoint dimensions may be live together (the guard is per dimension for them, repo-wide for the board's gate); the
+an `outcome` is ended, never lost. At most one run is live per repo as far as the board is concerned: a live launch record or a live `loop.json` however it was
+started, so a loop typed in a
+terminal greys the board's Run buttons too. Typed runs on disjoint dimensions may be live together (the guard is per dimension for them, repo-wide for the
+board's gate); the
 board still launches only when nothing is live, and its live view shows the first.
 
 ### The client

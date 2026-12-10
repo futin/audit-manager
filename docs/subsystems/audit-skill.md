@@ -55,7 +55,8 @@ once the run state exists. It writes a launch record (`origin: 'typed'`, `kind: 
 (`isRepoBusy`, asked with the dimensions of the audit being started, all of them for a bare `/audit`) writes no trace and warns "a board run is live on this
 repo; this audit is not shown on the board": the audit is a local, read-only measurement, so it carries on. A live run on other dimensions is no overlap: the
 audit then writes its launch record as when nothing is live. The guard is per dimension: every live run claims some (a loop its `dimension`, a Measure its
-`dims`, a run with no list all of them), `isRepoBusy` with `dims` is busy only when a claim overlaps and returns `holders`, and without `dims` it stays repo-wide.
+`dims`, a run with no list all of them), `isRepoBusy` with `dims` is busy only when a claim overlaps and returns `holders`, and without `dims` it stays
+repo-wide.
 Every `trace.mjs` failure is one `trace.mjs: ` stderr line with exit 0, and it writes only under `AM_HOME`, never in the
 audited repo.
 
@@ -161,7 +162,8 @@ folds one run into the previous state: a dimension the run scored replaces its e
 imported record's skips are free text and change nothing), a dimension nobody requested is left alone, and the overall is recomputed with `grade.mjs`
 `overallOf`. `regradeRun` scores a record that was never scored, in memory, so old and imported records fold too. `stateOf(records)` is what a reader uses:
 it keeps the newer file when a run id repeats (`distinctRecords`) and returns the stored block of the newest record whose `basis` is exactly the run ids on
-disk (a reconciled record need not be the newest), otherwise it regrades and folds every record from nothing; `stateAfter(records, runId)` is the same up to one run, and `measuredAll` says whether a
+disk (a reconciled record need not be the newest), otherwise it regrades and folds every record from nothing; `stateAfter(records, runId)` is the same up to one
+run, and `measuredAll` says whether a
 run scored every applicable dimension. `validateState` checks a stored block. The block's fields are in [run-json.md](run-json.md).
 
 `runjson.mjs` is the writer: it reads the other valid records beside the one it is about to write (`siblingRecords`, by the board's reader rules, never the

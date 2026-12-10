@@ -109,7 +109,8 @@ A record with no scores (anything imported, anything from before the health scor
 Which state a reader uses (`stateOf`, through `storedState`): records are ordered by run id and a run id that appears twice keeps the newer file
 (`distinctRecords`). The state is the stored block of any record whose `basis` is exactly the set of run ids present; when several qualify, the newest of
 them by run id. A reconciled record need not be the newest, because a run that started earlier can land after a later one. When none qualifies, every
-record is regraded and folded from nothing, with `changedSince` null for every dimension the newest record did not measure, since a fold cannot run git. `stateAfter(records, runId)` is the same over the
+record is regraded and folded from nothing, with `changedSince` null for every dimension the newest record did not measure, since a fold cannot run git.
+`stateAfter(records, runId)` is the same over the
 records up to and including `runId`; Trends reads one per column.
 
 ## Reconcile
