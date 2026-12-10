@@ -520,7 +520,13 @@ export function checkLinks(repo, docPath, text) {
     }
     const resolved = resolveLinkTarget(docRel, link.path)
     const candidates = link.path.startsWith('/') ? [resolved] : [resolved, path.posix.normalize(link.path)]
-    const found = candidates.map((rel) => path.join(repo, rel)).find((abs) => fs.existsSync(abs))
+    // A target above the repo root is checked against nobody's disk but the author's: live on one machine, dead in CI. It is dead everywhere.
+    const inside = candidates.filter((rel) => rel !== '..' && !rel.startsWith('../'))
+    if (inside.length === 0) {
+      dead.push({ ...at, reason: 'outside the repo' })
+      continue
+    }
+    const found = inside.map((rel) => path.join(repo, rel)).find((abs) => fs.existsSync(abs))
     if (!found) {
       dead.push({ ...at, reason: 'no such file' })
       continue
@@ -615,7 +621,14 @@ export function main(argv) {
     let moved = 0
     for (const rel of targets) {
       const abs = path.join(repo, rel)
-      const out = migrateStamp(fs.readFileSync(abs, 'utf8'))
+      // A missing or untracked doc is a usage error (exit 2), never a stack trace on exit 1, which reads as "dead links found".
+      let out
+      try {
+        out = migrateStamp(fs.readFileSync(abs, 'utf8'))
+      } catch (e) {
+        console.error(`${rel}: ${e.code === 'ENOENT' ? 'cannot read: no such file' : e.message}`)
+        return 2
+      }
       if (out === null) {
         if (migrate) console.log(`${rel} already carries a comment stamp`)
         continue
@@ -662,6 +675,12 @@ export function main(argv) {
     plan = readPlan(repo)
   } catch (e) {
     console.error(`plan error: ${e.message}`)
+    return 2
+  }
+
+  // A mistyped --repo or a plain directory is a usage error, not a clean repo with nothing tracked.
+  if (git(repo, ['rev-parse', '--is-inside-work-tree']) !== 'true') {
+    console.error(`not a git repository: ${repo}`)
     return 2
   }
 

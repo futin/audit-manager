@@ -453,3 +453,26 @@ test("repo: a manifest naming a linked worktree writes the main checkout as run.
   assert.equal(readOut(fx).repo, main);
   assert.ok(fs.existsSync(fx.out));
 });
+
+test("CLI: an agent id with no transcript warns on stderr, counts zero tokens and still writes the run.json", () => {
+  const fx = stateFixture();
+  patch(fx, "agents.json", (a) => ({ ...a, auditors: [...a.auditors, "ghost"] }));
+  const r = runCli(fx);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, "runjson: no transcript for agent ghost; its tokens are not counted\n");
+  const run = readOut(fx);
+  assert.deepEqual(validateRun(run), []);
+  assert.equal(run.cost.agents, 4, "the id still counts as an agent");
+  assert.deepEqual(run.cost.auditors, sumUsage([AUD1, AUD2]), "the missing transcript adds no tokens");
+  assert.deepEqual(run.cost.skeptics, transcriptUsage(SK1));
+});
+
+test("CLI: a $STATE without scope.json exits 1, names the missing file and writes nothing", () => {
+  const fx = stateFixture();
+  fs.rmSync(path.join(fx.state, "scope.json"));
+  const r = runCli(fx);
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, `runjson: ${path.join(fx.state, "scope.json")} is missing\n`);
+  assert.equal(r.stdout, "");
+  assert.equal(fs.existsSync(fx.out), false);
+});

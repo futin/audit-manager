@@ -218,3 +218,40 @@ test("a linked worktree registers under its main checkout, so a second call from
   assert.equal(run(["--remove", "--repo", wt], s).code, 0);
   assert.equal(readJson(s.file).repos.length, 0);
 });
+
+test("an unknown flag is parsed as no flags and prints usage", () => {
+  const s = sandbox();
+  const r = run(["--repo", mk(s.root, "repo-a"), "--bogus"], s);
+  assert.equal(r.code, 0);
+  assert.equal(r.stderr, "register.mjs: usage: register.mjs --repo <path> [--scope <scope>] | --remove --repo <path>\n");
+  assert.ok(!fs.existsSync(s.file));
+});
+
+test("a --repo whose realpath fails for a reason other than ENOENT is one warning, never an entry, with --remove or without", () => {
+  const s = sandbox();
+  const file = path.join(s.root, "plain-file");
+  fs.writeFileSync(file, "x");
+  for (const extra of [[], ["--remove"]]) {
+    const r = run([...extra, "--repo", path.join(file, "below")], s);
+    assert.equal(r.code, 0);
+    assert.match(r.stderr, /^register\.mjs: ENOTDIR/);
+    assert.equal(r.stderr.split("\n").filter(Boolean).length, 1);
+    assert.ok(!fs.existsSync(s.file));
+  }
+});
+
+test("an unwritable registry file leaves a registry that is still readable and no temp file behind", { skip: process.getuid?.() === 0 }, () => {
+  const s = sandbox();
+  run(["--repo", mk(s.root, "repo-a")], s);
+  const before = fs.readFileSync(s.file, "utf8");
+  fs.chmodSync(s.home, 0o500);
+  try {
+    const r = run(["--repo", mk(s.root, "repo-b")], s);
+    assert.equal(r.code, 0);
+    assert.match(r.stderr, /^register\.mjs: could not save registry\.json — /);
+  } finally {
+    fs.chmodSync(s.home, 0o700);
+  }
+  assert.equal(fs.readFileSync(s.file, "utf8"), before);
+  assert.deepEqual(fs.readdirSync(s.home), ["registry.json"]);
+});

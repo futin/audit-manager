@@ -172,3 +172,14 @@ test("start with a --depth other than quick or deep warns and writes nothing", (
   assert.equal(r.stderr, "trace.mjs: --depth must be quick or deep\n");
   assert.ok(!fs.existsSync(path.join(s.home, "launches")));
 });
+
+test("start with a --dims name that is not a dimension warns and writes nothing", () => {
+  const s = sandbox();
+  for (const dims of ["tests,bogus", "bogus", "docs,secuirty"]) {
+    const r = run(["start", "--repo", s.repo, "--depth", "quick", "--dims", dims], s);
+    assert.equal(r.code, 0, dims);
+    assert.equal(r.stdout, "", dims);
+    assert.match(r.stderr, /^trace\.mjs: --dims names an unknown dimension: (bogus|secuirty)\n$/, dims);
+  }
+  assert.ok(!fs.existsSync(path.join(s.home, "launches")));
+});

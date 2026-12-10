@@ -35,8 +35,11 @@ const validId = (id) => typeof id === "string" && /^[A-Za-z0-9._-]+$/.test(id) &
 function start(v, home, now) {
   if (!v.repo) return warn(USAGE);
   if (v.depth !== "quick" && v.depth !== "deep") return warn("--depth must be quick or deep");
+  const dims = v.dims ? list(v.dims) : null;
+  const unknown = (dims ?? []).filter((d) => !DIMENSIONS.includes(d));
+  if (unknown.length > 0) return warn(`--dims names an unknown dimension: ${unknown.join(", ")}`);
   const repo = identityOf(v.repo);
-  if (isRepoBusy(home, repo, now, { dims: v.dims ? list(v.dims) : DIMENSIONS }).busy) return warn("a board run is live on this repo; this audit is not shown on the board");
+  if (isRepoBusy(home, repo, now, { dims: dims ?? DIMENSIONS }).busy) return warn("a board run is live on this repo; this audit is not shown on the board");
   const launchId = newLaunchId(now, crypto.randomBytes(3).toString("hex"));
   const stamp = now.toISOString();
   writeLaunch(launchFile(home, launchId), {
@@ -46,7 +49,7 @@ function start(v, home, now) {
     kind: "audit",
     repo,
     depth: v.depth,
-    dims: v.dims ? list(v.dims) : null,
+    dims,
     ...(v.session ? { sessionId: v.session } : {}),
     status: "started",
     startedAt: stamp,

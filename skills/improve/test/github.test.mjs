@@ -45,6 +45,16 @@ test("status contexts: pending states, success, failure and error", () => {
   assert.equal(classifyPr(view({ statusCheckRollup: [ctx("c", "ERROR")] })), "red");
 });
 
+test("a check with no __typename: context and no status is a status context (state decides), anything else is a check run", () => {
+  const bare = (context, state) => ({ context, state, targetUrl: `https://ctx/${context}` });
+  assert.equal(classifyPr(view({ statusCheckRollup: [bare("c", "PENDING")] })), "pending");
+  assert.equal(classifyPr(view({ statusCheckRollup: [bare("c", "SUCCESS")] })), "green");
+  assert.equal(classifyPr(view({ statusCheckRollup: [bare("c", "FAILURE")] })), "red");
+  assert.deepEqual(failingChecks(view({ statusCheckRollup: [bare("c", "ERROR")] })), [{ name: "c", link: "https://ctx/c" }]);
+  // a context key alongside a status is a check run: its conclusion decides, not `state`
+  assert.equal(classifyPr(view({ statusCheckRollup: [{ context: "x", state: "FAILURE", status: "COMPLETED", conclusion: "SUCCESS" }] })), "green");
+});
+
 test("an empty or missing rollup is none, never green", () => {
   assert.equal(classifyPr(view({ statusCheckRollup: [] })), "none");
   assert.equal(classifyPr({ state: "OPEN", mergeStateStatus: "CLEAN" }), "none");
@@ -77,6 +87,17 @@ test("repoSlug parses a github.com origin URL (https and ssh) or gives null", ()
   assert.equal(repoSlug(r("git@github.com:acme/widgets.git"), "/d"), "acme/widgets");
   assert.equal(repoSlug(r("https://gitlab.com/acme/widgets.git"), "/d"), null);
   assert.equal(repoSlug(r("", 128), "/d"), null);
+});
+
+test("repoSlug accepts an origin URL without .git, with a trailing slash, or both, and keeps dots inside the repo name", () => {
+  const r = (url) => () => ({ status: 0, stdout: url + "\n", stderr: "" });
+  assert.equal(repoSlug(r("https://github.com/acme/widgets"), "/d"), "acme/widgets");
+  assert.equal(repoSlug(r("https://github.com/acme/widgets/"), "/d"), "acme/widgets");
+  assert.equal(repoSlug(r("https://github.com/acme/widgets.git/"), "/d"), "acme/widgets");
+  assert.equal(repoSlug(r("git@github.com:acme/widgets"), "/d"), "acme/widgets");
+  assert.equal(repoSlug(r("ssh://git@github.com/acme/widgets.git"), "/d"), "acme/widgets");
+  assert.equal(repoSlug(r("https://github.com/acme/my.app.git"), "/d"), "acme/my.app");
+  assert.equal(repoSlug(r("https://github.com/acme"), "/d"), null);
 });
 
 /** A runner answering the three `gh api` reads of repoHasChecks from `answers` (path suffix → result), recording each call. */

@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { RUNNER_TIMEOUT_MS, TIMEOUTS, cliMain, launchGate, installCommand, makeAsyncRunner, makeRunner, realSpawnSession, runLoop, sessionEnd } from "../loop.mjs";
+import { RUNNER_TIMEOUT_MS, TIMEOUTS, cliMain, launchGate, installCommand, makeAsyncRunner, makeRunner, realInstall, realSpawnSession, runLoop, sessionEnd, spawnDetachedDriver } from "../loop.mjs";
 import { SCHEMA, loopDir, readLoop, writeLoop } from "../loop-state.mjs";
 import { identityOf } from "../../audit/identity.mjs";
 import { launchFile, readLaunch, writeLaunch } from "../../audit/launch-record.mjs";
@@ -2193,6 +2193,30 @@ test("reconcile refusing (exit 1) fails with its message after `reconcile refuse
   }
 });
 
+test("a commit that fails while the reconcile's changes are still staged fails the loop: git commit failed, the PR left open", async () => {
+  const s = setup();
+  const script = [
+    moved(),
+    reconciled(),
+    { match: /git -C \S+ commit -m chore\(audit\): reconcile with main/, result: { status: 1, stderr: "hook rejected\n" } },
+    { match: /status --porcelain --untracked-files=no/, result: { stdout: "M  audits/coverage.json\n" }, times: 99 },
+  ];
+  const w = world(s, { script, sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.ok(loop.reason.includes("round 1 pr-audit (PR #10): git commit failed: hook rejected; PR left open"), loop.reason);
+  assert.equal(count(w, /gh pr merge/), 0);
+  assert.equal(count(w, new RegExp(`push origin ${AUDIT(1)}$`)), 1, "only the PR's first push");
+});
+
+test("a commit that exits non-zero with nothing staged (nothing to conclude) is not a failure", async () => {
+  const s = setup();
+  const script = [moved(), reconciled(), { match: /git -C \S+ commit -m chore\(audit\): reconcile with main/, result: { status: 1, stderr: "nothing to commit" } }];
+  const w = world(s, { script, sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "reached", loop.reason);
+});
+
 test("reconcile exiting 2 (usage, unknown ref) fails the loop too, the PR left open", async () => {
   const s = setup();
   const script = [moved(), reconciled(RUN(1), { status: 2, stderr: "unknown git ref origin/main\n" })];
@@ -2411,6 +2435,22 @@ test("after an audits-PR merge a stale stored state at the tip opens a reconcile
   assert.ok(snaps.some((st) => st?.checked === true), "step.checked saved after the check");
   assert.ok(count(w, /commit -m chore\(audit\): reconcile/) >= 1);
   assert.equal(fs.existsSync(RECON_WT(s)), false);
+});
+
+test("the post-merge check fails on an audits/coverage.json at the tip that is not JSON; the PR is already merged, nothing repaired", async () => {
+  const s = setup();
+  const script = [
+    tipIs,
+    tipHas(REACHED),
+    showing(TIP, REACHED, runWith("A", ["A"])),
+    { match: new RegExp(`show ${TIP}:audits/coverage\\.json$`), result: { stdout: "{ not json" }, times: 99 },
+  ];
+  const w = world(s, { script, sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  const loop = await drive(s, w, { watch: true });
+  assert.equal(loop.outcome, "failed");
+  assert.ok(loop.reason.includes(`audits/coverage.json at ${TIP} is not JSON; the PR is already merged, nothing repaired`), loop.reason);
+  assert.equal(reconcileCalls(w).length, 0);
+  assert.equal(count(w, /gh pr merge 11/), 0, "no repair PR");
 });
 
 test("another run landed after the squash commit: the check reads the tip, and the repair is reconciled against the tip as --default", async () => {
@@ -2725,4 +2765,61 @@ test("resumed at resolve, a behind update that merges clean, then conflicted: no
   assert.equal(loop.outcome, "failed");
   assert.match(loop.reason, /pr-fix \(PR #7\): still conflicted after the resolve session \(src\/a\.ts\)/);
   assert.equal(w.sessions.filter((o) => /resolve/.test(o.prompt)).length, 0, "no resolve session runs");
+});
+
+// ---- realInstall and spawnDetachedDriver (real processes, none of them gh, git push or a driver that outlives the test) ----
+
+test("realInstall without a lockfile is a no-op success", async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "rinst-"));
+  assert.deepEqual(await realInstall(d), { status: 0, stdout: "", stderr: "" });
+});
+
+test("realInstall runs the lockfile's manager in the dir and returns its status and output", async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "rinst-"));
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "rinst-bin-"));
+  fs.writeFileSync(path.join(d, "package-lock.json"), "{}");
+  const fake = (code) => {
+    fs.writeFileSync(path.join(bin, "npm"), `#!/bin/sh\necho "ran in $(pwd) with $*"\necho oops >&2\nexit ${code}\n`, { mode: 0o755 });
+  };
+  const oldPath = process.env.PATH;
+  process.env.PATH = `${bin}${path.delimiter}${oldPath}`;
+  try {
+    fake(0);
+    const ok0 = await realInstall(d);
+    assert.equal(ok0.status, 0);
+    assert.match(ok0.stdout, new RegExp(`ran in .*${path.basename(d)} with ci`));
+    assert.match(ok0.stderr, /oops/);
+    fake(3);
+    assert.equal((await realInstall(d)).status, 3);
+  } finally {
+    process.env.PATH = oldPath;
+  }
+});
+
+test("spawnDetachedDriver returns the child's pid and the driver.log it appends to; a dir with no loop.json makes the child exit at once", async () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "spawn-drv-"));
+  const { pid, logFile } = spawnDetachedDriver(d);
+  try {
+    assert.ok(Number.isInteger(pid) && pid > 0);
+    assert.equal(logFile, path.join(d, "logs", "driver.log"));
+    assert.ok(fs.existsSync(logFile));
+    const alive = () => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const until = Date.now() + 15_000;
+    while (alive() && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(alive(), false, "the stand-in driver found no loop.json and exited");
+    assert.match(fs.readFileSync(logFile, "utf8"), /loop\.json|ENOENT|no such|not found/i);
+  } finally {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      /* already exited */
+    }
+  }
 });
