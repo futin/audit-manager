@@ -1,7 +1,7 @@
 # Board parallel runs — one run per dimension from the Run button
 
-Date: 2026-12-10 · Follows [parallel runs](2026-12-09-parallel-runs-design.md) (§6 left board launches one at a time) · Mocks: `docs/design/mockups/State.dc.html`,
-`docs/design/mockups/StateRunModal.dc.html` (canvas round of 10 Dec, folded into the current boards).
+Date: 2026-12-10 · Follows [parallel runs](2026-12-09-parallel-runs-design.md) (§6 left board launches one at a time) · Mocks:
+`docs/design/mockups/State.dc.html`, `docs/design/mockups/StateRunModal.dc.html` (canvas round of 10 Dec, folded into the current boards).
 
 ## 1. Intent
 
@@ -74,9 +74,12 @@ one-dimension Measure or an Improve of a free dimension is not affected.
   claiming `d` (it joins every holder it is given, so the unfiltered `busy` would name `docs` on the `tests` card), for each applicable `d` that a holder
   claims, read from one repo-wide `isRepoBusy` call's `holders` (their `dims` are `claimOf`'s), not one call per dimension. With `docs` and `tests` both
   improving, the `tests` card reads "tests is running on this repo: one run per dimension (tests)". `several` (and the `create` 409 for the several-dimension
-  rule) names the first holder with more than one dimension, in `holders` order — builder's call. `buildRunView`'s return type becomes
+  rule) names the first holder with more than one dimension, in `holders` order — builder's call. `busy.dims`'s keys are inserted in `DIMENSIONS` order
+  (`skills/audit/dimensions.mjs`), the board's own order, whatever order the holders came in. `buildRunView`'s return type becomes
   `Omit<RunView, 'busy'>`.
-- `dismiss`'s 409 uses `busy.repo`'s sentence (today it goes through `runLive()` with the old wording; `runLive()`'s "one run at a time" text goes).
+- `dismiss`'s 409 names only the run being dismissed: "`<what>` is still running: only a run that has stopped can be dismissed", `<what>` the holder
+  whose `launchId` or `loopId` matches that run (`A run` when none does). Today it goes through `runLive()` with the repo's first holder; `runLive()`'s
+  "one run at a time" text goes.
 - The skill bridge type (`server/src/skill/skill.ts`) gains `oneRunPerDimension`.
 
 `shared/types.ts` `RunView` changes as above; `docs/subsystems/board.md`'s route table and the run-live paragraphs follow.
@@ -89,20 +92,24 @@ one-dimension Measure or an Improve of a free dimension is not affected.
 - `RunModal.tsx` (opened from a free card while others run; the summary's Run cannot open it while anything runs):
   - Opening selection: Measure starts on the card's own dimension, which is free when its Run was clickable. Improve starts on the card's dimension when it
     is improvable; otherwise (never measured, or at 100) on the weakest improvable dimension not in `busy.dims`, or on none (Run disabled) when every
-    improvable one is busy. That fallback is computed when the live view arrives, and only while the user has not picked in the Improve picker.
+    improvable one is busy. That fallback is computed when the live view arrives, and only while the user has not picked in the Improve picker; until then,
+    and when the read fails, it is the plain weakest improvable dimension (today's rule, `RunModal.tsx` at mount). A 409 re-read recomputes it under the
+    same condition: only while the user has not picked.
   - Measure picker: a dimension in `busy.dims` is disabled with that message as its hover; **All** is disabled while `live`, hover "Not while a dimension
-    has a run: pick the free ones" (builder's call: gating on `live`, not on `busy.dims`, covers a holder that claims only non-applicable dimensions). The Measure
-    selection gets separate values for All (`null`) and empty (`[]`): unpicking the last chip leaves it empty with Run disabled, never All. All already
-    pressed while the view says `live` (a stale view, or a 409 re-read after an All submit) stays pressed and disabled, with Run disabled until the user picks
-    dimensions.
+    has a run: pick the free ones" (builder's call: gating on `live`, not on `busy.dims`, covers a holder that claims only non-applicable
+    dimensions). The Measure selection gets separate values for All (`null`) and empty (`[]`): unpicking the last chip leaves it empty with Run disabled,
+    never All. While empty, the title reads "Run · pick a dimension", the command chip is not drawn (`/improve measure` with no dimensions is the
+    whole-repo command), and the estimate tiles read "–". All already pressed while the view says `live` (a stale view,
+    or a 409 re-read after an All submit) stays pressed and disabled, with Run disabled until the user picks dimensions.
   - Improve picker: the same disabling and hover.
   - Note (neutral, Run enabled) while `busy.dims` has keys: `<busy dims joined by ", "> <is|are> running on this repo, so <it is|they are> greyed: one run
     per dimension.` — e.g. "tests, docs are running on this repo, so they are greyed: one run per dimension." and "fe-be, bugs are running on this repo, so
     they are greyed: one run per dimension."
   - Note (red, Run disabled) when the Measure selection has more than one dimension and `busy.several` is set: `busy.several`'s message.
-  - The modal's live view is read at open (as today); until it arrives, Run stays disabled; a failed read leaves Run enabled with no note and the route decides (today's rule). A 409 `run-live` on submit re-reads the view once and redraws
-    the pickers and notes from it; the 409's message shows as the error. A selected dimension that has become busy stays selected (shown disabled) and Run
-    stays disabled until the user picks another — builder's call: the modal never changes the user's pick behind their back.
+  - The modal's live view is read at open (as today); until it arrives, Run stays disabled; a failed read leaves Run enabled with no note and the route decides
+    (today's rule). A 409 `run-live` on submit re-reads the view once and redraws the pickers and notes from it; the 409's message shows as the error. A
+    selected dimension that has become busy stays selected (shown disabled) and Run stays disabled until the user picks another — builder's call: the modal
+    never changes the user's pick behind their back.
   - The `ApiDownError` re-read counts the launch as taken only when every dimension of the submitted claim is now in `view.busy.dims` (for All, when
     `view.live`: All is only enabled while nothing was live); otherwise the error shows. `view.live` alone is not enough: other runs were already live.
 
@@ -135,6 +142,8 @@ The existing BR row for the live-run note (`situation` running, "one run per rep
 - Client, also: a busy card's Run is disabled with its hover, a free card's is enabled; the summary's Run is
   disabled while anything is live; the modal disables busy chips and All, shows the neutral note, and the red note only for a several-dimension Measure while
   `several` is set; a 409 re-reads the view.
+- Server e2e, also: dismissing a live, non-dismissable `tests` loop while `docs` also runs is 409 naming `tests` only. Client: the neutral note lists busy
+  dimensions in `DIMENSIONS` order whichever started first; an empty Measure selection draws no command chip.
 - Existing tests that assert "one run at a time" are updated to the new wording.
 - `/ui-verify` last, against the two boards.
 
