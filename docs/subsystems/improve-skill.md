@@ -36,8 +36,11 @@ described in [audit-skill.md](audit-skill.md).
    (`isRepoBusy` in `launch-record.mjs`, with `dims`). Loops and Measures on disjoint dimensions may be live on one repo at once, started by typing; two that
    share a dimension refuse with `<what> is running on this repo: one run per dimension (<shared>)`. The board still launches only when nothing is live.
    Each run lands on its own, so the driver **reconciles every audits PR** before squash-merging it: whenever `origin/<default>` has commits the branch lacks
-   (not only when GitHub says `behind`) it merges the default branch in, runs `reconcile-land.mjs` ([run-json.md](run-json.md) § Reconcile: ledger merged,
+   (not only when GitHub says `behind`) it merges the default branch in, held open with `--no-commit` so an interrupted pass leaves `MERGE_HEAD` for the
+   next one to abort, runs `reconcile-land.mjs` ([run-json.md](run-json.md) § Reconcile: ledger merged,
    report renamed on a name clash, state rebuilt with `asOf`), commits, checks the branch still holds only `audits/` files, pushes and waits for checks again.
+   A branch the default branch has not moved past is merged as it is. A Measure with no run that adds no report or several is never reconciled, before or
+   after its merge: nothing names its landing record.
    At most 5 passes per PR (`step.reconciles`). A moved report name is kept in `step.run`, which every later read of the record uses. A fix PR whose merge
    with the default branch conflicts (or that GitHub reports `conflicted`) gets **one resolve session**, a `/improve-round <dim> resolve round <n>` run in
    the round's worktree with the merge in progress, which writes `resolve-r<n>.json`; the driver pushes a valid `pass` that finished the merge and touched

@@ -505,6 +505,8 @@ test("local update merge conflicts twice: the resolve session runs once, then fa
   const loop = await drive(s, w);
   assert.equal(loop.outcome, "failed");
   assert.deepEqual(loop.conflicts, ["docs/overview.md"]);
+  assert.equal(count(w, /^session .*resolve/), 1);
+  assert.equal(loop.reason.split("; worktree kept")[0], "round 1 pr-fix (PR #11): still conflicted after the resolve session (docs/overview.md); PR left open");
   assert.equal(count(w, /gh pr (merge|close) 11/), 0);
   assert.ok(count(w, /merge --abort/) >= 1);
 });
@@ -2112,7 +2114,7 @@ test("audits PR whose base moved is merged, reconciled, pushed, re-checked, then
   const loop = await drive(s, w);
   assert.equal(loop.outcome, "reached", loop.reason);
   const at = (re, from = 0) => from + w.calls.slice(from).findIndex((c) => re.test(c));
-  const merge = at(/git -C \S+wt-r1 merge --no-edit origin\/main/);
+  const merge = at(/git -C \S+wt-r1 merge --no-commit --no-ff origin\/main/);
   const rec = at(/^node \S+reconcile-land\.mjs /, merge);
   const commit = at(/git -C \S+wt-r1 commit /, rec);
   const push = at(new RegExp(`push origin ${AUDIT(1)}$`), commit);
@@ -2127,6 +2129,7 @@ test("audits PR whose base moved is merged, reconciled, pushed, re-checked, then
   );
   assert.equal(count(w, /update-branch/), 0);
   assert.equal(loop.step, undefined);
+  assert.equal(count(w, /git -C \S+wt-r1 merge --no-edit/), 0, "the reconcile merge stays open until the reconcile commit");
 });
 
 test("a base that has not moved is merged without a merge or a reconcile", async () => {
@@ -2134,7 +2137,7 @@ test("a base that has not moved is merged without a merge or a reconcile", async
   const w = world(s, { sessions: [writes(roundJson(1, { stop: "reached" }))] });
   await drive(s, w);
   assert.equal(reconcileCalls(w).length, 0);
-  assert.equal(count(w, /git -C \S+ merge --no-edit/), 0);
+  assert.equal(count(w, /git -C \S+ merge --no-(edit|commit)/), 0);
   assert.equal(count(w, /gh pr merge 10 --squash/), 1);
 });
 
@@ -2142,21 +2145,21 @@ test("a conflict on an audits branch inside audits/ is resolved by reconcile (th
   const s = setup();
   const w = world(s, {
     conflicts: ["audits/coverage.json", `audits/${RUN(1)}`],
-    script: [moved(), { match: /merge --no-edit origin\/main/, result: { status: 1, stderr: "CONFLICT (content)" } }, reconciled()],
+    script: [moved(), { match: /merge --no-commit --no-ff origin\/main/, result: { status: 1, stderr: "CONFLICT (content)" } }, reconciled()],
     sessions: [writes(roundJson(1, { stop: "reached" }))],
   });
   const loop = await drive(s, w);
   assert.equal(loop.outcome, "reached", loop.reason);
   assert.equal(reconcileCalls(w).length, 1);
   assert.equal(count(w, /merge --abort/), 0, "the stopped merge is concluded by the commit, not aborted");
-  assert.ok(index(w, /commit /) > index(w, /reconcile-land/));
+  assert.ok(index(w, /git -C \S+ commit -m/) > index(w, /reconcile-land/));
 });
 
 test("a conflict outside audits/ on an audits branch fails: merging origin/main into <branch> conflicts outside audits/ (src/a.ts)", async () => {
   const s = setup();
   const w = world(s, {
     conflicts: ["audits/coverage.json", "src/a.ts"],
-    script: [moved(), { match: /merge --no-edit origin\/main/, result: { status: 1, stderr: "CONFLICT (content)" } }],
+    script: [moved(), { match: /merge --no-commit --no-ff origin\/main/, result: { status: 1, stderr: "CONFLICT (content)" } }],
     sessions: [writes(roundJson(1, { stop: "reached" }))],
   });
   const loop = await drive(s, w);
@@ -2458,6 +2461,32 @@ test("a driver killed after the merge and before step.checked runs the check on 
   assert.equal(count(w, /gh pr merge 10 --squash/), 1, "the repair PR (the fake numbers it 10)");
 });
 
+test("a driver killed after the repair commit (step.repair, no PR saved): no second check, the committed repair branch is pushed and its PR looked up", async () => {
+  const repair = { prs: { audit: null, fix: null } };
+  const s = resumable("pr-audit", { prs: RESUME_PRS(3, null), round: roundJson(1, { stop: "reached" }), extra: { repair } });
+  const w = world(s, { script: stale(), prs: { 3: { head: AUDIT(1), views: ["merged"] } } });
+  const loop = await drive(s, w, { watch: true });
+  assert.equal(loop.outcome, "reached", loop.reason);
+  assert.equal(count(w, /ls-tree/), 0, "the check does not run again");
+  assert.equal(reconcileCalls(w).length, 0);
+  assert.equal(count(w, new RegExp(`switch -C ${REPAIR}`)), 0, "the committed repair branch is not rebuilt");
+  assert.ok(index(w, new RegExp(`gh pr list --head ${REPAIR}`)) >= 0, "the repair PR is looked up before one is opened");
+  assert.equal(count(w, /gh pr merge 10 --squash/), 1);
+  assert.ok(snapshots(w).some((l) => l.step?.checked === true));
+});
+
+test("a driver killed while the repair PR waits (step.repair.prs.audit set): no second check or PR, the recorded PR is merged", async () => {
+  const repair = { prs: { audit: { number: 8, url: "https://github.com/o/r/pull/8" }, fix: null } };
+  const s = resumable("pr-audit", { prs: RESUME_PRS(3, null), round: roundJson(1, { stop: "reached" }), extra: { repair } });
+  const w = world(s, { script: stale(), prs: { 3: { head: AUDIT(1), views: ["merged"] }, 8: { head: REPAIR, views: ["green"] } } });
+  const loop = await drive(s, w, { watch: true });
+  assert.equal(loop.outcome, "reached", loop.reason);
+  assert.equal(count(w, /ls-tree/), 0);
+  assert.equal(reconcileCalls(w).length, 0);
+  assert.equal(prCreates(w).length, 0);
+  assert.equal(count(w, /gh pr merge 8 --squash/), 1);
+});
+
 test("resume with step.checked already true: the check does not run again", async () => {
   const s = resumable("pr-audit", { prs: RESUME_PRS(3, null), round: roundJson(1, { stop: "reached" }), extra: { checked: true } });
   const w = world(s, { script: stale(), prs: { 3: { head: AUDIT(1), views: ["merged"] } } });
@@ -2487,6 +2516,23 @@ test("the ledger check refusing (scope differs) fails the loop, saying the PR is
   const loop = await drive(s, w, { watch: true });
   assert.equal(loop.outcome, "failed");
   assert.match(loop.reason, /round 1 pr-audit \(PR #10\): reconcile refused: scope differs \(s vs other\); the PR is already merged, nothing repaired/);
+});
+
+test("Measure with no run, resumed after its audits PR merged: the check names the one record the branch adds and repairs", async () => {
+  const s = measureLoop({ step: { at: "pr-audit", prs: { audit: { number: 10, url: "https://github.com/acme/widgets/pull/10" } } } });
+  const { run, ...rest } = MEASURE_JSON;
+  void run;
+  fs.writeFileSync(path.join(s.dir, "measure.json"), JSON.stringify(rest));
+  const name = "2026-12-09-audit.json";
+  const w = world(s, {
+    prs: { 10: { head: `measure/${MEASURE_ID}`, views: ["merged"] } },
+    rangeFiles: { [`origin/main...measure/${MEASURE_ID}`]: [`audits/${name}`, "audits/2026-12-09-audit.md"] },
+    script: [...stale(name), reconciled(name), staged("audits/coverage.json")],
+  });
+  const loop = await drive(s, w, { watch: true });
+  assert.equal(loop.outcome, "merged", loop.reason);
+  assert.equal(count(w, /ls-tree/), 1, "the check runs");
+  assert.ok(reconcileCalls(w)[0].includes(`--record audits/${name}`), reconcileCalls(w).join("\n"));
 });
 
 test("Measure: a stale tip opens measure/<loopId>-reconcile", async () => {
@@ -2588,6 +2634,37 @@ for (const [name, opts, want, setupWorld] of [
   });
 }
 
+test("resolve session that aborted the merge (no MERGE_HEAD, the default branch not in the fix branch): left the merge unfinished, nothing pushed", async () => {
+  const s = setup({ maxRounds: 1 });
+  const notIn = { match: new RegExp(`merge-base --is-ancestor origin/main ${FIX(1)}$`), result: { status: 1 }, times: 99 };
+  const w = world(s, {
+    views: { fix: ["behind", "green"] },
+    conflicts: ["src/a.ts"],
+    script: [CONFLICT, NO_MERGE_HEAD, notIn],
+    sessions: [writes(roundJson(1)), resolveSession(1)],
+  });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.ok(loop.reason.startsWith(`${RESOLVE_WHERE}: the resolve session left the merge unfinished; nothing pushed, PR left open`), loop.reason);
+  const spawn = index(w, /^session \/improve-round docs resolve/);
+  assert.equal(w.calls.slice(spawn).filter((c) => new RegExp(`push origin ${FIX(1)}$`).test(c)).length, 0);
+});
+
+test("resolve-r1.json naming another round: failed, nothing pushed, the PR left open", async () => {
+  const s = setup({ maxRounds: 1 });
+  const report = JSON.stringify({ schema: 1, round: 2, checks: { command: "pnpm test", result: "pass", tail: "" }, note: "x" });
+  const w = world(s, {
+    views: { fix: ["behind", "green"] },
+    conflicts: ["src/a.ts"],
+    script: [CONFLICT, NO_MERGE_HEAD],
+    sessions: [writes(roundJson(1)), resolveSession(1, { raw: report })],
+  });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.ok(loop.reason.startsWith(`${RESOLVE_WHERE}: resolve-r1.json names round 2; nothing pushed, PR left open`), loop.reason);
+  assert.equal(count(w, /gh pr (merge|close) 11/), 0);
+});
+
 test("resume at pr-audit with MERGE_HEAD left by a killed reconcile: the merge is aborted before the switch, then the reconcile reruns clean", async () => {
   const s = resumable("pr-audit", { prs: RESUME_PRS(3, null), round: roundJson(1, { stop: "reached" }), extra: { run: REACHED, reconciles: 1 } });
   const mergeHead = { match: /rev-parse -q --verify MERGE_HEAD/, result: { status: 0, stdout: "deadbeef\n" }, times: 1 };
@@ -2615,16 +2692,29 @@ test("resume at resolve: the resolve session reruns from a clean merge, then the
   assert.equal(count(w, /gh pr merge 7 --squash/), 1, loop.reason);
 });
 
-test("resumed at resolve, first poll not conflicted, a later conflict: no second resolve session, still conflicted after the resolve session", async () => {
+test("resumed at resolve, a pending first poll (GitHub recomputing mergeability), then conflicted: the killed resolve session reruns", async () => {
   const s = resumable("resolve", { prs: RESUME_PRS(null, 7), round: roundJson(1, { reused: true }), extra: { resolved: true } });
   const w = world(s, {
-    prs: { 7: { head: FIX(1), views: ["pending", "dirty"] } },
-    conflicts: ["src/a.ts"],
+    prs: { 7: { head: FIX(1), views: ["pending", "dirty", "green"] } },
     script: [CONFLICT, NO_MERGE_HEAD],
+    sessions: [resolveSession(1), finalSession(2)],
+  });
+  const loop = await drive(s, w);
+  assert.equal(w.sessions.filter((o) => /resolve/.test(o.prompt)).length, 1, "the resolve session reruns");
+  assert.equal(count(w, new RegExp(`push origin ${FIX(1)}$`)), 1);
+  assert.equal(count(w, /gh pr merge 7 --squash/), 1, loop.reason);
+});
+
+test("resumed at resolve, a behind update that merges clean, then conflicted: no second resolve session, still conflicted after the resolve session", async () => {
+  const s = resumable("resolve", { prs: RESUME_PRS(null, 7), round: roundJson(1, { reused: true }), extra: { resolved: true } });
+  const w = world(s, {
+    prs: { 7: { head: FIX(1), views: ["behind", "dirty"] } },
+    conflicts: ["src/a.ts"],
+    script: [{ match: /merge --no-commit --no-ff origin\/main/, result: { status: 1, stderr: "CONFLICT" } }, NO_MERGE_HEAD],
     sessions: [resolveSession(1)],
   });
   const loop = await drive(s, w);
   assert.equal(loop.outcome, "failed");
-  assert.match(loop.reason, /pr-fix \(PR #7\): still conflicted after the resolve session/);
+  assert.match(loop.reason, /pr-fix \(PR #7\): still conflicted after the resolve session \(src\/a\.ts\)/);
   assert.equal(w.sessions.filter((o) => /resolve/.test(o.prompt)).length, 0, "no resolve session runs");
 });

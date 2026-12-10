@@ -14,7 +14,7 @@ docs:
     note: the /improve loop — preflight, driver, headless rounds, PRs, stop rules, specialists
   - path: docs/subsystems/improve-json.md
     kind: subsystem
-    note: loop.json, round-<n>.json and ci-fix-r<n>.json schema 1, the improve loop's state files
+    note: loop.json, round-<n>.json, ci-fix-r<n>.json and resolve-r<n>.json schema 1, the improve loop's state files
   - path: docs/subsystems/board.md
     kind: subsystem
     note: the read-only board — Nest API, React client, shared types, registry

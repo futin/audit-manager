@@ -98,7 +98,7 @@ An audit that ends in an audits-only PR (spec board-run §5.1, §7.1): the words
    audits PR onto a moved default branch before merging it, so Measures started side by side (each on its own dimensions) land as one state.
 
 A Measure that ended `opened` leaves its PR to the owner. If that PR goes stale and is merged by hand, readers refold (correct scores, `changedSince` null).
-To restore a stored state first, merge the default branch into the PR branch and run, from that checkout:
+To restore a stored state first, merge `origin/<default>` into the PR branch and run, from that checkout:
 
 ```
 node "$CLAUDE_SKILL_DIR/../audit/reconcile-land.mjs" --repo . --record <its audits record> --default origin/<default> --landing HEAD^1

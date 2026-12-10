@@ -63,7 +63,7 @@ export type BoxInput = {
 const MEASURE_STEPS = ['audit', 'PR', 'merge'];
 const ROUND_STEPS = ['audit + fix', 'audits PR', 'fix PR'];
 const FINAL_STEPS = ['audit', 'audits PR'];
-const ROUND_AT: Record<string, number> = { session: 0, 'pr-audit': 1, 'pr-fix': 2, 'ci-fix': 2 };
+const ROUND_AT: Record<string, number> = { session: 0, 'pr-audit': 1, 'pr-fix': 2, 'ci-fix': 2, resolve: 2 };
 
 const steps = (labels: string[], at: number) => labels.map((label, i) => ({ label, at: i === at, done: i < at }));
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -186,7 +186,7 @@ export function toBox({ launch, loop, liveness, agentsPublicUrl, summary }: BoxI
     head: final ? 'Improving · final audit' : `Improving · ${round}${max === null ? '' : ` of ${max}`}`,
     steps: steps(labels, at),
     stepAt: labels[at],
-    stepTip: step?.at === 'ci-fix' ? 'fixing a red check' : null,
+    stepTip: step?.at === 'ci-fix' ? 'fixing a red check' : step?.at === 'resolve' ? 'resolving a merge conflict' : null,
     trail: final ? scores : [...scores, null],
     prs: prList(step?.prs?.fix, step?.prs?.audit).slice(0, 1)
   });

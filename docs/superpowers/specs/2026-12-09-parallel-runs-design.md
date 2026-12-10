@@ -171,7 +171,7 @@ Callers:
 - **Two machines.** `merge-ledger.mjs <repo>` (CLI shape unchanged) works in two entry states:
   - *A merge stopped on conflicts*: as today it merges the ledger and moves theirs' clashing report, but it reads the two ledgers from `HEAD` and
     `MERGE_HEAD` whether or not `coverage.json` itself conflicted (a textual merge of it is not a valid merge). It does not rebuild state: there is no
-    merged commit to measure against yet. It prints `commit the merge, then run merge-ledger.mjs again to rebuild the state`.
+    merged commit to measure against yet. Once nothing is left unmerged it prints `commit the merge, then run merge-ledger.mjs again to rebuild the state`.
   - *A merge commit* (`HEAD` has two parents, nothing unmerged): it reads the ledgers from `HEAD^1` / `HEAD^2` (steps 1-2), then rebuilds the state
     (step 3) and re-renders (step 4) on the **newest record by run id** in the tree, so its basis ends in its own id naturally; `asOf` is `HEAD`, the
     merge commit, which is the merged tree.
@@ -315,8 +315,9 @@ A builder-check pass (2026-12-09) raised these; each is settled here and open to
   the loop ends `failed` (today every `/improve` audit uses scope `.`). The default branch's side is passed first (4.2 step 1).
 - **Measure path.** The driver reconciles the Measure audits PR before merging it, exactly as for a round's audits PR. An auto-merge-off Measure that ends
   `opened` leaves the PR to the user; if it goes stale and is merged by hand, `stateOf` refolds (correct scores, `changedSince` null), and before merging
-  it by hand the user can restore a stored block by merging the default branch into it and running `node skills/audit/reconcile-land.mjs --repo .
-  --record <its audits record> --default origin/<default> --landing HEAD^1`, then committing. The skill doc gives that command.
+  it by hand the user can restore a stored block by merging the default branch into it and running
+  `node "$CLAUDE_SKILL_DIR/../audit/reconcile-land.mjs" --repo . --record <its audits record> --default origin/<default> --landing HEAD^1`
+  (`--landing HEAD` when the merge stopped on conflicts), then committing. The skill doc gives that command.
 
 ## 9. Left to the builder
 

@@ -30,12 +30,13 @@ A loop is *running* while it has no `outcome` and its recorded `pid` is alive (s
 | `target.grade`, `target.source` | string | *Improve only.* The target score's letter grade (always set, whether the target was typed as a letter, typed as a score or left to its default), and `typed` or `default`. |
 | `maxRounds` | integer | *Improve only.* Fix rounds allowed, 1–5 (default 3); a Measure loop has none. |
 | `status` | string | *checked.* `round`, `merging`, `measuring` or `done`. |
-| `step` | `{ round, at, base, prs, ciFix, ciBase, final, pending, session, waitUntil, merging, run, reconciles, checked, resolved }` | While running: the round and where the driver is, `at` one of `session`, `pr-audit`, `pr-fix`, `ci-fix`, `resolve`. What a resume needs: `base` the commit the round's worktree was cut from, `prs` `{ audit, fix }` the PRs opened so far (each null or `{ number, url }`), `ciFix` true once the fix PR's one CI-fix session is spent, `ciBase` the fix branch's commit when the CI-fix session started, kept until its push so a resumed CI fix measures its commits (the `audits/` guard, "made no commit") from it, and for the final audit-only session `final` true with `pending` the outcome it may replace (`budget` or `needs-human`). `session`, `waitUntil`, `run`, `reconciles`, `checked` and `resolved` are the next rows; `merging` is true once the PR is green and the driver is merging it (a Measure's merge step). |
+| `step` | `{ round, at, base, prs, ciFix, ciBase, final, pending, session, waitUntil, merging, run, reconciles, checked, resolved, repair }` | While running: the round and where the driver is, `at` one of `session`, `pr-audit`, `pr-fix`, `ci-fix`, `resolve`. What a resume needs: `base` the commit the round's worktree was cut from, `prs` `{ audit, fix }` the PRs opened so far (each null or `{ number, url }`), `ciFix` true once the fix PR's one CI-fix session is spent, `ciBase` the fix branch's commit when the CI-fix session started, kept until its push so a resumed CI fix measures its commits (the `audits/` guard, "made no commit") from it, and for the final audit-only session `final` true with `pending` the outcome it may replace (`budget` or `needs-human`). `session`, `waitUntil`, `run`, `reconciles`, `checked`, `resolved` and `repair` are the next rows; `merging` is true once the PR is green and the driver is merging it (a Measure's merge step). |
 | `step.session` | string | *checked* as a string when present. The id of the headless session the driver is waiting on, read from `claude -p`'s stream-json `init` event and cleared between sessions. |
 | `step.run` | string | The file name of the round's (or Measure's) run record in `audits/` after reconcile moved it to the next free `<date>-audit-N` because another run took its name. Every read of that record (the score, the `rounds[]` entry, a resume, the next round's previous record) uses it in place of the name in `round-<n>.json`. |
 | `step.reconciles` | integer | Reconcile passes the PR in flight has had; at 5 the loop ends `failed` because the default branch keeps moving. |
 | `step.checked` | boolean | True once the post-merge check of the default branch's tip ran after an audits PR merged (and, when it was stale, its repair PR landed). A driver killed between the merge and the check runs it on resume. |
 | `step.resolved` | boolean | True once the fix PR's one resolve session is spent; a second conflict on the same PR ends the loop `failed`. |
+| `step.repair` | object | The post-merge repair PR's own step, `{ prs: { audit, fix } }` plus the `reconciles` (and `run`, when a reconcile moves the record) its landing writes. Set once the repair's reconcile commit exists on `improve/<loopId>/r<n>-reconcile` (`measure/<loopId>-reconcile` for a Measure); a resume that finds it ships that committed branch (looking its PR up when `prs.audit` is not yet recorded) instead of checking and reconciling again. |
 | `step.waitUntil` | string | Only while the driver waits out the account's usage limit (a session stopped by it before writing its report): the ISO time it will replay the step, the limit's reset plus two minutes. Cleared when the wait ends, and by a driver that resumes the loop. |
 | `rounds` | array | *checked:* an array (empty before the first round ends). One entry per round, below. |
 | `outcome` | string | Once done: `reached`, `needs-human`, `budget`, `stalled`, `failed` or `stopped`; a Measure ends `merged` (its audits PR squash-merged), `opened` (the PR left open because the repo does not allow auto-merge), `failed` or `stopped`. |
@@ -210,8 +211,11 @@ Each ends the loop `failed` with the PR left open (`<where>` is the round-and-PR
 - `<where>: the resolve session left the merge unfinished; nothing pushed, PR left open`
 - `<where>: the resolve session changed audits/ (<files>); nothing pushed, PR left open`
 
-The post-merge repair (improve-skill.md) fails differently, because its PR is already merged: `<where>: reconcile refused: <line>; the PR is already merged,
-nothing repaired`.
+The post-merge repair (improve-skill.md) fails differently, because its PR is already merged:
+
+- `<where>: reconcile refused: <line>; the PR is already merged, nothing repaired` (reconcile-land exit 1, or the ledgers' scope differs)
+- `<where>: reconcile failed (exit <n>): <line>; the PR is already merged, nothing repaired` (reconcile-land exit 2)
+- `<where>: audits/coverage.json at <ref> is not JSON; the PR is already merged, nothing repaired`
 
 <!-- docs-sync:
   sources:

@@ -1,7 +1,7 @@
 ---
 name: improve-round
 description: >-
-  One round of an /improve loop, run headless and unattended: audit one dimension, decide whether the target is reached or the loop stalled, fix the open findings on local branches, and write round.json; or, in ci-fix mode, fix a red check on the round's fix branch. Dispatched by `/improve`'s driver (loop.mjs) with a fixed prompt, not typed by a person.
+  One round of an /improve loop, run headless and unattended: audit one dimension, decide whether the target is reached or the loop stalled, fix the open findings on local branches, and write round.json; or, in ci-fix mode, fix a red check on the round's fix branch; or, in resolve mode, finish a conflicted merge of the default branch into the fix branch. Dispatched by `/improve`'s driver (loop.mjs) with a fixed prompt, not typed by a person.
 ---
 
 # /improve-round — one round of the improve loop

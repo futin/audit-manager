@@ -146,21 +146,22 @@ function mergedLedger(repo, [oursRef, theirsRef]) {
   }
 }
 
-/** The newest record (by run id) of the checked-out tree gets its `state` rebuilt against HEAD and is re-rendered; staged. Returns its file, or null. */
-function rebuildNewest(repo) {
-  const newest = siblingRecords(path.join(repo, "audits", "-")).sort((x, y) => (x.run.runId < y.run.runId ? -1 : 1)).pop();
+/**
+ * The newest record (by run id) of the checked-out tree, leaving out the `skip` files (theirs' copies about to be dropped), with its `state` rebuilt
+ * against HEAD, validated and rendered. Nothing is written, so a refusal here leaves the tree as it was. Returns null when there is no record.
+ */
+function prepareNewest(repo, skip) {
+  const records = siblingRecords(path.join(repo, "audits", "-")).filter((r) => !skip.has(`audits/${r.file}`));
+  const newest = [...records].sort((x, y) => (x.run.runId < y.run.runId ? -1 : 1)).pop();
   if (!newest) return null;
   const run = { ...newest.run };
-  run.state = rebuildState(repo, run, git(repo, ["rev-parse", "HEAD"]).trim());
+  run.state = rebuildState(repo, run, git(repo, ["rev-parse", "HEAD"]).trim(), { records });
   const errors = [...validateRun(run), ...validateState(run)];
   if (errors.length > 0) throw new Refusal(`audits/${newest.file}: ${errors.join("; ")}`);
   const rel = `audits/${newest.file}`;
   const md = rel.replace(/\.json$/, ".md");
   for (const p of [rel, md]) assertWritable(path.join(repo, p));
-  writeAuditsFile(path.join(repo, rel), `${JSON.stringify(run, null, 2)}\n`);
-  writeAuditsFile(path.join(repo, md), renderReport(run));
-  git(repo, ["add", "--", rel, md]);
-  return newest.file;
+  return { file: newest.file, rel, md, json: `${JSON.stringify(run, null, 2)}\n`, mdText: renderReport(run) };
 }
 
 function main(argv) {
@@ -190,6 +191,15 @@ function main(argv) {
     process.stderr.write(`duplicate run id ${dup} — resolve it by hand\n`);
     return 1;
   }
+  let rebuilt = null;
+  if (commit) {
+    try {
+      rebuilt = prepareNewest(repo, new Set(drop));
+    } catch (err) {
+      process.stderr.write(`${err.message}\n`);
+      return err instanceof Refusal ? 1 : 2;
+    }
+  }
   if (ledger.merged) {
     try {
       writeAuditsFile(path.join(repo, LEDGER_REL), serializeLedger(ledger.merged));
@@ -209,12 +219,11 @@ function main(argv) {
   }
 
   if (commit) {
-    try {
-      const file = rebuildNewest(repo);
-      if (file) process.stdout.write(`rebuilt state of audits/${file}\n`);
-    } catch (err) {
-      process.stderr.write(`${err.message}\n`);
-      return err instanceof Refusal ? 1 : 2;
+    if (rebuilt) {
+      writeAuditsFile(path.join(repo, rebuilt.rel), rebuilt.json);
+      writeAuditsFile(path.join(repo, rebuilt.md), rebuilt.mdText);
+      git(repo, ["add", "--", rebuilt.rel, rebuilt.md]);
+      process.stdout.write(`rebuilt state of audits/${rebuilt.file}\n`);
     }
     return 0;
   }

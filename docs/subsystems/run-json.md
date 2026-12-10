@@ -190,6 +190,8 @@ no tokens; `runjson.mjs` says so on stderr.
     - skills/audit/run-schema.mjs
     - skills/audit/render-report.mjs
     - skills/audit/import-legacy.mjs
+    - skills/audit/reconcile-land.mjs
+    - skills/audit/state.mjs
     - server/src/records/
     - server/src/rows/
     - shared/types.ts
