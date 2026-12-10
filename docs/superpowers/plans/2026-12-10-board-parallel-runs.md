@@ -105,7 +105,7 @@ Server side of spec §3–§4. The client keeps compiling through a one-line shi
       board refuses only the overlapping dimension).
     - :157 the second `docs` Measure still overlaps the first, so the clearing stays; its comment says "one run per dimension".
     - :205-221 whole-repo Measure: `before.what` → `before.busy` `{ repo: 'An audit of the whole repo is running on this repo: a whole-repo run waits until
-      nothing runs', dims: <all 7 applicable dimensions>, several: 'An audit of the whole repo is running on this repo: one audit of several dimensions at a
+      nothing runs', dims: <all 8 dimensions, `db` included (the fixture skips none, :42), each with the holder's per-dimension sentence>, several: 'An audit of the whole repo is running on this repo: one audit of several dimensions at a
       time' }`; `after.what` → `after.busy.repo` 'An audit of 2 dimensions is running on this repo: a whole-repo run waits until nothing runs' and
       `after.busy.several` naming "An audit of 2 dimensions".
     - :223-235 gate names nothing: `body.what` → `body.busy` `{ repo: 'A run is running on this repo: a whole-repo run waits until nothing runs', dims: {},
@@ -181,7 +181,8 @@ bullets 3–7 (not the submit flows: Task 4).
 **Interfaces:**
 - Consumes: `RunView.busy` (Task 1).
 - Produces for Task 4: the modal's view state distinguishes "loading", "read failed" and "read" (any shape you like, e.g. `undefined | null | RunView`);
-  `idimFallback: boolean` (true only while the Improve pick is the computed fallback: opened on a non-improvable card and not yet clicked); a function
+  `idimFallback: boolean` (true unless the modal opened from an improvable card's own dimension, until the user clicks an Improve chip: the summary
+  opening is a fallback too); a function
   `freeWeakest(view)` that recomputes the Improve fallback. Name them as you like and list the names in your report. The recompute applies only while the pick
   is still the fallback: a modal opened from an improvable card's own dimension (spec §5: "starts on the card's dimension") never has its Improve pick moved,
   touched or not.
@@ -230,7 +231,7 @@ Mock: `docs/design/mockups/StateRunModal.dc.html` (`situation` "dashboard not re
   - 409 `run-live` on a `tests` Improve opened from the `tests` card (no click): `getLive` is called a second time; the error shows the 409's message; the
     `tests` chip is now disabled but still pressed (not moved: it was the card's own dimension); Run disabled; picking `bugs` enables Run.
   - 409 `run-live` on an Improve opened from a never-measured `architecture` card (fallback `fe-be`, nothing busy at open), re-read with `fe-be` busy: the
-    pick moves to `bugs` (the next free weakest).
+    pick moves to `bugs` (the next free weakest). Same with the modal opened from the summary (`from.dim` null).
   - 409 `run-live` after an All Measure submitted from the summary, re-read `live` with `docs`: All stays pressed and disabled, Run disabled, the error shows
     the 409's message.
   - Other 409 codes (`agents-down`) and 400s do not re-read.
