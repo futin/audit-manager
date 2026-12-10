@@ -505,6 +505,22 @@ describe('RunModal: command chip and Run', () => {
       expect(runBtn()).toBeEnabled();
     });
 
+    it('a Measure pick that turned busy after a refused launch can be unpicked; a busy chip that is not picked stays disabled', async () => {
+      await open({ from: 'tests', api: { post: refused(), liveAfter: busyView(['tests', 'docs']) } });
+      fireEvent.click(runBtn());
+      await dlg().findByRole('alert');
+      await settle();
+      expect(pressed(/^tests/)).toBe(true);
+      expect(chip(/^tests/)).toBeEnabled();
+      expect(runBtn()).toBeDisabled();
+      expect(pressed(/^docs/)).toBe(false);
+      expect(chip(/^docs/)).toBeDisabled();
+      fireEvent.click(chip(/^tests/));
+      fireEvent.click(chip(/^bugs/));
+      expect(runBtn()).toBeEnabled();
+      expect(commandText()).toBe('/improve measure deep bugs');
+    });
+
     it('an Improve opened from a never-measured card: the fallback moves to the next free weakest dimension', async () => {
       await open({ from: 'architecture', state: never, api: { post: refused('fe-be is running on this repo: one run per dimension (fe-be)'), liveAfter: busyView(['fe-be']) } });
       fireEvent.click(tab('Improve'));
@@ -565,7 +581,7 @@ describe('RunModal: command chip and Run', () => {
       expect(liveReads(fetchMock)).toBe(2);
     });
 
-    it('re-read shows tests and docs: no error, onLaunched once, modal open, tests greyed and pressed, Run disabled', async () => {
+    it('re-read shows tests and docs: no error, onLaunched once, modal open, tests pressed (and still unpickable), Run disabled', async () => {
       const onLaunched = jest.fn();
       const { onClose } = await open({ from: 'tests', onLaunched, api: { live: busyView(['docs']), post: 'down', liveAfter: busyView(['tests', 'docs']) } });
       fireEvent.click(runBtn());
@@ -573,7 +589,7 @@ describe('RunModal: command chip and Run', () => {
       await settle();
       expect(dlg().queryByRole('alert')).toBeNull();
       expect(onClose).not.toHaveBeenCalled();
-      expect(chip('tests')).toBeDisabled();
+      expect(chip('tests')).toBeEnabled();
       expect(pressed('tests')).toBe(true);
       expect(runBtn()).toBeDisabled();
     });

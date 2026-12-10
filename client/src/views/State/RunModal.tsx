@@ -366,7 +366,7 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
                   const on = sel !== null && sel.includes(d);
                   const why = off ? e.reason : (busyDims[d] ?? null);
                   return (
-                    <button key={d} type="button" className={`lt tk${on ? ' on' : ''}`} aria-pressed={on} disabled={why !== null} title={why ?? `Audit ${d}`} onClick={() => setSel(pick(sel, d))}>
+                    <button key={d} type="button" className={`lt tk${on ? ' on' : ''}`} aria-pressed={on} disabled={why !== null && !on} title={why ?? `Audit ${d}`} onClick={() => setSel(pick(sel, d))}>
                       {d}
                     </button>
                   );

@@ -1,5 +1,6 @@
-/** The run view's `busy` block and every run-live sentence the board speaks (board-parallel-runs spec §3-§4). Pure: the holders come from the skill's
- *  `isRepoBusy`, and its per-dimension sentence (`oneRunPerDimension`) is passed in, so this file imports nothing from the skill. */
+/** The run view's `busy` block and every run-live sentence the board speaks (docs/subsystems/board.md: the run view's `busy` block and the `run-live`
+ *  launch gate). Pure: the holders come from the skill's `isRepoBusy`, and its per-dimension sentence (`oneRunPerDimension`) is passed in, so this file
+ *  imports nothing from the skill. */
 import type { RunBusy } from '../../../shared/types';
 
 /** One live run holding the repo, as `isRepoBusy` lists it. */
