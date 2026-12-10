@@ -16,10 +16,13 @@ describe('GET /api/agents/health', () => {
 
   it('serves the three booleans when the dashboard answers', async () => {
     const stub = await startStub({ 'GET /api/health': { body: { spawnAvailable: true, spawnMaxPermission: 'auto' } } });
-    process.env.AM_AGENTS_URL = stub.url;
-    const res = await request(app.getHttpServer()).get('/api/agents/health').expect(200);
-    expect(res.body).toEqual({ reachable: true, spawnAvailable: true, desktopAvailable: false });
-    await stub.close();
+    try {
+      process.env.AM_AGENTS_URL = stub.url;
+      const res = await request(app.getHttpServer()).get('/api/agents/health').expect(200);
+      expect(res.body).toEqual({ reachable: true, spawnAvailable: true, desktopAvailable: false });
+    } finally {
+      await stub.close();
+    }
   });
 
   it('is all false, still 200, when the dashboard is down', async () => {

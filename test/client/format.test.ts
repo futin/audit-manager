@@ -7,6 +7,16 @@ describe('compactNumber', () => {
   });
 });
 
+// `runTime` and `dayTime` print local time, and the expectations below are Berlin's (CET in winter, CEST in summer). `pnpm test:app` sets TZ; this fails
+// with a plain message, instead of a puzzling time mismatch, when the suite is run in another zone.
+describe('test timezone', () => {
+  it('runs in Europe/Berlin', () => {
+    expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe('Europe/Berlin');
+    expect(new Date('2026-01-15T12:00:00Z').getTimezoneOffset()).toBe(-60);
+    expect(new Date('2026-07-15T12:00:00Z').getTimezoneOffset()).toBe(-120);
+  });
+});
+
 describe('runTime', () => {
   it('reads the UTC stamp as local HH:MM', () => {
     expect(runTime('20261129T101500-f791402')).toBe('11:15');

@@ -399,6 +399,32 @@ describe('App shell row refresh', () => {
     expect(rail().queryByText('stale')).not.toBeInTheDocument();
     expect(rail().getByText('gamma')).toBeInTheDocument();
   });
+
+  // Reaches the ticket guard after the awaits, not the abort: the first refresh's meta and rows both answered before the second started (so aborting it
+  // changes nothing), and only its settings read, which takes no signal, is still pending when the newer refresh lands.
+  it('a refresh whose settings read lands after a newer refresh finished never overwrites it (the ticket guard, not the abort)', async () => {
+    let releaseSettings!: () => void;
+    const held = new Promise<void>((resolve) => (releaseSettings = resolve));
+    const fetchMock = mockRows([list(row('a', 'alpha', 0)), list(row('c', 'gamma', 0))]);
+    const fallback = fetchMock.getMockImplementation()!;
+    let settingsCalls = 0;
+    fetchMock.mockImplementation((url: string) => (url === '/api/settings' && settingsCalls++ === 0 ? held.then(() => json(settings)) : fallback(url)));
+    render(<App />);
+    // The first refresh has read its rows (alpha) and waits on the settings.
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => url === '/api/rows')).toHaveLength(1));
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    // The settings are still missing, so this refresh asks for them too; it answers at once with gamma.
+    fireEvent(window, new HashChangeEvent('hashchange'));
+    expect(await rail().findByText('gamma')).toBeInTheDocument();
+    await act(async () => {
+      releaseSettings();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(rail().queryByText('alpha')).not.toBeInTheDocument();
+    expect(rail().getByText('gamma')).toBeInTheDocument();
+  });
 });
 
 describe('App shell request cancellation and timeout', () => {

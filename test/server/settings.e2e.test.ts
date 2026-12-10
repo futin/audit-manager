@@ -48,6 +48,11 @@ describe('settings API', () => {
     expect((await request(app.getHttpServer()).get('/api/settings').expect(200)).body).toEqual(DEFAULTS);
   });
 
+  it.each(['[1,2]', 'null', '42', '"text"'])('a valid-JSON settings file that is not an object (%s) gives defaults', async (body) => {
+    writeFileSync(file(), body);
+    expect((await request(app.getHttpServer()).get('/api/settings').expect(200)).body).toEqual(DEFAULTS);
+  });
+
   it('an invalid field falls back to its default, the others are kept', async () => {
     writeFileSync(file(), JSON.stringify({ staleDays: 30, overviewSort: 'bogus' }));
     expect((await request(app.getHttpServer()).get('/api/settings').expect(200)).body).toEqual({ staleDays: 30, overviewSort: 'worst', trendsRange: 'last5' });

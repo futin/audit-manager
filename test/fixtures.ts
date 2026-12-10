@@ -8,6 +8,7 @@ import type { Grade, Run } from '../shared/types';
 import { AppModule } from '../server/src/app.module';
 import { APP_OPTIONS, configureApp } from '../server/src/app.setup';
 import { REPO_ROOT } from '../server/src/skill/skill';
+import { BANDS } from './bands';
 import { listenLoopback } from './listen-loopback';
 
 /** A fresh temp `AM_HOME`, realpath'd (macOS tmpdir is a symlink). */
@@ -46,7 +47,8 @@ export function runAt(runId: string, overrides: Partial<Run> = {}): Run {
   return { ...run, ...overrides };
 }
 
-const letter = (score: number): Grade => (score >= 90 ? 'A' : score >= 75 ? 'B' : score >= 60 ? 'C' : score >= 45 ? 'D' : score >= 30 ? 'E' : 'F');
+/** The band's letter for a score, from `test/bands.ts` (pinned to `grade.mjs` `BANDS` by the meta e2e suite), not cut-offs of its own. */
+const letter = (score: number): Grade => (BANDS.find((b) => score >= b.min) as { letter: Grade }).letter;
 
 /**
  * The base run under `runId`, measuring exactly the dimensions `scores` names (each stored with its score, its band's letter and zero counts) and skipping
@@ -79,19 +81,30 @@ export function strippedRun(): Run {
 export async function bootApp(env: { AM_HOME: string; AM_PROJECTS_ROOT?: string }): Promise<NestExpressApplication> {
   const keys = ['AM_HOME', 'AM_PROJECTS_ROOT'] as const;
   const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
-  process.env.AM_HOME = env.AM_HOME;
-  if (env.AM_PROJECTS_ROOT !== undefined) process.env.AM_PROJECTS_ROOT = env.AM_PROJECTS_ROOT;
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
-  const app = moduleRef.createNestApplication<NestExpressApplication>(APP_OPTIONS);
-  configureApp(app);
-  await app.init();
-  await listenLoopback(app);
-  const close = app.close.bind(app);
-  app.close = async () => {
+  const restore = () => {
     for (const k of keys) {
       if (saved[k] === undefined) delete process.env[k];
       else process.env[k] = saved[k];
     }
+  };
+  process.env.AM_HOME = env.AM_HOME;
+  if (env.AM_PROJECTS_ROOT !== undefined) process.env.AM_PROJECTS_ROOT = env.AM_PROJECTS_ROOT;
+  let app: NestExpressApplication | undefined;
+  try {
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = moduleRef.createNestApplication<NestExpressApplication>(APP_OPTIONS);
+    configureApp(app);
+    await app.init();
+    await listenLoopback(app);
+  } catch (err) {
+    // A failed boot never returns an app to close, so restore the env here and release whatever was started.
+    restore();
+    await app?.close().catch(() => undefined);
+    throw err;
+  }
+  const close = app.close.bind(app);
+  app.close = async () => {
+    restore();
     await close();
   };
   return app;
