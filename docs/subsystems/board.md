@@ -165,14 +165,16 @@ The launch body is `{ kind: 'measure' | 'improve', surface: 'dashboard' | 'deskt
 [`validateLaunchBody`](../../shared/launch.ts) against closed lists (`MODELS`, `EFFORTS`, the dimension names, the row's state). A Measure carries `dims` (null
 for all, else a non-empty list of applicable dimensions), `depth` (`quick` or `deep`), `serial` and `full` (only with `deep`); an Improve carries `dim`
 (applicable, scored, below 100), `target` (above the current score, at most 100) and `rounds` (1 to 5) and is Dashboard-only. A Desktop launch carries no model
-or effort. The 409 codes are in [`shared/errors.ts`](../../shared/errors.ts), and the client branches on them: `run-live` (per dimension: "<what> is running on this repo:
-one run per dimension (<dim>)"; for a whole-repo Measure, "a whole-repo run waits until nothing runs"; for a second several-dimension Measure, "one audit of
-several dimensions at a time"), `agents-down`, `desktop-unavailable`, `project-unknown` and `permission-ceiling` (the dashboard's spawn ceiling is below `auto`).
+or effort. The 409 codes are in [`shared/errors.ts`](../../shared/errors.ts), and the client branches on them: `run-live` (per dimension: "<what> is running on
+this repo: one run per dimension (<dim>)"; for a whole-repo Measure, "a whole-repo run waits until nothing runs"; for a second several-dimension Measure, "one
+audit of several dimensions at a time"), `agents-down`, `desktop-unavailable`, `project-unknown` and `permission-ceiling` (the dashboard's spawn ceiling is
+below `auto`).
 
 [`LaunchesService`](../../server/src/launches/launches.service.ts) creates a launch under a per-repo lock, so of two simultaneous requests the second sees
-the first's record and gets `run-live`; two launches on different dimensions both go through. Under the lock it checks `isRepoBusy` for the launch's own dimensions only (a whole-repo Measure claims every dimension), then, for a Measure of several
-dimensions or of the whole repo, that no live run already claims more than one; then the dashboard's health and the project; writes
-`AM_HOME/launches/<launchId>.json` with `status: 'starting'` and the exact command (`/improve measure [deep] [serial] [full] [<dims>] --launch <id>` or
+the first's record and gets `run-live`; two launches on different dimensions both go through. Under the lock it checks `isRepoBusy` for the launch's own
+dimensions only (a whole-repo Measure claims every dimension), then, for a Measure of several dimensions or of the whole repo, that no live run already claims
+more than one; then the dashboard's health and the project; writes `AM_HOME/launches/<launchId>.json` with `status: 'starting'` and the exact command (`/improve
+measure [deep] [serial] [full] [<dims>] --launch <id>` or
 `/improve <dim> to <target> max <rounds> --launch <id>`); then spawns outside the lock and records the `sessionId`. Only on a refusal — a non-2xx answer, or
 a dashboard it could not reach — does it set `status: 'failed'` with the dashboard's reason and answer 502. When the 15 s spawn budget runs out, or the
 dashboard answers 2xx with no session id (a desktop launch held in the app), the outcome is unknown and a session may exist, so it writes nothing more and
@@ -219,12 +221,11 @@ own clock, because the board cannot see host pids. A run is live while its recor
 paired `loop.json` (once one exists) has no `outcome` and a `beat` younger than 5 minutes; a loop without a `beat` is aged from its `startedAt`. A run past
 its window is lost, and the box says "no word from the run for N min". The windows: a loop, 5 minutes; a Measure still auditing before its driver exists, and
 an audit typed in a terminal (its trace record), 30 minutes, though past 5 minutes the box adds "no word" and a × so the owner can release the repo at once; a
-Dashboard launch still `starting` with no loop, 10 minutes (a record still `starting` whose loop exists is judged by the loop); a Desktop launch still `starting` is never lost (the session waits for the owner's go in the app). A run with
-an `outcome` is ended, never lost. A live launch record or a live `loop.json`, however it was
-started, holds the dimensions it claims, so a loop typed in a terminal greys the board's Run buttons for its dimensions too. Runs on disjoint dimensions may be live
-together, typed or from the board: the gate is one run per dimension, and the summary's whole-repo Run waits until nothing is live. At most one Measure of several
-dimensions is live at a time from the board; typed ones can make two, and the summary shows the newest.
-
+Dashboard launch still `starting` with no loop, 10 minutes (a record still `starting` whose loop exists is judged by the loop); a Desktop launch still
+`starting` is never lost (the session waits for the owner's go in the app). A run with an `outcome` is ended, never lost. A live launch record or a live
+`loop.json`, however it was started, holds the dimensions it claims, so a loop typed in a terminal greys the board's Run buttons for its dimensions too. Runs on
+disjoint dimensions may be live together, typed or from the board: the gate is one run per dimension, and the summary's whole-repo Run waits until nothing is
+live. At most one Measure of several dimensions is live at a time from the board; typed ones can make two, and the summary shows the newest.
 ### The client
 
 [`App.tsx`](../../client/src/App.tsx) is the shell: a side rail of rows, and one view chosen by the hash route ([`route.ts`](../../client/src/lib/route.ts)):
