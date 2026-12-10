@@ -99,7 +99,7 @@ one-dimension Measure or an Improve of a free dimension is not affected.
     has a run: pick the free ones" (builder's call: gating on `live`, not on `busy.dims`, covers a holder that claims only non-applicable
     dimensions). The Measure selection gets separate values for All (`null`) and empty (`[]`): unpicking the last chip leaves it empty with Run disabled,
     never All. While empty, the title reads "Run · pick a dimension", the command chip is not drawn (`/improve measure` with no dimensions is the
-    whole-repo command), and the estimate tiles read "–". All already pressed while the view says `live` (a stale view,
+    whole-repo command), and the estimate tiles read "—" (the em dash unknown tiles draw today). All already pressed while the view says `live` (a stale view,
     or a 409 re-read after an All submit) stays pressed and disabled, with Run disabled until the user picks dimensions.
   - Improve picker: the same disabling and hover.
   - Note (neutral, Run enabled) while `busy.dims` has keys: `<busy dims joined by ", "> <is|are> running on this repo, so <it is|they are> greyed: one run

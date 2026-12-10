@@ -104,6 +104,12 @@ Server side of spec §3–§4. The client keeps compiling through a one-line shi
     - :123-128 loops on `docs` and `tests` vs the `docs` Measure → 409 "docs is running on this repo: one run per dimension (docs)" (rename the case: the
       board refuses only the overlapping dimension).
     - :157 the second `docs` Measure still overlaps the first, so the clearing stays; its comment says "one run per dimension".
+    - :205-221 whole-repo Measure: `before.what` → `before.busy` `{ repo: 'An audit of the whole repo is running on this repo: a whole-repo run waits until
+      nothing runs', dims: <all 7 applicable dimensions>, several: 'An audit of the whole repo is running on this repo: one audit of several dimensions at a
+      time' }`; `after.what` → `after.busy.repo` 'An audit of 2 dimensions is running on this repo: a whole-repo run waits until nothing runs' and
+      `after.busy.several` naming "An audit of 2 dimensions".
+    - :223-235 gate names nothing: `body.what` → `body.busy` `{ repo: 'A run is running on this repo: a whole-repo run waits until nothing runs', dims: {},
+      several: null }`; rename the case ("busy.repo is non-null exactly when live").
     - :311-315 dismissing a live `tests` loop → "tests is still running: only a run that has stopped can be dismissed".
   - Line 202: `live` with nothing running → `{ live: false, repo: null, dims: {}, allowAutoMerge: null, busy: { repo: null, dims: {}, several: null } }`.
   - Line 241-243 (stubbed gate busy, view not live) → `busy` all empty.
@@ -114,7 +120,8 @@ Server side of spec §3–§4. The client keeps compiling through a one-line shi
   - New, with a live Measure record of `fe-be,bugs`: a Measure of `tests,docs` → 409 "An audit of 2 dimensions is running on this repo: one audit of
     several dimensions at a time"; a Measure of `tests` → 200.
   - New: `GET live` with `docs` and `tests` loops live → `busy.dims` has exactly `tests` and `docs`, keys in that order; `busy.repo` names both.
-  - New: dismissing a live, non-dismissable `tests` loop while a `docs` loop also runs → 409 `{ message: 'tests is still running: only a run that has
+  - New: loops `A-docs` (`dimension: 'docs'`) and `B-tests` (`'tests'`), no launch records, so `isRepoBusy` lists `docs` first (records first, then loops
+    by sorted id, `launch-record.mjs:286-298`); dismissing `{ loopId: 'B-tests' }` → 409 `{ message: 'tests is still running: only a run that has
     stopped can be dismissed', code: 'run-live' }`.
 - [ ] **Step 6: Implement the service.**
   - `create`: claim = `[body.dim]` (improve), `body.dims` (measure with dims), none (All). `isRepoBusy(home, repo, now, claim ? { dims: claim } : {})`; busy
@@ -165,7 +172,8 @@ bullets 3–7 (not the submit flows: Task 4).
 **Files:**
 - Modify: `client/src/views/State/RunModal.tsx:76-89` (initial `sel`, `idim`), `:91-102` (view read and loading state), `:148-152` (`pick`), `:160-172`
   (notes, `blocked`, title), `:280` (old red live note), `:307-321` (Measure chips and All), `:366-389` (Improve chips), `:454-460` (command chip)
-- Modify: `client/src/views/State/runEstimate.ts` only if `estimate` cannot take `[]` (tiles must read "–" for an empty selection)
+- Modify: `client/src/views/State/runEstimate.ts` only if `estimate` cannot take `[]` (tiles must read "—", the em dash `dash()`
+  already draws, `RunModal.tsx:180`)
 - Modify: `client/src/views/State/liveRun.ts` (delete `runLiveNote` if Task 2 kept it)
 - Test: `test/client/state-run-modal.test.tsx` (`describe('RunModal: notes')` at :360 is rewritten; `where it opens` :101, `Improve` :182, `Measure` :251,
   `estimate tiles` :295 gain cases)
@@ -173,25 +181,29 @@ bullets 3–7 (not the submit flows: Task 4).
 **Interfaces:**
 - Consumes: `RunView.busy` (Task 1).
 - Produces for Task 4: the modal's view state distinguishes "loading", "read failed" and "read" (any shape you like, e.g. `undefined | null | RunView`);
-  `idimTouched: boolean` (the user picked in the Improve picker); a function `freeWeakest(view)` that recomputes the Improve fallback. Name them as you like
-  and list the names in your report.
+  `idimFallback: boolean` (true only while the Improve pick is the computed fallback: opened on a non-improvable card and not yet clicked); a function
+  `freeWeakest(view)` that recomputes the Improve fallback. Name them as you like and list the names in your report. The recompute applies only while the pick
+  is still the fallback: a modal opened from an improvable card's own dimension (spec §5: "starts on the card's dimension") never has its Improve pick moved,
+  touched or not.
 
 - [ ] **Step 1: Write the failing tests** (all with a stubbed `getLive`; `busy.dims` for `tests` and `docs` unless stated):
-  - Opening from the `security` card: Measure has `security` pressed; Improve has `security` pressed.
-  - Opening from a never-measured card with `tests` (weakest) busy and `bugs` the next weakest improvable: Improve opens on `bugs` once the view arrives.
-    Same with every improvable dimension busy: no Improve chip pressed, Run disabled.
-  - Same card, live-view read rejects: Improve on `tests` (plain weakest), Run enabled, no note.
+  - Fixture scores (`state-run-modal.test.tsx:22-30`): fe-be 71, bugs 83, tests 84, docs 92, runtime 97, security 100, db not applicable.
+  - Opening from the `bugs` card: Measure has `bugs` pressed; Improve has `bugs` pressed.
+  - Opening from a card made never-measured (override `architecture`), `busy.dims` = `fe-be`, `bugs`: Improve opens on `tests` (the weakest free
+    improvable) once the view arrives. With every improvable dimension busy (`fe-be`, `bugs`, `tests`, `docs`, `runtime`): no Improve chip pressed, Run
+    disabled.
+  - Same never-measured card, live-view read rejects: Improve on `fe-be` (plain weakest), Run enabled, no note.
   - Before the view resolves: Run disabled; after it resolves with nothing live: Run enabled.
   - After the user clicks an Improve chip, a later view (Task 4's re-read) does not move the pick — test here by resolving `getLive` after the click.
   - Measure: `tests` and `docs` chips disabled with `title` = their `busy.dims` text; All disabled with title "Not while a dimension has a run: pick the free
     ones"; same for Improve chips.
   - Measure: unpicking the only picked chip leaves no chip pressed and All not pressed; Run disabled; title "Run · pick a dimension"; no command chip in
-    the footer; all three estimate tiles read "–".
-  - All pressed (opened with nothing live in the first read) then a view with `live` → All stays pressed and disabled, Run disabled; picking `security` →
-    Run enabled.
-  - Neutral note text with `docs` live then `tests` live (holder order docs first): "tests, docs are running on this repo, so they are greyed: one run per
-    dimension." (DIMENSIONS order); with only `docs`: "docs is running on this repo, so it is greyed: one run per dimension."; Run enabled; no note when
-    `busy.dims` is empty.
+    the footer; all three estimate tiles read "—" (em dash, as today's unknown tiles).
+  - Opened from the summary (`sel` All) with the first view already `live` (stale-summary race): All stays pressed and disabled, Run disabled; picking
+    `bugs` → Run enabled.
+  - Neutral note text with `busy.dims` written as `{ docs, tests }` (keys deliberately not in DIMENSIONS order): "tests, docs are running on this repo, so they
+    are greyed: one run per dimension." (DIMENSIONS order); with only `docs`: "docs is running on this repo, so it is greyed: one run per dimension."; Run
+    enabled; no note when `busy.dims` is empty.
   - Red note: `busy.several` set, a Measure of the free `architecture,security` → red note with `busy.several`, Run
     disabled; one picked dimension → no red note, Run enabled; Improve tab → no red note.
   - The old "one run at a time" red note never appears (replace the cases at :361 and :383).
@@ -212,12 +224,15 @@ Mock: `docs/design/mockups/StateRunModal.dc.html` (`situation` "dashboard not re
   :484-510 is rewritten)
 
 **Interfaces:**
-- Consumes: Task 3's view state, `idimTouched`, `freeWeakest`. `ApiError.code` (`client/src/lib/api.ts:12-16`), `ERROR_CODES.runLive` (`shared/errors.ts`).
+- Consumes: Task 3's view state, `idimFallback`, `freeWeakest`. `ApiError.code` (`client/src/lib/api.ts:12-16`), `ERROR_CODES.runLive` (`shared/errors.ts`).
 
 - [ ] **Step 1: Write the failing tests:**
-  - 409 `run-live` on a `tests` Improve: `getLive` is called a second time; the error shows the 409's message; the `tests` chip is now disabled but still
-    pressed; Run disabled; picking `security` enables Run.
-  - Same 409 on an untouched Improve fallback: the fallback is recomputed from the re-read view (the next free weakest).
+  - 409 `run-live` on a `tests` Improve opened from the `tests` card (no click): `getLive` is called a second time; the error shows the 409's message; the
+    `tests` chip is now disabled but still pressed (not moved: it was the card's own dimension); Run disabled; picking `bugs` enables Run.
+  - 409 `run-live` on an Improve opened from a never-measured `architecture` card (fallback `fe-be`, nothing busy at open), re-read with `fe-be` busy: the
+    pick moves to `bugs` (the next free weakest).
+  - 409 `run-live` after an All Measure submitted from the summary, re-read `live` with `docs`: All stays pressed and disabled, Run disabled, the error shows
+    the 409's message.
   - Other 409 codes (`agents-down`) and 400s do not re-read.
   - `ApiDownError` on a `tests` launch with `docs` already live before the POST: re-read shows `busy.dims` with `docs` only → the error shows, Run enabled,
     `onLaunched` not called. Re-read shows `tests` and `docs` → no error, `onLaunched` once, modal open, `tests` chip disabled and pressed, Run disabled.
