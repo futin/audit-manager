@@ -53,7 +53,6 @@ describe('validateLaunchBody', () => {
     ['model "; rm"', measure({ model: '; rm' })],
     ['rounds 6', improve({ rounds: 6 })],
     ['rounds 0', improve({ rounds: 0 })],
-    ['target 0', improve({ target: 0 })],
     ['target 101', improve({ target: 101 })],
     ['full with quick', measure({ full: true })],
     ['improve on desktop', improve({ surface: 'desktop' })],
@@ -64,17 +63,25 @@ describe('validateLaunchBody', () => {
     ['kind fix', { ...measure(), kind: 'fix' }],
     ['depth medium', measure({ depth: 'medium' })],
     ['serial yes', measure({ serial: 'yes' })],
-    ['improve on a 100', improve({ dim: 'architecture' })],
     ['improve unscored', improve({ dim: 'docs' })],
     ['improve not-applicable', improve({ dim: 'security' })],
-    ['target at the score', improve({ target: 60 })],
-    ['target below the score', improve({ target: 50 })],
     ['measure not-applicable', measure({ dims: ['security'] })],
     ['empty dims', measure({ dims: [] })],
     ['unknown dim', improve({ dim: 'nope' })],
     ['not an object', 'x']
   ])('rejects %s', (_n, body) => {
     expect(validateLaunchBody(body, ctx)).toEqual({ error: expect.any(String) });
+  });
+
+  // Each case asserts the exact message of one rule, so deleting that rule (or letting a later one catch the input) fails it: target 100 passes the bound and
+  // the score check, so only the already-at-100 rule rejects it; target 0 is caught by the lower bound, which runs before `target <= score`.
+  it.each<[string, Record<string, unknown>, string]>([
+    ['improve on a 100 (target 100 would otherwise pass the bound)', improve({ dim: 'architecture', target: 100 }), 'architecture is already at 100'],
+    ['target 0 fails the lower bound, not the score check', improve({ target: 0 }), 'target must be a whole number 1–100'],
+    ['target at the score', improve({ target: 60 }), 'target must be above the current score 60'],
+    ['target below the score', improve({ target: 50 }), 'target must be above the current score 60']
+  ])('rejects %s with the exact message', (_n, body, error) => {
+    expect(validateLaunchBody(body, ctx)).toEqual({ error });
   });
 
   const valid: [string, Record<string, unknown>][] = [

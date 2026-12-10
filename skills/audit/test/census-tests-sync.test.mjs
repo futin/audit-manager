@@ -227,3 +227,31 @@ test("CLI passes --tests-coverage through", async () => {
   assert.equal(JSON.parse(r.stdout).tests.plan.source, "fresh");
   assert.equal(run(repo, "--tests-coverage").status, 2);
 });
+
+test("editing a test-side input after the stamp: inputsChanged names it, the count is 1, planChanged stays false, rows go stale/inputs", async () => {
+  const { repo } = await makeTestsSyncRepo({ stamp: true });
+  commit(repo, "src/a.test.js", "// a different test\n");
+  const { tests } = runCensus(repo);
+  assert.deepEqual(tests.plan.inputsChanged, ["src/a.test.js"]);
+  assert.equal(tests.plan.inputsChangedCount, 1);
+  assert.equal(tests.plan.planChanged, false);
+  assert.deepEqual(states(tests), [
+    ["src/a.js", "stale", "inputs"],
+    ["src/b.js", "stale", "inputs"],
+  ]);
+  assert.equal(tests.plan.counts.stale, 2);
+});
+
+test("editing the plan after the stamp: planChanged is true and every row is unmeasured/plan-changed", async () => {
+  const { repo } = await makeTestsSyncRepo({ stamp: true });
+  const planPath = path.join(repo, ".tests-sync", "plan.json");
+  const plan = JSON.parse(fs.readFileSync(planPath, "utf8"));
+  commit(repo, ".tests-sync/plan.json", JSON.stringify({ ...plan, threshold: { lines: 50, branches: 40 } }));
+  const { tests } = runCensus(repo);
+  assert.equal(tests.plan.planChanged, true);
+  assert.deepEqual(states(tests), [
+    ["src/a.js", "unmeasured", "plan-changed"],
+    ["src/b.js", "unmeasured", "plan-changed"],
+  ]);
+  assert.equal(tests.plan.counts.unmeasured, 2);
+});

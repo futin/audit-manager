@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { layerOf, renderText, scan } from "../tools/fe-metrics.mjs";
+import { layerOf, renderText, scan, stripComments } from "../tools/fe-metrics.mjs";
 
 const CLI = new URL("../tools/fe-metrics.mjs", import.meta.url).pathname;
 
@@ -29,6 +29,21 @@ function tree(files) {
 }
 
 const edge = (m, from, to) => m.edges.find((e) => e.from === from && e.to === to);
+
+test("stripComments: an escaped quote does not close a string, so a comment after it is still blanked", () => {
+  const out = stripComments("const s = 'a\\'b'; // gone\nimport('../x');");
+  assert.ok(!out.includes("gone"), out);
+  assert.ok(out.includes("'a\\'b'"), out);
+  assert.ok(out.includes("import('../x')"), out);
+});
+
+test("stripComments: a ' or \" string ends at the line end, so a JSX apostrophe does not swallow later code", () => {
+  for (const q of ["'", '"']) {
+    const out = stripComments(`<p>Don${q}t</p>\n// gone\nimport(${q}../x${q});`);
+    assert.ok(!out.includes("gone"), out);
+    assert.ok(out.includes(`import(${q}../x${q})`), out);
+  }
+});
 
 test("layerOf: first segment, second under components/ and features/, (root) and (app)", () => {
   assert.equal(layerOf("lib/x.ts"), "lib");

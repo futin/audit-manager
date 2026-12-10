@@ -62,6 +62,43 @@ describe('api client error mapping', () => {
   });
 });
 
+describe('api client request shape and unreadable bodies', () => {
+  const calls = () => (global as unknown as { fetch: jest.Mock }).fetch.mock.calls as [string, RequestInit][];
+  it('a POST with a body sends content-type application/json and the JSON body', async () => {
+    reply({ status: 200, body: JSON.stringify({ launchId: 'L1' }) });
+    await postLaunch('r1', { kind: 'measure' } as never);
+    const [, init] = calls()[0];
+    expect(init.method).toBe('POST');
+    expect(init.headers).toEqual({ 'content-type': 'application/json' });
+    expect(init.body).toBe(JSON.stringify({ kind: 'measure' }));
+  });
+  it('a body-less GET sends no content-type and no body', async () => {
+    reply({ status: 200, body: '{}' });
+    await getJson('/api/x');
+    const [, init] = calls()[0];
+    expect(init.headers).toBeUndefined();
+    expect(init.body).toBeUndefined();
+  });
+
+  const unreadable = (status: number) => {
+    (global as unknown as { fetch: unknown }).fetch = jest.fn(() => Promise.resolve({ ok: status >= 200 && status < 300, status, text: () => Promise.reject(new Error('reset')) }));
+  };
+  it('a 2xx whose body read fails resolves undefined, like an empty body', async () => {
+    unreadable(200);
+    await expect(getJson('/api/x')).resolves.toBeUndefined();
+  });
+  it('a 5xx whose body read fails is ApiDownError', async () => {
+    unreadable(500);
+    await expect(getJson('/api/x')).rejects.toBeInstanceOf(ApiDownError);
+  });
+  it('a 4xx whose body read fails is ApiError "Request failed (<status>)"', async () => {
+    unreadable(404);
+    const err = await getJson('/api/x').catch((e) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err).toMatchObject({ status: 404, message: 'Request failed (404)', code: null });
+  });
+});
+
 describe('api client timeout and cancellation', () => {
   /** A fetch that never answers, and rejects with an AbortError once the signal it was given aborts — what the browser's fetch does. */
   function stall() {

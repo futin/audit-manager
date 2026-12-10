@@ -26,6 +26,7 @@ test("empty input", () => bad([], /dimension must be one of/));
 test("missing target value", () => bad(["docs", "to"], /target must be/));
 test("missing max value", () => bad(["docs", "max"], /max must be 1–5/));
 test("repeated keyword", () => bad(["docs", "max", "2", "max", "3"], /usage: /i));
+test("repeated to keyword", () => bad(["docs", "to", "B", "to", "C"], /usage: /i));
 
 test("measure: the /audit words in any order", () => {
   assert.deepEqual(parseRequest(["measure", "deep", "serial", "full", "tests,docs"]), { kind: "measure", depth: "deep", serial: true, full: true, dims: ["tests", "docs"] });

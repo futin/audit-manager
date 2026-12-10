@@ -448,3 +448,57 @@ test("CLI: a missing flag → exit 2 with the usage line; an unknown ref → exi
   assert.equal(bad.status, 2);
   assert.equal(bad.stderr, "unknown git ref no-such-ref\n");
 });
+
+test("reconcileLand: a record path that is not on the landing ref → Refusal \"<rel> is not on <ref>\"", () => {
+  const { dir } = scenario({
+    defaultFiles: (base) => ({ [NAME_A]: json(mkRun(ID_D, "docs", { commit: base })) }),
+    landingFiles: (base) => ({ [NAME_B]: json(mkRun(ID_L, "tests", { commit: base, rel: NAME_B })) }),
+  });
+  const missing = "audits/2026-12-09-audit-9.json";
+  assert.throws(
+    () => reconcileLand({ repo: dir, recordRel: missing, defaultRef: "main", landingRef: "landing" }),
+    (err) => err instanceof Refusal && err.message === `${missing} is not on landing`,
+  );
+});
+
+/** A clean merge (ledger and records on both sides) whose `link` path is then replaced by a symlink to an outside file; returns what must stay put. */
+function linkedScenario(link) {
+  const { dir, base } = scenario({
+    defaultFiles: (b) => ({ [NAME_A]: json(mkRun(ID_D, "docs", { commit: b })), "audits/coverage.json": ledgerOf("docs", ID_D, "README.md") }),
+    landingFiles: (b) => ({ [NAME_B]: json(mkRun(ID_L, "tests", { commit: b, rel: NAME_B })), [mdOf(NAME_B)]: "# landing\n" }),
+  });
+  assert.ok(base);
+  const target = path.join(fs.mkdtempSync(path.join(path.dirname(dir), "link-target-")), "outside.txt");
+  fs.writeFileSync(target, "outside\n");
+  fs.rmSync(path.join(dir, link), { force: true });
+  fs.symlinkSync(target, path.join(dir, link));
+  const snapshot = () => ({
+    status: status(dir), staged: git(dir, "diff", "--cached", "--name-only"), target: fs.readFileSync(target, "utf8"),
+    record: readText(dir, NAME_B), ledger: fs.readFileSync(path.join(dir, "audits/coverage.json"), "utf8"),
+  });
+  return { dir, target, snapshot };
+}
+
+for (const link of ["audits/coverage.json", mdOf(NAME_B)]) {
+  test(`reconcileLand: ${link} a symlink → Refusal before anything is written, the tree and the link target untouched`, () => {
+    const { dir, target, snapshot } = linkedScenario(link);
+    const before = snapshot();
+    assert.throws(
+      () => reconcileLand({ repo: dir, recordRel: NAME_B, defaultRef: "main", landingRef: "landing" }),
+      (err) => err instanceof Refusal && err.message === `${link} is a symlink — refusing to write through it`,
+    );
+    assert.deepEqual(snapshot(), before, "no file written or staged");
+    assert.ok(fs.lstatSync(path.join(dir, link)).isSymbolicLink());
+    assert.equal(fs.readFileSync(target, "utf8"), "outside\n");
+  });
+}
+
+test("CLI: a symlinked audits/ file in the write set → exit 1, one stderr line, nothing written", () => {
+  const { dir, snapshot } = linkedScenario(mdOf(NAME_B));
+  const before = snapshot();
+  const r = cli(dir, flags(dir, NAME_B));
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, `${mdOf(NAME_B)} is a symlink — refusing to write through it\n`);
+  assert.equal(r.stdout, "");
+  assert.deepEqual(snapshot(), before);
+});

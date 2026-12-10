@@ -55,6 +55,30 @@ test("validateRun accepts the fixture and rejects an unknown status and a missin
   assert.ok(validateRun(noId).some((e) => /runId/.test(e)));
 });
 
+test("validateRun names a bad severity, an empty dimensions list and a carried-not-run finding without a valid reason", () => {
+  const bad = fixture();
+  bad.findings[0].severity = "urgent";
+  assert.ok(validateRun(bad).some((e) => /severity "urgent" is not one of/.test(e)), validateRun(bad).join("; "));
+
+  const empty = fixture();
+  empty.findings[0].dimensions = [];
+  assert.ok(validateRun(empty).some((e) => /dimensions must be a non-empty array/.test(e)), validateRun(empty).join("; "));
+
+  for (const reason of [undefined, "because"]) {
+    const carried = fixture();
+    carried.findings[0].status = "carried-not-run";
+    if (reason === undefined) delete carried.findings[0].reason;
+    else carried.findings[0].reason = reason;
+    const errors = validateRun(carried);
+    assert.ok(errors.some((e) => /carried-not-run finding needs reason dimension not run \| auditor at line cap/.test(e)), `${reason}: ${errors.join("; ")}`);
+  }
+
+  const ok = fixture();
+  ok.findings[0].status = "carried-not-run";
+  ok.findings[0].reason = "auditor at line cap";
+  assert.ok(!validateRun(ok).some((e) => /carried-not-run/.test(e)));
+});
+
 test("validateRun accepts scores, absent scores, an E grade and a null overall.score", () => {
   const scored = fixture();
   scored.dimensions[Object.keys(scored.dimensions)[0]].score = 63;

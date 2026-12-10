@@ -264,6 +264,18 @@ test("duplicate run ids keep the newest file by date then n, not by string", () 
   }
 });
 
+test("duplicate run ids: the higher date wins whatever n, and a file name that does not parse loses", () => {
+  const mk = (file, score) => ({ file, run: run("20261201T100000Z-aaaa", { docs: [score, "B"] }) });
+  const check = (lo, hi, label) => {
+    const a = mk(lo, 70);
+    const b = mk(hi, 90);
+    assert.equal(stateOf([a, b]).dims.docs.score, 90, `${label}: ${lo} ${hi}`);
+    assert.equal(stateOf([b, a]).dims.docs.score, 90, `${label}: ${hi} ${lo}`);
+  };
+  check("2026-12-01-audit-5.json", "2026-12-02-audit.json", "date beats n");
+  check("notes/garbage.json", "2026-12-01-audit.json", "unparseable loses");
+});
+
 test("distinctRecords keeps one record per run id, the newer file, ordered by run id, as the same objects", () => {
   const a = { file: "2026-12-01-audit.json", run: run("20261201T100000Z-aaaa", { docs: [70, "C"] }), extra: 1 };
   const b = { file: "2026-12-01-audit-2.json", run: run("20261201T100000Z-aaaa", { docs: [90, "A"] }), extra: 2 };

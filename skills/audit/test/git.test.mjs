@@ -35,6 +35,15 @@ test("localFilterDrivers: lists each driver the repo's own config defines once, 
   ]);
 });
 
+test("localFilterDrivers: a driver set in the worktree-scoped config counts as the checkout's own", () => {
+  const dir = repo();
+  cfg(dir, "extensions.worktreeConfig", "true");
+  cfg(dir, "--worktree", "filter.wt.clean", "cat");
+  assert.equal(execFileSync("git", ["-C", dir, "config", "--show-scope", "--get", "filter.wt.clean"], { encoding: "utf8" }).split("\t")[0], "worktree", "fixture: scope is worktree");
+  assert.deepEqual(localFilterDrivers(dir), ["wt"]);
+  assert.ok(hardening(dir).includes("--config-env=filter.wt.clean=AUDIT_GIT_EMPTY"));
+});
+
 test("localFilterDrivers: a driver name containing dots keeps them", () => {
   const dir = repo();
   cfg(dir, "filter.a.b.clean", "cat");

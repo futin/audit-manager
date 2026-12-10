@@ -138,3 +138,11 @@ test("validateLoop: target.score must be an integer from 1 to 100; status must b
   for (const score of [1, 100]) assert.deepEqual(validateLoop(loop({ target: { score, grade: "A", source: "typed" } })), [], `score ${score}`);
   assert.match(validateLoop(loop({ status: "paused" }))[0], /status must be one of round, merging, measuring, done/);
 });
+
+test("writeLoop: a failed rename throws and leaves no temp file behind", () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, "loop.json", "keep"), { recursive: true });
+  assert.throws(() => writeLoop(dir, loop()));
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => f.endsWith(".tmp")), []);
+  assert.ok(fs.existsSync(path.join(dir, "loop.json", "keep")));
+});

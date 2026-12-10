@@ -379,6 +379,16 @@ test("a fix branch with no commits opens no fix PR and stalls", async () => {
   const loop = await drive(s, w);
   assert.equal(loop.outcome, "stalled");
   assert.equal(prCreates(w).filter((c) => /r1-fix/.test(c)).length, 0);
+  assert.match(loop.reason, /^round 1 made no fix commits: score \d+, target 100$/);
+});
+
+test("a round session that reports stop stalled ends the loop stalled with the no-progress reason", async () => {
+  const s = setup();
+  const w = world(s, { sessions: [writes(roundJson(1, { stop: "stalled" }))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "stalled");
+  assert.match(loop.reason, /^round 1 resolved no prior finding and the score did not rise: score \d+, target 100$/);
+  assert.doesNotMatch(loop.reason, /made no fix commits/);
 });
 
 // ---- the fix PR's checks ----
