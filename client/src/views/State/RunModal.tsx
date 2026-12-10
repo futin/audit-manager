@@ -4,7 +4,6 @@ import { composeCommand, EFFORTS, MAX_ROUNDS, MODELS, validateLaunchBody } from 
 import { useCopy } from '../../components/copy';
 import { GradeChip } from '../../components/GradeChip';
 import { ApiDownError, getAgentsHealth, getLive, isAbort, postLaunch } from '../../lib/api';
-import { runLiveNote } from './liveRun';
 import { formatDay } from '../../lib/dates';
 import { ageOf, ageText } from './age';
 import { estimate } from './runEstimate';
@@ -85,20 +84,40 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
   const [model, setModel] = useState('');
   const [effort, setEffort] = useState('');
   // Improve: one dimension per loop; the summary starts on the weakest.
-  const [idim, setIdim] = useState<string | null>(from.dim !== null && improvable.includes(from.dim) ? from.dim : weakest);
+  const ownDim = from.dim !== null && improvable.includes(from.dim);
+  const [idim, setIdim] = useState<string | null>(ownDim ? from.dim : weakest);
+  // True until the user clicks an Improve chip, unless the modal opened on an improvable card's own dimension: only then may a run view moving the
+  // fallback (a free dimension instead of a busy one) change the pick.
+  const idimFallback = useRef(!ownDim);
   const [targetText, setTargetText] = useState('100');
   const [rounds, setRounds] = useState(3);
 
-  const [live, setLive] = useState<RunView | null>(null);
+  // The run view: undefined while it loads, null when the read failed, else the view. A failed read leaves Run enabled and the route decides.
+  const [view, setView] = useState<RunView | null | undefined>(undefined);
   const [health, setHealth] = useState<AgentsHealth | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // The improvable dimension the Improve picker falls back to: the weakest one that no live run claims (all busy: null). Without a view, the plain weakest.
+  const freeWeakest = (v: RunView | null | undefined): string | null => {
+    const taken = v ? v.busy.dims : {};
+    return improvable.filter((d) => !(d in taken)).reduce<string | null>((w, d) => (w === null || (scores[d] as number) < (scores[w] as number) ? d : w), null);
+  };
+  // Takes a run view (a null is a failed read): redraws the pickers and notes from it, and moves the Improve pick only while it is still the fallback.
+  const applyViewNow = (v: RunView | null) => {
+    setView(v);
+    if (idimFallback.current) setIdim(freeWeakest(v));
+  };
+  const applyView = useRef(applyViewNow);
+  applyView.current = applyViewNow;
+
   useEffect(() => {
     const ctl = new AbortController();
-    // A failed read (or an abort) leaves the board knowing nothing: no note is drawn and the route decides when Run is pressed.
     const quiet = () => undefined;
-    getLive(rowId, { signal: ctl.signal }).then(setLive, quiet);
+    getLive(rowId, { signal: ctl.signal }).then(
+      (v) => applyView.current(v),
+      (e) => (isAbort(e) ? undefined : applyView.current(null))
+    );
     getAgentsHealth({ signal: ctl.signal }).then(setHealth, quiet);
     return () => ctl.abort();
   }, [rowId]);
@@ -144,10 +163,10 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
   const target = /^\d+$/.test(targetText) ? Number(targetText) : NaN;
   const targetBad = now === null || !(target > now && target <= 100);
 
-  const pick = (list: string[] | null, d: string) => {
+  const pick = (list: string[] | null, d: string): string[] => {
     const cur = list ?? [];
     const next = cur.includes(d) ? cur.filter((n) => n !== d) : [...cur, d];
-    return next.length ? applicable.filter((n) => next.includes(n)) : null;
+    return applicable.filter((n) => next.includes(n));
   };
 
   const common = desk ? { surface } : { surface, ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
@@ -158,10 +177,18 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
   const command = composeCommand(body);
   const { ref: cmdRef, failed: copyFailed, copy } = useCopy<HTMLButtonElement>(command);
 
-  const liveNote = runLiveNote(live);
+  const busyDims = view ? view.busy.dims : {};
+  const busyNames = dims.filter((d) => d in busyDims);
+  const several = view ? view.busy.several : null;
+  const emptySel = isMeasure && sel !== null && sel.length === 0;
+  // A launch of several dimensions waits while one live run claims several: the red note, only for a Measure of more than one.
+  const severalNote = isMeasure && sel !== null && sel.length > 1 ? several : null;
   const agentsDown = health !== null && !health.spawnAvailable;
-  const autoMergeOff = live?.allowAutoMerge === false;
-  const blocked = liveNote !== null || agentsDown || 'error' in checked || (!isMeasure && idim === null) || busy;
+  const autoMergeOff = view?.allowAutoMerge === false;
+  const pickBusy = isMeasure ? sel !== null && sel.some((d) => d in busyDims) : idim !== null && idim in busyDims;
+  const allBusy = isMeasure && sel === null && view?.live === true;
+  const blocked =
+    view === undefined || agentsDown || 'error' in checked || (!isMeasure && idim === null) || emptySel || pickBusy || allBusy || severalNote !== null || busy;
 
   const names = sel === null ? applicable : sel;
   const picked = names.flatMap((d) => (state.dims[d]?.status === 'measured' ? [d] : []));
@@ -169,7 +196,7 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
   const oneEntry = one === null ? null : state.dims[one];
   const oneCard = oneEntry && oneEntry.status === 'measured' ? oneEntry : null;
   const headGrade = oneCard ? oneCard.grade : state.overall.grade;
-  const title = one ? `Run · ${one}` : sel === null ? 'Run · every dimension' : `Run · ${sel.length} dimensions`;
+  const title = emptySel ? 'Run · pick a dimension' : one ? `Run · ${one}` : sel === null ? 'Run · every dimension' : `Run · ${sel.length} dimensions`;
   // The mock's line: when it was measured, how long ago, and whether it holds the overall down.
   const ago = oneCard ? ageOf(oneCard.runDay, today) : 0;
   const caps = one !== null && state.overall.heldBy === one && state.overall.score !== null ? ` · caps overall at ${state.overall.score}` : '';
@@ -193,15 +220,15 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
       if (e instanceof ApiDownError) {
         const ctl = new AbortController();
         reread.current = ctl;
-        let view: RunView | null = null;
+        let fresh: RunView | null = null;
         try {
-          view = await getLive(rowId, { signal: ctl.signal });
+          fresh = await getLive(rowId, { signal: ctl.signal });
         } catch (again) {
           if (isAbort(again)) return;
         }
         if (ctl.signal.aborted) return;
-        if (view !== null && runLiveNote(view) !== null) {
-          setLive(view);
+        if (fresh !== null && fresh.live) {
+          applyView.current(fresh);
           setBusy(false);
           onLaunched?.();
           return;
@@ -277,7 +304,13 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
           </button>
         </div>
 
-        {liveNote && <Note red>{liveNote}</Note>}
+        {busyNames.length > 0 && (
+          <Note>
+            {busyNames.join(', ')} {busyNames.length === 1 ? 'is' : 'are'} running on this repo, so {busyNames.length === 1 ? 'it is' : 'they are'} greyed: one run
+            per dimension.
+          </Note>
+        )}
+        {severalNote && <Note red>{severalNote}</Note>}
         {agentsDown && (
           <Note red>The dashboard on this machine did not answer, so nothing can be started from here. Copy the command and type it instead.</Note>
         )}
@@ -307,15 +340,23 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
             </div>
             <div className="rm-form">
               <Field label="Dimensions" tight>
-                <button type="button" className={`lt tk${sel === null ? ' on' : ''}`} aria-pressed={sel === null} title="Every dimension that applies to this repo: recon picks them" onClick={() => setSel(null)}>
+                <button
+                  type="button"
+                  className={`lt tk${sel === null ? ' on' : ''}`}
+                  aria-pressed={sel === null}
+                  disabled={view?.live === true}
+                  title={view?.live ? 'Not while a dimension has a run: pick the free ones' : 'Every dimension that applies to this repo: recon picks them'}
+                  onClick={() => setSel(null)}
+                >
                   All
                 </button>
                 {dims.map((d) => {
                   const e = state.dims[d];
                   const off = e?.status === 'not-applicable';
                   const on = sel !== null && sel.includes(d);
+                  const why = off ? e.reason : (busyDims[d] ?? null);
                   return (
-                    <button key={d} type="button" className={`lt tk${on ? ' on' : ''}`} aria-pressed={on} disabled={off} title={off ? e.reason : `Audit ${d}`} onClick={() => setSel(pick(sel, d))}>
+                    <button key={d} type="button" className={`lt tk${on ? ' on' : ''}`} aria-pressed={on} disabled={why !== null} title={why ?? `Audit ${d}`} onClick={() => setSel(pick(sel, d))}>
                       {d}
                     </button>
                   );
@@ -368,7 +409,7 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
                 {dims.map((d) => {
                   const e = state.dims[d];
                   const s = scores[d];
-                  const off = e?.status === 'not-applicable' ? e.reason : s === null ? 'Never scored: measure it first' : s >= 100 ? 'Already at 100' : null;
+                  const off = e?.status === 'not-applicable' ? e.reason : (busyDims[d] ?? (s === null ? 'Never scored: measure it first' : s >= 100 ? 'Already at 100' : null));
                   return (
                     <button
                       key={d}
@@ -378,6 +419,7 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
                       disabled={off !== null}
                       title={off ?? `Improve ${d}`}
                       onClick={() => {
+                        idimFallback.current = false;
                         setIdim(d);
                         setTargetText('100');
                       }}
@@ -451,18 +493,20 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
         )}
 
         <div className="rm-foot">
-          <button ref={cmdRef} type="button" className="rm-cmd" title={copyFailed ? 'Copy failed: the command is selected, press Ctrl+C' : 'Copy the command, to type it yourself'} onClick={copy}>
-            <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
-              <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
-              <path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2" />
-            </svg>
-            {command}
-          </button>
+          {!emptySel && (
+            <button ref={cmdRef} type="button" className="rm-cmd" title={copyFailed ? 'Copy failed: the command is selected, press Ctrl+C' : 'Copy the command, to type it yourself'} onClick={copy}>
+              <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
+                <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+                <path d="M10.5 5.5v-2a1 1 0 0 0-1-1h-6a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2" />
+              </svg>
+              {command}
+            </button>
+          )}
           <span className="rv-sp" />
           <button type="button" className="rm-btn" onClick={onClose}>
             Cancel
           </button>
-          <button type="button" className="rm-btn p" disabled={blocked} title={liveNote ?? undefined} onClick={run}>
+          <button type="button" className="rm-btn p" disabled={blocked} title={severalNote ?? undefined} onClick={run}>
             <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
               <path d="M5.5 3.8v8.4L12 8z" />
             </svg>

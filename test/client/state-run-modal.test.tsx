@@ -272,7 +272,7 @@ describe('RunModal: Measure', () => {
     expect(chip('db')).toHaveAttribute('title', 'no datastore in scope');
   });
 
-  it('chips toggle: All clears the picks, the last pick going off returns to All', async () => {
+  it('chips toggle: All clears the picks, the last pick going off leaves none picked (not All)', async () => {
     await open({ from: 'tests' });
     fireEvent.click(chip('docs'));
     expect(commandText()).toBe('/improve measure deep tests,docs');
@@ -280,7 +280,8 @@ describe('RunModal: Measure', () => {
     expect(pressed('All')).toBe(true);
     fireEvent.click(chip('docs'));
     fireEvent.click(chip('docs'));
-    expect(pressed('All')).toBe(true);
+    expect(pressed('All')).toBe(false);
+    expect(pressed('docs')).toBe(false);
   });
 
   it('All is the recon case: the command has no dimension words and the body has dims null', async () => {
@@ -358,41 +359,48 @@ describe('RunModal: surface, model and effort', () => {
 });
 
 describe('RunModal: notes', () => {
-  it('a live run: the run-live message, red, Run disabled', async () => {
-    await open({ from: 'tests', api: { live: { live: true, repo: null, dims: { tests: box() }, busy: { repo: 'tests is running on this repo: one run at a time', dims: {}, several: null } } } });
-    const note = await dlg().findByText('tests is running on this repo: one run at a time');
+  const busyOf = (names: string[], extra: Partial<RunView['busy']> = {}): Partial<RunView> => ({
+    live: names.length > 0,
+    dims: Object.fromEntries(names.map((d) => [d, box()])),
+    busy: { repo: names.length ? `${names.join(', ')} are running` : null, dims: Object.fromEntries(names.map((d) => [d, `${d} is running on this repo: one run per dimension (${d})`])), several: null, ...extra }
+  });
+
+  it('busy dimensions: the neutral note in DIMENSIONS order, whatever the keys\' order, Run enabled', async () => {
+    await open({ from: 'bugs', api: { live: { live: true, busy: { repo: 'x', dims: { docs: 'd', tests: 't' }, several: null } } } });
+    const note = await dlg().findByText('tests, docs are running on this repo, so they are greyed: one run per dimension.');
+    expect(note.closest('.rm-note')).not.toHaveClass('r');
+    expect(runBtn()).toBeEnabled();
+  });
+
+  it('one busy dimension: singular wording; none busy: no note', async () => {
+    await open({ from: 'bugs', api: { live: busyOf(['docs']) } });
+    expect(await dlg().findByText('docs is running on this repo, so it is greyed: one run per dimension.')).toBeInTheDocument();
+    cleanup();
+    await open({ from: 'bugs', api: { live: busyOf([]) } });
+    expect(dlg().queryByText(/greyed/)).toBeNull();
+  });
+
+  it('the old "one run at a time" red note never appears', async () => {
+    await open({ from: 'bugs', api: { live: { ...busyOf(['tests', 'docs']), busy: { repo: 'tests, docs are running on this repo: one run at a time', dims: { tests: 't', docs: 'd' }, several: null } } } });
+    await settle();
+    expect(dlg().queryByText(/one run at a time/)).toBeNull();
+    expect(runBtn()).toBeEnabled();
+  });
+
+  it('busy.several: red note and Run disabled for a Measure of several free dimensions; one dimension or Improve: no red note', async () => {
+    const several = 'An audit of 2 dimensions is running on this repo: one audit of several dimensions at a time';
+    await open({ from: 'architecture', api: { live: busyOf(['tests', 'docs'], { several }) } });
+    fireEvent.click(chip('security'));
+    const note = await dlg().findByText(several);
     expect(note.closest('.rm-note')).toHaveClass('r');
     expect(runBtn()).toBeDisabled();
-  });
-
-  it("shows the server's what for a whole-repo audit and a multi-dimension one, never a wording derived from the boxes", async () => {
-    await open({ from: 'tests', api: { live: { live: true, repo: box({ state: 'auditing' }), dims: {}, busy: { repo: 'An audit of the whole repo is running on this repo: one run at a time', dims: {}, several: null } } } });
-    expect(await dlg().findByText('An audit of the whole repo is running on this repo: one run at a time')).toBeInTheDocument();
-    cleanup();
-    const two = { tests: box({ state: 'auditing' }), docs: box({ state: 'auditing' }) };
-    await open({ from: 'tests', api: { live: { live: true, repo: box({ state: 'auditing' }), dims: two, busy: { repo: 'An audit of 2 dimensions is running on this repo: one run at a time', dims: {}, several: null } } } });
-    expect(await dlg().findByText('An audit of 2 dimensions is running on this repo: one run at a time')).toBeInTheDocument();
-  });
-
-  it("a typed audit's box: the note reads the server's what, not the box's display text", async () => {
-    const typed = box({ state: 'auditing', head: 'Auditing · deep', sub: 'typed in a terminal' });
-    await open({ from: 'tests', api: { live: { live: true, repo: typed, dims: {}, busy: { repo: 'An audit of the whole repo is running on this repo: one run at a time', dims: {}, several: null } } } });
-    expect(await dlg().findByText('An audit of the whole repo is running on this repo: one run at a time')).toBeInTheDocument();
-  });
-
-  it('live with no what from the server: "A run", even for a typed audit\'s box or a live dimension', async () => {
-    const typed = box({ state: 'auditing', head: 'Auditing · deep', sub: 'typed in a terminal' });
-    await open({ from: 'tests', api: { live: { live: true, repo: typed, dims: {}, busy: { repo: 'A run is running on this repo: one run at a time', dims: {}, several: null } } } });
-    expect(await dlg().findByText('A run is running on this repo: one run at a time')).toBeInTheDocument();
-    cleanup();
-    await open({ from: 'tests', api: { live: { live: true, repo: null, dims: { tests: box() }, busy: { repo: 'A run is running on this repo: one run at a time', dims: {}, several: null } } } });
-    expect(await dlg().findByText('A run is running on this repo: one run at a time')).toBeInTheDocument();
-  });
-
-  it('a whole-repo Measure: the server\'s own wording, not "8 dimensions"', async () => {
-    const eight = Object.fromEntries(DIMS.map((d) => [d, box({ state: 'auditing' })]));
-    await open({ from: 'tests', api: { live: { live: true, repo: box({ state: 'auditing' }), dims: eight, busy: { repo: 'An audit of the whole repo is running on this repo: one run at a time', dims: {}, several: null } } } });
-    expect(await dlg().findByText('An audit of the whole repo is running on this repo: one run at a time')).toBeInTheDocument();
+    fireEvent.click(chip('security'));
+    expect(dlg().queryByText(several)).toBeNull();
+    expect(runBtn()).toBeEnabled();
+    fireEvent.click(chip('security'));
+    fireEvent.click(tab('Improve'));
+    expect(dlg().queryByText(several)).toBeNull();
+    expect(runBtn()).toBeEnabled();
   });
 
   it('the dashboard not answering: the agents-down message, red, Run disabled', async () => {
@@ -484,12 +492,11 @@ describe('RunModal: command chip and Run', () => {
   describe('a launch the board could not confirm (ApiDownError) reads the run view again', () => {
     const liveReads = (fetchMock: jest.Mock) => fetchMock.mock.calls.filter(([u]) => u === `/api/rows/${ID}/live`).length;
 
-    it('a run that started: no error, the red run-live note, Run disabled, onLaunched once, modal open', async () => {
+    it('a run that started: no error, the busy note, Run disabled, onLaunched once, modal open', async () => {
       const onLaunched = jest.fn();
-      const { fetchMock, onClose } = await open({ from: 'tests', onLaunched, api: { post: 'down', liveAfter: { live: true, repo: null, dims: { tests: box() }, busy: { repo: 'tests is running on this repo: one run at a time', dims: {}, several: null } } } });
+      const { fetchMock, onClose } = await open({ from: 'tests', onLaunched, api: { post: 'down', liveAfter: { live: true, repo: null, dims: { tests: box() }, busy: { repo: 'tests is running on this repo', dims: { tests: 'tests is running on this repo: one run per dimension (tests)' }, several: null } } } });
       fireEvent.click(runBtn());
-      const note = await dlg().findByText('tests is running on this repo: one run at a time');
-      expect(note.closest('.rm-note')).toHaveClass('r');
+      expect(await dlg().findByText('tests is running on this repo, so it is greyed: one run per dimension.')).toBeInTheDocument();
       expect(dlg().queryByRole('alert')).toBeNull();
       expect(runBtn()).toBeDisabled();
       expect(onLaunched).toHaveBeenCalledTimes(1);
@@ -524,5 +531,126 @@ describe('RunModal: command chip and Run', () => {
     fireEvent.click(dlg().getByRole('button', { name: 'Cancel' }));
     expect(onClose).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+  });
+});
+
+describe('RunModal: busy pickers and opening selection', () => {
+  const busy = (dimsBusy: string[], extra: Partial<RunView['busy']> = {}): Partial<RunView> => ({
+    live: dimsBusy.length > 0,
+    busy: { repo: dimsBusy.length ? 'x' : null, dims: Object.fromEntries(dimsBusy.map((d) => [d, `${d} is running on this repo: one run per dimension (${d})`])), several: null, ...extra }
+  });
+  const never = stateWith({ architecture: { status: 'never-measured' } as unknown as Dims[string] });
+
+  it('opening from the bugs card: Measure and Improve both on bugs', async () => {
+    await open({ from: 'bugs', api: { live: busy(['tests', 'docs']) } });
+    expect(pressed('bugs')).toBe(true);
+    fireEvent.click(tab('Improve'));
+    expect(pressed(/^bugs/)).toBe(true);
+  });
+
+  it('a never-measured card: Improve opens on the weakest free improvable dimension once the view arrives', async () => {
+    await open({ from: 'architecture', state: never, api: { live: busy(['fe-be', 'bugs']) } });
+    fireEvent.click(tab('Improve'));
+    expect(pressed(/^tests/)).toBe(true);
+    expect(runBtn()).toBeEnabled();
+  });
+
+  it('every improvable dimension busy: no Improve chip pressed, Run disabled', async () => {
+    await open({ from: 'architecture', state: never, api: { live: busy(['fe-be', 'bugs', 'tests', 'docs', 'runtime']) } });
+    fireEvent.click(tab('Improve'));
+    for (const d of ['fe-be', 'bugs', 'tests', 'docs', 'runtime']) expect(pressed(new RegExp(`^${d}`))).toBe(false);
+    expect(runBtn()).toBeDisabled();
+  });
+
+  it('the view read fails: Improve on the plain weakest, Run enabled, no note', async () => {
+    const fetchMock = mockApi();
+    (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string, init?: unknown) =>
+      url === `/api/rows/${ID}/live` ? Promise.reject(new TypeError('Failed to fetch')) : fetchMock(url, init as never)
+    );
+    render(<RunModal rowId={ID} repoName="r" state={never} dims={DIMS} bands={BANDS} from={{ dim: 'architecture' }} onClose={jest.fn()} today="2026-12-03" />);
+    await settle();
+    await settle();
+    fireEvent.click(tab('Improve'));
+    expect(pressed(/^fe-be/)).toBe(true);
+    expect(runBtn()).toBeEnabled();
+    expect(dlg().queryByText(/greyed/)).toBeNull();
+    expect(dlg().queryByRole('alert')).toBeNull();
+  });
+
+  it('before the view resolves Run is disabled; after it resolves with nothing live, enabled', async () => {
+    let resolve!: (v: unknown) => void;
+    const fetchMock = mockApi();
+    (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string, init?: unknown) =>
+      url === `/api/rows/${ID}/live` ? new Promise((r) => (resolve = r)) : fetchMock(url, init as never)
+    );
+    render(<RunModal rowId={ID} repoName="r" state={stateWith()} dims={DIMS} bands={BANDS} from={{ dim: 'tests' }} onClose={jest.fn()} today="2026-12-03" />);
+    await settle();
+    expect(runBtn()).toBeDisabled();
+    await act(async () => resolve(await json({ live: false, repo: null, dims: {}, allowAutoMerge: null, busy: { repo: null, dims: {}, several: null } })));
+    await settle();
+    expect(runBtn()).toBeEnabled();
+  });
+
+  it('a later view does not move the Improve pick once the user clicked an Improve chip', async () => {
+    let resolve!: (v: unknown) => void;
+    const fetchMock = mockApi();
+    (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string, init?: unknown) =>
+      url === `/api/rows/${ID}/live` ? new Promise((r) => (resolve = r)) : fetchMock(url, init as never)
+    );
+    render(<RunModal rowId={ID} repoName="r" state={never} dims={DIMS} bands={BANDS} from={{ dim: 'architecture' }} onClose={jest.fn()} today="2026-12-03" />);
+    await settle();
+    fireEvent.click(tab('Improve'));
+    fireEvent.click(chip(/^docs/));
+    await act(async () =>
+      resolve(await json({ live: true, repo: null, dims: {}, allowAutoMerge: null, busy: { repo: 'x', dims: { 'fe-be': 'busy', bugs: 'busy' }, several: null } }))
+    );
+    await settle();
+    expect(pressed(/^docs/)).toBe(true);
+    expect(pressed(/^tests/)).toBe(false);
+  });
+
+  it('a card at its own improvable dimension is never moved by a view that makes it busy', async () => {
+    await open({ from: 'tests', api: { live: busy(['tests']) } });
+    fireEvent.click(tab('Improve'));
+    expect(pressed(/^tests/)).toBe(true);
+    expect(chip(/^tests/)).toBeDisabled();
+    expect(runBtn()).toBeDisabled();
+  });
+
+  it('Measure: busy chips and All are disabled with their messages; Improve chips too', async () => {
+    await open({ from: 'bugs', api: { live: busy(['tests', 'docs']) } });
+    expect(chip('tests')).toBeDisabled();
+    expect(chip('tests')).toHaveAttribute('title', 'tests is running on this repo: one run per dimension (tests)');
+    expect(chip('docs')).toBeDisabled();
+    expect(chip('All')).toBeDisabled();
+    expect(chip('All')).toHaveAttribute('title', 'Not while a dimension has a run: pick the free ones');
+    expect(chip('security')).toBeEnabled();
+    fireEvent.click(tab('Improve'));
+    expect(chip(/^tests/)).toBeDisabled();
+    expect(chip(/^tests/)).toHaveAttribute('title', 'tests is running on this repo: one run per dimension (tests)');
+    expect(chip(/^docs/)).toBeDisabled();
+    expect(chip(/^bugs/)).toBeEnabled();
+  });
+
+  it('Measure: unpicking the only chip leaves nothing pressed, Run disabled, title, no command chip, dash tiles', async () => {
+    await open({ from: 'bugs' });
+    fireEvent.click(chip('bugs'));
+    expect(pressed('bugs')).toBe(false);
+    expect(pressed('All')).toBe(false);
+    expect(runBtn()).toBeDisabled();
+    expect(dlg().getByText('Run · pick a dimension')).toBeInTheDocument();
+    expect(screen.queryByTitle('Copy the command, to type it yourself')).toBeNull();
+    expect(tileValue('files to read')).toBe('—');
+    expect(tileValue('est. tokens')).toBe('—');
+    expect(tileValue('changed')).toBe('—');
+  });
+
+  it('the summary opening with a view already live: All stays pressed and disabled, Run disabled; picking bugs enables Run', async () => {
+    await open({ from: null, api: { live: busy(['tests']) } });
+    expect(pressed('All')).toBe(true);
+    expect(chip('All')).toBeDisabled();
+    expect(runBtn()).toBeDisabled();
+    fireEvent.click(chip('bugs'));
+    expect(runBtn()).toBeEnabled();
   });
 });

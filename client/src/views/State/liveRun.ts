@@ -1,14 +1,9 @@
-import type { Box, RunView } from '../../../../shared/types';
+import type { Box } from '../../../../shared/types';
 
 const LIVE_STATES: Box['state'][] = ['starting', 'waiting', 'auditing', 'improving'];
 
 /** A box of a run that is still going: the ended ones (reached, failed, opened, ...) do not hold the repo. */
 export const isLive = (b: Box | null | undefined): b is Box => !!b && LIVE_STATES.includes(b.state);
-
-/** The `run-live` message: what a greyed Run says on hover. Null when nothing is live. The server's `busy.repo` sentence (shim: Task 2 reads `busy` directly). */
-export function runLiveNote(view: RunView | null): string | null {
-  return view?.live ? view.busy.repo : null;
-}
 
 /** A run's time as the box shows it: whole minutes ("24 min", "1 h 5 min"), "<1 min" under one; null without a start. `to` is the ended boxes’ stop. */
 export function elapsedText(from: string | null, to: string | null, now: number): string | null {
