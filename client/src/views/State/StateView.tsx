@@ -8,7 +8,6 @@ import { bareRowText } from '../../lib/rows';
 import { routeHref } from '../../lib/route';
 import { RepoHeader } from '../../components/RepoHeader';
 import { DimensionCard } from './DimensionCard';
-import { runLiveNote } from './liveRun';
 import { Measurements } from './Measurements';
 import { RunModal } from './RunModal';
 import { StateSummary } from './StateSummary';
@@ -82,7 +81,6 @@ export function StateView({ rows, meta, rowId, staleDays, today = todayLocal() }
     );
   }
 
-  const busy = runLiveNote(runView);
   // The Open chips lead to the newest record: its findings are the ones the chips count.
   const newestRunId = state.measurements[0]?.runId;
   return (
@@ -94,7 +92,7 @@ export function StateView({ rows, meta, rowId, staleDays, today = todayLocal() }
         staleDays={staleDays}
         today={today}
         onRun={() => setRunFrom(null)}
-        busy={busy}
+        busy={runView?.busy.repo ?? null}
         box={runView?.repo ?? null}
         bands={meta.bands}
         now={now}
@@ -127,7 +125,7 @@ export function StateView({ rows, meta, rowId, staleDays, today = todayLocal() }
               staleDays={staleDays}
               today={today}
               onRun={() => setRunFrom(dim)}
-              busy={busy}
+              busy={runView?.busy.dims[dim] ?? null}
               box={runView?.dims[dim] ?? null}
               bands={meta.bands}
               now={now}
