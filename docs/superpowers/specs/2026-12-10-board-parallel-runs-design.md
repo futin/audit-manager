@@ -1,0 +1,129 @@
+# Board parallel runs — one run per dimension from the Run button
+
+Date: 2026-12-10 · Follows [parallel runs](2026-12-09-parallel-runs-design.md) (§6 left board launches one at a time) · Mocks: `docs/design/mockups/State.dc.html`,
+`docs/design/mockups/StateRunModal.dc.html` (canvas round of 10 Dec, folded into the current boards).
+
+## 1. Intent
+
+PR #161 made `/improve` loops, Measures and typed audits run side by side on one repo when their dimensions do not overlap, but only when typed in terminals.
+The board still holds the whole repo while any run is live: with `docs` improving, the `tests` card's Run is greyed with "docs is running on this repo: one
+run at a time". The user wants to start a second run from the board on a free dimension, the same way the terminal can.
+
+Success: with `docs` improving, the `tests` card's Run is live, starts an Improve or a Measure of `tests`, and both cards show their own box.
+
+### Goals
+
+- The board's launch gate is one run per dimension, as the skill's preflight already is.
+- A card's Run greys only while a live run claims that card's dimension; its hover names that run.
+- The summary's Run greys while anything runs (the user's pick, 10 Dec): a whole-repo run waits until nothing runs.
+- The Run modal greys busy dimensions in both pickers and says why.
+- At most one Measure of several dimensions (or of the whole repo) at a time, from the board: its box owns the summary slot, which holds one box.
+
+### Non-goals
+
+- A view of several several-dimension runs in the summary (typed runs can still make two; the summary keeps showing the newest, as today).
+- Any change to the skill side: `isRepoBusy`, `claimOf`, `oneRunPerDimension`, preflight, reconcile-on-land are used as they are.
+- A per-run `allowAutoMerge` (the view keeps the newest flagged run's value).
+
+### Anti-goals
+
+- The board and the skill disagreeing on what overlaps. The overlap rule stays in `skills/audit/launch-record.mjs`; the board never re-derives it.
+- A card greyed with no way to tell why.
+
+## 2. Approaches
+
+- **A. Server sends the busy wording per dimension (picked).** `LaunchesService.live` asks `isRepoBusy` per dimension and sends a map of messages; the client
+  only reads it. One rule, one wording, built where the 409 is built.
+- **B. Server sends the holders and their claims; the client intersects them.** Same screens, but the overlap rule would live in TypeScript as well as in the
+  skill's `.mjs`, the drift #161 avoided for `pairLoop`. Rejected.
+- **C. Leave the view alone and rely on the 409.** Every card stays greyed, which is the bug. Rejected.
+
+The user asked to see it rather than read it; the choice between A and B does not show on screen, so A was taken as the builder's call and the screens were
+picked on the canvas.
+
+## 3. Rules
+
+**Claim of a board launch** (what the gate checks): an Improve claims `[dim]`; a Measure with `dims` claims those; a Measure with `dims: null` (All) claims
+every dimension (no `dims` passed to `isRepoBusy`, so any live run refuses it — today's repo-wide check).
+
+**Several-dimension rule** (board only): a Measure whose claim has more than one dimension is refused while any live holder claims more than one dimension. A
+one-dimension Measure or an Improve of a free dimension is not affected.
+
+**Live run** means `isRepoBusy`'s notion (live launch records and live unpaired loops, typed or board), unchanged.
+
+## 4. Server
+
+`server/src/launches/launches.service.ts`:
+
+- `create`: under the existing per-repo lock, call `isRepoBusy(home, repo, now, { dims: claim })` (no `dims` for All). Busy → 409 `run-live` with
+  `oneRunPerDimension(busy, claim)` as the message; for All, the repo-wide wording below. Then the several-dimension rule: with a claim of more than one
+  dimension, the repo-wide holders are read and any holder with `dims.length > 1` refuses with 409 `run-live`, message
+  `<what> is running on this repo: one audit of several dimensions at a time`. Everything after (health, surface, ceiling, project) is unchanged.
+- `live`: the run view's `what: string | null` is replaced by `busy`:
+
+  ```ts
+  busy: {
+    repo: string | null;           // non-null exactly when `live`: the summary Run's hover
+    dims: Record<string, string>;  // a dimension a live run claims → that card's hover; absent = free
+    several: string | null;        // non-null while a holder claims more than one dimension: the several-dimension refusal's message
+  }
+  ```
+
+  `repo` = `<whats> is|are running on this repo: a whole-repo run waits until nothing runs`, `<whats>` every holder's `what` joined by `, ` (`A run` when the
+  view is live but the gate names nothing, as `ANY_RUN` today). `dims[d]` = `oneRunPerDimension(busy, [d])` for each applicable `d` that a holder claims,
+  read from one repo-wide `isRepoBusy` call's `holders` (their `dims` are `claimOf`'s), not one call per dimension. Wording for a single holder reads
+  "tests is running on this repo: one run per dimension (tests)".
+- `dismiss`'s 409 keeps the repo-wide wording (`busy.repo`'s sentence).
+- The skill bridge type (`server/src/skill/skill.ts`) gains `oneRunPerDimension`.
+
+`shared/types.ts` `RunView` changes as above; `docs/subsystems/board.md`'s route table and the run-live paragraphs follow.
+
+## 5. Client
+
+- `client/src/views/State/liveRun.ts`: `runLiveNote` goes; callers read `view.busy` directly (`live` stays the "anything live" flag).
+- `StateView.tsx`: a card's `busy` = `runView?.busy.dims[dim] ?? null`; the summary's `busy` = `runView?.busy.repo ?? null`. Boxes are unchanged: each run
+  already draws on its own card (`run-view.ts`).
+- `RunModal.tsx` (opened from a free card while others run; the summary's Run cannot open it while anything runs):
+  - Measure picker: a dimension in `busy.dims` is disabled with that message as its hover; **All** is disabled while `busy.dims` has any key, hover
+    "Not while a dimension has a run: pick the free ones".
+  - Improve picker: the same disabling and hover.
+  - Note (neutral, Run enabled) while `busy.dims` has keys: `<busy dims joined> <is|are> running on this repo, so <it is|they are> greyed: one run per
+    dimension.`
+  - Note (red, Run disabled) when the Measure selection has more than one dimension and `busy.several` is set: `busy.several`'s message.
+  - The modal's live view is read at open (as today). A 409 `run-live` on submit re-reads the view once and redraws the pickers and notes from it; the 409's
+    message shows as the error.
+  - The `ApiDownError` re-read keeps its rule, testing `view.live`.
+
+## 6. Mocks
+
+The boards in `docs/design/mockups/` are the 10 Dec canvas versions: State's Tweak `running` now offers two loops (tests and docs), a loop plus a
+two-dimension audit, a Desktop audit, a whole-repo audit, nothing; StateRunModal's `situation` offers two loops running and a two-dimension audit running. The
+spec overrides their copy (rows tagged **PB** in `00-mock-audit.md`):
+
+| Where | Mock draws | Spec says |
+|---|---|---|
+| State, a busy card's Run hover | "docs is being improved on docs: one run per dimension. The other cards can still run" | `oneRunPerDimension`: "docs is running on this repo: one run per dimension (docs)" |
+| State, summary Run hover | "tests, docs are running on this repo: the whole-repo Run waits until nothing runs. Start another dimension from its card" | `busy.repo`: "tests, docs are running on this repo: a whole-repo run waits until nothing runs" |
+| StateRunModal, busy chip hover | "tests is being improved: one run per dimension" | `busy.dims[d]` |
+| StateRunModal, neutral note | "… Any other dimension can start now." | §5's sentence, without that tail |
+| StateRunModal, red note | "An audit of fe-be, bugs is running … Pick one dimension, or improve one." | `busy.several`: "An audit of 2 dimensions is running on this repo: one audit of several dimensions at a time" (`what` names counts, not lists) |
+
+The existing BR row for the live-run note (`situation` running, "one run per repo at a time") is replaced by these.
+
+## 7. Testing
+
+- Server e2e (`test/server/launches.e2e.test.ts`): with a live improve loop on `docs`, a `tests` Improve and a `tests` Measure are accepted; a `docs` Improve
+  and a Measure of `docs,tests` are 409 with `oneRunPerDimension`'s message; a Measure with `dims: null` is 409 with the repo-wide sentence. With a live
+  two-dimension Measure, a second two-dimension Measure of other dimensions is 409 (several), a one-dimension Measure of a free dimension is accepted.
+- Run view: `busy.dims` holds exactly the claimed applicable dimensions; `busy.repo` joins every holder; `busy.several` is set only with a holder of more than
+  one dimension; nothing live → `repo` null, `dims` empty, `several` null.
+- Client (`state-view.test.tsx`, `state-run-modal.test.tsx`): a busy card's Run is disabled with its hover, a free card's is enabled; the summary's Run is
+  disabled while anything is live; the modal disables busy chips and All, shows the neutral note, and the red note only for a several-dimension Measure while
+  `several` is set; a 409 re-reads the view.
+- Existing tests that assert "one run at a time" are updated to the new wording.
+- `/ui-verify` last, against the two boards.
+
+## 8. Left to the builder
+
+- Exact names of helpers and where the message builders sit in `launches.service.ts`.
+- Whether the e2e fixtures write loops or launch records for the live holders, as long as both a board launch and a typed loop are covered once.

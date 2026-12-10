@@ -160,11 +160,11 @@ button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(-
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"openedFrom":{"editor":"enum","options":["a card (fe-be)","the repo summary"],"default":"a card (fe-be)"},"situation":{"editor":"enum","options":["ready","auto-merge off","loop already running","dashboard not reachable"],"default":"ready"},"$preview":{"width":1280,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"openedFrom":{"editor":"enum","options":["a card (fe-be)","the repo summary"],"default":"a card (fe-be)"},"situation":{"editor":"enum","options":["tests and docs being improved","audit of fe-be, bugs running","ready","auto-merge off","dashboard not reachable"],"default":"tests and docs being improved"},"$preview":{"width":1280,"height":900}}'>
 class Component extends DCLogic {
   constructor(props) { super(props); this.state = { tab: 'measure', depth: 'deep', serial: false, full: false, surface: 'dashboard', target: 100, rounds: 3 }; }
   renderVals() {
-    const s = this.state, sit = this.props.situation ?? 'ready', fromRepo = (this.props.openedFrom ?? 'a card (fe-be)') === 'the repo summary';
+    const s = this.state, sit = this.props.situation ?? 'tests and docs being improved', fromRepo = (this.props.openedFrom ?? 'a card (fe-be)') === 'the repo summary' && ['ready', 'auto-merge off', 'dashboard not reachable'].includes(sit);
     const band = (n) => n >= 90 ? 'A' : n >= 75 ? 'B' : n >= 60 ? 'C' : n >= 45 ? 'D' : n >= 30 ? 'E' : 'F';
     const gcls = (g) => (g === 'A' || g === 'B') ? 'gG' : g === 'C' ? 'gC' : 'gD';
     const on = (c) => c ? 'on' : '';
@@ -175,30 +175,37 @@ class Component extends DCLogic {
       { name: 'tests', score: 84, total: 96, read: 22, changed: 9 }, { name: 'docs', score: 92, total: 41, read: 6, changed: 0 },
       { name: 'bugs', score: 83, total: 212, read: 38, changed: 9 }, { name: 'security', score: 100, total: 58, read: 10, changed: 2 }
     ];
-    const byName = Object.fromEntries(D.map((d) => [d.name, d])), ran = D.filter((d) => d.score !== null);
+    // One run per dimension (board parallel runs, 10 Dec): opened from a free card. Busy dimensions are greyed in both pickers; the rest can start while they run.
+    const busyMap = sit === 'tests and docs being improved' ? { tests: 'tests is being improved', docs: 'docs is being improved' }
+      : sit === 'audit of fe-be, bugs running' ? { 'fe-be': 'An audit of fe-be, bugs is running', bugs: 'An audit of fe-be, bugs is running' } : {};
+    const busyTip = (n) => busyMap[n] + ': one run per dimension';
+    const byName = Object.fromEntries(D.map((d) => [d.name, d])), ran = D.filter((d) => d.score !== null && !busyMap[d.name]);
     const isMeasure = s.tab === 'measure', deep = s.depth === 'deep', desk = isMeasure && s.surface === 'desktop';
     // Measure: every dimension (null: recon picks) or any mix. A card opens it with its own dimension, the repo summary with all of them.
-    const sel = s.sel !== undefined ? s.sel : fromRepo ? null : ['fe-be'];
+    const anyBusy = Object.keys(busyMap).length > 0, cardDim = sit === 'audit of fe-be, bugs running' ? 'tests' : 'fe-be';
+    const sel = s.sel !== undefined ? s.sel : fromRepo ? (anyBusy ? ran.map((d) => d.name) : null) : [cardDim];
     const picked = sel === null ? ran : ran.filter((d) => sel.includes(d.name));
     const toggle = (name) => () => { const cur = sel === null ? [] : sel, next = cur.includes(name) ? cur.filter((n) => n !== name) : [...cur, name];
       this.setState({ sel: next.length ? D.map((d) => d.name).filter((n) => next.includes(n)) : null }); };
-    const scope = [{ label: 'All', cls: 'lt tk ' + on(sel === null), on: sel === null, off: false, tip: 'Every dimension that applies to this repo: recon picks them', pick: () => this.setState({ sel: null }) },
-      ...D.map((d) => ({ label: d.name, cls: 'lt tk ' + on(sel !== null && sel.includes(d.name)), on: sel !== null && sel.includes(d.name), off: d.score === null,
-        tip: d.score === null ? 'Does not apply: no datastore in scope' : 'Audit ' + d.name, pick: toggle(d.name) }))];
+    const scope = [{ label: 'All', cls: 'lt tk ' + on(sel === null), on: sel === null, off: anyBusy, tip: anyBusy ? 'Not while a dimension has a run: pick the free ones' : 'Every dimension that applies to this repo: recon picks them', pick: () => this.setState({ sel: null }) },
+      ...D.map((d) => ({ label: d.name, cls: 'lt tk ' + on(sel !== null && sel.includes(d.name)), on: sel !== null && sel.includes(d.name), off: d.score === null || !!busyMap[d.name],
+        tip: d.score === null ? 'Does not apply: no datastore in scope' : busyMap[d.name] ? busyTip(d.name) : 'Audit ' + d.name, pick: toggle(d.name) }))];
     const sum = (k) => picked.reduce((n, d) => n + d[k], 0);
     const full = deep && s.full, files = full ? sum('total') : sum('read'), cost = Math.round(0.11 * files + 2.7);
     // Improve: one dimension per loop. From the repo summary it starts on the weakest.
     const weakest = ran.reduce((a, d) => d.score < a.score ? d : a).name;
-    const idim = s.idim ?? (fromRepo ? weakest : 'fe-be'), now = byName[idim].score, target = s.target;
-    const idims = D.map((d) => ({ label: d.name, score: d.score === null ? '' : ' ' + d.score, cls: 'lt tk ' + on(d.name === idim), on: d.name === idim, off: d.score === null || d.score >= 100,
-      tip: d.score === null ? 'Does not apply: no datastore in scope' : d.score >= 100 ? 'Already at 100' : 'Improve ' + d.name, pick: () => this.setState({ idim: d.name }) }));
+    const idim = s.idim ?? (fromRepo ? weakest : cardDim), now = byName[idim].score, target = s.target;
+    const idims = D.map((d) => ({ label: d.name, score: d.score === null ? '' : ' ' + d.score, cls: 'lt tk ' + on(d.name === idim), on: d.name === idim, off: d.score === null || d.score >= 100 || !!busyMap[d.name],
+      tip: d.score === null ? 'Does not apply: no datastore in scope' : busyMap[d.name] ? busyTip(d.name) : d.score >= 100 ? 'Already at 100' : 'Improve ' + d.name, pick: () => this.setState({ idim: d.name }) }));
     const letters = [['A', 90], ['B', 75], ['C', 60], ['D', 45]].map(([g, at]) => ({ g, at: ' ' + at, off: at <= now, cls: 'lt ' + on(target === at),
       tip: at <= now ? idim + ' is already at ' + now : 'Stop once ' + idim + ' reaches ' + at, pick: () => this.setState({ target: at }) }));
     // What the launch would be refused for, said before the click. The spec's preflight refusals become notes here.
     const notes = {
       'auto-merge off': isMeasure ? ['note', 'Auto-merge is off for this repo: the audit PR stays open for you to merge.']
         : ['note r', 'A loop needs auto-merge: every round must land on main before the next one measures. Turn it on in the repo settings.'],
-      'loop already running': ['note r', 'tests is being improved on this repo (round 2 of 3). One run per repo at a time.'],
+      'tests and docs being improved': ['note', 'tests and docs are being improved on this repo, so they are greyed: one run per dimension. Any other dimension can start now.'],
+      'audit of fe-be, bugs running': isMeasure && picked.length > 1 ? ['note r', 'An audit of fe-be, bugs is running on this repo: one audit of several dimensions at a time. Pick one dimension, or improve one.']
+        : ['note', 'An audit of fe-be, bugs is running, so they are greyed: one run per dimension.'],
       'dashboard not reachable': ['note r', 'The dashboard on this machine did not answer, so nothing can be started from here. Copy the command and type it instead.']
     };
     const note = notes[sit] || null, blocked = !!note && note[0] === 'note r';
