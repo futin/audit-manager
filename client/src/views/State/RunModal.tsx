@@ -182,6 +182,8 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
   const busyNames = dims.filter((d) => d in busyDims);
   const several = view ? view.busy.several : null;
   const emptySel = isMeasure && sel !== null && sel.length === 0;
+  // Nothing to run yet: an empty Measure pick, or an Improve with no free dimension (every improvable one busy). No command, a "pick" title.
+  const noPick = emptySel || (!isMeasure && idim === null);
   // A launch of several dimensions waits while one live run claims several: the red note, only for a Measure of more than one.
   const severalNote = isMeasure && sel !== null && sel.length > 1 ? several : null;
   const agentsDown = health !== null && !health.spawnAvailable;
@@ -197,7 +199,7 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
   const oneEntry = one === null ? null : state.dims[one];
   const oneCard = oneEntry && oneEntry.status === 'measured' ? oneEntry : null;
   const headGrade = oneCard ? oneCard.grade : state.overall.grade;
-  const title = emptySel ? 'Run · pick a dimension' : one ? `Run · ${one}` : sel === null ? 'Run · every dimension' : `Run · ${sel.length} dimensions`;
+  const title = noPick ? 'Run · pick a dimension' : one ? `Run · ${one}` : sel === null ? 'Run · every dimension' : `Run · ${sel.length} dimensions`;
   // The mock's line: when it was measured, how long ago, and whether it holds the overall down.
   const ago = oneCard ? ageOf(oneCard.runDay, today) : 0;
   const caps = one !== null && state.overall.heldBy === one && state.overall.score !== null ? ` · caps overall at ${state.overall.score}` : '';
@@ -465,7 +467,7 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
                     </button>
                   );
                 })}
-                {targetBad && <span className="xs rm-bad">above {now} and at most 100</span>}
+                {targetBad && now !== null && <span className="xs rm-bad">above {now} and at most 100</span>}
               </Field>
               <Field label="Rounds">
                 <div className="rm-step" role="group" aria-label="Fix rounds">
@@ -501,7 +503,7 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
         )}
 
         <div className="rm-foot">
-          {!emptySel && (
+          {!noPick && (
             <button ref={cmdRef} type="button" className="rm-cmd" title={copyFailed ? 'Copy failed: the command is selected, press Ctrl+C' : 'Copy the command, to type it yourself'} onClick={copy}>
               <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
                 <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />

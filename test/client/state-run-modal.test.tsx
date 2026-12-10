@@ -649,6 +649,10 @@ describe('RunModal: busy pickers and opening selection', () => {
     fireEvent.click(tab('Improve'));
     for (const d of ['fe-be', 'bugs', 'tests', 'docs', 'runtime']) expect(pressed(new RegExp(`^${d}`))).toBe(false);
     expect(runBtn()).toBeDisabled();
+    // Nothing picked: the title asks for a dimension and no command chip (it would read `/improve  to 100 max 3`) or target hint is drawn.
+    expect(dlg().getByText('Run · pick a dimension')).toBeInTheDocument();
+    expect(dlg().queryByTitle(/Copy the command/)).toBeNull();
+    expect(dlg().queryByText(/at most 100/)).toBeNull();
   });
 
   it('the view read fails: Improve on the plain weakest, Run enabled, no note', async () => {
