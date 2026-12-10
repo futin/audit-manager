@@ -1,18 +1,26 @@
 #!/usr/bin/env node
-// Resolves the audit files of a conflicted merge between two machines' branches (spec D2 "two machines"):
-// - audits/coverage.json: a per-(file, dimension) merge of stages :2: (ours) and :3: (theirs), staged with `git add`;
+// Resolves the audit files of a merge between two machines' branches (spec D2 "two machines", parallel-runs spec 4.2), in one of two entry states:
+// - a merge stopped on conflicts (MERGE_HEAD): the ledger and theirs' clashing report below; it prints that the merge is to be committed and this run again;
+// - a merge commit (HEAD^2, nothing unmerged): the ledger again, and the newest record's `state` rebuilt with `asOf` = HEAD (reconcile-land.mjs).
+// Anywhere else it exits 2. Both entry states refuse (exit 1, nothing written) on a scope mismatch or a run id carried by two records.
+// - audits/coverage.json: a per-(file, dimension) merge of the two sides' ledgers (HEAD and MERGE_HEAD / HEAD^1 and HEAD^2), staged with `git add`;
 // - an add/add conflict on audits/<date>-audit[-N].md/.json: ours keeps the name, theirs moves to the next free canonical <date>-audit-N (both files),
 //   and theirs' run.json `reportPath` follows it. The legacy <date>-N-audit spelling is still read, and a number it holds counts as taken, but nothing
 //   writes it any more.
-// CLI: node merge-ledger.mjs <repo>   (run from a merge that stopped on conflicts)
-import fs from "node:fs";
+// CLI: node merge-ledger.mjs <repo>   (run from a merge stopped on conflicts, or on a merge commit)
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { assertWritable, writeAuditsFile } from "./audits-write.mjs";
 import { isMain } from "./cli.mjs";
 import { gitSafe } from "./git.mjs";
-import { SCHEMA, contentVersions, serializeLedger } from "./ledger.mjs";
+import { SCHEMA, serializeLedger } from "./ledger.mjs";
+import { Refusal, firstFreeNumber, mergeSides, readLedgerAt, rebuildState } from "./reconcile-land.mjs";
+import { renderReport } from "./render-report.mjs";
 import { formatReportName, parseReportName } from "./report-name.mjs";
+import { validateRun } from "./run-schema.mjs";
+import { siblingRecords } from "./runjson.mjs";
+import { validateState } from "./state.mjs";
 
 const TIER_RANK = { quick: 0, deep: 1 };
 
@@ -49,6 +57,7 @@ export function mergeLedgers(a, b, currentVersions) {
   return { schema: SCHEMA, scope: a.scope, lastFull, runs, entries };
 }
 
+const LEDGER_REL = "audits/coverage.json";
 const git = (repo, args, opts = {}) => gitSafe(repo, args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, ...opts });
 
 /** Unmerged paths (relative to `repo`) → the set of stages present. */
@@ -69,6 +78,91 @@ const reportPath = (date, n, ext, spelling) => path.posix.join("audits", formatR
 /** A conflicted path's report name, or null: only a name directly in audits/ that the grammar accepts is a report. */
 const reportOf = (rel) => (path.posix.dirname(rel) === "audits" ? parseReportName(path.posix.basename(rel)) : null);
 
+const hasRef = (repo, ref) => {
+  try {
+    git(repo, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { stdio: ["ignore", "pipe", "ignore"] });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+// `reportPath` is left out too: a copy moved to a new name has its reportPath rewritten, and is still the same run.
+const outsideState = ({ state: _state, reportPath: _reportPath, ...rest }) => rest;
+
+/**
+ * The records a merge brings together, judged for run ids. Records are read from the two sides' commits (a stopped merge's tree may hold conflict
+ * markers): every report `.json` directly in audits/ of either side and of the merge base, a name both sides hold being one record, except that
+ * theirs' clashing records (`clashing`) count as moved to a name of their own. Only a record a side added since the merge base is checked, against
+ * every other record. The same run id with a record identical outside `state` is the same run under a moved name, not a duplicate: ours stays and
+ * theirs' added copy is listed in `drop` (as its rel on theirs). The same run id with a record that differs is a duplicate (`dup`).
+ * Files that are not JSON or carry no run id are not records.
+ * @returns {{ dup: string|null, drop: Set<string> }}
+ */
+function judgeRunIds(repo, [oursRef, theirsRef], clashing) {
+  let base = null;
+  try {
+    base = git(repo, ["merge-base", oursRef, theirsRef]).trim();
+  } catch {
+    // unrelated histories: everything is added
+  }
+  const jsonNames = (out) => out.split("\n").filter((rel) => rel && reportOf(rel)?.ext === "json");
+  const entries = new Map(); // key -> { key, rel, side, id, rest }
+  const added = new Set();
+  for (const [side, ref] of [["ours", oursRef], ["theirs", theirsRef], ["base", base]]) {
+    if (ref === null) continue;
+    const addedHere = new Set(side === "base" ? [] : jsonNames(git(repo, ["diff", "--name-only", "--diff-filter=A", ...(base ? [base] : ["4b825dc642cb6eb9a060e54bf8d69288fbf2e904"]), ref, "--", "audits"])));
+    for (const rel of jsonNames(git(repo, ["ls-tree", "-r", "--name-only", ref, "--", "audits"]))) {
+      let run;
+      try {
+        run = JSON.parse(git(repo, ["show", `${ref}:${rel}`]));
+      } catch {
+        continue;
+      }
+      if (run === null || typeof run !== "object" || typeof run.runId !== "string") continue;
+      const key = side === "theirs" && clashing.has(rel) ? `theirs:${rel}` : rel;
+      if (!entries.has(key)) entries.set(key, { key, rel, side, id: run.runId, rest: outsideState(run) });
+      if (addedHere.has(rel)) added.add(key);
+    }
+  }
+  const dropped = new Set(); // keys
+  for (const r of [...entries.values()].filter((x) => added.has(x.key))) {
+    const same = [...entries.values()].filter((o) => o.key !== r.key && o.id === r.id && !dropped.has(o.key));
+    if (same.some((o) => !isDeepStrictEqual(r.rest, o.rest))) return { dup: r.id, drop: new Set() };
+    if (same.length > 0 && r.side === "theirs") dropped.add(r.key);
+  }
+  const drop = new Set([...dropped].map((key) => entries.get(key).rel));
+  return { dup: null, drop };
+}
+
+/** The ledger of the two sides, merged; a message for the caller to print and exit 1 on, or `{ merged }` (null when neither side has one). */
+function mergedLedger(repo, [oursRef, theirsRef]) {
+  try {
+    return { merged: mergeSides(repo, readLedgerAt(repo, oursRef), readLedgerAt(repo, theirsRef)) };
+  } catch (err) {
+    if (!(err instanceof Refusal)) return { error: `${LEDGER_REL}: ${err.message}` };
+    if (/not valid JSON/.test(err.message)) return { error: `${LEDGER_REL}: a side is not valid JSON — resolve it by hand` };
+    return { error: `${LEDGER_REL}: ${err.message} — resolve it by hand` };
+  }
+}
+
+/** The newest record (by run id) of the checked-out tree gets its `state` rebuilt against HEAD and is re-rendered; staged. Returns its file, or null. */
+function rebuildNewest(repo) {
+  const newest = siblingRecords(path.join(repo, "audits", "-")).sort((x, y) => (x.run.runId < y.run.runId ? -1 : 1)).pop();
+  if (!newest) return null;
+  const run = { ...newest.run };
+  run.state = rebuildState(repo, run, git(repo, ["rev-parse", "HEAD"]).trim());
+  const errors = [...validateRun(run), ...validateState(run)];
+  if (errors.length > 0) throw new Refusal(`audits/${newest.file}: ${errors.join("; ")}`);
+  const rel = `audits/${newest.file}`;
+  const md = rel.replace(/\.json$/, ".md");
+  for (const p of [rel, md]) assertWritable(path.join(repo, p));
+  writeAuditsFile(path.join(repo, rel), `${JSON.stringify(run, null, 2)}\n`);
+  writeAuditsFile(path.join(repo, md), renderReport(run));
+  git(repo, ["add", "--", rel, md]);
+  return newest.file;
+}
+
 function main(argv) {
   if (argv.length !== 1) {
     process.stderr.write("usage: merge-ledger.mjs <repo>\n");
@@ -76,34 +170,53 @@ function main(argv) {
   }
   const repo = path.resolve(argv[0]);
   const conflicts = unmerged(repo);
+  const stopped = hasRef(repo, "MERGE_HEAD");
+  const commit = !stopped && hasRef(repo, "HEAD^2") && git(repo, ["ls-files", "-u"]).trim() === "";
+  if (!stopped && !commit) {
+    process.stderr.write("merge-ledger.mjs: run it in a merge stopped on conflicts or on a merge commit\n");
+    return 2;
+  }
+  const sides = stopped ? ["HEAD", "MERGE_HEAD"] : ["HEAD^1", "HEAD^2"];
 
-  const ledgerRel = "audits/coverage.json";
-  if (conflicts.get(ledgerRel)?.has(2) && conflicts.get(ledgerRel)?.has(3)) {
-    let a;
-    let b;
+  // Everything that can refuse runs before anything is written.
+  const ledger = mergedLedger(repo, sides);
+  if (ledger.error) {
+    process.stderr.write(`${ledger.error}\n`);
+    return 1;
+  }
+  const clashing = new Set([...conflicts].filter(([, stages]) => stages.has(2) && stages.has(3)).map(([rel]) => rel));
+  const { dup, drop } = judgeRunIds(repo, sides, clashing);
+  if (dup) {
+    process.stderr.write(`duplicate run id ${dup} — resolve it by hand\n`);
+    return 1;
+  }
+  if (ledger.merged) {
     try {
-      a = JSON.parse(showStage(repo, 2, ledgerRel));
-      b = JSON.parse(showStage(repo, 3, ledgerRel));
-    } catch {
-      process.stderr.write(`${ledgerRel}: a side is not valid JSON — resolve it by hand\n`);
-      return 1;
-    }
-    let merged;
-    try {
-      const rels = [...new Set([...Object.keys(a.entries ?? {}), ...Object.keys(b.entries ?? {})])];
-      merged = mergeLedgers(a, b, contentVersions(repo, rels, { git: true }));
-    } catch (err) {
-      process.stderr.write(`${ledgerRel}: ${err.message}\n`);
-      return 1;
-    }
-    try {
-      writeAuditsFile(path.join(repo, ledgerRel), serializeLedger(merged));
+      writeAuditsFile(path.join(repo, LEDGER_REL), serializeLedger(ledger.merged));
     } catch (err) {
       process.stderr.write(`${err.message} — resolve it by hand\n`);
       return 1;
     }
-    git(repo, ["add", "--", ledgerRel]);
-    process.stdout.write(`merged ${ledgerRel}\n`);
+    git(repo, ["add", "--", LEDGER_REL]);
+    process.stdout.write(`merged ${LEDGER_REL}\n`);
+  }
+
+  // The same run under a second name (theirs' copy, identical outside `state`): ours stays and theirs' copy is not written twice.
+  for (const rel of drop) {
+    if (clashing.has(rel)) continue; // restored to ours with its group below
+    git(repo, ["rm", "-q", "-f", "--ignore-unmatch", "--", rel, rel.replace(/\.json$/, ".md")]);
+    process.stdout.write(`dropped theirs' copy of a run already held: ${rel}\n`);
+  }
+
+  if (commit) {
+    try {
+      const file = rebuildNewest(repo);
+      if (file) process.stdout.write(`rebuilt state of audits/${file}\n`);
+    } catch (err) {
+      process.stderr.write(`${err.message}\n`);
+      return err instanceof Refusal ? 1 : 2;
+    }
+    return 0;
   }
 
   // Group add/add report conflicts by (date, N) so the .md and .json of theirs move to the same free number.
@@ -116,20 +229,16 @@ function main(argv) {
     if (!groups.has(key)) groups.set(key, { date: report.date, files: [] });
     groups.get(key).files.push({ rel, ext: report.ext });
   }
-  // lstat, not existsSync: a dangling symlink in the folder holds its number too, so theirs is never moved onto a path that would be written through.
-  const exists = (abs) => {
-    try {
-      fs.lstatSync(abs);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  const taken = (rel) => exists(path.join(repo, rel)) || git(repo, ["ls-files", "--", rel]).trim() !== "";
   for (const { date, files } of [...groups.values()].sort((x, y) => (x.date < y.date ? -1 : 1))) {
-    let n = 2;
-    const numberTaken = (k) => ["md", "json"].some((ext) => taken(reportPath(date, k, ext)) || taken(reportPath(date, k, ext, "legacy")));
-    while (numberTaken(n)) n++;
+    if (files.some((f) => f.ext === "json" && drop.has(f.rel))) {
+      for (const { rel } of files) {
+        writeAuditsFile(path.join(repo, rel), showStage(repo, 2, rel));
+        git(repo, ["add", "--", rel]);
+      }
+      process.stdout.write(`dropped theirs' copy of a run already held: ${files.map((f) => f.rel).join(", ")}\n`);
+      continue;
+    }
+    const n = firstFreeNumber(repo, date);
     const newMd = reportPath(date, n, "md");
     // Every path of the group is checked before any is written, so a refusal leaves the whole group conflicted rather than half resolved.
     try {
@@ -156,6 +265,7 @@ function main(argv) {
       process.stdout.write(`renamed theirs: ${rel} → ${target}\n`);
     }
   }
+  if (unmerged(repo).size === 0) process.stdout.write("commit the merge, then run merge-ledger.mjs again to rebuild the state\n");
   return 0;
 }
 

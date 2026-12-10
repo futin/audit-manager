@@ -3,6 +3,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { DIMENSIONS } from "./dimensions.mjs";
+
 export const LAUNCH_SCHEMA = 1;
 
 const MIN = 60_000;
@@ -236,10 +238,49 @@ export function pairLoop(record, loops) {
   return byId ?? loops.find((l) => typeof l.launch === "string" && l.launch === record.launchId) ?? null;
 }
 
-/** Whether `repo` has a live run: a live launch record, or a live loop.json however it was started. `exceptLaunchId` skips that record and its loop. */
-export function isRepoBusy(home, repo, now, { exceptLaunchId } = {}) {
+const nonEmpty = (a) => (Array.isArray(a) && a.length > 0 ? a : null);
+const inOrder = (dims) => [...dims].sort((a, b) => ((DIMENSIONS.indexOf(a) + 1) || 99) - ((DIMENSIONS.indexOf(b) + 1) || 99));
+
+/**
+ * The dimensions a run claims (spec parallel-runs §8 "Reading a claim"), in `DIMENSIONS` order: an improve launch its `dim`, else its loop's `dimension`; any
+ * other launch its `dims`, else its loop's `dims`; a loop with no launch its `dimension` when that is a non-empty string, else its `dims`. A run that names
+ * nothing (a whole-repo audit, a record before its loop exists) claims every dimension.
+ * @param {object | null} launch the launch record, or null for a loop no record names
+ * @param {object | null} loop the paired loop.json, or null
+ * @returns {string[]}
+ */
+export function claimOf(launch, loop) {
+  const dimension = (l) => (typeof l?.dimension === "string" && l.dimension !== "" ? [l.dimension] : null);
+  let claim;
+  if (launch?.kind === "improve") claim = (typeof launch.dim === "string" && launch.dim !== "" ? [launch.dim] : null) ?? dimension(loop);
+  else if (launch) claim = nonEmpty(launch.dims) ?? nonEmpty(loop?.dims);
+  else claim = dimension(loop) ?? nonEmpty(loop?.dims);
+  return inOrder(claim ?? DIMENSIONS);
+}
+
+/**
+ * The refusal for a busy repo that has `holders`: `<what> is running on this repo: one run per dimension (<shared>)`, several holders joined by `, ` and
+ * "are"; `<shared>` is the requested `dims` any holder claims, in `DIMENSIONS` order.
+ */
+export function oneRunPerDimension(busy, dims) {
+  const shared = inOrder(dims.filter((d) => busy.holders.some((h) => h.dims.includes(d))));
+  const whats = busy.holders.map((h) => h.what);
+  return `${whats.join(", ")} ${whats.length === 1 ? "is" : "are"} running on this repo: one run per dimension (${shared.join(", ")})`;
+}
+
+/**
+ * Whether `repo` has a live run: a live launch record, or a live loop.json however it was started. `exceptLaunchId` skips that record and its loop. With
+ * `dims`, only runs whose claim (`claimOf`) intersects them count. Busy answers with every such run as `holders` (launch records first, then unpaired
+ * loops); `what`, `launchId` and `loopId` are the first holder's.
+ */
+export function isRepoBusy(home, repo, now, { exceptLaunchId, dims } = {}) {
   const loops = listLoops(home, repo).map(({ id, loop }) => ({ ...loop, loopId: id }));
   const claimed = new Set();
+  const holders = [];
+  const hold = (what, claim, ids) => {
+    if (Array.isArray(dims) && dims.length > 0 && !claim.some((d) => dims.includes(d))) return;
+    holders.push({ what, dims: claim, ...ids });
+  };
   for (const { record } of listLaunches(home, repo).launches) {
     const loop = pairLoop(record, loops);
     if (record.loopId) claimed.add(record.loopId);
@@ -247,12 +288,14 @@ export function isRepoBusy(home, repo, now, { exceptLaunchId } = {}) {
     if (record.launchId === exceptLaunchId) continue;
     if (liveness({ launch: record, loop, now }).state === "live") {
       const loopId = loop?.loopId ?? record.loopId;
-      return { busy: true, what: launchWhat(record, loop), launchId: record.launchId, ...(loopId ? { loopId } : {}) };
+      hold(launchWhat(record, loop), claimOf(record, loop), { launchId: record.launchId, ...(loopId ? { loopId } : {}) });
     }
   }
   for (const loop of loops) {
     if (claimed.has(loop.loopId) || (exceptLaunchId && loop.launch === exceptLaunchId)) continue;
-    if (liveness({ launch: { status: "started", loopId: loop.loopId }, loop, now }).state === "live") return { busy: true, what: loopWhat(loop), loopId: loop.loopId };
+    if (liveness({ launch: { status: "started", loopId: loop.loopId }, loop, now }).state === "live") hold(loopWhat(loop), claimOf(null, loop), { loopId: loop.loopId });
   }
-  return { busy: false };
+  if (holders.length === 0) return { busy: false };
+  const { what, launchId, loopId } = holders[0];
+  return { busy: true, what, ...(launchId ? { launchId } : {}), ...(loopId ? { loopId } : {}), holders };
 }

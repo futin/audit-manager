@@ -14,7 +14,8 @@ described in [audit-skill.md](audit-skill.md).
    `max` 3, allowed 1 to 5; a letter target is the lowest score of its band in `BANDS`, and `F` is refused). `preflight.mjs` refuses, with one line naming what
    to fix, when the dimension is unknown, the repo has no GitHub remote, `gh` is not authenticated, the repo does not allow auto-merge,
    the repo has no CI checks (no Actions workflows and no check run or commit status on the default branch's head; an unknown answer never refuses), another
-   loop for the repo is running, the default branch has no run record, the dimension is `not-applicable` in the newest record, or the repo is not registered. A passing start creates
+   loop (or any run) that claims one of the same dimensions is running, the default branch has no run record, the dimension is `not-applicable` in the newest
+   record, or the repo is not registered. A passing start creates
    the loop directory under `$AM_HOME/improve/<loopId>/` and spawns `loop.mjs run` detached, so the loop outlives the typing session.
 2. **A round, session side.** The driver fetches, makes a fresh worktree at `origin/<default>`, installs dependencies from the lockfile it finds, and spawns one
    headless `/improve-round` session, with `--add-dir <loop dir>` so its report there is an allowed write. The session audits (`/audit deep <dim>`, or reuses
@@ -30,6 +31,26 @@ described in [audit-skill.md](audit-skill.md).
    a PR from `gh` JSON (merged, closed, conflicted, behind, pending, none, red, green); `none` is an empty check rollup, which the driver waits out like
    `pending` but fails the PR after 10 min of it (`TIMEOUTS.noChecksMs`, reset by any other state or a push): no checks reported means the repo runs no CI on
    the PR, so it could never go green, and "no checks" is never treated as green.
+
+   **Parallel loops.** Every live run claims dimensions: a loop its one `dimension`, a Measure its `dims`, a bare audit or a run with no list all of them
+   (`isRepoBusy` in `launch-record.mjs`, with `dims`). Loops and Measures on disjoint dimensions may be live on one repo at once, started by typing; two that
+   share a dimension refuse with `<what> is running on this repo: one run per dimension (<shared>)`. The board still launches only when nothing is live.
+   Each run lands on its own, so the driver **reconciles every audits PR** before squash-merging it: whenever `origin/<default>` has commits the branch lacks
+   (not only when GitHub says `behind`) it merges the default branch in, runs `reconcile-land.mjs` ([run-json.md](run-json.md) § Reconcile: ledger merged,
+   report renamed on a name clash, state rebuilt with `asOf`), commits, checks the branch still holds only `audits/` files, pushes and waits for checks again.
+   At most 5 passes per PR (`step.reconciles`). A moved report name is kept in `step.run`, which every later read of the record uses. A fix PR whose merge
+   with the default branch conflicts (or that GitHub reports `conflicted`) gets **one resolve session**, a `/improve-round <dim> resolve round <n>` run in
+   the round's worktree with the merge in progress, which writes `resolve-r<n>.json`; the driver pushes a valid `pass` that finished the merge and touched
+   no `audits/` file (a red check afterwards may still get the CI-fix session). A second conflict on that PR ends the loop `failed`
+   ([improve-json.md](improve-json.md) lists the reasons).
+   **The last window.** The default branch can still move between the last check and `gh pr merge`, and GitHub then squash-merges a clean textual merge. That is
+   accepted and repaired after the merge: the driver fetches the tip and checks it has a stored state (`storedState`) and that merging the tip's ledger with the
+   PR head's changes nothing. If either is off it reconciles on a fresh branch from the tip (`improve/<loopId>/r<n>-reconcile`, `measure/<loopId>-reconcile`
+   for a Measure) and ships a reconcile-only audits PR; a reconcile that stages nothing ships nothing. `step.checked` is set only once that ran, so a driver
+   killed in between runs it on resume. Until it lands readers refold (correct scores, `changedSince` null).
+   Known effects: a loop's next audit measures a default branch that also carries the other loops' fixes, so a score may move because of another loop's
+   work (`stalled` and `reached` judge the score, not who moved it); `decide.mjs --reusable` reuses less often as other loops merge; delta audits read the
+   ledger at their base, and disjoint dimensions touch disjoint entries, so the ledgers merge without a `pick`.
 4. **Measure and stop.** The next round's audit is the measurement of the previous round's fixes; when the loop is about to end `budget` or `needs-human` after
    merged fixes, one final audit-only session measures them. `stop.mjs` applies the stop rules in order: `reached`, `needs-human`, `stalled` (the session's
    `stalled`, or a round whose fix branch had no commits: nothing to measure, so it ends here rather than `budget`), `budget`, otherwise the next round.
@@ -41,7 +62,9 @@ described in [audit-skill.md](audit-skill.md).
    watches: `measure-id` mints the `loopId` and a worktree path and writes nothing, the session makes the worktree at `origin/<default>`, runs `/audit <words>
    --trusted --trace <launchId>` in it, commits the `audits/` files on `measure/<loopId>`, writes `measure.json` and runs `loop.mjs measure`, which writes
    `loop.json` and spawns the driver. The driver's Measure path is the audits PR alone: push, open the PR from `measure.json`, wait for every check,
-   squash-merge when green and the repo allows auto-merge, then the fast-forward; outcome `merged`. With auto-merge off it leaves the PR open and ends `opened`.
+   squash-merge when green and the repo allows auto-merge (reconciled first, like a round's audits PR, so several Measures side by side land as one state), then
+   the
+   fast-forward; outcome `merged`. With auto-merge off it leaves the PR open and ends `opened`.
    A red check ends `failed`.
 6. **After a merge.** The driver fast-forwards the registered checkout's default branch only when that checkout has it checked out, no tracked file is
    modified and `git merge --ff-only origin/<default>` succeeds after a fetch; otherwise nothing is written into the main checkout. Either way it records
@@ -51,7 +74,8 @@ described in [audit-skill.md](audit-skill.md).
    is written as `status: 'refused'` with its line into `$AM_HOME/launches/<launchId>.json`, and a start as `status: 'started'` with the `loopId` and
    `allowAutoMerge` as preflight read it; the driver copies the launch id and `allowAutoMerge` into `loop.json`. A launch the board marked failed or dismissed
    starts nothing, and an id that names no record is ignored, so a typed command never fails on it. A typed `/improve measure` makes its own record once its
-   preflight passes. The "no live run" preflight reads the launch records as well as loop pids, so a Measure still auditing, or an audit typed in a terminal,
+   preflight passes. The "no live run" preflight (per dimension, above) reads the launch records as well as loop pids, so a Measure still auditing, or an audit
+   typed in a terminal,
    blocks a loop ([board.md](board.md) § Run).
 8. **Resume.** `loop.json` records a `step` while running, rewritten at every phase change. `loop.mjs resume` re-reads GitHub for each recorded PR and
    continues from the step; a PR the user merged by hand counts as merged.
@@ -75,20 +99,20 @@ described in [audit-skill.md](audit-skill.md).
 | `node loop.mjs measure-id --repo <dir>` | Prints the Measure session's `loopId` and worktree path; writes nothing |
 | `node loop.mjs measure --repo <dir> --loop-id <id> --launch <id> [<dims>]` | Validate `measure.json`, write `loop.json`, spawn the driver detached |
 | `node decide.mjs --repo <dir> --dim <dim> (--reusable \| --target <n> [--prev <run file>] [--final] [--reused])` | `--reusable`: whether the newest run record can be reused (step 1); `--target`: the round's step-2 decision |
-| `node round.mjs --round <file>` or `--ci-fix <file>` | A session's own check of its report before it ends |
+| `node round.mjs --round <file>`, `--ci-fix <file>` or `--resolve <file>` | A session's own check of its report before it ends |
 
 | Module | Role |
 |---|---|
 | `loop.mjs` | The driver and its CLI; every side effect (`gh`, `git`, sessions, install, clock) is injected so tests never touch the network |
 | `loop-state.mjs` | `loop.json`: schema, atomic write, `findLoops`, liveness of the recorded pid |
-| `round.mjs` | `round.json`, `ci-fix-r<n>.json` and `measure.json` validation and reading |
+| `round.mjs` | `round.json`, `ci-fix-r<n>.json`, `resolve-r<n>.json` and `measure.json` validation and reading |
 | `decide.mjs`, `records.mjs` | Newest run record by `(date, n)`, finding matching by id between two records, the reached and stalled decisions |
 | `stop.mjs` | The driver's stop rules after a round settles |
 | `github.mjs` | PR-state classification and the repo slug |
 | `preflight.mjs`, `request.mjs` | The refusals and the request grammar |
 
-It imports only built-ins, its own siblings and nine `skills/audit/` modules: `grade`, `dimensions`, `run-schema`, `report-name`, `cli`, `git`, `identity`,
-`register` and `launch-record`. The score formula lives in `grade.mjs` alone.
+It imports only built-ins, its own siblings and eleven `skills/audit/` modules: `grade`, `dimensions`, `run-schema`, `report-name`, `cli`, `git`, `identity`,
+`register`, `launch-record`, `reconcile-land` and `state`. The score formula lives in `grade.mjs` alone.
 
 ## Invariants
 

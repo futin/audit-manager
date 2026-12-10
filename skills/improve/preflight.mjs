@@ -4,7 +4,7 @@
 import path from "node:path";
 import { DIMENSIONS } from "../audit/dimensions.mjs";
 import { identityOf } from "../audit/identity.mjs";
-import { isRepoBusy } from "../audit/launch-record.mjs";
+import { isRepoBusy, oneRunPerDimension } from "../audit/launch-record.mjs";
 import { readRegistry, registryFile } from "../audit/register.mjs";
 import { repoHasChecks, repoSlug } from "./github.mjs";
 import { listRunRecords } from "./records.mjs";
@@ -43,8 +43,8 @@ export function preflight({ repoDir, dim, amHome, runner, launchId, now = new Da
   const noChecks = noChecksRefusal(runner, repoDir, slug, defaultBranch);
   if (noChecks) return { refusal: noChecks, allowAutoMerge: true };
   const repo = identityOf(repoDir);
-  const busy = isRepoBusy(amHome, repo, now, { exceptLaunchId: launchId });
-  if (busy.busy) return { refusal: `${busy.what} is running on this repo: one run at a time`, allowAutoMerge: true };
+  const busy = isRepoBusy(amHome, repo, now, { exceptLaunchId: launchId, dims: [dim] });
+  if (busy.busy) return { refusal: oneRunPerDimension(busy, [dim]), allowAutoMerge: true };
   const newest = listRunRecords(path.join(repoDir, "audits"))[0];
   if (!newest) return { refusal: "no audit has run on this repo: run /audit first", allowAutoMerge: true };
   if (newest.run?.state?.dims?.[dim]?.status === "not-applicable") {
@@ -74,8 +74,9 @@ export function preflightMeasure({ repoDir, dims, amHome, runner, launchId, now 
   const noChecks = noChecksRefusal(runner, repoDir, slug, defaultBranch);
   if (noChecks) return { refusal: noChecks, allowAutoMerge: allowed };
   const repo = identityOf(repoDir);
-  const busy = isRepoBusy(amHome, repo, now, { exceptLaunchId: launchId });
-  if (busy.busy) return { refusal: `${busy.what} is running on this repo: one run at a time`, allowAutoMerge: allowed };
+  const want = dims ?? DIMENSIONS;
+  const busy = isRepoBusy(amHome, repo, now, { exceptLaunchId: launchId, dims: want });
+  if (busy.busy) return { refusal: oneRunPerDimension(busy, want), allowAutoMerge: allowed };
   const reg = readRegistry(registryFile({ AM_HOME: amHome }));
   if ("unreadable" in reg) return { refusal: `the registry is unreadable (${reg.unreadable}): fix or remove it`, allowAutoMerge: allowed };
   if (!reg.registry.repos.some((e) => e.path === repo)) return { refusal: `${repo} is not in the registry: run register.mjs --repo ${repo}`, allowAutoMerge: allowed };

@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { isRepoBusy, launchFile, launchesDir, liveness, listLaunches, listLoops, newLaunchId, pairLoop, readLaunch, updateLaunch, writeLaunch } from "../launch-record.mjs";
+import { claimOf, isRepoBusy, oneRunPerDimension, launchFile, launchesDir, liveness, listLaunches, listLoops, newLaunchId, pairLoop, readLaunch, updateLaunch, writeLaunch } from "../launch-record.mjs";
 
 const T = new Date("2026-12-04T12:00:00Z");
 const ago = (min) => new Date(T.getTime() - min * 60_000).toISOString();
@@ -130,7 +130,7 @@ test("isRepoBusy: loops", () => {
   putLoop(home, "a", { repo: "/other", dimension: "tests", beat: ago(1) });
   assert.deepEqual(isRepoBusy(home, "/r", T), { busy: false });
   putLoop(home, "b", { repo: "/r", dimension: "tests", beat: ago(1) });
-  assert.deepEqual(isRepoBusy(home, "/r", T), { busy: true, what: "tests", loopId: "b" });
+  assert.deepEqual(isRepoBusy(home, "/r", T), { busy: true, what: "tests", loopId: "b", holders: [{ what: "tests", dims: ["tests"], loopId: "b" }] });
   putLoop(home, "b", { repo: "/r", dimension: "tests", beat: ago(1), outcome: "reached" });
   assert.deepEqual(isRepoBusy(home, "/r", T), { busy: false });
   putLoop(home, "c", { repo: "/r", dims: ["tests", "docs"], beat: ago(1) });
@@ -166,7 +166,7 @@ test("isRepoBusy: a loop whose launch is exceptLaunchId does not block even when
   const home = tmpHome();
   putLaunch(home, "L1", { kind: "measure", status: "started", dims: null, updatedAt: ago(60) });
   putLoop(home, "lp", { repo: "/r", dims: ["a", "b"], beat: ago(1), launch: "L1" });
-  assert.deepEqual(isRepoBusy(home, "/r", T), { busy: true, what: "An audit of 2 dimensions", launchId: "L1", loopId: "lp" });
+  assert.deepEqual(isRepoBusy(home, "/r", T), { busy: true, what: "An audit of 2 dimensions", launchId: "L1", loopId: "lp", holders: [{ what: "An audit of 2 dimensions", dims: ["a", "b"], launchId: "L1", loopId: "lp" }] });
   assert.deepEqual(isRepoBusy(home, "/r", T, { exceptLaunchId: "L1" }), { busy: false });
 });
 
@@ -230,7 +230,7 @@ test("isRepoBusy pairs a loop by its launch when the record has no loopId", () =
   const home = tmpHome();
   putLaunch(home, "L1", { kind: "improve", dim: "tests", status: "starting", startedAt: ago(20), updatedAt: ago(20) });
   putLoop(home, "lp", { repo: "/r", loopId: "lp", dimension: "tests", beat: ago(1), launch: "L1" });
-  assert.deepEqual(isRepoBusy(home, "/r", T), { busy: true, what: "tests", launchId: "L1", loopId: "lp" });
+  assert.deepEqual(isRepoBusy(home, "/r", T), { busy: true, what: "tests", launchId: "L1", loopId: "lp", holders: [{ what: "tests", dims: ["tests"], launchId: "L1", loopId: "lp" }] });
   putLoop(home, "lp", { repo: "/r", loopId: "lp", dimension: "tests", beat: ago(1), launch: "L1", outcome: "done" });
   assert.deepEqual(isRepoBusy(home, "/r", T), { busy: false });
 });
@@ -306,4 +306,76 @@ test("two processes updating one record concurrently lose neither writer's field
   assert.equal(final.beat, "100");
   assert.equal(final.sessionId, "100");
   assert.deepEqual(fs.readdirSync(path.dirname(file)).sort(), ["L1.json"]);
+});
+
+// ---- dimension claims (parallel runs spec §4.1, §8 "Reading a claim") ----
+
+const ALL = ["architecture", "fe-be", "db", "runtime", "tests", "docs", "bugs", "security"];
+
+test("claimOf: an improve launch claims its dim, else its loop's dimension; other launches their dims, else the loop's; nothing known claims all", () => {
+  assert.deepEqual(claimOf({ kind: "improve", dim: "docs" }, null), ["docs"]);
+  assert.deepEqual(claimOf({ kind: "improve" }, { dimension: "tests" }), ["tests"]);
+  assert.deepEqual(claimOf({ kind: "improve" }, null), ALL);
+  assert.deepEqual(claimOf({ kind: "measure", dims: ["tests", "docs"] }, null), ["tests", "docs"]);
+  assert.deepEqual(claimOf({ kind: "measure", dims: ["security", "docs"] }, null), ["docs", "security"]);
+  assert.deepEqual(claimOf({ kind: "measure", dims: null }, { dims: ["db"] }), ["db"]);
+  assert.deepEqual(claimOf({ kind: "measure", dims: null }, null), ALL);
+  assert.deepEqual(claimOf(null, { dimension: "tests" }), ["tests"]);
+  assert.deepEqual(claimOf(null, { dimension: "", dims: ["docs"] }), ["docs"]);
+  assert.deepEqual(claimOf(null, { dims: ["docs", "tests"] }), ["tests", "docs"]);
+  assert.deepEqual(claimOf(null, {}), ALL);
+  assert.deepEqual(claimOf(null, null), ALL);
+});
+
+test("isRepoBusy with dims: a disjoint run passes, an overlapping one holds", () => {
+  const home = tmpHome();
+  putLoop(home, "d", { repo: "/r", dimension: "docs", beat: ago(1) });
+  assert.deepEqual(isRepoBusy(home, "/r", T, { dims: ["tests"] }), { busy: false });
+  assert.equal(isRepoBusy(home, "/r", T, { dims: ["tests", "docs"] }).what, "docs");
+  assert.equal(isRepoBusy(home, "/r", T, { dims: [] }).busy, true);
+});
+
+test("isRepoBusy with dims: a board improve launch with no loop yet claims its dim; a Measure loop claims its dims; a dims:null launch claims all", () => {
+  const home = tmpHome();
+  putLaunch(home, "L1", { kind: "improve", dim: "docs", status: "starting", updatedAt: ago(1) });
+  assert.equal(isRepoBusy(home, "/r", T, { dims: ["docs"] }).busy, true);
+  assert.deepEqual(isRepoBusy(home, "/r", T, { dims: ["tests"] }), { busy: false });
+  const h2 = tmpHome();
+  putLoop(h2, "m", { repo: "/r", dims: ["docs", "tests"], beat: ago(1) });
+  assert.equal(isRepoBusy(h2, "/r", T, { dims: ["tests"] }).busy, true);
+  assert.deepEqual(isRepoBusy(h2, "/r", T, { dims: ["db"] }), { busy: false });
+  const h3 = tmpHome();
+  putLaunch(h3, "L1", { kind: "measure", status: "started", dims: null, beat: ago(1) });
+  assert.equal(isRepoBusy(h3, "/r", T, { dims: ["db"] }).busy, true);
+});
+
+test("isRepoBusy: holders lists every overlapping live run in scan order, what from the first; no dims keeps the top-level fields", () => {
+  const home = tmpHome();
+  putLaunch(home, "L1", { kind: "measure", status: "started", dims: ["tests", "docs"], beat: ago(1) });
+  putLoop(home, "lp", { repo: "/r", dimension: "docs", beat: ago(1) });
+  const withDims = isRepoBusy(home, "/r", T, { dims: ["docs"] });
+  assert.deepEqual(withDims, {
+    busy: true,
+    what: "An audit of 2 dimensions",
+    launchId: "L1",
+    holders: [
+      { what: "An audit of 2 dimensions", dims: ["tests", "docs"], launchId: "L1" },
+      { what: "docs", dims: ["docs"], loopId: "lp" },
+    ],
+  });
+  const without = isRepoBusy(home, "/r", T);
+  assert.equal(without.what, "An audit of 2 dimensions");
+  assert.equal(without.launchId, "L1");
+  assert.equal(without.holders.length, 2);
+});
+
+test("oneRunPerDimension: the refusal copy, shared dims in DIMENSIONS order", () => {
+  const one = { busy: true, what: "docs", holders: [{ what: "docs", dims: ["docs"] }] };
+  assert.equal(oneRunPerDimension(one, ["docs"]), "docs is running on this repo: one run per dimension (docs)");
+  const two = {
+    busy: true,
+    what: "docs",
+    holders: [{ what: "docs", dims: ["docs"] }, { what: "An audit of 2 dimensions", dims: ["tests", "security"] }],
+  };
+  assert.equal(oneRunPerDimension(two, ["security", "docs", "db"]), "docs, An audit of 2 dimensions are running on this repo: one run per dimension (docs, security)");
 });

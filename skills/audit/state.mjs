@@ -129,20 +129,46 @@ export function distinctRecords(records) {
 }
 
 /**
- * The state a reader uses: spec "Which state a reader uses". Duplicate run ids keep the newest file; records are ordered by run id (`distinctRecords`).
- * The newest record's stored block is the state when its basis is exactly the set of run ids present; otherwise every record is regraded and folded from
- * nothing, with `changedSince` null for every dimension the newest record did not measure (a fold cannot run git).
+ * The stored block a reader trusts (spec 4.3): among the distinct records, the newest by run id whose `state.basis` is exactly the set of run ids present
+ * (same length, every id contained). A reconciled record need not be the newest by run id, so any record qualifies. Null when none does.
+ * @param {Array<{ file: string, run: object }>} records
+ * @returns {State|null}
+ */
+export function storedState(records) {
+  const ordered = distinctRecords(records);
+  for (let i = ordered.length - 1; i >= 0; i--) {
+    const basis = ordered[i].run.state?.basis;
+    if (Array.isArray(basis) && basis.length === ordered.length && ordered.every((r) => basis.includes(r.run.runId))) return ordered[i].run.state;
+  }
+  return null;
+}
+
+/**
+ * The full fold: every distinct record (run-id order) regraded and applied from nothing. `changedSince` is left as `applyRun` writes it; callers decide
+ * whether it can be trusted (a fold cannot run git). Null for no records.
+ * @param {Array<{ file: string, run: object }>} records
+ * @returns {State|null}
+ */
+export function foldState(records) {
+  let state = null;
+  for (const { run } of distinctRecords(records)) state = applyRun(state, regradeRun(run).run);
+  return state;
+}
+
+/**
+ * The state a reader uses: spec 4.3. Duplicate run ids keep the newest file; records are ordered by run id (`distinctRecords`). The state is the stored
+ * block of the newest record whose basis is exactly the set of run ids present (`storedState`); otherwise `foldState`, with `changedSince` null for every
+ * dimension the newest record did not measure (a fold cannot run git).
  * @param {Array<{ file: string, run: object }>} records
  * @returns {State|null}
  */
 export function stateOf(records) {
+  const stored = storedState(records);
+  if (stored) return stored;
   const ordered = distinctRecords(records);
   if (ordered.length === 0) return null;
   const newest = ordered[ordered.length - 1].run;
-  const basis = newest.state?.basis;
-  if (Array.isArray(basis) && basis.length === ordered.length && ordered.every((r) => basis.includes(r.run.runId))) return newest.state;
-  let state = null;
-  for (const { run } of ordered) state = applyRun(state, regradeRun(run).run);
+  const state = foldState(ordered);
   for (const e of Object.values(state.dims)) if (e.status === "measured" && e.runId !== newest.runId) e.changedSince = null;
   return state;
 }
@@ -169,6 +195,9 @@ export function validateState(run) {
     errors.push("state.basis must be a non-empty array of run ids");
   }
   else if (state.basis[state.basis.length - 1] !== run.runId) errors.push("state.basis must end with the record's own runId");
+  if (state.asOf !== undefined && !(typeof state.asOf === "string" && /^[0-9a-f]{40}$/.test(state.asOf))) {
+    errors.push("state.asOf must be a 40-character commit sha");
+  }
   const o = state.overall;
   if (!isObject(o) || !nullableStr(o.grade) || !nullableNum(o.score) || !nullableStr(o.heldBy)) {
     errors.push("state.overall must be { grade, score, heldBy }, each a value or null");

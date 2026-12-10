@@ -5,7 +5,7 @@ import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { test } from "node:test";
 
-import { readCiFix, readMeasure, readRound, validateCiFix, validateMeasure, validateRound } from "../round.mjs";
+import { readCiFix, readMeasure, readResolve, readRound, validateCiFix, validateMeasure, validateResolve, validateRound } from "../round.mjs";
 
 const CLI = path.join(import.meta.dirname, "..", "round.mjs");
 
@@ -176,6 +176,54 @@ test("CLI: prints ok for a valid file, the first error and exit 1 for an invalid
   assert.match(wrong.stdout, /checks|note/);
   assert.equal(spawnSync("node", [CLI, "--round", round, "--ci-fix", ciFix], { encoding: "utf8" }).status, 2);
   assert.equal(spawnSync("node", [CLI], { encoding: "utf8" }).status, 2);
+});
+
+const validResolve = () => ({
+  schema: 1,
+  round: 2,
+  checks: { command: "pnpm test", result: "pass", tail: "" },
+  note: "kept both sides of the conflict in server/app.ts",
+});
+
+test("validateResolve: a valid resolve report has no errors; each bad field yields one error naming it", () => {
+  assert.deepEqual(validateResolve(validResolve()), []);
+  const cases = {
+    schema: (r) => { r.schema = 2; },
+    checks: (r) => { delete r.checks; },
+    "checks.result": (r) => { r.checks.result = "maybe"; },
+    round: (r) => { r.round = 0; },
+  };
+  for (const [field, breakIt] of Object.entries(cases)) {
+    const r = validResolve();
+    breakIt(r);
+    const errors = validateResolve(r);
+    assert.equal(errors.length, 1, `${field}: ${JSON.stringify(errors)}`);
+    assert.ok(errors[0].includes(field), `${field}: ${errors[0]}`);
+  }
+  assert.deepEqual(validateResolve([]), ["resolve report is not an object"]);
+});
+
+test("readResolve: valid file, invalid content, missing file", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "resolve-"));
+  const f = path.join(dir, "resolve-r2.json");
+  fs.writeFileSync(f, JSON.stringify(validResolve()));
+  assert.deepEqual(readResolve(f), { resolve: validResolve() });
+  fs.writeFileSync(f, JSON.stringify({ ...validResolve(), checks: null }));
+  assert.match(readResolve(f).error, /checks/);
+  assert.ok(readResolve(path.join(dir, "nope.json")).error);
+});
+
+test("CLI --resolve: ok for a valid file, exit 1 for an invalid one, exit 2 with the usage line for two modes", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "resolve-cli-"));
+  const resolve = path.join(dir, "resolve-r1.json");
+  const round = path.join(dir, "round-1.json");
+  fs.writeFileSync(resolve, JSON.stringify(validResolve()));
+  fs.writeFileSync(round, JSON.stringify(valid()));
+  assert.equal(execFileSync("node", [CLI, "--resolve", resolve], { encoding: "utf8" }).trim(), "ok");
+  assert.equal(spawnSync("node", [CLI, "--resolve", round], { encoding: "utf8" }).status, 1);
+  const both = spawnSync("node", [CLI, "--round", round, "--resolve", resolve], { encoding: "utf8" });
+  assert.equal(both.status, 2);
+  assert.match(both.stderr, /usage: round\.mjs \(--round <round-<n>\.json> \| --ci-fix <ci-fix-r<n>\.json> \| --resolve <resolve-r<n>\.json>\)/);
 });
 
 const validMeasure = () => ({

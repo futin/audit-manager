@@ -364,6 +364,25 @@ describe('rows API', () => {
       expect(state.basis).toEqual({ size: 6, first: '2026-11-01', last: '2026-11-06' });
     });
 
+    it('a reconciled newest-qualifying block whose own id is not the largest: first/last are the smallest/largest run id', async () => {
+      const ra = '20261120T090000-aaaaaaa';
+      const rb = '20261125T090000-bbbbbbb';
+      const rc = '20261202T090000-ccccccc';
+      const all = { architecture: 80, 'fe-be': 71, runtime: 97, tests: 84, docs: 92, bugs: 83, security: 100 };
+      const entry7 = Object.fromEntries(
+        Object.entries(all).map(([d, score]) => [d, { status: 'measured', depth: 'audit', score, grade: 'C', C: 0, I: 0, M: 0, runId: rb, commit: null, tier: null, inScope: null, readShare: null, changedSince: null }])
+      );
+      const block = { basis: [rc, ra, rb], overall: { grade: 'A', score: 99, heldBy: null }, dims: { ...entry7, db: { status: 'not-applicable', reason: 'no datastore in scope', runId: rb } } };
+      const p = makeRepo(root, 'rec', [
+        { file: '2026-11-20-audit.json', run: measuredRun(ra, all, NO_DB) },
+        { file: '2026-11-25-audit.json', run: measuredRun(rb, all, NO_DB, { state: block } as never) },
+        { file: '2026-12-02-audit.json', run: measuredRun(rc, { docs: 90 }) }
+      ]);
+      const { state } = await stateOf(p);
+      expect(state.overall).toMatchObject({ grade: 'A', score: 99 });
+      expect(state.basis).toEqual({ size: 3, first: '2026-11-20', last: '2026-12-02' });
+    });
+
     it('rows without a record have no state; an unknown row is 404', async () => {
       const mdOnly = makeRepo(root, 'md', [], ['2026-11-20-audit.md']);
       const gone = join(root, 'gone');

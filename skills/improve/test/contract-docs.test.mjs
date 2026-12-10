@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { validateLoop } from "../loop-state.mjs";
-import { validateCiFix, validateMeasure, validateRound } from "../round.mjs";
+import { validateResolve, validateCiFix, validateMeasure, validateRound } from "../round.mjs";
 
 const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const doc = fs.readFileSync(path.join(REPO, "docs", "subsystems", "improve-json.md"), "utf8");
@@ -158,4 +158,13 @@ test("the doc's examples are valid", () => {
   assert.deepEqual(validateRound(example(section("round.json"))), []);
   assert.deepEqual(validateMeasure(example(section("measure.json"))), []);
   assert.deepEqual(validateCiFix(example(section("ci-fix-r<n>.json"))), []);
+});
+
+test("the doc names resolve-r<n>.json, the new step fields and the resolve invariants", () => {
+  const rows = section("loop.json").join("\n");
+  for (const f of ["step.run", "step.reconciles", "step.checked", "step.resolved"]) assert.ok(rows.includes(`| \`${f}\``), `no ${f} row`);
+  assert.match(rows, /`resolve`/);
+  const resolve = section("resolve-r<n>.json");
+  assert.deepEqual(validateResolve(example(resolve)), []);
+  assert.deepEqual(checkedIn(resolve), ["checks", "checks.command", "checks.result", "checks.tail", "note", "round", "schema"]);
 });

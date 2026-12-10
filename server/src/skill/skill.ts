@@ -62,7 +62,7 @@ export type LaunchRecordModule = {
   updateLaunch(file: string, writer: 'board' | 'skill', patch: Record<string, unknown>, now: Date): { record: Record<string, unknown> } | { error: string };
   liveness(args: { launch: LaunchRec; loop?: LoopRec | null; now: Date }): Liveness;
   pairLoop<L extends { loopId: string; launch?: string }>(record: { launchId?: string; loopId?: string }, loops: L[]): L | null;
-  isRepoBusy(home: string, repo: string, now: Date, opts?: { exceptLaunchId?: string }): { busy: false } | { busy: true; what: string; launchId?: string; loopId?: string };
+  isRepoBusy(home: string, repo: string, now: Date, opts?: { exceptLaunchId?: string; dims?: string[] }): { busy: false } | { busy: true; what: string; launchId?: string; loopId?: string; holders: { what: string; dims: string[]; launchId?: string; loopId?: string }[] };
 };
 
 export type Skill = {

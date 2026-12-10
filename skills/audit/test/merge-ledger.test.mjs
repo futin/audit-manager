@@ -253,3 +253,190 @@ test("CLI: an untracked dangling symlink at the next number counts as taken, so 
   assert.equal(fs.existsSync(target), false);
   assert.equal(fs.readFileSync(path.join(dir, "audits", "2026-11-30-audit-4.md"), "utf8"), "# theirs 2026-11-30-audit-2\n");
 });
+
+// ---- two entry states: a merge stopped on conflicts, a merge commit (parallel-runs spec 4.2) ----
+
+const ID_A = "20261209T100000-aaaaaaa";
+const ID_B = "20261209T100500-bbbbbbb";
+const MSG_COMMIT = "commit the merge, then run merge-ledger.mjs again to rebuild the state";
+const MSG_NOT_A_MERGE = "merge-ledger.mjs: run it in a merge stopped on conflicts or on a merge commit";
+const json = (run) => `${JSON.stringify(run, null, 2)}\n`;
+
+/** A schema-1 record of one measured dimension, no state block. */
+function mkRun(runId, dim, rel, commit) {
+  return {
+    schema: 1, runId, repo: "r", scope: ".", commit, date: "2026-12-09", tier: "deep", serial: false,
+    mode: { [dim]: { mode: "full" } }, dims: { run: [dim], skipped: [] }, priorReport: null, reportPath: rel.replace(/\.json$/, ".md"),
+    overall: { grade: "B", bump: false, score: 80 },
+    census: { loc: { source: 100, docs: 10, total: 110 } }, notCovered: [], unparsed: [],
+    dimensions: { [dim]: { grade: "B", score: 80, C: 0, I: 1, M: 2, buckets: { inScope: 3, readShare: null } } }, findings: [], cost: null,
+  };
+}
+const ledgerOf = (dim, id, scope = ".") => serializeLedger({ ...L({ "x.ts": { [dim]: e({ run: id }) } }, { [id]: row("2026-12-09") }), scope });
+
+/**
+ * Branch `main` (checked out) and `other`, each adding one record (`main`: docs, `other`: tests) under `mainName` / `otherName`, with the given ledgers;
+ * `other` is merged into `main` and stays stopped. `ids` are their run ids.
+ */
+function twoMachines({ mainName = "2026-12-09-audit", otherName = "2026-12-09-audit-2", ids = [ID_A, ID_B], mainLedger, otherLedger } = {}) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-merge-")));
+  git(dir, "init", "-q", "-b", "main");
+  fs.writeFileSync(path.join(dir, "x.ts"), "x\n");
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "base");
+  const base = git(dir, "rev-parse", "HEAD").trim();
+  git(dir, "branch", "other");
+  const add = (dim, id, name, ledger) => {
+    const files = { [`${name}.json`]: json(mkRun(id, dim, `audits/${name}.json`, base)), [`${name}.md`]: `# ${id}\n` };
+    if (ledger !== null) files["coverage.json"] = ledger;
+    writeAudits(dir, files);
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", `${dim} audit`);
+  };
+  add("docs", ids[0], mainName, mainLedger === undefined ? ledgerOf("docs", ids[0]) : mainLedger);
+  git(dir, "checkout", "-q", "other");
+  add("tests", ids[1], otherName, otherLedger === undefined ? null : otherLedger);
+  git(dir, "checkout", "-q", "main");
+  spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "merge", "--no-commit", "--no-ff", "other"], { cwd: dir, encoding: "utf8" });
+  return dir;
+}
+const run = (dir) => spawnSync(process.execPath, [MERGE_CLI, dir], { encoding: "utf8" });
+const readJson = (dir, rel) => JSON.parse(fs.readFileSync(path.join(dir, rel), "utf8"));
+
+test("CLI: a stopped merge with both ledgers and the reports conflicting merges the ledger, moves theirs and ends asking for the commit", () => {
+  const dir = twoMachines({ otherName: "2026-12-09-audit", otherLedger: ledgerOf("tests", ID_B) });
+  assert.match(git(dir, "ls-files", "-u", "--", "audits/2026-12-09-audit.json"), /\S/, "fixture: the reports conflict");
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.stdout.trimEnd().endsWith(MSG_COMMIT), r.stdout);
+  assert.deepEqual(Object.keys(readJson(dir, "audits/coverage.json").entries["x.ts"]).sort(), ["docs", "tests"]);
+  assert.equal(git(dir, "ls-files", "-u").trim(), "");
+  assert.equal(readJson(dir, "audits/2026-12-09-audit.json").state, undefined, "no record's state is rebuilt in a stopped merge");
+  assert.equal(readJson(dir, "audits/2026-12-09-audit-2.json").state, undefined);
+  assert.equal(readJson(dir, "audits/2026-12-09-audit-2.json").runId, ID_B, "theirs moved to the next free name");
+});
+
+test("CLI: a stopped merge where git merged coverage.json by itself (only theirs has one) still gets the ledger rebuilt", () => {
+  const dir = twoMachines({ otherName: "2026-12-09-audit", mainLedger: null, otherLedger: ledgerOf("tests", ID_B) });
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.stdout.trimEnd().endsWith(MSG_COMMIT), r.stdout);
+  assert.deepEqual(Object.keys(readJson(dir, "audits/coverage.json").entries["x.ts"]), ["tests"]);
+  assert.equal(readJson(dir, "audits/2026-12-09-audit-2.json").runId, ID_B);
+});
+
+test("CLI: a merge commit rebuilds the newest record's state with asOf = HEAD, basis ending in its own id; staged, no new commit", () => {
+  const dir = twoMachines({ otherLedger: ledgerOf("tests", ID_B) });
+  assert.equal(run(dir).status, 0);
+  git(dir, "commit", "-q", "-m", "merge");
+  const head = git(dir, "rev-parse", "HEAD").trim();
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(git(dir, "rev-parse", "HEAD").trim(), head, "no new commit");
+  const newest = readJson(dir, "audits/2026-12-09-audit-2.json");
+  assert.equal(newest.runId, ID_B);
+  assert.equal(newest.state.asOf, head);
+  assert.match(newest.state.asOf, /^[0-9a-f]{40}$/);
+  assert.deepEqual(newest.state.basis, [ID_A, ID_B]);
+  assert.deepEqual(Object.keys(newest.state.dims).sort(), ["docs", "tests"].sort());
+  assert.equal(readJson(dir, "audits/2026-12-09-audit.json").state, undefined, "only the newest record is rewritten");
+  assert.match(git(dir, "diff", "--cached", "--name-only"), /audits\/2026-12-09-audit-2\.json/);
+  assert.equal(git(dir, "diff", "--name-only").trim(), "", "everything it wrote is staged");
+});
+
+test("CLI: outside a merge it exits 2 saying where to run it, and writes nothing", () => {
+  const dir = twoMachines({ otherLedger: ledgerOf("tests", ID_B) });
+  git(dir, "merge", "--abort");
+  const r = run(dir);
+  assert.equal(r.status, 2);
+  assert.equal(r.stderr, `${MSG_NOT_A_MERGE}\n`);
+  assert.equal(git(dir, "status", "--porcelain").trim(), "");
+});
+
+test("CLI: a scope mismatch exits 1 naming both scopes, nothing written", () => {
+  const dir = twoMachines({ otherLedger: ledgerOf("tests", ID_B, "src") });
+  const before = git(dir, "status", "--porcelain");
+  const r = run(dir);
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, "audits/coverage.json: scope differs (. vs src) — resolve it by hand\n");
+  assert.equal(git(dir, "status", "--porcelain"), before);
+  assert.match(git(dir, "ls-files", "-u", "--", "audits/coverage.json"), /\S/, "the ledger is still conflicted");
+});
+
+test("CLI: a run id carried by two records exits 1, nothing written, theirs' report not moved", () => {
+  const dir = twoMachines({ otherName: "2026-12-09-audit", ids: [ID_A, ID_A], otherLedger: ledgerOf("tests", ID_A) });
+  const before = git(dir, "status", "--porcelain");
+  const r = run(dir);
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, `duplicate run id ${ID_A} — resolve it by hand\n`);
+  assert.equal(git(dir, "status", "--porcelain"), before);
+  assert.equal(fs.existsSync(path.join(dir, "audits", "2026-12-09-audit-2.json")), false);
+});
+
+test("CLI: a duplicate run id on a merge commit exits 1 and leaves the tree alone", () => {
+  const dir = twoMachines({ otherName: "2026-12-09-audit-3", ids: [ID_A, ID_A], otherLedger: ledgerOf("tests", ID_A) });
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "merge");
+  const r = run(dir);
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, `duplicate run id ${ID_A} — resolve it by hand\n`);
+  assert.equal(git(dir, "status", "--porcelain").trim(), "");
+});
+
+/** `main` and `other` branch from a base holding `baseFiles`; each then adds its `files` (relative to audits/); `other` is merged into `main`, uncommitted. */
+function addedRecords(baseFiles, mainFiles, otherFiles) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-merge-")));
+  git(dir, "init", "-q", "-b", "main");
+  fs.writeFileSync(path.join(dir, "x.ts"), "x\n");
+  writeAudits(dir, baseFiles);
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "base");
+  git(dir, "branch", "other");
+  for (const [who, files] of [["main", mainFiles], ["other", otherFiles]]) {
+    git(dir, "checkout", "-q", who);
+    writeAudits(dir, files);
+    git(dir, "add", "-A");
+    git(dir, "commit", "-q", "-m", who);
+  }
+  git(dir, "checkout", "-q", "main");
+  spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "merge", "--no-commit", "--no-ff", "other"], { cwd: dir, encoding: "utf8" });
+  return dir;
+}
+
+test("CLI: the same run under two names (identical outside state and reportPath) is no duplicate: ours stays, theirs' copy is dropped", () => {
+  const a = "audits/2026-12-09-audit.json";
+  const b = "audits/2026-12-09-audit-2.json";
+  const dir = addedRecords(
+    {},
+    { "2026-12-09-audit.json": json(mkRun(ID_B, "tests", a, null)), "2026-12-09-audit.md": "# ours\n" },
+    { "2026-12-09-audit-2.json": json(mkRun(ID_B, "tests", b, null)), "2026-12-09-audit-2.md": "# theirs\n" },
+  );
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /dropped theirs' copy of a run already held: audits\/2026-12-09-audit-2\.json/);
+  assert.equal(fs.existsSync(path.join(dir, "audits", "2026-12-09-audit-2.json")), false);
+  assert.equal(fs.existsSync(path.join(dir, "audits", "2026-12-09-audit-2.md")), false);
+  assert.equal(readJson(dir, a).runId, ID_B);
+  assert.equal(git(dir, "ls-files", "--", "audits/2026-12-09-audit-2.json").trim(), "", "removed from the index too");
+});
+
+test("CLI: a side adds a record whose run id an existing record already carries, with other content: exit 1, nothing written", () => {
+  const a = "audits/2026-12-09-audit.json";
+  const dir = addedRecords(
+    { "2026-12-09-audit.json": json(mkRun(ID_A, "docs", a, null)) },
+    { "2026-12-09-notes.txt": "n\n" },
+    { "2026-12-09-audit-3.json": json(mkRun(ID_A, "tests", "audits/2026-12-09-audit-3.json", null)) },
+  );
+  const before = git(dir, "status", "--porcelain");
+  const r = run(dir);
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, `duplicate run id ${ID_A} — resolve it by hand\n`);
+  assert.equal(git(dir, "status", "--porcelain"), before);
+});
+
+test("CLI: a record both sides already hold (not added by this merge) is not a duplicate of its own name", () => {
+  const a = "audits/2026-12-09-audit.json";
+  const dir = addedRecords({ "2026-12-09-audit.json": json(mkRun(ID_A, "docs", a, null)) }, { "a.txt": "a\n" }, { "b.txt": "b\n" });
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+});

@@ -23,16 +23,17 @@ without a valid one fails the loop.
 - **Never amend or rebase a commit.** Every commit is a new one: a stamp records a commit, and the driver pushes fast-forward only.
 - **Nothing left running.** Start no background shell command (`run_in_background`, `&`, `nohup`), and never end your turn while a command or an agent —
   `/audit`'s auditors included — is still running: a headless session ends with its turn, and whatever it started dies with it.
-- **The JSON file is written last** (step 5, or the CI-fix mode's step 6), then validated. When a step below says *end without round.json*, write no file and
-  end with one line saying why: the driver reads a missing file as `failed`.
+- **The JSON file is written last** (step 5, or the CI-fix or resolve mode's last step), then validated. When a step below says *end without round.json*,
+  write no file and end with one line saying why: the driver reads a missing file as `failed`.
 
 ## Invocation
 
-The driver sends one of two prompts:
+The driver sends one of three prompts:
 
 ```
 /improve-round <dim> round <n> of <N> target <score> loop <loopDir> [prev <runFile>] [final] [resume-audit <runFile>]
 /improve-round <dim> ci-fix round <n> loop <loopDir> log <logFile>
+/improve-round <dim> resolve round <n> loop <loopDir>
 ```
 
 | Token | Meaning |
@@ -45,6 +46,7 @@ The driver sends one of two prompts:
 | `final` | The audit-only session after the last fix round: run steps 0, 1, 2 and 5 only — no fix, no stamp, no fix branch. |
 | `resume-audit <runFile>` | A killed round resumed: its audit is already committed on its audits branch as `audits/<runFile>`. Skip step 1. |
 | `ci-fix … log <logFile>` | A different job: see [CI-fix mode](#ci-fix-mode). Do none of steps 0–5. |
+| `resolve round <n> loop <loopDir>` | A different job: see [Resolve mode](#resolve-mode). Do none of steps 0–5. |
 
 The round's two local branches are `improve/<loopId>/r<n>-audit` (step 1's audit files) and `improve/<loopId>/r<n>-fix` (step 3's fixes). The round's report
 is `<loopDir>/round-<n>.json`.
@@ -255,3 +257,29 @@ CI-fix attempt the PR gets; a second red ends the loop `failed`.
    `checks` is never null here. Validate it with `node "$CLAUDE_SKILL_DIR/../improve/round.mjs" --ci-fix <loopDir>/ci-fix-r<n>.json`, at most three runs
    as in step 5.
    The driver pushes only a valid file with `result` `"pass"`; anything else ends the loop `failed` with nothing pushed.
+
+## Resolve mode
+
+`/improve-round <dim> resolve round <n> loop <loopDir>`: another loop's fix merged into the default branch and now conflicts with round `<n>`'s fix PR. The
+driver has this worktree on that PR's branch, `improve/<loopId>/r<n>-fix`, with `git merge origin/<default>` already run: the merge is stopped on its
+conflicts (or, if it came out clean, already committed). This is the one resolve session the PR gets; a second conflict ends the loop `failed`.
+
+1. `git branch --show-current` must print `improve/<loopId>/r<n>-fix`. If not, end without writing a file.
+2. List the conflicted files (`git diff --name-only --diff-filter=U`) and resolve each so that **both sides' intent survives**: what the default branch
+   brought in and what this round's fix commits did. Read both sides' commits (`git log`, `git diff`) when the text alone does not say. Never drop one
+   side's change to make the conflict vanish; never skip, disable or loosen a test or check.
+3. The session never edits `audits/`: a conflicted file under `audits/` takes the default branch's version (`git checkout origin/<default> -- <file>`),
+   and nothing else there is touched. It never re-fixes findings either: no new fix, no cleanup, nothing the conflicts do not force.
+4. Finish the merge with `git add` and `git commit --no-edit` (never abort it, never amend, never rebase: the branch is pushed and the driver pushes
+   fast-forward). `git rev-parse -q --verify MERGE_HEAD` must then print nothing.
+5. Run the repo's checks as the round's step 4 does: the command its `CLAUDE.md` (or `AGENTS.md`) names, else the `package.json` `test` script, at most
+   three runs, a run killed at the timeout counted as failing. Record the actual result in `checks`; do not fix failures the merge did not cause.
+6. Write `<loopDir>/resolve-r<n>.json` last:
+
+   ```json
+   { "schema": 1, "round": <n>, "checks": { "command": "pnpm test", "result": "pass", "tail": "" }, "note": "<which files conflicted and how each was resolved>" }
+   ```
+
+   `checks` is never null. Validate it with `node "$CLAUDE_SKILL_DIR/../improve/round.mjs" --resolve <loopDir>/resolve-r<n>.json`, at most three runs as in
+   step 5. The driver pushes only a valid file with `result` `"pass"`, a finished merge and no `audits/` change in the branch; anything else ends the loop
+   `failed` with nothing pushed.

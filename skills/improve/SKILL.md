@@ -19,6 +19,10 @@ and never pushes, opens a PR or merges itself: the driver does every GitHub step
 | `/improve security max 2` | At most 2 fix rounds (allowed 1–5) |
 | "improve the tests grade", "get docs to A" | as above |
 
+Loops (and Measures) on **disjoint dimensions** may run on one repo at the same time: start each by typing. Two that claim the same dimension refuse
+(`<what> is running on this repo: one run per dimension (<dims>)`); relay that line. The driver reconciles each audits PR onto the moved default branch
+before it merges it, and spends one resolve session on a fix PR whose code conflicts with another loop's.
+
 `$CLAUDE_SKILL_DIR` is this skill's base directory, handed to you when the skill loads; the driver is `$CLAUDE_SKILL_DIR/loop.mjs`. Substitute the real
 absolute path, and run every command with the repo to improve (`git rev-parse --show-toplevel` of the current directory) as `--repo`.
 
@@ -90,7 +94,18 @@ An audit that ends in an audits-only PR (spec board-run §5.1, §7.1): the words
    short summary when the repo has none. Step 8 validates the file and names it when it is wrong.
 8. `node $CLAUDE_SKILL_DIR/loop.mjs measure --repo <repo> --loop-id <loopId> --launch <launchId> [<dims>]` writes `loop.json`, writes `loopId` into the
    launch record and spawns the driver detached. Report the loop directory and log it printed, and end the turn: never wait, push, open the PR or merge,
-   the driver does all three (it squash-merges when the repo allows auto-merge, otherwise leaves the PR open for the owner).
+   the driver does all three (it squash-merges when the repo allows auto-merge, otherwise leaves the PR open for the owner). The driver reconciles the
+   audits PR onto a moved default branch before merging it, so Measures started side by side (each on its own dimensions) land as one state.
+
+A Measure that ended `opened` leaves its PR to the owner. If that PR goes stale and is merged by hand, readers refold (correct scores, `changedSince` null).
+To restore a stored state first, merge the default branch into the PR branch and run, from that checkout:
+
+```
+node "$CLAUDE_SKILL_DIR/../audit/reconcile-land.mjs" --repo . --record <its audits record> --default origin/<default> --landing HEAD^1
+```
+
+Use `--landing HEAD^1` after a finished merge commit, and `--landing HEAD` when the merge stopped on conflicts (no merge commit exists yet); then commit what
+it staged.
 
 ## Status
 

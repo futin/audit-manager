@@ -107,3 +107,10 @@ test("validateRun rejects a break in each *checked* field and accepts one in an 
     assert.deepEqual(validateRun(run), [], `validateRun rejects ${field}, which run-json.md does not mark *checked*`);
   }
 });
+
+test("run-json.md documents asOf and the reconciled state, and reconcile-land.mjs cites a section that exists", () => {
+  const doc = fs.readFileSync(path.join(REPO, "docs", "subsystems", "run-json.md"), "utf8");
+  assert.match(doc, /`state\.asOf`/);
+  assert.match(doc, /^## Reconcile$/m);
+  assert.match(fs.readFileSync(path.join(SKILL_DIR, "reconcile-land.mjs"), "utf8"), /run-json\.md, "Reconcile"/);
+});

@@ -1,5 +1,7 @@
-// round.json: the headless round session's report, written as its last act; ci-fix-r<n>.json: the CI-fix session's. The contract is
-// docs/subsystems/improve-json.md. As a CLI it is the sessions' own check before they end: `node round.mjs --round <file>` or `--ci-fix <file>`.
+// round.json: the headless round session's report, written as its last act; ci-fix-r<n>.json: the CI-fix session's; resolve-r<n>.json: the resolve
+// session's (a fix PR whose merge with the default branch conflicted). The contract is
+// docs/subsystems/improve-json.md. As a CLI it is the sessions' own check before they end: `node round.mjs --round <file>`, `--ci-fix <file>` or
+// `--resolve <file>`.
 import fs from "node:fs";
 import { isMain, parseCli } from "../audit/cli.mjs";
 
@@ -62,9 +64,9 @@ export function validateRound(r) {
   return errors;
 }
 
-/** Problems with a ci-fix-r<n>.json, as sentences; empty when it is valid. `checks` is never null: the CI-fix session always runs them. */
-export function validateCiFix(r) {
-  if (!isObject(r)) return ["ci-fix report is not an object"];
+/** Problems with a session report that carries `{ schema, round, checks, note }`, as sentences; `label` names it in the not-an-object message. */
+function reportErrors(r, label) {
+  if (!isObject(r)) return [`${label} report is not an object`];
   const errors = [];
   if (r.schema !== SCHEMA) errors.push(`schema must be ${SCHEMA}, got ${r.schema}`);
   if (!Number.isInteger(r.round) || r.round < 1) errors.push("round must be an integer of at least 1");
@@ -73,6 +75,15 @@ export function validateCiFix(r) {
   if (!isText(r.note)) errors.push("note must be a string");
   return errors;
 }
+
+/** Problems with a ci-fix-r<n>.json, as sentences; empty when it is valid. `checks` is never null: the CI-fix session always runs them. */
+export const validateCiFix = (r) => reportErrors(r, "ci-fix");
+
+/**
+ * Problems with a resolve-r<n>.json, as sentences; empty when it is valid. The resolve session writes it after merging the base into a fix PR whose code
+ * conflicts with another loop's merged fixes; `checks` is never null, since the session always runs them.
+ */
+export const validateResolve = (r) => reportErrors(r, "resolve");
 
 /**
  * Problems with a measure.json, as sentences; empty when it is valid: `{ schema, run?, dims?, prs: { audit: { title, body } } }`. The Measure session writes it
@@ -109,14 +120,17 @@ export const readMeasure = (file) => readChecked(file, validateMeasure, "measure
 /** The ci-fix-r<n>.json at `file`: `{ ciFix }`, or `{ error }` (one line) when it is missing, unparseable or invalid. */
 export const readCiFix = (file) => readChecked(file, validateCiFix, "ciFix");
 
+/** The resolve-r<n>.json at `file`: `{ resolve }`, or `{ error }` (one line) when it is missing, unparseable or invalid. */
+export const readResolve = (file) => readChecked(file, validateResolve, "resolve");
+
 if (isMain(import.meta.url)) {
-  const parsed = parseCli(process.argv.slice(2), { round: { type: "string" }, "ci-fix": { type: "string" } });
+  const parsed = parseCli(process.argv.slice(2), { round: { type: "string" }, "ci-fix": { type: "string" }, resolve: { type: "string" } });
   const v = parsed?.values;
-  if (!v || parsed.positionals.length || Boolean(v.round) === Boolean(v["ci-fix"])) {
-    console.error("usage: round.mjs (--round <round-<n>.json> | --ci-fix <ci-fix-r<n>.json>)");
+  if (!v || parsed.positionals.length || [v.round, v["ci-fix"], v.resolve].filter(Boolean).length !== 1) {
+    console.error("usage: round.mjs (--round <round-<n>.json> | --ci-fix <ci-fix-r<n>.json> | --resolve <resolve-r<n>.json>)");
     process.exit(2);
   }
-  const read = v.round ? readRound(v.round) : readCiFix(v["ci-fix"]);
+  const read = v.round ? readRound(v.round) : v["ci-fix"] ? readCiFix(v["ci-fix"]) : readResolve(v.resolve);
   console.log(read.error ?? "ok");
   process.exit(read.error ? 1 : 0);
 }

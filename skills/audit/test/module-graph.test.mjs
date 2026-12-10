@@ -67,7 +67,7 @@ test("docs-sync's md-links.mjs, which census and scope import, imports no skill 
 });
 
 const IMPROVE_DIR = path.join(SKILL_DIR, "..", "improve");
-const IMPROVE_AUDIT_IMPORTS = ["grade", "dimensions", "run-schema", "report-name", "cli", "git", "identity", "register", "launch-record"].map((n) => `../audit/${n}.mjs`);
+const IMPROVE_AUDIT_IMPORTS = ["grade", "dimensions", "run-schema", "report-name", "cli", "git", "identity", "register", "launch-record", "reconcile-land", "state"].map((n) => `../audit/${n}.mjs`);
 
 /** Every static `import … from` / `export … from` specifier of a source text, relative or bare. */
 const specifiers = (src) => [...src.matchAll(/^\s*(?:import|export)\b[^;]*?\bfrom\s*["']([^"']+)["']|^\s*import\s*["']([^"']+)["']/gm)].map((m) => m[1] ?? m[2]);
@@ -81,7 +81,7 @@ test("nothing under skills/audit/ imports from skills/improve/ (the dependency r
   }
 });
 
-test("skills/improve/*.mjs import only built-ins, siblings and the nine allowed ../audit/ modules", () => {
+test("skills/improve/*.mjs import only built-ins, siblings and the eleven allowed ../audit/ modules", () => {
   const files = fs.readdirSync(IMPROVE_DIR).filter((f) => f.endsWith(".mjs"));
   assert.ok(files.length > 5, "found no improve modules");
   for (const f of files) {
