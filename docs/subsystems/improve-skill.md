@@ -34,7 +34,8 @@ described in [audit-skill.md](audit-skill.md).
 
    **Parallel loops.** Every live run claims dimensions: a loop its one `dimension`, a Measure its `dims`, a bare audit or a run with no list all of them
    (`isRepoBusy` in `launch-record.mjs`, with `dims`). Loops and Measures on disjoint dimensions may be live on one repo at once, started by typing; two that
-   share a dimension refuse with `<what> is running on this repo: one run per dimension (<shared>)`. The board still launches only when nothing is live.
+   share a dimension refuse with `<what> is running on this repo: one run per dimension (<shared>)`. The board launches one run per dimension too, with two
+   rules of its own: its whole-repo Run waits until nothing is live, and at most one several-dimension Measure runs at a time ([board.md](board.md) § Run).
    Each run lands on its own, so the driver **reconciles every audits PR** before squash-merging it: whenever `origin/<default>` has commits the branch lacks
    (not only when GitHub says `behind`) it merges the default branch in, held open with `--no-commit` so an interrupted pass leaves `MERGE_HEAD` for the
    next one to abort, runs `reconcile-land.mjs` ([run-json.md](run-json.md) § Reconcile: ledger merged,

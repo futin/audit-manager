@@ -108,8 +108,8 @@ one-dimension Measure or an Improve of a free dimension is not affected.
   - Note (red, Run disabled) when the Measure selection has more than one dimension and `busy.several` is set: `busy.several`'s message.
   - The modal's live view is read at open (as today); until it arrives, Run stays disabled; a failed read leaves Run enabled with no note and the route decides
     (today's rule). A 409 `run-live` on submit re-reads the view once and redraws the pickers and notes from it; the 409's message shows as the error. A
-    selected dimension that has become busy stays selected (shown disabled) and Run stays disabled until the user picks another — builder's call: the modal
-    never changes the user's pick behind their back.
+    selected dimension that has become busy stays selected and Run stays disabled until the user picks another — builder's call: the modal never changes
+    the user's pick behind their back. A selected Measure chip stays enabled so it can be unpicked; the Improve chip is drawn disabled while pressed.
   - The `ApiDownError` re-read counts the launch as taken only when every dimension of the submitted claim is now in `view.busy.dims` (for All, when
     `view.live`: All is only enabled while nothing was live); otherwise the error shows. `view.live` alone is not enough: other runs were already live.
     Each claimed dimension must also have been free in the view held before the POST (for All, that view not live); with no view before (the read on

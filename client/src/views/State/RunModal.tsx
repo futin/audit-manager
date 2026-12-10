@@ -237,11 +237,13 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
         }
         if (ctl.signal.aborted) return;
         if (fresh !== null) {
-          applyView.current(fresh);
           const names = claim.kind === 'measure' ? claim.dims : [claim.dim];
           const taken =
             before != null &&
             (names === null ? fresh.live && !before.live : names.every((d) => d in fresh.busy.dims && !(d in before.busy.dims)));
+          // A taken launch keeps its pick: the fallback must not move to the next free dimension and leave Run enabled for an unwanted second launch.
+          if (!refused && taken) idimFallback.current = false;
+          applyView.current(fresh);
           if (!refused && taken) {
             setBusy(false);
             onLaunched?.();

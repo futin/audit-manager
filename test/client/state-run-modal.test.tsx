@@ -612,6 +612,33 @@ describe('RunModal: command chip and Run', () => {
       expect(onLaunched).not.toHaveBeenCalled();
     });
 
+    it('an Improve from the tests card: tests newly busy in the re-read is taken', async () => {
+      const onLaunched = jest.fn();
+      await open({ from: 'tests', onLaunched, api: { post: 'down', liveAfter: busyView(['tests']) } });
+      fireEvent.click(tab('Improve'));
+      expect(pressed(/^tests/)).toBe(true);
+      fireEvent.click(runBtn());
+      await waitFor(() => expect(onLaunched).toHaveBeenCalledTimes(1));
+      await settle();
+      expect(dlg().queryByRole('alert')).toBeNull();
+      expect(pressed(/^tests/)).toBe(true);
+      expect(runBtn()).toBeDisabled();
+    });
+
+    it('an Improve on the fallback pick from the summary: taken keeps the pick on fe-be with Run disabled (it does not move to the next free weakest)', async () => {
+      const onLaunched = jest.fn();
+      await open({ from: null, onLaunched, api: { post: 'down', liveAfter: busyView(['fe-be']) } });
+      fireEvent.click(tab('Improve'));
+      expect(pressed(/^fe-be/)).toBe(true);
+      fireEvent.click(runBtn());
+      await waitFor(() => expect(onLaunched).toHaveBeenCalledTimes(1));
+      await settle();
+      expect(dlg().queryByRole('alert')).toBeNull();
+      expect(pressed(/^fe-be/)).toBe(true);
+      expect(pressed(/^architecture/)).toBe(false);
+      expect(runBtn()).toBeDisabled();
+    });
+
     it('a Measure of security,architecture with only security busy: the error (not every claimed dimension is busy)', async () => {
       const onLaunched = jest.fn();
       await open({ from: 'security', onLaunched, api: { post: 'down', liveAfter: busyView(['security']) } });

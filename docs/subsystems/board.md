@@ -202,7 +202,8 @@ derives it from the boxes: `busy.repo` (non-null exactly when the view is live; 
 runs", `A run` naming a live run the gate cannot name) greys the summary's Run; `busy.dims[dim]` (one entry per dimension a live run claims, in the board's
 dimension order) greys that dimension's card only, so with `docs` improving the `tests` card's Run stays live; `busy.several` (non-null while a live run claims
 more than one dimension) is the several-dimension refusal's message. The Run modal opens from a free card: it reads the view once at open (Run disabled until
-it arrives; a failed read leaves Run enabled and the route decides), disables a busy dimension's chip in both pickers with `busy.dims[dim]` as its hover and
+it arrives; a failed read leaves Run enabled and the route decides), disables a busy dimension's chip in both pickers with `busy.dims[dim]` as its hover (a
+picked Measure chip that turns busy stays enabled, so it can be unpicked) and
 **All** while the view is live, and notes "<dims> <is|are> running on this repo, so <it|they> <is|are> greyed: one run per dimension." (neutral, Run enabled);
 a Measure of several dimensions while `busy.several` is set shows that message in red with Run disabled. It opens Measure on the card's dimension and Improve
 on the card's dimension if improvable, else the weakest improvable one that is not busy (none, with Run disabled, when all are busy); once the user has picked

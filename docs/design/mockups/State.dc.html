@@ -267,7 +267,7 @@ class Component extends DCLogic {
       { name: 'bugs', score: 83, kind: 'audit', date: '29 Nov', age: 4, files: 9, total: 212, read: 81, C: 0, I: 0, M: 2 },
       { name: 'security', score: 100, kind: 'audit', date: '1 Dec', age: 2, files: 2, total: 58, read: 100, C: 0, I: 0, M: 0 }
     ];
-    // Run from the board. One run per repo at a time (the Tweak picks which); an ended loop keeps its outcome on the card until dismissed or the next run.
+    // Run from the board. One run per dimension at a time (the Tweak picks which); an ended loop keeps its outcome on the card until dismissed or the next run.
     // A trail is the dimension's score after each round's audit, null = the round still running. The card above it is the checkout's newest record, so it
     // lags the trail until the checkout pulls the merged audit. The steps are the running round's only: every round of a loop repeats them.
     const trail = (scores) => scores.flatMap((n, i) => [
