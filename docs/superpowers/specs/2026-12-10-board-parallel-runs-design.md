@@ -70,10 +70,13 @@ one-dimension Measure or an Improve of a free dimension is not affected.
   ```
 
   `repo` = `<whats> is|are running on this repo: a whole-repo run waits until nothing runs`, `<whats>` every holder's `what` joined by `, ` (`A run` when the
-  view is live but the gate names nothing, as `ANY_RUN` today). `dims[d]` = `oneRunPerDimension(busy, [d])` for each applicable `d` that a holder claims,
-  read from one repo-wide `isRepoBusy` call's `holders` (their `dims` are `claimOf`'s), not one call per dimension. Wording for a single holder reads
-  "tests is running on this repo: one run per dimension (tests)".
-- `dismiss`'s 409 keeps the repo-wide wording (`busy.repo`'s sentence).
+  view is live but the gate names nothing, as `ANY_RUN` today). `dims[d]` = `oneRunPerDimension` over a copy of `busy` whose `holders` are only those
+  claiming `d` (it joins every holder it is given, so the unfiltered `busy` would name `docs` on the `tests` card), for each applicable `d` that a holder
+  claims, read from one repo-wide `isRepoBusy` call's `holders` (their `dims` are `claimOf`'s), not one call per dimension. With `docs` and `tests` both
+  improving, the `tests` card reads "tests is running on this repo: one run per dimension (tests)". `several` (and the `create` 409 for the several-dimension
+  rule) names the first holder with more than one dimension, in `holders` order — builder's call. `buildRunView`'s return type becomes
+  `Omit<RunView, 'busy'>`.
+- `dismiss`'s 409 uses `busy.repo`'s sentence (today it goes through `runLive()` with the old wording; `runLive()`'s "one run at a time" text goes).
 - The skill bridge type (`server/src/skill/skill.ts`) gains `oneRunPerDimension`.
 
 `shared/types.ts` `RunView` changes as above; `docs/subsystems/board.md`'s route table and the run-live paragraphs follow.
@@ -84,14 +87,18 @@ one-dimension Measure or an Improve of a free dimension is not affected.
 - `StateView.tsx`: a card's `busy` = `runView?.busy.dims[dim] ?? null`; the summary's `busy` = `runView?.busy.repo ?? null`. Boxes are unchanged: each run
   already draws on its own card (`run-view.ts`).
 - `RunModal.tsx` (opened from a free card while others run; the summary's Run cannot open it while anything runs):
-  - Measure picker: a dimension in `busy.dims` is disabled with that message as its hover; **All** is disabled while `busy.dims` has any key, hover
-    "Not while a dimension has a run: pick the free ones".
+  - Opening selection: Measure and Improve both start on the card's own dimension, which is free when its Run was clickable (builder's call: the summary
+    cannot open the modal while anything runs, so the "weakest dimension" default only applies when nothing is live).
+  - Measure picker: a dimension in `busy.dims` is disabled with that message as its hover; **All** is disabled while `live`, hover "Not while a dimension
+    has a run: pick the free ones" (builder's call: gating on `live`, not on `busy.dims`, covers a holder that claims only non-applicable dimensions). An
+    empty Measure selection stays empty with Run disabled instead of turning into All while `live`.
   - Improve picker: the same disabling and hover.
   - Note (neutral, Run enabled) while `busy.dims` has keys: `<busy dims joined> <is|are> running on this repo, so <it is|they are> greyed: one run per
     dimension.`
   - Note (red, Run disabled) when the Measure selection has more than one dimension and `busy.several` is set: `busy.several`'s message.
-  - The modal's live view is read at open (as today). A 409 `run-live` on submit re-reads the view once and redraws the pickers and notes from it; the 409's
-    message shows as the error.
+  - The modal's live view is read at open (as today); until it arrives, Run stays disabled. A 409 `run-live` on submit re-reads the view once and redraws
+    the pickers and notes from it; the 409's message shows as the error. A selected dimension that has become busy stays selected (shown disabled) and Run
+    stays disabled until the user picks another — builder's call: the modal never changes the user's pick behind their back.
   - The `ApiDownError` re-read keeps its rule, testing `view.live`.
 
 ## 6. Mocks
@@ -126,4 +133,6 @@ The existing BR row for the live-run note (`situation` running, "one run per rep
 ## 8. Left to the builder
 
 - Exact names of helpers and where the message builders sit in `launches.service.ts`.
+- A card greys from `busy` (live holders only); its box comes from `run-view.ts`'s winner map, which also keeps ended and dismissed runs. The two diverge on
+  purpose: an ended box never greys a Run.
 - Whether the e2e fixtures write loops or launch records for the live holders, as long as both a board launch and a typed loop are covered once.
