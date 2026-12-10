@@ -3,7 +3,8 @@ import type { AgentsHealth, Box, LaunchBody, LaunchSurface, Meta, RunView } from
 import { composeCommand, EFFORTS, MAX_ROUNDS, MODELS, validateLaunchBody } from '../../../../shared/launch';
 import { useCopy } from '../../components/copy';
 import { GradeChip } from '../../components/GradeChip';
-import { ApiDownError, getAgentsHealth, getLive, isAbort, postLaunch } from '../../lib/api';
+import { ERROR_CODES } from '../../../../shared/errors';
+import { ApiDownError, ApiError, getAgentsHealth, getLive, isAbort, postLaunch } from '../../lib/api';
 import { formatDay } from '../../lib/dates';
 import { ageOf, ageText } from './age';
 import { estimate } from './runEstimate';
@@ -215,9 +216,12 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
       onLaunched?.();
       onClose();
     } catch (e) {
-      // An ApiDownError (timed out, or unreachable) does not mean nothing started: the server may have taken the launch. Read the run view once; if it
-      // shows a run, draw its run-live note (Run stays disabled) instead of an error. An ApiError is the server's own answer and needs no re-read.
-      if (e instanceof ApiDownError) {
+      // Two answers say the run view may have changed under the modal: a 409 run-live (a run claimed the dimension first) and an ApiDownError (timed
+      // out, or unreachable, so the server may have taken the launch). Read the run view once for either: it redraws the pickers and notes. Only an
+      // ApiDownError can mean "taken": every dimension of the claim is busy in the fresh view, or for All a live run. A 409 keeps its own message.
+      const refused = e instanceof ApiError && e.code === ERROR_CODES.runLive;
+      if (e instanceof ApiDownError || refused) {
+        const claim = checked.ok;
         const ctl = new AbortController();
         reread.current = ctl;
         let fresh: RunView | null = null;
@@ -227,11 +231,15 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
           if (isAbort(again)) return;
         }
         if (ctl.signal.aborted) return;
-        if (fresh !== null && fresh.live) {
+        if (fresh !== null) {
           applyView.current(fresh);
-          setBusy(false);
-          onLaunched?.();
-          return;
+          const names = claim.kind === 'measure' ? claim.dims : [claim.dim];
+          const taken = names === null ? fresh.live : names.every((d) => d in fresh.busy.dims);
+          if (!refused && taken) {
+            setBusy(false);
+            onLaunched?.();
+            return;
+          }
         }
       }
       setError(e instanceof Error ? e.message : 'The launch failed.');

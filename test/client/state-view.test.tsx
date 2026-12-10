@@ -482,7 +482,7 @@ describe('StateView live boxes', () => {
   });
 
   it.each([
-    [409, { message: 'tests is running on this repo: one run at a time', code: 'run-live' }],
+    [409, { message: 'tests is running on this repo: one run per dimension (tests)', code: 'run-live' }],
     [404, { message: 'no such run' }]
   ])('a dismissal the server answers %i keeps the box', async (status, body) => {
     const fetchMock = await show(view({ tests: launchOnly() }, { live: false }));

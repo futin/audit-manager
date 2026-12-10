@@ -471,7 +471,7 @@ describe('RunModal: command chip and Run', () => {
   });
 
   it.each([
-    [409, 'tests is running on this repo: one run at a time', 'run-live'],
+    [409, 'tests is running on this repo: one run per dimension (tests)', 'run-live'],
     [502, 'the dashboard refused the spawn', undefined]
   ])('a %i stays open and shows the message', async (status, message, code) => {
     const { onClose } = await open({ from: 'tests', api: { post: { status, body: { message, ...(code ? { code } : {}) } } } });
@@ -481,44 +481,133 @@ describe('RunModal: command chip and Run', () => {
     expect(runBtn()).toBeEnabled();
   });
 
-  it('a 409 run-live does not read the run view again', async () => {
-    const { fetchMock } = await open({ from: 'tests', api: { post: { status: 409, body: { message: 'tests is running on this repo: one run at a time', code: 'run-live' } } } });
-    fireEvent.click(runBtn());
-    await dlg().findByRole('alert');
-    await settle();
-    expect(fetchMock.mock.calls.filter(([u]) => u === `/api/rows/${ID}/live`)).toHaveLength(1);
+  describe('a 409 run-live reads the run view again', () => {
+    const MSG = 'tests is running on this repo: one run per dimension (tests)';
+    const refused = (message = MSG, code = 'run-live') => ({ status: 409, body: { message, code } });
+    const busyView = (names: string[], live = true): Partial<RunView> => ({
+      live,
+      busy: { repo: names.length ? 'x' : null, dims: Object.fromEntries(names.map((d) => [d, `${d} is running on this repo: one run per dimension (${d})`])), several: null }
+    });
+    const never = stateWith({ architecture: { status: 'never-measured' } as unknown as Dims[string] });
+    const liveReads = (fetchMock: jest.Mock) => fetchMock.mock.calls.filter(([u]) => u === `/api/rows/${ID}/live`).length;
+
+    it('a tests Improve opened from the tests card: tests greys but stays pressed, Run disabled, the 409 message shows, bugs frees Run', async () => {
+      const { fetchMock } = await open({ from: 'tests', api: { post: refused(), liveAfter: busyView(['tests']) } });
+      fireEvent.click(tab('Improve'));
+      fireEvent.click(runBtn());
+      expect(await dlg().findByRole('alert')).toHaveTextContent(MSG);
+      await settle();
+      expect(liveReads(fetchMock)).toBe(2);
+      expect(chip(/^tests/)).toBeDisabled();
+      expect(pressed(/^tests/)).toBe(true);
+      expect(runBtn()).toBeDisabled();
+      fireEvent.click(chip(/^bugs/));
+      expect(runBtn()).toBeEnabled();
+    });
+
+    it('an Improve opened from a never-measured card: the fallback moves to the next free weakest dimension', async () => {
+      await open({ from: 'architecture', state: never, api: { post: refused('fe-be is running on this repo: one run per dimension (fe-be)'), liveAfter: busyView(['fe-be']) } });
+      fireEvent.click(tab('Improve'));
+      expect(pressed(/^fe-be/)).toBe(true);
+      fireEvent.click(runBtn());
+      await dlg().findByRole('alert');
+      await settle();
+      expect(pressed(/^bugs/)).toBe(true);
+      expect(chip(/^fe-be/)).toBeDisabled();
+    });
+
+    it('the same from the summary (architecture is measured there, so it is the next free weakest)', async () => {
+      await open({ from: null, api: { post: refused(), liveAfter: busyView(['fe-be']) } });
+      fireEvent.click(tab('Improve'));
+      fireEvent.click(runBtn());
+      await dlg().findByRole('alert');
+      await settle();
+      expect(pressed(/^architecture/)).toBe(true);
+    });
+
+    it('an All Measure from the summary: All stays pressed and disabled, Run disabled, the 409 message shows', async () => {
+      await open({ from: null, api: { post: refused('docs is running on this repo: one run per dimension (docs)'), liveAfter: busyView(['docs']) } });
+      fireEvent.click(runBtn());
+      expect(await dlg().findByRole('alert')).toHaveTextContent('docs is running on this repo');
+      await settle();
+      expect(pressed('All')).toBe(true);
+      expect(chip('All')).toBeDisabled();
+      expect(runBtn()).toBeDisabled();
+    });
+
+    it.each([
+      [409, 'the agents are down', 'agents-down'],
+      [400, 'dims must be dimension names', undefined]
+    ])('a %i (%s) does not read the run view again', async (status, message, code) => {
+      const { fetchMock } = await open({ from: 'tests', api: { post: { status, body: { message, ...(code ? { code } : {}) } } } });
+      fireEvent.click(runBtn());
+      await dlg().findByRole('alert');
+      await settle();
+      expect(liveReads(fetchMock)).toBe(1);
+    });
   });
 
   describe('a launch the board could not confirm (ApiDownError) reads the run view again', () => {
     const liveReads = (fetchMock: jest.Mock) => fetchMock.mock.calls.filter(([u]) => u === `/api/rows/${ID}/live`).length;
-
-    it('a run that started: no error, the busy note, Run disabled, onLaunched once, modal open', async () => {
-      const onLaunched = jest.fn();
-      const { fetchMock, onClose } = await open({ from: 'tests', onLaunched, api: { post: 'down', liveAfter: { live: true, repo: null, dims: { tests: box() }, busy: { repo: 'tests is running on this repo', dims: { tests: 'tests is running on this repo: one run per dimension (tests)' }, several: null } } } });
-      fireEvent.click(runBtn());
-      expect(await dlg().findByText('tests is running on this repo, so it is greyed: one run per dimension.')).toBeInTheDocument();
-      expect(dlg().queryByRole('alert')).toBeNull();
-      expect(runBtn()).toBeDisabled();
-      expect(onLaunched).toHaveBeenCalledTimes(1);
-      expect(onClose).not.toHaveBeenCalled();
-      expect(liveReads(fetchMock)).toBe(2);
+    const busyView = (names: string[], live = true): Partial<RunView> => ({
+      live,
+      busy: { repo: names.length ? 'x' : null, dims: Object.fromEntries(names.map((d) => [d, `${d} is running on this repo: one run per dimension (${d})`])), several: null }
     });
+    const NOT_REACHABLE = 'The board API is not reachable.';
 
-    it('no live run after all: the original error, Run enabled, onLaunched not called', async () => {
+    it('a tests launch with docs already live: re-read shows docs only, so the error shows, Run enabled, onLaunched not called', async () => {
       const onLaunched = jest.fn();
-      const { fetchMock } = await open({ from: 'tests', onLaunched, api: { post: 'down', liveAfter: { live: false } } });
+      const { fetchMock } = await open({ from: 'tests', onLaunched, api: { live: busyView(['docs']), post: 'down', liveAfter: busyView(['docs']) } });
       fireEvent.click(runBtn());
-      expect(await dlg().findByRole('alert')).toHaveTextContent('The board API is not reachable.');
+      expect(await dlg().findByRole('alert')).toHaveTextContent(NOT_REACHABLE);
       expect(runBtn()).toBeEnabled();
       expect(onLaunched).not.toHaveBeenCalled();
       expect(liveReads(fetchMock)).toBe(2);
+    });
+
+    it('re-read shows tests and docs: no error, onLaunched once, modal open, tests greyed and pressed, Run disabled', async () => {
+      const onLaunched = jest.fn();
+      const { onClose } = await open({ from: 'tests', onLaunched, api: { live: busyView(['docs']), post: 'down', liveAfter: busyView(['tests', 'docs']) } });
+      fireEvent.click(runBtn());
+      await waitFor(() => expect(onLaunched).toHaveBeenCalledTimes(1));
+      await settle();
+      expect(dlg().queryByRole('alert')).toBeNull();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(chip('tests')).toBeDisabled();
+      expect(pressed('tests')).toBe(true);
+      expect(runBtn()).toBeDisabled();
+    });
+
+    it('an All Measure: a live run in the re-read is taken', async () => {
+      const onLaunched = jest.fn();
+      await open({ from: null, onLaunched, api: { post: 'down', liveAfter: busyView(['docs']) } });
+      fireEvent.click(runBtn());
+      await waitFor(() => expect(onLaunched).toHaveBeenCalledTimes(1));
+      expect(dlg().queryByRole('alert')).toBeNull();
+    });
+
+    it('an All Measure: no live run in the re-read is the error', async () => {
+      const onLaunched = jest.fn();
+      await open({ from: null, onLaunched, api: { post: 'down', liveAfter: busyView([], false) } });
+      fireEvent.click(runBtn());
+      expect(await dlg().findByRole('alert')).toHaveTextContent(NOT_REACHABLE);
+      expect(onLaunched).not.toHaveBeenCalled();
+    });
+
+    it('a Measure of security,architecture with only security busy: the error (not every claimed dimension is busy)', async () => {
+      const onLaunched = jest.fn();
+      await open({ from: 'security', onLaunched, api: { post: 'down', liveAfter: busyView(['security']) } });
+      fireEvent.click(chip('architecture'));
+      fireEvent.click(runBtn());
+      expect(await dlg().findByRole('alert')).toHaveTextContent(NOT_REACHABLE);
+      expect(onLaunched).not.toHaveBeenCalled();
     });
 
     it('the re-read fails too: the original error, Run enabled', async () => {
       const onLaunched = jest.fn();
       await open({ from: 'tests', onLaunched, api: { post: 'down', liveAfter: 'down' } });
       fireEvent.click(runBtn());
-      expect(await dlg().findByRole('alert')).toHaveTextContent('The board API is not reachable.');
+      expect(await dlg().findByRole('alert')).toHaveTextContent(NOT_REACHABLE);
       expect(runBtn()).toBeEnabled();
       expect(onLaunched).not.toHaveBeenCalled();
     });
