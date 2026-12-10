@@ -106,6 +106,14 @@ describe('launch routes', () => {
       expect(launches()).toHaveLength(1);
     });
 
+    it('a live whole-repo Measure refuses an Improve on any one dimension with 409 run-live', async () => {
+      writeRecord('L-all', { dims: null, depth: 'deep' });
+      const improve = { kind: 'improve', surface: 'dashboard', dim: 'tests', target: 90, rounds: 2 };
+      const res = await http().post(`/api/rows/${id}/launches`).send(improve).expect(409);
+      expect(res.body).toEqual({ message: 'An audit of the whole repo is running on this repo: one run at a time', code: 'run-live' });
+      expect(launches()).toHaveLength(1);
+    });
+
     it('a live typed loop gives 409 run-live naming its dimension', async () => {
       writeLoop('L-typed', {});
       const res = await http().post(`/api/rows/${id}/launches`).send(measure).expect(409);
@@ -195,18 +203,18 @@ describe('launch routes', () => {
       await http().get('/api/rows/nope/live').expect(404);
     });
 
-    it('a Measure with no dims boxes every applicable dimension, then only the loop dims', async () => {
+    it('a Measure with no dims draws one summary box and no card box, before and after the loop names its dims', async () => {
       writeRecord('L1', { dims: null, depth: 'deep', allowAutoMerge: false });
       const before = (await live().expect(200)).body;
       expect(before.live).toBe(true);
-      expect(Object.keys(before.dims).sort()).toEqual(['architecture', 'bugs', 'db', 'docs', 'fe-be', 'runtime', 'security', 'tests']);
+      expect(before.dims).toEqual({});
       expect(before.repo).toMatchObject({ head: 'Auditing the whole repo · deep', sub: '8 dimensions · one PR' });
       expect(before.allowAutoMerge).toBe(false);
       expect(before.what).toBe('An audit of the whole repo');
       writeLoop('M1', { kind: 'measure', dims: ['docs', 'tests'], dimension: undefined, target: undefined, launch: 'L1', allowAutoMerge: true, step: { at: 'pr-audit', prs: {} } });
       writeRecord('L1', { dims: null, depth: 'deep', loopId: 'M1' });
       const after = (await live().expect(200)).body;
-      expect(Object.keys(after.dims).sort()).toEqual(['docs', 'tests']);
+      expect(after.dims).toEqual({});
       expect(after.repo).toMatchObject({ head: 'Auditing 2 dimensions · deep', sub: '2 dimensions · one PR' });
       expect(after.allowAutoMerge).toBe(true);
       expect(after.what).toBe('An audit of 2 dimensions');

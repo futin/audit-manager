@@ -53,7 +53,7 @@ export function collectRuns(input: Pick<RunViewInput, 'launches' | 'loops' | 'no
   return out.sort((a, b) => stamp(a).localeCompare(stamp(b)));
 }
 
-/** The dimensions a run's boxes sit on: an Improve's one, a Measure's list (every applicable one until it is known), a typed audit's none. */
+/** The dimensions a run claims on the board: an Improve's one, a Measure's list (every applicable one until it is known), a typed audit's none. */
 function touched(e: RunEntry, input: RunViewInput): string[] {
   if (e.launch.kind === 'audit') return [];
   const measure = e.launch.kind === 'measure' || e.loop?.kind === 'measure';
@@ -76,8 +76,10 @@ export function buildRunView(input: RunViewInput): Omit<RunView, 'what'> {
   const winner = new Map<string, RunEntry>();
   for (const e of runs) for (const d of touched(e, input)) winner.set(d, e);
 
+  // A whole-repo or several-dimension Measure is one session and one PR: its box sits under the summary only. Drawing it on every card it measures
+  // read as one session per dimension, eight copies of one refusal. It still wins those cards, so an older run's box on them does not come back.
   const dims: Record<string, Box> = {};
-  for (const [d, e] of winner) if (!e.launch.dismissedAt) dims[d] = boxOf(e);
+  for (const [d, e] of winner) if (!e.launch.dismissedAt && !isSummary(e, touched(e, input))) dims[d] = boxOf(e);
 
   let repo: Box | null = null;
   const newest = runs.at(-1);

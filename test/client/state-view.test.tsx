@@ -483,14 +483,14 @@ describe('StateView live boxes', () => {
     expect(runButton('tests')).toBeDisabled();
   });
 
-  it('draws the summary box under the facts for a whole-repo Measure, and the same box on the cards it measures', async () => {
+  it('draws the summary box under the facts for a whole-repo Measure, and no box on the cards', async () => {
     const whole = boxOf(launchRec({ dims: null, depth: 'deep' }), loopRec({ kind: 'measure', step: { at: 'pr-audit', prs: { audit: pr(214) } } }), live, 7);
-    await show(view({ tests: whole, security: whole }, { repo: whole }));
+    await show(view({}, { repo: whole }));
     const s = within(screen.getByRole('region', { name: 'State summary' }));
     expect(s.getByText('Auditing the whole repo · deep')).toBeInTheDocument();
     expect(s.getByText('7 dimensions · one PR')).toBeInTheDocument();
     expect(s.getByRole('button', { name: /PR #214/ })).toBeInTheDocument();
-    expect(within(box('tests')).getByText('Auditing the whole repo · deep')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: /run of tests$/ })).toBeNull();
   });
 
   it('refetches the run view every 5 s while live', async () => {

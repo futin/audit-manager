@@ -74,7 +74,7 @@ An audit that ends in an audits-only PR (spec board-run §5.1, §7.1): the words
 
 1. **Desktop only:** the first turn ends with the short plan (the audit's words, the repo) and the session waits for the owner's go before step 2. A headless
    session goes straight on.
-2. `node $CLAUDE_SKILL_DIR/loop.mjs measure-preflight --repo <repo> [--launch <launchId>] <the Measure words, as typed>`. Exit 1 is a refusal (a bad word, a
+2. `node $CLAUDE_SKILL_DIR/loop.mjs measure-preflight --repo <repo> [--launch <launchId>] <the Measure words after `measure`>`. Exit 1 is a refusal (a bad word, a
    live run, no remote, no CI checks on the repo, an unknown or not-applicable dimension): relay its line, start nothing; under `--launch` it is already written
    into the launch record, and you never ask. On a pass it prints `launch <id>`: keep that id, the one you were given or, for a typed command, the one it made.
    It is `<launchId>` below. A launch the board marked failed or dismissed stops with its line.

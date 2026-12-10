@@ -1402,7 +1402,10 @@ async function measureCli(sub, { v, pos, home, runner, kill, spawnDriver, now, l
 
   const gate = launchGate(home, v.launch);
   if (gate.stop) return error(gate.stop), 1;
-  const req = parseRequest(["measure", ...pos]);
+  // The words are the ones after `/improve measure`, but a session copying the typed command often passes `measure` along with them: that word is
+  // never a dimension, so a leading one is dropped instead of refusing the whole run as `unknown dimension "measure"`.
+  const words = pos[0] === "measure" ? pos.slice(1) : pos;
+  const req = parseRequest(["measure", ...words]);
 
   if (sub === "measure") {
     const fail = (line) => (error(line), 1);
