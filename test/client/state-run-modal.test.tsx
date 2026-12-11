@@ -100,6 +100,46 @@ const pressed = (name: string | RegExp) => chip(name).getAttribute('aria-pressed
 
 afterEach(cleanup);
 
+describe('RunModal: focus trap', () => {
+  const focusables = () => Array.from(screen.getByRole('dialog').querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'));
+
+  it('wraps Tab from the last control to the first and Shift+Tab from the first to the last', async () => {
+    await open();
+    const items = focusables();
+    const first = items[0] as HTMLElement;
+    const end = items[items.length - 1] as HTMLElement;
+    end.focus();
+    expect(fireEvent.keyDown(end, { key: 'Tab' })).toBe(false);
+    expect(first).toHaveFocus();
+    expect(fireEvent.keyDown(first, { key: 'Tab', shiftKey: true })).toBe(false);
+    expect(end).toHaveFocus();
+  });
+
+  it('lets Tab move on between controls inside the panel', async () => {
+    await open();
+    const items = focusables();
+    items[1]?.focus();
+    expect(fireEvent.keyDown(items[1] as Element, { key: 'Tab' })).toBe(true);
+    expect(fireEvent.keyDown(items[1] as Element, { key: 'Tab', shiftKey: true })).toBe(true);
+  });
+
+  it('pulls focus back in when it is outside the panel, and Shift+Tab from the panel itself goes to the last control', async () => {
+    await open();
+    const items = focusables();
+    const outside = document.body.appendChild(document.createElement('button'));
+    outside.focus();
+    expect(fireEvent.keyDown(outside, { key: 'Tab' })).toBe(false);
+    expect(items[0]).toHaveFocus();
+    outside.focus();
+    expect(fireEvent.keyDown(outside, { key: 'Tab', shiftKey: true })).toBe(false);
+    expect(items[items.length - 1]).toHaveFocus();
+    (screen.getByRole('dialog') as HTMLElement).focus();
+    expect(fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Tab', shiftKey: true })).toBe(false);
+    expect(items[items.length - 1]).toHaveFocus();
+    outside.remove();
+  });
+});
+
 describe('RunModal: where it opens', () => {
   it('from a card: Measure with that dimension selected', async () => {
     await open({ from: 'tests' });

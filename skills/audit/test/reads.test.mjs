@@ -100,6 +100,14 @@ test("Bash: segments split on && and ; and a cd inside the command moves later r
   assert.deepEqual(m.get("src/b.ts").spans, [[1, 20]]);
 });
 
+test("Bash: || ends a segment (both sides are read), and an unquoted backslash escapes a space inside a path", () => {
+  const m = spansOf(jsonl(bash("cat src/a.ts || cat src/b.ts", { cwd: ROOT })), { "src/a.ts": 100, "src/b.ts": 20 });
+  assert.deepEqual(m.get("src/a.ts").spans, [[1, 100]]);
+  assert.deepEqual(m.get("src/b.ts").spans, [[1, 20]]);
+  const esc = spansOf(jsonl(bash("cat src/a\\ b.ts", { cwd: ROOT })), { "src/a b.ts": 30 });
+  assert.deepEqual(esc.get("src/a b.ts").spans, [[1, 30]]);
+});
+
 test("Grep tool calls cover nothing", () => {
   const m = spansOf(jsonl(call("Grep", { pattern: "x", path: `${ROOT}/src/a.ts` })));
   assert.equal(m.size, 0);
