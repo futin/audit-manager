@@ -100,6 +100,12 @@ test("two-dimension finding db+bugs: skipped in both → carried; skipped in db,
   assert.deepEqual(route([finding("F1", ["db", "bugs"], ["q.ts"])], split), [{ id: "F1", route: "auditor", dim: "bugs", shard: 1 }]);
 });
 
+test("two-dimension finding db+bugs, both ran: skipped in db but out of bugs' scope → recheck, never carried", () => {
+  // Carrying needs every dimension that ran to have skipped the file; one that no longer holds it in scope must re-check it.
+  const left = scopeOf({ db: dimOf({ skipped: ["q.ts"] }), bugs: dimOf({}) }, ["q.ts"]);
+  assert.deepEqual(route([finding("F1", ["db", "bugs"], ["q.ts"])], left), [{ id: "F1", route: "recheck", dim: "db" }]);
+});
+
 test("db+bugs where only db ran: routed by db alone; neither ran → carried-not-run", () => {
   const scope = scopeOf({ db: dimOf({ skipped: ["q.ts"] }) }, ["q.ts"]);
   assert.deepEqual(route([finding("F1", ["db", "bugs"], ["q.ts"]), finding("F2", ["security"], ["q.ts"])], scope), [

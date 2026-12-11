@@ -86,8 +86,10 @@ test("every successful update sets updatedAt", () => {
 
 test("a stale copy never clobbers the other writer's field", () => {
   const file = launchFile(tmpHome(), "L1");
-  writeLaunch(file, rec());
+  // The stale copy carries an older skill-owned phase, so only the board's field filter keeps it from overwriting the newer one.
+  writeLaunch(file, rec({ phase: "census" }));
   const stale = readLaunch(file).record;
+  assert.equal(stale.phase, "census");
   updateLaunch(file, "skill", { phase: "audit" }, T);
   updateLaunch(file, "board", { dismissedAt: ago(0), ...stale }, T);
   const now = readLaunch(file).record;

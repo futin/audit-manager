@@ -52,6 +52,12 @@ describe('toBox: the §6 table', () => {
     expect(at('resolve')).toMatchObject({ stepAt: 'fix PR', stepTip: 'resolving a merge conflict' });
   });
 
+  it('a live Improve box shows one PR: the fix PR when the round has both, else the audits PR', () => {
+    const at = (prs: object) => box(launch({ kind: 'improve' }), loop({ step: { round: 1, at: 'pr-fix', prs } })).prs;
+    expect(at({ audit: pr(5), fix: pr(6) })).toEqual([pr(6)]);
+    expect(at({ audit: pr(5) })).toEqual([pr(5)]);
+  });
+
   it('the loop hover carries the stop command, and the round session beats the launch one', () => {
     const b = box(launch({ kind: 'improve', sessionId: 'S0' }), loop({ stopCommand: 'node loop.mjs abandon --loop /x', step: { round: 1, at: 'session', session: 'S2' } }));
     expect(b.session).toMatchObject({ id: 'S2', hover: 'To stop it, run: node loop.mjs abandon --loop /x', stopCommand: 'node loop.mjs abandon --loop /x' });

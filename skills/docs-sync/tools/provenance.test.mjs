@@ -1668,8 +1668,9 @@ test('parsePlan reads budget and budget-reason on a docs item', () => {
 })
 
 test('parsePlan requires budget and budget-reason together', () => {
-  assert.throws(() => parsePlan(`${PLAN_HEAD}    budget: 600\n`), /budget-reason/)
-  assert.throws(() => parsePlan(`${PLAN_HEAD}    budget-reason: why\n`), /budget/)
+  // Each half names its own missing key, so a plan author is told the right fix.
+  assert.throws(() => parsePlan(`${PLAN_HEAD}    budget: 600\n`), /has budget but no budget-reason$/)
+  assert.throws(() => parsePlan(`${PLAN_HEAD}    budget-reason: why\n`), /has budget-reason but no budget$/)
 })
 
 test('parsePlan rejects a budget that is not a positive integer', () => {

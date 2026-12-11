@@ -23,6 +23,10 @@ describe('runTime', () => {
     expect(runTime('20260715T101500-abc1234')).toBe('12:15');
     expect(runTime('20261129T233000-abc1234')).toBe('00:30');
   });
+  it('keeps the time of a git run in the first minute after midnight UTC', () => {
+    // Only `-nogit` ids stamped 00:00:xx are imported records; a git run at that time is real.
+    expect(runTime('20261129T000012-abc1234')).toBe('01:00');
+  });
   it('keeps the time of a run outside git', () => {
     expect(runTime('20261129T101500-nogit')).toBe('11:15');
   });
