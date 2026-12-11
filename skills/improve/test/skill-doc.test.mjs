@@ -223,3 +223,11 @@ test("PR 3 has landed", () => {
   assert.ok(fs.existsSync(path.join(tools, "tools", "fix.mjs")), "no fix.mjs");
   assert.match(fs.readFileSync(path.join(tools, "SKILL.md"), "utf8"), /^#+ .*Unattended/m);
 });
+
+test("measure measures tests fresh", () => {
+  const s = flat(section(improve, "Measure"));
+  for (const word of ["coverage.json", "measure --json", "--tests-coverage", "600000", "graded from the stamp", ".tests-sync/plan.json"]) {
+    assert.ok(s.includes(word), `the Measure section does not name ${word}`);
+  }
+  assert.match(s, /no dimension[^.]*(counts?|as) (as )?including `?tests`?/i);
+});
