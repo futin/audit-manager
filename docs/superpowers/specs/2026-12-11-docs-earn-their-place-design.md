@@ -99,7 +99,7 @@ Budget measure (user first picked A, then **per-kind cap + exemption** after cal
 - **Grade** — the docs dimension's Minor denominator changes from `loc.docs` to `loc.source`, like every other dimension (`grade.mjs:68`). Today trimming
   docs shrinks the denominator, so each remaining Minor weighs more; with `loc.source` trimming never raises the penalty. Effect: docs Minors weigh roughly
   10× less than today in audit-manager (≈3k doc lines → ≈39k source lines), so the docs score rises once at the switch; the trend shows that step.
-  *My call — see Open for the user.*
+  *User's pick, 2026-12-11.*
 - **census.json** docs entries gain `lines`, and `budget`/`overBudget` when a cap applies; census.json is run state, not a persisted contract, so only
   SKILL.md §1's census table (and any exact-shape census test) changes. `run.json` is unchanged: a `docs-budget:` finding is an ordinary keyed finding.
 - **Quick tier** reads over-budget docs too (with stale and dead-link docs), so the auditor judges what the budget flagged.
@@ -155,10 +155,9 @@ skill's own prose — updated in the same branch through `/docs-sync`. `run-json
 - `grade.test.mjs`: docs Minors divided by `loc.source`; a run with no `loc.source` gets the severity-only note.
 - Census fixture: quick-tier file list includes an over-budget current doc.
 
-## Open for the user
+## Decided by the user
 
-- **Grade denominator.** `loc.source` (my pick: trimming never hurts the score, docs graded like every dimension, one-time score jump) vs keeping
-  `loc.docs` (no jump, but each Minor weighs more as docs shrink, so a trim can lower the score).
+- **Grade denominator: `loc.source`** (2026-12-11), over keeping `loc.docs` — trimming never lowers the score; the one-time jump is accepted.
 
 ## Left to the builder
 
