@@ -24,8 +24,8 @@ A doc section **earns its place** when it holds at least one of:
    ports, env keys, required CI checks, release steps.
 
 Anything else **restates code**: what a module does, where files live, call flows, lists of routes, fields or exports that the code itself enumerates
-(a field list *is* a contract when it documents a persisted or cross-process format — rule 1 wins). Restated content belongs in the code — a header comment
-at the source, or nowhere.
+(a field list *is* a contract when it documents a persisted or cross-process format — rule 1 wins). Restated content is, by definition, already in the
+code, so deleting it loses nothing; a fact the code does *not* say is not a restatement and stays.
 
 The rule is repo-agnostic: the skills ship in the plugin and run on other repos.
 
@@ -72,7 +72,8 @@ Budget measure (user first picked A, then **per-kind cap + exemption** after cal
 
 ### 1. Budget — `skills/docs-sync/tools/provenance.mjs`
 
-- **Caps by kind** (prose lines: the doc's lines before its closing stamp block, or the whole file when unstamped):
+- **Caps by kind** (prose lines: every physical line before the closing stamp block — blank lines, tables and code fences included, i.e. `wc -l` minus
+  the stamp — or the whole file when unstamped; the calibration numbers above are this count):
   `overview` 150, `workflow` 200, `subsystem` 300, `readme` 300. `index` (CLAUDE.md / AGENTS.md) and a kindless doc have no cap. The caps are exported
   constants, one table.
 - **Exemption** — a `docs:` item in `docs/.docs-sync.yml` may carry `budget: <n>` (positive integer, replaces the kind cap for that doc) together with
@@ -82,7 +83,10 @@ Budget measure (user first picked A, then **per-kind cap + exemption** after cal
   exemption) and `overBudget: true` when `lines > max`. `snapshot().plan.docs` items carry `budget`/`budgetReason` through.
 - **CLI report** — over-budget docs are printed in their own section (`over-budget: <path> <lines>/<max> lines`), as a warning: they do not change the exit
   code. Budget is a judgment prompt, not a broken doc; the hard-failure set is unchanged.
-- Only planned docs are measured. Without a plan there is no kind, so no budget.
+- Only planned docs are measured. Without a plan there is no kind, so no budget. Under an `as-is` plan a doc with a kind is capped by it; a kindless one
+  is not.
+- `budget`/`budget-reason` are legal only on `docs:` items; `reason` stays out-of-scope-only. Plans are written by hand (bootstrap is an agent editing the
+  file), so there is no serializer to round-trip. *Builder-check answers, my calls.*
 
 ### 2. Census and grade — `skills/audit/`
 
@@ -96,6 +100,8 @@ Budget measure (user first picked A, then **per-kind cap + exemption** after cal
   docs shrinks the denominator, so each remaining Minor weighs more; with `loc.source` trimming never raises the penalty. Effect: docs Minors weigh roughly
   10× less than today in audit-manager (≈3k doc lines → ≈39k source lines), so the docs score rises once at the switch; the trend shows that step.
   *My call — see Open for the user.*
+- **census.json** docs entries gain `lines`, and `budget`/`overBudget` when a cap applies; census.json is run state, not a persisted contract, so only
+  SKILL.md §1's census table (and any exact-shape census test) changes. `run.json` is unchanged: a `docs-budget:` finding is an ordinary keyed finding.
 - **Quick tier** reads over-budget docs too (with stale and dead-link docs), so the auditor judges what the budget flagged.
 
 ### 3. Docs dimension — `skills/audit/references/dimensions.md` §docs
@@ -112,7 +118,8 @@ Budget measure (user first picked A, then **per-kind cap + exemption** after cal
 
 - **New `references/trim.md`** — the trim procedure, reached from SKILL.md when the checker reports over-budget docs, and from a restates-code finding:
   - Classify every section by the rule. Delete restated content. Keep rule-1/2/3 content verbatim where possible; tighten wording only, never drop a
-    reason. When restated content carries a fact a reader needs and the code does not say, move it as a header comment at the cited source.
+    reason. **A trim edits only the doc** — never a source file. Writing header comments into sources would change other docs' sources (and possibly the
+    trimmed doc's own), leaving them stale and re-filing drift next round. *My call, from the builder check.*
   - Never split, merge, move or rename docs (the existing *Do not restructure* guardrail stands; deleting sections inside a doc is the one exception, and
     only under this procedure).
   - **Attended:** show the cut list per doc, apply after the user's yes; if the doc still exceeds its cap with only earning content left, offer an
@@ -129,7 +136,9 @@ Budget measure (user first picked A, then **per-kind cap + exemption** after cal
 ### 5. /improve docs specialist — `skills/improve/references/specialists.md` §docs
 
 - The fix step handles `docs-budget:<path>` findings and restates-code findings with `references/trim.md`, unattended rules. `addressed` when the doc is
-  under its cap (budget) or the section is gone or moved (restates); `skipped` with `needs an exemption` otherwise.
+  under its cap (budget) or the cited section is deleted (restates); `skipped` with `needs an exemption` otherwise. Restates-code findings are ordinary
+  auditor findings with no key: like every judgment finding they settle by the next audit's known-findings re-check (the cited line no longer holds the
+  claim → dropped). *My call.*
 - Ordering: the maintenance pass (sync) runs first, then trims, then the stamp step as today — a doc whose sources the round changed stays unstamped.
 
 ### 6. Docs that describe this
