@@ -247,3 +247,32 @@ test("a diff git cannot produce exits 2 with cannot diff against <base>", async 
   const run = (repo, args) => (args[0] === "diff" ? null : runGit(repo, args));
   assert.deepEqual(await lines(f.repo, { git: run }), { exitCode: 2, lines: ["cannot diff against main"] });
 });
+
+test("--measure runs no suite when the diff touches no source, test, config or plan file, and runs them when it does", async () => {
+  const dir = tmp();
+  const lcovFile = path.join(dir, "cov.info");
+  fs.writeFileSync(lcovFile, lcov("src/a.js", 10));
+  // The suite always fails, so a pass proves it never ran.
+  const plan = { schema: 1, suites: [{ name: "unit", command: `node ${q(FAKE)} ${q(lcovFile)} {lcov} 1` }], sources: ["src/**/*.js"], config: ["cfg.json"] };
+  const repo = makeRepo({ ".tests-sync/plan.json": JSON.stringify(plan), "src/a.js": "a\n", "src/a.test.js": "t\n", "cfg.json": "{}\n", "docs/a.md": "a\n" });
+  git(repo, "branch", "-M", "main");
+  git(repo, "checkout", "-q", "-b", "feat");
+  edit(repo, "docs/a.md", "a2\n");
+  edit(repo, "src/notes.txt", "outside the plan's sources\n");
+  const skip = "tests-sync: no source, test, config or plan file changed — suites not run";
+  assert.deepEqual(await lines(repo, { measure: true }), { exitCode: 0, lines: [skip] });
+  const ran = "tests-sync: suite unit failed: exit 1";
+  for (const [p, text] of [["src/a.test.js", "t2\n"], ["cfg.json", "{ }\n"], [".tests-sync/plan.json", JSON.stringify({ ...plan, threshold: { lines: 80 } })]]) {
+    git(repo, "checkout", "-q", "main");
+    git(repo, "checkout", "-q", "-B", "feat");
+    edit(repo, p, text);
+    const r = await lines(repo, { measure: true });
+    assert.ok(r.lines.includes(ran), `${p}: ${r.lines.join("\n")}`);
+  }
+  // A deleted source still counts as a source change.
+  git(repo, "checkout", "-q", "main");
+  git(repo, "checkout", "-q", "-B", "feat");
+  git(repo, "rm", "-q", "src/a.js");
+  commitAll(repo, "drop a");
+  assert.ok((await lines(repo, { measure: true })).lines.includes(ran));
+});

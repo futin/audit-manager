@@ -8,10 +8,10 @@ Both are thin callers of [futin/release-kit](https://github.com/futin/release-ki
 
 | Context | What it checks |
 |---|---|
-| `ci / checks` | `pnpm typecheck`, `pnpm build`, `pnpm test` (both suites: the node skill tests and Jest) |
+| `ci / checks` | `node bin/ci-scope.js`: `pnpm typecheck`, `pnpm build`, `pnpm test` (both suites), or a scoped subset for a docs-, audits- or skills-only PR (§Scoped checks) |
 | `ci / pr-title` | the PR title is a Conventional Commit; on `feat` / `fix` / `perf` the body's `## What's new` section is not empty |
 | `ci / skills` | nothing here — no `skills-command` is passed, because `pnpm test` already runs the skill suite; it reports green |
-| `tests-sync / check` | PRs only (a push to `main` has no base to diff, so it reports green there). Installs and runs the plan's suites with coverage (`.tests-sync/plan.json`), then fails when a suite fails or a source the PR changed is below the plan's thresholds (lines 80, branches 70). Fix: add tests; `node skills/tests-sync/tools/tests-sync.mjs check --base origin/main --measure` reproduces it locally |
+| `tests-sync / check` | PRs only (a push to `main` has no base to diff, so it reports green there). Installs and runs the plan's suites with coverage (`.tests-sync/plan.json`), then fails when a suite fails or a source the PR changed is below the plan's thresholds (lines 80, branches 70). A PR that touches no plan source, test-side file, `config` file or the plan runs no suite and passes. Fix: add tests; `node skills/tests-sync/tools/tests-sync.mjs check --base origin/main --measure` reproduces it locally |
 
 `## What's new` lives in `.github/pull_request_template.md`. To release a PR with nothing user-visible, write `None` (or `None — <reason>`) on its own line
 in that section: the check passes and the release shows no notes for it.
@@ -34,6 +34,26 @@ deleted. `tests-sync / check` is **not** required — the ruleset is shared acro
 does not block a merge or an auto-merge; read it before merging. The script also set the merge settings below, `allow_auto_merge` included, so
 `gh pr merge --auto` waits for the three required checks. After release-kit changes its ruleset, re-run the script (`--dry-run` first): it finds `main-pr-only`
 by name and updates it in place. Rulesets need GitHub Pro or a public repo; this one is public.
+
+## Scoped checks
+
+`bin/ci-scope.js` (ported from backlog-manager's `scripts/ci-scope.mjs`) is the one check command. It reads the PR's changed files and runs only what they
+can break — most PRs here are `/improve` measure PRs that change only `audits/`, or docs passes:
+
+| The PR changes only… | Runs |
+|---|---|
+| docs — `docs/**` and `audits/**` (except code files), any other `*.md` | the Jest and node suites whose code names a changed file or its parent directory; no typecheck, no build |
+| skills — `skills/**` (docs may ride along) | `pnpm run test:skill`, plus the Jest suites whose code names `skills/` or a path under it; no typecheck, no build |
+| anything else — `server/`, `client/`, `shared/`, configs, the lockfile, `.claude-plugin/`, and always `bin/**`, `test/**`, `.github/**`, `.tests-sync/**` | everything: `pnpm typecheck`, `pnpm build`, `pnpm test` |
+
+- **Which suites "name" a file** is found by scanning the suites' source at run time, comment lines dropped — no hand-kept list. Generous on purpose: a
+  suite picked wrongly costs seconds.
+- **Every doubt runs the full suite**: a push to `main`, a merge commit that is not two-parented, a failed fetch, an empty diff, any path the table does not
+  name. The diff is the PR merge commit against its first parent, `--no-renames`, so a file moved from `server/` into `docs/` lists both paths.
+- **The push run on `main` is the backstop.** A suite the scan misses (one that reaches a doc through a computed path) passes the PR and fails the push run.
+- **The job is never skipped** — a skipped job reports success for the same head sha — so the scope is decided inside the step and a title edit's re-run
+  reaches the same verdict. The scope is posted as a `ci scope` notice on the run's summary page.
+- Check one by hand: `node bin/ci-scope.js --dry-run --files docs/workflows/ci.md`. Local `pnpm test` is unchanged.
 
 ## Releases
 
@@ -96,6 +116,7 @@ drawer. With no tag, or a failed read, there is no chip.
   sources:
     - .github/
     - package.json
+    - bin/ci-scope.js
   kind: workflow
   verified: 20ed80598ca794bc8c281dad7daa12d6a3cdbce6
 -->
