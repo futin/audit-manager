@@ -1759,3 +1759,29 @@ test("docs-sync: the census finds its sibling checker when the skill is reached 
   assert.equal(result.status, 0, result.stderr);
   assert.equal(JSON.parse(result.stdout).docs.plan.planned, 7);
 });
+
+import { extractRelativeSpecifiers, resolveRelativeImport } from "../census.mjs";
+
+test("extractRelativeSpecifiers finds relative specifiers in from, side-effect, require and dynamic import forms, and only relative ones", () => {
+  const src = [
+    `import a from "./a";`,
+    `export { b } from '../b.js';`,
+    `import "./side-effect";`,
+    `const c = require( "./c" );`,
+    `const d = await import('../lib/d.mjs');`,
+    `import e from "e-package";`,
+    `const f = require("node:fs");`,
+    `const g = import("/abs/g");`,
+  ].join("\n");
+  assert.deepEqual(extractRelativeSpecifiers(src).sort(), ["../b.js", "../lib/d.mjs", "./a", "./c", "./side-effect"]);
+});
+
+test("resolveRelativeImport tries the path as written, then each extension, then a directory's index file", () => {
+  const files = new Set(["src/a.ts", "src/lib/index.ts", "src/views/index.tsx", "src/exact.json", "src/b.mjs"]);
+  assert.equal(resolveRelativeImport("src/main.ts", "./exact.json", files), "src/exact.json");
+  assert.equal(resolveRelativeImport("src/main.ts", "./a.js", files), "src/a.ts");
+  assert.equal(resolveRelativeImport("src/main.ts", "./b", files), "src/b.mjs");
+  assert.equal(resolveRelativeImport("src/main.ts", "./lib", files), "src/lib/index.ts");
+  assert.equal(resolveRelativeImport("src/deep/x.ts", "../views", files), "src/views/index.tsx");
+  assert.equal(resolveRelativeImport("src/main.ts", "./missing", files), null);
+});

@@ -414,6 +414,14 @@ test('checkLinks reports an anchor with no matching heading', () => {
   assert.match(dead[0].reason, /heading/)
 })
 
+test('checkLinks leaves an anchor on a non-markdown target alone: a source link with a line anchor stays live', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  r.write('docs/notes.txt', 'plain\n')
+  r.commit('init')
+  assert.deepEqual(checkLinks(r.dir, 'README.md', 'See [a](src/a.ts#L12) and [notes](docs/notes.txt#top).\n'), [])
+})
+
 test('checkLinks checks a same-doc anchor against the doc itself', () => {
   const r = repoFixture()
   r.write('README.md', '# R\n')

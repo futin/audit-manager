@@ -56,6 +56,10 @@ test("a local core.fsmonitor hook never runs during scope", () => {
   const { dir, marker, hook } = evilRepo(FILES);
   git(dir, "config", "core.fsmonitor", hook);
   fs.appendFileSync(path.join(dir, "src", "a.ts"), "// touched\n");
+  // Control: plain git with the planted hook does run it, so the assertion below checks something.
+  execFileSync("git", ["status", "--porcelain"], { cwd: dir, stdio: "ignore" });
+  assert.ok(fs.existsSync(marker), "fixture did not trigger core.fsmonitor through plain git status");
+  fs.rmSync(marker);
   const scope = scopeOf(dir);
   assert.equal(typeof scope, "object");
   assert.equal(fs.existsSync(marker), false, "the repo's fsmonitor hook ran");

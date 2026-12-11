@@ -296,6 +296,22 @@ test("CLI: spans named <dim>-<k>of<m> attribute coverage to that shard only", ()
   assert.deepEqual(kinds(ledger.entries), { "src/s.ts#bugs": "listed" });
 });
 
+test("CLI: a bare-dim spans file beside a shard file lifts the shard limit, whichever file sorts first", () => {
+  for (const [bareName, shardName] of [["a0.json", "a1.json"], ["b9.json", "a1.json"]]) {
+    const { dir, state, scope } = cliFixture();
+    scope.dims.bugs = dimOf({ sample: ["src/s.ts", "src/z.ts"], shards: [["src/s.ts"], ["src/z.ts"]] });
+    delete scope.dims.security;
+    fs.writeFileSync(path.join(state, "scope.json"), JSON.stringify(scope));
+    fs.rmSync(path.join(state, "spans"), { recursive: true });
+    fs.mkdirSync(path.join(state, "spans"));
+    fs.writeFileSync(path.join(state, "spans", shardName), JSON.stringify({ agentId: "a1", dim: "bugs-1of2", files: {} }));
+    fs.writeFileSync(path.join(state, "spans", bareName), JSON.stringify({ agentId: "a0", dim: "bugs", files: {} }));
+    assert.equal(runCli(dir, state).status, 0);
+    const ledger = JSON.parse(fs.readFileSync(path.join(dir, "audits", "coverage.json"), "utf8"));
+    assert.deepEqual(kinds(ledger.entries), { "src/s.ts#bugs": "listed", "src/z.ts#bugs": "listed" }, `${bareName} + ${shardName}`);
+  }
+});
+
 test("CLI: an unknown flag → exit 2 with usage, writes nothing", () => {
   const { dir, state } = cliFixture();
   const r = runCli(dir, state, "--bogus=x");

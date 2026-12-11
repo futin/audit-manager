@@ -191,3 +191,26 @@ test("validateRun accepts cost absent, null and the fixture's full cost", () => 
     assert.deepEqual(validateRun(run), [], String(cost));
   }
 });
+
+test("validateRun rejects a record that is not an object", () => {
+  for (const run of [null, undefined, 42, "run"]) assert.deepEqual(validateRun(run), ["run.json is not an object"], String(run));
+});
+
+test("validateRun names each missing structural part: date, dims arrays, dimensions, findings and a finding's id", () => {
+  const cases = [
+    ["no date", (r) => delete r.date, "date is missing"],
+    ["date not a string", (r) => (r.date = 20261211), "date is missing"],
+    ["no dims", (r) => delete r.dims, "dims.run and dims.skipped must be arrays"],
+    ["dims.run not an array", (r) => (r.dims.run = "tests"), "dims.run and dims.skipped must be arrays"],
+    ["dims.skipped not an array", (r) => delete r.dims.skipped, "dims.run and dims.skipped must be arrays"],
+    ["no dimensions", (r) => delete r.dimensions, "dimensions is missing"],
+    ["findings not an array", (r) => (r.findings = {}), "findings must be an array"],
+    ["finding without id", (r) => delete r.findings[0].id, "finding 1: id is missing"],
+    ["finding with an empty id", (r) => (r.findings[0].id = ""), "finding 1: id is missing"],
+  ];
+  for (const [name, mutate, message] of cases) {
+    const run = fixture();
+    mutate(run);
+    assert.ok(validateRun(run).includes(message), `${name}: ${validateRun(run).join("; ")}`);
+  }
+});
