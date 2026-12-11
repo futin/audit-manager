@@ -121,7 +121,8 @@ The tests pass runs before the generic fixer's judgment fixes, never after.
 
 ### Guardrails
 
-- `guard --round` over the round's **combined diff**: the tests pass and the generic fixer's fixes together, run from `<worktree>` before step 4's commit. A refused path aborts the round's edit to it: revert that path, record its finding `skipped`, note
+- `guard --round` over the round's **combined diff**: the tests pass and the generic fixer's fixes together, run from `<worktree>` before step 4's commit.
+  A refused path aborts the round's edit to it: revert that path, record its finding `skipped`, note
   `needs a person: outside test files`.
 - Never edit `.tests-sync/plan.json` (an exclude, a suite or a glob change is a person's call), and never stamp: nothing in a round writes
   `.tests-sync/snapshot.json`, in CI-fix mode too (a stamp on a branch commit does not survive the squash merge).
