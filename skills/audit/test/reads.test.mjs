@@ -80,10 +80,25 @@ test("Bash read commands", () => {
     ["tail -n 5 src/a.ts", [[96, 100]]],
     ["cat src/a.ts", [[1, 100]]],
     ["nl src/a.ts", [[1, 100]]],
+    ["tail -n +90 src/a.ts", [[90, 100]]],
+    ["tail -n +150 src/a.ts", []],
+    ["sed -n '95,$p' src/a.ts", [[95, 100]]],
+    ["sed -n '1,5p;20,30p' src/a.ts", [[1, 5], [20, 30]]],
+    ["sed -n -e '40,50p' src/a.ts", [[40, 50]]],
+    ["sed -ne '7p' src/a.ts", [[7, 7]]],
+    ["cat src/a.ts 2>/dev/null", [[1, 100]]],
+    ["head -n 20 src/a.ts 2> /dev/null", [[1, 20]]],
   ];
   for (const [command, spans] of cases) {
     const m = spansOf(jsonl(bash(command, { cwd: ROOT })), { "src/a.ts": 100 });
     assert.deepEqual(m.get("src/a.ts")?.spans, spans, command);
+  }
+});
+
+test("Bash: sed without -n, or with a script other than line ranges, covers nothing", () => {
+  for (const command of ["sed '10,20p' src/a.ts", "sed -n '/foo/p' src/a.ts", "sed -n '1,5p;/x/p' src/a.ts", "sed -n"]) {
+    const m = spansOf(jsonl(bash(command, { cwd: ROOT })), { "src/a.ts": 100 });
+    assert.equal(m.get("src/a.ts")?.spans?.length ?? 0, 0, command);
   }
 });
 

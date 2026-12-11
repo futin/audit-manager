@@ -231,7 +231,12 @@ describe('rows API', () => {
       const b = (await get(`/api/rows/${id}/trends?from=2026-11-20&to=2026-11-28`).expect(200)).body;
       expect(b.columns.map((c: { runId: string }) => c.runId)).toEqual([r1]);
       // from === to is a one-day range, not a reversed one
-      await get(`/api/rows/${id}/trends?from=2026-11-28&to=2026-11-28`).expect(200);
+      const empty = (await get(`/api/rows/${id}/trends?from=2026-11-28&to=2026-11-28`).expect(200)).body;
+      expect(empty.columns).toEqual([]);
+      // both ends are inclusive: a run on the `to` day, and on the one day of a from === to range, is in
+      const ids = (body: { columns: { runId: string }[] }) => body.columns.map((c) => c.runId);
+      expect(ids((await get(`/api/rows/${id}/trends?from=2026-11-21&to=2026-11-29`).expect(200)).body)).toEqual([baseRun().runId]);
+      expect(ids((await get(`/api/rows/${id}/trends?from=2026-11-29&to=2026-11-29`).expect(200)).body)).toEqual([baseRun().runId]);
     });
   });
 

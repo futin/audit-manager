@@ -1688,6 +1688,44 @@ test("CLI abandon on a driver that ignores SIGTERM: after the wait, abandon writ
   }
 });
 
+test("CLI abandon when the running driver cannot be signalled (EPERM): exit 1 naming the pid, loop.json untouched", async () => {
+  const s = setup();
+  const PID = 999_991;
+  writeLoop(s.dir, { ...readLoop(s.dir).loop, pid: PID, status: "merging" });
+  const before = fs.readFileSync(path.join(s.dir, "loop.json"), "utf8");
+  const signals = [];
+  const kill = (pid, sig) => {
+    signals.push(sig);
+    throw Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+  };
+  const c = capture();
+  const code = await cliMain(["abandon", "--loop", s.dir], { kill, sleep: async () => {}, abandonWaitMs: 300, ...c });
+  assert.equal(code, 1);
+  assert.deepEqual(c.out, [`cannot signal the driver (pid ${PID}): operation not permitted`]);
+  assert.deepEqual(signals, [0, "SIGTERM"], "isRunning counts EPERM as running, then SIGTERM is refused");
+  assert.equal(fs.readFileSync(path.join(s.dir, "loop.json"), "utf8"), before);
+});
+
+test("CLI abandon on a driver that dies on SIGTERM without recording an outcome: abandon writes stopped and says it exited", async () => {
+  const s = setup();
+  const PID = 999_992;
+  writeLoop(s.dir, { ...readLoop(s.dir).loop, pid: PID, status: "merging" });
+  let terminated = false;
+  const kill = (pid, sig) => {
+    assert.equal(pid, PID);
+    if (sig === "SIGTERM") return void (terminated = true);
+    if (terminated) throw Object.assign(new Error("no such process"), { code: "ESRCH" });
+  };
+  const c = capture();
+  const code = await cliMain(["abandon", "--loop", s.dir], { kill, sleep: async () => {}, abandonWaitMs: 300, ...c });
+  assert.equal(code, 0, c.out.join("\n"));
+  const loop = readLoop(s.dir).loop;
+  assert.equal(loop.outcome, "stopped");
+  assert.match(loop.reason, /^abandoned while running; the driver exited without recording an outcome/);
+  assert.doesNotMatch(loop.reason, /did not answer/);
+  assert.equal(loop.status, "done");
+});
+
 test("CLI status: one line per loop", async () => {
   const h = cliHome();
   const c = capture();

@@ -219,7 +219,7 @@ describe('launch routes', () => {
     it('hostile or out-of-vocabulary bodies are 400, an unknown row 404, a foreign Host 403', async () => {
       const bad = [{}, 'x', null, { ...measure, kind: '../x' }, { ...measure, model: 'gpt' }, { ...measure, dims: ['nope'] }, { ...measure, dims: [] }, { kind: 'improve', surface: 'desktop' }, { kind: 'improve', surface: 'dashboard', dim: 'tests', target: 50, rounds: 2 }, { ...measure, surface: 'desktop' }];
       for (const b of bad) await http().post(`/api/rows/${id}/launches`).send(b as never).expect(400);
-      await http().post('/api/rows/nope/launches').send(measure).expect(404);
+      await http().post('/api/rows/nope/launches').send(measure).expect(404, { message: 'No such repo.', code: 'no-such-repo' });
       await http().post(`/api/rows/${id}/launches`).set('Host', 'evil.example:4323').send(measure).expect(403);
       expect(() => launches()).toThrow();
     });
@@ -230,7 +230,7 @@ describe('launch routes', () => {
 
     it('no records', async () => {
       expect((await live().expect(200)).body).toEqual({ live: false, repo: null, dims: {}, allowAutoMerge: null, busy: { repo: null, dims: {}, several: null } });
-      await http().get('/api/rows/nope/live').expect(404);
+      await http().get('/api/rows/nope/live').expect(404, { message: 'No such repo.', code: 'no-such-repo' });
     });
 
     it('a Measure with no dims draws one summary box and no card box, before and after the loop names its dims', async () => {
@@ -299,7 +299,7 @@ describe('launch routes', () => {
       const body = (await live().expect(200)).body;
       expect(Object.keys(body.dims)).toEqual(['tests']);
       expect(body.dims.tests.state).toBe('improving');
-      await http().post(`/api/rows/${id}/live/dismiss`).send({ launchId: 'bad-rec' }).expect(404);
+      await http().post(`/api/rows/${id}/live/dismiss`).send({ launchId: 'bad-rec' }).expect(404, { message: 'No such run.', code: 'no-such-run' });
     });
 
     // Each fixture below breaks exactly one field-shape guard of wellFormedLaunch / wellFormedLoop, so removing that guard lets the record draw.
@@ -432,9 +432,10 @@ describe('launch routes', () => {
       await dismiss({ launchId: '../x' }).expect(400);
       await dismiss({ launchId: 7 }).expect(400);
       await dismiss('x').expect(400);
-      await dismiss({ launchId: 'missing' }).expect(404);
-      await dismiss({ loopId: 'missing' }).expect(404);
-      await http().post('/api/rows/nope/live/dismiss').send({ launchId: 'x' }).expect(404);
+      // The two 404s carry different codes, and the client branches on them (RunView checks no-such-run).
+      await dismiss({ launchId: 'missing' }).expect(404, { message: 'No such run.', code: 'no-such-run' });
+      await dismiss({ loopId: 'missing' }).expect(404, { message: 'No such run.', code: 'no-such-run' });
+      await http().post('/api/rows/nope/live/dismiss').send({ launchId: 'x' }).expect(404, { message: 'No such repo.', code: 'no-such-repo' });
     });
   });
 
