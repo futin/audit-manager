@@ -196,7 +196,7 @@ describe('App shell', () => {
   });
 });
 
-// The rail's version chip and ui-kit's What's new drawer (docs/superpowers/specs/2026-12-01-ci-release-design.md). The chip's accessible name is ui-kit's
+// The rail's version chip and ui-kit's What's new drawer (docs/workflows/ci.md). The chip's accessible name is ui-kit's
 // `What's new — <label>`, plus `, new release` while the unseen dot shows.
 describe('version chip and What is new drawer', () => {
   const KEY = 'am.releases.lastSeen';

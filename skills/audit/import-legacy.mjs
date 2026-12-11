@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 // Turns legacy markdown-only audit reports into schema-1 run records beside them, oldest first along each repo's chain, and registers the repo.
 // CLI: node import-legacy.mjs --repo <path> [--repo <path> …] [--write] [--no-register]
-// Dry run by default: prints what it would write and writes nothing. The spec's *CLI* and *A prior outside `<repo>/audits/`* sections are the
-// contract (docs/superpowers/specs/2026-11-30-import-legacy-audits-design.md).
+// Dry run by default: prints what it would write and writes nothing.
 // Streams: stdout carries each report's line and its indented warnings; stderr carries errors, `prior … not found` and registry warnings.
 // Exit: 0 when every report converted or was skipped; 1 when any repo's chain stopped on a failure; 2 on a usage error.
 import fs from "node:fs";

@@ -10,7 +10,7 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 /** The unit alone, for a tile's muted suffix after its number. */
 const unit = (n: number, one: string) => `${one}${n === 1 ? '' : 's'}`;
 
-/** A column measured every dimension when each of its applicable cells has a score that this run produced (docs/subsystems/board.md). */
+/** A column measured every dimension when each of its applicable cells has a score that this run produced. */
 function measuredAll(c: TrendColumn, dims: string[]): boolean {
   return dims.every((d) => {
     const cell = c.grades[d];
@@ -46,7 +46,7 @@ function ageOf(a: AgingItem, today: string): number {
   return Math.max(0, daysBetween(a.firstSeen, today));
 }
 
-/** The Trends summary: a big grade chip of the newest run's overall, then the range's tiles (docs/subsystems/board.md). */
+/** The Trends summary: a big grade chip of the newest run's overall, then the range's tiles. */
 export function TrendTiles({ columns, aging, rowId, today, dims }: { columns: TrendColumn[]; aging: AgingItem[]; rowId: string; today: string; dims: string[] }) {
   const last = columns[columns.length - 1];
   const ch = change(columns, today);

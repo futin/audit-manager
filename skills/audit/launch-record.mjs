@@ -163,12 +163,16 @@ function aged(stamps, now, window) {
   return age > window ? { state: "lost", quietMin: quiet(since, now) } : { state: "live", quietMin: quiet(since, now), since };
 }
 
-/** The §6 rule: `{ state: 'live' | 'lost' | 'ended', quietMin?, noWord? }`. `loop` is the launch's loop.json (or a loop typed by hand), or null/undefined. */
+/**
+ * The §6 rule: `{ state: 'live' | 'lost' | 'ended', quietMin?, noWord? }`. `loop` is the launch's loop.json (or a loop typed by hand), or null/undefined.
+ * The board cannot see host pids, so a run is live only while its record or loop beats inside a window, judged against the caller's own clock.
+ */
 export function liveness({ launch, loop, now }) {
   if (launch.outcome || launch.dismissedAt || loop?.outcome) return { state: "ended" };
   // A record still `starting` whose loop exists did start: the skill's own `started` write-back may simply not have landed. The loop decides.
   const status = launch.status === "starting" && loop ? "started" : launch.status;
   if (status === "starting") {
+    // A Desktop launch waits for the owner's go in the app and writes nothing until then, so it is never lost.
     if (launch.surface === "desktop") return { state: "live" };
     const r = aged([launch.updatedAt, launch.startedAt], now, STARTING_WINDOW);
     return r.state === "live" ? { state: "live" } : { state: "lost", quietMin: r.quietMin };

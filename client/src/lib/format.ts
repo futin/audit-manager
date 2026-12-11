@@ -11,7 +11,7 @@ export function compactNumber(n: number): string {
 const RUN_ID = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})-([0-9a-f]{7}|nogit)$/;
 const IMPORTED = /^\d{8}T0000\d{2}-nogit$/;
 
-/** The runId's UTC stamp as the browser's local `HH:MM`; null for an imported record or an id of another shape (docs/subsystems/board.md). */
+/** The runId's UTC stamp as the browser's local `HH:MM`; null for an imported record or an id of another shape. */
 export function runTime(runId: string): string | null {
   const m = RUN_ID.exec(runId);
   if (!m || IMPORTED.test(runId)) return null;

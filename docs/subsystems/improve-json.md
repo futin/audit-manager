@@ -211,7 +211,7 @@ Each ends the loop `failed` with the PR left open (`<where>` is the round-and-PR
 - `<where>: the resolve session left the merge unfinished; nothing pushed, PR left open`
 - `<where>: the resolve session changed audits/ (<files>); nothing pushed, PR left open`
 
-The post-merge repair (improve-skill.md) fails differently, because its PR is already merged:
+The post-merge repair (the driver's last-window check in `skills/improve/loop.mjs`) fails differently, because its PR is already merged:
 
 - `<where>: reconcile refused: <line>; the PR is already merged, nothing repaired` (reconcile-land exit 1, or the ledgers' scope differs)
 - `<where>: reconcile failed (exit <n>): <line>; the PR is already merged, nothing repaired` (reconcile-land exit 2)

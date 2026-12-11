@@ -41,7 +41,7 @@ function Block({ title, text, tone = '', icon }: { title: string; text: string; 
 }
 
 /**
- * The finding dialog over a scrim (docs/subsystems/board.md § Finding modal), one for Run and Trends. It steps through `rows` (the list it was opened from),
+ * The finding dialog over a scrim, one for Run and Trends. It steps through `rows` (the list it was opened from),
  * takes focus on open and gives it back to the element that had it before.
  */
 export function FindingModal({ rows, index, today, onIndex, onClose }: Props) {

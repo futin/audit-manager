@@ -4,7 +4,7 @@ export const ERROR_CODES = {
   noSuchRepo: 'no-such-repo',
   noSuchRun: 'no-such-run',
   reportMissing: 'report-missing',
-  // 409s of the launch route (docs/superpowers/specs/2026-12-04-board-run-design.md §5).
+  // 409s of the launch route.
   runLive: 'run-live',
   agentsDown: 'agents-down',
   desktopUnavailable: 'desktop-unavailable',

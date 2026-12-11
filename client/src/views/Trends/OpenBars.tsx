@@ -10,7 +10,7 @@ const COL_MIN = 52;
 export const SEGMENTS = [
   { key: 'C', label: 'Critical', color: 'var(--red)' },
   { key: 'I', label: 'Important', color: 'var(--amber)' },
-  // The mock's --minor (#c9c9c6) has no theme token; --hairline2 is the closest grey defined in every palette (docs/subsystems/board.md § Trends open bars).
+  // The mock's --minor (#c9c9c6) has no theme token; --hairline2 is the closest grey defined in every palette.
   { key: 'M', label: 'Minor', color: 'var(--hairline2)' }
 ] as const;
 
@@ -28,7 +28,7 @@ function summary(columns: TrendColumn[], today: string): string {
 }
 
 /**
- * Stacked Critical / Important / Minor open findings after each run (docs/subsystems/board.md § Trends open bars): the total above each bar, the day under it
+ * Stacked Critical / Important / Minor open findings after each run: the total above each bar, the day under it
  * (with the run's local time when that day has several columns), then that run's +new and −resolved counts. Each bar carries its Tip.
  */
 export function OpenBars({ columns, today }: { columns: TrendColumn[]; today: string }) {

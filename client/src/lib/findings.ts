@@ -14,7 +14,7 @@ export function tabOf(status: FindingStatus): Tab {
 
 export type Verdict = 'refuted' | 'census' | 'none' | 'auditor' | 'carried' | 'docs-sync' | 'closed' | 'upheld';
 
-/** Row chip, modal tile and tone per verdict (docs/subsystems/board.md § Verdict and status). */
+/** Row chip, modal tile and tone per verdict. */
 export const VERDICT: Record<Verdict, { chip: string | null; tile: string; tone: 'red' | 'green' | 'neutral' }> = {
   refuted: { chip: '✕ refuted', tile: 'Refuted', tone: 'red' },
   census: { chip: 'census-verified', tile: 'Census-verified', tone: 'neutral' },

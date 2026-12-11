@@ -1,7 +1,6 @@
 # CI and releases
 
-Both are thin callers of [futin/release-kit](https://github.com/futin/release-kit) at `@v1`, the same callers backlog-manager runs. Design:
-`docs/superpowers/specs/2026-12-01-ci-release-design.md`.
+Both are thin callers of [futin/release-kit](https://github.com/futin/release-kit) at `@v1`, the same callers backlog-manager runs.
 
 ## The gate
 

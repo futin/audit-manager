@@ -8,7 +8,7 @@ export type DatePickerChange =
   | { kind: 'day'; day: string }
   | { kind: 'item'; key: string }
   | { kind: 'range'; from: string; to: string };
-/** The rows listed beside the calendar for a day that holds several items; `cells` are drawn by the page (docs/subsystems/board.md). */
+/** The rows listed beside the calendar for a day that holds several items; `cells` are drawn by the page. */
 export interface DayItems {
   heading: string;
   rows: { key: string; cells: ReactNode; current: boolean }[];

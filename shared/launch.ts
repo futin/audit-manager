@@ -1,5 +1,5 @@
 // The board's launch vocabulary: the closed lists a launch body is checked against, the command the session types, and the validator. Shared so the
-// modal, the server and the tests read one definition. Grammar: docs/superpowers/specs/2026-12-04-board-run-design.md §5.1.
+// modal, the server and the tests read one definition.
 
 import type { LaunchBody, LaunchSurface } from './types';
 

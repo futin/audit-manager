@@ -3,7 +3,7 @@ import { createReleasesReader, findRepoRoot, type ReleasesResponse } from 'relea
 
 /**
  * `GET /api/releases`: this app's own release history, read from its own checkout's annotated `vX.Y.Z` tags, which the nightly release workflow cuts
- * (docs/workflows/ci.md, docs/superpowers/specs/2026-12-01-ci-release-design.md). The whole read — tag filters, ordering, `describe`, the memo keyed on
+ * (docs/workflows/ci.md). The whole read — tag filters, ordering, `describe`, the memo keyed on
  * HEAD and the tag refs, the 10 s bound on every git call — is release-kit's `createReleasesReader`; this server only says which checkout to read.
  *
  * Failure never becomes an error status: a missing checkout or a failed read is the empty shape, which the client shows as no version chip.

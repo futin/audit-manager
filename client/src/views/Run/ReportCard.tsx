@@ -51,7 +51,7 @@ function bucketCells(run: Run, dim: string): { text: string; zero: boolean }[] {
   return [b.changed, b.dependents, b.sample].map((n) => ({ text: String(n), zero: n === 0 }));
 }
 
-/** The Run view's report card: one row per dimension in the skill's order (docs/subsystems/board.md). Cells are grid children; rows are `display: contents`. */
+/** The Run view's report card: one row per dimension in the skill's order. Cells are grid children; rows are `display: contents`. */
 export function ReportCard({ run, repoState, meta, rowId, today, onFound }: Props) {
   const inRun = new Set(run.dims.run);
   const skipReason = new Map(run.dims.skipped.map((s) => [s.dim, s.reason]));

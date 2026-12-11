@@ -136,7 +136,7 @@ CLI: `node reconcile-land.mjs --repo <dir> --record <audits/<name>.json> --defau
 `--landing`; `--default` and `--landing` name the two ledger sides. It works on the checked-out tree, which must already contain the default side, stages the
 result and commits nothing. Stdout is one line, `record <final audits/ path>` (the name after any move), exit 0; a refusal prints one line to stderr, writes
 nothing and exits 1; a usage error or an unknown ref exits 2. `merge-ledger.mjs` uses the same functions for two machines' merges, and the `/improve` driver
-runs it before it merges any audits PR ([improve-skill.md](improve-skill.md)).
+runs it before it merges any audits PR (`skills/improve/loop.mjs`, the audits-PR reconcile pass).
 
 ## `findings`
 

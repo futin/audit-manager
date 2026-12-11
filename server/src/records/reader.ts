@@ -75,8 +75,9 @@ export function readRows(entries: RegistryEntry[], skill: Skill): RowData[] {
 }
 
 /**
- * Reads `<entry.path>/audits/` and nothing else. The record's own `repo` is never compared with `entry.path`. Never prunes the memo; `seen`, when given,
- * collects every memo key this read touched, for `readRows`.
+ * Reads `<entry.path>/audits/` and nothing else. The record's own `repo` is never compared with `entry.path` (a record merged from another machine carries that
+ * machine's path), and the run day is the file name's date, never `run.date` (which is UTC). Never prunes the memo; `seen`, when given, collects every memo key
+ * this read touched, for `readRows`.
  */
 export function readRow(entry: RegistryEntry, skill: Skill, seen?: Set<string>): RowData {
   const row: RowData = { entry, state: 'no-run-record', runs: [], unreadable: [], mdOnly: 0 };

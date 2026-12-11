@@ -1,7 +1,5 @@
 // One hop of a legacy import chain, pure (no I/O): the reports' order and runIds, one schema-1 run record built from a parsed report (legacy-parse's
-// `parseReport` shape) and its predecessor's findings, and the report's warnings. The spec's *Record fields*, *Ids and first-seen across the chain*,
-// *Findings a partial run did not look at* and *Warnings* sections are the contract
-// (docs/superpowers/specs/2026-11-30-import-legacy-audits-design.md).
+// `parseReport` shape) and its predecessor's findings, and the report's warnings.
 
 import { DIMENSIONS } from "./dimensions.mjs";
 import { countSeverities } from "./grade.mjs";

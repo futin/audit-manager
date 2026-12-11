@@ -3,21 +3,9 @@
 docs-sync-plan: 1
 layout: standard-1
 docs:
-  - path: docs/overview.md
-    kind: overview
-    note: what audit-manager is (skill + board), the doc map, top-level seams
-  - path: docs/subsystems/audit-skill.md
-    kind: subsystem
-    note: the /audit pipeline — census, scope, auditor fan-out, record, render, register
-  - path: docs/subsystems/improve-skill.md
-    kind: subsystem
-    note: the /improve loop — preflight, driver, headless rounds, PRs, stop rules, specialists
   - path: docs/subsystems/improve-json.md
     kind: subsystem
     note: loop.json, round-<n>.json, ci-fix-r<n>.json and resolve-r<n>.json schema 1, the improve loop's state files
-  - path: docs/subsystems/board.md
-    kind: subsystem
-    note: the read-only board — Nest API, React client, shared types, registry
   - path: docs/subsystems/run-json.md
     kind: subsystem
     note: run.json schema 1, the per-run record
@@ -31,10 +19,6 @@ docs:
   - path: CLAUDE.md
     kind: index
 out-of-scope:
-  - path: docs/PLAN.md
-    reason: the original build plan — a record of a moment
-  - path: docs/superpowers/
-    reason: specs, plans and reviews — records of a moment
   - path: audits/
     reason: generated audit reports and run records
   - path: backlog/
@@ -67,10 +51,3 @@ out-of-scope:
     reason: provenance of the vendored rules
   - path: .github/pull_request_template.md
     reason: PR template
-overlap-ok:
-  - pair: docs/subsystems/improve-skill.md ~ docs/subsystems/improve-json.md
-    reason: same scripts, different register — the loop that writes the state files vs the files' schema
-  - pair: docs/subsystems/audit-skill.md ~ docs/subsystems/run-json.md
-    reason: same scripts, different register — the pipeline that writes the record vs the record's schema
-  - pair: docs/subsystems/audit-skill.md ~ docs/subsystems/coverage-json.md
-    reason: same scripts, different register — the pipeline that maintains the ledger vs the ledger's schema

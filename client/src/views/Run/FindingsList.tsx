@@ -25,7 +25,7 @@ const ALL = '';
 const rowKey = (r: Row, i: number) => (r.kind === 'finding' ? r.finding.id : `unparsed-${i}`);
 
 /**
- * The run's findings (docs/subsystems/board.md § Findings list): the dimension filter, the status tabs, the rows of the tab under the filter, and the finding
+ * The run's findings: the dimension filter, the status tabs, the rows of the tab under the filter, and the finding
  * modal, which walks that list as filtered. RunView owns the filter (the report card's Found sets it); this view owns the tab and the open row, and is keyed
  * on the run id.
  *
