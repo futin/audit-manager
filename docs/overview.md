@@ -67,9 +67,10 @@ the docs above describe what the code does now.
   `tests-sync measure --json` file passed as `census.mjs --tests-coverage`) and files one Minor per source file that is not covered; the two also
   share the test-path rules in [`skills/audit/test-paths.mjs`](../skills/audit/test-paths.mjs). Runner detection stays in the census, and tests-sync's
   bootstrap reads it through the census CLI.
-- **/improve drives /audit, one way.** `skills/improve/` imports a fixed set of `skills/audit/` modules (grade, dimensions, run-schema, report-name, cli, git,
-  identity, register, launch-record); nothing under `skills/audit/` imports it, and a module-graph test holds that. It never writes `audits/` itself: each
-  round's audit is a headless `/audit` session whose files are committed unedited. See [improve-skill.md](subsystems/improve-skill.md).
+- **/improve drives /audit, one way.** `skills/improve/` imports a fixed set of eleven `skills/audit/` modules (grade, dimensions, run-schema, report-name,
+  cli, git, identity, register, launch-record, reconcile-land, state); nothing under `skills/audit/` imports it, and a module-graph test holds both. It
+  never writes `audits/` itself: each round's audit is a headless `/audit` session whose files are committed unedited.
+  See [improve-skill.md](subsystems/improve-skill.md).
 - **The plugin ships only the skills.** The published paths are `.claude-plugin`, `skills` and `docs` ([`bin/plugin-sync.js`](../bin/plugin-sync.js)); the
   board stays in the checkout. `docs` ships because the skill's instructions point at the record schema at runtime.
 
