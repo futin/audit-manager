@@ -179,7 +179,13 @@ test("validateState rejects each broken per-entry rule with its own message", ()
     only(check((s) => { s.dims.docs[k] = "x"; }), new RegExp(`state\\.dims\\.docs\\.${k} must be a number or null`));
   }
   only(check((s) => { s.dims.docs.runId = 5; }), /state\.dims\.docs\.runId must be a run id/);
-  only(check((s) => { s.dims.docs.score = 101; }), /state\.dims\.docs\.score must be an integer from 0 to 100/);
+  for (const bad of [101, -5, 92.5, "90", null]) {
+    only(check((s) => { s.dims.docs.score = bad; }), /state\.dims\.docs\.score must be an integer from 0 to 100/);
+  }
+  for (const edge of [0, 100]) assert.deepEqual(check((s) => { s.dims.docs.score = edge; }), [], `score ${edge} is valid`);
+  // basis: the shape rule has its own sentence; the "ends with" rule applies only to a well-formed basis
+  for (const bad of [[], [5], "x", undefined]) only(check((s) => { s.basis = bad; }), /state\.basis must be a non-empty array of run ids/);
+  only(check((s) => { s.basis = ["other"]; }), /state\.basis must end with the record's own runId/);
   only(check((s) => { s.dims.docs.grade = 1; }), /state\.dims\.docs\.grade must be a letter/);
   // not-applicable entries
   const na = Object.keys(applyRun(null, r).dims).find((d) => applyRun(null, r).dims[d].status === "not-applicable");

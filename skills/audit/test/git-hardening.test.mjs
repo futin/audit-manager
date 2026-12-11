@@ -56,6 +56,10 @@ test("a local core.fsmonitor hook never runs during scope", () => {
   const { dir, marker, hook } = evilRepo(FILES);
   git(dir, "config", "core.fsmonitor", hook);
   fs.appendFileSync(path.join(dir, "src", "a.ts"), "// touched\n");
+  // Control: plain git with the planted hook does run it, so the assertion below checks something.
+  execFileSync("git", ["status", "--porcelain"], { cwd: dir, stdio: "ignore" });
+  assert.ok(fs.existsSync(marker), "fixture did not trigger core.fsmonitor through plain git status");
+  fs.rmSync(marker);
   const scope = scopeOf(dir);
   assert.equal(typeof scope, "object");
   assert.equal(fs.existsSync(marker), false, "the repo's fsmonitor hook ran");
@@ -133,6 +137,11 @@ test("a local filter driver never runs, and content versions match hash-object -
   git(dir, "config", "filter.evil.required", "true");
   fs.writeFileSync(path.join(dir, ".git", "info", "attributes"), "* filter=evil\n");
   fs.appendFileSync(path.join(dir, "src", "a.ts"), "// touched\n");
+  // Control: plain git hash-object runs the planted driver (the process protocol then fails, as the hook only echoes), so the assertion below checks
+  // something; the --no-filters equality cannot, because the hook passes content through unchanged.
+  try { execFileSync("git", ["hash-object", "src/a.ts"], { cwd: dir, stdio: "ignore" }); } catch { /* the driver's failure is expected */ }
+  assert.ok(fs.existsSync(marker), "fixture did not trigger the filter driver");
+  fs.rmSync(marker);
   scopeOf(dir);
   const versions = contentVersions(dir, ["src/a.ts"], { git: true });
   assert.equal(fs.existsSync(marker), false, "the repo's filter driver ran");
@@ -143,6 +152,10 @@ test("a local filter driver whose name holds '=' is neutralised too", () => {
   const { dir, marker, hook } = evilRepo(FILES);
   git(dir, "config", "filter.a=b.clean", hook);
   fs.writeFileSync(path.join(dir, ".git", "info", "attributes"), "* filter=a=b\n");
+  // Control: plain git hash-object runs this driver, so the assertion below checks something.
+  execFileSync("git", ["hash-object", "README.md"], { cwd: dir, stdio: "ignore" });
+  assert.ok(fs.existsSync(marker), "fixture did not trigger the 'a=b' filter driver");
+  fs.rmSync(marker);
   const sha = gitSafe(dir, ["hash-object", "--stdin-paths"], { input: `${path.join(dir, "README.md")}\n`, encoding: "utf8" }).trim();
   assert.equal(fs.existsSync(marker), false, "the repo's filter driver ran");
   assert.equal(sha, execFileSync("git", ["hash-object", "--no-filters", "README.md"], { cwd: dir, encoding: "utf8" }).trim());
@@ -206,6 +219,10 @@ test("a forged gpgsig with local log.showSignature never runs gpg.program; docs 
   git(dir, "update-ref", "HEAD", sha);
   git(dir, "config", "log.showSignature", "true");
   git(dir, "config", "gpg.program", hook);
+  // Control: plain git log with the planted config runs gpg.program on the forged signature, so the assertion below checks something.
+  execFileSync("git", ["log", "-1"], { cwd: dir, stdio: "ignore" });
+  assert.ok(fs.existsSync(marker), "fixture did not trigger gpg.program");
+  fs.rmSync(marker);
   const census = runCensus(dir);
   assert.equal(fs.existsSync(marker), false, "the repo's gpg.program ran");
   assert.ok(census.meta.churnTop.some((c) => c.path === "src/a.ts"), JSON.stringify(census.meta.churnTop));

@@ -349,6 +349,21 @@ test("no tsconfig, or one without paths, means no aliases", () => {
   assert.deepEqual(bare.edges, []);
 });
 
+test("a tsconfig.json above stopAt is never read", () => {
+  // The upward search ends at stopAt: an outer project's tsconfig with matching paths must not lend this repo its aliases.
+  const outer = tree({
+    "tsconfig.json": '{ "compilerOptions": { "paths": { "@/*": ["repo/src/*"] } } }',
+    "repo/src/components/board/A.tsx": "import x from '@/lib/x'\n",
+    "repo/src/lib/x.ts": "",
+  });
+  const R = path.join(outer, "repo");
+  const m = scan(path.join(R, "src"), { stopAt: R });
+  assert.equal(m.aliasSource, "none");
+  assert.deepEqual(m.edges, []);
+  // Control: without the bound the same search finds the outer tsconfig, so the assertion above checks the limit.
+  assert.notEqual(scan(path.join(R, "src"), { stopAt: outer }).aliasSource, "none");
+});
+
 // Five distinct non-zero totals: files 6, imports 9, type-only 2, deep relative 3, barrels 1.
 const SIX = {
   "components/index.ts": "",
@@ -445,6 +460,22 @@ test("regex literals and JSX text holding /* do not open a comment", () => {
   );
   assert.ok(edge(m, "components/archive", "components/board"));
   assert.deepEqual(m.largest[0], { file: "components/archive/A.tsx", lines: 4 });
+});
+
+test("a `/` that divides does not start a regex: a commented import after it is not an edge", () => {
+  const m = scan(
+    tree({
+      "components/archive/A.tsx": ["const a = x / y; // import L from '../board/L'", "const b = (x) / 2; // import M from '../board/M'"].join("\n"),
+    }),
+  );
+  assert.equal(edge(m, "components/archive", "components/board"), undefined);
+});
+
+test("a `/` after return, typeof or case opens a regex: a `/*` inside it does not hide the import below", () => {
+  for (const kw of ["return", "typeof", "case"]) {
+    const m = scan(tree({ "components/archive/A.tsx": [`function f(s) { ${kw} /[/*]/ }`, "const L = () => import('../board/L') /* end */"].join("\n") }));
+    assert.ok(edge(m, "components/archive", "components/board"), kw);
+  }
 });
 
 test("dot dirs, coverage and out are not scanned", () => {

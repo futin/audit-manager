@@ -119,6 +119,7 @@ test("validateLoop: a measure loop needs non-empty dims and no dimension or targ
   assert.match(validateLoop(measure({ dims: [] }))[0], /dims/);
   assert.match(validateLoop(measure({ dims: undefined }))[0], /dims/);
   assert.match(validateLoop(measure({ dims: [1] }))[0], /dims/);
+  assert.match(validateLoop(measure({ dims: [""] }))[0], /dims/);
   assert.match(validateLoop(measure({ kind: "other" }))[0], /kind/);
   assert.deepEqual(validateLoop(loop({ kind: "improve" })), []);
   assert.match(validateLoop({ ...loop(), dimension: undefined })[0], /dimension/);

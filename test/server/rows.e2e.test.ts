@@ -80,8 +80,11 @@ describe('rows API', () => {
     expect(rows[0]).toMatchObject({ state: 'ok', runCount: 1 });
     expect(rows[0].unreadable).toEqual([{ file: '2026-11-30-audit.json', cause: expect.stringMatching(/^cost\.auditors /) }]);
     await get(`/api/rows/${rowId(p)}/state`).expect(200);
-    await get(`/api/rows/${rowId(p)}/trends?last=all`).expect(200);
-    await get(`/api/rows/${rowId(p)}/runs`).expect(200);
+    const t = (await get(`/api/rows/${rowId(p)}/trends?last=all`).expect(200)).body;
+    expect(t).toMatchObject({ unreadable: 1, total: 1 });
+    const runs = (await get(`/api/rows/${rowId(p)}/runs`).expect(200)).body;
+    expect(runs.map((r: { runId: string }) => r.runId)).toEqual(['20261129T090000-bbbbbbb']);
+    await get(`/api/rows/${rowId(p)}/runs/20261130T090000-aaaaaaa`).expect(404, { message: 'No such run.', code: 'no-such-run' });
   });
 
   it('row summary', async () => {
@@ -210,7 +213,7 @@ describe('rows API', () => {
 
     it('bad params never read outside', async () => {
       await get('/api/rows/..%2F..%2Fetc/runs').expect(404, { message: 'No such repo.', code: 'no-such-repo' });
-      await get('/api/rows/..%2F..%2Fetc/trends?last=all').expect(404);
+      await get('/api/rows/..%2F..%2Fetc/trends?last=all').expect(404, { message: 'No such repo.', code: 'no-such-repo' });
       await get(`/api/rows/${id}/runs/..%2F..%2Fx`).expect(404, { message: 'No such run.', code: 'no-such-run' });
       await get(`/api/rows/${id}/runs/..%2F..%2Fx/report`).expect(404, { message: 'No such run.', code: 'no-such-run' });
       const other = makeRepo(root, 'c', [{ file: '2026-11-25-audit.json', run: runAt('20261125T090000-ccccccc') }]);
@@ -228,7 +231,12 @@ describe('rows API', () => {
       const b = (await get(`/api/rows/${id}/trends?from=2026-11-20&to=2026-11-28`).expect(200)).body;
       expect(b.columns.map((c: { runId: string }) => c.runId)).toEqual([r1]);
       // from === to is a one-day range, not a reversed one
-      await get(`/api/rows/${id}/trends?from=2026-11-28&to=2026-11-28`).expect(200);
+      const empty = (await get(`/api/rows/${id}/trends?from=2026-11-28&to=2026-11-28`).expect(200)).body;
+      expect(empty.columns).toEqual([]);
+      // both ends are inclusive: a run on the `to` day, and on the one day of a from === to range, is in
+      const ids = (body: { columns: { runId: string }[] }) => body.columns.map((c) => c.runId);
+      expect(ids((await get(`/api/rows/${id}/trends?from=2026-11-21&to=2026-11-29`).expect(200)).body)).toEqual([baseRun().runId]);
+      expect(ids((await get(`/api/rows/${id}/trends?from=2026-11-29&to=2026-11-29`).expect(200)).body)).toEqual([baseRun().runId]);
     });
   });
 

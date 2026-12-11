@@ -478,7 +478,9 @@ test("conflicted PR: failed, the conflicting files in loop.json", async () => {
   const loop = await drive(s, w);
   assert.equal(loop.outcome, "failed");
   assert.deepEqual(loop.conflicts, ["audits/coverage.json"]);
-  assert.match(loop.reason, /conflict/);
+  // An audits PR gets no resolve session, so its reason is GitHub's, never the resolve-session text a fix PR gets.
+  assert.match(loop.reason, /: GitHub reports conflicts \(audits\/coverage\.json\); PR left open/);
+  assert.doesNotMatch(loop.reason, /resolve session/);
   assert.ok(count(w, /merge --abort/) >= 1);
   assert.equal(count(w, /gh pr merge/), 0);
 });
@@ -502,6 +504,22 @@ test("gh pr merge refused: failed", async () => {
   assert.equal(loop.outcome, "failed");
   assert.match(loop.reason, /gh pr merge/);
   assert.match(loop.reason, /prohibits/);
+});
+
+test("a behind fix PR whose merge fails without leaving a conflict: aborted and failed with the last stderr line, no resolve session, PR left open", async () => {
+  const s = setup({ maxRounds: 1 });
+  const w = world(s, {
+    views: { fix: ["behind"] },
+    conflicts: [],
+    script: [{ match: /merge --no-edit origin\/main/, result: { status: 128, stderr: "fatal: refusing to merge unrelated histories\n" } }],
+    sessions: [writes(roundJson(1))],
+  });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /^round 1 pr-fix \(PR #11\): merging origin\/main into \S+ conflicts: fatal: refusing to merge unrelated histories; PR left open/);
+  assert.equal(count(w, /^session .*resolve/), 0, "an empty conflict list never starts a resolve session");
+  assert.ok(count(w, /merge --abort/) >= 1);
+  assert.equal(count(w, /gh pr (merge|close) 11/), 0);
 });
 
 test("local update merge conflicts twice: the resolve session runs once, then failed, the PR left open, conflicts filled", async () => {
@@ -1672,6 +1690,44 @@ test("CLI abandon on a driver that ignores SIGTERM: after the wait, abandon writ
   }
 });
 
+test("CLI abandon when the running driver cannot be signalled (EPERM): exit 1 naming the pid, loop.json untouched", async () => {
+  const s = setup();
+  const PID = 999_991;
+  writeLoop(s.dir, { ...readLoop(s.dir).loop, pid: PID, status: "merging" });
+  const before = fs.readFileSync(path.join(s.dir, "loop.json"), "utf8");
+  const signals = [];
+  const kill = (pid, sig) => {
+    signals.push(sig);
+    throw Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+  };
+  const c = capture();
+  const code = await cliMain(["abandon", "--loop", s.dir], { kill, sleep: async () => {}, abandonWaitMs: 300, ...c });
+  assert.equal(code, 1);
+  assert.deepEqual(c.out, [`cannot signal the driver (pid ${PID}): operation not permitted`]);
+  assert.deepEqual(signals, [0, "SIGTERM"], "isRunning counts EPERM as running, then SIGTERM is refused");
+  assert.equal(fs.readFileSync(path.join(s.dir, "loop.json"), "utf8"), before);
+});
+
+test("CLI abandon on a driver that dies on SIGTERM without recording an outcome: abandon writes stopped and says it exited", async () => {
+  const s = setup();
+  const PID = 999_992;
+  writeLoop(s.dir, { ...readLoop(s.dir).loop, pid: PID, status: "merging" });
+  let terminated = false;
+  const kill = (pid, sig) => {
+    assert.equal(pid, PID);
+    if (sig === "SIGTERM") return void (terminated = true);
+    if (terminated) throw Object.assign(new Error("no such process"), { code: "ESRCH" });
+  };
+  const c = capture();
+  const code = await cliMain(["abandon", "--loop", s.dir], { kill, sleep: async () => {}, abandonWaitMs: 300, ...c });
+  assert.equal(code, 0, c.out.join("\n"));
+  const loop = readLoop(s.dir).loop;
+  assert.equal(loop.outcome, "stopped");
+  assert.match(loop.reason, /^abandoned while running; the driver exited without recording an outcome/);
+  assert.doesNotMatch(loop.reason, /did not answer/);
+  assert.equal(loop.status, "done");
+});
+
 test("CLI status: one line per loop", async () => {
   const h = cliHome();
   const c = capture();
@@ -1738,6 +1794,15 @@ test("measure-preflight --launch drops a leading `measure` word: the record star
   assert.equal(r.code, 0, r.out.join("\n"));
   assert.equal(h.rec().status, "started");
   assert.deepEqual(r.out, [`launch ${h.launchId}`]);
+});
+
+test("measure-preflight --launch drops only the leading `measure` word: the words after it still become the dims and depth", async () => {
+  const h = measureHome();
+  const r = await h.pre(["--launch", h.launchId, "measure", "deep", "docs,tests"]);
+  assert.equal(r.code, 0, r.out.join("\n"));
+  const m = await h.cli(["measure", "--repo", h.repoDir, "--loop-id", MEASURE_ID, "--launch", h.launchId, "measure", "deep", "security"]);
+  assert.equal(m.code, 0, m.out.join("\n"));
+  assert.deepEqual(readLoop(h.dir).loop.dims, ["security"]);
 });
 
 test("measure-preflight --launch, auto-merge off: started with allowAutoMerge false, exit 0", async () => {
@@ -2077,6 +2142,23 @@ test("a CI-fix session stopped by the usage limit: the driver waits, the CI fix 
   assert.equal(w.sessions.filter((o) => /ci-fix/.test(o.prompt)).length, 2);
   assert.equal(count(w, /gh pr merge 11 --squash/), 1);
   assert.equal(prCreates(w).filter((c) => /r1-fix/.test(c)).length, 1, "the replay reuses the open fix PR");
+});
+
+test("a usage-limit stop reporting only one signal (the apiError name, or only HTTP 429) is waited out, not failed", async () => {
+  for (const signal of [{ apiError: "usage_limit_reached", apiErrorStatus: null }, { apiError: null, apiErrorStatus: 429 }]) {
+    const s = setup();
+    const reset = START + 30 * MIN;
+    const only = async () => ({ ended: { isError: true, text: LIMIT_TEXT, resetsAt: reset, limitType: "five_hour", ...signal } });
+    const w = world(s, { sessions: [only, writes(roundJson(1, { stop: "reached" }))] });
+    const loop = await runLoop({
+      dir: s.dir, runner: w.runner, spawnSession: w.spawnSession, install: () => ok(), now: () => w.clock.t, pid: 4242,
+      sleep: async (ms) => {
+        w.clock.t += ms;
+      },
+    });
+    assert.equal(loop.outcome, "reached", JSON.stringify(signal));
+    assert.equal(w.sessions.length, 2, JSON.stringify(signal));
+  }
 });
 
 test("a session ending with another API error and no report: failed, no valid round.json, the session's words quoted", async () => {

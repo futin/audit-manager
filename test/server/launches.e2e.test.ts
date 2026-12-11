@@ -87,6 +87,15 @@ describe('launch routes', () => {
       expect(spawn?.body).toEqual({ project: 'app-proj', prompt: record.command, model: 'sonnet', effort: 'high', surface: 'dashboard', permissionMode: 'auto', oneShot: true });
     });
 
+    it('a Desktop launch: spawns on the desktop, not one-shot, and leaves out the model and effort the body does not name', async () => {
+      const body = { kind: 'measure', surface: 'desktop', dims: ['docs'], depth: 'quick', serial: false, full: false };
+      await http().post(`/api/rows/${id}/launches`).send(body).expect(200);
+      const [record] = launches();
+      expect(record).toMatchObject({ surface: 'desktop', status: 'starting', sessionId: 'sess-1' });
+      const spawn = stub.seen.find((s) => s.url === '/api/spawn');
+      expect(spawn?.body).toEqual({ project: 'app-proj', prompt: record.command, surface: 'desktop', permissionMode: 'auto', oneShot: false });
+    });
+
     it('an Improve', async () => {
       const body = { kind: 'improve', surface: 'dashboard', model: 'opus', effort: 'max', dim: 'tests', target: 90, rounds: 2 };
       await http().post(`/api/rows/${id}/launches`).send(body).expect(200);
@@ -219,7 +228,7 @@ describe('launch routes', () => {
     it('hostile or out-of-vocabulary bodies are 400, an unknown row 404, a foreign Host 403', async () => {
       const bad = [{}, 'x', null, { ...measure, kind: '../x' }, { ...measure, model: 'gpt' }, { ...measure, dims: ['nope'] }, { ...measure, dims: [] }, { kind: 'improve', surface: 'desktop' }, { kind: 'improve', surface: 'dashboard', dim: 'tests', target: 50, rounds: 2 }, { ...measure, surface: 'desktop' }];
       for (const b of bad) await http().post(`/api/rows/${id}/launches`).send(b as never).expect(400);
-      await http().post('/api/rows/nope/launches').send(measure).expect(404);
+      await http().post('/api/rows/nope/launches').send(measure).expect(404, { message: 'No such repo.', code: 'no-such-repo' });
       await http().post(`/api/rows/${id}/launches`).set('Host', 'evil.example:4323').send(measure).expect(403);
       expect(() => launches()).toThrow();
     });
@@ -230,7 +239,7 @@ describe('launch routes', () => {
 
     it('no records', async () => {
       expect((await live().expect(200)).body).toEqual({ live: false, repo: null, dims: {}, allowAutoMerge: null, busy: { repo: null, dims: {}, several: null } });
-      await http().get('/api/rows/nope/live').expect(404);
+      await http().get('/api/rows/nope/live').expect(404, { message: 'No such repo.', code: 'no-such-repo' });
     });
 
     it('a Measure with no dims draws one summary box and no card box, before and after the loop names its dims', async () => {
@@ -299,7 +308,24 @@ describe('launch routes', () => {
       const body = (await live().expect(200)).body;
       expect(Object.keys(body.dims)).toEqual(['tests']);
       expect(body.dims.tests.state).toBe('improving');
-      await http().post(`/api/rows/${id}/live/dismiss`).send({ launchId: 'bad-rec' }).expect(404);
+      await http().post(`/api/rows/${id}/live/dismiss`).send({ launchId: 'bad-rec' }).expect(404, { message: 'No such run.', code: 'no-such-run' });
+    });
+
+    // Each fixture below breaks exactly one field-shape guard of wellFormedLaunch / wellFormedLoop, so removing that guard lets the record draw.
+    it.each<[string, 'record' | 'loop', object]>([
+      ['launch dims', 'record', { kind: 'improve', dim: 'docs', dims: 'x' }],
+      ['launch rounds', 'record', { kind: 'improve', dim: 'docs', rounds: '3' }],
+      ['launch allowAutoMerge', 'record', { kind: 'improve', dim: 'docs', allowAutoMerge: 'yes' }],
+      ['loop allowAutoMerge', 'loop', { dimension: 'docs', allowAutoMerge: 'yes' }],
+      ['loop maxRounds', 'loop', { dimension: 'docs', maxRounds: '3' }],
+      ['loop dims', 'loop', { dimension: 'docs', dims: 'x' }],
+      ['loop step round', 'loop', { dimension: 'docs', step: { round: '2' } }]
+    ])('a record or loop.json failing only its %s guard is skipped', async (_n, which, extra) => {
+      writeLoop('good', { dimension: 'tests', rounds: [{ n: 1, score: 80 }] });
+      if (which === 'record') writeRecord('bad-one', extra);
+      else writeLoop('bad-one', extra);
+      const body = (await live().expect(200)).body;
+      expect(Object.keys(body.dims)).toEqual(['tests']);
     });
 
     it('GET live with docs and tests loops live: busy.dims has exactly those, in dimension order, and repo names both', async () => {
@@ -415,9 +441,10 @@ describe('launch routes', () => {
       await dismiss({ launchId: '../x' }).expect(400);
       await dismiss({ launchId: 7 }).expect(400);
       await dismiss('x').expect(400);
-      await dismiss({ launchId: 'missing' }).expect(404);
-      await dismiss({ loopId: 'missing' }).expect(404);
-      await http().post('/api/rows/nope/live/dismiss').send({ launchId: 'x' }).expect(404);
+      // The two 404s carry different codes, and the client branches on them (RunView checks no-such-run).
+      await dismiss({ launchId: 'missing' }).expect(404, { message: 'No such run.', code: 'no-such-run' });
+      await dismiss({ loopId: 'missing' }).expect(404, { message: 'No such run.', code: 'no-such-run' });
+      await http().post('/api/rows/nope/live/dismiss').send({ launchId: 'x' }).expect(404, { message: 'No such repo.', code: 'no-such-repo' });
     });
   });
 

@@ -28,6 +28,9 @@ test("readLedger: each unusable cause, missing, and a good ledger", () => {
   const good = { schema: 1, scope: ".", lastFull: null, runs: {}, entries: {} };
   assert.deepEqual(readLedger(tmpFile(JSON.stringify(good)), { scope: "packages/api" }), { unusable: "scope differs" });
   assert.deepEqual(readLedger(tmpFile("not json {"), { scope: "." }), { unusable: "invalid JSON" });
+  for (const body of ["null", "[]", "42", '"coverage"', "true"]) {
+    assert.deepEqual(readLedger(tmpFile(body), { scope: "." }), { unusable: "invalid JSON" }, body);
+  }
   assert.deepEqual(readLedger(path.join(os.tmpdir(), "audit-ledger-absent", "coverage.json"), { scope: "." }), { missing: true });
   assert.deepEqual(readLedger(tmpFile(JSON.stringify(good)), { scope: "." }), { ledger: good });
 });
