@@ -212,6 +212,15 @@ test("with AM_HOME unset, a folder under the OS temp dir is warned about and nev
   assert.ok(!fs.existsSync(r.file));
 });
 
+test("with AM_HOME unset and an unresolvable OS temp dir, the guard fails open and the folder registers", () => {
+  const s = sandbox();
+  const repo = mk(s.root, "repo-a");
+  const r = runNoAmHome(["--repo", repo], s, { TMPDIR: path.join(s.root, "no-such-tmp") });
+  assert.equal(r.code, 0);
+  assert.equal(r.stderr, "");
+  assert.equal(readJson(r.file).repos[0].path, fs.realpathSync(repo));
+});
+
 test("with AM_HOME unset, --remove of a temp-dir folder is still allowed", () => {
   const s = sandbox();
   const repo = mk(s.root, "repo-a");
