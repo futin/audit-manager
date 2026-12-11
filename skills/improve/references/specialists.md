@@ -38,6 +38,19 @@ Then the round's findings, as step 3 says. A `docs-sync:<doc path>` finding (fil
 work: it is `addressed` when the pass read that doc and step 4 will stamp it. When the round's other fixes change one of that doc's sources, step 4 cannot
 stamp it: record it `skipped`, note `sources changed by this round's fixes; the next round stamps it`.
 
+A `docs-budget:<doc path>` finding (the census files it for a planned doc over its prose-line cap) and an unkeyed *Restates code* finding (the auditor
+cites a section's first line) are fixed with docs-sync's trim procedure, `$CLAUDE_SKILL_DIR/../docs-sync/references/trim.md`, under its *Unattended* rules:
+apply the cut list without asking, edit only the doc, and never write an exemption (no `budget:` / `budget-reason:` plan edit).
+
+- `docs-budget:` finding: `addressed` once the trimmed doc is under its cap (re-run the checker); otherwise `skipped`, note
+  `needs an exemption: <what earning content keeps it over>`, after trimming as far as the rule allows.
+- *Restates code* finding: `addressed` when the cited section is deleted or cut to only its earning sentences; `disputed` when it is not a restatement —
+  note `earns its place: <contract|decision|ops fact>`, citing the section's `file:line`; change nothing, it stays open. An `addressed` one needs no
+  further proof: the next audit's known-findings re-check drops it once the cited line no longer holds the claim.
+
+Order: the maintenance pass (steps 1-4 above) runs first, then the trims, then the round's step 4 stamps as today. A trim edits prose only, so it never
+changes a source; a doc whose sources the round's other fixes changed stays unstamped, trimmed or not.
+
 ### Guardrails
 
 - All of docs-sync's hard guardrails (its `## Hard guardrails` section), unchanged. Two bite hardest in an unattended round: never stamp a doc whose diff you
@@ -50,7 +63,8 @@ stamp it: record it `skipped`, note `sources changed by this round's fixes; the 
   record the finding it causes `skipped`, note `needs a person: docs-sync layout`.
 - docs-sync's other questions, answered — ask none of them. *Which merge style?* Squash: the driver merges every PR with `gh pr merge --squash`, so docs
   stamp at the base commit as the round's step 4 says. *Set the mechanism up?* Never bootstrap: a repo without a plan is a skip (see *Skill*). *The doc's
-  structure is now wrong?* Reconcile what the diff allows, restructure nothing, and record the finding `skipped`, note `needs a person: restructure`.
+  structure is now wrong?* Reconcile what the diff allows, restructure nothing (the trim procedure's in-doc deletions are its one exception), and record the
+  finding `skipped`, note `needs a person: restructure`.
 
 ### Done check
 
