@@ -294,10 +294,10 @@ export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full,
     }
 
     const entryOf = (rel) => ledger.entries?.[rel]?.[dim];
-    // A docs-sync planned doc that is not `current` is re-read whatever the ledger holds for its content: its sources moved, or it was never verified,
-    // though the file itself did not change. Only a census made with a plan carries `sync`.
+    // A docs-sync planned doc that is not `current`, or is over its prose-line budget, is re-read whatever the ledger holds for its content: its sources
+    // moved, it was never verified, or it must be trimmed, though the file itself did not change. Only a census made with a plan carries `sync`.
     const unsynced = new Set(
-      dim === "docs" ? (census.docs?.docs ?? []).filter((d) => d.sync && d.sync.state !== "current").map((d) => d.path) : [],
+      dim === "docs" ? (census.docs?.docs ?? []).filter((d) => d.sync && (d.sync.state !== "current" || d.overBudget === true)).map((d) => d.path) : [],
     );
     const changed = [];
     const dependents = [];

@@ -463,3 +463,15 @@ test("docs-sync: without sync (no plan) both covered docs follow the ledger", ()
   assert.ok(!docs.changed.includes("docs/a.md"));
   assert.ok(!docs.changed.includes("docs/b.md"));
 });
+
+test("docs-sync: an over-budget current planned doc is changed though the ledger covers it; a within-budget one is not", () => {
+  const { dir, head } = makeRepo({ "docs/a.md": "# a\n", "docs/b.md": "# b\n", "src/x.ts": "export const x = 1;\n" });
+  const run = makeRunId(NOW, head);
+  const census = runCensus(dir);
+  for (const d of census.docs.docs) d.sync = { state: "current", sources: [] };
+  census.docs.docs.find((d) => d.path === "docs/a.md").overBudget = true;
+  const entries = cover(dir, ["docs/a.md", "docs/b.md"], ["docs"], { run });
+  const docs = scopeOf(dir, ledgerOf({ [run]: { date: "2026-11-01", commit: head, dirty: false } }, entries), { census, dims: ["docs"] }).dims.docs;
+  assert.ok(docs.changed.includes("docs/a.md"));
+  assert.ok(!docs.changed.includes("docs/b.md"));
+});

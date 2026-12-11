@@ -913,8 +913,12 @@ function buildDocs(ctx) {
   const sync = docsSyncState(ctx);
   if (sync?.plan) {
     const docs = sync.entries.map(({ rel, entry }) => {
-      const { path: _path, deadLinks, ...state } = entry;
-      return { ...analyzeDoc(ctx, rel), sync: state, syncDeadLinks: deadLinks };
+      const { path: _path, deadLinks, lines, budget, overBudget, ...state } = entry;
+      // The budget fields sit beside `sync`, like the dead links, and only when the snapshot gave them (an unplanned or missing doc has none).
+      return {
+        ...analyzeDoc(ctx, rel), sync: state, syncDeadLinks: deadLinks,
+        ...(lines !== undefined ? { lines } : {}), ...(budget !== undefined ? { budget } : {}), ...(overBudget !== undefined ? { overBudget } : {}),
+      };
     });
     return { docs, plan: sync.plan };
   }
