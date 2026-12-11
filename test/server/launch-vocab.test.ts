@@ -84,6 +84,25 @@ describe('validateLaunchBody', () => {
     expect(validateLaunchBody(body, ctx)).toEqual({ error });
   });
 
+  // The same for the remaining rules, which the loose table above would let a neighbouring rule absorb: with the dim-name rule gone the applicable rule
+  // still rejects `nope`, with the object guard gone the kind rule still rejects 'x', and so on.
+  it.each<[string, unknown, string]>([
+    ['not an object', 'x', 'the launch body must be an object'],
+    ['an array body', [], 'the launch body must be an object'],
+    ['kind fix', { ...measure(), kind: 'fix' }, 'kind must be measure or improve'],
+    ['surface cloud', measure({ surface: 'cloud' }), 'surface must be dashboard or desktop'],
+    ['model on desktop', measure({ surface: 'desktop', model: 'opus' }), 'the desktop app uses its own model and effort'],
+    ['unknown dim', improve({ dim: 'nope' }), 'dim must be one dimension name'],
+    ['non-boolean full', measure({ depth: 'deep', full: 'yes' }), 'full must be true or false'],
+    ['non-boolean serial', measure({ serial: 'yes' }), 'serial must be true or false'],
+    ['depth medium', measure({ depth: 'medium' }), 'depth must be quick or deep'],
+    ['full with quick', measure({ full: true }), 'full needs deep'],
+    ['empty dims', measure({ dims: [] }), 'dims must be null (every dimension) or a non-empty list'],
+    ['unknown measure dim', measure({ dims: ['nope'] }), 'dims must be dimension names']
+  ])('rejects %s with the exact message', (_n, body, error) => {
+    expect(validateLaunchBody(body, ctx)).toEqual({ error });
+  });
+
   const valid: [string, Record<string, unknown>][] = [
     ['measure all', measure()],
     ['measure deep full serial dims', measure({ depth: 'deep', full: true, serial: true, dims: ['tests', 'docs'], model: 'fable', effort: 'xhigh' })],

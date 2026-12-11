@@ -15,10 +15,15 @@ const SKILL_TS = path.join(SKILL_DIR, "..", "..", "server", "src", "skill", "ski
 /** The `load('<file>.mjs')` names in the board's skill bridge — read as text, so this suite never imports app code. */
 const boardRoots = () => [...fs.readFileSync(SKILL_TS, "utf8").matchAll(/\bload\(\s*['"]([^'"]+\.mjs)['"]\s*\)/g)].map((m) => m[1]);
 
-/** Relative `./x.mjs` specifiers of every static `import … from` / `export … from` in `file`, multi-line import lists included. */
+/**
+ * Relative `./x.mjs` and `../y/x.mjs` specifiers of every static `import … from` / `export … from` in `file`, multi-line import lists included. Each is
+ * returned relative to the audit skill folder, so `../audit/ledger.mjs` from `state.mjs` is `ledger.mjs` and a `../docs-sync/…` edge is followed too.
+ */
 function relativeImports(file) {
   const src = fs.readFileSync(path.join(SKILL_DIR, file), "utf8");
-  return [...src.matchAll(/^\s*(?:import|export)\b[^;]*?\bfrom\s*["'](\.\/[^"']+)["']|^\s*import\s*["'](\.\/[^"']+)["']/gm)].map((m) => (m[1] ?? m[2]).slice(2));
+  const from = path.dirname(path.join(SKILL_DIR, file));
+  return [...src.matchAll(/^\s*(?:import|export)\b[^;]*?\bfrom\s*["'](\.\.?\/[^"']+)["']|^\s*import\s*["'](\.\.?\/[^"']+)["']/gm)].map((m) =>
+    path.relative(SKILL_DIR, path.resolve(from, m[1] ?? m[2])).split(path.sep).join("/"));
 }
 
 /** Every skill module reachable from `roots` through relative static imports. */
@@ -42,9 +47,9 @@ test("skill.ts loads exactly run-schema, dimensions, register, grade, report-nam
   assert.deepEqual(boardRoots().sort(), ["dimensions.mjs", "grade.mjs", "launch-record.mjs", "register.mjs", "report-name.mjs", "run-schema.mjs", "state.mjs"]);
 });
 
-test("the board's modules reach none of runjson, checkpoint, reads, record, ledger or census", () => {
+test("the board's modules reach none of runjson, checkpoint, reads, record, ledger, census or provenance (a `../` edge counts)", () => {
   const reached = graph(boardRoots());
-  for (const f of ["runjson.mjs", "checkpoint.mjs", "reads.mjs", "record.mjs", "ledger.mjs", "census.mjs"]) {
+  for (const f of ["runjson.mjs", "checkpoint.mjs", "reads.mjs", "record.mjs", "ledger.mjs", "census.mjs", "../docs-sync/tools/provenance.mjs"]) {
     assert.ok(!reached.has(f), `${f} reached: ${[...reached].join(", ")}`);
   }
 });
@@ -55,7 +60,12 @@ test("the scan reaches runjson's own imports from runjson.mjs (it is not blind)"
 });
 
 test("dimensions.mjs, lines.mjs, report-name.mjs and run-schema.mjs import nothing", () => {
-  for (const f of ["dimensions.mjs", "lines.mjs", "report-name.mjs", "run-schema.mjs"]) assert.doesNotMatch(fs.readFileSync(path.join(SKILL_DIR, f), "utf8"), /^\s*import\b/m, f);
+  for (const f of ["dimensions.mjs", "lines.mjs", "report-name.mjs", "run-schema.mjs"]) assert.doesNotMatch(fs.readFileSync(path.join(SKILL_DIR, f), "utf8"), /^\s*(?:import\b|export\b[^;]*?\bfrom\b)/m, f);
+});
+
+test("the import scan follows a ../ specifier (the docs-sync md-links edge of census.mjs)", () => {
+  assert.ok(relativeImports("census.mjs").includes("../docs-sync/tools/md-links.mjs"));
+  assert.ok(graph(["census.mjs"]).has("../docs-sync/tools/md-links.mjs"));
 });
 
 test("state.mjs imports only grade, dimensions, run-schema and report-name", () => {

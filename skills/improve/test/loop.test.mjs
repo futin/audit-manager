@@ -504,6 +504,22 @@ test("gh pr merge refused: failed", async () => {
   assert.match(loop.reason, /prohibits/);
 });
 
+test("a behind fix PR whose merge fails without leaving a conflict: aborted and failed with the last stderr line, no resolve session, PR left open", async () => {
+  const s = setup({ maxRounds: 1 });
+  const w = world(s, {
+    views: { fix: ["behind"] },
+    conflicts: [],
+    script: [{ match: /merge --no-edit origin\/main/, result: { status: 128, stderr: "fatal: refusing to merge unrelated histories\n" } }],
+    sessions: [writes(roundJson(1))],
+  });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /^round 1 pr-fix \(PR #11\): merging origin\/main into \S+ conflicts: fatal: refusing to merge unrelated histories; PR left open/);
+  assert.equal(count(w, /^session .*resolve/), 0, "an empty conflict list never starts a resolve session");
+  assert.ok(count(w, /merge --abort/) >= 1);
+  assert.equal(count(w, /gh pr (merge|close) 11/), 0);
+});
+
 test("local update merge conflicts twice: the resolve session runs once, then failed, the PR left open, conflicts filled", async () => {
   const s = setup({ maxRounds: 1 });
   const w = world(s, {
@@ -1740,6 +1756,15 @@ test("measure-preflight --launch drops a leading `measure` word: the record star
   assert.deepEqual(r.out, [`launch ${h.launchId}`]);
 });
 
+test("measure-preflight --launch drops only the leading `measure` word: the words after it still become the dims and depth", async () => {
+  const h = measureHome();
+  const r = await h.pre(["--launch", h.launchId, "measure", "deep", "docs,tests"]);
+  assert.equal(r.code, 0, r.out.join("\n"));
+  const m = await h.cli(["measure", "--repo", h.repoDir, "--loop-id", MEASURE_ID, "--launch", h.launchId, "measure", "deep", "security"]);
+  assert.equal(m.code, 0, m.out.join("\n"));
+  assert.deepEqual(readLoop(h.dir).loop.dims, ["security"]);
+});
+
 test("measure-preflight --launch, auto-merge off: started with allowAutoMerge false, exit 0", async () => {
   const h = measureHome({ autoMerge: false });
   const r = await h.pre(["--launch", h.launchId]);
@@ -2077,6 +2102,23 @@ test("a CI-fix session stopped by the usage limit: the driver waits, the CI fix 
   assert.equal(w.sessions.filter((o) => /ci-fix/.test(o.prompt)).length, 2);
   assert.equal(count(w, /gh pr merge 11 --squash/), 1);
   assert.equal(prCreates(w).filter((c) => /r1-fix/.test(c)).length, 1, "the replay reuses the open fix PR");
+});
+
+test("a usage-limit stop reporting only one signal (the apiError name, or only HTTP 429) is waited out, not failed", async () => {
+  for (const signal of [{ apiError: "usage_limit_reached", apiErrorStatus: null }, { apiError: null, apiErrorStatus: 429 }]) {
+    const s = setup();
+    const reset = START + 30 * MIN;
+    const only = async () => ({ ended: { isError: true, text: LIMIT_TEXT, resetsAt: reset, limitType: "five_hour", ...signal } });
+    const w = world(s, { sessions: [only, writes(roundJson(1, { stop: "reached" }))] });
+    const loop = await runLoop({
+      dir: s.dir, runner: w.runner, spawnSession: w.spawnSession, install: () => ok(), now: () => w.clock.t, pid: 4242,
+      sleep: async (ms) => {
+        w.clock.t += ms;
+      },
+    });
+    assert.equal(loop.outcome, "reached", JSON.stringify(signal));
+    assert.equal(w.sessions.length, 2, JSON.stringify(signal));
+  }
 });
 
 test("a session ending with another API error and no report: failed, no valid round.json, the session's words quoted", async () => {

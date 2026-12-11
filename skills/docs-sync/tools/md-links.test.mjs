@@ -105,6 +105,10 @@ test("parseLinks: line, raw, path and anchor per inline link; <…> keeps spaces
   ]);
 });
 
+test("parseLinks: a target ending in a bare # keeps its path and has a null anchor, not an empty one", () => {
+  assert.deepEqual(parseLinks("[x](a.md#)"), [{ line: 1, raw: "a.md#", path: "a.md", anchor: null }]);
+});
+
 test("parseLinks: a bare target with a space and no quoted title is not a link (CommonMark); single-quoted and (…) titles are dropped", () => {
   assert.deepEqual(parseLinks("[a](x y.md)"), []);
   assert.deepEqual(linkTargets("[a](x.md 't') [b](y.md (t)) [c]( z.md )"), ["x.md", "y.md", "z.md"]);

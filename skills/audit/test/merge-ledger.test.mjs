@@ -51,6 +51,17 @@ test("mergeLedgers: header — later lastFull, runs union, disjoint entries kept
   assert.throws(() => mergeLedgers(a, { ...b, schema: 2 }, new Map()), /unknown schema version 2/);
 });
 
+test("mergeLedgers: a run that no entry refers to is dropped from the merged runs table, from either side", () => {
+  const a = L({ "a.ts": { bugs: e({ run: "RA" }) } }, { RA: row("2026-11-01"), RSTALE_A: row("2026-11-01") });
+  const b = L({ "b.ts": { docs: e({ run: "RB" }) } }, { RB: row("2026-11-02"), RSTALE_B: row("2026-11-02") });
+  const m = mergeLedgers(a, b, new Map());
+  assert.deepEqual(Object.keys(m.runs).sort(), ["RA", "RB"]);
+  // a run whose entry lost the pick is unreferenced too
+  const x = L({ "x.ts": { bugs: e({ run: "RLOSE", tier: "quick" }) } }, { RLOSE: row("2026-11-01") });
+  const y = L({ "x.ts": { bugs: e({ run: "RWIN", tier: "deep" }) } }, { RWIN: row("2026-11-01") });
+  assert.deepEqual(Object.keys(mergeLedgers(x, y, new Map([["x.ts", "v1"]])).runs), ["RWIN"]);
+});
+
 function git(dir, ...args) {
   return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 }

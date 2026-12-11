@@ -33,6 +33,9 @@ test("measure: the /audit words in any order", () => {
   assert.deepEqual(parseRequest(["measure"]), { kind: "measure", depth: "quick", serial: false, full: false, dims: null });
   assert.deepEqual(parseRequest(["measure", "docs", "deep"]), { kind: "measure", depth: "deep", serial: false, full: false, dims: ["docs"] });
 });
+test("measure: a repeated dimension name is listed once", () => {
+  assert.deepEqual(parseRequest(["measure", "tests,tests,docs,tests"]).dims, ["tests", "docs"]);
+});
 test("measure: full without deep, an unknown token, an unknown dimension, a second dimension list", () => {
   assert.deepEqual(parseRequest(["measure", "full"]), { error: "full needs deep: only a deep audit reads the coverage ledger" });
   bad(["measure", "fast"], /unknown dimension "fast"/);

@@ -302,6 +302,23 @@ describe('launch routes', () => {
       await http().post(`/api/rows/${id}/live/dismiss`).send({ launchId: 'bad-rec' }).expect(404);
     });
 
+    // Each fixture below breaks exactly one field-shape guard of wellFormedLaunch / wellFormedLoop, so removing that guard lets the record draw.
+    it.each<[string, 'record' | 'loop', object]>([
+      ['launch dims', 'record', { kind: 'improve', dim: 'docs', dims: 'x' }],
+      ['launch rounds', 'record', { kind: 'improve', dim: 'docs', rounds: '3' }],
+      ['launch allowAutoMerge', 'record', { kind: 'improve', dim: 'docs', allowAutoMerge: 'yes' }],
+      ['loop allowAutoMerge', 'loop', { dimension: 'docs', allowAutoMerge: 'yes' }],
+      ['loop maxRounds', 'loop', { dimension: 'docs', maxRounds: '3' }],
+      ['loop dims', 'loop', { dimension: 'docs', dims: 'x' }],
+      ['loop step round', 'loop', { dimension: 'docs', step: { round: '2' } }]
+    ])('a record or loop.json failing only its %s guard is skipped', async (_n, which, extra) => {
+      writeLoop('good', { dimension: 'tests', rounds: [{ n: 1, score: 80 }] });
+      if (which === 'record') writeRecord('bad-one', extra);
+      else writeLoop('bad-one', extra);
+      const body = (await live().expect(200)).body;
+      expect(Object.keys(body.dims)).toEqual(['tests']);
+    });
+
     it('GET live with docs and tests loops live: busy.dims has exactly those, in dimension order, and repo names both', async () => {
       writeLoop('A-docs', { dimension: 'docs' });
       writeLoop('B-tests', { dimension: 'tests' });

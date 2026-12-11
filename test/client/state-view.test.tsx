@@ -269,7 +269,19 @@ describe('StateView measurements', () => {
     expect(table.getByText('7 dimensions')).toBeInTheDocument();
     expect(table.getByText('2 dimensions')).toBeInTheDocument();
     expect(table.queryByText('architecture')).toBeNull();
-    expect(table.getAllByText('security').length).toBeGreaterThan(0);
+    const row = table.getByText('2 dimensions').closest('[role="row"]') as HTMLElement;
+    const measured = within(row).getAllByRole('cell')[2] as HTMLElement;
+    expect(Array.from(measured.querySelectorAll('.pill')).map((p) => p.textContent)).toEqual(['fe-be', 'security']);
+  });
+
+  it('says "none scored" for a record whose dimension list is empty, with no chips', async () => {
+    const data = workedExample();
+    data.measurements = [measurement('2026-12-03', { dims: [], dimCount: 0 })];
+    await renderState(data);
+    const table = within(screen.getByRole('table', { name: 'Runs that built the state' }));
+    const row = table.getByText('none scored').closest('[role="row"]') as HTMLElement;
+    expect(within(row).getAllByRole('cell')[2]?.querySelectorAll('.pill')).toHaveLength(0);
+    expect(table.queryByText('every dimension')).toBeNull();
   });
 });
 

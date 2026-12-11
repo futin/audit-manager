@@ -90,6 +90,18 @@ describe('toBox: the §6 table', () => {
     expect(end('failed', { reason: 'checks failed' })).toMatchObject({ state: 'failed', head: 'Failed', tone: 'red', reason: 'checks failed' });
   });
 
+  it('an ended Improve with no scored round draws the score-less heads', () => {
+    const end = (outcome: string) => box(launch({ kind: 'improve' }), loop({ outcome, rounds: [{ n: 1 }] }), { state: 'ended' });
+    expect(end('reached').head).toBe('Reached');
+    expect(end('budget').head).toBe('Stopped · budget');
+    expect(end('stalled').head).toBe('Stopped · stalled');
+  });
+
+  it('a live Improve with no round cap draws "Improving · N" without "of"', () => {
+    const b = box(launch({ kind: 'improve', rounds: undefined }), loop({ maxRounds: undefined, step: { round: 2, at: 'session' } }));
+    expect(b.head).toBe('Improving · 2');
+  });
+
   it('an ended run with no outcome draws Stopped; an outcome the table does not know draws Failed', () => {
     expect(box(launch({ kind: 'improve' }), loop(), { state: 'ended' })).toMatchObject({ state: 'stopped', head: 'Stopped', tone: 'grey', dismissable: true });
     const odd = box(launch({ kind: 'improve' }), loop({ outcome: 'exploded', reason: 'who knows' }), { state: 'ended' });

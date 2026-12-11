@@ -425,6 +425,31 @@ test("CLI: a landing record that fails validateRun → exit 1, one stderr line s
   assert.equal(status(dir), before);
 });
 
+test("CLI: a parseable record that is not schema 1, or fails validateRun, is skipped, not counted as another record (it carries the landing run id yet no duplicate Refusal)", () => {
+  const { dir } = scenario({
+    defaultFiles: () => ({
+      "audits/2026-12-07-audit.json": json({ ...mkRun(ID_L, "docs", { rel: "audits/2026-12-07-audit.json" }), schema: 2 }),
+      "audits/2026-12-08-audit.json": json({ ...mkRun(ID_L, "docs", { rel: "audits/2026-12-08-audit.json" }), findings: [{ id: "x" }] }),
+    }),
+    landingFiles: (base) => ({ [NAME_B]: json(mkRun(ID_L, "tests", { commit: base, rel: NAME_B })) }),
+  });
+  assert.deepEqual(reconcileLand({ repo: dir, recordRel: NAME_B, defaultRef: "main", landingRef: "landing" }), { record: NAME_B });
+  assert.deepEqual(readJson(dir, NAME_B).state.basis, [ID_L], "neither skipped record is in the basis");
+});
+
+test("reconcileLand: a landing record whose name the default side holds only as a .md moves, and nothing of it stays under the old name (rm + unstage)", () => {
+  const { dir } = scenario({
+    defaultFiles: () => ({ [mdOf(NAME_A)]: "# default report\n" }),
+    landingFiles: (base) => ({ [NAME_A]: json(mkRun(ID_L, "tests", { commit: base })), "audits/coverage.json": ledgerOf("tests", ID_L, "server/index.ts") }),
+  });
+  assert.equal(git(dir, "ls-files", "--", NAME_A).trim(), NAME_A, "fixture: the merge put the landing .json under the taken name");
+  assert.deepEqual(reconcileLand({ repo: dir, recordRel: NAME_A, defaultRef: "main", landingRef: "landing" }), { record: NAME_B });
+  assert.equal(fs.existsSync(path.join(dir, NAME_A)), false, "the old-name .json is removed from the tree");
+  assert.equal(git(dir, "ls-files", "--", NAME_A), "", "and from the index");
+  assert.equal(readText(dir, mdOf(NAME_A)), "# default report\n", "the default side's .md is untouched");
+  assert.equal(readJson(dir, NAME_B).runId, ID_L);
+});
+
 test("CLI: a record on the tree that does not parse is a Refusal naming it, never skipped", () => {
   const { dir } = scenario({
     defaultFiles: () => ({ [NAME_A]: "{nope\n" }),

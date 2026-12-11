@@ -447,6 +447,22 @@ test("regex literals and JSX text holding /* do not open a comment", () => {
   assert.deepEqual(m.largest[0], { file: "components/archive/A.tsx", lines: 4 });
 });
 
+test("a `/` that divides does not start a regex: a commented import after it is not an edge", () => {
+  const m = scan(
+    tree({
+      "components/archive/A.tsx": ["const a = x / y; // import L from '../board/L'", "const b = (x) / 2; // import M from '../board/M'"].join("\n"),
+    }),
+  );
+  assert.equal(edge(m, "components/archive", "components/board"), undefined);
+});
+
+test("a `/` after return, typeof or case opens a regex: a `/*` inside it does not hide the import below", () => {
+  for (const kw of ["return", "typeof", "case"]) {
+    const m = scan(tree({ "components/archive/A.tsx": [`function f(s) { ${kw} /[/*]/ }`, "const L = () => import('../board/L') /* end */"].join("\n") }));
+    assert.ok(edge(m, "components/archive", "components/board"), kw);
+  }
+});
+
 test("dot dirs, coverage and out are not scanned", () => {
   const m = scan(tree({ "lib/a.ts": "", ".next/server/x.js": "import a from '../../lib/a'\n", "coverage/c.js": "", "out/o.js": "" }));
   assert.equal(m.totals.files, 1);
