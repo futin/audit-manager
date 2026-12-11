@@ -21,6 +21,7 @@ without a valid one fails the loop.
 - **Never delete true content** — a doc, a section, a test, working code — so that a finding, or the lines it is counted against, disappears. Make the claim
   true instead. The one exception is the docs specialist's trim under docs-sync `references/trim.md`: it deletes only doc prose that restates code, never a
   contract, decision or operational fact, so it hides no finding (the content stays in the code).
+- **Never write `.tests-sync/snapshot.json`** — not in a measure, not in step 4, not in CI-fix mode. A round measures into `<loopDir>`, never stamps.
 - **Never amend or rebase a commit.** Every commit is a new one: a stamp records a commit, and the driver pushes fast-forward only.
 - **Nothing left running.** Start no background shell command (`run_in_background`, `&`, `nohup`), and never end your turn while a command or an agent —
   `/audit`'s auditors included — is still running: a headless session ends with its turn, and whatever it started dies with it.
@@ -65,11 +66,33 @@ Shell state does not carry over between commands: write every value you note bel
    - normally `git rev-parse HEAD` — the driver started you detached at the newest default-branch commit;
    - with `resume-audit <runFile>`: `git switch improve/<loopId>/r<n>-audit`, check that `audits/<runFile>` exists (if not, end without round.json), and
      take `git rev-parse HEAD~1`, the commit that branch was cut from.
-4. Read the repo's `CLAUDE.md` (or `AGENTS.md`) for two things: the command that runs its checks, and any file it says changes only with a spec.
+4. Write the session clock, in every session (a resumed one too), overwriting: `date -u +%s > <loopDir>/session-r<n>.start`.
+   The fix step's time budget counts from it.
+5. Read the repo's `CLAUDE.md` (or `AGENTS.md`) for two things: the command that runs its checks, and any file it says changes only with a spec.
 
 ## 1. Audit
 
-Skipped with `resume-audit`: that round's audit is the committed one (`run` = `<runFile>`, `reused` false, the audits branch exists).
+Skipped with `resume-audit`: that round's audit is the committed one (`run` = `<runFile>`, `reused` false, the audits branch exists). The coverage measure for a
+resumed round moves to step 3.
+
+**Tests with a plan.** When `<dim>` is `tests` and the repo has `.tests-sync/plan.json`, the `--reusable` check below is skipped (a reused record carries a
+stale or unmeasured coverage section) and the audit gets fresh numbers instead. Ensure `<loopDir>/coverage-r<n>.json` is a measure of `<base>`: when the
+file is absent, or does not parse to `{ schema: 1, commit, suites, files }` with `commit` equal to `<base>`, run
+
+    node "$CLAUDE_SKILL_DIR/../tests-sync/tools/tests-sync.mjs" measure --json <loopDir>/coverage-r<n>.json
+
+with Bash `timeout` 600000. Wait for the command to exit; if the harness moves it to the background, wait for its completion notice, and check the exit
+code before reading the file. Then:
+
+- exit 1 (a suite is red) → go on: the audit files it as *suites failed*;
+- exit 2 → end without round.json, naming the last line of stderr;
+- still running at 600000 ms → kill it by its own pid and end without round.json, naming `tests-sync measure took over 10 min`;
+- `git status --porcelain` prints anything after it → end without round.json, naming those paths (a measure writes nothing in the repo).
+
+Then run the audit with the coverage file: `/audit deep tests --no-trace --tests-coverage <loopDir>/coverage-r<n>.json`, answering its questions by the table
+below, then go on to the *Then* steps below the table: only `audits/` changed, the `switch -C …-audit` branch, the commit. When the record's census reports
+`coverage file unusable`, end without round.json. Without `.tests-sync/plan.json` (and for every other `<dim>`) the
+reuse check and the audit below are unchanged.
 
 Otherwise first ask whether the newest record already on the default branch can be reused:
 
@@ -132,6 +155,11 @@ Make the fix branch at the base commit, and leave every fix **uncommitted** unti
 
 If step 1 made an audits branch, its files leave the work tree with this switch. When you need a finding's full record entry, read it from that branch:
 `git show improve/<loopId>/r<n>-audit:audits/<run>`.
+
+**Resumed tests round.** With `resume-audit` on a `tests` loop whose repo has `.tests-sync/plan.json`, step 1 was skipped, so ensure
+`<loopDir>/coverage-r<n>.json` here, right after that switch and before the specialist's fix step, exactly as step 1's *tests with a plan* block does (same
+validity check against `<base>`, same exit 1 / exit 2 / `tests-sync measure took over 10 min` / dirty-tree endings): the fix step's baseline must be
+measured at `<base>`, and HEAD is back there now.
 
 **Specialist.** Read `$CLAUDE_SKILL_DIR/../improve/references/specialists.md`. If it has a `## <dim>` section, follow it: its *Fix step* runs now, before
 the findings; its *Guardrails* bind the rest of the round; its *Done check* must hold before step 4. Without a section, this step is the generic fixer

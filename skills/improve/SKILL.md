@@ -81,7 +81,18 @@ An audit that ends in an audits-only PR (spec board-run §5.1, §7.1): the words
 3. `node $CLAUDE_SKILL_DIR/loop.mjs measure-id --repo <repo>` prints `loopId <id>` and `worktree <abs path>`; it writes nothing.
 4. A fresh worktree at that path on `origin/<default>`: `git -C <repo> fetch origin <default>` then `git -C <repo> worktree add --detach <path> origin/<default>`.
    Install dependencies there as `/improve`'s round does (the lockfile's manager: `pnpm install --frozen-lockfile`, or `npm ci`; none without a lockfile).
-5. In that worktree run `/audit <the Measure words> --trusted --trace <launchId>` (`--trace <launchId>` is `/audit`'s internal word: it beats the launch
+5. **Tests fresh.** When the Measure words name `tests`, or name no dimension at all (no dimension words count as including `tests`), and the repo has
+   `.tests-sync/plan.json`, first run in that worktree
+
+       node "$CLAUDE_SKILL_DIR/../tests-sync/tools/tests-sync.mjs" measure --json <AM_HOME>/improve/<loopId>/coverage.json
+
+   with Bash `timeout` 600000 (the file lives outside the repo; the measure stamps nothing). Wait for the command to exit; if the harness moves it to the
+   background, wait for its completion notice, and check the exit code before reading the file. Exit 0 or 1 (a suite is red: the audit files it) → add
+   `--tests-coverage <AM_HOME>/improve/<loopId>/coverage.json` to the `/audit` call below. Exit 2, still running at 600000 ms (kill it by its own pid), or
+   a `git status --porcelain` that prints anything → run `/audit` without that flag and put one line in the audits PR body (step 7):
+   `tests graded from the stamp: fresh measure <failed: reason>`. Without a plan, or with other dimensions only, there is no measure.
+
+   Then, in that worktree, run `/audit <the Measure words> --trusted --trace <launchId>` (`--trace <launchId>` is `/audit`'s internal word: it beats the launch
    record instead of making a second one). Headless, pre-answer `/audit`'s monorepo workspace question as `improve-round` does: `all`, keep the root
    census; the trust question: yes; resume a killed run, never a fresh one; no ledger seed; no backlog filing. Any other question: the answer that writes
    nothing outside `audits/`. `--trusted` goes on the census command, as in `improve-round`'s table. If the audit writes no new run record, stop here and
@@ -91,7 +102,8 @@ An audit that ends in an audits-only PR (spec board-run §5.1, §7.1): the words
 7. Write `<AM_HOME>/improve/<loopId>/measure.json` (`AM_HOME` defaults to `~/.audit-manager`): `{ "schema": 1, "run": "<the new run record's file name>",
    "dims": [<the dimensions that record measured>], "prs": { "audit": { "title": "docs: add the <day> audit report", "body": "<…>" } } }`, `<day>` being
    the record's date (`YYYY-MM-DD`). The body is `.github/pull_request_template.md` filled in (keep its `## What's new` and `## Verification` sections), or a
-   short summary when the repo has none. Step 8 validates the file and names it when it is wrong.
+   short summary when the repo has none; add step 5's `tests graded from the stamp: …` line when the fresh measure failed. Step 8 validates the file and
+   names it when it is wrong.
 8. `node $CLAUDE_SKILL_DIR/loop.mjs measure --repo <repo> --loop-id <loopId> --launch <launchId> [<dims>]` writes `loop.json`, writes `loopId` into the
    launch record and spawns the driver detached. Report the loop directory and log it printed, and end the turn: never wait, push, open the PR or merge,
    the driver does all three (it squash-merges when the repo allows auto-merge, otherwise leaves the PR open for the owner). The driver reconciles the

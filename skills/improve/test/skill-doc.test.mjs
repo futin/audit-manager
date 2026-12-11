@@ -113,6 +113,33 @@ test("specialists.md has a ## docs section with exactly the four headings", () =
   assert.match(flat(docs), /docs-sync/);
 });
 
+test("specialists.md has a ## tests section with exactly the four headings", () => {
+  const tests = section(specialists, "tests");
+  const headings = tests.split("\n").filter((l) => /^#{3,} /.test(l)).map((l) => l.replace(/^#+ /, "").trim());
+  assert.deepEqual(headings, ["Skill", "Fix step", "Guardrails", "Done check"]);
+  assert.match(flat(tests), /tests-sync/);
+});
+
+test("the tests section pins its constants and notes", () => {
+  const tests = flat(section(specialists, "tests"));
+  for (const needle of ["--limit 3", "50 minutes", "session-r<n>.start", "guard --round", "needs-human", ".tests-sync/plan.json", "combined diff",
+    "suite red at base: <names>", "batch limit", "time budget", "raised lines <a>→<b>%, branches <c>→<d>%; still below", "needs a person: outside test files",
+    "needs a person: plan exclude", "reverted: suite <name> red",
+    "product bug, see choices"]) {
+    assert.ok(tests.includes(needle), `missing: ${needle}`);
+  }
+  assert.match(tests, /never[^.]*\.tests-sync\/snapshot\.json/i);
+});
+
+test("the tests section's red-base rule skips every finding and writes nothing; still-below is skipped, not addressed", () => {
+  const tests = flat(section(specialists, "tests"));
+  assert.match(tests, /red at base[^]*nothing is written[^]*every `tests` finding[^]*`skipped`[^]*`choices`[^]*needs-human/i);
+  assert.doesNotMatch(tests, /other findings still go to the generic fixer/);
+  assert.match(tests, /`skipped`, note `raised lines <a>→<b>%, branches <c>→<d>%; still below`/);
+  assert.doesNotMatch(tests, /`addressed`, note `raised lines/);
+  assert.match(tests, /raised files but closed none[^.]*needs-human/i);
+});
+
 // The improve skill: what a person types, and what the skill does with the driver's exit codes.
 const improve = fs.readFileSync(path.join(IMPROVE, "SKILL.md"), "utf8");
 
@@ -161,4 +188,61 @@ test("improve documents parallel loops and the hand-merge reconcile command for 
   const s = flat(improve);
   assert.ok(s.includes('node "$CLAUDE_SKILL_DIR/../audit/reconcile-land.mjs" --repo . --record'));
   assert.match(s, /disjoint dimensions/);
+});
+
+test("step 0 writes the session clock", () => {
+  const s = section(round, "0. Start");
+  assert.ok(s.includes("session-r<n>.start"), "no session-r<n>.start");
+  assert.ok(s.includes("date -u +%s"), "no date -u +%s");
+});
+
+test("step 1 measures fresh for tests with a plan", () => {
+  const s = flat(section(round, "1. Audit"));
+  for (const word of [".tests-sync/plan.json", "coverage-r<n>.json", "measure --json", "--tests-coverage", "timeout", "600000", "took over 10 min"]) {
+    assert.ok(s.includes(word), `step 1 does not name ${word}`);
+  }
+  assert.match(s, /`--reusable` check (below )?is skipped/);
+});
+
+test("a resumed round measures at the base in step 3", () => {
+  const paras = section(round, "3. Fix").split(/\n\n/).map(flat);
+  assert.ok(paras.some((p) => p.includes("resume-audit") && p.includes("coverage-r<n>.json")), "no step 3 paragraph names both");
+});
+
+test("the round never stamps tests", () => {
+  const piece = flat(round).split(". ").find((p) => /never/i.test(p) && p.includes(".tests-sync/snapshot.json"));
+  assert.ok(piece, "no sentence says the round never writes .tests-sync/snapshot.json");
+});
+
+test("a repo without a plan keeps today's round", () => {
+  assert.match(flat(section(round, "1. Audit")), /Without `\.tests-sync\/plan\.json`[^.]*unchanged/);
+});
+
+test("PR 3 has landed", () => {
+  const tools = path.join(IMPROVE, "..", "tests-sync");
+  assert.ok(fs.existsSync(path.join(tools, "tools", "worklist.mjs")), "no worklist.mjs");
+  assert.ok(fs.existsSync(path.join(tools, "tools", "fix.mjs")), "no fix.mjs");
+  assert.match(fs.readFileSync(path.join(tools, "SKILL.md"), "utf8"), /^#+ .*Unattended/m);
+});
+
+test("measure measures tests fresh", () => {
+  const s = flat(section(improve, "Measure"));
+  for (const word of ["coverage.json", "measure --json", "--tests-coverage", "600000", "graded from the stamp", ".tests-sync/plan.json"]) {
+    assert.ok(s.includes(word), `the Measure section does not name ${word}`);
+  }
+  assert.match(s, /no dimension[^.]*(counts?|as) (as )?including `?tests`?/i);
+});
+
+test("the tests fix step never gates the round on an addressed finding, only the loop", () => {
+  const tests = flat(section(specialists, "tests"));
+  assert.doesNotMatch(tests, /only when at least one finding is `addressed`/i);
+  assert.match(tests, /the round always goes on to the judgment findings[^.]*step 4/i);
+  assert.match(tests, /the loop goes on only when one finding is `addressed`/i);
+  assert.match(tests, /no `tests-sync:` keys[^.]*judgment findings/i);
+  assert.match(tests, /Each ends `addressed`, or `skipped` with the reason/);
+});
+
+test("the tests-with-a-plan audit goes on to the same post-audit Then steps", () => {
+  const block = flat(round.slice(round.indexOf("**Tests with a plan.**"), round.indexOf("Otherwise first ask")));
+  assert.match(block, /go on to the \*Then\* steps below[^.]*only `audits\/` changed[^.]*`switch -C[^.]*-audit`[^.]*commit/i);
 });
