@@ -223,5 +223,5 @@ The post-merge repair (the driver's last-window check in `skills/improve/loop.mj
     - skills/improve/round.mjs
     - skills/improve/loop.mjs
   kind: subsystem
-  verified: 84036a8bd295abe307e6c256df00614b002cceab
+  verified: 20ed80598ca794bc8c281dad7daa12d6a3cdbce6
 -->

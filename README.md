@@ -134,5 +134,5 @@ Every PR into `main` runs CI: typecheck, build, both suites, a Conventional Comm
     - skills/audit/register.mjs
     - skills/audit/import-legacy.mjs
   kind: readme
-  verified: e3fbfdbde5796355aafe1205e97186480a536d1d
+  verified: 20ed80598ca794bc8c281dad7daa12d6a3cdbce6
 -->
