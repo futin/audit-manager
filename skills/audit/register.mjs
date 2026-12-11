@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Step 6's registry write: records an audited folder in the board's registry.
-// CLI: node register.mjs --repo <path> [--scope <scope>]  — upserts the folder into <AM_HOME or ~/.audit-manager>/registry.json;
+// CLI: node register.mjs --repo <path> [--scope <scope>]  — upserts the folder into <AM_HOME or ~/.audit-manager>/registry.json (a folder under the OS
+//      temp dir is refused while AM_HOME is unset);
 //      node register.mjs --remove --repo <path>           — drops every entry for the folder.
 // Never blocks a run: every failure is one `register.mjs: ` line on stderr and the exit code is always 0. The board's server imports the exports.
 import fs from "node:fs";
@@ -119,6 +120,18 @@ export function saveRegistry(file, registry) {
   }
 }
 
+/** Whether `p` (a realpath) is inside the OS temp dir. */
+function isUnderTmp(p) {
+  let tmp;
+  try {
+    tmp = fs.realpathSync(os.tmpdir());
+  } catch {
+    return false;
+  }
+  const rel = path.relative(tmp, p);
+  return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
+}
+
 const warn = (msg) => process.stderr.write(`register.mjs: ${msg}\n`);
 
 /**
@@ -147,6 +160,9 @@ export function main(argv, env = process.env) {
       target = abs;
     }
     target = identityOf(target);
+
+    // A stray run (a test, a probe) with no AM_HOME would write a throwaway folder into the user's real registry and the board would list it for good.
+    if (!values.remove && !env.AM_HOME && isUnderTmp(target)) return warn(`${target} is under the OS temp dir and AM_HOME is unset — not registered`), 0;
 
     const file = registryFile(env);
     const read = readRegistry(file);

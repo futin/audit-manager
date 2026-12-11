@@ -195,6 +195,36 @@ test("relative and symlinked --repo give one entry", () => {
   assert.equal(repos[0].path, fs.realpathSync(repo));
 });
 
+/** The CLI with no AM_HOME and HOME pointed into the sandbox, so a failing run can never touch the real ~/.audit-manager. */
+function runNoAmHome(args, s, extra = {}) {
+  const fakeHome = path.join(s.root, "fake-home");
+  const env = { ...process.env, HOME: fakeHome, ...extra };
+  delete env.AM_HOME;
+  const r = spawnSync(process.execPath, [SCRIPT, ...args], { env, encoding: "utf8" });
+  return { code: r.status, stderr: r.stderr, file: path.join(fakeHome, ".audit-manager", "registry.json") };
+}
+
+test("with AM_HOME unset, a folder under the OS temp dir is warned about and never registered", () => {
+  const s = sandbox();
+  const r = runNoAmHome(["--repo", mk(s.root, "repo-a")], s);
+  assert.equal(r.code, 0);
+  assert.match(r.stderr, /^register\.mjs: .* is under the OS temp dir and AM_HOME is unset — not registered\n$/);
+  assert.ok(!fs.existsSync(r.file));
+});
+
+test("with AM_HOME unset, --remove of a temp-dir folder is still allowed", () => {
+  const s = sandbox();
+  const repo = mk(s.root, "repo-a");
+  const reg = { schema: 1, repos: [{ path: fs.realpathSync(repo), scope: ".", name: "repo-a", registeredAt: "2026-12-11T00:00:00.000Z", updatedAt: "2026-12-11T00:00:00.000Z" }] };
+  const file = path.join(s.root, "fake-home", ".audit-manager", "registry.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(reg));
+  const r = runNoAmHome(["--remove", "--repo", repo], s);
+  assert.equal(r.code, 0);
+  assert.equal(r.stderr, "");
+  assert.deepEqual(readJson(file).repos, []);
+});
+
 test("AM_HOME honoured", () => {
   const s = sandbox();
   run(["--repo", mk(s.root, "repo-a")], s);
