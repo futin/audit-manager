@@ -1,0 +1,4858 @@
+{
+  "schema": 1,
+  "runId": "20261211T140325-15394e8",
+  "repo": "/Users/andrejajevtic/Documents/custom-projects/audit-manager",
+  "scope": ".",
+  "commit": "15394e8b00b08d7f43f0900c35849d736aaf7bd9",
+  "date": "2026-12-11",
+  "tier": "deep",
+  "serial": false,
+  "mode": {
+    "tests": {
+      "mode": "delta"
+    }
+  },
+  "dims": {
+    "run": [
+      "tests"
+    ],
+    "skipped": [
+      {
+        "dim": "architecture",
+        "reason": "not requested"
+      },
+      {
+        "dim": "fe-be",
+        "reason": "not requested"
+      },
+      {
+        "dim": "db",
+        "reason": "not requested"
+      },
+      {
+        "dim": "runtime",
+        "reason": "not requested"
+      },
+      {
+        "dim": "docs",
+        "reason": "not requested"
+      },
+      {
+        "dim": "bugs",
+        "reason": "not requested"
+      },
+      {
+        "dim": "security",
+        "reason": "not requested"
+      }
+    ]
+  },
+  "priorReport": "/Users/andrejajevtic/.audit-manager/improve/20261211T133547-tests-84fc30e/wt-r2/audits/2026-12-11-audit-4.md",
+  "reportPath": "/Users/andrejajevtic/.audit-manager/improve/20261211T133547-tests-84fc30e/wt-r2/audits/2026-12-11-audit-5.md",
+  "overall": {
+    "grade": "F",
+    "bump": false,
+    "score": 11
+  },
+  "census": {
+    "files": 463,
+    "loc": {
+      "total": 110201,
+      "source": 19874,
+      "docs": 896
+    },
+    "topLanguages": [
+      [
+        "json",
+        42836
+      ],
+      [
+        "mjs",
+        30511
+      ],
+      [
+        "md",
+        11405
+      ],
+      [
+        "tsx",
+        10094
+      ],
+      [
+        "ts",
+        8642
+      ]
+    ],
+    "deadCode": {
+      "applicable": true,
+      "tools": {
+        "knip": "ran",
+        "jscpd": "ran"
+      }
+    },
+    "stamps": []
+  },
+  "notCovered": [
+    "tests coverage from .tests-sync/snapshot.json measured at e95b262: 0/149 covered",
+    "tests (deep delta): 81 files covered at their current version and not re-read this run",
+    "25 prior findings of architecture, fe-be, runtime, docs, bugs and security carried `not re-checked — dimension not run` (only tests requested)",
+    "1 prior tests finding carried `not re-checked — file unchanged`"
+  ],
+  "unparsed": [],
+  "dimensions": {
+    "tests": {
+      "grade": "F",
+      "score": 11,
+      "C": 0,
+      "I": 0,
+      "M": 162,
+      "buckets": {
+        "inScope": 182,
+        "changed": 75,
+        "dependents": 6,
+        "sample": 20,
+        "skipped": 81,
+        "dispatched": 101,
+        "read": 32,
+        "listed": 15,
+        "changedNotRead": 56,
+        "neverCovered": 21,
+        "oldestCoverage": "2026-12-01",
+        "readShare": 0.747,
+        "sampleOldest": "2026-12-11"
+      }
+    }
+  },
+  "findings": [
+    {
+      "id": "F-20261210T203047-7a420f5-1",
+      "severity": "Important",
+      "dimensions": [
+        "architecture"
+      ],
+      "file": "skills/improve/loop.mjs",
+      "line": 333,
+      "claim": "loop.mjs is a god file (about 1,375 non-comment lines). Inside it, `runLoop` is a single closure of about 875 lines (333-1207) holding the whole resumable state machine, with around 30 step helpers nested inside it. The rest of the file is subprocess runners with timeouts (139-207), dependency install (211-231), headless session spawning (233-330), detached-driver and pid management (1215-1263) and an 8-subcommand CLI (1265-1527). This structure has already produced resume bugs that shipped.",
+      "evidence": "The nested step helpers (`call`, `git`, `probe`, `deleteRemote`, the reconcile, resolve and ciFix steps) share mutable closure state (`where`, `currentWt`, `def`, `lastSession`, loop.json `step`). None of them can be imported or tested on their own, so every test goes through `runLoop` with a scripted runner (skills/improve/test/loop.test.mjs, 2,728 LOC). Commit 34cf88a (#162) fixed four Important resume defects in that state machine, one day after #161 introduced them: the reconcile merge was committed before reconcile-land ran and a stale ledger shipped, a pending resolve session was dropped on resume, and two more. Each was a fault in how one closure step resumed from `step`, and the suite did not catch any of them.",
+      "failureScenario": "",
+      "verification": "not re-checked",
+      "status": "carried-not-run",
+      "reason": "dimension not run",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/improve/loop.mjs",
+          "v": "9ad4ad98f92f2c92c999110ace8d4c19acd9086e"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-2",
+      "severity": "Minor",
+      "dimensions": [
+        "architecture"
+      ],
+      "file": "client/src/lib/findings.ts",
+      "line": 37,
+      "claim": "The board's verdict mapping matches the skill's free-text `verification` strings by prefix, with no shared constant. When the tests-sync census source was added, these strings were not updated, so a tests-sync settle shows as \"Closed\" while the same docs-sync settle shows as \"Docs-sync\".",
+      "evidence": "`verdictOf` only knows `t.startsWith('docs-sync') \\|\\| t.startsWith('left docs scope')`. Meanwhile `skills/audit/census-findings.mjs:192-195` writes `tests-sync plan removed`, `tests-sync: verified covered` and `tests-sync: no longer in scope`, and `:306` writes `${source.name}: duplicate of …` for both sources. A resolved tests-sync prior therefore falls through to `'closed'`, while the docs-sync twins from `:201-207` get the Docs-sync tile. `docs/subsystems/board.md:311` documents only the docs-sync prefixes.",
+      "failureScenario": "",
+      "verification": "not re-checked",
+      "status": "carried-not-run",
+      "reason": "dimension not run",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/lib/findings.ts",
+          "v": "67af1c0915b25cd875bbe1738f329603962fc347"
+        },
+        {
+          "path": "skills/audit/census-findings.mjs",
+          "v": "8edc0551f687197759fff6d2b5bd473ce28c0a74"
+        },
+        {
+          "path": "docs/subsystems/board.md"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-3",
+      "severity": "Minor",
+      "dimensions": [
+        "architecture"
+      ],
+      "file": "server/src/launches/launches.service.ts",
+      "line": 61,
+      "claim": "The launch layer gets its dimension list and scores by calling `RowsService.state()`. That builds the whole State page payload, including per-dim buckets, the last 5 measurements and their state folds. It does this on every `GET /rows/:id/live` poll and every launch, which is also why `LaunchesModule` has to import `RowsModule`.",
+      "evidence": "`context()` calls `this.rows.state(id).state?.dims` and only reads `status`/`score` from it. `rows.service.ts:73-76` → `repo-state.ts:104-150` re-reads `audits/` and runs `stateAfter` for up to 5 records each time. `useLiveRun.ts:6` polls this every 5 s while a run is live. The client builds the same `applicable`/`scores` context on its own (`client/src/views/State/RunModal.tsx:73-74`) for the shared `validateLaunchBody`, so the two sides of one launch contract work it out in two places.",
+      "failureScenario": "",
+      "verification": "not re-checked",
+      "status": "carried-not-run",
+      "reason": "dimension not run",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/launches/launches.service.ts"
+        },
+        {
+          "path": "client/src/views/State/RunModal.tsx"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-4",
+      "severity": "Minor",
+      "dimensions": [
+        "architecture"
+      ],
+      "file": "skills/audit/census.mjs",
+      "line": 37,
+      "claim": "census.mjs has about 1257 non-comment lines and does 10+ jobs: the file walk, the 8 sections, the knip/jscpd runners and parsers, the per-dimension scope builders and the LOC count. It is also where the path predicates that other scripts need are kept. So a lightweight script that imports one helper also runs census's module-load `await import` of the docs-sync and tests-sync checkers.",
+      "evidence": "`reconcile.mjs:18` imports only `isDocPath` from `./census.mjs`. Loading it runs `census.mjs:37-54` (top-level `await import(\"../docs-sync/tools/provenance.mjs\")` and `\"../tests-sync/tools/tests-sync.mjs\"`). `scope.mjs:8-10` likewise takes `isSourceFile`/`testStem`/`sourceStem`/`extractRelativeSpecifiers` from it. `test-paths.mjs` already pulled out the test-path predicates; the doc and source predicates were left behind. Recent changes for different features all land in this one file (git log: #158 tests-sync, #153 docs scope, #63 docs-sync plan).",
+      "failureScenario": "",
+      "verification": "not re-checked",
+      "status": "carried-not-run",
+      "reason": "dimension not run",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/census.mjs",
+          "v": "cf8cf3039a6b707792daf50d4856d08a45d43581"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-5",
+      "severity": "Minor",
+      "dimensions": [
+        "architecture"
+      ],
+      "file": "skills/improve/loop.mjs",
+      "line": 25,
+      "claim": "The /improve driver loads the whole census at startup. It imports reconcile-land.mjs only for `Refusal` and `mergeSides`, but reconcile-land.mjs:10-18 statically imports census.mjs, merge-ledger, render-report and runjson (and through runjson: checkpoint, reads, record). census.mjs:36-55 then runs top-level `await import()` of provenance.mjs and tests-sync.mjs. The repo guards the board against exactly this, but not the driver the board launches.",
+      "evidence": "skills/audit/test/module-graph.test.mjs:1-3 asserts that the board's modules \"reach none of the transcript, ledger, record or census code, so a failure there can never stop the board from booting\". loop.mjs has no such guard. So a load-time throw in census, runjson or reads breaks every loop.mjs subcommand, including `status` and `abandon`, which only read loop.json. The driver already runs reconcile-land as a subprocess (loop.mjs:39 `RECONCILE`); the static import exists only for `Refusal`/`mergeSides`. docs/overview.md:70-71 still describes /improve's audit imports as a \"fixed set\" of 9 leaf-ish modules, and reconcile-land and state are not in it.",
+      "failureScenario": "",
+      "verification": "not re-checked",
+      "status": "carried-not-run",
+      "reason": "dimension not run",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/improve/loop.mjs",
+          "v": "9ad4ad98f92f2c92c999110ace8d4c19acd9086e"
+        },
+        {
+          "path": "skills/audit/test/module-graph.test.mjs",
+          "v": "f7df77b3ccc3044d2a498d7805c16b2adf36e86f"
+        },
+        {
+          "path": "docs/overview.md"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-6",
+      "severity": "Minor",
+      "dimensions": [
+        "architecture"
+      ],
+      "file": "skills/audit/reconcile.mjs",
+      "line": 18,
+      "claim": "reconcile.mjs imports the 1,809-line census.mjs for a single 6-line pure path predicate, `isDocPath` (census.mjs:794-799). That pulls census's top-level-await checker loads into a CLI that does no census work. This is the import shape test-paths.mjs was split out to avoid.",
+      "evidence": "skills/audit/test-paths.mjs:1-2: \"tests-sync must not import census.mjs (the census loads checkers with a top-level await import(), so that would deadlock)\". The test-path rules were moved into a dependency-free leaf for this reason, but the doc-path rule `isDocPath` stayed in census.mjs. So reconcile.mjs, used only at reconcile.mjs:51, now depends on census, provenance and tests-sync loading cleanly. Any future import of reconcile.mjs (or of the `isDocPath` predicate) from the tests-sync or docs-sync side would deadlock.",
+      "failureScenario": "",
+      "verification": "not re-checked",
+      "status": "carried-not-run",
+      "reason": "dimension not run",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/reconcile.mjs",
+          "v": "4f69f4d9213d726c503597d56c6f0d83729537d9"
+        },
+        {
+          "path": "skills/audit/test-paths.mjs",
+          "v": "68ee0fda53b715c35799f5559b1ac40acf07aea0"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-7",
+      "severity": "Minor",
+      "dimensions": [
+        "architecture"
+      ],
+      "file": "skills/audit/reconcile-land.mjs",
+      "line": 13,
+      "claim": "reconcile-land.mjs and merge-ledger.mjs import each other in a cycle. Each also keeps its own copy of the \"same run outside `state`\" equality rule, and the two copies already differ.",
+      "evidence": "reconcile-land.mjs:13 imports `mergeLedgers` from merge-ledger.mjs, and merge-ledger.mjs:18 imports `Refusal`, `firstFreeNumber`, `mergeSides`, `readLedgerAt` and `rebuildState` from reconcile-land.mjs. Both files also carry their own `LEDGER_REL`, `git` and `reportPath` helpers (merge-ledger.mjs:60-77, reconcile-land.mjs:23-66) and their own `outsideState`. merge-ledger.mjs:90-91 excludes `state` and `reportPath` (\"a copy moved to a new name has its reportPath rewritten, and is still the same run\"). reconcile-land.mjs:91-98 excludes only `state`, and its duplicate-run-id Refusal at :127 compares with that narrower rule. A record that merge-ledger moved and whose reportPath it rewrote therefore counts as the same run in one module and a duplicate in the other.",
+      "failureScenario": "",
+      "verification": "not re-checked",
+      "status": "carried-not-run",
+      "reason": "dimension not run",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/reconcile-land.mjs",
+          "v": "ac021ebf42bae543caf3d859c6985af198fd8388"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-8",
+      "severity": "Minor",
+      "dimensions": [
+        "fe-be"
+      ],
+      "file": "client/src/lib/format.ts",
+      "line": 12,
+      "claim": "The client works out whether a run was imported by matching its run id against a regex, because the API never sends that fact. That regex also matches real runs, so their time is hidden.",
+      "evidence": "The server knows `run.imported` (shared/types.ts:96), but `RunListItem` (shared/types.ts:213) and `TrendColumn` (shared/types.ts:237) do not carry it. So `runTime()` copies the format from the skill's legacy-chain.mjs:54 instead: `IMPORTED = /^\\d{8}T0000\\d{2}-nogit$/`. A real audit started outside git between 00:00:00 and 00:00:59 UTC gets an id like `20261210T000042-nogit` (ledger.mjs:109). That id matches, so `runTime` returns null and the run's time disappears from the run picker (RunHeader.tsx:85,118), the prior-run tile (RunTiles.tsx:73) and the Trends tooltips and columns (DimensionsTable.tsx:41,256; OpenBars.tsx:63,83).",
+      "failureScenario": "",
+      "verification": "not re-checked",
+      "status": "carried-not-run",
+      "reason": "dimension not run",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/lib/format.ts",
+          "v": "f74e3470423afa544de87a047316842335dde66d"
+        },
+        {
+          "path": "shared/types.ts",
+          "v": "abf64fbcce98a8fab6c8f59a7e37d6f45717e3d9"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-9",
+      "severity": "Minor",
+      "dimensions": [
+        "fe-be"
+      ],
+      "file": "server/src/launches/launches.service.ts",
+      "line": 44,
+      "claim": "The run view the client draws and the launch gate that sends 409s read different sets of records. The client can show Run enabled for a launch the server will always refuse.",
+      "evidence": "`read()` drops any launch record or loop.json that fails `wellFormedLaunch` or `wellFormedLoop` (lines 44-48). It also passes the raw `l.loop`, which keeps only the loopId written inside the file. The gate `isRepoBusy` (skills/audit/launch-record.mjs:276-297) reads every record and stamps `loopId` from the folder name. Then `busyOf` (run-busy.ts:38) returns empty `busy` whenever `view.live` is false, \"whatever the gate found\". Case: a live launch record has one field of the wrong shape (e.g. `rounds` as a string). It is dropped from the view, so `live=false` and `busy.dims={}`. RunModal.tsx:192-193 then leaves Run enabled, but `create()` line 104 refuses it with 409 run-live. That breaks the RunView contract at shared/types.ts:345 (\"so a greyed control and the 409 it would draw read the same\"), and every retry gets the same refusal.",
+      "failureScenario": "",
+      "verification": "not re-checked",
+      "status": "carried-not-run",
+      "reason": "dimension not run",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/launches/launches.service.ts"
+        },
+        {
+          "path": "skills/audit/launch-record.mjs",
+          "v": "84ccdc9faec79894ccd36787ceb77ede5f8a78f5"
+        },
+        {
+          "path": "shared/types.ts",
+          "v": "abf64fbcce98a8fab6c8f59a7e37d6f45717e3d9"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-10",
+      "severity": "Minor",
+      "dimensions": [
+        "runtime"
+      ],
+      "file": "skills/audit/launch-record.mjs",
+      "line": 86,
+      "claim": "updateLaunch waits for its lock with a synchronous Atomics.wait sleep. The board calls it on its single Node event loop, so POST /api/rows/:id/launches and POST /api/rows/:id/live/dismiss freeze every board request for up to LOCK_WAIT_MS (2 s) whenever the trace CLI or the /improve driver holds `<file>.lock`",
+      "evidence": "takeLock loops `sleep()` (:117) until the 2 s deadline (:81). The server calls it synchronously at server/src/launches/launches.service.ts:162,165,224. A lock left by a writer that crashed is reclaimed only after LOCK_STALE_MS (10 s), so every board write in that window blocks the whole server for 2 s and then fails.",
+      "failureScenario": "",
+      "verification": "not re-checked",
+      "status": "carried-not-run",
+      "reason": "dimension not run",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/launch-record.mjs",
+          "v": "84ccdc9faec79894ccd36787ceb77ede5f8a78f5"
+        },
+        {
+          "path": "server/src/launches/launches.service.ts"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-11",
+      "severity": "Minor",
+      "dimensions": [
+        "runtime"
+      ],
+      "file": "server/src/launches/launches.service.ts",
+      "line": 165,
+      "claim": "After a spawn the board throws away updateLaunch's result. When the lock wait times out, the dashboard's sessionId (and at :162 the `failed` status after a refused spawn) is silently dropped. The record stays `starting`, and the repo reads as busy until the starting window runs out",
+      "evidence": "`lib.updateLaunch(made.file, 'board', ...)` returns `{ error }` on a busy lock (launch-record.mjs:129), and :162 and :165 ignore it. The dismiss route checks the same result at :224-226 (`if ('error' in written)`).",
+      "failureScenario": "",
+      "verification": "not re-checked",
+      "status": "carried-not-run",
+      "reason": "dimension not run",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/launches/launches.service.ts"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-12",
+      "severity": "Minor",
+      "dimensions": [
+        "runtime"
+      ],
+      "file": "skills/audit/launch-record.mjs",
+      "line": 57,
+      "claim": "Each GET /api/rows/:id/live, polled every 5 s while a run is live (client/src/hooks/useLiveRun.ts:6), reads and JSON.parses every launch record of every repo under `~/.audit-manager/launches`. It also reads every `improve/*/loop.json`, and does both twice per poll. Nothing ever prunes either folder, so the poll's cost grows with every launch ever made, across all repos",
+      "evidence": "listLaunches parses each file before filtering by repo (:66-75). listLoops parses every loop dir (:202-213). LaunchesService.live does both through `read()` (launches.service.ts:42-47) and again through `isRepoBusy` (:184). No code under skills/ or server/ deletes launch records or loop dirs. The cost is milliseconds at today's scale (dozens) and grows linearly with no bound.",
+      "failureScenario": "",
+      "verification": "not re-checked",
+      "status": "carried-not-run",
+      "reason": "dimension not run",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/launch-record.mjs",
+          "v": "84ccdc9faec79894ccd36787ceb77ede5f8a78f5"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-13",
+      "severity": "Minor",
+      "dimensions": [
+        "runtime"
+      ],
+      "file": "skills/improve/loop.mjs",
+      "line": 1486,
+      "claim": "Loop dirs under `~/.audit-manager/improve/<loopId>/` are never removed. They hold each session's stream-json logs (`logs/*.jsonl`, appended at :235 and :436) and, for a halted or stopped loop, the round's worktree with its installed dependencies (\"worktree kept at\", :1198 and :1486). So `AM_HOME` disk use grows with every /improve run until the user deletes the dirs by hand",
+      "evidence": "Normal rounds remove their worktree (:1106), but a halted loop keeps it on purpose so it can resume. No code anywhere removes the loop dir or its logs, so in the end the filesystem fills and loop and launch writes fail (writeLaunch, loop-state saves).",
+      "failureScenario": "",
+      "verification": "not re-checked",
+      "status": "carried-not-run",
+      "reason": "dimension not run",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/improve/loop.mjs",
+          "v": "9ad4ad98f92f2c92c999110ace8d4c19acd9086e"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T140325-15394e8-1",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": ".tests-sync/plan.json",
+      "line": 14,
+      "claim": "PR #189 added `bin/**/*.js` to `sources`, but neither suite can record coverage for bin/. Once a snapshot is stamped, bin/plugin-sync.js and bin/tailnet.js will read 0% and show `below`, even though test/bin/ tests them",
+      "evidence": "test/bin/tailnet-script.test.ts:20 runs tailnet.js only as a child process (`spawnSync('node', [cli, ...])`). test/bin/plugin-sync.test.ts runs plugin-sync.js the same way, and its direct imports (:430, :470, :497) go through server/src/skill/import-esm.cjs, which is `module.exports = (url) => import(url)`, so they reach Node's own ESM loader. jest.config.ts:4 uses the `ts-jest` preset, which transforms only .ts/.tsx, so Jest never instruments a .js file, and spawned processes write nothing into Jest's lcov. The skill suite (node --test over skills/*/test) never loads bin/. In skills/tests-sync/tools/lcov.mjs:64-65, a source missing from every lcov gets `loaded:false, lines:[0,0]`, and tests-sync.mjs:249 counts that as 0%.",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": ".tests-sync/plan.json"
+        },
+        {
+          "path": "test/bin/tailnet-script.test.ts",
+          "v": "eaaedc49ebdafed323f82d3c72252ac6f9c03f8c"
+        },
+        {
+          "path": "jest.config.ts",
+          "v": "d319fc6874a81b5caf0540e689ef59f3caa861ed"
+        },
+        {
+          "path": "skills/tests-sync/tools/lcov.mjs",
+          "v": "601ab9367cb4d53904a06fc3bd4b25e011509b1c"
+        },
+        {
+          "path": "tests-sync.mjs"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T140325-15394e8-2",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/test/reads.test.mjs",
+      "line": 72,
+      "claim": "The Bash read-command table never runs `tail -n +K`, a sed `$` end or multi-range `;` script, `sed -e`, `sed` without `-n`, or a redirect such as `2>/dev/null`. A regression in any of these branches would pass, and it would silently change which lines every auditor is credited with in the coverage ledger",
+      "evidence": "reads.mjs:197 (tail `+K` → fromStart), :218 (`-e`), :224 (no `-n` → []), :226 (`;` ranges), :235 (`$` → lc) and withoutRedirects at :159 have no case in the test. The table at reads.test.mjs:73-82 has only `sed -n 'A,Bp'`/`'Np'`, `head -n`/`-N`/bare, `tail -n 5`, `cat` and `nl`. A grep for `2>`, `$p`, `sed -e` and `tail -n +` across reads/checkpoint/record/runjson/trace tests finds no other case.",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "skills/audit/test/reads.test.mjs",
+          "v": "0e65f0466212b2c591ab8bc824188bdeebfe191d"
+        },
+        {
+          "path": "reads.mjs"
+        },
+        {
+          "path": "reads.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T140325-15394e8-3",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/test/run-schema.test.mjs",
+      "line": 52,
+      "claim": "validateRun is tested on statuses, severities, scores, census, cost and dims entries, but not on its structural guards: a non-object run, a missing date, dims without arrays, missing dimensions, a non-array findings and a finding with no id. A regression that drops any of these would let a malformed record through to the board and reconcile-land, and no test would fail",
+      "evidence": "run-schema.mjs:81, :85, :86, :95, :107 (early return) and :110 emit \"run.json is not an object\", \"date is missing\", \"dims.run and dims.skipped must be arrays\", \"dimensions is missing\", \"findings must be an array\" and \"id is missing\". A grep for each message across skills/*/test and test/ finds none. The only schema-level rejection tested anywhere is `schema: 2` (test/server/skill-bridge.test.ts:40).",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "skills/audit/test/run-schema.test.mjs",
+          "v": "a40c1ae85fa4ff06284a12c11746c7cb9af1222b"
+        },
+        {
+          "path": "run-schema.mjs"
+        },
+        {
+          "path": "test/server/skill-bridge.test.ts",
+          "v": "c08595672c23e5aa146846090ebf5210e6ff809b"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T140325-15394e8-4",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/census.mjs",
+      "line": 318,
+      "claim": "resolveRelativeImport's index-file fallback and extractRelativeSpecifiers' `require(\"…\")` and dynamic `import(\"…\")` patterns are never exercised. These functions drive scope.mjs's dependents edges and census crossImports. If either regressed, an importer would silently fall out of `dependents` and be skipped as covered, and no test would notice",
+      "evidence": "Neither function has a direct test (a grep over skills/*/test and test/ finds no reference). The indirect fixtures use only `from \"./a\"` (scope.test.mjs:72-73) and one `.js`→`.ts` swap (fixture/server/index.ts:1, asserted at census.test.mjs:205). A grep for `require(`, `import(` and `/index` in scope, census and git-hardening tests finds no import of that shape. The patterns are at census.mjs:128-129 and the index candidates at :327.",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "skills/audit/census.mjs",
+          "v": "cf8cf3039a6b707792daf50d4856d08a45d43581"
+        },
+        {
+          "path": "scope.test.mjs"
+        },
+        {
+          "path": "fixture/server/index.ts"
+        },
+        {
+          "path": "census.test.mjs"
+        },
+        {
+          "path": "census.mjs"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T140325-15394e8-5",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/test/record.test.mjs",
+      "line": 286,
+      "claim": "The spans shard logic is tested in one direction only: a `<dim>-<k>of<m>` file limits entries to that shard. Nothing checks the complement in record.mjs, where a bare-dim spans file next to shard files removes the limit. A regression that kept the shard limit would drop ledger entries for every other shard, and the tests would still pass",
+      "evidence": "record.mjs:136 sets reportedShards to undefined for a bare label and :144 deletes the limit. The only CLI shard test (:286-297) writes a single `bugs-1of2` file, and the unit test (:84-89) passes `reportedShards` by hand with `Set([0])`. No test writes both a bare `dim` file and a shard file.",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "skills/audit/test/record.test.mjs",
+          "v": "1984bd23d7d7e12ef459b2d8f46e9361144f7390"
+        },
+        {
+          "path": "record.mjs"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T140325-15394e8-6",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/test/git-hardening.test.mjs",
+      "line": 55,
+      "claim": "The fsmonitor-hardening test only asserts that the marker is absent. It has no control proving that plain git runs the planted hook on this fixture, unlike its sibling tests (:72-74 hooks, :101-103 lazy fetch, :155-157 submodule filter, :234-236 snapshot fsmonitor). If git or the fixture stopped invoking core.fsmonitor, the test would still pass with nothing being checked",
+      "evidence": ":55-62 sets `core.fsmonitor`, appends to src/a.ts, calls scopeOf and asserts `fs.existsSync(marker) === false`, plus `typeof scope === \"object\"`. It never runs `git status` without gitSafe first to show the marker appears. The header (:3) says each test plants a hook and asserts it never fires, and the other tests make that meaningful with a control.",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "skills/audit/test/git-hardening.test.mjs",
+          "v": "fdc241c4930c5044a123b23930b1c64705231511"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T140325-15394e8-7",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/test/ledger.test.mjs",
+      "line": 24,
+      "claim": "readLedger's check that the JSON is an object is never tested. A coverage.json of `null`, `[]` or a number should be `{ unusable: \"invalid JSON\" }`. If that guard regressed, `null.schema` would throw out of scope/record instead of degrading to a fresh ledger",
+      "evidence": "ledger.mjs:66 returns \"invalid JSON\" for null/non-object/array parses. ledger.test.mjs:24-32 covers conflict markers, schema 2, scope differs, unparsable text, missing and good, and has no `null`/`[]` body. No other test calls readLedger (grep across skills/audit/test and test/).",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "skills/audit/test/ledger.test.mjs",
+          "v": "ce9a6572eb199a5ea80eaf39fd9a82680b48c8cc"
+        },
+        {
+          "path": "ledger.mjs"
+        },
+        {
+          "path": "ledger.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T140325-15394e8-8",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/improve/loop.mjs",
+      "line": 1504,
+      "claim": "When abandon signals a running driver and `kill` throws anything other than ESRCH, it should exit 1 with \"cannot signal the driver (pid N): …\". No test covers this. isRunning counts EPERM as running (loop-state.mjs:81), so a pid reused by another user's process reaches this branch, and dropping or loosening the guard would go unnoticed.",
+      "evidence": "The only abandon-on-running tests (loop.test.mjs:1644, :1670) send SIGTERM to processes the test owns, so kill always succeeds. grep for \"cannot signal\" in skills/improve/test finds nothing.",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "skills/improve/loop.mjs",
+          "v": "9ad4ad98f92f2c92c999110ace8d4c19acd9086e"
+        },
+        {
+          "path": "loop.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T140325-15394e8-9",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/improve/loop.mjs",
+      "line": 1516,
+      "claim": "stopRunning has a second reason, \"the driver exited without recording an outcome\", for a driver that died without writing loop.json, and no test reaches it. If the isRunning ternary at :1514 were inverted or collapsed, a crashed driver would be reported as \"did not answer SIGTERM\" (or the reverse) and the suite would still pass.",
+      "evidence": "loop.test.mjs:1644 covers a driver that writes its own outcome (path :1509). loop.test.mjs:1670 covers a driver that is still alive after the wait (the \"did not answer\" side). grep for \"exited without recording\" in skills/improve/test finds nothing.",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "skills/improve/loop.mjs",
+          "v": "9ad4ad98f92f2c92c999110ace8d4c19acd9086e"
+        },
+        {
+          "path": "loop.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T140325-15394e8-10",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/docs-sync/tools/provenance.mjs",
+      "line": 568,
+      "claim": "checkLinks checks a link's anchor only when the target is a .md file (`found.endsWith('.md')`). The other side of that rule is not tested: an anchor on a non-markdown target such as `src/a.ts#L12` must stay live. If the guard were dropped, every source link with a line anchor would be reported \"no such heading in the target doc\" and the run would exit 1.",
+      "evidence": "Every anchored-target case in provenance.test.mjs (:405, :412, :450, :462, :1584-1586) points at a .md file. grep finds no `.ts#`, `.mjs#` or `#L<n>` target in the test file.",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "skills/docs-sync/tools/provenance.mjs",
+          "v": "5028a3082c4729e901821411307888651207d62a"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T140325-15394e8-11",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "test/server/rows.e2e.test.ts",
+      "line": 234,
+      "claim": "The one-day trends range test checks only for a 200. No run falls on that day, so nothing proves the `to` day is included.",
+      "evidence": "`get(.../trends?from=2026-11-28&to=2026-11-28).expect(200)` reads no body. The fixture runs are on 2026-11-20 and 2026-11-29, so the range is empty either way. The other range at :231 (`from=2026-11-20&to=2026-11-28`) puts r1 on `from` but has no run on `to`. If server/src/rows/trends.ts:17 changed `r.runDay <= range.to` to `<`, every range test would still pass.",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "test/server/rows.e2e.test.ts",
+          "v": "73c1223fac7b71fd2b5a4af5935d1e3dab3a5ea7"
+        },
+        {
+          "path": "server/src/rows/trends.ts",
+          "v": "35f8df610be8e8c0a4e706578fbe1a0fcb00547c"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T140325-15394e8-12",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "test/server/launches.e2e.test.ts",
+      "line": 435,
+      "claim": "The dismiss 404s for a missing record and for an unknown row check only the status. The two answers carry different codes, so they could be swapped and the test would still pass.",
+      "evidence": "Lines :435-437 (and :302, :222, :233) are bare `.expect(404)`. launches.service.ts:54 answers `code: 'no-such-repo'`, and :214 answers `code: 'no-such-run'`. The client branches on the code: RunView.tsx:72 checks `e.code === ERROR_CODES.noSuchRun`. If the unknown-run path answered `no-such-repo`, or a Nest route-miss 404 replaced either one, nothing here would fail. rows.e2e.test.ts:212-213 pins the body for the same kind of case.",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "test/server/launches.e2e.test.ts",
+          "v": "524c87262f01fbdf9f303220ef4f2d498919366c"
+        },
+        {
+          "path": "launches.service.ts"
+        },
+        {
+          "path": "RunView.tsx"
+        },
+        {
+          "path": "rows.e2e.test.ts"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-17",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": ".tests-sync/plan.json",
+      "line": 14,
+      "claim": "The coverage plan's `sources` leave out `bin/`, so the gate never measures or gates bin/plugin-sync.js or bin/tailnet.js",
+      "evidence": "Unchanged since last report. `sources` is still skills/**/*.mjs, server/src/**/*.ts, client/src/**/*.{ts,tsx}, shared/**/*.ts, and no bin/ row appears in tests.coverage. docs/design/render-mocks.mjs is also outside `sources`.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": ".tests-sync/plan.json"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T233749-10b6780-1",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/reconcile-land.mjs",
+      "line": 276,
+      "claim": "No test covers reconcileLand's delete branch, which runs when the landing record moves off a name the default side does not hold as a .json. In that case the landing run's old-name files are rm'd and unstaged",
+      "evidence": "Unchanged since last report. :276-279 rmSync plus `git rm --cached` run only for restoredOld entries with null text. The one move test (reconcile-land.test.mjs:319) has main holding both the NAME_A .json and .md. The .md-only case (:112) and the taken-on-tree case (:125) are tested only through freeReportName.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/reconcile-land.mjs",
+          "v": "ac021ebf42bae543caf3d859c6985af198fd8388"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T233749-10b6780-2",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "shared/launch.ts",
+      "line": 60,
+      "claim": "The `full` boolean check in validateLaunchBody is tested on one side only. `serial: 'yes'` is rejected in the tests, but no case sends a non-boolean `full`",
+      "evidence": "Unchanged since last report. The reject table in test/server/launch-vocab.test.ts:51-71 has 'serial yes' but no `full: 'yes'` row. Grep finds no \"full must be\" in test/.",
+      "failureScenario": "",
+      "verification": "not re-checked",
+      "status": "carried-unchanged",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "shared/launch.ts",
+          "v": "e30bcac2ee4610ab122e60bc6503c1c2629e8bb8"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T233749-10b6780-3",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "shared/run-box.ts",
+      "line": 78,
+      "claim": "The null-score fallbacks of the ended-run heads are never tested: 'Reached', 'Stopped · budget' and 'Stopped · stalled' when no round has a score. The no-max improving head `Improving · N` (line 186) is not tested either",
+      "evidence": "Unchanged since last report. run-box.test.ts:85-89 always passes scored rounds ('Reached 92', 'Stopped at 71 · …'). Grep across test/ finds no bare 'Reached', no 'Stopped · budget', no 'Stopped · stalled' and no head without \"of N\".",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "shared/run-box.ts",
+          "v": "74c44f4075007c74c1cf8d9a1a8d3db908f2b093"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T233749-10b6780-13",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/State/RunModal.tsx",
+      "line": 135,
+      "claim": "No test covers the Run modal's Tab focus trap, so the wrap-around and refocus branches at :140-149 can break without any test failing.",
+      "evidence": "Unchanged since last report. Grep finds no 'Tab' or shiftKey in test/client/state-run-modal.test.tsx. Only finding-modal.test.tsx tests its own copy of the trap.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/views/State/RunModal.tsx"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T233749-10b6780-15",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/State/Measurements.tsx",
+      "line": 62,
+      "claim": "No test reaches the 'none scored' branch, which draws a record whose dims list is empty.",
+      "evidence": "Unchanged since last report. `grep -rn \"none scored\" test/` returns nothing, and only `dims === null` and non-empty lists are tested.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/views/State/Measurements.tsx"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T233749-10b6780-4",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/test/reads.test.mjs",
+      "line": 97,
+      "claim": "The Bash segment splitter is tested on `&&`, `;` and a single `|` pipe, but never on `||` or an unquoted backslash escape. A regression in either branch would pass and change every auditor's read coverage",
+      "evidence": "Unchanged since last report: reads.mjs:134-138 splits on `||` and reads.mjs:125-128 handles an unquoted `\\` escape. The test at :97-101 uses only `&&` and `;`, no reads.test.mjs command contains `||`, and the only backslashes (:305) sit inside single quotes.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/test/reads.test.mjs",
+          "v": "0e65f0466212b2c591ab8bc824188bdeebfe191d"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T233749-10b6780-5",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/test/reconcile-land.test.mjs",
+      "line": 428,
+      "claim": "Other records on the tree are tested in one direction only: an unparseable record is refused. Nothing checks that a parseable record that is not schema 1, or fails validateRun/validateState, is skipped",
+      "evidence": "Unchanged since last report: reconcile-land.mjs:244-245 skips a non-object, a `schema !== 1` record or an invalid one. The only other-record fixture is \"{nope\" at :428-438, and no test in reconcile-land.test.mjs uses a schema-2 or state-invalid report .json (grep for `schema` finds only schema: 1 fixtures at :17 and :180).",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/test/reconcile-land.test.mjs",
+          "v": "19cfb9cd32fc6325c09f5f9981e3e6e2ff2598f0"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T233749-10b6780-6",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/improve/loop.mjs",
+      "line": 515,
+      "claim": "When updateBranch's merge of a behind PR fails without leaving unmerged files, it should abort and fail with \"merging origin/<default> into <branch> conflicts: <stderr last line>; PR left open\". Neither half of that is tested. If the `&& conflicts.length` guard were dropped, a fix PR with `resolve === \"open\"` would start a resolve session over an empty conflict list and every test would still pass.",
+      "evidence": "Unchanged since last report. The only \"conflicts: <last line>\" test (loop.test.mjs:2193-2205) drives reconcileAudits' `merge --no-commit --no-ff`. Every behind-PR test that fails `merge --no-edit` (:512, :2645, :2713, :2731, :2747) sets a non-empty `conflicts`. No test hits loop.mjs:519 with `conflicts: []`.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/improve/loop.mjs",
+          "v": "9ad4ad98f92f2c92c999110ace8d4c19acd9086e"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T233749-10b6780-7",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/improve/loop.mjs",
+      "line": 112,
+      "claim": "isUsageLimit is true when `apiError === \"usage_limit_reached\"` OR `apiErrorStatus === 429`, but each half is only tested together with the other. If either half were dropped, a limit stop that reports only one signal would fail the loop instead of waiting it out, and the suite would still pass.",
+      "evidence": "Unchanged since last report. The limit fixtures loop.test.mjs:268 and LIMIT_RESULT at :1969 set both signals. The only non-limit error case (:2084) sets neither (overloaded/529).",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/improve/loop.mjs",
+          "v": "9ad4ad98f92f2c92c999110ace8d4c19acd9086e"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T233749-10b6780-8",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/fe-arch/tools/fe-metrics.mjs",
+      "line": 101,
+      "claim": "regexMayStart is only tested where `/` opens a regex. The opposite case is not tested: a `/` that means division must not start a regex. If the function always returned true, `a / b; // import x from '../board/X'` would be read as a regex and the commented import would count as an edge.",
+      "evidence": "Unchanged since last report. fe-metrics.test.mjs:435-448 has only regex-literal lines. No division, and none of the keywords return, typeof or case, appears in the test file.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/fe-arch/tools/fe-metrics.mjs",
+          "v": "63a752feff832e286458eb2ca54551613cf412e1"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T233749-10b6780-10",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/improve/request.mjs",
+      "line": 39,
+      "claim": "The Measure form removes repeated dimension names (`[...new Set(names)]`), but no test sends a repeated name. If the Set were dropped, `tests,tests` would pass through as [\"tests\",\"tests\"] and the suite would still pass.",
+      "evidence": "Unchanged since last report. request.test.mjs:31-42 sends only distinct lists (\"tests,docs\", \"docs\", \"tests,nope\").",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/improve/request.mjs",
+          "v": "e5804e0964a5c864cfefea8ef90ce1b34cfdb9ed"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T233749-10b6780-11",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/improve/loop-state.mjs",
+      "line": 32,
+      "claim": "validateLoop rejects a Measure loop with an empty-string dim (`d !== \"\"`), but no test covers that clause. If it were removed, `dims: [\"\"]` would pass validation and the suite would still pass.",
+      "evidence": "Unchanged since last report. loop-state.test.mjs:119-121 breaks dims only as `[]`, `undefined` and `[1]`.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/improve/loop-state.mjs",
+          "v": "fb8ee733b9ca4af0dd7c02e7b580901287764da3"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T233749-10b6780-12",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "test/server/launch-vocab.test.ts",
+      "line": 73,
+      "claim": "The table of rejected launch bodies accepts any error string, so three of the rules it lists can be deleted and every case still passes.",
+      "evidence": "Still `toEqual({ error: expect.any(String) })`. In shared/launch.ts, removing the dim-name rule (:46) lets :47 reject `nope`, and removing the object guard (:34) lets the kind check (:36) reject `'x'`. The exact-message table at :78 still pins only four rules. Unchanged since last report.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "test/server/launch-vocab.test.ts",
+          "v": "c3ff450e1b77172560f81fb4997f9487862807a2"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T233749-10b6780-14",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "test/client/state-view.test.tsx",
+      "line": 272,
+      "claim": "The 'names the dimensions otherwise' check cannot fail, so it does not verify which dimensions the chip row lists.",
+      "evidence": "Still `expect(table.getAllByText('security').length).toBeGreaterThan(0)`. getAllByText already throws when nothing matches, and nothing checks that the '2 dimensions' row draws exactly its two pills. Unchanged since last report.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "test/client/state-view.test.tsx",
+          "v": "6f67cb07b46e934ba17df0dc770cc0fab9a6e229"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T233749-10b6780-16",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "test/server/rows.e2e.test.ts",
+      "line": 213,
+      "claim": "The path-traversal check for trends accepts any 404, while its sibling lines pin the body.",
+      "evidence": "Still `.expect(404)` with no body. Line :212 pins `{ message: 'No such repo.', code: 'no-such-repo' }` for the same id on /runs. Unchanged since last report.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "test/server/rows.e2e.test.ts",
+          "v": "73c1223fac7b71fd2b5a4af5935d1e3dab3a5ea7"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T133626-84fc30e-1",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/launches/run-view.ts",
+      "line": 113,
+      "claim": "Most field-shape guards in wellFormedLaunch and wellFormedLoop are never the deciding check in any test, so deleting one fails nothing. Untested: dims, rounds and allowAutoMerge on the launch (:113-115); allowAutoMerge, maxRounds and dims on the loop (:123); step (:125)",
+      "evidence": "No unit test calls wellFormedLaunch or wellFormedLoop. The only e2e case (test/server/launches.e2e.test.ts:294-303) builds each bad fixture with several faults at once. bad-rec has `beat: 12`, so it is rejected at :112 before :113-115 run. bad-loop has `beat: 12`, so it is rejected at :122. bad-loop2 has `rounds: [null]`, so it is rejected at :124 before :125. A loop with only `maxRounds: '3'` or `step: { round: '2' }`, or a launch with only `allowAutoMerge: 'yes'`, would pass if its guard were removed. That bad data would then reach toBox's head and auto-merge text without any test failing.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "server/src/launches/run-view.ts",
+          "v": "0c6b4d0d11fe368e0ff7db3ed25324a4b4d2df66"
+        },
+        {
+          "path": "test/server/launches.e2e.test.ts",
+          "v": "524c87262f01fbdf9f303220ef4f2d498919366c"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T133626-84fc30e-2",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/test/merge-ledger.test.mjs",
+      "line": 49,
+      "claim": "mergeLedgers drops runs that no entry refers to, but no test checks it. Every unit fixture refers to all of its runs, and the reconcile-land test that has stale runs takes its expected value from mergeSides, the code under test. A regression that keeps every run, so coverage.json's runs table grows with each merge, would pass",
+      "evidence": "merge-ledger.mjs:39 documents \"runs unioned (unreferenced ones dropped)\" and :54-55 does the filtering. merge-ledger.test.mjs:49 checks only `[\"RA\",\"RB\"]`, and both are referenced. reconcile-land.test.mjs:297 says the textual merge is \"keeping runs that no entry refers to any more\", but :313 computes `expected = serializeLedger(mergeSides(dir, defLedger, landLedger))`, so it would agree with a mergeLedgers that stopped pruning.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "skills/audit/test/merge-ledger.test.mjs",
+          "v": "35aeed15a42067ae2f45edac88ba6f05354eaa43"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T133626-84fc30e-3",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/test/module-graph.test.mjs",
+      "line": 21,
+      "claim": "The board import-graph guard follows only `./x.mjs` specifiers, so a board module importing through `../` is never followed. Example: state.mjs or launch-record.mjs importing ../docs-sync/tools/provenance.mjs, which runs git, or a module that reaches ledger or census. \"the board's modules reach none of …\" (:46) would still pass, and the board could fail to boot on code the test says it never loads",
+      "evidence": "relativeImports (:19-22) matches `from \"(\\./[^\"']+)\"` and strips the `./`, so graph() (:25-35) never follows a `../` specifier. The suite works around this for census by hand (:66-68 checks md-links.mjs by itself), which shows the scan cannot see such edges. Also, the leaf check at :61 tests only `/^\\s*import\\b/m`, so an `export { x } from \"./ledger.mjs\"` re-export in dimensions.mjs, lines.mjs, report-name.mjs or run-schema.mjs would still count as \"imports nothing\".",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "skills/audit/test/module-graph.test.mjs",
+          "v": "f7df77b3ccc3044d2a498d7805c16b2adf36e86f"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T133626-84fc30e-4",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/improve/loop.mjs",
+      "line": 1408,
+      "claim": "The new rule that drops a leading `measure` word is tested only through measure-preflight, with [\"measure\",\"deep\"]. That test asserts nothing about which words survive the drop. If the slice were wrong (e.g. dropping every word after `measure`), `measure tests` would silently become a whole-repo Measure and the test would still pass. The `measure` subcommand, which writes `req.dims` into loop.json at :1419, is never run with a leading `measure` word.",
+      "evidence": "loop.test.mjs:1735-1741 asserts only `code === 0`, `rec().status === \"started\"` and the launch line. No dims follow the dropped word, and no assertion checks the dims or depth that were parsed.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "skills/improve/loop.mjs",
+          "v": "9ad4ad98f92f2c92c999110ace8d4c19acd9086e"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T133626-84fc30e-5",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "test/server/rows.e2e.test.ts",
+      "line": 84,
+      "claim": "The cost-malformed record test checks only that state, trends and runs return 200. It never checks that the bad record is left out of them.",
+      "evidence": "Lines :82-84 are `await get(.../state).expect(200)`, `.../trends?last=all).expect(200)` and `.../runs).expect(200)`, with no body assertions. Only the /api/rows summary (:80-81) is pinned. If /runs listed the unreadable 20261130T090000-aaaaaaa record, or trends counted it, the test would still pass. For the invalid-JSON case, :136-137 does pin `{ unreadable: 1, total: 1 }`.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "test/server/rows.e2e.test.ts",
+          "v": "73c1223fac7b71fd2b5a4af5935d1e3dab3a5ea7"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T233749-10b6780-9",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/docs-sync/tools/md-links.mjs",
+      "line": 120,
+      "claim": "parseLinks gives a link ending in a bare `#` (`[x](a.md#)`) a null anchor through `hash < raw.length - 1`, and no test pins that. Without the guard the anchor would be \"\". checkLinks would then report every such live link as \"no such heading in the target doc\".",
+      "evidence": "md-links.test.mjs covers anchors only in the `#h`/`#top`/`#sec` forms (:13, :102, :115, :124). grep across the docs-sync and audit tests finds no `.md#)` or trailing-`#` target.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/docs-sync/tools/md-links.mjs",
+          "v": "389f6d36cfec92d0b612e6b332634dc0dab97f1a"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T140325-15394e8-13",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "bin/plugin-sync.js",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "new",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "bin/plugin-sync.js",
+          "v": "2ebc5b4f3b5c390583fd143f8d77e29b03267d8b"
+        }
+      ],
+      "key": "tests-sync:bin/plugin-sync.js"
+    },
+    {
+      "id": "F-20261211T140325-15394e8-14",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "bin/tailnet.js",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "new",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "bin/tailnet.js"
+        }
+      ],
+      "key": "tests-sync:bin/tailnet.js"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-20",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/App.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/App.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/App.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-21",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/components/ApiDown.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/components/ApiDown.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/components/ApiDown.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-22",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/components/Banner.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/components/Banner.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/components/Banner.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-23",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/components/CodeText.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/components/CodeText.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/components/CodeText.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-24",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/components/DatePicker/DatePicker.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/components/DatePicker/DatePicker.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/components/DatePicker/DatePicker.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-25",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/components/DatePicker/calendar.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/components/DatePicker/calendar.ts"
+        }
+      ],
+      "key": "tests-sync:client/src/components/DatePicker/calendar.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-26",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/components/DatePicker/index.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/components/DatePicker/index.ts",
+          "v": "be98c2323744f486d1a5571375479c5a3e0a135a"
+        }
+      ],
+      "key": "tests-sync:client/src/components/DatePicker/index.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-27",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/components/ErrorBoundary.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/components/ErrorBoundary.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/components/ErrorBoundary.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-28",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/components/FindingModal.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/components/FindingModal.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/components/FindingModal.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-29",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/components/FindingRow.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/components/FindingRow.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/components/FindingRow.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-30",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/components/GradeChip.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/components/GradeChip.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/components/GradeChip.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-31",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/components/Ledger.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/components/Ledger.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/components/Ledger.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-32",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/components/LocationChip.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/components/LocationChip.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/components/LocationChip.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-33",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/components/ReleasesDrawer.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/components/ReleasesDrawer.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/components/ReleasesDrawer.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-34",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/components/RepoHeader.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/components/RepoHeader.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/components/RepoHeader.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-35",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/components/ScoreBar.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/components/ScoreBar.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/components/ScoreBar.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-36",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/components/Segmented.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/components/Segmented.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/components/Segmented.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-37",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/components/Severity.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/components/Severity.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/components/Severity.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-38",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/components/SideRail.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/components/SideRail.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/components/SideRail.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-39",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/components/StatTile.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/components/StatTile.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/components/StatTile.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-40",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/components/Tag.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/components/Tag.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/components/Tag.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-41",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/components/Tip.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/components/Tip.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/components/Tip.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-42",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/components/copy.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/components/copy.ts"
+        }
+      ],
+      "key": "tests-sync:client/src/components/copy.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-43",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/hooks/useBoardSettings.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/hooks/useBoardSettings.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/hooks/useBoardSettings.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-44",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/hooks/useDisplaySettings.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/hooks/useDisplaySettings.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/hooks/useDisplaySettings.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-45",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/hooks/useLiveRun.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/hooks/useLiveRun.ts"
+        }
+      ],
+      "key": "tests-sync:client/src/hooks/useLiveRun.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-46",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/hooks/useRowLoad.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/hooks/useRowLoad.ts"
+        }
+      ],
+      "key": "tests-sync:client/src/hooks/useRowLoad.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-47",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/lib/api.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/lib/api.ts",
+          "v": "0bb7937faa7058e944e06d1e17ee35352733c4ec"
+        }
+      ],
+      "key": "tests-sync:client/src/lib/api.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-48",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/lib/dates.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/lib/dates.ts",
+          "v": "1f0e3ae0b95bdb87bb88ec9985af2065ea9bf68b"
+        }
+      ],
+      "key": "tests-sync:client/src/lib/dates.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-49",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/lib/displaySettings.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/lib/displaySettings.ts"
+        }
+      ],
+      "key": "tests-sync:client/src/lib/displaySettings.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-50",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/lib/findings.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/lib/findings.ts",
+          "v": "67af1c0915b25cd875bbe1738f329603962fc347"
+        }
+      ],
+      "key": "tests-sync:client/src/lib/findings.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-51",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/lib/format.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/lib/format.ts",
+          "v": "f74e3470423afa544de87a047316842335dde66d"
+        }
+      ],
+      "key": "tests-sync:client/src/lib/format.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-52",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/lib/grades.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/lib/grades.ts",
+          "v": "1e905da1bcc4d7254fd063ecce1f54162e1192b0"
+        }
+      ],
+      "key": "tests-sync:client/src/lib/grades.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-53",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/lib/inlineMd.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/lib/inlineMd.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/lib/inlineMd.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-54",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/lib/range.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/lib/range.ts",
+          "v": "96a2efdfe29ed417630cdf91fc81195de1464a75"
+        }
+      ],
+      "key": "tests-sync:client/src/lib/range.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-55",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/lib/route.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/lib/route.ts",
+          "v": "5d9be33b4e968552dff24336d1d0f47534eadddf"
+        }
+      ],
+      "key": "tests-sync:client/src/lib/route.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-56",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/lib/rows.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/lib/rows.ts"
+        }
+      ],
+      "key": "tests-sync:client/src/lib/rows.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-57",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/Overview/GradeGrid.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/views/Overview/GradeGrid.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/views/Overview/GradeGrid.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-58",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/Overview/Kpis.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/views/Overview/Kpis.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/views/Overview/Kpis.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-59",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/Overview/OverviewView.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/views/Overview/OverviewView.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/views/Overview/OverviewView.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-60",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/Run/FindingsList.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/views/Run/FindingsList.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/views/Run/FindingsList.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-61",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/Run/ReportCard.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/views/Run/ReportCard.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/views/Run/ReportCard.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-62",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/Run/RunHeader.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/views/Run/RunHeader.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/views/Run/RunHeader.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-63",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/Run/RunTiles.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/views/Run/RunTiles.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/views/Run/RunTiles.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-64",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/Run/RunView.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/views/Run/RunView.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/views/Run/RunView.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-65",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/Settings/BoardPane.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/views/Settings/BoardPane.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/views/Settings/BoardPane.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-66",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/Settings/DisplayPane.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/views/Settings/DisplayPane.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/views/Settings/DisplayPane.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-67",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/Settings/ReposPane.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/views/Settings/ReposPane.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/views/Settings/ReposPane.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-68",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/Settings/SettingsView.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/views/Settings/SettingsView.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/views/Settings/SettingsView.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-69",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/State/DimensionCard.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/views/State/DimensionCard.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/views/State/DimensionCard.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-70",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/State/Measurements.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/views/State/Measurements.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/views/State/Measurements.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-71",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/State/RunBox.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/views/State/RunBox.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/views/State/RunBox.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-72",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/State/RunModal.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/views/State/RunModal.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/views/State/RunModal.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-73",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/State/StateSummary.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/views/State/StateSummary.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/views/State/StateSummary.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-74",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/State/StateView.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/views/State/StateView.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/views/State/StateView.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-75",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/State/age.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/views/State/age.ts"
+        }
+      ],
+      "key": "tests-sync:client/src/views/State/age.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-76",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/State/liveRun.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/views/State/liveRun.ts"
+        }
+      ],
+      "key": "tests-sync:client/src/views/State/liveRun.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-77",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/State/runEstimate.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/views/State/runEstimate.ts"
+        }
+      ],
+      "key": "tests-sync:client/src/views/State/runEstimate.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-78",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/Trends/DimensionsTable.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/views/Trends/DimensionsTable.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/views/Trends/DimensionsTable.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-79",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/Trends/LongestOpen.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/views/Trends/LongestOpen.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/views/Trends/LongestOpen.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-80",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/Trends/OpenBars.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/views/Trends/OpenBars.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/views/Trends/OpenBars.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-81",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/Trends/TrendTiles.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/views/Trends/TrendTiles.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/views/Trends/TrendTiles.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-82",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "client/src/views/Trends/TrendsView.tsx",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/views/Trends/TrendsView.tsx"
+        }
+      ],
+      "key": "tests-sync:client/src/views/Trends/TrendsView.tsx"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-83",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/agents/agents.client.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/agents/agents.client.ts"
+        }
+      ],
+      "key": "tests-sync:server/src/agents/agents.client.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-84",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/agents/agents.controller.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/agents/agents.controller.ts"
+        }
+      ],
+      "key": "tests-sync:server/src/agents/agents.controller.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-85",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/agents/agents.module.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/agents/agents.module.ts"
+        }
+      ],
+      "key": "tests-sync:server/src/agents/agents.module.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-86",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/app.module.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/app.module.ts"
+        }
+      ],
+      "key": "tests-sync:server/src/app.module.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-87",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/app.setup.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/app.setup.ts"
+        }
+      ],
+      "key": "tests-sync:server/src/app.setup.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-88",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/host-guard.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/host-guard.ts",
+          "v": "0c1883df6de2f95de80d0d192153a1dbbed4569e"
+        }
+      ],
+      "key": "tests-sync:server/src/host-guard.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-89",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/launches/launches.controller.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/launches/launches.controller.ts"
+        }
+      ],
+      "key": "tests-sync:server/src/launches/launches.controller.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-90",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/launches/launches.module.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/launches/launches.module.ts"
+        }
+      ],
+      "key": "tests-sync:server/src/launches/launches.module.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-91",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/launches/launches.service.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/launches/launches.service.ts"
+        }
+      ],
+      "key": "tests-sync:server/src/launches/launches.service.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-92",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/launches/run-busy.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/launches/run-busy.ts",
+          "v": "d2e81ab9e64388c13250eb18a3e0518421aff7f1"
+        }
+      ],
+      "key": "tests-sync:server/src/launches/run-busy.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-93",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/launches/run-view.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/launches/run-view.ts",
+          "v": "0c6b4d0d11fe368e0ff7db3ed25324a4b4d2df66"
+        }
+      ],
+      "key": "tests-sync:server/src/launches/run-view.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-94",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/meta/meta.controller.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/meta/meta.controller.ts"
+        }
+      ],
+      "key": "tests-sync:server/src/meta/meta.controller.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-95",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/meta/meta.module.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/meta/meta.module.ts"
+        }
+      ],
+      "key": "tests-sync:server/src/meta/meta.module.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-96",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/paths.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/paths.ts",
+          "v": "91c00b868707e87d7cd12eb8e125fe7ac3e20536"
+        }
+      ],
+      "key": "tests-sync:server/src/paths.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-97",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/records/reader.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/records/reader.ts",
+          "v": "2e789a5ab7245323b638c5496c62872daf587e11"
+        }
+      ],
+      "key": "tests-sync:server/src/records/reader.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-98",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/records/regrade.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/records/regrade.ts",
+          "v": "584004064220c45a637bdd857934fdd73a7ba7c2"
+        }
+      ],
+      "key": "tests-sync:server/src/records/regrade.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-99",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/registry/registry.controller.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/registry/registry.controller.ts"
+        }
+      ],
+      "key": "tests-sync:server/src/registry/registry.controller.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-100",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/registry/registry.module.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/registry/registry.module.ts"
+        }
+      ],
+      "key": "tests-sync:server/src/registry/registry.module.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-101",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/registry/registry.service.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/registry/registry.service.ts"
+        }
+      ],
+      "key": "tests-sync:server/src/registry/registry.service.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-102",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/registry/row-id.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/registry/row-id.ts"
+        }
+      ],
+      "key": "tests-sync:server/src/registry/row-id.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-103",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/releases/releases.controller.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/releases/releases.controller.ts"
+        }
+      ],
+      "key": "tests-sync:server/src/releases/releases.controller.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-104",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/releases/releases.module.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/releases/releases.module.ts"
+        }
+      ],
+      "key": "tests-sync:server/src/releases/releases.module.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-105",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/releases/releases.service.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/releases/releases.service.ts"
+        }
+      ],
+      "key": "tests-sync:server/src/releases/releases.service.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-106",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/rows/repo-state.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/rows/repo-state.ts"
+        }
+      ],
+      "key": "tests-sync:server/src/rows/repo-state.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-107",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/rows/rows.controller.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/rows/rows.controller.ts"
+        }
+      ],
+      "key": "tests-sync:server/src/rows/rows.controller.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-108",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/rows/rows.module.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/rows/rows.module.ts"
+        }
+      ],
+      "key": "tests-sync:server/src/rows/rows.module.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-109",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/rows/rows.service.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/rows/rows.service.ts"
+        }
+      ],
+      "key": "tests-sync:server/src/rows/rows.service.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-110",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/rows/trends.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/rows/trends.ts",
+          "v": "35f8df610be8e8c0a4e706578fbe1a0fcb00547c"
+        }
+      ],
+      "key": "tests-sync:server/src/rows/trends.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-111",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/settings/settings.controller.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/settings/settings.controller.ts"
+        }
+      ],
+      "key": "tests-sync:server/src/settings/settings.controller.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-112",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/settings/settings.module.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/settings/settings.module.ts"
+        }
+      ],
+      "key": "tests-sync:server/src/settings/settings.module.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-113",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/settings/settings.service.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/settings/settings.service.ts"
+        }
+      ],
+      "key": "tests-sync:server/src/settings/settings.service.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-114",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/skill/skill.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/skill/skill.ts"
+        }
+      ],
+      "key": "tests-sync:server/src/skill/skill.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-115",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/static.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/static.ts"
+        }
+      ],
+      "key": "tests-sync:server/src/static.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-116",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "shared/derive.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "shared/derive.ts",
+          "v": "977736a483a26614cccfc2204398af22743a46b3"
+        }
+      ],
+      "key": "tests-sync:shared/derive.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-117",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "shared/errors.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "shared/errors.ts",
+          "v": "a1783f2ed76086302873552ef54cdc363ada9043"
+        }
+      ],
+      "key": "tests-sync:shared/errors.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-118",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "shared/launch.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "shared/launch.ts",
+          "v": "e30bcac2ee4610ab122e60bc6503c1c2629e8bb8"
+        }
+      ],
+      "key": "tests-sync:shared/launch.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-119",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "shared/run-box.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "shared/run-box.ts",
+          "v": "74c44f4075007c74c1cf8d9a1a8d3db908f2b093"
+        }
+      ],
+      "key": "tests-sync:shared/run-box.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-120",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "shared/settings.ts",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "shared/settings.ts",
+          "v": "df6f75a4040f14d99ec8b01a5a07fa8a5534b9e6"
+        }
+      ],
+      "key": "tests-sync:shared/settings.ts"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-121",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/audits-write.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/audits-write.mjs",
+          "v": "618b0ba4697b9bf13429d8f7f8532ac8d43cb300"
+        }
+      ],
+      "key": "tests-sync:skills/audit/audits-write.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-122",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/census-findings.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/census-findings.mjs",
+          "v": "8edc0551f687197759fff6d2b5bd473ce28c0a74"
+        }
+      ],
+      "key": "tests-sync:skills/audit/census-findings.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-123",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/census.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/census.mjs",
+          "v": "cf8cf3039a6b707792daf50d4856d08a45d43581"
+        }
+      ],
+      "key": "tests-sync:skills/audit/census.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-124",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/checkpoint.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/checkpoint.mjs",
+          "v": "e972a6566524acb3d2289544a42b4ba395cea640"
+        }
+      ],
+      "key": "tests-sync:skills/audit/checkpoint.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-125",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/cli.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/cli.mjs",
+          "v": "85f488cbed48b2960067ceeb2cb0199c1ccaa45b"
+        }
+      ],
+      "key": "tests-sync:skills/audit/cli.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-126",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/dimensions.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/dimensions.mjs"
+        }
+      ],
+      "key": "tests-sync:skills/audit/dimensions.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-127",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/git.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/git.mjs",
+          "v": "3006c58eeb6ccdd07620d5bd6f103661d514a5bd"
+        }
+      ],
+      "key": "tests-sync:skills/audit/git.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-128",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/grade.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/grade.mjs",
+          "v": "5cf3b6d1cbe19df4ea39c67c2561af234138a9cf"
+        }
+      ],
+      "key": "tests-sync:skills/audit/grade.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-129",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/identity.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/identity.mjs",
+          "v": "155f1e106bf2e330acf053dce02745e5d4c9f0d8"
+        }
+      ],
+      "key": "tests-sync:skills/audit/identity.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-130",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/import-legacy.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/import-legacy.mjs",
+          "v": "145b9f8b4aca69ba4cd6fe225911adca7868fd77"
+        }
+      ],
+      "key": "tests-sync:skills/audit/import-legacy.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-131",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/launch-record.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/launch-record.mjs",
+          "v": "84ccdc9faec79894ccd36787ceb77ede5f8a78f5"
+        }
+      ],
+      "key": "tests-sync:skills/audit/launch-record.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-132",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/ledger.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/ledger.mjs",
+          "v": "b2e41fb010d78e093500bdef3934e6215a097875"
+        }
+      ],
+      "key": "tests-sync:skills/audit/ledger.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-133",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/legacy-chain.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/legacy-chain.mjs",
+          "v": "6fed759541ddd81b22bffaa1682c813aad0215bf"
+        }
+      ],
+      "key": "tests-sync:skills/audit/legacy-chain.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-134",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/legacy-parse.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/legacy-parse.mjs",
+          "v": "81a7399559804536628e6f824152300ee010d1cc"
+        }
+      ],
+      "key": "tests-sync:skills/audit/legacy-parse.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-135",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/lines.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/lines.mjs"
+        }
+      ],
+      "key": "tests-sync:skills/audit/lines.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-136",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/merge-ledger.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/merge-ledger.mjs",
+          "v": "e79f9fb47b1c5a62466283677183333ab5ae20ba"
+        }
+      ],
+      "key": "tests-sync:skills/audit/merge-ledger.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-137",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/reads.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/reads.mjs",
+          "v": "d804d6d5f6d26be11a5725597b8c188f56c0ea76"
+        }
+      ],
+      "key": "tests-sync:skills/audit/reads.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-138",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/reconcile-land.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/reconcile-land.mjs",
+          "v": "ac021ebf42bae543caf3d859c6985af198fd8388"
+        }
+      ],
+      "key": "tests-sync:skills/audit/reconcile-land.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-139",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/reconcile.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/reconcile.mjs",
+          "v": "4f69f4d9213d726c503597d56c6f0d83729537d9"
+        }
+      ],
+      "key": "tests-sync:skills/audit/reconcile.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-140",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/record.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/record.mjs",
+          "v": "ce0996fd69018b62ce4a7085dfe2016ec9c36724"
+        }
+      ],
+      "key": "tests-sync:skills/audit/record.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-141",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/register.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/register.mjs",
+          "v": "b5ee48b3c38c88caabbdfa94af05b16f2fa83be0"
+        }
+      ],
+      "key": "tests-sync:skills/audit/register.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-142",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/render-report.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/render-report.mjs",
+          "v": "1a283f4e6d3c27664b86f8296676404f9d0f00b6"
+        }
+      ],
+      "key": "tests-sync:skills/audit/render-report.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-143",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/report-name.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/report-name.mjs",
+          "v": "60b8802b3cb0399b9f3170152e704355ee0c8229"
+        }
+      ],
+      "key": "tests-sync:skills/audit/report-name.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-144",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/report-path.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/report-path.mjs"
+        }
+      ],
+      "key": "tests-sync:skills/audit/report-path.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-145",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/run-schema.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/run-schema.mjs",
+          "v": "c9a68144d037a6a6e61dddef34155298c64f50b4"
+        }
+      ],
+      "key": "tests-sync:skills/audit/run-schema.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-146",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/runjson.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/runjson.mjs",
+          "v": "49b25a636c47daabd658e607da0ad6d6777c8303"
+        }
+      ],
+      "key": "tests-sync:skills/audit/runjson.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-147",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/scope.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/scope.mjs",
+          "v": "4bd9d2614a0a67f45b93a8b46d5c862a27558b9a"
+        }
+      ],
+      "key": "tests-sync:skills/audit/scope.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-148",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/seed-ledger.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/seed-ledger.mjs",
+          "v": "e623d9931007cc5d8d3928b13a00d9e53c7fb60a"
+        }
+      ],
+      "key": "tests-sync:skills/audit/seed-ledger.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-149",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/state.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/state.mjs",
+          "v": "761cf79dba33e031b100ad28f3892d98cf98d7f1"
+        }
+      ],
+      "key": "tests-sync:skills/audit/state.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-150",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/test-paths.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/test-paths.mjs",
+          "v": "68ee0fda53b715c35799f5559b1ac40acf07aea0"
+        }
+      ],
+      "key": "tests-sync:skills/audit/test-paths.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-151",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/trace.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/trace.mjs",
+          "v": "cd37149ce3deafe5e0813d99ceae251e40a49c77"
+        }
+      ],
+      "key": "tests-sync:skills/audit/trace.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-152",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/docs-sync/tools/md-links.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/docs-sync/tools/md-links.mjs",
+          "v": "389f6d36cfec92d0b612e6b332634dc0dab97f1a"
+        }
+      ],
+      "key": "tests-sync:skills/docs-sync/tools/md-links.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-153",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/docs-sync/tools/provenance.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/docs-sync/tools/provenance.mjs",
+          "v": "5028a3082c4729e901821411307888651207d62a"
+        }
+      ],
+      "key": "tests-sync:skills/docs-sync/tools/provenance.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-154",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/fe-arch/tools/fe-metrics.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/fe-arch/tools/fe-metrics.mjs",
+          "v": "63a752feff832e286458eb2ca54551613cf412e1"
+        }
+      ],
+      "key": "tests-sync:skills/fe-arch/tools/fe-metrics.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-155",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/improve/decide.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/improve/decide.mjs",
+          "v": "3dcf1e6f21c9d22529a269af6c01c1ec356b4130"
+        }
+      ],
+      "key": "tests-sync:skills/improve/decide.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-156",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/improve/github.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/improve/github.mjs",
+          "v": "fad37d3a31b78f62396beadff0ddcbf3ea130b2e"
+        }
+      ],
+      "key": "tests-sync:skills/improve/github.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-157",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/improve/loop-state.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/improve/loop-state.mjs",
+          "v": "fb8ee733b9ca4af0dd7c02e7b580901287764da3"
+        }
+      ],
+      "key": "tests-sync:skills/improve/loop-state.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-158",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/improve/loop.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/improve/loop.mjs",
+          "v": "9ad4ad98f92f2c92c999110ace8d4c19acd9086e"
+        }
+      ],
+      "key": "tests-sync:skills/improve/loop.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-159",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/improve/preflight.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/improve/preflight.mjs",
+          "v": "dfe89eb7da50009f7fd2638e168e78298bf0607e"
+        }
+      ],
+      "key": "tests-sync:skills/improve/preflight.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-160",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/improve/records.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/improve/records.mjs",
+          "v": "0d682f669467263b62ac378413f3a2244b1b75d4"
+        }
+      ],
+      "key": "tests-sync:skills/improve/records.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-161",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/improve/request.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/improve/request.mjs",
+          "v": "e5804e0964a5c864cfefea8ef90ce1b34cfdb9ed"
+        }
+      ],
+      "key": "tests-sync:skills/improve/request.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-162",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/improve/round.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/improve/round.mjs",
+          "v": "93fbb8a4c7a25133378ec0626caa099847b5838e"
+        }
+      ],
+      "key": "tests-sync:skills/improve/round.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-163",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/improve/stop.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/improve/stop.mjs",
+          "v": "bdd188f2011fbd6039657baba19c6f2efbf82542"
+        }
+      ],
+      "key": "tests-sync:skills/improve/stop.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-164",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/tests-sync/tools/lcov.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/tests-sync/tools/lcov.mjs",
+          "v": "601ab9367cb4d53904a06fc3bd4b25e011509b1c"
+        }
+      ],
+      "key": "tests-sync:skills/tests-sync/tools/lcov.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-165",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/tests-sync/tools/plan.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/tests-sync/tools/plan.mjs",
+          "v": "d7b76ccba4e34235ff45d458fbf74524c8e568bd"
+        }
+      ],
+      "key": "tests-sync:skills/tests-sync/tools/plan.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-166",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/tests-sync/tools/tests-sync.mjs",
+      "line": 1,
+      "claim": "coverage not measured since the plan changed",
+      "evidence": "tests-sync: plan changed since e95b262",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/tests-sync/tools/tests-sync.mjs"
+        }
+      ],
+      "key": "tests-sync:skills/tests-sync/tools/tests-sync.mjs"
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-41",
+      "severity": "Minor",
+      "dimensions": [
+        "docs"
+      ],
+      "file": "docs/overview.md",
+      "line": 70,
+      "claim": "The \"/improve drives /audit, one way\" bullet says `skills/improve/` imports a fixed set of nine `skills/audit/` modules (grade, dimensions, run-schema, report-name, cli, git, identity, register, launch-record). It leaves out `reconcile-land` and `state`, which the driver also imports, so a reader would trust an allowlist that is incomplete",
+      "evidence": "skills/improve/loop.mjs:25 imports `Refusal, mergeSides` from \"../audit/reconcile-land.mjs\" and loop.mjs:27 imports `storedState` from \"../audit/state.mjs\". The module-graph test's IMPROVE_AUDIT_IMPORTS (skills/audit/test/module-graph.test.mjs:70) lists 11 modules, and docs/subsystems/improve-skill.md:118 correctly says \"eleven\". overview.md's docs-sync sources do not include skills/improve/, so a stamp check will not catch this drift",
+      "failureScenario": "",
+      "verification": "not re-checked",
+      "status": "carried-not-run",
+      "reason": "dimension not run",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "docs/overview.md"
+        },
+        {
+          "path": "skills/improve/loop.mjs",
+          "v": "9ad4ad98f92f2c92c999110ace8d4c19acd9086e"
+        },
+        {
+          "path": "skills/audit/test/module-graph.test.mjs",
+          "v": "f7df77b3ccc3044d2a498d7805c16b2adf36e86f"
+        },
+        {
+          "path": "docs/subsystems/improve-skill.md"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-42",
+      "severity": "Minor",
+      "dimensions": [
+        "docs"
+      ],
+      "file": "docs/subsystems/run-json.md",
+      "line": 159,
+      "claim": "The `key` row says a finding carries a key only when the census script filed it as `docs-sync:<doc path>`. It omits the `tests-sync:<path>` key, which the census script also files, so the record contract under-specifies a field that readers route on",
+      "evidence": "skills/audit/census-findings.mjs:25 defines `TESTS_PREFIX = \"tests-sync:\"`. Line 167 emits `{ key: \\`${TESTS_PREFIX}${row.path}\\`, severity: \"Minor\", ... }`, and line 103 maps that prefix to the `tests` dimension. docs/subsystems/audit-skill.md (Merge, verify, grade; Prior findings) documents both keyed sources, so the two docs contradict each other",
+      "failureScenario": "",
+      "verification": "not re-checked",
+      "status": "carried-not-run",
+      "reason": "dimension not run",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "docs/subsystems/run-json.md"
+        },
+        {
+          "path": "skills/audit/census-findings.mjs",
+          "v": "8edc0551f687197759fff6d2b5bd473ce28c0a74"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-43",
+      "severity": "Minor",
+      "dimensions": [
+        "docs"
+      ],
+      "file": "backlog/README.md",
+      "line": 3,
+      "claim": "The README describes a file-based backlog: every item is a Markdown file in `<section>/open/` or `done/` (bugs, ideas, tasks, refactors, out-of-scope), and `started:` frontmatter is set by `start <id>`. The store is now backed by GitHub issues and none of those section directories exist, so a reader following the README looks for files that are not there",
+      "evidence": "backlog/source.json is `{ \"kind\": \"github\", \"repo\": \"futin/audit-manager\" }`, added by commit d666d73 \"chore: back the backlog with GitHub issues\". `ls backlog` shows only README.md and source.json, with no bugs/, ideas/, tasks/, refactors/ or out-of-scope/ directories",
+      "failureScenario": "",
+      "verification": "not re-checked",
+      "status": "carried-not-run",
+      "reason": "dimension not run",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "backlog/README.md"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-44",
+      "severity": "Minor",
+      "dimensions": [
+        "bugs"
+      ],
+      "file": "client/src/App.tsx",
+      "line": 62,
+      "claim": "Removing a repo in Settings also re-reads /api/settings, which the removal cannot change. That GET skips useBoardSettings' save queue, so it can land after a queued PUT and put the Board controls back on the old value",
+      "evidence": "onChanged → load = fetchRows(true) (App.tsx:62, ReposPane.tsx:34) calls board.load(), and its setSettings(await getJson(...)) (useBoardSettings.tsx:11) does not go through the tail queue that orders saves (useBoardSettings.tsx:15-33). The comment at App.tsx:74-75 says a refresh \"never races a pending Settings save with a GET\", but the Remove path does exactly that. Example: change Stale after, then click Remove before the PUT answers. The GET can be served before the PUT is written and resolve after it, and the select then shows the previous value",
+      "failureScenario": "",
+      "verification": "not re-checked",
+      "status": "carried-not-run",
+      "reason": "dimension not run",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/App.tsx"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-45",
+      "severity": "Minor",
+      "dimensions": [
+        "bugs"
+      ],
+      "file": "client/src/App.tsx",
+      "line": 33,
+      "claim": "The Overview sort the reader picks lives only in Shell memory, while the Trends range (route.ts:259, in the URL hash) and the display settings (localStorage) survive a reload. A reload or a new tab drops the picked sort and goes back to the saved setting",
+      "evidence": "`useState<OverviewSort | null>(null)` with `setPickedSort` passed as onSort (App.tsx:113). Nothing writes it to the hash or to storage. parseRoute's overview case `{ view: 'overview' }` (route.ts:255) has no sort field, and Trends keeps `?range=`/`?from=&to=` in the URL (route.ts:331-332)",
+      "failureScenario": "",
+      "verification": "not re-checked",
+      "status": "carried-not-run",
+      "reason": "dimension not run",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/App.tsx"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-46",
+      "severity": "Minor",
+      "dimensions": [
+        "bugs"
+      ],
+      "file": "skills/improve/loop.mjs",
+      "line": 1422,
+      "claim": "'measure' rewrites loop.json and spawns a driver without checking for an existing or running loop under the same --loop-id",
+      "evidence": "writeLoop at 1422 writes no pid, then spawnDriver at 1437 runs unconditionally; a repeated 'measure' with the same --loop-id starts a second driver, whose 'run' guard (1349) finds no pid, so two drivers push, open PRs and merge the same measure branch concurrently",
+      "failureScenario": "",
+      "verification": "not re-checked",
+      "status": "carried-not-run",
+      "reason": "dimension not run",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/improve/loop.mjs",
+          "v": "9ad4ad98f92f2c92c999110ace8d4c19acd9086e"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-47",
+      "severity": "Minor",
+      "dimensions": [
+        "bugs"
+      ],
+      "file": "skills/audit/register.mjs",
+      "line": 453,
+      "claim": "Registry read-modify-write has no cross-process lock, so concurrent writers lose updates",
+      "evidence": "main reads the registry at 453 and saves at 465 with no lock, and import-legacy.mjs register() does the same; a board Remove interleaved with an audit's register.mjs upsert silently reverts one of the two changes",
+      "failureScenario": "",
+      "verification": "not re-checked",
+      "status": "carried-not-run",
+      "reason": "dimension not run",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/register.mjs",
+          "v": "b5ee48b3c38c88caabbdfa94af05b16f2fa83be0"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-48",
+      "severity": "Minor",
+      "dimensions": [
+        "bugs"
+      ],
+      "file": "skills/audit/launch-record.mjs",
+      "line": 110,
+      "claim": "Stale-lock removal can delete a fresh lock that another writer just took",
+      "evidence": "waiter B stats a stale lock; writer A removes it and creates a fresh one with wx; B's rmSync at 110 then deletes A's fresh lock; both now read-patch-write the launch record at once and fields are dropped",
+      "failureScenario": "",
+      "verification": "not re-checked",
+      "status": "carried-not-run",
+      "reason": "dimension not run",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/launch-record.mjs",
+          "v": "84ccdc9faec79894ccd36787ceb77ede5f8a78f5"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-49",
+      "severity": "Minor",
+      "dimensions": [
+        "bugs"
+      ],
+      "file": "skills/improve/decide.mjs",
+      "line": 26,
+      "claim": "reusableRecord's change check runs `git diff --name-only <commit>..HEAD` without --relative and ignores working-tree edits",
+      "evidence": "in a scoped repo where repoDir is a subdirectory, git prints root-relative paths, so the startsWith(\"audits/\") test never matches and a record is never reused; uncommitted source edits are invisible to the check, so a stale record is reused",
+      "failureScenario": "",
+      "verification": "not re-checked",
+      "status": "carried-not-run",
+      "reason": "dimension not run",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/improve/decide.mjs",
+          "v": "3dcf1e6f21c9d22529a269af6c01c1ec356b4130"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-50",
+      "severity": "Minor",
+      "dimensions": [
+        "bugs"
+      ],
+      "file": "skills/docs-sync/tools/provenance.mjs",
+      "line": 105,
+      "claim": "Stamp detection fails on CRLF files, so a CRLF doc reads as untracked",
+      "evidence": "findStamp requires `^[ \\t]*-->[ \\t]*$` and the opener `docs-sync:[ \\t]*$`, and \\r matches neither; the legacy FENCE /^---\\n.../ also needs a bare \\n; a doc checked out with core.autocrlf=true gets parseStamp null, drops out of trackedDocs, and under a plan is reported as planned-untracked instead of stale/current; --stamp on it exits 2 with \"doc is not tracked by docs-sync\"",
+      "failureScenario": "",
+      "verification": "not re-checked",
+      "status": "carried-not-run",
+      "reason": "dimension not run",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/docs-sync/tools/provenance.mjs",
+          "v": "5028a3082c4729e901821411307888651207d62a"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-51",
+      "severity": "Minor",
+      "dimensions": [
+        "bugs"
+      ],
+      "file": "skills/fe-arch/tools/fe-metrics.mjs",
+      "line": 218,
+      "claim": "A tsconfig with baseUrl but no `paths` resolves no non-relative imports, so those edges are never counted",
+      "evidence": "loadAliases returns `none` when compilerOptions.paths is absent and never reads baseUrl alone; in a CRA-style project with `\"baseUrl\": \"src\"` and imports like `components/Button`, aliases.resolve returns null (286-287), every such import is skipped, and the upward and cross-feature reports come out empty; a catch-all \"*\" paths key is skipped too (224-225)",
+      "failureScenario": "",
+      "verification": "not re-checked",
+      "status": "carried-not-run",
+      "reason": "dimension not run",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/fe-arch/tools/fe-metrics.mjs",
+          "v": "63a752feff832e286458eb2ca54551613cf412e1"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-52",
+      "severity": "Minor",
+      "dimensions": [
+        "security"
+      ],
+      "file": "skills/audit/SKILL.md",
+      "line": 55,
+      "claim": "The run-state directory is a predictable path under the shared /tmp. SKILL.md creates it with a plain `mkdir -p`, with no check of who owns it or what its mode is. After that, the skill's helpers write into it with `fs.writeFileSync`, which follows symlinks. On a machine with more than one local user, another user can create the directory first, plant symlinks so the auditor's writes overwrite their own files, or edit the dispatch and findings files the run reads back.",
+      "evidence": "SKILL.md:54-55 builds `STATE=\"/tmp/audit-state/<abs-path with / turned into ->\"` and runs `mkdir -p \"$STATE\"`, which succeeds quietly on a directory someone else already made. grade.mjs:89 writes `grades.json` there with `fs.writeFileSync` (scope.mjs:391, reconcile.mjs:113, record.mjs:171 and census-findings.mjs:337 do the same), and checkpoint.mjs:97 appends with `appendFileSync`. Linux's `fs.protected_symlinks` does not help, because the links sit in a directory the attacker owns, not in sticky /tmp itself. Scenario: user B runs `mkdir -p /tmp/audit-state/home-A-proj && chmod 777` on it and plants `grades.json -> /home/A/.bashrc`. When A runs `/audit /home/A/proj`, step 5 replaces A's `.bashrc` with grades JSON. B can also rewrite `dispatch-<dim>.md` to inject instructions into A's auditor subagents. Contrast with census.mjs:1476, which uses `fs.mkdtempSync` for its own temp directory.",
+      "failureScenario": "",
+      "verification": "not re-checked",
+      "status": "carried-not-run",
+      "reason": "dimension not run",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/SKILL.md"
+        }
+      ]
+    }
+  ],
+  "cost": {
+    "agents": 4,
+    "auditors": {
+      "inputTotal": 9862923,
+      "input": 252,
+      "cacheRead": 9420744,
+      "cacheCreation": 441927,
+      "output": 40219,
+      "messages": 126
+    },
+    "skeptics": {
+      "inputTotal": 0,
+      "input": 0,
+      "cacheRead": 0,
+      "cacheCreation": 0,
+      "output": 0,
+      "messages": 0
+    }
+  },
+  "state": {
+    "basis": [
+      "20261201T121802-0740b62",
+      "20261201T130436-f4529f2",
+      "20261201T175802-c09911f",
+      "20261201T181922-c09911f",
+      "20261202T201532-000670a",
+      "20261204T113352-7413590",
+      "20261204T113809-7413590",
+      "20261204T155936-bd17e73",
+      "20261204T160940-dae7079",
+      "20261204T161951-7bb64d0",
+      "20261204T222829-a64ea4d",
+      "20261205T095806-a8203d5",
+      "20261205T213051-d8fa463",
+      "20261205T214502-205a8aa",
+      "20261205T215737-740e2b4",
+      "20261205T220816-701aeb2",
+      "20261206T140500-e3fbfdb",
+      "20261207T224038-1fc7362",
+      "20261210T203047-7a420f5",
+      "20261210T230309-e0ecfc6",
+      "20261210T232129-ff9f6f0",
+      "20261210T233749-10b6780",
+      "20261211T133626-84fc30e",
+      "20261211T140325-15394e8"
+    ],
+    "overall": {
+      "grade": "F",
+      "score": 26,
+      "heldBy": "tests"
+    },
+    "dims": {
+      "architecture": {
+        "status": "measured",
+        "depth": "audit",
+        "score": 62,
+        "grade": "C",
+        "C": 0,
+        "I": 1,
+        "M": 6,
+        "runId": "20261210T203047-7a420f5",
+        "commit": "7a420f58f1680ccf55d7a241a17ba5bb1de8c8ab",
+        "tier": "deep",
+        "inScope": 154,
+        "readShare": 0.318,
+        "changedSince": 39
+      },
+      "fe-be": {
+        "status": "measured",
+        "depth": "audit",
+        "score": 91,
+        "grade": "A",
+        "C": 0,
+        "I": 0,
+        "M": 2,
+        "runId": "20261210T203047-7a420f5",
+        "commit": "7a420f58f1680ccf55d7a241a17ba5bb1de8c8ab",
+        "tier": "deep",
+        "inScope": 105,
+        "readShare": 0.6,
+        "changedSince": 22
+      },
+      "runtime": {
+        "status": "measured",
+        "depth": "audit",
+        "score": 83,
+        "grade": "B",
+        "C": 0,
+        "I": 0,
+        "M": 4,
+        "runId": "20261210T203047-7a420f5",
+        "commit": "7a420f58f1680ccf55d7a241a17ba5bb1de8c8ab",
+        "tier": "deep",
+        "inScope": 157,
+        "readShare": 0.236,
+        "changedSince": 39
+      },
+      "tests": {
+        "status": "measured",
+        "depth": "audit",
+        "score": 11,
+        "grade": "F",
+        "C": 0,
+        "I": 0,
+        "M": 162,
+        "runId": "20261211T140325-15394e8",
+        "commit": "15394e8b00b08d7f43f0900c35849d736aaf7bd9",
+        "tier": "deep",
+        "inScope": 182,
+        "readShare": 0.747,
+        "changedSince": 0
+      },
+      "docs": {
+        "status": "measured",
+        "depth": "audit",
+        "score": 81,
+        "grade": "B",
+        "C": 0,
+        "I": 0,
+        "M": 3,
+        "runId": "20261210T203047-7a420f5",
+        "commit": "7a420f58f1680ccf55d7a241a17ba5bb1de8c8ab",
+        "tier": "deep",
+        "inScope": 48,
+        "readShare": 0.271,
+        "changedSince": 6
+      },
+      "bugs": {
+        "status": "measured",
+        "depth": "audit",
+        "score": 71,
+        "grade": "C",
+        "C": 0,
+        "I": 0,
+        "M": 8,
+        "runId": "20261210T203047-7a420f5",
+        "commit": "7a420f58f1680ccf55d7a241a17ba5bb1de8c8ab",
+        "tier": "deep",
+        "inScope": 154,
+        "readShare": 0.61,
+        "changedSince": 39
+      },
+      "security": {
+        "status": "measured",
+        "depth": "audit",
+        "score": 95,
+        "grade": "A",
+        "C": 0,
+        "I": 0,
+        "M": 1,
+        "runId": "20261210T203047-7a420f5",
+        "commit": "7a420f58f1680ccf55d7a241a17ba5bb1de8c8ab",
+        "tier": "deep",
+        "inScope": 155,
+        "readShare": 0.135,
+        "changedSince": 39
+      },
+      "db": {
+        "status": "not-applicable",
+        "reason": "signal was fixture-only (skills/audit/test/fixture/server/db/schema.sql)",
+        "runId": "20261210T203047-7a420f5"
+      }
+    }
+  }
+}
