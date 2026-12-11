@@ -499,6 +499,30 @@ test('the report names each doc, its state and what changed', () => {
   assert.match(out.stdout, /GUIDE\.md\s+unstamped/)
 })
 
+// /docs-sync's SKILL.md reads this exact line as "the repo has never been set up" and bootstraps it, so the wording and the exit code are a contract.
+test('a git repo with no stamped doc and no plan reports nothing tracked yet and exits 0', () => {
+  const r = repoFixture()
+  r.write('README.md', '# Plain readme, no docs-sync block\n')
+  r.write('src/a.ts', 'export const a = 1\n')
+  r.commit('init')
+
+  const out = run('--repo', r.dir)
+  assert.equal(out.status, 0)
+  assert.equal(out.stderr, '')
+  assert.equal(out.stdout, 'no docs carry a docs-sync block — nothing is tracked yet\n')
+})
+
+test('a stamped doc without a plan is reported, not "nothing tracked yet"', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  r.write('README.md', docWith(['src/a.ts']))
+  r.commit('init')
+
+  const out = run('--repo', r.dir)
+  assert.doesNotMatch(out.stdout, /nothing is tracked yet/)
+  assert.match(out.stdout, /plan: none \(legacy mode/)
+})
+
 test('a dead link exits 1', () => {
   const r = repoFixture()
   r.write('src/a.ts', 'export const a = 1\n')
