@@ -586,6 +586,20 @@ export function snapshot(repo, { git: run = git } = {}) {
   const plan = readPlan(repo)
   const tracked = trackedDocs(repo, run)
 
+  const planned = new Map((plan?.docs ?? []).map((d) => [d.path, d]))
+  // Only planned docs are measured: `lines`, and a `budget` (plus `overBudget` past its cap) when one applies. Exactly the cap is not over.
+  const measure = (entry, text, stampKind) => {
+    const p = planned.get(entry.path)
+    if (!p) return entry
+    entry.lines = proseLines(text)
+    const budget = budgetOf(p, stampKind, plan.layout)
+    if (budget) {
+      entry.budget = budget
+      if (entry.lines > budget.max) entry.overBudget = true
+    }
+    return entry
+  }
+
   const docs = tracked.map((doc) => {
     const status = statusOf(repo, doc, run)
     const entry = { path: doc.path }
@@ -595,7 +609,7 @@ export function snapshot(repo, { git: run = git } = {}) {
     entry.sources = doc.meta.sources
     if (status.state === 'stale') entry.changed = status.changed
     entry.deadLinks = checkLinks(repo, doc.path, doc.text)
-    return entry
+    return measure(entry, doc.text, doc.meta.kind)
   })
 
   if (plan) {
@@ -603,7 +617,8 @@ export function snapshot(repo, { git: run = git } = {}) {
     const listed = new Set(lsFiles(repo, plan.docs.map((d) => d.path), run))
     for (const p of plan.docs) {
       if (stamped.has(p.path) || !listed.has(p.path)) continue
-      docs.push({ path: p.path, ...(p.kind ? { kind: p.kind } : {}), state: 'untracked', sources: [], deadLinks: [] })
+      const entry = { path: p.path, ...(p.kind ? { kind: p.kind } : {}), state: 'untracked', sources: [], deadLinks: [] }
+      docs.push(measure(entry, fs.readFileSync(path.join(repo, p.path), 'utf8'), undefined))
     }
   }
   docs.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
@@ -611,7 +626,11 @@ export function snapshot(repo, { git: run = git } = {}) {
   return {
     plan: plan && {
       layout: plan.layout,
-      docs: plan.docs.map((d) => ({ path: d.path, ...(d.kind ? { kind: d.kind } : {}) })),
+      docs: plan.docs.map((d) => ({
+        path: d.path,
+        ...(d.kind ? { kind: d.kind } : {}),
+        ...(d.budget !== undefined ? { budget: d.budget, budgetReason: d.budgetReason } : {}),
+      })),
       outOfScope: plan.outOfScope.map((o) => o.path),
     },
     docs,
@@ -754,6 +773,16 @@ export function main(argv) {
   if (overlaps.length) {
     console.log(`\noverlap: ${overlaps.length} warning(s)`)
     for (const o of overlaps) console.log(`  ${o}`)
+  }
+
+  // The same measure the snapshot reports; informational only, so it never reaches the exit code.
+  const over = (plan ? snapshot(repo).docs : []).filter((d) => d.overBudget)
+  if (over.length) {
+    console.log(`\nbudget: ${over.length} over`)
+    for (const d of over) {
+      const why = d.budget.reason !== undefined ? ` — exempt: ${d.budget.reason}` : ''
+      console.log(`  ${d.path} ${d.lines}/${d.budget.max} prose lines${why}`)
+    }
   }
 
   const dead = docs.flatMap((doc) =>

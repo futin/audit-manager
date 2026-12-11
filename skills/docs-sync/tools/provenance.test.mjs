@@ -1454,7 +1454,7 @@ test('snapshot lists every planned doc with its state, stamp fields and dead lin
     { line: 3, target: 'docs/gone.md', reason: 'no such file' },
     { line: 7, target: '#no-such-heading', reason: 'no such heading in this doc' },
   ])
-  assert.deepEqual(by['CLAUDE.md'], { path: 'CLAUDE.md', kind: 'index', state: 'untracked', sources: [], deadLinks: [] })
+  assert.deepEqual(by['CLAUDE.md'], { path: 'CLAUDE.md', kind: 'index', state: 'untracked', sources: [], deadLinks: [], lines: 3 })
   assert.deepEqual(docs.filter((d) => Object.hasOwn(d, 'changed')).map((d) => d.path), ['docs/subsystems/stale.md'])
   assert.equal(by['docs/subsystems/stale.md'].kind, 'subsystem')
 })
@@ -1673,4 +1673,92 @@ test('parsePlan rejects a budget that is not a positive integer', () => {
 test('parsePlan rejects budget on an out-of-scope item and reason on a docs item', () => {
   assert.throws(() => parsePlan('docs-sync-plan: 1\nlayout: standard-1\nout-of-scope:\n  - path: x/\n    reason: r\n    budget: 5\n'), /belongs to docs items/)
   assert.throws(() => parsePlan(`${PLAN_HEAD}    reason: r\n`), /belongs to out-of-scope/)
+})
+
+// --- budget in the snapshot and the CLI report ------------------------------------
+
+// A planned repo whose docs hold exactly the given prose-line counts. `docs` is [path, kind, lines, planExtra?, stamped?]; a stamped doc carries a stamp
+// after its prose (which the count excludes), an unstamped one is plain markdown the plan lists.
+function budgetRepo(docs) {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  const base = r.commit('code')
+  let plan = 'docs-sync-plan: 1\nlayout: standard-1\ndocs:\n'
+  for (const [p, kind, n, extra = '', stamped = true] of docs) {
+    const body = Array.from({ length: n }, (_, i) => `line ${i}`).join('\n') + '\n'
+    r.write(p, stamped ? body + renderStamp({ sources: ['src/a.ts'], kind, verified: base }) : body)
+    plan += `  - path: ${p}\n    kind: ${kind}\n${extra}`
+  }
+  r.write(PLAN_PATH, plan)
+  r.commit('docs')
+  return r
+}
+const entryOf = (r, p) => provenance.snapshot(r.dir).docs.find((d) => d.path === p)
+
+test('snapshot: a subsystem doc one prose line over its cap is overBudget', () => {
+  const e = entryOf(budgetRepo([['docs/subsystems/s.md', 'subsystem', 301]]), 'docs/subsystems/s.md')
+  assert.equal(e.lines, 301)
+  assert.deepEqual(e.budget, { max: 300, kind: 'subsystem' })
+  assert.equal(e.overBudget, true)
+})
+
+test('snapshot: exactly the cap is not over budget', () => {
+  const e = entryOf(budgetRepo([['docs/subsystems/s.md', 'subsystem', 300]]), 'docs/subsystems/s.md')
+  assert.equal(e.lines, 300)
+  assert.deepEqual(e.budget, { max: 300, kind: 'subsystem' })
+  assert.equal(Object.hasOwn(e, 'overBudget'), false)
+})
+
+test('snapshot: a planned index doc has lines but no budget and no overBudget', () => {
+  const e = entryOf(budgetRepo([['CLAUDE.md', 'index', 400]]), 'CLAUDE.md')
+  assert.equal(e.lines, 400)
+  assert.equal(Object.hasOwn(e, 'budget'), false)
+  assert.equal(Object.hasOwn(e, 'overBudget'), false)
+})
+
+test('snapshot: a plan budget with a reason replaces the kind cap and carries the reason', () => {
+  const r = budgetRepo([['docs/subsystems/s.md', 'subsystem', 350, '    budget: 400\n    budget-reason: big on purpose\n']])
+  const e = entryOf(r, 'docs/subsystems/s.md')
+  assert.equal(e.lines, 350)
+  assert.deepEqual(e.budget, { max: 400, kind: 'subsystem', reason: 'big on purpose' })
+  assert.equal(Object.hasOwn(e, 'overBudget'), false)
+  assert.deepEqual(provenance.snapshot(r.dir).plan.docs, [{ path: 'docs/subsystems/s.md', kind: 'subsystem', budget: 400, budgetReason: 'big on purpose' }])
+})
+
+test('snapshot: an untracked planned doc is read from disk and measured', () => {
+  const e = entryOf(budgetRepo([['docs/overview.md', 'overview', 160, '', false]]), 'docs/overview.md')
+  assert.equal(e.state, 'untracked')
+  assert.equal(e.lines, 160)
+  assert.deepEqual(e.budget, { max: 150, kind: 'overview' })
+  assert.equal(e.overBudget, true)
+})
+
+test('snapshot: a planned doc missing on disk has no entry; an unplanned tracked doc gets no budget fields', () => {
+  const r = budgetRepo([['docs/overview.md', 'overview', 10]])
+  r.write('docs/extra.md', 'x\n'.repeat(500) + renderStamp({ sources: ['src/a.ts'], kind: 'subsystem' }))
+  r.write(PLAN_PATH, fs.readFileSync(path.join(r.dir, PLAN_PATH), 'utf8') + '  - path: docs/missing.md\n    kind: subsystem\n')
+  r.commit('more')
+  const docs = provenance.snapshot(r.dir).docs
+  assert.equal(docs.some((d) => d.path === 'docs/missing.md'), false)
+  const extra = docs.find((d) => d.path === 'docs/extra.md')
+  for (const k of ['lines', 'budget', 'overBudget']) assert.equal(Object.hasOwn(extra, k), false)
+})
+
+test('CLI: an over-budget doc prints a budget section and does not change the exit code', () => {
+  const r = budgetRepo([['docs/subsystems/s.md', 'subsystem', 301]])
+  const out = run('--repo', r.dir)
+  assert.equal(out.status, 0)
+  assert.match(out.stdout, /\nbudget: 1 over\n  docs\/subsystems\/s\.md 301\/300 prose lines\n/)
+})
+
+test('CLI: an exempt doc over its raised cap names the reason', () => {
+  const r = budgetRepo([['docs/subsystems/s.md', 'subsystem', 401, '    budget: 400\n    budget-reason: big on purpose\n']])
+  const out = run('--repo', r.dir)
+  assert.equal(out.status, 0)
+  assert.match(out.stdout, /  docs\/subsystems\/s\.md 401\/400 prose lines — exempt: big on purpose\n/)
+})
+
+test('CLI: no budget section when nothing is over', () => {
+  const out = run('--repo', budgetRepo([['docs/subsystems/s.md', 'subsystem', 300]]).dir)
+  assert.doesNotMatch(out.stdout, /budget:/)
 })
