@@ -130,6 +130,15 @@ test("the tests section pins its constants and notes", () => {
   assert.match(tests, /never[^.]*\.tests-sync\/snapshot\.json/i);
 });
 
+test("the tests section's red-base rule skips every finding and writes nothing; still-below is skipped, not addressed", () => {
+  const tests = flat(section(specialists, "tests"));
+  assert.match(tests, /red at base[^]*nothing is written[^]*every `tests` finding[^]*`skipped`[^]*`choices`[^]*needs-human/i);
+  assert.doesNotMatch(tests, /other findings still go to the generic fixer/);
+  assert.match(tests, /`skipped`, note `raised lines <a>→<b>%, branches <c>→<d>%; still below`/);
+  assert.doesNotMatch(tests, /`addressed`, note `raised lines/);
+  assert.match(tests, /raised files but closed none[^.]*needs-human/i);
+});
+
 // The improve skill: what a person types, and what the skill does with the driver's exit codes.
 const improve = fs.readFileSync(path.join(IMPROVE, "SKILL.md"), "utf8");
 

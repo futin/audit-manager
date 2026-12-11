@@ -90,8 +90,9 @@ Before the findings, with HEAD at the base commit, run the tests-sync fix pass o
 `<loopDir>/coverage-r<n>.json`, which step 0/1/3 ensured is a measure of `<base>`: skip the fix pass's own step 1. Every `measure` runs with Bash `timeout`
 600000 and is waited for until it exits (check its exit code before reading what it wrote), as tests-sync's *Fix pass* says.
 
-1. **Red at base.** When the baseline records a red suite, run no fix: record every `tests-sync:` finding `skipped`, note `suite red at base: <names>`, and
-   go on to the generic fixer for the findings that are not `tests-sync:` keys.
+1. **Red at base.** When the baseline records a red suite (`ok: false`), nothing is written, neither tests nor the generic fixer's changes: the round's checks
+   would fail and nothing would land. Every `tests` finding (keyed or judgment) is `skipped`, note `suite red at base: <names>`, with one `choices` line
+   naming the suites. With every finding skipped the round reports `needs-human`: a red suite is a bug for a person. Stop this section here.
 2. **Worklist.** Write the open `tests-sync:<path>` keys to a JSON array in a file outside the repo, then run
    `worklist --numbers <loopDir>/coverage-r<n>.json --findings <file of the open tests-sync: keys> --limit 3`: a batch is at most 3 files. A `tests-sync:`
    finding whose file is not in that list is `skipped`, note `batch limit`.
@@ -99,15 +100,18 @@ Before the findings, with HEAD at the base commit, run the tests-sync fix pass o
    have passed since the start (the session limit is 90 minutes, so the final measure and the commit still fit). Every file not started is `skipped`, note
    `time budget`.
 4. **Per file**, the fix pass's shared step 3 and its acceptance filter, unchanged. Its outcome:
-   - Kept tests that lift the file to `covered`: `addressed`; the note gives the before → after numbers and the cases kept.
-   - Kept tests, file still `below`: `addressed`, note `raised lines <a>→<b>%, branches <c>→<d>%; still below`. The finding stays open for the next round.
+   - A keyed finding is `addressed` only when its file reaches `covered` in the pass's last measure; the note gives the before → after numbers and the
+     cases kept.
+   - Kept tests, file raised but still `below`: `skipped`, note `raised lines <a>→<b>%, branches <c>→<d>%; still below`. Its tests stay committed (they
+     passed the filter) and the next round's audit re-files what remains.
    - Nothing survived the filter: `skipped`, with the reason the filter gave. A file the guard would refuse to touch (a source file, a `config` path) needs a
      person: `skipped`, note `needs a person: outside test files`; a file that only reaches coverage through a child process, or sits behind a plan
      `exclude`: `skipped`, note `needs a person: plan exclude`.
    - A product bug: `skipped`, note `product bug, see choices`, plus one `choices` line, `product bug: <file>: <case> — <what is wrong>`, the skipped case
      kept with its body as the fix pass says.
 5. **Goes on only when one finding is addressed.** After the pass, the round goes on to the generic fixer and step 4 only when at least one finding is
-   `addressed`. A round with none `addressed` reports `needs-human` (step 5's `stop` rule), because the loop cannot raise the grade by itself.
+   `addressed`. A round with none `addressed` reports `needs-human` (step 5's `stop` rule), so a round that raised files but closed none
+   ends the loop `needs-human`: accepted, since a round that cannot close even the closest file needs a person.
 6. **Judgment findings** (a `tests` finding with no `tests-sync:` key: a missing assertion, a mirror case, a doc's promised test) are the generic fixer's
    work, run after the tests pass, by the guides in tests-sync's `references/` and filter steps 1, 2 and 4 (builds and passes, not flaky, asserts); filter
    step 3 (coverage gain) does not apply to them.
@@ -122,7 +126,7 @@ The tests pass runs before the generic fixer's judgment fixes, never after.
 - Never edit `.tests-sync/plan.json` (an exclude, a suite or a glob change is a person's call), and never stamp: nothing in a round writes
   `.tests-sync/snapshot.json`, in CI-fix mode too (a stamp on a branch commit does not survive the squash merge).
 - A fix never changes the product to make a test pass; a test failing because the product is wrong is the product-bug case above.
-- No background command: every run waits for its exit.
+- Never leave a command running: every run is waited for until it exits.
 
 ### Done check
 
