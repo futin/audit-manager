@@ -55,7 +55,8 @@ text or role, a call made on a boundary mock, a hook's returned value). A snapsh
 - **jsdom has no layout and no navigation.** Layout getters return zeros, so do not test sizes, scrolling or overflow; assigning `location.href` does
   nothing, so
   assert the call that would navigate, not the arrival. Stub other missing browser APIs (`EventSource`, observers) in the test, locally, and verify by running.
-- **Never assert a bug.** A wrong render is reported (spec §4.5), not pinned.
+- **Never assert a bug.** Never assert the wrong result: a case that fails because the product is wrong is not kept; report it in the pass's result as
+  `product bug: <file>: <case> — <what is wrong>`.
 
 ## Good
 

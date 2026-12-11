@@ -18,7 +18,8 @@ keep needs at least one assertion on an outcome (a return value or a thrown erro
 - **Assert the exact value.** `toEqual` on the full result, `toThrow('message fragment')` on errors. Not `toBeDefined()`, not `not.toThrow()` alone.
 - **No mocks.** A pure module needs none. If you feel the need for one, the file is not a pure module; reclassify it.
 - **Pin the clock by argument.** If a function takes `today`/`now`, pass a fixed value. Never read the real date in a test.
-- **Never assert a bug.** A case that fails because the module is wrong is a product bug: report it (spec §4.5), do not assert the wrong result.
+- **Never assert a bug.** Never assert the wrong result: a case that fails because the product is wrong is not kept; report it in the pass's result as
+  `product bug: <file>: <case> — <what is wrong>`.
 
 ## Good
 

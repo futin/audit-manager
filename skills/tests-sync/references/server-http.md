@@ -19,7 +19,8 @@ outcome (response status and body). A snapshot is never the only assertion.
   happy path.
 - **Mirror case for every rule.** A route that rejects a bad body needs a good body that returns 2xx.
 - **No real network, no real data.** Overridden providers return fixtures; fs only in a tmpdir.
-- **Never assert a bug.** A wrong status from the product is reported (spec §4.5), not pinned.
+- **Never assert a bug.** Never assert the wrong result: a case that fails because the product is wrong is not kept; report it in the pass's result as
+  `product bug: <file>: <case> — <what is wrong>`.
 
 ## Good
 
