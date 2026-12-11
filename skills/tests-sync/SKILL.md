@@ -109,8 +109,10 @@ and a missing snapshot is fine. It is for repos that prefer not to commit a stam
 
 Writes the missing tests for the worst files, behind an acceptance filter that keeps only what is built, passing, stable, new and asserting. Three
 subcommands of `tests-sync.mjs` back it (`worklist`, `run-tests`, `gain`) and a fourth, `guard`, polices the diff. Exit codes everywhere: 0 ran or ok, 1 a
-check failed (red suite, refused path), 2 usage. **Every scoped run and every `measure` below runs in the foreground with Bash `timeout` 600000.** You
-write the tests; the scripts only measure and refuse. The two modes below differ in where they run and what they end in; the steps here are shared.
+check failed (red suite, refused path), 2 usage. **Wait for every scoped run and every `measure` below to exit before reading anything it wrote** (a suite may
+run up to 30 minutes, so the harness may
+background the command: then wait for its completion notice), and check its exit code before reading a `--json` file. You write the tests; the scripts only
+measure and refuse. The two modes below differ in where they run and what they end in; the steps here are shared.
 
 1. **Baseline.** Run `measure --json <tmp>` (a path outside the repo; add `--setup` in a fresh worktree). Refuse to start when a suite is red: a red suite
    is a bug to file, not a coverage task. A suite that cannot run and no `setup`: stop and say the plan needs one. The tmp file is the baseline for the
@@ -121,7 +123,8 @@ write the tests; the scripts only measure and refuse. The two modes below differ
    ```
    Always pass `--numbers`: the committed stamp may be stale or `plan-changed`. Without paths it lists every `below`/`stale`/`unmeasured` file plus the
    paths an open `tests` finding of the newest audit record cites (`--audit <record>` picks another; none is fine), findings first, then churn, then
-   lowest branch %; `--limit` defaults to 5. Paths given restrict it to those paths in the order given. `/tests-sync fix 5` is `--limit 5`;
+   lowest branch %; `--limit` defaults to 5. Findings come first by design, so a covered file an open finding cites can take a `--limit` slot. Paths given
+   restrict it to those paths in the order given, all of them (`--limit` does not cut explicit paths). `/tests-sync fix 5` is `--limit 5`;
    `/tests-sync fix a.mjs b.mjs` is the paths. A `finding-only` entry (no numbers: usually a test file an audit cites) is skipped and reported.
 3. **Per file** (one worklist entry at a time; it is the unit of the filter), in this order:
    1. Read the source and its `uncovered` ranges. Read the neighbouring tests (the test file of a sibling module, same runner and helpers): their style
@@ -137,7 +140,8 @@ write the tests; the scripts only measure and refuse. The two modes below differ
    2. Write the cases. Each names its target: the uncovered ranges or branches it is aimed at (record them; the report lists them). Mirror cases and
       error branches before more happy paths. A test goes where a plan suite's `tests` globs (or its full command) will pick it up.
    3. **Acceptance filter**, in order:
-      1. **Builds and passes.** `node "$CLAUDE_SKILL_DIR/tools/tests-sync.mjs" run-tests <new or changed test file>...` runs the covering suites without
+      1. **Builds and passes.** `node "$CLAUDE_SKILL_DIR/tools/tests-sync.mjs" run-tests <new or changed test file>...` (each path its own literal argument: a
+         zsh `$VAR` holding several paths is one word) runs the covering suites without
          coverage (a suite's `scoped` command, or its full command when it has none; a suite with `tests` that matches nothing is skipped; a file no
          suite runs is dropped with `no suite runs <path>`, and that file's cases are dropped with that reason). Red because the **test** is wrong: fix
          it, at most 3 attempts per case, then drop the case. Red because the **product** is wrong: see *A product bug*.
@@ -148,7 +152,9 @@ write the tests; the scripts only measure and refuse. The two modes below differ
          node "$CLAUDE_SKILL_DIR/tools/tests-sync.mjs" gain --baseline <baseline file> --fresh <fresh file> <source path>...
          ```
          prints, per path, `{ lines, branches, gained }` (`up`, `same`, `down`; `{ "absent": true }` when the fresh run has no numbers for it). `gained`
-         false: revert the file's new tests. Then by reading, drop any case whose stated target was already covered at the baseline (padding; a per-case
+         false: revert this item's new tests, meaning remove its non-skipped new cases; restore or delete a test file only if this item created it (a shared
+         test file keeps the cases of earlier items), and keep any product-bug skips. Then by reading, drop any case whose stated target was already covered at
+         the baseline (padding; a per-case
          measure would cost a full suite run per case). A measure that exits 1 reverts the file's new tests with reason `measure red: <suites>` (the
          failing suites' names), one that exits 2 with `measure failed: <stderr line>`, one killed at the timeout with `measure timed out`.
          A file whose fresh row is still `loaded: false` after its tests ran is reached only through a child process: stop on that item and report it
@@ -160,9 +166,13 @@ write the tests; the scripts only measure and refuse. The two modes below differ
    asserts the correct behaviour, named after the problem: Jest `it.skip` / `test.skip`, node:test the `skip: "<problem>"` option. Never `it.todo`: it
    takes no body and throws when given one. Such a case is exempt from filter steps 1 and 3 (it does not run, it covers nothing yet) but still needs step
    4, and is kept. Its report line is exactly `product bug: <file>: <case> — <what is wrong>`. A test that fails because the test is wrong is fixed.
-5. **Guard.** Before every commit run `node "$CLAUDE_SKILL_DIR/tools/tests-sync.mjs" guard` (`--base <ref>` to diff against a ref other than HEAD). It
+5. **Guard.** Before every commit run `node "$CLAUDE_SKILL_DIR/tools/tests-sync.mjs" guard` (`--base <ref>` to diff against a ref other than HEAD; `--base` is
+   the commit the pass started from). It already sees unstaged and untracked changes, so no
+   `git add` is needed first. It
    prints each refused path and exits 1: only test-side files (and `.tests-sync/snapshot.json` by hand) may change; `plan.json`, any `config` path, a new
-   dependency and every source file are refused. A refusal aborts the pass: revert that path, never commit it.
+   dependency and every source file are refused. A refusal aborts the pass: revert that path, never commit it. A guard exit 2 (usage error) also aborts the
+   pass. When `plan.json` is corrupt or deleted the
+   guard still diffs (taking `config` from the base's plan) and exits 1, listing `plan.json` and every non-test-side path.
 
 ### By hand
 
@@ -181,7 +191,8 @@ Asks nothing. Runs in the round's worktree (dependencies already installed): no 
 - Worklist: `worklist --numbers <baseline> --findings <file>`, where the file is a JSON array of the round's open `tests-sync:<path>` keys; it lists
   only those files, smallest gap to `covered` first (add `--limit <n>`). Take them in order.
 - Guard: `guard --round`, which also refuses `.tests-sync/snapshot.json`.
-- Return, per file: path, before → after (lines and branches `[hit, found]`), the kept and dropped cases with reasons, and each product-bug case as
+- Return, per file: path, before → after (lines and branches `[hit, found]`), the kept and dropped cases with reasons (each kept case with its target ranges),
+  and each product-bug case as
   `product bug: <file>: <case> — <what is wrong>`. A file stopped as needing an `exclude` entry is returned as such. The round turns these into outcomes;
   this skill does not.
 

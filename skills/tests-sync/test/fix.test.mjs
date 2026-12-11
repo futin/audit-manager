@@ -137,6 +137,30 @@ test("guard refuses a deletion and both sides of a rename", () => {
   assert.deepEqual(guard(repo, {}).refused, ["src/a.mjs"]);
 });
 
+test("guard with a broken plan.json still diffs: refuses plan.json and every non-test-side path, exit 1", async () => {
+  const repo = guardRepo(["test/setup.mjs"]);
+  edit(repo, ".tests-sync/plan.json", "{ not json");
+  edit(repo, "src/a.mjs");
+  edit(repo, "test/a.test.mjs");
+  edit(repo, "test/setup.mjs");
+  assert.deepEqual(guard(repo, {}), { ok: false, refused: [".tests-sync/plan.json", "src/a.mjs", "test/setup.mjs"] });
+  process.chdir(repo);
+  const r = await capture(["guard"]);
+  assert.equal(r.code, 1);
+  assert.equal(r.out, ".tests-sync/plan.json\nsrc/a.mjs\ntest/setup.mjs\n");
+});
+
+test("guard with a deleted plan.json still diffs and exits 1", async () => {
+  const repo = guardRepo([]);
+  fs.rmSync(path.join(repo, ".tests-sync/plan.json"));
+  edit(repo, "src/a.mjs");
+  assert.deepEqual(guard(repo, {}), { ok: false, refused: [".tests-sync/plan.json", "src/a.mjs"] });
+  process.chdir(repo);
+  const r = await capture(["guard"]);
+  assert.equal(r.code, 1);
+  assert.equal(r.out, ".tests-sync/plan.json\nsrc/a.mjs\n");
+});
+
 test("guard: the snapshot is allowed unless --round; --base diffs against a ref", () => {
   const repo = guardRepo([]);
   edit(repo, ".tests-sync/snapshot.json");

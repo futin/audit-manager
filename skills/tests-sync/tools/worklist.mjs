@@ -139,7 +139,7 @@ function defaultMode(root, files, opts, run) {
       if (all.has(p)) chosen.push(all.get(p));
       else dropped.push(`worklist: dropped "${p}": not a plan source`);
     }
-    return { entries: chosen.slice(0, limit), dropped };
+    return { entries: chosen, dropped };
   }
   const churn = churnOf(root, run);
   const sorted = entries.sort(

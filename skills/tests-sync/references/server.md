@@ -19,7 +19,7 @@ assertion.
 - **Aim each case at a named uncovered branch**: an error path (collaborator rejects, not-found, forbidden), a guard's deny, a pipe's reject. Cover error
   paths before another happy path.
 - **Mirror case for every rule.** A guard that denies needs the matching case that allows; a pipe that rejects needs the valid input it passes through.
-- **Assert on the boundary.** `expect(repo.save).toHaveBeenCalledWith(expected)` and the returned value; 
+- **Assert on the boundary.** `expect(repo.save).toHaveBeenCalledWith(expected)` and the returned value;
   `await expect(svc.run()).rejects.toThrow(NotFoundException)`.
 - **Reset mocks between cases** (`jest.clearAllMocks()` in `afterEach` or build the module in `beforeEach`) so cases do not leak call counts.
 - **Never assert a bug.** Never assert the wrong result: a case that fails because the product is wrong is not kept; report it in the pass's result as

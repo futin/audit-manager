@@ -569,7 +569,10 @@ async function checkMain(rest) {
   return 0;
 }
 
-/** CLI entry: `tests-sync.mjs measure [--stamp] [--setup] [--json <file>]`, `check [--base <ref>] [--measure]`, `worklist`, `run-tests`, `gain` or `guard`. Resolves the exit code. */
+/**
+ * CLI entry: `tests-sync.mjs measure [--stamp] [--setup] [--json <file>]`, `check [--base <ref>] [--measure]`, `worklist`, `run-tests`, `gain` or
+ * `guard`. Resolves the exit code.
+ */
 export async function main(argv) {
   const [command, ...rest] = argv;
   if (command === "check") return checkMain(rest);

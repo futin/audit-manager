@@ -100,22 +100,33 @@ export function coverageGain(baseline, fresh, p) {
   return { lines, branches, gained: lines === "up" || branches === "up" };
 }
 
+// `config` globs from the plan as `base` has it: the fallback when the working-tree plan cannot load. `[]` when the base's plan is unreadable too.
+function baseConfig(run, top, base) {
+  try {
+    const config = JSON.parse(run(top, ["show", `${base}:${PLAN_PATH}`]) ?? "").config;
+    return Array.isArray(config) ? config.filter((g) => typeof g === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 const nulSplit = (out) => (out ?? "").split("\0").filter((s) => s !== "");
 
 /**
  * Checks the working tree against `base` (default `HEAD`): every path changed (both sides of a rename) or untracked, and which of them a fix pass may not
  * touch. Allowed: `isTestSide` paths, plus `.tests-sync/snapshot.json` unless `round`. Refused always: `.tests-sync/plan.json` and any `config` path, even
- * a test-side one. Throws FixUsage when there is no usable plan or git cannot diff against `base`.
+ * a test-side one. When the plan cannot load (corrupt or deleted) the diff still runs: `config` comes from `base`'s plan when readable, and the plan
+ * file itself is refused. Throws FixUsage when git cannot diff against `base` (or there is no repository).
  */
 export function guard(root, { base = "HEAD", round = false } = {}, { git: run = runGit } = {}) {
   const loaded = loadPlan(root, { git: run });
-  if (loaded.error) throw new FixUsage(loaded.error);
-  const top = loaded.root;
+  const top = loaded.error ? run(root, ["rev-parse", "--show-toplevel"]) : loaded.root;
+  if (!top) throw new FixUsage(loaded.error);
   const changed = run(top, ["diff", "--name-only", "--no-renames", "-z", base]);
   if (changed === null) throw new FixUsage(`cannot diff against ${base}`);
   const untracked = run(top, ["ls-files", "--others", "--exclude-standard", "-z"]);
   if (untracked === null) throw new FixUsage("cannot list untracked files");
-  const config = loaded.plan.config ?? [];
+  const config = loaded.error ? baseConfig(run, top, base) : (loaded.plan.config ?? []);
   const refuses = (p) => {
     if (p === PLAN_PATH || config.some((g) => matchGlob(p, g))) return true;
     if (p === SNAPSHOT_PATH) return round;

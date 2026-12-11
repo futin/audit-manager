@@ -178,3 +178,11 @@ test("CLI: --findings prints JSON on stdout and the drop lines on stderr, exit 0
   assert.deepEqual(JSON.parse(r.out).map((e) => e.path), ["a.mjs"]);
   assert.ok(r.err.includes("docs-sync:x.md"), r.err);
 });
+
+test("explicit paths are never cut to the default limit", () => {
+  const names = ["a.mjs", "b.mjs", "c.mjs", "d.mjs", "e.mjs", "f.mjs"];
+  const f = fixture(names);
+  const r = buildWorklist(f.repo, { paths: names });
+  assert.deepEqual(paths(r), names);
+  assert.deepEqual(r.dropped, []);
+});
