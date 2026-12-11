@@ -16,7 +16,7 @@ Directory structure and doc kinds are global — defined once as `LAYOUT` in
 | kind | where | what it is |
 | --- | --- | --- |
 | `overview` | exactly `docs/overview.md`, exactly one | the repo entry point: what the system is, the doc map, the top-level seams |
-| `subsystem` | direct child of `docs/subsystems/` | one per stable seam — what it owns, its mechanism, interfaces, invariants |
+| `subsystem` | direct child of `docs/subsystems/` | only for a seam with a contract, decision or invariant to record — what it owns, its contracts, decisions, invariants |
 | `workflow` | direct child of `docs/workflows/` | setup, tests, deploy, pipelines — anything you *run* |
 | `index` | `CLAUDE.md`, `.claude/CLAUDE.md`, or `AGENTS.md` | normative one-liners + a pointer to the overview; explanations live elsewhere |
 | `readme` | exactly `README.md` | the human front door; quick start + pointer to the overview |
@@ -123,7 +123,7 @@ the user to skim the report.
 ## 2. What has no documentation at all
 
 Scope decides what to *track*; this step asks what is missing, framed by the vocabulary:
-which seams have no `subsystem` doc, which recurring procedures have no `workflow` doc,
+which seams have contracts or decisions with no home, which recurring procedures have no `workflow` doc,
 whether an `overview` exists at all. Propose the gaps, each with a one-line description
 of what the doc would cover.
 

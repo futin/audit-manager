@@ -72,7 +72,13 @@ with a diff — not rewriting docs you think could be better.
   to prevent.
 - **Do not restructure.** No splitting, merging, moving, or renaming docs; no new
   sections that aren't required by the diff. Structure is a separate, deliberate decision,
-  and it has exactly one home: `references/migration.md`, reached through bootstrap.
+  and it has exactly one home: `references/migration.md`, reached through bootstrap. The one
+  in-doc exception is deleting restated sections under `references/trim.md`.
+- **Never delete a decision or invariant.** A trim removes content that restates code, never
+  the reason something is the way it is.
+- **An exemption is the user's, never written unattended.** A `budget:` exemption in
+  `docs/.docs-sync.yml` is a human layout decision, written only through bootstrap with the
+  user's reason; a headless run trims as far as the rule allows and reports `needs an exemption`.
 - **Maintenance never writes or edits `docs/.docs-sync.yml`**, with exactly one
   exception. The plan file is the layout authority. Re-deriving layout from the tree, or
   "fixing" plan drift by restructuring during a sync pass, defeats the contract that
@@ -159,8 +165,9 @@ The output is not equally urgent:
 | `unstamped` | staleness unknown — treat the whole doc as suspect | read it, then stamp it |
 | `no-sources` | the doc is tracked but describes nothing | give it sources or take it out of scope |
 | `overlap` warning | two seam docs claim mostly the same sources — the duplicate-home smell | advisory in every mode; usually decide the one home via a merge in migration. When the sharing is honest — a reference doc and a rationale doc over the same code — declare the pair `overlap-ok` in the plan instead (a bootstrap edit, never a sync one) |
+| `budget: <N> over` section | a doc has more prose lines than its kind's cap (listed `<path> <lines>/<max>`, with the reason when an exemption set the cap) | a warning, never an exit code; trim it in step 4b |
 
-A **`current`** doc is done. Do not open it.
+A **`current`** doc is done. Do not open it — unless the `budget:` section lists it.
 
 ### 3. Fix the hard failures
 
@@ -196,6 +203,11 @@ Watch for the drift the checker cannot see, since it only knows paths and headin
 
 When the stale list is long, or the diff is too big to read in one context, use [A large pass](#a-large-pass-fan-out-on-one-brief) and don't work down the
 list alone.
+
+### 4b. Trim over-budget docs
+
+For each doc the `budget:` section lists, follow `references/trim.md`: cut what restates code, keep contracts, decisions and operational facts, edit only the
+doc. Attended, show the cut list and apply after the user's yes; unattended, apply it without asking and never write an exemption.
 
 ### 5. Restamp only what you reviewed
 
