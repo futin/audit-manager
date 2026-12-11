@@ -102,7 +102,8 @@ An audit that ends in an audits-only PR (spec board-run §5.1, §7.1): the words
 7. Write `<AM_HOME>/improve/<loopId>/measure.json` (`AM_HOME` defaults to `~/.audit-manager`): `{ "schema": 1, "run": "<the new run record's file name>",
    "dims": [<the dimensions that record measured>], "prs": { "audit": { "title": "docs: add the <day> audit report", "body": "<…>" } } }`, `<day>` being
    the record's date (`YYYY-MM-DD`). The body is `.github/pull_request_template.md` filled in (keep its `## What's new` and `## Verification` sections), or a
-   short summary when the repo has none; add step 5's `tests graded from the stamp: …` line when the fresh measure failed. Step 8 validates the file and names it when it is wrong.
+   short summary when the repo has none; add step 5's `tests graded from the stamp: …` line when the fresh measure failed. Step 8 validates the file and
+   names it when it is wrong.
 8. `node $CLAUDE_SKILL_DIR/loop.mjs measure --repo <repo> --loop-id <loopId> --launch <launchId> [<dims>]` writes `loop.json`, writes `loopId` into the
    launch record and spawns the driver detached. Report the loop directory and log it printed, and end the turn: never wait, push, open the PR or merge,
    the driver does all three (it squash-merges when the repo allows auto-merge, otherwise leaves the PR open for the owner). The driver reconciles the

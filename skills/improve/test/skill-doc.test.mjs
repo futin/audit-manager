@@ -124,7 +124,8 @@ test("the tests section pins its constants and notes", () => {
   const tests = flat(section(specialists, "tests"));
   for (const needle of ["--limit 3", "50 minutes", "session-r<n>.start", "guard --round", "needs-human", ".tests-sync/plan.json", "combined diff",
     "suite red at base: <names>", "batch limit", "time budget", "raised lines <a>→<b>%, branches <c>→<d>%; still below", "needs a person: outside test files",
-    "needs a person: plan exclude", "reverted: suite <name> red", "product bug, see choices"]) {
+    "needs a person: plan exclude", "reverted: suite <name> red",
+    "product bug, see choices"]) {
     assert.ok(tests.includes(needle), `missing: ${needle}`);
   }
   assert.match(tests, /never[^.]*\.tests-sync\/snapshot\.json/i);
@@ -230,4 +231,18 @@ test("measure measures tests fresh", () => {
     assert.ok(s.includes(word), `the Measure section does not name ${word}`);
   }
   assert.match(s, /no dimension[^.]*(counts?|as) (as )?including `?tests`?/i);
+});
+
+test("the tests fix step never gates the round on an addressed finding, only the loop", () => {
+  const tests = flat(section(specialists, "tests"));
+  assert.doesNotMatch(tests, /only when at least one finding is `addressed`/i);
+  assert.match(tests, /the round always goes on to the judgment findings[^.]*step 4/i);
+  assert.match(tests, /the loop goes on only when one finding is `addressed`/i);
+  assert.match(tests, /no `tests-sync:` keys[^.]*judgment findings/i);
+  assert.match(tests, /Each ends `addressed`, or `skipped` with the reason/);
+});
+
+test("the tests-with-a-plan audit goes on to the same post-audit Then steps", () => {
+  const block = flat(round.slice(round.indexOf("**Tests with a plan.**"), round.indexOf("Otherwise first ask")));
+  assert.match(block, /go on to the \*Then\* steps below[^.]*only `audits\/` changed[^.]*`switch -C[^.]*-audit`[^.]*commit/i);
 });

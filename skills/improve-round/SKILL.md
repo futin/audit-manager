@@ -66,7 +66,8 @@ Shell state does not carry over between commands: write every value you note bel
    - normally `git rev-parse HEAD` — the driver started you detached at the newest default-branch commit;
    - with `resume-audit <runFile>`: `git switch improve/<loopId>/r<n>-audit`, check that `audits/<runFile>` exists (if not, end without round.json), and
      take `git rev-parse HEAD~1`, the commit that branch was cut from.
-4. Write the session clock, in every session (a resumed one too), overwriting: `date -u +%s > <loopDir>/session-r<n>.start`. The fix step's time budget counts from it.
+4. Write the session clock, in every session (a resumed one too), overwriting: `date -u +%s > <loopDir>/session-r<n>.start`.
+   The fix step's time budget counts from it.
 5. Read the repo's `CLAUDE.md` (or `AGENTS.md`) for two things: the command that runs its checks, and any file it says changes only with a spec.
 
 ## 1. Audit
@@ -89,7 +90,8 @@ code before reading the file. Then:
 - `git status --porcelain` prints anything after it → end without round.json, naming those paths (a measure writes nothing in the repo).
 
 Then run the audit with the coverage file: `/audit deep tests --no-trace --tests-coverage <loopDir>/coverage-r<n>.json`, answering its questions by the table
-below. When the record's census reports `coverage file unusable`, end without round.json. Without `.tests-sync/plan.json` (and for every other `<dim>`) the
+below, then go on to the *Then* steps below the table: only `audits/` changed, the `switch -C …-audit` branch, the commit. When the record's census reports
+`coverage file unusable`, end without round.json. Without `.tests-sync/plan.json` (and for every other `<dim>`) the
 reuse check and the audit below are unchanged.
 
 Otherwise first ask whether the newest record already on the default branch can be reused:

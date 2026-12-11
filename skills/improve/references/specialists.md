@@ -109,19 +109,19 @@ Before the findings, with HEAD at the base commit, run the tests-sync fix pass o
      `exclude`: `skipped`, note `needs a person: plan exclude`.
    - A product bug: `skipped`, note `product bug, see choices`, plus one `choices` line, `product bug: <file>: <case> — <what is wrong>`, the skipped case
      kept with its body as the fix pass says.
-5. **Goes on only when one finding is addressed.** After the pass, the round goes on to the generic fixer and step 4 only when at least one finding is
-   `addressed`. A round with none `addressed` reports `needs-human` (step 5's `stop` rule), so a round that raised files but closed none
-   ends the loop `needs-human`: accepted, since a round that cannot close even the closest file needs a person.
+5. **The round goes on; the loop goes on only when one finding is `addressed`.** After the pass the round always goes on to the judgment findings (item 6)
+   and to step 4, which commits the kept tests, the raised-but-still-`below` ones too. `needs-human` comes only from step 5's `stop` rule, when no finding
+   ended `addressed` (the driver still lands the round's fix commits, stop.mjs): a round that raised files but closed none ends the loop `needs-human`,
+   accepted, since a round that cannot close even the closest file needs a person. A round with no `tests-sync:` keys still tries its judgment findings.
 6. **Judgment findings** (a `tests` finding with no `tests-sync:` key: a missing assertion, a mirror case, a doc's promised test) are the generic fixer's
    work, run after the tests pass, by the guides in tests-sync's `references/` and filter steps 1, 2 and 4 (builds and passes, not flaky, asserts); filter
-   step 3 (coverage gain) does not apply to them.
+   step 3 (coverage gain) does not apply to them. Each ends `addressed`, or `skipped` with the reason.
 
 The tests pass runs before the generic fixer's judgment fixes, never after.
 
 ### Guardrails
 
-- `guard --round` over the round's **combined diff**: the tests pass and the generic fixer's fixes together, run from `<worktree>` before step 4's commit
-  (and again before any CI-fix commit). A refused path aborts the round's edit to it: revert that path, record its finding `skipped`, note
+- `guard --round` over the round's **combined diff**: the tests pass and the generic fixer's fixes together, run from `<worktree>` before step 4's commit. A refused path aborts the round's edit to it: revert that path, record its finding `skipped`, note
   `needs a person: outside test files`.
 - Never edit `.tests-sync/plan.json` (an exclude, a suite or a glob change is a person's call), and never stamp: nothing in a round writes
   `.tests-sync/snapshot.json`, in CI-fix mode too (a stamp on a branch commit does not survive the squash merge).
