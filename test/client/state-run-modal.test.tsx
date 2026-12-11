@@ -468,6 +468,17 @@ describe('RunModal: notes', () => {
     expect(runBtn()).toBeEnabled();
   });
 
+  it('the Measure tab\'s Result line says "PR left open" when auto-merge is off and "merged when green" when on or unknown', async () => {
+    await open({ from: 'tests', api: { live: { allowAutoMerge: false } } });
+    await dlg().findByText('Auto-merge is off for this repo: the audit PR stays open for you to merge.');
+    expect(dlg().getByText('PR left open')).toBeInTheDocument();
+    expect(dlg().queryByText('merged when green')).toBeNull();
+    cleanup();
+    await open({ from: 'tests', api: { live: { allowAutoMerge: true } } });
+    expect(await dlg().findByText('merged when green')).toBeInTheDocument();
+    expect(dlg().queryByText('PR left open')).toBeNull();
+  });
+
   it('auto-merge false on Improve: the red note with the as-last-seen tail, Run stays enabled', async () => {
     await open({ from: 'tests', api: { live: { allowAutoMerge: false } } });
     fireEvent.click(tab('Improve'));

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -22,10 +22,11 @@ type Mod = {
   mentions(source: string, files: string[], o?: { wide?: boolean }): boolean;
   selectSuites(files: string[], suites: Suite[], o?: { wide?: boolean }): string[];
   makePlan(files: string[] | null, suites: { jest: Suite[]; node: Suite[] }): { scope: string; steps: Step[] };
-  nodeSuitePaths(): string[];
+  nodeSuitePaths(root?: string): string[];
   jestSuitePaths(): string[];
   readSuites(): { jest: Suite[]; node: Suite[] };
   prFiles(git: (args: string[]) => string): { files: string[] | null; why: string };
+  main(argv: string[]): number;
 };
 let m: Mod;
 
@@ -246,4 +247,56 @@ it('the CLI prints the plan under --dry-run and runs nothing', () => {
   expect(full.status).toBe(0);
   expect(full.stdout).toMatch(/ci-scope: full — not a pull request/);
   expect(full.stdout).toMatch(/would run: pnpm typecheck\nwould run: pnpm build\nwould run: pnpm test/);
+});
+
+it('nodeSuitePaths expands nested `*` segments and reads a glob whose directory is missing as no suites', () => {
+  const root = mkdtempSync(join(tmpdir(), 'am-ci-scope-root-'));
+  try {
+    const script = "node --test 'missing/*.test.mjs' 'pkgs/*/test/*.test.mjs' --flag";
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ scripts: { 'test:skill': script } }));
+    for (const [dir, file] of [
+      ['pkgs/b/test', 'two.test.mjs'],
+      ['pkgs/a/test', 'one.test.mjs'],
+      ['pkgs/a/test', 'helper.mjs']
+    ]) {
+      mkdirSync(join(root, dir), { recursive: true });
+      writeFileSync(join(root, dir, file), '');
+    }
+    expect(m.nodeSuitePaths(root)).toEqual(['pkgs/a/test/one.test.mjs', 'pkgs/b/test/two.test.mjs']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// main() is called in process only under --dry-run: the module runs in Node's real ESM loader, so it sees the real process.env, not the sandbox copy a test
+// can edit, and a non-dry run would spawn the real `pnpm`. The CLI cases above cover the running half through a child process with a stub on PATH.
+describe('main, in process, under --dry-run', () => {
+  let log: jest.SpyInstance;
+  const printed = () => log.mock.calls.map((c) => String(c[0])).join('\n');
+  beforeEach(() => {
+    log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+  });
+  afterEach(() => log.mockRestore());
+
+  it('on a docs file: names the scope and the files, lists the scoped step, and returns 0', () => {
+    expect(m.main(['--dry-run', '--files', 'docs/design/mockups/main.dc.html'])).toBe(0);
+    const out = printed();
+    expect(out).toMatch(/^ci-scope: docs-only — files given by hand; running jest \(\d+ suites\); typecheck and build skipped/);
+    expect(out).toMatch(/\n {2}docs\/design\/mockups\/main\.dc\.html\n/);
+    expect(out).toMatch(/would run: pnpm run test:app --runTestsByPath .*test\/design\/render-mocks\.test\.ts/);
+  });
+
+  it('on a file no suite reads: says it runs nothing and returns 0', () => {
+    expect(m.main(['--dry-run', '--files', ['no', 'suite', 'names', 'me.md'].join('-')])).toBe(0);
+    expect(printed()).toMatch(/^ci-scope: docs-only — files given by hand; running nothing \(no suite reads these files\)/);
+    expect(printed()).not.toMatch(/would run:/);
+  });
+
+  it('on a full-scope file: prints no file list and the three full checks', () => {
+    expect(m.main(['--dry-run', '--files', 'server/src/main.ts'])).toBe(0);
+    const out = printed();
+    expect(out).toMatch(/^ci-scope: full — files given by hand/);
+    expect(out).not.toMatch(/\n {2}server\/src\/main\.ts/);
+    expect(out).toMatch(/would run: pnpm typecheck\nwould run: pnpm build\nwould run: pnpm test/);
+  });
 });

@@ -186,6 +186,15 @@ test("tier 2: a Still open row at x.ts:12 takes the id and firstSeen of a predec
   assert.equal(unmatched, 0);
 });
 
+test("tier 2's window is ±3 lines: a predecessor 3 lines away is taken, 4 lines away is not (a second one far off keeps tier 3 out)", () => {
+  const edge = build(parsedOf({ rows: [row("still-open", "x.ts", 20)] }), pred([pf("F-p-1", "x.ts", 23), pf("F-p-2", "x.ts", 60)]));
+  assert.equal(edge.run.findings[0].id, "F-p-1");
+  assert.equal(edge.unmatched, 0);
+  const past = build(parsedOf({ rows: [row("still-open", "x.ts", 20)] }), pred([pf("F-p-1", "x.ts", 24), pf("F-p-2", "x.ts", 60)]));
+  assert.equal(past.run.findings[0].id, `F-${RUN_ID}-1`);
+  assert.equal(past.unmatched, 1);
+});
+
 test("tier 3 needs exactly one: two predecessor findings in the file and dimension leave x.ts:20 fresh; one alone matches", () => {
   const two = build(parsedOf({ rows: [row("still-open", "x.ts", 20)] }), pred([pf("F-p-1", "x.ts", 12), pf("F-p-2", "x.ts", 30)]));
   assert.equal(two.run.findings[0].id, `F-${RUN_ID}-1`);

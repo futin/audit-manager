@@ -186,3 +186,59 @@ test("explicit paths are never cut to the default limit", () => {
   assert.deepEqual(paths(r), names);
   assert.deepEqual(r.dropped, []);
 });
+
+test("the audit filter keeps only graded findings: a resolved or refuted finding does not reach the worklist", () => {
+  const f = fixture(["a.mjs", "b.mjs", "c.mjs"], {
+    "audits/2026-12-01-audit.json": record([
+      finding("OPEN", "a.mjs"),
+      finding("DONE", "b.mjs", [], { status: "resolved" }),
+      finding("NOPE", "c.mjs", [], { status: "refuted" }),
+    ]),
+  });
+  const r = buildWorklist(f.repo, {});
+  assert.deepEqual(r.entries.map((e) => [e.path, e.findings]), [["a.mjs", ["OPEN"]], ["b.mjs", []], ["c.mjs", []]]);
+});
+
+test("--audit reads findings from the given record instead of the newest one, stripping a ./ prefix from cited paths", () => {
+  const f = fixture(["a.mjs", "b.mjs", "c.mjs"], {
+    "test/y.test.mjs": "t\n",
+    "audits/2026-12-01-audit.json": record([finding("NEWEST", "c.mjs")]),
+  });
+  const audit = tmpFile(record([finding("G1", "./a.mjs", ["./test/y.test.mjs"]), finding("G2", "b.mjs", [], { dimensions: ["docs"] })]));
+  const r = buildWorklist(f.repo, { audit });
+  assert.deepEqual(paths(r).slice(0, 2), ["a.mjs", "test/y.test.mjs"]);
+  assert.deepEqual(r.entries.find((e) => e.path === "a.mjs").findings, ["G1"]);
+  assert.equal(r.entries.find((e) => e.path === "test/y.test.mjs").state, "finding-only");
+  assert.ok(!r.entries.some((e) => e.findings.includes("NEWEST") || e.findings.includes("G2")));
+  assert.ok(!r.entries.some((e) => e.path.startsWith("./")));
+  usage(() => buildWorklist(f.repo, { audit: path.join(tmp(), "nope.json") }));
+});
+
+test("--limit: 0, a negative number, a fraction and a non-numeric string are refused", async () => {
+  const f = fixture(["a.mjs"]);
+  for (const limit of [0, -1, 1.5, NaN, "2"]) usage(() => buildWorklist(f.repo, { limit }));
+  process.chdir(f.repo);
+  for (const bad of ["0", "-1", "abc", "1.5", ""]) {
+    // "-1" as a separate argv word reads as an unknown flag, so only the usage line is guaranteed there
+    const r = await capture(["worklist", "--limit", bad]);
+    assert.equal(r.code, 2, JSON.stringify(bad));
+    assert.match(r.err, bad === "-1" ? /usage: / : /--limit must be a positive integer/, JSON.stringify(bad));
+    assert.equal(r.out, "", JSON.stringify(bad));
+  }
+  const eq = await capture(["worklist", "--limit=-1"]);
+  assert.equal(eq.code, 2);
+  assert.match(eq.err, /--limit must be a positive integer/);
+  assert.equal((await capture(["worklist", "--limit", "1"])).code, 0);
+});
+
+test("an explicit path that is not a plan source is dropped with a message, the others kept", async () => {
+  const f = fixture(["a.mjs", "b.mjs"], { "README.md": "x\n" });
+  const r = buildWorklist(f.repo, { paths: ["a.mjs", "README.md", "nope.mjs"] });
+  assert.deepEqual(paths(r), ["a.mjs"]);
+  assert.deepEqual(r.dropped, ['worklist: dropped "README.md": not a plan source', 'worklist: dropped "nope.mjs": not a plan source']);
+  process.chdir(f.repo);
+  const cli = await capture(["worklist", "b.mjs", "README.md"]);
+  assert.equal(cli.code, 0);
+  assert.deepEqual(JSON.parse(cli.out).map((e) => e.path), ["b.mjs"]);
+  assert.ok(cli.err.includes('worklist: dropped "README.md": not a plan source'), cli.err);
+});

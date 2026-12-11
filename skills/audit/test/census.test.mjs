@@ -493,6 +493,12 @@ test("tests.zeroTestDirs credits a dir whose tests live in a root test|tests/<di
   assert.deepEqual(runCensus(dir).tests.zeroTestDirs, ["shared"]);
 });
 
+test("tests.zeroTestDirs: code tested from a differently named test/<dir>/ is not zero-test", { skip: "mirror rule credits only the directory named under test/, so shared tested from test/server/ still lists as untested (census.mjs zeroTestDirs)" }, () => {
+  const dir = writeFlatRepo(["server/main.ts", "shared/types.ts", "test/server/main.test.ts", "test/server/types.test.ts"]);
+  fs.writeFileSync(path.join(dir, "test/server/types.test.ts"), 'import { x } from "../../shared/types";\nexport const y = x;\n');
+  assert.ok(!runCensus(dir).tests.zeroTestDirs.includes("shared"));
+});
+
 test("tests.zeroTestDirs: a file directly in the root test dir credits nothing", () => {
   const dir = writeFlatRepo(["bin/run.js", "test/run.test.js"]);
   assert.deepEqual(runCensus(dir).tests.zeroTestDirs, ["bin"]);

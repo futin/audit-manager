@@ -129,6 +129,14 @@ test("applyRun: a valid deep entry is kept when a quick run reads the same versi
   assert.equal(after.lastFull, null);
 });
 
+test("applyRun: a quick run replaces a stale deep entry (the file changed since the deep read)", () => {
+  const before = ledgerOf({ "x.ts": { bugs: entry({ v: "v-old" }) } });
+  const scope = scopeOf({ bugs: dimOf({ mode: "full", reason: "quick tier", shards: null }) }, { "x.ts": 10 });
+  const fresh = { "x.ts": { bugs: { v: "v:x.ts", tier: "quick", date: "2026-11-30", run: RUN, tpl: "t:bugs", kind: "read" } } };
+  const after = applyRun(structuredClone(before), fresh, scope, { full: false, inScope: inScopeOf({ bugs: ["x.ts"] }) });
+  assert.deepEqual(after.entries["x.ts"].bugs, fresh["x.ts"].bugs);
+});
+
 test("applyRun: out-of-scope files pruned for ledger:true dims only; unreferenced runs pruned", () => {
   const before = ledgerOf({ "gone.ts": { bugs: entry({ run: "R1" }), docs: entry({ tpl: "t:docs" }) }, "x.ts": { bugs: entry() } },
     { R0: { date: "2026-11-01", commit: "c0", dirty: false }, R1: { date: "2026-11-02", commit: "c1", dirty: false }, R9: { date: "2026-10-01", commit: "c9", dirty: false } });

@@ -66,6 +66,43 @@ describe('buildRunView', () => {
   });
 });
 
+describe('buildRunView: applicable dimensions and the auto-merge flag', () => {
+  const viewWith = (launches: LaunchRec[], loops: LoopRec[], applicable: readonly string[], dimensions: readonly string[]) =>
+    buildRunView({
+      launches: launches.map((record) => ({ file: `/h/launches/${record.launchId}.json`, record })),
+      loops,
+      dimensions,
+      applicable,
+      now: T,
+      liveness: (a) => skill.launch.liveness(a),
+      pair: (r, l) => skill.launch.pairLoop(r, l),
+      agentsPublicUrl: 'http://localhost:4173'
+    });
+
+  it('a whole-repo Measure counts and claims only the applicable dimensions: a not-applicable one keeps its older run and stays out of the summary', () => {
+    const older = rec({ launchId: 'L-old', status: 'started', loopId: 'lp-old', dim: 'docs', startedAt: ago(90), updatedAt: ago(70) });
+    const olderLoop = loop({ loopId: 'lp-old', launch: 'L-old', dimension: 'docs', outcome: 'reached', startedAt: ago(90), endedAt: ago(70), beat: ago(70), rounds: [{ n: 1, score: 95 }] });
+    const measure = rec({ launchId: 'L-m', kind: 'measure', dim: undefined, dims: null, loopId: 'lp-m', startedAt: ago(30), updatedAt: ago(10) });
+    const measureLoop = loop({ loopId: 'lp-m', launch: 'L-m', kind: 'measure', dimension: undefined, startedAt: ago(30), beat: ago(1) });
+    const v = viewWith([older, measure], [olderLoop, measureLoop], ['tests'], ['tests', 'docs']);
+    expect(v.repo).toMatchObject({ head: expect.stringContaining('whole repo'), sub: '1 dimension \u00b7 one PR' });
+    expect(v.dims.docs).toMatchObject({ launchId: 'L-old' });
+    expect(v.dims.tests).toBeUndefined();
+    const full = viewWith([older, measure], [olderLoop, measureLoop], ['tests', 'docs'], ['tests', 'docs']);
+    expect(full.repo).toMatchObject({ sub: '2 dimensions \u00b7 one PR' });
+    expect(full.dims).toEqual({});
+  });
+
+  it('the newest run\'s allowAutoMerge wins when two runs carry opposite flags; an older flag shows when the newest names none', () => {
+    const a = rec({ launchId: 'L-a', dim: 'tests', allowAutoMerge: true, startedAt: ago(90), updatedAt: ago(80) });
+    const b = rec({ launchId: 'L-b', dim: 'docs', allowAutoMerge: false, startedAt: ago(30), updatedAt: ago(20) });
+    expect(view([a, b], []).allowAutoMerge).toBe(false);
+    expect(view([{ ...a, startedAt: ago(10) }, b], []).allowAutoMerge).toBe(true);
+    const none = rec({ launchId: 'L-c', dim: 'docs', startedAt: ago(5), updatedAt: ago(5) });
+    expect(view([a, none], []).allowAutoMerge).toBe(true);
+  });
+});
+
 /** The pairing cases: the one-run gate (isRepoBusy, reading files) and the run view (buildRunView) must agree on each. */
 const CASES: [string, Record<string, unknown>[], Record<string, unknown>[], boolean][] = [
   ['starting, no loopId, a fresh loop names it', [{ status: 'starting' }], [{}], true],

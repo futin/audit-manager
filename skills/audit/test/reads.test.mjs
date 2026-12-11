@@ -317,6 +317,27 @@ test("a failed Bash read of a persisted output file credits nothing", () => {
   assert.equal(m.get("src/b.ts")?.spans?.length ?? 0, 0);
 });
 
+test("a failed Read of the persisted output file credits nothing", () => {
+  const cmd = `for f in src/a.ts src/b.ts; do echo "=== $f"; cat -n $f; done`;
+  const failed = call("Read", { file_path: SAVED }, { isError: true, result: "File does not exist" });
+  const m = spansOf(jsonl(bash(cmd, { cwd: ROOT, result: persistedTo(SAVED) }), failed), LOOP_LINES, { files: FILES });
+  assert.equal(m.get("src/a.ts")?.spans?.length ?? 0, 0);
+  assert.equal(m.get("src/b.ts")?.spans?.length ?? 0, 0);
+});
+
+test("Bash: a for loop nested in a for loop credits nothing", () => {
+  const cmd = "for f in src/a.ts; do for g in src/b.ts; do cat -n $g; done; done";
+  const m = spansOf(jsonl(bash(cmd, { cwd: ROOT })), LOOP_LINES, { files: FILES });
+  assert.equal(m.get("src/a.ts")?.spans?.length ?? 0, 0);
+  assert.equal(m.get("src/b.ts")?.spans?.length ?? 0, 0);
+});
+
+test("Bash: a while loop in a for loop body credits nothing", () => {
+  const cmd = "for f in src/a.ts; do while true; do cat -n $f; done; done";
+  const m = spansOf(jsonl(bash(cmd, { cwd: ROOT })), LOOP_LINES, { files: FILES });
+  assert.equal(m.get("src/a.ts")?.spans?.length ?? 0, 0);
+});
+
 test("a Read of some other tool-results file credits nothing", () => {
   const cmd = "cat -n src/a.ts";
   const m = spansOf(jsonl(bash(cmd, { cwd: ROOT, result: persistedTo(SAVED) }), read(SAVED.replace("bloop", "other"))), LOOP_LINES, { files: FILES });

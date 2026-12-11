@@ -90,6 +90,16 @@ test("validateRun accepts scores, absent scores, an E grade and a null overall.s
   assert.deepEqual(validateRun(e), []);
 });
 
+test("validateRun accepts the boundary scores 0 and 100 on a dimension and on overall", () => {
+  const dim = Object.keys(fixture().dimensions)[0];
+  for (const score of [0, 100]) {
+    const run = fixture();
+    run.dimensions[dim].score = score;
+    run.overall = { grade: "B", bump: false, score };
+    assert.deepEqual(validateRun(run), [], String(score));
+  }
+});
+
 test("validateRun rejects a malformed score or heldBy with one sentence naming the field", () => {
   const dim = Object.keys(fixture().dimensions)[0];
   for (const bad of [101, -1, 62.5, "63"]) {

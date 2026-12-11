@@ -44,12 +44,14 @@ test("scopedRuns scopes a suite with `scoped`, runs the others in full, and drop
 });
 
 test("scopedRuns gives a full command an absolute {lcov} path outside the repo", () => {
-  const root = tmp();
+  const repo = makeRepo({ "web/x.test.tsx": "x\n" });
   const r = scopedRuns(planOf(app), ["web/x.test.tsx"]);
   const m = /--lcov '(.+)'$/.exec(r.runs[0].command);
   assert.ok(m, r.runs[0].command);
   assert.ok(path.isAbsolute(m[1]));
-  assert.ok(!m[1].startsWith(root));
+  const outside = (base) => path.relative(fs.realpathSync(base), fs.realpathSync(path.dirname(m[1]))).startsWith("..");
+  assert.ok(outside(repo), `${m[1]} is inside the repo ${repo}`);
+  assert.ok(outside(process.cwd()), `${m[1]} is inside the cwd`);
   fs.rmSync(path.dirname(m[1]), { recursive: true, force: true });
 });
 
@@ -88,6 +90,16 @@ test("runTests: green is exit 0, red is exit 1 naming the suite, an unrun file i
   assert.deepEqual(dropped.dropped, ["no suite runs docs/z.test.js"]);
 });
 
+test("runTests: a run past the time limit is red with a timed out reason", { timeout: 15_000 }, async () => {
+  const plan = { suites: [{ name: "hang", command: "node -e 'setTimeout(() => {}, 30000)' # {lcov}" }] };
+  const repo = makeRepo({ "a.txt": "x\n" });
+  const started = Date.now();
+  const r = await runTests(repo, plan, ["test/any.test.mjs"], { timeoutMs: 500 });
+  assert.ok(Date.now() - started < 10_000);
+  assert.equal(r.exitCode, 1);
+  assert.deepEqual(r.runs, [{ suite: "hang", ok: false, reason: `timed out after ${500 / 60_000} min` }]);
+});
+
 test("coverageGain compares hit counts and reports an absent path", () => {
   const rows = (lines, branches) => ({ files: [{ path: "a.mjs", loaded: true, lines, branches }] });
   assert.deepEqual(coverageGain(rows([5, 10], [2, 4]), rows([6, 10], [2, 4]), "a.mjs"), { lines: "up", branches: "same", gained: true });
@@ -95,6 +107,14 @@ test("coverageGain compares hit counts and reports an absent path", () => {
   assert.deepEqual(coverageGain(rows([5, 10], [2, 4]), rows([5, 10], [2, 4]), "a.mjs"), { lines: "same", branches: "same", gained: false });
   assert.deepEqual(coverageGain(rows([5, 10], [2, 4]), rows([4, 10], [2, 4]), "a.mjs"), { lines: "down", branches: "same", gained: false });
   assert.deepEqual(coverageGain(rows([5, 10], [2, 4]), { files: [] }, "a.mjs"), { absent: true });
+});
+
+test("coverageGain counts a path missing from the baseline as 0 hits", () => {
+  const fresh = { files: [{ path: "a.mjs", loaded: true, lines: [3, 10], branches: [0, 4] }] };
+  assert.deepEqual(coverageGain({ files: [] }, fresh, "a.mjs"), { lines: "up", branches: "same", gained: true });
+  assert.deepEqual(coverageGain({ files: [{ path: "other.mjs", lines: [9, 10], branches: [9, 10] }] }, fresh, "a.mjs"), { lines: "up", branches: "same", gained: true });
+  const none = { files: [{ path: "a.mjs", loaded: true, lines: [0, 10], branches: [0, 4] }] };
+  assert.deepEqual(coverageGain({ files: [] }, none, "a.mjs"), { lines: "same", branches: "same", gained: false });
 });
 
 const guardRepo = (config) =>
@@ -221,4 +241,51 @@ test("CLI: gain prints JSON per path and exits 2 on an unusable file", async () 
   assert.deepEqual(JSON.parse(ok.out), { "a.mjs": { lines: "up", branches: "same", gained: true }, "b.mjs": { absent: true } });
   const bad = await capture(["gain", "--baseline", path.join(dir, "nope.json"), "--fresh", cov(2), "a.mjs"]);
   assert.equal(bad.code, 2);
+});
+
+test("CLI: guard exits 2 with a usage message for a base it cannot diff against, for a positional, and outside a repository", async () => {
+  const repo = guardRepo([]);
+  process.chdir(repo);
+  const badBase = await capture(["guard", "--base", "no-such-ref"]);
+  assert.equal(badBase.code, 2);
+  assert.match(badBase.err, /cannot diff against no-such-ref/);
+  const positional = await capture(["guard", "src/a.mjs"]);
+  assert.equal(positional.code, 2);
+  assert.match(positional.err, /usage: tests-sync\.mjs guard/);
+  process.chdir(tmp());
+  assert.equal((await capture(["guard"])).code, 2);
+});
+
+test("guard throws FixUsage for a base it cannot diff against", () => {
+  const repo = guardRepo([]);
+  assert.throws(() => guard(repo, { base: "no-such-ref" }), (e) => e.name === "FixUsage" && /cannot diff against no-such-ref/.test(e.message));
+});
+
+test("CLI: gain exits 2 on a missing --fresh, a missing --baseline, no paths, and JSON of the wrong shape", async () => {
+  const dir = tmp();
+  const good = path.join(dir, "good.json");
+  fs.writeFileSync(good, JSON.stringify({ schema: 1, files: [{ path: "a.mjs", lines: [1, 4], branches: [0, 0] }] }));
+  const usage = /usage: tests-sync\.mjs gain/;
+  const noFresh = await capture(["gain", "--baseline", good, "a.mjs"]);
+  assert.equal(noFresh.code, 2);
+  assert.match(noFresh.err, usage);
+  const noBaseline = await capture(["gain", "--fresh", good, "a.mjs"]);
+  assert.equal(noBaseline.code, 2);
+  assert.match(noBaseline.err, usage);
+  const noPaths = await capture(["gain", "--baseline", good, "--fresh", good]);
+  assert.equal(noPaths.code, 2);
+  assert.match(noPaths.err, usage);
+
+  const shapes = { array: "[]", noFiles: JSON.stringify({ schema: 1 }), filesNotArray: JSON.stringify({ files: {} }), nul: "null", notJson: "{ nope" };
+  for (const [name, content] of Object.entries(shapes)) {
+    const bad = path.join(dir, `${name}.json`);
+    fs.writeFileSync(bad, content);
+    const asFresh = await capture(["gain", "--baseline", good, "--fresh", bad, "a.mjs"]);
+    assert.equal(asFresh.code, 2, name);
+    assert.match(asFresh.err, /--fresh: .*(measure --json shape|not valid JSON)/, name);
+    assert.equal(asFresh.out, "", name);
+    const asBase = await capture(["gain", "--baseline", bad, "--fresh", good, "a.mjs"]);
+    assert.equal(asBase.code, 2, name);
+    assert.match(asBase.err, /--baseline: /, name);
+  }
 });
