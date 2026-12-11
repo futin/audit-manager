@@ -24,6 +24,8 @@ export const LAYOUT = {
   unique: ['overview', 'readme', 'index'],
 }
 export const KINDS = ['overview', 'subsystem', 'workflow', 'index', 'readme']
+// Prose-line caps per doc kind; index (and a kindless doc) has none. A doc over its cap is over budget; a plan entry can raise its own with a reason.
+export const BUDGETS = Object.freeze({ overview: 150, workflow: 200, subsystem: 300, readme: 300 })
 // Every layout id this tool implements. `as-is` is for a repo that keeps its own docs structure: the plan lists the docs where they already are, a kind is
 // optional (when given it must be one of KINDS), and placement, kind and the `unaccounted` sweep are off — plan <-> tree membership stays on.
 export const LAYOUTS = [LAYOUT.id, 'as-is']
@@ -120,6 +122,29 @@ export function renderStamp(meta) {
   if (meta.verified) out.push(`  verified: ${meta.verified}`)
   out.push('-->')
   return out.join('\n') + '\n'
+}
+
+// Physical lines of prose: everything before the closing stamp's opener, or after a legacy frontmatter's closing fence, or all of an unstamped doc.
+// findStamp is tail-anchored, so a stamp quoted in the body never ends the count early. A trailing newline is not a line.
+export function proseLines(text) {
+  const block = findStamp(text)
+  if (block) return block.open
+  let body = text
+  if (parseFrontmatterStamp(text)) body = text.slice(FENCE.exec(text)[0].length)
+  if (body === '') return 0
+  return body.split('\n').length - (body.endsWith('\n') ? 1 : 0)
+}
+
+// The budget in force for one doc, or null when it has none. The kind is the plan's; a doc the plan leaves kindless (or does not list) falls back to its
+// stamp's kind only under `as-is`. An explicit plan budget replaces the kind's cap (and may exempt an index doc).
+export function budgetOf(planEntry, stampKind, layout) {
+  const kind = planEntry?.kind ?? (layout === 'as-is' ? stampKind : undefined)
+  const explicit = planEntry?.budget !== undefined
+  if (!explicit && !(kind in BUDGETS)) return null
+  const out = { max: explicit ? planEntry.budget : BUDGETS[kind] }
+  if (kind !== undefined) out.kind = kind
+  if (explicit) out.reason = planEntry.budgetReason
+  return out
 }
 
 // Reads only the docs-sync key. Everything else in the frontmatter is none of
@@ -285,12 +310,12 @@ export function parsePlan(text) {
       plan.overlapOk.push(item)
       continue
     }
-    if ((m = /^    (kind|note|reason):\s*(.+?)\s*$/.exec(line))) {
+    if ((m = /^    (kind|note|reason|budget|budget-reason):\s*(.+?)\s*$/.exec(line))) {
       if (!item) fail(n, `${m[1]}: outside a list item`)
       if (list === 'docs' && m[1] === 'reason') fail(n, 'reason: belongs to out-of-scope items')
       if (list === 'out-of-scope' && m[1] !== 'reason') fail(n, `${m[1]}: belongs to docs items`)
       if (list === 'overlap-ok' && m[1] !== 'reason') fail(n, `${m[1]}: belongs to docs items`)
-      item[m[1]] = m[2]
+      item[m[1] === 'budget-reason' ? 'budgetReason' : m[1]] = m[2]
       continue
     }
     fail(n, `unrecognized line: ${line.trim()}`)
@@ -310,6 +335,15 @@ export function parsePlan(text) {
       throw new Error(`plan: ${d.path} has no kind`)
     }
     if (!KINDS.includes(d.kind)) throw new Error(`plan: ${d.path} has unknown kind ${d.kind}`)
+  }
+  for (const d of plan.docs) {
+    const hasBudget = d.budget !== undefined
+    if (hasBudget && d.budgetReason === undefined) throw new Error(`plan: ${d.path} has budget but no budget-reason`)
+    if (!hasBudget && d.budgetReason !== undefined) throw new Error(`plan: ${d.path} has budget-reason but no budget`)
+    if (hasBudget) {
+      if (!/^[1-9]\d*$/.test(d.budget)) throw new Error(`plan: ${d.path} budget must be a positive integer (got ${d.budget})`)
+      d.budget = Number(d.budget)
+    }
   }
   for (const o of plan.outOfScope) {
     if (!o.reason) throw new Error(`plan: out-of-scope ${o.path} has no reason`)

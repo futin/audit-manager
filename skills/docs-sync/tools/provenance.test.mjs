@@ -23,6 +23,9 @@ import {
   kindViolations,
   planDrift,
   PLAN_PATH,
+  BUDGETS,
+  proseLines,
+  budgetOf,
 } from './provenance.mjs'
 import * as provenance from './provenance.mjs'
 
@@ -1596,4 +1599,78 @@ test('checkLinks calls a link that resolves above the repo root dead, even when 
   assert.deepEqual(checkLinks(repo, 'docs/guide.md', 'See [s](../../sibling/README.md).\n'), [
     { line: 1, target: '../../sibling/README.md', reason: 'outside the repo' },
   ])
+})
+
+// ---------------------------------------------------------------------------
+// Prose-line budgets
+const PLAN_HEAD = 'docs-sync-plan: 1\nlayout: standard-1\ndocs:\n  - path: docs/a.md\n    kind: subsystem\n'
+
+test('BUDGETS holds the per-kind caps and is frozen', () => {
+  assert.deepEqual({ ...BUDGETS }, { overview: 150, workflow: 200, subsystem: 300, readme: 300 })
+  assert.ok(Object.isFrozen(BUDGETS))
+})
+
+test('proseLines stops before the line opening the closing stamp', () => {
+  const body = Array.from({ length: 424 }, (_, i) => `line ${i + 1}`)
+  const stamp = ['<!-- docs-sync:', '  sources:', '    - a.ts', '  verified: abc1234', '-->']
+  const text = [...body, ...stamp, ''].join('\n')
+  assert.equal(text.split('\n').length - 1, 429)
+  assert.equal(proseLines(text), 424)
+})
+
+test('proseLines counts every line of an unstamped doc and ignores the trailing newline', () => {
+  assert.equal(proseLines('a\nb\n'), 2)
+  assert.equal(proseLines('a\nb'), 2)
+})
+
+test('proseLines counts the lines after a legacy frontmatter stamp', () => {
+  assert.equal(proseLines('---\ndocs-sync:\n  sources:\n    - x\n---\n# T\nbody\n'), 2)
+})
+
+test('proseLines is not cut short by a stamp quoted in the body', () => {
+  const text = '# T\n```\n<!-- docs-sync:\n  sources:\n    - x\n-->\n```\nmore\n'
+  assert.equal(proseLines(text), 8)
+})
+
+test('budgetOf gives the kind cap and null for index', () => {
+  assert.deepEqual(budgetOf({ kind: 'subsystem' }), { max: 300, kind: 'subsystem' })
+  assert.equal(budgetOf({ kind: 'index' }), null)
+})
+
+test('budgetOf falls back to the stamp kind under as-is only', () => {
+  assert.deepEqual(budgetOf(undefined, 'workflow', 'as-is'), { max: 200, kind: 'workflow' })
+  assert.deepEqual(budgetOf({}, 'workflow', 'as-is'), { max: 200, kind: 'workflow' })
+  assert.equal(budgetOf({}, 'workflow', 'standard-1'), null)
+})
+
+test('budgetOf: the plan kind wins over the stamp kind', () => {
+  assert.deepEqual(budgetOf({ kind: 'workflow' }, 'subsystem', 'standard-1'), { max: 200, kind: 'workflow' })
+})
+
+test('budgetOf: an explicit budget replaces the cap and carries its reason', () => {
+  assert.deepEqual(budgetOf({ kind: 'subsystem', budget: 600, budgetReason: 'r' }), { max: 600, kind: 'subsystem', reason: 'r' })
+  assert.deepEqual(budgetOf({ budget: 90, budgetReason: 'r' }, undefined, 'as-is'), { max: 90, reason: 'r' })
+  assert.deepEqual(budgetOf({ kind: 'index', budget: 500, budgetReason: 'r' }), { max: 500, kind: 'index', reason: 'r' })
+})
+
+test('parsePlan reads budget and budget-reason on a docs item', () => {
+  const plan = parsePlan(`${PLAN_HEAD}    budget: 600\n    budget-reason: long contract\n`)
+  assert.equal(plan.docs[0].budget, 600)
+  assert.equal(plan.docs[0].budgetReason, 'long contract')
+})
+
+test('parsePlan requires budget and budget-reason together', () => {
+  assert.throws(() => parsePlan(`${PLAN_HEAD}    budget: 600\n`), /budget-reason/)
+  assert.throws(() => parsePlan(`${PLAN_HEAD}    budget-reason: why\n`), /budget/)
+})
+
+test('parsePlan rejects a budget that is not a positive integer', () => {
+  for (const bad of ['0', '-3', '1.5', 'abc']) {
+    assert.throws(() => parsePlan(`${PLAN_HEAD}    budget: ${bad}\n    budget-reason: r\n`), /budget/, bad)
+  }
+})
+
+test('parsePlan rejects budget on an out-of-scope item and reason on a docs item', () => {
+  assert.throws(() => parsePlan('docs-sync-plan: 1\nlayout: standard-1\nout-of-scope:\n  - path: x/\n    reason: r\n    budget: 5\n'), /belongs to docs items/)
+  assert.throws(() => parsePlan(`${PLAN_HEAD}    reason: r\n`), /belongs to out-of-scope/)
 })
