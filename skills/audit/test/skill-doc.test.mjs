@@ -72,7 +72,7 @@ test("step 3b routes keyed priors to the census script and out-of-plan docs prio
 
 test("references/dimensions.md matches its pinned hash — it changes only with a spec", () => {
   const sha = crypto.createHash("sha256").update(fs.readFileSync(path.join(SKILL_DIR, "references", "dimensions.md"))).digest("hex");
-  assert.equal(sha, "15f1ecb5dbf2cbe1e594229a86ace15fd80068e5473154e21f3619af28b30858");
+  assert.equal(sha, "9ecdfb013010babffb305e220edae2e9e2dd660b9ca384cc00eb4ece0e5f5b8a");
 });
 
 test("dimensions.md's tests section names the coverage fields only with a tests-sync plan", () => {

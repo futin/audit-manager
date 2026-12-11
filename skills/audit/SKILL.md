@@ -155,7 +155,7 @@ Top level: `repo`, `generatedAt`, `git` (false = not a git work tree), the eight
 | `boundary` | `feDirs[]`, `beDirs[]`, `sharedTypeFiles[]`, `crossImports[]` (`from`, `to`; capped at 50), `crossImportCount` |
 | `db` | `deps[]`, `schemaPaths[]`, `sqlFiles[]`, `queryHits[]` (`path`, `count`), `dataFiles[]` (`path`, `bytes`, `walBytes`; SQLite-style files found by their own walk, gitignored ones included, largest first, top 20) |
 | `tests` | `testFileCount`, `sourceFileCount`, `runners[]`, `testDirs[]`, `zeroTestDirs[]`; only with a tests-sync plan (`.tests-sync/plan.json` at the git root): `plan` (`path`, `measured` (commit or null), `source?` (`"fresh"`), `planChanged`, `inputsChanged[]` (≤ 5) + `inputsChangedCount`, `suitesFailed[]`, `threshold` (`lines`, `branches`), `counts` (`covered`, `below`, `stale`, `unmeasured`), `snapshotError?`) and `coverage[]` (`path`, `state`, `why?`, `loaded?`, `lines?`, `branches?`, `uncovered?`; the plan's sources inside the audited directory); only when the plan file is there but unusable: `planError` (one line) |
-| `docs` | `docs[]` (`path`, `links`, `deadLinks[]`, `staleAgainst[]`; only with a docs-sync plan: `sync` (`kind?`, `state`, `verified?`, `sources[]`, `changed[]?` — `state` is the checker's: `current`, `stale`, `unstamped`, `baseline-missing`, `no-sources` or `untracked`) and `syncDeadLinks[]` (`line`, `target`, `reason`)); only with a docs-sync plan: `plan` (`path`, `layout`, `planned`, `outOfScope`, `violations[]`); only when the repo has a plan file the checker could not use: `planError` (one line) |
+| `docs` | `docs[]` (`path`, `links`, `deadLinks[]`, `staleAgainst[]`; only with a docs-sync plan: `sync` (`kind?`, `state`, `verified?`, `sources[]`, `changed[]?` — `state` is the checker's: `current`, `stale`, `unstamped`, `baseline-missing`, `no-sources` or `untracked`) and `syncDeadLinks[]` (`line`, `target`, `reason`), `lines` (its prose lines), and, when a cap applies, `budget` (`max`, `kind?`, `reason?`) with `overBudget` (true when `lines` > `max`)); only with a docs-sync plan: `plan` (`path`, `layout`, `planned`, `outOfScope`, `violations[]`); only when the repo has a plan file the checker could not use: `planError` (one line) |
 | `security` | `envFiles[]`, `lockfile` (bool), `manifestAgeDays`, `grepHits` (keyed by the literals `eval(`, `child_process`, `exec(`, `dangerouslySetInnerHTML`, `pickle.loads`, `yaml.load(` → `{path, count}[]`) |
 | `meta` | `churnTop[]` (`path`, `commits`; files in the census's own file list only, so no deleted or moved-away path; empty when the top-level `git` is false), `entryPoints[]`, `priorAudits[]` (**string-sorted, NOT newest first** — see step 3b), `workspaces` (`type`, `packages[]`) |
 | `deadCode` | `applicable` (`reason` when false — no `package.json` at the root), `tools.knip` / `tools.jscpd` (`status`: `ran` \| `not-installed` \| `untrusted` (knip only: no `--trusted`) \| `timed-out` \| `failed`, plus `source`, `version`, `secs`, `message`), `unusedFiles[]` (cap 50) + `unusedFileCount`, `unusedExports[]` (`path`, `name`, `line`; cap 50) + `unusedExportCount`, `unusedDeps[]` (`name`, `manifest`, `dev`), `unlistedDeps[]` (`name`, `path`; cap 20) + `unlistedDepCount`, `dupes[]` (`lines`, `a`, `b`; cap 30) + `dupeCount`, `dupePercent`. The list fields are present only for a tool whose status is `ran` (knip's lists for knip, the `dupe*` fields for jscpd) |
@@ -302,7 +302,8 @@ each. They are independent; running them in sequence wastes the whole design —
     node "$CLAUDE_SKILL_DIR/census-findings.mjs" file --state "$STATE"
 
 It writes `$STATE/census-findings.json`: one keyed Minor (`key` `docs-sync:<doc path>`) for each planned doc that docs-sync does not report
-verified-current — unstamped, untracked, stale, baseline-missing, no-sources, or current with dead links — plus the *Not covered* bullets for the docs
+verified-current — unstamped, untracked, stale, baseline-missing, no-sources, or current with dead links — and one (`key` `docs-budget:<doc path>`) for
+each planned doc over its prose-line budget, plus the *Not covered* bullets for the docs
 scope, when `docs` runs; and, when `tests` runs, one keyed Minor (`key` `tests-sync:<path>`) for every in-scope source file whose `tests.coverage` state
 is not `covered` — `below`, `stale` or `unmeasured` — plus the tests coverage bullet for *Not covered*. Those findings are the script's: never append them
 to `findings-raw.md`, never hand them to an auditor or a skeptic, never re-word them. Step 4's
@@ -509,7 +510,7 @@ It writes `$STATE/priors-routed.json`: one `{id, route, dim, shard?, firstSeen?}
 
 | route | Means | Goes to |
 |---|---|---|
-| `census` | a prior with a `key` (`docs-sync:` or `tests-sync:`) — filed by the census script, decided before every other route, whatever ran, also under `full` and on the quick tier | nobody — step 4's merge command settles it |
+| `census` | a prior with a `key` (`docs-sync:`, `docs-budget:` or `tests-sync:`) — filed by the census script, decided before every other route, whatever ran, also under `full` and on the quick tier | nobody — step 4's merge command settles it |
 | `left-scope` | an unkeyed prior whose only dimension is `docs`, on a doc file the docs-sync plan does not list, while `docs` runs with a plan | nobody — step 4's merge command writes it `resolved`, `left docs scope (docs-sync plan)` |
 | `auditor` | a cited file is in *changed*, *dependents* or *sample* of a dimension that runs (or that dimension has no shards, or the prior stored no versions, or `full`) | the *known findings* splice of dispatch `dim` (shard `shard` when sharded) |
 | `carried-unchanged` | every cited file is in the *skipped* bucket of every dimension of the finding that runs, at the cited version | nobody — step 4 carries it, graded, with no auditor or skeptic spend |
@@ -686,7 +687,7 @@ or Minor), refuted ones, and every prior finding from `priors-routed.json` in it
 | `status` | `new`, `refuted`, `still-open`, `carried-unchanged`, `carried-not-run` or `resolved` |
 | `reason` | `carried-not-run` only: `dimension not run` or `auditor at line cap` |
 | `priorId` | the prior finding's `id` whenever this finding is, or absorbed, a prior one; else omit |
-| `key` | script-filed findings only (`docs-sync:<doc path>`, `tests-sync:<path>`) — never set it by hand |
+| `key` | script-filed findings only (`docs-sync:<doc path>`, `docs-budget:<doc path>`, `tests-sync:<path>`) — never set it by hand |
 
 Every id in `priors-routed.json` must appear as a `priorId` exactly once — after the merge below, not before it: step 6's `runjson.mjs` refuses to
 write a run that drops one. When dedupe
@@ -705,7 +706,9 @@ each such prior's outcome at its rank, and rewrites `findings.json` only when th
 untouched. So never write, dedupe or re-word a keyed finding or a `census` / `left-scope` prior yourself. A keyed prior comes back
 `carried-not-run` when `docs` did not run; `carried-unchanged` with `not re-checked — docs-sync unavailable` when the census could not re-check it (the
 plan is unusable, or the docs section failed); `resolved` when its doc is verified current, missing, or no longer planned, or with
-`docs-sync plan removed` once the plan file is gone. A `left-scope` prior comes back `resolved` with `left docs scope (docs-sync plan)`.
+`docs-sync plan removed` once the plan file is gone. A `docs-budget:` prior settles the same way, except `resolved` with `docs-sync: within budget` when its
+doc is back under its cap (`docs-sync: doc missing` and `docs-sync: no longer planned` as above). A `left-scope` prior comes back `resolved` with `left docs
+scope (docs-sync plan)`.
 A `tests-sync:` prior settles the same way against `tests` and its coverage: `carried-not-run` (`not re-checked`, reason `dimension not run`) when
 `tests` did not run; `carried-unchanged` with `not re-checked — tests-sync unavailable` when the tests section failed or the plan or coverage file is
 unusable; `resolved` with `tests-sync: duplicate of <id>` when an earlier prior took its key; `still-open` when this run files the same key again;
@@ -731,7 +734,7 @@ dimensions counts in each.
     penalty = 10·Critical + 3·Important + Minors per 10 KLOC
     score   = round(100 / (1 + penalty / 10))     computed as 1000 / (10 + penalty), half rounds up (62.5 → 63)
 
-"Minors per 10 KLOC" is `Minor × 10000 / loc`, over the census `loc.source` (`loc.docs` for `docs`) — not the dimension's scope size: security's scope
+"Minors per 10 KLOC" is `Minor × 10000 / loc`, over the census `loc.source`, for every dimension — not the dimension's scope size: security's scope
 can be a handful of files. With no denominator (0, or a census that could not produce it) the Minor term is 0 and the report-card Note says
 `severity only: no denominator`. A dimension that ran and found nothing scores 100. A dimension nobody audited gets **`—`** and is excluded from the
 overall.
