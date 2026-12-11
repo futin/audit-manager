@@ -38,7 +38,7 @@ type Props = {
  * A hover / focus tooltip (the mocks' `[data-tip]`): the text sits in the DOM as `role="tooltip"`, the trigger names it with `aria-describedby`, and
  * components.css shows it below the trigger on `:hover` and `:focus-within`. A DOM element child is the trigger itself; anything else (text, a component)
  * is wrapped in a span trigger. `focusable` defaults to true for a non-interactive trigger and adds `tabIndex=0`. `float` lifts the shown bubble out of a
- * clipping scroller and keeps it on screen (Trends' bars, points and score tiles). See docs/subsystems/board.md.
+ * clipping scroller and keeps it on screen (Trends' bars, points and score tiles).
  */
 export function Tip({ text, children, focusable, float }: Props) {
   const id = useId();

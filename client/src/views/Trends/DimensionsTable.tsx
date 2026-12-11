@@ -131,7 +131,7 @@ function ScoreCell({ col, c, today, edge, right }: { col: TrendColumn; c: Cell; 
 
 /**
  * Trends' "Dimensions across runs": overall then each dimension, with Now and Change, drawn as Lines (a sparkline, Low – high, Last measured) or Scores
- * (one tile per run); the mode is not remembered. See docs/subsystems/board.md § Trends.
+ * (one tile per run); the mode is not remembered.
  */
 export function DimensionsTable({ columns, dims, bands, today }: { columns: TrendColumn[]; dims: string[]; bands: Meta['bands']; today: string }) {
   const [mode, setMode] = useState<Mode>('lines');

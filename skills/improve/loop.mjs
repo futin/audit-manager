@@ -915,6 +915,7 @@ export async function runLoop(o) {
       if (state === "green") {
         // `onGreen` may keep the PR open (the Measure form with auto-merge off) or mark the merge step before it happens.
         if ((await onGreen?.(pr)) === "opened") return "opened";
+        // Never --auto: GitHub auto-merge would merge past a red non-required check; the driver merges only after it saw every check green.
         await gh(wt, "pr", "merge", String(pr.number), "--squash");
         break;
       }

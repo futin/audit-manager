@@ -9,7 +9,7 @@ import request from 'supertest';
 import { releasesRoot } from '../../server/src/releases/releases.service';
 import { bootApp, makeHome } from '../fixtures';
 
-// GET /api/releases over fixture checkouts (docs/superpowers/specs/2026-12-01-ci-release-design.md). Fixture versions are ones this repo will never carry
+// GET /api/releases over fixture checkouts (docs/workflows/ci.md). Fixture versions are ones this repo will never carry
 // (3.4.5, 3.5.0), so a reader that ignored AM_RELEASES_ROOT and read the real checkout could not pass by accident.
 
 const ID = ['-c', 'user.name=t', '-c', 'user.email=t@t'];

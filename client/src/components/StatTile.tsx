@@ -20,7 +20,7 @@ type Props = {
   className?: string;
 };
 
-/** A stat tile: big value over a small label (the mocks' `.st`). See docs/subsystems/board.md. */
+/** A stat tile: big value over a small label (the mocks' `.st`). */
 export function StatTile({ value, suffix, label, tip, title, href, newTab, warn, tone = 'board', className }: Props) {
   const cls = ['st', tone === 'white' && 'w', warn && 'warn', className].filter(Boolean).join(' ');
   const body = (

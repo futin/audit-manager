@@ -39,6 +39,7 @@ export function preflight({ repoDir, dim, amHome, runner, launchId, now = new Da
   if (!slug) return { refusal: "the repo has no GitHub remote: add a github.com `origin` remote" };
   if (runner("gh", ["auth", "status"], { cwd: repoDir }).status !== 0) return { refusal: "gh is not authenticated: run `gh auth login`" };
   const { allowed, defaultBranch } = readRepo(runner, repoDir, slug);
+  // allow_auto_merge is only the repo's statement that unattended merges are fine: the driver never calls `gh pr merge --auto` (loop.mjs, the merge step).
   if (!allowed) return { refusal: `${slug} does not allow auto-merge: turn on "Allow auto-merge" in the repo's settings`, allowAutoMerge: false };
   const noChecks = noChecksRefusal(runner, repoDir, slug, defaultBranch);
   if (noChecks) return { refusal: noChecks, allowAutoMerge: true };

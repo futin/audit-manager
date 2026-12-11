@@ -1,7 +1,7 @@
 # Each night, cuts one rollup tag for every feat|fix|perf PR merged to main since the last tag and publishes its GitHub Release (docs/workflows/ci.md
 # §Releases). The tag is the record: the version lives in the annotated `vX.Y.Z` tag message and nowhere else, so there is no file to bump and nothing to
 # commit back to main; the board's version chip reads the same tags (`GET /api/releases`). Same caller as backlog-manager's
-# (docs/superpowers/specs/2026-12-01-ci-release-design.md). The caller keeps both permissions — setting `contents` alone drops `pull-requests` to none and
+# (docs/workflows/ci.md). The caller keeps both permissions — setting `contents` alone drops `pull-requests` to none and
 # the PR lookup then fails on a private repo — and `kit-ref` must equal the `@` ref on `uses:`.
 name: release
 

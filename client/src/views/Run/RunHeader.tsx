@@ -20,7 +20,7 @@ const NOTE = 'one dot per run that day · a day with one run opens on click · o
 
 const hrefOf = (rowId: string, runId: string) => routeHref({ view: 'run', rowId, runId });
 
-/** `all 8 dims`, the names when one or two, else `3 of 8 dims` (docs/subsystems/board.md). */
+/** `all 8 dims`, the names when one or two, else `3 of 8 dims`. */
 function measuredText(m: RunListItem['measured'], dimCount: number): string {
   if (m.all) return `all ${dimCount} dims`;
   if (m.dims.length > 0 && m.dims.length <= 2) return m.dims.join(' · ');
@@ -122,7 +122,7 @@ function RunPicker({ detail, runs, rowId, today, dimCount }: Props) {
   );
 }
 
-/** The Run page's picker slot in RepoHeader: ‹, the run picker, › (docs/subsystems/board.md). */
+/** The Run page's picker slot in RepoHeader: ‹, the run picker, ›. */
 export function RunHeader(props: Props) {
   const { detail, runs, rowId, today } = props;
   const at = runs.findIndex((r) => r.runId === detail.run.runId);

@@ -1,5 +1,5 @@
 /* The shared view components (client/src/components): measurements from the mocks in docs/design/mockups (Run.dc.html, Trends.dc.html, State.dc.html),
-   colours only from the theme tokens. Imported once, from main.tsx, so no component imports CSS. See docs/subsystems/board.md. */
+   colours only from the theme tokens. Imported once, from main.tsx, so no component imports CSS. */
 
 /* ── Tip: the mocks' [data-tip] bubble, below the trigger, on hover and keyboard focus. Ink on paper, inverted, so it follows every palette. */
 .tip { position: relative; display: inline-flex; min-width: 0; max-width: 100% }

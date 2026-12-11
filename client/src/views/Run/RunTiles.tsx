@@ -9,7 +9,7 @@ import { routeHref } from '../../lib/route';
 const num = (n: number) => n.toLocaleString('en-US');
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
-/** The Overall tile's Tip: regraded first, then capped; neither gives the plain average (docs/subsystems/board.md). Null when the run has no score. */
+/** The Overall tile's Tip: regraded first, then capped; neither gives the plain average. Null when the run has no score. */
 function overallTip(run: Run, regraded: RunDetail['regraded']): string | null {
   const score = run.overall?.score;
   if (typeof score !== 'number') return null;
@@ -65,7 +65,7 @@ function FileIcon() {
   );
 }
 
-/** The run summary: a big grade chip of the run's overall, then one row of tiles in the spec's order (docs/subsystems/board.md). */
+/** The run summary: a big grade chip of the run's overall, then one row of tiles in the spec's order. */
 export function RunTiles({ detail, meta, rowId, today }: { detail: RunDetail; meta: Meta; rowId: string; today: string }) {
   const { run, prior, stateAfter, mode } = detail;
   const score = run.overall?.score;

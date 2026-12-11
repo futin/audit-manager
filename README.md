@@ -18,8 +18,6 @@ reached or a stop rule fires.
 Deep runs are incremental: a per-repo coverage ledger records which files each dimension's auditor actually read, so the next run audits only changed
 files, their dependents and a rotating ~15% sample of the rest. `/audit deep full` ignores the ledger.
 
-How the skill and the board fit together, and the map of the reference docs: [docs/overview.md](docs/overview.md).
-
 ## Install
 
 ```
@@ -45,9 +43,7 @@ claude plugin install audit-manager@audit-manager-marketplace
 - `skills/improve/` — `SKILL.md`, `loop.mjs` (the driver, no model) and its zero-dependency helpers, `references/specialists.md` and `test/`;
   `skills/improve-round/` — `SKILL.md`, the headless round session
 - `server/`, `client/`, `shared/` — the board (NestJS API, React/Vite UI, shared types and theme); `bin/` — its CLIs; `test/` — its Jest suites
-- `docs/` — the architecture and doc map ([overview.md](docs/overview.md)), per-subsystem references and the `run.json` / `coverage.json` contracts
-  (`subsystems/`), CI and releases (`workflows/ci.md`), the UI mocks (`design/`), the original design and build plan (`DESIGN.md`, `PLAN.md`), and
-  per-branch specs and plans (`superpowers/`)
+- `docs/` — the `run.json` / `improve.json` / `coverage.json` formats (`subsystems/`), CI and releases (`workflows/ci.md`) and the UI mocks (`design/`)
 
 ## Board
 

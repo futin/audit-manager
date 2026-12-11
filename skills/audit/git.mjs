@@ -16,6 +16,8 @@
 // a promisor remote, and ran each argv this skill uses: nothing else fired. The keys that stayed silent (core.pager, pager.*, diff.<d>.textconv and
 // .command, diff.external, merge.<d>.driver, core.editor, core.askPass, credential.helper, core.alternateRefsCommand, …) are only read by output
 // to a terminal, patch output, merges, editors or network commands, none of which these calls make.
+// A new git call, or new flags on an old one, must be checked against every key and hook named above before it ships: the tests catch a direct spawn,
+// not a new argv.
 //
 // Filter drivers are neutralised only when the repo's own config (scope `local` or `worktree`, an include.path pulled in from local config included)
 // defines them: system and global drivers are the user's own — git-lfs usually lives there — and stay on. They are overridden with `--config-env`,

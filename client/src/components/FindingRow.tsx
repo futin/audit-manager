@@ -10,7 +10,7 @@ import { Tag } from './Tag';
 type Props = { row: Row; today: string; lead?: ReactNode; onOpen(): void };
 
 /**
- * One finding as a full-width button (docs/subsystems/board.md § Finding row): severity chip, claim, then location, dimensions, status, verdict, first seen
+ * One finding as a full-width button: severity chip, claim, then location, dimensions, status, verdict, first seen
  * and `›`. `lead` is a slot before the severity chip (Trends' age chip). An unparsed auditor line shows the `unparsed` tag and its text.
  */
 export function FindingRow({ row, today, lead, onOpen }: Props) {

@@ -32,5 +32,5 @@ client/dist/
 # superpowers visual-companion sessions
 .superpowers/
 
-# reviewer reports (doc-review, ui-verify, plan reviews) — spent once applied, and 130 of them were pruned on 2026-11-13; see docs/superpowers/README.md
+# reviewer reports (doc-review, ui-verify, plan reviews) — spent once applied, and 130 of them were pruned on 2026-11-13
 docs/superpowers/reviews/

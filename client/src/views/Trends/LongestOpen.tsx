@@ -12,7 +12,7 @@ type Props = { items: AgingItem[]; rowId: string; /** The newest column's run id
 const toRow = (a: AgingItem): Row => ({ kind: 'finding', finding: a });
 
 /**
- * The longest-open findings of the newest run, oldest first seen first (docs/subsystems/board.md § Trends longest open). A row opens the FindingModal over Trends,
+ * The longest-open findings of the newest run, oldest first seen first. A row opens the FindingModal over Trends,
  * walking this list; the hash never changes, so the modal state is local.
  */
 export function LongestOpen({ items, rowId, latestRunId, openNow, today }: Props) {

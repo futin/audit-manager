@@ -8,6 +8,7 @@ export function afterRound({ round, n, maxRounds, fixCommits, final, priorOutcom
   if (final) return { outcome: round.stop === "reached" ? "reached" : priorOutcome, needsFinalAudit: false };
   if (round.stop === "reached") return { outcome: "reached", needsFinalAudit: false };
   if (round.stop === "needs-human") return { outcome: "needs-human", needsFinalAudit: fixCommits > 0 };
+  // No fix commits: nothing to measure, so the loop ends here as stalled instead of spending rounds until budget.
   if (round.stop === "stalled" || fixCommits === 0) return { outcome: "stalled", needsFinalAudit: false };
   if (n >= maxRounds) return { outcome: "budget", needsFinalAudit: true };
   return { outcome: null, needsFinalAudit: false };

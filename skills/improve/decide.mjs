@@ -12,6 +12,7 @@ const USAGE = "usage: decide.mjs --repo <dir> --dim <dimension> (--reusable | --
 
 const auditsOf = (repoDir) => path.join(repoDir, "audits");
 
+// With parallel loops this reuses less often: other loops' merges change the tree outside `audits/`.
 /**
  * The newest record's file name when it is a deep run that measured `dim`, its commit is an ancestor of HEAD and nothing outside `audits/` changed
  * since; else null.

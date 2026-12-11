@@ -1,5 +1,4 @@
-// The board's run view, one box at a time: the board-run spec's §6 table as one pure function. The server serves the result and the client only draws it.
-// Spec: docs/superpowers/specs/2026-12-04-board-run-design.md §6.
+// The board's run view, one box at a time, as one pure function. The server serves the result and the client only draws it.
 
 import type { Box, BoxState, BoxTone, LaunchSurface } from './types';
 

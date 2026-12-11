@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Step 6's registry write: records an audited folder in the board's registry (spec §4, docs/superpowers/specs/2026-11-30-board-phase1-design.md).
+// Step 6's registry write: records an audited folder in the board's registry.
 // CLI: node register.mjs --repo <path> [--scope <scope>]  — upserts the folder into <AM_HOME or ~/.audit-manager>/registry.json;
 //      node register.mjs --remove --repo <path>           — drops every entry for the folder.
 // Never blocks a run: every failure is one `register.mjs: ` line on stderr and the exit code is always 0. The board's server imports the exports.

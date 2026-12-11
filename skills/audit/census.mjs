@@ -26,6 +26,7 @@ import { isMain, parseCli } from "./cli.mjs";
 import { gitSafe } from "./git.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
 import { countLines } from "./lines.mjs";
+// Static, unlike the docs-sync checker loaded below: a missing docs-sync folder breaks the audit loudly, where a missing checker costs only the docs plan.
 import { linkTargets, resolveLinkTarget } from "../docs-sync/tools/md-links.mjs";
 import { CODE_EXTENSIONS, TEST_DIR_SEGMENTS, isFixturePath, isTestCodeFile, isTestFile } from "./test-paths.mjs";
 
@@ -111,7 +112,7 @@ const MAX_BIGGEST_FILES = 20;
 // real parser — census.mjs stays zero-dependency, so "detects an import" or
 // "detects a dependency" means "the text looks like one", not "an AST says
 // so". False positives/negatives are an accepted tradeoff for a
-// dependency-free heuristic tool (see DESIGN.md: "no AST").
+// dependency-free heuristic tool.
 
 const FE_DIR_NAME_RE = /^(client|frontend|web|ui|app)$/;
 const BE_DIR_NAME_RE = /^(server|backend|api|srv)$/;
@@ -176,7 +177,7 @@ const BE_DEP_RE = buildTokenSetRegex(["express", "fastify", "@nestjs/core", "koa
 //
 // Same "heuristic, not a parser" tradeoff as above: "source file" means "has
 // an extension we treat as code, and isn't a test/config file" — not "an
-// AST says this compiles". See DESIGN.md's "tests" and "docs" bullets.
+// AST says this compiles".
 
 // "*.config.*" (e.g. vitest.config.ts, jest.config.js) — config, not source.
 const CONFIG_BASENAME_RE = /\.config\.[^.]+$/;
@@ -224,8 +225,7 @@ const IGNORED_DOC_DIRS = [["docs", "superpowers"]];
 
 // --- security + meta heuristics -------------------------------------------
 //
-// Same "heuristic, not a parser" tradeoff as above. See DESIGN.md's
-// "security" and "meta" bullets.
+// Same "heuristic, not a parser" tradeoff as above: security reports counts and files only, and the judgment is the auditor's.
 
 const ENV_FILE_BASENAME_RE = /^\.env/;
 const ENV_FILE_EXCEPTIONS = new Set([".env.example", ".env.sample", ".env.template"]);
@@ -499,7 +499,7 @@ function detectFeBeDirs(ctx) {
 
 /**
  * FE/BE root dirs, shared-type files, and cross-boundary relative imports.
- * See DESIGN.md's "boundary" bullet for the heuristics in prose.
+ * Regex over import/require lines: counts and a file list, no AST.
  */
 function buildBoundary(ctx) {
   const fileSet = new Set(ctx.files);
@@ -554,7 +554,7 @@ function buildBoundary(ctx) {
 
 /**
  * DB-flavored dependencies, schema/migration paths, `.sql` files, and
- * per-file query-shape hit counts. See DESIGN.md's "db" bullet.
+ * per-file query-shape hit counts.
  */
 function buildDb(ctx) {
   const deps = new Set();
@@ -647,7 +647,7 @@ function findDataFiles(repoPath) {
 
 /**
  * Test vs source file counts, detected test runners, and the depth-1 dirs
- * that do/don't have test coverage. See DESIGN.md's "tests" bullet.
+ * that do/don't have test coverage.
  */
 function buildTests(ctx) {
   const testFileCount = ctx.files.filter(isTestCodeFile).length;
@@ -906,8 +906,7 @@ function analyzeDoc(ctx, relPath) {
 }
 
 /**
- * README/docs inventory with per-doc link/dead-link/staleness info. See
- * DESIGN.md's "docs" bullet.
+ * README/docs inventory with per-doc link/dead-link/staleness info (a link's target is a file-exists check only, no anchor parsing).
  */
 function buildDocs(ctx) {
   const sync = docsSyncState(ctx);
@@ -1033,8 +1032,7 @@ function buildGrepHits(ctx) {
 
 /**
  * Committed-secret and dependency-hygiene signals: .env-like files, lockfile
- * presence, manifest age, and fixed-needle grep hits. See DESIGN.md's
- * "security" bullet.
+ * presence, manifest age, and fixed-needle grep hits.
  */
 function buildSecurity(ctx) {
   const envFiles = [];
@@ -1279,7 +1277,7 @@ function computeChurnTop(ctx) {
 
 /**
  * Churn top-20, entry-point candidates, prior audit reports, and
- * workspace/monorepo markers. See DESIGN.md's "meta" bullet.
+ * workspace/monorepo markers.
  */
 function buildMeta(ctx) {
   return {
