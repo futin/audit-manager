@@ -3,7 +3,8 @@
 The coverage ledger, one per audited repo (or package) at `audits/coverage.json`. It records, per file and dimension, the content version an auditor last
 read, at which tier, in which run and against which template, so the next deep run re-reads only what changed. `skills/audit/ledger.mjs` holds the shared
 pieces (`readLedger`, `isValid`, `templateHash`, `serializeLedger`); `record.mjs` writes it at the end of a run (SKILL.md §6), `scope.mjs` reads it at the
-start of the next (§2), `seed-ledger.mjs` can seed a first one and `merge-ledger.mjs` merges two after a git conflict. The board never reads it.
+start of the next (§2), `seed-ledger.mjs` can seed a first one and `merge-ledger.mjs` merges two after a git merge (stopped on conflicts, or already a merge
+commit; `reconcile-land.mjs` does the same for a landing run). The board never reads it.
 
 A field the skill needs and this page lacks is added here first, then to the code — never improvised in one place.
 
@@ -47,8 +48,9 @@ An entry is **valid** for a run — the file needs no re-read on its own account
 - `tpl` equals the dimension's current template hash;
 - `tier` is the run's tier or deeper (`deep` satisfies `quick`, never the reverse).
 
-A file with no valid entry is *changed*. In the `docs` dimension, so is a doc the docs-sync plan lists that is not `current`, whatever its entry says. A file
-with a valid entry is a *dependent* when something it imports, tests or documents changed since its entry's run, else it goes to the *sample* or is
+A file with no valid entry is *changed*. In the `docs` dimension, so is a doc the docs-sync plan lists that is not `current` or is over its prose-line budget,
+whatever its entry says. A file with a valid entry is a *dependent* when something it imports, tests or documents changed since its entry's run, else it
+goes to the *sample* or is
 *skipped* (`scope.mjs`). When the entry's run gives no baseline (unknown run, dirty, no commit or snapshot), a file
 with any edges is treated as *changed*.
 
@@ -60,7 +62,7 @@ then writes a fresh ledger over it. Never hand-repair a ledger.
 Every write goes through `writeLedgerFile` (`record.mjs`, `seed-ledger.mjs`), which refuses an `audits` folder or `coverage.json` that is a symlink: the
 audited checkout is untrusted, git stores symlinks, and following one would overwrite a file outside the repo. It is built on `writeAuditsFile`
 (`audits-write.mjs`), the rule every write under `audits/` shares; `merge-ledger.mjs` writes its merged ledger through that too, and only after both
-conflict sides parse as JSON.
+sides parse as JSON, share a `scope` and no run id is carried by two different records (each refuses with nothing written).
 
 ## Writing
 
@@ -79,5 +81,5 @@ conflict sides parse as JSON.
     - skills/audit/seed-ledger.mjs
     - skills/audit/merge-ledger.mjs
   kind: subsystem
-  verified: e3fbfdbde5796355aafe1205e97186480a536d1d
+  verified: 84036a8bd295abe307e6c256df00614b002cceab
 -->

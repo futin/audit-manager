@@ -79,7 +79,7 @@ came from.
 
 | Field | Meaning |
 |---|---|
-| `state.basis` | *checked.* Run ids of every record folded into this state, oldest first; a non-empty array of strings ending in this record's own `runId`. |
+| `state.basis` | *checked.* Run ids of every record folded into this state, oldest first (a reconciled block lists its own `runId` last even when it is not the newest); a non-empty array of strings ending in this record's own `runId`. |
 | `state.overall` | *checked.* `{ grade, score, heldBy }`, each a value or null: `overallOf` (`grade.mjs`) over every measured entry's score, so the mean rounded and capped at 15 points above the weakest, `heldBy` naming that dimension only when the cap decided it. Null grade and score when nothing is measured. |
 | `state.asOf` | *checked* when present: a 40-hex-character string, the commit `changedSince` was measured against. Written only on a reconciled block (below); its presence is what marks one. |
 | `state.dims[dim]` | *checked.* One entry per dimension that was ever measured or that recon skipped; a dimension nobody has requested is absent, and a key outside the skill's dimension list fails validation. |
@@ -196,5 +196,5 @@ no tokens; `runjson.mjs` says so on stderr.
     - server/src/rows/
     - shared/types.ts
   kind: subsystem
-  verified: e3fbfdbde5796355aafe1205e97186480a536d1d
+  verified: 84036a8bd295abe307e6c256df00614b002cceab
 -->
