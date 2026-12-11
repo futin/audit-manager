@@ -48,12 +48,12 @@ bodies yourself from the signatures, values and tests below; disagree with the p
 **Interfaces:**
 - Produces: `export const BUDGETS` — frozen `{ overview: 150, workflow: 200, subsystem: 300, readme: 300 }`;
   `export function proseLines(text: string): number`;
-  `export function budgetOf(planEntry: {kind?, budget?, budgetReason?} | undefined, stampKind?: string, layout?: string): { max: number, reason?: string } | null`;
+  `export function budgetOf(planEntry: {kind?, budget?, budgetReason?} | undefined, stampKind?: string, layout?: string): { max: number, kind?: string, reason?: string } | null` — `kind` is the kind in force (plan's, else the stamp's under `as-is`), absent when there is none;
   `parsePlan` docs items gain `budget: number` and `budgetReason: string`.
 
 - [ ] **Step 1: Write the failing tests** in `provenance.test.mjs`:
   - `proseLines`: closing stamp opening on line 425 of a 434-line doc → `424`; unstamped `"a\nb\n"` → `2`; legacy frontmatter (`---\ndocs-sync:\n  sources:\n    - x\n---\n# T\nbody\n`) → `2`; a doc whose body quotes `<!-- docs-sync:` mid-text and has no closing stamp → all lines counted.
-  - `budgetOf`: `{kind:'subsystem'}` → `{max:300}`; `{kind:'index'}` → `null`; `undefined` entry with stamp kind `workflow` under `as-is` → `{max:200}`; `{kind:'workflow'}` with stamp kind `subsystem` under `standard-1` → `{max:200}` (plan wins); `{kind:'subsystem', budget:600, budgetReason:'r'}` → `{max:600, reason:'r'}`; kindless `{budget:90, budgetReason:'r'}` under `as-is` → `{max:90, reason:'r'}`.
+  - `budgetOf`: `{kind:'subsystem'}` → `{max:300, kind:'subsystem'}`; `{kind:'index'}` → `null`; `undefined` entry with stamp kind `workflow` under `as-is` → `{max:200, kind:'workflow'}`; `{kind:'workflow'}` with stamp kind `subsystem` under `standard-1` → `{max:200, kind:'workflow'}` (plan wins); `{kind:'subsystem', budget:600, budgetReason:'r'}` → `{max:600, kind:'subsystem', reason:'r'}`; kindless `{budget:90, budgetReason:'r'}` under `as-is` → `{max:90, reason:'r'}` (no `kind`).
   - `parsePlan`: `budget: 600` + `budget-reason: long contract` on a docs item → `budget === 600`, `budgetReason === 'long contract'`; `budget` without `budget-reason` throws `/budget-reason/`; `budget-reason` without `budget` throws `/budget/`; `budget: 0`, `budget: -3`, `budget: 1.5`, `budget: abc` each throw; `budget:` on an out-of-scope item throws `/belongs to docs items/`; `reason:` on a docs item still throws as today.
 - [ ] **Step 2: Run** `node --test skills/docs-sync/tools/provenance.test.mjs` — new tests FAIL (not exported / unrecognized line).
 - [ ] **Step 3: Implement** `BUDGETS`, `proseLines` (reuse `findStamp`'s `open` index; legacy shape via the `FENCE` regex), `budgetOf`, and the parser fields (extend the field regex with `budget|budget-reason`; validate pairing and positive integer after the loop, as `reason` is validated for out-of-scope).
@@ -71,9 +71,9 @@ bodies yourself from the signatures, values and tests below; disagree with the p
 - Produces: each planned snapshot `docs[]` entry (stamped or `untracked`) gains `lines: number`, and when `budgetOf` is non-null `budget: {max, reason?}` and `overBudget: true` only when `lines > max`; `snapshot().plan.docs[]` items carry `budget`/`budgetReason` when set. Unplanned tracked docs get none of these fields.
 
 - [ ] **Step 1: Failing tests** (fixture git repo as the existing snapshot tests build one):
-  - planned `subsystem` doc with 301 prose lines → `lines: 301, budget: {max:300}, overBudget: true`; with 300 → `overBudget` absent.
+  - planned `subsystem` doc with 301 prose lines → `lines: 301, budget: {max:300, kind:'subsystem'}, overBudget: true`; with 300 → `overBudget` absent.
   - planned `index` doc → `lines` present, no `budget`, no `overBudget`.
-  - planned doc with plan `budget: 400` and reason, 350 lines → `budget: {max:400, reason}`, not over.
+  - planned doc with plan `budget: 400` and reason, 350 lines → `budget: {max:400, kind, reason}`, not over.
   - planned doc not stamped (`untracked`) with 160 lines, kind `overview` → `lines: 160, overBudget: true`.
   - planned doc missing on disk → no entry (unchanged behaviour).
   - CLI: a repo with one over-budget doc prints a section headed `budget: 1 over` with the line `  <path> 301/300 prose lines` (exemption reason appended as ` — exempt: <reason>` when one raised the cap), and exits `0` when nothing else fails.
@@ -94,11 +94,11 @@ bodies yourself from the signatures, values and tests below; disagree with the p
 
 - [ ] **Step 1: Failing tests:**
   - census: a planned over-budget doc's census entry has top-level `lines`, `budget`, `overBudget: true` and none of them under `sync`.
-  - census-findings `fileFindings`: entry `{path:'docs/subsystems/a.md', sync:{state:'current'}, lines:301, budget:{max:300}, overBudget:true}`, kind `subsystem` in the plan → exactly one finding `{key:'docs-budget:docs/subsystems/a.md', severity:'Minor', file:'docs/subsystems/a.md', line:1, claim:'over its subsystem budget: 301/300 prose lines', evidence:'docs-sync: over-budget; keep contracts, decisions and ops facts'}`; same with `budget:{max:400, reason:'long schema'}` and 401 lines → evidence ends `; exempt: long schema`; 300 lines / no `overBudget` → none; a `stale` and over-budget entry → two findings, keys `docs-sync:…` and `docs-budget:…`; an entry with no `lines`/`overBudget` (old census) → no budget finding, no throw.
+  - census-findings `fileFindings`: entry `{path:'docs/subsystems/a.md', sync:{state:'current'}, lines:301, budget:{max:300, kind:'subsystem'}, overBudget:true}` → exactly one finding `{key:'docs-budget:docs/subsystems/a.md', severity:'Minor', file:'docs/subsystems/a.md', line:1, claim:'over its subsystem budget: 301/300 prose lines', evidence:'docs-sync: over-budget; keep contracts, decisions and ops facts'}`; same with `budget:{max:400, kind:'subsystem', reason:'long schema'}` and 401 lines; a kindless exempt doc (`budget:{max:90, reason:'r'}`, 91 lines) → claim `over its budget: 91/90 prose lines` → evidence ends `; exempt: long schema`; 300 lines / no `overBudget` → none; a `stale` and over-budget entry → two findings, keys `docs-sync:…` and `docs-budget:…`; an entry with no `lines`/`overBudget` (old census) → no budget finding, no throw.
   - `docsSettle` for a `docs-budget:` prior: doc planned and not over → `docs-sync: within budget`; doc missing (`planned-missing:` violation) → `docs-sync: doc missing`; not planned → `docs-sync: no longer planned`; a `docs-budget:` prior whose doc is still over budget is a re-filed key (`still-open`), not settled.
   - scope quick tier, docs: an over-budget doc with `sync.state: 'current'` and an unchanged ledger entry is in the list; a within-budget current doc with an unchanged ledger entry is not.
 - [ ] **Step 2: Run** `node --test skills/audit/test/census-findings.test.mjs skills/audit/test/scope.test.mjs skills/audit/test/census.test.mjs` — FAIL.
-- [ ] **Step 3: Implement**: kind for the claim comes from the plan entry (`census.docs.plan` must carry each doc's kind — add it if the census plan object lacks it); settle derives the doc path by stripping whichever prefix the key has; scope adds `overBudget` entries to the `unsynced` set.
+- [ ] **Step 3: Implement**: the claim's kind is `budget.kind` (Task 2); settle derives the doc path by stripping whichever prefix the key has; scope adds `overBudget` entries to the `unsynced` set.
 - [ ] **Step 4: Run** the three files, then `pnpm test:skill` — PASS.
 - [ ] **Step 5: Commit** `feat(audit): file a docs-budget finding for over-budget planned docs`.
 
@@ -111,9 +111,9 @@ bodies yourself from the signatures, values and tests below; disagree with the p
 **Interfaces:** `gradeRun` and `denominator(run, dim)` signatures unchanged.
 
 - [ ] **Step 1: Failing tests:**
-  - `gradeRun({findings: [one Minor docs], dims:['docs'], loc:{source:20000, docs:2000}})` → docs score `scoreOf(10000/20000)` = `98` (penalty 0.5); today it is `scoreOf(5)` = `67`.
+  - `gradeRun({findings: [one Minor docs], dims:['docs'], loc:{source:20000, docs:2000}})` → docs score `95` (penalty 0.5, `round(1000/10.5)`); today it is `scoreOf(5)` = `67`.
   - `gradeRun` docs with `loc:{docs:2000}` and no `source` → `note: 'severity only: no denominator'`.
-  - `regradeRun` on a never-scored record with `census.loc {source:20000, docs:2000}` and one docs Minor → docs score `98`; an imported record with `loc {total:50000}` only → denominator `50000`.
+  - `regradeRun` on a never-scored record with `census.loc {source:20000, docs:2000}` and one docs Minor → docs score `95`; an imported record with `loc {total:50000}` only → denominator `50000`.
 - [ ] **Step 2: Run** `node --test skills/audit/test/grade.test.mjs skills/audit/test/state.test.mjs` — FAIL. Existing tests that pin the old `loc.docs` behaviour fail too: update their expected values to the `loc.source` result and name each in the task report.
 - [ ] **Step 3: Implement**: both sites use `loc.source` for every dimension; keep the imported-record `loc.total` fallback; update the `state.mjs:23` comment.
 - [ ] **Step 4: Run** `pnpm test:skill` — PASS.
