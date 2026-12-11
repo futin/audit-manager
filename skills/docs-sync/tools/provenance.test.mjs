@@ -106,6 +106,22 @@ test('parseStamp ignores a doc that ends in an unrelated html comment', () => {
   assert.equal(parseStamp('# A\n\n<!-- todo: rewrite this -->\n'), null)
 })
 
+test('findStamp stops at a multi-line closing comment instead of reaching back to a quoted example stamp', () => {
+  const text =
+    'Stamp a doc like this:\n\n<!-- docs-sync:\n  sources:\n    - src/example.ts\n-->\n\nThen commit it.\n' +
+    '\n<!--\nnote to self\n-->\n'
+  assert.equal(findStamp(text), null)
+  assert.equal(parseStamp(text), null)
+  // --stamp must refuse rather than splice `verified:` into the quoted example.
+  assert.throws(() => writeVerified(text, 'abc123'), /not tracked by docs-sync/)
+})
+
+test('findStamp stops at an earlier --> line between the last line and a docs-sync opener', () => {
+  // A stray `-->` sits between the docs-sync opener and the doc's last line: the backward scan must stop at it.
+  const text = '<!-- docs-sync:\n  sources:\n    - src/example.ts\n-->\nstray text\n-->\n'
+  assert.equal(findStamp(text), null)
+})
+
 test('parseStamp finds docs-sync alongside other frontmatter keys', () => {
   const text = '---\ntitle: Money\ndocs-sync:\n  sources:\n    - src/a.ts\ntags: [finance]\n---\n\n# A\n'
   assert.deepEqual(parseStamp(text), { sources: ['src/a.ts'], verified: null })

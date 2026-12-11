@@ -269,6 +269,25 @@ test("Bash: a glob argument expands against the repo's files — * stays inside 
   assert.deepEqual(m.get("src/b.ts").spans, [[1, 20]]);
 });
 
+test("Bash: with no files option a glob expands against git ls-files — tracked and untracked match, ignored does not", () => {
+  // Production callers (checkpoint.mjs, seed-ledger.mjs) never pass `files`, so this is the path every real glob read takes.
+  const real = gitRepo();
+  fs.writeFileSync(path.join(real, "src", "new.ts"), "1\n");
+  fs.writeFileSync(path.join(real, "src", "skip.ts"), "1\n");
+  fs.writeFileSync(path.join(real, ".gitignore"), "src/skip.ts\n");
+  const m = readSpans(jsonl(bash("cat -n src/*.ts", { cwd: real })), { repoRoot: real, aliases: [], lineCount: () => 2 });
+  assert.deepEqual([...m.keys()].sort(), ["src/a.ts", "src/new.ts"]);
+  assert.deepEqual(m.get("src/a.ts").spans, [[1, 2]]);
+});
+
+test("Bash: with no files option outside a git repo a glob matches nothing and readSpans does not throw", () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-reads-nogit-")));
+  fs.mkdirSync(path.join(dir, "src"));
+  fs.writeFileSync(path.join(dir, "src", "a.ts"), "1\n2\n");
+  const m = readSpans(jsonl(bash("cat -n src/*.ts", { cwd: dir })), { repoRoot: dir, aliases: [], lineCount: () => 2 });
+  assert.equal(m.get("src/a.ts")?.spans?.length ?? 0, 0);
+});
+
 test("Bash: a for loop over a glob credits every match", () => {
   const m = spansOf(jsonl(bash(`cd ${ROOT}/src && for f in *.ts; do cat -n $f; done`, { cwd: ROOT })), LOOP_LINES, { files: FILES });
   assert.deepEqual([...m.keys()].sort(), ["src/a.ts", "src/b.ts"]);
