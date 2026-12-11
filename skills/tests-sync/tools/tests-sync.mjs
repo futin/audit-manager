@@ -494,6 +494,17 @@ export async function gate(repo, { base, measure: fresh = false, git: run = git 
   const blobs = indexBlobs(root, run);
   if (diffOut === null || blobs === null) return { exitCode: 2, lines: [`cannot diff against ${base}`] };
   const diff = diffOut.split("\0").filter(Boolean);
+  const config = new Set(plan.config ?? []);
+
+  // Measure mode only: a diff with no in-scope source (deleted ones included), test-side file, config file or the plan itself cannot change any gated
+  // number, so the suites are not run — a docs- or audits-only PR would otherwise pay the whole suite for a pass it cannot lose. The stamp form keeps
+  // reading the snapshot, which costs nothing and still has rule 4 to apply.
+  if (fresh) {
+    const sources = new Set(inScopeSources(diff, plan));
+    if (!diff.some((p) => sources.has(p) || isTestSide(p) || config.has(p) || p === PLAN_PATH)) {
+      return { exitCode: 0, lines: ["tests-sync: no source, test, config or plan file changed — suites not run"] };
+    }
+  }
 
   let files;
   let stamp = null;
@@ -514,7 +525,6 @@ export async function gate(repo, { base, measure: fresh = false, git: run = git 
   const changed = new Set(diff.filter((p) => p in blobs));
   for (const f of files) if (changed.has(f.path) && f.state !== "covered") fail.push(gateRow(f));
   const stampForm = stamp !== null && !stamp.unreadable;
-  const config = new Set(plan.config ?? []);
   if (stampForm && diff.some((p) => isTestSide(p) || config.has(p) || p === PLAN_PATH) && (stamp.planChanged || stamp.inputsChangedCount > 0)) {
     fail.push("tests-sync: tests, config or plan changed without a re-stamp");
   }

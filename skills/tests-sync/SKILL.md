@@ -97,6 +97,7 @@ Otherwise it exits 0 with a one-line summary; uncovered files outside the PR app
 cannot resolve (CI needs `fetch-depth: 0` so the merge base exists).
 
 `check --base <ref> --measure` runs the suites first and gates the changed sources on the fresh numbers instead of the stamp; neither stamp rule applies
-and a missing snapshot is fine. It is for repos that prefer not to commit a stamp on every PR.
+and a missing snapshot is fine. It is for repos that prefer not to commit a stamp on every PR. When the diff touches no in-scope source, test-side file,
+`config` file or the plan, it runs no suite and passes with `no source, test, config or plan file changed — suites not run`.
 
 A fix pass that writes the missing tests is coming in a later PR; nothing in this skill writes tests yet.

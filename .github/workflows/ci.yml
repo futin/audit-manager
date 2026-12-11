@@ -25,18 +25,20 @@ jobs:
       kit-ref: v1
       # A feat|fix|perf PR fails `ci / pr-title` while its What's new section is empty; `None` on its own line opts out.
       require-notes: true
-      # The whole gate on every run: the suite is small enough that scoping it by diff (backlog-manager's ci-scope.mjs) would save little. `pnpm test` runs
-      # the node skill suite too, so no `skills-command` is passed and `ci / skills` reports green without running anything.
+      # One command that picks what the PR's diff can break (docs/workflows/ci.md §Scoped checks), ported from backlog-manager's ci-scope.mjs: a docs-,
+      # audits- or skills-only PR runs the suites that read those files and skips typecheck and build; anything else — and every push to main — runs
+      # `pnpm typecheck`, `pnpm build` and `pnpm test`. The scope is decided inside the step from the diff alone, never by skipping the job, so an `edited`
+      # re-run reaches the same verdict. No `skills-command` is passed: the script runs the node skill suite whenever skills change, so `ci / skills`
+      # reports green without running anything.
       check-commands: |
-        pnpm typecheck
-        pnpm build
-        pnpm test
+        node bin/ci-scope.js
 
   # The tests-sync gate (docs/workflows/ci.md), through release-kit's reusable tests-sync.yml: the job id must stay `tests-sync` and set no `name:` or `if:`,
   # so it reports as `tests-sync / check` (green on a push by itself). The tool is taken from the PR's own head, as self.yml in release-kit takes its
   # checker, so a PR that changes skills/tests-sync is gated by its own version; `github.sha` covers a push, where the job checks nothing. `measure` runs the
   # plan's suites on the PR instead of reading the committed stamp: a release-kit bump PR changes package.json and the lockfile (plan `config`) and could
-  # not re-stamp, so in stamp mode every bump would leave main's stamp stale.
+  # not re-stamp, so in stamp mode every bump would leave main's stamp stale. A PR that touches no plan source, test, config file or the plan (docs, audits)
+  # runs no suite here and passes at once.
   tests-sync:
     uses: futin/release-kit/.github/workflows/tests-sync.yml@v1
     with:

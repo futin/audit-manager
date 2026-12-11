@@ -17,7 +17,7 @@
 - Docs: `README.md` (what it is, install, run); `docs/workflows/ci.md` (CI, releases); the cross-process formats
   `docs/subsystems/{run,improve,coverage}-json.md`; mocks in `docs/design/mockups/`. Everything else is read from the code.
   Kept in sync by `/docs-sync` against `docs/.docs-sync.yml`.
-- Folders: `server/` Nest API, `client/` React/Vite board, `shared/` types + theme, `bin/` CLIs (`plugin-sync.js`, `tailnet.js`; ESM via `bin/package.json`),
+- Folders: `server/` Nest API, `client/` React/Vite board, `shared/` types + theme, `bin/` CLIs (`plugin-sync.js`, `tailnet.js`, `ci-scope.js`; ESM via `bin/package.json`),
   `test/` Jest suites for all of them.
 - Ports: web 5179, API 4323 (both fixed inside the stack; host side moves with `AM_WEB_PORT` / `AM_API_PORT`, bound to `127.0.0.1`).
 - The board never writes into an audited repo: it reads the registry (`~/.audit-manager`, `AM_HOME`) and each repo's `audits/` folder, and compose mounts
@@ -25,9 +25,13 @@
 - CI and releases are release-kit callers (`.github/workflows/`, `docs/workflows/ci.md`): PR titles are Conventional Commits, and `feat`/`fix`/`perf`
   PRs need a `## What's new` section. release-kit's `main-pr-only` ruleset makes `main` PR-only and requires the three `ci / …` checks
   (`docs/workflows/ci.md` §Enforced); `tests-sync / check` is not required, so read it before merging.
+- **CI is the full-suite gate — never re-run the whole `pnpm test` locally just before a push.** Push and let CI run it; locally run only the suites the
+  change (or a merge of `main`) touched. A docs-, audits- or skills-only PR gets a scoped run picked by `bin/ci-scope.js`; every code PR and every push to
+  `main` still runs everything (`docs/workflows/ci.md` §Scoped checks).
 - Build every PR body from `.github/pull_request_template.md` and keep its `## What's new` and `## Verification` sections: `gh pr create --body`
   never loads the template, and `ci / pr-title` fails a `feat`/`fix`/`perf` PR whose `## What's new` is missing or empty.
-- `tests-sync / check` runs in measure mode: it runs the plan's suites on the PR, so no PR re-stamps `.tests-sync/snapshot.json` (refresh it with
+- `tests-sync / check` runs in measure mode: it runs the plan's suites on the PR (none when the PR touches no plan source, test, config file or the
+  plan), so no PR re-stamps `.tests-sync/snapshot.json` (refresh it with
   `/tests-sync` when wanted; a conflict on it is resolved by re-stamping, never by hand). The plan's `skill` and `app` suites mirror `package.json`
   `test:skill` / `test:app` — change them together. Details: `docs/workflows/ci.md`.
 
