@@ -68,7 +68,8 @@ test("step 1 answers every question /audit can raise in a deep run: no backlog f
 test("specialists' docs section answers docs-sync's questions: merge style is squash, no bootstrap", () => {
   const docs = flat(section(specialists, "docs"));
   assert.match(docs, /merge style[^.]*squash/i);
-  assert.match(docs, /bootstrap/);
+  // The rule itself, not just the word: the section names "bootstrap" in several sentences.
+  assert.match(docs, /Never bootstrap: a repo without a plan is a skip/);
 });
 
 test("the fix rules: a Critical is skipped: needs a person, references/dimensions.md is skipped: needs a spec, audits/ is never touched", () => {

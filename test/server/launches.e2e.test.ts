@@ -87,6 +87,15 @@ describe('launch routes', () => {
       expect(spawn?.body).toEqual({ project: 'app-proj', prompt: record.command, model: 'sonnet', effort: 'high', surface: 'dashboard', permissionMode: 'auto', oneShot: true });
     });
 
+    it('a Desktop launch: spawns on the desktop, not one-shot, and leaves out the model and effort the body does not name', async () => {
+      const body = { kind: 'measure', surface: 'desktop', dims: ['docs'], depth: 'quick', serial: false, full: false };
+      await http().post(`/api/rows/${id}/launches`).send(body).expect(200);
+      const [record] = launches();
+      expect(record).toMatchObject({ surface: 'desktop', status: 'starting', sessionId: 'sess-1' });
+      const spawn = stub.seen.find((s) => s.url === '/api/spawn');
+      expect(spawn?.body).toEqual({ project: 'app-proj', prompt: record.command, surface: 'desktop', permissionMode: 'auto', oneShot: false });
+    });
+
     it('an Improve', async () => {
       const body = { kind: 'improve', surface: 'dashboard', model: 'opus', effort: 'max', dim: 'tests', target: 90, rounds: 2 };
       await http().post(`/api/rows/${id}/launches`).send(body).expect(200);

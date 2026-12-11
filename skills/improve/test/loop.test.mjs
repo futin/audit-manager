@@ -478,7 +478,9 @@ test("conflicted PR: failed, the conflicting files in loop.json", async () => {
   const loop = await drive(s, w);
   assert.equal(loop.outcome, "failed");
   assert.deepEqual(loop.conflicts, ["audits/coverage.json"]);
-  assert.match(loop.reason, /conflict/);
+  // An audits PR gets no resolve session, so its reason is GitHub's, never the resolve-session text a fix PR gets.
+  assert.match(loop.reason, /: GitHub reports conflicts \(audits\/coverage\.json\); PR left open/);
+  assert.doesNotMatch(loop.reason, /resolve session/);
   assert.ok(count(w, /merge --abort/) >= 1);
   assert.equal(count(w, /gh pr merge/), 0);
 });
