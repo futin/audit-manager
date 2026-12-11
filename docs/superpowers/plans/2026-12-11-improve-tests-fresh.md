@@ -44,7 +44,9 @@ being merged or this branch being stacked on it.
 - Modify: `skills/improve-round/SKILL.md` (step 0, step 1, step 3's specialist paragraph only if it needs the coverage path)
 - Test: `skills/improve/test/skill-doc.test.mjs`
 
-Content (spec §5.1): step 0 gains the clock line. Step 1 gains a *tests with a plan* block before the reuse check: skip `--reusable`; measure whenever
+Content (spec §5.1): the *Rules for the whole session* gain one rule — a round never writes `.tests-sync/snapshot.json` (step 4 and CI-fix mode
+included; spec §5.2 Guardrails); the doc test checks it by splitting `flat(round)` (`skills/improve/test/skill-doc.test.mjs:13-14`) on `. ` and finding a
+piece with both `never` and `.tests-sync/snapshot.json`. Step 0 gains the clock line. Step 1 gains a *tests with a plan* block before the reuse check: skip `--reusable`; measure whenever
 `coverage-r<n>.json` is absent or does not parse to `{ schema: 1, commit, suites, files }` with `commit` = `<base>`; exit 1 → go on (the audit files
 *suites failed*); exit 2 → end without round.json naming stderr's last line; killed at the timeout → end without round.json,
 `tests-sync measure took over 10 min`; `git status --porcelain` not empty after it → end without round.json naming the paths; then run
@@ -62,7 +64,8 @@ right after `git switch -C improve/<loopId>/r<n>-fix <base>` and before the spec
   - `a repo without a plan keeps today's round` — step 1 says the reuse check and audit are unchanged without `.tests-sync/plan.json`.
   - `PR 3 has landed` — `skills/tests-sync/tools/worklist.mjs` and `skills/tests-sync/tools/fix.mjs` exist and `skills/tests-sync/SKILL.md` has an
     `Unattended` heading (enforces the prerequisite: the round would otherwise call subcommands that do not exist).
-- [ ] **Step 2:** `node --test skills/improve/test/skill-doc.test.mjs` — new tests FAIL.
+- [ ] **Step 2:** `node --test skills/improve/test/skill-doc.test.mjs` — new tests FAIL, except `PR 3 has landed`: a prerequisite guard expected to
+  PASS; if it fails, stop and stack this branch on PR 3's.
 - [ ] **Step 3:** Edit the skill.
 - [ ] **Step 4:** PASS.
 - [ ] **Step 5: Commit** `feat(improve): tests rounds measure coverage fresh before the audit`.

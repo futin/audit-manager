@@ -107,8 +107,8 @@ after loaded files, no-row plan sources `unmeasured` last, all ties by path, `--
   - `default order: finding first, then churn, then branch %, then path` — fixture with an audit record under `audits/2026-12-01-audit.json` citing `z.mjs`
     in an open `tests` finding, and `test/y.test.mjs` cited too; commits giving `x.mjs` 3 touches and `w.mjs` 1; expected order
     `z.mjs, test/y.test.mjs (finding-only), x.mjs, w.mjs`; `--limit 2` keeps the first two; positional `w.mjs x.mjs` returns exactly `w.mjs, x.mjs`.
-  - `default order without an audit record, by branch % then path` — no `audits/`; `--numbers` with `p.mjs` branches `[2,10]`, `q.mjs` `[5,10]`,
-    `r.mjs` `[5,10]`, all lines `[0,10]`, equal churn → `p, q, r` (lowest branch %, then path); a `covered` file is absent.
+  - `default order without an audit record, by branch % then path` — no `audits/`; `--numbers` with `r.mjs` branches `[2,10]`, `p.mjs` `[5,10]`,
+    `q.mjs` `[5,10]`, all lines `[0,10]`, equal churn → `r, p, q` (lowest branch %, then path); a `covered` file is absent.
   - `stale files are listed` — no `--numbers`, a stamp then an edit to `s.mjs` → `s.mjs` listed `state: "stale"`.
   - `the newest record wins` — `audits/2026-12-01-audit.json` cites `a.mjs`, `audits/2026-12-02-audit-2.json` cites `b.mjs` → `b.mjs` first.
 - [ ] **Step 1b: CLI tests** (call `main([...])`, capture stdout/stderr): `worklist --numbers <bare array>` → exit 2, stderr names the shape;
