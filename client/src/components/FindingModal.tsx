@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 
 import { formatDay } from '../lib/dates';
-import { type Row, statusLong, statusShort, VERDICT, verdictOf, verificationText } from '../lib/findings';
+import { isCoverageRow, type Row, statusLong, statusShort, VERDICT, verdictOf, verificationText } from '../lib/findings';
 import { CodeText } from './CodeText';
 import { LocationChip } from './LocationChip';
 import { SeverityChip } from './Severity';
@@ -108,6 +108,7 @@ export function FindingModal({ rows, index, today, onIndex, onClose }: Props) {
               {f.dimensions.map((d) => (
                 <Tag key={d}>{d}</Tag>
               ))}
+              {isCoverageRow(f) && <Tag>coverage</Tag>}
               <Tag>{statusLong(f)}</Tag>
             </>
           ) : (

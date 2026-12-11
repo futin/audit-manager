@@ -36,6 +36,39 @@ test("readPlan keeps setup, exclude and config", () => {
   assert.deepEqual(plan.config, ["jest.config.js"]);
 });
 
+function suiteWith(extra) {
+  return { ...valid, suites: [{ name: "a", command: "x {lcov}", ...extra }] };
+}
+
+test("suite tests and scoped are optional and kept when valid", () => {
+  const [full] = readPlan(repoWithPlan(suiteWith({ tests: ["test/**/*.test.mjs"], scoped: "node --test {files}" }))).suites;
+  assert.deepEqual(full.tests, ["test/**/*.test.mjs"]);
+  assert.equal(full.scoped, "node --test {files}");
+  const [bare] = readPlan(repoWithPlan(valid)).suites;
+  assert.equal("tests" in bare, false);
+  assert.equal("scoped" in bare, false);
+});
+
+test("scoped needs {files} exactly once", () => {
+  for (const scoped of ["node --test", "node --test {files} {files}"]) {
+    assert.throws(() => readPlan(repoWithPlan(suiteWith({ scoped }))), (e) => e instanceof PlanError && e.message.includes("scoped must contain {files} exactly once"));
+  }
+});
+
+test("scoped may not carry {lcov}", () => {
+  assert.throws(
+    () => readPlan(repoWithPlan(suiteWith({ scoped: "node --test {files} {lcov}" }))),
+    (e) => e instanceof PlanError && e.message.includes("scoped must not contain {lcov}"),
+  );
+});
+
+test("tests must be a non-empty string array", () => {
+  for (const tests of ["x", [1]]) {
+    assert.throws(() => readPlan(repoWithPlan(suiteWith({ tests }))), (e) => e instanceof PlanError && e.message.includes("tests must be an array of non-empty strings"));
+  }
+  assert.throws(() => readPlan(repoWithPlan(suiteWith({ tests: [] }))), (e) => e instanceof PlanError && e.message.includes("tests must not be empty"));
+});
+
 test("readPlan keeps a positive integer timeoutMinutes and leaves it out when absent", () => {
   assert.equal(readPlan(repoWithPlan({ ...valid, timeoutMinutes: 5 })).timeoutMinutes, 5);
   assert.equal("timeoutMinutes" in readPlan(repoWithPlan(valid)), false);

@@ -63,6 +63,14 @@ describe('FindingRow', () => {
     expect(b.textContent).toContain('bugs | server/lib/usage.ts | no line number');
   });
 
+  it('tags a census coverage row (a tests-sync: key) as coverage, and no other finding', () => {
+    expect(within(row(rowOf({ ...minor(), key: 'tests-sync:server/lib/usage.ts' }))).getByText('coverage', { selector: '.tag' })).toBeInTheDocument();
+    cleanup();
+    expect(within(row(rowOf({ ...minor(), key: 'docs-sync:README.md' }))).queryByText('coverage')).toBeNull();
+    cleanup();
+    expect(within(row(rowOf(minor()))).queryByText('coverage')).toBeNull();
+  });
+
   it('calls onOpen on click and renders the lead slot', () => {
     const onOpen = jest.fn();
     render(<FindingRow row={rowOf(upheld())} today={TODAY} lead={<span>AGE</span>} onOpen={onOpen} />);
@@ -90,6 +98,13 @@ describe('FindingModal frame', () => {
     expect(screen.getByRole('button', { name: 'Previous finding' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Next finding' })).toBeEnabled();
     expect(dialog.contains(document.activeElement)).toBe(true);
+  });
+
+  it('tags a coverage row in the head, and nothing else', () => {
+    const { dialog } = modal({ rows: [rowOf({ ...minor(), key: 'tests-sync:server/lib/usage.ts' }), rowOf(upheld())] });
+    expect(within(dialog).getByText('coverage', { selector: '.tag' })).toBeInTheDocument();
+    cleanup();
+    expect(within(modal().dialog).queryByText('coverage')).toBeNull();
   });
 
   it('steps with the arrow keys and the buttons, and stops at the ends', () => {
