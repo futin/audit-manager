@@ -113,6 +113,23 @@ test("specialists.md has a ## docs section with exactly the four headings", () =
   assert.match(flat(docs), /docs-sync/);
 });
 
+test("specialists.md has a ## tests section with exactly the four headings", () => {
+  const tests = section(specialists, "tests");
+  const headings = tests.split("\n").filter((l) => /^#{3,} /.test(l)).map((l) => l.replace(/^#+ /, "").trim());
+  assert.deepEqual(headings, ["Skill", "Fix step", "Guardrails", "Done check"]);
+  assert.match(flat(tests), /tests-sync/);
+});
+
+test("the tests section pins its constants and notes", () => {
+  const tests = flat(section(specialists, "tests"));
+  for (const needle of ["--limit 3", "50 minutes", "session-r<n>.start", "guard --round", "needs-human", ".tests-sync/plan.json", "combined diff",
+    "suite red at base: <names>", "batch limit", "time budget", "raised lines <a>→<b>%, branches <c>→<d>%; still below", "needs a person: outside test files",
+    "needs a person: plan exclude", "reverted: suite <name> red", "product bug, see choices"]) {
+    assert.ok(tests.includes(needle), `missing: ${needle}`);
+  }
+  assert.match(tests, /never[^.]*\.tests-sync\/snapshot\.json/i);
+});
+
 // The improve skill: what a person types, and what the skill does with the driver's exit codes.
 const improve = fs.readFileSync(path.join(IMPROVE, "SKILL.md"), "utf8");
 
