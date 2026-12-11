@@ -113,7 +113,9 @@ Budget measure (user first picked A, then **per-kind cap + exemption** after cal
   *User's pick, 2026-12-11.*
 - **census.json** docs entries gain `lines`, and `budget`/`overBudget` when a cap applies; census.json is run state, not a persisted contract, so only
   SKILL.md §1's census table (and any exact-shape census test) changes. `run.json` is unchanged: a `docs-budget:` finding is an ordinary keyed finding.
-- **Quick tier** reads over-budget docs too (with stale and dead-link docs), so the auditor judges what the budget flagged.
+- **Quick tier** reads over-budget docs too (with stale and dead-link docs), so the auditor judges what the budget flagged. The list is built in
+  `skills/audit/scope.mjs:297-300` (the `unsynced` set for docs): an entry with `overBudget` joins it whatever the ledger holds. §3 carries the matching
+  sampling sentence into the contract.
 
 ### 3. Docs dimension — `skills/audit/references/dimensions.md` §docs
 
@@ -123,6 +125,11 @@ Budget measure (user first picked A, then **per-kind cap + exemption** after cal
     already lists. Minor; cite the section's first line; claim names what it restates.
   - *Undocumented contract* — a file or surface written by one component and read by another (or by another repo) with no doc and no schema comment at
     either end. This replaces the old coverage bullet with the one gap that matters. Important only when a reader would break the format; otherwise Minor.
+- *Census fields you receive* (`dimensions.md:535` onward) names the new entry fields `lines`, `budget` and `overBudget`. *Sampling*, the docs-sync
+  quick-tier sentence (`dimensions.md:564-565`): read entries whose `sync.state` is not `current`, whose `syncDeadLinks` is non-empty, **or that are
+  `overBudget`**.
+- *Known findings*: a carried finding filed under the removed coverage bullet is dropped unless it meets the Undocumented-contract test, so `/improve
+  docs` is never sent to write a doc for it.
 - With a docs-sync plan the auditor never re-reports the budget itself (the census files it), as it already never re-reports sync state.
 
 ### 4. docs-sync skill — `skills/docs-sync/`
@@ -135,23 +142,29 @@ Budget measure (user first picked A, then **per-kind cap + exemption** after cal
     only under this procedure).
   - **Attended:** show the cut list per doc, apply after the user's yes; if the doc still exceeds its cap with only earning content left, offer an
     exemption (a plan edit through bootstrap's path, with the user's reason).
-  - **Unattended** (`/improve`): trim, never write an exemption. A doc that cannot get under budget without dropping earning content is trimmed as far as
+  - **Unattended** — no person answers: `/improve` rounds, an autopilot run, any headless session. Apply the cut list without asking; never write an
+    exemption (under autopilot, park the doc with the exemption it would need as the recommended answer). A doc that cannot get under budget without dropping earning content is trimmed as far as
     the rule allows and its finding is `skipped` with `needs an exemption: <why>`.
   - A trimmed doc is re-stamped only per the existing stamp rules (prose commit first, then stamp).
 - **SKILL.md** — step 2 reads the over-budget section; a new step after step 4 runs the trim for over-budget docs; *Hard guardrails* gains "never delete
   a decision or invariant" and "an exemption is the user's, never written unattended". The maintenance-pass rule *never invent a claim* is unchanged.
-- **`references/authoring.md` and `references/bootstrap.md`** — the "one doc per stable seam" norm becomes "a doc only where a contract, decision or
-  operational fact exists"; bootstrap's coverage questions (`bootstrap.md:126`) ask which seams have contracts or decisions with no home, not which seams
-  have no doc. Authoring states the caps.
+- **`references/bootstrap.md`** — the `subsystem` row (`:19`, "one per stable seam — what it owns, its mechanism, interfaces, invariants") becomes "only
+  for a seam with a contract, decision or invariant to record — what it owns, its contracts, decisions, invariants"; the other kind rows (`:18`, `:20-21`)
+  are unchanged. Coverage questions (`:126`) ask which seams have contracts or decisions with no home, not which seams have no doc.
+- **`references/authoring.md`** — `:44-45` ("Describe the seams: what owns what, what flows where, what breaks if you get it wrong") becomes "Describe what
+  the code cannot say: the contracts at the seams, the decisions and why, what breaks if you get it wrong"; the shape table's `subsystem` row (`:66`)
+  replaces `## Mechanism` · `## Interfaces` with `## Contracts` · `## Decisions`, keeping the opening and `## Invariants`; the `overview` row's
+  `## Architecture` (`:65`) stays, limited to the top-level seams in a few lines. Authoring states the caps and the three-part rule.
 
 ### 5. /improve docs specialist — `skills/improve/references/specialists.md` §docs
 
 - The fix step handles `docs-budget:<path>` findings and restates-code findings with `references/trim.md`, unattended rules. Budget finding: `addressed` when
   the doc is under its cap; `skipped`, note `needs an exemption: <what earning content keeps it over>`, otherwise. Restates-code finding: `addressed`
-  when the cited section is deleted or cut to only its earning sentences; `skipped`, note `earns its place: <contract|decision|ops fact>`, when the fixer
-  finds the section is not a restatement. Restates-code findings are ordinary
+  when the cited section is deleted or cut to only its earning sentences; `disputed` (the round contract's "not a defect", `skills/improve-round/SKILL.md:150`),
+  note `earns its place: <contract|decision|ops fact>` citing the section's line, when the fixer finds it is not a restatement. A disputed finding
+  stays open, as every disputed finding does, until a later audit drops it or a person rules. Restates-code findings are ordinary
   auditor findings with no key: like every judgment finding they settle by the next audit's known-findings re-check (the cited line no longer holds the
-  claim → dropped). *My call.*
+  claim → dropped); that holds for the `addressed` case. *My call.*
 - Ordering: the maintenance pass (sync) runs first, then trims, then the stamp step as today — a doc whose sources the round changed stays unstamped.
 
 ### 6. Docs that describe this
@@ -169,7 +182,7 @@ exactly two today) and `:734` (the denominator).
   doc; settle texts for within-budget, missing and unplanned.
 - `grade.test.mjs`: docs Minors divided by `loc.source`; a run with no `loc.source` gets the severity-only note.
 - `state.test.mjs`: `regradeRun` grades docs over `loc.source`; an imported record with no `loc.source` falls back to `loc.total`.
-- Census fixture: quick-tier file list includes an over-budget current doc.
+- `scope.test.mjs`: the docs quick-tier list includes an over-budget `current` doc with an unchanged ledger entry, and excludes a within-budget one.
 
 ## Decided by the user
 
