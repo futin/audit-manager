@@ -37,19 +37,25 @@ test("regradeRun returns a scored record as the same object", () => {
   assert.equal(out.regraded, undefined);
 });
 
-test("regradeRun scores docs against the docs LOC and keeps the printed letter", () => {
+test("regradeRun scores docs against the source LOC and keeps the printed letter", () => {
   const r = {
     dims: { run: ["docs"], skipped: [] }, overall: { grade: "B" }, census: { loc: { total: 1000, source: 800, docs: 200 } },
     dimensions: { docs: { grade: "B", C: 0, I: 0, M: 2, note: "x" } },
   };
   const out = regradeRun(r);
-  const want = gradeDimension({ C: 0, I: 0, M: 2, loc: 200 });
+  const want = gradeDimension({ C: 0, I: 0, M: 2, loc: 800 });
   assert.equal(out.run.dimensions.docs.score, want.score);
   assert.equal(out.run.dimensions.docs.grade, want.grade);
   assert.ok(!("note" in out.run.dimensions.docs));
   assert.deepEqual(out.regraded, { printed: "B" });
   assert.equal(out.run.overall.score, want.score);
   assert.equal(r.dimensions.docs.note, "x", "input not mutated");
+});
+
+test("regradeRun: docs Minors over source for a never-scored record, total LOC for an imported one", () => {
+  const rec = (extra, loc) => ({ dims: { run: ["docs"], skipped: [] }, ...extra, census: { loc }, dimensions: { docs: { C: 0, I: 0, M: 1 } } });
+  assert.equal(regradeRun(rec({}, { source: 20000, docs: 2000 })).run.dimensions.docs.score, 95);
+  assert.equal(regradeRun(rec({ imported: { from: "x", at: "2026-01-01" } }, { total: 50000, docs: 2000 })).run.dimensions.docs.score, 98);
 });
 
 test("regradeRun uses total LOC as the denominator for an imported record", () => {

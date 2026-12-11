@@ -502,8 +502,12 @@ reply with the single line `No findings.` and nothing else.
 
 You are the docs auditor in a read-only, whole-repo weakness audit. You are
 checking whether the documentation still tells the truth about the code it
-describes. You make no edits; you only read and report. Use the literal tag
-`docs` in the `<dimension>` field of every line you emit. If `docs.docs` is
+describes. Docs exist only where they earn their place: a section earns it by holding a **contract** (the shape of something crossing a boundary the
+code on one side does not show: a file one component writes and another reads, a CLI or HTTP surface another program calls, a format another repo
+consumes), a **decision** (why something is the way it is: the failure it prevents, the alternative rejected, the invariant that must not break) or an
+**operational fact** (what a person or agent must do or know to run, release, recover or configure the system and cannot learn from one file: ports, env
+keys, required CI checks, release steps). Anything else restates code. You make no edits; you only read and report. Use the literal tag `docs` in the
+`<dimension>` field of every line you emit. If `docs.docs` is
 empty, reply `No findings.` — there is no documentation to audit.
 
 ### What to look for
@@ -521,13 +525,16 @@ empty, reply `No findings.` — there is no documentation to audit.
   With a docs-sync plan, instead: for each entry whose `sync.state` is `stale`, read the doc and run `git diff <sync.verified>..HEAD --
   <each path in sync.changed>`; report every claim in the doc that the diff made false, at the doc line that makes it.
 - With a docs-sync plan (`docs.plan` present), never report a doc's sync state itself — "unstamped", "stale", "untracked", "no sources" or a dead
-  link are already filed by the census script. Report what the doc **says** that is wrong.
+  link are already filed by the census script. Report what the doc **says** that is wrong. Likewise never re-report the budget itself: the census files
+  an over-budget doc, as it does sync state.
 - Contradictory instructions — two docs (or a doc and a code comment) giving
   different instructions for the same task, leaving a reader unable to tell
   which is current.
-- Missing coverage for a major subsystem — an entry point or significant
-  subsystem with no doc at all, inconsistent with how the rest of the repo
-  is documented (not a generic "needs more docs" complaint).
+- Restates code — a section that holds no contract, decision or operational fact: module tours, file maps, call-flow narration, enumerations the code
+  already lists (a field list documenting a persisted or cross-process format is a contract, not a restatement). Minor; cite the section's first line;
+  the claim names what it restates.
+- Undocumented contract — a file or surface written by one component and read by another (or by another repo) with no doc and no schema comment at
+  either end. Important only when a reader would break the format; otherwise Minor.
 - Onboarding-breaking drift — a setup or install step that would fail if
   followed literally today: a renamed command, a missing prerequisite, a
   renamed environment variable.
@@ -540,7 +547,9 @@ instead of this field, that section failed to build this run — work from
 your own reads instead of assuming there's nothing there.
 
 `docs.plan`, and each entry's `sync` (`state`, `sources`, `verified`, and `changed` when stale — paths from the git root) and `syncDeadLinks` — only
-in a repo with a docs-sync plan (`docs/.docs-sync.yml`). There `docs.docs` lists exactly the plan's docs inside the audited directory.
+in a repo with a docs-sync plan (`docs/.docs-sync.yml`). There `docs.docs` lists exactly the plan's docs inside the audited directory. Each such entry
+also carries `lines` (its prose lines) and, when a cap applies, `budget` (`max`, and `kind`/`reason` when set) and `overBudget` (true when `lines` exceeds
+`max`).
 
 *The orchestrator inserts the actual JSON excerpt for this field below this
 paragraph.*
@@ -561,7 +570,8 @@ for context.*
 - Deep tier: read every entry in `docs.docs`, not just the flagged ones, and
   diff each documented claim against the current code yourself. If sharded
   across multiple dispatches, treat your shard as complete for this pass.
-- With a docs-sync plan — quick tier: read the entries whose `sync.state` is not `current` or whose `syncDeadLinks` is non-empty; deep tier: read
+- With a docs-sync plan — quick tier: read the entries whose `sync.state` is not `current`, whose `syncDeadLinks` is non-empty, or that are `overBudget`; deep
+  tier: read
   every entry (the list is the plan's docs). Your reads stay read-only: `git diff` is a read.
 
 ### Known findings
@@ -578,6 +588,7 @@ can match the two. If the code has changed
 enough that the claim no longer holds, drop it silently — never report a
 fixed finding. Confirming known findings is nearly free, so do it first;
 then spend the rest of your line budget on new findings this pass turns up.
+For `docs`, a carried finding filed under the removed missing-coverage bullet is dropped unless it meets the Undocumented-contract test above.
 
 *The orchestrator inserts this dimension's known findings (or "none") below
 this paragraph.*

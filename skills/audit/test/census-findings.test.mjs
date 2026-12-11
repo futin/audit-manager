@@ -113,6 +113,36 @@ test("file: a current doc with no dead link gives no entry", () => {
   assert.deepEqual(fileFindings({ census: censusOf([doc("docs/a.md", "current")]), scopePath: "." }).findings, []);
 });
 
+const over = (p, lines, budget, state = "current") => ({ ...doc(p, state), lines, budget, overBudget: true });
+
+test("file: an over-budget planned doc → a keyed docs-budget Minor with the kind's claim", () => {
+  const f = one(over("docs/subsystems/a.md", 301, { max: 300, kind: "subsystem" }));
+  assert.deepEqual(f, {
+    key: "docs-budget:docs/subsystems/a.md", severity: "Minor", file: "docs/subsystems/a.md", line: 1,
+    claim: "over its subsystem budget: 301/300 prose lines", evidence: "docs-sync: over-budget; keep contracts, decisions and ops facts",
+  });
+});
+
+test("file: an exempt over-budget doc names its reason; a kindless one drops the kind", () => {
+  const a = one(over("docs/subsystems/a.md", 401, { max: 400, kind: "subsystem", reason: "long schema" }));
+  assert.equal(a.claim, "over its subsystem budget: 401/400 prose lines");
+  assert.ok(a.evidence.endsWith("; exempt: long schema"));
+  const b = one(over("docs/a.md", 91, { max: 90, reason: "r" }));
+  assert.equal(b.claim, "over its budget: 91/90 prose lines");
+  assert.ok(b.evidence.endsWith("; exempt: r"));
+});
+
+test("file: a doc at its budget, or a census entry with no lines/overBudget, files no budget finding", () => {
+  const at = { ...doc("docs/a.md", "current"), lines: 300, budget: { max: 300, kind: "subsystem" } };
+  assert.deepEqual(fileFindings({ census: censusOf([at]), scopePath: "." }).findings, []);
+  assert.deepEqual(fileFindings({ census: censusOf([doc("docs/a.md", "current")]), scopePath: "." }).findings, []);
+});
+
+test("file: a stale and over-budget doc files two findings with different keys", () => {
+  const { findings } = fileFindings({ census: censusOf([over("docs/subsystems/a.md", 301, { max: 300, kind: "subsystem" }, "stale")]), scopePath: "." });
+  assert.deepEqual(findings.map((f) => f.key).sort(), ["docs-budget:docs/subsystems/a.md", "docs-sync:docs/subsystems/a.md"]);
+});
+
 test("file: layout violations are info bullets, never findings", () => {
   const violations = [
     "unaccounted: notes/x.md is neither planned nor covered by an out-of-scope entry",
@@ -380,9 +410,9 @@ test("merge 17: of two open priors with one key, the first is still open and the
   assert.deepEqual([second.status, second.verification], ["resolved", "docs-sync: duplicate of F-1"]);
 });
 
-test("merge 18: eight keyed Minors over 5892 docs lines grade 42 E; resolved they grade 100 A", () => {
+test("merge 18: eight keyed Minors over 5892 source lines grade 42 E; resolved they grade 100 A", () => {
   const files = Array.from({ length: 8 }, (_, i) => `docs/d${i}.md`);
-  const census = { ...planned([]), loc: { source: 1000, docs: 5892 } };
+  const census = { ...planned([]), loc: { source: 5892, docs: 1000 } };
   const grade = (dir) => {
     assert.equal(spawnSync(process.execPath, [GRADE, "--state", dir], { encoding: "utf8" }).status, 0);
     const { docs } = readJson(path.join(dir, "grades.json"));
@@ -587,4 +617,38 @@ test("merge: with no census-findings.json and tests run, the tests entries are c
 
 test("dimOfKey maps a key's prefix to its dimension", () => {
   assert.deepEqual(["tests-sync:x", "docs-sync:x", "other:x"].map(dimOfKey), ["tests", "docs", "docs"]);
+});
+
+// --- docs-budget priors settle apart from docs-sync priors ---------------------------------------------------------------------------------------
+
+const budgetPrior = (id, file) => prior(id, file, { key: `docs-budget:${file}`, claim: "over its subsystem budget: 301/300 prose lines", evidence: "docs-sync: over-budget" });
+const withBudget = (d, overBudget) => ({ ...d, lines: overBudget ? 301 : 100, budget: { max: 300, kind: "subsystem" }, ...(overBudget ? { overBudget: true } : {}) });
+
+test("merge budget 1: a docs-budget prior settles as within budget, doc missing or no longer planned; one still over is re-filed", () => {
+  const within = priorOut(merge({ priors: [budgetPrior("F-1", "docs/a.md")], census: { ...planned(["docs/a.md"]), docs: { ...planned(["docs/a.md"]).docs, docs: [withBudget(doc("docs/a.md", "current"), false)] } } }), "F-1");
+  assert.deepEqual([within.status, within.verification, within.key], ["resolved", "docs-sync: within budget", "docs-budget:docs/a.md"]);
+  const missing = (census) => priorOut(merge({ priors: [budgetPrior("F-1", "docs/a.md")], census }), "F-1");
+  assert.equal(missing(planned(["docs/o.md"], { violations: ["planned-missing: docs/a.md is planned but missing on disk"] })).verification, "docs-sync: doc missing");
+  assert.equal(missing(planned(["docs/o.md"])).verification, "docs-sync: no longer planned");
+  const entryOver = { key: "docs-budget:docs/a.md", severity: "Minor", file: "docs/a.md", line: 1, claim: "over its subsystem budget: 301/300 prose lines", evidence: "docs-sync: over-budget; keep contracts, decisions and ops facts" };
+  assert.equal(priorOut(merge({ priors: [budgetPrior("F-1", "docs/a.md")], filed: { findings: [entryOver], notCovered: [] } }), "F-1").status, "still-open");
+});
+
+test("merge budget 2: docs-sync and docs-budget priors on one doc settle independently, both ways", () => {
+  const census = (a, b) => ({ scope: {}, docs: { plan: { ...PLAN, planned: 2 }, docs: [a, b] } });
+  const priors = [prior("F-1", "a.md"), budgetPrior("F-2", "a.md"), budgetPrior("F-3", "b.md")];
+  const entryOf = (key, claim) => ({ key, severity: "Minor", file: key.split(":")[1], line: 1, claim, evidence: "e" });
+  const out = merge({
+    priors, census: census(withBudget(doc("a.md", "current"), true), withBudget(doc("b.md", "current"), false)),
+    filed: { findings: [entryOf("docs-budget:a.md", "over")], notCovered: [] },
+  });
+  assert.deepEqual([priorOut(out, "F-1").status, priorOut(out, "F-1").verification], ["resolved", "docs-sync: verified current"]);
+  assert.equal(priorOut(out, "F-2").status, "still-open");
+  assert.deepEqual([priorOut(out, "F-3").status, priorOut(out, "F-3").verification], ["resolved", "docs-sync: within budget"]);
+  const mirror = merge({
+    priors: priors.slice(0, 2), census: census(withBudget(doc("a.md", "stale"), false), withBudget(doc("b.md", "current"), false)),
+    filed: { findings: [entryOf("docs-sync:a.md", "stale")], notCovered: [] },
+  });
+  assert.equal(priorOut(mirror, "F-1").status, "still-open");
+  assert.deepEqual([priorOut(mirror, "F-2").status, priorOut(mirror, "F-2").verification], ["resolved", "docs-sync: within budget"]);
 });

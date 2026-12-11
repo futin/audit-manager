@@ -38,11 +38,11 @@ doc written by pattern-matching on file names cannot. So:
   or narrow it until you can.
 - **Links are written doc-relative** (`../../src/parser.ts`), not repo-root-relative. The
   checker tolerates both; GitHub rendering does not.
-- **The doc explains mechanism and rationale. It is not an API dump.** Regenerable lists —
-  every route, every field, every export — belong to the code, and a doc that duplicates
-  them is stale on the next commit and adds nothing a reader could not get from the
-  source. Describe the seams: what owns what, what flows where, what breaks if you get it
-  wrong.
+- **A section earns its place or it is cut.** It must hold a *contract* (the shape of something crossing a boundary the code on one side does not show), a
+  *decision* (why, the failure prevented, the invariant) or an *operational fact* (ports, env keys, required checks, release steps); anything else restates
+  code. Regenerable lists — every route, every field, every export — belong to the code, and a doc that duplicates them is stale on the next commit. Describe
+  what the code cannot say: the contracts at the seams, the decisions and why, what breaks if you get it wrong. Prose-line caps: overview 150, workflow 200,
+  subsystem 300, readme 300; `index` is uncapped. A doc that needs more takes an exemption (`budget:` + `budget-reason:`) through bootstrap.
 - **No volatile data.** Test counts, file counts, timings, row counts. Same rule as the
   sync pass: if a number changes without anyone editing the doc, point at the command that
   prints it instead.
@@ -62,8 +62,8 @@ headings for this reason).
 
 | kind | shape |
 | --- | --- |
-| `overview` | opening paragraph (what the system is, one breath) · `## Map` — one link + one line per tracked doc, the **only** full doc map in the repo · `## Architecture` — the top-level seams, what owns what |
-| `subsystem` | opening = what this subsystem owns · `## Mechanism` · `## Interfaces` (seams to other subsystems) · `## Invariants` — the section the sync pass watches hardest |
+| `overview` | opening paragraph (what the system is, one breath) · `## Map` — one link + one line per tracked doc, the **only** full doc map in the repo · `## Architecture` — the top-level seams, what owns what, in a few lines |
+| `subsystem` | opening = what this subsystem owns · `## Contracts` · `## Decisions` · `## Invariants` — the section the sync pass watches hardest |
 | `workflow` | opening = when you run this · `## Steps` · `## Verification` · `## Failure modes` |
 | `index` | normative one-liners only, one pointer line to `docs/overview.md`, no explanations (the register rule) — no required headings |
 | `readme` | what it is, quick start, pointer to `docs/overview.md`; human front-door register |

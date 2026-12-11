@@ -32,7 +32,7 @@ A field the report needs and this page lacks is added here first, then to the co
 | `reportPath` | string | Path of this run's markdown report. |
 | `overall` | `{ grade, bump, score, heldBy? }` | *checked:* an object or null (a null `overall` reads as unscored and is regraded), `score` an integer 0–100 or null, `heldBy` a string when present. Overall grade (`A`–`F`, null when nothing ran) and score (integer 0–100, null when nothing ran); `heldBy` names the dimension whose cap held the score down, only when the cap applied. `bump` is kept for old records and is always `false` now (`grades.json`). |
 | `census.files` | number | `inventory.fileCount`. |
-| `census.loc` | `{ total, source, docs }` \| null | *checked:* an object or null; `total` a number ≥ 0, `source` and `docs` each a number ≥ 0 or null when present. `total` = sum of `inventory.locByLang`; `source` and `docs` are the grading denominators (census `loc`). |
+| `census.loc` | `{ total, source, docs }` \| null | *checked:* an object or null; `total` a number ≥ 0, `source` and `docs` each a number ≥ 0 or null when present. `total` = sum of `inventory.locByLang`; `source` is the grading denominator for every dimension (imported records without it fall back to `total`). |
 | `census.topLanguages` | `[[lang, loc]]` | The five largest entries of `inventory.locByLang`, largest first. |
 | `census.deadCode` | object \| null | `{ applicable: true, tools: { knip, jscpd } }` with each tool's status (`ran`, `failed`, `timed-out`, `not-installed`, `untrusted`); `{ applicable: false, reason }` without a `package.json`; `{ error }` when the section failed. |
 | `census.stamps` | string[] | Header stamps the orchestrator set on `census.json`, e.g. `census unavailable — figures approximated`. |
@@ -156,7 +156,7 @@ Array in report order — *checked:* an array. Each:
 | `firstSeen` | Date the defect was first reported: the routed prior's `firstSeen` (`priors-routed.json`), else this run's date. |
 | `cited` | `[{ path, v? }]` — every file the finding cites, with its content version (git blob sha) at this run; no `v` for a file this run did not capture (deleted, outside scope). |
 | `fix` | The auditor's suggested fix, when it gave one. |
-| `key` | Present only on a finding the census script filed: `docs-sync:<doc path>` for a docs finding, `tests-sync:<source path>` for a tests finding; stable across runs for the same doc or source file. |
+| `key` | Present only on a finding the census script filed: `docs-sync:<doc path>` or `docs-budget:<doc path>` for a docs finding, `tests-sync:<source path>` for a tests finding; stable across runs for the same doc or source file. |
 
 Report placement: `new` findings go to Critical / Important / Minor by severity; `still-open`, `carried-unchanged` and `carried-not-run` to *Still open
 from last audit* (Status `re-checked`, `not re-checked — file unchanged`, `not re-checked — <reason>`); `resolved` to *Resolved since last audit*;

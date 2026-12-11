@@ -69,20 +69,21 @@ when the audit stops on an error, and never creates a record; the Measure sessio
 `census.mjs` walks the repo once — `git ls-files` in a work tree (less any file deleted but not yet staged), a recursive walk otherwise, both through the same skip predicate (`.git`, `node_modules`,
 build output, lockfiles, binary extensions) — and hands the shared file list to eight independent sections. Each section runs in its own `try/catch`: a
 section that throws is left out and its message lands under `errors.<section>`, while the rest still print. On top of the sections it emits `loc` (the
-source and docs line totals that are the grading denominators) and `scope` (per dimension, the file list its deep template would have an auditor read,
+source and docs line totals; only `loc.source` is a grading denominator) and `scope` (per dimension, the file list its deep template would have an auditor read,
 plus `hits` for the grep dimensions `db`, `runtime` and `security`). Both are left out when the walk or `inventory` failed. The output contract is the
 census table in SKILL.md §1.
 
 The `docs` section reads the docs-sync plan when the repo has one (`docs/.docs-sync.yml` at the git root). It calls the docs-sync checker's `snapshot()`
 once, keeps the planned docs inside the audited directory, and gives each its `sync` state and `syncDeadLinks`; `docs.docs` and the docs scope are then
-those docs only, and `docs.plan` carries the layout, counts and the checker's layout violations. A plan the checker rejects is `docs.planError` and the
-section falls back to today's list; without a plan file nothing changes. That list is every `README*` and every markdown file under a `docs/` dir except
-those under `docs/superpowers/` (`isDocFile`'s `IGNORED_DOC_DIRS`): specs and plans are pruned in time, so the census never scans them or counts them in
-`loc.docs`. `scope.mjs` puts every planned doc that is not `current` in the *changed* bucket.
-Both read a doc's links through docs-sync's [`md-links.mjs`](../../skills/docs-sync/tools/md-links.mjs), the parser docs-sync's own `checkLinks` uses too, so
-the census's `deadLinks` and the checker's `syncDeadLinks` agree: links inside inline code spans and fenced blocks are not links, scheme links (`https:`,
-`mailto:`, …) and anchor-only links name no file and are not counted, a leading `/` is the repo root, `<…>` and percent-encoded targets are unwrapped and
-decoded, and a link title and a trailing `:<line>` editor hint are dropped.
+those docs only, each also carrying the checker's `lines`, `budget` and `overBudget` (the prose-line count against its per-kind cap), and `docs.plan` carries
+the layout, counts and the checker's layout violations. A plan the checker rejects is `docs.planError` and the section falls back to today's list; without a
+plan file nothing changes. That list is every `README*` and every markdown file under a `docs/` dir except those under `docs/superpowers/` (`isDocFile`'s
+`IGNORED_DOC_DIRS`): specs and plans are pruned in time, so the census never scans them or counts them in `loc.docs`. `scope.mjs` puts every planned doc that
+is not `current`, or is over budget, in the *changed* bucket. Both read a doc's links through docs-sync's
+[`md-links.mjs`](../../skills/docs-sync/tools/md-links.mjs), the parser docs-sync's own `checkLinks` uses too, so the census's `deadLinks` and the checker's
+`syncDeadLinks` agree: links inside inline code spans and fenced blocks are not links, scheme links (`https:`, `mailto:`, …) and anchor-only links name no file
+and are not counted, a leading `/` is the repo root, `<…>` and percent-encoded targets are unwrapped and decoded, and a link title and a trailing `:<line>`
+editor hint are dropped.
 
 The `deadCode` section runs knip and jscpd only when they are already installed. It looks them up through `AUDIT_KNIP_BIN` / `AUDIT_JSCPD_BIN` (an empty
 string means "not installed"), then `PATH`, and never in the audited repo's own `node_modules` — a checkout could commit an executable there, and a test
@@ -120,7 +121,7 @@ that report has a sibling `.json`, the record is the prior; otherwise the model 
 `carried-unchanged` when every cited file is skipped at the cited version in every dimension that runs, to one skeptic `recheck` when a cited file was
 deleted, left scope or changed under still-valid coverage, or as `carried-not-run` when none of its dimensions runs. A prior with no stored versions — a
 markdown prior or an imported record — always goes to an auditor. Two routes come before all of those: a prior with a `key` (filed by the census
-script) routes `census`, its `dim` taken from the key prefix (`docs-sync:` is `docs`, `tests-sync:` is `tests`),
+script) routes `census`, its `dim` taken from the key prefix (`docs-sync:` and `docs-budget:` are `docs`, `tests-sync:` is `tests`),
 and an unkeyed docs-only prior on a doc file the docs-sync plan does not list routes `left-scope`; nobody is handed either.
 `recheckStatus` maps a re-check's `UPHELD` / `REFUTED` to `still-open` / `resolved`.
 
@@ -143,15 +144,15 @@ typed in by hand earns none.
 ### Merge, verify, grade
 
 Parsing, dedupe (same file, lines within ±3), skeptic verification of every Critical and Important finding, and reconciliation with the priors are the
-model's work, and end in `findings.json`. The census-script findings are not, and there are two keyed sources: before the
-fan-out `census-findings.mjs file` turns every planned doc that is
-not verified-current into one keyed Minor (`docs-sync:<doc path>`), and, when `tests` runs with a tests-sync plan, every in-scope source file whose coverage
-state is not `covered` into one (`tests-sync:<path>`); no auditor or skeptic sees either. After `findings.json` its `merge` command drops
-every keyed object and every `census` / `left-scope` prior the model wrote, adds its own entries and those priors' outcomes at their rank, and rewrites
-the file only when that changes it. `grade.mjs` then scores each dimension that ran from the graded statuses (`new`, `still-open`,
-`carried-unchanged`): penalty `10·Critical + 3·Important + Minors per 10 KLOC`, score `round(1000 / (10 + penalty))`, lettered A–F; the overall is the
-rounded mean capped at 15 points above the weakest dimension, and `heldBy` names that dimension only when the cap strictly decided it. SKILL.md §5 has the
-anchor tables; the board imports the same functions rather than restating the formula.
+model's work, and end in `findings.json`. The census-script findings are not, and there are two keyed sources: before the fan-out `census-findings.mjs file`
+turns every planned doc that is not verified-current into one keyed Minor (`docs-sync:<doc path>`), every over-budget one into a second (`docs-budget:<doc
+path>`, settled `within budget` once trimmed or exempted; the auditor never re-reports the budget), and, when `tests` runs with a tests-sync plan, every
+in-scope source file whose coverage state is not `covered` into one (`tests-sync:<path>`); no auditor or skeptic sees either. After `findings.json` its `merge`
+command drops every keyed object and every `census` / `left-scope` prior the model wrote, adds its own entries and those priors' outcomes at their rank, and
+rewrites the file only when that changes it. `grade.mjs` then scores each dimension that ran from the graded statuses (`new`, `still-open`,
+`carried-unchanged`): penalty `10·Critical + 3·Important + Minors per 10 KLOC` of source, for docs too so that trimming docs never raises it, score `round(1000
+/ (10 + penalty))`, lettered A–F; the overall is the rounded mean capped at 15 points above the weakest dimension, and `heldBy` names that dimension only when
+the cap strictly decided it. SKILL.md §5 has the anchor tables; the board imports the same functions rather than restating the formula.
 
 ### The repo state
 

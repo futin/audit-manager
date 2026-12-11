@@ -21,8 +21,9 @@ described in [audit-skill.md](audit-skill.md).
    headless `/improve-round` session, with `--add-dir <loop dir>` so its report there is an allowed write. The session audits (`/audit deep <dim>`, or reuses
    the newest record when it is a deep run that measured the dimension and nothing outside `audits/` has changed since its commit; `decide.mjs --reusable`),
    decides (`decide.mjs`: reached, stalled, or the list of open findings), fixes every open Minor and Important finding of the dimension, runs the repo's
-   checks, and writes `round-<n>.json`. A specialist (`references/specialists.md`, today `docs`) adds steps to the fix. Its audit files go on the local branch
-   `improve/<loopId>/r<n>-audit`, its fixes on `improve/<loopId>/r<n>-fix`.
+   checks, and writes `round-<n>.json`. A specialist (`references/specialists.md`, today `docs`) adds steps to the fix: the docs one trims `docs-budget:` and
+   restates-code findings unattended and never writes a budget exemption. Its audit files go on the local branch `improve/<loopId>/r<n>-audit`, its fixes on
+   `improve/<loopId>/r<n>-fix`.
 3. **A round, driver side.** Before it pushes anything the driver holds `round.json` against the run record and the branches — a `reached` the score does not
    bear out, a graded Critical not recorded `skipped` in a round with fix commits, fix commits that change `audits/` — and fails the loop on any of them
    ([improve-json.md](improve-json.md)). Then for the audits branch, then the fix branch (when it has commits): push, open the PR from `round.json`'s text, wait
@@ -134,7 +135,8 @@ It imports only built-ins, its own siblings and eleven `skills/audit/` modules: 
   only guard: `round.mjs` rejects a `round.json` whose Critical has any outcome but `skipped`, and the driver opens no fix PR while the run record has a
   graded Critical of the dimension that `round.json` does not list as `skipped` with `stop: needs-human` — the loop ends `failed` with nothing pushed.
 - **Headless sessions never push, open a PR or merge.** They commit to two local branches and write one JSON file; the driver does every GitHub step.
-- **A session never deletes true content** so that a finding disappears, and never amends or rebases a commit (the driver pushes fast-forward only).
+- **A session never deletes true content** so that a finding disappears (the docs specialist's trim of prose that restates code is the exception), and
+  never amends or rebases a commit (the driver pushes fast-forward only).
 - **No run is ever started by the board alone.** The board spawns a session that types the command; the driver and the skill write the launch record's and
   `loop.json`'s fields, the board reads them. Nothing here is written into the audited repo's main checkout except the fast-forward of step 6.
 - **No loop state is committed.** Its audits and fixes are already on the default branch, each with its PR; the board reads `$AM_HOME`.

@@ -90,7 +90,7 @@ describe('rows API', () => {
     const [row] = (await get('/api/rows').expect(200)).body.rows;
     expect(row.latest.open).toEqual({ C: 0, I: 1, M: 5 });
     expect(row).toMatchObject({ id: rowId(p), state: 'ok', runCount: 1, mdOnly: 0, unreadable: [], scope: '.', path: p });
-    expect(row.repoState).toMatchObject({ overall: { grade: 'A', score: 92, heldBy: null }, prior: null, delta: null });
+    expect(row.repoState).toMatchObject({ overall: { grade: 'A', score: 92, heldBy: 'fe-be' }, prior: null, delta: null });
     expect(row.latest).toEqual({ runId: baseRun().runId, open: { C: 0, I: 1, M: 5 } });
   });
 
@@ -154,7 +154,7 @@ describe('rows API', () => {
     it('run list, oldest first', async () => {
       const list = (await get(`/api/rows/${id}/runs`).expect(200)).body;
       expect(list.map((r: { runId: string }) => r.runId)).toEqual([r1, baseRun().runId]);
-      expect(list[1]).toEqual({ runId: baseRun().runId, runDay: '2026-11-29', tier: 'deep', overall: { grade: 'A', score: 92, heldBy: null, regraded: { printed: 'B' } }, open: { C: 0, I: 1, M: 5 }, measured: { dims: ['fe-be', 'runtime', 'docs', 'security'], all: false } });
+      expect(list[1]).toEqual({ runId: baseRun().runId, runDay: '2026-11-29', tier: 'deep', overall: { grade: 'A', score: 92, heldBy: 'fe-be', regraded: { printed: 'B' } }, open: { C: 0, I: 1, M: 5 }, measured: { dims: ['fe-be', 'runtime', 'docs', 'security'], all: false } });
     });
 
     it('run detail', async () => {

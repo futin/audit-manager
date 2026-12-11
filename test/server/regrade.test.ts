@@ -49,9 +49,9 @@ describe('regrade', () => {
   it('regrades the shared fixture as the spec lists it', () => {
     const out = regrade(baseRun(), skill);
     const d = out.run.dimensions;
-    expect([d['fe-be'].score, d.runtime.score, d.docs.score, d.security.score]).toEqual([77, 97, 92, 100]);
+    expect([d['fe-be'].score, d.runtime.score, d.docs.score, d.security.score]).toEqual([77, 97, 97, 100]);
     expect(d['fe-be'].grade).toBe('B');
-    expect(out.run.overall).toEqual({ grade: 'A', bump: false, score: 92 });
+    expect(out.run.overall).toEqual({ grade: 'A', bump: false, score: 92, heldBy: 'fe-be' });
     expect(out.regraded).toEqual({ printed: 'B' });
   });
 
@@ -96,10 +96,10 @@ describe('regrade', () => {
       ({ files: 1, loc: { total: null, source: null, docs: null, ...l }, topLanguages: [], deadCode: null, stamps: [] }) as unknown as Run['census'];
     const score = (run: Run, dim = 'bugs') => regrade(run, skill).run.dimensions[dim].score;
 
-    it('native: source for code dimensions, docs for docs', () => {
+    it('native: source for every dimension, docs included', () => {
       const run = runWith({ bugs: { M: 10 }, docs: { M: 10 } }, { census: loc({ total: 1, source: 100000, docs: 200000 }) });
       expect(score(run, 'bugs')).toBe(91);
-      expect(score(run, 'docs')).toBe(95);
+      expect(score(run, 'docs')).toBe(91);
     });
 
     it('imported falls back to total when source is null', () => {

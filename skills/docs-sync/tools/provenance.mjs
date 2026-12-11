@@ -24,6 +24,8 @@ export const LAYOUT = {
   unique: ['overview', 'readme', 'index'],
 }
 export const KINDS = ['overview', 'subsystem', 'workflow', 'index', 'readme']
+// Prose-line caps per doc kind; index (and a kindless doc) has none. A doc over its cap is over budget; a plan entry can raise its own with a reason.
+export const BUDGETS = Object.freeze({ overview: 150, workflow: 200, subsystem: 300, readme: 300 })
 // Every layout id this tool implements. `as-is` is for a repo that keeps its own docs structure: the plan lists the docs where they already are, a kind is
 // optional (when given it must be one of KINDS), and placement, kind and the `unaccounted` sweep are off — plan <-> tree membership stays on.
 export const LAYOUTS = [LAYOUT.id, 'as-is']
@@ -120,6 +122,29 @@ export function renderStamp(meta) {
   if (meta.verified) out.push(`  verified: ${meta.verified}`)
   out.push('-->')
   return out.join('\n') + '\n'
+}
+
+// Physical lines of prose: everything before the closing stamp's opener, or after a legacy frontmatter's closing fence, or all of an unstamped doc.
+// findStamp is tail-anchored, so a stamp quoted in the body never ends the count early. A trailing newline is not a line.
+export function proseLines(text) {
+  const block = findStamp(text)
+  if (block) return block.open
+  let body = text
+  if (parseFrontmatterStamp(text)) body = text.slice(FENCE.exec(text)[0].length)
+  if (body === '') return 0
+  return body.split('\n').length - (body.endsWith('\n') ? 1 : 0)
+}
+
+// The budget in force for one doc, or null when it has none. The kind is the plan's; a doc the plan leaves kindless (or does not list) falls back to its
+// stamp's kind only under `as-is`. An explicit plan budget replaces the kind's cap (and may exempt an index doc).
+export function budgetOf(planEntry, stampKind, layout) {
+  const kind = planEntry?.kind ?? (layout === 'as-is' ? stampKind : undefined)
+  const explicit = planEntry?.budget !== undefined
+  if (!explicit && !(kind in BUDGETS)) return null
+  const out = { max: explicit ? planEntry.budget : BUDGETS[kind] }
+  if (kind !== undefined) out.kind = kind
+  if (explicit) out.reason = planEntry.budgetReason
+  return out
 }
 
 // Reads only the docs-sync key. Everything else in the frontmatter is none of
@@ -285,12 +310,12 @@ export function parsePlan(text) {
       plan.overlapOk.push(item)
       continue
     }
-    if ((m = /^    (kind|note|reason):\s*(.+?)\s*$/.exec(line))) {
+    if ((m = /^    (kind|note|reason|budget|budget-reason):\s*(.+?)\s*$/.exec(line))) {
       if (!item) fail(n, `${m[1]}: outside a list item`)
       if (list === 'docs' && m[1] === 'reason') fail(n, 'reason: belongs to out-of-scope items')
       if (list === 'out-of-scope' && m[1] !== 'reason') fail(n, `${m[1]}: belongs to docs items`)
       if (list === 'overlap-ok' && m[1] !== 'reason') fail(n, `${m[1]}: belongs to docs items`)
-      item[m[1]] = m[2]
+      item[m[1] === 'budget-reason' ? 'budgetReason' : m[1]] = m[2]
       continue
     }
     fail(n, `unrecognized line: ${line.trim()}`)
@@ -310,6 +335,15 @@ export function parsePlan(text) {
       throw new Error(`plan: ${d.path} has no kind`)
     }
     if (!KINDS.includes(d.kind)) throw new Error(`plan: ${d.path} has unknown kind ${d.kind}`)
+  }
+  for (const d of plan.docs) {
+    const hasBudget = d.budget !== undefined
+    if (hasBudget && d.budgetReason === undefined) throw new Error(`plan: ${d.path} has budget but no budget-reason`)
+    if (!hasBudget && d.budgetReason !== undefined) throw new Error(`plan: ${d.path} has budget-reason but no budget`)
+    if (hasBudget) {
+      if (!/^[1-9]\d*$/.test(d.budget)) throw new Error(`plan: ${d.path} budget must be a positive integer (got ${d.budget})`)
+      d.budget = Number(d.budget)
+    }
   }
   for (const o of plan.outOfScope) {
     if (!o.reason) throw new Error(`plan: out-of-scope ${o.path} has no reason`)
@@ -552,6 +586,20 @@ export function snapshot(repo, { git: run = git } = {}) {
   const plan = readPlan(repo)
   const tracked = trackedDocs(repo, run)
 
+  const planned = new Map((plan?.docs ?? []).map((d) => [d.path, d]))
+  // Only planned docs are measured: `lines`, and a `budget` (plus `overBudget` past its cap) when one applies. Exactly the cap is not over.
+  const measure = (entry, text, stampKind) => {
+    const p = planned.get(entry.path)
+    if (!p) return entry
+    entry.lines = proseLines(text)
+    const budget = budgetOf(p, stampKind, plan.layout)
+    if (budget) {
+      entry.budget = budget
+      if (entry.lines > budget.max) entry.overBudget = true
+    }
+    return entry
+  }
+
   const docs = tracked.map((doc) => {
     const status = statusOf(repo, doc, run)
     const entry = { path: doc.path }
@@ -561,7 +609,7 @@ export function snapshot(repo, { git: run = git } = {}) {
     entry.sources = doc.meta.sources
     if (status.state === 'stale') entry.changed = status.changed
     entry.deadLinks = checkLinks(repo, doc.path, doc.text)
-    return entry
+    return measure(entry, doc.text, doc.meta.kind)
   })
 
   if (plan) {
@@ -569,7 +617,8 @@ export function snapshot(repo, { git: run = git } = {}) {
     const listed = new Set(lsFiles(repo, plan.docs.map((d) => d.path), run))
     for (const p of plan.docs) {
       if (stamped.has(p.path) || !listed.has(p.path)) continue
-      docs.push({ path: p.path, ...(p.kind ? { kind: p.kind } : {}), state: 'untracked', sources: [], deadLinks: [] })
+      const entry = { path: p.path, ...(p.kind ? { kind: p.kind } : {}), state: 'untracked', sources: [], deadLinks: [] }
+      docs.push(measure(entry, fs.readFileSync(path.join(repo, p.path), 'utf8'), undefined))
     }
   }
   docs.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
@@ -577,7 +626,11 @@ export function snapshot(repo, { git: run = git } = {}) {
   return {
     plan: plan && {
       layout: plan.layout,
-      docs: plan.docs.map((d) => ({ path: d.path, ...(d.kind ? { kind: d.kind } : {}) })),
+      docs: plan.docs.map((d) => ({
+        path: d.path,
+        ...(d.kind ? { kind: d.kind } : {}),
+        ...(d.budget !== undefined ? { budget: d.budget, budgetReason: d.budgetReason } : {}),
+      })),
       outOfScope: plan.outOfScope.map((o) => o.path),
     },
     docs,
@@ -720,6 +773,16 @@ export function main(argv) {
   if (overlaps.length) {
     console.log(`\noverlap: ${overlaps.length} warning(s)`)
     for (const o of overlaps) console.log(`  ${o}`)
+  }
+
+  // The same measure the snapshot reports; informational only, so it never reaches the exit code.
+  const over = (plan ? snapshot(repo).docs : []).filter((d) => d.overBudget)
+  if (over.length) {
+    console.log(`\nbudget: ${over.length} over`)
+    for (const d of over) {
+      const why = d.budget.reason !== undefined ? ` — exempt: ${d.budget.reason}` : ''
+      console.log(`  ${d.path} ${d.lines}/${d.budget.max} prose lines${why}`)
+    }
   }
 
   const dead = docs.flatMap((doc) =>

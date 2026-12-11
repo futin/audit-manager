@@ -22,6 +22,7 @@ import { fmtPct } from "../tests-sync/tools/tests-sync.mjs";
 
 const USAGE = "usage: census-findings.mjs file --state <dir>\n       census-findings.mjs merge --state <dir> [--prior <run.json>]\n";
 const KEY_PREFIX = "docs-sync:";
+const BUDGET_PREFIX = "docs-budget:";
 const TESTS_PREFIX = "tests-sync:";
 const OWNED_ROUTES = new Set(["census", "left-scope"]);
 const SEVERITY_ORDER = ["Critical", "Important", "Minor"];
@@ -65,6 +66,13 @@ function findingOf(entry) {
   return { line: 1, claim, evidence: dead.length ? `${evidence}; ${deadPart(dead)}` : evidence };
 }
 
+/** Claim and evidence for a doc over its prose-line budget; the kind is the one the checker applied, absent for a kindless exempt doc. */
+function budgetOf({ lines, budget }) {
+  const claim = `over its ${budget.kind ? `${budget.kind} ` : ""}budget: ${lines}/${budget.max} prose lines`;
+  const evidence = `docs-sync: over-budget; keep contracts, decisions and ops facts${budget.reason !== undefined ? `; exempt: ${budget.reason}` : ""}`;
+  return { line: 1, claim, evidence };
+}
+
 /**
  * The *file* step: keyed findings and the report's *Not covered* bullets from the census's docs section. Pure.
  * @param {{ census: object, scopePath?: string }} input  `scopePath` is scope.json's: the audited directory relative to the git root, "." at the top
@@ -84,6 +92,8 @@ function docsFile(census, scopePath) {
   const repeated = [];
   for (const entry of docs.docs ?? []) {
     if (!entry.sync) continue;
+    // A doc over its budget is its own finding, whatever its sync state: a stale and over-budget doc has two keys, each settled on its own.
+    if (entry.overBudget === true && entry.budget) findings.push({ key: `${BUDGET_PREFIX}${entry.path}`, severity: "Minor", file: entry.path, ...budgetOf(entry) });
     const found = findingOf(entry);
     if (!found) continue;
     findings.push({ key: `docs-sync:${entry.path}`, severity: "Minor", file: entry.path, ...found });
@@ -195,15 +205,16 @@ function testsSettle(p, census) {
   return row?.state === "covered" ? "tests-sync: verified covered" : "tests-sync: no longer in scope";
 }
 
-/** The docs source's settle step: verified current, missing on disk, out of the plan, or the plan gone. */
+/** The docs source's settle step: verified current (or within budget, for a `docs-budget:` key), missing on disk, out of the plan, or the plan gone. */
 function docsSettle(p, census, scopePath) {
   const plan = census?.docs?.plan;
   if (!plan) return "docs-sync plan removed";
   const plannedPaths = new Set((census.docs.docs ?? []).map((d) => d.path));
   const rootPath = (file) => (scopePath === "." ? file : `${scopePath}/${file}`);
-  const docPath = p.key?.startsWith(KEY_PREFIX) ? p.key.slice(KEY_PREFIX.length) : p.file;
+  const prefix = [KEY_PREFIX, BUDGET_PREFIX].find((x) => p.key?.startsWith(x));
+  const docPath = prefix ? p.key.slice(prefix.length) : p.file;
   const missing = `planned-missing: ${rootPath(docPath)} `;
-  return plannedPaths.has(docPath) ? "docs-sync: verified current"
+  return plannedPaths.has(docPath) ? (prefix === BUDGET_PREFIX ? "docs-sync: within budget" : "docs-sync: verified current")
     : (plan.violations ?? []).some((line) => line.startsWith(missing)) ? "docs-sync: doc missing"
     : "docs-sync: no longer planned";
 }

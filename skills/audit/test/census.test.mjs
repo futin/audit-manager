@@ -1556,6 +1556,21 @@ test("docs-sync: docs[] holds exactly the planned docs, each with its sync state
   assert.deepEqual(by["CLAUDE.md"].sync, { kind: "index", state: "untracked", sources: [] });
 });
 
+test("docs-sync: a planned over-budget doc's entry carries lines, budget and overBudget at its top level, not under sync", () => {
+  const { dir, b0, write, commit } = makeDocsSyncRepo();
+  write("docs/overview.md", `# Overview\n\n${"A prose line.\n\n".repeat(80)}${docsSyncStamp({ sources: ["src/a.ts"], kind: "overview", verified: b0 })}`);
+  commit("long overview");
+  const { docs } = runCensus(dir).docs;
+  const long = docs.find((d) => d.path === "docs/overview.md");
+  assert.equal(long.overBudget, true);
+  assert.deepEqual(long.budget, { max: 150, kind: "overview" });
+  assert.ok(long.lines > 150);
+  for (const key of ["lines", "budget", "overBudget"]) assert.ok(!Object.hasOwn(long.sync, key), key);
+  const short = docs.find((d) => d.path === "docs/subsystems/stale.md");
+  assert.equal(typeof short.lines, "number");
+  assert.ok(!Object.hasOwn(short, "overBudget"));
+});
+
 test("docs-sync: a code-span link and a repo-root link on a current planned doc are not dead, and nothing is filed for them", () => {
   const { dir, b0, write, commit } = makeDocsSyncRepo();
   write(

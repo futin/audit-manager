@@ -20,12 +20,14 @@ const isNum = (v) => typeof v === "number";
 const isCount = (v) => Number.isInteger(v) && v >= 0;
 const hasKey = (o, k) => o !== undefined && o !== null && Object.prototype.hasOwnProperty.call(o, k);
 
-/** The denominator of a dimension's Minor term: source LOC (docs LOC for docs) above 0; for an imported record only, total LOC; otherwise none. */
+/**
+ * The denominator of a dimension's Minor term: source LOC above 0, the same for every dimension (docs included, so trimming docs never raises the
+ * penalty); for an imported record only, total LOC; otherwise none. `dim` is kept for the signature.
+ */
 function denominator(run, dim) {
   const loc = run.census?.loc;
   if (!loc) return undefined;
-  const own = dim === "docs" ? loc.docs : loc.source;
-  if (isNum(own) && own > 0) return own;
+  if (isNum(loc.source) && loc.source > 0) return loc.source;
   if (run.imported && isNum(loc.total) && loc.total > 0) return loc.total;
   return undefined;
 }
