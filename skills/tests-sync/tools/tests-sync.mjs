@@ -224,6 +224,9 @@ const MEASURE_USAGE = [
   "usage: tests-sync.mjs measure [--stamp] [--setup] [--json <file>]",
   "       tests-sync.mjs check [--base <ref>] [--measure]",
   "       tests-sync.mjs worklist [--numbers <file>] [--audit <record>] [--findings <file>] [--limit <n>] [<path>...]",
+  "       tests-sync.mjs run-tests <file>...",
+  "       tests-sync.mjs gain --baseline <file> --fresh <file> <path>...",
+  "       tests-sync.mjs guard [--base <ref>] [--round]",
 ].join("\n");
 
 const usageError = (refused) => ({ exitCode: 2, files: [], suites: [], refused, report: "" });
@@ -286,7 +289,8 @@ export function formatReport(files, suites = []) {
   return lines.join("\n");
 }
 
-const shellQuote = (p) => `'${p.replace(/'/g, "'\\''")}'`;
+/** `p` as one POSIX-shell single-quoted word; an embedded quote is closed, escaped and reopened. */
+export const shellQuote = (p) => `'${p.replace(/'/g, "'\\''")}'`;
 
 /** The bound on `setup` and on each suite when the plan sets no `timeoutMinutes`. */
 export const DEFAULT_TIMEOUT_MINUTES = 30;
@@ -307,7 +311,7 @@ const killGroup = (pid, signal) => {
 // leads its own process group (`detached`), so a timeout reaches the test runner and its workers too, not only the shell: SIGTERM to the group at
 // `timeoutMs`, SIGKILL after a grace if the shell has not closed, and SIGKILL once it closes to whatever in the group outlived it. Resolves
 // `{ status, signal, timedOut }` exactly once; status is null when the command could not start.
-function runShell(command, cwd, timeoutMs) {
+export function runShell(command, cwd, timeoutMs) {
   return new Promise((resolve) => {
     let child;
     let timedOut = false;
@@ -341,7 +345,7 @@ function runShell(command, cwd, timeoutMs) {
 }
 
 // Why a shell command failed: the timeout, else its exit code or signal.
-const failureOf = (r, timeoutMs) => (r.timedOut ? `timed out after ${minutesOf(timeoutMs)}` : `exit ${r.status ?? r.signal ?? "error"}`);
+export const failureOf = (r, timeoutMs) => (r.timedOut ? `timed out after ${minutesOf(timeoutMs)}` : `exit ${r.status ?? r.signal ?? "error"}`);
 
 // Runs one suite into a fresh temp dir and reads its lcov back; the dir is always removed.
 async function runSuite(suite, root, timeoutMs) {
@@ -565,12 +569,16 @@ async function checkMain(rest) {
   return 0;
 }
 
-/** CLI entry: `tests-sync.mjs measure [--stamp] [--setup] [--json <file>]` or `check [--base <ref>] [--measure]` or `worklist [...]`. Resolves the exit code. */
+/** CLI entry: `tests-sync.mjs measure [--stamp] [--setup] [--json <file>]`, `check [--base <ref>] [--measure]`, `worklist`, `run-tests`, `gain` or `guard`. Resolves the exit code. */
 export async function main(argv) {
   const [command, ...rest] = argv;
   if (command === "check") return checkMain(rest);
   // Dynamic: worklist.mjs imports this file, so a static import would be a cycle.
   if (command === "worklist") return (await import("./worklist.mjs")).worklistMain(rest);
+  // Same for fix.mjs, which imports runShell from here.
+  if (command === "run-tests") return (await import("./fix.mjs")).runTestsMain(rest);
+  if (command === "gain") return (await import("./fix.mjs")).gainMain(rest);
+  if (command === "guard") return (await import("./fix.mjs")).guardMain(rest);
   if (command !== "measure") {
     console.error(MEASURE_USAGE);
     return 2;
