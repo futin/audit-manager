@@ -156,7 +156,7 @@ Array in report order — *checked:* an array. Each:
 | `firstSeen` | Date the defect was first reported: the routed prior's `firstSeen` (`priors-routed.json`), else this run's date. |
 | `cited` | `[{ path, v? }]` — every file the finding cites, with its content version (git blob sha) at this run; no `v` for a file this run did not capture (deleted, outside scope). |
 | `fix` | The auditor's suggested fix, when it gave one. |
-| `key` | Present only on a finding the census script filed: `docs-sync:<doc path>` or `docs-budget:<doc path>`, stable across runs for the same doc. |
+| `key` | Present only on a finding the census script filed: `docs-sync:<doc path>` or `docs-budget:<doc path>` for a docs finding, `tests-sync:<source path>` for a tests finding; stable across runs for the same doc or source file. |
 
 Report placement: `new` findings go to Critical / Important / Minor by severity; `still-open`, `carried-unchanged` and `carried-not-run` to *Still open
 from last audit* (Status `re-checked`, `not re-checked — file unchanged`, `not re-checked — <reason>`); `resolved` to *Resolved since last audit*;

@@ -1,35 +1,20 @@
 # Backlog
 
-A lightweight, file-based backlog for this repo. Every item is a single
-Markdown file living under one of the sections below. Bugs, ideas, tasks and
-refactors move from open/ to done/ as they are worked; out-of-scope holds items
-that were considered and declined, and has no open/done split of its own. Each
-section has a fixed id prefix used when naming its items.
+This repo's backlog lives in GitHub issues, not in files. `backlog/source.json` (`{ "kind": "github", "repo": "futin/audit-manager" }`) points the
+backlog-manager tools at the tracker, so this folder holds only that marker and this README — every item is an issue in `futin/audit-manager`.
 
-| Section       | Prefix | Lifecycle     |
-|---------------|--------|---------------|
-| bugs          | bug    | open -> done  |
-| ideas         | idea   | open -> done  |
-| tasks         | task   | open -> done  |
-| refactors     | ref    | open -> done  |
-| out-of-scope  | oos    | flat          |
+| Type     | Label           | Lifecycle                                                                 |
+|----------|-----------------|---------------------------------------------------------------------------|
+| bug      | `type:bug`      | open issue → closed when its fix merges                                   |
+| idea     | `type:idea`     | open issue → promoted into a task by a groom                              |
+| task     | `type:task`     | open issue → closed when its work merges                                  |
+| refactor | `type:refactor` | open issue → promoted into a task by a groom                              |
+| rejected | its `type:*`    | closed as out of scope                                                    |
 
-Ideas are new; refactors are existing things that should be improved. A refactor
-may also carry `kind: chore` or `kind: debt` in its frontmatter, saying which
-of the two it is; any other value is preserved but means nothing to the board.
+An item is named by its issue number: `#31`, `31` and the URN `gh:futin/audit-manager#31` are the same item. New items are filed with `/backlog-capture` or
+the issue forms under `.github/ISSUE_TEMPLATE/`, each of which applies its `type:*` label.
 
-An item's status is the directory it lives in, never a frontmatter key. The one
-exception is not a status: a `started:` line — a second-precision UTC timestamp
-like `2026-08-28T14:03:07Z` — means someone is working that item right now. It
-is still an open item in `<section>/open/`; the stamp only says when it was
-picked up. Set it with `start <id>`, clear it with `stop <id>`.
-Archiving keeps it, so a done item records when the work began. `start --as
-groom` or `--as execute` also writes a `phase:` line alongside `started:`,
-naming which of the two `stop` bills the elapsed time to. `stop` always
-clears `started:` and `phase:` together, and adds the seconds in between to
-`groom-elapsed:` or `execute-elapsed:` — one running total per phase, kept
-separate because grooming and executing are different work. It adds the tokens
-that session spent over the same interval to `groom-tokens:` or
-`execute-tokens:` alongside them: four totals, two per phase, saying how long
-the work took and roughly how much model work it took. All four are never
-cleared, only added to, session after session.
+Every read and write goes through the backlog-manager API on this machine, which holds the GitHub credential, so the stack must be running. Work in progress is
+recorded on the issue itself: `start <id> --as groom|execute` posts a claim comment that a heartbeat keeps fresh (a claim reads stale after 15 minutes), and
+two labels guard an item from being worked twice — `plan-review` (a plan written unattended, waiting for a person) and `in-review` (a PR is open for it). A
+PR whose body says `Closes #<n>` closes the issue when it merges into `main`.
