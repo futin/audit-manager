@@ -97,5 +97,5 @@ drawer. With no tag, or a failed read, there is no chip.
     - .github/
     - package.json
   kind: workflow
-  verified: d8fa463fba7003a653d0a51f55e7abbaf593ed97
+  verified: 20ed80598ca794bc8c281dad7daa12d6a3cdbce6
 -->
