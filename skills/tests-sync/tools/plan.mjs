@@ -55,7 +55,16 @@ export function readPlan(gitRoot) {
     if (typeof suite.command !== "string" || suite.command.split("{lcov}").length !== 2) {
       throw new PlanError(`suite "${suite.name}": command must contain {lcov} exactly once`);
     }
-    return { name: suite.name, command: suite.command };
+    const out = { name: suite.name, command: suite.command };
+    if (suite.tests !== undefined) out.tests = stringList(suite.tests, "tests", { required: true });
+    if (suite.scoped !== undefined) {
+      if (typeof suite.scoped !== "string" || suite.scoped.split("{files}").length !== 2) {
+        throw new PlanError(`suite "${suite.name}": scoped must contain {files} exactly once`);
+      }
+      if (suite.scoped.includes("{lcov}")) throw new PlanError(`suite "${suite.name}": scoped must not contain {lcov}`);
+      out.scoped = suite.scoped;
+    }
+    return out;
   });
 
   if (raw.setup !== undefined && typeof raw.setup !== "string") throw new PlanError("setup must be a string");
