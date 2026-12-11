@@ -162,3 +162,38 @@ test("improve documents parallel loops and the hand-merge reconcile command for 
   assert.ok(s.includes('node "$CLAUDE_SKILL_DIR/../audit/reconcile-land.mjs" --repo . --record'));
   assert.match(s, /disjoint dimensions/);
 });
+
+test("step 0 writes the session clock", () => {
+  const s = section(round, "0. Start");
+  assert.ok(s.includes("session-r<n>.start"), "no session-r<n>.start");
+  assert.ok(s.includes("date -u +%s"), "no date -u +%s");
+});
+
+test("step 1 measures fresh for tests with a plan", () => {
+  const s = flat(section(round, "1. Audit"));
+  for (const word of [".tests-sync/plan.json", "coverage-r<n>.json", "measure --json", "--tests-coverage", "timeout", "600000", "took over 10 min"]) {
+    assert.ok(s.includes(word), `step 1 does not name ${word}`);
+  }
+  assert.match(s, /`--reusable` check (below )?is skipped/);
+});
+
+test("a resumed round measures at the base in step 3", () => {
+  const paras = section(round, "3. Fix").split(/\n\n/).map(flat);
+  assert.ok(paras.some((p) => p.includes("resume-audit") && p.includes("coverage-r<n>.json")), "no step 3 paragraph names both");
+});
+
+test("the round never stamps tests", () => {
+  const piece = flat(round).split(". ").find((p) => /never/i.test(p) && p.includes(".tests-sync/snapshot.json"));
+  assert.ok(piece, "no sentence says the round never writes .tests-sync/snapshot.json");
+});
+
+test("a repo without a plan keeps today's round", () => {
+  assert.match(flat(section(round, "1. Audit")), /Without `\.tests-sync\/plan\.json`[^.]*unchanged/);
+});
+
+test("PR 3 has landed", () => {
+  const tools = path.join(IMPROVE, "..", "tests-sync");
+  assert.ok(fs.existsSync(path.join(tools, "tools", "worklist.mjs")), "no worklist.mjs");
+  assert.ok(fs.existsSync(path.join(tools, "tools", "fix.mjs")), "no fix.mjs");
+  assert.match(fs.readFileSync(path.join(tools, "SKILL.md"), "utf8"), /^#+ .*Unattended/m);
+});
