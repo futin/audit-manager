@@ -38,6 +38,9 @@ export function verdictOf(f: Pick<Finding, 'status' | 'verification'>): Verdict 
   return f.status === 'resolved' ? 'closed' : 'upheld';
 }
 
+/** A census coverage row — one per plan source below the tests-sync threshold — is keyed `tests-sync:<source>`; every other finding is not. */
+export const isCoverageRow = (f: Pick<Finding, 'key'>): boolean => f.key?.startsWith('tests-sync:') === true;
+
 /** The Verification block's text. */
 export function verificationText(f: Finding): string {
   const v = verdictOf(f);

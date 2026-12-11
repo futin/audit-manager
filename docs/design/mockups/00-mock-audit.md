@@ -7,7 +7,7 @@ interaction). This folder and the canvas always hold the latest design only; old
 **The spec wins.** Where a mock and a spec disagree, build what the spec says. Every known difference is listed below, with the spec that owns it;
 anything not listed, the mock is the layout to match. A spec that changes the design updates the boards here and its rows below in the same branch.
 
-Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-design.md), **HS** = [health score](../../superpowers/specs/2026-11-30-health-score-design.md), **CR** = [CI + releases](../../superpowers/specs/2026-12-01-ci-release-design.md), **RS** = [repo state](../../superpowers/specs/2026-12-03-repo-state-design.md), **RT** = [Run and Trends redesign](../../superpowers/specs/2026-12-03-run-trends-design.md), **#50** = backlog item [#50](https://github.com/futin/audit-manager/issues/50) (no spec; a bug fix), **BR** = [board Run](../../superpowers/specs/2026-12-04-board-run-design.md), **PB** = [board parallel runs](../../superpowers/specs/2026-12-10-board-parallel-runs-design.md).
+Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-design.md), **HS** = [health score](../../superpowers/specs/2026-11-30-health-score-design.md), **CR** = [CI + releases](../../superpowers/specs/2026-12-01-ci-release-design.md), **RS** = [repo state](../../superpowers/specs/2026-12-03-repo-state-design.md), **RT** = [Run and Trends redesign](../../superpowers/specs/2026-12-03-run-trends-design.md), **#50** = backlog item [#50](https://github.com/futin/audit-manager/issues/50) (no spec; a bug fix), **BR** = [board Run](../../superpowers/specs/2026-12-04-board-run-design.md), **PB** = [board parallel runs](../../superpowers/specs/2026-12-10-board-parallel-runs-design.md), **CT** = the coverage tag (no spec; a small board change).
 
 | Spec | Mock | Where | Mock draws | Spec says |
 |---|---|---|---|---|
@@ -22,6 +22,7 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | P1 | Run | Report tile | "markdown ›" | opens the run's `.md` as plain text in a new tab; no markdown rendering |
 | #50 | Run | Report tile | always drawn | drawn only when the run's `.md` exists beside its `.json` (`RunDetail.hasReport`); nothing in its place otherwise |
 | P1, RT | Run | findings | three findings in the New tab | the Refuted tab also lists `unparsed` auditor lines last, tagged `unparsed`, under "All dimensions" only; they open the modal in its plain form |
+| CT | Run, RunFinding | finding row meta, modal head | dimension and status tags only | a census coverage row (its `key` starts `tests-sync:`) also gets a `coverage` tag before the status tag, so it reads apart from the tests auditor's judgment findings |
 | P1, RT | Pickers | single mode | days without a run dimmed, dots, the day's runs | the component takes a "can this day be picked" predicate, a per-day count (dots, three at most) and the rows for a day; it knows nothing about runs. The Run page passes "has a run record", records per day, and each record's time, what it measured, grade and score |
 | P1 | Pickers | both | November 2026, today 30 | the calendar opens on the month of the current value |
 | P1 | Settings | Theme cards | Daylight, Midnight, Graphite, Amber, Nightshift | backlog-manager's theme set as it stands at build time |
