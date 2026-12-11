@@ -2,25 +2,32 @@
 
 ## Research
 
-Date: 2026-12-11. Sources actually read for this guide:
+Date: 2026-12-11. Every source below was fetched and read in full or in the cited section. Docs from
+`https://raw.githubusercontent.com/testing-library/testing-library-docs/main/docs/`:
 
-- testing-library.com/docs/guiding-principles: tests should resemble how the software is used; deal with DOM nodes, not component instances.
-- testing-library.com/docs/queries/about: query kinds (`getBy` throws, `queryBy` returns null, `findBy` awaits); `findBy` = `getBy` + `waitFor`,
-  default 1000 ms.
-  (The page defers to its "priority" guide; I did not read that page. The role > label > text > test-id order below is the standard documented order,
-  stated from memory of that guide.)
-- testing-library.com/docs/user-event/intro: `user-event` v14 simulates full interactions (`userEvent.setup()` before render); `fireEvent` dispatches a
-  single DOM event and is the lightweight option.
-- testing-library.com/docs/dom-testing-library/api-async: `findBy*` and `waitFor` for changes that are not immediate.
-- This repo: `jest.config.ts` (jsdom via a `@jest-environment jsdom` docblock; `@testing-library/react` + `jest-dom`, no `user-event`),
+- `queries/about.mdx`, "Priority": the order is `getByRole` (with `name`, "top preference for just about everything"), `getByLabelText`, `getByPlaceholderText`,
+  `getByText`, `getByDisplayValue`; then semantic `getByAltText`, `getByTitle`; `getByTestId` last, only when role or text cannot match. Also: `screen` is the
+  recommended way to query; `getBy` throws, `queryBy` returns null (use it to assert absence), `findBy` returns a promise.
+- `user-event/intro.mdx`: `fireEvent` dispatches one DOM event, `user-event` simulates a whole interaction (focus, key and input events); call
+  `userEvent.setup()` before render and use the instance's methods, which are async (`await user.click(...)`). `fireEvent` stays right when one concrete
+  event is
+  all the test needs.
+- `dom-testing-library/api-async.mdx`: `findBy` = `getBy` + `waitFor`; `waitFor` retries its callback until it stops throwing or times out, so keep it to a
+  single assertion and no side effects.
+- `guide-disappearance.mdx`: async utilities return promises and must be awaited; `waitForElementToBeRemoved` (or `waitFor` with `queryBy`) for things that go
+  away.
+- jsdom `README.md` (`https://raw.githubusercontent.com/jsdom/jsdom/main/README.md`), "Unimplemented parts of the web platform": no navigation (assigning
+  `location.href` only logs a "not implemented" jsdomError and nothing changes) and no layout (`getBoundingClientRect` and `offsetTop` return zeros), and
+  many other
+  APIs are missing.
+- This repo: `jest.config.ts` (jsdom via a `@jest-environment jsdom` docblock; `@testing-library/react` and `jest-dom` in `package.json`, no `user-event`),
   `test/client/finding-modal.test.tsx` (`afterEach(cleanup)`, role/text queries, fixtures from `test/fixtures`), `test/client/state-view.test.tsx` (global
-  `fetch` replaced by `jest.fn`), `test/client/board-settings-hook.test.tsx` (`renderHook`).
+  `fetch`
+  replaced by `jest.fn`), `test/client/board-settings-hook.test.tsx` (`renderHook`).
 - lookout (read-only, `/Users/andrejajevtic/Documents/custom-projects/lookout`): `jest.config.ts` has a `client` project with `testEnvironment: 'jsdom'`,
-  `setupFilesAfterEnv: client/src/test-setup.ts`, CSS modules mapped to `identity-obj-proxy`; `client/src/App.test.tsx` uses `render`/`screen` and installs a
-  fake `EventSource` on `globalThis` because jsdom has none. No `user-event`, no MSW.
-- jsdom limits: I did not fetch jsdom's docs. What the two repos show: no `EventSource`; no layout (sizes are 0, so nothing "fits" or "overflows"); CSS
-  is not applied by a mapped stub. I did not verify other gaps (`matchMedia`, `IntersectionObserver`, `ResizeObserver`); check by running before
-  relying on them.
+  `setupFilesAfterEnv: client/src/test-setup.ts`, CSS modules mapped to `identity-obj-proxy`; `client/src/App.test.tsx` uses `render`/`screen` and
+  installs a fake
+  `EventSource` on `globalThis` because jsdom has none. No `user-event`, no MSW.
 
 ## Applies to
 
@@ -30,18 +37,24 @@ text or role, a call made on a boundary mock, a hook's returned value). A snapsh
 
 ## Rules
 
-- **Query as a user would:** by role (with `name`), then label, then text; a test-id only when nothing else fits. Never by class name or DOM path.
+- **Query as a user would, in the documented priority:** `getByRole` with `name` first, then `getByLabelText`, `getByPlaceholderText`, `getByText`,
+  `getByDisplayValue`; `getByAltText`/`getByTitle` next; `getByTestId` only when nothing else fits. Query through `screen`. Never by class name or DOM path.
+  Use `queryBy` to assert something is absent, `getBy` otherwise.
 - **Assert what the user sees:** text, roles, `disabled`, `aria-*` state. Never assert component state, props of a child, or class names.
 - **Drive with `fireEvent`**, or `user-event` only if the repo already has it (check `package.json`; never add it). After `fireEvent`, assert the
   visible result.
-- **Async:** `await screen.findByText(...)` or `waitFor` for anything that appears later; never `setTimeout`-sleep. Prefer `findBy` over `waitFor` + `getBy`.
+- **Async:** always `await` the async utilities. `await screen.findByText(...)` for anything that appears later; `waitFor` for a non-DOM check (a mock was
+  called), with one assertion and no side effects in the callback (it may run several times); `waitForElementToBeRemoved` for disappearance. Never
+  `setTimeout`-sleep.
 - **Mock data at the boundary only:** the module that fetches (`jest.mock('../api')`) or `global.fetch = jest.fn(...)`. Never mock the component under test
   or its presentational children. Restore globals (`fetch`, `EventSource`) in `afterEach`.
 - **Hooks with `renderHook`;** wrap state changes in `act`, assert `result.current`.
 - **Clean up:** `afterEach(cleanup)` if the repo's tests do it (automatic with some setups).
 - **Aim each case at a named uncovered branch:** the empty state, the error state, the disabled path, the other side of a conditional. Cover error and empty
   states before another happy path. Mirror case for each rule (shown when X, hidden when not X).
-- **jsdom has no layout.** Do not test sizes, scrolling or overflow; do not claim a visual result. Stub missing browser APIs in the test, locally.
+- **jsdom has no layout and no navigation.** Layout getters return zeros, so do not test sizes, scrolling or overflow; assigning `location.href` does
+  nothing, so
+  assert the call that would navigate, not the arrival. Stub other missing browser APIs (`EventSource`, observers) in the test, locally, and verify by running.
 - **Never assert a bug.** A wrong render is reported (spec §4.5), not pinned.
 
 ## Good
