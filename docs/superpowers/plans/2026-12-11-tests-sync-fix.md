@@ -56,13 +56,14 @@ writing cases, classifying a file) is `SKILL.md` prose with one guide per file k
   - `scoped needs {files} exactly once` — `"node --test"` and `"node --test {files} {files}"` each throw `PlanError` whose message contains
     `scoped must contain {files} exactly once`.
   - `scoped may not carry {lcov}` — `"node --test {files} {lcov}"` throws, message contains `scoped must not contain {lcov}`.
-  - `tests must be a non-empty string array` — `[]`, `"x"`, `[1]` each throw, message contains `tests must be`.
+  - `tests must be a non-empty string array` — `"x"` and `[1]` throw `tests must be an array of non-empty strings`; `[]` throws `tests must not be
+    empty` (`stringList`'s messages, `plan.mjs:24-25`).
 - [ ] **Step 2:** `node --test skills/tests-sync/test/plan.test.mjs` — the four new tests FAIL.
 - [ ] **Step 3:** Validate and copy the two fields in `readPlan`'s suite mapping; reuse `stringList` for `tests` (required non-empty when present).
 - [ ] **Step 4:** Same command — PASS.
 - [ ] **Step 5: This repo's plan.** In `.tests-sync/plan.json`: add `"bin/plugin-sync.js"` and `"bin/tailnet.js"` to `exclude` (spec §9); suite `skill`
   gains `tests` = the five globs of `package.json` `test:skill` and `scoped` = `node --test {files}`; suite `app` gains `tests` =
-  the Jest `testMatch`/`roots` globs from `jest.config.ts` (read it; do not guess) and `scoped` =
+  `["test/**/*.test.ts", "test/**/*.test.tsx"]` (`jest.config.ts:9` `testMatch` with `<rootDir>/` stripped: the matcher takes repo-relative paths) and `scoped` =
   `TZ=Europe/Berlin NODE_OPTIONS=--experimental-vm-modules pnpm exec jest --runTestsByPath {files}`. Mirror rule: the env matches `test:app`.
   Verify: `node skills/tests-sync/tools/tests-sync.mjs check` exits 0 (it only reads; states will read `unmeasured`, plan changed — expected).
 - [ ] **Step 6: Commit** `feat(tests-sync): plan suites take optional tests and scoped fields` (plan.mjs, test, plan.json).
@@ -85,6 +86,10 @@ writing cases, classifying a file) is `SKILL.md` prose with one guide per file k
   - CLI: `tests-sync.mjs worklist [--numbers <file>] [--audit <record>] [--findings <file>] [--limit <n>] [<path>...]` prints `JSON.stringify(entries, null, 2)`,
     each `dropped` line to stderr, exit 0; exit 2 on `WorklistUsage` or plan errors.
 
+Audit record reading: a finding is a `tests` one when `dimensions` includes `"tests"`; open when `status` is in `GRADED_STATUSES`
+(`skills/audit/run-schema.mjs:31`; the set `decide.mjs` `openOf` uses); it cites `file` and every `cited[].path`. Fixture records need only
+`{ schema, findings: [{ id, severity, dimensions, file, line, status, cited }] }` plus whatever `listRunRecords` requires to list it (read it).
+
 Behaviour: without `--findings`, the tests-sync spec §8 step 2 (states `below`/`stale`/`unmeasured`, plus `finding-only` paths an open `tests` finding cites;
 order: has-a-finding first, then churn = count of the file in `git log --name-only -n 500`, then lowest branch %, `finding-only` last within its group, ties
 by path; positional paths restrict and order; `--limit` default 5). With `--findings`: spec §4.2 (restriction to those keys, smallest gap first, `loaded: false`
@@ -102,6 +107,12 @@ after loaded files, no-row plan sources `unmeasured` last, all ties by path, `--
   - `default order: finding first, then churn, then branch %, then path` — fixture with an audit record under `audits/2026-12-01-audit.json` citing `z.mjs`
     in an open `tests` finding, and `test/y.test.mjs` cited too; commits giving `x.mjs` 3 touches and `w.mjs` 1; expected order
     `z.mjs, test/y.test.mjs (finding-only), x.mjs, w.mjs`; `--limit 2` keeps the first two; positional `w.mjs x.mjs` returns exactly `w.mjs, x.mjs`.
+  - `default order without an audit record, by branch % then path` — no `audits/`; `--numbers` with `p.mjs` branches `[2,10]`, `q.mjs` `[5,10]`,
+    `r.mjs` `[5,10]`, all lines `[0,10]`, equal churn → `p, q, r` (lowest branch %, then path); a `covered` file is absent.
+  - `stale files are listed` — no `--numbers`, a stamp then an edit to `s.mjs` → `s.mjs` listed `state: "stale"`.
+  - `the newest record wins` — `audits/2026-12-01-audit.json` cites `a.mjs`, `audits/2026-12-02-audit-2.json` cites `b.mjs` → `b.mjs` first.
+- [ ] **Step 1b: CLI tests** (call `main([...])`, capture stdout/stderr): `worklist --numbers <bare array>` → exit 2, stderr names the shape;
+  `worklist --numbers <f> --findings <f>` with a dropped key → exit 0, stdout parses as JSON, stderr has the drop line.
 - [ ] **Step 2:** `node --test skills/tests-sync/test/worklist.test.mjs` — FAIL (module missing).
 - [ ] **Step 3:** Implement `worklist.mjs` and the `worklist` branch in `main` (update the unknown-command usage to list all subcommands).
 - [ ] **Step 4:** Same command plus `node --test skills/tests-sync/test/*.test.mjs` — PASS.
@@ -123,8 +134,9 @@ after loaded files, no-row plan sources `unmeasured` last, all ties by path, `--
   - `runTests(root, plan, testFiles, { timeoutMs? }): Promise<{ exitCode: 0|1, runs: { suite, ok, reason? }[], dropped: string[] }>`.
   - `coverageGain(baseline, fresh, path): { lines: "up"|"same"|"down", branches: "up"|"same"|"down", gained: boolean } | { absent: true }` — on `[hit, found]`;
     `gained` is true when either hit rose; `absent` when the path has no row in `fresh`.
-  - `guard(root, { base?: string, round?: boolean }, { git? }): { ok: boolean, refused: string[] }` — over `git diff --name-only <base>` plus untracked
-    files (`git ls-files --others --exclude-standard`), base default `HEAD`.
+  - `guard(root, { base?: string, round?: boolean }, { git? }): { ok: boolean, refused: string[] }` — over `git diff --name-only --no-renames <base>`
+    (both sides of a rename are listed) plus untracked files (`git ls-files --others --exclude-standard`), base default `HEAD`. A `config` path and
+    `.tests-sync/plan.json` are refused **even when `isTestSide` is true** (spec §4.7 makes config its own rule).
   - CLI: `tests-sync.mjs run-tests <file>...` (exit 0 all green, 1 red or a dropped file, 2 usage); `gain --baseline <f> --fresh <f> <path>...` (prints JSON
     `{ [path]: coverageGain }`, exit 0; 2 on unusable files); `guard [--base <ref>] [--round]` (prints each refused path, exit 1 when any, else 0).
 
@@ -134,11 +146,16 @@ after loaded files, no-row plan sources `unmeasured` last, all ties by path, `--
     `misc` (no tests): files `test/a b.test.mjs`, `web/x.test.tsx`, `other/z.test.js` → unit runs `node --test 'test/a b.test.mjs'` (`full:false`), app full,
     misc full; `dropped` empty (misc may run anything). Same with `misc` removed → `dropped` `["no suite runs other/z.test.js"]`. A full command's `{lcov}`
     path is absolute and not inside `root`.
-  - `runTests` on a fixture repo with a passing and a failing node:test file → exitCode 1, the failing suite `ok:false`.
+  - `scopedRuns` joins and fans out — `unit` given `test/a.test.mjs` and `test/b c.test.mjs` → exactly `node --test 'test/a.test.mjs' 'test/b c.test.mjs'`;
+    a second suite `unit2 {tests:["test/a*.test.mjs"], scoped:"node --test --x {files}"}` also matches `test/a.test.mjs` → both suites run.
+  - `runTests` — fixture repo: one passing node:test file → exitCode 0, every run `ok:true`; add a failing file → exitCode 1, its suite `ok:false`; a file
+    no suite runs → exitCode 1, `dropped` names it.
+  - CLI (`main([...])`): `run-tests` with no files → exit 2; `guard` with a refused path → exit 1 and the path on stdout; `gain` with an unusable file → exit 2.
   - `coverageGain` — lines `[5,10]`→`[6,10]` gained; branches only up → gained; both same → `gained:false`; path missing from fresh → `{absent:true}`.
   - `guard` — fixture repo: edit `test/a.test.mjs` → ok; edit `src/a.mjs` → refused `["src/a.mjs"]`; edit `.tests-sync/plan.json` → refused; edit a
-    `config` path (`package.json`) → refused; new untracked `test/fixtures/x.json` → ok; delete `src/b.mjs` → refused; `.tests-sync/snapshot.json` ok
-    without `--round`, refused with it.
+    `config` path (`package.json`) → refused; a `config` path that is also test-side (plan `config: ["test/setup.mjs"]`, edit it) → refused; new
+    untracked `test/fixtures/x.json` → ok; delete `src/b.mjs` → refused; `git mv src/a.mjs test/a.mjs` → refused `["src/a.mjs"]`;
+    `.tests-sync/snapshot.json` ok without `--round`, refused with it.
 - [ ] **Step 2:** `node --test skills/tests-sync/test/fix.test.mjs` — FAIL.
 - [ ] **Step 3:** Implement `fix.mjs` and the three subcommands; `runTests` reuses the existing `runShell` (export it from `tests-sync.mjs` if needed) and
   the plan's timeout.
@@ -171,12 +188,15 @@ Sections to add (spec §4.1 — shared steps written once):
   classify each file with a table (pure module / Nest provider-guard-pipe-controller / request-level / React component-hook → guide), per file: read source,
   `uncovered`, neighbouring tests and the guide; write cases each naming its target ranges; the acceptance filter exactly as spec §4.3 steps 1–4 with
   `run-tests`, 3 flake re-runs, `measure --json` + `gain`, padding guard by reading; product bug as §4.5 (`it.skip`/`test.skip`, node:test `skip:`; never
-  `it.todo`); the guard (`guard`) before every commit; timeouts 600000.
+  `it.todo`); the guard (`guard`) before every commit; timeouts 600000. Also: a step-3 measure that exits 1, exits 2 or times out reverts that file's
+  new tests with reason `measure red: <suites>`, `measure failed: <stderr line>` or `measure timed out` (spec §4.3); a file still `loaded: false` after its
+  tests run stops that item and is reported as needing an `exclude` entry (tests-sync spec §8 step 3).
 - `### By hand`: own worktree + branch (`test/tests-sync-fix-<date>`), plan `setup`, limit default 5, product bugs to `/backlog-capture` after the user
   confirms, close with a before → after table per file; stamp only with `--stamp`; PR body from `.github/pull_request_template.md`.
 - `### Unattended (an /improve round)`: the round's worktree, no branch/PR/stamp/backlog; baseline handed in (the round's `coverage-r<n>.json`);
-  `worklist --findings`; `guard --round`; returns per-file results (path, before → after, kept/dropped cases with reasons) for the round to turn into
-  outcomes. Asks nothing.
+  `worklist --numbers <baseline> --findings`; `guard --round`; returns per-file results (path, before → after, kept/dropped cases with reasons, and
+  product-bug cases as `product bug: <file>: <case> — <what is wrong>`, spec §4.5) for the round to turn into outcomes. Asks nothing.
+- By hand, the worklist call is `worklist --numbers <baseline file> [--limit n | paths]` (the stamp may be stale or plan-changed).
 - `## Dry run — /tests-sync plan [n | paths]` and `fix --from <report>` as the tests-sync spec §8.
 - *Bootstrap* step 2 gains the two optional suite fields (spec §4.6): it proposes `tests` from the runner config and `scoped` (Jest
   `--runTestsByPath {files}`, node:test `node --test {files}`, the suite's env), and the mirror rule names them.
@@ -192,7 +212,7 @@ Sections to add (spec §4.1 — shared steps written once):
 ### Task 6: proof — `/tests-sync fix 3` on audit-manager
 
 Run the by-hand pass's procedure on this repo, but commit on **this branch** instead of a new one (author's call: the proof must ride in PR 3, spec §7):
-baseline `measure --json` (outside the repo), `worklist --limit 3`, the full filter per file, `guard`, no stamp.
+baseline `measure --json` (outside the repo), `worklist --numbers <baseline file> --limit 3`, the full filter per file, `guard`, no stamp.
 
 - [ ] **Step 1:** Run it; save the before → after table and the dropped-case list to the scratchpad.
 - [ ] **Step 2:** `node skills/tests-sync/tools/tests-sync.mjs guard --base origin/main` lists only the proof's test files and this PR's own non-test
@@ -205,3 +225,5 @@ baseline `measure --json` (outside the repo), `worklist --limit 3`, the full fil
   tests-sync). Do not run full `pnpm test` (repo rule: CI is the gate).
 - [ ] Open the PR: title `feat(tests-sync): /tests-sync fix writes tests behind an acceptance filter`; body from `.github/pull_request_template.md` with
   `## What's new` (the fix pass, dry run, plan fields, bin/ excluded) and `## Verification` (suites run, Task 6's table).
+- [ ] Before merge, read `tests-sync / check` (not required, measure mode): it fails a changed source below 80/70 (`docs/workflows/ci.md` §Enforced);
+  new tools under `skills/tests-sync/tools/` must reach `covered` through this task list's tests.

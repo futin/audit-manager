@@ -49,13 +49,19 @@ Content (spec §5.1): step 0 gains the clock line. Step 1 gains a *tests with a 
 *suites failed*); exit 2 → end without round.json naming stderr's last line; killed at the timeout → end without round.json,
 `tests-sync measure took over 10 min`; `git status --porcelain` not empty after it → end without round.json naming the paths; then run
 `/audit deep tests --no-trace --tests-coverage <loopDir>/coverage-r<n>.json`; if the record's census reports `coverage file unusable`, end without round.json.
-With `resume-audit`, still ensure the file exists at `<base>` (the fix step's baseline).
+With `resume-audit`, step 1 is skipped and HEAD sits one commit past `<base>` on the audits branch, so the ensure-or-measure runs instead in step 3,
+right after `git switch -C improve/<loopId>/r<n>-fix <base>` and before the specialist's fix step, with the same exit 2 / timeout / dirty-tree endings
+(the fix step's baseline must be measured at `<base>`).
 
 - [ ] **Step 1: Write failing doc tests:**
   - `step 0 writes the session clock` — step 0 contains `session-r<n>.start` and `date -u +%s`.
   - `step 1 measures fresh for tests with a plan` — step 1 contains `.tests-sync/plan.json`, `coverage-r<n>.json`, `measure --json`, `--tests-coverage`,
     `timeout` `600000`, `took over 10 min`, and says the `--reusable` check is skipped for that case.
-  - `the round never stamps tests` — the whole file has no instruction to run `measure --stamp` (regex `/measure --stamp/` absent, or only in a "never" line).
+  - `a resumed round measures at the base in step 3` — step 3 contains `resume-audit` and `coverage-r<n>.json` in the same paragraph.
+  - `the round never stamps tests` — some sentence of the round skill contains both `never` and `.tests-sync/snapshot.json` (a positive rule, absent today).
+  - `a repo without a plan keeps today's round` — step 1 says the reuse check and audit are unchanged without `.tests-sync/plan.json`.
+  - `PR 3 has landed` — `skills/tests-sync/tools/worklist.mjs` and `skills/tests-sync/tools/fix.mjs` exist and `skills/tests-sync/SKILL.md` has an
+    `Unattended` heading (enforces the prerequisite: the round would otherwise call subcommands that do not exist).
 - [ ] **Step 2:** `node --test skills/improve/test/skill-doc.test.mjs` — new tests FAIL.
 - [ ] **Step 3:** Edit the skill.
 - [ ] **Step 4:** PASS.
@@ -71,13 +77,14 @@ Content: spec §5.2, under exactly `### Skill`, `### Fix step`, `### Guardrails`
 (its *Unattended* section) and `tools/tests-sync.mjs`; applies only with `.tests-sync/plan.json`. *Fix step*: red at base, worklist
 `--numbers <loopDir>/coverage-r<n>.json --findings <file of the open tests-sync: keys> --limit 3`, the 50-minute cut-off from `session-r<n>.start`, the
 per-file filter, judgment findings by the generic fixer plus the guides and filter steps 1, 2, 4; outcomes and the "goes on only when one finding is
-addressed" rule. *Guardrails*: `guard --round`, never edit `plan.json`, never stamp (incl. CI-fix mode). *Done check*: all suites green under the plan's
+addressed" rule (a round with none addressed reports `needs-human`); the tests pass runs before the generic fixer's judgment fixes. *Guardrails*:
+`guard --round` over the round's combined diff (tests pass and generic fixer together), never edit `plan.json`, never stamp (incl. CI-fix mode). *Done check*: all suites green under the plan's
 commands, revert newest-first until green.
 
 - [ ] **Step 1: Write failing doc tests:**
   - `specialists.md has a ## tests section with exactly the four headings` — same shape as the docs test; the section mentions `tests-sync`.
   - `the tests section pins its constants and notes` — contains `--limit 3` (or `3 files`), `50 minutes`, `session-r<n>.start`, `guard --round`, and every
-    note string from Global Constraints.
+    note string from Global Constraints, plus `needs-human`, `.tests-sync/plan.json`, `combined diff`, and `.tests-sync/snapshot.json` in a `never` sentence.
 - [ ] **Step 2:** FAIL. **Step 3:** write the section. **Step 4:** PASS.
 - [ ] **Step 5: Commit** `feat(improve): a tests specialist runs the tests-sync fix pass each round`.
 
@@ -93,7 +100,7 @@ the `/audit` call. Exit 1 → still pass it. Exit 2, timeout, or a dirty tree �
 `tests graded from the stamp: fresh measure <failed: reason>`.
 
 - [ ] **Step 1: Write failing doc test** `measure measures tests fresh` — the Measure section contains `coverage.json`, `measure --json`,
-  `--tests-coverage`, `600000`, and `graded from the stamp`.
+  `--tests-coverage`, `600000`, `graded from the stamp`, `.tests-sync/plan.json`, and says no dimension words count as including `tests`.
 - [ ] **Step 2:** FAIL. **Step 3:** edit. **Step 4:** PASS.
 - [ ] **Step 5: Commit** `feat(improve): a Measure that includes tests grades from a fresh measure`.
 
