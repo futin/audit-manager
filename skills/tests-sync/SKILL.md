@@ -1,7 +1,7 @@
 ---
 name: tests-sync
 description: >-
-  Measure a repo's test coverage per source file from its own suites, stamp the result in a committed snapshot, and gate PRs on it: bootstraps a plan from the census's runners, reports each file covered, below, stale or unmeasured. Use on /tests-sync or "measure coverage".
+  Measure a repo's test coverage per source file from its own suites, stamp the result in a committed snapshot, and gate PRs on it: bootstraps a plan from the census's runners, reports each file covered, below, stale or unmeasured; and writes the missing tests for the worst files behind an acceptance filter (/tests-sync fix, /tests-sync plan). Use on /tests-sync, "measure coverage" or "write the missing tests".
 trigger: /tests-sync
 ---
 
@@ -44,8 +44,13 @@ one-line message: that is the cue for bootstrap.
      directory is what the flag takes, so check the suite's lcov really lands at `{lcov}`'s directory under that name before trusting it)
    - `sources`: globs of the source files that count, from the source dirs the census shows. Test files and fixture paths are always excluded.
    - `config`: repo-relative files whose change can change a suite's result — the runners' configs, `package.json`, the lockfile.
+   - optional per suite, for the fix pass: `tests` (a non-empty array of globs of the test files the suite runs, from the runner config) and `scoped` (a
+     command with the literal `{files}` exactly once and no `{lcov}`, replaced by the space-separated shell-quoted test paths: Jest
+     `<the repo's jest command> --runTestsByPath {files}`, node:test `node --test {files}`, with the suite's env). Without them `run-tests` runs the
+     suite's full command, slower with the same result.
    - Mirror rule: the plan's suite commands must mirror the repo's own test scripts (`package.json` `test:*`): the same globs and env, plus the coverage
-     flags. JSON takes no comment, so when a script changes, change the matching suite in the same commit, or the stamp measures something CI does not run.
+     flags; `tests` and `scoped` use the same globs and env as that script. JSON takes no comment, so when a script changes, change the matching suite in
+     the same commit, or the stamp measures something CI does not run.
    - optional `setup` (a command that makes a fresh checkout runnable, e.g. `pnpm install --frozen-lockfile`; `measure` runs it only with `--setup`),
      `timeoutMinutes` (a positive integer, default 30: the bound on `setup` and on each suite, past which its whole process tree is killed and the suite
      fails with `timed out after <N> min`, so a runner left in watch mode cannot hang `measure`), `exclude` (globs carved out of `sources`), `threshold`
@@ -100,4 +105,90 @@ cannot resolve (CI needs `fetch-depth: 0` so the merge base exists).
 and a missing snapshot is fine. It is for repos that prefer not to commit a stamp on every PR. When the diff touches no in-scope source, test-side file,
 `config` file or the plan, it runs no suite and passes with `no source, test, config or plan file changed — suites not run`.
 
-A fix pass that writes the missing tests is coming in a later PR; nothing in this skill writes tests yet.
+## Fix pass — /tests-sync fix [n | paths]
+
+Writes the missing tests for the worst files, behind an acceptance filter that keeps only what is built, passing, stable, new and asserting. Three
+subcommands of `tests-sync.mjs` back it (`worklist`, `run-tests`, `gain`) and a fourth, `guard`, polices the diff. Exit codes everywhere: 0 ran or ok, 1 a
+check failed (red suite, refused path), 2 usage. **Every scoped run and every `measure` below runs in the foreground with Bash `timeout` 600000.** You
+write the tests; the scripts only measure and refuse. The two modes below differ in where they run and what they end in; the steps here are shared.
+
+1. **Baseline.** Run `measure --json <tmp>` (a path outside the repo; add `--setup` in a fresh worktree). Refuse to start when a suite is red: a red suite
+   is a bug to file, not a coverage task. A suite that cannot run and no `setup`: stop and say the plan needs one. The tmp file is the baseline for the
+   whole pass; it must be taken at the current HEAD.
+2. **Worklist.** Prints JSON, never writes: one entry per file `{ path, state, why?, lines?, branches?, uncovered?, findings }`.
+   ```bash
+   node "$CLAUDE_SKILL_DIR/tools/tests-sync.mjs" worklist --numbers <baseline file> [--limit <n> | <path>...]
+   ```
+   Always pass `--numbers`: the committed stamp may be stale or `plan-changed`. Without paths it lists every `below`/`stale`/`unmeasured` file plus the
+   paths an open `tests` finding of the newest audit record cites (`--audit <record>` picks another; none is fine), findings first, then churn, then
+   lowest branch %; `--limit` defaults to 5. Paths given restrict it to those paths in the order given. `/tests-sync fix 5` is `--limit 5`;
+   `/tests-sync fix a.mjs b.mjs` is the paths. A `finding-only` entry (no numbers: usually a test file an audit cites) is skipped and reported.
+3. **Per file** (one worklist entry at a time; it is the unit of the filter), in this order:
+   1. Read the source and its `uncovered` ranges. Read the neighbouring tests (the test file of a sibling module, same runner and helpers): their style
+      wins over any guide. Classify the file and read only its guide:
+
+      | The file is | Guide |
+      |---|---|
+      | a pure module: no I/O, no framework, no timers | `references/unit.md` |
+      | a Nest provider, guard, pipe or controller called directly | `references/server.md` |
+      | request-level behaviour: routes, validation, filters | `references/server-http.md` |
+      | a React component or hook | `references/react.md` |
+
+   2. Write the cases. Each names its target: the uncovered ranges or branches it is aimed at (record them; the report lists them). Mirror cases and
+      error branches before more happy paths. A test goes where a plan suite's `tests` globs (or its full command) will pick it up.
+   3. **Acceptance filter**, in order:
+      1. **Builds and passes.** `node "$CLAUDE_SKILL_DIR/tools/tests-sync.mjs" run-tests <new or changed test file>...` runs the covering suites without
+         coverage (a suite's `scoped` command, or its full command when it has none; a suite with `tests` that matches nothing is skipped; a file no
+         suite runs is dropped with `no suite runs <path>`, and that file's cases are dropped with that reason). Red because the **test** is wrong: fix
+         it, at most 3 attempts per case, then drop the case. Red because the **product** is wrong: see *A product bug*.
+      2. **Not flaky.** Run the same `run-tests` command 3 more times. Any red run: drop the failing case (the whole new test file when the flaky case
+         cannot be isolated).
+      3. **Covers something new.** `measure --json <fresh tmp>` once (a suite's lcov covers all its sources, so this is the full measure), then
+         ```bash
+         node "$CLAUDE_SKILL_DIR/tools/tests-sync.mjs" gain --baseline <baseline file> --fresh <fresh file> <source path>...
+         ```
+         prints, per path, `{ lines, branches, gained }` (`up`, `same`, `down`; `{ "absent": true }` when the fresh run has no numbers for it). `gained`
+         false: revert the file's new tests. Then by reading, drop any case whose stated target was already covered at the baseline (padding; a per-case
+         measure would cost a full suite run per case). A measure that exits 1 reverts the file's new tests with reason `measure red: <suites>` (the
+         failing suites' names), one that exits 2 with `measure failed: <stderr line>`, one killed at the timeout with `measure timed out`.
+         A file whose fresh row is still `loaded: false` after its tests ran is reached only through a child process: stop on that item and report it
+         as needing an `exclude` entry in the plan (the guard forbids editing the plan yourself).
+      4. **Asserts.** By reading: every kept case has at least one assertion on an outcome (a return value, a thrown error, rendered text or role, a
+         response status or body, a call made on a boundary mock). A snapshot is never the only assertion; a case that only executes code is dropped.
+   4. Dropped and reverted cases are reported (file, case name, reason) and never committed.
+4. **A product bug.** A test that fails because the product is wrong never changes the product. Keep the case as a skipped case that still has its body and
+   asserts the correct behaviour, named after the problem: Jest `it.skip` / `test.skip`, node:test the `skip: "<problem>"` option. Never `it.todo`: it
+   takes no body and throws when given one. Such a case is exempt from filter steps 1 and 3 (it does not run, it covers nothing yet) but still needs step
+   4, and is kept. Its report line is exactly `product bug: <file>: <case> — <what is wrong>`. A test that fails because the test is wrong is fixed.
+5. **Guard.** Before every commit run `node "$CLAUDE_SKILL_DIR/tools/tests-sync.mjs" guard` (`--base <ref>` to diff against a ref other than HEAD). It
+   prints each refused path and exits 1: only test-side files (and `.tests-sync/snapshot.json` by hand) may change; `plan.json`, any `config` path, a new
+   dependency and every source file are refused. A refusal aborts the pass: revert that path, never commit it.
+
+### By hand
+
+- Make your own worktree and branch `test/tests-sync-fix-<date>` first; run the plan's `setup` in it. Limit defaults to 5. Run shared steps 1–5.
+- Commit per file (guard first). Product bugs: show the user the `product bug:` lines and file each through `/backlog-capture` (a bug, with the skipped
+  case as the repro) only after the user confirms.
+- Close with a before → after table per file (lines and branches `[hit, found]` from the baseline and a final `measure --json`), the dropped and
+  reverted cases with reasons and the bugs filed. Stamp (`measure --stamp`) only when the user ran `fix --stamp`; a repo that does not stamp on PRs
+  keeps its rule. Open the PR (or stop at the branch, on the user's word) with its body built from `.github/pull_request_template.md`.
+
+### Unattended (an /improve round)
+
+Asks nothing. Runs in the round's worktree (dependencies already installed): no branch, no PR, no stamp, no `/backlog-capture`, no `setup`.
+
+- The baseline is handed in (the round's `coverage-r<n>.json`, a `measure --json` file taken at HEAD): skip shared step 1.
+- Worklist: `worklist --numbers <baseline> --findings <file>`, where the file is a JSON array of the round's open `tests-sync:<path>` keys; it lists
+  only those files, smallest gap to `covered` first (add `--limit <n>`). Take them in order.
+- Guard: `guard --round`, which also refuses `.tests-sync/snapshot.json`.
+- Return, per file: path, before → after (lines and branches `[hit, found]`), the kept and dropped cases with reasons, and each product-bug case as
+  `product bug: <file>: <case> — <what is wrong>`. A file stopped as needing an `exclude` entry is returned as such. The round turns these into outcomes;
+  this skill does not.
+
+## Dry run — /tests-sync plan [n | paths]
+
+The same baseline and worklist as shared steps 1–2, then, per item and without writing anything to the repo: the file, its state and numbers, its
+`uncovered` ranges, the open audit findings on it, and the **proposed test cases** — for each, the behaviour it pins, the input or setup, and the exact
+expected result, mirror and error cases marked. Classify the file and read its guide as in step 3. Print one markdown report and save it to the session's
+scratch space, never the repo. `/tests-sync fix --from <report>` takes that report as its worklist and its cases, so the user can strike cases before
+any test is written; the pass still runs the acceptance filter on whatever it writes.
