@@ -61,12 +61,12 @@ test("removed exports are gone", () => {
   for (const n of ["DENSITY_THRESHOLDS", "severityGrade", "densityGrade", "overallGrade"]) assert.equal(g[n], undefined, n);
 });
 
-test("gradeRun: docs denominator, multi-dimension findings, carried-not-run, DIMENSIONS tie-break, no bump", () => {
+test("gradeRun: source denominator for every dimension, multi-dimension findings, carried-not-run, DIMENSIONS tie-break, no bump", () => {
   const mk = (dimensions, severity, status = "new") => ({ dimensions, severity, status });
   const minors = (dim, n) => Array.from({ length: n }, () => mk([dim], "Minor"));
   const loc = { source: 100000, docs: 10000 };
   const r = gradeRun({ findings: [...minors("docs", 10), ...minors("tests", 10)], dims: ["docs", "tests"], loc });
-  assert.equal(r.docs.score, 50);
+  assert.equal(r.docs.score, 91);
   assert.equal(r.tests.score, 91);
   assert.ok(!("bump" in r));
 
@@ -112,13 +112,20 @@ test("CLI: carried-unchanged and still-open count; carried-not-run, resolved and
   assert.equal(grades.db.score, 77); // 1 Important = penalty 3
 });
 
-test("CLI: docs uses loc.docs, every other dimension loc.source; missing loc → severity only", () => {
+test("gradeRun: docs Minors are graded over loc.source, never loc.docs", () => {
+  const one = [{ dimensions: ["docs"], severity: "Minor", status: "new" }];
+  assert.equal(gradeRun({ findings: one, dims: ["docs"], loc: { source: 20000, docs: 2000 } }).docs.score, 95);
+  const noSource = gradeRun({ findings: one, dims: ["docs"], loc: { docs: 2000 } });
+  assert.equal(noSource.docs.note, "severity only: no denominator");
+});
+
+test("CLI: every dimension uses loc.source, docs included; missing loc → severity only", () => {
   const minors = (dim, n) => Array.from({ length: n }, () => f([dim], "Minor"));
-  // 5 Minors: per 10 KLOC that is 5 against source 10000, 25 against docs 2000.
+  // 5 Minors: per 10 KLOC that is 5 against source 10000, whatever docs LOC is.
   const grades = runCli(stateWith([...minors("tests", 5), ...minors("docs", 5)]));
   assert.equal(grades.tests.score, Math.round(1000 / 15));
-  assert.equal(grades.docs.score, Math.round(1000 / 35));
-  assert.notEqual(grades.tests.score, grades.docs.score);
+  assert.equal(grades.docs.score, Math.round(1000 / 15));
+  assert.equal(grades.docs.score, grades.tests.score);
 
   const bare = runCli(stateWith(minors("tests", 5), { loc: null, dims: ["tests"] }));
   assert.deepEqual(bare.tests, { score: 100, grade: "A", note: NOTE });

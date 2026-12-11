@@ -65,8 +65,7 @@ export function gradeRun({ findings, dims, loc }) {
   const out = {};
   for (const dim of dims) {
     const { C, I, M } = countSeverities(findings, dim);
-    const denominator = dim === "docs" ? loc?.docs : loc?.source;
-    out[dim] = gradeDimension({ C, I, M, loc: denominator });
+    out[dim] = gradeDimension({ C, I, M, loc: loc?.source });
   }
   const rank = (d) => (DIMENSIONS.includes(d) ? DIMENSIONS.indexOf(d) : DIMENSIONS.length);
   const ordered = [...dims].sort((a, b) => rank(a) - rank(b));

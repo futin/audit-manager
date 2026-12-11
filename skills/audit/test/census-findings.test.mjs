@@ -410,9 +410,9 @@ test("merge 17: of two open priors with one key, the first is still open and the
   assert.deepEqual([second.status, second.verification], ["resolved", "docs-sync: duplicate of F-1"]);
 });
 
-test("merge 18: eight keyed Minors over 5892 docs lines grade 42 E; resolved they grade 100 A", () => {
+test("merge 18: eight keyed Minors over 5892 source lines grade 42 E; resolved they grade 100 A", () => {
   const files = Array.from({ length: 8 }, (_, i) => `docs/d${i}.md`);
-  const census = { ...planned([]), loc: { source: 1000, docs: 5892 } };
+  const census = { ...planned([]), loc: { source: 5892, docs: 1000 } };
   const grade = (dir) => {
     assert.equal(spawnSync(process.execPath, [GRADE, "--state", dir], { encoding: "utf8" }).status, 0);
     const { docs } = readJson(path.join(dir, "grades.json"));
