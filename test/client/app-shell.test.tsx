@@ -150,6 +150,13 @@ describe('App shell', () => {
     expect(await screen.findByText('registry.json could not be read — invalid JSON')).toBeInTheDocument();
   });
 
+  it('shows the banner with "unknown cause" when the registry is unreadable and names no cause', async () => {
+    mockApi({ registry: { readable: false }, rows: [] });
+    render(<App />);
+    expect(await screen.findByText('registry.json could not be read — unknown cause')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveClass('banner');
+  });
+
   it('with no rows the rail has Overview and Settings only', async () => {
     mockApi({ registry: { readable: true }, rows: [] }, { ...meta, registryCount: 0 });
     render(<App />);

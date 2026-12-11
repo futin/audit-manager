@@ -1,0 +1,188 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, test } from "node:test";
+import { main } from "../tools/tests-sync.mjs";
+import { WorklistUsage, buildWorklist, gapOf, need } from "../tools/worklist.mjs";
+import { commitAll, git, makeRepo } from "./helpers.mjs";
+
+const scratch = [];
+after(() => {
+  for (const d of scratch) fs.rmSync(d, { recursive: true, force: true });
+});
+const tmp = () => {
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tests-sync-w-")));
+  scratch.push(d);
+  return d;
+};
+const T = { lines: 80, branches: 70 };
+const PLAN = JSON.stringify({ schema: 1, suites: [{ name: "unit", command: "true {lcov}" }], sources: ["*.mjs"], exclude: ["bin/**"] });
+const row = (p, lines = [0, 10], branches = [0, 10], loaded = true) => ({ path: p, loaded, lines, branches, uncovered: "" });
+const sourcesOf = (names) => Object.fromEntries(names.map((n) => [n, "x\n"]));
+
+// A repo with the plan, the given files (plus anything in `extra`), and the audits/ records; returns it and a writer for a numbers file at HEAD.
+function fixture(names, extra = {}) {
+  const repo = makeRepo({ ".tests-sync/plan.json": PLAN, ...sourcesOf(names), ...extra });
+  const numbers = (rows, over = {}) => {
+    const file = path.join(tmp(), "numbers.json");
+    fs.writeFileSync(file, JSON.stringify({ schema: 1, commit: git(repo, "rev-parse", "HEAD"), suites: [{ name: "unit", ok: true }], files: rows, ...over }));
+    return file;
+  };
+  return { repo, numbers };
+}
+const tmpFile = (content) => {
+  const file = path.join(tmp(), "in.json");
+  fs.writeFileSync(file, typeof content === "string" ? content : JSON.stringify(content));
+  return file;
+};
+const record = (findings) => JSON.stringify({ schema: 1, findings });
+const finding = (id, file, cited = [], over = {}) => ({ id, severity: "medium", dimensions: ["tests"], file, line: 1, status: "new", cited: cited.map((p) => ({ path: p })), ...over });
+const paths = (r) => r.entries.map((e) => e.path);
+const usage = (fn) => assert.throws(fn, WorklistUsage);
+
+test("need and gap match the spec example", () => {
+  assert.equal(need(70, 100, 80), 10);
+  assert.equal(need(10, 20, 70), 4);
+  assert.equal(gapOf({ lines: [70, 100], branches: [10, 20] }, T), 14);
+  assert.equal(need(0, 0, 80), 0);
+  assert.equal(need(95, 100, 80), 0);
+});
+
+test("--findings orders by smallest gap, loaded:false after, no-row last", () => {
+  const f = fixture(["a.mjs", "b.mjs", "c.mjs", "d.mjs", "e.mjs"]);
+  const numbers = f.numbers([
+    row("a.mjs", [70, 100], [10, 20]),
+    row("b.mjs", [79, 100], [14, 20]),
+    row("c.mjs", [0, 0], [0, 0], false),
+    row("e.mjs", [50, 100], [0, 0]),
+  ]);
+  const findings = tmpFile(["a", "b", "c", "d", "e"].map((x) => `tests-sync:${x}.mjs`));
+  const r = buildWorklist(f.repo, { numbers, findings });
+  assert.deepEqual(paths(r), ["b.mjs", "a.mjs", "e.mjs", "c.mjs", "d.mjs"]);
+  assert.equal(r.entries[4].state, "unmeasured");
+  assert.deepEqual(r.dropped, []);
+  assert.deepEqual(paths(buildWorklist(f.repo, { numbers, findings, limit: 2 })), ["b.mjs", "a.mjs"]);
+});
+
+test("--findings edges", () => {
+  const f = fixture(["a.mjs", "README.md"], { "bin/x.mjs": "x\n" });
+  const numbers = f.numbers([row("a.mjs")]);
+  const list = tmpFile(["tests-sync:a.mjs"]);
+  usage(() => buildWorklist(f.repo, { findings: list }));
+  usage(() => buildWorklist(f.repo, { numbers, findings: list, paths: ["a.mjs"] }));
+  usage(() => buildWorklist(f.repo, { numbers, findings: list, audit: list }));
+  usage(() => buildWorklist(f.repo, { numbers, findings: tmpFile({ a: 1 }) }));
+  assert.deepEqual(buildWorklist(f.repo, { numbers, findings: tmpFile([]) }), { entries: [], dropped: [] });
+  const r = buildWorklist(f.repo, { numbers, findings: tmpFile(["docs-sync:x.md", "tests-sync:README.md", "tests-sync:bin/x.mjs", "tests-sync:a.mjs"]) });
+  assert.deepEqual(paths(r), ["a.mjs"]);
+  assert.equal(r.dropped.length, 3);
+  for (const [i, key] of ["docs-sync:x.md", "tests-sync:README.md", "tests-sync:bin/x.mjs"].entries()) assert.ok(r.dropped[i].includes(key), r.dropped[i]);
+});
+
+test("--numbers bare array is a usage error naming the shape", () => {
+  const f = fixture(["a.mjs"]);
+  assert.throws(() => buildWorklist(f.repo, { numbers: tmpFile([]) }), (e) => e instanceof WorklistUsage && e.message.includes("{ schema: 1, commit, suites, files }"));
+});
+
+test("default order: finding first, then churn, then branch %, then path", () => {
+  const f = fixture(["w.mjs", "x.mjs", "z.mjs"], {
+    "test/y.test.mjs": "t\n",
+    "audits/2026-12-01-audit.json": record([finding("F1", "z.mjs", ["test/y.test.mjs"]), finding("F2", "w.mjs", [], { dimensions: ["docs"] })]),
+  });
+  for (const n of [2, 3]) {
+    fs.writeFileSync(path.join(f.repo, "x.mjs"), `x${n}\n`);
+    commitAll(f.repo, `x${n}`);
+  }
+  const r = buildWorklist(f.repo, {});
+  assert.deepEqual(paths(r), ["z.mjs", "test/y.test.mjs", "x.mjs", "w.mjs"]);
+  assert.equal(r.entries[1].state, "finding-only");
+  assert.deepEqual(r.entries[0].findings, ["F1"]);
+  assert.deepEqual(r.entries[2].findings, []);
+  assert.deepEqual(paths(buildWorklist(f.repo, { limit: 2 })), ["z.mjs", "test/y.test.mjs"]);
+  assert.deepEqual(paths(buildWorklist(f.repo, { paths: ["w.mjs", "x.mjs"] })), ["w.mjs", "x.mjs"]);
+});
+
+test("default order without an audit record, by branch % then path", () => {
+  const f = fixture(["p.mjs", "q.mjs", "r.mjs", "k.mjs"]);
+  const numbers = f.numbers([
+    row("r.mjs", [0, 10], [2, 10]),
+    row("p.mjs", [0, 10], [5, 10]),
+    row("q.mjs", [0, 10], [5, 10]),
+    row("k.mjs", [10, 10], [10, 10]),
+  ]);
+  assert.deepEqual(paths(buildWorklist(f.repo, { numbers })), ["r.mjs", "p.mjs", "q.mjs"]);
+});
+
+test("stale files are listed", () => {
+  const f = fixture(["s.mjs"]);
+  const stampFile = path.join(f.repo, ".tests-sync/snapshot.json");
+  const blob = git(f.repo, "rev-parse", "HEAD:s.mjs");
+  fs.writeFileSync(
+    stampFile,
+    JSON.stringify({
+      schema: 1,
+      measured: "x",
+      plan: git(f.repo, "rev-parse", "HEAD:.tests-sync/plan.json"),
+      inputs: {},
+      files: { "s.mjs": { blob, loaded: true, lines: [10, 10], branches: [10, 10], uncovered: "" } },
+      suites: [{ name: "unit", ok: true }],
+    }),
+  );
+  commitAll(f.repo, "stamp");
+  fs.writeFileSync(path.join(f.repo, "s.mjs"), "changed\n");
+  commitAll(f.repo, "edit");
+  const r = buildWorklist(f.repo, {});
+  assert.deepEqual(r.entries.map((e) => [e.path, e.state]), [["s.mjs", "stale"]]);
+});
+
+test("the newest record wins", () => {
+  const f = fixture(["a.mjs", "b.mjs"], {
+    "audits/2026-12-01-audit.json": record([finding("A", "a.mjs")]),
+    "audits/2026-12-02-audit-2.json": record([finding("B", "b.mjs")]),
+  });
+  assert.deepEqual(paths(buildWorklist(f.repo, {})), ["b.mjs", "a.mjs"]);
+});
+
+const capture = async (argv) => {
+  let out = "";
+  let err = "";
+  const o = console.log;
+  const e = console.error;
+  console.log = (...a) => (out += `${a.join(" ")}\n`);
+  console.error = (...a) => (err += `${a.join(" ")}\n`);
+  const cwd = process.cwd();
+  try {
+    return { code: await main(argv), out, err };
+  } finally {
+    console.log = o;
+    console.error = e;
+    process.chdir(cwd);
+  }
+};
+
+test("CLI: a bare-array --numbers exits 2 and names the shape", async () => {
+  const f = fixture(["a.mjs"]);
+  process.chdir(f.repo);
+  const r = await capture(["worklist", "--numbers", tmpFile([])]);
+  assert.equal(r.code, 2);
+  assert.ok(r.err.includes("{ schema: 1, commit, suites, files }"), r.err);
+});
+
+test("CLI: --findings prints JSON on stdout and the drop lines on stderr, exit 0", async () => {
+  const f = fixture(["a.mjs"]);
+  const numbers = f.numbers([row("a.mjs")]);
+  process.chdir(f.repo);
+  const r = await capture(["worklist", "--numbers", numbers, "--findings", tmpFile(["tests-sync:a.mjs", "docs-sync:x.md"])]);
+  assert.equal(r.code, 0);
+  assert.deepEqual(JSON.parse(r.out).map((e) => e.path), ["a.mjs"]);
+  assert.ok(r.err.includes("docs-sync:x.md"), r.err);
+});
+
+test("explicit paths are never cut to the default limit", () => {
+  const names = ["a.mjs", "b.mjs", "c.mjs", "d.mjs", "e.mjs", "f.mjs"];
+  const f = fixture(names);
+  const r = buildWorklist(f.repo, { paths: names });
+  assert.deepEqual(paths(r), names);
+  assert.deepEqual(r.dropped, []);
+});

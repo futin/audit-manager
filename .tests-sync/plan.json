@@ -3,15 +3,19 @@
   "suites": [
     {
       "name": "skill",
-      "command": "node --test --experimental-test-coverage --test-reporter=lcov --test-reporter-destination={lcov} 'skills/audit/test/*.test.mjs' 'skills/docs-sync/tools/*.test.mjs' 'skills/tests-sync/test/*.test.mjs' 'skills/fe-arch/test/*.test.mjs' 'skills/improve/test/*.test.mjs'"
+      "command": "node --test --experimental-test-coverage --test-reporter=lcov --test-reporter-destination={lcov} 'skills/audit/test/*.test.mjs' 'skills/docs-sync/tools/*.test.mjs' 'skills/tests-sync/test/*.test.mjs' 'skills/fe-arch/test/*.test.mjs' 'skills/improve/test/*.test.mjs'",
+      "tests": ["skills/audit/test/*.test.mjs", "skills/docs-sync/tools/*.test.mjs", "skills/tests-sync/test/*.test.mjs", "skills/fe-arch/test/*.test.mjs", "skills/improve/test/*.test.mjs"],
+      "scoped": "node --test {files}"
     },
     {
       "name": "app",
-      "command": "TZ=Europe/Berlin NODE_OPTIONS=--experimental-vm-modules pnpm exec jest --coverage --coverageReporters=lcov --coverageDirectory=\"$(dirname {lcov})\""
+      "command": "TZ=Europe/Berlin NODE_OPTIONS=--experimental-vm-modules pnpm exec jest --coverage --coverageReporters=lcov --coverageDirectory=\"$(dirname {lcov})\"",
+      "tests": ["test/**/*.test.ts", "test/**/*.test.tsx"],
+      "scoped": "TZ=Europe/Berlin NODE_OPTIONS=--experimental-vm-modules pnpm exec jest --runTestsByPath {files}"
     }
   ],
   "setup": "pnpm install --frozen-lockfile",
   "sources": ["skills/**/*.mjs", "bin/**/*.js", "server/src/**/*.ts", "client/src/**/*.{ts,tsx}", "shared/**/*.ts"],
-  "exclude": ["server/src/main.ts", "client/src/main.tsx", "shared/types.ts"],
+  "exclude": ["server/src/main.ts", "client/src/main.tsx", "shared/types.ts", "bin/plugin-sync.js", "bin/tailnet.js"],
   "config": ["package.json", "pnpm-lock.yaml", "jest.config.ts", "tsconfig.json", "vite.config.ts"]
 }
