@@ -65,20 +65,28 @@ Budget measure (user first picked A, then **per-kind cap + exemption** after cal
   bloated the doc is. backlog-manager `invariants.md` (5,445 lines) is 1.9% of its whole-tree sources and `board.md` (895) 1.6% — not flagged — while
   audit-manager `ci.md` (96 lines) is 38.9% and `improve-json.md` (a contract, 220) 12.4% — flagged.
 - *B. One repo-wide doc/code ratio* — cannot point at a doc, so the finding has no line to cite.
-- **C'. A line cap per doc kind, with a written exemption in the plan** — picked. Flags audit-manager `board.md` (425) and backlog-manager `invariants`,
-  `board`, `jira`, `api`, `skills` and `README`; passes every workflow, contract and overview doc in both repos.
+- **C'. A line cap per doc kind, with a written exemption in the plan** — picked. Flags audit-manager `board.md` (424 prose lines) and backlog-manager
+  `invariants` (5,444), `board` (894), `jira` (855), `api` (772), `skills` (498), `README` (575), `overview` (277) and `development.md` (205); passes
+  every audit-manager workflow, contract and overview doc and the other backlog-manager workflow docs. backlog-manager's `overview` (277 of 150) and
+  `development.md` (205 of 200) are flagged on purpose: the caps stay, and the trim run judges both (an overview past 150 lines is touring the code).
+  *My call, review 1-1.*
 
 ## Design
 
 ### 1. Budget — `skills/docs-sync/tools/provenance.mjs`
 
-- **Caps by kind** (prose lines: every physical line before the closing stamp block — blank lines, tables and code fences included, i.e. `wc -l` minus
-  the stamp — or the whole file when unstamped; the calibration numbers above are this count):
+- **Caps by kind** over **prose lines**: the physical lines before the line that opens the closing stamp block (`<!-- docs-sync:`), blank lines, tables
+  and code fences included. Example: `docs/subsystems/board.md` opens its stamp on line 425, so it has 424 prose lines. A doc stamped in the legacy
+  leading-frontmatter shape counts every line after the frontmatter's closing fence; an unstamped doc counts all its lines. The calibration numbers
+  above are this count. Caps:
   `overview` 150, `workflow` 200, `subsystem` 300, `readme` 300. `index` (CLAUDE.md / AGENTS.md) and a kindless doc have no cap. The caps are exported
   constants, one table.
 - **Exemption** — a `docs:` item in `docs/.docs-sync.yml` may carry `budget: <n>` (positive integer, replaces the kind cap for that doc) together with
   `budget-reason: <text>`. One without the other is a plan parse error, as an out-of-scope item without `reason` is today. `budget:` on an `out-of-scope`
-  item is a parse error.
+  item is a parse error. An exemption on an `index` or kindless doc sets a cap where there was none (it is an explicit cap, not only a raise).
+- **Which kind:** the plan entry's `kind` sets the cap (the plan is the layout authority); a stamp that disagrees is already a `kind-disagree` violation
+  (`provenance.mjs:450`). Under `as-is`, the plan's kind if it has one, else the stamp's.
+- **Missing doc:** a planned doc not on disk has no snapshot entry, so no `lines` and no budget finding; `planned-missing` is already filed.
 - **Snapshot** — each planned doc's entry gains `lines` (prose lines) and, when a cap applies, `budget: { max, reason? }` (reason present only for an
   exemption) and `overBudget: true` when `lines > max`. `snapshot().plan.docs` items carry `budget`/`budgetReason` through.
 - **CLI report** — over-budget docs are printed in their own section (`over-budget: <path> <lines>/<max> lines`), as a warning: they do not change the exit
@@ -96,9 +104,12 @@ Budget measure (user first picked A, then **per-kind cap + exemption** after cal
 - **Settle** — a `docs-budget:` finding settles as `docs-sync: within budget`, `docs-sync: doc missing` or `docs-sync: no longer planned`. Settle texts
   start with `docs-sync` so the board classifies them as Docs-sync with no client change (`client/src/lib/findings.ts:37`). `dimOfKey` already maps every
   non-tests key to docs.
-- **Grade** — the docs dimension's Minor denominator changes from `loc.docs` to `loc.source`, like every other dimension (`grade.mjs:68`). Today trimming
-  docs shrinks the denominator, so each remaining Minor weighs more; with `loc.source` trimming never raises the penalty. Effect: docs Minors weigh roughly
-  10× less than today in audit-manager (≈3k doc lines → ≈39k source lines), so the docs score rises once at the switch; the trend shows that step.
+- **Grade** — the docs dimension's Minor denominator changes from `loc.docs` to `loc.source`, like every other dimension, in both places that pick it:
+  `grade.mjs:68` (`gradeRun`) and `state.mjs:23-31` (`denominator`, used by `regradeRun` for records never scored, imported ones included — they move
+  to `loc.source` too, keeping the imported-record `loc.total` fallback). Today trimming docs shrinks the denominator, so each remaining Minor weighs more;
+  with `loc.source` trimming never raises the penalty. Effect: the latest audit-manager census has `loc.source` 19,787 and `loc.docs` 2,426
+  (`audits/2026-12-11-audit.json`), so docs Minors weigh about 8× less, and the docs score rises once at the switch; the trend shows that step. Stored
+  scores of earlier runs are not regraded. `skills/audit/SKILL.md:734` states the denominator and changes with it.
   *User's pick, 2026-12-11.*
 - **census.json** docs entries gain `lines`, and `budget`/`overBudget` when a cap applies; census.json is run state, not a persisted contract, so only
   SKILL.md §1's census table (and any exact-shape census test) changes. `run.json` is unchanged: a `docs-budget:` finding is an ordinary keyed finding.
@@ -135,16 +146,20 @@ Budget measure (user first picked A, then **per-kind cap + exemption** after cal
 
 ### 5. /improve docs specialist — `skills/improve/references/specialists.md` §docs
 
-- The fix step handles `docs-budget:<path>` findings and restates-code findings with `references/trim.md`, unattended rules. `addressed` when the doc is
-  under its cap (budget) or the cited section is deleted (restates); `skipped` with `needs an exemption` otherwise. Restates-code findings are ordinary
+- The fix step handles `docs-budget:<path>` findings and restates-code findings with `references/trim.md`, unattended rules. Budget finding: `addressed` when
+  the doc is under its cap; `skipped`, note `needs an exemption: <what earning content keeps it over>`, otherwise. Restates-code finding: `addressed`
+  when the cited section is deleted or cut to only its earning sentences; `skipped`, note `earns its place: <contract|decision|ops fact>`, when the fixer
+  finds the section is not a restatement. Restates-code findings are ordinary
   auditor findings with no key: like every judgment finding they settle by the next audit's known-findings re-check (the cited line no longer holds the
   claim → dropped). *My call.*
 - Ordering: the maintenance pass (sync) runs first, then trims, then the stamp step as today — a doc whose sources the round changed stays unstamped.
 
 ### 6. Docs that describe this
 
-`docs/subsystems/audit-skill.md` (docs dimension, census keyed findings, grade), `docs/subsystems/improve-skill.md` (docs specialist) and the docs-sync
-skill's own prose — updated in the same branch through `/docs-sync`. `run-json.md` only if the finding key list is documented there.
+`docs/subsystems/audit-skill.md` (docs dimension, census keyed findings, grade), `docs/subsystems/improve-skill.md` (docs specialist) and
+`docs/subsystems/run-json.md:159` (the `key` row names only `docs-sync:`; add `docs-budget:`) — updated in the same branch through `/docs-sync`.
+`skills/audit/SKILL.md` is out of docs-sync scope and is edited by hand: `:304` (census-findings output), `:512` and `:689` (the key prefixes, listed as
+exactly two today) and `:734` (the denominator).
 
 ## Tests
 
@@ -153,6 +168,7 @@ skill's own prose — updated in the same branch through `/docs-sync`. `run-json
 - `census-findings.test.mjs`: one `docs-budget:` Minor per over-budget doc, none at exactly the cap; coexists with a `docs-sync:` drift finding on the same
   doc; settle texts for within-budget, missing and unplanned.
 - `grade.test.mjs`: docs Minors divided by `loc.source`; a run with no `loc.source` gets the severity-only note.
+- `state.test.mjs`: `regradeRun` grades docs over `loc.source`; an imported record with no `loc.source` falls back to `loc.total`.
 - Census fixture: quick-tier file list includes an over-budget current doc.
 
 ## Decided by the user
