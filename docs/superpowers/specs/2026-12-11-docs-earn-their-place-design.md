@@ -1,0 +1,157 @@
+# Docs earn their place — design
+
+Date: 2026-12-11. Status: draft, awaiting approval.
+
+## Intent
+
+Reference docs cost more than they return when they restate code. Measured over past sessions: reference-doc tool calls are ~8% of code tool calls in
+audit-manager (2.0k vs 11.4k over 557 sessions) and ~7% in backlog-manager (9.2k vs 63k over 2,835 sessions), yet 42 of 73 audit-manager commits since
+2026-12-01 and 138 of 216 backlog-manager commits since 2026-11-01 touched docs. The agent orients from code (grep first); a doc helps only where the code
+cannot speak: a contract between two components, the reason behind a decision, an operational fact.
+
+The user wants the docs trimmed to that, and the tooling to hold the line: when `/docs-sync` or the `/audit` docs dimension (and so `/improve docs`) runs,
+it must judge docs by the new rule and must stop pushing them to grow. This spec changes the tooling. Trimming the two repos' docs is a later run of the new
+tooling, not this branch.
+
+## The rule
+
+A doc section **earns its place** when it holds at least one of:
+
+1. **Contract** — the shape of something that crosses a boundary the code on one side does not show: a file one component writes and another reads
+   (`run.json`, `loop.json`, `coverage.json`), a CLI or HTTP surface another program calls, a format another repo consumes.
+2. **Decision** — why something is the way it is: the failure it prevents, the alternative rejected, the invariant that must not be broken.
+3. **Operational fact** — what a person or agent must do or know to run, release, recover or configure the system, and cannot learn from one file:
+   ports, env keys, required CI checks, release steps.
+
+Anything else **restates code**: what a module does, where files live, call flows, lists of routes, fields or exports that the code itself enumerates
+(a field list *is* a contract when it documents a persisted or cross-process format — rule 1 wins). Restated content belongs in the code — a header comment
+at the source, or nowhere.
+
+The rule is repo-agnostic: the skills ship in the plugin and run on other repos.
+
+## Goals
+
+- `/docs-sync` (checker and skill) and the `/audit` docs dimension apply the rule and a measured size budget.
+- `/improve docs` fixes budget and restates-code findings by trimming, safely and unattended.
+- Bootstrap and authoring stop proposing docs that would not earn their place.
+- Trimming docs never makes the docs grade worse by itself.
+
+## Non-goals
+
+- Trimming audit-manager's or backlog-manager's docs in this branch (a follow-up run of the new tooling per repo).
+- Pruning `docs/superpowers/` (already out of docs scope; `/superpowers-prune` handles it).
+- A code graph or generated doc index (the 2026-11-04 A/B in the user's global CLAUDE.md measured 1.12× cost, no gain).
+- Changing the stamp, staleness or dead-link mechanics.
+
+## Anti-goals
+
+- **Deleting a reason.** An unattended trim that removes a decision or invariant rationale is worse than a long doc. A trim never deletes rule-2 content.
+- **A budget the agent can silence.** Exemptions are a human layout decision; no unattended path writes one.
+- **Flagging the lean docs.** A measure that flags workflow and contract docs while missing bloated ones (see Approaches, A) is noise.
+
+## Approaches
+
+Enforcement (user picked **judgment + budget**):
+
+- *Judgment only* — prompt changes: drop "missing coverage", add a restates-code finding, add a trim pass. Cheap, but nothing measured; drift back to long
+  docs is invisible until an auditor happens to notice.
+- *Mechanical only* — line caps, no judgment finding. Deterministic, but cannot tell a lean 400-line contract from a 400-line restatement.
+- **Judgment + budget** — the auditor and docs-sync judge sections by the rule; the checker measures each doc against a cap. The cap catches bloat cheaply
+  and deterministically, the judgment catches restatement under the cap.
+
+Budget measure (user first picked A, then **per-kind cap + exemption** after calibration):
+
+- *A. Doc lines / lines of its declared `sources`* — calibrated on both repos, it misfires: the ratio follows how broad the declared sources are, not how
+  bloated the doc is. backlog-manager `invariants.md` (5,445 lines) is 1.9% of its whole-tree sources and `board.md` (895) 1.6% — not flagged — while
+  audit-manager `ci.md` (96 lines) is 38.9% and `improve-json.md` (a contract, 220) 12.4% — flagged.
+- *B. One repo-wide doc/code ratio* — cannot point at a doc, so the finding has no line to cite.
+- **C'. A line cap per doc kind, with a written exemption in the plan** — picked. Flags audit-manager `board.md` (425) and backlog-manager `invariants`,
+  `board`, `jira`, `api`, `skills` and `README`; passes every workflow, contract and overview doc in both repos.
+
+## Design
+
+### 1. Budget — `skills/docs-sync/tools/provenance.mjs`
+
+- **Caps by kind** (prose lines: the doc's lines before its closing stamp block, or the whole file when unstamped):
+  `overview` 150, `workflow` 200, `subsystem` 300, `readme` 300. `index` (CLAUDE.md / AGENTS.md) and a kindless doc have no cap. The caps are exported
+  constants, one table.
+- **Exemption** — a `docs:` item in `docs/.docs-sync.yml` may carry `budget: <n>` (positive integer, replaces the kind cap for that doc) together with
+  `budget-reason: <text>`. One without the other is a plan parse error, as an out-of-scope item without `reason` is today. `budget:` on an `out-of-scope`
+  item is a parse error.
+- **Snapshot** — each planned doc's entry gains `lines` (prose lines) and, when a cap applies, `budget: { max, reason? }` (reason present only for an
+  exemption) and `overBudget: true` when `lines > max`. `snapshot().plan.docs` items carry `budget`/`budgetReason` through.
+- **CLI report** — over-budget docs are printed in their own section (`over-budget: <path> <lines>/<max> lines`), as a warning: they do not change the exit
+  code. Budget is a judgment prompt, not a broken doc; the hard-failure set is unchanged.
+- Only planned docs are measured. Without a plan there is no kind, so no budget.
+
+### 2. Census and grade — `skills/audit/`
+
+- **Keyed finding** — `census-findings.mjs` files one Minor per over-budget planned doc: key `docs-budget:<doc path>`, file the doc, line 1, claim
+  `over its <kind> budget: <lines>/<max> prose lines`, evidence `docs-sync: over-budget; keep contracts, decisions and ops facts` (with the exemption's
+  reason when one raised the cap). It is a separate key from the doc's `docs-sync:<path>` drift finding: a doc can be both stale and over budget.
+- **Settle** — a `docs-budget:` finding settles as `docs-sync: within budget`, `docs-sync: doc missing` or `docs-sync: no longer planned`. Settle texts
+  start with `docs-sync` so the board classifies them as Docs-sync with no client change (`client/src/lib/findings.ts:37`). `dimOfKey` already maps every
+  non-tests key to docs.
+- **Grade** — the docs dimension's Minor denominator changes from `loc.docs` to `loc.source`, like every other dimension (`grade.mjs:68`). Today trimming
+  docs shrinks the denominator, so each remaining Minor weighs more; with `loc.source` trimming never raises the penalty. Effect: docs Minors weigh roughly
+  10× less than today in audit-manager (≈3k doc lines → ≈39k source lines), so the docs score rises once at the switch; the trend shows that step.
+  *My call — see Open for the user.*
+- **Quick tier** reads over-budget docs too (with stale and dead-link docs), so the auditor judges what the budget flagged.
+
+### 3. Docs dimension — `skills/audit/references/dimensions.md` §docs
+
+- Role gains one sentence: docs exist only where they earn their place (the three-part rule above, stated in full in the template).
+- **Remove** "Missing coverage for a major subsystem". **Add** two bullets:
+  - *Restates code* — a section that holds no contract, decision or operational fact: module tours, file maps, call-flow narration, enumerations the code
+    already lists. Minor; cite the section's first line; claim names what it restates.
+  - *Undocumented contract* — a file or surface written by one component and read by another (or by another repo) with no doc and no schema comment at
+    either end. This replaces the old coverage bullet with the one gap that matters. Important only when a reader would break the format; otherwise Minor.
+- With a docs-sync plan the auditor never re-reports the budget itself (the census files it), as it already never re-reports sync state.
+
+### 4. docs-sync skill — `skills/docs-sync/`
+
+- **New `references/trim.md`** — the trim procedure, reached from SKILL.md when the checker reports over-budget docs, and from a restates-code finding:
+  - Classify every section by the rule. Delete restated content. Keep rule-1/2/3 content verbatim where possible; tighten wording only, never drop a
+    reason. When restated content carries a fact a reader needs and the code does not say, move it as a header comment at the cited source.
+  - Never split, merge, move or rename docs (the existing *Do not restructure* guardrail stands; deleting sections inside a doc is the one exception, and
+    only under this procedure).
+  - **Attended:** show the cut list per doc, apply after the user's yes; if the doc still exceeds its cap with only earning content left, offer an
+    exemption (a plan edit through bootstrap's path, with the user's reason).
+  - **Unattended** (`/improve`): trim, never write an exemption. A doc that cannot get under budget without dropping earning content is trimmed as far as
+    the rule allows and its finding is `skipped` with `needs an exemption: <why>`.
+  - A trimmed doc is re-stamped only per the existing stamp rules (prose commit first, then stamp).
+- **SKILL.md** — step 2 reads the over-budget section; a new step after step 4 runs the trim for over-budget docs; *Hard guardrails* gains "never delete
+  a decision or invariant" and "an exemption is the user's, never written unattended". The maintenance-pass rule *never invent a claim* is unchanged.
+- **`references/authoring.md` and `references/bootstrap.md`** — the "one doc per stable seam" norm becomes "a doc only where a contract, decision or
+  operational fact exists"; bootstrap's coverage questions (`bootstrap.md:126`) ask which seams have contracts or decisions with no home, not which seams
+  have no doc. Authoring states the caps.
+
+### 5. /improve docs specialist — `skills/improve/references/specialists.md` §docs
+
+- The fix step handles `docs-budget:<path>` findings and restates-code findings with `references/trim.md`, unattended rules. `addressed` when the doc is
+  under its cap (budget) or the section is gone or moved (restates); `skipped` with `needs an exemption` otherwise.
+- Ordering: the maintenance pass (sync) runs first, then trims, then the stamp step as today — a doc whose sources the round changed stays unstamped.
+
+### 6. Docs that describe this
+
+`docs/subsystems/audit-skill.md` (docs dimension, census keyed findings, grade), `docs/subsystems/improve-skill.md` (docs specialist) and the docs-sync
+skill's own prose — updated in the same branch through `/docs-sync`. `run-json.md` only if the finding key list is documented there.
+
+## Tests
+
+- `provenance.test.mjs`: prose-line count excludes the stamp; caps per kind; `index`/kindless uncapped; exemption raises the cap and carries its reason;
+  `budget` without `budget-reason` (and vice versa) and `budget` on out-of-scope are parse errors; over-budget printed, exit code unchanged.
+- `census-findings.test.mjs`: one `docs-budget:` Minor per over-budget doc, none at exactly the cap; coexists with a `docs-sync:` drift finding on the same
+  doc; settle texts for within-budget, missing and unplanned.
+- `grade.test.mjs`: docs Minors divided by `loc.source`; a run with no `loc.source` gets the severity-only note.
+- Census fixture: quick-tier file list includes an over-budget current doc.
+
+## Open for the user
+
+- **Grade denominator.** `loc.source` (my pick: trimming never hurts the score, docs graded like every dimension, one-time score jump) vs keeping
+  `loc.docs` (no jump, but each Minor weighs more as docs shrink, so a trim can lower the score).
+
+## Left to the builder
+
+Exact flag/field spelling beyond what is fixed here, how the CLI section is laid out, the census fixture shape, wording of the dimension bullets within the
+rule above, and where in SKILL.md the trim step's text sits.
