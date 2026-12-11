@@ -32,7 +32,7 @@ A field the report needs and this page lacks is added here first, then to the co
 | `reportPath` | string | Path of this run's markdown report. |
 | `overall` | `{ grade, bump, score, heldBy? }` | *checked:* an object or null (a null `overall` reads as unscored and is regraded), `score` an integer 0–100 or null, `heldBy` a string when present. Overall grade (`A`–`F`, null when nothing ran) and score (integer 0–100, null when nothing ran); `heldBy` names the dimension whose cap held the score down, only when the cap applied. `bump` is kept for old records and is always `false` now (`grades.json`). |
 | `census.files` | number | `inventory.fileCount`. |
-| `census.loc` | `{ total, source, docs }` \| null | *checked:* an object or null; `total` a number ≥ 0, `source` and `docs` each a number ≥ 0 or null when present. `total` = sum of `inventory.locByLang`; `source` and `docs` are the grading denominators (census `loc`). |
+| `census.loc` | `{ total, source, docs }` \| null | *checked:* an object or null; `total` a number ≥ 0, `source` and `docs` each a number ≥ 0 or null when present. `total` = sum of `inventory.locByLang`; `source` is the grading denominator for every dimension (imported records without it fall back to `total`). |
 | `census.topLanguages` | `[[lang, loc]]` | The five largest entries of `inventory.locByLang`, largest first. |
 | `census.deadCode` | object \| null | `{ applicable: true, tools: { knip, jscpd } }` with each tool's status (`ran`, `failed`, `timed-out`, `not-installed`, `untrusted`); `{ applicable: false, reason }` without a `package.json`; `{ error }` when the section failed. |
 | `census.stamps` | string[] | Header stamps the orchestrator set on `census.json`, e.g. `census unavailable — figures approximated`. |

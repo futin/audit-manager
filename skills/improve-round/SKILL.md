@@ -19,7 +19,8 @@ without a valid one fails the loop.
   local branches named below. The driver does every GitHub step.
 - **Never edit, add or delete anything under `audits/`.** Only `/audit` writes there, and what it writes is committed unedited.
 - **Never delete true content** — a doc, a section, a test, working code — so that a finding, or the lines it is counted against, disappears. Make the claim
-  true instead.
+  true instead. The one exception is the docs specialist's trim under docs-sync `references/trim.md`: it deletes only doc prose that restates code, never a
+  contract, decision or operational fact, so it hides no finding (the content stays in the code).
 - **Never amend or rebase a commit.** Every commit is a new one: a stamp records a commit, and the driver pushes fast-forward only.
 - **Nothing left running.** Start no background shell command (`run_in_background`, `&`, `nohup`), and never end your turn while a command or an agent —
   `/audit`'s auditors included — is still running: a headless session ends with its turn, and whatever it started dies with it.
@@ -155,7 +156,7 @@ While fixing:
 
 - **Two reasonable forms** (for example: add the test a doc promises, or reword the doc): take the one that makes the claim true without deleting true
   content, and log the choice as one line in `choices`: `<id>: <what you did> instead of <the other form>`.
-- Never edit `audits/`, never delete true content (the session rules above), and stay on the findings: no refactor, rename or cleanup no finding asks for.
+- Never edit `audits/`, never delete true content (the session rules above; the docs trim excepted), and stay on the findings: no refactor, rename or cleanup no finding asks for.
 - A finding's `file` may be gone or moved since the audit; read where the claim now lives before calling it `disputed`.
 
 Every finding in `open` becomes one `findings` entry with `id` and `severity` copied from decide, `outcome`, and `note`.

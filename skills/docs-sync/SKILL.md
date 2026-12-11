@@ -207,7 +207,8 @@ list alone.
 ### 4b. Trim over-budget docs
 
 For each doc the `budget:` section lists, follow `references/trim.md`: cut what restates code, keep contracts, decisions and operational facts, edit only the
-doc. Attended, show the cut list and apply after the user's yes; unattended, apply it without asking and never write an exemption.
+doc. Attended, show the cut list and apply after the user's yes; unattended, apply it without asking and never write an exemption. On a feature branch, trim
+only docs this branch pushed over their cap or wrote, unless a finding names the doc; list the rest in the report as "over budget, not trimmed on this branch".
 
 ### 5. Restamp only what you reviewed
 
@@ -261,6 +262,9 @@ that merely grew a new export, handler, or branch usually changes nothing an unr
 doc claims — that doc leaves the pass untouched and unstamped, still listed as stale.
 Put it in the report: "staled by this branch, not reviewed" is a useful line that hands
 the next full pass a real work-list. A silent restamp hands it nothing.
+
+The same scope applies to step 4b: trim only docs this branch pushed over their cap or wrote (unless a finding names the doc, as a round's `docs-budget:`
+findings do); the rest are "over budget, not trimmed on this branch".
 
 ### ⚠️ A stamp set on a branch does not survive a squash merge
 
