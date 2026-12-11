@@ -277,6 +277,8 @@ never grows past its row, a long path ending in an ellipsis with the whole of it
 `copy.ts` holds that clipboard logic. `Tag` is a rounded label, `CodeText` renders a finding's text (backtick spans as code, `**bold**`) as React nodes from
 `inlineMd`, never HTML, `Ledger` draws coverage as State's line or Run's cell, and `Segmented` is a group of toggle buttons with `aria-pressed` and optional
 counts.
+`RepoHeader` ([`RepoHeader.tsx`](../../client/src/components/RepoHeader.tsx)) is the header State, Run and Trends share: breadcrumb, name,
+`path · scope`, an optional line slot and picker slot, and the State / Run / Trends segment.
 
 #### Run
 
@@ -431,5 +433,5 @@ finding modal over Trends, walking this list; the modal state is local. "All N o
     - skills/audit/launch-record.mjs
     - Dockerfile
   kind: subsystem
-  verified: 94d87577ba3fee052cc8e9a579b545f764236384
+  verified: 84036a8bd295abe307e6c256df00614b002cceab
 -->

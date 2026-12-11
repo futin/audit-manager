@@ -147,5 +147,5 @@ It imports only built-ins, its own siblings and eleven `skills/audit/` modules: 
     - skills/improve/
     - skills/improve-round/
   kind: subsystem
-  verified: e3fbfdbde5796355aafe1205e97186480a536d1d
+  verified: 84036a8bd295abe307e6c256df00614b002cceab
 -->
