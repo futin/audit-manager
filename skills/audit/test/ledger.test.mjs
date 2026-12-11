@@ -35,6 +35,12 @@ test("readLedger: each unusable cause, missing, and a good ledger", () => {
   assert.deepEqual(readLedger(tmpFile(JSON.stringify(good)), { scope: "." }), { ledger: good });
 });
 
+test("readLedger: a bare <<<<<<< marker line is a conflict; any read error other than ENOENT throws", () => {
+  assert.deepEqual(readLedger(tmpFile('{\n<<<<<<<\n"a": 1\n=======\n>>>>>>>\n}\n'), { scope: "." }), { unusable: "merge-conflict markers" });
+  const dirAsFile = path.dirname(tmpFile("{}"));
+  assert.throws(() => readLedger(dirAsFile, { scope: "." }), (err) => err.code === "EISDIR");
+});
+
 test("serializeLedger: sorted keys, round-trips, one entries path per line", () => {
   const e = (run) => ({ v: "x", tier: "deep", date: "2026-11-01", run, tpl: "t", kind: "read" });
   const a = {

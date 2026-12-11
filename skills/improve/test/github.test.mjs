@@ -140,3 +140,9 @@ test("repoHasChecks: a failed call or unparseable JSON is null (unknown)", () =>
   const garbled = apiRunner({ "/actions/workflows": count(0), "/check-runs": { status: 0, stdout: "<html>rate limited</html>" } });
   assert.equal(repoHasChecks(garbled.runner, "/d", "acme/widgets", "main"), null);
 });
+
+test("repoHasChecks: a parseable answer with no numeric total_count is null (unknown), not zero", () => {
+  assert.equal(repoHasChecks(apiRunner({ "/actions/workflows": { status: 0, stdout: "{}" } }).runner, "/d", "acme/widgets", "main"), null);
+  const later = apiRunner({ "/actions/workflows": count(0), "/check-runs": { status: 0, stdout: JSON.stringify({ total_count: "3" }) } });
+  assert.equal(repoHasChecks(later.runner, "/d", "acme/widgets", "main"), null);
+});

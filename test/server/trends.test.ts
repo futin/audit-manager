@@ -117,6 +117,14 @@ describe('buildTrends', () => {
     expect(t.aging[0]).toMatchObject({ runId: run.runId, firstSeen: '2026-11-20', claim: 'b', status: 'still-open' });
   });
 
+  it.skip('aging carries the finding key (the coverage tag), as agingItem copies every other optional Finding field', () => {
+    // PRODUCT BUG: server/src/rows/trends.ts agingItem drops `key`, so Trends' "Open the longest" never shows the `coverage` tag.
+    const run = runAt('20261130T090000-aaaaaaa');
+    run.findings = [{ ...finding('a', 'still-open', 'Minor', '2026-11-20'), key: 'tests-sync:server/src/x.ts' }];
+    const t = buildTrends([rec(run)], { last: 'all' }, skill, 0, 0);
+    expect(t.aging[0]).toMatchObject({ id: 'a', key: 'tests-sync:server/src/x.ts' });
+  });
+
   it('aging holds exactly the OPEN_STATUSES findings, agreeing with openCounts', () => {
     const run = runAt('20261130T090000-aaaaaaa');
     const statuses: Finding['status'][] = ['new', 'still-open', 'carried-unchanged', 'carried-not-run', 'resolved', 'refuted'];

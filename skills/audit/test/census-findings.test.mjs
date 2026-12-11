@@ -502,6 +502,15 @@ test("tests rows: one finding per state", () => {
   for (const f of findings) assert.deepEqual([f.key, f.severity], [`tests-sync:${f.file}`, "Minor"]);
 });
 
+test("tests rows: a known state with a why the script does not know falls back to the generic row", () => {
+  const coverage = [unmeasured("src/u.js", "bogus"), { path: "src/t.js", state: "stale", why: "bogus" }];
+  const { findings } = fileFindings({ census: testsCensus(coverage), scopePath: "." });
+  assert.deepEqual(rows(findings), [
+    ["src/t.js", 1, "tests-sync reports it stale", "tests-sync: stale"],
+    ["src/u.js", 1, "tests-sync reports it unmeasured", "tests-sync: unmeasured"],
+  ]);
+});
+
 test("tests rows: fresh wording", () => {
   const coverage = [
     { path: "src/a.js", state: "below", loaded: true, lines: [70, 100], branches: [6, 10], uncovered: "12-15" },
@@ -529,6 +538,9 @@ test("tests bullets", () => {
   assert.deepEqual(bullets(testsCensus(three, fresh())), ["tests coverage measured fresh at def5678: 1/3 covered"]);
   assert.deepEqual(bullets(testsCensus([unmeasured("src/b.js", "no-snapshot")], { measured: null, counts: { covered: 0, below: 0, stale: 0, unmeasured: 1 } })),
     ["tests-sync: no snapshot yet"]);
+  assert.deepEqual(bullets(testsCensus([unmeasured("src/b.js", "snapshot-unreadable")],
+    { measured: null, snapshotError: "snapshot.json is not valid JSON: x", counts: { covered: 0, below: 0, stale: 0, unmeasured: 1 } })), [],
+  "an unreadable snapshot is not 'no snapshot yet'");
   assert.deepEqual(bullets(testsCensus(three, { suitesFailed: ["unit", "e2e"] })), [
     "tests coverage from .tests-sync/snapshot.json measured at abc1234: 1/3 covered",
     "tests-sync: snapshot abc1234 records failed suites: unit, e2e — coverage treated as unmeasured",

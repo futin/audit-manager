@@ -109,6 +109,11 @@ test("freeReportName: the landing file already at the default tip with the landi
   assert.equal(freeReportName(dir, REC, "RUN-L", "main"), REC);
 });
 
+test("freeReportName: an unparsable record at the landing name on the default branch counts as taken", () => {
+  const dir = landing({ [REC]: "<<<< not json" }, { "audits/2026-12-09-audit-L.json": record("RUN-L") });
+  assert.equal(freeReportName(dir, REC, "RUN-L", "main"), "audits/2026-12-09-audit-2.json");
+});
+
 test("freeReportName: a .md held on the default branch without a .json of the landing run id is taken", () => {
   const dir = landing({ "audits/2026-12-09-audit.md": "# d\n" }, { [REC]: record("RUN-L") });
   assert.equal(freeReportName(dir, REC, "RUN-L", "main"), "audits/2026-12-09-audit-2.json");

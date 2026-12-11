@@ -35,6 +35,12 @@ test("compareRecords: F6 refuted is in no list", () => {
   assert.deepEqual(r, { resolved: [], stillOpen: [], new: [] });
 });
 
+test("compareRecords: a non-graded finding in prev (carried-not-run, resolved, refuted) is not matched; a non-graded one only in next is not new", () => {
+  const prev = { findings: [f("N1", "carried-not-run"), f("N2", "resolved"), f("N3", "refuted")] };
+  const next = { findings: [f("N4", "carried-not-run"), f("N5", "resolved"), f("N6", "refuted"), f("N2", "still-open"), f("N3", "new")] };
+  assert.deepEqual(compareRecords(prev, next, "docs"), { resolved: [], stillOpen: [], new: ["N2", "N3"] });
+});
+
 test("dimScore", () => {
   assert.equal(dimScore({ dimensions: { docs: { score: 72 } } }, "docs"), 72);
   assert.equal(dimScore({ dimensions: {} }, "docs"), null);

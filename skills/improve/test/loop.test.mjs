@@ -420,6 +420,22 @@ test("fix PR red: one CI-fix session on the failing check's log, the driver push
   assert.equal(count(w, /gh pr merge 11 --squash/), 1);
 });
 
+test("fix PR red with a non-Actions check and two checks of one run: a pointer for the first, one log for the second", async () => {
+  const s = setup({ maxRounds: 1 });
+  const status = { __typename: "StatusContext", context: "buildkite/ci", state: "FAILURE", targetUrl: "https://ci.example/b/1" };
+  const noLink = { __typename: "StatusContext", context: "legacy/ci", state: "ERROR" };
+  const sameRun = { ...check("FAILURE"), name: "ci / lint", detailsUrl: "https://github.com/acme/widgets/actions/runs/777/job/10" };
+  const red = { ...VIEW.red, statusCheckRollup: [status, noLink, check("FAILURE"), sameRun] };
+  const w = world(s, { views: { fix: [red, "green"] }, sessions: [writes(roundJson(1)), ciFix(1), finalSession(2)] });
+  await drive(s, w);
+  const text = fs.readFileSync(path.join(s.dir, "logs", "r1-ci.log"), "utf8");
+  assert.match(text, /=== buildkite\/ci: not a GitHub Actions run, no log here; see https:\/\/ci\.example\/b\/1/);
+  assert.match(text, /=== legacy\/ci: not a GitHub Actions run, no log here; see \(no link\)/);
+  assert.equal(text.match(/=== ci \/ test \(run 777\)/g).length, 1);
+  assert.doesNotMatch(text, /ci \/ lint/);
+  assert.equal(count(w, /gh run view 777 --log-failed/), 1);
+});
+
 test("fix PR red twice: failed, the PR left open", async () => {
   const s = setup({ maxRounds: 1 });
   const w = world(s, { views: { fix: ["red"] }, sessions: [writes(roundJson(1)), ciFix(1)] });
