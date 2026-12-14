@@ -30,11 +30,11 @@
 .sv-na > span { background: var(--board); padding: 2px 10px; border-radius: 8px }
 .sv-na-title { font-weight: 600; color: var(--ink2) }
 .sv-body { display: flex; flex-direction: column; gap: 11px; flex: 1 }
-.sv-head { display: flex; align-items: center; gap: 10px }
-.sv-head .pill.sv-k { flex: none }
+.sv-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px }
+.sv-tail { display: flex; align-items: center; gap: 10px; flex: none; margin-left: auto }
 .gr.sv-lg { width: 40px; height: 36px; border-radius: 10px; font-size: 19px }
 .gr.sv-stale { box-shadow: 0 0 0 2px var(--strip), 0 0 0 3.5px var(--amber) }
-.sv-on { min-width: 0; white-space: normal; line-height: 1.15 }
+.sv-on { flex: 1 1 0; min-width: min-content; line-height: 1.15 }
 .sv-prov { display: flex; align-items: center; gap: 5px; margin-top: -4px }
 .sv-provw { color: var(--amber-ink); font-weight: 600 }
 .sv-ovprov { vertical-align: 2px }

@@ -122,11 +122,13 @@ export function DimensionCard({ dim, entry, heldBy, overall, openHref, staleDays
           <GradeChip grade={entry.grade} className={stale ? 'sv-lg sv-stale' : 'sv-lg'} />
           <span className="sv-score">{entry.score}</span>
           <span className="xs muted sv-on" title="Share of this dimension's files the auditors have read at their current version (coverage ledger)">
-            {entry.readShare === null ? 'no coverage ledger' : `on ${shownPct(entry.readShare)}% of files`}
+            {/* non-breaking spaces keep each phrase whole, so the note wraps only between `on N%` and `of files` */}
+            {entry.readShare === null ? 'no\u00a0coverage ledger' : `on\u00a0${shownPct(entry.readShare)}% of\u00a0files`}
           </span>
-          <span className="rv-sp" />
-          <span className="pill sv-k">{entry.depth}</span>
-          <span className="xs muted sv-day">{formatDay(entry.runDay, today)}</span>
+          <span className="sv-tail">
+            <span className="pill sv-k">{entry.depth}</span>
+            <span className="xs muted sv-day">{formatDay(entry.runDay, today)}</span>
+          </span>
         </div>
         <ReadShareBar share={entry.readShare} firmPct={firmReadPct} grade={entry.grade} inScope={entry.inScope} />
         {isProvisional(entry.readShare, firmReadPct) && (
