@@ -53,8 +53,45 @@ export function writeLaunch(file, record) {
   }
 }
 
-/** Every readable schema-1 record under `<home>/launches` (of `repo` when given); unreadable or other-schema files are counted in `skipped` and named in `skippedFiles`. */
-export function listLaunches(home, repo) {
+/**
+ * A read cache for `listLaunches`, `listLoops` and `isRepoBusy`, for a process that asks again and again (the board's 5 s poll): the parsed result of each
+ * file by absolute path, reused while the file's identity on disk is unchanged. One cache serves every repo. Callers must not change what they are handed.
+ */
+export const newReadCache = () => ({ launches: new Map(), loops: new Map() });
+
+/**
+ * `read(file)`, or the result `map` holds for it when the file is still the one that was read. Every writer renames a temp file into place, so `ino` tells
+ * apart two versions of one size and mtime; `ctimeMs` tells apart a file whose permissions were fixed. Undefined, and the entry dropped, when the file is gone.
+ * The stat comes before the read: a write between the two leaves an older identity in the cache, and the next call reads again.
+ */
+function cachedRead(map, file, read) {
+  if (!map) return read(file);
+  let st;
+  try {
+    st = fs.statSync(file);
+  } catch {
+    map.delete(file);
+    return undefined;
+  }
+  const held = map.get(file);
+  if (held && held.ino === st.ino && held.size === st.size && held.mtimeMs === st.mtimeMs && held.ctimeMs === st.ctimeMs) return held.result;
+  const result = read(file);
+  map.set(file, { ino: st.ino, size: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, result });
+  return result;
+}
+
+/** Drops the entries of files the directory no longer lists, so a cache never outgrows it. */
+function dropUnlisted(map, files) {
+  if (!map) return;
+  const listed = new Set(files);
+  for (const file of map.keys()) if (!listed.has(file)) map.delete(file);
+}
+
+/**
+ * Every readable schema-1 record under `<home>/launches` (of `repo` when given); unreadable or other-schema files are counted in `skipped` and named in
+ * `skippedFiles`. With a `cache` (`newReadCache`), an unchanged file is not read again.
+ */
+export function listLaunches(home, repo, cache) {
   const dir = launchesDir(home);
   let names = [];
   try {
@@ -65,9 +102,11 @@ export function listLaunches(home, repo) {
   const launches = [];
   const skippedFiles = [];
   let skipped = 0;
-  for (const name of names.sort()) {
-    const file = path.join(dir, name);
-    const read = readLaunch(file);
+  const files = names.sort().map((name) => path.join(dir, name));
+  dropUnlisted(cache?.launches, files);
+  for (const file of files) {
+    const read = cachedRead(cache?.launches, file, readLaunch);
+    if (read === undefined) continue;
     if (read.error) {
       skipped++;
       skippedFiles.push(file);
@@ -192,28 +231,33 @@ export function liveness({ launch, loop, now }) {
   return noWord ? { state: "live", noWord: true, quietMin: r.quietMin } : { state: "live", noWord: false };
 }
 
-function readLoop(home, loopId) {
-  if (typeof loopId !== "string" || loopId === "" || loopId.includes("/") || loopId.includes("\\") || loopId.includes("..")) return null;
+function readLoop(file) {
   try {
-    const loop = JSON.parse(fs.readFileSync(path.join(home, "improve", loopId, "loop.json"), "utf8"));
+    const loop = JSON.parse(fs.readFileSync(file, "utf8"));
     return isObject(loop) ? loop : null;
   } catch {
     return null;
   }
 }
 
-/** The schema-1 `loop.json` files of `repo` under `<home>/improve/*`, as `{ id, file, loop }` (`id` the directory name); a missing, unparsable or other-schema file is skipped. */
-export function listLoops(home, repo) {
+/**
+ * The schema-1 `loop.json` files under `<home>/improve/*` (of `repo` when given), as `{ id, file, loop }` (`id` the directory name); a missing, unparsable
+ * or other-schema file is skipped. With a `cache` (`newReadCache`), an unchanged file is not read again.
+ */
+export function listLoops(home, repo, cache) {
+  const root = path.join(home, "improve");
   let ids = [];
   try {
-    ids = fs.readdirSync(path.join(home, "improve")).sort();
+    ids = fs.readdirSync(root).sort();
   } catch {
-    return [];
+    /* no directory yet */
   }
+  const loops = ids.filter((id) => !id.includes("\\") && !id.includes("..")).map((id) => ({ id, file: path.join(root, id, "loop.json") }));
+  dropUnlisted(cache?.loops, loops.map((l) => l.file));
   const out = [];
-  for (const id of ids) {
-    const loop = readLoop(home, id);
-    if (loop && loop.schema === 1 && loop.repo === repo) out.push({ id, file: path.join(home, "improve", id, "loop.json"), loop });
+  for (const { id, file } of loops) {
+    const loop = cachedRead(cache?.loops, file, readLoop);
+    if (loop && loop.schema === 1 && (repo === undefined || loop.repo === repo)) out.push({ id, file, loop });
   }
   return out;
 }
@@ -275,17 +319,17 @@ export function oneRunPerDimension(busy, dims) {
 /**
  * Whether `repo` has a live run: a live launch record, or a live loop.json however it was started. `exceptLaunchId` skips that record and its loop. With
  * `dims`, only runs whose claim (`claimOf`) intersects them count. Busy answers with every such run as `holders` (launch records first, then unpaired
- * loops); `what`, `launchId` and `loopId` are the first holder's.
+ * loops); `what`, `launchId` and `loopId` are the first holder's. `cache` goes to both listings and never changes the answer.
  */
-export function isRepoBusy(home, repo, now, { exceptLaunchId, dims } = {}) {
-  const loops = listLoops(home, repo).map(({ id, loop }) => ({ ...loop, loopId: id }));
+export function isRepoBusy(home, repo, now, { exceptLaunchId, dims, cache } = {}) {
+  const loops = listLoops(home, repo, cache).map(({ id, loop }) => ({ ...loop, loopId: id }));
   const claimed = new Set();
   const holders = [];
   const hold = (what, claim, ids) => {
     if (Array.isArray(dims) && dims.length > 0 && !claim.some((d) => dims.includes(d))) return;
     holders.push({ what, dims: claim, ...ids });
   };
-  for (const { record } of listLaunches(home, repo).launches) {
+  for (const { record } of listLaunches(home, repo, cache).launches) {
     const loop = pairLoop(record, loops);
     if (record.loopId) claimed.add(record.loopId);
     if (loop) claimed.add(loop.loopId);

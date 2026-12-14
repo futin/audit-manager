@@ -140,7 +140,9 @@ export function storedState(records) {
   const ordered = distinctRecords(records);
   for (let i = ordered.length - 1; i >= 0; i--) {
     const basis = ordered[i].run.state?.basis;
-    if (Array.isArray(basis) && basis.length === ordered.length && ordered.every((r) => basis.includes(r.run.runId))) return ordered[i].run.state;
+    if (!Array.isArray(basis) || basis.length !== ordered.length) continue;
+    const ids = new Set(basis);
+    if (ordered.every((r) => ids.has(r.run.runId))) return ordered[i].run.state;
   }
   return null;
 }

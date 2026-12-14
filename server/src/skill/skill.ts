@@ -52,17 +52,21 @@ export type StateModule = {
 };
 
 /** `skills/audit/launch-record.mjs` as the board uses it: the launch record's one reader/writer, its liveness rule and the one-run-per-repo gate. */
+/** `newReadCache`'s: parsed launch records and loops by absolute path, opaque to the server. */
+export type ReadCache = { launches: Map<string, unknown>; loops: Map<string, unknown> };
+
 export type LaunchRecordModule = {
+  newReadCache(): ReadCache;
   newLaunchId(date: Date, hex6: string): string;
   launchFile(home: string, launchId: string): string;
   readLaunch(file: string): { record: Record<string, unknown> } | { error: string };
   writeLaunch(file: string, record: Record<string, unknown>): void;
-  listLaunches(home: string, repo?: string): { launches: { file: string; record: LaunchRec }[]; skipped: number; skippedFiles: string[] };
-  listLoops(home: string, repo: string): { id: string; file: string; loop: LoopRec }[];
+  listLaunches(home: string, repo?: string, cache?: ReadCache): { launches: { file: string; record: LaunchRec }[]; skipped: number; skippedFiles: string[] };
+  listLoops(home: string, repo?: string, cache?: ReadCache): { id: string; file: string; loop: LoopRec }[];
   updateLaunch(file: string, writer: 'board' | 'skill', patch: Record<string, unknown>, now: Date): { record: Record<string, unknown> } | { error: string };
   liveness(args: { launch: LaunchRec; loop?: LoopRec | null; now: Date }): Liveness;
   pairLoop<L extends { loopId: string; launch?: string }>(record: { launchId?: string; loopId?: string }, loops: L[]): L | null;
-  isRepoBusy(home: string, repo: string, now: Date, opts?: { exceptLaunchId?: string; dims?: string[] }): { busy: false } | { busy: true; what: string; launchId?: string; loopId?: string; holders: { what: string; dims: string[]; launchId?: string; loopId?: string }[] };
+  isRepoBusy(home: string, repo: string, now: Date, opts?: { exceptLaunchId?: string; dims?: string[]; cache?: ReadCache }): { busy: false } | { busy: true; what: string; launchId?: string; loopId?: string; holders: { what: string; dims: string[]; launchId?: string; loopId?: string }[] };
   oneRunPerDimension(busy: { holders: { what: string; dims: string[] }[] }, dims: string[]): string;
 };
 

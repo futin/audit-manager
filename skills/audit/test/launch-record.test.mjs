@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { claimOf, isRepoBusy, oneRunPerDimension, launchFile, launchesDir, liveness, listLaunches, listLoops, newLaunchId, pairLoop, readLaunch, updateLaunch, writeLaunch } from "../launch-record.mjs";
+import { claimOf, isRepoBusy, oneRunPerDimension, launchFile, launchesDir, liveness, listLaunches, listLoops, newLaunchId, newReadCache, pairLoop, readLaunch, updateLaunch, writeLaunch } from "../launch-record.mjs";
 
 const T = new Date("2026-12-04T12:00:00Z");
 const ago = (min) => new Date(T.getTime() - min * 60_000).toISOString();
@@ -380,4 +380,149 @@ test("oneRunPerDimension: the refusal copy, shared dims in DIMENSIONS order", ()
     holders: [{ what: "docs", dims: ["docs"] }, { what: "An audit of 2 dimensions", dims: ["tests", "security"] }],
   };
   assert.equal(oneRunPerDimension(two, ["security", "docs", "db"]), "docs, An audit of 2 dimensions are running on this repo: one run per dimension (docs, security)");
+});
+
+// ---- the read cache ----
+
+/** Runs `fn` and returns `{ value, reads }`, `reads` the files under `dir` it read. */
+const readsUnder = (dir, fn) => {
+  const spy = mock.method(fs, "readFileSync");
+  try {
+    const value = fn();
+    return { value, reads: spy.mock.calls.map((c) => String(c.arguments[0])).filter((f) => f.startsWith(dir + path.sep)) };
+  } finally {
+    spy.mock.restore();
+  }
+};
+
+/** Rewrites a loop.json the way the driver does: a temp file renamed into place. */
+const renameLoop = (home, id, loop) => {
+  const file = path.join(home, "improve", id, "loop.json");
+  fs.writeFileSync(`${file}.tmp`, JSON.stringify({ schema: 1, ...loop }));
+  fs.renameSync(`${file}.tmp`, file);
+};
+
+test("listLaunches answers the same with and without a cache, and one cache serves every repo", () => {
+  const home = tmpHome();
+  putLaunch(home, "a1", { repo: "/A" });
+  putLaunch(home, "b1", { repo: "/B" });
+  fs.writeFileSync(path.join(launchesDir(home), "bad.json"), "{");
+  const cache = newReadCache();
+  const plain = listLaunches(home, "/A");
+  assert.deepEqual(plain.launches.map((l) => l.record.launchId), ["a1"]);
+  assert.equal(plain.skipped, 1);
+  assert.deepEqual(plain.skippedFiles, [path.join(launchesDir(home), "bad.json")]);
+  assert.deepEqual(listLaunches(home, "/A", cache), plain);
+  assert.deepEqual(listLaunches(home, "/A", cache), plain);
+  assert.deepEqual(listLaunches(home, "/B", cache), listLaunches(home, "/B"));
+});
+
+test("a cached listLaunches reads no unchanged file again, the unreadable ones included", () => {
+  const home = tmpHome();
+  putLaunch(home, "a", {});
+  putLaunch(home, "b", {});
+  fs.writeFileSync(path.join(launchesDir(home), "bad.json"), "{");
+  const cache = newReadCache();
+  assert.equal(readsUnder(launchesDir(home), () => listLaunches(home, undefined, cache)).reads.length, 3);
+  const again = readsUnder(launchesDir(home), () => listLaunches(home, undefined, cache));
+  assert.deepEqual(again.reads, []);
+  assert.equal(again.value.launches.length, 2);
+  assert.equal(again.value.skipped, 1);
+});
+
+test("a cached listLaunches sees a record rewritten at the same byte length and the same mtime", () => {
+  const home = tmpHome();
+  const at = new Date("2026-12-04T11:00:00Z");
+  const file = launchFile(home, "a");
+  putLaunch(home, "a", { status: "starting", reason: "" });
+  fs.utimesSync(file, at, at);
+  const { size } = fs.statSync(file);
+  const cache = newReadCache();
+  listLaunches(home, undefined, cache);
+  putLaunch(home, "a", { status: "refused", reason: "x" });
+  fs.utimesSync(file, at, at);
+  assert.equal(fs.statSync(file).size, size);
+  assert.equal(listLaunches(home, undefined, cache).launches[0].record.status, "refused");
+});
+
+test("a cached listLaunches drops a deleted record, from the answer and from the cache", () => {
+  const home = tmpHome();
+  putLaunch(home, "a", {});
+  putLaunch(home, "b", {});
+  const cache = newReadCache();
+  listLaunches(home, undefined, cache);
+  assert.equal(cache.launches.size, 2);
+  fs.rmSync(launchFile(home, "a"));
+  assert.deepEqual(listLaunches(home, undefined, cache).launches.map((l) => l.record.launchId), ["b"]);
+  assert.equal(cache.launches.size, 1);
+});
+
+test("a cached listLaunches lists a file that was unparsable once it is fixed", () => {
+  const home = tmpHome();
+  fs.mkdirSync(launchesDir(home), { recursive: true });
+  fs.writeFileSync(launchFile(home, "a"), "{");
+  const cache = newReadCache();
+  assert.equal(listLaunches(home, undefined, cache).skipped, 1);
+  putLaunch(home, "a", {});
+  const fixed = listLaunches(home, undefined, cache);
+  assert.equal(fixed.skipped, 0);
+  assert.equal(fixed.launches.length, 1);
+});
+
+test("with a cache, a file that vanishes between the listing and the stat is absent, not skipped", () => {
+  const home = tmpHome();
+  putLaunch(home, "a", {});
+  putLoop(home, "lp", { repo: "/r", dimension: "docs" });
+  const cache = newReadCache();
+  listLaunches(home, undefined, cache);
+  listLoops(home, undefined, cache);
+  const spy = mock.method(fs, "statSync", () => {
+    throw Object.assign(new Error("gone"), { code: "ENOENT" });
+  });
+  try {
+    assert.deepEqual(listLaunches(home, undefined, cache), { launches: [], skipped: 0, skippedFiles: [] });
+    assert.deepEqual(listLoops(home, undefined, cache), []);
+  } finally {
+    spy.mock.restore();
+  }
+  assert.equal(cache.launches.size, 0);
+  assert.equal(cache.loops.size, 0);
+});
+
+test("listLoops without a repo returns every repo's loops; a cache re-reads only a rewritten loop.json and drops a deleted one", () => {
+  const home = tmpHome();
+  putLoop(home, "l1", { repo: "/A", dimension: "docs" });
+  putLoop(home, "l2", { repo: "/B", dimension: "docs" });
+  assert.deepEqual(listLoops(home).map((l) => l.id), ["l1", "l2"]);
+  assert.deepEqual(listLoops(home, "/B").map((l) => l.id), ["l2"]);
+  const cache = newReadCache();
+  const root = path.join(home, "improve");
+  assert.deepEqual(listLoops(home, undefined, cache), listLoops(home));
+  const again = readsUnder(root, () => listLoops(home, "/A", cache));
+  assert.deepEqual(again.reads, []);
+  assert.deepEqual(again.value.map((l) => l.id), ["l1"]);
+  renameLoop(home, "l1", { repo: "/A", dimension: "docs", outcome: "reached" });
+  const changed = readsUnder(root, () => listLoops(home, undefined, cache));
+  assert.deepEqual(changed.reads, [path.join(root, "l1", "loop.json")]);
+  assert.equal(changed.value[0].loop.outcome, "reached");
+  fs.rmSync(path.join(root, "l2"), { recursive: true });
+  assert.deepEqual(listLoops(home, undefined, cache).map((l) => l.id), ["l1"]);
+  assert.equal(cache.loops.size, 1);
+});
+
+test("isRepoBusy answers the same with a cache, and reads nothing twice", () => {
+  const cache = newReadCache();
+  const home = tmpHome();
+  const both = () => {
+    const plain = isRepoBusy(home, "/r", T);
+    assert.deepEqual(isRepoBusy(home, "/r", T, { cache }), plain);
+    return plain;
+  };
+  assert.deepEqual(both(), { busy: false });
+  putLaunch(home, "L1", { status: "refused" });
+  putLoop(home, "lp", { repo: "/r", dimension: "docs", beat: ago(1) });
+  assert.equal(both().what, "docs");
+  assert.deepEqual(readsUnder(home, () => isRepoBusy(home, "/r", T, { cache })).reads, []);
+  renameLoop(home, "lp", { repo: "/r", dimension: "docs", beat: ago(1), outcome: "reached" });
+  assert.deepEqual(both(), { busy: false });
 });

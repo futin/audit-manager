@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
@@ -240,6 +240,41 @@ describe('launch routes', () => {
     it('no records', async () => {
       expect((await live().expect(200)).body).toEqual({ live: false, repo: null, dims: {}, allowAutoMerge: null, busy: { repo: null, dims: {}, several: null } });
       await http().get('/api/rows/nope/live').expect(404, { message: 'No such repo.', code: 'no-such-repo' });
+    });
+
+    it('a record changed on disk between two polls shows on the second, and a deleted one draws nothing', async () => {
+      const skill = app.get<Skill>(SKILL);
+      writeRecord('L1', { kind: 'improve', dim: 'tests' });
+      const before = (await live().expect(200)).body;
+      expect(before.live).toBe(true);
+      expect(Object.keys(before.dims)).toEqual(['tests']);
+      const file = skill.launch.launchFile(home, 'L1');
+      const read = skill.launch.readLaunch(file);
+      if ('error' in read) throw new Error(read.error);
+      skill.launch.writeLaunch(file, { ...read.record, status: 'refused', reason: 'no audit' });
+      const refused = (await live().expect(200)).body;
+      expect(refused.live).toBe(false);
+      expect(refused.busy.repo).toBeNull();
+      expect(refused.dims.tests).not.toEqual(before.dims.tests);
+      rmSync(file);
+      expect((await live().expect(200)).body).toMatchObject({ live: false, repo: null, dims: {} });
+    });
+
+    it('an unchanged second poll reads no launch record and no loop.json again', async () => {
+      writeRecord('L1', { kind: 'improve', dim: 'tests', loopId: 'lp' });
+      writeLoop('lp', { launch: 'L1' });
+      const own = (p: unknown) => ['launches', 'improve'].some((d) => String(p).startsWith(join(home, d)));
+      const spy = jest.spyOn(fs, 'readFileSync');
+      try {
+        const first = (await live().expect(200)).body;
+        // One read per file although the request lists twice (the view, then the busy gate): both go through the one cache.
+        expect(spy.mock.calls.filter((c) => own(c[0])).length).toBe(2);
+        spy.mockClear();
+        expect((await live().expect(200)).body).toEqual(first);
+        expect(spy.mock.calls.filter((c) => own(c[0]))).toEqual([]);
+      } finally {
+        spy.mockRestore();
+      }
     });
 
     it('a Measure with no dims draws one summary box and no card box, before and after the loop names its dims', async () => {

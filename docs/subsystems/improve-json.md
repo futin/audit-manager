@@ -40,7 +40,7 @@ A loop is *running* while it has no `outcome` and its recorded `pid` is alive (s
 | `step.waitUntil` | string | Only while the driver waits out the account's usage limit (a session stopped by it before writing its report): the ISO time it will replay the step, the limit's reset plus two minutes. Cleared when the wait ends, and by a driver that resumes the loop. |
 | `rounds` | array | *checked:* an array (empty before the first round ends). One entry per round, below. |
 | `outcome` | string | Once done: `reached`, `needs-human`, `budget`, `stalled`, `failed` or `stopped`; a Measure ends `merged` (its audits PR squash-merged), `opened` (the PR left open because the repo does not allow auto-merge), `failed` or `stopped`. |
-| `reason` | string | One line explaining `outcome`; a failed or stopped loop names its kept worktree here. A usage limit the driver did not wait out reads `<where>: usage limit reached (<type>, resets <ISO time>): <the session's own message>`. |
+| `reason` | string | One line explaining `outcome`; a failed or stopped loop names its kept worktree here (how it goes: [Retention](#retention)). A usage limit the driver did not wait out reads `<where>: usage limit reached (<type>, resets <ISO time>): <the session's own message>`. |
 | `conflicts` | string[] | Only when a PR ended conflicted: the conflicting files. |
 | `pid` | integer | The driver's process id. |
 | `beat` | ISO timestamp | *checked* as a string when present. Rewritten with every state write and at least every 60 s while the driver runs, including while it waits on a session or a check. The board calls a loop lost when it is older than 5 minutes; a file without one is aged from `startedAt`. |
@@ -193,6 +193,30 @@ for checks as usual (a red check may still get the CI-fix session). The fields a
   "note": "server/app.ts: kept both loops' new imports; the docs loop's change to the same function was folded into the tests loop's version"
 }
 ```
+
+## Retention
+
+`skills/improve/prune.mjs` removes ended runs from `AM_HOME`. A run is what the board draws as one: a launch record (`launches/<id>.json` and its `.lock`) with
+the loop directory it pairs with, or a loop no record names. Both go together. A run is removed when all of these hold:
+
+- it is not live, and its loop, if it has one, has an `outcome` (an unfinished loop can still be resumed, so `resume` or `abandon` it first);
+- its last activity, the latest of the record's `updatedAt`, `startedAt`, `beat` and the loop's `endedAt`, `beat`, `startedAt`, is more than 30 days ago;
+- every older run of the same repo is removed too. The board gives a dimension's box to its newest run, so pruning stops at a repo's first kept run rather
+  than bring back a box the user had moved past.
+
+A launch record or `loop.json` that cannot be read, or of another schema, is never touched, nor is a loop directory without a `loop.json`.
+
+It runs in two ways:
+
+- **Automatically**, when `loop.mjs start` or `loop.mjs measure` starts a loop. A run that still has a worktree (`wt-r*` in its loop directory) is kept. A
+  failure prints one `prune: <message>` line on stderr and the loop starts anyway.
+- **By hand**, `node skills/improve/loop.mjs prune [--days <N>] [--dry-run]`, over every repo. `--days` (1–3650, default 30) moves the window for that run.
+  Worktrees go too, through `git worktree remove` without `--force`: one with modified or untracked files keeps its run, and the line says so. When the repo
+  itself no longer exists, the worktree directory is deleted directly.
+
+To remove one failed or stopped loop's worktree sooner, take its path from `reason` and run `git -C <repo> worktree remove <loop dir>/wt-r<n>` (add `--force`
+to give up uncommitted changes), then delete the loop directory. The loop's local `improve/<loopId>/…` or `measure/<loopId>` branches stay in the repo
+either way.
 
 ## Failure reasons of parallel runs
 
