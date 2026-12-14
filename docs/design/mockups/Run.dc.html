@@ -93,6 +93,9 @@ a.st:hover{background:var(--strip-hi)}
 .rl-s{font-size:17px;font-weight:700;width:30px;flex:none;letter-spacing:-.01em}
 .rl-w{display:flex;flex-direction:column;gap:2px;min-width:0}
 .led{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
+.tw{position:relative;display:block}
+.tick{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--ink);border-radius:1px}
+.provw{color:var(--amber-ink);font-weight:600}
 .flist{display:flex;flex-direction:column}
 .frow{align-items:flex-start;gap:12px;padding:12px 8px;border-radius:0}
 .frow:hover{background:var(--strip-hi);border-radius:10px;border-bottom-color:transparent}
@@ -209,7 +212,7 @@ kbd{font-family:inherit;font-size:10.5px;font-weight:600;border:1px solid var(--
       <div class="row" style="gap:12px;align-items:stretch;flex-wrap:wrap">
         <span class="gr big gG" style="align-self:center">B</span>
         <div class="stats sum">
-          <div class="st" data-tip="Capped by fe-be: 63 + 15. The average of the 4 measured dimensions is 88."><b>78</b><span>overall · this run</span></div>
+          <div class="st" data-tip="Capped by fe-be: 63 + 15. The average of the 4 measured dimensions is 88. Provisional: fe-be and docs are under 80% read."><b>78 <span class="provw" style="font-size:11px;letter-spacing:0">provisional</span></b><span>overall · this run</span></div>
           <a class="st" href="State.dc.html" data-tip="The repo's state once this run was applied: every dimension's latest measurement, whichever run made it."><b><span class="gr sm gG" style="font-size:11px;color:var(--green)">B</span>78</b><span>state after run ›</span></a>
           <div class="st" data-tip="Tier deep. Incremental: changed files, their importers and a ~15% re-check. security ran full — census unavailable."><b>deep</b><span>incremental</span></div>
           <div class="st" data-tip="66,683 lines of source · 189,949 lines in total"><b>66.7K</b><span>source LOC</span></div>
@@ -233,7 +236,7 @@ kbd{font-family:inherit;font-size:10.5px;font-weight:600;border:1px solid var(--
           <div class="n {{d.rowCls}}"><span class="{{d.chN}}">{{d.chTxt}}</span></div>
           <div class="n {{d.rowCls}}"><span class="{{d.imN}}">{{d.imTxt}}</span></div>
           <div class="n {{d.rowCls}}"><span class="{{d.reN}}">{{d.reTxt}}</span></div>
-          <div class="{{d.rowCls}}"><sc-if value="{{d.hasLedger}}" hint-placeholder-val="{{true}}"><div class="led" title="{{d.ledTip}}"><div class="row xs" style="gap:6px"><b style="font-size:13px">{{d.readFiles}}</b><span class="muted">of {{d.total}} files</span><span class="sp"></span><b class="ink2">{{d.read}}%</b></div><span class="bar"><i class="bL" style="width:{{d.read}}%"></i></span></div></sc-if><sc-if value="{{d.noLedger}}" hint-placeholder-val="{{false}}"><span class="xs muted">no coverage ledger</span></sc-if></div>
+          <div class="{{d.rowCls}}"><sc-if value="{{d.hasLedger}}" hint-placeholder-val="{{true}}"><div class="led" title="{{d.ledTip}}"><div class="row xs" style="gap:6px"><b style="font-size:13px">{{d.readFiles}}</b><span class="muted">of {{d.total}} files</span><span class="sp"></span><sc-if value="{{d.prov}}" hint-placeholder-val="{{false}}"><span class="provw">provisional ·</span></sc-if><b class="ink2">{{d.read}}%</b></div><span class="tw"><span class="bar"><i class="bL" style="width:{{d.read}}%"></i></span><span class="tick" style="left:80%"></span></span></div></sc-if><sc-if value="{{d.noLedger}}" hint-placeholder-val="{{false}}"><span class="xs muted">no coverage ledger</span></sc-if></div>
           <div class="{{d.rowCls}}"><sc-if value="{{d.ran}}" hint-placeholder-val="{{true}}"><button class="found" type="button" onClick="{{d.pick}}" title="Show this dimension's findings below"><span class="sev"><span class="{{d.cSv}}">{{d.C}} C</span><span class="{{d.iSv}}">{{d.I}} I</span><span class="{{d.mSv}}">{{d.M}} M</span></span><span class="sp"></span><span class="muted go">›</span></button></sc-if></div>
         </sc-for>
       </div></div>
@@ -388,7 +391,8 @@ class Component extends DCLogic {
       return { ...d, ran, out, skipped, g, cls: gcls(g), barCls: 'b' + gcls(g).slice(1), score: skipped ? '' : d.score, pct: ran ? d.score : 0,
         rowCls: ran ? '' : 'dim', modeCls: full ? 'k' : '', modeTxt: ran ? d.mode : out ? 'not in run' : 'skipped',
         hasLedger: ran && d.read !== null, noLedger: ran && d.read === null, readFiles: d.read, read: share,
-        ledTip: 'The auditors have read ' + d.read + ' of the ' + d.total + ' files in this dimension’s scope so far (' + share + '%), counting every run',
+        prov: ran && d.read !== null && share < 80,
+        ledTip: 'The auditors have read ' + d.read + ' of the ' + d.total + ' files in this dimension’s scope so far (' + share + '%), counting every run' + (ran && d.read !== null && share < 80 ? '. Under 80% (Settings), the score counts findings in read files only: provisional' : ''),
         line: ran ? d.summary : out ? 'on State · measured ' + d.date : d.note,
         chN: ch.c, chTxt: ch.t, imN: im.c, imTxt: im.t, reN: re.c, reTxt: re.t,
         cSv: 'sv ' + (d.C ? 'c' : 'z'), iSv: 'sv ' + (d.I ? 'i' : 'z'), mSv: 'sv ' + (d.M ? '' : 'z'),

@@ -1,13 +1,13 @@
 # Mock audit — the board as currently designed
 
-Source: Design canvas "Audit Manager" (https://claude.ai/artifact/73RHR3qiY4fdzt16HzYzbD), its one page `Audit board — current`, canvas Version 27 (State and StateRunModal: version 1796911396-8e74, 2026-12-10). The
+Source: Design canvas "Audit Manager" (https://claude.ai/artifact/73RHR3qiY4fdzt16HzYzbD), its one page `Audit board — current`, canvas Version 27 (State and StateRunModal: version 1796911396-8e74, 2026-12-10; State, Run and Settings: version 1797268252-6527, 2026-12-14). The
 `.dc.html` files here are that page's boards; `html/` holds static renders of them, made by `node docs/design/render-mocks.mjs` (initial state, no
 interaction). This folder and the canvas always hold the latest design only; older versions live in git history and the canvas's version list.
 
 **The spec wins.** Where a mock and a spec disagree, build what the spec says. Every known difference is listed below, with the spec that owns it;
 anything not listed, the mock is the layout to match. A spec that changes the design updates the boards here and its rows below in the same branch.
 
-Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-design.md), **HS** = [health score](../../superpowers/specs/2026-11-30-health-score-design.md), **CR** = [CI + releases](../../superpowers/specs/2026-12-01-ci-release-design.md), **RS** = [repo state](../../superpowers/specs/2026-12-03-repo-state-design.md), **RT** = [Run and Trends redesign](../../superpowers/specs/2026-12-03-run-trends-design.md), **#50** = backlog item [#50](https://github.com/futin/audit-manager/issues/50) (no spec; a bug fix), **BR** = [board Run](../../superpowers/specs/2026-12-04-board-run-design.md), **PB** = [board parallel runs](../../superpowers/specs/2026-12-10-board-parallel-runs-design.md), **CT** = the coverage tag (no spec; a small board change).
+Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-design.md), **HS** = [health score](../../superpowers/specs/2026-11-30-health-score-design.md), **CR** = [CI + releases](../../superpowers/specs/2026-12-01-ci-release-design.md), **RS** = [repo state](../../superpowers/specs/2026-12-03-repo-state-design.md), **RT** = [Run and Trends redesign](../../superpowers/specs/2026-12-03-run-trends-design.md), **#50** = backlog item [#50](https://github.com/futin/audit-manager/issues/50) (no spec; a bug fix), **BR** = [board Run](../../superpowers/specs/2026-12-04-board-run-design.md), **PB** = [board parallel runs](../../superpowers/specs/2026-12-10-board-parallel-runs-design.md), **CT** = the coverage tag (no spec; a small board change), **PS** = [provisional score](../../superpowers/specs/2026-12-14-provisional-score-design.md).
 
 | Spec | Mock | Where | Mock draws | Spec says |
 |---|---|---|---|---|
@@ -99,3 +99,7 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | PB | StateRunModal | busy dimension chip hover | "tests is being improved: one run per dimension" | `busy.dims[d]` (PB §5) |
 | PB | StateRunModal | neutral note (`situation` two loops / audit of fe-be, bugs) | "tests and docs are being improved on this repo, so they are greyed: one run per dimension. Any other dimension can start now." / "An audit of fe-be, bugs is running, so they are greyed: one run per dimension." | names the busy dimensions: "tests, docs are running on this repo, so they are greyed: one run per dimension." / "fe-be, bugs are running on this repo, so they are greyed: one run per dimension." (PB §5) |
 | PB | StateRunModal | red note (`situation` audit of fe-be, bugs) | "An audit of fe-be, bugs is running … Pick one dimension, or improve one." | `busy.several`: "An audit of 2 dimensions is running on this repo: one audit of several dimensions at a time" (PB §4) |
+| PS | State, Run | threshold tick, "80%" texts | a fixed 80 | the Settings `firmReadPct` (PS §Settings) |
+| PS | State | sample read shares | security 35%, bugs 46%, to show the provisional state | live `readShare` |
+| PS | State | read-share bar with a null share | not drawn | empty track, no tick, `no coverage ledger` beside the score; provisional (PS §The rule) |
+| PS | Main, Trends | overall and dimension scores | no provisional marker | unchanged in this round (PS §Non-goals) |

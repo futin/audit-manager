@@ -84,6 +84,9 @@ a.st:hover{background:var(--strip-hi)}
 .rl-s{font-size:17px;font-weight:700;width:30px;flex:none;letter-spacing:-.01em}
 .rl-w{display:flex;flex-direction:column;gap:2px;min-width:0}
 .led{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0}
+.tw{position:relative;display:block}
+.tick{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--ink);border-radius:1px}
+.provw{color:var(--amber-ink);font-weight:600}
 .flist{display:flex;flex-direction:column}
 .frow{align-items:flex-start;gap:12px;padding:12px 8px;border-radius:0}
 .frow:hover{background:var(--strip-hi);border-radius:10px;border-bottom-color:transparent}
@@ -179,7 +182,7 @@ kbd{font-family:inherit;font-size:10.5px;font-weight:600;border:1px solid var(--
       <div class="row" style="gap:12px;align-items:stretch;flex-wrap:wrap">
         <span class="gr big gG" style="align-self:center">B</span>
         <div class="stats sum">
-          <div class="st" data-tip="Capped by fe-be: 63 + 15. The average of the 4 measured dimensions is 88."><b>78</b><span>overall · this run</span></div>
+          <div class="st" data-tip="Capped by fe-be: 63 + 15. The average of the 4 measured dimensions is 88. Provisional: fe-be and docs are under 80% read."><b>78 <span class="provw" style="font-size:11px;letter-spacing:0">provisional</span></b><span>overall · this run</span></div>
           <a class="st" href="State.html" data-tip="The repo's state once this run was applied: every dimension's latest measurement, whichever run made it."><b><span class="gr sm gG" style="font-size:11px;color:var(--green)">B</span>78</b><span>state after run ›</span></a>
           <div class="st" data-tip="Tier deep. Incremental: changed files, their importers and a ~15% re-check. security ran full — census unavailable."><b>deep</b><span>incremental</span></div>
           <div class="st" data-tip="66,683 lines of source · 189,949 lines in total"><b>66.7K</b><span>source LOC</span></div>
@@ -212,7 +215,7 @@ kbd{font-family:inherit;font-size:10.5px;font-weight:600;border:1px solid var(--
           <div class="n "><span class="">10</span></div>
           <div class="n "><span class="">5</span></div>
           <div class="n "><span class="">15</span></div>
-          <div class=""><div class="led" title="The auditors have read 120 of the 300 files in this dimension’s scope so far (40%), counting every run"><div class="row xs" style="gap:6px"><b style="font-size:13px">120</b><span class="muted">of 300 files</span><span class="sp"></span><b class="ink2">40%</b></div><span class="bar"><i class="bL" style="width:40%"></i></span></div></div>
+          <div class=""><div class="led" title="The auditors have read 120 of the 300 files in this dimension’s scope so far (40%), counting every run. Under 80% (Settings), the score counts findings in read files only: provisional"><div class="row xs" style="gap:6px"><b style="font-size:13px">120</b><span class="muted">of 300 files</span><span class="sp"></span><span class="provw">provisional ·</span><b class="ink2">40%</b></div><span class="tw"><span class="bar"><i class="bL" style="width:40%"></i></span><span class="tick" style="left:80%"></span></span></div></div>
           <div class=""><button class="found" type="button" title="Show this dimension's findings below"><span class="sev"><span class="sv z">0 C</span><span class="sv i">2 I</span><span class="sv z">0 M</span></span><span class="sp"></span><span class="muted go">›</span></button></div>
         
           <div class="dim"><div class="rl-w"><b style="font-weight:600">db</b><span class="xs muted" style="line-height:1.35">no datastore in scope</span></div></div>
@@ -230,7 +233,7 @@ kbd{font-family:inherit;font-size:10.5px;font-weight:600;border:1px solid var(--
           <div class="n "><span class="">2</span></div>
           <div class="n "><span class="">1</span></div>
           <div class="n "><span class="">3</span></div>
-          <div class=""><div class="led" title="The auditors have read 180 of the 200 files in this dimension’s scope so far (90%), counting every run"><div class="row xs" style="gap:6px"><b style="font-size:13px">180</b><span class="muted">of 200 files</span><span class="sp"></span><b class="ink2">90%</b></div><span class="bar"><i class="bL" style="width:90%"></i></span></div></div>
+          <div class=""><div class="led" title="The auditors have read 180 of the 200 files in this dimension’s scope so far (90%), counting every run"><div class="row xs" style="gap:6px"><b style="font-size:13px">180</b><span class="muted">of 200 files</span><span class="sp"></span><b class="ink2">90%</b></div><span class="tw"><span class="bar"><i class="bL" style="width:90%"></i></span><span class="tick" style="left:80%"></span></span></div></div>
           <div class=""><button class="found" type="button" title="Show this dimension's findings below"><span class="sev"><span class="sv z">0 C</span><span class="sv z">0 I</span><span class="sv ">2 M</span></span><span class="sp"></span><span class="muted go">›</span></button></div>
         
           <div class="dim"><div class="rl-w"><b style="font-weight:600">tests</b><span class="xs muted" style="line-height:1.35">on State · measured 27 Nov</span></div></div>
@@ -248,7 +251,7 @@ kbd{font-family:inherit;font-size:10.5px;font-weight:600;border:1px solid var(--
           <div class="n "><span class="">4</span></div>
           <div class="n "><span class="z">0</span></div>
           <div class="n "><span class="z">0</span></div>
-          <div class=""><div class="led" title="The auditors have read 35 of the 100 files in this dimension’s scope so far (35%), counting every run"><div class="row xs" style="gap:6px"><b style="font-size:13px">35</b><span class="muted">of 100 files</span><span class="sp"></span><b class="ink2">35%</b></div><span class="bar"><i class="bL" style="width:35%"></i></span></div></div>
+          <div class=""><div class="led" title="The auditors have read 35 of the 100 files in this dimension’s scope so far (35%), counting every run. Under 80% (Settings), the score counts findings in read files only: provisional"><div class="row xs" style="gap:6px"><b style="font-size:13px">35</b><span class="muted">of 100 files</span><span class="sp"></span><span class="provw">provisional ·</span><b class="ink2">35%</b></div><span class="tw"><span class="bar"><i class="bL" style="width:35%"></i></span><span class="tick" style="left:80%"></span></span></div></div>
           <div class=""><button class="found" type="button" title="Show this dimension's findings below"><span class="sev"><span class="sv z">0 C</span><span class="sv z">0 I</span><span class="sv ">2 M</span></span><span class="sp"></span><span class="muted go">›</span></button></div>
         
           <div class="dim"><div class="rl-w"><b style="font-weight:600">bugs</b><span class="xs muted" style="line-height:1.35">on State · measured 27 Nov</span></div></div>
