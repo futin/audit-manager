@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { amHome, findLoops, isRunning, loopDir, newLoopId, readLoop, validateLoop, writeLoop } from "../loop-state.mjs";
+import { amHome, findLoops, isRunning, loopDir, newLoopId, readLoop, readPctOf, validateLoop, writeLoop } from "../loop-state.mjs";
 
 const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "loop-"));
@@ -146,4 +146,13 @@ test("writeLoop: a failed rename throws and leaves no temp file behind", () => {
   assert.throws(() => writeLoop(dir, loop()));
   assert.deepEqual(fs.readdirSync(dir).filter((f) => f.endsWith(".tmp")), []);
   assert.ok(fs.existsSync(path.join(dir, "loop.json", "keep")));
+});
+
+test("target.readPct: checked when present (an integer 1-100), absent reads as 80", () => {
+  const withPct = (readPct) => loop({ target: { score: 100, grade: "A", source: "default", readPct } });
+  assert.deepEqual(validateLoop(withPct(70)), []);
+  assert.equal(readPctOf(withPct(70)), 70);
+  assert.deepEqual(validateLoop(loop()), []);
+  assert.equal(readPctOf(loop()), 80);
+  for (const bad of [0, 101, "80", 79.5]) assert.match(validateLoop(withPct(bad)).join("\n"), /target\.readPct must be an integer from 1 to 100/, `readPct ${JSON.stringify(bad)}`);
 });

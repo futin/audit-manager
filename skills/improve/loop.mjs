@@ -3,7 +3,7 @@
 // behind branch by a local merge, spends one CI-fix session on a red fix PR, squash-merges, measures and applies the stop rules. State lives in
 // loop.json (docs/subsystems/improve-json.md), rewritten at every phase change, so a killed driver resumes from its `step`.
 //
-//   node loop.mjs start --repo <dir> <dimension> [to <target>] [max <N>]    parse, preflight, create the loop, spawn `run` detached
+//   node loop.mjs start --repo <dir> <dimension> [to <target>] [max <N>] [read <pct>]    parse, preflight, create the loop, spawn `run` detached
 //   node loop.mjs run --loop <dir>                                          the driver itself (resumes when loop.json has a `step`)
 //   node loop.mjs status --repo <dir>                                       one line per loop of the repo
 //   node loop.mjs resume --loop <dir>                                       spawn `run` detached for a dead, unfinished loop
@@ -1210,7 +1210,7 @@ export async function runLoop(o) {
 // ---- CLI ----
 
 const USAGE =
-  "usage: loop.mjs start --repo <dir> <dimension> [to <target>] [max <N>] | run --loop <dir> | status --repo <dir> | resume --loop <dir> |" +
+  "usage: loop.mjs start --repo <dir> <dimension> [to <target>] [max <N>] [read <pct>] | run --loop <dir> | status --repo <dir> | resume --loop <dir> |" +
   " abandon --loop <dir> (start also takes --launch <id>) | measure-preflight --repo <dir> [--launch <id>] [deep] [serial] [full] [<dims>] |" +
   " measure-id --repo <dir> | measure --repo <dir> --loop-id <id> --launch <id> [<dims>] |" +
   " prune [--days <N>] [--dry-run]";

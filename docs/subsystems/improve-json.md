@@ -27,6 +27,7 @@ A loop is *running* while it has no `outcome` and its recorded `pid` is alive (s
 | `repo` | string | The main checkout's absolute path, the registry identity. |
 | `dimension` | string | *checked, Improve only.* The one dimension the loop improves. |
 | `target.score` | integer | *checked, Improve only.* The score the loop stops at, 1–100 (default 100). |
+| `target.readPct` | integer | *checked* when present, Improve only: the firm read threshold 1–100 (`read <pct>`, default 80); absent (older loops) reads as 80. |
 | `target.grade`, `target.source` | string | *Improve only.* The target score's letter grade (always set, whether the target was typed as a letter, typed as a score or left to its default), and `typed` or `default`. |
 | `maxRounds` | integer | *Improve only.* Fix rounds allowed, 1–5 (default 3); a Measure loop has none. |
 | `status` | string | *checked.* `round`, `merging`, `measuring` or `done`. |
@@ -64,7 +65,7 @@ score, grade or finding counts.
   "loopId": "20261204T090507-docs-1ddbded",
   "repo": "/Users/me/code/app",
   "dimension": "docs",
-  "target": { "score": 100, "grade": "A", "source": "default" },
+  "target": { "score": 100, "grade": "A", "source": "default", "readPct": 80 },
   "maxRounds": 3,
   "status": "round",
   "step": { "round": 1, "at": "session" },

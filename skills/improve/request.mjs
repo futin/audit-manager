@@ -1,14 +1,16 @@
-// Parses an /improve request: `<dimension> [to <target>] [max <N>]`, the two options in either order.
+// Parses an /improve request: `<dimension> [to <target>] [max <N>] [read <pct>]`, the options in any order.
 import { BANDS, letterOf } from "../audit/grade.mjs";
 import { DIMENSIONS } from "../audit/dimensions.mjs";
+import { DEFAULT_READ_PCT } from "./read-share.mjs";
 
 export const DEFAULT_TARGET = 100;
 export const DEFAULT_MAX_ROUNDS = 3;
 const MAX_ROUNDS_LIMIT = 5;
 
-const USAGE = "usage: /improve <dimension> [to <letter A–E | score 1–100>] [max <1–5>]";
+const USAGE = "usage: /improve <dimension> [to <letter A–E | score 1–100>] [max <1–5>] [read <1–100>]";
 const TARGET_HELP = "target must be a letter A–E or a score 1–100";
 const MAX_HELP = `max must be 1–${MAX_ROUNDS_LIMIT}`;
+const READ_HELP = "read must be an integer from 1 to 100";
 
 const targetOf = (token) => {
   if (token === undefined) return null;
@@ -44,7 +46,7 @@ function parseMeasure(words) {
 }
 
 /**
- * `/improve` tokens → `{ dimension, target: { score, grade, source }, maxRounds }`, or `{ error }` naming the allowed forms. A first token `measure` is the
+ * `/improve` tokens → `{ dimension, target: { score, grade, source, readPct }, maxRounds }`, or `{ error }` naming the allowed forms. A first token `measure` is the
  * Measure form (an audit that ends in an audits-only PR): `{ kind: 'measure', depth, serial, full, dims }`, `dims` null when none are named.
  */
 export function parseRequest(tokens) {
@@ -53,6 +55,7 @@ export function parseRequest(tokens) {
   if (!DIMENSIONS.includes(dimension)) return { error: `dimension must be one of ${DIMENSIONS.join(", ")}. ${USAGE}` };
   let score = null;
   let maxRounds = null;
+  let readPct = null;
   for (let i = 0; i < rest.length; i += 2) {
     const keyword = rest[i];
     const value = rest[i + 1];
@@ -63,11 +66,15 @@ export function parseRequest(tokens) {
       const n = /^\d+$/.test(value ?? "") ? Number(value) : 0;
       if (n < 1 || n > MAX_ROUNDS_LIMIT) return { error: `${MAX_HELP} (got ${value === undefined ? "nothing" : `"${value}"`}). ${USAGE}` };
       maxRounds = n;
+    } else if (keyword === "read" && readPct === null) {
+      const n = /^\d+$/.test(value ?? "") ? Number(value) : 0;
+      if (n < 1 || n > 100) return { error: `${READ_HELP} (got ${value === undefined ? "nothing" : `"${value}"`}). ${USAGE}` };
+      readPct = n;
     } else {
       return { error: `unexpected "${keyword}". ${USAGE}` };
     }
   }
   const typed = score !== null;
   const final = typed ? score : DEFAULT_TARGET;
-  return { dimension, target: { score: final, grade: letterOf(final), source: typed ? "typed" : "default" }, maxRounds: maxRounds ?? DEFAULT_MAX_ROUNDS };
+  return { dimension, target: { score: final, grade: letterOf(final), source: typed ? "typed" : "default", readPct: readPct ?? DEFAULT_READ_PCT }, maxRounds: maxRounds ?? DEFAULT_MAX_ROUNDS };
 }

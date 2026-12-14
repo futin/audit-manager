@@ -2,6 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { registryFile } from "../audit/register.mjs";
+import { DEFAULT_READ_PCT } from "./read-share.mjs";
 
 export const SCHEMA = 1;
 const STATUSES = ["round", "merging", "measuring", "done"];
@@ -20,6 +21,9 @@ export function newLoopId(date, dim, sha) {
   return `${stamp}-${dim}-${String(sha).slice(0, 7)}`;
 }
 
+/** The loop's firm read threshold: the recorded `target.readPct`, or the default for a loop an older driver wrote. */
+export const readPctOf = (loop) => loop?.target?.readPct ?? DEFAULT_READ_PCT;
+
 /** Problems with a loop.json, as sentences; empty when it is valid. */
 export function validateLoop(loop) {
   if (!isObject(loop)) return ["loop.json is not an object"];
@@ -34,6 +38,8 @@ export function validateLoop(loop) {
     if (typeof loop.dimension !== "string" || loop.dimension === "") errors.push("dimension is missing");
     const score = loop.target?.score;
     if (!Number.isInteger(score) || score < 1 || score > 100) errors.push("target.score must be an integer from 1 to 100");
+    const readPct = loop.target?.readPct;
+    if (readPct !== undefined && (!Number.isInteger(readPct) || readPct < 1 || readPct > 100)) errors.push("target.readPct must be an integer from 1 to 100");
   }
   if (!STATUSES.includes(loop.status)) errors.push(`status must be one of ${STATUSES.join(", ")}`);
   if (!Array.isArray(loop.rounds)) errors.push("rounds must be an array");

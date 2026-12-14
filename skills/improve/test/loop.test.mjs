@@ -1373,6 +1373,16 @@ function launchHome({ record = { state: { dims: { docs: { status: "measured" } }
   return { root, repoDir, home, file, launchId, run, rec: () => readLaunch(file).record };
 }
 
+test("start writes target.readPct: the typed value, else 80", async () => {
+  for (const [extra, want] of [[["read", "70"], 70], [[], 80]]) {
+    const h = launchHome();
+    const r = await h.run(["--launch", h.launchId, ...extra]);
+    assert.equal(r.code, 0, r.out.join("\n"));
+    const dir = r.out[0].replace(/^loop /, "");
+    assert.equal(readLoop(dir).loop.target.readPct, want);
+  }
+});
+
 test("--launch, auto-merge off: record refused with the preflight line and allowAutoMerge false", async () => {
   const h = launchHome({ autoMerge: false });
   const r = await h.run(["--launch", h.launchId]);
