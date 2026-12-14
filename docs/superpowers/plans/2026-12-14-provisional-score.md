@@ -81,8 +81,8 @@ the code's facts win and you say so in your report. Size: keep diffs proportiona
 - Modify: `skills/improve/request.mjs` (`parseRequest` lines 47-73, USAGE / help constants), `skills/improve/loop-state.mjs` (validation lines 30-40),
   `skills/improve/loop.mjs` (start usage line 6 and 1213; loop creation ~line 1362), `skills/improve/SKILL.md`, `docs/subsystems/improve-json.md`
   (loop.json table near line 29-30; example near line 67)
-- Test: `skills/improve/test/request.test.mjs`, `skills/improve/test/loop-state.test.mjs`, and whichever of `skill-doc.test.mjs` /
-  `contract-docs.test.mjs` pin these docs (run them).
+- Test: `skills/improve/test/request.test.mjs`, `skills/improve/test/loop-state.test.mjs`, `skills/improve/test/loop.test.mjs` (the start
+  test, harness near `:1371`), and whichever of `skill-doc.test.mjs` / `contract-docs.test.mjs` pin these docs (run them).
 
 **Interfaces:**
 - Consumes: `DEFAULT_READ_PCT` from Task 1.
@@ -93,7 +93,8 @@ the code's facts win and you say so in your report. Size: keep diffs proportiona
   `{ error }`: `read 0`, `read 101`, `read x`, `read` with no value, `read 70 read 80` (repeated). Not in the failing list (it already passes): `measure read 70` stays refused (`unknown dimension "read"`). loop-state: a loop.json with `target.readPct: 70` validates; one without it validates and `readPctOf` → 80; `readPct: 0`, `101`, `"80"`
   and `79.5` are refused with an error naming `target.readPct must be an integer from 1 to 100`. A `loop.mjs start` test (existing start harness) asserts
   the written loop.json has `target.readPct: 70` for `read 70` and `80` without it.
-- [ ] **Step 2: Run** `node --test skills/improve/test/request.test.mjs skills/improve/test/loop-state.test.mjs` — expect FAIL.
+- [ ] **Step 2: Run** `node --test skills/improve/test/request.test.mjs skills/improve/test/loop-state.test.mjs skills/improve/test/loop.test.mjs` —
+  expect FAIL.
 - [ ] **Step 3: Implement** parse (same keyword loop pattern as `max`), validation (*checked when present*), and write `readPct` into loop.json at start.
   Docs: `improve-json.md` gets a `target.readPct` row — "integer | *checked* when present, Improve only: the firm read threshold 1–100 (`read <pct>`,
   default 80); absent (older loops) reads as 80" — and the example gains `"readPct": 80`; `/improve` SKILL.md documents `read <pct>` beside `to`/`max`.
@@ -118,7 +119,8 @@ the code's facts win and you say so in your report. Size: keep diffs proportiona
     the error names `provisional`).
   - stop: `afterRound({ round: { stop: "provisional" }, fixCommits: 0, ... })` → `{ outcome: "provisional", needsFinalAudit: false }` (not `stalled`);
     `final: true`, `priorOutcome: "budget"`, round stop `provisional` → outcome `provisional`; final with stop `null` → `priorOutcome` unchanged.
-  - driver (fake driver): the round prompt contains `read 70` for a loop with `readPct: 70`, and `read 80` for a loop.json without `readPct`; a round
+  - driver (fake driver): the round prompt carries `read <pct>` right after the target — `/improve-round <dim> round <n> of <N> target <t> read <pct>
+    loop <dir> …` — so the exact-equality prompt assertions at `loop.test.mjs:305,335,360` gain `read 80`; it reads `read 70` for a loop with `readPct: 70`, and `read 80` for a loop.json without `readPct`; a round
     that writes `provisional` while the record's share is ≥ readPct fails the loop with "nothing pushed"; so does `provisional` with score < target; a
     `reached` whose record share is 0.35 at readPct 80 fails with "nothing pushed" (message names the share and the threshold); a valid `provisional`
     ends the loop with outcome `provisional` and reason exactly
@@ -149,7 +151,8 @@ the code's facts win and you say so in your report. Size: keep diffs proportiona
 - Create: `shared/provisional.ts`
 - Modify: `shared/settings.ts` (`BOARD_SETTING_VALUES`, `DEFAULT_BOARD_SETTINGS`), `client/src/views/Settings/BoardPane.tsx` (new row after "Stale
   after", lines ~27-43), `client/src/App.tsx` (pass `firmReadPct` like `staleDays`, lines 113-117), `client/src/views/State/StateView.tsx` and
-  `client/src/views/Run/RunView.tsx` (declare the `firmReadPct: number` prop only, unused until Tasks 7-8, so the build and typecheck stay green)
+  `client/src/views/Run/RunView.tsx` (declare the `firmReadPct: number` prop only, unused until Tasks 7-8), and the existing render sites in `test/client/state-view.test.tsx` and
+  `test/client/run-view.test.tsx` (pass `firmReadPct={80}` everywhere they render `StateView` / `RunView`; ts-jest type-checks tests)
 - Test: `test/client/provisional.test.ts` (new), `test/server/settings.e2e.test.ts`, `test/client/settings-view.test.tsx`
 - Mock: `docs/design/mockups/Settings.dc.html` (row "Score is firm at", line 121)
 
@@ -167,7 +170,7 @@ the code's facts win and you say so in your report. Size: keep diffs proportiona
   `test:app` env) — expect FAIL.
 - [ ] **Step 3: Implement.** The server needs no code change if `ALLOWED` stays derived from `BOARD_SETTING_VALUES` — confirm. The control follows the
   Stale-after select pattern (`st-select`), labelled per the mock.
-- [ ] **Step 4: Run** the Step 2 command — PASS.
+- [ ] **Step 4: Run** the Step 2 command plus `test/client/state-view.test.tsx test/client/run-view.test.tsx`, and `pnpm typecheck` — PASS.
 - [ ] **Step 5: Commit** `feat(board): firmReadPct setting and the shared provisional rule`.
 
 ### Task 5: Launch command carries `read <pct>`
@@ -181,8 +184,8 @@ the code's facts win and you say so in your report. Size: keep diffs proportiona
 
 **Interfaces:**
 - Consumes: `firmReadPct` prop from Task 4; `SettingsService.get()`.
-- Produces: `composeCommand(body: LaunchBody, readPct: number, launchId?: string): string`; `RunModalProps.firmReadPct: number`. The existing
-  two-argument calls in `test/server/launch-vocab.test.ts`, `test/server/launches.e2e.test.ts` and `test/client/state-run-modal.test.tsx` change to the
+- Produces: `composeCommand(body: LaunchBody, readPct: number, launchId?: string): string`; `RunModalProps.firmReadPct: number`. All existing
+  calls in `test/server/launch-vocab.test.ts`, `test/server/launches.e2e.test.ts` and `test/client/state-run-modal.test.tsx` change to the
   new signature.
 
 - [ ] **Step 1: Write the failing tests.** launch-vocab: Improve body (dim architecture, target 90, rounds 3) with 70 → `/improve architecture to 90
@@ -276,8 +279,9 @@ the code's facts win and you say so in your report. Size: keep diffs proportiona
     starts `Capped by …`) and one uncapped run; when `overallTip` is null the sentence is the whole hover. docs (0.5) + db (null) →
     `Provisional: docs is under 80% read; db has no coverage ledger.`; db + bugs (both null) → `… db and bugs have no coverage ledger.`; three shares
     under → `a, b and c are under 80% read`; all firm → no marker. Dimensions not in `run.dims.run` never count.
-  - At `firmReadPct` 60: a ran row at 0.7 is firm (no `provisional ·`, tick at 60%), and the same row at 80 is provisional; hover text reads
-    `Under 60% (Settings)`; the tile sentence reads `under 60% read`.
+  - At `firmReadPct` 60: a ran row at 0.7 is firm (no `provisional ·`, tick at 60%, no provisional hover suffix), and the same row at 80 is provisional.
+    A second ran row at 0.35 is provisional at 60: its hover ends `. Under 60% (Settings), the score counts findings in read files only: provisional`,
+    and the tile sentence names only it: `Provisional: <dim> is under 60% read.`
   - Percentages use `shownPct` (0.797 → `79%`).
 - [ ] **Step 2: Run** `pnpm exec jest test/client/run-view.test.tsx` — FAIL.
 - [ ] **Step 3: Implement** per the mock; the Score column bar stays unchanged.

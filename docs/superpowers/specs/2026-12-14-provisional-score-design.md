@@ -104,7 +104,7 @@ share code. Both are tested against the same table of cases (below).
   the hover adds `. Under 80% (Settings), the score counts findings in read files only: provisional`. A row with no ledger reads
   `provisional · no coverage ledger` (null is provisional, as everywhere).
 - The "overall · this run" summary tile: `provisional` (amber, small) after the number when any dimension **this run measured** is provisional (null share
-  included); its hover names them: `Provisional: ` + up to two clauses joined by `; ` + `.` — `<names> is|are under 80% read` for the dimensions with a
+  included); its hover (the existing cap/average tip, with this sentence appended after a space) names them: `Provisional: ` + up to two clauses joined by `; ` + `.` — `<names> is|are under 80% read` for the dimensions with a
   share, `<names> has|have no coverage ledger` for those without (names joined `a, b and c`; `is`/`has` for one name). Examples:
   `Provisional: fe-be and docs are under 80% read.`, `Provisional: docs is under 80% read; db has no coverage ledger.` *(My call: the run's own shares are in the run record, so this stays
   client-only; `RunDetail.stateAfter` carries no shares and is null when the run measured every dimension.)*
