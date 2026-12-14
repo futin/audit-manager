@@ -1,5 +1,6 @@
 import type { Meta, Run, RunDetail } from '../../../../shared/types';
 import { inputTokensOf } from '../../../../shared/derive';
+import { isProvisional } from '../../../../shared/provisional';
 import { GradeChip } from '../../components/GradeChip';
 import { StatTile } from '../../components/StatTile';
 import { formatDay } from '../../lib/dates';
@@ -35,6 +36,28 @@ function overallTip(run: Run, regraded: RunDetail['regraded']): string | null {
   return parts.join(' ');
 }
 
+/** `a`, `a and b`, `a, b and c`. */
+const joinNames = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+
+/**
+ * The dimensions this run measured whose read share is provisional at `firmPct`, as the tile's sentence (`Provisional: docs is under 80% read; db has no
+ * coverage ledger.`), or null when every one is firm. The run's own shares are read, so State's firm/provisional split is not needed.
+ */
+function provisionalSentence(run: Run, firmPct: number): string | null {
+  const under: string[] = [];
+  const none: string[] = [];
+  for (const d of run.dims.run) {
+    const share = run.dimensions[d]?.buckets?.readShare ?? null;
+    if (!isProvisional(share, firmPct)) continue;
+    (share === null ? none : under).push(d);
+  }
+  const clauses = [
+    under.length > 0 && `${joinNames(under)} ${under.length === 1 ? 'is' : 'are'} under ${firmPct}% read`,
+    none.length > 0 && `${joinNames(none)} ${none.length === 1 ? 'has' : 'have'} no coverage ledger`
+  ].filter(Boolean);
+  return clauses.length > 0 ? `Provisional: ${clauses.join('; ')}.` : null;
+}
+
 /** The Mode tile's Tip; null for a record with neither a tier nor a mode label (an imported record). */
 function modeTip(mode: RunDetail['mode']): string | null {
   if (!mode.tier && !mode.label) return null;
@@ -66,16 +89,33 @@ function FileIcon() {
 }
 
 /** The run summary: a big grade chip of the run's overall, then one row of tiles in the spec's order. */
-export function RunTiles({ detail, meta, rowId, today }: { detail: RunDetail; meta: Meta; rowId: string; today: string }) {
+export function RunTiles({ detail, meta, rowId, today, firmReadPct }: { detail: RunDetail; meta: Meta; rowId: string; today: string; firmReadPct: number }) {
   const { run, prior, stateAfter, mode } = detail;
   const score = run.overall?.score;
   const tokens = inputTokensOf(run);
+  const sentence = typeof score === 'number' ? provisionalSentence(run, firmReadPct) : null;
+  const overall = overallTip(run, detail.regraded);
+  const overallHover = [overall, sentence].filter(Boolean).join(' ') || undefined;
   const priorTime = prior ? runTime(prior.runId) : null;
   return (
     <section className="pane rv-sum" aria-label="Run summary">
       <GradeChip grade={run.overall?.grade} size="big" />
       <div className="rv-tiles">
-        <StatTile value={typeof score === 'number' ? score : '–'} label="overall · this run" tip={overallTip(run, detail.regraded) ?? undefined} />
+        <StatTile
+          value={
+            sentence ? (
+              <>
+                {score} <span className="sv-provw rv-provw">provisional</span>
+              </>
+            ) : typeof score === 'number' ? (
+              score
+            ) : (
+              '–'
+            )
+          }
+          label="overall · this run"
+          tip={overallHover}
+        />
         {stateAfter && (
           <StatTile
             value={

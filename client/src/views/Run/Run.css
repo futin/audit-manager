@@ -79,3 +79,5 @@
 
 .rv-nc > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink2) }
 .rv-notcovered { margin: 10px 0 0; padding-left: 18px; line-height: 1.6; color: var(--ink2) }
+/* The overall tile's "provisional" (Run.dc.html: 11px, no tracking), in State's amber ink (.sv-provw). */
+.rv-provw { font-size: 11px; letter-spacing: 0 }

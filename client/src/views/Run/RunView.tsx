@@ -29,7 +29,7 @@ export type RunViewProps = {
 type Loaded = { detail: RunDetail; runs: RunListItem[] };
 
 /** One audited repo's page: header with ‹ › and the run picker, summary tiles, report cards, findings, and what the run did not cover (a collapsed section). */
-export function RunView({ rows, meta, rowId, runId, findingId, today = todayLocal() }: RunViewProps) {
+export function RunView({ rows, meta, rowId, runId, findingId, firmReadPct, today = todayLocal() }: RunViewProps) {
   const row = rows.find((r) => r.id === rowId);
   const wanted = runId ?? row?.latest?.runId;
   const key = `${rowId}|${wanted}`;
@@ -104,8 +104,8 @@ export function RunView({ rows, meta, rowId, runId, findingId, today = todayLoca
   return (
     <section className="rv" data-view="run">
       {header(<RunHeader detail={detail} runs={runs} rowId={rowId} today={today} dimCount={meta.dimensions.length} />, run.runId)}
-      <RunTiles detail={detail} meta={meta} rowId={rowId} today={today} />
-      <ReportCard run={run} repoState={row.repoState} meta={meta} rowId={rowId} today={today} onFound={onFound} />
+      <RunTiles detail={detail} meta={meta} rowId={rowId} today={today} firmReadPct={firmReadPct} />
+      <ReportCard firmReadPct={firmReadPct} run={run} repoState={row.repoState} meta={meta} rowId={rowId} today={today} onFound={onFound} />
       <div ref={list}>
         <FindingsList
           key={run.runId}

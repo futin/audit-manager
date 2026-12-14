@@ -1,5 +1,6 @@
 import type { Meta, Run, StateSummary } from '../../../../shared/types';
 import { isNotRequested } from '../../../../shared/derive';
+import { isProvisional, shownPct } from '../../../../shared/provisional';
 import { GradeChip } from '../../components/GradeChip';
 import { Ledger } from '../../components/Ledger';
 import { ScoreBar } from '../../components/ScoreBar';
@@ -14,6 +15,8 @@ type Props = {
   meta: Meta;
   rowId: string;
   today: string;
+  /** The firm read threshold in whole percent (Settings): the Ledger tick, and the share under it that reads provisional. */
+  firmReadPct: number;
   /** Found was clicked: the findings list filters to this dimension and scrolls into view. */
   onFound(dim: string): void;
 };
@@ -52,7 +55,7 @@ function bucketCells(run: Run, dim: string): { text: string; zero: boolean }[] {
 }
 
 /** The Run view's report card: one row per dimension in the skill's order. Cells are grid children; rows are `display: contents`. */
-export function ReportCard({ run, repoState, meta, rowId, today, onFound }: Props) {
+export function ReportCard({ firmReadPct, run, repoState, meta, rowId, today, onFound }: Props) {
   const inRun = new Set(run.dims.run);
   const skipReason = new Map(run.dims.skipped.map((s) => [s.dim, s.reason]));
   const kindOf = (d: string): Kind => (inRun.has(d) ? 'ran' : skipReason.has(d) && !isNotRequested(skipReason.get(d) as string) ? 'skipped' : 'out');
@@ -90,7 +93,7 @@ export function ReportCard({ run, repoState, meta, rowId, today, onFound }: Prop
             const b = res?.buckets;
             const share = b?.readShare ?? null;
             const read = share === null || !b ? null : Math.round(share * b.inScope);
-            const pct = share === null ? null : Math.round(share * 100);
+            const pct = share === null ? null : shownPct(share);
             const [ch, im, re] = kind === 'ran' ? bucketCells(run, d) : [0, 0, 0].map(() => ({ text: '–', zero: true }));
             return (
               <div key={d} role="row" className={kind === 'ran' ? 'rl-r' : 'rl-r dim'}>
@@ -141,14 +144,16 @@ export function ReportCard({ run, repoState, meta, rowId, today, onFound }: Prop
                 <div role="cell">
                   {kind === 'ran' && (
                     <Ledger
-                      layout="cell"
+                      firmPct={firmReadPct}
                       share={share}
                       read={read ?? undefined}
                       inScope={b?.inScope}
                       tip={
                         read === null || pct === null
                           ? undefined
-                          : `The auditors have read ${read} of the ${b?.inScope} files in this dimension's scope so far (${pct}%), counting every run`
+                          : `The auditors have read ${read} of the ${b?.inScope} files in this dimension's scope so far (${pct}%), counting every run${
+                              isProvisional(share, firmReadPct) ? `. Under ${firmReadPct}% (Settings), the score counts findings in read files only: provisional` : ''
+                            }`
                       }
                     />
                   )}

@@ -87,6 +87,8 @@ code.k {
 .led-row > b { font-size: 13px }
 .led-row > .led-pct { color: var(--ink2) }
 .led-sp { flex: 1 }
+.led-tw { position: relative; display: block }
+.led-tick { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--ink); border-radius: 1px }
 
 /* ── RepoHeader: crumb, name, `path · scope`, the line and picker slots (State, Run and Trends); its links take the .seg look below. */
 .rv-head { display: flex; flex-direction: column; gap: 10px }
