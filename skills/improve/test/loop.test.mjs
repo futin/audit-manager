@@ -20,10 +20,10 @@ const FIX = (n) => `improve/${LOOP_ID}/r${n}-fix`;
 const START = Date.parse("2026-12-04T09:00:00Z");
 const MIN = 60_000;
 
-const record = (score, ids = [], status = "new") => ({
+const record = (score, ids = [], status = "new", share = 1) => ({
   tier: "deep",
   commit: "c0",
-  dimensions: score === null ? { docs: {} } : { docs: { score } },
+  dimensions: score === null ? { docs: {} } : { docs: { score, ...(share === null ? {} : { buckets: { readShare: share } }) } },
   findings: ids.map((id) => ({ id, dimensions: ["docs"], status, severity: "Minor" })),
 });
 /** The record a `reached` round names by default: at the target, and still listing `b` so round 2 resolves one finding and leaves one open. */
@@ -149,7 +149,7 @@ function fakeGh(w, args) {
 }
 
 /** A loop dir with loop.json; `step` makes it a killed loop to resume. */
-function setup({ maxRounds = 3, target = 100, step, rounds = [] } = {}) {
+function setup({ maxRounds = 3, target = 100, readPct, step, rounds = [] } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "loop-"));
   const repo = path.join(root, "repo");
   fs.mkdirSync(repo);
@@ -159,7 +159,7 @@ function setup({ maxRounds = 3, target = 100, step, rounds = [] } = {}) {
     loopId: LOOP_ID,
     repo,
     dimension: "docs",
-    target: { score: target, grade: "A", source: "default" },
+    target: { score: target, grade: "A", source: "default", ...(readPct === undefined ? {} : { readPct }) },
     maxRounds,
     status: "round",
     rounds,
@@ -302,7 +302,7 @@ test("one round reaching the target at step 2: no fix PR, outcome reached, no fi
   assert.equal(prCreates(w).length, 1);
   assert.match(prCreates(w)[0], /--head improve\/\S+\/r1-audit/);
   assert.equal(count(w, /gh pr merge \d+ --squash/), 1);
-  assert.equal(w.sessions[0].prompt, `/improve-round docs round 1 of 3 target 100 loop ${s.dir}`);
+  assert.equal(w.sessions[0].prompt, `/improve-round docs round 1 of 3 target 100 read 80 loop ${s.dir}`);
   assert.equal(w.sessions[0].cwd, path.join(s.dir, "wt-r1"));
   assert.match(w.sessions[0].name, /^improve 20261204T090000-docs-abc1234 r1$/);
   assert.equal(count(w, /--auto|update-branch/), 0, "never auto-merge, never GitHub's update button");
@@ -332,7 +332,7 @@ test("round 1's fixes merge, round 2 reaches: two audits PRs, one fix PR, prev p
   const loop = await drive(s, w);
   assert.equal(loop.outcome, "reached");
   assert.equal(prCreates(w).length, 3);
-  assert.equal(w.sessions[1].prompt, `/improve-round docs round 2 of 3 target 100 loop ${s.dir} prev ${RUN(1)}`);
+  assert.equal(w.sessions[1].prompt, `/improve-round docs round 2 of 3 target 100 read 80 loop ${s.dir} prev ${RUN(1)}`);
   assert.equal(loop.rounds.length, 2);
   assert.deepEqual(
     { resolved: loop.rounds[1].resolved, stillOpen: loop.rounds[1].stillOpen, new: loop.rounds[1].new },
@@ -357,7 +357,7 @@ test("max 1: a final audit-only session measures round 1's fixes, outcome budget
   const w = world(s, { sessions: [writes(roundJson(1)), finalSession(2)] });
   const loop = await drive(s, w);
   assert.equal(loop.outcome, "budget");
-  assert.equal(w.sessions[1].prompt, `/improve-round docs round 2 of 1 target 100 loop ${s.dir} prev ${RUN(1)} final`);
+  assert.equal(w.sessions[1].prompt, `/improve-round docs round 2 of 1 target 100 read 80 loop ${s.dir} prev ${RUN(1)} final`);
   assert.equal(loop.rounds.length, 2);
   assert.equal(loop.rounds[1].final, true);
   assert.equal(loop.rounds[1].score, 95);
@@ -939,7 +939,7 @@ test("resume at session with the audits branch committed: changes discarded, res
   assert.equal(count(w, new RegExp(`branch -D ${FIX(1)}`)), 1, "the unmeasured fix branch is discarded");
   assert.equal(count(w, /worktree add(?!.*-reconcile)/), 0, "the kept worktree is reused");
   assert.ok(index(w, /reset --hard/) < index(w, /^session/));
-  assert.equal(w.sessions[0].prompt, `/improve-round docs round 1 of 1 target 100 loop ${s.dir} resume-audit ${RUN(1)}`);
+  assert.equal(w.sessions[0].prompt, `/improve-round docs round 1 of 1 target 100 read 80 loop ${s.dir} resume-audit ${RUN(1)}`);
   assert.equal(loop.outcome, "reached");
 });
 
@@ -948,7 +948,7 @@ test("resume at session without the audits commit: respawned from step 1", async
   const w = world(s, { sessions: [writes(roundJson(1, { stop: "reached" }))] });
   const loop = await drive(s, w);
   assert.ok(count(w, /reset --hard/) === 1);
-  assert.equal(w.sessions[0].prompt, `/improve-round docs round 1 of 1 target 100 loop ${s.dir}`);
+  assert.equal(w.sessions[0].prompt, `/improve-round docs round 1 of 1 target 100 read 80 loop ${s.dir}`);
   assert.equal(loop.outcome, "reached");
 });
 
@@ -966,7 +966,7 @@ test("resume at session with a record-less audits branch: the stale branch is de
   assert.equal(count(w, new RegExp(`branch -D ${AUDIT(1)}$`)), 1);
   assert.ok(index(w, new RegExp(`branch -D ${AUDIT(1)}$`)) < index(w, /^session/));
   assert.deepEqual(seen[0], [], "the session starts with no round branch");
-  assert.equal(w.sessions[0].prompt, `/improve-round docs round 1 of 1 target 100 loop ${s.dir}`);
+  assert.equal(w.sessions[0].prompt, `/improve-round docs round 1 of 1 target 100 read 80 loop ${s.dir}`);
   assert.equal(loop.outcome, "reached");
 });
 
@@ -979,7 +979,7 @@ test("resume at session with the worktree gone: rebuilt at the recorded base, st
   assert.equal(count(w, new RegExp(`worktree add --detach ${path.join(s.dir, "wt-r1")} h0$`)), 1, "at the recorded base, not origin/main");
   assert.ok(index(w, /worktree prune/) < index(w, /worktree add/));
   assert.deepEqual(seen[0], []);
-  assert.equal(w.sessions[0].prompt, `/improve-round docs round 1 of 1 target 100 loop ${s.dir}`);
+  assert.equal(w.sessions[0].prompt, `/improve-round docs round 1 of 1 target 100 read 80 loop ${s.dir}`);
   assert.equal(loop.outcome, "reached");
 });
 
@@ -2244,7 +2244,7 @@ test("a round session stopped by the usage limit: the driver waits for the reset
   });
   assert.equal(loop.outcome, "reached");
   assert.equal(w.sessions.length, 2);
-  assert.equal(w.sessions[1].prompt, `/improve-round docs round 1 of 3 target 100 loop ${s.dir}`, "the same round, replayed from step 1");
+  assert.equal(w.sessions[1].prompt, `/improve-round docs round 1 of 3 target 100 read 80 loop ${s.dir}`, "the same round, replayed from step 1");
   assert.deepEqual(waits[0], [32 * MIN, new Date(reset + 2 * MIN).toISOString()]);
   assert.ok(count(w, /wt-r1 reset --hard/) >= 1, "the cut-off session's changes are discarded before the replay");
   assert.equal(loop.rounds.length, 1);
@@ -2519,7 +2519,7 @@ test("a moved report is saved as loop.step.run and used by the loop.rounds[] ent
   assert.equal(loop.outcome, "reached", loop.reason);
   assert.ok(seenRun.includes(MOVED_RUN), "step.run is saved before the commit");
   assert.equal(loop.rounds[0].run, MOVED_RUN);
-  assert.equal(w.sessions[1].prompt, `/improve-round docs round 2 of 2 target 100 loop ${s.dir} prev ${MOVED_RUN}`);
+  assert.equal(w.sessions[1].prompt, `/improve-round docs round 2 of 2 target 100 read 80 loop ${s.dir} prev ${MOVED_RUN}`);
   assert.equal(loop.rounds[1].run, REACHED);
 });
 
@@ -3110,4 +3110,92 @@ test("spawnDetachedDriver returns the child's pid and the driver.log it appends 
       /* already exited */
     }
   }
+});
+
+// Provisional score: a target met on a read share under the threshold ends the loop `provisional`, never `reached`.
+const PROV = RUN(8);
+const provRecords = (score, share) => ({ ...RECORDS(), [PROV]: record(score, ["b"], "still-open", share) });
+const provRounds = (extra = {}) => [writes(roundJson(1)), writes(roundJson(2, { stop: "provisional", run: PROV, ...extra }))];
+
+test("the round prompt reads read <pct> from the loop's recorded readPct", async () => {
+  const s = setup({ readPct: 70 });
+  const w = world(s, { sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  await drive(s, w);
+  assert.equal(w.sessions[0].prompt, `/improve-round docs round 1 of 3 target 100 read 70 loop ${s.dir}`);
+});
+
+test("a valid provisional round ends the loop provisional with the share in the reason", async () => {
+  const s = setup({ target: 90 });
+  const w = world(s, { records: provRecords(94, 0.35), sessions: provRounds() });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "provisional");
+  assert.equal(loop.reason, "round 2 met the target at 94, but only 35% of docs's files are read (firm at 80%)");
+});
+
+test("provisional reason floors the share and names the recorded threshold", async () => {
+  const s = setup({ target: 90, readPct: 70 });
+  let loop = await drive(s, world(s, { records: provRecords(94, 0.35), sessions: provRounds() }));
+  assert.equal(loop.outcome, "provisional");
+  assert.match(loop.reason, /\(firm at 70%\)$/);
+  const s2 = setup({ target: 90 });
+  loop = await drive(s2, world(s2, { records: provRecords(94, 0.797), sessions: provRounds() }));
+  assert.match(loop.reason, /only 79% of/);
+});
+
+test("a provisional round on a record without a ledger ends provisional, reason names the missing ledger", async () => {
+  const s = setup({ target: 90 });
+  const loop = await drive(s, world(s, { records: provRecords(94, null), sessions: provRounds() }));
+  assert.equal(loop.outcome, "provisional");
+  assert.equal(loop.reason, "round 2 met the target at 94, but docs has no coverage ledger (firm at 80%)");
+});
+
+test("provisional while the record's share is firm: failed, nothing pushed", async () => {
+  const s = setup({ target: 90 });
+  const w = world(s, { records: provRecords(94, 0.9), sessions: provRounds() });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /provisional/);
+  assert.match(loop.reason, /nothing pushed/);
+});
+
+test("provisional below the target: failed, nothing pushed", async () => {
+  const s = setup({ target: 90 });
+  const w = world(s, { records: provRecords(85, 0.35), sessions: provRounds() });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /nothing pushed/);
+});
+
+test("reached on a low read share: failed, the message names share and threshold, nothing pushed", async () => {
+  const s = setup();
+  const w = world(s, { records: { ...RECORDS(), [REACHED]: record(100, ["b"], "still-open", 0.35) }, sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /35%/);
+  assert.match(loop.reason, /80%/);
+  assert.match(loop.reason, /nothing pushed/);
+});
+
+test("reached on a record without a ledger: failed, names no coverage ledger, nothing pushed", async () => {
+  const s = setup();
+  const w = world(s, { records: { ...RECORDS(), [REACHED]: record(100, ["b"], "still-open", null) }, sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /no coverage ledger/);
+  assert.match(loop.reason, /nothing pushed/);
+});
+
+test("a low share under a lower threshold: reached is accepted", async () => {
+  const s = setup({ readPct: 30 });
+  const w = world(s, { records: { ...RECORDS(), [REACHED]: record(100, ["b"], "still-open", 0.35) }, sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "reached");
+});
+
+test("the final audit ending provisional gives a reason starting the final audit met the target at", async () => {
+  const s = setup({ maxRounds: 1, target: 90 });
+  const w = world(s, { records: provRecords(94, 0.35), sessions: [writes(roundJson(1)), writes(roundJson(2, { stop: "provisional", run: PROV }))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "provisional");
+  assert.match(loop.reason, /^the final audit met the target at 94/);
 });

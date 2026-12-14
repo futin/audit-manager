@@ -33,7 +33,7 @@ without a valid one fails the loop.
 The driver sends one of three prompts:
 
 ```
-/improve-round <dim> round <n> of <N> target <score> loop <loopDir> [prev <runFile>] [final] [resume-audit <runFile>]
+/improve-round <dim> round <n> of <N> target <score> read <pct> loop <loopDir> [prev <runFile>] [final] [resume-audit <runFile>]
 /improve-round <dim> ci-fix round <n> loop <loopDir> log <logFile>
 /improve-round <dim> resolve round <n> loop <loopDir>
 ```
@@ -43,6 +43,7 @@ The driver sends one of three prompts:
 | `<dim>` | The one dimension this loop improves (`docs`, `tests`, `security`, …). Only its findings are yours. |
 | `round <n> of <N>` | This round's number and the loop's fix-round budget. |
 | `target <score>` | The score (1–100) that ends the loop `reached`. |
+| `read <pct>` | The firm read-share threshold, in whole percent (default 80 when absent): a score met on a coverage-ledger read share under it is provisional, so the loop ends `provisional`, not `reached`. |
 | `loop <loopDir>` | The loop's state directory (absolute). Its basename is the `<loopId>`. |
 | `prev <runFile>` | The previous round's run-record file name, for step 2's stalled check. Absent in round 1. |
 | `final` | The audit-only session after the last fix round: run steps 0, 1, 2 and 5 only — no fix, no stamp, no fix branch. |
@@ -131,9 +132,9 @@ Then:
 
 ## 2. Decide
 
-    node "$CLAUDE_SKILL_DIR/../improve/decide.mjs" --repo <worktree> --dim <dim> --target <score> [--prev <prev runFile>] [--final] [--reused]
+    node "$CLAUDE_SKILL_DIR/../improve/decide.mjs" --repo <worktree> --dim <dim> --target <score> --read-pct <pct> [--prev <prev runFile>] [--final] [--reused]
 
-Pass `--prev` when the prompt has `prev`, `--final` when it has `final`, and `--reused` when step 1 reused a record. It reads the newest run record in
+Pass `--read-pct` with the prompt's `read` value (80 when the prompt has none), `--prev` when the prompt has `prev`, `--final` when it has `final`, and `--reused` when step 1 reused a record. It reads the newest run record in
 `audits/` and prints one JSON object: `run` (that record's file name), `reused`, `score` and `grade` for `<dim>`, `stop`, `reason` (only with
 `"failed"`), and `open` — every graded finding of `<dim>` (`new`, `still-open`, `carried-unchanged`, census-filed `docs-sync:<path>` ones included), each
 `{ id, severity, file, line, claim, key? }`. Keep the output: `open` is step 3's work-list. If the script exits non-zero or prints no JSON, end without
@@ -142,6 +143,7 @@ round.json, naming the last line of its stderr. Otherwise obey `stop`; the scrip
 | `stop` | What you do |
 |---|---|
 | `"reached"` | The score meets the target. Fix nothing: go to step 5 with `stop` `"reached"`, `findings` `[]`, `checks` null, `prs.fix` null. |
+| `"provisional"` | The score meets the target, but on a read share under `read`: nothing is fixed. Step 5 with `stop` `"provisional"`, `findings` `[]`, `checks` null, `prs.fix` null. |
 | `"stalled"` | The previous round made fixes, this audit shows they resolved none of the previous record's findings, and the score did not rise (the driver passes `prev` only after a round whose fixes merged: a round without fix commits ends the loop). Fix nothing: step 5 with `stop` `"stalled"`, `findings` `[]`, `checks` null, `prs.fix` null. |
 | `"failed"` | The record cannot be judged (decide's `reason` says why, e.g. `no score for <dim>`). Fix nothing and make no fix branch: step 5 with `"stop": null`, `"findings": []`, `"checks": null`, `prs.fix` null, and decide's `reason` as the one entry of `choices`. The driver re-reads the record and ends the loop `failed`. When decide's `run` is null too (no run record at all), round.json cannot name one: end without round.json. |
 | `null`, with `final` | The audit-only session measured the last fixes; it never fixes. Step 5 with `stop` null, `findings` `[]`, `checks` null, `prs.fix` null. |
@@ -236,7 +238,7 @@ Write `<loopDir>/round-<n>.json` (contract: `docs/subsystems/improve-json.md` in
 | `round` | `<n>` |
 | `run` | decide's `run`: the run record's file name in `audits/`. |
 | `reused` | `true` when step 1 reused a record (no audits branch), else `false`. |
-| `stop` | `"reached"` or `"stalled"` when step 2 said so; `null` when step 2 said `"failed"`. Else `"needs-human"` when a Critical is among `findings`, or `findings` is not empty and none is `addressed`. Else `null`. |
+| `stop` | `"reached"`, `"provisional"` or `"stalled"` when step 2 said so; `null` when step 2 said `"failed"`. Else `"needs-human"` when a Critical is among `findings`, or `findings` is not empty and none is `addressed`. Else `null`. |
 | `findings` | Step 3's entries, each with `id`, `severity`, `outcome` and `note`; `[]` when the round stopped at step 2 or is `final`. |
 | `choices` | Strings: the fix-choice log, plus the lines steps 2 and 4 add; `[]` when there are none. |
 | `checks` | Step 4's `{ command, result, tail }` — `command` the command run, `result` `"pass"` or `"fail"`, `tail` the end of a failing run's output (empty on a pass); `null` when no fix was committed. |

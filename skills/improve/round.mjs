@@ -6,7 +6,7 @@ import fs from "node:fs";
 import { isMain, parseCli } from "../audit/cli.mjs";
 
 export const SCHEMA = 1;
-const STOPS = ["reached", "stalled", "needs-human"];
+const STOPS = ["reached", "provisional", "stalled", "needs-human"];
 const SEVERITIES = ["Critical", "Important", "Minor"];
 const OUTCOMES = ["addressed", "disputed", "skipped"];
 
@@ -59,7 +59,9 @@ export function validateRound(r) {
     else if (list.length > 0 && list.every((f) => f.outcome !== "addressed") && r.stop !== "needs-human") {
       errors.push("findings that are all disputed or skipped need stop needs-human");
     }
-    if (r.stop === "reached" && list.some((f) => f.outcome === "addressed")) errors.push("stop reached is decided before any fix, so no finding is addressed");
+    for (const stop of ["reached", "provisional"]) {
+      if (r.stop === stop && list.some((f) => f.outcome === "addressed")) errors.push(`stop ${stop} is decided before any fix, so no finding is addressed`);
+    }
   }
   return errors;
 }
