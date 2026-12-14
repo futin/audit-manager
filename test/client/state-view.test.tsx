@@ -726,6 +726,7 @@ describe('StateView read share', () => {
     expect(within(c).getByText('· firm at 70% read')).toBeInTheDocument();
     expect(bar(c)).toHaveAttribute('title', expect.stringMatching(/ — provisional until 70% are read$/));
     expect(screen.getByText('files read · tick: score firm at 70%')).toBeInTheDocument();
+    expect(document.querySelector<HTMLElement>('.rsb-mini .rsb-tick')!.style.left).toBe('70%');
     expect(summary().getByText(/ · 1 under 70% read$/)).toBeInTheDocument();
     cleanup();
     mockApi({ rowState: 'ok', state: mk(0.75) });

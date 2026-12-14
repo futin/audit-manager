@@ -123,7 +123,7 @@ export function StateView({ rows, meta, rowId, staleDays, firmReadPct, today = t
                   <i className="rsb-fill bG" style={{ width: '40%' }} />
                   <i className="rsb-unread" style={{ width: '60%' }} />
                 </span>
-                <span className="rsb-tick" style={{ left: '80%' }} />
+                <span className="rsb-tick" style={{ left: `${firmReadPct}%` }} />
               </span>
               files read · tick: score firm at {firmReadPct}%
             </span>
