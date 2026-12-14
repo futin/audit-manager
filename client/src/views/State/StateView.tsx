@@ -83,6 +83,9 @@ export function StateView({ rows, meta, rowId, staleDays, today = todayLocal() }
 
   // The Open chips lead to the newest record: its findings are the ones the chips count.
   const newestRunId = state.measurements[0]?.runId;
+  // Measured cards first, the empty ones (never requested, not applicable) after them; each group keeps the registry's order.
+  const measured = (dim: string) => state.dims[dim]?.status === 'measured';
+  const cardOrder = [...meta.dimensions.filter(measured), ...meta.dimensions.filter((d) => !measured(d))];
   return (
     <section className="rv" data-view="state">
       {header}
@@ -114,7 +117,7 @@ export function StateView({ rows, meta, rowId, staleDays, today = todayLocal() }
           </div>
         </div>
         <div className="sv-cards">
-          {meta.dimensions.map((dim) => (
+          {cardOrder.map((dim) => (
             <DimensionCard
               key={dim}
               dim={dim}

@@ -151,9 +151,9 @@ describe('StateView summary', () => {
 });
 
 describe('StateView dimension cards', () => {
-  it('draws one card per dimension in skill order', async () => {
+  it('draws one card per dimension in skill order, the not-applicable db last', async () => {
     await renderState(workedExample());
-    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual(DIMS);
+    expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([...DIMS.filter((d) => d !== 'db'), 'db']);
   });
 
   it('draws a measured card: score, depth pill, day, age, files, ledger and open chips to the newest run', async () => {
@@ -205,6 +205,15 @@ describe('StateView dimension cards', () => {
     expect(tile(dimCard('runtime'), 'files changed').querySelector('b')).toHaveTextContent(/^–$/);
     expect(tile(dimCard('tests'), 'files changed').querySelector('b')).toHaveTextContent(/^9$/);
     expect(within(dimCard('tests')).getByText('no coverage ledger')).toBeInTheDocument();
+  });
+
+  it('puts the empty cards (never requested, not applicable) after the measured ones, each group in registry order', async () => {
+    const data = uncapped();
+    data.dims.architecture = null;
+    data.dims.tests = null;
+    await renderState(data);
+    const names = screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    expect(names).toEqual(['fe-be', 'runtime', 'docs', 'bugs', 'security', 'architecture', 'db', 'tests']);
   });
 
   it('draws a not-applicable dimension crossed out with its reason and no command', async () => {
