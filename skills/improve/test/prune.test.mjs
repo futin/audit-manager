@@ -1,0 +1,237 @@
+// The retention rule on AM_HOME (docs/subsystems/improve-json.md, "Retention"): planPrune decides from files alone, applyPrune deletes. Only the worktree
+// cases need a real git repo.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+
+import { launchFile, writeLaunch } from "../../audit/launch-record.mjs";
+import { loopDir } from "../loop-state.mjs";
+import { realRunner } from "../loop.mjs";
+import { applyPrune, planPrune } from "../prune.mjs";
+
+const NOW = new Date("2026-12-11T00:00:00Z");
+const OLD = "2026-10-01T00:00:00Z";
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "prune-"));
+const noRunner = () => {
+  throw new Error("no git call expected");
+};
+
+/** A home and a plain repo directory beside it. */
+function world() {
+  const root = tmp();
+  const home = path.join(root, "am");
+  const repo = path.join(root, "repo");
+  fs.mkdirSync(home);
+  fs.mkdirSync(repo);
+  const launch = (id, over = {}) => {
+    const file = launchFile(home, id);
+    writeLaunch(file, { schema: 1, launchId: id, repo, kind: "improve", surface: "dashboard", status: "started", startedAt: OLD, updatedAt: OLD, ...over });
+    return file;
+  };
+  const loop = (id, over = {}) => {
+    const dir = loopDir(home, id);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "loop.json"), JSON.stringify({ schema: 1, loopId: id, repo, dimension: "docs", startedAt: OLD, ...over }));
+    return dir;
+  };
+  const plan = (over = {}) => planPrune({ home, now: NOW, days: 30, withWorktrees: false, ...over });
+  const prune = (over = {}) => applyPrune(plan(over), { runner: noRunner });
+  return { root, home, repo, launch, loop, plan, prune };
+}
+
+const reasons = (kept) => Object.fromEntries(kept.map((k) => [k.id, k.reason]));
+
+/** An old ended run of `w` whose repo is a real git checkout with a clean worktree at `<loop dir>/wt-r1`. */
+function withWorktree(w) {
+  const git = (...args) => {
+    const r = spawnSync("git", ["-C", w.repo, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
+  };
+  git("init", "-q");
+  fs.writeFileSync(path.join(w.repo, "a.txt"), "a\n");
+  git("add", ".");
+  git("commit", "-qm", "one");
+  const file = w.launch("A", { loopId: "L1" });
+  const dir = w.loop("L1", { outcome: "failed", endedAt: OLD });
+  const wt = path.join(dir, "wt-r1");
+  git("worktree", "add", "-q", "--detach", wt);
+  return { file, dir, wt, git };
+}
+
+test("an ended run past the window goes: its record and its loop directory together", () => {
+  const w = world();
+  const file = w.launch("A", { loopId: "L1" });
+  const dir = w.loop("L1", { outcome: "reached", endedAt: OLD });
+  const { removed, kept } = w.prune();
+  assert.deepEqual(removed, [{ id: "A", repo: w.repo, launchFiles: [file], loopDir: dir, worktrees: [] }]);
+  assert.deepEqual(kept, []);
+  assert.ok(!fs.existsSync(file));
+  assert.ok(!fs.existsSync(dir));
+});
+
+test("a run that ended inside the window is kept, however old its start", () => {
+  const w = world();
+  const file = w.launch("A", { loopId: "L1" });
+  const dir = w.loop("L1", { outcome: "reached", endedAt: "2026-11-20T00:00:00Z" });
+  const { removed, kept } = w.prune();
+  assert.deepEqual(removed, []);
+  assert.deepEqual(kept, [{ id: "A", repo: w.repo, reason: "ended within 30 days" }]);
+  assert.ok(fs.existsSync(file) && fs.existsSync(dir));
+});
+
+test("the window is `days` long: last activity on the cutoff is kept, a second before it is not", () => {
+  const w = world();
+  w.launch("A", { status: "refused", updatedAt: "2026-11-11T00:00:00Z" });
+  assert.equal(w.plan().keep.length, 1);
+  w.launch("A", { status: "refused", updatedAt: "2026-11-10T23:59:59Z" });
+  assert.equal(w.plan().remove.length, 1);
+  assert.deepEqual(reasons(w.plan({ days: 31 }).keep), { A: "ended within 31 days" });
+});
+
+test("a loop with no outcome is unfinished, however old: kept", () => {
+  const w = world();
+  w.loop("L1", { beat: OLD });
+  const { remove, keep } = w.plan();
+  assert.deepEqual(remove, []);
+  assert.equal(keep[0].id, "L1");
+  assert.match(keep[0].reason, /^unfinished: run loop\.mjs resume or abandon on it$/);
+});
+
+test("an old typed audit record with no loop goes", () => {
+  const w = world();
+  const file = w.launch("T", { origin: "typed", kind: "audit", outcome: "done" });
+  assert.deepEqual(w.prune().removed.map((u) => [u.id, u.loopDir]), [["T", null]]);
+  assert.ok(!fs.existsSync(file));
+});
+
+test("a Desktop launch still waiting for its go is live, so kept", () => {
+  const w = world();
+  w.launch("D", { status: "starting", surface: "desktop" });
+  assert.deepEqual(w.plan(), { remove: [], keep: [{ id: "D", repo: w.repo, reason: "still running" }] });
+});
+
+test("a run no timestamp dates is kept", () => {
+  const w = world();
+  w.launch("A", { status: "refused", startedAt: undefined, updatedAt: undefined });
+  assert.deepEqual(reasons(w.plan().keep), { A: "no readable timestamp" });
+});
+
+test("pruning stops at a repo's first kept run; a later prunable one stays, or an older box would come back", () => {
+  const w = world();
+  w.launch("A", { status: "refused", startedAt: "2026-09-01T00:00:00Z", updatedAt: "2026-09-01T00:00:00Z" });
+  w.launch("B", { loopId: "LB", startedAt: "2026-09-10T00:00:00Z", updatedAt: "2026-09-10T00:00:00Z" });
+  w.loop("LB", { startedAt: "2026-09-10T00:00:00Z" });
+  w.launch("C", { startedAt: "2026-09-20T00:00:00Z", updatedAt: "2026-09-20T00:00:00Z", dismissedAt: "2026-09-20T01:00:00Z" });
+  const { remove, keep } = w.plan();
+  assert.deepEqual(remove.map((u) => u.id), ["A"]);
+  assert.deepEqual(reasons(keep), { B: "unfinished: run loop.mjs resume or abandon on it", C: "newer than kept run B" });
+});
+
+test("the stop is per repo: a kept run holds back no other repo's", () => {
+  const w = world();
+  w.loop("LB");
+  w.launch("R2", { repo: "/r2", status: "refused" });
+  const { remove, keep } = w.plan();
+  assert.deepEqual(remove.map((u) => u.id), ["R2"]);
+  assert.deepEqual(keep.map((u) => u.id), ["LB"]);
+});
+
+test("two records of one loop are one run, placed by the later start: the loop never goes from under a kept record", () => {
+  const w = world();
+  const first = w.launch("A", { loopId: "L1" });
+  const second = w.launch("B", { loopId: "L1", updatedAt: "2026-12-01T00:00:00Z" });
+  w.loop("L1", { outcome: "reached", endedAt: OLD });
+  assert.deepEqual(w.plan().remove, []);
+  w.launch("B", { loopId: "L1", startedAt: "2026-10-05T00:00:00Z" });
+  w.launch("M", { status: "refused", startedAt: "2026-10-03T00:00:00Z", updatedAt: "2026-12-01T00:00:00Z" });
+  assert.deepEqual(reasons(w.plan().keep), { M: "ended within 30 days", A: "newer than kept run M" });
+  fs.rmSync(launchFile(w.home, "M"));
+  assert.deepEqual(w.plan().remove.map((u) => u.launchFiles), [[first, second]]);
+});
+
+test("an unparsable record and a directory without loop.json are never touched", () => {
+  const w = world();
+  w.launch("A", { status: "refused" });
+  const garbage = launchFile(w.home, "garbage");
+  fs.writeFileSync(garbage, "{");
+  const bare = loopDir(w.home, "X");
+  fs.mkdirSync(bare, { recursive: true });
+  for (const f of [garbage, bare]) fs.utimesSync(f, new Date(OLD), new Date(OLD));
+  const { removed, kept } = w.prune({ withWorktrees: true });
+  assert.deepEqual(removed.map((u) => u.id), ["A"]);
+  assert.deepEqual(kept, []);
+  assert.ok(fs.existsSync(garbage) && fs.existsSync(bare));
+});
+
+test("planning throws when a directory it must list cannot be listed: loops without their records would look like orphans", () => {
+  const w = world();
+  w.loop("L1", { outcome: "reached", endedAt: OLD });
+  fs.writeFileSync(path.join(w.home, "launches"), "");
+  assert.throws(() => w.plan(), /ENOTDIR/);
+});
+
+test("without withWorktrees a run that still has a worktree is kept", () => {
+  const w = world();
+  const dir = w.loop("L1", { outcome: "failed", endedAt: OLD });
+  fs.mkdirSync(path.join(dir, "wt-r1"));
+  assert.deepEqual(w.prune().kept, [{ id: "L1", repo: w.repo, reason: "kept worktree: run loop.mjs prune to remove it" }]);
+  assert.ok(fs.existsSync(path.join(dir, "wt-r1")));
+});
+
+test("withWorktrees removes a clean worktree through git, then the run", () => {
+  const w = world();
+  const { file, dir, wt, git } = withWorktree(w);
+  const { removed, kept } = applyPrune(w.plan({ withWorktrees: true }), { runner: realRunner });
+  assert.deepEqual(kept, []);
+  assert.deepEqual(removed.map((u) => u.worktrees), [[wt]]);
+  assert.ok(!git("worktree", "list").includes("wt-r1"));
+  assert.ok(!fs.existsSync(dir) && !fs.existsSync(file));
+});
+
+test("a worktree git refuses to remove keeps the whole run, and the repo's later ones", () => {
+  const w = world();
+  const { file, dir, wt } = withWorktree(w);
+  fs.writeFileSync(path.join(wt, "evidence.txt"), "x");
+  const later = w.launch("B", { status: "refused", startedAt: "2026-10-02T00:00:00Z" });
+  const { removed, kept } = applyPrune(w.plan({ withWorktrees: true }), { runner: realRunner });
+  assert.deepEqual(removed, []);
+  assert.match(reasons(kept).A, /^git worktree remove refused: .*evidence|^git worktree remove refused: .*untracked/);
+  assert.equal(reasons(kept).B, "newer than kept run A");
+  for (const f of [file, dir, path.join(wt, "evidence.txt"), later]) assert.ok(fs.existsSync(f), f);
+});
+
+test("a run of a repo that no longer exists goes with its worktree directory, without git", () => {
+  const w = world();
+  const file = w.launch("A", { loopId: "L1" });
+  const dir = w.loop("L1", { outcome: "failed", endedAt: OLD });
+  fs.mkdirSync(path.join(dir, "wt-r1"));
+  fs.rmSync(w.repo, { recursive: true });
+  assert.equal(w.prune({ withWorktrees: true }).removed.length, 1);
+  assert.ok(!fs.existsSync(dir) && !fs.existsSync(file));
+});
+
+test("a record's lock file goes with it", () => {
+  const w = world();
+  const file = w.launch("A", { status: "refused" });
+  fs.writeFileSync(`${file}.lock`, "1");
+  w.prune();
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), []);
+});
+
+test("a deletion that throws keeps that run and says why; other repos go on", () => {
+  const w = world();
+  w.launch("A", { status: "refused" });
+  w.launch("Z", { repo: "/z", status: "refused" });
+  const rm = (p) => {
+    if (p.endsWith("A.json")) throw new Error("EACCES: denied");
+    fs.rmSync(p, { recursive: true, force: true });
+  };
+  const { removed, kept } = applyPrune(w.plan(), { runner: noRunner, rm });
+  assert.deepEqual(removed.map((u) => u.id), ["Z"]);
+  assert.deepEqual(reasons(kept), { A: "remove failed: EACCES: denied" });
+});

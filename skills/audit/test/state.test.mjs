@@ -399,3 +399,28 @@ test("validateState: a reconciled basis (others in run-id order, own id last) pa
   const state = { ...r2.run.state, basis: [r1.run.runId, r3.run.runId, r2.run.runId] };
   assert.deepEqual(validateState({ ...r2.run, state }), []);
 });
+
+// ---- storedState's basis check is set membership over the distinct records ----
+
+/** Minimal records for `ids`, oldest first; `bases` maps a record's id to its stored basis. */
+const based = (ids, bases) =>
+  ids.map((id, i) => ({ file: `audits/2026-12-0${i + 1}-audit.json`, run: { runId: id, ...(bases[id] ? { state: { basis: bases[id] } } : {}) } }));
+
+test("storedState trusts the record whose basis names every distinct record", () => {
+  const records = based(["a", "b", "c"], { c: ["a", "b", "c"] });
+  assert.equal(storedState(records), records[2].run.state);
+});
+
+test("storedState: a basis of the right length with a duplicate in place of a present id is not trusted", () => {
+  assert.equal(storedState(based(["a", "b", "c"], { c: ["a", "b", "b"], b: ["a", "b"] })), null);
+});
+
+test("storedState: a basis naming a record that is not present is not trusted", () => {
+  assert.equal(storedState(based(["a", "b", "c"], { c: ["a", "b", "c", "d"] })), null);
+});
+
+test("storedState compares the basis with the distinct run ids, not with the files", () => {
+  const records = based(["a", "b", "c"], { c: ["a", "b", "c"] });
+  const copy = { file: "audits/2026-12-02-audit-2.json", run: { runId: "b" } };
+  assert.equal(storedState([...records, copy]), records[2].run.state);
+});

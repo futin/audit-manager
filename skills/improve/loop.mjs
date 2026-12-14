@@ -11,6 +11,7 @@
 //   node loop.mjs measure-preflight --repo <dir> [--launch <id>] [deep] [serial] [full] [<dims>]   the Measure form's preflight (spec board-run §7.1)
 //   node loop.mjs measure-id --repo <dir>                                   the Measure session's loopId and worktree path; writes nothing
 //   node loop.mjs measure --repo <dir> --loop-id <id> --launch <id> [<dims>]   validate measure.json, write loop.json, spawn the driver
+//   node loop.mjs prune [--days <N>] [--dry-run]                            remove ended runs of every repo older than N days (30), worktrees included
 //
 // Library: runLoop({ dir, runner, spawnSession, install, now, sleep }) — every side effect injected; cliMain(argv, deps) — the CLI, injectable too.
 import { spawn, spawnSync } from "node:child_process";
@@ -30,6 +31,7 @@ import { GRADED_STATUSES } from "../audit/run-schema.mjs";
 import { classifyPr, failingChecks } from "./github.mjs";
 import { SCHEMA, amHome, findLoops, isRunning, loopDir, newLoopId, readLoop, writeLoop } from "./loop-state.mjs";
 import { preflight, preflightMeasure } from "./preflight.mjs";
+import { applyPrune, planPrune } from "./prune.mjs";
 import { compareRecords, dimScore } from "./records.mjs";
 import { parseRequest } from "./request.mjs";
 import { readCiFix, readMeasure, readResolve, readRound } from "./round.mjs";
@@ -1210,7 +1212,12 @@ export async function runLoop(o) {
 const USAGE =
   "usage: loop.mjs start --repo <dir> <dimension> [to <target>] [max <N>] | run --loop <dir> | status --repo <dir> | resume --loop <dir> |" +
   " abandon --loop <dir> (start also takes --launch <id>) | measure-preflight --repo <dir> [--launch <id>] [deep] [serial] [full] [<dims>] |" +
-  " measure-id --repo <dir> | measure --repo <dir> --loop-id <id> --launch <id> [<dims>]";
+  " measure-id --repo <dir> | measure --repo <dir> --loop-id <id> --launch <id> [<dims>] |" +
+  " prune [--days <N>] [--dry-run]";
+
+/** How long an ended run stays under AM_HOME, counted from its last activity (docs/subsystems/improve-json.md, "Retention"). */
+const PRUNE_DAYS = 30;
+const PRUNE_DAYS_MAX = 3650;
 
 /** Spawns `loop.mjs run --loop <dir>` detached, its output appended to `<dir>/logs/driver.log`. */
 export function spawnDetachedDriver(dir) {
@@ -1242,6 +1249,35 @@ export function launchGate(home, launchId) {
   return { file };
 }
 
+/**
+ * The `prune` subcommand: worktrees go too, when git agrees they are clean. Prints every removed run, and the kept ones a person can do something about
+ * (a run that is only too recent, or newer than a kept one, is counted alone).
+ */
+function pruneCli(v, { home, runner, now, log }) {
+  const days = v.days === undefined ? PRUNE_DAYS : Number(v.days);
+  const dry = v["dry-run"] === true;
+  const plan = planPrune({ home, now: new Date(now()), days, withWorktrees: true });
+  const { removed, kept } = dry ? { removed: plan.remove, kept: plan.keep } : applyPrune(plan, { runner });
+  for (const u of removed) log(`${dry ? "would remove" : "removed"} ${u.id} (${u.repo})`);
+  for (const k of kept) if (!/^(ended within|newer than) /.test(k.reason)) log(`kept ${k.id} (${k.repo}): ${k.reason}`);
+  log(dry ? `would prune ${removed.length} runs, keep ${kept.length}` : `pruned ${removed.length} runs, kept ${kept.length}`);
+  return 0;
+}
+
+/**
+ * The automatic prune of `start` and `measure`: silent, never touches a run that still has a worktree, and never costs the new loop more than one stderr
+ * line. Called once the new loop.json is written, so the new run (and the launch record it names, however old) is unfinished and stays.
+ */
+function autoPrune({ home, runner, now, error }) {
+  try {
+    const { kept } = applyPrune(planPrune({ home, now: new Date(now()), days: PRUNE_DAYS, withWorktrees: false }), { runner });
+    const failed = kept.find((k) => k.reason.startsWith("remove failed: "));
+    if (failed) error(`prune: ${failed.id}: ${failed.reason}`);
+  } catch (e) {
+    error(`prune: ${e?.message ?? e}`);
+  }
+}
+
 /** Records the spawned driver's pid unless the driver already wrote loop.json itself. */
 function recordPid(dir, pid) {
   const r = readLoop(dir);
@@ -1268,9 +1304,17 @@ export async function cliMain(argv, deps = {}) {
   const { abandonWaitMs = 30_000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = deps;
   const { log = console.log, error = console.error } = deps;
   const [sub, ...rest] = argv;
-  const parsed = parseCli(rest, { repo: { type: "string" }, loop: { type: "string" }, launch: { type: "string" }, "loop-id": { type: "string" } });
+  const parsed = parseCli(rest, {
+    repo: { type: "string" }, loop: { type: "string" }, launch: { type: "string" }, "loop-id": { type: "string" },
+    ...(sub === "prune" ? { days: { type: "string" }, "dry-run": { type: "boolean" } } : {}),
+  });
   const v = parsed?.values ?? {};
   const pos = parsed?.positionals ?? [];
+  if (sub === "prune" && parsed) {
+    const foreign = ["repo", "loop", "launch", "loop-id"].some((k) => v[k] !== undefined);
+    const badDays = v.days !== undefined && !(/^\d+$/.test(v.days) && Number(v.days) >= 1 && Number(v.days) <= PRUNE_DAYS_MAX);
+    if (!foreign && !badDays && !pos.length) return pruneCli(v, { home: amHome(env), runner, now, log });
+  }
   const wants = {
     start: "repo", status: "repo", run: "loop", resume: "loop", abandon: "loop", "measure-preflight": "repo", "measure-id": "repo", measure: "repo",
   }[sub];
@@ -1324,6 +1368,7 @@ export async function cliMain(argv, deps = {}) {
       allowAutoMerge,
       startedAt: new Date(now()).toISOString(),
     });
+    autoPrune({ home, runner, now, error });
     const { pid, logFile } = spawnDriver(dir);
     recordPid(dir, pid);
     if (gate.file) updateLaunch(gate.file, "skill", { status: "started", loopId, allowAutoMerge }, new Date(now()));
@@ -1435,6 +1480,7 @@ async function measureCli(sub, { v, pos, home, runner, kill, spawnDriver, now, l
       startedAt: new Date(now()).toISOString(),
     });
     updateLaunch(gate.file, "skill", { loopId }, new Date(now()));
+    autoPrune({ home, runner, now, error });
     const { pid, logFile } = spawnDriver(dir);
     recordPid(dir, pid);
     log(`loop ${dir}`);

@@ -9,7 +9,7 @@ import { AgentsClient, MODES } from '../agents/agents.client';
 import { amHome } from '../paths';
 import { RegistryService } from '../registry/registry.service';
 import { RowsService } from '../rows/rows.service';
-import { SKILL, type Skill } from '../skill/skill';
+import { SKILL, type ReadCache, type Skill } from '../skill/skill';
 import { busyOf, dismissText, repoBusyText, severalHolder, severalText } from './run-busy';
 import { buildRunView, collectRuns, wellFormedLaunch, wellFormedLoop } from './run-view';
 
@@ -22,13 +22,17 @@ export class LaunchesService {
   private readonly locks = new Map<string, Promise<void>>();
   private readonly logger = new Logger(LaunchesService.name);
   private readonly logged = new Set<string>();
+  /** One for the service's lifetime, under every listing and busy check: a 5 s poll of an unchanged home costs a readdir and a stat per file, no read. */
+  private readonly cache: ReadCache;
 
   constructor(
     @Inject(SKILL) private readonly skill: Skill,
     private readonly registry: RegistryService,
     private readonly rows: RowsService,
     private readonly agents: AgentsClient
-  ) {}
+  ) {
+    this.cache = skill.launch.newReadCache();
+  }
 
   private skip(file: string, why: string): void {
     if (this.logged.has(file)) return;
@@ -39,11 +43,11 @@ export class LaunchesService {
   /** The repo's launch records and loops the run view can read; a file of the wrong schema or with foreign field shapes is skipped and logged once. */
   private read(repo: string): { launches: { file: string; record: LaunchRec }[]; loops: LoopRec[] } {
     const home = amHome();
-    const listed = this.skill.launch.listLaunches(home, repo);
+    const listed = this.skill.launch.listLaunches(home, repo, this.cache);
     for (const f of listed.skippedFiles) this.skip(f, 'not a readable schema-1 launch record');
     const launches = listed.launches.filter((l) => wellFormedLaunch(l.record) || (this.skip(l.file, 'launch record fields have the wrong shape'), false));
     const loops = this.skill.launch
-      .listLoops(home, repo)
+      .listLoops(home, repo, this.cache)
       .filter((l) => wellFormedLoop(l.loop) || (this.skip(l.file, 'loop.json fields have the wrong shape'), false))
       .map((l) => l.loop);
     return { launches, loops };
@@ -100,10 +104,10 @@ export class LaunchesService {
       // The claim: the dimensions this launch would run on (none for a whole-repo Measure). A run on another dimension does not block it.
       const claim = body.kind === 'improve' ? [body.dim] : body.dims ?? null;
       const at = new Date();
-      const busy = lib.isRepoBusy(home, entry.path, at, claim ? { dims: claim } : {});
+      const busy = lib.isRepoBusy(home, entry.path, at, { cache: this.cache, ...(claim ? { dims: claim } : {}) });
       if (busy.busy) throw this.runLive(claim ? lib.oneRunPerDimension(busy, claim) : repoBusyText(busy.holders));
       if (claim && claim.length > 1) {
-        const all = lib.isRepoBusy(home, entry.path, at);
+        const all = lib.isRepoBusy(home, entry.path, at, { cache: this.cache });
         const several = all.busy ? severalHolder(all.holders) : null;
         if (several) throw this.runLive(severalText(several.what));
       }
@@ -181,7 +185,7 @@ export class LaunchesService {
       agentsPublicUrl: this.agents.config().publicUrl
     });
     // The busy gate's own wording, so a greyed Run and the 409 it would have drawn read the same; `busy.repo` is non-null exactly when `live` is.
-    const gate = this.skill.launch.isRepoBusy(home, entry.path, now);
+    const gate = this.skill.launch.isRepoBusy(home, entry.path, now, { cache: this.cache });
     const busy = busyOf({
       live: view.live,
       holders: gate.busy ? gate.holders : [],
@@ -215,7 +219,7 @@ export class LaunchesService {
 
     const box = toBox({ launch: run.launch, loop: run.loop, liveness: run.liveness, agentsPublicUrl: this.agents.config().publicUrl });
     if (run.liveness.state === 'live' && !box.dismissable) {
-      const gate = lib.isRepoBusy(home, entry.path, now);
+      const gate = lib.isRepoBusy(home, entry.path, now, { cache: this.cache });
       const holder = gate.busy ? gate.holders.find((h) => (launchId !== undefined ? h.launchId === named : h.loopId === named)) : undefined;
       throw this.runLive(dismissText(holder ? holder.what : 'A run'));
     }
