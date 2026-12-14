@@ -483,6 +483,15 @@ describe('StateView live boxes', () => {
     open.mockRestore();
   });
 
+  it('draws an ended provisional box amber, with a "1 PR" list button as reached does', async () => {
+    const provisional = boxOf(launchRec({ kind: 'improve' }), loopRec({ outcome: 'provisional', endedAt: AT(41).toISOString(), rounds: [{ n: 1, score: 100, prs: { audit: pr(1) } }] }), { state: 'ended' });
+    await show(view({ security: provisional }, { live: false }));
+    const b = within(box('security'));
+    expect(b.getByText('Reached 100 · provisional')).toBeInTheDocument();
+    expect(box('security')).toHaveClass('need');
+    expect(b.getByRole('button', { name: '1 PR' })).toBeInTheDocument();
+  });
+
   it('× dismisses an ended box: posts the id, the box goes', async () => {
     const fetchMock = await show(view({ security: reached() }, { live: false }));
     fireEvent.click(within(box('security')).getByRole('button', { name: 'Dismiss' }));

@@ -89,6 +89,7 @@ describe('toBox: the §6 table', () => {
     const rounds = [{ n: 1, score: 80, prs: { audit: pr(1), fix: pr(2) } }, { n: 2, score: 71, prs: { audit: pr(3), fix: null } }];
     const end = (outcome: string, extra: Partial<LoopRec> = {}) => box(launch({ kind: 'improve' }), loop({ outcome, rounds, ...extra }), { state: 'ended' });
     expect(end('reached', { rounds: [{ n: 1, score: 92, prs: { audit: pr(1), fix: pr(2) } }] })).toMatchObject({ head: 'Reached 92', tone: 'green', prs: [pr(1), pr(2)], trail: [92] });
+    expect(end('provisional', { rounds: [{ n: 1, score: 94, prs: { audit: pr(1), fix: pr(2) } }] })).toMatchObject({ state: 'provisional', head: 'Reached 94 · provisional', tone: 'amber', prs: [pr(1), pr(2)] });
     expect(end('stopped')).toMatchObject({ head: 'Stopped', tone: 'grey', trail: [80, 71], prs: [pr(1), pr(2), pr(3)] });
     expect(end('needs-human', { reason: 'a Critical' })).toMatchObject({ head: 'Needs you', tone: 'amber', reason: 'a Critical' });
     expect(end('budget').head).toBe('Stopped at 71 · budget');
@@ -99,6 +100,7 @@ describe('toBox: the §6 table', () => {
   it('an ended Improve with no scored round draws the score-less heads', () => {
     const end = (outcome: string) => box(launch({ kind: 'improve' }), loop({ outcome, rounds: [{ n: 1 }] }), { state: 'ended' });
     expect(end('reached').head).toBe('Reached');
+    expect(end('provisional')).toMatchObject({ state: 'provisional', head: 'Reached · provisional' });
     expect(end('budget').head).toBe('Stopped · budget');
     expect(end('stalled').head).toBe('Stopped · stalled');
   });

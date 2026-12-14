@@ -301,6 +301,7 @@ export type BoxState =
   | 'improving'
   | 'measured'
   | 'reached'
+  | 'provisional'
   | 'stopped'
   | 'needs-human'
   | 'budget'
@@ -311,7 +312,7 @@ export type BoxState =
   | 'refused'
   | 'audited';
 
-/** The mock's tone of a box: green reached or measured, amber needs-human or opened, red failed, grey stopped. */
+/** The mock's tone of a box: green reached or measured, amber provisional, needs-human or opened, red failed, grey stopped. */
 export type BoxTone = 'green' | 'amber' | 'red' | 'grey';
 
 /** One box of the run view: the board-run spec's §6 table row as data. */
