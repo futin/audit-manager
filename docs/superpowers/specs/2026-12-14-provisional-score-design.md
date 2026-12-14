@@ -49,8 +49,8 @@ many scores will honestly read provisional until auditors read more — which is
 - Cross-process formats change only through their docs first: `docs/subsystems/improve-json.md` (loop.json, round.json, outcomes). `run.json` and
   `coverage.json` do not change — the read share is already recorded.
 - The board never writes into an audited repo; the threshold lives in the board's own `~/.audit-manager/settings.json`.
-- A measurement whose `readShare` is null (a dimension with census unavailable, records from before the ledger; a quick-tier run still records a share,
-  `skills/audit/record.mjs`) is treated as **provisional** with the reason "no coverage ledger" — unknown is not firm. *(My call.)*
+- A measurement whose `readShare` is null (a dimension with census unavailable, records from before the ledger, or a ledgered dimension with no in-scope
+  files; a quick-tier run still records a share, `skills/audit/record.mjs`) is treated as **provisional** with the reason "no coverage ledger" — unknown is not firm. *(My call.)*
 
 ## Approaches considered
 
@@ -67,8 +67,9 @@ The user picked **B now, A later**, and "display + `/improve` gate" over display
 
 ### The rule
 
-`isProvisional(readShare, firmPct)`: true when `readShare` is null, or `readShare * 100 < firmPct`. `readShare` is 0–1 with three decimals; compare
-without rounding (0.799 at 80 is provisional). The overall is provisional when at least one measured dimension of the state is.
+`isProvisional(readShare, firmPct)`: true when `readShare` is null, or `Math.round(readShare * 1000) < firmPct * 10`. `readShare` is 0–1 with three
+decimals, so the compare runs in integer per-mille: a plain `readShare * 100 < firmPct` misfires in floating point (0.29 · 100 is 28.999…, so 0.29 at 29
+would read provisional). No rounding to whole percent: 0.799 at 80 is provisional. The overall is provisional when at least one measured dimension of the state is.
 
 One implementation for the board (in `shared/`, used by the client), one for the skill side (in `skills/improve/`, zero-dep) — the two worlds may not
 share code. Both are tested against the same table of cases (below).
@@ -83,7 +84,9 @@ share code. Both are tested against the same table of cases (below).
 
 ### State view — dimension card (`State.dc.html`)
 
-- The score row gains, after the score, a muted `on N% of files` (N = `round(readShare * 100)`); with a null share it reads `no coverage ledger`.
+- The score row gains, after the score, a muted `on N% of files`; with a null share it reads `no coverage ledger`. **N, everywhere a read percentage is
+  shown** (this card, its hover, the Run Ledger cell, the loop reason), is floored, not rounded: `Math.floor(Math.round(readShare * 1000) / 10)`, so a
+  provisional 0.795–0.799 shows `79%`, never `80%` beside `firm at 80% read`.
 - The **score bar is replaced by the read-share bar**: solid in the grade's colour for the read share, hatched for the rest, a dark tick at the firm
   threshold (the Settings value, not a fixed 80). Its hover: `N% of T files read; the score counts findings in read files only`, plus
   ` — provisional until 80% are read` when provisional (T = the entry's `inScope`).
@@ -92,7 +95,8 @@ share code. Both are tested against the same table of cases (below).
   keeps `cell` only.
 - Legend (Dimensions header): a new item, a small read-share bar with its tick, "files read · tick: score firm at 80%".
 - **Overall** (summary pane): an amber `provisional` pill after `Overall A 92` when any dimension is provisional; the sub-line appends
-  ` · K under 80% read`; the pill's hover: `K of M dimensions are under 80% read: their scores, and so this one, count findings in read files only`.
+  ` · K under 80% read`; the pill's hover: `K of M dimensions are under 80% read: their scores, and so this one, count findings in read files only` (`is` and `its score`
+  when K is 1).
 
 ### Run view — report card (`Run.dc.html`)
 
@@ -100,17 +104,22 @@ share code. Both are tested against the same table of cases (below).
   the hover adds `. Under 80% (Settings), the score counts findings in read files only: provisional`. A row with no ledger reads
   `provisional · no coverage ledger` (null is provisional, as everywhere).
 - The "overall · this run" summary tile: `provisional` (amber, small) after the number when any dimension **this run measured** is provisional (null share
-  included); its hover names them (`Provisional: fe-be and docs are under 80% read.`). *(My call: the run's own shares are in the run record, so this stays
+  included); its hover names them: `Provisional: ` + up to two clauses joined by `; ` + `.` — `<names> is|are under 80% read` for the dimensions with a
+  share, `<names> has|have no coverage ledger` for those without (names joined `a, b and c`; `is`/`has` for one name). Examples:
+  `Provisional: fe-be and docs are under 80% read.`, `Provisional: docs is under 80% read; db has no coverage ledger.` *(My call: the run's own shares are in the run record, so this stays
   client-only; `RunDetail.stateAfter` carries no shares and is null when the run measured every dimension.)*
 - The Score column's bar is unchanged on Run.
 
 ### /improve gate
 
 - **Argument.** `/improve <dim> [to <target>] [max <N>] [read <pct>]`: `read` an integer 1–100, default 80. `loop.json` records it as `target.readPct`
-  (integer, *checked*, Improve only).
+  (*checked* when present: integer 1–100; absent reads as 80; Improve only).
 - **Board launch.** `composeCommand` (`shared/launch.ts`) takes the threshold as an argument and appends `read <pct>` to an Improve command. The server
   reads it from its own settings at launch time (`launches.service.ts`), so the launch body and `validateLaunchBody` do not change; the State › Run modal's
   copy chip passes the client's loaded `firmReadPct`, so a copied command carries the same value. *(My call.)*
+- **Into the round.** The driver's `/improve-round` prompt (`loop.mjs`) gains the words `read <pct>` (from `target.readPct`, 80 when absent);
+  `improve-round`'s SKILL.md arguments table gains the `read` row and passes it to `decide.mjs` as a new flag `--read-pct <n>` (integer 1–100, refused
+  otherwise; absent → 80, so a session from an older skill keeps working).
 - **Decision** (`decide.mjs`, step 2): when `score >= target` and the newest record's `dimensions[dim].buckets.readShare` is firm → `stop: "reached"` as
   today. When `score >= target` and it is provisional → `stop: "provisional"`, `open: []`, with `readShare` in the output. Everything else (stalled,
   continue) is unchanged. A provisional stop fixes nothing, like `reached`.
@@ -118,15 +127,20 @@ share code. Both are tested against the same table of cases (below).
   `round 2 met the target at 94, but only 35% of architecture's files are read (firm at 80%)`. The driver's existing check that a `reached` stop is
   borne out by the record extends both ways: a `provisional` needs score ≥ target **and** share below `readPct`, and a `reached` now also needs the share at
   or above `readPct` — a session that writes `reached` on a provisional read fails the loop, nothing pushed (that is the hole this closes). The final
-  audit-only session may end `provisional` where it may end `reached` today.
-- **Board run box.** Outcome `provisional` maps to a box state with head `Reached 94 · provisional` and amber tone (needs the user's attention, like
-  `needs-human`); it is listed with the ended states that stay until dismissed.
+  audit-only session may end `provisional` where it may end `reached` today. `skills/improve/stop.mjs` maps a `provisional` stop before its
+  `fixCommits === 0 → stalled` branch, and the final session's `provisional` replaces the pending outcome as `reached` does.
+- **Board run box.** Outcome `provisional` maps to a new `BoxState` `provisional` (`shared/types.ts`, `shared/run-box.ts` `ENDED`): head
+  `Reached 94 · provisional` (`Reached · provisional` for a null score), amber tone (needs the user's attention, like `needs-human`). It joins
+  `LIST_STATES` (`RunBox.tsx`), so its PRs show as one `<k> PRs` button as `reached` does, and otherwise behaves as `reached` does once ended.
+- A loop keeps the `readPct` it was launched with, while the board draws the current Settings value: after a Settings change a `Reached 94 · provisional`
+  box can sit on a card that reads firm, or the reverse. Accepted: the box reports the loop as it ran.
 - `improve-round`'s SKILL.md table of stops gains the `provisional` row; `/improve`'s SKILL.md documents `read <pct>`.
 
 ### Docs
 
 - `docs/subsystems/improve-json.md`: `target.readPct`, round.json `stop` value `provisional`, loop outcome `provisional`.
-- `docs/design/mockups/00-mock-audit.md`: new spec tag **PS** with rows for the differences below; header's canvas version bumped.
+- `docs/design/mockups/00-mock-audit.md`: spec tag **PS** with rows for the differences below and the header's canvas version — already added on this
+  branch with the spec; the builder keeps them in step with this table.
 - No other doc; the rule's reason lives in a code comment beside `isProvisional`.
 
 ### Mock vs spec (rows for `00-mock-audit.md`)
@@ -137,27 +151,34 @@ share code. Both are tested against the same table of cases (below).
 | State | sample data | security 35%, bugs 46% to show the provisional state | live `readShare` |
 | State | read-share bar with a null share | not drawn | empty track, no tick, `no coverage ledger` beside the score; provisional |
 | Main, Trends | overall / scores | no provisional marker | unchanged in this round |
+| Run | Ledger cell with no ledger | muted `no coverage ledger` | `provisional ·` (amber) before `no coverage ledger` |
+| StateRunModal | Improve copy chip | `/improve <dim> to <t> max <n>` | `… max <n> read <firmReadPct>` |
+| State | run box on a provisional dimension | green `Reached 100` | amber `Reached 100 · provisional` (state `provisional`) |
 
 ## Test cases (behaviour)
 
 Rule table, shared by both implementations: `(0.35, 80) → provisional`, `(0.8, 80) → firm`, `(0.799, 80) → provisional`, `(1, 100) → firm`,
-`(0.999, 100) → provisional`, `(null, 80) → provisional`, `(0, 60) → provisional`.
+`(0.999, 100) → provisional`, `(null, 80) → provisional`, `(0, 60) → provisional`, `(0.29, 29) → firm`, `(0.57, 57) → firm`, `(0.58, 58) → firm`.
+Display table: `0.35 → 35`, `0.799 → 79`, `0.29 → 29`, `0.57 → 57`, `1 → 100`.
 
-- `decide`: score 94, target 90, share 0.35, readPct 80 → `stop: "provisional"`, `open: []`; same with share 0.86 → `"reached"`; score 85, target 90,
+- `decide`: `--read-pct` absent → 80; `--read-pct 0`, `101`, `x` refused. Score 94, target 90, share 0.35, readPct 80 → `stop: "provisional"`, `open: []`; same with share 0.86 → `"reached"`; score 85, target 90,
   share 0.35 → `stop: null` with the open findings (gate does not touch continuing rounds); no buckets (null share) at score ≥ target → `"provisional"`.
 - loop driver: a round.json `provisional` the record does not bear out (share actually ≥ readPct, or score < target) fails the loop with nothing pushed;
   so does a `reached` whose record share is below readPct;
   loop.json without `target.readPct` (older loops, resumed) reads as 80. *(My call: resumed old loops get the gate too.)*
-- `/improve` arg parsing: `read 0`, `read 101`, `read x` refused; absent → 80.
+- `/improve` arg parsing: `read 0`, `read 101`, `read x`, `read` with no value and a repeated `read` refused; absent → 80; the driver's round prompt
+  carries `read <pct>`, and `read 80` for a loop.json without `readPct`.
 - launch command: `composeCommand` with threshold 70 builds `… max 3 read 70` for Improve and leaves a Measure command unchanged; the server passes its
   settings value, the modal chip the client's.
 - settings: invalid `firmReadPct` reads as 80; each allowed value round-trips.
 - State card: share 0.35 at 80 → `on 35% of files`, solid 35% / hatched 65%, tick at 80%, `provisional · firm at 80% read`; share 0.86 → no provisional
-  line; null → `no coverage ledger`, provisional; Settings 60 moves the tick and flips 0.7 to firm.
+  line; share 0.797 at 80 → `on 79% of files`, provisional; null → `no coverage ledger`, provisional; Settings 60 moves the tick and flips 0.7 to firm.
 - Overall: one provisional dimension → pill and ` · 1 under 80% read`; none → no pill.
 - Run report card: provisional row shows `provisional ·`; a null-share row reads `provisional · no coverage ledger`; the tile shows `provisional` when a
   dimension this run measured is, and its hover names it; a run whose measured dimensions are all firm shows no marker.
-- Run box: outcome `provisional` → head `Reached 94 · provisional`, amber.
+- Run box: outcome `provisional` → state `provisional`, head `Reached 94 · provisional` (`Reached · provisional` with a null score), amber, PRs as one
+  `<k> PRs` button.
+- Run tile hover: one null-share and one provisional dimension → `Provisional: docs is under 80% read; db has no coverage ledger.`
 - Last plan task: `/ui-verify` against the three mocks.
 
 ## Left to the builder

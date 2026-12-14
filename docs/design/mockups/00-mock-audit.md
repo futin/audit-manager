@@ -103,3 +103,6 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | PS | State | sample read shares | security 35%, bugs 46%, to show the provisional state | live `readShare` |
 | PS | State | read-share bar with a null share | not drawn | empty track, no tick, `no coverage ledger` beside the score; provisional (PS §The rule) |
 | PS | Main, Trends | overall and dimension scores | no provisional marker | unchanged in this round (PS §Non-goals) |
+| PS | Run | Ledger cell with no ledger | a muted `no coverage ledger` | `provisional ·` (amber) before `no coverage ledger` (PS §Run view) |
+| PS | StateRunModal | Improve copy chip | `/improve <dim> to <t> max <n>` | `… max <n> read <firmReadPct>` (PS §/improve gate) |
+| PS | State | run box on a provisional dimension | a green `Reached 100` | amber `Reached 100 · provisional`, state `provisional` (PS §/improve gate) |
