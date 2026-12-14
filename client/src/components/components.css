@@ -80,11 +80,7 @@ code.k {
   background: color-mix(in srgb, var(--ink) 7%, transparent); color: var(--ink);
 }
 
-/* ── Ledger: `line` (State's row, its 42 px label column) and `cell` (Run's report card). */
-.led-line { display: flex; align-items: center; gap: 8px; font-size: 11px }
-.led-lab { width: 42px; flex: none; color: var(--ink3) }
-.led-grow { flex: 1 }
-.led-read { color: var(--ink2); font-weight: 600; white-space: nowrap }
+/* ── Ledger: the `cell` (Run's report card). */
 .led-none { color: var(--ink3); font-size: 11px }
 .led { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0 }
 .led-row { display: flex; align-items: center; gap: 6px; font-size: 11px }
@@ -178,3 +174,17 @@ code.k {
   .fm { width: 100%; min-height: 100%; border-radius: 0 }
   .fm-tiles { grid-template-columns: repeat(2, 1fr) }
 }
+
+/* ── ReadShareBar: the read share solid in the grade colour, the unread rest hatched, a dark tick at the firm threshold. */
+.rsb { position: relative; padding: 3px 0 }
+.rsb-track { display: flex; height: 8px; border-radius: 99px; background: var(--steel); overflow: hidden }
+.rsb-track > i { display: block; height: 100% }
+.rsb-track > .bG { background: var(--green-solid) }
+.rsb-track > .bC { background: var(--mustard) }
+.rsb-track > .bD, .rsb-track > .bE { background: var(--amber) }
+.rsb-track > .bF { background: var(--red) }
+.rsb-track > .bN { background: transparent }
+.rsb-unread { background: repeating-linear-gradient(135deg, var(--ink3) 0 1px, transparent 1px 6px); opacity: .55 }
+.rsb-tick { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); border-radius: 1px }
+.rsb-mini { display: inline-block; width: 30px; flex: none }
+.rsb-mini .rsb-track { height: 8px }

@@ -156,7 +156,7 @@ describe('StateView dimension cards', () => {
     expect(screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([...DIMS.filter((d) => d !== 'db'), 'db']);
   });
 
-  it('draws a measured card: score, depth pill, day, age, files, ledger and open chips to the newest run', async () => {
+  it('draws a measured card: score, depth pill, day, age, files, read-share bar and open chips to the newest run', async () => {
     await renderState(workedExample());
     const c = dimCard('architecture');
     expect(within(c).getByText('80')).toBeInTheDocument();
@@ -164,7 +164,9 @@ describe('StateView dimension cards', () => {
     expect(within(c).getByText('12 Nov')).toBeInTheDocument();
     expect(tile(c, 'since measured')).toHaveTextContent('21 days');
     expect(tile(c, 'files changed')).toHaveTextContent('34 of 212');
-    expect(within(c).getByText('88% read')).toBeInTheDocument();
+    expect(within(c).getByText('on 88% of files')).toBeInTheDocument();
+    expect(c.querySelector('.sv-head + .rsb, .rsb')).not.toBeNull();
+    expect(within(c).queryByText('Ledger')).toBeNull();
     const open = within(c).getByRole('link', { name: /0 C/ });
     expect(open).toHaveAttribute('href', `#/r/${ID}/run/20261203T100000Z`);
     expect(within(open).getByText('0 C')).toBeInTheDocument();
@@ -612,5 +614,123 @@ describe('StateView live boxes', () => {
     await show(view({}, { live: false }));
     fireEvent.click(runButton('tests'));
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+});
+
+describe('StateView read share', () => {
+  const withShare = (share: number | null, inScope: number | null = 120): Data => {
+    const data = uncapped();
+    data.dims.architecture = card('B', 84, '2026-12-01', { readShare: share, inScope });
+    return data;
+  };
+  const bar = (c: HTMLElement) => c.querySelector('.rsb') as HTMLElement;
+  const fill = (c: HTMLElement) => bar(c).querySelector('.rsb-fill') as HTMLElement;
+  const rest = (c: HTMLElement) => bar(c).querySelector('.rsb-unread') as HTMLElement;
+  const tick = (c: HTMLElement) => bar(c).querySelector('.rsb-tick') as HTMLElement | null;
+
+  it('share 0.35: score-row text, 35 / 65 bar, tick at 80, provisional line', async () => {
+    await renderState(withShare(0.35));
+    const c = dimCard('architecture');
+    expect(within(c).getByText('on 35% of files')).toBeInTheDocument();
+    expect(fill(c).style.width).toBe('35%');
+    expect(rest(c).style.width).toBe('65%');
+    expect(tick(c)!.style.left).toBe('80%');
+    expect(within(c).getByText('provisional')).toBeInTheDocument();
+    expect(within(c).getByText('· firm at 80% read')).toBeInTheDocument();
+    expect(within(c).queryByText('Ledger')).toBeNull();
+  });
+
+  it('share 0.86 is firm: no provisional line', async () => {
+    await renderState(withShare(0.86));
+    const c = dimCard('architecture');
+    expect(within(c).getByText('on 86% of files')).toBeInTheDocument();
+    expect(within(c).queryByText('provisional')).toBeNull();
+  });
+
+  it('share 0.797 shows 79% and is provisional', async () => {
+    await renderState(withShare(0.797));
+    const c = dimCard('architecture');
+    expect(within(c).getByText('on 79% of files')).toBeInTheDocument();
+    expect(within(c).getByText('provisional')).toBeInTheDocument();
+  });
+
+  it('a null share: no coverage ledger, an empty track without a tick, still provisional', async () => {
+    await renderState(withShare(null));
+    const c = dimCard('architecture');
+    expect(within(c).getByText('no coverage ledger')).toBeInTheDocument();
+    expect(tick(c)).toBeNull();
+    expect(fill(c).style.width).toBe('0%');
+    expect(within(c).getByText('provisional')).toBeInTheDocument();
+  });
+
+  it('the hover names the share, the files and, when provisional, the threshold', async () => {
+    await renderState(withShare(0.35));
+    expect(bar(dimCard('architecture'))).toHaveAttribute('title', '35% of 120 files read; the score counts findings in read files only — provisional until 80% are read');
+    cleanup();
+    await renderState(withShare(0.9));
+    expect(bar(dimCard('architecture'))).toHaveAttribute('title', '90% of 120 files read; the score counts findings in read files only');
+  });
+
+  it('legend carries the read-share item', async () => {
+    await renderState(uncapped());
+    expect(screen.getByText('files read · tick: score firm at 80%')).toBeInTheDocument();
+  });
+
+  it('overall: one provisional dimension adds the pill, the suffix and the singular hover', async () => {
+    await renderState(withShare(0.35));
+    const sum = summary();
+    const pill = sum.getByText('provisional');
+    expect(pill).toHaveClass('pill', 'a');
+    expect(pill).toHaveAttribute('title', '1 of 7 dimensions is under 80% read: its score, and so this one, counts findings in read files only');
+    expect(sum.getByText(/ · 1 under 80% read$/)).toBeInTheDocument();
+  });
+
+  it('overall: two provisional dimensions use the plural hover', async () => {
+    const data = withShare(0.35);
+    data.dims.docs = card('B', 84, '2026-12-01', { readShare: 0.1 });
+    await renderState(data);
+    expect(summary().getByText('provisional')).toHaveAttribute('title', '2 of 7 dimensions are under 80% read: their scores, and so this one, count findings in read files only');
+  });
+
+  it('overall: nothing provisional, no pill and no suffix', async () => {
+    await renderState(uncapped());
+    expect(summary().queryByText('provisional')).toBeNull();
+    expect(summary().queryByText(/under 80% read/)).toBeNull();
+  });
+
+  it('overall: K and M count measured dimensions only; a null share counts', async () => {
+    const data = only(
+      {
+        architecture: card('B', 84, '2026-12-01', { readShare: 0.35 }),
+        'fe-be': card('B', 84, '2026-12-01', { readShare: null }),
+        runtime: card('B', 84, '2026-12-01'),
+        tests: card('B', 84, '2026-12-01'),
+        docs: card('B', 84, '2026-12-01'),
+        db: na('no datastore in scope')
+      },
+      { grade: 'B', score: 84, heldBy: null, mean: 84 }
+    );
+    await renderState(data);
+    expect(summary().getByText('provisional')).toHaveAttribute('title', expect.stringMatching(/^2 of 5 dimensions are under 80% read: /));
+    expect(summary().getByText(/ · 2 under 80% read$/)).toBeInTheDocument();
+  });
+
+  it('a non-80 threshold flows to the tick, the line, the hover, the legend and the overall', async () => {
+    const mk = (share: number) => withShare(share);
+    const fetchMock = mockApi({ rowState: 'ok', state: mk(0.65) });
+    render(<StateView rows={[okRow()]} meta={meta} rowId={ID} staleDays={14} firmReadPct={70} today={TODAY} />);
+    await screen.findByRole('region', { name: 'State summary' });
+    expect(fetchMock).toHaveBeenCalled();
+    const c = dimCard('architecture');
+    expect(tick(c)!.style.left).toBe('70%');
+    expect(within(c).getByText('· firm at 70% read')).toBeInTheDocument();
+    expect(bar(c)).toHaveAttribute('title', expect.stringMatching(/ — provisional until 70% are read$/));
+    expect(screen.getByText('files read · tick: score firm at 70%')).toBeInTheDocument();
+    expect(summary().getByText(/ · 1 under 70% read$/)).toBeInTheDocument();
+    cleanup();
+    mockApi({ rowState: 'ok', state: mk(0.75) });
+    render(<StateView rows={[okRow()]} meta={meta} rowId={ID} staleDays={14} firmReadPct={70} today={TODAY} />);
+    await screen.findByRole('region', { name: 'State summary' });
+    expect(within(dimCard('architecture')).queryByText('provisional')).toBeNull();
   });
 });

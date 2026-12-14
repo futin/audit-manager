@@ -95,6 +95,7 @@ export function StateView({ rows, meta, rowId, staleDays, firmReadPct, today = t
         state={state}
         dims={meta.dimensions}
         staleDays={staleDays}
+        firmReadPct={firmReadPct}
         today={today}
         onRun={() => setRunFrom(null)}
         busy={runView?.busy.repo ?? null}
@@ -116,6 +117,16 @@ export function StateView({ rows, meta, rowId, staleDays, firmReadPct, today = t
               <span className="sv-ring" aria-hidden="true" />
               measured over {staleDays} days ago
             </span>
+            <span>
+              <span className="rsb rsb-mini" aria-hidden="true">
+                <span className="rsb-track">
+                  <i className="rsb-fill bG" style={{ width: '40%' }} />
+                  <i className="rsb-unread" style={{ width: '60%' }} />
+                </span>
+                <span className="rsb-tick" style={{ left: '80%' }} />
+              </span>
+              files read · tick: score firm at {firmReadPct}%
+            </span>
           </div>
         </div>
         <div className="sv-cards">
@@ -128,6 +139,7 @@ export function StateView({ rows, meta, rowId, staleDays, firmReadPct, today = t
               overall={state.overall.score}
               openHref={newestRunId === undefined ? undefined : routeHref({ view: 'run', rowId, runId: newestRunId })}
               staleDays={staleDays}
+              firmReadPct={firmReadPct}
               today={today}
               onRun={() => setRunFrom(dim)}
               busy={runView?.busy.dims[dim] ?? null}

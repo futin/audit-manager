@@ -1,8 +1,8 @@
+import { isProvisional, shownPct } from '../../../../shared/provisional';
 import type { Box, Counts, Meta } from '../../../../shared/types';
 import { useCopy } from '../../components/copy';
 import { GradeChip } from '../../components/GradeChip';
-import { Ledger } from '../../components/Ledger';
-import { ScoreBar } from '../../components/ScoreBar';
+import { ReadShareBar } from '../../components/ReadShareBar';
 import { SeverityCounts } from '../../components/Severity';
 import { StatTile } from '../../components/StatTile';
 import { formatDay } from '../../lib/dates';
@@ -62,6 +62,8 @@ type Props = {
   overall: number | null;
   openHref?: string;
   staleDays: number;
+  /** The Settings threshold for a firm score, in whole percent. */
+  firmReadPct: number;
   today: string;
   /** Opens the Run modal on this dimension. */
   onRun?: () => void;
@@ -89,7 +91,7 @@ function CardFoot({ dim, box, busy, bands, now, onRun, onDismiss }: Pick<Props, 
 }
 
 /** One dimension of the State view: its latest measurement, why it does not apply, or that nobody has measured it yet. */
-export function DimensionCard({ dim, entry, heldBy, overall, openHref, staleDays, today, onRun, box, busy, bands, now, onDismiss }: Props) {
+export function DimensionCard({ dim, entry, heldBy, overall, openHref, staleDays, firmReadPct, today, onRun, box, busy, bands, now, onDismiss }: Props) {
   const foot = <CardFoot dim={dim} box={box} busy={busy} bands={bands} now={now} onRun={onRun} onDismiss={onDismiss} />;
   const name = <h3 className="sv-name">{dim}</h3>;
   if (entry === null || entry.status === 'not-applicable') {
@@ -119,11 +121,20 @@ export function DimensionCard({ dim, entry, heldBy, overall, openHref, staleDays
         <div className="sv-head">
           <GradeChip grade={entry.grade} className={stale ? 'sv-lg sv-stale' : 'sv-lg'} />
           <span className="sv-score">{entry.score}</span>
+          <span className="xs muted sv-on" title="Share of this dimension's files the auditors have read at their current version (coverage ledger)">
+            {entry.readShare === null ? 'no coverage ledger' : `on ${shownPct(entry.readShare)}% of files`}
+          </span>
           <span className="rv-sp" />
           <span className="pill sv-k">{entry.depth}</span>
           <span className="xs muted sv-day">{formatDay(entry.runDay, today)}</span>
         </div>
-        <ScoreBar score={entry.score} grade={entry.grade} label={`score ${entry.score}`} />
+        <ReadShareBar share={entry.readShare} firmPct={firmReadPct} grade={entry.grade} inScope={entry.inScope} />
+        {isProvisional(entry.readShare, firmReadPct) && (
+          <div className="sv-prov xs">
+            <span className="sv-provw">provisional</span>
+            <span className="muted">· firm at {firmReadPct}% read</span>
+          </div>
+        )}
         <div className="sv-tiles">
           <StatTile value={ageText(age)} label="since measured" warn={stale} />
           <StatTile
@@ -133,7 +144,6 @@ export function DimensionCard({ dim, entry, heldBy, overall, openHref, staleDays
             title="Files in this dimension's scope that changed since it was measured, of all files in its scope"
           />
         </div>
-        <Ledger layout="line" share={entry.readShare} title="Coverage ledger: share of this dimension's files the auditors have read" />
         <OpenRow open={entry.open} href={openHref} />
         {foot}
       </div>

@@ -324,15 +324,8 @@ describe('Ledger', () => {
     expect((container.querySelector('i') as HTMLElement).style.width).toBe('40%');
   });
 
-  it('line: the label, a bar and "N% read"', () => {
-    render(<Ledger layout="line" share={0.85} title="Coverage ledger" />);
-    expect(screen.getByText('Ledger')).toBeInTheDocument();
-    expect(screen.getByText('85% read')).toBeInTheDocument();
-    expect(screen.getByText('Ledger').parentElement).toHaveAttribute('title', 'Coverage ledger');
-  });
-
-  it.each(['line', 'cell'] as const)('%s with a null share reads "no coverage ledger"', (layout) => {
-    render(<Ledger layout={layout} share={null} read={0} inScope={300} />);
+  it('cell with a null share reads "no coverage ledger"', () => {
+    render(<Ledger layout="cell" share={null} read={0} inScope={300} />);
     expect(screen.getByText('no coverage ledger')).toBeInTheDocument();
   });
 });
