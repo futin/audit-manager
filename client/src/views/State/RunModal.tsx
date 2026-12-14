@@ -23,6 +23,8 @@ export type RunModalProps = {
   onLaunched?: () => void;
   onClose: () => void;
   today: string;
+  /** The board's firm read threshold: an Improve's command carries it as `read <pct>`. */
+  firmReadPct: number;
 };
 
 type Tab = 'measure' | 'improve';
@@ -69,7 +71,7 @@ const Field = ({ label, htmlFor, children, tight }: { label: string; htmlFor?: s
 );
 
 /** The Run modal (`StateRunModal.dc.html`): Measure or Improve a dimension, and post the launch. */
-export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched, onClose, today }: RunModalProps) {
+export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched, onClose, today, firmReadPct }: RunModalProps) {
   const applicable = dims.filter((d) => state.dims[d]?.status !== 'not-applicable');
   const scores = Object.fromEntries(dims.map((d) => [d, score(state.dims[d] ?? null)]));
   const improvable = applicable.filter((d) => (scores[d] ?? 100) < 100);
@@ -175,7 +177,7 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
     ? { kind: 'measure', ...common, dims: sel, depth, serial, full: fullOn }
     : { kind: 'improve', ...common, surface: 'dashboard', dim: idim ?? '', target: Number.isFinite(target) ? target : 0, rounds };
   const checked = validateLaunchBody(body, { dimensions: dims, applicable, scores });
-  const command = composeCommand(body);
+  const command = composeCommand(body, firmReadPct);
   const { ref: cmdRef, failed: copyFailed, copy } = useCopy<HTMLButtonElement>(command);
 
   const busyDims = view ? view.busy.dims : {};

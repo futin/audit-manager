@@ -210,7 +210,7 @@ class Component extends DCLogic {
     };
     const note = notes[sit] || null, blocked = !!note && note[0] === 'note r';
     const command = isMeasure ? '/audit' + (deep ? ' deep' : '') + (s.serial ? ' serial' : '') + (full ? ' full' : '') + (sel === null ? '' : ' ' + sel.join(','))
-      : '/improve ' + idim + ' to ' + target + ' max ' + s.rounds;
+      : '/improve ' + idim + ' to ' + target + ' max ' + s.rounds + ' read 80';
     const one = isMeasure ? (picked.length === 1 ? picked[0] : null) : byName[idim];
     return {
       hTitle: one ? 'Run · ' + one.name : sel === null ? 'Run · every dimension' : 'Run · ' + picked.length + ' dimensions',

@@ -75,11 +75,11 @@ function mockApi(api: Api = {}) {
 }
 const posted = (fetchMock: jest.Mock): LaunchBody => JSON.parse(fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')![1].body);
 
-async function open(o: { from?: string | null; state?: Data; api?: Api; onClose?: () => void; onLaunched?: () => void } = {}) {
+async function open(o: { from?: string | null; state?: Data; api?: Api; onClose?: () => void; onLaunched?: () => void; firmReadPct?: number } = {}) {
   const fetchMock = mockApi(o.api);
   const onClose = o.onClose ?? jest.fn();
   render(
-    <RunModal rowId={ID} repoName="claude-agents-dashboard" state={o.state ?? stateWith()} dims={DIMS} bands={BANDS} from={{ dim: o.from === undefined ? null : o.from }} onLaunched={o.onLaunched} onClose={onClose} today="2026-12-03" />
+    <RunModal rowId={ID} repoName="claude-agents-dashboard" firmReadPct={o.firmReadPct ?? 80} state={o.state ?? stateWith()} dims={DIMS} bands={BANDS} from={{ dim: o.from === undefined ? null : o.from }} onLaunched={o.onLaunched} onClose={onClose} today="2026-12-03" />
   );
   // The live run and the dashboard's health are read on open; wait for both so a note is never one tick late.
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/agents/health', expect.anything()));
@@ -254,7 +254,7 @@ describe('RunModal: Improve', () => {
     expect(chip(/^D 45$/)).toBeDisabled();
     fireEvent.click(chip(/^B 75$/));
     expect(dlg().getByLabelText('Target')).toHaveValue(75);
-    expect(commandText()).toBe('/improve fe-be to 75 max 3');
+    expect(commandText()).toBe('/improve fe-be to 75 max 3 read 80');
   });
 
   it('the score field rejects a value at or below the current score: invalid, Run disabled', async () => {
@@ -503,14 +503,20 @@ describe('RunModal: command chip and Run', () => {
 
   it('the chip is composeCommand of the body, with no --launch, on each tab', async () => {
     await open({ from: 'tests' });
-    expect(commandText()).toBe(composeCommand(measureBody({})));
+    expect(commandText()).toBe(composeCommand(measureBody({}), 80));
     fireEvent.click(chip('One agent at a time'));
-    expect(commandText()).toBe(composeCommand(measureBody({ serial: true })));
+    expect(commandText()).toBe(composeCommand(measureBody({ serial: true }), 80));
     expect(commandText()).not.toContain('--launch');
     fireEvent.click(tab('Improve'));
     const improve: LaunchBody = { kind: 'improve', surface: 'dashboard', dim: 'tests', target: 100, rounds: 3 };
-    expect(commandText()).toBe(composeCommand(improve));
+    expect(commandText()).toBe(composeCommand(improve, 80));
     expect(commandText()).not.toContain('--launch');
+  });
+
+  it('the Improve chip carries read <firmReadPct> from the setting', async () => {
+    await open({ from: 'tests', firmReadPct: 70 });
+    fireEvent.click(tab('Improve'));
+    expect(commandText()).toBe('/improve tests to 100 max 3 read 70');
   });
 
   it('Run posts the body as chosen and closes on 200', async () => {
@@ -783,7 +789,7 @@ describe('RunModal: busy pickers and opening selection', () => {
     (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string, init?: unknown) =>
       url === `/api/rows/${ID}/live` ? Promise.reject(new TypeError('Failed to fetch')) : fetchMock(url, init as never)
     );
-    render(<RunModal rowId={ID} repoName="r" state={never} dims={DIMS} bands={BANDS} from={{ dim: 'architecture' }} onClose={jest.fn()} today="2026-12-03" />);
+    render(<RunModal rowId={ID} repoName="r" firmReadPct={80} state={never} dims={DIMS} bands={BANDS} from={{ dim: 'architecture' }} onClose={jest.fn()} today="2026-12-03" />);
     await settle();
     await settle();
     fireEvent.click(tab('Improve'));
@@ -799,7 +805,7 @@ describe('RunModal: busy pickers and opening selection', () => {
     (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string, init?: unknown) =>
       url === `/api/rows/${ID}/live` ? new Promise((r) => (resolve = r)) : fetchMock(url, init as never)
     );
-    render(<RunModal rowId={ID} repoName="r" state={stateWith()} dims={DIMS} bands={BANDS} from={{ dim: 'tests' }} onClose={jest.fn()} today="2026-12-03" />);
+    render(<RunModal rowId={ID} repoName="r" firmReadPct={80} state={stateWith()} dims={DIMS} bands={BANDS} from={{ dim: 'tests' }} onClose={jest.fn()} today="2026-12-03" />);
     await settle();
     expect(runBtn()).toBeDisabled();
     await act(async () => resolve(await json({ live: false, repo: null, dims: {}, allowAutoMerge: null, busy: { repo: null, dims: {}, several: null } })));
@@ -813,7 +819,7 @@ describe('RunModal: busy pickers and opening selection', () => {
     (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string, init?: unknown) =>
       url === `/api/rows/${ID}/live` ? new Promise((r) => (resolve = r)) : fetchMock(url, init as never)
     );
-    render(<RunModal rowId={ID} repoName="r" state={never} dims={DIMS} bands={BANDS} from={{ dim: 'architecture' }} onClose={jest.fn()} today="2026-12-03" />);
+    render(<RunModal rowId={ID} repoName="r" firmReadPct={80} state={never} dims={DIMS} bands={BANDS} from={{ dim: 'architecture' }} onClose={jest.fn()} today="2026-12-03" />);
     await settle();
     fireEvent.click(tab('Improve'));
     fireEvent.click(chip(/^docs/));

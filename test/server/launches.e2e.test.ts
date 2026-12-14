@@ -81,7 +81,7 @@ describe('launch routes', () => {
       expect(res.body).toEqual({ launchId: record.launchId });
       expect(record.launchId).toMatch(/^\d{8}T\d{6}-[0-9a-f]{6}$/);
       expect(record).toMatchObject({ schema: 1, row: id, repo, kind: 'measure', dims: ['docs'], status: 'starting', sessionId: 'sess-1', model: 'sonnet' });
-      expect(record.command).toBe(composeCommand(measure as never, record.launchId));
+      expect(record.command).toBe(composeCommand(measure as never, 80, record.launchId));
       expect(record.command).toBe(`/improve measure docs --launch ${record.launchId}`);
       const spawn = stub.seen.find((s) => s.url === '/api/spawn');
       expect(spawn?.body).toEqual({ project: 'app-proj', prompt: record.command, model: 'sonnet', effort: 'high', surface: 'dashboard', permissionMode: 'auto', oneShot: true });
@@ -99,7 +99,15 @@ describe('launch routes', () => {
     it('an Improve', async () => {
       const body = { kind: 'improve', surface: 'dashboard', model: 'opus', effort: 'max', dim: 'tests', target: 90, rounds: 2 };
       await http().post(`/api/rows/${id}/launches`).send(body).expect(200);
-      expect(launches()[0].command).toMatch(/^\/improve tests to 90 max 2 --launch /);
+      expect(launches()[0].command).toMatch(/^\/improve tests to 90 max 2 read 80 --launch /);
+    });
+
+    it('an Improve reads firmReadPct from the saved settings at launch time', async () => {
+      writeFileSync(join(home, 'settings.json'), JSON.stringify({ firmReadPct: 90 }));
+      const body = { kind: 'improve', surface: 'dashboard', dim: 'tests', target: 90, rounds: 2 };
+      await http().post(`/api/rows/${id}/launches`).send(body).expect(200);
+      const [record] = launches();
+      expect(record.command).toBe(`/improve tests to 90 max 2 read 90 --launch ${record.launchId}`);
     });
 
     it('a launch id in the body is ignored', async () => {

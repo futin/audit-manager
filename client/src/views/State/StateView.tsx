@@ -29,7 +29,7 @@ export type StateViewProps = {
 export type StateData = NonNullable<StateViewData['state']>;
 
 /** A repo's landing page (`State.dc.html`): every dimension's latest measurement, the overall they make, and the records that built it. */
-export function StateView({ rows, meta, rowId, staleDays, today = todayLocal() }: StateViewProps) {
+export function StateView({ rows, meta, rowId, staleDays, firmReadPct, today = todayLocal() }: StateViewProps) {
   const row = rows.find((r) => r.id === rowId);
   // Refetch when the row's run set changes (a new run, a removed one); never part of `key`, so the old state stays on screen until the new answer lands.
   const runSet = `${row?.latest?.runId}|${row?.runCount}`;
@@ -141,7 +141,7 @@ export function StateView({ rows, meta, rowId, staleDays, today = todayLocal() }
       </section>
       <Measurements measurements={state.measurements} basisSize={state.basis.size} rowId={rowId} today={today} />
       {runFrom !== undefined && (
-        <RunModal rowId={rowId} repoName={row.name} state={state} dims={meta.dimensions} bands={meta.bands} from={{ dim: runFrom }} onLaunched={reload} onClose={() => setRunFrom(undefined)} today={today} />
+        <RunModal rowId={rowId} repoName={row.name} firmReadPct={firmReadPct} state={state} dims={meta.dimensions} bands={meta.bands} from={{ dim: runFrom }} onLaunched={reload} onClose={() => setRunFrom(undefined)} today={today} />
       )}
     </section>
   );
