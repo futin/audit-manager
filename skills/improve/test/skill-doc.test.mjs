@@ -246,3 +246,9 @@ test("the tests-with-a-plan audit goes on to the same post-audit Then steps", ()
   const block = flat(round.slice(round.indexOf("**Tests with a plan.**"), round.indexOf("Otherwise first ask")));
   assert.match(block, /go on to the \*Then\* steps below[^.]*only `audits\/` changed[^.]*`switch -C[^.]*-audit`[^.]*commit/i);
 });
+
+test("improve's SKILL.md names the prune and what keeps a worktree", () => {
+  const improve = flat(fs.readFileSync(path.join(IMPROVE, "SKILL.md"), "utf8"));
+  assert.match(improve, /loop\.mjs prune/);
+  assert.match(improve, /worktree stays until/);
+});
