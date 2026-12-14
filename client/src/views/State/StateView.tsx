@@ -20,6 +20,8 @@ export type StateViewProps = {
   rowId: string;
   /** The Stale after board setting: a dimension measured more days ago than this is stale. */
   staleDays: number;
+  /** The Score is firm at board setting (percent); a dimension read less than this shows its score provisional. */
+  firmReadPct: number;
   /** The browser's local day; a prop so a test can pin it. */
   today?: string;
 };

@@ -20,6 +20,8 @@ export type RunViewProps = {
   rowId: string;
   runId?: string;
   findingId?: string;
+  /** The Score is firm at board setting (percent); a dimension read less than this shows its score provisional. */
+  firmReadPct: number;
   /** The browser's local day; a prop so a test can pin it. */
   today?: string;
 };

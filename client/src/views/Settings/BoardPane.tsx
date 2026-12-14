@@ -43,6 +43,23 @@ export function BoardPane({ board, meta }: { board: ReturnType<typeof useBoardSe
           </div>
           <div className="st-row">
             <div className="st-grow">
+              <label className="st-lt" htmlFor="st-firm">
+                Score is firm at
+              </label>
+              <div className="xs muted">
+                a dimension with fewer files read shows its score <span className="pill a">provisional</span>, and an Improve loop cannot end reached
+              </div>
+            </div>
+            <select id="st-firm" className="st-select" value={String(settings.firmReadPct)} onChange={(e) => void save({ firmReadPct: Number(e.target.value) as BoardSettings['firmReadPct'] })}>
+              {BOARD_SETTING_VALUES.firmReadPct.map((p) => (
+                <option key={p} value={String(p)}>
+                  {p}% read
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="st-row">
+            <div className="st-grow">
               <div className="st-lt">Overview sort</div>
               <div className="xs muted">order of repos when Overview opens</div>
             </div>

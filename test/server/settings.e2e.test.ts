@@ -7,7 +7,7 @@ import { BOARD_SETTING_VALUES, DEFAULT_BOARD_SETTINGS } from '../../shared/setti
 import { bootApp, makeHome } from '../fixtures';
 
 const asRoot = process.getuid?.() === 0;
-const DEFAULTS = { staleDays: 14, overviewSort: 'worst', trendsRange: 'last5' };
+const DEFAULTS = { staleDays: 14, firmReadPct: 80, overviewSort: 'worst', trendsRange: 'last5' };
 
 describe('settings API', () => {
   let app: NestExpressApplication;
@@ -43,6 +43,21 @@ describe('settings API', () => {
     expect(res.body.message).toBe('Unknown value for staleDays: 21');
   });
 
+  it.each([75, '80'])('a settings file with firmReadPct %p reads as 80', async (bad) => {
+    writeFileSync(file(), JSON.stringify({ firmReadPct: bad }));
+    expect((await request(app.getHttpServer()).get('/api/settings').expect(200)).body.firmReadPct).toBe(80);
+  });
+
+  it.each([60, 70, 80, 90, 100])('PUT firmReadPct %p round-trips', async (pct) => {
+    await request(app.getHttpServer()).put('/api/settings').send({ firmReadPct: pct }).expect(200);
+    expect((await request(app.getHttpServer()).get('/api/settings').expect(200)).body.firmReadPct).toBe(pct);
+  });
+
+  it('PUT rejects a firmReadPct between the allowed ones', async () => {
+    const res = await request(app.getHttpServer()).put('/api/settings').send({ firmReadPct: 75 }).expect(400);
+    expect(res.body.message).toBe('Unknown value for firmReadPct: 75');
+  });
+
   it('an invalid file gives defaults', async () => {
     writeFileSync(file(), '[1,');
     expect((await request(app.getHttpServer()).get('/api/settings').expect(200)).body).toEqual(DEFAULTS);
@@ -55,7 +70,7 @@ describe('settings API', () => {
 
   it('an invalid field falls back to its default, the others are kept', async () => {
     writeFileSync(file(), JSON.stringify({ staleDays: 30, overviewSort: 'bogus' }));
-    expect((await request(app.getHttpServer()).get('/api/settings').expect(200)).body).toEqual({ staleDays: 30, overviewSort: 'worst', trendsRange: 'last5' });
+    expect((await request(app.getHttpServer()).get('/api/settings').expect(200)).body).toEqual({ staleDays: 30, firmReadPct: 80, overviewSort: 'worst', trendsRange: 'last5' });
   });
 
   it('PUT merges, returns and persists', async () => {

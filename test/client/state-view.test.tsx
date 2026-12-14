@@ -86,7 +86,7 @@ function mockApi(view: StateViewData, live?: () => RunView) {
 async function renderState(state: Data | null, o: { row?: RowSummary; staleDays?: number; live?: () => RunView } = {}) {
   const row = o.row ?? okRow();
   const fetchMock = mockApi({ rowState: row.state, state }, o.live);
-  render(<StateView rows={[row]} meta={meta} rowId={ID} staleDays={o.staleDays ?? 14} today={TODAY} />);
+  render(<StateView rows={[row]} meta={meta} rowId={ID} staleDays={o.staleDays ?? 14} firmReadPct={80} today={TODAY} />);
   if (row.state === 'ok' && state) await screen.findByRole('region', { name: 'State summary' });
   return fetchMock;
 }
@@ -313,13 +313,13 @@ describe('StateView states', () => {
 
   it('an answer with no state shows the empty state for the row state it names', async () => {
     mockApi({ rowState: 'no-run-record', state: null });
-    render(<StateView rows={[okRow()]} meta={meta} rowId={ID} staleDays={14} today={TODAY} />);
+    render(<StateView rows={[okRow()]} meta={meta} rowId={ID} staleDays={14} firmReadPct={80} today={TODAY} />);
     expect(await screen.findByText('registered · no run record — shows here after its next /audit')).toBeInTheDocument();
   });
 
   it('says No such repo. for an unknown row', () => {
     mockApi({ rowState: 'ok', state: null });
-    render(<StateView rows={[]} meta={meta} rowId={ID} staleDays={14} today={TODAY} />);
+    render(<StateView rows={[]} meta={meta} rowId={ID} staleDays={14} firmReadPct={80} today={TODAY} />);
     expect(screen.getByText('No such repo.')).toBeInTheDocument();
   });
 });

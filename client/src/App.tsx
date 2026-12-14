@@ -112,9 +112,9 @@ function Shell() {
             ) : data && route.view === 'overview' ? (
               <OverviewView rows={data.rows.rows} meta={data.meta} staleDays={board.settings?.staleDays ?? DEFAULT_BOARD_SETTINGS.staleDays} sort={sort} onSort={setPickedSort} />
             ) : data && route.view === 'state' ? (
-              <StateView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} staleDays={board.settings?.staleDays ?? DEFAULT_BOARD_SETTINGS.staleDays} />
+              <StateView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} staleDays={board.settings?.staleDays ?? DEFAULT_BOARD_SETTINGS.staleDays} firmReadPct={board.settings?.firmReadPct ?? DEFAULT_BOARD_SETTINGS.firmReadPct} />
             ) : data && route.view === 'run' ? (
-              <RunView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} runId={route.runId} findingId={route.findingId} />
+              <RunView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} firmReadPct={board.settings?.firmReadPct ?? DEFAULT_BOARD_SETTINGS.firmReadPct} runId={route.runId} findingId={route.findingId} />
             ) : data && route.view === 'trends' ? (
               <TrendsView
                 rows={data.rows.rows}

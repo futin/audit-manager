@@ -68,7 +68,7 @@ function mockApi(o: { detail?: RunDetail; runs?: RunListItem[]; runStatus?: numb
 }
 
 function renderRun(row: RowSummary, route: { runId?: string; findingId?: string } = {}) {
-  return render(<RunView rows={[row]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} today={TODAY} />);
+  return render(<RunView firmReadPct={80} rows={[row]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} today={TODAY} />);
 }
 const loaded = () => screen.findByRole('region', { name: 'Run summary' });
 
@@ -633,7 +633,7 @@ describe('RunView findings', () => {
   it('another run opens on All dimensions, and so does the first run again', async () => {
     function Routed() {
       const route = useRoute();
-      return route.view === 'run' ? <RunView rows={[okRow(C2)]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} today={TODAY} /> : null;
+      return route.view === 'run' ? <RunView firmReadPct={80} rows={[okRow(C2)]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} today={TODAY} /> : null;
     }
     (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string) =>
       url === `/api/rows/${ID}/runs` ? json(three()) : json(detailOf(runAt(decodeURIComponent(url.split('/').pop()!))))
@@ -755,7 +755,7 @@ describe('RunView findings across shell re-renders', () => {
     const route = useRoute();
     const [, setTick] = React.useState(0);
     rerenderShell = () => setTick((n) => n + 1);
-    return route.view === 'run' ? <RunView rows={[okRow(run.runId)]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} today={TODAY} /> : null;
+    return route.view === 'run' ? <RunView firmReadPct={80} rows={[okRow(run.runId)]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} today={TODAY} /> : null;
   }
   const navigate = (hash: string) =>
     act(() => {
@@ -971,7 +971,7 @@ describe('RunView row refresh', () => {
   it('at an explicit run id, refetches the run list when a re-audit adds a run, and the picker offers it', async () => {
     const run = baseRun();
     const f = mockApi({ detail: detailOf(run), runs: runsList(['a', '2026-11-27'], [run.runId, '2026-11-29']) });
-    const view = (row: RowSummary) => <RunView rows={[row]} meta={meta} rowId={ID} runId={run.runId} today={TODAY} />;
+    const view = (row: RowSummary) => <RunView firmReadPct={80} rows={[row]} meta={meta} rowId={ID} runId={run.runId} today={TODAY} />;
     const { rerender } = render(view(okRow(run.runId)));
     await loaded();
     mockApi({ detail: detailOf(run), runs: runsList(['a', '2026-11-27'], [run.runId, '2026-11-29'], ['fresh', '2026-11-30']) });
@@ -985,7 +985,7 @@ describe('RunView row refresh', () => {
   it('refetches nothing when the rows list refreshes with the same run set', async () => {
     const run = baseRun();
     const f = mockApi({ detail: detailOf(run) });
-    const view = (row: RowSummary) => <RunView rows={[row]} meta={meta} rowId={ID} runId={run.runId} today={TODAY} />;
+    const view = (row: RowSummary) => <RunView firmReadPct={80} rows={[row]} meta={meta} rowId={ID} runId={run.runId} today={TODAY} />;
     const { rerender } = render(view(okRow(run.runId)));
     await loaded();
     rerender(view({ ...okRow(run.runId), name: 'renamed' }));
@@ -1050,7 +1050,7 @@ describe('RunView states', () => {
 
   it('says No such repo. for an unknown row id', async () => {
     mockApi({});
-    render(<RunView rows={[]} meta={meta} rowId="zzz" today={TODAY} />);
+    render(<RunView firmReadPct={80} rows={[]} meta={meta} rowId="zzz" today={TODAY} />);
     expect(await screen.findByText('No such repo.')).toBeInTheDocument();
   });
 });

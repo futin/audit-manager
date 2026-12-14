@@ -20,7 +20,7 @@ const noContent = () => Promise.resolve({ ok: true, status: 204, headers: { get:
 
 type Over = { settings?: BoardSettings; registry?: RegistryView; registryGet?: () => Promise<unknown>; put?: () => Promise<unknown>; del?: () => Promise<unknown> };
 function mockApi(over: Over = {}) {
-  const settings = over.settings ?? { staleDays: 14, overviewSort: 'worst', trendsRange: 'last5' };
+  const settings = over.settings ?? { staleDays: 14, firmReadPct: 80, overviewSort: 'worst', trendsRange: 'last5' };
   const registry = over.registry ?? { readable: true, entries: [entry('a1', 'ixray', ''), entry('b2', 'brick', 'apps/web')] };
   const fetchMock = jest.fn((url: string, init?: { method?: string }) => {
     const method = init?.method ?? 'GET';
@@ -89,6 +89,27 @@ describe('Settings › Board', () => {
     expect(calls(fetchMock, 'PUT')[0][1].body).toBe('{"staleDays":30}');
   });
 
+  it('lists the firm-score options, defaults to 80% read and PUTs only the changed field', async () => {
+    const fetchMock = mockApi();
+    renderSettings();
+    const select = await screen.findByRole('combobox', { name: 'Score is firm at' });
+    await waitFor(() => expect(select).toHaveValue('80'));
+    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual(['60% read', '70% read', '80% read', '90% read', '100% read']);
+    fireEvent.change(select, { target: { value: '70' } });
+    await waitFor(() => expect(calls(fetchMock, 'PUT')).toHaveLength(1));
+    expect(calls(fetchMock, 'PUT')[0][1].body).toBe('{"firmReadPct":70}');
+  });
+
+  it('explains the provisional score, keeping the provisional pill', async () => {
+    mockApi();
+    renderSettings();
+    await screen.findByRole('combobox', { name: 'Score is firm at' });
+    const hint = screen.getByText(
+      (_, el) => el?.classList.contains('xs') === true && el.textContent === 'a dimension with fewer files read shows its score provisional, and an Improve loop cannot end reached'
+    );
+    expect(within(hint).getByText('provisional')).toHaveClass('pill', 'a');
+  });
+
   it('says the stale tag is per dimension, keeping the stale pill', async () => {
     mockApi();
     renderSettings();
@@ -114,7 +135,7 @@ describe('Settings › Board', () => {
   });
 
   it('returns the select to the saved value and shows the API message when the save fails', async () => {
-    mockApi({ settings: { staleDays: 30, overviewSort: 'worst', trendsRange: 'last5' }, put: () => json({ message: 'Could not save settings.json — EACCES' }, 500) });
+    mockApi({ settings: { staleDays: 30, firmReadPct: 80, overviewSort: 'worst', trendsRange: 'last5' }, put: () => json({ message: 'Could not save settings.json — EACCES' }, 500) });
     renderSettings();
     const select = await screen.findByRole('combobox', { name: 'Stale after' });
     await waitFor(() => expect(select).toHaveValue('30'));
@@ -126,7 +147,7 @@ describe('Settings › Board', () => {
   it('sends a second change only after the first PUT answers, so the select ends on the last pick', async () => {
     let release: (v: unknown) => void = () => undefined;
     const held = new Promise((r) => (release = r));
-    const answers = [() => held.then(() => json({ staleDays: 30, overviewSort: 'worst', trendsRange: 'last5' })), () => json({ staleDays: 60, overviewSort: 'worst', trendsRange: 'last5' })];
+    const answers = [() => held.then(() => json({ staleDays: 30, firmReadPct: 80, overviewSort: 'worst', trendsRange: 'last5' })), () => json({ staleDays: 60, firmReadPct: 80, overviewSort: 'worst', trendsRange: 'last5' })];
     const fetchMock = mockApi({ put: () => answers.shift()!() });
     renderSettings();
     const select = await screen.findByRole('combobox', { name: 'Stale after' });
@@ -149,7 +170,7 @@ describe('Settings › Board', () => {
   it('still sends the next change after a failed save, and its success clears the message', async () => {
     let release: (v: unknown) => void = () => undefined;
     const held = new Promise((r) => (release = r));
-    const answers = [() => held.then(() => json({ message: 'Could not save settings.json — EACCES' }, 500)), () => json({ staleDays: 60, overviewSort: 'worst', trendsRange: 'last5' })];
+    const answers = [() => held.then(() => json({ message: 'Could not save settings.json — EACCES' }, 500)), () => json({ staleDays: 60, firmReadPct: 80, overviewSort: 'worst', trendsRange: 'last5' })];
     const fetchMock = mockApi({ put: () => answers.shift()!() });
     renderSettings();
     const select = await screen.findByRole('combobox', { name: 'Stale after' });
