@@ -1926,6 +1926,146 @@ test("measure: the dims on the command line win over measure.json's; without any
   assert.match(r2.out[0], /dims/);
 });
 
+// ---- prune (docs/subsystems/improve-json.md, "Retention") ----
+
+/** An ended run from 2026-10-01 in `home`, of a repo no other fixture uses: its record and its loop directory. */
+function oldRun(home, repo = "/gone/repo", over = {}) {
+  const at = "2026-10-01T00:00:00Z";
+  const file = launchFile(home, "OLD");
+  writeLaunch(file, { schema: 1, launchId: "OLD", repo, kind: "improve", surface: "dashboard", status: "started", loopId: "LOLD", startedAt: at, updatedAt: at });
+  const dir = loopDir(home, "LOLD");
+  writeLoop(dir, {
+    schema: SCHEMA, loopId: "LOLD", repo, dimension: "docs", target: { score: 100 }, maxRounds: 3, status: "done", rounds: [], outcome: "reached",
+    startedAt: at, endedAt: at, ...over,
+  });
+  return { file, dir, there: () => [file, dir].map((f) => fs.existsSync(f)) };
+}
+const pruneCli = async (home, args = [], runner = noRunner) => {
+  const c = { out: [], err: [] };
+  const deps = { env: { AM_HOME: home }, runner, now: () => Date.parse("2026-12-11T00:00:00Z"), log: (m) => c.out.push(m), error: (m) => c.err.push(m) };
+  return { code: await cliMain(["prune", ...args], deps), ...c };
+};
+const amTmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "loopprune-"));
+
+test("prune --dry-run names what would go and deletes nothing", async () => {
+  const home = amTmp();
+  const old = oldRun(home);
+  assert.deepEqual(await pruneCli(home, ["--dry-run"]), { code: 0, out: ["would remove OLD (/gone/repo)", "would prune 1 runs, keep 0"], err: [] });
+  assert.deepEqual(old.there(), [true, true]);
+});
+
+test("prune removes the old ended run and says so", async () => {
+  const home = amTmp();
+  const old = oldRun(home);
+  assert.deepEqual(await pruneCli(home), { code: 0, out: ["removed OLD (/gone/repo)", "pruned 1 runs, kept 0"], err: [] });
+  assert.deepEqual(old.there(), [false, false]);
+});
+
+test("prune --days moves the window; a run inside it is counted as kept but not listed", async () => {
+  const home = amTmp();
+  oldRun(home);
+  assert.deepEqual((await pruneCli(home, ["--days", "3650"])).out, ["pruned 0 runs, kept 1"]);
+  assert.deepEqual((await pruneCli(home, ["--days", "1"])).out, ["removed OLD (/gone/repo)", "pruned 1 runs, kept 0"]);
+});
+
+test("prune usage errors: exit 2 with the usage line, and nothing deleted", async () => {
+  const home = amTmp();
+  const old = oldRun(home);
+  for (const args of [["--days", "0"], ["--days", "3651"], ["--days", "x"], ["--days", "1.5"], ["--repo", "."], ["--loop", "x"], ["--launch", "x"], ["--loop-id", "x"], ["extra"]]) {
+    const r = await pruneCli(home, args);
+    assert.equal(r.code, 2, args.join(" "));
+    assert.deepEqual(r.out, []);
+    assert.match(r.err[0], /^usage: loop\.mjs .*prune \[--days <N>\] \[--dry-run\]/);
+  }
+  assert.deepEqual(old.there(), [true, true]);
+});
+
+test("--days and --dry-run belong to prune only", async () => {
+  const h = cliHome({ outcome: "reached" });
+  for (const extra of [["--days", "5"], ["--dry-run"]]) {
+    const c = capture();
+    assert.equal(await cliMain(["status", "--repo", h.repoDir, ...extra], { env: { AM_HOME: h.home }, runner: noRunner, ...c }), 2);
+  }
+});
+
+test("prune keeps a run whose worktree git refuses to remove, and says why", async () => {
+  const home = amTmp();
+  const repo = amTmp();
+  const old = oldRun(home, repo, { outcome: "failed" });
+  const wt = path.join(old.dir, "wt-r1");
+  fs.mkdirSync(wt);
+  const runner = (cmd, args) => {
+    assert.deepEqual([cmd, ...args], ["git", "-C", repo, "worktree", "remove", wt]);
+    return { status: 128, stdout: "", stderr: "fatal: it contains modified or untracked files\n" };
+  };
+  const r = await pruneCli(home, [], runner);
+  assert.equal(r.code, 0);
+  assert.deepEqual(r.out, [`kept OLD (${repo}): git worktree remove refused: fatal: it contains modified or untracked files`, "pruned 0 runs, kept 1"]);
+  assert.deepEqual(old.there(), [true, true]);
+});
+
+/** A start's output with the paths of its own home taken out, so two homes compare. */
+const sansHome = (h, out) => out.map((l) => l.replaceAll(h.home, "<home>"));
+
+test("start prunes old ended runs first; its output and exit code are those of a start with nothing to prune", async () => {
+  const plain = launchHome();
+  const expected = await plain.run(["--launch", plain.launchId]);
+  assert.equal(expected.code, 0, expected.out.join("\n"));
+  const h = launchHome();
+  const old = oldRun(h.home);
+  const r = await h.run(["--launch", h.launchId]);
+  assert.deepEqual(old.there(), [false, false]);
+  assert.deepEqual({ ...r, out: sansHome(h, r.out) }, { ...expected, out: sansHome(plain, expected.out) });
+  assert.equal(h.rec().status, "started");
+});
+
+test("a start the preflight refuses prunes nothing", async () => {
+  const h = launchHome({ autoMerge: false });
+  const old = oldRun(h.home);
+  assert.equal((await h.run(["--launch", h.launchId])).code, 1);
+  assert.deepEqual(old.there(), [true, true]);
+});
+
+test("start leaves an old run that still has a worktree alone", async () => {
+  const h = launchHome();
+  const old = oldRun(h.home);
+  fs.mkdirSync(path.join(old.dir, "wt-r1"));
+  const r = await h.run(["--launch", h.launchId]);
+  assert.equal(r.code, 0);
+  assert.equal(r.out.length, 2);
+  assert.deepEqual(old.there(), [true, true]);
+});
+
+test("start under an old launch record keeps that record: it is the new run's", async () => {
+  const at = "2026-10-01T00:00:00Z";
+  const h = launchHome({ launch: { startedAt: at, updatedAt: at } });
+  const r = await h.run(["--launch", h.launchId]);
+  assert.equal(r.code, 0);
+  assert.equal(h.rec().status, "started");
+});
+
+test("a prune that throws costs start one line, never the loop", async () => {
+  const h = launchHome();
+  fs.rmSync(path.join(h.home, "launches"), { recursive: true });
+  fs.writeFileSync(path.join(h.home, "launches"), "");
+  const r = await h.run();
+  assert.equal(r.code, 0);
+  assert.equal(r.spawned, 1);
+  assert.match(r.out[0], /^prune: .*ENOTDIR/);
+  assert.match(r.out[1], /^loop /);
+  assert.equal(r.out.length, 3);
+});
+
+test("measure prunes old ended runs before it spawns the driver", async () => {
+  const h = measureHome({ launch: { status: "started", phase: "audit" } });
+  const old = oldRun(h.home);
+  const r = await h.cli(["measure", "--repo", h.repoDir, "--loop-id", MEASURE_ID, "--launch", h.launchId]);
+  assert.equal(r.code, 0, r.out.join("\n"));
+  assert.equal(r.spawned, 1);
+  assert.deepEqual(old.there(), [false, false]);
+  assert.equal(h.rec().loopId, MEASURE_ID);
+});
+
 test("measure subcommands: usage errors", async () => {
   const h = measureHome();
   for (const argv of [["measure", "--repo", h.repoDir, "--launch", "x"], ["measure", "--repo", h.repoDir, "--loop-id", "i"], ["measure-id", "--repo", h.repoDir, "deep"],

@@ -111,4 +111,13 @@ describe('skill bridge', () => {
     expect(typeof skill.state.measuredAll(state, graded)).toBe('boolean');
     expect(skill.state.validateState({ ...graded, state: { ...state, basis: ['nope'] } })[0]).toContain('state.basis');
   });
+
+  it('exposes the launch-record read cache: two empty maps', async () => {
+    const cache = (await loadSkill()).launch.newReadCache();
+    expect(Object.keys(cache).sort()).toEqual(['launches', 'loops']);
+    // Not toBeInstanceOf(Map): the skill's ESM may load in another realm under Jest.
+    expect(Object.prototype.toString.call(cache.launches)).toBe('[object Map]');
+    expect(Object.prototype.toString.call(cache.loops)).toBe('[object Map]');
+    expect(cache.launches.size + cache.loops.size).toBe(0);
+  });
 });
