@@ -14,12 +14,14 @@ test("isProvisional: the share shown as a whole percent is compared with the fir
     [0.29, 29, false],
     [0.57, 57, false],
     [0.58, 58, false],
+    [0.7996, 80, false],
+    [0.7994, 80, true],
   ];
   for (const [share, pct, want] of rows) assert.equal(isProvisional(share, pct), want, `${share} @ ${pct}`);
 });
 
 test("shownPct floors to a whole percent without float drift", () => {
-  for (const [share, want] of [[0.35, 35], [0.799, 79], [0.29, 29], [0.57, 57], [1, 100]]) assert.equal(shownPct(share), want, String(share));
+  for (const [share, want] of [[0.35, 35], [0.799, 79], [0.29, 29], [0.57, 57], [1, 100], [0.7996, 80], [0.7994, 79]]) assert.equal(shownPct(share), want, String(share));
 });
 
 test("dimReadShare reads buckets.readShare, else null", () => {
