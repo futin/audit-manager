@@ -38,8 +38,9 @@ the code's facts win and you say so in your report. Size: keep diffs proportiona
 2. **Old loop.json without `target.readPct`** (a loop resumed after upgrade) — must validate, read as 80, and its round prompt must carry `read 80`. Task 2
    and Task 3.
 3. **A session that writes `reached` on a provisional read** — the driver must fail the loop with nothing pushed. Task 3.
-4. **Null `readShare`** (pre-ledger record, census unavailable) on every surface — provisional, `no coverage ledger`, no tick-less crash. Tasks 1, 7, 8.
-5. **Display at 0.795–0.799** — must print `79%`, never `80%` next to `firm at 80% read`. Tasks 4, 7.
+4. **Null `readShare`** (pre-ledger record, census unavailable) on every surface — provisional, `no coverage ledger`, no tick-less crash. Tasks 1, 3, 7,
+   8.
+5. **Display at 0.795–0.799** — must print `79%`, never `80%` next to `firm at 80% read`. Tasks 3, 4, 7, 8.
 
 ---
 
@@ -63,7 +64,10 @@ the code's facts win and you say so in your report. Size: keep diffs proportiona
   `decide.test.mjs` (use its existing fixture helpers): score 94, target 90, share 0.35, readPct 80 → `stop: "provisional"`, `open: []`,
   `readShare: 0.35`; same with share 0.86 → `stop: "reached"`; score 85, target 90, share 0.35 → `stop: null` with the open findings; no `buckets` at
   score ≥ target → `"provisional"`; `readPct` omitted → behaves as 80 (share 0.79 → provisional, 0.8 → reached). CLI: `--read-pct 0`, `--read-pct 101`,
-  `--read-pct x` exit non-zero with the usage line; `--read-pct` absent works as 80.
+  `--read-pct x` exit non-zero with the usage line; `--read-pct` absent works as 80. **Non-default threshold:** score 94, target 90, share 0.75 →
+  `--read-pct 70` / `readPct: 70` gives `reached`, readPct 80 gives `provisional` (both through `decide()` and the CLI).
+  **Fixtures:** the `record()` helper (`decide.test.mjs:14-19`) gains a firm default `buckets: { readShare: 1 }` per dimension, so existing `reached`
+  tests keep passing; tests that need a low or null share set it explicitly.
 - [ ] **Step 2: Run** `node --test skills/improve/test/read-share.test.mjs skills/improve/test/decide.test.mjs` — expect FAIL (module missing; no
   `provisional` stop).
 - [ ] **Step 3: Implement** `read-share.mjs` and the `decide` change: the `score >= target` branch splits on `isProvisional(dimReadShare(newest.run,
@@ -86,9 +90,9 @@ the code's facts win and you say so in your report. Size: keep diffs proportiona
   at start; `readPctOf(loop): number` exported from `loop-state.mjs` (the recorded value, or 80 when absent).
 
 - [ ] **Step 1: Write the failing tests.** request: `["architecture","to","90","read","70"]` → `target.readPct: 70`; no `read` → 80; refused with
-  `{ error }`: `read 0`, `read 101`, `read x`, `read` with no value, `read 70 read 80` (repeated), and `read 70` on a `measure` request is refused as
-  unexpected. loop-state: a loop.json with `target.readPct: 70` validates; one without it validates and `readPctOf` → 80; `readPct: 0`, `101`, `"80"`
-  and `79.5` are refused with an error naming `target.readPct must be an integer from 1 to 100`.
+  `{ error }`: `read 0`, `read 101`, `read x`, `read` with no value, `read 70 read 80` (repeated). Not in the failing list (it already passes): `measure read 70` stays refused (`unknown dimension "read"`). loop-state: a loop.json with `target.readPct: 70` validates; one without it validates and `readPctOf` → 80; `readPct: 0`, `101`, `"80"`
+  and `79.5` are refused with an error naming `target.readPct must be an integer from 1 to 100`. A `loop.mjs start` test (existing start harness) asserts
+  the written loop.json has `target.readPct: 70` for `read 70` and `80` without it.
 - [ ] **Step 2: Run** `node --test skills/improve/test/request.test.mjs skills/improve/test/loop-state.test.mjs` — expect FAIL.
 - [ ] **Step 3: Implement** parse (same keyword loop pattern as `max`), validation (*checked when present*), and write `readPct` into loop.json at start.
   Docs: `improve-json.md` gets a `target.readPct` row — "integer | *checked* when present, Improve only: the firm read threshold 1–100 (`read <pct>`,
@@ -110,7 +114,8 @@ the code's facts win and you say so in your report. Size: keep diffs proportiona
 - Produces: round.json `stop` may be `"provisional"`; loop `outcome` `"provisional"`; the round prompt carries `read <pct>`.
 
 - [ ] **Step 1: Write the failing tests.**
-  - round: `stop: "provisional"` validates (with no `addressed` findings, like `reached`).
+  - round: `stop: "provisional"` validates with no `addressed` findings; with an `addressed` finding it is refused (as `reached` is, `round.mjs:62`:
+    the error names `provisional`).
   - stop: `afterRound({ round: { stop: "provisional" }, fixCommits: 0, ... })` → `{ outcome: "provisional", needsFinalAudit: false }` (not `stalled`);
     `final: true`, `priorOutcome: "budget"`, round stop `provisional` → outcome `provisional`; final with stop `null` → `priorOutcome` unchanged.
   - driver (fake driver): the round prompt contains `read 70` for a loop with `readPct: 70`, and `read 80` for a loop.json without `readPct`; a round
@@ -119,13 +124,22 @@ the code's facts win and you say so in your report. Size: keep diffs proportiona
     ends the loop with outcome `provisional` and reason exactly
     `round 2 met the target at 94, but only 35% of architecture's files are read (firm at 80%)` (round, score, `shownPct`, dimension, readPct from the
     fixture); a final audit-only session ending `provisional` gives reason starting `the final audit met the target at`.
+  - Non-default threshold: readPct 30, share 0.35, score ≥ target → a `reached` round is accepted and the loop ends `reached`; readPct 70, share 0.35
+    → valid `provisional` with reason ending `(firm at 70%)`.
+  - Floor: share 0.797 at readPct 80 → reason says `only 79% of`.
+  - Null share (record without `buckets`): a valid `provisional` ends with reason exactly
+    `round 2 met the target at 94, but architecture has no coverage ledger (firm at 80%)`; a `reached` on it fails with a message naming
+    `no coverage ledger` and `nothing pushed`.
+  - **Fixtures:** the fake driver's / loop tests' record builders gain a firm default `buckets.readShare: 1` for the measured dimension, so the existing
+    `reached` cases keep passing; low and null shares are set per test.
 - [ ] **Step 2: Run** `node --test skills/improve/test/round.test.mjs skills/improve/test/stop.test.mjs skills/improve/test/loop.test.mjs
   skills/improve/test/loop-edges.test.mjs` — expect FAIL.
 - [ ] **Step 3: Implement.** `STOPS` gains `"provisional"`. `afterRound`: `provisional` maps before the `fixCommits === 0 → stalled` branch; in `final`,
   `provisional` replaces the prior outcome as `reached` does. Driver: prompt word `read ${readPctOf(loop)}`; the record check extends both ways
   (provisional needs score ≥ target and `isProvisional(share, readPct)`; reached also needs `!isProvisional`). improve-round SKILL.md: `read <pct>` in the
   arguments table (default 80), step 2 passes `--read-pct`, the `stop` row and stops table list `provisional` ("score met the target on a read share under
-  `read`: nothing is fixed"). improve-json.md: outcome list gains `provisional`; round `stop` row gains `provisional` and the two-way driver check.
+  `read`: nothing is fixed"). improve-json.md: outcome list (line 42) gains `provisional`; round `stop` row (line 90), the nothing-pushed paragraph (lines 80-82) and the
+  `findings[].outcome` row (line 94: no `addressed` entry) gain `provisional` and the two-way driver check.
 - [ ] **Step 4: Run** the Step 2 command plus `skill-doc.test.mjs` and `contract-docs.test.mjs` — PASS.
 - [ ] **Step 5: Commit** `feat(improve): end a loop provisional when the target is met on a low read share`.
 
@@ -134,7 +148,8 @@ the code's facts win and you say so in your report. Size: keep diffs proportiona
 **Files:**
 - Create: `shared/provisional.ts`
 - Modify: `shared/settings.ts` (`BOARD_SETTING_VALUES`, `DEFAULT_BOARD_SETTINGS`), `client/src/views/Settings/BoardPane.tsx` (new row after "Stale
-  after", lines ~27-43), `client/src/App.tsx` (pass `firmReadPct` like `staleDays`, lines 113-117)
+  after", lines ~27-43), `client/src/App.tsx` (pass `firmReadPct` like `staleDays`, lines 113-117), `client/src/views/State/StateView.tsx` and
+  `client/src/views/Run/RunView.tsx` (declare the `firmReadPct: number` prop only, unused until Tasks 7-8, so the build and typecheck stay green)
 - Test: `test/client/provisional.test.ts` (new), `test/server/settings.e2e.test.ts`, `test/client/settings-view.test.tsx`
 - Mock: `docs/design/mockups/Settings.dc.html` (row "Score is firm at", line 121)
 
@@ -166,7 +181,9 @@ the code's facts win and you say so in your report. Size: keep diffs proportiona
 
 **Interfaces:**
 - Consumes: `firmReadPct` prop from Task 4; `SettingsService.get()`.
-- Produces: `composeCommand(body: LaunchBody, readPct: number, launchId?: string): string`; `RunModalProps.firmReadPct: number`.
+- Produces: `composeCommand(body: LaunchBody, readPct: number, launchId?: string): string`; `RunModalProps.firmReadPct: number`. The existing
+  two-argument calls in `test/server/launch-vocab.test.ts`, `test/server/launches.e2e.test.ts` and `test/client/state-run-modal.test.tsx` change to the
+  new signature.
 
 - [ ] **Step 1: Write the failing tests.** launch-vocab: Improve body (dim architecture, target 90, rounds 3) with 70 → `/improve architecture to 90
   max 3 read 70`, and with launch id `L1` → `… read 70 --launch L1`; a Measure body with 70 → exactly today's command (no `read`). launches e2e: with
@@ -186,12 +203,12 @@ the code's facts win and you say so in your report. Size: keep diffs proportiona
 - Mock: `docs/design/mockups/State.dc.html` run box (PS row: amber `Reached 100 · provisional`)
 
 **Interfaces:**
-- Produces: `BoxState` member `'provisional'`; `ENDED.provisional = { state: 'provisional', head: s => s === null ? 'Reached · provisional' :
-  `Reached ${s} · provisional`, tone: 'amber' }`.
+- Produces: `BoxState` member `'provisional'`; an `ENDED` entry for outcome `provisional`: state `provisional`, head `Reached <score> · provisional`
+  (`Reached · provisional` for a null score), tone `amber`.
 
 - [ ] **Step 1: Write the failing tests.** run-box: a loop with `outcome: "provisional"` and last score 94 → state `provisional`, head
-  `Reached 94 · provisional`, tone `amber`; with no score → `Reached · provisional`. State view: an ended provisional loop with two PRs shows the box head
-  and a `2 PRs` button (as `reached` does), with the amber tone class.
+  `Reached 94 · provisional`, tone `amber`; with no score → `Reached · provisional`. State view: an ended provisional loop with **one** PR shows the box head
+  and a `1 PR` list button (as `reached` does; more than one PR lists anyway, `RunBox.tsx:71`), with the amber tone class.
 - [ ] **Step 2: Run** `pnpm exec jest test/server/run-box.test.ts test/client/state-view.test.tsx` — FAIL.
 - [ ] **Step 3: Implement** the three edits; check any exhaustive `Record<BoxState, …>` or switch the compiler flags and give `provisional` the
   `reached` treatment there.
@@ -227,7 +244,10 @@ the code's facts win and you say so in your report. Size: keep diffs proportiona
   - Overall: one provisional dimension → amber `provisional` pill after `Overall A 92`, sub-line ends ` · 1 under 80% read`, pill hover
     `1 of 7 dimensions is under 80% read: its score, and so this one, counts findings in read files only`; two → `2 of 7 dimensions are under 80% read:
     their scores, and so this one, count findings in read files only`; none → no pill, no suffix. Unmeasured / not-applicable dimensions do not count
-    toward K or M.
+    toward K or M. A fixture with 5 measured of 7 dimensions, one at 0.35 and one with a null share → K 2, M 5: ` · 2 under 80% read`, hover
+    `2 of 5 dimensions are under 80% read: …`.
+  - At `firmReadPct` 70 (non-80 copy): share 0.65 → tick at 70%, `· firm at 70% read`, hover `… — provisional until 70% are read`, legend
+    `files read · tick: score firm at 70%`, overall sub-line ` · 1 under 70% read`; share 0.75 → firm.
 - [ ] **Step 2: Run** `pnpm exec jest test/client/state-view.test.tsx test/client/components.test.tsx` — FAIL.
 - [ ] **Step 3: Implement** per the mock; read vs unread differ by more than hue (the hatch). Delete Ledger's `line` layout and its CSS.
 - [ ] **Step 4: Run** the Step 2 command — PASS.
@@ -251,9 +271,13 @@ the code's facts win and you say so in your report. Size: keep diffs proportiona
     `. Under 80% (Settings), the score counts findings in read files only: provisional`.
   - Ran row, share 0.86: no `provisional ·`, tick present.
   - Ran row, null share: `provisional · no coverage ledger`.
-  - Overall tile: run measured fe-be (0.35) and docs (0.5) → `provisional` after the number, hover `Provisional: fe-be and docs are under 80% read.`;
-    docs (0.5) + db (null) → `Provisional: docs is under 80% read; db has no coverage ledger.`; all firm → no marker. Dimensions not in `run.dims.run`
-    never count.
+  - Overall tile: run measured fe-be (0.35) and docs (0.5) → `provisional` after the number, and the sentence `Provisional: fe-be and docs are under
+    80% read.` is **appended** (after a space) to the tile's existing hover (`overallTip`, as `Run.dc.html:215` draws it) — test one capped run (hover
+    starts `Capped by …`) and one uncapped run; when `overallTip` is null the sentence is the whole hover. docs (0.5) + db (null) →
+    `Provisional: docs is under 80% read; db has no coverage ledger.`; db + bugs (both null) → `… db and bugs have no coverage ledger.`; three shares
+    under → `a, b and c are under 80% read`; all firm → no marker. Dimensions not in `run.dims.run` never count.
+  - At `firmReadPct` 60: a ran row at 0.7 is firm (no `provisional ·`, tick at 60%), and the same row at 80 is provisional; hover text reads
+    `Under 60% (Settings)`; the tile sentence reads `under 60% read`.
   - Percentages use `shownPct` (0.797 → `79%`).
 - [ ] **Step 2: Run** `pnpm exec jest test/client/run-view.test.tsx` — FAIL.
 - [ ] **Step 3: Implement** per the mock; the Score column bar stays unchanged.

@@ -95,8 +95,8 @@ share code. Both are tested against the same table of cases (below).
   keeps `cell` only.
 - Legend (Dimensions header): a new item, a small read-share bar with its tick, "files read · tick: score firm at 80%".
 - **Overall** (summary pane): an amber `provisional` pill after `Overall A 92` when any dimension is provisional; the sub-line appends
-  ` · K under 80% read`; the pill's hover: `K of M dimensions are under 80% read: their scores, and so this one, count findings in read files only` (`is` and `its score`
-  when K is 1).
+  ` · K under 80% read`; the pill's hover: `K of M dimensions are under 80% read: their scores, and so this one, count findings in read files only` (`is`, `its score` and
+  `counts` when K is 1).
 
 ### Run view — report card (`Run.dc.html`)
 
@@ -124,7 +124,8 @@ share code. Both are tested against the same table of cases (below).
   today. When `score >= target` and it is provisional → `stop: "provisional"`, `open: []`, with `readShare` in the output. Everything else (stalled,
   continue) is unchanged. A provisional stop fixes nothing, like `reached`.
 - **Round and loop.** `round.json` `stop` accepts `"provisional"`; the loop ends with outcome **`provisional`** and a reason like
-  `round 2 met the target at 94, but only 35% of architecture's files are read (firm at 80%)`. The driver's existing check that a `reached` stop is
+  `round 2 met the target at 94, but only 35% of architecture's files are read (firm at 80%)`; with a null share,
+  `round 2 met the target at 94, but architecture has no coverage ledger (firm at 80%)`. The driver's existing check that a `reached` stop is
   borne out by the record extends both ways: a `provisional` needs score ≥ target **and** share below `readPct`, and a `reached` now also needs the share at
   or above `readPct` — a session that writes `reached` on a provisional read fails the loop, nothing pushed (that is the hole this closes). The final
   audit-only session may end `provisional` where it may end `reached` today. `skills/improve/stop.mjs` maps a `provisional` stop before its
