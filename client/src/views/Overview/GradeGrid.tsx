@@ -119,7 +119,9 @@ function BareRow({ row }: { row: RowSummary }) {
 /** "Current state by repo": one line per board row, in the order given, each drawn from the repo's state. */
 export function GradeGrid({ rows, meta, staleDays, today }: { rows: RowSummary[]; meta: Meta; staleDays: number; today: string }) {
   const dims = meta.dimensions;
-  const cols = `minmax(170px,1.4fr) 84px repeat(${dims.length},46px) 104px 118px 118px`;
+  // Every column takes a share of the spare width, Repo's capped at 300px: with Repo the only flexible track, a full-screen board pushed the grades
+  // and the dates to the far right edge, a screen's width away from the name they belong to.
+  const cols = `minmax(170px,300px) minmax(84px,1.2fr) repeat(${dims.length},minmax(46px,1fr)) minmax(104px,1.4fr) minmax(118px,1.6fr) minmax(118px,1.6fr)`;
   return (
     <div className="scroll">
       <div className="grid" role="table" aria-label="Current grade per dimension" style={{ ['--cols' as string]: cols }}>
