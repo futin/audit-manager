@@ -46,7 +46,8 @@ const joinNames = (names: string[]) => (names.length < 2 ? names.join('') : `${n
 function provisionalSentence(run: Run, firmPct: number): string | null {
   const under: string[] = [];
   const none: string[] = [];
-  for (const d of run.dims.run) {
+  // Only the measured dimensions (a numeric score) are in the overall, as in `overallTip`.
+  for (const d of run.dims.run.filter((d) => typeof run.dimensions[d]?.score === 'number')) {
     const share = run.dimensions[d]?.buckets?.readShare ?? null;
     if (!isProvisional(share, firmPct)) continue;
     (share === null ? none : under).push(d);

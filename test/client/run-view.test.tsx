@@ -296,6 +296,19 @@ describe('RunView summary tiles', () => {
         expect(t).toHaveAccessibleDescription('Average of 6 dimensions.');
       });
 
+      it('a dimension that ran but has no score never marks the overall provisional nor gets named', async () => {
+        const run = withShares(measuredRun(C1, { docs: 80, db: 70 }), { docs: 0.9, db: 0.9 });
+        delete run.dimensions.tests;
+        run.dims.run = [...run.dims.run.filter((d) => d !== 'tests'), 'tests'];
+        run.overall = { grade: 'B', bump: false, score: 75 };
+        mockApi({ detail: detailOf(run), runs: runsList([run.runId, '2026-11-30']) });
+        renderRun(okRow(run.runId), { runId: run.runId });
+        await loaded();
+        const t = tile('overall · this run');
+        expect(prov(t)).toBeNull();
+        expect(t).not.toHaveAccessibleDescription(/tests|Provisional/);
+      });
+
       it('a dimension the run did not measure never counts', async () => {
         const run = withShares(measuredRun(C1, { docs: 80 }), { docs: 0.9, bugs: 0.1, db: null });
         run.overall = { grade: 'B', bump: false, score: 80 };
