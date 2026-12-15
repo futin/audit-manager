@@ -113,6 +113,14 @@ test("reached with an addressed finding is an error", () => {
   assert.deepEqual(validateRound(r), []);
 });
 
+test("provisional validates with no addressed finding and is refused with one", () => {
+  const r = valid();
+  r.stop = "provisional";
+  assert.match(validateRound(r).join(" "), /provisional/);
+  r.findings = [];
+  assert.deepEqual(validateRound(r), []);
+});
+
 test("readRound: valid file, bad JSON, invalid content, missing file", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "round-"));
   const f = path.join(dir, "round-1.json");

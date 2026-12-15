@@ -49,3 +49,12 @@ test("final session: only reached replaces the prior outcome", () => {
 test("reached on the last round beats budget", () => {
   assert.deepEqual(call({ n: 3, stop: "reached" }), { outcome: "reached", needsFinalAudit: false });
 });
+
+test("stop provisional is provisional, not stalled, even with no fix commits", () => {
+  assert.deepEqual(call({ stop: "provisional", fixCommits: 0 }), { outcome: "provisional", needsFinalAudit: false });
+});
+
+test("final session: provisional replaces the prior outcome, a null stop leaves it", () => {
+  assert.deepEqual(call({ n: 4, final: true, priorOutcome: "budget", stop: "provisional" }), { outcome: "provisional", needsFinalAudit: false });
+  assert.deepEqual(call({ n: 4, final: true, priorOutcome: "budget", stop: null }), { outcome: "budget", needsFinalAudit: false });
+});

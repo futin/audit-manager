@@ -27,6 +27,7 @@ A loop is *running* while it has no `outcome` and its recorded `pid` is alive (s
 | `repo` | string | The main checkout's absolute path, the registry identity. |
 | `dimension` | string | *checked, Improve only.* The one dimension the loop improves. |
 | `target.score` | integer | *checked, Improve only.* The score the loop stops at, 1–100 (default 100). |
+| `target.readPct` | integer | *checked* when present, Improve only: the firm read threshold 1–100 (`read <pct>`, default 80); absent (older loops) reads as 80. |
 | `target.grade`, `target.source` | string | *Improve only.* The target score's letter grade (always set, whether the target was typed as a letter, typed as a score or left to its default), and `typed` or `default`. |
 | `maxRounds` | integer | *Improve only.* Fix rounds allowed, 1–5 (default 3); a Measure loop has none. |
 | `status` | string | *checked.* `round`, `merging`, `measuring` or `done`. |
@@ -39,7 +40,7 @@ A loop is *running* while it has no `outcome` and its recorded `pid` is alive (s
 | `step.repair` | object | The post-merge repair PR's own step, `{ prs: { audit, fix } }` plus the `reconciles` (and `run`, when a reconcile moves the record) its landing writes. Set once the repair's reconcile commit exists on `improve/<loopId>/r<n>-reconcile` (`measure/<loopId>-reconcile` for a Measure); a resume that finds it ships that committed branch (looking its PR up when `prs.audit` is not yet recorded) instead of checking and reconciling again. |
 | `step.waitUntil` | string | Only while the driver waits out the account's usage limit (a session stopped by it before writing its report): the ISO time it will replay the step, the limit's reset plus two minutes. Cleared when the wait ends, and by a driver that resumes the loop. |
 | `rounds` | array | *checked:* an array (empty before the first round ends). One entry per round, below. |
-| `outcome` | string | Once done: `reached`, `needs-human`, `budget`, `stalled`, `failed` or `stopped`; a Measure ends `merged` (its audits PR squash-merged), `opened` (the PR left open because the repo does not allow auto-merge), `failed` or `stopped`. |
+| `outcome` | string | Once done: `reached`, `provisional` (the target met on a read share under the loop's `target.readPct`), `needs-human`, `budget`, `stalled`, `failed` or `stopped`; a Measure ends `merged` (its audits PR squash-merged), `opened` (the PR left open because the repo does not allow auto-merge), `failed` or `stopped`. |
 | `reason` | string | One line explaining `outcome`; a failed or stopped loop names its kept worktree here (how it goes: [Retention](#retention)). A usage limit the driver did not wait out reads `<where>: usage limit reached (<type>, resets <ISO time>): <the session's own message>`. |
 | `conflicts` | string[] | Only when a PR ended conflicted: the conflicting files. |
 | `pid` | integer | The driver's process id. |
@@ -64,7 +65,7 @@ score, grade or finding counts.
   "loopId": "20261204T090507-docs-1ddbded",
   "repo": "/Users/me/code/app",
   "dimension": "docs",
-  "target": { "score": 100, "grade": "A", "source": "default" },
+  "target": { "score": 100, "grade": "A", "source": "default", "readPct": 80 },
   "maxRounds": 3,
   "status": "round",
   "step": { "round": 1, "at": "session" },
@@ -78,7 +79,8 @@ score, grade or finding counts.
 
 Written by the round session as its last act, to `round-<n>.json`. A session that exits without a valid one fails the loop. The driver also holds it
 against the run record and the branches before it pushes anything, and each of these fails the loop with nothing pushed: `stop: reached` while the
-record's score for the dimension is below the target; a round with fix commits while the record has a graded Critical of the dimension that `findings`
+record's score for the dimension is below the target or its coverage-ledger read share is under `target.readPct` (or absent); `stop: provisional` while the
+score is below the target or the read share is at or above `target.readPct`; a round with fix commits while the record has a graded Critical of the dimension that `findings`
 does not list as `skipped` with `stop: needs-human`; fix commits that change anything under `audits/`.
 
 | Field | Type | Meaning |
@@ -87,11 +89,11 @@ does not list as `skipped` with `stop: needs-human`; fix commits that change any
 | `round` | integer | *checked.* The round number, 1 or more. |
 | `run` | string | *checked.* File name of the audit's run record in `audits/` (reused or newly made). |
 | `reused` | boolean | *checked.* True when the round reused a record already on `main` and so has no audits branch. |
-| `stop` | string \| null | *checked.* `reached` or `stalled` (decided at step 2, before any fix), `needs-human`, or null. The driver never overrides a `stop`; a `reached` the record's score does not bear out fails the loop. |
+| `stop` | string \| null | *checked.* `reached`, `provisional` or `stalled` (decided at step 2, before any fix), `needs-human`, or null. The driver never overrides a `stop`; a `reached` or `provisional` the record's score and read share do not bear out fails the loop. |
 | `findings` | array | *checked:* an array, empty when the session stopped at step 2. Each entry is `{ id, severity, outcome, note }`. |
 | `findings[].id` | string | *checked.* The finding's id in the run record. |
 | `findings[].severity` | string | *checked.* `Critical`, `Important` or `Minor`. A Critical is never fixed: its `outcome` is `skipped`, and a round that lists one has `stop: needs-human`. |
-| `findings[].outcome` | string | *checked.* `addressed`, `disputed` or `skipped`. A non-empty list with no `addressed` entry has `stop: needs-human`; `reached` has no `addressed` entry. |
+| `findings[].outcome` | string | *checked.* `addressed`, `disputed` or `skipped`. A non-empty list with no `addressed` entry has `stop: needs-human`; `reached` has no `addressed` entry, nor has `provisional`. |
 | `findings[].note` | string | How it was fixed, why it is not a defect, or why it was skipped. |
 | `choices` | string[] | *checked:* an array of strings. Lines for a reader, never parsed: the fix-choice log (one line per finding that had two reasonable fixes and which was taken), plus the lines the session's steps 2 and 4 add — decide's `failed` reason, `checks: the repo names no check command`, `docs-sync: <failure>`. |
 | `checks` | object \| null | *checked.* Null when the round committed no fix (an audit-only round, a round that stopped at step 2, or one whose fixes changed nothing), else `{ command, result, tail }`. A `fail` ends the loop `failed` before any PR is opened. |

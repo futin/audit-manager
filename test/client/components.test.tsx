@@ -318,21 +318,14 @@ describe('CodeText', () => {
 
 describe('Ledger', () => {
   it('cell: read of in-scope files, the share and a bar', () => {
-    const { container } = render(<Ledger layout="cell" share={0.4} read={120} inScope={300} />);
+    const { container } = render(<Ledger firmPct={80} share={0.4} read={120} inScope={300} />);
     expect(container).toHaveTextContent('120 of 300 files');
     expect(screen.getByText('40%')).toBeInTheDocument();
     expect((container.querySelector('i') as HTMLElement).style.width).toBe('40%');
   });
 
-  it('line: the label, a bar and "N% read"', () => {
-    render(<Ledger layout="line" share={0.85} title="Coverage ledger" />);
-    expect(screen.getByText('Ledger')).toBeInTheDocument();
-    expect(screen.getByText('85% read')).toBeInTheDocument();
-    expect(screen.getByText('Ledger').parentElement).toHaveAttribute('title', 'Coverage ledger');
-  });
-
-  it.each(['line', 'cell'] as const)('%s with a null share reads "no coverage ledger"', (layout) => {
-    render(<Ledger layout={layout} share={null} read={0} inScope={300} />);
+  it('cell with a null share reads "no coverage ledger"', () => {
+    render(<Ledger firmPct={80} share={null} read={0} inScope={300} />);
     expect(screen.getByText('no coverage ledger')).toBeInTheDocument();
   });
 });

@@ -67,8 +67,15 @@ function mockApi(o: { detail?: RunDetail; runs?: RunListItem[]; runStatus?: numb
   return fetchMock;
 }
 
-function renderRun(row: RowSummary, route: { runId?: string; findingId?: string } = {}) {
-  return render(<RunView rows={[row]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} today={TODAY} />);
+function renderRun(row: RowSummary, route: { runId?: string; findingId?: string } = {}, firmReadPct = 80) {
+  return render(<RunView firmReadPct={firmReadPct} rows={[row]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} today={TODAY} />);
+}
+/** Gives each named dimension of the run a recorded read share (null: no coverage ledger), on the buckets the report card reads. */
+function withShares(run: Run, shares: Record<string, number | null>): Run {
+  for (const [d, readShare] of Object.entries(shares)) {
+    run.dimensions[d] = { ...run.dimensions[d], buckets: { ...run.dimensions[d]?.buckets, inScope: 100, readShare } as NonNullable<Run['dimensions'][string]['buckets']> };
+  }
+  return run;
 }
 const loaded = () => screen.findByRole('region', { name: 'Run summary' });
 
@@ -179,7 +186,7 @@ describe('RunView summary tiles', () => {
   const noTip = (t: HTMLElement) => expect(t).not.toHaveAttribute('aria-describedby');
   /** fe-be 62, runtime 88, docs 90, security 95: a mean of 84. */
   const scored = (overall: Run['overall']) => {
-    const run = measuredRun(C1, { 'fe-be': 62, runtime: 88, docs: 90, security: 95 });
+    const run = withShares(measuredRun(C1, { 'fe-be': 62, runtime: 88, docs: 90, security: 95 }), { 'fe-be': 0.9, runtime: 0.9, docs: 0.9, security: 0.9 });
     run.overall = overall;
     return run;
   };
@@ -210,7 +217,7 @@ describe('RunView summary tiles', () => {
     });
 
     it('one scored dimension is singular', async () => {
-      const run = measuredRun(C1, { docs: 80 });
+      const run = withShares(measuredRun(C1, { docs: 80 }), { docs: 0.9 });
       run.overall = { grade: 'B', bump: false, score: 80 };
       await show(run);
       expect(tile('overall · this run')).toHaveAccessibleDescription('Average of 1 dimension.');
@@ -231,6 +238,95 @@ describe('RunView summary tiles', () => {
       const t = tile('overall · this run');
       expect(value(t)).toHaveTextContent(/^–$/);
       noTip(t);
+    });
+
+    describe('provisional', () => {
+      const prov = (t: HTMLElement) => value(t).querySelector('.sv-provw');
+      const withShare = async (shares: Record<string, number | null>, overall: Run['overall'], firm = 80) => {
+        const run = withShares(measuredRun(C1, { 'fe-be': 62, runtime: 88, docs: 90, db: 70, bugs: 80, security: 95 }), { runtime: 0.9, security: 0.9, ...shares });
+        run.dims.run = run.dims.run.filter((d) => ['fe-be', 'runtime', 'docs', 'db', 'bugs', 'security'].includes(d));
+        run.overall = overall;
+        mockApi({ detail: detailOf(run), runs: runsList([run.runId, '2026-11-30']) });
+        renderRun(okRow(run.runId), { runId: run.runId }, firm);
+        await loaded();
+        return tile('overall · this run');
+      };
+      const FIRM = { 'fe-be': 0.9, docs: 0.9, db: 0.9, bugs: 0.9 };
+
+      it('two dimensions under the threshold: the marker after the number, the sentence appended to a cap tip', async () => {
+        const t = await withShare({ ...FIRM, 'fe-be': 0.35, docs: 0.5 }, { grade: 'B', bump: false, score: 78, heldBy: 'fe-be' });
+        expect(value(t)).toHaveTextContent(/^78\s*provisional$/);
+        expect(prov(t)).toHaveTextContent('provisional');
+        expect(t.querySelector('.sv-provw')).toBeInTheDocument();
+        expect(t).toHaveAccessibleDescription(/^Capped by fe-be: 62 \+ 16\. The average of the 6 measured dimensions is 81\. Provisional: fe-be and docs are under 80% read\.$/);
+      });
+
+      it('uncapped: the sentence follows the average line', async () => {
+        const t = await withShare({ ...FIRM, docs: 0.5 }, { grade: 'B', bump: false, score: 80 });
+        expect(t).toHaveAccessibleDescription('Average of 6 dimensions. Provisional: docs is under 80% read.');
+      });
+
+      it('one under, one with no ledger: two clauses joined by a semicolon', async () => {
+        const t = await withShare({ ...FIRM, docs: 0.5, db: null }, { grade: 'B', bump: false, score: 80 });
+        expect(t).toHaveAccessibleDescription('Average of 6 dimensions. Provisional: docs is under 80% read; db has no coverage ledger.');
+      });
+
+      it('two with no ledger: have, joined with and', async () => {
+        const t = await withShare({ ...FIRM, db: null, bugs: null }, { grade: 'B', bump: false, score: 80 });
+        expect(t).toHaveAccessibleDescription('Average of 6 dimensions. Provisional: db and bugs have no coverage ledger.');
+      });
+
+      it('three under: a, b and c are', async () => {
+        const t = await withShare({ ...FIRM, 'fe-be': 0.1, docs: 0.2, db: 0.3 }, { grade: 'B', bump: false, score: 80 });
+        expect(t).toHaveAccessibleDescription('Average of 6 dimensions. Provisional: fe-be, docs and db are under 80% read.');
+      });
+
+      it('the sentence is the whole hover when the tile has no other tip', async () => {
+        const run = withShares(measuredRun(C1, { docs: 80 }), { docs: 0.5 });
+        run.overall = { grade: 'B', bump: false, score: 80 };
+        mockApi({ detail: detailOf(run, { regraded: null }), runs: runsList([run.runId, '2026-11-30']) });
+        renderRun(okRow(run.runId), { runId: run.runId });
+        await loaded();
+        expect(tile('overall · this run')).toHaveAccessibleDescription('Average of 1 dimension. Provisional: docs is under 80% read.');
+      });
+
+      it('all firm: no marker', async () => {
+        const t = await withShare(FIRM, { grade: 'B', bump: false, score: 80 });
+        expect(prov(t)).toBeNull();
+        expect(t).toHaveAccessibleDescription('Average of 6 dimensions.');
+      });
+
+      it('a dimension that ran but has no score never marks the overall provisional nor gets named', async () => {
+        const run = withShares(measuredRun(C1, { docs: 80, db: 70 }), { docs: 0.9, db: 0.9 });
+        delete run.dimensions.tests;
+        run.dims.run = [...run.dims.run.filter((d) => d !== 'tests'), 'tests'];
+        run.overall = { grade: 'B', bump: false, score: 75 };
+        mockApi({ detail: detailOf(run), runs: runsList([run.runId, '2026-11-30']) });
+        renderRun(okRow(run.runId), { runId: run.runId });
+        await loaded();
+        const t = tile('overall · this run');
+        expect(prov(t)).toBeNull();
+        expect(t).not.toHaveAccessibleDescription(/tests|Provisional/);
+      });
+
+      it('a dimension the run did not measure never counts', async () => {
+        const run = withShares(measuredRun(C1, { docs: 80 }), { docs: 0.9, bugs: 0.1, db: null });
+        run.overall = { grade: 'B', bump: false, score: 80 };
+        mockApi({ detail: detailOf(run), runs: runsList([run.runId, '2026-11-30']) });
+        renderRun(okRow(run.runId), { runId: run.runId });
+        await loaded();
+        expect(prov(tile('overall · this run'))).toBeNull();
+      });
+
+      it('names and the threshold follow Settings: at 60 only the dimension under 60 is named', async () => {
+        const t = await withShare({ ...FIRM, 'fe-be': 0.7, docs: 0.35 }, { grade: 'B', bump: false, score: 80 }, 60);
+        expect(t).toHaveAccessibleDescription('Average of 6 dimensions. Provisional: docs is under 60% read.');
+      });
+
+      it('no score: no marker', async () => {
+        const t = await withShare({ ...FIRM, docs: 0.5 }, { grade: 'B', bump: false, score: null });
+        expect(prov(t)).toBeNull();
+      });
     });
   });
 
@@ -440,6 +536,58 @@ describe('RunView report card', () => {
     expect([3, 4, 5].map((i) => cells('runtime')[i].textContent)).toEqual(['–', '–', '–']);
   });
 
+  describe('provisional Ledger cell', () => {
+    const SUFFIX = (n: number) => `. Under ${n}% (Settings), the score counts findings in read files only: provisional`;
+    const showWith = async (shares: Record<string, number | null>, firm = 80) => {
+      const run = withShares(measuredRun(C1, { 'fe-be': 80, docs: 80 }), shares);
+      mockApi({ detail: detailOf(run) });
+      renderRun(okRow(run.runId), {}, firm);
+      await loaded();
+    };
+    const led = (d: string) => cells(d)[6];
+
+    it('under the threshold: amber provisional · before the percent, the tick at the threshold, the suffix on the hover', async () => {
+      await showWith({ 'fe-be': 0.35, docs: 0.86 });
+      expect(led('fe-be').querySelector('.sv-provw')).toHaveTextContent('provisional ·');
+      expect(led('fe-be')).toHaveTextContent(/provisional ·\s*35%/);
+      expect((led('fe-be').querySelector('.led-tick') as HTMLElement).style.left).toBe('80%');
+      expect(within(led('fe-be')).getByRole('tooltip')).toHaveTextContent(
+        `The auditors have read 35 of the 100 files in this dimension's scope so far (35%), counting every run${SUFFIX(80)}`
+      );
+    });
+
+    it('firm: no provisional text, tick present, today\'s hover', async () => {
+      await showWith({ 'fe-be': 0.35, docs: 0.86 });
+      expect(led('docs').querySelector('.sv-provw')).toBeNull();
+      expect((led('docs').querySelector('.led-tick') as HTMLElement).style.left).toBe('80%');
+      expect(within(led('docs')).getByRole('tooltip').textContent).toBe(
+        "The auditors have read 86 of the 100 files in this dimension's scope so far (86%), counting every run"
+      );
+    });
+
+    it('a null share: provisional · no coverage ledger', async () => {
+      await showWith({ 'fe-be': null, docs: 0.9 });
+      expect(led('fe-be')).toHaveTextContent('provisional · no coverage ledger');
+      expect(led('fe-be').querySelector('.sv-provw')).toHaveTextContent('provisional ·');
+    });
+
+    it('follows the Settings threshold: 0.7 is firm at 60 and provisional at 80', async () => {
+      await showWith({ 'fe-be': 0.7, docs: 0.35 }, 60);
+      expect(led('fe-be').querySelector('.sv-provw')).toBeNull();
+      expect((led('fe-be').querySelector('.led-tick') as HTMLElement).style.left).toBe('60%');
+      expect(led('docs').querySelector('.sv-provw')).not.toBeNull();
+      expect(within(led('docs')).getByRole('tooltip').textContent?.endsWith(SUFFIX(60))).toBe(true);
+      cleanup();
+      await showWith({ 'fe-be': 0.7, docs: 0.35 }, 80);
+      expect(led('fe-be').querySelector('.sv-provw')).not.toBeNull();
+    });
+
+    it('prints the floored percent: 0.797 reads 79%', async () => {
+      await showWith({ 'fe-be': 0.797, docs: 0.9 });
+      expect(led('fe-be')).toHaveTextContent(/provisional ·\s*79%/);
+    });
+  });
+
   it('prints a missing or malformed found count as –, never "undefined"', async () => {
     const run = baseRun();
     const { C: _c, I: _i, M: _m, ...bare } = run.dimensions['fe-be'];
@@ -519,7 +667,7 @@ describe('RunView report card', () => {
   it('Found sets the findings dimension: onFound gets the dimension', async () => {
     const onFound = jest.fn();
     const run = baseRun();
-    render(<ReportCard run={run} repoState={null} meta={meta} rowId={ID} today={TODAY} onFound={onFound} />);
+    render(<ReportCard firmReadPct={80} run={run} repoState={null} meta={meta} rowId={ID} today={TODAY} onFound={onFound} />);
     fireEvent.click(within(cells('fe-be')[7]).getByRole('button', { name: /C.*I.*M/ }));
     expect(onFound).toHaveBeenCalledWith('fe-be');
     expect(within(cells('fe-be')[7]).getByRole('button')).toHaveAttribute('title', "Show this dimension's findings below");
@@ -633,7 +781,7 @@ describe('RunView findings', () => {
   it('another run opens on All dimensions, and so does the first run again', async () => {
     function Routed() {
       const route = useRoute();
-      return route.view === 'run' ? <RunView rows={[okRow(C2)]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} today={TODAY} /> : null;
+      return route.view === 'run' ? <RunView firmReadPct={80} rows={[okRow(C2)]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} today={TODAY} /> : null;
     }
     (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string) =>
       url === `/api/rows/${ID}/runs` ? json(three()) : json(detailOf(runAt(decodeURIComponent(url.split('/').pop()!))))
@@ -755,7 +903,7 @@ describe('RunView findings across shell re-renders', () => {
     const route = useRoute();
     const [, setTick] = React.useState(0);
     rerenderShell = () => setTick((n) => n + 1);
-    return route.view === 'run' ? <RunView rows={[okRow(run.runId)]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} today={TODAY} /> : null;
+    return route.view === 'run' ? <RunView firmReadPct={80} rows={[okRow(run.runId)]} meta={meta} rowId={ID} runId={route.runId} findingId={route.findingId} today={TODAY} /> : null;
   }
   const navigate = (hash: string) =>
     act(() => {
@@ -971,7 +1119,7 @@ describe('RunView row refresh', () => {
   it('at an explicit run id, refetches the run list when a re-audit adds a run, and the picker offers it', async () => {
     const run = baseRun();
     const f = mockApi({ detail: detailOf(run), runs: runsList(['a', '2026-11-27'], [run.runId, '2026-11-29']) });
-    const view = (row: RowSummary) => <RunView rows={[row]} meta={meta} rowId={ID} runId={run.runId} today={TODAY} />;
+    const view = (row: RowSummary) => <RunView firmReadPct={80} rows={[row]} meta={meta} rowId={ID} runId={run.runId} today={TODAY} />;
     const { rerender } = render(view(okRow(run.runId)));
     await loaded();
     mockApi({ detail: detailOf(run), runs: runsList(['a', '2026-11-27'], [run.runId, '2026-11-29'], ['fresh', '2026-11-30']) });
@@ -985,7 +1133,7 @@ describe('RunView row refresh', () => {
   it('refetches nothing when the rows list refreshes with the same run set', async () => {
     const run = baseRun();
     const f = mockApi({ detail: detailOf(run) });
-    const view = (row: RowSummary) => <RunView rows={[row]} meta={meta} rowId={ID} runId={run.runId} today={TODAY} />;
+    const view = (row: RowSummary) => <RunView firmReadPct={80} rows={[row]} meta={meta} rowId={ID} runId={run.runId} today={TODAY} />;
     const { rerender } = render(view(okRow(run.runId)));
     await loaded();
     rerender(view({ ...okRow(run.runId), name: 'renamed' }));
@@ -1050,7 +1198,7 @@ describe('RunView states', () => {
 
   it('says No such repo. for an unknown row id', async () => {
     mockApi({});
-    render(<RunView rows={[]} meta={meta} rowId="zzz" today={TODAY} />);
+    render(<RunView firmReadPct={80} rows={[]} meta={meta} rowId="zzz" today={TODAY} />);
     expect(await screen.findByText('No such repo.')).toBeInTheDocument();
   });
 });

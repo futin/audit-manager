@@ -1,3 +1,4 @@
+import { isProvisional } from '../../../../shared/provisional';
 import type { Box, Meta } from '../../../../shared/types';
 import { GradeChip } from '../../components/GradeChip';
 import { formatDay } from '../../lib/dates';
@@ -34,6 +35,7 @@ type SummaryProps = {
   state: StateData;
   dims: string[];
   staleDays: number;
+  firmReadPct: number;
   today: string;
   onRun?: () => void;
   /** The `run-live` message while a run holds the repo: Run is greyed and says it. */
@@ -46,13 +48,18 @@ type SummaryProps = {
 };
 
 /** The State view's summary strip: overall, newest record, basis, oldest measurement, open total; Run at its right, a whole-repo Measure's box under it. */
-export function StateSummary({ state, dims, staleDays, today, onRun, busy, box, bands, now, onDismiss }: SummaryProps) {
+export function StateSummary({ state, dims, staleDays, firmReadPct, today, onRun, busy, box, bands, now, onDismiss }: SummaryProps) {
   const { overall, newest, basis, open } = state;
   const scoreText = overall.score === null ? '–' : `${overall.grade ?? ''} ${overall.score}`.trim();
   // An imported record has no tier or mode, and its label is the bare dash: the tile then says only what the record measured.
   const asOf = ['state as of', ...(newest.modeLabel === '–' ? [] : [newest.modeLabel]), ...(newest.dims ? [newest.dims.join(', ')] : [])].join(' · ');
   const first = formatDay(basis.first, today);
   const last = formatDay(basis.last, today);
+  // K of M: the measured dimensions (unmeasured and not-applicable ones do not count) whose read share is not firm.
+  const measured = Object.values(state.dims).filter((e) => e?.status === 'measured');
+  const under = measured.filter((e) => e?.status === 'measured' && isProvisional(e.readShare, firmReadPct)).length;
+  const one = under === 1;
+  const provTip = `${under} of ${measured.length} dimensions ${one ? 'is' : 'are'} under ${firmReadPct}% read: ${one ? 'its score' : 'their scores'}, and so this one, ${one ? 'counts' : 'count'} findings in read files only`;
   const old = oldest(state, dims);
   const oldAge = old ? ageOf(old.runDay, today) : null;
   return (
@@ -60,8 +67,21 @@ export function StateSummary({ state, dims, staleDays, today, onRun, busy, box, 
       <div className="rv-fact-grade">
         <GradeChip grade={overall.score === null ? null : overall.grade} size="big" />
         <div className="rv-fact">
-          <b>Overall {scoreText}</b>
-          <span>{overallLine(state)}</span>
+          <b>
+            Overall {scoreText}
+            {under > 0 && (
+              <>
+                {' '}
+                <span className="pill a sv-ovprov" title={provTip}>
+                  provisional
+                </span>
+              </>
+            )}
+          </b>
+          <span>
+            {overallLine(state)}
+            {under > 0 && ` · ${under} under ${firmReadPct}% read`}
+          </span>
         </div>
       </div>
       <div className="rv-fact">

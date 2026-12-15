@@ -1,7 +1,7 @@
 ---
 name: improve
 description: >-
-  Start the /improve loop: raise one dimension's audit score by repeated audit-fix-PR-merge rounds that run unattended in a detached driver. Use for /improve <dim> [to <target>] [max <N>], "improve the tests grade", "get docs to A"; also /improve measure [deep] [serial] [full] [<dims>], an audit that ends in an audits-only PR. Starts the loop and reports where its state and log are; it does not wait for it.
+  Start the /improve loop: raise one dimension's audit score by repeated audit-fix-PR-merge rounds that run unattended in a detached driver. Use for /improve <dim> [to <target>] [max <N>] [read <pct>], "improve the tests grade", "get docs to A"; also /improve measure [deep] [serial] [full] [<dims>], an audit that ends in an audits-only PR. Starts the loop and reports where its state and log are; it does not wait for it.
 ---
 
 # /improve — raise one dimension's grade, unattended
@@ -17,6 +17,7 @@ and never pushes, opens a PR or merges itself: the driver does every GitHub step
 | `/improve tests` | Loop on `tests`, target 100, at most 3 fix rounds |
 | `/improve docs to B` · `/improve docs to 85` | Target as a letter `A`–`E` (its band's lowest score from `BANDS`; `F` is 0, always reached, so rejected) or a score 1–100 |
 | `/improve security max 2` | At most 2 fix rounds (allowed 1–5) |
+| `/improve architecture read 70` | The firm read threshold, an integer 1–100 (default 80): a score whose read share is under it is provisional |
 | "improve the tests grade", "get docs to A" | as above |
 
 Loops (and Measures) on **disjoint dimensions** may run on one repo at the same time: start each by typing. Two that claim the same dimension refuse

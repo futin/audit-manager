@@ -100,6 +100,7 @@ const ROUND_RULES = [
   [/a round that lists one has `stop: needs-human`/, (r) => { r.findings[0].severity = "Critical"; r.findings[0].outcome = "skipped"; }],
   [/A non-empty list with no `addressed` entry has `stop: needs-human`/, (r) => { r.findings[0].outcome = "disputed"; }],
   [/`reached` has no `addressed` entry/, (r) => { r.stop = "reached"; }],
+  [/nor has `provisional`/, (r) => { r.stop = "provisional"; }],
 ];
 
 test("the doc states each round.json consistency rule validateRound enforces", () => {

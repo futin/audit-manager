@@ -8,7 +8,7 @@ import type { BoardSettings, DimCell, Meta, RowSummary, RowsResponse } from '../
 
 const DIMS = ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security'];
 const meta: Meta = { projectsRoot: '/p', registryCount: 4, dimensions: DIMS, bands: BANDS };
-const settings: BoardSettings = { staleDays: 14, overviewSort: 'worst', trendsRange: 'last5' };
+const settings: BoardSettings = { staleDays: 14, firmReadPct: 80, overviewSort: 'worst', trendsRange: 'last5' };
 const TODAY = '2026-11-30';
 
 const SCORE: Record<string, number> = { A: 95, B: 80, C: 66, D: 50, E: 35, F: 20 };

@@ -9,8 +9,8 @@ export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 
 export const MAX_ROUNDS = 5;
 
-/** The command the session types; `launchId` absent gives the modal's chip (the copy for typing it by hand). */
-export function composeCommand(body: LaunchBody, launchId?: string): string {
+/** The command the session types; `launchId` absent gives the modal's chip (the copy for typing it by hand). An Improve carries the board's firm read threshold. */
+export function composeCommand(body: LaunchBody, readPct: number, launchId?: string): string {
   const tail = launchId === undefined ? [] : ['--launch', launchId];
   if (body.kind === 'measure') {
     const words = ['/improve', 'measure'];
@@ -20,7 +20,7 @@ export function composeCommand(body: LaunchBody, launchId?: string): string {
     if (body.dims !== null) words.push(body.dims.join(','));
     return [...words, ...tail].join(' ');
   }
-  return ['/improve', body.dim, 'to', String(body.target), 'max', String(body.rounds), ...tail].join(' ');
+  return ['/improve', body.dim, 'to', String(body.target), 'max', String(body.rounds), 'read', String(readPct), ...tail].join(' ');
 }
 
 /** What the row's current state says: every dimension name, those applicable, and each one's current score (null: unscored). */

@@ -40,10 +40,21 @@ describe('composeCommand', () => {
     ['no id is the chip', measure({ depth: 'deep', serial: true, dims: ['tests', 'docs'] }) as LaunchBody, undefined, '/improve measure deep serial tests,docs'],
     ['quick all', measure() as LaunchBody, 'L1', '/improve measure --launch L1'],
     ['deep full', measure({ depth: 'deep', full: true }) as LaunchBody, undefined, '/improve measure deep full'],
-    ['improve', improve() as LaunchBody, 'L1', '/improve tests to 90 max 3 --launch L1'],
-    ['improve chip', improve() as LaunchBody, undefined, '/improve tests to 90 max 3']
+    ['improve', improve() as LaunchBody, 'L1', '/improve tests to 90 max 3 read 70 --launch L1'],
+    ['improve chip', improve() as LaunchBody, undefined, '/improve tests to 90 max 3 read 70']
   ])('%s', (_n, body, id, want) => {
-    expect(composeCommand(body, id)).toBe(want);
+    expect(composeCommand(body, 70, id)).toBe(want);
+  });
+
+  it('an Improve of architecture to 90 in 3 rounds carries read 70, and the launch id after it', () => {
+    const body = improve({ dim: 'architecture' }) as LaunchBody;
+    expect(composeCommand(body, 70)).toBe('/improve architecture to 90 max 3 read 70');
+    expect(composeCommand(body, 70, 'L1')).toBe('/improve architecture to 90 max 3 read 70 --launch L1');
+  });
+
+  it('a Measure never carries read', () => {
+    expect(composeCommand(measure({ depth: 'deep', dims: ['tests'] }) as LaunchBody, 70)).toBe('/improve measure deep tests');
+    expect(composeCommand(measure() as LaunchBody, 70, 'L1')).toBe('/improve measure --launch L1');
   });
 });
 
@@ -113,8 +124,8 @@ describe('validateLaunchBody', () => {
   it.each(valid)('accepts %s and its command parses as the skill grammar', (_n, body) => {
     const res = validateLaunchBody(body, ctx);
     expect(res).toEqual({ ok: body });
-    const cmd = composeCommand((res as { ok: LaunchBody }).ok, 'L1');
-    expect(cmd).toMatch(/^\/improve (measure( deep)?( serial)?( full)?( [a-z-]+(,[a-z-]+)*)?|[a-z-]+ to \d+ max [1-5]) --launch L1$/);
+    const cmd = composeCommand((res as { ok: LaunchBody }).ok, 80, 'L1');
+    expect(cmd).toMatch(/^\/improve (measure( deep)?( serial)?( full)?( [a-z-]+(,[a-z-]+)*)?|[a-z-]+ to \d+ max [1-5] read \d+) --launch L1$/);
     const parsed = parseRequest(cmd.replace(/ --launch L1$/, '').split(' ').slice(1));
     expect(parsed.error).toBeUndefined();
   });

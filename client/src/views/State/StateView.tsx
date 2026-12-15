@@ -20,6 +20,8 @@ export type StateViewProps = {
   rowId: string;
   /** The Stale after board setting: a dimension measured more days ago than this is stale. */
   staleDays: number;
+  /** The Score is firm at board setting (percent); a dimension read less than this shows its score provisional. */
+  firmReadPct: number;
   /** The browser's local day; a prop so a test can pin it. */
   today?: string;
 };
@@ -27,7 +29,7 @@ export type StateViewProps = {
 export type StateData = NonNullable<StateViewData['state']>;
 
 /** A repo's landing page (`State.dc.html`): every dimension's latest measurement, the overall they make, and the records that built it. */
-export function StateView({ rows, meta, rowId, staleDays, today = todayLocal() }: StateViewProps) {
+export function StateView({ rows, meta, rowId, staleDays, firmReadPct, today = todayLocal() }: StateViewProps) {
   const row = rows.find((r) => r.id === rowId);
   // Refetch when the row's run set changes (a new run, a removed one); never part of `key`, so the old state stays on screen until the new answer lands.
   const runSet = `${row?.latest?.runId}|${row?.runCount}`;
@@ -93,6 +95,7 @@ export function StateView({ rows, meta, rowId, staleDays, today = todayLocal() }
         state={state}
         dims={meta.dimensions}
         staleDays={staleDays}
+        firmReadPct={firmReadPct}
         today={today}
         onRun={() => setRunFrom(null)}
         busy={runView?.busy.repo ?? null}
@@ -114,6 +117,16 @@ export function StateView({ rows, meta, rowId, staleDays, today = todayLocal() }
               <span className="sv-ring" aria-hidden="true" />
               measured over {staleDays} days ago
             </span>
+            <span>
+              <span className="rsb rsb-mini" aria-hidden="true">
+                <span className="rsb-track">
+                  <i className="rsb-fill bG" style={{ width: '40%' }} />
+                  <i className="rsb-unread" style={{ width: '60%' }} />
+                </span>
+                <span className="rsb-tick" style={{ left: `${firmReadPct}%` }} />
+              </span>
+              files read · tick: score firm at {firmReadPct}%
+            </span>
           </div>
         </div>
         <div className="sv-cards">
@@ -126,6 +139,7 @@ export function StateView({ rows, meta, rowId, staleDays, today = todayLocal() }
               overall={state.overall.score}
               openHref={newestRunId === undefined ? undefined : routeHref({ view: 'run', rowId, runId: newestRunId })}
               staleDays={staleDays}
+              firmReadPct={firmReadPct}
               today={today}
               onRun={() => setRunFrom(dim)}
               busy={runView?.busy.dims[dim] ?? null}
@@ -139,7 +153,7 @@ export function StateView({ rows, meta, rowId, staleDays, today = todayLocal() }
       </section>
       <Measurements measurements={state.measurements} basisSize={state.basis.size} rowId={rowId} today={today} />
       {runFrom !== undefined && (
-        <RunModal rowId={rowId} repoName={row.name} state={state} dims={meta.dimensions} bands={meta.bands} from={{ dim: runFrom }} onLaunched={reload} onClose={() => setRunFrom(undefined)} today={today} />
+        <RunModal rowId={rowId} repoName={row.name} firmReadPct={firmReadPct} state={state} dims={meta.dimensions} bands={meta.bands} from={{ dim: runFrom }} onLaunched={reload} onClose={() => setRunFrom(undefined)} today={today} />
       )}
     </section>
   );

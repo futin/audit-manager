@@ -10,7 +10,7 @@ const ROUND_TIP =
 const AUDIT_TIP = 'The steps of this audit';
 const SUMMARY_TIP = 'The steps of this audit: one audit, one PR for every dimension';
 /** Ended boxes that name the loop's PRs as one "<k> PRs" button rather than a single PR. */
-const LIST_STATES: Box['state'][] = ['reached', 'stopped', 'budget', 'stalled'];
+const LIST_STATES: Box['state'][] = ['reached', 'provisional', 'stopped', 'budget', 'stalled'];
 
 const TONE: Record<string, string> = { green: ' ok', amber: ' need', red: ' bad' };
 

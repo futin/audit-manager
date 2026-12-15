@@ -9,6 +9,7 @@ import { AgentsClient, MODES } from '../agents/agents.client';
 import { amHome } from '../paths';
 import { RegistryService } from '../registry/registry.service';
 import { RowsService } from '../rows/rows.service';
+import { SettingsService } from '../settings/settings.service';
 import { SKILL, type ReadCache, type Skill } from '../skill/skill';
 import { busyOf, dismissText, repoBusyText, severalHolder, severalText } from './run-busy';
 import { buildRunView, collectRuns, wellFormedLaunch, wellFormedLoop } from './run-view';
@@ -29,7 +30,8 @@ export class LaunchesService {
     @Inject(SKILL) private readonly skill: Skill,
     private readonly registry: RegistryService,
     private readonly rows: RowsService,
-    private readonly agents: AgentsClient
+    private readonly agents: AgentsClient,
+    private readonly settings: SettingsService
   ) {
     this.cache = skill.launch.newReadCache();
   }
@@ -133,18 +135,19 @@ export class LaunchesService {
       const now = new Date();
       const launchId = lib.newLaunchId(now, randomBytes(3).toString('hex'));
       const file = lib.launchFile(home, launchId);
+      const command = composeCommand(body, this.settings.get().firmReadPct, launchId);
       lib.writeLaunch(file, {
         schema: 1,
         launchId,
         row: id,
         repo: entry.path,
         ...body,
-        command: composeCommand(body, launchId),
+        command,
         status: 'starting',
         startedAt: now.toISOString(),
         updatedAt: now.toISOString()
       });
-      return { launchId, file, project, command: composeCommand(body, launchId) };
+      return { launchId, file, project, command };
     });
 
     const spawned = await this.agents.spawn({

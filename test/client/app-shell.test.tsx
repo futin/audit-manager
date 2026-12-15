@@ -9,7 +9,7 @@ import { modeOf } from '../../shared/derive';
 import { baseRun } from '../fixtures';
 
 const meta: Meta = { projectsRoot: '/p', registryCount: 3, dimensions: ['architecture'], bands: BANDS };
-const settings: BoardSettings = { staleDays: 14, overviewSort: 'worst', trendsRange: 'last5' };
+const settings: BoardSettings = { staleDays: 14, firmReadPct: 80, overviewSort: 'worst', trendsRange: 'last5' };
 
 function row(id: string, name: string, c: number, grade = 'B', score: number | null = null): RowSummary {
   return {
@@ -169,7 +169,7 @@ describe('App shell', () => {
 
   it('uses the saved board settings, not the fallbacks: Overview sort, stale days and the Trends range', async () => {
     // Every value differs from App's fallback (worst, 14, last5), so a dropped `board.settings?.…` turns this red.
-    const saved: BoardSettings = { staleDays: 30, overviewSort: 'name', trendsRange: 'all' };
+    const saved: BoardSettings = { staleDays: 30, firmReadPct: 80, overviewSort: 'name', trendsRange: 'all' };
     const d = new Date();
     d.setDate(d.getDate() - 20);
     const twentyDaysAgo = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

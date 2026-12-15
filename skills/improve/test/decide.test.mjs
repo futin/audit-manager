@@ -14,7 +14,7 @@ const finding = (id, status, extra = {}) => ({ id, severity: "Important", dimens
 const record = ({ score = 80, findings = [], commit = null, tier = "deep", dimensions } = {}) => ({
   commit,
   tier,
-  dimensions: dimensions ?? { docs: { score } },
+  dimensions: dimensions ?? { docs: { score, buckets: { readShare: 1 } } },
   findings,
 });
 
@@ -209,4 +209,54 @@ test("CLI: a non-numeric or blank --target, or none without --reusable, is a usa
     assert.equal(r.status, 2, extra.join(" "));
     assert.match(r.stderr, /usage/);
   }
+});
+
+const withShare = (score, readShare) => record({ score, findings: [finding("F1", "new")], dimensions: { docs: { score, ...(readShare === undefined ? {} : { buckets: { readShare } }) } } });
+
+test("provisional: score at target but read share under the threshold stops provisional", () => {
+  const f = fixture();
+  f.write(N, withShare(94, 0.35));
+  const r = decide({ ...base, repoDir: f.dir, readPct: 80 });
+  assert.equal(r.stop, "provisional");
+  assert.deepEqual(r.open, []);
+  assert.equal(r.readShare, 0.35);
+  f.write(N, withShare(94, 0.86));
+  assert.equal(decide({ ...base, repoDir: f.dir, readPct: 80 }).stop, "reached");
+  f.write(N, withShare(94, undefined));
+  const none = decide({ ...base, repoDir: f.dir, readPct: 80 });
+  assert.equal(none.stop, "provisional");
+  assert.equal(none.readShare, null);
+});
+
+test("below target a low share still continues with the open findings", () => {
+  const f = fixture();
+  f.write(N, withShare(85, 0.35));
+  const r = decide({ ...base, repoDir: f.dir, readPct: 80 });
+  assert.equal(r.stop, null);
+  assert.equal(r.open.length, 1);
+});
+
+test("readPct omitted behaves as 80; a lower threshold accepts a lower share", () => {
+  const f = fixture();
+  f.write(N, withShare(94, 0.79));
+  assert.equal(decide({ ...base, repoDir: f.dir }).stop, "provisional");
+  f.write(N, withShare(94, 0.8));
+  assert.equal(decide({ ...base, repoDir: f.dir }).stop, "reached");
+  f.write(N, withShare(94, 0.75));
+  assert.equal(decide({ ...base, repoDir: f.dir, readPct: 70 }).stop, "reached");
+  assert.equal(decide({ ...base, repoDir: f.dir, readPct: 80 }).stop, "provisional");
+});
+
+test("CLI: --read-pct is a strict integer 1-100; absent means 80; 70 lowers the gate", () => {
+  const f = fixture();
+  f.write(N, withShare(94, 0.75));
+  for (const bad of ["0", "101", "x", "", " ", "7.5"]) {
+    const r = spawnSync("node", [CLI, "--repo", f.dir, "--dim", "docs", "--target", "90", "--read-pct", bad], { encoding: "utf8" });
+    assert.equal(r.status, 2, bad);
+    assert.match(r.stderr, /usage/);
+  }
+  const run = (...extra) => JSON.parse(execFileSync("node", [CLI, "--repo", f.dir, "--dim", "docs", "--target", "90", ...extra], { encoding: "utf8" }));
+  assert.equal(run().stop, "provisional");
+  assert.equal(run("--read-pct", "70").stop, "reached");
+  assert.equal(run("--read-pct", "80").stop, "provisional");
 });

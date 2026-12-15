@@ -6,9 +6,10 @@ import { isMain, parseCli } from "../audit/cli.mjs";
 import { gitSafe } from "../audit/git.mjs";
 import { letterOf } from "../audit/grade.mjs";
 import { GRADED_STATUSES } from "../audit/run-schema.mjs";
+import { DEFAULT_READ_PCT, dimReadShare, isProvisional } from "./read-share.mjs";
 import { compareRecords, dimScore, listRunRecords } from "./records.mjs";
 
-const USAGE = "usage: decide.mjs --repo <dir> --dim <dimension> (--reusable | --target <n> [--prev <run file>] [--final] [--reused])";
+const USAGE = "usage: decide.mjs --repo <dir> --dim <dimension> (--reusable | --target <n> [--read-pct <1-100>] [--prev <run file>] [--final] [--reused])";
 
 const auditsOf = (repoDir) => path.join(repoDir, "audits");
 
@@ -39,14 +40,17 @@ const openOf = (run, dim) =>
     .map((f) => ({ id: f.id, severity: f.severity, file: f.file, line: f.line, claim: f.claim, ...(f.key ? { key: f.key } : {}) }));
 
 /** The step-2 verdict over the repo's newest record; `stop` is null to continue. */
-export function decide({ repoDir, dim, target, prevRunFile, final = false, reused = false }) {
+export function decide({ repoDir, dim, target, readPct = DEFAULT_READ_PCT, prevRunFile, final = false, reused = false }) {
   const records = listRunRecords(auditsOf(repoDir));
   const newest = records[0];
   if (!newest) return { run: null, reused, score: null, grade: null, stop: "failed", reason: "no run record", open: [] };
   const score = dimScore(newest.run, dim);
   const out = { run: newest.file, reused, score, grade: score === null ? null : letterOf(score) };
   if (score === null) return { ...out, stop: "failed", reason: `no score for ${dim}`, open: [] };
-  if (score >= target) return { ...out, stop: "reached", open: [] };
+  if (score >= target) {
+    const readShare = dimReadShare(newest.run, dim);
+    return isProvisional(readShare, readPct) ? { ...out, stop: "provisional", readShare, open: [] } : { ...out, stop: "reached", open: [] };
+  }
   let stop = null;
   if (prevRunFile && !final) {
     const prev = listRunRecords(auditsOf(repoDir)).find((r) => r.file === path.basename(prevRunFile)) ?? readRecord(repoDir, prevRunFile);
@@ -72,6 +76,7 @@ if (isMain(import.meta.url)) {
     repo: { type: "string" },
     dim: { type: "string" },
     target: { type: "string" },
+    "read-pct": { type: "string" },
     prev: { type: "string" },
     final: { type: "boolean" },
     reused: { type: "boolean" },
@@ -81,11 +86,14 @@ if (isMain(import.meta.url)) {
   const v = parsed?.values;
   // A blank --target is refused, not read as 0: Number("") is 0, and a target of 0 would call every score reached.
   const target = Number(v?.target);
-  const ok = v && !parsed.positionals.length && v.repo && v.dim && (v.reusable || (v.target !== undefined && v.target.trim() !== "" && Number.isFinite(target)));
+  // --read-pct is a strict integer 1-100; a blank is refused (Number("") is 0, which would call every score firm).
+  const readPct = v?.["read-pct"] === undefined ? DEFAULT_READ_PCT : Number(v["read-pct"]);
+  const readPctOk = Number.isInteger(readPct) && readPct >= 1 && readPct <= 100 && v?.["read-pct"]?.trim() !== "";
+  const ok = v && (v["read-pct"] === undefined || readPctOk) && !parsed.positionals.length && v.repo && v.dim && (v.reusable || (v.target !== undefined && v.target.trim() !== "" && Number.isFinite(target)));
   if (!ok) {
     console.error(USAGE);
     process.exit(2);
   }
   if (v.reusable) console.log(JSON.stringify({ run: reusableRecord({ repoDir: v.repo, dim: v.dim }) }));
-  else console.log(JSON.stringify(decide({ repoDir: v.repo, dim: v.dim, target, prevRunFile: v.prev, final: Boolean(v.final), reused: Boolean(v.reused) })));
+  else console.log(JSON.stringify(decide({ repoDir: v.repo, dim: v.dim, target, readPct, prevRunFile: v.prev, final: Boolean(v.final), reused: Boolean(v.reused) })));
 }

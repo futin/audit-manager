@@ -75,6 +75,7 @@ const loopPrs = (loop: LoopRec | null | undefined) => (loop?.rounds ?? []).flatM
 const ENDED: Record<string, { state: BoxState; head: (score: number | null) => string; tone: BoxTone | null }> = {
   merged: { state: 'measured', head: () => 'Measured', tone: 'green' },
   reached: { state: 'reached', head: (s) => (s === null ? 'Reached' : `Reached ${s}`), tone: 'green' },
+  provisional: { state: 'provisional', head: (s) => (s === null ? 'Reached · provisional' : `Reached ${s} · provisional`), tone: 'amber' },
   stopped: { state: 'stopped', head: () => 'Stopped', tone: 'grey' },
   'needs-human': { state: 'needs-human', head: () => 'Needs you', tone: 'amber' },
   budget: { state: 'budget', head: (s) => (s === null ? 'Stopped · budget' : `Stopped at ${s} · budget`), tone: 'grey' },

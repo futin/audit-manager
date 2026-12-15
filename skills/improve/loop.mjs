@@ -3,7 +3,7 @@
 // behind branch by a local merge, spends one CI-fix session on a red fix PR, squash-merges, measures and applies the stop rules. State lives in
 // loop.json (docs/subsystems/improve-json.md), rewritten at every phase change, so a killed driver resumes from its `step`.
 //
-//   node loop.mjs start --repo <dir> <dimension> [to <target>] [max <N>]    parse, preflight, create the loop, spawn `run` detached
+//   node loop.mjs start --repo <dir> <dimension> [to <target>] [max <N>] [read <pct>]    parse, preflight, create the loop, spawn `run` detached
 //   node loop.mjs run --loop <dir>                                          the driver itself (resumes when loop.json has a `step`)
 //   node loop.mjs status --repo <dir>                                       one line per loop of the repo
 //   node loop.mjs resume --loop <dir>                                       spawn `run` detached for a dead, unfinished loop
@@ -29,11 +29,12 @@ import { storedState } from "../audit/state.mjs";
 import { LAUNCH_SCHEMA, launchFile, newLaunchId, readLaunch, updateLaunch, writeLaunch } from "../audit/launch-record.mjs";
 import { GRADED_STATUSES } from "../audit/run-schema.mjs";
 import { classifyPr, failingChecks } from "./github.mjs";
-import { SCHEMA, amHome, findLoops, isRunning, loopDir, newLoopId, readLoop, writeLoop } from "./loop-state.mjs";
+import { SCHEMA, amHome, findLoops, isRunning, loopDir, newLoopId, readLoop, readPctOf, writeLoop } from "./loop-state.mjs";
 import { preflight, preflightMeasure } from "./preflight.mjs";
 import { applyPrune, planPrune } from "./prune.mjs";
 import { compareRecords, dimScore } from "./records.mjs";
 import { parseRequest } from "./request.mjs";
+import { dimReadShare, isProvisional, shownPct } from "./read-share.mjs";
 import { readCiFix, readMeasure, readResolve, readRound } from "./round.mjs";
 import { afterRound } from "./stop.mjs";
 
@@ -1024,7 +1025,7 @@ export async function runLoop(o) {
       if (inst?.status !== 0) fail(`${where}: dependency install failed in ${wt}: ${lastLine(inst?.stderr || inst?.stdout) || `exit ${inst?.status}`}`);
       fs.rmSync(roundFile, { force: true });
       const prompt = [
-        `/improve-round ${dim} round ${n} of ${loop.maxRounds} target ${loop.target.score} loop ${dir}`,
+        `/improve-round ${dim} round ${n} of ${loop.maxRounds} target ${loop.target.score} read ${readPctOf(loop)} loop ${dir}`,
         prev && `prev ${prev}`,
         final && "final",
         resumeAudit && `resume-audit ${resumeAudit}`,
@@ -1051,6 +1052,20 @@ export async function runLoop(o) {
     // A reached the record does not bear out is a session error, not a stop: the driver verifies it rather than override it.
     if (round.stop === "reached" && score < loop.target.score) {
       fail(`${where}: round-${n}.json says reached, but ${round.run} scores ${score} for ${dim}, below the target ${loop.target.score}; nothing pushed`);
+    }
+    // The same check on the read share: reached needs a firm share, provisional a score at the target on a thin one. Both through read-share.mjs.
+    const readPct = readPctOf(loop);
+    const share = dimReadShare(run, dim);
+    const thin = isProvisional(share, readPct);
+    const shareText = share === null ? `${dim} has no coverage ledger` : `${shownPct(share)}% of ${dim}'s files are read`;
+    if (round.stop === "reached" && thin) {
+      fail(`${where}: round-${n}.json says reached, but ${round.run} is provisional: ${shareText} (firm at ${readPct}%); nothing pushed`);
+    }
+    if (round.stop === "provisional" && score < loop.target.score) {
+      fail(`${where}: round-${n}.json says provisional, but ${round.run} scores ${score} for ${dim}, below the target ${loop.target.score}; nothing pushed`);
+    }
+    if (round.stop === "provisional" && !thin) {
+      fail(`${where}: round-${n}.json says provisional, but ${round.run} reads ${shownPct(share)}% of ${dim}'s files, firm at ${readPct}%; nothing pushed`);
     }
     const fixText = final ? null : round.prs.fix;
     const fixCommits = fixText ? Number((await git(wt, "rev-list", "--count", `${step.base}..${branchOf(n, "fix")}`)).trim()) || 0 : 0;
@@ -1100,7 +1115,7 @@ export async function runLoop(o) {
       ...(lastSession ? { session: lastSession } : {}),
       ...(final ? { final: true } : {}),
     };
-    return { round, fixCommits, entry };
+    return { round, fixCommits, entry, share };
   };
 
   /** Best effort once the round's state is saved: a leftover worktree or local branch costs disk, not correctness. */
@@ -1113,9 +1128,13 @@ export async function runLoop(o) {
     currentWt = null;
   };
 
-  const reasonOf = (outcome, { round, fixCommits, entry }, n) => {
+  const reasonOf = (outcome, { round, fixCommits, entry, share }, n) => {
     const s = `score ${entry.score}, target ${loop.target.score}`;
     if (outcome === "reached") return `${entry.final ? "the final audit" : `round ${n}`} reached the target: ${s}`;
+    if (outcome === "provisional") {
+      const read = share === null ? `${loop.dimension} has no coverage ledger` : `only ${shownPct(share)}% of ${loop.dimension}'s files are read`;
+      return `${entry.final ? "the final audit" : `round ${n}`} met the target at ${entry.score}, but ${read} (firm at ${readPctOf(loop)}%)`;
+    }
     if (outcome === "needs-human") return `a finding needs a person (a Critical, or every finding disputed or skipped): ${s}`;
     if (outcome === "budget") return `${loop.maxRounds} fix round${loop.maxRounds === 1 ? "" : "s"} done: ${s}`;
     if (round.stop !== "stalled" && fixCommits === 0) return `round ${n} made no fix commits: ${s}`;
@@ -1210,7 +1229,7 @@ export async function runLoop(o) {
 // ---- CLI ----
 
 const USAGE =
-  "usage: loop.mjs start --repo <dir> <dimension> [to <target>] [max <N>] | run --loop <dir> | status --repo <dir> | resume --loop <dir> |" +
+  "usage: loop.mjs start --repo <dir> <dimension> [to <target>] [max <N>] [read <pct>] | run --loop <dir> | status --repo <dir> | resume --loop <dir> |" +
   " abandon --loop <dir> (start also takes --launch <id>) | measure-preflight --repo <dir> [--launch <id>] [deep] [serial] [full] [<dims>] |" +
   " measure-id --repo <dir> | measure --repo <dir> --loop-id <id> --launch <id> [<dims>] |" +
   " prune [--days <N>] [--dry-run]";
