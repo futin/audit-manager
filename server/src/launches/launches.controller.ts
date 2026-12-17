@@ -20,7 +20,7 @@ export class LaunchesController {
 
   @Post(':id/live/dismiss')
   @HttpCode(204)
-  dismiss(@Param('id') id: string, @Body() body: unknown): void {
-    this.launches.dismiss(id, body);
+  dismiss(@Param('id') id: string, @Body() body: unknown): Promise<void> {
+    return this.launches.dismiss(id, body);
   }
 }

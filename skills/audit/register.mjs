@@ -10,6 +10,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { isMain } from "./cli.mjs";
+import { withFileLock, withFileLockAsync } from "./file-lock.mjs";
 import { identityOf } from "./identity.mjs";
 
 // Types: the JSDoc below is the board's type for this module. After changing an exported signature, run `pnpm types:skill` to regenerate the committed
@@ -21,6 +22,20 @@ import { identityOf } from "./identity.mjs";
 export const SCHEMA = 1;
 
 const USAGE = "usage: register.mjs --repo <path> [--scope <scope>] | --remove --repo <path>";
+
+/** The CLIs' wait for the registry lock: past its stale limit (10 s), so a lock left by a crashed writer is reclaimed instead of losing the entry. */
+export const CLI_LOCK_WAIT_MS = 12_000;
+
+/**
+ * The CLIs' registry lock wait under `env`: `AM_REGISTRY_LOCK_WAIT_MS` when it is a whole number of milliseconds (a test hook, so a held-lock case does
+ * not wait 12 s), else `CLI_LOCK_WAIT_MS`.
+ * @param {Record<string, string | undefined>} env
+ * @returns {number}
+ */
+export function cliLockWait(env) {
+  const ms = Number(env.AM_REGISTRY_LOCK_WAIT_MS);
+  return Number.isInteger(ms) && ms >= 0 ? ms : CLI_LOCK_WAIT_MS;
+}
 
 /**
  * `<AM_HOME or ~/.audit-manager>/registry.json`.
@@ -120,6 +135,61 @@ export function saveRegistry(file, registry) {
   }
 }
 
+/** @typedef {{ registry: Registry, changed: boolean } | { unreadable: string } | { locked: true }} RegistryUpdate */
+
+/**
+ * The read-change-save `updateRegistry` and `updateRegistryAsync` run under the lock.
+ * @param {string} file
+ * @param {(registry: Registry) => Registry | null} change
+ * @returns {RegistryUpdate}
+ */
+function changeRegistry(file, change) {
+  const read = readRegistry(file);
+  if ("unreadable" in read) return { unreadable: read.unreadable };
+  const next = change(read.registry);
+  if (next === null) return { registry: read.registry, changed: false };
+  saveRegistry(file, next);
+  return { registry: next, changed: true };
+}
+
+/**
+ * Creates the registry's directory first unless `mkdir` is false, so two first-ever registrations take the lock instead of both running unlocked; a
+ * remove passes false, and with no directory it runs unlocked and creates nothing.
+ * @param {string} file
+ * @param {boolean} mkdir
+ */
+function lockOf(file, mkdir) {
+  if (mkdir) fs.mkdirSync(path.dirname(file), { recursive: true });
+  return `${file}.lock`;
+}
+
+/**
+ * Reads the registry at `file`, calls `change` on it and saves what it returns, all under `<file>.lock` (`file-lock.mjs`), so register.mjs, import-legacy
+ * and the board (separate processes) never interleave a read-modify-write and lose each other's entry. `change` returning null writes nothing. Answers
+ * `{ registry, changed }` (the registry now on disk), `{ unreadable }`, or `{ locked: true }` when another writer held the lock for `waitMs` (2 s); a
+ * failed save throws. Waits synchronously, for the CLIs; the board uses `updateRegistryAsync`.
+ * @param {string} file
+ * @param {(registry: Registry) => Registry | null} change
+ * @param {{ waitMs?: number, mkdir?: boolean }} [opts]
+ * @returns {RegistryUpdate}
+ */
+export function updateRegistry(file, change, { waitMs, mkdir = true } = {}) {
+  const out = withFileLock(lockOf(file, mkdir), () => changeRegistry(file, change), { waitMs });
+  return out.busy ? { locked: true } : out.value;
+}
+
+/**
+ * `updateRegistry` waiting on a timer, so the board's event loop keeps serving while another process holds the lock.
+ * @param {string} file
+ * @param {(registry: Registry) => Registry | null} change
+ * @param {{ waitMs?: number, mkdir?: boolean }} [opts]
+ * @returns {Promise<RegistryUpdate>}
+ */
+export async function updateRegistryAsync(file, change, { waitMs, mkdir = true } = {}) {
+  const out = await withFileLockAsync(lockOf(file, mkdir), () => changeRegistry(file, change), { waitMs });
+  return out.busy ? { locked: true } : out.value;
+}
+
 /** Whether `p` (a realpath) is inside the OS temp dir. */
 function isUnderTmp(p) {
   let tmp;
@@ -165,22 +235,22 @@ export function main(argv, env = process.env) {
     if (!values.remove && !env.AM_HOME && isUnderTmp(target)) return warn(`${target} is under the OS temp dir and AM_HOME is unset — not registered`), 0;
 
     const file = registryFile(env);
-    const read = readRegistry(file);
-    if (read.unreadable !== undefined) return warn(`registry.json could not be read — ${read.unreadable} — left unchanged`), 0;
-
-    let next;
-    if (values.remove) {
-      const out = removeEntry(read.registry, target);
-      if (!out.removed) return warn(`${target} is not registered`), 0;
-      next = out.registry;
-    } else {
-      next = upsertEntry(read.registry, { path: target, scope: values.scope || "." }, new Date());
-    }
+    let missing = false;
+    const change = (registry) => {
+      if (!values.remove) return upsertEntry(registry, { path: target, scope: values.scope || "." }, new Date());
+      const out = removeEntry(registry, target);
+      missing = !out.removed;
+      return out.removed ? out.registry : null;
+    };
+    let out;
     try {
-      saveRegistry(file, next);
+      out = updateRegistry(file, change, { waitMs: cliLockWait(env), mkdir: !values.remove });
     } catch (err) {
-      warn(`could not save registry.json — ${err.message}`);
+      return warn(`could not save registry.json — ${err.message}`), 0;
     }
+    if ("unreadable" in out) return warn(`registry.json could not be read — ${out.unreadable} — left unchanged`), 0;
+    if ("locked" in out) return warn(`registry.json is locked by another writer — ${target} not ${values.remove ? "removed" : "registered"}`), 0;
+    if (missing) warn(`${target} is not registered`);
   } catch (err) {
     warn(err.message);
   }

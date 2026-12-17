@@ -1,4 +1,5 @@
 // loop.json: the improve driver's live state under $AM_HOME/improve/<loopId>/. The contract is docs/subsystems/improve-json.md.
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { registryFile } from "../audit/register.mjs";
@@ -61,6 +62,26 @@ export function writeLoop(dir, loop) {
   } catch (e) {
     fs.rmSync(tmp, { force: true });
     throw e;
+  }
+}
+
+/**
+ * Creates `<dir>/loop.json` only when none is there: the temp file is hard-linked to `loop.json`, which fails with EEXIST instead of replacing a loop another
+ * `measure` already made, then removed. `{ created: true }`, or `{ created: false }` when a loop.json already existed (left untouched); other errors throw.
+ */
+export function createLoop(dir, loop) {
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, "loop.json");
+  const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
+  try {
+    fs.writeFileSync(tmp, `${JSON.stringify(loop, null, 2)}\n`);
+    fs.linkSync(tmp, file);
+    return { created: true };
+  } catch (e) {
+    if (e?.code === "EEXIST") return { created: false };
+    throw e;
+  } finally {
+    fs.rmSync(tmp, { force: true });
   }
 }
 

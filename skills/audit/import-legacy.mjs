@@ -13,7 +13,7 @@ import { isMain } from "./cli.mjs";
 import { identityOf } from "./identity.mjs";
 import { buildRecord, chainRunIds, orderKey, orderReports, warnings } from "./legacy-chain.mjs";
 import { parseHeader, parseReport } from "./legacy-parse.mjs";
-import { readRegistry, registryFile, saveRegistry, upsertEntry } from "./register.mjs";
+import { cliLockWait, registryFile, updateRegistry, upsertEntry } from "./register.mjs";
 import { parseReportName } from "./report-name.mjs";
 import { STATUSES, validateRun } from "./run-schema.mjs";
 
@@ -177,19 +177,20 @@ function convert(h, predecessor, repo, opts) {
 
 /**
  * Registers `repo`'s identity (`identity.mjs`: a linked worktree maps to its main checkout, as `register.mjs` does) with scope `.`; a registry that
- * cannot be read or saved is one warning line and changes nothing else.
+ * cannot be read or saved, or whose lock another writer holds past `cliLockWait`, is one warning line and changes nothing else.
  */
 function register(worktree, env) {
   const repo = identityOf(worktree);
   const file = registryFile(env);
-  const read = readRegistry(file);
-  if (read.unreadable !== undefined) return warn(`registry.json could not be read — ${read.unreadable} — ${repo} not registered`);
+  let out;
   try {
-    saveRegistry(file, upsertEntry(read.registry, { path: repo, scope: "." }, new Date()));
-    say(`  registered in ${file}`);
+    out = updateRegistry(file, (registry) => upsertEntry(registry, { path: repo, scope: "." }, new Date()), { waitMs: cliLockWait(env) });
   } catch (err) {
-    warn(`could not save registry.json — ${err.message} — ${repo} not registered`);
+    return warn(`could not save registry.json — ${err.message} — ${repo} not registered`);
   }
+  if ("unreadable" in out) return warn(`registry.json could not be read — ${out.unreadable} — ${repo} not registered`);
+  if ("locked" in out) return warn(`registry.json is locked by another writer — ${repo} not registered`);
+  say(`  registered in ${file}`);
 }
 
 /** One `--repo`: true when its whole chain converted or was skipped. */

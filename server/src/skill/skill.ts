@@ -26,7 +26,7 @@ export const REPO_ROOT = findRepoRoot();
  * The `skills/audit/register.mjs` exports the board calls, typed from the module itself: its JSDoc is emitted into the committed `register.d.mts` beside
  * it (`pnpm types:skill`), so a signature change there fails `pnpm typecheck` here instead of at request time.
  */
-export type RegisterModule = Pick<typeof import('../../../skills/audit/register.mjs'), 'registryFile' | 'readRegistry' | 'removeEntry' | 'saveRegistry'>;
+export type RegisterModule = Pick<typeof import('../../../skills/audit/register.mjs'), 'registryFile' | 'readRegistry' | 'removeEntry' | 'updateRegistryAsync'>;
 
 /** The shape of `skills/audit/grade.mjs`'s exports that the board uses: the one place the score formula lives. */
 export type GradeModule = {
@@ -63,7 +63,9 @@ export type LaunchRecordModule = {
   writeLaunch(file: string, record: Record<string, unknown>): void;
   listLaunches(home: string, repo?: string, cache?: ReadCache): { launches: { file: string; record: LaunchRec }[]; skipped: number; skippedFiles: string[] };
   listLoops(home: string, repo?: string, cache?: ReadCache): { id: string; file: string; loop: LoopRec }[];
-  updateLaunch(file: string, writer: 'board' | 'skill', patch: Record<string, unknown>, now: Date): { record: Record<string, unknown> } | { error: string };
+  updateLaunch(file: string, writer: 'board' | 'skill', patch: Record<string, unknown>, now: Date, opts?: { waitMs?: number }): { record: Record<string, unknown> } | { error: string };
+  /** `updateLaunch` waiting on a timer, so the board's event loop keeps serving while another process holds the record's lock. */
+  updateLaunchAsync(file: string, writer: 'board' | 'skill', patch: Record<string, unknown>, now: Date, opts?: { waitMs?: number }): Promise<{ record: Record<string, unknown> } | { error: string }>;
   liveness(args: { launch: LaunchRec; loop?: LoopRec | null; now: Date }): Liveness;
   pairLoop<L extends { loopId: string; launch?: string }>(record: { launchId?: string; loopId?: string }, loops: L[]): L | null;
   isRepoBusy(home: string, repo: string, now: Date, opts?: { exceptLaunchId?: string; dims?: string[]; cache?: ReadCache }): { busy: false } | { busy: true; what: string; launchId?: string; loopId?: string; holders: { what: string; dims: string[]; launchId?: string; loopId?: string }[] };

@@ -218,6 +218,18 @@ describe('launch routes', () => {
       await http().post(`/api/rows/${id}/launches`).send(measure).expect(200);
     });
 
+    it('a record lock held through the spawn: the launch still answers 200, and sessionId lands once the lock is released', async () => {
+      const lockOf = () => join(home, 'launches', `${launches()[0].launchId}.json.lock`);
+      routes['POST /api/spawn'] = { body: { sessionId: 'sess-late' }, before: () => writeFileSync(lockOf(), '1 now other\n') };
+      const res = await http().post(`/api/rows/${id}/launches`).send(measure).expect(200);
+      expect(res.body).toEqual({ launchId: launches()[0].launchId });
+      expect(launches()[0].sessionId).toBeUndefined();
+      rmSync(lockOf());
+      const deadline = Date.now() + 3_000;
+      while (launches()[0].sessionId === undefined && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
+      expect(launches()[0]).toMatchObject({ status: 'starting', sessionId: 'sess-late' });
+    });
+
     it('a spawn whose outcome is unknown answers 200 and leaves the record starting, so the skill can still start it', async () => {
       routes['POST /api/spawn'] = { status: 200, body: {} };
       const res = await http().post(`/api/rows/${id}/launches`).send(measure).expect(200);
@@ -307,30 +319,69 @@ describe('launch routes', () => {
       expect(after.busy.several).toContain('An audit of 2 dimensions');
     });
 
-    it('live while the busy gate names nothing: busy.repo is non-null exactly when live', async () => {
+    it('the busy gate decides live: a record the gate names nothing for is not live, and busy is all empty', async () => {
       writeRecord('L1', { dims: ['docs'] });
       // The launch module is an ES module namespace (read-only), so the skill object's `launch` is swapped for a copy whose gate finds nothing.
       const skill = app.get<Skill>(SKILL);
       const real = skill.launch;
       skill.launch = { ...real, isRepoBusy: () => ({ busy: false }) } as Skill['launch'];
       try {
-        const body = (await live().expect(200)).body;
-        expect(body.live).toBe(true);
-        expect(body.busy).toEqual({ repo: 'A run is running on this repo: a whole-repo run waits until nothing runs', dims: {}, several: null });
+        expect((await live().expect(200)).body).toMatchObject({ live: false, busy: { repo: null, dims: {}, several: null } });
       } finally {
         skill.launch = real;
       }
     });
 
-    it('not live while the busy gate still finds a run (a record the view skips): what stays null', async () => {
+    it('live while the busy gate finds a run the view draws no box for: busy names it', async () => {
       const skill = app.get<Skill>(SKILL);
       const real = skill.launch;
       skill.launch = { ...real, isRepoBusy: () => ({ busy: true, what: 'tests', launchId: 'L9', holders: [{ what: 'tests', dims: ['tests'], launchId: 'L9' }] }) } as Skill['launch'];
       try {
-        expect((await live().expect(200)).body).toMatchObject({ live: false, busy: { repo: null, dims: {}, several: null } });
+        expect((await live().expect(200)).body).toMatchObject({
+          live: true,
+          dims: {},
+          busy: { repo: 'tests is running on this repo: a whole-repo run waits until nothing runs', dims: { tests: 'tests is running on this repo: one run per dimension (tests)' }, several: null }
+        });
       } finally {
         skill.launch = real;
       }
+    });
+
+    it('a live record with a malformed field (rounds "3") greys Run with the 409 the launch draws, and draws no box', async () => {
+      writeRecord('L1', { kind: 'improve', dim: 'docs', rounds: '3' });
+      const body = (await live().expect(200)).body;
+      const refused = (await http().post(`/api/rows/${id}/launches`).send({ kind: 'improve', surface: 'dashboard', dim: 'docs', target: 90, rounds: 2 }).expect(409)).body;
+      expect(refused).toEqual({ message: 'docs is running on this repo: one run per dimension (docs)', code: 'run-live' });
+      expect(body.live).toBe(true);
+      expect(body.busy.dims).toEqual({ docs: refused.message });
+      expect(body.dims).toEqual({});
+      expect(body.repo).toBeNull();
+    });
+
+    it('a loop whose own loopId differs from its folder pairs with its record the same way in the view and the gate', async () => {
+      writeRecord('L1', { kind: 'improve', dim: 'tests', loopId: 'folder-lp' });
+      writeLoop('folder-lp', { loopId: 'inner-lp' });
+      const body = (await live().expect(200)).body;
+      expect(Object.keys(body.dims)).toEqual(['tests']);
+      expect(body.dims.tests).toMatchObject({ launchId: 'L1', loopId: 'folder-lp' });
+      expect(body.busy.repo).toBe('tests is running on this repo: a whole-repo run waits until nothing runs');
+      const gate = (await loadSkill()).launch.isRepoBusy(home, repo, new Date());
+      expect(gate).toMatchObject({ busy: true, launchId: 'L1', loopId: 'folder-lp' });
+      expect(gate.busy && gate.holders).toHaveLength(1);
+    });
+
+    it('answers while a dismiss waits on a lock another writer holds: the wait does not block the server', async () => {
+      writeRecord('L1', { outcome: 'failed', reason: 'x' });
+      writeFileSync(join(home, 'launches', 'L1.json.lock'), '1 now other\n');
+      const started = Date.now();
+      let dismissedAt = 0;
+      const dismissing = http().post(`/api/rows/${id}/live/dismiss`).send({ launchId: 'L1' }).then((r) => ((dismissedAt = Date.now()), r));
+      await new Promise((r) => setTimeout(r, 200));
+      await live().expect(200);
+      const answeredAt = Date.now();
+      expect((await dismissing).status).toBe(409);
+      expect(answeredAt - started).toBeLessThan(1_500);
+      expect(dismissedAt).toBeGreaterThan(answeredAt);
     });
 
     it('a typed loop draws on its dimension, and an unparsable record is skipped', async () => {
