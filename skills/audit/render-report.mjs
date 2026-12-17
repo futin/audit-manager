@@ -33,6 +33,11 @@ const fiveField = (f) => `${f.severity} | ${dimLabel(f)} | ${f.file}:${f.line} |
 
 /** `- **Mode:** …` (spec D8). <D> and <S> sum file × dimension pairs over the dimensions that ran delta. */
 export function modeLine(run) {
+  const deferred = run.dims.run.reduce((n, dim) => n + (run.dimensions[dim]?.buckets?.deferred ?? 0), 0);
+  return modeSummary(run) + (deferred ? `; ${num(deferred)} deferred to a later run (read budget)` : "");
+}
+
+function modeSummary(run) {
   const ran = run.dims.run;
   const delta = ran.filter((dim) => run.mode[dim]?.mode === "delta");
   if (delta.length > 0) {
@@ -101,11 +106,12 @@ function reportCard(run) {
 }
 
 function coverage(run) {
-  const header = "| Dimension | In scope | Changed | Dependents | Sample | Skipped | Dispatched | Read | Listed | Changed, not read | Never covered | Oldest coverage | Read share |";
+  const header = "| Dimension | In scope | Changed | Dependents | Unread | Stale | Sample | Skipped | Deferred | Dispatched | Read | Listed | Changed, not read | Never covered | Oldest coverage | Read share |";
   const rows = run.dims.run.map((dim) => {
     const b = run.dimensions[dim]?.buckets ?? {};
     const share = b.readShare === null || b.readShare === undefined ? "—" : `${Math.round(b.readShare * 100)}%`;
-    const cols = [b.inScope, b.changed, b.dependents, b.sample, b.skipped, b.dispatched, b.read, b.listed, b.changedNotRead, b.neverCovered].map(num);
+    const cols = [b.inScope, b.changed, b.dependents, b.unread, b.stale, b.sample, b.skipped, b.deferred,
+      b.dispatched, b.read, b.listed, b.changedNotRead, b.neverCovered].map(num);
     return `| ${dim} | ${cols.join(" | ")} | ${cell(b.oldestCoverage)} | ${share} |`;
   });
   return table(header, rows);
