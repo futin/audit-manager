@@ -50,7 +50,7 @@ Inputs the spec implies but does not list as test cases. Each has its test in th
 
 | File | Change | Task |
 |---|---|---|
-| `skills/audit/reads.mjs` | Modify: `readSpans` Read branch (lines 451–473), `transcriptUsage` (531–548), header comment | 1, 2 |
+| `skills/audit/reads.mjs` | Modify: `readSpans` Read branch (lines 451–472), `transcriptUsage` (531–548), header comment | 1, 2 |
 | `skills/audit/test/reads.test.mjs` | Modify | 1, 2 |
 | `skills/audit/test/seed-ledger.test.mjs` | Modify: `transcript()` fixture (lines 22–31) | 1 |
 | `skills/audit/runjson.mjs` | Modify: `sumUsage` (37–45), `agentCost` (118–131) | 2, 3 |
@@ -77,7 +77,7 @@ Nothing is deleted.
 ### Task 1: `Read` crediting follows the result
 
 **Files:**
-- Modify: `skills/audit/reads.mjs` — the non-saved `Read` branch of `readSpans` (lines 460–473) and the file's header comment
+- Modify: `skills/audit/reads.mjs` — the non-saved `Read` branch of `readSpans` (lines 460–472) and the file's header comment
 - Modify: `skills/audit/test/reads.test.mjs`, `skills/audit/test/seed-ledger.test.mjs`
 
 **Interfaces:**
@@ -98,10 +98,10 @@ Nothing is deleted.
 
 - [ ] **Step 1: Give the test helpers numbered results**
 
-In `reads.test.mjs`, `read(file_path, extra)` currently answers every call with `"ok"`. It gains a way to say which lines the result shows, defaulting
-to the requested range (and to lines 1–100 with no `limit`, the helper's default line count). In `seed-ledger.test.mjs`, `transcript()` answers with
-`"..."`; it gets numbered lines for the range each read names (the whole fixture file when the read names none). No assertion in either file changes in
-this step.
+In `reads.test.mjs`, `read(file_path, extra)` currently answers every call with `"ok"`. It gains a way to say which lines the result shows. Its default
+is the range the old rule credited before clamping — `offset` (default 1) to `offset + limit − 1`, with `limit` 2,000 when the call gives none — so every
+existing assertion keeps its value. In `seed-ledger.test.mjs`, `transcript()` answers with `"..."`; it gets numbered lines by the same default. No
+assertion in either file changes in this step, and both files pass before Step 2.
 
 - [ ] **Step 2: Rewrite the one test that pins the old rule, and add the new cases**
 
@@ -374,7 +374,7 @@ or the marketplace registration.
 
   The exit code stays 1.
 
-**Behaviour — `ci-scope.js`.** `SKILLS_PREFIXES` becomes `['skills/', 'agents/']`; the comment above `classify` says a plugin agent is pinned by a node
+**Behaviour — `ci-scope.js`.** `SKILLS_PREFIXES` becomes `['skills/', 'agents/']`, with a comment on that line saying a plugin agent is pinned by a node
 suite under `skills/`.
 
 **Docs.**
@@ -387,9 +387,17 @@ suite under `skills/`.
 
 - [ ] **Step 1: Write the failing tests**
 
-`test/bin/plugin-sync.test.ts` — `run()` also clears `AM_CLAUDE_SETTINGS` from the inherited environment; `staleFixture()` gains an `agents/file.txt`
-beside the other three and adds it to the commit; both `--published-paths` assertions (lines 146 and 217) expect
-`['.claude-plugin', 'skills', 'docs', 'agents']`. New cases:
+`test/bin/plugin-sync.test.ts` — fixture changes first:
+
+- `run()` drops an inherited `AM_CLAUDE_SETTINGS` and defaults it to a path that does not exist, so no test reads this machine's
+  `~/.claude/settings.json` (two existing tests assert `stderr` is `''`); a test that wants a declaration passes its own file.
+- `staleFixture()` gains an `agents/file.txt` beside the other three and adds it to the commit.
+- The two existing install stubs that copy `.claude-plugin`, `skills` and `docs` by name (the `prunes the older version folder…` and
+  `syncs and prunes the user install…` tests) copy `agents` too; their `stderr` `''` and exit 0 assertions stay.
+- Both `--published-paths` assertions (lines 146 and 217) expect `['.claude-plugin', 'skills', 'docs', 'agents']`.
+- `missingSparsePaths` and `readSettings` are loaded the way `readInstall` is, through the server's `import-esm.cjs` bridge.
+
+New cases:
 
 - `missingSparsePaths({ extraKnownMarketplaces: { 'audit-manager-marketplace': { source: { sparsePaths: ['.claude-plugin', 'skills'] } } } })` →
   `['docs', 'agents']`.
