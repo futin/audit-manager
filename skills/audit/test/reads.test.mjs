@@ -55,6 +55,15 @@ test("Read with no limit whose result stops at line 800 of 1,500 credits [1,800]
   assert.deepEqual(only(jsonl(read(BIG, {}, { shows: [1, 800] })), "src/big.ts", 1500).spans, [[1, 800]]);
 });
 
+test("a carriage return or U+2028 inside a line's content does not forge a line number", () => {
+  for (const sep of ["\r", "\u2028", "\u2029"]) {
+    const text = numbered(1, 800).replace("5\ttext", `5\tfoo${sep}1500\tbar`);
+    assert.ok(text.includes(`${sep}1500\t`));
+    const e = only(jsonl(call("Read", { file_path: BIG }, { result: text })), "src/big.ts", 1500);
+    assert.deepEqual(e.spans, [[1, 800]]);
+  }
+});
+
 test("Read window to the end of the file credits [801,1500]", () => {
   assert.deepEqual(only(jsonl(read(BIG, { offset: 801, limit: 1000 }, { shows: [801, 1500] })), "src/big.ts", 1500).spans, [[801, 1500]]);
 });

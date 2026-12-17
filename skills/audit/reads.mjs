@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // reads.mjs — what a subagent actually read, and what it cost, taken from its own transcript (spec D3, D7).
 //
-// readSpans pairs every Read / Bash tool_use with its tool_result and turns the successful ones into 1-based inclusive line spans per repo-relative
-// file. A successful Read earns the numbered lines its result shows, clamped to the call's offset/limit and the file's line count (a size refusal, or a
-// result with no numbered line, earns none). Only reads count: a Grep hit, a `grep -r` or a read piped into a filter is search, not review, and covers nothing.
-// A Bash glob expands against the repo's files, a `for v in …; do …; done` body runs once per item, and a Bash output Claude Code persisted to a tool-results
-// file is credited only for the lines of that file the agent later reads. transcriptUsage sums token usage once per API message (`message.id`): Claude Code
-// writes one record per content block, each repeating the message's usage.
+// readSpans pairs every Read / Bash tool_use with its tool_result and turns the successful ones into 1-based inclusive line spans per repo-relative file. A
+// successful Read earns the numbered lines its result shows, clamped to the call's offset/limit and the file's line count (a size refusal, or a result with no
+// numbered line, earns none). Only reads count: a Grep hit, a `grep -r` or a read piped into a filter is search, not review, and covers nothing. A Bash glob
+// expands against the repo's files, a `for v in …; do …; done` body runs once per item, and a Bash output Claude Code persisted to a tool-results file is
+// credited only for the lines of that file the agent later reads. transcriptUsage sums token usage once per API message (`message.id`): Claude Code writes one
+// record per content block, each repeating the message's usage.
 //
 // Library: import { readSpans, coveredFraction, transcriptUsage, READ_THRESHOLD, WHOLE_READ_CAP } from "./reads.mjs"
 
@@ -46,7 +46,10 @@ function resultText(result) {
 function numberedRange(text) {
   let first = null;
   let last = null;
-  for (const m of text.matchAll(/^ *(\d+)\t/gm)) {
+  // Split on "\n" only: the `m` flag would also start a line after \r, U+2028 or U+2029, which file content can hold and so could forge a number.
+  for (const line of text.split("\n")) {
+    const m = /^ *(\d+)\t/.exec(line);
+    if (!m) continue;
     const n = Number(m[1]);
     if (first === null || n < first) first = n;
     if (last === null || n > last) last = n;
