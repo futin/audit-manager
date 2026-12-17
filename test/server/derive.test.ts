@@ -41,15 +41,15 @@ describe('derive', () => {
     expect(openCounts(closed)).toEqual({ C: 0, I: 0, M: 0 });
   });
 
-  const ALL_STATUSES: FindingStatus[] = ['new', 'still-open', 'carried-unchanged', 'carried-not-run', 'resolved', 'refuted'];
+  const ALL_STATUSES: FindingStatus[] = ['new', 'still-open', 'carried-unchanged', 'carried-deferred', 'carried-not-run', 'resolved', 'refuted'];
 
-  it('OPEN_STATUSES is exactly the four open statuses', () => {
-    expect(new Set(OPEN_STATUSES)).toEqual(new Set(['new', 'still-open', 'carried-unchanged', 'carried-not-run']));
+  it('OPEN_STATUSES is exactly the five open statuses', () => {
+    expect(new Set(OPEN_STATUSES)).toEqual(new Set(['new', 'still-open', 'carried-unchanged', 'carried-deferred', 'carried-not-run']));
   });
 
-  it('open counts one Minor per status as four', () => {
+  it('open counts one Minor per status as five', () => {
     const findings = ALL_STATUSES.map((status, i) => ({ id: `f${i}`, severity: 'Minor' as const, dimensions: ['docs'], status }));
-    expect(openCounts(findings)).toEqual({ C: 0, I: 0, M: 4 });
+    expect(openCounts(findings)).toEqual({ C: 0, I: 0, M: 5 });
   });
 
   describe('mode labels', () => {

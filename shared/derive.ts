@@ -6,6 +6,7 @@ const IS_OPEN: Record<FindingStatus, boolean> = {
   new: true,
   'still-open': true,
   'carried-unchanged': true,
+  'carried-deferred': true,
   'carried-not-run': true,
   resolved: false,
   refuted: false
@@ -26,7 +27,7 @@ export function inputTokensOf(run: Run): number | null {
   return cost ? cost.auditors.inputTotal + cost.skeptics.inputTotal : null;
 }
 
-/** Open findings (new, still-open, carried-unchanged, carried-not-run) counted once each by severity, however many dimensions they name. */
+/** Open findings (new, still-open, carried-unchanged, carried-deferred, carried-not-run) counted once each by severity, however many dimensions they name. */
 export function openCounts(findings: readonly Finding[]): Counts {
   const counts: Counts = { C: 0, I: 0, M: 0 };
   for (const f of findings) {

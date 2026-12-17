@@ -25,7 +25,7 @@ const HEADS: [string, string?, boolean?][] = [
   ['Dimension'],
   ['Score'],
   ['Mode'],
-  ['Changed', 'Files read in this run because they changed', true],
+  ['Changed', 'Files read in this run because they changed, were never read, or were read under an older rubric', true],
   ['Importers', 'Files read in this run because they import a changed file', true],
   ['Re-check', 'Unchanged files read again in this run (~15%)', true],
   ['Ledger · files read so far', "Coverage ledger: how many of the dimension's files the auditors have read so far, over all runs, at their current version"],
@@ -45,13 +45,17 @@ function Mode({ kind, run, dim }: { kind: Kind; run: Run; dim: string }) {
   return <span className="muted">–</span>;
 }
 
-/** Changed / Importers / Re-check, first match wins (spec O1): no buckets or a quick tier → –; a full mode → all, –, –; else the counts. */
+/** Changed / Importers / Re-check, first match wins (spec O1): no buckets or a quick tier → –; full → all or dispatched of scope, –, –; else the counts. */
 function bucketCells(run: Run, dim: string): { text: string; zero: boolean }[] {
   const b = run.dimensions[dim]?.buckets;
   const dash = { text: '–', zero: true };
   if (!b || run.tier === 'quick') return [dash, dash, dash];
-  if (run.mode?.[dim]?.mode === 'full') return [{ text: 'all', zero: false }, dash, dash];
-  return [b.changed, b.dependents, b.sample].map((n) => ({ text: String(n), zero: n === 0 }));
+  if (run.mode?.[dim]?.mode === 'full') {
+    const text = b.deferred ? `${b.dispatched} of ${b.inScope}` : 'all';
+    return [{ text, zero: false }, dash, dash];
+  }
+  const changed = b.changed + (b.unread ?? 0) + (b.stale ?? 0);
+  return [changed, b.dependents, b.sample].map((n) => ({ text: String(n), zero: n === 0 }));
 }
 
 /** The Run view's report card: one row per dimension in the skill's order. Cells are grid children; rows are `display: contents`. */

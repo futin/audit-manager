@@ -60,6 +60,7 @@ export function statusShort(f: Finding): string {
   switch (f.status) {
     case 'still-open':
       return 're-checked';
+    case 'carried-deferred':
     case 'carried-unchanged':
     case 'carried-not-run':
       return 'carried';
@@ -77,6 +78,8 @@ export function statusLong(f: Finding): string {
       return 'still open · re-checked';
     case 'carried-unchanged':
       return 'still open · file unchanged';
+    case 'carried-deferred':
+      return "still open · over this run's read budget";
     case 'carried-not-run':
       return `still open · ${f.reason || 'dimension not run'}`;
     case 'resolved':

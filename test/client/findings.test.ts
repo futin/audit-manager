@@ -11,6 +11,7 @@ describe('tabOf', () => {
     expect(tabOf('new')).toBe('new');
     expect(tabOf('still-open')).toBe('open');
     expect(tabOf('carried-unchanged')).toBe('open');
+    expect(tabOf('carried-deferred')).toBe('open');
     expect(tabOf('carried-not-run')).toBe('open');
     expect(tabOf('resolved')).toBe('resolved');
     expect(tabOf('refuted')).toBe('refuted');
@@ -121,11 +122,12 @@ describe('verificationText', () => {
 });
 
 describe('statusShort and statusLong', () => {
-  it('words all six statuses', () => {
+  it('words all seven statuses', () => {
     const cases: [Finding['status'], string, string][] = [
       ['new', 'new', 'new in this run'],
       ['still-open', 're-checked', 'still open · re-checked'],
       ['carried-unchanged', 'carried', 'still open · file unchanged'],
+      ['carried-deferred', 'carried', "still open · over this run's read budget"],
       ['carried-not-run', 'carried', 'still open · dimension not run'],
       ['resolved', 'resolved', 'resolved since last audit'],
       ['refuted', 'refuted', 'refuted by skeptic'],
