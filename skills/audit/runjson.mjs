@@ -91,6 +91,7 @@ export function buildRun({ scope, stats, routed, findings, grades, census, manif
       buckets: {
         inScope: dimUniverse(scope, dim).size,
         changed: d.changed.length, dependents: d.dependents.length, sample: d.sample.length, skipped: d.skipped.length,
+        unread: (d.unread ?? []).length, stale: (d.stale ?? []).length, deferred: (d.deferred ?? []).length,
         ...Object.fromEntries(STAT_KEYS.map((k) => [k, s[k] ?? null])), sampleOldest: d.sampleOldest ?? null,
       },
     };
