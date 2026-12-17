@@ -14,7 +14,7 @@
 //   node loop.mjs prune [--days <N>] [--dry-run]                            remove ended runs of every repo older than N days (30), worktrees included
 //
 // Library: runLoop({ dir, runner, spawnSession, install, now, sleep }) — every side effect injected; cliMain(argv, deps) — the CLI, injectable too.
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -28,6 +28,7 @@ import { parseReportName } from "../audit/report-name.mjs";
 import { storedState } from "../audit/state.mjs";
 import { LAUNCH_SCHEMA, launchFile, newLaunchId, readLaunch, updateLaunch, writeLaunch } from "../audit/launch-record.mjs";
 import { classifyPr, failingChecks } from "./github.mjs";
+import { TIMEOUTS, asyncRunner, killSessions, realInstall, realRunner, realSpawnSession } from "./process.mjs";
 import { Halt, Limited, describe, fail, gradedCriticals, isUsageLimit, lastLine, lines, minutes, recordName } from "./loop-errors.mjs";
 import { SCHEMA, amHome, createLoop, findLoops, isRunning, loopDir, newLoopId, readLoop, readPctOf, writeLoop } from "./loop-state.mjs";
 import { preflight, preflightMeasure } from "./preflight.mjs";
@@ -43,251 +44,19 @@ const RECONCILE = path.join(path.dirname(SELF), "..", "audit", "reconcile-land.m
 /** Reconcile passes one audits PR may take before the loop gives up on a default branch that keeps moving. */
 const MAX_RECONCILES = 5;
 
-/**
- * Poll interval and timeouts (spec §10; CI took 2–5 minutes per PR on 2026-12-04). Overridable through runLoop's `timeouts`. `noChecksMs` is how long a
- * PR may report no check at all before the loop decides the repo runs no CI on it (bug #118): long enough for a queued runner or slow external CI.
- */
-export const TIMEOUTS = Object.freeze({
-  pollMs: 30_000,
-  checkMs: 45 * 60_000,
-  noChecksMs: 10 * 60_000,
-  sessionMs: 90 * 60_000,
-  // A session the account's usage limit stopped (bug #156): the driver waits for the reset plus `limitMarginMs` and replays the step, when the reset is
-  // at most `limitWaitMs` away (a five-hour window, not a weekly one) and the loop has waited fewer than `limitWaits` times.
-  limitWaitMs: 6 * 60 * 60_000,
-  limitMarginMs: 2 * 60_000,
-  limitWaits: 3,
-});
-
-/**
- * How a stream-json session ended, from the text it wrote: the last `result` event as `{ isError, apiError, apiErrorStatus, text, resetsAt, limitType }`,
- * or null when it wrote none (killed, or never started). `resetsAt` (ms) and `limitType` come from the last `rate_limit_event` whose status is
- * `rejected` — the CLI's signal that the account's usage limit stopped the turn — and are null without one. A usage-limit stop still says
- * `subtype: "success"`; `is_error` and `api_error` are what tell it apart.
- * @param {string} text
- */
-export function sessionEnd(text) {
-  let result = null;
-  let rejected = null;
-  for (const line of String(text).split("\n")) {
-    if (!line.includes('"type":"result"') && !line.includes('"type":"rate_limit_event"')) continue;
-    let ev;
-    try {
-      ev = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (ev?.type === "result") result = ev;
-    else if (ev?.type === "rate_limit_event" && ev.rate_limit_info?.status === "rejected") rejected = ev.rate_limit_info;
-  }
-  if (!result) return null;
-  const resetsAt = Number.isFinite(rejected?.resetsAt) ? rejected.resetsAt * 1000 : null;
-  return {
-    isError: result.is_error === true,
-    apiError: typeof result.api_error === "string" ? result.api_error : null,
-    apiErrorStatus: Number.isInteger(result.api_error_status) ? result.api_error_status : null,
-    text: typeof result.result === "string" ? result.result : "",
-    resetsAt,
-    limitType: typeof rejected?.rateLimitType === "string" ? rejected.rateLimitType : null,
-  };
-}
-
-// ---- real side effects, wired by the CLI ----
-
-/** How long one `git`/`gh` call may run before it is killed and counts as failed: a hung `gh` (an auth prompt, a dead network) must not stall the driver. */
-export const RUNNER_TIMEOUT_MS = 5 * 60_000;
-/** The dependency install's limit: a cold `pnpm install` takes longer than any `git`/`gh` call. */
-const INSTALL_TIMEOUT_MS = 30 * 60_000;
-
-/**
- * A runner whose calls are killed at `timeoutMs`. Each call resolves `{ status, stdout, stderr }` of a synchronous child process; a spawn error (a
- * missing binary) or a timeout is status 1 with the reason as stderr.
- */
-export function makeRunner(timeoutMs) {
-  return (cmd, args, opts = {}) => {
-    const r = spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: timeoutMs, ...opts });
-    const why = r.error?.code === "ETIMEDOUT" ? `timed out after ${timeoutMs / 1000} s` : r.error ? r.error.message : "";
-    return { status: r.error ? 1 : (r.status ?? 1), stdout: r.stdout ?? "", stderr: `${r.stderr ?? ""}${why}` };
-  };
-}
-
-/**
- * The driver's runner: like `makeRunner`, but each call is an asynchronous child process (its own process group), so the event loop keeps turning while
- * it runs: the heartbeat still ticks and SIGTERM is heard. A running call is killed with the sessions (`killSessions`) when the driver is told to stop.
- * Resolves `{ status, stdout, stderr }`; a spawn error or a timeout is status 1 with the reason as stderr. A group that ignores the timeout's SIGTERM is
- * sent SIGKILL after `graceMs`, so a stubborn child cannot hang the await.
- */
-export function makeAsyncRunner(timeoutMs, { graceMs = 2000 } = {}) {
-  return (cmd, args, opts = {}) =>
-    new Promise((resolve) => {
-      let stdout = "";
-      let stderr = "";
-      let timedOut = false;
-      let settled = false;
-      let child;
-      const done = (status, why = "") => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        if (child?.pid) liveSessions.delete(child.pid);
-        resolve({ status, stdout, stderr: `${stderr}${why}` });
-      };
-      const timer = setTimeout(() => {
-        timedOut = true;
-        if (child?.pid) terminate(child.pid, graceMs);
-      }, timeoutMs);
-      try {
-        child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"], detached: true, ...opts });
-      } catch (e) {
-        return done(1, e.message);
-      }
-      if (child.pid) liveSessions.add(child.pid);
-      child.stdout.on("data", (d) => (stdout += d));
-      child.stderr.on("data", (d) => (stderr += d));
-      child.once("error", (e) => done(1, e.message));
-      child.once("close", (code) => (timedOut ? done(1, `timed out after ${timeoutMs / 1000} s`) : done(code ?? 1)));
-    });
-}
-
-export const realRunner = makeRunner(RUNNER_TIMEOUT_MS);
-
-/** Pids of the sessions `realSpawnSession` has running; each is a process group leader (spawned `detached`), so one signal reaches its whole tree. */
-const liveSessions = new Set();
-const killGroup = (pid, signal = "SIGTERM") => {
-  try {
-    process.kill(-pid, signal);
-  } catch {
-    /* already gone */
-  }
-};
-/** SIGTERM to a process group, then SIGKILL after `graceMs` if it is still one of ours and running (it leaves `liveSessions` when it exits). */
-const terminate = (pid, graceMs) => {
-  killGroup(pid);
-  setTimeout(() => {
-    if (liveSessions.has(pid)) killGroup(pid, "SIGKILL");
-  }, graceMs).unref();
-};
-/** SIGTERM to every running session's and call's process group (SIGKILL after `graceMs`): what the driver does when it is told to stop. */
-export function killSessions({ graceMs = 2000 } = {}) {
-  for (const pid of liveSessions) terminate(pid, graceMs);
-}
-export const asyncRunner = makeAsyncRunner(RUNNER_TIMEOUT_MS);
-const installRunner = makeAsyncRunner(INSTALL_TIMEOUT_MS);
-
-/** The install command for the lockfile in `dir` (spec §5): pnpm for pnpm-lock.yaml, npm ci for package-lock.json, null without one. */
-export function installCommand(dir) {
-  if (fs.existsSync(path.join(dir, "pnpm-lock.yaml"))) return ["pnpm", ["install", "--frozen-lockfile"]];
-  if (fs.existsSync(path.join(dir, "package-lock.json"))) return ["npm", ["ci"]];
-  return null;
-}
-
-/** Asynchronous, so the driver's heartbeat keeps ticking through a long install. */
-export async function realInstall(cwd) {
-  const c = installCommand(cwd);
-  return c ? installRunner(c[0], c[1], { cwd }) : { status: 0, stdout: "", stderr: "" };
-}
-
-/**
- * One headless session, backlog-manager's dispatch line: `claude -p <prompt> --output-format stream-json --verbose --permission-mode auto
- * [--add-dir <addDir>] -n <name>` in `cwd`, stdout and stderr appended to `outFile` / `errFile`. `addDir` is the loop dir, outside `cwd`, where the
- * session writes its JSON report: named so that write is allowed rather than left to auto mode's judgement. Killed at `timeoutMs`; SIGKILL after `graceMs`
- * if the group ignores SIGTERM. Resolves
- * `{ status, timedOut, ended }`, plus `error` when the process could not start, exactly once (a spawn failure emits both `error` and `close`); never
- * rejects. `ended` is sessionEnd over the bytes this spawn appended to `outFile` (a replayed round appends to the same log), null when there are none.
- * `onSession(id)` is called once with the `session_id` of the stream-json `init` event, found by reading `outFile` as it grows (every `sessionPollMs`)
- * and once more at exit. `command` is a test seam.
- */
-export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutMs, graceMs = 2000, addDir, command = "claude", onSession, sessionPollMs = 500 }) {
-  return new Promise((resolve) => {
-    const out = fs.openSync(outFile, "a");
-    const err = fs.openSync(errFile, "a");
-    // `--add-dir` is variadic: `-n` right after it ends its list.
-    const args = ["-p", prompt, "--output-format", "stream-json", "--verbose", "--permission-mode", "auto"];
-    if (addDir) args.push("--add-dir", addDir);
-    args.push("-n", name);
-    // The scan starts where the file ends before the child exists: read after `spawn`, a fast child's `init` line could already be counted as old
-    // bytes and never seen (dash on Linux won that race, and the session ran to its timeout).
-    let pos = fs.fstatSync(out).size;
-    const from = pos;
-    const child = spawn(command, args, { cwd, stdio: ["ignore", out, err], detached: true });
-    if (child.pid) liveSessions.add(child.pid);
-    const rd = onSession ? fs.openSync(outFile, "r") : null; // `out` is append-only: the id is read through a second descriptor
-    let partial = "";
-    let reported = false;
-    /** Reads what the session appended since the last look and reports its id from the first complete `init` line. */
-    const scan = () => {
-      if (reported || !onSession) return;
-      try {
-        const size = fs.fstatSync(rd).size;
-        if (size <= pos) return;
-        const buf = Buffer.alloc(size - pos);
-        const n = fs.readSync(rd, buf, 0, buf.length, pos);
-        pos += n;
-        const chunks = (partial + buf.subarray(0, n).toString("utf8")).split("\n");
-        partial = chunks.pop();
-        for (const line of chunks) {
-          let ev;
-          try {
-            ev = JSON.parse(line);
-          } catch {
-            continue;
-          }
-          if (ev?.type === "system" && ev.subtype === "init" && typeof ev.session_id === "string") {
-            reported = true;
-            onSession(ev.session_id);
-            return;
-          }
-        }
-      } catch {
-        /* the file is being closed or unreadable: the next look or the exit scan tries again */
-      }
-    };
-    const poll = onSession ? setInterval(scan, sessionPollMs) : null;
-    let timedOut = false;
-    let settled = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      if (child.pid) terminate(child.pid, graceMs);
-    }, timeoutMs);
-    const done = (status, error) => {
-      if (settled) return;
-      settled = true;
-      liveSessions.delete(child.pid);
-      clearTimeout(timer);
-      if (poll) clearInterval(poll);
-      scan();
-      for (const fd of [out, err, rd]) {
-        if (fd === null) continue;
-        try {
-          fs.closeSync(fd);
-        } catch {
-          /* already closed: nothing to release */
-        }
-      }
-      resolve({ status, timedOut, ended: error ? null : endOf(outFile, from), ...(error ? { error } : {}) });
-    };
-    child.once("error", (e) => done(null, e.message));
-    child.once("close", (code) => done(code));
-  });
-}
-
-/** sessionEnd over `file` from byte `from` on; null when it cannot be read. */
-function endOf(file, from) {
-  try {
-    const fd = fs.openSync(file, "r");
-    try {
-      const size = fs.fstatSync(fd).size;
-      if (size <= from) return null;
-      const buf = Buffer.alloc(size - from);
-      const n = fs.readSync(fd, buf, 0, buf.length, from);
-      return sessionEnd(buf.subarray(0, n).toString("utf8"));
-    } finally {
-      fs.closeSync(fd);
-    }
-  } catch {
-    return null;
-  }
-}
+export {
+  RUNNER_TIMEOUT_MS,
+  TIMEOUTS,
+  asyncRunner,
+  installCommand,
+  killSessions,
+  makeAsyncRunner,
+  makeRunner,
+  realInstall,
+  realRunner,
+  realSpawnSession,
+  sessionEnd,
+} from "./process.mjs";
 
 // ---- the driver ----
 
