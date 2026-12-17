@@ -24,7 +24,7 @@ function transcript(ts, prompt, reads) {
   for (const [file_path, offset, limit] of reads) {
     const id = `toolu_${++n}`;
     recs.push({ type: "assistant", timestamp: ts, message: { id: `msg_${id}`, role: "assistant", content: [{ type: "tool_use", id, name: "Read", input: { file_path, offset, limit } }] } });
-    recs.push({ type: "user", timestamp: ts, message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: "..." }] } });
+    recs.push({ type: "user", timestamp: ts, message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: Array.from({ length: Number(limit) > 0 ? Number(limit) : 2000 }, (_, i) => `${(Number(offset) || 1) + i}\ttext`).join("\n") }] } });
   }
   recs.push({ type: "assistant", timestamp: ts, message: { id: `msg_end${++n}`, role: "assistant", content: [{ type: "text", text: "No findings." }] } });
   return recs.map((r) => JSON.stringify(r)).join("\n") + "\n";
