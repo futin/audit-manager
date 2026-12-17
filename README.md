@@ -61,7 +61,7 @@ Optional settings go in `.env` (copy `.env.example`; every key is commented with
 | `AM_WEB_PORT` | Host port of the web UI (default 5179); also the tailnet port |
 | `AM_API_PORT` | Host port of the API (default 4323) |
 | `AM_PROJECTS_ROOT` | Tree mounted read-only into the server so registered repos resolve (default `~/Documents/custom-projects`) |
-| `AM_HOME` | Registry, board settings and run state folder (default `~/.audit-manager`); ended runs older than 30 days are pruned when a loop starts |
+| `AM_HOME` | Registry, board settings, run state and unfinished audits' state folder (default `~/.audit-manager`); ended runs older than 30 days are pruned when a loop starts |
 | `AM_AGENTS_URL` | claude-agents-dashboard's API as the server reaches it (default `http://host.docker.internal:4173`) |
 | `AM_AGENTS_PUBLIC_URL` | The dashboard as your browser reaches it, for the Session links (default `http://localhost:4173`) |
 | `AM_AGENTS_TOKEN` | The dashboard's token, sent as a bearer token on every call; from Docker the dashboard refuses writes without it |

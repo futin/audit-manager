@@ -1,7 +1,9 @@
 // Text guards on SKILL.md: the prose is the orchestrator's program, so a CLI it stops naming is a step the next run silently skips.
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -155,4 +157,63 @@ test("the typed-audit trace: both internal words and the start, beat and end cal
   assert.match(step0, /trace\.mjs end --launch "\$TRACE" --outcome failed/);
   assert.match(section("6."), /trace\.mjs" end --launch "\$TRACE" --outcome done --scored/);
   assert.match(section("3."), /beat the trace/);
+});
+
+// #170: the run state lives under the audit-manager home, never the shared /tmp, where another local user could create the directory first and plant
+// symlinks or dispatch files. These run step 0's own block, so the doc cannot drift from what is tested.
+function stateBlock() {
+  const lines = section("0. Run state").split("\n");
+  const start = lines.findIndex((l) => l.startsWith("    STATE="));
+  assert.ok(start >= 0, "§0 has no indented STATE= block");
+  const block = [];
+  for (let i = start; i < lines.length && lines[i].startsWith("    "); i++) block.push(lines[i].slice(4));
+  return block.join("\n").replaceAll("<abs-path-the-user-named>", "/home/a/proj");
+}
+
+function runStateBlock(env) {
+  const base = { PATH: process.env.PATH };
+  return spawnSync("bash", ["-c", `${stateBlock()}\nrc=$?\nprintf '%s' "$STATE"\nexit $rc`], { env: { ...base, ...env }, encoding: "utf8" });
+}
+
+test("§0's block creates the state dir under ~/.audit-manager with mode 0700 when AM_HOME is unset", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "am-home-"));
+  const r = runStateBlock({ HOME: home });
+  assert.equal(r.status, 0, r.stderr);
+  const dir = path.join(home, ".audit-manager", "audit-state", "home-a-proj");
+  assert.equal(r.stdout, dir);
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+});
+
+test("§0's block honours an AM_HOME with a space in it and creates nothing under HOME", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "am-home-"));
+  const amHome = fs.mkdtempSync(path.join(os.tmpdir(), "am home "));
+  const r = runStateBlock({ HOME: home, AM_HOME: amHome });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(fs.statSync(path.join(amHome, "audit-state", "home-a-proj")).isDirectory());
+  assert.deepEqual(fs.readdirSync(home), []);
+});
+
+test("§0's block run twice keeps the state, so a resume finds its manifest", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "am-home-"));
+  const first = runStateBlock({ HOME: home });
+  assert.equal(first.status, 0, first.stderr);
+  const manifest = path.join(first.stdout, "manifest.json");
+  fs.writeFileSync(manifest, '{"tier":"quick"}');
+  const second = runStateBlock({ HOME: home });
+  assert.equal(second.status, 0, second.stderr);
+  assert.equal(fs.readFileSync(manifest, "utf8"), '{"tier":"quick"}');
+});
+
+test("§0's block fails when AM_HOME names a regular file", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "am-home-"));
+  const file = path.join(home, "not-a-dir");
+  fs.writeFileSync(file, "");
+  assert.notEqual(runStateBlock({ HOME: home, AM_HOME: file }).status, 0);
+});
+
+test("SKILL.md keeps no run state under /tmp/audit-state, and §7's rm -rf guard names audit-state/", () => {
+  assert.ok(!doc.includes("/tmp/audit-state"));
+  const guard = section("7.").split("\n").find((l) => l.includes('rm -rf "$STATE"'));
+  assert.ok(guard, "§7 lost its rm -rf of the run state");
+  assert.match(guard, /audit-state\//);
 });
