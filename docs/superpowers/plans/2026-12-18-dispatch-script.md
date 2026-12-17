@@ -54,10 +54,15 @@ SKILL.md step 3 then tells the orchestrator to run the script instead of writing
   element); everything else is indented by 1.
 - `stem(rel) → string`. The basename, cut at its first `.`, lower-cased.
 - `trimCoverage(coverage, listPaths, knownFiles) → { rows, kept, total }`. Keeps the spec's three kinds of row, in their original order.
-- `TESTS_TRIM_NOTE: string`. The spec's verbatim paragraph, as a blockquote.
-- `knownFindingLines(routed, priorFindings, dim, k, m) → string`. The 5-field lines joined by `\n`, or `none`.
+- `TESTS_TRIM_NOTE: string`. The spec's verbatim paragraph (spec **Tests shard trim**) with the spec's line breaks, each line prefixed `> `, exactly as
+  the spec shows it.
+- `TAGS_PARAGRAPH: (S, D) → string`. SKILL.md's tags paragraph (step 3, *Deep tier, from the ledger*), with its six lines, each prefixed `> `, `<S>`
+  and `<D>` filled in.
+- `selectKnown(routed, priorFindings, dim, k, m) → finding[]`. The prior findings routed to this dispatch, in `priors-routed.json` order.
   - Routes taken: `route === "auditor"`, `dim` matches, and `shard` is either absent or equal to `k`. When `m === 1`, `shard` 1 also matches.
   - It throws `Error("prior has no finding <id>")` for a routed id missing from `priorFindings`.
+- `knownFindingLines(findings) → string`. Takes `selectKnown`'s output and returns one line per finding, joined by `\n`, or `none` for `[]`. Each line
+  is `<severity> | <dimensions joined by +> | <file>:<line> | <claim> | <evidence>` (SKILL.md 3b), with the claim escaped and `-` for empty evidence.
 - `ledgerFileList(dimScope, k, tier) → string`. The `Tier:` line, `#### Resolved file list (<N> files)`, the shard's paths each followed by two
   spaces and its tag, then SKILL.md's tags paragraph verbatim with `<S>` = `skipped.length` and `<D>` = `deferred.length`.
   - Tags: `changed` → `[changed]`, `dependents` → `[dependents]`, `unread`/`stale` → `[backfill]`, `sample` → `[sample]`.
@@ -66,7 +71,11 @@ SKILL.md step 3 then tells the orchestrator to run the script instead of writing
   `Shard <k> of <m>` only when `m > 1`), `### Documented conventions — NOT defects` + conventions, `## Severity rubric`, `## <dim>`, and the three
   splices each placed right after its placeholder paragraph.
   - The CodeGraph line (SKILL.md step 3 piece 6, verbatim, with `<repo>` filled) goes last when `codegraph` is true.
-  - It throws `Error("template <dim> has no <which> placeholder")` when a placeholder is missing.
+  - The three placeholder paragraphs are the italic paragraphs opening `*The orchestrator inserts the actual JSON excerpt for th` (it reads "these fields"
+    or "this field"), `*The orchestrator tells you which tier is active` and `*The orchestrator inserts this dimension's known findings`. Each runs to
+    its first line ending in `*`. The splice follows after one blank line, so the file list sits before the template's `- Quick tier` bullet.
+  - It throws `Error("template <dim> has no <which> placeholder")` when a placeholder is missing. In the CLI this is a whole-run failure, like a
+    missing section: the skill is broken.
 
 - [ ] **Step 1: Write the failing tests**, one `test()` each. Fixtures are inline objects, except where a test uses the real `references/dimensions.md`
   (read it via `import.meta.url`).
@@ -74,6 +83,7 @@ SKILL.md step 3 then tells the orchestrator to run the script instead of writing
     - For `runtime`, it returns exactly `{git, meta:{entryPoints, churnTop}, db:{deps}, boundary:{beDirs}, errors:{meta}}`. `db.dataFiles` is absent
       in the census, so it is absent here, not `null`.
     - For `security`, it returns `{git, security, meta:{entryPoints}, errors:{meta}}`.
+    - The census also carries `errors.docs`, which neither dimension maps. Both exact-equality assertions above prove it is left out.
   - `EXCERPT_FIELDS.docs` contains `docs.plan` and `docs.planError`. A docs excerpt of a census that has both carries both. This test replaces the
     `skill-doc.test.mjs` test removed in Task 3.
   - `serializeExcerpt` on `{tests:{coverage:[{path:"a",state:"below"},{path:"b",state:"covered"}]}}`. It starts with "```json" and ends with "```",
@@ -84,20 +94,28 @@ SKILL.md step 3 then tells the orchestrator to run the script instead of writing
     - It keeps `src/foo.mjs`, `src/listed.mjs` and `src/cited.mjs`, in input order.
     - It drops `src/bar.mjs` (paired only by a fixture) and `src/other.mjs`.
     - It returns `kept` 3 and `total` 5.
-  - `knownFindingLines`, with a prior of 4 findings:
-    - Claim ``a | b `c|d` `` gives claim text ``a \| b `c|d` ``. Evidence `x | y` stays raw. Empty evidence becomes `-`.
-    - Severity and dimensions come joined by `+`.
-    - The result is `none` with no auditor route.
-    - A route with `shard: 2` appears for `k=2` and not `k=1`. A route without `shard` appears for both `k`. `shard: 1` appears for `k=1, m=1`.
+  - `selectKnown` and `knownFindingLines`, with a prior of 4 findings:
+    - A finding `{severity:"Important", dimensions:["tests","bugs"], file:"src/a.mjs", line:12, claim:"a | b `c|d`", evidence:"x | y"}` gives exactly
+      ``Important | tests+bugs | src/a.mjs:12 | a \| b `c|d` | x | y``.
+    - Empty evidence becomes `-`.
+    - `[]` gives `none`, and so does a set of routes with no `auditor` route.
+    - A route with `shard: 2` is selected for `k=2` and not `k=1`. A route without `shard` is selected for both `k`. `shard: 1` is selected for
+      `k=1, m=1`.
     - It throws on an id missing from the prior.
-  - `ledgerFileList` for a dimScope with `changed:[a]`, `stale:[b]`, `sample:[c]`, `skipped:[s1,s2]`, `deferred:[d1]`, `shards:[[a,b,c]]`:
-    - Exact lines `a  [changed]`, `b  [backfill]` and `c  [sample]`.
-    - The heading `(3 files)`.
+  - `TESTS_TRIM_NOTE` equals the spec's paragraph line for line, with the `> ` prefixes. `TAGS_PARAGRAPH(2, 1)` equals SKILL.md's six lines with `2` and
+    `1` filled in. Assert on the whole strings.
+  - `ledgerFileList` for a dimScope with `changed:[a]`, `dependents:[e]`, `unread:[u]`, `stale:[b]`, `sample:[c]`, `skipped:[s1,s2]`,
+    `deferred:[d1]`, `shards:[[a,e,u],[b,c]]`:
+    - `k=1`: exact lines `a  [changed]`, `e  [dependents]`, `u  [backfill]`, the heading `(3 files)`, and no `b` or `c`.
+    - `k=2`: exact lines `b  [backfill]`, `c  [sample]`, the heading `(2 files)`, and no `a`, `e` or `u`.
     - The paragraph contains "2 more files have valid coverage" and "1 more files are deferred".
     - With `shards: []`, the text has "the census found no signals".
   - `assembleDispatch` for each of the 8 real sections:
     - The result contains `## Severity rubric` once, its own `## <dim>` once, and no other `## <dimension>` heading.
-    - Each splice sits after its placeholder paragraph. Check this by index order: placeholder < splice < the next `### ` heading.
+    - Each splice follows its placeholder paragraph after one blank line. The file list also comes before the section's `- Quick tier` line.
+    - The frame's first lines are exactly `Repo: <repo>`, `Tier: <tier>` and `Dimension: <dim>`. `### Documented conventions — NOT defects` is
+      followed by the fixture's conventions text.
+    - Piece order by index: frame < conventions heading < `## Severity rubric` < `## <dim>`.
     - The `Shard 2 of 3` frame line appears only when `m > 1`.
     - The CodeGraph line is appended only when `codegraph` is true.
   - `assembleDispatch` on a `dimensionsMd` whose tests section lost its known-findings placeholder throws, and the message names `tests`.
@@ -116,7 +134,7 @@ SKILL.md step 3 then tells the orchestrator to run the script instead of writing
 
 **Interfaces:**
 
-- Consumes: Task 1's exports.
+- Consumes: Task 1's exports, `selectKnown` among them, for both the lines and the trim's known files.
 - Produces: the CLI `node dispatch.mjs --state <dir> [--prior <json>] [--census-filed <dim>]...`, with stdout lines, stderr lines and exit codes
   exactly as the spec's **Output** and **Failures** sections give. `--census-filed` is `parseCli` `{ type: "string", multiple: true }`.
 
@@ -129,7 +147,7 @@ Behaviour, per the spec:
   - Every other dimension takes its `m` from `lists/` filenames.
   - File names: `dispatch-<dim>.md` when `m === 1`, else `dispatch-<dim>-<k>of<m>.md`.
 - **Tests trim.** Applies only to ledger-sharded `tests` with `m > 1` and a census `tests.coverage`. The known files are the `file`s of the findings
-  spliced into that shard. `coverageScope` goes into the excerpt as `tests.coverageScope`, and `TESTS_TRIM_NOTE` goes right after the fence.
+  `selectKnown` returns for that shard. `coverageScope` goes into the excerpt as `tests.coverageScope`, and `TESTS_TRIM_NOTE` goes right after the fence.
 - **Writing.** Write each missing file to `$STATE/.dispatch-<rand>.tmp`, then `fs.renameSync` it into place. Existing files are `kept`.
   `m`-mismatched existing files fail the dimension, and its files stay untouched. A whole-run failure writes nothing.
 - **CodeGraph.** `<repo>/.codegraph/` existing (from `manifest.repo`) turns the line on.
@@ -153,12 +171,22 @@ Behaviour, per the spec:
       - An unsharded route appears in both.
       - With only `lists/fe-be-1of2.txt`, `fe-be` fails with a `dispatch: fe-be:` stderr line and exit 1, while the other dimensions are still
         written.
+      - A plain `lists/docs.txt` (quick tier) gives `dispatch-docs.md`, whose file-list splice equals the list's bytes.
+      - With no list file at all for a quick-tier dimension, it fails with its `dispatch: <dim>:` line and exit 1, and the others are still written.
+      - An empty list file fails its dimension the same way.
+    - **Docs dispatch:** a census with `docs.plan` and `docs.planError` gives a written `dispatch-docs.md` whose JSON excerpt carries both.
     - **Failures:**
       - No `census.json` → exit 1, stderr names the path, no `dispatch-*` file.
       - An auditor route and no `--prior` → exit 1 with `dispatch: --prior is required: 1 findings routed to auditors`.
       - A routed id not in the prior → exit 1 with `dispatch: prior has no finding <id>`.
       - An unknown flag → exit 2. No `--state` → exit 2.
       - An empty `conventions.md` → exit 1, nothing written.
+      - A `scope.json` that is not JSON → exit 1, stderr names the path, nothing written.
+      - `--prior` naming a missing file → exit 1, nothing written.
+      - A deep-tier manifest dimension absent from `scope.json` `dims` → only that dimension fails, and the others are still written.
+      - A skill dir whose `dimensions.md` lacks the `## tests` section → exit 1, nothing written. Run the CLI from a copy of `dispatch.mjs` and its
+        imports in a tmp skill dir, or call `main` through an exported seam that takes the `dimensions.md` text. Either is fine; the test must not
+        edit the real file.
     - **Resume:**
       - Run once, delete `dispatch-tests-2of2.md` and run again: stdout has `kept …1of2.md` and `wrote …2of2.md`, and the rewritten file equals the
         first run's bytes.
