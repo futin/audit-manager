@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { runCensus } from "../census.mjs";
 import { DIMENSIONS } from "../dimensions.mjs";
 import { contentVersions, makeRunId, templateHash } from "../ledger.mjs";
-import { buildShards, computeScope, sampleOrder } from "../scope.mjs";
+import { computeScope, sampleOrder } from "../scope.mjs";
 import { makeTmpRepo } from "./helpers.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -318,22 +318,6 @@ test("buckets are disjoint and their union is the dimension's scope; same inputs
   }
   const shuffled = Object.fromEntries(Object.entries(entries).reverse().map(([rel, byDim]) => [rel, Object.fromEntries(Object.entries(byDim).reverse())]));
   assert.deepEqual(scopeOf(dir, ledgerOf(runs, shuffled), { census }), s);
-});
-
-test("buildShards: by bytes, ≤ 6; grep dims size by hits and carry non-hit files in shard 1", () => {
-  const MB = 1024 * 1024;
-  const mk = (n, size) => Array.from({ length: n }, (_, i) => `f${String(i).padStart(3, "0")}.ts`).map((rel) => [rel, size]);
-  const run = (spec, hits, grep) => buildShards({ files: spec.map(([r]) => r), bytes: Object.fromEntries(spec), hits: new Set(hits), grep });
-  const three = run(mk(12, 0.1 * MB), [], false);
-  assert.equal(three.length, 3);
-  for (const shard of three) assert.ok(shard.length >= 1);
-  assert.equal(three.flat().length, 12);
-  assert.equal(run(mk(40, 0.1 * MB), [], false).length, 6);
-  const grepSpec = [...mk(30, 0.1 * MB), ["hit1.ts", 100 * 1024], ["hit2.ts", 100 * 1024]];
-  const g = run(grepSpec, ["hit1.ts", "hit2.ts"], true);
-  assert.equal(g.length, 1);
-  assert.equal(g[0].length, 32);
-  assert.deepEqual(run([], [], false), []);
 });
 
 test("CLI writes scope.json once; a rerun after coverage.json changes does not recompute", () => {

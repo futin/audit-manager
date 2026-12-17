@@ -15,9 +15,8 @@ import { contentVersions, isValid, makeRunId, readLedger, templateHash } from ".
 import { countLines } from "./lines.mjs";
 import { cleanTarget, linkTargets, resolveLinkTarget } from "../docs-sync/tools/md-links.mjs";
 
-export const SAMPLE_FRACTION = 0.15;
-export const SHARD_TARGET_BYTES = 500 * 1024;
-export const MAX_SHARDS = 6;
+import { buildShards, SAMPLE_FRACTION } from "./budget.mjs";
+export { buildShards, MAX_SHARDS, SAMPLE_FRACTION } from "./budget.mjs";
 
 // Census error key → the dimensions whose scope it makes unavailable (spec D4). `walk` and `inventory` take everything.
 const ERROR_DIMS = {
@@ -48,29 +47,6 @@ function gitOrNull(repoRoot, args) {
 export function sampleOrder(rels, entryOf) {
   const rank = (rel) => (entryOf(rel)?.kind === "listed" ? 0 : 1);
   return [...rels].sort((a, b) => rank(a) - rank(b) || String(entryOf(a)?.date ?? "").localeCompare(String(entryOf(b)?.date ?? "")) || (a < b ? -1 : a > b ? 1 : 0));
-}
-
-/**
- * Groups `files` (buckets 1–3) into at most MAX_SHARDS contiguous path-sorted shards of about SHARD_TARGET_BYTES. A grep dimension sizes by its
- * `hits` only — the rest of its files are cheap to skim — and carries every non-hit file in shard 1. `[]` when there is nothing to read.
- */
-export function buildShards({ files, bytes, hits, grep }) {
-  const sortedFiles = [...files].sort();
-  if (sortedFiles.length === 0) return [];
-  const weighed = grep ? sortedFiles.filter((rel) => hits.has(rel)) : sortedFiles;
-  const extra = grep ? sortedFiles.filter((rel) => !hits.has(rel)) : [];
-  const total = weighed.reduce((sum, rel) => sum + (bytes[rel] ?? 0), 0);
-  const count = Math.min(MAX_SHARDS, Math.max(1, Math.ceil(total / SHARD_TARGET_BYTES)), Math.max(1, weighed.length));
-  const shards = Array.from({ length: count }, () => []);
-  const per = total / count;
-  let before = 0;
-  for (const rel of weighed) {
-    const index = per > 0 ? Math.min(count - 1, Math.floor(before / per)) : 0;
-    shards[index].push(rel);
-    before += bytes[rel] ?? 0;
-  }
-  shards[0].push(...extra);
-  return shards.filter((shard) => shard.length > 0).map((shard) => shard.sort());
 }
 
 /** Dimension → the census error that makes its scope unavailable, or null. */
@@ -238,7 +214,7 @@ export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full,
     }
   }
   const tpl = new Map(dims.map((dim) => [dim, templateHash(dimensionsMd, dim)]));
-  const bytesObj = Object.fromEntries(bytes);
+  const linesObj = Object.fromEntries(lines);
 
   const fullReason = full ? "requested"
     : ledgerResult.missing ? "no coverage ledger"
@@ -289,7 +265,7 @@ export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full,
     const hitSet = new Set(hits);
     if (fullReason !== null) {
       const changed = sortedArray(files);
-      out[dim] = { ...emptyDim("full", fullReason, true, hits), changed, shards: buildShards({ files: changed, bytes: bytesObj, hits: hitSet, grep }) };
+      out[dim] = { ...emptyDim("full", fullReason, true, hits), changed, shards: buildShards({ files: changed, lines: linesObj, hits: hitSet, grep }) };
       continue;
     }
 
@@ -335,7 +311,7 @@ export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full,
     out[dim] = {
       mode: "delta", ledger: true, hits,
       changed: sortedArray(changed), dependents: sortedArray(dependents), sample: sortedArray(sample), skipped: sortedArray(skipped),
-      shards: buildShards({ files: read, bytes: bytesObj, hits: hitSet, grep }), sampleOldest,
+      shards: buildShards({ files: read, lines: linesObj, hits: hitSet, grep }), sampleOldest,
     };
   }
 
