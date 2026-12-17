@@ -106,7 +106,9 @@ Per dimension, files go into the read set in this order until the next file woul
 5. `sample`: candidates are the `skipped` pool in `sampleOrder`, oldest coverage first. Files are taken until their lines reach `SAMPLE_FRACTION` of
    the pool's total lines, as today.
 
-Inside buckets 1–4, the order is oldest coverage date first (no date sorts first), then path. Files that are deferred keep their bucket and their
+Inside buckets 1–4, the order is oldest coverage date first (no date sorts first), then path. The date is the ledger entry's own `date` for this
+dimension (`coverage.json` `entries[rel][dim].date`). `read` and `listed` entries both carry one, so only a file with no entry has no date.
+Files that are deferred keep their bucket and their
 old date, so next run they are first in line within their bucket. That is the starvation guard. There is no persisted queue.
 
 When the next file in order does not fit, it and every later file in that bucket and in lower buckets go to `deferred`. Picking does not skip ahead
@@ -121,6 +123,12 @@ their old entry, so they are never counted as covered.
 
 **Grep dimensions** (`db`, `runtime`, `security`, as today): the ceiling counts the lines of grep-hit files only. Non-hit files cost nothing to
 dispatch, because the auditor skims them by grep. They are never deferred and still ride in shard 1.
+For a grep dimension, every line count in D4's invariants, the tests and the acceptance check counts hit files only.
+
+**Docs** gets no exemption: an unsynced doc in `changed` that does not fit is deferred like any other file. Docs scopes are small enough that
+this is not expected to happen.
+
+**Quick tier** is unchanged. It has no buckets (`shards` null, `inScope` only), so none of this applies to it.
 
 **`full`** (requested, or any full reason) ignores the ledger's history. Every in-scope file goes to `unread`. The ceiling still holds, so a full
 run on a big repo defers what does not fit and says so (D6). My call: the user chose a fixed ceiling, and a `full` that silently ran uncapped would
@@ -138,12 +146,15 @@ builder's call, as long as these invariants hold:
 - the output is deterministic for the same inputs, so a resume that recomputes scope gets the same shards.
 
 If packing cannot meet those invariants for the picked set (fragmentation), the picker gives back files from the end of its order, into `deferred`,
-until it can. Packing never drops a file silently.
+until it can. It gives them back in strict reverse priority, even when a larger lower-priority file is what fragments the packing; my call, to keep
+the priority rule simple to state and test. Packing never drops a file silently.
 
 ### D5. Prior findings
 
 `reconcile.mjs` routes on buckets. Its `auditor` route (a cited file in `changed`, `dependents` or `sample` of a dimension that runs) now also
 counts `unread` and `stale`, since both are dispatched.
+
+A finding with any cited file dispatched in a dimension that runs stays `auditor`, as today, even if its other cited files are deferred.
 
 New route **`carried-deferred`**: none of the cited files is dispatched in a dimension of the finding that runs, and at least one cited file is
 `deferred` there. The finding is carried still open and graded, and its note reads `not re-checked — over this run's read budget`. It counts toward
@@ -160,6 +171,12 @@ existing order and pins it with a test.
 - Report Mode header (`render-report.mjs`): when any delta dimension deferred files, add `; <n> deferred to a later run (read budget)` after the
   dispatched count, with `<n>` summed over file × dimension pairs like the other counts.
 - `render-report.mjs` Coverage section: one line per dimension that deferred files, with the count and the oldest deferred coverage date.
+
+**Other readers of the buckets need no change.** `/improve` reads only `buckets.readShare` (`skills/improve/read-share.mjs`, `decide.mjs`), and
+its definition does not change: the share of in-scope files holding `read` coverage. A deferred file keeps its old entry, so it counts exactly as it
+did before the run. A run that defers more reads less, so `/improve` stops as `provisional` rather than `reached` more often. That is the intended
+signal. A file that an `/improve` fix changed is `changed`, the top bucket, so it is read first and the loop sees its own fixes. The server
+(`server/src/rows/repo-state.ts`) reads `buckets.dependents` and `buckets.sample`, whose meaning does not change.
 
 ### D7. Dispatch and the auditor
 
