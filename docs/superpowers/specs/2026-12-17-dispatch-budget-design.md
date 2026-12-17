@@ -13,9 +13,11 @@ compaction, but two things still miss the target:
 2. **A delta run dispatches nearly everything.** A file lands in `changed` when its ledger entry is not valid (`ledger.mjs` `isValid`: same content
    version `v`, same rubric hash `tpl`, tier at least as deep). Three different situations all end up in that one bucket:
    - the content changed since its last read;
-   - the file was never read (no entry, or only a `listed` entry);
+   - the file has no ledger entry at all (a `listed` entry, written with the run's `v`, `tpl` and tier by `record.mjs` `buildEntries`, is valid
+     today, so a dispatched-but-unread file sits in the sample pool instead, ranked first by `sampleOrder`);
    - the content is the same but the rubric hash differs.
-   In #223, architecture had 168 of 168 files `changed`, and only 67 had never been covered. The 2026-12-10 entries carry `tpl` `127df684`. Today's
+   In #223, architecture had 168 of 168 files `changed`, and only 67 of them were still uncovered after the run (`neverCovered`). The 2026-12-10
+   entries carry `tpl` `127df684`. Today's
    `dimensions.md` hashes architecture to `9e364583`, and so does the repo's own `dimensions.md` at 7a420f5, the commit the 12-10 run audited. So the
    12-10 hash came from an older installed copy of the skill. A rubric edit or a plugin update throws away the whole ledger, and the next run reads
    everything at once.
@@ -73,6 +75,7 @@ In `skills/audit/scope.mjs`:
 - `MAX_SHARDS = 6`, unchanged. The ceiling per dimension is `MAX_SHARDS × SHARD_TARGET_LINES` = 36,000 lines. That is today's shard maximum, so no
   run dispatches more agents than now.
 - `SAMPLE_FRACTION = 0.15`, unchanged in meaning, now counted in lines instead of bytes.
+- `BACKFILL_RESERVE_LINES = 6000`, new: the share of the ceiling kept for `unread` and `stale` files (D3).
 
 A file's lines are `scope.json` `lines[rel]`. `scope.mjs` already computes it with `countLines`.
 
@@ -82,22 +85,36 @@ A deep delta dimension sorts each in-scope file into exactly one bucket. The fir
 
 | Bucket | Rule | Dispatch tag |
 |---|---|---|
-| `changed` | a docs-sync planned doc that is not `current` or is over budget (as today); or the entry is a `read` whose `v` differs from the file's current version | `[changed]` |
-| `dependents` | the entry is valid, and something the file imports, tests or documents changed since that entry's run (as today) | `[dependents]` |
-| `unread` | no entry, or a `listed` entry (dispatched before, never read), at any version | `[backfill]` |
+| `changed` | a docs-sync planned doc that is not `current` or is over budget (as today), whatever its entry | `[changed]` |
+| `unread` | no entry, or a `listed` entry (dispatched before, never read), at any version, `tpl` or tier | `[backfill]` |
+| `changed` | a `read` entry whose `v` differs from the file's current version | `[changed]` |
 | `stale` | a `read` entry at the current `v` whose `tpl` differs from this run's, or whose tier is shallower than this run's | `[backfill]` |
-| `sample` | valid and unaffected, and picked by the rotating sample (D3) | `[sample]` |
-| `skipped` | valid and unaffected, and not sampled | (not dispatched) |
+| `dependents` | a valid `read` entry, and something the file imports, tests or documents changed since that entry's run (as today) | `[dependents]` |
+| `sample` | a valid `read` entry, unaffected, and picked by the rotating sample (D3) | `[sample]` |
+| `skipped` | a valid `read` entry, unaffected, and not sampled | (not dispatched) |
 
-The unknown-baseline rule stays as it is. A valid entry whose run's change set cannot be known goes to `dependents` if it has edges into the repo
-and to the sample pool if not. Today's code puts the first case in `changed` (`scope.mjs` `computeScope`, the `baseline === null` branch).
+So a `listed` file goes to `unread` before any other test, even when an import of it changed: it was never read, so it has no review for a change to
+invalidate.
+
+The unknown-baseline rule changes. A valid `read` entry whose run's change set cannot be known goes to `dependents` if it has edges into the repo
+and to the sample pool if not. Today's code puts the first case in `changed` (`scope.mjs` `computeScope`, the `baseline === null` branch). It moves
+because its content was reviewed at this version; only what it depends on might have moved, which is exactly what `dependents` means.
 
 `isValid` keeps its meaning: same `v`, same `tpl`, tier deep enough. It still decides `skipped`. Only the *priority* of a `tpl` or tier mismatch
 changes: it moves from `changed` to `stale`.
 
 ### D3. Picking under the ceiling
 
-Per dimension, files go into the read set in this order until the next file would push the total past the ceiling:
+A file's **cost** is `min(lines, SHARD_TARGET_LINES)`: an auditor reads at most about its budget from one shard, so a file over 6,000 lines costs
+one full shard and no more. Every file therefore fits inside the 36,000-line ceiling on its own, and none can block its dimension.
+
+**Backfill reserve.** While any `unread` or `stale` file is waiting, `changed` and `dependents` together may take at most
+`MAX_SHARDS × SHARD_TARGET_LINES − BACKFILL_RESERVE_LINES` (with `BACKFILL_RESERVE_LINES = 6000`, so 30,000). The reserve goes to buckets 3–4
+first. Whatever the reserve leaves unused goes back to the strict order below. Without it, a dimension whose `changed` + `dependents` fill the ceiling
+every run would never reach its backfill, the cross-bucket starvation the anti-goals forbid.
+
+Per dimension, files go into the read set in this order until the next file would push the total past the ceiling (or past the reserve's limit for
+buckets 1–2):
 
 1. `changed`
 2. `dependents`
@@ -112,9 +129,8 @@ Files that are deferred keep their bucket and their
 old date, so next run they are first in line within their bucket. That is the starvation guard. There is no persisted queue.
 
 When the next file in order does not fit, it and every later file in that bucket and in lower buckets go to `deferred`. Picking does not skip ahead
-to smaller files: priority is strict, so a later file never displaces an earlier one. Exception: a single file over `SHARD_TARGET_LINES` is taken
-when it is first in line and the dimension's read set is still empty, so a huge file can never block its dimension forever. It gets a shard of its
-own, and the auditor reads it in windows as `agents/auditor.md` already says.
+to smaller files: priority is strict, so a later file never displaces an earlier one. A file over `SHARD_TARGET_LINES` gets a shard of its own (D4),
+and the auditor reads it in windows as `agents/auditor.md` already says.
 
 A `sample` file that does not fit is simply not sampled. It goes back to `skipped`, not `deferred`, because it has valid coverage.
 
@@ -132,11 +148,14 @@ this is not expected to happen.
 
 **`full`** (requested, or any full reason) ignores the ledger's history. Every in-scope file goes to `unread`. The ceiling still holds, so a full
 run on a big repo defers what does not fit and says so (D6). My call: the user chose a fixed ceiling, and a `full` that silently ran uncapped would
-bring back the 206k shards. A user who wants everything runs `full` several times. Each later run is delta and picks up the deferred files first.
+bring back the 206k shards. A user who wants everything runs `full` once, then plain deep runs: each of those is delta and picks up the deferred
+files first. A repeated `full` ignores the ledger again, so it orders every file by path alone and re-reads the same first files; that is
+documented in SKILL.md's `full` row, not prevented.
 
 ### D4. Shards
 
-`buildShards` packs the read set into at most `MAX_SHARDS` shards. Each holds at most `SHARD_TARGET_LINES` lines, except the one-big-file shard (D3).
+`buildShards` packs the read set into at most `MAX_SHARDS` shards. Each holds at most `SHARD_TARGET_LINES` lines, except a shard holding a single file
+over that size (D3).
 Shards stay path-sorted and contiguous where possible, because related files in one shard save the auditor cross-reads. How to pack is the
 builder's call, as long as these invariants hold:
 
@@ -159,20 +178,52 @@ A finding with any cited file dispatched in a dimension that runs stays `auditor
 New route **`carried-deferred`**: none of the cited files is dispatched in a dimension of the finding that runs, and at least one cited file is
 `deferred` there. The finding is carried still open and graded, and its note reads `not re-checked — over this run's read budget`. It counts toward
 the grade because it most likely still holds; dropping it would raise the score for not looking. It takes precedence over `recheck` and
-`carried-unchanged` for that finding, and `census`, `left-scope` and `carried-not-run` keep their precedence. The builder places it in reconcile's
-existing order and pins it with a test.
+`carried-unchanged` for that finding, and `census`, `left-scope` and `carried-not-run` keep their precedence. It also comes before reconcile's
+`full` / no-stored-version shortcut (`reconcile.mjs`, the `full || cited.some((c) => c.v === undefined)` branch). Otherwise a prior whose files were
+all deferred would go to an auditor who never sees them, and step 4 would write it `resolved` for not being re-reported. The builder places it in
+reconcile's existing order and pins it with a test, including that `full` case.
+
+`carried-deferred` is also a new finding **status**, because statuses are a checked enum (`run-schema.mjs` `STATUS_CLASS`): `open`, `graded`,
+`priorOpen`, like `carried-unchanged`. Its `verification` text is `not re-checked — over this run's read budget`, and the report puts it in the
+*Still open* table. The places that list statuses or routes all gain it: `run-schema.mjs`, `docs/subsystems/run-json.md` (the `status` row, the
+`C`/`I`/`M` graded list and *Report placement*), SKILL.md's route table (step 3b) and its outcome list (step 4), `render-report.mjs`, and
+`shared/types.ts`.
 
 ### D6. Reporting
 
 - `scope.json` per dimension gains `unread`, `stale` and `deferred` lists. `changed` narrows to D2's meaning.
 - Run record (`docs/subsystems/run-json.md`): `dimensions[dim].buckets` gains `unread`, `stale` and `deferred` counts. `changed` narrows to D2's
-  meaning, and older records keep the old meaning (document it in the field's row). `shared/types.ts` gains the optional fields. The board shows no
-  buckets today, so there is no board change.
-- Report Mode header (`render-report.mjs`): when any delta dimension deferred files, add `; <n> deferred to a later run (read budget)` after the
-  dispatched count, with `<n>` summed over file × dimension pairs like the other counts.
-- `render-report.mjs` Coverage section: one line per dimension that deferred files, with the count and the oldest deferred coverage date.
+  meaning, and older records keep the old meaning (document it in the field's row). `shared/types.ts` gains the optional fields.
+- Board: the Run report card's *Changed* cell (`client/src/views/Run/ReportCard.tsx` `bucketCells`) shows `changed + unread + stale` when the record
+  has those fields, so it keeps counting "files needing a read" as before, and shows `changed` alone on older records. The Run modal estimate
+  (`client/src/views/State/runEstimate.ts`) does not apply the ceiling, so it overestimates a run that will defer. That is a known gap, named here
+  and left for later.
+- Report Mode header (`render-report.mjs` `modeLine`): when any dimension that ran deferred files, append `; <n> deferred to a later run (read
+  budget)` to whichever form the line takes, with `<n>` summed over file × dimension pairs. Delta: `- **Mode:** delta — 812 files dispatched of 1,204
+  in scope; sample reached coverage dated 2026-12-01; 96 deferred to a later run (read budget)`. Full: `- **Mode:** full (requested); 96 deferred
+  to a later run (read budget)`.
+- `render-report.mjs` Coverage table: a `Deferred` column right after `Skipped`, the dimension's `buckets.deferred`, `—` when the record has no
+  such field.
+- Ledger reference (`docs/subsystems/coverage-json.md`): its `kind` row and its *Validity* section state the rules this spec changes (what a
+  `listed` entry means for the next run, *changed* for a file with no valid entry, the unknown-baseline rule, and that editing the template
+  invalidates every entry). Rewrite them to D2 and D6a.
 
-**Other readers of the buckets need no change.** `/improve` reads only `buckets.readShare` (`skills/improve/read-share.mjs`, `decide.mjs`), and
+### D6a. Ledger write (`record.mjs`)
+
+- **Universe.** `dimUniverse` for a deep dimension is the union of all seven lists: `changed`, `dependents`, `unread`, `stale`, `sample`,
+  `skipped` and `deferred`. Deferred files stay in the universe, so `applyRun` does not prune their old entries.
+- **Dispatched.** The buckets a dispatch can come from (`BUCKETS`) are `changed`, `dependents`, `unread`, `stale` and `sample`.
+- **Entries.** A file read to `READ_THRESHOLD` gets `read`, wherever it sits, as today. A dispatched file not read to it gets:
+  - `changed` or `stale`: nothing, so its old `read` entry stays and it lands in the same bucket next run (as `changed` does today);
+  - `unread`: `listed`, which keeps it `unread` next run, dated this run;
+  - `dependents` or `sample`: `listed`, as today. Next run this file is `unread`, a deliberate change: an auditor was handed it and did not read it.
+  - a grep dimension's non-hit file: `listed`, as today.
+  A `deferred` file gets nothing.
+- **Stats.** `dispatched` is the size of the five dispatched buckets. `changedNotRead` keeps its meaning (`changed` files dispatched but not
+  read). `neverCovered`, `oldestCoverage` and `readShare` keep their definitions over the larger universe.
+
+**Other readers of the buckets** (beyond `record.mjs`, D6a, and the board, D6) **need no change.** `/improve` reads only `buckets.readShare`
+(`skills/improve/read-share.mjs`, `decide.mjs`), and
 its definition does not change: the share of in-scope files holding `read` coverage. A deferred file keeps its old entry, so it counts exactly as it
 did before the run. A run that defers more reads less, so `/improve` stops as `provisional` rather than `reached` more often. That is the intended
 signal. A file that an `/improve` fix changed is `changed`, the top bucket, so it is read first and the loop sees its own fixes. The server
@@ -201,8 +252,8 @@ signal. A file that an `/improve` fix changed is `changed`, the top bucket, so i
   play. It joins an existing shard.
 - **A file with no `lines` entry** (vanished between census and scope, as today's `bytes` handles it): it counts as 0 lines, and its bucket follows D2
   (a missing version never equals a `read` entry's `v`, so it is `changed` or `unread`).
-- **Every in-scope file over the line target**: the first goes in under the exception; each later one only if a shard slot is left and the total
-  stays within the ceiling.
+- **Every in-scope file over the line target**: each costs 6,000 and gets its own shard, so at most six are taken a run; the rest are deferred in
+  priority order.
 - **Docs dimension**: the unsynced-doc rule stays in `changed`. Docs scopes are small and are never expected to reach the ceiling.
 - **Old ledgers** that carry a `tpl` from an older skill copy: those files become `stale`, not `changed`. That is the case #223 hit.
 - **Old run records** without the new bucket fields: readers treat them as absent, not zero.
@@ -215,14 +266,19 @@ The builder writes them; the plan names them. They must cover:
   a different `tpl` goes to `stale`; same `v` with a shallower tier goes to `stale`; a dependent goes to `dependents`; unknown baseline with and
   without edges; a valid, unaffected file is `skipped` or `sample`.
 - D3 priority and deferral: a fixture whose buckets together pass the ceiling defers the lowest buckets first and never takes a later file over an
-  earlier one; the one-big-file exception; the ceiling met exactly; a `sample` file that does not fit goes back to `skipped`; inside a bucket,
-  oldest date first.
+  earlier one; a file over 6,000 lines costs 6,000 and gets its own shard; the backfill reserve (with `unread` waiting, `changed` +
+  `dependents` stop at 30,000, and an unused reserve returns to them); the ceiling met exactly; a `sample` file that does not fit goes
+  back to `skipped`; inside a bucket, oldest date first.
 - Grep dimensions: the ceiling counts only hit lines; non-hits are never deferred.
 - `full`: every file is `unread`, the ceiling holds, and the overflow is deferred.
 - D4 invariants, checked on randomized-size fixtures: every shard is within `SHARD_TARGET_LINES` unless it holds one file, there are at most 6
   shards, and the same input gives byte-identical output twice.
-- D5: `carried-deferred` routing and its precedence against `recheck`, `carried-unchanged` and `carried-not-run`.
-- D6: record bucket counts, the Mode header suffix, and the Coverage line.
+- D5: `carried-deferred` routing and its precedence against `recheck`, `carried-unchanged`, `carried-not-run` and the `full` / no-stored-version
+  shortcut; the status passes `run-schema.mjs` and is graded.
+- D6: record bucket counts, the Mode header suffix in both its delta and its full form, the Coverage `Deferred` column (`—` on an old record),
+  and the board's *Changed* cell on a new and an old record.
+- D6a ledger write: a deferred file keeps its old entry (not pruned); an unread-and-not-read `unread` file gets `listed`; a not-read `changed` or
+  `stale` file gets nothing and keeps its old `read` entry; `dispatched` counts all five dispatched buckets.
 - The #223 regression, as a fixture: a ledger whose entries all carry an older `tpl` at the current `v` gives `stale`, not `changed`, and the
   dispatch stays within the ceiling.
 
