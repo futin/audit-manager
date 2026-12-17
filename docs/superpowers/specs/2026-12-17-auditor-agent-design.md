@@ -26,7 +26,8 @@ is its first step.
 ## Goals
 
 - Auditors run as an agent this plugin ships, whose prompt carries the reading rules below.
-- An auditor reads several files per turn and reads listed files whole, in the order the ledger tagged them.
+- An auditor reads several files per turn and reads the files it reviews whole, in the order the ledger tagged them (a grep dimension reviews its hit
+  files, not every listed file).
 - An auditor stops reading and replies before its context fills, so no auditor compacts.
 - Each run record says how many tool calls its auditors made, how large their context got, and how many compacted.
 - Read coverage keeps its one crediting path (`reads.mjs`, `checkpoint.mjs --spans`, `record.mjs`). One rule in it tightens: a `Read` is credited by the
@@ -69,7 +70,7 @@ is its first step.
   recent `Explore` agents carried CLAUDE.md, 40 of 40 backlog-manager plugin agents did). This user's global CLAUDE.md says to read narrowly with
   `grep`/`sed -n` first, the opposite of the rules below, and an audited repo's CLAUDE.md would become auditor instructions beside the conventions brief
   the dispatch already carries.
-- `$STATE` lives under `~/.audit-manager/audit-state/` (SKILL.md §0), outside the audited repo. So do the files the harness saves an over-long tool
+- `$STATE` lives under `${AM_HOME:-~/.audit-manager}/audit-state/` (SKILL.md §0), outside the audited repo. So do the files the harness saves an over-long tool
   result to, which `reads.mjs` credits once the agent reads them back.
 - `validateRun` (`skills/audit/run-schema.mjs`) requires every key in `USAGE_KEYS` on `cost.auditors` and `cost.skeptics`. Records written before this
   change lack the new keys and must stay valid.
@@ -116,24 +117,30 @@ The body is addressed to the auditor and states these rules. Their wording is th
 2. **Stay inside the repo named in the dispatch frame.** No network, and nothing outside that path except two things: the dispatch file it was told to
    read, and a file the harness names when it saves an over-long tool result. *(My call.)*
 3. **The dispatch file is the task.** Read it in full first and obey its output contract; these rules govern only how to read.
-4. **Batch.** Every message that reads or searches carries several independent tool calls — the next 3 to 6 files as separate `Read` calls, or several
-   greps — never one small call per turn.
-5. **Whole files.** A file the auditor reviews is read whole: one `Read` with no `limit`. When that is refused for size, or the result says it is a
-   first page or stops before the file's end, the rest is read in consecutive `offset`/`limit` windows of at most 1,000 lines, each starting at the line
-   after the last one shown. A window that is refused is halved and retried. Never `allow_large`. A grep hit followed by a short slice is a search, not a
-   review, and leaves the file uncovered. Finishing a file beats sampling many.
+4. **Sizes first, then batch.** The first tool message includes one Bash `wc -l` over the files it will review (the listed files; for a grep dimension,
+   the hit files once known), so the auditor knows every file's line count. After that, every message that reads or searches carries several
+   independent tool calls — the next 3 to 6 files as separate `Read` calls, or several greps — never one small call per turn. One message reads at most
+   about 2,000 lines in total: fewer files when they are long, and a file or window near 1,000 lines with at most one companion. A batch never reads past
+   what is left of the budget (rule 7).
+5. **Whole files.** A file the auditor reviews is read whole. Up to 1,000 lines: one `Read` with no `limit`. Longer: consecutive `offset`/`limit` windows of at
+   most 1,000 lines from line 1. After every `Read`, compare the last line number shown with the file's count from `wc -l`: when it is lower, the next window
+   starts at the line after it. A `Read` or window that is refused for size is halved and retried. Never `allow_large`. A grep hit followed by a short slice is
+   a search, not a review, and leaves the file uncovered. Finishing a file beats sampling many.
 6. **Order.** Known findings first, as the template says; then the files tagged `[changed]`, then `[dependents]`, then `[sample]`, each group in list
    order. On the quick tier and for an untagged list: list order.
 7. **Budget.** Stop reading and write the reply at whichever comes first: about 30 messages that carry tool calls, or about 6,000 lines of file content
    read with `Read` (grep output does not count). Where the dispatch says to read every file, the budget still applies: files not reached are picked up
-   by a later run, and that is expected.
+   by a later run, and that is expected. On the quick tier, which samples by its template's rule and has no ledger, the budget is simply where reading
+   stops.
 8. **Shell hygiene.** Quote every glob and `--include` pattern (the shell is zsh, where an unmatched bare glob is an error).
 
 **The dispatch says which files; these rules say how.** *(My call.)* A grep dimension (`db`, `runtime`, `security`) keeps its template's rule: grep, read
 every hit, and a listed file the grep does not hit needs no read. Rules 5 and 6 then apply to the hit files: read whole, changed hits first. No budget is
 spent on non-hit files.
 
-The window is 1,000 lines because 2,000 lines at 15 tokens a line is 30k tokens, over `Read`'s 25,000; 1,000 leaves room for dense files.
+The window is 1,000 lines because 2,000 lines at 15 tokens a line is 30k tokens, over `Read`'s 25,000; 1,000 leaves room for dense files. The
+per-message cap of about 2,000 lines keeps one batch near 30k tokens (50k at worst, two windows at `Read`'s cap), so an auditor at its budget cannot jump
+from about 120k to the compaction point in one message; six uncapped whole-file reads could add 150k.
 
 The budget's arithmetic, so it can be recalibrated: 6,000 lines at about 15 tokens a line (measured on whole-file reads) is 90k tokens; the first turn
 (17.6k for `Explore`, about 7k for an agent without CLAUDE.md), the dispatch file and 30 messages of calls and reasoning bring the peak to roughly
@@ -151,6 +158,8 @@ section 4's numbers after the first deep runs.
 - **The paragraph after a deep shard's file list** (SKILL.md's own text, outside `templateHash`) gains one sentence: when the reading budget runs out
   first, stop there; unread files are picked up by a later run.
 - **The skeptic pass (§4) keeps `Explore`.**
+- The code index line §3 appends when the repo has `.codegraph/` stays as it is: it covers following a reference to a range already known, and rule 5
+  covers the files under review.
 - The instruction each Agent call carries (read the dispatch file in full, follow it, dispatch nothing, write nothing) does not change.
 
 ### 3. Publishing
@@ -193,21 +202,32 @@ them. `docs/subsystems/run-json.md` §Cost documents them before the code writes
 
 ### 5. Read crediting follows the result
 
-`reads.mjs` credits a successful `Read` of a repo file from the line numbers in its result: the span runs from the first to the last numbered line the
-result shows, inside the range the call asked for. A result that shows no numbered line earns nothing. This replaces "requested range, default 2,000",
-for windowed and no-limit reads alike, so a first page or a cut-short window earns only what the auditor saw, and a full read past 2,000 lines earns all
-of it. Errored reads still earn nothing. Reads of a harness-saved tool-result file (`creditSaved`) and Bash reads do not change. `WHOLE_READ_CAP` stays
-exported if anything else uses it; otherwise it goes.
+`reads.mjs` credits a successful `Read` of a repo file from the line numbers in its result. A `Read` result is one `N\t<content>` line per file line
+(`N` unpadded; checked on transcripts from 2026-08 and 2026-12). The span runs from the first such `N` to the last, inside the range the call asked for.
+This replaces "requested range, default 2,000", for windowed and no-limit reads alike, so a first page or a cut-short window earns only what the auditor
+saw, and a full read past 2,000 lines earns all of it.
 
-Recorded coverage shifts slightly for every later run, in the honest direction; no ledger entry is rewritten.
+- A successful result with no numbered line adds no span but still counts in `okReads`. `coveredFraction` credits an empty file through `okReads > 0`,
+  and that must keep working.
+- Errored reads still earn nothing and set `errored`.
+- Reads of a harness-saved tool-result file (`creditSaved`) and Bash reads do not change. The saved-file branch keeps using `WHOLE_READ_CAP`, so the
+  constant stays; that branch's own first-page over-credit is not fixed here.
+
+`readSpans` has two callers, and both get the new rule because it lives in the function: `checkpoint.mjs` (each run's spans) and `seed-ledger.mjs` (a
+ledger rebuilt from old transcripts). A re-seed after this change can therefore give some files a different `read`/`listed` result than a seed made
+before it, in the honest direction. No stored ledger entry is rewritten by this change, and nobody is asked to re-seed.
+
+Existing fixtures carry results without line numbers (`"ok"` in `reads.test.mjs`, `"..."` in `seed-ledger.test.mjs`) and would earn nothing under the
+new rule. They gain numbered results that match the spans they assert. The test that pins a no-limit `Read` of a 5,000-line file to `[1, 2000]` is
+rewritten around what its result shows.
 
 ## Tests
 
 Cases, not code; the builder may add to them.
 
-- **Agent file** (a node test beside `skill-doc.test.mjs`): frontmatter parses; `name` is `auditor`; `tools` is exactly `Read, Grep, Glob, Bash`;
-  `omitClaudeMd` is `true`; there is no `model` key and no turn-limit key; the body states each numbered rule, with the numbers 3 to 6, 1,000, 30 and
-  6,000 pinned so they change on purpose; the body forbids `allow_large` by name; the body contains no finding-line format.
+- **Agent file** (a node test beside `skill-doc.test.mjs`): frontmatter parses; `name` is `auditor`; `tools` is exactly `Read, Grep, Glob, Bash`; `omitClaudeMd`
+  is `true`; there is no `model` key and no turn-limit key; the body states each numbered rule, with the numbers 3 to 6, 1,000, 2,000 (per message), 30 and
+  6,000 pinned so they change on purpose; the body names `wc -l`; the body forbids `allow_large` by name; the body contains no finding-line format.
 - **SKILL.md** (`skill-doc.test.mjs`): §3 names `audit-manager:auditor` before `Explore` and `general-purpose`; the paragraph after a deep shard's list
   names the reading budget; the skeptic pass still says `Explore`; the pinned `dimensions.md` hash is unchanged.
 - **Transcript numbers** (fixture JSONL): one message written as three records with two `tool_use` blocks counts 1 message and 2 tool calls; a repeated
@@ -226,8 +246,9 @@ Cases, not code; the builder may add to them.
 - **Read crediting** (`skills/audit/test/`, existing `reads` suite), on a 1,500-line fixture file unless said otherwise: a no-limit `Read` whose result
   is the size refusal earns nothing; a no-limit `Read` whose result shows lines 1–800 earns 1–800, not 1–1,500; a window `offset` 801 `limit` 1,000 whose
   result shows 801–1,500 earns 801–1,500; a window `offset` 1 `limit` 1,000 whose result stops at line 600 earns 1–600; a no-limit `Read` of a 2,549-line
-  file whose result shows all of it earns 1–2,549; a successful result with no numbered line earns nothing; a `Read` of a saved tool-result file is
-  credited as before.
+  file whose result shows all of it earns 1–2,549; a successful result with no numbered line adds no span and raises `okReads` by one; an empty file with one
+  such read still has `coveredFraction` 1, and with only an errored read 0; a `Read` of a saved tool-result file is credited as before. The existing
+  `seed-ledger` suite passes with numbered fixture results and unchanged expected ledgers.
 - **`ci-scope`** (`test/bin/ci-scope.test.ts`): a diff of only `agents/auditor.md` selects the skills scope.
 - **Board**: a record carrying the new keys still loads through the server's reader.
 
@@ -270,3 +291,11 @@ A fresh reviewer read this document as its builder and raised four gaps; none ne
 
 `docs/superpowers/reviews/2026-12-17-auditor-agent-design-review-1.md`. Two Important findings, both fixed: `Read` crediting now follows the result
 (section 5), which this document first left conditional; windows are 1,000 lines, not 2,000, with a rule for a refused window.
+
+## Calls made after review round 2
+
+`docs/superpowers/reviews/2026-12-17-auditor-agent-design-review-2.md`. Four Important findings, all fixed: an unnumbered result keeps counting in
+`okReads` so empty files stay covered; `seed-ledger.mjs` and the existing fixtures are named as affected by section 5; the auditor learns file sizes from
+one `wc -l`, so it can tell a first page from a whole file; one message reads at most about 2,000 lines, so a batch cannot overshoot the budget into
+compaction.
+
