@@ -226,6 +226,16 @@ describe('readRow', () => {
     expect(row.state).toBe('ok');
   });
 
+  it('a record whose cost carries toolCalls, peakContext, compacted and auditorAgent reads', () => {
+    const usage = { inputTotal: 160, input: 15, cacheRead: 140, cacheCreation: 5, output: 12, messages: 3, toolCalls: 4, peakContext: 115, compacted: 1 };
+    const run = { ...baseRun(), cost: { agents: 2, auditors: usage, skeptics: usage, auditorAgent: 'mixed' } };
+    const path = makeRepo(root, 'r', [{ file: '2026-11-30-audit.json', run }]);
+    const row = read(path);
+    expect(row.unreadable).toEqual([]);
+    expect(row.runs).toHaveLength(1);
+    expect(row.runs[0].run.cost?.auditorAgent).toBe('mixed');
+  });
+
   it('a record with overall: null reads and is regraded', () => {
     const path = makeRepo(root, 'r', [{ file: '2026-11-30-audit.json', run: { ...baseRun(), overall: null } as never }]);
     const row = read(path);

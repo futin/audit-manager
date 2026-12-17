@@ -46,7 +46,7 @@ export type Buckets = {
 
 export type DimensionResult = { grade: Grade | null; score?: number | null; note?: string; C?: number; I?: number; M?: number; summary?: string; buckets?: Buckets };
 
-export type AgentUsage = { inputTotal: number; input: number; cacheRead: number; cacheCreation: number; output: number; messages: number };
+export type AgentUsage = { inputTotal: number; input: number; cacheRead: number; cacheCreation: number; output: number; messages: number; toolCalls?: number; peakContext?: number; compacted?: number };
 
 /** One dimension in a `RepoState`: its latest measurement (`depth: 'check'` is reserved for a lighter, non-audit measurement) or why it does not apply. */
 export type StateEntry =
@@ -107,7 +107,7 @@ export type Run = {
   dimensions: Record<string, DimensionResult>;
   findings: Finding[];
   /** Null on imported records (`legacy-chain.mjs`). */
-  cost?: { agents: number; auditors: AgentUsage; skeptics: AgentUsage } | null;
+  cost?: { agents: number; auditors: AgentUsage; skeptics: AgentUsage; auditorAgent?: string } | null;
   /** The repo's state as of this run (`skills/audit/state.mjs`): every dimension's latest measurement plus one overall. Absent on older records. */
   state?: RepoState;
 };

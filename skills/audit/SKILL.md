@@ -335,9 +335,10 @@ no next wave, no next serial agent. In this order:
 
 The concurrent-subagent cap refusal above is not a limit stop: send the remainder as slots free.
 
-**Agent type: `Explore`** — read-only by construction (no Edit/Write), and still carrying
-Bash/Grep/Glob for the repo-wide searches and the deep-tier enumeration below. If `Explore` is
-unavailable, use `general-purpose` plus one line: "You are read-only — no edits, no writes."
+**Agent type: `audit-manager:auditor`** when the Agent tool lists it — it carries the reading rules (batching, whole files, a
+budget). Otherwise `Explore` — read-only by construction (no Edit/Write), and still carrying Bash/Grep/Glob for the repo-wide
+searches and the deep-tier enumeration below. If `Explore` is unavailable too, use `general-purpose` plus one line: "You are
+read-only — no edits, no writes." Quick and deep tiers, parallel and `serial` alike.
 
 **Assemble each dispatch into a file, then hand the auditor its path** — do not paste the
 template text into the Agent call. The eight templates run ~90 lines each, so pasting means
@@ -450,6 +451,7 @@ in `scope.json` — and after the list this paragraph, verbatim:
 > Read each `[dependents]` file for its relation to the change: something it imports, tests or documents changed since it was last reviewed. Read
 > `[sample]` files as a fresh look at code reviewed before. <S> more files in this dimension's scope were reviewed at their current version and are
 > not on your list; do not go looking for them.
+> When your reading budget runs out first, stop there: files you did not reach are picked up by a later run.
 
 with `<S>` = that dimension's `skipped` count. For the grep dimensions (`db`, `runtime`, `security`) the template's own deep rule stands unchanged —
 grep the repo yourself and read every hit, wherever it is; the list and its tags tell you which of the files changed, and a listed file your grep does

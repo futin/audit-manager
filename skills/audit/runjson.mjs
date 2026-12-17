@@ -34,12 +34,12 @@ export function assignIds(findings, runId) {
   return findings.map(({ priorId, ...f }) => ({ ...f, id: priorId ?? `F-${runId}-${++n}` }));
 }
 
-/** transcriptUsage summed over several transcripts (each already counted once per message.id). */
+/** transcriptUsage summed over several transcripts (each already counted once per message.id): every key adds up except `peakContext`, which is the maximum. */
 export function sumUsage(jsonls) {
-  const total = { inputTotal: 0, input: 0, cacheRead: 0, cacheCreation: 0, output: 0, messages: 0 };
+  const total = { inputTotal: 0, input: 0, cacheRead: 0, cacheCreation: 0, output: 0, messages: 0, toolCalls: 0, peakContext: 0, compacted: 0 };
   for (const jsonl of jsonls) {
     const u = transcriptUsage(jsonl);
-    for (const key of Object.keys(total)) total[key] += u[key];
+    for (const key of Object.keys(total)) total[key] = key === "peakContext" ? Math.max(total[key], u[key]) : total[key] + u[key];
   }
   return total;
 }
@@ -115,6 +115,27 @@ export function buildRun({ scope, stats, routed, findings, grades, census, manif
   };
 }
 
+/**
+ * The `agentType` in the `agent-<id>.meta.json` beside an agent's transcript; null for a missing transcript or meta file, bad JSON, or a non-string or
+ * empty type.
+ */
+function agentTypeOf(id) {
+  const file = findTranscript(id);
+  if (!file) return null;
+  try {
+    const type = JSON.parse(fs.readFileSync(file.replace(/\.jsonl$/, ".meta.json"), "utf8"))?.agentType;
+    return typeof type === "string" && type !== "" ? type : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The one type the non-null entries share, "mixed" when they differ, undefined when there are none. */
+export function auditorAgentOf(types) {
+  const distinct = [...new Set(types.filter((t) => t !== null))];
+  return distinct.length === 0 ? undefined : distinct.length === 1 ? distinct[0] : "mixed";
+}
+
 function agentCost(agents) {
   const usageOf = (ids) => sumUsage(ids.map((id) => {
     const file = findTranscript(id);
@@ -126,7 +147,8 @@ function agentCost(agents) {
   }));
   const auditors = agents.auditors ?? [];
   const skeptics = agents.skeptics ?? [];
-  return { agents: auditors.length + skeptics.length, auditors: usageOf(auditors), skeptics: usageOf(skeptics) };
+  const auditorAgent = auditorAgentOf(auditors.map(agentTypeOf));
+  return { agents: auditors.length + skeptics.length, auditors: usageOf(auditors), skeptics: usageOf(skeptics), ...(auditorAgent === undefined ? {} : { auditorAgent }) };
 }
 
 /**

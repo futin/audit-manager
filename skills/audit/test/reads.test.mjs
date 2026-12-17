@@ -23,7 +23,16 @@ function call(name, input, { isError = false, result = "ok", cwd } = {}) {
   return [JSON.stringify(a), JSON.stringify(u)];
 }
 const jsonl = (...calls) => calls.flat().join("\n") + "\n";
-const read = (file_path, extra = {}) => call("Read", { file_path, ...extra });
+/** `N\tline` result text for lines first..last, the way Read prints it. */
+const numbered = (first, last) => Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => `${String(first + i).padStart(6)}\ttext`).join("\n");
+/** A Read call. `opts.shows` = [first, last] says which lines the result shows; the default is the requested range (limit 2,000 when none is given). */
+const read = (file_path, extra = {}, opts = {}) => {
+  const { shows, ...callOpts } = opts;
+  const offset = Number(extra.offset) || 1;
+  const limit = Number(extra.limit) > 0 ? Number(extra.limit) : 2000;
+  const [first, last] = shows ?? [offset, offset + limit - 1];
+  return call("Read", { file_path, ...extra }, { result: numbered(first, last), ...callOpts });
+};
 const bash = (command, opts) => call("Bash", { command }, opts);
 const lines = (map) => (rel) => map[rel] ?? 100;
 const spansOf = (j, lineMap = {}, opts = {}) => readSpans(j, { repoRoot: ROOT, aliases: [], lineCount: lines(lineMap), ...opts });
@@ -33,10 +42,77 @@ test("constants", () => {
   assert.equal(WHOLE_READ_CAP, 2000);
 });
 
-test("Read with no offset/limit of a 5000-line file covers [1,2000] = 0.4", () => {
-  const m = spansOf(jsonl(read(`${ROOT}/src/big.ts`)), { "src/big.ts": 5000 });
-  assert.deepEqual(m.get("src/big.ts").spans, [[1, 2000]]);
-  assert.equal(coveredFraction(m.get("src/big.ts"), 5000), 0.4);
+const BIG = `${ROOT}/src/big.ts`;
+const only = (j, rel, n) => spansOf(j, { [rel]: n }).get(rel);
+
+test("Read with no offset/limit of a 5000-line file credits the lines its result shows", () => {
+  const e = only(jsonl(read(BIG, {}, { shows: [1, 1400] })), "src/big.ts", 5000);
+  assert.deepEqual(e.spans, [[1, 1400]]);
+  assert.equal(coveredFraction(e, 5000), 0.28);
+});
+
+test("Read with no limit whose result stops at line 800 of 1,500 credits [1,800]", () => {
+  assert.deepEqual(only(jsonl(read(BIG, {}, { shows: [1, 800] })), "src/big.ts", 1500).spans, [[1, 800]]);
+});
+
+test("a carriage return or U+2028 inside a line's content does not forge a line number", () => {
+  for (const sep of ["\r", "\u2028", "\u2029"]) {
+    const text = numbered(1, 800).replace("5\ttext", `5\tfoo${sep}1500\tbar`);
+    assert.ok(text.includes(`${sep}1500\t`));
+    const e = only(jsonl(call("Read", { file_path: BIG }, { result: text })), "src/big.ts", 1500);
+    assert.deepEqual(e.spans, [[1, 800]]);
+  }
+});
+
+test("Read window to the end of the file credits [801,1500]", () => {
+  assert.deepEqual(only(jsonl(read(BIG, { offset: 801, limit: 1000 }, { shows: [801, 1500] })), "src/big.ts", 1500).spans, [[801, 1500]]);
+});
+
+test("Read window cut short by the result credits only what it shows", () => {
+  assert.deepEqual(only(jsonl(read(BIG, { offset: 1, limit: 1000 }, { shows: [1, 600] })), "src/big.ts", 1500).spans, [[1, 600]]);
+});
+
+test("Read of a 2,549-line file past the old 2,000 cap credits all of it", () => {
+  const e = only(jsonl(read(BIG, {}, { shows: [1, 2549] })), "src/big.ts", 2549);
+  assert.deepEqual(e.spans, [[1, 2549]]);
+  assert.equal(coveredFraction(e, 2549), 1);
+});
+
+test("size refusal returned as an error credits nothing", () => {
+  const refusal = "File content (27710 tokens) exceeds maximum allowed tokens (25000).";
+  const e = only(jsonl(call("Read", { file_path: BIG }, { isError: true, result: refusal })), "src/big.ts", 1500);
+  assert.deepEqual(e, { spans: [], okReads: 0, errored: true });
+});
+
+test("size refusal returned as plain text credits nothing but counts as a successful read", () => {
+  const refusal = "File content (27710 tokens) exceeds maximum allowed tokens (25000).";
+  const e = only(jsonl(call("Read", { file_path: BIG }, { result: refusal })), "src/big.ts", 1500);
+  assert.deepEqual(e, { spans: [], okReads: 1, errored: false });
+});
+
+test("Read result with no numbered line credits nothing", () => {
+  const e = only(jsonl(call("Read", { file_path: BIG }, { result: "ok" })), "src/big.ts", 1500);
+  assert.deepEqual(e.spans, []);
+  assert.equal(e.okReads, 1);
+});
+
+test("Read result showing a trailing empty line past the file end is clamped to the line count", () => {
+  assert.deepEqual(only(jsonl(read(BIG, { offset: 330, limit: 140 }, { shows: [330, 449] })), "src/big.ts", 448).spans, [[330, 448]]);
+});
+
+test("Read result beyond the request is clamped to the request", () => {
+  assert.deepEqual(only(jsonl(read(BIG, { offset: 101, limit: 100 }, { shows: [90, 250] })), "src/big.ts", 500).spans, [[101, 200]]);
+});
+
+test("Read result as an array of text blocks is read like a string", () => {
+  const j = jsonl(call("Read", { file_path: BIG, offset: 101, limit: 100 }, { result: [{ type: "text", text: numbered(101, 150) }] }));
+  assert.deepEqual(only(j, "src/big.ts", 500).spans, [[101, 150]]);
+});
+
+test("a partial Read then a window over the rest union to the whole file", () => {
+  const e = only(jsonl(read(BIG, {}, { shows: [1, 800] }), read(BIG, { offset: 801, limit: 700 }, { shows: [801, 1500] })), "src/big.ts", 1500);
+  assert.deepEqual(e.spans, [[1, 1500]]);
+  assert.equal(e.okReads, 2);
 });
 
 test("Read offset 101 limit 100 covers [101,200]", () => {
@@ -153,7 +229,42 @@ test("transcriptUsage counts each message.id once", () => {
   const rec = (id, usage) => JSON.stringify({ type: "assistant", message: { id, role: "assistant", content: [], usage } });
   const u = { input_tokens: 10, cache_read_input_tokens: 100, cache_creation_input_tokens: 5, output_tokens: 7 };
   const j = [rec("m1", u), rec("m1", u), rec("m1", u), rec("m2", { input_tokens: 1, output_tokens: 2 })].join("\n");
-  assert.deepEqual(transcriptUsage(j), { inputTotal: 116, input: 11, cacheRead: 100, cacheCreation: 5, output: 9, messages: 2 });
+  assert.deepEqual(transcriptUsage(j), { inputTotal: 116, input: 11, cacheRead: 100, cacheCreation: 5, output: 9, messages: 2, toolCalls: 0, peakContext: 115, compacted: 0 });
+});
+
+const toolRec = (id, toolId) => JSON.stringify({
+  type: "assistant", message: { id, role: "assistant", content: [{ type: "tool_use", id: toolId, name: "Read", input: {} }], usage: { input_tokens: 1, output_tokens: 1 } },
+});
+const textRec = (id, usage) => JSON.stringify({ type: "assistant", message: { id, role: "assistant", content: [{ type: "text", text: "x" }], usage } });
+const ZERO_USAGE = { inputTotal: 0, input: 0, cacheRead: 0, cacheCreation: 0, output: 0, messages: 0, toolCalls: 0, peakContext: 0, compacted: 0 };
+
+test("transcriptUsage: one message in three records, two with a tool_use block → messages 1, toolCalls 2", () => {
+  const u = { input_tokens: 1, output_tokens: 1 };
+  const u2 = transcriptUsage([toolRec("m1", "t1"), textRec("m1", u), toolRec("m1", "t2")].join("\n"));
+  assert.equal(u2.messages, 1);
+  assert.equal(u2.toolCalls, 2);
+});
+
+test("transcriptUsage: the same tool_use id in two records counts once", () => {
+  assert.equal(transcriptUsage([toolRec("m1", "t1"), toolRec("m1", "t1")].join("\n")).toolCalls, 1);
+});
+
+test("transcriptUsage: peakContext is the largest per-message input total", () => {
+  const j = [
+    textRec("m1", { input_tokens: 10, cache_read_input_tokens: 100, cache_creation_input_tokens: 5, output_tokens: 7 }),
+    textRec("m2", { input_tokens: 100, cache_read_input_tokens: 150, cache_creation_input_tokens: 50, output_tokens: 1 }),
+  ].join("\n");
+  assert.equal(transcriptUsage(j).peakContext, 300);
+});
+
+test("transcriptUsage: compacted is 1 for any compact_boundary system record, 0 without", () => {
+  const boundary = JSON.stringify({ type: "system", subtype: "compact_boundary" });
+  assert.equal(transcriptUsage([boundary, boundary].join("\n")).compacted, 1);
+  assert.equal(transcriptUsage(textRec("m1", { input_tokens: 1 })).compacted, 0);
+});
+
+test("transcriptUsage of the empty string is zero in all nine keys", () => {
+  assert.deepEqual(transcriptUsage(""), ZERO_USAGE);
 });
 
 /** A one-file git repo `src/a.ts` (two lines) at a realpath'd temp dir. */
