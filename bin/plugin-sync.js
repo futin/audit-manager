@@ -32,10 +32,11 @@ export const MARKETPLACE = 'audit-manager-marketplace';
 // ${CLAUDE_PLUGIN_ROOT} has to live under one of these — a reference outside them is broken the moment the plugin is installed, and broken only on someone
 // else's machine, which is the worst place to find out.
 //
-// `docs` is here because the skill's references point at docs/subsystems/run-json.md. The board (server/, client/, shared/, bin/) is deliberately not published: it
-// runs from this checkout, not from the plugin copy. `agents` is the plugin's own agent folder (agents/auditor.md, the agent /audit dispatches its auditors as):
-// Claude Code loads it from the installed copy, so it has to be carried. This list is only this script's half — each machine's sparse declaration
-// (settings.json extraKnownMarketplaces.<marketplace>.source.sparsePaths) is the other, and missingSparsePaths below names what that one leaves out.
+// `docs` is here because the skill's references point at docs/subsystems/run-json.md. The board (server/, client/, shared/, bin/) is deliberately not
+// published: it runs from this checkout, not from the plugin copy. `agents` is the plugin's own agent folder (agents/auditor.md, the agent /audit
+// dispatches its auditors as): Claude Code loads it from the installed copy, so it has to be carried. This list is only this script's half — each
+// machine's sparse declaration (settings.json extraKnownMarketplaces.<marketplace>.source.sparsePaths) is the other, and missingSparsePaths below
+// names what that one leaves out.
 export const PUBLISHED_PATHS = ['.claude-plugin', 'skills', 'docs', 'agents'];
 
 // Both overridable so the suite can drive a throwaway repo and a fixture
@@ -288,7 +289,10 @@ function main(argv) {
     const absent = PUBLISHED_PATHS.filter((path) => !isDirectory(join(after.installPath, path)));
     if (absent.length > 0) {
       const many = absent.length > 1;
-      console.error(`${absent.join(', ')} ${many ? 'are' : 'is'} absent from the install entirely, which is the sparse checkout, not this sync. Add ${many ? 'them' : 'it'} here:`);
+      console.error(
+        `${absent.join(', ')} ${many ? 'are' : 'is'} absent from the install entirely, which is the sparse checkout, not this sync. ` +
+          `Add ${many ? 'them' : 'it'} here:`,
+      );
       console.error(`  ${SETTINGS} → extraKnownMarketplaces.${MARKETPLACE}.source.sparsePaths`);
       console.error('Not known_marketplaces.json — that file is a cache reconciled from the above on the next session start.');
       console.error('Then start a Claude Code session so the marketplace clone is re-sparsed, and run this again.');

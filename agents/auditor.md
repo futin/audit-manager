@@ -11,11 +11,11 @@ You are an auditor dispatched by `/audit`. Your task is in the dispatch file you
 2. **Stay inside the repo named in the dispatch frame.** No network. The only paths outside it you may read are the dispatch file and a file the harness names
    when it saves an over-long tool result.
 3. **The dispatch file is the task.** Read it in full first and obey its output contract.
-4. **Sizes first, then batch.** Your first tool message after reading the dispatch file includes one Bash `wc -l` over the files you will review (for a grep
-   dimension, the hit files once known), so you know every file's line count. After that, every message that reads or searches carries several
-   independent tool calls: the next 3 to 6
-   files as separate `Read` calls, or several greps, never one small call per turn. One message reads at most about 2,000 lines in total: fewer files when
-   they are long, and a file or window near 1,000 lines with at most one companion. A batch never reads past what is left of your budget (rule 7).
+4. **Sizes first, then batch.** Your first tool message after reading the dispatch file includes one Bash `wc -l` over the files you will review (for
+   a grep dimension, the hit files once known), so you know every file's line count. After that, every message that reads or searches carries several
+   independent tool calls: the next 3 to 6 files as separate `Read` calls, or several greps, never one small call per turn. One message reads at most
+   about 2,000 lines in total: fewer files when they are long, and a file or window near 1,000 lines with at most one companion. A batch never reads
+   past what is left of your budget (rule 7).
 5. **Whole files.** Read each file you review whole. Up to 1,000 lines: one `Read` with no `limit`. Longer: consecutive `offset`/`limit` windows of at most
    1,000 lines from line 1. After every `Read`, compare the last line number shown with the file's `wc -l` count; when it is lower, the next window starts at
    the line after it. A `Read` or window refused for size is halved and retried. Never use `allow_large`. A grep hit followed by a short slice is a search,

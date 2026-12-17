@@ -115,7 +115,10 @@ export function buildRun({ scope, stats, routed, findings, grades, census, manif
   };
 }
 
-/** The `agentType` in the `agent-<id>.meta.json` beside an agent's transcript; null for a missing transcript or meta file, bad JSON, or a non-string or empty type. */
+/**
+ * The `agentType` in the `agent-<id>.meta.json` beside an agent's transcript; null for a missing transcript or meta file, bad JSON, or a non-string or
+ * empty type.
+ */
 function agentTypeOf(id) {
   const file = findTranscript(id);
   if (!file) return null;

@@ -32,6 +32,16 @@ test("the body pins the reading numbers and the tags in order", () => {
   assert.ok(at[0] < at[1] && at[1] < at[2], "tags out of order");
 });
 
+test("the body pins what the budget does not count, the out-of-repo reads and quoting", () => {
+  for (const s of [
+    "grep output does not count toward the 6,000 lines",
+    "The only paths outside it you may read are the dispatch file and a file the harness names",
+    "Quote every glob and `--include` pattern",
+  ]) {
+    assert.ok(body.replace(/\s*\n\s*/g, " ").includes(s), `body lacks ${s}`);
+  }
+});
+
 test("the body states no output contract", () => {
   assert.ok(!/^(Critical|Important|Minor) \|/m.test(body));
   assert.ok(!body.includes("<file>:<line>"));

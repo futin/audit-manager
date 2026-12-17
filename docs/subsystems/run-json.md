@@ -165,10 +165,10 @@ from last audit* (Status `re-checked`, `not re-checked — file unchanged`, `not
 
 ## Cost
 
-`{ agents, auditors, skeptics }`. `agents` counts the agent ids in `$STATE/agents.json`. `auditors` and `skeptics` each sum their agents' transcripts:
-`{ inputTotal, input, cacheRead, cacheCreation, output, messages }`, counted once per `message.id` (a transcript repeats a message's usage on every
-content-block record). `inputTotal` = `input` + `cacheRead` + `cacheCreation`. An agent whose transcript cannot be found is counted in `agents` but adds
-no tokens; `runjson.mjs` says so on stderr.
+`{ agents, auditors, skeptics }` and, when the auditors ran as a plugin agent, `auditorAgent`. `agents` counts the agent ids in `$STATE/agents.json`. `auditors`
+and `skeptics` each sum their agents' transcripts: `{ inputTotal, input, cacheRead, cacheCreation, output, messages }`, counted once per `message.id` (a
+transcript repeats a message's usage on every content-block record). `inputTotal` = `input` + `cacheRead` + `cacheCreation`. An agent whose transcript cannot be
+found is counted in `agents` but adds no tokens; `runjson.mjs` says so on stderr.
 
 Four optional fields, absent on records written before them:
 
