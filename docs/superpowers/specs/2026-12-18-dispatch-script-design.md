@@ -35,9 +35,10 @@ The auditor receives the same text as today, apart from goal 2 and the excerpt's
   heading. The script writes the `### Documented conventions — NOT defects` heading itself. An empty file is an error: the brief is at least the
   line "none written".
 - `lists/<dim>.txt`, or `lists/<dim>-<k>of<m>.txt` per shard: written by the orchestrator only for a dimension the ledger did not shard. That is the
-  quick tier, or a deep dimension whose `shards` is null. Each file holds the paths or directories one per line, plus, for a by-directory dimension,
-  the enumeration line SKILL.md gives. The script writes the `Tier:` line and the `#### Resolved file list (<N> files)` heading itself, with `<N>` the
-  file's non-empty line count. For a by-directory list, the heading reads `#### Resolved directory list (<N> directories)`.
+  quick tier, or a deep dimension whose `shards` is null. Each file holds the whole *file list* splice exactly as SKILL.md step 3 defines it today —
+  the `Tier:` line, the `#### Resolved file list (<N> files)` heading and the paths, or the census-named directories plus the enumeration line, or
+  "the census found no signals" for a named dimension with no signal. The script splices it verbatim and never parses it, so the list's form stays
+  the orchestrator's, as today.
   - `m` is taken from the `-<k>of<m>` filenames. The files must be `k` = 1..`m` with one `m`; anything else is an error for that dimension.
   - A plain `lists/<dim>.txt` gives one plain dispatch file. A `lists/<dim>-<k>of<m>.txt` set gives `m` shard files, with `Shard <k> of <m>` in the
     frame.
@@ -54,25 +55,34 @@ The script prints to stdout one line per file or skipped dimension, in `manifest
 - `kept <path> <bytes>`
 - `skip <dim> census-filed`
 
-**Census-filed `tests`.** `manifest.dimensions` also holds a dimension the orchestrator files from the census itself, with no auditor (SKILL.md §0 and
-step 2). Today that is only `tests` when neither `tests.testFileCount > 0` nor `tests.testDirs` is non-empty. The script applies that same test: such a
-`tests` gets no dispatch file and the `skip` line, and needs no list file.
+Exit codes: 0, 1 and 2, as defined under **Failures**.
+
+**Census-filed dimensions.** `manifest.dimensions` also holds a dimension the orchestrator files from the census itself, with no auditor (SKILL.md §0
+and step 2's no-test-infrastructure case). Only the orchestrator knows whether that case applied. A user-named `tests`, and a census whose `tests`
+section failed (`errors.tests`), still get an auditor. So the script makes no such check of its own: the orchestrator passes `--census-filed <dim>`
+(repeatable), and each named dimension gets no dispatch file and the `skip` line. A `--census-filed` dimension not in `manifest.dimensions` is a usage
+error.
 
 **Existing files.** A dispatch file that already exists is kept and printed as `kept`; only missing files are written. Every file is written to a temp
 file in `$STATE` and then renamed, so a killed run never leaves a truncated file that a re-run would keep.
 
-Both sources of a file list are fixed for the run: `scope.json` and the list files. So a missing shard file is rewritten byte-identical to what its
-siblings were planned with. This replaces SKILL.md §0's "fewer than `m` files and no shard block → delete them and re-plan" for script-written
+Both sources of a file list are fixed for the run: `scope.json` (which `scope.mjs` never rewrites) and the list files. SKILL.md's resume rule
+(below) keeps an existing `conventions.md` and `lists/`, so a missing shard file is rewritten byte-identical to what its siblings were planned with.
+When existing dispatch files of a dimension carry a different `m` from the inputs (their `-<k>of<m>` names, or a plain file against `m` > 1), the
+script writes nothing for that dimension and fails it with `dispatch: <dim>: existing dispatch files are for m=<x>, inputs give m=<y>`. This replaces SKILL.md §0's "fewer than `m` files and no shard block → delete them and re-plan" for script-written
 dispatches: re-run the script instead.
 
-**Failures.** The script exits 0 when every dispatch file it owes exists afterwards. Otherwise it exits 1, and each failure prints one line to stderr:
-`dispatch: <dim>: <cause>`, or `dispatch: <cause>` when no dimension can be written.
+**Failures.** The script exits 0 when every dispatch file it owes exists afterwards. A usage error (an unknown flag or a positional, which `parseCli`
+returns as `null`; a missing `--state`; a bad `--census-filed`) prints a usage line to stderr and exits 2, as `reconcile.mjs` does. Every other failure
+exits 1 and prints one stderr line per failure: `dispatch: <dim>: <cause>`, or `dispatch: <cause>` when no dimension can be written.
 
 | Cause | Scope | Orchestrator's next action |
 |---|---|---|
 | A missing or unparseable `manifest.json`, `census.json`, `scope.json`, `priors-routed.json` or `conventions.md` (named by path), or an empty `conventions.md` | whole run: nothing is written | fix the earlier step that writes it, re-run |
-| An unknown flag, or a `--prior` path that is missing or not JSON | whole run: nothing is written (`parseCli` rejects the flag) | fix the call |
+| Usage error (above) | whole run: nothing is written, exit 2 | fix the call |
+| A `--prior` path that is missing or not JSON | whole run: nothing is written, exit 1 | fix the call |
 | A list file is needed but absent, empty or mis-numbered | that dimension only: the others are still written | write the list file(s), re-run |
+| Existing dispatch files disagree with the inputs' `m` | that dimension only | delete that dimension's dispatch files (no shard block yet) or restore its inputs, re-run |
 | A deep-tier dimension is missing from `scope.json` | that dimension only | re-run step 2's scope, re-run |
 | The dimension's `## <dim>` section, or `## Severity rubric`, is missing from `dimensions.md` | whole run: nothing is written | report: the skill is broken |
 
@@ -87,6 +97,9 @@ shard, `tests.coverage` keeps a row when either:
 - its `path` is on the shard's file list, or
 - `stem(path)` equals `stem(t)` for some path `t` on the list with `isTestCodeFile(t)` true (`test-paths.mjs`). `isTestCodeFile` excludes fixtures,
   which hold another repo's files.
+- its `path` is the `file` of a known finding spliced into this dispatch. `reconcile.mjs` routes a finding to the first shard that lists one of its
+  cited files, so its `file` may sit on another shard. Without its row, the template's "a file `tests.coverage` does not list" rule would re-check a
+  keyed finding.
 
 `stem(p)` takes the basename of `p`, cuts it at its first `.`, and lower-cases it. So `test/client/date-picker.test.tsx` → `date-picker` and
 `skills/audit/scope.mjs` → `scope`.
@@ -98,8 +111,9 @@ shard, `tests.coverage` keeps a row when either:
 The excerpt adds `tests.coverageScope: {"kept": <n>, "total": <n>}`. Right after the closing fence of the JSON block, the script writes this paragraph
 verbatim:
 
-> `tests.coverage` above is cut to this shard: it lists your files and the sources your test files pair with by name (`kept` of `total` rows). A source
-> file it does not list belongs to another shard's coverage rows, not to a repo without a tests-sync plan: your file list is your scope.
+> `tests.coverage` above is cut to this shard: it keeps the rows for your listed files, for the sources your listed test files pair with by name, and
+> for your known findings' files (`kept` of `total` rows). A file on your list that `tests.coverage` does not list is outside the tests-sync plan, as
+> the template says. Files off your list are not your scope.
 
 A `tests` dispatch with one shard, a by-directory or quick-tier `tests` dispatch, or a census without `tests.coverage` keeps `tests.coverage` whole.
 It gets no `coverageScope` and no paragraph.
@@ -132,7 +146,8 @@ Edge cases:
 - **Step 3, inputs:**
   - Write `$STATE/conventions.md` (the brief's body, no heading).
   - For every dimension the ledger did not shard, write its `lists/` file(s) in the shapes above.
-  - Then run the script after 3b.
+  - On resume, keep an existing `conventions.md` and `lists/`; write only the missing ones.
+  - Then run the script after 3b, with `--census-filed tests` when step 2 filed `tests` from the census itself.
 - **Step 3, dispatch:** dispatch one Agent call per `wrote`/`kept` path whose `### <dim>` (or `### <dim> · shard <k>/<m>`) block is not yet in
   `findings-raw.md`, as §0 already says for resume.
 - **Step 3, removals:** remove the "short script" instruction and the census-excerpt map table. Keep the piece order as documentation of what the
@@ -159,8 +174,12 @@ Edge cases:
   - An unrelated row is dropped.
   - `coverageScope` counts are right, `plan.counts` is whole, and the verbatim paragraph follows the fence.
 - **One-shard tests dimension:** `tests.coverage` is whole, with no `coverageScope` and no paragraph.
-- **Census-filed tests** (`testFileCount` 0, `testDirs` empty, `tests` in the manifest): no file, the `skip tests census-filed` line, exit 0.
-- **By-directory sharded lists:** `lists/fe-be-1of2.txt` and `-2of2.txt` give two shard files with `Shard k of 2` frames.
+- **Census-filed tests:** `--census-filed tests` gives no file, the `skip tests census-filed` line and exit 0. The same census without the flag
+  (`testFileCount` 0, `testDirs` empty: a user-named `tests`) writes the tests dispatch. `--census-filed db` with `db` not in the manifest → exit 2.
+- **Known-finding row:** a finding routed to shard 1 whose `file` is listed only on shard 2 keeps that file's coverage row in shard 1's excerpt.
+- **Resume `m` mismatch:** existing `dispatch-fe-be-1of3.md` against list files giving `m` = 2 → that dimension fails, and its files stay untouched.
+- **By-directory sharded lists:** `lists/fe-be-1of2.txt` and `-2of2.txt` give two shard files with `Shard k of 2` frames, each list's text spliced
+  byte-for-byte, the "no signals" form included.
   - An unsharded known finding appears in both.
   - `lists/fe-be-1of2.txt` alone (mis-numbered) fails that dimension, exit 1, and the others are still written.
 - **Failures:**
