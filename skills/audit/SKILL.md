@@ -51,8 +51,12 @@ fan-outs. Derive it once from the **absolute path the user pointed at** — not 
 subpackage you pick later, or the retry derives a different directory and finds nothing — and
 use `$STATE` everywhere below. When the user named no path, that is the working directory as `pwd -P` prints it:
 
-    STATE="/tmp/audit-state/$(printf '%s' "<abs-path-the-user-named>" | tr '/' '-' | sed 's/^-*//')"
-    mkdir -p "$STATE"
+    STATE="${AM_HOME:-$HOME/.audit-manager}/audit-state/$(printf '%s' "<abs-path-the-user-named>" | tr '/' '-' | sed 's/^-*//')"
+    mkdir -p -m 700 "$STATE"
+
+It lives under the audit-manager home (`AM_HOME`, default `~/.audit-manager`), never the shared `/tmp`, where another local user could create the
+directory first and plant symlinks or dispatch files the run would trust. `-m 700` applies to the last directory only, so the home itself keeps its mode;
+never `umask 077` here. When the `mkdir` fails, stop: report the path and suggest setting `AM_HOME` to a writable folder — never fall back to `/tmp`.
 
 It holds `manifest.json`, `census.json`, `scope.json` (step 2), `prior.json` (step 3b, a markdown prior only), `priors-routed.json` (step 3b),
 `census-findings.json` (step 3), `dispatch-<dim>.md` (or `dispatch-<dim>-<k>of<m>.md` per shard), `findings-raw.md`, `spans/` and `agents.json` (step 3c),
@@ -66,7 +70,7 @@ scratchpad either: that path is session-scoped, and the session dying is the cas
 |---|---|
 | absent | fresh run — including when `census.json` is already there. A run that died before step 2 settled its dimensions has nothing worth resuming, and the census is cheap next to the auditors |
 | `invokedAt`, `tier`, `dimensions`, `full` all match this invocation | **resume** — below |
-| any of the four differs | different scope, state is not reusable: `rm -rf "$STATE"`, fresh run |
+| any of the four differs | different scope, state is not reusable: `rm -rf "$STATE"` (step 7's guard applies), fresh run |
 
 Write it at the end of step 2, once the dimension set is settled:
 
@@ -926,7 +930,8 @@ merged into a new finding. The `.json` beside the report and `audits/coverage.js
 without a ledger). The inputs to rebuild them live only in `$STATE`; delete them first and a corrupt report can only be
 repaired by hand, as the 2026-10-15 backlog-manager run had to.
 
-Then drop the run state — `rm -rf "$STATE"`, and only ever a path under `/tmp/audit-state/`.
+Then drop the run state — `rm -rf "$STATE"`, and only ever a path strictly below `<AM_HOME or ~/.audit-manager>/audit-state/`, never that folder or
+its parent, which holds the board's registry.
 The report, its run.json and the ledger are the durable artifacts; state left behind makes the next run look like a resume.
 
 ## Edge cases
