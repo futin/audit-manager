@@ -1,0 +1,1773 @@
+{
+  "schema": 1,
+  "runId": "20261217T203104-821b0e0",
+  "repo": "/Users/andrejajevtic/Documents/custom-projects/audit-manager",
+  "scope": ".",
+  "commit": "821b0e0100918712a09e5c245ee8a4c843dc1e8e",
+  "date": "2026-12-17",
+  "tier": "deep",
+  "serial": false,
+  "mode": {
+    "architecture": {
+      "mode": "delta"
+    },
+    "fe-be": {
+      "mode": "delta"
+    },
+    "db": {
+      "mode": "delta"
+    },
+    "runtime": {
+      "mode": "delta"
+    },
+    "tests": {
+      "mode": "delta"
+    },
+    "docs": {
+      "mode": "delta"
+    },
+    "bugs": {
+      "mode": "delta"
+    }
+  },
+  "dims": {
+    "run": [
+      "architecture",
+      "fe-be",
+      "db",
+      "runtime",
+      "tests",
+      "docs",
+      "bugs"
+    ],
+    "skipped": [
+      {
+        "dim": "security",
+        "reason": "excluded from review"
+      }
+    ]
+  },
+  "priorReport": "/Users/andrejajevtic/Documents/custom-projects/audit-manager/audits/2026-12-11-audit-12.md",
+  "reportPath": "/Users/andrejajevtic/Documents/custom-projects/audit-manager/audits/2026-12-17-audit.md",
+  "overall": {
+    "grade": "C",
+    "bump": false,
+    "score": 60,
+    "heldBy": "bugs"
+  },
+  "census": {
+    "files": 518,
+    "loc": {
+      "total": 148564,
+      "source": 21663,
+      "docs": 969
+    },
+    "topLanguages": [
+      [
+        "json",
+        70313
+      ],
+      [
+        "mjs",
+        34856
+      ],
+      [
+        "md",
+        16115
+      ],
+      [
+        "tsx",
+        10683
+      ],
+      [
+        "ts",
+        9535
+      ]
+    ],
+    "deadCode": {
+      "applicable": true,
+      "tools": {
+        "knip": "ran",
+        "jscpd": "ran"
+      }
+    },
+    "stamps": []
+  },
+  "notCovered": [
+    "Partial deep review. Focused on prior findings, board loading and polling, driver changes and documentation contracts. Coverage counts are conservative. No vulnerability review.",
+    "Database scope contains only a SQL fixture. The database score does not describe a production database.",
+    "docs scope follows docs/.docs-sync.yml: 6 planned, 16 out-of-scope entries",
+    "docs layout (info, not graded): unaccounted: agents/auditor.md is neither planned nor covered by an out-of-scope entry",
+    "docs layout (info, not graded): unaccounted: docs/superpowers/plans/2026-12-11-improve-tests-fresh.md is neither planned nor covered by an out-of-scope entry",
+    "docs layout (info, not graded): unaccounted: docs/superpowers/plans/2026-12-11-tests-sync-fix.md is neither planned nor covered by an out-of-scope entry",
+    "docs layout (info, not graded): unaccounted: docs/superpowers/plans/2026-12-14-provisional-score.md is neither planned nor covered by an out-of-scope entry",
+    "docs layout (info, not graded): unaccounted: docs/superpowers/plans/2026-12-17-auditor-agent.md is neither planned nor covered by an out-of-scope entry",
+    "docs layout (info, not graded): unaccounted: docs/superpowers/specs/2026-12-02-tests-sync-design.md is neither planned nor covered by an out-of-scope entry",
+    "docs layout (info, not graded): unaccounted: docs/superpowers/specs/2026-12-07-tests-specialist-design.md is neither planned nor covered by an out-of-scope entry",
+    "docs layout (info, not graded): unaccounted: docs/superpowers/specs/2026-12-14-provisional-score-design.md is neither planned nor covered by an out-of-scope entry",
+    "docs layout (info, not graded): unaccounted: docs/superpowers/specs/2026-12-17-auditor-agent-design.md is neither planned nor covered by an out-of-scope entry",
+    "docs layout (info, not graded): unaccounted: skills/tests-sync/references/react.md is neither planned nor covered by an out-of-scope entry",
+    "docs layout (info, not graded): (+3 more)",
+    "tests coverage measured fresh at 821b0e0: 161/161 covered"
+  ],
+  "unparsed": [],
+  "dimensions": {
+    "architecture": {
+      "grade": "B",
+      "score": 84,
+      "C": 0,
+      "I": 0,
+      "M": 4,
+      "buckets": {
+        "inScope": 168,
+        "changed": 168,
+        "dependents": 0,
+        "sample": 0,
+        "skipped": 0,
+        "dispatched": 168,
+        "read": 28,
+        "listed": 0,
+        "changedNotRead": 140,
+        "neverCovered": 101,
+        "oldestCoverage": "2026-12-01",
+        "readShare": 0.339,
+        "sampleOldest": null
+      }
+    },
+    "fe-be": {
+      "grade": "C",
+      "score": 74,
+      "C": 0,
+      "I": 1,
+      "M": 1,
+      "buckets": {
+        "inScope": 107,
+        "changed": 107,
+        "dependents": 0,
+        "sample": 0,
+        "skipped": 0,
+        "dispatched": 107,
+        "read": 26,
+        "listed": 0,
+        "changedNotRead": 81,
+        "neverCovered": 31,
+        "oldestCoverage": "2026-12-01",
+        "readShare": 0.607,
+        "sampleOldest": null
+      }
+    },
+    "db": {
+      "grade": "A",
+      "score": 100,
+      "C": 0,
+      "I": 0,
+      "M": 0,
+      "summary": "Test fixture only",
+      "buckets": {
+        "inScope": 169,
+        "changed": 169,
+        "dependents": 0,
+        "sample": 0,
+        "skipped": 0,
+        "dispatched": 169,
+        "read": 1,
+        "listed": 168,
+        "changedNotRead": 0,
+        "neverCovered": 0,
+        "oldestCoverage": "2026-12-17",
+        "readShare": 0.006,
+        "sampleOldest": null
+      }
+    },
+    "runtime": {
+      "grade": "C",
+      "score": 63,
+      "C": 0,
+      "I": 2,
+      "M": 0,
+      "buckets": {
+        "inScope": 171,
+        "changed": 171,
+        "dependents": 0,
+        "sample": 0,
+        "skipped": 0,
+        "dispatched": 171,
+        "read": 7,
+        "listed": 134,
+        "changedNotRead": 30,
+        "neverCovered": 21,
+        "oldestCoverage": "2026-12-01",
+        "readShare": 0.07,
+        "sampleOldest": null
+      }
+    },
+    "tests": {
+      "grade": "D",
+      "score": 50,
+      "C": 0,
+      "I": 1,
+      "M": 15,
+      "buckets": {
+        "inScope": 202,
+        "changed": 101,
+        "dependents": 33,
+        "sample": 6,
+        "skipped": 62,
+        "dispatched": 140,
+        "read": 15,
+        "listed": 39,
+        "changedNotRead": 86,
+        "neverCovered": 15,
+        "oldestCoverage": "2026-12-01",
+        "readShare": 0.658,
+        "sampleOldest": "2026-12-11"
+      }
+    },
+    "docs": {
+      "grade": "B",
+      "score": 78,
+      "C": 0,
+      "I": 0,
+      "M": 6,
+      "buckets": {
+        "inScope": 6,
+        "changed": 6,
+        "dependents": 0,
+        "sample": 0,
+        "skipped": 0,
+        "dispatched": 6,
+        "read": 4,
+        "listed": 0,
+        "changedNotRead": 2,
+        "neverCovered": 0,
+        "oldestCoverage": "2026-12-06",
+        "readShare": 1,
+        "sampleOldest": null
+      }
+    },
+    "bugs": {
+      "grade": "D",
+      "score": 45,
+      "C": 0,
+      "I": 4,
+      "M": 0,
+      "summary": "Partial review. Both board failures reproduced in isolated probes.",
+      "buckets": {
+        "inScope": 168,
+        "changed": 168,
+        "dependents": 0,
+        "sample": 0,
+        "skipped": 0,
+        "dispatched": 168,
+        "read": 27,
+        "listed": 0,
+        "changedNotRead": 141,
+        "neverCovered": 47,
+        "oldestCoverage": "2026-12-01",
+        "readShare": 0.607,
+        "sampleOldest": null
+      }
+    }
+  },
+  "findings": [
+    {
+      "id": "F-20261217T203104-821b0e0-1",
+      "severity": "Important",
+      "dimensions": [
+        "bugs",
+        "fe-be"
+      ],
+      "file": "client/src/lib/api.ts",
+      "line": 95,
+      "claim": "A failed response body read can crash the entire board.",
+      "evidence": "A rejected body read becomes empty text, which parseReply returns as undefined on success. test/client/api.test.ts:86 pins this behavior. client/src/App.tsx:61 stores the result, then line 102 dereferences rows.rows outside the error boundary.",
+      "failureScenario": "The rows endpoint returns 200 headers and disconnects mid-body. Shell throws during render instead of offering Retry.",
+      "verification": "UPHELD — A rejected body read becomes empty text, which parseReply returns as undefined on success. test/client/api.test.ts:86 pins this behavior. client/src/App.tsx:61 stores the result, then line 102 dereferences rows.rows outside the error boundary.",
+      "status": "new",
+      "firstSeen": "2026-12-17",
+      "cited": [
+        {
+          "path": "client/src/lib/api.ts",
+          "v": "0bb7937faa7058e944e06d1e17ee35352733c4ec"
+        },
+        {
+          "path": "test/client/api.test.ts",
+          "v": "d4e45530f736c407e71bf2d2ad4ce6e3bb3f3808"
+        },
+        {
+          "path": "client/src/App.tsx",
+          "v": "f9a3a8fc68b177da88ec191743e3c3ebd5c1f169"
+        }
+      ],
+      "fix": "Reject failed body reads as ApiDownError for successful JSON requests and reserve empty success for no-content endpoints."
+    },
+    {
+      "id": "F-20261217T203104-821b0e0-2",
+      "severity": "Important",
+      "dimensions": [
+        "bugs",
+        "runtime"
+      ],
+      "file": "client/src/hooks/useLiveRun.ts",
+      "line": 46,
+      "claim": "Live polling cancels slow responses indefinitely.",
+      "evidence": "Each 5-second interval calls load, which aborts its predecessor at line 20 and invalidates its sequence at line 21. The HTTP timeout is 15 seconds (client/src/lib/api.ts:24).",
+      "failureScenario": "After the initial live response, each subsequent read takes six seconds. No poll can deliver the final status and the board keeps displaying a running launch.",
+      "verification": "UPHELD — Each 5-second interval calls load, which aborts its predecessor at line 20 and invalidates its sequence at line 21. The HTTP timeout is 15 seconds (client/src/lib/api.ts:24).",
+      "status": "new",
+      "firstSeen": "2026-12-17",
+      "cited": [
+        {
+          "path": "client/src/hooks/useLiveRun.ts",
+          "v": "f65d2c35dffa08a0e11e94c5751f29f3a80f6fe8"
+        },
+        {
+          "path": "client/src/lib/api.ts",
+          "v": "0bb7937faa7058e944e06d1e17ee35352733c4ec"
+        }
+      ],
+      "fix": "Schedule the next poll after settlement, preserving explicit reload and cleanup cancellation."
+    },
+    {
+      "id": "F-20261217T203104-821b0e0-3",
+      "severity": "Important",
+      "dimensions": [
+        "bugs"
+      ],
+      "file": "skills/improve/loop-cli.mjs",
+      "line": 162,
+      "claim": "Two Improve starts can overwrite one another’s loop record and share a worktree.",
+      "evidence": "skills/improve/loop-state.mjs:20 combines UTC seconds, dimension and seven commit characters. The shared loop path omits the repository. Start unconditionally calls writeLoop before spawning a driver.",
+      "failureScenario": "Two registered clones of the same revision start the same dimension within one second. Both preflights succeed, then the second start replaces the first loop.json.",
+      "verification": "UPHELD — Reproduced with separate fixture paths, a fixed clock, mocked Git and GitHub replies and stub drivers. Both commands returned 0 and the single loop record named only the second path.",
+      "status": "new",
+      "firstSeen": "2026-12-17",
+      "cited": [
+        {
+          "path": "skills/improve/loop-cli.mjs",
+          "v": "d37899a9c78d9ec17c04778cba23bc8159a48cd1"
+        },
+        {
+          "path": "skills/improve/loop-state.mjs",
+          "v": "37acc0807668de611f0ca2e6d4392592aecd21e7"
+        }
+      ],
+      "fix": "Use createLoop as measure does and refuse a collision before spawning, or retry with a unique suffix."
+    },
+    {
+      "id": "F-20261211T203451-e1711ea-1",
+      "severity": "Important",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/improve/loop-cli.mjs",
+      "line": 200,
+      "claim": "Nothing tests the `run` subcommand's guard against two drivers on one loop. If the `pid !== process.pid` self-exemption or the isRunning check regresses, either every spawned driver refuses to start (the loop never runs) or a second driver races the first on the same loop.json and worktree, and every suite stays green",
+      "evidence": "The run branch checks the current PID and isRunning before calling runLoop. The resume test at skills/improve/test/loop.test.mjs:1620 exercises a different branch. The detached driver test at line 3113 uses a missing loop.json, so neither PID comparison is checked.",
+      "failureScenario": "A regression in the run subcommand's live-driver guard (dropping the self-pid exemption or the isRunning check) either makes every detached driver refuse to start or lets a second driver race the first on one loop.json and worktree, and no suite fails.",
+      "verification": "re-checked by its auditor",
+      "status": "still-open",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "skills/improve/loop-cli.mjs",
+          "v": "d37899a9c78d9ec17c04778cba23bc8159a48cd1"
+        },
+        {
+          "path": "test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-1",
+      "severity": "Important",
+      "dimensions": [
+        "architecture"
+      ],
+      "file": "skills/improve/loop.mjs",
+      "line": 333,
+      "claim": "loop.mjs is a god file (about 1,375 non-comment lines). Inside it, `runLoop` is a single closure of about 875 lines (333-1207) holding the whole resumable state machine, with around 30 step helpers nested inside it. The rest of the file is subprocess runners with timeouts (139-207), dependency install (211-231), headless session spawning (233-330), detached-driver and pid management (1215-1263) and an 8-subcommand CLI (1265-1527). This structure has already produced resume bugs that shipped.",
+      "evidence": "The nested step helpers (`call`, `git`, `probe`, `deleteRemote`, the reconcile, resolve and ciFix steps) share mutable closure state (`where`, `currentWt`, `def`, `lastSession`, loop.json `step`). None of them can be imported or tested on their own, so every test goes through `runLoop` with a scripted runner (skills/improve/test/loop.test.mjs, 2,728 LOC). Commit 34cf88a (#162) fixed four Important resume defects in that state machine, one day after #161 introduced them: the reconcile merge was committed before reconcile-land ran and a stale ledger shipped, a pending resolve session was dropped on resume, and two more. Each was a fault in how one closure step resumed from `step`, and the suite did not catch any of them.",
+      "failureScenario": "",
+      "verification": "loop.mjs:61 now delegates steps and rounds to importable functions. The CLI and subprocess implementations are separate modules.",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/improve/loop.mjs",
+          "v": "150254bcf36708267cfe8658d632c65aa022f135"
+        }
+      ]
+    },
+    {
+      "id": "F-20261217T203104-821b0e0-4",
+      "severity": "Important",
+      "dimensions": [
+        "runtime",
+        "bugs"
+      ],
+      "file": "server/src/agents/agents.client.ts",
+      "line": 87,
+      "claim": "A dropped response after a successful spawn marks a potentially running session as failed.",
+      "evidence": "A mocked HTTP 200 with a rejected text() returned refused. The catch at line 122 collapses body failures into unreachable. server/src/launches/launches.service.ts:187 saves failed. skills/audit/launch-record.mjs:131 permits a later transition only from starting, and line 186 treats failed as ended.",
+      "failureScenario": "The dashboard accepts an audit, but its response breaks before the session ID arrives. If the board records failure first, it can offer a second launch while the first audit is running.",
+      "verification": "UPHELD by running AgentsClient.spawn with a failed 200 body and tracing the launch transitions.",
+      "status": "new",
+      "firstSeen": "2026-12-17",
+      "cited": [
+        {
+          "path": "server/src/agents/agents.client.ts",
+          "v": "9a056e8c6d993daa2e9678b393468eef1d05061f"
+        },
+        {
+          "path": "server/src/launches/launches.service.ts",
+          "v": "62369e394e5e7e88e944f3b633322fb8ff335165"
+        },
+        {
+          "path": "skills/audit/launch-record.mjs",
+          "v": "ac424faa4fef02178c52089b9af1e7a5ef41008b"
+        }
+      ],
+      "fix": "Return unknown for interrupted successful responses and ambiguous POST failures. Keep the starting record until the session checks in or expires."
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-44",
+      "severity": "Minor",
+      "dimensions": [
+        "bugs"
+      ],
+      "file": "client/src/App.tsx",
+      "line": 62,
+      "claim": "Removing a repo in Settings also re-reads /api/settings, which the removal cannot change. That GET skips useBoardSettings' save queue, so it can land after a queued PUT and put the Board controls back on the old value",
+      "evidence": "Removal now uses refreshRows and skips settings after initial load (App.tsx:80).",
+      "failureScenario": "",
+      "verification": "Removal now uses refreshRows and skips settings after initial load (App.tsx:80).",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/App.tsx",
+          "v": "f9a3a8fc68b177da88ec191743e3c3ebd5c1f169"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-45",
+      "severity": "Minor",
+      "dimensions": [
+        "bugs"
+      ],
+      "file": "client/src/App.tsx",
+      "line": 33,
+      "claim": "The Overview sort the reader picks lives only in Shell memory, while the Trends range (route.ts:259, in the URL hash) and the display settings (localStorage) survive a reload. A reload or a new tab drops the picked sort and goes back to the saved setting",
+      "evidence": "Overview picks now update the URL hash and restore from route.sort (App.tsx:35–44).",
+      "failureScenario": "",
+      "verification": "Overview picks now update the URL hash and restore from route.sort (App.tsx:35–44).",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/App.tsx",
+          "v": "f9a3a8fc68b177da88ec191743e3c3ebd5c1f169"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-46",
+      "severity": "Minor",
+      "dimensions": [
+        "bugs"
+      ],
+      "file": "skills/improve/loop.mjs",
+      "line": 1422,
+      "claim": "'measure' rewrites loop.json and spawns a driver without checking for an existing or running loop under the same --loop-id",
+      "evidence": "skills/improve/loop-cli.mjs:275 uses createLoop and refuses duplicates before spawning.",
+      "failureScenario": "",
+      "verification": "skills/improve/loop-cli.mjs:275 uses createLoop and refuses duplicates before spawning.",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/improve/loop.mjs",
+          "v": "150254bcf36708267cfe8658d632c65aa022f135"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-47",
+      "severity": "Minor",
+      "dimensions": [
+        "bugs"
+      ],
+      "file": "skills/audit/register.mjs",
+      "line": 453,
+      "claim": "Registry read-modify-write has no cross-process lock, so concurrent writers lose updates",
+      "evidence": "register.mjs:177 and :189 wrap changeRegistry with a shared file lock.",
+      "failureScenario": "",
+      "verification": "register.mjs:177 and :189 wrap changeRegistry with a shared file lock.",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/register.mjs",
+          "v": "c819ad7cc6f795e9ddf8c68cc0d6bfc2bc852e8d"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-48",
+      "severity": "Minor",
+      "dimensions": [
+        "bugs"
+      ],
+      "file": "skills/audit/launch-record.mjs",
+      "line": 110,
+      "claim": "Stale-lock removal can delete a fresh lock that another writer just took",
+      "evidence": "skills/audit/file-lock.mjs:50 checks lock age again while holding the break lock.",
+      "failureScenario": "",
+      "verification": "skills/audit/file-lock.mjs:50 checks lock age again while holding the break lock.",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/launch-record.mjs",
+          "v": "ac424faa4fef02178c52089b9af1e7a5ef41008b"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-49",
+      "severity": "Minor",
+      "dimensions": [
+        "bugs"
+      ],
+      "file": "skills/improve/decide.mjs",
+      "line": 26,
+      "claim": "reusableRecord's change check runs `git diff --name-only <commit>..HEAD` without --relative and ignores working-tree edits",
+      "evidence": "decide.mjs:43 compares relative tracked paths against the working tree and includes untracked files.",
+      "failureScenario": "",
+      "verification": "decide.mjs:43 compares relative tracked paths against the working tree and includes untracked files.",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/improve/decide.mjs",
+          "v": "cade62e9eab3cf98827b6d16ba41dd3cc8b5a45f"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-50",
+      "severity": "Minor",
+      "dimensions": [
+        "bugs"
+      ],
+      "file": "skills/docs-sync/tools/provenance.mjs",
+      "line": 105,
+      "claim": "Stamp detection fails on CRLF files, so a CRLF doc reads as untracked",
+      "evidence": "provenance.mjs:108 normalizes line endings before scanning.",
+      "failureScenario": "",
+      "verification": "provenance.mjs:108 normalizes line endings before scanning.",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/docs-sync/tools/provenance.mjs",
+          "v": "3ea37e573a1352f1d92fd668e83c35918ca3a2ac"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-51",
+      "severity": "Minor",
+      "dimensions": [
+        "bugs"
+      ],
+      "file": "skills/fe-arch/tools/fe-metrics.mjs",
+      "line": 218,
+      "claim": "A tsconfig with baseUrl but no `paths` resolves no non-relative imports, so those edges are never counted",
+      "evidence": "fe-metrics.mjs:221 accepts baseUrl alone and falls back to resolving the specifier there.",
+      "failureScenario": "",
+      "verification": "fe-metrics.mjs:221 accepts baseUrl alone and falls back to resolving the specifier there.",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/fe-arch/tools/fe-metrics.mjs",
+          "v": "23095880b9233a65ffb19f1290e9066d61d2c9d6"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T142600-496d209-1",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/census.mjs",
+      "line": 707,
+      "claim": "The census lists `shared` and `docs` in `tests.zeroTestDirs`, but both are tested. The mirror rule credits only the directory right under `test/`, so code tested from test/server/ or test/design/ still looks untested, and census.test.mjs locks the miss in place",
+      "evidence": "The mirror mapping uses the first path segment under test/. This census still lists shared and docs as untested despite tests in other directories.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "still-open",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "skills/audit/census.mjs",
+          "v": "cf8cf3039a6b707792daf50d4856d08a45d43581"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T191913-9c2c5b6-1",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "server/src/rows/trends.ts",
+      "line": 61,
+      "claim": "agingItem copies every optional Finding field except `key`, and no running test notices. So the Trends \"Open the longest\" list never shows the `coverage` tag on `tests-sync:` findings",
+      "evidence": "The mapper drops key and the assertion covering it at test/server/trends.test.ts:120 remains skipped.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "still-open",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "server/src/rows/trends.ts",
+          "v": "8f01b8c5846825bbe57223bdbf672f7380d6202a"
+        },
+        {
+          "path": "test.ts"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T203451-e1711ea-2",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/census.mjs",
+      "line": 1452,
+      "claim": "parseJscpd's shape guards are never tested. knip's mirror case is pinned (\"knip valid JSON missing a key is unrecognised\", census.test.mjs:1018), but no jscpd test feeds a malformed report, so deleting either guard leaves the suite green",
+      "evidence": "The parser checks report shape and duplicate spans. The jscpd fixtures exercise success, exit failure and missing output without malformed JSON objects.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "still-open",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "skills/audit/census.mjs",
+          "v": "cf8cf3039a6b707792daf50d4856d08a45d43581"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T203451-e1711ea-3",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/reads.mjs",
+      "line": 302,
+      "claim": "globRegex is tested only with a plain `*.ts` glob. No test covers `?`, `[...]` classes, `[!x]` negation, the rule that `*` or `?` never matches a leading dot, or the literal-bracket fallback for Next.js-style `[id].tsx` paths. A regression would wrongly credit or miss files in the coverage ledger, and no test would fail",
+      "evidence": "The glob cases at skills/audit/test/reads.test.mjs:377-402 exercise star patterns. The special-character example at line 477 only checks that parsing does not throw.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "still-open",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "skills/audit/reads.mjs",
+          "v": "8c034e4cbdf05b8eebb485c2a456cad25a2d8dc8"
+        },
+        {
+          "path": "test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T203451-e1711ea-4",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/improve/loop-round.mjs",
+      "line": 214,
+      "claim": "Tests pin the outcome of `reached`, `needs-human` and `budget` loops but never their reason text. A wrong sentence would reach the board's loop line and no test would fail: the singular/plural `round`, `the final audit` vs `round N`, or the score/target suffix",
+      "evidence": "The provisional reason is asserted at skills/improve/test/loop.test.mjs:3226, while the reached, needs-human and budget summaries at lines 214–220 of loop-round.mjs lack corresponding text checks.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "still-open",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "skills/improve/loop-round.mjs",
+          "v": "c74365b05187f37ae762a789927e3bf7a4516666"
+        },
+        {
+          "path": "test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T203451-e1711ea-5",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/improve/loop-cli.mjs",
+      "line": 358,
+      "claim": "No test covers what abandon does when SIGTERM fails with an error other than ESRCH, for example EPERM on a pid that now belongs to another user. If the `e?.code !== \"ESRCH\"` check is lost, abandon would treat an unsignalable live driver as gone and write `stopped` over a loop that is still running",
+      "evidence": "The regression test at skills/improve/test/loop.test.mjs:1719 now simulates EPERM and checks that the loop is untouched.",
+      "failureScenario": "",
+      "verification": "The regression test at skills/improve/test/loop.test.mjs:1719 now simulates EPERM and checks that the loop is untouched.",
+      "status": "resolved",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "skills/improve/loop-cli.mjs",
+          "v": "d37899a9c78d9ec17c04778cba23bc8159a48cd1"
+        },
+        {
+          "path": "test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T201415-bab4e31-3",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "test/server/trends.test.ts",
+      "line": 120,
+      "claim": "A test for a known product bug is parked with `it.skip`, so the suite stays green while the bug ships, and the skip also hides that the `AgingItem` type has no `key` field",
+      "evidence": "The skipped case checks a tests-sync key that server/src/rows/trends.ts:61 still drops.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "still-open",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "test/server/trends.test.ts",
+          "v": "af0a56b2c2a1742ec75b31b184e430318ae1974c"
+        },
+        {
+          "path": "server/src/rows/trends.ts",
+          "v": "8f01b8c5846825bbe57223bdbf672f7380d6202a"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T203451-e1711ea-6",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "test/server/rows.e2e.test.ts",
+      "line": 82,
+      "claim": "The test named \"state, trends and the run list still answer 200\" checks only the state route's status code and never its body",
+      "evidence": "Line 82 is `await get(\\`/api/rows/${rowId(p)}/state\\`).expect(200);` with no assertion on the body. The trends and runs reads two lines later both assert on their bodies. If the state fold took in the unreadable 2026-11-30 record, or answered `state: null`, this test would still pass.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "still-open",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "test/server/rows.e2e.test.ts",
+          "v": "822168c44842a48c98db9885b83f48c672a5f576"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T203451-e1711ea-7",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "test/server/rows.e2e.test.ts",
+      "line": 247,
+      "claim": "The \"stripped record\" test fetches `/api/rows` into `rows` and never asserts on it, so the row summary for a stripped record is unchecked",
+      "evidence": "Line 247 is `const rows = (await get('/api/rows').expect(200)).body.rows;` and `rows` is not used again (lines 248-253 assert only on run detail, trends and the run list). A wrong `latest`, `state` or `repoState` on a stripped record's row would still pass.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "still-open",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "test/server/rows.e2e.test.ts",
+          "v": "822168c44842a48c98db9885b83f48c672a5f576"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T203451-e1711ea-8",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "test/client/state-run-modal.test.tsx",
+      "line": 471,
+      "claim": "The test title says the Result line reads \"merged when green\" when auto-merge is \"on or unknown\", but only the on (`true`) case is asserted",
+      "evidence": "The two assertions for the Result line exercise false and true. The null case at line 496 checks only the note.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "still-open",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "test/client/state-run-modal.test.tsx",
+          "v": "81353628b48441e4f8e949d4525c869c9138c599"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T203451-e1711ea-9",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "test/client/finding-modal.test.tsx",
+      "line": 116,
+      "claim": "The \"Next finding\" button is clicked but \"Previous finding\" never is, so stepping back by button is untested",
+      "evidence": "The button test clicks Next. Previous is disabled or focused in other cases but never clicked.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "still-open",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "test/client/finding-modal.test.tsx",
+          "v": "eb3ea7c21a88f5f90edde054290ac8b3019f0189"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T203451-e1711ea-10",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "test/server/trends.test.ts",
+      "line": 128,
+      "claim": "The aging sort's final tie-break (input order for findings with the same day and severity) is never asserted",
+      "evidence": "The status test at line 133 compares sets. Reversing the input-order tie-break at server/src/rows/trends.ts:52 would preserve the set.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "still-open",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "test/server/trends.test.ts",
+          "v": "af0a56b2c2a1742ec75b31b184e430318ae1974c"
+        },
+        {
+          "path": "server/src/rows/trends.ts",
+          "v": "8f01b8c5846825bbe57223bdbf672f7380d6202a"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T203451-e1711ea-11",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "test/client/run-view.test.tsx",
+      "line": 769,
+      "claim": "\"scrolls the list into view\" asserts only that `scrollIntoView` was called on some element, not on the findings list",
+      "evidence": "The spy on Element.prototype at line 760 records calls on every element. The assertion never checks its receiver.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "still-open",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "test/client/run-view.test.tsx",
+          "v": "5e424ebd1a3b960d5d4d31b8537f76f05a1c9a2b"
+        }
+      ]
+    },
+    {
+      "id": "F-20261211T144604-6e856aa-10",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "test/server/launches.e2e.test.ts",
+      "line": 301,
+      "claim": "The rule that the newest run's allowAutoMerge wins is only tested with one run on the repo. No test has two runs with opposite flags.",
+      "evidence": "The flag test uses launch L1 and its own loop M1. Removing reverse() at server/src/launches/run-view.ts:97 would leave that single-run case unchanged.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "still-open",
+      "firstSeen": "2026-12-11",
+      "cited": [
+        {
+          "path": "test/server/launches.e2e.test.ts",
+          "v": "f169b1689defa38eba9c5b0d122f7600dc9e4f6e"
+        },
+        {
+          "path": "server/src/launches/run-view.ts",
+          "v": "416a75e9df023eb8269605317e8021651cf49522"
+        }
+      ]
+    },
+    {
+      "id": "F-20261217T203104-821b0e0-5",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "test/server/launches.e2e.test.ts",
+      "line": 400,
+      "claim": "The malformed step.prs fixture never reaches the guard it should test.",
+      "evidence": "The only fixture setting step.prs to 3 also sets rounds to [null]. server/src/launches/run-view.ts:124 rejects that round before the step check on the next line. The isolated cases at lines 409–416 omit step.prs, so removing its check still passes.",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-17",
+      "cited": [
+        {
+          "path": "test/server/launches.e2e.test.ts",
+          "v": "f169b1689defa38eba9c5b0d122f7600dc9e4f6e"
+        },
+        {
+          "path": "server/src/launches/run-view.ts",
+          "v": "416a75e9df023eb8269605317e8021651cf49522"
+        }
+      ],
+      "fix": "Split bad-loop2 into two fixtures with one malformed field each. Include an otherwise valid loop with step.prs set to 3."
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-2",
+      "severity": "Minor",
+      "dimensions": [
+        "architecture"
+      ],
+      "file": "client/src/lib/findings.ts",
+      "line": 37,
+      "claim": "The board's verdict mapping matches the skill's free-text `verification` strings by prefix, with no shared constant. When the tests-sync census source was added, these strings were not updated, so a tests-sync settle shows as \"Closed\" while the same docs-sync settle shows as \"Docs-sync\".",
+      "evidence": "`verdictOf` only knows `t.startsWith('docs-sync') \\|\\| t.startsWith('left docs scope')`. Meanwhile `skills/audit/census-findings.mjs:192-195` writes `tests-sync plan removed`, `tests-sync: verified covered` and `tests-sync: no longer in scope`, and `:306` writes `${source.name}: duplicate of …` for both sources. A resolved tests-sync prior therefore falls through to `'closed'`, while the docs-sync twins from `:201-207` get the Docs-sync tile. `docs/subsystems/board.md:311` documents only the docs-sync prefixes.",
+      "failureScenario": "",
+      "verification": "verdictOf now maps the tests-sync prefix to a dedicated verdict at client/src/lib/findings.ts:43.",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/lib/findings.ts",
+          "v": "d37b56d07748b8e99bc42fbd091dcedd8781db1b"
+        },
+        {
+          "path": "skills/audit/census-findings.mjs",
+          "v": "5bac42b9c6e1eb4a68a6bee28dae44dc6c668895"
+        },
+        {
+          "path": "docs/subsystems/board.md"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-3",
+      "severity": "Minor",
+      "dimensions": [
+        "architecture"
+      ],
+      "file": "server/src/launches/launches.service.ts",
+      "line": 61,
+      "claim": "The launch layer gets its dimension list and scores by calling `RowsService.state()`. That builds the whole State page payload, including per-dim buckets, the last 5 measurements and their state folds. It does this on every `GET /rows/:id/live` poll and every launch, which is also why `LaunchesModule` has to import `RowsModule`.",
+      "evidence": "`context()` calls `this.rows.state(id).state?.dims` and only reads `status`/`score` from it. `rows.service.ts:73-76` → `repo-state.ts:104-150` re-reads `audits/` and runs `stateAfter` for up to 5 records each time. `useLiveRun.ts:6` polls this every 5 s while a run is live. The client builds the same `applicable`/`scores` context on its own (`client/src/views/State/RunModal.tsx:73-74`) for the shared `validateLaunchBody`, so the two sides of one launch contract work it out in two places.",
+      "failureScenario": "",
+      "verification": "LaunchesService.context at line 68 reads RepoStateReader.state directly and calls shared launchContext. It no longer builds the state page.",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/launches/launches.service.ts",
+          "v": "62369e394e5e7e88e944f3b633322fb8ff335165"
+        },
+        {
+          "path": "client/src/views/State/RunModal.tsx",
+          "v": "779255c843a80933fdc52a007f0f057f39ee25f6"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-4",
+      "severity": "Minor",
+      "dimensions": [
+        "architecture"
+      ],
+      "file": "skills/audit/census.mjs",
+      "line": 37,
+      "claim": "census.mjs combines traversal, analysis, tool execution, scope building and path predicates. Importing one predicate loads both external checkers.",
+      "evidence": "`reconcile.mjs:18` imports only `isDocPath` from `./census.mjs`. Loading it runs `census.mjs:37-54` (top-level `await import(\"../docs-sync/tools/provenance.mjs\")` and `\"../tests-sync/tools/tests-sync.mjs\"`). `scope.mjs:8-10` likewise takes `isSourceFile`/`testStem`/`sourceStem`/`extractRelativeSpecifiers` from it. `test-paths.mjs` already pulled out the test-path predicates; the doc and source predicates were left behind. Recent changes for different features all land in this one file (git log: #158 tests-sync, #153 docs scope, #63 docs-sync plan).",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/census.mjs",
+          "v": "cf8cf3039a6b707792daf50d4856d08a45d43581"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-5",
+      "severity": "Minor",
+      "dimensions": [
+        "architecture"
+      ],
+      "file": "skills/improve/loop.mjs",
+      "line": 32,
+      "claim": "Even status and abandon load the census through the driver’s static imports. A module-load failure in the audit pipeline prevents these independent operations.",
+      "evidence": "skills/improve/loop.mjs:32 imports loop-round.mjs, which imports loop-steps.mjs at line 9. skills/improve/loop-steps.mjs:9 imports Refusal and mergeSides from reconcile-land.mjs, which statically imports census.mjs at line 10.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/improve/loop.mjs",
+          "v": "150254bcf36708267cfe8658d632c65aa022f135"
+        },
+        {
+          "path": "skills/improve/loop-round.mjs",
+          "v": "c74365b05187f37ae762a789927e3bf7a4516666"
+        },
+        {
+          "path": "skills/improve/loop-steps.mjs",
+          "v": "a9ccc55776c770994125ba4df1a382022763ca93"
+        },
+        {
+          "path": "skills/audit/reconcile-land.mjs",
+          "v": "ac021ebf42bae543caf3d859c6985af198fd8388"
+        },
+        {
+          "path": "skills/audit/census.mjs",
+          "v": "cf8cf3039a6b707792daf50d4856d08a45d43581"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-6",
+      "severity": "Minor",
+      "dimensions": [
+        "architecture"
+      ],
+      "file": "skills/audit/reconcile.mjs",
+      "line": 18,
+      "claim": "reconcile.mjs imports the 1,811-line census.mjs for a single 6-line pure path predicate, `isDocPath` (census.mjs:794-799). That pulls census's top-level-await checker loads into a CLI that does no census work. This is the import shape test-paths.mjs was split out to avoid.",
+      "evidence": "skills/audit/test-paths.mjs:1-2: \"tests-sync must not import census.mjs (the census loads checkers with a top-level await import(), so that would deadlock)\". The test-path rules were moved into a dependency-free leaf for this reason, but the doc-path rule `isDocPath` stayed in census.mjs. So reconcile.mjs, used only at reconcile.mjs:51, now depends on census, provenance and tests-sync loading cleanly. Any future import of reconcile.mjs (or of the `isDocPath` predicate) from the tests-sync or docs-sync side would deadlock.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/reconcile.mjs",
+          "v": "4f69f4d9213d726c503597d56c6f0d83729537d9"
+        },
+        {
+          "path": "skills/audit/test-paths.mjs",
+          "v": "68ee0fda53b715c35799f5559b1ac40acf07aea0"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-7",
+      "severity": "Minor",
+      "dimensions": [
+        "architecture"
+      ],
+      "file": "skills/audit/reconcile-land.mjs",
+      "line": 13,
+      "claim": "reconcile-land.mjs and merge-ledger.mjs import each other in a cycle. Each also keeps its own copy of the \"same run outside `state`\" equality rule, and the two copies already differ.",
+      "evidence": "reconcile-land.mjs:13 imports `mergeLedgers` from merge-ledger.mjs, and merge-ledger.mjs:18 imports `Refusal`, `firstFreeNumber`, `mergeSides`, `readLedgerAt` and `rebuildState` from reconcile-land.mjs. Both files also carry their own `LEDGER_REL`, `git` and `reportPath` helpers (merge-ledger.mjs:60-77, reconcile-land.mjs:23-66) and their own `outsideState`. merge-ledger.mjs:90-91 excludes `state` and `reportPath` (\"a copy moved to a new name has its reportPath rewritten, and is still the same run\"). reconcile-land.mjs:91-98 excludes only `state`, and its duplicate-run-id Refusal at :127 compares with that narrower rule. A record that merge-ledger moved and whose reportPath it rewrote therefore counts as the same run in one module and a duplicate in the other.",
+      "failureScenario": "",
+      "verification": "re-checked by its auditor",
+      "status": "still-open",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/reconcile-land.mjs",
+          "v": "ac021ebf42bae543caf3d859c6985af198fd8388"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-8",
+      "severity": "Minor",
+      "dimensions": [
+        "fe-be"
+      ],
+      "file": "client/src/lib/format.ts",
+      "line": 12,
+      "claim": "The client works out whether a run was imported by matching its run id against a regex, because the API never sends that fact. That regex also matches real runs, so their time is hidden.",
+      "evidence": "The server knows `run.imported` (shared/types.ts:96), but `RunListItem` (shared/types.ts:213) and `TrendColumn` (shared/types.ts:237) do not carry it. So `runTime()` copies the format from the skill's legacy-chain.mjs:54 instead: `IMPORTED = /^\\d{8}T0000\\d{2}-nogit$/`. A real audit started outside git between 00:00:00 and 00:00:59 UTC gets an id like `20261210T000042-nogit` (ledger.mjs:109). That id matches, so `runTime` returns null and the run's time disappears from the run picker (RunHeader.tsx:85,118), the prior-run tile (RunTiles.tsx:73) and the Trends tooltips and columns (DimensionsTable.tsx:41,256; OpenBars.tsx:63,83).",
+      "failureScenario": "",
+      "verification": "runTime now uses the imported flag passed by the server, including on trend columns and prior runs.",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "client/src/lib/format.ts",
+          "v": "a045b1d4dac9e9bcb6149f5d8a852cd048add0d0"
+        },
+        {
+          "path": "shared/types.ts",
+          "v": "cba92b1a796cd8724bce45196349026949357fb3"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-9",
+      "severity": "Minor",
+      "dimensions": [
+        "fe-be"
+      ],
+      "file": "server/src/launches/launches.service.ts",
+      "line": 44,
+      "claim": "The run view the client draws and the launch gate that sends 409s read different sets of records. The client can show Run enabled for a launch the server will always refuse.",
+      "evidence": "`read()` drops any launch record or loop.json that fails `wellFormedLaunch` or `wellFormedLoop` (lines 44-48). It also passes the raw `l.loop`, which keeps only the loopId written inside the file. The gate `isRepoBusy` (skills/audit/launch-record.mjs:276-297) reads every record and stamps `loopId` from the folder name. Then `busyOf` (run-busy.ts:38) returns empty `busy` whenever `view.live` is false, \"whatever the gate found\". Case: a live launch record has one field of the wrong shape (e.g. `rounds` as a string). It is dropped from the view, so `live=false` and `busy.dims={}`. RunModal.tsx:192-193 then leaves Run enabled, but `create()` line 104 refuses it with 409 run-live. That breaks the RunView contract at shared/types.ts:345 (\"so a greyed control and the 409 it would draw read the same\"), and every retry gets the same refusal.",
+      "failureScenario": "",
+      "verification": "LaunchesService.live now derives both live and busy from the same gate as create, even if a record cannot draw a box.",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/launches/launches.service.ts",
+          "v": "62369e394e5e7e88e944f3b633322fb8ff335165"
+        },
+        {
+          "path": "skills/audit/launch-record.mjs",
+          "v": "ac424faa4fef02178c52089b9af1e7a5ef41008b"
+        },
+        {
+          "path": "shared/types.ts",
+          "v": "cba92b1a796cd8724bce45196349026949357fb3"
+        }
+      ]
+    },
+    {
+      "id": "F-20261217T203104-821b0e0-6",
+      "severity": "Minor",
+      "dimensions": [
+        "fe-be"
+      ],
+      "file": "client/src/hooks/useLiveRun.ts",
+      "line": 26,
+      "claim": "A single failed live read immediately after a successful launch can leave the board idle for the entire run.",
+      "evidence": "client/src/views/State/StateView.tsx:156 passes reload as the launch success callback. If that first request fails, useLiveRun silently retains the pre-launch idle view. The interval at client/src/hooks/useLiveRun.ts:43 starts only after a live response, so a visible tab with unchanged run set never retries until a visibility change or manual refresh.",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-17",
+      "cited": [
+        {
+          "path": "client/src/hooks/useLiveRun.ts",
+          "v": "f65d2c35dffa08a0e11e94c5751f29f3a80f6fe8"
+        },
+        {
+          "path": "client/src/views/State/StateView.tsx",
+          "v": "827ab20141b8300508482d8c964636e9dd95bb8d"
+        }
+      ],
+      "fix": "Schedule a bounded retry for failed post-launch reads, canceling it when the row changes or a newer request succeeds."
+    },
+    {
+      "id": "F-20261217T203104-821b0e0-7",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "test/bin/tailnet-script.test.ts",
+      "line": 55,
+      "claim": "A failed test listener leaves its setup promise pending until Jest times out.",
+      "evidence": "listen() only resolves on successful bind and has no error listener. With localhost binding denied, three tests each waited 30 seconds in the sandbox.",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-17",
+      "cited": [
+        {
+          "path": "test/bin/tailnet-script.test.ts",
+          "v": "eaaedc49ebdafed323f82d3c72252ac6f9c03f8c"
+        }
+      ],
+      "fix": "Reject on the server error event so the bind failure surfaces immediately."
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-10",
+      "severity": "Minor",
+      "dimensions": [
+        "runtime"
+      ],
+      "file": "skills/audit/launch-record.mjs",
+      "line": 86,
+      "claim": "updateLaunch waits for its lock with a synchronous Atomics.wait sleep. The board calls it on its single Node event loop, so POST /api/rows/:id/launches and POST /api/rows/:id/live/dismiss freeze every board request for up to LOCK_WAIT_MS (2 s) whenever the trace CLI or the /improve driver holds `<file>.lock`",
+      "evidence": "takeLock loops `sleep()` (:117) until the 2 s deadline (:81). The server calls it synchronously at server/src/launches/launches.service.ts:162,165,224. A lock left by a writer that crashed is reclaimed only after LOCK_STALE_MS (10 s), so every board write in that window blocks the whole server for 2 s and then fails.",
+      "failureScenario": "",
+      "verification": "LaunchesService now awaits updateLaunchAsync for both writes.",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/launch-record.mjs",
+          "v": "ac424faa4fef02178c52089b9af1e7a5ef41008b"
+        },
+        {
+          "path": "server/src/launches/launches.service.ts",
+          "v": "62369e394e5e7e88e944f3b633322fb8ff335165"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-11",
+      "severity": "Minor",
+      "dimensions": [
+        "runtime"
+      ],
+      "file": "server/src/launches/launches.service.ts",
+      "line": 165,
+      "claim": "After a spawn the board throws away updateLaunch's result. When the lock wait times out, the dashboard's sessionId (and at :162 the `failed` status after a refused spawn) is silently dropped. The record stays `starting`, and the repo reads as busy until the starting window runs out",
+      "evidence": "`lib.updateLaunch(made.file, 'board', ...)` returns `{ error }` on a busy lock (launch-record.mjs:129), and :162 and :165 ignore it. The dismiss route checks the same result at :224-226 (`if ('error' in written)`).",
+      "failureScenario": "",
+      "verification": "writeAfterSpawn retries and logs the second failure.",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "server/src/launches/launches.service.ts",
+          "v": "62369e394e5e7e88e944f3b633322fb8ff335165"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-12",
+      "severity": "Minor",
+      "dimensions": [
+        "runtime"
+      ],
+      "file": "skills/audit/launch-record.mjs",
+      "line": 57,
+      "claim": "Each GET /api/rows/:id/live, polled every 5 s while a run is live (client/src/hooks/useLiveRun.ts:6), reads and JSON.parses every launch record of every repo under `~/.audit-manager/launches`. It also reads every `improve/*/loop.json`, and does both twice per poll. Nothing ever prunes either folder, so the poll's cost grows with every launch ever made, across all repos",
+      "evidence": "listLaunches parses each file before filtering by repo (:66-75). listLoops parses every loop dir (:202-213). LaunchesService.live does both through `read()` (launches.service.ts:42-47) and again through `isRepoBusy` (:184). No code under skills/ or server/ deletes launch records or loop dirs. The cost is milliseconds at today's scale (dozens) and grows linearly with no bound.",
+      "failureScenario": "",
+      "verification": "Listing now uses a persistent read cache and pruning is available.",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/launch-record.mjs",
+          "v": "ac424faa4fef02178c52089b9af1e7a5ef41008b"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-13",
+      "severity": "Minor",
+      "dimensions": [
+        "runtime"
+      ],
+      "file": "skills/improve/loop.mjs",
+      "line": 1486,
+      "claim": "Loop dirs under `~/.audit-manager/improve/<loopId>/` are never removed. They hold each session's stream-json logs (`logs/*.jsonl`, appended at :235 and :436) and, for a halted or stopped loop, the round's worktree with its installed dependencies (\"worktree kept at\", :1198 and :1486). So `AM_HOME` disk use grows with every /improve run until the user deletes the dirs by hand",
+      "evidence": "Normal rounds remove their worktree (:1106), but a halted loop keeps it on purpose so it can resume. No code anywhere removes the loop dir or its logs, so in the end the filesystem fills and loop and launch writes fail (writeLaunch, loop-state saves).",
+      "failureScenario": "",
+      "verification": "The prune command handles loop directories and clean worktrees.",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/improve/loop.mjs",
+          "v": "150254bcf36708267cfe8658d632c65aa022f135"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-127",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/git.mjs",
+      "line": 47,
+      "claim": "coverage below threshold: lines 100%, branches 59%",
+      "evidence": "tests-sync: fresh e1711ea; uncovered 47,60,63,65,95-96",
+      "failureScenario": "",
+      "verification": "tests-sync: verified covered",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/git.mjs",
+          "v": "3006c58eeb6ccdd07620d5bd6f103661d514a5bd"
+        }
+      ],
+      "key": "tests-sync:skills/audit/git.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-129",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/identity.mjs",
+      "line": 27,
+      "claim": "coverage below threshold: lines 100%, branches 58%",
+      "evidence": "tests-sync: fresh e1711ea; uncovered 27,33,36",
+      "failureScenario": "",
+      "verification": "tests-sync: verified covered",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/identity.mjs",
+          "v": "155f1e106bf2e330acf053dce02745e5d4c9f0d8"
+        }
+      ],
+      "key": "tests-sync:skills/audit/identity.mjs"
+    },
+    {
+      "id": "F-20261210T230309-e0ecfc6-141",
+      "severity": "Minor",
+      "dimensions": [
+        "tests"
+      ],
+      "file": "skills/audit/register.mjs",
+      "line": 30,
+      "claim": "coverage below threshold: lines 100%, branches 48%",
+      "evidence": "tests-sync: fresh e1711ea; uncovered 30-31,44,53,55,66-67 (+12 more)",
+      "failureScenario": "",
+      "verification": "tests-sync: verified covered",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/register.mjs",
+          "v": "c819ad7cc6f795e9ddf8c68cc0d6bfc2bc852e8d"
+        }
+      ],
+      "key": "tests-sync:skills/audit/register.mjs"
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-42",
+      "severity": "Minor",
+      "dimensions": [
+        "docs"
+      ],
+      "file": "docs/subsystems/run-json.md",
+      "line": 159,
+      "claim": "The `key` row says a finding carries a key only when the census script filed it as `docs-sync:<doc path>`. It omits the `tests-sync:<path>` key, which the census script also files, so the record contract under-specifies a field that readers route on",
+      "evidence": "skills/audit/census-findings.mjs:25 defines `TESTS_PREFIX = \"tests-sync:\"`. Line 167 emits `{ key: \\`${TESTS_PREFIX}${row.path}\\`, severity: \"Minor\", ... }`, and line 103 maps that prefix to the `tests` dimension. docs/subsystems/audit-skill.md (Merge, verify, grade; Prior findings) documents both keyed sources, so the two docs contradict each other",
+      "failureScenario": "",
+      "verification": "The key row at line 160 now enumerates all three keys.",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "docs/subsystems/run-json.md",
+          "v": "22d202703ac7c3fbe4155623b6454030dbae28aa"
+        },
+        {
+          "path": "skills/audit/census-findings.mjs",
+          "v": "5bac42b9c6e1eb4a68a6bee28dae44dc6c668895"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-52",
+      "severity": "Minor",
+      "dimensions": [
+        "security"
+      ],
+      "file": "skills/audit/SKILL.md",
+      "line": 55,
+      "claim": "The run-state directory is a predictable path under the shared /tmp. SKILL.md creates it with a plain `mkdir -p`, with no check of who owns it or what its mode is. After that, the skill's helpers write into it with `fs.writeFileSync`, which follows symlinks. On a machine with more than one local user, another user can create the directory first, plant symlinks so the auditor's writes overwrite their own files, or edit the dispatch and findings files the run reads back.",
+      "evidence": "SKILL.md:54-55 builds `STATE=\"/tmp/audit-state/<abs-path with / turned into ->\"` and runs `mkdir -p \"$STATE\"`, which succeeds quietly on a directory someone else already made. grade.mjs:89 writes `grades.json` there with `fs.writeFileSync` (scope.mjs:391, reconcile.mjs:113, record.mjs:171 and census-findings.mjs:337 do the same), and checkpoint.mjs:97 appends with `appendFileSync`. Linux's `fs.protected_symlinks` does not help, because the links sit in a directory the attacker owns, not in sticky /tmp itself. Scenario: user B runs `mkdir -p /tmp/audit-state/home-A-proj && chmod 777` on it and plants `grades.json -> /home/A/.bashrc`. When A runs `/audit /home/A/proj`, step 5 replaces A's `.bashrc` with grades JSON. B can also rewrite `dispatch-<dim>.md` to inject instructions into A's auditor subagents. Contrast with census.mjs:1476, which uses `fs.mkdtempSync` for its own temp directory.",
+      "failureScenario": "",
+      "verification": "not re-checked",
+      "status": "carried-not-run",
+      "reason": "dimension not run",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "skills/audit/SKILL.md"
+        }
+      ]
+    },
+    {
+      "id": "F-20261217T203104-821b0e0-8",
+      "severity": "Minor",
+      "dimensions": [
+        "docs"
+      ],
+      "file": "README.md",
+      "line": 13,
+      "claim": "The README says a committed coverage stamp gates PRs.",
+      "evidence": "The workflow sets measure: true at .github/workflows/ci.yml:46. docs/workflows/ci.md:23 explains why CI ignores stale snapshots.",
+      "failureScenario": "",
+      "verification": "unverified",
+      "status": "new",
+      "firstSeen": "2026-12-17",
+      "cited": [
+        {
+          "path": "README.md",
+          "v": "67331c4e9d8c1e57dc585c09ba1436ee75fe499e"
+        },
+        {
+          "path": ".github/workflows/ci.yml"
+        },
+        {
+          "path": "docs/workflows/ci.md",
+          "v": "e54a6c438f4240e250a34c562d1fca689628ba02"
+        }
+      ],
+      "fix": "Describe on-demand coverage measurement and the optional snapshot separately."
+    },
+    {
+      "id": "F-20261217T203104-821b0e0-9",
+      "severity": "Minor",
+      "dimensions": [
+        "docs"
+      ],
+      "file": "CLAUDE.md",
+      "line": 1,
+      "claim": "not verified since 20ed805; its sources changed",
+      "evidence": "docs-sync: stale; changed: .github/workflows/ci.yml",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "new",
+      "firstSeen": "2026-12-17",
+      "cited": [
+        {
+          "path": "CLAUDE.md",
+          "v": "0d515144870ed5cf786b17a01d3c0e368dc17e9f"
+        }
+      ],
+      "key": "docs-sync:CLAUDE.md"
+    },
+    {
+      "id": "F-20261217T203104-821b0e0-10",
+      "severity": "Minor",
+      "dimensions": [
+        "docs"
+      ],
+      "file": "README.md",
+      "line": 1,
+      "claim": "not verified since 20ed805; its sources changed",
+      "evidence": "docs-sync: stale; changed: bin/ci-scope.js, bin/plugin-sync.js, skills/audit/import-legacy.mjs, skills/audit/register.mjs",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "new",
+      "firstSeen": "2026-12-17",
+      "cited": [
+        {
+          "path": "README.md",
+          "v": "67331c4e9d8c1e57dc585c09ba1436ee75fe499e"
+        }
+      ],
+      "key": "docs-sync:README.md"
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-43",
+      "severity": "Minor",
+      "dimensions": [
+        "docs"
+      ],
+      "file": "backlog/README.md",
+      "line": 3,
+      "claim": "The README describes a file-based backlog: every item is a Markdown file in `<section>/open/` or `done/` (bugs, ideas, tasks, refactors, out-of-scope), and `started:` frontmatter is set by `start <id>`. The store is now backed by GitHub issues and none of those section directories exist, so a reader following the README looks for files that are not there",
+      "evidence": "backlog/source.json is `{ \"kind\": \"github\", \"repo\": \"futin/audit-manager\" }`, added by commit d666d73 \"chore: back the backlog with GitHub issues\". `ls backlog` shows only README.md and source.json, with no bugs/, ideas/, tasks/, refactors/ or out-of-scope/ directories",
+      "failureScenario": "",
+      "verification": "left docs scope (docs-sync plan)",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "backlog/README.md"
+        }
+      ]
+    },
+    {
+      "id": "F-20261210T203047-7a420f5-41",
+      "severity": "Minor",
+      "dimensions": [
+        "docs"
+      ],
+      "file": "docs/overview.md",
+      "line": 70,
+      "claim": "The \"/improve drives /audit, one way\" bullet says `skills/improve/` imports a fixed set of nine `skills/audit/` modules (grade, dimensions, run-schema, report-name, cli, git, identity, register, launch-record). It leaves out `reconcile-land` and `state`, which the driver also imports, so a reader would trust an allowlist that is incomplete",
+      "evidence": "skills/improve/loop.mjs:25 imports `Refusal, mergeSides` from \"../audit/reconcile-land.mjs\" and loop.mjs:27 imports `storedState` from \"../audit/state.mjs\". The module-graph test's IMPROVE_AUDIT_IMPORTS (skills/audit/test/module-graph.test.mjs:70) lists 11 modules, and docs/subsystems/improve-skill.md:118 correctly says \"eleven\". overview.md's docs-sync sources do not include skills/improve/, so a stamp check will not catch this drift",
+      "failureScenario": "",
+      "verification": "left docs scope (docs-sync plan)",
+      "status": "resolved",
+      "firstSeen": "2026-12-10",
+      "cited": [
+        {
+          "path": "docs/overview.md"
+        },
+        {
+          "path": "skills/improve/loop.mjs",
+          "v": "150254bcf36708267cfe8658d632c65aa022f135"
+        },
+        {
+          "path": "skills/audit/test/module-graph.test.mjs",
+          "v": "f7df77b3ccc3044d2a498d7805c16b2adf36e86f"
+        },
+        {
+          "path": "docs/subsystems/improve-skill.md"
+        }
+      ]
+    },
+    {
+      "id": "F-20261217T203104-821b0e0-11",
+      "severity": "Minor",
+      "dimensions": [
+        "docs"
+      ],
+      "file": "docs/subsystems/improve-json.md",
+      "line": 1,
+      "claim": "not verified since 20ed805; its sources changed",
+      "evidence": "docs-sync: stale; changed: skills/improve/loop-cli.mjs, skills/improve/loop-context.mjs, skills/improve/loop-round.mjs, skills/improve/loop-state.mjs, skills/improve/loop-steps.mjs (+2 more)",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "new",
+      "firstSeen": "2026-12-17",
+      "cited": [
+        {
+          "path": "docs/subsystems/improve-json.md",
+          "v": "a762c125a1a1e9422ac0fe0703e7e344f71a7ef4"
+        }
+      ],
+      "key": "docs-sync:docs/subsystems/improve-json.md"
+    },
+    {
+      "id": "F-20261217T203104-821b0e0-12",
+      "severity": "Minor",
+      "dimensions": [
+        "docs"
+      ],
+      "file": "docs/subsystems/run-json.md",
+      "line": 1,
+      "claim": "not verified since 20ed805; its sources changed",
+      "evidence": "docs-sync: stale; changed: server/src/rows/rows.service.ts, server/src/rows/trends.ts, shared/types.ts, skills/audit/import-legacy.mjs, skills/audit/run-schema.mjs (+2 more)",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "new",
+      "firstSeen": "2026-12-17",
+      "cited": [
+        {
+          "path": "docs/subsystems/run-json.md",
+          "v": "22d202703ac7c3fbe4155623b6454030dbae28aa"
+        }
+      ],
+      "key": "docs-sync:docs/subsystems/run-json.md"
+    },
+    {
+      "id": "F-20261217T203104-821b0e0-13",
+      "severity": "Minor",
+      "dimensions": [
+        "docs"
+      ],
+      "file": "docs/workflows/ci.md",
+      "line": 1,
+      "claim": "not verified since 20ed805; its sources changed",
+      "evidence": "docs-sync: stale; changed: .github/workflows/ci.yml, bin/ci-scope.js",
+      "failureScenario": "",
+      "verification": "census-verified",
+      "status": "new",
+      "firstSeen": "2026-12-17",
+      "cited": [
+        {
+          "path": "docs/workflows/ci.md",
+          "v": "e54a6c438f4240e250a34c562d1fca689628ba02"
+        }
+      ],
+      "key": "docs-sync:docs/workflows/ci.md"
+    }
+  ],
+  "cost": {
+    "agents": 0,
+    "auditors": {
+      "inputTotal": 0,
+      "input": 0,
+      "cacheRead": 0,
+      "cacheCreation": 0,
+      "output": 0,
+      "messages": 0,
+      "toolCalls": 0,
+      "peakContext": 0,
+      "compacted": 0
+    },
+    "skeptics": {
+      "inputTotal": 0,
+      "input": 0,
+      "cacheRead": 0,
+      "cacheCreation": 0,
+      "output": 0,
+      "messages": 0,
+      "toolCalls": 0,
+      "peakContext": 0,
+      "compacted": 0
+    }
+  },
+  "state": {
+    "basis": [
+      "20261201T121802-0740b62",
+      "20261201T130436-f4529f2",
+      "20261201T175802-c09911f",
+      "20261201T181922-c09911f",
+      "20261202T201532-000670a",
+      "20261204T113352-7413590",
+      "20261204T113809-7413590",
+      "20261204T155936-bd17e73",
+      "20261204T160940-dae7079",
+      "20261204T161951-7bb64d0",
+      "20261204T222829-a64ea4d",
+      "20261205T095806-a8203d5",
+      "20261205T213051-d8fa463",
+      "20261205T214502-205a8aa",
+      "20261205T215737-740e2b4",
+      "20261205T220816-701aeb2",
+      "20261206T140500-e3fbfdb",
+      "20261207T224038-1fc7362",
+      "20261210T203047-7a420f5",
+      "20261210T230309-e0ecfc6",
+      "20261210T232129-ff9f6f0",
+      "20261210T233749-10b6780",
+      "20261211T133626-84fc30e",
+      "20261211T140325-15394e8",
+      "20261211T142600-496d209",
+      "20261211T144604-6e856aa",
+      "20261211T151542-10a35af",
+      "20261211T191913-9c2c5b6",
+      "20261211T195542-be35dd9",
+      "20261211T201415-bab4e31",
+      "20261211T203451-e1711ea",
+      "20261217T203104-821b0e0"
+    ],
+    "overall": {
+      "grade": "C",
+      "score": 60,
+      "heldBy": "bugs"
+    },
+    "dims": {
+      "architecture": {
+        "status": "measured",
+        "depth": "audit",
+        "score": 84,
+        "grade": "B",
+        "C": 0,
+        "I": 0,
+        "M": 4,
+        "runId": "20261217T203104-821b0e0",
+        "commit": "821b0e0100918712a09e5c245ee8a4c843dc1e8e",
+        "tier": "deep",
+        "inScope": 168,
+        "readShare": 0.339,
+        "changedSince": 0
+      },
+      "fe-be": {
+        "status": "measured",
+        "depth": "audit",
+        "score": 74,
+        "grade": "C",
+        "C": 0,
+        "I": 1,
+        "M": 1,
+        "runId": "20261217T203104-821b0e0",
+        "commit": "821b0e0100918712a09e5c245ee8a4c843dc1e8e",
+        "tier": "deep",
+        "inScope": 107,
+        "readShare": 0.607,
+        "changedSince": 0
+      },
+      "runtime": {
+        "status": "measured",
+        "depth": "audit",
+        "score": 63,
+        "grade": "C",
+        "C": 0,
+        "I": 2,
+        "M": 0,
+        "runId": "20261217T203104-821b0e0",
+        "commit": "821b0e0100918712a09e5c245ee8a4c843dc1e8e",
+        "tier": "deep",
+        "inScope": 171,
+        "readShare": 0.07,
+        "changedSince": 0
+      },
+      "tests": {
+        "status": "measured",
+        "depth": "audit",
+        "score": 50,
+        "grade": "D",
+        "C": 0,
+        "I": 1,
+        "M": 15,
+        "runId": "20261217T203104-821b0e0",
+        "commit": "821b0e0100918712a09e5c245ee8a4c843dc1e8e",
+        "tier": "deep",
+        "inScope": 202,
+        "readShare": 0.658,
+        "changedSince": 0
+      },
+      "docs": {
+        "status": "measured",
+        "depth": "audit",
+        "score": 78,
+        "grade": "B",
+        "C": 0,
+        "I": 0,
+        "M": 6,
+        "runId": "20261217T203104-821b0e0",
+        "commit": "821b0e0100918712a09e5c245ee8a4c843dc1e8e",
+        "tier": "deep",
+        "inScope": 6,
+        "readShare": 1,
+        "changedSince": 0
+      },
+      "bugs": {
+        "status": "measured",
+        "depth": "audit",
+        "score": 45,
+        "grade": "D",
+        "C": 0,
+        "I": 4,
+        "M": 0,
+        "runId": "20261217T203104-821b0e0",
+        "commit": "821b0e0100918712a09e5c245ee8a4c843dc1e8e",
+        "tier": "deep",
+        "inScope": 168,
+        "readShare": 0.607,
+        "changedSince": 0
+      },
+      "security": {
+        "status": "not-applicable",
+        "reason": "excluded from review",
+        "runId": "20261217T203104-821b0e0"
+      },
+      "db": {
+        "status": "measured",
+        "depth": "audit",
+        "score": 100,
+        "grade": "A",
+        "C": 0,
+        "I": 0,
+        "M": 0,
+        "runId": "20261217T203104-821b0e0",
+        "commit": "821b0e0100918712a09e5c245ee8a4c843dc1e8e",
+        "tier": "deep",
+        "inScope": 169,
+        "readShare": 0.006,
+        "changedSince": 0
+      }
+    }
+  }
+}
