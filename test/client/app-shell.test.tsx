@@ -434,6 +434,48 @@ describe('App shell row refresh', () => {
   });
 });
 
+describe('App shell Settings Remove', () => {
+  afterEach(() => cleanup());
+
+  it('refreshes the rows only, so a Settings save still in flight is never overwritten by a settings read', async () => {
+    window.location.hash = '#/settings';
+    localStorage.clear();
+    await new Promise((r) => setTimeout(r, 0));
+    let releasePut: (v: unknown) => void = () => undefined;
+    const heldPut = new Promise((r) => (releasePut = r));
+    let settingsGets = 0;
+    const fetchMock = jest.fn((url: string, init?: { method?: string }) => {
+      const method = init?.method ?? 'GET';
+      if (url === '/api/meta') return json(meta);
+      if (url === '/api/releases') return json(NO_RELEASES);
+      if (url === '/api/rows') return json({ registry: { readable: true }, rows: [row('a1', 'ixray', 0)] });
+      if (url === '/api/settings' && method === 'PUT') return heldPut.then(() => json({ ...settings, staleDays: 30 }));
+      // A settings read after the first answers the pre-save value, and only once the PUT has answered: the order that loses the save.
+      if (url === '/api/settings') return settingsGets++ === 0 ? json(settings) : heldPut.then(() => new Promise((r) => setTimeout(r, 5))).then(() => json(settings));
+      if (url === '/api/registry') return json({ readable: true, entries: [{ id: 'a1', name: 'ixray', scope: '', path: '/p/ixray', registeredAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-02T00:00:00Z', folderFound: true }] });
+      if (url === '/api/registry/a1' && method === 'DELETE') return Promise.resolve({ ok: true, status: 204, headers: { get: () => null }, json: () => Promise.reject(new Error('empty')), text: () => Promise.resolve('') });
+      return json({ message: 'nope' }, 404);
+    });
+    (global as unknown as { fetch: unknown }).fetch = fetchMock;
+    render(<App />);
+    const select = await screen.findByRole('combobox', { name: 'Stale after' });
+    await waitFor(() => expect(select).toHaveValue('14'));
+    fireEvent.change(select, { target: { value: '30' } });
+    const tableRow = (await screen.findByText('/p/ixray')).closest('tr') as HTMLElement;
+    fireEvent.click(within(tableRow).getByRole('button', { name: 'Remove' }));
+    await act(async () => {
+      fireEvent.click(within(tableRow).getByRole('button', { name: 'Remove' }));
+    });
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([u, init]) => u === '/api/registry/a1' && init?.method === 'DELETE')).toHaveLength(1));
+    await act(async () => {
+      releasePut(undefined);
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(screen.getByRole('combobox', { name: 'Stale after' })).toHaveValue('30');
+    expect(fetchMock.mock.calls.filter(([u, init]) => u === '/api/settings' && (init?.method ?? 'GET') === 'GET')).toHaveLength(1);
+  });
+});
+
 describe('App shell request cancellation and timeout', () => {
   beforeEach(() => {
     window.location.hash = '#/';

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { RegistryView } from '../../../../shared/types';
 import { getJson, sendJson } from '../../lib/api';
 
-/** Registered repos: one row per registry entry. Remove is an inline two-step confirm; the shell reloads after a success so the rail and Overview follow. */
+/** Registered repos: one row per registry entry. Remove is an inline two-step confirm; the shell refreshes its rows after a success so the rail and Overview follow. */
 export function ReposPane({ onChanged }: { onChanged: () => void | Promise<void> }) {
   const [view, setView] = useState<RegistryView | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);

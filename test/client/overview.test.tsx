@@ -319,4 +319,26 @@ describe('Overview in the app', () => {
     expect(gridNames()[0]).toContain('alpha');
     expect(fetchMock.mock.calls.some((c) => (c as unknown[])[1] && ((c as unknown[])[1] as { method?: string }).method === 'PUT')).toBe(false);
   });
+
+  it('keeps the picked sort in the hash, so a reload or a copied URL opens on it', async () => {
+    window.location.hash = '#/';
+    const rows: RowsResponse = { registry: { readable: true }, rows: [ok('a', 'alpha', { grade: 'A', score: 93 }), ok('b', 'beta', { grade: 'F', score: 20 })] };
+    (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string) => json(url === '/api/meta' ? meta : url === '/api/rows' ? rows : settings));
+    render(<App />);
+    await screen.findAllByText('beta');
+    fireEvent.click(screen.getByRole('button', { name: 'Name' }));
+    expect(window.location.hash).toBe('#/?sort=name');
+  });
+
+  it('opens at #/?sort=name sorted by name, whatever the saved Overview sort', async () => {
+    window.location.hash = '#/?sort=name';
+    await new Promise((r) => setTimeout(r, 0));
+    const rows: RowsResponse = { registry: { readable: true }, rows: [ok('a', 'alpha', { grade: 'A', score: 93 }), ok('b', 'beta', { grade: 'F', score: 20 })] };
+    (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string) => json(url === '/api/meta' ? meta : url === '/api/rows' ? rows : { ...settings, overviewSort: 'worst' }));
+    render(<App />);
+    await screen.findAllByText('beta');
+    const gridNames = () => screen.getAllByRole('row').slice(1).map((r) => r.textContent);
+    await waitFor(() => expect(gridNames()[0]).toContain('alpha'));
+    expect(screen.getByRole('button', { name: 'Name' })).toHaveAttribute('aria-pressed', 'true');
+  });
 });

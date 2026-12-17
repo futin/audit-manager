@@ -48,6 +48,7 @@ const runsList = (...days: [string, string, Partial<RunListItem>?][]): RunListIt
     overall: { grade: 'B', score: null, heldBy: null, regraded: null },
     open: { C: 0, I: 0, M: 0 },
     measured: { dims: [], all: false },
+    imported: false,
     ...over
   }));
 
@@ -87,8 +88,9 @@ afterEach(() => {
 const A = '20261127T090000-a0a0a0a';
 const C1 = '20261130T080000-c0ffee1';
 const C2 = '20261130T101500-c0ffee2';
-/** An imported record's runId: no time of day. */
+/** An imported record's runId; the API's `imported` flag, never the id, is what hides its time of day. */
 const I = '20261130T000001-nogit';
+const IMPORTED_BLOCK = { from: 'x.md', at: '2026-12-01' };
 const three = () => runsList([A, '2026-11-27'], [C1, '2026-11-30'], [C2, '2026-11-30']);
 
 const summary = () => screen.getByRole('region', { name: 'Run summary' });
@@ -121,8 +123,8 @@ describe('RunView header', () => {
   });
 
   it("an imported record's chip reads the day alone", async () => {
-    const run = { ...strippedRun(), runId: I };
-    mockApi({ detail: detailOf(run), runs: runsList([I, '2026-11-30']) });
+    const run = { ...strippedRun(), runId: I, imported: IMPORTED_BLOCK };
+    mockApi({ detail: detailOf(run), runs: runsList([I, '2026-11-30', { imported: true }]) });
     renderRun(okRow(I), { runId: I });
     await loaded();
     expect(screen.getByRole('button', { name: '30 Nov 2026' })).toBeInTheDocument();
@@ -419,7 +421,7 @@ describe('RunView summary tiles', () => {
   });
 
   it('prior run: day and time, linking to that run', async () => {
-    await show(baseRun(), { prior: { runId: A, runDay: '2026-11-27' } });
+    await show(baseRun(), { prior: { runId: A, runDay: '2026-11-27', imported: false } });
     const v = value(tile('prior run'));
     expect(v).toHaveTextContent(/^27 Nov 10:00$/);
     expect(v.querySelector('i')?.textContent).toBe(' 10:00');
@@ -449,7 +451,7 @@ describe('RunView summary tiles', () => {
   });
 
   it('an imported record: dashes, no time, and no null, NaN or dangling separator anywhere', async () => {
-    await show({ ...strippedRun(), runId: I });
+    await show({ ...strippedRun(), runId: I, imported: IMPORTED_BLOCK });
     for (const label of ['overall · this run', 'mode', 'source LOC', 'input tokens', 'prior run']) expect(value(tile(label))).toHaveTextContent(/^–$/);
     for (const label of ['overall · this run', 'mode', 'source LOC', 'input tokens']) noTip(tile(label));
     const text = summary().textContent ?? '';
@@ -1101,8 +1103,8 @@ describe('RunView run picker', () => {
   });
 
   it('an imported record in the list shows its day without a time everywhere', async () => {
-    const runs = runsList([A, '2026-11-27'], [I, '2026-11-30'], [C1, '2026-11-30'], [C2, '2026-11-30']);
-    await loadAt(C1, runs, { prior: { runId: I, runDay: '2026-11-30' } });
+    const runs = runsList([A, '2026-11-27'], [I, '2026-11-30', { imported: true }], [C1, '2026-11-30'], [C2, '2026-11-30']);
+    await loadAt(C1, runs, { prior: { runId: I, runDay: '2026-11-30', imported: true } });
     const older = screen.getByRole('link', { name: 'Older run' });
     expect(older).toHaveAttribute('href', `#/r/cad/run/${I}`);
     expect(older).toHaveAccessibleDescription('Older run · 30 Nov');

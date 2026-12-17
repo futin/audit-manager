@@ -86,7 +86,8 @@ export class RowsService {
         tier: rec.run.tier ?? null,
         overall: overallView(rec),
         open: openCounts(rec.run.findings),
-        measured: { dims: reader.measuredDims(rec.run), all: after ? this.skill.state.measuredAll(after, rec.run) : false }
+        measured: { dims: reader.measuredDims(rec.run), all: after ? this.skill.state.measuredAll(after, rec.run) : false },
+        imported: rec.run.imported !== undefined
       };
     });
   }
@@ -100,7 +101,7 @@ export class RowsService {
       run,
       runDay,
       file,
-      prior: before ? { runId: before.run.runId, runDay: before.runDay } : null,
+      prior: before ? { runId: before.run.runId, runDay: before.runDay, imported: before.run.imported !== undefined } : null,
       open: openCounts(run.findings),
       mode: modeOf(run, this.skill.DIMENSIONS),
       regraded: record.regraded ?? null,

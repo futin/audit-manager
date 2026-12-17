@@ -38,7 +38,7 @@ function change(cells: Cell[]): { text: string; tone: 'up' | 'down' | 'eq'; from
 
 /** The hover text of a point or a score tile: `<day> <time> · <grade> <score>`, with the kept tail when the state carried the score. */
 function tipOf(col: TrendColumn, c: Cell, today: string): string {
-  const when = dayTime(col.runDay, col.runId, today);
+  const when = dayTime(col.runDay, col.runId, col.imported, today);
   if (!scored(c)) return `${when} · not measured`;
   return `${when} · ${c.grade ?? '–'} ${c.score}${c.carried ? KEPT_TAIL : ''}`;
 }
@@ -192,7 +192,7 @@ export function DimensionsTable({ columns, dims, bands, today }: { columns: Tren
     const last = r.overall
       ? 'every run'
       : lastI !== -1
-        ? dayTime(columns[lastI].runDay, columns[lastI].runId, today)
+        ? dayTime(columns[lastI].runDay, columns[lastI].runId, columns[lastI].imported, today)
         : r.cells.some(scored)
           ? 'before this range'
           : 'never measured';
@@ -253,7 +253,7 @@ export function DimensionsTable({ columns, dims, bands, today }: { columns: Tren
                 {columns.map((c, i) => (
                   <div role="columnheader" key={c.runId + i} className={firstOfDay[i] && i > 0 ? 'h tr-runh ds' : 'h tr-runh'}>
                     <span>{firstOfDay[i] ? formatDay(c.runDay, today) : ''}</span>
-                    <i>{(perDay.get(c.runDay) ?? 0) > 1 ? (runTime(c.runId) ?? '') : ''}</i>
+                    <i>{(perDay.get(c.runDay) ?? 0) > 1 ? (runTime(c.runId, c.imported) ?? '') : ''}</i>
                   </div>
                 ))}
                 <div aria-hidden="true" className="h" />

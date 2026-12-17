@@ -61,7 +61,7 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | RS | Settings | Overview sort | "Newest run" | "Newest measurement", the Main board's word: the sort orders repos by their newest record, and both views share one label |
 | RT | Run, RunFinding, Trends | skeptic verdict | upheld whenever the finding has a `verification` text | read from `status` and the exact `verification` strings the skill writes (`unverified`, `census-verified`, `re-checked by its auditor`, `not re-checked…`, the docs-sync texts, a skeptic's reason); a resolved finding's text is shown neutrally; the spec's verdict table |
 | RT | RunFinding | blocks after Verification | none | **Fix** when the finding has one, and **Cited files** as location chips with their short version |
-| RT | Run, Pickers, Trends | time of day | sample times | the runId's UTC stamp in the browser's local time; an imported record's runId (`T0000NN-nogit`) shows the day alone |
+| RT | Run, Pickers, Trends | time of day | sample times | the runId's UTC stamp in the browser's local time; an imported record (the API's `imported` flag, never the runId's shape) shows the day alone |
 | RT | Pickers | presets | Latest run, First run | same: "Previous run" is dropped, ‹ › replace it |
 | RT | Trends | input tokens tile hover | "Auditors + skeptics, all 8 runs in range." | same, or "…, k of N runs in range; N−k carry no cost." when imported runs have none |
 | RT | Trends | Lines / Scores | Lines on | Lines is the default and is not remembered |

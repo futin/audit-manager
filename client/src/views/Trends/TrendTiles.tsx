@@ -67,7 +67,7 @@ export function TrendTiles({ columns, aging, rowId, today, dims }: { columns: Tr
           value={last.overallScore ?? '–'}
           label="state now"
           href={routeHref({ view: 'state', rowId })}
-          tip={`The repo's state after the newest run in range, ${dayTime(last.runDay, last.runId, today)}.`}
+          tip={`The repo's state after the newest run in range, ${dayTime(last.runDay, last.runId, last.imported, today)}.`}
         />
         <StatTile value={ch.value} label={ch.label} tip={ch.tip} />
         <StatTile value={columns.length} suffix={unit(columns.length, 'run')} label={`over ${plural(days, 'day')}`} tip={runsTip} />

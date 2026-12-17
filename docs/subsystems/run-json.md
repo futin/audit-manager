@@ -42,7 +42,8 @@ A field the report needs and this page lacks is added here first, then to the co
 | `state` | object | Optional. The repo's state as of this run; see *`state`*. Absent on records from before it existed and on imported records. |
 
 An imported record holds only what its markdown report states. Its `runId` is `<YYYYMMDD>T0000<NN>-nogit`, `NN` being the report's 0-based position
-among that day's reports. `commit` and `cost` are null, `mode` is `{}`, every dimension's `buckets` is null, `cited` entries carry no `v`, and
+among that day's reports — a shape a real non-git run started in the first minute after 00:00 UTC also has, so readers tell an imported record by its
+`imported` block, never by its `runId`. `commit` and `cost` are null, `mode` is `{}`, every dimension's `buckets` is null, `cited` entries carry no `v`, and
 `census.loc` is null when the report gave no LOC total. A finding whose location has no line number has no `line` key. Because no cited file has a
 version, the next `/audit` that reads the record as its prior routes every one of its findings to an auditor (`reconcile.mjs`), as it does for a
 markdown prior.
@@ -150,7 +151,7 @@ Array in report order — *checked:* an array. Each:
 | `file`, `line` | Where the defect is. |
 | `claim`, `evidence` | The auditor's line fields, verbatim. |
 | `failureScenario` | Concrete inputs or state that go wrong. |
-| `verification` | The skeptic's verdict text (`UPHELD` reason, refutation, or `census-verified`). |
+| `verification` | The skeptic's verdict text (`UPHELD` reason, refutation, or `census-verified`); `not re-checked[ — <source> unavailable]` on a carried finding. A keyed `resolved` finding the census settled carries a text starting with its source — `<source>: <verdict>` (`docs-sync: verified current`, `docs-sync: within budget`, `docs-sync: doc missing`, `docs-sync: no longer planned`, `tests-sync: verified covered`, `tests-sync: no longer in scope`, `<source>: duplicate of <id>`), `<source> plan removed`, or `left docs scope (docs-sync plan)`, with source `docs-sync` \| `tests-sync`. The board reads that prefix to name the settle's source. |
 | `status` | *checked.* `new` \| `still-open` (re-checked) \| `carried-unchanged` (every cited file skipped and unchanged; for a keyed finding, the census could not re-check it this run) \| `carried-not-run` \| `resolved` \| `refuted`. |
 | `reason` | *checked* for `carried-not-run`: `dimension not run` \| `auditor at line cap`. |
 | `firstSeen` | Date the defect was first reported: the routed prior's `firstSeen` (`priors-routed.json`), else this run's date. |

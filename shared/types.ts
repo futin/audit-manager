@@ -220,13 +220,16 @@ export type RunListItem = {
   open: Counts;
   /** `dims`: the dimensions the record ran and scored, in skill order. `all`: it measured every dimension applicable in the state after it. */
   measured: { dims: string[]; all: boolean };
+  /** True for a record `legacy-chain.mjs` imported (`run.imported` set); the board hides its time of day, which the import made up. */
+  imported: boolean;
 };
 
 export type RunDetail = {
   run: Run;
   runDay: string;
   file: string;
-  prior: { runId: string; runDay: string } | null;
+  /** `imported`: as on `RunListItem`. */
+  prior: { runId: string; runDay: string; imported: boolean } | null;
   open: Counts;
   mode: Mode;
   regraded: { printed: string | null } | null;
@@ -252,6 +255,8 @@ export type TrendColumn = {
   open: Counts;
   /** `cost.auditors.inputTotal + cost.skeptics.inputTotal`; null when the record has no cost (imported records). */
   inputTokens: number | null;
+  /** As on `RunListItem`. */
+  imported: boolean;
 };
 
 export type AgingItem = {

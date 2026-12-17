@@ -10,7 +10,7 @@ import { SideRail } from './components/SideRail';
 import { DisplaySettingsProvider } from './hooks/useDisplaySettings';
 import { useBoardSettings } from './hooks/useBoardSettings';
 import { ApiDownError, getJson, isAbort } from './lib/api';
-import { useRoute } from './lib/route';
+import { routeHref, useRoute } from './lib/route';
 import { sortRows, type OverviewSort } from './lib/rows';
 import { OverviewView } from './views/Overview/OverviewView';
 import { RunView } from './views/Run/RunView';
@@ -29,9 +29,15 @@ function Shell() {
   const [data, setData] = useState<Data | null>(null);
   const [down, setDown] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  // `null` until the reader picks one: the Overview starts from the saved setting, and changing it there never writes it back.
+  // `null` until the reader picks one: the Overview starts from the saved setting, and changing it there never writes it back. A pick also goes into the
+  // hash (`#/?sort=…`), as Trends keeps its range, so a reload or a copied URL opens on it; the hash wins on the Overview, the pick keeps the rail's order
+  // on the other views.
   const [pickedSort, setPickedSort] = useState<OverviewSort | null>(null);
-  const sort: OverviewSort = pickedSort ?? board.settings?.overviewSort ?? DEFAULT_BOARD_SETTINGS.overviewSort;
+  const sort: OverviewSort = (route.view === 'overview' ? route.sort : undefined) ?? pickedSort ?? board.settings?.overviewSort ?? DEFAULT_BOARD_SETTINGS.overviewSort;
+  const pickSort = useCallback((next: OverviewSort) => {
+    setPickedSort(next);
+    window.location.hash = routeHref({ view: 'overview', sort: next });
+  }, []);
   // The version chip and What's new drawer: ui-kit reads /api/releases, keeps the unseen dot and the drawer's open state.
   const whatsNew = useWhatsNew({ storageKey: RELEASES_LAST_SEEN_KEY });
 
@@ -58,12 +64,16 @@ function Shell() {
     }
   }, [board.load]);
 
-  // Initial load, Retry and a Settings Remove all come through here.
+  // Initial load and Retry come through here: both need the board settings.
   const load = useCallback(() => fetchRows(true), [fetchRows]);
 
-  // Mirrors whether the board settings have loaded, for the background refresh below. A ref, not a dep, so a settings change never re-registers the listeners.
+  // Mirrors whether the board settings have loaded, for the refreshes below. A ref, not a dep, so a settings change never re-registers the listeners.
   const haveSettings = useRef(false);
   haveSettings.current = board.settings !== null;
+
+  // The background refresh and a Settings Remove: rows-only once the settings have loaded. A registry removal cannot change `/api/settings`, and a settings
+  // GET bypasses useBoardSettings' save queue, so it could land after a pending PUT and put the control back on the pre-save value.
+  const refreshRows = useCallback(() => void fetchRows(!haveSettings.current), [fetchRows]);
 
   useEffect(() => {
     void load();
@@ -74,17 +84,16 @@ function Shell() {
   // resolving to the same stale runId. Until the settings have loaded (a first load that failed and recovered here rather than through Retry), each
   // refresh asks for them too; once they have, it stays rows-only, so it never races a pending Settings save with a GET.
   useEffect(() => {
-    const refresh = () => void fetchRows(!haveSettings.current);
     const onVisible = () => {
-      if (document.visibilityState === 'visible') refresh();
+      if (document.visibilityState === 'visible') refreshRows();
     };
-    window.addEventListener('hashchange', refresh);
+    window.addEventListener('hashchange', refreshRows);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
-      window.removeEventListener('hashchange', refresh);
+      window.removeEventListener('hashchange', refreshRows);
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [fetchRows]);
+  }, [refreshRows]);
 
   const rows = data?.rows.rows ?? [];
   // The error boundary's reset key: any navigation clears a page that failed to draw.
@@ -110,7 +119,7 @@ function Shell() {
                 {failure}
               </p>
             ) : data && route.view === 'overview' ? (
-              <OverviewView rows={data.rows.rows} meta={data.meta} staleDays={board.settings?.staleDays ?? DEFAULT_BOARD_SETTINGS.staleDays} sort={sort} onSort={setPickedSort} />
+              <OverviewView rows={data.rows.rows} meta={data.meta} staleDays={board.settings?.staleDays ?? DEFAULT_BOARD_SETTINGS.staleDays} sort={sort} onSort={pickSort} />
             ) : data && route.view === 'state' ? (
               <StateView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} staleDays={board.settings?.staleDays ?? DEFAULT_BOARD_SETTINGS.staleDays} firmReadPct={board.settings?.firmReadPct ?? DEFAULT_BOARD_SETTINGS.firmReadPct} />
             ) : data && route.view === 'run' ? (
@@ -124,7 +133,7 @@ function Shell() {
                 defaultRange={board.settings?.trendsRange ?? DEFAULT_BOARD_SETTINGS.trendsRange}
               />
             ) : data && route.view === 'settings' ? (
-              <SettingsView board={board} meta={data.meta} onRegistryChanged={load} />
+              <SettingsView board={board} meta={data.meta} onRegistryChanged={refreshRows} />
             ) : null}
           </ErrorBoundary>
         </div>
