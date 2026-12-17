@@ -220,7 +220,42 @@ test("transcriptUsage counts each message.id once", () => {
   const rec = (id, usage) => JSON.stringify({ type: "assistant", message: { id, role: "assistant", content: [], usage } });
   const u = { input_tokens: 10, cache_read_input_tokens: 100, cache_creation_input_tokens: 5, output_tokens: 7 };
   const j = [rec("m1", u), rec("m1", u), rec("m1", u), rec("m2", { input_tokens: 1, output_tokens: 2 })].join("\n");
-  assert.deepEqual(transcriptUsage(j), { inputTotal: 116, input: 11, cacheRead: 100, cacheCreation: 5, output: 9, messages: 2 });
+  assert.deepEqual(transcriptUsage(j), { inputTotal: 116, input: 11, cacheRead: 100, cacheCreation: 5, output: 9, messages: 2, toolCalls: 0, peakContext: 115, compacted: 0 });
+});
+
+const toolRec = (id, toolId) => JSON.stringify({
+  type: "assistant", message: { id, role: "assistant", content: [{ type: "tool_use", id: toolId, name: "Read", input: {} }], usage: { input_tokens: 1, output_tokens: 1 } },
+});
+const textRec = (id, usage) => JSON.stringify({ type: "assistant", message: { id, role: "assistant", content: [{ type: "text", text: "x" }], usage } });
+const ZERO_USAGE = { inputTotal: 0, input: 0, cacheRead: 0, cacheCreation: 0, output: 0, messages: 0, toolCalls: 0, peakContext: 0, compacted: 0 };
+
+test("transcriptUsage: one message in three records, two with a tool_use block → messages 1, toolCalls 2", () => {
+  const u = { input_tokens: 1, output_tokens: 1 };
+  const u2 = transcriptUsage([toolRec("m1", "t1"), textRec("m1", u), toolRec("m1", "t2")].join("\n"));
+  assert.equal(u2.messages, 1);
+  assert.equal(u2.toolCalls, 2);
+});
+
+test("transcriptUsage: the same tool_use id in two records counts once", () => {
+  assert.equal(transcriptUsage([toolRec("m1", "t1"), toolRec("m1", "t1")].join("\n")).toolCalls, 1);
+});
+
+test("transcriptUsage: peakContext is the largest per-message input total", () => {
+  const j = [
+    textRec("m1", { input_tokens: 10, cache_read_input_tokens: 100, cache_creation_input_tokens: 5, output_tokens: 7 }),
+    textRec("m2", { input_tokens: 100, cache_read_input_tokens: 150, cache_creation_input_tokens: 50, output_tokens: 1 }),
+  ].join("\n");
+  assert.equal(transcriptUsage(j).peakContext, 300);
+});
+
+test("transcriptUsage: compacted is 1 for any compact_boundary system record, 0 without", () => {
+  const boundary = JSON.stringify({ type: "system", subtype: "compact_boundary" });
+  assert.equal(transcriptUsage([boundary, boundary].join("\n")).compacted, 1);
+  assert.equal(transcriptUsage(textRec("m1", { input_tokens: 1 })).compacted, 0);
+});
+
+test("transcriptUsage of the empty string is zero in all nine keys", () => {
+  assert.deepEqual(transcriptUsage(""), ZERO_USAGE);
 });
 
 /** A one-file git repo `src/a.ts` (two lines) at a realpath'd temp dir. */

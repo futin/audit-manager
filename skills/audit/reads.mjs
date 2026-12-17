@@ -3,10 +3,10 @@
 //
 // readSpans pairs every Read / Bash tool_use with its tool_result and turns the successful ones into 1-based inclusive line spans per repo-relative
 // file. A successful Read earns the numbered lines its result shows, clamped to the call's offset/limit and the file's line count (a size refusal, or a
-// result with no numbered line, earns none). Only reads count: a Grep hit, a `grep -r` or a read piped into a filter is search, not review, and covers nothing. A Bash glob expands against
-// the repo's files, a `for v in …; do …; done` body runs once per item, and a Bash output Claude Code persisted to a tool-results file is credited only
-// for the lines of that file the agent later reads. transcriptUsage sums token usage once per API message (`message.id`): Claude Code writes one record
-// per content block, each repeating the message's usage.
+// result with no numbered line, earns none). Only reads count: a Grep hit, a `grep -r` or a read piped into a filter is search, not review, and covers nothing.
+// A Bash glob expands against the repo's files, a `for v in …; do …; done` body runs once per item, and a Bash output Claude Code persisted to a tool-results
+// file is credited only for the lines of that file the agent later reads. transcriptUsage sums token usage once per API message (`message.id`): Claude Code
+// writes one record per content block, each repeating the message's usage.
 //
 // Library: import { readSpans, coveredFraction, transcriptUsage, READ_THRESHOLD, WHOLE_READ_CAP } from "./reads.mjs"
 
@@ -550,21 +550,36 @@ export function coveredFraction(entry, lineCount) {
   return Math.max(0, Math.min(1, covered / lineCount));
 }
 
-/** Token usage of one transcript, counted once per `message.id` (the last record of a message wins: it carries the final output count). */
+/**
+ * Usage and activity of one transcript. Token numbers are counted once per `message.id` (the last record of a message wins: it carries the final output
+ * count): `inputTotal`, `input`, `cacheRead`, `cacheCreation`, `output`, `messages`. Activity: `toolCalls` is the distinct `tool_use` ids in assistant
+ * records, `peakContext` the largest per-message input total (`input + cacheRead + cacheCreation`; 0 with no usage), and `compacted` is 1 when any record
+ * is a `compact_boundary` system record, else 0. An empty transcript gives zeros.
+ */
 export function transcriptUsage(jsonl) {
   const byId = new Map();
+  const toolIds = new Set();
+  let compacted = 0;
   for (const rec of records(jsonl)) {
+    if (rec.type === "system" && rec.subtype === "compact_boundary") compacted = 1;
     const msg = rec.message;
+    if (rec.type === "assistant" && Array.isArray(msg?.content)) {
+      for (const block of msg.content) if (block?.type === "tool_use" && block.id) toolIds.add(block.id);
+    }
     if (!msg || !msg.usage) continue;
     const id = msg.id ?? rec.uuid;
     if (id) byId.set(id, msg.usage);
   }
-  const total = { inputTotal: 0, input: 0, cacheRead: 0, cacheCreation: 0, output: 0, messages: byId.size };
+  const total = { inputTotal: 0, input: 0, cacheRead: 0, cacheCreation: 0, output: 0, messages: byId.size, toolCalls: toolIds.size, peakContext: 0, compacted };
   for (const u of byId.values()) {
-    total.input += u.input_tokens || 0;
-    total.cacheRead += u.cache_read_input_tokens || 0;
-    total.cacheCreation += u.cache_creation_input_tokens || 0;
+    const input = u.input_tokens || 0;
+    const cacheRead = u.cache_read_input_tokens || 0;
+    const cacheCreation = u.cache_creation_input_tokens || 0;
+    total.input += input;
+    total.cacheRead += cacheRead;
+    total.cacheCreation += cacheCreation;
     total.output += u.output_tokens || 0;
+    total.peakContext = Math.max(total.peakContext, input + cacheRead + cacheCreation);
   }
   total.inputTotal = total.input + total.cacheRead + total.cacheCreation;
   return total;

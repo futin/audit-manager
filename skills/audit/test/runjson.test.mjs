@@ -29,8 +29,25 @@ test("assignIds keeps a priorId and numbers the rest in report order; same file:
 });
 
 test("sumUsage: two auditor transcripts, one repeating a message id three times → the per-message sums", () => {
-  assert.deepEqual(sumUsage([AUD1, AUD2]), { inputTotal: 160, input: 15, cacheRead: 140, cacheCreation: 5, output: 12, messages: 3 });
-  assert.deepEqual(sumUsage([]), { inputTotal: 0, input: 0, cacheRead: 0, cacheCreation: 0, output: 0, messages: 0 });
+  assert.deepEqual(sumUsage([AUD1, AUD2]), { inputTotal: 160, input: 15, cacheRead: 140, cacheCreation: 5, output: 12, messages: 3, toolCalls: 0, peakContext: 115, compacted: 0 });
+  assert.deepEqual(sumUsage([]), { inputTotal: 0, input: 0, cacheRead: 0, cacheCreation: 0, output: 0, messages: 0, toolCalls: 0, peakContext: 0, compacted: 0 });
+});
+
+const withActivity = (id, input, toolIds, compact) => [
+  JSON.stringify({ type: "assistant", message: { id, role: "assistant", content: toolIds.map((t) => ({ type: "tool_use", id: t })), usage: { input_tokens: input, output_tokens: 1 } } }),
+  ...(compact ? [JSON.stringify({ type: "system", subtype: "compact_boundary" })] : []),
+].join("\n");
+
+test("sumUsage: toolCalls and compacted sum, peakContext is the maximum", () => {
+  const a = withActivity("a1", 300, ["t1", "t2"], true);
+  const b = withActivity("b1", 120, ["t3", "t4", "t5"], false);
+  const u = sumUsage([a, b]);
+  assert.deepEqual([u.toolCalls, u.peakContext, u.compacted], [5, 300, 1]);
+  assert.equal(sumUsage([a, withActivity("b1", 120, [], true)]).compacted, 2);
+});
+
+test("sumUsage: a missing (empty) transcript adds nothing", () => {
+  assert.deepEqual(sumUsage([AUD1, ""]), sumUsage([AUD1]));
 });
 
 /** A $STATE as SKILL.md leaves it before §6, plus a HOME holding the agents' transcripts. */
@@ -91,8 +108,7 @@ test("CLI assembles a valid run.json from $STATE, cost summed from the listed ag
   const run = JSON.parse(fs.readFileSync(fx.out, "utf8"));
   assert.deepEqual(validateRun(run), []);
 
-  const sum = (a, b) => Object.fromEntries(Object.keys(a).map((k) => [k, a[k] + b[k]]));
-  assert.deepEqual(run.cost, { agents: 3, auditors: sum(transcriptUsage(AUD1), transcriptUsage(AUD2)), skeptics: transcriptUsage(SK1) });
+  assert.deepEqual(run.cost, { agents: 3, auditors: sumUsage([AUD1, AUD2]), skeptics: transcriptUsage(SK1) });
 
   const { findings, dimensions, ...header } = run;
   delete header.cost;

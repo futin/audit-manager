@@ -34,12 +34,12 @@ export function assignIds(findings, runId) {
   return findings.map(({ priorId, ...f }) => ({ ...f, id: priorId ?? `F-${runId}-${++n}` }));
 }
 
-/** transcriptUsage summed over several transcripts (each already counted once per message.id). */
+/** transcriptUsage summed over several transcripts (each already counted once per message.id): every key adds up except `peakContext`, which is the maximum. */
 export function sumUsage(jsonls) {
-  const total = { inputTotal: 0, input: 0, cacheRead: 0, cacheCreation: 0, output: 0, messages: 0 };
+  const total = { inputTotal: 0, input: 0, cacheRead: 0, cacheCreation: 0, output: 0, messages: 0, toolCalls: 0, peakContext: 0, compacted: 0 };
   for (const jsonl of jsonls) {
     const u = transcriptUsage(jsonl);
-    for (const key of Object.keys(total)) total[key] += u[key];
+    for (const key of Object.keys(total)) total[key] = key === "peakContext" ? Math.max(total[key], u[key]) : total[key] + u[key];
   }
   return total;
 }
