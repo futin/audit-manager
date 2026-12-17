@@ -155,3 +155,8 @@ test("CLI: an unknown flag → exit 2 with usage, writes nothing", () => {
   assert.match(r.stderr, /^usage: grade\.mjs/);
   assert.ok(!fs.existsSync(path.join(dir, "grades.json")));
 });
+
+test("a deferred Important still costs three penalty points", () => {
+  const grades = runCli(stateWith([f(["bugs"], "Important", "carried-deferred")], { dims: ["bugs"] }));
+  assert.equal(grades.bugs.score, 77);
+});

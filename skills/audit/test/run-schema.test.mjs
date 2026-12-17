@@ -12,14 +12,14 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const fixture = () => JSON.parse(fs.readFileSync(path.join(__dirname, "fixture-report", "run.json"), "utf8"));
 const sorted = (set) => [...set].sort();
 
-test("STATUSES is the six statuses in report order", () => {
-  assert.deepEqual([...STATUSES], ["new", "still-open", "carried-unchanged", "carried-not-run", "resolved", "refuted"]);
+test("STATUSES is the seven statuses in report order", () => {
+  assert.deepEqual([...STATUSES], ["new", "still-open", "carried-unchanged", "carried-deferred", "carried-not-run", "resolved", "refuted"]);
 });
 
 test("the open, graded and prior-open sets are exactly the ones the classification names", () => {
-  assert.deepEqual(sorted(OPEN_STATUSES), sorted(["new", "still-open", "carried-unchanged", "carried-not-run"]));
-  assert.deepEqual(sorted(GRADED_STATUSES), sorted(["new", "still-open", "carried-unchanged"]));
-  assert.deepEqual(sorted(PRIOR_OPEN_STATUSES), sorted(["still-open", "carried-unchanged", "carried-not-run"]));
+  assert.deepEqual(sorted(OPEN_STATUSES), sorted(["new", "still-open", "carried-unchanged", "carried-deferred", "carried-not-run"]));
+  assert.deepEqual(sorted(GRADED_STATUSES), sorted(["new", "still-open", "carried-unchanged", "carried-deferred"]));
+  assert.deepEqual(sorted(PRIOR_OPEN_STATUSES), sorted(["still-open", "carried-unchanged", "carried-deferred", "carried-not-run"]));
 });
 
 test("every STATUS_CLASS entry is exactly { open, graded, priorOpen } booleans, and graded and priorOpen imply open", () => {
@@ -38,11 +38,11 @@ test("STATUS_CLASS and STATUSES are frozen", () => {
   for (const cls of Object.values(STATUS_CLASS)) assert.ok(Object.isFrozen(cls));
 });
 
-test("validateRun names all six statuses when a finding's status is unknown", () => {
+test("validateRun names all seven statuses when a finding's status is unknown", () => {
   const bad = fixture();
   bad.findings[0].status = "open";
   const error = validateRun(bad).find((e) => /status/.test(e));
-  assert.match(error, /status "open" is not one of new \| still-open \| carried-unchanged \| carried-not-run \| resolved \| refuted$/);
+  assert.match(error, /status "open" is not one of new \| still-open \| carried-unchanged \| carried-deferred \| carried-not-run \| resolved \| refuted$/);
 });
 
 test("validateRun accepts the fixture and rejects an unknown status and a missing runId", () => {
@@ -248,4 +248,10 @@ test("cost.auditorAgent must be a non-empty string when present", () => {
     run.cost.auditorAgent = value;
     assert.deepEqual(validateRun(run), [], value);
   }
+});
+
+test("carried-deferred validates as an open graded prior", () => {
+  const run = fixture();
+  Object.assign(run.findings[0], { status: "carried-deferred", verification: "not re-checked — over this run's read budget" });
+  assert.deepEqual(validateRun(run), []);
 });

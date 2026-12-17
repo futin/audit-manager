@@ -379,3 +379,8 @@ test("state section sits between Report card and Coverage; no block, no section"
   assert.deepEqual(headings.slice(0, 3), ["## Report card", "## State after this run", "## Coverage"]);
   assert.ok(!renderReport(fixture()).includes("State after this run"));
 });
+
+test("deferred prior stays open with the budget explanation", () => {
+  const md = withFindings([{ file: "x.ts", status: "carried-deferred" }]);
+  assert.match(rowOf(md, "Still open from last audit", "x.ts"), /not re-checked — over this run's read budget \|$/);
+});
