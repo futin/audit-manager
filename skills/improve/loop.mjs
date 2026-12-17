@@ -27,8 +27,8 @@ import { Refusal, mergeSides } from "../audit/reconcile-land.mjs";
 import { parseReportName } from "../audit/report-name.mjs";
 import { storedState } from "../audit/state.mjs";
 import { LAUNCH_SCHEMA, launchFile, newLaunchId, readLaunch, updateLaunch, writeLaunch } from "../audit/launch-record.mjs";
-import { GRADED_STATUSES } from "../audit/run-schema.mjs";
 import { classifyPr, failingChecks } from "./github.mjs";
+import { Halt, Limited, describe, fail, gradedCriticals, isUsageLimit, lastLine, lines, minutes, recordName } from "./loop-errors.mjs";
 import { SCHEMA, amHome, createLoop, findLoops, isRunning, loopDir, newLoopId, readLoop, readPctOf, writeLoop } from "./loop-state.mjs";
 import { preflight, preflightMeasure } from "./preflight.mjs";
 import { applyPrune, planPrune } from "./prune.mjs";
@@ -42,8 +42,6 @@ const SELF = fileURLToPath(import.meta.url);
 const RECONCILE = path.join(path.dirname(SELF), "..", "audit", "reconcile-land.mjs");
 /** Reconcile passes one audits PR may take before the loop gives up on a default branch that keeps moving. */
 const MAX_RECONCILES = 5;
-/** The one read path for a round's or Measure's record name: the name reconcile moved it to when it did, else the session's. */
-const recordName = (step, fallback) => step.run ?? fallback;
 
 /**
  * Poll interval and timeouts (spec §10; CI took 2–5 minutes per PR on 2026-12-04). Overridable through runLoop's `timeouts`. `noChecksMs` is how long a
@@ -60,25 +58,6 @@ export const TIMEOUTS = Object.freeze({
   limitMarginMs: 2 * 60_000,
   limitWaits: 3,
 });
-
-/** Ends the loop: `outcome` `failed` or `stopped`, a one-line reason, and extra loop.json fields (`conflicts`). */
-class Halt extends Error {
-  constructor(outcome, reason, extra = {}) {
-    super(reason);
-    this.outcome = outcome;
-    this.extra = extra;
-  }
-}
-const fail = (reason, extra) => {
-  throw new Halt("failed", reason, extra);
-};
-/** A session the account's usage limit stopped before it wrote its report: `ended` is sessionEnd's view of it. Caught by the round loop, never final. */
-class Limited extends Error {
-  constructor(ended) {
-    super(ended.text || ended.apiError || "usage limit reached");
-    this.ended = ended;
-  }
-}
 
 /**
  * How a stream-json session ended, from the text it wrote: the last `result` event as `{ isError, apiError, apiErrorStatus, text, resetsAt, limitType }`,
@@ -111,21 +90,6 @@ export function sessionEnd(text) {
     resetsAt,
     limitType: typeof rejected?.rateLimitType === "string" ? rejected.rateLimitType : null,
   };
-}
-const isUsageLimit = (ended) => ended?.isError === true && (ended.apiError === "usage_limit_reached" || ended.apiErrorStatus === 429);
-
-const lastLine = (s) => String(s ?? "").trim().split("\n").filter(Boolean).at(-1) ?? "";
-const minutes = (ms) => Math.round(ms / 60_000);
-const lines = (s) => String(s).split("\n").map((l) => l.trim()).filter(Boolean);
-/** Ids of the run record's graded Critical findings of `dim`: the ones no round may fix unattended. */
-const gradedCriticals = (run, dim) =>
-  (Array.isArray(run?.findings) ? run.findings : [])
-    .filter((f) => f?.severity === "Critical" && GRADED_STATUSES.has(f.status) && Array.isArray(f.dimensions) && f.dimensions.includes(dim))
-    .map((f) => f.id);
-/** A call as it reads in a reason: `git push origin <branch>`, `gh pr create` — never `-C <dir>` or a PR body. */
-function describe(cmd, args) {
-  const shown = cmd === "git" && args[0] === "-C" ? args.slice(2) : args;
-  return [cmd, ...shown.slice(0, cmd === "gh" ? 2 : 3)].join(" ");
 }
 
 // ---- real side effects, wired by the CLI ----
