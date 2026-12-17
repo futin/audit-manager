@@ -17,6 +17,9 @@ function run(args: string[], env: Record<string, string> = {}, cli = CLI): Spawn
   const clean = { ...process.env };
   delete clean.AM_PLUGIN_REPO;
   delete clean.AM_INSTALLED_PLUGINS;
+  delete clean.AM_CLAUDE_SETTINGS;
+  // A path that does not exist, so no test reads this machine's ~/.claude/settings.json; a test that wants a declaration passes its own file.
+  clean.AM_CLAUDE_SETTINGS = join(tmpdir(), 'am-plugin-no-such-settings.json');
   return spawnSync('node', [cli, ...args], { encoding: 'utf8', env: { ...clean, ...env } });
 }
 
@@ -47,11 +50,11 @@ function staleFixture(): Record<string, string> {
   git(repo, 'init', '--initial-branch=main');
   git(repo, 'config', 'user.email', 'suite@example.com');
   git(repo, 'config', 'user.name', 'suite');
-  for (const path of ['.claude-plugin', 'skills', 'docs']) {
+  for (const path of ['.claude-plugin', 'skills', 'docs', 'agents']) {
     mkdirSync(join(repo, path), { recursive: true });
     writeFileSync(join(repo, path, 'file.txt'), `${path} v1\n`);
   }
-  git(repo, 'add', '.claude-plugin', 'skills', 'docs');
+  git(repo, 'add', '.claude-plugin', 'skills', 'docs', 'agents');
   git(repo, 'commit', '-m', 'one');
   git(repo, 'remote', 'add', 'origin', origin);
   git(repo, 'push', '--quiet', '-u', 'origin', 'main');
@@ -110,7 +113,7 @@ function inSyncFixture(gitignore?: string): Record<string, string> {
   }
   const record = JSON.parse(readFileSync(env.AM_INSTALLED_PLUGINS, 'utf8'));
   const entry = record.plugins[PLUGIN_ID][0];
-  for (const path of ['.claude-plugin', 'skills', 'docs']) cpSync(join(repo, path), join(entry.installPath, path), { recursive: true });
+  for (const path of ['.claude-plugin', 'skills', 'docs', 'agents']) cpSync(join(repo, path), join(entry.installPath, path), { recursive: true });
   entry.gitCommitSha = git(repo, 'rev-parse', 'HEAD');
   writeFileSync(env.AM_INSTALLED_PLUGINS, JSON.stringify(record));
   return env;
@@ -139,11 +142,11 @@ function unpublishedReferences(dir: string, published: string[]): string[] {
 }
 
 describe('bin/plugin-sync.js', () => {
-  it('publishes the manifest, the skills and the docs the skill references point at', () => {
+  it('publishes the manifest, the skills, the docs and the agents the skill references point at', () => {
     const { status, stdout } = run(['--published-paths']);
 
     expect(status).toBe(0);
-    expect(stdout.trim().split('\n')).toEqual(['.claude-plugin', 'skills', 'docs']);
+    expect(stdout.trim().split('\n')).toEqual(['.claude-plugin', 'skills', 'docs', 'agents']);
   });
 
   it('publishes every path a skill reaches through ${CLAUDE_PLUGIN_ROOT}', () => {
@@ -214,7 +217,7 @@ describe('bin/plugin-sync.js', () => {
     const { status, stdout } = run(['--published-paths'], {}, link);
 
     expect(status).toBe(0);
-    expect(stdout.trim().split('\n')).toEqual(['.claude-plugin', 'skills', 'docs']);
+    expect(stdout.trim().split('\n')).toEqual(['.claude-plugin', 'skills', 'docs', 'agents']);
   });
 
   it('exits before any claude call when the installed copy already matches HEAD', () => {
@@ -222,7 +225,7 @@ describe('bin/plugin-sync.js', () => {
     const repo = env.AM_PLUGIN_REPO;
     const record = JSON.parse(readFileSync(env.AM_INSTALLED_PLUGINS, 'utf8'));
     const entry = record.plugins[PLUGIN_ID][0];
-    for (const path of ['.claude-plugin', 'skills', 'docs']) cpSync(join(repo, path), join(entry.installPath, path), { recursive: true });
+    for (const path of ['.claude-plugin', 'skills', 'docs', 'agents']) cpSync(join(repo, path), join(entry.installPath, path), { recursive: true });
     entry.gitCommitSha = git(repo, 'rev-parse', 'HEAD');
     writeFileSync(env.AM_INSTALLED_PLUGINS, JSON.stringify(record));
     const stub = stubClaude();
@@ -385,7 +388,7 @@ describe('bin/plugin-sync.js', () => {
     const after = join(env.AM_INSTALLED_PLUGINS, '..', 'after.json');
     writeFileSync(after, JSON.stringify(record));
     const stub = stubClaude(
-      `mkdir -p '${newPath}' && cp -R '${repo}/.claude-plugin' '${repo}/skills' '${repo}/docs' '${newPath}/' && cp '${after}' '${env.AM_INSTALLED_PLUGINS}'`
+      `mkdir -p '${newPath}' && cp -R '${repo}/.claude-plugin' '${repo}/skills' '${repo}/docs' '${repo}/agents' '${newPath}/' && cp '${after}' '${env.AM_INSTALLED_PLUGINS}'`
     );
 
     const { status, stdout, stderr } = run([], { ...env, PATH: stub.PATH });
@@ -421,7 +424,7 @@ describe('bin/plugin-sync.js', () => {
     const after = join(root, 'after.json');
     writeFileSync(after, JSON.stringify({ ...record, plugins: { [PLUGIN_ID]: [project, user] } }));
     const stub = stubClaude(
-      `mkdir -p '${newPath}' && cp -R '${repo}/.claude-plugin' '${repo}/skills' '${repo}/docs' '${newPath}/' && cp '${after}' '${env.AM_INSTALLED_PLUGINS}'`
+      `mkdir -p '${newPath}' && cp -R '${repo}/.claude-plugin' '${repo}/skills' '${repo}/docs' '${repo}/agents' '${newPath}/' && cp '${after}' '${env.AM_INSTALLED_PLUGINS}'`
     );
 
     const { status, stdout, stderr } = run([], { ...env, PATH: stub.PATH });
@@ -567,5 +570,131 @@ describe('pruneOldVersions', () => {
     rmSync(dir, { recursive: true });
 
     expect(prune(join(dir, '0.2.0'), '0.2.0')).toEqual([]);
+  });
+});
+
+/** A settings.json in a fresh tmpdir declaring the marketplace with `sparsePaths`, or holding `raw` verbatim. */
+function settingsFile(sparsePaths: string[] | undefined, raw?: string): string {
+  const file = join(mkdtempSync(join(tmpdir(), 'am-plugin-settings-')), 'settings.json');
+  const source = sparsePaths ? { source: 'github', repo: 'futin/audit-manager', sparsePaths } : { source: 'github' };
+  writeFileSync(file, raw ?? JSON.stringify({ extraKnownMarketplaces: { 'audit-manager-marketplace': { source } } }));
+  return file;
+}
+
+const DRY_RUN_STDOUT = [
+  'claude plugin marketplace update audit-manager-marketplace',
+  `claude plugin uninstall ${PLUGIN_ID}`,
+  `claude plugin install ${PLUGIN_ID} -y`
+];
+
+/** The sparse-checkout hint and the absent-from-install message: read-only, never stops the sync, never reads this machine's settings. */
+describe('sparse checkout hints', () => {
+  type Mod = {
+    missingSparsePaths(settings: unknown, marketplace?: string): string[];
+    readSettings(path?: string): unknown;
+    hashPublished(root: string, include?: Set<string>): string;
+  };
+  let mod: Mod;
+
+  beforeAll(async () => {
+    const importEsm = require(join(__dirname, '..', '..', 'server', 'src', 'skill', 'import-esm.cjs')) as (url: string) => Promise<Mod>;
+    mod = await importEsm(pathToFileURL(CLI).href);
+  });
+
+  const declaring = (source: unknown): unknown => ({ extraKnownMarketplaces: { 'audit-manager-marketplace': { source } } });
+
+  it('names the published paths a sparsePaths declaration leaves out, in published order', () => {
+    expect(mod.missingSparsePaths(declaring({ sparsePaths: ['.claude-plugin', 'skills'] }))).toEqual(['docs', 'agents']);
+  });
+
+  it('names nothing when all four are declared, there is no sparsePaths, it is not an array, or the marketplace is not declared', () => {
+    expect(mod.missingSparsePaths(declaring({ sparsePaths: ['.claude-plugin', 'skills', 'docs', 'agents'] }))).toEqual([]);
+    expect(mod.missingSparsePaths(declaring({ source: 'github' }))).toEqual([]);
+    expect(mod.missingSparsePaths(declaring({ sparsePaths: 'skills' }))).toEqual([]);
+    expect(mod.missingSparsePaths(undefined)).toEqual([]);
+    expect(mod.missingSparsePaths({})).toEqual([]);
+    expect(mod.missingSparsePaths({ extraKnownMarketplaces: { other: { source: { sparsePaths: ['x'] } } } })).toEqual([]);
+  });
+
+  it('reads settings as undefined when the file is absent or not JSON, and as its object when valid', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'am-plugin-settings-'));
+    writeFileSync(join(dir, 'bad.json'), '{not json');
+    writeFileSync(join(dir, 'good.json'), '{"a":1}');
+
+    expect(mod.readSettings(join(dir, 'missing.json'))).toBeUndefined();
+    expect(mod.readSettings(join(dir, 'bad.json'))).toBeUndefined();
+    expect(mod.readSettings(join(dir, 'good.json'))).toEqual({ a: 1 });
+  });
+
+  it('changes the published digest when a file under agents/ is rewritten', () => {
+    const repo = staleFixture().AM_PLUGIN_REPO;
+    const before = mod.hashPublished(repo);
+
+    writeFileSync(join(repo, 'agents', 'file.txt'), 'agents v2\n');
+
+    expect(mod.hashPublished(repo)).not.toBe(before);
+  });
+
+  it('warns on stderr in a dry run when the declaration leaves paths out, and keeps stdout to the three commands', () => {
+    const { status, stdout, stderr } = run(['--dry-run'], { ...staleFixture(), AM_CLAUDE_SETTINGS: settingsFile(['.claude-plugin', 'skills']) });
+
+    expect(status).toBe(0);
+    expect(stdout.trim().split('\n')).toEqual(DRY_RUN_STDOUT);
+    expect(stderr).toContain('declares this marketplace without docs, agents —\n');
+    expect(stderr).toContain('  extraKnownMarketplaces.audit-manager-marketplace.source.sparsePaths\n');
+    expect(stderr).toContain('  the install will come up short of the repo until those are added there.\n');
+  });
+
+  it('gives no hint when the settings file is missing, malformed or declares sparsePaths that is not an array', () => {
+    for (const settings of [join(tmpdir(), 'am-plugin-no-such.json'), settingsFile(undefined, '{not json'), settingsFile(['x'], '{"extraKnownMarketplaces":{"audit-manager-marketplace":{"source":{"sparsePaths":"skills"}}}}')]) {
+      const { status, stdout, stderr } = run(['--dry-run'], { ...staleFixture(), AM_CLAUDE_SETTINGS: settings });
+
+      expect(status).toBe(0);
+      expect(stderr).not.toContain('warning:');
+      expect(stdout.trim().split('\n')).toEqual(DRY_RUN_STDOUT);
+    }
+  });
+
+  it('says the sparse checkout is at fault, and still exits 1, when the install lacks agents/', () => {
+    const env = staleFixture();
+    const repo = env.AM_PLUGIN_REPO;
+    const settings = settingsFile(['.claude-plugin', 'skills', 'docs']);
+    const newPath = join(env.AM_INSTALLED_PLUGINS, '..', 'cache', '0.3.0');
+    const record = JSON.parse(readFileSync(env.AM_INSTALLED_PLUGINS, 'utf8'));
+    record.plugins[PLUGIN_ID][0] = { ...record.plugins[PLUGIN_ID][0], installPath: newPath, version: '0.3.0', gitCommitSha: git(repo, 'rev-parse', 'HEAD') };
+    const after = join(env.AM_INSTALLED_PLUGINS, '..', 'after.json');
+    writeFileSync(after, JSON.stringify(record));
+    const stub = stubClaude(`mkdir -p '${newPath}' && cp -R '${repo}/.claude-plugin' '${repo}/skills' '${repo}/docs' '${newPath}/' && cp '${after}' '${env.AM_INSTALLED_PLUGINS}'`);
+
+    const { status, stderr } = run([], { ...env, PATH: stub.PATH, AM_CLAUDE_SETTINGS: settings });
+
+    expect(status).toBe(1);
+    expect(calls(stub.log)).toEqual([
+      'plugin marketplace update audit-manager-marketplace',
+      `plugin uninstall ${PLUGIN_ID}`,
+      `plugin install ${PLUGIN_ID} -y`
+    ]);
+    expect(stderr).toContain('agents is absent from the install entirely, which is the sparse checkout, not this sync. Add it here:');
+    expect(stderr).toContain(`  ${settings} → extraKnownMarketplaces.audit-manager-marketplace.source.sparsePaths`);
+    expect(stderr).toContain('Not known_marketplaces.json — that file is a cache reconciled from the above on the next session start.');
+    expect(stderr).toContain('Then start a Claude Code session so the marketplace clone is re-sparsed, and run this again.');
+  });
+
+  it('prints no absent-from-install line when the install carries all four folders', () => {
+    const env = staleFixture();
+    const repo = env.AM_PLUGIN_REPO;
+    const newPath = join(env.AM_INSTALLED_PLUGINS, '..', 'cache', '0.3.0');
+    const record = JSON.parse(readFileSync(env.AM_INSTALLED_PLUGINS, 'utf8'));
+    record.plugins[PLUGIN_ID][0] = { ...record.plugins[PLUGIN_ID][0], installPath: newPath, version: '0.3.0', gitCommitSha: git(repo, 'rev-parse', 'HEAD') };
+    const after = join(env.AM_INSTALLED_PLUGINS, '..', 'after.json');
+    writeFileSync(after, JSON.stringify(record));
+    const stub = stubClaude(
+      `mkdir -p '${newPath}' && cp -R '${repo}/.claude-plugin' '${repo}/skills' '${repo}/docs' '${repo}/agents' '${newPath}/' && cp '${after}' '${env.AM_INSTALLED_PLUGINS}'`
+    );
+
+    const { status, stderr } = run([], { ...env, PATH: stub.PATH, AM_CLAUDE_SETTINGS: settingsFile(['.claude-plugin', 'skills', 'docs', 'agents']) });
+
+    expect(status).toBe(0);
+    expect(stderr).not.toContain('absent from the install');
   });
 });

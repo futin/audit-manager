@@ -85,6 +85,10 @@ it('scopeOf takes the widest bucket, and no list or an empty one is full', () =>
   expect(m.scopeOf(['docs/a.md', 'CLAUDE.md'])).toBe('docs');
   expect(m.scopeOf(['docs/a.md', 'skills/audit/SKILL.md'])).toBe('skills');
   expect(m.scopeOf(['docs/a.md', 'skills/audit/SKILL.md', 'server/src/main.ts'])).toBe('full');
+  expect(m.classify('agents/auditor.md')).toBe('skills');
+  expect(m.scopeOf(['agents/auditor.md'])).toBe('skills');
+  expect(m.scopeOf(['agents/auditor.md', 'docs/workflows/ci.md'])).toBe('skills');
+  expect(m.scopeOf(['agents/auditor.md', 'bin/ci-scope.js'])).toBe('full');
 });
 
 it('pathTokens: narrow keeps the parent and the file, wide keeps every leading path and drops the parent name', () => {

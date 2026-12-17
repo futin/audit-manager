@@ -17,7 +17,7 @@
 - Docs: `README.md` (what it is, install, run); `docs/workflows/ci.md` (CI, releases); the cross-process formats
   `docs/subsystems/{run,improve,coverage}-json.md`; mocks in `docs/design/mockups/`. Everything else is read from the code.
   Kept in sync by `/docs-sync` against `docs/.docs-sync.yml`.
-- Folders: `server/` Nest API, `client/` React/Vite board, `shared/` types + theme, `bin/` CLIs (`plugin-sync.js`, `tailnet.js`, `ci-scope.js`; ESM via `bin/package.json`),
+- Folders: `server/` Nest API, `client/` React/Vite board, `shared/` types + theme, `agents/` plugin agents (`auditor.md`), `bin/` CLIs (`plugin-sync.js`, `tailnet.js`, `ci-scope.js`; ESM via `bin/package.json`),
   `test/` Jest suites for all of them.
 - Ports: web 5179, API 4323 (both fixed inside the stack; host side moves with `AM_WEB_PORT` / `AM_API_PORT`, bound to `127.0.0.1`).
 - The board never writes into an audited repo: it reads the registry (`~/.audit-manager`, `AM_HOME`) and each repo's `audits/` folder, and compose mounts

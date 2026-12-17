@@ -18,7 +18,7 @@
 // commits and never pushes on its own — when to publish is the user's call.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, statSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,8 +33,10 @@ export const MARKETPLACE = 'audit-manager-marketplace';
 // else's machine, which is the worst place to find out.
 //
 // `docs` is here because the skill's references point at docs/subsystems/run-json.md. The board (server/, client/, shared/, bin/) is deliberately not published: it
-// runs from this checkout, not from the plugin copy.
-export const PUBLISHED_PATHS = ['.claude-plugin', 'skills', 'docs'];
+// runs from this checkout, not from the plugin copy. `agents` is the plugin's own agent folder (agents/auditor.md, the agent /audit dispatches its auditors as):
+// Claude Code loads it from the installed copy, so it has to be carried. This list is only this script's half — each machine's sparse declaration
+// (settings.json extraKnownMarketplaces.<marketplace>.source.sparsePaths) is the other, and missingSparsePaths below names what that one leaves out.
+export const PUBLISHED_PATHS = ['.claude-plugin', 'skills', 'docs', 'agents'];
 
 // Both overridable so the suite can drive a throwaway repo and a fixture
 // install record instead of this machine's real ones — the same reason
@@ -42,6 +44,16 @@ export const PUBLISHED_PATHS = ['.claude-plugin', 'skills', 'docs'];
 const REPO_ROOT = process.env.AM_PLUGIN_REPO || resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const INSTALLED =
   process.env.AM_INSTALLED_PLUGINS || join(homedir(), '.claude', 'plugins', 'installed_plugins.json');
+
+const SETTINGS = process.env.AM_CLAUDE_SETTINGS || join(homedir(), '.claude', 'settings.json');
+
+const isDirectory = (path) => {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+};
 
 const git = (args, cwd = REPO_ROOT) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
 
@@ -113,6 +125,23 @@ export function readInstall(installedPath = INSTALLED) {
   const entries = JSON.parse(readFileSync(installedPath, 'utf8'))?.plugins?.[PLUGIN_ID];
   if (!Array.isArray(entries)) return undefined;
   return entries.find((entry) => entry.scope === 'user') ?? entries[0];
+}
+
+// The parsed Claude settings, or undefined when the file is absent, unreadable or not JSON — a hint must never stop the sync.
+export function readSettings(settingsPath = SETTINGS) {
+  try {
+    return JSON.parse(readFileSync(settingsPath, 'utf8'));
+  } catch {
+    return undefined;
+  }
+}
+
+// The published paths this machine's marketplace declaration leaves out of its sparse checkout, in PUBLISHED_PATHS order. Read-only: it never edits settings
+// or the registration. No sparsePaths array (no key means a whole-repo clone), or anything missing on the way to it, means nothing is left out.
+export function missingSparsePaths(settings, marketplace = MARKETPLACE) {
+  const sparse = settings?.extraKnownMarketplaces?.[marketplace]?.source?.sparsePaths;
+  if (!Array.isArray(sparse)) return [];
+  return PUBLISHED_PATHS.filter((path) => !sparse.includes(path));
 }
 
 // Returns the reason this tree cannot be published, or undefined when it
@@ -223,6 +252,12 @@ function main(argv) {
     ['plugin', 'uninstall', PLUGIN_ID],
     ['plugin', 'install', PLUGIN_ID, '-y']
   ];
+  const left = missingSparsePaths(readSettings());
+  if (left.length > 0) {
+    console.error(`warning: ${SETTINGS} declares this marketplace without ${left.join(', ')} —`);
+    console.error(`  extraKnownMarketplaces.${MARKETPLACE}.source.sparsePaths`);
+    console.error('  the install will come up short of the repo until those are added there.');
+  }
   if (dryRun) {
     for (const args of commands) console.log(`claude ${args.join(' ')}`);
     return;
@@ -250,6 +285,14 @@ function main(argv) {
   if (hashPublished(after.installPath) !== repoHash) {
     console.error(`the installed payload still differs from the repo at ${after.installPath}`);
     console.error(`installed commit ${after.gitCommitSha?.slice(0, 7) ?? 'unknown'}, repo HEAD ${head.slice(0, 7)}`);
+    const absent = PUBLISHED_PATHS.filter((path) => !isDirectory(join(after.installPath, path)));
+    if (absent.length > 0) {
+      const many = absent.length > 1;
+      console.error(`${absent.join(', ')} ${many ? 'are' : 'is'} absent from the install entirely, which is the sparse checkout, not this sync. Add ${many ? 'them' : 'it'} here:`);
+      console.error(`  ${SETTINGS} → extraKnownMarketplaces.${MARKETPLACE}.source.sparsePaths`);
+      console.error('Not known_marketplaces.json — that file is a cache reconciled from the above on the next session start.');
+      console.error('Then start a Claude Code session so the marketplace clone is re-sparsed, and run this again.');
+    }
     process.exit(1);
   }
 

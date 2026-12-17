@@ -27,7 +27,8 @@ const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // Checked first, and they win over the extension: these change how the suites run (Jest's own tree, the workflow, the tests-sync plan) or are this file,
 // so no subset of the suites can vouch for them. `.github/pull_request_template.md` is a .md file and still lands here.
 const FULL_PREFIXES = ['test/', '.github/', '.tests-sync/', 'bin/'];
-const SKILLS_PREFIXES = ['skills/'];
+// A plugin agent (agents/auditor.md) is pinned by a node suite under skills/, so the skills run vouches for it.
+const SKILLS_PREFIXES = ['skills/', 'agents/'];
 // Docs by location whatever the extension: `audits/` holds the audit skill's records (`*.md` reports, `*.json` run records, `coverage.json`), which the
 // board reads at run time from the registry and no suite reads from this repo's own tree. Code under `docs/` (`docs/design/render-mocks.mjs`) is not docs.
 const DOCS_PREFIXES = ['docs/', 'audits/'];

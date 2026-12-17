@@ -21,7 +21,7 @@ files, their dependents and a rotating ~15% sample of the rest. `/audit deep ful
 ## Install
 
 ```
-claude plugin marketplace add futin/audit-manager --sparse .claude-plugin skills docs
+claude plugin marketplace add futin/audit-manager --sparse .claude-plugin skills docs agents
 claude plugin install audit-manager@audit-manager-marketplace
 ```
 
@@ -35,6 +35,7 @@ claude plugin install audit-manager@audit-manager-marketplace
 
 ## Layout
 
+- `agents/` — `auditor.md`, the agent `/audit` dispatches its auditors as
 - `skills/audit/` — `SKILL.md`, `references/` (auditor templates), zero-dependency Node scripts, `test/`
 - `skills/docs-sync/` — `SKILL.md`, `references/`, `tools/provenance.mjs` (the zero-dependency checker), `tools/md-links.mjs` (the markdown-link parser
   the checker and `/audit` share) and their tests
@@ -82,7 +83,7 @@ node skills/audit/register.mjs --repo <path> [--scope <scope>]
 node skills/audit/register.mjs --remove --repo <path>
 ```
 
-Install the plugin from GitHub with the sparse command above, and after editing `skills/` or `docs/` push and run `pnpm run plugin:sync` to reinstall it.
+Install the plugin from GitHub with the sparse command above, and after editing `skills/`, `agents/` or `docs/` push and run `pnpm run plugin:sync` to reinstall it.
 
 ### Import older audits
 
