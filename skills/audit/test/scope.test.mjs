@@ -75,14 +75,14 @@ const BASE = {
   "README.md": "# r\n",
 };
 
-test("no ledger → every dim full with reason no coverage ledger, all scope in changed; full → requested", () => {
+test("no ledger → every dim full with reason no coverage ledger, all scope in unread; full → requested", () => {
   const { dir } = makeRepo(BASE);
   const census = runCensus(dir);
   const s = scopeOf(dir, { missing: true }, { census });
   for (const dim of DIMENSIONS) {
     assert.equal(s.dims[dim].mode, "full", dim);
     assert.equal(s.dims[dim].reason, "no coverage ledger", dim);
-    assert.deepEqual(s.dims[dim].changed, census.scope[dim].files, dim);
+    assert.deepEqual(s.dims[dim].unread, census.scope[dim].files, dim);
     assert.deepEqual([s.dims[dim].dependents, s.dims[dim].sample, s.dims[dim].skipped], [[], [], []]);
   }
   const f = scopeOf(dir, ledgerOf({}, {}), { full: true, census });
@@ -129,14 +129,14 @@ test("an unstaged deletion is in no dimension's buckets or shards and not in ver
   const s = scopeOf(dir, ledgerOf({ [run]: { date: "2026-11-01", commit: head, dirty: false } }, entries));
   for (const dim of DIMENSIONS) {
     const d = s.dims[dim];
-    for (const key of ["changed", "dependents", "sample", "skipped"]) assert.ok(!d[key].includes("src/d.ts"), `${dim}.${key}`);
+    for (const key of ["changed", "dependents", "unread", "stale", "sample", "skipped", "deferred"]) assert.ok(!d[key].includes("src/d.ts"), `${dim}.${key}`);
     assert.ok(!(d.shards ?? []).flat().includes("src/d.ts"), `${dim}.shards`);
   }
   assert.ok(!("src/d.ts" in s.versions));
   assert.ok(s.dims.bugs.skipped.includes("src/a.ts") || s.dims.bugs.sample.includes("src/a.ts") || s.dims.bugs.dependents.includes("src/a.ts"));
 });
 
-test("changed: new file, edited file, template changed, quick entry on a deep run", () => {
+test("only edited reads are changed, new files are unread and old templates or quick reads are stale", () => {
   const { dir, head } = makeRepo({ ...BASE, "src/e.ts": "export const e = 5;\n" });
   const run = makeRunId(NOW, head);
   const entries = mergeEntries(
@@ -148,7 +148,9 @@ test("changed: new file, edited file, template changed, quick entry on a deep ru
   commitAll(dir);
   const s = scopeOf(dir, ledgerOf({ [run]: { date: "2026-11-01", commit: head, dirty: false } }, entries), { dims: ["bugs"] });
   assert.equal(s.dims.bugs.mode, "delta");
-  assert.deepEqual(s.dims.bugs.changed, ["src/b.ts", "src/d.ts", "src/e.ts", "src/new.ts"]);
+  assert.deepEqual(s.dims.bugs.changed, ["src/d.ts"]);
+  assert.deepEqual(s.dims.bugs.unread, ["src/new.ts"]);
+  assert.deepEqual(s.dims.bugs.stale, ["src/b.ts", "src/e.ts"]);
   assert.ok(!s.dims.bugs.changed.includes("src/a.ts"));
 });
 
@@ -177,7 +179,7 @@ test("dependents: a doc naming a deleted file, and a doc naming a renamed-away f
   const s = scopeOf(dir, ledgerOf({ [run]: { date: "2026-11-01", commit: head, dirty: false } }, entries), { dims: ["docs"] });
   assert.ok(s.dims.docs.dependents.includes("docs/y.md"), JSON.stringify(s.dims.docs));
   assert.ok(s.dims.docs.dependents.includes("docs/z.md"), JSON.stringify(s.dims.docs));
-  assert.ok(s.dims.docs.changed.includes("docs/u.md"));
+  assert.ok(s.dims.docs.unread.includes("docs/u.md"));
 });
 
 test("dependents: a doc's root-relative link is an edge; a mailto: link is not", () => {
@@ -210,25 +212,25 @@ test("dependents use each dependent's own coverage commit", () => {
   assert.ok([...s.dims.bugs.sample, ...s.dims.bugs.skipped].includes("src/d.ts"));
 });
 
-test("unreachable coverage commit or a dirty run → the would-be dependent goes to changed", () => {
+test("unreachable coverage commit or a dirty run → the would-be dependent goes to dependents", () => {
   const { dir, head } = makeRepo(BASE);
   for (const row of [{ date: "2026-11-01", commit: "deadbeef".repeat(5), dirty: false }, { date: "2026-11-01", commit: head, dirty: true }]) {
     const run = "20261101T000000-x";
     const s = scopeOf(dir, ledgerOf({ [run]: row }, cover(dir, Object.keys(BASE), ["bugs"], { run })), { dims: ["bugs"] });
-    assert.ok(s.dims.bugs.changed.includes("src/b.ts"), JSON.stringify(row));
-    assert.ok(!s.dims.bugs.changed.includes("src/d.ts"), "a file with no dependency edge is not a would-be dependent");
+    assert.ok(s.dims.bugs.dependents.includes("src/b.ts"), JSON.stringify(row));
+    assert.ok([...s.dims.bugs.sample, ...s.dims.bugs.skipped].includes("src/d.ts"), "a file with no dependency edge is not a would-be dependent");
   }
 });
 
-test("unknown baseline: a source and its test paired by name only (no import) both go to changed", () => {
+test("unknown baseline: a source and its test paired by name only (no import) both go to dependents", () => {
   const files = { ...BASE, "src/p.ts": "export const p = 1;\n", "src/p.test.ts": "// pairs by name only\n" };
   const { dir, head } = makeRepo(files);
   const run = "20261101T000000-x";
   const row = { date: "2026-11-01", commit: head, dirty: true };
   const s = scopeOf(dir, ledgerOf({ [run]: row }, cover(dir, Object.keys(files), ["tests"], { run })), { dims: ["tests"] });
-  assert.ok(s.dims.tests.changed.includes("src/p.ts"), JSON.stringify(s.dims.tests));
-  assert.ok(s.dims.tests.changed.includes("src/p.test.ts"), JSON.stringify(s.dims.tests));
-  assert.ok(!s.dims.tests.changed.includes("src/d.ts"), JSON.stringify(s.dims.tests));
+  assert.ok(s.dims.tests.dependents.includes("src/p.ts"), JSON.stringify(s.dims.tests));
+  assert.ok(s.dims.tests.dependents.includes("src/p.test.ts"), JSON.stringify(s.dims.tests));
+  assert.ok(!s.dims.tests.dependents.includes("src/d.ts"), JSON.stringify(s.dims.tests));
 });
 
 test("non-git repo: dependents diff against the run's version snapshot", () => {
@@ -259,7 +261,7 @@ test("git flag: true in a work tree with no commits and in a committed repo, fal
 });
 
 function sampleRepo(spec) {
-  const files = Object.fromEntries(spec.map(([rel, bytes]) => [rel, "x".repeat(bytes)]));
+  const files = Object.fromEntries(spec.map(([rel, lines]) => [rel, (rel === "x.ts" ? "x\n" : "x".repeat(200) + "\n").repeat(lines)]));
   const { dir, head } = makeRepo(files);
   const run = makeRunId(NOW, head);
   let entries = {};
@@ -267,25 +269,25 @@ function sampleRepo(spec) {
   return scopeOf(dir, ledgerOf({ [run]: { date: "2026-11-01", commit: head, dirty: false } }, entries), { dims: ["bugs"] }).dims.bugs;
 }
 
-test("sample: the crossing file is included (10 × 100 bytes → 2)", () => {
+test("sample: the crossing file is included (10 × 100 lines → 2)", () => {
   const d = sampleRepo(Array.from({ length: 10 }, (_, i) => [`f${i}.ts`, 100]));
   assert.deepEqual(d.sample, ["f0.ts", "f1.ts"]);
   assert.equal(d.skipped.length, 8);
   assert.equal(d.sampleOldest, "2026-11-01");
 });
 
-test("sample: bytes, not count", () => {
-  const spec = [["x.ts", 900, "2026-10-01"], ["y.ts", 50, "2026-10-02"], ...Array.from({ length: 8 }, (_, i) => [`s${i}.ts`, 6, "2026-10-03"])];
+test("sample: lines, not bytes or file count", () => {
+  const spec = [["x.ts", 300, "2026-10-01"], ["a.ts", 10], ["b.ts", 10], ["c.ts", 10]];
   const d = sampleRepo(spec);
   assert.deepEqual(d.sample, ["x.ts"]);
   assert.equal(d.sampleOldest, "2026-10-01");
 });
 
-test("sample: one 5-byte file → 1; empty rest → empty, sampleOldest null", () => {
+test("sample: one 5-line file → 1; empty rest → empty, sampleOldest null", () => {
   assert.deepEqual(sampleRepo([["only.ts", 5]]).sample, ["only.ts"]);
   const { dir } = makeRepo({ "src/a.ts": "1\n" });
   const d = scopeOf(dir, ledgerOf({}, {}), { dims: ["bugs"] }).dims.bugs;
-  assert.deepEqual(d.changed, ["src/a.ts"]);
+  assert.deepEqual(d.unread, ["src/a.ts"]);
   assert.deepEqual(d.sample, []);
   assert.equal(d.sampleOldest, null);
 });
@@ -312,7 +314,7 @@ test("buckets are disjoint and their union is the dimension's scope; same inputs
   const s = scopeOf(dir, ledgerOf(runs, entries), { census });
   for (const dim of DIMENSIONS) {
     const d = s.dims[dim];
-    const all = [...d.changed, ...d.dependents, ...d.sample, ...d.skipped];
+    const all = [...d.changed, ...d.dependents, ...d.unread, ...d.stale, ...d.deferred, ...d.sample, ...d.skipped];
     assert.equal(new Set(all).size, all.length, dim);
     assert.deepEqual([...all].sort(), census.scope[dim].files, dim);
   }
@@ -459,3 +461,57 @@ test("docs-sync: an over-budget current planned doc is changed though the ledger
   assert.ok(docs.changed.includes("docs/a.md"));
   assert.ok(!docs.changed.includes("docs/b.md"));
 });
+
+test("listed files stay unread even when their import changes", () => {
+  const { dir, head } = makeRepo(BASE);
+  const run = makeRunId(NOW, head);
+  const entries = cover(dir, Object.keys(BASE), ["bugs"], { run, kind: "listed" });
+  write(dir, { "src/a.ts": "export const a = 2;\n" });
+  commitAll(dir);
+  const d = scopeOf(dir, ledgerOf({ [run]: { commit: head, dirty: false } }, entries), { dims: ["bugs"] }).dims.bugs;
+  assert.deepEqual(d.unread, ["src/a.ts", "src/b.ts", "src/d.ts"]);
+});
+
+test("security accepts listed coverage only while the file is a non-hit", () => {
+  const { dir, head } = makeRepo({ "a.ts": "export const a = 1;\n" });
+  const run = makeRunId(NOW, head);
+  const entries = cover(dir, ["a.ts"], ["security"], { run, kind: "listed" });
+  const scope = () => scopeOf(dir, ledgerOf({ [run]: { commit: head, dirty: false } }, entries), { dims: ["security"] }).dims.security;
+  const before = scope();
+  assert.deepEqual([...before.sample, ...before.skipped], ["a.ts"]);
+  write(dir, { "a.ts": "// eval(\n" });
+  const after = scope();
+  assert.deepEqual(after.hits, ["a.ts"]);
+  assert.deepEqual(after.unread, ["a.ts"]);
+});
+
+for (const full of [false, true]) {
+  test(full ? "full ignores coverage but respects the ceiling" : "#223 old rubric puts current content in stale under the ceiling", () => {
+    const files = Object.fromEntries(Array.from({ length: 40 }, (_, i) => ["f" + i + ".ts", "x\n".repeat(1000)]));
+    const { dir, head } = makeRepo(files);
+    const entries = cover(dir, Object.keys(files), ["bugs"], { run: "prior" });
+    if (!full) for (const row of Object.values(entries)) row.bugs.tpl = "127df684";
+    const s = scopeOf(dir, ledgerOf({ prior: { commit: head, dirty: false } }, entries), { dims: ["bugs"], full });
+    const d = s.dims.bugs;
+    assert.deepEqual(d.changed, []);
+    assert.deepEqual(d[full ? "unread" : "stale"], Object.keys(files).sort().slice(0, 36));
+    assert.deepEqual(d.deferred, Object.keys(files).sort().slice(36));
+    assert.equal(d.shards.length, 6);
+    assert.equal(d.shards.flat().reduce((n, rel) => n + s.lines[rel], 0), 36000);
+  });
+}
+
+for (const size of [3000, 4000]) {
+  test("unread order puts missing before oldest listed at " + size + " lines", () => {
+    const changed = ["c1.mjs", "c2.mjs", "c3.mjs", "c4.mjs", "c5.mjs"];
+    const files = Object.fromEntries([...changed, "a.mjs", "m.mjs", "z.mjs"].map((f) => [f, "x\n".repeat(changed.includes(f) ? 6000 : size)]));
+    const { dir } = makeRepo(files);
+    const entries = cover(dir, [...changed, "a.mjs", "m.mjs"], ["bugs"], { run: "prior" });
+    for (const f of changed) entries[f].bugs.v = "old";
+    entries["a.mjs"].bugs.kind = entries["m.mjs"].bugs.kind = "listed";
+    entries["a.mjs"].bugs.date = "2026-12-01";
+    const d = scopeOf(dir, ledgerOf({}, entries), { dims: ["bugs"] }).dims.bugs;
+    assert.deepEqual(d.unread, size === 3000 ? ["m.mjs", "z.mjs"] : ["z.mjs"]);
+    assert.deepEqual(d.deferred, size === 3000 ? ["a.mjs"] : ["a.mjs", "m.mjs"]);
+  });
+}
