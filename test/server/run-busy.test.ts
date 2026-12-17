@@ -10,24 +10,24 @@ beforeAll(async () => {
 });
 
 const h = (what: string, dims: string[]): Holder => ({ what, dims });
-const busy = (live: boolean, holders: Holder[], applicable: readonly string[] = DIMENSIONS) =>
-  busyOf({ live, holders, dimensions: DIMENSIONS, applicable, perDim: (b, dims) => skill.launch.oneRunPerDimension(b, dims) });
+const busy = (holders: Holder[], applicable: readonly string[] = DIMENSIONS) =>
+  busyOf({ holders, dimensions: DIMENSIONS, applicable, perDim: (b, dims) => skill.launch.oneRunPerDimension(b, dims) });
 
 describe('busyOf', () => {
-  it('nothing live: all empty', () => {
-    expect(busy(false, [])).toEqual({ repo: null, dims: {}, several: null });
+  it('no holders: all empty', () => {
+    expect(busy([])).toEqual({ repo: null, dims: {}, several: null });
   });
 
-  it('not live while a holder exists (gate and view disagree): all empty', () => {
-    expect(busy(false, [h('docs', ['docs'])])).toEqual({ repo: null, dims: {}, several: null });
-  });
-
-  it('live with no holders: "A run"', () => {
-    expect(busy(true, [])).toEqual({ repo: 'A run is running on this repo: a whole-repo run waits until nothing runs', dims: {}, several: null });
+  it('a holder is named whatever the run view draws: the gate alone decides', () => {
+    expect(busy([h('docs', ['docs'])])).toEqual({
+      repo: 'docs is running on this repo: a whole-repo run waits until nothing runs',
+      dims: { docs: 'docs is running on this repo: one run per dimension (docs)' },
+      several: null
+    });
   });
 
   it('two holders: repo names both in holder order, dims in dimension order', () => {
-    const b = busy(true, [h('docs', ['docs']), h('tests', ['tests'])]);
+    const b = busy([h('docs', ['docs']), h('tests', ['tests'])]);
     expect(b.repo).toBe('docs, tests are running on this repo: a whole-repo run waits until nothing runs');
     expect(b.dims.tests).toBe('tests is running on this repo: one run per dimension (tests)');
     expect(b.dims.docs).toBe('docs is running on this repo: one run per dimension (docs)');
@@ -36,25 +36,25 @@ describe('busyOf', () => {
   });
 
   it('one holder: "is"', () => {
-    expect(busy(true, [h('docs', ['docs'])]).repo).toBe('docs is running on this repo: a whole-repo run waits until nothing runs');
+    expect(busy([h('docs', ['docs'])]).repo).toBe('docs is running on this repo: a whole-repo run waits until nothing runs');
   });
 
   it('a multi-dimension holder: its dimensions name it, others name only their own holder, several names it', () => {
-    const b = busy(true, [h('tests', ['tests']), h('An audit of 2 dimensions', ['fe-be', 'bugs'])]);
+    const b = busy([h('tests', ['tests']), h('An audit of 2 dimensions', ['fe-be', 'bugs'])]);
     expect(b.dims['fe-be']).toBe('An audit of 2 dimensions is running on this repo: one run per dimension (fe-be)');
     expect(b.dims.tests).toBe('tests is running on this repo: one run per dimension (tests)');
     expect(b.several).toBe('An audit of 2 dimensions is running on this repo: one audit of several dimensions at a time');
   });
 
   it('a whole-repo holder: only applicable dimensions get an entry', () => {
-    const b = busy(true, [h('An audit of the whole repo', DIMENSIONS)], ALL);
+    const b = busy([h('An audit of the whole repo', DIMENSIONS)], ALL);
     expect(Object.keys(b.dims)).toHaveLength(7);
     expect(b.dims.db).toBeUndefined();
     expect(b.several).toBe('An audit of the whole repo is running on this repo: one audit of several dimensions at a time');
   });
 
   it('two holders on one dimension are both named', () => {
-    expect(busy(true, [h('docs', ['docs']), h('docs', ['docs'])]).dims.docs).toBe('docs, docs are running on this repo: one run per dimension (docs)');
+    expect(busy([h('docs', ['docs']), h('docs', ['docs'])]).dims.docs).toBe('docs, docs are running on this repo: one run per dimension (docs)');
   });
 });
 

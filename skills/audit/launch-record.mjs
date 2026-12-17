@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { DIMENSIONS } from "./dimensions.mjs";
+import { withFileLock, withFileLockAsync } from "./file-lock.mjs";
 
 export const LAUNCH_SCHEMA = 1;
 
@@ -117,75 +118,41 @@ export function listLaunches(home, repo, cache) {
   return { launches, skipped, skippedFiles };
 }
 
-const LOCK_WAIT_MS = 2_000; // how long a writer waits for another one's lock before giving up
-const LOCK_STALE_MS = 10_000; // a lock older than this was left by a writer that died holding it
-const LOCK_RETRY_MS = 5; // the most a waiter sleeps between tries, jittered so two waiters do not retry in step
-
-/** A synchronous sleep: every caller of updateLaunch is synchronous (the server, the trace CLI, the /improve driver). */
-const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-
-/**
- * Takes `<file>.lock` (exclusive create, the pid and a timestamp inside). `"taken"`, `"busy"` once LOCK_WAIT_MS has passed with another writer holding it,
- * or `"absent"` when the launches directory does not exist (there is no record to protect, and the read that follows reports it). A lock older than
- * LOCK_STALE_MS is removed and the take retried.
- */
-function takeLock(lock) {
-  const deadline = Date.now() + LOCK_WAIT_MS;
-  for (;;) {
-    try {
-      const fd = fs.openSync(lock, "wx");
-      try {
-        fs.writeSync(fd, `${process.pid} ${new Date().toISOString()}\n`);
-      } finally {
-        fs.closeSync(fd);
-      }
-      return "taken";
-    } catch (e) {
-      if (e.code === "ENOENT") return "absent";
-      if (e.code !== "EEXIST") throw e;
-    }
-    try {
-      if (Date.now() - fs.statSync(lock).mtimeMs > LOCK_STALE_MS) {
-        fs.rmSync(lock, { force: true });
-        continue;
-      }
-    } catch {
-      continue; // released between the take and the stat: try again at once
-    }
-    if (Date.now() >= deadline) return "busy";
-    sleep(1 + Math.floor(Math.random() * LOCK_RETRY_MS));
+/** The read-patch-write `updateLaunch` and `updateLaunchAsync` run under the lock: the caller holds `<file>.lock`. */
+function patchLaunch(file, writer, patch, now) {
+  const read = readLaunch(file);
+  if (read.error) return read;
+  const record = { ...read.record };
+  const fields = writer === "board" ? BOARD_FIELDS : SKILL_FIELDS;
+  const statuses = writer === "board" ? BOARD_STATUS : SKILL_STATUS;
+  for (const [key, value] of Object.entries(patch ?? {})) {
+    if (fields.has(key)) record[key] = value;
   }
+  if (statuses.has(patch?.status) && record.status === "starting") {
+    record.status = patch.status;
+    // The board's own `failed` (the dashboard refused the spawn) carries the dashboard's reason; `reason` is otherwise the skill's field.
+    if (writer === "board" && typeof patch.reason === "string") record.reason = patch.reason;
+  }
+  record.updatedAt = now.toISOString();
+  writeLaunch(file, record);
+  return { record };
 }
 
 /**
  * Re-reads `file`, applies only the fields `writer` owns (§7.5), moves `status` only forward, sets `updatedAt` and writes it back, all under `<file>.lock`
- * so the board, the trace and the /improve driver (separate processes) never interleave a read-patch-write and drop each other's fields.
- * Returns `{ record }`, or `{ error }` — `<file>: locked` when another writer held the lock for LOCK_WAIT_MS, and then nothing is written.
+ * (`file-lock.mjs`) so the board, the trace and the /improve driver (separate processes) never interleave a read-patch-write and drop each other's fields.
+ * Returns `{ record }`, or `{ error }` — `<file>: locked` when another writer held the lock for `waitMs` (2 s), and then nothing is written. Waits
+ * synchronously, for the CLIs; the board uses `updateLaunchAsync`.
  */
-export function updateLaunch(file, writer, patch, now) {
-  const lock = `${file}.lock`;
-  const held = takeLock(lock);
-  if (held === "busy") return { error: `${file}: locked` };
-  try {
-    const read = readLaunch(file);
-    if (read.error) return read;
-    const record = { ...read.record };
-    const fields = writer === "board" ? BOARD_FIELDS : SKILL_FIELDS;
-    const statuses = writer === "board" ? BOARD_STATUS : SKILL_STATUS;
-    for (const [key, value] of Object.entries(patch ?? {})) {
-      if (fields.has(key)) record[key] = value;
-    }
-    if (statuses.has(patch?.status) && record.status === "starting") {
-      record.status = patch.status;
-      // The board's own `failed` (the dashboard refused the spawn) carries the dashboard's reason; `reason` is otherwise the skill's field.
-      if (writer === "board" && typeof patch.reason === "string") record.reason = patch.reason;
-    }
-    record.updatedAt = now.toISOString();
-    writeLaunch(file, record);
-    return { record };
-  } finally {
-    if (held === "taken") fs.rmSync(lock, { force: true });
-  }
+export function updateLaunch(file, writer, patch, now, { waitMs } = {}) {
+  const out = withFileLock(`${file}.lock`, () => patchLaunch(file, writer, patch, now), { waitMs });
+  return out.busy ? { error: `${file}: locked` } : out.value;
+}
+
+/** `updateLaunch` waiting on a timer, so the board's event loop keeps serving while another process holds the lock. */
+export async function updateLaunchAsync(file, writer, patch, now, { waitMs } = {}) {
+  const out = await withFileLockAsync(`${file}.lock`, () => patchLaunch(file, writer, patch, now), { waitMs });
+  return out.busy ? { error: `${file}: locked` } : out.value;
 }
 
 const ms = (iso) => {
@@ -241,8 +208,9 @@ function readLoop(file) {
 }
 
 /**
- * The schema-1 `loop.json` files under `<home>/improve/*` (of `repo` when given), as `{ id, file, loop }` (`id` the directory name); a missing, unparsable
- * or other-schema file is skipped. With a `cache` (`newReadCache`), an unchanged file is not read again.
+ * The schema-1 `loop.json` files under `<home>/improve/*` (of `repo` when given), as `{ id, file, loop }` (`id` the directory name, and `loop.loopId` set
+ * to it whatever the file says, so the gate and the board's run view pair a loop by the same id); a missing, unparsable or other-schema file is skipped.
+ * With a `cache` (`newReadCache`), an unchanged file is not read again.
  */
 export function listLoops(home, repo, cache) {
   const root = path.join(home, "improve");
@@ -257,7 +225,7 @@ export function listLoops(home, repo, cache) {
   const out = [];
   for (const { id, file } of loops) {
     const loop = cachedRead(cache?.loops, file, readLoop);
-    if (loop && loop.schema === 1 && (repo === undefined || loop.repo === repo)) out.push({ id, file, loop });
+    if (loop && loop.schema === 1 && (repo === undefined || loop.repo === repo)) out.push({ id, file, loop: { ...loop, loopId: id } });
   }
   return out;
 }
@@ -322,7 +290,7 @@ export function oneRunPerDimension(busy, dims) {
  * loops); `what`, `launchId` and `loopId` are the first holder's. `cache` goes to both listings and never changes the answer.
  */
 export function isRepoBusy(home, repo, now, { exceptLaunchId, dims, cache } = {}) {
-  const loops = listLoops(home, repo, cache).map(({ id, loop }) => ({ ...loop, loopId: id }));
+  const loops = listLoops(home, repo, cache).map(({ loop }) => loop);
   const claimed = new Set();
   const holders = [];
   const hold = (what, claim, ids) => {

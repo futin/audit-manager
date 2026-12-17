@@ -346,6 +346,7 @@ export type Box = {
 
 /** `GET /api/rows/:row/live`. */
 export type RunView = {
+  /** The busy gate found a live run: every launch record counts, one the boxes skip for a malformed field included. */
   live: boolean;
   repo: Box | null;
   dims: Record<string, Box>;

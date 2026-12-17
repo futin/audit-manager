@@ -26,6 +26,23 @@ export function composeCommand(body: LaunchBody, readPct: number, launchId?: str
 /** What the row's current state says: every dimension name, those applicable, and each one's current score (null: unscored). */
 export type LaunchContext = { dimensions: readonly string[]; applicable: readonly string[]; scores: Record<string, number | null> };
 
+/** One dimension's cell in a row's state, as far as a launch reads it: a `measured` one carries its score. */
+export type LaunchCell = { status: string; score?: number } | null | undefined;
+
+/**
+ * A row's `LaunchContext` from its state's cells: the one derivation the Run modal and the launch route share. A dimension with no cell stays applicable
+ * with a null score; only a `not-applicable` cell takes it out.
+ */
+export function launchContext(dimensions: readonly string[], cells: Readonly<Record<string, LaunchCell>>): LaunchContext {
+  const applicable = dimensions.filter((d) => cells[d]?.status !== 'not-applicable');
+  const scores: Record<string, number | null> = {};
+  for (const d of dimensions) {
+    const cell = cells[d];
+    scores[d] = cell && cell.status === 'measured' && typeof cell.score === 'number' ? cell.score : null;
+  }
+  return { dimensions, applicable, scores };
+}
+
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const isInt = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
 

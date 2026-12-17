@@ -31,6 +31,16 @@ const view = (launches: LaunchRec[], loops: LoopRec[]) =>
     agentsPublicUrl: 'http://localhost:4173'
   });
 
+/** Whether the run view's runs hold a live one: what the gate's `busy` must agree with. */
+const anyLive = (launches: LaunchRec[], loops: LoopRec[]) =>
+  collectRuns({
+    launches: launches.map((record) => ({ file: `/h/launches/${record.launchId}.json`, record })),
+    loops,
+    now: T,
+    liveness: (a) => skill.launch.liveness(a),
+    pair: (r, l) => skill.launch.pairLoop(r, l)
+  }).some((e) => e.liveness.state === 'live');
+
 describe('collectRuns', () => {
   it('pairs a loop by its launch when the record has no loopId, and claims it', () => {
     const runs = collectRuns({
@@ -47,7 +57,7 @@ describe('collectRuns', () => {
 
   it('draws a starting record with a loop as the loop, not "Starting…"', () => {
     const v = view([rec()], [loop()]);
-    expect(v.live).toBe(true);
+    expect(anyLive([rec()], [loop()])).toBe(true);
     expect(v.dims.tests).toMatchObject({ state: 'improving' });
   });
 });
@@ -103,7 +113,7 @@ describe('buildRunView: applicable dimensions and the auto-merge flag', () => {
   });
 });
 
-/** The pairing cases: the one-run gate (isRepoBusy, reading files) and the run view (buildRunView) must agree on each. */
+/** The pairing cases: the one-run gate (isRepoBusy, reading files) and the run view's runs (collectRuns) must agree on each. */
 const CASES: [string, Record<string, unknown>[], Record<string, unknown>[], boolean][] = [
   ['starting, no loopId, a fresh loop names it', [{ status: 'starting' }], [{}], true],
   ['starting, no loopId, the loop it names is done', [{ status: 'starting' }], [{ outcome: 'done' }], false],
@@ -125,11 +135,11 @@ describe('the gate and the view agree', () => {
       writeFileSync(join(home, 'improve', l.loopId, 'loop.json'), JSON.stringify(l));
     }
     const busy = skill.launch.isRepoBusy(home, REPO, T).busy;
-    const v = view(
+    const viewLive = anyLive(
       skill.launch.listLaunches(home, REPO).launches.map((l) => l.record),
       skill.launch.listLoops(home, REPO).map((l) => l.loop)
     );
     expect(busy).toBe(live);
-    expect(v.live).toBe(live);
+    expect(viewLive).toBe(live);
   });
 });

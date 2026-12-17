@@ -92,7 +92,7 @@ export function planPrune({ home, now, days, withWorktrees }) {
   for (const { id, file, loop } of listLoops(home)) {
     if (typeof loop.repo !== "string") continue;
     const group = of(loop.repo);
-    group.loops.push({ ...loop, loopId: id });
+    group.loops.push(loop);
     group.dirs.set(id, path.dirname(file));
   }
   const remove = [];
