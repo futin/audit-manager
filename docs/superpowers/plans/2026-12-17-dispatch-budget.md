@@ -145,7 +145,8 @@ Behaviour:
   - "full": `--full` on a repo with a valid ledger → every file `unread`, `deferred` holds the overflow (fixture over 36,000 lines), `shards` ≤ 6.
   - "no ledger → every dim full …" (`:78`): expectation changes from "all scope in changed" to "all scope in unread".
   - "buckets disjoint" (`:304`): extend to all seven lists; union = the dimension's scope.
-  - "order inside a bucket": `changed` = five 6,000-line files (pass 1 stops at 30,000); `unread` = `a.mjs` (`listed` entry dated 2026-12-01),
+  - "order inside a bucket", dimension `bugs` (not grep): `changed` = `c1.mjs`…`c5.mjs`, 6,000 lines each (pass 1 stops at 30,000; the names
+    sort before `m.mjs` so the picked `m.mjs` and `z.mjs` share shard 6); `unread` = `a.mjs` (`listed` entry dated 2026-12-01),
     `m.mjs` (`listed` 2026-11-01), `z.mjs` (no entry), 3,000 lines each → `z.mjs` and `m.mjs` picked, `a.mjs` deferred (a path-only sort would
     defer `z.mjs`). Variant with 4,000 lines each → only `z.mjs` picked; `m.mjs` and `a.mjs` deferred.
   - "sample: bytes, not count" (`:277`) becomes "sample: lines, not count" (pool of one 300-line file and three 10-line files: fraction counted in lines).
