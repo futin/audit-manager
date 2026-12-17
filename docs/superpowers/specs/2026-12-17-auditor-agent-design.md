@@ -29,14 +29,16 @@ is its first step.
 - An auditor reads several files per turn and reads listed files whole, in the order the ledger tagged them.
 - An auditor stops reading and replies before its context fills, so no auditor compacts.
 - Each run record says how many tool calls its auditors made, how large their context got, and how many compacted.
-- Read coverage is credited exactly as today (`reads.mjs`, `checkpoint.mjs --spans`, `record.mjs`): no second crediting path.
+- Read coverage keeps its one crediting path (`reads.mjs`, `checkpoint.mjs --spans`, `record.mjs`). One rule in it tightens: a `Read` is credited by the
+  lines its result shows, not by the lines the call asked for (section 5).
 
 ## Non-goals
 
 - Shard sizing, and splitting "changed since last read" from "never read" in `skills/audit/scope.mjs`. That is the next spec; the budget below is what makes
   it measurable.
 - Scoring, `/improve` round shape, the Measure flow's backlog offer, the driver's `git fetch`.
-- The skeptic pass. Skeptics stay `Explore`: they cost 0.2–0.7M tokens per run.
+- The skeptic pass and the census-approximation agent (SKILL.md §1's script-failure fallback). Both stay `Explore`; skeptics cost 0.2–0.7M tokens per
+  run.
 - A board view of the new numbers. They are in the record for a person or a later spec to read.
 - Code Mode (`REPL`) and a cheaper model for auditors. Both are later trials; this agent is where either would be switched on.
 
@@ -75,9 +77,12 @@ is its first step.
 - Scripts under `skills/` stay zero-dependency Node ESM.
 - A Bash result is capped near 30k characters (largest seen in auditor transcripts: 29,380; 15 spilled to a file), while `Read` results ran to 73k
   characters and several `Read` calls fit in one message. Batching therefore means several `Read` calls per message, not one large Bash call.
-- A `Read` with no `limit` returns up to 25,000 tokens, not a fixed line count. A larger file is refused with an error that offers `offset`/`limit` or
-  `allow_large: true`. `reads.mjs` credits a successful no-limit `Read` as lines 1 to min(2,000, line count) (`WHOLE_READ_CAP`), and an errored one as
-  nothing. The dispatch list carries no file sizes, so an auditor learns a file is too large only from the refusal.
+- A `Read` returns up to 25,000 tokens, with or without a `limit`, not a fixed line count. For a larger file the harness does one of two things, by its
+  own tool description: it refuses with an error that offers `offset`/`limit` or `allow_large: true`, or it returns only the file's first page without an
+  error. A no-limit `Read` can also return more than 2,000 lines (seen: 2,549). `reads.mjs` credits by the request, not the result: a successful `Read`
+  earns lines `offset` to `offset + limit − 1`, with `limit` defaulting to 2,000 (`WHOLE_READ_CAP`), capped at the file's line count; an errored one
+  earns nothing. So a first-page result over-credits today, and a full read past 2,000 lines under-credits. The dispatch list carries no file sizes, so
+  an auditor learns a file is too large only from the result.
 
 ## Approaches
 
@@ -102,7 +107,8 @@ launch's model choice still applies. The agent is addressed as `audit-manager:au
 `omitClaudeMd: true` keeps today's behaviour: an auditor gets the repo's conventions from the dispatch's conventions brief, not from CLAUDE.md. *(My
 call, after the builder check.)* The key is used by this machine's `~/.claude/agents/doc-reviewer.md`, a user agent; whether a plugin agent honours it is
 not verified. The builder verifies it on a dispatched `audit-manager:auditor` (its first turn carries no CLAUDE.md text). If it is not honoured, the
-prompt instead opens by saying that its reading rules replace any reading rule in a CLAUDE.md it was given, and the spec's author is told.
+prompt instead opens by saying that any CLAUDE.md it was given is not its instructions — the dispatch file and these rules are — and the PR's
+Verification section says which of the two shipped.
 
 The body is addressed to the auditor and states these rules. Their wording is the builder's; their content and numbers are fixed here.
 
@@ -112,18 +118,22 @@ The body is addressed to the auditor and states these rules. Their wording is th
 3. **The dispatch file is the task.** Read it in full first and obey its output contract; these rules govern only how to read.
 4. **Batch.** Every message that reads or searches carries several independent tool calls — the next 3 to 6 files as separate `Read` calls, or several
    greps — never one small call per turn.
-5. **Whole files.** A file the auditor reviews is read whole: one `Read` with no `limit`. When that is refused for size, or returns fewer lines than the
-   file has, the rest is read in consecutive `offset`/`limit` windows of at most 2,000 lines. Never `allow_large`: its result cannot be credited
-   correctly. A grep hit followed by a short slice is a search, not a review, and leaves the file uncovered. Finishing a file beats sampling many.
+5. **Whole files.** A file the auditor reviews is read whole: one `Read` with no `limit`. When that is refused for size, or the result says it is a
+   first page or stops before the file's end, the rest is read in consecutive `offset`/`limit` windows of at most 1,000 lines, each starting at the line
+   after the last one shown. A window that is refused is halved and retried. Never `allow_large`. A grep hit followed by a short slice is a search, not a
+   review, and leaves the file uncovered. Finishing a file beats sampling many.
 6. **Order.** Known findings first, as the template says; then the files tagged `[changed]`, then `[dependents]`, then `[sample]`, each group in list
    order. On the quick tier and for an untagged list: list order.
 7. **Budget.** Stop reading and write the reply at whichever comes first: about 30 messages that carry tool calls, or about 6,000 lines of file content
-   read. Where the dispatch says to read every file, the budget still applies: files not reached are picked up by a later run, and that is expected.
+   read with `Read` (grep output does not count). Where the dispatch says to read every file, the budget still applies: files not reached are picked up
+   by a later run, and that is expected.
 8. **Shell hygiene.** Quote every glob and `--include` pattern (the shell is zsh, where an unmatched bare glob is an error).
 
 **The dispatch says which files; these rules say how.** *(My call.)* A grep dimension (`db`, `runtime`, `security`) keeps its template's rule: grep, read
 every hit, and a listed file the grep does not hit needs no read. Rules 5 and 6 then apply to the hit files: read whole, changed hits first. No budget is
 spent on non-hit files.
+
+The window is 1,000 lines because 2,000 lines at 15 tokens a line is 30k tokens, over `Read`'s 25,000; 1,000 leaves room for dense files.
 
 The budget's arithmetic, so it can be recalibrated: 6,000 lines at about 15 tokens a line (measured on whole-file reads) is 90k tokens; the first turn
 (17.6k for `Explore`, about 7k for an agent without CLAUDE.md), the dispatch file and 30 messages of calls and reasoning bring the peak to roughly
@@ -147,11 +157,16 @@ section 4's numbers after the first deep runs.
 
 - `PUBLISHED_PATHS` in `bin/plugin-sync.js` gains `agents`, so the drift digest, the dirty-tree check and the post-install comparison cover it.
 - `plugin-sync.js` gains backlog-manager's hint (`missingSparsePaths` in that repo's `scripts/sync-plugin.mjs`, which solved the same problem for its
-  agents): it reads the user settings' `extraKnownMarketplaces.audit-manager-marketplace.source.sparsePaths`, read-only, and names the published paths the
+  agents): it reads `~/.claude/settings.json`'s `extraKnownMarketplaces.audit-manager-marketplace.source.sparsePaths` (path overridable by an environment
+  variable, as `AM_INSTALLED_PLUGINS` is, so the suite uses a fixture), read-only, and names the published paths the
   declaration leaves out — as a warning before the sync, and again when the post-install comparison fails. No `sparsePaths` key (a whole-repo clone), or
   no readable declaration, means no hint. It never edits settings or the marketplace registration. A sync whose installed copy lacks
   `agents/auditor.md` exits non-zero; it must not report success.
-- `README.md` §Install's `--sparse` command and the line under *Import* that names what to push gain `agents`.
+- `README.md` gains `agents` in three places: §Install's `--sparse` command, the line at the end of §Board that names what to push before a sync, and
+  §Layout's folder list. `docs/workflows/ci.md` §Scoped checks names `agents/**` in its skills row. `docs/subsystems/run-json.md`'s `cost` header row
+  mentions the optional keys beside §Cost.
+- The installed copy on this machine already lacks `docs/`, so the post-install comparison fails there today, before this change. The hint firing on the
+  first sync after this change is that existing gap being named, not a regression.
 - **Per-machine step, outside this repo and this PR:** each machine's declaration gains `docs` (missing today) and `agents`. On this user's machines that
   is one line in `~/claude-global/settings/base.json` followed by `~/claude-global/bootstrap.sh`, never an edit to `~/.claude/settings.json`. The user
   does it or approves it; the acceptance run below cannot start before it.
@@ -176,12 +191,22 @@ All four are optional to a reader: `validateRun` accepts a record without them a
 `compacted` to be numbers of at least 0 and `auditorAgent` to be a non-empty string. `shared/types.ts` gains them as optional. The board shows none of
 them. `docs/subsystems/run-json.md` §Cost documents them before the code writes them.
 
+### 5. Read crediting follows the result
+
+`reads.mjs` credits a successful `Read` of a repo file from the line numbers in its result: the span runs from the first to the last numbered line the
+result shows, inside the range the call asked for. A result that shows no numbered line earns nothing. This replaces "requested range, default 2,000",
+for windowed and no-limit reads alike, so a first page or a cut-short window earns only what the auditor saw, and a full read past 2,000 lines earns all
+of it. Errored reads still earn nothing. Reads of a harness-saved tool-result file (`creditSaved`) and Bash reads do not change. `WHOLE_READ_CAP` stays
+exported if anything else uses it; otherwise it goes.
+
+Recorded coverage shifts slightly for every later run, in the honest direction; no ledger entry is rewritten.
+
 ## Tests
 
 Cases, not code; the builder may add to them.
 
 - **Agent file** (a node test beside `skill-doc.test.mjs`): frontmatter parses; `name` is `auditor`; `tools` is exactly `Read, Grep, Glob, Bash`;
-  `omitClaudeMd` is `true`; there is no `model` key and no turn-limit key; the body states each numbered rule, with the numbers 3 to 6, 2,000, 30 and
+  `omitClaudeMd` is `true`; there is no `model` key and no turn-limit key; the body states each numbered rule, with the numbers 3 to 6, 1,000, 30 and
   6,000 pinned so they change on purpose; the body forbids `allow_large` by name; the body contains no finding-line format.
 - **SKILL.md** (`skill-doc.test.mjs`): §3 names `audit-manager:auditor` before `Explore` and `general-purpose`; the paragraph after a deep shard's list
   names the reading budget; the skeptic pass still says `Explore`; the pinned `dimensions.md` hash is unchanged.
@@ -198,9 +223,11 @@ Cases, not code; the builder may add to them.
   hint: a declaration of `[".claude-plugin", "skills"]` names `docs` and `agents` as missing; one that lists every published path names none; a source
   with no `sparsePaths` key names none; absent, unreadable or malformed settings name none. An installed copy without `agents/` fails the post-install
   comparison and the failure names the missing path.
-- **Read crediting** (`skills/audit/test/`, existing `reads` suite): a no-limit `Read` whose result is the size refusal credits no lines; the windows
-  read after it credit exactly their ranges. If the builder finds a no-limit `Read` can return a partial first page without an error, that case gets a
-  test and a fix so the unseen lines earn nothing — the one crediting change this spec allows, because the anti-goal requires it.
+- **Read crediting** (`skills/audit/test/`, existing `reads` suite), on a 1,500-line fixture file unless said otherwise: a no-limit `Read` whose result
+  is the size refusal earns nothing; a no-limit `Read` whose result shows lines 1–800 earns 1–800, not 1–1,500; a window `offset` 801 `limit` 1,000 whose
+  result shows 801–1,500 earns 801–1,500; a window `offset` 1 `limit` 1,000 whose result stops at line 600 earns 1–600; a no-limit `Read` of a 2,549-line
+  file whose result shows all of it earns 1–2,549; a successful result with no numbered line earns nothing; a `Read` of a saved tool-result file is
+  credited as before.
 - **`ci-scope`** (`test/bin/ci-scope.test.ts`): a diff of only `agents/auditor.md` selects the skills scope.
 - **Board**: a record carrying the new keys still loads through the server's reader.
 
@@ -215,7 +242,7 @@ goes in a follow-up note, not in this branch's PR. Baseline is backlog-manager's
 | `auditors.toolCalls / auditors.messages` | 1.08 | 2 or more |
 | `auditors.compacted` | 5 of 36 | 0 |
 | `auditors.peakContext` | 216k | under 150k |
-| `auditors.inputTotal` per agent | 2.9M | lower; no fixed target |
+| `auditors.inputTotal` per agent | 3.0M | lower; no fixed target |
 | architecture `buckets.read` | 29 of 516 dispatched | higher; no fixed target |
 
 Two things to watch, because the rules trade exploration for reading: the count of new findings per dimension, and how many Importants the skeptics
@@ -238,3 +265,8 @@ A fresh reviewer read this document as its builder and raised four gaps; none ne
 3. The two out-of-repo paths an auditor may read: its dispatch file and harness-saved tool results.
 4. `Read`'s real cap is 25,000 tokens: read whole, window after a refusal, never `allow_large`; budget lowered from 7,000 to 6,000 lines at 15 tokens a
    line. `auditorAgent` comes from the agents' own meta files, not from the orchestrator.
+
+## Calls made after review round 1
+
+`docs/superpowers/reviews/2026-12-17-auditor-agent-design-review-1.md`. Two Important findings, both fixed: `Read` crediting now follows the result
+(section 5), which this document first left conditional; windows are 1,000 lines, not 2,000, with a rule for a refused window.
