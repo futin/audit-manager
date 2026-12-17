@@ -14,6 +14,11 @@ import { parseLinks, resolveLinkTarget, stripCode } from './md-links.mjs'
 
 const FENCE = /^---\n([\s\S]*?)\n---\n/
 
+// Every reader parses line-ending-agnostically: a doc checked out with core.autocrlf=true ends each line in \r\n, which the stamp grammar's `[ \t]*$`
+// anchors and FENCE would otherwise never match. The writers hand a CRLF doc back all-CRLF, so a write never leaves it with mixed endings.
+const toLf = (text) => text.replace(/\r\n/g, '\n')
+const inEolOf = (source, out) => (source.includes('\r\n') ? out.replace(/\r?\n/g, '\r\n') : out)
+
 // The one place the standard layout is defined. Renaming a directory here is a
 // new layout id — every plan file records the id it was written against.
 export const LAYOUT = {
@@ -100,7 +105,7 @@ function parseBody(lines) {
 // closes the file, nothing but blank lines may follow it, and the scan back to
 // the opener stops at any other comment boundary instead of swallowing it.
 export function findStamp(text) {
-  const lines = text.split('\n')
+  const lines = toLf(text).split('\n')
   let close = -1
   for (let i = lines.length - 1; i >= 0; i--) {
     if (lines[i].trim() === '') continue
@@ -126,7 +131,8 @@ export function renderStamp(meta) {
 
 // Physical lines of prose: everything before the closing stamp's opener, or after a legacy frontmatter's closing fence, or all of an unstamped doc.
 // findStamp is tail-anchored, so a stamp quoted in the body never ends the count early. A trailing newline is not a line.
-export function proseLines(text) {
+export function proseLines(source) {
+  const text = toLf(source)
   const block = findStamp(text)
   if (block) return block.open
   let body = text
@@ -150,7 +156,7 @@ export function budgetOf(planEntry, stampKind, layout) {
 // Reads only the docs-sync key. Everything else in the frontmatter is none of
 // this tool's business and must survive a write untouched.
 export function parseFrontmatterStamp(text) {
-  const fence = FENCE.exec(text)
+  const fence = FENCE.exec(toLf(text))
   if (!fence) return null
   const lines = fence[1].split('\n')
   const start = lines.findIndex((l) => l === 'docs-sync:')
@@ -169,12 +175,13 @@ export function parseStamp(text) {
 // Drops our block out of the frontmatter and nothing else. The fence itself goes
 // only when docs-sync was the whole of it — other keys belong to whoever put
 // them there.
-export function stripFrontmatterStamp(text) {
+export function stripFrontmatterStamp(source) {
+  const text = toLf(source)
   const fence = FENCE.exec(text)
-  if (!fence) return text
+  if (!fence) return source
   const lines = fence[1].split('\n')
   const start = lines.findIndex((l) => l === 'docs-sync:')
-  if (start === -1) return text
+  if (start === -1) return source
 
   let end = lines.length
   for (let i = start + 1; i < lines.length; i++) {
@@ -197,14 +204,19 @@ function appendStamp(text, meta) {
 // Shape conversion only: the baseline is carried across untouched. Moving a
 // stamp is not the same act as setting one, and re-stamping a doc nobody
 // re-read is the one irreversible mistake this tool must not make on its own.
-export function migrateStamp(text) {
+export function migrateStamp(source) {
+  const text = toLf(source)
   if (findStamp(text)) return null // already canonical
   const legacy = parseFrontmatterStamp(text)
   if (!legacy) throw new Error('doc is not tracked by docs-sync')
-  return appendStamp(stripFrontmatterStamp(text), legacy)
+  return inEolOf(source, appendStamp(stripFrontmatterStamp(text), legacy))
 }
 
-export function writeVerified(text, sha) {
+export function writeVerified(source, sha) {
+  return inEolOf(source, writeVerifiedLf(toLf(source), sha))
+}
+
+function writeVerifiedLf(text, sha) {
   const block = findStamp(text)
   if (block) {
     // Edited in place, so a hand-written field order or an extra line survives.
