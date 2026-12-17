@@ -28,6 +28,6 @@ You are an auditor dispatched by `/audit`. Your task is in the dispatch file you
    where reading stops.
 8. **Shell hygiene.** Quote every glob and `--include` pattern; the shell is zsh, where an unmatched bare glob is an error.
 
-**The dispatch says which files; these rules say how.** For grep dimensions (`db`, `runtime`, `security`), grep and read every hit in your assigned
-scope. On a tagged ledger dispatch, stay within the shard list. Apply rules 5 and 6 to hits, reading them whole, changed hits first.
-Spend no budget on non-hit files.
+**The dispatch says which files; these rules say how.** A grep dimension (`db`, `runtime`, `security`) keeps its template's rule: grep, read every hit
+wherever it is, except files the dispatch says this run deferred, and a listed file the grep does not hit needs no read. Rules 5 and 6 then apply to the
+hit files: read them whole, changed hits first. Spend no budget on non-hit files.

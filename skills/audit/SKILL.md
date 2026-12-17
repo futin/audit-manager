@@ -486,8 +486,9 @@ or `[sample]`. Follow the list with this paragraph, verbatim:
 > <D> more files are deferred to a later run and are not on your list. Do not go looking for either group.
 > When your reading budget runs out first, stop there: files you did not reach are picked up by a later run.
 
-Use the dimension's `skipped` count for `<S>` and `deferred` count for `<D>`. For grep dimensions (`db`, `runtime`, `security`), grep the repo
-and read hits on the shard list. A listed file your grep does not hit needs no read.
+Use the dimension's `skipped` count for `<S>` and `deferred` count for `<D>`. For the grep dimensions (`db`, `runtime`, `security`) the template's own
+deep rule stands — grep the repo yourself and read every hit, wherever it is, except files this run deferred (the `<D>` group); the list and its tags
+tell you which files changed, and a listed file your grep does not hit needs no read.
 An empty `shards` (`[]`: the dimension's scope holds no file) reaches this step only when the user named the dimension — step 2
 skips an unnamed one — and dispatches with "the census found no signals" in place of the list. The ledger has already sized and split the shards; never re-shard them.
 
