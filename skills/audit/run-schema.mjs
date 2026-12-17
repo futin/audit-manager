@@ -52,6 +52,7 @@ function censusErrors(census) {
   return errors;
 }
 
+const OPTIONAL_USAGE_KEYS = ["toolCalls", "peakContext", "compacted"];
 const USAGE_KEYS = ["inputTotal", "input", "cacheRead", "cacheCreation", "output", "messages"];
 
 /**
@@ -72,6 +73,10 @@ function costErrors(cost) {
       continue;
     }
     for (const key of USAGE_KEYS) if (!isCount(usage[key])) errors.push(`cost.${side}.${key} must be a number of at least 0`);
+    for (const key of OPTIONAL_USAGE_KEYS) if (usage[key] !== undefined && !isCount(usage[key])) errors.push(`cost.${side}.${key} must be a number of at least 0`);
+  }
+  if (cost.auditorAgent !== undefined && (typeof cost.auditorAgent !== "string" || cost.auditorAgent === "")) {
+    errors.push("cost.auditorAgent must be a non-empty string");
   }
   return errors;
 }

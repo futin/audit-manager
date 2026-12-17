@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { transcriptUsage } from "../reads.mjs";
-import { assignIds, buildRun, changedSinceOf, siblingRecords, sumUsage } from "../runjson.mjs";
+import { assignIds, auditorAgentOf, buildRun, changedSinceOf, siblingRecords, sumUsage } from "../runjson.mjs";
 import { commitManyFiles } from "./helpers.mjs";
 import { renderReport } from "../render-report.mjs";
 import { validateRun } from "../run-schema.mjs";
@@ -491,4 +491,48 @@ test("CLI: a $STATE without scope.json exits 1, names the missing file and write
   assert.equal(r.stderr, `runjson: ${path.join(fx.state, "scope.json")} is missing\n`);
   assert.equal(r.stdout, "");
   assert.equal(fs.existsSync(fx.out), false);
+});
+
+test("auditorAgentOf: the shared type, mixed when they differ, undefined with none", () => {
+  assert.equal(auditorAgentOf(["audit-manager:auditor", "audit-manager:auditor"]), "audit-manager:auditor");
+  assert.equal(auditorAgentOf(["Explore", "audit-manager:auditor"]), "mixed");
+  assert.equal(auditorAgentOf(["Explore", null]), "Explore");
+  assert.equal(auditorAgentOf([null, null]), undefined);
+  assert.equal(auditorAgentOf([]), undefined);
+});
+
+/** Writes `agent-<id>.meta.json` (raw text, or JSON of an object) beside the fixture's transcripts and runs the CLI. */
+function runWithMeta(metas) {
+  const fx = stateFixture();
+  const subagents = path.join(fx.home, ".claude", "projects", "proj", "sess", "subagents");
+  for (const [id, body] of Object.entries(metas)) {
+    fs.writeFileSync(path.join(subagents, `agent-${id}.meta.json`), typeof body === "string" ? body : JSON.stringify(body));
+  }
+  const r = runCli(fx);
+  return { r, run: readOut(fx) };
+}
+
+test("CLI: cost.auditorAgent comes from the auditors' meta files only", () => {
+  const cases = [
+    [{ aud1: { agentType: "audit-manager:auditor" }, aud2: { agentType: "audit-manager:auditor" }, sk1: { agentType: "Explore" } }, "audit-manager:auditor"],
+    [{ aud1: { agentType: "Explore" }, aud2: { agentType: "audit-manager:auditor" } }, "mixed"],
+    [{ aud1: { agentType: "Explore" } }, "Explore"],
+    [{ aud1: { agentType: "Explore" }, aud2: {} }, "Explore"],
+    [{ aud1: { agentType: "Explore" }, aud2: { agentType: "" } }, "Explore"],
+  ];
+  for (const [metas, expected] of cases) {
+    const { r, run } = runWithMeta(metas);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(run.cost.auditorAgent, expected, JSON.stringify(metas));
+    assert.deepEqual(validateRun(run), []);
+  }
+});
+
+test("CLI: no meta files, or only malformed ones, leave cost without auditorAgent and say nothing on stderr", () => {
+  for (const metas of [{}, { aud1: "{not json", aud2: { agentType: 7 } }]) {
+    const { r, run } = runWithMeta(metas);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stderr, "");
+    assert.equal("auditorAgent" in run.cost, false);
+  }
 });

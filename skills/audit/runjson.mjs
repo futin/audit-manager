@@ -115,6 +115,24 @@ export function buildRun({ scope, stats, routed, findings, grades, census, manif
   };
 }
 
+/** The `agentType` in the `agent-<id>.meta.json` beside an agent's transcript; null for a missing transcript or meta file, bad JSON, or a non-string or empty type. */
+function agentTypeOf(id) {
+  const file = findTranscript(id);
+  if (!file) return null;
+  try {
+    const type = JSON.parse(fs.readFileSync(file.replace(/\.jsonl$/, ".meta.json"), "utf8"))?.agentType;
+    return typeof type === "string" && type !== "" ? type : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The one type the non-null entries share, "mixed" when they differ, undefined when there are none. */
+export function auditorAgentOf(types) {
+  const distinct = [...new Set(types.filter((t) => t !== null))];
+  return distinct.length === 0 ? undefined : distinct.length === 1 ? distinct[0] : "mixed";
+}
+
 function agentCost(agents) {
   const usageOf = (ids) => sumUsage(ids.map((id) => {
     const file = findTranscript(id);
@@ -126,7 +144,8 @@ function agentCost(agents) {
   }));
   const auditors = agents.auditors ?? [];
   const skeptics = agents.skeptics ?? [];
-  return { agents: auditors.length + skeptics.length, auditors: usageOf(auditors), skeptics: usageOf(skeptics) };
+  const auditorAgent = auditorAgentOf(auditors.map(agentTypeOf));
+  return { agents: auditors.length + skeptics.length, auditors: usageOf(auditors), skeptics: usageOf(skeptics), ...(auditorAgent === undefined ? {} : { auditorAgent }) };
 }
 
 /**

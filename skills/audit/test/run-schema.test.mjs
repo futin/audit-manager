@@ -224,3 +224,28 @@ test("validateRun names each missing structural part: date, dims arrays, dimensi
     assert.ok(validateRun(run).includes(message), `${name}: ${validateRun(run).join("; ")}`);
   }
 });
+
+test("the fixture record with none of the optional cost keys is valid", () => {
+  assert.deepEqual(validateRun(fixture()), []);
+});
+
+test("cost.<side>.toolCalls / peakContext / compacted, when present, must be a number of at least 0", () => {
+  for (const [side, key, value] of [["auditors", "toolCalls", -1], ["skeptics", "peakContext", "9"], ["auditors", "compacted", null]]) {
+    const run = fixture();
+    run.cost[side][key] = value;
+    assert.ok(validateRun(run).includes(`cost.${side}.${key} must be a number of at least 0`), `${side}.${key}`);
+  }
+});
+
+test("cost.auditorAgent must be a non-empty string when present", () => {
+  for (const value of ["", 5]) {
+    const run = fixture();
+    run.cost.auditorAgent = value;
+    assert.deepEqual(validateRun(run), ["cost.auditorAgent must be a non-empty string"], String(value));
+  }
+  for (const value of ["mixed", "audit-manager:auditor"]) {
+    const run = fixture();
+    run.cost.auditorAgent = value;
+    assert.deepEqual(validateRun(run), [], value);
+  }
+});

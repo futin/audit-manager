@@ -38,7 +38,7 @@ A field the report needs and this page lacks is added here first, then to the co
 | `census.stamps` | string[] | Header stamps the orchestrator set on `census.json`, e.g. `census unavailable — figures approximated`. |
 | `notCovered` | string[] | The *Not covered* bullets of SKILL.md §6, markdown, without the leading `- `. |
 | `unparsed` | string[] | Auditor lines step 4 could not parse, verbatim. Rendered under *Refuted*, marked `unparsed`. |
-| `cost` | object \| null | *checked:* absent, null, or an object whose `agents` and every `auditors` / `skeptics` field below is a number ≥ 0. See *Cost*. |
+| `cost` | object \| null | *checked:* absent, null, or an object whose `agents` and every `auditors` / `skeptics` field below is a number ≥ 0; the optional `toolCalls` / `peakContext` / `compacted` and `auditorAgent` are checked when present. See *Cost*. |
 | `state` | object | Optional. The repo's state as of this run; see *`state`*. Absent on records from before it existed and on imported records. |
 
 An imported record holds only what its markdown report states. Its `runId` is `<YYYYMMDD>T0000<NN>-nogit`, `NN` being the report's 0-based position
@@ -169,6 +169,17 @@ from last audit* (Status `re-checked`, `not re-checked — file unchanged`, `not
 `{ inputTotal, input, cacheRead, cacheCreation, output, messages }`, counted once per `message.id` (a transcript repeats a message's usage on every
 content-block record). `inputTotal` = `input` + `cacheRead` + `cacheCreation`. An agent whose transcript cannot be found is counted in `agents` but adds
 no tokens; `runjson.mjs` says so on stderr.
+
+Four optional fields, absent on records written before them:
+
+| Field | Meaning |
+|---|---|
+| `auditors.toolCalls`, `skeptics.toolCalls` | Tool calls the side's agents made: `tool_use` blocks across their transcripts, each `tool_use` id counted once. |
+| `auditors.peakContext`, `skeptics.peakContext` | The largest input one API message of any of the side's agents carried: the maximum over messages of `input` + `cacheRead` + `cacheCreation`. 0 with no transcript. |
+| `auditors.compacted`, `skeptics.compacted` | How many of the side's agents compacted at least once: transcripts holding a `system` record with `subtype` `compact_boundary`. |
+| `auditorAgent` | The `agentType` in the auditors' `agent-<id>.meta.json` files (beside each transcript): that type when every auditor with a readable meta file shares it, `mixed` when they differ, absent when none is readable. Skeptics' files are not read. |
+
+`toolCalls / messages` is the calls-per-message figure (the batching measure). An agent whose transcript cannot be found adds nothing to any of them.
 
 ## `$STATE` inputs
 
