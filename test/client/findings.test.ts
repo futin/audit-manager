@@ -78,6 +78,15 @@ describe('verdictOf', () => {
     for (const t of ['docs-sync: duplicate of F-1', 'docs-sync: verified current', 'left docs scope (docs-sync plan)', 'docs-sync plan removed'])
       expect(v('still-open', t)).toBe('docs-sync');
   });
+  it('recognises every tests-sync settle text the census writes as the tests-sync tile, never closed', () => {
+    for (const t of ['tests-sync plan removed', 'tests-sync: verified covered', 'tests-sync: no longer in scope', 'tests-sync: duplicate of F-1'])
+      expect(v('resolved', t)).toBe('tests-sync');
+    expect(verdictOf({ status: 'resolved', verification: 'tests-sync: verified covered' })).not.toBe('closed');
+    for (const t of ['docs-sync: verified current', 'left docs scope (docs-sync plan)']) expect(v('resolved', t)).toBe('docs-sync');
+  });
+  it('keeps a not-re-checked text carried even when it names tests-sync', () => {
+    expect(v('carried-unchanged', 'not re-checked — tests-sync unavailable')).toBe('carried');
+  });
   it('shows other text on a resolved finding as closed, never refuted', () => {
     expect(v('resolved', 'REFUTED: gone')).toBe('closed');
   });
@@ -91,6 +100,7 @@ describe('verdictOf', () => {
     expect(VERDICT.auditor).toEqual({ chip: null, tile: 'Re-checked by its auditor', tone: 'neutral' });
     expect(VERDICT.carried).toEqual({ chip: null, tile: 'Not re-checked', tone: 'neutral' });
     expect(VERDICT['docs-sync']).toEqual({ chip: null, tile: 'Docs-sync', tone: 'neutral' });
+    expect(VERDICT['tests-sync']).toEqual({ chip: null, tile: 'Tests-sync', tone: 'neutral' });
     expect(VERDICT.closed).toEqual({ chip: null, tile: 'Closed', tone: 'neutral' });
     expect(VERDICT.upheld).toEqual({ chip: '✓ upheld', tile: 'Upheld', tone: 'green' });
   });

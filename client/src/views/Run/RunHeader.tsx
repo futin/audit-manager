@@ -49,7 +49,7 @@ function Step({ dir, target, rowId, today }: { dir: 'older' | 'newer'; target: R
     );
   }
   return (
-    <Tip text={`${name} · ${dayTime(target.runDay, target.runId, today)}`}>
+    <Tip text={`${name} · ${dayTime(target.runDay, target.runId, target.imported, today)}`}>
       <a className="ib" href={hrefOf(rowId, target.runId)} aria-label={name}>
         {icon}
       </a>
@@ -70,7 +70,7 @@ function RunPicker({ detail, runs, rowId, today, dimCount }: Props) {
     byPreset.push({ id: 'latest', label: 'Latest run', run: runs[runs.length - 1] });
     byPreset.push({ id: 'first', label: 'First run', run: runs[0] });
   }
-  const presets: DatePickerPreset[] = byPreset.map((p) => ({ id: p.id, label: p.label, hint: dayTime(p.run.runDay, p.run.runId, today) }));
+  const presets: DatePickerPreset[] = byPreset.map((p) => ({ id: p.id, label: p.label, hint: dayTime(p.run.runDay, p.run.runId, p.run.imported, today) }));
 
   const dayItems = (day: string): DayItems | null => {
     const list = onDay(day);
@@ -82,7 +82,7 @@ function RunPicker({ detail, runs, rowId, today, dimCount }: Props) {
         current: r.runId === current,
         cells: (
           <>
-            <span className="rv-pk-tm">{runTime(r.runId) ?? ''}</span>
+            <span className="rv-pk-tm">{runTime(r.runId, r.imported) ?? ''}</span>
             <span className="rv-pk-wh">{measuredText(r.measured, dimCount)}</span>
             <GradeChip grade={r.overall.grade} size="sm" />
             <span className="rv-pk-sc">{r.overall.score ?? '–'}</span>
@@ -115,7 +115,7 @@ function RunPicker({ detail, runs, rowId, today, dimCount }: Props) {
       marks={(day) => onDay(day).length}
       dayItems={dayItems}
       note={NOTE}
-      label={[formatDayFull(detail.runDay), runTime(run.runId), run.tier, run.commit ? run.commit.slice(0, 7) : null].filter(Boolean).join(' · ')}
+      label={[formatDayFull(detail.runDay), runTime(run.runId, run.imported !== undefined), run.tier, run.commit ? run.commit.slice(0, 7) : null].filter(Boolean).join(' · ')}
       today={today}
       activePresetId={byPreset.find((p) => p.run.runId === current)?.id}
     />

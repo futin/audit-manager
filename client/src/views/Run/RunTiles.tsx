@@ -97,7 +97,7 @@ export function RunTiles({ detail, meta, rowId, today, firmReadPct }: { detail: 
   const sentence = typeof score === 'number' ? provisionalSentence(run, firmReadPct) : null;
   const overall = overallTip(run, detail.regraded);
   const overallHover = [overall, sentence].filter(Boolean).join(' ') || undefined;
-  const priorTime = prior ? runTime(prior.runId) : null;
+  const priorTime = prior ? runTime(prior.runId, prior.imported) : null;
   return (
     <section className="pane rv-sum" aria-label="Run summary">
       <GradeChip grade={run.overall?.grade} size="big" />

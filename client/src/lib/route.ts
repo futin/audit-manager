@@ -6,13 +6,14 @@ import type { BoardSettings } from '../../../shared/types';
 export type RangeValue = { preset: BoardSettings['trendsRange'] } | { from: string; to: string };
 
 export type Route =
-  | { view: 'overview' }
+  | { view: 'overview'; sort?: BoardSettings['overviewSort'] }
   | { view: 'settings' }
   | { view: 'state'; rowId: string }
   | { view: 'run'; rowId: string; runId?: string; findingId?: string }
   | { view: 'trends'; rowId: string; range?: RangeValue };
 
 const PRESETS = BOARD_SETTING_VALUES.trendsRange;
+const SORTS = BOARD_SETTING_VALUES.overviewSort;
 const OVERVIEW: Route = { view: 'overview' };
 
 function decode(segment: string): string | null {
@@ -34,8 +35,14 @@ function parseRange(query: string): RangeValue | undefined {
   return undefined;
 }
 
+/** The reader's Overview sort; anything but a shared value is no sort, so the saved setting applies rather than a broken route. */
+function parseSort(query: string): BoardSettings['overviewSort'] | undefined {
+  const sort = new URLSearchParams(query).get('sort');
+  return sort && (SORTS as readonly string[]).includes(sort) ? (sort as (typeof SORTS)[number]) : undefined;
+}
+
 /**
- * `#/`, `#/settings`, `#/r/<row>` (State), `#/r/<row>/run` (newest run), `#/r/<row>/run/<run>[/f/<finding>]`, `#/r/<row>/trends[?range=…|?from=…&to=…]`;
+ * `#/[?sort=worst|newest|name]`, `#/settings`, `#/r/<row>` (State), `#/r/<row>/run` (newest run), `#/r/<row>/run/<run>[/f/<finding>]`, `#/r/<row>/trends[?range=…|?from=…&to=…]`;
  * anything else is the overview.
  */
 export function parseRoute(hash: string): Route {
@@ -47,6 +54,10 @@ export function parseRoute(hash: string): Route {
     const value = decode(segment);
     if (value === null || value === '') return OVERVIEW;
     parts.push(value);
+  }
+  if (parts.length === 0) {
+    const sort = parseSort(query);
+    return sort ? { view: 'overview', sort } : OVERVIEW;
   }
   if (parts.length === 1 && parts[0] === 'settings') return { view: 'settings' };
   if (parts[0] !== 'r' || parts.length < 2) return OVERVIEW;
@@ -66,7 +77,7 @@ export function routeHref(route: Route): string {
   const e = encodeURIComponent;
   switch (route.view) {
     case 'overview':
-      return '#/';
+      return route.sort ? `#/?sort=${route.sort}` : '#/';
     case 'settings':
       return '#/settings';
     case 'state':

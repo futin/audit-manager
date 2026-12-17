@@ -208,6 +208,13 @@ describe('buildTrends', () => {
     expect(columns.map((c) => c.inputTokens)).toEqual([1200, null]);
   });
 
+  it('a column says whether its record was imported', () => {
+    const real = rec(measuredRun('20261101T000042-nogit', { docs: 80 }));
+    const imported = rec(measuredRun('20261102T090000-bbbbbbb', { docs: 80 }, [], { imported: { from: 'x.md', at: '2026-12-01' }, cost: null }));
+    const { columns } = buildTrends([real, imported], { last: 'all' }, skill, 0, 0);
+    expect(columns.map((c) => c.imported)).toEqual([false, true]);
+  });
+
   it('an aging item carries the finding text it has, and no keys for what it lacks', () => {
     const full: Finding = {
       ...finding('F-full', 'still-open', 'Important', '2026-11-01'),

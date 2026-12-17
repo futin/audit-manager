@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from '../../client/src/App';
 import { OverviewView } from '../../client/src/views/Overview/OverviewView';
 import { BANDS } from '../bands';
@@ -318,5 +318,54 @@ describe('Overview in the app', () => {
     const gridNames = () => screen.getAllByRole('row').slice(1).map((r) => r.textContent);
     expect(gridNames()[0]).toContain('alpha');
     expect(fetchMock.mock.calls.some((c) => (c as unknown[])[1] && ((c as unknown[])[1] as { method?: string }).method === 'PUT')).toBe(false);
+  });
+
+  it('keeps the picked sort in the hash, so a reload or a copied URL opens on it', async () => {
+    window.location.hash = '#/';
+    const rows: RowsResponse = { registry: { readable: true }, rows: [ok('a', 'alpha', { grade: 'A', score: 93 }), ok('b', 'beta', { grade: 'F', score: 20 })] };
+    (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string) => json(url === '/api/meta' ? meta : url === '/api/rows' ? rows : settings));
+    render(<App />);
+    await screen.findAllByText('beta');
+    fireEvent.click(screen.getByRole('button', { name: 'Name' }));
+    expect(window.location.hash).toBe('#/?sort=name');
+  });
+
+  it('opens at #/?sort=name sorted by name, whatever the saved Overview sort', async () => {
+    window.location.hash = '#/?sort=name';
+    await new Promise((r) => setTimeout(r, 0));
+    const rows: RowsResponse = { registry: { readable: true }, rows: [ok('a', 'alpha', { grade: 'A', score: 93 }), ok('b', 'beta', { grade: 'F', score: 20 })] };
+    (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string) => json(url === '/api/meta' ? meta : url === '/api/rows' ? rows : { ...settings, overviewSort: 'worst' }));
+    render(<App />);
+    await screen.findAllByText('beta');
+    const gridNames = () => screen.getAllByRole('row').slice(1).map((r) => r.textContent);
+    await waitFor(() => expect(gridNames()[0]).toContain('alpha'));
+    expect(screen.getByRole('button', { name: 'Name' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('keeps a sort restored from the hash after leaving the Overview: the rail and the rail\'s Overview link stay on it', async () => {
+    window.location.hash = '#/?sort=name';
+    await new Promise((r) => setTimeout(r, 0));
+    const rows: RowsResponse = { registry: { readable: true }, rows: [ok('a', 'alpha', { grade: 'A', score: 93 }), ok('b', 'beta', { grade: 'F', score: 20 })] };
+    const notFound = Promise.resolve({ ok: false, status: 404, headers: { get: () => 'application/json' }, json: () => Promise.resolve({ message: 'nope' }), text: () => Promise.resolve('{"message":"nope"}') });
+    (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string) =>
+      url === '/api/meta' ? json(meta) : url === '/api/rows' ? json(rows) : url === '/api/settings' ? json({ ...settings, overviewSort: 'worst' }) : notFound
+    );
+    render(<App />);
+    const railOrder = () => screen.getAllByRole('link').filter((l) => l.classList.contains('rail-sublink')).map((l) => l.textContent);
+    await screen.findAllByText('beta');
+    await waitFor(() => expect(railOrder()[0]).toContain('alpha'));
+    act(() => {
+      window.location.hash = '#/settings';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    await waitFor(() => expect(window.location.hash).toBe('#/settings'));
+    expect(railOrder()[0]).toContain('alpha');
+    act(() => {
+      window.location.hash = '#/';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Name' })).toHaveAttribute('aria-pressed', 'true'));
+    const gridNames = () => screen.getAllByRole('row').slice(1).map((r) => r.textContent);
+    expect(gridNames()[0]).toContain('alpha');
   });
 });

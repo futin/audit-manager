@@ -19,27 +19,35 @@ describe('test timezone', () => {
 
 describe('runTime', () => {
   it('reads the UTC stamp as local HH:MM', () => {
-    expect(runTime('20261129T101500-f791402')).toBe('11:15');
-    expect(runTime('20260715T101500-abc1234')).toBe('12:15');
-    expect(runTime('20261129T233000-abc1234')).toBe('00:30');
+    expect(runTime('20261129T101500-f791402', false)).toBe('11:15');
+    expect(runTime('20260715T101500-abc1234', false)).toBe('12:15');
+    expect(runTime('20261129T233000-abc1234', false)).toBe('00:30');
   });
   it('keeps the time of a git run in the first minute after midnight UTC', () => {
-    // Only `-nogit` ids stamped 00:00:xx are imported records; a git run at that time is real.
-    expect(runTime('20261129T000012-abc1234')).toBe('01:00');
+    expect(runTime('20261129T000012-abc1234', false)).toBe('01:00');
   });
-  it('keeps the time of a run outside git', () => {
-    expect(runTime('20261129T101500-nogit')).toBe('11:15');
+  it('keeps the time of a real run outside git, the first minute after midnight UTC included', () => {
+    // The API says whether a record was imported; the id's shape is no evidence: a real non-git run at 00:00:42 UTC has the imported records' shape.
+    expect(runTime('20261129T101500-nogit', false)).toBe('11:15');
+    expect(runTime('20261210T000042-nogit', false)).toBe('01:00');
   });
-  it('is null for imported and malformed ids', () => {
-    for (const id of ['20261129T000001-nogit', '20261129T000012-nogit', 'garbage', '20261129T1015-abc1234']) expect(runTime(id)).toBeNull();
+  it('is null for an imported record, whatever its id', () => {
+    for (const id of ['20261210T000042-nogit', '20261129T000001-nogit', '20261129T101500-abc1234']) expect(runTime(id, true)).toBeNull();
+  });
+  it('is null for a malformed id, imported or not', () => {
+    for (const id of ['garbage', '20261129T1015-abc1234']) {
+      expect(runTime(id, false)).toBeNull();
+      expect(runTime(id, true)).toBeNull();
+    }
   });
 });
 
 describe('dayTime', () => {
   it('adds the time to the day', () => {
-    expect(dayTime('2026-11-29', '20261129T101500-f791402', '2026-11-30')).toBe('29 Nov 11:15');
+    expect(dayTime('2026-11-29', '20261129T101500-f791402', false, '2026-11-30')).toBe('29 Nov 11:15');
+    expect(dayTime('2026-11-29', '20261129T000012-nogit', false, '2026-11-30')).toBe('29 Nov 01:00');
   });
   it('shows the day alone for an imported run', () => {
-    expect(dayTime('2026-11-29', '20261129T000012-nogit', '2026-11-30')).toBe('29 Nov');
+    expect(dayTime('2026-11-29', '20261129T000012-nogit', true, '2026-11-30')).toBe('29 Nov');
   });
 });

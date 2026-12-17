@@ -4,6 +4,7 @@ import { BOARD_SETTING_VALUES } from '../../shared/settings';
 describe('route', () => {
   const cases: [string, Route][] = [
     ['#/', { view: 'overview' }],
+    ['#/?sort=name', { view: 'overview', sort: 'name' }],
     ['#/settings', { view: 'settings' }],
     ['#/r/row1', { view: 'state', rowId: 'row1' }],
     ['#/r/row1/run', { view: 'run', rowId: 'row1' }],
@@ -59,6 +60,18 @@ describe('route', () => {
     expect(parseRoute('#/r/a/trends?from=2026-12-01&to=2026-11-01')).toEqual({ view: 'trends', rowId: 'a' });
     expect(parseRoute('#/r/a/trends?from=2026-11-12&to=2026-11-29')).toEqual({ view: 'trends', rowId: 'a', range: { from: '2026-11-12', to: '2026-11-29' } });
     expect(parseRoute('#/r/a/trends?from=2026-11-12&to=2026-11-12')).toEqual({ view: 'trends', rowId: 'a', range: { from: '2026-11-12', to: '2026-11-12' } });
+  });
+
+  it.each([...BOARD_SETTING_VALUES.overviewSort])('round-trips every shared overviewSort value: %s', (sort) => {
+    expect(parseRoute(`#/?sort=${sort}`)).toEqual({ view: 'overview', sort });
+    expect(routeHref({ view: 'overview', sort })).toBe(`#/?sort=${sort}`);
+  });
+
+  it('drops an unknown sort, never a broken route', () => {
+    expect(parseRoute('#/?sort=bogus')).toEqual({ view: 'overview' });
+    expect(parseRoute('#/?sort=')).toEqual({ view: 'overview' });
+    expect(parseRoute('#/')).toEqual({ view: 'overview' });
+    expect(routeHref({ view: 'overview' })).toBe('#/');
   });
 
   it.each([...BOARD_SETTING_VALUES.trendsRange])('round-trips every shared trendsRange value: %s', (preset) => {

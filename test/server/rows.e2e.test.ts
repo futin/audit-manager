@@ -157,12 +157,12 @@ describe('rows API', () => {
     it('run list, oldest first', async () => {
       const list = (await get(`/api/rows/${id}/runs`).expect(200)).body;
       expect(list.map((r: { runId: string }) => r.runId)).toEqual([r1, baseRun().runId]);
-      expect(list[1]).toEqual({ runId: baseRun().runId, runDay: '2026-11-29', tier: 'deep', overall: { grade: 'A', score: 92, heldBy: 'fe-be', regraded: { printed: 'B' } }, open: { C: 0, I: 1, M: 5 }, measured: { dims: ['fe-be', 'runtime', 'docs', 'security'], all: false } });
+      expect(list[1]).toEqual({ runId: baseRun().runId, runDay: '2026-11-29', tier: 'deep', overall: { grade: 'A', score: 92, heldBy: 'fe-be', regraded: { printed: 'B' } }, open: { C: 0, I: 1, M: 5 }, measured: { dims: ['fe-be', 'runtime', 'docs', 'security'], all: false }, imported: false });
     });
 
     it('run detail', async () => {
       const d = (await get(`/api/rows/${id}/runs/${baseRun().runId}`).expect(200)).body;
-      expect(d.prior).toEqual({ runId: r1, runDay: '2026-11-20' });
+      expect(d.prior).toEqual({ runId: r1, runDay: '2026-11-20', imported: false });
       expect(d.open).toEqual({ C: 0, I: 1, M: 5 });
       expect(d.mode.label).toBe('incremental');
       expect(d).toMatchObject({ runDay: '2026-11-29', file: '2026-11-29-audit.json' });
@@ -352,6 +352,20 @@ describe('rows API', () => {
       expect(state.measurements[0]).toMatchObject({ inputTokens: null, delta: null });
     });
 
+    it('an imported record is flagged imported in the run list and as the next run\'s prior; a real record is not', async () => {
+      const imp = measuredRun('20261110T000001-nogit', { docs: 80 }, [], { imported: { from: 'x.md', at: '2026-12-01' }, cost: null });
+      const real = measuredRun('20261120T000042-nogit', { docs: 90 });
+      const p = makeRepo(root, 'imp2', [
+        { file: '2026-11-10-audit.json', run: imp },
+        { file: '2026-11-20-audit.json', run: real }
+      ]);
+      writeRegistry(home, [entry(p)]);
+      const list = (await get(`/api/rows/${rowId(p)}/runs`).expect(200)).body;
+      expect(list.map((r: { runId: string; imported: boolean }) => [r.runId, r.imported])).toEqual([[imp.runId, true], [real.runId, false]]);
+      const d = (await get(`/api/rows/${rowId(p)}/runs/${real.runId}`).expect(200)).body;
+      expect(d.prior).toEqual({ runId: imp.runId, runDay: '2026-11-10', imported: true });
+    });
+
     it('a two-dimension finding counts on both cards and once in the open total', async () => {
       const run = measuredRun('20261203T090000-aaaaaaa', SEVEN, NO_DB, {
         findings: [finding('F-1', 'Important', ['fe-be', 'bugs']), finding('F-2', 'Minor', ['docs'], 'resolved'), finding('F-3', 'Critical', ['bugs'], 'carried-unchanged')]
@@ -489,7 +503,7 @@ describe('rows API', () => {
       });
 
       it('the run detail\'s prior is the earlier run id, never the other copy of the run opened', async () => {
-        expect((await get(`${base}/${r2}`).expect(200)).body.prior).toEqual({ runId: r1, runDay: '2026-11-20' });
+        expect((await get(`${base}/${r2}`).expect(200)).body.prior).toEqual({ runId: r1, runDay: '2026-11-20', imported: false });
         expect((await get(`${base}/${r1}`).expect(200)).body.prior).toBeNull();
       });
 

@@ -196,6 +196,10 @@ function testsFile(census) {
   return { findings, notCovered };
 }
 
+// The settle texts below (and `<source>: duplicate of …` / `left docs scope (…)` in the reconcile loop) are read back by prefix: the board's `verdictOf`
+// (client/src/lib/findings.ts) tiles any text starting `docs-sync`, `left docs scope` or `tests-sync`. Keep a new text under its source's prefix, or add the
+// prefix there; the contract is the `verification` row of docs/subsystems/run-json.md.
+
 /** The tests source's settle step for a prior whose key this run did not file: its path's row now, or the plan's absence. */
 function testsSettle(p, census) {
   const { plan, coverage = [] } = census.tests;
@@ -315,6 +319,7 @@ export function mergeFindings({ findings, filed, census, scope, routed, priorRun
     } else if (source.unavailable(census)) {
       added.push(outcome(p, { status: "carried-unchanged", verification: `not re-checked — ${source.name} unavailable` }));
     } else if (claimed.has(p.key)) {
+      // `<source>: duplicate of …` — read back by prefix by the board's `verdictOf`, as the settle texts above are.
       added.push(outcome(p, { status: "resolved", verification: `${source.name}: duplicate of ${claimed.get(p.key)}` }));
     } else if (byKey.has(p.key)) {
       claimed.set(p.key, p.id);

@@ -60,7 +60,7 @@ export function OpenBars({ columns, today }: { columns: TrendColumn[]; today: st
               <div className={`tr-col${i >= columns.length / 2 ? ' tl' : ''}`} key={`${c.runId}|${i}`}>
                 <Tip
                   float
-                  text={`${dayTime(c.runDay, c.runId, today)} · ${totals[i]} open: ${c.open.C} Critical, ${c.open.I} Important, ${c.open.M} Minor · +${c.added} new, −${c.resolved} resolved`}
+                  text={`${dayTime(c.runDay, c.runId, c.imported, today)} · ${totals[i]} open: ${c.open.C} Critical, ${c.open.I} Important, ${c.open.M} Minor · +${c.added} new, −${c.resolved} resolved`}
                 >
                   <div className="tr-bar" data-bar>
                     <span className="sm tr-total" data-total>
@@ -80,7 +80,7 @@ export function OpenBars({ columns, today }: { columns: TrendColumn[]; today: st
             {columns.map((c, i) => (
               <div key={`${c.runId}|${i}`} data-day>
                 <b>{formatDay(c.runDay, today)}</b>
-                {(perDay.get(c.runDay) ?? 0) > 1 ? (runTime(c.runId) ?? '') : ''}
+                {(perDay.get(c.runDay) ?? 0) > 1 ? (runTime(c.runId, c.imported) ?? '') : ''}
               </div>
             ))}
           </div>

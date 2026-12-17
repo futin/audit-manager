@@ -37,7 +37,8 @@ export function buildTrends(runs: RunRecord[], range: TrendRange, skill: Skill, 
       resolved: count('resolved'),
       grades,
       open: openCounts(run.findings),
-      inputTokens: inputTokensOf(run)
+      inputTokens: inputTokensOf(run),
+      imported: run.imported !== undefined
     };
   });
 
