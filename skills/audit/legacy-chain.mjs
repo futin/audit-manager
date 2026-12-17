@@ -183,7 +183,7 @@ const cim = ({ C, I, M }) => `${C}/${I}/${M}`;
 export function warnings(run, parsed, unmatched) {
   const out = [];
   const differ = run.dims.run.flatMap((dim) => {
-    const got = countSeverities(run.findings, dim); // run-json's counting rule: new, still-open and carried-unchanged
+    const got = countSeverities(run.findings, dim); // run-json's counting rule: new, still-open, carried-unchanged and carried-deferred
     const card = run.dimensions[dim];
     return cim(got) === cim(card) ? [] : [`${dim} card ${cim(card)}, parsed ${cim(got)}`];
   });

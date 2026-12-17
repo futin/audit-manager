@@ -231,3 +231,9 @@ test("§3 tells a deep shard to stop at its reading budget; §4 and §1 keep Exp
   assert.ok(section("4.").includes("`Explore` again"));
   assert.ok(section("1.").includes("**one** `Explore` agent"));
 });
+
+test("dispatch tags backfill and carries deferred priors with the budget explanation", () => {
+  for (const text of ["[backfill]", "carried-deferred", "not re-checked — over this run's read budget", "<D> more files"]) {
+    assert.ok(doc.includes(text), text);
+  }
+});

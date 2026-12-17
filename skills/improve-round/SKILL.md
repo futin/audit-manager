@@ -136,7 +136,8 @@ Then:
 
 Pass `--read-pct` with the prompt's `read` value (80 when the prompt has none), `--prev` when the prompt has `prev`, `--final` when it has `final`, and `--reused` when step 1 reused a record. It reads the newest run record in
 `audits/` and prints one JSON object: `run` (that record's file name), `reused`, `score` and `grade` for `<dim>`, `stop`, `reason` (only with
-`"failed"`), and `open` — every graded finding of `<dim>` (`new`, `still-open`, `carried-unchanged`, census-filed `docs-sync:<path>` ones included), each
+`"failed"`), and `open` — every graded finding of `<dim>` (`new`, `still-open`, `carried-unchanged`, `carried-deferred`,
+census-filed `docs-sync:<path>` ones included), each
 `{ id, severity, file, line, claim, key? }`. Keep the output: `open` is step 3's work-list. If the script exits non-zero or prints no JSON, end without
 round.json, naming the last line of its stderr. Otherwise obey `stop`; the script decides it, never you:
 

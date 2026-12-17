@@ -27,9 +27,9 @@ test("the body pins the reading numbers and the tags in order", () => {
   for (const s of ["3 to 6", "1,000 lines", "2,000 lines", "30 messages", "6,000 lines", "wc -l", "allow_large"]) {
     assert.ok(body.includes(s), `body lacks ${s}`);
   }
-  const at = ["[changed]", "[dependents]", "[sample]"].map((t) => body.indexOf(t));
+  const at = ["[changed]", "[dependents]", "[backfill]", "[sample]"].map((t) => body.indexOf(t));
   assert.ok(at.every((i) => i >= 0), "a tag is missing");
-  assert.ok(at[0] < at[1] && at[1] < at[2], "tags out of order");
+  assert.ok(at[0] < at[1] && at[1] < at[2] && at[2] < at[3], "tags out of order");
 });
 
 test("the body pins what the budget does not count, the out-of-repo reads and quoting", () => {
