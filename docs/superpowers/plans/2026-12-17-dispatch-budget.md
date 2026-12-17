@@ -110,7 +110,7 @@ Picker behaviour (spec D3, D4) — the algorithm the tests below pin:
 ### Task 2: `scope.mjs` — seven buckets (D2), full → unread, picker wiring
 
 **Files:**
-- Modify: `skills/audit/scope.mjs` `computeScope` (bucket loop ~`:290-335`, full branch ~`:280-284`), JSDoc of `sampleOrder` if its meaning shifts
+- Modify: `skills/audit/scope.mjs` `computeScope` (bucket loop ~`:290-335`, full branch `:290-294`), JSDoc of `sampleOrder` if its meaning shifts
 - Test: `skills/audit/test/scope.test.mjs`
 
 **Interfaces:**
@@ -227,7 +227,7 @@ Behaviour: after `census`, `left-scope` and `carried-not-run`, and **before** th
 
 Behaviour: `deferred` total = sum of `buckets.deferred ?? 0` over `run.dims.run`. When > 0, append `; <n> deferred to a later run (read budget)` (n
 with the existing `num` formatter) to the delta line and to every full form. Coverage header is the Global Constraints row; new cells use `num`
-on `b.unread`, `b.stale`, `b.deferred`, which already prints `—` for null/undefined (confirm; if not, print `—` for `undefined`).
+on `b.unread`, `b.stale`, `b.deferred`; `num` (`render-report.mjs:21`) already prints `—` for null/undefined.
 
 - [ ] **Step 1: Write the failing tests:**
   - delta: two dims with `deferred` 60 and 36, `dispatched` 812, `inScope` 1,204, `sampleOldest` 2026-12-01 → exactly `- **Mode:** delta — 812
@@ -262,7 +262,7 @@ Behaviour: Changed cell = `changed + (unread ?? 0) + (stale ?? 0)` when `unread`
   - findings: `tabOf` folds `carried-deferred` into open; `statusShort` → `carried`; `statusLong` → `still open · over this run's read budget`.
   - derive: a `carried-deferred` finding counts as open by severity.
 - [ ] **Step 2: Run** `pnpm jest test/client/run-view.test.tsx test/client/findings.test.ts test/server/derive.test.ts` — FAIL.
-- [ ] **Step 3: Implement**; run `pnpm tsc --noEmit -p .` (or the repo's typecheck script) — no new errors.
+- [ ] **Step 3: Implement**; run `pnpm typecheck` — no new errors.
 - [ ] **Step 4: Run** the three Jest files — PASS.
 - [ ] **Step 5: Commit** `feat(board): count backfill in the Changed cell and show deferred full runs`.
 
@@ -294,7 +294,8 @@ you did not reach are picked up by a later run.`), gains one `[backfill]` senten
 
 - [ ] **Step 1:** `node --test skills/audit/test/*.test.mjs` and `pnpm jest test/client test/server/derive.test.ts` — all PASS (scoped suites,
   not the whole `pnpm test`).
-- [ ] **Step 2:** dry run on this repo: `node skills/audit/scope.mjs --state <tmp> --tier deep` (check the CLI's real flags in `main`) against
+- [ ] **Step 2:** dry run on this repo: `node skills/audit/scope.mjs . --state <scratch dir> --tier deep --dims <all eight, comma-separated>` (the
+  CLI needs a `census.json` in `--state`: run the census CLI first, as SKILL.md step 1 does) against
   the live `audits/coverage.json`; confirm every dimension's picked cost ≤ 36,000, no shard over 6,000 cost unless single-file, and the old-`tpl`
   files land in `stale`. Record the per-dimension counts in the PR's `## Verification`.
 - [ ] **Step 3:** note for the PR: the spec's Acceptance (peakContext < 150k, deferred picked first next run) needs a real deep run after merge
