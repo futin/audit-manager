@@ -1811,3 +1811,64 @@ test('CLI: no budget section when nothing is over', () => {
   const out = run('--repo', budgetRepo([['docs/subsystems/s.md', 'subsystem', 300]]).dir)
   assert.doesNotMatch(out.stdout, /budget:/)
 })
+
+// CRLF docs (a checkout with core.autocrlf=true): read the same as their LF copy, and every write keeps the doc's own line ending.
+const crlf = (text) => text.replace(/\n/g, '\r\n')
+const hasBareLf = (text) => /(^|[^\r])\n/.test(text)
+
+test('parseStamp reads a CRLF comment stamp the same as its LF copy', () => {
+  assert.deepEqual(parseStamp(crlf(TRACKED)), parseStamp(TRACKED))
+  assert.deepEqual(parseStamp(crlf(TRACKED)), META)
+  const withKind = `# Doc\n\n` + renderStamp({ sources: ['src/a.ts'], kind: 'subsystem', verified: 'abc1234' })
+  assert.deepEqual(parseStamp(crlf(withKind)), { sources: ['src/a.ts'], kind: 'subsystem', verified: 'abc1234' })
+})
+
+test('parseStamp reads a CRLF legacy frontmatter stamp the same as its LF copy', () => {
+  assert.deepEqual(parseStamp(crlf(LEGACY)), parseStamp(LEGACY))
+  assert.deepEqual(parseStamp(crlf(LEGACY)), META)
+})
+
+test('writeVerified on a CRLF doc writes the new baseline and leaves no bare LF', () => {
+  const out = writeVerified(crlf(TRACKED), 'aaaaaaa')
+  assert.equal(hasBareLf(out), false)
+  assert.equal(parseStamp(out).verified, 'aaaaaaa')
+  assert.equal(out, crlf(writeVerified(TRACKED, 'aaaaaaa')))
+  const converted = writeVerified(crlf(LEGACY), 'bbbbbbb')
+  assert.equal(hasBareLf(converted), false)
+  assert.equal(parseStamp(converted).verified, 'bbbbbbb')
+})
+
+test('migrateStamp on a CRLF legacy doc returns all-CRLF text with a canonical stamp and the same baseline', () => {
+  const out = migrateStamp(crlf(LEGACY))
+  assert.equal(hasBareLf(out), false)
+  assert.ok(findStamp(out))
+  assert.deepEqual(parseStamp(out), META)
+  assert.equal(migrateStamp(crlf(TRACKED)), null)
+})
+
+test('proseLines counts a CRLF doc the same as its LF copy', () => {
+  assert.equal(proseLines(crlf(TRACKED)), proseLines(TRACKED))
+  assert.equal(proseLines(crlf(LEGACY)), proseLines(LEGACY))
+  const unstamped = '# A\n\nline\n'
+  assert.equal(proseLines(crlf(unstamped)), proseLines(unstamped))
+})
+
+test('CLI: a CRLF stamped doc is tracked, and --stamp keeps it CRLF', () => {
+  const r = repoFixture()
+  r.write('src/a.ts', 'export const a = 1\n')
+  const base = r.commit('init')
+  r.write('README.md', crlf(docWith(['src/a.ts'], base)))
+  r.write('src/a.ts', 'export const a = 2\n')
+  r.commit('change a')
+
+  const report = run('--repo', r.dir)
+  assert.equal(report.status, 0)
+  assert.match(report.stdout, /README\.md\s+stale/)
+
+  const stamped = run('--repo', r.dir, '--stamp', 'README.md')
+  assert.equal(stamped.status, 0, stamped.stderr)
+  const text = fs.readFileSync(path.join(r.dir, 'README.md'), 'utf8')
+  assert.equal(hasBareLf(text), false)
+  assert.equal(parseStamp(text).verified, r.g('rev-parse', 'HEAD').stdout.trim())
+  assert.match(run('--repo', r.dir).stdout, /README\.md\s+current/)
+})

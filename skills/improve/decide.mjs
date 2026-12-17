@@ -15,8 +15,8 @@ const auditsOf = (repoDir) => path.join(repoDir, "audits");
 
 // With parallel loops this reuses less often: other loops' merges change the tree outside `audits/`.
 /**
- * The newest record's file name when it is a deep run that measured `dim`, its commit is an ancestor of HEAD and nothing outside `audits/` changed
- * since; else null.
+ * The newest record's file name when it is a deep run that measured `dim`, its commit is an ancestor of HEAD and nothing inside `repoDir` outside its
+ * `audits/` changed since, committed or not (tracked edits and untracked files count; paths outside a scoped `repoDir` do not); else null.
  */
 export function reusableRecord({ repoDir, dim }) {
   const [newest] = listRunRecords(auditsOf(repoDir));
@@ -25,13 +25,26 @@ export function reusableRecord({ repoDir, dim }) {
   if (run.tier !== "deep" || dimScore(run, dim) === null || typeof run.commit !== "string" || !run.commit) return null;
   try {
     gitSafe(repoDir, ["merge-base", "--is-ancestor", run.commit, "HEAD"], { stdio: "ignore" });
-    const changed = gitSafe(repoDir, ["diff", "--name-only", `${run.commit}..HEAD`], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] })
-      .split("\n")
-      .filter(Boolean);
-    return changed.every((file) => file.startsWith("audits/")) ? newest.file : null;
+    return changedSince(repoDir, run.commit).every((file) => file.startsWith("audits/")) ? newest.file : null;
   } catch {
     return null;
   }
+}
+
+const GIT_READ = { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] };
+
+/**
+ * Paths changed between `commit` and the working tree, scoped to `repoDir` and relative to it — the census's differ (`makeGitDiffer`, audit/scope.mjs),
+ * restated here because improve may import only its allowed ../audit/ modules: `--relative` so a scoped repo's paths start at `repoDir`, no `..HEAD` so
+ * tracked edits count, `--no-renames` so a rename's old side counts too, and untracked files from `ls-files` (which `-C` already scopes). Throws on git
+ * failure.
+ */
+function changedSince(repoDir, commit) {
+  const split = (out) => out.split("\0").filter(Boolean);
+  // --ignore-submodules=dirty: a submodule's own work tree is never the audit's (see SUBMODULES_DIRTY in audit/scope.mjs).
+  const tracked = split(gitSafe(repoDir, ["diff", "--name-only", "-z", "--no-renames", "--relative", "--ignore-submodules=dirty", commit], GIT_READ));
+  const untracked = split(gitSafe(repoDir, ["ls-files", "--others", "--exclude-standard", "-z"], GIT_READ));
+  return [...tracked, ...untracked];
 }
 
 const openOf = (run, dim) =>

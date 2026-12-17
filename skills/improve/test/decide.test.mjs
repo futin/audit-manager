@@ -163,6 +163,70 @@ test("reusableRecord: more than 1 MiB of changed paths, all under audits/, still
   assert.equal(reusableRecord({ repoDir: f.dir, dim: "docs" }), N);
 });
 
+/** A git repo whose audited directory is `<root>/sub` (a scoped audit): audits/ and the fixture's source live under `sub/`. */
+function scopedFixture() {
+  const { dir: root } = makeTmpRepo();
+  const sub = path.join(root, "sub");
+  fs.mkdirSync(sub);
+  for (const name of fs.readdirSync(root)) if (name !== "sub") fs.renameSync(path.join(root, name), path.join(sub, name));
+  fs.writeFileSync(path.join(root, "outside.md"), "outside\n");
+  fs.mkdirSync(path.join(sub, "audits"), { recursive: true });
+  git(root, "init", "-q");
+  git(root, "add", "-A");
+  git(root, "commit", "-q", "-m", "fixture");
+  const write = (name, run) => fs.writeFileSync(path.join(sub, "audits", name), JSON.stringify(run));
+  const commitAll = (msg) => {
+    git(root, "add", "-A");
+    git(root, "commit", "-q", "-m", msg);
+  };
+  return { root, sub, write, commitAll, head: () => git(root, "rev-parse", "HEAD") };
+}
+
+test("reusableRecord: scoped repo, only sub/audits/ changed since, reuses the record", () => {
+  const f = scopedFixture();
+  f.write(N, record({ commit: f.head() }));
+  f.commitAll("audits");
+  assert.equal(reusableRecord({ repoDir: f.sub, dim: "docs" }), N);
+});
+
+test("reusableRecord: scoped repo, a change outside the audited directory does not block reuse", () => {
+  const f = scopedFixture();
+  f.write(N, record({ commit: f.head() }));
+  fs.writeFileSync(path.join(f.root, "outside.md"), "changed\n");
+  f.commitAll("audits + outside");
+  assert.equal(reusableRecord({ repoDir: f.sub, dim: "docs" }), N);
+});
+
+test("reusableRecord: scoped repo, a source change inside the audited directory is null", () => {
+  const f = scopedFixture();
+  f.write(N, record({ commit: f.head() }));
+  fs.mkdirSync(path.join(f.sub, "src"), { recursive: true });
+  fs.writeFileSync(path.join(f.sub, "src", "changed.js"), "export const x = 1;\n");
+  f.commitAll("audits + src");
+  assert.equal(reusableRecord({ repoDir: f.sub, dim: "docs" }), null);
+});
+
+test("reusableRecord: an uncommitted tracked edit since the record's commit is null", () => {
+  const f = fixture();
+  f.write(N, record({ commit: f.head() }));
+  git(f.dir, "add", "-A");
+  git(f.dir, "commit", "-q", "-m", "audits");
+  assert.equal(reusableRecord({ repoDir: f.dir, dim: "docs" }), N);
+  fs.writeFileSync(path.join(f.dir, "README.md"), "uncommitted\n");
+  assert.equal(reusableRecord({ repoDir: f.dir, dim: "docs" }), null);
+});
+
+test("reusableRecord: an untracked source file is null; an untracked file under audits/ still reuses", () => {
+  const f = fixture();
+  f.write(N, record({ commit: f.head() }));
+  git(f.dir, "add", "-A");
+  git(f.dir, "commit", "-q", "-m", "audits");
+  fs.writeFileSync(path.join(f.dir, "audits", "notes.md"), "untracked audit note\n");
+  assert.equal(reusableRecord({ repoDir: f.dir, dim: "docs" }), N);
+  fs.writeFileSync(path.join(f.dir, "new-source.js"), "export const y = 2;\n");
+  assert.equal(reusableRecord({ repoDir: f.dir, dim: "docs" }), null);
+});
+
 test("reusableRecord: quick tier, unmeasured dim, orphan commit and no records are null", () => {
   const f = fixture();
   assert.equal(reusableRecord({ repoDir: f.dir, dim: "docs" }), null);

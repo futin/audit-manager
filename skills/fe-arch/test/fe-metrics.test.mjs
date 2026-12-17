@@ -349,6 +349,49 @@ test("no tsconfig, or one without paths, means no aliases", () => {
   assert.deepEqual(bare.edges, []);
 });
 
+test("baseUrl without paths resolves a bare import to its layer and names the tsconfig", () => {
+  const { R, m } = aliasScan({
+    "src/components/board/A.tsx": "import x from 'lib/x'\n",
+    "src/lib/x.ts": "",
+    "tsconfig.json": '{ "compilerOptions": { "baseUrl": "src" } }',
+  });
+  assert.ok(edge(m, "components/board", "lib"));
+  assert.equal(m.aliasSource, `tsconfig ${path.join(R, "tsconfig.json")}`);
+});
+
+test("baseUrl without paths never turns a package import into a layer", () => {
+  const { m } = aliasScan({
+    "src/components/board/A.tsx": "import React from 'react'\nimport debounce from 'lodash/debounce'\nimport p from '@scope/pkg'\nimport x from 'lib/x'\n",
+    "src/lib/x.ts": "",
+    "tsconfig.json": '{ "compilerOptions": { "baseUrl": "src" } }',
+  });
+  assert.equal(m.edges.length, 1);
+  assert.ok(edge(m, "components/board", "lib"));
+  assert.ok(!m.edges.some((e) => /react|lodash|@scope/.test(e.to)));
+});
+
+test("a catch-all \"*\" paths key resolves an existing file and skips a package", () => {
+  const { m } = aliasScan({
+    "src/components/board/A.tsx": "import React from 'react'\nimport x from 'lib/x'\n",
+    "src/lib/x.ts": "",
+    "tsconfig.json": '{ "compilerOptions": { "paths": { "*": ["src/*"] } } }',
+  });
+  assert.equal(m.edges.length, 1);
+  assert.ok(edge(m, "components/board", "lib"));
+});
+
+test("paths win before baseUrl, and baseUrl still resolves a bare import paths does not match", () => {
+  const { m } = aliasScan({
+    "src/components/board/A.tsx": "import x from '@/lib/x'\n",
+    "src/components/card/B.tsx": "import x from 'src/lib/x'\nimport React from 'react'\n",
+    "src/lib/x.ts": "",
+    "tsconfig.json": '{ "compilerOptions": { "baseUrl": ".", "paths": { "@/*": ["src/*"] } } }',
+  });
+  assert.ok(edge(m, "components/board", "lib"));
+  assert.ok(edge(m, "components/card", "lib"));
+  assert.equal(m.edges.length, 2);
+});
+
 test("a tsconfig.json above stopAt is never read", () => {
   // The upward search ends at stopAt: an outer project's tsconfig with matching paths must not lend this repo its aliases.
   const outer = tree({
