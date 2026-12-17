@@ -37,10 +37,27 @@ test("a repeated DA line within a file takes the max", () => {
   assert.equal(parsed.get("src/a.js").lines.get(1), 4);
 });
 
-test("union across suites: a line hit by any suite, a branch taken by any suite", () => {
+test("union across suites: a line hit by any suite, a branch taken by any suite that numbers branches alike", () => {
   const a = parseLcov(rec("src/a.js", ["DA:2,0", "BRDA:4,0,0,0"]), ROOT);
   const b = parseLcov(rec("src/a.js", ["DA:2,3", "BRDA:4,0,0,2"]), ROOT);
   assert.deepEqual(reduceCoverage([a, b], ["src/a.js"])["src/a.js"], { loaded: true, lines: [1, 1], branches: [1, 1], uncovered: "" });
+});
+
+test("suites that number a file's branches differently are not unioned: the group with the best ratio stands", () => {
+  // V8 (node --test) and Jest instrument the same file with different blocks; a plain union would read 3 of 6.
+  const v8 = parseLcov(rec("src/a.js", ["BRDA:4,0,0,1", "BRDA:4,0,1,1", "BRDA:9,1,0,0"]), ROOT);
+  const jest = parseLcov(rec("src/a.js", ["BRDA:4,7,0,1", "BRDA:4,7,1,0", "BRDA:9,8,0,0"]), ROOT);
+  for (const order of [[v8, jest], [jest, v8]]) {
+    const out = reduceCoverage(order, ["src/a.js"])["src/a.js"];
+    assert.deepEqual(out.branches, [2, 3]);
+    assert.equal(out.uncovered, "9");
+  }
+});
+
+test("branch groups tie on ratio: the one with more branches found stands", () => {
+  const small = parseLcov(rec("src/a.js", ["BRDA:1,0,0,1", "BRDA:1,0,1,0"]), ROOT);
+  const big = parseLcov(rec("src/a.js", ["BRDA:1,5,0,1", "BRDA:1,5,1,0", "BRDA:2,6,0,1", "BRDA:2,6,1,0"]), ROOT);
+  assert.deepEqual(reduceCoverage([small, big], ["src/a.js"])["src/a.js"].branches, [2, 4]);
 });
 
 test("SF forms: absolute, ./-relative and root-relative all key the same; outside gitRoot is dropped", () => {
