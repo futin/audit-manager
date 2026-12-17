@@ -7,7 +7,7 @@ import { mock, test } from "node:test";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-import { claimOf, isRepoBusy, oneRunPerDimension, launchFile, launchesDir, liveness, listLaunches, listLoops, newLaunchId, newReadCache, pairLoop, readLaunch, updateLaunch, writeLaunch } from "../launch-record.mjs";
+import { claimOf, isRepoBusy, oneRunPerDimension, launchFile, launchesDir, liveness, listLaunches, listLoops, newLaunchId, newReadCache, pairLoop, readLaunch, updateLaunch, updateLaunchAsync, writeLaunch } from "../launch-record.mjs";
 
 const T = new Date("2026-12-04T12:00:00Z");
 const ago = (min) => new Date(T.getTime() - min * 60_000).toISOString();
@@ -248,6 +248,31 @@ test("listLoops reads each loop once, keyed by its directory", () => {
   const home = tmpHome();
   putLoop(home, "x", { repo: "/r", loopId: "x" });
   assert.deepEqual(listLoops(home, "/r").map((l) => l.id), ["x"]);
+});
+
+test("listLoops gives each loop its folder's id, whatever loopId the file itself carries", () => {
+  const home = tmpHome();
+  putLoop(home, "folder-id", { repo: "/r", loopId: "written-id" });
+  const [{ id, loop }] = listLoops(home, "/r");
+  assert.equal(id, "folder-id");
+  assert.equal(loop.loopId, "folder-id");
+  const cache = newReadCache();
+  listLoops(home, "/r", cache);
+  assert.equal(listLoops(home, "/r", cache)[0].loop.loopId, "folder-id", "a cached read is stamped the same way");
+});
+
+test("updateLaunchAsync patches like updateLaunch, and answers locked on a held fresh lock without blocking the event loop", async () => {
+  const file = launchFile(tmpHome(), "L1");
+  writeLaunch(file, rec());
+  assert.equal((await updateLaunchAsync(file, "board", { sessionId: "s1" }, T)).record.sessionId, "s1");
+  fs.writeFileSync(`${file}.lock`, "999999 now\n");
+  let ticks = 0;
+  const timer = setInterval(() => ticks++, 10);
+  const out = await updateLaunchAsync(file, "board", { dismissedAt: ago(0) }, T, { waitMs: 150 });
+  clearInterval(timer);
+  assert.match(out.error, /locked/);
+  assert.ok(ticks >= 3, `the event loop ran ${ticks} ticks while waiting`);
+  assert.equal(readLaunch(file).record.dismissedAt, undefined);
 });
 
 test("updateLaunch: a held fresh lock refuses the write and leaves the record as it was", () => {

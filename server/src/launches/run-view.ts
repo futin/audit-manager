@@ -67,8 +67,8 @@ function touched(e: RunEntry, input: RunViewInput): string[] {
 
 const isSummary = (e: RunEntry, dims: string[]) => e.launch.kind !== 'audit' && (e.launch.kind === 'measure' || e.loop?.kind === 'measure') && (dims.length > 1 || e.launch.dims === null);
 
-/** The run view without `busy`, which `LaunchesService.live` adds from the busy gate. */
-export function buildRunView(input: RunViewInput): Omit<RunView, 'busy'> {
+/** The run view without `live` and `busy`, which `LaunchesService.live` adds from the busy gate. */
+export function buildRunView(input: RunViewInput): Omit<RunView, 'live' | 'busy'> {
   const runs = collectRuns(input);
   const boxOf = (e: RunEntry, summary?: number): Box => toBox({ launch: e.launch, loop: e.loop, liveness: e.liveness, agentsPublicUrl: input.agentsPublicUrl, summary });
 
@@ -95,7 +95,7 @@ export function buildRunView(input: RunViewInput): Omit<RunView, 'busy'> {
   }
 
   const flagged = [...runs].reverse().map((e) => (typeof e.loop?.allowAutoMerge === 'boolean' ? e.loop.allowAutoMerge : e.launch.allowAutoMerge)).find((v) => typeof v === 'boolean');
-  return { live: runs.some((e) => e.liveness.state === 'live'), repo, dims, allowAutoMerge: flagged ?? null };
+  return { repo, dims, allowAutoMerge: flagged ?? null };
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);

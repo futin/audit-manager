@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { amHome, findLoops, isRunning, loopDir, newLoopId, readLoop, readPctOf, validateLoop, writeLoop } from "../loop-state.mjs";
+import { amHome, createLoop, findLoops, isRunning, loopDir, newLoopId, readLoop, readPctOf, validateLoop, writeLoop } from "../loop-state.mjs";
 
 const REPO = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "loop-"));
@@ -55,6 +55,24 @@ test("writeLoop/readLoop round-trip; no temp file left; rewrite replaces by rena
   assert.notEqual(fs.statSync(path.join(dir, "loop.json")).ino, ino);
   assert.deepEqual(fs.readdirSync(dir), ["loop.json"]);
   assert.equal(readLoop(dir).loop.status, "merging");
+});
+
+test("createLoop: creates loop.json once; a second call leaves the first loop byte-identical; no temp file left", () => {
+  const dir = path.join(tmp(), "nested", "id");
+  assert.deepEqual(createLoop(dir, loop()), { created: true });
+  assert.deepEqual(readLoop(dir), { loop: loop() });
+  const bytes = fs.readFileSync(path.join(dir, "loop.json"));
+  assert.deepEqual(createLoop(dir, loop({ status: "merging" })), { created: false });
+  assert.deepEqual(fs.readFileSync(path.join(dir, "loop.json")), bytes);
+  assert.deepEqual(fs.readdirSync(dir), ["loop.json"]);
+});
+
+test("createLoop: an unreadable loop.json counts as existing and is not replaced", () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, "loop.json"), "{not json");
+  assert.deepEqual(createLoop(dir, loop()), { created: false });
+  assert.equal(fs.readFileSync(path.join(dir, "loop.json"), "utf8"), "{not json");
+  assert.deepEqual(fs.readdirSync(dir), ["loop.json"]);
 });
 
 test("readLoop: truncated, wrong schema, missing -> one-line { error }", () => {

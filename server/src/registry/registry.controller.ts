@@ -16,7 +16,7 @@ export class RegistryController {
 
   @Delete(':id')
   @HttpCode(204)
-  remove(@Param('id') id: string): void {
-    this.registry.remove(id);
+  remove(@Param('id') id: string): Promise<void> {
+    return this.registry.remove(id);
   }
 }

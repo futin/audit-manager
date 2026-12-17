@@ -2,13 +2,14 @@ import { randomBytes } from 'node:crypto';
 import { BadGatewayException, BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 
 import { ERROR_CODES } from '../../../shared/errors';
-import { composeCommand, validateLaunchBody, type LaunchContext } from '../../../shared/launch';
+import { composeCommand, launchContext, validateLaunchBody, type LaunchContext } from '../../../shared/launch';
 import { toBox, type LaunchRec, type LoopRec } from '../../../shared/run-box';
 import type { RegistryEntry, RunView } from '../../../shared/types';
 import { AgentsClient, MODES } from '../agents/agents.client';
 import { amHome } from '../paths';
+import { readRow } from '../records/reader';
 import { RegistryService } from '../registry/registry.service';
-import { RowsService } from '../rows/rows.service';
+import { RepoStateReader } from '../rows/repo-state';
 import { SettingsService } from '../settings/settings.service';
 import { SKILL, type ReadCache, type Skill } from '../skill/skill';
 import { busyOf, dismissText, repoBusyText, severalHolder, severalText } from './run-busy';
@@ -17,6 +18,9 @@ import { buildRunView, collectRuns, wellFormedLaunch, wellFormedLoop } from './r
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** The wait of a post-spawn write's second try: past the lock's stale limit (10 s), so a lock left by a crashed writer is reclaimed, not waited out. */
+const RETRY_WAIT_MS = 12_000;
 
 @Injectable()
 export class LaunchesService {
@@ -29,7 +33,6 @@ export class LaunchesService {
   constructor(
     @Inject(SKILL) private readonly skill: Skill,
     private readonly registry: RegistryService,
-    private readonly rows: RowsService,
     private readonly agents: AgentsClient,
     private readonly settings: SettingsService
   ) {
@@ -61,17 +64,32 @@ export class LaunchesService {
     return entry;
   }
 
-  /** The row's dimension vocabulary as its state says it: names, those not not-applicable, and each score. */
-  private context(id: string): LaunchContext {
-    const dimensions = this.skill.DIMENSIONS;
-    const cells = this.rows.state(id).state?.dims ?? {};
-    const applicable = dimensions.filter((d) => cells[d]?.status !== 'not-applicable');
-    const scores: Record<string, number | null> = {};
-    for (const d of dimensions) {
-      const cell = cells[d];
-      scores[d] = cell && cell.status === 'measured' ? cell.score : null;
-    }
-    return { dimensions, applicable, scores };
+  /** The row's dimension vocabulary as its state says it (`launchContext`, which the Run modal calls too): names, those applicable, and each score. */
+  private context(entry: RegistryEntry): LaunchContext {
+    const row = readRow(entry, this.skill);
+    const state = row.state === 'ok' ? new RepoStateReader(row.runs, this.skill).state : null;
+    return launchContext(this.skill.DIMENSIONS, state?.dims ?? {});
+  }
+
+  /**
+   * A post-spawn write of the board's own field (`sessionId`, or `failed` after a refusal). It never throws and never fails the request: a session may
+   * already be running, and an error would invite a second launch. A busy lock (or a throw) gets a second try the request does not await, waiting past the
+   * lock's stale limit; if that fails too, a warning names the launch and the field. Not awaited because the calls before it can already take 21 s of the
+   * client's 30 s launch timeout.
+   */
+  private async writeAfterSpawn(file: string, launchId: string, field: string, patch: Record<string, unknown>): Promise<void> {
+    const attempt = async (opts: { waitMs?: number }): Promise<string | null> => {
+      try {
+        const out = await this.skill.launch.updateLaunchAsync(file, 'board', patch, new Date(), opts);
+        return 'error' in out ? out.error : null;
+      } catch (e) {
+        return e instanceof Error ? e.message : String(e);
+      }
+    };
+    if ((await attempt({})) === null) return;
+    void attempt({ waitMs: RETRY_WAIT_MS }).then((second) => {
+      if (second !== null) this.logger.warn(`launch ${launchId}: ${field} not saved: ${second}`);
+    });
   }
 
   /** Runs `fn` after every earlier call under `key` has finished: the per-repo lock around check-then-create (one process serves the board). */
@@ -96,7 +114,7 @@ export class LaunchesService {
 
   async create(id: string, raw: unknown): Promise<{ launchId: string }> {
     const entry = this.entry(id);
-    const checked = validateLaunchBody(raw, this.context(id));
+    const checked = validateLaunchBody(raw, this.context(entry));
     if ('error' in checked) throw new BadRequestException({ message: checked.error });
     const body = checked.ok;
     const home = amHome();
@@ -166,16 +184,16 @@ export class LaunchesService {
       return { launchId: made.launchId };
     }
     if ('refused' in spawned) {
-      lib.updateLaunch(made.file, 'board', { status: 'failed', reason: spawned.refused }, new Date());
+      await this.writeAfterSpawn(made.file, made.launchId, 'status failed', { status: 'failed', reason: spawned.refused });
       throw new BadGatewayException({ message: spawned.refused });
     }
-    lib.updateLaunch(made.file, 'board', { sessionId: spawned.sessionId }, new Date());
+    await this.writeAfterSpawn(made.file, made.launchId, 'sessionId', { sessionId: spawned.sessionId });
     return { launchId: made.launchId };
   }
 
   live(id: string): RunView {
     const entry = this.entry(id);
-    const ctx = this.context(id);
+    const ctx = this.context(entry);
     const home = amHome();
     const now = new Date();
     const view = buildRunView({
@@ -187,19 +205,19 @@ export class LaunchesService {
       pair: (r, l) => this.skill.launch.pairLoop(r, l),
       agentsPublicUrl: this.agents.config().publicUrl
     });
-    // The busy gate's own wording, so a greyed Run and the 409 it would have drawn read the same; `busy.repo` is non-null exactly when `live` is.
+    // The busy gate decides `live` and `busy`, in its own wording, so a greyed Run and the 409 it would have drawn read the same. It reads every record,
+    // a malformed one included, which the boxes above skip: such a record greys Run with its reason and draws no box.
     const gate = this.skill.launch.isRepoBusy(home, entry.path, now, { cache: this.cache });
     const busy = busyOf({
-      live: view.live,
       holders: gate.busy ? gate.holders : [],
       dimensions: ctx.dimensions,
       applicable: ctx.applicable,
       perDim: (b, dims) => this.skill.launch.oneRunPerDimension(b, dims)
     });
-    return { ...view, busy };
+    return { ...view, live: gate.busy, busy };
   }
 
-  dismiss(id: string, raw: unknown): void {
+  async dismiss(id: string, raw: unknown): Promise<void> {
     const entry = this.entry(id);
     if (!isObject(raw)) throw new BadRequestException({ message: 'the body must be an object' });
     const { launchId, loopId } = raw;
@@ -228,7 +246,7 @@ export class LaunchesService {
     }
     const stamp = now.toISOString();
     if (run.file !== null) {
-      const written = lib.updateLaunch(run.file, 'board', { dismissedAt: stamp }, now);
+      const written = await lib.updateLaunchAsync(run.file, 'board', { dismissedAt: stamp }, now);
       // Another writer held the record past the lock's wait (or it vanished): nothing was written, and the client leaves the box for the next try.
       if ('error' in written) throw new ConflictException({ message: 'The run record is being written by another process: try again.' });
       return;

@@ -29,7 +29,7 @@ import { storedState } from "../audit/state.mjs";
 import { LAUNCH_SCHEMA, launchFile, newLaunchId, readLaunch, updateLaunch, writeLaunch } from "../audit/launch-record.mjs";
 import { GRADED_STATUSES } from "../audit/run-schema.mjs";
 import { classifyPr, failingChecks } from "./github.mjs";
-import { SCHEMA, amHome, findLoops, isRunning, loopDir, newLoopId, readLoop, readPctOf, writeLoop } from "./loop-state.mjs";
+import { SCHEMA, amHome, createLoop, findLoops, isRunning, loopDir, newLoopId, readLoop, readPctOf, writeLoop } from "./loop-state.mjs";
 import { preflight, preflightMeasure } from "./preflight.mjs";
 import { applyPrune, planPrune } from "./prune.mjs";
 import { compareRecords, dimScore } from "./records.mjs";
@@ -1303,6 +1303,15 @@ function recordPid(dir, pid) {
   if (r.loop && !Number.isInteger(r.loop.pid)) writeLoop(dir, { ...r.loop, pid });
 }
 
+/** Why a loop dir already holds a loop: it is running, finished, dead (resume or abandon it), or its loop.json is unreadable. */
+function existingLoopLine(dir, { kill }) {
+  const r = readLoop(dir);
+  if (r.error) return r.error;
+  if (r.loop.outcome) return `loop ${r.loop.loopId} is finished (${r.loop.outcome})`;
+  if (isRunning(r.loop, { kill })) return `loop ${r.loop.loopId} is running (pid ${r.loop.pid})`;
+  return unfinishedLine({ dir, loop: r.loop });
+}
+
 /** A loop dir's loop for resume/abandon: `{ loop }`, or `{ code }` after printing why it is refused. */
 function dormant(dir, { kill, error }) {
   const r = readLoop(dir);
@@ -1484,7 +1493,9 @@ async function measureCli(sub, { v, pos, home, runner, kill, spawnDriver, now, l
     if (!dims) return fail(`${path.join(dir, "measure.json")}: name the dimensions the record measured: dims`);
     const launch = readLaunch(gate.file).record;
     const loopId = v["loop-id"];
-    writeLoop(dir, {
+    // Created exactly once: a repeated `measure` for the same id (a retried session, a double click) would otherwise replace a loop already in flight and
+    // spawn a second driver over it. It touches nothing and says what the loop it found is doing.
+    const made = createLoop(dir, {
       schema: SCHEMA,
       loopId,
       kind: "measure",
@@ -1498,6 +1509,7 @@ async function measureCli(sub, { v, pos, home, runner, kill, spawnDriver, now, l
       allowAutoMerge: launch.allowAutoMerge === true,
       startedAt: new Date(now()).toISOString(),
     });
+    if (!made.created) return fail(existingLoopLine(dir, { kill }));
     updateLaunch(gate.file, "skill", { loopId }, new Date(now()));
     autoPrune({ home, runner, now, error });
     const { pid, logFile } = spawnDriver(dir);
