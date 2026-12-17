@@ -217,3 +217,17 @@ test("SKILL.md keeps no run state under /tmp/audit-state, and §7's rm -rf guard
   assert.ok(guard, "§7 lost its rm -rf of the run state");
   assert.match(guard, /audit-state\//);
 });
+
+test("§3's agent-type paragraph prefers audit-manager:auditor, then Explore, then general-purpose", () => {
+  const para = section("3.").split("\n\n").find((p) => p.startsWith("**Agent type:"));
+  assert.ok(para, "§3 lost its Agent type paragraph");
+  const at = ["audit-manager:auditor", "Explore", "general-purpose"].map((s) => para.indexOf(s));
+  assert.ok(at.every((i) => i >= 0), "a type is missing");
+  assert.ok(at[0] < at[1] && at[1] < at[2]);
+});
+
+test("§3 tells a deep shard to stop at its reading budget; §4 and §1 keep Explore", () => {
+  assert.ok(section("3.").includes("When your reading budget runs out first, stop there: files you did not reach are picked up by a later run."));
+  assert.ok(section("4.").includes("`Explore` again"));
+  assert.ok(section("1.").includes("**one** `Explore` agent"));
+});
