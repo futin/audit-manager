@@ -108,6 +108,16 @@ describe('registry API', () => {
     expect(readFileSync(regFile(), 'utf8')).toBe('{not json');
   });
 
+  it('DELETE while another writer holds the registry lock is 409 and leaves the file untouched', async () => {
+    writeRegistry(home, [entry('/x/a')]);
+    const before = readFileSync(regFile(), 'utf8');
+    writeFileSync(`${regFile()}.lock`, '1 now other\n');
+    const res = await request(app.getHttpServer()).delete(`/api/registry/${rowId('/x/a')}`).expect(409);
+    expect(res.body.message).toBe('The registry is being written by another process: try again.');
+    expect(readFileSync(regFile(), 'utf8')).toBe(before);
+    expect(readFileSync(`${regFile()}.lock`, 'utf8')).toBe('1 now other\n');
+  });
+
   (asRoot ? it.skip : it)('DELETE with an unwritable home is 500', async () => {
     writeRegistry(home, [entry('/x/a')]);
     const before = readFileSync(regFile(), 'utf8');

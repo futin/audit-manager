@@ -16,8 +16,8 @@ const fx = (name) => fs.readFileSync(path.join(HERE, "fixture-legacy", name), "u
 /** A fresh realpath'd AM_HOME. */
 const freshHome = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "legacy-home-")));
 
-function run(args, home = freshHome()) {
-  const r = spawnSync(process.execPath, [SCRIPT, ...args], { env: cliEnv({ AM_HOME: home }), encoding: "utf8" });
+function run(args, home = freshHome(), env = {}) {
+  const r = spawnSync(process.execPath, [SCRIPT, ...args], { env: cliEnv({ AM_HOME: home, ...env }), encoding: "utf8" });
   return { code: r.status, stdout: r.stdout, stderr: r.stderr, home };
 }
 
@@ -396,6 +396,18 @@ test("an unreadable registry.json gives one warning line; the records are writte
   assert.ok(fs.existsSync(at(repo, "audits/2026-08-27-audit.json")));
   assert.ok(fs.existsSync(at(repo, "audits/2026-10-31-audit.json")));
   assert.equal(fs.readFileSync(path.join(home, "registry.json"), "utf8"), "{");
+});
+
+test("a registry lock another writer holds gives one warning line; the records are written, the registry is unchanged and the exit code is 0", () => {
+  const repo = TWO_FIXTURES();
+  const home = freshHome();
+  fs.writeFileSync(path.join(home, "registry.json"), JSON.stringify({ schema: 1, repos: [] }));
+  fs.writeFileSync(path.join(home, "registry.json.lock"), "1 now other\n");
+  const r = run(["--repo", repo, "--write"], home, { AM_REGISTRY_LOCK_WAIT_MS: "50" });
+  assert.equal(r.code, 0);
+  assert.equal(r.stderr, `import-legacy.mjs: registry.json is locked by another writer — ${repo} not registered\n`);
+  assert.ok(fs.existsSync(at(repo, "audits/2026-10-31-audit.json")));
+  assert.deepEqual(registryOf(home).repos, []);
 });
 
 test("an unreadable existing .json predecessor fails its successor and stops the chain, exit 1", () => {

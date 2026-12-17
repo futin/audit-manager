@@ -1925,6 +1925,32 @@ test("measure: a valid measure.json writes loop.json (kind, dims, merging, step,
   assert.equal(loop.target, undefined);
 });
 
+test("measure: a second measure for the same loop id refuses with what the loop is doing, writes nothing and spawns no driver", async () => {
+  const cases = [
+    { name: "running", edit: (l) => l, over: { kill: () => true }, line: `loop ${MEASURE_ID} is running (pid 5)` },
+    { name: "finished", edit: (l) => ({ ...l, status: "done", outcome: "merged" }), over: {}, line: `loop ${MEASURE_ID} is finished (merged)` },
+    { name: "dead", edit: (l) => l, over: {}, line: /^unfinished loop .* run "loop\.mjs resume --loop .*" or "loop\.mjs abandon --loop .*"$/ },
+    { name: "unreadable", raw: "{not json", over: {}, line: /loop\.json: / },
+  ];
+  for (const c of cases) {
+    const h = measureHome({ launch: { status: "started", phase: "audit" } });
+    const first = await h.cli(["measure", "--repo", h.repoDir, "--loop-id", MEASURE_ID, "--launch", h.launchId]);
+    assert.equal(first.code, 0, first.out.join("\n"));
+    const file = path.join(h.dir, "loop.json");
+    fs.writeFileSync(file, c.raw ?? `${JSON.stringify(c.edit(readLoop(h.dir).loop), null, 2)}\n`);
+    const before = { loop: fs.readFileSync(file), record: fs.readFileSync(h.file), entries: fs.readdirSync(h.dir).sort() };
+    const r = await h.cli(["measure", "--repo", h.repoDir, "--loop-id", MEASURE_ID, "--launch", h.launchId], c.over);
+    assert.equal(r.code, 1, c.name);
+    assert.equal(r.out.length, 1, c.name);
+    if (typeof c.line === "string") assert.equal(r.out[0], c.line, c.name);
+    else assert.match(r.out[0], c.line, c.name);
+    assert.equal(r.spawned, 0, c.name);
+    assert.deepEqual(fs.readFileSync(file), before.loop, c.name);
+    assert.deepEqual(fs.readFileSync(h.file), before.record, c.name);
+    assert.deepEqual(fs.readdirSync(h.dir).sort(), before.entries, `${c.name}: no temp file left`);
+  }
+});
+
 test("measure: the dims on the command line win over measure.json's; without any it is refused", async () => {
   const h = measureHome({ launch: { status: "started" } });
   const r = await h.cli(["measure", "--repo", h.repoDir, "--loop-id", MEASURE_ID, "--launch", h.launchId, "security"]);

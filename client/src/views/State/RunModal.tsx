@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { AgentsHealth, Box, LaunchBody, LaunchSurface, Meta, RunView } from '../../../../shared/types';
-import { composeCommand, EFFORTS, MAX_ROUNDS, MODELS, validateLaunchBody } from '../../../../shared/launch';
+import { composeCommand, EFFORTS, launchContext, MAX_ROUNDS, MODELS, validateLaunchBody } from '../../../../shared/launch';
 import { useCopy } from '../../components/copy';
 import { GradeChip } from '../../components/GradeChip';
 import { ERROR_CODES } from '../../../../shared/errors';
@@ -28,11 +28,8 @@ export type RunModalProps = {
 };
 
 type Tab = 'measure' | 'improve';
-type Entry = StateData['dims'][string];
 
 const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
-
-const score = (e: Entry): number | null => (e && e.status === 'measured' ? e.score : null);
 
 function Tile({ value, suffix, label, title }: { value: string; suffix?: string; label: string; title?: string }) {
   return (
@@ -72,8 +69,8 @@ const Field = ({ label, htmlFor, children, tight }: { label: string; htmlFor?: s
 
 /** The Run modal (`StateRunModal.dc.html`): Measure or Improve a dimension, and post the launch. */
 export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched, onClose, today, firmReadPct }: RunModalProps) {
-  const applicable = dims.filter((d) => state.dims[d]?.status !== 'not-applicable');
-  const scores = Object.fromEntries(dims.map((d) => [d, score(state.dims[d] ?? null)]));
+  const ctx = launchContext(dims, state.dims);
+  const { applicable, scores } = ctx;
   const improvable = applicable.filter((d) => (scores[d] ?? 100) < 100);
   const weakest = improvable.reduce<string | null>((w, d) => (w === null || (scores[d] as number) < (scores[w] as number) ? d : w), null);
 
@@ -176,7 +173,7 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
   const body: LaunchBody = isMeasure
     ? { kind: 'measure', ...common, dims: sel, depth, serial, full: fullOn }
     : { kind: 'improve', ...common, surface: 'dashboard', dim: idim ?? '', target: Number.isFinite(target) ? target : 0, rounds };
-  const checked = validateLaunchBody(body, { dimensions: dims, applicable, scores });
+  const checked = validateLaunchBody(body, ctx);
   const command = composeCommand(body, firmReadPct);
   const { ref: cmdRef, failed: copyFailed, copy } = useCopy<HTMLButtonElement>(command);
 

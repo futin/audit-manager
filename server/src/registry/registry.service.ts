@@ -43,20 +43,29 @@ export class RegistryService {
     }
   }
 
-  /** Removes every entry for the row's path. Re-reads the file just before writing so a concurrent `register.mjs` write is not clobbered. */
-  remove(id: string): void {
+  /**
+   * Removes every entry for the row's path, under the registry's lock (`updateRegistryAsync`), so a `register.mjs` write in another process is never
+   * clobbered. The wait is on a timer: the board keeps serving while another writer holds the lock.
+   */
+  async remove(id: string): Promise<void> {
     const { register } = this.skill;
-    const file = this.file();
-    const read = register.readRegistry(file);
-    if ('unreadable' in read) throw new ConflictException({ message: `registry.json could not be read — ${read.unreadable}` });
-    const repos = (read.registry as { repos: RawEntry[] }).repos;
-    const target = repos.find((e) => typeof e?.path === 'string' && rowId(e.path) === id);
-    if (!target) throw new NotFoundException({ message: 'No such repo.', code: ERROR_CODES.noSuchRepo });
-    const { registry } = register.removeEntry(read.registry, target.path);
+    let found = false;
+    let out: Awaited<ReturnType<typeof register.updateRegistryAsync>>;
     try {
-      register.saveRegistry(file, registry);
+      out = await register.updateRegistryAsync(
+        this.file(),
+        (registry) => {
+          const target = (registry.repos as RawEntry[]).find((e) => typeof e?.path === 'string' && rowId(e.path) === id);
+          found = target !== undefined;
+          return target ? register.removeEntry(registry, target.path).registry : null;
+        },
+        { mkdir: false }
+      );
     } catch (err) {
       throw new InternalServerErrorException({ message: `Could not save registry.json — ${(err as Error).message}` });
     }
+    if ('unreadable' in out) throw new ConflictException({ message: `registry.json could not be read — ${out.unreadable}` });
+    if ('locked' in out) throw new ConflictException({ message: 'The registry is being written by another process: try again.' });
+    if (!found) throw new NotFoundException({ message: 'No such repo.', code: ERROR_CODES.noSuchRepo });
   }
 }

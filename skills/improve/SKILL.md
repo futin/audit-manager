@@ -109,6 +109,9 @@ An audit that ends in an audits-only PR (spec board-run §5.1, §7.1): the words
    launch record and spawns the driver detached. Report the loop directory and log it printed, and end the turn: never wait, push, open the PR or merge,
    the driver does all three (it squash-merges when the repo allows auto-merge, otherwise leaves the PR open for the owner). The driver reconciles the
    audits PR onto a moved default branch before merging it, so Measures started side by side (each on its own dimensions) land as one state.
+   It creates the loop only once: when `<loopId>` already has a `loop.json` it exits 1 with one line (`is running (pid …)`, `is finished (<outcome>)`, the
+   unfinished loop's `resume`/`abandon` commands, or the read error), writes nothing and spawns nothing. Relay that line and end the turn; never retry the
+   step under a new loop id.
 
 A Measure that ended `opened` leaves its PR to the owner. If that PR goes stale and is merged by hand, readers refold (correct scores, `changedSince` null).
 To restore a stored state first, merge `origin/<default>` into the PR branch and run, from that checkout:

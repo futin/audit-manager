@@ -1,5 +1,5 @@
 import { ERROR_CODES } from '../../shared/errors';
-import { composeCommand, EFFORTS, MODELS, validateLaunchBody } from '../../shared/launch';
+import { composeCommand, EFFORTS, launchContext, MODELS, validateLaunchBody } from '../../shared/launch';
 import type { LaunchBody } from '../../shared/types';
 
 import { join } from 'node:path';
@@ -30,6 +30,17 @@ describe('error codes', () => {
       desktopUnavailable: 'desktop-unavailable',
       projectUnknown: 'project-unknown',
       permissionCeiling: 'permission-ceiling'
+    });
+  });
+});
+
+describe('launchContext', () => {
+  it('a measured cell gives its score, a not-applicable one leaves applicable, a missing one stays applicable with a null score, and a score on a cell not measured is ignored', () => {
+    const cells = { tests: { status: 'measured', score: 72 }, db: { status: 'not-applicable', reason: 'no database' }, docs: null, bugs: { status: 'failed', score: 40 } };
+    expect(launchContext(['tests', 'db', 'docs', 'bugs'], cells)).toEqual({
+      dimensions: ['tests', 'db', 'docs', 'bugs'],
+      applicable: ['tests', 'docs', 'bugs'],
+      scores: { tests: 72, db: null, docs: null, bugs: null }
     });
   });
 });

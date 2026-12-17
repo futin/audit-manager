@@ -6,12 +6,11 @@ import type { RunBusy } from '../../../shared/types';
 /** One live run holding the repo, as `isRepoBusy` lists it. */
 export type Holder = { what: string; dims: string[]; launchId?: string; loopId?: string };
 
-const names = (holders: Holder[]): string[] => (holders.length === 0 ? ['A run'] : holders.map((h) => h.what));
 const are = (n: number) => (n === 1 ? 'is' : 'are');
 
 /** Why a whole-repo run (and the Run button, when nothing can start) waits: every holder, named. */
 export function repoBusyText(holders: Holder[]): string {
-  const list = names(holders);
+  const list = holders.map((h) => h.what);
   return `${list.join(', ')} ${are(list.length)} running on this repo: a whole-repo run waits until nothing runs`;
 }
 
@@ -25,17 +24,16 @@ export const dismissText = (what: string): string => `${what} is still running: 
 export const severalHolder = (holders: Holder[]): Holder | null => holders.find((h) => h.dims.length > 1) ?? null;
 
 export type BusyInput = {
-  live: boolean;
   holders: Holder[];
   dimensions: readonly string[];
   applicable: readonly string[];
   perDim: (busy: { holders: Holder[] }, dims: string[]) => string;
 };
 
-/** `busy.repo` is non-null exactly when `live`; `dims` has one entry per applicable dimension some holder claims (DIMENSIONS order); `several` names the
- *  multi-dimension holder, if any. A view that is not live says nothing, whatever the gate found. */
+/** `busy.repo` is non-null exactly when the gate found a holder (and the view's `live` is true); `dims` has one entry per applicable dimension some holder
+ *  claims (DIMENSIONS order); `several` names the multi-dimension holder, if any. No holders: all empty. */
 export function busyOf(input: BusyInput): RunBusy {
-  if (!input.live) return { repo: null, dims: {}, several: null };
+  if (input.holders.length === 0) return { repo: null, dims: {}, several: null };
   const dims: Record<string, string> = {};
   for (const d of input.dimensions) {
     if (!input.applicable.includes(d)) continue;

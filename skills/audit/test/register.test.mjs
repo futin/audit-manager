@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -17,8 +17,8 @@ function sandbox() {
   return { root, home, file: path.join(home, "registry.json") };
 }
 
-function run(args, { home, cwd, script = SCRIPT }) {
-  const r = spawnSync(process.execPath, [script, ...args], { env: { ...process.env, AM_HOME: home }, cwd, encoding: "utf8" });
+function run(args, { home, cwd, script = SCRIPT, env = {} }) {
+  const r = spawnSync(process.execPath, [script, ...args], { env: { ...process.env, AM_HOME: home, ...env }, cwd, encoding: "utf8" });
   return { code: r.status, stderr: r.stderr, stdout: r.stdout };
 }
 
@@ -308,4 +308,63 @@ test("an unwritable registry file leaves a registry that is still readable and n
   }
   assert.equal(fs.readFileSync(s.file, "utf8"), before);
   assert.deepEqual(fs.readdirSync(s.home), ["registry.json"]);
+});
+
+// ---- the registry lock (file-lock.mjs) ----
+
+test("two processes each upserting 50 different paths into one registry leave all 100", async () => {
+  const s = sandbox();
+  fs.mkdirSync(s.home, { recursive: true });
+  const lib = fileURLToPath(new URL("../register.mjs", import.meta.url));
+  const script = `
+    import { updateRegistry, upsertEntry } from ${JSON.stringify(lib)};
+    const [file, prefix] = process.argv.slice(1);
+    for (let i = 0; i < 50; i++) {
+      const out = updateRegistry(file, (r) => upsertEntry(r, { path: \`/\${prefix}/\${i}\`, scope: "." }, new Date()), { waitMs: 10_000 });
+      if (!out.registry) { console.error(JSON.stringify(out)); process.exit(1); }
+    }`;
+  const writer = (prefix) =>
+    new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, ["--input-type=module", "-e", script, s.file, prefix], { stdio: ["ignore", "ignore", "pipe"] });
+      let err = "";
+      child.stderr.on("data", (c) => (err += c));
+      child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`${prefix} exited ${code}: ${err}`))));
+    });
+  await Promise.all([writer("a"), writer("b")]);
+  const paths = readJson(s.file).repos.map((e) => e.path);
+  assert.equal(paths.length, 100);
+  assert.equal(new Set(paths).size, 100);
+  assert.deepEqual(fs.readdirSync(s.home).sort(), ["registry.json"]);
+});
+
+test("a fresh lock another writer holds: one warning, exit 0, the registry byte-identical", () => {
+  const s = sandbox();
+  const repo = mk(s.root, "repo-a");
+  run(["--repo", mk(s.root, "repo-b")], s);
+  const before = fs.readFileSync(s.file, "utf8");
+  fs.writeFileSync(`${s.file}.lock`, "1 now other\n");
+  const r = run(["--repo", repo], { ...s, env: { AM_REGISTRY_LOCK_WAIT_MS: "50" } });
+  assert.equal(r.code, 0);
+  assert.equal(r.stderr, `register.mjs: registry.json is locked by another writer — ${repo} not registered\n`);
+  assert.equal(fs.readFileSync(s.file, "utf8"), before);
+  assert.equal(fs.readFileSync(`${s.file}.lock`, "utf8"), "1 now other\n", "another writer's lock is never removed");
+});
+
+test("a stale lock left by a crashed writer does not lose the entry", () => {
+  const s = sandbox();
+  const repo = mk(s.root, "repo-a");
+  fs.mkdirSync(s.home, { recursive: true });
+  fs.writeFileSync(`${s.file}.lock`, "1 long ago crashed\n");
+  const old = new Date(Date.now() - 60_000);
+  fs.utimesSync(`${s.file}.lock`, old, old);
+  const r = run(["--repo", repo], { ...s, env: { AM_REGISTRY_LOCK_WAIT_MS: "50" } });
+  assert.equal(r.stderr, "");
+  assert.deepEqual(readJson(s.file).repos.map((e) => e.path), [repo]);
+  assert.equal(fs.existsSync(`${s.file}.lock`), false);
+});
+
+test("--remove with no registry directory creates nothing", () => {
+  const s = sandbox();
+  run(["--remove", "--repo", path.join(s.root, "never")], s);
+  assert.equal(fs.existsSync(s.home), false);
 });
