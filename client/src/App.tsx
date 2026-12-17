@@ -30,10 +30,14 @@ function Shell() {
   const [down, setDown] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   // `null` until the reader picks one: the Overview starts from the saved setting, and changing it there never writes it back. A pick also goes into the
-  // hash (`#/?sort=…`), as Trends keeps its range, so a reload or a copied URL opens on it; the hash wins on the Overview, the pick keeps the rail's order
-  // on the other views.
+  // hash (`#/?sort=…`), as Trends keeps its range, so a reload or a copied URL opens on it. A sort read from the hash becomes the pick too, so it outlives
+  // the first navigation: the rail keeps its order on the other views, and the rail's plain `#/` Overview link opens on it.
   const [pickedSort, setPickedSort] = useState<OverviewSort | null>(null);
-  const sort: OverviewSort = (route.view === 'overview' ? route.sort : undefined) ?? pickedSort ?? board.settings?.overviewSort ?? DEFAULT_BOARD_SETTINGS.overviewSort;
+  const hashSort = route.view === 'overview' ? route.sort : undefined;
+  useEffect(() => {
+    if (hashSort) setPickedSort(hashSort);
+  }, [hashSort]);
+  const sort: OverviewSort = hashSort ?? pickedSort ?? board.settings?.overviewSort ?? DEFAULT_BOARD_SETTINGS.overviewSort;
   const pickSort = useCallback((next: OverviewSort) => {
     setPickedSort(next);
     window.location.hash = routeHref({ view: 'overview', sort: next });
