@@ -56,7 +56,34 @@ export function formatRanges(lines) {
   return parts.join(",");
 }
 
-/** One entry per `sources` path, unioned across suites: a line is hit if any suite hit it, a branch taken if any suite took it. */
+/**
+ * Branches of one file, unioned only across suites that numbered them alike. A `BRDA` key (`line:block:branch`) is the instrumenter's own numbering: V8
+ * (`node --test`) and Jest give the same file different blocks, so a plain union counts every branch once per instrumenter and halves the ratio. Suites
+ * whose key sets for the file are identical are unioned (a branch taken by any of them is taken); of the resulting groups the one with the highest hit
+ * ratio stands for the file (ties: more branches found, then the first suite's).
+ */
+function fileBranches(present) {
+  const groups = [];
+  for (const file of present) {
+    const keys = [...file.branches.keys()].sort().join("|");
+    let group = groups.find((g) => g.keys === keys);
+    if (!group) groups.push((group = { keys, branches: new Map() }));
+    for (const [key, b] of file.branches) group.branches.set(key, { line: b.line, taken: Math.max(group.branches.get(key)?.taken ?? 0, b.taken) });
+  }
+  const ratio = (g) => {
+    const found = g.branches.size;
+    const hit = [...g.branches.values()].filter((b) => b.taken > 0).length;
+    return { hit, found, r: found === 0 ? -1 : hit / found };
+  };
+  let best = null;
+  for (const g of groups) {
+    const s = ratio(g);
+    if (!best || s.r > best.s.r || (s.r === best.s.r && s.found > best.s.found)) best = { g, s };
+  }
+  return best ? best.g.branches : new Map();
+}
+
+/** One entry per `sources` path, unioned across suites: a line is hit if any suite hit it; branches as `fileBranches` picks them. */
 export function reduceCoverage(parsed, sources) {
   const out = {};
   for (const source of sources) {
@@ -66,11 +93,10 @@ export function reduceCoverage(parsed, sources) {
       continue;
     }
     const lines = new Map();
-    const branches = new Map();
     for (const file of present) {
       for (const [n, hits] of file.lines) lines.set(n, Math.max(lines.get(n) ?? 0, hits));
-      for (const [key, b] of file.branches) branches.set(key, { line: b.line, taken: Math.max(branches.get(key)?.taken ?? 0, b.taken) });
     }
+    const branches = fileBranches(present);
     const uncovered = [];
     for (const [n, hits] of lines) if (hits === 0) uncovered.push(n);
     let branchesHit = 0;
