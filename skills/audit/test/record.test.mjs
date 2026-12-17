@@ -422,3 +422,41 @@ test("CLI: an unusable ledger is replaced by a fresh one holding only this run â
     assert.deepEqual(kinds(ledger.entries), EXPECTED_KINDS, name);
   }
 });
+
+test("budgeted dispatch keeps deferred, changed and stale reads, dates listed files and counts five buckets", () => {
+  const d = {
+    ...dimOf({ changed: ["c", "huge"], dependents: ["dep"], sample: ["s", "t"], shards: [["huge"], ["c", "dep", "s", "t", "u", "v", "w", "old"]] }),
+    unread: ["u", "v", "w"], stale: ["old"], deferred: ["later"],
+  };
+  const scope = scopeOf({ bugs: d }, { c: 10, huge: 13000, dep: 10, s: 10, t: 10, u: 10, v: 10, w: 10, old: 10, later: 10 });
+  const ledger = ledgerOf({
+    c: { bugs: entry() }, huge: { bugs: entry() }, dep: { bugs: entry({ v: "v:dep" }) },
+    old: { bugs: entry({ v: "v:old", tpl: "old" }) }, later: { bugs: entry() },
+  });
+  const before = structuredClone(ledger);
+  const spansByDim = spansOf({ bugs: { u: read(1, 1), huge: read(1, 6000), later: read(1, 10) } });
+  const fresh = buildEntries({ scope, ledger, spansByDim, tier: "deep", currentVersions: current(scope) });
+  const after = applyRun(ledger, fresh, scope, { full: false, inScope: new Map([["bugs", dimUniverse(scope, "bugs")]]) });
+  for (const f of ["later", "c", "old"]) {
+    assert.equal(fresh[f], undefined);
+    assert.deepEqual(after.entries[f], before.entries[f]);
+  }
+  for (const f of ["u", "dep", "huge"]) assert.deepEqual([fresh[f].bugs.kind, fresh[f].bugs.date], ["listed", scope.date]);
+  const stats = coverageStats(scope, fresh, after).bugs;
+  assert.equal(stats.dispatched, 9);
+  assert.equal(stats.neverCovered, 0);
+  assert.equal(stats.changedNotRead, 2);
+});
+
+for (const deferred of [[], ["later"]]) {
+  test("requested full preserves valid reads and only advances lastFull without deferral: " + deferred.length, () => {
+    const d = { ...dimOf({ mode: "full", reason: "requested", shards: [["x"], ["big"]] }), unread: ["x", "big"], deferred };
+    const scope = scopeOf({ bugs: d }, { x: 100, big: 13000, later: 5 });
+    const ledger = ledgerOf({ x: { bugs: entry({ v: "v:x" }) }, big: { bugs: entry({ v: "v:big" }) } }, undefined, "2026-10-01");
+    const fresh = buildEntries({ scope, ledger, spansByDim: spansOf({ bugs: {} }), tier: "deep", currentVersions: current(scope) });
+    assert.deepEqual(fresh, {});
+    const after = applyRun(ledger, fresh, scope, { full: true, inScope: new Map([["bugs", dimUniverse(scope, "bugs")]]) });
+    for (const f of ["x", "big"]) assert.deepEqual(after.entries[f].bugs, entry({ v: "v:" + f }));
+    assert.equal(after.lastFull, deferred.length ? "2026-10-01" : scope.date);
+  });
+}

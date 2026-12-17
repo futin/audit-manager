@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Splits each dimension's deep scope into four buckets against the coverage ledger: changed, dependents, sample, skipped (spec D2/D3).
+// Splits each dimension's deep scope into seven buckets against the coverage ledger and the read budget.
 // CLI: node scope.mjs <repo> --state <dir> --tier <quick|deep> --dims <a,b> [--full]  →  writes <dir>/scope.json once per run.
 import fs from "node:fs";
 import path from "node:path";
@@ -15,9 +15,8 @@ import { contentVersions, isValid, makeRunId, readLedger, templateHash } from ".
 import { countLines } from "./lines.mjs";
 import { cleanTarget, linkTargets, resolveLinkTarget } from "../docs-sync/tools/md-links.mjs";
 
-export const SAMPLE_FRACTION = 0.15;
-export const SHARD_TARGET_BYTES = 500 * 1024;
-export const MAX_SHARDS = 6;
+import { pickReadSet } from "./budget.mjs";
+export { buildShards, MAX_SHARDS, SAMPLE_FRACTION } from "./budget.mjs";
 
 // Census error key → the dimensions whose scope it makes unavailable (spec D4). `walk` and `inventory` take everything.
 const ERROR_DIMS = {
@@ -44,33 +43,10 @@ function gitOrNull(repoRoot, args) {
   }
 }
 
-/** Ledger-order for the sample: never-read (`listed`) first, then oldest coverage date, then path. `entryOf(rel)` gives the file's entry. */
+/** Ledger-order for the sample: grep non-hits with listed coverage first, then oldest coverage date, then path. `entryOf(rel)` gives the file's entry. */
 export function sampleOrder(rels, entryOf) {
   const rank = (rel) => (entryOf(rel)?.kind === "listed" ? 0 : 1);
   return [...rels].sort((a, b) => rank(a) - rank(b) || String(entryOf(a)?.date ?? "").localeCompare(String(entryOf(b)?.date ?? "")) || (a < b ? -1 : a > b ? 1 : 0));
-}
-
-/**
- * Groups `files` (buckets 1–3) into at most MAX_SHARDS contiguous path-sorted shards of about SHARD_TARGET_BYTES. A grep dimension sizes by its
- * `hits` only — the rest of its files are cheap to skim — and carries every non-hit file in shard 1. `[]` when there is nothing to read.
- */
-export function buildShards({ files, bytes, hits, grep }) {
-  const sortedFiles = [...files].sort();
-  if (sortedFiles.length === 0) return [];
-  const weighed = grep ? sortedFiles.filter((rel) => hits.has(rel)) : sortedFiles;
-  const extra = grep ? sortedFiles.filter((rel) => !hits.has(rel)) : [];
-  const total = weighed.reduce((sum, rel) => sum + (bytes[rel] ?? 0), 0);
-  const count = Math.min(MAX_SHARDS, Math.max(1, Math.ceil(total / SHARD_TARGET_BYTES)), Math.max(1, weighed.length));
-  const shards = Array.from({ length: count }, () => []);
-  const per = total / count;
-  let before = 0;
-  for (const rel of weighed) {
-    const index = per > 0 ? Math.min(count - 1, Math.floor(before / per)) : 0;
-    shards[index].push(rel);
-    before += bytes[rel] ?? 0;
-  }
-  shards[0].push(...extra);
-  return shards.filter((shard) => shard.length > 0).map((shard) => shard.sort());
 }
 
 /** Dimension → the census error that makes its scope unavailable, or null. */
@@ -205,7 +181,7 @@ const sortedObject = (map) => Object.fromEntries([...map.entries()].sort(([a], [
 
 /**
  * The run's Scope: header (runId, commit, git, date, dirty), the captured content maps, the per-dimension template hashes, and per dimension its mode,
- * reason and four buckets. Pure in its inputs plus the repo's git state; `now` fixes the date.
+ * reason and seven buckets. Pure in its inputs plus the repo's git state; `now` fixes the date.
  */
 export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full, dimensionsMd, now }) {
   const inGit = gitOrNull(repoRoot, ["rev-parse", "--is-inside-work-tree"])?.trim() === "true";
@@ -234,11 +210,11 @@ export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full,
       bytes.set(rel, buf.length);
       lines.set(rel, countLines(buf.toString("utf8")));
     } catch {
-      // gone between census and now: no maps, and its missing version makes it changed
+      // gone between census and now: no maps, and a missing version cannot validate a read
     }
   }
   const tpl = new Map(dims.map((dim) => [dim, templateHash(dimensionsMd, dim)]));
-  const bytesObj = Object.fromEntries(bytes);
+  const linesObj = Object.fromEntries(lines);
 
   const fullReason = full ? "requested"
     : ledgerResult.missing ? "no coverage ledger"
@@ -287,9 +263,10 @@ export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full,
     const files = census.scope[dim].files;
     const grep = GREP_DIMENSIONS.includes(dim);
     const hitSet = new Set(hits);
+    const budget = { lines: linesObj, hits: hitSet, grep };
     if (fullReason !== null) {
-      const changed = sortedArray(files);
-      out[dim] = { ...emptyDim("full", fullReason, true, hits), changed, shards: buildShards({ files: changed, bytes: bytesObj, hits: hitSet, grep }) };
+      const picked = pickReadSet({ ...budget, changed: [], dependents: [], unread: sortedArray(files), stale: [], samplePool: [] });
+      out[dim] = { ...emptyDim("full", fullReason, true, hits), ...picked };
       continue;
     }
 
@@ -299,44 +276,30 @@ export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full,
     const unsynced = new Set(
       dim === "docs" ? (census.docs?.docs ?? []).filter((d) => d.sync && (d.sync.state !== "current" || d.overBudget === true)).map((d) => d.path) : [],
     );
-    const changed = [];
-    const dependents = [];
-    const rest = [];
+    const buckets = { changed: [], dependents: [], unread: [], stale: [] };
+    const pool = [];
     for (const rel of files) {
-      if (unsynced.has(rel) || !isValid(entryOf(rel), { v: versions.get(rel), tpl: tpl.get(dim), tier })) {
-        changed.push(rel);
-        continue;
+      const entry = entryOf(rel);
+      const v = versions.get(rel);
+      if (unsynced.has(rel)) buckets.changed.push(rel);
+      else if (!entry || (entry.kind === "listed" && (!grep || hitSet.has(rel)))) buckets.unread.push(rel);
+      else if (v === undefined || entry.v !== v) buckets.changed.push(rel);
+      else if (!isValid(entry, { v, tpl: tpl.get(dim), tier })) buckets.stale.push(rel);
+      else {
+        // With no baseline, any edge into the repo could have changed since this review.
+        const baseline = baselineOf(entry.run);
+        if (pointsInto(rel, readEdges(rel), baseline?.index ?? allIndex, baseline?.fileSet ?? allFiles)) buckets.dependents.push(rel);
+        else pool.push(rel);
       }
-      const edges = readEdges(rel);
-      const baseline = baselineOf(entryOf(rel).run);
-      if (baseline === null) {
-        // Unknown baseline: a file that depends on anything might be stale, so it is re-read; one with no edges keeps its valid entry.
-        if (pointsInto(rel, edges, allIndex, allFiles)) changed.push(rel);
-        else rest.push(rel);
-        continue;
-      }
-      if (pointsInto(rel, edges, baseline.index, baseline.fileSet)) dependents.push(rel);
-      else rest.push(rel);
     }
 
-    const restBytes = rest.reduce((sum, rel) => sum + (bytes.get(rel) ?? 0), 0);
-    const cut = restBytes * SAMPLE_FRACTION;
-    const sample = [];
-    let taken = 0;
-    for (const rel of sampleOrder(rest, entryOf)) {
-      sample.push(rel);
-      taken += bytes.get(rel) ?? 0;
-      if (taken >= cut) break;
+    const dateOf = (rel) => entryOf(rel)?.date ?? "";
+    for (const list of Object.values(buckets)) {
+      list.sort((a, b) => dateOf(a).localeCompare(dateOf(b)) || (a < b ? -1 : a > b ? 1 : 0));
     }
-    const sampleSet = new Set(sample);
-    const skipped = rest.filter((rel) => !sampleSet.has(rel));
-    const sampleOldest = sample.length === 0 ? null : sample.map((rel) => entryOf(rel).date).sort()[0];
-    const read = [...changed, ...dependents, ...sample];
-    out[dim] = {
-      mode: "delta", ledger: true, hits,
-      changed: sortedArray(changed), dependents: sortedArray(dependents), sample: sortedArray(sample), skipped: sortedArray(skipped),
-      shards: buildShards({ files: read, bytes: bytesObj, hits: hitSet, grep }), sampleOldest,
-    };
+    const picked = pickReadSet({ ...budget, ...buckets, samplePool: sampleOrder(pool, entryOf) });
+    const sampleOldest = picked.sample.map(dateOf).sort()[0] ?? null;
+    out[dim] = { mode: "delta", ledger: true, hits, ...picked, sampleOldest };
   }
 
   return {

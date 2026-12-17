@@ -5,12 +5,13 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { SHARD_TARGET_LINES } from "./budget.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { GREP_DIMENSIONS } from "./dimensions.mjs";
 import { SCHEMA, contentVersions, isValid, readLedger, serializeLedger, writeLedgerFile } from "./ledger.mjs";
 import { READ_THRESHOLD, coveredFraction } from "./reads.mjs";
 
-const BUCKETS = ["changed", "dependents", "sample"];
+const BUCKETS = ["changed", "dependents", "unread", "stale", "sample"];
 
 /** Files the dimension's auditors were handed: rel → bucket, over the shards whose auditor reported (all shards when `reported` is undefined). */
 function dispatchedFiles(d, reported) {
@@ -25,21 +26,20 @@ function dispatchedFiles(d, reported) {
 }
 
 /**
- * The dimension's in-scope files as this run knows them: its four buckets, or on the quick tier (no buckets) its `inScope` list. A quick-tier scope.json
+ * The dimension's in-scope files as this run knows them: its seven buckets, or on the quick tier (no buckets) its `inScope` list. A quick-tier scope.json
  * written before `inScope` existed falls back to every captured file.
  */
 export function dimUniverse(scope, dim) {
   const d = scope.dims[dim];
   if (d.reason === "quick tier") return new Set(d.inScope ?? Object.keys(scope.versions));
-  return new Set([...d.changed, ...d.dependents, ...d.sample, ...d.skipped]);
+  return new Set([...BUCKETS, "skipped", "deferred"].flatMap((bucket) => d[bucket] ?? []));
 }
 
 /**
- * This run's new entries, `{ rel: { dim: entry } }`. A file read to READ_THRESHOLD of its captured lines is `read` wherever it sits in scope; a
- * dispatched file not read to it is `listed`, except one from *changed* (outside a grep dimension's non-hits), which gets nothing. Dimensions with
- * `ledger: false`, dimensions with no spans at all, and files edited since scope.json was captured get nothing.
+ * Keep deferred entries untouched even on incidental reads. Preserve the old date on changed or stale files below threshold, except grep
+ * non-hits and files too large to reach the threshold in a shard. Only reporting shards can produce listed entries.
  */
-export function buildEntries({ scope, spansByDim, tier, currentVersions, reportedShards }) {
+export function buildEntries({ scope, spansByDim, tier, currentVersions, reportedShards, ledger }) {
   const out = {};
   const put = (rel, dim, kind) => {
     out[rel] ??= {};
@@ -51,14 +51,22 @@ export function buildEntries({ scope, spansByDim, tier, currentVersions, reporte
     if (!spans) continue;
     const dispatched = dispatchedFiles(d, reportedShards?.get(dim));
     const universe = dimUniverse(scope, dim);
+    const deferred = new Set(d.deferred ?? []);
     const nonHitListed = GREP_DIMENSIONS.includes(dim) ? (rel) => !(d.hits ?? []).includes(rel) : () => false;
     for (const rel of [...new Set([...dispatched.keys(), ...spans.keys()])].sort()) {
-      if (!universe.has(rel)) continue;
+      if (!universe.has(rel) || deferred.has(rel)) continue;
       const v = scope.versions[rel];
       if (v === undefined || currentVersions.get(rel) !== v) continue;
       const s = spans.get(rel);
       if (s && coveredFraction(s, scope.lines[rel] ?? 0) >= READ_THRESHOLD) put(rel, dim, "read");
-      else if (dispatched.has(rel) && (dispatched.get(rel) !== "changed" || nonHitListed(rel))) put(rel, dim, "listed");
+      else if (dispatched.has(rel)) {
+        const bucket = dispatched.get(rel);
+        const huge = scope.lines[rel] > 2 * SHARD_TARGET_LINES;
+        if ((bucket === "changed" || bucket === "stale") && !huge && !nonHitListed(rel)) continue;
+        const prior = ledger?.entries?.[rel]?.[dim];
+        if (bucket === "unread" && prior?.kind === "read" && isValid(prior, { v, tpl: scope.tpl[dim], tier })) continue;
+        put(rel, dim, "listed");
+      }
     }
   }
   return out;
@@ -89,7 +97,7 @@ export function applyRun(ledger, entries, scope, { full, inScope }) {
   for (const rel of Object.keys(out.entries)) if (Object.keys(out.entries[rel]).length === 0) delete out.entries[rel];
   const referenced = new Set(Object.values(out.entries).flatMap((byDim) => Object.values(byDim).map((e) => e.run)));
   for (const run of Object.keys(out.runs)) if (!referenced.has(run)) delete out.runs[run];
-  if (full) out.lastFull = scope.date;
+  if (full && !Object.values(scope.dims).some((d) => d.ledger && d.deferred?.length)) out.lastFull = scope.date;
   return out;
 }
 
@@ -107,10 +115,13 @@ export function coverageStats(scope, entries, ledger) {
     const universe = [...dimUniverse(scope, dim)];
     const held = universe.map((rel) => ledger.entries[rel]?.[dim]).filter(Boolean);
     stats[dim] = {
-      dispatched: d.reason === "quick tier" ? null : d.changed.length + d.dependents.length + d.sample.length,
+      dispatched: d.reason === "quick tier" ? null : BUCKETS.reduce((n, key) => n + (d[key]?.length ?? 0), 0),
       read: fresh.filter(([, e]) => e.kind === "read").length,
       listed: fresh.filter(([, e]) => e.kind === "listed").length,
-      changedNotRead: d.changed.filter((rel) => !entries[rel]?.[dim]).length,
+      changedNotRead: d.changed.filter((rel) => {
+        const freshEntry = entries[rel]?.[dim];
+        return !freshEntry || (freshEntry.kind === "listed" && (!GREP_DIMENSIONS.includes(dim) || d.hits?.includes(rel)));
+      }).length,
       neverCovered: universe.length - held.length,
       oldestCoverage: held.length === 0 ? null : held.map((e) => e.date).sort()[0],
       readShare: universe.length === 0 ? null : round3(held.filter((e) => e.kind === "read").length / universe.length),
@@ -160,10 +171,10 @@ function main(argv) {
   const { spansByDim, reportedShards } = loadSpans(state);
   // Hash with the scheme scope.mjs used (its `git` key); a scope.json written before that key existed falls back to the old commit test.
   const currentVersions = contentVersions(repoRoot, Object.keys(scope.versions), { git: scope.git ?? scope.commit !== null });
-  const entries = buildEntries({ scope, spansByDim, tier, currentVersions, reportedShards });
 
   const ledgerFile = path.join(repoRoot, "audits", "coverage.json");
   const prior = readLedger(ledgerFile, { scope: scope.scopePath ?? "." }).ledger ?? null;
+  const entries = buildEntries({ scope, spansByDim, tier, currentVersions, reportedShards, ledger: prior });
   const full = Object.values(scope.dims).length > 0 && Object.values(scope.dims).every((d) => d.reason === "requested");
   const inScope = new Map(Object.keys(scope.dims).map((dim) => [dim, dimUniverse(scope, dim)]));
   const after = applyRun(prior ? structuredClone(prior) : null, entries, scope, { full, inScope });

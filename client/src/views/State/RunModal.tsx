@@ -393,10 +393,10 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
                 <button type="button" className={`lt tk${serial ? ' on' : ''}`} aria-pressed={serial} title="serial: auditors are dispatched one at a time. Slower, lighter on rate limits" onClick={() => setSerial(!serial)}>
                   One agent at a time
                 </button>
-                <button type="button" className={`lt tk${fullOn ? ' on' : ''}`} aria-pressed={fullOn} disabled={!deep} title="full: a deep run that ignores the coverage ledger and reads every file again" onClick={() => setFull(!full)}>
+                <button type="button" className={`lt tk${fullOn ? ' on' : ''}`} aria-pressed={fullOn} disabled={!deep} title="Ignore prior coverage. The read budget still applies." onClick={() => setFull(!full)}>
                   Ignore the ledger
                 </button>
-                <span className="xs muted">{!deep ? 'the ledger is a deep-run thing' : fullOn ? 'reads every file again' : ''}</span>
+                <span className="xs muted">{!deep ? 'the ledger is a deep-run thing' : fullOn ? 'read budget still applies' : ''}</span>
               </Field>
               <Field label="Run on">
                 {surfaceControl}

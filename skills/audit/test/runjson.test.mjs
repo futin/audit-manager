@@ -131,10 +131,10 @@ test("CLI assembles a valid run.json from $STATE, cost summed from the listed ag
   });
   assert.deepEqual(dimensions["fe-be"], {
     grade: "D", score: 37, C: 0, I: 1, M: 2, summary: "one Important",
-    buckets: { inScope: 3, changed: 1, dependents: 0, sample: 1, skipped: 1, dispatched: 2, read: 1, listed: 1, changedNotRead: 0, neverCovered: 0,
+    buckets: { inScope: 3, changed: 1, dependents: 0, unread: 0, stale: 0, deferred: 0, sample: 1, skipped: 1, dispatched: 2, read: 1, listed: 1, changedNotRead: 0, neverCovered: 0,
       oldestCoverage: "2026-11-12", readShare: 0.333, sampleOldest: "2026-11-12" },
   });
-  assert.deepEqual(dimensions.security.buckets, { inScope: 0, changed: 0, dependents: 0, sample: 0, skipped: 0, dispatched: null, read: null, listed: null,
+  assert.deepEqual(dimensions.security.buckets, { inScope: 0, changed: 0, dependents: 0, unread: 0, stale: 0, deferred: 0, sample: 0, skipped: 0, dispatched: null, read: null, listed: null,
     changedNotRead: null, neverCovered: null, oldestCoverage: null, readShare: null, sampleOldest: null });
   assert.deepEqual(findings.map((f) => [f.id, f.firstSeen]), [
     ["F-20261130T090503-abc1234-1", "2026-11-30"], ["F-20261130T090503-abc1234-2", "2026-11-30"], ["F-old-3", "2026-11-01"],
@@ -535,4 +535,25 @@ test("CLI: no meta files, or only malformed ones, leave cost without auditorAgen
     assert.equal(r.stderr, "");
     assert.equal("auditorAgent" in run.cost, false);
   }
+});
+
+test("buildRun counts all seven buckets including deferred paths", () => {
+  const bugs = {
+    mode: "delta", changed: ["a"], dependents: ["b"], unread: ["c", "d", "e"], stale: ["f"], sample: ["g"], skipped: ["h"], deferred: ["i", "j"],
+  };
+  const scope = { dims: { bugs }, versions: {} };
+  const run = buildRun({ scope, stats: {}, routed: [], findings: [], grades: {}, census: null, manifest: { repo: "/r", tier: "deep" }, extras: {}, cost: null });
+  const b = run.dimensions.bugs.buckets;
+  assert.deepEqual([b.inScope, b.unread, b.stale, b.deferred], [10, 3, 1, 2]);
+});
+
+test("Not covered preserves existing notes and names each deferred path after scope cleanup", () => {
+  const d = { mode: "full", reason: "requested", changed: [], dependents: [], sample: [], skipped: [] };
+  const dims = { bugs: { ...d, deferred: ["a.ts", "b.ts"] }, tests: { ...d, deferred: ["a.ts"] } };
+  const run = buildRun({
+    scope: { dims, versions: {}, date: "2026-12-17", runId: "20261217T090503-abc1234" }, stats: {}, routed: [], findings: [],
+    grades: {}, census: null, manifest: { repo: "/r", tier: "deep" }, extras: { notCovered: ["existing"] }, cost: null,
+  });
+  assert.deepEqual(run.notCovered, ["existing", "tests deferred (read budget) — `a.ts`", "bugs deferred (read budget) — `a.ts`, `b.ts`"]);
+  assert.ok(renderReport(run).includes("- bugs deferred (read budget) — `a.ts`, `b.ts`"));
 });

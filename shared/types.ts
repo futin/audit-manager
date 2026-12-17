@@ -6,7 +6,7 @@ export type Grade = 'A' | 'B' | 'C' | 'D' | 'E' | 'F';
 export type Counts = { C: number; I: number; M: number };
 
 export type Severity = 'Critical' | 'Important' | 'Minor';
-export type FindingStatus = 'new' | 'still-open' | 'carried-unchanged' | 'carried-not-run' | 'resolved' | 'refuted';
+export type FindingStatus = 'new' | 'still-open' | 'carried-unchanged' | 'carried-deferred' | 'carried-not-run' | 'resolved' | 'refuted';
 
 /** One finding of a run record (`docs/subsystems/run-json.md`, *findings*). Only the fields `validateRun` checks are required. */
 export type Finding = {
@@ -31,6 +31,9 @@ export type Finding = {
 export type Buckets = {
   inScope: number;
   changed: number;
+  unread?: number;
+  stale?: number;
+  deferred?: number;
   dependents: number;
   sample: number;
   skipped: number;

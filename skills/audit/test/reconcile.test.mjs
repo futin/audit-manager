@@ -282,3 +282,19 @@ test("docs-sync CLI: reads census.json beside scope.json and routes census and l
     { id: "F-9", route: "left-scope", dim: "docs", firstSeen: "2026-11-20" },
   ]);
 });
+
+test("deferred evidence precedes recheck, full and missing versions, but yields to dispatch and census", () => {
+  const bugs = { ...dimOf({ shards: [["u"], ["s"]] }), deferred: ["a"], unread: ["u"], stale: ["s"] };
+  const scope = scopeOf({ bugs, docs: { ...dimOf({ skipped: ["a"] }), deferred: ["d.md"] } }, ["a", "u", "s", "d.md"]);
+  const prior = finding("F", ["docs", "bugs"], ["a"]);
+  const carried = [{ id: "F", route: "carried-deferred", dim: "bugs" }];
+  assert.deepEqual(route([prior], scope), carried);
+  assert.deepEqual(route([prior], scope, true), carried);
+  assert.deepEqual(route([{ ...prior, cited: [{ path: "a" }] }], scope), carried);
+  assert.deepEqual(route([finding("F", ["bugs"], ["a", "u"])], scope), [{ id: "F", route: "auditor", dim: "bugs", shard: 1 }]);
+  assert.deepEqual(route([finding("F", ["bugs"], ["s"])], scope), [{ id: "F", route: "auditor", dim: "bugs", shard: 2 }]);
+  assert.equal(route([finding("F", ["tests"], ["a"])], scope)[0].route, "carried-not-run");
+  assert.equal(route([{ ...finding("F", ["docs"], ["d.md"]), key: "docs-sync:d.md" }], scope)[0].route, "census");
+  scope.dims.docs = dimOf({ shards: null });
+  assert.equal(route([prior], scope)[0].route, "auditor");
+});

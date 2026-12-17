@@ -20,6 +20,7 @@ export const STATUS_CLASS = Object.freeze({
   new: Object.freeze({ open: true, graded: true, priorOpen: false }),
   "still-open": Object.freeze({ open: true, graded: true, priorOpen: true }),
   "carried-unchanged": Object.freeze({ open: true, graded: true, priorOpen: true }),
+  "carried-deferred": Object.freeze({ open: true, graded: true, priorOpen: true }),
   "carried-not-run": Object.freeze({ open: true, graded: false, priorOpen: true }),
   resolved: Object.freeze({ open: false, graded: false, priorOpen: false }),
   refuted: Object.freeze({ open: false, graded: false, priorOpen: false }),

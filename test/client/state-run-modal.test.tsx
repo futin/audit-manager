@@ -366,9 +366,11 @@ describe('RunModal: estimate tiles', () => {
     expect(tileValue('est. tokens')).toBe('—');
   });
 
-  it('full reads every file in scope; tokens are a per-file constant times the files, labelled an estimate', async () => {
+  it('full estimates the entire scope and warns that the read budget still applies', async () => {
     await open({ from: 'tests' });
     fireEvent.click(chip('Ignore the ledger'));
+    expect(chip('Ignore the ledger')).toHaveAttribute('title', expect.stringContaining('read budget'));
+    expect(dlg().getByText('read budget still applies')).toBeInTheDocument();
     expect(tileValue('files to read')).toBe('96');
     expect(screen.getByText('est. tokens').closest('[title]')).toHaveAttribute('title', expect.stringMatching(/estimate/i));
     // 96 files × 120 000 tokens per file = 11.52M.

@@ -95,9 +95,9 @@ test("Still-open Status: re-checked, not re-checked — file unchanged, not re-c
 
 test("Coverage table: one row per dimension that ran, spec D8 columns in order", () => {
   const rows = section(renderReport(fixture()), "Coverage").split("\n");
-  assert.equal(rows[0], "| Dimension | In scope | Changed | Dependents | Sample | Skipped | Dispatched | Read | Listed | Changed, not read | Never covered | Oldest coverage | Read share |");
-  assert.equal(rows[2], "| fe-be | 300 | 10 | 5 | 15 | 270 | 30 | 25 | 5 | 1 | 40 | 2026-11-12 | 40% |");
-  assert.equal(rows[5], "| security | 0 | 0 | 0 | 0 | 0 | — | — | — | — | — | — | — |");
+  assert.equal(rows[0], "| Dimension | In scope | Changed | Dependents | Unread | Stale | Sample | Skipped | Deferred | Dispatched | Read | Listed | Changed, not read | Never covered | Oldest coverage | Read share |");
+  assert.equal(rows[2], "| fe-be | 300 | 10 | 5 | — | — | 15 | 270 | — | 30 | 25 | 5 | 1 | 40 | 2026-11-12 | 40% |");
+  assert.equal(rows[5], "| security | 0 | 0 | 0 | — | — | 0 | 0 | — | — | — | — | — | — | — | — |");
   assert.equal(rows.length, 6);
 });
 
@@ -263,8 +263,8 @@ test("overall line: an old record with a letter only prints just the letter", ()
 
 // --- docs-sync labels (spec §6.5); a run with no keyed finding and no left-scope prior renders exactly as before ---------------------------------
 
-/** sha256 of the unmutated fixture's report, recorded before the docs-sync labels landed. */
-const BASELINE_SHA256 = "9f055ed4c2c9673cef5f526e7c98a0a530b03734b544c4360ea33988abce7906";
+/** sha256 of the unmutated fixture's report, with absent budget counts rendered as dashes. */
+const BASELINE_SHA256 = "c24e71c1cb076af56f54f3cf46f3c2b5c676a8742899704c5162fa90a5751ca9";
 const base = { dimensions: ["docs"], severity: "Minor", line: 1, evidence: "e", failureScenario: "", cited: [], firstSeen: "2026-11-01" };
 const withFindings = (findings) => {
   const run = fixture();
@@ -378,4 +378,31 @@ test("state section sits between Report card and Coverage; no block, no section"
   const headings = renderReport(withState(SEVEN, 2, { grade: "B", score: 80, heldBy: null })).split("\n").filter((l) => l.startsWith("## "));
   assert.deepEqual(headings.slice(0, 3), ["## Report card", "## State after this run", "## Coverage"]);
   assert.ok(!renderReport(fixture()).includes("State after this run"));
+});
+
+test("deferred prior stays open with the budget explanation", () => {
+  const md = withFindings([{ file: "x.ts", status: "carried-deferred" }]);
+  assert.match(rowOf(md, "Still open from last audit", "x.ts"), /not re-checked — over this run's read budget \|$/);
+});
+
+test("Mode sums deferred pairs across dimensions and Coverage splits backfill", () => {
+  const run = withModes(fixture(), "delta");
+  run.dims.run = ["fe-be", "runtime"];
+  run.dimensions["fe-be"].buckets = {
+    inScope: 700, changed: 10, dependents: 5, unread: 450, stale: 20, sample: 15, skipped: 140, deferred: 60, dispatched: 500, sampleOldest: "2026-12-01",
+  };
+  run.dimensions.runtime.buckets = { inScope: 504, dispatched: 312, deferred: 36 };
+  const md = renderReport(run);
+  assert.equal(modeLine(md), "- **Mode:** delta — 812 files dispatched of 1,204 in scope; sample reached coverage dated 2026-12-01; 96 deferred to a later run (read budget)");
+  assert.ok(section(md, "Coverage").includes("| fe-be | 700 | 10 | 5 | 450 | 20 | 15 | 140 | 60 | 500 |"));
+});
+
+test("full mode appends only positive deferrals, with any full reason", () => {
+  const run = withModes(fixture(), "full", "requested");
+  const b = run.dimensions.docs.buckets;
+  b.deferred = 0;
+  assert.equal(modeLine(renderReport(run)), "- **Mode:** full (requested)");
+  b.deferred = 96;
+  assert.equal(modeLine(renderReport(run)), "- **Mode:** full (requested); 96 deferred to a later run (read budget)");
+  assert.equal(modeLine(renderReport(withModes(run, "full", "no coverage ledger"))), "- **Mode:** full — no coverage ledger; 96 deferred to a later run (read budget)");
 });

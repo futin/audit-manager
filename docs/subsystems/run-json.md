@@ -36,7 +36,7 @@ A field the report needs and this page lacks is added here first, then to the co
 | `census.topLanguages` | `[[lang, loc]]` | The five largest entries of `inventory.locByLang`, largest first. |
 | `census.deadCode` | object \| null | `{ applicable: true, tools: { knip, jscpd } }` with each tool's status (`ran`, `failed`, `timed-out`, `not-installed`, `untrusted`); `{ applicable: false, reason }` without a `package.json`; `{ error }` when the section failed. |
 | `census.stamps` | string[] | Header stamps the orchestrator set on `census.json`, e.g. `census unavailable — figures approximated`. |
-| `notCovered` | string[] | The *Not covered* bullets of SKILL.md §6, markdown, without the leading `- `. |
+| `notCovered` | string[] | The *Not covered* bullets of SKILL.md §6, markdown, without the leading `- `. `runjson.mjs` appends one bullet listing deferred paths for each affected dimension. |
 | `unparsed` | string[] | Auditor lines step 4 could not parse, verbatim. Rendered under *Refuted*, marked `unparsed`. |
 | `cost` | object \| null | *checked:* absent, null, or an object whose `agents` and every `auditors` / `skeptics` field below is a number ≥ 0; the optional `toolCalls` / `peakContext` / `compacted` and `auditorAgent` are checked when present. See *Cost*. |
 | `state` | object | Optional. The repo's state as of this run; see *`state`*. Absent on records from before it existed and on imported records. |
@@ -44,9 +44,9 @@ A field the report needs and this page lacks is added here first, then to the co
 An imported record holds only what its markdown report states. Its `runId` is `<YYYYMMDD>T0000<NN>-nogit`, `NN` being the report's 0-based position
 among that day's reports — a shape a real non-git run started in the first minute after 00:00 UTC also has, so readers tell an imported record by its
 `imported` block, never by its `runId`. `commit` and `cost` are null, `mode` is `{}`, every dimension's `buckets` is null, `cited` entries carry no `v`, and
-`census.loc` is null when the report gave no LOC total. A finding whose location has no line number has no `line` key. Because no cited file has a
-version, the next `/audit` that reads the record as its prior routes every one of its findings to an auditor (`reconcile.mjs`), as it does for a
-markdown prior.
+`census.loc` is null when the report gave no LOC total. A finding whose location has no line number has no `line` key.
+As with a markdown prior, `reconcile.mjs` sends
+versionless findings to an auditor only after checking census, left-scope, carried-not-run and carried-deferred routes.
 
 ## `dimensions`
 
@@ -57,17 +57,24 @@ markdown prior.
 | `grade` | `A`–`F` read off `score` (SKILL.md §5); records from before the health score carry the old severity/density grade. |
 | `score` | *checked* when present. Integer 0–100 health score from `grades.json`; absent on records from before the health score. |
 | `note` | `severity only: no denominator` when the density ladder had no denominator. |
-| `C`, `I`, `M` | Critical, Important and Minor counts over graded statuses (`new`, `still-open`, `carried-unchanged`); a finding with several dimensions counts in each. |
+| `C`, `I`, `M` | Critical, Important and Minor counts over graded statuses (`new`, `still-open`, `carried-unchanged`, `carried-deferred`); a finding with several dimensions counts in each. |
 | `summary` | The orchestrator's one-line report-card note (`report-extras.json` `cardNotes[dim]`). |
-| `buckets.inScope` | Files in the dimension's scope this run: the four buckets' union, or on the quick tier the dimension's census scope (scope.json `inScope`). |
-| `buckets.changed`, `dependents`, `sample`, `skipped` | Bucket sizes from `scope.json` (spec D4). Zero when the dimension has no buckets (quick tier, census unavailable). |
+| `buckets.inScope` | Files in the dimension's scope this run: the seven buckets' union, or on the quick tier the dimension's census scope (scope.json `inScope`). |
+| `buckets.changed` | Dispatched files with changed content or unsynced or over-budget planned docs. Older records include all files without valid coverage here. |
+| `buckets.dependents`, `sample`, `skipped` | Files affected by dependencies, sampled for review or skipped with valid coverage, respectively. |
+| `buckets.unread`, `stale` | Dispatched backfill. Missing or listed reviews (all picks on full), then current content reviewed under another rubric or a shallower tier. Listed grep non-hits count as reviewed. |
+| `buckets.deferred` | Files awaiting a later run because of the read budget. These remain in scope but outside dispatch. |
 | `buckets.dispatched` | Files handed to the dimension's auditors (`coverage-stats.json`); null on the quick tier and for a dimension without a ledger. |
 | `buckets.read`, `listed` | Files that got a `read` / `listed` coverage entry this run. |
-| `buckets.changedNotRead` | *Changed* files (and grep-dimension hits) dispatched but not read — they stay uncovered. |
+| `buckets.changedNotRead` | Dispatched *changed* files below the read threshold, including huge files but excluding listed grep non-hits. |
 | `buckets.neverCovered` | In-scope files with no coverage entry after this run. |
 | `buckets.oldestCoverage` | Oldest coverage date among in-scope entries after this run. |
 | `buckets.readShare` | Share of in-scope files holding `read` coverage, 0–1, three decimals. |
 | `buckets.sampleOldest` | Oldest coverage date among this run's *sample* files, null with an empty sample. Feeds the Mode header. |
+
+The seven bucket counts are zero for quick and census-unavailable dimensions. Older records omit `unread`, `stale` and `deferred`.
+Coverage prints a dash for each absent count. The board adds unread and stale to Changed when present. A full dimension with deferrals shows
+dispatched files out of all in scope. The report's Mode line sums deferrals across dimensions that ran, counting each file once per dimension.
 
 Every `buckets` field from `dispatched` on is null for a dimension that keeps no ledger (census unavailable).
 
@@ -151,17 +158,18 @@ Array in report order — *checked:* an array. Each:
 | `file`, `line` | Where the defect is. |
 | `claim`, `evidence` | The auditor's line fields, verbatim. |
 | `failureScenario` | Concrete inputs or state that go wrong. |
-| `verification` | The skeptic's verdict text (`UPHELD` reason, refutation, or `census-verified`); `not re-checked[ — <source> unavailable]` on a carried finding. A keyed `resolved` finding the census settled carries a text starting with its source — `<source>: <verdict>` (`docs-sync: verified current`, `docs-sync: within budget`, `docs-sync: doc missing`, `docs-sync: no longer planned`, `tests-sync: verified covered`, `tests-sync: no longer in scope`, `<source>: duplicate of <id>`), `<source> plan removed`, or `left docs scope (docs-sync plan)`, with source `docs-sync` \| `tests-sync`. The board reads that prefix to name the settle's source. |
-| `status` | *checked.* `new` \| `still-open` (re-checked) \| `carried-unchanged` (every cited file skipped and unchanged; for a keyed finding, the census could not re-check it this run) \| `carried-not-run` \| `resolved` \| `refuted`. |
+| `verification` | The skeptic's verdict text (`UPHELD` reason, refutation, or `census-verified`); `not re-checked — over this run's read budget` for `carried-deferred`, `not re-checked[ — <source> unavailable]` on other carries. A keyed `resolved` finding the census settled carries a text starting with its source — `<source>: <verdict>` (`docs-sync: verified current`, `docs-sync: within budget`, `docs-sync: doc missing`, `docs-sync: no longer planned`, `tests-sync: verified covered`, `tests-sync: no longer in scope`, `<source>: duplicate of <id>`), `<source> plan removed`, or `left docs scope (docs-sync plan)`, with source `docs-sync` \| `tests-sync`. The board reads that prefix to name the settle's source. |
+| `status` | *checked.* `new` \| `still-open` (re-checked) \| `carried-unchanged` (every cited file skipped and unchanged; for a keyed finding, the census could not re-check it this run) \| `carried-deferred` (no auditor assigned a citation and at least one citation deferred) \| `carried-not-run` \| `resolved` \| `refuted`. |
 | `reason` | *checked* for `carried-not-run`: `dimension not run` \| `auditor at line cap`. |
 | `firstSeen` | Date the defect was first reported: the routed prior's `firstSeen` (`priors-routed.json`), else this run's date. |
 | `cited` | `[{ path, v? }]` — every file the finding cites, with its content version (git blob sha) at this run; no `v` for a file this run did not capture (deleted, outside scope). |
 | `fix` | The auditor's suggested fix, when it gave one. |
 | `key` | Present only on a finding the census script filed: `docs-sync:<doc path>` or `docs-budget:<doc path>` for a docs finding, `tests-sync:<source path>` for a tests finding; stable across runs for the same doc or source file. |
 
-Report placement: `new` findings go to Critical / Important / Minor by severity; `still-open`, `carried-unchanged` and `carried-not-run` to *Still open
-from last audit* (Status `re-checked`, `not re-checked — file unchanged`, `not re-checked — <reason>`); `resolved` to *Resolved since last audit*;
-`refuted` to *Refuted*. A keyed `carried-unchanged` finding is one the census could not re-check this run, and its Status cell is its `verification` text.
+Report placement follows status. `new` goes to Critical / Important / Minor by severity, `resolved` to *Resolved since last audit* and
+`refuted` to *Refuted*. *Still open from last audit* holds `still-open` (re-checked), `carried-unchanged` (not re-checked — file unchanged),
+`carried-deferred` (not re-checked — over this run's read budget) and `carried-not-run` (not re-checked — <reason>).
+A keyed `carried-unchanged` finding is one the census could not re-check this run, and its Status cell is its `verification` text.
 
 ## Cost
 

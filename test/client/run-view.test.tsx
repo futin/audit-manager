@@ -372,7 +372,7 @@ describe('RunView summary tiles', () => {
 
     it('every dimension full', async () => {
       await show(withMode({ 'fe-be': { mode: 'full' }, docs: { mode: 'full' } }));
-      expect(tile('full')).toHaveAccessibleDescription('Tier deep. Full: every file in scope.');
+      expect(tile('full')).toHaveAccessibleDescription('Tier deep. Full: ignores prior coverage within the read budget.');
     });
 
     it('quick tier: no mode label', async () => {
@@ -498,6 +498,24 @@ describe('RunView report card', () => {
       "The auditors have read 120 of the 300 files in this dimension's scope so far (40%), counting every run"
     );
     expect(c[7].querySelector('.sev')?.textContent).toBe('0 C1 I0 M');
+  });
+
+  it('counts unread and stale in Changed while preserving old records', async () => {
+    const run = baseRun();
+    Object.assign(run.dimensions['fe-be'].buckets!, { changed: 4, unread: 10, stale: 3 });
+    run.dimensions.docs.buckets!.changed = 4;
+    await show(run);
+    expect(cells('fe-be')[3].textContent).toBe('17');
+    expect(cells('docs')[3].textContent).toBe('4');
+  });
+
+  it.each([[48, '120 of 168'], [0, 'all']] as const)('shows a full run with %i deferred', async (deferred, expected) => {
+    const run = baseRun();
+    run.mode = { ...run.mode, docs: { mode: 'full', reason: 'requested' } };
+    Object.assign(run.dimensions.docs.buckets!, { deferred, dispatched: 168 - deferred, inScope: 168 });
+    await show(run);
+    expect(cells('docs')[3].textContent).toBe(expected);
+    expect(screen.getByRole('region', { name: 'Report card' })).toHaveTextContent('ignores prior coverage within budget');
   });
 
   it('a full dimension: ink pill, all and dashes; a census-unavailable fallback is full too', async () => {
@@ -657,7 +675,7 @@ describe('RunView report card', () => {
   it('the column headers carry the four spec titles', async () => {
     await show(baseRun());
     const h = (name: string) => within(table()).getByRole('columnheader', { name });
-    expect(h('Changed')).toHaveAttribute('title', 'Files read in this run because they changed');
+    expect(h('Changed')).toHaveAttribute('title', 'Files read in this run because they changed, were never read, or were read under an older rubric');
     expect(h('Importers')).toHaveAttribute('title', 'Files read in this run because they import a changed file');
     expect(h('Re-check')).toHaveAttribute('title', 'Unchanged files read again in this run (~15%)');
     expect(h('Ledger · files read so far')).toHaveAttribute(

@@ -4,8 +4,9 @@
 //                      --full, on the quick tier, or when its dimension did not run;
 //   left-scope         an unkeyed prior whose only dimension is docs, on a doc file the docs-sync plan does not list, while docs runs with a plan:
 //                      the doc left the docs scope, so the prior is retired;
+//   carried-deferred   no auditor will see a cited file and at least one ran dimension deferred one of them, including on full runs;
 //   carried-unchanged  every cited file is in the *skipped* bucket of every one of its dimensions that ran, at the version the finding cited;
-//   auditor            a cited file is in *changed*, *dependents* or *sample* of a dimension that ran (or that dimension has no buckets: quick tier,
+//   auditor            a cited file is in a dispatched bucket of a dimension that ran (or that dimension has no buckets: quick tier,
 //                      census unavailable), or the prior stored no versions, or the run is --full;
 //   recheck            otherwise — a cited file was deleted, left the dimension's scope, or changed under a coverage entry that is still valid;
 //   carried-not-run    none of its dimensions ran in this invocation (excluded from the grade, as today).
@@ -24,7 +25,7 @@ import { OPEN_STATUSES } from "./run-schema.mjs";
 /** A prior is routed while it is an open defect; resolved and refuted priors are history. A record from before statuses has none, and counts as open. */
 const isOpenPrior = (status) => status === undefined || OPEN_STATUSES.has(status);
 
-const inBuckets = (d, rel) => d.changed.includes(rel) || d.dependents.includes(rel) || d.sample.includes(rel);
+const inBuckets = (d, rel) => ["changed", "dependents", "unread", "stale", "sample"].some((key) => d[key]?.includes(rel));
 
 function shardOf(d, rels) {
   if (!d.shards) return undefined;
@@ -75,13 +76,17 @@ export function routePriors({ priorRun, scope, full, census }) {
 
     // An auditor is told about a finding whose files it will read, so it never re-reports it as new.
     const target = ran.find((dim) => scope.dims[dim].shards === null || rels.some((rel) => inBuckets(scope.dims[dim], rel)));
-    if (full || cited.some((c) => c.v === undefined)) {
-      const dim = target ?? first;
-      push(auditor(f, dim, scope.dims[dim], rels));
-      continue;
-    }
     if (target) {
       push(auditor(f, target, scope.dims[target], rels));
+      continue;
+    }
+    const deferred = ran.find((dim) => rels.some((rel) => scope.dims[dim].deferred?.includes(rel)));
+    if (deferred) {
+      push({ id: f.id, route: "carried-deferred", dim: deferred });
+      continue;
+    }
+    if (full || cited.some((c) => c.v === undefined)) {
+      push(auditor(f, first, scope.dims[first], rels));
       continue;
     }
     const carried = ran.every((dim) => cited.every((c) => scope.dims[dim].skipped.includes(c.path) && scope.versions[c.path] === c.v));
