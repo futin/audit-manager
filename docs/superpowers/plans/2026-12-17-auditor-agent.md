@@ -32,7 +32,7 @@ prose is copy that a test pins or that is pasted verbatim into a dispatch file; 
 - Authored prose wraps at 160 columns; commit bodies at 72. Code comments cite `docs/subsystems/…` or `docs/*.md`, never `docs/superpowers/…`.
 - Never run the whole `pnpm test` locally; run the suites each task names. Node suites: `node --test <file>`. Jest suites:
   `TZ=Europe/Berlin NODE_OPTIONS=--experimental-vm-modules pnpm exec jest <file>`.
-- Commits are Conventional Commits and end with `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>`.
+- Commits are Conventional Commits and end with the implementing session's own `Co-Authored-By` attribution line.
 
 ## Review Focus
 
@@ -94,7 +94,8 @@ Nothing is deleted.
   the result has no numbered line, or when the file's line count is 0.
 - `okReads` rises by one for every successful `Read`, with or without a span. `errored` and the `is_error` path do not change.
 - The saved-tool-result branch (`creditSaved`, lines 453–459) and every Bash path are untouched. `WHOLE_READ_CAP` stays exported; only the saved branch
-  still uses it. Update the header comment's description of what a `Read` earns.
+  still uses it. Update the header comment's description of what a `Read` earns, and `WHOLE_READ_CAP`'s own doc comment (line 19), which now
+  describes only a `Read` of a saved tool-result file.
 
 - [ ] **Step 1: Give the test helpers numbered results**
 
@@ -120,7 +121,7 @@ else asserted):
 | no numbered line | 1,500 | no offset/limit | `ok` | `spans` `[]`, `okReads` 1 |
 | trailing empty line | 448 | offset 330, limit 140 | 330–449 | `[[330, 448]]` |
 | result beyond the request | 500 | offset 101, limit 100 | 90–250 | `[[101, 200]]` |
-| array content | 500 | offset 101, limit 100 | 101–200, as one `{ type: "text" }` block | `[[101, 200]]` |
+| array content | 500 | offset 101, limit 100 | 101–150, as one `{ type: "text" }` block | `[[101, 150]]` |
 | partial then window | 1,500 | the "no-limit, partial" call, then offset 801 limit 700 showing 801–1,500 | — | `[[1, 1500]]` after the union; `okReads` 2 |
 
 Keep the existing empty-file test and check it still says: one successful read of a 0-line file → `coveredFraction(entry, 0)` is 1; an errored-only read
@@ -129,8 +130,10 @@ Keep the existing empty-file test and check it still says: one successful read o
 - [ ] **Step 3: Run both files and see the new cases fail**
 
 Run: `node --test skills/audit/test/reads.test.mjs skills/audit/test/seed-ledger.test.mjs`
-Expected: the Step 2 cases fail (old rule credits the requested range); everything else passes, including every persisted-output test and the
-`checkpoint CLI with --spans` test (`[[1, 2]]`).
+Expected: seven Step 2 cases fail, because the old rule credits the requested range — no-limit first page, no-limit partial, window cut short, past
+the old cap, refusal as plain text, no numbered line, array content. The other five (window to the end, size refusal as error, trailing empty line,
+result beyond the request, partial then window) pass already: they are guards on the new code, which must not credit past the file's line count or
+outside the request. Everything else passes, including every persisted-output test and the `checkpoint CLI with --spans` test (`[[1, 2]]`).
 
 - [ ] **Step 4: Implement the behaviour above in `readSpans`**
 
@@ -146,7 +149,7 @@ Expected: all pass, with every expected ledger in `seed-ledger.test.mjs` unchang
 ### Task 2: Transcript activity numbers
 
 **Files:**
-- Modify: `skills/audit/reads.mjs` — `transcriptUsage` (lines 530–548)
+- Modify: `skills/audit/reads.mjs` — `transcriptUsage` (lines 531–548)
 - Modify: `skills/audit/runjson.mjs` — `sumUsage` (lines 37–45)
 - Modify: `skills/audit/test/reads.test.mjs`, `skills/audit/test/runjson.test.mjs`
 
@@ -182,6 +185,8 @@ In `runjson.test.mjs`:
 - `sumUsage([A, ""])` equals `sumUsage([A])`.
 - The CLI test at line 87 builds its expected `auditors` with a local `sum` that adds every key; switch it to `sumUsage([AUD1, AUD2])`, or it will
   expect a summed `peakContext`.
+- The two six-key literals of the existing `sumUsage` test (lines 32–33) gain the new keys: `sumUsage([AUD1, AUD2])` →
+  `toolCalls: 0, peakContext: 115, compacted: 0` beside its six values; `sumUsage([])` → all three 0.
 
 - [ ] **Step 2: Run and see them fail**
 
@@ -250,7 +255,8 @@ checked when present. Do not add or remove a `*checked*` mark anywhere: `contrac
 - `aud1` and `aud2` both `{ "agentType": "audit-manager:auditor" }`, `sk1` `{ "agentType": "Explore" }` → `run.cost.auditorAgent` is
   `"audit-manager:auditor"` (the skeptic's type does not make it `mixed`), and `validateRun(run)` is `[]`.
 - `aud1` `Explore`, `aud2` `audit-manager:auditor` → `"mixed"`.
-- Only `aud1` has a meta file → its type.
+- Only `aud1` has a meta file, `{ "agentType": "Explore" }` → `"Explore"`.
+- `aud1` `{ "agentType": "Explore" }`, `aud2` `{}` → `"Explore"`; the same with `aud2` `{ "agentType": "" }` → `"Explore"`.
 - No meta files (the fixture as it is today) → `run.cost` has no `auditorAgent` key; the existing `deepEqual` on `run.cost` at line 95 keeps passing.
 - `aud1`'s meta file is `{not json`, `aud2`'s is `{ "agentType": 7 }` → no `auditorAgent` key, exit 0, nothing on stderr about meta files.
 
@@ -298,7 +304,8 @@ patterns are quoted. It contains no finding-line format and no severity names as
 - The agent-type paragraph (line 338) now says: use `audit-manager:auditor` when the Agent tool lists it — it carries the reading rules; otherwise
   `Explore`; otherwise `general-purpose` plus the existing read-only line. Quick and deep tiers, parallel and `serial` alike. Keep the paragraph's
   `**Agent type:` opening so the test can find it.
-- The verbatim paragraph after a deep shard's file list gains one sentence at its end, *exact copy*:
+- The verbatim paragraph after a deep shard's file list gains one sentence at its end, *exact copy*, on a `> ` line of its own and unwrapped (the
+  test looks for it as one string):
   `When your reading budget runs out first, stop there: files you did not reach are picked up by a later run.`
 - Nothing else in SKILL.md changes: §1's census fallback (line 185) and §4's skeptic pass (line 621) keep `Explore`; the code index line (378–382) and
   §3c stay as they are.
@@ -372,7 +379,8 @@ or the marketplace registration.
       Not known_marketplaces.json — that file is a cache reconciled from the above on the next session start.
       Then start a Claude Code session so the marketplace clone is re-sparsed, and run this again.
 
-  The exit code stays 1.
+  The exit code stays 1. This second message names what is missing from the installed copy, on purpose: it is the observed result, and it also
+  covers a machine whose settings could not be read; the warning before the sync is the one that names what the declaration leaves out.
 
 **Behaviour — `ci-scope.js`.** `SKILLS_PREFIXES` becomes `['skills/', 'agents/']`, with a comment on that line saying a plugin agent is pinned by a node
 suite under `skills/`.
@@ -392,6 +400,8 @@ suite under `skills/`.
 - `run()` drops an inherited `AM_CLAUDE_SETTINGS` and defaults it to a path that does not exist, so no test reads this machine's
   `~/.claude/settings.json` (two existing tests assert `stderr` is `''`); a test that wants a declaration passes its own file.
 - `staleFixture()` gains an `agents/file.txt` beside the other three and adds it to the commit.
+- The two places that build an in-sync install by copying three named folders — `inSyncFixture()` (line 105) and the
+  `exits before any claude call when the installed copy already matches HEAD` test (line 225) — copy `agents` too.
 - The two existing install stubs that copy `.claude-plugin`, `skills` and `docs` by name (the `prunes the older version folder…` and
   `syncs and prunes the user install…` tests) copy `agents` too; their `stderr` `''` and exit 0 assertions stay.
 - Both `--published-paths` assertions (lines 146 and 217) expect `['.claude-plugin', 'skills', 'docs', 'agents']`.
