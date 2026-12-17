@@ -68,7 +68,8 @@ code — write the bodies yourself, and disagree with the plan where the code sh
 - Produces: `buildShards({ files, lines, grep, hits }) → string[][]` — packing per spec D4; returns `[]` for no files.
 
 Picker behaviour (spec D3, D4) — the algorithm the tests below pin:
-- Grep non-hits are taken out first: never priced, never deferred, always in the read set and in shard 1.
+- Grep non-hits in buckets 1–4 are taken out first: never priced, never deferred, always in the read set and in shard 1. Non-hits in
+  `samplePool` stay in the pool: pass 4 samples or skips them like any pool file (their lines count toward the fraction, their cost is 0).
 - Pass 1 takes `changed` then `dependents` in order while the running total + cost ≤ limit, limit = 30,000 if `unread` or `stale` is non-empty, else
   36,000. The first file that does not fit ends the pass; it and everything after it in pass 1 are *pending*.
 - Pass 2 takes `unread` then `stale` up to 36,000, same stop rule (its leftovers are pending too).
@@ -87,8 +88,9 @@ Picker behaviour (spec D3, D4) — the algorithm the tests below pin:
   - "unused reserve returns": same `changed`/`dependents`, `unread` 1 file (2,000) → `unread` 1, then pass 3 takes 2 more `dependents` (total
     36,000); `deferred` = the last 3 `dependents`.
   - "no backfill → no reserve": 20 `changed` files of 2,000 and empty `unread`/`stale` → 18 picked (36,000), 2 deferred.
-  - "strict order", no backfill: `changed` = seven 5,000-line files then one 1,000 → all eight taken (36,000). `changed` = seven 5,000 then
-    2,000 then 500 → the 2,000 does not fit (37,000), so the 2,000 **and** the 500 are deferred (no skipping ahead).
+  - "strict order", no backfill (sizes chosen to pack into six shards): `changed` = five 6,000 + one 5,000 + one 1,000 → all seven taken
+    (36,000). `changed` = five 6,000 + 5,000 + 2,000 + 500 → the 2,000 does not fit (37,000), so the 2,000 **and** the 500 are deferred (no
+    skipping ahead).
   - "ceiling met exactly": six 6,000-line files → all six picked, none deferred.
   - "huge file": one 13,000-line `changed` file + one 1,000 → both picked; the 13,000 file sits alone in its shard; total cost 7,000.
   - "sample in lines": pool of 10 files × 100 lines, empty buckets → sample 2 (crossing file included); pool of one 5-line file → 1; empty pool →
@@ -96,7 +98,8 @@ Picker behaviour (spec D3, D4) — the algorithm the tests below pin:
   - "sample over ceiling": buckets fill 35,900 and the first pool file has 200 lines → `sample` `[]`, that file in `skipped`, not `deferred`.
   - "fragmentation": seven `changed` files of 3,500 → 6 shards, the 7th-picked file in `deferred`.
   - "grep": `grep: true`, seven hit files of 6,000 lines plus 50 non-hit files of 1,000 → six hits picked (36,000), one hit deferred, all 50
-    non-hits in shard 1 and none deferred.
+    non-hits in shard 1 and none deferred. Add 20 non-hit files of 100 lines to `samplePool`: about 15% of their lines are sampled (into shard
+    1), the rest land in `skipped`, not in the read set.
   - "D4 invariants, randomized": 200 seeded-random fixtures (sizes 0–15,000, bucket sizes 0–30; use a small LCG so it is deterministic) → every
     picked file in exactly one shard, ≤ 6 shards, no shard over 6,000 cost unless single-file, picked cost ≤ 36,000, `deferred` ∪ picked ∪
     `skipped` ∪ `sample` = all inputs with no overlap, and two calls return deep-equal output.
@@ -142,8 +145,9 @@ Behaviour:
   - "full": `--full` on a repo with a valid ledger → every file `unread`, `deferred` holds the overflow (fixture over 36,000 lines), `shards` ≤ 6.
   - "no ledger → every dim full …" (`:78`): expectation changes from "all scope in changed" to "all scope in unread".
   - "buckets disjoint" (`:304`): extend to all seven lists; union = the dimension's scope.
-  - "order inside a bucket": two `unread` files with entries dated 2026-12-01 and 2026-11-01 and one with no entry, over the ceiling → no-entry
-    first, then 11-01, then 12-01 decide who is deferred.
+  - "order inside a bucket": `changed` = five 6,000-line files (pass 1 stops at 30,000); `unread` = `a.mjs` (`listed` entry dated 2026-12-01),
+    `m.mjs` (`listed` 2026-11-01), `z.mjs` (no entry), 3,000 lines each → `z.mjs` and `m.mjs` picked, `a.mjs` deferred (a path-only sort would
+    defer `z.mjs`). Variant with 4,000 lines each → only `z.mjs` picked; `m.mjs` and `a.mjs` deferred.
   - "sample: bytes, not count" (`:277`) becomes "sample: lines, not count" (pool of one 300-line file and three 10-line files: fraction counted in lines).
 - [ ] **Step 2: Run** `node --test skills/audit/test/scope.test.mjs` — expect the new cases to FAIL.
 - [ ] **Step 3: Implement** in `computeScope` as above.
@@ -166,9 +170,10 @@ Behaviour:
 Behaviour (spec D6a):
 - `dimUniverse` (deep): union of all seven lists. `BUCKETS` = changed, dependents, unread, stale, sample.
 - `buildEntries`: read to `READ_THRESHOLD` → `read`. Dispatched, not read: `changed`/`stale` → nothing; `unread`/`dependents`/`sample` → `listed`;
-  grep non-hit → `listed`; any file with `scope.lines[rel] > 12000` → `listed` whatever its bucket. Then: never write `listed` over a prior entry
-  that `isValid` for `{ v, tpl, tier }` with `kind: "read"` — `buildEntries` needs the prior ledger for this, so pass it in (new optional
-  `ledger` parameter; callers in `record.mjs` main already hold it).
+  grep non-hit → `listed`; any file with `scope.lines[rel] > 12000` → `listed` whatever its bucket. Then, for a file in the `unread` bucket only (the
+  full-run case spec D6a names): never write `listed` over a prior entry that `isValid` for `{ v, tpl, tier }` with `kind: "read"`. A not-read
+  `dependents`/`sample` file still gets `listed` over its valid `read` entry, as the spec's bullet says. `buildEntries` needs the prior ledger
+  for this: add an optional `ledger` parameter, and in `record.mjs` main move the `readLedger` call (`:166`) above the `buildEntries` call (`:163`).
 - `deferred` files get nothing and are not pruned.
 - `lastFull` moves only when every dimension is `reason: "requested"` (as today) **and** every ledger dimension's `deferred` is empty.
 - `changedNotRead`, `neverCovered`, `oldestCoverage`, `readShare`: same formulas over the new universe.
@@ -177,7 +182,8 @@ Behaviour (spec D6a):
   - deferred file with an old `read` entry → entry unchanged after `applyRun` (not pruned); `neverCovered` unchanged.
   - `unread` file dispatched, 10% read → `listed`, dated this run.
   - `changed` file and `stale` file dispatched, not read → no new entry, old `read` entry kept.
-  - `dependents` file not read → `listed` (unchanged rule).
+  - `dependents` file holding a valid `read` entry, not read → `listed`, dated this run (the guard does not apply outside `unread`).
+  - full run: 13,000-line `unread` file holding a valid `read` entry, not read → still `read` (the guard also wins over the huge-file rule).
   - full run: `unread` file holding a valid `read` entry, not read → still `read` (old entry kept).
   - 13,000-line `changed` file with spans covering lines 1–6000 → `listed`.
   - `stats.dispatched` with 2 changed, 1 dependents, 3 unread, 1 stale, 2 sample → 9.
@@ -210,7 +216,8 @@ Behaviour: after `census`, `left-scope` and `carried-not-run`, and **before** th
 - [ ] **Step 1: Write the failing tests:**
   - reconcile: cited file in `deferred` only → `carried-deferred`; same on a `full` run → `carried-deferred` (not `auditor`); one cited file
     deferred and another in `unread` → `auditor`; cited file `deferred` but finding's only dimension did not run → `carried-not-run`; cited file in
-    `stale` → `auditor`; a `census`-keyed prior whose file is deferred → `census`.
+    `stale` → `auditor`; a `census`-keyed prior whose file is deferred → `census`; delta run, cited entry without `v`, file only in `deferred`
+    → `carried-deferred` (the missing-`v` half of the shortcut, `reconcile.mjs:78`, comes after the new route too).
   - run-schema: a finding with status `carried-deferred` validates; `GRADED_STATUSES`, `OPEN_STATUSES`, `PRIOR_OPEN_STATUSES` contain it.
   - grade: an Important `carried-deferred` finding counts in its dimension's `I`.
   - render-report: it sits in *Still open* with status cell `not re-checked — over this run's read budget`.
@@ -249,8 +256,10 @@ on `b.unread`, `b.stale`, `b.deferred`; `num` (`render-report.mjs:21`) already p
 - Modify: `client/src/lib/findings.ts:59-90` (`statusShort` → `carried`; `statusLong` → `still open · over this run's read budget` — my call, the
   spec fixes only the verification text; `tabOf` folds it into open as the other carried statuses)
 - Modify: `client/src/views/Run/ReportCard.tsx:28` (tooltip), `:47-55` (`bucketCells`)
-- Modify: `docs/design/mockups/00-mock-audit.md` (one row, tagged `dispatch-budget`: Run card Changed tooltip and the full-with-deferred cell
-  override `Run.dc.html`)
+- Modify: `docs/design/mockups/00-mock-audit.md` (one row, tagged `dispatch-budget`: the Changed tooltip and the full-with-deferred cell
+  override `Run.dc.html` and `RunFinding.dc.html:229`; the `carried-deferred` short/long status copy overrides the status maps at
+  `Run.dc.html:326-327` and `RunFinding.dc.html:324-325`). Row-only, no board edit: `.claude/rules/design.md` has the audit file list every place
+  a spec overrides a mock, and the file already holds such rows.
 - Test: `test/client/run-view.test.tsx`, `test/client/findings.test.ts`, `test/server/derive.test.ts`
 
 Behaviour: Changed cell = `changed + (unread ?? 0) + (stale ?? 0)` when `unread` or `stale` is defined, else `changed`. Full mode: `all` when
@@ -273,6 +282,10 @@ Behaviour: Changed cell = `changed + (unread ?? 0) + (stale ?? 0)` when `unread`
   (`:444-458`: tag list, `[backfill]` sentence, deferred count `<D>`), the "500 KB … first calibration" paragraph (points to `SHARD_TARGET_LINES`
   for ledger shards; directory shards keep ~500 KB), §3b route table (`:517-524`, new `carried-deferred` row), §4 outcome list (`:591-598`), the
   `findings.json` `status` row (`:693`) and `verification` row (`:691`), the `full` description (repeated `full` re-reads the same first files)
+- Modify: `skills/audit/SKILL.md` places that list statuses: the no-skeptic list (`:669`), the graded "Counted" list (`:735`), the Still open
+  Status cell texts (`:881-882`, add `not re-checked — over this run's read budget` (carried-deferred))
+- Modify: `skills/improve-round/SKILL.md:139` (the graded `open` list gains `carried-deferred`); the route comment `skills/audit/reconcile.mjs:2-11`
+  (gains a `carried-deferred` line — or do it in Task 4)
 - Modify: `agents/auditor.md:23` (rule 6: `[changed]`, `[dependents]`, `[backfill]`, `[sample]`)
 - Modify: `docs/subsystems/run-json.md` (`status` row `:155`, the `C`/`I`/`M` graded list `:60`, *Report placement* `:162`, `buckets` rows: `changed`
   narrowed with old records keeping the old meaning; `unread`, `stale`, `deferred` added)
@@ -287,15 +300,16 @@ you did not reach are picked up by a later run.`), gains one `[backfill]` senten
   SKILL.md contains `[backfill]`, `carried-deferred` and `not re-checked — over this run's read budget`. Run both — FAIL.
 - [ ] **Step 2:** edit the prose. Run both tests — PASS.
 - [ ] **Step 3:** `grep -rn "four buckets\|SHARD_TARGET_BYTES\|500 KB" skills agents docs/subsystems docs/workflows README.md` — every remaining
-  hit is the directory-shard rule or intentionally historical.
+  hit is the directory-shard rule or intentionally historical. Then `grep -rn "carried-unchanged" skills agents docs/subsystems shared client/src`
+  — every place that lists statuses also names `carried-deferred`, or says why not.
 - [ ] **Step 4: Commit** `docs(skill): seven buckets, backfill tag and carried-deferred`.
 
 ### Task 8: verification
 
 - [ ] **Step 1:** `node --test skills/audit/test/*.test.mjs` and `pnpm jest test/client test/server/derive.test.ts` — all PASS (scoped suites,
   not the whole `pnpm test`).
-- [ ] **Step 2:** dry run on this repo: `node skills/audit/scope.mjs . --state <scratch dir> --tier deep --dims <all eight, comma-separated>` (the
-  CLI needs a `census.json` in `--state`: run the census CLI first, as SKILL.md step 1 does) against
+- [ ] **Step 2:** dry run on this repo: `node skills/audit/scope.mjs . --state <scratch dir> --tier deep --dims <all eight, comma-separated>` (with
+  no `census.json` in `--state` it runs the census itself, `scope.mjs:381-385`) against
   the live `audits/coverage.json`; confirm every dimension's picked cost ≤ 36,000, no shard over 6,000 cost unless single-file, and the old-`tpl`
   files land in `stale`. Record the per-dimension counts in the PR's `## Verification`.
 - [ ] **Step 3:** note for the PR: the spec's Acceptance (peakContext < 150k, deferred picked first next run) needs a real deep run after merge
