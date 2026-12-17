@@ -96,6 +96,11 @@ A deep delta dimension sorts each in-scope file into exactly one bucket. The fir
 So a `listed` file goes to `unread` before any other test, even when an import of it changed: it was never read, so it has no review for a change to
 invalidate.
 
+**Grep dimensions** (`db`, `runtime`, `security`): for a file that is not a grep hit this run, a `listed` entry is that dimension's normal coverage
+(the auditor skims non-hits by grep, and `record.mjs` writes `listed` for them), so D2 treats it as a `read` entry: valid, it goes on to
+`dependents`, `sample` or `skipped`; its `v` changed, it is `changed`; same `v` with another `tpl` or a shallower tier, it is `stale`. A non-hit is
+never `unread` because of its `listed` entry, and costs 0 lines wherever it sits (D3). A file that is a hit this run follows the table as written.
+
 The unknown-baseline rule changes. A valid `read` entry whose run's change set cannot be known goes to `dependents` if it has edges into the repo
 and to the sample pool if not. Today's code puts the first case in `changed` (`scope.mjs` `computeScope`, the `baseline === null` branch). It moves
 because its content was reviewed at this version; only what it depends on might have moved, which is exactly what `dependents` means.
@@ -110,26 +115,27 @@ one full shard and no more. Every file therefore fits inside the 36,000-line cei
 
 **Backfill reserve.** While any `unread` or `stale` file is waiting, `changed` and `dependents` together may take at most
 `MAX_SHARDS × SHARD_TARGET_LINES − BACKFILL_RESERVE_LINES` (with `BACKFILL_RESERVE_LINES = 6000`, so 30,000). The reserve goes to buckets 3–4
-first. Whatever the reserve leaves unused goes back to the strict order below. Without it, a dimension whose `changed` + `dependents` fill the ceiling
+first (pass 2 below), and pass 3 hands back whatever it leaves unused. Without it, a dimension whose `changed` + `dependents` fill the ceiling
 every run would never reach its backfill, the cross-bucket starvation the anti-goals forbid.
 
-Per dimension, files go into the read set in this order until the next file would push the total past the ceiling (or past the reserve's limit for
-buckets 1–2):
+Per dimension, the picker fills the read set in four passes. Within a pass, files are taken in the pass's bucket order and, inside a bucket, in
+the order below. The first file that does not fit ends the pass: it and every later file of that pass stay pending. Picking never skips ahead to a
+smaller file, so a later file never displaces an earlier one.
 
-1. `changed`
-2. `dependents`
-3. `unread`
-4. `stale`
-5. `sample`: candidates are the `skipped` pool in `sampleOrder`, oldest coverage first. Files are taken until their lines reach `SAMPLE_FRACTION` of
-   the pool's total lines, as today.
+1. **Pass 1:** `changed`, then `dependents`, up to 30,000 lines while any `unread` or `stale` file exists in the dimension, else up to the ceiling.
+2. **Pass 2:** `unread`, then `stale`, up to the ceiling.
+3. **Pass 3:** the files pass 1 left pending, in their order, up to the ceiling. This is where an unused reserve goes back.
+4. **Pass 4:** `sample`: candidates are the `skipped` pool in `sampleOrder`, oldest coverage first. Files are taken until their lines reach
+   `SAMPLE_FRACTION` of the pool's total lines, as today, and never past the ceiling.
+
+Every file of buckets 1–4 still pending after pass 3 goes to `deferred`.
 
 Inside buckets 1–4, the order is oldest coverage date first (no date sorts first), then path. The date is the ledger entry's own `date` for this
 dimension (`coverage.json` `entries[rel][dim].date`). `read` and `listed` entries both carry one, so only a file with no entry has no date.
 Files that are deferred keep their bucket and their
 old date, so next run they are first in line within their bucket. That is the starvation guard. There is no persisted queue.
 
-When the next file in order does not fit, it and every later file in that bucket and in lower buckets go to `deferred`. Picking does not skip ahead
-to smaller files: priority is strict, so a later file never displaces an earlier one. A file over `SHARD_TARGET_LINES` gets a shard of its own (D4),
+A file over `SHARD_TARGET_LINES` gets a shard of its own (D4),
 and the auditor reads it in windows as `agents/auditor.md` already says.
 
 A `sample` file that does not fit is simply not sampled. It goes back to `skipped`, not `deferred`, because it has valid coverage.
@@ -148,9 +154,10 @@ this is not expected to happen.
 
 **`full`** (requested, or any full reason) ignores the ledger's history. Every in-scope file goes to `unread`. The ceiling still holds, so a full
 run on a big repo defers what does not fit and says so (D6). My call: the user chose a fixed ceiling, and a `full` that silently ran uncapped would
-bring back the 206k shards. A user who wants everything runs `full` once, then plain deep runs: each of those is delta and picks up the deferred
-files first. A repeated `full` ignores the ledger again, so it orders every file by path alone and re-reads the same first files; that is
-documented in SKILL.md's `full` row, not prevented.
+bring back the 206k shards. A user who wants everything runs `full` once, then plain deep runs: each of those is delta. A deferred file with
+no valid `read` entry is `changed`, `unread` or `stale` there and is picked first within its bucket (oldest date); one whose old `read` entry is
+still valid is `skipped` or sampled, because its coverage already holds. A repeated `full` ignores the ledger again, so it orders every file by
+path alone and re-reads the same first files; that is documented in SKILL.md's `full` row, not prevented.
 
 ### D4. Shards
 
@@ -195,15 +202,18 @@ reconcile's existing order and pins it with a test, including that `full` case.
 - Run record (`docs/subsystems/run-json.md`): `dimensions[dim].buckets` gains `unread`, `stale` and `deferred` counts. `changed` narrows to D2's
   meaning, and older records keep the old meaning (document it in the field's row). `shared/types.ts` gains the optional fields.
 - Board: the Run report card's *Changed* cell (`client/src/views/Run/ReportCard.tsx` `bucketCells`) shows `changed + unread + stale` when the record
-  has those fields, so it keeps counting "files needing a read" as before, and shows `changed` alone on older records. The Run modal estimate
+  has those fields, so it keeps counting "files needing a read" as before, and shows `changed` alone on older records. Its tooltip becomes
+  `Files read in this run because they changed, were never read, or were read under an older rubric`. A `full` dimension shows `all` when
+  `buckets.deferred` is 0 or absent, else `<dispatched> of <inScope>` (e.g. `120 of 168`). The Run modal estimate
   (`client/src/views/State/runEstimate.ts`) does not apply the ceiling, so it overestimates a run that will defer. That is a known gap, named here
   and left for later.
 - Report Mode header (`render-report.mjs` `modeLine`): when any dimension that ran deferred files, append `; <n> deferred to a later run (read
   budget)` to whichever form the line takes, with `<n>` summed over file × dimension pairs. Delta: `- **Mode:** delta — 812 files dispatched of 1,204
   in scope; sample reached coverage dated 2026-12-01; 96 deferred to a later run (read budget)`. Full: `- **Mode:** full (requested); 96 deferred
   to a later run (read budget)`.
-- `render-report.mjs` Coverage table: a `Deferred` column right after `Skipped`, the dimension's `buckets.deferred`, `—` when the record has no
-  such field.
+- `render-report.mjs` Coverage table header becomes `| Dimension | In scope | Changed | Dependents | Unread | Stale | Sample | Skipped |
+  Deferred | Dispatched | Read | Listed | Changed, not read | Never covered | Oldest coverage | Read share |`. `Changed` is `buckets.changed`
+  alone (D2's meaning); `Unread`, `Stale` and `Deferred` are their bucket counts, `—` when the record has no such field.
 - Ledger reference (`docs/subsystems/coverage-json.md`): its `kind` row and its *Validity* section state the rules this spec changes (what a
   `listed` entry means for the next run, *changed* for a file with no valid entry, the unknown-baseline rule, and that editing the template
   invalidates every entry). Rewrite them to D2 and D6a.
@@ -218,7 +228,13 @@ reconcile's existing order and pins it with a test, including that `full` case.
   - `unread`: `listed`, which keeps it `unread` next run, dated this run;
   - `dependents` or `sample`: `listed`, as today. Next run this file is `unread`, a deliberate change: an auditor was handed it and did not read it.
   - a grep dimension's non-hit file: `listed`, as today.
-  A `deferred` file gets nothing.
+  A `deferred` file gets nothing. A `listed` entry never replaces a still-valid `read` entry (same `v`, `tpl` and a tier at least as deep): that
+  case arises on a `full` run, where a file with valid coverage sits in `unread`.
+- **Huge files.** A file over `2 × SHARD_TARGET_LINES` (12,000 lines) cannot reach `READ_THRESHOLD` from one 6,000-line shard. Dispatched and
+  not read to the threshold, it gets `listed` whatever its bucket (subject to the rule just above), so next run it is `unread`, dated this run,
+  behind older backfill, instead of taking a full shard at the head of `changed` every run. Such a file is never `read`; full coverage of files
+  over 12,000 lines is out of scope.
+- **`lastFull`** moves only on a `full` run that deferred nothing in any ledger dimension; a capped `full` did not audit everything.
 - **Stats.** `dispatched` is the size of the five dispatched buckets. `changedNotRead` keeps its meaning (`changed` files dispatched but not
   read). `neverCovered`, `oldestCoverage` and `readShare` keep their definitions over the larger universe.
 
@@ -264,7 +280,8 @@ The builder writes them; the plan names them. They must cover:
 
 - D2 bucket assignment, one case per row: a content change goes to `changed`; a missing entry and a `listed` entry go to `unread`; same `v` with
   a different `tpl` goes to `stale`; same `v` with a shallower tier goes to `stale`; a dependent goes to `dependents`; unknown baseline with and
-  without edges; a valid, unaffected file is `skipped` or `sample`.
+  without edges; a valid, unaffected file is `skipped` or `sample`; in a grep dimension, a non-hit with a valid `listed` entry is `skipped` or
+  `sample`, not `unread`, while a hit with a `listed` entry is `unread`.
 - D3 priority and deferral: a fixture whose buckets together pass the ceiling defers the lowest buckets first and never takes a later file over an
   earlier one; a file over 6,000 lines costs 6,000 and gets its own shard; the backfill reserve (with `unread` waiting, `changed` +
   `dependents` stop at 30,000, and an unused reserve returns to them); the ceiling met exactly; a `sample` file that does not fit goes
@@ -278,7 +295,12 @@ The builder writes them; the plan names them. They must cover:
 - D6: record bucket counts, the Mode header suffix in both its delta and its full form, the Coverage `Deferred` column (`—` on an old record),
   and the board's *Changed* cell on a new and an old record.
 - D6a ledger write: a deferred file keeps its old entry (not pruned); an unread-and-not-read `unread` file gets `listed`; a not-read `changed` or
-  `stale` file gets nothing and keeps its old `read` entry; `dispatched` counts all five dispatched buckets.
+  `stale` file gets nothing and keeps its old `read` entry; `dispatched` counts all five dispatched buckets; on a `full` run a not-read file
+  keeps its valid `read` entry; a 13,000-line `changed` file read 6,000 lines gets `listed`; `lastFull` moves on a `full` run that deferred
+  nothing and stays put on one that deferred.
+- D3 passes, files of 2,000 lines each: `changed` + `dependents` totalling 40,000 with 10,000 `unread` waiting → pass 1 stops
+  at 30,000, pass 2 takes 6,000 of `unread`, pass 3 takes nothing more; with only 2,000 `unread`, pass 3 hands the unused 4,000 back to the pending
+  `dependents`.
 - The #223 regression, as a fixture: a ledger whose entries all carry an older `tpl` at the current `v` gives `stale`, not `changed`, and the
   dispatch stays within the ceiling.
 
