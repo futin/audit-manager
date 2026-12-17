@@ -76,7 +76,7 @@ export function ReportCard({ firmReadPct, run, repoState, meta, rowId, today, on
             <span className="pill">incremental</span>changed files, their importers, a ~15% re-check
           </span>
           <span>
-            <span className="pill k">full</span>every file in scope
+            <span className="pill k">full</span>ignores prior coverage within budget
           </span>
         </div>
       </div>

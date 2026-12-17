@@ -12,6 +12,7 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | Spec | Mock | Where | Mock draws | Spec says |
 |---|---|---|---|---|
 | dispatch-budget | Run.dc.html, RunFinding.dc.html | Changed (229), status maps (326–327, 324–325 respectively) | changed only, full shows all, no deferred status | Changed includes unread and stale. Tooltip reads “Files read in this run because they changed, were never read, or were read under an older rubric”. A capped full shows dispatched of in scope. Open `carried-deferred` reads “carried” and “still open · over this run's read budget”. |
+| dispatch-budget | Run, RunFinding, StateRunModal | Full legend, mode tooltip and option | every file | Full ignores prior coverage within the read budget. |
 | P1 | all | grades, scores, repos, counts | sample values for six repos | live data from the registry and each repo's run records |
 | P1 | Main | Grades by repo | one row per repo | one row per registry entry; a scoped audit is its own entry and reads `name › apps/web`. The mock has no scoped repo |
 | P1 | Main, Trends | dimension columns / rows | architecture, fe-be, db, tests, docs, bugs, runtime, security | the skill's order: architecture, fe-be, db, runtime, tests, docs, bugs, security |

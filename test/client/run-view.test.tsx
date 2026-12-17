@@ -372,7 +372,7 @@ describe('RunView summary tiles', () => {
 
     it('every dimension full', async () => {
       await show(withMode({ 'fe-be': { mode: 'full' }, docs: { mode: 'full' } }));
-      expect(tile('full')).toHaveAccessibleDescription('Tier deep. Full: every file in scope.');
+      expect(tile('full')).toHaveAccessibleDescription('Tier deep. Full: ignores prior coverage within the read budget.');
     });
 
     it('quick tier: no mode label', async () => {
@@ -515,6 +515,7 @@ describe('RunView report card', () => {
     Object.assign(run.dimensions.docs.buckets!, { deferred, dispatched: 168 - deferred, inScope: 168 });
     await show(run);
     expect(cells('docs')[3].textContent).toBe(expected);
+    expect(screen.getByRole('region', { name: 'Report card' })).toHaveTextContent('ignores prior coverage within budget');
   });
 
   it('a full dimension: ink pill, all and dashes; a census-unavailable fallback is full too', async () => {

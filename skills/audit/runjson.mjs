@@ -73,6 +73,14 @@ function runFinding(f, { versions, firstSeenOf, date }) {
   };
 }
 
+// Keep each path in a single Markdown code span, even when it contains backticks or line breaks.
+function pathSpan(rel) {
+  const text = rel.replaceAll("\n", "\\n").replaceAll("\r", "\\r");
+  const fence = "`".repeat(1 + Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length)));
+  const pad = /^[` ]|[` ]$/.test(text) ? " " : "";
+  return fence + pad + text + pad + fence;
+}
+
 /** The run.json object from the $STATE pieces (see the CLI header). */
 export function buildRun({ scope, stats, routed, findings, grades, census, manifest, extras, cost }) {
   const ran = byDimensionOrder(Object.keys(scope.dims));
@@ -81,8 +89,11 @@ export function buildRun({ scope, stats, routed, findings, grades, census, manif
   const runFindings = withIds.map((f) => runFinding(f, { versions: scope.versions, firstSeenOf, date: scope.date }));
 
   const dimensions = {};
+  const notCovered = [...(extras.notCovered ?? [])];
   for (const dim of ran) {
     const d = scope.dims[dim];
+    const deferred = d.deferred ?? [];
+    if (deferred.length) notCovered.push(`${dim} deferred (read budget) — ${deferred.map(pathSpan).join(", ")}`);
     const s = stats[dim] ?? {};
     const g = grades[dim] ?? {};
     dimensions[dim] = {
@@ -91,7 +102,7 @@ export function buildRun({ scope, stats, routed, findings, grades, census, manif
       buckets: {
         inScope: dimUniverse(scope, dim).size,
         changed: d.changed.length, dependents: d.dependents.length, sample: d.sample.length, skipped: d.skipped.length,
-        unread: (d.unread ?? []).length, stale: (d.stale ?? []).length, deferred: (d.deferred ?? []).length,
+        unread: (d.unread ?? []).length, stale: (d.stale ?? []).length, deferred: deferred.length,
         ...Object.fromEntries(STAT_KEYS.map((k) => [k, s[k] ?? null])), sampleOldest: d.sampleOldest ?? null,
       },
     };
@@ -111,7 +122,7 @@ export function buildRun({ scope, stats, routed, findings, grades, census, manif
       grade: grades.overall ?? null, bump: false, score: typeof grades.overallScore === "number" ? grades.overallScore : null,
       ...(grades.heldBy ? { heldBy: grades.heldBy } : {}),
     },
-    census: censusSummary(census), notCovered: extras.notCovered ?? [], unparsed: extras.unparsed ?? [],
+    census: censusSummary(census), notCovered, unparsed: extras.unparsed ?? [],
     dimensions, findings: runFindings, cost,
   };
 }

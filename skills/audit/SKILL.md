@@ -319,6 +319,8 @@ Stop each pass at the first file that would exceed its limit. Never jump ahead t
 
 Pack in path order. A file over 6,000 lines gets its own shard, counting only hits for grep dimensions. If packing needs a seventh shard,
 return files in reverse pick order until six suffice. Returned samples go to `skipped` and all other returns to `deferred`.
+The reserve protects lines, not shard slots. Six large changes can crowd out backfill even below the line limit. Repeatedly listed huge files
+can also delay stale reviews indefinitely because unread files take priority.
 
 The `reason` of a full dimension is one of `requested`, `no coverage ledger`,
 `coverage ledger unreadable: <cause>`, `coverage ledger scope differs`, `quick tier` (the quick tier dispatches as it always has, `shards` null, and the dimension carries `inScope`, its census scope's files, sorted), or
@@ -537,7 +539,7 @@ section's prose. Skip *Resolved since last audit* and *Refuted*: they are not op
 `{"id":"F-<date>-md-<n>","severity":"…","dimensions":[…],"file":"…","line":<number>,"claim":"…","evidence":"…","cited":[{"path":"<file>"}]}` —
 `n` from 1; `severity` without any suffix (`Minor (unverified)` → `Minor`); `file` without backticks; `dimensions` the dimension field split on `+`;
 `evidence` `""` for a table row; `cited` the finding's own `file` only, even when the evidence names more; and **no `v`** in `cited`: a markdown prior
-stored no versions, so every one of its findings goes to its auditor, as before this ledger existed.
+stored no versions. Respect `carried-deferred` before the missing-version shortcut. Follow the route output below for every finding.
 
 **Route every prior finding** before dispatching anything (on a first audit, run it without `--prior`; it writes `[]`):
 
@@ -931,6 +933,7 @@ The rendered report holds these sections in exactly this order, all nine `##` se
     the honesty section — what this run did not look at (`report-extras.json` `notCovered`):
       - each dimension skipped in step 2, with its census reason
       - quick tier: how many of `inventory.fileCount` files were in no sampling list
+      - `runjson.mjs` appends deferred paths by dimension from `scope.json`. Do not duplicate them in `report-extras.json`.
       - deep delta: each dimension's *skipped* count — covered at their current version, not re-read this run (the Coverage table has the numbers)
       - dimensions whose auditor hit its 15-line cap (there may be more there)
       - how many prior findings were carried `not re-checked`, and why

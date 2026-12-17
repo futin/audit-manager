@@ -68,7 +68,7 @@ function modeTip(mode: RunDetail['mode']): string | null {
     parts.push('Incremental: changed files, their importers and a ~15% re-check.');
     for (const f of mode.fullDims) parts.push(f.reason ? `${f.dim} ran full — ${f.reason}.` : `${f.dim} ran full.`);
   } else if (mode.label === 'full') {
-    parts.push('Full: every file in scope.');
+    parts.push('Full: ignores prior coverage within the read budget.');
   }
   return parts.join(' ');
 }

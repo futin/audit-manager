@@ -36,7 +36,7 @@ A field the report needs and this page lacks is added here first, then to the co
 | `census.topLanguages` | `[[lang, loc]]` | The five largest entries of `inventory.locByLang`, largest first. |
 | `census.deadCode` | object \| null | `{ applicable: true, tools: { knip, jscpd } }` with each tool's status (`ran`, `failed`, `timed-out`, `not-installed`, `untrusted`); `{ applicable: false, reason }` without a `package.json`; `{ error }` when the section failed. |
 | `census.stamps` | string[] | Header stamps the orchestrator set on `census.json`, e.g. `census unavailable — figures approximated`. |
-| `notCovered` | string[] | The *Not covered* bullets of SKILL.md §6, markdown, without the leading `- `. |
+| `notCovered` | string[] | The *Not covered* bullets of SKILL.md §6, markdown, without the leading `- `. `runjson.mjs` appends one bullet listing deferred paths for each affected dimension. |
 | `unparsed` | string[] | Auditor lines step 4 could not parse, verbatim. Rendered under *Refuted*, marked `unparsed`. |
 | `cost` | object \| null | *checked:* absent, null, or an object whose `agents` and every `auditors` / `skeptics` field below is a number ≥ 0; the optional `toolCalls` / `peakContext` / `compacted` and `auditorAgent` are checked when present. See *Cost*. |
 | `state` | object | Optional. The repo's state as of this run; see *`state`*. Absent on records from before it existed and on imported records. |
@@ -44,9 +44,9 @@ A field the report needs and this page lacks is added here first, then to the co
 An imported record holds only what its markdown report states. Its `runId` is `<YYYYMMDD>T0000<NN>-nogit`, `NN` being the report's 0-based position
 among that day's reports — a shape a real non-git run started in the first minute after 00:00 UTC also has, so readers tell an imported record by its
 `imported` block, never by its `runId`. `commit` and `cost` are null, `mode` is `{}`, every dimension's `buckets` is null, `cited` entries carry no `v`, and
-`census.loc` is null when the report gave no LOC total. A finding whose location has no line number has no `line` key. Because no cited file has a
-version, the next `/audit` that reads the record as its prior routes every one of its findings to an auditor (`reconcile.mjs`), as it does for a
-markdown prior.
+`census.loc` is null when the report gave no LOC total. A finding whose location has no line number has no `line` key.
+As with a markdown prior, `reconcile.mjs` sends
+versionless findings to an auditor only after checking census, left-scope, carried-not-run and carried-deferred routes.
 
 ## `dimensions`
 

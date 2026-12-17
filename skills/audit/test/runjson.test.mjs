@@ -546,3 +546,14 @@ test("buildRun counts all seven buckets including deferred paths", () => {
   const b = run.dimensions.bugs.buckets;
   assert.deepEqual([b.inScope, b.unread, b.stale, b.deferred], [10, 3, 1, 2]);
 });
+
+test("Not covered preserves existing notes and names each deferred path after scope cleanup", () => {
+  const d = { mode: "full", reason: "requested", changed: [], dependents: [], sample: [], skipped: [] };
+  const dims = { bugs: { ...d, deferred: ["a.ts", "b.ts"] }, tests: { ...d, deferred: ["a.ts"] } };
+  const run = buildRun({
+    scope: { dims, versions: {}, date: "2026-12-17", runId: "20261217T090503-abc1234" }, stats: {}, routed: [], findings: [],
+    grades: {}, census: null, manifest: { repo: "/r", tier: "deep" }, extras: { notCovered: ["existing"] }, cost: null,
+  });
+  assert.deepEqual(run.notCovered, ["existing", "tests deferred (read budget) — `a.ts`", "bugs deferred (read budget) — `a.ts`, `b.ts`"]);
+  assert.ok(renderReport(run).includes("- bugs deferred (read budget) — `a.ts`, `b.ts`"));
+});

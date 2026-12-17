@@ -237,3 +237,8 @@ test("dispatch tags backfill and carries deferred priors with the budget explana
     assert.ok(doc.includes(text), text);
   }
 });
+
+test("versionless markdown priors respect deferral and deferred paths survive state cleanup", () => {
+  assert.doesNotMatch(doc, /every one of its findings goes to its auditor/);
+  assert.match(doc, /runjson\.mjs` appends deferred paths/);
+});
