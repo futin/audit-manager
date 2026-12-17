@@ -104,10 +104,10 @@ Each rule's file is `references/<rule-id>.md`: why it matters, then incorrect vs
 
 1. **Locate** the frontend source root(s) (e.g. `client/src`, `src`, `apps/web/src`); ask if ambiguous. No root found ends the run with a one-line message
    saying so; several roots mean one measure-and-report pass per root, each its own report section headed by the root. Detect the stack facts that gate
-   rules: Next.js / React Server Components present? TanStack Query present? Path aliases configured (tsconfig `paths`, Vite `resolve.alias`)?
+   rules: Next.js / React Server Components present? TanStack Query present? Path aliases configured (tsconfig `paths` or `baseUrl`, Vite `resolve.alias`)?
 2. **Measure** with `node "$CLAUDE_SKILL_DIR/tools/fe-metrics.mjs" --root <src> [--json]`. It reports totals (files, imports, type-only, `../../..`
    imports, barrels), layer edges with examples, upward imports, cross-feature imports, `hooks/` and `components/ui/` files used by one feature only, and
-   the 15 largest files by non-comment lines. When its `Aliases:` line says `none` but step 1 found aliases (Vite `resolve.alias`, or `paths` only in a
+   the 15 largest files by non-comment lines. When its `Aliases:` line says `none` but step 1 found aliases (Vite `resolve.alias`, or `paths`/`baseUrl` only in a
    tsconfig the tool does not follow, such as one reached through `extends` or `tsconfig.app.json`), the report says aliased imports were not counted.
 3. **Apply the rules** to the candidates, reading `references/<rule>.md` for each category that has any. The metrics seed `struct-`, `import-` and
    `bound-`; `fquery-`, `fcomp-`, `fstate-`, `test-` and `name-` get candidates by reading code: the largest files, the files named in edges, and a grep per
