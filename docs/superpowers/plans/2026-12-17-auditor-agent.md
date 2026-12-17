@@ -400,7 +400,7 @@ suite under `skills/`.
 - `run()` drops an inherited `AM_CLAUDE_SETTINGS` and defaults it to a path that does not exist, so no test reads this machine's
   `~/.claude/settings.json` (two existing tests assert `stderr` is `''`); a test that wants a declaration passes its own file.
 - `staleFixture()` gains an `agents/file.txt` beside the other three and adds it to the commit.
-- The two places that build an in-sync install by copying three named folders — `inSyncFixture()` (line 105) and the
+- The two places that build an in-sync install by copying three named folders — `inSyncFixture()` (line 113) and the
   `exits before any claude call when the installed copy already matches HEAD` test (line 225) — copy `agents` too.
 - The two existing install stubs that copy `.claude-plugin`, `skills` and `docs` by name (the `prunes the older version folder…` and
   `syncs and prunes the user install…` tests) copy `agents` too; their `stderr` `''` and exit 0 assertions stay.
