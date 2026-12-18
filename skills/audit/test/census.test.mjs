@@ -1121,6 +1121,25 @@ test("jscpd dupes are capped at 30 with the true count", () => {
   assert.equal(deadCode.dupePercent, 7);
 });
 
+test("jscpd valid JSON of the wrong shape is unrecognised", () => {
+  const span = { name: "src/a.ts", start: 1, end: 9 };
+  const stats = { total: { percentage: 1 } };
+  const shapes = {
+    "missing duplicates": { statistics: stats },
+    "non-array duplicates": { statistics: stats, duplicates: {} },
+    "missing statistics": { duplicates: [] },
+    "non-numeric percentage": { statistics: { total: { percentage: "1" } }, duplicates: [] },
+    "duplicate missing a span": { statistics: stats, duplicates: [{ lines: 3, firstFile: span }] },
+    "span missing its end": { statistics: stats, duplicates: [{ lines: 3, firstFile: span, secondFile: { name: "src/b.ts", start: 1 } }] },
+    "non-numeric lines": { statistics: stats, duplicates: [{ lines: "3", firstFile: span, secondFile: span }] },
+  };
+  for (const [label, json] of Object.entries(shapes)) {
+    const deadCode = censusWithFakeJscpd({ REPORT_FILE: tmpJson(json) });
+    assert.deepEqual(deadCode.tools.jscpd, { status: "failed", message: "unrecognised jscpd 9.9.9 output" }, label);
+    assert.ok(!("dupes" in deadCode), label);
+  }
+});
+
 test("jscpd exit 2 is failed and temp dir removed", () => {
   const record = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-rec-")), "rec.jsonl");
   const deadCode = censusWithFakeJscpd({ EXIT: "2", RECORD: record });

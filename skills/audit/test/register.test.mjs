@@ -6,7 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { entryName, readRegistry, registryFile, removeEntry, upsertEntry } from "../register.mjs";
+import { CLI_LOCK_WAIT_MS, cliLockWait, entryName, readRegistry, registryFile, removeEntry, upsertEntry } from "../register.mjs";
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "register.mjs");
 
@@ -24,6 +24,16 @@ function run(args, { home, cwd, script = SCRIPT, env = {} }) {
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
 const mk = (...p) => (fs.mkdirSync(path.join(...p), { recursive: true }), path.join(...p));
+
+test("cliLockWait: a whole non-negative AM_REGISTRY_LOCK_WAIT_MS is used, anything else falls back to CLI_LOCK_WAIT_MS", () => {
+  assert.equal(CLI_LOCK_WAIT_MS, 12_000);
+  assert.equal(cliLockWait({}), 12_000);
+  assert.equal(cliLockWait({ AM_REGISTRY_LOCK_WAIT_MS: "abc" }), 12_000);
+  assert.equal(cliLockWait({ AM_REGISTRY_LOCK_WAIT_MS: "-5" }), 12_000);
+  assert.equal(cliLockWait({ AM_REGISTRY_LOCK_WAIT_MS: "1.5" }), 12_000);
+  assert.equal(cliLockWait({ AM_REGISTRY_LOCK_WAIT_MS: "50" }), 50);
+  assert.equal(cliLockWait({ AM_REGISTRY_LOCK_WAIT_MS: "0" }), 0);
+});
 
 test("entryName", () => {
   assert.equal(entryName("/a/claude-agents-dashboard", "."), "claude-agents-dashboard");
