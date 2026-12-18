@@ -277,6 +277,7 @@ export type AgingItem = {
   verification?: string;
   fix?: string;
   cited?: { path: string; v?: string }[];
+  key?: string;
   firstSeen: string;
 };
 

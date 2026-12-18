@@ -117,8 +117,7 @@ describe('buildTrends', () => {
     expect(t.aging[0]).toMatchObject({ runId: run.runId, firstSeen: '2026-11-20', claim: 'b', status: 'still-open' });
   });
 
-  it.skip('aging carries the finding key (the coverage tag), as agingItem copies every other optional Finding field', () => {
-    // PRODUCT BUG: server/src/rows/trends.ts agingItem drops `key`, so Trends' "Open the longest" never shows the `coverage` tag.
+  it('aging carries the finding key (the coverage tag), as agingItem copies every other optional Finding field', () => {
     const run = runAt('20261130T090000-aaaaaaa');
     run.findings = [{ ...finding('a', 'still-open', 'Minor', '2026-11-20'), key: 'tests-sync:server/src/x.ts' }];
     const t = buildTrends([rec(run)], { last: 'all' }, skill, 0, 0);
@@ -229,6 +228,6 @@ describe('buildTrends', () => {
     const { aging } = buildTrends([rec(run)], { last: 'all' }, skill, 0, 0);
     expect(aging[0]).toMatchObject({ id: 'F-full', evidence: 'ev', failureScenario: 'fs', verification: 'vf', fix: 'fx', cited: [{ path: 'a.ts', v: 'abc' }, { path: 'b.ts' }] });
     expect(aging[1].id).toBe('F-bare');
-    for (const k of ['evidence', 'failureScenario', 'verification', 'fix', 'cited']) expect(k in aging[1]).toBe(false);
+    for (const k of ['evidence', 'failureScenario', 'verification', 'fix', 'cited', 'key']) expect(k in aging[1]).toBe(false);
   });
 });
