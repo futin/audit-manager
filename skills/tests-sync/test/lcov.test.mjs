@@ -93,3 +93,11 @@ test("a parsed path not in sources is dropped", () => {
   const out = reduceCoverage([parseLcov(rec("src/a.js", ["DA:1,1"]) + rec("src/x.js", ["DA:1,1"]), ROOT)], ["src/a.js"]);
   assert.deepEqual(Object.keys(out), ["src/a.js"]);
 });
+
+test("a suite reporting 0 branches for a file never beats one that reports some, in either order", () => {
+  const bare = parseLcov(rec("src/a.js", ["DA:1,1"]), ROOT);
+  const instrumented = parseLcov(rec("src/a.js", ["DA:1,1", "BRDA:1,0,0,0", "BRDA:1,0,1,-"]), ROOT);
+  for (const order of [[bare, instrumented], [instrumented, bare]]) {
+    assert.deepEqual(reduceCoverage(order, ["src/a.js"])["src/a.js"].branches, [0, 2]);
+  }
+});
