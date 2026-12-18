@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { DIMENSIONS } from "../dimensions.mjs";
 import {
   EXCERPT_FIELDS, TAGS_PARAGRAPH, TESTS_TRIM_NOTE, assembleDispatch, censusExcerpt, knownFindingLines,
@@ -66,7 +70,8 @@ test("selectKnown preserves route order, broadcasts unsharded findings and selec
 });
 
 test("known findings escape pipes outside code in claims only, with defaults for empty evidence and no routes", () => {
-  assert.equal(knownFindingLines(prior.slice(0, 2)), "Important | tests+bugs | src/a.mjs:12 | a \\| b `c|d` | x | y\nImportant | tests+bugs | src/a.mjs:12 | b | -");
+  assert.equal(knownFindingLines(prior.slice(0, 2)),
+    "Important | tests+bugs | src/a.mjs:12 | a \\| b `c|d` | x | y\nImportant | tests+bugs | src/a.mjs:12 | b | -");
   assert.equal(knownFindingLines([]), "none");
   assert.equal(knownFindingLines(selectKnown([{ ...route, route: "census" }], prior, "tests", 1, 1)), "none");
 });
@@ -126,4 +131,238 @@ for (const dim of DIMENSIONS) {
 test("a missing known-findings placeholder names the broken template", () => {
   const broken = dimensionsMd.replaceAll("*The orchestrator inserts this dimension's known findings", "*Missing");
   assert.throws(() => assembleDispatch({ ...pieces, dimensionsMd: broken }), /template tests has no known findings placeholder/);
+});
+
+const CLI = fileURLToPath(new URL("../dispatch.mjs", import.meta.url));
+const plan = { counts: { below: 2, covered: 3 } };
+const tests = { coverage, plan };
+const two = [listed, ["src/cited.mjs"]];
+const directories = { "fe-be-1of2": "Tier: deep\nsrc/$&\nEnumerate these yourself.\n", "fe-be-2of2": "Tier: deep\nthe census found no signals" };
+
+function fixture(t, { tier = "deep", dims = { tests: [] }, dimensions = Object.keys(dims), census = { tests, docs }, routed = [], lists = {} } = {}) {
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), "dispatch-"));
+  t.after(() => fs.rmSync(state, { recursive: true, force: true }));
+  const file = (name) => path.join(state, name);
+  const write = (name, value) => fs.writeFileSync(file(name), typeof value === "string" ? value : JSON.stringify(value));
+  const read = (dim) => fs.readFileSync(file(`dispatch-${dim}.md`), "utf8");
+  const outputs = () => fs.readdirSync(state).filter((name) => name.startsWith("dispatch-")).sort();
+  const repo = file("repo");
+  fs.mkdirSync(repo);
+  write("manifest.json", { repo, tier, dimensions });
+  write("census.json", census);
+  const scope = {};
+  for (const [dim, shards] of Object.entries(dims)) {
+    scope[dim] = { shards, changed: shards?.flat() ?? [], dependents: [], unread: [], stale: [], sample: [], skipped: [], deferred: [] };
+  }
+  write("scope.json", { dims: scope });
+  write("priors-routed.json", routed);
+  write("prior.json", { findings: [{ ...finding, file: "src/cited.mjs" }, prior[1]] });
+  write("conventions.md", "Rule — see README.\n");
+  if (Object.keys(lists).length) fs.mkdirSync(file("lists"));
+  for (const [name, content] of Object.entries(lists)) write(`lists/${name}.txt`, content);
+
+  function run(args = [], status = 0, cli = CLI) {
+    const result = spawnSync(process.execPath, [cli, "--state", state, ...args], { encoding: "utf8" });
+    assert.equal(result.status, status, result.stderr || result.stdout);
+    if (!status) assert.equal(result.stderr, "");
+    return result;
+  }
+  return { file, write, read, outputs, run, repo, withPrior: ["--prior", file("prior.json")] };
+}
+
+function excerptOf(text) {
+  return JSON.parse(text.split("```json\n")[1].split("\n```")[0]);
+}
+
+test("ledger tests shards trim independently, including a known file listed on another shard", (t) => {
+  const f = fixture(t, { dims: { tests: two }, routed: [{ ...route, shard: 1 }, { ...route, shard: 2, id: "b" }] });
+  f.run(f.withPrior);
+  assert.deepEqual(f.outputs(), ["dispatch-tests-1of2.md", "dispatch-tests-2of2.md"]);
+  const first = f.read("tests-1of2");
+  const second = f.read("tests-2of2");
+  assert.deepEqual(excerptOf(first).tests, { plan, coverage: [coverage[0], coverage[1], coverage[3]], coverageScope: { kept: 3, total: 5 } });
+  assert.deepEqual(excerptOf(second).tests, { plan, coverage: [coverage[3]], coverageScope: { kept: 1, total: 5 } });
+  assert.ok(first.includes("\n```\n\n" + TESTS_TRIM_NOTE));
+  assert.ok(first.includes("src/cited.mjs:12 | a \\| b `c|d` | x | y"));
+  assert.ok(!first.includes("src/a.mjs:12 | b | -"));
+  assert.ok(second.includes("src/a.mjs:12 | b | -"));
+  assert.ok(!second.includes("src/cited.mjs:12"));
+});
+
+for (const [label, tier, shards, section] of [
+  ["one ledger shard", "deep", [listed], tests],
+  ["no coverage", "deep", two, { plan }],
+  ["directory lists", "deep", null, tests],
+  ["quick lists", "quick", two, tests],
+]) {
+  test(`${label} keeps the tests excerpt whole without the note`, (t) => {
+    const lists = { "tests-2of2": "Tier: " + tier, "tests-1of2": "Tier: " + tier };
+    const f = fixture(t, { tier, dims: { tests: shards }, census: { tests: section }, lists });
+    f.run();
+    const text = f.read(shards?.length === 1 ? "tests" : "tests-1of2");
+    assert.deepEqual(excerptOf(text).tests, section);
+    assert.ok(!text.includes(TESTS_TRIM_NOTE));
+    assert.match(text, /this paragraph\.\*\n\nnone\n/);
+  });
+}
+
+test("only explicit census filing skips tests, even with no test infrastructure", (t) => {
+  const f = fixture(t, { census: { tests: { testFileCount: 0, testDirs: [] } } });
+  assert.equal(f.run(["--census-filed", "tests"]).stdout, "skip tests census-filed\n");
+  assert.deepEqual(f.outputs(), []);
+  f.run();
+  assert.ok(f.read("tests").includes("Tier: deep\nthe census found no signals"));
+});
+
+test("numbered directory lists are verbatim and repeat an unsharded prior", (t) => {
+  const f = fixture(t, { dims: { "fe-be": null }, lists: directories, routed: [{ ...route, dim: "fe-be" }] });
+  f.run(f.withPrior);
+  for (const k of [1, 2]) {
+    const dim = `fe-be-${k}of2`;
+    const text = f.read(dim);
+    assert.ok(text.includes(`\nShard ${k} of 2\n`));
+    assert.ok(text.includes(`for context.*\n\n${directories[dim]}\n\n- Quick tier`));
+    assert.ok(text.includes("src/cited.mjs:12 | a \\| b `c|d` | x | y"));
+  }
+});
+
+test("an explicitly numbered 1of1 list keeps its shard name and frame", (t) => {
+  const f = fixture(t, { dims: { "fe-be": null }, lists: { "fe-be-1of1": "Tier: deep\nsrc" } });
+  f.run();
+  assert.match(f.read("fe-be-1of1"), /^Shard 1 of 1$/m);
+});
+
+for (const tier of ["quick", "deep"]) {
+  test(`${tier} plain list preserves whitespace and the docs dispatch carries plan and planError`, (t) => {
+    const list = `Tier: ${tier}\n#### Resolved file list (1 files)\nREADME.md  \n`;
+    const f = fixture(t, { tier, dimensions: ["docs"], dims: tier === "deep" ? { docs: null } : {}, lists: { docs: list } });
+    f.run();
+    const text = f.read("docs");
+    assert.ok(text.includes(`for context.*\n\n${list}\n\n- Quick tier`));
+    assert.deepEqual(excerptOf(text), { docs });
+  });
+}
+
+for (const [label, lists] of [
+  ["missing", {}], ["empty", { "fe-be": "" }], ["incomplete", { "fe-be-1of2": "a" }],
+  ["mixed counts", { "fe-be-1of2": "a", "fe-be-2of3": "b" }], ["mixed plain and numbered", { ...directories, "fe-be": "plain" }],
+  ["out of range", { "fe-be-2of2": "a", "fe-be-3of2": "b" }], ["empty sibling", { ...directories, "fe-be-2of2": "  \n" }],
+]) {
+  test(`${label} lists fail only their dimension before any of its shards are written`, (t) => {
+    const tier = ["missing", "empty"].includes(label) ? "quick" : "deep";
+    const f = fixture(t, { tier, dims: { "fe-be": null, docs: [] }, lists: { ...lists, docs: "Tier: quick" } });
+    assert.match(f.run([], 1).stderr, /^dispatch: fe-be: .+\n$/);
+    assert.deepEqual(f.outputs(), ["dispatch-docs.md"]);
+  });
+}
+
+test("a missing deep scope fails only its dimension", (t) => {
+  const f = fixture(t, { dimensions: ["docs", "tests"] });
+  assert.match(f.run([], 1).stderr, /^dispatch: docs: .*scope\.json/);
+  assert.deepEqual(f.outputs(), ["dispatch-tests.md"]);
+});
+
+test("unknown flags, positionals, omitted state and non-manifest census filing are usage errors", (t) => {
+  const f = fixture(t);
+  for (const args of [["--unknown"], ["extra"], ["--census-filed", "db"]]) {
+    assert.match(f.run(args, 2).stderr, /^usage: dispatch\.mjs/);
+  }
+  const result = spawnSync(process.execPath, [CLI], { encoding: "utf8" });
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /^usage: dispatch\.mjs/);
+  assert.deepEqual(f.outputs(), []);
+});
+
+for (const [name, value] of [
+  ["census.json", null], ["scope.json", "{"], ["conventions.md", ""], ["manifest.json", "?"], ["priors-routed.json", "bad"],
+  ["prior.json", null], ["prior.json", "bad"],
+]) {
+  test(`${value === null ? "missing" : "invalid"} ${name} names its path and prevents all writes`, (t) => {
+    const f = fixture(t);
+    if (value === null) fs.unlinkSync(f.file(name));
+    else f.write(name, value);
+    const { stderr } = f.run(name === "prior.json" ? f.withPrior : [], 1);
+    assert.ok(stderr.includes(f.file(name)));
+    assert.match(stderr, /^dispatch: .+\n$/);
+    assert.deepEqual(f.outputs(), []);
+  });
+}
+
+test("an auditor route requires a matching prior before any dimension is written", (t) => {
+  const f = fixture(t, { dims: { docs: [], tests: [] }, routed: [{ ...route, id: "absent" }] });
+  assert.equal(f.run([], 1).stderr, "dispatch: --prior is required: 1 findings routed to auditors\n");
+  assert.equal(f.run(f.withPrior, 1).stderr, "dispatch: prior has no finding absent\n");
+  assert.deepEqual(f.outputs(), []);
+});
+
+test("CRLF templates preserve the original line endings inside a list splice", () => {
+  const fileList = "Tier: deep\r\nsrc\r\n";
+  const text = assembleDispatch({ ...pieces, dimensionsMd: dimensionsMd.replace(/\r?\n/g, "\r\n"), fileList });
+  assert.ok(text.includes("for context.*\n\n" + fileList + "\n\n- Quick tier"));
+});
+
+for (const missing of ["## tests", "## Severity rubric", "*The orchestrator tells you which tier is active", "fields below this"]) {
+  test(`broken template (${missing}) fails the whole run before writing earlier dimensions`, (t) => {
+    const f = fixture(t, { dims: { docs: [], tests: [] } });
+    for (const name of ["dispatch.mjs", "cli.mjs", "dimensions.mjs", "test-paths.mjs"]) {
+      fs.copyFileSync(path.join(path.dirname(CLI), name), f.file(name));
+    }
+    fs.mkdirSync(f.file("references"));
+    const heading = missing === "## Severity rubric" ? missing : "## tests";
+    const source = dimensionsMd.replaceAll("\r\n", "\n");
+    const start = source.indexOf("\n" + heading + "\n");
+    assert.ok(start >= 0);
+    f.write("references/dimensions.md", source.slice(0, start) + source.slice(start).replace(missing, "missing"));
+    assert.match(f.run([], 1, f.file("dispatch.mjs")).stderr, /^dispatch: .*(tests|Severity rubric)/);
+    assert.deepEqual(f.outputs(), []);
+  });
+}
+
+test("resume treats missing unread, stale and deferred buckets in older scope files as empty", (t) => {
+  const f = fixture(t);
+  f.write("scope.json", { dims: { tests: {
+    shards: [["src/first.mjs"], ["src/second.mjs"]], changed: ["src/first.mjs", "src/second.mjs"], dependents: [], sample: [], skipped: ["src/old.mjs"],
+  } } });
+  f.write("dispatch-tests-1of2.md", "saved");
+  assert.match(f.run().stdout, /^kept .*1of2\.md 5\nwrote .*2of2\.md \d+\n$/);
+  assert.ok(f.read("tests-2of2").includes(TAGS_PARAGRAPH(1, 0)));
+});
+
+for (const m of [2, 3]) {
+  test(`resume restores only missing shard 2 of ${m} byte-identically and ignores temp files`, (t) => {
+    const f = fixture(t, { dims: { tests: [...two, ["src/other.mjs"]].slice(0, m) } });
+    f.run();
+    const files = f.outputs().map(f.file);
+    assert.equal(files.length, m);
+    const original = fs.readFileSync(files[1]);
+    fs.unlinkSync(files[1]);
+    f.write(".dispatch-x.tmp", "partial");
+    f.write(path.basename(files[0]), "keep me — unchanged");
+    const { stdout } = f.run();
+    assert.deepEqual(fs.readFileSync(files[1]), original);
+    assert.equal(fs.readFileSync(files[0], "utf8"), "keep me — unchanged");
+    assert.equal(stdout, files.map((name, i) => `${i === 1 ? "wrote" : "kept"} ${name} ${fs.statSync(name).size}\n`).join(""));
+  });
+}
+
+for (const [existing, count] of [["dispatch-fe-be-1of3.md", 3], ["dispatch-fe-be.md", 1]]) {
+  test(`resume refuses ${existing} against two lists, leaving existing files untouched`, (t) => {
+    const f = fixture(t, { dims: { "fe-be": null, docs: [] }, lists: directories });
+    f.write(existing, "original");
+    assert.equal(f.run([], 1).stderr, `dispatch: fe-be: existing dispatch files are for m=${count}, inputs give m=2\n`);
+    assert.equal(fs.readFileSync(f.file(existing), "utf8"), "original");
+    assert.deepEqual(f.outputs(), ["dispatch-docs.md", existing]);
+  });
+}
+
+test("manifest and shard order, repeatable skips, byte counts and CodeGraph on every dispatch", (t) => {
+  const f = fixture(t, { dims: { tests: two, bugs: [], docs: [], db: [] } });
+  fs.mkdirSync(path.join(f.repo, ".codegraph"));
+  const { stdout } = f.run(["--census-filed", "db", "--census-filed", "bugs"]);
+  const wrote = (dim) => {
+    const text = f.read(dim);
+    assert.ok(text.endsWith(graphLine.replace("/repo", f.repo) + "\n"));
+    return `wrote ${f.file(`dispatch-${dim}.md`)} ${Buffer.byteLength(text)}\n`;
+  };
+  assert.equal(stdout, wrote("tests-1of2") + wrote("tests-2of2") + "skip bugs census-filed\n" + wrote("docs") + "skip db census-filed\n");
 });
