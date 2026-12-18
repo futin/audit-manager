@@ -59,7 +59,8 @@ directory first and plant symlinks or dispatch files the run would trust. `-m 70
 never `umask 077` here. When the `mkdir` fails, stop: report the path and suggest setting `AM_HOME` to a writable folder — never fall back to `/tmp`.
 
 It holds `manifest.json`, `census.json`, `scope.json` (step 2), `prior.json` (step 3b, a markdown prior only), `priors-routed.json` (step 3b),
-`census-findings.json` (step 3), `dispatch-<dim>.md` (or `dispatch-<dim>-<k>of<m>.md` per shard), `findings-raw.md`, `spans/` and `agents.json` (step 3c),
+`census-findings.json`, `conventions.md`, `lists/` and `dispatch-<dim>.md` (or `dispatch-<dim>-<k>of<m>.md` per shard) in step 3,
+`findings-raw.md`, `spans/` and `agents.json` (step 3c),
 `findings-verified.md`, `findings.json` (step 4), `grades.json` (step 5), `report-path.txt`, `report-extras.json` and `coverage-stats.json` (step 6).
 Outside the audited repo on purpose — step 6's report, its run.json and the coverage ledger stay the only files you write there. Not the session
 scratchpad either: that path is session-scoped, and the session dying is the case this exists for.
@@ -98,9 +99,9 @@ no-test-infrastructure case). Skipped dimensions are not in it.
 - `findings-raw.md` present → only the manifest dimensions with **no** `### <dimension>` block
   in it still need running: dispatch the auditor, or re-file the census-derived finding. Each
   block already there is that reply, verbatim; reuse it as-is. Match the header line exactly — `### db · shard 1/3` is not `### db`.
-- Sharded dimensions (step 3), whether or not `findings-raw.md` exists yet: `m` comes from the `dispatch-<dim>-<k>of<m>.md` filenames. All `m` files
-  present → reuse them, never re-plan; the dimension is done only when all `m` `### <dim> · shard <k>/<m>` blocks exist, and only the missing `k`
-  are re-dispatched, from their saved files. Fewer than `m` files and no shard block (died while writing them) → delete them and re-plan the dimension.
+- Keep `conventions.md` and every existing file in `lists/`. Supply only missing inputs and re-run `dispatch.mjs` (step 3). It writes only the missing
+  dispatch files, even if the run stopped partway through a shard set. A sharded dimension is done when all `m` `### <dim> · shard <k>/<m>` blocks
+  exist in `findings-raw.md`. Re-dispatch only the missing `k` from their saved files.
 - `findings-verified.md` present → step 4 dispatches a skeptic **only** for post-dedupe
   Critical/Important findings whose `file:line` has no verdict line in it, and a re-check only for a prior id with no `recheck` line.
 - `report-path.txt` present → that run reached step 6. If the report at that path exists the
@@ -372,24 +373,39 @@ budget). Otherwise `Explore` — read-only by construction (no Edit/Write), and 
 searches and the deep-tier enumeration below. If `Explore` is unavailable too, use `general-purpose` plus one line: "You are
 read-only — no edits, no writes." Quick and deep tiers, parallel and `serial` alike.
 
-**Assemble each dispatch into a file, then hand the auditor its path** — do not paste the
-template text into the Agent call. The eight templates run ~90 lines each, so pasting means
-reading ~530 lines of `references/dimensions.md` into your own context just to retype it,
-every run. Instead write `$STATE/dispatch-<dimension>.md` per dimension (per shard when sharded, below), splicing the pieces
-below with a short script rather than by hand, and give each Agent one instruction: read that
-file in full, follow it exactly, obey its output contract, dispatch nothing, write nothing. The
-auditor receives byte-identical text either way — this only keeps it out of your context.
+**Prepare the dispatch inputs.** On resume keep `$STATE/conventions.md` and the files in `$STATE/lists/`. Write only missing inputs.
 
-Assemble each dispatch in this order and add **nothing else** — above all no output contract
-of your own: each template ends with one, and a rival is how a 15-line reply becomes 200.
+- Write the body of *The conventions brief* below to `$STATE/conventions.md` once, without a heading. Use `none written` for an empty brief.
+- For each auditor on the quick tier or a deep dimension with `shards: null`, write the entire file-list splice to `$STATE/lists/<dim>.txt`.
+  For a split list use `$STATE/lists/<dim>-<k>of<m>.txt` for every `k` from 1 through the same `m`, with no plain file. Each file starts with
+  `Tier: quick` or `Tier: deep`. Follow it with `#### Resolved file list (<N> files)` and one path per line using the template's quick sampling rule,
+  or the directories and enumeration instruction under *Deep tier, by directory*. For a named dimension with no signal follow the tier line with
+  `the census found no signals`. The script inserts each list verbatim. It builds deep ledger lists itself.
+
+**Run step 3b first**, including `reconcile.mjs` on a first audit. Then run:
+
+    node "$CLAUDE_SKILL_DIR/dispatch.mjs" --state "$STATE" [--prior <same path as reconcile.mjs>] [--census-filed tests]
+
+Omit `--prior` on a first audit. Pass `--census-filed tests` only when step 2 filed the no-test-infrastructure finding itself. A user-named
+`tests` or a failed census section (`errors.tests`) still gets an auditor.
+
+Read stderr on failure and re-run after fixing the cause. Exit 2 means correct the invocation. On exit 1, restore a missing or invalid input
+at the step that produced it, check the prior against step 3b, or complete the named lists. For a missing deep dimension revisit step 2's scope.
+If shard counts disagree, restore the original inputs or, only before any shard reply for that dimension, remove its dispatch files and re-run.
+Report a broken rubric, section or placeholder as a skill error and stop.
+
+For each `wrote <path> <bytes>` or `kept <path> <bytes>` line, send one Agent call only if `$STATE/findings-raw.md` lacks the exact
+`### <dim>` or `### <dim> · shard <k>/<m>` block. Ignore `skip <dim> census-filed`. Give the Agent the path and one instruction only:
+read that file in full, follow it exactly, obey its output contract, dispatch nothing, write nothing.
+
+**What `dispatch.mjs` writes**, in order. Each template ends with its own output contract.
 
 1. **Frame** — exactly these three lines (four with `Shard <k> of <m>` for a shard):
 
        Repo: <absolute path censused>
        Tier: quick|deep
        Dimension: <name>
-2. **`### Documented conventions — NOT defects`** — see *The conventions brief* below. Write it
-   once, reuse it verbatim in all eight dispatches.
+2. **`### Documented conventions — NOT defects`** followed by the same brief in every dispatch.
 3. **`## Severity rubric`** from `references/dimensions.md`, verbatim, once per dispatch.
    It lives only in that one section — do not paraphrase it.
 4. **`## <dimension>`** — that dimension's whole section from
@@ -398,17 +414,13 @@ of your own: each template ends with one, and a rival is how a 15-line reply bec
 5. **The three splices**, each immediately after the italic placeholder paragraph that
    asks for it (the templates mark all three) — for the file list that is before the template's quick/deep tier bullets:
    - *census excerpt* → a fenced `json` block holding **only** this dimension's fields
-     per the map below, plus the top-level `git` flag, plus any `errors.<section>` key
-     covering those fields. Never the whole census. Keep the census's nesting (`{"db":{"deps":[…]},"deadCode":{"tools":{"knip":…}}}`), not
-     flat dotted keys, and leave out a field the census does not have.
-   - *file list* → the line `Tier: <quick|deep>`, then a `#### Resolved file list (<N> files)`
-     heading, then the paths one per line. On the quick tier, resolve them from the census using that
-     template's own sampling rule — the template states the rule, you
-     supply the paths. Deep tier is different: see *Deep tier* below — from the ledger's shards when the dimension has them, by directory when
-     its `shards` is null.
+     per `EXCERPT_FIELDS` in `dispatch.mjs`, plus the top-level `git` flag and any `errors.<section>` key covering those fields.
+     The script preserves nesting and omits absent fields. For multiple ledger `tests` shards it trims `tests.coverage` to listed files,
+     sources paired by test name and known findings' files, adds `tests.coverageScope` and explains the cut after the fence.
+   - *file list* → the saved list or the deep ledger list below, starting with `Tier: <quick|deep>`.
    - *known findings* → the raw finding lines for this dimension from step 3b, or the
      literal word `none`.
-6. **Code index line — only when `<repo>/.codegraph/` exists.** Append verbatim: "This repo
+6. **Code index line — only when `<repo>/.codegraph/` exists.** The script appends: "This repo
    has a CodeGraph index. Before grep or reading a file to find a symbol, its callers or a
    call path, run `codegraph explore \"<symbols or question>\" -p <repo>` (Bash) — one call
    returns the symbols' source plus who calls them. Use grep for literal strings, Read for a
@@ -418,8 +430,7 @@ of your own: each template ends with one, and a rival is how a 15-line reply bec
 
 ### The conventions brief
 
-**Before dispatching anything, spend one pass reading what this repo says about itself, and
-splice the result into every dimension.** The census measures *shape* — counts, paths, churn —
+**When writing `conventions.md`, spend one pass reading what this repo says about itself.** The census measures *shape* — counts, paths, churn —
 and says nothing about *intent*, so an auditor handed only census data has to infer design
 intent from source. It routinely infers wrong in the same direction: it reads a deliberate,
 documented decision as a defect. Those findings look strong (they cite real code), survive
@@ -462,22 +473,13 @@ evidence is that it is actively costing something — just never reported *as a 
 it is not licence to pre-judge findings: state what the repo says, not what you expect the
 auditor to conclude.
 
-| Dimension | Census excerpt = |
-|---|---|
-| `architecture` | `inventory.fileCount`, `inventory.locByLang`, `inventory.biggestFiles`, `meta.churnTop`, `meta.entryPoints`, `meta.workspaces`, all of `deadCode` |
-| `fe-be` | all of `boundary` |
-| `db` | all of `db` |
-| `runtime` | `db.deps`, `db.dataFiles`, `db.schemaPaths`, `boundary.beDirs`, `meta.entryPoints`, `meta.churnTop` |
-| `tests` | all of `tests`, plus `meta.churnTop` |
-| `docs` | `docs.docs`, plus `docs.plan` and `docs.planError` when the census has them |
-| `bugs` | `meta.churnTop`, `meta.entryPoints`, `inventory.fileCount`, `deadCode.applicable`, `deadCode.tools.knip`, `deadCode.unlistedDeps`, `deadCode.unlistedDepCount` |
-| `security` | all of `security`, plus `meta.entryPoints` |
+### Deep tier
 
 **Deep tier, from the ledger** (every deep dimension whose `scope.json` `shards` is not null — delta or full alike). The file list is the
 dimension's `shards`: one dispatch per shard, `m` = the number of shards. `m` = 1 writes a plain `$STATE/dispatch-<dimension>.md`; `m` > 1 writes
-`dispatch-<dimension>-<k>of<m>.md` per shard and adds `Shard <k> of <m>` to the frame. Write every path of shard `k` in the `Resolved file list`, one
+`dispatch-<dimension>-<k>of<m>.md` per shard and adds `Shard <k> of <m>` to the frame. `ledgerFileList` writes every path of shard `k`, one
 per line, each followed by two spaces and its tag from `scope.json` — `[changed]`, `[dependents]`, `[backfill]` (both `unread` and `stale`)
-or `[sample]`. Follow the list with this paragraph, verbatim:
+or `[sample]`. The list ends with this paragraph, verbatim:
 
 > The tags say why each file is on your list. Read every `[changed]` file whole.
 > Read each `[dependents]` file for its relation to a change in something it imports, tests or documents.
@@ -486,7 +488,7 @@ or `[sample]`. Follow the list with this paragraph, verbatim:
 > <D> more files are deferred to a later run and are not on your list. Do not go looking for either group.
 > When your reading budget runs out first, stop there: files you did not reach are picked up by a later run.
 
-Use the dimension's `skipped` count for `<S>` and `deferred` count for `<D>`. For the grep dimensions (`db`, `runtime`, `security`) the template's own
+`<S>` counts the dimension's `skipped` files and `<D>` its `deferred` files. For the grep dimensions (`db`, `runtime`, `security`) the template's own
 deep rule stands — grep the repo yourself and read every hit, wherever it is, except files this run deferred (the `<D>` group); the list and its tags
 tell you which files changed, and a listed file your grep does not hit needs no read.
 An empty `shards` (`[]`: the dimension's scope holds no file) reaches this step only when the user named the dimension — step 2
@@ -500,8 +502,8 @@ lockfiles and binary assets — and treat that enumeration as your file list." N
 still excludes in *Not covered*. Shard a large scope — ~150 paths per agent when you hold
 paths, else a split of the directory set — same dimension and template plus `Shard <k> of <m>`,
 so the template's "treat your shard as complete" rule lands. All shards ride the one batch (under `serial`, one at a time).
-Each shard gets its own `$STATE/dispatch-<dimension>-<k>of<m>.md` (no plain `dispatch-<dimension>.md`), and all `m` are written before any shard
-of that dimension is dispatched, in either mode — the saved files are the shard plan a resume reuses.
+Save the whole splice in `$STATE/lists/<dim>.txt` or one `$STATE/lists/<dim>-<k>of<m>.txt` per shard. Complete all `m` lists before running
+`dispatch.mjs`. Each numbered list gives a matching `dispatch-<dim>-<k>of<m>.md` with the shard line in its frame.
 
 **Size directory shards by source volume, not by directory count**. Measure each census-named
 directory once (`git -C <repo> ls-files -- <dir> | xargs wc -c`, skip set excluded, tests
@@ -514,13 +516,13 @@ half-size shards cost less than one big one even after the second preamble (~17k
 extra hand-back turn here. The 500 KB figure is a first calibration for directory shards. Check it against the next deep run's tool-turn counts.
 Ledger shards use `SHARD_TARGET_LINES` in `budget.mjs` to match the auditor's reading budget.
 
-### 3b. Prior report (re-runs only)
+### 3b. Prior report and routing
 
 `meta.priorAudits` is the candidate list. It lists only `<repo>/audits/`, so also run
 `git ls-files "*/audits/*-audit.md" "*/audits/*-audit-*.md"` (and a `find` for untracked ones). A run scoped to one workspace package writes its
 report under that package (`apps/web/audits/`), and a whole-repo re-run that misses it grades as a first audit. Add any such
-report to the candidates and name its scope in the report header. **No candidate at all means a first audit** — skip this step and
-pass every auditor `none`. Otherwise pick the newest **yourself, never
+report to the candidates and name its scope in the report header. **No candidate at all means a first audit** — go straight to
+*Route every prior finding* below and omit `--prior` from both commands. Otherwise pick the newest **yourself, never
 `meta.priorAudits[0]`**: that array is sorted as a string, so `…-audit.md` sorts ahead of
 `…-audit-3.md` and index 0 is the day's *first* report, not its latest. Parse each entry's
 `YYYY-MM-DD` and its `-N` suffix (absent = 1); take the highest date, then the highest suffix.
@@ -558,9 +560,10 @@ It writes `$STATE/priors-routed.json`: one `{id, route, dim, shard?, firstSeen?}
 | `recheck` | a cited file was deleted, left the dimension's scope, or changed under coverage that is still valid | one skeptic re-check in step 4 |
 | `carried-not-run` | none of its dimensions runs this time (not requested, or skipped in step 2) | nobody — carried ungraded, as `not re-checked — dimension not run` |
 
-A known-findings splice holds the routed findings' 5-field lines — `<severity> | <dimensions joined by +> | <file>:<line> | <claim> | <evidence>`,
-with `-` as the evidence when a prior has none — or the literal word `none`. In the claim, write each `|` in the stored claim as `\|`, unless it sits
-inside a backtick pair (step 4's parse rule already skips that one); the evidence goes in raw, since it is last on the line. Keep each finding's original severity: step 4 needs it to restore a `still-open` confirmation's grade.
+`dispatch.mjs` writes the routed findings' 5-field lines in the known-findings splice, or `none` if no finding was routed there:
+`<severity> | <dimensions joined by +> | <file>:<line> | <claim> | <evidence>`. An unsharded route goes to every shard of its dimension.
+The rule is to write each `|` in the stored claim as `\|` unless it sits inside a backtick pair. Evidence goes in raw, or as `-` when empty.
+The script keeps the original severity so step 4 can restore a `still-open` confirmation's grade.
 
 ### 3c. Checkpoint every reply
 
