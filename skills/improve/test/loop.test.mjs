@@ -1639,6 +1639,39 @@ test("CLI resume on a finished loop: exit 1; on a dead one: spawns the driver", 
   assert.equal(readLoop(h.dir).loop.pid, 777);
 });
 
+/** `run` with a stub driver: the exit code, whether the driver ran (and on which dir), and the lines printed. */
+async function runCli(h, kill) {
+  const c = capture();
+  const ran = [];
+  const runLoop = async ({ dir }) => (ran.push(dir), { loopId: LOOP_ID, outcome: "reached", reason: "stub" });
+  const code = await cliMain(["run", "--loop", h.dir], { env: { AM_HOME: h.home }, kill, runLoop, runner: noRunner, ...c });
+  return { code, ran, out: c.out };
+}
+const anyPidLive = () => true;
+
+test("CLI run as the driver itself: its own pid in loop.json is no reason to refuse", async () => {
+  const h = cliHome({ pid: process.pid });
+  const r = await runCli(h, anyPidLive);
+  assert.equal(r.code, 0);
+  assert.deepEqual(r.ran, [h.dir]);
+  assert.deepEqual(r.out, [`${LOOP_ID}: reached — stub`]);
+});
+
+test("CLI run while another live driver holds the loop: exit 1 naming its pid, the driver never runs", async () => {
+  const h = cliHome({ pid: 999999 });
+  const r = await runCli(h, anyPidLive);
+  assert.equal(r.code, 1);
+  assert.deepEqual(r.ran, []);
+  assert.deepEqual(r.out, [`loop ${LOOP_ID} is running (pid 999999)`]);
+});
+
+test("CLI run when the recorded driver is dead: the driver runs", async () => {
+  const h = cliHome({ pid: 999999 });
+  const r = await runCli(h, dead);
+  assert.equal(r.code, 0);
+  assert.deepEqual(r.ran, [h.dir]);
+});
+
 test("CLI abandon: outcome stopped, the worktree named, no git or gh call", async () => {
   const h = cliHome();
   fs.mkdirSync(path.join(h.dir, "wt-r2"));
