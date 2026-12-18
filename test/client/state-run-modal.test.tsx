@@ -479,6 +479,10 @@ describe('RunModal: notes', () => {
     await open({ from: 'tests', api: { live: { allowAutoMerge: true } } });
     expect(await dlg().findByText('merged when green')).toBeInTheDocument();
     expect(dlg().queryByText('PR left open')).toBeNull();
+    cleanup();
+    await open({ from: 'tests', api: { live: { allowAutoMerge: null } } });
+    expect(await dlg().findByText('merged when green')).toBeInTheDocument();
+    expect(dlg().queryByText('PR left open')).toBeNull();
   });
 
   it('auto-merge false on Improve: the red note with the as-last-seen tail, Run stays enabled', async () => {
