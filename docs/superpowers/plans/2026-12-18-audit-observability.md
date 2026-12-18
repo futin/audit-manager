@@ -62,7 +62,8 @@ Update `docker-compose.yml` comments describing storage.
 
 **Interfaces:** `databasePath(home,canonicalRepo,scope): string`, `publish(dbPath,batch): "inserted"|"unchanged"`,
 `readEvidence(dbPath,e): Batch|null`. Batch has arrays named for spec section 3.4 tables, one runs row, no rounds until Task 7.
-Use an injectable runtime loader for unsupported-Node tests. Treat the Node SQLite experimental warning separately from capture errors.
+Use an injectable runtime loader for unsupported-Node tests. Treat the Node SQLite experimental warning separately from capture errors:
+suppress only that warning around the lazy load (spec 2) and test that another emitted warning still reaches stderr.
 
 - [ ] **Red.** Write `atomic publication`, `duplicate digest`, `foreign key rollback`, `newer schema untouched`, `unknown nonempty schema`,
   `unsupported runtime`, `reject links`, `parallel writers`. Assert interrupted insertion leaves zero child rows and an equal retry inserts once.
@@ -104,7 +105,10 @@ budget policy, baseline, templates and selection overrides. Normalize arrays onl
 - [ ] Test two live invocations, a crashed owner, a stale token, colliding state paths and independent worktrees.
   Run `node --test skills/audit/test/state-owner.test.mjs` and confirm the missing ownership check.
 - [ ] Modify `skills/audit/test/cli.test.mjs` per Global Constraints. Before manifest access call
-  `state-owner.mjs claim --state <dir> --invoked-at <path> --owner-pid <hostPid>`.
+  `state-owner.mjs claim --state <dir> --invoked-at <path>`. The CLI finds the owner itself per spec 3.3: walk `ps -o ppid=,lstart=,comm=`
+  from its parent to the first ancestor that outlives the Bash call, `lstart` as start identity, no match meaning unverifiable.
+  Inject the process table in tests. Add `release-claim --state <dir> --token <token>` and print it in the blocked-takeover message.
+  Test an unverifiable owner blocking takeover and `release-claim` then allowing it.
   Resolve the physical path, capture process start identity and print the random token.
   Use `withFileLock` for atomic claim transitions. Require that token with `--state <dir> --token <token>` for cleanup and release.
   Verify ownership inside cleanup and hold the claim through deletion, then release. On pause release without deleting state.
@@ -116,6 +120,8 @@ budget policy, baseline, templates and selection overrides. Normalize arrays onl
 - [ ] Implement optional `census.mjs --inventory-out <state/inventory.json>` and wire step 1. Surface inner walk failures privately
   as partial and root failures as unavailable. Keep public census output unchanged. Carry status through publication and suppress
   previews that rely on missing inventory. Store nullable `tests_override` and `census_only` in the dimensions rows for both phases.
+  Write `testsOverride` into manifest.json at SKILL.md step 2: true when the user named `tests`, false when `tests` runs unnamed,
+  absent when `tests` is not in the run or the manifest is legacy (null in SQL). It is not part of the four-field resume identity.
   Add a scope observer at the existing classification branches and join final buckets by path after budgeting. Save
   `$STATE/plan.json` and `$STATE/evidence-id.txt` once, alongside the scope. Guard against interrupted creation or stale identity on resume.
   Compute SHA-256 from the same raw bytes used for counts. Include census-only paths in inventory with unknown digest when unmeasured.
@@ -167,8 +173,8 @@ dimensions, decisions, shards and assignments. Actual and next plans use the sam
   (15% of 200 eligible lines, alphabetical tie), skips b and charges 300 lines. Assert exact sorted shard [a,c,d].
   Add table cases for unknown baseline, non-Git snapshot, grep non-hit, unsynced docs, excess budget, missing ledger,
   missing dimensions, changed content, changed HEAD, template mismatch and concurrent ledger replacement.
+  A HEAD move whose commit touches only `audits/` keeps an equal fingerprint (spec 4 Git state); one touching a scoped path does not.
   Test a legacy manifest without the override field. Its effective forecast is unavailable even when the planner yields raw shards.
-  Check a forced full actual plan cannot match a normal preview even when all other inputs match.
   Check a forced full actual plan cannot match a normal preview even when all other inputs match.
 - [ ] Run `node --test skills/audit/test/next-plan.test.mjs`. Expect missing preview.
 - [ ] Implement spec 4. Read back the committed ledger, compare its bytes to `serializeLedger(after)`, call `capturePlan` with
@@ -189,7 +195,8 @@ Modify `docs/subsystems/run-json.md` and `skills/audit/test/contract-docs.test.m
 `publishEvidence(args): {status,evidenceId,warning?}`, `evidence.mjs retry <uuid>` and `evidence.mjs recover-ledger <uuid> --repo <dir>`.
 Use Tasks 1–4. The board derives no paths from UUIDs.
 
-- [ ] **Red.** Exercise dry-run, successful report, skipped ledger, failed write, failed preview, unavailable runtime, conflicting UUID,
+- [ ] **Red.** Exercise dry-run, successful report, skipped ledger, failed write, failed preview,
+  unavailable runtime (stages a pending package, spec 2), conflicting UUID,
   resumed publication and pending retry. Assert two same-second runs in separate states have different UUIDs. Check pre-feature run JSON
   modulo the optional UUID, unchanged report rendering, ledger bytes, grades, exit status, no evidence from quick/imported runs.
 - [ ] Add the optional checked `evidenceId` header to the run contract first. Update the sorted checked-header assertion and
@@ -209,6 +216,9 @@ Use Tasks 1–4. The board derives no paths from UUIDs.
 - [ ] Join decisions, actual dispatches, attempts and credited entries. Compare dry-run stats before overwriting. Preserve ledger numerator,
   expected disposition, exception and mismatch codes from original accepted spans. Test a 100-line file with numbered lines 1 and 50,
   expecting two observed lines and 50 ledger lines without a discrepancy. Deliberately alter the credited outcome to prove detection.
+- [ ] Per spec 3.1, re-hash each captured file's raw bytes and length at finalization against the scope-time values. Set `version_state`
+  to `confirmed` or `uncertain` (changed or missing, with an issue code naming which). Red test: between scope and finalization edit one
+  file and delete another of three; expect two `uncertain` rows with distinct codes and one `confirmed`. Tasks 8 and 11 consume this state.
 - [ ] Implement pending-package recovery from spec 3.3. Write only sanitized facts and the project key, verify the dispatch and
   attempt digest before a failed-ledger → successful-ledger transition. Handle interruption after DB commit but before cleanup by
   detecting an identical completed publication before rebuilding. Keep retry idempotent and preserve conflicting evidence.
@@ -306,7 +316,8 @@ A bounded worker reads by exact key using `amHome()` and read-only `DatabaseSync
 with the pure reader callable in Jest. Integration smoke uses the built worker.
 
 - [ ] **Red.** Seed with Task 1's real writer. Test all four endpoints, scoped identity, UUID mismatch, a same-id duplicate,
-  new clone, old/imported run, partial range, stale preview, absent file, unsupported schema, corrupt and busy DB.
+  new clone, old/imported run, partial range, stale preview, absent file, unsupported schema, corrupt and busy DB,
+  and a hot rollback journal (503 typed `interrupted-write`, spec 6).
   Include a path containing spaces, Unicode and `#`. Reject bad version keys, invalid ranges, mutually exclusive selectors,
   unknown sort and traversal attempts. Assert no source bytes or SQL diagnostics in HTTP responses.
   Exercise all four attempts/verification combinations with retries and skeptics. Test shard selection, missing dimension and agent conflicts.
@@ -337,14 +348,16 @@ Create `client/src/hooks/useCoverage.ts`, `client/src/views/Coverage/{CoverageVi
 
 **Mockups · reserved for Claude.** The separate artifact pass owns Coverage, the shared navigation updates in State, Run and Trends,
 and the corresponding [repo mirrors and audit rows](../../design/mockups/). Leave layout decisions open here.
-This task consumes those designs when available. It does not create, edit or replace the mocks.
+**Prerequisite:** the approved boards, their re-rendered `html/` and their `00-mock-audit.md` rows are in `docs/design/mockups/` before
+this task starts (`.claude/rules/design.md`). Each view step here and in Task 11 cites its board. This plan does not create or edit mocks.
 
 **Interfaces:** `#/r/<row>/coverage/<run>?last=…&dim=…&signal=…` plus file/version/range parameters and optional anchor.
 `useCoverage(kind,rowId,runId,filters)` implements abortable GETs via `getJson`. `CoverageView` consumes the existing row navigation
 and uses the Task 9 DTOs. Hash round trips preserve filters, including loop selection.
 
 - [ ] **Red.** Test entry from Run points to that report. A missing newest run stays selected. Verify keyboard activation, default
-  observed-only totals, incomplete evidence count, click-to-filter, back navigation, loop reuse, session link, preview and copy command.
+  observed-only totals, incomplete evidence count, click-to-filter, back navigation, loop reuse, session link, preview and copy command
+  with spec 4's `$AUDIT` setup line.
   Simulate delayed A after B and ensure B stays visible. Simulate 503 then Retry.
   Test “No deep audits yet” without a fabricated request, “Summary only” for quick/imported runs and “No local read history”.
   Check exact Task 6 clipboard text, agent selection, independent attempts and verification toggles, path search and stable sorting.
@@ -376,6 +389,8 @@ and uses the Task 9 DTOs. Hash round trips preserve filters, including loop sele
   Bound mounted source rows to the viewport plus overscan. Preserve the active line in the hash.
 - [ ] Implement “Open local folder” with validated relative segments, required file picker fallback,
   browser SHA-256 over original bytes and spec 6 source limits. Discard mismatches and stale asynchronous results.
+  On mismatch or missing source keep the heatmap; when the picked bytes match another stored version of that path, offer to open that
+  version. Outside a secure context show spec 6's “Source preview needs localhost or HTTPS” and no overlay. Test all three cases.
   No HTML injection or persistent handle. Provide a line-only mode when source access is unsupported.
 - [ ] Repeat Jest, `pnpm typecheck` and `pnpm run build:client`. Expect correct bands with or without a matching source.
 - [ ] Commit `feat(board): inspect line-level read history and verified local source`.
@@ -409,7 +424,8 @@ and `CLAUDE.md`. Keep lasting contracts in existing docs. Refresh their provenan
 
 ## Release gate
 
-Require the Docker concurrency result, scripted end-to-end tests, measured performance, board check and one real deep audit with
-matching planning-only verification. A green replay proves the stored schedule matches the unchanged planner inputs.
+Require the Docker concurrency result, scripted end-to-end tests, measured performance, board check, `/ui-verify` of Coverage and the
+shared navigation against `docs/design/mockups/`, and one real deep audit with matching planning-only verification.
+A green replay proves the stored schedule matches the unchanged planner inputs.
 The explicit four-file expectation and independent interval oracle establish the separate policy and arithmetic checks.
 If evidence is insufficient, expose the gap and leave that acceptance item open.

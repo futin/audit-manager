@@ -41,7 +41,9 @@ Keep SQL behind a writer and a reader with a shared versioned contract. An exist
 ### Runtime and reliability
 
 - Node 22.13+ with `node:sqlite` for evidence, loaded lazily. Node 24 in Compose. Skills remain zero-dependency Node ESM.
-  Existing commands on a runtime without SQLite warn once and complete without detail. No server boot dependency on transcript or scheduler code.
+  Suppress only Node's SQLite `ExperimentalWarning` around the lazy load; other warnings and stderr stay. Section 7's frozen comparisons
+  cover stdout, files and exit codes. Existing commands on a runtime without SQLite warn once, complete, and stage the evidence package in
+  `pending/` (section 3.3) for a later retry on a supported runtime. No server boot dependency on transcript or scheduler code.
 - Resolve home like `registryFile`. Use `coverage/<key>.sqlite` where key is SHA-256 of UTF-8 `JSON.stringify([identityOf(repo),scope])`.
   Use the registry's canonical path and exact scope on the board. The checkout used to read files remains the actual worktree.
   Use owner-only directory and file permissions where supported. Reject links and non-regular database paths. Tests always set a temporary `AM_HOME`.
@@ -104,6 +106,10 @@ shard's evidence. Missing ids can only be reported as gaps. Exclude main-session
 
 1. Before reading, clearing or resuming state, acquire an exclusive claim outside that directory keyed by its state path. Store the exact
    physical invocation path, random owner token and owning host session PID plus process start identity. Never use the short-lived CLI PID.
+   Find the owner by walking `ps -o ppid=,lstart=,comm=` up from the CLI's parent to the first ancestor that outlives the Bash call (the host
+   agent process); its `lstart` is the start identity. No such ancestor means unverifiable. A blocked takeover prints the claim's invocation
+   path, owner PID and start time, and `node "$AUDIT/state-owner.mjs" release-claim --state <dir> --token <token>`, which the user runs only
+   after confirming that session is gone.
    Live or unverifiable ownership blocks takeover. A verified dead owner allows atomic reclaim after rechecking the token.
    A path collision with a different physical checkout refuses reuse. Independent worktrees have independent claims. Guard transitions with
    a short `withFileLock` section, never the full audit. Owner-check every cleanup and release on normal exit or a deliberate pause.
@@ -125,7 +131,8 @@ shard's evidence. Missing ids can only be reported as gaps. Exclude main-session
    before planning again. On drift record a gap. Never use a later checkout to reconstruct earlier observations.
 4. Insert all facts atomically. Digest sorted facts excluding publication time. Identical retries are no-ops. Reject conflicting content.
    Only explicit recovery with the same attempt digest may upgrade a failed ledger outcome. Keep the SQL package until confirmed commit
-   or verified transfer to `AM_HOME/coverage/pending/<evidenceId>/` (0700). Retry with `node skills/audit/evidence.mjs retry <evidenceId>`.
+   or verified transfer to `AM_HOME/coverage/pending/<evidenceId>/` (0700).
+   Retry with `node "$AUDIT/evidence.mjs" retry <evidenceId>`, which reads project, scope and database path from the package (no `--repo`).
    Validate identity, schema and digest. Remove that package only after commit. SQL retry never writes a ledger.
    A failed ledger has a separate recovery journal in `AM_HOME/coverage/recovery/<evidenceId>/` (0700), retained even after SQL success.
    Keep the prior and intended bytes, attempt and dispatch digests, frozen facts and destination identity. Verify the copy before cleanup.
@@ -198,12 +205,17 @@ It does not predict prompt size, actual reads, model cost, future fixes, or whet
 
   `node "$AUDIT/verify-preview.mjs" . --evidence <uuid>`
 
+  The board cannot know the host skill path, so the page shows this `$AUDIT` form with one line: “Set `AUDIT` to the installed audit
+  skill directory.” The audit's final message prints the same command with the absolute skill path expanded. All three commands use this form.
+
   Resolve the matching report and local evidence. Use a fresh temporary state directory and a fresh ordinary census with optional expensive
   runners disabled. Invoke the production `scope.mjs` entry point in that directory without `--full` for the saved dimensions. Never launch
   agents, write the audited project, alter persistent state, invoke project scripts or touch the original checkpoints. Clean up the temp directory.
   Set `GIT_OPTIONAL_LOCKS=0` before the first Git call and propagate it through census and scope so status cannot refresh the Git index.
   Compare a digest of planning inputs (scope lists and hits, docs freshness and budgets, versions, templates, baseline and budget policy,
   Git state, ledger, selected dimensions, tier, census-only flags and the requested `full` flag, always false for the preview).
+  Git state means the HEAD tree of the scoped paths and the dirty flag, both excluding `audits/` as `computeScope` does. A HEAD move that
+  touches only `audits/`, such as committing the new report, is not drift.
   Exclude volatile timestamps, generated audit artifacts, the new run id and output filenames. Keep prior ledger ordering inputs.
   A forced full comparison or other input drift, including unavailable required measurement inputs, yields **stale**.
   For matching inputs compare normalized mode, reasons, seven buckets, numbered shard membership/order and charged units by dimension.
@@ -270,6 +282,8 @@ Add Coverage beside State, Run and Trends in `RepoHeader`. Link from the run rep
 **Mockups · reserved for the Claude design artifact.** Leave layout, visual hierarchy, styling and final controls open.
 The separate design pass covers Coverage and shared navigation in State, Run and Trends. Its approved output belongs in the
 [existing mock directory](../../design/mockups/). No mock creation or private artifact access is required for this review.
+Board UI work starts only after the approved boards, their re-rendered `html/` and their `00-mock-audit.md` rows land there
+(`.claude/rules/design.md`). UI tasks cite those boards and the release ends with `/ui-verify` against them.
 The following describes behavior and information requirements. Preserve keyboard access, responsive use and text equivalents for colors.
 
 1. **Header.** Project, anchor run, date and commit. Single run, last N deep runs (1–50), or improvement loop.
@@ -290,6 +304,8 @@ The following describes behavior and information requirements. Preserve keyboard
    Read only a selected relative file on demand in the browser, compare its raw SHA-256 and length before rendering, and discard bytes
    on navigation. No source upload, server file-reading endpoint or persisted browser handles. Mismatch or missing source keeps the heatmap
    and offers a matching historical file. Limit preview to 2 MiB of UTF-8 text, render plain text, virtualize long files.
+   Outside a secure context (the plain-HTTP tailnet URL) browser hashing and folder access are unavailable: offer no source overlay and show
+   “Source preview needs localhost or HTTPS”. Line numbers and counts still work.
 6. **Next run.** Always tied to the anchor, independent of history filters. Show assumptions, comparison status if available,
    seven totals, sharded charge, overlap, per-file transition and verification command. A prominent warning explains unavailable previews.
    The verification CLI is read-only and shows its result in the terminal. The board compares actual later plans only if stored inputs match.
@@ -311,6 +327,8 @@ Reject conflicting single-agent and shard selectors. Bind all values. Explicitly
 
 Return 400 on invalid filters, 404 on unknown row/run/file, 200 with typed missing, partial, unsupported, stale or corrupt states for known runs,
 503 with retry guidance on transient database contention. No data loss hidden as an empty success.
+A hot rollback journal left by a killed writer makes read-only connections fail: return 503 typed `interrupted-write` with “An interrupted
+evidence write is pending rollback. The next evidence write or `evidence.mjs retry` clears it.” Section 7's interrupted publication expects it.
 Default page size 100, max 250. Sort deterministically with path/version tie-breaks. Cancel stale client requests. Never load evidence on
 ordinary Overview, State, Run or Trends requests. Execute expensive reads off the API event loop. Keep statements short and close handles.
 Measure a seeded 30-run history (1,000 files, 10,000 spans per run) and a 100,000-line file. Target warm summary under 2 s and
