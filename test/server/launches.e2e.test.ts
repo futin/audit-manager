@@ -384,6 +384,14 @@ describe('launch routes', () => {
       expect(dismissedAt).toBeGreaterThan(answeredAt);
     });
 
+    it("the newest run's allowAutoMerge wins over an older run's opposite flag", async () => {
+      writeRecord('L-old', { kind: 'improve', dim: 'tests', allowAutoMerge: true, startedAt: iso(90) });
+      writeRecord('L-new', { kind: 'improve', dim: 'docs', allowAutoMerge: false, startedAt: iso(10) });
+      expect((await live().expect(200)).body.allowAutoMerge).toBe(false);
+      writeRecord('L-newest', { kind: 'improve', dim: 'bugs', allowAutoMerge: true, startedAt: iso(2) });
+      expect((await live().expect(200)).body.allowAutoMerge).toBe(true);
+    });
+
     it('a typed loop draws on its dimension, and an unparsable record is skipped', async () => {
       writeLoop('T1', { rounds: [{ n: 1, score: 80 }], step: { round: 2, at: 'pr-fix', session: 's7' } });
       mkdirSync(join(home, 'launches'), { recursive: true });
@@ -397,7 +405,9 @@ describe('launch routes', () => {
     it('a malformed record and a malformed loop.json are skipped, and the good run still draws', async () => {
       writeRecord('bad-rec', { dims: 'x', rounds: {}, beat: 12, startedAt: 5 });
       writeLoop('bad-loop', { dimension: 'docs', rounds: {}, step: 5, beat: 12, dims: 'x' });
-      writeLoop('bad-loop2', { dimension: 'bugs', rounds: [null], step: { prs: 3 } });
+      writeLoop('bad-loop2', { dimension: 'bugs', rounds: [null] });
+      // Valid rounds, so only the step guard (`step.prs` must be an object) skips it.
+      writeLoop('bad-loop3', { dimension: 'runtime', rounds: [{ n: 1, score: 70 }], step: { prs: 3 } });
       writeLoop('good', { dimension: 'tests', rounds: [{ n: 1, score: 80 }] });
       const body = (await live().expect(200)).body;
       expect(Object.keys(body.dims)).toEqual(['tests']);
