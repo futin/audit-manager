@@ -1,0 +1,415 @@
+# Audit Observability and Next-Run Preview Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans
+> to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Explain one deep audit from file assignment through individual line reads to the next scheduled work, with a no-agent verification command.
+
+**Architecture:** The host audit skill records private observations, runs the existing scope planner against the saved ledger and publishes
+one transaction into local SQLite. The Nest board reads indexed intervals and aggregates them for a React Coverage view.
+Existing reports and scheduling continue to work independently of the database.
+
+**Tech Stack:** Node ESM built-ins including node:sqlite, NestJS, TypeScript, React 18/Vite, node:test, Jest, Testing Library and Compose.
+
+**Spec:** [Audit observability and next-run preview](../specs/2026-12-18-audit-observability-design.md)
+
+## Global Constraints
+
+- Node 22.13+ with `node:sqlite` for evidence, loaded lazily. Node 24 in Compose. Skills remain zero-dependency Node ESM.
+- Only host skill code creates, migrates or writes. The API opens existing databases read-only with `query_only=ON`.
+- No raw transcripts, commands, tool result text, source, prompts, credentials or absolute file paths in the database.
+- No scheduler, grading, provisional, budget, agent prompt or stop-rule changes. No change to the agents-dashboard dependency.
+- Keep project mounts read-only on the board. No permanent reads JSON, no new service and no additional model call.
+- Use 1-based inclusive intervals. A second paid audit is never part of acceptance.
+- Run skill CLIs through `isMain(import.meta.url)` and `parseCli`. Use `gitSafe` for Git and `countLines` for line counts.
+- Modify `skills/audit/test/cli.test.mjs` in each CLI task. Add `state-owner` (2), `attempt` (3), `evidence` (5) and `verify-preview` (6)
+  to `SKILL_CLIS` as each lands. Require no-argument exit 2 with `usage:` on stderr. Run `node --test skills/audit/test/cli.test.mjs` each time.
+- Tests always set a temporary `AM_HOME`. Isolate fixture checkouts, Claude transcript roots and scheduler state.
+- All tasks below are release one. The preview and its independent check are required before the UI can be considered complete.
+
+## Review Focus
+
+1. A paused host writer and the Docker reader must never expose an uncommitted run. Task 1.
+2. A transcript replay after compaction and a genuinely repeated read must produce different counts. Task 3.
+3. A duplicated run timestamp, renamed report or removed worktree must never attach another run's evidence. Tasks 5 and 7.
+4. An unchanged forced-full first run must preview an ordinary delta, while input drift must invalidate verification. Tasks 4 and 6.
+5. The same path at a new revision must never inherit line frequencies or source from an older version. Tasks 8 and 11.
+
+---
+
+## Delivery map and test conventions
+
+Tasks 1–3 establish storage and capture. Tasks 4–6 complete the first-run CLI path. Task 7 links improvement rounds.
+Tasks 8–9 expose queries. Tasks 10–11 deliver the board. Task 12 proves the end-to-end behavior and documents operation.
+Keep this one release because history, preview and line detail depend on the same captured decisions and identity.
+The most important milestone is **Task 6**. Stop and fix any disagreement there before building presentation code.
+
+All paths are project-relative. Braces below enumerate exact sibling filenames. Run commands from the repo root in zsh.
+For each red step confirm the named missing behavior, not a harness failure. Stage only the named changes at each commit.
+Use existing `skills/audit/test/helpers.mjs` test seams. For app tests use the package's Jest script, which sets timezone and VM modules.
+The test cases below form the implementation contract. No production data is needed.
+
+### Task 1 — Prove SQLite publication and Docker visibility
+
+**Files:** Create `skills/audit/{evidence-db,evidence-schema}.mjs`, `skills/audit/test/evidence-db.test.mjs`,
+`test/coverage-lock-smoke.mjs` and `skills/audit/test/fixture-observability/{baseline.json,scenario.mjs}`.
+Update `docker-compose.yml` comments describing storage.
+
+- [ ] Before Task 2 changes capture, freeze deterministic ledger, scores and dispatch bytes using the existing skill at the recorded
+  pre-feature revision. Build the fixture in a temp checkout with fixed time, deterministic Git history, known transcripts and tool seams.
+  Normalize only temporary path prefixes. Save the baseline and revision once. Share this scenario with Task 12. Never regenerate expected
+  outputs with the feature under test. Assert a second baseline execution is identical.
+
+**Interfaces:** `databasePath(home,canonicalRepo,scope): string`, `publish(dbPath,batch): "inserted"|"unchanged"`,
+`readEvidence(dbPath,e): Batch|null`. Batch has arrays named for spec section 3.4 tables, one runs row, no rounds until Task 7.
+Use an injectable runtime loader for unsupported-Node tests. Treat the Node SQLite experimental warning separately from capture errors.
+
+- [ ] **Red.** Write `atomic publication`, `duplicate digest`, `foreign key rollback`, `newer schema untouched`, `unknown nonempty schema`,
+  `unsupported runtime`, `reject links`, `parallel writers`. Assert interrupted insertion leaves zero child rows and an equal retry inserts once.
+  A conflicting UUID throws. A file named by a malicious scope is still a 64-hex digest under the temporary home.
+- [ ] Run `node --test skills/audit/test/evidence-db.test.mjs`. Confirm missing writer/schema.
+- [ ] Implement spec 2 and 3.4 in `evidence-schema.mjs` and `evidence-db.mjs`. Use strict tables, composite foreign keys,
+  parameterized prepared inserts, checks for phases, positive ordinals, lo ≤ hi and unique assignments within a shard.
+  Add run columns `actual_inputs` and `next_inputs` for planning fingerprints, `attempt_digest` for recovery and `observed_at` for publication.
+  Include `event_files(e,agent_id,tool_id,file_id,kind)` for empty, failed and search activity without spans.
+  Use `registryFile`'s parent, private directory permissions and validated UUID. Roll back on any failure and close in finally.
+- [ ] Repeat the Node suite. Expect all green, including separate processes racing to insert a UUID and a bounded busy failure.
+- [ ] Build `test/coverage-lock-smoke.mjs` with a temporary home mounted at the same path via `docker compose run --rm --no-deps`
+  on the server image. Use only a randomly named test database. Pause a host write after inserting child rows.
+  Assert a Docker reader sees only the previous commit or busy. Roll back, then commit a second run and verify both directions of lock
+  contention, host process termination, host recovery, integrity check and cleanup. Force an exclusive host lock and require the container
+  reader to report busy. Never point Compose at the developer's production home during this check.
+- [ ] Run `node test/coverage-lock-smoke.mjs` on the target Docker setup. Expect isolation, recovery and an intact database.
+  Lack of Docker means pending platform verification. Failed mutual exclusion triggers the storage decision in spec 2.
+- [ ] Commit `feat(coverage): add transactional local evidence storage`.
+
+### Task 2 — Capture inventory, selection reasons and dispatch
+
+**Files:** Modify `skills/audit/{census,scope,dispatch}.mjs` and `skills/audit/SKILL.md`.
+Create `skills/audit/{plan-facts,state-owner}.mjs` and `skills/audit/test/{plan-facts,state-owner}.test.mjs`.
+
+**Interfaces:** Add optional `onInventory({paths,status})` to `runCensus` and `onDecision(row)` to `computeScope`.
+`capturePlan(args): {scope,facts}` wraps production scope calculation. `facts` contains files, dimensions, decisions, shards,
+assignments and actual_inputs. `saveDispatch(state,dispatchFacts)` records actual output separate from the plan.
+`planningDigest(inputs): string` in plan-facts hashes the canonical spec 4 projection for both phases, including tier, forced full,
+budget policy, baseline, templates and selection overrides. Normalize arrays only where order has no scheduling effect.
+
+- [ ] **Red.** Compare uninstrumented and instrumented scopes with fixed now. Assert identical selected paths, order and charges.
+  Cover first run, full, missing/invalid ledger, docs freshness, stale template, listed, dirty baseline, dependency edges,
+  six-shard trimming, zero-cost non-hits, empty and census-only dimensions and unchanged resume.
+  A mismatched cached dispatch produces an issue. Confirm no new paths appear in the model-facing census or prompts.
+- [ ] Test an unreadable root, a readable sibling beside an unreadable subtree, and an empty successful walk. Inject read errors so
+  the test holds for privileged users. Test equal fingerprints across new run labels and distinct digests per changed planning input.
+- [ ] Run `node --test skills/audit/test/{plan-facts,scope,dispatch,census}.test.mjs`. Confirm absent plan capture.
+- [ ] Test two live invocations, a crashed owner, a stale token, colliding state paths and independent worktrees.
+  Run `node --test skills/audit/test/state-owner.test.mjs` and confirm the missing ownership check.
+- [ ] Modify `skills/audit/test/cli.test.mjs` per Global Constraints. Before manifest access call
+  `state-owner.mjs claim --state <dir> --invoked-at <path> --owner-pid <hostPid>`.
+  Resolve the physical path, capture process start identity and print the random token.
+  Use `withFileLock` for atomic claim transitions. Require that token with `--state <dir> --token <token>` for cleanup and release.
+  Verify ownership inside cleanup and hold the claim through deletion, then release. On pause release without deleting state.
+  Race a contender between the final check and deletion. Refuse stale release after succession. Test distinct physical invocation
+  paths that flatten to the same state key. Run `node --test skills/audit/test/{cli,state-owner}.test.mjs` and require both green.
+- [ ] Add destination claim and release to the same CLI using `--destination <resolved package>`. Guard step 6 before path selection
+  through ledger and preview, including quick, interrupted and resumed runs. Race a root selecting a package against the direct package
+  invocation. Assert no duplicate slot or lost ledger update, refusal for a resumed slot taken by another run and independent worktrees.
+- [ ] Implement optional `census.mjs --inventory-out <state/inventory.json>` and wire step 1. Surface inner walk failures privately
+  as partial and root failures as unavailable. Keep public census output unchanged. Carry status through publication and suppress
+  previews that rely on missing inventory. Store nullable `tests_override` and `census_only` in the dimensions rows for both phases.
+  Add a scope observer at the existing classification branches and join final buckets by path after budgeting. Save
+  `$STATE/plan.json` and `$STATE/evidence-id.txt` once, alongside the scope. Guard against interrupted creation or stale identity on resume.
+  Compute SHA-256 from the same raw bytes used for counts. Include census-only paths in inventory with unknown digest when unmeasured.
+- [ ] Record created/reused/missing dispatches in `$STATE/dispatch-facts.json` even when only some dimensions complete.
+  Persist original list identity and dispatch byte digest at creation. Rehash the kept file on reuse and compare the saved list
+  with the frozen plan. Preserve kept bytes. Test edited and unchanged siblings together and flag unverifiable legacy dispatches.
+  Use `budget.mjs` exports for all limits and cost. No second bucket implementation.
+- [ ] Repeat the four suites. Expect prompt snapshots and existing scope assertions unchanged. Run
+  `node --test skills/audit/test/{skill-doc,budget}.test.mjs` for CLI wording and policy invariants.
+- [ ] Commit `feat(audit): record planned files and dispatch decisions`.
+
+### Task 3 — Preserve individual observations and attempts
+
+**Files:** Modify `skills/audit/{reads,checkpoint}.mjs`, `skills/audit/SKILL.md`.
+Create `skills/audit/attempt.mjs` and `skills/audit/test/attempt.test.mjs`.
+
+**Interfaces:** `readSpans(jsonl,{...options,onEvent?,onIssue?})` keeps its Map return.
+`captureAttempt({state,agentId,role,dispatchKey,attempt,accepted,repo,jsonl}): Attempt` produces agent, events, event_files,
+spans and issues. `attempt.mjs --state <dir> --agent <id> --role <auditor|skeptic> --attempt <n> [--dim <dispatchKey>] [--accepted]`
+resolves the transcript via `findTranscript`. A missing transcript records missing evidence. Never accept arbitrary transcript paths in the CLI.
+
+- [ ] **Red.** Feed numbered reads 1–100, 50–150, 1–100. Assert three events, 301 occurrences, legacy union 1–150.
+  Replay a tool id across compaction and expect no new event. Test missing and conflicting ids, an id reused by another agent,
+  and equal ranges with distinct ids. Assert issue codes, counts and unchanged ledger output. Test 1,2,9 as two observed bands.
+  Include failed, truncated, unpaired, malformed,
+  grep-only, empty-file, shell loop, saved output with two retrievals, multiple files in one call, manual fallback, skeptic and retry cases.
+  Assert usage deduplicates message ids and no command, output, absolute path or sample secret survives in the serialized attempt.
+- [ ] Run `node --test skills/audit/test/{attempt,reads,checkpoint}.test.mjs`. Confirm events are missing.
+- [ ] Emit attributed fragments before union, splitting numbered gaps for evidence only. Keep the existing ledger parser's output
+  byte-compatible. Track unsupported or ambiguous results as issues. Deduplicate only identical logical calls. Use `transcriptUsage`.
+- [ ] In successful deep checkpoints persist attempts atomically under `$STATE/attempts/` using validated agent ids.
+  Add CLI calls for returned skeptics, usage-limited attempts and manual replies. Preserve the existing `agents.json` cost and
+  `spans/` paths. If no id exists, reconcile expected dispatches with available evidence and mark the gap.
+- [ ] Repeat the three suites plus `node --test skills/audit/test/skill-doc.test.mjs`. Assert no second charge after resume.
+- [ ] Commit `feat(audit): preserve pre-merge read events and evidence gaps`.
+
+### Task 4 — Generate the actual next deep plan
+
+**Files:** Create `skills/audit/next-plan.mjs` and `skills/audit/test/next-plan.test.mjs`.
+Modify `skills/audit/{plan-facts,scope}.mjs`.
+
+**Interfaces:** `previewNext({repoRoot,scope,census,inventory,after,dimensionsMd,now}): Preview`,
+`normalizePlan(scope,facts): NormalizedPlan`. Consume Task 2's `planningDigest`. Preview contains status, reasons, next_inputs,
+dimensions, decisions, shards and assignments. Actual and next plans use the same normalized fields.
+
+- [ ] **Red.** Build a hand-checked clean repo with four independent 100-line files `a.ts`, `b.ts`, `c.ts` and `d.ts`,
+  the bugs dimension, same date, no edges. Read 100, 50, 49 and 0 lines respectively, all dispatched and reporting.
+  After the first full audit expect a and b read, c and d listed. Next ordinary delta backfills c and d, samples a
+  (15% of 200 eligible lines, alphabetical tie), skips b and charges 300 lines. Assert exact sorted shard [a,c,d].
+  Add table cases for unknown baseline, non-Git snapshot, grep non-hit, unsynced docs, excess budget, missing ledger,
+  missing dimensions, changed content, changed HEAD, template mismatch and concurrent ledger replacement.
+  Test a legacy manifest without the override field. Its effective forecast is unavailable even when the planner yields raw shards.
+  Check a forced full actual plan cannot match a normal preview even when all other inputs match.
+  Check a forced full actual plan cannot match a normal preview even when all other inputs match.
+- [ ] Run `node --test skills/audit/test/next-plan.test.mjs`. Expect missing preview.
+- [ ] Implement spec 4. Read back the committed ledger, compare its bytes to `serializeLedger(after)`, call `capturePlan` with
+  `full:false` and `tier:"deep"`, phase next. Reuse Task 2's fingerprint. Apply the saved override to the no-test-infrastructure
+  rule in both phases. Keep raw scheduler shards for comparison and exclude census-only rows from effective agent work.
+- [ ] Re-read the ledger fingerprint and checkout markers after planning. On drift discard predicted rows, keep status and reasons.
+  Assert inputs were not mutated, no agent processes launched, no checkout writes and no state reuse.
+- [ ] Run `node --test skills/audit/test/{next-plan,scope,budget,record}.test.mjs`. Expect all green.
+- [ ] Commit `feat(audit): predict ordinary deep scheduling from the written ledger`.
+
+### Task 5 — Bind the report and publish safely
+
+**Files:** Modify `skills/audit/{runjson,run-schema,record}.mjs`, `skills/audit/SKILL.md` and `shared/types.ts`.
+Create `skills/audit/evidence.mjs` and `skills/audit/test/evidence.test.mjs`.
+Modify `docs/subsystems/run-json.md` and `skills/audit/test/contract-docs.test.mjs` in this task, before adding validation.
+
+**Interfaces:** Optional `Run.evidenceId?: string`, `assembleBatch({state,repoRoot,scope,prior,entries,after,stats,ledgerStatus}): Batch`,
+`publishEvidence(args): {status,evidenceId,warning?}`, `evidence.mjs retry <uuid>` and `evidence.mjs recover-ledger <uuid> --repo <dir>`.
+Use Tasks 1–4. The board derives no paths from UUIDs.
+
+- [ ] **Red.** Exercise dry-run, successful report, skipped ledger, failed write, failed preview, unavailable runtime, conflicting UUID,
+  resumed publication and pending retry. Assert two same-second runs in separate states have different UUIDs. Check pre-feature run JSON
+  modulo the optional UUID, unchanged report rendering, ledger bytes, grades, exit status, no evidence from quick/imported runs.
+- [ ] Add the optional checked `evidenceId` header to the run contract first. Update the sorted checked-header assertion and
+  `CHECKED` invalid-value mutator. Test absent, valid and malformed UUIDs.
+- [ ] Run `node --test skills/audit/test/{evidence,runjson,record,run-schema,contract-docs}.test.mjs`. Confirm missing publication and validation.
+- [ ] Validate an optional canonical UUID in run schema and propagate through `buildRun` from private state. Require the report
+  in `report-path.txt` to resolve to the matching sibling record before publication. Keep legacy runs readable.
+- [ ] Inject termination before and after ledger replacement and SQL commit. Test failed staging, checkout drift on retry,
+  conflict with another ledger, matching recovery and attempts differing only in dispatch or transcript digest.
+  Verify each refusal preserves the original and step 7 cannot erase the last durable copy.
+- [ ] Implement the private journal in spec 3.3 before real ledger replacement. Update resume and cleanup in SKILL.md steps 0, 6 and 7.
+- [ ] Keep a separate failed-ledger journal after SQL success per spec 3.3. Test failure with a valid old ledger, cleanup, process
+  restart and explicit recovery under the destination claim. Assert SQL retry alone never touches the ledger, conflicting bytes retain
+  recovery inputs, and a delayed failure cannot downgrade a successful recovery.
+  Guard restart using prior and intended digests, freeze facts before publication and suppress stale preview reconstruction.
+  Persist and verify the attempt digest. Capture ledger failure even when returning the existing nonzero exit. Never publish from `--dry-run`.
+- [ ] Join decisions, actual dispatches, attempts and credited entries. Compare dry-run stats before overwriting. Preserve ledger numerator,
+  expected disposition, exception and mismatch codes from original accepted spans. Test a 100-line file with numbered lines 1 and 50,
+  expecting two observed lines and 50 ledger lines without a discrepancy. Deliberately alter the credited outcome to prove detection.
+- [ ] Implement pending-package recovery from spec 3.3. Write only sanitized facts and the project key, verify the dispatch and
+  attempt digest before a failed-ledger → successful-ledger transition. Handle interruption after DB commit but before cleanup by
+  detecting an identical completed publication before rebuilding. Keep retry idempotent and preserve conflicting evidence.
+- [ ] Repeat the red suites and `node --test skills/audit/test/{render-report,reconcile-land,module-graph,skill-doc}.test.mjs`.
+  Expect matching UUID after report renumbering and no new permanent files in the audited checkout.
+- [ ] Commit `feat(audit): publish completed audit evidence with resumable failure handling`.
+
+### Task 6 — Verify the prediction with no agents
+
+**Files:** Create `skills/audit/verify-preview.mjs` and `skills/audit/test/verify-preview.test.mjs`.
+Modify `skills/audit/{scope,next-plan}.mjs` only for stable plan export and comparison.
+
+**Interfaces:** `comparePlans(expected,actual): {status,diffs}`, status `match|mismatch|stale|unavailable`.
+`node skills/audit/verify-preview.mjs <repo> --evidence <uuid> [--json]`. Exit 0/1/2 per spec 4.
+
+- [ ] **Red.** Run the audit scripts with a clean temporary git checkout, deterministic transcripts, an initially absent ledger,
+  a committed README and several independent source files. Confirm a forced full first run followed by planning produces a delta.
+  Alter one expected shard in the test database and require exit 1 plus the path and both decisions. Edit a source, template,
+  doc input or ledger and require exit 2. Compare the tree, ledger bytes, evidence rows and original state before and after verification.
+  Change just a tracked file's mtime. Read Git index bytes and mtime directly before and after without invoking status. Require no change.
+  Run the exact installed-plugin command `node "$AUDIT/verify-preview.mjs" . --evidence <uuid>` from a separate checkout with a space
+  in the absolute skill directory supplied as `AUDIT`. Keep the repo-relative spelling above for development only.
+  After private state cleanup, verify true, false and unknown tests overrides using only saved dimension fields and fresh census data.
+- [ ] Run `node --test skills/audit/test/verify-preview.test.mjs`. Confirm the command is missing.
+- [ ] Set `GIT_OPTIONAL_LOCKS=0` before project or report resolution and inherit it in every child. Resolve the matching UUID
+  and run a fresh census and the actual scope CLI with
+  `AUDIT_KNIP_BIN` and `AUDIT_JSCPD_BIN` empty, no trusted mode, external measurements or model invocation. Use a disposable
+  `mkdtemp` state outside the project. Suppress optional permanent capture in check mode. Clean up only that temporary directory.
+- [ ] Read the fresh scope and plan facts. Compare fingerprints first. Then compare every normalized bucket, reason, charge and
+  ordered shard against the DB rows, including missing and extra files. Output compact counts and up to 20 differing paths or all in JSON.
+  Avoid calling `previewNext` in the check path. Assert zero agent spawns and no retained changes in private or project state.
+- [ ] Run `node --test skills/audit/test/{verify-preview,next-plan,evidence}.test.mjs`. Expect all green.
+- [ ] Commit `feat(audit): verify a saved preview with a fresh planning pass`.
+
+### Task 7 — Link improvement rounds, reuse and sessions
+
+**Files:** Modify `skills/improve/{loop-round,loop-context}.mjs`, `skills/audit/{evidence-db,evidence}.mjs`, `skills/audit/SKILL.md`
+and `docs/subsystems/improve-json.md`.
+Test `skills/improve/test/{loop-round,loop-steps}.test.mjs` and `skills/audit/test/evidence.test.mjs`.
+
+**Interfaces:** `linkRound({repo,scope,e,loopId,n,reused,final,sessionId}): void`.
+Use `run.evidenceId` already read from the selected audit commit and `loop.loopId`, never match by date.
+
+- [ ] **Red.** One deep report, reused in a later round, two round references, one evidence UUID and unchanged event count.
+  Cover final audit-only round, killed/resumed driver, missing session, valid pre-feature report, unavailable database, linked worktree
+  removal and reconciliation that renames the audit file. No change to merge, stop, cleanup or score decisions.
+- [ ] Run `node --test skills/improve/test/{loop-round,loop-steps}.test.mjs skills/audit/test/evidence.test.mjs`. Expect missing links.
+- [ ] Load `linkRound` from the optional `../audit/evidence-db.mjs` with a guarded dynamic import only when a UUID exists.
+  Test missing integration leaves driver operation intact. After `playRound` assembles the entry, link using insert-or-identical semantics.
+  Use the canonical registered path from the driver and validate against the run. Read the validated `round.reused` boolean.
+  Failures emit a warning and leave the round result untouched. Never assume a fix or CI session is the audit session.
+- [ ] Document optional `step.auditSession` first. Save the audit session id in the driver's onSession callback only for the round audit.
+  Never overwrite it during CI, resolve or a resumed round without a new audit. Reuse keeps the earlier audit's own session.
+  Test distinct audit, CI, resolve and reuse ids and missing ids. Assert the exact parent link or unknown. Preserve existing box behavior.
+  Verify `--no-trace` captures coverage. Re-run the red suites plus
+  `node --test skills/improve/test/loop.test.mjs skills/audit/test/module-graph.test.mjs`.
+- [ ] Commit `feat(improve): associate local evidence with measured rounds`.
+
+### Task 8 — Compute trustworthy summaries, bands and signals
+
+**Files:** Create `shared/coverage.ts`, `server/src/coverage/{metrics,signals}.ts`,
+`test/server/coverage-metrics.test.ts`.
+
+**Interfaces:** `bands(lines:number,spans:Span[]): Band[]` with `{lo,hi,occurrences,runs}`,
+`summarize(facts:SelectedFacts,filters:CoverageFilters): CoverageSummary`, `signals(facts:SelectedFacts): Signal[]`.
+Define request types and the four response DTOs of spec 6 in `shared/coverage.ts`, without runtime imports from the skills.
+
+- [ ] **Red.** Encode the golden three-call example and the extra same-version ten lines from spec 5. Expect exact inclusive bands,
+  T=301, U=150, R=151, then 311/150/161. A different digest gives a second version. Test overlapping fragments of one call,
+  concurrent agents, cross-dimension reads, empty files, partial evidence and missing agent costs.
+  Check T, A, D, B and U independently with a naive per-line oracle over seeded intervals. Use one agent reading 1–10 twice,
+  a peer reading 6–15, another dimension reading 13–20 and a second run reading 1–2. Expect 40/30/25/22/20 and repeats 10/5/3/2.
+  Test an uncertain read matching an earlier initial hash, an older version and outside-scope effort. Require separate local effort,
+  no ambiguous cross-run joins or rename inference, and distinct anchor and all-version denominators.
+- [ ] Run `pnpm run test:app --runInBand --runTestsByPath test/server/coverage-metrics.test.ts`. Expect missing aggregates.
+- [ ] Implement grouped interval sweeps with active per-run counters and no array proportional to source length.
+  Filter role, confidence, dimension and version before aggregating. Apply the same grouping to folder and project totals.
+  Keep tool counts distinct from fragments and incomplete coverage from zero. Include usage once per agent.
+- [ ] Add positive and negative tests per signal in spec 5. A grep non-hit, unreported shard, incidentally covered deferred path
+  and census-only dimension are distinct cases. Test missing evidence, missing dimension, changed-then-reverted bytes and reused rounds
+  before version filtering. Follow spec 5's streak order. Include a file assigned twice but read once.
+- [ ] Implement signal predicates and stable reason codes. Repeat the Jest command and `pnpm typecheck`. Expect green.
+- [ ] Commit `feat(coverage): calculate line frequencies and explain repeated work`.
+
+### Task 9 — Serve coverage without slowing the existing board
+
+**Files:** Create `server/src/coverage/{reader,queries,coverage.service,coverage.worker}.ts`,
+`test/server/{coverage-reader.test,coverage.e2e.test}.ts`. Modify `server/src/rows/{rows.controller,rows.service,rows.module}.ts`
+and `shared/run-box.ts` for optional `LoopRec.rounds[].run`.
+Use `test/fixtures.ts` to boot a real API against a temporary home.
+
+**Interfaces:** `RowsService.coverageContext(id,runId): CoverageContext` resolves registered path, scope, anchor and eligible distinct records.
+`CoverageService.query(context,kind,filters)` returns the typed summary/files/file/next DTO from Task 8.
+A bounded worker reads by exact key using `amHome()` and read-only `DatabaseSync`. Run compiled worker JS beside the compiled service,
+with the pure reader callable in Jest. Integration smoke uses the built worker.
+
+- [ ] **Red.** Seed with Task 1's real writer. Test all four endpoints, scoped identity, UUID mismatch, a same-id duplicate,
+  new clone, old/imported run, partial range, stale preview, absent file, unsupported schema, corrupt and busy DB.
+  Include a path containing spaces, Unicode and `#`. Reject bad version keys, invalid ranges, mutually exclusive selectors,
+  unknown sort and traversal attempts. Assert no source bytes or SQL diagnostics in HTTP responses.
+  Exercise all four attempts/verification combinations with retries and skeptics. Test shard selection, missing dimension and agent conflicts.
+  Assert the exact installed-plugin verification command from Task 6. Use two loops, unrelated scopes, a reused UUID, a legacy report
+  and a missing association. Pin available loops, distinct included ids and missing counts.
+  For both last N and a loop with a missing anchor verify “Anchor comparison unavailable”, no default denominator or forecast,
+  and partial earlier history only on explicit all-version selection.
+- [ ] Run `pnpm run test:app --runInBand --runTestsByPath test/server/coverage-reader.test.ts test/server/coverage.e2e.test.ts`.
+  Expect missing routes and reader.
+- [ ] Keep Node 20 types compatible via a narrow typed lazy `require('node:sqlite')` adapter in the worker.
+  Inject the pure reader for source Jest. Test missing runtime leaves ordinary board startup and unrelated routes intact.
+- [ ] Use existing `find` and `records` rules. Join `skill.launch.listLoops` by registered repository, round report filename and scope
+  to distinct visible records before querying observations. Combine with persisted round links after pruning. Report unmatched or conflicting
+  associations as gaps. Validate enums and pagination before SQL. Deduplicate reused audits by UUID. Pass verified report identities only.
+  Compare a later actual plan only on matching fingerprints. Restrict results to the registered scope and selected report ids.
+- [ ] Implement bound range queries using the spec indexes, exact version key joins and stable ties. Include all assignment/inventory
+  rows even with zero spans. Page bands and history separately. Release DB read locks before expensive aggregation.
+  Cap at two active workers and eight pending jobs, return retryable busy on overflow. Cancel abandoned jobs and close on shutdown.
+- [ ] Add Nest routes and map statuses per spec 6. Re-run red tests, `pnpm run test:app --runInBand --runTestsByPath test/server/rows.e2e.test.ts`
+  and `pnpm run build:server`. Smoke-test the freshly compiled worker against seeded data. Verify legacy endpoints never open SQLite.
+- [ ] Commit `feat(board): expose scoped read-only coverage queries`.
+
+### Task 10 — Deliver the one-run investigation and preview
+
+**Files:** Modify `client/src/{App.tsx,lib/route.ts,components/RepoHeader.tsx,views/Run/RunView.tsx,views/Run/ReportCard.tsx}`.
+Create `client/src/hooks/useCoverage.ts`, `client/src/views/Coverage/{CoverageView,PlanTable,NextPlan,FileList}.tsx`,
+`client/src/views/Coverage/Coverage.css`. Test `test/client/{route.test.ts,coverage-view.test.tsx,run-view.test.tsx}`.
+
+**Mockups · reserved for Claude.** The separate artifact pass owns Coverage, the shared navigation updates in State, Run and Trends,
+and the corresponding [repo mirrors and audit rows](../../design/mockups/). Leave layout decisions open here.
+This task consumes those designs when available. It does not create, edit or replace the mocks.
+
+**Interfaces:** `#/r/<row>/coverage/<run>?last=…&dim=…&signal=…` plus file/version/range parameters and optional anchor.
+`useCoverage(kind,rowId,runId,filters)` implements abortable GETs via `getJson`. `CoverageView` consumes the existing row navigation
+and uses the Task 9 DTOs. Hash round trips preserve filters, including loop selection.
+
+- [ ] **Red.** Test entry from Run points to that report. A missing newest run stays selected. Verify keyboard activation, default
+  observed-only totals, incomplete evidence count, click-to-filter, back navigation, loop reuse, session link, preview and copy command.
+  Simulate delayed A after B and ensure B stays visible. Simulate 503 then Retry.
+  Test “No deep audits yet” without a fabricated request, “Summary only” for quick/imported runs and “No local read history”.
+  Check exact Task 6 clipboard text, agent selection, independent attempts and verification toggles, path search and stable sorting.
+- [ ] Run `pnpm run test:app --runInBand --runTestsByPath test/client/route.test.ts test/client/coverage-view.test.tsx test/client/run-view.test.tsx`.
+  Confirm Coverage navigation missing.
+- [ ] Add routes and session links with the existing URL construction, theme and repo header. Render availability before totals.
+  Load only the summary and first page at entry. Render the default planned/actual table and next summary together.
+- [ ] Implement agent, dimension, attempts, verification, confidence, history and version filters, searchable sorted files, paged tree/table,
+  accessible signals, shard drill-down and next-plan transitions. A preview stays anchored across history filters. Show unavailable reasons.
+- [ ] Repeat tests and `pnpm typecheck`. Check accessible narrow and desktop behavior. Leave visual comparison open until the mock handoff.
+- [ ] Commit `feat(board): add coverage investigation and next-run preview`.
+
+### Task 11 — Inspect individual lines without uploading source
+
+**Files:** Create `client/src/views/Coverage/{LineExplorer.tsx,local-source.ts}` and
+`test/client/{coverage-lines.test.tsx,local-source.test.ts}`. Modify `client/src/views/Coverage/{CoverageView.tsx,Coverage.css}`.
+
+**Interfaces:** `matchSource(file:File,expected:{sha256:string,lines:number}): Promise<SourceResult>`,
+`LineExplorer` receives a versioned file key, selected interval and history page. No content leaves the browser.
+
+- [ ] **Red.** Verify band navigation at boundaries 49/50, 100/101 and 150/151, per-line run counts, missing evidence,
+  inferred styling and exact overlap history. Test UTF-8, trailing newline, CRLF, no final newline, empty file, changed bytes
+  with equal line count, invalid UTF-8, oversized input and stale navigation. Assert zero source network requests.
+- [ ] Run `pnpm run test:app --runInBand --runTestsByPath test/client/coverage-lines.test.tsx test/client/local-source.test.ts`.
+  Confirm no line explorer.
+- [ ] Test the minimap, range selection, bands 0, 1, 2–3, 4–9 and 10+, “Open local folder”, and file selection without directory support.
+  An uncertain revision cannot receive a source overlay even if the picked file matches the initial digest.
+- [ ] Implement minimap and range selection, keyboard navigation, counts and labels. Fetch overlapping events on selection only.
+  Bound mounted source rows to the viewport plus overscan. Preserve the active line in the hash.
+- [ ] Implement “Open local folder” with validated relative segments, required file picker fallback,
+  browser SHA-256 over original bytes and spec 6 source limits. Discard mismatches and stale asynchronous results.
+  No HTML injection or persistent handle. Provide a line-only mode when source access is unsupported.
+- [ ] Repeat Jest, `pnpm typecheck` and `pnpm run build:client`. Expect correct bands with or without a matching source.
+- [ ] Commit `feat(board): inspect line-level read history and verified local source`.
+
+### Task 12 — Prove the release and document it
+
+**Files:** Create `skills/audit/test/observability.test.mjs`, `test/coverage-benchmark.mjs` and
+`test/server/coverage-release.e2e.test.ts`. Modify `README.md`, `docs/subsystems/{run-json,coverage-json,improve-json}.md`
+and `CLAUDE.md`. Keep lasting contracts in existing docs. Refresh their provenance stamps using the repo workflow.
+
+**Interfaces:** End-to-end use Tasks 1–11 with unchanged `/audit deep` and `/improve` entry points. No manual evidence upload.
+
+- [ ] **Compatibility.** Run Task 1's frozen scenario through the full new path. Compare ledger, scores and dispatch bytes to
+  the stored pre-feature outputs after normalizing only fixture path prefixes. Confirm a deliberate one-byte dispatch difference fails.
+  Require the built worker and API to show golden bands, a missed assignment, a correctly classified sample and a matching verification.
+- [ ] Add a separate missing-shard fixture that passes only on the expected missing-evidence signal. Confirm no duplicate UUID or membership
+  after interrupted publication and resume. Run `pnpm run build:server`, `node --test skills/audit/test/observability.test.mjs` and
+  `pnpm run test:app --runInBand --runTestsByPath test/server/coverage-release.e2e.test.ts`. Both fixtures must pass.
+- [ ] Implement the seeded benchmark at the scale in spec 6. Run `pnpm build` then `node test/coverage-benchmark.mjs`.
+  Collect 20 warm samples, p95, memory, OS, CPU, Node/SQLite versions, row counts, database size and query plans.
+  Resolve missing indexes or unbounded loads before repeating. Re-run Task 1's Docker smoke and a closed-database backup/restore.
+- [ ] Run the positive end-to-end commands, `pnpm typecheck` and
+  `node --test skills/audit/test/contract-docs.test.mjs skills/improve/test/contract-docs.test.mjs`.
+  Run impacted test suites and use CI for the full gate. Verify the docs explain privacy, recovery, runtime minimum, machine-local
+  history, version mismatch, selection limits, supported tool evidence, preview assumptions and troubleshooting.
+- [ ] In a fresh disposable project with the new skill installed, perform one authorized deep audit with the board stopped.
+  Start the board with the same home. Inspect one actual trace against line detail, then run the copied verification command.
+  Record predicted and recomputed per-dimension counts, agreement, unchanged ledger checksum, unchanged report count and no second
+  model session. Exercise another round only via fixtures. Record any missing live evidence honestly.
+- [ ] Commit `test(coverage): verify one-run observability and document operation`.
+
+## Release gate
+
+Require the Docker concurrency result, scripted end-to-end tests, measured performance, board check and one real deep audit with
+matching planning-only verification. A green replay proves the stored schedule matches the unchanged planner inputs.
+The explicit four-file expectation and independent interval oracle establish the separate policy and arithmetic checks.
+If evidence is insufficient, expose the gap and leave that acceptance item open.

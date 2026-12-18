@@ -1,0 +1,329 @@
+# Audit observability and next-run preview
+
+Draft for review · 2026-12-18 · [Implementation plan](../plans/2026-12-18-audit-observability.md)
+
+## 1. Decision and acceptance test
+
+After one deep audit of a new repository, a reader can select any file in the audit scope and explain why it was picked, which lines were
+returned to each auditor, which were repeated or missed, what the ledger kept, and what the next ordinary deep run would schedule.
+The reader can check the prediction with a local command that runs **zero agents**. A second paid audit is never part of acceptance.
+
+The first release includes capture, durable SQLite history, planned versus actual, a file tree and line explorer, anomaly filters, the preview,
+and a separate planning-only check. The same release supports comparing N completed deep audits, including those from improvement rounds.
+One run is enough to find overlap within a run and predict reassignment. Observed cross-run recurrence needs distinct runs.
+No claim of comprehension, dollar savings, or future agent behavior follows from seeing a line returned.
+
+Today [reads.mjs](../../../skills/audit/reads.mjs) unions ranges per auditor. [record.mjs](../../../skills/audit/record.mjs) then merges shards,
+applies a 50% threshold and updates current coverage. A file can be credited incidentally, retain an older entry, or be listed after a grep
+non-hit. The run's page shows aggregates. These are different questions. Preserve the evidence that explains how one became the other.
+
+**Keep unchanged** the grading and provisional rules, read threshold, sample and budget policy, audit prompts, improvement stop rules,
+agents-dashboard workflow, report names and ledger contract. Existing CLI audits work with the board stopped.
+Live streaming, forecasting several hypothetical rounds, retroactive reconstruction from aggregate reports, and cross-machine sync are later work.
+
+## 2. Storage decision
+
+Use a local SQLite database per registered project and scope under `AM_HOME`. This replaces the proposed permanent per-run reads JSON files.
+Keep Git-tracked Markdown, run JSON and `audits/coverage.json` for report history, reconciliation and scheduling. Temporary checkpoint files
+remain part of recovery. The scheduler never consults the observability database. Losing it loses local detail, never a grade or the next assignment.
+
+| Candidate | What it buys us | Cost in this workflow |
+|---|---|---|
+| SQLite | Embedded SQL, offline CLI writes, no daemon | One writer per project. Local history. Verify Docker locks. |
+| PostgreSQL | Central locking, shared history and concurrent writers | Requires service availability or an offline queue. |
+| MongoDB | Flexible documents for heterogeneous traces | Still needs event splitting, indexes, retry reconciliation and cross-collection queries. |
+
+Assume one developer, several local repos, parallel agents and occasional simultaneous loops. Batch each finished run in one short
+transaction. Prefer PostgreSQL if the board becomes a shared service, measurement shows sustained writer contention, or the real Docker lock
+test fails. Revisit MongoDB if retaining heterogeneous documents becomes the primary requirement. No ORM or generic multi-database framework.
+Keep SQL behind a writer and a reader with a shared versioned contract. An existing reliable team PostgreSQL deployment would change the tradeoff.
+
+### Runtime and reliability
+
+- Node 22.13+ with `node:sqlite` for evidence, loaded lazily. Node 24 in Compose. Skills remain zero-dependency Node ESM.
+  Existing commands on a runtime without SQLite warn once and complete without detail. No server boot dependency on transcript or scheduler code.
+- Resolve home like `registryFile`. Use `coverage/<key>.sqlite` where key is SHA-256 of UTF-8 `JSON.stringify([identityOf(repo),scope])`.
+  Use the registry's canonical path and exact scope on the board. The checkout used to read files remains the actual worktree.
+  Use owner-only directory and file permissions where supported. Reject links and non-regular database paths. Tests always set a temporary `AM_HOME`.
+- Only host skill code creates, migrates or writes. The API opens existing databases read-only with `query_only=ON`.
+  Use rollback journal `DELETE`, `foreign_keys=ON`, `trusted_schema=OFF`, `synchronous=FULL` on writes, bound parameters and transactions.
+  Avoid WAL shared memory across the host and Docker VM. Keep transcript parsing, hashing, planning and rendering outside transactions.
+  Writer uses `BEGIN IMMEDIATE` and a 2 s busy timeout. Retry busy once after 250 ms. Reader waits at most 100 ms then offers Retry.
+  Verify real cross-boundary locking before release. If locking is unreliable, block that deployment mode and revisit storage before shipping.
+- `PRAGMA user_version=1`. Create or upgrade from 0 transactionally only for an empty database. Unknown newer versions, damage and schema
+  mismatches get an explicit diagnostic. Never delete or recreate a user's database on error. Keep history until explicit removal.
+  Document offline backup and restore with readers and writers stopped and no hot journal. Registry removal and loop pruning leave history alone.
+  Copies of a repo on another machine and relocated paths have no linked local history by default. Display that fact.
+- No raw transcripts, commands, tool result text, source, prompts, credentials or absolute file paths in the database. Session identifiers are local.
+  No external analytics. The board keeps its read-only projects mount and existing agents-dashboard integration.
+
+## 3. Capture and persistence
+
+### 3.1 Plan
+
+At census time, retain a sorted inventory of paths from the existing walk in private state until publication. Use the same exclusions.
+Do not grow model-facing census excerpts. Distinguish files outside selected dimensions from skipped, deferred and missing files.
+The denominator is the union of measured dimension scopes, never the entire disk. An incomplete walk means incomplete inventory.
+
+At scope time, extend `computeScope` with an optional decision observer. Capture initial classification, cause, prior entry
+(kind, version, run, tier, template), baseline availability, and final bucket after `pickReadSet`. Preserve the seven existing buckets.
+Reasons include first review, listed below threshold, content change, docs freshness or budget, rubric or tier, changed dependency,
+unknown baseline with an edge, sample, valid skip and budget deferral. Preserve the pre-budget reason for deferred paths.
+Keep the original scope frozen on resume. Include exact line counts, content versions, raw byte SHA-256 for source matching, template hashes,
+git mode, commit, dirty flag, scope path and budget configuration. Compare bytes again at finalization. A missing or changed version is uncertain.
+
+Record actual dispatch file creation/reuse, census-only dimensions, missing dispatch and shard membership from `dispatch.mjs`.
+The presence of a plan alone does not establish that an agent ran. Store the dispatch digest, path count and byte size, never its body.
+Flag a reused dispatch inconsistent with the frozen plan. Track expected, dispatched and reporting shards separately.
+The tests census-only case, empty shards and grep non-hits are never automatically missed reads.
+For grep dimensions distinguish zero-cost non-hits from charged files. Show both full file lines and `fileCost` budget units (capped per file).
+An assigned file is a review target, not a promise to read every line. No invented line-level assignment.
+
+### 3.2 Evidence collected before merging
+
+Tap `readSpans` before `unionSpans`. Leave ledger inputs unchanged. One tool result can contain several files or several output fragments.
+Persist an ordered event per logical tool call, with zero or more file fragments. Use 1-based inclusive intervals. Deduplicate replayed transcript
+blocks by agent and tool-use id, preserve distinct calls with equal ranges and repeated emitted fragments within a call. Keep unique tool-call
+counts separate from line occurrences. Missing identifiers or conflicting replays produce diagnostics, never fabricated identifiers for joins.
+
+| Evidence | Rule |
+|---|---|
+| Observed | Successful numbered Read. Clamp contiguous sequences to the request and file length. Never fill gaps. |
+| Inferred | Supported shell output or mapped saved-output reads. Count recoverable lines per retrieval. Treat ambiguous truncation as unknown. |
+| Search | Record attributable search separately. Grep matches and filtered output earn zero read coverage. |
+| Failed or unknown | Count errors, missing results, unsupported commands, parse gaps, unavailable transcripts and version drift. Never guess ranges. |
+
+Keep `checkpoint.mjs`'s existing spans for the ledger. Add resumable private evidence per attempt beside them, outside `spans/`.
+Capture successful and interrupted auditors and skeptics when an id is available, including retries. Store role, dispatch key, attempt order,
+accepted checkpoint flag, session reference when known, and `transcriptUsage` once per agent. A skeptic has no assigned file budget.
+The accepted auditor determines assignment fulfillment. All observed attempts contribute to effort. Show failed attempts separately.
+When a reply is entered manually or a shard has no trace, its evidence is unavailable. An unassigned incidental read never fills a missing
+shard's evidence. Missing ids can only be reported as gaps. Exclude main-session activity, census tools, fix sessions and CI from auditor totals.
+
+### 3.3 Durable publication and recovery
+
+1. Before reading, clearing or resuming state, acquire an exclusive claim outside that directory keyed by its state path. Store the exact
+   physical invocation path, random owner token and owning host session PID plus process start identity. Never use the short-lived CLI PID.
+   Live or unverifiable ownership blocks takeover. A verified dead owner allows atomic reclaim after rechecking the token.
+   A path collision with a different physical checkout refuses reuse. Independent worktrees have independent claims. Guard transitions with
+   a short `withFileLock` section, never the full audit. Owner-check every cleanup and release on normal exit or a deliberate pause.
+   Also claim the real physical destination (resolved package directory plus `audits`) before choosing or reusing a report path.
+   All publishers, including quick audits and resumes, hold this second claim through ledger finalization and preview capture.
+   Use the same owner rules, always state first, destination second. Contention preserves checkpoints and postpones publication.
+   Recheck that a resumed report slot still belongs to this run under the claim. Refuse an occupied or ambiguous slot, never overwrite.
+   A root invocation choosing a package and a direct package invocation share that destination. Separate physical worktrees do not.
+   Store a random UUID in private state once for each new deep audit. Copy it into optional `run.evidenceId` in run JSON.
+   It links a portable report to machine-local evidence without depending on timestamp uniqueness, report suffix, worktree or branch.
+   A resume reuses it. Older state without original evidence gets explicit gaps. Quick and imported runs remain aggregate-only.
+2. Keep `record.mjs --dry-run` free of permanent writes. The report and ledger follow today's order. On real finalization collect the actual
+   before/after ledger delta and any divergence from dry-run statistics. Generate the preview as described in section 4. Save evidence even when preview fails.
+   On ledger failure record the failure and no preview, retaining today's error status. Surface a visible warning for every missing stage.
+3. Before replacing the ledger, atomically journal the input facts, prior ledger and dry-run statistics, intended ledger bytes and stage
+   in private state. Resume by comparing on-disk bytes against the intended and prior digests (including absence). Matching intended bytes
+   skip replacement. Matching prior bytes permit the original write. Other bytes mean conflict. Preserve both sides and withhold the preview.
+   After replacement, freeze the preview or its failure in the journal before SQL. After a crash in between, verify the original inputs
+   before planning again. On drift record a gap. Never use a later checkout to reconstruct earlier observations.
+4. Insert all facts atomically. Digest sorted facts excluding publication time. Identical retries are no-ops. Reject conflicting content.
+   Only explicit recovery with the same attempt digest may upgrade a failed ledger outcome. Keep the SQL package until confirmed commit
+   or verified transfer to `AM_HOME/coverage/pending/<evidenceId>/` (0700). Retry with `node skills/audit/evidence.mjs retry <evidenceId>`.
+   Validate identity, schema and digest. Remove that package only after commit. SQL retry never writes a ledger.
+   A failed ledger has a separate recovery journal in `AM_HOME/coverage/recovery/<evidenceId>/` (0700), retained even after SQL success.
+   Keep the prior and intended bytes, attempt and dispatch digests, frozen facts and destination identity. Verify the copy before cleanup.
+   Print `node "$AUDIT/evidence.mjs" recover-ledger <evidenceId> --repo .`. On explicit recovery, reclaim the destination, validate the
+   matching report, original checkout and digests, then apply step 3's byte comparison. Refuse conflict without destroying the journal.
+   Retire the recovery journal only after confirmed ledger success and committed SQL upgrade. A stale SQL retry cannot downgrade success.
+   Evidence failure never invalidates a report or rolls back scheduling. On staging failure warn about the recovery gap, keep the state
+   and skip normal cleanup. Mark that state for recovery only so the next audit cannot resume it as unfinished model work.
+5. The board first resolves a registered row and its distinct reports using existing duplicate-id rules. Match project, scope, evidence UUID,
+   run id and commit. Unmerged worktree evidence stays local until a matching report is visible. A renamed report still resolves.
+   An improvement round reusing a previous audit references it without duplicating events. Capture loop id, round and parent session when known
+   from the driver, including final audit-only rounds. Show missing associations explicitly. Use existing session link conventions.
+
+### 3.4 Logical schema
+
+Use strict tables with foreign keys for child rows. `e` below is the evidence UUID. Primary keys appear first in parentheses.
+Use bounded integers for ordinals and line numbers. Missing facts are null. Store local paths relative to the audited root in POSIX form.
+
+| Table | Key and payload |
+|---|---|
+| runs | (e), run_id, scope, commit_sha, dirty, git_mode, captured_at, input_digest, ledger_digest, ledger_status, preview_status |
+| runs (continued) | inventory_status, policy_version, parent_session, surface |
+| runs (additional fields) | actual_inputs, next_inputs (planning fingerprints), observed_at (publication time), attempt_digest |
+| files | (e, file_id), path unique within e, version, byte_sha256, lines, inventory_state, version_state |
+| decisions | (e, phase, dim, file_id), initial_reason, bucket, cause, baseline_state, grep_hit, budget_units |
+| decisions (continued) | prior_kind, prior_run, prior_version, prior_tier, prior_tpl, resulting_kind, resulting_run |
+| decisions (credit) | ledger_lines, expected_disposition, exception_code |
+| dimensions | (e, phase, dim), mode, reason, template_hash, dispatch_state, target_lines, max_shards, sample_fraction, reserve_lines |
+| dimensions (selection) | tests_override (true, false, null if unknown or unrelated), census_only (true, false, null if unknown) |
+| shards | (e, phase, dim, k), dispatch_hash, dispatch_bytes, status |
+| assignments | (e, phase, dim, k, file_id), position in shard |
+| agents | (e, agent_id), role, dim, k, attempt, accepted, status, session_id, input_tokens, cache_read, cache_creation, output_tokens, peak_context, messages |
+| events | (e, agent_id, tool_id), ordinal, tool_kind, outcome, timestamp when available |
+| event_files | (e, agent_id, tool_id, file_id, kind), including empty, failed and search activity without ranges |
+| spans | (e, agent_id, tool_id, fragment), file_id, lo, hi, confidence |
+| issues | (e, ordinal), code, optional phase, dim, k, file_id, agent_id, count |
+| rounds | (loop_id, n), e, reused, final, session_id |
+
+At publication, compute `ledger_lines` from the merged accepted ledger spans before cleanup. Retain the expected disposition
+(read, listed, retained, absent), exception and actual outcome for each file and dimension. A 100-line Read returning only lines 1 and 50
+has two observed lines but 50 ledger lines under the existing parser. Explain this difference separately from an incorrect ledger write.
+
+Use phases `actual` and `next`. Keep multiple assignment rows so overlapping shard membership remains detectable.
+Index files by (path, byte_sha256, e), decisions by (e, phase, dim, bucket), assignments by (e, file_id, phase),
+spans by (e, file_id, lo, hi), agents by (e, dim, k), and rounds by e. Store intervals, never one database row per source line.
+Persist only reason codes and safe structured values for diagnostics. The board supplies explanations.
+
+## 4. Next-run preview and independent check
+
+The preview is a **snapshot at audit completion**. Its question is “What would the next ordinary deep audit of these dimensions schedule
+with this census, checkout, policy and newly written ledger?” It remains historical even after a merge, an edit or another audit.
+It does not predict prompt size, actual reads, model cost, future fixes, or whether an improvement loop will choose to reuse a report.
+
+- After successful final ledger write, read it back with `readLedger` and compare its digest with the intended serialized ledger.
+  Use the original census, actual audited root, actual selected dimensions, matching rubric, `tier="deep"` and `full=false`,
+  even after a forced full run. Use the same `computeScope`, dependency resolver, sampling order, `pickReadSet`, `buildShards` and
+  decision observer. Never pass the original state directory to the scope CLI, which would return its cached plan.
+- Recheck HEAD, dirty state, captured path inventory excluding generated audits, scoped file hashes, relevant template hashes and ledger
+  digest around planning. Mark drift or unreadable inputs unavailable with a reason. Do not mix snapshots. Allow unchanged dirty trees and
+  non-Git snapshots under actual baseline rules. Explain conservative dependency selection on unknown baselines.
+  Mark missing dimensions individually. An absent ledger write never becomes a confident “everything skipped”.
+  Store the tests override and census-only decision. Reapply the no-runner, zero-tests and no-override rule to the fresh census.
+  Compare raw scheduler buckets and shards even for census-only dimensions. Suppress their effective assignments, auditor charges,
+  missed reads and reassignment totals in both phases. If the original override is unknown, mark the effective forecast unavailable.
+- Store each predicted bucket and shard, assignment reason and charged units. Derive the number of unique lines already seen in
+  reassigned files and the count of new files. Reassigned lines are potential overlap only. Keep sample, backfill, dependent and deferred counts distinct.
+  Show transitions such as “read 49/100 → listed → unread next run”, “read 50/100 → read → sampled” and “deferred → still deferred”.
+  Every eligible file belongs to exactly one final bucket per dimension. Selected files must match the shard union.
+- **Independent planning check** from the project's root, with the installed skill directory in `$AUDIT`, after one deep audit:
+
+  `node "$AUDIT/verify-preview.mjs" . --evidence <uuid>`
+
+  Resolve the matching report and local evidence. Use a fresh temporary state directory and a fresh ordinary census with optional expensive
+  runners disabled. Invoke the production `scope.mjs` entry point in that directory without `--full` for the saved dimensions. Never launch
+  agents, write the audited project, alter persistent state, invoke project scripts or touch the original checkpoints. Clean up the temp directory.
+  Set `GIT_OPTIONAL_LOCKS=0` before the first Git call and propagate it through census and scope so status cannot refresh the Git index.
+  Compare a digest of planning inputs (scope lists and hits, docs freshness and budgets, versions, templates, baseline and budget policy,
+  Git state, ledger, selected dimensions, tier, census-only flags and the requested `full` flag, always false for the preview).
+  Exclude volatile timestamps, generated audit artifacts, the new run id and output filenames. Keep prior ledger ordering inputs.
+  A forced full comparison or other input drift, including unavailable required measurement inputs, yields **stale**.
+  For matching inputs compare normalized mode, reasons, seven buckets, numbered shard membership/order and charged units by dimension.
+  Print totals and the first 20 differing paths with expected and computed decisions. `--json` includes every difference.
+  Exit 0 for agreement, 1 for mismatch, 2 for unavailable/stale/invalid inputs. Show the command on the page with a copy action.
+- This check exercises persistence, fresh planning and comparison independently of the preview wrapper. It shares the scheduler, so it
+  cannot establish that the policy is correct. Use hand-computed fixture expectations for that. A future real run can compare its initial
+  plan with the prior preview when the same input digest matches. Never reclassify drift as a scheduler bug.
+
+## 5. Counting rules and anomaly detection
+
+Default to the selected run's accepted auditors, all dimensions, observed ranges only. Provide explicit toggles for inferred reads,
+other attempts and verification. Show excluded groups and missing evidence next to totals. Show all-attempt usage separately.
+Never label token usage per file or a percentage of tokens wasted. Token totals come from messages and include cache breakdown.
+Report unavailable agent costs as partial. Compare against run cost only for identical agent sets.
+
+For any filtered selection, group by `(path, byte_sha256)` within the project. Count each unchanged file version once in coverage
+denominators. A changed file gets separate rows by version. Never line up different revisions by line number.
+For comparisons anchored at a run, default to the anchor inventory and identical versions in earlier runs. Offer all versions explicitly.
+If the anchor lacks evidence, keep the selected run and show included and missing counts. Display “Anchor comparison unavailable”
+with no default denominator or forecast. Explicit all-versions mode may show partial earlier history. Apply this to loops and last N alike.
+Treat old and new paths as separate entries even when bytes match. Do not infer a rename.
+Unknown or drifting versions contribute only to separately labelled run-local effort. Exclude them from confirmed coverage, recurrence,
+streaks and source overlays even when their initial digest matches a prior version. Display the excluded file count.
+
+- L = sum of known in-scope file lengths. U = line count of the union of included ranges per version. T = sum of inclusive fragment lengths.
+  Repeated occurrences R = T − U. Coverage = U/L. Repeat share = R/T. Render zero denominators as “—”. Exclude out-of-scope reads from
+  both coverage operands and show their effort separately. Empty files can be touched with zero lines. Mark missing evidence as incomplete.
+  With partial evidence show known counts as lower bounds, never a definitive zero or a definitive repeat percentage.
+- Touch = a successful attributable read of a file, with an explicit empty-file case. Count distinct calls, distinct agents, distinct runs,
+  total line occurrences, repeated occurrences and distinct lines seen more than once independently. A failed call is an attempt only.
+  Unknown or unsupported calls without a path are counted at agent level. “No observed read” is a statement about evidence.
+- Build frequency bands by summing +1 at lo and −1 at hi+1, coalescing equal endpoints and including zero-frequency gaps.
+  File detail shows occurrences and distinct run counts per band. Track counts per active run to avoid counting two calls as two runs.
+  Sum unique numerators and denominators for folders. Never average percentages or add dimension percentages.
+- Partition repeated occurrences without inferring temporal order across agents. Let A be the sum of unique lengths per agent per run,
+  D the sum per dimension per run, B the sum per run, all at the same path/version. Then T−A is within-agent repetition,
+  A−D between agents of one dimension, D−B across dimensions and B−U across runs. Treat verification as a separate role group.
+  These add to R. Retries, sampling, dependency selection and verification are additional filter tags, not additive waste categories.
+
+**Golden example.** Three calls to a 200-line file, 1–100, 50–150, 1–100. T=301, U=150, R=151. Lines 1–49 appear twice,
+50–100 three times, 101–150 once and 151–200 zero times. Add a second run reading 1–10 of the same version. T=311, U=150,
+R=161 and only 1–10 have two distinct runs. Change one byte and the second run is a separate version.
+
+| Clickable signal | Predicate |
+|---|---|
+| Missing evidence | Expected shard has no accepted transcript evidence, failed parse, or unknown attempt. Show cause and affected files. |
+| Assigned with no observed read | Charged nonempty target, complete trace, no successful observed or inferred range for the assigned auditor. |
+| Overlap | Same (run, dimension, file) assigned to multiple shards, or actual same-version overlap between shard readers. Distinguish the two. |
+| Repeated within agent | T−A positive. Sort by repeated occurrences descending, then path. |
+| Outside assignment | Attributable file outside the reading auditor's shard. Explain skipped, deferred, other shard or outside scope. |
+| Ledger discrepancy | Expected disposition differs from the saved entry, or final and dry-run stats differ. |
+| Reassigned unchanged | Same version and dimension, previously read, picked again. Always show the scheduler cause and charge. |
+| Stuck | Same path, version and dimension deferred twice in succession or classified unread twice in succession. |
+
+Select the last N distinct deep reports up to and including the anchor, in existing report order. A loop uses measured round order through
+the anchor, counting reused evidence once. Evaluate streaks before display filters. A missing report or evidence, unmeasured dimension,
+absent file, uncertain version, changed bytes (including a later revert) or different outcome breaks the streak. Quick audits are outside
+the deep window. Do not infer a missing run from a date gap.
+
+## 6. Board and API
+
+Add Coverage beside State, Run and Trends in `RepoHeader`. Link from the run report card and preserve the selected run on return.
+**Mockups · reserved for the Claude design artifact.** Leave layout, visual hierarchy, styling and final controls open.
+The separate design pass covers Coverage and shared navigation in State, Run and Trends. Its approved output belongs in the
+[existing mock directory](../../design/mockups/). No mock creation or private artifact access is required for this review.
+The following describes behavior and information requirements. Preserve keyboard access, responsive use and text equivalents for colors.
+
+1. **Header.** Project, anchor run, date and commit. Single run, last N deep runs (1–50), or improvement loop.
+   Default to the newest non-imported deep report, including one missing local evidence. Never silently substitute an older run.
+   Resolve an absent anchor from the existing run list. With none eligible show “No deep audits yet” without requesting coverage.
+   Explicit quick or imported links show “Summary only” and the existing report link. Missing local data shows “No local read history”.
+   Show “8 of 10 runs have evidence”. A reused round counts once. Filters for dimension, shard/agent, role, confidence and versions.
+2. **Summary.** Evidence completeness first, touched/in-scope files, unique/eligible lines, repeats/total occurrences, assigned without reads,
+   usage, anomalies and a visible Next run summary. Selecting a metric explains its denominator and opens the corresponding rows.
+3. **Plan versus actual.** Per dimension and shard show assigned files and charge, dispatched bytes, trace state, unique lines, repeats,
+   incidental lines, missed targets, token breakdown and parent Session link when available. Expand to files. Show ledger credit alongside
+   observed reads. Never compare a capped budget to uncapped coverage as if they were interchangeable.
+4. **Files.** Searchable tree and sortable flat list. Columns for version, lines, coverage, calls, runs, repeat count, plan, actual credit
+   and next decision. Default to largest repeat count. Pin incomplete evidence and missed targets via filter chips. Preserve back navigation.
+   A file opens compact line bands, a frequency gutter (0, 1, 2–3, 4–9, 10+), minimap, range selection, and drill-down to individual
+   events, agents, roles, confidence, assigned reason and run. Distinguish missing evidence, zero and inferred coverage.
+5. **Source.** Line numbers and counts work from the database alone. Offer “Open local folder” where supported and a file picker fallback.
+   Read only a selected relative file on demand in the browser, compare its raw SHA-256 and length before rendering, and discard bytes
+   on navigation. No source upload, server file-reading endpoint or persisted browser handles. Mismatch or missing source keeps the heatmap
+   and offers a matching historical file. Limit preview to 2 MiB of UTF-8 text, render plain text, virtualize long files.
+6. **Next run.** Always tied to the anchor, independent of history filters. Show assumptions, comparison status if available,
+   seven totals, sharded charge, overlap, per-file transition and verification command. A prominent warning explains unavailable previews.
+   The verification CLI is read-only and shows its result in the terminal. The board compares actual later plans only if stored inputs match.
+
+### Read-only contract
+
+Use `GET /api/rows/:id/coverage/:runId` with suffixes below. Resolve row and run from existing records. No client strings become paths or SQL.
+Range selects `last=1..50` or `loop=<id>` exclusively. Optional `dim`, `agent` (single run), `confidence=observed|both`,
+`attempts=0|1`, `verification=0|1` (both default 0), `versions=anchor|all`. Attempts adds all auditor retries. Verification adds skeptics.
+A positive 1-based `shard` requires `dim` and selects that shard's eligible auditor attempts. Unassigned skeptics stay outside shard totals.
+Reject conflicting single-agent and shard selectors. Bind all values. Explicitly whitelist sort and signal codes.
+
+| Suffix | Result |
+|---|---|
+| none | Status, included and missing run ids, version counts, totals, signal counts, shard rows, available loops, preview summary and verification command |
+| `/files` | Bounded page of folders/files with counts, decision, credit and next reason. Query by parent or flat, path substring, signal, sort and offset. |
+| `/file` | Selected path/version's bands and ledger history. Page events by intersecting range with `lo` and `hi`. Exclude source and raw tool data. |
+| `/next` | Anchor assumptions, decision totals, filtered page of current → next transitions, shard and cause. |
+
+Return 400 on invalid filters, 404 on unknown row/run/file, 200 with typed missing, partial, unsupported, stale or corrupt states for known runs,
+503 with retry guidance on transient database contention. No data loss hidden as an empty success.
+Default page size 100, max 250. Sort deterministically with path/version tie-breaks. Cancel stale client requests. Never load evidence on
+ordinary Overview, State, Run or Trends requests. Execute expensive reads off the API event loop. Keep statements short and close handles.
+Measure a seeded 30-run history (1,000 files, 10,000 spans per run) and a 100,000-line file. Target warm summary under 2 s and
+first file-detail page under 500 ms on the developer machine. Record hardware, p95 over 20 reads, storage and peak memory before release.
+
+## 7. Release evidence
+
+- One clean, previously unaudited Git fixture, one deep run. Check a missed path, a repeated range and a sampled or skipped path against
+  captured results. If a real agent produced no such case, exercise it with the deterministic transcript fixture. Never manufacture live results.
+- Run the planning-only check. Expect exact agreement for every eligible dimension, no new report, no new agent, unchanged ledger and source.
+  Use a deliberately altered expected shard in a test database to prove the check can fail. Edit an input in a fixture and expect stale.
+- Run synthetic histories for repeated, modified, deferred, reused, missing and resumed work. Verify the golden example, series and version splits.
+  Compare frozen outputs of the pre-feature ledger, scores and dispatch for the same fixture. The optional evidence UUID is the only report addition.
+- Exercise board stopped, database unavailable, locked, corrupt, worktree removed, report renamed, unsupported runtime and a real host/Compose
+  concurrent read/write with interrupted publication. No partial run can appear complete. Back up and restore a closed test database.
+- [Implementation and verification sequence](../plans/2026-12-18-audit-observability.md).
