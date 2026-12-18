@@ -480,3 +480,31 @@ test("Bash: a script word full of glob and regex characters is not a glob and ne
   const m = spansOf(jsonl(bash(cmd, { cwd: ROOT })), LOOP_LINES, { files: FILES });
   assert.deepEqual([...m.keys()], ["src/a.ts"]);
 });
+
+// --- globRegex rules (2026-12-17 audits: only `*` inside one directory was pinned) --------------------------------------------------------------------
+
+const GLOB_FILES = ["src/ab.ts", "src/abc.ts", "src/a.ts", "src/b.ts", "src/c.ts", "src/.x.ts", "src/[id].tsx", "src/[xy.ts"];
+const globbed = (cmd, files = GLOB_FILES) => [...spansOf(jsonl(bash(cmd, { cwd: ROOT })), {}, { files }).keys()].sort();
+
+test("Bash glob: ? matches exactly one character", () => {
+  assert.deepEqual(globbed("cat -n src/a?.ts"), ["src/ab.ts"]);
+});
+
+test("Bash glob: [ab] is a class and [!a] negates it", () => {
+  assert.deepEqual(globbed("cat -n src/[ab].ts"), ["src/a.ts", "src/b.ts"]);
+  assert.deepEqual(globbed("cat -n src/[!a].ts"), ["src/b.ts", "src/c.ts"]);
+});
+
+test("Bash glob: * and ? never match a leading dot", () => {
+  assert.deepEqual(globbed("cat -n src/*.ts"), ["src/[xy.ts", "src/a.ts", "src/ab.ts", "src/abc.ts", "src/b.ts", "src/c.ts"]);
+  assert.deepEqual(globbed("cat -n src/?x.ts"), []);
+});
+
+test("Bash glob: [id].tsx with no i.tsx or d.tsx stays literal and reads the bracketed file; a match wins over the literal", () => {
+  assert.deepEqual(globbed("cat -n src/[id].tsx"), ["src/[id].tsx"]);
+  assert.deepEqual(globbed("cat -n src/[id].tsx", [...GLOB_FILES, "src/d.tsx"]), ["src/d.tsx"]);
+});
+
+test("Bash glob: an unclosed [ is a literal bracket", () => {
+  assert.deepEqual(globbed("cat -n src/[x*.ts"), ["src/[xy.ts"]);
+});
