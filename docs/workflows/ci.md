@@ -10,7 +10,7 @@ Both are thin callers of [futin/release-kit](https://github.com/futin/release-ki
 |---|---|
 | `ci / checks` | `node bin/ci-scope.js`: `pnpm typecheck`, `pnpm build`, `pnpm test` (both suites), or a scoped subset for a docs-, audits- or skills-only PR (§Scoped checks) |
 | `ci / pr-title` | the PR title is a Conventional Commit; on `feat` / `fix` / `perf` the body's `## What's new` section is not empty |
-| `ci / skills` | nothing here — no `skills-command` is passed, because `pnpm test` already runs the skill suite; it reports green |
+| `ci / skills` | nothing here — no `skills-command` is passed, because `bin/ci-scope.js` runs the node skill suite whenever the PR changes skills (and `pnpm test` runs it on a full run); it reports green |
 | `tests-sync / check` | PRs only (a push to `main` has no base to diff, so it reports green there). Installs and runs the plan's suites with coverage (`.tests-sync/plan.json`), then fails when a suite fails or a source the PR changed is below the plan's thresholds (lines 80, branches 70). A PR that touches no plan source, test-side file, `config` file or the plan runs no suite and passes. Fix: add tests; `node skills/tests-sync/tools/tests-sync.mjs check --base origin/main --measure` reproduces it locally |
 
 `## What's new` lives in `.github/pull_request_template.md`. To release a PR with nothing user-visible, write `None` (or `None — <reason>`) on its own line
@@ -118,5 +118,5 @@ drawer. With no tag, or a failed read, there is no chip.
     - package.json
     - bin/ci-scope.js
   kind: workflow
-  verified: 20ed80598ca794bc8c281dad7daa12d6a3cdbce6
+  verified: 68e47eeead2fd71a624f208cfeda757e85270556
 -->

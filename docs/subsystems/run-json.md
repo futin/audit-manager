@@ -173,10 +173,10 @@ A keyed `carried-unchanged` finding is one the census could not re-check this ru
 
 ## Cost
 
-`{ agents, auditors, skeptics }` and, when the auditors ran as a plugin agent, `auditorAgent`. `agents` counts the agent ids in `$STATE/agents.json`. `auditors`
-and `skeptics` each sum their agents' transcripts: `{ inputTotal, input, cacheRead, cacheCreation, output, messages }`, counted once per `message.id` (a
-transcript repeats a message's usage on every content-block record). `inputTotal` = `input` + `cacheRead` + `cacheCreation`. An agent whose transcript cannot be
-found is counted in `agents` but adds no tokens; `runjson.mjs` says so on stderr.
+`{ agents, auditors, skeptics }` and, when any auditor's meta file names an `agentType`, `auditorAgent`. `agents` counts the agent ids in `$STATE/agents.json`.
+`auditors` and `skeptics` each sum their agents' transcripts: `{ inputTotal, input, cacheRead, cacheCreation, output, messages }`, counted once per `message.id`
+(a transcript repeats a message's usage on every content-block record). `inputTotal` = `input` + `cacheRead` + `cacheCreation`. An agent whose transcript cannot
+be found is counted in `agents` but adds no tokens; `runjson.mjs` says so on stderr.
 
 Four optional fields, absent on records written before them:
 
@@ -216,5 +216,5 @@ Four optional fields, absent on records written before them:
     - server/src/rows/
     - shared/types.ts
   kind: subsystem
-  verified: 20ed80598ca794bc8c281dad7daa12d6a3cdbce6
+  verified: 68e47eeead2fd71a624f208cfeda757e85270556
 -->

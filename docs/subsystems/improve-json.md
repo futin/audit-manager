@@ -16,6 +16,8 @@ A field a consumer needs and this page lacks is added here first, then to the co
 ## loop.json
 
 Rewritten atomically (a temp file in the same directory, then `rename`) at every phase change, so a driver killed mid-write leaves the previous file whole.
+A Measure's `loop.json` is created exclusively (`createLoop`: the temp file is hard-linked, which fails if one exists), so a repeated `loop.mjs measure`
+for the same loop id changes nothing, starts no second driver and exits saying what the existing loop is doing.
 A loop is *running* while it has no `outcome` and its recorded `pid` is alive (signal 0; a pid the OS refuses to signal still exists). `abandon` on a running loop sends that pid SIGTERM; the driver ends the loop `stopped` with the reason "abandoned while running", or, if the pid is still alive after 30 s, `abandon` writes that outcome itself.
 
 | Field | Type | Meaning |
@@ -253,5 +255,5 @@ The post-merge repair (the driver's last-window check, `repairLastWindow` in `sk
     - skills/improve/loop-round.mjs
     - skills/improve/loop-cli.mjs
   kind: subsystem
-  verified: 20ed80598ca794bc8c281dad7daa12d6a3cdbce6
+  verified: 68e47eeead2fd71a624f208cfeda757e85270556
 -->
