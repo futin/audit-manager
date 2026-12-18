@@ -49,10 +49,12 @@ function stubCli(serveExit = 0): { cli: string; log: string } {
 
 const calls = (log: string) => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n') : []);
 
-function listen(): Promise<Server> {
-  return new Promise((resolve) => {
+/** A loopback listener; a bind error rejects instead of leaving the test to hang until Jest's timeout. */
+function listen(port = 0): Promise<Server> {
+  return new Promise((resolve, reject) => {
     const server = createServer();
-    server.listen(0, '127.0.0.1', () => resolve(server));
+    server.once('error', reject);
+    server.listen(port, '127.0.0.1', () => resolve(server));
   });
 }
 const portOf = (server: Server) => (server.address() as { port: number }).port;
@@ -164,6 +166,15 @@ describe('bin/tailnet.js', () => {
 
     expect(status).toBe(0);
     expect(stdout.trim()).toMatch(/ serve status$/);
+  });
+
+  it('listen() rejects on a bind error instead of hanging', async () => {
+    const held = await listen();
+    try {
+      await expect(listen(portOf(held))).rejects.toMatchObject({ code: 'EADDRINUSE' });
+    } finally {
+      await close(held);
+    }
   });
 
   it('exits 2 with usage on an unknown command', () => {

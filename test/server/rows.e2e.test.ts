@@ -79,7 +79,11 @@ describe('rows API', () => {
     const { rows } = (await get('/api/rows').expect(200)).body;
     expect(rows[0]).toMatchObject({ state: 'ok', runCount: 1 });
     expect(rows[0].unreadable).toEqual([{ file: '2026-11-30-audit.json', cause: expect.stringMatching(/^cost\.auditors /) }]);
-    await get(`/api/rows/${rowId(p)}/state`).expect(200);
+    const s = (await get(`/api/rows/${rowId(p)}/state`).expect(200)).body;
+    // The state stands on the one readable record: the unreadable 11-30 record adds no measurement and moves no basis day.
+    expect(s.rowState).toBe('ok');
+    expect(s.state).toMatchObject({ basis: { size: 1, first: '2026-11-29', last: '2026-11-29' }, overall: { grade: 'A', score: 92, heldBy: 'fe-be' }, open: { C: 0, I: 1, M: 5 } });
+    expect(s.state.measurements).toHaveLength(1);
     const t = (await get(`/api/rows/${rowId(p)}/trends?last=all`).expect(200)).body;
     expect(t).toMatchObject({ unreadable: 1, total: 1 });
     const runs = (await get(`/api/rows/${rowId(p)}/runs`).expect(200)).body;
@@ -102,6 +106,9 @@ describe('rows API', () => {
     writeRegistry(home, [entry(p)]);
     const [row] = (await get('/api/rows').expect(200)).body.rows;
     const id = rowId(p);
+    // The row draws the repo's state, folded from the record's scores (four dimensions at 70, bugs not measured), not the record's printed D 52.
+    expect(row).toMatchObject({ id, state: 'ok', runCount: 1, unreadable: [], latest: { runId: '20261129T090000-aaaaaaa', open: { C: 0, I: 1, M: 5 } } });
+    expect(row.repoState).toMatchObject({ overall: { grade: 'C', score: 70, heldBy: null }, prior: null, delta: null });
     expect((await get(`/api/rows/${id}/runs`).expect(200)).body[0].overall).toEqual({ grade: 'D', score: 52, heldBy: 'bugs', regraded: null });
     expect((await get(`/api/rows/${id}/runs/20261129T090000-aaaaaaa`).expect(200)).body.regraded).toBeNull();
   });
@@ -245,6 +252,10 @@ describe('rows API', () => {
     const p = makeRepo(root, 's', [{ file: '2026-11-30-audit.json', run }]);
     writeRegistry(home, [entry(p)]);
     const rows = (await get('/api/rows').expect(200)).body.rows;
+    // A record with no scores still lists: its open count, and a state that measured nothing and has no grade.
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ state: 'ok', runCount: 1, unreadable: [], latest: { runId: run.runId, open: { C: 0, I: 0, M: 1 } } });
+    expect(rows[0].repoState).toMatchObject({ overall: { grade: null, score: null, heldBy: null }, lastMeasured: { runDay: '2026-11-30', dims: [] }, prior: null, delta: null });
     const d = (await get(`/api/rows/${rowId(p)}/runs/${run.runId}`).expect(200)).body;
     expect(d.mode.label).toBeNull();
     const t = (await get(`/api/rows/${rowId(p)}/trends?last=all`).expect(200)).body;

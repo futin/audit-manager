@@ -109,11 +109,12 @@ describe('buildTrends', () => {
       finding('c', 'carried-unchanged', 'Critical', '2026-11-27'),
       finding('d', 'resolved', 'Critical', '2026-11-01'),
       finding('e', 'refuted', 'Critical', '2026-11-01'),
-      finding('f', 'carried-not-run', 'Important', '2026-11-27')
+      finding('f', 'carried-not-run', 'Important', '2026-11-27'),
+      finding('g', 'still-open', 'Minor', '2026-11-27')
     ];
     const t = buildTrends([rec(run)], { last: 'all' }, skill, 0, 0);
-    // `carried-not-run` is still open: its dimension did not run, so nothing resolved it.
-    expect(t.aging.map((a) => a.id)).toEqual(['b', 'c', 'f', 'a']);
+    // `carried-not-run` is still open: its dimension did not run, so nothing resolved it. `a` and `g` tie on day and severity, so input order decides.
+    expect(t.aging.map((a) => a.id)).toEqual(['b', 'c', 'f', 'a', 'g']);
     expect(t.aging[0]).toMatchObject({ runId: run.runId, firstSeen: '2026-11-20', claim: 'b', status: 'still-open' });
   });
 
@@ -133,12 +134,12 @@ describe('buildTrends', () => {
     expect(t.aging).toHaveLength(openCounts(run.findings).M);
   });
 
-  it('aging caps at 10 from 12 open findings', () => {
+  it('aging caps at 10 from 12 open findings, keeping the oldest 10', () => {
     const run = runAt('20261130T090000-aaaaaaa');
-    run.findings = Array.from({ length: 12 }, (_, i) => finding(`f${i}`, 'new', 'Minor', `2026-11-${String(10 + i).padStart(2, '0')}`));
+    // Newest first, so cutting to 10 before sorting would keep f2…f11 and drop the two oldest.
+    run.findings = Array.from({ length: 12 }, (_, i) => finding(`f${i}`, 'new', 'Minor', `2026-11-${String(10 + i).padStart(2, '0')}`)).reverse();
     const t = buildTrends([rec(run)], { last: 'all' }, skill, 0, 0);
-    expect(t.aging).toHaveLength(10);
-    expect(t.aging[0].id).toBe('f0');
+    expect(t.aging.map((a) => a.id)).toEqual(Array.from({ length: 10 }, (_, i) => `f${i}`));
   });
 
   it('a range starting mid-history carries from before it, and each column shows the state after its run', () => {
