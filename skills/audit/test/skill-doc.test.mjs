@@ -134,12 +134,14 @@ test("skills/docs-sync ships and names no path under ~/.claude/skills", () => {
   assert.deepEqual(stale, [], "a shipped file still names the skill by its old user-level path");
 });
 
-test("step 3's census excerpt hands the docs auditor docs.plan and docs.planError, which switch its dead-link rule off", () => {
-  const table = doc.slice(doc.indexOf("| Dimension | Census excerpt = |"));
-  const row = table.split("\n").find((l) => l.startsWith("| `docs` |"));
-  assert.ok(row, "step 3's excerpt table has no docs row");
-  assert.ok(row.includes("`docs.plan`"), "the docs excerpt row does not hand over docs.plan");
-  assert.ok(row.includes("`docs.planError`"), "the docs excerpt row does not hand over docs.planError");
+test("step 3 invokes dispatch.mjs with prior and census filing options and §0 resumes from saved inputs", () => {
+  const step = section("3.");
+  assert.ok(step.includes('node "$CLAUDE_SKILL_DIR/dispatch.mjs" --state "$STATE" [--prior <same path as reconcile.mjs>] [--census-filed tests]'));
+  assert.ok(step.includes("EXCERPT_FIELDS"));
+  assert.doesNotMatch(step, /with a short script|Dimension \| Census excerpt =/);
+  const resume = section("0.");
+  for (const input of ["conventions.md", "lists/", "dispatch.mjs"]) assert.ok(resume.includes(input), input);
+  assert.doesNotMatch(resume, /delete them and re-plan/);
 });
 
 test("the docs auditor's never-report-sync-state rule applies only with a docs-sync plan", () => {
