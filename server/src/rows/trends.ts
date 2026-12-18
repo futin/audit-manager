@@ -69,5 +69,6 @@ function agingItem(f: Finding, runId: string, firstSeen: string): AgingItem {
   if (f.verification !== undefined) item.verification = f.verification;
   if (f.fix !== undefined) item.fix = f.fix;
   if (f.cited !== undefined) item.cited = f.cited;
+  if (f.key !== undefined) item.key = f.key;
   return item;
 }
