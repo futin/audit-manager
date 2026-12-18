@@ -6,7 +6,7 @@
 - Tests: `pnpm test` runs both suites — `node --test` over `skills/audit/test/*.test.mjs` (fixture repos built in tmpdirs via
   `skills/audit/test/helpers.mjs`), `skills/docs-sync/tools/*.test.mjs`, `skills/tests-sync/test/*.test.mjs`, `skills/fe-arch/test/*.test.mjs` and
   `skills/improve/test/*.test.mjs`, and
-  Jest for `server/` and `client/`.
+  Jest for `server/`, `client/` and `bin/`.
 - Every CLI (skill and `bin/`) guards its main with `isMain(import.meta.url)` from `skills/audit/cli.mjs`, which resolves `process.argv[1]` through
   `fs.realpathSync`: the skill is reached through a symlink. Skill CLIs that take flags parse them with that file's strict `parseCli`, except
   `register.mjs` and `import-legacy.mjs`, which keep `node:util` `parseArgs` (they reject positionals; import-legacy prints the parse error), and
@@ -43,5 +43,5 @@
     - docker-compose.yml
     - .github/
   kind: index
-  verified: 20ed80598ca794bc8c281dad7daa12d6a3cdbce6
+  verified: 68e47eeead2fd71a624f208cfeda757e85270556
 -->

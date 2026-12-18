@@ -10,8 +10,9 @@ attention and whether it is getting better or worse.
 
 Claude Code plugin that holds five skills. `/audit` is a whole-repo weakness audit (architecture, FE/BE seams, DB, runtime, tests, docs drift, bugs, security)
 that writes one severity-ranked report with `file:line` evidence and a 0–100 score with an A–F letter per dimension. `/docs-sync` keeps reference docs in line
-with the code by each doc's provenance stamp, against `docs/.docs-sync.yml`. `/tests-sync` measures test coverage per source file and commits a stamp that gates
-PRs. `/fe-arch` reviews a frontend's architecture — module boundaries, layer leaks, cross-feature imports — and files only what names a
+with the code by each doc's provenance stamp, against `docs/.docs-sync.yml`. `/tests-sync` measures test coverage per source file and stamps it in a committed
+snapshot; CI gates each PR on coverage measured on that PR. `/fe-arch` reviews a frontend's architecture — module boundaries, layer leaks,
+cross-feature imports — and files only what names a
 concrete cost. `/improve` raises one dimension's grade unattended: a detached driver runs audit, fix, PR and squash-merge rounds until the target score is
 reached or a stop rule fires.
 
@@ -76,7 +77,7 @@ Both ports are published on `127.0.0.1` only. To reach the board from a phone on
 subcommands); it serves the same port number over Tailscale.
 
 A repo appears on the board once it is registered. `/audit` registers the repo it audits (a linked git worktree registers as its main checkout); to do it
-by hand:
+by hand (a folder under the OS temp dir is refused while `AM_HOME` is unset):
 
 ```bash
 node skills/audit/register.mjs --repo <path> [--scope <scope>]
@@ -118,7 +119,8 @@ zero-dependency.
 After changing an exported signature in `skills/audit/register.mjs`, run `pnpm types:skill` to regenerate the committed `register.d.mts` the board's
 types come from; a Jest test fails while the two differ.
 
-Every PR into `main` runs CI: typecheck, build, both suites, a Conventional Commits title check and the tests-sync coverage gate. Merged `feat` / `fix` /
+Every PR into `main` runs CI: typecheck, build and both suites (a docs-, audits- or skills-only PR runs a scoped subset), a Conventional Commits title
+check and the tests-sync coverage gate. Merged `feat` / `fix` /
 `perf` PRs ship in a nightly release. Details, including the PR body rules: [docs/workflows/ci.md](docs/workflows/ci.md).
 
 ## License
@@ -135,5 +137,5 @@ Every PR into `main` runs CI: typecheck, build, both suites, a Conventional Comm
     - skills/audit/register.mjs
     - skills/audit/import-legacy.mjs
   kind: readme
-  verified: 20ed80598ca794bc8c281dad7daa12d6a3cdbce6
+  verified: 68e47eeead2fd71a624f208cfeda757e85270556
 -->

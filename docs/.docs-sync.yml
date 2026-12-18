@@ -51,3 +51,9 @@ out-of-scope:
     reason: provenance of the vendored rules
   - path: .github/pull_request_template.md
     reason: PR template
+  - path: agents/
+    reason: plugin agent definitions, loaded by Claude Code at run time
+  - path: skills/tests-sync/references/
+    reason: the skill's reference prose, read by the skill at run time
+  - path: docs/superpowers/
+    reason: per-branch specs and plans, pruned after merge; lasting facts move into a real doc
