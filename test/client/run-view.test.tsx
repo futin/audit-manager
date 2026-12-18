@@ -784,7 +784,11 @@ describe('RunView findings', () => {
       fireEvent.click(within(docs).getByTitle("Show this dimension's findings below"));
       expect(pressed('Dimension')).toBe('docs');
       expect(pressed('Status')).toBe('New 1');
-      expect(scroll).toHaveBeenCalled();
+      expect(scroll).toHaveBeenCalledTimes(1);
+      // The receiver is the wrapper around the Findings list, so the scroll lands on the list and not on some other element.
+      const receiver = scroll.mock.contexts[0] as Element;
+      expect(receiver.contains(list())).toBe(true);
+      expect(receiver.contains(card)).toBe(false);
     } finally {
       delete (Element.prototype as Partial<Element>).scrollIntoView;
     }

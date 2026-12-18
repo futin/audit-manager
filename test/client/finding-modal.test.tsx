@@ -120,6 +120,9 @@ describe('FindingModal frame', () => {
     fireEvent.keyDown(b.dialog, { key: 'ArrowRight' });
     expect(b.onIndex).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Next finding' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Previous finding' }));
+    expect(b.onIndex).toHaveBeenCalledTimes(1);
+    expect(b.onIndex).toHaveBeenCalledWith(1);
   });
 
   it('keeps focus in the dialog when Next turns disabled at the last item', () => {
