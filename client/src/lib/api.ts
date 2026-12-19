@@ -55,7 +55,8 @@ export function getJson<T>(path: string, opts: RequestOpts = {}): Promise<T> {
 /**
  * One request under its own `AbortController`, aborted after `opts.timeoutMs` (default `REQUEST_TIMEOUT_MS`) or when the caller's signal aborts — forwarded
  * through an `abort` listener rather than `AbortSignal.any`, which jsdom lacks. Both the fetch and the body read race that abort, so a server that accepts
- * the connection and then stalls, before or during the body, still settles. The timer and the listener are cleared however the request ends.
+ * the connection and then stalls, before or during the body, still settles. A 2xx whose body cannot be read is `ApiDownError`, so a cut-off reply never
+ * resolves as an empty success. The timer and the listener are cleared however the request ends.
  */
 export async function sendJson<T>(method: string, path: string, body?: unknown, opts: SendOpts = {}): Promise<T> {
   const caller = opts.signal;
@@ -91,7 +92,8 @@ export async function sendJson<T>(method: string, path: string, body?: unknown, 
     try {
       text = await raced(res.text());
     } catch {
-      if (ctl.signal.aborted) throw failure();
+      // A 2xx whose body cannot be read is the connection dropping mid-reply, never an empty success; a non-2xx keeps its status-based mapping.
+      if (ctl.signal.aborted || res.ok) throw failure();
       text = '';
     }
     return parseReply<T>(res, text);

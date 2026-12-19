@@ -1,4 +1,4 @@
-import { ApiDownError, ApiError, LAUNCH_TIMEOUT_MS, REQUEST_TIMEOUT_MS, getJson, isAbort, postLaunch } from '../../client/src/lib/api';
+import { ApiDownError, ApiError, LAUNCH_TIMEOUT_MS, REQUEST_TIMEOUT_MS, dismissLive, getJson, isAbort, postLaunch, sendJson } from '../../client/src/lib/api';
 
 type Reply = { status: number; body: string };
 function reply({ status, body }: Reply) {
@@ -83,9 +83,19 @@ describe('api client request shape and unreadable bodies', () => {
   const unreadable = (status: number) => {
     (global as unknown as { fetch: unknown }).fetch = jest.fn(() => Promise.resolve({ ok: status >= 200 && status < 300, status, text: () => Promise.reject(new Error('reset')) }));
   };
-  it('a 2xx whose body read fails resolves undefined, like an empty body', async () => {
+  it('a 2xx whose body read fails is ApiDownError', async () => {
     unreadable(200);
-    await expect(getJson('/api/x')).resolves.toBeUndefined();
+    const err = await getJson('/api/x').catch((e) => e);
+    expect(err).toBeInstanceOf(ApiDownError);
+    expect(err).toMatchObject({ name: 'ApiDownError', message: 'The board API is not reachable.' });
+  });
+  it('a 2xx PUT whose body read fails is ApiDownError', async () => {
+    unreadable(200);
+    await expect(sendJson('PUT', '/api/settings', {})).rejects.toBeInstanceOf(ApiDownError);
+  });
+  it('an empty 204 body still resolves undefined', async () => {
+    reply({ status: 204, body: '' });
+    await expect(dismissLive('r1', { launchId: 'L1' })).resolves.toBeUndefined();
   });
   it('a 5xx whose body read fails is ApiDownError', async () => {
     unreadable(500);
