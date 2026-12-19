@@ -283,7 +283,7 @@ export function scan(root, opts = {}) {
   const sizes = [];
 
   for (const rel of files) {
-    if (/^index\.tsx?$/.test(path.posix.basename(rel))) totals.barrelFiles++;
+    if (/^index\.[jt]sx?$/.test(path.posix.basename(rel))) totals.barrelFiles++;
     const abs = path.join(absRoot, rel);
     const fromLayer = layerOf(rel);
     const text = stripComments(fs.readFileSync(abs, "utf8"));
@@ -358,6 +358,18 @@ export function renderText(m) {
 
 const USAGE = "usage: fe-metrics.mjs --root <dir> [--json]";
 
+/**
+ * The CLI's tsconfig search bound: the nearest directory at or above `root` holding `.git` (a directory, or a linked worktree's file), so a tsconfig
+ * outside the repository never lends it aliases; undefined (unbounded) outside any repository.
+ * @param {string} root
+ */
+function repoBound(root) {
+  for (let dir = path.resolve(root); ; dir = path.dirname(dir)) {
+    if (fs.existsSync(path.join(dir, ".git"))) return dir;
+    if (path.dirname(dir) === dir) return undefined;
+  }
+}
+
 if (isMain(import.meta.url)) {
   const args = parseCli(process.argv.slice(2), { root: { type: "string" }, json: { type: "boolean" } });
   if (!args || args.positionals.length > 0 || !args.values.root) {
@@ -366,7 +378,7 @@ if (isMain(import.meta.url)) {
   }
   let m;
   try {
-    m = scan(args.values.root);
+    m = scan(args.values.root, { stopAt: repoBound(args.values.root) });
   } catch (err) {
     process.stderr.write(`${err.message}\n`);
     process.exit(1);
