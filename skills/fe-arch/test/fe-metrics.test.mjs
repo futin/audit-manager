@@ -161,6 +161,22 @@ test("a folder import resolves to its index file's layer; index.ts is a barrel",
   assert.equal(m.totals.barrelFiles, 1);
 });
 
+test("index.js and index.jsx count as barrels like index.ts and index.tsx; other index names and extensions do not", () => {
+  const m = scan(
+    tree({
+      "components/index.js": "",
+      "features/a/index.jsx": "",
+      "lib/index.ts": "",
+      "hooks/index.tsx": "",
+      "lib/indexes.ts": "",
+      "lib/my-index.js": "",
+      "lib/index.test.js": "",
+    }),
+  );
+  assert.equal(m.totals.files, 6);
+  assert.equal(m.totals.barrelFiles, 4);
+});
+
 test("an import within one layer makes no edge", () => {
   const m = scan(tree({ "lib/a.ts": "import b from './b'\n", "lib/b.ts": "" }));
   assert.deepEqual(m.edges, []);
@@ -482,6 +498,41 @@ test("CLI: no root, an unknown flag or a stray positional exits 2 with the usage
     assert.equal(r.status, 2, args.join(" "));
     assert.ok(r.stderr.includes("usage: fe-metrics.mjs --root <dir> [--json]"), r.stderr);
   }
+});
+
+/** An outer dir whose tsconfig maps `@/*` into repo/src, around a git repo (repo/.git) that has `repoFiles`; returns the outer dir and the repo. */
+function nestedRepo(repoFiles) {
+  const outer = tree({
+    "tsconfig.json": '{ "compilerOptions": { "paths": { "@/*": ["repo/src/*"] } } }',
+    "repo/.git/HEAD": "ref: refs/heads/main\n",
+    "repo/src/components/board/A.tsx": "import x from '@/lib/x'\n",
+    "repo/src/lib/x.ts": "",
+    ...repoFiles,
+  });
+  return { outer, R: path.join(outer, "repo") };
+}
+
+test("CLI: the tsconfig search stops at the repo holding --root, so a tsconfig above it is never read", () => {
+  const { outer, R } = nestedRepo({});
+  const r = run(["--root", path.join(R, "src"), "--json"]);
+  assert.equal(r.status, 0, r.stderr);
+  const m = JSON.parse(r.stdout);
+  assert.equal(m.aliasSource, "none");
+  assert.deepEqual(m.edges, []);
+  // Control: with no .git there is no repo to stop at, so the same search reaches the outer tsconfig and the assertion above checks the bound.
+  fs.rmSync(path.join(R, ".git"), { recursive: true });
+  assert.equal(JSON.parse(run(["--root", path.join(R, "src"), "--json"]).stdout).aliasSource, `tsconfig ${path.join(outer, "tsconfig.json")}`);
+});
+
+test("CLI: a tsconfig at the repo root itself is still read, and a .git file (a linked worktree) marks the repo too", () => {
+  const { R } = nestedRepo({ "repo/tsconfig.json": '{ "compilerOptions": { "paths": { "@/*": ["src/*"] } } }' });
+  const m = JSON.parse(run(["--root", path.join(R, "src"), "--json"]).stdout);
+  assert.equal(m.aliasSource, `tsconfig ${path.join(R, "tsconfig.json")}`);
+  assert.ok(edge(m, "components/board", "lib"));
+  fs.rmSync(path.join(R, ".git"), { recursive: true });
+  fs.rmSync(path.join(R, "tsconfig.json"));
+  fs.writeFileSync(path.join(R, ".git"), "gitdir: /elsewhere/.git/worktrees/repo\n");
+  assert.equal(JSON.parse(run(["--root", path.join(R, "src"), "--json"]).stdout).aliasSource, "none");
 });
 
 test("CLI: an empty root exits 0 with zero totals", () => {
