@@ -133,6 +133,19 @@ describe('App shell', () => {
     expect(screen.queryByText('The board API is not reachable.')).not.toBeInTheDocument();
   });
 
+  it('a /api/rows reply cut off after its 200 headers shows the API-down state, and Retry reloads', async () => {
+    const fetchMock = mockApi({ registry: { readable: true }, rows: [row('a', 'alpha', 0)] });
+    const fallback = fetchMock.getMockImplementation()!;
+    const cutOff = () => Promise.resolve({ ok: true, status: 200, headers: { get: () => 'application/json' }, json: () => Promise.reject(new Error('reset')), text: () => Promise.reject(new Error('reset')) });
+    fetchMock.mockImplementation((url: string) => (url === '/api/rows' ? cutOff() : fallback(url)));
+    render(<App />);
+    expect(await screen.findByText('The board API is not reachable.')).toBeInTheDocument();
+    fetchMock.mockImplementation(fallback);
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await rail().findByText('alpha')).toBeInTheDocument();
+    expect(screen.queryByText('The board API is not reachable.')).not.toBeInTheDocument();
+  });
+
   it("shows the API's own error, not the API-down state, when a read answers a JSON 500", async () => {
     const fetchMock = mockApi({ registry: { readable: true }, rows: [] });
     const fallback = fetchMock.getMockImplementation()!;
