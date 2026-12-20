@@ -72,10 +72,13 @@ function only(dims: Partial<Dims>, overall: Data['overall']): Data {
 const json = (body: unknown, status = 200) =>
   Promise.resolve({ ok: status < 400, status, headers: { get: () => 'application/json' }, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 
-function mockApi(view: StateViewData, live?: () => RunView) {
+function mockApi(view: StateViewData, live?: () => RunView | Promise<RunView>) {
   const fetchMock = jest.fn((url: string, init?: { method?: string }) => {
     if (url === `/api/rows/${ID}/state`) return json(view);
-    if (live && url === `/api/rows/${ID}/live`) return json(live());
+    if (live && url === `/api/rows/${ID}/live`) {
+      const v = live();
+      return v instanceof Promise ? v.then((b) => json(b)) : json(v);
+    }
     if (url === `/api/rows/${ID}/live/dismiss` && init?.method === 'POST') return Promise.resolve({ ok: true, status: 204, headers: { get: () => null }, text: () => Promise.resolve('') });
     return json({ message: 'nope' }, 404);
   });
@@ -83,7 +86,7 @@ function mockApi(view: StateViewData, live?: () => RunView) {
   return fetchMock;
 }
 
-async function renderState(state: Data | null, o: { row?: RowSummary; staleDays?: number; live?: () => RunView } = {}) {
+async function renderState(state: Data | null, o: { row?: RowSummary; staleDays?: number; live?: () => RunView | Promise<RunView> } = {}) {
   const row = o.row ?? okRow();
   const fetchMock = mockApi({ rowState: row.state, state }, o.live);
   render(<StateView rows={[row]} meta={meta} rowId={ID} staleDays={o.staleDays ?? 14} firmReadPct={80} today={TODAY} />);
@@ -365,7 +368,7 @@ describe('StateView live boxes', () => {
   });
 
   const tick = (ms = 0) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
-  async function show(v: RunView | (() => RunView), o: { state?: Data } = {}) {
+  async function show(v: RunView | (() => RunView | Promise<RunView>), o: { state?: Data } = {}) {
     const fetchMock = await renderState(o.state ?? workedExample(), { live: typeof v === 'function' ? v : () => v });
     await tick();
     return fetchMock;
@@ -608,6 +611,82 @@ describe('StateView live boxes', () => {
     document.dispatchEvent(new Event('visibilitychange'));
     await tick();
     expect(liveCalls(f)).toBe(2);
+  });
+
+  /** A `/live` answer that arrives `ms` after it was asked for: fake timers advance it. */
+  const later = (ms: number, v: RunView) => new Promise<RunView>((r) => setTimeout(() => r(v), ms));
+  const visible = () => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+
+  it('slow reads land: a poll tick never aborts the read in flight', async () => {
+    let first = true;
+    const f = await show(() => {
+      if (first) {
+        first = false;
+        return view({ tests: improving() });
+      }
+      return later(6000, view({ tests: reached() }, { live: false }));
+    });
+    await tick(5000);
+    expect(liveCalls(f)).toBe(2);
+    await tick(5000);
+    expect(liveCalls(f)).toBe(2);
+    await tick(1000);
+    expect(within(box('tests')).getByText('Reached 100')).toBeInTheDocument();
+    await tick(20_000);
+    expect(liveCalls(f)).toBe(2);
+  });
+
+  it('a failed read while idle is retried until one lands', async () => {
+    let first = true;
+    const f = await show(() => {
+      if (first) {
+        first = false;
+        throw new TypeError('Failed to fetch');
+      }
+      return view({ tests: improving() });
+    });
+    expect(liveCalls(f)).toBe(1);
+    expect(screen.queryByRole('group', { name: /run of tests$/ })).not.toBeInTheDocument();
+    await tick(5000);
+    expect(liveCalls(f)).toBe(2);
+    expect(box('tests')).toBeInTheDocument();
+    await tick(5000);
+    expect(liveCalls(f)).toBe(3);
+  });
+
+  it('a failed read while idle stops retrying once a non-live read lands', async () => {
+    let first = true;
+    const f = await show(() => {
+      if (first) {
+        first = false;
+        throw new TypeError('Failed to fetch');
+      }
+      return view({}, { live: false });
+    });
+    await tick(5000);
+    expect(liveCalls(f)).toBe(2);
+    await tick(30_000);
+    expect(liveCalls(f)).toBe(2);
+  });
+
+  it('a superseded read is not a failure', async () => {
+    let first = true;
+    const f = await show(() => {
+      if (first) {
+        first = false;
+        return view({}, { live: false });
+      }
+      return later(6000, view({}, { live: false }));
+    });
+    visible();
+    visible();
+    await tick(6000);
+    expect(liveCalls(f)).toBe(3);
+    await tick(30_000);
+    expect(liveCalls(f)).toBe(3);
   });
 
   it('opens the Run modal from the card with that dimension', async () => {
