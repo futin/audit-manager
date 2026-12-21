@@ -129,8 +129,16 @@ const fingerprint = (db, { schema = "evidence", where = "" } = {}) =>
 const tablesIn = (schema, db) => psql(`SELECT coalesce(string_agg(table_name, ',' ORDER BY table_name), '') FROM information_schema.tables WHERE table_schema = '${schema}'`, db);
 const guard = (db) => ({ tables: tablesIn("public", db), rows: psql("SELECT version FROM public.schema_version", db) });
 const GUARD = { tables: "schema_version", rows: "2" };
-const ingesterInTransaction = () =>
-  psql("SELECT count(*) FROM pg_stat_activity WHERE application_name = 'audit-manager' AND state = 'idle in transaction'") === "1";
+// The ingester shares its pool, and so its application_name, with the schema checks, whose transactions last milliseconds. Only an ingest held open by the
+// delay seam stays idle in one for seconds (state_change stays at its last statement), so the age is what singles it out. Returns its backend pids.
+const heldIngests = () =>
+  psql(
+    "SELECT pid FROM pg_stat_activity WHERE application_name = 'audit-manager' AND state = 'idle in transaction' AND state_change < now() - interval '2 seconds'",
+  )
+    .split("\n")
+    .filter(Boolean);
+/** True while the backend is connected, whatever its state. */
+const connected = (pid) => psql(`SELECT count(*) FROM pg_stat_activity WHERE pid = ${Number(pid)}`) !== "0";
 const serverLogs = () => compose(["logs", "--no-color", "server"]);
 const expectEq = (label, actual, expected) => {
   if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`${label}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
@@ -312,9 +320,10 @@ async function main() {
   env.AM_SMOKE_DELAY_MS = String(DELAY_MS);
   compose(["up", "-d", "--force-recreate", "--no-deps", "server"], { stdio: ["ignore", "inherit", "inherit"] });
   expectEq("C staged", stage(C), "staged");
-  await waitFor("the ingester to hold C's transaction open", ingesterInTransaction);
+  let held = [];
+  await waitFor("the ingester to hold C's transaction open", () => (held = heldIngests()).length === 1);
   compose(["kill", "server"]);
-  await waitFor("the killed connection to end", () => !ingesterInTransaction(), 60_000);
+  await waitFor("the killed connection to end", () => !connected(held[0]), 60_000);
   expectEq("C has no rows after the kill mid-transaction", counts(C), Object.fromEntries(Object.keys(EXPECTED).map((t) => [t, 0])));
   expectEq("C still pending after the kill", pendingNames().includes(`run-${C}`), true);
 
