@@ -8,7 +8,7 @@ After one deep audit of a new repository, a reader can select any file in the au
 returned to each auditor, which were repeated or missed, what the ledger kept, and what the next ordinary deep run would schedule.
 The reader can check the prediction with a local command that runs **zero agents**. A second paid audit is never part of acceptance.
 
-The first release includes capture, durable SQLite history, planned versus actual, a file tree and line explorer, anomaly filters, the preview,
+The first release includes capture, durable SQLite history, planned versus actual, a file list and line explorer, anomaly filters, the preview,
 and a separate planning-only check. The same release supports comparing N completed deep audits, including those from improvement rounds.
 One run is enough to find overlap within a run and predict reassignment. Observed cross-run recurrence needs distinct runs.
 No claim of comprehension, dollar savings, or future agent behavior follows from seeing a line returned.
@@ -249,8 +249,13 @@ streaks and source overlays even when their initial digest matches a prior versi
   total line occurrences, repeated occurrences and distinct lines seen more than once independently. A failed call is an attempt only.
   Unknown or unsupported calls without a path are counted at agent level. “No observed read” is a statement about evidence.
 - Build frequency bands by summing +1 at lo and −1 at hi+1, coalescing equal endpoints and including zero-frequency gaps.
-  File detail shows occurrences and distinct run counts per band. Track counts per active run to avoid counting two calls as two runs.
-  Sum unique numerators and denominators for folders. Never average percentages or add dimension percentages.
+  A band also ends where its set of readers changes, and carries those readers with each one's occurrences, so two readers taking
+  adjacent ranges once each give two bands. A reader is a dimension, shard, role and attempt (`security · 1`, `security · 1 · retry 2`,
+  `security · skeptic`); the same reader in two runs of a range is one reader, its occurrences summed, and the band's run count says how
+  many runs. Readers are ordered by occurrences, highest first, then by label. File detail shows occurrences, readers and distinct run
+  counts per band.
+  Track counts per active run to avoid counting two calls as two runs. Sum unique numerators and denominators for any group of files
+  (a filter, a dimension, the project). Never average percentages or add dimension percentages.
 - Partition repeated occurrences without inferring temporal order across agents. Let A be the sum of unique lengths per agent per run,
   D the sum per dimension per run, B the sum per run, all at the same path/version. Then T−A is within-agent repetition,
   A−D between agents of one dimension, D−B across dimensions and B−U across runs. Treat verification as a separate role group.
@@ -278,31 +283,77 @@ the deep window. Do not infer a missing run from a date gap.
 
 ## 6. Board and API
 
-Add Coverage beside State, Run and Trends in `RepoHeader`. Link from the run report card and preserve the selected run on return.
+Add Coverage beside State, Run and Trends in `RepoHeader`. Link from the Run summary's “reads” tile and preserve the selected run on return.
 **Mockups.** The approved design is the [Coverage board](../../design/mockups/Coverage.dc.html) (header, summary, plan versus actual,
 files, one file, next run, empty states), plus the Coverage tab on the State, Run and Trends boards and the Run summary's “reads” tile.
 Picked on the design canvas on 2026-12-21; every place this spec overrides a board is an `AO` row in
 [`00-mock-audit.md`](../../design/mockups/00-mock-audit.md). UI tasks cite those boards and the release ends with `/ui-verify` against them.
 The following describes behavior and information requirements. Preserve keyboard access, responsive use and text equivalents for colors.
 
+**Layout.** The board draws sections, not a page. Coverage is one route with three sub-views under the shared header, each with its own
+hash so back navigation works. The overview (the default) stacks summary, plan versus actual and the files list. Opening a file puts the
+one-file view in place of everything below the header; “‹ Files” returns to the list with its filters, sort, loaded pages and scroll
+position. “Open preview ›” puts Next run there, and `/next` is requested only then. Header filters stay in the query across all three.
+
+**Two read numbers.** A read number on Coverage is *observed* (lines a transcript shows were returned to an auditor) unless it is labelled
+ledger credit. The State card's read share and the Run report card's ledger stay *ledger credit*: files the 50% rule credits. Never print
+one under the other's label. Coverage shows ledger credit in two places, both labelled: the plan cards' “ledger credit” beside “observed”,
+and the files list's credit column. The reads tile's tooltip says which of the two it is.
+
 1. **Header.** Project, anchor run, date and commit. Single run, last N deep runs (1–50), or improvement loop.
    Default to the newest non-imported deep report, including one missing local evidence. Never silently substitute an older run.
    Resolve an absent anchor from the existing run list. With none eligible show “No deep audits yet” without requesting coverage.
    Explicit quick or imported links show “Summary only” and the existing report link. Missing local data shows “No local read history”.
-   Show “8 of 10 runs have evidence”. A reused round counts once. Filters for dimension, shard/agent, role, confidence and versions.
+   Show “8 of 10 runs have evidence” only for a range of more than one run: green when every run has it, amber otherwise. Beside an
+   amber pill, “2 missing ›” opens a line under the header naming each missing run by day and time, linked to its Run page. A reused
+   round counts once. N is typed into the “Last N deep” segment (1–50, default 10). “Loop” opens a menu of the loops that include the
+   anchor; with none it is disabled and its tooltip reads “No improvement loop includes this run”. Filters for dimension, shard/agent,
+   confidence and versions; “+ retries” and “+ verification” are the contract's `attempts` and `verification` and stand in for a role filter.
 2. **Summary.** Evidence completeness first, touched/in-scope files, unique/eligible lines, repeats/total occurrences, assigned without reads,
-   usage, anomalies and a visible Next run summary. Selecting a metric explains its denominator and opens the corresponding rows.
+   usage, anomalies and a visible Next run summary. Selecting a metric explains its denominator and opens the corresponding rows:
+   each metric is a button that opens one line under its bar naming the denominator and what it leaves out, and sets the files list to
+   match (touched and unique lines: lowest coverage first; repeats: most repeats first; assigned without reads: that signal). Usage opens
+   no rows. The repeats bar is drawn in section 5's four parts (within an agent, between agents of a dimension, across dimensions, across
+   runs; the last only for a range of more than one run), each named with its count in text.
+   With incomplete evidence the banner turns amber (“Evidence incomplete. 12 of 14 expected shards have accepted transcripts. Counts below
+   are lower bounds.”) and its “2 missing ›” link sets the files list to the missing-evidence signal. Numerators then read “≥ N”, repeats
+   show a count and no percentage, and assigned without reads counts only targets whose shard has a complete trace, reading “14 of 296
+   targets with a trace”.
 3. **Plan versus actual.** Per dimension and shard show assigned files and charge, dispatched bytes, trace state, unique lines, repeats,
    incidental lines, missed targets, token breakdown and parent Session link when available. Expand to files. Show ledger credit alongside
    observed reads. Never compare a capped budget to uncapped coverage as if they were interchangeable.
-4. **Files.** Searchable tree and sortable flat list. Columns for version, lines, coverage, calls, runs, repeat count, plan, actual credit
-   and next decision. Default to largest repeat count. Pin incomplete evidence and missed targets via filter chips. Preserve back navigation.
+   One card per dimension, its shards as chips with their trace state. The plan line reads “N files · U units in K shards”. Its bar is
+   picked against deferred units, picked ÷ (picked + deferred), and “—” when both are zero; never units against a budget ceiling, which
+   a packed shard always nearly fills.
+   A shard chip expands that shard's row inside the card: assigned files and charge, dispatched bytes, trace state, unique lines,
+   repeats, incidental lines, missed targets, tokens (input, cache read, cache write, output), other attempts, and its agent's Session
+   link when known. The card's own “Session ›” opens the run's parent session. Selecting a card sets the header's dimension filter,
+   which filters the files list.
+4. **Files.** One searchable, sortable flat list; no tree in this release (a path search covers a folder). Columns: file, a strip of
+   its line bands, lines, coverage, calls, repeat count, plan (dimension · shard), actual credit and next decision. Runs appears for a
+   range of more than one run, a short version tag when a path has more than one listed version, and a signal chip adds that signal's
+   reason as a last column. The strip is 40 equal slices of the file (one per line under 40 lines), each showing the bucket most of its
+   lines fall in, ties to the lower count. Unknown lines (below) are a bucket of their own, drawn plain, that wins a tie.
+   Default to largest repeat count. Pin incomplete evidence and missed targets via filter chips.
+   The list loads 100 rows; “Show 100 more” appends the next page under a “100 of 530” count, reads “Show 30 more” when fewer remain and
+   goes when the list is complete. Preserve back navigation.
    A file opens whole: every line in order, the read count beside its line number and the line tinted by frequency bucket
-   (0, 1, 2–3, 4–9, 10+), never-read lines hatched so they read apart from the 0 colour alone. A rail beside it draws the whole file's
-   buckets with the visible window marked; clicking it scrolls there. Jump to the previous or next unread line and the next re-read line.
-   Hovering a line shows a one-line tooltip: count and readers (“read 4× · security · 1 — 3 repeats”); no popover. Dragging over line
-   numbers selects a range and lists its individual events below the file: agent, role, confidence, assigned reason and run.
-   Distinguish missing evidence, zero and inferred coverage.
+   (0, 1, 2–3, 4–9, 10+), never-read lines hatched so they read apart from the 0 colour alone. The viewer fills the rest of the viewport
+   and scrolls on its own, the file's toolbar fixed above it. Line numbers and counts stay put while the code column scrolls sideways as
+   one block; a long line is never cut. A rail beside it draws the whole file's buckets with the visible window marked; clicking it
+   scrolls there. Each pixel row of the rail takes the never-read bucket when any of its lines is unread, else its highest bucket, so a
+   short gap in a long file stays visible; a row is unknown only when all its lines are. Jump to the previous or next unread line and
+   the next re-read line; the unread jumps skip unknown lines.
+   Hovering a line shows a one-line tooltip: the count, then each reader with its own count when above one (“read 4× · security · 1 ×3,
+   fe-be · 1”), at most three readers then “+n”, and “· N runs” for a range of more than one run; no popover. A line's repeats are always
+   its count less one, so the tooltip does not restate them. Dragging over line numbers selects a range and lists its individual events
+   below the file: agent, role, confidence, assigned reason and run.
+   Distinguish missing evidence, zero and inferred coverage. A never-read line is hatched and reads “never read”. When a shard assigned
+   this file has no accepted trace, or a run in the range has no evidence, a notice above the file names it and every line with no read
+   is *unknown*: “?” for the count, no hatch and no tint, because unread is not known. Unknown is never drawn or counted as never-read,
+   in the viewer, the rail or the strip. A line whose reads are all inferred (only with `confidence=both`) shows `~N×` and “inferred” in
+   its tooltip. The five tints are theme tokens defined for every board theme, the count text at 4.5:1 or better on every cell, the
+   hatched one included.
 5. **Source.** Line numbers, counts and tints work from the database alone. The code column comes from the server's `/file/source`
    (read-only contract below): the server takes the repository from the registered row, the commit from the anchor report and the
    relative path from the evidence database's file record, never from a client string, and reads the blob with `git cat-file blob
@@ -318,6 +369,14 @@ The following describes behavior and information requirements. Preserve keyboard
 6. **Next run.** Always tied to the anchor, independent of history filters. Show assumptions, comparison status if available,
    seven totals, sharded charge, overlap, per-file transition and verification command. A prominent warning explains unavailable previews.
    The verification CLI is read-only and shows its result in the terminal. The board compares actual later plans only if stored inputs match.
+   An unavailable preview keeps the assumptions and the command and puts one warning with the stored reason in place of the totals and
+   transitions; no zeros. Comparison status is a pill beside the assumptions, drawn only when a later deep run's actual plan has the same
+   input digest: “Matches the run of <day>” or “Differs from the run of <day> · N files”. When several later runs match, the earliest is
+   compared. The transitions line also counts the picked files that have no earlier ledger entry in their dimension.
+7. **States.** A 503 (`busy`, `interrupted-write`) takes the place of everything below the header with its message and Retry, as the
+   board's API-down notice does. Corrupt, unsupported schema and unsupported runtime show one red notice with the typed code and “Reports,
+   grades and scheduling are unaffected.”, and no Retry. “Anchor comparison unavailable” takes the place of the summary totals for a
+   range whose anchor has no evidence; the included and missing run counts stay.
 
 ### Read-only contract
 
@@ -330,17 +389,25 @@ Reject conflicting single-agent and shard selectors. Bind all values. Explicitly
 | Suffix | Result |
 |---|---|
 | none | Status, included and missing run ids, version counts, totals, signal counts, shard rows, available loops, preview summary and verification command |
-| `/files` | Bounded page of folders/files with counts, decision, credit and next reason. Query by parent or flat, path substring, signal, sort and offset. |
-| `/file` | Selected path/version's bands and ledger history. Page events by intersecting range with `lo` and `hi`. Exclude source and raw tool data. |
+| `/files` | Bounded page of files with counts, strip (§6.4), decision, credit and next reason. Query by path substring, signal, sort and offset. |
+| `/file` | Every band of the selected path/version with its readers (§5), the file's evidence state, and ledger history. Page events by intersecting range with `lo` and `hi`. Exclude source and raw tool data. |
 | `/file/source` | The selected version's bytes as `text/plain`, or a typed state (§6.5). Takes the file's version key only; never a path. |
-| `/next` | Anchor assumptions, decision totals, filtered page of current → next transitions, shard and cause. |
+| `/next` | Anchor assumptions, decision totals, the count of picked files with no earlier ledger entry, the comparison with a later run when one matches (§6.6: its run id, match or differ, differing file count), filtered page of current → next transitions, shard and cause. |
 
 Return 400 on invalid filters, 404 on unknown row/run/file, 200 with typed missing, partial, unsupported, stale or corrupt states for known runs,
 503 with retry guidance on transient database contention. No data loss hidden as an empty success.
 A hot rollback journal left by a killed writer makes read-only connections fail: return 503 typed `interrupted-write` with “An interrupted
 evidence write is pending rollback. The next evidence write or `evidence.mjs retry` clears it.” Section 7's interrupted publication expects it.
-Default page size 100, max 250. Sort deterministically with path/version tie-breaks. Cancel stale client requests. Never load evidence on
-ordinary Overview, State, Run or Trends requests. Execute expensive reads off the API event loop. Keep statements short and close handles.
+Default page size 100, max 250. Sort deterministically with path/version tie-breaks. Cancel stale client requests.
+The page limit covers files, events and ledger history. A version's bands come whole (at most twice its fragments plus one), because the
+tints, the rail and the jumps need the whole file.
+The existing row, state, run and trends endpoints never open the evidence database. The Run view's reads tile makes its own summary
+request after the page has painted, only for a run that carries `evidenceId`. The tile's value is that run's unique observed lines of its
+eligible lines (section 5's U/L, default filters), “≥ N%” with incomplete evidence. It shows “–” until the request answers, and “–” with
+“No local read history on this machine” when the evidence is missing. A single-run summary with default filters may be memoized in
+memory, keyed by the evidence UUID plus the database file's size and modification time, at most 32 entries with the least recently used
+dropped first, never on disk. A missing, busy or failed answer is never memoized.
+Execute expensive reads off the API event loop. Keep statements short and close handles.
 Measure a seeded 30-run history (1,000 files, 10,000 spans per run) and a 100,000-line file. Target warm summary under 2 s and
 first file-detail page under 500 ms on the developer machine. Record hardware, p95 over 20 reads, storage and peak memory before release.
 
