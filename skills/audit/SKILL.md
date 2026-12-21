@@ -58,6 +58,17 @@ It lives under the audit-manager home (`AM_HOME`, default `~/.audit-manager`), n
 directory first and plant symlinks or dispatch files the run would trust. `-m 700` applies to the last directory only, so the home itself keeps its mode;
 never `umask 077` here. When the `mkdir` fails, stop: report the path and suggest setting `AM_HOME` to a writable folder — never fall back to `/tmp`.
 
+**Claim the state before touching it** — before reading `manifest.json`, clearing or resuming anything. One audit owns a state directory at a time; a second
+session on the same one would corrupt it:
+
+    TOKEN=$(node "$CLAUDE_SKILL_DIR/state-owner.mjs" claim --state "$STATE" --invoked-at "<abs path the user pointed at>" --token "$(cat "$STATE/owner-token.txt" 2>/dev/null)") \
+      && printf '%s' "$TOKEN" > "$STATE/owner-token.txt"
+
+When it exits non-zero, **stop**: it printed who holds the state and the `release-claim` command the user runs only after confirming that session is gone. Never
+run `release-claim` yourself and never work around the block. Every later Bash call reads the token with `TOKEN=$(cat "$STATE/owner-token.txt")`. The claim is
+kept outside `$STATE` and keyed by its physical path; a crashed session's claim is taken over automatically, and a state path another checkout flattened onto is
+refused.
+
 It holds `manifest.json`, `census.json`, `scope.json` (step 2), `prior.json` (step 3b, a markdown prior only), `priors-routed.json` (step 3b),
 `census-findings.json`, `conventions.md`, `lists/` and `dispatch-<dim>.md` (or `dispatch-<dim>-<k>of<m>.md` per shard) in step 3,
 `findings-raw.md`, `spans/` and `agents.json` (step 3c),
@@ -71,7 +82,7 @@ scratchpad either: that path is session-scoped, and the session dying is the cas
 |---|---|
 | absent | fresh run — including when `census.json` is already there. A run that died before step 2 settled its dimensions has nothing worth resuming, and the census is cheap next to the auditors |
 | `invokedAt`, `tier`, `dimensions`, `full` all match this invocation | **resume** — below |
-| any of the four differs | different scope, state is not reusable: `rm -rf "$STATE"` (step 7's guard applies), fresh run |
+| any of the four differs | different scope, state is not reusable: `node "$CLAUDE_SKILL_DIR/state-owner.mjs" cleanup --state "$STATE" --token "$TOKEN"` (it deletes the state under the claim and releases it), then `mkdir -p -m 700 "$STATE"`, claim again, fresh run |
 
 Write it at the end of step 2, once the dimension set is settled:
 
@@ -362,7 +373,8 @@ limit notice ("You've hit your … limit · resets …") instead of finding line
 no next wave, no next serial agent. In this order:
 1. Checkpoint every reply that did succeed (in parallel mode, the rest of that wave).
 2. Write nothing for the limit-failed agent — no `checkpoint.mjs`, no hand-written block, no verdict line; any of them reads as done on resume.
-3. End the run: no step 4 after a step-3 stop, no merge, grade, report or `report-path.txt`, and keep `$STATE` — never `rm -rf` it.
+3. End the run: no step 4 after a step-3 stop, no merge, grade, report or `report-path.txt`, and keep `$STATE` — never `rm -rf` it. Pause the claim without
+   deleting: `node "$CLAUDE_SKILL_DIR/state-owner.mjs" release --state "$STATE" --token "$TOKEN"`.
 4. Tell the user in one line what finished, what is left, and to re-run `/audit <same arguments>` after the limit resets — adding `serial` if this
    run was not already serial. Best-effort: the limit may cut off this turn too; the edge-case "Run interrupted" row covers that.
 
@@ -835,13 +847,26 @@ earlier ones, and the report prints it as `## State after this run`.
 
 ## 6. Write the report
 
+**Claim the destination first**, before choosing or reusing any path — quick audits, interrupted runs and resumes included. `<package>` is the resolved package
+directory the report goes into (`<repo>`, below); a root invocation that picked a package and a direct run in that package share one destination, and separate
+worktrees do not:
+
+    node "$CLAUDE_SKILL_DIR/state-owner.mjs" claim --state "$STATE" --token "$TOKEN" --destination <package>
+
+On a non-zero exit another run publishes there (or the claim cannot be taken): **postpone publication** — keep `$STATE` and its checkpoints, pause with
+`state-owner.mjs release --state "$STATE" --token "$TOKEN"`, tell the user the destination is busy and to re-run `/audit <same arguments>` when it is free, and write
+nothing. Hold the destination through the ledger (step 5 below), then release it (end of this step). On a resume that already has `$STATE/report-path.txt`,
+repeat the claim with `--slot "$(cat "$STATE/report-path.txt")"`: it refuses (non-zero) a slot another run took or a file this run never wrote — stop the same way,
+never overwrite it.
+
 Path `<repo>/audits/YYYY-MM-DD-audit.md`, where `<repo>` is the path you censused and the date is today's local one, with `-2`, `-3`, … before `.md`
 when that number is taken. Never pick it by hand:
 `P=$(node "$CLAUDE_SKILL_DIR/report-path.mjs" <repo>) && printf '%s\n' "$P" > "$STATE/report-path.txt"` — the script prints the absolute path of the
 first number none of whose `.md`/`.json` files (either spelling, legacy `YYYY-MM-DD-N-audit.md` included) exists; a committed symlink, dangling or not,
 counts as taken, so it is never chosen as a path to write through. It exits 1 when `<repo>/audits` is a symlink: write nothing, say so in the summary,
 and end the run there (the `&&` leaves no `report-path.txt` behind). The chosen path goes to `$STATE/report-path.txt` **before** anything else, so an
-interruption does not shift the suffix on the retry (a retry reads that file, never re-runs the pick). Its `run.json` takes the same name with `.json`
+interruption does not shift the suffix on the retry (a retry reads that file, never re-runs the pick). Right after it, register the slot under the destination
+claim: the claim command above again, with `--slot "$P"`; when it refuses, stop as above. Its `run.json` takes the same name with `.json`
 for `.md` (`2026-11-30-audit-2.md` → `2026-11-30-audit-2.json`). The report, its `run.json` and `audits/coverage.json` are the only files you write in
 the audited repo, plus the board's registry entry in `~/.audit-manager/`.
 
@@ -883,6 +908,8 @@ Then, in this order — each command run from any directory, `<repo>` the manife
 7. **Close the trace** (unless `--no-trace`, or `TRACE` is empty, or `--trace <launchId>`, whose Measure session closes its own record):
    `node "$CLAUDE_SKILL_DIR/trace.mjs" end --launch "$TRACE" --outcome done --scored <the dimensions that were scored, comma-separated>`. Same
    rules: it warns and exits 0, and never blocks the run.
+8. **Release the destination:** `node "$CLAUDE_SKILL_DIR/state-owner.mjs" release --state "$STATE" --token "$TOKEN" --destination <package>`. Its claim covers
+   everything above, so no other publisher interleaves a ledger write.
 
 The rendered report holds these sections in exactly this order, all nine `##` sections always present (plus `## State after this run` right after
 `## Report card` when the record has a `state` block); an empty one says `None.` rather than disappearing:
@@ -975,8 +1002,9 @@ merged into a new finding. The `.json` beside the report and `audits/coverage.js
 without a ledger). The inputs to rebuild them live only in `$STATE`; delete them first and a corrupt report can only be
 repaired by hand, as the 2026-10-15 backlog-manager run had to.
 
-Then drop the run state — `rm -rf "$STATE"`, and only ever a path strictly below `<AM_HOME or ~/.audit-manager>/audit-state/`, never that folder or
-its parent, which holds the board's registry.
+Then drop the run state with `node "$CLAUDE_SKILL_DIR/state-owner.mjs" cleanup --state "$STATE" --token "$TOKEN"`. It checks the token is still the current claim's,
+then runs `rm -rf "$STATE"` only for a path strictly below `<AM_HOME or ~/.audit-manager>/audit-state/`, never that folder or its parent, which holds the board's
+registry; it holds the claim through the deletion and then releases it.
 The report, its run.json and the ledger are the durable artifacts; state left behind makes the next run look like a resume.
 
 ## Edge cases
