@@ -236,11 +236,21 @@ export function withOutcome(base, { ledgerStatus, ledgerDigest, preview, preview
     }
     remap.set(f.file_id, idOf.get(f.path));
   }
-  const keyed = (row) => (row.file_id === undefined ? { ...row, phase: "next" } : { ...row, phase: "next", file_id: remap.get(row.file_id) ?? row.file_id });
-  batch.dimensions.push(...(preview.dimensions ?? []).map(keyed));
-  batch.decisions.push(...(preview.decisions ?? []).map(keyed));
-  batch.shards.push(...(preview.shards ?? []).map(keyed));
-  batch.assignments.push(...(preview.assignments ?? []).map(keyed));
+  // A preview row naming a file the preview does not list cannot be placed: its id may belong to another path among this run's files, so it is dropped
+  // with an issue rather than attached by number.
+  const keyed = (rows) => {
+    const out = [];
+    for (const row of rows ?? []) {
+      if (row.file_id === undefined || row.file_id === null) out.push({ ...row, phase: "next" });
+      else if (remap.has(row.file_id)) out.push({ ...row, phase: "next", file_id: remap.get(row.file_id) });
+      else add({ code: "preview_row_unmapped", phase: "next", dim: row.dim ?? null });
+    }
+    return out;
+  };
+  batch.dimensions.push(...keyed(preview.dimensions));
+  batch.decisions.push(...keyed(preview.decisions));
+  batch.shards.push(...keyed(preview.shards));
+  batch.assignments.push(...keyed(preview.assignments));
   return batch;
 }
 

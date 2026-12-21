@@ -126,7 +126,10 @@ no-test-infrastructure case). Skipped dimensions are not in it.
 - `publication.json` present and its `stage` is not `settled` → the deep run's evidence is half published (a crash or a failed staging during step 6's
   fifth command). Re-run only that command, `node "$CLAUDE_SKILL_DIR/record.mjs" <repo> --state "$STATE"`, under the destination claim — no auditor, no
   model work. It resumes from the journal: it never rewrites a ledger it already wrote and never recomputes the frozen facts. Until it settles, step 7's
-  cleanup refuses (`unpublished`): the state is the last durable copy of the run's evidence.
+  cleanup refuses (`unpublished`): the state is the last durable copy of the run's evidence. If it refuses to resume (`refused to resume`: the dispatch
+  facts or captured attempts changed since the run was finalized) and they cannot be restored, give up publishing that run with
+  `node "$CLAUDE_SKILL_DIR/evidence.mjs" abandon --state "$STATE"`: it stages nothing, keeps a ledger it had not written yet in the recovery journal (for
+  `recover-ledger`), and settles the journal so step 7 can clean up. Say so in the summary.
 
 Say in one line what you reused and what still has to run.
 
@@ -932,7 +935,9 @@ Then, in this order — each command run from any directory, `<repo>` the manife
    ingester, the only database writer, applies it; it waits there while the board is stopped). Exit status and the `ledger:` line are as above.
    A stderr line starting `evidence:` is a warning, never a reason to stop: on a failed ledger write it ends with the command that finishes the write
    later, once the cause is fixed — `node "$CLAUDE_SKILL_DIR/evidence.mjs" recover-ledger <evidenceId> --repo <repo>` (it takes the destination claim
-   itself, so run it after step 8); put that command in the summary. `node "$CLAUDE_SKILL_DIR/evidence.mjs" status [<evidenceId>]` lists what is still
+   itself, so run it after step 8); put that command in the summary. A failed or conflicting ledger keeps both ledger texts in a recovery journal
+   under `~/.audit-manager/coverage/recovery/`; while that journal cannot be written the publication stays unsettled, and a re-run of this command
+   retries it. `node "$CLAUDE_SKILL_DIR/evidence.mjs" status [<evidenceId>]` lists what is still
    pending, rejected or awaiting recovery. Quick runs, imported runs and `--dry-run` publish nothing.
 6. **Register the repo with the board:** `node "$CLAUDE_SKILL_DIR/register.mjs" --repo <repo> --scope <scope>` — `<repo>` and `<scope>` are run.json's
    `repo` and `scope`. It writes `~/.audit-manager/registry.json` (or `$AM_HOME/registry.json`), outside the audited repo; it warns and exits 0 on any
@@ -1037,7 +1042,8 @@ repaired by hand, as the 2026-10-15 backlog-manager run had to.
 Then drop the run state with `node "$CLAUDE_SKILL_DIR/state-owner.mjs" cleanup --state "$STATE" --token "$TOKEN"`. It checks the token is still the current claim's,
 then runs `rm -rf "$STATE"` only for a path strictly below `<AM_HOME or ~/.audit-manager>/audit-state/`, never that folder or its parent, which holds the board's
 registry; it holds the claim through the deletion and then releases it. It refuses with `unpublished` while `$STATE/publication.json` is not `settled`:
-re-run step 6's ledger command on the state (step 0) and clean up after it settles; never delete such a state by hand.
+re-run step 6's ledger command on the state (step 0) and clean up after it settles; if that command refuses to resume, step 0's
+`evidence.mjs abandon --state "$STATE"` settles it. Never delete such a state by hand.
 The report, its run.json and the ledger are the durable artifacts; state left behind makes the next run look like a resume.
 
 ## Edge cases

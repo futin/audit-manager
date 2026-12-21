@@ -308,12 +308,17 @@ function publicationSettled(state) {
   }
 }
 
+/** AM_HOME, else `~/.audit-manager`: where claims, states and the evidence queue live. */
+const defaultHome = () => process.env.AM_HOME || path.join(os.homedir(), ".audit-manager");
+
 /**
  * Claims the destination `<package>/audits` for an explicit ledger recovery of evidence id `e` (`evidence.mjs recover-ledger`), with no state claim: the
  * recovering run's state may be gone. A live or unverifiable holder blocks, as for any destination claim; a dead one is taken over.
  * @returns {{ ok: true, token: string } | { ok: false, reason: "live" | "unverifiable", claim: object }}
  */
-export function claimRecovery({ home, destination, e, ppid, readProc, startedAt = processStartedAt(), newToken = () => randomBytes(16).toString("hex") }) {
+export function claimRecovery({
+  home = defaultHome(), destination, e, ppid, readProc, startedAt = processStartedAt(), newToken = () => randomBytes(16).toString("hex"),
+}) {
   const dest = destinationOf(destination);
   const owner = findOwner({ ppid, readProc, startedAt });
   return locked(home, () => {
@@ -330,7 +335,7 @@ export function claimRecovery({ home, destination, e, ppid, readProc, startedAt 
 }
 
 /** Drops a recovery's destination claim, only while it is still the one `token` names. */
-export function releaseRecovery({ home, destination, token }) {
+export function releaseRecovery({ home = defaultHome(), destination, token }) {
   const file = destFile(home, destinationOf(destination));
   locked(home, () => {
     if (readJson(file)?.token === token) fs.rmSync(file, { force: true });
@@ -465,7 +470,7 @@ export function main(argv, { home, ppid, readProc, out, err, startedAt = process
 
 if (isMain(import.meta.url)) {
   process.exitCode = main(process.argv.slice(2), {
-    home: process.env.AM_HOME || path.join(os.homedir(), ".audit-manager"),
+    home: defaultHome(),
     ppid: process.ppid,
     readProc: readProcess,
     out: (s) => process.stdout.write(s),

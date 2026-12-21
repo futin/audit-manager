@@ -191,6 +191,17 @@ const readJsonOr = (file, fallback) => {
 };
 
 /**
+ * The next-plan preview (next-plan.mjs) of this state's scope against `after`, the ledger the run wrote. finalizeRun passes the journal's frozen intended
+ * ledger, so a resumed finalization plans from the same ledger a crash-free one did.
+ */
+export function previewFor({ repoRoot, state, scope, after, now }) {
+  return previewNext({
+    repoRoot, scope, census: readJsonOr(path.join(state, "census.json"), {}), inventory: readInventory(state), after,
+    dimensionsMd: () => fs.readFileSync(DIMENSIONS_MD, "utf8"), now, testsOverride: readTestsOverride(state), dims: Object.keys(scope.dims),
+  });
+}
+
+/**
  * The CLI body; returns the exit code. A real finalization of a deep run with an evidence id whose report is bound to it goes through evidence.mjs's
  * finalizeRun (journal, ledger, preview, publication); every other run writes the ledger as before. Exit status and stdout are the same either way.
  * @param {string[]} argv
@@ -219,10 +230,7 @@ export function main(argv, { hooks, home = process.env.AM_HOME, now = () => new 
   if (!dryRun && tier === "deep" && evidenceIdIn(state)) {
     const r = finalizeRun({
       ...computed, state, repoRoot, home, hooks, dryRunStats: readJsonOr(statsFile, null),
-      preview: () => previewNext({
-        repoRoot, scope, census: readJsonOr(path.join(state, "census.json"), {}), inventory: readInventory(state), after,
-        dimensionsMd: () => fs.readFileSync(DIMENSIONS_MD, "utf8"), now: now(), testsOverride: readTestsOverride(state), dims: Object.keys(scope.dims),
-      }),
+      preview: (ledger) => previewFor({ repoRoot, state, scope, after: ledger, now: now() }),
     });
     for (const w of r.warnings) err(`${w}\n`);
     if (r.published) {
