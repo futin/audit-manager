@@ -198,6 +198,8 @@ check and the tests-sync coverage gate. Merged `feat` / `fix` /
     - skills/audit/evidence.mjs
     - skills/audit/verify-preview.mjs
     - server/src/coverage/
+    - server/src/db/
+    - server/src/settings/
   kind: readme
   verified: 674fcdaea77e08a50db51724aa9822eddb097ac4
 -->
