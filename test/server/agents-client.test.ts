@@ -154,6 +154,38 @@ describe('AgentsClient', () => {
     await stub.close();
   });
 
+  it('a spawn whose 200 reply is cut after the headers is unknown, not a refusal: the dashboard took it and a session may exist', async () => {
+    const stub = await startStub({ 'POST /api/spawn': { status: 200, cut: true } });
+    process.env.AM_AGENTS_URL = stub.url;
+    expect(await client.spawn({ project: '-a', prompt: 'p', surface: 'dashboard', permissionMode: 'auto', oneShot: true })).toEqual({
+      unknown: 'the dashboard took the spawn but its reply was cut off'
+    });
+    await stub.close();
+  });
+
+  it('a spawn whose 500 reply is cut after the headers is a refusal naming the status', async () => {
+    const stub = await startStub({ 'POST /api/spawn': { status: 500, cut: true } });
+    process.env.AM_AGENTS_URL = stub.url;
+    expect(await client.spawn({ project: '-a', prompt: 'p', surface: 'dashboard', permissionMode: 'auto', oneShot: true })).toEqual({
+      refused: 'the dashboard answered 500'
+    });
+    await stub.close();
+  });
+
+  it('a health whose 200 reply is cut is all false', async () => {
+    const stub = await startStub({ 'GET /api/health': { status: 200, cut: true } });
+    process.env.AM_AGENTS_URL = stub.url;
+    expect(await client.health()).toEqual(OFF);
+    await stub.close();
+  });
+
+  it('projectFor is null when its reply is cut', async () => {
+    const stub = await startStub({ 'GET /api/configs': { status: 200, cut: true } });
+    process.env.AM_AGENTS_URL = stub.url;
+    expect(await client.projectFor('/a')).toBeNull();
+    await stub.close();
+  });
+
   it('spawn with the dashboard down is a refusal', async () => {
     process.env.AM_AGENTS_URL = await deadUrl();
     expect(await client.spawn({ project: '-a', prompt: 'p', surface: 'dashboard', permissionMode: 'auto', oneShot: true })).toEqual({

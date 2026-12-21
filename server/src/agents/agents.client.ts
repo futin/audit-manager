@@ -13,10 +13,13 @@ export const AGENTS_TIMEOUT_MS = 3_000;
 export const SPAWN_TIMEOUT_MS = 15_000;
 
 type Answer = { ok: boolean; status: number; json: unknown };
+/** The status line and headers came back, then the body read failed: the dashboard took the request and its reply was lost. */
+type Lost = { lost: true; ok: boolean; status: number };
 
 /**
- * A spawn's outcome. `refused`: the dashboard said no (a non-2xx) or could not be reached, so nothing started. `unknown`: it took the request but no
- * session id came back — the budget ran out, or a desktop launch is held in the app — so a session may exist and the launch must not be marked failed.
+ * A spawn's outcome. `refused`: the dashboard said no (a non-2xx, its body read or not) or the request never got through, so nothing started. `unknown`: it
+ * took the request but no session id came back — the budget ran out, a 2xx reply was cut off after its headers, or a desktop launch is held in the app — so
+ * a session may exist and the launch must not be marked failed.
  */
 export type SpawnAnswer = { sessionId: string } | { refused: string } | { unknown: string };
 
@@ -85,6 +88,10 @@ export class AgentsClient {
     const res = await this.send('POST', '/api/spawn', body, this.spawnTimeoutMs);
     if (res === 'timeout') return { unknown: 'the dashboard did not answer in time' };
     if (res === 'unreachable') return { refused: 'the dashboard did not answer' };
+    // The headers arrived, so the dashboard took the request: a 2xx may have started a session, a non-2xx said no before the body was lost.
+    if ('lost' in res) {
+      return res.ok ? { unknown: 'the dashboard took the spawn but its reply was cut off' } : { refused: `the dashboard answered ${res.status}` };
+    }
     const answer = res.json as { sessionId?: unknown; error?: unknown } | null;
     if (!res.ok) return { refused: typeof answer?.error === 'string' ? answer.error : `the dashboard answered ${res.status}` };
     // A desktop launch may come back without an id: the app holds the session until the owner's go.
@@ -92,17 +99,21 @@ export class AgentsClient {
     return { sessionId: answer.sessionId };
   }
 
-  /** One call under its budget, the body read included; null when nothing complete came back (refused connection, timeout, a body that stalls). */
+  /** One call under its budget, the body read included; null when nothing complete came back (refused connection, timeout, a body that stalls or is cut). */
   private async call(method: 'GET' | 'POST', path: string, body?: unknown, budgetMs = this.timeoutMs): Promise<Answer | null> {
     const res = await this.send(method, path, body, budgetMs);
-    return typeof res === 'string' ? null : res;
+    return typeof res === 'string' || 'lost' in res ? null : res;
   }
 
-  /** `call`, telling its own budget running out (`timeout`: the request may have been taken) apart from a call that never got through (`unreachable`). */
-  private async send(method: 'GET' | 'POST', path: string, body?: unknown, budgetMs = this.timeoutMs): Promise<Answer | 'timeout' | 'unreachable'> {
+  /**
+   * `call`, telling apart why no complete answer came back: its own budget ran out (`timeout`: the request may have been taken), the status and headers
+   * arrived but the body read failed (`Lost`: the request was taken, the reply was cut off), or the call never got through (`unreachable`).
+   */
+  private async send(method: 'GET' | 'POST', path: string, body?: unknown, budgetMs = this.timeoutMs): Promise<Answer | Lost | 'timeout' | 'unreachable'> {
     const cfg = this.config();
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), budgetMs);
+    let head: { ok: boolean; status: number } | null = null;
     try {
       const res = await fetch(`${cfg.url}${path}`, {
         method,
@@ -110,6 +121,7 @@ export class AgentsClient {
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal: ctl.signal
       });
+      head = { ok: res.ok, status: res.status };
       const text = await res.text();
       let json: unknown = null;
       try {
@@ -119,7 +131,8 @@ export class AgentsClient {
       }
       return { ok: res.ok, status: res.status, json };
     } catch {
-      return ctl.signal.aborted ? 'timeout' : 'unreachable';
+      if (ctl.signal.aborted) return 'timeout';
+      return head ? { lost: true, ...head } : 'unreachable';
     } finally {
       clearTimeout(timer);
     }
