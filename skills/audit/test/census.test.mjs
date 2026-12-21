@@ -493,10 +493,32 @@ test("tests.zeroTestDirs credits a dir whose tests live in a root test|tests/<di
   assert.deepEqual(runCensus(dir).tests.zeroTestDirs, ["shared"]);
 });
 
-test("tests.zeroTestDirs: code tested from a differently named test/<dir>/ is not zero-test", { skip: "mirror rule credits only the directory named under test/, so shared tested from test/server/ still lists as untested (census.mjs zeroTestDirs)" }, () => {
+test("tests.zeroTestDirs: code tested from a differently named test/<dir>/ is not zero-test", () => {
   const dir = writeFlatRepo(["server/main.ts", "shared/types.ts", "test/server/main.test.ts", "test/server/types.test.ts"]);
   fs.writeFileSync(path.join(dir, "test/server/types.test.ts"), 'import { x } from "../../shared/types";\nexport const y = x;\n');
-  assert.ok(!runCensus(dir).tests.zeroTestDirs.includes("shared"));
+  assert.deepEqual(runCensus(dir).tests.zeroTestDirs, []);
+});
+
+test("tests.zeroTestDirs: a test whose path tail mirrors a source file credits that file's dir", () => {
+  const dir = writeFlatRepo(["docs/design/render.mjs", "test/design/render.test.ts"]);
+  assert.deepEqual(runCensus(dir).tests.zeroTestDirs, []);
+});
+
+test("tests.zeroTestDirs: a bare basename-stem match with no path tail or import credits nothing", () => {
+  const dir = writeFlatRepo(["lib/paths.ts", "server/main.ts", "test/server/paths.test.ts"]);
+  assert.deepEqual(runCensus(dir).tests.zeroTestDirs, ["lib"]);
+});
+
+test("tests.zeroTestDirs: an import from a non-test helper under the test dir credits nothing", () => {
+  const dir = writeFlatRepo(["shared/types.ts", "test/helpers.ts"]);
+  fs.writeFileSync(path.join(dir, "test/helpers.ts"), 'import { x } from "../shared/types";\nexport const y = x;\n');
+  assert.deepEqual(runCensus(dir).tests.zeroTestDirs, ["shared"]);
+});
+
+test("tests.zeroTestDirs: a test import that resolves to a non-source file credits nothing", () => {
+  const dir = writeFlatRepo(["shared/types.ts", "shared/data.json", "test/server/a.test.ts"]);
+  fs.writeFileSync(path.join(dir, "test/server/a.test.ts"), 'import data from "../../shared/data.json";\nexport const y = data;\n');
+  assert.deepEqual(runCensus(dir).tests.zeroTestDirs, ["shared"]);
 });
 
 test("tests.zeroTestDirs: a file directly in the root test dir credits nothing", () => {
@@ -1403,7 +1425,8 @@ test("deep scope per dimension on one layout", () => {
   assert.deepEqual(s.architecture.files, FIVE_SOURCE);
   assert.deepEqual(s.bugs.files, FIVE_SOURCE);
   assert.equal(s.architecture.hits, undefined);
-  assert.deepEqual(s.tests.files, [...FIVE_SOURCE, "src/a.test.ts", "vitest.config.ts"].sort());
+  // src/a.test.ts imports ../server/a, so server is not zero-test: server/b.ts drops out, server/a.ts stays by its test stem.
+  assert.deepEqual(s.tests.files, [...FIVE_SOURCE.filter((f) => f !== "server/b.ts"), "src/a.test.ts", "vitest.config.ts"].sort());
   assert.deepEqual(s.docs.files, ["README.md", "docs/ü file.md"]);
   assert.deepEqual(s["fe-be"].files, ["client/c.tsx", "server/a.ts", "server/b.ts"]);
   for (const dim of GREP_DIMENSIONS) for (const h of s[dim].hits) assert.ok(s[dim].files.includes(h), `${dim} hit ${h} in files`);
