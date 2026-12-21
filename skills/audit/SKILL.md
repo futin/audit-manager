@@ -65,7 +65,8 @@ session on the same one would corrupt it:
 
 When it exits non-zero, **stop**: it printed who holds the state and the `release-claim` command the user runs only after confirming that session is gone. Never
 run `release-claim` yourself and never work around the block. The token is the run's credential: it is never written into `$STATE`, where every session on this
-path could read it. A later Bash call gets it back by repeating the claim, which the owning session may do at any time (another session cannot). The claim is
+path could read it. Shell variables do not survive between Bash calls, so every Bash call that uses `"$TOKEN"` (steps 0, 3, 6 and 7 below) starts with that same claim line, as its
+**first command**: the owner is found from the process that runs it, and the owning session gets its own token back at any time (another session cannot). The claim is
 kept outside `$STATE` and keyed by its physical path; a crashed session's claim is taken over automatically, and a state path another checkout flattened onto is
 refused.
 

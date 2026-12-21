@@ -40,20 +40,33 @@ function setup() {
 }
 const claim = (s, over = {}) => claimState({ home: s.home, state: s.state, invokedAt: s.repo, ppid: 101, readProc: table(s.table), ...over });
 
-test("findOwner takes the first ancestor that outlives the Bash call, whatever it is called, and reports no match as unverifiable", () => {
+test("findOwner takes the first ancestor that is neither a shell/wrapper by name nor younger than the margin, and reports no match as unverifiable", () => {
   assert.deepEqual(findOwner({ ppid: 101, readProc: table(procs()) }), { pid: 100, lstart: T0, comm: "claude" });
   assert.deepEqual(findOwner({ ppid: 100, readProc: table(procs()) }), { pid: 100, lstart: T0, comm: "claude" });
-  // a per-call wrapper no name list would know, between the shell and the host, is as young as the call and is skipped
-  const wrapped = { ...procs(), 102: { ppid: 101, lstart: SHELL, comm: "sandbox-exec" }, 103: { ppid: 102, lstart: SHELL, comm: "stdbuf" } };
-  assert.equal(findOwner({ ppid: 103, readProc: table(wrapped) }).pid, 100);
-  // a long-lived shell that outlives the call is itself the owner
-  const persistent = { 10: { ppid: 1, lstart: T0, comm: "zsh" }, 11: { ppid: 10, lstart: SHELL, comm: "node" } };
-  assert.equal(findOwner({ ppid: 11, readProc: table(persistent) }).pid, 10);
+  // a short-lived wrapper no name list knows is as young as the call: skipped by age
+  const unlisted = { ...procs(), 102: { ppid: 101, lstart: SHELL, comm: "mystery-wrap" }, 103: { ppid: 102, lstart: SHELL, comm: "mystery-wrap" } };
+  assert.equal(findOwner({ ppid: 103, readProc: table(unlisted) }).pid, 100);
+  // a long-running shell that outlives the call is skipped by name, so the host above it is the owner
+  const persistent = { 10: { ppid: 1, lstart: T0, comm: "claude" }, 11: { ppid: 10, lstart: T1, comm: "-zsh" }, 12: { ppid: 11, lstart: SHELL, comm: "/usr/bin/sandbox-exec" } };
+  assert.equal(findOwner({ ppid: 12, readProc: table(persistent) }).pid, 10);
   const onlyYoung = { 10: { ppid: 11, lstart: SHELL, comm: "-zsh" }, 11: { ppid: 1, lstart: SHELL, comm: "/bin/bash" } };
   assert.equal(findOwner({ ppid: 10, readProc: table(onlyYoung) }), null);
   assert.equal(findOwner({ ppid: 10, readProc: table({ 10: { ppid: 1, lstart: "garbage", comm: "x" } }) }), null);
   assert.equal(findOwner({ ppid: 999, readProc: table({}) }), null);
   assert.equal(findOwner({ ppid: 101, readProc: () => { throw new Error("ps unavailable"); } }), null);
+});
+
+test("the age margin is judged at ps's whole-second resolution: a shell 1-2 s older than the CLI is skipped, a host more than 2 s older is chosen, one too young fails closed", () => {
+  const at = (sec) => `Mon Dec 21 11:59:${String(sec).padStart(2, "0")} 2026`;
+  const chain = (hostSec, shellSec) => ({ 1: null, 20: { ppid: 1, lstart: at(hostSec), comm: "host" }, 21: { ppid: 20, lstart: at(shellSec), comm: "unlisted" } });
+  const CLI_MID = CLI_AT + 700; // 12:00:00.7: the CLI started within second 12:00:00
+  const owner = (t) => findOwnerAt({ ppid: 21, readProc: table(t), startedAt: CLI_MID })?.pid ?? null;
+  for (const shellSec of [59, 58]) assert.equal(owner(chain(50, shellSec)), 20, `shell ${60 - shellSec}s older is skipped, host chosen`);
+  assert.equal(owner(chain(57, 58)), 20, "host exactly 3 s older is chosen");
+  assert.equal(owner(chain(58, 58)), null, "host only 2 s older is too young: unverifiable");
+  assert.equal(owner(chain(59, 59)), null, "host 1 s older is too young");
+  assert.equal(findOwnerAt({ ppid: 21, readProc: table(chain(57, 59)), startedAt: CLI_AT + 999 })?.pid, 20, "sub-second part of the CLI start does not move the boundary");
+  assert.equal(owner(chain(57, 57)), 21, "an unlisted ancestor 3 s older is itself old enough: names are only a denylist");
 });
 
 test("ownerStatus: live, dead (gone, or the pid reused with another start time), unverifiable (no owner, ps failing)", () => {

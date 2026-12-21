@@ -26,6 +26,10 @@ const SELF = fileURLToPath(import.meta.url);
 // An ancestor "outlives the Bash call" when it started clearly before this CLI did: the shell (and any per-call wrapper) of the Bash call is spawned moments
 // before the command it runs, the host session long before. `ps` start times have one-second resolution, so "clearly" is this margin.
 export const OUTLIVES_MARGIN_MS = 2_000;
+// Age alone cannot tell the call's own shell from the host (a shell that ran a second or two before the command passes it), and a name alone cannot tell a
+// long-running shell or an unlisted wrapper from the host. The owner must pass both: not a known shell or wrapper, and strictly older than the margin.
+const WRAPPERS = new Set(["sh", "bash", "zsh", "dash", "fish", "ksh", "csh", "tcsh", "env", "nice", "nohup", "timeout", "xargs", "sudo", "script", "stdbuf", "sandbox-exec", "bwrap"]);
+const isWrapper = (comm) => WRAPPERS.has(path.basename(comm).replace(/^-/, ""));
 const MAX_HOPS = 64;
 
 /** @typedef {{ pid: number, lstart: string, comm: string }} Owner */
@@ -63,7 +67,8 @@ export const processStartedAt = () => Date.now() - process.uptime() * 1000;
 
 /**
  * The host session that owns this invocation: walk up from `ppid` to the first ancestor that outlives the Bash call, meaning it started at least
- * OUTLIVES_MARGIN_MS before this CLI (`startedAt`, ms). Younger ancestors (the call's shell and any wrapper) are skipped whatever their name.
+ * OUTLIVES_MARGIN_MS before this CLI (`startedAt`, ms) and is not a known shell or wrapper. `ps` start times are whole seconds, so `startedAt` is
+ * floored to its second before comparing: the ancestor must be strictly more than the margin older at that resolution.
  * null when there is none (the walk hits pid 1, a missing process, an unreadable table or an unparsable start time): the owner is unverifiable.
  * @param {{ ppid: number, readProc: ReadProc, startedAt: number }} deps
  * @returns {Owner | null}
@@ -79,7 +84,7 @@ export function findOwner({ ppid, readProc, startedAt }) {
     }
     if (!proc) return null;
     const began = Date.parse(proc.lstart);
-    if (Number.isFinite(began) && began <= startedAt - OUTLIVES_MARGIN_MS) return { pid, lstart: proc.lstart, comm: proc.comm };
+    if (Number.isFinite(began) && !isWrapper(proc.comm) && began < Math.floor(startedAt / 1000) * 1000 - OUTLIVES_MARGIN_MS) return { pid, lstart: proc.lstart, comm: proc.comm };
     pid = proc.ppid;
   }
   return null;
