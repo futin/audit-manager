@@ -3,9 +3,11 @@
 #   docker compose up
 #
 # The Nest API on :4323 and the Vite dev server on :5179. Open http://localhost:5179 — that is the one with hot reload, and its proxy sends /api through to
-# the API container. There is no database service: the board reads the registry and each registered repo's audits/ folder straight off disk. The one
-# database is a local SQLite file per project and scope under AM_HOME/coverage/ (audit read evidence), which only the host's audit skill creates and
-# writes; the board opens it read-only. See the AM_HOME mount below.
+# the API container. The board reads the registry and each registered repo's audits/ folder straight off disk; grades and schedules never need a
+# database. The one database is `db` (PostgreSQL), which holds audit read evidence only. The host's audit skill never opens it: it stages each finished
+# run as a package in AM_HOME/coverage/pending/, and the server's ingester — the only writer — applies it and removes it (see the AM_HOME mount below).
+# Losing the `db` volume loses that local detail, never a grade or the next assignment. Back it up with `pg_dump` / `pg_restore` against `db` with the
+# server stopped.
 #
 # Only the host side of each published port is configurable, and only because these are popular numbers — another project of yours may already hold one. Set
 # AM_WEB_PORT / AM_API_PORT in .env to move them. Inside the stack the ports never change, so nothing else has to be kept in sync.
@@ -37,6 +39,13 @@ services:
       AM_AGENTS_URL: ${AM_AGENTS_URL:-http://host.docker.internal:4173}
       AM_AGENTS_PUBLIC_URL: ${AM_AGENTS_PUBLIC_URL:-http://localhost:4173}
       AM_AGENTS_TOKEN: ${AM_AGENTS_TOKEN:-}
+      # The evidence database's writer connection, by service name. The password is a local development default unless AM_PG_PASSWORD is set; `db`
+      # publishes no port, so only this network reaches it. The server never waits on it to boot: until it answers, the ingester retries every 5 s and
+      # the packages wait in AM_HOME/coverage/pending/.
+      AM_PG_URL: postgres://audit_manager:${AM_PG_PASSWORD:-audit-manager-dev}@db:5432/audit_manager
+    # Start order only, never a health condition: legacy routes do not touch the database.
+    depends_on:
+      - db
     # Loopback only. This port answers the API and — once `pnpm run build` has run — the built client bundle, and nothing is in front of it asking who you are,
     # so a wildcard bind would offer every audit report on this machine to every network the laptop joins. The client container does not use this mapping: it
     # reaches the API by service name over the compose network (API_HOST below), so the publish is for host-side curl and nothing else.
@@ -56,13 +65,29 @@ services:
       # AM_HOME is read-write: the board's settings.json is written there (atomically — temp file plus rename, so it needs the directory, not a single file).
       # Scoped to this folder and one projects root rather than all of $HOME, which would also hand the container ~/.ssh, ~/.aws and Keychains.
       #
-      # AM_HOME/coverage/*.sqlite rides this mount too: the host skill writes each audit's evidence in one transaction, and the server only reads. The files
-      # use SQLite's rollback journal (DELETE), never WAL, whose shared-memory index cannot work across the host and the Docker VM. Isolation between a host
-      # writer and this container then rests on file locks crossing the mount, which depends on Docker's file-sharing layer: `node test/coverage-lock-smoke.mjs`
-      # checks it against a throwaway AM_HOME. On Docker Desktop for Mac with virtiofs (checked 2026-12-21) the host's locks did NOT reach the container.
+      # AM_HOME/coverage/ rides this mount too: the host skill stages evidence packages in pending/ (written under .staging-*, then renamed, so a package
+      # is either absent or complete) and the server's ingester applies and removes them, or moves them to rejected/. No lock is ever shared across the
+      # mount — Docker Desktop's virtiofs does not carry file locks between the host and this container. `node test/coverage-ingest-smoke.mjs` checks the
+      # whole path against a throwaway home and Compose project.
       - ${AM_HOME:-${HOME}/.audit-manager}:${AM_HOME:-${HOME}/.audit-manager}
       # Read-only: the board never writes into an audited repo. Point AM_PROJECTS_ROOT elsewhere, or add a line, if you keep repos outside this tree.
       - ${AM_PROJECTS_ROOT:-${HOME}/Documents/custom-projects}:${AM_PROJECTS_ROOT:-${HOME}/Documents/custom-projects}:ro
+
+  # The evidence database. No published port: only the server reaches it, by service name. Its data lives in the named volume below.
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: audit_manager
+      POSTGRES_PASSWORD: ${AM_PG_PASSWORD:-audit-manager-dev}
+      POSTGRES_DB: audit_manager
+    volumes:
+      - audit-manager-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U audit_manager -d audit_manager']
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   client:
     build: .
@@ -94,3 +119,4 @@ services:
 volumes:
   audit-manager-node-modules:
   audit-manager-pnpm-store:
+  audit-manager-pg:
