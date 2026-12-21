@@ -63,19 +63,24 @@ Optional settings go in `.env` (copy `.env.example`; every key is commented with
 | `AM_WEB_PORT` | Host port of the web UI (default 5179); also the tailnet port |
 | `AM_API_PORT` | Host port of the API (default 4323) |
 | `AM_PROJECTS_ROOT` | Tree mounted read-only into the server so registered repos resolve (default `~/Documents/custom-projects`) |
-| `AM_HOME` | Registry, board settings, run state and unfinished audits' state folder (default `~/.audit-manager`); ended runs older than 30 days are pruned when a loop starts |
+| `AM_HOME` | Registry, run state and unfinished audits' state folder (default `~/.audit-manager`); ended runs older than 30 days are pruned when a loop starts |
 | `AM_AGENTS_URL` | claude-agents-dashboard's API as the server reaches it (default `http://host.docker.internal:4173`) |
 | `AM_AGENTS_PUBLIC_URL` | The dashboard as your browser reaches it, for the Session links (default `http://localhost:4173`) |
 | `AM_AGENTS_TOKEN` | The dashboard's token, sent as a bearer token on every call; from Docker the dashboard refuses writes without it |
-| `AM_PG_PASSWORD` | Password of the evidence database (default: a fixed development one); set it before the first `docker compose up`, because PostgreSQL keeps the password it was created with in its volume |
+| `AM_PG_PASSWORD` | Password of the database that holds the audit evidence and the board settings (default: a fixed development one); set it before the first `docker compose up`, because PostgreSQL keeps the password it was created with in its volume |
 
-A `db` service (PostgreSQL, volume `audit-manager-pg`, no published port) holds the audit evidence the skill stages under `AM_HOME/coverage/`; the server
-ingests it in the background and never waits on it to boot.
+A `db` service (PostgreSQL, volume `audit-manager-pg`, no published port) holds the server's database, one schema for each use: `evidence` for the audit
+evidence the skill stages under `AM_HOME/coverage/`, which the server ingests in the background, and `board` for the board settings. Only the server connects
+to it, and it never waits on it to boot. `public` has to stay empty apart from the guard table `schema_version`: a view, materialized view or foreign table
+there, an extension's included, counts as a table, and any other table makes the server refuse the evidence schema.
+
+The board settings are stored only in the database. When the server first creates the `board` schema, it imports the valid fields of `AM_HOME/settings.json`
+and renames the file to `settings.json.imported`. Without `AM_PG_URL` the board shows the default settings, cannot save, and does not read an existing file.
 
 ### Audit evidence
 
 Every deep `/audit` records what each auditor actually read. Its last step stages one package, `AM_HOME/coverage/pending/run-<evidenceId>/`; the
-server's ingester (the database's only writer) applies it in one transaction every 5 s and then removes it. Audits never need the board: with the board
+server's ingester applies it in one transaction every 5 s and then removes it. Audits never need the board: with the board
 stopped, or the server run without Compose (`AM_PG_URL` unset), packages wait in `pending/` and are ingested once the stack is up. Quick, imported and
 `--dry-run` runs publish nothing.
 
@@ -85,7 +90,8 @@ stopped, or the server run without Compose (`AM_PG_URL` unset), packages wait in
   output in Bash counts as inferred; a grep hit or filtered output is search and covers nothing. A shard whose auditor left no accepted transcript is
   recorded as missing evidence, never as zero reads.
 - **Machine-local.** The history lives in this machine's volume only. Another machine's copy of a repo, or a moved checkout, has no linked history.
-  The scheduler, the grades and `audits/coverage.json` never read the database: losing it loses detail, never a score or the next run's plan.
+  The scheduler, the grades and `audits/coverage.json` never read the database: losing it loses detail and resets the board settings, never a score or the next
+  run's plan.
 - **Next-run preview.** After writing the ledger the run saves what the next ordinary deep audit of the same dimensions would schedule
   (`AM_HOME/coverage/previews/<evidenceId>.json`): same census, checkout and new ledger, never `--full`. It is a snapshot. It does not predict
   reads or cost. The audit's summary ends with the command that re-plans it from scratch, with no agent, database or board, run from the project root:
@@ -100,20 +106,29 @@ stopped, or the server run without Compose (`AM_PG_URL` unset), packages wait in
   ingester refuses moves to `coverage/rejected/<name>/` with a `reason.json` and is never deleted; move the directory back into `pending/` to retry
   it. When the ledger write failed, the summary names `evidence.mjs recover-ledger <evidenceId> --repo <repo>`, which finishes the write later; an
   interrupted publication resumes by re-running `record.mjs` on the same state, and `evidence.mjs abandon` gives a run up.
-- **Backup.** With the board stopped except the database (`docker compose up -d db`):
+- **Backup.** A dump covers the whole database, both schemas; the board settings exist nowhere else. Stop the board and start only the database
+  (`docker compose stop`, then `docker compose up -d db`). The first command dumps, the second restores:
 
   ```bash
-  docker compose exec -T db pg_dump -U audit_manager -d audit_manager -Fc > audit-evidence.dump
-  docker compose exec -T db pg_restore -U audit_manager -d audit_manager --clean --if-exists < audit-evidence.dump
+  docker compose exec -T db pg_dump -U audit_manager -d audit_manager -Fc > audit-manager.dump
+  docker compose exec -T db pg_restore -U audit_manager -d audit_manager --clean --if-exists --single-transaction < audit-manager.dump
   ```
 
-- **Troubleshooting.** Packages stay in `pending/`: the server or `db` is down, `AM_PG_URL` is unset, or an `upgrade-…` package waits for its run. The
-  server logs a schema error and ingests nothing: the database was made by a newer version or is damaged; it is left as it is. The server cannot log in after you
-  set `AM_PG_PASSWORD`: the volume keeps the password it was created with, so set it back or remove the `audit-manager-pg` volume (losing the history).
+  `--single-transaction` also keeps a server that is still running from recreating the guard table in the middle of a restore. To dump one schema, add
+  `-n evidence` to `pg_dump`; restore that dump into an empty database, and the board adds `board` with default settings.
+
+  A dump made by an older version of the board, with its tables in `public`, restores only into an empty database. Run `docker compose down`, then
+  `docker volume rm audit-manager_audit-manager-pg` (this discards the current evidence and settings), start `db`, restore, and start the board, which
+  moves the tables into `evidence`. Downgrading is not supported: an older server refuses the database.
+- **Troubleshooting.** Packages stay in `pending/`: the server or `db` is down, `AM_PG_URL` is unset, or an `upgrade-…` package waits for its run. A schema
+  error in the server log names its subsystem (`evidence database: …` or `board database: …`): that schema was made by a newer version, is damaged or could not
+  be migrated, or `public` holds more than the guard. The database is left as it is. Only that subsystem stops (`evidence` ingests nothing, `board` saves no
+  settings) and the other keeps working. The server cannot log in after you set `AM_PG_PASSWORD`: the volume keeps the password it was created with, so set it
+  back or remove the `audit-manager-pg` volume (losing the history and the board settings).
 
 The State page's Run button starts an audit or an `/improve` loop in a session on this machine, and needs claude-agents-dashboard running (the three
 `AM_AGENTS_*` keys point at it); without it the modal offers the command to type by hand. A run draws as a box on its dimension's card, and the box's Session
-hover shows the `stopCommand` that stops a loop from a terminal. The board writes only into `AM_HOME` (launch records, settings, the registry), never into an
+hover shows the `stopCommand` that stops a loop from a terminal. The board writes only into `AM_HOME` (launch records, the registry), never into an
 audited repo.
 
 Both ports are published on `127.0.0.1` only. To reach the board from a phone on your tailnet, run `pnpm run tailnet` (`status` and `down` are the other
