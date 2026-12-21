@@ -7,6 +7,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { MAX_SHARDS } from "../budget.mjs";
 import { runCensus } from "../census.mjs";
 import { contentVersions, readLedger, serializeLedger, writeLedgerFile } from "../ledger.mjs";
 import { comparePlans, normalizePlan, previewNext } from "../next-plan.mjs";
@@ -232,7 +233,7 @@ test("excess budget: deferred files keep their pre-budget reason and no charge, 
   // The first audit deferred four files, so they have no entry; 36 listed files do not leave room for them all again, and the never-reviewed four go first.
   assert.equal(plan.buckets.deferred.length, 4);
   assert.equal(plan.charged, 36000);
-  assert.equal(plan.shards.length, 6);
+  assert.equal(plan.shards.length, MAX_SHARDS);
   for (const rel of plan.buckets.deferred) assert.deepEqual([plan.files[rel].reason, plan.files[rel].units, plan.files[rel].bucket], ["listed", 0, "deferred"]);
   const fresh = Object.entries(plan.files).filter(([, f]) => f.reason === "first_review");
   assert.equal(fresh.length, 4);
