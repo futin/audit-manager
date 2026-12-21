@@ -10,7 +10,7 @@ import { Pool } from 'pg';
 
 import { INCOMPLETE_GRACE_MS, IngestService, ingestOne, scan } from '../../server/src/coverage/ingest';
 import { SchemaError, ensureSchema } from '../../server/src/coverage/schema';
-import { pgSql, pgliteSql, type Sql } from '../../server/src/coverage/sql';
+import { pgSql, pgliteSql, type Sql } from '../../server/src/db/sql';
 import { REPO_ROOT, loadSkill } from '../../server/src/skill/skill';
 
 /**

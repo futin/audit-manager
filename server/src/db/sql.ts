@@ -3,7 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 export type Row = Record<string, unknown>;
 
 /**
- * The small query interface the evidence ingester and readers use, with two adapters: `pg` against the Compose `db` service, and PGlite (PostgreSQL in
+ * The small query interface the server reaches its database through, with two adapters: `pg` against the Compose `db` service, and PGlite (PostgreSQL in
  * WebAssembly, in process) under Jest. Keep every statement to what both accept; one that PGlite cannot run is a test failure, not a second dialect.
  * Parameters are always bound (`$1`, `$2`, …), never spliced into the text.
  */

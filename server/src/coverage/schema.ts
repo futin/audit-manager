@@ -1,18 +1,9 @@
 import { type EvidenceSchemaModule, loadSkill } from '../skill/skill';
-import type { Sql } from './sql';
+import type { Sql } from '../db/sql';
+import { SchemaError } from '../db/subsystem';
 
-/**
- * The one typed failure for a database the server cannot trust (audit-observability spec §2 "Schema"): tables but no version, an unknown or newer
- * version, a damaged version table or a schema that differs from the contract. Ingestion stops, packages stay pending, readers answer
- * `unsupported-schema`. Nothing is ever dropped, altered or recreated to recover.
- */
-export class SchemaError extends Error {
-  readonly code = 'unsupported-schema';
-  constructor(message: string) {
-    super(`unsupported-schema: ${message}`);
-    this.name = 'SchemaError';
-  }
-}
+// Re-exported for the importers of this module.
+export { SchemaError };
 
 /** The evidence table contract, `skills/audit/evidence-schema.mjs`, loaded once through the skill bridge. */
 export async function loadContract(): Promise<EvidenceSchemaModule> {

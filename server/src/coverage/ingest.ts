@@ -8,7 +8,7 @@ import type { Pool as PgPool } from 'pg';
 import { amHome } from '../paths';
 import type { EvidenceSchemaModule } from '../skill/skill';
 import { ensureSchema, loadContract } from './schema';
-import { pgSql, type Sql } from './sql';
+import { pgSql, type Sql } from '../db/sql';
 
 /**
  * The evidence ingester, the only writer of the evidence database (audit-observability spec §2 "Ingester"). The host skill stages each finished run
