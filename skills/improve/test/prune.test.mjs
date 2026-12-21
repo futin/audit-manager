@@ -265,6 +265,24 @@ test("the summary Measure holding the repo box stays beside a held older one, or
   assert.deepEqual(reasons(keep), { S0: "unfinished: run loop.mjs resume or abandon on it", S1: "newer than kept run S0", X: "newer than kept run S0" });
 });
 
+test("a kept run's winners keep their own boxes' winners in turn; a Measure's boxes come from its loop's dims", () => {
+  const w = world();
+  w.loop("LA", { startedAt: "2026-09-01T00:00:00Z" });
+  ended(w, "W", "09-10", "tests");
+  ended(w, "M", "09-20", undefined, { kind: "measure", loopId: "LM" });
+  w.loop("LM", { kind: "measure", dims: ["docs", "tests"], outcome: "reached", startedAt: "2026-09-20T00:00:00Z", endedAt: "2026-09-20T00:00:00Z" });
+  ended(w, "T", "09-25", "tests");
+  ended(w, "Z", "09-30", "security");
+  const { remove, keep } = w.plan();
+  assert.deepEqual(remove.map((u) => u.id), ["W"]);
+  assert.deepEqual(reasons(keep), {
+    LA: "unfinished: run loop.mjs resume or abandon on it",
+    M: "newer than kept run LA",
+    T: "newer than kept run LA",
+    Z: "newer than kept run LA",
+  });
+});
+
 test("a worktree git refuses to remove holds back only the newest run on its box; the others still go", () => {
   const w = world();
   const { wt } = withWorktree(w);
