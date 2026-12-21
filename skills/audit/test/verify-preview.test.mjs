@@ -18,6 +18,7 @@ import { previewNext } from "../next-plan.mjs";
 import { capturePlan } from "../plan-facts.mjs";
 import { applyRun, buildEntries, dimUniverse, main as recordMain } from "../record.mjs";
 import { claimState } from "../state-owner.mjs";
+import { privateIndex } from "../verify-preview.mjs";
 
 const SKILL = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DIM_MD = fs.readFileSync(path.join(SKILL, "references", "dimensions.md"), "utf8");
@@ -76,13 +77,13 @@ const indexOf = (dir) => {
  * A repo, its first audit (full or not, as given), the ledger written, the report json and the preview snapshot at `AM_HOME/coverage/previews/<e>.json`:
  * what publication leaves behind, built from the planner's own functions. The snapshot is `snapshotOf(previewNext(...))`.
  */
-function direct(files, { dims = ["bugs"], reads = READS, testsOverride, full = true, e = UUIDS[0], census } = {}) {
+function direct(files, { dims = ["bugs"], previewDims, reads = READS, testsOverride, full = true, e = UUIDS[0], census } = {}) {
   const dir = fs.realpathSync(fresh("repo"));
   const home = fresh("am-home");
   write(dir, files);
   git(dir, "init", "-q");
   commitAll(dir, "init");
-  census ??= runCensus(dir);
+  census = typeof census === "function" ? census(dir) : census ?? runCensus(dir);
   const inventory = { paths: Object.keys(files).sort(), status: "complete" };
   const captured = capturePlan({ repoRoot: dir, census, ledgerResult: { missing: true }, tier: "deep", dims, full, dimensionsMd: DIM_MD, now: NOW, inventory, testsOverride });
   const scope = { ...captured.scope, scopePath: "." };
@@ -94,7 +95,7 @@ function direct(files, { dims = ["bugs"], reads = READS, testsOverride, full = t
   writeLedgerFile(dir, serializeLedger(ledger));
   write(dir, { "audits/run-1.json": `${JSON.stringify({ evidenceId: e, runId: scope.runId })}\n` });
   commitAll(dir, "audits");
-  const p = previewNext({ repoRoot: dir, scope, census, inventory, after: ledger, dimensionsMd: DIM_MD, now: LATER, testsOverride, dims });
+  const p = previewNext({ repoRoot: dir, scope, census, inventory, after: ledger, dimensionsMd: DIM_MD, now: LATER, testsOverride, dims: previewDims ?? dims });
   const snapshotFile = path.join(home, "coverage", "previews", `${e}.json`);
   fs.mkdirSync(path.dirname(snapshotFile), { recursive: true });
   fs.writeFileSync(snapshotFile, `${JSON.stringify(snapshotOf(e, p))}\n`, { mode: 0o600 });
@@ -271,7 +272,7 @@ test("the tests override saved in the snapshot decides the fresh forecast: true,
   // A snapshot whose saved override is flipped is another planning input: the fingerprints differ, so stale.
   const w = direct(files, { dims: ["tests"], reads: {}, testsOverride: false, e: UUIDS[1] });
   editSnapshot(w, (s) => {
-    for (const row of s.dimensions) if (row.dim === "tests") row.tests_override = true;
+    s.tests_override = true;
   });
   const r = verify(w, { args: ["--json"], e: UUIDS[1] });
   assert.equal(r.code, 2, r.out + r.err);
@@ -325,7 +326,7 @@ test("a missing snapshot, an unknown evidence id, a bad argument or an unavailab
 
 const AGENT = "a3000000000000001";
 const lines = (n, tag) => Array.from({ length: n }, (_, i) => `// ${tag} ${i + 1}`).join("\n") + "\n";
-const PFILES = { "package.json": '{"name":"verify-fixture","type":"module"}\n', "src/a.js": lines(100, "a"), "src/b.js": lines(20, "b"), "src/c.js": lines(10, "c") };
+const PFILES = { "README.md": "# verify fixture\n\nA tiny service.\n", "package.json": '{"name":"verify-fixture","type":"module"}\n', "src/a.js": lines(100, "a"), "src/b.js": lines(20, "b"), "src/c.js": lines(10, "c") };
 const PREADS = [{ rel: "src/a.js", offset: 1, limit: 60 }, { rel: "src/b.js" }, { rel: "src/c.js" }];
 const T0 = "Mon Dec 21 09:00:00 2026";
 const PROCS = { 100: { ppid: 1, lstart: T0, comm: "claude" }, 101: { ppid: 100, lstart: T0, comm: "/bin/zsh" } };
@@ -415,4 +416,170 @@ test("a real forced-full first run: the snapshot is the ordinary delta, the inst
   // The original state directory is untouched and the check still works once it is cleaned up.
   fs.rmSync(w.state, { recursive: true, force: true });
   assert.equal(verify(w).code, 0);
+});
+
+// ---- fix round 1 -----------------------------------------------------------------------------------------------------------------------------------
+
+/** The skill as installed, with a census that fails the section named by `VP_BREAK` (the way a section that threw leaves its dimensions unscoped). */
+function brokenCensusCopy() {
+  const copy = installedCopy();
+  const file = path.join(copy, "census.mjs");
+  const text = fs.readFileSync(file, "utf8");
+  const patched = text.replace("census[name] = run(ctx);", 'if (process.env.VP_BREAK === name) throw new Error("broken for the test");\n      census[name] = run(ctx);');
+  assert.notEqual(patched, text, "the census loop was patched");
+  fs.writeFileSync(file, patched);
+  return copy;
+}
+const censusWith = (copy, broken) => (dir) => JSON.parse(execFileSync(process.execPath, [path.join(copy, "census.mjs"), dir], {
+  encoding: "utf8", maxBuffer: 256 * 1024 * 1024, env: { ...process.env, VP_BREAK: broken, AUDIT_KNIP_BIN: "", AUDIT_JSCPD_BIN: "" },
+}));
+
+test("a census-unscoped dimension is part of the saved fingerprint: the snapshot verifies (exit 0)", () => {
+  const copy = brokenCensusCopy();
+  const w = direct(ABCD, { dims: ["bugs", "docs"], census: censusWith(copy, "docs") });
+  assert.deepEqual(w.preview.planned_dims, ["bugs", "docs"]);
+  assert.equal(w.preview.dims.docs.status, "unavailable");
+  assert.deepEqual(Object.keys(w.preview.plan.dims), ["bugs"], "the unscoped dimension has no rows");
+  const r = verify(w, { skill: copy, env: { VP_BREAK: "docs" }, args: ["--json"] });
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.equal(r.json().status, "match");
+  // With the section healthy again the docs dimension is scoped: the planning inputs moved, so stale.
+  assert.equal(verify(w, { skill: copy, args: ["--json"] }).json().status, "stale");
+});
+
+test("a never-planned dimension beside a census-unscoped one still verifies: only the planned dimensions are replayed", () => {
+  const copy = brokenCensusCopy();
+  const w = direct(ABCD, { dims: ["bugs", "docs"], previewDims: ["bugs", "docs", "security"], census: censusWith(copy, "docs") });
+  assert.deepEqual(w.preview.planned_dims, ["bugs", "docs"]);
+  assert.equal(w.preview.dims.security.reason, "dimension_missing");
+  assert.equal(w.preview.dims.docs.reason, "dimension_missing", "both kinds carry the same label in the rows");
+  const r = verify(w, { skill: copy, env: { VP_BREAK: "docs" }, args: ["--json"] });
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.equal(r.json().status, "match");
+});
+
+test("a census-unscoped tests dimension keeps its saved override in the fingerprint (false and true both verify)", () => {
+  const copy = brokenCensusCopy();
+  for (const override of [false, true]) {
+    const w = direct({ "src/a.ts": hundred("a") }, { dims: ["bugs", "tests"], reads: {}, testsOverride: override, census: censusWith(copy, "tests"), e: UUIDS[1] });
+    assert.equal(w.preview.tests_override, override);
+    assert.equal(w.preview.dimensions.some((d) => d.dim === "tests"), false, "the tests row is dropped from the snapshot");
+    const r = verify(w, { skill: copy, env: { VP_BREAK: "tests" }, args: ["--json"], e: UUIDS[1] });
+    assert.equal(r.code, 0, `${override}: ${r.out}${r.err}`);
+    assert.equal(r.json().status, "match");
+  }
+});
+
+test("a snapshot without its saved planning parameters is invalid (exit 2), not guessed at", () => {
+  const w = direct(ABCD);
+  editSnapshot(w, (s) => {
+    delete s.planned_dims;
+  });
+  const r = verify(w, { args: ["--json"] });
+  assert.equal(r.code, 2);
+  assert.equal(r.json().status, "invalid");
+});
+
+test("a shard or bucket mismatch is one row per path: the human output prints at most 20 paths, --json all of them", () => {
+  const files = { "README.md": "# fixture\n" };
+  for (let i = 0; i < 30; i += 1) files[`src/f${String(i).padStart(2, "0")}.ts`] = hundred(`f${i}`);
+  const w = direct(files, { reads: {} });
+  editSnapshot(w, (s) => {
+    s.plan.dims.bugs.shards = s.plan.dims.bugs.shards.map((list) => [...list].reverse());
+    const b = s.plan.dims.bugs.buckets;
+    b.skipped = [...b.unread, ...b.skipped];
+    b.unread = [];
+  });
+  const human = verify(w);
+  assert.equal(human.code, 1, human.err);
+  const pathLines = human.out.split("\n").filter((line) => /src\/f\d\d\.ts/.test(line));
+  assert.ok(pathLines.length > 0);
+  assert.ok(new Set(pathLines.map((l) => l.match(/src\/f\d\d\.ts/)[0])).size <= 20, "at most 20 distinct paths");
+  assert.ok(pathLines.every((l) => l.length < 300), "no whole shard or bucket list on one line");
+  assert.match(human.out, /more files/);
+  const full = verify(w, { args: ["--json"] }).json();
+  assert.equal(new Set(full.differences.map((d) => d.path)).size, 30);
+  assert.ok(full.differences.every((d) => d.path !== null || !["shards", "buckets"].includes(d.field)), "no whole-list rows beside the per-path ones");
+  assert.equal(full.counts.differences, full.differences.length);
+});
+
+test("a file only in the snapshot and a file only in the fresh plan are each reported by path", () => {
+  const w = direct(ABCD);
+  editSnapshot(w, (s) => {
+    s.plan.dims.bugs.files["ghost.ts"] = structuredClone(s.plan.dims.bugs.files["a.ts"]);
+    delete s.plan.dims.bugs.files["d.ts"];
+  });
+  const r = verify(w, { args: ["--json"] });
+  assert.equal(r.code, 1, r.out + r.err);
+  const rows = r.json().differences.filter((d) => d.field === "decision");
+  const ghost = rows.find((d) => d.path === "ghost.ts");
+  const extra = rows.find((d) => d.path === "d.ts");
+  assert.ok(ghost.expected && ghost.computed === null, "expected only in the snapshot");
+  assert.ok(extra.expected === null && extra.computed, "computed only by the fresh plan");
+  assert.match(verify(w).out, /ghost\.ts/);
+});
+
+test("a temporary directory inside the project is refused before anything runs", () => {
+  const w = direct(ABCD);
+  const inside = path.join(w.dir, "scratch");
+  fs.mkdirSync(inside);
+  const r = verify(w, { env: { TMPDIR: inside }, args: ["--json"] });
+  assert.equal(r.code, 2);
+  assert.equal(r.json().status, "invalid");
+  assert.match(r.json().message, /inside the project/);
+  assert.deepEqual(fs.readdirSync(inside), [], "its temporary directory is removed again");
+});
+
+test("a failing census or scope child is invalid (exit 2) with its name", () => {
+  const w = direct(ABCD);
+  // The copy's own CLI mains fail at once (their library exports stay, as verify-preview imports them).
+  for (const [script, entry] of [["census.mjs", "function main() {"], ["scope.mjs", "function main(argv) {"]]) {
+    const copy = installedCopy();
+    const file = path.join(copy, script);
+    const text = fs.readFileSync(file, "utf8");
+    assert.ok(text.includes(entry), `${script} has the expected main`);
+    fs.writeFileSync(file, text.replace(entry, `${entry}\n  console.error("boom");\n  process.exit(1);`));
+    const r = verify(w, { skill: copy, args: ["--json"] });
+    assert.equal(r.code, 2, r.out + r.err);
+    assert.equal(r.json().status, "invalid");
+    assert.match(r.json().message, new RegExp(`${script.replace(".", "\\.")} failed`));
+  }
+});
+
+test("privateIndex: a Git checkout gets a copy; outside Git nothing is set; Git without an index is refused", () => {
+  const w = direct(ABCD);
+  const tmp = fresh("pi");
+  const env = { PATH: process.env.PATH };
+  assert.equal(privateIndex(w.dir, tmp, env), "private");
+  assert.equal(env.GIT_INDEX_FILE, path.join(tmp, "git-index"));
+  assert.ok(fs.readFileSync(env.GIT_INDEX_FILE).equals(indexOf(w.dir).bytes));
+  assert.deepEqual([env.GIT_CONFIG_COUNT, env.GIT_CONFIG_KEY_0, env.GIT_CONFIG_VALUE_0], ["1", "core.splitIndex", "false"]);
+  const plain = fresh("plain");
+  const none = { PATH: process.env.PATH };
+  assert.equal(privateIndex(plain, tmp, none), "none");
+  assert.equal(none.GIT_INDEX_FILE, undefined);
+  fs.rmSync(path.join(w.dir, ".git", "index"));
+  const missing = { PATH: process.env.PATH };
+  assert.equal(privateIndex(w.dir, tmp, missing), "missing");
+  assert.equal(missing.GIT_INDEX_FILE, undefined);
+  const r = verify(w, { args: ["--json"] });
+  assert.equal(r.code, 2);
+  assert.equal(r.json().status, "invalid");
+});
+
+test("under core.splitIndex the check adds no sharedindex file to the real .git and leaves the index alone", () => {
+  const w = direct(ABCD);
+  git(w.dir, "update-index", "--split-index");
+  git(w.dir, "config", "core.splitIndex", "true");
+  const stamp = new Date("2030-01-01T00:00:00Z");
+  fs.utimesSync(path.join(w.dir, "b.ts"), stamp, stamp);
+  const gitDir = path.join(w.dir, ".git");
+  const names = () => fs.readdirSync(gitDir).sort();
+  const before = { names: names(), index: indexOf(w.dir) };
+  assert.ok(before.names.some((n) => n.startsWith("sharedindex.")), "fixture: the index is split");
+  const r = verify(w, { args: ["--json"] });
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.deepEqual(names(), before.names);
+  const index = indexOf(w.dir);
+  assert.ok(index.bytes.equals(before.index.bytes) && index.mtimeMs === before.index.mtimeMs);
 });

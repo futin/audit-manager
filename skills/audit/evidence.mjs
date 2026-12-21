@@ -86,8 +86,8 @@ export function boundReport(state, { e, runId }) {
 
 /** What the preview snapshot holds: the `next`-phase plan facts and planning fingerprints only, never spans. */
 export function snapshotOf(e, preview) {
-  const { status, reasons, next_inputs, dims, files, plan, dimensions, decisions, shards, assignments } = preview;
-  return { version: 1, e, status, reasons, next_inputs, dims, files, plan, dimensions, decisions, shards, assignments };
+  const { status, reasons, next_inputs, dims, files, plan, dimensions, decisions, shards, assignments, planned_dims, tests_override } = preview;
+  return { version: 1, e, status, reasons, next_inputs, planned_dims, tests_override, dims, files, plan, dimensions, decisions, shards, assignments };
 }
 
 /**

@@ -12,7 +12,7 @@
 //
 // Planning inputs are compared first by fingerprint (the snapshot's `next_inputs` against the fresh `plan.json`'s): a difference there is `stale` (the checkout,
 // ledger, template or census moved since the audit), never a scheduler bug. Only for equal fingerprints are the normalized plans compared, field by field.
-// `comparePlans` of next-plan.mjs stays the inner comparison; `comparePreview` below adds the four statuses and expands list differences to paths.
+// `comparePlans` of next-plan.mjs stays the inner comparison; `comparePreview` below adds the statuses and turns list differences into one row per path.
 //
 // Library: import { comparePreview, verifyPreview } from "./verify-preview.mjs"
 import { spawnSync } from "node:child_process";
@@ -75,8 +75,10 @@ export function comparePreview(expected, computed, fingerprints) {
   if (equal) return { status: "match", differences: [] };
   const rows = [];
   for (const d of differences) {
-    rows.push(d);
-    if (d.path === null && (d.field === "shards" || d.field === "buckets")) rows.push(...expand(d.dim, d.field, d.expected, d.computed));
+    // A shard or bucket list difference is reported once per path; the whole-list row would only repeat every path on one line.
+    const paths = d.path === null && (d.field === "shards" || d.field === "buckets") ? expand(d.dim, d.field, d.expected, d.computed) : [];
+    if (paths.length > 0) rows.push(...paths);
+    else rows.push(d);
   }
   return { status: "mismatch", differences: rows };
 }
@@ -135,18 +137,26 @@ function child(args, { env, out }) {
 /**
  * Points the children at a private copy of the checkout's Git index. `GIT_OPTIONAL_LOCKS=0` stops `git status` from refreshing the index, but `git diff`
  * (scope.mjs's baseline reads) still rewrites it when a tracked file's stat data went stale (a touched mtime), which would change the user's `.git/index`.
- * With `GIT_INDEX_FILE` on a copy every refresh lands in the temporary directory; outside Git nothing is set.
+ * With `GIT_INDEX_FILE` on a copy every refresh lands in the temporary directory. `core.splitIndex=false` (through the environment) makes that write a whole
+ * index, so Git never adds a `sharedindex.*` file to the real `.git/`.
+ * @returns {"private" | "none" | "missing"} "none": not a Git checkout, nothing set; "missing": Git but no index file to copy (nothing set; the caller refuses)
  */
-function privateIndex(repoRoot, tmp, env) {
+export function privateIndex(repoRoot, tmp, env) {
   let source;
   try {
     source = path.resolve(repoRoot, gitSafe(repoRoot, ["rev-parse", "--git-path", "index"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env }).trim());
   } catch {
-    return;
+    return "none";
   }
+  if (!fs.existsSync(source)) return "missing";
   const copy = path.join(tmp, "git-index");
-  if (fs.existsSync(source)) fs.copyFileSync(source, copy);
+  fs.copyFileSync(source, copy);
   env.GIT_INDEX_FILE = copy;
+  const n = Number(env.GIT_CONFIG_COUNT) || 0;
+  env[`GIT_CONFIG_KEY_${n}`] = "core.splitIndex";
+  env[`GIT_CONFIG_VALUE_${n}`] = "false";
+  env.GIT_CONFIG_COUNT = String(n + 1);
+  return "private";
 }
 
 /** The fresh plan for `dims`: scope.mjs run as a child on a copy of the shared temporary inputs, then its `scope.json` and `plan.json`. */
@@ -188,10 +198,13 @@ export function verifyPreview({ repoRoot, evidenceId, home }) {
     return result("unavailable", { report, reasons, message: "the saved preview was unavailable when it was taken, so there is nothing to compare" });
   }
 
-  const kept = Object.keys(snap.plan.dims).sort();
-  // Dimensions the preview left out of its plan because the census could not scope them were still part of the fingerprint's dimension set.
-  const extras = Object.entries(snap.dims ?? {}).filter(([dim, d]) => !kept.includes(dim) && d.reason === "dimension_missing").map(([dim]) => dim).sort();
-  const testsOverride = (snap.dimensions ?? []).find((row) => row.dim === "tests")?.tests_override;
+  // The planning parameters the preview's fingerprint covers, saved as they were passed: the dimensions planned and the raw tests override.
+  const dims = snap.planned_dims;
+  const testsOverride = snap.tests_override;
+  if (!Array.isArray(dims) || dims.length === 0 || !(testsOverride === null || typeof testsOverride === "boolean")) {
+    return result("invalid", { report, reasons, message: "the preview snapshot does not record the dimensions and tests override it planned with" });
+  }
+  const kept = Object.keys(snap.plan.dims);
 
   // The temporary directory lives outside the project; refusing one inside it is cheaper than writing there.
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-verify-preview-")));
@@ -201,7 +214,7 @@ export function verifyPreview({ repoRoot, evidenceId, home }) {
     const env = {
       ...process.env, GIT_OPTIONAL_LOCKS: "0", AUDIT_KNIP_BIN: "", AUDIT_JSCPD_BIN: "", AM_HOME: path.join(tmp, "am-home"),
     };
-    privateIndex(repoRoot, tmp, env);
+    if (privateIndex(repoRoot, tmp, env) === "missing") return result("invalid", { report, message: "the checkout has no Git index to work from; run `git status` once in it" });
     const censusFd = fs.openSync(path.join(tmp, "census.json"), "w", 0o600);
     try {
       child([path.join(SKILL, "census.mjs"), repoRoot, "--inventory-out", path.join(tmp, "inventory.json")], { env, out: censusFd });
@@ -209,14 +222,7 @@ export function verifyPreview({ repoRoot, evidenceId, home }) {
       fs.closeSync(censusFd);
     }
 
-    const candidates = [kept, ...(extras.length > 0 ? [[...kept, ...extras].sort()] : [])];
-    let fresh = null;
-    let dims = kept;
-    for (const [i, candidate] of candidates.entries()) {
-      fresh = freshPlan({ repoRoot, tmp, dims: candidate, testsOverride, env, label: String(i) });
-      dims = candidate;
-      if (fresh.facts.actual_inputs === snap.next_inputs) break;
-    }
+    const fresh = freshPlan({ repoRoot, tmp, dims, testsOverride, env, label: "0" });
     const keepDim = (row) => kept.includes(row.dim);
     const computed = normalizePlan(fresh.scope, { ...fresh.facts, dimensions: fresh.facts.dimensions.filter(keepDim), decisions: fresh.facts.decisions.filter(keepDim) });
     const { status, differences } = comparePreview(snap.plan, computed, [snap.next_inputs, fresh.facts.actual_inputs]);

@@ -154,7 +154,7 @@ function readText(file) {
 const unavailable = (dims, reasons) => ({
   status: "unavailable", reasons: reasons.map((r) => ({ dim: null, ...r })).sort(byReason), next_inputs: null,
   dims: Object.fromEntries(dims.map((dim) => [dim, { status: "unavailable", reason: reasons.find((r) => r.dim === dim)?.code ?? reasons.find((r) => !r.dim).code }])), files: [], plan: null,
-  dimensions: [], decisions: [], shards: [], assignments: [],
+  dimensions: [], decisions: [], shards: [], assignments: [], planned_dims: null, tests_override: null,
 });
 const byReason = (a, b) => byText(a.code, b.code) || byText(a.dim ?? "", b.dim ?? "");
 
@@ -170,7 +170,7 @@ const byReason = (a, b) => byText(a.code, b.code) || byText(a.dim ?? "", b.dim ?
  * @param {Date} args.now
  * @param {boolean | null} [args.testsOverride] the manifest's saved tests override; absent (a legacy manifest) leaves the effective tests forecast unavailable
  * @param {string[]} [args.dims] the run's selected dimensions (default: the scope's)
- * @returns {{ status: "available" | "partial" | "unavailable", reasons: {code: string, dim: string|null}[], next_inputs: string|null, dims: object, files: object[],
+ * @returns {{ planned_dims: string[]|null, tests_override: boolean|null, status: "available" | "partial" | "unavailable", reasons: {code: string, dim: string|null}[], next_inputs: string|null, dims: object, files: object[],
  *   plan: object|null, dimensions: object[], decisions: object[], shards: object[], assignments: object[] }} rows are `next`-phase and use the run's file ids
  */
 export function previewNext(args) {
@@ -245,6 +245,9 @@ function preview({ repoRoot, scope, census, inventory = null, after, dimensionsM
     status: Object.values(dimStatus).every((d) => d.status === "available") ? "available" : "partial", reasons: reasons.sort(byReason),
     next_inputs: facts.actual_inputs, dims: dimStatus, files: facts.files.map(({ file_id, path: rel }) => ({ file_id, path: rel })),
     plan: normalizePlan(captured.scope, planned),
+    // The planning parameters the fingerprint covers, exactly as passed: the dimensions planned (census-unscoped ones included, never-planned ones not) and
+    // the raw tests override (null: unknown). verify-preview.mjs replays these rather than inferring them from the rows.
+    planned_dims: [...usable].sort(), tests_override: typeof testsOverride === "boolean" ? testsOverride : null,
   };
   for (const table of ROW_TABLES) out[table] = rows[table].map((row) => ({ ...row, phase: "next" }));
   return out;
