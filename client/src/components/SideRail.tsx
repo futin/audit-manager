@@ -1,7 +1,7 @@
 import { VersionChip } from 'ui-kit';
 import { gradeClass } from '../lib/grades';
 import type { Meta, RowSummary } from '../../../shared/types';
-import { routeHref, type Route } from '../lib/route';
+import { routeHref, useOverviewHref, type Route } from '../lib/route';
 
 
 function GradeLetter({ grade }: { grade: string | null | undefined }) {
@@ -18,6 +18,7 @@ export type RailReleases = { label: string; dot: boolean; onOpen: () => void } |
  */
 export function SideRail({ rows, meta, route, releases = null }: { rows: RowSummary[]; meta: Meta | null; route: Route; releases?: RailReleases }) {
   const activeRow = route.view === 'state' || route.view === 'run' || route.view === 'trends' ? route.rowId : null;
+  const overviewHref = useOverviewHref();
   return (
     <nav className="rail" aria-label="Main">
       <div className="rail-brand">
@@ -33,7 +34,7 @@ export function SideRail({ rows, meta, route, releases = null }: { rows: RowSumm
         </div>
       </div>
       <div className="rail-group">
-        <a className={`rail-link${route.view === 'overview' ? ' on' : ''}`} href={routeHref({ view: 'overview' })}>
+        <a className={`rail-link${route.view === 'overview' ? ' on' : ''}`} href={overviewHref}>
           <span className="tile tile-on">
             <svg className="i" viewBox="0 0 16 16" aria-hidden="true">
               <rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1" />

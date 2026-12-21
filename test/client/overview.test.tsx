@@ -304,6 +304,24 @@ describe('Overview in the app', () => {
   function json(body: unknown) {
     return Promise.resolve({ ok: true, status: 200, headers: { get: () => 'application/json' }, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
   }
+  const overviewLink = () => screen.getAllByRole('link').find((l) => l.classList.contains('rail-link') && l.textContent?.includes('Overview'))!;
+
+  it("links the rail's Overview to the picked sort once the reader leaves the Overview, and to the bare #/ before any pick", async () => {
+    window.location.hash = '#/';
+    const rows: RowsResponse = { registry: { readable: true }, rows: [ok('a', 'alpha', { grade: 'A', score: 93 }), ok('b', 'beta', { grade: 'F', score: 20 })] };
+    (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string) => json(url === '/api/meta' ? meta : url === '/api/rows' ? rows : { ...settings, overviewSort: 'worst' }));
+    render(<App />);
+    await screen.findAllByText('beta');
+    expect(overviewLink()).toHaveAttribute('href', '#/');
+    fireEvent.click(screen.getByRole('button', { name: 'Name' }));
+    act(() => {
+      window.location.hash = '#/settings';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    await waitFor(() => expect(window.location.hash).toBe('#/settings'));
+    expect(overviewLink()).toHaveAttribute('href', '#/?sort=name');
+  });
+
   it('re-sorts the page and the rail without saving the setting', async () => {
     window.location.hash = '#/';
     const rows: RowsResponse = { registry: { readable: true }, rows: [ok('a', 'alpha', { grade: 'A', score: 93 }), ok('b', 'beta', { grade: 'F', score: 20 })] };
@@ -360,8 +378,10 @@ describe('Overview in the app', () => {
     });
     await waitFor(() => expect(window.location.hash).toBe('#/settings'));
     expect(railOrder()[0]).toContain('alpha');
+    const back = overviewLink().getAttribute('href')!;
+    expect(back).toBe('#/?sort=name');
     act(() => {
-      window.location.hash = '#/';
+      window.location.hash = back;
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Name' })).toHaveAttribute('aria-pressed', 'true'));
