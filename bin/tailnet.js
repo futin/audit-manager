@@ -21,7 +21,9 @@
  * audit reports read out of this filesystem and has no authentication in front of it —
  * a 0.0.0.0 bind offered that to every network this laptop ever joins. With the
  * publish scoped to 127.0.0.1, tailscaled is the only route in, and the tailnet
- * is the boundary.
+ * is the boundary for reads. Over the tailnet the board is read-only: writes (Run, which starts an auto-mode agent session, Settings changes and repo
+ * removal) are refused unless local, because the API's `tailnetWriteGuard` (server/src/host-guard.ts) answers 403 to any write carrying the
+ * X-Forwarded-For header this serve's proxy adds.
  *
  * Plain HTTP is deliberate. The listener is tailnet-only (never Funnel), and
  * the hop from the phone to this machine is WireGuard-encrypted end to end —
