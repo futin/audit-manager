@@ -70,9 +70,10 @@ The test cases below form the implementation contract. No production data is nee
 `server/src/coverage/{sql,schema,ingest,ingest.module}.ts` and `test/server/coverage-ingest.test.ts` (server side);
 and `test/coverage-ingest-smoke.mjs`. Keep `skills/audit/test/fixture-observability/{baseline.json,scenario.mjs}` (2645939). Modify `docker-compose.yml`
 (the `db` service, its volume, `AM_PG_URL` / `AM_PG_PASSWORD`, and the storage comment), `package.json` (`pg`, `@types/pg`,
-`@electric-sql/pglite`) and `server/src/app.module.ts`. Delete `skills/audit/{evidence-db,evidence-schema}.mjs`,
-`skills/audit/test/evidence-db.test.mjs` and `test/coverage-lock-smoke.mjs` from the first attempt, reusing their table definitions,
-digest and validation logic where they still apply.
+`@electric-sql/pglite`), `server/src/app.module.ts` and `skills/audit/evidence-schema.mjs`: it stays the one versioned table contract,
+now generating PostgreSQL DDL, used by the host to validate a Batch before staging and by the server (loaded as `server/src/skill/skill.ts`
+loads skill modules) to create tables and insert in order. Delete `skills/audit/evidence-db.mjs`, `skills/audit/test/evidence-db.test.mjs`
+and `test/coverage-lock-smoke.mjs` from the first attempt, moving their digest and validation logic where it still applies.
 
 - [x] Before Task 2 changes capture, freeze deterministic ledger, scores and dispatch bytes using the existing skill at the recorded
   pre-feature revision. Build the fixture in a temp checkout with fixed time, deterministic Git history, known transcripts and tool seams.
