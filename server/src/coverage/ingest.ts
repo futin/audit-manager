@@ -18,7 +18,7 @@ import { pgSql, type Sql } from './sql';
  * taken) with a `reason.json` (code and digests, never a path) and is never deleted; moving it back to pending/ re-queues it.
  */
 
-export type IngestResult = 'inserted' | 'unchanged' | 'rejected' | 'incomplete' | 'skipped';
+export type IngestResult = 'inserted' | 'upgraded' | 'unchanged' | 'rejected' | 'incomplete' | 'skipped';
 
 /** How long a package directory without a readable manifest is treated as still arriving, from its modification time. */
 export const INCOMPLETE_GRACE_MS = 10 * 60_000;
@@ -171,14 +171,39 @@ async function applyRun(sql: Sql, c: EvidenceSchemaModule, name: string, m: Mani
   });
 }
 
+type Upgrade = { e: string; attempt: number; attempt_digest: string; ledger_status: string; ledger_digest: string | null };
+
+/**
+ * An upgrade's effect on its stored run (spec §3.3 step 4): "waiting" while the run is not ingested (the package stays pending), "attempt-mismatch" when
+ * the run was finalized by another attempt or another project, "upgraded" when it lifts a non-written ledger outcome to `written` (raising `revision`),
+ * "unchanged" for anything else: an identical outcome, or a downgrade, which is never applied.
+ */
+async function applyUpgrade(sql: Sql, m: Manifest, up: Upgrade): Promise<'waiting' | 'attempt-mismatch' | 'upgraded' | 'unchanged'> {
+  return sql.tx(async (t) => {
+    const stored = await t.query<{ attempt_digest: string | null; ledger_status: string | null; project_key: string }>(
+      'SELECT attempt_digest, ledger_status, project_key FROM runs WHERE e = $1 FOR UPDATE',
+      [up.e],
+    );
+    if (!stored.rows.length) return 'waiting';
+    const run = stored.rows[0];
+    if (run.attempt_digest !== up.attempt_digest || run.project_key !== m.projectKey) return 'attempt-mismatch';
+    if (run.ledger_status === 'written' || up.ledger_status !== 'written') return 'unchanged';
+    await t.query("UPDATE runs SET ledger_status = 'written', ledger_digest = $2, revision = revision + 1 WHERE e = $1", [up.e, up.ledger_digest]);
+    return 'upgraded';
+  });
+}
+
 /**
  * Applies the one package `pending/<name>` under `<home>/coverage`:
  * - "skipped": a `.staging-*` (or other dot) name, an entry that is gone, a link or non-directory at the top of pending/ (never followed), or an
- *   `upgrade-…` package, which waits untouched (applying upgrades is not part of this version; its run may not be ingested yet either).
+ *   `upgrade-…` package whose run is not ingested yet, which waits untouched.
+ * - "upgraded": an `upgrade-…` package with its run's attempt digest lifted a failed ledger outcome to `written` and raised `revision`; removed.
+ *   One that changes nothing (the same outcome, or a downgrade, never applied) is "unchanged" and removed too.
  * - "incomplete": no readable manifest yet, within INCOMPLETE_GRACE_MS of the directory's modification time; untouched.
  * - "inserted" / "unchanged": applied in one transaction, or identical facts already stored; the directory is then removed.
  * - "rejected": moved to rejected/ with its reason (incomplete-package, unknown-package-schema, unknown-kind, bad-manifest, link-entry,
- *   non-regular-entry, unexpected-entry, facts-missing, digest-mismatch, bad-facts, invalid-facts, name-mismatch, conflict, constraint).
+ *   non-regular-entry, unexpected-entry, facts-missing, digest-mismatch, bad-facts, invalid-facts, name-mismatch, conflict, constraint,
+ *   attempt-mismatch).
  * A database failure that is not the package's fault (connection, shutdown, the `afterInsert` seam) rolls back and is thrown; the package stays.
  */
 export async function ingestOne(sql: Sql, home: string, name: string, opts: IngestOptions = {}): Promise<IngestResult> {
@@ -216,7 +241,14 @@ export async function ingestOne(sql: Sql, home: string, name: string, opts: Inge
     if (!valid) return reject(coverage, name, { code: 'invalid-facts' }, now);
     const digest = sha256(c.digestInput(m.kind, m.projectKey, facts));
     if (digest !== m.digest) return reject(coverage, name, { code: 'digest-mismatch', detail: 'the facts digest differs', digests: { manifest: m.digest, facts: digest } }, now);
-    return 'skipped';
+    if (m.kind !== 'upgrade') return 'skipped';
+    const problem = c.upgradeProblem(facts, parsed as { e: string; attempt: number });
+    if (problem) return reject(coverage, name, { code: 'invalid-facts', detail: problem }, now);
+    const up = await applyUpgrade(sql, m, facts as Upgrade);
+    if (up === 'waiting') return 'skipped';
+    if (up === 'attempt-mismatch') return reject(coverage, name, { code: 'attempt-mismatch', detail: 'the upgrade names another finalization attempt of this run' }, now);
+    rmSync(dir, { recursive: true });
+    return up;
   }
 
   let rows: Record<string, Record<string, unknown>[]>;
@@ -338,7 +370,7 @@ export class IngestService implements OnApplicationBootstrap, OnModuleDestroy {
       this.setStatus('ready', 'the evidence database is ready');
       for (const { name, result } of results) {
         if (result === 'rejected') this.log.warn(`evidence package ${name} rejected; see coverage/rejected/`);
-        else if (result === 'inserted' || result === 'unchanged') this.log.log(`evidence package ${name} ${result}`);
+        else if (result === 'inserted' || result === 'upgraded' || result === 'unchanged') this.log.log(`evidence package ${name} ${result}`);
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);

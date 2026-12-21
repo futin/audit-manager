@@ -42,7 +42,7 @@ export function projectKey(canonicalRepo, scope) {
 }
 
 /** `<home>/coverage`, home defaulting to the registry's folder (AM_HOME or ~/.audit-manager). */
-const coverageDir = (home) => path.join(home ?? path.dirname(registryFile()), "coverage");
+export const coverageDir = (home) => path.join(home ?? path.dirname(registryFile()), "coverage");
 
 /** lstat, or null when absent. */
 function lstatOrNull(p) {

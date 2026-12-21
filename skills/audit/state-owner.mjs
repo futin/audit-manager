@@ -9,7 +9,8 @@
 // CLI:  node state-owner.mjs claim --state <dir> --invoked-at <path>                      prints the token; the same session gets its own back
 //       node state-owner.mjs claim --state <dir> --token <t> --destination <package> [--slot <report .md path>]
 //       node state-owner.mjs release --state <dir> --token <t> [--destination <package>]   a deliberate pause: state is kept
-//       node state-owner.mjs cleanup --state <dir> --token <t>                             owner-checked delete of the state, then release
+//       node state-owner.mjs cleanup --state <dir> --token <t>                             owner-checked delete of the state, then release; refused
+//                                                                                          while the run's evidence publication is unsettled
 //       node state-owner.mjs release-claim (--state <dir> | --destination <package>) --token <t>   the user's takeover after confirming the owner is gone
 // Exit 0 done, 1 refused or blocked, 2 usage.
 import { createHash, randomBytes, randomUUID } from "node:crypto";
@@ -282,6 +283,7 @@ export function cleanupState({ home, state, token, beforeDelete }) {
     return cur.token === token ? { ok: true } : { ok: false, reason: "stale-token" };
   });
   if (!check.ok) return check;
+  if (!publicationSettled(physState)) return { ok: false, reason: "unpublished" };
   beforeDelete?.();
   fs.rmSync(physState, { recursive: true, force: true });
   locked(home, () => {
@@ -290,6 +292,49 @@ export function cleanupState({ home, state, token, beforeDelete }) {
     fs.rmSync(file, { force: true });
   });
   return { ok: true };
+}
+
+/**
+ * False while `$STATE/publication.json` (evidence-journal.mjs) exists and is not `settled`: the state then holds the last durable copy of an unpublished
+ * deep run's evidence, so cleanup refuses. No journal (a quick run, or a deep run before finalization) is no publication to wait for.
+ */
+function publicationSettled(state) {
+  const file = path.join(state, "publication.json");
+  if (!fs.existsSync(file)) return true;
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"))?.stage === "settled";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Claims the destination `<package>/audits` for an explicit ledger recovery of evidence id `e` (`evidence.mjs recover-ledger`), with no state claim: the
+ * recovering run's state may be gone. A live or unverifiable holder blocks, as for any destination claim; a dead one is taken over.
+ * @returns {{ ok: true, token: string } | { ok: false, reason: "live" | "unverifiable", claim: object }}
+ */
+export function claimRecovery({ home, destination, e, ppid, readProc, startedAt = processStartedAt(), newToken = () => randomBytes(16).toString("hex") }) {
+  const dest = destinationOf(destination);
+  const owner = findOwner({ ppid, readProc, startedAt });
+  return locked(home, () => {
+    const file = destFile(home, dest);
+    const cur = readJson(file);
+    if (cur) {
+      const status = ownerStatus(cur.owner, readProc);
+      if (status !== "dead") return { ok: false, reason: status, claim: cur };
+    }
+    const token = newToken();
+    writeJson(file, { version: 1, kind: "destination", destination: dest, state: null, invokedAt: dest, token, owner, runId: e, recovery: true, claimedAt: new Date().toISOString() });
+    return { ok: true, token };
+  });
+}
+
+/** Drops a recovery's destination claim, only while it is still the one `token` names. */
+export function releaseRecovery({ home, destination, token }) {
+  const file = destFile(home, destinationOf(destination));
+  locked(home, () => {
+    if (readJson(file)?.token === token) fs.rmSync(file, { force: true });
+  });
 }
 
 /** Drops every report-slot reservation held by the run whose state is `state`, in every destination's registry. */
@@ -333,6 +378,7 @@ const REFUSALS = {
   "stale-token": "the token is not the current claim's (the claim changed hands or was released)",
   "no-claim": "there is no such claim",
   outside: "the state path is not strictly below <AM_HOME>/audit-state/",
+  unpublished: "the run's evidence is not published yet ($STATE/publication.json is not settled); re-run record.mjs on this state to finish it",
   "slot-taken": "that report slot belongs to another run",
   "slot-occupied": "that report slot is occupied by a file this run did not write",
 };

@@ -4,12 +4,16 @@
 // unless --dry-run, audits/coverage.json.
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { SHARD_TARGET_LINES } from "./budget.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { GREP_DIMENSIONS } from "./dimensions.mjs";
+import { evidenceIdIn, finalizeRun } from "./evidence.mjs";
 import { SCHEMA, contentVersions, isValid, readLedger, serializeLedger, writeLedgerFile } from "./ledger.mjs";
+import { previewNext } from "./next-plan.mjs";
 import { READ_THRESHOLD, coveredFraction } from "./reads.mjs";
+import { readInventory, readTestsOverride } from "./scope.mjs";
 
 const BUCKETS = ["changed", "dependents", "unread", "stale", "sample"];
 
@@ -156,16 +160,11 @@ function loadSpans(state) {
   return { spansByDim, reportedShards };
 }
 
-function main(argv) {
-  const args = parseCli(argv, { state: { type: "string" }, "dry-run": { type: "boolean" } });
-  const positional = args?.positionals ?? [];
-  const state = args?.values.state;
-  const dryRun = Boolean(args?.values["dry-run"]);
-  if (positional.length !== 1 || !state) {
-    process.stderr.write("usage: record.mjs <repo> --state <dir> [--dry-run]\n");
-    return 2;
-  }
-  const repoRoot = path.resolve(positional[0]);
+/**
+ * Everything the finalization computes from `$STATE` and the checkout: the scope, the prior ledger, the credited entries, the ledger to write and its
+ * statistics, plus the accepted spans behind them.
+ */
+export function computeRecord(repoRoot, state) {
   const scope = JSON.parse(fs.readFileSync(path.join(state, "scope.json"), "utf8"));
   const tier = Object.values(scope.dims).some((d) => d.reason === "quick tier") ? "quick" : "deep";
   const { spansByDim, reportedShards } = loadSpans(state);
@@ -179,18 +178,75 @@ function main(argv) {
   const inScope = new Map(Object.keys(scope.dims).map((dim) => [dim, dimUniverse(scope, dim)]));
   const after = applyRun(prior ? structuredClone(prior) : null, entries, scope, { full, inScope });
   const stats = coverageStats(scope, entries, after);
-  fs.writeFileSync(path.join(state, "coverage-stats.json"), `${JSON.stringify(stats, null, 2)}\n`);
+  return { scope, tier, spansByDim, reportedShards, prior, entries, after, stats, ledgerNeeded: Object.values(scope.dims).some((d) => d.ledger) };
+}
 
-  if (!dryRun && Object.values(scope.dims).some((d) => d.ledger)) {
+const DIMENSIONS_MD = path.join(path.dirname(fileURLToPath(import.meta.url)), "references", "dimensions.md");
+const readJsonOr = (file, fallback) => {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return fallback;
+  }
+};
+
+/**
+ * The CLI body; returns the exit code. A real finalization of a deep run with an evidence id whose report is bound to it goes through evidence.mjs's
+ * finalizeRun (journal, ledger, preview, publication); every other run writes the ledger as before. Exit status and stdout are the same either way.
+ * @param {string[]} argv
+ * @param {{ hooks?: object, home?: string, now?: () => Date, out?: (s: string) => void, err?: (s: string) => void }} [env] test seams
+ */
+export function main(argv, { hooks, home = process.env.AM_HOME, now = () => new Date(), out = (s) => process.stdout.write(s), err = (s) => process.stderr.write(s) } = {}) {
+  const args = parseCli(argv, { state: { type: "string" }, "dry-run": { type: "boolean" } });
+  const positional = args?.positionals ?? [];
+  const state = args?.values.state;
+  const dryRun = Boolean(args?.values["dry-run"]);
+  if (positional.length !== 1 || !state) {
+    err("usage: record.mjs <repo> --state <dir> [--dry-run]\n");
+    return 2;
+  }
+  const repoRoot = path.resolve(positional[0]);
+  const computed = computeRecord(repoRoot, state);
+  const { scope, tier, after, ledgerNeeded } = computed;
+  let { stats } = computed;
+  const statsFile = path.join(state, "coverage-stats.json");
+  const printLedger = () => {
+    const sum = (key) => Object.values(stats).reduce((n, s) => n + (s[key] ?? 0), 0);
+    out(`ledger: ${sum("read")} read, ${sum("listed")} listed, ${sum("changedNotRead")} changed-not-read\n`);
+  };
+
+  // Quick and imported runs stay aggregate-only, and --dry-run never publishes.
+  if (!dryRun && tier === "deep" && evidenceIdIn(state)) {
+    const r = finalizeRun({
+      ...computed, state, repoRoot, home, hooks, dryRunStats: readJsonOr(statsFile, null),
+      preview: () => previewNext({
+        repoRoot, scope, census: readJsonOr(path.join(state, "census.json"), {}), inventory: readInventory(state), after,
+        dimensionsMd: () => fs.readFileSync(DIMENSIONS_MD, "utf8"), now: now(), testsOverride: readTestsOverride(state), dims: Object.keys(scope.dims),
+      }),
+    });
+    for (const w of r.warnings) err(`${w}\n`);
+    if (r.published) {
+      stats = r.stats;
+      fs.writeFileSync(statsFile, `${JSON.stringify(stats, null, 2)}\n`);
+      if (r.exit !== 0) {
+        err(`${r.error}\n`);
+        return r.exit;
+      }
+      printLedger();
+      return 0;
+    }
+  }
+
+  fs.writeFileSync(statsFile, `${JSON.stringify(stats, null, 2)}\n`);
+  if (!dryRun && ledgerNeeded) {
     try {
       writeLedgerFile(repoRoot, serializeLedger(after));
-    } catch (err) {
-      process.stderr.write(`${err.message}\n`);
+    } catch (failure) {
+      err(`${failure.message}\n`);
       return 1;
     }
   }
-  const sum = (key) => Object.values(stats).reduce((n, s) => n + (s[key] ?? 0), 0);
-  process.stdout.write(`ledger: ${sum("read")} read, ${sum("listed")} listed, ${sum("changedNotRead")} changed-not-read\n`);
+  printLedger();
   return 0;
 }
 

@@ -93,6 +93,8 @@ export type EvidenceSchemaModule = {
   validateBatch(batch: unknown): { e: string; rows: Record<string, Record<string, unknown>[]> };
   digestInput(kind: string, projectKey: string, facts: unknown): string;
   absoluteLocations(value: unknown): string[];
+  /** Why an upgrade package's facts break the contract, or null. */
+  upgradeProblem(facts: unknown, name: { e: string; attempt: number }): string | null;
 };
 
 export type Skill = {

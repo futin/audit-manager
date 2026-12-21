@@ -88,6 +88,20 @@ const editManifest = (name: string, change: (m: Record<string, unknown>) => void
   writeFileSync(file, JSON.stringify(m));
 };
 const ingest = (name: string, opts: Parameters<typeof ingestOne>[3] = {}) => ingestOne(sql, home, name, { now, ...opts });
+const ATTEMPT = 'a'.repeat(64);
+const LEDGER_DIGEST = 'b'.repeat(64);
+/** A run finalized with a failed ledger write (spec §3.3 step 4), as its first package says. */
+const FAILED = { attempt_digest: ATTEMPT, ledger_status: 'failed', ledger_digest: null };
+const upgradeFacts = (e: string, attempt: number, extra: Record<string, unknown> = {}) => ({
+  e, attempt, attempt_digest: ATTEMPT, ledger_status: 'written', ledger_digest: LEDGER_DIGEST, ...extra
+});
+function stageUpgrade(e: string, attempt: number, extra: Record<string, unknown> = {}): string {
+  const name = `upgrade-${e}-${attempt}`;
+  stage.stagePackage(home, { kind: 'upgrade', name, projectKey: KEY(), scope: '.', facts: upgradeFacts(e, attempt, extra) }, { now: NOW });
+  return name;
+}
+const runState = async (e: string) =>
+  (await sql.query<Record<string, unknown>>('SELECT ledger_status, ledger_digest, revision FROM runs WHERE e = $1', [e])).rows[0];
 
 beforeAll(async () => {
   await loadSkill();
@@ -375,7 +389,7 @@ describe('ingestOne', () => {
 
   it('upgrade before run: an upgrade package whose run is not ingested stays pending, untouched', async () => {
     const upgrade = `upgrade-${E1}-2`;
-    stage.stagePackage(home, { kind: 'upgrade', name: upgrade, projectKey: KEY(), scope: '.', facts: { ledger_status: 'written' } }, { now: new Date('2026-12-01T08:00:00Z') });
+    stage.stagePackage(home, { kind: 'upgrade', name: upgrade, projectKey: KEY(), scope: '.', facts: upgradeFacts(E1, 2) }, { now: new Date('2026-12-01T08:00:00Z') });
     const before = snapshot(pendingDir(upgrade));
     expect(await scan(sql, home, { now })).toEqual([{ name: upgrade, result: 'skipped' }]);
     expect(snapshot(pendingDir(upgrade))).toEqual(before);
@@ -386,6 +400,42 @@ describe('ingestOne', () => {
     expect(await scan(sql, home, { now })).toEqual([{ name: upgrade, result: 'skipped' }, { name: `run-${E1}`, result: 'inserted' }]);
     expect(await count('runs', E1)).toBe(1);
     expect(snapshot(pendingDir(upgrade))).toEqual(before);
+  });
+
+  it('upgrade applied: the same attempt digest lifts a failed ledger to written and raises revision; a repeat or a downgrade changes nothing', async () => {
+    await ingest(stageRun(E1, FAILED));
+    expect(await ingest(stageUpgrade(E1, 1))).toBe('upgraded');
+    expect(existsSync(pendingDir(`upgrade-${E1}-1`))).toBe(false);
+    expect(await runState(E1)).toEqual({ ledger_status: 'written', ledger_digest: LEDGER_DIGEST, revision: 2 });
+    expect(await ingest(stageUpgrade(E1, 2))).toBe('unchanged');
+    expect(await ingest(stageUpgrade(E1, 3, { ledger_status: 'failed', ledger_digest: null }))).toBe('unchanged');
+    expect(await runState(E1)).toEqual({ ledger_status: 'written', ledger_digest: LEDGER_DIGEST, revision: 2 });
+    expect(await counts(E1)).toEqual(EXPECTED_ROWS);
+  });
+
+  it('upgrade from another attempt: an attempt digest the run does not carry is rejected with attempt-mismatch; the run is untouched', async () => {
+    await ingest(stageRun(E1, FAILED));
+    const name = stageUpgrade(E1, 1, { attempt_digest: 'c'.repeat(64) });
+    expect(await ingest(name)).toBe('rejected');
+    expect(readJson(join(rejectedDir(name), 'reason.json'))).toMatchObject({ code: 'attempt-mismatch' });
+    expect(await runState(E1)).toEqual({ ledger_status: 'failed', ledger_digest: null, revision: 1 });
+  });
+
+  it('upgrade facts outside the contract are rejected as invalid-facts', async () => {
+    await ingest(stageRun(E1, FAILED));
+    const name = `upgrade-${E1}-1`;
+    stage.stagePackage(home, { kind: 'upgrade', name, projectKey: KEY(), scope: '.', facts: { ...upgradeFacts(E1, 1), attempt: 2 } }, { now: NOW });
+    expect(await ingest(name)).toBe('rejected');
+    expect(readJson(join(rejectedDir(name), 'reason.json'))).toMatchObject({ code: 'invalid-facts' });
+    expect(await runState(E1)).toEqual({ ledger_status: 'failed', ledger_digest: null, revision: 1 });
+  });
+
+  it('a delayed restage of the failed run after a successful recovery is an identical no-op: it never downgrades, and one run stays', async () => {
+    await ingest(stageRun(E1, FAILED));
+    await ingest(stageUpgrade(E1, 1));
+    expect(await ingest(stageRun(E1, FAILED, new Date('2026-12-22T12:00:00Z')))).toBe('unchanged');
+    expect(await count('runs')).toBe(1);
+    expect(await runState(E1)).toEqual({ ledger_status: 'written', ledger_digest: LEDGER_DIGEST, revision: 2 });
   });
 
   it('.staging-* ignored: never listed by a scan and skipped when named', async () => {

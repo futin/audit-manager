@@ -123,6 +123,10 @@ no-test-infrastructure case). Skipped dimensions are not in it.
   run rendered its report: run the ledger and registration commands (step 6's fifth and sixth; the ledger writes the same entries again) and close the trace (its seventh), say the run
   had finished, and stop unless the user wants a fresh one. If it does not, redo step 6 from its first command at **that same path** — never re-derive a `-2`
   suffix.
+- `publication.json` present and its `stage` is not `settled` → the deep run's evidence is half published (a crash or a failed staging during step 6's
+  fifth command). Re-run only that command, `node "$CLAUDE_SKILL_DIR/record.mjs" <repo> --state "$STATE"`, under the destination claim — no auditor, no
+  model work. It resumes from the journal: it never rewrites a ledger it already wrote and never recomputes the frozen facts. Until it settles, step 7's
+  cleanup refuses (`unpublished`): the state is the last durable copy of the run's evidence.
 
 Say in one line what you reused and what still has to run.
 
@@ -887,7 +891,8 @@ and end the run there (the `&&` leaves no `report-path.txt` behind). The chosen 
 interruption does not shift the suffix on the retry (a retry reads that file, never re-runs the pick). Right after it, register the slot under the destination
 claim: the claim command above again, with `--slot "$P"`; when it refuses, stop as above. Its `run.json` takes the same name with `.json`
 for `.md` (`2026-11-30-audit-2.md` → `2026-11-30-audit-2.json`). The report, its `run.json` and `audits/coverage.json` are the only files you write in
-the audited repo, plus the board's registry entry in `~/.audit-manager/`.
+the audited repo, plus the board's registry entry in `~/.audit-manager/` (and, on a deep run, its evidence package and preview snapshot under
+`~/.audit-manager/coverage/`, written by the ledger command).
 
 Then, in this order — each command run from any directory, `<repo>` the manifest's `repo`:
 
@@ -921,6 +926,14 @@ Then, in this order — each command run from any directory, `<repo>` the manife
    or a dimension without a ledger. Once per run, after the report — never per checkpoint.
    If `audits` or `audits/coverage.json` in the checkout is a symlink it writes nothing and exits 1 (the link could aim the write outside the repo):
    say so in the summary, leave the link alone, and carry on with step 6.
+   On a deep run whose `$STATE/report-path.txt` names this report (its `.json` carries `$STATE/evidence-id.txt` as `evidenceId`) the same command
+   also publishes the run's evidence for the board: it journals the frozen facts and both ledger texts in `$STATE/publication.json` before replacing
+   the ledger, writes the next-plan preview snapshot, then stages one `run-<evidenceId>` package under `~/.audit-manager/coverage/pending/` (the board's
+   ingester, the only database writer, applies it; it waits there while the board is stopped). Exit status and the `ledger:` line are as above.
+   A stderr line starting `evidence:` is a warning, never a reason to stop: on a failed ledger write it ends with the command that finishes the write
+   later, once the cause is fixed — `node "$CLAUDE_SKILL_DIR/evidence.mjs" recover-ledger <evidenceId> --repo <repo>` (it takes the destination claim
+   itself, so run it after step 8); put that command in the summary. `node "$CLAUDE_SKILL_DIR/evidence.mjs" status [<evidenceId>]` lists what is still
+   pending, rejected or awaiting recovery. Quick runs, imported runs and `--dry-run` publish nothing.
 6. **Register the repo with the board:** `node "$CLAUDE_SKILL_DIR/register.mjs" --repo <repo> --scope <scope>` — `<repo>` and `<scope>` are run.json's
    `repo` and `scope`. It writes `~/.audit-manager/registry.json` (or `$AM_HOME/registry.json`), outside the audited repo; it warns and exits 0 on any
    failure and never blocks the run.
@@ -1023,7 +1036,8 @@ repaired by hand, as the 2026-10-15 backlog-manager run had to.
 
 Then drop the run state with `node "$CLAUDE_SKILL_DIR/state-owner.mjs" cleanup --state "$STATE" --token "$TOKEN"`. It checks the token is still the current claim's,
 then runs `rm -rf "$STATE"` only for a path strictly below `<AM_HOME or ~/.audit-manager>/audit-state/`, never that folder or its parent, which holds the board's
-registry; it holds the claim through the deletion and then releases it.
+registry; it holds the claim through the deletion and then releases it. It refuses with `unpublished` while `$STATE/publication.json` is not `settled`:
+re-run step 6's ledger command on the state (step 0) and clean up after it settles; never delete such a state by hand.
 The report, its run.json and the ledger are the durable artifacts; state left behind makes the next run look like a resume.
 
 ## Edge cases

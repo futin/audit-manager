@@ -378,7 +378,7 @@ export function scopePathOf(repoRoot) {
 }
 
 /** `$STATE/inventory.json` (census.mjs --inventory-out) as `{ paths, status }`, or null when absent or unreadable: the plan then records no inventory. */
-function readInventory(state) {
+export function readInventory(state) {
   try {
     const found = JSON.parse(fs.readFileSync(path.join(state, "inventory.json"), "utf8"));
     return Array.isArray(found.paths) && typeof found.status === "string" ? found : null;
@@ -388,7 +388,7 @@ function readInventory(state) {
 }
 
 /** The manifest's `testsOverride` (true | false), or undefined when the key or the manifest is absent: unknown to the plan. */
-function readTestsOverride(state) {
+export function readTestsOverride(state) {
   try {
     const value = JSON.parse(fs.readFileSync(path.join(state, "manifest.json"), "utf8")).testsOverride;
     return typeof value === "boolean" ? value : undefined;

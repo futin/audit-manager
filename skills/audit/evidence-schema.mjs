@@ -377,3 +377,27 @@ export function absoluteLocations(value, at = "facts") {
   if (value && typeof value === "object") return Object.entries(value).flatMap(([k, v]) => [...(looksAbsolute(k) ? [`${at} key`] : []), ...absoluteLocations(v, `${at}.${k}`)]);
   return [];
 }
+
+/** The ledger outcomes a run row's `ledger_status` takes once finalized; `written` is the only success, and nothing ever replaces it. */
+export const LEDGER_OUTCOMES = Object.freeze(["written", "skipped", "failed", "conflict"]);
+
+/**
+ * Why an `upgrade-<uuid>-<attempt>` package's facts break the contract, or null when they hold: exactly `{ e, attempt, attempt_digest, ledger_status,
+ * ledger_digest }`, `e` and `attempt` equal to the name's, both digests lowercase SHA-256 hex (the ledger digest null unless the outcome is `written`),
+ * `ledger_status` one of LEDGER_OUTCOMES. Shared by the host (before staging) and the ingester.
+ * @param {unknown} facts
+ * @param {{ e: string, attempt: number }} name parsePackageName("upgrade", …)
+ * @returns {string | null}
+ */
+export function upgradeProblem(facts, name) {
+  if (!facts || typeof facts !== "object" || Array.isArray(facts)) return "not an object";
+  const keys = Object.keys(facts).sort();
+  if (keys.join(",") !== "attempt,attempt_digest,e,ledger_digest,ledger_status") return "unexpected keys";
+  if (facts.e !== name.e || facts.attempt !== name.attempt) return "e or attempt differs from the package name";
+  if (typeof facts.attempt_digest !== "string" || !HEX64.test(facts.attempt_digest)) return "attempt_digest is not a SHA-256";
+  if (!LEDGER_OUTCOMES.includes(facts.ledger_status)) return "unknown ledger_status";
+  if (facts.ledger_status === "written" ? typeof facts.ledger_digest !== "string" || !HEX64.test(facts.ledger_digest) : facts.ledger_digest !== null) {
+    return "ledger_digest does not fit ledger_status";
+  }
+  return null;
+}
