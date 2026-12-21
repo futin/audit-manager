@@ -1,0 +1,308 @@
+import { createServer } from 'node:net';
+import { PGlite } from '@electric-sql/pglite';
+import { Pool } from 'pg';
+import request from 'supertest';
+
+import { DbService, type DbDeps, type DbStatus } from '../../server/src/db/db.service';
+import { pgSql, pgliteSql, type Sql } from '../../server/src/db/sql';
+import { SchemaError, type Columns, type Subsystem } from '../../server/src/db/subsystem';
+import { resetDb } from '../db';
+import { bootApp, makeHome } from '../fixtures';
+
+/** The shared database module: statuses, logging and the background pass, with two toy subsystems. */
+const toy = (name: string): Subsystem => {
+  const columns: Columns = { schema_version: [['version', 'integer', false]] };
+  return { name, version: 1, migrations: [[`CREATE TABLE ${name}.schema_version (version integer NOT NULL)`]], expectedColumns: () => columns };
+};
+const ALPHA = toy('alpha');
+const BETA = toy('beta');
+
+let db: PGlite;
+let sql: Sql;
+const services: DbService[] = [];
+
+beforeAll(() => {
+  db = new PGlite();
+  sql = pgliteSql(db);
+});
+beforeEach(() => resetDb(db));
+afterEach(async () => {
+  for (const service of services.splice(0)) await service.onApplicationShutdown();
+});
+afterAll(() => db.close());
+
+const makeLog = () => ({ log: jest.fn(), warn: jest.fn(), error: jest.fn() });
+const lines = (log: ReturnType<typeof makeLog>) => log.log.mock.calls.length + log.warn.mock.calls.length + log.error.mock.calls.length;
+
+/** A configured, not yet bootstrapped service over `using`, with the interval out of the way. */
+function make(using: Sql = sql, deps: DbDeps = {}) {
+  const log = makeLog();
+  const service = new DbService({ env: { AM_PG_URL: 'postgres://unused' }, makeSql: () => using, intervalMs: 60_000, log, ...deps });
+  services.push(service);
+  return { service, log };
+}
+
+function boot(using: Sql = sql, deps: DbDeps = {}, subsystems: Subsystem[] = [ALPHA, BETA]) {
+  const made = make(using, deps);
+  for (const s of subsystems) made.service.register(s);
+  made.service.onApplicationBootstrap();
+  return made;
+}
+
+/** PGlite behind a switch, counting its transactions. */
+function switchable() {
+  const state = { down: false };
+  const tx = jest.fn();
+  const wrapped: Sql = {
+    query: (text, params) => sql.query(text, params),
+    tx: (fn) => {
+      tx();
+      return state.down ? Promise.reject(new Error('connection refused')) : sql.tx(fn);
+    }
+  };
+  return { state, tx, sql: wrapped };
+}
+
+function gate() {
+  let open!: () => void;
+  const closed = new Promise<void>((resolve) => (open = resolve));
+  return { closed, open };
+}
+
+async function closedPort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as { port: number };
+  await new Promise((resolve) => server.close(resolve));
+  return port;
+}
+
+describe('DbService', () => {
+  it('stays not-configured without AM_PG_URL: no connection, one log line in all', async () => {
+    const makeSql = jest.fn(() => sql);
+    const { service, log } = boot(sql, { env: {}, makeSql });
+
+    expect(service.names()).toEqual(['alpha', 'beta']);
+    for (const name of service.names()) {
+      expect(service.status(name)).toBe('not-configured');
+      expect(service.sql(name)).toBeNull();
+      expect(await service.check(name)).toBe('not-configured');
+    }
+    expect(makeSql).not.toHaveBeenCalled();
+    expect(lines(log)).toBe(1);
+  });
+
+  it('does not wait for a database that is down, and warns once', async () => {
+    const url = `postgres://am:am@127.0.0.1:${await closedPort()}/am`;
+    const makeSql = jest.fn((u: string) => pgSql(new Pool({ connectionString: u, connectionTimeoutMillis: 5_000 })));
+    const { service, log } = make(sql, { env: { AM_PG_URL: url }, makeSql });
+    service.register(ALPHA);
+
+    const started = Date.now();
+    service.onApplicationBootstrap();
+    expect(Date.now() - started).toBeLessThan(100);
+    expect(service.status('alpha')).toBe('unavailable');
+    expect(lines(log)).toBe(0);
+
+    expect(await service.check('alpha')).toBe('unavailable');
+    expect(log.warn).toHaveBeenCalledTimes(1);
+    expect(await service.check('alpha')).toBe('unavailable');
+    expect(lines(log)).toBe(1);
+    expect(makeSql).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens its own pool when none is injected', async () => {
+    const url = `postgres://am:am@127.0.0.1:${await closedPort()}/am`;
+    const { service, log } = make(sql, { env: { AM_PG_URL: url }, makeSql: undefined });
+    service.register(ALPHA);
+    service.onApplicationBootstrap();
+
+    expect(await service.check('alpha')).toBe('unavailable');
+    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('ECONNREFUSED'));
+  });
+
+  it('brings both subsystems to ready and hands out their Sql', async () => {
+    const { service, log } = boot();
+
+    expect(await service.check('alpha')).toBe('ready');
+    expect(await service.check('beta')).toBe('ready');
+    expect((await service.sql('alpha')!.query('SELECT version FROM alpha.schema_version')).rows).toEqual([{ version: 1 }]);
+    expect(log.log).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['alpha', 'beta'],
+    ['beta', 'alpha']
+  ])('keeps a newer %s apart from %s, and recovers when it is repaired', async (bad, good) => {
+    const first = boot();
+    await Promise.all(first.service.names().map((n) => first.service.check(n)));
+    await sql.query(`UPDATE ${bad}.schema_version SET version = 2`);
+
+    const { service, log } = boot();
+    expect(await service.check(bad)).toBe('unsupported-schema');
+    expect(await service.check(good)).toBe('ready');
+    expect(service.sql(bad)).toBeNull();
+    expect(service.sql(good)).not.toBeNull();
+    expect(log.error).toHaveBeenCalledTimes(1);
+    expect(log.error).toHaveBeenCalledWith(expect.stringContaining('unsupported-schema: '));
+
+    await sql.query(`UPDATE ${bad}.schema_version SET version = 1`);
+    expect(await service.check(bad)).toBe('ready');
+    expect(service.sql(bad)).not.toBeNull();
+  });
+
+  it('follows a database that goes away and comes back, logging each change once', async () => {
+    const flaky = switchable();
+    flaky.state.down = true;
+    const { service, log } = boot(flaky.sql, {}, [ALPHA]);
+    const pass = async (): Promise<DbStatus> => {
+      const status = await service.check('alpha');
+      expect(service.sql('alpha') === null).toBe(status !== 'ready');
+      return status;
+    };
+
+    expect([await pass(), await pass()]).toEqual(['unavailable', 'unavailable']);
+    flaky.state.down = false;
+    expect([await pass(), await pass()]).toEqual(['ready', 'ready']);
+    flaky.state.down = true;
+    expect([await pass(), await pass()]).toEqual(['unavailable', 'unavailable']);
+    expect(log.warn).toHaveBeenCalledTimes(2);
+    expect(log.log).toHaveBeenCalledTimes(1);
+    expect(log.error).not.toHaveBeenCalled();
+  });
+
+  it('runs onReady on each change to ready, not on every pass', async () => {
+    const flaky = switchable();
+    const onReady = jest.fn(async () => undefined);
+    const { service } = make(flaky.sql);
+    service.register(ALPHA, { onReady });
+    service.onApplicationBootstrap();
+
+    for (let i = 0; i < 3; i++) expect(await service.check('alpha')).toBe('ready');
+    expect(onReady).toHaveBeenCalledTimes(1);
+    expect(onReady).toHaveBeenCalledWith(flaky.sql);
+    flaky.state.down = true;
+    expect(await service.check('alpha')).toBe('unavailable');
+    flaky.state.down = false;
+    expect(await service.check('alpha')).toBe('ready');
+    expect(onReady).toHaveBeenCalledTimes(2);
+  });
+
+  it('is not ready while onReady is pending', async () => {
+    const called = gate();
+    const hold = gate();
+    const { service } = make();
+    service.register(ALPHA, {
+      onReady: () => {
+        called.open();
+        return hold.closed;
+      }
+    });
+    service.onApplicationBootstrap();
+    await called.closed;
+
+    expect(service.status('alpha')).toBe('unavailable');
+    expect(service.sql('alpha')).toBeNull();
+    hold.open();
+    expect(await service.check('alpha')).toBe('ready');
+  });
+
+  it('is unavailable when onReady throws, and calls it again on the next pass', async () => {
+    const onReady = jest.fn(async () => undefined).mockRejectedValueOnce(new SchemaError('cannot load'));
+    const { service, log } = make();
+    service.register(ALPHA, { onReady });
+    service.onApplicationBootstrap();
+
+    expect(await service.check('alpha')).toBe('unavailable');
+    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('cannot load'));
+    expect(await service.check('alpha')).toBe('ready');
+    expect(onReady).toHaveBeenCalledTimes(2);
+  });
+
+  it('joins a check already running for the same name', async () => {
+    const counted = switchable();
+    const { service } = boot(counted.sql, {}, [ALPHA]);
+
+    expect(await Promise.all([service.check('alpha'), service.check('alpha')])).toEqual(['ready', 'ready']);
+    expect(counted.tx).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not let a hanging check of one subsystem hold up another', async () => {
+    const hold = gate();
+    // Runs outside a transaction: PGlite serializes transactions, which would make the hang spread on its own.
+    const hanging: Sql = {
+      query: async (text, params) => {
+        if (params?.[0] === 'audit-manager:alpha') await hold.closed;
+        return sql.query(text, params);
+      },
+      tx: (fn) => fn(hanging)
+    };
+    const { service } = boot(hanging);
+
+    expect(await service.check('beta')).toBe('ready');
+    expect(service.status('alpha')).toBe('unavailable');
+    hold.open();
+    expect(await service.check('alpha')).toBe('ready');
+  });
+
+  it('refuses a duplicate name and an unregistered one', () => {
+    const { service } = make();
+    service.register(ALPHA);
+    expect(() => service.register(toy('alpha'))).toThrow('alpha');
+    expect(() => service.status('nope')).toThrow('nope');
+    expect(() => service.check('nope')).toThrow('nope');
+    expect(() => service.sql('nope')).toThrow('nope');
+  });
+
+  it('waits for a running pass on shutdown, then stops the timer and ends the pool once', async () => {
+    const counted = switchable();
+    const end = jest.fn(async () => undefined);
+    const called = gate();
+    const hold = gate();
+    const { service } = make({ ...counted.sql, end }, { intervalMs: 5 });
+    service.register(ALPHA, {
+      onReady: () => {
+        called.open();
+        return hold.closed;
+      }
+    });
+    service.onApplicationBootstrap();
+    await called.closed;
+
+    let done = false;
+    const shutdown = service.onApplicationShutdown().then(() => (done = true));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(done).toBe(false);
+    expect(end).not.toHaveBeenCalled();
+    hold.open();
+    await shutdown;
+    await service.onApplicationShutdown();
+    const passes = counted.tx.mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect(counted.tx.mock.calls.length).toBe(passes);
+    expect(end).toHaveBeenCalledTimes(1);
+    expect(service.sql('alpha')).toBeNull();
+  });
+});
+
+describe('bootApp', () => {
+  it('keeps a developer AM_PG_URL away from the app and gives it back on close', async () => {
+    const saved = process.env.AM_PG_URL;
+    const url = `postgres://am:am@127.0.0.1:${await closedPort()}/am`;
+    process.env.AM_PG_URL = url;
+    try {
+      const app = await bootApp({ AM_HOME: makeHome() });
+      try {
+        expect(process.env.AM_PG_URL).toBeUndefined();
+        await request(app.getHttpServer()).get('/api/rows').expect(200);
+      } finally {
+        await app.close();
+      }
+      expect(process.env.AM_PG_URL).toBe(url);
+    } finally {
+      if (saved === undefined) delete process.env.AM_PG_URL;
+      else process.env.AM_PG_URL = saved;
+    }
+  });
+});

@@ -7,6 +7,8 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { Grade, Run } from '../shared/types';
 import { AppModule } from '../server/src/app.module';
 import { APP_OPTIONS, configureApp } from '../server/src/app.setup';
+import { DB_DEPS, DbService, type DbDeps } from '../server/src/db/db.service';
+import type { Sql } from '../server/src/db/sql';
 import { REPO_ROOT } from '../server/src/skill/skill';
 import { BANDS } from './bands';
 import { listenLoopback } from './listen-loopback';
@@ -76,10 +78,11 @@ export function strippedRun(): Run {
 
 /**
  * Boots the app on 127.0.0.1 with `AM_HOME` / `AM_PROJECTS_ROOT` set. Services read both per request, so the values stay in `process.env` until the app is
- * closed; `app.close()` restores the previous values.
+ * closed; `app.close()` restores the previous values. `AM_PG_URL` is cleared for that long, so a developer's database never reaches a test: the app has
+ * one only when `db` is given, and then boot waits for every registered subsystem's first check unless `waitForDb` is false.
  */
-export async function bootApp(env: { AM_HOME: string; AM_PROJECTS_ROOT?: string }): Promise<NestExpressApplication> {
-  const keys = ['AM_HOME', 'AM_PROJECTS_ROOT'] as const;
+export async function bootApp(env: { AM_HOME: string; AM_PROJECTS_ROOT?: string; db?: Sql; waitForDb?: boolean }): Promise<NestExpressApplication> {
+  const keys = ['AM_HOME', 'AM_PROJECTS_ROOT', 'AM_PG_URL'] as const;
   const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
   const restore = () => {
     for (const k of keys) {
@@ -87,14 +90,21 @@ export async function bootApp(env: { AM_HOME: string; AM_PROJECTS_ROOT?: string 
       else process.env[k] = saved[k];
     }
   };
+  delete process.env.AM_PG_URL;
   process.env.AM_HOME = env.AM_HOME;
   if (env.AM_PROJECTS_ROOT !== undefined) process.env.AM_PROJECTS_ROOT = env.AM_PROJECTS_ROOT;
+  const db = env.db;
+  const deps: DbDeps = db ? { env: { AM_PG_URL: 'postgres://unused' }, makeSql: () => db } : { env: {} };
   let app: NestExpressApplication | undefined;
   try {
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(DB_DEPS).useValue(deps).compile();
     app = moduleRef.createNestApplication<NestExpressApplication>(APP_OPTIONS);
     configureApp(app);
     await app.init();
+    if (db && env.waitForDb !== false) {
+      const service = app.get(DbService);
+      await Promise.all(service.names().map((name) => service.check(name)));
+    }
     await listenLoopback(app);
   } catch (err) {
     // A failed boot never returns an app to close, so restore the env here and release whatever was started.
