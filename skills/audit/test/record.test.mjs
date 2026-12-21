@@ -448,6 +448,15 @@ test("budgeted dispatch keeps deferred, changed and stale reads, dates listed fi
   assert.equal(stats.changedNotRead, 2);
 });
 
+test("a changed file over 2 × SHARD_TARGET_LINES (8,000) with no qualifying read is listed; one of exactly 8,000 lines is not recorded", () => {
+  const d = dimOf({ changed: ["big", "edge"], shards: [["big"], ["edge"]] });
+  const scope = scopeOf({ bugs: d }, { big: 8001, edge: 8000 });
+  const ledger = ledgerOf({ big: { bugs: entry() }, edge: { bugs: entry() } });
+  const fresh = buildEntries({ scope, ledger, spansByDim: spansOf({ bugs: {} }), tier: "deep", currentVersions: current(scope) });
+  assert.deepEqual([fresh.big?.bugs.kind, fresh.big?.bugs.date], ["listed", scope.date]);
+  assert.equal(fresh.edge, undefined);
+});
+
 for (const deferred of [[], ["later"]]) {
   test("requested full preserves valid reads and only advances lastFull without deferral: " + deferred.length, () => {
     const d = { ...dimOf({ mode: "full", reason: "requested", shards: [["x"], ["big"]] }), unread: ["x", "big"], deferred };

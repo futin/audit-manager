@@ -237,6 +237,22 @@ test("cost.<side>.toolCalls / peakContext / compacted, when present, must be a n
   }
 });
 
+test("cost.orchestrator is optional; when present it is token counts by the auditors' rule", () => {
+  const usage = { inputTotal: 10, input: 4, cacheRead: 3, cacheCreation: 3, output: 2, messages: 1, toolCalls: 0, peakContext: 7, compacted: 0 };
+  const withOrchestrator = (orchestrator) => {
+    const run = fixture();
+    run.cost.orchestrator = orchestrator;
+    return validateRun(run);
+  };
+  assert.deepEqual(withOrchestrator(usage), []);
+  assert.deepEqual(withOrchestrator({ ...usage, output: -1 }), ["cost.orchestrator.output must be a number of at least 0"]);
+  assert.deepEqual(withOrchestrator({ ...usage, compacted: "1" }), ["cost.orchestrator.compacted must be a number of at least 0"]);
+  assert.deepEqual(withOrchestrator(5), ["cost.orchestrator must be an object of token counts"]);
+  const old = fixture();
+  delete old.cost.orchestrator;
+  assert.deepEqual(validateRun(old), []);
+});
+
 test("cost.auditorAgent must be a non-empty string when present", () => {
   for (const value of ["", 5]) {
     const run = fixture();
