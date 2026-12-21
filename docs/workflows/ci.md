@@ -118,5 +118,5 @@ drawer. With no tag, or a failed read, there is no chip.
     - package.json
     - bin/ci-scope.js
   kind: workflow
-  verified: 68e47eeead2fd71a624f208cfeda757e85270556
+  verified: 674fcdaea77e08a50db51724aa9822eddb097ac4
 -->

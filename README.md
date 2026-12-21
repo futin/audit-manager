@@ -72,6 +72,45 @@ Optional settings go in `.env` (copy `.env.example`; every key is commented with
 A `db` service (PostgreSQL, volume `audit-manager-pg`, no published port) holds the audit evidence the skill stages under `AM_HOME/coverage/`; the server
 ingests it in the background and never waits on it to boot.
 
+### Audit evidence
+
+Every deep `/audit` records what each auditor actually read. Its last step stages one package, `AM_HOME/coverage/pending/run-<evidenceId>/`; the
+server's ingester (the database's only writer) applies it in one transaction every 5 s and then removes it. Audits never need the board: with the board
+stopped, or the server run without Compose (`AM_PG_URL` unset), packages wait in `pending/` and are ingested once the stack is up. Quick, imported and
+`--dry-run` runs publish nothing.
+
+- **What is kept.** Per run: the inventory, each dimension's scheduling decision per file, shards and their assignments, each auditor and skeptic attempt
+  (role, accepted or not, token usage) and every tool call's file fragments as 1-based line ranges. Never transcripts, commands, tool output, source,
+  prompts, credentials or absolute paths; directories are `0700`, files `0600`. A numbered `Read` counts as observed; `cat`, `nl`, `head`, `tail` and `sed`
+  output in Bash counts as inferred; a grep hit or filtered output is search and covers nothing. A shard whose auditor left no accepted transcript is
+  recorded as missing evidence, never as zero reads.
+- **Machine-local.** The history lives in this machine's volume only. Another machine's copy of a repo, or a moved checkout, has no linked history.
+  The scheduler, the grades and `audits/coverage.json` never read the database: losing it loses detail, never a score or the next run's plan.
+- **Next-run preview.** After writing the ledger the run saves what the next ordinary deep audit of the same dimensions would schedule
+  (`AM_HOME/coverage/previews/<evidenceId>.json`): same census, checkout and new ledger, never `--full`. It is a snapshot. It does not predict
+  reads or cost. The audit's summary ends with the command that re-plans it from scratch, with no agent, database or board, run from the project root:
+
+  ```bash
+  node "$AUDIT/verify-preview.mjs" . --evidence <evidenceId>
+  ```
+
+  `$AUDIT` is the installed audit skill directory (the summary prints it expanded). Exit 0 agrees, 1 differs (the first 20 paths are listed; `--json` gives
+  all), 2 cannot say: the checkout, ledger or templates moved since the audit (`stale`) or no preview was saved.
+- **Status and recovery.** `node skills/audit/evidence.mjs status [<evidenceId>]` lists what is pending, rejected or awaiting recovery. A package the
+  ingester refuses moves to `coverage/rejected/<name>/` with a `reason.json` and is never deleted; move the directory back into `pending/` to retry
+  it. When the ledger write failed, the summary names `evidence.mjs recover-ledger <evidenceId> --repo <repo>`, which finishes the write later; an
+  interrupted publication resumes by re-running `record.mjs` on the same state, and `evidence.mjs abandon` gives a run up.
+- **Backup.** With the board stopped except the database (`docker compose up -d db`):
+
+  ```bash
+  docker compose exec -T db pg_dump -U audit_manager -d audit_manager -Fc > audit-evidence.dump
+  docker compose exec -T db pg_restore -U audit_manager -d audit_manager --clean --if-exists < audit-evidence.dump
+  ```
+
+- **Troubleshooting.** Packages stay in `pending/`: the server or `db` is down, `AM_PG_URL` is unset, or an `upgrade-…` package waits for its run. The
+  server logs a schema error and ingests nothing: the database was made by a newer version or is damaged; it is left as it is. The server cannot log in after you
+  set `AM_PG_PASSWORD`: the volume keeps the password it was created with, so set it back or remove the `audit-manager-pg` volume (losing the history).
+
 The State page's Run button starts an audit or an `/improve` loop in a session on this machine, and needs claude-agents-dashboard running (the three
 `AM_AGENTS_*` keys point at it); without it the modal offers the command to type by hand. A run draws as a box on its dimension's card, and the box's Session
 hover shows the `stopCommand` that stops a loop from a terminal. The board writes only into `AM_HOME` (launch records, settings, the registry), never into an
@@ -141,6 +180,9 @@ check and the tests-sync coverage gate. Merged `feat` / `fix` /
     - bin/
     - skills/audit/register.mjs
     - skills/audit/import-legacy.mjs
+    - skills/audit/evidence.mjs
+    - skills/audit/verify-preview.mjs
+    - server/src/coverage/
   kind: readme
-  verified: 68e47eeead2fd71a624f208cfeda757e85270556
+  verified: 674fcdaea77e08a50db51724aa9822eddb097ac4
 -->
