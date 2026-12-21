@@ -207,8 +207,10 @@ the loop directory it pairs with, or a loop no record names. Both go together. A
 
 - it is not live, and its loop, if it has one, has an `outcome` (an unfinished loop can still be resumed, so `resume` or `abandon` it first);
 - its last activity, the latest of the record's `updatedAt`, `startedAt`, `beat` and the loop's `endedAt`, `beat`, `startedAt`, is more than 30 days ago;
-- every older run of the same repo is removed too. The board gives a dimension's box to its newest run, so pruning stops at a repo's first kept run rather
-  than bring back a box the user had moved past.
+- it is not the newest run on a box a kept run of the same repo also claims. The board gives each box to its newest run, dismissed or not, so removing
+  that run would bring back a box the user had moved past. A run's boxes are its dimension (an Improve), its `dims` (a Measure; one whose dims are unknown
+  claims every dimension the repo's runs claim) and, for every run, the repo box. A run kept this way keeps the newest run on its own boxes too, so at most
+  one run per box stays behind a kept one and every other newer run goes.
 
 A launch record or `loop.json` that cannot be read, or of another schema, is never touched, nor is a loop directory without a `loop.json`.
 
