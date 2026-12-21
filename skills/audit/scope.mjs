@@ -186,6 +186,19 @@ const FULL_REASON_CODES = {
 };
 
 /**
+ * Whether `repoRoot` is inside a git work tree, its HEAD commit and its dirty flag: tracked edits inside the audited directory, not counting any audits/
+ * dir. /audit rewrites its own ledger and reports there, so counting them would make every run after an uncommitted one baseline-unknown (near-full cost),
+ * and WIP in a sibling package says nothing about this one.
+ */
+export function gitStateOf(repoRoot) {
+  const inGit = gitOrNull(repoRoot, ["rev-parse", "--is-inside-work-tree"])?.trim() === "true";
+  const head = inGit ? gitOrNull(repoRoot, ["rev-parse", "HEAD"])?.trim() || null : null;
+  const status = ["status", "--porcelain", "--untracked-files=no", SUBMODULES_DIRTY, "--", ".", ":(exclude,glob)**/audits/**"];
+  const dirty = inGit ? (gitOrNull(repoRoot, status) ?? "").trim().length > 0 : false;
+  return { inGit, head, dirty };
+}
+
+/**
  * The run's Scope: header (runId, commit, git, date, dirty), the captured content maps, the per-dimension template hashes, and per dimension its mode,
  * reason and seven buckets. Pure in its inputs plus the repo's git state; `now` fixes the date.
  *
@@ -194,12 +207,7 @@ const FULL_REASON_CODES = {
  * bucket, prior }`, `reason` the classification that put it in the pool before the budget, `bucket` where `pickReadSet` finally left it, `units` its charge.
  */
 export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full, dimensionsMd, now, onDecision, onFile }) {
-  const inGit = gitOrNull(repoRoot, ["rev-parse", "--is-inside-work-tree"])?.trim() === "true";
-  const head = inGit ? gitOrNull(repoRoot, ["rev-parse", "HEAD"])?.trim() || null : null;
-  // Dirty = tracked edits inside the audited directory, not counting any audits/ dir: /audit rewrites its own ledger and reports there, so counting them
-  // would make every run after an uncommitted one baseline-unknown (near-full cost), and WIP in a sibling package says nothing about this one.
-  const status = ["status", "--porcelain", "--untracked-files=no", SUBMODULES_DIRTY, "--", ".", ":(exclude,glob)**/audits/**"];
-  const dirty = inGit ? (gitOrNull(repoRoot, status) ?? "").trim().length > 0 : false;
+  const { inGit, head, dirty } = gitStateOf(repoRoot);
   const unavailable = unavailableDims(census);
   const ledger = ledgerResult.ledger ?? null;
 
