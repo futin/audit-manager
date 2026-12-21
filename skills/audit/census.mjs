@@ -697,14 +697,42 @@ function buildTests(ctx) {
     if (idx !== -1) depth1Dirs.add(rel.slice(0, idx));
   }
 
-  // A depth-1 dir has tests when test code sits beneath it, or under a root test|tests|__tests__/<dir>/ mirror (test/client/x.test.tsx credits
-  // client). A file directly in the root test dir credits nothing, and fixtures never count (isTestCodeFile is false under a fixture dir). Only the
-  // first mirror level maps back: test/unit/client/ credits `unit`, not `client` — deeper layouts are out of scope.
+  // A depth-1 dir has tests when test code sits beneath it, or when test code elsewhere credits it by one of three signals:
+  //   1. a root test|tests|__tests__/<dir>/ mirror — test/client/x.test.tsx credits client (only the first level under the test dir);
+  //   2. a relative import from test code that resolves to a source file under the dir — test/server/a.test.ts importing ../../shared/types credits shared;
+  //   3. a path-tail mirror — test/<sub…>/<stem>.test.<ext> credits D when D/<sub…>/<stem>.<any code ext> is a source file
+  //      (test/design/render-mocks.test.ts credits docs via docs/design/render-mocks.mjs); a bare basename-stem match credits nothing.
+  // Only isTestCodeFile files count, so a fixture never credits anything; signals 2 and 3 also need a test-shaped basename (*.test.* / *.spec.*), so a
+  // helper under the test dir (test/helpers.ts) credits nothing either, and a file directly in the root test dir earns no mirror credit (signal 1).
+  // Still out of scope: a test that reaches its subject only by a computed path whose tail does not match the subject's path.
   const mirroredTestDirs = new Set();
+  const fileSet = new Set(ctx.files);
+  const sourceByTail = new Map();
+  for (const rel of ctx.files) {
+    if (!isSourceFile(rel)) continue;
+    const idx = rel.indexOf("/");
+    if (idx === -1) continue;
+    const tail = path.posix.join(path.posix.dirname(rel.slice(idx + 1)), sourceStem(rel));
+    if (!sourceByTail.has(tail)) sourceByTail.set(tail, new Set());
+    sourceByTail.get(tail).add(rel.slice(0, idx));
+  }
   for (const rel of ctx.files) {
     if (!isTestCodeFile(rel)) continue;
     const segments = rel.split("/");
-    if (segments.length >= 3 && TEST_DIR_SEGMENTS.has(segments[0])) mirroredTestDirs.add(segments[1]);
+    const stem = testStem(rel);
+    if (segments.length >= 3 && TEST_DIR_SEGMENTS.has(segments[0])) {
+      mirroredTestDirs.add(segments[1]);
+      if (stem !== null) {
+        for (const dir of sourceByTail.get([...segments.slice(1, -1), stem].join("/")) || []) mirroredTestDirs.add(dir);
+      }
+    }
+    if (stem === null) continue;
+    const content = readFileIfSmall(ctx.repoPath, rel);
+    if (content === null) continue;
+    for (const specifier of extractRelativeSpecifiers(content)) {
+      const resolved = resolveRelativeImport(rel, specifier, fileSet);
+      if (resolved && resolved.includes("/") && isSourceFile(resolved)) mirroredTestDirs.add(rootOf(resolved));
+    }
   }
 
   const zeroTestDirs = [];
