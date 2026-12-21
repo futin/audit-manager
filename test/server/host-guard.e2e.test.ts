@@ -7,6 +7,7 @@ import { rowId } from '../../server/src/registry/row-id';
 import { bootApp, makeHome, makeRepo, writeRegistry } from '../fixtures';
 
 const BLOCKED = 'Blocked request: Host not allowed';
+const REMOTE_WRITE = 'Blocked request: board changes are local-only';
 
 describe('Host guard', () => {
   let app: NestExpressApplication;
@@ -44,5 +45,45 @@ describe('Host guard', () => {
     await request(app.getHttpServer()).delete(`/api/registry/${id}`).set('Host', 'evil.example').expect(403);
     await request(app.getHttpServer()).put('/api/settings').set('Host', 'evil.example').send({ staleDays: 60 }).expect(403);
     expect(snapshot()).toEqual(before);
+  });
+
+  describe('tailnet writes', () => {
+    it('refuses POST /api/rows/:id/launches carrying X-Forwarded-For with 403 and a plain-text body', async () => {
+      const res = await request(app.getHttpServer())
+        .post(`/api/rows/${rowId(repoPath)}/launches`)
+        .set('X-Forwarded-For', '100.64.0.2')
+        .send({})
+        .expect(403);
+      expect(res.headers['content-type']).toMatch(/^text\/plain/);
+      expect(res.text).toBe(REMOTE_WRITE);
+    });
+
+    it('refuses PUT /api/settings carrying X-Forwarded-For even with Host: localhost, leaving the files untouched', async () => {
+      const before = snapshot();
+      const res = await request(app.getHttpServer())
+        .put('/api/settings')
+        .set('Host', 'localhost')
+        .set('X-Forwarded-For', '100.64.0.2')
+        .send({ staleDays: 60 })
+        .expect(403);
+      expect(res.text).toBe(REMOTE_WRITE);
+      expect(snapshot()).toEqual(before);
+    });
+
+    it('refuses DELETE /api/registry/:id carrying Tailscale-User-Login, leaving the registry untouched', async () => {
+      const before = snapshot();
+      const res = await request(app.getHttpServer()).delete(`/api/registry/${rowId(repoPath)}`).set('Tailscale-User-Login', 'a@b').expect(403);
+      expect(res.text).toBe(REMOTE_WRITE);
+      expect(snapshot()).toEqual(before);
+    });
+
+    it('serves a forwarded GET /api/rows under a tailnet Host', async () => {
+      await request(app.getHttpServer()).get('/api/rows').set('Host', 'box.tail1234.ts.net:5179').set('X-Forwarded-For', '100.64.0.2').expect(200);
+    });
+
+    it('still accepts a local PUT /api/settings with no forwarding header', async () => {
+      await request(app.getHttpServer()).put('/api/settings').send({ staleDays: 60 }).expect(200);
+      expect(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).staleDays).toBe(60);
+    });
   });
 });

@@ -1,4 +1,5 @@
 import { isIP } from 'node:net';
+import type { IncomingHttpHeaders } from 'node:http';
 import type { NextFunction, Request, Response } from 'express';
 
 /**
@@ -36,4 +37,36 @@ export function hostGuard(req: Request, res: Response, next: NextFunction): void
     return;
   }
   res.status(403).type('text/plain').send('Blocked request: Host not allowed');
+}
+
+/** Methods that only read. Every other method changes something — a launch, a dismiss, settings, a registry removal — and is local-only. */
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/**
+ * Headers a forwarding proxy writes and a peer cannot strip. `tailscale serve` forwards through a Go reverse proxy that sets `X-Forwarded-For` to the peer's
+ * tailnet address on every request (and sets or strips the `Tailscale-User-*` identity headers); a local browser's request goes 127.0.0.1:5179 → Vite's `/api`
+ * proxy, which runs without `xfwd` (`vite.config.ts`) and adds none. Host cannot tell the two apart — the peer controls it — nor can the source address,
+ * which is the docker gateway for every request in compose.
+ */
+const FORWARDING_HEADERS = ['x-forwarded-for', 'x-forwarded-host', 'tailscale-user-login'];
+
+/**
+ * Whether a request is a write that arrived through a forwarding proxy: any method but `GET`, `HEAD` or `OPTIONS`, carrying any of `FORWARDING_HEADERS`
+ * with any value, empty included. Fail-closed: whatever proxy marks a request as forwarded makes the board read-only for it.
+ */
+export function isRemoteWrite(method: string | undefined, headers: IncomingHttpHeaders): boolean {
+  if (READ_METHODS.has((method ?? '').toUpperCase())) return false;
+  return FORWARDING_HEADERS.some((name) => headers[name] !== undefined);
+}
+
+/**
+ * Express middleware: over the tailnet the board is read-only. A write `isRemoteWrite` flags gets 403 and never reaches a route or the body parser; every
+ * read, and every write made on this machine, passes.
+ */
+export function tailnetWriteGuard(req: Request, res: Response, next: NextFunction): void {
+  if (!isRemoteWrite(req.method, req.headers)) {
+    next();
+    return;
+  }
+  res.status(403).type('text/plain').send('Blocked request: board changes are local-only');
 }
