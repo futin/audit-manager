@@ -8,8 +8,9 @@ After one deep audit of a new repository, a reader can select any file in the au
 returned to each auditor, which were repeated or missed, what the ledger kept, and what the next ordinary deep run would schedule.
 The reader can check the prediction with a local command that runs **zero agents**. A second paid audit is never part of acceptance.
 
-The first release includes capture, durable SQLite history, planned versus actual, a file list and line explorer, anomaly filters, the preview,
-and a separate planning-only check. The same release supports comparing N completed deep audits, including those from improvement rounds.
+The first release, delivered as three PRs (section 8), includes capture, durable SQLite history, planned versus actual, a file list and line
+explorer, anomaly filters, the preview, and a separate planning-only check. The same release supports comparing N completed deep audits,
+including those from improvement rounds.
 One run is enough to find overlap within a run and predict reassignment. Observed cross-run recurrence needs distinct runs.
 No claim of comprehension, dollar savings, or future agent behavior follows from seeing a line returned.
 
@@ -287,10 +288,13 @@ Add Coverage beside State, Run and Trends in `RepoHeader`. Link from the Run sum
 **Mockups.** The approved design is the [Coverage board](../../design/mockups/Coverage.dc.html) (header, summary, plan versus actual,
 files, one file, next run, empty states), plus the Coverage tab on the State, Run and Trends boards and the Run summary's “reads” tile.
 Picked on the design canvas on 2026-12-21; every place this spec overrides a board is an `AO` row in
-[`00-mock-audit.md`](../../design/mockups/00-mock-audit.md). UI tasks cite those boards and the release ends with `/ui-verify` against them.
+[`00-mock-audit.md`](../../design/mockups/00-mock-audit.md). That board is a sheet of sections: it fixes the look, not the page, and
+draws few of the states in items 1–7. Before PR C's UI work a design round redraws it as three page boards, `Coverage`, `CoverageFile` and
+`CoverageNext`, with a frame for every state in items 1–7, drawn from the contract PR B merged; the `AO` rows then shrink to what still differs.
+UI tasks cite those boards and PR C ends with `/ui-verify` against them, state by state.
 The following describes behavior and information requirements. Preserve keyboard access, responsive use and text equivalents for colors.
 
-**Layout.** The board draws sections, not a page. Coverage is one route with three sub-views under the shared header, each with its own
+**Layout.** Coverage is one route with three sub-views under the shared header, each with its own
 hash so back navigation works. The overview (the default) stacks summary, plan versus actual and the files list. Opening a file puts the
 one-file view in place of everything below the header; “‹ Files” returns to the list with its filters, sort, loaded pages and scroll
 position. “Open preview ›” puts Next run there, and `/next` is requested only then. Header filters stay in the query across all three.
@@ -422,3 +426,15 @@ first file-detail page under 500 ms on the developer machine. Record hardware, p
 - Exercise board stopped, database unavailable, locked, corrupt, worktree removed, report renamed, unsupported runtime and a real host/Compose
   concurrent read/write with interrupted publication. No partial run can appear complete. Back up and restore a closed test database.
 - [Implementation and verification sequence](../plans/2026-12-18-audit-observability.md).
+
+## 8. Delivery
+
+One release, three PRs merged in order. Each is complete on `main` alone, and none exposes half a feature.
+
+| PR | Ships | Must prove (section 7) |
+|---|---|---|
+| A — capture and preview | sections 2–4: storage, capture, publication and recovery, the next-plan preview and the planning-only check, round links | the clean fixture and one real deep run; exact agreement of the check and its failing and stale cases; frozen pre-feature outputs; board stopped, worktree removed, report renamed; interrupted publication, host/Compose concurrency, backup and restore |
+| B — read-only API | section 5 and section 6's read-only contract | synthetic histories, the golden example, series and version splits through the API; database unavailable, locked, corrupt and unsupported runtime; section 6's performance budget |
+| C — board | section 6's views, after the design round redraws the Coverage boards | the board on PR A's real run; `/ui-verify` of every state frame in daylight and one dark theme |
+
+The acceptance test in section 1 is met when PR C merges. A PR that changes an earlier PR's contract updates this spec in the same PR.
