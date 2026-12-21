@@ -1,6 +1,8 @@
 import { readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { Logger } from '@nestjs/common';
+
 import { BOARD_SETTING_VALUES, DEFAULT_BOARD_SETTINGS } from '../../../shared/settings';
 import type { BoardSettings } from '../../../shared/types';
 import type { Sql } from '../db/sql';
@@ -30,13 +32,22 @@ function validSettings(src: unknown): BoardSettings {
   return out as BoardSettings;
 }
 
+// The settings service's name: to whoever reads the log this is one subject.
+const log = new Logger('SettingsService');
+
 const settingsFile = () => join(amHome(), 'settings.json');
 
-/** Never throws: inside a migration a throw would refuse the whole schema, for good while the file stays as it is. */
+/**
+ * Never throws: inside a migration a throw would refuse the whole schema, for good while the file stays as it is. The import happens once, so a file that is
+ * there but cannot be used is reported: the warning is the only trace that its choices were dropped.
+ */
 function fileSettings(): BoardSettings {
   try {
     return validSettings(JSON.parse(readFileSync(settingsFile(), 'utf8')));
-  } catch {
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+      log.warn(`settings.json could not be read (${(err as Error).message}): storing the default settings; the file is renamed to settings.json.imported`);
+    }
     return { ...DEFAULT_BOARD_SETTINGS };
   }
 }

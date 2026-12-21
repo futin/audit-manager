@@ -180,6 +180,34 @@ describe('the import of settings.json', () => {
     expect(readFileSync(imported(), 'utf8')).toBe(body);
   });
 
+  const notices = () => warn.mock.calls.map(([message]) => String(message)).filter((message) => message.includes('settings.json'));
+
+  it('warns once when the file cannot be parsed, naming where it is kept', async () => {
+    writeSettings('{"staleDays": 30,');
+    await boot();
+
+    expect((await get()).body).toEqual(DEFAULTS);
+    expect(notices()).toEqual([expect.stringMatching(/could not be read \(.*JSON.*\).*settings\.json\.imported/)]);
+    expect(readFileSync(imported(), 'utf8')).toBe('{"staleDays": 30,');
+  });
+
+  (asRoot ? it.skip : it)('warns once when the file cannot be opened', async () => {
+    writeSettings({ staleDays: 30 });
+    chmodSync(file(), 0o000);
+    await boot();
+
+    expect((await get()).body).toEqual(DEFAULTS);
+    expect(notices()).toEqual([expect.stringMatching(/could not be read \(EACCES.*settings\.json\.imported/)]);
+    chmodSync(imported(), 0o600);
+  });
+
+  it('says nothing when there is no file', async () => {
+    await boot();
+
+    await get();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   it('never overwrites a stored row with a later file, which is renamed', async () => {
     writeSettings({ staleDays: 30 });
     await boot();
