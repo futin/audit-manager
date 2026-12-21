@@ -311,6 +311,43 @@ test('statusOf reports stale and names the changed files', () => {
   })
 })
 
+// Node's spawnSync caps output at 1 MiB by default and reports an overflow as an error with status null; the runner once read that as a plain failure,
+// so a `git diff --name-only` past the cap came back null, the changed list empty, and a stale doc reported current.
+test('statusOf reports stale with every file listed when the changed-file list is over 1 MiB', () => {
+  const r = repoFixture()
+  r.write('src/keep.ts', 'export const k = 1\n')
+  const base = r.commit('init')
+  r.write('README.md', docWith(['src/'], base))
+  // Long names under a deep directory, so fewer files (and a faster commit) clear the 1 MiB mark.
+  const dir = `src/${'d'.repeat(200)}/${'e'.repeat(200)}/${'g'.repeat(200)}`
+  fs.mkdirSync(path.join(r.dir, dir), { recursive: true })
+  const names = []
+  for (let i = 0; i < 1400; i++) {
+    const rel = `${dir}/${'f'.repeat(230)}${String(i).padStart(4, '0')}.ts`
+    fs.writeFileSync(path.join(r.dir, rel), '')
+    names.push(rel)
+  }
+  r.commit('add over a thousand long-named files')
+  assert.ok(names.join('\n').length > 1024 * 1024)
+
+  const status = statusOf(r.dir, trackedDocs(r.dir)[0])
+  assert.equal(status.state, 'stale')
+  assert.deepEqual(status.changed, names)
+})
+
+// A spawn that fails outright (git missing, or output past the buffer) is not "git ran and exited non-zero": the runner throws instead of returning
+// the null every caller reads as an ordinary failure.
+test('git throws, naming the subcommand and the error code, when git cannot be run', () => {
+  const r = repoFixture()
+  const saved = process.env.PATH
+  process.env.PATH = ''
+  try {
+    assert.throws(() => provenance.git(r.dir, ['rev-parse', 'HEAD']), /^Error: git rev-parse: ENOENT/)
+  } finally {
+    process.env.PATH = saved
+  }
+})
+
 test('statusOf treats a directory source as everything under it', () => {
   const r = repoFixture()
   r.write('src/parser/giro.ts', 'export const g = 1\n')
@@ -373,6 +410,24 @@ test('checkLinks resolves a non-ASCII anchor and the second of two same-named he
   r.commit('init')
   const text = '# Doc\n\n## Café\n\n## Notes\n\n## Notes\n\nSee [c](#café), [n](#notes-1) and [x](#notes-2).\n'
   assert.deepEqual(checkLinks(r.dir, 'README.md', text), [{ line: 9, target: '#notes-2', reason: 'no such heading in this doc' }])
+})
+
+// GitHub resolves `#%C3%BCberblick` and `#überblick` to the same heading; the anchor was once compared still percent-encoded, so it never matched.
+test('checkLinks resolves a percent-encoded non-ASCII anchor, in this doc and in another', () => {
+  const r = repoFixture()
+  r.write('docs/other.md', '# Other\n\n## Überblick\n')
+  r.commit('init')
+  const text = '# Doc\n\n## Überblick\n\nSee [u](#%C3%BCberblick) and [o](docs/other.md#%C3%BCberblick).\n'
+  assert.deepEqual(checkLinks(r.dir, 'README.md', text), [])
+})
+
+test('checkLinks still reports a malformed percent-escape anchor to a missing heading, with the target as written', () => {
+  const r = repoFixture()
+  r.write('README.md', '# R\n')
+  r.commit('init')
+  assert.deepEqual(checkLinks(r.dir, 'README.md', '# Doc\n\nSee [m](#%E0%A4%A).\n'), [
+    { line: 3, target: '#%E0%A4%A', reason: 'no such heading in this doc' },
+  ])
 })
 
 test('checkLinks accepts a link to a file that exists', () => {
@@ -1871,4 +1926,18 @@ test('CLI: a CRLF stamped doc is tracked, and --stamp keeps it CRLF', () => {
   assert.equal(hasBareLf(text), false)
   assert.equal(parseStamp(text).verified, r.g('rev-parse', 'HEAD').stdout.trim())
   assert.match(run('--repo', r.dir).stdout, /README\.md\s+current/)
+})
+
+// A git that cannot run, or whose output overflows the buffer, is an environment error: exit 2 with one line, never a stack trace on exit 1 ("dead links").
+test('the report and --stamp exit 2 with one docs-sync line when git cannot be run', () => {
+  const r = repoFixture()
+  r.write('README.md', docWith(['src/a.ts']))
+  r.commit('init')
+  const env = { ...process.env, PATH: '' }
+  for (const args of [['--repo', r.dir], ['--repo', r.dir, '--stamp', 'README.md']]) {
+    const out = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env })
+    assert.equal(out.status, 2, out.stderr)
+    assert.match(out.stderr, /^docs-sync: git rev-parse: ENOENT/)
+    assert.equal(out.stderr.split('\n').filter(Boolean).length, 1, out.stderr)
+  }
 })
