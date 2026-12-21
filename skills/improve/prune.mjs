@@ -8,8 +8,11 @@ import { launchesDir, listLaunches, listLoops, liveness, pairLoop } from "../aud
 const DAY = 24 * 60 * 60_000;
 
 /**
- * @typedef {{ id: string, repo: string, launchFiles: string[], loopDir: string | null, worktrees: string[] }} Unit one run
+ * @typedef {{ id: string, repo: string, launchFiles: string[], loopDir: string | null, worktrees: string[], keys: string[] }} Unit one run; `keys` the boxes
+ *   it claims (boxKeys)
  * @typedef {{ id: string, repo: string, reason: string }} Kept
+ * @typedef {{ remove: Unit[], keep: Kept[], winners: Record<string, Record<string, string[]>> }} Plan `winners`: per repo, the runs each box key keeps
+ *   (repoBox)
  */
 
 const lastLine = (s) => String(s ?? "").trim().split("\n").filter(Boolean).at(-1) ?? "";
@@ -77,11 +80,87 @@ function holdOf(run, worktrees, { now, days, withWorktrees }) {
 }
 
 /**
- * The runs of every repo to remove, and those kept with the reason. Per repo, oldest start first, removal stops at the first run that stays: the board gives
- * a dimension's box to its newest run, dismissed or not, so removing a run newer than a kept one would bring back a box the user had moved past.
+ * The boxes a run claims on the board, mirroring `touched` and `isSummary` in `buildRunView` (server/src/launches/run-view.ts; re-derived here because
+ * skills/ cannot import server/ or shared/). Every run claims `repo`, the repo box (`repoBox` says which runs win it). An Improve claims its dimension, a
+ * Measure its `dims`, a typed audit nothing more. A Measure whose dims are unknown (a whole-repo one) is a wildcard: it claims `*` and is given every
+ * dimension the repo's other runs claim by `planPrune`. `summary` is a Measure of several or unknown dims, whose box the board draws as the repo box;
+ * `dismissed` is every record of the run dismissed.
+ */
+function boxKeys({ loop, records }) {
+  const keys = new Set(["repo"]);
+  let wildcard = false;
+  let summary = false;
+  const launches = records.length ? records.map((r) => r.record) : [{}];
+  for (const launch of launches) {
+    if (launch.kind === "audit") continue;
+    if (launch.kind === "measure" || loop?.kind === "measure") {
+      const list = loop?.dims ?? launch.dims;
+      if (Array.isArray(list)) for (const d of list) typeof d === "string" && keys.add(d);
+      else wildcard = true;
+      if (!Array.isArray(list) || list.length > 1) summary = true;
+      continue;
+    }
+    const dim = loop?.dimension ?? launch.dim;
+    if (typeof dim === "string" && dim) keys.add(dim);
+  }
+  return { keys, wildcard, summary, dismissed: launches.every((l) => l.dismissedAt) };
+}
+
+/**
+ * The runs that win the repo box, newest start last in `runs`. The board gives it to the newest run when that is an undismissed typed audit, else to the
+ * newest undismissed summary Measure that still wins a dimension (`buildRunView`). So: the newest run, and — unless it is such an audit — each undismissed
+ * summary from the newest down to the first that wins a dimension, a wildcard that wins only `*` counting as a maybe (it may win a dimension no other run
+ * claims). Keeping these keeps the repo box where it is: every other dimension box a kept run claims keeps its winner.
+ */
+function repoBox(runs, boxes) {
+  const newest = runs.at(-1);
+  if (!newest) return [];
+  const out = [newest.run.id];
+  if (newest.run.records.some(({ record }) => record.kind === "audit" && !record.dismissedAt)) return out;
+  const wins = new Map();
+  for (const [key, id] of Object.entries(boxes)) if (key !== "repo") wins.set(id, [...(wins.get(id) ?? []), key]);
+  for (const { run, summary, dismissed } of [...runs].reverse()) {
+    const won = wins.get(run.id) ?? [];
+    if (!summary || dismissed || !won.length) continue;
+    if (!out.includes(run.id)) out.push(run.id);
+    if (won.some((key) => key !== "*")) break;
+  }
+  return out;
+}
+
+/**
+ * Grows `retained` (run id → the held run that keeps it) to its closure: while a retained run claims a box whose winner, the newest run claiming it, is not
+ * retained, that winner is retained too, for the same held run (the repo box can have more than one: repoBox). Removing only runs outside it never changes the winner of a box a retained run claims.
+ * @param {Map<string, string>} retained
+ * @param {string[]} from the newly retained ids to start from
+ * @param {(id: string) => Iterable<string>} keysOf
+ * @param {Record<string, string[]>} winners
+ * @returns {string[]} the ids it added, in the order it added them
+ */
+function close(retained, from, keysOf, winners) {
+  const added = [];
+  const queue = [...from];
+  while (queue.length) {
+    const id = queue.shift();
+    for (const key of keysOf(id)) {
+      for (const winner of winners[key] ?? []) {
+        if (retained.has(winner)) continue;
+        retained.set(winner, retained.get(id));
+        added.push(winner);
+        queue.push(winner);
+      }
+    }
+  }
+  return added;
+}
+
+/**
+ * The runs of every repo to remove, and those kept with the reason. A run `holdOf` keeps is held; so is, per repo, the newest run on every box a held run
+ * claims (and on theirs in turn): the board gives each box to its newest run, dismissed or not, so removing that run would bring back the held one's box the
+ * user had moved past. Every other run goes, so at most one run per box stays behind a held one.
  * Files the listings skip (unreadable, another schema, a directory with no loop.json) are no run and are never touched.
  * @param {{ home: string, now: Date, days: number, withWorktrees: boolean }} o `withWorktrees` also plans runs that still have a worktree
- * @returns {{ remove: Unit[], keep: Kept[] }}
+ * @returns {Plan}
  */
 export function planPrune({ home, now, days, withWorktrees }) {
   mustList(launchesDir(home));
@@ -97,22 +176,33 @@ export function planPrune({ home, now, days, withWorktrees }) {
   }
   const remove = [];
   const keep = [];
+  const winners = {};
   for (const [repo, { launches, loops, dirs }] of repos) {
-    let held = null;
-    const runs = runsOf(launches, loops).map((run) => ({ run, start: startOf(run) })).sort((a, b) => a.start.localeCompare(b.start));
-    for (const { run } of runs) {
+    const runs = runsOf(launches, loops)
+      .map((run) => ({ run, start: startOf(run), ...boxKeys(run) }))
+      .sort((a, b) => a.start.localeCompare(b.start));
+    const dimensions = new Set(runs.flatMap(({ keys }) => [...keys]));
+    for (const { keys, wildcard } of runs) if (wildcard) for (const key of ["*", ...dimensions]) keys.add(key);
+    const newestOn = {};
+    for (const { run, keys } of runs) for (const key of keys) newestOn[key] = run.id;
+    const boxes = (winners[repo] = Object.fromEntries(Object.entries(newestOn).map(([key, id]) => [key, [id]])));
+    boxes.repo = repoBox(runs, newestOn);
+    const keysOf = new Map(runs.map(({ run, keys }) => [run.id, keys]));
+    const planned = runs.map(({ run, keys }) => {
       const loopDir = run.loop ? dirs.get(run.loop.loopId) : null;
       const worktrees = loopDir ? fs.readdirSync(loopDir).filter((n) => n.startsWith("wt-r")).sort().map((n) => path.join(loopDir, n)) : [];
-      const reason = held !== null ? newerThan(held) : holdOf(run, worktrees, { now, days, withWorktrees });
-      if (reason === null) {
-        remove.push({ id: run.id, repo, launchFiles: run.records.map((r) => r.file), loopDir, worktrees });
-        continue;
-      }
-      held ??= run.id;
-      keep.push({ id: run.id, repo, reason });
+      return { run, keys, loopDir, worktrees, hold: holdOf(run, worktrees, { now, days, withWorktrees }) };
+    });
+    const held = planned.filter((p) => p.hold !== null).map((p) => p.run.id);
+    const retained = new Map(held.map((id) => [id, id]));
+    close(retained, held, (id) => keysOf.get(id), boxes);
+    for (const { run, keys, loopDir, worktrees, hold } of planned) {
+      if (hold !== null) keep.push({ id: run.id, repo, reason: hold });
+      else if (retained.has(run.id)) keep.push({ id: run.id, repo, reason: newerThan(retained.get(run.id)) });
+      else remove.push({ id: run.id, repo, launchFiles: run.records.map((r) => r.file), loopDir, worktrees, keys: [...keys] });
     }
   }
-  return { remove, keep };
+  return { remove, keep, winners };
 }
 
 /** Only a path that is certainly not there: a repo that cannot be read for another reason goes to git, which refuses, and the run stays. */
@@ -144,31 +234,39 @@ function removeUnit(unit, { runner, rm }) {
 }
 
 /**
- * Carries out a plan. A run whose worktree git refuses to remove, or whose deletion throws, stays with that reason, and so does every later run of its repo
- * (the same stop as planPrune's).
- * @param {{ remove: Unit[], keep: Kept[] }} plan
+ * Carries out a plan. A run whose worktree git refuses to remove, or whose deletion throws, stays with that reason, and so do the later runs planPrune's
+ * closure would now keep for it: the newest run on each box it claims, and on theirs in turn. They come later in `plan.remove` (oldest first, and a box's
+ * winner is its newest run), so none has gone yet — except a summary Measure the repo box would fall back to, which can be older; when the repo had no kept
+ * run that one may be gone already, and then only runs newer than it remain, so no older box comes back. Every other run is still removed.
+ * @param {Plan} plan
  * @param {{ runner: (cmd: string, args: string[]) => { status: number | null, stderr?: string }, rm?: (target: string) => void }} deps
  * @returns {{ removed: Unit[], kept: Kept[] }}
  */
 export function applyPrune(plan, { runner, rm = (target) => fs.rmSync(target, { recursive: true, force: true }) }) {
   const removed = [];
   const failed = [];
-  const held = new Map();
+  const units = new Map(plan.remove.map((u) => [`${u.repo}\0${u.id}`, u]));
+  const retained = new Map();
+  const of = (repo) => retained.get(repo) ?? retained.set(repo, new Map(plan.keep.filter((k) => k.repo === repo).map((k) => [k.id, k.id]))).get(repo);
   for (const unit of plan.remove) {
+    const kept = of(unit.repo);
     let reason;
-    if (held.has(unit.repo)) reason = newerThan(held.get(unit.repo));
+    if (kept.has(unit.id)) reason = newerThan(kept.get(unit.id));
     else {
       try {
         reason = removeUnit(unit, { runner, rm });
       } catch (e) {
         reason = `remove failed: ${e?.message ?? e}`;
       }
+      if (reason !== null) {
+        kept.set(unit.id, unit.id);
+        close(kept, [unit.id], (id) => units.get(`${unit.repo}\0${id}`)?.keys ?? [], plan.winners?.[unit.repo] ?? {});
+      }
     }
     if (reason === null) {
       removed.push(unit);
       continue;
     }
-    if (!held.has(unit.repo)) held.set(unit.repo, unit.id);
     failed.push({ id: unit.id, repo: unit.repo, reason });
   }
   return { removed, kept: [...failed, ...plan.keep] };

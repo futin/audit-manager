@@ -68,7 +68,7 @@ test("an ended run past the window goes: its record and its loop directory toget
   const file = w.launch("A", { loopId: "L1" });
   const dir = w.loop("L1", { outcome: "reached", endedAt: OLD });
   const { removed, kept } = w.prune();
-  assert.deepEqual(removed, [{ id: "A", repo: w.repo, launchFiles: [file], loopDir: dir, worktrees: [] }]);
+  assert.deepEqual(removed, [{ id: "A", repo: w.repo, launchFiles: [file], loopDir: dir, worktrees: [], keys: ["repo", "docs"] }]);
   assert.deepEqual(kept, []);
   assert.ok(!fs.existsSync(file));
   assert.ok(!fs.existsSync(dir));
@@ -112,7 +112,8 @@ test("an old typed audit record with no loop goes", () => {
 test("a Desktop launch still waiting for its go is live, so kept", () => {
   const w = world();
   w.launch("D", { status: "starting", surface: "desktop" });
-  assert.deepEqual(w.plan(), { remove: [], keep: [{ id: "D", repo: w.repo, reason: "still running" }] });
+  const { remove, keep } = w.plan();
+  assert.deepEqual({ remove, keep }, { remove: [], keep: [{ id: "D", repo: w.repo, reason: "still running" }] });
 });
 
 test("a run no timestamp dates is kept", () => {
@@ -121,7 +122,7 @@ test("a run no timestamp dates is kept", () => {
   assert.deepEqual(reasons(w.plan().keep), { A: "no readable timestamp" });
 });
 
-test("pruning stops at a repo's first kept run; a later prunable one stays, or an older box would come back", () => {
+test("a later prunable run that wins a box a kept run also claims stays, or an older box would come back", () => {
   const w = world();
   w.launch("A", { status: "refused", startedAt: "2026-09-01T00:00:00Z", updatedAt: "2026-09-01T00:00:00Z" });
   w.launch("B", { loopId: "LB", startedAt: "2026-09-10T00:00:00Z", updatedAt: "2026-09-10T00:00:00Z" });
@@ -193,7 +194,7 @@ test("withWorktrees removes a clean worktree through git, then the run", () => {
   assert.ok(!fs.existsSync(dir) && !fs.existsSync(file));
 });
 
-test("a worktree git refuses to remove keeps the whole run, and the repo's later ones", () => {
+test("a worktree git refuses to remove keeps the whole run, and the later run that wins its box", () => {
   const w = world();
   const { file, dir, wt } = withWorktree(w);
   fs.writeFileSync(path.join(wt, "evidence.txt"), "x");
@@ -203,6 +204,96 @@ test("a worktree git refuses to remove keeps the whole run, and the repo's later
   assert.match(reasons(kept).A, /^git worktree remove refused: .*evidence|^git worktree remove refused: .*untracked/);
   assert.equal(reasons(kept).B, "newer than kept run A");
   for (const f of [file, dir, path.join(wt, "evidence.txt"), later]) assert.ok(fs.existsSync(f), f);
+});
+
+/** An old ended improve record on `dim`, dated `day` (MM-DD of 2026). */
+const ended = (w, id, day, dim, over = {}) => {
+  const at = `2026-${day}T00:00:00Z`;
+  return w.launch(id, { status: "refused", startedAt: at, updatedAt: at, dim, ...over });
+};
+
+test("a held run keeps only the newest run on each box it claims: the rest of the repo's later runs go", () => {
+  const w = world();
+  w.loop("LA", { startedAt: "2026-09-01T00:00:00Z" });
+  for (const [id, day] of [["B", "09-10"], ["C", "09-20"], ["D", "09-30"]]) ended(w, id, day, "docs");
+  const { remove, keep } = w.plan();
+  assert.deepEqual(remove.map((u) => u.id), ["B", "C"]);
+  assert.deepEqual(reasons(keep), { LA: "unfinished: run loop.mjs resume or abandon on it", D: "newer than kept run LA" });
+});
+
+test("runs on other dimensions go unless they win the repo box or a dimension the held run claims", () => {
+  const w = world();
+  w.loop("LA", { startedAt: "2026-09-01T00:00:00Z" });
+  ended(w, "B", "09-10", "tests");
+  ended(w, "C", "09-20", "docs");
+  ended(w, "D", "09-30", "tests");
+  const { remove, keep } = w.plan();
+  assert.deepEqual(remove.map((u) => u.id), ["B"]);
+  assert.deepEqual(reasons(keep), { LA: "unfinished: run loop.mjs resume or abandon on it", C: "newer than kept run LA", D: "newer than kept run LA" });
+});
+
+test("a run kept for its worktree by the automatic prune holds back only the newest run on its box", () => {
+  const w = world();
+  const dir = w.loop("L1", { outcome: "failed", startedAt: "2026-09-01T00:00:00Z", endedAt: "2026-09-01T00:00:00Z" });
+  fs.mkdirSync(path.join(dir, "wt-r1"));
+  for (const [id, day] of [["B", "09-10"], ["C", "09-20"], ["D", "09-30"]]) ended(w, id, day, "docs");
+  const { remove, keep } = w.plan();
+  assert.deepEqual(remove.map((u) => u.id), ["B", "C"]);
+  assert.deepEqual(reasons(keep), { L1: "kept worktree: run loop.mjs prune to remove it", D: "newer than kept run L1" });
+});
+
+test("a held whole-repo Measure claims every dimension the repo's runs claim: the newest on each stays", () => {
+  const w = world();
+  w.launch("M", { kind: "measure", dims: null, loopId: "LM", startedAt: "2026-09-01T00:00:00Z", updatedAt: "2026-09-01T00:00:00Z" });
+  w.loop("LM", { kind: "measure", startedAt: "2026-09-01T00:00:00Z" });
+  ended(w, "B", "09-10", "docs");
+  ended(w, "C", "09-20", "docs");
+  ended(w, "D", "09-15", "tests");
+  const { remove, keep } = w.plan();
+  assert.deepEqual(remove.map((u) => u.id), ["B"]);
+  assert.deepEqual(reasons(keep), { M: "unfinished: run loop.mjs resume or abandon on it", D: "newer than kept run M", C: "newer than kept run M" });
+});
+
+test("the summary Measure holding the repo box stays beside a held older one, or the older box would come back", () => {
+  const w = world();
+  w.launch("S0", { kind: "measure", dims: ["docs", "tests"], loopId: "LS0", startedAt: "2026-09-01T00:00:00Z", updatedAt: "2026-09-01T00:00:00Z" });
+  w.loop("LS0", { kind: "measure", startedAt: "2026-09-01T00:00:00Z" });
+  ended(w, "S1", "09-05", undefined, { kind: "measure", dims: ["security", "perf"] });
+  ended(w, "X", "09-20", "fe");
+  const { remove, keep } = w.plan();
+  assert.deepEqual(remove, []);
+  assert.deepEqual(reasons(keep), { S0: "unfinished: run loop.mjs resume or abandon on it", S1: "newer than kept run S0", X: "newer than kept run S0" });
+});
+
+test("a kept run's winners keep their own boxes' winners in turn; a Measure's boxes come from its loop's dims", () => {
+  const w = world();
+  w.loop("LA", { startedAt: "2026-09-01T00:00:00Z" });
+  ended(w, "W", "09-10", "tests");
+  ended(w, "M", "09-20", undefined, { kind: "measure", loopId: "LM" });
+  w.loop("LM", { kind: "measure", dims: ["docs", "tests"], outcome: "reached", startedAt: "2026-09-20T00:00:00Z", endedAt: "2026-09-20T00:00:00Z" });
+  ended(w, "T", "09-25", "tests");
+  ended(w, "Z", "09-30", "security");
+  const { remove, keep } = w.plan();
+  assert.deepEqual(remove.map((u) => u.id), ["W"]);
+  assert.deepEqual(reasons(keep), {
+    LA: "unfinished: run loop.mjs resume or abandon on it",
+    M: "newer than kept run LA",
+    T: "newer than kept run LA",
+    Z: "newer than kept run LA",
+  });
+});
+
+test("a worktree git refuses to remove holds back only the newest run on its box; the others still go", () => {
+  const w = world();
+  const { wt } = withWorktree(w);
+  fs.writeFileSync(path.join(wt, "evidence.txt"), "x");
+  const b = ended(w, "B", "10-02", "docs");
+  const c = ended(w, "C", "10-03", "docs");
+  const { removed, kept } = applyPrune(w.plan({ withWorktrees: true }), { runner: realRunner });
+  assert.deepEqual(removed.map((u) => u.id), ["B"]);
+  assert.match(reasons(kept).A, /^git worktree remove refused: /);
+  assert.equal(reasons(kept).C, "newer than kept run A");
+  assert.ok(!fs.existsSync(b) && fs.existsSync(c));
 });
 
 test("a run of a repo that no longer exists goes with its worktree directory, without git", () => {
