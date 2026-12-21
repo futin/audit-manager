@@ -3,7 +3,9 @@
 #   docker compose up
 #
 # The Nest API on :4323 and the Vite dev server on :5179. Open http://localhost:5179 — that is the one with hot reload, and its proxy sends /api through to
-# the API container. There is no database: the board reads the registry and each registered repo's audits/ folder straight off disk.
+# the API container. There is no database service: the board reads the registry and each registered repo's audits/ folder straight off disk. The one
+# database is a local SQLite file per project and scope under AM_HOME/coverage/ (audit read evidence), which only the host's audit skill creates and
+# writes; the board opens it read-only. See the AM_HOME mount below.
 #
 # Only the host side of each published port is configurable, and only because these are popular numbers — another project of yours may already hold one. Set
 # AM_WEB_PORT / AM_API_PORT in .env to move them. Inside the stack the ports never change, so nothing else has to be kept in sync.
@@ -53,6 +55,11 @@ services:
       #
       # AM_HOME is read-write: the board's settings.json is written there (atomically — temp file plus rename, so it needs the directory, not a single file).
       # Scoped to this folder and one projects root rather than all of $HOME, which would also hand the container ~/.ssh, ~/.aws and Keychains.
+      #
+      # AM_HOME/coverage/*.sqlite rides this mount too: the host skill writes each audit's evidence in one transaction, and the server only reads. The files
+      # use SQLite's rollback journal (DELETE), never WAL, whose shared-memory index cannot work across the host and the Docker VM. Isolation between a host
+      # writer and this container then rests on file locks crossing the mount, which depends on Docker's file-sharing layer: `node test/coverage-lock-smoke.mjs`
+      # checks it against a throwaway AM_HOME. On Docker Desktop for Mac with virtiofs (checked 2026-12-21) the host's locks did NOT reach the container.
       - ${AM_HOME:-${HOME}/.audit-manager}:${AM_HOME:-${HOME}/.audit-manager}
       # Read-only: the board never writes into an audited repo. Point AM_PROJECTS_ROOT elsewhere, or add a line, if you keep repos outside this tree.
       - ${AM_PROJECTS_ROOT:-${HOME}/Documents/custom-projects}:${AM_PROJECTS_ROOT:-${HOME}/Documents/custom-projects}:ro
