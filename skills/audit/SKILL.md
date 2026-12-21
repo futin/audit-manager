@@ -88,7 +88,10 @@ scratchpad either: that path is session-scoped, and the session dying is the cas
 Write it at the end of step 2, once the dimension set is settled:
 
     {"invokedAt":"<abs path the user pointed at>","repo":"<abs path actually censused>",
-     "tier":"quick|deep","dimensions":["architecture", ...],"full":true|false,"serial":true|false,"date":"YYYY-MM-DD"}
+     "tier":"quick|deep","dimensions":["architecture", ...],"full":true|false,"serial":true|false,"date":"YYYY-MM-DD","testsOverride":true|false}
+
+`testsOverride` is `true` when the user named `tests` and `false` when `tests` runs unnamed; leave the key out when `tests` is not in this run. It is not part of
+the four-field resume identity (never compare it), and `scope.mjs` reads it to tell a census-filed `tests` dimension from an unknown one.
 
 `dimensions` is in step 4's fixed order (`architecture`, `fe-be`, `db`, `runtime`, `tests`, `docs`, `bugs`, `security`).
 
@@ -153,7 +156,10 @@ the repo's own `core.fsmonitor`, hooks, filter drivers, `log.showSignature` and 
 submodule's work tree, whose own config it cannot override. The census lives next to this skill; use the skill's own base
 directory:
 
-    node "$CLAUDE_SKILL_DIR/census.mjs" <repo-path> [--trusted] [--tests-coverage <file>] > "$STATE/census.json"
+    node "$CLAUDE_SKILL_DIR/census.mjs" <repo-path> [--trusted] [--tests-coverage <file>] --inventory-out "$STATE/inventory.json" > "$STATE/census.json"
+
+`--inventory-out` keeps the walk's sorted path list in private state for the run's evidence; the census output on stdout is the same with or without it,
+so never read, quote or splice `inventory.json` into a prompt.
 
 Give that Bash call an explicit `timeout` of 300000 ms: the `deadCode` section can take up to ~4 min on a large repo (120 s per tool), past the
 default Bash timeout.
@@ -290,7 +296,7 @@ resolved to the real directories they match), or the marker's name when that lis
 plus "all". On a single package, **re-run the census against its directory** — `census.mjs`
 takes any subdirectory and re-bases churn to it — and use that census from here on. Ask once,
 never per dimension. The re-run is the same Bash call as step 1, with the same explicit 300000 ms `timeout` (and the same `--tests-coverage <file>`, when
-one was given). On "all", keep step 1's census of the root.
+one was given); its `--inventory-out "$STATE/inventory.json"` replaces step 1's. On "all", keep step 1's census of the root.
 
 **Too little to audit** — `inventory.fileCount` under 10, or `inventory.locByLang` summing
 under 200 LOC: say so, give both numbers, stop. No fan-out and no report unless asked.
@@ -302,6 +308,7 @@ under 200 LOC: say so, give both numbers, stop. No fan-out and no report unless 
 `--full` only when the `full` token was typed. It reads `$STATE/census.json` and `<repo>/audits/coverage.json` and writes `$STATE/scope.json`: the
 `runId`, `commit`, `git` (the version hash scheme: true in any git work tree, even before its first commit), `date` and `dirty`; `versions`, `bytes` and `lines` of every captured file; `tpl`, `scopePath`; and `dims`, per dimension a `mode` (`delta` or `full`), a
 `reason` for `full`, the buckets below and `shards`, the file lists for step 3. Treat absent `unread`, `stale` and `deferred` lists on resume as empty.
+Beside it `scope.mjs` saves the run's private plan record, `plan.json`, from the same calculation; it changes no pick, order or charge, and no step reads it.
 
 For deep ledger dimensions, classify each delta file by the first matching rule. The final lists are disjoint and sorted by path.
 
@@ -401,6 +408,8 @@ read-only — no edits, no writes." Quick and deep tiers, parallel and `serial` 
 
 Omit `--prior` on a first audit. Pass `--census-filed tests` only when step 2 filed the no-test-infrastructure finding itself. A user-named
 `tests` or a failed census section (`errors.tests`) still gets an auditor.
+
+`dispatch.mjs` also keeps a private `dispatch-facts.json` (what it wrote, kept or could not write, with digests only); no step reads it.
 
 Read stderr on failure and re-run after fixing the cause. Exit 2 means correct the invocation. On exit 1, restore a missing or invalid input
 at the step that produced it, check the prior against step 3b, or complete the named lists. For a missing deep dimension revisit step 2's scope.

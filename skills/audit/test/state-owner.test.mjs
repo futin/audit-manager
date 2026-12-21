@@ -98,7 +98,7 @@ test("a claim lives outside the state directory and stores the physical invocati
   assert.equal(rec.state, s.state);
   assert.equal(rec.invokedAt, s.repo);
   assert.deepEqual(rec.owner, { pid: 100, lstart: T0, comm: "claude" });
-  assert.equal(fs.readdirSync(s.state).includes("run-id.txt"), true);
+  assert.equal(fs.readdirSync(s.state).includes("evidence-id.txt"), true);
 });
 
 test("two live invocations: the second is blocked, names the first's invocation path and owner, and the first's token still works", () => {

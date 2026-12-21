@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
+import { dispatchEntry, dispatchStates, listIdentity, loadDispatch, saveDispatch } from "./dispatch-facts.mjs";
 import { isTestCodeFile } from "./test-paths.mjs";
 
 export const EXCERPT_FIELDS = {
@@ -227,12 +228,14 @@ function planDimension(run, dim) {
     const k = i + 1;
     const name = numbered ? `dispatch-${dim}-${k}of${m}.md` : `dispatch-${dim}.md`;
     const file = path.join(state, name);
-    if (existing.includes(name)) return { file };
+    const own = shards?.[i];
+    const base = { file, name, dim, k, m, list: listIdentity(own ?? [fileList]), pathCount: own ? own.length : null };
+    if (existing.includes(name)) return base;
     const known = selectKnown(routed, findings, dim, k, m);
     const text = assembleDispatch({
       ...run, dim, k, m, numbered, fileList, known: knownFindingLines(known), excerpt: shardExcerpt(census, dim, shards, k, known),
     });
-    return { file, text };
+    return { ...base, text };
   });
 }
 
@@ -279,18 +282,30 @@ function main(argv) {
 
     const codegraph = fs.statSync(path.join(repo, ".codegraph"), { throwIfNoEntry: false })?.isDirectory();
     const run = { state, repo, tier, census, scope, routed, findings, conventions, dimensionsMd, codegraph, existing: fs.readdirSync(state) };
+    // What was actually done, kept apart from the frozen plan: written even when only some dimensions complete.
+    const previous = loadDispatch(state);
+    const facts = { version: 1, dispatches: { ...previous?.dispatches }, missing: [], censusFiled: [], issues: [] };
     let status = 0;
     for (const dim of dimensions) {
       if (filed.includes(dim)) {
         console.log(`skip ${dim} census-filed`);
+        facts.censusFiled.push(dim);
         continue;
       }
       try {
-        for (const dispatch of planDimension(run, dim)) writeDispatch(dispatch);
+        for (const dispatch of planDimension(run, dim)) {
+          writeDispatch(dispatch);
+          const { entry, issues } = dispatchEntry({ previous, ...dispatch, kept: dispatch.text === undefined, bytes: fs.readFileSync(dispatch.file) });
+          facts.dispatches[dispatch.name] = entry;
+          for (const code of issues) facts.issues.push({ code, dim, k: dispatch.k, m: dispatch.m });
+        }
       } catch (error) {
         status = failure(error, dim);
+        facts.missing.push({ dim });
       }
     }
+    facts.dims = dispatchStates(facts);
+    saveDispatch(state, facts);
     return status;
   } catch (error) {
     return failure(error);

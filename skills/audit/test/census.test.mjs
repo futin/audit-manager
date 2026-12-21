@@ -1810,3 +1810,83 @@ test("resolveRelativeImport tries the path as written, then each extension, then
   assert.equal(resolveRelativeImport("src/deep/x.ts", "../views", files), "src/views/index.tsx");
   assert.equal(resolveRelativeImport("src/main.ts", "./missing", files), null);
 });
+
+// ---- the private inventory (audit-observability): onInventory and --inventory-out ------------------------------------------------------------------
+
+/** Runs `fn` with `fs.readdirSync` failing for the directories `failing` names (absolute paths), so the test holds for a user who can read everything. */
+function withReadErrors(failing, fn) {
+  const real = fs.readdirSync;
+  fs.readdirSync = (dir, ...rest) => {
+    if (failing.includes(String(dir))) throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" });
+    return real(dir, ...rest);
+  };
+  try {
+    return fn();
+  } finally {
+    fs.readdirSync = real;
+  }
+}
+const inventoryOf = (dir) => {
+  let found = null;
+  const census = runCensus(dir, { onInventory: (inventory) => { found = inventory; } });
+  return { census, found };
+};
+
+test("inventory: a complete walk reports its sorted paths with the census's own exclusions", () => {
+  const { dir } = makeTmpRepo({ mutate: (d) => { fs.mkdirSync(path.join(d, "node_modules/x"), { recursive: true }); fs.writeFileSync(path.join(d, "node_modules/x/i.js"), "1\n"); } });
+  const { census, found } = inventoryOf(dir);
+  assert.equal(found.status, "complete");
+  assert.deepEqual(found.paths, [...found.paths].sort());
+  assert.equal(found.paths.length, census.inventory.fileCount);
+  assert.ok(!found.paths.some((p) => p.startsWith("node_modules/")));
+});
+
+test("inventory: an unreadable root is unavailable and the public census is as silent about it as before", () => {
+  const { dir } = makeTmpRepo();
+  const plain = { ...runCensus(dir), generatedAt: "" };
+  const { census, found } = withReadErrors([dir], () => inventoryOf(dir));
+  assert.deepEqual([found.status, found.paths], ["unavailable", []]);
+  assert.equal(census.errors?.walk, undefined, "the census itself never learns of it");
+  assert.notDeepEqual({ ...census, generatedAt: "" }, plain);
+});
+
+test("inventory: a readable sibling beside an unreadable subtree is partial, and the sibling stays listed", () => {
+  const { dir } = makeTmpRepo({ mutate: (d) => {
+    fs.mkdirSync(path.join(d, "locked"));
+    fs.writeFileSync(path.join(d, "locked/secret.ts"), "export const s = 1;\n");
+    fs.mkdirSync(path.join(d, "open"));
+    fs.writeFileSync(path.join(d, "open/ok.ts"), "export const o = 1;\n");
+  } });
+  const { found } = withReadErrors([path.join(dir, "locked")], () => inventoryOf(dir));
+  assert.equal(found.status, "partial");
+  assert.ok(found.paths.includes("open/ok.ts"));
+  assert.ok(!found.paths.includes("locked/secret.ts"));
+});
+
+test("inventory: an empty successful walk is complete with no paths, not unavailable", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "audit-empty-"));
+  const { found } = inventoryOf(dir);
+  assert.deepEqual(found, { paths: [], status: "complete" });
+});
+
+test("inventory: a git census reports its tracked paths as complete", () => {
+  const { dir } = makeTmpRepo({ git: true });
+  const { census, found } = inventoryOf(dir);
+  assert.equal(found.status, "complete");
+  assert.equal(found.paths.length, census.inventory.fileCount);
+});
+
+test("--inventory-out writes the inventory privately and leaves the printed census byte-identical to a run without it", () => {
+  const { dir } = makeTmpRepo();
+  const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "audit-inv-")), "inventory.json");
+  const strip = (text) => text.replace(/"generatedAt": "[^"]*"/, "");
+  const withFlag = runCensusCli(dir, cliEnv(), ["--inventory-out", out]);
+  const without = runCensusCli(dir);
+  assert.equal(withFlag.status, 0, withFlag.stderr);
+  assert.equal(strip(withFlag.stdout), strip(without.stdout));
+  const written = JSON.parse(fs.readFileSync(out, "utf8"));
+  assert.equal(written.status, "complete");
+  assert.equal(written.paths.length, JSON.parse(without.stdout).inventory.fileCount);
+  assert.equal(fs.statSync(out).mode & 0o777, 0o600);
+  assert.equal(runCensusCli(dir, cliEnv(), ["--inventory-out"]).status, 2);
+});

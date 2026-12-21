@@ -156,19 +156,28 @@ function destClaimsOf(home, token) {
   return out;
 }
 
-/** The run's stable id: written once into private state, so a resumed run under a new token is still the same run. */
-function runIdOf(state) {
-  const file = path.join(state, "run-id.txt");
-  try {
-    return fs.readFileSync(file, "utf8").trim();
-  } catch {
-    fs.mkdirSync(state, { recursive: true, mode: 0o700 });
-    const id = randomUUID();
-    fs.writeFileSync(file, `${id}\n`, { mode: 0o600 });
-    return id;
-  }
-}
+const EVIDENCE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
+/**
+ * The run's one identity, the evidence UUID: written once into private state (`evidence-id.txt`), so a resumed run under a new token is still the same run
+ * and the plan, the dispatch facts and the destination claim all name it. A file that is not a UUID (an interrupted write) is replaced; the write is whole
+ * or not at all.
+ */
+export function evidenceIdOf(state) {
+  const file = path.join(state, "evidence-id.txt");
+  try {
+    const id = fs.readFileSync(file, "utf8").trim();
+    if (EVIDENCE_ID.test(id)) return id;
+  } catch {
+    // absent: made below
+  }
+  fs.mkdirSync(state, { recursive: true, mode: 0o700 });
+  const id = randomUUID();
+  const temp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(temp, `${id}\n`, { mode: 0o600 });
+  fs.renameSync(temp, file);
+  return id;
+}
 // ---- operations --------------------------------------------------------------------------------------------------------------------------------------
 
 /**
@@ -192,7 +201,7 @@ export function claimState({ home, state, invokedAt, ppid, readProc, startedAt =
     }
     const fresh = newToken();
     writeJson(file, { version: 1, kind: "state", state: physState, invokedAt: physInvoked, token: fresh, owner, claimedAt: new Date().toISOString() });
-    runIdOf(physState);
+    evidenceIdOf(physState);
     return { ok: true, token: fresh, owner, reclaimed: Boolean(cur) };
   });
 }
@@ -216,7 +225,7 @@ export function claimDestination({ home, state, token, destination, slot, readPr
       const status = ownerStatus(cur.owner, readProc);
       if (status !== "dead") return { ok: false, reason: status, claim: cur };
     }
-    const runId = runIdOf(physState);
+    const runId = evidenceIdOf(physState);
     if (slot) {
       const slotPath = physicalPath(slot);
       const regFile = slotsFile(home, dest);
