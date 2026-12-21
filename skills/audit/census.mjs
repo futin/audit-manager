@@ -375,9 +375,13 @@ function listFilesGit(repoPath) {
     .filter((p) => !shouldSkipFile(p));
 }
 
-/** File source for a plain directory: recursive walk, dotfiles included. */
-function listFilesWalk(repoPath) {
+/**
+ * File source for a plain directory: recursive walk, dotfiles included. `outcome.status` (when given) ends as "complete", "partial" (an inner directory
+ * could not be read) or "unavailable" (the root could not be read): only the private inventory reads it, the census itself never changes.
+ */
+function listFilesWalk(repoPath, outcome = {}) {
   const results = [];
+  outcome.status = "complete";
 
   function walk(dir) {
     let entries;
@@ -385,6 +389,7 @@ function listFilesWalk(repoPath) {
       entries = fs.readdirSync(dir, { withFileTypes: true });
     } catch {
       // Unreadable directory: skip it silently rather than crash the walk.
+      outcome.status = dir === repoPath ? "unavailable" : "partial";
       return;
     }
 
@@ -1759,9 +1764,10 @@ function buildLoc(ctx) {
  *   a function → called instead of `snapshot` with `(gitRoot, { git })`, git being the hardened runner over gitSafe (a one-argument fake still works).
  *   testsSync: the same seam for the tests-sync checker: omitted → the loaded `{ snapshot, freshSnapshot }`; null → as if the load had failed; an object
  *   → its two functions are called instead. testsCoverage: a `tests-sync measure --json` file the tests section reads instead of the committed stamp.
+ *   onInventory: called once with `{ paths, status }`, the sorted paths of the walk and "complete" | "partial" | "unavailable"; it changes nothing in the census.
  * @returns {object} census
  */
-export function runCensus(repoPath, { trusted = false, docsSync, testsSync, testsCoverage } = {}) {
+export function runCensus(repoPath, { trusted = false, docsSync, testsSync, testsCoverage, onInventory } = {}) {
   const absRepoPath = path.resolve(repoPath);
   if (!fs.existsSync(absRepoPath)) {
     throw new Error(`repo path does not exist: ${absRepoPath}`);
@@ -1771,13 +1777,18 @@ export function runCensus(repoPath, { trusted = false, docsSync, testsSync, test
 
   const errors = {};
   let files = [];
+  const walkOutcome = { status: "complete" };
   try {
-    files = git ? listFilesGit(absRepoPath) : listFilesWalk(absRepoPath);
+    files = git ? listFilesGit(absRepoPath) : listFilesWalk(absRepoPath, walkOutcome);
   } catch (err) {
+    walkOutcome.status = "unavailable";
     // The walk itself is shared infrastructure, not a section — but it must
     // still fail open so a single bad repo can't crash the whole census.
     errors.walk = err && err.message ? err.message : String(err);
   }
+
+  // The private inventory: the same sorted paths the census works from, with how completely the walk saw them. Never part of the census itself.
+  if (onInventory) onInventory({ paths: [...files].sort(), status: walkOutcome.status });
 
   const ctx = {
     repoPath: absRepoPath,
@@ -1816,18 +1827,36 @@ export function runCensus(repoPath, { trusted = false, docsSync, testsSync, test
   return census;
 }
 
+/** Writes the private inventory beside the run's state, owner-only, whole or not at all. */
+function writeInventory(file, inventory) {
+  const temp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(temp, `${JSON.stringify(inventory)}\n`, { mode: 0o600 });
+  fs.renameSync(temp, file);
+}
+
 function main() {
-  const cli = parseCli(process.argv.slice(2), { trusted: { type: "boolean" }, "tests-coverage": { type: "string" } });
+  const cli = parseCli(process.argv.slice(2), { trusted: { type: "boolean" }, "tests-coverage": { type: "string" }, "inventory-out": { type: "string" } });
   if (!cli || cli.positionals.length > 1) {
-    console.error("usage: census.mjs [<repo>] [--trusted] [--tests-coverage <file>]");
+    console.error("usage: census.mjs [<repo>] [--trusted] [--tests-coverage <file>] [--inventory-out <file>]");
     process.exit(2);
   }
   const repoArg = cli.positionals[0] || ".";
+  const inventoryOut = cli.values["inventory-out"];
   try {
+    let inventory = null;
     const census = runCensus(repoArg, {
       trusted: Boolean(cli.values.trusted),
       testsCoverage: cli.values["tests-coverage"] === undefined ? undefined : path.resolve(cli.values["tests-coverage"]),
+      onInventory: inventoryOut === undefined ? undefined : (found) => { inventory = found; },
     });
+    // The inventory is private evidence: a failed write warns and never costs the census on stdout.
+    if (inventory) {
+      try {
+        writeInventory(inventoryOut, inventory);
+      } catch (err) {
+        console.error(`census: inventory not saved: ${err && err.message ? err.message : err}`);
+      }
+    }
     console.log(JSON.stringify(census, null, 2));
   } catch (err) {
     console.error(`census: ${err && err.message ? err.message : err}`);

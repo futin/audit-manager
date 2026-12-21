@@ -117,3 +117,50 @@ test("CLI: an unknown flag, --spans without --dim, or a third positional → exi
   assert.ok(!fs.existsSync(out));
   assert.ok(!fs.existsSync(path.join(home, "extra.md")));
 });
+
+test("CLI --state also persists the auditor's attempt, and a failed capture never fails the checkpoint", () => {
+  const read = [
+    { type: "assistant", message: { id: "m1", role: "assistant", content: [{ type: "tool_use", id: "t1", name: "Read", input: { file_path: "/nowhere/a.ts" } }] } },
+    { type: "assistant", message: { id: "m2", role: "assistant", content: [handback("No findings.")] } },
+  ].map((r) => JSON.stringify(r));
+  const home = makeHome("abc123", read);
+  const out = path.join(home, "findings-raw.md");
+  const state = path.join(home, "state");
+  fs.mkdirSync(state);
+  fs.writeFileSync(path.join(state, "evidence-id.txt"), "6f1c2a40-8d3e-4b7a-9c55-0123456789ab\n");
+  const r = runCli(home, ["abc123", out, "--header", "db", "--spans", path.join(state, "spans"), "--dim", "db-1of2", "--repo", home, "--state", state]);
+  assert.equal(r.status, 0, r.stderr);
+  const saved = JSON.parse(fs.readFileSync(path.join(state, "attempts", "abc123.json"), "utf8"));
+  assert.deepEqual([saved.agent.role, saved.agent.dim, saved.agent.k, saved.agent.attempt, saved.agent.accepted], ["auditor", "db", 1, 1, true]);
+  assert.ok(fs.existsSync(path.join(state, "spans", "abc123.json")), "the ledger's spans path is unchanged");
+
+  const again = runCli(home, ["abc123", out, "--spans", path.join(state, "spans"), "--dim", "db-1of2", "--repo", home, "--state", state]);
+  assert.equal(again.status, 0, again.stderr);
+  assert.deepEqual(fs.readdirSync(path.join(state, "attempts")), ["abc123.json"], "a resume re-checkpoint replaces the attempt, it does not add one");
+  assert.equal(JSON.parse(fs.readFileSync(path.join(state, "attempts", "abc123.json"), "utf8")).agent.attempt, 1, "the attempt number is kept on a re-run");
+
+  // A second agent for the same dispatch key is the next attempt.
+  const home2 = makeHome("def456", read);
+  fs.cpSync(state, path.join(home2, "state"), { recursive: true });
+  const state2 = path.join(home2, "state");
+  const other = runCli(home2, ["def456", path.join(home2, "o.md"), "--spans", path.join(state2, "spans"), "--dim", "db-1of2", "--repo", home2, "--state", state2]);
+  assert.equal(other.status, 0, other.stderr);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(state2, "attempts", "def456.json"), "utf8")).agent.attempt, 2);
+
+  // A state with no evidence id makes the capture throw; the reply and the ledger spans are still written and the exit is 0.
+  const bare = path.join(home, "bare");
+  fs.mkdirSync(bare);
+  const outBad = path.join(home, "findings-bad.md");
+  const bad = runCli(home, ["abc123", outBad, "--spans", path.join(bare, "spans"), "--dim", "db", "--repo", home, "--state", bare]);
+  assert.equal(bad.status, 0, bad.stderr);
+  assert.match(bad.stderr, /attempt evidence not saved for abc123/);
+  assert.equal(fs.readFileSync(outBad, "utf8"), "No findings.\n");
+  assert.ok(fs.existsSync(path.join(bare, "spans", "abc123.json")));
+  assert.ok(!fs.existsSync(path.join(bare, "attempts")) && !fs.existsSync(path.join(bare, "evidence-id.txt")));
+});
+
+test("CLI --state without --dim is a usage error", () => {
+  const home = makeHome("abc123", [assistant(handback("x"))]);
+  const r = runCli(home, ["abc123", path.join(home, "o.md"), "--state", home]);
+  assert.equal(r.status, 2);
+});
