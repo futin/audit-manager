@@ -268,6 +268,18 @@ export function releaseRun({ home, state, token, destination }) {
   });
 }
 
+/** True when `token` is the current state claim's for `state`: the proof every `$STATE` mutator (cleanup, evidence.mjs abandon) takes. */
+export function holdsStateClaim({ home, state, token }) {
+  if (typeof token !== "string" || token === "") return false;
+  try {
+    const physState = physicalPath(state);
+    const file = stateFile(home, physState);
+    return locked(home, () => readJson(file)?.token === token);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Deletes `state` for its owner: verifies the token and that the path lies strictly below `<home>/audit-state/`, deletes while the claim is still held (a
  * contender meanwhile finds a live owner), then releases. `beforeDelete` is a test seam between the final check and the deletion.

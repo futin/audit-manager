@@ -65,7 +65,7 @@ session on the same one would corrupt it:
 
 When it exits non-zero, **stop**: it printed who holds the state and the `release-claim` command the user runs only after confirming that session is gone. Never
 run `release-claim` yourself and never work around the block. The token is the run's credential: it is never written into `$STATE`, where every session on this
-path could read it. Shell variables do not survive between Bash calls, so every Bash call that uses `"$TOKEN"` (steps 0, 3, 6 and 7 below) starts with that same claim line, as its
+path could read it. Shell variables do not survive between Bash calls, so every Bash call that uses `"$TOKEN"` (steps 0, 3, 6 and 7 below, and `evidence.mjs abandon`) starts with that same claim line, as its
 **first command**: the owner is found from the process that runs it, and the owning session gets its own token back at any time (another session cannot). The claim is
 kept outside `$STATE` and keyed by its physical path; a crashed session's claim is taken over automatically, and a state path another checkout flattened onto is
 refused.
@@ -128,8 +128,9 @@ no-test-infrastructure case). Skipped dimensions are not in it.
   model work. It resumes from the journal: it never rewrites a ledger it already wrote and never recomputes the frozen facts. Until it settles, step 7's
   cleanup refuses (`unpublished`): the state is the last durable copy of the run's evidence. If it refuses to resume (`refused to resume`: the dispatch
   facts or captured attempts changed since the run was finalized) and they cannot be restored, give up publishing that run with
-  `node "$CLAUDE_SKILL_DIR/evidence.mjs" abandon --state "$STATE"`: it stages nothing, keeps a ledger it had not written yet in the recovery journal (for
-  `recover-ledger`), and settles the journal so step 7 can clean up. Say so in the summary.
+  `node "$CLAUDE_SKILL_DIR/evidence.mjs" abandon --state "$STATE" --token "$TOKEN"` (that Bash call starts with the claim line): it takes the state claim,
+  refuses unless the resume really is refused (a healthy resumable journal is never abandoned), stages nothing, keeps a ledger it had not written yet in the
+  recovery journal (for `recover-ledger`), and settles the journal so step 7 can clean up. Say so in the summary.
 
 Say in one line what you reused and what still has to run.
 
@@ -1043,7 +1044,7 @@ Then drop the run state with `node "$CLAUDE_SKILL_DIR/state-owner.mjs" cleanup -
 then runs `rm -rf "$STATE"` only for a path strictly below `<AM_HOME or ~/.audit-manager>/audit-state/`, never that folder or its parent, which holds the board's
 registry; it holds the claim through the deletion and then releases it. It refuses with `unpublished` while `$STATE/publication.json` is not `settled`:
 re-run step 6's ledger command on the state (step 0) and clean up after it settles; if that command refuses to resume, step 0's
-`evidence.mjs abandon --state "$STATE"` settles it. Never delete such a state by hand.
+`evidence.mjs abandon --state "$STATE" --token "$TOKEN"` settles it. Never delete such a state by hand.
 The report, its run.json and the ledger are the durable artifacts; state left behind makes the next run look like a resume.
 
 ## Edge cases

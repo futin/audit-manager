@@ -31,13 +31,13 @@ import { UUID, absoluteLocations, stableJson, upgradeProblem } from "./evidence-
 import { identityOf } from "./identity.mjs";
 import { serializeLedger, writeLedgerFile } from "./ledger.mjs";
 import { readPlan } from "./plan-facts.mjs";
-import { claimRecovery, physicalPath, readProcess, releaseRecovery } from "./state-owner.mjs";
+import { claimRecovery, holdsStateClaim, physicalPath, readProcess, releaseRecovery } from "./state-owner.mjs";
 
 export { assembleBatch } from "./evidence-batch.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
 const RECOVER_HINT = (e) => `node "${SELF}" recover-ledger ${e} --repo .`;
-const ABANDON_HINT = (state) => `node "${SELF}" abandon --state "${state}"`;
+const ABANDON_HINT = (state) => `node "${SELF}" abandon --state "${state}" --token "$TOKEN"`;
 
 /** AM_HOME, else `~/.audit-manager`: the same default as state-owner.mjs's CLI, whose claims a recovery takes. */
 const defaultHome = () => process.env.AM_HOME || path.join(os.homedir(), ".audit-manager");
@@ -372,31 +372,45 @@ export function recoverLedger({ home = defaultHome(), e, repo, ppid = process.pp
 }
 
 /**
- * Gives up publishing the run whose state is `state` (the documented way out of a refused resume): its ledger texts move to the recovery journal unless
- * the ledger is already durable (written, skipped, or the intended bytes on disk), then the journal is settled with `abandoned: true`, so step 7's cleanup
- * may delete the state. Nothing is staged; a failed write keeps the state unsettled.
+ * Gives up publishing the run whose state is `state` (the documented way out of a refused resume), for the holder of the state claim `token` only. It
+ * refuses unless the resume really is refused (the attempt digest recomputed from the state differs from the journal's), so a healthy resumable journal
+ * is never settled over the last durable copy of its facts. Its ledger texts move to the recovery journal unless the ledger is already durable (written,
+ * skipped, or the intended bytes on disk); a recovery journal already written is rewritten as `abandoned`, because no run package was staged and
+ * `recover-ledger` must not stage an upgrade for it. Then the journal is settled with `abandoned: true`, so step 7's cleanup may delete the state.
+ * Nothing is staged; a failed write keeps the state unsettled.
  * @returns {{ ok: boolean, message: string }}
  */
-export function abandonPublication({ state, home = defaultHome() }) {
+export function abandonPublication({ state, home = defaultHome(), token }) {
+  if (!holdsStateClaim({ home, state, token })) return { ok: false, message: "this session does not hold the state claim (pass the token from state-owner.mjs claim)" };
   const j = readJournal(state);
   if (!j) return { ok: false, message: "no publication journal in this state" };
   if (j.stage === "settled") return { ok: false, message: "the publication is already settled" };
+  const current = attemptDigestOf({
+    e: j.e, priorDigest: j.priorDigest, intendedDigest: j.intendedDigest, dispatchDigest: dispatchDigestOfState(state), transcriptDigest: transcriptDigestOf(loadAttempts(state)),
+  });
+  if (current === j.attemptDigest) {
+    return { ok: false, message: "the resume is not refused: the dispatch facts and attempts still match the journal, so record.mjs would resume it; re-run record.mjs instead" };
+  }
   let ledger = j.ledger ?? null;
   if (!ledger && !j.ledgerNeeded) ledger = { outcome: "skipped", error: null, digest: null };
   if (!ledger && ledgerAction({ onDisk: readLedgerBytes(j.repoRoot), priorDigest: j.priorDigest, intendedDigest: j.intendedDigest }) === "skip") {
     ledger = { outcome: "written", error: null, digest: j.intendedDigest };
   }
   const outcome = ledger?.outcome ?? null;
-  const durable = outcome === "written" || outcome === "skipped" || j.recovery === "written";
-  if (!durable) {
-    try {
-      writeRecovery(home, j.e, recoveryRecord(j, outcome === "failed" || outcome === "conflict" ? outcome : "abandoned"));
-    } catch (err) {
-      return { ok: false, message: `the recovery journal was not written (${err.message}); the state is kept` };
+  const durable = outcome === "written" || outcome === "skipped";
+  try {
+    if (j.recovery === "written") {
+      const r = readRecovery(home, j.e);
+      if (r && r.outcome !== "abandoned") writeRecovery(home, j.e, { ...r, outcome: "abandoned" });
+    } else if (!durable) {
+      writeRecovery(home, j.e, recoveryRecord(j, "abandoned"));
     }
+  } catch (err) {
+    return { ok: false, message: `the recovery journal was not written (${err.message}); the state is kept` };
   }
+  const kept = !durable || j.recovery === "written";
   saveJournal(state, { ...j, ...(ledger ? { ledger } : {}), stage: "settled", abandoned: true, recovery: durable ? j.recovery ?? null : "written" });
-  return { ok: true, message: durable ? "publication abandoned; nothing staged" : `publication abandoned; the ledger texts are kept: ${RECOVER_HINT(j.e)}` };
+  return { ok: true, message: kept ? `publication abandoned; the ledger texts are kept: ${RECOVER_HINT(j.e)}` : "publication abandoned; nothing staged" };
 }
 
 /**
@@ -416,23 +430,23 @@ export function statusOf(home, e) {
 }
 
 const USAGE = "usage: evidence.mjs status [<evidenceId>]\n       evidence.mjs recover-ledger <evidenceId> --repo <dir>\n"
-  + "       evidence.mjs abandon --state <dir>\n";
+  + "       evidence.mjs abandon --state <dir> --token <t>\n";
 
 /** The CLI body; returns the exit code. */
 export function main(argv, { home = defaultHome(), out = (s) => process.stdout.write(s), err = (s) => process.stderr.write(s) } = {}) {
   const [cmd, ...rest] = argv;
-  const parsed = parseCli(rest, { repo: { type: "string" }, state: { type: "string" } });
+  const parsed = parseCli(rest, { repo: { type: "string" }, state: { type: "string" }, token: { type: "string" } });
   if (!parsed) {
     err(USAGE);
     return 2;
   }
   const { positionals, values } = parsed;
-  if (cmd === "abandon" && positionals.length === 0 && values.state && !values.repo) {
-    const r = abandonPublication({ state: values.state, home });
+  if (cmd === "abandon" && positionals.length === 0 && values.state && values.token && !values.repo) {
+    const r = abandonPublication({ state: values.state, home, token: values.token });
     (r.ok ? out : err)(`evidence: ${r.message}\n`);
     return r.ok ? 0 : 1;
   }
-  if (cmd === "status" && positionals.length <= 1 && !values.repo && !values.state) {
+  if (cmd === "status" && positionals.length <= 1 && !values.repo && !values.state && !values.token) {
     const e = positionals[0];
     if (e !== undefined && !UUID.test(e)) {
       err(USAGE);
@@ -449,7 +463,7 @@ export function main(argv, { home = defaultHome(), out = (s) => process.stdout.w
     if (!s.pending.length && !s.rejected.length && !s.recovery.length) out("nothing pending\n");
     return 0;
   }
-  if (cmd === "recover-ledger" && positionals.length === 1 && values.repo && !values.state) {
+  if (cmd === "recover-ledger" && positionals.length === 1 && values.repo && !values.state && !values.token) {
     const r = recoverLedger({ home, e: positionals[0], repo: values.repo });
     (r.ok ? out : err)(`evidence: ${r.message}\n`);
     return r.ok ? 0 : 1;

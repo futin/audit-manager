@@ -17,7 +17,7 @@ import { UUID, parsePackageName, roundProblem, stableJson, upgradeProblem, valid
 import { serializeLedger } from "../ledger.mjs";
 import { readPlan } from "../plan-facts.mjs";
 import { computeRecord, previewFor, main as recordMain } from "../record.mjs";
-import { claimRecovery, claimState, cleanupState, evidenceIdOf } from "../state-owner.mjs";
+import { claimRecovery, claimState, cleanupState, evidenceIdOf, releaseRun } from "../state-owner.mjs";
 
 const SKILL = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const AGENT = "a3000000000000001";
@@ -627,7 +627,7 @@ test("restart guard: an attempt that differs only in dispatch facts or only in a
     assert.deepEqual(pendingNames(w), [], label);
 
     // The way out: abandon keeps the unwritten ledger texts in the recovery journal, settles the journal and stages nothing.
-    const out = recoverCli(w, ["abandon", "--state", w.state]);
+    const out = recoverCli(w, ["abandon", "--state", w.state, "--token", w.token]);
     assert.equal(out.status, 0, out.stderr);
     assert.equal(readJournal(w.state).stage, "settled");
     assert.equal(readJournal(w.state).abandoned, true);
@@ -642,16 +642,76 @@ test("restart guard: an attempt that differs only in dispatch facts or only in a
   }
 });
 
+/** Changes the dispatch facts so the restart guard refuses the resume (the one state `abandon` is for). */
+const refuseResume = (w) => fs.appendFileSync(path.join(w.state, "dispatch-facts.json"), " ");
+
 test("abandon: a run whose ledger is already written settles with no recovery journal; a settled or missing journal is refused", (t) => {
   const w = world(t);
   assert.throws(() => finalize(w, { hooks: crash("afterLedger") }));
-  assert.deepEqual(abandonPublication({ state: w.state, home: w.amHome }), { ok: true, message: "publication abandoned; nothing staged" });
+  refuseResume(w);
+  const claim = { state: w.state, home: w.amHome, token: w.token };
+  assert.deepEqual(abandonPublication(claim), { ok: true, message: "publication abandoned; nothing staged" });
   assert.equal(readRecovery(w.amHome, w.e), null);
-  assert.equal(abandonPublication({ state: w.state, home: w.amHome }).ok, false);
+  assert.equal(abandonPublication(claim).ok, false);
   const r = finalize(w);
   assert.equal(r.code, 0, `a settled, abandoned journal reruns as a no-op: ${r.err}`);
   assert.deepEqual(pendingNames(w), []);
-  assert.equal(abandonPublication({ state: path.join(w.root, "nowhere"), home: w.amHome }).ok, false);
+  assert.equal(abandonPublication({ ...claim, state: path.join(w.root, "nowhere") }).ok, false);
+});
+
+test("abandon: a healthy resumable journal is refused and left byte for byte as it was", (t) => {
+  const w = world(t);
+  assert.throws(() => finalize(w, { hooks: crash("afterLedger") }));
+  const journal = readText(path.join(w.state, "publication.json"));
+  const r = abandonPublication({ state: w.state, home: w.amHome, token: w.token });
+  assert.equal(r.ok, false);
+  assert.match(r.message, /would resume|not refused/);
+  assert.equal(readText(path.join(w.state, "publication.json")), journal);
+  assert.equal(readRecovery(w.amHome, w.e), null);
+  const cli = recoverCli(w, ["abandon", "--state", w.state, "--token", w.token]);
+  assert.equal(cli.status, 1);
+  assert.equal(readText(path.join(w.state, "publication.json")), journal);
+  assert.equal(finalize(w).code, 0, "the healthy journal still resumes and settles");
+});
+
+test("abandon: needs the state claim — no token, a wrong token or a released claim refuses and changes nothing", (t) => {
+  const w = world(t);
+  assert.throws(() => finalize(w, { hooks: crash("beforeLedger") }));
+  refuseResume(w);
+  const journal = readText(path.join(w.state, "publication.json"));
+  for (const token of [undefined, "", "0".repeat(32)]) {
+    const r = abandonPublication({ state: w.state, home: w.amHome, token });
+    assert.equal(r.ok, false, `token ${JSON.stringify(token)}`);
+    assert.match(r.message, /claim/);
+  }
+  assert.equal(recoverCli(w, ["abandon", "--state", w.state]).status, 2, "the CLI requires --token");
+  assert.equal(recoverCli(w, ["abandon", "--state", w.state, "--token", "0".repeat(32)]).status, 1);
+  assert.equal(readText(path.join(w.state, "publication.json")), journal);
+  assert.equal(readRecovery(w.amHome, w.e), null);
+  // A state nobody claimed (the claim was released) is refused even with the right-looking token.
+  assert.equal(releaseRun({ home: w.amHome, state: w.state, token: w.token }).ok, true);
+  assert.equal(abandonPublication({ state: w.state, home: w.amHome, token: w.token }).ok, false);
+  assert.equal(readText(path.join(w.state, "publication.json")), journal);
+});
+
+test("abandon after a failed ledger whose recovery journal is written: the outcome becomes abandoned and recover-ledger stages no upgrade", (t) => {
+  const w = world(t);
+  lockAudits(w);
+  assert.throws(() => finalize(w, { hooks: crash("beforeStage") }));
+  assert.equal(readRecovery(w.amHome, w.e).outcome, "failed");
+  assert.equal(readJournal(w.state).recovery, "written");
+  refuseResume(w);
+  const r = recoverCli(w, ["abandon", "--state", w.state, "--token", w.token]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readRecovery(w.amHome, w.e).outcome, "abandoned");
+  assert.equal(readJournal(w.state).stage, "settled");
+  assert.deepEqual(pendingNames(w), []);
+  unlockAudits(w);
+  const again = recoverCli(w, ["recover-ledger", w.e, "--repo", w.repo]);
+  assert.equal(again.status, 0, again.stderr);
+  assert.equal(readText(w.ledgerFile), readJournal(w.state).intended);
+  assert.deepEqual(pendingNames(w), [], "no upgrade for a run that was never staged");
+  assert.equal(readRecovery(w.amHome, w.e), null, "the recovery journal is retired");
 });
 
 test("interrupted after staging, before the journal settles: the restage is unchanged while pending, staged once ingested; one package each time", (t) => {
