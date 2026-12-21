@@ -237,10 +237,12 @@ export function main(argv, { hooks, home = process.env.AM_HOME, now = () => new 
       stats = r.stats;
       fs.writeFileSync(statsFile, `${JSON.stringify(stats, null, 2)}\n`);
       if (r.exit !== 0) {
+        if (r.verify) out(`${r.verify}\n`);
         err(`${r.error}\n`);
         return r.exit;
       }
       printLedger();
+      if (r.verify) out(`${r.verify}\n`);
       return 0;
     }
   }

@@ -9,7 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { abandonPublication, assembleBatch, boundReport, finalizeRun, linkRound, publishEvidence, recoverLedger, statusOf } from "../evidence.mjs";
+import { abandonPublication, assembleBatch, boundReport, finalizeRun, linkRound, publishEvidence, recoverLedger, statusOf, verificationLine } from "../evidence.mjs";
 import { baseBatch, versionCheck, withOutcome } from "../evidence-batch.mjs";
 import { digestOf, readJournal, readRecovery, recoveryDir } from "../evidence-journal.mjs";
 import { EvidenceError, listPackages, projectKey, stagePackage } from "../evidence-package.mjs";
@@ -178,7 +178,7 @@ test("successful report: one run package with ledger written and preview availab
   const r = finalize(w, { hooks: { beforeStage: () => (previewFirst = fs.existsSync(preview) && pendingNames(w).length === 0) } });
   assert.equal(r.code, 0);
   assert.equal(r.err, "");
-  assert.match(r.out, /^ledger: 3 read, 0 listed, 0 changed-not-read\n$/);
+  assert.match(r.out, /^ledger: 3 read, 0 listed, 0 changed-not-read\nverify: node ".*verify-preview\.mjs" \. --evidence [0-9a-f-]{36}\n$/);
   assert.equal(readText(w.ledgerFile), expected, "the ledger bytes are what record.mjs wrote before evidence");
   assert.equal(readText(path.join(w.state, "grades.json")), grades);
   assert.equal(readText(w.md), report);
@@ -373,7 +373,7 @@ test("failed write with a valid old ledger: exit 1 as before, old ledger kept, f
   lockAudits(w);
   const r = finalize(w);
   assert.equal(r.code, 1);
-  assert.equal(r.out, "", "no ledger line, as before");
+  assert.match(r.out, /^verify: no preview to verify for evidence /, "no ledger line, as before; only the verification line");
   assert.match(r.err, /recover-ledger/);
   assert.equal(readText(w.ledgerFile), old);
   const facts = runFacts(w);
@@ -970,4 +970,47 @@ test("--no-trace: a run with no trace.txt in its state is still captured and pub
   assert.deepEqual(pendingNames(w), [`run-${w.e}`]);
   assert.equal(runFacts(w).runs[0].ledger_status, "written");
   assert.match(fs.readFileSync(path.join(SKILL, "SKILL.md"), "utf8"), /--no-trace`[^)]*evidence capture[^)]*unchanged/);
+});
+
+test("verificationLine: the exact command with the absolute skill directory, quoted so a space (or a quote or dollar) in it works", () => {
+  const e = "123e4567-e89b-42d3-a456-426614174000";
+  const ok = { e, settled: true, preview: { status: "available", plan: {}, next_inputs: "abc" }, previewStatus: null };
+  assert.equal(verificationLine({ ...ok, skillDir: "/opt/my tools/audit" }), `verify: node "/opt/my tools/audit/verify-preview.mjs" . --evidence ${e}`);
+  assert.equal(verificationLine({ ...ok, skillDir: '/o/a"b$c' }), `verify: node "/o/a\\"b\\$c/verify-preview.mjs" . --evidence ${e}`);
+  assert.equal(verificationLine(ok), `verify: node "${path.join(fs.realpathSync(SKILL), "verify-preview.mjs")}" . --evidence ${e}`, "default: the installed skill's real directory");
+});
+
+test("verificationLine: no usable preview prints the evidence id and the reason, never a command", () => {
+  const e = "123e4567-e89b-42d3-a456-426614174000";
+  const cases = [
+    [{ settled: true, preview: null, previewStatus: "withheld" }, /^verify: no preview to verify for evidence \S+: the ledger was not written/],
+    [{ settled: true, preview: null, previewStatus: "stale" }, /: the checkout changed between/],
+    [{ settled: true, preview: null, previewStatus: "failed" }, /: the next-run preview could not be computed/],
+    [{ settled: true, preview: { status: "unavailable", plan: null, next_inputs: null }, previewStatus: null }, /: the next-run preview was unavailable when it was taken$/],
+    [{ settled: false, preview: { status: "available", plan: {}, next_inputs: "x" }, previewStatus: null }, /: the evidence publication is not settled yet/],
+  ];
+  for (const [args, pattern] of cases) {
+    const line = verificationLine({ e, ...args });
+    assert.match(line, pattern);
+    assert.ok(line.includes(e));
+    assert.ok(!line.includes("verify-preview.mjs"), line);
+  }
+});
+
+test("record.mjs prints the verification line after the ledger line on a settled deep run, and the reason when the ledger write failed", (t) => {
+  const w = world(t);
+  const r = finalize(w);
+  assert.equal(r.code, 0, r.err);
+  const [ledger, verify, ...rest] = r.out.trimEnd().split("\n");
+  assert.match(ledger, /^ledger: /);
+  assert.equal(verify, `verify: node "${path.join(fs.realpathSync(SKILL), "verify-preview.mjs")}" . --evidence ${w.e}`);
+  assert.deepEqual(rest, []);
+  assert.ok(!JSON.stringify(readJournal(w.state)).includes("verify-preview"), "never stored");
+  assert.ok(!readText(path.join(w.amHome, "coverage", "pending", `run-${w.e}`, "facts.json")).includes("verify-preview"), "never in a package");
+
+  const f = world(t, { name: "run-failed" });
+  lockAudits(f);
+  const bad = finalize(f);
+  assert.equal(bad.code, 1);
+  assert.match(bad.out, new RegExp(`^verify: no preview to verify for evidence ${f.e}: the ledger was not written`));
 });

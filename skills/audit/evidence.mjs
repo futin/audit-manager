@@ -69,6 +69,29 @@ const recoveryRecord = (j, outcome) => ({
   repoRoot: j.repoRoot, runId: j.runId, report: j.report, upgrades: 0,
 });
 
+const WHY_NO_PREVIEW = {
+  skipped: "the run keeps no coverage ledger, so no next-run preview was taken",
+  withheld: "the ledger was not written, so no next-run preview was taken",
+  stale: "the checkout changed between the ledger write and the preview, so none was taken",
+  failed: "the next-run preview could not be computed or was withheld",
+};
+const inDoubleQuotes = (p) => p.replace(/[\\"$`]/g, "\\$&");
+
+/**
+ * The one stdout line a deep audit's final summary copies verbatim (spec §4): the independent check of the saved preview as a command with the installed
+ * skill's absolute directory (symlinks resolved, quoted, so a directory with a space works) and the evidence id; or, with no usable preview, the id and why
+ * there is nothing to verify. Printed to the user only; never stored in a package or the database.
+ * @param {{ e: string, settled: boolean, preview: object | null, previewStatus: string | null, skillDir?: string }} a
+ */
+export function verificationLine({ e, settled, preview, previewStatus, skillDir = path.dirname(fs.realpathSync(SELF)) }) {
+  let why = null;
+  if (!settled) why = "the evidence publication is not settled yet; re-run record.mjs to finish it";
+  else if (!preview) why = WHY_NO_PREVIEW[previewStatus] ?? WHY_NO_PREVIEW.withheld;
+  else if (preview.status === "unavailable" || !preview.plan || !preview.next_inputs) why = "the next-run preview was unavailable when it was taken";
+  if (why) return `verify: no preview to verify for evidence ${e}: ${why}`;
+  return `verify: node "${inDoubleQuotes(path.join(skillDir, "verify-preview.mjs"))}" . --evidence ${e}`;
+}
+
 /** The run's evidence id from `evidence-id.txt` when it is a UUID, else null. Never created here. */
 export function evidenceIdIn(state) {
   try {
@@ -160,7 +183,7 @@ export function publishEvidence({ state, home, journal: j, hooks = {} }) {
  *   intended ledger, never one recomputed on a resume
  * @param {object} [a.hooks] test seams (afterJournal, beforeLedger, afterLedger, beforeStage, afterStage); one that throws an error marked `hook: true`
  *   is a crash at that point and propagates
- * @returns {{ published: boolean, exit: number, stats: object, error?: string, warnings: string[], publication?: object }}
+ * @returns {{ published: boolean, exit: number, stats: object, error?: string, warnings: string[], publication?: object, verify?: string }} `verify` is verificationLine's stdout line
  */
 export function finalizeRun(a) {
   const { state, repoRoot, home, scope, hooks = {} } = a;
@@ -279,6 +302,7 @@ export function finalizeRun(a) {
     saveJournal(state, j);
     if (publication.warning) warnings.push(publication.warning);
   }
+  const verify = verificationLine({ e, settled: j.stage === "settled", preview: j.preview ?? null, previewStatus: j.previewStatus ?? null, skillDir: a.skillDir });
   const outcome = j.ledger?.outcome;
   if (outcome === undefined) {
     // Abandoned before the ledger outcome was recorded (evidence.mjs abandon): nothing more is done for it.
@@ -286,7 +310,7 @@ export function finalizeRun(a) {
     return { published: true, exit: 1, stats: j.stats, warnings, publication, error };
   }
   const failed = outcome === "failed" || outcome === "conflict";
-  return { published: true, exit: failed ? 1 : 0, stats: j.stats, ...(failed ? { error: j.ledger.error } : {}), warnings, publication };
+  return { published: true, exit: failed ? 1 : 0, stats: j.stats, ...(failed ? { error: j.ledger.error } : {}), warnings, publication, verify };
 }
 
 /** Every run record under `<repoRoot>/audits` whose evidenceId is `e`: a renamed report still resolves by its identity, never by its name. */
