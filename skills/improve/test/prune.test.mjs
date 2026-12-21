@@ -254,6 +254,17 @@ test("a held whole-repo Measure claims every dimension the repo's runs claim: th
   assert.deepEqual(reasons(keep), { M: "unfinished: run loop.mjs resume or abandon on it", D: "newer than kept run M", C: "newer than kept run M" });
 });
 
+test("the summary Measure holding the repo box stays beside a held older one, or the older box would come back", () => {
+  const w = world();
+  w.launch("S0", { kind: "measure", dims: ["docs", "tests"], loopId: "LS0", startedAt: "2026-09-01T00:00:00Z", updatedAt: "2026-09-01T00:00:00Z" });
+  w.loop("LS0", { kind: "measure", startedAt: "2026-09-01T00:00:00Z" });
+  ended(w, "S1", "09-05", undefined, { kind: "measure", dims: ["security", "perf"] });
+  ended(w, "X", "09-20", "fe");
+  const { remove, keep } = w.plan();
+  assert.deepEqual(remove, []);
+  assert.deepEqual(reasons(keep), { S0: "unfinished: run loop.mjs resume or abandon on it", S1: "newer than kept run S0", X: "newer than kept run S0" });
+});
+
 test("a worktree git refuses to remove holds back only the newest run on its box; the others still go", () => {
   const w = world();
   const { wt } = withWorktree(w);
