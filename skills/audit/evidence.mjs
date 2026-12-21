@@ -11,7 +11,7 @@
 //       node evidence.mjs abandon --state <dir>                    give up publishing a run whose resume is refused; its ledger texts are kept
 // Exit 0 done, 1 refused or failed, 2 usage.
 //
-// Library: import { assembleBatch, finalizeRun, publishEvidence, recoverLedger, statusOf } from "./evidence.mjs"
+// Library: import { assembleBatch, finalizeRun, publishEvidence, recoverLedger, snapshotOf, statusOf } from "./evidence.mjs"
 
 import fs from "node:fs";
 import os from "node:os";
@@ -85,7 +85,7 @@ export function boundReport(state, { e, runId }) {
 }
 
 /** What the preview snapshot holds: the `next`-phase plan facts and planning fingerprints only, never spans. */
-function snapshotOf(e, preview) {
+export function snapshotOf(e, preview) {
   const { status, reasons, next_inputs, dims, files, plan, dimensions, decisions, shards, assignments } = preview;
   return { version: 1, e, status, reasons, next_inputs, dims, files, plan, dimensions, decisions, shards, assignments };
 }
