@@ -33,8 +33,11 @@ export const LAUNCH_TIMEOUT_MS = 30_000;
 /** `signal` cancels the request: it then rejects with an `AbortError` `DOMException` (see `isAbort`), never `ApiDownError`. */
 export type RequestOpts = { signal?: AbortSignal };
 
-/** `sendJson`'s own options: `timeoutMs` replaces `REQUEST_TIMEOUT_MS` for this one request. */
-export type SendOpts = RequestOpts & { timeoutMs?: number };
+/**
+ * `sendJson`'s own options: `timeoutMs` replaces `REQUEST_TIMEOUT_MS` for this one request; `onHeaders` is called once with the response headers of a 2xx whose
+ * body parsed, and never for a request that rejects.
+ */
+export type SendOpts = RequestOpts & { timeoutMs?: number; onHeaders?: (headers: Headers) => void };
 
 /** True for the rejection a caller-aborted request gives: a superseded request, never a failure to show. */
 export function isAbort(e: unknown): boolean {
@@ -48,7 +51,7 @@ export function getState(id: string, opts: RequestOpts = {}): Promise<StateView>
   return getJson<StateView>(`/api/rows/${encodeURIComponent(id)}/state`, opts);
 }
 
-export function getJson<T>(path: string, opts: RequestOpts = {}): Promise<T> {
+export function getJson<T>(path: string, opts: SendOpts = {}): Promise<T> {
   return sendJson<T>('GET', path, undefined, opts);
 }
 
@@ -96,7 +99,9 @@ export async function sendJson<T>(method: string, path: string, body?: unknown, 
       if (ctl.signal.aborted || res.ok) throw failure();
       text = '';
     }
-    return parseReply<T>(res, text);
+    const reply = parseReply<T>(res, text);
+    opts.onHeaders?.(res.headers);
+    return reply;
   } finally {
     clearTimeout(timer);
     caller?.removeEventListener('abort', forward);

@@ -1,9 +1,13 @@
 import { ApiDownError, ApiError, LAUNCH_TIMEOUT_MS, REQUEST_TIMEOUT_MS, dismissLive, getJson, isAbort, postLaunch, sendJson } from '../../client/src/lib/api';
+import { SETTINGS_SOURCE_HEADER } from '../../shared/settings';
 
 type Reply = { status: number; body: string };
 function reply({ status, body }: Reply) {
-  (global as unknown as { fetch: unknown }).fetch = jest.fn(() => Promise.resolve({ ok: status >= 200 && status < 300, status, text: () => Promise.resolve(body) }));
+  (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string) =>
+    Promise.resolve({ ok: status >= 200 && status < 300, status, headers: headersFor(url), text: () => Promise.resolve(body) })
+  );
 }
+const headersFor = (url: string) => ({ get: (name: string) => (url === '/api/settings' && name === SETTINGS_SOURCE_HEADER ? 'database' : null) });
 
 describe('api client error mapping', () => {
   it('an empty-body 500 (the Vite proxy with the API down) is ApiDownError', async () => {
@@ -81,7 +85,7 @@ describe('api client request shape and unreadable bodies', () => {
   });
 
   const unreadable = (status: number) => {
-    (global as unknown as { fetch: unknown }).fetch = jest.fn(() => Promise.resolve({ ok: status >= 200 && status < 300, status, text: () => Promise.reject(new Error('reset')) }));
+    (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string) => Promise.resolve({ ok: status >= 200 && status < 300, status, headers: headersFor(url), text: () => Promise.reject(new Error('reset')) }));
   };
   it('a 2xx whose body read fails is ApiDownError', async () => {
     unreadable(200);
@@ -165,7 +169,7 @@ describe('api client timeout and cancellation', () => {
   });
 
   it('a body that stalls after the headers also times out', async () => {
-    (global as unknown as { fetch: unknown }).fetch = jest.fn(() => Promise.resolve({ ok: true, status: 200, text: () => new Promise(() => undefined) }));
+    (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string) => Promise.resolve({ ok: true, status: 200, headers: headersFor(url), text: () => new Promise(() => undefined) }));
     const p = getJson('/api/x').catch((e) => e);
     await jest.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
     expect(await p).toBeInstanceOf(ApiDownError);
@@ -197,5 +201,25 @@ describe('api client timeout and cancellation', () => {
     reply({ status: 200, body: JSON.stringify({ a: 1 }) });
     await expect(getJson('/api/x')).resolves.toEqual({ a: 1 });
     expect(jest.getTimerCount()).toBe(0);
+  });
+});
+
+describe('api client response headers', () => {
+  it('onHeaders gets the headers of a 200', async () => {
+    reply({ status: 200, body: '{}' });
+    const onHeaders = jest.fn();
+    await getJson('/api/settings', { onHeaders });
+    expect(onHeaders).toHaveBeenCalledTimes(1);
+    expect(onHeaders.mock.calls[0][0].get(SETTINGS_SOURCE_HEADER)).toBe('database');
+  });
+
+  it.each([
+    ['a 500', 500, JSON.stringify({ message: 'boom' })],
+    ['a 200 with a non-JSON body', 200, '<!doctype html>']
+  ])('onHeaders is not called for %s', async (_name, status, body) => {
+    reply({ status, body });
+    const onHeaders = jest.fn();
+    await expect(sendJson('PUT', '/api/settings', {}, { onHeaders })).rejects.toThrow();
+    expect(onHeaders).not.toHaveBeenCalled();
   });
 });
