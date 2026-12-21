@@ -66,17 +66,24 @@ async function answers(t: Sql): Promise<boolean> {
   }
 }
 
+/** Runs one step that changes the schema: a failing statement is a SchemaError naming the step, a lost connection is rethrown as it is. */
+export async function changeStep(t: Sql, name: string, run: () => Promise<void>): Promise<void> {
+  try {
+    await run();
+  } catch (err) {
+    if (!(await answers(t))) throw err;
+    throw new SchemaError(`${name} failed: ${err instanceof Error ? err.message : String(err)}; nothing was changed`);
+  }
+}
+
 /** Runs the migrations that take the schema from version `from` to the contract's. */
 async function migrate(t: Sql, s: Subsystem, from: number): Promise<void> {
   for (let step = from + 1; step <= s.version; step++) {
     const migration = s.migrations[step - 1];
-    try {
+    await changeStep(t, `${s.name} migration ${step}`, async () => {
       if (typeof migration === 'function') await migration(t);
       else for (const statement of migration) await t.query(statement);
-    } catch (err) {
-      if (!(await answers(t))) throw err;
-      throw new SchemaError(`${s.name} migration ${step} failed: ${err instanceof Error ? err.message : String(err)}; nothing was changed`);
-    }
+    });
   }
 }
 

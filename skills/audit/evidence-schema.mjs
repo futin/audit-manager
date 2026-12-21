@@ -9,12 +9,17 @@
 // in POSIX form, never absolute, and no string anywhere in a Batch may look like an absolute path. Missing facts are null. Line numbers, ordinals and
 // positions are 1-based and bounded; intervals are inclusive, lo ≤ hi.
 //
-// Changing a table here changes the stored schema the server compares against: bump SCHEMA_VERSION with a migration. Changing the package format
-// (manifest fields, digest input) bumps PACKAGE_SCHEMA. A kind added later does not: a server that predates it rejects those packages as `unknown-kind`,
+// The tables live in the PostgreSQL schema EVIDENCE_SCHEMA. A change to the stored shape bumps SCHEMA_VERSION and appends a migration to MIGRATIONS.
+// BATCH_SHAPE moves only when a batch table's columns change, because it is hashed into every stored digest. Changing the package format (manifest
+// fields, digest input) bumps PACKAGE_SCHEMA. A kind added later does not: a server that predates it rejects those packages as `unknown-kind`,
 // kept in rejected/ and re-queued by moving them back once the server is current (the `round` kind arrived this way).
 
-/** The database schema version, stored in the `schema_version` table. */
-export const SCHEMA_VERSION = 1;
+/** The PostgreSQL schema that holds the tables. */
+export const EVIDENCE_SCHEMA = "evidence";
+/** The database schema version, stored in the schema's `schema_version` table. */
+export const SCHEMA_VERSION = 2;
+/** The shape of a Batch's tables, hashed into a package's digest under `schema`. Independent of SCHEMA_VERSION: moving tables must not move digests. */
+export const BATCH_SHAPE = 1;
 /** The evidence package format version, stored as `package` in every manifest. */
 export const PACKAGE_SCHEMA = 1;
 
@@ -244,6 +249,9 @@ export const INDEXES = Object.freeze([
   ["rounds_by_run", "rounds", ["e"]],
 ]);
 
+/** The table's name with its schema, as every statement writes it. */
+export const qualified = (table) => `${EVIDENCE_SCHEMA}.${table}`;
+
 /** The table's metadata by name. */
 export const tableOf = (name) => TABLES.find((t) => t.name === name);
 /** A table's Batch columns: every column but the server's internal ones. */
@@ -264,26 +272,39 @@ function tableSql(t) {
     `PRIMARY KEY (${list(t.primaryKey)})`,
     ...t.unique.map((u) => `UNIQUE (${list(u)})`),
     ...t.checks.map(([name, expr]) => `CONSTRAINT ${t.name}_${name} CHECK (${expr})`),
-    ...t.foreignKeys.map(([cols, parent, parentCols]) => `FOREIGN KEY (${list(cols)}) REFERENCES ${parent} (${list(parentCols)})`),
+    ...t.foreignKeys.map(([cols, parent, parentCols]) => `FOREIGN KEY (${list(cols)}) REFERENCES ${qualified(parent)} (${list(parentCols)})`),
   ];
-  return `CREATE TABLE ${t.name} (\n  ${parts.join(",\n  ")}\n)`;
+  return `CREATE TABLE ${qualified(t.name)} (\n  ${parts.join(",\n  ")}\n)`;
 }
 
-/** The version table, created with the schema and holding exactly one row. */
+/** The version table, one per schema, holding exactly one row. */
 export const VERSION_TABLE = "schema_version";
 
+const versionTable = (name) => `CREATE TABLE ${name} (\n  "version" integer NOT NULL CHECK ("version" >= 1)\n)`;
+
 /**
- * Every DDL statement of SCHEMA_VERSION, in order: the version table, the tables parents first, then the indexes. The server runs them once, in one
- * transaction, in an empty database, and then inserts the version row.
- * @returns {string[]}
+ * The downgrade guard: `public.schema_version` holding 2, in the shape version 1 gave its version table. A server from before the `evidence` schema reads
+ * it as a newer database and refuses, instead of creating fresh tables in `public`. Each statement leaves an existing guard as it is.
  */
-export function schemaStatements() {
-  return [
-    `CREATE TABLE ${VERSION_TABLE} (\n  "version" integer NOT NULL CHECK ("version" >= 1)\n)`,
+export const GUARD_STATEMENTS = Object.freeze([
+  versionTable(`public.${VERSION_TABLE}`).replace("CREATE TABLE", "CREATE TABLE IF NOT EXISTS"),
+  `INSERT INTO public.${VERSION_TABLE} (version) SELECT 2 WHERE NOT EXISTS (SELECT 1 FROM public.${VERSION_TABLE})`,
+]);
+
+/**
+ * Entry n takes the schema from version n − 1 to n, in one transaction; the server creates the schema before the first and writes the version row after
+ * the last. 1: the version table, the tables parents first, the indexes and the guard. 2 is empty: version 2 marks the move of the same tables out of
+ * `public`, which the server does itself for a database that holds them there.
+ */
+export const MIGRATIONS = Object.freeze([
+  Object.freeze([
+    versionTable(qualified(VERSION_TABLE)),
     ...TABLES.map(tableSql),
-    ...INDEXES.map(([name, table, cols]) => `CREATE INDEX ${name} ON ${table} (${list(cols)})`),
-  ];
-}
+    ...INDEXES.map(([name, table, cols]) => `CREATE INDEX ${name} ON ${qualified(table)} (${list(cols)})`),
+    ...GUARD_STATEMENTS,
+  ]),
+  Object.freeze([]),
+]);
 
 /**
  * The stored shape the server checks an existing database against: table name → `[column, information_schema data_type, nullable]` in column order,
@@ -376,7 +397,7 @@ export function digestInput(kind, projectKey, facts) {
   } else {
     body = facts;
   }
-  return stableJson({ package: PACKAGE_SCHEMA, schema: SCHEMA_VERSION, kind, projectKey, facts: body });
+  return stableJson({ package: PACKAGE_SCHEMA, schema: BATCH_SHAPE, kind, projectKey, facts: body });
 }
 
 /**

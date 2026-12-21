@@ -8,10 +8,14 @@ import { pathToFileURL } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
 import { Pool } from 'pg';
 
-import { INCOMPLETE_GRACE_MS, IngestService, ingestOne, scan } from '../../server/src/coverage/ingest';
-import { SchemaError, ensureSchema } from '../../server/src/coverage/schema';
+import { evidenceSubsystem } from '../../server/src/coverage/evidence-db';
+import { INCOMPLETE_GRACE_MS, IngestService, type IngestDeps, ingestOne, scan } from '../../server/src/coverage/ingest';
+import { DbService, type DbDeps } from '../../server/src/db/db.service';
 import { pgSql, pgliteSql, type Sql } from '../../server/src/db/sql';
-import { REPO_ROOT, loadSkill } from '../../server/src/skill/skill';
+import { bringUp } from '../../server/src/db/subsystem';
+import { REPO_ROOT, loadSkill, type Skill } from '../../server/src/skill/skill';
+import { resetDb } from '../db';
+import v1 from '../evidence-v1/v1.json';
 
 /**
  * The evidence ingester against PGlite (never the Compose `db` service) and a temporary AM_HOME: packages are staged with the host's real
@@ -54,6 +58,7 @@ function batchFor(e: string, extra: Record<string, unknown> = {}): Record<string
 let db: PGlite;
 let sql: Sql;
 let stage: StageModule;
+let skill: Skill;
 let digestInput: (kind: string, projectKey: string, facts: unknown) => string;
 let home: string;
 let homes = 0;
@@ -62,6 +67,7 @@ const coverage = () => join(home, 'coverage');
 const pendingDir = (name = '') => join(coverage(), 'pending', name);
 const rejectedDir = (name = '') => join(coverage(), 'rejected', name);
 const KEY = () => stage.projectKey('/repos/demo', '.');
+const createSchema = () => bringUp(sql, evidenceSubsystem(skill.evidence));
 
 function stageRun(e: string, extra: Record<string, unknown> = {}, at: Date = NOW): string {
   const name = `run-${e}`;
@@ -76,7 +82,7 @@ async function count(table: string, e?: string): Promise<number> {
 
 async function counts(e: string): Promise<Record<string, number>> {
   const out: Record<string, number> = {};
-  for (const t of ['runs', ...CHILD_TABLES]) out[t] = await count(t, e);
+  for (const t of ['runs', ...CHILD_TABLES]) out[t] = await count(`evidence.${t}`, e);
   return out;
 }
 
@@ -103,10 +109,10 @@ function stageUpgrade(e: string, attempt: number, extra: Record<string, unknown>
   return name;
 }
 const runState = async (e: string) =>
-  (await sql.query<Record<string, unknown>>('SELECT ledger_status, ledger_digest, revision FROM runs WHERE e = $1', [e])).rows[0];
+  (await sql.query<Record<string, unknown>>('SELECT ledger_status, ledger_digest, revision FROM evidence.runs WHERE e = $1', [e])).rows[0];
 
 beforeAll(async () => {
-  await loadSkill();
+  skill = await loadSkill();
   // After loadSkill, so evidence-schema and register are already linked when this graph pulls them in (see loadSkill on Jest's vm-modules loader).
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const importEsm = require(join(REPO_ROOT, 'server/src/skill/import-esm.cjs')) as (url: string) => Promise<StageModule>;
@@ -117,7 +123,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await db.exec('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+  await resetDb(db);
   home = join(ROOT, `home-${++homes}`);
   mkdirSync(home);
 });
@@ -129,82 +135,57 @@ afterAll(async () => {
 
 describe('schema', () => {
   it('schema created once: created in an empty database, then left as it is', async () => {
-    expect(await ensureSchema(sql)).toBe('created');
-    await ensureSchema(sql);
+    expect(await createSchema()).toBe('created');
+    await createSchema();
     stageRun(E1);
     expect(await ingest(`run-${E1}`)).toBe('inserted');
-    expect(await ensureSchema(sql)).toBe('ready');
-    expect((await sql.query('SELECT version FROM schema_version')).rows).toEqual([{ version: 1 }]);
-    expect(await count('runs')).toBe(1);
+    expect(await createSchema()).toBe('ready');
+    expect((await sql.query('SELECT version FROM evidence.schema_version')).rows).toEqual([{ version: 2 }]);
+    expect(await count('evidence.runs')).toBe(1);
 
-    const runColumns = (await sql.query<{ column_name: string }>("SELECT column_name FROM information_schema.columns WHERE table_name = 'runs'")).rows.map((r) => r.column_name);
+    const runColumns = (
+      await sql.query<{ column_name: string }>("SELECT column_name FROM information_schema.columns WHERE table_schema = 'evidence' AND table_name = 'runs'")
+    ).rows.map((r) => r.column_name);
     for (const c of ['project_key', 'revision', 'actual_inputs', 'next_inputs', 'attempt_digest', 'observed_at']) expect(runColumns).toContain(c);
     const pk = await sql.query<{ attname: string }>(
-      "SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey) WHERE i.indrelid = 'event_files'::regclass AND i.indisprimary"
+      "SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey) WHERE i.indrelid = 'evidence.event_files'::regclass AND i.indisprimary"
     );
     expect(pk.rows.map((r) => r.attname).sort()).toEqual(['agent_id', 'e', 'file_id', 'kind', 'tool_id']);
   });
 
-  it('refuses tables without a version, a changed table and a damaged version table, and changes none of them', async () => {
-    await db.exec('CREATE TABLE notes (body text)');
-    await expect(ensureSchema(sql)).rejects.toThrow(SchemaError);
-    expect(await count('notes')).toBe(0);
-
-    await db.exec('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
-    await ensureSchema(sql);
-    await db.exec('ALTER TABLE spans DROP COLUMN confidence');
-    await expect(ensureSchema(sql)).rejects.toMatchObject({ code: 'unsupported-schema', message: expect.stringContaining('spans') });
-
-    await db.exec('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
-    await ensureSchema(sql);
-    await db.exec('INSERT INTO schema_version VALUES (1)');
-    await expect(ensureSchema(sql)).rejects.toMatchObject({ code: 'unsupported-schema' });
-    expect(await count('schema_version')).toBe(2);
-  });
-
-  it('newer schema refuses and leaves packages: the scan stops before touching a package', async () => {
-    await ensureSchema(sql);
-    await db.exec('UPDATE schema_version SET version = 2');
-    const name = stageRun(E1);
-    const before = snapshot(pendingDir(name));
-    await expect(scan(sql, home, { now })).rejects.toMatchObject({ code: 'unsupported-schema', message: expect.stringContaining('2') });
-    expect(snapshot(pendingDir(name))).toEqual(before);
-    expect(await count('runs')).toBe(0);
-  });
-
   it('enforces strict column types, checks and composite foreign keys in SQL, not only in validation', async () => {
-    await ensureSchema(sql);
+    await createSchema();
     stageRun(E1);
     await ingest(`run-${E1}`);
     const bad = async (text: string, params: unknown[], code: string) => {
       await expect(sql.query(text, params)).rejects.toMatchObject({ code });
     };
-    await bad("INSERT INTO dimensions (e, phase, dim) VALUES ($1, 'later', 'x')", [E1], '23514');
-    await bad("INSERT INTO shards (e, phase, dim, k) VALUES ($1, 'actual', 'bugs', 0)", [E1], '23514');
-    await bad("INSERT INTO spans (e, agent_id, tool_id, fragment, file_id, lo, hi) VALUES ($1, 'agent-1', 't1', 2, 1, 9, 3)", [E1], '23514');
-    await bad("INSERT INTO assignments (e, phase, dim, k, file_id, position) VALUES ($1, 'actual', 'bugs', 1, 2, 1)", [E1], '23505');
-    await bad("INSERT INTO files (e, file_id, path) VALUES ($1, 3, '/Users/someone/a.js')", [E1], '23514');
-    await bad("INSERT INTO files (e, file_id, path) VALUES ($1, 3, 'a/../../b.js')", [E1], '23514');
-    await bad("INSERT INTO files (e, file_id, path) VALUES ($1, 3, 'src/a.js')", [E1], '23505');
-    await bad("INSERT INTO event_files (e, agent_id, tool_id, file_id, kind) VALUES ($1, 'agent-1', 'nope', 1, 'read')", [E1], '23503');
-    await bad("INSERT INTO assignments (e, phase, dim, k, file_id, position) VALUES ($1, 'next', 'bugs', 1, 1, 1)", [E1], '23503');
-    await bad("INSERT INTO runs (e, project_key, revision, run_id, scope, observed_at, facts_digest) VALUES ('not-a-uuid', $1, 1, 'r', '.', now(), $1)", [KEY()], '23514');
-    await bad("INSERT INTO files (e, file_id, path, lines) VALUES ($1, 3, 'c.js', 'many')", [E1], '22P02');
+    await bad("INSERT INTO evidence.dimensions (e, phase, dim) VALUES ($1, 'later', 'x')", [E1], '23514');
+    await bad("INSERT INTO evidence.shards (e, phase, dim, k) VALUES ($1, 'actual', 'bugs', 0)", [E1], '23514');
+    await bad("INSERT INTO evidence.spans (e, agent_id, tool_id, fragment, file_id, lo, hi) VALUES ($1, 'agent-1', 't1', 2, 1, 9, 3)", [E1], '23514');
+    await bad("INSERT INTO evidence.assignments (e, phase, dim, k, file_id, position) VALUES ($1, 'actual', 'bugs', 1, 2, 1)", [E1], '23505');
+    await bad("INSERT INTO evidence.files (e, file_id, path) VALUES ($1, 3, '/Users/someone/a.js')", [E1], '23514');
+    await bad("INSERT INTO evidence.files (e, file_id, path) VALUES ($1, 3, 'a/../../b.js')", [E1], '23514');
+    await bad("INSERT INTO evidence.files (e, file_id, path) VALUES ($1, 3, 'src/a.js')", [E1], '23505');
+    await bad("INSERT INTO evidence.event_files (e, agent_id, tool_id, file_id, kind) VALUES ($1, 'agent-1', 'nope', 1, 'read')", [E1], '23503');
+    await bad("INSERT INTO evidence.assignments (e, phase, dim, k, file_id, position) VALUES ($1, 'next', 'bugs', 1, 1, 1)", [E1], '23503');
+    await bad("INSERT INTO evidence.runs (e, project_key, revision, run_id, scope, observed_at, facts_digest) VALUES ('not-a-uuid', $1, 1, 'r', '.', now(), $1)", [KEY()], '23514');
+    await bad("INSERT INTO evidence.files (e, file_id, path, lines) VALUES ($1, 3, 'c.js', 'many')", [E1], '22P02');
     // A round link may name a run that has not arrived.
-    await sql.query("INSERT INTO rounds (loop_id, n, e) VALUES ('loop', 1, $1)", [E2]);
+    await sql.query("INSERT INTO evidence.rounds (loop_id, n, e) VALUES ('loop', 1, $1)", [E2]);
   });
 });
 
 describe('ingestOne', () => {
   beforeEach(async () => {
-    await ensureSchema(sql);
+    await createSchema();
   });
 
   it('inserts a run with every child row, its project key, revision 1 and the ingest time, then removes the package', async () => {
     const name = stageRun(E1);
     expect(await ingest(name)).toBe('inserted');
     expect(await counts(E1)).toEqual(EXPECTED_ROWS);
-    const run = (await sql.query<Record<string, unknown>>('SELECT project_key, revision, scope, observed_at, dirty FROM runs WHERE e = $1', [E1])).rows[0];
+    const run = (await sql.query<Record<string, unknown>>('SELECT project_key, revision, scope, observed_at, dirty FROM evidence.runs WHERE e = $1', [E1])).rows[0];
     expect(run).toMatchObject({ project_key: KEY(), revision: 1, scope: '.', dirty: false });
     expect(new Date(run.observed_at as string).toISOString()).toBe(NOW.toISOString());
     expect(existsSync(pendingDir(name))).toBe(false);
@@ -217,7 +198,7 @@ describe('ingestOne', () => {
       ingest(name, {
         afterInsert: async (_name, tx) => {
           // Inside the transaction every child row is already in place.
-          const seen = (await tx.query<{ n: number }>('SELECT (SELECT count(*) FROM spans) + (SELECT count(*) FROM issues) AS n')).rows[0].n;
+          const seen = (await tx.query<{ n: number }>('SELECT (SELECT count(*) FROM evidence.spans) + (SELECT count(*) FROM evidence.issues) AS n')).rows[0].n;
           expect(Number(seen)).toBe(2);
           throw new Error('injected failure after child inserts');
         }
@@ -231,12 +212,12 @@ describe('ingestOne', () => {
 
   it('identical package no-op: the same facts staged again are unchanged, removed, and write nothing', async () => {
     await ingest(stageRun(E1));
-    const stored = (await sql.query('SELECT observed_at, revision FROM runs')).rows;
+    const stored = (await sql.query('SELECT observed_at, revision FROM evidence.runs')).rows;
     const later = new Date('2026-12-22T12:00:00.000Z');
     const name = stageRun(E1, {}, later);
     expect(await ingestOne(sql, home, name, { now: () => later })).toBe('unchanged');
     expect(existsSync(pendingDir(name))).toBe(false);
-    expect((await sql.query('SELECT observed_at, revision FROM runs')).rows).toEqual(stored);
+    expect((await sql.query('SELECT observed_at, revision FROM evidence.runs')).rows).toEqual(stored);
     expect(await counts(E1)).toEqual(EXPECTED_ROWS);
   });
 
@@ -251,7 +232,7 @@ describe('ingestOne', () => {
     expect(reason).toMatchObject({ code: 'conflict', digests: { package: expect.stringMatching(/^[0-9a-f]{64}$/), stored: expect.stringMatching(/^[0-9a-f]{64}$/) } });
     expect(reasonText).not.toContain(ROOT);
     expect(reasonText).not.toMatch(/"\//);
-    expect((await sql.query('SELECT commit_sha FROM runs WHERE e = $1', [E1])).rows).toEqual([{ commit_sha: 'abc123' }]);
+    expect((await sql.query('SELECT commit_sha FROM evidence.runs WHERE e = $1', [E1])).rows).toEqual([{ commit_sha: 'abc123' }]);
     expect(await counts(E1)).toEqual(EXPECTED_ROWS);
   });
 
@@ -281,7 +262,7 @@ describe('ingestOne', () => {
       expect(await ingest(name)).toBe('rejected');
       expect(readJson(join(rejectedDir(name), 'reason.json'))).toMatchObject({ code: 'incomplete-package' });
     }
-    expect(await count('runs')).toBe(0);
+    expect(await count('evidence.runs')).toBe(0);
   });
 
   it('unknown kind rejected', async () => {
@@ -315,7 +296,7 @@ describe('ingestOne', () => {
     editManifest(forged, (m) => (m.digest = 'f'.repeat(64)));
     expect(await ingest(forged)).toBe('rejected');
     expect(readJson(join(rejectedDir(forged), 'reason.json'))).toMatchObject({ code: 'digest-mismatch' });
-    expect(await count('runs')).toBe(0);
+    expect(await count('evidence.runs')).toBe(0);
   });
 
   it('link or non-regular entry rejected; a linked package directory is never followed', async () => {
@@ -345,7 +326,7 @@ describe('ingestOne', () => {
     expect(await ingest(`run-${E4}`)).toBe('skipped');
     expect(readdirSync(target)).toEqual([]);
     expect(existsSync(pendingDir(`run-${E4}`))).toBe(true);
-    expect(await count('runs')).toBe(0);
+    expect(await count('evidence.runs')).toBe(0);
   });
 
   it('a constraint the database enforces (a foreign key validation cannot see) rejects the package and writes nothing', async () => {
@@ -364,7 +345,7 @@ describe('ingestOne', () => {
     facts.files[0].path = 'c:x.md';
     stage.stagePackage(home, { kind: 'run', name, projectKey: KEY(), scope: '.', facts }, { now: NOW });
     expect(await ingest(name)).toBe('inserted');
-    expect((await sql.query('SELECT path FROM files WHERE e = $1 AND file_id = 1', [E1])).rows).toEqual([{ path: 'c:x.md' }]);
+    expect((await sql.query('SELECT path FROM evidence.files WHERE e = $1 AND file_id = 1', [E1])).rows).toEqual([{ path: 'c:x.md' }]);
   });
 
   it('crash after commit: the package left in place is unchanged on the next scan, which removes it', async () => {
@@ -405,12 +386,12 @@ describe('ingestOne', () => {
     const before = snapshot(pendingDir(upgrade));
     expect(await scan(sql, home, { now })).toEqual([{ name: upgrade, result: 'skipped' }]);
     expect(snapshot(pendingDir(upgrade))).toEqual(before);
-    expect(await count('runs')).toBe(0);
+    expect(await count('evidence.runs')).toBe(0);
 
     stageRun(E1);
     // The upgrade is older, so it is tried first and still waits; the run arrives in the same scan.
     expect(await scan(sql, home, { now })).toEqual([{ name: upgrade, result: 'skipped' }, { name: `run-${E1}`, result: 'inserted' }]);
-    expect(await count('runs', E1)).toBe(1);
+    expect(await count('evidence.runs', E1)).toBe(1);
     expect(snapshot(pendingDir(upgrade))).toEqual(before);
   });
 
@@ -471,7 +452,7 @@ describe('ingestOne', () => {
     await ingest(stageRun(E1, FAILED));
     await ingest(stageUpgrade(E1, 1));
     expect(await ingest(stageRun(E1, FAILED, new Date('2026-12-22T12:00:00Z')))).toBe('unchanged');
-    expect(await count('runs')).toBe(1);
+    expect(await count('evidence.runs')).toBe(1);
     expect(await runState(E1)).toEqual({ ledger_status: 'written', ledger_digest: LEDGER_DIGEST, revision: 2 });
   });
 
@@ -482,11 +463,14 @@ describe('ingestOne', () => {
     expect(await scan(sql, home, { now })).toEqual([]);
     expect(await ingest('.staging-0123456789abcdef')).toBe('skipped');
     expect(readdirSync(staging).sort()).toEqual(['facts.json', 'manifest.json']);
-    expect(await count('runs')).toBe(0);
+    expect(await count('evidence.runs')).toBe(0);
   });
 });
 
 describe('scan', () => {
+  beforeEach(async () => {
+    await createSchema();
+  });
   it('oldest first: two packages staged out of name order are applied by stagedAt, ties by name', async () => {
     const EB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
     const EA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -519,18 +503,18 @@ describe('round links', () => {
     return name;
   }
   beforeEach(async () => {
-    await ensureSchema(sql);
+    await createSchema();
   });
-  const rounds = async () => (await sql.query<Record<string, unknown>>('SELECT loop_id, n, e, reused, final, session_id FROM rounds ORDER BY n')).rows;
+  const rounds = async () => (await sql.query<Record<string, unknown>>('SELECT loop_id, n, e, reused, final, session_id FROM evidence.rounds ORDER BY n')).rows;
 
   it('inserts a link whose run is not ingested yet and keeps it; the run joins it once it arrives', async () => {
     const name = stageRound(1);
     expect(await ingest(name)).toBe('inserted');
     expect(existsSync(pendingDir(name))).toBe(false);
     expect(await rounds()).toEqual([{ loop_id: LOOP, n: 1, e: E1, reused: false, final: false, session_id: 'sess-1' }]);
-    expect(await count('runs')).toBe(0);
+    expect(await count('evidence.runs')).toBe(0);
     expect(await ingest(stageRun(E1))).toBe('inserted');
-    const joined = await sql.query('SELECT r.run_id, k.n FROM rounds k JOIN runs r ON r.e = k.e');
+    const joined = await sql.query('SELECT r.run_id, k.n FROM evidence.rounds k JOIN evidence.runs r ON r.e = k.e');
     expect(joined.rows).toEqual([{ run_id: '2026-12-01-1', n: 1 }]);
   });
 
@@ -539,7 +523,7 @@ describe('round links', () => {
     const run = stageRun(E1, {}, new Date('2026-12-21T12:30:00.000Z'));
     const results = await scan(sql, home, { now });
     expect(results).toEqual([{ name: link, result: 'inserted' }, { name: run, result: 'inserted' }]);
-    expect(await count('rounds')).toBe(1);
+    expect(await count('evidence.rounds')).toBe(1);
   });
 
   it('one report reused in a later round: two links, one evidence id, and the run, its events and its files unchanged', async () => {
@@ -549,7 +533,7 @@ describe('round links', () => {
     await ingest(stageRound(2, { reused: true, session_id: null }));
     expect((await rounds()).map((r) => [r.n, r.e, r.reused, r.session_id])).toEqual([[1, E1, false, 'sess-1'], [2, E1, true, null]]);
     expect(await counts(E1)).toEqual(before);
-    expect((await sql.query<{ n: number }>('SELECT count(*)::int AS n FROM rounds WHERE e = $1', [E1])).rows[0].n).toBe(2);
+    expect((await sql.query<{ n: number }>('SELECT count(*)::int AS n FROM evidence.rounds WHERE e = $1', [E1])).rows[0].n).toBe(2);
   });
 
   it('an identical restage after ingest is an unchanged no-op that leaves one row', async () => {
@@ -557,7 +541,7 @@ describe('round links', () => {
     const again = stageRound(1, {}, new Date('2026-12-21T13:00:00.000Z'));
     expect(await ingest(again)).toBe('unchanged');
     expect(existsSync(pendingDir(again))).toBe(false);
-    expect(await count('rounds')).toBe(1);
+    expect(await count('evidence.rounds')).toBe(1);
   });
 
   it('a conflicting link for the same loop and round is rejected, kept in rejected/, and the stored link is not overwritten', async () => {
@@ -575,7 +559,7 @@ describe('round links', () => {
     stage.stagePackage(home, { kind: 'round', name, projectKey: stage.projectKey('/repos/other', '.'), scope: '.', facts: roundFacts(1) }, { now: NOW });
     expect(await ingest(name)).toBe('rejected');
     expect(readJson(join(rejectedDir(name), 'reason.json')).code).toBe('project-mismatch');
-    expect(await count('rounds')).toBe(0);
+    expect(await count('evidence.rounds')).toBe(0);
     expect(await ingest(stageRound(2))).toBe('inserted');
   });
 
@@ -584,13 +568,12 @@ describe('round links', () => {
     const link2 = stageRound(2, { reused: true }, new Date('2026-12-21T11:30:00.000Z'));
     const run = stageRun(E1, {}, new Date('2026-12-21T12:00:00.000Z'));
     for (const n of [link, link2, run]) expect(existsSync(pendingDir(n))).toBe(true);
-    const service = new IngestService({ env: { AM_HOME: home }, now, log: silent });
-    service.onApplicationBootstrap();
-    expect(service.status).toBe('not-configured');
+    const { db: board, service } = start({ env: {} }, { now });
+    expect(board.status('evidence')).toBe('not-configured');
     for (const n of [link, link2, run]) expect(existsSync(pendingDir(n))).toBe(true);
-    expect(await count('rounds')).toBe(0);
+    expect(await count('evidence.rounds')).toBe(0);
     expect((await scan(sql, home, { now })).map((r) => `${r.name}:${r.result}`)).toEqual([`${link}:inserted`, `${link2}:inserted`, `${run}:inserted`]);
-    expect(await count('rounds', E1)).toBe(2);
+    expect(await count('evidence.rounds', E1)).toBe(2);
   });
 
   it('a round whose facts break the contract (another loop id in the facts, an extra key) is rejected as invalid-facts', async () => {
@@ -607,22 +590,36 @@ describe('round links', () => {
     });
     expect(await ingest(name)).toBe('rejected');
     expect(readJson(join(rejectedDir(name), 'reason.json'))).toMatchObject({ code: 'invalid-facts' });
-    expect(await count('rounds')).toBe(0);
+    expect(await count('evidence.rounds')).toBe(0);
   });
 });
+
+/** A DbService and an IngestService over it, started as the app starts them. */
+function start(dbDeps: DbDeps, deps: IngestDeps = {}): { db: DbService; service: IngestService; stop: () => Promise<void> } {
+  const database = new DbService({ log: silent, intervalMs: 60_000, ...dbDeps });
+  const service = new IngestService(database, skill, { env: { AM_HOME: home }, intervalMs: 60_000, log: silent, ...deps });
+  service.onModuleInit();
+  database.onApplicationBootstrap();
+  service.onApplicationBootstrap();
+  const stop = async () => {
+    await service.onModuleDestroy();
+    await database.onApplicationShutdown();
+  };
+  return { db: database, service, stop };
+}
+const over = (): DbDeps => ({ env: { AM_PG_URL: 'postgres://unused' }, makeSql: () => sql });
 
 describe('IngestService', () => {
   it('unconfigured: with AM_PG_URL unset it stays idle and touches nothing', async () => {
     const name = stageRun(E1);
     const before = snapshot(pendingDir(name));
     const makeSql = jest.fn();
-    const service = new IngestService({ env: { AM_HOME: home }, makeSql, log: silent });
-    service.onApplicationBootstrap();
+    const { db: database, service, stop } = start({ env: {}, makeSql });
     await service.tick();
-    expect(service.status).toBe('not-configured');
+    expect(database.status('evidence')).toBe('not-configured');
     expect(makeSql).not.toHaveBeenCalled();
     expect(snapshot(pendingDir(name))).toEqual(before);
-    await service.onModuleDestroy();
+    await stop();
   });
 
   it('database down: boot does not wait, each scan retries, and packages stay pending', async () => {
@@ -631,52 +628,97 @@ describe('IngestService', () => {
     const before = snapshot(pendingDir(name));
     const warn = jest.fn();
     const made: Sql[] = [];
-    const service = new IngestService({
-      env: { AM_HOME: home, AM_PG_URL: `postgres://am:am@127.0.0.1:${port}/am` },
+    const started = Date.now();
+    const { db: database, service, stop } = start({
+      env: { AM_PG_URL: `postgres://am:am@127.0.0.1:${port}/am` },
       makeSql: (url) => {
         const s = pgSql(new Pool({ connectionString: url, connectionTimeoutMillis: 1000 }));
         made.push(s);
         return s;
       },
-      intervalMs: 60_000,
       log: { ...silent, warn }
     });
-    const started = Date.now();
-    service.onApplicationBootstrap();
     expect(Date.now() - started).toBeLessThan(100);
     await service.tick();
-    expect(service.status).toBe('unavailable');
+    expect(database.status('evidence')).toBe('unavailable');
     await service.tick();
-    expect(service.status).toBe('unavailable');
+    expect(database.status('evidence')).toBe('unavailable');
     expect(made).toHaveLength(1);
     expect(warn).toHaveBeenCalledTimes(1); // logged on the change of state, not on every retry
     expect(snapshot(pendingDir(name))).toEqual(before);
-    await service.onModuleDestroy();
+    await stop();
   });
 
   it('ingests the queue on its own scans once the database answers', async () => {
     const name = stageRun(E1);
-    const service = new IngestService({ env: { AM_HOME: home, AM_PG_URL: 'postgres://unused' }, makeSql: () => sql, now, log: silent });
-    service.onApplicationBootstrap();
+    const { db: database, service, stop } = start(over(), { now });
     await service.tick();
-    expect(service.status).toBe('ready');
+    expect(database.status('evidence')).toBe('ready');
     expect(existsSync(pendingDir(name))).toBe(false);
     expect(await counts(E1)).toEqual(EXPECTED_ROWS);
-    await service.onModuleDestroy();
+    await stop();
   });
 
   it('a newer schema stops ingestion with unsupported-schema and leaves the queue alone', async () => {
-    await ensureSchema(sql);
-    await db.exec('UPDATE schema_version SET version = 2');
+    await createSchema();
+    await db.exec('UPDATE evidence.schema_version SET version = 3');
     const name = stageRun(E1);
+    const before = snapshot(pendingDir(name));
     const error = jest.fn();
-    const service = new IngestService({ env: { AM_HOME: home, AM_PG_URL: 'postgres://unused' }, makeSql: () => sql, now, log: { ...silent, error } });
-    service.onApplicationBootstrap();
+    const { db: database, service, stop } = start({ ...over(), log: { ...silent, error } }, { now });
     await service.tick();
-    expect(service.status).toBe('unsupported-schema');
+    expect(database.status('evidence')).toBe('unsupported-schema');
     expect(error).toHaveBeenCalledWith(expect.stringContaining('unsupported-schema'));
-    expect(existsSync(pendingDir(name))).toBe(true);
-    await service.onModuleDestroy();
+    expect(snapshot(pendingDir(name))).toEqual(before);
+    expect(await count('evidence.runs')).toBe(0);
+    await stop();
+  });
+
+  it('a version 1 database with a version 1 package waiting: one tick adopts and ingests it, and the stored run still reads unchanged', async () => {
+    for (const statement of [...v1.statements, ...v1.rows]) await db.query(statement);
+    const stored = (await sql.query('SELECT * FROM public.runs')).rows;
+    const name = stageRun(E2);
+    const { db: database, service, stop } = start(over(), { now });
+    await service.tick();
+    expect(database.status('evidence')).toBe('ready');
+    expect(existsSync(pendingDir(name))).toBe(false);
+    expect(await counts(E2)).toEqual(EXPECTED_ROWS);
+    expect((await sql.query('SELECT * FROM evidence.runs WHERE e = $1', [E1])).rows).toEqual(stored);
+
+    const again = `run-${E1}`;
+    stage.stagePackage(home, { kind: 'run', name: again, projectKey: v1.projectKey, scope: '.', facts: v1.batch }, { now: NOW });
+    expect(await ingest(again)).toBe('unchanged');
+    await stop();
+  });
+
+  it('a failing scan is logged once per distinct message until a scan succeeds, and the database stays ready', async () => {
+    const warn = jest.fn();
+    const linkPending = () => {
+      rmSync(coverage(), { recursive: true, force: true });
+      mkdirSync(coverage());
+      symlinkSync(mkdtempSync(join(ROOT, 'elsewhere-')), pendingDir());
+    };
+    const linkCoverage = () => {
+      rmSync(coverage(), { recursive: true, force: true });
+      symlinkSync(mkdtempSync(join(ROOT, 'elsewhere-')), coverage());
+    };
+    const { db: database, service, stop } = start(over(), { log: { ...silent, warn } });
+    await service.tick();
+    const failing = async (make: () => void) => {
+      make();
+      await service.tick();
+      expect(database.status('evidence')).toBe('ready');
+    };
+    await failing(linkPending);
+    await failing(linkPending);
+    await failing(linkCoverage);
+    await failing(linkPending);
+    expect(warn).toHaveBeenCalledTimes(2);
+    rmSync(coverage(), { recursive: true, force: true });
+    await service.tick();
+    await failing(linkPending);
+    expect(warn).toHaveBeenCalledTimes(3);
+    await stop();
   });
 });
 
