@@ -9,8 +9,15 @@
 // temporary AM_HOME, so the real home is never touched. Exit 0 passes, 1 fails (a partial or double run included), 3 means Docker is not available.
 //
 // Before the stack starts, the real skill publishes Checkpoint A's missing-shard run into that home (the board is stopped, so its package waits); once
-// the server is up it must be ingested whole. At the end a `pg_dump` of the database is restored into a second database in the same container and
-// every table's rows must come back identical.
+// the server is up it must be ingested whole. Also before it starts: a version 1 evidence database (test/evidence-v1/v1.json) is restored into the still
+// empty database, which the server must move into the `evidence` schema, and a `settings.json` is written, which it must import into the `board` schema.
+//
+// Against throwaway databases in the same `db` service, processes in the server container prove that two servers starting together migrate a schema
+// once, that a failing migration rolls back as `unsupported-schema` and that a connection cut during one is only `unavailable`.
+//
+// At the end a `pg_dump` of the database is restored into a second database and every table's rows must come back identical; a dump of the `evidence`
+// schema alone, restored into an empty database, must come up `ready`; and the version 1 dump restored over the running board's database must leave
+// evidence `unsupported-schema` while the settings still save.
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -62,6 +69,17 @@ const psql = (query, db = "audit_manager") =>
   compose(["exec", "-T", "-e", "PGOPTIONS=-c default_transaction_read_only=on", "db", "psql", "-U", "audit_manager", "-d", db, "-At", "-v", "ON_ERROR_STOP=1", "-c", query]).trim();
 /** A command in the db container as the database owner (the dump and restore below; never against the real home's volume). */
 const inDb = (...args) => compose(["exec", "-T", "db", ...args]).trim();
+/** SQL that writes, over stdin: only the throwaway version 1 database. */
+const psqlWrite = (db, script) =>
+  compose(["exec", "-T", "db", "psql", "-U", "audit_manager", "-d", db, "-q", "-v", "ON_ERROR_STOP=1", "-f", "-"], { input: script, stdio: ["pipe", "pipe", "pipe"] });
+/** Runs `fn(arg)` in a new Node process in the server container, so it reaches `db` as the server does; `fn` must be self-contained. */
+const inServer = (fn, arg) =>
+  JSON.parse(
+    compose(["exec", "-T", "server", "node", "-"], { input: `(${fn})(${JSON.stringify(arg)});`, stdio: ["pipe", "pipe", "pipe"], timeout: 120_000 })
+      .trim()
+      .split("\n")
+      .pop(),
+  );
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function waitFor(what, check, timeoutMs = 300_000) {
   const until = Date.now() + timeoutMs;
@@ -96,21 +114,101 @@ const EXPECTED = { runs: 1, files: 2, dimensions: 1, decisions: 1, shards: 1, as
 const stage = (e) => stagePackage(HOME, { kind: "run", name: `run-${e}`, projectKey: KEY, scope: ".", facts: batch(e) });
 const pendingNames = () => listPackages(HOME).pending.map((p) => p.name);
 const counts = (e, db) => {
-  const out = psql(["runs", ...CHILD_TABLES].map((t) => `SELECT '${t}', count(*) FROM ${t} WHERE e = '${e}'`).join(" UNION ALL "), db);
+  const out = psql(["runs", ...CHILD_TABLES].map((t) => `SELECT '${t}', count(*) FROM evidence.${t} WHERE e = '${e}'`).join(" UNION ALL "), db);
   return Object.fromEntries(out.split("\n").map((l) => l.split("|")).map(([t, n]) => [t, Number(n)]));
 };
 /** Every table's row count and an md5 over its rows in a stable order, so two databases compare by content, not by size alone. */
-const fingerprint = (db) =>
+const fingerprint = (db, { schema = "evidence", where = "" } = {}) =>
   Object.fromEntries(
-    ["runs", ...CHILD_TABLES].map((t) => [t, psql(`SELECT count(*) || ':' || coalesce(md5(string_agg(r::text, '|' ORDER BY r::text)), '-') FROM ${t} r`, db)]),
+    ["runs", ...CHILD_TABLES, "rounds"].map((t) => [
+      t,
+      psql(`SELECT count(*) || ':' || coalesce(md5(string_agg(r::text, '|' ORDER BY r::text)), '-') FROM ${schema}.${t} r ${where}`, db),
+    ]),
   );
+/** A schema's tables, comma-separated. */
+const tablesIn = (schema, db) => psql(`SELECT coalesce(string_agg(table_name, ',' ORDER BY table_name), '') FROM information_schema.tables WHERE table_schema = '${schema}'`, db);
+const guard = (db) => ({ tables: tablesIn("public", db), rows: psql("SELECT version FROM public.schema_version", db) });
+const GUARD = { tables: "schema_version", rows: "2" };
 const ingesterInTransaction = () =>
-  psql("SELECT count(*) FROM pg_stat_activity WHERE application_name = 'audit-manager-ingest' AND state = 'idle in transaction'") === "1";
+  psql("SELECT count(*) FROM pg_stat_activity WHERE application_name = 'audit-manager' AND state = 'idle in transaction'") === "1";
 const serverLogs = () => compose(["logs", "--no-color", "server"]);
 const expectEq = (label, actual, expected) => {
   if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`${label}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
   console.log(`ok - ${label}`);
 };
+
+/**
+ * In the server container: `servers` DbServices, each with its own pool and both of the server's subsystems, started together against `database`, as
+ * that many server processes would be.
+ */
+async function bringUpServers({ database, servers }) {
+  // Its own AM_HOME, so nothing here can read or rename the smoke home's settings.json.
+  process.env.AM_HOME = require("node:fs").mkdtempSync("/tmp/am-home-");
+  const { DbService } = require("/app/dist/server/src/db/db.service");
+  const { evidenceSubsystem, loadContract } = require("/app/dist/server/src/coverage/evidence-db");
+  const { boardSubsystem } = require("/app/dist/server/src/settings/board-db");
+  const contract = await loadContract();
+  const logs = [];
+  const log = { log: (m) => logs.push(m), warn: (m) => logs.push(m), error: (m) => logs.push(m) };
+  const env = { AM_PG_URL: `postgres://audit_manager@db:5432/${database}` };
+  const services = Array.from({ length: servers }, () => {
+    const db = new DbService({ env, log });
+    db.register(evidenceSubsystem(contract));
+    db.register(boardSubsystem());
+    return db;
+  });
+  for (const db of services) db.onApplicationBootstrap();
+  // Each call joins the pass bootstrap just started.
+  const statuses = await Promise.all(services.flatMap((db) => db.names().map((name) => db.check(name))));
+  for (const db of services) await db.onApplicationShutdown();
+  console.log(JSON.stringify({ statuses, logs: logs.sort() }));
+}
+
+/** In the server container: toy subsystems in `database`, one whose second migration fails and one whose connection is cut mid-migration. */
+async function migrationFailures({ database }) {
+  const { DbService } = require("/app/dist/server/src/db/db.service");
+  const { Pool } = require("/app/node_modules/pg");
+  const url = `postgres://audit_manager@db:5432/${database}`;
+  const probe = new Pool({ connectionString: url });
+  const rows = async (text) => (await probe.query(text)).rows;
+  const run = async (subsystem, during) => {
+    const logs = [];
+    const log = { log: (m) => logs.push(m), warn: (m) => logs.push(m), error: (m) => logs.push(m) };
+    const db = new DbService({ env: { AM_PG_URL: url }, log, intervalMs: 3_600_000 });
+    db.register(subsystem);
+    db.onApplicationBootstrap();
+    const checked = db.check(subsystem.name);
+    await during?.();
+    const status = await checked;
+    await db.onApplicationShutdown();
+    return { status, logs };
+  };
+  const column = ["text", "text", true];
+  const toy = (version, migrations) => ({ name: "toy", version, migrations, expectedColumns: () => ({ schema_version: [["version", "integer", false]], kept: [column] }) });
+  const first = ["CREATE TABLE toy.schema_version (version integer NOT NULL)", "CREATE TABLE toy.kept (text text)"];
+  const created = await run(toy(1, [first]));
+  const failed = await run(toy(2, [first, ["CREATE TABLE toy.extra (id integer)", "SELECT no_such_column"]]));
+  const afterFailure = {
+    version: (await rows("SELECT version FROM toy.schema_version")).map((r) => r.version),
+    tables: (await rows("SELECT table_name FROM information_schema.tables WHERE table_schema = 'toy' ORDER BY 1")).map((r) => r.table_name),
+  };
+  let terminated = false;
+  const cut = await run(
+    { name: "cut", version: 1, migrations: [["CREATE TABLE cut.schema_version (version integer NOT NULL)", "SELECT pg_sleep(30)"]], expectedColumns: () => ({}) },
+    async () => {
+      for (let i = 0; i < 100 && !terminated; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        terminated = (await rows("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE query = 'SELECT pg_sleep(30)' AND state = 'active'")).length === 1;
+      }
+    },
+  );
+  const cutSchemas = (await rows("SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = 'cut'")).length;
+  await probe.end();
+  console.log(JSON.stringify({ created, failed, afterFailure, terminated, cut, cutSchemas }));
+}
+
+/** DbService's log line for a subsystem that turned ready. */
+const readyLine = (name, outcome) => `${name} database is ready (${outcome})`;
 
 async function main() {
   const A = randomUUID();
@@ -125,13 +223,66 @@ async function main() {
   expectEq("the skill's run waits in pending/ while the board is stopped", pendingNames(), [`run-${M.evidenceId}`]);
   const mFacts = JSON.parse(fs.readFileSync(path.join(HOME, "coverage", "pending", `run-${M.evidenceId}`, "facts.json"), "utf8"));
 
+  // A settings.json from before the database: the server imports it once, then renames it.
+  const settingsFile = path.join(HOME, "settings.json");
+  fs.writeFileSync(settingsFile, JSON.stringify({ staleDays: 30 }), { mode: 0o600 });
+
   compose(["build", "server"], { stdio: ["ignore", "inherit", "inherit"] });
-  compose(["up", "-d", "db", "server"], { stdio: ["ignore", "inherit", "inherit"] });
+  compose(["up", "-d", "db"], { stdio: ["ignore", "inherit", "inherit"] });
+  // Over TCP: the image's first-run init serves on the socket only, and restarts afterwards.
+  await waitFor("the database to accept connections", () => inDb("pg_isready", "-h", "127.0.0.1", "-U", "audit_manager", "-d", "audit_manager").includes("accepting"));
+
+  // A version 1 evidence database, restored as a user would into the still empty audit_manager, for the server to adopt.
+  const V1 = JSON.parse(fs.readFileSync(path.join(ROOT, "test", "evidence-v1", "v1.json"), "utf8"));
+  const V1_E = V1.batch.runs[0].e;
+  inDb("createdb", "-U", "audit_manager", "am_v1");
+  psqlWrite("am_v1", [...V1.statements, ...V1.rows].map((statement) => `${statement};`).join("\n"));
+  const v1Rows = fingerprint("am_v1", { schema: "public" });
+  expectEq("the version 1 database holds its run and child rows", [v1Rows.runs.split(":")[0], Object.values(v1Rows).every((v) => !v.startsWith("0:"))], ["1", true]);
+  inDb("pg_dump", "-U", "audit_manager", "-d", "am_v1", "-Fc", "-f", "/tmp/am-v1.dump");
+  inDb("pg_restore", "-U", "audit_manager", "-d", "audit_manager", "--exit-on-error", "/tmp/am-v1.dump");
+
+  compose(["up", "-d", "server"], { stdio: ["ignore", "inherit", "inherit"] });
   await waitFor("the ingester to apply the skill's run on start", () => !pendingNames().includes(`run-${M.evidenceId}`) && counts(M.evidenceId).runs === 1);
+  expectEq("the version 1 run and every child row moved into evidence unchanged", fingerprint("audit_manager", { where: `WHERE e = '${V1_E}'` }), v1Rows);
+  expectEq("evidence is at version 2", psql("SELECT version FROM evidence.schema_version"), "2");
+  expectEq("public holds only the guard", guard("audit_manager"), GUARD);
+
+  const api = `http://127.0.0.1:${env.AM_API_PORT}/api/settings`;
+  const getSettings = async () => {
+    const res = await fetch(api);
+    return { status: res.status, source: res.headers.get("x-settings-source"), staleDays: (await res.json()).staleDays };
+  };
+  await waitFor("the API to serve the stored settings", async () => (await getSettings()).source === "database");
+  expectEq("the API answers the imported settings from the database", await getSettings(), { status: 200, source: "database", staleDays: 30 });
+  await waitFor("settings.json to be renamed", () => !fs.existsSync(settingsFile), 30_000);
+  expectEq("settings.json is settings.json.imported on the host", [fs.existsSync(settingsFile), JSON.parse(fs.readFileSync(`${settingsFile}.imported`, "utf8"))], [false, { staleDays: 30 }]);
+
+  // Two servers starting together on a fresh database, then toy subsystems that fail, each in a database of its own.
+  inDb("createdb", "-U", "audit_manager", "am_pair");
+  const pair = inServer(bringUpServers, { database: "am_pair", servers: 2 });
+  expectEq("both servers find both subsystems ready", pair.statuses, ["ready", "ready", "ready", "ready"]);
+  expectEq("one server created each schema, the other found it ready", pair.logs,
+    [readyLine("board", "created"), readyLine("board", "ready"), readyLine("evidence", "created"), readyLine("evidence", "ready")]);
+  expectEq("one version row per schema and one settings row",
+    psql("SELECT (SELECT count(*) FROM evidence.schema_version), (SELECT count(*) FROM board.schema_version), (SELECT count(*) FROM board.settings)", "am_pair"), "1|1|1");
+
+  inDb("createdb", "-U", "audit_manager", "am_toy");
+  const toy = inServer(migrationFailures, { database: "am_toy" });
+  expectEq("the toy subsystem starts at version 1", toy.created.status, "ready");
+  expectEq("a failing migration statement is unsupported-schema, the step named", [toy.failed.status, toy.failed.logs],
+    ["unsupported-schema", ['toy database: unsupported-schema: toy migration 2 failed: column "no_such_column" does not exist; nothing was changed']]);
+  expectEq("the failed migration is rolled back whole", toy.afterFailure, { version: [1], tables: ["kept", "schema_version"] });
+  expectEq("the migrating connection was terminated", toy.terminated, true);
+  expectEq("a connection cut during a migration is unavailable, not unsupported-schema",
+    [toy.cut.status, toy.cut.logs.length, toy.cut.logs[0]?.startsWith("cut database is unavailable, will retry: "), toy.cut.logs.join().includes("unsupported-schema")],
+    ["unavailable", 1, true, false]);
+  expectEq("nothing of the cut migration remains", toy.cutSchemas, 0);
+
   expectEq("the skill's run stored with every child row of its package", counts(M.evidenceId),
     Object.fromEntries(["runs", ...CHILD_TABLES].map((t) => [t, (mFacts[t] ?? []).length])));
   expectEq("the lost shard is stored as dispatched with its missing-evidence issue",
-    psql(`SELECT s.status || '|' || i.code FROM shards s JOIN issues i ON i.e = s.e AND i.dim = s.dim WHERE s.e = '${M.evidenceId}' AND s.phase = 'actual' AND s.dim = 'security'`),
+    psql(`SELECT s.status || '|' || i.code FROM evidence.shards s JOIN evidence.issues i ON i.e = s.e AND i.dim = s.dim WHERE s.e = '${M.evidenceId}' AND s.phase = 'actual' AND s.dim = 'security'`),
     "dispatched|evidence_missing");
 
   // 1. One package through the whole path.
@@ -188,7 +339,7 @@ async function main() {
   await waitFor("the ingester to take the restaged A", () => !pendingNames().includes(`run-${A}`));
   await waitFor("the ingester to log A unchanged", () => serverLogs().includes(`evidence package run-${A} unchanged`), 30_000);
   expectEq("A still stored exactly once after the restage", counts(A), EXPECTED);
-  expectEq("exactly three runs in the database", psql("SELECT count(*) FROM runs"), "3");
+  expectEq("exactly four runs in the database, the adopted one included", psql("SELECT count(*) FROM evidence.runs"), "4");
 
   // 7. pg_dump / pg_restore round trip into a second database in the same throwaway container.
   const before = fingerprint("audit_manager");
@@ -197,6 +348,26 @@ async function main() {
   inDb("pg_restore", "-U", "audit_manager", "-d", "am_restore_check", "--exit-on-error", "/tmp/am-smoke.dump");
   expectEq("pg_restore brings back every table's rows unchanged", fingerprint("am_restore_check"), before);
   expectEq("the restored copy holds the skill's run whole", counts(M.evidenceId, "am_restore_check"), counts(M.evidenceId));
+
+  // 8. The evidence schema alone, into an empty database: the server recreates the guard the dump does not hold.
+  inDb("pg_dump", "-U", "audit_manager", "-d", "audit_manager", "-n", "evidence", "-Fc", "-f", "/tmp/am-evidence.dump");
+  inDb("createdb", "-U", "audit_manager", "am_evidence_only");
+  inDb("pg_restore", "-U", "audit_manager", "-d", "am_evidence_only", "--exit-on-error", "/tmp/am-evidence.dump");
+  expectEq("the evidence dump restores no guard", tablesIn("public", "am_evidence_only"), "");
+  const alone = inServer(bringUpServers, { database: "am_evidence_only", servers: 1 });
+  expectEq("the restored evidence schema comes up ready", [alone.statuses, alone.logs], [["ready", "ready"], [readyLine("board", "created"), readyLine("evidence", "ready")]]);
+  expectEq("the guard is back at 2", guard("am_evidence_only"), GUARD);
+  expectEq("the evidence rows are unchanged", fingerprint("am_evidence_only"), before);
+
+  // 9. Last, as it leaves evidence unusable: the version 1 dump restored over the running board's database.
+  // In one transaction, so no tick can recreate the guard between the drop of public.schema_version and the dump's own.
+  inDb("pg_restore", "-U", "audit_manager", "-d", "audit_manager", "--clean", "--if-exists", "--single-transaction", "/tmp/am-v1.dump");
+  await waitFor("evidence to be refused within two ticks", () =>
+    serverLogs().includes("evidence database: unsupported-schema: public holds pre-foundation tables"), 15_000);
+  console.log("ok - the running board refuses the restored version 1 tables within two ticks");
+  const put = await fetch(api, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ staleDays: 60 }) });
+  expectEq("the settings still save beside the refused evidence", [put.status, (await put.json()).staleDays], [200, 60]);
+  expectEq("the board schema is untouched", serverLogs().includes("board database: unsupported-schema"), false);
 }
 
 let code = 0;
