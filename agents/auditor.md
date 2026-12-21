@@ -22,8 +22,8 @@ You are an auditor dispatched by `/audit`. Your task is in the dispatch file you
    not a review, and leaves the file uncovered. Finishing a file beats sampling many.
 6. **Order.** Known findings first, as the template says; then files tagged `[changed]`, then `[dependents]`, then `[backfill]`, then `[sample]`, each group
    in list order. On the quick tier and for an untagged list: list order.
-7. **Budget.** Stop reading and write your reply at whichever comes first: about 30 messages that carry tool calls, or about 6,000 lines of file content read
-   with `Read`; grep output does not count toward the 6,000 lines. Stopping on budget is how you avoid compacting, and it is expected: where the dispatch says
+7. **Budget.** Stop reading and write your reply at whichever comes first: about 30 messages that carry tool calls, or about 4,000 lines of file content read
+   with `Read`; grep output does not count toward the 4,000 lines. Stopping on budget is how you avoid compacting, and it is expected: where the dispatch says
    to read every file, files you did not reach are picked up by a later run. On the quick tier, which samples by its template's rule, the budget is simply
    where reading stops.
 8. **Shell hygiene.** Quote every glob and `--include` pattern; the shell is zsh, where an unmatched bare glob is an error.

@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { transcriptUsage } from "../reads.mjs";
-import { assignIds, auditorAgentOf, buildRun, changedSinceOf, siblingRecords, sumUsage } from "../runjson.mjs";
+import { assignIds, auditorAgentOf, buildRun, changedSinceOf, parentSessionOf, siblingRecords, sumUsage } from "../runjson.mjs";
 import { commitManyFiles } from "./helpers.mjs";
 import { renderReport } from "../render-report.mjs";
 import { validateRun } from "../run-schema.mjs";
@@ -481,6 +481,50 @@ test("CLI: an agent id with no transcript warns on stderr, counts zero tokens an
   assert.equal(run.cost.agents, 4, "the id still counts as an agent");
   assert.deepEqual(run.cost.auditors, sumUsage([AUD1, AUD2]), "the missing transcript adds no tokens");
   assert.deepEqual(run.cost.skeptics, transcriptUsage(SK1));
+});
+
+test("parentSessionOf: a subagent transcript maps to its session's own transcript; any other path is null", () => {
+  assert.equal(parentSessionOf("/p/proj/sess-1/subagents/agent-a.jsonl"), "/p/proj/sess-1.jsonl");
+  assert.equal(parentSessionOf("/p/proj/sess-1/agent-a.jsonl"), null);
+  assert.equal(parentSessionOf("/p/proj/sess-1.jsonl"), null);
+});
+
+const ORCH1 = rec("o1", { input_tokens: 50, cache_read_input_tokens: 500, cache_creation_input_tokens: 20, output_tokens: 9 });
+const ORCH2 = withActivity("o2", 900, ["t9"], true);
+
+test("CLI: cost.orchestrator sums the parent session transcript beside the auditors' subagents folder", () => {
+  const fx = stateFixture();
+  fs.writeFileSync(path.join(fx.home, ".claude", "projects", "proj", "sess.jsonl"), ORCH1);
+  const r = runCli(fx);
+  assert.equal(r.status, 0, r.stderr);
+  const run = readOut(fx);
+  assert.deepEqual(validateRun(run), []);
+  assert.deepEqual(run.cost, { agents: 3, auditors: sumUsage([AUD1, AUD2]), skeptics: transcriptUsage(SK1), orchestrator: transcriptUsage(ORCH1) });
+});
+
+test("CLI: cost.orchestrator counts each of two parent sessions once, peakContext the larger", () => {
+  const fx = stateFixture();
+  const projects = path.join(fx.home, ".claude", "projects", "proj");
+  const sess2 = path.join(projects, "sess-2", "subagents");
+  fs.mkdirSync(sess2, { recursive: true });
+  fs.writeFileSync(path.join(sess2, "agent-aud3.jsonl"), AUD2);
+  fs.writeFileSync(path.join(projects, "sess.jsonl"), ORCH1);
+  fs.writeFileSync(path.join(projects, "sess-2.jsonl"), ORCH2);
+  patch(fx, "agents.json", (a) => ({ ...a, auditors: [...a.auditors, "aud3"] }));
+  const r = runCli(fx);
+  assert.equal(r.status, 0, r.stderr);
+  const run = readOut(fx);
+  assert.deepEqual(validateRun(run), []);
+  assert.deepEqual(run.cost.orchestrator, sumUsage([ORCH1, ORCH2]));
+  assert.equal(run.cost.orchestrator.peakContext, 900);
+  assert.deepEqual(run.cost.auditors, sumUsage([AUD1, AUD2, AUD2]));
+});
+
+test("CLI: no parent session transcript leaves cost without orchestrator", () => {
+  const fx = stateFixture();
+  const r = runCli(fx);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal("orchestrator" in readOut(fx).cost, false);
 });
 
 test("CLI: a $STATE without scope.json exits 1, names the missing file and writes nothing", () => {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildShards, fileCost, pickReadSet } from "../budget.mjs";
+import { CEILING_LINES, MAX_SHARDS, SHARD_TARGET_LINES, buildShards, fileCost, pickReadSet } from "../budget.mjs";
 
 const repeat = (n, size) => Array(n).fill(size);
 function fixture({ changed = [], dependents = [], unread = [], stale = [], samplePool = [] }) {
@@ -18,11 +18,15 @@ function fixture({ changed = [], dependents = [], unread = [], stale = [], sampl
   };
 }
 
+test("budget constants: 4,000-line shards, nine of them, so the per-dimension ceiling stays 36,000", () => {
+  assert.deepEqual([SHARD_TARGET_LINES, MAX_SHARDS, CEILING_LINES], [4000, 9, 36000]);
+});
+
 test("cost caps huge files and excludes non-hits, empty and missing files", () => {
-  const lines = { huge: 13000, hit: 9000, other: 9000, empty: 0 };
-  assert.deepEqual(["huge", "empty", "missing"].map((f) => fileCost(f, { lines })), [6000, 0, 0]);
+  const lines = { huge: 10000, hit: 9000, other: 9000, empty: 0 };
+  assert.deepEqual(["huge", "empty", "missing"].map((f) => fileCost(f, { lines })), [4000, 0, 0]);
   const grep = { lines, grep: true, hits: new Set(["hit"]) };
-  assert.deepEqual(["hit", "other"].map((f) => fileCost(f, grep)), [6000, 0]);
+  assert.deepEqual(["hit", "other"].map((f) => fileCost(f, grep)), [4000, 0]);
   assert.deepEqual(buildShards({ files: [], lines }), []);
 });
 
@@ -39,10 +43,11 @@ for (const [waiting, deps, backfill] of [[5, 5, 3], [1, 7, 1]]) {
 
 for (const [name, sizes, count] of [
   ["no reserve without backfill", repeat(20, 2000), 18],
-  ["exact ceiling", repeat(6, 6000), 6],
-  ["fill final shard", [...repeat(5, 6000), 5000, 1000], 7],
-  ["never skip ahead", [...repeat(5, 6000), 5000, 2000, 500], 6],
-  ["fragmentation gives back last pick", repeat(7, 3500), 6],
+  ["exact ceiling", repeat(9, 4000), 9],
+  ["ceiling defers the tenth file", repeat(10, 4000), 9],
+  ["fill final shard", [...repeat(8, 4000), 3000, 1000], 10],
+  ["never skip ahead", [...repeat(8, 4000), 3000, 2000, 500], 9],
+  ["fragmentation gives back last pick", repeat(10, 3500), 9],
 ]) {
   test(name, () => {
     const input = fixture({ changed: sizes });
@@ -50,14 +55,23 @@ for (const [name, sizes, count] of [
     const result = pickReadSet(input);
     assert.deepEqual(result.changed, input.changed.slice(0, count).sort());
     assert.deepEqual(result.deferred, input.changed.slice(count).sort());
-    assert.equal(result.shards.length, 6);
+    assert.equal(result.shards.length, 9);
   });
 }
 
+test("buildShards packs nine 4,000-line files into nine shards, and lets a 3,000 and a 1,000 share the last", () => {
+  for (const sizes of [repeat(9, 4000), [...repeat(8, 4000), 3000, 1000]]) {
+    const input = fixture({ changed: sizes });
+    const shards = buildShards({ ...input, files: input.changed });
+    assert.equal(shards.length, 9);
+    if (sizes.length === 10) assert.deepEqual(shards.at(-1), input.changed.slice(8));
+  }
+});
+
 test("huge file sits alone and costs one shard", () => {
-  const input = fixture({ changed: [13000, 1000] });
+  const input = fixture({ changed: [10000, 1000] });
   assert.deepEqual(pickReadSet(input).shards, [["f001"], ["f002"]]);
-  assert.equal(input.changed.reduce((sum, f) => sum + fileCost(f, input), 0), 7000);
+  assert.equal(input.changed.reduce((sum, f) => sum + fileCost(f, input), 0), 5000);
 });
 
 test("sample includes crossing file unless cost or fragmentation blocks it", () => {
@@ -65,7 +79,7 @@ test("sample includes crossing file unless cost or fragmentation blocks it", () 
     const input = fixture({ samplePool: pool });
     assert.deepEqual(pickReadSet(input).sample, input.samplePool.slice(0, n));
   }
-  for (const changed of [[...repeat(5, 6000), 5900], repeat(6, 5900)]) {
+  for (const changed of [[...repeat(8, 4000), 3900], repeat(9, 3900)]) {
     const input = fixture({ changed, samplePool: [200] });
     const result = pickReadSet(input);
     assert.deepEqual(result.sample, []);
@@ -75,14 +89,14 @@ test("sample includes crossing file unless cost or fragmentation blocks it", () 
 });
 
 test("grep charges hits only and samples non-hits by lines in shard one", () => {
-  const input = fixture({ changed: [...repeat(7, 6000), ...repeat(50, 1000)], samplePool: repeat(20, 100) });
-  const result = pickReadSet({ ...input, grep: true, hits: new Set(input.changed.slice(0, 7)) });
-  assert.deepEqual(result.deferred, ["f007"]);
+  const input = fixture({ changed: [...repeat(10, 4000), ...repeat(50, 1000)], samplePool: repeat(20, 100) });
+  const result = pickReadSet({ ...input, grep: true, hits: new Set(input.changed.slice(0, 10)) });
+  assert.deepEqual(result.deferred, ["f010"]);
   assert.deepEqual(result.sample, input.samplePool.slice(0, 3));
   assert.deepEqual(result.skipped, input.samplePool.slice(3));
-  assert.deepEqual(result.shards[0], ["f001", ...input.changed.slice(7), ...result.sample]);
-  assert.equal(result.shards.length, 6);
-  assert.deepEqual(buildShards({ ...input, files: ["f008"], grep: true, hits: new Set() }), [["f008"]]);
+  assert.deepEqual(result.shards[0], ["f001", ...input.changed.slice(10), ...result.sample]);
+  assert.equal(result.shards.length, 9);
+  assert.deepEqual(buildShards({ ...input, files: ["f011"], grep: true, hits: new Set() }), [["f011"]]);
 });
 
 test("seeded fixtures partition scope deterministically within both budgets", () => {
@@ -97,8 +111,8 @@ test("seeded fixtures partition scope deterministically within both budgets", ()
     const picked = [...changed, ...dependents, ...unread, ...stale, ...sample];
     assert.deepEqual(shards.flat().sort(), picked.sort());
     assert.deepEqual([...picked, ...skipped, ...deferred].sort(), Object.keys(input.lines).sort());
-    assert.ok(shards.length <= 6);
-    assert.ok(picked.reduce((n, f) => n + Math.min(input.lines[f], 6000), 0) <= 36000);
-    for (const shard of shards) assert.ok(shard.length === 1 || shard.reduce((n, f) => n + input.lines[f], 0) <= 6000);
+    assert.ok(shards.length <= 9);
+    assert.ok(picked.reduce((n, f) => n + Math.min(input.lines[f], 4000), 0) <= 36000);
+    for (const shard of shards) assert.ok(shard.length === 1 || shard.reduce((n, f) => n + input.lines[f], 0) <= 4000);
   }
 });

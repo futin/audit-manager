@@ -110,7 +110,7 @@ export type Run = {
   dimensions: Record<string, DimensionResult>;
   findings: Finding[];
   /** Null on imported records (`legacy-chain.mjs`). */
-  cost?: { agents: number; auditors: AgentUsage; skeptics: AgentUsage; auditorAgent?: string } | null;
+  cost?: { agents: number; auditors: AgentUsage; skeptics: AgentUsage; auditorAgent?: string; orchestrator?: AgentUsage } | null;
   /** The repo's state as of this run (`skills/audit/state.mjs`): every dimension's latest measurement plus one overall. Absent on older records. */
   state?: RepoState;
 };

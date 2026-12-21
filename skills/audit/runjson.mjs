@@ -4,8 +4,8 @@
 //
 // CLI: node runjson.mjs --state <dir> --out <audits/…-audit.json>
 //   reads scope.json, coverage-stats.json, priors-routed.json, findings.json, grades.json, census.json, manifest.json, report-extras.json and
-//   agents.json from <dir>, sums token cost from the transcripts of the agent ids in agents.json, validates, and writes <out>. Exits 1 without
-//   writing when the run is invalid or a routed prior finding is missing from findings.json (every prior lands somewhere — spec "Dropped findings").
+//   agents.json from <dir>, sums token cost from the transcripts of the agent ids in agents.json (and of the sessions that dispatched them), validates,
+//   and writes <out>. Exits 1 without writing when the run is invalid or a routed prior finding is missing from findings.json (every prior lands somewhere — spec "Dropped findings").
 import fs from "node:fs";
 import path from "node:path";
 
@@ -148,19 +148,38 @@ export function auditorAgentOf(types) {
   return distinct.length === 0 ? undefined : distinct.length === 1 ? distinct[0] : "mixed";
 }
 
+/**
+ * The transcript of the session that dispatched a subagent: `<projects>/<project>/<session>/subagents/agent-<id>.jsonl` belongs to
+ * `<projects>/<project>/<session>.jsonl`. Null for a path that is not directly inside a `subagents` folder.
+ */
+export function parentSessionOf(transcript) {
+  const dir = path.dirname(transcript);
+  return path.basename(dir) === "subagents" ? path.dirname(dir) + ".jsonl" : null;
+}
+
+/**
+ * Token cost of the run's agents, and of the orchestrating session(s) that dispatched them: `orchestrator` sums each distinct parent session transcript
+ * of an auditor or skeptic once (a resumed run has two), and is absent when none exists on disk (a Codex run, a moved transcript). It is a snapshot of that
+ * session as of this script's run, so the steps after it are not counted (docs/subsystems/run-json.md §Cost).
+ */
 function agentCost(agents) {
-  const usageOf = (ids) => sumUsage(ids.map((id) => {
-    const file = findTranscript(id);
-    if (!file) {
-      process.stderr.write(`runjson: no transcript for agent ${id}; its tokens are not counted\n`);
-      return "";
-    }
-    return fs.readFileSync(file, "utf8");
-  }));
   const auditors = agents.auditors ?? [];
   const skeptics = agents.skeptics ?? [];
+  const files = new Map();
+  for (const id of [...auditors, ...skeptics]) {
+    if (files.has(id)) continue;
+    const file = findTranscript(id);
+    if (!file) process.stderr.write(`runjson: no transcript for agent ${id}; its tokens are not counted\n`);
+    files.set(id, file);
+  }
+  const usageOf = (ids) => sumUsage(ids.map((id) => (files.get(id) ? fs.readFileSync(files.get(id), "utf8") : "")));
+  const parents = [...new Set([...files.values()].filter(Boolean).map(parentSessionOf).filter(Boolean))].filter((p) => fs.existsSync(p));
   const auditorAgent = auditorAgentOf(auditors.map(agentTypeOf));
-  return { agents: auditors.length + skeptics.length, auditors: usageOf(auditors), skeptics: usageOf(skeptics), ...(auditorAgent === undefined ? {} : { auditorAgent }) };
+  return {
+    agents: auditors.length + skeptics.length, auditors: usageOf(auditors), skeptics: usageOf(skeptics),
+    ...(auditorAgent === undefined ? {} : { auditorAgent }),
+    ...(parents.length ? { orchestrator: sumUsage(parents.map((p) => fs.readFileSync(p, "utf8"))) } : {}),
+  };
 }
 
 /**

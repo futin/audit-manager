@@ -58,7 +58,8 @@ const USAGE_KEYS = ["inputTotal", "input", "cacheRead", "cacheCreation", "output
 
 /**
  * Problems with `cost`, as sentences: absent or null is fine (imported records carry null); otherwise `agents` and every `auditors` / `skeptics` token
- * field must be a number of at least 0, so the board's `inputTokensOf` never reads a field that is not there.
+ * field must be a number of at least 0, so the board's `inputTokensOf` never reads a field that is not there. `orchestrator` is optional (older records and
+ * runs without a parent session transcript lack it) and, when present, follows the same rule.
  * @param {unknown} cost
  * @returns {string[]}
  */
@@ -67,8 +68,9 @@ function costErrors(cost) {
   if (!isObject(cost)) return ["cost must be an object or null"];
   const errors = [];
   if (!isCount(cost.agents)) errors.push("cost.agents must be a number of at least 0");
-  for (const side of ["auditors", "skeptics"]) {
+  for (const side of ["auditors", "skeptics", "orchestrator"]) {
     const usage = cost[side];
+    if (side === "orchestrator" && usage === undefined) continue;
     if (!isObject(usage)) {
       errors.push(`cost.${side} must be an object of token counts`);
       continue;
