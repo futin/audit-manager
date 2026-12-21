@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react';
+import { createContext, useContext, useSyncExternalStore } from 'react';
 import { isDay } from '../../../shared/derive';
 import { BOARD_SETTING_VALUES } from '../../../shared/settings';
 import type { BoardSettings } from '../../../shared/types';
@@ -71,6 +71,18 @@ export function parseRoute(hash: string): Route {
   if (parts[2] === 'run' && parts.length === 4) return { view: 'run', rowId, runId: parts[3] };
   if (parts[2] === 'run' && parts.length === 6 && parts[4] === 'f') return { view: 'run', rowId, runId: parts[3], findingId: parts[5] };
   return OVERVIEW;
+}
+
+/**
+ * The reader's picked Overview sort, `null` until one is picked; `Shell` provides it. Every in-app link back to the Overview reads it through
+ * `useOverviewHref`, so arriving there puts `?sort=` in the URL and a reload or a copied URL keeps the pick.
+ */
+export const OverviewSortContext = createContext<BoardSettings['overviewSort'] | null>(null);
+
+/** The href of an in-app link to the Overview: `#/?sort=<pick>` once the reader picked a sort, the bare `#/` (the saved setting governs) before. */
+export function useOverviewHref(): string {
+  const sort = useContext(OverviewSortContext);
+  return routeHref(sort ? { view: 'overview', sort } : { view: 'overview' });
 }
 
 export function routeHref(route: Route): string {

@@ -1,4 +1,6 @@
-import { parseRoute, routeHref, type Route } from '../../client/src/lib/route';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { OverviewSortContext, parseRoute, routeHref, useOverviewHref, type Route } from '../../client/src/lib/route';
 import { BOARD_SETTING_VALUES } from '../../shared/settings';
 
 describe('route', () => {
@@ -76,5 +78,17 @@ describe('route', () => {
 
   it.each([...BOARD_SETTING_VALUES.trendsRange])('round-trips every shared trendsRange value: %s', (preset) => {
     expect(parseRoute(`#/r/a/trends?range=${preset}`)).toEqual({ view: 'trends', rowId: 'a', range: { preset } });
+  });
+});
+
+describe('useOverviewHref', () => {
+  function Probe() {
+    return createElement('a', { href: useOverviewHref() });
+  }
+  it('links to the bare #/ while no sort was picked', () => {
+    expect(renderToStaticMarkup(createElement(Probe))).toBe('<a href="#/"></a>');
+  });
+  it('carries the picked sort as #/?sort=<pick>', () => {
+    expect(renderToStaticMarkup(createElement(OverviewSortContext.Provider, { value: 'name' }, createElement(Probe)))).toBe('<a href="#/?sort=name"></a>');
   });
 });

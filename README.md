@@ -78,7 +78,8 @@ hover shows the `stopCommand` that stops a loop from a terminal. The board write
 audited repo.
 
 Both ports are published on `127.0.0.1` only. To reach the board from a phone on your tailnet, run `pnpm run tailnet` (`status` and `down` are the other
-subcommands); it serves the same port number over Tailscale.
+subcommands); it serves the same port number over Tailscale. Over the tailnet the board is read-only — Run, Settings changes and repo removal answer 403
+there and work only on this machine.
 
 A repo appears on the board once it is registered. `/audit` registers the repo it audits (a linked git worktree registers as its main checkout); to do it
 by hand (a folder under the OS temp dir is refused while `AM_HOME` is unset):

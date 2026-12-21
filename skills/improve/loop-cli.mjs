@@ -24,6 +24,8 @@ const USAGE =
 /** How long an ended run stays under AM_HOME, counted from its last activity (docs/subsystems/improve-json.md, "Retention"). */
 const PRUNE_DAYS = 30;
 const PRUNE_DAYS_MAX = 3650;
+// How many ids `start` tries in one second: the plain one, then `-2` … `-9`.
+const MAX_LOOP_ID_N = 9;
 
 const roundOf = (loop) => loop.step?.round ?? loop.rounds.at(-1)?.n ?? 0;
 const unfinishedLine = ({ dir, loop }) =>
@@ -157,22 +159,32 @@ export async function cliMain(argv, deps) {
     if (refusal) return refuse(refusal, allowAutoMerge, 1);
     const tip = defaultTip(repoDir, runner);
     if (tip.error) return refuse(tip.error, allowAutoMerge, 1);
-    const loopId = newLoopId(new Date(now()), req.dimension, tip.sha);
-    const dir = loopDir(home, loopId);
-    writeLoop(dir, {
-      schema: SCHEMA,
-      loopId,
-      repo,
-      dimension: req.dimension,
-      target: req.target,
-      maxRounds: req.maxRounds,
-      status: "round",
-      rounds: [],
-      stopCommand: `node ${self} abandon --loop ${dir}`,
-      ...(gate.file ? { launch: v.launch } : {}),
-      allowAutoMerge,
-      startedAt: new Date(now()).toISOString(),
-    });
+    // The loop dir is reserved with createLoop, never overwritten: two clones of one repo pass every per-clone guard above independently, so a second
+    // clone starting the same dimension in the same second takes the next free `-<n>` id, while the same clone there is a duplicate racing the first.
+    let loopId;
+    let dir;
+    for (let n = 1; ; n++) {
+      if (n > MAX_LOOP_ID_N) return refuse(`loop ids ${newLoopId(new Date(now()), req.dimension, tip.sha)}…-${MAX_LOOP_ID_N} are all taken: try again`, allowAutoMerge, 1);
+      loopId = newLoopId(new Date(now()), req.dimension, tip.sha, n);
+      dir = loopDir(home, loopId);
+      const { created } = createLoop(dir, {
+        schema: SCHEMA,
+        loopId,
+        repo,
+        dimension: req.dimension,
+        target: req.target,
+        maxRounds: req.maxRounds,
+        status: "round",
+        rounds: [],
+        stopCommand: `node ${self} abandon --loop ${dir}`,
+        ...(gate.file ? { launch: v.launch } : {}),
+        allowAutoMerge,
+        startedAt: new Date(now()).toISOString(),
+      });
+      if (created) break;
+      // An unreadable loop.json is not this clone's: it reads as another's, and the next id is tried.
+      if (readLoop(dir).loop?.repo === repo) return refuse(existingLoopLine(dir, { kill }), allowAutoMerge, 1);
+    }
     autoPrune({ home, runner, now, error });
     const { pid, logFile } = spawnDriver(dir);
     recordPid(dir, pid);

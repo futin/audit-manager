@@ -22,6 +22,8 @@ test("amHome follows AM_HOME, else ~/.audit-manager", () => {
 test("loopDir and newLoopId", () => {
   assert.equal(loopDir("/h", "id"), path.join("/h", "improve", "id"));
   assert.equal(newLoopId(new Date("2026-12-04T09:05:07Z"), "docs", "1ddbded9aaaa"), "20261204T090507-docs-1ddbded");
+  assert.equal(newLoopId(new Date("2026-12-04T09:05:07Z"), "docs", "1ddbded9aaaa", 1), "20261204T090507-docs-1ddbded");
+  assert.equal(newLoopId(new Date("2026-12-04T09:05:07Z"), "docs", "1ddbded9aaaa", 2), "20261204T090507-docs-1ddbded-2");
 });
 
 test("validateLoop accepts the doc's example and rejects the absence of each checked field", () => {

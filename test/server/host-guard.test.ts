@@ -1,4 +1,4 @@
-import { isAllowedHost } from '../../server/src/host-guard';
+import { isAllowedHost, isRemoteWrite } from '../../server/src/host-guard';
 
 describe('isAllowedHost', () => {
   it.each([
@@ -26,4 +26,24 @@ describe('isAllowedHost', () => {
       expect(isAllowedHost(host)).toBe(false);
     }
   );
+});
+
+describe('isRemoteWrite', () => {
+  it.each<[string, Record<string, string>]>([
+    ['POST', { 'x-forwarded-for': '100.64.0.2' }],
+    ['PUT', { 'tailscale-user-login': 'a@b' }],
+    ['DELETE', { 'x-forwarded-host': 'box.tail1.ts.net' }],
+    // Any value counts, empty included: the proxy marking the request as forwarded is the signal, not what it says.
+    ['POST', { 'x-forwarded-for': '' }]
+  ])('treats %s with %j as a remote write', (method, headers) => {
+    expect(isRemoteWrite(method, headers)).toBe(true);
+  });
+
+  it.each(['GET', 'HEAD', 'OPTIONS'])('lets a forwarded %s through as a read', (method) => {
+    expect(isRemoteWrite(method, { 'x-forwarded-for': '100.64.0.2' })).toBe(false);
+  });
+
+  it('lets a POST with no forwarding header through as a local write', () => {
+    expect(isRemoteWrite('POST', { host: 'localhost:4323', 'content-type': 'application/json' })).toBe(false);
+  });
 });

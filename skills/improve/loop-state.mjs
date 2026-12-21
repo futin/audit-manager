@@ -16,10 +16,13 @@ export const amHome = (env = process.env) => path.dirname(registryFile(env));
 /** A loop's state directory. */
 export const loopDir = (home, loopId) => path.join(home, "improve", loopId);
 
-/** `<YYYYMMDDTHHMMSS>-<dim>-<7-char commit>`, the time in UTC. */
-export function newLoopId(date, dim, sha) {
+/**
+ * `<YYYYMMDDTHHMMSS>-<dim>-<7-char commit>`, the time in UTC; `n` of 2 or more appends `-<n>`, the id `start` takes when another clone already holds the
+ * plain one in that second.
+ */
+export function newLoopId(date, dim, sha, n = 1) {
   const stamp = date.toISOString().slice(0, 19).replace(/[-:]/g, "");
-  return `${stamp}-${dim}-${String(sha).slice(0, 7)}`;
+  return `${stamp}-${dim}-${String(sha).slice(0, 7)}${n >= 2 ? `-${n}` : ""}`;
 }
 
 /** The loop's firm read threshold: the recorded `target.readPct`, or the default for a loop an older driver wrote. */
@@ -68,7 +71,7 @@ export function writeLoop(dir, loop) {
 
 /**
  * Creates `<dir>/loop.json` only when none is there: the temp file is hard-linked to `loop.json`, which fails with EEXIST instead of replacing a loop another
- * `measure` already made, then removed. `{ created: true }`, or `{ created: false }` when a loop.json already existed (left untouched); other errors throw.
+ * `start` or `measure` already made, then removed. `{ created: true }`, or `{ created: false }` when a loop.json already existed (left untouched); other errors throw.
  */
 export function createLoop(dir, loop) {
   fs.mkdirSync(dir, { recursive: true });

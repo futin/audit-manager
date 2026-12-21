@@ -245,6 +245,15 @@ describe('launch routes', () => {
       expect(lib.isRepoBusy(home, repo, new Date())).toMatchObject({ busy: true, launchId: record.launchId, loopId: 'M1' });
     });
 
+    it('a spawn whose 200 reply is cut off answers 200 and leaves the record starting, not failed', async () => {
+      routes['POST /api/spawn'] = { status: 200, cut: true };
+      const res = await http().post(`/api/rows/${id}/launches`).send(measure).expect(200);
+      const [record] = launches();
+      expect(res.body).toEqual({ launchId: record.launchId });
+      expect(record.status).toBe('starting');
+      expect(record.reason).toBeUndefined();
+    });
+
     it('hostile or out-of-vocabulary bodies are 400, an unknown row 404, a foreign Host 403', async () => {
       const bad = [{}, 'x', null, { ...measure, kind: '../x' }, { ...measure, model: 'gpt' }, { ...measure, dims: ['nope'] }, { ...measure, dims: [] }, { kind: 'improve', surface: 'desktop' }, { kind: 'improve', surface: 'dashboard', dim: 'tests', target: 50, rounds: 2 }, { ...measure, surface: 'desktop' }];
       for (const b of bad) await http().post(`/api/rows/${id}/launches`).send(b as never).expect(400);
