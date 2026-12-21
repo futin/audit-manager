@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Coverage — one anchor run's reads: summary, plan vs actual, files, one file, next run</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--frame:#e9e9e7;--board:#f4f4f3;--steel:#ededec;--strip:#fff;--strip-hi:#f2f2f1;--hairline:#eaeae8;--hairline2:#dcdcda;--ink:#131313;--ink2:#525252;--ink3:#6b6b6b;--green:#38631a;--green-solid:#7dc242;--amber:#c4761f;--amber-ink:#8a5214;--red:#b03b28;--mustard-ink:#6b5a10;--t-green:#eef6e6;--t-amber:#fbf1e4;--t-red:#fbe9e5;--t-must:#f6f1d9;--f0:#f4f4f3;--f1:#cfe3bd;--f2:#efd98e;--f4:#e5a660;--f10:#b9503a}
+*{box-sizing:border-box}
+body{margin:0;font-family:'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased;background:var(--frame)}
+a{color:inherit;text-decoration:none}a:hover{color:var(--ink)}
+button{font:inherit;color:inherit}
+.sp{flex:1}
+.row{display:flex;align-items:center;gap:8px}
+.wrap{flex-wrap:wrap}
+.col{display:flex;flex-direction:column;gap:8px}
+.muted{color:var(--ink3)}.ink2{color:var(--ink2)}.xs{font-size:11px}.sm{font-size:12px}.b{font-weight:600}
+.num{font-variant-numeric:tabular-nums}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px}
+.sheet{padding:28px;display:flex;flex-direction:column;gap:28px}
+.sh{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.sh h1{margin:0;font-size:26px;font-weight:700;letter-spacing:-.015em}
+.sh p{margin:0;font-size:13px;color:var(--ink2)}
+.ob{display:flex;flex-direction:column;gap:10px}
+.obh{display:flex;align-items:center;gap:10px}
+.obh .L{width:28px;height:28px;border-radius:8px;background:var(--ink);color:#fff;font-weight:700;font-size:14px;display:inline-flex;align-items:center;justify-content:center}
+.obh b{font-size:16px;font-weight:600}
+.obh span.d{font-size:12.5px;color:var(--ink3)}
+.well{background:var(--board);border-radius:20px;padding:22px;display:flex;flex-direction:column;gap:16px;min-width:0}
+.pane{background:var(--strip);border:1px solid var(--hairline);border-radius:14px;padding:16px;min-width:0;display:flex;flex-direction:column;gap:12px}
+.pt{font-size:15px;font-weight:600}
+.pill{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:600;background:var(--strip-hi);color:var(--ink2);white-space:nowrap}
+.pill.r{background:var(--t-red);color:var(--red)}.pill.a{background:var(--t-amber);color:var(--amber-ink)}.pill.g{background:var(--t-green);color:var(--green)}.pill.k{background:var(--ink);color:#fff}.pill.o{background:transparent;box-shadow:inset 0 0 0 1px var(--hairline2)}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none;background:var(--ink3)}.dot.g{background:var(--green-solid)}.dot.a{background:var(--amber)}.dot.r{background:var(--red)}.dot.o{background:transparent;box-shadow:inset 0 0 0 1.5px var(--ink3)}
+.gr{width:22px;height:20px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:11px;flex:none}
+.gG{background:var(--t-green);color:var(--green)}.gC{background:var(--t-must);color:var(--mustard-ink)}.gD{background:var(--t-amber);color:var(--amber-ink)}
+.chip{height:32px;padding:0 12px;border-radius:10px;border:1px solid var(--hairline2);background:var(--strip);font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;cursor:pointer}
+.chip.s{height:28px;padding:0 10px;font-size:12.5px}
+.chip.on{border-color:var(--ink);box-shadow:0 0 0 3px rgba(19,19,19,.08)}
+.chip.k{background:var(--ink);color:#fff;border-color:var(--ink)}
+.chip .n{font-size:11px;font-weight:700;color:var(--ink3)}
+.chip.k .n{color:#cfcfcf}
+.chip .lbl{color:var(--ink3);font-weight:500}
+.seg{display:inline-flex;background:var(--steel);border-radius:10px;padding:3px;gap:2px;flex-wrap:wrap}
+.seg>a,.seg>button{height:26px;padding:0 10px;border-radius:8px;border:0;background:transparent;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500;color:var(--ink2);cursor:pointer}
+.seg>a.on,.seg>button.on{background:var(--strip);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.seg .n{font-size:11px;color:var(--ink3);font-weight:600}
+.ib{width:32px;height:32px;border-radius:10px;border:1px solid var(--hairline2);background:var(--strip);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;color:var(--ink2);flex:none}
+svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.crumb{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink3)}
+.title{font-size:22px;font-weight:600;letter-spacing:-.01em}
+.hd{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px}
+.hd-t{min-width:0;flex:1 1 220px}
+.stats{display:grid;gap:6px;grid-template-columns:repeat(auto-fit,minmax(118px,1fr))}
+.st{background:var(--board);border-radius:10px;padding:9px 10px 8px;display:flex;flex-direction:column;gap:2px;min-width:0;position:relative;border:0;text-align:left;cursor:pointer}
+.st.w{background:var(--strip);border:1px solid var(--hairline)}
+.st.on{box-shadow:inset 0 0 0 1.5px var(--ink)}
+.st>b{font-size:18px;font-weight:700;line-height:1.15;letter-spacing:-.01em;white-space:nowrap}
+.st>b>i{font-style:normal;font-size:12px;font-weight:500;color:var(--ink3);letter-spacing:0}
+.st>span{font-size:10.5px;color:var(--ink3);white-space:nowrap}
+.st>em{font-style:normal;font-size:10.5px;font-weight:600}
+.bar{display:block;height:6px;border-radius:99px;background:var(--steel);overflow:hidden;min-width:40px;position:relative}
+.bar>i{display:block;height:100%;border-radius:99px;background:var(--ink2)}
+.bar.lg{height:10px}
+.stack{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--steel);gap:1px}
+.stack>i{display:block;height:100%}
+.f0{background:var(--f0);box-shadow:inset 0 0 0 1px var(--hairline2)}.f1{background:var(--f1)}.f2{background:var(--f2)}.f4{background:var(--f4)}.f10{background:var(--f10)}
+.sw{width:12px;height:12px;border-radius:3px;display:inline-block;flex:none}
+.tbl{display:grid;min-width:0}
+.tbl>div{padding:9px 8px;border-bottom:1px solid var(--hairline);font-size:12.5px;display:flex;align-items:center;gap:6px;min-width:0;white-space:nowrap}
+.tbl>.h{font-size:10.5px;font-weight:600;letter-spacing:.04em;color:var(--ink3);text-transform:uppercase;padding-top:4px;padding-bottom:6px}
+.tbl>.r{justify-content:flex-end;font-variant-numeric:tabular-nums}
+.tbl>.sel{background:var(--strip-hi)}
+.tbl>.sub{background:#fafaf9}
+.tbl>.dim{color:var(--ink3)}
+.ell{overflow:hidden;text-overflow:ellipsis}
+.blk{border-radius:12px;padding:12px 14px;background:var(--board);display:flex;flex-direction:column;gap:6px}
+.blk h4{margin:0;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--ink3);display:flex;align-items:center;gap:6px}
+.blk p{margin:0;font-size:13px;line-height:1.55;color:var(--ink2)}
+.blk.warn{background:var(--t-amber)}.blk.warn h4{color:var(--amber-ink)}.blk.warn p{color:#5f3b10}
+.blk.ok{background:var(--t-green)}.blk.ok h4{color:var(--green)}.blk.ok p{color:#2c4d15}
+.blk.no{background:var(--t-red)}.blk.no h4{color:var(--red)}.blk.no p{color:#7c2a1c}
+code.k{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;background:rgba(19,19,19,.07);padding:1px 5px;border-radius:5px;color:var(--ink);white-space:nowrap}
+.cmd{display:flex;align-items:center;gap:10px;background:var(--ink);color:#e9e9e7;border-radius:10px;padding:10px 12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;min-width:0}
+.cmd>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.cmd>button{height:26px;padding:0 10px;border-radius:7px;border:1px solid #444;background:#232323;color:#fff;font-size:11.5px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:600;cursor:pointer;flex:none}
+.mh{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);text-transform:uppercase}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.lg{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:11.5px;color:var(--ink2)}
+.lg>span{display:inline-flex;align-items:center;gap:5px}
+.hint{font-size:11.5px;color:var(--ink3);line-height:1.5}
+</style>
+</helmet>
+<div class="sheet">
+  <style>
+    .obh b{white-space:nowrap}
+    .cv{display:flex;gap:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
+    .code{flex:1;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;position:relative}
+    .cl{display:flex;align-items:stretch;height:20px;line-height:20px;white-space:pre}
+    .cl .ln{width:62px;flex:none;text-align:right;padding-right:10px;color:var(--ink3);background:#fafaf9;border-right:1px solid var(--line)}
+    .cl .cc{width:38px;flex:none;text-align:center;font-size:11px;color:var(--ink);border-right:1px solid rgba(0,0,0,.06)}
+    .cl .tx{flex:1;padding-left:14px;overflow:hidden;text-overflow:ellipsis}
+    .f1t .tx{background:color-mix(in srgb,var(--f1) 38%,#fff)}
+    .f2t .tx{background:color-mix(in srgb,var(--f2) 38%,#fff)}
+    .f4t .tx{background:color-mix(in srgb,var(--f4) 32%,#fff)}
+    .f10t .tx{background:color-mix(in srgb,var(--f10) 25%,#fff)}
+    .f0t .tx{background:repeating-linear-gradient(135deg,#fff 0 6px,#f6f4f1 6px 12px)}
+    .cl.hov{outline:2px solid var(--ink);outline-offset:-2px;position:relative;z-index:1}
+    .rail{width:26px;flex:none;border-left:1px solid var(--line);position:relative;background:#fafaf9;padding:4px 6px}
+    .rail .mm{position:relative;height:100%;border-radius:4px;overflow:hidden}
+    .tip{position:absolute;left:420px;top:204px;background:var(--ink);color:#fff;font-family:'Hanken Grotesk',sans-serif;font-size:12px;padding:5px 10px;border-radius:8px;white-space:nowrap;z-index:3;box-shadow:0 6px 18px rgba(0,0,0,.18)}
+    .pop{position:absolute;left:300px;top:206px;width:430px;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.14);padding:12px 14px;z-index:3;font-family:'Hanken Grotesk',sans-serif;font-size:13px;white-space:normal;line-height:1.45}
+  </style>
+  <div class="sh"><h1>Repo › Coverage</h1><p>Spec 2026-12-18 audit observability §6. Picks of the 21 Dec round: header A, summary B, plan B, files B, one file redrawn as the whole file (source read from git), next run A. Sample: claude-agents-dashboard, deep run of Wed 17 Dec.</p></div>
+
+  <section class="ob">
+    <div class="obh"><b>Header</b><span class="d">Anchor run as on Run, range as a segment, filters as chips.</span></div>
+    <div class="well">
+      <div class="crumb"><a href="Main.dc.html">Overview</a><span>/</span><span class="ink2">claude-agents-dashboard</span></div>
+      <div class="hd">
+        <div class="hd-t"><div class="title">claude-agents-dashboard</div><div class="mono muted" style="margin-top:3px">commit 6fbdf34 · clean · scope .</div></div>
+        <div class="row"><button class="ib" type="button" aria-label="Older run"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 4.5 6 8l3.5 3.5"/></svg></button><button class="chip" type="button" style="min-width:230px">Wed 17 Dec · 14:32 · deep<span class="sp"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></button><button class="ib" type="button" aria-label="Newer run"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 4.5 10 8l-3.5 3.5"/></svg></button></div>
+        <nav class="seg" aria-label="Repo views"><a href="State.dc.html">State</a><a href="Run.dc.html">Run</a><a href="Trends.dc.html">Trends</a><a class="on" href="Coverage.dc.html">Coverage</a></nav>
+      </div>
+      <div class="row wrap" style="gap:10px">
+        <div class="seg" role="group" aria-label="Range"><button class="on" type="button">This run</button><button type="button">Last <b>10</b> deep</button><button type="button">Loop</button></div>
+        <span class="pill g"><span class="dot g"></span>8 of 10 runs have evidence</span>
+        <a class="sm muted" href="#">2 missing ›</a>
+      </div>
+      <div class="row wrap" style="gap:6px">
+        <button class="chip s" type="button"><span class="lbl">Dimension</span> all</button>
+        <button class="chip s" type="button"><span class="lbl">Shard / agent</span> all</button>
+        <button class="chip s on" type="button"><span class="lbl">Confidence</span> observed</button>
+        <button class="chip s" type="button"><span class="lbl">Versions</span> anchor</button>
+        <span style="width:1px;height:20px;background:var(--hairline2);margin:0 4px"></span>
+        <label class="chip s"><input type="checkbox"> + retries</label>
+        <label class="chip s"><input type="checkbox"> + verification</label>
+        <span class="sp"></span><button class="chip s" type="button" style="border-color:transparent;background:transparent">Reset</button>
+      </div>
+      <p class="hint" style="margin:0">Excluded by filters: 3 retry attempts, 11 skeptic calls, inferred reads (2.4k lines). Shown under the totals they leave out.</p>
+    </div>
+    </section>
+
+  <section class="ob">
+    <div class="obh"><b>Summary</b><span class="d">Evidence banner, each metric a bar with its fraction in words, signals as rows that filter the files.</span></div>
+    <div class="well">
+      <div class="blk ok" style="flex-direction:row;align-items:center;gap:10px"><span class="dot g"></span><p><b>Evidence complete.</b> 14 of 14 expected shards have accepted transcripts. Counts below are exact, not lower bounds.</p></div>
+      <div style="display:grid;grid-template-columns:1.4fr 1fr;gap:12px">
+        <div class="pane">
+          <div class="col" style="gap:4px"><div class="row sm"><b>Files touched</b><span class="sp"></span><span class="num">412 of 530 in scope · 78%</span></div><span class="bar lg"><i style="width:78%"></i></span></div>
+          <div class="col" style="gap:4px"><div class="row sm"><b>Unique lines</b><span class="sp"></span><span class="num">38,150 of 62,480 eligible · 61%</span></div><span class="bar lg"><i style="width:61%"></i></span></div>
+          <div class="col" style="gap:4px"><div class="row sm"><b>Repeated occurrences</b><span class="sp"></span><span class="num">9,150 of 47,300 read · 19%</span></div><span class="bar lg"><i style="width:19%;background:var(--f4)"></i></span></div>
+          <div class="col" style="gap:4px"><div class="row sm"><b>Assigned, no observed read</b><span class="sp"></span><span class="num">14 of 318 targets</span></div><span class="bar lg"><i style="width:4.4%;background:var(--amber)"></i></span></div>
+          <div class="row sm" style="border-top:1px solid var(--hairline);padding-top:10px"><b>Usage</b><span class="muted">4.1M tokens · 3.6M cache read · 0.38M cache write · 0.12M output · 14 auditors</span></div>
+        </div>
+        <div class="pane" style="gap:2px">
+          <div class="row"><span class="pt">Signals</span><span class="sp"></span><span class="xs muted">click to filter Files</span></div>
+          <a class="row sm" href="#" style="padding:7px 0;border-bottom:1px solid var(--hairline)"><span>Assigned with no observed read</span><span class="sp"></span><span class="pill a">14</span></a>
+          <a class="row sm" href="#" style="padding:7px 0;border-bottom:1px solid var(--hairline)"><span>Repeated within agent</span><span class="sp"></span><span class="pill">31</span></a>
+          <a class="row sm" href="#" style="padding:7px 0;border-bottom:1px solid var(--hairline)"><span>Outside assignment</span><span class="sp"></span><span class="pill">94</span></a>
+          <a class="row sm" href="#" style="padding:7px 0;border-bottom:1px solid var(--hairline)"><span>Overlap between shards</span><span class="sp"></span><span class="pill">6</span></a>
+          <a class="row sm" href="#" style="padding:7px 0;border-bottom:1px solid var(--hairline)"><span>Reassigned unchanged</span><span class="sp"></span><span class="pill">12</span></a>
+          <a class="row sm" href="#" style="padding:7px 0;border-bottom:1px solid var(--hairline)"><span>Ledger discrepancy</span><span class="sp"></span><span class="pill r">3</span></a>
+          <a class="row sm" href="#" style="padding:7px 0;border-bottom:1px solid var(--hairline)"><span>Stuck</span><span class="sp"></span><span class="pill">4</span></a>
+          <a class="row sm muted" href="#" style="padding:7px 0"><span>Missing evidence</span><span class="sp"></span><span class="pill o">0</span></a>
+        </div>
+      </div>
+      <a class="pane" href="#" style="flex-direction:row;align-items:center;gap:16px"><span class="pt">Next run</span><span class="sm ink2">96 files in 3 shards · 58 unread · 38 sampled · 12 still deferred</span><span class="sp"></span><span class="sm b">Open preview ›</span></a>
+    </div>
+    </section>
+
+  <section class="ob">
+    <div class="obh"><b>Plan versus actual</b><span class="d">A card per dimension: plan on top, actual below, shards with their trace state. Click a card for its files.</span></div>
+    <div class="well">
+      <div class="g3">
+        <div class="pane">
+          <div class="row"><b>fe-be</b><span class="sp"></span><span class="pill a">6 missed</span></div>
+          <div class="col" style="gap:3px"><div class="row xs muted"><span>Plan · 72 files</span><span class="sp"></span><span class="num">3,990 / 4,000 units</span></div><span class="bar"><i style="width:99.7%;background:var(--ink3)"></i></span></div>
+          <div class="col" style="gap:3px"><div class="row xs muted"><span>Read · 66 files</span><span class="sp"></span><span class="num">8,310 lines · 2,940 repeated</span></div><div class="stack" style="height:8px"><i style="width:74%;background:var(--ink2)"></i><i class="f4" style="width:26%"></i></div></div>
+          <div class="row xs"><span class="muted">Ledger credit</span><b>61</b><span class="muted">· observed</span><b>66</b></div>
+          <div class="row" style="gap:6px"><span class="chip s"><span class="dot g"></span>shard 1</span><span class="chip s"><span class="dot a"></span>shard 2 · retry</span><span class="sp"></span><a class="xs b" href="#">Session ›</a></div>
+        </div>
+        <div class="pane">
+          <div class="row"><b>architecture</b><span class="sp"></span><span class="pill a">3 missed</span></div>
+          <div class="col" style="gap:3px"><div class="row xs muted"><span>Plan · 96 files</span><span class="sp"></span><span class="num">3,840 / 4,000 units</span></div><span class="bar"><i style="width:96%;background:var(--ink3)"></i></span></div>
+          <div class="col" style="gap:3px"><div class="row xs muted"><span>Read · 93 files</span><span class="sp"></span><span class="num">11,420 lines · 2,110 repeated</span></div><div class="stack" style="height:8px"><i style="width:84%;background:var(--ink2)"></i><i class="f4" style="width:16%"></i></div></div>
+          <div class="row xs"><span class="muted">Ledger credit</span><b>88</b><span class="muted">· observed</span><b>93</b></div>
+          <div class="row" style="gap:6px"><span class="chip s"><span class="dot g"></span>shard 1</span><span class="chip s"><span class="dot g"></span>shard 2</span><span class="sp"></span><a class="xs b" href="#">Session ›</a></div>
+        </div>
+        <div class="pane" style="background:var(--board);border-style:dashed">
+          <div class="row"><b>tests</b><span class="sp"></span><span class="pill">census only</span></div>
+          <p class="sm muted" style="margin:0;line-height:1.5">No auditor reads by design: no runner, zero tests and no override. Scheduler buckets are kept; assignments, charges and missed reads are suppressed.</p>
+        </div>
+      </div>
+    </div>
+    </section>
+
+  <section class="ob">
+    <div class="obh"><b>Files</b><span class="d">One list; signal chips with counts above it; each row carries a strip of its line bands. A row opens the file below.</span></div>
+    <div class="well">
+      <div class="row wrap" style="gap:6px">
+        <input type="search" aria-label="Search paths" placeholder="Search paths" style="width:240px;height:32px;border:1px solid var(--hairline2);border-radius:10px;padding:0 10px;font:inherit;font-size:13px">
+        <button class="chip s" type="button">Missing evidence <span class="n">0</span></button>
+        <button class="chip s k" type="button">Assigned, no read <span class="n">14</span></button>
+        <button class="chip s" type="button">Overlap <span class="n">6</span></button>
+        <button class="chip s" type="button">Repeated in agent <span class="n">31</span></button>
+        <button class="chip s" type="button">Outside assignment <span class="n">94</span></button>
+        <button class="chip s" type="button">Ledger discrepancy <span class="n">3</span></button>
+        <button class="chip s" type="button">Reassigned unchanged <span class="n">12</span></button>
+        <button class="chip s" type="button">Stuck <span class="n">4</span></button>
+      </div>
+      <div class="pane" style="overflow-x:auto">
+        <div class="row sm muted"><span>14 files · assigned with no observed read</span><span class="sp"></span><span>sort</span><button class="chip s" type="button">Repeats ↓</button></div>
+        <div class="tbl" style="grid-template-columns:minmax(220px,1.6fr) 220px 60px 60px 120px 130px;min-width:860px">
+          <div class="h">File</div><div class="h">Lines (1 → end)</div><div class="h r">Lines</div><div class="h r">Calls</div><div class="h">Plan</div><div class="h">Why no read</div>
+          <div class="mono ell">server/src/runs/run-plan.ts</div><div><div class="stack" style="flex:1;height:10px"><i class="f0" style="width:100%"></i></div></div><div class="r">180</div><div class="r">0</div><div>fe-be · 2</div><div class="muted">trace complete</div>
+          <div class="mono ell">client/src/views/Run/useRun.ts</div><div><div class="stack" style="flex:1;height:10px"><i class="f0" style="width:100%"></i></div></div><div class="r">140</div><div class="r">0</div><div>fe-be · 2</div><div class="muted">trace complete</div>
+          <div class="mono ell">server/src/sessions/attach.ts</div><div><div class="stack" style="flex:1;height:10px"><i class="f0" style="width:100%"></i></div></div><div class="r">96</div><div class="r">1</div><div>architecture · 1</div><div style="color:var(--amber-ink)">failed call only</div>
+          <div class="mono ell">bin/hooks/install.mjs</div><div><div class="stack" style="flex:1;height:10px"><i class="f0" style="width:100%"></i></div></div><div class="r">310</div><div class="r">0</div><div>bugs · 3</div><div class="muted">trace complete</div>
+        </div>
+        <div class="row sm muted" style="border-top:1px solid var(--hairline);padding-top:10px"><span>Other filters keep their strips:</span><span class="mono">run-store.ts</span><div class="stack" style="width:200px;height:10px"><i class="f2" style="width:50%"></i><i class="f1" style="width:25%"></i><i class="f0" style="width:25%"></i></div></div>
+      </div>
+    </div>
+    </section>
+
+  <section class="ob">
+    <div class="obh"><b>One file</b><span class="d">Picking a file in the list opens it whole: each line tinted by how many times agents read it, the count beside its number. The code comes from the mounted repo at the run’s commit.</span></div>
+    <div class="well">
+    <div class="row wrap"><a class="sm muted" href="#">‹ Files</a><span class="mono" style="font-size:14px;font-weight:600">server/src/coverage/ledger.ts</span><span class="pill o mono">6fbdf34</span><span class="sp"></span><span class="pill">4,000 lines</span><span class="pill">3,204 read · 80%</span><span class="pill">796 never read</span><span class="pill a">1,760 re-reads</span></div>
+    <div class="row wrap sm"><span class="dot g"></span><span>Source: the repo at the run’s commit</span><span class="muted mono">git show 6fbdf34:server/src/coverage/ledger.ts</span><span class="sp"></span>
+      <span class="muted">Jump</span><button class="chip s" type="button">↑ unread</button><button class="chip s" type="button">unread ↓</button><button class="chip s" type="button">re-read ↓</button>
+      <span class="seg"><button class="chip on" type="button">All agents</button><button class="chip" type="button">security · 1</button><button class="chip" type="button">fe-be · 1</button><button class="chip" type="button">+4</button></span></div>
+    <div class="cv" style="height:1242px">
+      <div class="code"><div class="cl f4t"><span class="ln">2,662</span><span class="cc f4">4×</span><span class="tx">  }</span></div><div class="cl f4t"><span class="ln">2,663</span><span class="cc f4">4×</span><span class="tx">}</span></div><div class="cl f4t"><span class="ln">2,664</span><span class="cc f4">4×</span><span class="tx">&nbsp;</span></div><div class="cl f4t"><span class="ln">2,665</span><span class="cc f4">4×</span><span class="tx">export function mergeRanges(ranges: LineRange[]): LineRange[] {</span></div><div class="cl f4t"><span class="ln">2,666</span><span class="cc f4">4×</span><span class="tx">  const sorted = [...ranges].sort((a, b) =&gt; a.start - b.start || a.end - b.end);</span></div><div class="cl f4t"><span class="ln">2,667</span><span class="cc f4">4×</span><span class="tx">  const out: LineRange[] = [];</span></div><div class="cl f4t"><span class="ln">2,668</span><span class="cc f4">4×</span><span class="tx">  for (const r of sorted) {</span></div><div class="cl f4t"><span class="ln">2,669</span><span class="cc f4">4×</span><span class="tx">    const last = out[out.length - 1];</span></div><div class="cl f4t"><span class="ln">2,670</span><span class="cc f4">4×</span><span class="tx">    if (last &amp;&amp; r.start &lt;= last.end + 1) {</span></div><div class="cl f4t hov"><span class="ln">2,671</span><span class="cc f4">4×</span><span class="tx">      last.end = Math.max(last.end, r.end);</span></div><div class="tip">read 4× · security · 1 — 3 repeats</div><div class="cl f4t"><span class="ln">2,672</span><span class="cc f4">4×</span><span class="tx">    } else {</span></div><div class="cl f4t"><span class="ln">2,673</span><span class="cc f4">4×</span><span class="tx">      out.push({ ...r });</span></div><div class="cl f4t"><span class="ln">2,674</span><span class="cc f4">4×</span><span class="tx">    }</span></div><div class="cl f4t"><span class="ln">2,675</span><span class="cc f4">4×</span><span class="tx">  }</span></div><div class="cl f4t"><span class="ln">2,676</span><span class="cc f4">4×</span><span class="tx">  return out;</span></div><div class="cl f4t"><span class="ln">2,677</span><span class="cc f4">4×</span><span class="tx">}</span></div><div class="cl f4t"><span class="ln">2,678</span><span class="cc f4">4×</span><span class="tx">&nbsp;</span></div><div class="cl f4t"><span class="ln">2,679</span><span class="cc f4">4×</span><span class="tx"><span style="color:var(--ink3)">// A ledger entry is trusted only when its hash matches the file read now.</span></span></div><div class="cl f4t"><span class="ln">2,680</span><span class="cc f4">4×</span><span class="tx">export function verifyEntry(entry: LedgerEntry, sha: string): Verdict {</span></div><div class="cl f2t"><span class="ln">2,681</span><span class="cc f2">2×</span><span class="tx">  if (entry.sha256 !== sha) {</span></div><div class="cl f2t"><span class="ln">2,682</span><span class="cc f2">2×</span><span class="tx">    return { ok: false, reason: &#x27;hash-mismatch&#x27;, expected: entry.sha256 };</span></div><div class="cl f2t"><span class="ln">2,683</span><span class="cc f2">2×</span><span class="tx">  }</span></div><div class="cl f2t"><span class="ln">2,684</span><span class="cc f2">2×</span><span class="tx">  if (entry.ranges.length === 0) {</span></div><div class="cl f2t"><span class="ln">2,685</span><span class="cc f2">2×</span><span class="tx">    return { ok: false, reason: &#x27;empty-ranges&#x27; };</span></div><div class="cl f2t"><span class="ln">2,686</span><span class="cc f2">2×</span><span class="tx">  }</span></div><div class="cl f2t"><span class="ln">2,687</span><span class="cc f2">2×</span><span class="tx">  return { ok: true };</span></div><div class="cl f2t"><span class="ln">2,688</span><span class="cc f2">2×</span><span class="tx">}</span></div><div class="cl f2t"><span class="ln">2,689</span><span class="cc f2">2×</span><span class="tx">&nbsp;</span></div><div class="cl f2t"><span class="ln">2,690</span><span class="cc f2">2×</span><span class="tx">export function countLines(ranges: LineRange[]): number {</span></div><div class="cl f2t"><span class="ln">2,691</span><span class="cc f2">2×</span><span class="tx">  return mergeRanges(ranges).reduce((n, r) =&gt; n + (r.end - r.start + 1), 0);</span></div><div class="cl f2t"><span class="ln">2,692</span><span class="cc f2">2×</span><span class="tx">}</span></div><div class="cl f2t"><span class="ln">2,693</span><span class="cc f2">2×</span><span class="tx">&nbsp;</span></div><div class="cl f2t"><span class="ln">2,694</span><span class="cc f2">2×</span><span class="tx">export class CoverageLedger {</span></div><div class="cl f2t"><span class="ln">2,695</span><span class="cc f2">2×</span><span class="tx">  private readonly entries = new Map&lt;string, LedgerEntry&gt;();</span></div><div class="cl f2t"><span class="ln">2,696</span><span class="cc f2">2×</span><span class="tx">&nbsp;</span></div><div class="cl f2t"><span class="ln">2,697</span><span class="cc f2">2×</span><span class="tx">  constructor(private readonly root: string, private readonly clock = Date.now) {}</span></div><div class="cl f2t"><span class="ln">2,698</span><span class="cc f2">2×</span><span class="tx">&nbsp;</span></div><div class="cl f2t"><span class="ln">2,699</span><span class="cc f2">2×</span><span class="tx">  record(path: string, sha: string, range: LineRange, agent: AgentId): void {</span></div><div class="cl f2t"><span class="ln">2,700</span><span class="cc f2">2×</span><span class="tx">    const key = normalise(this.root, path);</span></div><div class="cl f1t"><span class="ln">2,701</span><span class="cc f1">1×</span><span class="tx">    const prev = this.entries.get(key);</span></div><div class="cl f1t"><span class="ln">2,702</span><span class="cc f1">1×</span><span class="tx">    const ranges = prev &amp;&amp; prev.sha256 === sha ? [...prev.ranges, range] : [range];</span></div><div class="cl f1t"><span class="ln">2,703</span><span class="cc f1">1×</span><span class="tx">    this.entries.set(key, {</span></div><div class="cl f1t"><span class="ln">2,704</span><span class="cc f1">1×</span><span class="tx">      path: key,</span></div><div class="cl f1t"><span class="ln">2,705</span><span class="cc f1">1×</span><span class="tx">      sha256: sha,</span></div><div class="cl f1t"><span class="ln">2,706</span><span class="cc f1">1×</span><span class="tx">      ranges: mergeRanges(ranges),</span></div><div class="cl f1t"><span class="ln">2,707</span><span class="cc f1">1×</span><span class="tx">      agents: unique([...(prev?.agents ?? []), agent]),</span></div><div class="cl f1t"><span class="ln">2,708</span><span class="cc f1">1×</span><span class="tx">      at: this.clock(),</span></div><div class="cl f1t"><span class="ln">2,709</span><span class="cc f1">1×</span><span class="tx">    });</span></div><div class="cl f1t"><span class="ln">2,710</span><span class="cc f1">1×</span><span class="tx">  }</span></div><div class="cl f1t"><span class="ln">2,711</span><span class="cc f1">1×</span><span class="tx">&nbsp;</span></div><div class="cl f1t"><span class="ln">2,712</span><span class="cc f1">1×</span><span class="tx">  covered(path: string): number {</span></div><div class="cl f1t"><span class="ln">2,713</span><span class="cc f1">1×</span><span class="tx">    const e = this.entries.get(normalise(this.root, path));</span></div><div class="cl f1t"><span class="ln">2,714</span><span class="cc f1">1×</span><span class="tx">    return e ? countLines(e.ranges) : 0;</span></div><div class="cl f1t"><span class="ln">2,715</span><span class="cc f1">1×</span><span class="tx">  }</span></div><div class="cl f1t"><span class="ln">2,716</span><span class="cc f1">1×</span><span class="tx">&nbsp;</span></div><div class="cl f1t"><span class="ln">2,717</span><span class="cc f1">1×</span><span class="tx">  stale(shas: Map&lt;string, string&gt;): string[] {</span></div><div class="cl f1t"><span class="ln">2,718</span><span class="cc f1">1×</span><span class="tx">    return [...this.entries.values()]</span></div><div class="cl f1t"><span class="ln">2,719</span><span class="cc f1">1×</span><span class="tx">      .filter((e) =&gt; shas.get(e.path) !== e.sha256)</span></div><div class="cl f1t"><span class="ln">2,720</span><span class="cc f1">1×</span><span class="tx">      .map((e) =&gt; e.path);</span></div><div class="cl f1t"><span class="ln">2,721</span><span class="cc f1">1×</span><span class="tx">  }</span></div><div class="cl f1t"><span class="ln">2,722</span><span class="cc f1">1×</span><span class="tx">&nbsp;</span></div><div class="cl f1t"><span class="ln">2,723</span><span class="cc f1">1×</span><span class="tx">  toJSON(): LedgerFile {</span></div>
+              </div>
+      <div class="rail" title="The whole file: each strip is where lines were read; the box is what you see">
+        <div class="mm"><i class="f4" style="display:block;height:1.500%"></i><i class="f2" style="display:block;height:8.500%"></i><i class="f1" style="display:block;height:4.975%"></i><i class="f2" style="display:block;height:12.525%"></i><i class="f1" style="display:block;height:2.475%"></i><i class="f2" style="display:block;height:1.525%"></i><i class="f1" style="display:block;height:4.725%"></i><i class="f2" style="display:block;height:1.275%"></i><i class="f1" style="display:block;height:5.000%"></i><i class="f0" style="display:block;height:2.475%"></i><i class="f1" style="display:block;height:5.025%"></i><i class="f0" style="display:block;height:4.975%"></i><i class="f1" style="display:block;height:7.500%"></i><i class="f2" style="display:block;height:3.750%"></i><i class="f4" style="display:block;height:0.775%"></i><i class="f2" style="display:block;height:0.500%"></i><i class="f1" style="display:block;height:5.000%"></i><i class="f0" style="display:block;height:2.475%"></i><i class="f2" style="display:block;height:5.025%"></i><i class="f1" style="display:block;height:5.000%"></i><i class="f0" style="display:block;height:9.975%"></i><i class="f1" style="display:block;height:5.025%"></i><span style="position:absolute;left:-3px;right:-3px;top:66.53%;height:max(1.55%,8px);border:2px solid var(--ink);border-radius:3px"></span></div>
+      </div>
+    </div>
+    <div class="lg"><span><i class="sw" style="background:repeating-linear-gradient(135deg,#fff 0 3px,#e7e4df 3px 6px)"></i>never read</span><span><i class="sw f1"></i>read once</span><span><i class="sw f2"></i>2–3×</span><span><i class="sw f4"></i>4–9×</span><span><i class="sw f10"></i>10×+</span><span class="muted">· right rail = the whole file, box = this screen · hover a line for its count and readers · drag over line numbers to filter calls to that range</span></div>
+    <div class="g3">
+      <div class="blk"><h4>Repo not mounted</h4><p>The repo is outside the mounted projects tree: counts and tints only, no code. <a class="b" href="#">Choose the repo folder ›</a> loads it from your disk; its SHA-256 must match what the run read.</p></div>
+      <div class="blk warn"><h4>Commit not in the repo</h4><p>6fbdf34 is not in the mounted checkout (rebased away or not fetched). Counts and tints only, with the same folder fallback.</p></div>
+      <div class="blk"><h4>Too large or binary</h4><p>Over 2 MiB or not text: counts per line range only, no code column.</p></div>
+    </div>
+  </div>
+  </section>
+
+  <section class="ob">
+    <div class="obh"><b>Next run</b><span class="d">Top to bottom: what the preview assumed, what it would schedule, file by file why, how to check it.</span></div>
+    <div class="well">
+      <div class="pane" style="flex-direction:row;flex-wrap:wrap;gap:10px 28px;align-items:center">
+        <span class="pill k">Snapshot · 17 Dec 14:58</span>
+        <div class="col" style="gap:1px"><b class="sm mono">6fbdf34 · clean</b><span class="xs muted">checkout</span></div>
+        <div class="col" style="gap:1px"><b class="sm">deep · ledger as written</b><span class="xs muted">tier, full off</span></div>
+        <div class="col" style="gap:1px"><b class="sm">8 dimensions</b><span class="xs muted">tests census only</span></div>
+        <div class="col" style="gap:1px"><b class="sm">4,000 units / shard</b><span class="xs muted">budget policy</span></div>
+        <span class="sp"></span><span class="xs muted" style="max-width:240px">Historical: does not change after later edits, merges or audits.</span>
+      </div>
+      <div class="stats" style="grid-template-columns:repeat(8,1fr)">
+        <div class="st w"><b>0</b><span>changed</span></div>
+        <div class="st w"><b>0</b><span>dependents</span></div>
+        <div class="st w"><b>58</b><span>unread</span></div>
+        <div class="st w"><b>0</b><span>stale</span></div>
+        <div class="st w"><b>38</b><span>sample</span></div>
+        <div class="st w"><b>12</b><span>deferred</span></div>
+        <div class="st w"><b>1,104</b><span>skipped</span></div>
+        <div class="st" style="background:var(--ink);color:#fff"><b>96 <i style="color:#bbb">files</i></b><span style="color:#cfcfcf">3 shards · 7,420 units</span></div>
+      </div>
+      <div class="pane" style="overflow-x:auto">
+        <div class="row"><span class="pt">Transitions</span><span class="sm muted">96 picked · 4,210 lines already seen in reassigned files (potential overlap) · 0 assigned to two shards</span></div>
+        <div class="row" style="gap:6px"><div class="seg"><button class="on" type="button">Picked <span class="n">96</span></button><button type="button">Deferred <span class="n">12</span></button><button type="button">Skipped <span class="n">1,104</span></button></div><button class="chip s" type="button"><span class="lbl">Dimension</span> all</button></div>
+        <div class="tbl" style="grid-template-columns:minmax(220px,1.5fr) 100px 200px 24px 120px 80px 80px;min-width:900px">
+          <div class="h">File</div><div class="h">Dimension</div><div class="h">This run</div><div class="h"></div><div class="h">Next run</div><div class="h r">Shard</div><div class="h r">Units</div>
+          <div class="mono ell">server/src/runs/run-events.ts</div><div>fe-be</div><div>read 49/100 → listed</div><div class="muted">→</div><div class="b">unread</div><div class="r">1</div><div class="r">96</div>
+          <div class="mono ell">server/src/runs/run-store.ts</div><div>fe-be</div><div>read 50/100 → read</div><div class="muted">→</div><div>sample</div><div class="r">2</div><div class="r">200</div>
+          <div class="mono ell">bin/hooks/install.mjs</div><div>bugs</div><div>deferred</div><div class="muted">→</div><div style="color:var(--amber-ink);font-weight:600">still deferred</div><div class="r">—</div><div class="r">—</div>
+          <div class="mono ell">server/src/runs/run-plan.ts</div><div>fe-be</div><div>assigned, no read</div><div class="muted">→</div><div class="b">unread</div><div class="r">1</div><div class="r">180</div>
+        </div>
+      </div>
+      <div class="pane">
+        <div class="row"><span class="pt">Check it — runs no agents</span><span class="sm muted">Set <code class="k">AUDIT</code> to the installed audit skill directory.</span></div>
+        <div class="cmd"><span>node "$AUDIT/verify-preview.mjs" . --evidence 7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44</span><button type="button">Copy</button></div>
+        <p class="hint" style="margin:0">Exit 0 agree · 1 mismatch · 2 stale or unavailable. The result prints in your terminal; the board does not run it.</p>
+      </div>
+    </div>
+    </section>
+
+  <section class="ob">
+    <div class="obh"><b>Empty states</b><span class="d">Shown in place of everything below the header.</span></div>
+    <div class="g3">
+      <div class="blk"><h4>No deep audits yet</h4><p>This repo has only quick runs. Coverage starts with the first deep audit. Nothing is requested.</p></div>
+      <div class="blk"><h4>Summary only</h4><p>Quick or imported run: no per-file reads were captured. <a class="b" href="#">Open the report ›</a></p></div>
+      <div class="blk warn"><h4>No local read history</h4><p>This run was audited on another machine or before capture existed. Older runs are not substituted.</p></div>
+    </div>
+    </section>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":4400}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

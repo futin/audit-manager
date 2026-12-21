@@ -12,7 +12,8 @@ import { TIMEOUTS } from "./process.mjs";
  * The step context over the loop in `o.dir`. `o.loop` is the loop.json runLoop read; `o.woken` resolves when the driver is told to stop (runLoop's
  * SIGTERM handler), which wakes `ctx.sleep` early. Makes `<dir>/logs`.
  * @param {{ dir: string, loop: object, runner: Function, spawnSession: Function, install: Function, now?: () => number,
- *   sleep?: (ms: number) => Promise<void>, timeouts?: Partial<typeof TIMEOUTS>, woken?: Promise<void> }} o
+ *   sleep?: (ms: number) => Promise<void>, timeouts?: Partial<typeof TIMEOUTS>, woken?: Promise<void>,
+ *   loadEvidence?: () => Promise<{ linkRound?: Function }>, warn?: (message: string) => void }} o
  */
 export function makeContext(o) {
   const { loop, runner, spawnSession, install, now = Date.now, timeouts = {} } = o;
@@ -39,6 +40,10 @@ export function makeContext(o) {
     def: null,
     lastSession: null,
     stopping: false,
+    // The optional evidence integration (audit/evidence.mjs): loaded only when a round has an evidence id, so a checkout without it drives as before.
+    loadEvidence: o.loadEvidence ?? (() => import("../audit/evidence.mjs")),
+    // A warning never changes a round's result: it goes to the driver's log (stderr), as the loop's other diagnostics do.
+    warn: o.warn ?? ((message) => console.error(`warning: ${message}`)),
   };
 
   ctx.wtOf = (n) => path.join(dir, `wt-r${n}`);
@@ -110,13 +115,19 @@ export function makeContext(o) {
     ctx.save();
   };
 
-  /** Spawns a session and fails the loop when it ran past its timeout. */
-  ctx.session = async ({ prompt, cwd, name, log }) => {
+  /**
+   * Spawns a session and fails the loop when it ran past its timeout. `audit` marks the round's own audit session: only its id is kept as
+   * `step.auditSession` (a CI-fix or resolve session never is, and never overwrites it).
+   */
+  ctx.session = async ({ prompt, cwd, name, log, audit = false }) => {
     const started = now();
     const files = { outFile: path.join(logs, `${log}.jsonl`), errFile: path.join(logs, `${log}.err`) };
     const onSession = (id) => {
       ctx.lastSession = id;
-      if (loop.step) loop.step.session = id;
+      if (loop.step) {
+        loop.step.session = id;
+        if (audit) loop.step.auditSession = id;
+      }
       ctx.save();
     };
     const r = await spawnSession({ prompt, cwd, name, ...files, timeoutMs: t.sessionMs, addDir: dir, onSession });

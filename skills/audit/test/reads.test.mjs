@@ -508,3 +508,26 @@ test("Bash glob: [id].tsx with no i.tsx or d.tsx stays literal and reads the bra
 test("Bash glob: an unclosed [ is a literal bracket", () => {
   assert.deepEqual(globbed("cat -n src/[x*.ts"), ["src/[xy.ts"]);
 });
+
+test("the event and issue hooks leave the returned Map exactly as it was", () => {
+  const j = jsonl(
+    read(`${ROOT}/src/a.ts`, { offset: 1, limit: 10 }), read(`${ROOT}/src/a.ts`, { offset: 5, limit: 10 }), bash(`cat ${ROOT}/src/b.ts | head -3`),
+    bash(`for f in src/a.ts src/b.ts; do cat $f; done`, { cwd: ROOT }), call("Read", { file_path: `${ROOT}/src/a.ts` }, { isError: true }),
+  ) + "{torn";
+  const events = [];
+  const issues = [];
+  const plain = spansOf(j, {}, { files: ["src/a.ts", "src/b.ts"] });
+  const hooked = spansOf(j, {}, { files: ["src/a.ts", "src/b.ts"], onEvent: (e) => events.push(e), onIssue: (i) => issues.push(i) });
+  assert.deepEqual([...hooked], [...plain]);
+  assert.equal(JSON.stringify([...hooked]), JSON.stringify([...plain]));
+  assert.ok(events.length >= 4);
+  assert.deepEqual(issues.map((i) => i.code), ["record_malformed"]);
+});
+
+test("onEvent hands over numbered gaps as separate fragments before the union merges them", () => {
+  const events = [];
+  const text = ["     1\ta", "     2\tb", "     9\tc"].join("\n");
+  const e = spansOf(jsonl(call("Read", { file_path: `${ROOT}/src/a.ts` }, { result: text })), {}, { onEvent: (x) => events.push(x) });
+  assert.deepEqual(e.get("src/a.ts").spans, [[1, 9]]);
+  assert.deepEqual(events[0].fragments.map((f) => [f.rel, f.lo, f.hi, f.confidence]), [["src/a.ts", 1, 2, "observed"], ["src/a.ts", 9, 9, "observed"]]);
+});

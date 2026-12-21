@@ -111,7 +111,9 @@ export async function playRound(ctx, { n, final, pending, resume }) {
     ]
       .filter(Boolean)
       .join(" ");
-    ran = await session({ prompt, cwd: wt, name: `improve ${loop.loopId} r${n}`, log: `r${n}` });
+    // A new round session audits again: the id it reports replaces any the killed one left.
+    delete step.auditSession;
+    ran = await session({ prompt, cwd: wt, name: `improve ${loop.loopId} r${n}`, log: `r${n}`, audit: true });
   } else {
     loop.status = "merging";
     ctx.where = `round ${n} ${step.at}`;
@@ -121,6 +123,8 @@ export async function playRound(ctx, { n, final, pending, resume }) {
   const got = readRound(roundFile);
   if (got.error) noReport(ran, `the session left no valid round.json (${got.error})`);
   const round = got.round;
+  // A round that reused a record ran no audit: its session is not an audit session (the link looks up the producing audit's, below).
+  if (round.reused) delete step.auditSession;
   if (round.round !== n) fail(`${ctx.where}: round-${n}.json names round ${round.round}`);
   if (round.checks?.result === "fail") fail(`${ctx.where}: the repo's checks fail (${round.checks.command}): ${lastLine(round.checks.tail)}`);
   // Re-checked here, whatever the session decided: a record that measured nothing for the dimension ends the loop before any PR.
@@ -193,8 +197,63 @@ export async function playRound(ctx, { n, final, pending, resume }) {
     prs: final ? { audit: step.prs.audit } : { audit: step.prs.audit, fix: step.prs.fix },
     ...(ctx.lastSession ? { session: ctx.lastSession } : {}),
     ...(final ? { final: true } : {}),
+    ...evidenceFields(ctx, { round, run, step }),
   };
+  await linkEvidence(ctx, { n, final: Boolean(final), round, run, step });
   return { round, fixCommits, entry, share };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+/**
+ * The session that ran the audit behind `run`'s evidence id, or null when the driver does not know it. A round that audited has `step.auditSession`
+ * (null when its session reported no id); a round that reused a record has the one an earlier round of this loop saved in its `rounds[]` entry for that
+ * evidence id, and null when the record predates the loop. The run's own `parent_session` is not consulted: the batch does not capture one today.
+ */
+export function auditSessionOf(ctx, { round, run, step }) {
+  if (!round.reused) return step.auditSession ?? null;
+  return ctx.loop.rounds.findLast((r) => r.evidenceId === run?.evidenceId && r.auditSession)?.auditSession ?? null;
+}
+
+/** The `rounds[]` entry's optional evidence fields: the record's evidence id, and this round's own audit session when it ran one and it is known. */
+function evidenceFields(ctx, { round, run, step }) {
+  if (typeof run?.evidenceId !== "string" || !UUID.test(run.evidenceId)) return {};
+  const own = round.reused ? null : step.auditSession;
+  return { evidenceId: run.evidenceId, ...(own ? { auditSession: own } : {}) };
+}
+
+/**
+ * Stages the round's evidence link (audit-observability spec §3.3 step 5): this loop's id and round, the evidence UUID `run` (the record read from the
+ * round's selected audit commit) carries, whether the round reused that record, and the round's own audit session. Keyed by the UUID, never by the
+ * record's date or file name, so a renamed record or a removed worktree attaches nothing else. A record without an evidence id (a quick or older run)
+ * gets no link. The integration is the optional audit/evidence.mjs, loaded only when a UUID exists; whatever goes wrong here (it is absent, the
+ * contract refuses, the queue cannot be written) is a warning, never a change to the round's result. A reused record's link keeps the session of the
+ * audit that produced it (auditSessionOf), not the reusing round's own.
+ */
+export async function linkEvidence(ctx, { n, final, round, run, step }) {
+  const { loop } = ctx;
+  const e = run?.evidenceId;
+  if (typeof e !== "string" || !UUID.test(e)) return;
+  const what = `round ${n}'s evidence link`;
+  try {
+    if (typeof run.scope !== "string") throw new Error("the audit record names no scope");
+    const mod = await ctx.loadEvidence();
+    if (typeof mod?.linkRound !== "function") throw new Error("the evidence integration has no linkRound");
+    const reused = round.reused === true;
+    mod.linkRound({
+      repo: loop.repo,
+      scope: run.scope,
+      e,
+      loopId: loop.loopId,
+      n,
+      reused,
+      final,
+      sessionId: auditSessionOf(ctx, { round, run, step }),
+      home: path.dirname(path.dirname(ctx.dir)),
+    });
+  } catch (err) {
+    ctx.warn(`${what} was not staged: ${err?.code === "ERR_MODULE_NOT_FOUND" ? "the evidence integration is not installed" : (err?.message ?? String(err)).split("\n")[0]}`);
+  }
 }
 
 /** Best effort once the round's state is saved: a leftover worktree or local branch costs disk, not correctness. */

@@ -72,6 +72,33 @@ export type LaunchRecordModule = {
   oneRunPerDimension(busy: { holders: { what: string; dims: string[] }[] }, dims: string[]): string;
 };
 
+/** A column of `skills/audit/evidence-schema.mjs`'s table contract. */
+export type EvidenceColumn = { name: string; kind: string; notNull: boolean };
+export type EvidenceTable = { name: string; batch: boolean; columns: readonly EvidenceColumn[]; internal: readonly string[]; primaryKey: readonly string[] };
+
+/** `skills/audit/evidence-schema.mjs`: the one versioned table and package contract the host stages against and the ingester applies. */
+export type EvidenceSchemaModule = {
+  SCHEMA_VERSION: number;
+  PACKAGE_SCHEMA: number;
+  PACKAGE_KINDS: Readonly<Record<string, RegExp>>;
+  HEX64: RegExp;
+  VERSION_TABLE: string;
+  TABLES: readonly EvidenceTable[];
+  BATCH_TABLES: readonly string[];
+  tableOf(name: string): EvidenceTable | undefined;
+  schemaStatements(): string[];
+  expectedColumns(): Record<string, [string, string, boolean][]>;
+  parsePackageName(kind: string, name: string): { e: string; attempt?: number; loopId?: string; n?: number } | null;
+  /** Throws a `BatchError` (an Error) on a Batch that breaks the contract. */
+  validateBatch(batch: unknown): { e: string; rows: Record<string, Record<string, unknown>[]> };
+  digestInput(kind: string, projectKey: string, facts: unknown): string;
+  absoluteLocations(value: unknown): string[];
+  /** Why an upgrade package's facts break the contract, or null. */
+  upgradeProblem(facts: unknown, name: { e: string; attempt: number }): string | null;
+  /** Why a round package's facts break the contract, or null. */
+  roundProblem(facts: unknown, name: { loopId: string; n: number }): string | null;
+};
+
 export type Skill = {
   validateRun(run: unknown): string[];
   parseReportName(name: string): ReportName | null;
@@ -80,6 +107,7 @@ export type Skill = {
   grade: GradeModule;
   state: StateModule;
   launch: LaunchRecordModule;
+  evidence: EvidenceSchemaModule;
 };
 
 let memo: Promise<Skill> | undefined;
@@ -104,6 +132,7 @@ export function loadSkill(): Promise<Skill> {
     // After its four imports (grade, dimensions, run-schema, report-name), so each is already linked when state.mjs pulls it in.
     const state = await load('state.mjs');
     const launch = await load('launch-record.mjs');
+    const evidence = await load('evidence-schema.mjs');
     return {
       validateRun: runSchema.validateRun as Skill['validateRun'],
       parseReportName: reportName.parseReportName as Skill['parseReportName'],
@@ -111,7 +140,8 @@ export function loadSkill(): Promise<Skill> {
       register: register as RegisterModule,
       grade: { gradeDimension: grade.gradeDimension, overallOf: grade.overallOf, BANDS: grade.BANDS } as GradeModule,
       state: state as StateModule,
-      launch: launch as LaunchRecordModule
+      launch: launch as LaunchRecordModule,
+      evidence: evidence as EvidenceSchemaModule
     };
   })();
   return memo;

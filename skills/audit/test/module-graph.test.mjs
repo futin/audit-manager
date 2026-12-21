@@ -1,6 +1,6 @@
 // The board loads the skill modules server/src/skill/skill.ts names; their static import graphs reach none of the transcript, ledger, record or census
-// code, so a failure there can never stop the board from booting. dimensions.mjs, lines.mjs, report-name.mjs and run-schema.mjs are leaves, and
-// state.mjs imports only four of them.
+// code, so a failure there can never stop the board from booting. dimensions.mjs, evidence-schema.mjs, lines.mjs, report-name.mjs and run-schema.mjs
+// are leaves, and state.mjs imports only four of them.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -43,8 +43,10 @@ test("the import scan follows multi-line import lists (scope.mjs reaches census.
   assert.ok(graph(["scope.mjs"]).has("census.mjs"));
 });
 
-test("skill.ts loads exactly run-schema, dimensions, register, grade, report-name, state and launch-record", () => {
-  assert.deepEqual(boardRoots().sort(), ["dimensions.mjs", "grade.mjs", "launch-record.mjs", "register.mjs", "report-name.mjs", "run-schema.mjs", "state.mjs"]);
+test("skill.ts loads exactly run-schema, dimensions, register, grade, report-name, state, launch-record and evidence-schema", () => {
+  assert.deepEqual(boardRoots().sort(), [
+    "dimensions.mjs", "evidence-schema.mjs", "grade.mjs", "launch-record.mjs", "register.mjs", "report-name.mjs", "run-schema.mjs", "state.mjs",
+  ]);
 });
 
 test("the board's modules reach none of runjson, checkpoint, reads, record, ledger, census or provenance (a `../` edge counts)", () => {
@@ -59,8 +61,8 @@ test("the scan reaches runjson's own imports from runjson.mjs (it is not blind)"
   assert.ok(reached.has("checkpoint.mjs") && reached.has("record.mjs") && reached.has("run-schema.mjs"));
 });
 
-test("dimensions.mjs, lines.mjs, report-name.mjs and run-schema.mjs import nothing", () => {
-  for (const f of ["dimensions.mjs", "lines.mjs", "report-name.mjs", "run-schema.mjs"]) assert.doesNotMatch(fs.readFileSync(path.join(SKILL_DIR, f), "utf8"), /^\s*(?:import\b|export\b[^;]*?\bfrom\b)/m, f);
+test("dimensions.mjs, evidence-schema.mjs, lines.mjs, report-name.mjs and run-schema.mjs import nothing", () => {
+  for (const f of ["dimensions.mjs", "evidence-schema.mjs", "lines.mjs", "report-name.mjs", "run-schema.mjs"]) assert.doesNotMatch(fs.readFileSync(path.join(SKILL_DIR, f), "utf8"), /^\s*(?:import\b|export\b[^;]*?\bfrom\b)/m, f);
 });
 
 test("the import scan follows a ../ specifier (the docs-sync md-links edge of census.mjs)", () => {
@@ -100,6 +102,19 @@ test("skills/improve/*.mjs import only built-ins, siblings and the eleven allowe
       assert.ok(ok, `${f} imports ${s}`);
     }
   }
+});
+
+test("the only other ../audit/ module skills/improve loads is evidence.mjs, by a guarded dynamic import that a missing file survives", () => {
+  const dynamic = [];
+  for (const f of fs.readdirSync(IMPROVE_DIR).filter((n) => n.endsWith(".mjs"))) {
+    const src = fs.readFileSync(path.join(IMPROVE_DIR, f), "utf8");
+    for (const m of src.matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g)) dynamic.push([f, m[1]]);
+    // Any other import( call (template-literal or computed specifier) would slip past the literal match above.
+    const calls = [...src.matchAll(/(?<![\w.])import\s*\(/g)].length;
+    const literal = [...src.matchAll(/\bimport\(\s*["'][^"']+["']\s*\)/g)].length;
+    assert.equal(calls, literal, `${f} has an import() call with a non-literal specifier`);
+  }
+  assert.deepEqual(dynamic, [["loop-context.mjs", "../audit/evidence.mjs"]]);
 });
 
 test("census.mjs no longer exports DIMENSIONS, GREP_DIMENSIONS or countLines", async () => {

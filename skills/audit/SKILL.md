@@ -32,7 +32,7 @@ The eight names are `architecture`,
 `fe-be`, `db`, `runtime`, `tests`, `docs`, `bugs`, `security`. Any other token — ask, don't guess.
 
 Three internal words, never typed by a person, come from `/improve` and the board: `--no-trace` (this audit is a round of a loop that already has its own
-record: write no trace at all), `--trace <launchId>` (a board Measure session: beat that launch record, never create one) and `--tests-coverage <file>`
+record: write no trace at all; the run's evidence capture and an `/improve` round's link to it are not part of the trace and are unchanged), `--trace <launchId>` (a board Measure session: beat that launch record, never create one) and `--tests-coverage <file>`
 (an `/improve` round's fresh `tests-sync measure --json` file: pass it unchanged to every `census.mjs` call — step 1's and step 2's per-package re-run —
 whose tests section then uses it instead of the committed stamp; a hand-run `/audit` has none and reads the stamp). They are not part of the
 tier, dimension set or `full` identity above.
@@ -58,6 +58,18 @@ It lives under the audit-manager home (`AM_HOME`, default `~/.audit-manager`), n
 directory first and plant symlinks or dispatch files the run would trust. `-m 700` applies to the last directory only, so the home itself keeps its mode;
 never `umask 077` here. When the `mkdir` fails, stop: report the path and suggest setting `AM_HOME` to a writable folder — never fall back to `/tmp`.
 
+**Claim the state before touching it** — before reading `manifest.json`, clearing or resuming anything. One audit owns a state directory at a time; a second
+session on the same one would corrupt it:
+
+    TOKEN=$(node "$CLAUDE_SKILL_DIR/state-owner.mjs" claim --state "$STATE" --invoked-at "<abs path the user pointed at>")
+
+When it exits non-zero, **stop**: it printed who holds the state and the `release-claim` command the user runs only after confirming that session is gone. Never
+run `release-claim` yourself and never work around the block. The token is the run's credential: it is never written into `$STATE`, where every session on this
+path could read it. Shell variables do not survive between Bash calls, so every Bash call that uses `"$TOKEN"` (steps 0, 3, 6 and 7 below, and `evidence.mjs abandon`) starts with that same claim line, as its
+**first command**: the owner is found from the process that runs it, and the owning session gets its own token back at any time (another session cannot). The claim is
+kept outside `$STATE` and keyed by its physical path; a crashed session's claim is taken over automatically, and a state path another checkout flattened onto is
+refused.
+
 It holds `manifest.json`, `census.json`, `scope.json` (step 2), `prior.json` (step 3b, a markdown prior only), `priors-routed.json` (step 3b),
 `census-findings.json`, `conventions.md`, `lists/` and `dispatch-<dim>.md` (or `dispatch-<dim>-<k>of<m>.md` per shard) in step 3,
 `findings-raw.md`, `spans/` and `agents.json` (step 3c),
@@ -71,12 +83,15 @@ scratchpad either: that path is session-scoped, and the session dying is the cas
 |---|---|
 | absent | fresh run — including when `census.json` is already there. A run that died before step 2 settled its dimensions has nothing worth resuming, and the census is cheap next to the auditors |
 | `invokedAt`, `tier`, `dimensions`, `full` all match this invocation | **resume** — below |
-| any of the four differs | different scope, state is not reusable: `rm -rf "$STATE"` (step 7's guard applies), fresh run |
+| any of the four differs | different scope, state is not reusable: `node "$CLAUDE_SKILL_DIR/state-owner.mjs" cleanup --state "$STATE" --token "$TOKEN"` (it deletes the state under the claim and releases it), then `mkdir -p -m 700 "$STATE"`, claim again, fresh run. When cleanup refuses with `unpublished`, the old run's evidence is half published: **finish that run first**, never start a fresh one on top of it and never `rm -rf` the state — re-run `node "$CLAUDE_SKILL_DIR/record.mjs" <old manifest repo> --state "$STATE"` under the destination claim, or, when it refuses to resume, `node "$CLAUDE_SKILL_DIR/evidence.mjs" abandon --state "$STATE" --token "$TOKEN"` (the publication-recovery bullet below), then run cleanup again |
 
 Write it at the end of step 2, once the dimension set is settled:
 
     {"invokedAt":"<abs path the user pointed at>","repo":"<abs path actually censused>",
-     "tier":"quick|deep","dimensions":["architecture", ...],"full":true|false,"serial":true|false,"date":"YYYY-MM-DD"}
+     "tier":"quick|deep","dimensions":["architecture", ...],"full":true|false,"serial":true|false,"date":"YYYY-MM-DD","testsOverride":true|false}
+
+`testsOverride` is `true` when the user named `tests` and `false` when `tests` runs unnamed; leave the key out when `tests` is not in this run. It is not part of
+the four-field resume identity (never compare it), and `scope.mjs` reads it to tell a census-filed `tests` dimension from an unknown one.
 
 `dimensions` is in step 4's fixed order (`architecture`, `fe-be`, `db`, `runtime`, `tests`, `docs`, `bugs`, `security`).
 
@@ -108,6 +123,14 @@ no-test-infrastructure case). Skipped dimensions are not in it.
   run rendered its report: run the ledger and registration commands (step 6's fifth and sixth; the ledger writes the same entries again) and close the trace (its seventh), say the run
   had finished, and stop unless the user wants a fresh one. If it does not, redo step 6 from its first command at **that same path** — never re-derive a `-2`
   suffix.
+- `publication.json` present and its `stage` is not `settled` → the deep run's evidence is half published (a crash or a failed staging during step 6's
+  fifth command). Re-run only that command, `node "$CLAUDE_SKILL_DIR/record.mjs" <repo> --state "$STATE"`, under the destination claim — no auditor, no
+  model work. It resumes from the journal: it never rewrites a ledger it already wrote and never recomputes the frozen facts. Until it settles, step 7's
+  cleanup refuses (`unpublished`): the state is the last durable copy of the run's evidence. If it refuses to resume (`refused to resume`: the dispatch
+  facts or captured attempts changed since the run was finalized) and they cannot be restored, give up publishing that run with
+  `node "$CLAUDE_SKILL_DIR/evidence.mjs" abandon --state "$STATE" --token "$TOKEN"` (that Bash call starts with the claim line): it takes the state claim,
+  refuses unless the resume really is refused (a healthy resumable journal is never abandoned), stages nothing, keeps a ledger it had not written yet in the
+  recovery journal (for `recover-ledger`), and settles the journal so step 7 can clean up. Say so in the summary.
 
 Say in one line what you reused and what still has to run.
 
@@ -141,7 +164,10 @@ the repo's own `core.fsmonitor`, hooks, filter drivers, `log.showSignature` and 
 submodule's work tree, whose own config it cannot override. The census lives next to this skill; use the skill's own base
 directory:
 
-    node "$CLAUDE_SKILL_DIR/census.mjs" <repo-path> [--trusted] [--tests-coverage <file>] > "$STATE/census.json"
+    node "$CLAUDE_SKILL_DIR/census.mjs" <repo-path> [--trusted] [--tests-coverage <file>] --inventory-out "$STATE/inventory.json" > "$STATE/census.json"
+
+`--inventory-out` keeps the walk's sorted path list in private state for the run's evidence; the census output on stdout is the same with or without it,
+so never read, quote or splice `inventory.json` into a prompt.
 
 Give that Bash call an explicit `timeout` of 300000 ms: the `deadCode` section can take up to ~4 min on a large repo (120 s per tool), past the
 default Bash timeout.
@@ -278,7 +304,7 @@ resolved to the real directories they match), or the marker's name when that lis
 plus "all". On a single package, **re-run the census against its directory** — `census.mjs`
 takes any subdirectory and re-bases churn to it — and use that census from here on. Ask once,
 never per dimension. The re-run is the same Bash call as step 1, with the same explicit 300000 ms `timeout` (and the same `--tests-coverage <file>`, when
-one was given). On "all", keep step 1's census of the root.
+one was given); its `--inventory-out "$STATE/inventory.json"` replaces step 1's. On "all", keep step 1's census of the root.
 
 **Too little to audit** — `inventory.fileCount` under 10, or `inventory.locByLang` summing
 under 200 LOC: say so, give both numbers, stop. No fan-out and no report unless asked.
@@ -290,6 +316,7 @@ under 200 LOC: say so, give both numbers, stop. No fan-out and no report unless 
 `--full` only when the `full` token was typed. It reads `$STATE/census.json` and `<repo>/audits/coverage.json` and writes `$STATE/scope.json`: the
 `runId`, `commit`, `git` (the version hash scheme: true in any git work tree, even before its first commit), `date` and `dirty`; `versions`, `bytes` and `lines` of every captured file; `tpl`, `scopePath`; and `dims`, per dimension a `mode` (`delta` or `full`), a
 `reason` for `full`, the buckets below and `shards`, the file lists for step 3. Treat absent `unread`, `stale` and `deferred` lists on resume as empty.
+Beside it `scope.mjs` saves the run's private plan record, `plan.json`, from the same calculation; it changes no pick, order or charge, and no step reads it.
 
 For deep ledger dimensions, classify each delta file by the first matching rule. The final lists are disjoint and sorted by path.
 
@@ -361,8 +388,11 @@ post-dedupe finding order. For a weak plan: a usage limit then costs at most the
 limit notice ("You've hit your … limit · resets …") instead of finding lines or a verdict — a brief rate limit included — ends dispatch: no retry,
 no next wave, no next serial agent. In this order:
 1. Checkpoint every reply that did succeed (in parallel mode, the rest of that wave).
-2. Write nothing for the limit-failed agent — no `checkpoint.mjs`, no hand-written block, no verdict line; any of them reads as done on resume.
-3. End the run: no step 4 after a step-3 stop, no merge, grade, report or `report-path.txt`, and keep `$STATE` — never `rm -rf` it.
+2. Write nothing for the limit-failed agent — no `checkpoint.mjs`, no hand-written block, no verdict line; any of them reads as done on resume. Its evidence is the one
+   exception: when the Agent result names an id, `node "$CLAUDE_SKILL_DIR/attempt.mjs" --state "$STATE" --agent <agentId> --role auditor --attempt <n> --dim <dispatch key> --repo <manifest repo>`
+   (no `--accepted`) saves it under `$STATE/attempts/`, which a resume never reads as a finished reply.
+3. End the run: no step 4 after a step-3 stop, no merge, grade, report or `report-path.txt`, and keep `$STATE` — never `rm -rf` it. Pause the claim without
+   deleting: `node "$CLAUDE_SKILL_DIR/state-owner.mjs" release --state "$STATE" --token "$TOKEN"`.
 4. Tell the user in one line what finished, what is left, and to re-run `/audit <same arguments>` after the limit resets — adding `serial` if this
    run was not already serial. Best-effort: the limit may cut off this turn too; the edge-case "Run interrupted" row covers that.
 
@@ -388,6 +418,8 @@ read-only — no edits, no writes." Quick and deep tiers, parallel and `serial` 
 
 Omit `--prior` on a first audit. Pass `--census-filed tests` only when step 2 filed the no-test-infrastructure finding itself. A user-named
 `tests` or a failed census section (`errors.tests`) still gets an auditor.
+
+`dispatch.mjs` also keeps a private `dispatch-facts.json` (what it wrote, kept or could not write, with digests only); no step reads it.
 
 Read stderr on failure and re-run after fixing the cause. Exit 2 means correct the invocation. On exit 1, restore a missing or invalid input
 at the step that produced it, check the prior against step 3b, or complete the named lists. For a missing deep dimension revisit step 2's scope.
@@ -581,9 +613,9 @@ writes one `### <dimension> · shard <k>/<m>` block per shard instead, so a resu
 
 **Copy the reply from disk, never re-type it.** The Agent result names the auditor's `agentId`; run
 
-    node "$CLAUDE_SKILL_DIR/checkpoint.mjs" <agentId> "$STATE/findings-raw.md" --header "<dimension>" --spans "$STATE/spans" --dim <dimension> --repo <manifest repo>
+    node "$CLAUDE_SKILL_DIR/checkpoint.mjs" <agentId> "$STATE/findings-raw.md" --header "<dimension>" --spans "$STATE/spans" --dim <dimension> --repo <manifest repo> --state "$STATE"
 
-A shard: `--header "<dimension> · shard <k>/<m>"` and `--dim <dimension>-<k>of<m>` — the dispatch file's own suffix, which is how step 6's
+A shard: `--header "<dimension> · shard <k>/<m>"` and `--dim <dimension>-<k>of<m>` — the dispatch file's own suffix (the dispatch key), which is how step 6's
 `record.mjs` knows which shard's files this auditor was handed. `--spans` also saves the auditor's read spans (which lines of which files its own tool
 calls read) as `$STATE/spans/<agentId>.json`; step 6 turns them into coverage. Then add the id to `$STATE/agents.json`, creating it on first use (step
 6 sums the auditors' and skeptics' token cost from it):
@@ -596,6 +628,12 @@ for every reply twice, once in context and once as output tokens. Only when it e
 the block by hand — never for an agent that failed on a usage limit (step 3's stop rule); a transcript ending on a limit notice exits non-zero. A
 hand-written block records no spans, so that auditor's files earn no new coverage: no transcript, no coverage. Still add its
 id to `agents.json`.
+
+`--state` also saves the auditor's evidence — each tool call and the line fragments it showed — as `$STATE/attempts/<agentId>.json`, beside `spans/` and never inside
+it; a failure there only warns and never fails the checkpoint. A reply you had to write by hand still has an agent id: record it as missing evidence with the same
+dispatch key, `node "$CLAUDE_SKILL_DIR/attempt.mjs" --state "$STATE" --agent <agentId> --role auditor --attempt <n> --dim <dispatch key> --repo <manifest repo> --accepted`
+(with no transcript it saves an `unavailable` attempt; when the transcript exists but held no reply — `checkpoint.mjs` exited 1 with `no reply in …` — it saves a `captured` one, so the shard shows `reported` with no gap while the hand-written block still earns no coverage). With no agent id at all there is nothing to record: the shard shows as a gap.
+A re-dispatched shard (a retry) is its own agent: pass the next `--attempt` number.
 
 ## 4. Merge, verify, rank
 
@@ -680,7 +718,8 @@ add one sentence and the diff that removed it (`git -C <repo> log --diff-filter=
 empty): "`<path>` has since been deleted; here is the change that removed it." Batch them with the new findings' skeptics, in the same waves of at
 most 20 (under `serial`, after them, in `priors-routed.json` order).
 
-After every skeptic returns — a re-check included — add its id to `$STATE/agents.json` with step 3c's command, `skeptics` in place of `auditors`.
+After every skeptic returns — a re-check included — add its id to `$STATE/agents.json` with step 3c's command, `skeptics` in place of `auditors`, and save its
+evidence: `node "$CLAUDE_SKILL_DIR/attempt.mjs" --state "$STATE" --agent <agentId> --role skeptic --attempt 1 --repo <manifest repo>`.
 
 - **UPHELD** → keeps its severity; the reason becomes its *verification note*.
 - **REFUTED** → moves to the *Refuted* appendix with the refutation text, and is
@@ -835,15 +874,29 @@ earlier ones, and the report prints it as `## State after this run`.
 
 ## 6. Write the report
 
+**Claim the destination first**, before choosing or reusing any path — quick audits, interrupted runs and resumes included. `<package>` is the resolved package
+directory the report goes into (`<repo>`, below); a root invocation that picked a package and a direct run in that package share one destination, and separate
+worktrees do not:
+
+    node "$CLAUDE_SKILL_DIR/state-owner.mjs" claim --state "$STATE" --token "$TOKEN" --destination <package>
+
+On a non-zero exit another run publishes there (or the claim cannot be taken): **postpone publication** — keep `$STATE` and its checkpoints, pause with
+`state-owner.mjs release --state "$STATE" --token "$TOKEN"`, tell the user the destination is busy and to re-run `/audit <same arguments>` when it is free, and write
+nothing. Hold the destination through the ledger (step 5 below), then release it (end of this step). On a resume that already has `$STATE/report-path.txt`,
+repeat the claim with `--slot "$(cat "$STATE/report-path.txt")"`: it refuses (non-zero) a slot another run took or a file this run never wrote — stop the same way,
+never overwrite it.
+
 Path `<repo>/audits/YYYY-MM-DD-audit.md`, where `<repo>` is the path you censused and the date is today's local one, with `-2`, `-3`, … before `.md`
 when that number is taken. Never pick it by hand:
 `P=$(node "$CLAUDE_SKILL_DIR/report-path.mjs" <repo>) && printf '%s\n' "$P" > "$STATE/report-path.txt"` — the script prints the absolute path of the
 first number none of whose `.md`/`.json` files (either spelling, legacy `YYYY-MM-DD-N-audit.md` included) exists; a committed symlink, dangling or not,
 counts as taken, so it is never chosen as a path to write through. It exits 1 when `<repo>/audits` is a symlink: write nothing, say so in the summary,
-and end the run there (the `&&` leaves no `report-path.txt` behind). The chosen path goes to `$STATE/report-path.txt` **before** anything else, so an
-interruption does not shift the suffix on the retry (a retry reads that file, never re-runs the pick). Its `run.json` takes the same name with `.json`
+and end the run there, after `state-owner.mjs release --state "$STATE" --token "$TOKEN" --destination <package>` (the `&&` leaves no `report-path.txt` behind). The chosen path goes to `$STATE/report-path.txt` **before** anything else, so an
+interruption does not shift the suffix on the retry (a retry reads that file, never re-runs the pick). Right after it, register the slot under the destination
+claim: the claim command above again, with `--slot "$P"`; when it refuses, stop as above. Its `run.json` takes the same name with `.json`
 for `.md` (`2026-11-30-audit-2.md` → `2026-11-30-audit-2.json`). The report, its `run.json` and `audits/coverage.json` are the only files you write in
-the audited repo, plus the board's registry entry in `~/.audit-manager/`.
+the audited repo, plus the board's registry entry in `~/.audit-manager/` (and, on a deep run, its evidence package and preview snapshot under
+`~/.audit-manager/coverage/`, written by the ledger command).
 
 Then, in this order — each command run from any directory, `<repo>` the manifest's `repo`:
 
@@ -864,10 +917,10 @@ Then, in this order — each command run from any directory, `<repo>` the manife
    `docs/subsystems/run-json.md` in this plugin) and validates it. A non-zero exit writes nothing and names what is wrong — most often a prior finding missing
    from `findings.json`: fix `findings.json` and run it again. Never write the report around it.
    If `audits` or the `.json` in the checkout is a symlink it writes nothing and exits 1 with `runjson: not written: … is a symlink`: leave the link
-   alone, say so in the summary, and end the run there — unlike the ledger, there is no report to carry on without.
+   alone, say so in the summary, run step 8's release, and end the run there — unlike the ledger, there is no report to carry on without.
 4. **The report:** `node "$CLAUDE_SKILL_DIR/render-report.mjs" <the .json path> --out <the .md path>` — never a `>` redirect, which opens the path
    through any symlink. A symlinked `audits` or `.md` is refused the same way (`render-report: not written: …`, exit 1, nothing written): say so and end
-   the run there. The renderer builds the markdown from run.json alone, by concatenation; never hand-edit its output and never assemble a report yourself.
+   the run there (after step 8's release). The renderer builds the markdown from run.json alone, by concatenation; never hand-edit its output and never assemble a report yourself.
    If you ever must splice finding text into a template,
    never as a replacement string: `String.prototype.replace(placeholder, text)` reads `` $` ``, `$'`, `$&` and `$1` inside `text` as patterns, and
    finding lines quote shell metacharacters all the time — on 2026-10-15 one ``($`, …)`` in a security finding pasted the whole report prefix into the
@@ -877,12 +930,27 @@ Then, in this order — each command run from any directory, `<repo>` the manife
    or a dimension without a ledger. Once per run, after the report — never per checkpoint.
    If `audits` or `audits/coverage.json` in the checkout is a symlink it writes nothing and exits 1 (the link could aim the write outside the repo):
    say so in the summary, leave the link alone, and carry on with step 6.
+   On a deep run whose `$STATE/report-path.txt` names this report (its `.json` carries `$STATE/evidence-id.txt` as `evidenceId`) the same command
+   also publishes the run's evidence for the board: it journals the frozen facts and both ledger texts in `$STATE/publication.json` before replacing
+   the ledger, writes the next-plan preview snapshot, then stages one `run-<evidenceId>` package under `~/.audit-manager/coverage/pending/` (the board's
+   ingester, the only database writer, applies it; it waits there while the board is stopped). Exit status and the `ledger:` line are as above.
+   A stderr line starting `evidence:` is a warning, never a reason to stop: on a failed ledger write it ends with the command that finishes the write
+   later, once the cause is fixed — `node "$CLAUDE_SKILL_DIR/evidence.mjs" recover-ledger <evidenceId> --repo <repo>` (it takes the destination claim
+   itself, so run it after step 8); put that command in the summary. A failed or conflicting ledger keeps both ledger texts in a recovery journal
+   under `~/.audit-manager/coverage/recovery/`; while that journal cannot be written the publication stays unsettled, and a re-run of this command
+   retries it. On a deep run the command's stdout ends with one `verify:` line, either `verify: node "<skill dir>/verify-preview.mjs" . --evidence <uuid>`
+   (the independent, no-agent check of the saved next-run preview, with this skill's absolute directory) or `verify: no preview to verify for evidence <uuid>:
+   <reason>`. Copy that line **verbatim** into the final summary, whichever form it takes; never rebuild it by hand.
+   `node "$CLAUDE_SKILL_DIR/evidence.mjs" status [<evidenceId>]` lists what is still
+   pending, rejected or awaiting recovery. Quick runs, imported runs and `--dry-run` publish nothing.
 6. **Register the repo with the board:** `node "$CLAUDE_SKILL_DIR/register.mjs" --repo <repo> --scope <scope>` — `<repo>` and `<scope>` are run.json's
    `repo` and `scope`. It writes `~/.audit-manager/registry.json` (or `$AM_HOME/registry.json`), outside the audited repo; it warns and exits 0 on any
    failure and never blocks the run.
 7. **Close the trace** (unless `--no-trace`, or `TRACE` is empty, or `--trace <launchId>`, whose Measure session closes its own record):
    `node "$CLAUDE_SKILL_DIR/trace.mjs" end --launch "$TRACE" --outcome done --scored <the dimensions that were scored, comma-separated>`. Same
    rules: it warns and exits 0, and never blocks the run.
+8. **Release the destination:** `node "$CLAUDE_SKILL_DIR/state-owner.mjs" release --state "$STATE" --token "$TOKEN" --destination <package>`. Its claim covers
+   everything above, so no other publisher interleaves a ledger write.
 
 The rendered report holds these sections in exactly this order, all nine `##` sections always present (plus `## State after this run` right after
 `## Report card` when the record has a `state` block); an empty one says `None.` rather than disappearing:
@@ -975,8 +1043,11 @@ merged into a new finding. The `.json` beside the report and `audits/coverage.js
 without a ledger). The inputs to rebuild them live only in `$STATE`; delete them first and a corrupt report can only be
 repaired by hand, as the 2026-10-15 backlog-manager run had to.
 
-Then drop the run state — `rm -rf "$STATE"`, and only ever a path strictly below `<AM_HOME or ~/.audit-manager>/audit-state/`, never that folder or
-its parent, which holds the board's registry.
+Then drop the run state with `node "$CLAUDE_SKILL_DIR/state-owner.mjs" cleanup --state "$STATE" --token "$TOKEN"`. It checks the token is still the current claim's,
+then runs `rm -rf "$STATE"` only for a path strictly below `<AM_HOME or ~/.audit-manager>/audit-state/`, never that folder or its parent, which holds the board's
+registry; it holds the claim through the deletion and then releases it. It refuses with `unpublished` while `$STATE/publication.json` is not `settled`:
+re-run step 6's ledger command on the state (step 0) and clean up after it settles; if that command refuses to resume, step 0's
+`evidence.mjs abandon --state "$STATE" --token "$TOKEN"` settles it. Never delete such a state by hand.
 The report, its run.json and the ledger are the durable artifacts; state left behind makes the next run look like a resume.
 
 ## Edge cases

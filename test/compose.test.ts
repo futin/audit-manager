@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 /**
  * The compose file is the board's only exposure to the network and its only read access to the audited repos, so the invariants are asserted against the text:
- * everything published is loopback-only, the projects tree is read-only, and there is no database.
+ * everything published is loopback-only, the projects tree is read-only, and the one database service publishes no port.
  */
 const ROOT = join(__dirname, '..');
 const compose = readFileSync(join(ROOT, 'docker-compose.yml'), 'utf8');
@@ -42,6 +42,16 @@ describe('docker-compose.yml', () => {
     }
   });
 
+  it('runs the evidence database as a db service with no published port, and hands the server its URL', () => {
+    const db = code.slice(code.indexOf('  db:'), code.indexOf('  client:'));
+    expect(db.some((line) => line.trim() === 'image: postgres:17')).toBe(true);
+    expect(db.some((line) => line.trim() === 'ports:')).toBe(false);
+    // The password rides in PGPASSWORD, never in the URL: a `/`, `#` or `?` in it would make the URL unparseable.
+    expect(code.some((line) => line.trim() === 'AM_PG_URL: postgres://audit_manager@db:5432/audit_manager')).toBe(true);
+    expect(code.some((line) => line.trim().startsWith('PGPASSWORD: ${AM_PG_PASSWORD:-'))).toBe(true);
+    expect(code.some((line) => line.includes('AM_PG_URL') && line.includes('${'))).toBe(false);
+  });
+
   it('has no mongo service', () => {
     expect(code.join('\n')).not.toMatch(/mongo/i);
   });
@@ -65,6 +75,6 @@ describe('docker-compose.yml', () => {
 
 describe('.env.example', () => {
   it('names every variable compose reads', () => {
-    for (const name of ['AM_WEB_PORT', 'AM_API_PORT', 'AM_PROJECTS_ROOT', 'AM_HOME', 'AM_AGENTS_URL', 'AM_AGENTS_PUBLIC_URL', 'AM_AGENTS_TOKEN']) expect(env).toContain(name);
+    for (const name of ['AM_WEB_PORT', 'AM_API_PORT', 'AM_PROJECTS_ROOT', 'AM_HOME', 'AM_AGENTS_URL', 'AM_AGENTS_PUBLIC_URL', 'AM_AGENTS_TOKEN', 'AM_PG_PASSWORD']) expect(env).toContain(name);
   });
 });

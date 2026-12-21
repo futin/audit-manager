@@ -67,6 +67,10 @@ Optional settings go in `.env` (copy `.env.example`; every key is commented with
 | `AM_AGENTS_URL` | claude-agents-dashboard's API as the server reaches it (default `http://host.docker.internal:4173`) |
 | `AM_AGENTS_PUBLIC_URL` | The dashboard as your browser reaches it, for the Session links (default `http://localhost:4173`) |
 | `AM_AGENTS_TOKEN` | The dashboard's token, sent as a bearer token on every call; from Docker the dashboard refuses writes without it |
+| `AM_PG_PASSWORD` | Password of the evidence database (default: a fixed development one); set it before the first `docker compose up`, because PostgreSQL keeps the password it was created with in its volume |
+
+A `db` service (PostgreSQL, volume `audit-manager-pg`, no published port) holds the audit evidence the skill stages under `AM_HOME/coverage/`; the server
+ingests it in the background and never waits on it to boot.
 
 The State page's Run button starts an audit or an `/improve` loop in a session on this machine, and needs claude-agents-dashboard running (the three
 `AM_AGENTS_*` keys point at it); without it the modal offers the command to type by hand. A run draws as a box on its dimension's card, and the box's Session

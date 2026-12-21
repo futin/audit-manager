@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Splits each dimension's deep scope into seven buckets against the coverage ledger and the read budget.
 // CLI: node scope.mjs <repo> --state <dir> --tier <quick|deep> --dims <a,b> [--full]  →  writes <dir>/scope.json once per run.
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,9 +14,10 @@ import { DIMENSIONS, GREP_DIMENSIONS } from "./dimensions.mjs";
 import { gitSafe } from "./git.mjs";
 import { contentVersions, isValid, makeRunId, readLedger, templateHash } from "./ledger.mjs";
 import { countLines } from "./lines.mjs";
+import { capturePlan, evidenceIdOf, writePlan } from "./plan-facts.mjs";
 import { cleanTarget, linkTargets, resolveLinkTarget } from "../docs-sync/tools/md-links.mjs";
 
-import { pickReadSet } from "./budget.mjs";
+import { fileCost, pickReadSet } from "./budget.mjs";
 export { buildShards, MAX_SHARDS, SAMPLE_FRACTION } from "./budget.mjs";
 
 // Census error key → the dimensions whose scope it makes unavailable (spec D4). `walk` and `inventory` take everything.
@@ -179,17 +181,33 @@ function snapshotDiff(snapshot, current) {
 const sortedArray = (iterable) => [...iterable].sort();
 const sortedObject = (map) => Object.fromEntries([...map.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 
+const FULL_REASON_CODES = {
+  requested: "full_requested", "no coverage ledger": "no_ledger", "coverage ledger scope differs": "ledger_scope_differs",
+};
+
+/**
+ * Whether `repoRoot` is inside a git work tree, its HEAD commit and its dirty flag: tracked edits inside the audited directory, not counting any audits/
+ * dir. /audit rewrites its own ledger and reports there, so counting them would make every run after an uncommitted one baseline-unknown (near-full cost),
+ * and WIP in a sibling package says nothing about this one.
+ */
+export function gitStateOf(repoRoot) {
+  const inGit = gitOrNull(repoRoot, ["rev-parse", "--is-inside-work-tree"])?.trim() === "true";
+  const head = inGit ? gitOrNull(repoRoot, ["rev-parse", "HEAD"])?.trim() || null : null;
+  const status = ["status", "--porcelain", "--untracked-files=no", SUBMODULES_DIRTY, "--", ".", ":(exclude,glob)**/audits/**"];
+  const dirty = inGit ? (gitOrNull(repoRoot, status) ?? "").trim().length > 0 : false;
+  return { inGit, head, dirty };
+}
+
 /**
  * The run's Scope: header (runId, commit, git, date, dirty), the captured content maps, the per-dimension template hashes, and per dimension its mode,
  * reason and seven buckets. Pure in its inputs plus the repo's git state; `now` fixes the date.
+ *
+ * Two optional observers change nothing in the result. `onFile({ path, bytes, lines, sha256 })` sees each captured file's raw bytes once (`{ path, missing: true }`
+ * for one gone since the census). `onDecision(row)` gets one row per classified file after budgeting: `{ dim, path, reason, cause, baseline, grepHit, units,
+ * bucket, prior }`, `reason` the classification that put it in the pool before the budget, `bucket` where `pickReadSet` finally left it, `units` its charge.
  */
-export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full, dimensionsMd, now }) {
-  const inGit = gitOrNull(repoRoot, ["rev-parse", "--is-inside-work-tree"])?.trim() === "true";
-  const head = inGit ? gitOrNull(repoRoot, ["rev-parse", "HEAD"])?.trim() || null : null;
-  // Dirty = tracked edits inside the audited directory, not counting any audits/ dir: /audit rewrites its own ledger and reports there, so counting them
-  // would make every run after an uncommitted one baseline-unknown (near-full cost), and WIP in a sibling package says nothing about this one.
-  const status = ["status", "--porcelain", "--untracked-files=no", SUBMODULES_DIRTY, "--", ".", ":(exclude,glob)**/audits/**"];
-  const dirty = inGit ? (gitOrNull(repoRoot, status) ?? "").trim().length > 0 : false;
+export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full, dimensionsMd, now, onDecision, onFile }) {
+  const { inGit, head, dirty } = gitStateOf(repoRoot);
   const unavailable = unavailableDims(census);
   const ledger = ledgerResult.ledger ?? null;
 
@@ -209,8 +227,10 @@ export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full,
       const buf = fs.readFileSync(path.join(repoRoot, rel));
       bytes.set(rel, buf.length);
       lines.set(rel, countLines(buf.toString("utf8")));
+      if (onFile) onFile({ path: rel, bytes: buf.length, lines: lines.get(rel), sha256: crypto.createHash("sha256").update(buf).digest("hex") });
     } catch {
       // gone between census and now: no maps, and a missing version cannot validate a read
+      if (onFile) onFile({ path: rel, missing: true });
     }
   }
   const tpl = new Map(dims.map((dim) => [dim, templateHash(dimensionsMd, dim)]));
@@ -264,9 +284,31 @@ export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full,
     const grep = GREP_DIMENSIONS.includes(dim);
     const hitSet = new Set(hits);
     const budget = { lines: linesObj, hits: hitSet, grep };
+    // Why each file entered the pool, kept only for an observer: path → { reason, cause, baseline, prior }.
+    const initial = onDecision ? new Map() : null;
+    const emit = (picked) => {
+      if (!initial) return;
+      const final = new Map();
+      for (const bucket of ["changed", "dependents", "unread", "stale", "sample", "deferred", "skipped"]) for (const rel of picked[bucket]) final.set(rel, bucket);
+      for (const rel of sortedArray(initial.keys())) {
+        const note = initial.get(rel);
+        const bucket = final.get(rel);
+        const reason = note.reason ?? (bucket === "sample" ? "sample" : "valid_skip");
+        const selected = bucket !== "deferred" && bucket !== "skipped";
+        onDecision({
+          dim, path: rel, reason, cause: note.cause ?? null, baseline: note.baseline ?? null, grepHit: grep ? hitSet.has(rel) : null,
+          units: selected ? fileCost(rel, budget) : 0, bucket, prior: note.prior ?? null,
+        });
+      }
+    };
     if (fullReason !== null) {
       const picked = pickReadSet({ ...budget, changed: [], dependents: [], unread: sortedArray(files), stale: [], samplePool: [] });
       out[dim] = { ...emptyDim("full", fullReason, true, hits), ...picked };
+      if (initial) {
+        const code = FULL_REASON_CODES[fullReason] ?? "ledger_unreadable";
+        for (const rel of files) initial.set(rel, { reason: code, cause: code });
+        emit(picked);
+      }
       continue;
     }
 
@@ -278,18 +320,34 @@ export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full,
     );
     const buckets = { changed: [], dependents: [], unread: [], stale: [] };
     const pool = [];
+    const docOf = initial && dim === "docs" ? new Map((census.docs?.docs ?? []).map((d) => [d.path, d])) : null;
     for (const rel of files) {
       const entry = entryOf(rel);
       const v = versions.get(rel);
-      if (unsynced.has(rel)) buckets.changed.push(rel);
-      else if (!entry || (entry.kind === "listed" && (!grep || hitSet.has(rel)))) buckets.unread.push(rel);
-      else if (v === undefined || entry.v !== v) buckets.changed.push(rel);
-      else if (!isValid(entry, { v, tpl: tpl.get(dim), tier })) buckets.stale.push(rel);
-      else {
+      const prior = entry ? { kind: entry.kind ?? null, run: entry.run ?? null, version: entry.v ?? null, tier: entry.tier ?? null, tpl: entry.tpl ?? null } : null;
+      if (unsynced.has(rel)) {
+        buckets.changed.push(rel);
+        if (initial) initial.set(rel, { reason: "docs_freshness", cause: docOf.get(rel)?.sync?.state !== "current" ? "not_current" : "over_budget", prior });
+      } else if (!entry || (entry.kind === "listed" && (!grep || hitSet.has(rel)))) {
+        buckets.unread.push(rel);
+        if (initial) initial.set(rel, entry ? { reason: "listed", cause: "listed_entry", prior } : { reason: "first_review", cause: "no_entry", prior });
+      } else if (v === undefined || entry.v !== v) {
+        buckets.changed.push(rel);
+        if (initial) initial.set(rel, { reason: "content_change", cause: v === undefined ? "version_missing" : "content_changed", prior });
+      } else if (!isValid(entry, { v, tpl: tpl.get(dim), tier })) {
+        buckets.stale.push(rel);
+        if (initial) initial.set(rel, { reason: "rubric_or_tier", cause: entry.tpl !== tpl.get(dim) ? "rubric" : "tier", prior });
+      } else {
         // With no baseline, any edge into the repo could have changed since this review.
         const baseline = baselineOf(entry.run);
-        if (pointsInto(rel, readEdges(rel), baseline?.index ?? allIndex, baseline?.fileSet ?? allFiles)) buckets.dependents.push(rel);
-        else pool.push(rel);
+        const state = baseline ? "known" : "unknown";
+        if (pointsInto(rel, readEdges(rel), baseline?.index ?? allIndex, baseline?.fileSet ?? allFiles)) {
+          buckets.dependents.push(rel);
+          if (initial) initial.set(rel, { reason: baseline ? "changed_dependency" : "unknown_baseline_edge", cause: baseline ? "edge_into_change" : "no_baseline", baseline: state, prior });
+        } else {
+          pool.push(rel);
+          if (initial) initial.set(rel, { reason: null, cause: null, baseline: state, prior });
+        }
       }
     }
 
@@ -299,6 +357,7 @@ export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full,
     }
     const picked = pickReadSet({ ...budget, ...buckets, samplePool: sampleOrder(pool, entryOf) });
     const sampleOldest = picked.sample.map(dateOf).sort()[0] ?? null;
+    emit(picked);
     out[dim] = { mode: "delta", ledger: true, hits, ...picked, sampleOldest };
   }
 
@@ -316,6 +375,26 @@ export function scopePathOf(repoRoot) {
   if (prefix === null) return ".";
   const trimmed = prefix.trim().replace(/\/$/, "");
   return trimmed === "" ? "." : trimmed;
+}
+
+/** `$STATE/inventory.json` (census.mjs --inventory-out) as `{ paths, status }`, or null when absent or unreadable: the plan then records no inventory. */
+export function readInventory(state) {
+  try {
+    const found = JSON.parse(fs.readFileSync(path.join(state, "inventory.json"), "utf8"));
+    return Array.isArray(found.paths) && typeof found.status === "string" ? found : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The manifest's `testsOverride` (true | false), or undefined when the key or the manifest is absent: unknown to the plan. */
+export function readTestsOverride(state) {
+  try {
+    const value = JSON.parse(fs.readFileSync(path.join(state, "manifest.json"), "utf8")).testsOverride;
+    return typeof value === "boolean" ? value : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function main(argv) {
@@ -349,9 +428,17 @@ function main(argv) {
   const scopePath = scopePathOf(repoRoot);
   const ledgerResult = readLedger(path.join(repoRoot, "audits", "coverage.json"), { scope: scopePath });
   const dimensionsMd = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "references", "dimensions.md"), "utf8");
-  const scope = computeScope({ repoRoot, census, ledgerResult, tier: args.flags.tier, dims, full: Boolean(args.flags.full), dimensionsMd, now: new Date() });
+  const { scope, facts } = capturePlan({
+    repoRoot, census, ledgerResult, tier: args.flags.tier, dims, full: Boolean(args.flags.full), dimensionsMd, now: new Date(),
+    inventory: readInventory(args.flags.state), testsOverride: readTestsOverride(args.flags.state),
+  });
   fs.mkdirSync(args.flags.state, { recursive: true });
-  fs.writeFileSync(outFile, `${JSON.stringify({ ...scope, scopePath }, null, 2)}\n`);
+  evidenceIdOf(args.flags.state);
+  // The plan lands first and scope.json, the marker that this run is planned, last and whole: an interrupted run re-plans, a finished one never does.
+  writePlan(args.flags.state, { scopePath, facts });
+  const temp = `${outFile}.${process.pid}.tmp`;
+  fs.writeFileSync(temp, `${JSON.stringify({ ...scope, scopePath }, null, 2)}\n`);
+  fs.renameSync(temp, outFile);
   process.stdout.write(`${outFile}\n`);
   return 0;
 }
