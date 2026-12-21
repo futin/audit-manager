@@ -85,7 +85,9 @@ test("the real ps reader sees this process, and nothing at an unused pid", () =>
   assert.match(me.lstart, /\d{2}:\d{2}:\d{2} \d{4}$/);
   const gone = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout; // a pid that just exited
   assert.equal(readProcess(Number(gone)), null);
-  assert.throws(() => readProcess(2 ** 22 + 12345), /ps exited 1/); // an invalid pid is ps failing, not a process that is absent
+  // An invalid pid is ps failing, not a process that is absent. -1 is refused with a message by both BSD ps ("Invalid process id") and procps
+  // ("process ID out of range"); a pid merely above the maximum is not: procps prints nothing and exits 1, the same as an absent process.
+  assert.throws(() => readProcess(-1), /ps exited 1/);
   assert.ok(Math.abs(me.startedMs - processStartedAt()) < 5000, "startedMs is the UTC start instant");
   ageProcess();
   assert.equal(findOwnerAt({ ppid: process.pid, readProc: readProcess, startedAt: Date.now() }).pid, process.pid);
