@@ -577,3 +577,36 @@ test("dot dirs, coverage and out are not scanned", () => {
   assert.equal(m.totals.files, 1);
   assert.deepEqual(m.edges, []);
 });
+
+test("a relative .js specifier resolves to its .ts source, so single-feature sees the hook", () => {
+  const m = scan(tree({ "hooks/useX.ts": "", "components/jira/A.tsx": "import x from '../../hooks/useX.js'\n" }));
+  assert.deepEqual(m.singleFeature, [{ file: "hooks/useX.ts", feature: "components/jira" }]);
+});
+
+test("a .js or .jsx specifier maps to .tsx when only the .tsx exists", () => {
+  for (const spec of ["../ui/P.js", "../ui/P.jsx"]) {
+    const m = scan(tree({ "components/ui/P.tsx": "", "components/runs/R.tsx": `import P from '${spec}'\n` }));
+    assert.deepEqual(m.singleFeature, [{ file: "components/ui/P.tsx", feature: "components/runs" }], spec);
+  }
+});
+
+test("a baseUrl or catch-all fallback .js import resolves to its .ts source and keeps its edge", () => {
+  for (const config of ['{ "compilerOptions": { "baseUrl": "src" } }', '{ "compilerOptions": { "paths": { "*": ["src/*"] } } }']) {
+    const { m } = aliasScan({ "src/lib/x.ts": "", "src/components/board/A.tsx": "import x from 'lib/x.js'\n", "tsconfig.json": config });
+    assert.ok(edge(m, "components/board", "lib"), config);
+    assert.equal(m.edges.length, 1, config);
+  }
+});
+
+test("a real .js file wins over the .ts substitution", () => {
+  const m = scan(tree({ "hooks/useX.js": "", "hooks/useX.ts": "", "components/jira/A.tsx": "import x from '../../hooks/useX.js'\n" }));
+  assert.deepEqual(m.singleFeature, [{ file: "hooks/useX.js", feature: "components/jira" }]);
+});
+
+test("a bare .js package import with no matching file is still dropped under baseUrl", () => {
+  const { m } = aliasScan({
+    "src/components/board/A.tsx": "import j from 'react/jsx-runtime.js'\n",
+    "tsconfig.json": '{ "compilerOptions": { "baseUrl": "src" } }',
+  });
+  assert.equal(m.edges.length, 0);
+});
