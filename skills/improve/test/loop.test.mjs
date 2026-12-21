@@ -1364,14 +1364,102 @@ function launchHome({ record = { state: { dims: { docs: { status: "measured" } }
     if (/rev-parse/.test(line)) return ok("abc1234deadbeef\n");
     return ok();
   };
-  const run = (extra = [], dim = "docs") => {
+  // `repo` starts another clone (see `addClone`); `kill` replaces the dead-pid default. Every dir a driver was spawned for lands in `spawnedDirs`.
+  const spawnedDirs = [];
+  const run = (extra = [], dim = "docs", { repo = repoDir, kill = dead } = {}) => {
     const c = capture();
     let spawned = 0;
     const NOW = Date.parse("2026-12-04T10:00:30Z");
-    return cliMain(["start", "--repo", repoDir, dim, ...extra], { env: { AM_HOME: home }, kill: dead, runner, now: () => NOW, spawnDriver: () => (spawned++, { pid: 5, logFile: "x" }), ...c }).then((code) => ({ code, out: c.out, spawned }));
+    const spawnDriver = (d) => (spawned++, spawnedDirs.push(d), { pid: 5, logFile: "x" });
+    return cliMain(["start", "--repo", repo, dim, ...extra], { env: { AM_HOME: home }, kill, runner, now: () => NOW, spawnDriver, ...c }).then((code) => ({ code, out: c.out, spawned }));
   };
-  return { root, repoDir, home, file, launchId, run, rec: () => readLaunch(file).record };
+  /** A second registered clone of the same GitHub repo (the runner answers every clone alike), with its own run record. */
+  const addClone = (name) => {
+    const dir = path.join(root, name);
+    fs.mkdirSync(path.join(dir, "audits"), { recursive: true });
+    if (record) fs.writeFileSync(path.join(dir, "audits", "2026-12-04-audit.json"), JSON.stringify(record));
+    const reg = JSON.parse(fs.readFileSync(path.join(home, "registry.json"), "utf8"));
+    reg.repos.push({ name, path: identityOf(dir) });
+    fs.writeFileSync(path.join(home, "registry.json"), JSON.stringify(reg));
+    return dir;
+  };
+  return { root, repoDir, home, file, launchId, run, addClone, spawnedDirs, rec: () => readLaunch(file).record };
 }
+
+// The loop id launchHome's fixed clock and tip give a docs start.
+const SAME_SECOND_ID = "20261204T100030-docs-abc1234";
+
+test("two clones starting the same dimension in the same second get two loops: the second takes the -2 id", async () => {
+  const h = launchHome();
+  const clone = h.addClone("clone");
+  const first = await h.run(["--launch", h.launchId]);
+  assert.equal(first.code, 0, first.out.join("\n"));
+  const firstDir = loopDir(h.home, SAME_SECOND_ID);
+  assert.equal(first.out[0], `loop ${firstDir}`);
+  const before = fs.readFileSync(path.join(firstDir, "loop.json"));
+  const second = await h.run([], "docs", { repo: clone });
+  assert.equal(second.code, 0, second.out.join("\n"));
+  const secondDir = loopDir(h.home, `${SAME_SECOND_ID}-2`);
+  assert.equal(second.out[0], `loop ${secondDir}`);
+  assert.deepEqual(fs.readFileSync(path.join(firstDir, "loop.json")), before);
+  const a = readLoop(firstDir).loop;
+  const b = readLoop(secondDir).loop;
+  assert.deepEqual([a.repo, a.loopId], [identityOf(h.repoDir), SAME_SECOND_ID]);
+  assert.deepEqual([b.repo, b.loopId], [identityOf(clone), `${SAME_SECOND_ID}-2`]);
+  assert.match(a.stopCommand, new RegExp(`--loop ${firstDir}$`));
+  assert.match(b.stopCommand, new RegExp(`--loop ${secondDir}$`));
+  assert.deepEqual(h.spawnedDirs, [firstDir, secondDir]);
+});
+
+test("a same-clone start racing a loop already at its id: refused with the existing loop's line, nothing spawned or written", async () => {
+  const h = launchHome();
+  const dir = loopDir(h.home, SAME_SECOND_ID);
+  // The racing first start: same clone, same dimension, live pid. Its `launch` is this start's, so preflight's one-run check lets the start through,
+  // as it does when both starts pass preflight before either writes.
+  writeLoop(dir, {
+    schema: SCHEMA, loopId: SAME_SECOND_ID, repo: identityOf(h.repoDir), dimension: "docs", target: { score: 100, grade: "A", source: "default" }, maxRounds: 3,
+    status: "round", rounds: [], pid: 4242, launch: h.launchId, startedAt: "2026-12-04T10:00:30.000Z",
+  });
+  const before = fs.readFileSync(path.join(dir, "loop.json"));
+  const live = (pid) => {
+    if (pid !== 4242) dead();
+    return true;
+  };
+  const r = await h.run(["--launch", h.launchId], "docs", { kill: live });
+  assert.equal(r.code, 1, r.out.join("\n"));
+  assert.deepEqual(r.out, [`loop ${SAME_SECOND_ID} is running (pid 4242)`]);
+  assert.equal(r.spawned, 0);
+  assert.equal(fs.existsSync(loopDir(h.home, `${SAME_SECOND_ID}-2`)), false);
+  assert.deepEqual(fs.readFileSync(path.join(dir, "loop.json")), before);
+  assert.equal(h.rec().status, "refused");
+  assert.equal(h.rec().reason, r.out[0]);
+});
+
+test("an unreadable loop.json at the plain id is not this clone's: start takes the -2 id", async () => {
+  const h = launchHome();
+  fs.mkdirSync(loopDir(h.home, SAME_SECOND_ID), { recursive: true });
+  fs.writeFileSync(path.join(loopDir(h.home, SAME_SECOND_ID), "loop.json"), "{");
+  const r = await h.run(["--launch", h.launchId]);
+  assert.equal(r.code, 0, r.out.join("\n"));
+  assert.equal(r.out[0], `loop ${loopDir(h.home, `${SAME_SECOND_ID}-2`)}`);
+  assert.equal(fs.readFileSync(path.join(loopDir(h.home, SAME_SECOND_ID), "loop.json"), "utf8"), "{");
+});
+
+test("all nine ids of the second taken by other clones: start refuses, spawns nothing", async () => {
+  const h = launchHome();
+  for (let n = 1; n <= 9; n++) {
+    const id = n === 1 ? SAME_SECOND_ID : `${SAME_SECOND_ID}-${n}`;
+    writeLoop(loopDir(h.home, id), {
+      schema: SCHEMA, loopId: id, repo: `/elsewhere/${n}`, dimension: "docs", target: { score: 100, grade: "A", source: "default" }, maxRounds: 3,
+      status: "round", rounds: [], startedAt: "2026-12-04T10:00:30.000Z",
+    });
+  }
+  const r = await h.run(["--launch", h.launchId]);
+  assert.equal(r.code, 1);
+  assert.deepEqual(r.out, [`loop ids ${SAME_SECOND_ID}…-9 are all taken: try again`]);
+  assert.equal(r.spawned, 0);
+  assert.equal(fs.existsSync(loopDir(h.home, `${SAME_SECOND_ID}-10`)), false);
+});
 
 test("start writes target.readPct: the typed value, else 80", async () => {
   for (const [extra, want] of [[["read", "70"], 70], [[], 80]]) {

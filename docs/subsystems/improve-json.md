@@ -16,14 +16,16 @@ A field a consumer needs and this page lacks is added here first, then to the co
 ## loop.json
 
 Rewritten atomically (a temp file in the same directory, then `rename`) at every phase change, so a driver killed mid-write leaves the previous file whole.
-A Measure's `loop.json` is created exclusively (`createLoop`: the temp file is hard-linked, which fails if one exists), so a repeated `loop.mjs measure`
-for the same loop id changes nothing, starts no second driver and exits saying what the existing loop is doing.
+Both `start` and `measure` create `loop.json` exclusively (`createLoop`: the temp file is hard-linked, which fails if one exists), so neither ever overwrites
+a loop. A repeated `loop.mjs measure` for the same loop id changes nothing, starts no second driver and exits saying what the existing loop is doing. A
+`start` whose id is taken refuses the same way when the loop there is the same clone's; when it is another clone's (or its `loop.json` is unreadable) it
+tries the same id with `-2`, then `-3`, up to `-9`, and refuses once all are taken.
 A loop is *running* while it has no `outcome` and its recorded `pid` is alive (signal 0; a pid the OS refuses to signal still exists). `abandon` on a running loop sends that pid SIGTERM; the driver ends the loop `stopped` with the reason "abandoned while running", or, if the pid is still alive after 30 s, `abandon` writes that outcome itself.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `schema` | `1` | *checked.* Schema version; a reader refuses any other. |
-| `loopId` | string | *checked.* `<YYYYMMDDTHHMMSS>-<dim>-<7-char start commit>`, UTC (`measure` in place of `<dim>` for a Measure). Also the state directory's name and the round branches' prefix `improve/<loopId>/`. |
+| `loopId` | string | *checked.* `<YYYYMMDDTHHMMSS>-<dim>-<7-char start commit>[-<n>]`, UTC (`measure` in place of `<dim>` for a Measure); `-<n>` (2–9) is added only when another clone already took the plain id in that second. Also the state directory's name and the round branches' prefix `improve/<loopId>/`. |
 | `kind` | string | *checked* when present: `improve` (the default when absent) or `measure`. A `measure` loop has `dims` and no `dimension` or `target`. |
 | `dims` | string[] | *checked, Measure only:* a non-empty list of the dimensions the audit record measured. |
 | `repo` | string | The main checkout's absolute path, the registry identity. |
