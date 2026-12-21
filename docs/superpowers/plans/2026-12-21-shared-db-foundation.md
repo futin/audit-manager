@@ -153,8 +153,8 @@ dbNotConfigured: 'not-configured', dbUnavailable: 'unavailable', dbUnsupportedSc
 `onApplicationBootstrap` opens the pool (max 4, `application_name: 'audit-manager'`, `connectionTimeoutMillis: 5_000`, an `error` listener that only warns, as
 in today's `defaultSql`), starts an unref'd interval and a first pass, and returns without waiting. Each pass checks every subsystem on its own, side by side.
 `onReady` runs on each change to `ready`, not on every pass. Before its first pass ends, a configured subsystem is `unavailable`, which is not logged. Statuses
-are logged once per change: `ready` as log, `unavailable` as warn, `unsupported-schema` as error. The pool closes in `onApplicationShutdown`, after consumers'
-`onModuleDestroy`, so a scan in flight can finish.
+are logged when they differ from the last one logged, so a failed first pass warns once: `ready` as log, `unavailable` as warn, `unsupported-schema` as error.
+The pool closes in `onApplicationShutdown`, after consumers' `onModuleDestroy`, so a scan in flight can finish.
 
 `bootApp` overrides `DB_DEPS`: without `db`, `{ env: {} }`, so a developer's `AM_PG_URL` never reaches a test; with `db`, an unused URL and `makeSql: () => db`,
 and it waits for `check` of each registered subsystem unless `waitForDb` is false. It also saves, clears and restores `AM_PG_URL`, which `IngestService` still
@@ -162,8 +162,8 @@ reads until Task 3.
 
 - [ ] **Step 1: Write the failing tests**, constructing `DbService` directly with two toy subsystems:
   - `AM_PG_URL` unset: both `not-configured`, `makeSql` never called, `sql()` null, `check` resolves `not-configured`, one log line in all.
-  - bootstrap against a closed loopback port returns in under 100 ms with the status already `unavailable`; the pass gives `unavailable`; a second pass logs no
-    second warning; one `makeSql` call.
+  - bootstrap against a closed loopback port returns in under 100 ms with the status already `unavailable`; the first pass gives `unavailable` and logs exactly
+    one warning; a second pass logs none; one `makeSql` call.
   - PGlite: both `ready` after a pass, and `sql('alpha')` runs a query.
   - `alpha` stored at a newer version: `alpha` `unsupported-schema`, `beta` `ready`; and the same with the two swapped.
   - not sticky: that version row repaired in place, the next `check('alpha')` gives `ready` without a new service, and `sql('alpha')` is non-null again.
@@ -204,10 +204,10 @@ scan(sql, home, opts)                                      // no longer checks t
 ```
 
 - [ ] **Step 1: Freeze v1 before changing anything.** From the contract as it stands (`SCHEMA_VERSION` 1), write `test/evidence-v1/v1.json` with `statements`
-  (`schemaStatements()` verbatim), `columns` (`expectedColumns()`) `batch`, `projectKey` and `rows`. `batch` is one valid batch with at least one row in each of
-  the ten child tables; `rows` are the literal SQL inserts today's ingester produces for it (so `runs.facts_digest` is the real version 1 digest of that batch),
-  plus version row 1 and one `rounds` row. Copy today's `ensureSchema` into `ensure-schema.ts` as `ensureSchemaV1(sql)`, reading `v1.json` instead of the live
-  contract. Note in each file that it is history and is never updated.
+  (`schemaStatements()` verbatim), `columns` (`expectedColumns()`), `batch`, `projectKey` and `rows`. `batch` is one valid batch with at least one row in each
+  of the ten child tables; `rows` are the literal SQL inserts today's ingester produces for it (so `runs.facts_digest` is the real version 1 digest of that
+  batch), plus version row 1 and one `rounds` row. Copy today's `ensureSchema` into `ensure-schema.ts` as `ensureSchemaV1(sql)`, reading `v1.json` instead of
+  the live contract. Note in each file that it is history and is never updated.
 - [ ] **Step 2: Write the failing contract tests** (`node --test`):
   - `digestInput` is unmoved. SHA-256 of `digestInput(kind, "kkkkkkkk", facts)`, taken from version 1's code:
     - `run`, facts = `validateBatch({ runs: [{ e: "11111111-1111-4111-8111-111111111111", run_id: "2026-12-01-1", scope: ".", commit_sha: "abc123", dirty:
@@ -295,7 +295,7 @@ arrival order, each in one transaction: update only the patched columns, seed fi
   - only patched fields are written: the stored row is changed by direct SQL to `staleDays` 30 and `firmReadPct` 90 after boot, so the copy is out of date; `PUT
     { trendsRange: 'all' }` answers and stores 30, 90, `worst`, `all`, and the answer carries `X-Settings-Source: database`.
   - deleted row: after `DELETE FROM board.settings`, `PUT { staleDays: 7 }` → 200, defaults with 7, one warning; deleted again, a new boot with a
-    `settings.json` saying `firmReadPct: 90` seeds defaults with 90, with one warning.
+    `settings.json` saying `firmReadPct: 90` seeds `staleDays` 14 and `firmReadPct` 90, with one warning.
   - Review Focus 2: `stale_days` set to 21 and `trends_range` to `all` by SQL, then a boot → `staleDays` 14 and `trendsRange` `all`; `PUT { staleDays: 7 }` →
     200.
   - Review Focus 3: `PUT { staleDays: 60 }` and `PUT { trendsRange: 'all' }` sent together → both stored, and `GET` equals the stored row.
@@ -328,8 +328,9 @@ differ.
 whose body parsed (`getJson` accepts `SendOpts`); `useBoardSettings()` also returns `source: SettingsSource | null`. Anything but `defaults` in the header reads
 as `database`.
 
-- [ ] **Step 1: Write the failing tests.** The suites' mocked `headers.get` answers `application/json` whatever it is asked; make it look at the name, and
-  answer the settings source for `/api/settings`.
+- [ ] **Step 1: Write the failing tests.** In `settings-view` and `app-shell` the mocked `headers.get` answers
+  `application/json` whatever it is asked: make it look at the name. The mocks in `api` and `board-settings-hook` have no `headers`: add them. Each answers the
+  settings source for `/api/settings`.
   - api: `onHeaders` gets the headers of a 200, and is not called for a 500 or for a 200 with a non-JSON body.
   - pane: the label reads `database` and `settings.json` appears nowhere; the subtitle's text is exactly `Display saves in this browser · Board saves in the
     database · repos save in ~/.audit-manager/ · nothing is written into a repo`, with `~/.audit-manager/` in a `mono` element.
