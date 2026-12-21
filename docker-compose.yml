@@ -88,7 +88,8 @@ services:
     volumes:
       - audit-manager-pg:/var/lib/postgresql/data
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U audit_manager -d audit_manager']
+      # -h makes it ask over TCP: on a new volume the image first runs an init server that answers on the socket only, then restarts.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U audit_manager -d audit_manager']
       interval: 5s
       timeout: 3s
       retries: 10

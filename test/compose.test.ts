@@ -52,6 +52,11 @@ describe('docker-compose.yml', () => {
     expect(code.some((line) => line.includes('AM_PG_URL') && line.includes('${'))).toBe(false);
   });
 
+  it('checks the database over TCP, which the first-run init server does not answer', () => {
+    // A restore starts `db` with `up --wait`; on a new volume the socket answers before the image restarts the server.
+    expect(code.some((line) => line.trim() === "test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U audit_manager -d audit_manager']")).toBe(true);
+  });
+
   it('has no mongo service', () => {
     expect(code.join('\n')).not.toMatch(/mongo/i);
   });

@@ -107,7 +107,8 @@ stopped, or the server run without Compose (`AM_PG_URL` unset), packages wait in
   it. When the ledger write failed, the summary names `evidence.mjs recover-ledger <evidenceId> --repo <repo>`, which finishes the write later; an
   interrupted publication resumes by re-running `record.mjs` on the same state, and `evidence.mjs abandon` gives a run up.
 - **Backup.** A dump covers the whole database, both schemas; the board settings exist nowhere else. Stop the board and start only the database
-  (`docker compose stop`, then `docker compose up -d db`). The first command dumps, the second restores:
+  (`docker compose stop`, then `docker compose up -d --wait db`). The first command dumps, the second restores; after either, start the board again
+  (`docker compose up -d`):
 
   ```bash
   docker compose exec -T db pg_dump -U audit_manager -d audit_manager -Fc > audit-manager.dump
@@ -118,8 +119,11 @@ stopped, or the server run without Compose (`AM_PG_URL` unset), packages wait in
   `-n evidence` to `pg_dump`; restore that dump into an empty database, and the board adds `board` with default settings.
 
   A dump made by an older version of the board, with its tables in `public`, restores only into an empty database. Run `docker compose down`, then
-  `docker volume rm audit-manager_audit-manager-pg` (this discards the current evidence and settings), start `db`, restore, and start the board, which
-  moves the tables into `evidence`. Downgrading is not supported: an older server refuses the database.
+  `docker volume rm audit-manager_audit-manager-pg` (this discards the current evidence and settings), `docker compose up -d --wait db`, restore, and start
+  the board (`docker compose up -d`), which moves the tables into `evidence`.
+
+  Downgrading is not supported. An older server still boots against the newer database, but it refuses it as newer, so it ingests nothing and packages wait in
+  `pending/`, and it shows default settings. Settings saved there go to a new `settings.json`, which the newer board ignores.
 - **Troubleshooting.** Packages stay in `pending/`: the server or `db` is down, `AM_PG_URL` is unset, or an `upgrade-…` package waits for its run. A schema
   error in the server log names its subsystem (`evidence database: …` or `board database: …`): that schema was made by a newer version, is damaged or could not
   be migrated, or `public` holds more than the guard. The database is left as it is. Only that subsystem stops (`evidence` ingests nothing, `board` saves no
@@ -128,8 +132,9 @@ stopped, or the server run without Compose (`AM_PG_URL` unset), packages wait in
 
 The State page's Run button starts an audit or an `/improve` loop in a session on this machine, and needs claude-agents-dashboard running (the three
 `AM_AGENTS_*` keys point at it); without it the modal offers the command to type by hand. A run draws as a box on its dimension's card, and the box's Session
-hover shows the `stopCommand` that stops a loop from a terminal. The board writes only into `AM_HOME` (launch records, the registry), never into an
-audited repo.
+hover shows the `stopCommand` that stops a loop from a terminal. The server writes files only under `AM_HOME`: launch records, `registry.json` (when
+you remove a repo), `coverage/` (ingested packages are removed, refused ones moved to `rejected/`) and the one rename of an imported `settings.json`. Settings
+themselves go to the database. The board never writes into an audited repo.
 
 Both ports are published on `127.0.0.1` only. To reach the board from a phone on your tailnet, run `pnpm run tailnet` (`status` and `down` are the other
 subcommands); it serves the same port number over Tailscale. Over the tailnet the board is read-only — Run, Settings changes and repo removal answer 403
