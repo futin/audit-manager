@@ -279,11 +279,10 @@ the deep window. Do not infer a missing run from a date gap.
 ## 6. Board and API
 
 Add Coverage beside State, Run and Trends in `RepoHeader`. Link from the run report card and preserve the selected run on return.
-**Mockups · reserved for the Claude design artifact.** Leave layout, visual hierarchy, styling and final controls open.
-The separate design pass covers Coverage and shared navigation in State, Run and Trends. Its approved output belongs in the
-[existing mock directory](../../design/mockups/). No mock creation or private artifact access is required for this review.
-Board UI work starts only after the approved boards, their re-rendered `html/` and their `00-mock-audit.md` rows land there
-(`.claude/rules/design.md`). UI tasks cite those boards and the release ends with `/ui-verify` against them.
+**Mockups.** The approved design is the [Coverage board](../../design/mockups/Coverage.dc.html) (header, summary, plan versus actual,
+files, one file, next run, empty states), plus the Coverage tab on the State, Run and Trends boards and the Run summary's “reads” tile.
+Picked on the design canvas on 2026-12-21; every place this spec overrides a board is an `AO` row in
+[`00-mock-audit.md`](../../design/mockups/00-mock-audit.md). UI tasks cite those boards and the release ends with `/ui-verify` against them.
 The following describes behavior and information requirements. Preserve keyboard access, responsive use and text equivalents for colors.
 
 1. **Header.** Project, anchor run, date and commit. Single run, last N deep runs (1–50), or improvement loop.
@@ -298,14 +297,24 @@ The following describes behavior and information requirements. Preserve keyboard
    observed reads. Never compare a capped budget to uncapped coverage as if they were interchangeable.
 4. **Files.** Searchable tree and sortable flat list. Columns for version, lines, coverage, calls, runs, repeat count, plan, actual credit
    and next decision. Default to largest repeat count. Pin incomplete evidence and missed targets via filter chips. Preserve back navigation.
-   A file opens compact line bands, a frequency gutter (0, 1, 2–3, 4–9, 10+), minimap, range selection, and drill-down to individual
-   events, agents, roles, confidence, assigned reason and run. Distinguish missing evidence, zero and inferred coverage.
-5. **Source.** Line numbers and counts work from the database alone. Offer “Open local folder” where supported and a file picker fallback.
-   Read only a selected relative file on demand in the browser, compare its raw SHA-256 and length before rendering, and discard bytes
-   on navigation. No source upload, server file-reading endpoint or persisted browser handles. Mismatch or missing source keeps the heatmap
-   and offers a matching historical file. Limit preview to 2 MiB of UTF-8 text, render plain text, virtualize long files.
-   Outside a secure context (the plain-HTTP tailnet URL) browser hashing and folder access are unavailable: offer no source overlay and show
-   “Source preview needs localhost or HTTPS”. Line numbers and counts still work.
+   A file opens whole: every line in order, the read count beside its line number and the line tinted by frequency bucket
+   (0, 1, 2–3, 4–9, 10+), never-read lines hatched so they read apart from the 0 colour alone. A rail beside it draws the whole file's
+   buckets with the visible window marked; clicking it scrolls there. Jump to the previous or next unread line and the next re-read line.
+   Hovering a line shows a one-line tooltip: count and readers (“read 4× · security · 1 — 3 repeats”); no popover. Dragging over line
+   numbers selects a range and lists its individual events below the file: agent, role, confidence, assigned reason and run.
+   Distinguish missing evidence, zero and inferred coverage.
+5. **Source.** Line numbers, counts and tints work from the database alone. The code column comes from the server's `/file/source`
+   (read-only contract below): the server takes the repository from the registered row, the commit from the anchor report and the
+   relative path from the evidence database's file record, never from a client string, and reads the blob with `git cat-file blob
+   <commit>:<path>` on the read-only project mount. It runs git through the skill's `gitSafe` (fsmonitor, hooks, signatures and the repo's own
+   filter drivers off, `GIT_NO_LAZY_FETCH=1`); `cat-file` never recurses into submodules and never reads the working tree. It returns the bytes only when
+   their raw SHA-256 and length match the stored version, up to 2 MiB of UTF-8 text, with `Cache-Control: no-store`; otherwise a typed
+   state: `not-mounted`, `commit-missing`, `mismatch`, `too-large` or `binary`. Nothing is written, cached or persisted. The client renders
+   plain text, virtualizes long files and discards bytes on navigation; a source line above the file names the commit and path.
+   When the server returns no source, keep counts and tints and offer “Choose the repo folder” with a file picker fallback: read only the
+   selected relative file in the browser, compare its raw SHA-256 and length before rendering, no upload, no persisted handle; when the
+   picked bytes match another stored version of that path, offer to open that version. That fallback needs a secure context: outside one
+   (the plain-HTTP tailnet URL) show “Source preview needs localhost or HTTPS” instead of the picker. Line numbers and counts still work.
 6. **Next run.** Always tied to the anchor, independent of history filters. Show assumptions, comparison status if available,
    seven totals, sharded charge, overlap, per-file transition and verification command. A prominent warning explains unavailable previews.
    The verification CLI is read-only and shows its result in the terminal. The board compares actual later plans only if stored inputs match.
@@ -323,6 +332,7 @@ Reject conflicting single-agent and shard selectors. Bind all values. Explicitly
 | none | Status, included and missing run ids, version counts, totals, signal counts, shard rows, available loops, preview summary and verification command |
 | `/files` | Bounded page of folders/files with counts, decision, credit and next reason. Query by parent or flat, path substring, signal, sort and offset. |
 | `/file` | Selected path/version's bands and ledger history. Page events by intersecting range with `lo` and `hi`. Exclude source and raw tool data. |
+| `/file/source` | The selected version's bytes as `text/plain`, or a typed state (§6.5). Takes the file's version key only; never a path. |
 | `/next` | Anchor assumptions, decision totals, filtered page of current → next transitions, shard and cause. |
 
 Return 400 on invalid filters, 404 on unknown row/run/file, 200 with typed missing, partial, unsupported, stale or corrupt states for known runs,

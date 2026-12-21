@@ -305,8 +305,8 @@ Define request types and the four response DTOs of spec 6 in `shared/coverage.ts
 
 ### Task 9 — Serve coverage without slowing the existing board
 
-**Files:** Create `server/src/coverage/{reader,queries,coverage.service,coverage.worker}.ts`,
-`test/server/{coverage-reader.test,coverage.e2e.test}.ts`. Modify `server/src/rows/{rows.controller,rows.service,rows.module}.ts`
+**Files:** Create `server/src/coverage/{reader,queries,coverage.service,coverage.worker,source}.ts`,
+`test/server/{coverage-reader.test,coverage.e2e.test,coverage-source.test}.ts`. Modify `server/src/rows/{rows.controller,rows.service,rows.module}.ts`
 and `shared/run-box.ts` for optional `LoopRec.rounds[].run`.
 Use `test/fixtures.ts` to boot a real API against a temporary home.
 
@@ -314,12 +314,13 @@ Use `test/fixtures.ts` to boot a real API against a temporary home.
 `CoverageService.query(context,kind,filters)` returns the typed summary/files/file/next DTO from Task 8.
 A bounded worker reads by exact key using `amHome()` and read-only `DatabaseSync`. Run compiled worker JS beside the compiled service,
 with the pure reader callable in Jest. Integration smoke uses the built worker.
+`readSource(repoRoot,commit,relPath,expected:{sha256:string,length:number}): SourceResult` reads one blob for spec 6.5's `/file/source`.
 
 - [ ] **Red.** Seed with Task 1's real writer. Test all four endpoints, scoped identity, UUID mismatch, a same-id duplicate,
   new clone, old/imported run, partial range, stale preview, absent file, unsupported schema, corrupt and busy DB,
   and a hot rollback journal (503 typed `interrupted-write`, spec 6).
   Include a path containing spaces, Unicode and `#`. Reject bad version keys, invalid ranges, mutually exclusive selectors,
-  unknown sort and traversal attempts. Assert no source bytes or SQL diagnostics in HTTP responses.
+  unknown sort and traversal attempts. Assert no source bytes or SQL diagnostics in any response but `/file/source`.
   Exercise all four attempts/verification combinations with retries and skeptics. Test shard selection, missing dimension and agent conflicts.
   Assert the exact installed-plugin verification command from Task 6. Use two loops, unrelated scopes, a reused UUID, a legacy report
   and a missing association. Pin available loops, distinct included ids and missing counts.
@@ -336,6 +337,14 @@ with the pure reader callable in Jest. Integration smoke uses the built worker.
 - [ ] Implement bound range queries using the spec indexes, exact version key joins and stable ties. Include all assignment/inventory
   rows even with zero spans. Page bands and history separately. Release DB read locks before expensive aggregation.
   Cap at two active workers and eight pending jobs, return retryable busy on overflow. Cancel abandoned jobs and close on shutdown.
+- [ ] **Red, source.** In `coverage-source.test.ts`, against fixture Git repos: a matching blob returns its bytes as `text/plain` with
+  `Cache-Control: no-store`; edited bytes at the same commit path return `mismatch`; an unknown commit `commit-missing`; a row outside
+  the mounted root `not-mounted`; over 2 MiB `too-large`; invalid UTF-8 or a NUL byte `binary`. The route takes a version key only: a
+  `path`, `..` or absolute segment in the query is rejected 400 and never reaches git. A repo whose local config sets `core.fsmonitor`,
+  a hook, a filter driver and a promisor remote runs none of them (marker files stay absent), and the working tree is never read.
+- [ ] Implement `readSource` over `gitSafe` from `skills/audit/git.mjs`, loaded the way `server/src/skill/skill.ts` loads skill modules,
+  so the fixed `-c` overrides, filter neutralising and `GIT_NO_LAZY_FETCH=1` stay in one place. Run it in the coverage worker (it is
+  synchronous): `cat-file blob <commit>:<path>`, a 2 MiB `maxBuffer`, then SHA-256 and length.
 - [ ] Add Nest routes and map statuses per spec 6. Re-run red tests, `pnpm run test:app --runInBand --runTestsByPath test/server/rows.e2e.test.ts`
   and `pnpm run build:server`. Smoke-test the freshly compiled worker against seeded data. Verify legacy endpoints never open SQLite.
 - [ ] Commit `feat(board): expose scoped read-only coverage queries`.
@@ -346,10 +355,10 @@ with the pure reader callable in Jest. Integration smoke uses the built worker.
 Create `client/src/hooks/useCoverage.ts`, `client/src/views/Coverage/{CoverageView,PlanTable,NextPlan,FileList}.tsx`,
 `client/src/views/Coverage/Coverage.css`. Test `test/client/{route.test.ts,coverage-view.test.tsx,run-view.test.tsx}`.
 
-**Mockups · reserved for Claude.** The separate artifact pass owns Coverage, the shared navigation updates in State, Run and Trends,
-and the corresponding [repo mirrors and audit rows](../../design/mockups/). Leave layout decisions open here.
-**Prerequisite:** the approved boards, their re-rendered `html/` and their `00-mock-audit.md` rows are in `docs/design/mockups/` before
-this task starts (`.claude/rules/design.md`). Each view step here and in Task 11 cites its board. This plan does not create or edit mocks.
+**Mockups:** [Coverage](../../design/mockups/Coverage.dc.html) (render `html/Coverage.html`) for the header, summary, plan versus
+actual, files, next run and empty states; [State](../../design/mockups/State.dc.html), [Run](../../design/mockups/Run.dc.html) and
+[Trends](../../design/mockups/Trends.dc.html) for the Coverage tab, and Run for the “reads” tile. Where a board and the spec differ the
+spec wins: read the `AO` rows in [`00-mock-audit.md`](../../design/mockups/00-mock-audit.md) first.
 
 **Interfaces:** `#/r/<row>/coverage/<run>?last=…&dim=…&signal=…` plus file/version/range parameters and optional anchor.
 `useCoverage(kind,rowId,runId,filters)` implements abortable GETs via `getJson`. `CoverageView` consumes the existing row navigation
@@ -367,33 +376,35 @@ and uses the Task 9 DTOs. Hash round trips preserve filters, including loop sele
   Load only the summary and first page at entry. Render the default planned/actual table and next summary together.
 - [ ] Implement agent, dimension, attempts, verification, confidence, history and version filters, searchable sorted files, paged tree/table,
   accessible signals, shard drill-down and next-plan transitions. A preview stays anchored across history filters. Show unavailable reasons.
-- [ ] Repeat tests and `pnpm typecheck`. Check accessible narrow and desktop behavior. Leave visual comparison open until the mock handoff.
+- [ ] Repeat tests and `pnpm typecheck`. Check accessible narrow and desktop behavior. Compare each section with the Coverage board.
 - [ ] Commit `feat(board): add coverage investigation and next-run preview`.
 
-### Task 11 — Inspect individual lines without uploading source
+### Task 11 — Show one file whole with its read counts and verified source
 
 **Files:** Create `client/src/views/Coverage/{LineExplorer.tsx,local-source.ts}` and
 `test/client/{coverage-lines.test.tsx,local-source.test.ts}`. Modify `client/src/views/Coverage/{CoverageView.tsx,Coverage.css}`.
 
-**Interfaces:** `matchSource(file:File,expected:{sha256:string,lines:number}): Promise<SourceResult>`,
-`LineExplorer` receives a versioned file key, selected interval and history page. No content leaves the browser.
+**Mockup:** the “One file” section of [Coverage](../../design/mockups/Coverage.dc.html), and its `AO` rows in `00-mock-audit.md`.
 
-- [ ] **Red.** Verify band navigation at boundaries 49/50, 100/101 and 150/151, per-line run counts, missing evidence,
-  inferred styling and exact overlap history. Test UTF-8, trailing newline, CRLF, no final newline, empty file, changed bytes
-  with equal line count, invalid UTF-8, oversized input and stale navigation. Assert zero source network requests.
+**Interfaces:** `LineExplorer` receives a versioned file key, selected interval and history page, and loads the code from Task 9's
+`/file/source` by that key. `matchSource(file:File,expected:{sha256:string,lines:number}): Promise<SourceResult>` is the fallback.
+
+- [ ] **Red.** Verify per-line counts and bucket tints at boundaries 49/50, 100/101 and 150/151 of the golden example, hatched
+  never-read lines, missing evidence, inferred styling and exact overlap history. The hover tooltip reads “read N× · <readers>” plus
+  “— k repeats” when any. Source from the server renders as plain text (an `<script>` line stays text); each typed state from spec 6.5
+  keeps counts and tints and shows its message; navigating away mid-request drops the late response.
 - [ ] Run `pnpm run test:app --runInBand --runTestsByPath test/client/coverage-lines.test.tsx test/client/local-source.test.ts`.
   Confirm no line explorer.
-- [ ] Test the minimap, range selection, bands 0, 1, 2–3, 4–9 and 10+, “Open local folder”, and file selection without directory support.
-  An uncertain revision cannot receive a source overlay even if the picked file matches the initial digest.
-- [ ] Implement minimap and range selection, keyboard navigation, counts and labels. Fetch overlapping events on selection only.
-  Bound mounted source rows to the viewport plus overscan. Preserve the active line in the hash.
-- [ ] Implement “Open local folder” with validated relative segments, required file picker fallback,
-  browser SHA-256 over original bytes and spec 6 source limits. Discard mismatches and stale asynchronous results.
-  On mismatch or missing source keep the heatmap; when the picked bytes match another stored version of that path, offer to open that
-  version. Outside a secure context show spec 6's “Source preview needs localhost or HTTPS” and no overlay. Test all three cases.
-  No HTML injection or persistent handle. Provide a line-only mode when source access is unsupported.
-- [ ] Repeat Jest, `pnpm typecheck` and `pnpm run build:client`. Expect correct bands with or without a matching source.
-- [ ] Commit `feat(board): inspect line-level read history and verified local source`.
+- [ ] Test the rail (click scrolls to that line), jump to previous/next unread and next re-read, range selection by dragging over line
+  numbers, and the events list it opens below the file. An uncertain revision gets no source even if a picked file matches the digest.
+- [ ] Implement the whole-file view with virtualized rows (viewport plus overscan), the rail, jumps, keyboard navigation and labels.
+  Fetch overlapping events on selection only. Preserve the active line in the hash.
+- [ ] Implement the fallback only for a typed no-source state: “Choose the repo folder” with validated relative segments, file picker
+  fallback, browser SHA-256 over original bytes and spec 6.5 limits. Discard mismatches and stale asynchronous results. When the picked
+  bytes match another stored version of that path, offer to open that version. Outside a secure context show spec 6.5's “Source preview
+  needs localhost or HTTPS” and no picker. Test the three cases. No upload, HTML injection or persistent handle.
+- [ ] Repeat Jest, `pnpm typecheck` and `pnpm run build:client`. Expect correct counts and tints with or without source.
+- [ ] Commit `feat(board): show one file whole with its read counts and verified source`.
 
 ### Task 12 — Prove the release and document it
 

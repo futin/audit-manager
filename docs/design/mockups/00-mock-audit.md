@@ -1,13 +1,13 @@
 # Mock audit — the board as currently designed
 
-Source: Design canvas "Audit Manager" (https://claude.ai/artifact/73RHR3qiY4fdzt16HzYzbD), its one page `Audit board — current`, canvas Version 27 (State and StateRunModal: version 1796911396-8e74, 2026-12-10; State, Run and Settings: version 1797268252-6527, 2026-12-14). The
+Source: Design canvas "Audit Manager" (https://claude.ai/artifact/73RHR3qiY4fdzt16HzYzbD), its one page `Audit board — current`, canvas Version 27 (State and StateRunModal: version 1796911396-8e74, 2026-12-10; State, Run and Settings: version 1797268252-6527, 2026-12-14; Coverage, and the Coverage tab on State, Run and Trends: version 1797843754-06eb, 2026-12-21). The
 `.dc.html` files here are that page's boards; `html/` holds static renders of them, made by `node docs/design/render-mocks.mjs` (initial state, no
 interaction). This folder and the canvas always hold the latest design only; older versions live in git history and the canvas's version list.
 
 **The spec wins.** Where a mock and a spec disagree, build what the spec says. Every known difference is listed below, with the spec that owns it;
 anything not listed, the mock is the layout to match. A spec that changes the design updates the boards here and its rows below in the same branch.
 
-Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-design.md), **HS** = [health score](../../superpowers/specs/2026-11-30-health-score-design.md), **CR** = [CI + releases](../../superpowers/specs/2026-12-01-ci-release-design.md), **RS** = [repo state](../../superpowers/specs/2026-12-03-repo-state-design.md), **RT** = [Run and Trends redesign](../../superpowers/specs/2026-12-03-run-trends-design.md), **#50** = backlog item [#50](https://github.com/futin/audit-manager/issues/50) (no spec; a bug fix), **BR** = [board Run](../../superpowers/specs/2026-12-04-board-run-design.md), **PB** = [board parallel runs](../../superpowers/specs/2026-12-10-board-parallel-runs-design.md), **CT** = the coverage tag (no spec; a small board change), **PS** = [provisional score](../../superpowers/specs/2026-12-14-provisional-score-design.md).
+Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-design.md), **HS** = [health score](../../superpowers/specs/2026-11-30-health-score-design.md), **CR** = [CI + releases](../../superpowers/specs/2026-12-01-ci-release-design.md), **RS** = [repo state](../../superpowers/specs/2026-12-03-repo-state-design.md), **RT** = [Run and Trends redesign](../../superpowers/specs/2026-12-03-run-trends-design.md), **#50** = backlog item [#50](https://github.com/futin/audit-manager/issues/50) (no spec; a bug fix), **BR** = [board Run](../../superpowers/specs/2026-12-04-board-run-design.md), **PB** = [board parallel runs](../../superpowers/specs/2026-12-10-board-parallel-runs-design.md), **CT** = the coverage tag (no spec; a small board change), **PS** = [provisional score](../../superpowers/specs/2026-12-14-provisional-score-design.md), **AO** = [audit observability](../../superpowers/specs/2026-12-18-audit-observability-design.md).
 
 | Spec | Mock | Where | Mock draws | Spec says |
 |---|---|---|---|---|
@@ -109,3 +109,13 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | PS | StateRunModal | Improve copy chip | `/improve <dim> to <t> max <n>` | `… max <n> read <firmReadPct>` (PS §/improve gate) |
 | PS | State | run box on a provisional dimension | a green `Reached 100` | amber `Reached 100 · provisional`, state `provisional` (PS §/improve gate) |
 | PS | State | score row with the read note | `on N% of files` on one line, which pushes the depth pill and day past the card edge (dates clipped) | the read note wraps at its phrase boundary to at most two lines (the no-ledger note may break at every space, up to three tight lines); pill and day stay whole on the right, and drop together to a second line only when they cannot fit (ui-verify) |
+| AO | Coverage | all numbers, paths and runs | sample values for claude-agents-dashboard's deep run of 17 Dec | live data from the evidence database through the read-only contract (AO §6) |
+| AO | Coverage | whole board | no side rail | the shared app shell of State, Run and Trends: side rail, crumb and repo header as on those views |
+| AO | Coverage | Header, run chip | a chip with ‹ › | the Pickers board's single mode, offering deep runs that are not imported; the default anchor is the newest of them (AO §6.1) |
+| AO | Coverage | One file | lines 2,662–2,723 of a 4,000-line file, one line hovered | the whole file in virtualized rows; dragging over line numbers lists that range's events below the file, which the board does not draw (AO §6.4) |
+| AO | Coverage | One file, tooltip | `read 4× · security · 1 — 3 repeats` | count and readers; the `— k repeats` tail only when k > 0 |
+| AO | Coverage | One file, source line | `git show 6fbdf34:<path>` | the server reads `git cat-file blob <commit>:<path>` through `gitSafe`; the line names the commit and path, not a command (AO §6.5) |
+| AO | Coverage | One file, no-source cards | three cards: not mounted, commit not in repo, too large or binary | one message per typed state (`not-mounted`, `commit-missing`, `mismatch`, `too-large`, `binary`) in place of the code column; “Choose the repo folder” only in a secure context, else “Source preview needs localhost or HTTPS” (AO §6.5) |
+| AO | Coverage | One file, agent chips | `All agents`, two agents, `+4` | the filter applies to the counts and tints; it uses the header's shard/agent filter, not a second one |
+| AO | Run | reads tile | `61% of lines · reads ›` on the 29 Nov fixture | unique lines read of eligible lines for this run; drawn only when the run has local evidence; opens Coverage anchored on this run (AO §6) |
+| AO | State, Run, Trends | tabs | a Coverage tab | same, on every repo view; a repo with no deep audit opens it on “No deep audits yet” |
