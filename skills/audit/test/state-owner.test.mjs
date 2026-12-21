@@ -8,20 +8,26 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { claimDestination, claimState, cleanupState, findOwner, main, ownerStatus, physicalPath, readProcess, releaseClaim, releaseRun } from "../state-owner.mjs";
+import { claimDestination, claimState as claimStateAt, cleanupState, findOwner as findOwnerAt, main, ownerStatus, physicalPath, readProcess, releaseClaim, releaseRun } from "../state-owner.mjs";
 
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "state-owner.mjs");
 const T0 = "Mon Dec 21 09:00:00 2026";
 const T1 = "Mon Dec 21 11:30:00 2026";
+const SHELL = "Mon Dec 21 11:59:59 2026"; // the Bash call's shell: started a second before the CLI
+const CLI_AT = Date.parse("Mon Dec 21 12:00:00 2026");
+const claimState = (a) => claimStateAt({ startedAt: CLI_AT, ...a });
+const findOwner = (a) => findOwnerAt({ startedAt: CLI_AT, ...a });
+/** Blocks until this process is old enough that the real CLI's parent (this process) counts as outliving the call. */
+const ageProcess = () => { while (process.uptime() < 3) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100); };
 
 /** A fake process table: `procs` is pid → { ppid, lstart, comm }. */
 const table = (procs) => (pid) => procs[pid] ?? null;
 /** Two host sessions (100 and 200), each with a Bash-call shell below it (101, 201) that the CLI's parent is. */
 const procs = () => ({
   100: { ppid: 1, lstart: T0, comm: "claude" },
-  101: { ppid: 100, lstart: T0, comm: "/bin/zsh" },
+  101: { ppid: 100, lstart: SHELL, comm: "/bin/zsh" },
   200: { ppid: 1, lstart: T1, comm: "claude" },
-  201: { ppid: 200, lstart: T1, comm: "bash" },
+  201: { ppid: 200, lstart: SHELL, comm: "bash" },
 });
 const mkdtemp = (prefix) => fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), prefix));
 
@@ -34,11 +40,18 @@ function setup() {
 }
 const claim = (s, over = {}) => claimState({ home: s.home, state: s.state, invokedAt: s.repo, ppid: 101, readProc: table(s.table), ...over });
 
-test("findOwner walks past the Bash call's shells to the host session, and reports no match as unverifiable", () => {
+test("findOwner takes the first ancestor that outlives the Bash call, whatever it is called, and reports no match as unverifiable", () => {
   assert.deepEqual(findOwner({ ppid: 101, readProc: table(procs()) }), { pid: 100, lstart: T0, comm: "claude" });
   assert.deepEqual(findOwner({ ppid: 100, readProc: table(procs()) }), { pid: 100, lstart: T0, comm: "claude" });
-  const onlyShells = { 10: { ppid: 11, lstart: T0, comm: "-zsh" }, 11: { ppid: 1, lstart: T0, comm: "/bin/bash" } };
-  assert.equal(findOwner({ ppid: 10, readProc: table(onlyShells) }), null);
+  // a per-call wrapper no name list would know, between the shell and the host, is as young as the call and is skipped
+  const wrapped = { ...procs(), 102: { ppid: 101, lstart: SHELL, comm: "sandbox-exec" }, 103: { ppid: 102, lstart: SHELL, comm: "stdbuf" } };
+  assert.equal(findOwner({ ppid: 103, readProc: table(wrapped) }).pid, 100);
+  // a long-lived shell that outlives the call is itself the owner
+  const persistent = { 10: { ppid: 1, lstart: T0, comm: "zsh" }, 11: { ppid: 10, lstart: SHELL, comm: "node" } };
+  assert.equal(findOwner({ ppid: 11, readProc: table(persistent) }).pid, 10);
+  const onlyYoung = { 10: { ppid: 11, lstart: SHELL, comm: "-zsh" }, 11: { ppid: 1, lstart: SHELL, comm: "/bin/bash" } };
+  assert.equal(findOwner({ ppid: 10, readProc: table(onlyYoung) }), null);
+  assert.equal(findOwner({ ppid: 10, readProc: table({ 10: { ppid: 1, lstart: "garbage", comm: "x" } }) }), null);
   assert.equal(findOwner({ ppid: 999, readProc: table({}) }), null);
   assert.equal(findOwner({ ppid: 101, readProc: () => { throw new Error("ps unavailable"); } }), null);
 });
@@ -57,6 +70,8 @@ test("the real ps reader sees this process, and nothing at an unused pid", () =>
   assert.equal(me.ppid, process.ppid);
   assert.match(me.lstart, /\d{2}:\d{2}:\d{2} \d{4}$/);
   assert.equal(readProcess(2 ** 22 + 12345), null);
+  ageProcess();
+  assert.equal(findOwnerAt({ ppid: process.pid, readProc: readProcess, startedAt: Date.now() }).pid, process.pid);
 });
 
 test("a claim lives outside the state directory and stores the physical invocation path, the owner's pid and start time, and a random token", () => {
@@ -71,7 +86,6 @@ test("a claim lives outside the state directory and stores the physical invocati
   assert.equal(rec.invokedAt, s.repo);
   assert.deepEqual(rec.owner, { pid: 100, lstart: T0, comm: "claude" });
   assert.equal(fs.readdirSync(s.state).includes("run-id.txt"), true);
-  assert.equal(claim(s, { newToken: () => "x" }).ok, false);
 });
 
 test("two live invocations: the second is blocked, names the first's invocation path and owner, and the first's token still works", () => {
@@ -85,13 +99,35 @@ test("two live invocations: the second is blocked, names the first's invocation 
   assert.equal(claim(s, { ppid: 201 }).ok, true);
 });
 
-test("the same session re-enters its own claim with its token, but not without it", () => {
+test("the same host session re-enters its own claim and gets its token back", () => {
   const s = setup();
   const first = claim(s);
-  assert.equal(claim(s).ok, false);
-  const again = claim(s, { token: first.token });
+  const again = claim(s);
   assert.equal(again.ok, true);
   assert.equal(again.token, first.token);
+  assert.equal(again.reclaimed, false);
+});
+
+test("a second live session is blocked even when it presents the first one's token, which sits readable in the shared state", () => {
+  const s = setup();
+  const first = claim(s);
+  const b = claim(s, { ppid: 201 });
+  assert.equal(b.ok, false);
+  assert.equal(b.reason, "live");
+  // the CLI takes no token on a state claim at all
+  const io = { home: s.home, ppid: 201, readProc: table(procs()), startedAt: CLI_AT, out: () => {}, err: () => {} };
+  assert.equal(main(["claim", "--state", s.state, "--invoked-at", s.repo, "--token", first.token], io), 2);
+  assert.equal(main(["claim", "--state", s.state, "--invoked-at", s.repo], io), 1);
+  // the owner on file is still A, and A's token still releases
+  assert.equal(JSON.parse(fs.readFileSync(path.join(s.home, "claims", fs.readdirSync(path.join(s.home, "claims")).find((f) => f.startsWith("state-"))), "utf8")).owner.pid, 100);
+  assert.equal(releaseRun({ home: s.home, state: s.state, token: first.token }).ok, true);
+});
+
+test("an unverifiable owner never re-enters: two sessions that both cannot be verified do not look like one", () => {
+  const s = setup();
+  const noHost = table({ 10: { ppid: 1, lstart: SHELL, comm: "zsh" } });
+  assert.equal(claim(s, { ppid: 10, readProc: noHost }).ok, true);
+  assert.equal(claim(s, { ppid: 10, readProc: noHost }).reason, "unverifiable");
 });
 
 test("a crashed owner (gone, or its pid reused) allows reclaim under a new token, and the old token is then stale", () => {
@@ -165,11 +201,11 @@ test("independent worktrees have independent claims", () => {
 
 test("an unverifiable owner blocks takeover, the message prints the release-claim command, and release-claim then allows it", () => {
   const s = setup();
-  const noHost = { 10: { ppid: 1, lstart: T0, comm: "zsh" } };
+  const noHost = { 10: { ppid: 1, lstart: SHELL, comm: "zsh" } };
   const first = claim(s, { ppid: 10, readProc: table(noHost) });
   assert.equal(first.ok, true);
   assert.equal(first.owner, null);
-  const io = (log) => ({ home: s.home, ppid: 201, readProc: table(procs()), out: (x) => log.push(x), err: (x) => log.push(x) });
+  const io = (log) => ({ home: s.home, ppid: 201, readProc: table(procs()), startedAt: CLI_AT, out: (x) => log.push(x), err: (x) => log.push(x) });
   const log = [];
   assert.equal(main(["claim", "--state", s.state, "--invoked-at", s.repo], io(log)), 1);
   const msg = log.join("");
@@ -329,6 +365,7 @@ test("cleanup releases the run's destination claims with its state claim", () =>
 });
 
 test("racing processes: of several runs claiming one destination at once exactly one wins, and the others are blocked with exit 1", async () => {
+  ageProcess();
   const home = mkdtemp("so-home-");
   const pkg = mkdtemp("so-pkg-");
   const env = { ...process.env, AM_HOME: home };
@@ -347,6 +384,7 @@ test("racing processes: of several runs claiming one destination at once exactly
 });
 
 test("the CLI end to end as a subprocess: this test process is the verified owner, and cleanup removes the state", () => {
+  ageProcess();
   const home = mkdtemp("so-home-");
   const state = path.join(home, "audit-state", "e2e");
   fs.mkdirSync(state, { recursive: true });
@@ -357,15 +395,111 @@ test("the CLI end to end as a subprocess: this test process is the verified owne
   const rec = JSON.parse(fs.readFileSync(path.join(home, "claims", fs.readdirSync(path.join(home, "claims")).find((f) => f.startsWith("state-"))), "utf8"));
   assert.equal(rec.owner.pid, process.pid);
   const again = run("claim", "--state", state, "--invoked-at", rec.invokedAt);
-  assert.equal(again.status, 1);
-  assert.match(again.stderr, /release-claim --state/);
+  assert.equal(again.status, 0, again.stderr);
+  assert.equal(again.stdout.trim(), c.stdout.trim()); // the same session gets its own token back
   assert.equal(run("cleanup", "--state", state, "--token", c.stdout.trim()).status, 0);
   assert.equal(fs.existsSync(state), false);
 });
 
 test("usage: no arguments, an unknown command, an unknown flag and a missing flag exit 2", () => {
-  const io = { home: mkdtemp("so-home-"), ppid: 101, readProc: table(procs()), out: () => {}, err: () => {} };
+  const io = { home: mkdtemp("so-home-"), ppid: 101, readProc: table(procs()), startedAt: CLI_AT, out: () => {}, err: () => {} };
   for (const argv of [[], ["nope"], ["claim"], ["claim", "--state", "x"], ["claim", "--bogus"], ["release", "--state", "x"], ["cleanup", "--token", "t"], ["release-claim", "--token", "t"]]) {
     assert.equal(main(argv, io), 2, argv.join(" "));
   }
+});
+
+test("the release-claim command a blocked destination prints works: it frees an unverifiable destination owner", () => {
+  const home = mkdtemp("so-home-");
+  const pkg = mkdtemp("so-pkg-");
+  const noHost = table({ 10: { ppid: 1, lstart: SHELL, comm: "zsh" } });
+  const mk = (name, ppid, readProc) => {
+    const state = path.join(home, "audit-state", name);
+    fs.mkdirSync(state, { recursive: true });
+    const c = claimState({ home, state, invokedAt: mkdtemp(`so-${name}-`), ppid, readProc });
+    return { state, token: c.token };
+  };
+  const a = mk("a", 10, noHost);
+  const b = mk("b", 201, table(procs()));
+  const io = (log) => ({ home, ppid: 201, readProc: table(procs()), startedAt: CLI_AT, out: (x) => log.push(x), err: (x) => log.push(x) });
+  assert.equal(main(["claim", "--state", a.state, "--token", a.token, "--destination", pkg], io([])), 0);
+  const log = [];
+  assert.equal(main(["claim", "--state", b.state, "--token", b.token, "--destination", pkg], io(log)), 1);
+  const m = log.join("").match(/release-claim --destination "([^"]+)" --token ([0-9a-f]+)/);
+  assert.ok(m, log.join(""));
+  assert.equal(main(["release-claim", "--destination", m[1], "--token", m[2]], io([])), 0);
+  assert.equal(main(["claim", "--state", b.state, "--token", b.token, "--destination", pkg], io([])), 0);
+});
+
+test("a crashed run's slot reservation does not wedge the package: a dead holder's slot is taken over, and release-claim clears an unverifiable holder's", () => {
+  const { pkg, a, b } = twoRuns();
+  fs.mkdirSync(path.join(pkg, "audits"));
+  const slot = path.join(pkg, "audits", "2026-12-21-audit.md");
+  assert.equal(dest(a, pkg, { slot }).ok, true);
+  assert.equal(dest(b, pkg, { slot }).reason, "live"); // A is publishing: the destination itself is held
+  const crashed = table({ ...procs(), 100: undefined });
+  assert.equal(dest(b, pkg, { slot, readProc: crashed }).ok, true);
+  // an unverifiable holder keeps the slot until the user releases its claim; the refusal names the holder
+  const home = mkdtemp("so-home-");
+  const noHost = table({ 10: { ppid: 1, lstart: SHELL, comm: "zsh" } });
+  const mk = (name, ppid, readProc) => {
+    const state = path.join(home, "audit-state", name);
+    fs.mkdirSync(state, { recursive: true });
+    return { state, token: claimState({ home, state, invokedAt: mkdtemp(`so-${name}-`), ppid, readProc }).token };
+  };
+  const x = mk("x", 10, noHost);
+  const y = mk("y", 201, table(procs()));
+  const slot2 = path.join(pkg, "audits", "2026-12-22-audit.md");
+  assert.equal(claimDestination({ home, state: x.state, token: x.token, destination: pkg, slot: slot2, readProc: noHost }).ok, true);
+  assert.equal(releaseRun({ home, state: x.state, token: x.token, destination: pkg }).ok, true);
+  const taken = claimDestination({ home, state: y.state, token: y.token, destination: pkg, slot: slot2, readProc: table(procs()) });
+  assert.equal(taken.reason, "slot-taken");
+  assert.equal(taken.holder, x.state);
+  assert.equal(releaseClaim({ home, state: x.state, token: x.token }).ok, true);
+  assert.equal(claimDestination({ home, state: y.state, token: y.token, destination: pkg, slot: slot2, readProc: table(procs()) }).ok, true);
+});
+
+test("racing publishers through one destination, half by a symlinked root view: no duplicate slot and no lost ledger update", async () => {
+  ageProcess();
+  const home = mkdtemp("so-home-");
+  const pkg = mkdtemp("so-pkg-");
+  fs.mkdirSync(path.join(pkg, "audits"));
+  fs.writeFileSync(path.join(pkg, "audits", "ledger.txt"), "0");
+  const view = path.join(mkdtemp("so-view-"), "pkg");
+  fs.symlinkSync(pkg, view);
+  const reportPath = path.join(path.dirname(CLI), "report-path.mjs");
+  const worker = path.join(mkdtemp("so-worker-"), "worker.mjs");
+  fs.writeFileSync(worker, `
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+const [cli, reportPath, state, repo, pkg, id] = process.argv.slice(2);
+const run = (script, ...a) => spawnSync(process.execPath, [script, ...a], { encoding: "utf8" });
+const token = run(cli, "claim", "--state", state, "--invoked-at", repo).stdout.trim();
+for (let i = 0; i < 400; i++) {
+  if (run(cli, "claim", "--state", state, "--token", token, "--destination", pkg).status === 0) break;
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+  if (i === 399) process.exit(3);
+}
+const slot = run(reportPath, pkg, "--date", "2026-12-21").stdout.trim();
+if (run(cli, "claim", "--state", state, "--token", token, "--destination", pkg, "--slot", slot).status !== 0) process.exit(4);
+const ledger = path.join(pkg, "audits", "ledger.txt");
+const n = Number(fs.readFileSync(ledger, "utf8"));
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
+fs.writeFileSync(slot, id);
+fs.writeFileSync(ledger, String(n + 1));
+if (run(cli, "release", "--state", state, "--token", token, "--destination", pkg).status !== 0) process.exit(5);
+`);
+  const env = { ...process.env, AM_HOME: home };
+  const N = 6;
+  const codes = await Promise.all(Array.from({ length: N }, (_, i) => new Promise((resolve) => {
+    const state = path.join(home, "audit-state", `w${i}`);
+    fs.mkdirSync(state, { recursive: true });
+    const child = spawn(process.execPath, [worker, CLI, reportPath, state, mkdtemp("so-w-"), i % 2 ? view : pkg, String(i)], { env });
+    child.on("close", resolve);
+  })));
+  assert.deepEqual(codes, Array(N).fill(0));
+  const reports = fs.readdirSync(path.join(pkg, "audits")).filter((f) => f.endsWith("-audit.md") || /-audit-\d+\.md$/.test(f));
+  assert.equal(reports.length, N, "one distinct report per publisher");
+  assert.deepEqual(reports.map((f) => fs.readFileSync(path.join(pkg, "audits", f), "utf8")).sort(), ["0", "1", "2", "3", "4", "5"]);
+  assert.equal(fs.readFileSync(path.join(pkg, "audits", "ledger.txt"), "utf8"), String(N));
 });

@@ -61,11 +61,11 @@ never `umask 077` here. When the `mkdir` fails, stop: report the path and sugges
 **Claim the state before touching it** — before reading `manifest.json`, clearing or resuming anything. One audit owns a state directory at a time; a second
 session on the same one would corrupt it:
 
-    TOKEN=$(node "$CLAUDE_SKILL_DIR/state-owner.mjs" claim --state "$STATE" --invoked-at "<abs path the user pointed at>" --token "$(cat "$STATE/owner-token.txt" 2>/dev/null)") \
-      && printf '%s' "$TOKEN" > "$STATE/owner-token.txt"
+    TOKEN=$(node "$CLAUDE_SKILL_DIR/state-owner.mjs" claim --state "$STATE" --invoked-at "<abs path the user pointed at>")
 
 When it exits non-zero, **stop**: it printed who holds the state and the `release-claim` command the user runs only after confirming that session is gone. Never
-run `release-claim` yourself and never work around the block. Every later Bash call reads the token with `TOKEN=$(cat "$STATE/owner-token.txt")`. The claim is
+run `release-claim` yourself and never work around the block. The token is the run's credential: it is never written into `$STATE`, where every session on this
+path could read it. A later Bash call gets it back by repeating the claim, which the owning session may do at any time (another session cannot). The claim is
 kept outside `$STATE` and keyed by its physical path; a crashed session's claim is taken over automatically, and a state path another checkout flattened onto is
 refused.
 

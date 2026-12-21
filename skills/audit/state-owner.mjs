@@ -6,7 +6,7 @@
 // found, or whose start time changed (pid reuse), is dead and the claim may be taken over; an owner that cannot be determined at all is "unverifiable" and
 // blocks takeover until the user runs `release-claim` with the token the blocked message printed.
 //
-// CLI:  node state-owner.mjs claim --state <dir> --invoked-at <path> [--token <t>]       prints the token on stdout
+// CLI:  node state-owner.mjs claim --state <dir> --invoked-at <path>                      prints the token; the same session gets its own back
 //       node state-owner.mjs claim --state <dir> --token <t> --destination <package> [--slot <report .md path>]
 //       node state-owner.mjs release --state <dir> --token <t> [--destination <package>]   a deliberate pause: state is kept
 //       node state-owner.mjs cleanup --state <dir> --token <t>                             owner-checked delete of the state, then release
@@ -23,7 +23,9 @@ import { isMain, parseCli } from "./cli.mjs";
 import { withFileLock } from "./file-lock.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
-const WRAPPERS = new Set(["sh", "bash", "zsh", "dash", "ksh", "fish", "env", "timeout", "nohup"]);
+// An ancestor "outlives the Bash call" when it started clearly before this CLI did: the shell (and any per-call wrapper) of the Bash call is spawned moments
+// before the command it runs, the host session long before. `ps` start times have one-second resolution, so "clearly" is this margin.
+export const OUTLIVES_MARGIN_MS = 2_000;
 const MAX_HOPS = 64;
 
 /** @typedef {{ pid: number, lstart: string, comm: string }} Owner */
@@ -56,15 +58,17 @@ export function readProcess(pid) {
   return { ppid: Number(m[1]), lstart: m[2], comm: m[3] };
 }
 
-const isWrapper = (comm) => WRAPPERS.has(path.basename(comm).replace(/^-/, ""));
+/** This process's own start time in ms, the reference an ancestor must predate. */
+export const processStartedAt = () => Date.now() - process.uptime() * 1000;
 
 /**
- * The host session that owns this invocation: walk up from `ppid` past the shell(s) that make up the Bash call to the first process that outlives it.
- * null when there is none (the walk hits pid 1, a missing process or an unreadable table): the owner is unverifiable.
- * @param {{ ppid: number, readProc: ReadProc }} deps
+ * The host session that owns this invocation: walk up from `ppid` to the first ancestor that outlives the Bash call, meaning it started at least
+ * OUTLIVES_MARGIN_MS before this CLI (`startedAt`, ms). Younger ancestors (the call's shell and any wrapper) are skipped whatever their name.
+ * null when there is none (the walk hits pid 1, a missing process, an unreadable table or an unparsable start time): the owner is unverifiable.
+ * @param {{ ppid: number, readProc: ReadProc, startedAt: number }} deps
  * @returns {Owner | null}
  */
-export function findOwner({ ppid, readProc }) {
+export function findOwner({ ppid, readProc, startedAt }) {
   let pid = ppid;
   for (let hop = 0; hop < MAX_HOPS && pid > 1; hop++) {
     let proc;
@@ -74,7 +78,8 @@ export function findOwner({ ppid, readProc }) {
       return null;
     }
     if (!proc) return null;
-    if (!isWrapper(proc.comm)) return { pid, lstart: proc.lstart, comm: proc.comm };
+    const began = Date.parse(proc.lstart);
+    if (Number.isFinite(began) && began <= startedAt - OUTLIVES_MARGIN_MS) return { pid, lstart: proc.lstart, comm: proc.comm };
     pid = proc.ppid;
   }
   return null;
@@ -162,22 +167,21 @@ function runIdOf(state) {
 // ---- operations --------------------------------------------------------------------------------------------------------------------------------------
 
 /**
- * Claims `state` for the host session `ppid` belongs to. `token` re-enters a claim this run already holds (a resumed conversation in the same session).
+ * Claims `state` for the host session `ppid` belongs to; that same session re-enters a claim it already holds.
  * @returns {{ ok: true, token: string, owner: Owner | null, reclaimed: boolean } | { ok: false, reason: "live" | "unverifiable" | "collision", claim: object }}
  */
-export function claimState({ home, state, invokedAt, token, ppid, readProc, newToken = () => randomBytes(16).toString("hex") }) {
+export function claimState({ home, state, invokedAt, ppid, readProc, startedAt = processStartedAt(), newToken = () => randomBytes(16).toString("hex") }) {
   const physState = physicalPath(state);
   const physInvoked = physicalPath(invokedAt);
   return locked(home, () => {
     const file = stateFile(home, physState);
     const cur = readJson(file);
-    const owner = findOwner({ ppid, readProc });
+    const owner = findOwner({ ppid, readProc, startedAt });
     if (cur) {
       if (cur.invokedAt !== physInvoked) return { ok: false, reason: "collision", claim: cur };
-      if (token && token === cur.token) {
-        writeJson(file, { ...cur, owner });
-        return { ok: true, token: cur.token, owner, reclaimed: false };
-      }
+      // The same host session (same pid and start time) re-enters its own claim, e.g. after losing its conversation. The token proves nothing: it sits in
+      // the state directory, where every session on this path can read it.
+      if (owner && cur.owner && owner.pid === cur.owner.pid && owner.lstart === cur.owner.lstart) return { ok: true, token: cur.token, owner, reclaimed: false };
       const status = ownerStatus(cur.owner, readProc);
       if (status !== "dead") return { ok: false, reason: status, claim: cur };
     }
@@ -214,7 +218,11 @@ export function claimDestination({ home, state, token, destination, slot, readPr
       const reg = readJson(regFile) ?? {};
       const held = reg[slotPath];
       const mine = held?.runId === runId;
-      if (held && !mine && fs.existsSync(held.state)) return { ok: false, reason: "slot-taken", slot: slotPath };
+      // A reservation blocks while its run is paused (state kept, claim released) or alive; one whose run crashed (claim left behind, owner dead) or whose
+      // state is gone does not, or report-path.mjs, which never sees reservations, would hand that slot to every later run.
+      const heldClaim = held && fs.existsSync(held.state) ? readJson(stateFile(home, held.state)) : null;
+      const holderCrashed = heldClaim && ownerStatus(heldClaim.owner, readProc) === "dead";
+      if (held && !mine && fs.existsSync(held.state) && !holderCrashed) return { ok: false, reason: "slot-taken", slot: slotPath, holder: held.state };
       if (!mine && reportSiblings(slotPath).some((f) => fs.existsSync(f))) return { ok: false, reason: "slot-occupied", slot: slotPath };
       writeJson(regFile, { ...reg, [slotPath]: { runId, state: physState } });
     }
@@ -270,6 +278,17 @@ export function cleanupState({ home, state, token, beforeDelete }) {
   return { ok: true };
 }
 
+/** Drops every report-slot reservation held by the run whose state is `state`, in every destination's registry. */
+function dropReservations(home, state) {
+  for (const n of fs.readdirSync(claimsDir(home))) {
+    if (!/^slots-[0-9a-f]+\.json$/.test(n)) continue;
+    const file = path.join(claimsDir(home), n);
+    const reg = readJson(file) ?? {};
+    const kept = Object.fromEntries(Object.entries(reg).filter(([, e]) => e.state !== state));
+    if (Object.keys(kept).length !== Object.keys(reg).length) writeJson(file, kept);
+  }
+}
+
 /** The user's takeover: removes the claim whose token the blocked message printed, whoever owns it. A token that is not the current one is refused. */
 export function releaseClaim({ home, state, destination, token }) {
   return locked(home, () => {
@@ -277,7 +296,10 @@ export function releaseClaim({ home, state, destination, token }) {
     const cur = readJson(file);
     if (!cur) return { ok: false, reason: "no-claim" };
     if (cur.token !== token) return { ok: false, reason: "stale-token" };
-    if (!destination) for (const f of destClaimsOf(home, token)) fs.rmSync(f, { force: true });
+    if (!destination) {
+      for (const f of destClaimsOf(home, token)) fs.rmSync(f, { force: true });
+      dropReservations(home, cur.state);
+    }
     fs.rmSync(file, { force: true });
     return { ok: true };
   });
@@ -286,7 +308,7 @@ export function releaseClaim({ home, state, destination, token }) {
 // ---- CLI ---------------------------------------------------------------------------------------------------------------------------------------------
 
 const USAGE = [
-  "usage: state-owner.mjs claim --state <dir> --invoked-at <path> [--token <t>]",
+  "usage: state-owner.mjs claim --state <dir> --invoked-at <path>",
   "       state-owner.mjs claim --state <dir> --token <t> --destination <package> [--slot <report .md>]",
   "       state-owner.mjs release --state <dir> --token <t> [--destination <package>]",
   "       state-owner.mjs cleanup --state <dir> --token <t>",
@@ -317,9 +339,9 @@ function blockedMessage(kind, target, r) {
 /**
  * The CLI body, with its environment injected. Returns the exit code.
  * @param {string[]} argv
- * @param {{ home: string, ppid: number, readProc: ReadProc, out: (s: string) => void, err: (s: string) => void }} env
+ * @param {{ home: string, ppid: number, readProc: ReadProc, out: (s: string) => void, err: (s: string) => void, startedAt?: number }} env
  */
-export function main(argv, { home, ppid, readProc, out, err }) {
+export function main(argv, { home, ppid, readProc, out, err, startedAt = processStartedAt() }) {
   const cmd = argv[0];
   const parsed = parseCli(argv.slice(1), { state: { type: "string" }, "invoked-at": { type: "string" }, token: { type: "string" }, destination: { type: "string" }, slot: { type: "string" } });
   const usage = () => {
@@ -330,6 +352,7 @@ export function main(argv, { home, ppid, readProc, out, err }) {
   const v = parsed.values;
   const refuse = (r) => {
     err(`state-owner.mjs: refused: ${REFUSALS[r.reason] ?? r.reason}${r.slot ? ` (${r.slot})` : ""}\n`);
+    if (r.holder) err(`  held by the run whose state is ${r.holder}; finish that run, or if it is abandoned remove that state directory and retry\n`);
     return 1;
   };
   try {
@@ -343,13 +366,13 @@ export function main(argv, { home, ppid, readProc, out, err }) {
           return 0;
         }
         if (r.claim) {
-          err(`${blockedMessage("destination", destinationOf(v.destination), r)}\n`);
+          err(`${blockedMessage("destination", physicalPath(v.destination), r)}\n`);
           return 1;
         }
         return refuse(r);
       }
-      if (!v["invoked-at"] || v.slot) return usage();
-      const r = claimState({ home, state: v.state, invokedAt: v["invoked-at"], token: v.token, ppid, readProc });
+      if (!v["invoked-at"] || v.slot || v.token) return usage();
+      const r = claimState({ home, state: v.state, invokedAt: v["invoked-at"], ppid, readProc, startedAt });
       if (r.ok) {
         if (!r.owner) err("state-owner.mjs: warning: no host session found above this process; the claim is unverifiable and blocks takeover until released\n");
         out(`${r.token}\n`);
