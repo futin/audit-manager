@@ -11,6 +11,7 @@ import { RUNNER_TIMEOUT_MS, TIMEOUTS, cliMain, launchGate, installCommand, makeA
 import { SCHEMA, loopDir, readLoop, writeLoop } from "../loop-state.mjs";
 import { identityOf } from "../../audit/identity.mjs";
 import { launchFile, readLaunch, writeLaunch } from "../../audit/launch-record.mjs";
+import { listPackages } from "../../audit/evidence-package.mjs";
 
 const LOOP_MJS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "loop.mjs");
 const LOOP_ID = "20261204T090000-docs-abc1234";
@@ -283,6 +284,8 @@ const drive = (s, w, over = {}) =>
       w.clock.t += ms;
     },
     pid: 4242,
+    ...(over.loadEvidence ? { loadEvidence: over.loadEvidence } : {}),
+    ...(over.warn ? { warn: over.warn } : {}),
   });
 
 const count = (w, re) => w.calls.filter((c) => re.test(c)).length;
@@ -3257,4 +3260,155 @@ test("the final audit ending provisional gives a reason starting the final audit
   const loop = await drive(s, w);
   assert.equal(loop.outcome, "provisional");
   assert.match(loop.reason, /^the final audit met the target at 94/);
+});
+
+// ---- evidence links: a round that used a deep report links its round to the report's evidence id (audit-observability spec §3.3 step 5) ----
+
+const E_A = "0f8e2c1a-7b3d-4c5e-9a1b-2c3d4e5f6a7b";
+const E_B = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
+/** `rec` as a deep report with an evidence id (and the scope every run record carries). */
+const evid = (rec, e, scope = ".") => ({ ...rec, evidenceId: e, scope });
+const amOf = (s) => path.join(s.root, "am");
+/** The round packages the driver staged under the test's own AM_HOME, by name, with their facts. */
+const links = (s) =>
+  Object.fromEntries(
+    listPackages(amOf(s)).pending
+      .filter((p) => p.kind === "round")
+      .map((p) => [p.name.replace(`round-${LOOP_ID}-`, ""), JSON.parse(fs.readFileSync(path.join(amOf(s), "coverage", "pending", p.name, "facts.json"), "utf8"))]),
+  );
+const link = (n, e, over = {}) => ({ loop_id: LOOP_ID, n, e, reused: false, final: false, session_id: null, ...over });
+/** A session handler that reports its id (as claude's init event does) before it runs `handler`. */
+const as = (id, handler) => async (o, w) => {
+  o.onSession(id);
+  return handler(o, w);
+};
+const normal = (w, s) => w.calls.map((c) => c.replaceAll(s.root, "<root>"));
+
+test("one deep report reused by a later round: two round links, one evidence id, the audit session on the first and none on the reuse; nothing else changes", async () => {
+  const records = (evidence) => ({ ...RECORDS(), [RUN(1)]: evidence ? evid(record(80, ["a", "b"]), E_A) : record(80, ["a", "b"]) });
+  const sessions = () => [as("S1", writes(roundJson(1))), as("S2", writes(roundJson(2, { stop: "reached", run: RUN(1), reused: true })))];
+  const sBare = setup({ target: 80 });
+  const wBare = world(sBare, { records: records(false), sessions: sessions() });
+  const bare = await drive(sBare, wBare);
+  assert.deepEqual(links(sBare), {}, "a record without an evidence id (a valid older report) links nothing");
+
+  const s = setup({ target: 80 });
+  const w = world(s, { records: records(true), sessions: sessions() });
+  const warnings = [];
+  const loop = await drive(s, w, { warn: (m) => warnings.push(m) });
+  assert.equal(loop.outcome, "reached", loop.reason);
+  assert.deepEqual(links(s), { 1: link(1, E_A, { session_id: "S1" }), 2: link(2, E_A, { reused: true, session_id: null }) });
+  assert.deepEqual(warnings, []);
+  // The link changes no merge, stop, cleanup or score decision: same outcome, reason, rounds and git/gh/session calls as without an evidence id.
+  assert.deepEqual([loop.outcome, loop.reason, loop.rounds], [bare.outcome, bare.reason, bare.rounds]);
+  assert.deepEqual(normal(w, s), normal(wBare, sBare));
+  assert.equal(fs.existsSync(path.join(s.dir, "wt-r1")), false, "a finished round's worktree is removed, the link names no path");
+  assert.doesNotMatch(JSON.stringify(links(s)), new RegExp(s.root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+});
+
+test("the final audit-only round is linked with final true and its own session", async () => {
+  const s = setup({ maxRounds: 1 });
+  const records = { ...RECORDS(), [RUN(1)]: evid(record(80, ["a", "b"]), E_A), [RUN(2)]: evid(record(95, ["b"], "still-open"), E_B) };
+  const w = world(s, { records, sessions: [as("S1", writes(roundJson(1))), as("S2", finalSession(2))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "budget");
+  assert.deepEqual(links(s), { 1: link(1, E_A, { session_id: "S1" }), 2: link(2, E_B, { final: true, session_id: "S2" }) });
+});
+
+test("the CI-fix and resolve sessions never become the round's audit session", async () => {
+  const s = setup({ maxRounds: 1 });
+  const records = { ...RECORDS(), [RUN(1)]: evid(record(80, ["a", "b"]), E_A), [RUN(2)]: evid(record(95, ["b"], "still-open"), E_B) };
+  const w = world(s, {
+    records,
+    views: { fix: ["red", "behind", "green"] },
+    conflicts: ["src/a.ts"],
+    script: [CONFLICT, NO_MERGE_HEAD],
+    sessions: [as("S-audit", writes(roundJson(1))), as("S-ci", ciFix(1)), as("S-resolve", resolveSession(1)), as("S-final", finalSession(2))],
+  });
+  const loop = await drive(s, w, { watch: true });
+  assert.equal(loop.outcome, "budget", loop.reason);
+  assert.equal(count(w, /^session .*ci-fix/), 1);
+  assert.equal(count(w, /^session .*resolve/), 1);
+  assert.deepEqual(links(s), { 1: link(1, E_A, { session_id: "S-audit" }), 2: link(2, E_B, { final: true, session_id: "S-final" }) });
+  const saved = [...w.contents].map((c) => JSON.parse(c).step?.auditSession).filter(Boolean);
+  assert.ok(saved.includes("S-audit") && !saved.includes("S-ci") && !saved.includes("S-resolve"), "auditSession in loop.json is the round's own session only");
+});
+
+test("a session that reports no id leaves session_id null", async () => {
+  const s = setup();
+  const w = world(s, { records: { ...RECORDS(), [REACHED]: evid(record(100, ["b"], "still-open"), E_A) }, sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  await drive(s, w);
+  assert.deepEqual(links(s), { 1: link(1, E_A) });
+});
+
+test("a killed driver resumed after the session keeps the audit session it saved; one resumed at the session takes the new session's id", async () => {
+  const rec = { ...RECORDS(), [RUN(1)]: evid(record(80, ["a", "b"]), E_A), [RUN(2)]: evid(record(95, ["b"], "still-open"), E_B) };
+  const a = resumable("pr-fix", { prs: RESUME_PRS(3, 7), extra: { auditSession: "S-saved" } });
+  const wa = world(a, { records: rec, prs: { 7: { head: FIX(1), views: ["merged"] } }, sessions: [as("S-final", finalSession(2))] });
+  await drive(a, wa);
+  assert.equal(wa.sessions.length, 1, "no second round session for round 1");
+  assert.deepEqual(links(a), { 1: link(1, E_A, { session_id: "S-saved" }), 2: link(2, E_B, { final: true, session_id: "S-final" }) });
+
+  const b = resumable("session", { round: null, extra: { auditSession: "S-dead" } });
+  const wb = world(b, { records: { ...RECORDS(), [REACHED]: evid(record(100, ["b"], "still-open"), E_A) }, sessions: [as("S-new", writes(roundJson(1, { stop: "reached" })))] });
+  await drive(b, wb);
+  assert.deepEqual(links(b), { 1: link(1, E_A, { session_id: "S-new" }) });
+
+  const c = resumable("session", { round: null, extra: { auditSession: "S-dead" } });
+  const wc = world(c, { records: { ...RECORDS(), [REACHED]: evid(record(100, ["b"], "still-open"), E_A) }, sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  await drive(c, wc);
+  assert.deepEqual(links(c), { 1: link(1, E_A) }, "a dead session's id is not carried over to a new audit that reported none");
+});
+
+test("a reconcile that renames the audit record leaves the link on the record's evidence id", async () => {
+  const s = setup();
+  const records = { ...RECORDS(), [REACHED]: evid(record(100, ["b"], "still-open"), E_A), [MOVED_RUN]: evid(record(100, ["b"], "still-open"), E_A) };
+  const w = world(s, { records, script: [moved(), reconciled(MOVED_RUN)], sessions: [as("S1", writes(roundJson(1, { stop: "reached" })))] });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "reached", loop.reason);
+  assert.equal(loop.rounds[0].run, MOVED_RUN, "the entry names the renamed record");
+  assert.deepEqual(links(s), { 1: link(1, E_A, { session_id: "S1" }) });
+});
+
+test("an unwritable queue or a missing integration only warns: the round's result is untouched", async () => {
+  const records = { ...RECORDS(), [REACHED]: evid(record(100, ["b"], "still-open"), E_A) };
+  const run = async (over) => {
+    const s = setup();
+    const w = world(s, { records, sessions: [writes(roundJson(1, { stop: "reached" }))] });
+    const warnings = [];
+    const loop = await drive(s, w, { warn: (m) => warnings.push(m), ...over });
+    return { loop, warnings, s };
+  };
+  const bare = setup();
+  const wBare = world(bare, { sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  const base = await drive(bare, wBare);
+
+  const missing = await run({ loadEvidence: () => Promise.reject(Object.assign(new Error("Cannot find module '/x/evidence.mjs'"), { code: "ERR_MODULE_NOT_FOUND" })) });
+  assert.deepEqual([missing.loop.outcome, missing.loop.reason, missing.loop.rounds], [base.outcome, base.reason, base.rounds]);
+  assert.deepEqual(missing.warnings, ["round 1's evidence link was not staged: the evidence integration is not installed"]);
+
+  const throwing = await run({ loadEvidence: async () => ({ linkRound: () => { throw new Error("evidence package: boom\nsecond line"); } }) });
+  assert.equal(throwing.loop.outcome, "reached");
+  assert.deepEqual(throwing.warnings, ["round 1's evidence link was not staged: evidence package: boom"]);
+
+  const noExport = await run({ loadEvidence: async () => ({}) });
+  assert.equal(noExport.loop.outcome, "reached");
+  assert.equal(noExport.warnings.length, 1);
+});
+
+test("a record without an evidence id never loads the integration and warns nothing", async () => {
+  const s = setup();
+  const w = world(s, { sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  const warnings = [];
+  const loop = await drive(s, w, { warn: (m) => warnings.push(m), loadEvidence: () => assert.fail("loaded without an evidence id") });
+  assert.equal(loop.outcome, "reached");
+  assert.deepEqual(warnings, []);
+});
+
+test("a record whose evidence id is not a UUID links nothing and warns nothing", async () => {
+  const s = setup();
+  const w = world(s, { records: { ...RECORDS(), [REACHED]: evid(record(100, ["b"], "still-open"), "not-a-uuid") }, sessions: [writes(roundJson(1, { stop: "reached" }))] });
+  const loop = await drive(s, w, { loadEvidence: () => assert.fail("loaded without a valid evidence id") });
+  assert.equal(loop.outcome, "reached");
+  assert.deepEqual(links(s), {});
 });

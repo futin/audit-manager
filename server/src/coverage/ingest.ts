@@ -171,6 +171,24 @@ async function applyRun(sql: Sql, c: EvidenceSchemaModule, name: string, m: Mani
   });
 }
 
+type RoundFacts = { loop_id: string; n: number; e: string; reused: boolean; final: boolean; session_id: string | null };
+
+/**
+ * A round link (spec §3.4 `rounds`): inserted when `(loop_id, n)` is new, "unchanged" when the stored row says the same, "conflict" when it says
+ * something else (never overwritten). There is no foreign key to `runs`: a link whose run is not ingested yet is kept, and joins once it is.
+ */
+async function applyRound(sql: Sql, f: RoundFacts): Promise<'inserted' | 'unchanged' | 'conflict'> {
+  return sql.tx(async (t) => {
+    const prior = await t.query<Omit<RoundFacts, 'loop_id' | 'n'>>('SELECT e, reused, final, session_id FROM rounds WHERE loop_id = $1 AND n = $2 FOR UPDATE', [f.loop_id, f.n]);
+    if (prior.rows.length) {
+      const r = prior.rows[0];
+      return r.e === f.e && r.reused === f.reused && r.final === f.final && (r.session_id ?? null) === f.session_id ? 'unchanged' : 'conflict';
+    }
+    await insertRows(t, 'rounds', ['loop_id', 'n', 'e', 'reused', 'final', 'session_id'], [[f.loop_id, f.n, f.e, f.reused, f.final, f.session_id]]);
+    return 'inserted';
+  });
+}
+
 type Upgrade = { e: string; attempt: number; attempt_digest: string; ledger_status: string; ledger_digest: string | null };
 
 /**
@@ -200,7 +218,8 @@ async function applyUpgrade(sql: Sql, m: Manifest, up: Upgrade): Promise<'waitin
  * - "upgraded": an `upgrade-…` package with its run's attempt digest lifted a failed ledger outcome to `written` and raised `revision`; removed.
  *   One that changes nothing (the same outcome, or a downgrade, never applied) is "unchanged" and removed too.
  * - "incomplete": no readable manifest yet, within INCOMPLETE_GRACE_MS of the directory's modification time; untouched.
- * - "inserted" / "unchanged": applied in one transaction, or identical facts already stored; the directory is then removed.
+ * - "inserted" / "unchanged": applied in one transaction, or identical facts already stored; the directory is then removed. A `round-…` link is
+ *   inserted whether or not its run is ingested (no foreign key); one that differs from the stored link of that loop and round is rejected as `conflict`.
  * - "rejected": moved to rejected/ with its reason (incomplete-package, unknown-package-schema, unknown-kind, bad-manifest, link-entry,
  *   non-regular-entry, unexpected-entry, facts-missing, digest-mismatch, bad-facts, invalid-facts, name-mismatch, conflict, constraint,
  *   attempt-mismatch).
@@ -241,6 +260,20 @@ export async function ingestOne(sql: Sql, home: string, name: string, opts: Inge
     if (!valid) return reject(coverage, name, { code: 'invalid-facts' }, now);
     const digest = sha256(c.digestInput(m.kind, m.projectKey, facts));
     if (digest !== m.digest) return reject(coverage, name, { code: 'digest-mismatch', detail: 'the facts digest differs', digests: { manifest: m.digest, facts: digest } }, now);
+    if (m.kind === 'round') {
+      const bad = c.roundProblem(facts, parsed as { loopId: string; n: number });
+      if (bad) return reject(coverage, name, { code: 'invalid-facts', detail: bad }, now);
+      let outcome: 'inserted' | 'unchanged' | 'conflict';
+      try {
+        outcome = await applyRound(sql, facts as RoundFacts);
+      } catch (err) {
+        if (!isDataError(err)) throw err;
+        return reject(coverage, name, { code: 'constraint', sqlstate: err.code, ...(err.constraint ? { constraint: err.constraint } : {}) }, now);
+      }
+      if (outcome === 'conflict') return reject(coverage, name, { code: 'conflict', detail: 'another link is stored for this loop and round' }, now);
+      rmSync(dir, { recursive: true });
+      return outcome;
+    }
     if (m.kind !== 'upgrade') return 'skipped';
     const problem = c.upgradeProblem(facts, parsed as { e: string; attempt: number });
     if (problem) return reject(coverage, name, { code: 'invalid-facts', detail: problem }, now);

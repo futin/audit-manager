@@ -104,6 +104,14 @@ test("skills/improve/*.mjs import only built-ins, siblings and the eleven allowe
   }
 });
 
+test("the only other ../audit/ module skills/improve loads is evidence.mjs, by a guarded dynamic import that a missing file survives", () => {
+  const dynamic = [];
+  for (const f of fs.readdirSync(IMPROVE_DIR).filter((n) => n.endsWith(".mjs"))) {
+    for (const m of fs.readFileSync(path.join(IMPROVE_DIR, f), "utf8").matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g)) dynamic.push([f, m[1]]);
+  }
+  assert.deepEqual(dynamic, [["loop-context.mjs", "../audit/evidence.mjs"]]);
+});
+
 test("census.mjs no longer exports DIMENSIONS, GREP_DIMENSIONS or countLines", async () => {
   const keys = Object.keys(await import("../census.mjs"));
   for (const name of ["DIMENSIONS", "GREP_DIMENSIONS", "countLines"]) assert.ok(!keys.includes(name), name);

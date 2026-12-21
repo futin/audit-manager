@@ -10,7 +10,8 @@
 // positions are 1-based and bounded; intervals are inclusive, lo ≤ hi.
 //
 // Changing a table here changes the stored schema the server compares against: bump SCHEMA_VERSION with a migration. Changing the package format
-// (manifest fields, kinds, digest input) bumps PACKAGE_SCHEMA.
+// (manifest fields, digest input) bumps PACKAGE_SCHEMA. A kind added later does not: a server that predates it rejects those packages as `unknown-kind`,
+// kept in rejected/ and re-queued by moving them back once the server is current (the `round` kind arrived this way).
 
 /** The database schema version, stored in the `schema_version` table. */
 export const SCHEMA_VERSION = 1;
@@ -33,22 +34,27 @@ const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\
 /**
  * The package kinds this version knows, each with its directory-name grammar. A name never carries a path or scope text, only the evidence UUID and
  * small integers. `run-<uuid>`: one finished run's Batch. `upgrade-<uuid>-<attempt>`: a later ledger outcome for that run (spec §3.3 step 4).
+ * `round-<loopId>-<n>`: an /improve round's link to the run it measured (spec §3.3 step 5); the loop id is `<YYYYMMDDTHHMMSS>-<dim>-<7 hex>`.
  */
+const LOOP_ID_SRC = "[0-9]{8}T[0-9]{6}-[a-z0-9]+(?:-[a-z0-9]+)*-[0-9a-f]{7}";
 export const PACKAGE_KINDS = Object.freeze({
   run: new RegExp(`^run-(${UUID_SRC})$`),
   upgrade: new RegExp(`^upgrade-(${UUID_SRC})-([1-9][0-9]{0,8})$`),
+  round: new RegExp(`^round-(${LOOP_ID_SRC})-([1-9][0-9]{0,8})$`),
 });
 
 /**
- * `{ e }` (and `attempt` for an upgrade) parsed from a package directory name of `kind`, or null when the kind is unknown or the name does not fit.
+ * `{ e }` (and `attempt` for an upgrade) parsed from a package directory name of `kind`, or null when the kind is unknown or the name does not fit; a
+ * round's name yields `{ loopId, n }` instead.
  * @param {string} kind
  * @param {string} name
- * @returns {{ e: string, attempt?: number } | null}
+ * @returns {{ e: string, attempt?: number } | { loopId: string, n: number } | null}
  */
 export function parsePackageName(kind, name) {
   const grammar = Object.hasOwn(PACKAGE_KINDS, kind) ? PACKAGE_KINDS[kind] : null;
   const m = grammar && typeof name === "string" ? grammar.exec(name) : null;
   if (!m) return null;
+  if (kind === "round") return { loopId: m[1], n: Number(m[2]) };
   return kind === "upgrade" ? { e: m[1], attempt: Number(m[2]) } : { e: m[1] };
 }
 
@@ -398,6 +404,28 @@ export function upgradeProblem(facts, name) {
   if (!LEDGER_OUTCOMES.includes(facts.ledger_status)) return "unknown ledger_status";
   if (facts.ledger_status === "written" ? typeof facts.ledger_digest !== "string" || !HEX64.test(facts.ledger_digest) : facts.ledger_digest !== null) {
     return "ledger_digest does not fit ledger_status";
+  }
+  return null;
+}
+
+/**
+ * Why a `round-<loopId>-<n>` package's facts break the contract, or null when they hold: exactly `{ loop_id, n, e, reused, final, session_id }`, `loop_id`
+ * and `n` equal to the name's, `e` a UUID, `reused` and `final` booleans, `session_id` null or a short text with no absolute path. Shared by the host
+ * (before staging) and the ingester.
+ * @param {unknown} facts
+ * @param {{ loopId: string, n: number }} name parsePackageName("round", …)
+ * @returns {string | null}
+ */
+export function roundProblem(facts, name) {
+  if (!facts || typeof facts !== "object" || Array.isArray(facts)) return "not an object";
+  const keys = Object.keys(facts).sort();
+  if (keys.join(",") !== "e,final,loop_id,n,reused,session_id") return "unexpected keys";
+  if (facts.loop_id !== name.loopId || facts.n !== name.n) return "loop_id or n differs from the package name";
+  if (typeof facts.e !== "string" || !UUID.test(facts.e)) return "e is not an evidence UUID";
+  if (typeof facts.reused !== "boolean") return "reused is not a boolean";
+  if (typeof facts.final !== "boolean") return "final is not a boolean";
+  if (facts.session_id !== null && !(isText(facts.session_id) && facts.session_id.length >= 1 && facts.session_id.length <= 200 && !looksAbsolute(facts.session_id))) {
+    return "session_id is not null or a short id";
   }
   return null;
 }

@@ -32,7 +32,7 @@ The eight names are `architecture`,
 `fe-be`, `db`, `runtime`, `tests`, `docs`, `bugs`, `security`. Any other token — ask, don't guess.
 
 Three internal words, never typed by a person, come from `/improve` and the board: `--no-trace` (this audit is a round of a loop that already has its own
-record: write no trace at all), `--trace <launchId>` (a board Measure session: beat that launch record, never create one) and `--tests-coverage <file>`
+record: write no trace at all; the run's evidence capture and an `/improve` round's link to it are not part of the trace and are unchanged), `--trace <launchId>` (a board Measure session: beat that launch record, never create one) and `--tests-coverage <file>`
 (an `/improve` round's fresh `tests-sync measure --json` file: pass it unchanged to every `census.mjs` call — step 1's and step 2's per-package re-run —
 whose tests section then uses it instead of the committed stamp; a hand-run `/audit` has none and reads the stamp). They are not part of the
 tier, dimension set or `full` identity above.

@@ -13,7 +13,7 @@ import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-import { HEX64, PACKAGE_KINDS, PACKAGE_SCHEMA, absoluteLocations, digestInput, parsePackageName, validateBatch } from "./evidence-schema.mjs";
+import { HEX64, PACKAGE_KINDS, PACKAGE_SCHEMA, absoluteLocations, digestInput, parsePackageName, roundProblem, validateBatch } from "./evidence-schema.mjs";
 import { registryFile } from "./register.mjs";
 
 /** Every failure this module raises: `code` is EVIDENCE_INVALID, EVIDENCE_CONFLICT or EVIDENCE_PATH. */
@@ -127,6 +127,10 @@ function prepare({ kind, name, projectKey: key, scope, facts }) {
     const absolute = absoluteLocations(facts);
     if (absolute.length) throw invalid(`${absolute[0]} looks like an absolute path`);
     canonical = facts;
+    if (kind === "round") {
+      const problem = roundProblem(facts, parsed);
+      if (problem) throw invalid(`round facts: ${problem}`);
+    }
   }
   return { facts: canonical, digest: sha256(digestInput(kind, key, canonical)) };
 }

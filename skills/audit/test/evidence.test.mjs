@@ -9,11 +9,11 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { abandonPublication, assembleBatch, boundReport, finalizeRun, publishEvidence, recoverLedger, statusOf } from "../evidence.mjs";
+import { abandonPublication, assembleBatch, boundReport, finalizeRun, linkRound, publishEvidence, recoverLedger, statusOf } from "../evidence.mjs";
 import { baseBatch, versionCheck, withOutcome } from "../evidence-batch.mjs";
 import { digestOf, readJournal, readRecovery, recoveryDir } from "../evidence-journal.mjs";
-import { listPackages, stagePackage } from "../evidence-package.mjs";
-import { UUID, stableJson, upgradeProblem, validateBatch } from "../evidence-schema.mjs";
+import { EvidenceError, listPackages, projectKey, stagePackage } from "../evidence-package.mjs";
+import { UUID, parsePackageName, roundProblem, stableJson, upgradeProblem, validateBatch } from "../evidence-schema.mjs";
 import { serializeLedger } from "../ledger.mjs";
 import { readPlan } from "../plan-facts.mjs";
 import { computeRecord, previewFor, main as recordMain } from "../record.mjs";
@@ -828,4 +828,86 @@ test("a preview naming an absolute location is withheld: no snapshot, preview fa
   const out = publishEvidence({ state: w.state, home: w.amHome, journal: forged });
   assert.equal(out.status, "failed");
   assert.equal(fs.existsSync(previewFile(w)), false);
+});
+
+// ---- linkRound: an /improve round's link to the evidence of the audit it used (spec §3.3 step 5, §3.4 rounds) ----
+
+const LOOP = "20261204T090000-docs-abc1234";
+const E_LINK = "0f8e2c1a-7b3d-4c5e-9a1b-2c3d4e5f6a7b";
+const REPO_LINK = "/repos/demo";
+const link = (over = {}) => ({ repo: REPO_LINK, scope: ".", e: E_LINK, loopId: LOOP, n: 1, reused: false, final: false, sessionId: "sess-audit", ...over });
+const linkHome = (t) => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-link-")));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  return home;
+};
+const readFacts = (home, name) => JSON.parse(fs.readFileSync(path.join(home, "coverage", "pending", name, "facts.json"), "utf8"));
+
+test("linkRound stages round-<loopId>-<n> with the loop id, round, evidence id, reused, final and session, and nothing else", (t) => {
+  const home = linkHome(t);
+  assert.equal(linkRound({ home, ...link() }), undefined);
+  const { pending } = listPackages(home);
+  assert.deepEqual(pending.map((p) => [p.name, p.kind]), [[`round-${LOOP}-1`, "round"]]);
+  assert.deepEqual(readFacts(home, `round-${LOOP}-1`), { loop_id: LOOP, n: 1, e: E_LINK, reused: false, final: false, session_id: "sess-audit" });
+  const manifest = JSON.parse(fs.readFileSync(path.join(home, "coverage", "pending", `round-${LOOP}-1`, "manifest.json"), "utf8"));
+  assert.equal(manifest.projectKey, projectKey(REPO_LINK, "."));
+  assert.doesNotMatch(JSON.stringify(manifest) + JSON.stringify(readFacts(home, `round-${LOOP}-1`)), /\/repos\/demo/, "no path reaches the package");
+});
+
+test("a missing session id is stored as null; reused and final round trip", (t) => {
+  const home = linkHome(t);
+  linkRound({ home, ...link({ n: 4, reused: true, final: true, sessionId: undefined }) });
+  assert.deepEqual(readFacts(home, `round-${LOOP}-4`), { loop_id: LOOP, n: 4, e: E_LINK, reused: true, final: true, session_id: null });
+});
+
+test("one report reused by a later round: two round packages, one evidence id, and no run package", (t) => {
+  const home = linkHome(t);
+  linkRound({ home, ...link({ n: 1 }) });
+  linkRound({ home, ...link({ n: 2, reused: true, sessionId: null }) });
+  const { pending } = listPackages(home);
+  assert.deepEqual(pending.map((p) => p.name).sort(), [`round-${LOOP}-1`, `round-${LOOP}-2`]);
+  assert.deepEqual(new Set(pending.map((p) => readFacts(home, p.name).e)), new Set([E_LINK]));
+});
+
+test("an identical restage is a no-op; other facts under a pending name throw EVIDENCE_CONFLICT and keep the first", (t) => {
+  const home = linkHome(t);
+  linkRound({ home, ...link() });
+  const before = fs.readFileSync(path.join(home, "coverage", "pending", `round-${LOOP}-1`, "manifest.json"), "utf8");
+  linkRound({ home, ...link() });
+  assert.equal(fs.readFileSync(path.join(home, "coverage", "pending", `round-${LOOP}-1`, "manifest.json"), "utf8"), before);
+  assert.throws(() => linkRound({ home, ...link({ sessionId: "other" }) }), (e) => e instanceof EvidenceError && e.code === "EVIDENCE_CONFLICT");
+  assert.equal(readFacts(home, `round-${LOOP}-1`).session_id, "sess-audit");
+});
+
+test("linkRound refuses what the contract refuses: a non-UUID evidence id, a bad loop id, a round below 1, a non-boolean flag, a path as session id", (t) => {
+  const home = linkHome(t);
+  for (const bad of [{ e: "not-a-uuid" }, { loopId: "../x" }, { n: 0 }, { n: 1.5 }, { reused: "no" }, { final: 1 }, { sessionId: "/Users/me/.claude/s.jsonl" }, { repo: "relative/repo" }]) {
+    assert.throws(() => linkRound({ home, ...link(bad) }), EvidenceError, JSON.stringify(bad));
+  }
+  assert.deepEqual(listPackages(home).pending, []);
+});
+
+test("parsePackageName reads round names and roundProblem names what is wrong with facts", () => {
+  assert.deepEqual(parsePackageName("round", `round-${LOOP}-12`), { loopId: LOOP, n: 12 });
+  assert.equal(parsePackageName("round", `round-${LOOP}-0`), null);
+  assert.equal(parsePackageName("round", `round-${LOOP}`), null);
+  const good = { loop_id: LOOP, n: 1, e: E_LINK, reused: false, final: false, session_id: null };
+  const name = { loopId: LOOP, n: 1 };
+  assert.equal(roundProblem(good, name), null);
+  assert.match(roundProblem({ ...good, n: 2 }, name), /name/);
+  assert.match(roundProblem({ ...good, extra: 1 }, name), /keys/);
+  assert.match(roundProblem({ ...good, e: "x" }, name), /e /);
+  assert.match(roundProblem({ ...good, reused: null }, name), /reused/);
+  assert.match(roundProblem({ ...good, session_id: 5 }, name), /session_id/);
+  assert.match(roundProblem(null, name), /object/);
+});
+
+test("--no-trace: a run with no trace.txt in its state is still captured and published like any other deep run", (t) => {
+  const w = world(t);
+  assert.equal(fs.existsSync(path.join(w.state, "trace.txt")), false, "fixture: --no-trace leaves no trace file");
+  const r = finalize(w);
+  assert.equal(r.code, 0);
+  assert.deepEqual(pendingNames(w), [`run-${w.e}`]);
+  assert.equal(runFacts(w).runs[0].ledger_status, "written");
+  assert.match(fs.readFileSync(path.join(SKILL, "SKILL.md"), "utf8"), /--no-trace`[^)]*evidence capture[^)]*unchanged/);
 });

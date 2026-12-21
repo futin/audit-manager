@@ -11,7 +11,7 @@
 //       node evidence.mjs abandon --state <dir>                    give up publishing a run whose resume is refused; its ledger texts are kept
 // Exit 0 done, 1 refused or failed, 2 usage.
 //
-// Library: import { assembleBatch, finalizeRun, publishEvidence, recoverLedger, snapshotOf, statusOf } from "./evidence.mjs"
+// Library: import { assembleBatch, finalizeRun, linkRound, publishEvidence, recoverLedger, snapshotOf, statusOf } from "./evidence.mjs"
 
 import fs from "node:fs";
 import os from "node:os";
@@ -41,6 +41,26 @@ const ABANDON_HINT = (state) => `node "${SELF}" abandon --state "${state}"`;
 
 /** AM_HOME, else `~/.audit-manager`: the same default as state-owner.mjs's CLI, whose claims a recovery takes. */
 const defaultHome = () => process.env.AM_HOME || path.join(os.homedir(), ".audit-manager");
+
+/**
+ * Stages an /improve round's link to the evidence of the audit it used, as `round-<loopId>-<n>` under `<home>/coverage/pending/` (spec §3.3 step 5). The
+ * driver calls it with the evidence id read from the round's selected audit record and its own loop id, never by date or file name, so a reused report
+ * is referenced by every round that used it and no run is attached by guess. `sessionId` is the round's own audit session, null when unknown (a reused
+ * record has none of this round's). A link may be staged before its run is ingested: the ingester keeps it. Restaging identical facts is a no-op;
+ * other facts under the name throw EvidenceError EVIDENCE_CONFLICT. Throws EvidenceError for anything the package contract refuses; the caller
+ * decides whether that is fatal (the driver warns).
+ * @param {{ repo: string, scope: string, e: string, loopId: string, n: number, reused: boolean, final: boolean, sessionId?: string | null, home?: string }} a
+ * @returns {void}
+ */
+export function linkRound({ repo, scope, e, loopId, n, reused, final, sessionId = null, home = defaultHome() }) {
+  stagePackage(home, {
+    kind: "round",
+    name: `round-${loopId}-${n}`,
+    projectKey: projectKey(repo, scope),
+    scope,
+    facts: { loop_id: loopId, n, e, reused, final, session_id: sessionId ?? null },
+  });
+}
 
 /** The recovery journal's record of a run whose ledger is not durable yet: both ledger texts, their digests and what an upgrade needs. */
 const recoveryRecord = (j, outcome) => ({

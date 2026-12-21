@@ -88,13 +88,15 @@ export type EvidenceSchemaModule = {
   tableOf(name: string): EvidenceTable | undefined;
   schemaStatements(): string[];
   expectedColumns(): Record<string, [string, string, boolean][]>;
-  parsePackageName(kind: string, name: string): { e: string; attempt?: number } | null;
+  parsePackageName(kind: string, name: string): { e: string; attempt?: number; loopId?: string; n?: number } | null;
   /** Throws a `BatchError` (an Error) on a Batch that breaks the contract. */
   validateBatch(batch: unknown): { e: string; rows: Record<string, Record<string, unknown>[]> };
   digestInput(kind: string, projectKey: string, facts: unknown): string;
   absoluteLocations(value: unknown): string[];
   /** Why an upgrade package's facts break the contract, or null. */
   upgradeProblem(facts: unknown, name: { e: string; attempt: number }): string | null;
+  /** Why a round package's facts break the contract, or null. */
+  roundProblem(facts: unknown, name: { loopId: string; n: number }): string | null;
 };
 
 export type Skill = {

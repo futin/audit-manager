@@ -1,4 +1,5 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -470,6 +471,80 @@ describe('scan', () => {
     mkdirSync(coverage());
     symlinkSync(mkdtempSync(join(ROOT, 'elsewhere-')), pendingDir());
     await expect(scan(sql, home, { now })).rejects.toThrow(/not a real directory/);
+  });
+});
+
+describe('round links', () => {
+  const LOOP = '20261204T090000-docs-abc1234';
+  const roundFacts = (n: number, extra: Record<string, unknown> = {}) => ({ loop_id: LOOP, n, e: E1, reused: false, final: false, session_id: 'sess-1', ...extra });
+  function stageRound(n: number, extra: Record<string, unknown> = {}, at: Date = NOW): string {
+    const name = `round-${LOOP}-${n}`;
+    stage.stagePackage(home, { kind: 'round', name, projectKey: KEY(), scope: '.', facts: roundFacts(n, extra) }, { now: at });
+    return name;
+  }
+  beforeEach(async () => {
+    await ensureSchema(sql);
+  });
+  const rounds = async () => (await sql.query<Record<string, unknown>>('SELECT loop_id, n, e, reused, final, session_id FROM rounds ORDER BY n')).rows;
+
+  it('inserts a link whose run is not ingested yet and keeps it; the run joins it once it arrives', async () => {
+    const name = stageRound(1);
+    expect(await ingest(name)).toBe('inserted');
+    expect(existsSync(pendingDir(name))).toBe(false);
+    expect(await rounds()).toEqual([{ loop_id: LOOP, n: 1, e: E1, reused: false, final: false, session_id: 'sess-1' }]);
+    expect(await count('runs')).toBe(0);
+    expect(await ingest(stageRun(E1))).toBe('inserted');
+    const joined = await sql.query('SELECT r.run_id, k.n FROM rounds k JOIN runs r ON r.e = k.e');
+    expect(joined.rows).toEqual([{ run_id: '2026-12-01-1', n: 1 }]);
+  });
+
+  it('a link staged before its run, in one scan with the run, ingests in either order', async () => {
+    const link = stageRound(1, {}, new Date('2026-12-21T11:00:00.000Z'));
+    const run = stageRun(E1, {}, new Date('2026-12-21T12:30:00.000Z'));
+    const results = await scan(sql, home, { now });
+    expect(results).toEqual([{ name: link, result: 'inserted' }, { name: run, result: 'inserted' }]);
+    expect(await count('rounds')).toBe(1);
+  });
+
+  it('one report reused in a later round: two links, one evidence id, and the run, its events and its files unchanged', async () => {
+    await ingest(stageRun(E1));
+    const before = await counts(E1);
+    await ingest(stageRound(1));
+    await ingest(stageRound(2, { reused: true, session_id: null }));
+    expect((await rounds()).map((r) => [r.n, r.e, r.reused, r.session_id])).toEqual([[1, E1, false, 'sess-1'], [2, E1, true, null]]);
+    expect(await counts(E1)).toEqual(before);
+    expect((await sql.query<{ n: number }>('SELECT count(*)::int AS n FROM rounds WHERE e = $1', [E1])).rows[0].n).toBe(2);
+  });
+
+  it('an identical restage after ingest is an unchanged no-op that leaves one row', async () => {
+    await ingest(stageRound(1));
+    const again = stageRound(1, {}, new Date('2026-12-21T13:00:00.000Z'));
+    expect(await ingest(again)).toBe('unchanged');
+    expect(existsSync(pendingDir(again))).toBe(false);
+    expect(await count('rounds')).toBe(1);
+  });
+
+  it('a conflicting link for the same loop and round is rejected, kept in rejected/, and the stored link is not overwritten', async () => {
+    await ingest(stageRound(1));
+    const other = stageRound(1, { e: E2, session_id: 'sess-2' }, new Date('2026-12-21T13:00:00.000Z'));
+    expect(await ingest(other)).toBe('rejected');
+    expect(existsSync(rejectedDir(other))).toBe(true);
+    expect(readJson(join(rejectedDir(other), 'reason.json')).code).toBe('conflict');
+    expect((await rounds())[0]).toMatchObject({ e: E1, session_id: 'sess-1' });
+  });
+
+  it('a round whose facts break the contract (another loop id in the facts, an extra key) is rejected as invalid-facts', async () => {
+    const name = stageRound(1);
+    const facts = join(pendingDir(name), 'facts.json');
+    const bad = { ...roundFacts(1), n: 2 };
+    writeFileSync(facts, JSON.stringify(bad));
+    const bytes = readFileSync(facts);
+    // keep the manifest consistent with the doctored bytes, so only the contract check can refuse it
+    editManifest(name, (m) => {
+      m.facts = { sha256: createHash('sha256').update(bytes).digest('hex'), length: bytes.length };
+    });
+    expect(await ingest(name)).toBe('rejected');
+    expect(await count('rounds')).toBe(0);
   });
 });
 
