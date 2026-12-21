@@ -496,15 +496,17 @@ for (const full of [false, true]) {
     assert.deepEqual(d.changed, []);
     assert.deepEqual(d[full ? "unread" : "stale"], Object.keys(files).sort().slice(0, 36));
     assert.deepEqual(d.deferred, Object.keys(files).sort().slice(36));
-    assert.equal(d.shards.length, 6);
+    assert.equal(d.shards.length, 9);
     assert.equal(d.shards.flat().reduce((n, rel) => n + s.lines[rel], 0), 36000);
   });
 }
 
 for (const size of [3000, 4000]) {
   test("unread order puts missing before oldest listed at " + size + " lines", () => {
-    const changed = ["c1.mjs", "c2.mjs", "c3.mjs", "c4.mjs", "c5.mjs"];
-    const files = Object.fromEntries([...changed, "a.mjs", "m.mjs", "z.mjs"].map((f) => [f, "x\n".repeat(changed.includes(f) ? 6000 : size)]));
+    // 7 × 4,000 + 1,000 changed lines leave 7,000 of the ceiling, and the 1,000-line c8 shares a shard with m.mjs when it is 3,000 lines.
+    const changed = ["c1.mjs", "c2.mjs", "c3.mjs", "c4.mjs", "c5.mjs", "c6.mjs", "c7.mjs", "c8.mjs"];
+    const sizeOf = (f) => (f === "c8.mjs" ? 1000 : changed.includes(f) ? 4000 : size);
+    const files = Object.fromEntries([...changed, "a.mjs", "m.mjs", "z.mjs"].map((f) => [f, "x\n".repeat(sizeOf(f))]));
     const { dir } = makeRepo(files);
     const entries = cover(dir, [...changed, "a.mjs", "m.mjs"], ["bugs"], { run: "prior" });
     for (const f of changed) entries[f].bugs.v = "old";

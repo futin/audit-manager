@@ -8,7 +8,7 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { runCensus } from "../census.mjs";
-import { SHARD_TARGET_LINES } from "../budget.mjs";
+import { MAX_SHARDS, SHARD_TARGET_LINES } from "../budget.mjs";
 import { DIMENSIONS } from "../dimensions.mjs";
 import { BATCH_TABLES, tableOf, validateBatch } from "../evidence-schema.mjs";
 import { contentVersions, makeRunId, templateHash } from "../ledger.mjs";
@@ -170,7 +170,7 @@ test("docs freshness: a stale or over-budget planned doc is changed for docs_fre
   assert.equal(rows["docs/b.md"].prior_kind, "read");
 });
 
-test("six-shard trimming: deferred files keep their pre-budget reason, carry no charge, and the shard union is exactly the selected files", () => {
+test("shard-cap trimming: deferred files keep their pre-budget reason, carry no charge, and the shard union is exactly the selected files", () => {
   const files = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`f${String(i).padStart(2, "0")}.ts`, "x\n".repeat(1000)]));
   const { dir, head } = makeRepo(files);
   const entries = cover(dir, Object.keys(files), ["bugs"], { run: "prior" });
@@ -182,14 +182,14 @@ test("six-shard trimming: deferred files keep their pre-budget reason, carry no 
   for (const row of deferred) assert.deepEqual([row.initial_reason, row.cause, row.budget_units], ["rubric_or_tier", "rubric", 0]);
   const selected = rows.filter((r) => ["stale", "unread", "changed", "dependents", "sample"].includes(r.bucket));
   assert.equal(selected.reduce((n, r) => n + r.budget_units, 0), 36000);
-  assert.equal(facts.shards.length, 6);
+  assert.equal(facts.shards.length, MAX_SHARDS);
   assert.equal(facts.assignments.length, selected.length);
   const byId = new Map(facts.files.map((f) => [f.file_id, f.path]));
   assert.deepEqual(facts.assignments.map((a) => byId.get(a.file_id)).sort(), scope.dims.bugs.shards.flat().sort());
   // Every assignment sits at its 1-based place in its shard.
   facts.assignments.filter((a) => a.k === 2).forEach((a, i) => assert.equal(a.position, i + 1));
   assert.deepEqual(facts.dimensions[0], {
-    phase: "actual", dim: "bugs", mode: "delta", reason: null, template_hash: scope.tpl.bugs, dispatch_state: null, target_lines: SHARD_TARGET_LINES, max_shards: 6,
+    phase: "actual", dim: "bugs", mode: "delta", reason: null, template_hash: scope.tpl.bugs, dispatch_state: null, target_lines: SHARD_TARGET_LINES, max_shards: MAX_SHARDS,
     sample_fraction: 0.15, reserve_lines: 6000, tests_override: null, census_only: false,
   });
 });
@@ -448,7 +448,7 @@ test("dispatch facts: created files record digest, size, path count and list ide
 });
 
 test("dispatch facts on resume: an unchanged kept file is reused with its creation record; an edited sibling beside it is flagged and its bytes kept", () => {
-  const files = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`s${i}.ts`, "x\n".repeat(3000)]));
+  const files = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`s${i}.ts`, "x\n".repeat(SHARD_TARGET_LINES / 2)]));
   const s = dispatchState(files, ["bugs"]);
   assert.equal(s.scope.dims.bugs.shards.length, 4);
   assert.equal(s.run().status, 0);
@@ -525,7 +525,7 @@ test("dispatchEntry and saveDispatch are pure bookkeeping: a created record is k
 });
 
 test("dispatch facts describe this run's outputs only: removing a dimension's files so its shard count changes leaves no phantom shards", () => {
-  const big = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`s${i}.ts`, "x\n".repeat(3000)]));
+  const big = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`s${i}.ts`, "x\n".repeat(SHARD_TARGET_LINES / 2)]));
   const s = dispatchState(big, ["bugs"]);
   assert.equal(s.run().status, 0);
   assert.equal(Object.keys(facts(s.state).dispatches).length, 4);

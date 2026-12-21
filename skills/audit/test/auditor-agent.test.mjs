@@ -24,9 +24,10 @@ test("frontmatter values", () => {
 });
 
 test("the body pins the reading numbers and the tags in order", () => {
-  for (const s of ["3 to 6", "1,000 lines", "2,000 lines", "30 messages", "6,000 lines", "wc -l", "allow_large"]) {
+  for (const s of ["3 to 6", "1,000 lines", "2,000 lines", "30 messages", "4,000 lines", "wc -l", "allow_large"]) {
     assert.ok(body.includes(s), `body lacks ${s}`);
   }
+  assert.ok(!body.includes("6,000"), "the old 6,000-line budget is still stated");
   const at = ["[changed]", "[dependents]", "[backfill]", "[sample]"].map((t) => body.indexOf(t));
   assert.ok(at.every((i) => i >= 0), "a tag is missing");
   assert.ok(at[0] < at[1] && at[1] < at[2] && at[2] < at[3], "tags out of order");
@@ -34,7 +35,7 @@ test("the body pins the reading numbers and the tags in order", () => {
 
 test("the body pins what the budget does not count, the out-of-repo reads and quoting", () => {
   for (const s of [
-    "grep output does not count toward the 6,000 lines",
+    "grep output does not count toward the 4,000 lines",
     "The only paths outside it you may read are the dispatch file and a file the harness names",
     "Quote every glob and `--include` pattern",
   ]) {

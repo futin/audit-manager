@@ -52,12 +52,12 @@ A deep delta run uses these rules in order.
 4. Valid coverage goes to *dependents* when an import, tested file or documented target changed since the entry's run. If that baseline is unknown
    (dirty run, missing snapshot or unreachable commit), any edge into the repo qualifies. Otherwise unaffected files are sampled or skipped.
 
-A full deep run starts with every file *unread* in path order. Both modes cap each dimension at six 6,000-line shards, charging only grep hits
+A full deep run starts with every file *unread* in path order. Both modes cap each dimension at nine 4,000-line shards, charging only grep hits
 in grep dimensions. *Deferred* paths remain in scope and retain their old entries and dates. They get no new entries, even on incidental reads.
 
 A qualifying read can update any other in-scope file. Below threshold, dispatched *unread*, *dependents* and *sample* files get `listed`.
 An *unread* file with a still-valid `read` keeps that review even on full runs. *Changed* and *stale* files below threshold keep their old entries,
-except grep non-hits and files over 12,000 lines. These get `listed` so a huge file that cannot reach threshold rotates behind older backfill.
+except grep non-hits and files over 8,000 lines. These get `listed` so a huge file that cannot reach threshold rotates behind older backfill.
 Files edited mid-run and dimensions without a ledger get no new entries.
 
 `readLedger` returns one of `{ ledger }`, `{ missing: true }` (no file), or `{ unusable: <cause> }` where the cause is exactly one of `merge-conflict

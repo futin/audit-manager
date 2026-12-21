@@ -337,7 +337,7 @@ Dispatched non-hits ride in shard 1. Non-hits in the sample pool still count tow
 A full ledger dimension starts with every file `unread` in path order. The same cap applies. Repeating `full` reads the same first files again.
 Use `full` once, then plain deep runs to catch up. Delta picks within each priority bucket use oldest entry date first (missing first), then path.
 
-`budget.mjs` caps each dimension at six shards of 6,000 lines (36,000 total). Charge the smaller of captured lines and 6,000 per file.
+`budget.mjs` caps each dimension at nine shards of 4,000 lines (36,000 total). Charge the smaller of captured lines and 4,000 per file.
 Stop each pass at the first file that would exceed its limit. Never jump ahead to a smaller file within a pass.
 
 1. Take `changed` then `dependents` up to 30,000 lines if backfill waits, otherwise 36,000.
@@ -345,9 +345,9 @@ Stop each pass at the first file that would exceed its limit. Never jump ahead t
 3. Return unused space to pending files from pass 1 in order. Defer remaining pending files from all three passes.
 4. Sample the remaining valid pool, listed first then oldest date and path, through the file reaching 15% of pool lines, within the ceiling.
 
-Pack in path order. A file over 6,000 lines gets its own shard, counting only hits for grep dimensions. If packing needs a seventh shard,
-return files in reverse pick order until six suffice. Returned samples go to `skipped` and all other returns to `deferred`.
-The reserve protects lines, not shard slots. Six large changes can crowd out backfill even below the line limit. Repeatedly listed huge files
+Pack in path order. A file over 4,000 lines gets its own shard, counting only hits for grep dimensions. If packing needs a tenth shard,
+return files in reverse pick order until nine suffice. Returned samples go to `skipped` and all other returns to `deferred`.
+The reserve protects lines, not shard slots. Nine large changes can crowd out backfill even below the line limit. Repeatedly listed huge files
 can also delay stale reviews indefinitely because unread files take priority.
 
 The `reason` of a full dimension is one of `requested`, `no coverage ledger`,
@@ -546,7 +546,10 @@ turn replays everything it has read: in the 2026-10-24 deep runs the 15 shards t
 tool turns spent 52% of all subagent context (44.5M of 85.7M) and peaked near 200k, so two
 half-size shards cost less than one big one even after the second preamble (~17k) and the
 extra hand-back turn here. The 500 KB figure is a first calibration for directory shards. Check it against the next deep run's tool-turn counts.
-Ledger shards use `SHARD_TARGET_LINES` in `budget.mjs` to match the auditor's reading budget.
+At about 0.5 tokens per byte, 500 KB is far past any one auditor's reading budget, so an auditor reads a directory shard only up to that budget.
+Ledger shards use `SHARD_TARGET_LINES` in `budget.mjs` to match the auditor's reading budget: 4,000 lines (`agents/auditor.md` rule 7). The 2026-12-17
+deep run measured about 28 tokens per line read on tests shards (22–24 elsewhere), so 6,000 lines meant ~170k of reading and a 206k peak; 4,000 lines
+projects to ~131k for tests. `MAX_SHARDS` (nine) keeps the per-dimension ceiling at 36,000 lines: smaller shards, not less reading.
 
 ### 3b. Prior report and routing
 
@@ -618,7 +621,7 @@ writes one `### <dimension> · shard <k>/<m>` block per shard instead, so a resu
 A shard: `--header "<dimension> · shard <k>/<m>"` and `--dim <dimension>-<k>of<m>` — the dispatch file's own suffix (the dispatch key), which is how step 6's
 `record.mjs` knows which shard's files this auditor was handed. `--spans` also saves the auditor's read spans (which lines of which files its own tool
 calls read) as `$STATE/spans/<agentId>.json`; step 6 turns them into coverage. Then add the id to `$STATE/agents.json`, creating it on first use (step
-6 sums the auditors' and skeptics' token cost from it):
+6 sums the auditors' and skeptics' token cost from it, and this session's own from their parent transcripts):
 
     node -e 'const fs=require("fs"),[f,k,id]=process.argv.slice(1),a=fs.existsSync(f)?JSON.parse(fs.readFileSync(f,"utf8")):{auditors:[],skeptics:[]};if(!a[k].includes(id))a[k].push(id);fs.writeFileSync(f,JSON.stringify(a))' "$STATE/agents.json" auditors <agentId>
 

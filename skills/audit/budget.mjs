@@ -1,5 +1,5 @@
-export const SHARD_TARGET_LINES = 6000;
-export const MAX_SHARDS = 6;
+export const SHARD_TARGET_LINES = 4000;
+export const MAX_SHARDS = 9;
 export const CEILING_LINES = MAX_SHARDS * SHARD_TARGET_LINES;
 export const BACKFILL_RESERVE_LINES = 6000;
 export const SAMPLE_FRACTION = 0.15;
