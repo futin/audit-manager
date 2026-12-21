@@ -8,6 +8,8 @@
 // credited only for the lines of that file the agent later reads. transcriptUsage sums token usage once per API message (`message.id`): Claude Code writes one
 // record per content block, each repeating the message's usage.
 //
+// Two optional hooks on readSpans (onEvent, onIssue) tap the parse per tool call before the union (audit-observability spec §3.2);
+// the Map it returns is unchanged.
 // Library: import { readSpans, coveredFraction, transcriptUsage, READ_THRESHOLD, WHOLE_READ_CAP } from "./reads.mjs"
 
 import fs from "node:fs";
@@ -22,14 +24,14 @@ export const WHOLE_READ_CAP = 2000;
 const HEAD_TAIL_DEFAULT = 10;
 
 /** Parsed JSONL records, malformed lines skipped. */
-function records(jsonl) {
+function records(jsonl, onBad) {
   const out = [];
   for (const line of jsonl.split("\n")) {
     if (!line.trim()) continue;
     try {
       out.push(JSON.parse(line));
     } catch {
-      // A torn last line or a non-JSON line is not a record.
+      onBad?.(); // A torn last line or a non-JSON line is not a record.
     }
   }
   return out;
@@ -384,14 +386,60 @@ function bashOutput(command, startCwd, expand) {
   return out;
 }
 
+/** Commands whose file arguments are searched, never read: grep and its relatives. */
+const SEARCH_COMMANDS = new Set(["grep", "egrep", "fgrep", "rg", "ag"]);
+
+/** The file operands of a grep-like command's words (after the command): the first operand is the pattern unless `-e`/`-f` supplied it. */
+function searchOperands(args) {
+  const out = [];
+  let patternGiven = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "-e" || a === "-f" || a === "--regexp" || a === "--file") {
+      patternGiven = true;
+      i++;
+    } else if (a.startsWith("-")) continue;
+    else if (!patternGiven) patternGiven = true;
+    else out.push(a);
+  }
+  return out;
+}
+
+/** The runs of consecutive line numbers a Read result prints, in order: lines 1, 2 and 9 are `[1, 2]` and `[9, 9]`, never `[1, 9]`. */
+function numberedRuns(text) {
+  const seen = new Set();
+  for (const line of text.split("\n")) {
+    const m = /^ *(\d+)\t/.exec(line);
+    if (m) seen.add(Number(m[1]));
+  }
+  const runs = [];
+  for (const n of [...seen].sort((a, b) => a - b)) {
+    const last = runs[runs.length - 1];
+    if (last && n === last[1] + 1) last[1] = n;
+    else runs.push([n, n]);
+  }
+  return runs;
+}
+
+/** A tool_use worth an event: reads, shell calls and searches. Everything else (edits, web, the agent's own plumbing) is not file evidence. */
+const EVENT_KINDS = { Read: "read", Bash: "shell", Grep: "search", Glob: "search" };
+
 /**
  * Read spans per repo-relative file from one subagent transcript.
- * @param {string} jsonl
  * `files` (repo-relative paths) is what Bash globs expand against; by default the repo's tracked and untracked-not-ignored files, listed on first use.
- * @param {{ repoRoot: string, aliases?: string[], lineCount: (rel: string) => number, files?: string[] }} opts
+ *
+ * Two optional hooks tap the parse before `unionSpans` merges anything and change nothing it returns. `onEvent(event)` gets one event per logical tool call
+ * (Read, Bash, Grep, Glob) in transcript order: `{ toolId, toolKind: "read" | "saved_read" | "shell" | "search", outcome, timestamp, files: [{ rel, kind }],
+ * fragments: [{ rel, lo, hi, confidence }] }`. A replayed call (same id, same input) gives no second event. `kind` is read | search | filtered | saved;
+ * `outcome` is ok | failed | unpaired | truncated | empty | unnumbered | saved | unsupported; `confidence` is observed (a numbered Read, with gaps in the
+ * numbering split into separate fragments) or inferred (shell output, a saved output). `onIssue({ code, rel })` reports what could not be trusted:
+ * record_malformed, tool_id_missing, tool_id_conflict, tool_unpaired, read_unnumbered, saved_output_unresolved, tool_input_unsupported.
+ * @param {string} jsonl
+ * @param {{ repoRoot: string, aliases?: string[], lineCount: (rel: string) => number, files?: string[],
+ *   onEvent?: (event: object) => void, onIssue?: (issue: { code: string, rel: string | null }) => void }} opts
  * @returns {Map<string, { spans: [number, number][], okReads: number, errored: boolean }>}
  */
-export function readSpans(jsonl, { repoRoot, aliases, lineCount, files }) {
+export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent, onIssue }) {
   const mapPath = makeMapper(repoRoot, aliases ?? defaultAliases(repoRoot));
   let fileList = files ?? null;
   const repoFiles = () => {
@@ -421,7 +469,8 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files }) {
     }
     return outWords;
   };
-  const recs = records(jsonl);
+  const issue = (code, rel = null) => onIssue?.({ code, rel });
+  const recs = records(jsonl, () => issue("record_malformed"));
   const results = new Map();
   for (const rec of recs) {
     for (const c of contentOf(rec)) {
@@ -438,12 +487,16 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files }) {
     const n = Number(lineCount(rel));
     return Number.isFinite(n) && n > 0 ? n : 0;
   };
+  const touch = (ev, rel, kind) => {
+    if (ev && !ev.files.some((f) => f.rel === rel && f.kind === kind)) ev.files.push({ rel, kind });
+  };
+  const fragment = (ev, rel, lo, hi, confidence) => ev?.fragments.push({ rel, lo, hi, confidence });
 
   // Persisted outputs: absolute tool-results path → the output's layout, `{ rel, spans }` blocks and `{ lines }` filler in print order.
   const saved = new Map();
   const layoutLength = (layout) => layout.reduce((n, b) => n + (b.lines ?? b.spans.reduce((m, [a, z]) => m + z - a + 1, 0)), 0);
   /** Credits the files behind a persisted output for the output lines in `[from, to]`. */
-  const creditSaved = (layout, from, to) => {
+  const creditSaved = (layout, from, to, ev) => {
     let pos = 1;
     const hit = new Set();
     for (const b of layout) {
@@ -456,6 +509,8 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files }) {
         const hi = Math.min(to, pos + (z - a));
         if (lo <= hi) {
           entry(b.rel).spans.push([a + (lo - pos), a + (hi - pos)]);
+          fragment(ev, b.rel, a + (lo - pos), a + (hi - pos), "inferred");
+          touch(ev, b.rel, "read");
           hit.add(b.rel);
         }
         pos += z - a + 1;
@@ -464,77 +519,174 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files }) {
     for (const rel of hit) entry(rel).okReads += 1;
   };
 
-  for (const rec of recs) {
-    if (rec.type !== "assistant") continue;
-    for (const c of contentOf(rec)) {
-      if (c.type !== "tool_use") continue;
-      const result = results.get(c.id);
-      if (!result) continue; // No result: the call never completed, so the agent saw nothing.
-      const failed = result.is_error === true;
-      if (c.name === "Read") {
-        const layout = typeof c.input?.file_path === "string" ? saved.get(path.resolve(rec.cwd || repoRoot, c.input.file_path)) : undefined;
+  /** What the search and filter parts of a Bash command touched: grep-like operands are search, a read piped into a filter is filtered. */
+  const shellTouches = (ev, command, cwd) => {
+    for (const seg of shellSegments(command)) {
+      const words = withoutRedirects(seg.words);
+      if (SEARCH_COMMANDS.has(words[0])) {
+        for (const operand of searchOperands(words.slice(1))) {
+          const rel = mapPath(operand, cwd);
+          if (rel !== null) touch(ev, rel, "search");
+        }
+      } else if (seg.piped) {
+        for (const r of readsInSegment(expand(seg.words, cwd))) {
+          const rel = mapPath(r.file, cwd);
+          if (rel !== null) touch(ev, rel, "filtered");
+        }
+      }
+    }
+  };
+
+  /** Credits one paired tool call (the ledger's parse) and, when `ev` is given, notes what it touched and showed. */
+  const handle = (rec, c, result, ev) => {
+    const failed = result.is_error === true;
+    if (failed && ev) ev.outcome = "failed";
+    if (c.name === "Read") {
+      const layout = typeof c.input?.file_path === "string" ? saved.get(path.resolve(rec.cwd || repoRoot, c.input.file_path)) : undefined;
+      if (layout) {
+        if (ev) ev.toolKind = "saved_read";
+        if (failed) return;
+        const offset = Math.max(1, Number(c.input?.offset) || 1);
+        const limit = Number(c.input?.limit) > 0 ? Number(c.input.limit) : WHOLE_READ_CAP;
+        creditSaved(layout, offset, Math.min(offset + limit - 1, layoutLength(layout)), ev);
+        return;
+      }
+      const rel = mapPath(c.input?.file_path, rec.cwd);
+      if (rel === null) {
+        if (ev && typeof c.input?.file_path !== "string") {
+          ev.outcome = "unsupported";
+          issue("tool_input_unsupported");
+        }
+        return;
+      }
+      const e = entry(rel);
+      touch(ev, rel, "read");
+      if (failed) {
+        e.errored = true;
+        return;
+      }
+      e.okReads += 1;
+      // A file the model did not see never counts as read: the span is what the result shows, clamped to the request and to the file.
+      const text = resultText(result);
+      const shown = numberedRange(text);
+      const lc = safeCount(rel);
+      const offset = Math.max(1, Number(c.input?.offset) || 1);
+      const asked = Number(c.input?.limit) > 0 ? Number(c.input.limit) : 0;
+      if (ev) {
+        const frags = lc === 0 ? [] : numberedRuns(text)
+          .map(([a, b]) => [Math.max(a, offset), Math.min(b, asked ? offset + asked - 1 : Infinity, lc)])
+          .filter(([a, b]) => a <= b);
+        for (const [lo, hi] of frags) fragment(ev, rel, lo, hi, "observed");
+        if (lc === 0) ev.outcome = "empty";
+        else if (!frags.length) {
+          ev.outcome = "unnumbered";
+          issue("read_unnumbered", rel);
+        } else if (Math.max(...frags.map((f) => f[1])) < Math.min(lc, offset + (asked || WHOLE_READ_CAP) - 1)) ev.outcome = "truncated";
+      }
+      if (!shown || lc === 0) return;
+      const lo = Math.max(shown[0], offset);
+      const hi = Math.min(shown[1], asked ? offset + asked - 1 : Infinity, lc);
+      if (lo <= hi) e.spans.push([lo, hi]);
+    } else if (c.name === "Bash" && typeof c.input?.command === "string") {
+      const printed = bashOutput(c.input.command, rec.cwd || repoRoot, expand);
+      if (ev) shellTouches(ev, c.input.command, rec.cwd || repoRoot);
+      if (!failed && outputPersisted(result)) {
+        // The agent saw a 2 KB preview; the rest counts only once it reads the saved file.
+        if (ev) ev.outcome = "saved";
+        const where = persistedPath(result);
+        if (!where) {
+          issue("saved_output_unresolved");
+          return;
+        }
+        const layout = [];
+        for (const p of printed) {
+          if (p.lines) {
+            layout.push({ lines: p.lines });
+            continue;
+          }
+          const rel = mapPath(p.file, p.cwd);
+          if (rel === null) continue;
+          layout.push({ rel, spans: p.spanFor(safeCount(rel)) });
+          touch(ev, rel, "saved");
+        }
+        saved.set(path.resolve(where), layout);
+        return;
+      }
+      for (const p of printed) {
+        if (p.lines) continue;
+        const layout = saved.get(path.resolve(p.cwd, p.file));
         if (layout) {
           if (failed) continue;
-          const offset = Math.max(1, Number(c.input?.offset) || 1);
-          const limit = Number(c.input?.limit) > 0 ? Number(c.input.limit) : WHOLE_READ_CAP;
-          creditSaved(layout, offset, Math.min(offset + limit - 1, layoutLength(layout)));
+          const total = layoutLength(layout);
+          for (const [a, z] of p.spanFor(total)) creditSaved(layout, a, z, ev);
           continue;
         }
-        const rel = mapPath(c.input?.file_path, rec.cwd);
+        const rel = mapPath(p.file, p.cwd);
         if (rel === null) continue;
         const e = entry(rel);
+        touch(ev, rel, "read");
         if (failed) {
           e.errored = true;
           continue;
         }
         e.okReads += 1;
-        // A file the model did not see never counts as read: the span is what the result shows, clamped to the request and to the file.
-        const shown = numberedRange(resultText(result));
-        const lc = safeCount(rel);
-        if (!shown || lc === 0) continue;
-        const offset = Math.max(1, Number(c.input?.offset) || 1);
-        const lo = Math.max(shown[0], offset);
-        const hi = Math.min(shown[1], Number(c.input?.limit) > 0 ? offset + Number(c.input.limit) - 1 : Infinity, lc);
-        if (lo <= hi) e.spans.push([lo, hi]);
-      } else if (c.name === "Bash" && typeof c.input?.command === "string") {
-        const printed = bashOutput(c.input.command, rec.cwd || repoRoot, expand);
-        if (!failed && outputPersisted(result)) {
-          // The agent saw a 2 KB preview; the rest counts only once it reads the saved file.
-          const where = persistedPath(result);
-          if (!where) continue;
-          const layout = [];
-          for (const p of printed) {
-            if (p.lines) {
-              layout.push({ lines: p.lines });
-              continue;
-            }
-            const rel = mapPath(p.file, p.cwd);
-            if (rel === null) continue;
-            layout.push({ rel, spans: p.spanFor(safeCount(rel)) });
-          }
-          saved.set(path.resolve(where), layout);
-          continue;
-        }
-        for (const p of printed) {
-          if (p.lines) continue;
-          const layout = saved.get(path.resolve(p.cwd, p.file));
-          if (layout) {
-            if (failed) continue;
-            const total = layoutLength(layout);
-            for (const [a, z] of p.spanFor(total)) creditSaved(layout, a, z);
-            continue;
-          }
-          const rel = mapPath(p.file, p.cwd);
-          if (rel === null) continue;
-          const e = entry(rel);
-          if (failed) {
-            e.errored = true;
-            continue;
-          }
-          e.okReads += 1;
-          e.spans.push(...p.spanFor(safeCount(rel)));
+        const spans = p.spanFor(safeCount(rel));
+        e.spans.push(...spans);
+        for (const [lo, hi] of spans) fragment(ev, rel, lo, hi, "inferred");
+      }
+    } else if (ev && c.name === "Bash") {
+      ev.outcome = "unsupported";
+      issue("tool_input_unsupported");
+    } else if (ev && c.name === "Grep") {
+      const rel = mapPath(c.input?.path, rec.cwd || repoRoot);
+      if (rel !== null) touch(ev, rel, "search");
+    }
+  };
+
+  /** An unpaired call credits nothing; its event still says which files it was aimed at. */
+  const aim = (rec, c, ev) => {
+    ev.outcome = "unpaired";
+    issue("tool_unpaired");
+    const cwd = rec.cwd || repoRoot;
+    if (c.name === "Read") {
+      const rel = mapPath(c.input?.file_path, rec.cwd);
+      if (rel !== null) touch(ev, rel, "read");
+    } else if (c.name === "Bash" && typeof c.input?.command === "string") {
+      for (const p of bashOutput(c.input.command, cwd, expand)) {
+        const rel = p.lines ? null : mapPath(p.file, p.cwd);
+        if (rel !== null) touch(ev, rel, "read");
+      }
+      shellTouches(ev, c.input.command, cwd);
+    } else if (c.name === "Grep") {
+      const rel = mapPath(c.input?.path, cwd);
+      if (rel !== null) touch(ev, rel, "search");
+    }
+  };
+
+  const calls = new Map(); // tool id → the call's name and input, to tell a replay from a conflicting reuse
+  for (const rec of recs) {
+    if (rec.type !== "assistant") continue;
+    for (const c of contentOf(rec)) {
+      if (c.type !== "tool_use") continue;
+      let ev = null;
+      const toolKind = Object.hasOwn(EVENT_KINDS, c.name) ? EVENT_KINDS[c.name] : null;
+      if (toolKind && (onEvent || onIssue)) {
+        if (typeof c.id !== "string" || !c.id) issue("tool_id_missing");
+        else {
+          const print = JSON.stringify([c.name, c.input ?? null]);
+          const first = calls.get(c.id);
+          if (first === undefined) {
+            calls.set(c.id, print);
+            ev = { toolId: c.id, toolKind, outcome: "ok", timestamp: rec.timestamp ?? null, files: [], fragments: [] };
+          } else if (first !== print) issue("tool_id_conflict");
         }
       }
+      const result = results.get(c.id);
+      if (!result) {
+        // No result: the call never completed, so the agent saw nothing.
+        if (ev) aim(rec, c, ev);
+      } else handle(rec, c, result, ev);
+      if (ev && onEvent) onEvent(ev);
     }
   }
   for (const e of out.values()) e.spans = unionSpans(e.spans);

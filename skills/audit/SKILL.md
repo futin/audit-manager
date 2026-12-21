@@ -380,7 +380,9 @@ post-dedupe finding order. For a weak plan: a usage limit then costs at most the
 limit notice ("You've hit your … limit · resets …") instead of finding lines or a verdict — a brief rate limit included — ends dispatch: no retry,
 no next wave, no next serial agent. In this order:
 1. Checkpoint every reply that did succeed (in parallel mode, the rest of that wave).
-2. Write nothing for the limit-failed agent — no `checkpoint.mjs`, no hand-written block, no verdict line; any of them reads as done on resume.
+2. Write nothing for the limit-failed agent — no `checkpoint.mjs`, no hand-written block, no verdict line; any of them reads as done on resume. Its evidence is the one
+   exception: when the Agent result names an id, `node "$CLAUDE_SKILL_DIR/attempt.mjs" --state "$STATE" --agent <agentId> --role auditor --attempt <n> --dim <dispatch key>`
+   (no `--accepted`) saves it under `$STATE/attempts/`, which a resume never reads as a finished reply.
 3. End the run: no step 4 after a step-3 stop, no merge, grade, report or `report-path.txt`, and keep `$STATE` — never `rm -rf` it. Pause the claim without
    deleting: `node "$CLAUDE_SKILL_DIR/state-owner.mjs" release --state "$STATE" --token "$TOKEN"`.
 4. Tell the user in one line what finished, what is left, and to re-run `/audit <same arguments>` after the limit resets — adding `serial` if this
@@ -603,9 +605,9 @@ writes one `### <dimension> · shard <k>/<m>` block per shard instead, so a resu
 
 **Copy the reply from disk, never re-type it.** The Agent result names the auditor's `agentId`; run
 
-    node "$CLAUDE_SKILL_DIR/checkpoint.mjs" <agentId> "$STATE/findings-raw.md" --header "<dimension>" --spans "$STATE/spans" --dim <dimension> --repo <manifest repo>
+    node "$CLAUDE_SKILL_DIR/checkpoint.mjs" <agentId> "$STATE/findings-raw.md" --header "<dimension>" --spans "$STATE/spans" --dim <dimension> --repo <manifest repo> --state "$STATE"
 
-A shard: `--header "<dimension> · shard <k>/<m>"` and `--dim <dimension>-<k>of<m>` — the dispatch file's own suffix, which is how step 6's
+A shard: `--header "<dimension> · shard <k>/<m>"` and `--dim <dimension>-<k>of<m>` — the dispatch file's own suffix (the dispatch key), which is how step 6's
 `record.mjs` knows which shard's files this auditor was handed. `--spans` also saves the auditor's read spans (which lines of which files its own tool
 calls read) as `$STATE/spans/<agentId>.json`; step 6 turns them into coverage. Then add the id to `$STATE/agents.json`, creating it on first use (step
 6 sums the auditors' and skeptics' token cost from it):
@@ -618,6 +620,12 @@ for every reply twice, once in context and once as output tokens. Only when it e
 the block by hand — never for an agent that failed on a usage limit (step 3's stop rule); a transcript ending on a limit notice exits non-zero. A
 hand-written block records no spans, so that auditor's files earn no new coverage: no transcript, no coverage. Still add its
 id to `agents.json`.
+
+`--state` also saves the auditor's evidence — each tool call and the line fragments it showed — as `$STATE/attempts/<agentId>.json`, beside `spans/` and never inside
+it; a failure there only warns and never fails the checkpoint. A reply you had to write by hand still has an agent id: record it as missing evidence with the same
+dispatch key, `node "$CLAUDE_SKILL_DIR/attempt.mjs" --state "$STATE" --agent <agentId> --role auditor --attempt <n> --dim <dispatch key> --accepted`
+(no transcript is found, so it saves an `unavailable` attempt). With no agent id at all there is nothing to record: the shard shows as a gap.
+A re-dispatched shard (a retry) is its own agent: pass the next `--attempt` number.
 
 ## 4. Merge, verify, rank
 
@@ -702,7 +710,8 @@ add one sentence and the diff that removed it (`git -C <repo> log --diff-filter=
 empty): "`<path>` has since been deleted; here is the change that removed it." Batch them with the new findings' skeptics, in the same waves of at
 most 20 (under `serial`, after them, in `priors-routed.json` order).
 
-After every skeptic returns — a re-check included — add its id to `$STATE/agents.json` with step 3c's command, `skeptics` in place of `auditors`.
+After every skeptic returns — a re-check included — add its id to `$STATE/agents.json` with step 3c's command, `skeptics` in place of `auditors`, and save its
+evidence: `node "$CLAUDE_SKILL_DIR/attempt.mjs" --state "$STATE" --agent <agentId> --role skeptic --attempt 1`.
 
 - **UPHELD** → keeps its severity; the reason becomes its *verification note*.
 - **REFUTED** → moves to the *Refuted* appendix with the refutation text, and is

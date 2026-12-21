@@ -244,3 +244,11 @@ test("versionless markdown priors respect deferral and deferred paths survive st
   assert.doesNotMatch(doc, /every one of its findings goes to its auditor/);
   assert.match(doc, /runjson\.mjs` appends deferred paths/);
 });
+
+test("§3c, §4 and the usage-limit stop record every attempt with attempt.mjs, and checkpoint.mjs is given --state", () => {
+  assert.match(doc, /checkpoint\.mjs[^\n]*--state "\$STATE"/);
+  const calls = doc.split("\n").filter((l) => l.includes("attempt.mjs"));
+  assert.ok(calls.length >= 3, "attempt.mjs is named for a skeptic, a limit-stopped attempt and a manual reply");
+  assert.ok(doc.includes("--role skeptic") && doc.includes("--role auditor"));
+  for (const line of calls.filter((l) => l.includes('"$TOKEN"'))) assert.match(line, /state-owner\.mjs claim/);
+});
