@@ -291,7 +291,7 @@ Picked on the design canvas on 2026-12-21; every place this spec overrides a boa
 [`00-mock-audit.md`](../../design/mockups/00-mock-audit.md). That board is a sheet of sections: it fixes the look, not the page, and
 draws few of the states in items 1–7. Before PR C's UI work a design round redraws it as three page boards, `Coverage`, `CoverageFile` and
 `CoverageNext`, with a frame for every state in items 1–7, drawn from the contract PR B merged; the `AO` rows then shrink to what still differs.
-UI tasks cite those boards and PR C ends with `/ui-verify` against them, state by state.
+The user picks the redrawn layout before PR C's UI tasks start. UI tasks cite those boards and PR C ends with `/ui-verify` against them, state by state.
 The following describes behavior and information requirements. Preserve keyboard access, responsive use and text equivalents for colors.
 
 **Layout.** Coverage is one route with three sub-views under the shared header, each with its own
@@ -435,6 +435,6 @@ One release, three PRs merged in order. Each is complete on `main` alone, and no
 |---|---|---|
 | A — capture and preview | sections 2–4: storage, capture, publication and recovery, the next-plan preview and the planning-only check, round links | the clean fixture and one real deep run; exact agreement of the check and its failing and stale cases; frozen pre-feature outputs; board stopped, worktree removed, report renamed; interrupted publication, host/Compose concurrency, backup and restore |
 | B — read-only API | section 5 and section 6's read-only contract | synthetic histories, the golden example, series and version splits through the API; database unavailable, locked, corrupt and unsupported runtime; section 6's performance budget |
-| C — board | section 6's views, after the design round redraws the Coverage boards | the board on PR A's real run; `/ui-verify` of every state frame in daylight and one dark theme |
+| C — board | section 6's views, after the design round redraws the Coverage boards | the board on PR A's real run; `/ui-verify` of every state frame with its fixture, in daylight and, for the frames drawn dark, in the dark theme |
 
 The acceptance test in section 1 is met when PR C merges. A PR that changes an earlier PR's contract updates this spec in the same PR.

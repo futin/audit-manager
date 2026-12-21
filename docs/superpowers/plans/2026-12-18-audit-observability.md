@@ -299,13 +299,16 @@ using the repo workflow.
 - [ ] **Compatibility.** Run Task 1's frozen scenario through the full new path. Compare ledger, scores and dispatch bytes to the stored
   pre-feature outputs after normalizing only fixture path prefixes. Confirm a deliberate one-byte dispatch difference fails.
 - [ ] Add a separate missing-shard fixture that passes only when the published run records that shard as having no accepted transcript and
-  the run as incomplete. Confirm no duplicate UUID or membership after interrupted publication and resume. Run
+  the run as incomplete. Export its builder from `skills/audit/test/fixture-observability/scenario.mjs` as
+  `buildMissingShardScenario(home: string): Promise<{ runId: string, dbPath: string }>`, beside Task 1's frozen scenario, so Checkpoint B
+  reuses it. Confirm no duplicate UUID or membership after interrupted publication and resume. Run
   `node --test skills/audit/test/observability.test.mjs`. Both fixtures must pass.
 - [ ] Re-run Task 1's Docker smoke and a closed-database backup/restore. Exercise board stopped, worktree removed and report renamed.
 - [ ] In a fresh disposable project with the new skill installed, perform one authorized deep audit with the board stopped. Check one actual
   trace against the observations the database stores for that file (a read-only query), then run the copied verification command.
   Record predicted and recomputed per-dimension counts, agreement, unchanged ledger checksum, unchanged report count and no second
-  model session. Keep this project and its home for Task 12. Exercise another round only via fixtures. Record any missing live evidence honestly.
+  model session in PR A's `## Verification` section. Keep this project and its home for Task 12. Exercise another round only via
+  fixtures. Record any missing live evidence honestly.
 - [ ] Run `node --test skills/audit/test/contract-docs.test.mjs skills/improve/test/contract-docs.test.mjs` and the impacted skill suites;
   CI runs the full gate.
 - [ ] Commit `test(audit): prove capture, publication and the planning-only check`. Open PR A from the PR template, titled
@@ -410,7 +413,8 @@ with the pure reader callable in Jest. Integration smoke uses the built worker.
 **Files:** Create `test/coverage-benchmark.mjs` and `test/server/coverage-release.e2e.test.ts`. Modify `README.md` (version mismatch, the
 API's unavailable answers, troubleshooting) and refresh its provenance stamp.
 
-**Interfaces:** PR A's capture, unchanged, under Tasks 8–9's queries. No client change.
+**Interfaces:** PR A's capture, unchanged, under Tasks 8–9's queries; the missing-shard database comes from Checkpoint A's
+`buildMissingShardScenario`. No client change.
 
 - [ ] Require the built worker and API to show golden bands with their readers, a missed assignment, a correctly classified sample and a
   matching verification, and the missing-shard fixture's database to answer with the missing-evidence signal. Run `pnpm run build:server`
@@ -431,10 +435,13 @@ deleted. Today's Coverage board is a sheet of sections that fixes the look; this
 
 **Files:** On the canvas, replace the Coverage board with `Coverage`, `CoverageFile` and `CoverageNext`, and update Run's reads tile. In the
 repo: `docs/design/mockups/{Coverage,CoverageFile,CoverageNext,Run}.dc.html`, their renders (`node docs/design/render-mocks.mjs`),
-`00-mock-audit.md`, spec 6's Mockups paragraph, and the Mockup lines of Tasks 10–11.
+`00-mock-audit.md`, spec 6's Mockups paragraph and the Mockup lines of Tasks 10–11. Create `test/client/fixtures/coverage-frames/<frame id>.json`,
+one per frame: the API responses that frame draws, typed by `shared/coverage.ts` (Task 9), and `test/design/coverage-frames.test.ts`.
 
-- [ ] Each board is a whole page in the shared shell (side rail, crumb, repo header, tabs) filled from Task 9's golden-fixture responses.
-  Every state below is its own frame:
+- [ ] Each board is a whole page in the shared shell (side rail, crumb, repo header, tabs). Every state below is its own frame, drawn statically
+  in the board's initial state (no control has to be clicked to reach it), so `render-mocks.mjs` puts every frame into `html/`. Each frame has a
+  stable `id` (`coverage-incomplete`, `file-unknown`, `next-unavailable`, …) and draws exactly the numbers of its fixture file. The list
+  below is the minimum; the authority is every state named in spec 6 items 1–7 and in Task 10's and Task 11's Red steps:
   - `Coverage`: complete and incomplete evidence (banner, `≥` numerators, “2 missing ›”); one run, and a range with the evidence pill green
     and amber; the header's typed N and the Loop menu, enabled and disabled; the repeats bar in four parts and in three; plan cards with a
     shard row expanded; the default files list with paging, and the assigned-without-reads filter with its reason column; “No deep audits
@@ -443,14 +450,21 @@ repo: `docs/design/mockups/{Coverage,CoverageFile,CoverageNext,Run}.dc.html`, th
     a selected range with its events list; source shown, each typed no-source state and the secure-context notice; the fixed toolbar, the
     code column scrolling sideways, `--line` defined.
   - `CoverageNext`: available, unavailable with its reason, and each of Task 9's comparison cases.
-  - `Run`: no tile, “–”, a percentage and “≥ N%”.
-- [ ] Take every colour from theme tokens. Render one frame of each board in daylight and in one dark theme; count text is 4.5:1 or better.
+  - `Run`: no tile, “–”, a percentage, “≥ N%” and “No local read history on this machine”.
+  - Also: each metric's open denominator line, a plan card's “—”, the tooltip's “· 2 runs”, “never read” and `~2×` forms, an uncertain
+    revision with no source, the other-version offer, and the version tag.
+- [ ] In `coverage-frames.test.ts`, red first: every frame id in the view → board → frame table exists in its rendered `html/*.html` and has a
+  fixture file that parses as its `shared/coverage.ts` type.
+- [ ] Take every colour from theme tokens. Draw each board's frames in daylight, and add a dark-theme copy of the frames that carry tints or
+  status colour (`coverage-incomplete`, the line frames, the reads tile); count text is 4.5:1 or better in both.
 - [ ] Shrink the `AO` rows to the differences that stay true after the redraw (the sample-data row, any deliberate difference). A state still
   undrawn is a defect of this task, never a new `AO` row.
-- [ ] Write the view → board → frame table into Task 12's `/ui-verify` step, one row per state above.
-- [ ] Commit `docs(design): redraw Coverage as page boards for every state` with boards, renders and `AO` rows together.
+- [ ] Write the view → board → frame → fixture → theme table into Task 12's `/ui-verify` step, one row per frame.
+- [ ] **Stop for the user's pick** of the layout (and any options drawn beside the boards). Fold the pick in, delete the extras, and record
+  the pick's date in spec 6's Mockups paragraph. Task 10 starts only after the pick.
+- [ ] Commit `docs(design): redraw Coverage as page boards for every state` with boards, renders, fixtures, the test and `AO` rows together.
 
-Done check: every state named in Task 10's and Task 11's Red steps has a frame.
+Done check: every state named in spec 6 items 1–7 and in Task 10's and Task 11's Red steps has a frame, a fixture and a table row.
 
 ### Task 10 — Deliver the one-run investigation and preview
 
@@ -556,12 +570,14 @@ and uses the Task 9 DTOs. Hash round trips preserve filters, including loop sele
 
 **Interfaces:** PR A's capture and PR B's API, unchanged, under Tasks 10–11's board. No manual evidence upload.
 
-- [ ] Start the board on Checkpoint A's project and home (or run one new authorized deep audit). Open Coverage on that run: check one actual
-  trace against line detail, and confirm the preview and its copied verification command match Checkpoint A's recorded counts.
+- [ ] Start the board on Checkpoint A's project and home; never run a new paid audit for this. Open Coverage on that run: check one actual
+  trace against line detail, and confirm the preview and its copied verification command match the counts in PR A's `## Verification`
+  section. If that home is lost, record the gap in PR C's `## Verification` and leave this item open.
 - [ ] Run `pnpm typecheck`, `pnpm run build:client` and the impacted client suites; CI runs the full gate.
 - [ ] Commit `docs(board): document the Coverage view`.
-- [ ] **Last: `/ui-verify`** against the Design round's view → board → frame table, in daylight and one dark theme, with Task 9's golden
-  fixture served so every state is on screen. Fix each defect before the final review, then open PR C from the PR template, titled
+- [ ] **Last: `/ui-verify`** against the Design round's view → board → frame → fixture → theme table: one scenario per frame, serving that
+  frame's fixture file, in daylight, and in the dark theme for the frames drawn dark. Fix each defect before the final review, then open
+  PR C from the PR template, titled
   `feat(board): add the Coverage view for deep-audit reads`.
 
 ## Release gate
@@ -571,7 +587,8 @@ Each PR has its own gate; the release is done when PR C merges.
 - **PR A:** the Docker concurrency result, the compatibility comparison, both fixtures, and one real deep audit with matching planning-only verification.
 - **PR B:** the scripted end-to-end API test, measured performance with query plans, and the Docker smoke re-run.
 - **PR C:** the board check on a real run, and `/ui-verify` of every frame on Coverage, CoverageFile, CoverageNext and Run plus the shared
-  navigation against `docs/design/mockups/`, in daylight and one dark theme. No state is checked against words alone.
+  navigation against `docs/design/mockups/`, each with its own fixture, in daylight and, for the frames drawn dark, in the dark theme.
+  No state is checked against words alone.
 A green replay proves the stored schedule matches the unchanged planner inputs.
 The explicit four-file expectation and independent interval oracle establish the separate policy and arithmetic checks.
 If evidence is insufficient, expose the gap and leave that acceptance item open.
