@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import type { RowSummary } from '../../../shared/types';
-import { routeHref } from '../lib/route';
+import { routeHref, useOverviewHref } from '../lib/route';
 
 type Props = {
   row: Pick<RowSummary, 'id' | 'name' | 'path' | 'scope'>;
@@ -15,10 +15,11 @@ type Props = {
 
 /** Crumb, name, `path · scope`, a line slot, a picker slot and the State / Run / Trends segment; State, Run and Trends share it. */
 export function RepoHeader({ row, runId, active, line, picker }: Props) {
+  const overviewHref = useOverviewHref();
   return (
     <header className="rv-head">
       <nav className="rv-crumb sm muted" aria-label="Breadcrumb">
-        <a href={routeHref({ view: 'overview' })}>Overview</a> / <span className="rv-crumb-here">{row.name}</span>
+        <a href={overviewHref}>Overview</a> / <span className="rv-crumb-here">{row.name}</span>
       </nav>
       <div className="rv-headrow">
         <div className="rv-who">

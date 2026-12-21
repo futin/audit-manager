@@ -10,7 +10,7 @@ import { SideRail } from './components/SideRail';
 import { DisplaySettingsProvider } from './hooks/useDisplaySettings';
 import { useBoardSettings } from './hooks/useBoardSettings';
 import { ApiDownError, getJson, isAbort } from './lib/api';
-import { routeHref, useRoute } from './lib/route';
+import { OverviewSortContext, routeHref, useRoute } from './lib/route';
 import { sortRows, type OverviewSort } from './lib/rows';
 import { OverviewView } from './views/Overview/OverviewView';
 import { RunView } from './views/Run/RunView';
@@ -31,7 +31,8 @@ function Shell() {
   const [failure, setFailure] = useState<string | null>(null);
   // `null` until the reader picks one: the Overview starts from the saved setting, and changing it there never writes it back. A pick also goes into the
   // hash (`#/?sort=…`), as Trends keeps its range, so a reload or a copied URL opens on it. A sort read from the hash becomes the pick too, so it outlives
-  // the first navigation: the rail keeps its order on the other views, and the rail's plain `#/` Overview link opens on it.
+  // the first navigation: the rail keeps its order on the other views. `OverviewSortContext` hands the pick to the rail's Overview link and the repo views'
+  // breadcrumb, which then link to `#/?sort=…`, so coming back to the Overview keeps it in the URL and a reload or copied URL after that still opens on it.
   const [pickedSort, setPickedSort] = useState<OverviewSort | null>(null);
   const hashSort = route.view === 'overview' ? route.sort : undefined;
   useEffect(() => {
@@ -103,46 +104,48 @@ function Shell() {
   // The error boundary's reset key: any navigation clears a page that failed to draw.
   const routeKey = JSON.stringify(route);
   return (
-    <div className="shell">
-      <SideRail
-        rows={sortRows(rows, sort)}
-        meta={data?.meta ?? null}
-        route={route}
-        releases={whatsNew.chip && { ...whatsNew.chip, onOpen: whatsNew.show }}
-      />
-      {/* Beside the rail, never inside it: a transformed ancestor would turn the drawer's `position: fixed` into one positioned inside that ancestor. */}
-      {whatsNew.open && whatsNew.data && <ReleasesDrawer data={whatsNew.data} onClose={whatsNew.close} />}
-      <main className="main">
-        <div className="wrap wide">
-          {data && !data.rows.registry.readable && <Banner cause={data.rows.registry.cause ?? 'unknown cause'} />}
-          <ErrorBoundary resetKey={routeKey}>
-            {down ? (
-              <ApiDown onRetry={() => void load()} />
-            ) : failure ? (
-              <p className="api-error" role="alert">
-                {failure}
-              </p>
-            ) : data && route.view === 'overview' ? (
-              <OverviewView rows={data.rows.rows} meta={data.meta} staleDays={board.settings?.staleDays ?? DEFAULT_BOARD_SETTINGS.staleDays} sort={sort} onSort={pickSort} />
-            ) : data && route.view === 'state' ? (
-              <StateView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} staleDays={board.settings?.staleDays ?? DEFAULT_BOARD_SETTINGS.staleDays} firmReadPct={board.settings?.firmReadPct ?? DEFAULT_BOARD_SETTINGS.firmReadPct} />
-            ) : data && route.view === 'run' ? (
-              <RunView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} firmReadPct={board.settings?.firmReadPct ?? DEFAULT_BOARD_SETTINGS.firmReadPct} runId={route.runId} findingId={route.findingId} />
-            ) : data && route.view === 'trends' ? (
-              <TrendsView
-                rows={data.rows.rows}
-                meta={data.meta}
-                rowId={route.rowId}
-                range={route.range}
-                defaultRange={board.settings?.trendsRange ?? DEFAULT_BOARD_SETTINGS.trendsRange}
-              />
-            ) : data && route.view === 'settings' ? (
-              <SettingsView board={board} meta={data.meta} onRegistryChanged={refreshRows} />
-            ) : null}
-          </ErrorBoundary>
-        </div>
-      </main>
-    </div>
+    <OverviewSortContext.Provider value={pickedSort}>
+      <div className="shell">
+        <SideRail
+          rows={sortRows(rows, sort)}
+          meta={data?.meta ?? null}
+          route={route}
+          releases={whatsNew.chip && { ...whatsNew.chip, onOpen: whatsNew.show }}
+        />
+        {/* Beside the rail, never inside it: a transformed ancestor would turn the drawer's `position: fixed` into one positioned inside that ancestor. */}
+        {whatsNew.open && whatsNew.data && <ReleasesDrawer data={whatsNew.data} onClose={whatsNew.close} />}
+        <main className="main">
+          <div className="wrap wide">
+            {data && !data.rows.registry.readable && <Banner cause={data.rows.registry.cause ?? 'unknown cause'} />}
+            <ErrorBoundary resetKey={routeKey}>
+              {down ? (
+                <ApiDown onRetry={() => void load()} />
+              ) : failure ? (
+                <p className="api-error" role="alert">
+                  {failure}
+                </p>
+              ) : data && route.view === 'overview' ? (
+                <OverviewView rows={data.rows.rows} meta={data.meta} staleDays={board.settings?.staleDays ?? DEFAULT_BOARD_SETTINGS.staleDays} sort={sort} onSort={pickSort} />
+              ) : data && route.view === 'state' ? (
+                <StateView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} staleDays={board.settings?.staleDays ?? DEFAULT_BOARD_SETTINGS.staleDays} firmReadPct={board.settings?.firmReadPct ?? DEFAULT_BOARD_SETTINGS.firmReadPct} />
+              ) : data && route.view === 'run' ? (
+                <RunView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} firmReadPct={board.settings?.firmReadPct ?? DEFAULT_BOARD_SETTINGS.firmReadPct} runId={route.runId} findingId={route.findingId} />
+              ) : data && route.view === 'trends' ? (
+                <TrendsView
+                  rows={data.rows.rows}
+                  meta={data.meta}
+                  rowId={route.rowId}
+                  range={route.range}
+                  defaultRange={board.settings?.trendsRange ?? DEFAULT_BOARD_SETTINGS.trendsRange}
+                />
+              ) : data && route.view === 'settings' ? (
+                <SettingsView board={board} meta={data.meta} onRegistryChanged={refreshRows} />
+              ) : null}
+            </ErrorBoundary>
+          </div>
+        </main>
+      </div>
+    </OverviewSortContext.Provider>
   );
 }
 

@@ -103,6 +103,21 @@ describe('App shell', () => {
     expect(rail().getByText('alpha').closest('a')).toHaveClass('on');
   });
 
+  it("links the State view's breadcrumb Overview to the picked sort", async () => {
+    const fetchMock = mockApi({ registry: { readable: true }, rows: [row('a', 'alpha', 0), row('b', 'beta', 2)] });
+    const rest = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url: string) => (url === '/api/rows/a/state' ? json({ rowState: 'no-run-record', state: null }) : rest(url)));
+    render(<App />);
+    expect(await rail().findByText('alpha')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Name' }));
+    act(() => {
+      window.location.hash = '#/r/a';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    const crumb = within(await screen.findByRole('navigation', { name: 'Breadcrumb' }));
+    expect(crumb.getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '#/?sort=name');
+  });
+
   it('keeps the rail letter-only: a scored row shows its grade, never its score', async () => {
     mockApi({ registry: { readable: true }, rows: [row('a', 'alpha', 0, 'C', 65)] });
     render(<App />);
