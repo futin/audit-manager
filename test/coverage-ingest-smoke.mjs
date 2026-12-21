@@ -7,6 +7,10 @@
 // It runs its own Compose project (am-smoke-<random>, so its own containers and volumes, the db volume included) against a fresh temporary AM_HOME
 // and projects root, starts only `db` and `server`, and tears the project and its volumes down at the end, pass or fail. Every Compose call passes the
 // temporary AM_HOME, so the real home is never touched. Exit 0 passes, 1 fails (a partial or double run included), 3 means Docker is not available.
+//
+// Before the stack starts, the real skill publishes Checkpoint A's missing-shard run into that home (the board is stopped, so its package waits); once
+// the server is up it must be ingested whole. At the end a `pg_dump` of the database is restored into a second database in the same container and
+// every table's rows must come back identical.
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -16,6 +20,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { listPackages, projectKey, stagePackage } from "../skills/audit/evidence-package.mjs";
+import { buildMissingShardScenario } from "../skills/audit/test/fixture-observability/scenario.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PROJECT = `am-smoke-${randomBytes(4).toString("hex")}`;
@@ -53,8 +58,10 @@ const compose = (args, opts = {}) =>
     ...opts,
   });
 /** Read-only psql in the db container: every statement runs in a read-only transaction. */
-const psql = (query) =>
-  compose(["exec", "-T", "-e", "PGOPTIONS=-c default_transaction_read_only=on", "db", "psql", "-U", "audit_manager", "-d", "audit_manager", "-At", "-v", "ON_ERROR_STOP=1", "-c", query]).trim();
+const psql = (query, db = "audit_manager") =>
+  compose(["exec", "-T", "-e", "PGOPTIONS=-c default_transaction_read_only=on", "db", "psql", "-U", "audit_manager", "-d", db, "-At", "-v", "ON_ERROR_STOP=1", "-c", query]).trim();
+/** A command in the db container as the database owner (the dump and restore below; never against the real home's volume). */
+const inDb = (...args) => compose(["exec", "-T", "db", ...args]).trim();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function waitFor(what, check, timeoutMs = 300_000) {
   const until = Date.now() + timeoutMs;
@@ -88,10 +95,15 @@ function batch(e) {
 const EXPECTED = { runs: 1, files: 2, dimensions: 1, decisions: 1, shards: 1, assignments: 2, agents: 1, events: 1, event_files: 1, spans: 1, issues: 1 };
 const stage = (e) => stagePackage(HOME, { kind: "run", name: `run-${e}`, projectKey: KEY, scope: ".", facts: batch(e) });
 const pendingNames = () => listPackages(HOME).pending.map((p) => p.name);
-const counts = (e) => {
-  const out = psql(["runs", ...CHILD_TABLES].map((t) => `SELECT '${t}', count(*) FROM ${t} WHERE e = '${e}'`).join(" UNION ALL "));
+const counts = (e, db) => {
+  const out = psql(["runs", ...CHILD_TABLES].map((t) => `SELECT '${t}', count(*) FROM ${t} WHERE e = '${e}'`).join(" UNION ALL "), db);
   return Object.fromEntries(out.split("\n").map((l) => l.split("|")).map(([t, n]) => [t, Number(n)]));
 };
+/** Every table's row count and an md5 over its rows in a stable order, so two databases compare by content, not by size alone. */
+const fingerprint = (db) =>
+  Object.fromEntries(
+    ["runs", ...CHILD_TABLES].map((t) => [t, psql(`SELECT count(*) || ':' || coalesce(md5(string_agg(r::text, '|' ORDER BY r::text)), '-') FROM ${t} r`, db)]),
+  );
 const ingesterInTransaction = () =>
   psql("SELECT count(*) FROM pg_stat_activity WHERE application_name = 'audit-manager-ingest' AND state = 'idle in transaction'") === "1";
 const serverLogs = () => compose(["logs", "--no-color", "server"]);
@@ -108,8 +120,19 @@ async function main() {
   // A free host port, so the smoke never collides with a running board on 4323.
   env.AM_API_PORT = String(await freePort());
   console.log(`# project ${PROJECT}, home ${HOME}, API port ${env.AM_API_PORT}`);
+  // 0. The board is stopped: the real skill publishes a whole deep run (one shard lost to a limit), and its package waits in pending/.
+  const M = await buildMissingShardScenario(HOME);
+  expectEq("the skill's run waits in pending/ while the board is stopped", pendingNames(), [`run-${M.evidenceId}`]);
+  const mFacts = JSON.parse(fs.readFileSync(path.join(HOME, "coverage", "pending", `run-${M.evidenceId}`, "facts.json"), "utf8"));
+
   compose(["build", "server"], { stdio: ["ignore", "inherit", "inherit"] });
   compose(["up", "-d", "db", "server"], { stdio: ["ignore", "inherit", "inherit"] });
+  await waitFor("the ingester to apply the skill's run on start", () => !pendingNames().includes(`run-${M.evidenceId}`) && counts(M.evidenceId).runs === 1);
+  expectEq("the skill's run stored with every child row of its package", counts(M.evidenceId),
+    Object.fromEntries(["runs", ...CHILD_TABLES].map((t) => [t, (mFacts[t] ?? []).length])));
+  expectEq("the lost shard is stored as dispatched with its missing-evidence issue",
+    psql(`SELECT s.status || '|' || i.code FROM shards s JOIN issues i ON i.e = s.e AND i.dim = s.dim WHERE s.e = '${M.evidenceId}' AND s.phase = 'actual' AND s.dim = 'security'`),
+    "dispatched|evidence_missing");
 
   // 1. One package through the whole path.
   expectEq("A staged with the real stagePackage", stage(A), "staged");
@@ -165,7 +188,15 @@ async function main() {
   await waitFor("the ingester to take the restaged A", () => !pendingNames().includes(`run-${A}`));
   await waitFor("the ingester to log A unchanged", () => serverLogs().includes(`evidence package run-${A} unchanged`), 30_000);
   expectEq("A still stored exactly once after the restage", counts(A), EXPECTED);
-  expectEq("exactly two runs in the database", psql("SELECT count(*) FROM runs"), "2");
+  expectEq("exactly three runs in the database", psql("SELECT count(*) FROM runs"), "3");
+
+  // 7. pg_dump / pg_restore round trip into a second database in the same throwaway container.
+  const before = fingerprint("audit_manager");
+  inDb("pg_dump", "-U", "audit_manager", "-d", "audit_manager", "-Fc", "-f", "/tmp/am-smoke.dump");
+  inDb("createdb", "-U", "audit_manager", "am_restore_check");
+  inDb("pg_restore", "-U", "audit_manager", "-d", "am_restore_check", "--exit-on-error", "/tmp/am-smoke.dump");
+  expectEq("pg_restore brings back every table's rows unchanged", fingerprint("am_restore_check"), before);
+  expectEq("the restored copy holds the skill's run whole", counts(M.evidenceId, "am_restore_check"), counts(M.evidenceId));
 }
 
 let code = 0;

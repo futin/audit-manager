@@ -327,24 +327,24 @@ using the repo workflow.
 
 **Interfaces:** Tasks 1–7 end to end through unchanged `/audit deep` and `/improve` entry points. No API, no board, no manual evidence upload.
 
-- [ ] **Compatibility.** Run Task 1's frozen scenario through the full new path. Compare ledger, scores and dispatch bytes to the stored
+- [x] **Compatibility.** Run Task 1's frozen scenario through the full new path. Compare ledger, scores and dispatch bytes to the stored
   pre-feature outputs after normalizing only fixture path prefixes. Confirm a deliberate one-byte dispatch difference fails.
-- [ ] Add a separate missing-shard fixture that passes only when the published run records that shard as having no accepted transcript and
+- [x] Add a separate missing-shard fixture that passes only when the published run records that shard as having no accepted transcript and
   the run as incomplete. Export its builder from `skills/audit/test/fixture-observability/scenario.mjs` as
   `buildMissingShardScenario(home: string): Promise<{ runId: string, evidenceId: string }>` (it stages the package), beside Task 1's frozen scenario, so Checkpoint B
   reuses it. Confirm no duplicate UUID or membership after interrupted publication and resume. Run
   `node --test skills/audit/test/observability.test.mjs`. Both fixtures must pass.
-- [ ] Re-run Task 1's ingest smoke and a `pg_dump` / `pg_restore` round trip of a test database. Exercise board stopped (packages wait,
+- [x] Re-run Task 1's ingest smoke and a `pg_dump` / `pg_restore` round trip of a test database. Exercise board stopped (packages wait,
   then ingest on start), worktree removed and report renamed.
-- [ ] In a fresh disposable project with the new skill installed, perform one authorized deep audit with the board stopped. Check one actual
+- [x] In a fresh disposable project with the new skill installed, perform one authorized deep audit with the board stopped. Check one actual
   trace against the observations the database stores for that file (a read-only `psql` query after starting the board), then run the
   copied verification command.
   Record predicted and recomputed per-dimension counts, agreement, unchanged ledger checksum, unchanged report count and no second
   model session in PR A's `## Verification` section. Keep this project and its home for Task 12. Exercise another round only via
   fixtures. Record any missing live evidence honestly.
-- [ ] Run `node --test skills/audit/test/contract-docs.test.mjs skills/improve/test/contract-docs.test.mjs` and the impacted skill suites;
+- [x] Run `node --test skills/audit/test/contract-docs.test.mjs skills/improve/test/contract-docs.test.mjs` and the impacted skill suites;
   CI runs the full gate.
-- [ ] Commit `test(audit): prove capture, publication and the planning-only check`. Open PR A from the PR template, titled
+- [x] Commit `test(audit): prove capture, publication and the planning-only check`. Open PR A from the PR template, titled
   `feat(audit): capture deep-audit read evidence and verify the next-run preview`.
 
 ### Task 8 — Compute trustworthy summaries, bands and signals

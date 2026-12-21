@@ -218,5 +218,5 @@ Five optional fields, absent on records written before them:
     - server/src/rows/
     - shared/types.ts
   kind: subsystem
-  verified: 68e47eeead2fd71a624f208cfeda757e85270556
+  verified: 674fcdaea77e08a50db51724aa9822eddb097ac4
 -->

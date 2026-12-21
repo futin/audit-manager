@@ -87,5 +87,5 @@ sides parse as JSON, share a `scope` and no run id is carried by two different r
     - skills/audit/seed-ledger.mjs
     - skills/audit/merge-ledger.mjs
   kind: subsystem
-  verified: 68e47eeead2fd71a624f208cfeda757e85270556
+  verified: 674fcdaea77e08a50db51724aa9822eddb097ac4
 -->

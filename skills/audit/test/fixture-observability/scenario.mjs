@@ -246,6 +246,139 @@ export function runFrozenScenario({ skillDir, keep = false }) {
   }
 }
 
+// ---- the full new path (Checkpoint A) -------------------------------------------------------------------------------------------------------------------
+
+/** The audit skill in this working tree: the feature under test. */
+export const CURRENT_SKILL = path.resolve(__dirname, "..", "..");
+
+/** The fixture's process table: host session 100 (`claude`) with a shell below it, so the in-process claims resolve an owner as /audit's own would. */
+const T0 = "Tue Dec  1 09:00:00 2026";
+const PROCS = { 100: { ppid: 1, lstart: T0, comm: "claude" }, 101: { ppid: 100, lstart: T0, comm: "/bin/zsh" } };
+const readProc = (pid) => PROCS[pid] ?? null;
+const STARTED = Date.parse("Tue Dec  1 09:30:00 2026");
+
+/**
+ * The same scenario through every step /audit deep takes since the observability feature (SKILL.md steps 0–6): the state claim and its evidence UUID,
+ * `census --inventory-out`, scope, reconcile, dispatch, `checkpoint --state` (which saves each auditor's attempt), grade, the destination claim and the
+ * report slot, `record --dry-run`, run.json carrying the evidence id, the rendered report, then `record` — which writes the ledger and publishes the run's
+ * package and preview snapshot under `<amHome>/coverage/`. The model's part (auditor transcripts, findings) is the frozen scenario's, unchanged.
+ *
+ * `missing` names a dimension whose auditor never reported: it hit a limit, so it gets an unaccepted attempt and no checkpoint, and its finding is gone.
+ * `interruptAt` names a finalization hook of evidence.mjs (`afterJournal`, `beforeLedger`, `afterLedger`, `beforeStage`, `afterStage`): the first
+ * `record` runs in this process and crashes there, then the CLI resumes it, as a re-run of step 6.5 would.
+ *
+ * @param {{ skillDir?: string, root: string, amHome: string, missing?: string | null, interruptAt?: string | null }} opts `root` an empty directory for the
+ *   checkout, the transcripts and the state; `amHome` the AM_HOME publication goes to (may lie inside `root`)
+ * @returns {Promise<{ outputs: { ledger: string, grades: string, dispatch: Record<string, string> }, runId: string, evidenceId: string, repo: string,
+ *   state: string, env: Record<string, string>, recordOut: string, node: (script: string, args: string[], opts?: object) => string }>}
+ */
+export async function runObservedScenario({ skillDir = CURRENT_SKILL, root, amHome, missing = null, interruptAt = null }) {
+  const { claimState, claimDestination, releaseRun } = await import(path.join(skillDir, "state-owner.mjs"));
+  const home = path.join(root, "home");
+  const repo = path.join(root, "repo");
+  const state = path.join(amHome, "audit-state", "observability-scenario");
+  for (const dir of [home, repo]) fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(state, { recursive: true, mode: 0o700 });
+  const env = { ...scenarioEnv(home), AM_HOME: amHome };
+  const node = (script, args, opts = {}) =>
+    execFileSync(process.execPath, ["--import", FROZEN_CLOCK, path.join(skillDir, script), ...args], {
+      cwd: root, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], ...opts,
+    });
+
+  buildCheckout(repo, env);
+  const claim = claimState({ home: amHome, state, invokedAt: repo, ppid: 101, readProc, startedAt: STARTED });
+  if (!claim.ok) throw new Error(`scenario: state claim refused (${claim.reason})`);
+  const token = claim.token;
+  writeJson(path.join(state, "manifest.json"), { repo, tier: TIER, dimensions: DIMS });
+  fs.writeFileSync(path.join(state, "census.json"), node("census.mjs", [repo, "--inventory-out", path.join(state, "inventory.json")]));
+  node("scope.mjs", [repo, "--state", state, "--tier", TIER, "--dims", DIMS.join(",")]);
+  node("reconcile.mjs", ["--state", state]);
+  fs.writeFileSync(path.join(state, "conventions.md"), CONVENTIONS);
+  node("dispatch.mjs", ["--state", state]);
+  const raw = path.join(state, "findings-raw.md");
+  for (const auditor of AUDITORS) {
+    writeTranscript(home, repo, auditor);
+    if (auditor.dim === missing) {
+      node("attempt.mjs", ["--state", state, "--agent", auditor.agentId, "--role", "auditor", "--attempt", "1", "--dim", auditor.dim, "--repo", repo]);
+      continue;
+    }
+    node("checkpoint.mjs", [
+      auditor.agentId, raw, "--header", auditor.dim, "--spans", path.join(state, "spans"), "--dim", auditor.dim, "--repo", repo, "--state", state,
+    ]);
+  }
+  writeJson(path.join(state, "findings.json"), FINDINGS.filter((f) => !f.dimensions.includes(missing)));
+  node("grade.mjs", ["--state", state]);
+
+  const dest = claimDestination({ home: amHome, state, token, destination: repo, readProc });
+  if (!dest.ok) throw new Error(`scenario: destination claim refused (${dest.reason})`);
+  const md = node("report-path.mjs", [repo]).trim();
+  fs.writeFileSync(path.join(state, "report-path.txt"), `${md}\n`);
+  const slot = claimDestination({ home: amHome, state, token, destination: repo, slot: md, readProc });
+  if (!slot.ok) throw new Error(`scenario: report slot refused (${slot.reason})`);
+  const json = md.replace(/\.md$/, ".json");
+  writeJson(path.join(state, "report-extras.json"), {
+    reportPath: md, priorReport: null, notCovered: [], unparsed: [], skippedDims: {}, cardNotes: {},
+  });
+  node("record.mjs", [repo, "--state", state, "--dry-run"]);
+  node("runjson.mjs", ["--state", state, "--out", json]);
+  node("render-report.mjs", [json, "--out", md]);
+  if (interruptAt) {
+    const { main: recordMain } = await import(path.join(skillDir, "record.mjs"));
+    const crash = () => {
+      throw Object.assign(new Error(`scenario: crash at ${interruptAt}`), { hook: true, scenarioCrash: true }); // `hook` marks a crash evidence.mjs must let propagate
+    };
+    try {
+      recordMain([repo, "--state", state], { home: amHome, hooks: { [interruptAt]: crash }, out: () => {}, err: () => {}, now: () => new Date(FIXED_NOW) });
+      throw new Error(`scenario: hook ${interruptAt} never ran`);
+    } catch (e) {
+      if (!e.scenarioCrash) throw e;
+    }
+  }
+  const recordOut = node("record.mjs", [repo, "--state", state]);
+  releaseRun({ home: amHome, state, token, destination: repo });
+
+  const prefixes = [root, fs.realpathSync(os.tmpdir()), os.tmpdir()];
+  const dispatch = {};
+  for (const name of fs.readdirSync(state).filter((n) => /^dispatch-.*\.md$/.test(n)).sort()) {
+    dispatch[name] = normalize(fs.readFileSync(path.join(state, name), "utf8"), prefixes);
+  }
+  const runJson = JSON.parse(fs.readFileSync(json, "utf8"));
+  return {
+    outputs: {
+      ledger: normalize(fs.readFileSync(path.join(repo, "audits", "coverage.json"), "utf8"), prefixes),
+      grades: normalize(fs.readFileSync(path.join(state, "grades.json"), "utf8"), prefixes),
+      dispatch,
+    },
+    runId: runJson.runId,
+    evidenceId: fs.readFileSync(path.join(state, "evidence-id.txt"), "utf8").trim(),
+    repo, state, env, recordOut, node,
+  };
+}
+
+/**
+ * The missing-shard run (Checkpoint A; reused by Checkpoint B's API tests): the frozen scenario through the full new path with the security auditor lost
+ * to a limit, so its shard has no accepted transcript and the run's evidence is incomplete. Stages one `run-<evidenceId>` package under
+ * `<home>/coverage/pending/`, ready for the server's ingester. The checkout, transcripts and state live under `<home>/fixture-missing-shard/` and
+ * `<home>/audit-state/`, so removing `home` removes everything.
+ * @param {string} home the AM_HOME to publish into (a test's temporary one, never the real `~/.audit-manager`)
+ * @returns {Promise<{ runId: string, evidenceId: string }>}
+ */
+export async function buildMissingShardScenario(home) {
+  const root = path.join(home, "fixture-missing-shard");
+  fs.mkdirSync(root, { recursive: true });
+  const r = await runObservedScenario({ root: fs.realpathSync(root), amHome: fs.realpathSync(home), missing: "security" });
+  return { runId: r.runId, evidenceId: r.evidenceId };
+}
+
+/** The names of `outputs`' parts that differ from `expected`'s (`ledger`, `grades`, `dispatch/<file>`), sorted; empty when they are byte for byte equal. */
+export function differingOutputs(expected, actual) {
+  const out = [];
+  for (const part of ["ledger", "grades"]) if (expected[part] !== actual[part]) out.push(part);
+  const names = [...new Set([...Object.keys(expected.dispatch ?? {}), ...Object.keys(actual.dispatch ?? {})])].sort();
+  for (const name of names) if (expected.dispatch?.[name] !== actual.dispatch?.[name]) out.push(`dispatch/${name}`);
+  return out;
+}
+
 /** `text` with each temporary prefix (longest first) replaced by `<tmp>`; nothing else changes. */
 export function normalize(text, prefixes) {
   let out = text;

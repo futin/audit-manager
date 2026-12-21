@@ -20,6 +20,8 @@
 - Folders: `server/` Nest API, `client/` React/Vite board, `shared/` types + theme, `agents/` plugin agents (`auditor.md`), `bin/` CLIs (`plugin-sync.js`,
   `tailnet.js`, `ci-scope.js`; ESM via `bin/package.json`), `test/` Jest suites for all of them.
 - Ports: web 5179, API 4323 (both fixed inside the stack; host side moves with `AM_WEB_PORT` / `AM_API_PORT`, bound to `127.0.0.1`).
+- Audit evidence: deep runs stage packages under `AM_HOME/coverage/pending/`; the server's ingester is the only writer of the `db` service (PostgreSQL),
+  and nothing under `skills/` opens it. Server tests use PGlite; `test/coverage-ingest-smoke.mjs` is the by-hand Docker check.
 - The board never writes into an audited repo: it reads the registry (`~/.audit-manager`, `AM_HOME`) and each repo's `audits/` folder, and compose mounts
   the projects tree read-only.
 - CI and releases are release-kit callers (`.github/workflows/`, `docs/workflows/ci.md`): PR titles are Conventional Commits, and `feat`/`fix`/`perf`
@@ -43,5 +45,5 @@
     - docker-compose.yml
     - .github/
   kind: index
-  verified: 68e47eeead2fd71a624f208cfeda757e85270556
+  verified: 674fcdaea77e08a50db51724aa9822eddb097ac4
 -->
