@@ -8,7 +8,7 @@ After one deep audit of a new repository, a reader can select any file in the au
 returned to each auditor, which were repeated or missed, what the ledger kept, and what the next ordinary deep run would schedule.
 The reader can check the prediction with a local command that runs **zero agents**. A second paid audit is never part of acceptance.
 
-The first release, delivered as three PRs (section 8), includes capture, durable SQLite history, planned versus actual, a file list and line
+The first release, delivered as three PRs (section 8), includes capture, durable PostgreSQL history, planned versus actual, a file list and line
 explorer, anomaly filters, the preview, and a separate planning-only check. The same release supports comparing N completed deep audits,
 including those from improvement rounds.
 One run is enough to find overlap within a run and predict reassignment. Observed cross-run recurrence needs distinct runs.
@@ -24,41 +24,62 @@ Live streaming, forecasting several hypothetical rounds, retroactive reconstruct
 
 ## 2. Storage decision
 
-Use a local SQLite database per registered project and scope under `AM_HOME`. This replaces the proposed permanent per-run reads JSON files.
-Keep Git-tracked Markdown, run JSON and `audits/coverage.json` for report history, reconciliation and scheduling. Temporary checkpoint files
-remain part of recovery. The scheduler never consults the observability database. Losing it loses local detail, never a grade or the next assignment.
+Keep evidence in one PostgreSQL database run as a Compose service beside the board. This replaces the proposed permanent per-run reads JSON
+files. Keep Git-tracked Markdown, run JSON and `audits/coverage.json` for report history, reconciliation and scheduling. Temporary checkpoint
+files remain part of recovery. The scheduler never consults the observability database. Losing it loses local detail, never a grade or the
+next assignment.
 
 | Candidate | What it buys us | Cost in this workflow |
 |---|---|---|
-| SQLite | Embedded SQL, offline CLI writes, no daemon | One writer per project. Local history. Verify Docker locks. |
+| SQLite | Embedded SQL, offline CLI writes, no daemon | One writer per project. Its file locks do not cross the Docker Desktop mount (below). |
 | PostgreSQL | Central locking, shared history and concurrent writers | Requires service availability or an offline queue. |
 | MongoDB | Flexible documents for heterogeneous traces | Still needs event splitting, indexes, retry reconciliation and cross-collection queries. |
 
-Assume one developer, several local repos, parallel agents and occasional simultaneous loops. Batch each finished run in one short
-transaction. Prefer PostgreSQL if the board becomes a shared service, measurement shows sustained writer contention, or the real Docker lock
-test fails. Revisit MongoDB if retaining heterogeneous documents becomes the primary requirement. No ORM or generic multi-database framework.
-Keep SQL behind a writer and a reader with a shared versioned contract. An existing reliable team PostgreSQL deployment would change the tradeoff.
+The first draft chose one SQLite file per project, written by the host skill and read by the board in Docker, and made a real host/container
+lock test the release condition. That test failed on Docker Desktop for Mac (virtiofs, 2026-12-21): a container reader took a lock while a
+host write was in progress, and the host wrote under the container's exclusive lock. Mutual exclusion across the mount does not hold, so the
+spec's named fallback applies: PostgreSQL, with the offline queue its row asks for. Revisit MongoDB if retaining heterogeneous documents
+becomes the primary requirement. No ORM or generic multi-database framework. Keep SQL behind one ingester and one reader that share a
+versioned schema.
+
+**The writer is the server, fed by a file queue.** `skills/` stay zero-dependency Node ESM, and Node has no built-in PostgreSQL client, so the
+host skill never opens the database. It stages each finished run as one evidence package in `AM_HOME/coverage/pending/` (section 3.3) and its
+part ends there. The board's ingester, in the Nest server with the `pg` driver, is the only database writer: it applies each complete package
+in one transaction and then removes it. The queue is what makes the service optional: audits run, finish and stage evidence with the board and
+the database stopped, and the evidence appears once both are running. A directory rename is atomic on the host's filesystem, and a package is
+read only after its manifest's digest matches, so no lock is ever shared across the mount.
 
 ### Runtime and reliability
 
-- Node 22.13+ with `node:sqlite` for evidence, loaded lazily. Node 24 in Compose. Skills remain zero-dependency Node ESM.
-  Suppress only Node's SQLite `ExperimentalWarning` around the lazy load; other warnings and stderr stay. Section 7's frozen comparisons
-  cover stdout, files and exit codes. Existing commands on a runtime without SQLite warn once, complete, and stage the evidence package in
-  `pending/` (section 3.3) for a later retry on a supported runtime. No server boot dependency on transcript or scheduler code.
-- Resolve home like `registryFile`. Use `coverage/<key>.sqlite` where key is SHA-256 of UTF-8 `JSON.stringify([identityOf(repo),scope])`.
-  Use the registry's canonical path and exact scope on the board. The checkout used to read files remains the actual worktree.
-  Use owner-only directory and file permissions where supported. Reject links and non-regular database paths. Tests always set a temporary `AM_HOME`.
-- Only host skill code creates, migrates or writes. The API opens existing databases read-only with `query_only=ON`.
-  Use rollback journal `DELETE`, `foreign_keys=ON`, `trusted_schema=OFF`, `synchronous=FULL` on writes, bound parameters and transactions.
-  Avoid WAL shared memory across the host and Docker VM. Keep transcript parsing, hashing, planning and rendering outside transactions.
-  Writer uses `BEGIN IMMEDIATE` and a 2 s busy timeout. Retry busy once after 250 ms. Reader waits at most 100 ms then offers Retry.
-  Verify real cross-boundary locking before release. If locking is unreliable, block that deployment mode and revisit storage before shipping.
-- `PRAGMA user_version=1`. Create or upgrade from 0 transactionally only for an empty database. Unknown newer versions, damage and schema
-  mismatches get an explicit diagnostic. Never delete or recreate a user's database on error. Keep history until explicit removal.
-  Document offline backup and restore with readers and writers stopped and no hot journal. Registry removal and loop pruning leave history alone.
+- **Service.** Compose adds a `db` service (PostgreSQL 17) with a named volume, a health check and no published port: only the server
+  reaches it, by service name. The server reads `AM_PG_URL`; Compose sets it with a local password from `AM_PG_PASSWORD` (a fixed
+  development default when unset). The server never waits on the database to boot: legacy routes never touch it, and the ingester and
+  the coverage routes report it unavailable until it answers. With `AM_PG_URL` unset (the server run on the host without Compose) the
+  ingester stays idle and the coverage routes answer `not-configured`; packages keep waiting in `pending/`.
+- **Package home.** Resolve home like `registryFile`; the board's existing read-write `AM_HOME` mount carries the queue. Name a run's package
+  directory `run-<evidenceId>`; the other kinds are in section 3.3. Its manifest carries the project key, SHA-256 of UTF-8
+  `JSON.stringify([identityOf(repo),scope])`, never a path. Use the registry's canonical path and exact scope on the board to compute the same
+  key. The checkout used to read files remains the actual worktree. Use owner-only permissions (0700 directories, 0600 files). Write into
+  `pending/.staging-<random>/`, fsync, then rename to the final name. The ingester rejects links and non-regular entries, and ignores
+  `.staging-*`.
+- **Ingester.** Scan `pending/` at boot and every 5 s (file-system events do not cross the mount reliably), one package at a time, oldest
+  first. Accept a package only when `manifest.json` names a known kind and schema version and the SHA-256 and length of `facts.json` match
+  it. A directory without a valid manifest for 10 minutes is reported as `incomplete-package` and left in place. Apply the package in one
+  transaction with bound parameters; identical facts are a no-op, conflicting facts roll back. After commit remove the directory; a crash
+  between commit and removal is a no-op on the next scan. A conflicting, damaged or unsupported package moves to
+  `coverage/rejected/<name>/` with a `reason.json` (code and digests, no paths), is never deleted, and is surfaced on the board.
+- **Readers.** The coverage routes use their own pool with `default_transaction_read_only=on` and a 2 s `statement_timeout`; a timeout or a
+  full pool is a retryable 503 `busy`. Keep transcript parsing, hashing, planning and rendering on the host, outside any transaction.
+- **Tests.** Jest runs the ingester and the readers against PGlite (PostgreSQL compiled to WebAssembly, in process) behind the same small
+  query interface the `pg` pool implements, so CI needs no database service. The Compose smoke and the checkpoints use the real `db` service.
+  Keep the SQL to what both accept; a statement PGlite cannot run is a test failure, not a reason for a second dialect.
+- **Schema.** A `schema_version` table at 1. The ingester creates the schema on first use in one transaction, and only in an empty database.
+  An unknown newer version, damage or a mismatch stops ingestion with an explicit diagnostic, leaves packages pending and makes readers
+  answer `unsupported-schema`. Never drop or recreate a user's tables on error. Keep history until explicit removal. Document backup and
+  restore with `pg_dump` / `pg_restore` against the `db` service with the board stopped. Registry removal and loop pruning leave history alone.
   Copies of a repo on another machine and relocated paths have no linked local history by default. Display that fact.
-- No raw transcripts, commands, tool result text, source, prompts, credentials or absolute file paths in the database. Session identifiers are local.
-  No external analytics. The board keeps its read-only projects mount and existing agents-dashboard integration.
+- No raw transcripts, commands, tool result text, source, prompts, credentials or absolute file paths in the database or in any package.
+  Session identifiers are local. No external analytics. The board keeps its read-only projects mount and existing agents-dashboard integration.
 
 ## 3. Capture and persistence
 
@@ -128,35 +149,39 @@ shard's evidence. Missing ids can only be reported as gaps. Exclude main-session
 3. Before replacing the ledger, atomically journal the input facts, prior ledger and dry-run statistics, intended ledger bytes and stage
    in private state. Resume by comparing on-disk bytes against the intended and prior digests (including absence). Matching intended bytes
    skip replacement. Matching prior bytes permit the original write. Other bytes mean conflict. Preserve both sides and withhold the preview.
-   After replacement, freeze the preview or its failure in the journal before SQL. After a crash in between, verify the original inputs
+   After replacement, freeze the preview or its failure in the journal before staging. After a crash in between, verify the original inputs
    before planning again. On drift record a gap. Never use a later checkout to reconstruct earlier observations.
-4. Insert all facts atomically. Digest sorted facts excluding publication time. Identical retries are no-ops. Reject conflicting content.
-   Only explicit recovery with the same attempt digest may upgrade a failed ledger outcome. Keep the SQL package until confirmed commit
-   or verified transfer to `AM_HOME/coverage/pending/<evidenceId>/` (0700).
-   Retry with `node "$AUDIT/evidence.mjs" retry <evidenceId>`, which reads project, scope and database path from the package (no `--repo`).
-   Validate identity, schema and digest. Remove that package only after commit. SQL retry never writes a ledger.
-   A failed ledger has a separate recovery journal in `AM_HOME/coverage/recovery/<evidenceId>/` (0700), retained even after SQL success.
+4. Stage, never write. Assemble the sanitized facts, digest them sorted and excluding staging time, and stage them as `run-<evidenceId>`
+   (section 2). Staging an identical package again is a no-op; the ingester rejects conflicting content for an existing UUID. Write the
+   preview snapshot (section 4) beside the run's private state first, then copy it to `AM_HOME/coverage/previews/<evidenceId>.json` (0600)
+   in the same step; it holds only the `next` phase plan facts and the planning fingerprints, never spans, so it is not a reads file.
+   `node "$AUDIT/evidence.mjs" status [<evidenceId>]` lists pending and rejected packages from the files alone. A rejected package is
+   re-queued by moving it back to `pending/` after the cause is fixed; the ingester validates it again.
+   Only an `upgrade-<evidenceId>-<attempt>` package with the same attempt digest may upgrade a failed ledger outcome, and the ingester
+   never applies a downgrade.
+   A failed ledger has a separate recovery journal in `AM_HOME/coverage/recovery/<evidenceId>/` (0700), retained after staging.
    Keep the prior and intended bytes, attempt and dispatch digests, frozen facts and destination identity. Verify the copy before cleanup.
    Print `node "$AUDIT/evidence.mjs" recover-ledger <evidenceId> --repo .`. On explicit recovery, reclaim the destination, validate the
    matching report, original checkout and digests, then apply step 3's byte comparison. Refuse conflict without destroying the journal.
-   Retire the recovery journal only after confirmed ledger success and committed SQL upgrade. A stale SQL retry cannot downgrade success.
+   Retire the recovery journal only after confirmed ledger success and a staged upgrade package. A stale package cannot downgrade success.
    Evidence failure never invalidates a report or rolls back scheduling. On staging failure warn about the recovery gap, keep the state
    and skip normal cleanup. Mark that state for recovery only so the next audit cannot resume it as unfinished model work.
 5. The board first resolves a registered row and its distinct reports using existing duplicate-id rules. Match project, scope, evidence UUID,
    run id and commit. Unmerged worktree evidence stays local until a matching report is visible. A renamed report still resolves.
    An improvement round reusing a previous audit references it without duplicating events. Capture loop id, round and parent session when known
-   from the driver, including final audit-only rounds. Show missing associations explicitly. Use existing session link conventions.
+   from the driver, including final audit-only rounds. The driver stages a `round-<loopId>-<n>` package; a link whose run is not ingested yet
+   is stored and shown as a missing association until it is. Show missing associations explicitly. Use existing session link conventions.
 
 ### 3.4 Logical schema
 
-Use strict tables with foreign keys for child rows. `e` below is the evidence UUID. Primary keys appear first in parentheses.
+Use PostgreSQL tables with foreign keys for child rows. `e` below is the evidence UUID, globally unique. Primary keys appear first in parentheses.
 Use bounded integers for ordinals and line numbers. Missing facts are null. Store local paths relative to the audited root in POSIX form.
 
 | Table | Key and payload |
 |---|---|
-| runs | (e), run_id, scope, commit_sha, dirty, git_mode, captured_at, input_digest, ledger_digest, ledger_status, preview_status |
+| runs | (e), project_key, revision, run_id, scope, commit_sha, dirty, git_mode, captured_at, input_digest, ledger_digest, ledger_status, preview_status |
 | runs (continued) | inventory_status, policy_version, parent_session, surface |
-| runs (additional fields) | actual_inputs, next_inputs (planning fingerprints), observed_at (publication time), attempt_digest |
+| runs (additional fields) | actual_inputs, next_inputs (planning fingerprints), observed_at (ingest time), attempt_digest |
 | files | (e, file_id), path unique within e, version, byte_sha256, lines, inventory_state, version_state |
 | decisions | (e, phase, dim, file_id), initial_reason, bucket, cause, baseline_state, grep_hit, budget_units |
 | decisions (continued) | prior_kind, prior_run, prior_version, prior_tier, prior_tpl, resulting_kind, resulting_run |
@@ -170,7 +195,7 @@ Use bounded integers for ordinals and line numbers. Missing facts are null. Stor
 | event_files | (e, agent_id, tool_id, file_id, kind), including empty, failed and search activity without ranges |
 | spans | (e, agent_id, tool_id, fragment), file_id, lo, hi, confidence |
 | issues | (e, ordinal), code, optional phase, dim, k, file_id, agent_id, count |
-| rounds | (loop_id, n), e, reused, final, session_id |
+| rounds | (loop_id, n), e (no foreign key: a link may arrive before its run), reused, final, session_id |
 
 At publication, compute `ledger_lines` from the merged accepted ledger spans before cleanup. Retain the expected disposition
 (read, listed, retained, absent), exception and actual outcome for each file and dimension. A 100-line Read returning only lines 1 and 50
@@ -178,7 +203,8 @@ has two observed lines but 50 ledger lines under the existing parser. Explain th
 
 Use phases `actual` and `next`. Keep multiple assignment rows so overlapping shard membership remains detectable.
 Index files by (path, byte_sha256, e), decisions by (e, phase, dim, bucket), assignments by (e, file_id, phase),
-spans by (e, file_id, lo, hi), agents by (e, dim, k), and rounds by e. Store intervals, never one database row per source line.
+spans by (e, file_id, lo, hi), agents by (e, dim, k), runs by (project_key, scope), and rounds by e. `revision` starts at 1 and an
+applied upgrade increments it. Store intervals, never one database row per source line.
 Persist only reason codes and safe structured values for diagnostics. The board supplies explanations.
 
 ## 4. Next-run preview and independent check
@@ -209,7 +235,8 @@ It does not predict prompt size, actual reads, model cost, future fixes, or whet
   The board cannot know the host skill path, so the page shows this `$AUDIT` form with one line: “Set `AUDIT` to the installed audit
   skill directory.” The audit's final message prints the same command with the absolute skill path expanded. All three commands use this form.
 
-  Resolve the matching report and local evidence. Use a fresh temporary state directory and a fresh ordinary census with optional expensive
+  Resolve the matching report and its preview snapshot (`AM_HOME/coverage/previews/<evidenceId>.json`, section 3.3), so the check needs
+  neither the board nor the database. Use a fresh temporary state directory and a fresh ordinary census with optional expensive
   runners disabled. Invoke the production `scope.mjs` entry point in that directory without `--full` for the saved dimensions. Never launch
   agents, write the audited project, alter persistent state, invoke project scripts or touch the original checkpoints. Clean up the temp directory.
   Set `GIT_OPTIONAL_LOCKS=0` before the first Git call and propagate it through census and scope so status cannot refresh the Git index.
@@ -377,9 +404,10 @@ and the files list's credit column. The reads tile's tooltip says which of the t
    transitions; no zeros. Comparison status is a pill beside the assumptions, drawn only when a later deep run's actual plan has the same
    input digest: “Matches the run of <day>” or “Differs from the run of <day> · N files”. When several later runs match, the earliest is
    compared. The transitions line also counts the picked files that have no earlier ledger entry in their dimension.
-7. **States.** A 503 (`busy`, `interrupted-write`) takes the place of everything below the header with its message and Retry, as the
-   board's API-down notice does. Corrupt, unsupported schema and unsupported runtime show one red notice with the typed code and “Reports,
-   grades and scheduling are unaffected.”, and no Retry. “Anchor comparison unavailable” takes the place of the summary totals for a
+7. **States.** A 503 (`busy`, `unavailable`, `not-configured`) takes the place of everything below the header with its message and Retry, as the
+   board's API-down notice does. A run whose package is still in `pending/` shows “Evidence for this run is waiting to be ingested” with
+   Retry; a rejected one shows one red notice with its code. Corrupt and unsupported schema show one red notice with the typed code and
+   “Reports, grades and scheduling are unaffected.”, and no Retry. “Anchor comparison unavailable” takes the place of the summary totals for a
    range whose anchor has no evidence; the included and missing run counts stay.
 
 ### Read-only contract
@@ -399,9 +427,8 @@ Reject conflicting single-agent and shard selectors. Bind all values. Explicitly
 | `/next` | Anchor assumptions, decision totals, the count of picked files with no earlier ledger entry, the comparison with a later run when one matches (§6.6: its run id, match or differ, differing file count), filtered page of current → next transitions, shard and cause. |
 
 Return 400 on invalid filters, 404 on unknown row/run/file, 200 with typed missing, partial, unsupported, stale or corrupt states for known runs,
-503 with retry guidance on transient database contention. No data loss hidden as an empty success.
-A hot rollback journal left by a killed writer makes read-only connections fail: return 503 typed `interrupted-write` with “An interrupted
-evidence write is pending rollback. The next evidence write or `evidence.mjs retry` clears it.” Section 7's interrupted publication expects it.
+503 typed `busy`, `unavailable` or `not-configured` with retry guidance when the database is slow, down or not set up. A known run whose
+evidence package is waiting or rejected answers 200 typed `pending` or `rejected` (with its code). No data loss hidden as an empty success.
 Default page size 100, max 250. Sort deterministically with path/version tie-breaks. Cancel stale client requests.
 The page limit covers files, events and ledger history. A version's bands come whole (at most twice its fragments plus one), because the
 tints, the rail and the jumps need the whole file.
@@ -409,9 +436,9 @@ The existing row, state, run and trends endpoints never open the evidence databa
 request after the page has painted, only for a run that carries `evidenceId`. The tile's value is that run's unique observed lines of its
 eligible lines (section 5's U/L, default filters), “≥ N%” with incomplete evidence. It shows “–” until the request answers, and “–” with
 “No local read history on this machine” when the evidence is missing. A single-run summary with default filters may be memoized in
-memory, keyed by the evidence UUID plus the database file's size and modification time, at most 32 entries with the least recently used
+memory, keyed by the evidence UUID plus the run's `revision` and the database's schema version, at most 32 entries with the least recently used
 dropped first, never on disk. A missing, busy or failed answer is never memoized.
-Execute expensive reads off the API event loop. Keep statements short and close handles.
+Execute expensive aggregation and source reads off the API event loop. Keep statements short and release clients.
 Measure a seeded 30-run history (1,000 files, 10,000 spans per run) and a 100,000-line file. Target warm summary under 2 s and
 first file-detail page under 500 ms on the developer machine. Record hardware, p95 over 20 reads, storage and peak memory before release.
 
@@ -420,11 +447,12 @@ first file-detail page under 500 ms on the developer machine. Record hardware, p
 - One clean, previously unaudited Git fixture, one deep run. Check a missed path, a repeated range and a sampled or skipped path against
   captured results. If a real agent produced no such case, exercise it with the deterministic transcript fixture. Never manufacture live results.
 - Run the planning-only check. Expect exact agreement for every eligible dimension, no new report, no new agent, unchanged ledger and source.
-  Use a deliberately altered expected shard in a test database to prove the check can fail. Edit an input in a fixture and expect stale.
+  Use a deliberately altered expected shard in a test preview snapshot to prove the check can fail. Edit an input in a fixture and expect stale.
 - Run synthetic histories for repeated, modified, deferred, reused, missing and resumed work. Verify the golden example, series and version splits.
   Compare frozen outputs of the pre-feature ledger, scores and dispatch for the same fixture. The optional evidence UUID is the only report addition.
-- Exercise board stopped, database unavailable, locked, corrupt, worktree removed, report renamed, unsupported runtime and a real host/Compose
-  concurrent read/write with interrupted publication. No partial run can appear complete. Back up and restore a closed test database.
+- Exercise board stopped, database unavailable, not configured, corrupt and newer schema, worktree removed, report renamed, and a real
+  host/Compose run: the host stages packages (including a half-staged one) while the Compose ingester runs, and the server is killed
+  mid-ingest. No partial run can appear complete, and each run is ingested exactly once. Back up and restore a test database.
 - [Implementation and verification sequence](../plans/2026-12-18-audit-observability.md).
 
 ## 8. Delivery
@@ -433,8 +461,8 @@ One release, three PRs merged in order. Each is complete on `main` alone, and no
 
 | PR | Ships | Must prove (section 7) |
 |---|---|---|
-| A — capture and preview | sections 2–4: storage, capture, publication and recovery, the next-plan preview and the planning-only check, round links | the clean fixture and one real deep run; exact agreement of the check and its failing and stale cases; frozen pre-feature outputs; board stopped, worktree removed, report renamed; interrupted publication, host/Compose concurrency, backup and restore |
-| B — read-only API | section 5 and section 6's read-only contract | synthetic histories, the golden example, series and version splits through the API; database unavailable, locked, corrupt and unsupported runtime; section 6's performance budget |
+| A — capture and preview | sections 2–4: storage, capture, publication and recovery, the next-plan preview and the planning-only check, round links | the clean fixture and one real deep run; exact agreement of the check and its failing and stale cases; frozen pre-feature outputs; board stopped, worktree removed, report renamed; half-staged packages, a killed ingest and exactly-once ingestion through host/Compose, backup and restore |
+| B — read-only API | section 5 and section 6's read-only contract | synthetic histories, the golden example, series and version splits through the API; database unavailable, not configured, busy, corrupt and newer schema, pending and rejected runs; section 6's performance budget |
 | C — board | section 6's views, after the design round redraws the Coverage boards | the board on PR A's real run; `/ui-verify` of every state frame with its fixture, in daylight and, for the frames drawn dark, in the dark theme |
 
 The acceptance test in section 1 is met when PR C merges. A PR that changes an earlier PR's contract updates this spec in the same PR.
