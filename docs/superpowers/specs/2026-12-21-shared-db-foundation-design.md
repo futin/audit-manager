@@ -85,8 +85,9 @@ A subsystem is described by a contract object the server registers:
 
 - `name` — the PostgreSQL schema name (`evidence`, `board`), lowercase identifier.
 - `version` — the current version, an integer ≥ 1.
-- `migrations` — an ordered list where entry *n* (1-based) holds the statements that take the schema from version *n − 1* to *n*; entry 1 creates the
-  schema from nothing. Forward-only.
+- `migrations` — an ordered list where entry *n* (1-based) takes the schema from version *n − 1* to *n*; entry 1 creates the schema from nothing.
+  Forward-only. An entry is either a list of SQL statements or a function `(sql: Sql) => Promise<void>` run inside the migration's transaction (for
+  seeding, e.g. the settings import, §5.6). Evidence's entries stay statement lists, since `evidence-schema.mjs` has no imports.
 - `expectedColumns()` — the stored shape at `version` (table → `[column, information_schema data_type, nullable]` in order), version table included, as
   `evidence-schema.mjs` already provides.
 - optional `adopt` — detection of a pre-foundation layout this subsystem can claim (only evidence has one, §5.4).
@@ -123,12 +124,20 @@ A Nest `DbModule` replaces the pool inside `IngestService`:
 Per subsystem, in its own transaction, under a transaction-scoped advisory lock keyed by the subsystem name (two server processes never migrate the same
 schema at once):
 
-1. Schema absent → run `adopt` if the subsystem has one and it matches (§5.4); otherwise run migrations 1…`version`, then write the version row.
+1. Schema absent → three outcomes, for a subsystem with `adopt`: the pre-foundation layout matches exactly → adopt it (§5.4); a pre-foundation layout
+   is present but does not match → `unsupported-schema`, nothing created; none is present → run migrations 1…`version`, then write the version row. A
+   subsystem without `adopt` always takes the last path.
 2. Schema present, no version table, or a version table without exactly one row → `unsupported-schema`.
 3. Stored version newer than the contract → `unsupported-schema` ("update the board"); nothing changed.
 4. Stored version older → run the missing migrations in order and update the row, all in the one transaction; any failure rolls back and leaves the
    subsystem `unsupported-schema` with the failing step named.
 5. Version equal → compare the schema's own tables with `expectedColumns()`; any difference → `unsupported-schema`.
+
+**After `ready`.** The tick keeps running at the same interval for the life of the server and re-runs this check per subsystem, so a database that
+goes away turns every subsystem `unavailable` and back. A consumer whose query fails with a connection error (not a SQL error) reports it to the module,
+which marks that subsystem `unavailable` at once rather than at the next tick; the ingester does this where it sets `unavailable` today
+(`server/src/coverage/ingest.ts`, the scan's catch). `PUT /settings` whose write fails that way answers 503 `unavailable`; any other write error is a
+500, as today's save failure is.
 
 `unsupported-schema` is not sticky: the check runs again on every retry tick, so a repaired or restored database recovers without a restart (the status is
 still logged once per change).
@@ -140,16 +149,20 @@ never changes another's status. Nothing is ever dropped or recreated to recover,
 
 A database created before this spec holds evidence v1 in `public` (`public.schema_version` = 1 and the eleven batch tables plus `rounds`). Evidence's
 `adopt` matches when the `evidence` schema is absent and `public` holds exactly the v1 shape (checked against a frozen copy of v1's
-`expectedColumns()`). Then, in one transaction: create schema `evidence`, `ALTER TABLE … SET SCHEMA evidence` for every v1 table (constraints, indexes
-and foreign keys move with them; data untouched), and set `evidence.schema_version` to 2.
+`expectedColumns()`). Then, in one transaction: create schema `evidence`; `ALTER TABLE … SET SCHEMA evidence` for every v1 table, `public.schema_version`
+included (constraints, indexes and foreign keys move with them; data untouched); set `evidence.schema_version` to 2; and create the guard below.
 
 **Downgrade guard** (call made after the builder check). After adoption, and also when a fresh database is created, `public` keeps one table: a
-`public.schema_version` holding `2`. A pre-foundation server finds it, reads "newer than this server's 1" and refuses with its existing "update the
+`public.schema_version` holding `2`. Evidence owns it: its migration 1 and its `adopt` each create it in their own transaction, with v1's version-table
+shape (`"version" integer NOT NULL CHECK ("version" >= 1)`, one row), when it is absent. A pre-foundation server finds it, reads "newer than this server's 1" and refuses with its existing "update the
 board" message, instead of creating fresh v1 tables in an empty `public` and splitting the data. The foundation ignores this table except in `adopt`
 (a `public.schema_version` of 2 with no other `public` tables is the expected state, not a v1 layout). Downgrading is otherwise unsupported; README says so.
 
 `public` holding anything else (tables not in v1, a different shape, a version ≠ 1) → evidence is `unsupported-schema` with a message naming what was
-found; nothing moves. A `public` holding nothing, or only the guard, is not an adoption: evidence is created fresh in its schema.
+found; nothing moves. The same holds while `evidence` exists: on every check, a `public` holding any table besides the guard, or a guard not holding 2,
+makes evidence `unsupported-schema` ("public holds pre-foundation tables"). This catches a pre-foundation dump restored with `pg_restore --clean` into a
+foundation database. README tells the user to restore such a dump only into an empty database (a fresh `db` volume), then start the board, which adopts
+it. A `public` holding nothing, or only the guard, is not an adoption: evidence is created fresh in its schema.
 
 The v1 → v2 migration therefore has no statements of its own beyond the move; v2's table shapes equal v1's. Fresh databases go straight to v2.
 
@@ -172,13 +185,26 @@ existing `BOARD_SETTING_VALUES` either way).
   still renamed. Whenever `board` turns `ready` (every boot and every recovery) and `settings.json` still exists beside an existing row, the rename is
   retried and the file's contents ignored: an existing row is never overwritten by the file.
 - **Reads.** `SettingsService` keeps an in-memory copy, loaded when `board` becomes `ready` and updated on every successful save. `get()` stays
-  synchronous and returns that copy, or the defaults before the first load; `LaunchesService` (which reads `firmReadPct`) is unchanged.
-- **Writes.** `PUT /settings` writes to the database and answers with the saved values. With `board` not ready it answers 503 with the typed code
+  synchronous and returns that copy, or the defaults before the first load. That window is short when the database is up, but it is signalled, never
+  silent: `GET /settings` keeps its body and adds the header `X-Settings-Source: database` or `defaults`; the Board pane shows the notice below while it
+  reads `defaults`; and `LaunchesService` (which reads `firmReadPct`) logs one warning per launch started on defaults. With `AM_PG_URL` unset an existing
+  `settings.json` is not read (README says so).
+- **Writes.** `PUT /settings` validates the patch as today, then updates only the patched fields of the stored row in one statement (never a merge
+  over the in-memory copy, which may still be defaults) and answers with the row as stored, which also refreshes the copy. With `board` not ready it answers 503 with the typed code
   (`not-configured`, `unavailable`, `unsupported-schema`) and a one-line message; nothing is written to a file. There is deliberately no file fallback
   with `AM_PG_URL` unset (two stores for one setting would drift); the board's supported run is Compose. Server tests that save settings inject a PGlite
   `Sql`, as the evidence tests already do.
-- **Board UI.** The Board pane's `settings.json` label says where settings live now (the database); a 503 on save shows its message inline and keeps the
-  controls' previous values. No layout change; no canvas round needed, but the label differs from `docs/design/mockups/Settings.dc.html`, so the
+- **Board UI.** Exact copy (call made after review; one string each, no variants):
+  - Board pane label (`BoardPane.tsx`, was `settings.json`): `database`.
+  - Settings subtitle (`SettingsView.tsx`, was "Display saves in this browser · Board and repos save in ~/.audit-manager/ · nothing is written into a
+    repo"): `Display saves in this browser · Board saves in the database · repos save in ~/.audit-manager/ · nothing is written into a repo`, the path
+    still in mono.
+  - Notice while `X-Settings-Source: defaults`: `Showing defaults — settings have not loaded from the database yet.`
+  - 503 messages, shown inline on a failed save, which keeps the controls' previous values: `not-configured` → `Settings can't be saved: no database is
+    configured (AM_PG_URL is unset).`; `unavailable` → `Settings can't be saved: the database is unavailable. Try again shortly.`;
+    `unsupported-schema` → `Settings can't be saved: the database schema is not one this board supports.`
+
+  No layout change; no canvas round needed, but the label and subtitle differ from `docs/design/mockups/Settings.dc.html`, so the
   branch adds a `shared-db` row to `docs/design/mockups/00-mock-audit.md` (`.claude/rules/design.md`).
 - `settings.json` is no longer written by the server. `GET /settings` keeps its response shape.
 
@@ -199,7 +225,7 @@ Behaviour each must prove (Jest on PGlite unless noted):
 - A v1 package staged before the bump ingests after it, and re-staging a stored run still reads "unchanged" (digest pinned).
 - A subsystem left `unsupported-schema`, then repaired in place, turns `ready` on the next tick without a restart.
 - Adoption: a database built with v1's statements in `public`, holding one ingested run, comes up with evidence v2, every row present in `evidence.*`,
-  `public` empty; foreign keys still enforced.
+  `public` holding only the guard row (2); foreign keys still enforced.
 - `public` with an extra table (or v1 with one column changed) → evidence `unsupported-schema`, nothing moved, board still `ready`.
 - Newer stored version in one schema → that subsystem `unsupported-schema`, the other `ready`.
 - Migration failure mid-way → rolled back, version row unchanged.
@@ -209,7 +235,11 @@ Behaviour each must prove (Jest on PGlite unless noted):
   board not ready → 503 with the code; `GET` before first load → defaults.
 - `AM_PG_URL` unset: server boots, legacy routes and `GET /settings` work, `PUT /settings` → 503 `not-configured`.
 - Existing evidence suites pass with qualified names; `test/coverage-ingest-smoke.mjs` passes and gains an adoption case (a v1 dump restored, then the
-  new server started).
+  new server started). The smoke needs two edits to pass at all: its fingerprint queries name `runs` and the child tables unqualified (→ `evidence.`), and
+  `ingesterInTransaction` matches `application_name = 'audit-manager-ingest'` (→ the shared pool's `audit-manager`).
+- An old dump restored with `--clean` into a foundation database → evidence `unsupported-schema`, board `ready`.
+- Settings: a `PUT` of one field while the copy is still defaults leaves every other stored field unchanged; `GET` answers `X-Settings-Source:
+  defaults` before the first load and `database` after.
 
 ## 7. Calls made after the builder check
 
@@ -221,5 +251,5 @@ without a database (§5.6).
 
 - File layout of `DbModule`, the board contract and the migration runner; pool size within reason.
 - The settings table shape (§5.6).
-- Wording of status messages and the Board pane label, following existing tone.
+- Wording of log lines (user-facing copy is fixed in §5.6).
 - Whether `schema.ts` is rewritten in place or replaced by a new module.
