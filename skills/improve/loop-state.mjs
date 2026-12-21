@@ -48,6 +48,7 @@ export function validateLoop(loop) {
   if (loop.beat !== undefined && typeof loop.beat !== "string") errors.push("beat must be an ISO time string");
   if (loop.stopCommand !== undefined && typeof loop.stopCommand !== "string") errors.push("stopCommand must be a string");
   if (loop.step?.session !== undefined && typeof loop.step.session !== "string") errors.push("step.session must be a string");
+  if (loop.step?.auditSession !== undefined && typeof loop.step.auditSession !== "string") errors.push("step.auditSession must be a string");
   return errors;
 }
 
