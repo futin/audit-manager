@@ -1820,7 +1820,14 @@ function main() {
       testsCoverage: cli.values["tests-coverage"] === undefined ? undefined : path.resolve(cli.values["tests-coverage"]),
       onInventory: inventoryOut === undefined ? undefined : (found) => { inventory = found; },
     });
-    if (inventory) writeInventory(inventoryOut, inventory);
+    // The inventory is private evidence: a failed write warns and never costs the census on stdout.
+    if (inventory) {
+      try {
+        writeInventory(inventoryOut, inventory);
+      } catch (err) {
+        console.error(`census: inventory not saved: ${err && err.message ? err.message : err}`);
+      }
+    }
     console.log(JSON.stringify(census, null, 2));
   } catch (err) {
     console.error(`census: ${err && err.message ? err.message : err}`);

@@ -159,7 +159,9 @@ shard's evidence. Missing ids can only be reported as gaps. Exclude main-session
    (section 2). Staging an identical package again is a no-op; the ingester rejects conflicting content for an existing UUID. Write the
    preview snapshot (section 4) beside the run's private state first, then copy it to `AM_HOME/coverage/previews/<evidenceId>.json` (0600)
    in the same step; it holds only the `next` phase plan facts and the planning fingerprints, never spans, so it is not a reads file.
-   `node "$AUDIT/evidence.mjs" status [<evidenceId>]` lists pending and rejected packages from the files alone. A rejected package is
+   `node "$AUDIT/evidence.mjs" status [<evidenceId>]` lists pending and rejected packages from the files alone.
+   `node "$AUDIT/evidence.mjs" abandon --state <dir> --token <t>` gives up publishing a run whose resume is refused (changed dispatch facts or attempts); it
+   refuses otherwise, keeps an unwritten ledger in the recovery journal and settles the publication journal so cleanup can proceed. A rejected package is
    re-queued by moving it back to `pending/` after the cause is fixed; the ingester validates it again.
    Only an `upgrade-<evidenceId>-<attempt>` package with the same attempt digest may upgrade a failed ledger outcome, and the ingester
    never applies a downgrade.

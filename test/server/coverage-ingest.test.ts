@@ -54,6 +54,7 @@ function batchFor(e: string, extra: Record<string, unknown> = {}): Record<string
 let db: PGlite;
 let sql: Sql;
 let stage: StageModule;
+let digestInput: (kind: string, projectKey: string, facts: unknown) => string;
 let home: string;
 let homes = 0;
 
@@ -110,6 +111,7 @@ beforeAll(async () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const importEsm = require(join(REPO_ROOT, 'server/src/skill/import-esm.cjs')) as (url: string) => Promise<StageModule>;
   stage = await importEsm(pathToFileURL(join(REPO_ROOT, 'skills/audit/evidence-package.mjs')).href);
+  ({ digestInput } = await importEsm(pathToFileURL(join(REPO_ROOT, 'skills/audit/evidence-schema.mjs')).href) as unknown as { digestInput: typeof digestInput });
   db = new PGlite();
   sql = pgliteSql(db);
 });
@@ -356,6 +358,15 @@ describe('ingestOne', () => {
     expect(await counts(E1)).toEqual(ZERO);
   });
 
+  it('a POSIX file named like a drive letter (`c:x.md`) passes the host contract and the database CHECK alike', async () => {
+    const name = `run-${E1}`;
+    const facts = batchFor(E1);
+    facts.files[0].path = 'c:x.md';
+    stage.stagePackage(home, { kind: 'run', name, projectKey: KEY(), scope: '.', facts }, { now: NOW });
+    expect(await ingest(name)).toBe('inserted');
+    expect((await sql.query('SELECT path FROM files WHERE e = $1 AND file_id = 1', [E1])).rows).toEqual([{ path: 'c:x.md' }]);
+  });
+
   it('crash after commit: the package left in place is unchanged on the next scan, which removes it', async () => {
     const name = stageRun(E1);
     const aside = join(ROOT, `aside-${homes}`);
@@ -422,10 +433,35 @@ describe('ingestOne', () => {
     expect(await runState(E1)).toEqual({ ledger_status: 'failed', ledger_digest: null, revision: 1 });
   });
 
-  it('upgrade facts outside the contract are rejected as invalid-facts', async () => {
+  it('a non-written upgrade against a still-failed run changes nothing: the ledger stays failed at revision 1', async () => {
+    await ingest(stageRun(E1, FAILED));
+    for (const [attempt, status] of [[1, 'failed'], [2, 'skipped']] as const) {
+      expect(await ingest(stageUpgrade(E1, attempt, { ledger_status: status, ledger_digest: null }))).toBe('unchanged');
+    }
+    expect(await runState(E1)).toEqual({ ledger_status: 'failed', ledger_digest: null, revision: 1 });
+  });
+
+  it('an upgrade staged under another project key is rejected with attempt-mismatch even with the right attempt digest', async () => {
     await ingest(stageRun(E1, FAILED));
     const name = `upgrade-${E1}-1`;
-    stage.stagePackage(home, { kind: 'upgrade', name, projectKey: KEY(), scope: '.', facts: { ...upgradeFacts(E1, 1), attempt: 2 } }, { now: NOW });
+    stage.stagePackage(home, { kind: 'upgrade', name, projectKey: stage.projectKey('/repos/other', '.'), scope: '.', facts: upgradeFacts(E1, 1) }, { now: NOW });
+    expect(await ingest(name)).toBe('rejected');
+    expect(readJson(join(rejectedDir(name), 'reason.json'))).toMatchObject({ code: 'attempt-mismatch' });
+    expect(await runState(E1)).toEqual({ ledger_status: 'failed', ledger_digest: null, revision: 1 });
+  });
+
+  it('upgrade facts outside the contract are rejected as invalid-facts', async () => {
+    await ingest(stageRun(E1, FAILED));
+    // Staged valid, then doctored on disk (staging itself refuses facts that disagree with the name), manifest kept consistent so only the contract refuses it.
+    const name = stageUpgrade(E1, 1);
+    const file = join(pendingDir(name), 'facts.json');
+    const bad = { ...upgradeFacts(E1, 1), attempt: 2 };
+    writeFileSync(file, JSON.stringify(bad));
+    const bytes = readFileSync(file);
+    editManifest(name, (m) => {
+      m.facts = { sha256: createHash('sha256').update(bytes).digest('hex'), length: bytes.length };
+      m.digest = createHash('sha256').update(digestInput('upgrade', KEY(), bad)).digest('hex');
+    });
     expect(await ingest(name)).toBe('rejected');
     expect(readJson(join(rejectedDir(name), 'reason.json'))).toMatchObject({ code: 'invalid-facts' });
     expect(await runState(E1)).toEqual({ ledger_status: 'failed', ledger_digest: null, revision: 1 });
@@ -563,11 +599,14 @@ describe('round links', () => {
     const bad = { ...roundFacts(1), n: 2 };
     writeFileSync(facts, JSON.stringify(bad));
     const bytes = readFileSync(facts);
-    // keep the manifest consistent with the doctored bytes, so only the contract check can refuse it
+    // keep the manifest (facts hash, length and the digest, which a round computes over the facts themselves) consistent with the doctored bytes, so only
+    // the contract check can refuse it
     editManifest(name, (m) => {
       m.facts = { sha256: createHash('sha256').update(bytes).digest('hex'), length: bytes.length };
+      m.digest = createHash('sha256').update(digestInput('round', KEY(), bad)).digest('hex');
     });
     expect(await ingest(name)).toBe('rejected');
+    expect(readJson(join(rejectedDir(name), 'reason.json'))).toMatchObject({ code: 'invalid-facts' });
     expect(await count('rounds')).toBe(0);
   });
 });

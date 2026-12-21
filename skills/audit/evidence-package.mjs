@@ -13,7 +13,7 @@ import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-import { HEX64, PACKAGE_KINDS, PACKAGE_SCHEMA, absoluteLocations, digestInput, parsePackageName, roundProblem, validateBatch } from "./evidence-schema.mjs";
+import { HEX64, PACKAGE_KINDS, PACKAGE_SCHEMA, absoluteLocations, digestInput, parsePackageName, roundProblem, upgradeProblem, validateBatch } from "./evidence-schema.mjs";
 import { registryFile } from "./register.mjs";
 
 /** Every failure this module raises: `code` is EVIDENCE_INVALID, EVIDENCE_CONFLICT or EVIDENCE_PATH. */
@@ -58,7 +58,11 @@ function lstatOrNull(p) {
 function ownDir(p, { create }) {
   let st = lstatOrNull(p);
   if (!st && create) {
-    fs.mkdirSync(p, { mode: 0o700 });
+    try {
+      fs.mkdirSync(p, { mode: 0o700 });
+    } catch (err) {
+      if (err.code !== "EEXIST") throw err; // a concurrent stager made it first: re-lstat below and judge what is there
+    }
     st = fs.lstatSync(p);
   }
   if (!st) return false;
@@ -130,6 +134,10 @@ function prepare({ kind, name, projectKey: key, scope, facts }) {
     if (kind === "round") {
       const problem = roundProblem(facts, parsed);
       if (problem) throw invalid(`round facts: ${problem}`);
+    }
+    if (kind === "upgrade") {
+      const problem = upgradeProblem(facts, parsed);
+      if (problem) throw invalid(`upgrade facts: ${problem}`);
     }
   }
   return { facts: canonical, digest: sha256(digestInput(kind, key, canonical)) };

@@ -56,7 +56,7 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | RS | State | summary line | "capped by … · average 87"; the mock's code would print "average of 1 dimensions" | one scored dimension: "average of 1 dimension"; none scored: overall "–" and "no dimension scored yet" |
 | RS | State | whole view | a repo with records | a `no-run-record` or `folder-not-found` row shows the empty state the Run view shows today for that row state |
 | RS | State | age tile on the measuring day | "measured" | "today" |
-| RS | Run | tabs | State / Run / Trends | State is the repo's landing view (`#/r/<row>`); Run opens the newest run |
+| RS | Run | tabs | State / Run / Trends / Coverage | State is the repo's landing view (`#/r/<row>`); Run opens the newest run |
 | RS | Settings | Stale after hint | "older latest run gets the stale tag" | "a dimension measured longer ago gets the stale tag" |
 | RS | Trends | overall row | the state's overall after each run | same, from each record's state block (or the fold up to that record) |
 | RS, RT | Trends | a not-applicable dimension (db) | "–" for Now and Change, no points | same; in Scores mode its cells are empty with the reason on hover, and "–" stays for a dimension with no grade |
@@ -117,7 +117,7 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | AO | Coverage | One file, source line | `git show 6fbdf34:<path>` | the server reads `git cat-file blob <commit>:<path>` through `gitSafe`; the line names the commit and path, not a command (AO §6.5) |
 | AO | Coverage | One file, no-source cards | three cards: not mounted, commit not in repo, too large or binary | one message per typed state (`not-mounted`, `commit-missing`, `mismatch`, `too-large`, `binary`) in place of the code column; “Choose the repo folder” only in a secure context, else “Source preview needs localhost or HTTPS” (AO §6.5) |
 | AO | Coverage | One file, agent chips | `All agents`, two agents, `+4` | the filter applies to the counts and tints; it uses the header's shard/agent filter, not a second one |
-| AO | Run | reads tile | `61% of lines · reads ›` on the 29 Nov fixture | unique observed lines of eligible lines for this run; drawn for a run with `evidenceId`, “≥ N%” with incomplete evidence, “–” until its own summary request answers and when local evidence is missing; opens Coverage anchored on this run (AO §6 Read-only contract) |
+| AO | Run | reads tile | `61% of lines · reads ›` on the 29 Nov fixture | unique observed lines of eligible lines for this run; drawn for a run with `evidenceId`, “≥ N%” with incomplete evidence, “–” until its own summary request answers, when local evidence is missing, while the package is pending (“Evidence waiting to be ingested”) and when it was rejected (“Evidence rejected”); opens Coverage anchored on this run (AO §6 Read-only contract) |
 | AO | State, Run, Trends | tabs | a Coverage tab | same, on every repo view; a repo with no deep audit opens it on “No deep audits yet” |
 | AO | Coverage | sections | seven sections stacked on one sheet | three sub-views under the header: overview (summary, plan versus actual, files), one file, next run (AO §6 Layout) |
 | AO | Coverage | Header, evidence pill | `8 of 10 runs have evidence`, green, beside “This run” | only for a range of more than one run; amber when a run is missing (AO §6.1) |

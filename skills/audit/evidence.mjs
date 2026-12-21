@@ -8,10 +8,11 @@
 //
 // CLI:  node evidence.mjs status [<evidenceId>]                 the queue from the files alone: pending and rejected packages, recovery journals
 //       node evidence.mjs recover-ledger <evidenceId> --repo <dir>  finish a failed ledger write, then stage `upgrade-<evidenceId>-<attempt>`
-//       node evidence.mjs abandon --state <dir>                    give up publishing a run whose resume is refused; its ledger texts are kept
+//       node evidence.mjs abandon --state <dir> --token <t>        give up publishing a run whose resume is refused; its ledger texts are kept
 // Exit 0 done, 1 refused or failed, 2 usage.
 //
-// Library: import { assembleBatch, finalizeRun, linkRound, publishEvidence, recoverLedger, snapshotOf, statusOf } from "./evidence.mjs"
+// Library: import { abandonPublication, assembleBatch, boundReport, evidenceIdIn, finalizeRun, linkRound, main, publishEvidence, recoverLedger, snapshotOf, statusOf,
+//                  verificationLine } from "./evidence.mjs"
 
 import fs from "node:fs";
 import os from "node:os";
@@ -23,7 +24,7 @@ import { isMain, parseCli } from "./cli.mjs";
 import { writeWhole } from "./dispatch-facts.mjs";
 import { baseBatch, versionCheck, withOutcome } from "./evidence-batch.mjs";
 import {
-  attemptDigestOf, digestOf, dispatchDigestOfState, ledgerAction, readJournal, readLedgerBytes, readRecovery, recoveryDir, retireRecovery, saveJournal,
+  attemptDigestOf, digestOf, dispatchDigestOfState, ledgerAction, journalStateOf, readJournal, readLedgerBytes, readRecovery, recoveryDir, retireRecovery, saveJournal,
   transcriptDigestOf, writeRecovery,
 } from "./evidence-journal.mjs";
 import { coverageDir, listPackages, projectKey, stagePackage } from "./evidence-package.mjs";
@@ -31,7 +32,7 @@ import { UUID, absoluteLocations, stableJson, upgradeProblem } from "./evidence-
 import { identityOf } from "./identity.mjs";
 import { serializeLedger, writeLedgerFile } from "./ledger.mjs";
 import { readPlan } from "./plan-facts.mjs";
-import { claimRecovery, holdsStateClaim, physicalPath, readProcess, releaseRecovery } from "./state-owner.mjs";
+import { claimRecovery, physicalPath, readProcess, releaseRecovery, stateClaimCheck } from "./state-owner.mjs";
 
 export { assembleBatch } from "./evidence-batch.mjs";
 
@@ -81,11 +82,12 @@ const inDoubleQuotes = (p) => p.replace(/[\\"$`]/g, "\\$&");
  * The one stdout line a deep audit's final summary copies verbatim (spec §4): the independent check of the saved preview as a command with the installed
  * skill's absolute directory (symlinks resolved, quoted, so a directory with a space works) and the evidence id; or, with no usable preview, the id and why
  * there is nothing to verify. Printed to the user only; never stored in a package or the database.
- * @param {{ e: string, settled: boolean, preview: object | null, previewStatus: string | null, skillDir?: string }} a
+ * @param {{ e: string, settled: boolean, preview: object | null, previewStatus: string | null, abandoned?: boolean, skillDir?: string }} a
  */
-export function verificationLine({ e, settled, preview, previewStatus, skillDir = path.dirname(fs.realpathSync(SELF)) }) {
+export function verificationLine({ e, settled, preview, previewStatus, abandoned = false, skillDir = path.dirname(fs.realpathSync(SELF)) }) {
   let why = null;
   if (!settled) why = "the evidence publication is not settled yet; re-run record.mjs to finish it";
+  else if (!preview && abandoned && !previewStatus) why = "the publication was abandoned before a next-run preview was taken";
   else if (!preview) why = WHY_NO_PREVIEW[previewStatus] ?? WHY_NO_PREVIEW.withheld;
   else if (preview.status === "unavailable" || !preview.plan || !preview.next_inputs) why = "the next-run preview was unavailable when it was taken";
   if (why) return `verify: no preview to verify for evidence ${e}: ${why}`;
@@ -189,7 +191,15 @@ export function finalizeRun(a) {
   const { state, repoRoot, home, scope, hooks = {} } = a;
   const e = evidenceIdIn(state);
   const warnings = [];
-  let j = readJournal(state);
+  const found = journalStateOf(state);
+  if (found.unreadable) {
+    return {
+      published: true, exit: 1, stats: a.stats, warnings,
+      error: `evidence: ${path.join(state, "publication.json")} exists but cannot be read (damaged or another version); it is kept, not overwritten. `
+        + "Restore it, or remove it by hand to publish this run from the current checkout",
+    };
+  }
+  let j = found.journal ?? null;
   if (j && j.e !== e) j = null;
   const dispatchDigest = dispatchDigestOfState(state);
   const transcriptDigest = transcriptDigestOf(loadAttempts(state));
@@ -302,7 +312,7 @@ export function finalizeRun(a) {
     saveJournal(state, j);
     if (publication.warning) warnings.push(publication.warning);
   }
-  const verify = verificationLine({ e, settled: j.stage === "settled", preview: j.preview ?? null, previewStatus: j.previewStatus ?? null, skillDir: a.skillDir });
+  const verify = verificationLine({ e, settled: j.stage === "settled", preview: j.preview ?? null, previewStatus: j.previewStatus ?? null, abandoned: j.abandoned === true, skillDir: a.skillDir });
   const outcome = j.ledger?.outcome;
   if (outcome === undefined) {
     // Abandoned before the ledger outcome was recorded (evidence.mjs abandon): nothing more is done for it.
@@ -405,8 +415,12 @@ export function recoverLedger({ home = defaultHome(), e, repo, ppid = process.pp
  * @returns {{ ok: boolean, message: string }}
  */
 export function abandonPublication({ state, home = defaultHome(), token }) {
-  if (!holdsStateClaim({ home, state, token })) return { ok: false, message: "this session does not hold the state claim (pass the token from state-owner.mjs claim)" };
-  const j = readJournal(state);
+  const claim = stateClaimCheck({ home, state, token });
+  if (claim.error) return { ok: false, message: `could not check the state claim (${claim.error}); nothing was changed` };
+  if (!claim.held) return { ok: false, message: "this session does not hold the state claim (pass the token from state-owner.mjs claim)" };
+  const found = journalStateOf(state);
+  if (found.unreadable) return { ok: false, message: "the publication journal exists but cannot be read; nothing was changed" };
+  const j = found.journal;
   if (!j) return { ok: false, message: "no publication journal in this state" };
   if (j.stage === "settled") return { ok: false, message: "the publication is already settled" };
   const current = attemptDigestOf({
@@ -447,7 +461,8 @@ export function statusOf(home, e) {
   let recovery = [];
   try {
     recovery = fs.readdirSync(path.join(coverageDir(home), "recovery")).filter((n) => UUID.test(n) && fs.existsSync(path.join(recoveryDir(home, n), "journal.json"))).sort();
-  } catch {
+  } catch (err) {
+    if (err.code !== "ENOENT") throw err;
     recovery = [];
   }
   return { pending: pending.filter((p) => names(p.name)), rejected: rejected.filter((p) => names(p.name)), recovery: recovery.filter((id) => !e || id === e) };

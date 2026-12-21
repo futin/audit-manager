@@ -85,12 +85,12 @@ and `test/coverage-lock-smoke.mjs` from the first attempt, moving their digest a
 one runs row, no rounds until Task 7. Server: `Sql` (`query(text,params)`, `tx(fn)`) with `pg` and PGlite adapters, `ensureSchema(sql)`,
 `ingestOne(sql,home,dir): "inserted"|"unchanged"|"rejected"|"incomplete"|"skipped"`, and `IngestService` polling every 5 s.
 
-- [ ] **Red, host.** `staged atomically` (a reader of `pending/` sees no directory or a complete one, never `.staging-*` content under a
+- [x] **Red, host.** `staged atomically` (a reader of `pending/` sees no directory or a complete one, never `.staging-*` content under a
   final name), `identical restage unchanged`, `conflicting restage refused` (same name, other digest), `manifest digest and length`,
   `owner-only permissions`, `reject links` in the home path, `malicious scope` (the key is a 64-hex digest; no scope text in a name or path),
   `no absolute paths in facts`. Run `node --test skills/audit/test/evidence-package.test.mjs`; confirm the missing module.
-- [ ] Implement `evidence-package.mjs` per spec 2 and 3.3 with built-ins only: `.staging-<random>`, fsync of files and directory, rename.
-- [ ] **Red, server.** Against PGlite and a temporary `AM_HOME`: `schema created once`, `newer schema refuses and leaves packages`,
+- [x] Implement `evidence-package.mjs` per spec 2 and 3.3 with built-ins only: `.staging-<random>`, fsync of files and directory, rename.
+- [x] **Red, server.** Against PGlite and a temporary `AM_HOME`: `schema created once`, `newer schema refuses and leaves packages`,
   `atomic ingest` (a failure injected after child inserts leaves zero rows and the package pending), `identical package no-op`,
   `conflicting package rejected` (moved to `rejected/` with `reason.json`, nothing written), `incomplete-package` (no manifest and an
   unparseable one: untouched before 10 minutes, rejected after, with an injected clock), `rejected name taken` (second rejection goes to
@@ -101,18 +101,18 @@ one runs row, no rounds until Task 7. Server: `Sql` (`query(text,params)`, `tx(f
   nothing touched), `database down` (scan retries, packages stay). Use strict column types, composite foreign keys, checks for phases,
   positive ordinals, lo ≤ hi and unique assignments within a shard, run columns `project_key`, `revision`, `actual_inputs`,
   `next_inputs`, `attempt_digest`, `observed_at`, and `event_files(e,agent_id,tool_id,file_id,kind)`.
-- [ ] Run `pnpm run test:app --runInBand --runTestsByPath test/server/coverage-ingest.test.ts`. Confirm missing ingester.
-- [ ] Implement `sql.ts`, `schema.ts`, `ingest.ts` and the module. One package at a time; bound parameters; one transaction per package.
+- [x] Run `pnpm run test:app --runInBand --runTestsByPath test/server/coverage-ingest.test.ts`. Confirm missing ingester.
+- [x] Implement `sql.ts`, `schema.ts`, `ingest.ts` and the module. One package at a time; bound parameters; one transaction per package.
   Register the module so it starts with the server without delaying boot. Re-run both red suites green, then `pnpm typecheck`.
-- [ ] Build `test/coverage-ingest-smoke.mjs`: a random temporary `AM_HOME` and a throwaway Compose project name (its own `db` volume),
+- [x] Build `test/coverage-ingest-smoke.mjs`: a random temporary `AM_HOME` and a throwaway Compose project name (its own `db` volume),
   `docker compose up` of `db` and `server` only. From the host, stage a package with the real `stagePackage`; leave a second one
   half-staged (a `.staging-*` directory, then a final-named directory without manifest); kill the server container mid-ingest of a third
   (a package large enough to observe, or an injected delay through an env seam); restart. Assert by read-only `psql` in the `db` container:
   each complete run present exactly once with all child rows, the half-staged ones absent and still on disk, removed packages gone from
   the host's view, and an identical restage unchanged. Tear down the project and its volume. Never point Compose at the production home.
-- [ ] Run `node test/coverage-ingest-smoke.mjs` on the developer's Docker Desktop. Expect exactly-once ingest. Lack of Docker means pending
+- [x] Run `node test/coverage-ingest-smoke.mjs` on the developer's Docker Desktop. Expect exactly-once ingest. Lack of Docker means pending
   platform verification; any partial or double run stops the plan.
-- [ ] Commit `feat(coverage): stage evidence packages and ingest them into PostgreSQL`.
+- [x] Commit `feat(coverage): stage evidence packages and ingest them into PostgreSQL`.
 
 ### Task 2 — Capture inventory, selection reasons and dispatch
 
@@ -125,16 +125,16 @@ assignments and actual_inputs. `saveDispatch(state,dispatchFacts)` records actua
 `planningDigest(inputs): string` in plan-facts hashes the canonical spec 4 projection for both phases, including tier, forced full,
 budget policy, baseline, templates and selection overrides. Normalize arrays only where order has no scheduling effect.
 
-- [ ] **Red.** Compare uninstrumented and instrumented scopes with fixed now. Assert identical selected paths, order and charges.
+- [x] **Red.** Compare uninstrumented and instrumented scopes with fixed now. Assert identical selected paths, order and charges.
   Cover first run, full, missing/invalid ledger, docs freshness, stale template, listed, dirty baseline, dependency edges,
   six-shard trimming, zero-cost non-hits, empty and census-only dimensions and unchanged resume.
   A mismatched cached dispatch produces an issue. Confirm no new paths appear in the model-facing census or prompts.
-- [ ] Test an unreadable root, a readable sibling beside an unreadable subtree, and an empty successful walk. Inject read errors so
+- [x] Test an unreadable root, a readable sibling beside an unreadable subtree, and an empty successful walk. Inject read errors so
   the test holds for privileged users. Test equal fingerprints across new run labels and distinct digests per changed planning input.
-- [ ] Run `node --test skills/audit/test/{plan-facts,scope,dispatch,census}.test.mjs`. Confirm absent plan capture.
-- [ ] Test two live invocations, a crashed owner, a stale token, colliding state paths and independent worktrees.
+- [x] Run `node --test skills/audit/test/{plan-facts,scope,dispatch,census}.test.mjs`. Confirm absent plan capture.
+- [x] Test two live invocations, a crashed owner, a stale token, colliding state paths and independent worktrees.
   Run `node --test skills/audit/test/state-owner.test.mjs` and confirm the missing ownership check.
-- [ ] Modify `skills/audit/test/cli.test.mjs` per Global Constraints. Before manifest access call
+- [x] Modify `skills/audit/test/cli.test.mjs` per Global Constraints. Before manifest access call
   `state-owner.mjs claim --state <dir> --invoked-at <path>`. The CLI finds the owner itself per spec 3.3: walk `ps -o ppid=,lstart=,comm=`
   from its parent to the first ancestor that outlives the Bash call, `lstart` as start identity, no match meaning unverifiable.
   Inject the process table in tests. Add `release-claim --state <dir> --token <token>` and print it in the blocked-takeover message.
@@ -144,10 +144,10 @@ budget policy, baseline, templates and selection overrides. Normalize arrays onl
   Verify ownership inside cleanup and hold the claim through deletion, then release. On pause release without deleting state.
   Race a contender between the final check and deletion. Refuse stale release after succession. Test distinct physical invocation
   paths that flatten to the same state key. Run `node --test skills/audit/test/{cli,state-owner}.test.mjs` and require both green.
-- [ ] Add destination claim and release to the same CLI using `--destination <resolved package>`. Guard step 6 before path selection
+- [x] Add destination claim and release to the same CLI using `--destination <resolved package>`. Guard step 6 before path selection
   through ledger and preview, including quick, interrupted and resumed runs. Race a root selecting a package against the direct package
   invocation. Assert no duplicate slot or lost ledger update, refusal for a resumed slot taken by another run and independent worktrees.
-- [ ] Implement optional `census.mjs --inventory-out <state/inventory.json>` and wire step 1. Surface inner walk failures privately
+- [x] Implement optional `census.mjs --inventory-out <state/inventory.json>` and wire step 1. Surface inner walk failures privately
   as partial and root failures as unavailable. Keep public census output unchanged. Carry status through publication and suppress
   previews that rely on missing inventory. Store nullable `tests_override` and `census_only` in the dimensions rows for both phases.
   Write `testsOverride` into manifest.json at SKILL.md step 2: true when the user named `tests`, false when `tests` runs unnamed,
@@ -155,13 +155,13 @@ budget policy, baseline, templates and selection overrides. Normalize arrays onl
   Add a scope observer at the existing classification branches and join final buckets by path after budgeting. Save
   `$STATE/plan.json` and `$STATE/evidence-id.txt` once, alongside the scope. Guard against interrupted creation or stale identity on resume.
   Compute SHA-256 from the same raw bytes used for counts. Include census-only paths in inventory with unknown digest when unmeasured.
-- [ ] Record created/reused/missing dispatches in `$STATE/dispatch-facts.json` even when only some dimensions complete.
+- [x] Record created/reused/missing dispatches in `$STATE/dispatch-facts.json` even when only some dimensions complete.
   Persist original list identity and dispatch byte digest at creation. Rehash the kept file on reuse and compare the saved list
   with the frozen plan. Preserve kept bytes. Test edited and unchanged siblings together and flag unverifiable legacy dispatches.
   Use `budget.mjs` exports for all limits and cost. No second bucket implementation.
-- [ ] Repeat the four suites. Expect prompt snapshots and existing scope assertions unchanged. Run
+- [x] Repeat the four suites. Expect prompt snapshots and existing scope assertions unchanged. Run
   `node --test skills/audit/test/{skill-doc,budget}.test.mjs` for CLI wording and policy invariants.
-- [ ] Commit `feat(audit): record planned files and dispatch decisions`.
+- [x] Commit `feat(audit): record planned files and dispatch decisions`.
 
 ### Task 3 — Preserve individual observations and attempts
 
@@ -170,23 +170,23 @@ Create `skills/audit/attempt.mjs` and `skills/audit/test/attempt.test.mjs`.
 
 **Interfaces:** `readSpans(jsonl,{...options,onEvent?,onIssue?})` keeps its Map return.
 `captureAttempt({state,agentId,role,dispatchKey,attempt,accepted,repo,jsonl}): Attempt` produces agent, events, event_files,
-spans and issues. `attempt.mjs --state <dir> --agent <id> --role <auditor|skeptic> --attempt <n> [--dim <dispatchKey>] [--accepted]`
+spans and issues. `attempt.mjs --state <dir> --agent <id> --role <auditor|skeptic> --attempt <n> --repo <root> [--dim <dispatchKey>] [--accepted]`
 resolves the transcript via `findTranscript`. A missing transcript records missing evidence. Never accept arbitrary transcript paths in the CLI.
 
-- [ ] **Red.** Feed numbered reads 1–100, 50–150, 1–100. Assert three events, 301 occurrences, legacy union 1–150.
+- [x] **Red.** Feed numbered reads 1–100, 50–150, 1–100. Assert three events, 301 occurrences, legacy union 1–150.
   Replay a tool id across compaction and expect no new event. Test missing and conflicting ids, an id reused by another agent,
   and equal ranges with distinct ids. Assert issue codes, counts and unchanged ledger output. Test 1,2,9 as two observed bands.
   Include failed, truncated, unpaired, malformed,
   grep-only, empty-file, shell loop, saved output with two retrievals, multiple files in one call, manual fallback, skeptic and retry cases.
   Assert usage deduplicates message ids and no command, output, absolute path or sample secret survives in the serialized attempt.
-- [ ] Run `node --test skills/audit/test/{attempt,reads,checkpoint}.test.mjs`. Confirm events are missing.
-- [ ] Emit attributed fragments before union, splitting numbered gaps for evidence only. Keep the existing ledger parser's output
+- [x] Run `node --test skills/audit/test/{attempt,reads,checkpoint}.test.mjs`. Confirm events are missing.
+- [x] Emit attributed fragments before union, splitting numbered gaps for evidence only. Keep the existing ledger parser's output
   byte-compatible. Track unsupported or ambiguous results as issues. Deduplicate only identical logical calls. Use `transcriptUsage`.
-- [ ] In successful deep checkpoints persist attempts atomically under `$STATE/attempts/` using validated agent ids.
+- [x] In successful deep checkpoints persist attempts atomically under `$STATE/attempts/` using validated agent ids.
   Add CLI calls for returned skeptics, usage-limited attempts and manual replies. Preserve the existing `agents.json` cost and
   `spans/` paths. If no id exists, reconcile expected dispatches with available evidence and mark the gap.
-- [ ] Repeat the three suites plus `node --test skills/audit/test/skill-doc.test.mjs`. Assert no second charge after resume.
-- [ ] Commit `feat(audit): preserve pre-merge read events and evidence gaps`.
+- [x] Repeat the three suites plus `node --test skills/audit/test/skill-doc.test.mjs`. Assert no second charge after resume.
+- [x] Commit `feat(audit): preserve pre-merge read events and evidence gaps`.
 
 ### Task 4 — Generate the actual next deep plan
 
@@ -197,7 +197,7 @@ Modify `skills/audit/{plan-facts,scope}.mjs`.
 `normalizePlan(scope,facts): NormalizedPlan`. Consume Task 2's `planningDigest`. Preview contains status, reasons, next_inputs,
 dimensions, decisions, shards and assignments. Actual and next plans use the same normalized fields.
 
-- [ ] **Red.** Build a hand-checked clean repo with four independent 100-line files `a.ts`, `b.ts`, `c.ts` and `d.ts`,
+- [x] **Red.** Build a hand-checked clean repo with four independent 100-line files `a.ts`, `b.ts`, `c.ts` and `d.ts`,
   the bugs dimension, same date, no edges. Read 100, 50, 49 and 0 lines respectively, all dispatched and reporting.
   After the first full audit expect a and b read, c and d listed. Next ordinary delta backfills c and d, samples a
   (15% of 200 eligible lines, alphabetical tie), skips b and charges 300 lines. Assert exact sorted shard [a,c,d].
@@ -206,14 +206,14 @@ dimensions, decisions, shards and assignments. Actual and next plans use the sam
   A HEAD move whose commit touches only `audits/` keeps an equal fingerprint (spec 4 Git state); one touching a scoped path does not.
   Test a legacy manifest without the override field. Its effective forecast is unavailable even when the planner yields raw shards.
   Check a forced full actual plan cannot match a normal preview even when all other inputs match.
-- [ ] Run `node --test skills/audit/test/next-plan.test.mjs`. Expect missing preview.
-- [ ] Implement spec 4. Read back the committed ledger, compare its bytes to `serializeLedger(after)`, call `capturePlan` with
+- [x] Run `node --test skills/audit/test/next-plan.test.mjs`. Expect missing preview.
+- [x] Implement spec 4. Read back the committed ledger, compare its bytes to `serializeLedger(after)`, call `capturePlan` with
   `full:false` and `tier:"deep"`, phase next. Reuse Task 2's fingerprint. Apply the saved override to the no-test-infrastructure
   rule in both phases. Keep raw scheduler shards for comparison and exclude census-only rows from effective agent work.
-- [ ] Re-read the ledger fingerprint and checkout markers after planning. On drift discard predicted rows, keep status and reasons.
+- [x] Re-read the ledger fingerprint and checkout markers after planning. On drift discard predicted rows, keep status and reasons.
   Assert inputs were not mutated, no agent processes launched, no checkout writes and no state reuse.
-- [ ] Run `node --test skills/audit/test/{next-plan,scope,budget,record}.test.mjs`. Expect all green.
-- [ ] Commit `feat(audit): predict ordinary deep scheduling from the written ledger`.
+- [x] Run `node --test skills/audit/test/{next-plan,scope,budget,record}.test.mjs`. Expect all green.
+- [x] Commit `feat(audit): predict ordinary deep scheduling from the written ledger`.
 
 ### Task 5 — Bind the report and publish safely
 
@@ -226,41 +226,41 @@ Modify `docs/subsystems/run-json.md` and `skills/audit/test/contract-docs.test.m
 and `evidence.mjs recover-ledger <uuid> --repo <dir>`.
 Use Tasks 1–4. The board derives no paths from UUIDs.
 
-- [ ] **Red.** Exercise dry-run, successful report, skipped ledger, failed write, failed preview,
+- [x] **Red.** Exercise dry-run, successful report, skipped ledger, failed write, failed preview,
   board stopped (the package waits in `pending/`), conflicting UUID,
   resumed publication and a restage after a crash. Assert two same-second runs in separate states have different UUIDs. Check pre-feature run JSON
   modulo the optional UUID, unchanged report rendering, ledger bytes, grades, exit status, no evidence from quick/imported runs.
-- [ ] Add the optional checked `evidenceId` header to the run contract first. Update the sorted checked-header assertion and
+- [x] Add the optional checked `evidenceId` header to the run contract first. Update the sorted checked-header assertion and
   `CHECKED` invalid-value mutator. Test absent, valid and malformed UUIDs.
-- [ ] Run `node --test skills/audit/test/{evidence,runjson,record,run-schema,contract-docs}.test.mjs`. Confirm missing publication and validation.
-- [ ] Validate an optional canonical UUID in run schema and propagate through `buildRun` from private state. Require the report
+- [x] Run `node --test skills/audit/test/{evidence,runjson,record,run-schema,contract-docs}.test.mjs`. Confirm missing publication and validation.
+- [x] Validate an optional canonical UUID in run schema and propagate through `buildRun` from private state. Require the report
   in `report-path.txt` to resolve to the matching sibling record before publication. Keep legacy runs readable.
-- [ ] Inject termination before and after ledger replacement and package staging. Test failed staging, checkout drift on retry,
+- [x] Inject termination before and after ledger replacement and package staging. Test failed staging, checkout drift on retry,
   conflict with another ledger, matching recovery and attempts differing only in dispatch or transcript digest.
   Verify each refusal preserves the original and step 7 cannot erase the last durable copy.
-- [ ] Implement the private journal in spec 3.3 before real ledger replacement. Update resume and cleanup in SKILL.md steps 0, 6 and 7.
-- [ ] Keep a separate failed-ledger journal after staging per spec 3.3. Test failure with a valid old ledger, cleanup, process
+- [x] Implement the private journal in spec 3.3 before real ledger replacement. Update resume and cleanup in SKILL.md steps 0, 6 and 7.
+- [x] Keep a separate failed-ledger journal after staging per spec 3.3. Test failure with a valid old ledger, cleanup, process
   restart and explicit recovery under the destination claim. Assert staging alone never touches the ledger, conflicting bytes retain
   recovery inputs, and a delayed failure cannot downgrade a successful recovery.
   Guard restart using prior and intended digests, freeze facts before publication and suppress stale preview reconstruction.
   Persist and verify the attempt digest. Capture ledger failure even when returning the existing nonzero exit. Never publish from `--dry-run`.
-- [ ] Join decisions, actual dispatches, attempts and credited entries. Compare dry-run stats before overwriting. Preserve ledger numerator,
+- [x] Join decisions, actual dispatches, attempts and credited entries. Compare dry-run stats before overwriting. Preserve ledger numerator,
   expected disposition, exception and mismatch codes from original accepted spans. Test a 100-line file with numbered lines 1 and 50,
   expecting two observed lines and 50 ledger lines without a discrepancy. Deliberately alter the credited outcome to prove detection.
-- [ ] Per spec 3.1, re-hash each captured file's raw bytes and length at finalization against the scope-time values. Set `version_state`
+- [x] Per spec 3.1, re-hash each captured file's raw bytes and length at finalization against the scope-time values. Set `version_state`
   to `confirmed` or `uncertain` (changed or missing, with an issue code naming which). Red test: between scope and finalization edit one
   file and delete another of three; expect two `uncertain` rows with distinct codes and one `confirmed`. Tasks 8 and 11 consume this state.
-- [ ] Implement staging and recovery from spec 3.3 on Task 1's `stagePackage`. Write only sanitized facts and the project key; stage an
+- [x] Implement staging and recovery from spec 3.3 on Task 1's `stagePackage`. Write only sanitized facts and the project key; stage an
   `upgrade-<uuid>-<attempt>` package only after verifying the dispatch and attempt digest. Interruption after staging but before cleanup
   restages the same facts: `unchanged` while the package is still pending, `staged` once it was ingested, which the ingester then applies
   as an identical no-op. Test both, and that the database ends with one run. Write the preview snapshot to `coverage/previews/<uuid>.json` before the run
   package. Extend Task 1's server suite with
   the `upgrade` rules: applied only with the same attempt digest, increments `revision`, never downgrades. `evidence.mjs status` reads
   files only.
-- [ ] Repeat the red suites, `pnpm run test:app --runInBand --runTestsByPath test/server/coverage-ingest.test.ts` and
+- [x] Repeat the red suites, `pnpm run test:app --runInBand --runTestsByPath test/server/coverage-ingest.test.ts` and
   `node --test skills/audit/test/{render-report,reconcile-land,module-graph,skill-doc}.test.mjs`.
   Expect matching UUID after report renumbering and no new permanent files in the audited checkout.
-- [ ] Commit `feat(audit): publish completed audit evidence with resumable failure handling`.
+- [x] Commit `feat(audit): publish completed audit evidence with resumable failure handling`.
 
 ### Task 6 — Verify the prediction with no agents
 
@@ -270,7 +270,7 @@ Modify `skills/audit/{scope,next-plan}.mjs` only for stable plan export and comp
 **Interfaces:** `comparePlans(expected,actual): {status,diffs}`, status `match|mismatch|stale|unavailable`.
 `node skills/audit/verify-preview.mjs <repo> --evidence <uuid> [--json]`. Exit 0/1/2 per spec 4.
 
-- [ ] **Red.** Run the audit scripts with a clean temporary git checkout, deterministic transcripts, an initially absent ledger,
+- [x] **Red.** Run the audit scripts with a clean temporary git checkout, deterministic transcripts, an initially absent ledger,
   a committed README and several independent source files. Confirm a forced full first run followed by planning produces a delta.
   Alter one expected shard in the test preview snapshot and require exit 1 plus the path and both decisions. Edit a source, template,
   doc input or ledger and require exit 2. Compare the tree, ledger bytes, preview snapshot and original state before and after verification.
@@ -278,17 +278,17 @@ Modify `skills/audit/{scope,next-plan}.mjs` only for stable plan export and comp
   Run the exact installed-plugin command `node "$AUDIT/verify-preview.mjs" . --evidence <uuid>` from a separate checkout with a space
   in the absolute skill directory supplied as `AUDIT`. Keep the repo-relative spelling above for development only.
   After private state cleanup, verify true, false and unknown tests overrides using only saved dimension fields and fresh census data.
-- [ ] Run `node --test skills/audit/test/verify-preview.test.mjs`. Confirm the command is missing.
-- [ ] Set `GIT_OPTIONAL_LOCKS=0` before project or report resolution and inherit it in every child. Resolve the matching UUID
+- [x] Run `node --test skills/audit/test/verify-preview.test.mjs`. Confirm the command is missing.
+- [x] Set `GIT_OPTIONAL_LOCKS=0` before project or report resolution and inherit it in every child. Resolve the matching UUID
   and run a fresh census and the actual scope CLI with
   `AUDIT_KNIP_BIN` and `AUDIT_JSCPD_BIN` empty, no trusted mode, external measurements or model invocation. Use a disposable
   `mkdtemp` state outside the project. Suppress optional permanent capture in check mode. Clean up only that temporary directory.
-- [ ] Read the fresh scope and plan facts. Compare fingerprints first. Then compare every normalized bucket, reason, charge and
+- [x] Read the fresh scope and plan facts. Compare fingerprints first. Then compare every normalized bucket, reason, charge and
   ordered shard against the preview snapshot, including missing and extra files. Never open the database or call the board. Output compact counts and up to 20
   differing paths or all in JSON.
   Avoid calling `previewNext` in the check path. Assert zero agent spawns and no retained changes in private or project state.
-- [ ] Run `node --test skills/audit/test/{verify-preview,next-plan,evidence}.test.mjs`. Expect all green.
-- [ ] Commit `feat(audit): verify a saved preview with a fresh planning pass`.
+- [x] Run `node --test skills/audit/test/{verify-preview,next-plan,evidence}.test.mjs`. Expect all green.
+- [x] Commit `feat(audit): verify a saved preview with a fresh planning pass`.
 
 ### Task 7 — Link improvement rounds, reuse and sessions
 
@@ -300,23 +300,23 @@ Test `skills/improve/test/{loop-round,loop-steps}.test.mjs`, `skills/audit/test/
 **Interfaces:** `linkRound({repo,scope,e,loopId,n,reused,final,sessionId}): void` stages a `round-<loopId>-<n>` package.
 Use `run.evidenceId` already read from the selected audit commit and `loop.loopId`, never match by date.
 
-- [ ] **Red.** One deep report, reused in a later round, two round references, one evidence UUID and unchanged event count.
+- [x] **Red.** One deep report, reused in a later round, two round references, one evidence UUID and unchanged event count.
   Cover final audit-only round, killed/resumed driver, missing session, valid pre-feature report, board stopped, a link staged before its run is ingested,
   linked worktree
   removal and reconciliation that renames the audit file. No change to merge, stop, cleanup or score decisions.
-- [ ] Run `node --test skills/improve/test/{loop-round,loop-steps}.test.mjs skills/audit/test/evidence.test.mjs`. Expect missing links.
-- [ ] Load `linkRound` from the optional `../audit/evidence.mjs` with a guarded dynamic import only when a UUID exists.
+- [x] Run `node --test skills/improve/test/{loop-round,loop-steps}.test.mjs skills/audit/test/evidence.test.mjs`. Expect missing links.
+- [x] Load `linkRound` from the optional `../audit/evidence.mjs` with a guarded dynamic import only when a UUID exists.
   Test missing integration leaves driver operation intact. After `playRound` assembles the entry, stage the link; the ingester inserts
   it insert-or-identical and keeps it when its run is absent (spec 3.4 `rounds`).
   Use the canonical registered path from the driver and validate against the run. Read the validated `round.reused` boolean.
   Failures emit a warning and leave the round result untouched. Never assume a fix or CI session is the audit session.
-- [ ] Document optional `step.auditSession` first. Save the audit session id in the driver's onSession callback only for the round audit.
+- [x] Document optional `step.auditSession` first. Save the audit session id in the driver's onSession callback only for the round audit.
   Never overwrite it during CI, resolve or a resumed round without a new audit. Reuse keeps the earlier audit's own session.
   Test distinct audit, CI, resolve and reuse ids and missing ids. Assert the exact parent link or unknown. Preserve existing box behavior.
   Verify `--no-trace` captures coverage. Re-run the red suites plus
   `node --test skills/improve/test/loop.test.mjs skills/audit/test/module-graph.test.mjs` and
   `pnpm run test:app --runInBand --runTestsByPath test/server/coverage-ingest.test.ts`.
-- [ ] Commit `feat(improve): associate local evidence with measured rounds`.
+- [x] Commit `feat(improve): associate local evidence with measured rounds`.
 
 ### Checkpoint A — Prove capture and the preview, then open PR A
 

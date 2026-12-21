@@ -94,8 +94,10 @@ test("first run, full and a missing, invalid or foreign ledger: identical scope,
     [{ missing: true }, false, "no_ledger"], [{ missing: true }, true, "full_requested"], [{ unusable: "invalid JSON" }, false, "ledger_unreadable"],
     [{ unusable: "merge-conflict markers" }, false, "ledger_unreadable"], [{ unusable: "scope differs" }, false, "ledger_scope_differs"],
   ];
+  const statusOf = { "invalid JSON": "invalid_json", "merge-conflict markers": "merge_conflict", "scope differs": "scope_differs" };
   for (const [ledgerResult, full, code] of cases) {
     const { facts } = both(dir, ledgerResult, { dims: ["bugs"], full });
+    assert.equal(facts.run.ledger_status, ledgerResult.missing ? "missing" : statusOf[ledgerResult.unusable], `ledger_status for ${JSON.stringify(ledgerResult)}`);
     const rows = Object.values(rowsOf(facts, "bugs"));
     assert.ok(rows.length >= 3);
     for (const row of rows) assert.deepEqual([row.initial_reason, row.cause, row.bucket], [code, code, "unread"]);
@@ -125,6 +127,13 @@ test("a changed file, a stale rubric, a shallower tier, a listed file and a new 
   assert.deepEqual(at("src/new.ts"), ["first_review", "no_entry", "unread"]);
   assert.deepEqual([rows["src/d.ts"].prior_kind, rows["src/d.ts"].prior_run, rows["src/d.ts"].prior_tier], ["read", run, "deep"]);
   assert.equal(rows["src/new.ts"].prior_run, null);
+  assert.deepEqual([rows["src/d.ts"].prior_version, rows["src/d.ts"].prior_tpl], [entries["src/d.ts"].bugs.v, entries["src/d.ts"].bugs.tpl]);
+  assert.equal(rows["src/b.ts"].prior_tpl, "old-template");
+  assert.equal(rows["src/new.ts"].prior_version, null);
+  assert.equal(rows["src/new.ts"].prior_tpl, null);
+  const fileId = facts.decisions.find((d) => d === rows["src/d.ts"]).file_id;
+  const fileVersion = facts.files.find((f) => f.file_id === fileId).version;
+  assert.ok(fileVersion && fileVersion !== rows["src/d.ts"].prior_version, "the file row carries the current version, the decision row the prior one");
   assert.ok(["sample", "valid_skip"].includes(rows["src/a.ts"].initial_reason), "a valid review ends as a sample or a skip");
 });
 
@@ -289,7 +298,7 @@ test("model-facing census output is unchanged by the inventory callback and carr
 function baseInputs() {
   return planningInputs({
     tier: "deep", full: false, dims: ["bugs", "docs"], testsOverride: null, censusOnly: { bugs: false, docs: false },
-    scopeLists: { bugs: { files: ["a.ts", "b.ts"], hits: [] }, docs: { files: ["x.md"], hits: [] } }, docs: [{ path: "x.md", sync: "current", overBudget: false }],
+    scopeLists: { bugs: { files: ["a.ts", "b.ts"], hits: [] }, docs: { files: ["x.md"], hits: [] } }, docs: [{ path: "x.md", sync: "current", overBudget: false }, { path: "y.md", sync: "stale", overBudget: false }],
     versions: { "a.ts": "v1", "b.ts": "v2" }, lines: { "a.ts": 3, "b.ts": 4 }, templates: { bugs: "t1", docs: "t2" }, git: { inGit: true, dirty: false, tree: "tree1" },
     ledger: { status: "ok", digest: "l1" }, baseline: { r1: "known" },
   });
@@ -300,6 +309,7 @@ test("planningDigest: equal for equal inputs and for reordered sets, distinct fo
   assert.match(base, /^[0-9a-f]{64}$/);
   const shuffled = baseInputs();
   shuffled.dims.reverse();
+  shuffled.docs.reverse();
   shuffled.scopeLists.bugs.files.reverse();
   shuffled.scopeLists.bugs.hits.reverse();
   assert.equal(planningDigest(shuffled), base);

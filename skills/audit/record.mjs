@@ -192,11 +192,11 @@ const readJsonOr = (file, fallback) => {
 
 /**
  * The next-plan preview (next-plan.mjs) of this state's scope against `after`, the ledger the run wrote. finalizeRun passes the journal's frozen intended
- * ledger, so a resumed finalization plans from the same ledger a crash-free one did.
+ * ledger, so a resumed finalization plans from the same ledger a crash-free one did. Throws on an unreadable census.json (finalizeRun marks the preview failed).
  */
 export function previewFor({ repoRoot, state, scope, after, now }) {
   return previewNext({
-    repoRoot, scope, census: readJsonOr(path.join(state, "census.json"), {}), inventory: readInventory(state), after,
+    repoRoot, scope, census: JSON.parse(fs.readFileSync(path.join(state, "census.json"), "utf8")), inventory: readInventory(state), after,
     dimensionsMd: () => fs.readFileSync(DIMENSIONS_MD, "utf8"), now, testsOverride: readTestsOverride(state), dims: Object.keys(scope.dims),
   });
 }

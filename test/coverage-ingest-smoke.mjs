@@ -5,8 +5,8 @@
 //   node test/coverage-ingest-smoke.mjs
 //
 // It runs its own Compose project (am-smoke-<random>, so its own containers and volumes, the db volume included) against a fresh temporary AM_HOME
-// and projects root, starts only `db` and `server`, and tears the project and its volumes down at the end, pass or fail. It refuses to run against
-// the real home. Exit 0 passes, 1 fails (a partial or double run included), 3 means Docker is not available.
+// and projects root, starts only `db` and `server`, and tears the project and its volumes down at the end, pass or fail. Every Compose call passes the
+// temporary AM_HOME, so the real home is never touched. Exit 0 passes, 1 fails (a partial or double run included), 3 means Docker is not available.
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
@@ -26,9 +26,7 @@ const OVERRIDE = path.join(TMP, "compose.override.yml");
 const CHILD_TABLES = ["files", "dimensions", "decisions", "shards", "assignments", "agents", "events", "event_files", "spans", "issues"];
 const DELAY_MS = 60_000;
 
-for (const real of [path.join(os.homedir(), ".audit-manager"), process.env.AM_HOME].filter(Boolean)) {
-  if (fs.existsSync(real) && fs.realpathSync(real) === HOME) throw new Error("refusing to run against the real audit-manager home");
-}
+// HOME is a fresh temporary directory, so it can never be the real home; a guard comparing the two could not fire. Every Compose call below passes it as AM_HOME.
 fs.mkdirSync(HOME, { mode: 0o700 });
 fs.mkdirSync(PROJECTS);
 // The delay reaches the server only through this file, so the base compose file carries no test seam.
@@ -124,6 +122,17 @@ async function main() {
   fs.writeFileSync(path.join(pending, ".staging-smoke", "facts.json"), JSON.stringify(batch(HALF)), { mode: 0o600 });
   fs.mkdirSync(path.join(pending, `run-${HALF}`), { mode: 0o700 });
   fs.writeFileSync(path.join(pending, `run-${HALF}`, "facts.json"), JSON.stringify(batch(HALF)), { mode: 0o600 });
+  // The ingester leaves a manifest-less package alone only for INCOMPLETE_GRACE_MS (10 min from the directory's mtime), and steps 3 and 4 may wait up
+  // to 300 s each, so keep the mtime fresh while they run: a slow Docker run must not reject it for a reason unrelated to exactly-once ingest.
+  const keepFresh = setInterval(() => {
+    const now = new Date();
+    try {
+      fs.utimesSync(path.join(pending, `run-${HALF}`), now, now);
+    } catch {
+      // already moved: step 5's assertions report it
+    }
+  }, 30_000);
+  keepFresh.unref();
 
   // 3. Kill the server while it holds C's transaction open (the delay seam sleeps after the inserts, before COMMIT).
   env.AM_SMOKE_DELAY_MS = String(DELAY_MS);
@@ -143,6 +152,7 @@ async function main() {
   expectEq("A still stored exactly once", counts(A), EXPECTED);
 
   // 5. The half-staged packages are untouched on disk and absent from the database.
+  clearInterval(keepFresh);
   expectEq("half-staged .staging-* still on disk", fs.readdirSync(path.join(pending, ".staging-smoke")), ["facts.json"]);
   expectEq("final-named package without a manifest still on disk", fs.readdirSync(path.join(pending, `run-${HALF}`)), ["facts.json"]);
   expectEq("half-staged run absent from the database", counts(HALF).runs, 0);

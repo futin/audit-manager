@@ -8,7 +8,8 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { claimDestination, claimState as claimStateAt, cleanupState, findOwner as findOwnerAt, main, ownerStatus, physicalPath, readProcess, releaseClaim, releaseRun } from "../state-owner.mjs";
+import { withFileLock } from "../file-lock.mjs";
+import { processStartedAt, claimDestination, claimState as claimStateAt, cleanupState, findOwner as findOwnerAt, main, ownerStatus, physicalPath, readProcess, releaseClaim, releaseRun } from "../state-owner.mjs";
 
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "state-owner.mjs");
 const T0 = "Mon Dec 21 09:00:00 2026";
@@ -82,9 +83,19 @@ test("the real ps reader sees this process, and nothing at an unused pid", () =>
   const me = readProcess(process.pid);
   assert.equal(me.ppid, process.ppid);
   assert.match(me.lstart, /\d{2}:\d{2}:\d{2} \d{4}$/);
-  assert.equal(readProcess(2 ** 22 + 12345), null);
+  const gone = spawnSync(process.execPath, ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout; // a pid that just exited
+  assert.equal(readProcess(Number(gone)), null);
+  assert.throws(() => readProcess(2 ** 22 + 12345), /ps exited 1/); // an invalid pid is ps failing, not a process that is absent
+  assert.ok(Math.abs(me.startedMs - processStartedAt()) < 5000, "startedMs is the UTC start instant");
   ageProcess();
   assert.equal(findOwnerAt({ ppid: process.pid, readProc: readProcess, startedAt: Date.now() }).pid, process.pid);
+});
+
+test("the start time ps prints does not depend on the caller's time zone", () => {
+  const code = `import { readProcess } from ${JSON.stringify(path.join(path.dirname(CLI), "state-owner.mjs"))}; process.stdout.write(readProcess(${process.pid}).lstart);`;
+  const seen = ["Pacific/Auckland", "America/Los_Angeles"].map((TZ) => spawnSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8", env: { ...process.env, TZ } }).stdout);
+  assert.equal(seen[0], readProcess(process.pid).lstart);
+  assert.equal(seen[1], seen[0]);
 });
 
 test("a claim lives outside the state directory and stores the physical invocation path, the owner's pid and start time, and a random token", () => {
@@ -108,6 +119,13 @@ test("two live invocations: the second is blocked, names the first's invocation 
   assert.equal(second.ok, false);
   assert.equal(second.reason, "live");
   assert.equal(second.claim.token, first.token);
+  // what the CLI tells the blocked session: the first's invocation path and owner (pid, command, start time)
+  const log = [];
+  const io = { home: s.home, ppid: 201, readProc: table(procs()), startedAt: CLI_AT, out: (x) => log.push(x), err: (x) => log.push(x) };
+  assert.equal(main(["claim", "--state", s.state, "--invoked-at", s.repo], io), 1);
+  const msg = log.join("");
+  assert.ok(msg.includes(`invoked from: ${s.repo}`), msg);
+  assert.ok(msg.includes(`owner: pid 100 (claude), started ${T0}`), msg);
   assert.equal(releaseRun({ home: s.home, state: s.state, token: first.token }).ok, true);
   assert.equal(claim(s, { ppid: 201 }).ok, true);
 });
@@ -155,6 +173,18 @@ test("a crashed owner (gone, or its pid reused) allows reclaim under a new token
     assert.deepEqual(releaseRun({ home: s.home, state: s.state, token: first.token }), { ok: false, reason: "stale-token" });
     assert.equal(releaseRun({ home: s.home, state: s.state, token: second.token }).ok, true);
   }
+});
+
+test("re-entry needs the same start time as well as the same pid: a new session on a reused pid is a takeover with a new token", () => {
+  const s = setup();
+  const first = claim(s);
+  // pid 100 now belongs to a different process (started at T1) whose Bash-call shell is 101
+  s.table = { ...procs(), 100: { ppid: 1, lstart: T1, comm: "claude" } };
+  const second = claim(s);
+  assert.equal(second.ok, true);
+  assert.equal(second.reclaimed, true);
+  assert.notEqual(second.token, first.token);
+  assert.deepEqual(second.owner, { pid: 100, lstart: T1, comm: "claude" });
 });
 
 test("a stale token cannot clean up or release after succession, and the successor's state stays", () => {
@@ -258,6 +288,28 @@ test("cleanup deletes the state while the claim is held: a contender between the
   assert.deepEqual(fs.readdirSync(path.join(s.home, "claims")).filter((f) => f.endsWith(".json")), []);
   fs.mkdirSync(s.state);
   assert.equal(claim(s, { ppid: 201 }).ok, true);
+});
+
+test("cleanup re-checks the claim after the delete: a successor that took over meanwhile keeps its claim and destination claim", () => {
+  const s = setup();
+  const pkg = mkdtemp("so-pkg-");
+  const first = claim(s);
+  let successor;
+  const out = cleanupState({
+    home: s.home, state: s.state, token: first.token,
+    beforeDelete: () => {
+      assert.equal(releaseClaim({ home: s.home, state: s.state, token: first.token }).ok, true);
+      successor = claim(s, { ppid: 201 });
+      fs.mkdirSync(s.state, { recursive: true });
+      assert.equal(claimDestination({ home: s.home, state: s.state, token: successor.token, destination: pkg, readProc: table(procs()) }).ok, true);
+    },
+  });
+  assert.equal(out.ok, true);
+  assert.equal(successor.ok, true);
+  const names = fs.readdirSync(path.join(s.home, "claims")).filter((f) => f.endsWith(".json"));
+  assert.equal(names.filter((f) => f.startsWith("state-")).length, 1, "the successor's state claim survives");
+  assert.equal(names.filter((f) => f.startsWith("dest-")).length, 1, "the successor's destination claim survives");
+  assert.equal(claim(s, { ppid: 201 }).token, successor.token);
 });
 
 test("cleanup refuses a path outside <home>/audit-state/, the folder itself included, and a pause keeps the state", () => {
@@ -377,6 +429,18 @@ test("cleanup releases the run's destination claims with its state claim", () =>
   assert.equal(dest(b, pkg).ok, true);
 });
 
+test("cleanup drops the run's slot reservation: after cleanup a fresh claim on the same $STATE can reserve the same slot", () => {
+  const { pkg, a } = twoRuns();
+  const slot = path.join(pkg, "audits", "2026-12-21-audit.md");
+  assert.equal(dest(a, pkg, { slot }).ok, true);
+  const repo = mkdtemp("so-again-");
+  assert.equal(cleanupState({ home: a.home, state: a.state, token: a.token }).ok, true);
+  fs.mkdirSync(a.state, { recursive: true });
+  const again = claimState({ home: a.home, state: a.state, invokedAt: repo, ppid: 101, readProc: a.readProc });
+  assert.equal(again.ok, true);
+  assert.deepEqual(dest({ ...a, token: again.token }, pkg, { slot }), { ok: true, token: again.token });
+});
+
 test("racing processes: of several runs claiming one destination at once exactly one wins, and the others are blocked with exit 1", async () => {
   ageProcess();
   const home = mkdtemp("so-home-");
@@ -391,9 +455,25 @@ test("racing processes: of several runs claiming one destination at once exactly
   });
   const codes = await Promise.all(runs.map((r) => new Promise((resolve) => {
     const child = spawn(process.execPath, [CLI, "claim", "--state", r.state, "--token", r.token, "--destination", pkg], { env });
-    child.on("close", resolve);
+    let stderr = "";
+    child.stderr.on("data", (d) => { stderr += d; });
+    child.on("close", (code) => resolve({ code, stderr }));
   })));
-  assert.deepEqual(codes.slice().sort(), [0, 1, 1, 1]);
+  assert.deepEqual(codes.map((c) => c.code).sort(), [0, 1, 1, 1]);
+  // a blocked contender is refused by the destination claim, not by a busy claims lock
+  for (const c of codes.filter((x) => x.code === 1)) assert.match(c.stderr, /blocked: destination/);
+});
+
+test("the destination claim's read and write happen under the claims lock: another taker finds it busy in between", () => {
+  const { pkg, a } = twoRuns();
+  let busy;
+  const r = dest(a, pkg, {
+    beforeWrite: () => {
+      busy = withFileLock(path.join(a.home, "claims", "claims.lock"), () => "taken", { waitMs: 0 }).busy;
+    },
+  });
+  assert.equal(r.ok, true);
+  assert.equal(busy, true, "a second taker got the claims lock between the read of the claim and its write");
 });
 
 test("the CLI end to end as a subprocess: this test process is the verified owner, and cleanup removes the state", () => {

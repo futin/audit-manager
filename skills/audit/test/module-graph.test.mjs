@@ -107,7 +107,12 @@ test("skills/improve/*.mjs import only built-ins, siblings and the eleven allowe
 test("the only other ../audit/ module skills/improve loads is evidence.mjs, by a guarded dynamic import that a missing file survives", () => {
   const dynamic = [];
   for (const f of fs.readdirSync(IMPROVE_DIR).filter((n) => n.endsWith(".mjs"))) {
-    for (const m of fs.readFileSync(path.join(IMPROVE_DIR, f), "utf8").matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g)) dynamic.push([f, m[1]]);
+    const src = fs.readFileSync(path.join(IMPROVE_DIR, f), "utf8");
+    for (const m of src.matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g)) dynamic.push([f, m[1]]);
+    // Any other import( call (template-literal or computed specifier) would slip past the literal match above.
+    const calls = [...src.matchAll(/(?<![\w.])import\s*\(/g)].length;
+    const literal = [...src.matchAll(/\bimport\(\s*["'][^"']+["']\s*\)/g)].length;
+    assert.equal(calls, literal, `${f} has an import() call with a non-literal specifier`);
   }
   assert.deepEqual(dynamic, [["loop-context.mjs", "../audit/evidence.mjs"]]);
 });

@@ -46,7 +46,10 @@ describe('docker-compose.yml', () => {
     const db = code.slice(code.indexOf('  db:'), code.indexOf('  client:'));
     expect(db.some((line) => line.trim() === 'image: postgres:17')).toBe(true);
     expect(db.some((line) => line.trim() === 'ports:')).toBe(false);
-    expect(code.some((line) => line.trim().startsWith('AM_PG_URL: postgres://audit_manager:${AM_PG_PASSWORD:-') && line.includes('@db:5432/'))).toBe(true);
+    // The password rides in PGPASSWORD, never in the URL: a `/`, `#` or `?` in it would make the URL unparseable.
+    expect(code.some((line) => line.trim() === 'AM_PG_URL: postgres://audit_manager@db:5432/audit_manager')).toBe(true);
+    expect(code.some((line) => line.trim().startsWith('PGPASSWORD: ${AM_PG_PASSWORD:-'))).toBe(true);
+    expect(code.some((line) => line.includes('AM_PG_URL') && line.includes('${'))).toBe(false);
   });
 
   it('has no mongo service', () => {

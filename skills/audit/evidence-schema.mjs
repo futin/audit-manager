@@ -72,6 +72,13 @@ function isRelativePosix(p) {
   return !p.split("/").includes("..");
 }
 
+/** True when the date part of an ISO instant names a real calendar day (`Date.parse` rolls `02-30` over to 2 March; PostgreSQL refuses it). */
+function realDay(v) {
+  const [y, m, d] = v.slice(0, 10).split("-").map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+}
+
 const isText = (v) => typeof v === "string" && !v.includes("\0");
 
 /**
@@ -87,7 +94,7 @@ const KINDS = {
     sql: "text",
     info: "text",
     ok: (v) => typeof v === "string" && isRelativePosix(v),
-    check: "@ <> '' AND @ !~ '^[/~]' AND position(chr(92) in @) = 0 AND @ !~ '^[A-Za-z]:' AND @ !~* '^file:' AND @ !~ '(^|/)\\.\\.(/|$)'",
+    check: "@ <> '' AND @ !~ '^[/~]' AND position(chr(92) in @) = 0 AND @ !~ '^[A-Za-z]:(/|$)' AND @ !~* '^file:' AND @ !~ '(^|/)\\.\\.(/|$)'",
   },
   phase: { sql: "text", info: "text", ok: (v) => PHASES.includes(v), check: `@ IN (${PHASES.map((p) => `'${p}'`).join(", ")})` },
   disposition: { sql: "text", info: "text", ok: (v) => DISPOSITIONS.includes(v), check: `@ IN (${DISPOSITIONS.map((p) => `'${p}'`).join(", ")})` },
@@ -96,7 +103,7 @@ const KINDS = {
   count: { sql: "integer", info: "integer", ok: (v) => Number.isSafeInteger(v) && v >= 0 && v <= MAX_ORDINAL, check: "@ >= 0" },
   tokens: { sql: "bigint", info: "bigint", ok: (v) => Number.isSafeInteger(v) && v >= 0, check: `@ BETWEEN 0 AND ${Number.MAX_SAFE_INTEGER}` },
   fraction: { sql: "double precision", info: "double precision", ok: (v) => typeof v === "number" && v >= 0 && v <= 1, check: "@ BETWEEN 0 AND 1" },
-  time: { sql: "timestamp with time zone", info: "timestamp with time zone", ok: (v) => typeof v === "string" && ISO_TIME.test(v) && !Number.isNaN(Date.parse(v)) },
+  time: { sql: "timestamp with time zone", info: "timestamp with time zone", ok: (v) => typeof v === "string" && ISO_TIME.test(v) && !Number.isNaN(Date.parse(v)) && realDay(v) },
 };
 
 /** `{ name, kind, notNull }`. */

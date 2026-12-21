@@ -480,6 +480,27 @@ test("a snapshot without its saved planning parameters is invalid (exit 2), not 
   assert.equal(r.json().status, "invalid");
 });
 
+test("a snapshot whose plan has no dims is invalid (exit 2), never a crash read as a mismatch (exit 1)", () => {
+  const w = direct(ABCD);
+  editSnapshot(w, (s) => {
+    s.plan = {};
+  });
+  const r = verify(w, { args: ["--json"] });
+  assert.equal(r.code, 2, r.out + r.err);
+  assert.equal(r.json().status, "invalid");
+});
+
+test("a snapshot whose plan has an empty dims object is invalid (exit 2), never a match over zero dimensions", () => {
+  const w = direct(ABCD);
+  editSnapshot(w, (s) => {
+    s.plan.dims = {};
+  });
+  const r = verify(w, { args: ["--json"] });
+  assert.equal(r.code, 2, r.out + r.err);
+  assert.equal(r.json().status, "invalid");
+  assert.match(r.json().message, /lists no dimensions/);
+});
+
 test("a shard or bucket mismatch is one row per path: the human output prints at most 20 paths, --json all of them", () => {
   const files = { "README.md": "# fixture\n" };
   for (let i = 0; i < 30; i += 1) files[`src/f${String(i).padStart(2, "0")}.ts`] = hundred(`f${i}`);

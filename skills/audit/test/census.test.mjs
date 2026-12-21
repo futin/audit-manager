@@ -1869,6 +1869,14 @@ test("inventory: an empty successful walk is complete with no paths, not unavail
   assert.deepEqual(found, { paths: [], status: "complete" });
 });
 
+test("inventory: a git census whose file listing fails is unavailable with errors.walk set, not a complete empty repo", () => {
+  const { dir } = makeTmpRepo({ git: true });
+  fs.writeFileSync(path.join(dir, ".git", "index"), "not an index");
+  const { census, found } = inventoryOf(dir);
+  assert.deepEqual(found, { paths: [], status: "unavailable" });
+  assert.ok(census.errors.walk, "the listing failure is recorded");
+});
+
 test("inventory: a git census reports its tracked paths as complete", () => {
   const { dir } = makeTmpRepo({ git: true });
   const { census, found } = inventoryOf(dir);

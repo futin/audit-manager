@@ -34,7 +34,7 @@ const isWrapper = (comm) => WRAPPERS.has(path.basename(comm).replace(/^-/, ""));
 const MAX_HOPS = 64;
 
 /** @typedef {{ pid: number, lstart: string, comm: string }} Owner */
-/** @typedef {(pid: number) => { ppid: number, lstart: string, comm: string } | null} ReadProc  null = no such process; a throw = the table is unreadable */
+/** @typedef {(pid: number) => { ppid: number, lstart: string, comm: string, startedMs?: number } | null} ReadProc  null = no such process; a throw = the table is unreadable */
 
 const sha = (s) => createHash("sha256").update(s).digest("hex").slice(0, 32);
 
@@ -49,18 +49,22 @@ export function physicalPath(p) {
   }
 }
 
-/** One process from `ps -o ppid=,lstart=,comm=`: null when it does not exist, a throw when `ps` itself fails. */
+/**
+ * One process from `ps -o ppid=,lstart=,comm=`: null when it does not exist, a throw when `ps` itself fails. `lstart` is printed in UTC (TZ=UTC), so a start
+ * time is the same string whatever time zone the invoking session runs in; `startedMs` is the same instant for age comparisons.
+ */
 export function readProcess(pid) {
-  const r = spawnSync("ps", ["-o", "ppid=,lstart=,comm=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C" } });
+  const r = spawnSync("ps", ["-o", "ppid=,lstart=,comm=", "-p", String(pid)], { encoding: "utf8", env: { ...process.env, LC_ALL: "C", TZ: "UTC" } });
   if (r.error) throw r.error;
   const line = r.stdout.split("\n").find((l) => l.trim());
   if (!line) {
-    if (r.status === 1 || r.status === 0) return null;
+    // "no such process" is status 1 with nothing on either stream; status 1 with a message (a denied or sandboxed table read) is a failure, not an absence.
+    if (r.status === 0 || (r.status === 1 && !r.stderr.trim())) return null;
     throw new Error(`ps exited ${r.status}: ${r.stderr}`);
   }
   const m = line.trim().match(/^(\d+)\s+(\S+\s+\S+\s+\d+\s+\d+:\d+:\d+\s+\d+)\s+(.+)$/);
   if (!m) throw new Error(`unparseable ps line: ${line}`);
-  return { ppid: Number(m[1]), lstart: m[2], comm: m[3] };
+  return { ppid: Number(m[1]), lstart: m[2], comm: m[3], startedMs: Date.parse(`${m[2]} UTC`) };
 }
 
 /** This process's own start time in ms, the reference an ancestor must predate. */
@@ -84,7 +88,7 @@ export function findOwner({ ppid, readProc, startedAt }) {
       return null;
     }
     if (!proc) return null;
-    const began = Date.parse(proc.lstart);
+    const began = proc.startedMs ?? Date.parse(proc.lstart);
     if (Number.isFinite(began) && !isWrapper(proc.comm) && began < Math.floor(startedAt / 1000) * 1000 - OUTLIVES_MARGIN_MS) return { pid, lstart: proc.lstart, comm: proc.comm };
     pid = proc.ppid;
   }
@@ -195,7 +199,7 @@ export function claimState({ home, state, invokedAt, ppid, readProc, startedAt =
     if (cur) {
       if (cur.invokedAt !== physInvoked) return { ok: false, reason: "collision", claim: cur };
       // The same host session (same pid and start time) re-enters its own claim, e.g. after losing its conversation. The token proves nothing: it sits in
-      // the state directory, where every session on this path can read it.
+      // <AM_HOME>/claims/, which every session of this user can read.
       if (owner && cur.owner && owner.pid === cur.owner.pid && owner.lstart === cur.owner.lstart) return { ok: true, token: cur.token, owner, reclaimed: false };
       const status = ownerStatus(cur.owner, readProc);
       if (status !== "dead") return { ok: false, reason: status, claim: cur };
@@ -212,9 +216,10 @@ const reportSiblings = (md) => [md, md.replace(/\.md$/, ".json")];
 /**
  * Claims the destination `<package>/audits` for the run that holds the state claim `token`, always after that state claim. With `slot` (the report path
  * step 6 chose or resumed) it also checks, under the claim, that the slot still belongs to this run, and records it. Never overwrites an occupied slot.
+ * `beforeWrite` is a test seam between the read of the current claim and the write.
  * @returns {{ ok: true, token: string } | { ok: false, reason: "stale-token" | "live" | "unverifiable" | "slot-taken" | "slot-occupied", claim?: object, slot?: string }}
  */
-export function claimDestination({ home, state, token, destination, slot, readProc }) {
+export function claimDestination({ home, state, token, destination, slot, readProc, beforeWrite }) {
   const physState = physicalPath(state);
   const dest = destinationOf(destination);
   return locked(home, () => {
@@ -226,6 +231,7 @@ export function claimDestination({ home, state, token, destination, slot, readPr
       const status = ownerStatus(cur.owner, readProc);
       if (status !== "dead") return { ok: false, reason: status, claim: cur };
     }
+    beforeWrite?.(); // test seam: between the read of the current claim and the write, still under the claims lock
     const runId = evidenceIdOf(physState);
     if (slot) {
       const slotPath = physicalPath(slot);
@@ -268,16 +274,26 @@ export function releaseRun({ home, state, token, destination }) {
   });
 }
 
-/** True when `token` is the current state claim's for `state`: the proof every `$STATE` mutator (cleanup, evidence.mjs abandon) takes. */
-export function holdsStateClaim({ home, state, token }) {
-  if (typeof token !== "string" || token === "") return false;
+/**
+ * Whether `token` is the current state claim's for `state`: the proof every `$STATE` mutator (cleanup, evidence.mjs abandon) takes. `held` is false on
+ * any doubt; `error` is set when the answer could not be read at all (the claims lock stayed busy, the claim file is unreadable), so a caller can say that
+ * instead of telling the true owner it holds nothing.
+ * @returns {{ held: boolean, error?: string }}
+ */
+export function stateClaimCheck({ home, state, token }) {
+  if (typeof token !== "string" || token === "") return { held: false };
   try {
     const physState = physicalPath(state);
     const file = stateFile(home, physState);
-    return locked(home, () => readJson(file)?.token === token);
-  } catch {
-    return false;
+    return { held: locked(home, () => readJson(file)?.token === token) };
+  } catch (e) {
+    return { held: false, error: e.message };
   }
+}
+
+/** True when `token` is the current state claim's for `state`; false on any doubt (see stateClaimCheck for why it failed). */
+export function holdsStateClaim({ home, state, token }) {
+  return stateClaimCheck({ home, state, token }).held;
 }
 
 /**
@@ -301,6 +317,9 @@ export function cleanupState({ home, state, token, beforeDelete }) {
   locked(home, () => {
     if (readJson(file)?.token !== token) return; // a user's release-claim took over meanwhile: the successor's records are not ours to drop
     for (const f of destClaimsOf(home, token)) fs.rmSync(f, { force: true });
+    // The run's report-slot reservations go with it: $STATE is the same path on the next run, which would otherwise find its own old reservation held by its
+    // own fresh state claim and be refused "slot-taken" for the rest of the day.
+    dropReservations(home, physState);
     fs.rmSync(file, { force: true });
   });
   return { ok: true };

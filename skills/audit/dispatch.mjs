@@ -306,7 +306,12 @@ function main(argv) {
       }
     }
     facts.dims = dispatchStates(facts);
-    saveDispatch(state, facts);
+    // The facts are observability only: a failed save warns and never turns written dispatch files into exit 1.
+    try {
+      saveDispatch(state, facts);
+    } catch (error) {
+      console.error(`dispatch: dispatch facts not saved: ${error && error.message ? error.message : error}`);
+    }
     return status;
   } catch (error) {
     return failure(error);

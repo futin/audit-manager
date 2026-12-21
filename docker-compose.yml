@@ -39,10 +39,12 @@ services:
       AM_AGENTS_URL: ${AM_AGENTS_URL:-http://host.docker.internal:4173}
       AM_AGENTS_PUBLIC_URL: ${AM_AGENTS_PUBLIC_URL:-http://localhost:4173}
       AM_AGENTS_TOKEN: ${AM_AGENTS_TOKEN:-}
-      # The evidence database's writer connection, by service name. The password is a local development default unless AM_PG_PASSWORD is set; `db`
+      # The evidence database's writer connection, by service name. The password is a local development default unless AM_PG_PASSWORD is set; it travels
+      # in PGPASSWORD (pg's fallback when the URL carries none), never in the URL, where a `/`, `#` or `?` in it would make the URL unparseable. `db`
       # publishes no port, so only this network reaches it. The server never waits on it to boot: until it answers, the ingester retries every 5 s and
       # the packages wait in AM_HOME/coverage/pending/.
-      AM_PG_URL: postgres://audit_manager:${AM_PG_PASSWORD:-audit-manager-dev}@db:5432/audit_manager
+      AM_PG_URL: postgres://audit_manager@db:5432/audit_manager
+      PGPASSWORD: ${AM_PG_PASSWORD:-audit-manager-dev}
     # Start order only, never a health condition: legacy routes do not touch the database.
     depends_on:
       - db

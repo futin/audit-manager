@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 import { abandonPublication, assembleBatch, boundReport, finalizeRun, linkRound, publishEvidence, recoverLedger, statusOf, verificationLine } from "../evidence.mjs";
 import { baseBatch, versionCheck, withOutcome } from "../evidence-batch.mjs";
-import { digestOf, readJournal, readRecovery, recoveryDir } from "../evidence-journal.mjs";
+import { digestOf, JOURNAL_FILE, readJournal, readRecovery, recoveryDir, saveJournal } from "../evidence-journal.mjs";
 import { EvidenceError, listPackages, projectKey, stagePackage } from "../evidence-package.mjs";
 import { UUID, parsePackageName, roundProblem, stableJson, upgradeProblem, validateBatch } from "../evidence-schema.mjs";
 import { serializeLedger } from "../ledger.mjs";
@@ -194,7 +194,9 @@ test("successful report: one run package with ledger written and preview availab
   assert.match(run.attempt_digest, /^[0-9a-f]{64}$/);
   assert.equal(readJournal(w.state).stage, "settled");
   assert.ok(fs.existsSync(path.join(w.state, "preview.json")));
-  for (const row of facts.files.filter((f) => facts.decisions.some((d) => d.phase === "actual" && d.file_id === f.file_id))) assert.equal(row.version_state, "confirmed");
+  const scoped = facts.files.filter((f) => facts.decisions.some((d) => d.phase === "actual" && d.file_id === f.file_id));
+  assert.ok(scoped.length > 0, "the scoped files are in the package");
+  for (const row of scoped) assert.equal(row.version_state, "confirmed");
   assert.deepEqual(codes(facts), []);
   assert.doesNotMatch(JSON.stringify(facts), new RegExp(w.root.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), "no absolute path in the package");
   assert.equal((fs.statSync(preview).mode & 0o777).toString(8), "600");
@@ -361,7 +363,9 @@ test("skipped ledger: a dimension without a ledger stages ledger_status skipped,
   assert.equal(facts.runs[0].ledger_status, "skipped");
   assert.equal(facts.runs[0].ledger_digest, null);
   assert.equal(facts.runs[0].preview_status, "skipped");
-  assert.ok(facts.decisions.filter((d) => d.phase === "actual").every((d) => d.exception_code === "ledger_off"));
+  const actual = facts.decisions.filter((d) => d.phase === "actual");
+  assert.ok(actual.length > 0, "the actual decisions are kept when the ledger is off");
+  assert.ok(actual.every((d) => d.exception_code === "ledger_off"));
 });
 
 test("failed write with a valid old ledger: exit 1 as before, old ledger kept, failed package staged, recovery journal holds both texts", (t) => {
@@ -657,6 +661,21 @@ test("abandon: a run whose ledger is already written settles with no recovery jo
   assert.equal(r.code, 0, `a settled, abandoned journal reruns as a no-op: ${r.err}`);
   assert.deepEqual(pendingNames(w), []);
   assert.equal(abandonPublication({ ...claim, state: path.join(w.root, "nowhere") }).ok, false);
+});
+
+test("abandon: an unreadable state claim is reported as such, not as a claim this session does not hold", (t) => {
+  const w = world(t);
+  assert.throws(() => finalize(w, { hooks: crash("afterLedger") }));
+  refuseResume(w);
+  const claims = path.join(w.amHome, "claims");
+  const file = fs.readdirSync(claims).find((n) => /^state-[0-9a-f]+\.json$/.test(n));
+  fs.writeFileSync(path.join(claims, file), "{not json");
+  const journal = readText(path.join(w.state, "publication.json"));
+  const r = abandonPublication({ state: w.state, home: w.amHome, token: w.token });
+  assert.equal(r.ok, false);
+  assert.match(r.message, /could not check the state claim \(unreadable claim file/);
+  assert.doesNotMatch(r.message, /does not hold/);
+  assert.equal(readText(path.join(w.state, "publication.json")), journal);
 });
 
 test("abandon: a healthy resumable journal is refused and left byte for byte as it was", (t) => {
@@ -980,6 +999,36 @@ test("verificationLine: the exact command with the absolute skill directory, quo
   assert.equal(verificationLine(ok), `verify: node "${path.join(fs.realpathSync(SKILL), "verify-preview.mjs")}" . --evidence ${e}`, "default: the installed skill's real directory");
 });
 
+test("verificationLine: an abandoned publication with no preview says so, not that the ledger was not written", () => {
+  const e = "11111111-1111-4111-8111-111111111111";
+  const line = verificationLine({ e, settled: true, preview: null, previewStatus: null, abandoned: true });
+  assert.match(line, /abandoned/);
+  assert.doesNotMatch(line, /ledger was not written/);
+});
+
+test("an unreadable publication journal is never overwritten by a rerun, and statusOf rethrows a directory it cannot read", (t) => {
+  const w = world(t);
+  fs.writeFileSync(path.join(w.state, "publication.json"), "{ truncated");
+  const r = direct(w);
+  assert.equal(r.exit, 1);
+  assert.match(r.error, /cannot be read/);
+  assert.equal(readText(path.join(w.state, "publication.json")), "{ truncated", "the damaged journal is kept as it was");
+  assert.equal(fs.existsSync(w.ledgerFile), false, "no ledger was written");
+  fs.mkdirSync(path.join(w.amHome, "coverage"), { recursive: true });
+  fs.writeFileSync(path.join(w.amHome, "coverage", "recovery"), "not a directory");
+  assert.throws(() => statusOf(w.amHome), (err) => err.code === "ENOTDIR");
+});
+
+test("readRecovery refuses a linked coverage/recovery directory", (t) => {
+  const w = world(t);
+  const real = path.join(w.root, "elsewhere");
+  fs.mkdirSync(path.join(real, w.e), { recursive: true });
+  fs.writeFileSync(path.join(real, w.e, "journal.json"), JSON.stringify({ version: 1, e: w.e, intended: "{}" }));
+  fs.mkdirSync(path.join(w.amHome, "coverage"), { recursive: true });
+  fs.symlinkSync(real, path.join(w.amHome, "coverage", "recovery"));
+  assert.equal(readRecovery(w.amHome, w.e), null);
+});
+
 test("verificationLine: no usable preview prints the evidence id and the reason, never a command", () => {
   const e = "123e4567-e89b-42d3-a456-426614174000";
   const cases = [
@@ -1013,4 +1062,15 @@ test("record.mjs prints the verification line after the ledger line on a settled
   const bad = finalize(f);
   assert.equal(bad.code, 1);
   assert.match(bad.out, new RegExp(`^verify: no preview to verify for evidence ${f.e}: the ledger was not written`));
+});
+
+test("a journal save that fails at the rename leaves no temp file behind", () => {
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), "ev-save-"));
+  try {
+    fs.mkdirSync(path.join(state, JOURNAL_FILE, "child"), { recursive: true }); // a non-empty directory where the journal goes: the rename fails
+    assert.throws(() => saveJournal(state, { state: "intended" }));
+    assert.deepEqual(fs.readdirSync(state).filter((n) => n.endsWith(".tmp")), []);
+  } finally {
+    fs.rmSync(state, { recursive: true, force: true });
+  }
 });

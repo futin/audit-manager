@@ -250,11 +250,28 @@ test("§3c, §4 and the usage-limit stop record every attempt with attempt.mjs, 
   const calls = doc.split("\n").filter((l) => l.includes("attempt.mjs"));
   assert.ok(calls.length >= 3, "attempt.mjs is named for a skeptic, a limit-stopped attempt and a manual reply");
   assert.ok(doc.includes("--role skeptic") && doc.includes("--role auditor"));
-  for (const line of calls.filter((l) => l.includes('"$TOKEN"'))) assert.match(line, /state-owner\.mjs claim/);
+  // Every fenced Bash block that uses "$TOKEN" starts with the claim line, as its first command.
+  assert.match(doc, /every Bash call that uses `"\$TOKEN"`[\s\S]*?starts with that same claim line/);
+  assert.match(doc, /TOKEN=\$\(node "\$CLAUDE_SKILL_DIR\/state-owner\.mjs" claim --state "\$STATE" --invoked-at/);
 });
 
 test("every attempt.mjs call in SKILL.md names the manifest repo, so a package audit files its reads under the right root", () => {
   const calls = doc.split("\n").filter((l) => l.includes("attempt.mjs\" --state"));
   assert.equal(calls.length, 3);
   for (const l of calls) assert.ok(l.includes("--repo <manifest repo>"), l);
+});
+
+test("step 0's differing-scope row gives cleanup's unpublished refusal a branch: finish the old run, never a fresh one or rm -rf", () => {
+  const row = doc.split("\n").find((l) => l.startsWith("| any of the four differs"));
+  assert.ok(row);
+  assert.match(row, /refuses with `unpublished`/);
+  assert.match(row, /record\.mjs/);
+  assert.match(row, /evidence\.mjs" abandon --state "\$STATE" --token "\$TOKEN"/);
+  assert.match(row, /never `rm -rf`/);
+});
+
+test("step 6's early end-the-run exits release the destination", () => {
+  assert.match(doc, /end the run there, after `state-owner\.mjs release --state "\$STATE" --token "\$TOKEN" --destination <package>`/);
+  assert.ok(doc.includes("run step 8's release, and end the run there"));
+  assert.match(doc, /the run there \(after step 8's release\)/);
 });

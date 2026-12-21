@@ -140,6 +140,11 @@ test("grep and filtered output earn zero read coverage but stay attributable as 
   assert.deepEqual(a.events.map((e) => [e.tool_kind, e.outcome]), [["shell", "ok"], ["search", "ok"], ["shell", "ok"]]);
   assert.deepEqual(a.event_files.map((f) => [f.file_id, f.kind]), [[1, "search"], [2, "search"], [1, "filtered"]]);
   assert.deepEqual(a.spans, []);
+  // Only the first pipe stage names files: `head` and `-5` are never read as paths, so no phantom file lands outside the plan.
+  assert.equal(issue(a, "file_not_in_plan"), undefined);
+  const piped = capture(w, jsonl(bash("cat src/a.ts | grep foo src/b.ts"), bash("grep -n -C 2 foo src/a.ts | head -3")));
+  assert.equal(issue(piped, "file_not_in_plan"), undefined);
+  assert.deepEqual(piped.event_files.map((f) => [f.file_id, f.kind]), [[1, "filtered"], [1, "search"]]);
 });
 
 test("a shell loop is one event with a fragment per item, and one call can read several files", (t) => {
@@ -238,6 +243,17 @@ test("persisting is atomic by agent id, replaces on resume and never counts a me
   assert.throws(() => capture(w, text, { attempt: 0 }), /attempt/);
 });
 
+test("loadAttempts skips an attempt of another evidence id and one saved under another agent's name", (t) => {
+  const w = world(t);
+  const text = jsonl(read(w, "src/a.ts", { limit: 3 }));
+  persistAttempt(w.state, capture(w, text, { agentId: "good" }));
+  const dir = path.join(w.state, "attempts");
+  const base = JSON.parse(fs.readFileSync(path.join(dir, "good.json"), "utf8"));
+  fs.writeFileSync(path.join(dir, "foreign.json"), JSON.stringify({ ...base, e: "00000000-0000-4000-8000-000000000000", agent: { ...base.agent, agent_id: "foreign" } }));
+  fs.writeFileSync(path.join(dir, "renamed.json"), JSON.stringify(base));
+  assert.deepEqual(loadAttempts(w.state).map((a) => a.agent.agent_id), ["good"]);
+});
+
 test("missingEvidence names the dispatched shards no accepted attempt covers, and the ones whose transcript was unavailable", (t) => {
   const w = world(t);
   saveDispatch(w.state, { version: 1, dispatches: {
@@ -248,6 +264,8 @@ test("missingEvidence names the dispatched shards no accepted attempt covers, an
   persistAttempt(w.state, capture(w, null, { agentId: "a2", dispatchKey: "db-2of3" }));
   persistAttempt(w.state, capture(w, jsonl(read(w, "src/a.ts", { limit: 3 })), { agentId: "a3", dispatchKey: "db-3of3", accepted: false }));
   persistAttempt(w.state, capture(w, jsonl(read(w, "src/b.ts", { limit: 3 })), { agentId: "sk", role: "skeptic", dispatchKey: undefined, accepted: false }));
+  // A skeptic that carries a shard key (the CLI accepts --dim for one) still fills nothing: only the role check excludes it.
+  persistAttempt(w.state, capture(w, jsonl(read(w, "src/b.ts", { limit: 3 })), { agentId: "sk3", role: "skeptic", dispatchKey: "db-3of3" }));
   const gaps = missingEvidence(w.state).map((g) => [g.code, g.dim, g.k]);
   assert.deepEqual(gaps, [["evidence_unavailable", "db", 2], ["evidence_missing", "db", 3], ["evidence_missing", "docs", null]]);
   assert.deepEqual(missingEvidence(fs.mkdtempSync(path.join(w.dir, "empty-"))).map((g) => g.code), ["dispatch_facts_missing"]);

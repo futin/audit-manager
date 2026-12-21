@@ -181,7 +181,9 @@ test("a non-Git snapshot keeps the actual baseline rules: the saved snapshot dec
   assert.equal(p.status, "available");
   assert.deepEqual(p.plan.dims.bugs.shards, [["a.ts", "c.ts", "d.ts"]]);
   assert.equal(p.plan.dims.bugs.charged, 300);
-  assert.ok(p.decisions.filter((r) => r.baseline_state !== null).every((r) => r.baseline_state === "known"));
+  const stated = p.decisions.filter((r) => r.baseline_state !== null);
+  assert.ok(stated.length > 0, "the non-Git path records a baseline state");
+  assert.ok(stated.every((r) => r.baseline_state === "known"));
   write(env.dir, { "a.ts": hundred("z") });
   const drifted = preview(env);
   assert.deepEqual([drifted.status, reasons(drifted)], ["unavailable", ["content_changed"]], "a non-Git tree has no dirty flag");
@@ -204,7 +206,8 @@ test("grep dimensions: a non-hit costs nothing and keeps its full line count, a 
   assert.equal(rec.get("security").mode, "delta");
   const lines = Object.fromEntries(Object.entries(files).map(([rel, text]) => [rel, text.split("\n").length - 1]));
   assert.deepEqual(lines, { "x.ts": 7, "y.ts": 5, "z.ts": 3 });
-  assert.deepEqual(Object.fromEntries(env.scope.lines ? Object.entries(env.scope.lines) : []), lines, "the full line count sits beside each zero charge");
+  // Fixture sanity (the preview's rows carry no line count): the first audit's scope holds each file's full line count, so a zero charge is not a missing size.
+  assert.deepEqual(Object.fromEntries(env.scope.lines ? Object.entries(env.scope.lines) : []), lines, "the input scope keeps the full line count of each file");
 });
 
 test("unsynced docs: a stale or over-budget planned doc is re-read for docs freshness even when the ledger says it is valid", () => {
@@ -403,22 +406,54 @@ test("the preview launches no agent, writes nothing in the checkout, reads no st
   }
   const snapshot = structuredClone({ scope: env.scope, census: env.census, after: env.after, inventory: env.inventory });
   const tree = treeHash(env.dir);
-  const homeExisted = fs.existsSync(process.env.AM_HOME);
-  const saved = { PATH: process.env.PATH, locks: process.env.GIT_OPTIONAL_LOCKS };
+  // A home of its own, so an AM_HOME another test created cannot hide a write here.
+  const saved = { PATH: process.env.PATH, locks: process.env.GIT_OPTIONAL_LOCKS, home: process.env.AM_HOME };
+  const home = path.join(ROOT, "am-home-untouched");
+  assert.equal(fs.existsSync(home), false);
+  process.env.AM_HOME = home;
   process.env.PATH = `${bin}${path.delimiter}${saved.PATH}`;
-  delete process.env.GIT_OPTIONAL_LOCKS;
+  process.env.GIT_OPTIONAL_LOCKS = "1";
   let p;
+  let locksAfter;
   try {
     p = preview(env);
+    locksAfter = process.env.GIT_OPTIONAL_LOCKS;
+    // The other branch of the restore: a variable that was unset comes back unset.
+    delete process.env.GIT_OPTIONAL_LOCKS;
+    preview(env);
+    assert.equal("GIT_OPTIONAL_LOCKS" in process.env, false, "an unset variable stays unset");
   } finally {
     process.env.PATH = saved.PATH;
+    process.env.AM_HOME = saved.home;
+    if (saved.locks === undefined) delete process.env.GIT_OPTIONAL_LOCKS;
+    else process.env.GIT_OPTIONAL_LOCKS = saved.locks;
   }
   assert.equal(p.status, "available");
   assert.equal(fs.existsSync(marker), false, "no agent process was started");
   assert.equal(treeHash(env.dir), tree, "no file in the checkout, .git included, changed");
-  assert.equal(fs.existsSync(process.env.AM_HOME), homeExisted, "no state or registry was created");
-  assert.equal(process.env.GIT_OPTIONAL_LOCKS, saved.locks, "the environment is restored");
+  assert.equal(fs.existsSync(home), false, "no state or registry was created");
+  assert.equal(locksAfter, "1", "a saved value is put back");
   assert.deepEqual({ scope: env.scope, census: env.census, after: env.after, inventory: env.inventory }, snapshot);
+});
+
+test("the preview ignores a cached plan in a state directory and leaves the state directory as it found it", () => {
+  const env = firstAudit(ABCD);
+  const clean = preview(env);
+  const saved = process.env.AM_HOME;
+  const home = path.join(ROOT, "am-home-poisoned");
+  const state = path.join(home, "state", "run-1");
+  fs.mkdirSync(state, { recursive: true });
+  for (const name of ["plan.json", "next-plan.json", "plan-facts.json", "scope.json"]) fs.writeFileSync(path.join(state, name), JSON.stringify({ version: 1, poisoned: true, plan: { dims: {} } }));
+  const planted = treeHash(home);
+  process.env.AM_HOME = home;
+  let p;
+  try {
+    p = preview(env);
+  } finally {
+    process.env.AM_HOME = saved;
+  }
+  assert.deepEqual(p, clean, "the cached plan is not consulted");
+  assert.equal(treeHash(home), planted, "the state directory is not written");
 });
 
 test("the preview forces Git to take no optional locks for its calls", () => {
@@ -428,11 +463,16 @@ test("the preview forces Git to take no optional locks for its calls", () => {
   const realGit = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
   fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh\necho "$GIT_OPTIONAL_LOCKS" >> "${log}"\nexec "${realGit}" "$@"\n`, { mode: 0o755 });
   const savedPath = process.env.PATH;
+  const savedLocks = process.env.GIT_OPTIONAL_LOCKS;
   process.env.PATH = `${bin}${path.delimiter}${savedPath}`;
+  // "1" going in, so only the preview's own override can make the shim log "0".
+  process.env.GIT_OPTIONAL_LOCKS = "1";
   try {
     assert.equal(preview(env).status, "available");
   } finally {
     process.env.PATH = savedPath;
+    if (savedLocks === undefined) delete process.env.GIT_OPTIONAL_LOCKS;
+    else process.env.GIT_OPTIONAL_LOCKS = savedLocks;
   }
   const seen = fs.readFileSync(log, "utf8").trim().split("\n");
   assert.ok(seen.length > 3);

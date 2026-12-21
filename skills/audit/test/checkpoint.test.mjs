@@ -137,6 +137,15 @@ test("CLI --state also persists the auditor's attempt, and a failed capture neve
   const again = runCli(home, ["abc123", out, "--spans", path.join(state, "spans"), "--dim", "db-1of2", "--repo", home, "--state", state]);
   assert.equal(again.status, 0, again.stderr);
   assert.deepEqual(fs.readdirSync(path.join(state, "attempts")), ["abc123.json"], "a resume re-checkpoint replaces the attempt, it does not add one");
+  assert.equal(JSON.parse(fs.readFileSync(path.join(state, "attempts", "abc123.json"), "utf8")).agent.attempt, 1, "the attempt number is kept on a re-run");
+
+  // A second agent for the same dispatch key is the next attempt.
+  const home2 = makeHome("def456", read);
+  fs.cpSync(state, path.join(home2, "state"), { recursive: true });
+  const state2 = path.join(home2, "state");
+  const other = runCli(home2, ["def456", path.join(home2, "o.md"), "--spans", path.join(state2, "spans"), "--dim", "db-1of2", "--repo", home2, "--state", state2]);
+  assert.equal(other.status, 0, other.stderr);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(state2, "attempts", "def456.json"), "utf8")).agent.attempt, 2);
 
   // A state with no evidence id makes the capture throw; the reply and the ledger spans are still written and the exit is 0.
   const bare = path.join(home, "bare");

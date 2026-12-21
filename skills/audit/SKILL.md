@@ -83,7 +83,7 @@ scratchpad either: that path is session-scoped, and the session dying is the cas
 |---|---|
 | absent | fresh run — including when `census.json` is already there. A run that died before step 2 settled its dimensions has nothing worth resuming, and the census is cheap next to the auditors |
 | `invokedAt`, `tier`, `dimensions`, `full` all match this invocation | **resume** — below |
-| any of the four differs | different scope, state is not reusable: `node "$CLAUDE_SKILL_DIR/state-owner.mjs" cleanup --state "$STATE" --token "$TOKEN"` (it deletes the state under the claim and releases it), then `mkdir -p -m 700 "$STATE"`, claim again, fresh run |
+| any of the four differs | different scope, state is not reusable: `node "$CLAUDE_SKILL_DIR/state-owner.mjs" cleanup --state "$STATE" --token "$TOKEN"` (it deletes the state under the claim and releases it), then `mkdir -p -m 700 "$STATE"`, claim again, fresh run. When cleanup refuses with `unpublished`, the old run's evidence is half published: **finish that run first**, never start a fresh one on top of it and never `rm -rf` the state — re-run `node "$CLAUDE_SKILL_DIR/record.mjs" <old manifest repo> --state "$STATE"` under the destination claim, or, when it refuses to resume, `node "$CLAUDE_SKILL_DIR/evidence.mjs" abandon --state "$STATE" --token "$TOKEN"` (the publication-recovery bullet below), then run cleanup again |
 
 Write it at the end of step 2, once the dimension set is settled:
 
@@ -632,7 +632,7 @@ id to `agents.json`.
 `--state` also saves the auditor's evidence — each tool call and the line fragments it showed — as `$STATE/attempts/<agentId>.json`, beside `spans/` and never inside
 it; a failure there only warns and never fails the checkpoint. A reply you had to write by hand still has an agent id: record it as missing evidence with the same
 dispatch key, `node "$CLAUDE_SKILL_DIR/attempt.mjs" --state "$STATE" --agent <agentId> --role auditor --attempt <n> --dim <dispatch key> --repo <manifest repo> --accepted`
-(no transcript is found, so it saves an `unavailable` attempt). With no agent id at all there is nothing to record: the shard shows as a gap.
+(with no transcript it saves an `unavailable` attempt; when the transcript exists but held no reply — `checkpoint.mjs` exited 1 with `no reply in …` — it saves a `captured` one, so the shard shows `reported` with no gap while the hand-written block still earns no coverage). With no agent id at all there is nothing to record: the shard shows as a gap.
 A re-dispatched shard (a retry) is its own agent: pass the next `--attempt` number.
 
 ## 4. Merge, verify, rank
@@ -891,7 +891,7 @@ when that number is taken. Never pick it by hand:
 `P=$(node "$CLAUDE_SKILL_DIR/report-path.mjs" <repo>) && printf '%s\n' "$P" > "$STATE/report-path.txt"` — the script prints the absolute path of the
 first number none of whose `.md`/`.json` files (either spelling, legacy `YYYY-MM-DD-N-audit.md` included) exists; a committed symlink, dangling or not,
 counts as taken, so it is never chosen as a path to write through. It exits 1 when `<repo>/audits` is a symlink: write nothing, say so in the summary,
-and end the run there (the `&&` leaves no `report-path.txt` behind). The chosen path goes to `$STATE/report-path.txt` **before** anything else, so an
+and end the run there, after `state-owner.mjs release --state "$STATE" --token "$TOKEN" --destination <package>` (the `&&` leaves no `report-path.txt` behind). The chosen path goes to `$STATE/report-path.txt` **before** anything else, so an
 interruption does not shift the suffix on the retry (a retry reads that file, never re-runs the pick). Right after it, register the slot under the destination
 claim: the claim command above again, with `--slot "$P"`; when it refuses, stop as above. Its `run.json` takes the same name with `.json`
 for `.md` (`2026-11-30-audit-2.md` → `2026-11-30-audit-2.json`). The report, its `run.json` and `audits/coverage.json` are the only files you write in
@@ -917,10 +917,10 @@ Then, in this order — each command run from any directory, `<repo>` the manife
    `docs/subsystems/run-json.md` in this plugin) and validates it. A non-zero exit writes nothing and names what is wrong — most often a prior finding missing
    from `findings.json`: fix `findings.json` and run it again. Never write the report around it.
    If `audits` or the `.json` in the checkout is a symlink it writes nothing and exits 1 with `runjson: not written: … is a symlink`: leave the link
-   alone, say so in the summary, and end the run there — unlike the ledger, there is no report to carry on without.
+   alone, say so in the summary, run step 8's release, and end the run there — unlike the ledger, there is no report to carry on without.
 4. **The report:** `node "$CLAUDE_SKILL_DIR/render-report.mjs" <the .json path> --out <the .md path>` — never a `>` redirect, which opens the path
    through any symlink. A symlinked `audits` or `.md` is refused the same way (`render-report: not written: …`, exit 1, nothing written): say so and end
-   the run there. The renderer builds the markdown from run.json alone, by concatenation; never hand-edit its output and never assemble a report yourself.
+   the run there (after step 8's release). The renderer builds the markdown from run.json alone, by concatenation; never hand-edit its output and never assemble a report yourself.
    If you ever must splice finding text into a template,
    never as a replacement string: `String.prototype.replace(placeholder, text)` reads `` $` ``, `$'`, `$&` and `$1` inside `text` as patterns, and
    finding lines quote shell metacharacters all the time — on 2026-10-15 one ``($`, …)`` in a security finding pasted the whole report prefix into the

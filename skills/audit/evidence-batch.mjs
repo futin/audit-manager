@@ -206,8 +206,9 @@ export function baseBatch({ state, repoRoot, scope, prior, entries, after, stats
 
 /**
  * The finished Batch: `base` with the ledger outcome and the frozen preview. A preview's `next` rows are re-keyed onto the run's file ids by path (a path
- * the run never captured gets a new id); an unavailable preview adds its reasons as `next`-phase issues. `withheld` (no preview: the ledger failed or
- * conflicts) adds `preview_withheld`.
+ * the run never captured gets a new id); an unavailable preview adds its reasons as `next`-phase issues. With no preview, `run.preview_status` is the given `previewStatus` (default
+ * `withheld`: the ledger failed or conflicts; `skipped`: no ledger kept; `stale`: the checkout changed) and every one of them but `failed` (which adds
+ * `preview_failed`) adds the same `preview_withheld` issue; only `run.preview_status` tells them apart.
  * @param {object} base baseBatch's result
  * @param {{ ledgerStatus: string, ledgerDigest: string | null, preview: object | null, previewStatus?: string }} outcome
  */

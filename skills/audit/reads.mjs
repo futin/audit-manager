@@ -117,12 +117,13 @@ function makeMapper(repoRoot, aliases) {
 
 // --- Bash command parsing -----------------------------------------------------------------------------------------------------------------------------
 
-/** Splits a shell command into segments of word tokens on unquoted `&&`, `;`, `||` and newlines; a segment with an unquoted `|` is marked piped. */
+/** Splits a shell command into segments of word tokens on unquoted `&&`, `;`, `||` and newlines; a segment with an unquoted `|` is marked piped, and `first` counts the words of its first pipe stage. */
 function shellSegments(command) {
   const segments = [];
   let words = [];
   let word = null;
   let piped = false;
+  let firstStage = 0;
   let quote = null;
   const endWord = () => {
     if (word !== null) words.push(word);
@@ -130,7 +131,7 @@ function shellSegments(command) {
   };
   const endSegment = () => {
     endWord();
-    if (words.length) segments.push({ words, piped });
+    if (words.length) segments.push({ words, piped, first: piped ? firstStage : words.length });
     words = [];
     piped = false;
   };
@@ -167,6 +168,7 @@ function shellSegments(command) {
     }
     if (ch === "|") {
       endWord();
+      if (!piped) firstStage = words.length;
       piped = true;
       continue;
     }
@@ -389,6 +391,13 @@ function bashOutput(command, startCwd, expand) {
 /** Commands whose file arguments are searched, never read: grep and its relatives. */
 const SEARCH_COMMANDS = new Set(["grep", "egrep", "fgrep", "rg", "ag"]);
 
+/** Search options that take the next word as their value (so it is never a pattern or a file); `--opt=value` forms are one word already. */
+const SEARCH_VALUE_FLAGS = new Set([
+  "-A", "-B", "-C", "-m", "-g", "-t", "-T", "-d", "-D",
+  "--after-context", "--before-context", "--context", "--max-count", "--glob", "--type", "--type-not", "--include", "--exclude", "--exclude-dir",
+  "--exclude-from", "--max-depth", "--binary-files", "--devices", "--directories", "--label",
+]);
+
 /** The file operands of a grep-like command's words (after the command): the first operand is the pattern unless `-e`/`-f` supplied it. */
 function searchOperands(args) {
   const out = [];
@@ -398,7 +407,8 @@ function searchOperands(args) {
     if (a === "-e" || a === "-f" || a === "--regexp" || a === "--file") {
       patternGiven = true;
       i++;
-    } else if (a.startsWith("-")) continue;
+    } else if (SEARCH_VALUE_FLAGS.has(a)) i++;
+    else if (a.startsWith("-")) continue;
     else if (!patternGiven) patternGiven = true;
     else out.push(a);
   }
@@ -522,14 +532,16 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
   /** What the search and filter parts of a Bash command touched: grep-like operands are search, a read piped into a filter is filtered. */
   const shellTouches = (ev, command, cwd) => {
     for (const seg of shellSegments(command)) {
-      const words = withoutRedirects(seg.words);
+      // Only the first pipe stage names files: later stages' words (`head`, `-5`, a grep pattern) are not operands of it.
+      const stage = seg.words.slice(0, seg.first);
+      const words = withoutRedirects(stage);
       if (SEARCH_COMMANDS.has(words[0])) {
         for (const operand of searchOperands(words.slice(1))) {
           const rel = mapPath(operand, cwd);
           if (rel !== null) touch(ev, rel, "search");
         }
       } else if (seg.piped) {
-        for (const r of readsInSegment(expand(seg.words, cwd))) {
+        for (const r of readsInSegment(expand(stage, cwd))) {
           const rel = mapPath(r.file, cwd);
           if (rel !== null) touch(ev, rel, "filtered");
         }

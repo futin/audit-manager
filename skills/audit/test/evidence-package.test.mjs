@@ -44,6 +44,12 @@ const runPackage = (facts = batchFor(), over = {}) => ({ kind: "run", name: `run
 const pending = (home) => path.join(home, "coverage", "pending");
 const mode = (p) => fs.statSync(p).mode & 0o777;
 /** Every file and directory name below `dir`, relative. */
+const readManifestDigest = (home, name) => JSON.parse(fs.readFileSync(path.join(pending(home), name, "manifest.json"), "utf8")).digest;
+const stagePackageDigest = (facts) => {
+  const other = newHome();
+  stagePackage(other, runPackage(facts));
+  return readManifestDigest(other, `run-${facts.runs[0].e}`);
+};
 const tree = (dir) => fs.readdirSync(dir, { recursive: true }).map(String).sort();
 
 test("staged atomically: a reader of pending/ sees no directory or a complete one, never .staging-* content under a final name", () => {
@@ -200,9 +206,53 @@ test("no absolute paths in facts: a path column, a free-text column or an upgrad
     assert.deepEqual(listPackages(home), { pending: [], rejected: [] });
   }
   const home = newHome();
-  const upgrade = { kind: "upgrade", name: `upgrade-${E1}-2`, projectKey: KEY, scope: ".", facts: { ledger_status: "written", note: { where: "/tmp/x" } } };
+  const good = { e: E1, attempt: 2, attempt_digest: sha256("attempt"), ledger_status: "written", ledger_digest: sha256("ledger") };
+  const upgrade = { kind: "upgrade", name: `upgrade-${E1}-2`, projectKey: KEY, scope: ".", facts: { ...good, note: { where: "/tmp/x" } } };
   assert.throws(() => stagePackage(home, upgrade), { code: "EVIDENCE_INVALID" });
-  assert.equal(stagePackage(home, { ...upgrade, facts: { ledger_status: "written" } }), "staged");
+  // Upgrade facts must be this package's own: another e or attempt, or the wrong shape, is refused like a run's facts for another run.
+  for (const facts of [{ ...good, e: "22222222-2222-4222-8222-222222222222" }, { ...good, attempt: 3 }, { ledger_status: "written" }]) {
+    assert.throws(() => stagePackage(home, { ...upgrade, facts }), { code: "EVIDENCE_INVALID" }, JSON.stringify(facts));
+  }
+  assert.deepEqual(listPackages(home), { pending: [], rejected: [] });
+  assert.equal(stagePackage(home, { ...upgrade, facts: good }), "staged");
+});
+
+test("rename race: a package that appears under the final name before the rename settles by digest and leaves no staging directory", () => {
+  const same = newHome();
+  const name = `run-${E1}`;
+  const racing = (home, facts) => stagePackage(home, runPackage(), {
+    beforeRename() {
+      stagePackage(home, runPackage(facts));
+    },
+  });
+  assert.equal(racing(same, batchFor()), "unchanged");
+  assert.deepEqual(fs.readdirSync(pending(same)), [name]);
+
+  const other = newHome();
+  assert.throws(() => racing(other, batchFor(E1, { dirty: true })), { code: "EVIDENCE_CONFLICT" });
+  assert.deepEqual(fs.readdirSync(pending(other)), [name], "the rival package is kept, no .staging-* is left");
+  assert.equal(readManifestDigest(other, name), stagePackageDigest(batchFor(E1, { dirty: true })));
+});
+
+test("a fresh home where coverage/pending is made by a concurrent stager first: EEXIST is tolerated, not thrown raw", () => {
+  const home = newHome();
+  const realMkdir = fs.mkdirSync;
+  let raced = 0;
+  fs.mkdirSync = (p, ...rest) => {
+    if (p === pending(home) && !raced++) {
+      realMkdir(p, ...rest); // the other stager wins
+      const err = new Error("EEXIST: file already exists");
+      err.code = "EEXIST";
+      throw err;
+    }
+    return realMkdir(p, ...rest);
+  };
+  try {
+    assert.equal(stagePackage(home, runPackage()), "staged");
+  } finally {
+    fs.mkdirSync = realMkdir;
+  }
+  assert.equal(raced, 1);
 });
 
 test("listPackages: pending packages oldest first with kind and stagedAt, unreadable ones as incomplete, rejected ones with their code; .staging-* never listed", () => {
@@ -229,4 +279,16 @@ test("listPackages: pending packages oldest first with kind and stagedAt, unread
 test("home defaults to AM_HOME, the registry's folder", () => {
   stagePackage(undefined, runPackage());
   assert.deepEqual(fs.readdirSync(path.join(process.env.AM_HOME, "coverage", "pending")), [`run-${E1}`]);
+});
+
+test("a drive-letter lookalike: `c:x.md` is a relative name, `c:/x` and `c:` are absolute; the database CHECK agrees (test/server/coverage-ingest.test.ts)", () => {
+  const withPath = (p) => ({ ...batchFor(), files: [{ file_id: 1, path: p, lines: 10 }] });
+  assert.equal(validateBatch(withPath("c:x.md")).rows.files[0].path, "c:x.md");
+  for (const abs of ["c:/x", "C:\\x", "c:"]) assert.throws(() => validateBatch(withPath(abs)), undefined, abs);
+});
+
+test("a calendar-invalid instant is refused, not rolled over: 2026-02-30 fails, 2026-02-28 passes", () => {
+  const at = (t) => validateBatch(batchFor(E1, { captured_at: t }));
+  assert.throws(() => at("2026-02-30T00:00:00Z"));
+  assert.doesNotThrow(() => at("2026-02-28T00:00:00Z"));
 });

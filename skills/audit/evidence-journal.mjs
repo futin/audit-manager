@@ -10,7 +10,8 @@
 //
 // A failed ledger also gets a recovery journal outside the state, `AM_HOME/coverage/recovery/<evidenceId>/journal.json` (directory 0700, file 0600): the
 // prior and intended bytes, the attempt and dispatch digests, the frozen facts and the destination identity, so `evidence.mjs recover-ledger` can finish
-// the write after the state is gone. It is retired only after the ledger is confirmed written and an upgrade package is staged.
+// the write after the state is gone. It is retired only after the ledger is confirmed written and an upgrade package is staged
+// (an `abandoned` journal has no run package to upgrade, so it is retired as soon as the ledger is written).
 //
 // Library: import { readJournal, saveJournal, ledgerAction, readLedgerBytes, … } from "./evidence-journal.mjs"
 
@@ -18,7 +19,6 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-import { writeWhole } from "./dispatch-facts.mjs";
 import { coverageDir } from "./evidence-package.mjs";
 import { UUID, stableJson } from "./evidence-schema.mjs";
 
@@ -30,19 +30,59 @@ const sha256 = (data) => crypto.createHash("sha256").update(data).digest("hex");
 /** SHA-256 of ledger text, or null for an absent ledger. */
 export const digestOf = (text) => (text === null || text === undefined ? null : sha256(text));
 
-/** The publication journal of `state`, or null when there is none or it does not parse. */
-export function readJournal(state) {
+/**
+ * The publication journal of `state`, told apart: `{ journal }` when it reads, `{ absent: true }` when there is no file, `{ unreadable: true }` when a
+ * file is there but does not parse, carries another version or an unknown stage (never treated as "no journal": the caller must not overwrite it).
+ */
+export function journalStateOf(state) {
+  let text;
   try {
-    const j = JSON.parse(fs.readFileSync(path.join(state, JOURNAL_FILE), "utf8"));
-    return j?.version === JOURNAL_VERSION && STAGES.includes(j.stage) ? j : null;
+    text = fs.readFileSync(path.join(state, JOURNAL_FILE), "utf8");
+  } catch (err) {
+    return err.code === "ENOENT" || err.code === "ENOTDIR" ? { absent: true } : { unreadable: true };
+  }
+  try {
+    const j = JSON.parse(text);
+    return j?.version === JOURNAL_VERSION && STAGES.includes(j.stage) ? { journal: j } : { unreadable: true };
   } catch {
-    return null;
+    return { unreadable: true };
   }
 }
 
-/** Saves the journal whole or not at all (temp file + rename, 0600). */
+/** The publication journal of `state`, or null when there is none or it is unreadable (journalStateOf tells those apart). */
+export function readJournal(state) {
+  return journalStateOf(state).journal ?? null;
+}
+
+/** Writes `text` to `file` through a temp file that is fsynced, renamed over it, and the directory fsynced (0600): durable across a kernel crash. */
+function writeDurable(file, text) {
+  const dir = path.dirname(file);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const temp = `${file}.${process.pid}.tmp`;
+  try {
+    const fd = fs.openSync(temp, "w", 0o600);
+    try {
+      fs.writeFileSync(fd, text);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.renameSync(temp, file);
+  } catch (err) {
+    fs.rmSync(temp, { force: true }); // best effort: a failed write leaves no temp file behind
+    throw err;
+  }
+  const dfd = fs.openSync(dir, "r");
+  try {
+    fs.fsyncSync(dfd);
+  } finally {
+    fs.closeSync(dfd);
+  }
+}
+
+/** Saves the journal whole or not at all (fsynced temp file + rename + directory fsync, 0600). */
 export function saveJournal(state, journal) {
-  writeWhole(path.join(state, JOURNAL_FILE), `${JSON.stringify({ ...journal, version: JOURNAL_VERSION })}\n`);
+  writeDurable(path.join(state, JOURNAL_FILE), `${JSON.stringify({ ...journal, version: JOURNAL_VERSION })}\n`);
 }
 
 /**
@@ -116,8 +156,8 @@ function ownDir(p) {
 }
 
 /**
- * Writes the recovery journal of `e` whole, then reads it back and compares (the copy is verified before the state may be cleaned up). Throws on any
- * failure, the earlier journal (if any) left as it was.
+ * Writes the recovery journal of `e` whole and durably (fsynced), then reads it back and compares (the copy is verified before the state may be cleaned
+ * up). Throws on any failure; a failure before the rename leaves the earlier journal (if any) as it was, a read-back mismatch comes after the rename.
  */
 export function writeRecovery(home, e, record) {
   const dir = recoveryDir(home, e);
@@ -125,7 +165,7 @@ export function writeRecovery(home, e, record) {
   ownDir(path.dirname(dir));
   ownDir(dir);
   const text = `${JSON.stringify({ ...record, version: JOURNAL_VERSION, e })}\n`;
-  writeWhole(path.join(dir, "journal.json"), text);
+  writeDurable(path.join(dir, "journal.json"), text);
   if (fs.readFileSync(path.join(dir, "journal.json"), "utf8") !== text) throw new Error("evidence: the recovery journal did not read back");
 }
 
@@ -133,6 +173,7 @@ export function writeRecovery(home, e, record) {
 export function readRecovery(home, e) {
   const dir = recoveryDir(home, e);
   try {
+    for (const p of [coverageDir(home), path.dirname(dir)]) if (!fs.lstatSync(p).isDirectory()) return null; // lstat: a link is not a directory
     if (!fs.lstatSync(dir).isDirectory()) return null;
     const file = path.join(dir, "journal.json");
     if (!fs.lstatSync(file).isFile()) return null;

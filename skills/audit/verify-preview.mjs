@@ -204,6 +204,10 @@ export function verifyPreview({ repoRoot, evidenceId, home }) {
   if (!Array.isArray(dims) || dims.length === 0 || !(testsOverride === null || typeof testsOverride === "boolean")) {
     return result("invalid", { report, reasons, message: "the preview snapshot does not record the dimensions and tests override it planned with" });
   }
+  // An empty dims object would filter the fresh plan to nothing and compare zero dimensions as a match.
+  if (typeof snap.plan.dims !== "object" || snap.plan.dims === null || Object.keys(snap.plan.dims).length === 0) {
+    return result("invalid", { report, reasons, message: "the preview snapshot's plan lists no dimensions" });
+  }
   const kept = Object.keys(snap.plan.dims);
 
   // The temporary directory lives outside the project; refusing one inside it is cheaper than writing there.
@@ -232,7 +236,8 @@ export function verifyPreview({ repoRoot, evidenceId, home }) {
     });
   } catch (err) {
     if (err instanceof Unusable) return result(err.status, { report, message: err.message });
-    throw err;
+    // Exit 1 means "mismatch": a damaged input or a failed read is "cannot say" (2), never a crash.
+    return result("invalid", { report, message: `the check could not complete: ${err?.message ?? err}` });
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
