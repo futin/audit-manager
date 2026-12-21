@@ -252,3 +252,9 @@ test("§3c, §4 and the usage-limit stop record every attempt with attempt.mjs, 
   assert.ok(doc.includes("--role skeptic") && doc.includes("--role auditor"));
   for (const line of calls.filter((l) => l.includes('"$TOKEN"'))) assert.match(line, /state-owner\.mjs claim/);
 });
+
+test("every attempt.mjs call in SKILL.md names the manifest repo, so a package audit files its reads under the right root", () => {
+  const calls = doc.split("\n").filter((l) => l.includes("attempt.mjs\" --state"));
+  assert.equal(calls.length, 3);
+  for (const l of calls) assert.ok(l.includes("--repo <manifest repo>"), l);
+});

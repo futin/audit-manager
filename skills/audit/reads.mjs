@@ -595,7 +595,7 @@ export function readSpans(jsonl, { repoRoot, aliases, lineCount, files, onEvent,
         if (ev) ev.outcome = "saved";
         const where = persistedPath(result);
         if (!where) {
-          issue("saved_output_unresolved");
+          if (ev) issue("saved_output_unresolved"); // a replayed call changes no count
           return;
         }
         const layout = [];

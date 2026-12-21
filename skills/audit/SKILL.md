@@ -381,7 +381,7 @@ limit notice ("You've hit your … limit · resets …") instead of finding line
 no next wave, no next serial agent. In this order:
 1. Checkpoint every reply that did succeed (in parallel mode, the rest of that wave).
 2. Write nothing for the limit-failed agent — no `checkpoint.mjs`, no hand-written block, no verdict line; any of them reads as done on resume. Its evidence is the one
-   exception: when the Agent result names an id, `node "$CLAUDE_SKILL_DIR/attempt.mjs" --state "$STATE" --agent <agentId> --role auditor --attempt <n> --dim <dispatch key>`
+   exception: when the Agent result names an id, `node "$CLAUDE_SKILL_DIR/attempt.mjs" --state "$STATE" --agent <agentId> --role auditor --attempt <n> --dim <dispatch key> --repo <manifest repo>`
    (no `--accepted`) saves it under `$STATE/attempts/`, which a resume never reads as a finished reply.
 3. End the run: no step 4 after a step-3 stop, no merge, grade, report or `report-path.txt`, and keep `$STATE` — never `rm -rf` it. Pause the claim without
    deleting: `node "$CLAUDE_SKILL_DIR/state-owner.mjs" release --state "$STATE" --token "$TOKEN"`.
@@ -623,7 +623,7 @@ id to `agents.json`.
 
 `--state` also saves the auditor's evidence — each tool call and the line fragments it showed — as `$STATE/attempts/<agentId>.json`, beside `spans/` and never inside
 it; a failure there only warns and never fails the checkpoint. A reply you had to write by hand still has an agent id: record it as missing evidence with the same
-dispatch key, `node "$CLAUDE_SKILL_DIR/attempt.mjs" --state "$STATE" --agent <agentId> --role auditor --attempt <n> --dim <dispatch key> --accepted`
+dispatch key, `node "$CLAUDE_SKILL_DIR/attempt.mjs" --state "$STATE" --agent <agentId> --role auditor --attempt <n> --dim <dispatch key> --repo <manifest repo> --accepted`
 (no transcript is found, so it saves an `unavailable` attempt). With no agent id at all there is nothing to record: the shard shows as a gap.
 A re-dispatched shard (a retry) is its own agent: pass the next `--attempt` number.
 
@@ -711,7 +711,7 @@ empty): "`<path>` has since been deleted; here is the change that removed it." B
 most 20 (under `serial`, after them, in `priors-routed.json` order).
 
 After every skeptic returns — a re-check included — add its id to `$STATE/agents.json` with step 3c's command, `skeptics` in place of `auditors`, and save its
-evidence: `node "$CLAUDE_SKILL_DIR/attempt.mjs" --state "$STATE" --agent <agentId> --role skeptic --attempt 1`.
+evidence: `node "$CLAUDE_SKILL_DIR/attempt.mjs" --state "$STATE" --agent <agentId> --role skeptic --attempt 1 --repo <manifest repo>`.
 
 - **UPHELD** → keeps its severity; the reason becomes its *verification note*.
 - **REFUTED** → moves to the *Refuted* appendix with the refutation text, and is

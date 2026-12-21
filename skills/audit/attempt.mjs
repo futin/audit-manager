@@ -7,7 +7,7 @@
 // `unavailable` attempt with a `transcript_missing` issue: missing evidence is recorded, not guessed. `attempts/<agentId>.json` is written whole or not at
 // all and replaced by a re-run, so a resume never counts an agent twice. Rows carry no `e` and no issue ordinal: the Batch assembler fills both.
 //
-// CLI: node attempt.mjs --state <dir> --agent <id> --role <auditor|skeptic> --attempt <n> [--dim <dispatchKey>] [--accepted] [--repo <root>]
+// CLI: node attempt.mjs --state <dir> --agent <id> --role <auditor|skeptic> --attempt <n> --repo <root> [--dim <dispatchKey>] [--accepted]
 //   The transcript is found through findTranscript from the agent id; a path is never taken from the command line.
 // Library: import { captureAttempt, persistAttempt, loadAttempts, missingEvidence } from "./attempt.mjs"
 
@@ -19,13 +19,23 @@ import { loadDispatch, writeWhole } from "./dispatch-facts.mjs";
 import { countLines } from "./lines.mjs";
 import { readPlan } from "./plan-facts.mjs";
 import { readSpans, transcriptUsage } from "./reads.mjs";
-import { evidenceIdOf } from "./state-owner.mjs";
+import { UUID } from "./evidence-schema.mjs";
 import { findTranscript } from "./transcript-path.mjs";
 
 export const ATTEMPTS_DIR = "attempts";
 export const ATTEMPT_VERSION = 1;
 const AGENT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 const ROLES = ["auditor", "skeptic"];
+/** The run's evidence id from `evidence-id.txt`, or null. Never created here: a mistyped `--state` must not start a new run. */
+function existingEvidenceId(state) {
+  try {
+    const id = fs.readFileSync(path.join(state, "evidence-id.txt"), "utf8").trim();
+    return UUID.test(id) ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/;
 
 /** `{ dim, k }` of a dispatch key: `db-2of3` is dimension db, shard 2; a plain `docs` is the whole dimension (k null). */
@@ -52,6 +62,8 @@ export function captureAttempt({ state, agentId, role, dispatchKey = null, attem
   if (typeof agentId !== "string" || !AGENT_ID.test(agentId)) throw new Error("attempt: invalid agent id");
   if (!ROLES.includes(role)) throw new Error(`attempt: role must be ${ROLES.join(" or ")}`);
   if (!Number.isSafeInteger(attempt) || attempt < 1) throw new Error("attempt: attempt must be a positive integer");
+  const e = existingEvidenceId(state);
+  if (e === null) throw new Error("attempt: the state has no evidence id (wrong --state?)");
   const plan = readPlan(state);
   const ids = new Map((plan?.facts?.files ?? []).map((f) => [f.path, f.file_id]));
   const { dim, k } = dispatchKey ? parseKey(dispatchKey) : { dim: null, k: null };
@@ -67,7 +79,7 @@ export function captureAttempt({ state, agentId, role, dispatchKey = null, attem
     agent_id: agentId, role, dim, k, attempt, accepted: accepted === true, status: "unavailable", session_id: null, input_tokens: null, cache_read: null,
     cache_creation: null, output_tokens: null, peak_context: null, messages: null,
   };
-  const out = { version: ATTEMPT_VERSION, e: evidenceIdOf(state), dispatchKey: dispatchKey ?? null, agent, events: [], event_files: [], spans: [], issues: [] };
+  const out = { version: ATTEMPT_VERSION, e, dispatchKey: dispatchKey ?? null, agent, events: [], event_files: [], spans: [], issues: [] };
   if (jsonl === null || jsonl === undefined) {
     note("transcript_missing");
     out.issues = [...issues.values()];
@@ -130,7 +142,8 @@ export function loadAttempts(state) {
   } catch {
     return [];
   }
-  const e = evidenceIdOf(state);
+  const e = existingEvidenceId(state);
+  if (e === null) return [];
   const out = [];
   for (const name of names) {
     try {
@@ -167,7 +180,7 @@ export function missingEvidence(state) {
   return gaps;
 }
 
-const USAGE = "usage: attempt.mjs --state <dir> --agent <id> --role <auditor|skeptic> --attempt <n> [--dim <dispatchKey>] [--accepted] [--repo <root>]";
+const USAGE = "usage: attempt.mjs --state <dir> --agent <id> --role <auditor|skeptic> --attempt <n> --repo <root> [--dim <dispatchKey>] [--accepted]";
 
 if (isMain(import.meta.url)) {
   const args = parseCli(process.argv.slice(2), {
@@ -176,14 +189,14 @@ if (isMain(import.meta.url)) {
   });
   const v = args?.values ?? {};
   const n = /^[1-9]\d{0,8}$/.test(v.attempt ?? "") ? Number(v.attempt) : null;
-  if (!args || args.positionals.length || !v.state || !v.agent || !AGENT_ID.test(v.agent) || !ROLES.includes(v.role) || n === null) {
+  if (!args || args.positionals.length || !v.state || !v.agent || !v.repo || !AGENT_ID.test(v.agent) || !ROLES.includes(v.role) || n === null) {
     console.error(USAGE);
     process.exit(2);
   }
   const transcript = findTranscript(v.agent);
   const attempt = captureAttempt({
     state: path.resolve(v.state), agentId: v.agent, role: v.role, dispatchKey: v.dim ?? null, attempt: n, accepted: v.accepted === true,
-    repo: path.resolve(v.repo ?? "."), jsonl: transcript ? fs.readFileSync(transcript, "utf8") : null,
+    repo: path.resolve(v.repo), jsonl: transcript ? fs.readFileSync(transcript, "utf8") : null,
   });
   persistAttempt(path.resolve(v.state), attempt);
   console.log(`attempt ${v.agent}: ${attempt.agent.status}, ${attempt.events.length} events, ${attempt.issues.length} issue kinds`);

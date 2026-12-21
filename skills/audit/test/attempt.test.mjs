@@ -85,6 +85,8 @@ test("a tool id replayed after compaction adds no event, while a conflicting rep
   assert.equal(a.events.filter((e) => e.tool_id === "toolu_replay").length, 1);
   assert.equal(a.events.length, 2);
   assert.equal(issue(a, "tool_id_conflict"), undefined);
+  assert.equal(spanTotal(a), 10, "the replay adds no occurrences: one read of 10 lines, not two");
+  assert.equal(spanTotal(capture(w, jsonl(first, bash("echo compacted"), read(w, "src/a.ts", { limit: 10 })))), 20, "a genuine repeat (new id) does");
 
   const conflict = jsonl(read(w, "src/a.ts", { limit: 10 }, { id: "toolu_c" }), read(w, "src/b.ts", { limit: 5 }, { id: "toolu_c" }));
   const c = capture(w, conflict);
@@ -252,7 +254,7 @@ test("missingEvidence names the dispatched shards no accepted attempt covers, an
 });
 
 function runCli(w, args) {
-  return spawnSync(process.execPath, [ATTEMPT_CLI, ...args], { encoding: "utf8", env: { ...process.env, HOME: w.dir } });
+  return spawnSync(process.execPath, [ATTEMPT_CLI, ...args], { encoding: "utf8", env: { ...process.env, HOME: w.dir, AM_HOME: path.join(w.dir, "am-home") } });
 }
 function plant(w, agentId, text) {
   const dir = path.join(w.dir, ".claude", "projects", "-repo", "session-1", "subagents");
@@ -277,5 +279,21 @@ test("CLI resolves the transcript itself, records a missing one as a gap and ref
   assert.match(path2.stderr, /^usage: attempt\.mjs/);
   assert.equal(runCli(w, ["--state", w.state, "--agent", "../evil", "--role", "auditor", "--attempt", "1"]).status, 2);
   assert.equal(runCli(w, ["--state", w.state, "--agent", "abc123", "--role", "auditor", "--attempt", "0"]).status, 2);
+  assert.equal(runCli(w, ["--state", w.state, "--agent", "abc123", "--role", "auditor", "--attempt", "1"]).status, 2, "--repo is required");
   assert.equal(runCli(w, []).status, 2);
+});
+
+test("a state with no evidence id is refused, never given a new one", (t) => {
+  const w = world(t);
+  const bare = path.join(w.dir, "typo");
+  fs.mkdirSync(bare);
+  assert.throws(() => capture({ ...w, state: bare }, jsonl(read(w, "src/a.ts", { limit: 3 })), { state: bare }), /no evidence id/);
+  assert.deepEqual(fs.readdirSync(bare), [], "nothing was created");
+  assert.deepEqual(loadAttempts(bare), []);
+});
+
+test("a replayed saved-output call that cannot be resolved counts its issue once", (t) => {
+  const w = world(t);
+  const call1 = bash("cat src/big.ts", { id: "toolu_s", result: "<persisted-output>\nno path\n</persisted-output>" });
+  assert.equal(issue(capture(w, jsonl(call1, call1)), "saved_output_unresolved").count, 1);
 });

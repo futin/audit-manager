@@ -127,6 +127,7 @@ test("CLI --state also persists the auditor's attempt, and a failed capture neve
   const out = path.join(home, "findings-raw.md");
   const state = path.join(home, "state");
   fs.mkdirSync(state);
+  fs.writeFileSync(path.join(state, "evidence-id.txt"), "6f1c2a40-8d3e-4b7a-9c55-0123456789ab\n");
   const r = runCli(home, ["abc123", out, "--header", "db", "--spans", path.join(state, "spans"), "--dim", "db-1of2", "--repo", home, "--state", state]);
   assert.equal(r.status, 0, r.stderr);
   const saved = JSON.parse(fs.readFileSync(path.join(state, "attempts", "abc123.json"), "utf8"));
@@ -137,8 +138,16 @@ test("CLI --state also persists the auditor's attempt, and a failed capture neve
   assert.equal(again.status, 0, again.stderr);
   assert.deepEqual(fs.readdirSync(path.join(state, "attempts")), ["abc123.json"], "a resume re-checkpoint replaces the attempt, it does not add one");
 
-  const bad = runCli(home, ["abc123", out, "--spans", path.join(state, "spans"), "--dim", "db", "--state", path.join(home, "file-not-dir", "x")]);
-  assert.equal(bad.status, 0, "evidence failure never fails the checkpoint");
+  // A state with no evidence id makes the capture throw; the reply and the ledger spans are still written and the exit is 0.
+  const bare = path.join(home, "bare");
+  fs.mkdirSync(bare);
+  const outBad = path.join(home, "findings-bad.md");
+  const bad = runCli(home, ["abc123", outBad, "--spans", path.join(bare, "spans"), "--dim", "db", "--repo", home, "--state", bare]);
+  assert.equal(bad.status, 0, bad.stderr);
+  assert.match(bad.stderr, /attempt evidence not saved for abc123/);
+  assert.equal(fs.readFileSync(outBad, "utf8"), "No findings.\n");
+  assert.ok(fs.existsSync(path.join(bare, "spans", "abc123.json")));
+  assert.ok(!fs.existsSync(path.join(bare, "attempts")) && !fs.existsSync(path.join(bare, "evidence-id.txt")));
 });
 
 test("CLI --state without --dim is a usage error", () => {
