@@ -1,9 +1,12 @@
 import fs, { lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { PGlite } from '@electric-sql/pglite';
+import { Logger } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 
 import { composeCommand } from '../../shared/launch';
+import { pgliteSql } from '../../server/src/db/sql';
 import { loadSkill, SKILL, type Skill } from '../../server/src/skill/skill';
 import { rowId } from '../../server/src/registry/row-id';
 import { bootApp, makeHome, makeRepo, measuredRun, writeRegistry } from '../fixtures';
@@ -102,12 +105,35 @@ describe('launch routes', () => {
       expect(launches()[0].command).toMatch(/^\/improve tests to 90 max 2 read 80 --launch /);
     });
 
-    it('an Improve reads firmReadPct from the saved settings at launch time', async () => {
-      writeFileSync(join(home, 'settings.json'), JSON.stringify({ firmReadPct: 90 }));
-      const body = { kind: 'improve', surface: 'dashboard', dim: 'tests', target: 90, rounds: 2 };
-      await http().post(`/api/rows/${id}/launches`).send(body).expect(200);
-      const [record] = launches();
-      expect(record.command).toBe(`/improve tests to 90 max 2 read 90 --launch ${record.launchId}`);
+    it('an Improve reads firmReadPct from the saved settings at launch time, without a warning', async () => {
+      const db = new PGlite();
+      await app.close();
+      app = await bootApp({ AM_HOME: home, AM_PROJECTS_ROOT: root, db: pgliteSql(db) });
+      const warn = jest.spyOn(Logger.prototype, 'warn');
+      try {
+        await http().put('/api/settings').send({ firmReadPct: 90 }).expect(200);
+        const body = { kind: 'improve', surface: 'dashboard', dim: 'tests', target: 90, rounds: 2 };
+        await http().post(`/api/rows/${id}/launches`).send(body).expect(200);
+        const [record] = launches();
+        expect(record.command).toBe(`/improve tests to 90 max 2 read 90 --launch ${record.launchId}`);
+        expect(warn).not.toHaveBeenCalled();
+      } finally {
+        warn.mockRestore();
+        await db.close();
+      }
+    });
+
+    it('a launch on default settings reads 80 and logs one warning', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      try {
+        const body = { kind: 'improve', surface: 'dashboard', dim: 'tests', target: 90, rounds: 2 };
+        await http().post(`/api/rows/${id}/launches`).send(body).expect(200);
+        const [record] = launches();
+        expect(record.command).toBe(`/improve tests to 90 max 2 read 80 --launch ${record.launchId}`);
+        expect(warn.mock.calls).toEqual([[expect.stringContaining(record.launchId)]]);
+      } finally {
+        warn.mockRestore();
+      }
     });
 
     it('a launch id in the body is ignored', async () => {

@@ -1,9 +1,12 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { PGlite } from '@electric-sql/pglite';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 
+import { pgliteSql } from '../../server/src/db/sql';
 import { rowId } from '../../server/src/registry/row-id';
+import { resetDb } from '../db';
 import { bootApp, makeHome, makeRepo, writeRegistry } from '../fixtures';
 
 const BLOCKED = 'Blocked request: Host not allowed';
@@ -13,17 +16,22 @@ describe('Host guard', () => {
   let app: NestExpressApplication;
   let home: string;
   let repoPath: string;
+  let db: PGlite;
+  beforeAll(() => {
+    db = new PGlite();
+  });
+  afterAll(() => db.close());
   beforeEach(async () => {
+    await resetDb(db);
     home = makeHome();
     repoPath = makeRepo(home, 'repo', []);
     writeRegistry(home, [{ path: repoPath, scope: '.', name: 'repo', registeredAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-02T00:00:00.000Z' }]);
-    writeFileSync(join(home, 'settings.json'), JSON.stringify({ staleDays: 30 }));
-    app = await bootApp({ AM_HOME: home });
+    app = await bootApp({ AM_HOME: home, db: pgliteSql(db) });
   });
   afterEach(async () => {
     await app.close();
   });
-  const snapshot = () => [readFileSync(join(home, 'registry.json'), 'utf8'), readFileSync(join(home, 'settings.json'), 'utf8')];
+  const snapshot = async () => [readFileSync(join(home, 'registry.json'), 'utf8'), (await db.query('SELECT * FROM board.settings')).rows];
 
   it('accepts the default loopback Host', async () => {
     await request(app.getHttpServer()).get('/api/rows').expect(200);
@@ -39,12 +47,12 @@ describe('Host guard', () => {
     await request(app.getHttpServer()).get('/api/rows').set('Host', 'box.tail1234.ts.net:5179').expect(200);
   });
 
-  it('refuses DELETE /api/registry/:id and PUT /api/settings from a foreign Host, leaving the files untouched', async () => {
-    const before = snapshot();
+  it('refuses DELETE /api/registry/:id and PUT /api/settings from a foreign Host, leaving the registry and the settings untouched', async () => {
+    const before = await snapshot();
     const id = rowId(repoPath);
     await request(app.getHttpServer()).delete(`/api/registry/${id}`).set('Host', 'evil.example').expect(403);
     await request(app.getHttpServer()).put('/api/settings').set('Host', 'evil.example').send({ staleDays: 60 }).expect(403);
-    expect(snapshot()).toEqual(before);
+    expect(await snapshot()).toEqual(before);
   });
 
   describe('tailnet writes', () => {
@@ -58,8 +66,8 @@ describe('Host guard', () => {
       expect(res.text).toBe(REMOTE_WRITE);
     });
 
-    it('refuses PUT /api/settings carrying X-Forwarded-For even with Host: localhost, leaving the files untouched', async () => {
-      const before = snapshot();
+    it('refuses PUT /api/settings carrying X-Forwarded-For even with Host: localhost, leaving the settings untouched', async () => {
+      const before = await snapshot();
       const res = await request(app.getHttpServer())
         .put('/api/settings')
         .set('Host', 'localhost')
@@ -67,14 +75,14 @@ describe('Host guard', () => {
         .send({ staleDays: 60 })
         .expect(403);
       expect(res.text).toBe(REMOTE_WRITE);
-      expect(snapshot()).toEqual(before);
+      expect(await snapshot()).toEqual(before);
     });
 
     it('refuses DELETE /api/registry/:id carrying Tailscale-User-Login, leaving the registry untouched', async () => {
-      const before = snapshot();
+      const before = await snapshot();
       const res = await request(app.getHttpServer()).delete(`/api/registry/${rowId(repoPath)}`).set('Tailscale-User-Login', 'a@b').expect(403);
       expect(res.text).toBe(REMOTE_WRITE);
-      expect(snapshot()).toEqual(before);
+      expect(await snapshot()).toEqual(before);
     });
 
     it('serves a forwarded GET /api/rows under a tailnet Host', async () => {
@@ -83,7 +91,7 @@ describe('Host guard', () => {
 
     it('still accepts a local PUT /api/settings with no forwarding header', async () => {
       await request(app.getHttpServer()).put('/api/settings').send({ staleDays: 60 }).expect(200);
-      expect(JSON.parse(readFileSync(join(home, 'settings.json'), 'utf8')).staleDays).toBe(60);
+      expect((await request(app.getHttpServer()).get('/api/settings').expect(200)).body.staleDays).toBe(60);
     });
   });
 });

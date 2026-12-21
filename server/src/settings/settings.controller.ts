@@ -1,5 +1,7 @@
-import { Body, Controller, Get, Put } from '@nestjs/common';
+import { Body, Controller, Get, Put, Res } from '@nestjs/common';
+import type { Response } from 'express';
 
+import { SETTINGS_SOURCE_HEADER } from '../../../shared/settings';
 import type { BoardSettings } from '../../../shared/types';
 import { SettingsService } from './settings.service';
 
@@ -8,12 +10,15 @@ export class SettingsController {
   constructor(private readonly settings: SettingsService) {}
 
   @Get()
-  get(): BoardSettings {
+  get(@Res({ passthrough: true }) res: Response): BoardSettings {
+    res.setHeader(SETTINGS_SOURCE_HEADER, this.settings.source());
     return this.settings.get();
   }
 
   @Put()
-  put(@Body() body: unknown): BoardSettings {
-    return this.settings.update(body);
+  async put(@Body() body: unknown, @Res({ passthrough: true }) res: Response): Promise<BoardSettings> {
+    const saved = await this.settings.update(body);
+    res.setHeader(SETTINGS_SOURCE_HEADER, this.settings.source());
+    return saved;
   }
 }

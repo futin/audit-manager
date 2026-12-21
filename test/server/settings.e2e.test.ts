@@ -1,105 +1,311 @@
-import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { PGlite } from '@electric-sql/pglite';
+import { Logger } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 
 import { BOARD_SETTING_VALUES, DEFAULT_BOARD_SETTINGS } from '../../shared/settings';
+import { DbService } from '../../server/src/db/db.service';
+import { pgliteSql, type Sql } from '../../server/src/db/sql';
+import { resetDb } from '../db';
+import v1 from '../evidence-v1/v1.json';
 import { bootApp, makeHome } from '../fixtures';
 
 const asRoot = process.getuid?.() === 0;
 const DEFAULTS = { staleDays: 14, firmReadPct: 80, overviewSort: 'worst', trendsRange: 'last5' };
+const SOURCE = 'x-settings-source';
+const MESSAGES = {
+  'not-configured': "Settings can't be saved: no database is configured (AM_PG_URL is unset).",
+  unavailable: "Settings can't be saved: the database is unavailable. Try again shortly.",
+  'unsupported-schema': "Settings can't be saved: the database schema is not one this board supports."
+};
+
+let db: PGlite;
+let sql: Sql;
+let home: string;
+let app: NestExpressApplication | undefined;
+let warn: jest.SpyInstance;
+
+beforeAll(() => {
+  db = new PGlite();
+  sql = pgliteSql(db);
+});
+afterAll(() => db.close());
+beforeEach(async () => {
+  await resetDb(db);
+  home = makeHome();
+  warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+  jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+});
+afterEach(async () => {
+  if (!asRoot) chmodSync(home, 0o700);
+  await close();
+  jest.restoreAllMocks();
+});
+
+const file = () => join(home, 'settings.json');
+const imported = () => join(home, 'settings.json.imported');
+const writeSettings = (body: unknown) => writeFileSync(file(), typeof body === 'string' ? body : JSON.stringify(body));
+
+async function close(): Promise<void> {
+  await app?.close();
+  app = undefined;
+}
+/** Closes the app that is running and boots another over the same home and database. */
+async function boot(env: { db?: Sql; waitForDb?: boolean } = { db: sql }): Promise<void> {
+  await close();
+  app = await bootApp({ AM_HOME: home, ...env });
+}
+const http = () => request(app!.getHttpServer());
+const get = () => http().get('/api/settings').expect(200);
+const put = (patch: object) => http().put('/api/settings').send(patch);
+const service = () => app!.get(DbService);
+const ROW = 'SELECT stale_days AS "staleDays", firm_read_pct AS "firmReadPct", overview_sort AS "overviewSort", trends_range AS "trendsRange" FROM board.settings';
+const row = async () => (await db.query(ROW)).rows[0];
+
+/** The database behind a switch. */
+function switchable() {
+  const state = { down: false };
+  const wrapped: Sql = {
+    query: (text, params) => sql.query(text, params),
+    tx: (fn) => (state.down ? Promise.reject(new Error('connection refused')) : sql.tx(fn))
+  };
+  return { state, sql: wrapped };
+}
 
 describe('settings API', () => {
-  let app: NestExpressApplication;
-  let home: string;
-  beforeEach(async () => {
-    home = makeHome();
-    app = await bootApp({ AM_HOME: home });
-  });
-  afterEach(async () => {
-    if (!asRoot) chmodSync(home, 0o700);
-    await app.close();
-  });
-  const file = () => join(home, 'settings.json');
-
-  it('missing file gives defaults', async () => {
-    expect((await request(app.getHttpServer()).get('/api/settings').expect(200)).body).toEqual(DEFAULTS);
-  });
-
-  it('the shared defaults are the served defaults', async () => {
-    expect((await request(app.getHttpServer()).get('/api/settings').expect(200)).body).toEqual(DEFAULT_BOARD_SETTINGS);
-  });
-
   const everyValue = (Object.keys(BOARD_SETTING_VALUES) as (keyof typeof BOARD_SETTING_VALUES)[]).flatMap((key) =>
     BOARD_SETTING_VALUES[key].map((value) => [key, value] as [string, string | number])
   );
+
+  it('a new database holds the defaults, which are the shared ones', async () => {
+    await boot();
+    const res = await get();
+    expect(res.body).toEqual(DEFAULTS);
+    expect(res.body).toEqual(DEFAULT_BOARD_SETTINGS);
+    expect(res.headers[SOURCE]).toBe('database');
+  });
+
   it.each(everyValue)('PUT accepts %s = %p and GET returns it', async (key, value) => {
-    await request(app.getHttpServer()).put('/api/settings').send({ [key]: value }).expect(200);
-    expect((await request(app.getHttpServer()).get('/api/settings').expect(200)).body[key]).toBe(value);
+    await boot();
+    await put({ [key]: value }).expect(200);
+    expect((await get()).body[key]).toBe(value);
   });
 
-  it('PUT still rejects a stale-days value between the allowed ones', async () => {
-    const res = await request(app.getHttpServer()).put('/api/settings').send({ staleDays: 21 }).expect(400);
-    expect(res.body.message).toBe('Unknown value for staleDays: 21');
+  it.each([
+    [{ staleDays: 21 }, 'Unknown value for staleDays: 21'],
+    [{ staleDays: 15 }, 'Unknown value for staleDays: 15'],
+    [{ firmReadPct: 75 }, 'Unknown value for firmReadPct: 75'],
+    [{ colour: 'red' }, 'Unknown setting: colour'],
+    // The message proves the object guard answered: without it, [1] would reach the key check and fail as 'Unknown setting: 0'.
+    [[1], 'Settings must be a JSON object.']
+  ])('PUT %j is 400', async (body, message) => {
+    await boot();
+    expect((await put(body).expect(400)).body.message).toBe(message);
+    expect(await row()).toEqual(DEFAULTS);
   });
 
-  it.each([75, '80'])('a settings file with firmReadPct %p reads as 80', async (bad) => {
-    writeFileSync(file(), JSON.stringify({ firmReadPct: bad }));
-    expect((await request(app.getHttpServer()).get('/api/settings').expect(200)).body.firmReadPct).toBe(80);
+  it('PUT merges, returns and persists across a boot, writing no file', async () => {
+    await boot();
+    const res = await put({ staleDays: 60 }).expect(200);
+    expect(res.body).toEqual({ ...DEFAULTS, staleDays: 60 });
+    expect(res.headers[SOURCE]).toBe('database');
+    await put({ trendsRange: 'all' }).expect(200);
+    await boot();
+    expect((await get()).body).toEqual({ ...DEFAULTS, staleDays: 60, trendsRange: 'all' });
+    expect(existsSync(file())).toBe(false);
   });
 
-  it.each([60, 70, 80, 90, 100])('PUT firmReadPct %p round-trips', async (pct) => {
-    await request(app.getHttpServer()).put('/api/settings').send({ firmReadPct: pct }).expect(200);
-    expect((await request(app.getHttpServer()).get('/api/settings').expect(200)).body.firmReadPct).toBe(pct);
+  it('PUT {} answers the stored row and writes nothing', async () => {
+    await boot();
+    await db.query('UPDATE board.settings SET stale_days = 60');
+    const xmin = async () => (await db.query('SELECT xmin::text AS x FROM board.settings')).rows;
+    const before = await xmin();
+    expect((await put({}).expect(200)).body.staleDays).toBe(60);
+    expect(await xmin()).toEqual(before);
   });
 
-  it('PUT rejects a firmReadPct between the allowed ones', async () => {
-    const res = await request(app.getHttpServer()).put('/api/settings').send({ firmReadPct: 75 }).expect(400);
-    expect(res.body.message).toBe('Unknown value for firmReadPct: 75');
+  it('writes only the patched fields, never the copy', async () => {
+    await boot();
+    await db.query('UPDATE board.settings SET stale_days = 30, firm_read_pct = 90');
+    const res = await put({ trendsRange: 'all' }).expect(200);
+    const want = { staleDays: 30, firmReadPct: 90, overviewSort: 'worst', trendsRange: 'all' };
+    expect(res.body).toEqual(want);
+    expect(res.headers[SOURCE]).toBe('database');
+    expect(await row()).toEqual(want);
   });
 
-  it('an invalid file gives defaults', async () => {
-    writeFileSync(file(), '[1,');
-    expect((await request(app.getHttpServer()).get('/api/settings').expect(200)).body).toEqual(DEFAULTS);
+  it('stores two saves sent together', async () => {
+    await boot();
+    await Promise.all([put({ staleDays: 60 }).expect(200), put({ trendsRange: 'all' }).expect(200)]);
+    const want = { ...DEFAULTS, staleDays: 60, trendsRange: 'all' };
+    expect(await row()).toEqual(want);
+    expect((await get()).body).toEqual(want);
   });
 
-  it.each(['[1,2]', 'null', '42', '"text"'])('a valid-JSON settings file that is not an object (%s) gives defaults', async (body) => {
-    writeFileSync(file(), body);
-    expect((await request(app.getHttpServer()).get('/api/settings').expect(200)).body).toEqual(DEFAULTS);
+  it('a stored value that is no longer allowed reads as its default', async () => {
+    await boot();
+    await db.query("UPDATE board.settings SET stale_days = 21, trends_range = 'all'");
+    await boot();
+    expect((await get()).body).toEqual({ ...DEFAULTS, trendsRange: 'all' });
+    await put({ staleDays: 7 }).expect(200);
+  });
+});
+
+describe('the import of settings.json', () => {
+  it('takes every field and renames the file, its bytes unchanged', async () => {
+    const body = JSON.stringify({ staleDays: 30, firmReadPct: 90, overviewSort: 'name', trendsRange: 'all' }, null, 4) + '\n';
+    writeSettings(body);
+    await boot();
+    const res = await get();
+    expect(res.body).toEqual(JSON.parse(body));
+    expect(res.headers[SOURCE]).toBe('database');
+    expect(existsSync(file())).toBe(false);
+    expect(readFileSync(imported(), 'utf8')).toBe(body);
   });
 
   it('an invalid field falls back to its default, the others are kept', async () => {
-    writeFileSync(file(), JSON.stringify({ staleDays: 30, overviewSort: 'bogus' }));
-    expect((await request(app.getHttpServer()).get('/api/settings').expect(200)).body).toEqual({ staleDays: 30, firmReadPct: 80, overviewSort: 'worst', trendsRange: 'last5' });
+    writeSettings({ staleDays: 30, overviewSort: 'bogus' });
+    await boot();
+    expect((await get()).body).toEqual({ ...DEFAULTS, staleDays: 30 });
   });
 
-  it('PUT merges, returns and persists', async () => {
-    const res = await request(app.getHttpServer()).put('/api/settings').send({ staleDays: 60 }).expect(200);
-    expect(res.body).toEqual({ ...DEFAULTS, staleDays: 60 });
-    expect(JSON.parse(readFileSync(file(), 'utf8')).staleDays).toBe(60);
-    await request(app.getHttpServer()).put('/api/settings').send({ trendsRange: 'all' }).expect(200);
-    expect((await request(app.getHttpServer()).get('/api/settings')).body).toEqual({ ...DEFAULTS, staleDays: 60, trendsRange: 'all' });
+  it.each(['[1,', '[1,2]', 'null', '42', '"text"', '{"firmReadPct":"80"}'])('a file holding %s gives defaults and is still renamed', async (body) => {
+    writeSettings(body);
+    await boot();
+    expect((await get()).body).toEqual(DEFAULTS);
+    expect(existsSync(file())).toBe(false);
+    expect(readFileSync(imported(), 'utf8')).toBe(body);
   });
 
-  it('PUT rejects a value outside the set', async () => {
-    const res = await request(app.getHttpServer()).put('/api/settings').send({ staleDays: 15 }).expect(400);
-    expect(res.body.message).toBe('Unknown value for staleDays: 15');
+  it('never overwrites a stored row with a later file, which is renamed', async () => {
+    writeSettings({ staleDays: 30 });
+    await boot();
+    writeSettings({ staleDays: 7 });
+    await boot();
+    expect((await get()).body.staleDays).toBe(30);
+    expect(existsSync(file())).toBe(false);
   });
 
-  it('PUT rejects an unknown key', async () => {
-    const res = await request(app.getHttpServer()).put('/api/settings').send({ colour: 'red' }).expect(400);
-    expect(res.body.message).toBe('Unknown setting: colour');
-  });
-
-  it('PUT rejects a non-object body', async () => {
-    // The message proves the object guard answered: without it, [1] would reach the key check and fail as 'Unknown setting: 0'.
-    const res = await request(app.getHttpServer()).put('/api/settings').send([1]).expect(400);
-    expect(res.body.message).toBe('Settings must be a JSON object.');
-  });
-
-  (asRoot ? it.skip : it)('PUT with an unwritable home is 500', async () => {
+  (asRoot ? it.skip : it)('a file that cannot be renamed is imported, warned about once and renamed by a later boot', async () => {
+    writeSettings({ staleDays: 30 });
     chmodSync(home, 0o500);
-    const res = await request(app.getHttpServer()).put('/api/settings').send({ staleDays: 7 }).expect(500);
-    expect(res.body.message).toMatch(/^Could not save settings\.json — /);
+    await boot();
+    expect((await get()).body.staleDays).toBe(30);
+    expect(service().status('board')).toBe('ready');
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(existsSync(file())).toBe(true);
+    await close();
+    chmodSync(home, 0o700);
+    writeSettings({ staleDays: 7 });
+    await boot();
+    expect((await get()).body.staleDays).toBe(30);
+    expect(existsSync(file())).toBe(false);
+  });
+
+  it('a deleted row is seeded again, by a save and by a load, with one warning each', async () => {
+    await boot();
+    await db.query('DELETE FROM board.settings');
+    expect((await put({ staleDays: 7 }).expect(200)).body).toEqual({ ...DEFAULTS, staleDays: 7 });
+    expect(warn).toHaveBeenCalledTimes(1);
+
+    await db.query('DELETE FROM board.settings');
+    writeSettings({ firmReadPct: 90 });
+    warn.mockClear();
+    await boot();
+    expect((await get()).body).toEqual({ ...DEFAULTS, firmReadPct: 90 });
+    expect(await row()).toEqual({ ...DEFAULTS, firmReadPct: 90 });
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('without a loaded database', () => {
+  it('answers defaults and refuses a save until the first load', async () => {
+    await boot();
+    await db.query("UPDATE board.settings SET stale_days = 30, trends_range = 'all'");
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    await boot({ db: { query: (text, params) => sql.query(text, params), tx: (fn) => gate.then(() => sql.tx(fn)) }, waitForDb: false });
+
+    const before = await get();
+    expect(before.body).toEqual(DEFAULTS);
+    expect(before.headers[SOURCE]).toBe('defaults');
+    expect((await put({ staleDays: 7 }).expect(503)).body).toEqual({ message: MESSAGES.unavailable, code: 'unavailable' });
+
+    open();
+    await service().check('board');
+    const after = await get();
+    expect(after.body).toEqual({ ...DEFAULTS, staleDays: 30, trendsRange: 'all' });
+    expect(after.headers[SOURCE]).toBe('database');
+  });
+
+  it('keeps the loaded copy while the database is away, and saves again when it is back', async () => {
+    const flaky = switchable();
+    await boot({ db: flaky.sql });
+    await put({ staleDays: 30 }).expect(200);
+    flaky.state.down = true;
+    await service().check('board');
+    const res = await get();
+    expect(res.body.staleDays).toBe(30);
+    expect(res.headers[SOURCE]).toBe('database');
+    expect((await put({ staleDays: 7 }).expect(503)).body.code).toBe('unavailable');
+    flaky.state.down = false;
+    await service().check('board');
+    await put({ staleDays: 7 }).expect(200);
+  });
+
+  it('a write that throws is 503 and changes neither the copy nor the status', async () => {
+    const failing: Sql = {
+      query: (text, params) => sql.query(text, params),
+      tx: (fn) =>
+        sql.tx((t) =>
+          fn({ tx: t.tx, query: (text, params) => (text.startsWith('UPDATE board.settings') ? Promise.reject(new Error('disk full')) : t.query(text, params)) })
+        )
+    };
+    await boot({ db: failing });
+    expect((await put({ staleDays: 7 }).expect(503)).body).toEqual({ message: MESSAGES.unavailable, code: 'unavailable' });
+    expect((await get()).body).toEqual(DEFAULTS);
+    expect(service().status('board')).toBe('ready');
+  });
+
+  it('with no database a save is not-configured, an invalid one still 400', async () => {
+    await boot({});
+    expect((await put({ staleDays: 7 }).expect(503)).body).toEqual({ message: MESSAGES['not-configured'], code: 'not-configured' });
+    await put({ staleDays: 15 }).expect(400);
+  });
+
+  it('with a database that fails a save is unavailable', async () => {
+    const flaky = switchable();
+    flaky.state.down = true;
+    await boot({ db: flaky.sql });
+    expect((await put({ staleDays: 7 }).expect(503)).body).toEqual({ message: MESSAGES.unavailable, code: 'unavailable' });
+  });
+
+  it('with a newer board schema a save is unsupported-schema', async () => {
+    await boot();
+    await db.query('UPDATE board.schema_version SET version = 99');
+    await boot();
+    expect((await put({ staleDays: 7 }).expect(503)).body).toEqual({ message: MESSAGES['unsupported-schema'], code: 'unsupported-schema' });
+  });
+
+  it('with AM_PG_URL unset settings.json is neither read nor touched', async () => {
+    writeSettings({ staleDays: 30 });
+    await boot({});
+    const res = await get();
+    expect(res.body).toEqual(DEFAULTS);
+    expect(res.headers[SOURCE]).toBe('defaults');
+    expect(readFileSync(file(), 'utf8')).toBe('{"staleDays":30}');
+    expect(existsSync(imported())).toBe(false);
+    await http().get('/api/rows').expect(200);
+  });
+
+  it('an unsupported evidence schema leaves the settings working', async () => {
+    for (const statement of [...v1.statements, ...v1.rows]) await db.query(statement);
+    await db.query('CREATE TABLE public.notes (body text)');
+    await boot();
+    expect(service().status('evidence')).toBe('unsupported-schema');
+    expect((await put({ staleDays: 7 }).expect(200)).body.staleDays).toBe(7);
+    expect((await get()).body.staleDays).toBe(7);
   });
 });

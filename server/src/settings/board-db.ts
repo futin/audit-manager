@@ -1,0 +1,110 @@
+import { readFileSync, renameSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { BOARD_SETTING_VALUES, DEFAULT_BOARD_SETTINGS } from '../../../shared/settings';
+import type { BoardSettings } from '../../../shared/types';
+import type { Sql } from '../db/sql';
+import type { Columns, Subsystem } from '../db/subsystem';
+import { amHome } from '../paths';
+
+/**
+ * The board settings as a subsystem of the shared database: one row of typed columns in the `board` schema, seeded once from the `settings.json` that held
+ * them before. The allowed values are checked here, not by SQL constraints, so a new option needs no migration.
+ */
+
+export const ALLOWED: { [K in keyof BoardSettings]: readonly BoardSettings[K][] } = BOARD_SETTING_VALUES;
+export const KEYS = Object.keys(ALLOWED) as (keyof BoardSettings)[];
+
+const COLUMN: Record<keyof BoardSettings, string> = {
+  staleDays: 'stale_days',
+  firmReadPct: 'firm_read_pct',
+  overviewSort: 'overview_sort',
+  trendsRange: 'trends_range'
+};
+
+/** Field by field: an absent or disallowed value is its default, the others are kept. */
+function validSettings(src: unknown): BoardSettings {
+  const fields = src !== null && typeof src === 'object' && !Array.isArray(src) ? (src as Record<string, unknown>) : {};
+  const out: Record<string, unknown> = { ...DEFAULT_BOARD_SETTINGS };
+  for (const k of KEYS) if ((ALLOWED[k] as readonly unknown[]).includes(fields[k])) out[k] = fields[k];
+  return out as BoardSettings;
+}
+
+const settingsFile = () => join(amHome(), 'settings.json');
+
+/** Never throws: inside a migration a throw would refuse the whole schema, for good while the file stays as it is. */
+function fileSettings(): BoardSettings {
+  try {
+    return validSettings(JSON.parse(readFileSync(settingsFile(), 'utf8')));
+  } catch {
+    return { ...DEFAULT_BOARD_SETTINGS };
+  }
+}
+
+/** Renames an imported `settings.json` out of the way; no file is nothing to do. */
+export function retireSettingsFile(): void {
+  const file = settingsFile();
+  try {
+    renameSync(file, `${file}.imported`);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+  }
+}
+
+/** Seeds the row when there is none; true when it did. */
+async function seedMissing(t: Sql): Promise<boolean> {
+  if ((await t.query('SELECT 1 FROM board.settings')).rows.length) return false;
+  const seed = fileSettings();
+  const columns = KEYS.map((k) => COLUMN[k]).join(', ');
+  const params = KEYS.map((_, i) => `$${i + 1}`).join(', ');
+  await t.query(`INSERT INTO board.settings (id, ${columns}) VALUES (1, ${params})`, KEYS.map((k) => seed[k]));
+  return true;
+}
+
+async function readRow(t: Sql): Promise<BoardSettings> {
+  const { rows } = await t.query(`SELECT ${KEYS.map((k) => `${COLUMN[k]} AS "${k}"`).join(', ')} FROM board.settings WHERE id = 1`);
+  return validSettings(rows[0]);
+}
+
+/** Writes the patched columns only, in one transaction, and reads the row back; `seeded` when the row had to be put back first. */
+export function saveRow(sql: Sql, patch: Partial<BoardSettings>): Promise<{ settings: BoardSettings; seeded: boolean }> {
+  return sql.tx(async (t) => {
+    const seeded = await seedMissing(t);
+    const keys = KEYS.filter((k) => Object.hasOwn(patch, k));
+    if (keys.length) {
+      await t.query(`UPDATE board.settings SET ${keys.map((k, i) => `${COLUMN[k]} = $${i + 1}`).join(', ')} WHERE id = 1`, keys.map((k) => patch[k]));
+    }
+    return { settings: await readRow(t), seeded };
+  });
+}
+
+/** The stored settings; a deleted row is seeded again. */
+export const loadRow = (sql: Sql) => saveRow(sql, {});
+
+export function boardSubsystem(): Subsystem {
+  const columns: Columns = {
+    schema_version: [['version', 'integer', false]],
+    settings: [
+      ['id', 'integer', false],
+      ['stale_days', 'integer', false],
+      ['firm_read_pct', 'integer', false],
+      ['overview_sort', 'text', false],
+      ['trends_range', 'text', false]
+    ]
+  };
+  return {
+    name: 'board',
+    version: 1,
+    migrations: [
+      async (t) => {
+        await t.query('CREATE TABLE board.schema_version (version integer NOT NULL)');
+        await t.query(
+          'CREATE TABLE board.settings (id integer PRIMARY KEY CHECK (id = 1), stale_days integer NOT NULL, firm_read_pct integer NOT NULL, ' +
+            'overview_sort text NOT NULL, trends_range text NOT NULL)'
+        );
+        await seedMissing(t);
+      }
+    ],
+    expectedColumns: () => columns
+  };
+}
