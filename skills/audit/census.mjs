@@ -58,7 +58,8 @@ const DOCS_SYNC_PLAN = "docs/.docs-sync.yml";
 const TESTS_SYNC_PLAN = ".tests-sync/plan.json";
 
 // The runner the census hands the docs-sync snapshot, so its git calls run hardened like every other census git call: provenance's runner contract
-// (stdout trimmed on exit 0, null on any non-zero exit) over gitSafe. 64 MiB as listFilesGit's ls-files; the 1 MiB default would truncate a big repo.
+// (stdout trimmed on exit 0, null on a non-zero exit) over gitSafe, except that a spawn failure is null here too, never provenance's thrown GitError: the
+// census degrades rather than halts. 64 MiB as listFilesGit's ls-files; the 1 MiB default would truncate a big repo.
 function docsSyncGit(repo, args) {
   try {
     return gitSafe(repo, args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 }).trim();
