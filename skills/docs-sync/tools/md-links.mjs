@@ -106,7 +106,8 @@ export function cleanTarget(raw) {
 /**
  * Every inline link in `content` outside code (see `stripCode`), in document order: `{ line, raw, path, anchor }`, `line` 1-based. `raw` is the target as
  * written — the bracket content of a `<…>` target, otherwise the text up to the first whitespace (a link title is dropped); `path` is `cleanTarget(raw)`
- * (null for an anchor-only link); `anchor` the text after the first `#`, or null. Links with a URL scheme are dropped entirely.
+ * (null for an anchor-only link); `anchor` the text after the first `#`, percent-decoded (kept as is when the escape is malformed), or null — so
+ * `#%C3%BCberblick` compares equal to the heading slug `überblick`. Links with a URL scheme are dropped entirely.
  */
 export function parseLinks(content) {
   const out = [];
@@ -117,7 +118,14 @@ export function parseLinks(content) {
     const raw = (match[1] ?? match[2]).trim();
     if (SCHEME_RE.test(raw)) continue;
     const hash = raw.indexOf("#");
-    const anchor = hash >= 0 && hash < raw.length - 1 ? raw.slice(hash + 1) : null;
+    let anchor = hash >= 0 && hash < raw.length - 1 ? raw.slice(hash + 1) : null;
+    if (anchor !== null) {
+      try {
+        anchor = decodeURIComponent(anchor);
+      } catch {
+        // malformed escape: keep the undecoded text, as cleanTarget does for the path
+      }
+    }
     out.push({ line, raw, path: cleanTarget(raw), anchor });
   }
   return out;

@@ -234,11 +234,20 @@ function writeVerifiedLf(text, sha) {
   return appendStamp(stripFrontmatterStamp(text), { ...legacy, verified: sha })
 }
 
-// The git runner: stdout trimmed on exit 0 ('' for an empty success), null on any non-zero exit. The only direct git spawn in this file. It honours the
-// repo's own config (fsmonitor, hooks, filter drivers), which is what /docs-sync on the user's own repo wants; a caller treating the checkout as
-// untrusted — the audit census — passes snapshot a hardened runner with the same contract instead.
+// The git runner: stdout trimmed on exit 0 ('' for an empty success), null when git ran and exited non-zero, and a thrown GitError when git could not
+// run or its output could not be read (spawnSync's `error`: ENOENT, or ENOBUFS past maxBuffer). Every caller reads null as an ordinary git answer
+// (`merge-base --is-ancestor` exit 1 = not an ancestor), so an overflow must never look like one: it once turned a stale doc's oversized changed-file
+// list into `current`. 256 MiB matches skills/audit/'s git calls. The only direct git spawn in this file. It honours the repo's own config (fsmonitor,
+// hooks, filter drivers), which is what /docs-sync on the user's own repo wants; a caller treating the checkout as untrusted — the audit census — passes
+// snapshot a hardened runner with the same exit-0 / null contract instead.
+export class GitError extends Error {}
+
 export function git(repo, args) {
-  const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8' })
+  const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 })
+  if (r.error) {
+    const why = r.error.code === 'ENOBUFS' ? 'ENOBUFS (output over the buffer limit)' : (r.error.code ?? r.error.message)
+    throw new GitError(`git ${args[0]}: ${why}`)
+  }
   return r.status === 0 ? r.stdout.trim() : null
 }
 
@@ -656,7 +665,19 @@ const USAGE = `usage:
   provenance.mjs --stamp <doc> [--repo <path>]
   provenance.mjs --migrate <doc>|--migrate-all [--repo <path>]`
 
+// A git that could not run, or whose output overflowed, is an environment error: exit 2 with one line, never 1, which means dead links or layout
+// violations.
 export function main(argv) {
+  try {
+    return runCli(argv)
+  } catch (e) {
+    if (!(e instanceof GitError)) throw e
+    console.error(`docs-sync: ${e.message}`)
+    return 2
+  }
+}
+
+function runCli(argv) {
   let repo = process.cwd()
   let stamp = null
   let migrate = null
