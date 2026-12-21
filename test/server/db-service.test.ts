@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import { createServer } from 'node:net';
 import { PGlite } from '@electric-sql/pglite';
 import { Pool } from 'pg';
@@ -76,6 +77,37 @@ async function closedPort(): Promise<number> {
   await new Promise((resolve) => server.close(resolve));
   return port;
 }
+
+describe('pgSql: the client a transaction holds', () => {
+  /** A pool whose one client fails `LOST` the way pg does when the server cuts the connection: an 'error' event and a rejected query. */
+  const fakePool = () => {
+    const client = Object.assign(new EventEmitter(), {
+      release: jest.fn(),
+      query: async (text: string) => {
+        if (text !== 'LOST') return { rows: [] };
+        client.emit('error', new Error('Connection terminated unexpectedly'));
+        throw new Error('terminating connection due to administrator command');
+      }
+    });
+    return { client, pool: { connect: async () => client } as unknown as Pool };
+  };
+
+  it('rejects the transaction, and does not crash, when the connection is cut under it', async () => {
+    const { client, pool } = fakePool();
+
+    await expect(pgSql(pool).tx((t) => t.query('LOST'))).rejects.toThrow('terminating connection');
+    expect(client.release).toHaveBeenCalledWith(expect.any(Error));
+    expect(client.listenerCount('error')).toBe(0);
+  });
+
+  it('leaves no listener on a client it hands back to the pool', async () => {
+    const { client, pool } = fakePool();
+
+    await pgSql(pool).tx((t) => t.query('SELECT 1'));
+    expect(client.release).toHaveBeenCalledWith(undefined);
+    expect(client.listenerCount('error')).toBe(0);
+  });
+});
 
 describe('DbService', () => {
   it('stays not-configured without AM_PG_URL: no connection, one log line in all', async () => {

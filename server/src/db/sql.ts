@@ -32,6 +32,10 @@ export function pgSql(pool: Pool): Sql {
     query: async <T extends Row>(text: string, params: unknown[] = []) => ({ rows: (await pool.query(text, params)).rows as T[] }),
     async tx<R>(fn: (sql: Sql) => Promise<R>): Promise<R> {
       const client = await pool.connect();
+      // The pool stops listening while a client is checked out, and a connection cut then is also an 'error' event, which unheard ends the process. The
+      // failure itself reaches the caller through the rejected query.
+      const ignore = () => undefined;
+      client.on('error', ignore);
       let broken: Error | undefined;
       try {
         await client.query('BEGIN');
@@ -43,6 +47,7 @@ export function pgSql(pool: Pool): Sql {
         await client.query('ROLLBACK').catch(() => undefined);
         throw err;
       } finally {
+        client.off('error', ignore);
         client.release(broken);
       }
     },
