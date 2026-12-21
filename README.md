@@ -71,7 +71,7 @@ Optional settings go in `.env` (copy `.env.example`; every key is commented with
 
 A `db` service (PostgreSQL, volume `audit-manager-pg`, no published port) holds the server's database, one schema for each use: `evidence` for the audit
 evidence the skill stages under `AM_HOME/coverage/`, which the server ingests in the background, and `board` for the board settings. Only the server connects
-to it, and it never waits on it to boot. `public` has to stay empty apart from the guard table `schema_version`: a view, materialized view or foreign table
+to the database, and the server never waits on the database to boot. `public` has to stay empty apart from the guard table `schema_version`: a view, materialized view or foreign table
 there, an extension's included, counts as a table, and any other table makes the server refuse the evidence schema.
 
 The board settings are stored only in the database. When the server first creates the `board` schema, it imports the valid fields of `AM_HOME/settings.json`

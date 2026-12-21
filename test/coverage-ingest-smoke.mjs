@@ -374,6 +374,8 @@ async function main() {
   await waitFor("evidence to be refused within two ticks", () =>
     serverLogs().includes("evidence database: unsupported-schema: public holds pre-foundation tables"), 15_000);
   console.log("ok - the running board refuses the restored version 1 tables within two ticks");
+  // One more check interval, so board's own check of that tick has ended before its status is read.
+  await new Promise((resolve) => setTimeout(resolve, 5_000));
   const put = await fetch(api, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ staleDays: 60 }) });
   expectEq("the settings still save beside the refused evidence", [put.status, (await put.json()).staleDays], [200, 60]);
   expectEq("the board schema is untouched", serverLogs().includes("board database: unsupported-schema"), false);
