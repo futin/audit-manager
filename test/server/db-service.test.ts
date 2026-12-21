@@ -4,11 +4,12 @@ import { PGlite } from '@electric-sql/pglite';
 import { Pool } from 'pg';
 import request from 'supertest';
 
-import { DbService, type DbDeps, type DbStatus } from '../../server/src/db/db.service';
+import { DbService, QUERY_LIMITS, defaultSql, type DbDeps, type DbStatus } from '../../server/src/db/db.service';
 import { pgSql, pgliteSql, type Sql } from '../../server/src/db/sql';
 import { SchemaError, type Columns, type Subsystem } from '../../server/src/db/subsystem';
 import { resetDb } from '../db';
 import { bootApp, makeHome } from '../fixtures';
+import { pgStub, type Reply } from '../pg-stub';
 
 /** The shared database module: statuses, logging and the background pass, with two toy subsystems. */
 const toy = (name: string): Subsystem => {
@@ -107,6 +108,74 @@ describe('pgSql: the client a transaction holds', () => {
     expect(client.release).toHaveBeenCalledWith(undefined);
     expect(client.listenerCount('error')).toBe(0);
   });
+});
+
+describe('a database that is connected but does not answer', () => {
+  const LIMITS = { statement_timeout: 100, query_timeout: 150 };
+  let stub: Awaited<ReturnType<typeof pgStub>>;
+  let pool: Sql | undefined;
+  afterEach(async () => {
+    for (const service of services.splice(0)) await service.onApplicationShutdown();
+    await pool?.end?.().catch(() => undefined);
+    pool = undefined;
+    await stub.close();
+  });
+
+  async function against(reply: (text: string) => Reply) {
+    stub = await pgStub(reply);
+    const conn = (pool = defaultSql(stub.url, makeLog(), LIMITS));
+    const made = make({ query: conn.query, tx: conn.tx });
+    made.service.register(ALPHA);
+    made.service.onApplicationBootstrap();
+    return made;
+  }
+  const until = async (done: () => boolean) => {
+    while (!done()) await new Promise((resolve) => setTimeout(resolve, 10));
+  };
+
+  it('ends a pass as unavailable, drops the client, and tries again on a new one', async () => {
+    const { service, log } = await against((text) => (text === 'BEGIN' ? 'ok' : 'silent'));
+
+    expect(await service.check('alpha')).toBe('unavailable');
+    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('Query read timeout'));
+    await until(() => stub.open() === 0);
+    expect(await service.check('alpha')).toBe('unavailable');
+    expect(stub.connections()).toBe(2);
+  });
+
+  it('drops the client of a plain query too', async () => {
+    stub = await pgStub(() => 'silent');
+    pool = defaultSql(stub.url, makeLog(), LIMITS);
+
+    await expect(pool.query('SELECT 1')).rejects.toThrow('Query read timeout');
+    await until(() => stub.open() === 0);
+  });
+
+  it.each([
+    ['never answered', 'silent', 'Query read timeout'],
+    ['cancelled by statement_timeout', '57014', 'stub error 57014']
+  ])('is unavailable, not unsupported-schema, when a migration statement is %s', async (_, verdict, message) => {
+    const { service, log } = await against((text) => (text.startsWith('CREATE TABLE') ? verdict : 'ok'));
+
+    expect(await service.check('alpha')).toBe('unavailable');
+    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining(message));
+    expect(log.error).not.toHaveBeenCalled();
+  });
+
+  it('does not take a late answer to its probe for a failed migration', async () => {
+    const late: Sql = {
+      query: (text, params) => (text.startsWith('CREATE TABLE') ? Promise.reject(new Error('Query read timeout')) : sql.query(text, params)),
+      tx: (fn) => fn(late)
+    };
+    const { service } = boot(late, {}, [ALPHA]);
+
+    expect(await service.check('alpha')).toBe('unavailable');
+  });
+
+});
+
+it('limits a statement on the server, and waits a little longer for the answer', () => {
+  expect(QUERY_LIMITS).toEqual({ statement_timeout: 30_000, query_timeout: 35_000 });
 });
 
 describe('DbService', () => {

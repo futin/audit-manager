@@ -6,11 +6,12 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 
 import { BOARD_SETTING_VALUES, DEFAULT_BOARD_SETTINGS } from '../../shared/settings';
-import { DbService } from '../../server/src/db/db.service';
+import { DbService, defaultSql } from '../../server/src/db/db.service';
 import { pgliteSql, type Sql } from '../../server/src/db/sql';
 import { resetDb } from '../db';
 import v1 from '../evidence-v1/v1.json';
 import { bootApp, makeHome } from '../fixtures';
+import { pgStub } from '../pg-stub';
 
 const asRoot = process.getuid?.() === 0;
 const DEFAULTS = { staleDays: 14, firmReadPct: 80, overviewSort: 'worst', trendsRange: 'last5' };
@@ -267,6 +268,28 @@ describe('without a loaded database', () => {
     expect((await put({ staleDays: 7 }).expect(503)).body).toEqual({ message: MESSAGES.unavailable, code: 'unavailable' });
     expect((await get()).body).toEqual(DEFAULTS);
     expect(service().status('board')).toBe('ready');
+  });
+
+  it('answers 503, not nothing, when the database stops answering, and saves again when it is back', async () => {
+    const stub = await pgStub((text) => (text === 'BEGIN' ? 'ok' : 'silent'));
+    const silent = defaultSql(stub.url, { log: jest.fn(), warn: jest.fn(), error: jest.fn() }, { statement_timeout: 100, query_timeout: 150 });
+    const state = { silent: false };
+    try {
+      await boot({ db: { query: (text, params) => sql.query(text, params), tx: (fn) => (state.silent ? silent.tx(fn) : sql.tx(fn)) } });
+      state.silent = true;
+
+      const res = await put({ staleDays: 30 }).expect(503);
+      expect(res.body).toMatchObject({ code: 'unavailable', message: MESSAGES.unavailable });
+      expect(await service().check('board')).toBe('unavailable');
+
+      state.silent = false;
+      expect(await service().check('board')).toBe('ready');
+      expect((await put({ staleDays: 30 }).expect(200)).body.staleDays).toBe(30);
+    } finally {
+      await close();
+      await silent.end?.();
+      await stub.close();
+    }
   });
 
   it('with no database a save is not-configured, an invalid one still 400', async () => {

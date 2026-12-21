@@ -66,12 +66,18 @@ async function answers(t: Sql): Promise<boolean> {
   }
 }
 
-/** Runs one step that changes the schema: a failing statement is a SchemaError naming the step, a lost connection is rethrown as it is. */
+/**
+ * A statement that ran out of time: cancelled by the server (SQLSTATE 57014) or given up on by `pg`, whose error carries only this message. Neither says
+ * anything about the schema, and the probe below could not tell: it would be refused as aborted, or answered once a slow statement ends.
+ */
+const timedOut = (err: unknown) => (err as { code?: unknown }).code === '57014' || (err as Error).message === 'Query read timeout';
+
+/** Runs one step that changes the schema: a failing statement is a SchemaError naming the step, a lost connection or a timeout is rethrown as it is. */
 export async function changeStep(t: Sql, name: string, run: () => Promise<void>): Promise<void> {
   try {
     await run();
   } catch (err) {
-    if (!(await answers(t))) throw err;
+    if (timedOut(err) || !(await answers(t))) throw err;
     throw new SchemaError(`${name} failed: ${err instanceof Error ? err.message : String(err)}; nothing was changed`);
   }
 }

@@ -25,11 +25,19 @@ type Entry = {
   running?: Promise<DbStatus>;
 };
 
-function defaultSql(url: string, log: DbLog): Sql {
+export type QueryLimits = { statement_timeout: number; query_timeout: number };
+/**
+ * Per statement, so a database that is connected but not answering cannot hold a pass or a save for ever. Two limits: at `statement_timeout` PostgreSQL
+ * cancels the statement and frees its locks, so a retry does not queue behind it; `query_timeout` is this side giving up when no answer comes at all, and
+ * is later so the server's own cancellation normally arrives first. A migration with a statement over 30 s needs its own limit.
+ */
+export const QUERY_LIMITS: QueryLimits = { statement_timeout: 30_000, query_timeout: 35_000 };
+
+export function defaultSql(url: string, log: DbLog, limits: QueryLimits = QUERY_LIMITS): Sql {
   // Loaded here, not at the top: test/fixtures.ts pulls AppModule into the jsdom client suites, where pg's top-level TextEncoder use would throw.
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { Pool } = require('pg') as { Pool: typeof PgPool };
-  const pool = new Pool({ connectionString: url, max: 4, application_name: 'audit-manager', connectionTimeoutMillis: 5_000 });
+  const pool = new Pool({ connectionString: url, max: 4, application_name: 'audit-manager', connectionTimeoutMillis: 5_000, ...limits });
   // An idle client losing its connection (the db restarting) is reported here; unhandled, it would crash the server.
   pool.on('error', (err) => log.warn(`database connection lost: ${err.message}`));
   return pgSql(pool);
