@@ -68,16 +68,16 @@ The test cases below form the implementation contract. No production data is nee
 
 **Files:** Create `skills/audit/evidence-package.mjs` and `skills/audit/test/evidence-package.test.mjs` (host side);
 `server/src/coverage/{sql,schema,ingest,ingest.module}.ts` and `test/server/coverage-ingest.test.ts` (server side);
-`test/coverage-ingest-smoke.mjs`; and `skills/audit/test/fixture-observability/{baseline.json,scenario.mjs}`. Modify `docker-compose.yml`
+and `test/coverage-ingest-smoke.mjs`. Keep `skills/audit/test/fixture-observability/{baseline.json,scenario.mjs}` (2645939). Modify `docker-compose.yml`
 (the `db` service, its volume, `AM_PG_URL` / `AM_PG_PASSWORD`, and the storage comment), `package.json` (`pg`, `@types/pg`,
 `@electric-sql/pglite`) and `server/src/app.module.ts`. Delete `skills/audit/{evidence-db,evidence-schema}.mjs`,
 `skills/audit/test/evidence-db.test.mjs` and `test/coverage-lock-smoke.mjs` from the first attempt, reusing their table definitions,
 digest and validation logic where they still apply.
 
-- [ ] Before Task 2 changes capture, freeze deterministic ledger, scores and dispatch bytes using the existing skill at the recorded
+- [x] Before Task 2 changes capture, freeze deterministic ledger, scores and dispatch bytes using the existing skill at the recorded
   pre-feature revision. Build the fixture in a temp checkout with fixed time, deterministic Git history, known transcripts and tool seams.
   Normalize only temporary path prefixes. Save the baseline and revision once. Share this scenario with Checkpoint A. Never regenerate expected
-  outputs with the feature under test. Assert a second baseline execution is identical. (Kept from the first attempt, commit 2645939.)
+  outputs with the feature under test. Assert a second baseline execution is identical. (Done in 2645939; never regenerate it.)
 
 **Interfaces:** Host: `projectKey(canonicalRepo,scope): string`, `stagePackage(home,{kind,name,projectKey,scope,facts}):
 "staged"|"unchanged"`, `listPackages(home): {pending,rejected}`. Batch (the `facts` of a `run` package) has arrays named for spec 3.4's tables,
@@ -91,8 +91,11 @@ one runs row, no rounds until Task 7. Server: `Sql` (`query(text,params)`, `tx(f
 - [ ] Implement `evidence-package.mjs` per spec 2 and 3.3 with built-ins only: `.staging-<random>`, fsync of files and directory, rename.
 - [ ] **Red, server.** Against PGlite and a temporary `AM_HOME`: `schema created once`, `newer schema refuses and leaves packages`,
   `atomic ingest` (a failure injected after child inserts leaves zero rows and the package pending), `identical package no-op`,
-  `conflicting package rejected` (moved to `rejected/` with `reason.json`, nothing written), `incomplete-package` (no manifest, reported
-  after 10 minutes with an injected clock, left in place), `digest mismatch rejected`, `link or non-regular entry rejected`, `.staging-*
+  `conflicting package rejected` (moved to `rejected/` with `reason.json`, nothing written), `incomplete-package` (no manifest and an
+  unparseable one: untouched before 10 minutes, rejected after, with an injected clock), `rejected name taken` (second rejection goes to
+  `<name>-2`), `unknown kind rejected`, `unknown package schema rejected`, `oldest first` (two packages staged out of name order, applied by
+  `stagedAt`), `requeued package validated again` (moved back from `rejected/`, old `reason.json` removed on success), `upgrade before
+  run` (stays pending until its run is applied), `digest mismatch rejected`, `link or non-regular entry rejected`, `.staging-*
   ignored`, `crash after commit` (package left in place, next scan unchanged and removes it), `unconfigured` (`AM_PG_URL` unset: idle,
   nothing touched), `database down` (scan retries, packages stay). Use strict column types, composite foreign keys, checks for phases,
   positive ordinals, lo ≤ hi and unique assignments within a shard, run columns `project_key`, `revision`, `actual_inputs`,
@@ -213,8 +216,8 @@ dimensions, decisions, shards and assignments. Actual and next plans use the sam
 
 ### Task 5 — Bind the report and publish safely
 
-**Files:** Modify `skills/audit/{runjson,run-schema,record}.mjs`, `skills/audit/SKILL.md` and `shared/types.ts`.
-Create `skills/audit/evidence.mjs` and `skills/audit/test/evidence.test.mjs`.
+**Files:** Modify `skills/audit/{runjson,run-schema,record}.mjs`, `skills/audit/SKILL.md`, `shared/types.ts`, `server/src/coverage/ingest.ts`
+and `test/server/coverage-ingest.test.ts`. Create `skills/audit/evidence.mjs` and `skills/audit/test/evidence.test.mjs`.
 Modify `docs/subsystems/run-json.md` and `skills/audit/test/contract-docs.test.mjs` in this task, before adding validation.
 
 **Interfaces:** Optional `Run.evidenceId?: string`, `assembleBatch({state,repoRoot,scope,prior,entries,after,stats,ledgerStatus}): Batch`,
@@ -247,12 +250,14 @@ Use Tasks 1–4. The board derives no paths from UUIDs.
   to `confirmed` or `uncertain` (changed or missing, with an issue code naming which). Red test: between scope and finalization edit one
   file and delete another of three; expect two `uncertain` rows with distinct codes and one `confirmed`. Tasks 8 and 11 consume this state.
 - [ ] Implement staging and recovery from spec 3.3 on Task 1's `stagePackage`. Write only sanitized facts and the project key; stage an
-  `upgrade-<uuid>-<attempt>` package only after verifying the dispatch and attempt digest. Handle interruption after staging but before
-  cleanup by detecting the identical staged or ingested package (its preview snapshot exists and the restage is `unchanged`) before
-  rebuilding. Write the preview snapshot to `coverage/previews/<uuid>.json` before the run package. Extend Task 1's server suite with
+  `upgrade-<uuid>-<attempt>` package only after verifying the dispatch and attempt digest. Interruption after staging but before cleanup
+  restages the same facts: `unchanged` while the package is still pending, `staged` once it was ingested, which the ingester then applies
+  as an identical no-op. Test both, and that the database ends with one run. Write the preview snapshot to `coverage/previews/<uuid>.json` before the run
+  package. Extend Task 1's server suite with
   the `upgrade` rules: applied only with the same attempt digest, increments `revision`, never downgrades. `evidence.mjs status` reads
   files only.
-- [ ] Repeat the red suites and `node --test skills/audit/test/{render-report,reconcile-land,module-graph,skill-doc}.test.mjs`.
+- [ ] Repeat the red suites, `pnpm run test:app --runInBand --runTestsByPath test/server/coverage-ingest.test.ts` and
+  `node --test skills/audit/test/{render-report,reconcile-land,module-graph,skill-doc}.test.mjs`.
   Expect matching UUID after report renumbering and no new permanent files in the audited checkout.
 - [ ] Commit `feat(audit): publish completed audit evidence with resumable failure handling`.
 
@@ -308,7 +313,8 @@ Use `run.evidenceId` already read from the selected audit commit and `loop.loopI
   Never overwrite it during CI, resolve or a resumed round without a new audit. Reuse keeps the earlier audit's own session.
   Test distinct audit, CI, resolve and reuse ids and missing ids. Assert the exact parent link or unknown. Preserve existing box behavior.
   Verify `--no-trace` captures coverage. Re-run the red suites plus
-  `node --test skills/improve/test/loop.test.mjs skills/audit/test/module-graph.test.mjs`.
+  `node --test skills/improve/test/loop.test.mjs skills/audit/test/module-graph.test.mjs` and
+  `pnpm run test:app --runInBand --runTestsByPath test/server/coverage-ingest.test.ts`.
 - [ ] Commit `feat(improve): associate local evidence with measured rounds`.
 
 ### Checkpoint A — Prove capture and the preview, then open PR A
@@ -405,8 +411,8 @@ uses the built worker.
 - [ ] **Red, what the board draws.** `/files` returns file rows only, each with its 40-slice strip. `/file` returns every band of
   the version with its readers and the file's evidence state in one response, also when there are more bands than the page size, while
   its events and ledger history page. Summary shard rows carry dispatched bytes, incidental lines, the token breakdown, other attempts
-  and the agent's session; the summary carries the run's parent session. A second single-run summary with default filters does not
-  query the database again; an applied upgrade (a new `revision`) does; a filtered or multi-run summary is never
+  and the agent's session; the summary carries the run's parent session. A second single-run summary with default filters runs no
+  query; after the ingester applies an upgrade or a round package for that UUID the next one does; a filtered or multi-run summary is never
   memoized, nor is a missing, busy or failed answer; a 33rd entry drops the least recently used.
   `/next` returns the count of picked files with no earlier ledger entry. With no later deep run, or none whose actual input digest
   equals the preview's, it returns no comparison; with one that matches and plans the same, a match naming that run; with one whose
@@ -450,7 +456,8 @@ API's unavailable answers, troubleshooting) and refresh its provenance stamp.
   Collect 20 warm samples, p95, memory, OS, CPU, Node and PostgreSQL versions, row counts, database size and `EXPLAIN` plans, against the
   real `db` service in a throwaway Compose project.
   Resolve missing indexes or unbounded loads before repeating. Re-run Task 1's ingest smoke with the API reading during an ingest.
-- [ ] Exercise database unavailable, not configured, busy, corrupt and newer schema, and pending and rejected runs through the API. Run `pnpm typecheck` and the impacted
+- [ ] Exercise database unavailable, not configured, busy, mismatched and newer schema, and pending and rejected runs through the API. Run `pnpm typecheck` and
+  the impacted
   server suites; CI runs the full gate.
 - [ ] Commit `test(coverage): prove the read-only coverage API at scale`. Open PR B from the PR template, titled
   `feat(server): serve deep-audit coverage evidence read-only`.
@@ -473,12 +480,15 @@ one per frame: the API responses that frame draws, typed by `shared/coverage.ts`
   - `Coverage`: complete and incomplete evidence (banner, `≥` numerators, “2 missing ›”); one run, and a range with the evidence pill green
     and amber; the header's typed N and the Loop menu, enabled and disabled; the repeats bar in four parts and in three; plan cards with a
     shard row expanded; the default files list with paging, and the assigned-without-reads filter with its reason column; “No deep audits
-    yet”, “Summary only” and “No local read history”; a 503 with Retry; corrupt and unsupported; “Anchor comparison unavailable”.
+    yet”, “Summary only” and “No local read history”; a 503 with Retry; pending with Retry, rejected, an update pending or rejected (header line), unsupported
+    schema; “Anchor comparison
+    unavailable”.
   - `CoverageFile`: read, never-read, unknown (under its notice) and all-inferred lines; the tooltip with readers and with a fold; the rail;
     a selected range with its events list; source shown, each typed no-source state and the secure-context notice; the fixed toolbar, the
     code column scrolling sideways, `--line` defined.
   - `CoverageNext`: available, unavailable with its reason, and each of Task 9's comparison cases.
-  - `Run`: no tile, “–”, a percentage, “≥ N%” and “No local read history on this machine”.
+  - `Run`: no tile, “–”, a percentage, “≥ N%”, “No local read history on this machine”, “Evidence waiting to be ingested” and “Evidence
+    rejected”.
   - Also: each metric's open denominator line, a plan card's “—”, the tooltip's “· 2 runs”, “never read” and `~2×` forms, an uncertain
     revision with no source, the other-version offer, and the version tag.
 - [ ] In `coverage-frames.test.ts`, red first: every frame id in the view → board → frame table exists in its rendered `html/*.html` and has a
@@ -537,12 +547,15 @@ and uses the Task 9 DTOs. Hash round trips preserve filters, including loop sele
   file and “‹ Files” restore the list's filters, sort, loaded pages and scroll position; `/next` is not requested before “Open
   preview ›”. An unavailable preview shows its reason and the command and no totals. Next run shows “Matches the run of <day>”,
   “Differs from the run of <day> · 2 files” or no pill, one for each of Task 9's cases, and the count of files with no earlier ledger
-  entry. A 503 takes the place of everything below the header with its message and Retry. Corrupt and unsupported show the typed
-  code and “Reports, grades and scheduling are unaffected.” with no Retry. “Anchor comparison unavailable” takes the totals' place.
+  entry. A 503 takes the place of everything below the header with its message and Retry, also over a pending run. A pending run shows
+  “Evidence for this run is waiting to be ingested.” with Retry; a rejected run and an unsupported schema show spec 6 item 7's red notices
+  with the typed code and no Retry; an ingested run with a pending or rejected update shows its header line; the pill's missing-run line
+  reads “· waiting” or “· rejected” after such a run's day. “Anchor comparison unavailable” takes the totals' place.
 - [ ] **Red, reads tile.** In `run-view.test.tsx`: no tile without `evidenceId`. With it the Run page renders before the summary
   answers and the tile reads “–”; then it shows the percentage (“≥ 61%” with incomplete evidence), the repeat share in its tooltip
   (none with incomplete evidence), and links to Coverage on this run. A typed missing answer leaves “–” with “No local read history on
-  this machine”. The tooltip names the number as observed lines, not the State card's read share (spec 6 Two read numbers).
+  this machine”; a typed `pending` answer “–” with “Evidence waiting to be ingested”, a typed `rejected` one “–” with “Evidence rejected”.
+  The tooltip names the number as observed lines, not the State card's read share (spec 6 Two read numbers).
 - [ ] Run `pnpm run test:app --runInBand --runTestsByPath test/client/route.test.ts test/client/coverage-view.test.tsx test/client/run-view.test.tsx`.
   Confirm Coverage navigation missing.
 - [ ] Add routes and session links with the existing URL construction, theme and repo header. Render availability before totals.

@@ -63,11 +63,14 @@ read only after its manifest's digest matches, so no lock is ever shared across 
   `pending/.staging-<random>/`, fsync, then rename to the final name. The ingester rejects links and non-regular entries, and ignores
   `.staging-*`.
 - **Ingester.** Scan `pending/` at boot and every 5 s (file-system events do not cross the mount reliably), one package at a time, oldest
-  first. Accept a package only when `manifest.json` names a known kind and schema version and the SHA-256 and length of `facts.json` match
-  it. A directory without a valid manifest for 10 minutes is reported as `incomplete-package` and left in place. Apply the package in one
-  transaction with bound parameters; identical facts are a no-op, conflicting facts roll back. After commit remove the directory; a crash
-  between commit and removal is a no-op on the next scan. A conflicting, damaged or unsupported package moves to
-  `coverage/rejected/<name>/` with a `reason.json` (code and digests, no paths), is never deleted, and is surfaced on the board.
+  first by the manifest's `stagedAt`, ties by directory name. Accept a package only when `manifest.json` names a known kind and package
+  schema version and the SHA-256 and length of `facts.json` match it. A missing or unparseable manifest is treated as still arriving for
+  10 minutes after the directory's modification time, then rejected `incomplete-package`. Apply the package in one transaction with bound
+  parameters; identical facts are a no-op, conflicting facts roll back. After commit remove the directory; a crash between commit and
+  removal is a no-op on the next scan. An `upgrade-…` package whose run is not ingested stays pending, untouched, until the run arrives;
+  a `round-…` package is stored at once (section 3.4). A conflicting, damaged, incomplete or unknown-kind/version package moves to
+  `coverage/rejected/<name>/` (`<name>-2`, `-3`, … when taken) with a `reason.json` (code and digests, no paths), is never deleted, and
+  is listed by `evidence.mjs status` and on the board. A re-queued package's old `reason.json` is ignored and removed when it is applied.
 - **Readers.** The coverage routes use their own pool with `default_transaction_read_only=on` and a 2 s `statement_timeout`; a timeout or a
   full pool is a retryable 503 `busy`. Keep transcript parsing, hashing, planning and rendering on the host, outside any transaction.
 - **Tests.** Jest runs the ingester and the readers against PGlite (PostgreSQL compiled to WebAssembly, in process) behind the same small
@@ -75,7 +78,8 @@ read only after its manifest's digest matches, so no lock is ever shared across 
   Keep the SQL to what both accept; a statement PGlite cannot run is a test failure, not a reason for a second dialect.
 - **Schema.** A `schema_version` table at 1. The ingester creates the schema on first use in one transaction, and only in an empty database.
   An unknown newer version, damage or a mismatch stops ingestion with an explicit diagnostic, leaves packages pending and makes readers
-  answer `unsupported-schema`. Never drop or recreate a user's tables on error. Keep history until explicit removal. Document backup and
+  answer `unsupported-schema`, the one typed code for a database the server cannot trust (there is no separate `corrupt` state). Never drop or recreate a user's
+  tables on error. Keep history until explicit removal. Document backup and
   restore with `pg_dump` / `pg_restore` against the `db` service with the board stopped. Registry removal and loop pruning leave history alone.
   Copies of a repo on another machine and relocated paths have no linked local history by default. Display that fact.
 - No raw transcripts, commands, tool result text, source, prompts, credentials or absolute file paths in the database or in any package.
@@ -405,9 +409,14 @@ and the files list's credit column. The reads tile's tooltip says which of the t
    input digest: “Matches the run of <day>” or “Differs from the run of <day> · N files”. When several later runs match, the earliest is
    compared. The transitions line also counts the picked files that have no earlier ledger entry in their dimension.
 7. **States.** A 503 (`busy`, `unavailable`, `not-configured`) takes the place of everything below the header with its message and Retry, as the
-   board's API-down notice does. A run whose package is still in `pending/` shows “Evidence for this run is waiting to be ingested” with
-   Retry; a rejected one shows one red notice with its code. Corrupt and unsupported schema show one red notice with the typed code and
-   “Reports, grades and scheduling are unaffected.”, and no Retry. “Anchor comparison unavailable” takes the place of the summary totals for a
+   board's API-down notice does; a 503 wins over every state below. A run whose package is still in `pending/` shows “Evidence for this
+   run is waiting to be ingested.” with Retry; a rejected one shows one red notice, “This run's evidence was rejected (<code>). Reports,
+   grades and scheduling are unaffected.”, and no Retry. An unsupported schema shows one red notice, “The evidence database has an
+   unsupported schema (<code>). Reports, grades and scheduling are unaffected.”, and no Retry. An ingested run answers normally even when a
+   later package naming it is pending or rejected; the summary then carries that package's state and the header shows one line under it
+   (“An evidence update for this run is waiting to be ingested.” or “An evidence update for this run was rejected (<code>).”). In the
+   header's pill and its missing-run line a pending or rejected run counts as missing, its day followed by “· waiting” or “· rejected”. “Anchor comparison
+   unavailable” takes the place of the summary totals for a
    range whose anchor has no evidence; the included and missing run counts stay.
 
 ### Read-only contract
@@ -426,7 +435,8 @@ Reject conflicting single-agent and shard selectors. Bind all values. Explicitly
 | `/file/source` | The selected version's bytes as `text/plain`, or a typed state (§6.5). Takes the file's version key only; never a path. |
 | `/next` | Anchor assumptions, decision totals, the count of picked files with no earlier ledger entry, the comparison with a later run when one matches (§6.6: its run id, match or differ, differing file count), filtered page of current → next transitions, shard and cause. |
 
-Return 400 on invalid filters, 404 on unknown row/run/file, 200 with typed missing, partial, unsupported, stale or corrupt states for known runs,
+Return 400 on invalid filters, 404 on unknown row/run/file, 200 with typed missing, partial, pending, rejected, `unsupported-schema` or stale states for known
+runs,
 503 typed `busy`, `unavailable` or `not-configured` with retry guidance when the database is slow, down or not set up. A known run whose
 evidence package is waiting or rejected answers 200 typed `pending` or `rejected` (with its code). No data loss hidden as an empty success.
 Default page size 100, max 250. Sort deterministically with path/version tie-breaks. Cancel stale client requests.
@@ -435,9 +445,11 @@ tints, the rail and the jumps need the whole file.
 The existing row, state, run and trends endpoints never open the evidence database. The Run view's reads tile makes its own summary
 request after the page has painted, only for a run that carries `evidenceId`. The tile's value is that run's unique observed lines of its
 eligible lines (section 5's U/L, default filters), “≥ N%” with incomplete evidence. It shows “–” until the request answers, and “–” with
-“No local read history on this machine” when the evidence is missing. A single-run summary with default filters may be memoized in
-memory, keyed by the evidence UUID plus the run's `revision` and the database's schema version, at most 32 entries with the least recently used
-dropped first, never on disk. A missing, busy or failed answer is never memoized.
+“No local read history on this machine” when the evidence is missing, “–” with “Evidence waiting to be ingested” while its package is
+pending, and “–” with “Evidence rejected” when it was rejected. A single-run summary with default filters may be memoized in memory,
+keyed by the evidence UUID, at most 32 entries with the least recently used dropped first, never on disk. The ingester runs in the same
+process and evicts a UUID's entry whenever it applies a run, upgrade or round package naming it, so a memo hit needs no query. A missing, busy or failed answer
+is never memoized.
 Execute expensive aggregation and source reads off the API event loop. Keep statements short and release clients.
 Measure a seeded 30-run history (1,000 files, 10,000 spans per run) and a 100,000-line file. Target warm summary under 2 s and
 first file-detail page under 500 ms on the developer machine. Record hardware, p95 over 20 reads, storage and peak memory before release.
@@ -450,7 +462,7 @@ first file-detail page under 500 ms on the developer machine. Record hardware, p
   Use a deliberately altered expected shard in a test preview snapshot to prove the check can fail. Edit an input in a fixture and expect stale.
 - Run synthetic histories for repeated, modified, deferred, reused, missing and resumed work. Verify the golden example, series and version splits.
   Compare frozen outputs of the pre-feature ledger, scores and dispatch for the same fixture. The optional evidence UUID is the only report addition.
-- Exercise board stopped, database unavailable, not configured, corrupt and newer schema, worktree removed, report renamed, and a real
+- Exercise board stopped, database unavailable, not configured, mismatched and newer schema, worktree removed, report renamed, and a real
   host/Compose run: the host stages packages (including a half-staged one) while the Compose ingester runs, and the server is killed
   mid-ingest. No partial run can appear complete, and each run is ingested exactly once. Back up and restore a test database.
 - [Implementation and verification sequence](../plans/2026-12-18-audit-observability.md).
@@ -462,7 +474,7 @@ One release, three PRs merged in order. Each is complete on `main` alone, and no
 | PR | Ships | Must prove (section 7) |
 |---|---|---|
 | A — capture and preview | sections 2–4: storage, capture, publication and recovery, the next-plan preview and the planning-only check, round links | the clean fixture and one real deep run; exact agreement of the check and its failing and stale cases; frozen pre-feature outputs; board stopped, worktree removed, report renamed; half-staged packages, a killed ingest and exactly-once ingestion through host/Compose, backup and restore |
-| B — read-only API | section 5 and section 6's read-only contract | synthetic histories, the golden example, series and version splits through the API; database unavailable, not configured, busy, corrupt and newer schema, pending and rejected runs; section 6's performance budget |
+| B — read-only API | section 5 and section 6's read-only contract | synthetic histories, the golden example, series and version splits through the API; database unavailable, not configured, busy, mismatched and newer schema, pending and rejected runs; section 6's performance budget |
 | C — board | section 6's views, after the design round redraws the Coverage boards | the board on PR A's real run; `/ui-verify` of every state frame with its fixture, in daylight and, for the frames drawn dark, in the dark theme |
 
 The acceptance test in section 1 is met when PR C merges. A PR that changes an earlier PR's contract updates this spec in the same PR.
