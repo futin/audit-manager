@@ -192,17 +192,20 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
   const blocked =
     view === undefined || agentsDown || 'error' in checked || (!isMeasure && idim === null) || emptySel || pickBusy || allBusy || severalNote !== null || busy;
 
-  const names = sel === null ? applicable : sel;
-  const picked = names.flatMap((d) => (state.dims[d]?.status === 'measured' ? [d] : []));
-  const one = isMeasure ? (picked.length === 1 && sel !== null ? picked[0] : null) : idim;
+  // "One dimension" is a single pick, measured or not, as the mock takes it; only the card (score, run day, grade) needs a measured entry (#246).
+  const one = isMeasure ? (sel !== null && sel.length === 1 ? sel[0] : null) : idim;
   const oneEntry = one === null ? null : state.dims[one];
   const oneCard = oneEntry && oneEntry.status === 'measured' ? oneEntry : null;
-  const headGrade = oneCard ? oneCard.grade : state.overall.grade;
+  const headGrade = oneCard ? oneCard.grade : one !== null ? null : state.overall.grade;
   const title = noPick ? 'Run · pick a dimension' : one ? `Run · ${one}` : sel === null ? 'Run · every dimension' : `Run · ${sel.length} dimensions`;
   // The mock's line: when it was measured, how long ago, and whether it holds the overall down.
   const ago = oneCard ? ageOf(oneCard.runDay, today) : 0;
   const caps = one !== null && state.overall.heldBy === one && state.overall.score !== null ? ` · caps overall at ${state.overall.score}` : '';
-  const sub = oneCard ? `${oneCard.score} now · measured ${formatDay(oneCard.runDay, today)}, ${ago === 0 ? 'today' : `${ageText(ago)} ago`}${caps}` : `overall ${state.overall.score ?? '–'} · ${repoName}`;
+  const sub = oneCard
+    ? `${oneCard.score} now · measured ${formatDay(oneCard.runDay, today)}, ${ago === 0 ? 'today' : `${ageText(ago)} ago`}${caps}`
+    : one !== null
+      ? `never measured · ${repoName}`
+      : `overall ${state.overall.score ?? '–'} · ${repoName}`;
   const est = estimate(state, sel, dims, depth, fullOn);
   const band = (n: number) => bands.find((b) => n >= b.min)?.letter ?? '';
   const letters = bands.filter((b) => b.min > 0).slice(0, 4);

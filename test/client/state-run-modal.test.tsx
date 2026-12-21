@@ -154,6 +154,37 @@ describe('RunModal: where it opens', () => {
     expect(screen.getByText(/84 now · measured 1 Dec, \d+ days? ago|84 now · measured 1 Dec, today/)).toBeInTheDocument();
   });
 
+  // #246: the header names the selection, not the measured part of it; a never-measured pick gets the empty chip and its own sub line.
+  const header = () => {
+    const panel = screen.getByRole('dialog');
+    return { title: panel.querySelector('.rm-title')!.textContent, chip: panel.querySelector('.rm-g')!.textContent, sub: panel.querySelector('.rm-ht .xs')!.textContent };
+  };
+
+  it('a measured and a never-measured pick: the header counts two dimensions and shows the overall line', async () => {
+    await open({ from: null, state: stateWith({ bugs: null }) });
+    fireEvent.click(chip('tests'));
+    fireEvent.click(chip('bugs'));
+    expect(header().title).toBe('Run · 2 dimensions');
+    expect(header().sub).toBe('overall 86 · claude-agents-dashboard');
+    expect(screen.queryByText(/84 now/)).not.toBeInTheDocument();
+  });
+
+  it('only a never-measured pick: the header names it, with the empty chip and "never measured"', async () => {
+    await open({ from: null, state: stateWith({ bugs: null }) });
+    fireEvent.click(chip('bugs'));
+    expect(header().title).toBe('Run · bugs');
+    expect(header().chip).toBe('–');
+    expect(header().sub).toBe('never measured · claude-agents-dashboard');
+    expect(screen.queryByText(/1 dimensions/)).not.toBeInTheDocument();
+  });
+
+  it('only a measured pick: the header names it with its measured line', async () => {
+    await open({ from: null, state: stateWith({ bugs: null }) });
+    fireEvent.click(chip('tests'));
+    expect(header().title).toBe('Run · tests');
+    expect(header().sub).toMatch(/^84 now · measured/);
+  });
+
   it('from the summary: Measure with All; its Improve tab starts on the weakest scored dimension', async () => {
     await open({ from: null });
     expect(pressed('All')).toBe(true);
