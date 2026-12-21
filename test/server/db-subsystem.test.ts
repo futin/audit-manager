@@ -139,6 +139,22 @@ describe('bringUp: refusals', () => {
     await refuses(BETA, 'newer', 'update the board');
   });
 
+  it.each([0, -1])('refuses a stored version of %i', async (version) => {
+    await bringUp(sql, BETA);
+    await sql.query('UPDATE beta.schema_version SET version = $1', [version]);
+    await refuses(BETA, `holds ${version}, not a version`);
+  });
+
+  it.each([
+    ['a fraction', 'numeric', '1.5'],
+    ['not a number', 'text', 'two'],
+    ['null', 'integer', null]
+  ])('refuses a stored version that is %s', async (_, type, version) => {
+    await db.exec(`CREATE SCHEMA beta; CREATE TABLE beta.schema_version (version ${type})`);
+    await sql.query('INSERT INTO beta.schema_version (version) VALUES ($1)', [version]);
+    await refuses(BETA, `holds ${version}, not a version`);
+  });
+
   it('refuses a schema without schema_version', async () => {
     await db.exec('CREATE SCHEMA beta; CREATE TABLE beta.items (id integer NOT NULL)');
     await refuses(BETA, 'schema_version');

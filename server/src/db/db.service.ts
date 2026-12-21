@@ -61,7 +61,10 @@ export class DbService implements OnApplicationBootstrap, OnApplicationShutdown 
     this.log = deps.log ?? new Logger('DbService');
   }
 
-  /** Call from a consumer's `onModuleInit`. `onReady` runs on each change to `ready`, before the status says so. */
+  /**
+   * Call from a consumer's `onModuleInit`. `onReady` runs on each change to `ready`, before the status says so. It must not call `check()` for its own
+   * subsystem: that joins the pass awaiting `onReady`, which would then wait on itself.
+   */
   register(subsystem: Subsystem, opts: { onReady?: (sql: Sql) => Promise<void> } = {}): void {
     if (this.entries.has(subsystem.name)) throw new Error(`database subsystem registered twice: ${subsystem.name}`);
     this.entries.set(subsystem.name, { subsystem, onReady: opts.onReady, status: this.url ? 'unavailable' : 'not-configured' });

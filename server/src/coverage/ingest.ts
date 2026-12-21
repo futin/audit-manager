@@ -314,7 +314,8 @@ export async function ingestOne(sql: Sql, home: string, name: string, opts: Inge
 }
 
 /**
- * One pass over the queue, into a database whose schema the caller has checked: applies every pending package in order, one at a time. A database failure ends the pass with the remaining packages untouched; the next pass retries.
+ * One pass over the queue, into a database whose schema the caller has checked: applies every pending package in order, one at a time. A database failure
+ * ends the pass with the remaining packages untouched; the next pass retries.
  */
 export async function scan(sql: Sql, home: string, opts: IngestOptions = {}): Promise<{ name: string; result: IngestResult }[]> {
   const contract = opts.contract ?? (await loadContract());

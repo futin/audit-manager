@@ -50,7 +50,9 @@ async function storedVersion(t: Sql, name: string): Promise<number> {
   if (!found.rows.length) throw new SchemaError(`schema ${name} holds no schema_version table`);
   const { rows } = await t.query<{ version: unknown }>(`SELECT version FROM ${name}.schema_version`);
   if (rows.length !== 1) throw new SchemaError(`${name}.schema_version holds ${rows.length} rows, not one`);
-  return Number(rows[0].version);
+  const version = Number(rows[0].version);
+  if (!Number.isInteger(version) || version < 1) throw new SchemaError(`${name}.schema_version holds ${String(rows[0].version)}, not a version`);
+  return version;
 }
 
 /**

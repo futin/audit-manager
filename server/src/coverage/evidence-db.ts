@@ -51,6 +51,9 @@ export const V1_COLUMNS: Columns = {
   rounds: [id('loop_id'), int('n'), id('e'), yes('reused'), yes('final'), txt('session_id')]
 };
 
+/** The version an adoption produces. Not the contract's: the runner runs no migration after an adoption, so a later number would skip them unnoticed. */
+const ADOPTED_VERSION = 2;
+
 type Relation = { name: string; kind: string };
 
 /**
@@ -110,7 +113,7 @@ async function adopt(t: Sql, c: EvidenceSchemaModule): Promise<boolean> {
   await changeStep(t, `${c.EVIDENCE_SCHEMA} adoption`, async () => {
     await t.query(`CREATE SCHEMA ${c.EVIDENCE_SCHEMA}`);
     for (const table of Object.keys(V1_COLUMNS)) await t.query(`ALTER TABLE public.${table} SET SCHEMA ${c.EVIDENCE_SCHEMA}`);
-    await t.query(`UPDATE ${c.qualified(c.VERSION_TABLE)} SET version = $1`, [c.SCHEMA_VERSION]);
+    await t.query(`UPDATE ${c.qualified(c.VERSION_TABLE)} SET version = $1`, [ADOPTED_VERSION]);
     await createGuard(t, c);
   });
   return true;

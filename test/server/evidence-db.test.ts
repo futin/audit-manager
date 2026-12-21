@@ -119,6 +119,28 @@ describe('adoption of a version 1 database', () => {
     expect(await relations()).toEqual(before);
     expect(await schemas()).toBe(0);
   });
+
+  it('a move whose connection is lost rethrows that error as it is, not a schema problem', async () => {
+    await buildV1();
+    const lost = new Error('Connection terminated unexpectedly');
+    let moves = 0;
+    let down = false;
+    const through = (inner: Sql): Sql => ({
+      query: async (text, params) => {
+        if (down) throw new Error('Client has encountered a connection error and is not queryable');
+        if (/SET SCHEMA/.test(text) && ++moves === 3) {
+          down = true;
+          throw lost;
+        }
+        return inner.query(text, params);
+      },
+      tx: (fn) => inner.tx((t) => fn(through(t)))
+    });
+    const before = await relations();
+    await expect(bringUp(through(sql), evidence)).rejects.toBe(lost);
+    expect(await relations()).toEqual(before);
+    expect(await schemas()).toBe(0);
+  });
 });
 
 describe('a public that is not version 1', () => {

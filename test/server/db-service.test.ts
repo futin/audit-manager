@@ -272,6 +272,23 @@ describe('DbService', () => {
     expect(log.error).not.toHaveBeenCalled();
   });
 
+  it('recovers a subsystem on the interval, with no caller', async () => {
+    const flaky = switchable();
+    flaky.state.down = true;
+    const { service } = boot(flaky.sql, { intervalMs: 5 }, [ALPHA]);
+    // Bounded, so a timer that does nothing fails the test instead of leaving a loop running.
+    const until = async (done: () => boolean) => {
+      for (let i = 0; i < 400 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 5));
+    };
+
+    await until(() => flaky.tx.mock.calls.length >= 2);
+    expect(flaky.tx.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(service.status('alpha')).toBe('unavailable');
+    flaky.state.down = false;
+    await until(() => service.status('alpha') === 'ready');
+    expect(service.status('alpha')).toBe('ready');
+  });
+
   it('runs onReady on each change to ready, not on every pass', async () => {
     const flaky = switchable();
     const onReady = jest.fn(async () => undefined);
@@ -378,10 +395,11 @@ describe('DbService', () => {
     hold.open();
     await shutdown;
     await service.onApplicationShutdown();
-    const passes = counted.tx.mock.calls.length;
+    // A pass after shutdown would open no transaction, so it is the timer's call to `check` that shows it still running.
+    const check = jest.spyOn(service, 'check');
     await new Promise((resolve) => setTimeout(resolve, 30));
 
-    expect(counted.tx.mock.calls.length).toBe(passes);
+    expect(check).not.toHaveBeenCalled();
     expect(end).toHaveBeenCalledTimes(1);
     expect(service.sql('alpha')).toBeNull();
   });
