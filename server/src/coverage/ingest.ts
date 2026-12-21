@@ -177,8 +177,11 @@ type RoundFacts = { loop_id: string; n: number; e: string; reused: boolean; fina
  * A round link (spec §3.4 `rounds`): inserted when `(loop_id, n)` is new, "unchanged" when the stored row says the same, "conflict" when it says
  * something else (never overwritten). There is no foreign key to `runs`: a link whose run is not ingested yet is kept, and joins once it is.
  */
-async function applyRound(sql: Sql, f: RoundFacts): Promise<'inserted' | 'unchanged' | 'conflict'> {
+async function applyRound(sql: Sql, f: RoundFacts, projectKey: string): Promise<'inserted' | 'unchanged' | 'conflict' | 'project-mismatch'> {
   return sql.tx(async (t) => {
+    // Checked only while the run is stored: `rounds` has no project column, so a link ingested first is not re-checked when its run arrives.
+    const run = await t.query<{ project_key: string }>('SELECT project_key FROM runs WHERE e = $1', [f.e]);
+    if (run.rows.length && run.rows[0].project_key !== projectKey) return 'project-mismatch';
     const prior = await t.query<Omit<RoundFacts, 'loop_id' | 'n'>>('SELECT e, reused, final, session_id FROM rounds WHERE loop_id = $1 AND n = $2 FOR UPDATE', [f.loop_id, f.n]);
     if (prior.rows.length) {
       const r = prior.rows[0];
@@ -219,7 +222,8 @@ async function applyUpgrade(sql: Sql, m: Manifest, up: Upgrade): Promise<'waitin
  *   One that changes nothing (the same outcome, or a downgrade, never applied) is "unchanged" and removed too.
  * - "incomplete": no readable manifest yet, within INCOMPLETE_GRACE_MS of the directory's modification time; untouched.
  * - "inserted" / "unchanged": applied in one transaction, or identical facts already stored; the directory is then removed. A `round-…` link is
- *   inserted whether or not its run is ingested (no foreign key); one that differs from the stored link of that loop and round is rejected as `conflict`.
+ *   inserted whether or not its run is ingested (no foreign key); one that differs from the stored link of that loop and round is rejected as `conflict`, and one whose project key differs from its stored run's as
+ *   `project-mismatch` (not re-checked when the run arrives later: the table has no project column).
  * - "rejected": moved to rejected/ with its reason (incomplete-package, unknown-package-schema, unknown-kind, bad-manifest, link-entry,
  *   non-regular-entry, unexpected-entry, facts-missing, digest-mismatch, bad-facts, invalid-facts, name-mismatch, conflict, constraint,
  *   attempt-mismatch).
@@ -263,14 +267,15 @@ export async function ingestOne(sql: Sql, home: string, name: string, opts: Inge
     if (m.kind === 'round') {
       const bad = c.roundProblem(facts, parsed as { loopId: string; n: number });
       if (bad) return reject(coverage, name, { code: 'invalid-facts', detail: bad }, now);
-      let outcome: 'inserted' | 'unchanged' | 'conflict';
+      let outcome: 'inserted' | 'unchanged' | 'conflict' | 'project-mismatch';
       try {
-        outcome = await applyRound(sql, facts as RoundFacts);
+        outcome = await applyRound(sql, facts as RoundFacts, m.projectKey);
       } catch (err) {
         if (!isDataError(err)) throw err;
         return reject(coverage, name, { code: 'constraint', sqlstate: err.code, ...(err.constraint ? { constraint: err.constraint } : {}) }, now);
       }
       if (outcome === 'conflict') return reject(coverage, name, { code: 'conflict', detail: 'another link is stored for this loop and round' }, now);
+      if (outcome === 'project-mismatch') return reject(coverage, name, { code: 'project-mismatch', detail: 'the link names another project than its run' }, now);
       rmSync(dir, { recursive: true });
       return outcome;
     }

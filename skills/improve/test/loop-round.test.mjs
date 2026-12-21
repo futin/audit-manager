@@ -30,7 +30,7 @@ function linkCtx(over = {}) {
   const calls = [];
   const warnings = [];
   const ctx = {
-    loop: { loopId: "20261204T090000-docs-abc1234", repo: "/repos/demo" },
+    loop: { loopId: "20261204T090000-docs-abc1234", repo: "/repos/demo", rounds: [] },
     dir: "/am/improve/20261204T090000-docs-abc1234",
     loadEvidence: async () => ({ linkRound: (a) => calls.push(a) }),
     warn: (m) => warnings.push(m),
@@ -45,12 +45,14 @@ test("linkEvidence passes the record's evidence id and scope, the loop's id and 
   assert.deepEqual(calls, [{ repo: "/repos/demo", scope: "packages/a", e: E, loopId: "20261204T090000-docs-abc1234", n: 2, reused: false, final: true, sessionId: "S1", home: "/am" }]);
 });
 
-test("linkEvidence: a reused record carries no session, a missing auditSession is null, reused follows the validated boolean", async () => {
+test("linkEvidence: a reused record keeps the session of the earlier round that audited it (null when none did), a missing auditSession is null, reused follows the validated boolean", async () => {
   const { ctx, calls } = linkCtx();
   const run = { evidenceId: E, scope: "." };
-  await linkEvidence(ctx, { n: 3, final: false, round: { reused: true }, run, step: { auditSession: "S-old" } });
+  await linkEvidence(ctx, { n: 3, final: false, round: { reused: true }, run, step: { auditSession: "S-reuse" } });
+  ctx.loop.rounds.push({ n: 1, evidenceId: "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d", auditSession: "S-other" }, { n: 2, evidenceId: E, auditSession: "S-audit" });
+  await linkEvidence(ctx, { n: 5, final: false, round: { reused: true }, run, step: {} });
   await linkEvidence(ctx, { n: 4, final: false, round: { reused: false }, run, step: {} });
-  assert.deepEqual(calls.map((c) => [c.n, c.reused, c.sessionId]), [[3, true, null], [4, false, null]]);
+  assert.deepEqual(calls.map((c) => [c.n, c.reused, c.sessionId]), [[3, true, null], [5, true, "S-audit"], [4, false, null]]);
 });
 
 test("linkEvidence does nothing, and loads nothing, without a UUID evidence id; a record with an id but no scope warns", async () => {

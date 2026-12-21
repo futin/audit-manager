@@ -533,6 +533,30 @@ describe('round links', () => {
     expect((await rounds())[0]).toMatchObject({ e: E1, session_id: 'sess-1' });
   });
 
+  it('a link whose project key differs from its stored run is rejected as project-mismatch; the same key is accepted', async () => {
+    await ingest(stageRun(E1));
+    const name = `round-${LOOP}-1`;
+    stage.stagePackage(home, { kind: 'round', name, projectKey: stage.projectKey('/repos/other', '.'), scope: '.', facts: roundFacts(1) }, { now: NOW });
+    expect(await ingest(name)).toBe('rejected');
+    expect(readJson(join(rejectedDir(name), 'reason.json')).code).toBe('project-mismatch');
+    expect(await count('rounds')).toBe(0);
+    expect(await ingest(stageRound(2))).toBe('inserted');
+  });
+
+  it('board stopped: links and their run wait as files with no server, then ingest in stagedAt order once one starts', async () => {
+    const link = stageRound(1, {}, new Date('2026-12-21T11:00:00.000Z'));
+    const link2 = stageRound(2, { reused: true }, new Date('2026-12-21T11:30:00.000Z'));
+    const run = stageRun(E1, {}, new Date('2026-12-21T12:00:00.000Z'));
+    for (const n of [link, link2, run]) expect(existsSync(pendingDir(n))).toBe(true);
+    const service = new IngestService({ env: { AM_HOME: home }, now, log: silent });
+    service.onApplicationBootstrap();
+    expect(service.status).toBe('not-configured');
+    for (const n of [link, link2, run]) expect(existsSync(pendingDir(n))).toBe(true);
+    expect(await count('rounds')).toBe(0);
+    expect((await scan(sql, home, { now })).map((r) => `${r.name}:${r.result}`)).toEqual([`${link}:inserted`, `${link2}:inserted`, `${run}:inserted`]);
+    expect(await count('rounds', E1)).toBe(2);
+  });
+
   it('a round whose facts break the contract (another loop id in the facts, an extra key) is rejected as invalid-facts', async () => {
     const name = stageRound(1);
     const facts = join(pendingDir(name), 'facts.json');
