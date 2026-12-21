@@ -282,9 +282,10 @@ function main(argv) {
 
     const codegraph = fs.statSync(path.join(repo, ".codegraph"), { throwIfNoEntry: false })?.isDirectory();
     const run = { state, repo, tier, census, scope, routed, findings, conventions, dimensionsMd, codegraph, existing: fs.readdirSync(state) };
-    // What was actually done, kept apart from the frozen plan: written even when only some dimensions complete.
+    // What was actually done, kept apart from the frozen plan: built from this run's outputs only (`previous` is a lookup for kept files), written even when
+    // only some dimensions complete.
     const previous = loadDispatch(state);
-    const facts = { version: 1, dispatches: { ...previous?.dispatches }, missing: [], censusFiled: [], issues: [] };
+    const facts = { version: 1, dispatches: {}, missing: [], censusFiled: [], issues: [] };
     let status = 0;
     for (const dim of dimensions) {
       if (filed.includes(dim)) {

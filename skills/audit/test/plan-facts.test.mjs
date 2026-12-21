@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { runCensus } from "../census.mjs";
@@ -25,6 +25,11 @@ const DISPATCH_CLI = path.join(__dirname, "..", "dispatch.mjs");
 const DIM_MD = fs.readFileSync(path.join(__dirname, "..", "references", "dimensions.md"), "utf8");
 const NOW = new Date("2026-11-30T09:05:03Z");
 const LATER = new Date("2026-12-02T10:00:00Z");
+// Every directory a test makes lives under one temporary root, removed at the end; AM_HOME points into it so nothing touches the real home.
+const ROOT = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-plan-facts-root-")));
+process.env.AM_HOME = path.join(ROOT, "am-home");
+after(() => fs.rmSync(ROOT, { recursive: true, force: true }));
+const tmp = (prefix) => fs.mkdtempSync(path.join(ROOT, prefix));
 const GIT_ID = ["-c", "user.name=t", "-c", "user.email=t@t"];
 
 const git = (dir, ...args) => execFileSync("git", [...GIT_ID, ...args], { cwd: dir, encoding: "utf8" }).trim();
@@ -41,7 +46,7 @@ function commitAll(dir) {
   return git(dir, "rev-parse", "HEAD");
 }
 function makeRepo(files, { git: useGit = true } = {}) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-plan-facts-")));
+  const dir = fs.realpathSync(tmp("repo-"));
   write(dir, files);
   if (!useGit) return { dir, head: null };
   git(dir, "init", "-q");
@@ -337,12 +342,12 @@ test("a changed edit in the audited tree, the ledger or the dirty flag changes t
 // ---- the scope CLI, plan.json and the run identity ------------------------------------------------------------------------------------------------
 
 function cli(args, env = {}) {
-  return spawnSync(process.execPath, args, { encoding: "utf8", env: cliEnv(env) });
+  return spawnSync(process.execPath, args, { encoding: "utf8", env: cliEnv({ AM_HOME: process.env.AM_HOME, ...env }) });
 }
 
 test("the scope CLI saves plan.json under the run's one evidence id before scope.json, replaces an interrupted plan, and a resume changes nothing", () => {
   const { dir } = makeRepo({ "src/a.ts": "export const a = 1;\n", "src/b.ts": "export const b = 2;\n", "README.md": "# r\n" });
-  const state = fs.mkdtempSync(path.join(os.tmpdir(), "audit-plan-state-"));
+  const state = tmp("audit-plan-state-");
   fs.writeFileSync(path.join(state, "manifest.json"), JSON.stringify({ testsOverride: false }));
   fs.writeFileSync(path.join(state, "plan.json"), "{ interrupted");
   const id = evidenceIdOf(state);
@@ -367,7 +372,7 @@ test("the scope CLI saves plan.json under the run's one evidence id before scope
 });
 
 test("evidence-id.txt is the one run identity: the claim creates it, the plan and the destination claim use it, a torn file is replaced", () => {
-  const state = fs.mkdtempSync(path.join(os.tmpdir(), "audit-plan-state-"));
+  const state = tmp("audit-plan-state-");
   fs.writeFileSync(path.join(state, "evidence-id.txt"), "not-a-uuid");
   const id = evidenceIdOf(state);
   assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
@@ -377,7 +382,7 @@ test("evidence-id.txt is the one run identity: the claim creates it, the plan an
 
 test("the scope CLI reads inventory.json and the manifest's testsOverride, and the scope it writes is the uninstrumented one", () => {
   const { dir } = makeRepo(BASE);
-  const state = fs.mkdtempSync(path.join(os.tmpdir(), "audit-plan-state-"));
+  const state = tmp("audit-plan-state-");
   const censusRun = cli([path.join(__dirname, "..", "census.mjs"), dir, "--inventory-out", path.join(state, "inventory.json")]);
   assert.equal(censusRun.status, 0, censusRun.stderr);
   fs.writeFileSync(path.join(state, "census.json"), censusRun.stdout);
@@ -402,7 +407,7 @@ test("the scope CLI reads inventory.json and the manifest's testsOverride, and t
 /** A deep state for `dims` over a fresh repo: manifest, census, the captured scope, routed priors and conventions. */
 function dispatchState(files, dims, { census = {} } = {}) {
   const { dir } = makeRepo(files);
-  const state = fs.mkdtempSync(path.join(os.tmpdir(), "audit-plan-dispatch-"));
+  const state = tmp("audit-plan-dispatch-");
   const { scope } = both(dir, { missing: true }, { dims });
   const write2 = (name, text) => fs.writeFileSync(path.join(state, name), typeof text === "string" ? text : JSON.stringify(text));
   write2("manifest.json", { repo: dir, tier: "deep", dimensions: dims });
@@ -503,8 +508,51 @@ test("dispatchEntry and saveDispatch are pure bookkeeping: a created record is k
   const kept = dispatchEntry({ previous: { dispatches: { "dispatch-x.md": entry } }, name: "dispatch-x.md", dim: "x", k: 1, m: 1, kept: true, bytes, list: "L", pathCount: 3 });
   assert.deepEqual(kept.issues, []);
   assert.deepEqual(kept.entry, { ...entry, state: "reused" });
-  const state = fs.mkdtempSync(path.join(os.tmpdir(), "audit-plan-save-"));
+  const state = tmp("audit-plan-save-");
   saveDispatch(state, { dispatches: { a: { dim: "x", state: "created" } }, missing: [], censusFiled: [] });
   assert.deepEqual(dispatchStates(loadDispatch(state)), { x: "created" });
   assert.equal(loadDispatch(path.join(state, "nowhere")), null);
+});
+
+test("dispatch facts describe this run's outputs only: removing a dimension's files so its shard count changes leaves no phantom shards", () => {
+  const big = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`s${i}.ts`, "x\n".repeat(3000)]));
+  const s = dispatchState(big, ["bugs"]);
+  assert.equal(s.run().status, 0);
+  assert.equal(Object.keys(facts(s.state).dispatches).length, 4);
+  // The documented recovery: drop the dimension's files, change the plan to one shard, re-run.
+  for (const n of fs.readdirSync(s.state).filter((n) => /^dispatch-bugs.*\.md$/.test(n))) fs.rmSync(path.join(s.state, n));
+  const scope = JSON.parse(fs.readFileSync(path.join(s.state, "scope.json"), "utf8"));
+  scope.dims.bugs.shards = [scope.dims.bugs.shards.flat().slice(0, 2)];
+  s.write2("scope.json", scope);
+  assert.equal(s.run().status, 0);
+  const f = facts(s.state);
+  assert.deepEqual(Object.keys(f.dispatches), ["dispatch-bugs.md"]);
+  assert.deepEqual([f.dispatches["dispatch-bugs.md"].m, f.dispatches["dispatch-bugs.md"].state], [1, "created"]);
+  assert.deepEqual(f.dims, { bugs: "created" });
+});
+
+test("a dimension that fails on a rerun keeps none of its old entries beside the missing record", () => {
+  const s = dispatchState(BASE, ["bugs", "docs"]);
+  assert.equal(s.run().status, 0);
+  const scope = JSON.parse(fs.readFileSync(path.join(s.state, "scope.json"), "utf8"));
+  delete scope.dims.docs;
+  s.write2("scope.json", scope);
+  assert.equal(s.run().status, 1);
+  const f = facts(s.state);
+  assert.deepEqual(Object.keys(f.dispatches), ["dispatch-bugs.md"]);
+  assert.deepEqual(f.missing, [{ dim: "docs" }]);
+  assert.deepEqual(f.dims, { bugs: "reused", docs: "missing" });
+});
+
+test("dispatch-facts.json is bound to the evidence id: a file from another run is ignored, so its records never turn a kept file into a verified one", () => {
+  const s = dispatchState(BASE, ["bugs"]);
+  const id = evidenceIdOf(s.state);
+  assert.equal(s.run().status, 0);
+  assert.equal(facts(s.state).e, id);
+  fs.writeFileSync(path.join(s.state, "evidence-id.txt"), "22222222-2222-4222-8222-222222222222\n");
+  assert.equal(facts(s.state), null);
+  assert.equal(s.run().status, 0);
+  const f = facts(s.state);
+  assert.deepEqual(f.issues, [{ code: "dispatch_unverifiable", dim: "bugs", k: 1, m: 1 }]);
+  assert.equal(f.e, "22222222-2222-4222-8222-222222222222");
 });

@@ -15,18 +15,27 @@ export function writeWhole(file, text) {
   fs.renameSync(temp, file);
 }
 
-/** The saved `dispatch-facts.json`, or null when there is none or it does not parse. */
+const idOf = (state) => {
+  try {
+    return fs.readFileSync(path.join(state, "evidence-id.txt"), "utf8").trim() || null;
+  } catch {
+    return null;
+  }
+};
+
+/** The saved `dispatch-facts.json`, or null when there is none, it does not parse or it was written for another evidence id (never read back as this run's). */
 export function loadDispatch(state) {
   try {
-    return JSON.parse(fs.readFileSync(path.join(state, DISPATCH_FACTS_FILE), "utf8"));
+    const facts = JSON.parse(fs.readFileSync(path.join(state, DISPATCH_FACTS_FILE), "utf8"));
+    return (facts.e ?? null) === idOf(state) ? facts : null;
   } catch {
     return null;
   }
 }
 
-/** Records what `dispatch.mjs` actually did, apart from the plan: whole or not at all. */
+/** Records what `dispatch.mjs` actually did, apart from the plan, bound to the run's evidence id: whole or not at all. */
 export function saveDispatch(state, dispatchFacts) {
-  writeWhole(path.join(state, DISPATCH_FACTS_FILE), `${JSON.stringify(dispatchFacts)}\n`);
+  writeWhole(path.join(state, DISPATCH_FACTS_FILE), `${JSON.stringify({ ...dispatchFacts, e: idOf(state) })}\n`);
 }
 
 /** The identity of a shard's planned file list: SHA-256 of its paths in order, so a reordered or edited list is a different list. */
