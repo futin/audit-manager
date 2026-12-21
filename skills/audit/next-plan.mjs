@@ -72,7 +72,7 @@ export function comparePlans(expected, computed) {
       add(dim, null, "dimension", a ? "planned" : null, b ? "planned" : null);
       continue;
     }
-    for (const field of ["mode", "reason", "census_only", "charged", "shards", "effective"]) add(dim, null, field, a[field], b[field]);
+    for (const field of ["mode", "reason", "census_only", "buckets", "charged", "shards", "effective"]) add(dim, null, field, a[field], b[field]);
     for (const rel of [...new Set([...Object.keys(a.files), ...Object.keys(b.files)])].sort()) {
       if (!a.files[rel] || !b.files[rel]) add(dim, rel, "decision", a.files[rel] ?? null, b.files[rel] ?? null);
       else for (const field of FILE_FIELDS) add(dim, rel, field, a.files[rel][field], b.files[rel][field]);
@@ -96,14 +96,50 @@ function movedOutsideAudits(repoRoot, old, now) {
   }
 }
 
-/** The checkout markers the preview re-reads around planning: Git state, scoped file versions, template hashes and the ledger's bytes. */
+const SKIPPED_DIRS = new Set([".git", "node_modules", "audits"]);
+
+/** Sorted checkout paths outside any `audits/` directory: tracked, staged and untracked-unignored files in Git, a walk (minus .git and node_modules) outside it. */
+function inventoryDigest(repoRoot, inGit) {
+  let rels;
+  if (inGit) {
+    try {
+      const out = gitSafe(repoRoot, ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "."], {
+        encoding: "utf8", maxBuffer: 256 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"],
+      });
+      rels = out.split("\0").filter((rel) => rel && !rel.split("/").slice(0, -1).includes("audits"));
+    } catch {
+      return null;
+    }
+  } else {
+    rels = [];
+    const walk = (dir, prefix) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (e.isDirectory()) {
+          if (!SKIPPED_DIRS.has(e.name)) walk(path.join(dir, e.name), `${prefix}${e.name}/`);
+        } else rels.push(`${prefix}${e.name}`);
+      }
+    };
+    try {
+      walk(repoRoot, "");
+    } catch {
+      return null;
+    }
+  }
+  return sha256([...new Set(rels)].sort(byText).join("\n"));
+}
+
+/**
+ * The checkout markers the preview re-reads around planning: Git state, the path inventory, scoped file versions, template hashes and the ledger's bytes.
+ * `dimensionsMd` may be the text or a function returning it, which is then read again for each marker (a caller that re-reads the installed file).
+ */
 function markers(repoRoot, { census, dims, dimensionsMd, ledgerText, extraFiles = [] }) {
+  const md = typeof dimensionsMd === "function" ? dimensionsMd() : dimensionsMd;
   const state = gitStateOf(repoRoot);
   const files = new Set(extraFiles);
   for (const dim of dims) for (const rel of census.scope?.[dim]?.files ?? []) files.add(rel);
   return {
-    state, tree: state.inGit ? gitTreeDigest(repoRoot) : null, versions: Object.fromEntries(contentVersions(repoRoot, [...files], { git: state.inGit })),
-    templates: Object.fromEntries(dims.map((dim) => [dim, templateHash(dimensionsMd, dim)])), ledger: ledgerText === null ? null : sha256(ledgerText),
+    state, tree: state.inGit ? gitTreeDigest(repoRoot) : null, inventory: inventoryDigest(repoRoot, state.inGit), versions: Object.fromEntries(contentVersions(repoRoot, [...files], { git: state.inGit })),
+    templates: Object.fromEntries(dims.map((dim) => [dim, templateHash(md, dim)])), ledger: ledgerText === null ? null : sha256(ledgerText),
   };
 }
 
@@ -117,7 +153,7 @@ function readText(file) {
 
 const unavailable = (dims, reasons) => ({
   status: "unavailable", reasons: reasons.map((r) => ({ dim: null, ...r })).sort(byReason), next_inputs: null,
-  dims: Object.fromEntries(dims.map((dim) => [dim, { status: "unavailable", reason: reasons[0].code }])), files: [], plan: null,
+  dims: Object.fromEntries(dims.map((dim) => [dim, { status: "unavailable", reason: reasons.find((r) => r.dim === dim)?.code ?? reasons.find((r) => !r.dim).code }])), files: [], plan: null,
   dimensions: [], decisions: [], shards: [], assignments: [],
 });
 const byReason = (a, b) => byText(a.code, b.code) || byText(a.dim ?? "", b.dim ?? "");
@@ -130,7 +166,7 @@ const byReason = (a, b) => byText(a.code, b.code) || byText(a.dim ?? "", b.dim ?
  * @param {object} args.census the run's census
  * @param {{ paths: string[], status: string } | null} [args.inventory] the run's captured inventory
  * @param {object} args.after the ledger object the run meant to write
- * @param {string} args.dimensionsMd the installed dimensions.md
+ * @param {string | (() => string)} args.dimensionsMd the installed dimensions.md, or a reader of it (re-read around planning)
  * @param {Date} args.now
  * @param {boolean | null} [args.testsOverride] the manifest's saved tests override; absent (a legacy manifest) leaves the effective tests forecast unavailable
  * @param {string[]} [args.dims] the run's selected dimensions (default: the scope's)
@@ -150,6 +186,8 @@ export function previewNext(args) {
 
 function preview({ repoRoot, scope, census, inventory = null, after, dimensionsMd, now, testsOverride, dims }) {
   const wanted = [...(dims ?? Object.keys(scope.dims))];
+  const readMd = () => (typeof dimensionsMd === "function" ? dimensionsMd() : dimensionsMd);
+  const md = readMd();
   const scopePath = scope.scopePath ?? scopePathOf(repoRoot);
   const ledgerFile = path.join(repoRoot, "audits", "coverage.json");
 
@@ -164,11 +202,11 @@ function preview({ repoRoot, scope, census, inventory = null, after, dimensionsM
   const marked = new Map();
   for (const dim of wanted) {
     if (!scope.dims[dim] || scope.tpl?.[dim] === undefined) marked.set(dim, "dimension_missing");
-    else if (templateHash(dimensionsMd, dim) !== scope.tpl[dim]) marked.set(dim, "template_mismatch");
+    else if (templateHash(md, dim) !== scope.tpl[dim]) marked.set(dim, "template_mismatch");
     else usable.push(dim);
   }
 
-  const before = markers(repoRoot, { census, dims: usable, dimensionsMd, ledgerText: written.text, extraFiles: Object.keys(scope.versions ?? {}) });
+  const before = markers(repoRoot, { census, dims: usable, dimensionsMd: readMd, ledgerText: written.text, extraFiles: Object.keys(scope.versions ?? {}) });
   const drift = [];
   if (before.state.inGit !== scope.git) drift.push("git_mode_changed");
   else if (before.state.inGit && before.state.head !== scope.commit && movedOutsideAudits(repoRoot, scope.commit, before.state.head)) drift.push("head_moved");
@@ -179,10 +217,10 @@ function preview({ repoRoot, scope, census, inventory = null, after, dimensionsM
 
   const ledgerResult = readLedger(ledgerFile, { scope: scopePath });
   const captured = capturePlan({
-    repoRoot, census, ledgerResult, tier: "deep", dims: usable, full: false, dimensionsMd, now, inventory, testsOverride,
+    repoRoot, census, ledgerResult, tier: "deep", dims: usable, full: false, dimensionsMd: md, now, inventory, testsOverride,
   });
   const text = readText(ledgerFile).text ?? null;
-  const post = markers(repoRoot, { census, dims: usable, dimensionsMd, ledgerText: text, extraFiles: Object.keys(scope.versions ?? {}) });
+  const post = markers(repoRoot, { census, dims: usable, dimensionsMd: readMd, ledgerText: text, extraFiles: Object.keys(scope.versions ?? {}) });
   if (stableJson(before) !== stableJson(post)) return unavailable(wanted, [{ code: "drift_during_planning" }]);
 
   const { facts } = captured;
@@ -192,6 +230,9 @@ function preview({ repoRoot, scope, census, inventory = null, after, dimensionsM
   const rows = {
     dimensions: facts.dimensions.filter(keep), decisions: facts.decisions.filter(keep), shards: facts.shards.filter(keep), assignments: facts.assignments.filter(keep),
   };
+  if (facts.dimensions.every((row) => marked.has(row.dim))) {
+    return unavailable(wanted, wanted.filter((dim) => marked.has(dim)).map((dim) => ({ code: marked.get(dim), dim })));
+  }
   const dimStatus = {};
   const reasons = [];
   for (const dim of wanted) {

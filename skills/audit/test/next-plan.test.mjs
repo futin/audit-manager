@@ -189,15 +189,22 @@ test("a non-Git snapshot keeps the actual baseline rules: the saved snapshot dec
 
 test("grep dimensions: a non-hit costs nothing and keeps its full line count, a hit is charged", () => {
   const files = { "x.ts": "// eval(\n".repeat(7), "y.ts": "export const y = 1;\n".repeat(5), "z.ts": "export const z = 1;\n".repeat(3) };
-  const env = firstAudit(files, { dims: ["security"], reads: { "x.ts": [[1, 7]] } });
+  const env = firstAudit(files, { dims: ["security"], reads: { "x.ts": [[1, 3]] } });
   const p = preview(env);
   assert.equal(p.status, "available");
-  const rows = p.plan.dims.security.files;
-  for (const [rel, row] of Object.entries(rows)) if (row.grep_hit === false) assert.equal(row.units, 0, `${rel} is a zero-cost non-hit`);
-  assert.ok(Object.values(rows).some((r) => r.grep_hit === false));
-  const fileLines = new Map(p.files.map((f) => [f.path, f]));
-  assert.equal(fileLines.get("y.ts") !== undefined, true);
-  assert.equal(p.plan.dims.security.charged, Object.values(rows).reduce((n, r) => n + r.units, 0));
+  const plan = p.plan.dims.security;
+  const row = (rel) => [plan.files[rel].grep_hit, plan.files[rel].units, plan.files[rel].reason, plan.files[rel].bucket];
+  // x is a hit read only 3 of 7 lines (listed again, charged its 7 lines); y and z are non-hits; the sample target is 15% of 8 lines, which y already exceeds.
+  assert.deepEqual(row("x.ts"), [true, 7, "listed", "unread"]);
+  assert.deepEqual(row("y.ts"), [false, 0, "sample", "sample"]);
+  assert.deepEqual(row("z.ts"), [false, 0, "valid_skip", "skipped"]);
+  assert.equal(plan.charged, 7);
+  assert.deepEqual(plan.shards, [["x.ts", "y.ts"]]);
+  const rec = new Map(p.dimensions.map((r) => [r.dim, r]));
+  assert.equal(rec.get("security").mode, "delta");
+  const lines = Object.fromEntries(Object.entries(files).map(([rel, text]) => [rel, text.split("\n").length - 1]));
+  assert.deepEqual(lines, { "x.ts": 7, "y.ts": 5, "z.ts": 3 });
+  assert.deepEqual(Object.fromEntries(env.scope.lines ? Object.entries(env.scope.lines) : []), lines, "the full line count sits beside each zero charge");
 });
 
 test("unsynced docs: a stale or over-budget planned doc is re-read for docs freshness even when the ledger says it is valid", () => {
@@ -282,10 +289,10 @@ test("a HEAD move touching only audits/ keeps the fingerprint; one touching a sc
   assert.equal(afterReport.next_inputs, before.next_inputs, "committing the report is not drift");
   assert.deepEqual(afterReport.plan, before.plan);
 
-  write(env.dir, { "d.ts": hundred("d"), "LICENSE": "MIT\n" });
+  write(env.dir, { "d.ts": hundred("dd") });
   commitAll(env.dir, "scoped move");
   const moved = preview(env);
-  assert.deepEqual([moved.status, reasons(moved), moved.next_inputs], ["unavailable", ["head_moved"], null]);
+  assert.deepEqual([moved.status, reasons(moved), moved.next_inputs], ["unavailable", ["content_changed", "head_moved"], null]);
   // The same checkout audited at the new HEAD is a different input.
   const scope = { ...computeScope({
     repoRoot: env.dir, census: runCensus(env.dir), ledgerResult: { ledger: env.after }, tier: "deep", dims: ["bugs"], full: false, dimensionsMd: DIM_MD, now: NOW,
@@ -430,4 +437,75 @@ test("the preview forces Git to take no optional locks for its calls", () => {
   const seen = fs.readFileSync(log, "utf8").trim().split("\n");
   assert.ok(seen.length > 3);
   assert.deepEqual([...new Set(seen)], ["0"]);
+});
+
+test("comparePlans compares the seven buckets themselves, not only the per-file decisions", () => {
+  const a = preview(firstAudit(ABCD)).plan;
+  const b = structuredClone(a);
+  b.dims.bugs.buckets.sample = ["a.ts", "b.ts"];
+  const { differences } = comparePlans(a, b);
+  assert.deepEqual(differences, [{ dim: "bugs", path: null, field: "buckets", expected: a.dims.bugs.buckets, computed: b.dims.bugs.buckets }]);
+});
+
+test("a file added to the checkout while the planner runs is drift: the path inventory is rechecked", () => {
+  const env = firstAudit(ABCD, { dims: ["bugs", "docs"] });
+  const docs = env.census.docs;
+  Object.defineProperty(env.census, "docs", { get() {
+    write(env.dir, { "late.txt": "new\n" });
+    return docs;
+  } });
+  const p = preview(env);
+  assert.deepEqual([p.status, reasons(p), p.decisions], ["unavailable", ["drift_during_planning"], []]);
+});
+
+test("a dimensions.md re-read around planning that changed under the planner is drift", () => {
+  const env = firstAudit(ABCD, { dims: ["bugs", "docs"] });
+  const edited = DIM_MD.replace("## bugs\n", "## bugs\nAn extra rubric line.\n");
+  let reads = 0;
+  const p = preview(env, { dimensionsMd: () => (++reads >= 3 ? edited : DIM_MD) });
+  assert.ok(reads >= 3);
+  assert.deepEqual([p.status, reasons(p)], ["unavailable", ["drift_during_planning"]]);
+  assert.equal(preview(env, { dimensionsMd: () => DIM_MD }).status, "available");
+});
+
+test("every dimension marked: the status is unavailable and each dimension keeps its own reason", () => {
+  const probe = fs.mkdtempSync(path.join(ROOT, "probe-"));
+  write(probe, ABCD);
+  const census = runCensus(probe);
+  delete census.scope.security;
+  const env = firstAudit(ABCD, { dims: ["bugs", "security"], census });
+  const edited = DIM_MD.replace("## bugs\n", "## bugs\nAn extra rubric line.\n");
+  const p = preview(env, { dimensionsMd: edited });
+  assert.deepEqual([p.status, p.next_inputs, p.plan], ["unavailable", null, null]);
+  assert.deepEqual(p.dims, { bugs: { status: "unavailable", reason: "template_mismatch" }, security: { status: "unavailable", reason: "dimension_missing" } });
+  assert.deepEqual(reasons(p), ["dimension_missing:security", "template_mismatch:bugs"]);
+  for (const table of ["dimensions", "decisions", "shards", "assignments"]) assert.deepEqual(p[table], []);
+});
+
+test("a first run that was forced full (requested) previews the same ordinary delta as one that was full for lack of a ledger", () => {
+  const ordinary = firstAudit(ABCD);
+  const forced = firstAudit(ABCD, { full: true });
+  assert.equal(forced.scope.dims.bugs.reason, "requested");
+  assert.equal(ordinary.scope.dims.bugs.reason, "no coverage ledger");
+  const a = preview(ordinary);
+  const b = preview(forced);
+  assert.equal(b.status, "available");
+  assert.equal(b.plan.dims.bugs.mode, "delta");
+  assert.deepEqual(b.plan.dims.bugs.shards, [["a.ts", "c.ts", "d.ts"]]);
+  assert.equal(b.plan.dims.bugs.charged, 300);
+  assert.deepEqual(comparePlans(a.plan, b.plan), { equal: true, differences: [] });
+  // The forced run's own plan is the `full` input, never the preview's.
+  const actual = capturePlan({
+    repoRoot: forced.dir, census: forced.census, ledgerResult: { missing: true }, tier: "deep", dims: ["bugs"], full: true, dimensionsMd: DIM_MD, now: NOW,
+    inventory: forced.inventory,
+  });
+  assert.notEqual(actual.facts.actual_inputs, b.next_inputs);
+});
+
+test("input drift after a forced-full first run still invalidates the preview", () => {
+  const forced = firstAudit(ABCD, { full: true });
+  write(forced.dir, { "b.ts": hundred("bb") });
+  commitAll(forced.dir, "scoped change");
+  const p = preview(forced);
+  assert.deepEqual([p.status, reasons(p), p.next_inputs], ["unavailable", ["content_changed", "head_moved"], null]);
 });
