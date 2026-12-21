@@ -49,15 +49,15 @@ describe('useBoardSettings load beside a save', () => {
     return { promise, release };
   };
 
-  /** A first load that answers defaults, then a `PUT` and a second `GET` (defaults again) that each answer when released. */
+  /** A first load that answers defaults, then a `PUT` and a second `GET` that each answer when released. The second answers values nothing else holds. */
   async function setup() {
     const put = held();
     const get = held();
     let gets = 0;
     (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string, init?: { method?: string }) => {
       if (init?.method === 'PUT') return put.promise.then(() => answer(url, saved, 'database'));
-      const reply = answer(url, defaults, 'defaults');
-      return gets++ === 0 ? Promise.resolve(reply) : get.promise.then(() => reply);
+      if (gets++ === 0) return Promise.resolve(answer(url, defaults, 'defaults'));
+      return get.promise.then(() => answer(url, { ...defaults, staleDays: 60 }, 'defaults'));
     });
     const { result } = renderHook(() => useBoardSettings());
     await act(() => result.current.load());
@@ -97,6 +97,54 @@ describe('useBoardSettings load beside a save', () => {
       });
     }
     expect(result.current.settings).toEqual(saved);
+    expect(result.current.source).toBe('database');
+  });
+});
+
+describe('useBoardSettings load beside a load', () => {
+  const older = { staleDays: 14, firmReadPct: 80, overviewSort: 'worst', trendsRange: 'last5' };
+  const newer = { ...older, staleDays: 60 };
+
+  /** Two loads in flight; `answer[i]` lets the i-th `GET` answer. */
+  async function setup() {
+    const answer: (() => void)[] = [];
+    (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string) => {
+      const [body, source] = answer.length === 0 ? [older, 'defaults'] : [newer, 'database'];
+      return new Promise((resolve) => {
+        answer.push(() => resolve({ ok: true, status: 200, headers: headersFor(url, source), text: () => Promise.resolve(JSON.stringify(body)) }));
+      });
+    });
+    const { result } = renderHook(() => useBoardSettings());
+    let loads!: Promise<void>[];
+    await act(async () => {
+      loads = [result.current.load(), result.current.load()];
+    });
+    const settle = (i: number) =>
+      act(async () => {
+        answer[i]();
+        await loads[i];
+      });
+    return { result, settle };
+  }
+
+  it('an older answer that arrives late does not replace the newer one', async () => {
+    const { result, settle } = await setup();
+
+    await settle(1);
+    await settle(0);
+
+    expect(result.current.settings).toEqual(newer);
+    expect(result.current.source).toBe('database');
+  });
+
+  it('answers that arrive in order are each applied', async () => {
+    const { result, settle } = await setup();
+
+    await settle(0);
+    expect(result.current.settings).toEqual(older);
+    await settle(1);
+
+    expect(result.current.settings).toEqual(newer);
     expect(result.current.source).toBe('database');
   });
 });

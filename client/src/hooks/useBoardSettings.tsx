@@ -18,13 +18,22 @@ export function useBoardSettings() {
   const begun = useRef(0);
   const pending = useRef(0);
 
-  /** A read that overlaps a save may carry the values from before it, so its answer is dropped: the save's own answer is the newer one. */
+  /** How many reads have been asked for, and which of them is the newest whose answer was applied. */
+  const asked = useRef(0);
+  const applied = useRef(0);
+
+  /**
+   * A read that overlaps a save may carry the values from before it, so its answer is dropped: the save's own answer is the newer one. A read that answers
+   * after a later one did is dropped too.
+   */
   const load = useCallback(async () => {
     const pendingAtStart = pending.current > 0;
     const begunAtStart = begun.current;
+    const mine = ++asked.current;
     let from: SettingsSource = 'database';
     const next = await getJson<BoardSettings>('/api/settings', { onHeaders: (h) => (from = sourceOf(h)) });
-    if (pendingAtStart || begun.current !== begunAtStart) return;
+    if (pendingAtStart || begun.current !== begunAtStart || mine < applied.current) return;
+    applied.current = mine;
     setSettings(next);
     setSource(from);
   }, []);
