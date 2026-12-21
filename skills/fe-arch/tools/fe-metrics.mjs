@@ -174,11 +174,18 @@ function walk(root) {
 }
 
 /**
- * Resolves `base` the way a bundler would: the exact file, then each source extension, then `index` with each. `found` is false when nothing exists,
- * and `abs` is then `base` itself (the layer is still taken from it).
+ * Resolves `base` the way a bundler would: the exact file, then TypeScript's emitted-extension substitution (a `.js` specifier tries the stem with `.ts`
+ * then `.tsx`, a `.jsx` one with `.tsx`, as TS ESM/NodeNext imports name the emitted file), then each source extension appended, then `index` with each.
+ * The exact file comes first, so a real `.js` file still wins in an allowJs tree. `.mjs`/`.cjs` are not mapped: `walk` never lists `.mts`/`.cts`.
+ * `found` is false when nothing exists, and `abs` is then `base` itself (the layer is still taken from it).
  */
 function resolveFile(base, isFile) {
   if (isFile(base)) return { abs: base, found: true };
+  const emitted = { ".js": [".ts", ".tsx"], ".jsx": [".tsx"] }[path.extname(base)];
+  if (emitted) {
+    const stem = base.slice(0, -path.extname(base).length);
+    for (const ext of emitted) if (isFile(stem + ext)) return { abs: stem + ext, found: true };
+  }
   for (const ext of SOURCE_EXTS) if (isFile(base + ext)) return { abs: base + ext, found: true };
   for (const ext of SOURCE_EXTS) {
     const idx = path.join(base, `index${ext}`);

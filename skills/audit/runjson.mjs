@@ -82,7 +82,7 @@ function pathSpan(rel) {
 }
 
 /** The run.json object from the $STATE pieces (see the CLI header). */
-export function buildRun({ scope, stats, routed, findings, grades, census, manifest, extras, cost }) {
+export function buildRun({ scope, stats, routed, findings, grades, census, manifest, extras, cost, evidenceId }) {
   const ran = byDimensionOrder(Object.keys(scope.dims));
   const withIds = assignIds(findings, scope.runId);
   const firstSeenOf = new Map(routed.filter((r) => r.firstSeen).map((r) => [r.id, r.firstSeen]));
@@ -113,7 +113,7 @@ export function buildRun({ scope, stats, routed, findings, grades, census, manif
   const skippedDims = Object.fromEntries(Object.entries(extras.skippedDims ?? {}).map(([dim, reason]) => [dim, skipReason(reason)]));
   for (const dim of DIMENSIONS) if (!(dim in scope.dims) && !(dim in skippedDims)) skippedDims[dim] = NOT_REQUESTED;
   return {
-    schema: SCHEMA, runId: scope.runId, repo: typeof manifest.repo === "string" ? identityOf(manifest.repo) : manifest.repo, scope: scope.scopePath ?? ".", commit: scope.commit, date: scope.date, tier: manifest.tier,
+    schema: SCHEMA, runId: scope.runId, ...(evidenceId !== undefined ? { evidenceId } : {}), repo: typeof manifest.repo === "string" ? identityOf(manifest.repo) : manifest.repo, scope: scope.scopePath ?? ".", commit: scope.commit, date: scope.date, tier: manifest.tier,
     serial: manifest.serial === true,
     mode: Object.fromEntries(ran.map((dim) => [dim, { mode: scope.dims[dim].mode, ...(scope.dims[dim].reason ? { reason: scope.dims[dim].reason } : {}) }])),
     dims: { run: ran, skipped: byDimensionOrder(Object.keys(skippedDims)).map((dim) => ({ dim, reason: skippedDims[dim] })) },
@@ -229,6 +229,19 @@ export function changedSinceOf(repoRoot, entryCommit, runCommit, files) {
   }
 }
 
+/**
+ * The deep run's evidence identity from `$STATE/evidence-id.txt` (state-owner.mjs writes it once), trimmed; undefined on a quick run or without the file.
+ * Never created here, and not checked here either: validateRun refuses a malformed one, so the record is not written.
+ */
+function evidenceIdOfState(state, manifest) {
+  if (manifest.tier !== "deep") return undefined;
+  try {
+    return fs.readFileSync(path.join(state, "evidence-id.txt"), "utf8").trim();
+  } catch {
+    return undefined;
+  }
+}
+
 function main(argv) {
   const args = parseCli(argv, { state: { type: "string" }, out: { type: "string" } });
   const state = args?.values.state;
@@ -251,6 +264,7 @@ function main(argv) {
     scope, stats: read("coverage-stats.json", {}), routed: read("priors-routed.json", []), findings: read("findings.json", []),
     grades: read("grades.json", {}), census: rawCensus, manifest: read("manifest.json", {}), extras: read("report-extras.json", {}),
     cost: agentCost(read("agents.json", {})),
+    evidenceId: evidenceIdOfState(state, read("manifest.json", {})),
   });
   // A retry that wrote another report path leaves its earlier self in the folder: that record is the same run, so it never counts as a sibling.
   const repoState = applyRun(stateOf(siblingRecords(out).filter((s) => s.run.runId !== run.runId)), regradeRun(run).run);

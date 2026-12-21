@@ -84,12 +84,16 @@ function costErrors(cost) {
   return errors;
 }
 
+/** A run's evidence identity: the lowercase RFC 4122 UUID of state-owner.mjs / evidence-schema.mjs, copied here because this module imports nothing. */
+const EVIDENCE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
 /** Problems with a run.json, as sentences; empty when it is valid. */
 export function validateRun(run) {
   if (!run || typeof run !== "object") return ["run.json is not an object"];
   const errors = [];
   if (run.schema !== SCHEMA) errors.push(`schema must be ${SCHEMA}, got ${run.schema}`);
   if (typeof run.runId !== "string" || run.runId === "") errors.push("runId is missing");
+  if (run.evidenceId !== undefined && (typeof run.evidenceId !== "string" || !EVIDENCE_ID.test(run.evidenceId))) errors.push("evidenceId must be a canonical lowercase UUID");
   if (typeof run.date !== "string") errors.push("date is missing");
   if (!run.dims || !Array.isArray(run.dims.run) || !Array.isArray(run.dims.skipped)) errors.push("dims.run and dims.skipped must be arrays");
   else {

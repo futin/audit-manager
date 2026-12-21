@@ -85,6 +85,8 @@ export type RepoState = {
 export type Run = {
   schema: 1;
   runId: string;
+  /** The deep run's evidence identity (a lowercase UUID); absent on quick, imported and older records. */
+  evidenceId?: string;
   repo?: string;
   scope?: string;
   commit?: string | null;

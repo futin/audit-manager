@@ -271,3 +271,15 @@ test("carried-deferred validates as an open graded prior", () => {
   Object.assign(run.findings[0], { status: "carried-deferred", verification: "not re-checked — over this run's read budget" });
   assert.deepEqual(validateRun(run), []);
 });
+
+test("evidenceId: absent and a canonical UUID pass; an uppercase, braced, empty or non-string id is named", () => {
+  assert.deepEqual(validateRun(fixture()), []);
+  const ok = fixture();
+  ok.evidenceId = "0f8e2c1a-7b3d-4c5e-9a1b-2c3d4e5f6a7b";
+  assert.deepEqual(validateRun(ok), []);
+  for (const bad of ["0F8E2C1A-7B3D-4C5E-9A1B-2C3D4E5F6A7B", "{0f8e2c1a-7b3d-4c5e-9a1b-2c3d4e5f6a7b}", "", "not-a-uuid", 7, null]) {
+    const run = fixture();
+    run.evidenceId = bad;
+    assert.deepEqual(validateRun(run), ["evidenceId must be a canonical lowercase UUID"], String(bad));
+  }
+});

@@ -119,6 +119,11 @@ test("parseLinks: scheme links are dropped; an anchor-only link has a null path"
   assert.deepEqual(parseLinks("[x](#top)"), [{ line: 1, raw: "#top", path: null, anchor: "top" }]);
 });
 
+test("parseLinks: the anchor is percent-decoded, raw stays as written; a malformed escape keeps the raw anchor", () => {
+  assert.deepEqual(parseLinks("[a](doc.md#%C3%BCberblick)"), [{ line: 1, raw: "doc.md#%C3%BCberblick", path: "doc.md", anchor: "überblick" }]);
+  assert.deepEqual(parseLinks("[m](#%E0%A4%A)"), [{ line: 1, raw: "#%E0%A4%A", path: null, anchor: "%E0%A4%A" }]);
+});
+
 test("parseLinks: links inside code spans and fences are not links", () => {
   assert.deepEqual(parseLinks("`[t](shared/types.ts)`\n```\n[u](u.md)\n```\n[v](v.md:3)"), [{ line: 5, raw: "v.md:3", path: "v.md", anchor: null }]);
 });

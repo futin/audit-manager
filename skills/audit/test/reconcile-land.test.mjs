@@ -343,6 +343,23 @@ test("reconcileLand: add/add clash on 2026-12-09-audit.* in a stopped merge — 
   assert.ok(stateOf(recs) === recs.find((r) => r.run.runId === ID_L).run.state);
 });
 
+test("reconcileLand: renumbering keeps the landing run's evidenceId, so its evidence still resolves by identity", () => {
+  const E = "0f8e2c1a-7b3d-4c5e-9a1b-2c3d4e5f6a7b";
+  const { dir } = scenario({
+    stop: true,
+    defaultFiles: (base) => ({ [NAME_A]: json(mkRun(ID_D, "docs", { commit: base })), [mdOf(NAME_A)]: "# default report\n", "audits/coverage.json": ledgerOf("docs", ID_D, "README.md") }),
+    landingFiles: (base) => ({
+      [NAME_A]: json(mkRun(ID_L, "tests", { commit: base, extra: { evidenceId: E } })), [mdOf(NAME_A)]: "# landing report\n",
+      "audits/coverage.json": ledgerOf("tests", ID_L, "server/index.ts"),
+    }),
+  });
+  assert.deepEqual(reconcileLand({ repo: dir, recordRel: NAME_A, defaultRef: "main", landingRef: "landing" }), { record: NAME_B });
+  const moved = readJson(dir, NAME_B);
+  assert.equal(moved.evidenceId, E);
+  assert.equal(readJson(dir, NAME_A).evidenceId, undefined);
+  assert.equal(readText(dir, mdOf(NAME_B)), renderReport(moved));
+});
+
 test("reconcileLand: the same stopped merge with a scope mismatch refuses and leaves the tree byte-identical", () => {
   const { dir } = scenario({
     stop: true,

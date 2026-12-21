@@ -601,3 +601,42 @@ test("Not covered preserves existing notes and names each deferred path after sc
   assert.deepEqual(run.notCovered, ["existing", "tests deferred (read budget) — `a.ts`", "bugs deferred (read budget) — `a.ts`, `b.ts`"]);
   assert.ok(renderReport(run).includes("- bugs deferred (read budget) — `a.ts`, `b.ts`"));
 });
+
+test("evidenceId: a deep run carries $STATE/evidence-id.txt; a quick run and a state without the file carry none; runjson never creates it", () => {
+  const E = "0f8e2c1a-7b3d-4c5e-9a1b-2c3d4e5f6a7b";
+  const deep = stateFixture();
+  fs.writeFileSync(path.join(deep.state, "evidence-id.txt"), `${E}\n`);
+  assert.equal(runCli(deep).status, 0);
+  const run = JSON.parse(fs.readFileSync(deep.out, "utf8"));
+  assert.equal(run.evidenceId, E);
+  assert.deepEqual(Object.keys(run).slice(0, 3), ["schema", "runId", "evidenceId"]);
+
+  const none = stateFixture();
+  assert.equal(runCli(none).status, 0);
+  assert.equal("evidenceId" in JSON.parse(fs.readFileSync(none.out, "utf8")), false);
+  assert.equal(fs.existsSync(path.join(none.state, "evidence-id.txt")), false);
+
+  const quick = stateFixture();
+  fs.writeFileSync(path.join(quick.state, "evidence-id.txt"), `${E}\n`);
+  const manifest = JSON.parse(fs.readFileSync(path.join(quick.state, "manifest.json"), "utf8"));
+  fs.writeFileSync(path.join(quick.state, "manifest.json"), JSON.stringify({ ...manifest, tier: "quick" }));
+  assert.equal(runCli(quick).status, 0);
+  assert.equal("evidenceId" in JSON.parse(fs.readFileSync(quick.out, "utf8")), false);
+
+  const broken = stateFixture();
+  fs.writeFileSync(path.join(broken.state, "evidence-id.txt"), "not-a-uuid\n");
+  const r = runCli(broken);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /evidenceId must be a canonical lowercase UUID/);
+  assert.equal(fs.existsSync(broken.out), false);
+});
+
+test("evidenceId: a pre-feature run.json without it stays valid and renders the same report", () => {
+  const fx = stateFixture();
+  assert.equal(runCli(fx).status, 0);
+  const legacy = JSON.parse(fs.readFileSync(fx.out, "utf8"));
+  assert.deepEqual(validateRun(legacy), []);
+  const withId = { ...legacy, evidenceId: "0f8e2c1a-7b3d-4c5e-9a1b-2c3d4e5f6a7b" };
+  assert.deepEqual(validateRun(withId), []);
+  assert.equal(renderReport(withId), renderReport(legacy));
+});
