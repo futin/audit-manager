@@ -6,12 +6,13 @@ import { getLive, isAbort } from '../lib/api';
 export const LIVE_POLL_MS = 5000;
 
 /**
- * The open repo's run view: read on open, again whenever the tab becomes visible or `trigger` changes, and every 5 s while the view says a run is live
- * or the newest read failed (nothing is polled otherwise). A poll tick that finds a read still in flight does nothing, so a read slower than 5 s lands
- * instead of being aborted by the next tick; the read on open, on `trigger`, on the tab becoming visible and by `reload` supersedes one in flight, since
- * each is a fresh demand. A failed read keeps what was shown: the run view is an addition to the page, not a reason to blank it; it is retried every 5 s
- * until one lands, even while idle, and a superseded (aborted) read is not a failure. `drop` removes the boxes of a dismissed run at once, before the
- * next read confirms it. `reload` reads at once: a launch that just succeeded needs it, since an idle view does not poll.
+ * The open repo's run view: read on open, again whenever the tab becomes visible or `trigger` changes, and every 5 s while the view says a run is live or the
+ * newest read failed (nothing is polled otherwise) and the tab is not hidden: a tick in a hidden tab does nothing, and showing the tab again reads at once. A
+ * poll tick that finds a read still in flight does nothing too, so a read slower than 5 s lands instead of being aborted by the next tick; the read on open, on
+ * `trigger`, on the tab becoming visible and by `reload` supersedes one in flight, since each is a fresh demand. A failed read keeps what was shown: the run
+ * view is an addition to the page, not a reason to blank it; it is retried every 5 s until one lands, even while idle (but not while the tab is hidden), and a
+ * superseded (aborted) read is not a failure. `drop` removes the boxes of a dismissed run at once, before the next read confirms it. `reload` reads at once: a
+ * launch that just succeeded needs it, since an idle view does not poll.
  */
 export function useLiveRun(rowId: string, enabled: boolean, trigger: string): { view: RunView | null; drop: (launchId: string) => void; reload: () => void } {
   const [held, setHeld] = useState<{ rowId: string; view: RunView } | null>(null);
@@ -42,9 +43,9 @@ export function useLiveRun(rowId: string, enabled: boolean, trigger: string): { 
       });
   }, [rowId]);
 
-  /** A poll tick: start a read only when none is in flight. */
+  /** A poll tick: start a read only when none is in flight and the tab is not hidden (showing it again reads at once). */
   const poll = useCallback(() => {
-    if (ctl.current === null) load();
+    if (ctl.current === null && document.visibilityState !== 'hidden') load();
   }, [load]);
 
   useEffect(() => {

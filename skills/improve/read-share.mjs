@@ -1,4 +1,6 @@
 // The provisional-score rule: a dimension's score is provisional when too little of it was actually read. Built-ins only.
+// The board's twin is `shared/provisional.ts` (shared/ and skills/ import nothing from each other): keep the two in step. `test/client/provisional.test.ts`
+// runs both over every share and threshold and fails when they disagree.
 
 /** The default firm threshold, in whole percent of the dimension's coverage-ledger read share. */
 export const DEFAULT_READ_PCT = 80;

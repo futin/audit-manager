@@ -138,6 +138,19 @@ describe('RunModal: focus trap', () => {
     expect(items[items.length - 1]).toHaveFocus();
     outside.remove();
   });
+
+  it('"Run audit" disabling itself while it has focus pulls focus back to the dialog, where Escape still closes', async () => {
+    const { onClose } = await open({ from: 'tests', api: { post: { status: 500, body: { message: 'boom' } } } });
+    const run = runBtn();
+    run.focus();
+    fireEvent.click(run);
+    // The same tick, before the POST answers.
+    expect(run).toBeDisabled();
+    expect(document.activeElement).toBe(screen.getByRole('dialog'));
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await settle();
+  });
 });
 
 describe('RunModal: where it opens', () => {
@@ -236,6 +249,27 @@ describe('RunModal: opened from the State page', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('closing gives focus back to the Run button that opened it: a card Run with Close, the summary Run with Escape', async () => {
+    await stateView();
+    const testsCard = screen.getByRole('heading', { name: 'tests', level: 3 }).closest('.sv-card') as HTMLElement;
+    const cardRun = within(testsCard).getByRole('button', { name: 'Run' });
+    cardRun.focus();
+    fireEvent.click(cardRun);
+    await settle();
+    expect(cardRun).not.toHaveFocus();
+    fireEvent.click(dlg().getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(cardRun).toHaveFocus();
+
+    const summaryRun = within(screen.getByRole('region', { name: 'State summary' })).getByRole('button', { name: 'Run' });
+    summaryRun.focus();
+    fireEvent.click(summaryRun);
+    await settle();
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(summaryRun).toHaveFocus();
+  });
+
   it('a successful launch reads the run view again, so the card can show the new run', async () => {
     await stateView();
     const liveReads = () => (global.fetch as jest.Mock).mock.calls.filter(([u]) => u === `/api/rows/${ID}/live`).length;
@@ -318,6 +352,15 @@ describe('RunModal: Improve', () => {
     for (let i = 0; i < 5; i += 1) fireEvent.click(group.getByRole('button', { name: 'One round fewer' }));
     expect(group.getByRole('button', { name: 'One round fewer' })).toBeDisabled();
     expect(commandText()).toContain('max 1');
+  });
+
+  it('"One round more" disabling itself at 5 while it has focus leaves focus on the dialog, not the button or <body>', async () => {
+    await improve();
+    const more = within(dlg().getByRole('group', { name: 'Fix rounds' })).getByRole('button', { name: 'One round more' });
+    more.focus();
+    while (!(more as HTMLButtonElement).disabled) fireEvent.click(more);
+    expect(commandText()).toContain('max 5');
+    expect(document.activeElement).toBe(screen.getByRole('dialog'));
   });
 });
 

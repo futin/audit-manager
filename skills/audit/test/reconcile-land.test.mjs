@@ -6,8 +6,8 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { contentVersions, serializeLedger } from "../ledger.mjs";
-import { mergeLedgers } from "../merge-ledger.mjs";
-import { Refusal, duplicateRunId, freeReportName, mergeSides, readLedgerAt, rebuildState, reconcileLand } from "../reconcile-land.mjs";
+import { Refusal, mergeLedgers, mergeSides, readLedgerAt } from "../merge-rules.mjs";
+import { freeReportName, rebuildState, reconcileLand } from "../reconcile-land.mjs";
 import { renderReport } from "../render-report.mjs";
 import { foldState, stateOf } from "../state.mjs";
 import { makeTmpRepo } from "./helpers.mjs";
@@ -53,6 +53,16 @@ test("readLedgerAt: the ledger at a ref; null when the ref has none; a Refusal w
   put(dir, "audits/coverage.json", "{nope\n");
   commit(dir, "bad");
   assert.throws(() => readLedgerAt(dir, "HEAD"), (err) => err instanceof Refusal && err.message === "audits/coverage.json at HEAD is not valid JSON");
+});
+
+test("readLedgerAt, audited repo in a subfolder of the git repo: the committed ledger; null when the ref has none", () => {
+  const ledger = L({ "x.ts": { bugs: e({}) } }, { R1: row });
+  const top = repoWith({ "app/x.ts": "x\n", "app/audits/coverage.json": serializeLedger(ledger) });
+  const dir = path.join(top, "app");
+  assert.deepEqual(readLedgerAt(dir, "main"), ledger);
+  git(top, "rm", "-q", "app/audits/coverage.json");
+  git(top, "commit", "-q", "-m", "drop");
+  assert.equal(readLedgerAt(dir, "HEAD"), null);
 });
 
 test("mergeSides: equals mergeLedgers of both sides with the default side first", () => {
@@ -135,7 +145,7 @@ test("freeReportName: a number held on the checked-out tree only is taken too", 
   assert.equal(freeReportName(dir, REC, "RUN-L", "main"), "audits/2026-12-09-audit-3.json");
 });
 
-test("freeReportName: same name, same run id, a record that differs outside state → Refusal \"duplicate run id\", nothing written", () => {
+test("freeReportName: same name, same run id, a record that differs outside state and reportPath → Refusal \"duplicate run id\", nothing written", () => {
   const dir = repoWith({ [REC]: record("RUN-L", { dimension: "docs" }) });
   branchWith(dir, "landing", { [REC]: record("RUN-L", { dimension: "tests" }) });
   git(dir, "checkout", "-q", "landing");
@@ -144,17 +154,22 @@ test("freeReportName: same name, same run id, a record that differs outside stat
   assert.equal(git(dir, "status", "--porcelain=v1", "--ignored"), before);
 });
 
-test("freeReportName: same name, same run id, records identical outside state → not taken", () => {
+test("freeReportName: same name, same run id, records differing only in state → not taken", () => {
   const dir = repoWith({ [REC]: record("RUN-L", { state: { basis: ["RUN-L"] } }) });
   branchWith(dir, "landing", { [REC]: record("RUN-L", { state: { basis: ["RUN-A", "RUN-L"] } }) });
   assert.equal(freeReportName(dir, REC, "RUN-L", "main", "landing"), REC);
 });
 
-test("duplicateRunId: the same runId in another file → that id; the same file or an unused id → null", () => {
-  const dir = repoWith({ "audits/2026-12-09-audit.json": record("RUN-A"), "audits/2026-12-09-audit-2.json": record("RUN-B"), "audits/coverage.json": "{}\n" });
-  assert.equal(duplicateRunId(dir, "RUN-A", "audits/2026-12-09-audit-2.json"), "RUN-A");
-  assert.equal(duplicateRunId(dir, "RUN-A", "audits/2026-12-09-audit.json"), null);
-  assert.equal(duplicateRunId(dir, "RUN-Z", "audits/2026-12-09-audit.json"), null);
+test("freeReportName: same name, same run id, only reportPath differs → the same run, not taken", () => {
+  const dir = repoWith({ [REC]: record("RUN-L", { reportPath: "audits/2026-12-09-audit.md" }) });
+  branchWith(dir, "landing", { [REC]: record("RUN-L", { reportPath: "audits/2026-12-09-audit-2.md" }) });
+  assert.equal(freeReportName(dir, REC, "RUN-L", "main", "landing"), REC);
+});
+
+test("freeReportName: same name, the default side carries the run id, the landing side is not JSON → Refusal \"duplicate run id\"", () => {
+  const dir = repoWith({ [REC]: record("RUN-L") });
+  branchWith(dir, "landing", { [REC]: "<<<< not json" });
+  assert.throws(() => freeReportName(dir, REC, "RUN-L", "main", "landing"), (err) => err instanceof Refusal && err.message === "duplicate run id RUN-L");
 });
 
 test("an unknown ref throws instead of reading as an absent file (readLedgerAt, freeReportName default and landing ref)", () => {

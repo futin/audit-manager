@@ -1,4 +1,5 @@
 // The provisional-score rule, the board's twin of `skills/improve/read-share.mjs` (shared/ and skills/ import nothing from each other): keep the two in step.
+// `test/client/provisional.test.ts` runs both over every share and threshold and fails when they disagree.
 
 /**
  * The share as the whole percent the board shows: rounded to per-mille first (kills float drift), then floored.

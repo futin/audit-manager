@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
-import { Refusal, mergeSides } from "../audit/reconcile-land.mjs";
+import { Refusal, mergeSides } from "../audit/merge-rules.mjs";
 import { parseReportName } from "../audit/report-name.mjs";
 import { storedState } from "../audit/state.mjs";
 import { classifyPr, failingChecks } from "./github.mjs";

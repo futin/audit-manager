@@ -132,8 +132,10 @@ files change; another run's record or report is never rewritten. In order:
    It runs on every merge of the default branch into an audits branch, conflicted or not: a clean textual merge of two ledgers is not a valid ledger. The two
    sides must carry the same `scope`, else it refuses (`scope differs (<a> vs <b>)`).
 2. **Report name.** When the landing run's report name is taken on the default branch by another run, the landing run's `.md` and `.json` move to the next free
-   `<date>-audit-N` and its `reportPath` follows; the default branch's files never move. A record whose run id is already on the default branch from another
-   file is a refusal (`duplicate run id <id>`), never a silent drop.
+   `<date>-audit-N` and its `reportPath` follows; the default branch's files never move. When the default branch holds that name with the landing run's own run
+   id, the two must be the same run, which means equal outside `state` and `reportPath` (`sameRun` in `merge-rules.mjs`): the landing run then keeps the name,
+   and any other difference is a refusal (`duplicate run id <id>`). A run id already on the default branch under another file name is the same refusal,
+   never a silent drop.
 3. **State.** The landing record's `state` is rebuilt as a full fold of every record now in `audits/`, in run-id order, from nothing (the fold `stateOf` falls
    back to), so the latest measurement per dimension is the highest run id that measured it, whatever the landing order. `basis` lists every other run id in
    run-id order and then the record's own id last, so the basis rule above still holds and an install without this reader still accepts the record.
@@ -144,8 +146,9 @@ files change; another run's record or report is never rewritten. In order:
 CLI: `node reconcile-land.mjs --repo <dir> --record <audits/<name>.json> --default <ref> --landing <ref>`. `--record` is the landing record as it stands on
 `--landing`; `--default` and `--landing` name the two ledger sides. It works on the checked-out tree, which must already contain the default side, stages the
 result and commits nothing. Stdout is one line, `record <final audits/ path>` (the name after any move), exit 0; a refusal prints one line to stderr, writes
-nothing and exits 1; a usage error or an unknown ref exits 2. `merge-ledger.mjs` uses the same functions for two machines' merges, and the `/improve` driver
-runs it before it merges any audits PR (`reconcileAudits` in `skills/improve/loop-steps.mjs`, the audits-PR reconcile pass).
+nothing and exits 1; a usage error or an unknown ref exits 2. The merge rules (steps 1 and 2) live in `merge-rules.mjs`, which `merge-ledger.mjs` uses too
+for two machines' merges, and the `/improve` driver runs `reconcile-land.mjs` before it merges any audits PR (`reconcileAudits` in
+`skills/improve/loop-steps.mjs`, the audits-PR reconcile pass).
 
 ## `findings`
 
@@ -197,7 +200,7 @@ Five optional fields, absent on records written before them:
 |---|---|---|
 | `scope.json` | `scope.mjs` (§2) | header ids, `mode`, buckets, cited versions |
 | `coverage-stats.json` | `record.mjs --dry-run` (§6) | buckets from `dispatched` on |
-| `priors-routed.json` | `reconcile.mjs` (§3b) | `firstSeen`; every routed id must appear in `findings`, or `runjson.mjs` refuses to write |
+| `priors-routed.json` | `reconcile.mjs` (§3b) | `firstSeen`; every routed id must appear in `findings` once: `runjson.mjs` refuses to write a run that drops one or repeats one |
 | `findings.json` | orchestrator (§4) | `findings`, counts |
 | `grades.json` | `grade.mjs` (§5) | `score`, `grade`, `note`, `overall`, `overallScore`, `heldBy` |
 | `census.json` | `census.mjs` (§1) plus the orchestrator's `stamps` | `census`, and each dimension's `scope` file list for `state.dims[dim].changedSince` |
@@ -213,6 +216,7 @@ Five optional fields, absent on records written before them:
     - skills/audit/render-report.mjs
     - skills/audit/import-legacy.mjs
     - skills/audit/reconcile-land.mjs
+    - skills/audit/merge-rules.mjs
     - skills/audit/state.mjs
     - server/src/records/
     - server/src/rows/

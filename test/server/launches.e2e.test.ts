@@ -325,18 +325,23 @@ describe('launch routes', () => {
       expect((await live().expect(200)).body).toMatchObject({ live: false, repo: null, dims: {} });
     });
 
-    it('an unchanged second poll reads no launch record and no loop.json again', async () => {
+    it('an unchanged second poll re-reads only registry.json: no audit record, launch record or loop.json', async () => {
       writeRecord('L1', { kind: 'improve', dim: 'tests', loopId: 'lp' });
       writeLoop('lp', { launch: 'L1' });
-      const own = (p: unknown) => ['launches', 'improve'].some((d) => String(p).startsWith(join(home, d)));
+      const audit = join(repo, 'audits', '2026-11-30-audit.json');
+      const launch = join(home, 'launches', 'L1.json');
+      const loop = join(home, 'improve', 'lp', 'loop.json');
+      const ours = (calls: unknown[][]) => calls.map((c) => String(c[0])).filter((p) => p.startsWith(home) || p.startsWith(root));
       const spy = jest.spyOn(fs, 'readFileSync');
       try {
         const first = (await live().expect(200)).body;
-        // One read per file although the request lists twice (the view, then the busy gate): both go through the one cache.
-        expect(spy.mock.calls.filter((c) => own(c[0])).length).toBe(2);
+        // Each input once, although the request lists launches twice (the view, then the busy gate): both go through the one cache. Without this the
+        // second half could pass on a poll that read nothing at all.
+        const read = ours(spy.mock.calls);
+        for (const p of [audit, launch, loop]) expect(read.filter((r) => r === p)).toEqual([p]);
         spy.mockClear();
         expect((await live().expect(200)).body).toEqual(first);
-        expect(spy.mock.calls.filter((c) => own(c[0]))).toEqual([]);
+        expect(ours(spy.mock.calls)).toEqual([join(home, 'registry.json')]);
       } finally {
         spy.mockRestore();
       }

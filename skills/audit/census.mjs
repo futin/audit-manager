@@ -28,6 +28,9 @@ import { DIMENSIONS } from "./dimensions.mjs";
 import { countLines } from "./lines.mjs";
 // Static, unlike the docs-sync checker loaded below: a missing docs-sync folder breaks the audit loudly, where a missing checker costs only the docs plan.
 import { linkTargets, resolveLinkTarget } from "../docs-sync/tools/md-links.mjs";
+import {
+  IMPORT_RESOLUTION_EXTS, extractRelativeSpecifiers, isDocFile, isSourceFile, resolveRelativeImport, sourceStem, testStem,
+} from "./source-paths.mjs";
 import { CODE_EXTENSIONS, TEST_DIR_SEGMENTS, isFixturePath, isTestCodeFile, isTestFile } from "./test-paths.mjs";
 
 export { isFixturePath, isTestCodeFile, isTestFile };
@@ -120,15 +123,6 @@ const BE_DIR_NAME_RE = /^(server|backend|api|srv)$/;
 const SHARED_DIR_NAME_RE = /^(shared|common|types)$/;
 const EXPORT_TYPE_RE = /\bexport\s+(?:type|interface)\b/;
 
-// Extensions the cross-import resolver will both scan for import/require
-// statements and try when resolving a specifier to a file on disk.
-const IMPORT_RESOLUTION_EXTS = [".ts", ".tsx", ".js", ".mjs"];
-const IMPORT_SPECIFIER_PATTERNS = [
-  /\bfrom\s+['"]([^'"]+)['"]/g, // import ... from "..."; export ... from "..."
-  /\bimport\s+['"]([^'"]+)['"]/g, // side-effect import "..."
-  /\brequire\(\s*['"]([^'"]+)['"]\s*\)/g, // require("...")
-  /\bimport\(\s*['"]([^'"]+)['"]\s*\)/g, // dynamic import("...")
-];
 const CROSS_IMPORT_CAP = 50;
 
 const DB_DEP_TOKENS = [
@@ -180,19 +174,6 @@ const BE_DEP_RE = buildTokenSetRegex(["express", "fastify", "@nestjs/core", "koa
 // an extension we treat as code, and isn't a test/config file" — not "an
 // AST says this compiles".
 
-// "*.config.*" (e.g. vitest.config.ts, jest.config.js) — config, not source.
-const CONFIG_BASENAME_RE = /\.config\.[^.]+$/;
-
-/** True when `relPath` counts as a source file: a code extension, and
- * neither a test file nor a `*.config.*` file. */
-export function isSourceFile(relPath) {
-  if (isTestFile(relPath)) return false;
-  const base = relPath.slice(relPath.lastIndexOf("/") + 1);
-  if (CONFIG_BASENAME_RE.test(base)) return false;
-  const ext = path.posix.extname(relPath).slice(1).toLowerCase();
-  return CODE_EXTENSIONS.has(ext);
-}
-
 // Runner detection: a basename match against a known config-file shape, or
 // (npm-ecosystem runners only) the runner's name appearing as a token
 // somewhere in a package.json's raw text — same substring-with-boundaries
@@ -217,13 +198,6 @@ const NODE_TEST_RE = new RegExp(
   `(?<![\\w-])node(?:\\s+(?:(?:${NODE_VALUE_FLAGS.join("|")})\\s+[^\\s-]\\S*|-{1,2}[\\w-]+(?:=\\S*)?))*\\s+--test(?![\\w=-])`,
 );
 
-const README_BASENAME_RE = /^readme/i;
-const MARKDOWN_EXT_RE = /\.(md|markdown)$/i;
-// Doc dirs the docs section never scans, as consecutive path segments matched at any depth: records of a moment that are pruned in time, not reference
-// docs. superpowers' specs and plans are one branch's scaffolding; auditing them for drift files findings on documents that are meant to go stale, and
-// counting their lines in loc.docs dilutes the docs grade.
-const IGNORED_DOC_DIRS = [["docs", "superpowers"]];
-
 // --- security + meta heuristics -------------------------------------------
 //
 // Same "heuristic, not a parser" tradeoff as above: security reports counts and files only, and the judgment is the auditor's.
@@ -247,7 +221,7 @@ const GREP_NEEDLES = [
 
 // Canonical entry-point basenames: exactly one extension segment after the
 // name, so "index.ts" matches but "index.test.ts" (two dot-segments)
-// doesn't — same "single dot-segment" shape as CONFIG_BASENAME_RE/
+// doesn't — same "single dot-segment" shape as CONFIG_BASENAME_RE in source-paths.mjs and
 // TEST_FILE_BASENAME_RE in test-paths.mjs, which is what keeps test files out here
 // without a separate isTestFile check.
 const ENTRY_POINT_BASENAME_RE = /^(index|main|app)\.[^.]+$/;
@@ -289,44 +263,6 @@ function readFileIfSmall(repoPath, relPath) {
 function rootOf(relPath) {
   const idx = relPath.indexOf("/");
   return idx === -1 ? relPath : relPath.slice(0, idx);
-}
-
-/** Pulls every relative (`./` or `../`) import/require specifier out of a
- * source file's text. */
-export function extractRelativeSpecifiers(content) {
-  const specifiers = [];
-  for (const pattern of IMPORT_SPECIFIER_PATTERNS) {
-    pattern.lastIndex = 0;
-    let match;
-    while ((match = pattern.exec(content)) !== null) {
-      const spec = match[1];
-      if (spec.startsWith("./") || spec.startsWith("../")) {
-        specifiers.push(spec);
-      }
-    }
-  }
-  return specifiers;
-}
-
-/**
- * Resolves a relative import `specifier` written in `fromRelPath` against
- * `fileSet` (the full repo-relative file list), trying the specifier as
- * given, then swapping/appending each of IMPORT_RESOLUTION_EXTS, then
- * index-file resolution — mirrors Node/TS resolution closely enough to
- * follow the common "source imports './foo.js', real file is './foo.ts'"
- * pattern. Returns the resolved repo-relative path, or null.
- */
-export function resolveRelativeImport(fromRelPath, specifier, fileSet) {
-  const fromDir = path.posix.dirname(fromRelPath);
-  const joined = path.posix.join(fromDir, specifier);
-  const ext = path.posix.extname(joined);
-  const withoutExt = ext ? joined.slice(0, -ext.length) : joined;
-
-  const candidates = [joined];
-  for (const e of IMPORT_RESOLUTION_EXTS) candidates.push(withoutExt + e);
-  for (const e of IMPORT_RESOLUTION_EXTS) candidates.push(path.posix.join(withoutExt, "index" + e));
-
-  return candidates.find((candidate) => fileSet.has(candidate)) || null;
 }
 
 function toPosix(relPath) {
@@ -636,13 +572,19 @@ function findDataFiles(repoPath) {
       if (entry.isDirectory()) {
         if (!DIR_SKIP.has(entry.name) && !DATA_DIR_SKIP.has(entry.name)) walk(abs, depth + 1);
       } else if (entry.isFile() && DATA_FILE_RE.test(entry.name)) {
+        let bytes;
+        try {
+          bytes = fs.statSync(abs).size;
+        } catch {
+          continue; // Gone (or unreadable) since the readdir: leave it out, like an unreadable directory.
+        }
         let walBytes = 0;
         try {
           walBytes = fs.statSync(`${abs}-wal`).size;
         } catch {
           // No sidecar: WAL off, or checkpointed and removed.
         }
-        found.push({ path: toPosix(path.relative(repoPath, abs)), bytes: fs.statSync(abs).size, walBytes });
+        found.push({ path: toPosix(path.relative(repoPath, abs)), bytes, walBytes });
       }
     }
   }
@@ -819,25 +761,6 @@ function testsSyncState(ctx) {
     ...(!fresh && stamp?.unreadable ? { snapshotError: stamp.unreadable } : {}),
   };
   return { plan, coverage };
-}
-
-/** True when `relPath` sits where docs live: `README*` at any depth, or any
- * markdown file under a `docs/` dir — markdown only in both cases, since link
- * extraction is a markdown-syntax regex. Ignored doc dirs included: reconcile
- * uses this to retire old docs findings on docs that left the scope. */
-export function isDocPath(relPath) {
-  if (!MARKDOWN_EXT_RE.test(relPath)) return false;
-  const segments = relPath.split("/");
-  if (README_BASENAME_RE.test(segments[segments.length - 1])) return true;
-  return segments.slice(0, -1).includes("docs");
-}
-
-/** True when `relPath` is a doc the docs section should scan: an isDocPath
- * file that does not sit under an IGNORED_DOC_DIRS dir. */
-export function isDocFile(relPath) {
-  if (!isDocPath(relPath)) return false;
-  const dirs = relPath.split("/").slice(0, -1);
-  return !IGNORED_DOC_DIRS.some((ignored) => dirs.some((_, i) => ignored.every((seg, j) => dirs[i + j] === seg)));
 }
 
 /**
@@ -1661,19 +1584,6 @@ function expandDirs(paths, files) {
     for (const f of files) if (f.startsWith(prefix)) out.add(f);
   }
   return out;
-}
-
-/** `name.test.ts` → `name`; null when the basename is not a test-shaped name. */
-export function testStem(rel) {
-  const base = rel.slice(rel.lastIndexOf("/") + 1);
-  const m = base.match(/^(.*)\.(test|spec)\.[^.]+$/);
-  return m ? m[1] : null;
-}
-
-export function sourceStem(rel) {
-  const base = rel.slice(rel.lastIndexOf("/") + 1);
-  const ext = path.posix.extname(base);
-  return ext ? base.slice(0, -ext.length) : base;
 }
 
 const sorted = (set) => [...set].sort();

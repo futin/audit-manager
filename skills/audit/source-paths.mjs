@@ -1,0 +1,107 @@
+// source-paths.mjs — path and import predicates over repo-relative paths: what counts as source or as a doc, a file's stem, and where a relative import
+// lands. Shared by the census, scope and reconcile, so a census that fails to load leaves the other two working. Its one relative import is
+// test-paths.mjs (module-graph.test.mjs pins it); these are not in that file because tests-sync loads it and test-paths.test.mjs pins it to none.
+
+import path from "node:path";
+
+import { CODE_EXTENSIONS, isTestFile } from "./test-paths.mjs";
+
+// Extensions the cross-import resolver will both scan for import/require
+// statements and try when resolving a specifier to a file on disk.
+export const IMPORT_RESOLUTION_EXTS = [".ts", ".tsx", ".js", ".mjs"];
+const IMPORT_SPECIFIER_PATTERNS = [
+  /\bfrom\s+['"]([^'"]+)['"]/g, // import ... from "..."; export ... from "..."
+  /\bimport\s+['"]([^'"]+)['"]/g, // side-effect import "..."
+  /\brequire\(\s*['"]([^'"]+)['"]\s*\)/g, // require("...")
+  /\bimport\(\s*['"]([^'"]+)['"]\s*\)/g, // dynamic import("...")
+];
+
+// "*.config.*" (e.g. vitest.config.ts, jest.config.js) — config, not source.
+const CONFIG_BASENAME_RE = /\.config\.[^.]+$/;
+
+/** True when `relPath` counts as a source file: a code extension, and
+ * neither a test file nor a `*.config.*` file. */
+export function isSourceFile(relPath) {
+  if (isTestFile(relPath)) return false;
+  const base = relPath.slice(relPath.lastIndexOf("/") + 1);
+  if (CONFIG_BASENAME_RE.test(base)) return false;
+  const ext = path.posix.extname(relPath).slice(1).toLowerCase();
+  return CODE_EXTENSIONS.has(ext);
+}
+
+const README_BASENAME_RE = /^readme/i;
+const MARKDOWN_EXT_RE = /\.(md|markdown)$/i;
+// Doc dirs the docs section never scans, as consecutive path segments matched at any depth: records of a moment that are pruned in time, not reference
+// docs. superpowers' specs and plans are one branch's scaffolding; auditing them for drift files findings on documents that are meant to go stale, and
+// counting their lines in loc.docs dilutes the docs grade.
+const IGNORED_DOC_DIRS = [["docs", "superpowers"]];
+
+/** True when `relPath` sits where docs live: `README*` at any depth, or any
+ * markdown file under a `docs/` dir — markdown only in both cases, since link
+ * extraction is a markdown-syntax regex. Ignored doc dirs included: reconcile
+ * uses this to retire old docs findings on docs that left the scope. */
+export function isDocPath(relPath) {
+  if (!MARKDOWN_EXT_RE.test(relPath)) return false;
+  const segments = relPath.split("/");
+  if (README_BASENAME_RE.test(segments[segments.length - 1])) return true;
+  return segments.slice(0, -1).includes("docs");
+}
+
+/** True when `relPath` is a doc the docs section should scan: an isDocPath
+ * file that does not sit under an IGNORED_DOC_DIRS dir. */
+export function isDocFile(relPath) {
+  if (!isDocPath(relPath)) return false;
+  const dirs = relPath.split("/").slice(0, -1);
+  return !IGNORED_DOC_DIRS.some((ignored) => dirs.some((_, i) => ignored.every((seg, j) => dirs[i + j] === seg)));
+}
+
+/** `name.test.ts` → `name`; null when the basename is not a test-shaped name. */
+export function testStem(rel) {
+  const base = rel.slice(rel.lastIndexOf("/") + 1);
+  const m = base.match(/^(.*)\.(test|spec)\.[^.]+$/);
+  return m ? m[1] : null;
+}
+
+export function sourceStem(rel) {
+  const base = rel.slice(rel.lastIndexOf("/") + 1);
+  const ext = path.posix.extname(base);
+  return ext ? base.slice(0, -ext.length) : base;
+}
+
+/** Pulls every relative (`./` or `../`) import/require specifier out of a
+ * source file's text. */
+export function extractRelativeSpecifiers(content) {
+  const specifiers = [];
+  for (const pattern of IMPORT_SPECIFIER_PATTERNS) {
+    pattern.lastIndex = 0;
+    let match;
+    while ((match = pattern.exec(content)) !== null) {
+      const spec = match[1];
+      if (spec.startsWith("./") || spec.startsWith("../")) {
+        specifiers.push(spec);
+      }
+    }
+  }
+  return specifiers;
+}
+
+/**
+ * Resolves a relative import `specifier` written in `fromRelPath` against
+ * `fileSet` (the full repo-relative file list), trying the specifier as
+ * given, then swapping/appending each of IMPORT_RESOLUTION_EXTS, then
+ * index-file resolution — mirrors Node/TS resolution closely enough to
+ * follow the common "source imports './foo.js', real file is './foo.ts'"
+ * pattern. Returns the resolved repo-relative path, or null.
+ */
+export function resolveRelativeImport(fromRelPath, specifier, fileSet) {
+  const fromDir = path.posix.dirname(fromRelPath);
+  const joined = path.posix.join(fromDir, specifier);
+  const ext = path.posix.extname(joined);
+  const withoutExt = ext ? joined.slice(0, -ext.length) : joined;
+
+  const candidates = [joined];
+  for (const e of IMPORT_RESOLUTION_EXTS) candidates.push(withoutExt + e);
+  for (const e of IMPORT_RESOLUTION_EXTS) candidates.push(path.posix.join(withoutExt, "index" + e));
+
+  return candidates.find((candidate) => fileSet.has(candidate)) || null;
+}

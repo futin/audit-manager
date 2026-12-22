@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { isFixturePath, isTestCodeFile, runCensus } from "../census.mjs";
@@ -250,6 +250,31 @@ test("db.dataFiles skips node_modules, .codegraph and .worktrees, reports walByt
     },
   });
   assert.deepEqual(runCensus(dir).db.dataFiles, [{ path: "local.sqlite3", bytes: 3, walBytes: 0 }]);
+});
+
+test("db.dataFiles leaves out a data file that vanishes before its stat, keeps the others, and the db and runtime scopes survive", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (d) => {
+      fs.writeFileSync(path.join(d, "gone.db"), "gone");
+      fs.writeFileSync(path.join(d, "kept.db"), "abc");
+    },
+  });
+  const gone = path.join(dir, "gone.db");
+  const realStat = fs.statSync;
+  const stat = mock.method(fs, "statSync", (p, ...rest) => {
+    if (p === gone) throw Object.assign(new Error(`ENOENT: no such file or directory, stat '${p}'`), { code: "ENOENT" });
+    return realStat(p, ...rest);
+  });
+  let census;
+  try {
+    census = runCensus(dir);
+  } finally {
+    stat.mock.restore();
+  }
+  assert.deepEqual(census.db.dataFiles, [{ path: "kept.db", bytes: 3, walBytes: 0 }]);
+  assert.equal(census.errors?.db, undefined);
+  assert.ok("db" in census.scope, "scope keeps db");
+  assert.ok("runtime" in census.scope, "scope keeps runtime");
 });
 
 test("db.schemaPaths includes TS/JS schema and migrations modules, not a lookalike name", () => {
@@ -1334,7 +1359,7 @@ test("knip output with a category turned off by the repo's knip config still ran
 
 // --- Task 2: line counting, LOC denominators, per-dimension deep scope ------------------------------------------------------------------------------
 
-import { isSourceFile, isDocFile } from "../census.mjs";
+import { isSourceFile, isDocFile } from "../source-paths.mjs";
 import { DIMENSIONS, GREP_DIMENSIONS } from "../dimensions.mjs";
 
 const GIT_ID = ["-c", "user.name=t", "-c", "user.email=t@t"];
@@ -1808,7 +1833,7 @@ test("docs-sync: the census finds its sibling checker when the skill is reached 
   assert.equal(JSON.parse(result.stdout).docs.plan.planned, 7);
 });
 
-import { extractRelativeSpecifiers, resolveRelativeImport } from "../census.mjs";
+import { extractRelativeSpecifiers, resolveRelativeImport } from "../source-paths.mjs";
 
 test("extractRelativeSpecifiers finds relative specifiers in from, side-effect, require and dynamic import forms, and only relative ones", () => {
   const src = [

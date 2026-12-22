@@ -9,56 +9,17 @@
 //   writes it any more.
 // CLI: node merge-ledger.mjs <repo>   (run from a merge stopped on conflicts, or on a merge commit)
 import path from "node:path";
-import { isDeepStrictEqual } from "node:util";
 
 import { assertWritable, writeAuditsFile } from "./audits-write.mjs";
 import { isMain } from "./cli.mjs";
-import { gitSafe } from "./git.mjs";
-import { SCHEMA, serializeLedger } from "./ledger.mjs";
-import { Refusal, firstFreeNumber, mergeSides, readLedgerAt, rebuildState } from "./reconcile-land.mjs";
+import { serializeLedger } from "./ledger.mjs";
+import { LEDGER_REL, Refusal, firstFreeNumber, git, mergeSides, readLedgerAt, reportPath, sameRun } from "./merge-rules.mjs";
+import { rebuildState } from "./reconcile-land.mjs";
 import { renderReport } from "./render-report.mjs";
-import { formatReportName, parseReportName } from "./report-name.mjs";
+import { parseReportName } from "./report-name.mjs";
 import { validateRun } from "./run-schema.mjs";
 import { siblingRecords } from "./runjson.mjs";
 import { validateState } from "./state.mjs";
-
-const TIER_RANK = { quick: 0, deep: 1 };
-
-/** Which of two entries for one (file, dimension) survives: matches the merged tree, then deeper tier, then later run date, then larger run id. */
-function pick(x, xRuns, y, yRuns, current) {
-  const score = (entry, runs) => [entry.v === current ? 1 : 0, TIER_RANK[entry.tier] ?? -1, runs?.[entry.run]?.date ?? "", entry.run];
-  const sx = score(x, xRuns);
-  const sy = score(y, yRuns);
-  for (let i = 0; i < sx.length; i++) {
-    if (sx[i] > sy[i]) return x;
-    if (sx[i] < sy[i]) return y;
-  }
-  return x;
-}
-
-/** One ledger from two: entries merged per (file, dimension) with `pick`, runs unioned (unreferenced ones dropped), the later `lastFull`. */
-export function mergeLedgers(a, b, currentVersions) {
-  for (const l of [a, b]) if (l.schema !== SCHEMA) throw new Error(`unknown schema version ${l.schema}`);
-  const entries = {};
-  for (const rel of new Set([...Object.keys(a.entries ?? {}), ...Object.keys(b.entries ?? {})])) {
-    const ea = a.entries?.[rel] ?? {};
-    const eb = b.entries?.[rel] ?? {};
-    entries[rel] = {};
-    for (const dim of new Set([...Object.keys(ea), ...Object.keys(eb)])) {
-      if (!eb[dim]) entries[rel][dim] = ea[dim];
-      else if (!ea[dim]) entries[rel][dim] = eb[dim];
-      else entries[rel][dim] = pick(ea[dim], a.runs, eb[dim], b.runs, currentVersions.get(rel));
-    }
-  }
-  const allRuns = { ...(b.runs ?? {}), ...(a.runs ?? {}) };
-  const referenced = new Set(Object.values(entries).flatMap((byDim) => Object.values(byDim).map((e) => e.run)));
-  const runs = Object.fromEntries(Object.entries(allRuns).filter(([id]) => referenced.has(id)));
-  const lastFull = [a.lastFull, b.lastFull].filter(Boolean).sort().pop() ?? null;
-  return { schema: SCHEMA, scope: a.scope, lastFull, runs, entries };
-}
-
-const LEDGER_REL = "audits/coverage.json";
-const git = (repo, args, opts = {}) => gitSafe(repo, args, { encoding: "utf8", maxBuffer: 256 * 1024 * 1024, ...opts });
 
 /** Unmerged paths (relative to `repo`) → the set of stages present. */
 function unmerged(repo) {
@@ -73,8 +34,6 @@ function unmerged(repo) {
 }
 
 const showStage = (repo, stage, rel) => git(repo, ["show", `:${stage}:./${rel}`]);
-/** `audits/<name>` of report `n` of `date` (report-name.mjs is the grammar). */
-const reportPath = (date, n, ext, spelling) => path.posix.join("audits", formatReportName({ date, n, ext, spelling }));
 /** A conflicted path's report name, or null: only a name directly in audits/ that the grammar accepts is a report. */
 const reportOf = (rel) => (path.posix.dirname(rel) === "audits" ? parseReportName(path.posix.basename(rel)) : null);
 
@@ -87,15 +46,12 @@ const hasRef = (repo, ref) => {
   }
 };
 
-// `reportPath` is left out too: a copy moved to a new name has its reportPath rewritten, and is still the same run.
-const outsideState = ({ state: _state, reportPath: _reportPath, ...rest }) => rest;
-
 /**
  * The records a merge brings together, judged for run ids. Records are read from the two sides' commits (a stopped merge's tree may hold conflict
  * markers): every report `.json` directly in audits/ of either side and of the merge base, a name both sides hold being one record, except that
  * theirs' clashing records (`clashing`) count as moved to a name of their own. Only a record a side added since the merge base is checked, against
- * every other record. The same run id with a record identical outside `state` is the same run under a moved name, not a duplicate: ours stays and
- * theirs' added copy is listed in `drop` (as its rel on theirs). The same run id with a record that differs is a duplicate (`dup`).
+ * every other record. The same run id with a record that is the same run (`sameRun`) is one run under a moved name, not a duplicate: ours stays and
+ * theirs' added copy is listed in `drop` (as its rel on theirs). The same run id with any other record is a duplicate (`dup`).
  * Files that are not JSON or carry no run id are not records.
  * @returns {{ dup: string|null, drop: Set<string> }}
  */
@@ -107,28 +63,28 @@ function judgeRunIds(repo, [oursRef, theirsRef], clashing) {
     // unrelated histories: everything is added
   }
   const jsonNames = (out) => out.split("\n").filter((rel) => rel && reportOf(rel)?.ext === "json");
-  const entries = new Map(); // key -> { key, rel, side, id, rest }
+  const entries = new Map(); // key -> { key, rel, side, id, run }
   const added = new Set();
   for (const [side, ref] of [["ours", oursRef], ["theirs", theirsRef], ["base", base]]) {
     if (ref === null) continue;
-    const addedHere = new Set(side === "base" ? [] : jsonNames(git(repo, ["diff", "--name-only", "--diff-filter=A", ...(base ? [base] : ["4b825dc642cb6eb9a060e54bf8d69288fbf2e904"]), ref, "--", "audits"])));
+    const addedHere = new Set(side === "base" ? [] : jsonNames(git(repo, ["diff", "--name-only", "--relative", "--diff-filter=A", ...(base ? [base] : ["4b825dc642cb6eb9a060e54bf8d69288fbf2e904"]), ref, "--", "audits"])));
     for (const rel of jsonNames(git(repo, ["ls-tree", "-r", "--name-only", ref, "--", "audits"]))) {
       let run;
       try {
-        run = JSON.parse(git(repo, ["show", `${ref}:${rel}`]));
+        run = JSON.parse(git(repo, ["show", `${ref}:./${rel}`]));
       } catch {
         continue;
       }
       if (run === null || typeof run !== "object" || typeof run.runId !== "string") continue;
       const key = side === "theirs" && clashing.has(rel) ? `theirs:${rel}` : rel;
-      if (!entries.has(key)) entries.set(key, { key, rel, side, id: run.runId, rest: outsideState(run) });
+      if (!entries.has(key)) entries.set(key, { key, rel, side, id: run.runId, run });
       if (addedHere.has(rel)) added.add(key);
     }
   }
   const dropped = new Set(); // keys
   for (const r of [...entries.values()].filter((x) => added.has(x.key))) {
     const same = [...entries.values()].filter((o) => o.key !== r.key && o.id === r.id && !dropped.has(o.key));
-    if (same.some((o) => !isDeepStrictEqual(r.rest, o.rest))) return { dup: r.id, drop: new Set() };
+    if (same.some((o) => !sameRun(r.run, o.run))) return { dup: r.id, drop: new Set() };
     if (same.length > 0 && r.side === "theirs") dropped.add(r.key);
   }
   const drop = new Set([...dropped].map((key) => entries.get(key).rel));
@@ -211,7 +167,7 @@ function main(argv) {
     process.stdout.write(`merged ${LEDGER_REL}\n`);
   }
 
-  // The same run under a second name (theirs' copy, identical outside `state`): ours stays and theirs' copy is not written twice.
+  // The same run under a second name (theirs' copy, `sameRun`): ours stays and theirs' copy is not written twice.
   for (const rel of drop) {
     if (clashing.has(rel)) continue; // restored to ours with its group below
     git(repo, ["rm", "-q", "-f", "--ignore-unmatch", "--", rel, rel.replace(/\.json$/, ".md")]);

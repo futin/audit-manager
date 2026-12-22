@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { serializeLedger } from "../ledger.mjs";
 import { renderReport } from "../render-report.mjs";
-import { mergeLedgers } from "../merge-ledger.mjs";
+import { mergeLedgers } from "../merge-rules.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MERGE_CLI = path.join(__dirname, "..", "merge-ledger.mjs");
@@ -288,11 +288,14 @@ const ledgerOf = (dim, id, scope = ".") => serializeLedger({ ...L({ "x.ts": { [d
 
 /**
  * Branch `main` (checked out) and `other`, each adding one record (`main`: docs, `other`: tests) under `mainName` / `otherName`, with the given ledgers;
- * `other` is merged into `main` and stays stopped. `ids` are their run ids.
+ * `other` is merged into `main` and stays stopped. `ids` are their run ids. With `sub`, the audited repo is that subfolder of the git repo, and the
+ * returned dir is the subfolder.
  */
-function twoMachines({ mainName = "2026-12-09-audit", otherName = "2026-12-09-audit-2", ids = [ID_A, ID_B], mainLedger, otherLedger } = {}) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-merge-")));
-  git(dir, "init", "-q", "-b", "main");
+function twoMachines({ mainName = "2026-12-09-audit", otherName = "2026-12-09-audit-2", ids = [ID_A, ID_B], mainLedger, otherLedger, sub = null } = {}) {
+  const top = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-merge-")));
+  const dir = sub ? path.join(top, sub) : top;
+  fs.mkdirSync(dir, { recursive: true });
+  git(top, "init", "-q", "-b", "main");
   fs.writeFileSync(path.join(dir, "x.ts"), "x\n");
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "base");
@@ -394,6 +397,34 @@ test("CLI: a duplicate run id on a merge commit exits 1 and leaves the tree alon
   assert.equal(r.status, 1);
   assert.equal(r.stderr, `duplicate run id ${ID_A} — resolve it by hand\n`);
   assert.equal(git(dir, "status", "--porcelain").trim(), "");
+});
+
+test("CLI, audited repo in a subfolder: a run id carried by two records on a stopped merge exits 1, nothing written", () => {
+  const dir = twoMachines({ sub: "app", otherName: "2026-12-09-audit", ids: [ID_A, ID_A], otherLedger: ledgerOf("tests", ID_A) });
+  const before = git(dir, "status", "--porcelain");
+  const r = run(dir);
+  assert.equal(r.status, 1, r.stdout);
+  assert.equal(r.stderr, `duplicate run id ${ID_A} — resolve it by hand\n`);
+  assert.equal(git(dir, "status", "--porcelain"), before);
+});
+
+test("CLI, audited repo in a subfolder: a duplicate run id on a merge commit exits 1 and leaves the tree alone", () => {
+  const dir = twoMachines({ sub: "app", otherName: "2026-12-09-audit-3", ids: [ID_A, ID_A], otherLedger: ledgerOf("tests", ID_A) });
+  git(dir, "add", "-A");
+  git(dir, "commit", "-q", "-m", "merge");
+  const r = run(dir);
+  assert.equal(r.status, 1, r.stdout);
+  assert.equal(r.stderr, `duplicate run id ${ID_A} — resolve it by hand\n`);
+  assert.equal(git(dir, "status", "--porcelain").trim(), "");
+});
+
+test("CLI, audited repo in a subfolder: a stopped merge with distinct run ids and a ledger on both sides merges coverage.json", () => {
+  const dir = twoMachines({ sub: "app", otherName: "2026-12-09-audit", otherLedger: ledgerOf("tests", ID_B) });
+  const r = run(dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^merged audits\/coverage\.json$/m);
+  assert.deepEqual(Object.keys(readJson(dir, "audits/coverage.json").entries["x.ts"]).sort(), ["docs", "tests"]);
+  assert.equal(git(dir, "ls-files", "-u").trim(), "");
 });
 
 /** `main` and `other` branch from a base holding `baseFiles`; each then adds its `files` (relative to audits/); `other` is merged into `main`, uncommitted. */

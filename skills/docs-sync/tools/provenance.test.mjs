@@ -1508,6 +1508,21 @@ test('snapshot fixture N9: the CLI report is the one captured before snapshot ex
   )
 })
 
+test('the CLI report asks git about each doc once', () => {
+  const r = n9Repo()
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'provenance-git-'))
+  const log = path.join(bin, 'calls.log')
+  const git = spawnSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexec '${git}' "$@"\n`, { mode: 0o755 })
+  const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` }
+  const out = spawnSync(process.execPath, [SCRIPT, '--repo', r.dir], { encoding: 'utf8', env })
+  assert.equal(out.stdout, run('--repo', r.dir).stdout)
+  const calls = fs.readFileSync(log, 'utf8').split('\n')
+  const count = (sub) => calls.filter((c) => c.startsWith(`-C ${r.dir} ${sub} `)).length
+  // Four of the six tracked docs carry both a baseline and sources; the one whose baseline is lost is never diffed.
+  assert.deepEqual({ mergeBase: count('merge-base'), diff: count('diff') }, { mergeBase: 4, diff: 3 })
+})
+
 test('snapshot routes every git call through an injected runner', () => {
   const r = n9Repo()
   const calls = []
@@ -1860,6 +1875,14 @@ test('CLI: an exempt doc over its raised cap names the reason', () => {
   const out = run('--repo', r.dir)
   assert.equal(out.status, 0)
   assert.match(out.stdout, /  docs\/subsystems\/s\.md 401\/400 prose lines — exempt: big on purpose\n/)
+})
+
+test('CLI: an over-budget planned doc without a stamp is in the budget section, and is no tracked doc', () => {
+  const out = run('--repo', budgetRepo([['docs/overview.md', 'overview', 160, '', false], ['docs/subsystems/s.md', 'subsystem', 10]]).dir)
+  assert.match(out.stdout, /^docs-sync — 1 doc\(s\) tracked, /)
+  assert.match(out.stdout, /\nbudget: 1 over\n  docs\/overview\.md 160\/150 prose lines\n/)
+  assert.doesNotMatch(out.stdout, /^docs\/overview\.md/m)
+  assert.match(out.stdout, /^docs\/subsystems\/s\.md  current$/m)
 })
 
 test('CLI: no budget section when nothing is over', () => {

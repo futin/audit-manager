@@ -16,11 +16,11 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { isDocPath } from "./census.mjs";
 import { dimOfKey } from "./census-findings.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
 import { OPEN_STATUSES } from "./run-schema.mjs";
+import { isDocPath } from "./source-paths.mjs";
 
 /** A prior is routed while it is an open defect; resolved and refuted priors are history. A record from before statuses has none, and counts as open. */
 const isOpenPrior = (status) => status === undefined || OPEN_STATUSES.has(status);
