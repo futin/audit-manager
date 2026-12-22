@@ -23,6 +23,13 @@ const broken = (() => {
 const run = (root, script, args = [], env = {}) => spawnSync(process.execPath, [path.join(root, script), ...args], { encoding: "utf8", env: cliEnv(env) });
 const SCOPE_ARGS = (repo, state) => [repo, "--state", state, "--tier", "deep", "--dims", "docs"];
 
+test("loop.mjs status answers with a census that fails to load", () => {
+  const { dir } = makeTmpRepo({ git: true });
+  const r = run(broken, "improve/loop.mjs", ["status", "--repo", dir], { AM_HOME: tmp("home") });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), "no loops");
+});
+
 for (const script of ["reconcile", "record", "runjson", "evidence"]) {
   test(`${script}.mjs without arguments prints its usage with a census that fails to load`, () => {
     const r = run(broken, `audit/${script}.mjs`);

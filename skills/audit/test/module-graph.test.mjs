@@ -98,8 +98,17 @@ test("the modules that run no census reach it through no static import; reconcil
   assert.ok(graph(["reconcile-land.mjs"]).has("census.mjs"));
 });
 
+test("the /improve driver reaches merge-rules.mjs and none of the census, scope, record, reads, report or checker code", () => {
+  const reached = graph(["../improve/loop.mjs"]);
+  for (const f of [
+    "census.mjs", "scope.mjs", "runjson.mjs", "checkpoint.mjs", "reads.mjs", "record.mjs", "evidence.mjs", "reconcile-land.mjs", "merge-ledger.mjs", "render-report.mjs",
+    "../docs-sync/tools/provenance.mjs", "../tests-sync/tools/tests-sync.mjs",
+  ]) assert.ok(!reached.has(f), `${f} reached: ${[...reached].join(", ")}`);
+  assert.ok(reached.has("merge-rules.mjs"));
+});
+
 const IMPROVE_DIR = path.join(SKILL_DIR, "..", "improve");
-const IMPROVE_AUDIT_IMPORTS = ["grade", "dimensions", "run-schema", "report-name", "cli", "git", "identity", "register", "launch-record", "reconcile-land", "state"].map((n) => `../audit/${n}.mjs`);
+const IMPROVE_AUDIT_IMPORTS = ["grade", "dimensions", "run-schema", "report-name", "cli", "git", "identity", "register", "launch-record", "merge-rules", "state"].map((n) => `../audit/${n}.mjs`);
 
 /** Every static `import … from` / `export … from` specifier of a source text, relative or bare. */
 const specifiers = (src) => [...src.matchAll(/^\s*(?:import|export)\b[^;]*?\bfrom\s*["']([^"']+)["']|^\s*import\s*["']([^"']+)["']/gm)].map((m) => m[1] ?? m[2]);
