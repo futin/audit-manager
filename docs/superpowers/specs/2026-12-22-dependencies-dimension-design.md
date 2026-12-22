@@ -27,8 +27,8 @@ manifest's age. Measured on 2026-12-22:
 **Non-goals:** npm, yarn or other ecosystems; reachability analysis; license checks; unused dependencies (`architecture` files those); a scheduled check;
 release-age or maintenance scoring.
 
-**Anti-goals:** a harmless major bump that sinks the score; an offline run that shows an A; a repo's code run without the user's trust; a change that
-makes every repo's coverage ledger stale.
+**Anti-goals:** a harmless major bump that sinks the score; an offline run that shows an A; a repo's code run without the user's trust; a change that makes
+every repo's coverage ledger stale.
 
 ## Approaches
 
@@ -47,14 +47,13 @@ A can grow into B later: the script's findings would become the auditor's input.
 `dependencies` is appended last to `DIMENSIONS`. A new `SCRIPT_DIMENSIONS = ["dependencies"]` beside it names the dimensions that never get an auditor.
 
 The census gains `scope.dependencies.files`: when `pnpm-lock.yaml` exists at the audited directory's root, every `package.json` the walk lists, sorted;
-otherwise
-an empty list. This needs no network and no trust.
+otherwise an empty list. This needs no network and no trust.
 
 | Condition | Outcome |
 |---|---|
 | No `pnpm-lock.yaml` at the audited root | Skipped, reason `no pnpm-lock.yaml at the audited root`; recorded `not-applicable`. Naming the dimension does not override this |
 | Applicable, and requested or picked by recon | The script runs |
-| The script could not check | Skipped, reason `not checked: <cause>` (below) |
+| The script could not check | Skipped, reason `not checked: <cause>` (*A check that could not run*, below) |
 
 Recon picks it by default whenever it is applicable **(call)**.
 
@@ -64,8 +63,10 @@ New `skills/audit/dependencies.mjs`, zero-dependency, `isMain` and `parseCli` li
 
     node dependencies.mjs <repo> --state <dir> [--trusted]
 
-It runs after recon and before `scope.mjs`, and only when the dimension was picked, so an audit of other dimensions makes no network call. It is not part of the
-census, whose tools already use most of its five-minute limit.
+**Order.** It runs after recon and before `scope.mjs`, and only when the dimension was picked, so an audit of other dimensions makes no network call. It is not
+part of the census, whose tools already use most of its five-minute limit. A picked dimension stays in `manifest.json`'s `dimensions` even when it could not be
+checked, so the resume identity never changes; it is only left out of `scope.mjs`'s `--dims`. A resumed run reuses an existing `dependencies.json` and asks the
+registry nothing, so findings cannot change halfway through a run.
 
 It runs these two at the same time, each with a 60 s limit, from the audited directory:
 
@@ -85,8 +86,23 @@ rule SKILL.md step 1 already has for knip.
 
 **Privacy.** The two commands send package names and versions to the registry the repo is configured for. README says so.
 
+**Three sources, each for what it is right about.** Checked against real pnpm 12.3.4 output:
+
+| Source | Used for | Why not another |
+|---|---|---|
+| `pnpm audit --json` | Advisories, with version, paths and `dev` per installed version | |
+| `pnpm-lock.yaml`, `importers` | Each workspace's direct dependencies: installed version, production or dev | `pnpm outdated -r` prints one row per package name, so a dev row overwrites a production row |
+| `pnpm-lock.yaml`, `packages` | `deprecated:` on the installed version | `isDeprecated` from `pnpm outdated` is about the latest version only |
+| `pnpm outdated -r --format json` | `latest` and `isDeprecated` by package name, nothing else | |
+
+The lockfile is read with a small line scanner, no YAML library, for `lockfileVersion` 9.x. The file may hold several YAML documents (audit-manager's does).
+Only `dependencies`, `optionalDependencies` and `devDependencies` groups count; a git, tarball or `link:` version is neither behind nor deprecated. A scan of
+all five repos on the board worked.
+
 **Success is parseable output, not the exit code.** pnpm exits 1 both when it finds something and when it fails. A result counts only when stdout parses and has
 the expected shape: an object with an `advisories` object for audit, an object of package rows for outdated (`{}` means nothing behind).
+
+**One retry.** A timeout or a failed command is tried once more after 5 s, so a short network problem does not end an unattended loop.
 
 | Cause | `reason` |
 |---|---|
@@ -95,8 +111,9 @@ the expected shape: an object with an `advisories` object for audit, an object o
 | Either command over 60 s | `pnpm audit timed out` / `pnpm outdated timed out` |
 | Registry unreachable, or any other failure | `pnpm audit failed: <first error line, max 300 characters>`, same for outdated |
 | Parsed, but not the expected shape | `unrecognised pnpm <version> output` |
+| Lockfile unreadable or not version 9.x | `unsupported pnpm-lock.yaml (<version or error>)` |
 
-If either command fails, the whole dimension is not checked **(call)**: half a check would score too high.
+If any source fails, the whole dimension is not checked **(call)**: a partial check would score too high.
 
 ### Findings and severity
 
@@ -107,33 +124,33 @@ Advisory findings carry `dev`. A package counts as production when any of its ad
 | Critical advisory | Critical | Important |
 | High advisory, or a severity this script does not know | Important | Minor |
 | Moderate, low or info advisory | Minor | Minor |
-| Deprecated (`isDeprecated`) | Important | Minor |
+| Deprecated direct dependency | Important | Minor |
 | Merely behind | one grouped Minor for the repo | same finding |
 
-- **One finding per package**, key `deps:<package>`, whatever the number of advisories or installed versions. Its severity is the worst across its rows, each
-  row judged with its own `dev` flag. A package both vulnerable and deprecated is one finding.
-- **One grouped finding**, key `deps-behind`, for direct dependencies whose installed version is not the latest and that have no finding of their own.
-  Why grouped: at about 0.45 penalty per Minor here, one each would put audit-manager near 42 (E) instead of 66 (C).
-- `pnpm outdated` omits `current` when `node_modules` is missing. The installed version is then `wanted`, which is the lockfile's. So a fresh worktree gives the
-  same result as an installed one.
-- `pnpm outdated` covers direct dependencies only, so a deprecated transitive package is not reported. `notCovered` says so.
-- A person accepts a risk with pnpm's own `auditConfig.ignoreGhsas` in `pnpm-workspace.yaml`, which `pnpm audit` honours. There is no second ignore list.
+- **One finding per package**, key `deps:<package>`, whatever the number of advisories, workspaces or installed versions. Its severity is the worst across its
+  rows, each row judged with its own production or dev flag. A package both vulnerable and deprecated is one finding.
+- **Deprecated** means the lockfile marks the installed version, or `isDeprecated` says the latest one is. In the first case an upgrade clears it. In the second
+  only replacing or removing the package does, and the claim says `deprecated, no supported version`.
+- **Deprecated transitive packages** are not findings, because the repo cannot act on them directly. `notCovered` gives their count **(call)**.
+- **One grouped finding**, key `deps-behind`, for direct dependencies whose lockfile version is not `latest` and that have no finding of their own. Why grouped:
+  at about 0.45 penalty per Minor here, one each would put audit-manager near 42 (E) instead of 64 (C).
+- Installed versions always come from the lockfile, never from `node_modules`, so a fresh or stale install gives the same result.
+- A person accepts a vulnerability with pnpm's own `auditConfig.ignoreGhsas` in `pnpm-workspace.yaml`, which `pnpm audit` honours. There is no second ignore
+  list, and no way to accept a deprecation in this version **(call)**.
 
 **Where a finding points.** At the `package.json` that declares the direct dependency, on that dependency's line. For a transitive package it is the direct
-parent
-from the first path after sorting. pnpm writes a workspace in a path as its directory with `/` replaced by `__` (`apps__api>fastify>find-my-way`), and the root
-as
-`.`. A path that matches no manifest points at the root `package.json:1`. The grouped finding points at the root `package.json:1`.
+parent from the first path after sorting. pnpm writes a workspace in a path as its directory with `/` replaced by `__` (`apps__api>fastify>find-my-way`), and
+the root as `.`. A path that matches no manifest points at the root `package.json:1`. The grouped finding points at the root `package.json:1`.
 
 **Text**, on audit-manager's real data:
 
     Important | package.json:<line> | vite 5.4.21 has known vulnerabilities: 1 critical, 1 high, 6 moderate, 1 low (dev-only)
       evidence: deps: GHSA-p4f5-76q4-ffq7 (critical), … ; patched in >=6.4.6; via vite, @vitejs/plugin-react
-    Minor | package.json:1 | 20 direct dependencies are behind their latest version (19 major, 1 patch)
-      evidence: deps: @nestjs/core 11.2.12 → 12.7.4, react 18.3.1 → 19.3.1, … (+10 more)
+    Minor | package.json:1 | 19 direct dependencies are behind their latest version (18 major, 1 patch)
+      evidence: deps: @nestjs/core 11.2.12 → 12.7.4, react 18.3.1 → 19.3.1, … (+9 more)
 
 Every evidence line starts `deps: `. Lists are sorted, show at most 5 advisories (worst first), 3 parents and 10 packages, then `(+N more)`. `patched in` quotes
-the range of the worst advisory; `no patch yet` when there is none.
+the range of the worst advisory. When pnpm gives none it says `patched version unknown`, not "no patch": pnpm infers that range and sometimes cannot.
 
 ### Merging with the prior report
 
@@ -146,15 +163,18 @@ prefix `deps:` with the tile label `Dependencies`. `docs/subsystems/run-json.md`
 ### Coverage and the score
 
 - `scope.mjs` gives a script dimension no buckets, no shards and no ledger entries, on either tier. `full` and `serial` change nothing for it.
-- `dispatch.mjs` prints `skip dependencies script-filed` without needing a flag. The evidence plan marks it census-only.
+- `dispatch.mjs` prints `skip dependencies script-filed` without needing a flag, before it looks for the dimension in `scope.json` or in the template file. The
+  evidence plan marks it census-only.
 - `readShare` is 1, with `read` and `inScope` the number of manifests, because pnpm checks all of them. Without this the score would be provisional forever, and
   `/improve` could never end `reached`. This keeps both copies of the provisional rule unchanged **(call)**.
+- The tests for "was this a full run" in `record.mjs` and `reconcile.mjs` ignore script dimensions, so `/audit deep full` still counts as full.
+- Its manifests stay out of the edge graph `scope.mjs` builds from every dimension's files, so other dimensions' buckets do not change.
 - Grading is unchanged. The dimension joins the overall mean and the "lowest + 15" cap like any other.
 
 **`dimensions.md` does not change.** Each ledger entry stores a hash over the severity rubric, so editing even the rubric's "all eight dimensions" sentence
-would
-make every repo's coverage stale and force a full re-read. The dimension has no template section, and code that hashes or copies a section skips
-`SCRIPT_DIMENSIONS`. SKILL.md describes the dimension instead.
+would make every repo's coverage stale and force a full re-read. The dimension has no template section. Code that copies a section skips it; code that hashes
+one does not, because a missing section already hashes without an error and the next-plan preview needs an entry for every dimension. SKILL.md describes the
+dimension.
 
 ### A check that could not run
 
@@ -163,45 +183,57 @@ Today every skip except `not requested` is recorded as `not-applicable`, which w
 - `run-schema.mjs` recognises the prefix `not checked: `. `state.mjs` treats it like `not requested`: the previous entry stays as it was.
 - Prior findings are `carried-not-run`.
 - The report shows `—` for the dimension and names the cause in *Not covered*.
+- **Nothing left to audit.** When `dependencies` was the only dimension and it was skipped, the run says why and stops: no `scope.mjs`, no report, no run
+  record. An empty `--dims` means every dimension today, and a record with no score would become the newest one and stop other loops from reusing theirs. A
+  Measure of only `dependencies` ends `failed` with the same reason.
 
 ### `/improve dependencies`
 
 - **No reuse.** The registry changes while the repo does not, so `decide.mjs --reusable` answers `null` for a script dimension.
+- **A check that could not run, after the retry, ends the loop `failed`** with the cause as its reason. Rounds already merged stay merged, and starting the loop
+  again continues from there. No new stop reason **(call)**.
 - **A new `## dependencies` section in `specialists.md`** with its four headings. Fix order for a vulnerable or deprecated package:
   1. Update inside the declared range.
-  2. Raise the direct dependency to the lowest version that fixes it.
-  3. For a transitive package no parent update fixes, add a pnpm override in `pnpm-workspace.yaml`.
-  4. No patch exists → `skipped`, with that reason.
+  2. Raise the direct dependency to the lowest version that is patched and not deprecated.
+  3. For a vulnerable transitive package no parent update fixes, add a pnpm override in `pnpm-workspace.yaml`.
+  4. No such version exists → `skipped`, with that reason. Replacing a package is a person's decision.
 - **Major upgrades** happen only when a fix needs one, and the round's checks must pass. The grouped finding gets minor and patch updates only; majors in it are
-  left for a person **(call)**. That finding may therefore stay open. Alone it costs about half a point of penalty, so a high target is still reachable.
+  left for a person **(call)**. It is `addressed` when the round updated at least one of its packages, else `skipped`. Alone it costs about half a point of
+  penalty, so a high target is still reachable.
 - **Critical findings stay with a person.** The round skill never fixes a Critical, and this does not change that. Only a critical advisory in a production
-  package
-  is affected.
+  package is affected.
+- The round's trust answer covers `dependencies.mjs` too: it passes `--trusted` to both scripts.
 - Never add an `ignoreGhsas` entry to raise the score.
 - *Done check:* `pnpm install --frozen-lockfile` succeeds, and a fresh `dependencies.mjs` run no longer files the fixed keys.
 
 ### Board
 
 The server reads `DIMENSIONS` from the skill, so the card, trends and Run options appear without new views, and the State grid wraps by itself. The mocks show
-eight
-cards; `00-mock-audit.md` gets one row saying a ninth uses the same card. Two effects to expect:
+eight cards; `00-mock-audit.md` gets one row saying a ninth uses the same card. Effects to expect:
 
 - Until a repo's next full measure, the dimension shows as not measured, and older full runs no longer count as covering every dimension.
 - The score can change with no commit, when an advisory is published. The card's date is the only sign.
+- State validation rejects a dimension it does not know, so an older board treats new records as invalid. Update the plugin and the board together.
 
 ## Tests
 
 All use a fake pnpm through `AUDIT_PNPM_BIN` and never the network. Fixtures are trimmed copies of real pnpm 12.3.4 output. Cases:
 
 - **Severity:** every row of the table; a package with one production and one dev row; a package both vulnerable and deprecated; an unknown severity.
-- **Grouping:** a vulnerable package is absent from the grouped finding; nothing behind gives no grouped finding; `current` missing falls back to `wanted`.
+- **Grouping:** a vulnerable package is absent from the grouped finding; nothing behind gives no grouped finding; `current` present, missing or stale gives one
+  result.
+- **Lockfile:** several documents, quoted names, peer suffixes, git and `link:` versions, an unsupported version; a package that is production in one workspace
+  and dev in another counts as production; deprecated installed version with a good latest, and deprecated latest.
 - **Location:** direct, transitive, workspace path, and a path that matches no manifest.
-- **Not checked:** each row of the cause table, including exit 1 with valid JSON (counts as ran) and exit 1 with an error (does not).
+- **Not checked:** each row of the cause table, including exit 1 with valid JSON (counts as ran) and exit 1 with an error (does not); a first failure followed
+  by a good retry counts as ran.
 - **Trust and network:** no pnpm process starts without `--trusted`, or when the dimension was not picked.
+- **Run flow:** a not-checked dimension beside others leaves their scope and dispatch intact; alone it writes no record; a resume does not call pnpm again.
 - **State:** a `not checked: ` skip keeps the previous score; `not-applicable` still replaces it.
 - **Merge:** new, still-open, resolved and carried-not-run for both key kinds.
 - **Score:** `/improve` ends `reached` at the target with `readShare` 1; `--reusable` prints `null`.
-- **Ledger:** the template hashes of the eight existing dimensions are unchanged.
+- **Ledger:** the template hashes of the eight existing dimensions are unchanged; a deep run with `dependencies` still gets an `available` next-plan preview;
+  `deep full` still counts as full.
 - **Board:** `verdictOf` on each new text.
 
 By hand before merge: `/audit dependencies` on audit-manager and on ixray (a workspace with production advisories), and once with the network off.
