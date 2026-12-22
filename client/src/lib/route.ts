@@ -1,16 +1,39 @@
 import { createContext, useContext, useSyncExternalStore } from 'react';
+import { CONFIDENCES, CURRENT_SIGNALS, FILE_SORTS, SIGNAL_CODES, type Confidence, type CurrentSignal, type FileSort, type SignalCode } from '../../../shared/coverage';
 import { isDay } from '../../../shared/derive';
 import { BOARD_SETTING_VALUES } from '../../../shared/settings';
 import type { BoardSettings } from '../../../shared/types';
 
 export type RangeValue = { preset: BoardSettings['trendsRange'] } | { from: string; to: string };
 
+/** Coverage's list controls. */
+export type CoverageQuery = { dim?: string; signal?: CurrentSignal; sort?: FileSort; q?: string };
+/** Run › Reads' header filters and list controls. `shard` comes with `dim` and excludes `agent`. */
+export type ReadsQuery = {
+  dim?: string;
+  shard?: number;
+  agent?: string;
+  confidence?: Confidence;
+  attempts?: boolean;
+  verification?: boolean;
+  signal?: SignalCode;
+  sort?: FileSort;
+  q?: string;
+};
+/** Where the one-file page is: the version key, the line scrolled to and the selected range. */
+export type FileAt = { v?: string; line?: number; lo?: number; hi?: number };
+
 export type Route =
   | { view: 'overview'; sort?: BoardSettings['overviewSort'] }
   | { view: 'settings' }
   | { view: 'state'; rowId: string }
   | { view: 'run'; rowId: string; runId?: string; findingId?: string }
-  | { view: 'trends'; rowId: string; range?: RangeValue };
+  | { view: 'trends'; rowId: string; range?: RangeValue }
+  | ({ view: 'coverage'; rowId: string } & CoverageQuery)
+  | { view: 'coverage-next'; rowId: string }
+  | ({ view: 'coverage-file'; rowId: string } & FileAt)
+  | ({ view: 'reads' | 'reads-next'; rowId: string; runId: string } & ReadsQuery)
+  | ({ view: 'reads-file'; rowId: string; runId: string } & ReadsQuery & FileAt);
 
 const PRESETS = BOARD_SETTING_VALUES.trendsRange;
 const SORTS = BOARD_SETTING_VALUES.overviewSort;
@@ -41,9 +64,59 @@ function parseSort(query: string): BoardSettings['overviewSort'] | undefined {
   return sort && (SORTS as readonly string[]).includes(sort) ? (sort as (typeof SORTS)[number]) : undefined;
 }
 
+const oneOf = <T extends string>(value: string | null, allowed: readonly T[]): T | undefined => allowed.find((a) => a === value);
+const matching = (value: string | null, shape: RegExp): string | undefined => (value !== null && shape.test(value) ? value : undefined);
+const positive = (value: string | null): number | undefined => (value !== null && /^[1-9]\d{0,8}$/.test(value) ? Number(value) : undefined);
+/** The object without its unset fields, so a route holds only what its hash carries. */
+const set = <T extends object>(fields: T): T => Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)) as T;
+
+const DIM = /^[a-z][a-z-]*$/;
+const AGENT = /^[\w.-]{1,200}$/;
+const VERSION_KEY = /^[0-9a-f-]{36}:\d+$/;
+
+function listQuery<S extends string>(params: URLSearchParams, signals: readonly S[]) {
+  return {
+    dim: matching(params.get('dim'), DIM),
+    signal: oneOf(params.get('signal'), signals),
+    sort: oneOf(params.get('sort'), FILE_SORTS),
+    q: params.get('q') || undefined
+  };
+}
+
+function readsQuery(params: URLSearchParams): ReadsQuery {
+  const { dim, signal, sort, q } = listQuery(params, SIGNAL_CODES);
+  const shard = dim === undefined ? undefined : positive(params.get('shard'));
+  return set({
+    dim,
+    shard,
+    agent: shard === undefined ? matching(params.get('agent'), AGENT) : undefined,
+    confidence: oneOf(params.get('confidence'), CONFIDENCES),
+    attempts: params.get('attempts') === '1' || undefined,
+    verification: params.get('verification') === '1' || undefined,
+    signal,
+    sort,
+    q
+  });
+}
+
+function fileAt(params: URLSearchParams): FileAt {
+  const lo = positive(params.get('lo'));
+  const hi = positive(params.get('hi'));
+  const ordered = lo === undefined || hi === undefined || lo <= hi;
+  return set({ v: matching(params.get('v'), VERSION_KEY), line: positive(params.get('line')), lo: ordered ? lo : undefined, hi: ordered ? hi : undefined });
+}
+
+/** The query in its one written order; unset fields are left out and `true` is `1`. */
+function queryString(fields: Record<string, string | number | boolean | undefined>): string {
+  const params = new URLSearchParams();
+  for (const [name, value] of Object.entries(fields)) if (value !== undefined && value !== false && value !== '') params.set(name, value === true ? '1' : String(value));
+  const text = params.toString();
+  return text ? `?${text}` : '';
+}
+
 /**
- * `#/[?sort=worst|newest|name]`, `#/settings`, `#/r/<row>` (State), `#/r/<row>/run` (newest run), `#/r/<row>/run/<run>[/f/<finding>]`, `#/r/<row>/trends[?range=…|?from=…&to=…]`;
- * anything else is the overview.
+ * `#/[?sort=worst|newest|name]`, `#/settings`, `#/r/<row>` (State), `#/r/<row>/run` (newest run), `#/r/<row>/run/<run>[/f/<finding>]`, `#/r/<row>/trends[?range=…|?from=…&to=…]`,
+ * `#/r/<row>/coverage[/next|/file]` and `#/r/<row>/run/<run>/reads[/next|/file]` with their queries; anything else is the overview.
  */
 export function parseRoute(hash: string): Route {
   const [path, query = ''] = hash.replace(/^#/, '').split('?', 2);
@@ -68,6 +141,18 @@ export function parseRoute(hash: string): Route {
     const range = parseRange(query);
     return range ? { view: 'trends', rowId, range } : { view: 'trends', rowId };
   }
+  const params = new URLSearchParams(query);
+  if (parts[2] === 'coverage') {
+    if (parts.length === 3) return { view: 'coverage', rowId, ...set(listQuery(params, CURRENT_SIGNALS)) };
+    if (parts.length === 4 && parts[3] === 'next') return { view: 'coverage-next', rowId };
+    if (parts.length === 4 && parts[3] === 'file') return { view: 'coverage-file', rowId, ...fileAt(params) };
+  }
+  if (parts[2] === 'run' && parts[4] === 'reads') {
+    const runId = parts[3];
+    if (parts.length === 5) return { view: 'reads', rowId, runId, ...readsQuery(params) };
+    if (parts.length === 6 && parts[5] === 'next') return { view: 'reads-next', rowId, runId, ...readsQuery(params) };
+    if (parts.length === 6 && parts[5] === 'file') return { view: 'reads-file', rowId, runId, ...fileAt(params), ...readsQuery(params) };
+  }
   if (parts[2] === 'run' && parts.length === 4) return { view: 'run', rowId, runId: parts[3] };
   if (parts[2] === 'run' && parts.length === 6 && parts[4] === 'f') return { view: 'run', rowId, runId: parts[3], findingId: parts[5] };
   return OVERVIEW;
@@ -84,6 +169,10 @@ export function useOverviewHref(): string {
   const sort = useContext(OverviewSortContext);
   return routeHref(sort ? { view: 'overview', sort } : { view: 'overview' });
 }
+
+const listFields = ({ dim, signal, sort, q }: CoverageQuery | ReadsQuery) => ({ dim, signal, sort, q });
+const readsFields = ({ dim, shard, agent, confidence, attempts, verification, signal, sort, q }: ReadsQuery) =>
+  ({ dim, shard, agent, confidence, attempts, verification, signal, sort, q });
 
 export function routeHref(route: Route): string {
   const e = encodeURIComponent;
@@ -107,6 +196,19 @@ export function routeHref(route: Route): string {
       if (!route.range) return href;
       if ('preset' in route.range) return `${href}?range=${route.range.preset}`;
       return `${href}?from=${route.range.from}&to=${route.range.to}`;
+    }
+    case 'coverage':
+      return `#/r/${e(route.rowId)}/coverage${queryString(listFields(route))}`;
+    case 'coverage-next':
+      return `#/r/${e(route.rowId)}/coverage/next`;
+    case 'coverage-file':
+      return `#/r/${e(route.rowId)}/coverage/file${queryString({ v: route.v, line: route.line, lo: route.lo, hi: route.hi })}`;
+    case 'reads':
+    case 'reads-next':
+      return `#/r/${e(route.rowId)}/run/${e(route.runId)}/reads${route.view === 'reads-next' ? '/next' : ''}${queryString(readsFields(route))}`;
+    case 'reads-file': {
+      const at = { v: route.v, line: route.line, lo: route.lo, hi: route.hi };
+      return `#/r/${e(route.rowId)}/run/${e(route.runId)}/reads/file${queryString({ ...at, ...readsFields(route) })}`;
     }
   }
 }

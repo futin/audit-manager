@@ -92,3 +92,43 @@ describe('useOverviewHref', () => {
     expect(renderToStaticMarkup(createElement(OverviewSortContext.Provider, { value: 'name' }, createElement(Probe)))).toBe('<a href="#/?sort=name"></a>');
   });
 });
+
+describe('coverage and reads routes', () => {
+  const KEY = '7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44:405';
+  const reads = {
+    dim: 'security', shard: 2, confidence: 'both', attempts: true, verification: true, signal: 'overlap', sort: 'repeats', q: 'server/'
+  } as const;
+  const readsQuery = 'dim=security&shard=2&confidence=both&attempts=1&verification=1&signal=overlap&sort=repeats&q=server%2F';
+
+  it.each<[string, Route]>([
+    ['#/r/cad/coverage', { view: 'coverage', rowId: 'cad' }],
+    ['#/r/cad/coverage?dim=fe-be&signal=stuck&sort=path&q=a+b%2Fc', { view: 'coverage', rowId: 'cad', dim: 'fe-be', signal: 'stuck', sort: 'path', q: 'a b/c' }],
+    ['#/r/cad/coverage/next', { view: 'coverage-next', rowId: 'cad' }],
+    ['#/r/cad/coverage/file', { view: 'coverage-file', rowId: 'cad' }],
+    [`#/r/cad/coverage/file?v=${encodeURIComponent(KEY)}&line=12&lo=3&hi=40`, { view: 'coverage-file', rowId: 'cad', v: KEY, line: 12, lo: 3, hi: 40 }],
+    ['#/r/cad/run/r1/reads', { view: 'reads', rowId: 'cad', runId: 'r1' }],
+    [`#/r/cad/run/r1/reads?${readsQuery}`, { view: 'reads', rowId: 'cad', runId: 'r1', ...reads }],
+    ['#/r/cad/run/r1/reads?agent=a81', { view: 'reads', rowId: 'cad', runId: 'r1', agent: 'a81' }],
+    [`#/r/cad/run/r1/reads/next?${readsQuery}`, { view: 'reads-next', rowId: 'cad', runId: 'r1', ...reads }],
+    [`#/r/cad/run/r1/reads/file?v=${encodeURIComponent(KEY)}&line=7&lo=1&hi=9&${readsQuery}`,
+      { view: 'reads-file', rowId: 'cad', runId: 'r1', v: KEY, line: 7, lo: 1, hi: 9, ...reads }]
+  ])('round-trips %s', (hash, route) => {
+    expect(parseRoute(hash)).toEqual(route);
+    expect(routeHref(route)).toBe(hash);
+  });
+
+  it('drops unknown and malformed parameters, keeping the rest', () => {
+    expect(parseRoute('#/r/cad/coverage?dim=Bad%20One&signal=overlap&sort=newest&q=&nope=1')).toEqual({ view: 'coverage', rowId: 'cad' });
+    expect(parseRoute('#/r/cad/coverage?signal=missing_evidence&sort=nope')).toEqual({ view: 'coverage', rowId: 'cad', signal: 'missing_evidence' });
+    expect(parseRoute('#/r/cad/coverage/file?v=../etc/passwd&line=0&lo=9&hi=3')).toEqual({ view: 'coverage-file', rowId: 'cad' });
+    expect(parseRoute('#/r/cad/coverage/file?line=1.5&lo=2')).toEqual({ view: 'coverage-file', rowId: 'cad', lo: 2 });
+    expect(parseRoute('#/r/cad/run/r1/reads?shard=2&confidence=maybe&attempts=0&verification=yes&signal=nope')).toEqual({ view: 'reads', rowId: 'cad', runId: 'r1' });
+    // A shard and an agent cannot be selected together; the shard, which needs its dimension, wins.
+    expect(parseRoute('#/r/cad/run/r1/reads?dim=db&shard=1&agent=a81')).toEqual({ view: 'reads', rowId: 'cad', runId: 'r1', dim: 'db', shard: 1 });
+  });
+
+  it('treats an unknown path under coverage or reads as the overview', () => {
+    expect(parseRoute('#/r/cad/coverage/nope')).toEqual({ view: 'overview' });
+    expect(parseRoute('#/r/cad/run/r1/reads/nope')).toEqual({ view: 'overview' });
+  });
+});

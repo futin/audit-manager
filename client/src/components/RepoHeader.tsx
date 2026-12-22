@@ -6,14 +6,14 @@ type Props = {
   row: Pick<RowSummary, 'id' | 'name' | 'path' | 'scope'>;
   /** The run the Run link opens; absent means the repo's latest. */
   runId?: string;
-  active: 'state' | 'run' | 'trends';
+  active: 'state' | 'run' | 'trends' | 'coverage';
   /** Under the path: the range summary on Trends; none on State or Run (Run's picker chip carries the run's day, time, tier and commit). */
   line?: ReactNode;
   /** Run's ‹ › and run picker, or Trends' range picker. */
   picker?: ReactNode;
 };
 
-/** Crumb, name, `path · scope`, a line slot, a picker slot and the State / Run / Trends segment; State, Run and Trends share it. */
+/** Crumb, name, `path · scope`, a line slot, a picker slot and the State / Run / Trends / Coverage segment; every repo view shares it. */
 export function RepoHeader({ row, runId, active, line, picker }: Props) {
   const overviewHref = useOverviewHref();
   return (
@@ -39,6 +39,9 @@ export function RepoHeader({ row, runId, active, line, picker }: Props) {
           </a>
           <a className={active === 'trends' ? 'on' : undefined} href={routeHref({ view: 'trends', rowId: row.id })}>
             Trends
+          </a>
+          <a className={active === 'coverage' ? 'on' : undefined} href={routeHref({ view: 'coverage', rowId: row.id })}>
+            Coverage
           </a>
         </nav>
       </div>

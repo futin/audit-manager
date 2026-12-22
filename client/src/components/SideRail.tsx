@@ -17,7 +17,7 @@ export type RailReleases = { label: string; dot: boolean; onOpen: () => void } |
  * stays as it is.
  */
 export function SideRail({ rows, meta, route, releases = null }: { rows: RowSummary[]; meta: Meta | null; route: Route; releases?: RailReleases }) {
-  const activeRow = route.view === 'state' || route.view === 'run' || route.view === 'trends' ? route.rowId : null;
+  const activeRow = 'rowId' in route ? route.rowId : null;
   const overviewHref = useOverviewHref();
   return (
     <nav className="rail" aria-label="Main">

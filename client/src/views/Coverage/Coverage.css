@@ -1,0 +1,64 @@
+/* Coverage (Coverage.dc.html). Colours come from the theme tokens in shared/theme.css and styles.css; classes are cv-prefixed, the generic
+   .pane/.pill/.dot/.bar/.chip/.btn come from the shell. */
+.cv { display: flex; flex-direction: column; gap: 18px }
+.cv-state { padding: 24px 0; font-size: 14px }
+.cv-pane { display: flex; flex-direction: column; gap: 12px }
+.cv-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
+.cv-pt { font-size: 15px; font-weight: 600 }
+.cv-sp { flex: 1 }
+.cv-ink2 { color: var(--ink2) }
+.cv-col { display: flex; flex-direction: column; gap: 8px; min-width: 0 }
+.cv-link { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: inherit; cursor: pointer }
+.cv-link.u { text-decoration: underline; text-underline-offset: 3px }
+.cv-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; background: color-mix(in srgb, var(--ink) 8%, transparent); padding: 1px 5px; border-radius: 5px }
+.cv .dot.cv-amber { background: var(--amber-solid) }
+
+.cv-share { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px }
+.cv-share > .cv-col { flex: 1 1 260px }
+.cv-big { font-size: 40px; line-height: 44px; font-weight: 700; letter-spacing: -.02em; white-space: nowrap }
+.cv-bar-lg { height: 14px }
+.cv-counts { display: flex; flex-wrap: wrap; gap: 4px 20px }
+
+.cv-next { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 16px }
+.cv-see { font-weight: 600 }
+
+.cv-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 28px }
+.cv-empty h2 { font-size: 17px; font-weight: 600 }
+.cv-empty p { font-size: 13.5px; line-height: 1.55; color: var(--ink2); max-width: 640px }
+.cv-empty.r { background: var(--t-red); border-color: transparent }
+.cv-empty.r p { color: var(--ink) }
+
+/* Wide tables scroll inside their pane; the page itself never does. */
+.cv-scroll { overflow-x: auto }
+.cv-table { width: 100%; border-collapse: collapse; font-size: 12.5px; white-space: nowrap }
+.cv-table th, .cv-table td { padding: 9px 8px; border-bottom: 1px solid var(--hairline); text-align: left }
+.cv-table th { font-size: 10.5px; font-weight: 600; letter-spacing: .04em; color: var(--ink3); text-transform: uppercase; padding-top: 4px; padding-bottom: 6px }
+.cv-table th.r, .cv-table td.r { text-align: right }
+.cv-table tr.sel > td { background: var(--strip-hi) }
+.cv-dims td:nth-child(2) { width: 100%; min-width: 180px }
+.cv-dims .bar { width: 100% }
+.cv-sort { background: none; border: 0; padding: 0; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; cursor: pointer }
+.cv-sort.on { color: var(--ink) }
+.cv-path > a { display: inline-block; max-width: 460px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom }
+
+.cv-search { height: 32px; width: 240px; max-width: 100%; border: 1px solid var(--hairline2); border-radius: 10px; padding: 0 10px; font-size: 13px; background: var(--strip); color: var(--ink) }
+.cv-chips { display: flex; flex-wrap: wrap; gap: 6px }
+.cv-chip { height: 28px; padding: 0 10px; font-size: 12.5px; color: var(--ink); cursor: pointer }
+.cv-chip.on { border-color: var(--ink); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 8%, transparent) }
+.cv-chip select { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer }
+.cv-n { font-size: 11px; font-weight: 700; color: var(--ink3) }
+.cv-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
+.cv-legend { display: flex; flex-wrap: wrap; gap: 12px; list-style: none; font-size: 11.5px; color: var(--ink2) }
+.cv-legend li { display: inline-flex; align-items: center; gap: 5px }
+.cv-legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block }
+
+/* Line frequency bands, in the strip and its legend. Never read is hatched, so it reads apart from unknown by more than colour. */
+.cv-strip { display: flex; width: 200px; min-width: 150px; height: 12px; border-radius: 3px; overflow: hidden }
+.cv-strip i { flex: 1 }
+.cv-b0 { background: repeating-linear-gradient(135deg, var(--strip) 0 3px, var(--read-0) 3px 6px) }
+.cv-b1 { background: var(--read-1) }
+.cv-b2 { background: var(--read-2) }
+.cv-b4 { background: var(--read-4) }
+.cv-b10 { background: var(--read-10) }
+.cv-bu { background: var(--strip-hi) }
+.cv-legend i.cv-bu { box-shadow: inset 0 0 0 1px var(--hairline2) }

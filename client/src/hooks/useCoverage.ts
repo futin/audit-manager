@@ -1,0 +1,95 @@
+import { useEffect, useRef, useState } from 'react';
+import type { CoverageCurrent, CoverageFile, CoverageFiles, CoverageNext, CoverageStatus, CoverageSummary } from '../../../shared/coverage';
+import { ApiError, getJson, isAbort } from '../lib/api';
+
+export type CoverageKind = 'summary' | 'files' | 'file' | 'next';
+/** The request's query: unset, empty and false fields are not sent, `true` is sent as 1. */
+export type CoverageParams = Record<string, string | number | boolean | undefined>;
+
+/** `runId` null asks the current-coverage routes, whose summary is another type; they have no `next`, which is always one run's. */
+export type CoverageAnswer<K extends CoverageKind, R extends string | null> = K extends 'summary'
+  ? R extends null ? CoverageCurrent : CoverageSummary
+  : K extends 'files' ? CoverageFiles : K extends 'file' ? CoverageFile : CoverageNext;
+
+export type CoverageLoad<T> = {
+  /** The answer for the current request, typed non-ingested ones included; for `files`, every page loaded so far. Null until there is one. */
+  data: T | null;
+  error: Error | null;
+  loadingMore: boolean;
+  /** `files` only: appends the next page. */
+  loadMore(): void;
+  /** Asks again for what failed: the next page if that is what was refused, else the request itself, keeping what it holds meanwhile. */
+  retry(): void;
+};
+
+/** A 503 (`busy`, `unavailable`, `not-configured`): the database cannot answer now, and it says why. */
+export const isUnavailable = (error: Error | null): error is ApiError => error instanceof ApiError && error.status === 503;
+
+/** Whether an answer's numbers mean anything (`shared/coverage.ts` on `status`). */
+export const isReadable = (status: CoverageStatus): boolean => status === 'ok' || status === 'partial';
+
+function coveragePath(kind: CoverageKind, rowId: string, runId: string | null, params: CoverageParams): string {
+  const query = new URLSearchParams();
+  for (const [name, value] of Object.entries(params)) if (value !== undefined && value !== false && value !== '') query.set(name, value === true ? '1' : String(value));
+  const text = query.toString();
+  const run = runId === null ? 'current' : encodeURIComponent(runId);
+  return `/api/rows/${encodeURIComponent(rowId)}/coverage/${run}${kind === 'summary' ? '' : `/${kind}`}${text ? `?${text}` : ''}`;
+}
+
+type Held<T> = { url: string; data: T | null; error: Error | null; more: boolean; failedMore: boolean };
+
+const asError = (e: unknown) => (e instanceof Error ? e : new Error(String(e)));
+
+/**
+ * One coverage GET. A new request (row, run, filters) hides the old answer at once and aborts it, so a late answer never lands. `refresh` refetches without
+ * hiding what is shown (a new audit of the repo), and starts a files list again from its first page.
+ */
+export function useCoverage<K extends CoverageKind, R extends (K extends 'next' ? string : string | null)>(
+  kind: K, rowId: string, runId: R, filters: CoverageParams = {}, { enabled = true, refresh = '' }: { enabled?: boolean; refresh?: string } = {}
+): CoverageLoad<CoverageAnswer<K, R>> {
+  type T = CoverageAnswer<K, R>;
+  const url = coveragePath(kind, rowId, runId, filters);
+  const [held, setHeld] = useState<Held<T> | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  // The current request's controller: a further page belongs to it and dies with it.
+  const live = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const ctl = new AbortController();
+    live.current = ctl;
+    setHeld((h) => (h?.url === url ? { ...h, error: null, more: false, failedMore: false } : null));
+    getJson<T>(url, { signal: ctl.signal }).then(
+      (data) => !ctl.signal.aborted && setHeld({ url, data, error: null, more: false, failedMore: false }),
+      (e: unknown) => !ctl.signal.aborted && !isAbort(e) &&
+        setHeld((h) => ({ url, data: h?.url === url ? h.data : null, error: asError(e), more: false, failedMore: false }))
+    );
+    return () => ctl.abort();
+  }, [url, enabled, refresh, attempt]);
+
+  const current = enabled && held?.url === url ? held : null;
+
+  const loadMore = () => {
+    const ctl = live.current;
+    const first = current?.data as CoverageFiles | null | undefined;
+    if (kind !== 'files' || !ctl || !first || current!.more) return;
+    const next = coveragePath(kind, rowId, runId, { ...filters, offset: first.items.length });
+    setHeld({ ...current!, error: null, more: true, failedMore: false });
+    getJson<CoverageFiles>(next, { signal: ctl.signal }).then(
+      (page) => {
+        if (ctl.signal.aborted) return;
+        // A page the server could not read replaces the list with its typed state: its empty items must not pass for the end of it.
+        const data = (isReadable(page.status) ? { ...page, items: [...first.items, ...page.items] } : page) as T;
+        setHeld({ url, data, error: null, more: false, failedMore: false });
+      },
+      (e: unknown) => {
+        if (ctl.signal.aborted || isAbort(e)) return;
+        setHeld({ url, data: first as T, error: asError(e), more: false, failedMore: true });
+      }
+    );
+  };
+
+  const retry = () => (current?.failedMore ? loadMore() : setAttempt((n) => n + 1));
+
+  return { data: current?.data ?? null, error: current?.error ?? null, loadingMore: current?.more ?? false, loadMore, retry };
+}
