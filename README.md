@@ -130,6 +130,20 @@ stopped, or the server run without Compose (`AM_PG_URL` unset), packages wait in
   be migrated, or `public` holds more than the guard. The database is left as it is. Only that subsystem stops (`evidence` ingests nothing, `board` saves no
   settings) and the other keeps working. The server cannot log in after you set `AM_PG_PASSWORD`: the volume keeps the password it was created with, so set it
   back or remove the `audit-manager-pg` volume (losing the history and the board settings).
+- **Coverage API.** Read-only, per board row and audit run, under `/api/rows/<rowId>/coverage/<runId>`: the summary (no suffix), `/files`, `/file` (one file,
+  its line counts and history), `/file/source` (the audited commit's bytes) and `/next` (what the next audit would schedule). `?last=<n>` (up to 50) or
+  `?loop=<id>` widens the summary, the files and a file to several runs. One request reads at most 200,000 evidence rows, because it holds them all in memory
+  and its time grows with them. Past that it answers `range-too-large` with no numbers, and `tooLarge` gives the limit, the rows counted before counting
+  stopped, the runs selected and `fit`: how many of the newest ones are within the limit, so `?last=<fit>` answers. How many that is depends on each run's size.
+- **Coverage answers.** `busy`, `unavailable` and `not-configured` are HTTP 503; the others are HTTP 200 with no numbers.
+  - `not-configured`: the server has no `AM_PG_URL`. Set it and restart, or run the Compose stack.
+  - `unavailable`: the database cannot be reached. Start it (`docker compose up -d db`); the server reconnects on its own.
+  - `busy`: the database was slow, or too many coverage requests ran at once. Retry shortly.
+  - `unsupported-schema`: the database was made by a newer version of the board, or is damaged; the server log says which (see **Troubleshooting** above).
+    Nothing is changed. Update the board if it is newer; if it is damaged, restore a dump (**Backup**).
+  - `pending`: the run's package still waits in `coverage/pending/`. It is normally ingested within seconds; if it stays, see **Troubleshooting**.
+  - `rejected`: the ingester refused the run's package. The `code` and `reason.json` say why (**Status and recovery**).
+  - `range-too-large`: ask for fewer runs, `?last=<fit>`. With `fit` 0, the anchor run alone is over the limit and cannot be read here.
 
 The State page's Run button starts an audit or an `/improve` loop in a session on this machine, and needs claude-agents-dashboard running (the three
 `AM_AGENTS_*` keys point at it); without it the modal offers the command to type by hand. A run draws as a box on its dimension's card, and the box's Session
@@ -181,6 +195,12 @@ zero-dependency.
 
 `pnpm install`, then `pnpm test` — it runs the skill suite (`node --test` over `skills/audit/test/`, `skills/docs-sync/tools/`, `skills/tests-sync/test/`,
 `skills/fe-arch/test/` and `skills/improve/test/`) and the app suites (Jest over `test/`).
+Two checks of the coverage API are run by hand, never by CI:
+
+- `node test/coverage-benchmark.mjs`: speed and memory on seeded data against real PostgreSQL. It needs Docker, with about 2 GB of memory free for its
+  containers, and up to 1.6 GB more on the host for the server.
+- `pnpm run build:server && node test/coverage-worker-smoke.mjs`: the built worker threads answer every coverage route as the in-process code does.
+
 After changing an exported signature in `skills/audit/register.mjs`, run `pnpm types:skill` to regenerate the committed `register.d.mts` the board's
 types come from; a Jest test fails while the two differ.
 
