@@ -325,8 +325,11 @@ export async function readWindow(
     const tooLarge = cap ? await overLimit(t, contract, matched.map((m) => m.run), cap) : null;
     const kept = tooLarge ? matched.slice(matched.length - tooLarge.fit) : matched;
     const found = kept.flatMap((m) => (m.run ? [m.run] : []));
+    // Audits without evidence cost no row, so they may fit where no evidence does: then none fits.
+    const refusal = tooLarge && !found.length ? { ...tooLarge, fit: 0 } : null;
+    if (refusal) await cap!.refused?.(t, contract, matched.flatMap((m) => (m.run ? [m.run] : [])));
     const evidence = await load(t, contract, found);
-    return { kept, evidence, tooLarge: tooLarge && !found.length ? tooLarge : null };
+    return { kept, evidence, tooLarge: refusal };
   });
   const runs = read.kept.map(({ report, run }): RunFacts => {
     if (!run) return { runId: report.runId, ...unstored(report, states) };

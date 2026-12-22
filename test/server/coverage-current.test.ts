@@ -1,6 +1,6 @@
-import { summarizeCurrent } from '../../server/src/coverage/current';
+import { currentFileDetail, currentFilesPage, summarizeCurrent } from '../../server/src/coverage/current';
 import type { EvidenceRows, RunFacts } from '../../server/src/coverage/signals';
-import type { CoverageCurrent, CurrentDimension } from '../../shared/coverage';
+import { type CoverageCurrent, CURRENT_SIGNALS, type CurrentDimension, type CurrentFilesQuery } from '../../shared/coverage';
 
 /** The counting of the current coverage: the window's audits added up, over hand-built evidence. */
 
@@ -267,11 +267,139 @@ describe('signals', () => {
     expect(signals(current(lost), 'missing_evidence', 'bugs', 'security')).toEqual([1, 1, 0]);
   });
 
+  it('counts a lost shard of a dimension that no longer lists the file for the repo alone, while another lists it', () => {
+    const lost = audit(1, {
+      files: { 'x.ts': 10, 'y.ts': 20 }, dims: { bugs: ['x.ts'], security: ['x.ts'] },
+      edit: (rows) => (rows.agents.find((a) => a.dim === 'bugs')!.status = 'missing'),
+    });
+    const newer = audit(2, { files: { 'x.ts': 10, 'y.ts': 20 }, dims: { bugs: ['y.ts'] } });
+    const facts = { runs: [lost, newer], leftOut: 0, dims: DIMS };
+    expect(signals(summarizeCurrent(facts), 'missing_evidence', 'bugs', 'security')).toEqual([1, 0, 0]);
+    expect(currentFilesPage(facts, { signal: 'missing_evidence' }).items.map((i) => [i.path, i.signalReason])).toEqual([['x.ts', 'transcript_missing']]);
+    expect(currentFilesPage(facts, { signal: 'missing_evidence', dim: 'bugs' }).total).toBe(0);
+  });
+
   it('counts a file with one signal in two dimensions once for the repo and once in each', () => {
     const lost = audit(1, {
       files: { 'x.ts': 10 }, dims: { bugs: ['x.ts'], security: ['x.ts'] },
       edit: (rows) => rows.agents.forEach((a) => (a.status = 'missing')),
     });
     expect(signals(current(lost), 'missing_evidence', 'bugs', 'security')).toEqual([1, 1, 1]);
+  });
+});
+
+/** Three files of 100, 50 and 10 lines: bugs read 1-60 of `a.ts` and all of `c.ts`, security 61-80 of `a.ts`; `b.ts` has no read. */
+const listed = () =>
+  audit(1, {
+    files: { 'a.ts': 100, 'b.ts': 50, 'c.ts': 10 },
+    dims: { bugs: ['a.ts', 'b.ts', 'c.ts'], security: ['a.ts'] },
+    reads: [['bugs', 'a.ts', 1, 60], ['security', 'a.ts', 61, 80], ['bugs', 'c.ts', 1, 10]],
+  });
+const facts = (...runs: RunFacts[]) => ({ runs, leftOut: 0, dims: DIMS });
+const files = (query: Partial<CurrentFilesQuery>, ...runs: RunFacts[]) => currentFilesPage(facts(...runs), query);
+const rowsOf = (query: Partial<CurrentFilesQuery>, ...runs: RunFacts[]) =>
+  files(query, ...runs).items.map((i) => [i.path, i.lines, i.uniqueLines, i.calls, i.runs]);
+
+describe('the files list', () => {
+  it('lists the repo files least read first, with the plan of the newest audit', () => {
+    const planned = audit(1, {
+      files: { 'a.ts': 100, 'b.ts': 50 }, dims: { bugs: ['a.ts', 'b.ts'] }, reads: [['bugs', 'a.ts', 1, 60]],
+      edit: (rows) => {
+        rows.dimensions.push({ phase: 'next', dim: 'bugs', census_only: false });
+        rows.decisions.push({ phase: 'next', dim: 'bugs', file_id: 2, bucket: 'changed', initial_reason: 'edited' });
+        rows.assignments.push({ phase: 'next', dim: 'bugs', k: 3, file_id: 2, position: 1 });
+      },
+    });
+    const found = files({}, planned);
+    expect(found).toMatchObject({ status: 'ok', code: null, sort: 'coverage', total: 2, offset: 0, limit: 100 });
+    expect(found.items.map((i) => [i.path, i.fileKey, i.coverage, i.evidence, i.versionTag])).toEqual([
+      ['b.ts', 'e1:2', 0, 'complete', null], ['a.ts', 'e1:1', 0.6, 'complete', null],
+    ]);
+    expect(found.items[0]).toMatchObject({
+      version: 'sha-b.ts', next: [{ dim: 'bugs', bucket: 'changed', reason: 'edited', shard: 3 }], plan: [{ dim: 'bugs', shard: 1, bucket: 'unread' }],
+    });
+    expect(found.items[1].strip.filter((b) => b === '1')).toHaveLength(24);
+  });
+
+  it('gives a dimension its own files with its own auditors reads', () => {
+    expect(rowsOf({}, listed())).toEqual([['b.ts', 50, 0, 0, 0], ['a.ts', 100, 80, 2, 1], ['c.ts', 10, 10, 1, 1]]);
+    expect(rowsOf({ dim: 'security' }, listed())).toEqual([['a.ts', 100, 20, 1, 1]]);
+    expect(rowsOf({ dim: 'docs' }, listed())).toEqual([]);
+  });
+
+  it('counts in runs the audits that read the file', () => {
+    const again = audit(2, { files: { 'a.ts': 100 }, dims: { bugs: ['a.ts'] }, reads: [['bugs', 'a.ts', 1, 60]] });
+    expect(rowsOf({ q: 'a.ts' }, listed(), again)).toEqual([['a.ts', 100, 80, 3, 2]]);
+  });
+
+  it('holds behind each signal the files its summary counts, for the repo and each dimension', () => {
+    const deferredAll = (n: number, edit: (rows: EvidenceRows) => void = () => {}) =>
+      audit(n, {
+        files: { 'lost.ts': 10, 'stuck.ts': 20, 'again.ts': 30, 'both.ts': 40 },
+        dims: { bugs: ['lost.ts', 'stuck.ts', 'again.ts', 'both.ts'], security: ['lost.ts', 'both.ts'] },
+        edit: (rows) => {
+          rows.decisions.forEach((d) => (d.bucket = d.file_id === 2 ? 'deferred' : 'changed'));
+          rows.files[2].version = 'v';
+          edit(rows);
+        },
+      });
+    const window = facts(
+      deferredAll(1),
+      deferredAll(2, (rows) => {
+        Object.assign(rows.decisions.find((d) => d.dim === 'bugs' && d.file_id === 3)!, { prior_kind: 'read', prior_version: 'v' });
+        rows.agents.find((a) => a.dim === 'security')!.status = 'missing';
+      }),
+    );
+    const summary = summarizeCurrent(window);
+    expect(summary.signals).toEqual({ missing_evidence: 2, stuck: 1, reassigned_unchanged: 1 });
+    for (const code of CURRENT_SIGNALS) {
+      expect([code, currentFilesPage(window, { signal: code }).total]).toEqual([code, summary.signals[code]]);
+      for (const d of summary.dimensions) {
+        expect([code, d.dim, currentFilesPage(window, { signal: code, dim: d.dim }).total]).toEqual([code, d.dim, d.signals[code]]);
+      }
+    }
+    expect(currentFilesPage(window, { signal: 'stuck' }).items.map((i) => [i.path, i.signalReason])).toEqual([['stuck.ts', 'deferred_twice']]);
+  });
+
+  it('searches, pages and breaks ties by path', () => {
+    const many = audit(1, { files: { 'src/b.ts': 5, 'src/a.ts': 5, 'lib/c.ts': 5 }, dims: { bugs: ['src/b.ts', 'src/a.ts', 'lib/c.ts'] } });
+    expect(files({}, many).items.map((i) => i.path)).toEqual(['lib/c.ts', 'src/a.ts', 'src/b.ts']);
+    expect(files({ q: 'SRC/', offset: 1, limit: 1 }, many)).toMatchObject({ total: 2, offset: 1, limit: 1, items: [{ path: 'src/b.ts' }] });
+    expect(files({ sort: 'path' }, many).sort).toBe('path');
+  });
+
+  it('calls a file partial, with unknown lines, when an audit of the window has no evidence', () => {
+    const found = files({ q: 'b.ts' }, listed(), missing(2));
+    expect(found).toMatchObject({ status: 'partial', items: [{ evidence: 'partial' }] });
+    expect(new Set(found.items[0].strip)).toEqual(new Set(['unknown']));
+  });
+
+  it('answers an empty page with the summary status when no audit has evidence', () => {
+    expect(files({}, missing(1))).toMatchObject({ status: 'missing', code: null, items: [], total: 0 });
+  });
+});
+
+describe('one file', () => {
+  const detail = (e: string, fileId: number, ...runs: RunFacts[]) => currentFileDetail(facts(...runs), { e, fileId, offset: 0, limit: 100 });
+  const older = () => audit(1, { files: { 'a.ts': 100 }, dims: { bugs: ['a.ts'] }, reads: [['bugs', 'a.ts', 1, 60]] });
+  const newer = () => audit(2, { files: { 'a.ts': 100 }, dims: { security: ['a.ts'] }, reads: [['security', 'a.ts', 41, 80]] });
+
+  it('adds every auditor of every audit holding the version', () => {
+    const found = detail('e2', 1, older(), newer())!;
+    expect(found).toMatchObject({ status: 'ok', path: 'a.ts', fileKey: 'e2:1', evidence: { state: 'complete', missingRuns: [] } });
+    expect(found.bands.map((b) => [b.lo, b.hi, b.occurrences, b.runs])).toEqual([[1, 40, 1, 1], [41, 60, 2, 2], [61, 80, 1, 1], [81, 100, 0, 0]]);
+    expect(found.events.items.map((ev) => [ev.runId, ev.reader])).toEqual([['r1', 'bugs · 1'], ['r2', 'security · 1']]);
+    expect(found.history.items.map((h) => [h.runId, h.dim])).toEqual([['r1', 'bugs'], ['r2', 'security']]);
+  });
+
+  it('is partial, and says which audit, when the newest has no evidence', () => {
+    const found = detail('e1', 1, older(), missing(2))!;
+    expect(found).toMatchObject({ status: 'partial', code: null, evidence: { state: 'partial', missingRuns: [{ runId: 'r2', state: 'missing' }] } });
+    expect(found.bands.map((b) => b.occurrences)).toEqual([1, null]);
+  });
+
+  it('resolves no key outside the audits it was handed', () => {
+    expect(detail('e3', 1, older(), newer())).toBeNull();
+    expect(detail('e1', 9, older(), newer())).toBeNull();
   });
 });

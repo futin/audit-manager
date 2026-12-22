@@ -5,7 +5,8 @@ import type { CoverageCurrent, CoverageFile, CoverageFiles, CoverageNext, Covera
 import type { RowsResponse, RunDetail, RunListItem, StateView, TrendsResponse } from '../../../shared/types';
 import { CoverageService } from '../coverage/coverage.service';
 import {
-  coverageQuery, type Query as CoverageParams, FILE_KEYS, FILES_KEYS, fileQuery, filesQuery, NEXT_KEYS, nextQuery, SOURCE_KEYS, strings, SUMMARY_KEYS,
+  coverageQuery, type Query as CoverageParams, CURRENT_FILE_KEYS, CURRENT_FILES_KEYS, CURRENT_SOURCE_KEYS, currentFilesQuery, FILE_KEYS,
+  FILES_KEYS, fileQuery, filesQuery, NEXT_KEYS, nextQuery, SOURCE_KEYS, strings, SUMMARY_KEYS,
   versionKeyQuery
 } from '../coverage/filters';
 import { RowsService } from './rows.service';
@@ -19,6 +20,20 @@ function abandoned(res: Response): AbortSignal {
   if (res.closed) gone();
   else res.once('close', gone);
   return abort.signal;
+}
+
+/** Set before anything can refuse: no answer of a source route may be kept or sniffed. */
+function sourceHeaders(res: Response): void {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+}
+
+/** The bytes as plain text, or the typed state as it is. */
+function sourceAnswer(answer: { bytes: Uint8Array } | CoverageSource): StreamableFile | CoverageSource {
+  if (!('bytes' in answer)) return answer;
+  // A worker's bytes arrive as a plain Uint8Array.
+  const { buffer, byteOffset, byteLength } = answer.bytes;
+  return new StreamableFile(Buffer.from(buffer, byteOffset, byteLength), { type: 'text/plain; charset=utf-8', length: byteLength });
 }
 
 @Controller('rows')
@@ -61,6 +76,27 @@ export class RowsController {
     return this.coverage.current(this.rows.windowContext(id), abandoned(res));
   }
 
+  @Get(':id/coverage/current/files')
+  currentFiles(@Param('id') id: string, @Query() query: CoverageParams, @Res({ passthrough: true }) res: Response): Promise<CoverageFiles> {
+    const page = currentFilesQuery(strings(query, CURRENT_FILES_KEYS), this.rows.dimensions());
+    return this.coverage.currentFiles(this.rows.windowContext(id), page, abandoned(res));
+  }
+
+  @Get(':id/coverage/current/file')
+  currentFile(@Param('id') id: string, @Query() query: CoverageParams, @Res({ passthrough: true }) res: Response): Promise<CoverageFile> {
+    const page = fileQuery(strings(query, CURRENT_FILE_KEYS));
+    return this.coverage.currentFile(this.rows.windowContext(id), page, abandoned(res));
+  }
+
+  @Get(':id/coverage/current/file/source')
+  async currentSource(
+    @Param('id') id: string, @Query() query: CoverageParams, @Res({ passthrough: true }) res: Response
+  ): Promise<StreamableFile | CoverageSource> {
+    sourceHeaders(res);
+    const key = versionKeyQuery(strings(query, CURRENT_SOURCE_KEYS));
+    return sourceAnswer(await this.coverage.currentSource(this.rows.windowContext(id), key, abandoned(res)));
+  }
+
   @Get(':id/coverage/:runId')
   summary(
     @Param('id') id: string, @Param('runId') runId: string, @Query() query: CoverageParams, @Res({ passthrough: true }) res: Response
@@ -94,16 +130,11 @@ export class RowsController {
   async source(
     @Param('id') id: string, @Param('runId') runId: string, @Query() query: CoverageParams, @Res({ passthrough: true }) res: Response
   ): Promise<StreamableFile | CoverageSource> {
-    res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
+    sourceHeaders(res);
     const params = strings(query, SOURCE_KEYS);
     const { range } = coverageQuery(params, this.rows.dimensions());
     const key = versionKeyQuery(params);
-    const answer = await this.coverage.source(this.rows.coverageContext(id, runId), range, key, abandoned(res));
-    if (!('bytes' in answer)) return answer;
-    // A worker's bytes arrive as a plain Uint8Array.
-    const { buffer, byteOffset, byteLength } = answer.bytes;
-    return new StreamableFile(Buffer.from(buffer, byteOffset, byteLength), { type: 'text/plain; charset=utf-8', length: byteLength });
+    return sourceAnswer(await this.coverage.source(this.rows.coverageContext(id, runId), range, key, abandoned(res)));
   }
 
   @Get(':id/coverage/:runId/next')

@@ -1,10 +1,12 @@
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { PGlite } from '@electric-sql/pglite';
 import request from 'supertest';
 
-import type { CoverageCurrent } from '../../shared/coverage';
+import type { CoverageCurrent, CoverageFile, CoverageFiles } from '../../shared/coverage';
 import type { Run } from '../../shared/types';
 import { DEFAULT_LIMITS, type ReadLimits } from '../../server/src/coverage/gate';
 import { IngestService } from '../../server/src/coverage/ingest';
@@ -14,7 +16,7 @@ import { resetDb } from '../db';
 import { batch, type Batch, COMMIT, loadStage, previewed, type StageModule, uuid } from '../coverage-seed';
 import { bootApp, makeHome, makeRepo, runAt, writeRegistry } from '../fixtures';
 
-/** `GET rows/:id/coverage/current`: which audits the window holds, how their evidence states and the row limit show, and what the route refuses. */
+/** `GET rows/:id/coverage/current` and its files: the window, how its evidence states and the row limit show, and what each route answers and refuses. */
 
 const two = (n: number) => String(n).padStart(2, '0');
 const runId = (n: number) => `202612${two(n)}T090000-abc1234`;
@@ -225,6 +227,26 @@ describe('the row limit', () => {
     });
     expect(loaded()).toEqual([]);
   });
+
+  it('fits none when newer audits without evidence stand before the one over the limit', async () => {
+    upTo(3);
+    stageRun(1);
+    await boot({ rows: R - 1 });
+    expect(await current()).toMatchObject({
+      status: 'range-too-large', tooLarge: { rows: R, runs: 3, fit: 0 }, runs: { included: [], missing: [{ runId: runId(3) }, { runId: runId(2) }] }
+    });
+  });
+
+  it('refuses the list and one file of a range too large, loading nothing, and still 404s an unknown key', async () => {
+    upTo(1);
+    stageRun(1);
+    await boot({ rows: R - 1 });
+    const refusal = { status: 'range-too-large', code: 'range-too-large', tooLarge: { rows: R, limit: R - 1, runs: 1, fit: 0 } };
+    expect((await get('/files').expect(200)).body).toMatchObject({ ...refusal, items: [], total: 0 });
+    expect((await get(`/file?file=${uuid(1)}:1`).expect(200)).body).toMatchObject({ ...refusal, path: 'src/a.js', bands: [] });
+    expect((await get(`/file?file=${uuid(1)}:9`)).status).toBe(404);
+    expect(loaded()).toEqual([]);
+  });
 });
 
 describe('the route', () => {
@@ -271,5 +293,132 @@ describe('the route', () => {
     expect(await current()).toMatchObject({
       status: 'unsupported-schema', code: 'unsupported-schema', newestRunId: null, runs: { included: [], missing: [] }, totals: null, dimensions: []
     });
+  });
+});
+
+describe('lists and one file', () => {
+  const key = (n: number, fileId = 1) => `${uuid(n)}:${fileId}`;
+
+  it('lists the files least read first, filtered and paged', async () => {
+    upTo(2);
+    stageRun(1);
+    stageRun(2);
+    await boot();
+    const all = (await get('/files').expect(200)).body as CoverageFiles;
+    expect(all).toMatchObject({ status: 'ok', sort: 'coverage', total: 2 });
+    expect(all.items.map((i) => [i.path, i.fileKey, i.coverage, i.runs])).toEqual([['src/b.js', key(2, 2), 0, 0], ['src/a.js', key(2), 1, 2]]);
+    expect(JSON.stringify(all)).not.toContain(home);
+    const one = (await get('/files?dim=bugs&signal=stuck&q=A.JS&sort=path&offset=0&limit=1').expect(200)).body as CoverageFiles;
+    expect(one).toMatchObject({ total: 1, limit: 1, items: [{ path: 'src/a.js', signalReason: 'unread_twice' }] });
+  });
+
+  it('gives one version read in two audits both of their reads', async () => {
+    upTo(2);
+    stageRun(1);
+    stageRun(2);
+    await boot();
+    const found = (await get(`/file?file=${key(2)}&lo=1&hi=10`).expect(200)).body as CoverageFile;
+    expect(found).toMatchObject({ status: 'ok', path: 'src/a.js', bands: [{ lo: 1, hi: 10, occurrences: 2, runs: 2 }] });
+    expect(found.events.items.map((ev) => ev.runId)).toEqual([runId(1), runId(2)]);
+    expect(found.history.total).toBe(2);
+    expect(JSON.stringify(found)).not.toContain(home);
+  });
+
+  it('answers 404 for an unknown key, an unknown row and the key of a report outside the window', async () => {
+    reports(...Array.from({ length: 11 }, (_, i) => deep(i + 1)));
+    stageRun(1);
+    stageRun(11);
+    await boot();
+    for (const suffix of ['/file', '/file/source']) {
+      for (const file of [key(11, 9), key(1), key(12)]) {
+        const res = await get(`${suffix}?file=${file}`);
+        expect([suffix, file, res.status, res.body.code]).toEqual([suffix, file, 404, 'no-such-file']);
+      }
+    }
+    for (const suffix of ['/files', `/file?file=${key(11)}`, `/file/source?file=${key(11)}`]) {
+      const res = await request(app!.getHttpServer()).get(`/api/rows/nope/coverage/current${suffix}`);
+      expect([suffix, res.status, res.body.code]).toEqual([suffix, 404, 'no-such-repo']);
+    }
+  });
+
+  it('serves the bytes of a version only an older audit holds, from that audit’s commit', async () => {
+    reports(deep(1), deep(2));
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t.test', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim();
+    git('init', '-q');
+    mkdirSync(join(repo, 'src'), { recursive: true });
+    const texts = ['const one = 1;\n', 'const two = 2;\n'];
+    const commits = texts.map((text) => {
+      writeFileSync(join(repo, 'src/a.js'), text);
+      git('add', 'src/a.js');
+      git('commit', '-qm', 'a');
+      return git('rev-parse', 'HEAD');
+    });
+    reports(deep(1, { commit: commits[0] }), deep(2, { commit: commits[1] }));
+    [1, 2].forEach((n) => {
+      const facts = batch(uuid(n), runId(n), { commit_sha: commits[n - 1] });
+      Object.assign(facts.files[0], { lines: 1, byte_sha256: createHash('sha256').update(texts[n - 1]).digest('hex') });
+      stageRun(n, facts);
+    });
+    await boot();
+    for (const n of [1, 2]) {
+      const res = await get(`/file/source?file=${key(n)}`).expect(200);
+      expect([res.text, res.headers['content-type'], res.headers['cache-control']]).toEqual([texts[n - 1], 'text/plain; charset=utf-8', 'no-store']);
+    }
+    // The version whose bytes are not those of the digest.
+    expect((await get(`/file/source?file=${key(2, 2)}`).expect(200)).body).toEqual({ state: 'mismatch' });
+  });
+});
+
+describe('the file routes', () => {
+  const key = `${uuid(1)}:1`;
+  const routes = ['/files', `/file?file=${key}`, `/file/source?file=${key}`];
+
+  beforeEach(() => {
+    upTo(1);
+    stageRun(1);
+  });
+
+  it('refuses unknown parameters and signals', async () => {
+    await boot();
+    const bad = [
+      '/files?signal=nonsense', '/files?signal=overlap', '/files?last=2', '/files?dim=nope', '/files?limit=251', `/file?file=${key}&dim=bugs`,
+      '/file', '/file?path=src/a.js', `/file/source?file=${key}&path=src/a.js`, '/file/source?file=src/a.js',
+    ];
+    for (const query of bad) {
+      const res = await get(query);
+      expect([query, res.status, res.body.code]).toEqual([query, 400, 'invalid-filter']);
+    }
+  });
+
+  it('answers a broken database, a missing one and a full gate with the typed 503s', async () => {
+    await boot();
+    const codes = async () => Promise.all(routes.map(async (r) => [(await get(r)).status, (await get(r)).body.code]));
+    failure = new Error('SELECT secret');
+    expect(await codes()).toEqual(routes.map(() => [503, 'unavailable']));
+    failure = undefined;
+    await boot({ active: 0, waiting: 0 });
+    expect(await codes()).toEqual(routes.map(() => [503, 'busy']));
+    await app!.close();
+    app = await bootApp({ AM_HOME: home });
+    expect(await codes()).toEqual(routes.map(() => [503, 'not-configured']));
+  });
+
+  it('answers a newer schema as unsupported', async () => {
+    await boot();
+    await app!.close();
+    await db.exec('UPDATE evidence.schema_version SET version = 99');
+    app = await bootApp({ AM_HOME: home, db: watched() });
+    const answered = await Promise.all(routes.map(async (r) => (await get(r).expect(200)).body));
+    expect(answered[0]).toMatchObject({ status: 'unsupported-schema', items: [] });
+    expect(answered[1]).toMatchObject({ status: 'unsupported-schema', fileKey: key, bands: [] });
+    expect(answered[2]).toEqual({ state: 'unsupported-schema', code: 'unsupported-schema' });
+  });
+
+  it('answers a row with no deep report as missing', async () => {
+    reports(deep(1, { tier: 'quick' }));
+    await boot();
+    expect((await get('/files').expect(200)).body).toMatchObject({ status: 'missing', items: [], total: 0 });
+    expect((await get(`/file?file=${key}`)).status).toBe(404);
   });
 });

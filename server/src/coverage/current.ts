@@ -1,11 +1,14 @@
 import type {
-  CoverageCurrent, CurrentDimension, CurrentSignal, CurrentSignals, CurrentTotals, MissingRun, RangeTooLarge,
+  CoverageCurrent, CoverageFile, CoverageFiles, CoverageStatus, CurrentDimension, CurrentFilesQuery, CurrentSignal, CurrentSignals, CurrentTotals, MissingRun,
+  RangeTooLarge,
 } from '../../../shared/coverage';
 import { ERROR_CODES } from '../../../shared/errors';
+import { fileDetail, type FilePageQuery } from './file';
+import { gapsOf, listOf, planOf, type Version } from './files';
 import { isComplete, previewOf } from './metrics';
 import { addReads, eligible, type Ingested, measure, newReads, type Reads, scopeOf, touchedBy } from './selection';
 import {
-  expectedEvidence, type FileRow, fileKey, isConfirmed, MISSING_REASON, readsOf, reassignedUnchanged, type RunFacts, stuckSignals, suppressedDims,
+  expectedEvidence, type FileRow, fileKey, isConfirmed, MISSING_REASON, readsOf, reassignedUnchanged, type RunFacts, stuckSignals, suppressedDims, versionKey,
 } from './signals';
 
 /**
@@ -91,8 +94,9 @@ export function currentFiles({ runs, dims }: WindowFacts): { files: CurrentFile[
     const found = files.get(row.path);
     return found && isConfirmed(row) && row.byte_sha256 === found.file.byte_sha256 ? found : null;
   };
+  // One per code and dimension, with the reason of the newest audit that gave it, and last in the list.
   const signal = (file: CurrentFile, code: CurrentSignal, dim: string, reason: string) => {
-    if (!signalled(file, code, dim)) file.signals.push({ code, dim, reason });
+    file.signals = [...file.signals.filter((s) => s.code !== code || s.dim !== dim), { code, dim, reason }];
   };
 
   for (const run of ingested) {
@@ -132,9 +136,9 @@ export function currentFiles({ runs, dims }: WindowFacts): { files: CurrentFile[
   // covered it, so it stays in the sequence: between two of those it breaks the streak, newer than all of them it changes nothing.
   for (const { dim, runId } of dimensions) {
     const over = runs.filter((r) => r.state !== 'ingested' || covers(r, dim));
-    for (const s of stuckSignals(over)) {
+    for (const s of stuckSignals(over, dim)) {
       const found = files.get(s.path!);
-      if (s.dim !== dim || s.runIds!.at(-1) !== runId || !found || s.version !== found.file.byte_sha256) continue;
+      if (s.runIds!.at(-1) !== runId || !found || s.version !== found.file.byte_sha256) continue;
       signal(found, 'stuck', dim, s.reason);
     }
   }
@@ -166,23 +170,30 @@ function leastReadFirst(a: CurrentDimension, b: CurrentDimension): number {
   return group(a) - group(b) || share(a) - share(b) || (a.dim < b.dim ? -1 : a.dim > b.dim ? 1 : 0);
 }
 
-export function summarizeCurrent(facts: WindowFacts): CoverageCurrent {
-  const { runs, leftOut, tooLarge } = facts;
+/** What every answer over the window says about it, whatever it lists. */
+function frameOf({ runs, tooLarge }: WindowFacts) {
   const newestFirst = [...runs].reverse();
   const ingested = newestFirst.filter((r): r is Ingested => r.state === 'ingested');
   const missing: MissingRun[] = newestFirst.flatMap((r) =>
     r.state === 'ingested' ? [] : [{ runId: r.runId, round: null, file: null, state: r.state, code: r.state === 'rejected' ? r.code : null }],
   );
   const rejected = missing.find((r) => r.state === 'rejected')?.code ?? null;
-  const answer = { runs: { included: ingested.map((r) => r.runId), missing }, leftOut };
+  const has = (state: MissingRun['state']) => missing.some((r) => r.state === state);
+  const complete = ingested.length > 0 && isComplete(runs, {});
+  const status: CoverageStatus = ingested.length
+    ? complete ? 'ok' : 'partial'
+    : tooLarge ? 'range-too-large' : has('pending') ? 'pending' : has('rejected') ? 'rejected' : 'missing';
+  const code = status === 'range-too-large' ? ERROR_CODES.rangeTooLarge : rejected;
+  return { ingested, missing, complete, status, code };
+}
+
+export function summarizeCurrent(facts: WindowFacts): CoverageCurrent {
+  const { runs, leftOut, tooLarge } = facts;
+  const { ingested, missing, complete, status, code } = frameOf(facts);
+  const answer = { status, code, runs: { included: ingested.map((r) => r.runId), missing }, leftOut };
 
   if (!ingested.length) {
-    const states = new Set(missing.map((r) => r.state));
-    const status = tooLarge ? 'range-too-large' : states.has('pending') ? 'pending' : states.has('rejected') ? 'rejected' : 'missing';
-    return {
-      ...answer, status, code: tooLarge ? ERROR_CODES.rangeTooLarge : rejected, newestRunId: null, totals: null, dimensions: [],
-      signals: signalCounts([]), preview: null, ...(tooLarge && { tooLarge }),
-    };
+    return { ...answer, newestRunId: null, totals: null, dimensions: [], signals: signalCounts([]), preview: null, ...(tooLarge && { tooLarge }) };
   }
 
   const { files, dimensions } = currentFiles(facts);
@@ -192,10 +203,49 @@ export function summarizeCurrent(facts: WindowFacts): CoverageCurrent {
     const lowerBound = !censusOnly && !isComplete(runs, { dim });
     return { dim, censusOnly, runId, ...totalsOf(own, dim, lowerBound), signals: signalCounts(own, dim) };
   });
-  const complete = isComplete(runs, {});
   return {
-    ...answer, status: complete ? 'ok' : 'partial', code: rejected, newestRunId: ingested[0].runId,
+    ...answer, newestRunId: ingested[0].runId,
     totals: totalsOf(files, undefined, !complete), dimensions: rows.sort(leastReadFirst), signals: signalCounts(files),
     preview: previewOf(ingested[0].evidence),
   };
+}
+
+/** The versions, by path and bytes, that a shard of some audit without a complete trace was given, or a dimension's gap may have held. */
+function gappedVersions(ingested: Ingested[], dim: string | undefined): Set<string> {
+  return new Set(
+    ingested.flatMap(({ evidence }) => {
+      const gaps = gapsOf(evidence, { dim });
+      return scopeOf(evidence, dim).filter((f) => isConfirmed(f) && gaps.has(f.file_id)).map(versionKey);
+    }),
+  );
+}
+
+/**
+ * The files the window's totals count, or one dimension's with its own auditors' reads; a signal keeps those the summary counts for it. The plan, credit
+ * and next decision are the newest audit's, whose saved plan the page shows.
+ */
+export function currentFilesPage(facts: WindowFacts, query: CurrentFilesQuery & { offset?: number; limit?: number }): CoverageFiles {
+  const { ingested, missing, status, code } = frameOf(facts);
+  const { dim, signal } = query;
+  const gapped = gappedVersions(ingested, dim);
+  const listed = listedFiles(currentFiles(facts).files, dim)
+    .filter((f) => !signal || signalled(f, signal, dim))
+    .map((f): Version => ({
+      key: f.fileKey, reads: readsFor(f, dim), path: f.path, sha: f.file.byte_sha256, file: f.file,
+      partial: missing.length > 0 || gapped.has(versionKey(f.file)),
+      signalReason: signal && f.signals.filter((s) => s.code === signal && (dim === undefined || s.dim === dim)).at(-1)!.reason,
+    }));
+  const page = { ...query, offset: query.offset ?? 0, limit: query.limit ?? 100, sort: query.sort ?? 'coverage' };
+  return { status, code, ...listOf(listed, page, planOf(ingested[0] ?? null, { dim })) };
+}
+
+/**
+ * One version as every auditor of the window read it, whatever dimension the list is on: the per-run answer over all of its audits, under the window's
+ * own status. Null when no audit of the window holds that key.
+ */
+export function currentFileDetail(facts: WindowFacts, query: FilePageQuery): CoverageFile | null {
+  const found = fileDetail({ runs: facts.runs, loops: [], verificationCommand: null }, { versions: 'all' }, query);
+  if (!found) return null;
+  const { status, code } = frameOf(facts);
+  return { ...found, status, code };
 }

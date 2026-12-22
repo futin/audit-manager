@@ -13,6 +13,8 @@ export const SIGNAL_CODES = [
   'missing_evidence', 'assigned_no_read', 'overlap', 'repeated_within_agent', 'outside_assignment', 'ledger_discrepancy', 'reassigned_unchanged', 'stuck',
 ] as const;
 /** The scheduler's seven buckets, the seven totals of `/next`. */
+/** The signals that say something about the repo now rather than about one audit. */
+export const CURRENT_SIGNALS = ['missing_evidence', 'stuck', 'reassigned_unchanged'] as const;
 export const PLAN_BUCKETS = ['changed', 'dependents', 'unread', 'stale', 'sample', 'deferred', 'skipped'] as const;
 /** Line frequency buckets; `unknown` is a line with no read where evidence is missing, never to be drawn or counted as never-read. */
 export const BUCKETS = ['0', '1', '2-3', '4-9', '10+', 'unknown'] as const;
@@ -376,8 +378,7 @@ export type CoverageNext = {
 
 // ---- current coverage ------------------------------------------------------------------------------------------------------------------------------
 
-/** The signals that say something about the repo now rather than about one audit. */
-export type CurrentSignal = Extract<SignalCode, 'missing_evidence' | 'stuck' | 'reassigned_unchanged'>;
+export type CurrentSignal = (typeof CURRENT_SIGNALS)[number] & SignalCode;
 /** With `dim`: that dimension's files, and only its own auditors' reads. */
 export type CurrentFilesQuery = PageQuery & { dim?: string; q?: string; signal?: CurrentSignal; sort?: FileSort };
 

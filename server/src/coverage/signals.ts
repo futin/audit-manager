@@ -338,9 +338,10 @@ const STUCK: Record<string, string> = { deferred: 'deferred_twice', unread: 'unr
 
 /**
  * Streaks over consecutive selected reports. Anything that leaves a run silent about the file — no evidence, the dimension not measured, the file absent,
- * an unconfirmed version, other bytes or another outcome — ends the streak; bytes changed and then reverted therefore start a new one.
+ * an unconfirmed version, other bytes or another outcome — ends the streak; bytes changed and then reverted therefore start a new one. `only` limits the
+ * work, and the answer, to one dimension's streaks.
  */
-export function stuckSignals(runs: RunFacts[]): Signal[] {
+export function stuckSignals(runs: RunFacts[], only?: string): Signal[] {
   type Streak = { dim: string; path: string; sha: string; bucket: string; runIds: string[]; key: string };
   const out: Signal[] = [];
   const close = (s: Streak) => {
@@ -359,7 +360,8 @@ export function stuckSignals(runs: RunFacts[]): Signal[] {
       const suppressed = suppressedDims(rows);
       for (const d of rows.decisions) {
         const file = files.get(d.file_id)!;
-        if (d.phase !== 'actual' || suppressed.has(d.dim) || !d.bucket || !Object.hasOwn(STUCK, d.bucket) || !isConfirmed(file)) continue;
+        if (d.phase !== 'actual' || (only !== undefined && d.dim !== only)) continue;
+        if (suppressed.has(d.dim) || !d.bucket || !Object.hasOwn(STUCK, d.bucket) || !isConfirmed(file)) continue;
         const id = `${d.dim}\0${file.path}`;
         const was = open.get(id);
         const continues = was !== undefined && was.sha === file.byte_sha256 && was.bucket === d.bucket;

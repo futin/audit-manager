@@ -49,7 +49,7 @@ export function gapsOf(rows: EvidenceRows, filters: CoverageFilters) {
 }
 
 /** `sha` is null for an unconfirmed version, which only a signal filter lists. */
-type Version = { key: string; reads: Reads; path: string; sha: string | null; file: FileRow; partial: boolean };
+export type Version = { key: string; reads: Reads; path: string; sha: string | null; file: FileRow; partial: boolean; signalReason?: string };
 
 /** Each version of the selection, keyed by the newest run that lists it. `partial`: a run of the range, or a shard assigned it, left no evidence. */
 function versions(scope: Map<string, Reads>, ingested: Ingested[], filters: CoverageFilters, missingRuns: boolean): Version[] {
@@ -104,7 +104,7 @@ function namedBy(
 }
 
 /** The anchor's plan, ledger credit and next plan, by path; only for the version the anchor itself holds. */
-function planOf(anchor: Ingested | null, { dim, shard: wanted }: CoverageFilters) {
+export function planOf(anchor: Ingested | null, { dim, shard: wanted }: CoverageFilters) {
   const none = { plan: [], credit: [], next: [] } satisfies Pick<FileDto, 'plan' | 'credit' | 'next'>;
   if (!anchor) return () => none;
   const rows = anchor.evidence;
@@ -135,7 +135,7 @@ function planOf(anchor: Ingested | null, { dim, shard: wanted }: CoverageFilters
   return (version: string) => out.get(ids.get(version) ?? -1) ?? none;
 }
 
-type Counted = Version & { uniqueLines: number; coverage: number | null; calls: number; repeated: number; lines: number; signalReason?: string };
+type Counted = Version & { uniqueLines: number; coverage: number | null; calls: number; repeated: number; lines: number };
 
 const SORTS: Record<FileSort, (a: Counted, b: Counted) => number> = {
   repeats: (a, b) => b.repeated - a.repeated,
@@ -146,40 +146,33 @@ const SORTS: Record<FileSort, (a: Counted, b: Counted) => number> = {
   calls: (a, b) => b.calls - a.calls,
 };
 
-export function filesPage(facts: SelectedFacts, filters: CoverageFilters, query: FilesPageQuery): CoverageFiles {
-  const { ingested, anchor, comparable, missing, status, code } = frame(facts, filters);
-  const selection = select(comparable ? ingested : [], anchor, filters);
-  const listed = versions(selection.scope, ingested, filters, missing.length > 0);
-  const found = query.signal && displayed(signals(facts), filters, anchor, listedBy(filters, anchor)).filter((s) => s.code === query.signal);
-  const named = found ? namedBy(found, listed, selection, ingested, filters, missing.length > 0) : null;
-  const reasons = new Map(named?.map((n) => [n.row, n.reason]));
-  const candidates = named ? named.map((n) => n.row) : listed;
-
+/**
+ * One page of versions as the list shows them, searched, sorted and paged; current coverage lists its files through here too. A path is tagged by its
+ * versions among `candidates` and `others`, so a filtered list still says which of them it shows.
+ */
+export function listOf(
+  candidates: Version[], query: FilesPageQuery & { sort: FileSort }, plan: ReturnType<typeof planOf>, others: Version[] = []
+) {
   const tagged = new Map<string, Set<string>>();
-  for (const v of [...listed, ...candidates]) if (v.sha !== null) tagged.set(v.path, (tagged.get(v.path) ?? new Set()).add(v.sha));
+  for (const v of [...others, ...candidates]) if (v.sha !== null) tagged.set(v.path, (tagged.get(v.path) ?? new Set()).add(v.sha));
 
   const q = query.q?.toLowerCase();
-  const sort = query.sort ?? 'repeats';
   const rows: Counted[] = candidates
     .filter((v) => !q || v.path.toLowerCase().includes(q))
     .map((v) => {
       const m = measure(v.reads.fragments);
       const lines = v.reads.lines;
-      return {
-        ...v, lines, uniqueLines: m.U, repeated: m.T - m.U, coverage: lines === 0 ? null : m.U / lines, calls: v.reads.calls.size,
-        signalReason: reasons.get(v),
-      };
+      return { ...v, lines, uniqueLines: m.U, repeated: m.T - m.U, coverage: lines === 0 ? null : m.U / lines, calls: v.reads.calls.size };
     })
-    .sort((a, b) => SORTS[sort](a, b) || byText(a.path, b.path) || byText(a.sha ?? '', b.sha ?? '') || byText(a.key, b.key));
+    .sort((a, b) => SORTS[query.sort](a, b) || byText(a.path, b.path) || byText(a.sha ?? '', b.sha ?? '') || byText(a.key, b.key));
 
-  const plan = planOf(anchor, filters);
   const page = pageOf(rows, query);
   return {
-    status, code, sort, ...page,
+    sort: query.sort, ...page,
     items: page.items.map((v): FileDto => {
       const list = bands(v.lines, v.reads.fragments.map((f) => ({ lo: f.lo, hi: f.hi, reader: '', run: f.run, confidence: f.confidence })));
       return {
-        fileKey: v.key, path: v.path, version: v.sha, versionTag: v.sha !== null && tagged.get(v.path)!.size > 1 ? v.sha.slice(0, 7) : null,
+        fileKey: v.key, path: v.path, version: v.sha, versionTag: v.sha !== null && (tagged.get(v.path)?.size ?? 0) > 1 ? v.sha.slice(0, 7) : null,
         lines: v.file.lines, evidence: v.sha === null ? 'uncertain' : v.partial ? 'partial' : 'complete',
         strip: strip(v.lines, v.partial ? unknownBands(list) : list, SLICES), uniqueLines: v.uniqueLines, coverage: v.coverage, calls: v.calls,
         repeated: v.repeated, runs: v.reads.runs.size, ...plan(v.sha === null ? '' : versionKey(v.file)),
@@ -187,4 +180,14 @@ export function filesPage(facts: SelectedFacts, filters: CoverageFilters, query:
       };
     }),
   };
+}
+
+export function filesPage(facts: SelectedFacts, filters: CoverageFilters, query: FilesPageQuery): CoverageFiles {
+  const { ingested, anchor, comparable, missing, status, code } = frame(facts, filters);
+  const selection = select(comparable ? ingested : [], anchor, filters);
+  const listed = versions(selection.scope, ingested, filters, missing.length > 0);
+  const found = query.signal && displayed(signals(facts), filters, anchor, listedBy(filters, anchor)).filter((s) => s.code === query.signal);
+  const named = found ? namedBy(found, listed, selection, ingested, filters, missing.length > 0) : null;
+  const candidates = named ? named.map((n) => ({ ...n.row, signalReason: n.reason })) : listed;
+  return { status, code, ...listOf(candidates, { ...query, sort: query.sort ?? 'repeats' }, planOf(anchor, filters), listed) };
 }
