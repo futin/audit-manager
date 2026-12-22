@@ -290,6 +290,15 @@ describe('main, in process, under --dry-run', () => {
     expect(out).toMatch(/would run: pnpm run test:app --runTestsByPath .*test\/design\/render-mocks\.test\.ts/);
   });
 
+  it('reads a flag after the --files list as a flag, not as a changed file', () => {
+    expect(m.main(['--files', 'docs/design/mockups/main.dc.html', '--dry-run'])).toBe(0);
+    const out = printed();
+    expect(out).toMatch(/^ci-scope: docs-only — files given by hand/);
+    expect(out).toMatch(/\n {2}docs\/design\/mockups\/main\.dc\.html\n/);
+    expect(out).not.toMatch(/\n {2}--dry-run/);
+    expect(out).toMatch(/would run: /);
+  });
+
   it('on a file no suite reads: says it runs nothing and returns 0', () => {
     expect(m.main(['--dry-run', '--files', ['no', 'suite', 'names', 'me.md'].join('-')])).toBe(0);
     expect(printed()).toMatch(/^ci-scope: docs-only — files given by hand; running nothing \(no suite reads these files\)/);

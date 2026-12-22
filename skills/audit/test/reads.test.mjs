@@ -178,6 +178,21 @@ test("Bash: sed without -n, or with a script other than line ranges, covers noth
   }
 });
 
+test("Bash: head and tail byte reads (-c, --bytes) cover nothing, and the byte count is never taken for a file", () => {
+  for (const command of [
+    "head -c 200 src/a.ts",
+    "tail -c 50 src/a.ts",
+    "head -c200 src/a.ts",
+    "head --bytes=200 src/a.ts",
+    "head --bytes 200 src/a.ts",
+  ]) {
+    const m = spansOf(jsonl(bash(command, { cwd: ROOT })), { "src/a.ts": 100, "200": 100, "50": 100 });
+    assert.equal(m.get("src/a.ts")?.spans?.length ?? 0, 0, command);
+    assert.equal(m.has("200"), false, command);
+    assert.equal(m.has("50"), false, command);
+  }
+});
+
 test("Bash: piped reads, grep and rg cover nothing", () => {
   for (const command of ["cat src/a.ts | grep x", "cat src/a.ts | head -5", "grep -n foo src/a.ts", "rg foo", "grep -r foo ."]) {
     const m = spansOf(jsonl(bash(command, { cwd: ROOT })), { "src/a.ts": 100 });
