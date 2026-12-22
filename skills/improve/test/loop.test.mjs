@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { RUNNER_TIMEOUT_MS, TIMEOUTS, cliMain, launchGate, installCommand, makeAsyncRunner, makeRunner, realInstall, realSpawnSession, runLoop, sessionEnd, spawnDetachedDriver } from "../loop.mjs";
+import { RUNNER_TIMEOUT_MS, TIMEOUTS, cliMain, launchGate, installCommand, killSessions, makeAsyncRunner, makeRunner, realInstall, realSpawnSession, runLoop, sessionEnd, spawnDetachedDriver } from "../loop.mjs";
 import { SCHEMA, loopDir, readLoop, writeLoop } from "../loop-state.mjs";
 import { identityOf } from "../../audit/identity.mjs";
 import { launchFile, readLaunch, writeLaunch } from "../../audit/launch-record.mjs";
@@ -1265,6 +1265,51 @@ test("realSpawnSession: a session group that ignores SIGTERM is sent SIGKILL aft
   };
   for (let i = 0; i < 40 && alive(); i++) await new Promise((res) => setTimeout(res, 50));
   assert.equal(alive(), false, "the sleep in the session's group is gone");
+});
+
+/**
+ * A shell body whose leader exits on SIGTERM while a child of its group ignores it: the leader closes at once, so only a signal sent then reaches the child.
+ * The child's stdio goes to /dev/null, or it would hold a runner's pipe open and `close` would wait for it. It writes its pid after its `trap`.
+ */
+const leavesChild = (pidFile) => `sh -c 'trap "" TERM; echo $$ > "${pidFile}"; exec sleep 60' > /dev/null 2>&1 &\nwait`;
+const childPidFile = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), "childpid-")), "pid");
+/** Asserts that the child named in `pidFile` is gone within 2 s, and kills it when it is not. */
+const childGone = async (pidFile) => {
+  const pid = Number(fs.readFileSync(pidFile, "utf8"));
+  assert.ok(pid > 0, "the child wrote its pid");
+  try {
+    for (let i = 0; i < 40 && alive(pid); i++) await new Promise((res) => setTimeout(res, 50));
+    assert.equal(alive(pid), false, "the child that ignores SIGTERM is gone");
+  } finally {
+    if (alive(pid)) process.kill(pid, "SIGKILL");
+  }
+};
+
+test("realSpawnSession past its timeout: a child that outlives the session's own exit is killed too", { timeout: 15_000 }, async () => {
+  const pidFile = childPidFile();
+  const { d, command } = fakeClaude(leavesChild(pidFile));
+  const r = await realSpawnSession({ prompt: "x", cwd: d, name: "n", outFile: path.join(d, "o"), errFile: path.join(d, "e"), timeoutMs: 1500, command });
+  assert.equal(r.timedOut, true);
+  await childGone(pidFile);
+});
+
+test("killSessions during a session: it resolves as not timed out, and a child that ignores SIGTERM is killed too", { timeout: 15_000 }, async () => {
+  const pidFile = childPidFile();
+  const { d, command } = fakeClaude(leavesChild(pidFile));
+  const pending = realSpawnSession({ prompt: "x", cwd: d, name: "n", outFile: path.join(d, "o"), errFile: path.join(d, "e"), timeoutMs: 60_000, command });
+  await until(() => fs.existsSync(pidFile) && fs.readFileSync(pidFile, "utf8").endsWith("\n"), "the session's child to start");
+  killSessions();
+  const r = await pending;
+  assert.equal(r.timedOut, false);
+  await childGone(pidFile);
+});
+
+test("makeAsyncRunner past its timeout: a child that outlives the call's own exit is killed too", { timeout: 15_000 }, async () => {
+  const pidFile = childPidFile();
+  const r = await makeAsyncRunner(1500)("/bin/sh", ["-c", leavesChild(pidFile)]);
+  assert.equal(r.status, 1);
+  assert.equal(r.stderr, "timed out after 1.5 s");
+  await childGone(pidFile);
 });
 
 const initLine = (id) => `${JSON.stringify({ type: "system", subtype: "init", session_id: id })}\n`;

@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { isMain, parseCli } from "../../audit/cli.mjs";
+import { processGroups } from "../../audit/process-group.mjs";
 import { isTestSide } from "../../audit/test-paths.mjs";
 import { parseLcov, reduceCoverage } from "./lcov.mjs";
 import { PlanError, inScopeSources, readPlan } from "./plan.mjs";
@@ -297,15 +298,8 @@ export const DEFAULT_TIMEOUT_MINUTES = 30;
 const GRACE_MS = 5000;
 const minutesOf = (ms) => `${ms / 60_000} min`;
 
-/** Process groups of the shell commands running now: the CLI kills them when it is itself told to stop, since they do not share its group. */
-const liveGroups = new Set();
-const killGroup = (pid, signal) => {
-  try {
-    process.kill(-pid, signal);
-  } catch {
-    /* already gone */
-  }
-};
+/** The shell commands running now: the CLI kills them when it is itself told to stop, since they do not share its group. */
+const groups = processGroups();
 
 // Runs one command through the shell in `cwd`; its stdout and stderr both go to our stderr so a suite never pollutes the report on stdout. The shell
 // leads its own process group (`detached`), so a timeout reaches the test runner and its workers too, not only the shell: SIGTERM to the group at
@@ -316,29 +310,23 @@ export function runShell(command, cwd, timeoutMs) {
     let child;
     let timedOut = false;
     let settled = false;
-    let grace = null;
     const done = (status, signal) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      clearTimeout(grace);
-      if (child?.pid) {
-        if (timedOut) killGroup(child.pid, "SIGKILL");
-        liveGroups.delete(child.pid);
-      }
+      groups.release(child?.pid);
       resolve({ status, signal, timedOut });
     };
     const timer = setTimeout(() => {
       timedOut = true;
-      killGroup(child.pid, "SIGTERM");
-      grace = setTimeout(() => killGroup(child.pid, "SIGKILL"), GRACE_MS);
+      groups.terminate(child?.pid, GRACE_MS);
     }, timeoutMs);
     try {
       child = spawn(command, { shell: true, cwd, stdio: ["ignore", 2, 2], detached: true });
     } catch {
       return done(null, null);
     }
-    if (child.pid) liveGroups.add(child.pid);
+    groups.track(child.pid);
     child.once("error", () => done(null, null));
     child.once("close", (code, signal) => done(code, signal));
   });
@@ -602,7 +590,7 @@ if (isMain(import.meta.url)) {
   // The suites run in their own process groups, so a Ctrl-C or a cancelled CI job would not reach them: pass it on, then exit as the signal would.
   for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]]) {
     process.once(signal, () => {
-      for (const pid of liveGroups) killGroup(pid, "SIGKILL");
+      groups.killAll();
       process.exit(code);
     });
   }
