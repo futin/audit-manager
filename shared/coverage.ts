@@ -373,3 +373,58 @@ export type CoverageNext = {
   /** Only with status `range-too-large`, and then there are no numbers. */
   tooLarge?: RangeTooLarge;
 };
+
+// ---- current coverage ------------------------------------------------------------------------------------------------------------------------------
+
+/** The signals that say something about the repo now rather than about one audit. */
+export type CurrentSignal = Extract<SignalCode, 'missing_evidence' | 'stuck' | 'reassigned_unchanged'>;
+/** With `dim`: that dimension's files, and only its own auditors' reads. */
+export type CurrentFilesQuery = PageQuery & { dim?: string; q?: string; signal?: CurrentSignal; sort?: FileSort };
+
+/** Files per signal: what the files list holds once it is picked. A whole audit without evidence is in `runs.missing`, not here. */
+export type CurrentSignals = Record<CurrentSignal, number>;
+
+export type CurrentTotals = {
+  filesInScope: number;
+  filesTouched: number;
+  lines: number;
+  /** Lines of the current version that any audit of the window returned to an auditor. */
+  uniqueLines: number;
+  /** uniqueLines ÷ lines, null when lines is 0. */
+  coverage: number | null;
+  /** Evidence is missing, so the numerators are lower bounds. */
+  lowerBound: boolean;
+};
+
+/** One dimension's files, and what that dimension's own auditors have read of them. */
+export type CurrentDimension = CurrentTotals & {
+  dim: string;
+  /** Measured by a script: no auditor reads for it, and its numbers are zero. */
+  censusOnly: boolean;
+  /** The newest audit of the window that decided on this dimension's files. Null when none did, and then the numbers are zero. */
+  runId: string | null;
+  signals: CurrentSignals;
+};
+
+/**
+ * What has been read of the repo up to now: the window's deep audits added up. Each dimension's files come from the newest audit that decided on them, and
+ * each file counts at the version the newest audit that measured it saw, so an audit of some dimensions does not hide the others.
+ */
+export type CoverageCurrent = {
+  status: CoverageStatus;
+  /** The rejection or schema code. */
+  code: string | null;
+  /** The newest audit with evidence, whose saved plan `preview` is. Null when none has evidence. */
+  newestRunId: string | null;
+  /** The window, newest first. */
+  runs: { included: string[]; missing: MissingRun[] };
+  /** Older audits of the window left out because its evidence rows passed the server's limit. */
+  leftOut: number;
+  /** Null when no audit has evidence. */
+  totals: CurrentTotals | null;
+  dimensions: CurrentDimension[];
+  signals: CurrentSignals;
+  preview: PreviewSummary | null;
+  /** Only with status `range-too-large`: not even the newest audit fits, and there are no numbers. */
+  tooLarge?: RangeTooLarge;
+};

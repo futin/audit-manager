@@ -9,8 +9,9 @@ returned to each auditor, which were repeated or missed, what the ledger kept, a
 The reader can check the prediction with a local command that runs **zero agents**. A second paid audit is never part of acceptance.
 
 The first release, delivered as three PRs (section 8), includes capture, durable PostgreSQL history, planned versus actual, a file list and line
-explorer, anomaly filters, the preview, and a separate planning-only check. The same release supports comparing N completed deep audits,
-including those from improvement rounds.
+explorer, anomaly filters, the preview, and a separate planning-only check. The board answers two questions on two pages (decided 2026-12-22): **Coverage**
+shows what has been read of the repo up to now, the last 10 deep audits added up, with no date to choose, as State does for the scores. **Run › Reads** explains
+one audit. Comparing a chosen range of audits or the rounds of one improvement loop has no page: the per-run routes keep those selectors, the board sends none.
 One run is enough to find overlap within a run and predict reassignment. Observed cross-run recurrence needs distinct runs.
 No claim of comprehension, dollar savings, or future agent behavior follows from seeing a line returned.
 
@@ -319,51 +320,67 @@ the anchor, counting reused evidence once. Evaluate streaks before display filte
 absent file, uncertain version, changed bytes (including a later revert) or different outcome breaks the streak. Quick audits are outside
 the deep window. Do not infer a missing run from a date gap.
 
+**Current coverage** adds up the window: the 10 newest deep reports that are not imported. Two rules keep an audit of only some dimensions from hiding the
+others. A dimension's files are those its newest audit in the window decided on; an audit that did not cover the dimension says nothing about its files. A file
+counts at the version of the newest audit in the window that measured it, for every dimension that lists it, so a file that changed after a dimension read it is
+unread for that dimension until it is read again. The repo's files are the union of its dimensions' files, each counted once. A line is read when any audit of
+the window returned it at that version: for the repo to any auditor, for a dimension to that dimension's own auditors. Only accepted auditors and observed
+ranges count. A dimension no audit of the window covered is listed without numbers; `tests` is measured by a script and has no auditor reads.
+When the window holds more evidence rows than the limit (section 6), take the newest audits that fit and say how many were left out; with not even the newest
+fitting, answer `range-too-large`. An audit without evidence is named, and an audit without evidence or with a lost shard makes the numerators lower bounds.
+
+**Worked example.** Audit 1 covers bugs and security over `a.ts` (100 lines) and `b.ts` (50): bugs reads `a.ts` 1–60, security `a.ts` 61–80. Current: 80 of 150
+lines, bugs 60 of 150, security 20 of 150. `a.ts` then changes to 110 lines, and audit 2 covers security alone, over `a.ts` and `b.ts`, reading `a.ts` 1–10.
+Current: 10 of 160 lines and 1 of 2 files opened; security 10 of 160, last audit 2; bugs 0 of 160, last audit 1. Had `a.ts` not changed: 80 of 150, security 30.
+
 ## 6. Board and API
 
-Add Coverage beside State, Run and Trends in `RepoHeader`. Link from the Run summary's “reads” tile and preserve the selected run on return.
-**Mockups.** The approved design is three page boards, [Coverage](../../design/mockups/Coverage.dc.html) (the overview),
-[CoverageFile](../../design/mockups/CoverageFile.dc.html) (one file) and [CoverageNext](../../design/mockups/CoverageNext.dc.html) (Next run), plus the Coverage
-tab on the State, Run and Trends boards and the reads tile's frames under the [Run](../../design/mockups/Run.dc.html) board's page. Each state in items 1–7 is a
-frame with a stable id: a whole page where the page really differs, otherwise a strip that draws only the part that changes, and
-`test/client/fixtures/coverage-frames/<id>.json` holds the answers that frame draws. The user picked the layout on the design canvas on 2026-12-22: “bars and
-cards” for the overview, and the file and Next run pages as drawn. It replaces the sheet of sections picked on 2026-12-21. Every place this spec still overrides
-a board is an `AO` row in [`00-mock-audit.md`](../../design/mockups/00-mock-audit.md). UI tasks cite those boards and PR C ends with `/ui-verify` against them,
+Add Coverage beside State, Run and Trends in `RepoHeader`. The Run summary's “reads” tile opens Run › Reads on the same run.
+**Mockups.** The approved design is four page boards: [Coverage](../../design/mockups/Coverage.dc.html) (read so far),
+[RunReads](../../design/mockups/RunReads.dc.html) (one audit), [CoverageFile](../../design/mockups/CoverageFile.dc.html) (one file) and
+[CoverageNext](../../design/mockups/CoverageNext.dc.html) (Next run), plus the Coverage tab on the State, Run and Trends boards and the reads tile's frames
+under the [Run](../../design/mockups/Run.dc.html) board's page. Each state in items 1–8 is a frame with a stable id: a whole page where the page really differs,
+otherwise a strip that draws only the part that changes, and `test/client/fixtures/coverage-frames/<id>.json` holds the answers that frame draws. The user
+picked the layout on the design canvas on 2026-12-22, in two steps: “bars and cards” with the file and Next run pages, then Coverage as the current picture
+without a date, with the page of one audit moved under Run. It replaces the sheet of sections picked on 2026-12-21. Every place this spec still overrides a
+board is an `AO` row in [`00-mock-audit.md`](../../design/mockups/00-mock-audit.md). UI tasks cite those boards and PR C ends with `/ui-verify` against them,
 frame by frame.
 
 The following describes behavior and information requirements. Preserve keyboard access, responsive use and text equivalents for colors.
 
-**Layout.** Coverage is one route with three sub-views under the shared header, each with its own
-hash so back navigation works. The overview (the default) stacks summary, plan versus actual and the files list. Opening a file puts the
-one-file view in place of everything below the header; “‹ Files” returns to the list with its filters, sort, loaded pages and scroll
-position. “Open preview ›” puts Next run there, and `/next` is requested only then. Header filters stay in the query across all three.
+**Layout.** Two pages, each with its own hash and the same two sub-views under its header, so back navigation works. Coverage stacks read so far, by dimension,
+next deep audit and the files list. Run › Reads, under the Run tab with a “‹ Run” chip, stacks summary, plan versus actual and the files list. Opening a file
+puts the one-file view in place of everything below the header; “‹ Files” returns to the list with its filters, sort, loaded pages and scroll position. “See the
+plan ›” on Coverage and “What it planned next ›” on Reads put Next run there, and `/next` is requested only then. A file or a plan opened from Coverage has
+Coverage's header and no date; opened from Reads it keeps that audit's date and filters, and its counts are that audit's.
 
-**Two read numbers.** A read number on Coverage is *observed* (lines a transcript shows were returned to an auditor) unless it is labelled
+**Two read numbers.** A read number on Coverage or Reads is *observed* (lines a transcript shows were returned to an auditor) unless it is labelled
 ledger credit. The State card's read share and the Run report card's ledger stay *ledger credit*: files the 50% rule credits. Never print
-one under the other's label. Coverage shows ledger credit in two places, both labelled: the plan cards' “ledger credit” beside “observed”,
+one under the other's label. Reads shows ledger credit in two places, both labelled: the plan cards' “ledger credit” beside “observed”,
 and the files list's credit column. The reads tile's tooltip says which of the two it is.
 
-1. **Header.** Project, anchor run, date and commit. Single run, last N deep runs (1–50), or improvement loop.
-   Default to the newest non-imported deep report, including one missing local evidence. Never silently substitute an older run.
-   Resolve an absent anchor from the existing run list. With none eligible show “No deep audits yet” without requesting coverage.
-   Explicit quick or imported links show “Summary only” and the existing report link. Missing local data shows “No local read history”.
-   Show “8 of 10 runs have evidence” only for a range of more than one run: green when every run has it, amber otherwise. Beside an
-   amber pill, “2 missing ›” opens a line under the header naming each missing run by day and time, linked to its Run page. A reused
-   round counts once. N is typed into the “Last N deep” segment (1–50, default 10). “Loop” opens a menu of the loops that include the
-   anchor; with none it is disabled and its tooltip reads “No improvement loop includes this run”. Filters for dimension, shard/agent,
-   confidence and versions; “+ retries” and “+ verification” are the contract's `attempts` and `verification` and stand in for a role filter.
-2. **Summary.** Evidence completeness first, touched/in-scope files, unique/eligible lines, repeats/total occurrences, assigned without reads,
-   usage, anomalies and a visible Next run summary. Selecting a metric explains its denominator and opens the corresponding rows:
+1. **Coverage, the current picture.** The header names the project and scope: no run, date, range, loop or version control. *Read so far* prints the share of
+   all lines read, with lines and files opened as counts, files never opened, and which audits are added up (“the last 10 deep audits together, 1 Dec to 17
+   Dec”; one: “one deep audit, 17 Dec”). A pill says how many of them have evidence, green when all do; beside an amber one, “2 missing ›” opens a line naming
+   each by day and time, linked to its Run page, a pending or rejected one followed by “· waiting” or “· rejected”. With lower bounds numerators read “≥ N” and
+   files never opened become “files with no read known”. A line of text says that a file changed after it was read counts as unread again, and before it, when
+   audits were left out for size, how many. *By dimension* lists each dimension's share, lines, files opened and last audit, least read first, `tests` last
+   (“Counted by a script, not read by an auditor.”) and an uncovered dimension as “Not part of the last 10 deep audits.”. Picking a dimension filters the files
+   list and its chips' counts, and leaves the numbers above it. *Next deep audit* is one line from the newest audit's saved plan, or the reason there is none.
+2. **Run › Reads header.** Project, run chip with ‹ ›, commit and tree state. Runs offered: deep reports that are not imported, one missing local evidence
+   included. Never silently substitute another run. Explicit quick or imported links show “Summary only” and the report link. Filters for dimension, shard/agent
+   and confidence; “+ retries” and “+ verification” are the contract's `attempts` and `verification` and stand in for a role filter.
+3. **Reads summary.** Evidence completeness first, touched/in-scope files, unique/eligible lines, repeats/total occurrences, assigned without reads,
+   usage and anomalies. Selecting a metric explains its denominator and opens the corresponding rows:
    each metric is a button that opens one line under its bar naming the denominator and what it leaves out, and sets the files list to
    match (touched and unique lines: lowest coverage first; repeats: most repeats first; assigned without reads: that signal). Usage opens
-   no rows. The repeats bar is drawn in section 5's four parts (within an agent, between agents of a dimension, across dimensions, across
-   runs; the last only for a range of more than one run), each named with its count in text.
+   no rows. The repeats bar is drawn in section 5's first three parts (within an agent, between agents of a dimension, across
+   dimensions), each named with its count in text.
    With incomplete evidence the banner turns amber (“Evidence incomplete. 12 of 14 expected shards have accepted transcripts. Counts below
    are lower bounds.”) and its “2 missing ›” link sets the files list to the missing-evidence signal. Numerators then read “≥ N”, repeats
    show a count and no percentage, and assigned without reads counts only targets whose shard has a complete trace, reading “14 of 296
-   targets with a trace”. A range whose runs do not all have evidence reads “Evidence incomplete. 8 of 10 runs have evidence. Counts below are lower bounds.”
-   instead; its missing runs are named by the header's line, so the banner has no link of its own.
-3. **Plan versus actual.** Per dimension and shard show assigned files and charge, dispatched bytes, trace state, unique lines, repeats,
+   targets with a trace”.
+4. **Reads plan versus actual.** Per dimension and shard show assigned files and charge, dispatched bytes, trace state, unique lines, repeats,
    incidental lines, missed targets, token breakdown and parent Session link when available. Expand to files. Show ledger credit alongside
    observed reads. Never compare a capped budget to uncapped coverage as if they were interchangeable.
    One card per dimension, its shards as chips with their trace state. The plan line reads “N files · U units in K shards”. Its bar is
@@ -373,12 +390,12 @@ and the files list's credit column. The reads tile's tooltip says which of the t
    repeats, incidental lines, missed targets, tokens (input, cache read, cache write, output), other attempts, and its agent's Session
    link when known. The card's own “Session ›” opens the run's parent session. Selecting a card sets the header's dimension filter,
    which filters the files list.
-4. **Files.** One searchable, sortable flat list; no tree in this release (a path search covers a folder). Columns: file, a strip of
-   its line bands, lines, coverage, calls, repeat count, plan (dimension · shard), actual credit and next decision. Runs appears for a
-   range of more than one run, a short version tag when a path has more than one listed version, and a signal chip adds that signal's
-   reason as a last column, in place of the strip. The strip is 40 equal slices of the file (one per line under 40 lines), each showing the bucket most of its
+5. **Files.** One searchable, sortable flat list; no tree in this release (a path search covers a folder). On Reads the columns are file, a strip of
+   its line bands, lines, coverage, calls, repeat count, plan (dimension · shard), actual credit and next decision, all signals are chips and the largest repeat
+   count comes first. On Coverage they are file, strip, lines, read, never read (“no read” with lower bounds), audits that read it and next decision, least read
+   first, with chips for missing evidence, stuck and reassigned unchanged. A signal chip adds that signal's reason as a last column, in place of the strip. The
+   strip is 40 equal slices of the file (one per line under 40 lines), each showing the bucket most of its
    lines fall in, ties to the lower count. Unknown lines (below) are a bucket of their own, drawn plain, that wins a tie.
-   Default to largest repeat count. Pin incomplete evidence and missed targets via filter chips.
    The list loads 100 rows; “Show 100 more” appends the next page under a “100 of 530” count, reads “Show 30 more” when fewer remain and
    goes when the list is complete. Preserve back navigation.
    A file opens whole: every line in order, the read count beside its line number and the line tinted by frequency bucket
@@ -389,7 +406,7 @@ and the files list's credit column. The reads tile's tooltip says which of the t
    short gap in a long file stays visible; a row is unknown only when all its lines are. Jump to the previous or next unread line and
    the next re-read line; the unread jumps skip unknown lines.
    Hovering a line shows a one-line tooltip: the count, then each reader with its own count when above one (“read 4× · security · 1 ×3,
-   fe-be · 1”), at most three readers then “+n”, and “· N runs” for a range of more than one run; no popover. A line's repeats are always
+   fe-be · 1”), at most three readers then “+n”, and “· N audits” when opened from Coverage; no popover. A line's repeats are always
    its count less one, so the tooltip does not restate them. Lines are selected in three ways: dragging over line numbers, clicking one and
    Shift-clicking another, or typing a line or a range (“500”, “500-620”) into the toolbar's “Go to line”, which also scrolls there. A selection lists its
    individual events below the file: agent, role, lines, confidence, run and assigned reason; “Clear selection” closes the list.
@@ -399,7 +416,7 @@ and the files list's credit column. The reads tile's tooltip says which of the t
    in the viewer, the rail or the strip. A line whose reads are all inferred (only with `confidence=both`) shows `~N×` and “inferred” in
    its tooltip. The five tints are theme tokens defined for every board theme, the count text at 4.5:1 or better on every cell, the
    hatched one included.
-5. **Source.** Line numbers, counts and tints work from the database alone. The code column comes from the server's `/file/source` (read-only contract below):
+6. **Source.** Line numbers, counts and tints work from the database alone. The code column comes from the server's `/file/source` (read-only contract below):
    the server takes the repository from the registered row, the commit from the report of the run that holds the version (in a range that may be an older run
    than the anchor) and the relative path from the evidence database's file record, never from a client string, and reads the blob with `git cat-file blob
    <commit>:<path>` on the read-only project mount. It runs git through the skill's `gitSafe` (fsmonitor, hooks, signatures and the repo's own filter drivers
@@ -411,26 +428,26 @@ and the files list's credit column. The reads tile's tooltip says which of the t
    file in the browser, compare its raw SHA-256 before rendering, no upload, no persisted handle; when the picked bytes match another stored version of that
    path, offer to open that version. That fallback needs a secure context: outside one (the plain-HTTP tailnet URL) show “Source preview needs localhost or
    HTTPS” instead of the picker. Line numbers and counts still work.
-6. **Next run.** Always tied to the anchor, independent of history filters. Show assumptions, comparison status if available,
+7. **Next run.** From Coverage the newest audit's saved plan; from Reads that of the audit on the page, independent of its filters. Show assumptions, comparison
+   status if available,
    seven totals, sharded charge, overlap, per-file transition and verification command. A prominent warning explains unavailable previews.
    The verification CLI is read-only and shows its result in the terminal. The board compares actual later plans only if stored inputs match.
    An unavailable preview keeps the assumptions and the command and puts one warning with the stored reason in place of the totals and
-   transitions; no zeros. Comparison status is a pill beside the assumptions, drawn only when a later deep run's actual plan has the same
+   transitions; no zeros. Comparison status is a pill beside the assumptions, on a plan opened from Reads, drawn only when a later deep run's actual plan has
+   the same
    input digest: “Matches the run of <day>” or “Differs from the run of <day> · N files”. When several later runs match, the earliest is
    compared. The transitions line also counts the picked files that have no earlier ledger entry in their dimension.
-7. **States.** A 503 (`busy`, `unavailable`, `not-configured`) takes the place of everything below the header with its message and Retry, as the
+8. **States.** Items for one audit are Reads'; Coverage's follow. A 503 (`busy`, `unavailable`, `not-configured`) takes the place of everything below the header
+   with its message and Retry, as the
    board's API-down notice does; a 503 wins over every state below. A run whose package is still in `pending/` shows “Evidence for this
    run is waiting to be ingested.” with Retry; a rejected one shows one red notice, “This run's evidence was rejected (<code>). Reports,
    grades and scheduling are unaffected.”, and no Retry. An unsupported schema shows one red notice, “The evidence database has an
    unsupported schema (<code>). Reports, grades and scheduling are unaffected.”, and no Retry. An ingested run answers normally even when a
    later package naming it is pending or rejected; the summary then carries that package's state and the header shows one line under it
-   (“An evidence update for this run is waiting to be ingested.” or “An evidence update for this run was rejected (<code>).”). In the
-   header's pill and its missing-run line a pending or rejected run counts as missing, its day followed by “· waiting” or “· rejected”. “Anchor comparison
-   unavailable” takes the place of the summary totals for a
-   range whose anchor has no evidence; the included and missing run counts stay. While it does, signals that name a file are counted and listed only with
-   `versions=all` (§5); signals about a whole or missing run stay. A range over the row limit (`range-too-large`, contract below) shows a notice in place of
-   everything below the header that names how many of the newest runs fit. For a last-N range it offers that range; for a loop, or when none fits, it offers nothing,
-   since the newest runs of a loop need not be the newest runs of the project.
+   (“An evidence update for this run is waiting to be ingested.” or “An evidence update for this run was rejected (<code>).”). One audit
+   over the row limit says so and links its report. On Coverage: with no deep audit “No deep audits yet”, and nothing is requested; when no audit of the window
+   has evidence, “No local read history”, or “Evidence is waiting to be ingested.” with Retry when a package is pending, or the red rejected notice when one was
+   rejected and none is pending; the red unsupported-schema notice; and “The newest audit holds too much evidence to read at once.” when not even that one fits.
 
 ### Read-only contract
 
@@ -443,10 +460,17 @@ Reject conflicting single-agent and shard selectors. Bind all values. Explicitly
 | Suffix | Result |
 |---|---|
 | none | Status, included and missing run ids, version counts, totals, signal counts, shard rows, available loops, preview summary and verification command |
-| `/files` | Bounded page of files with counts, strip (§6.4), decision, credit and next reason. Query by path substring, signal, sort and offset. |
+| `/files` | Bounded page of files with counts, strip (item 5), decision, credit and next reason. Query by path substring, signal, sort and offset. |
 | `/file` | Every band of the selected path/version with its readers (§5), the file's evidence state, and ledger history. Page events by intersecting range with `lo` and `hi`. Exclude source and raw tool data. |
-| `/file/source` | The selected version's bytes as `text/plain`, or a typed state (§6.5). Takes the file's version key only; never a path. |
-| `/next` | Anchor assumptions, decision totals, the count of picked files with no earlier ledger entry, the comparison with a later run when one matches (§6.6: its run id, match or differ, differing file count), filtered page of current → next transitions, shard and cause. |
+| `/file/source` | The selected version's bytes as `text/plain`, or a typed state (item 6). Takes the file's version key only; never a path. |
+| `/next` | Anchor assumptions, decision totals, the count of picked files with no earlier ledger entry, the comparison with a later run when one matches (item 7: its run id, match or differ, differing file count), filtered page of current → next transitions, shard and cause. |
+
+Current coverage has its own routes, declared before `:runId`, since no run is selected: `GET /api/rows/:id/coverage/current` answers `CoverageCurrent` (section
+5, no parameters), and `/current/files`, `/current/file` and `/current/file/source` answer the same types as their per-run namesakes over the window.
+`/current/files` takes `dim`, `signal` (the three of item 5), `q`, `sort`, `offset` and `limit`; its rows' `runs` counts the audits that read the file and its
+signals count files. `/current/file` takes the version key, `lo`, `hi` and the page. Coverage asks `/next` for the answer's `newestRunId`. The row limit, gate,
+deadline and 503 codes are those below. The board uses the per-run routes with a single run only; `last`, `loop` and `versions` stay in the contract for other
+readers.
 
 Return 400 on invalid filters, 404 on unknown row/run/file, 200 with typed missing, partial, pending, rejected, `unsupported-schema` or
 `range-too-large` states for known runs (stale is a state of the preview, not of the coverage),

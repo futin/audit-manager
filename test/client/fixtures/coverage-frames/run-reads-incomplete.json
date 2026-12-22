@@ -4,7 +4,7 @@
   "board": "Run",
   "shows": "Incomplete evidence: a lower bound, no repeat share.",
   "themes": ["daylight","midnight"],
-  "extends": "coverage-incomplete",
+  "extends": "reads-incomplete",
   "run": "20261217T133200-6fbdf34",
   "query": "",
   "request": "answered",

@@ -4,7 +4,7 @@
   "board": "Run",
   "shows": "The package has not been ingested yet.",
   "themes": ["daylight"],
-  "extends": "coverage-pending",
+  "extends": "reads-pending",
   "run": "20261217T133200-6fbdf34",
   "query": "",
   "request": "answered",

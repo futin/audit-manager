@@ -4,7 +4,7 @@
   "board": "Run",
   "shows": "The package was rejected.",
   "themes": ["daylight","midnight"],
-  "extends": "coverage-rejected",
+  "extends": "reads-rejected",
   "run": "20261217T133200-6fbdf34",
   "query": "",
   "request": "answered",

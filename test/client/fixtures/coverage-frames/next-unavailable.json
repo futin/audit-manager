@@ -2,10 +2,10 @@
   "frame": "next-unavailable",
   "view": "next",
   "board": "CoverageNext",
-  "shows": "No preview was saved: the reason in place of totals and files. The command stays.",
+  "shows": "No plan was saved: the reason in place of totals and files. The command stays.",
   "themes": ["daylight","midnight"],
   "extends": "next-available",
-  "run": "20261217T133200-6fbdf34",
+  "run": null,
   "query": "",
   "request": "answered",
   "responses": {

@@ -2,24 +2,90 @@
   "frame": "file-selection",
   "view": "file",
   "board": "CoverageFile",
-  "shows": "The page: lines 2,679–2,688 selected, their reads listed below.",
+  "shows": "The page, opened from Coverage: lines 2,679–2,688 selected, their reads listed below.",
   "themes": ["daylight","midnight"],
   "extends": "file-read",
-  "run": "20261217T133200-6fbdf34",
+  "run": null,
   "query": "lo=2679&hi=2688",
   "request": "answered",
   "responses": {
+    "summary": null,
     "file": {
+      "bands": [
+        {"lo":1,"hi":400,"occurrences":3,"runs":1,"readers":[{"reader":"security · 1","occurrences":2},{"reader":"fe-be · 1","occurrences":1}],"inferred":false},
+        {"lo":401,"hi":800,"occurrences":2,"runs":1,"readers":[{"reader":"fe-be · 1","occurrences":1},{"reader":"security · 1","occurrences":1}],"inferred":false},
+        {"lo":801,"hi":1221,"occurrences":2,"runs":1,"readers":[{"reader":"bugs · 2","occurrences":1},{"reader":"security · 1","occurrences":1}],"inferred":false},
+        {"lo":1222,"hi":1500,"occurrences":1,"runs":1,"readers":[{"reader":"security · 1","occurrences":1}],"inferred":false},
+        {"lo":1501,"hi":1600,"occurrences":0,"runs":0,"readers":[],"inferred":false},
+        {"lo":1601,"hi":1720,"occurrences":1,"runs":1,"readers":[{"reader":"security · 1","occurrences":1}],"inferred":false},
+        {"lo":1721,"hi":1900,"occurrences":0,"runs":0,"readers":[],"inferred":false},
+        {"lo":1901,"hi":2399,"occurrences":1,"runs":1,"readers":[{"reader":"security · 1","occurrences":1}],"inferred":false},
+        {"lo":2400,"hi":2649,"occurrences":2,"runs":2,"readers":[{"reader":"security · 1","occurrences":2}],"inferred":false},
+        {"lo":2650,"hi":2669,"occurrences":3,"runs":2,"readers":[{"reader":"security · 1","occurrences":3}],"inferred":false},
+        {"lo":2670,"hi":2673,"occurrences":8,"runs":2,"readers":[{"reader":"bugs · 2","occurrences":5},{"reader":"security · 1","occurrences":3}],"inferred":false},
+        {"lo":2674,"hi":2678,"occurrences":13,"runs":2,"readers":[{"reader":"bugs · 2","occurrences":9},{"reader":"security · 1","occurrences":3},{"reader":"fe-be · 1","occurrences":1}],"inferred":false},
+        {"lo":2679,"hi":2684,"occurrences":7,"runs":2,"readers":[{"reader":"security · 1","occurrences":4},{"reader":"bugs · 2","occurrences":1},{"reader":"fe-be · 1","occurrences":1},{"reader":"runtime · 1","occurrences":1}],"inferred":false},
+        {"lo":2685,"hi":2688,"occurrences":6,"runs":2,"readers":[{"reader":"security · 1","occurrences":4},{"reader":"bugs · 2","occurrences":1},{"reader":"fe-be · 1","occurrences":1}],"inferred":false},
+        {"lo":2689,"hi":2698,"occurrences":4,"runs":2,"readers":[{"reader":"security · 1","occurrences":2},{"reader":"bugs · 2","occurrences":1},{"reader":"fe-be · 1","occurrences":1}],"inferred":false},
+        {"lo":2699,"hi":2706,"occurrences":0,"runs":0,"readers":[],"inferred":false},
+        {"lo":2707,"hi":2900,"occurrences":1,"runs":1,"readers":[{"reader":"security · 1","occurrences":1}],"inferred":false},
+        {"lo":2901,"hi":3214,"occurrences":0,"runs":0,"readers":[],"inferred":false},
+        {"lo":3215,"hi":3806,"occurrences":1,"runs":1,"readers":[{"reader":"security · 1","occurrences":1}],"inferred":false},
+        {"lo":3807,"hi":4000,"occurrences":0,"runs":0,"readers":[],"inferred":false}
+      ],
       "events": {
         "items": [
           {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_06","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2400,"hi":2688,"reason":"unread","timestamp":"2026-12-17T13:41:10.000Z"},
           {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_07","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2650,"hi":2698,"reason":"unread","timestamp":"2026-12-17T13:42:10.000Z"},
           {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_08","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2679,"hi":2688,"reason":"unread","timestamp":"2026-12-17T13:43:10.000Z"},
-          {"runId":"20261217T133200-6fbdf34","agentId":"a-fe-be-1","toolId":"toolu_12","reader":"fe-be · 1","role":"auditor","dim":"fe-be","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2674,"hi":2698,"reason":null,"timestamp":"2026-12-17T13:47:10.000Z"}
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-fe-be-1","toolId":"toolu_12","reader":"fe-be · 1","role":"auditor","dim":"fe-be","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2674,"hi":2698,"reason":null,"timestamp":"2026-12-17T13:47:10.000Z"},
+          {"runId":"20261216T081000-b81c2e0","agentId":"a-security-1","toolId":"toolu_r1","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2400,"hi":2698,"reason":"unread","timestamp":"2026-12-16T08:14:10.000Z"},
+          {"runId":"20261216T081000-b81c2e0","agentId":"a-bugs-2","toolId":"toolu_r2","reader":"bugs · 2","role":"auditor","dim":"bugs","shard":2,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2679,"hi":2698,"reason":null,"timestamp":"2026-12-16T08:14:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-runtime-1","toolId":"toolu_23","reader":"runtime · 1","role":"auditor","dim":"runtime","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2679,"hi":2684,"reason":null,"timestamp":"2026-12-17T13:58:10.000Z"}
         ],
-        "total": 4,
+        "total": 7,
         "offset": 0,
         "limit": 100
+      }
+    },
+    "current": {
+      "status": "ok",
+      "code": null,
+      "newestRunId": "20261217T133200-6fbdf34",
+      "runs": {
+        "included": [
+          "20261217T133200-6fbdf34",
+          "20261216T081000-b81c2e0",
+          "20261214T170500-4da90c1",
+          "20261212T102000-93fe11d",
+          "20261211T154500-0c77ab2",
+          "20261209T090200-5ee4f09",
+          "20261207T123100-e2b6d73",
+          "20261205T075000-71a0c5f",
+          "20261203T162200-c9d8e14",
+          "20261201T111400-2f63b90"
+        ],
+        "missing": []
+      },
+      "leftOut": 0,
+      "totals": {"filesInScope":530,"filesTouched":524,"lines":62480,"uniqueLines":51900,"coverage":0.8307,"lowerBound":false},
+      "dimensions": [
+        {"dim":"bugs","signals":{"missing_evidence":0,"stuck":3,"reassigned_unchanged":41},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":398,"filesTouched":309,"lines":52310,"uniqueLines":33480,"coverage":0.64,"lowerBound":false},
+        {"dim":"runtime","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":140,"filesTouched":121,"lines":19760,"uniqueLines":14230,"coverage":0.7201,"lowerBound":false},
+        {"dim":"docs","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":61,"filesTouched":52,"lines":8940,"uniqueLines":6480,"coverage":0.7248,"lowerBound":false},
+        {"dim":"architecture","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":9},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":214,"filesTouched":201,"lines":30420,"uniqueLines":25110,"coverage":0.8254,"lowerBound":false},
+        {"dim":"security","signals":{"missing_evidence":0,"stuck":1,"reassigned_unchanged":14},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":286,"filesTouched":284,"lines":38640,"uniqueLines":31900,"coverage":0.8256,"lowerBound":false},
+        {"dim":"fe-be","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":168,"filesTouched":161,"lines":24880,"uniqueLines":21640,"coverage":0.8698,"lowerBound":false},
+        {"dim":"db","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"censusOnly":false,"runId":"20261214T170500-4da90c1","filesInScope":22,"filesTouched":22,"lines":2410,"uniqueLines":2310,"coverage":0.9585,"lowerBound":false},
+        {"dim":"tests","censusOnly":true,"signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"runId":"20261217T133200-6fbdf34","filesInScope":0,"filesTouched":0,"lines":0,"uniqueLines":0,"coverage":null,"lowerBound":false}
+      ],
+      "signals": {"missing_evidence":0,"stuck":4,"reassigned_unchanged":64},
+      "preview": {
+        "status": "available",
+        "reasons": [],
+        "totals": {"changed":0,"dependents":0,"unread":58,"stale":0,"sample":38,"deferred":12,"skipped":1104},
+        "files": 96,
+        "shards": 3
       }
     }
   }

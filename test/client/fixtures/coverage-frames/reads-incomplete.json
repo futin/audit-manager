@@ -1,7 +1,7 @@
 {
-  "frame": "coverage-incomplete",
-  "view": "coverage",
-  "board": "Coverage",
+  "frame": "reads-incomplete",
+  "view": "reads",
+  "board": "RunReads",
   "shows": "The page with two shards without a trace: lower bounds and unknown lines.",
   "themes": ["daylight","midnight"],
   "run": "20261217T133200-6fbdf34",

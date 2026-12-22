@@ -1,20 +1,20 @@
 {
-  "frame": "coverage-too-large-none",
-  "view": "coverage",
-  "board": "Coverage",
-  "shows": "Not even one run fits.",
+  "frame": "reads-no-history",
+  "view": "reads",
+  "board": "RunReads",
+  "shows": "No evidence on this machine. The run stays selected.",
   "themes": ["daylight"],
   "run": "20261217T133200-6fbdf34",
-  "query": "last=10",
+  "query": "",
   "request": "answered",
   "responses": {
     "summary": {
-      "status": "range-too-large",
-      "code": "range-too-large",
+      "status": "missing",
+      "code": null,
       "update": null,
       "anchorRunId": "20261217T133200-6fbdf34",
-      "runs": {"included":[],"missing":[]},
-      "comparison": "available",
+      "runs": {"included":[],"missing":[{"runId":"20261217T133200-6fbdf34","round":null,"file":null,"state":"missing","code":null}]},
+      "comparison": "anchor-unavailable",
       "versions": {"listed":0,"paths":0,"changedPaths":0,"excludedFiles":0},
       "totals": null,
       "outsideScope": {"files":0,"calls":0,"occurrences":0,"uniqueLines":0},
@@ -24,7 +24,7 @@
       "usage": {"input":0,"cacheRead":0,"cacheCreation":0,"output":0,"agents":0,"agentsWithoutUsage":0,"partial":false},
       "allAttemptUsage": {"input":0,"cacheRead":0,"cacheCreation":0,"output":0,"agents":0,"agentsWithoutUsage":0,"partial":false},
       "signals": {
-        "missing_evidence": 0,
+        "missing_evidence": 1,
         "assigned_no_read": 0,
         "overlap": 0,
         "repeated_within_agent": 0,
@@ -35,10 +35,9 @@
       },
       "dimensions": [],
       "parentSession": null,
-      "loops": [{"loopId":"20261211T150000-bugs-93fe11d","rounds":5},{"loopId":"20261203T160000-security-2f63b90","rounds":9}],
+      "loops": [],
       "preview": null,
-      "verificationCommand": null,
-      "tooLarge": {"rows":201004,"limit":200000,"runs":10,"fit":0}
+      "verificationCommand": null
     }
   }
 }

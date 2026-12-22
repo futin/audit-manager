@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { CoverageFile, CoverageFiles, CoverageNext, CoverageSource, CoverageSummary } from '../../../shared/coverage';
+import type { CoverageCurrent, CoverageFile, CoverageFiles, CoverageNext, CoverageSource, CoverageSummary } from '../../../shared/coverage';
 
 /**
  * The data behind every frame of the Coverage mocks: `coverage-frames/<frame id>.json` holds the API answers the frame with that id draws in
@@ -8,6 +8,9 @@ import type { CoverageFile, CoverageFiles, CoverageNext, CoverageSource, Coverag
  * frame's file.
  */
 export type FrameResponses = {
+  /** What has been read up to now: Coverage and the pages opened from it. */
+  current?: CoverageCurrent;
+  /** One audit: Run › Reads, the pages opened from it and the Run page's tile. */
   summary?: CoverageSummary;
   /** The list's loaded pages, in order. */
   files?: CoverageFiles[];
@@ -19,12 +22,12 @@ export type FrameResponses = {
 
 export type CoverageFrame = {
   frame: string;
-  view: 'coverage' | 'file' | 'next' | 'run';
-  board: 'Coverage' | 'CoverageFile' | 'CoverageNext' | 'Run';
+  view: 'coverage' | 'reads' | 'file' | 'next' | 'run';
+  board: 'Coverage' | 'RunReads' | 'CoverageFile' | 'CoverageNext' | 'Run';
   /** What the frame shows, control state included: an open menu or a hovered line is in the words, not in the answers. */
   shows: string;
   themes: ('daylight' | 'midnight')[];
-  /** The selected run, null for a repo with no deep audit. */
+  /** The run in the address; null on Coverage and the pages opened from it, which name no run. */
   run: string | null;
   /** The filters the hash carries. */
   query: string;
@@ -36,7 +39,7 @@ export type CoverageFrame = {
   responses: FrameResponses;
 };
 
-/** A frame as stored: with `extends`, `responses` holds only what differs from that frame's; an object answer lists only its changed fields. */
+/** A frame as stored: with `extends`, `responses` holds only what differs from that frame's; an object answer lists only its changed fields and `null` drops one. */
 type StoredFrame = Omit<CoverageFrame, 'responses'> & { extends?: string; responses: Record<string, unknown> };
 
 export const FRAMES_DIR = join(__dirname, 'coverage-frames');
@@ -55,7 +58,8 @@ export const loadFrame = (id: string): CoverageFrame => {
   for (const [name, value] of Object.entries(frame.responses)) {
     const under = responses[name];
     // `source` is one answer or another, never a mix of two.
-    responses[name] = name !== 'source' && isFields(under) && isFields(value) ? { ...under, ...value } : value;
+    if (value === null) delete responses[name];
+    else responses[name] = name !== 'source' && isFields(under) && isFields(value) ? { ...under, ...value } : value;
   }
   return { ...frame, responses: responses as FrameResponses };
 };

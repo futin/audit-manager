@@ -12,7 +12,7 @@ import { type CoverageFrame, frameIds, loadFrame } from '../client/fixtures/cove
  * app look wrong, or a wrong one look correct.
  */
 const ROOT = join(__dirname, '..', '..');
-const BOARDS = ['Coverage', 'CoverageFile', 'CoverageNext', 'Run'] as const;
+const BOARDS = ['Coverage', 'RunReads', 'CoverageFile', 'CoverageNext', 'Run'] as const;
 const DARK = '-dark';
 
 const frames = frameIds().map(loadFrame);
@@ -76,10 +76,10 @@ describe('coverage frames', () => {
   });
 
   it('would report a fixture with a field missing or misspelt', () => {
-    const [frame] = frames.filter((f) => f.frame === 'coverage-complete');
+    const [frame] = frames.filter((f) => f.frame === 'reads-complete');
     const { status, ...rest } = frame.responses.summary!;
     const broken = { ...frame, responses: { summary: { ...rest, state: status } } } as unknown as CoverageFrame;
-    expect(typeErrors([broken])).toEqual([expect.stringMatching(/^coverage-complete: .*state/)]);
+    expect(typeErrors([broken])).toEqual([expect.stringMatching(/^reads-complete: .*state/)]);
   });
 
   it.each(frames.flatMap((frame) => drawnIds(frame).map((id) => [id, frame] as const)))('draws in %s the numbers of its fixture', (id, frame) => {

@@ -2,67 +2,13 @@
   "frame": "file-unknown-run",
   "view": "file",
   "board": "CoverageFile",
-  "shows": "A run of the range has no evidence.",
+  "shows": "From Coverage: one of the audits has no evidence.",
   "themes": ["daylight"],
-  "extends": "file-read",
-  "run": "20261217T133200-6fbdf34",
-  "query": "last=10",
+  "extends": "file-selection",
+  "run": null,
+  "query": "",
   "request": "answered",
   "responses": {
-    "summary": {
-      "status": "partial",
-      "runs": {
-        "included": [
-          "20261201T111400-2f63b90",
-          "20261203T162200-c9d8e14",
-          "20261207T123100-e2b6d73",
-          "20261209T090200-5ee4f09",
-          "20261211T154500-0c77ab2",
-          "20261214T170500-4da90c1",
-          "20261216T081000-b81c2e0",
-          "20261217T133200-6fbdf34"
-        ],
-        "missing": [
-          {"runId":"20261205T075000-71a0c5f","round":null,"file":null,"state":"pending","code":null},
-          {"runId":"20261212T102000-93fe11d","round":null,"file":null,"state":"missing","code":null}
-        ]
-      },
-      "totals": {
-        "filesInScope": 530,
-        "filesTouched": 471,
-        "lines": 62480,
-        "uniqueLines": 49300,
-        "occurrences": 138900,
-        "repeated": 89600,
-        "repeats": {"withinAgent":31600,"betweenAgents":8100,"acrossDimensions":14700,"acrossRuns":35200},
-        "linesRepeated": 54656,
-        "coverage": 0.7891,
-        "repeatShare": null,
-        "lowerBound": true,
-        "calls": 7930,
-        "failedCalls": 21,
-        "unsupportedCalls": 9,
-        "agents": 110,
-        "runs": 8,
-        "assignedWithoutRead": {"count":14,"targetsWithTrace":318,"targets":318},
-        "shards": {"expected":14,"complete":14}
-      },
-      "otherVersions": {"files":212,"calls":3140,"occurrences":96400,"uniqueLines":51800},
-      "excluded": {"retryAgents":21,"skepticAgents":107,"inferredFragments":160},
-      "usage": {"input":192000,"cacheRead":27800000,"cacheCreation":2950000,"output":940000,"agents":110,"agentsWithoutUsage":0,"partial":true},
-      "allAttemptUsage": {"input":310000,"cacheRead":32900000,"cacheCreation":3520000,"output":1170000,"agents":212,"agentsWithoutUsage":0,"partial":true},
-      "signals": {
-        "missing_evidence": 2,
-        "assigned_no_read": 14,
-        "overlap": 15,
-        "repeated_within_agent": 74,
-        "outside_assignment": 260,
-        "ledger_discrepancy": 6,
-        "reassigned_unchanged": 51,
-        "stuck": 2
-      },
-      "loops": [{"loopId":"20261211T150000-bugs-93fe11d","rounds":5},{"loopId":"20261203T160000-security-2f63b90","rounds":9}]
-    },
     "file": {
       "status": "partial",
       "evidence": {
@@ -91,7 +37,67 @@
         {"lo":2901,"hi":3214,"occurrences":null,"runs":0,"readers":[],"inferred":false},
         {"lo":3215,"hi":3806,"occurrences":1,"runs":1,"readers":[{"reader":"security · 1","occurrences":1}],"inferred":false},
         {"lo":3807,"hi":4000,"occurrences":null,"runs":0,"readers":[],"inferred":false}
-      ]
+      ],
+      "events": {
+        "items": [
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_01","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":1,"hi":800,"reason":"unread","timestamp":"2026-12-17T13:36:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_02","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":801,"hi":1500,"reason":"unread","timestamp":"2026-12-17T13:37:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_03","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":1,"hi":400,"reason":"unread","timestamp":"2026-12-17T13:38:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_04","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":1601,"hi":1720,"reason":"unread","timestamp":"2026-12-17T13:39:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_05","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":1901,"hi":2399,"reason":"unread","timestamp":"2026-12-17T13:40:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_06","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2400,"hi":2688,"reason":"unread","timestamp":"2026-12-17T13:41:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_07","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2650,"hi":2698,"reason":"unread","timestamp":"2026-12-17T13:42:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_08","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2679,"hi":2688,"reason":"unread","timestamp":"2026-12-17T13:43:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_09","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2707,"hi":2900,"reason":"unread","timestamp":"2026-12-17T13:44:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_10","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":3215,"hi":3806,"reason":"unread","timestamp":"2026-12-17T13:45:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-fe-be-1","toolId":"toolu_11","reader":"fe-be · 1","role":"auditor","dim":"fe-be","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":1,"hi":800,"reason":null,"timestamp":"2026-12-17T13:46:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-fe-be-1","toolId":"toolu_12","reader":"fe-be · 1","role":"auditor","dim":"fe-be","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2674,"hi":2698,"reason":null,"timestamp":"2026-12-17T13:47:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-bugs-2","toolId":"toolu_13","reader":"bugs · 2","role":"auditor","dim":"bugs","shard":2,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":801,"hi":1221,"reason":null,"timestamp":"2026-12-17T13:48:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-bugs-2","toolId":"toolu_14","reader":"bugs · 2","role":"auditor","dim":"bugs","shard":2,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2670,"hi":2678,"reason":null,"timestamp":"2026-12-17T13:49:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-bugs-2","toolId":"toolu_15","reader":"bugs · 2","role":"auditor","dim":"bugs","shard":2,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2670,"hi":2678,"reason":null,"timestamp":"2026-12-17T13:50:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-bugs-2","toolId":"toolu_16","reader":"bugs · 2","role":"auditor","dim":"bugs","shard":2,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2670,"hi":2678,"reason":null,"timestamp":"2026-12-17T13:51:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-bugs-2","toolId":"toolu_17","reader":"bugs · 2","role":"auditor","dim":"bugs","shard":2,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2670,"hi":2678,"reason":null,"timestamp":"2026-12-17T13:52:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-bugs-2","toolId":"toolu_18","reader":"bugs · 2","role":"auditor","dim":"bugs","shard":2,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2670,"hi":2678,"reason":null,"timestamp":"2026-12-17T13:53:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-bugs-2","toolId":"toolu_19","reader":"bugs · 2","role":"auditor","dim":"bugs","shard":2,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2674,"hi":2678,"reason":null,"timestamp":"2026-12-17T13:54:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-bugs-2","toolId":"toolu_20","reader":"bugs · 2","role":"auditor","dim":"bugs","shard":2,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2674,"hi":2678,"reason":null,"timestamp":"2026-12-17T13:55:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-bugs-2","toolId":"toolu_21","reader":"bugs · 2","role":"auditor","dim":"bugs","shard":2,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2674,"hi":2678,"reason":null,"timestamp":"2026-12-17T13:56:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-bugs-2","toolId":"toolu_22","reader":"bugs · 2","role":"auditor","dim":"bugs","shard":2,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2674,"hi":2678,"reason":null,"timestamp":"2026-12-17T13:57:10.000Z"}
+        ],
+        "total": 22,
+        "offset": 0,
+        "limit": 100
+      }
+    },
+    "current": {
+      "status": "partial",
+      "runs": {
+        "included": [
+          "20261217T133200-6fbdf34",
+          "20261216T081000-b81c2e0",
+          "20261214T170500-4da90c1",
+          "20261211T154500-0c77ab2",
+          "20261209T090200-5ee4f09",
+          "20261207T123100-e2b6d73",
+          "20261203T162200-c9d8e14",
+          "20261201T111400-2f63b90"
+        ],
+        "missing": [
+          {"runId":"20261212T102000-93fe11d","round":null,"file":null,"state":"missing","code":null},
+          {"runId":"20261205T075000-71a0c5f","round":null,"file":null,"state":"pending","code":null}
+        ]
+      },
+      "totals": {"filesInScope":530,"filesTouched":522,"lines":62480,"uniqueLines":49300,"coverage":0.7891,"lowerBound":true},
+      "dimensions": [
+        {"dim":"bugs","signals":{"missing_evidence":0,"stuck":3,"reassigned_unchanged":41},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":398,"filesTouched":294,"lines":52310,"uniqueLines":31806,"coverage":0.608,"lowerBound":true},
+        {"dim":"runtime","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":140,"filesTouched":115,"lines":19760,"uniqueLines":13519,"coverage":0.6842,"lowerBound":true},
+        {"dim":"docs","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":61,"filesTouched":49,"lines":8940,"uniqueLines":6156,"coverage":0.6886,"lowerBound":true},
+        {"dim":"architecture","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":9},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":214,"filesTouched":191,"lines":30420,"uniqueLines":23855,"coverage":0.7842,"lowerBound":true},
+        {"dim":"security","signals":{"missing_evidence":0,"stuck":1,"reassigned_unchanged":14},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":286,"filesTouched":270,"lines":38640,"uniqueLines":30305,"coverage":0.7843,"lowerBound":true},
+        {"dim":"fe-be","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":168,"filesTouched":153,"lines":24880,"uniqueLines":20558,"coverage":0.8263,"lowerBound":true},
+        {"dim":"db","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"censusOnly":false,"runId":"20261214T170500-4da90c1","filesInScope":22,"filesTouched":21,"lines":2410,"uniqueLines":2195,"coverage":0.9108,"lowerBound":true},
+        {"dim":"tests","censusOnly":true,"signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"runId":"20261217T133200-6fbdf34","filesInScope":0,"filesTouched":0,"lines":0,"uniqueLines":0,"coverage":null,"lowerBound":false}
+      ],
+      "signals": {"missing_evidence":0,"stuck":2,"reassigned_unchanged":51}
     }
   }
 }

@@ -1,8 +1,8 @@
 {
-  "frame": "coverage-complete",
-  "view": "coverage",
-  "board": "Coverage",
-  "shows": "The page: one run, complete evidence.",
+  "frame": "reads-complete",
+  "view": "reads",
+  "board": "RunReads",
+  "shows": "The page: one audit, complete evidence. Opens from the reads tile on Run.",
   "themes": ["daylight"],
   "run": "20261217T133200-6fbdf34",
   "query": "",
