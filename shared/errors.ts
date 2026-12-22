@@ -13,7 +13,10 @@ export const ERROR_CODES = {
   // The routes that need the database.
   dbNotConfigured: 'not-configured',
   dbUnavailable: 'unavailable',
-  dbUnsupportedSchema: 'unsupported-schema'
+  dbUnsupportedSchema: 'unsupported-schema',
+  // The coverage routes.
+  dbBusy: 'busy',
+  badFilter: 'invalid-filter'
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

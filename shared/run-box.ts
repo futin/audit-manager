@@ -35,7 +35,7 @@ export type LoopRec = {
   dimension?: string;
   dims?: string[];
   maxRounds?: number;
-  rounds?: { n?: number; score?: number | null; final?: boolean; session?: string; prs?: { audit?: Pr; fix?: Pr } }[];
+  rounds?: { n?: number; run?: string; evidenceId?: string; score?: number | null; final?: boolean; session?: string; prs?: { audit?: Pr; fix?: Pr } }[];
   step?: { round?: number; at?: string; session?: string; merging?: boolean; final?: boolean; prs?: { audit?: Pr; fix?: Pr } };
   outcome?: string;
   reason?: string;

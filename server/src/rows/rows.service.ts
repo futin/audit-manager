@@ -5,6 +5,8 @@ import { BadRequestException, Inject, Injectable, NotFoundException } from '@nes
 import { isDay, modeOf, openCounts } from '../../../shared/derive';
 import { ERROR_CODES } from '../../../shared/errors';
 import type { OverallView, RegistryEntry, RunRecord, RowsResponse, RowSummary, RunDetail, RunListItem, StateView, TrendsResponse } from '../../../shared/types';
+import type { CoverageContext } from '../coverage/reader';
+import { amHome } from '../paths';
 import { RegistryService } from '../registry/registry.service';
 import { readRow, readRows, type RowData } from '../records/reader';
 import { SKILL, type Skill } from '../skill/skill';
@@ -67,6 +69,23 @@ export class RowsService {
     const index = records.findIndex((r) => r.run.runId === runId);
     if (index < 0) throw new NotFoundException({ message: 'No such run.', code: ERROR_CODES.noSuchRun });
     return { row, records, index };
+  }
+
+  dimensions(): readonly string[] {
+    return this.skill.DIMENSIONS;
+  }
+
+  /** What the coverage reads join evidence to: the registered path and scope, and the scope's distinct reports as `find` sees them. */
+  coverageContext(id: string, runId: string): CoverageContext {
+    const { row, records, index } = this.find(id, runId);
+    const { path, scope } = row.entry;
+    const reports = records
+      .filter((r, i) => i === index || (r.run.scope ?? '.') === scope)
+      .map(({ file, run }) => {
+        const deep = run.tier === 'deep' && !run.imported;
+        return { runId: run.runId, file, evidenceId: deep ? (run.evidenceId ?? null) : null, commit: run.commit ?? null, deep };
+      });
+    return { home: amHome(), repo: path, scope, runId, reports };
   }
 
   /** `GET rows/:id/state`: a row with no valid record (or no folder) answers with its row state and no state. */
