@@ -33,13 +33,14 @@ const respond = ({ status, body }: Reply) =>
 
 /** Serves a frame's answers. `answer` overrides one request; a promise it returns is answered when the test settles it. */
 function serve(frame: CoverageFrame, opts: { runs?: RunListItem[]; answer?(url: string): Reply | Promise<Reply> | undefined } = {}) {
-  const { current, files } = frame.responses;
+  const { current, files, file } = frame.responses;
   const fetchMock = jest.fn((url: string) => {
     const own = opts.answer?.(url);
     if (own) return Promise.resolve(own).then(respond);
     if (url === `/api/rows/${ID}/runs`) return respond(ok(opts.runs ?? runList(RUNS)));
     if (frame.error && url.startsWith(BASE)) return respond(frame.error);
     if (url === BASE && current) return respond(ok(current));
+    if (url.startsWith(`${BASE}/file?`) && file) return respond(ok(file));
     if (url.startsWith(`${BASE}/files`) && files) return respond(ok(files[0]));
     if (url.startsWith(`${BASE}/files`)) return respond(ok({ status: current?.status, code: current?.code, sort: 'coverage', items: [], total: 0, offset: 0, limit: 100 }));
     return respond({ status: 404, body: { message: 'nope' } });
@@ -498,18 +499,23 @@ describe('in place of the page', () => {
 
 describe('the coverage routes in the app', () => {
   function serveApp() {
-    const frame = loadFrame('coverage-now');
+    const now = loadFrame('coverage-now');
+    const { file, source } = loadFrame('file-read').responses;
+    const frame = { ...now, responses: { ...now.responses, file, source } };
     const rows = { registry: { readable: true }, rows: [okRow()] };
     serve(frame, {
       answer: (url) => (url === '/api/meta' ? ok(meta) : url === '/api/rows' ? ok(rows) : url === '/api/settings' ? ok(DEFAULT_BOARD_SETTINGS) : undefined)
     });
   }
 
-  it.each(['coverage', 'coverage/file?v=7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44%3A405'])('draws the Coverage page at %s', async (path) => {
+  it.each([
+    ['coverage', 'Read so far'],
+    ['coverage/file?v=7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44%3A401', 'File']
+  ])('draws the Coverage page at %s', async (path, pane) => {
     serveApp();
     window.location.hash = `#/r/${ID}/${path}`;
     render(<App />);
-    expect(await region('Read so far')).toBeInTheDocument();
+    expect(await region(pane)).toBeInTheDocument();
   });
 });
 

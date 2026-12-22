@@ -31,7 +31,7 @@ export type Route =
   | { view: 'trends'; rowId: string; range?: RangeValue }
   | ({ view: 'coverage'; rowId: string } & CoverageQuery)
   | { view: 'coverage-next'; rowId: string }
-  | ({ view: 'coverage-file'; rowId: string } & FileAt)
+  | ({ view: 'coverage-file'; rowId: string } & CoverageQuery & FileAt)
   | ({ view: 'reads' | 'reads-next'; rowId: string; runId: string } & ReadsQuery)
   | ({ view: 'reads-file'; rowId: string; runId: string } & ReadsQuery & FileAt);
 
@@ -145,7 +145,7 @@ export function parseRoute(hash: string): Route {
   if (parts[2] === 'coverage') {
     if (parts.length === 3) return { view: 'coverage', rowId, ...set(listQuery(params, CURRENT_SIGNALS)) };
     if (parts.length === 4 && parts[3] === 'next') return { view: 'coverage-next', rowId };
-    if (parts.length === 4 && parts[3] === 'file') return { view: 'coverage-file', rowId, ...fileAt(params) };
+    if (parts.length === 4 && parts[3] === 'file') return { view: 'coverage-file', rowId, ...fileAt(params), ...set(listQuery(params, CURRENT_SIGNALS)) };
   }
   if (parts[2] === 'run' && parts[4] === 'reads') {
     const runId = parts[3];
@@ -201,8 +201,10 @@ export function routeHref(route: Route): string {
       return `#/r/${e(route.rowId)}/coverage${queryString(listFields(route))}`;
     case 'coverage-next':
       return `#/r/${e(route.rowId)}/coverage/next`;
-    case 'coverage-file':
-      return `#/r/${e(route.rowId)}/coverage/file${queryString({ v: route.v, line: route.line, lo: route.lo, hi: route.hi })}`;
+    case 'coverage-file': {
+      const at = { v: route.v, line: route.line, lo: route.lo, hi: route.hi };
+      return `#/r/${e(route.rowId)}/coverage/file${queryString({ ...at, ...listFields(route) })}`;
+    }
     case 'reads':
     case 'reads-next':
       return `#/r/${e(route.rowId)}/run/${e(route.runId)}/reads${route.view === 'reads-next' ? '/next' : ''}${queryString(readsFields(route))}`;

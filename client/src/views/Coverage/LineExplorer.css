@@ -1,0 +1,57 @@
+/* The one-file page (CoverageFile.dc.html). Every colour is a theme token; the count cells and the rail share the strip's cv-b* classes, and the faint washes
+   behind the code are mixed from the same read tokens. */
+.lx { display: flex; flex-direction: column; gap: 18px; min-width: 0 }
+.lx-note { display: flex; align-items: center; gap: 10px; border-radius: 12px; padding: 11px 14px; background: var(--t-amber) }
+.lx-path { font-size: 15px; font-weight: 600; min-width: 0; overflow-wrap: anywhere }
+.lx-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px }
+.lx-jumps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px }
+.lx-goto label { display: flex; align-items: center; gap: 6px }
+.lx-goto input { height: 26px; width: 116px; border: 1px solid var(--hairline2); border-radius: 8px; padding: 0 9px; font-size: 12px; background: var(--strip); color: var(--ink) }
+.cv-bu { background: var(--strip) }
+
+.lx-view {
+  --lx-gutter: 100px;
+  position: relative; display: flex; height: 600px; border: 1px solid var(--hairline2); border-radius: 12px; overflow: hidden; background: var(--strip);
+  font: 12px/20px ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.lx-scroll { flex: 1; min-width: 0; overflow: auto }
+.lx-scroll:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px }
+.lx-body { position: relative; min-width: 100% }
+/* 20 px is ROW in LineExplorer.tsx. */
+.lx-row { position: absolute; left: 0; width: 100%; height: 20px; display: flex }
+/* Numbers and counts stay while the code scrolls sideways under them. */
+.lx-gut { position: sticky; left: 0; z-index: 1; flex: 0 0 var(--lx-gutter); display: flex }
+.lx-ln { flex: 0 0 58px; text-align: right; padding-right: 10px; color: var(--ink3); background: var(--board); cursor: pointer; user-select: none }
+.lx-cc { flex: 0 0 42px; text-align: center; font-size: 11px; overflow: hidden }
+.lx-cc.cv-b0 { color: var(--read-0-ink) }
+.lx-cc.cv-b1 { color: var(--read-1-ink) }
+.lx-cc.cv-b2 { color: var(--read-2-ink) }
+.lx-cc.cv-b4 { color: var(--read-4-ink) }
+.lx-cc.cv-b10 { color: var(--read-10-ink) }
+.lx-cc.cv-bu { color: var(--ink2) }
+.lx-row.sel .lx-ln { background: var(--ink); color: var(--strip) }
+.lx-code { flex: 1 0 auto; padding: 0 16px; white-space: pre; tab-size: 4 }
+.lx-t0 { background: repeating-linear-gradient(135deg, var(--strip) 0 6px, color-mix(in srgb, var(--read-0) 38%, var(--strip)) 6px 12px) }
+.lx-t1 { background: color-mix(in srgb, var(--read-1) 34%, var(--strip)) }
+.lx-t2 { background: color-mix(in srgb, var(--read-2) 34%, var(--strip)) }
+.lx-t4 { background: color-mix(in srgb, var(--read-4) 30%, var(--strip)) }
+.lx-t10 { background: color-mix(in srgb, var(--read-10) 20%, var(--strip)) }
+.lx-row.on .lx-code { box-shadow: inset 0 0 0 1.5px var(--ink) }
+
+/* Over the code column alone: from the gutter to the rail. */
+.lx-nocode {
+  position: absolute; top: 0; bottom: 0; left: var(--lx-gutter); right: 26px; z-index: 2; display: flex; align-items: center; justify-content: center;
+  padding: 24px; overflow: auto; background: var(--strip); font: 13px/1.55 var(--font);
+}
+.lx-nocode > div { max-width: 440px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px }
+
+.lx-tip {
+  position: absolute; left: calc(var(--lx-gutter) + 16px); max-width: calc(100% - var(--lx-gutter) - 58px); z-index: 5; pointer-events: none;
+  background: var(--ink); color: var(--strip); font: 500 12px/1.45 var(--font); padding: 5px 10px; border-radius: 8px; box-shadow: 0 6px 18px var(--shadow2);
+}
+
+.lx-rail { flex: 0 0 26px; display: flex; padding: 4px 6px; border-left: 1px solid var(--hairline2); background: var(--board) }
+.lx-rail > div { position: relative; flex: 1; display: flex; flex-direction: column; border-radius: 4px; cursor: pointer }
+.lx-rail i { min-height: 0; display: block }
+.lx-win { position: absolute; left: -2px; right: -2px; min-height: 10px; border: 2px solid var(--ink); border-radius: 3px; pointer-events: none }
+.lx-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }

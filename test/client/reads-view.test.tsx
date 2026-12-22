@@ -39,7 +39,7 @@ type Opts = { runs?: RunListItem[]; answer?(url: string): Reply | Promise<Reply>
 
 /** Serves a frame's answers on the run's routes. `answer` overrides one request; a promise it returns is answered when the test settles it. */
 function serve(frame: CoverageFrame, opts: Opts = {}) {
-  const { summary, files } = frame.responses;
+  const { summary, files, file } = frame.responses;
   const runs = opts.runs ?? runList(frameRuns(frame));
   const base = `/api/rows/${ID}/coverage/${frame.run}`;
   const fetchMock = jest.fn((url: string) => {
@@ -51,6 +51,7 @@ function serve(frame: CoverageFrame, opts: Opts = {}) {
     if (detail) return respond(ok(detailOf(detail)));
     if (frame.error && path.startsWith(base)) return respond(frame.error);
     if (path === base && summary) return respond(ok(summary));
+    if (path === `${base}/file` && file) return respond(ok(file));
     if (path === `${base}/files`) {
       const page = files?.[new URLSearchParams(query).has('offset') ? 1 : 0];
       return respond(ok(page ?? { status: summary?.status, code: summary?.code, sort: 'repeats', items: [], total: 0, offset: 0, limit: 100 }));
@@ -541,14 +542,19 @@ describe('the run chip', () => {
 });
 
 describe('the reads routes in the app', () => {
-  it.each(['reads', 'reads/file?v=7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44%3A405'])('draws Run › Reads at %s', async (path) => {
+  it.each([
+    ['reads', 'Summary'],
+    ['reads/file?v=7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44%3A401', 'File']
+  ])('draws Run › Reads at %s', async (path, pane) => {
     const rows = { registry: { readable: true }, rows: [okRow] };
-    const api = serve(loadFrame('reads-complete'), {
+    const reads = loadFrame('reads-complete');
+    const { file, source } = loadFrame('file-read').responses;
+    const api = serve({ ...reads, responses: { ...reads.responses, file, source } }, {
       answer: (url) => (url === '/api/meta' ? ok(meta) : url === '/api/rows' ? ok(rows) : url === '/api/settings' ? ok(DEFAULT_BOARD_SETTINGS) : undefined)
     });
     window.location.hash = `#/r/${ID}/run/${RUN}/${path}`;
     render(<App />);
-    expect(await region('Summary')).toBeInTheDocument();
+    expect(await region(pane)).toBeInTheDocument();
     expect(api.coverage().some((url) => url.includes('/next'))).toBe(false);
   });
 });

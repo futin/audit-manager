@@ -9,9 +9,11 @@ import { useRowLoad } from '../../hooks/useRowLoad';
 import { ApiDownError, ApiError, getJson } from '../../lib/api';
 import { todayLocal } from '../../lib/dates';
 import { bareRowText } from '../../lib/rows';
-import { routeHref, type ReadsQuery } from '../../lib/route';
+import { routeHref, type FileAt, type ReadsQuery } from '../../lib/route';
 import { RunHeader } from '../Run/RunHeader';
 import { FileList } from './FileList';
+import { LineExplorer } from './LineExplorer';
+import { useListScroll } from './useListScroll';
 import { NextPlan } from './NextPlan';
 import { Notice, RunNotice } from './Notice';
 import { PlanCards } from './PlanCards';
@@ -32,12 +34,14 @@ export type ReadsViewProps = {
   query: ReadsQuery;
   /** The page is Next run. */
   next?: boolean;
+  /** The page is one file, at this place in it. */
+  file?: FileAt;
   /** The browser's local day; a prop so a test can pin it. */
   today?: string;
 };
 
 /** Run › Reads: what one deep audit read. */
-export function ReadsView({ rows, meta, rowId, runId, query, next = false, today = todayLocal() }: ReadsViewProps) {
+export function ReadsView({ rows, meta, rowId, runId, query, next = false, file, today = todayLocal() }: ReadsViewProps) {
   const row = rows.find((r) => r.id === rowId);
   const runSet = `${row?.latest?.runId}|${row?.runCount}`;
   // The run's detail for the header, and the runs for the picker.
@@ -62,10 +66,11 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, today
   const wide = useCoverage('summary', rowId, runId, base, { enabled: enabled && scoped, refresh: runSet });
   // What stays on screen while a new filter's answer is on its way. Two rows of one repository can hold the same run id.
   const audit = `${rowId}|${runId}`;
-  // The plan asks for no files. A list already on screen stays asked for behind it, so “‹ Reads” finds its loaded pages.
+  // The plan and a file ask for no files. A list already on screen stays asked for behind them, so the way back finds its loaded pages.
   const listed = useRef('');
-  if (!next && enabled) listed.current = audit;
-  const wanted = enabled && (!next || listed.current === audit);
+  if (!next && !file && enabled) listed.current = audit;
+  const wanted = enabled && ((!next && !file) || listed.current === audit);
+  useListScroll(file ? 'file' : next ? 'other' : 'list');
   const files = useCoverage('files', rowId, runId, { ...filters, signal, sort, q }, { enabled: wanted, refresh: runSet });
   const held = useRef<{ audit: string; dimensions: DimensionRow[]; parentSession: string | null; lowerBound: boolean }>();
   const cards = scoped ? wide.data : summary.data;
@@ -75,7 +80,11 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, today
   // The summary's place while a new filter's answer is on its way, so the page does not jump and the open metric stays open.
   const last = useRef<{ audit: string; summary: CoverageSummary }>();
   if (summary.data && isReadable(summary.data.status) && summary.data.totals) last.current = { audit, summary: summary.data };
-  const address = (patch: ReadsQuery) => routeHref({ view: 'reads', rowId, runId, ...filters, signal, sort, q, ...patch });
+  const listAddress = (patch: ReadsQuery = {}) => routeHref({ view: 'reads', rowId, runId, ...filters, signal, sort, q, ...patch });
+  const fileAddress = (at: FileAt, patch: ReadsQuery = {}) => routeHref({ view: 'reads-file', rowId, runId, ...filters, signal, sort, q, ...patch, ...at });
+  // With a file open, a filter changes what is counted and leaves the file on screen.
+  const address = (patch: ReadsQuery) =>
+    file ? fileAddress({ v: file.v, line: file.line, lo: file.lo, hi: file.hi }, patch) : listAddress(patch);
   // A link can name an agent without the toggle that counts it. It reads as all zeros until the toggle is on.
   const picked = shown?.dimensions.flatMap((d) => d.shards.flatMap((s) => [s.agent, ...s.otherAttempts])).find((a) => a && a.agentId === agent);
   const toggle = picked ? toggleFor(picked) : undefined;
@@ -145,7 +154,7 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, today
   };
 
   // A 503 wins over every other state, whichever request met it.
-  const errors = [summary.error, wide.error, files.error];
+  const errors = [summary.error, wide.error, file ? null : files.error];
   const busy = errors.find(isUnavailable);
   if (busy) return page(<Notice alert title={busy.message} onRetry={retry} />, picker);
   if (errors.some((e) => e instanceof ApiDownError)) return page(<ApiDown onRetry={retry} />, picker);
@@ -185,23 +194,45 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, today
   const update = data?.update;
   const tone = update?.state === 'pending' ? 'a' : 'r';
   const totalled = data ?? (last.current?.audit === audit ? last.current.summary : undefined);
+  const note = update && (
+    <div className={`rd-note sm ${tone}`} role="status">
+      <span className={`dot ${tone}`} />
+      <span>
+        {update.state === 'pending' ? (
+          'An evidence update for this run is waiting to be ingested.'
+        ) : (
+          <>
+            An evidence update for this run was rejected (<code className="cv-code">{update.code}</code>).
+          </>
+        )}
+      </span>
+    </div>
+  );
+  if (file)
+    return page(
+      <>
+        <ReadsFilters rowId={rowId} runId={runId} query={query} dimensions={shown?.dimensions ?? []} go={go} />
+        {note}
+        <LineExplorer
+          key={`${audit}|${file.v}`}
+          rowId={rowId}
+          runId={runId}
+          filters={filters}
+          at={file}
+          href={fileAddress}
+          back={listAddress()}
+          runs={runs}
+          commit={detail.run.commit ?? null}
+          refresh={runSet}
+          today={today}
+        />
+      </>,
+      picker
+    );
   return page(
     <>
       <ReadsFilters rowId={rowId} runId={runId} query={query} dimensions={shown?.dimensions ?? []} go={go} />
-      {update && (
-        <div className={`rd-note sm ${tone}`} role="status">
-          <span className={`dot ${tone}`} />
-          <span>
-            {update.state === 'pending' ? (
-              'An evidence update for this run is waiting to be ingested.'
-            ) : (
-              <>
-                An evidence update for this run was rejected (<code className="cv-code">{update.code}</code>).
-              </>
-            )}
-          </span>
-        </div>
-      )}
+      {note}
       {totalled && (
         // Hidden rather than gone: the old numbers hold the place without being read as the new filter’s.
         <div style={data ? undefined : { visibility: 'hidden' }}>
@@ -226,7 +257,7 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, today
         )
       )}
       <FileList
-        columns={readsColumns((f) => routeHref({ view: 'reads-file', rowId, runId, ...filters, signal, sort, q, v: f.fileKey }), dim)}
+        columns={readsColumns((f) => fileAddress({ v: f.fileKey }), dim)}
         chips={data ? SIGNAL_LABELS.map(([code, label]) => ({ code, label, count: data.signals[code] })) : []}
         signal={signal}
         onSignal={(next) => go({ signal: next })}

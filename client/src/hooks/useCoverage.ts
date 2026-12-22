@@ -13,11 +13,11 @@ export type CoverageAnswer<K extends CoverageKind, R extends string | null> = K 
   : K extends 'files' ? CoverageFiles : K extends 'file' ? CoverageFile : CoverageNext;
 
 export type CoverageLoad<T> = {
-  /** The answer for the current request, typed non-ingested ones included; for `files` and `next`, every page loaded so far. Null until there is one. */
+  /** The answer for the current request, typed non-ingested ones included, with every page loaded so far. Null until there is one. */
   data: T | null;
   error: Error | null;
   loadingMore: boolean;
-  /** `files` and `next` only: appends the next page of the list, or of the transitions. */
+  /** Appends the next page: of the files list, of a file's events, or of the plan's transitions. */
   loadMore(): void;
   /** Asks again for what failed: the next page if that is what was refused, else the request itself, keeping what it holds meanwhile. */
   retry(): void;
@@ -39,13 +39,16 @@ type Held<T> = { url: string; data: T | null; error: Error | null; more: boolean
 /** Kept while asking again only when it has numbers: an old “pending” or the like would pass for the new request's answer. */
 const worthKeeping = (data: unknown) => data !== null && isReadable((data as { status: CoverageStatus }).status);
 
-/** The answer's paged list: the files list itself, the plan's transitions. */
-const listOf = (data: CoverageFiles | CoverageNext): unknown[] => ('transitions' in data ? data.transitions.items : data.items);
+type Paged = CoverageFiles | CoverageFile | CoverageNext;
+
+/** The answer's paged list: the files list itself, a file's events, the plan's transitions. */
+const listOf = (data: Paged): unknown[] => ('transitions' in data ? data.transitions.items : 'events' in data ? data.events.items : data.items);
 
 /** A further page's answer with the items already loaded ahead of its own. */
-function joined<T extends CoverageFiles | CoverageNext>(first: T, page: T): T {
+function joined<T extends Paged>(first: T, page: T): T {
   const items = [...listOf(first), ...listOf(page)];
-  return 'transitions' in page ? { ...page, transitions: { ...page.transitions, items } } : { ...page, items };
+  if ('transitions' in page) return { ...page, transitions: { ...page.transitions, items } };
+  return 'events' in page ? { ...page, events: { ...page.events, items } } : { ...page, items };
 }
 
 const asError = (e: unknown) => (e instanceof Error ? e : new Error(String(e)));
@@ -81,8 +84,8 @@ export function useCoverage<K extends CoverageKind, R extends (K extends 'next' 
 
   const loadMore = () => {
     const ctl = live.current;
-    const first = current?.data as CoverageFiles | CoverageNext | null | undefined;
-    if ((kind !== 'files' && kind !== 'next') || !ctl || !first || current!.more) return;
+    const first = current?.data as Paged | null | undefined;
+    if (kind === 'summary' || !ctl || !first || current!.more) return;
     const next = coveragePath(kind, rowId, runId, { ...filters, offset: listOf(first).length });
     setHeld({ ...current!, error: null, more: true, failedMore: false });
     // The page joins only the items its offset was counted from: a refresh or a Retry that answered meanwhile has started the list again.

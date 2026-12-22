@@ -1,0 +1,476 @@
+/** @jest-environment jsdom */
+import '@testing-library/jest-dom';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { useRoute } from '../../client/src/lib/route';
+import { CoverageView } from '../../client/src/views/Coverage/CoverageView';
+import { parseGoTo, railBuckets } from '../../client/src/views/Coverage/lines';
+import { ReadsView } from '../../client/src/views/Coverage/ReadsView';
+import type { Band, CoverageFile, FileEvent } from '../../shared/coverage';
+import type { Meta, RowSummary, RunListItem } from '../../shared/types';
+import { BANDS } from '../bands';
+import { loadFrame, type CoverageFrame, type FrameRun } from './fixtures/coverage-frames';
+
+const ID = 'cad';
+const TODAY = '2026-12-22';
+const RUN = '20261217T133200-6fbdf34';
+const EVIDENCE = '7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44';
+const KEY = `${EVIDENCE}:1`;
+const V = encodeURIComponent(KEY);
+const meta: Meta = { projectsRoot: '/p', registryCount: 6, dimensions: ['bugs', 'security'], scriptDimensions: [], bands: BANDS };
+
+const RUNS = (JSON.parse(readFileSync(join(__dirname, 'fixtures', 'coverage-runs.json'), 'utf8')) as { runs: FrameRun[] }).runs.slice(1);
+const runList = RUNS.map((r) => ({
+  runId: r.runId, runDay: r.day, tier: r.tier, imported: r.imported, overall: { grade: 'B', score: 80, heldBy: null, regraded: null },
+  open: { C: 0, I: 0, M: 0 }, measured: { dims: [], all: true }
+}) as unknown as RunListItem);
+
+const row: RowSummary = {
+  id: ID, name: 'claude-agents-dashboard', path: '/p/cad', scope: '', state: 'ok',
+  latest: { runId: RUN, open: { C: 0, I: 0, M: 2 } }, repoState: null, runCount: 12, mdOnly: 0, unreadable: []
+};
+
+type Reply = { status: number; body: unknown; type?: string };
+const ok = (body: unknown): Reply => ({ status: 200, body });
+const plain = (body: string): Reply => ({ status: 200, body, type: 'text/plain; charset=utf-8' });
+const respond = ({ status, body, type = 'application/json' }: Reply) =>
+  Promise.resolve({
+    ok: status < 400, status, headers: { get: () => type },
+    text: () => Promise.resolve(type === 'application/json' ? JSON.stringify(body) : (body as string))
+  });
+
+type Opts = { answer?(url: string): Reply | Promise<Reply> | undefined };
+
+function serve(frame: CoverageFrame, opts: Opts) {
+  const { current, summary, files, file, source } = frame.responses;
+  const fetchMock = jest.fn((url: string, _init?: { signal?: AbortSignal }) => {
+    const own = opts.answer?.(url);
+    if (own) return Promise.resolve(own).then(respond);
+    const [path, query = ''] = url.split('?');
+    if (path === `/api/rows/${ID}/runs`) return respond(ok(runList));
+    const detail = runList.find((r) => path === `/api/rows/${ID}/runs/${r.runId}`);
+    if (detail) {
+      // Only the run that holds the version carries its evidence id.
+      const commit = `${detail.runId.slice(-7)}0123`;
+      return respond(ok({ runDay: detail.runDay, run: { runId: detail.runId, tier: detail.tier, commit, ...(detail.runId === RUN ? { evidenceId: EVIDENCE } : {}) } }));
+    }
+    const route = path.replace(new RegExp(`^/api/rows/${ID}/coverage/(current|${RUN})`), '');
+    if (route === '' && path.endsWith('current') && current) return respond(ok(current));
+    if (route === '' && summary) return respond(ok(summary));
+    if (route === '/files') {
+      const page = files?.[new URLSearchParams(query).has('offset') ? 1 : 0];
+      return respond(ok(page ?? { status: 'ok', code: null, sort: 'coverage', items: [], total: 0, offset: 0, limit: 100 }));
+    }
+    if (route === '/file' && file) return respond(ok(file));
+    if (route === '/file/source' && source) return respond('text' in source ? plain(source.text) : ok(source));
+    return respond({ status: 404, body: { message: 'nope' } });
+  });
+  (global as unknown as { fetch: unknown }).fetch = fetchMock;
+  const urls = () => fetchMock.mock.calls.map((c) => c[0]);
+  return { fetchMock, urls, asked: (suffix: string) => urls().filter((u) => u.split('?')[0].endsWith(suffix)) };
+}
+
+function Page() {
+  const route = useRoute();
+  const view = route.view === 'coverage' || route.view === 'coverage-file' ? (
+    <CoverageView rows={[row]} rowId={ID} query={route} file={route.view === 'coverage-file' ? route : undefined} today={TODAY} />
+  ) : route.view === 'reads' || route.view === 'reads-file' ? (
+    <ReadsView rows={[row]} meta={meta} rowId={ID} runId={route.runId} query={route} file={route.view === 'reads-file' ? route : undefined} today={TODAY} />
+  ) : null;
+  return <main className="main">{view}</main>;
+}
+
+function at(hash: string, frame: CoverageFrame, opts: Opts = {}) {
+  window.location.hash = hash;
+  const api = serve(frame, opts);
+  return { ...api, ...render(<Page />) };
+}
+const fromReads = (frame: CoverageFrame, query = '', opts: Opts = {}) => at(`#/r/${ID}/run/${RUN}/reads/file?v=${V}${query}`, frame, opts);
+const fromCoverage = (frame: CoverageFrame, query = '', opts: Opts = {}) => at(`#/r/${ID}/coverage/file?v=${V}${query}`, frame, opts);
+
+const band = (lo: number, hi: number, occurrences: number | null, over: Partial<Band> = {}): Band =>
+  ({ lo, hi, occurrences, runs: occurrences ? 1 : 0, readers: occurrences ? [{ reader: 'bugs · 1', occurrences }] : [], inferred: false, ...over });
+
+/** file-read's frame with another file behind it. */
+function fileFrame(bands: Band[], lines: number, over: Partial<CoverageFile> = {}, text?: string): CoverageFrame {
+  const frame = loadFrame('file-read');
+  const file = { ...frame.responses.file!, lines, bands, ...over };
+  const source = { text: text ?? Array.from({ length: lines }, (_, i) => `code ${i + 1}`).join('\n') + '\n' };
+  return { ...frame, responses: { ...frame.responses, file, source } };
+}
+/** The counting rules' golden example: 1–100, 50–150, 1–100 over 200 lines. */
+const golden = () => fileFrame([band(1, 49, 2), band(50, 100, 3), band(101, 150, 1), band(151, 200, 0)], 200);
+
+const scroller = () => screen.getByRole('region', { name: 'Lines' });
+const lineEl = (n: number) => scroller().querySelector<HTMLElement>(`[data-line="${n}"]`);
+const gutter = (n: number) => lineEl(n)!.querySelector<HTMLElement>('.lx-ln')!;
+const countCell = (n: number) => lineEl(n)!.querySelector<HTMLElement>('.lx-cc')!;
+const code = (n: number) => lineEl(n)!.querySelector<HTMLElement>('.lx-code')!;
+/** The file page once its rows are drawn. */
+const drawn = async (n = 1) => waitFor(() => expect(lineEl(n)).not.toBeNull());
+const withSource = async (n = 1) => waitFor(() => expect(code(n).textContent).not.toBe(''));
+const page = () => document.querySelector('main')!.textContent!.replace(/\s+/g, ' ');
+/** The viewer's own hover line; the page has other tooltips. */
+const tips = () => document.querySelectorAll('.lx-tip[role="tooltip"]');
+const tip = () => tips()[0]?.textContent;
+const facts = () => document.querySelector('.lx-bar')!.textContent!.replace(/\s+/g, ' ');
+const hover = (n: number) => fireEvent.mouseOver(lineEl(n)!);
+const hashParams = () => Object.fromEntries(new URLSearchParams(window.location.hash.split('?')[1] ?? ''));
+const goTo = (value: string) => {
+  const input = screen.getByRole('textbox', { name: 'Go to line' });
+  fireEvent.change(input, { target: { value } });
+  fireEvent.submit(input.closest('form')!);
+};
+const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const activeLine = () => scroller().querySelector('.lx-row.on')?.getAttribute('data-line');
+
+afterEach(() => {
+  cleanup();
+  window.location.hash = '';
+});
+
+describe('lines', () => {
+  it('tints each line and count by its bucket, hatching the never-read ones', async () => {
+    fromReads(golden());
+    await drawn();
+    goTo('49');
+    for (const [n, count, tint] of [[49, '2×', 'b2'], [50, '3×', 'b2'], [100, '3×', 'b2'], [101, '1×', 'b1'], [150, '1×', 'b1'], [151, '0', 'b0']] as const) {
+      goTo(String(n));
+      expect(countCell(n)).toHaveTextContent(count);
+      expect(countCell(n)).toHaveClass(`cv-${tint}`);
+      expect(lineEl(n)).toHaveClass(`lx-${tint.replace('b', 't')}`);
+    }
+  });
+
+  it('buckets 4–9 and 10 or more apart', async () => {
+    fromReads(fileFrame([band(1, 1, 4), band(2, 2, 9), band(3, 3, 10)], 3));
+    await drawn();
+    expect([1, 2, 3].map((n) => countCell(n).classList[1])).toEqual(['cv-b4', 'cv-b4', 'cv-b10']);
+  });
+
+  it('sums the lines read, never read and repeated', async () => {
+    fromReads(golden());
+    await drawn();
+    expect(page()).toContain('200 lines');
+    expect(page()).toContain('150 read · 75%');
+    expect(page()).toContain('50 never read');
+    // 49 × 1 + 51 × 2
+    expect(page()).toContain('151 repeats');
+  });
+
+  it('draws only the rows in view, however long the file', async () => {
+    fromReads(fileFrame([band(1, 40000, 1)], 40000));
+    await drawn();
+    expect(scroller().querySelectorAll('[data-line]').length).toBeLessThan(120);
+    act(() => {
+      scroller().scrollTop = 20 * 30000;
+      fireEvent.scroll(scroller());
+    });
+    expect(lineEl(30001)).not.toBeNull();
+    expect(lineEl(1)).toBeNull();
+    expect(scroller().querySelectorAll('[data-line]').length).toBeLessThan(120);
+  });
+
+  it('shows “?” with no hatch and no tint, and names the shard with no transcript', async () => {
+    fromReads(loadFrame('file-unknown-shard'));
+    await drawn();
+    expect(page()).toContain('Some reads are unknown. bugs · shard 3 was given this file and left no transcript. A line with no other read is marked “?”.');
+    expect(page()).toContain('≥ 3,204 read · ≥ 80%');
+    expect(page()).toContain('796 unknown');
+    expect(facts()).not.toContain('never read');
+    goTo('2699');
+    expect(countCell(2699)).toHaveTextContent('?');
+    expect(countCell(2699)).toHaveClass('cv-bu');
+    expect(lineEl(2699)).toHaveClass('lx-tu');
+    expect(lineEl(2699)!.className).not.toContain('lx-t0');
+    hover(2699);
+    expect(tip()).toBe('reads unknown');
+  });
+
+  it('names both audits without evidence, from Coverage', async () => {
+    fromCoverage(loadFrame('file-unknown-run'));
+    await drawn();
+    await waitFor(() => expect(page()).toMatch(/The runs of Sat 12 Dec · \d\d:20 and Sat 5 Dec · \d\d:50 have no evidence\./));
+  });
+
+  it('marks an all-inferred line with “~”', async () => {
+    fromReads(loadFrame('file-inferred'), '&confidence=both');
+    await drawn();
+    goTo('2699');
+    expect(countCell(2699)).toHaveTextContent('~2×');
+    hover(2699);
+    expect(tip()).toMatch(/^read ~2× · .* · inferred$/);
+  });
+
+  it('asks the file with the run’s filters, and never the source with them', async () => {
+    const api = fromReads(loadFrame('file-inferred'), '&confidence=both');
+    await withSource();
+    expect(api.asked('/file')).toEqual([`/api/rows/${ID}/coverage/${RUN}/file?confidence=both&file=${V}`]);
+    expect(api.asked('/file/source')).toEqual([`/api/rows/${ID}/coverage/${RUN}/file/source?file=${V}`]);
+    expect(api.asked('/files')).toEqual([]);
+  });
+});
+
+describe('the tooltip', () => {
+  const readers = [{ reader: 'security · 1', occurrences: 3 }, { reader: 'fe-be · 1', occurrences: 1 }];
+  const four = [{ reader: 'security · 1', occurrences: 4 }, { reader: 'bugs · 2', occurrences: 1 }, { reader: 'fe-be · 1', occurrences: 1 }, { reader: 'runtime · 1', occurrences: 1 }];
+  const frame = () => fileFrame([band(1, 1, 4, { readers }), band(2, 2, 7, { readers: four, runs: 2 }), band(3, 3, 0)], 3);
+
+  it('names the count and each reader, with no audit tail from Reads and no repeats', async () => {
+    fromReads(frame());
+    await drawn();
+    hover(1);
+    expect(tip()).toBe('read 4× · security · 1 ×3, fe-be · 1');
+    hover(2);
+    expect(tip()).toBe('read 7× · security · 1 ×4, bugs · 2, fe-be · 1 +1');
+    hover(3);
+    expect(tip()).toBe('never read');
+    fireEvent.mouseLeave(scroller());
+    expect(tips()).toHaveLength(0);
+  });
+
+  it('counts the audits from Coverage', async () => {
+    fromCoverage(frame());
+    await drawn();
+    hover(1);
+    expect(tip()).toBe('read 4× · security · 1 ×3, fe-be · 1 · 1 audit');
+    hover(2);
+    expect(tip()).toBe('read 7× · security · 1 ×4, bugs · 2, fe-be · 1 +1 · 2 audits');
+  });
+
+  it('follows the keyboard’s line', async () => {
+    fromReads(frame());
+    await drawn();
+    fireEvent.focus(scroller());
+    fireEvent.keyDown(scroller(), { key: 'ArrowDown' });
+    fireEvent.keyDown(scroller(), { key: 'ArrowDown' });
+    expect(activeLine()).toBe('2');
+    expect(tip()).toContain('read 7×');
+    await waitFor(() => expect(hashParams().line).toBe('2'));
+    fireEvent.keyDown(scroller(), { key: 'ArrowDown', shiftKey: true });
+    await waitFor(() => expect(hashParams()).toMatchObject({ lo: '2', hi: '3' }));
+    fireEvent.keyDown(scroller(), { key: 'Escape' });
+    await waitFor(() => expect(hashParams().lo).toBeUndefined());
+  });
+});
+
+describe('source', () => {
+  it('renders the code as text, under the commit of the run', async () => {
+    fromReads(fileFrame([band(1, 2, 1)], 2, {}, '<script>window.pwned = 1</script>\n<img src=x onerror=alert(1)>\n'));
+    await withSource();
+    expect(code(1).textContent).toBe('<script>window.pwned = 1</script>');
+    expect(scroller().querySelector('script, img')).toBeNull();
+    expect(page()).toContain('code at commit 6fbdf34');
+  });
+
+  it('finds the commit of the audit that holds the version, from Coverage', async () => {
+    fromCoverage(loadFrame('file-selection'));
+    await waitFor(() => expect(page()).toContain('code at commit 6fbdf34'));
+  });
+
+  it.each([
+    ['file-not-mounted', 'This repo is not mounted where the board runs, so its code cannot be shown.'],
+    ['file-commit-missing', 'Commit 6fbdf34 is not in this repo any more, so its code cannot be shown.'],
+    ['file-mismatch', 'The code at this commit is not what the auditors read, so it is not shown.'],
+    ['file-too-large', 'This file is over 2 MB, so its code is not shown.'],
+    ['file-binary', 'This file is not text, so its code is not shown.']
+  ])('%s keeps counts and tints and says why', async (id, message) => {
+    fromReads(loadFrame(id));
+    await drawn();
+    await waitFor(() => expect(page()).toContain(message));
+    expect(countCell(1)).toHaveTextContent('3×');
+    expect(countCell(1)).toHaveClass('cv-b2');
+    expect(code(1).textContent).toBe('');
+    // The browser fallback is not built: nothing stands in its place.
+    expect(screen.queryByRole('button', { name: /choose|pick/i })).not.toBeInTheDocument();
+  });
+
+  it('never asks for an unconfirmed version’s source', async () => {
+    const api = fromReads(loadFrame('file-uncertain'));
+    await drawn();
+    expect(page()).toContain('No code for this file.');
+    expect(page()).toContain('version not confirmed');
+    expect(api.asked('/file/source')).toEqual([]);
+  });
+
+  it('drops the answer that arrives after leaving the file', async () => {
+    let release!: (reply: Reply) => void;
+    const late = new Promise<Reply>((resolve) => (release = resolve));
+    const api = fromReads(golden(), '', { answer: (url) => (url.includes('/file/source') ? late : undefined) });
+    await drawn();
+    await waitFor(() => expect(api.asked('/file/source')).toHaveLength(1));
+    const signal = api.fetchMock.mock.calls.find((c) => c[0].includes('/file/source'))![1]!.signal!;
+    fireEvent.click(screen.getByRole('link', { name: '‹ Files' }));
+    await screen.findByRole('region', { name: 'Files' });
+    expect(signal.aborted).toBe(true);
+    await act(async () => release(plain('late code\n')));
+    expect(page()).not.toContain('late code');
+  });
+
+  it('shows the server’s message with Retry when the database cannot answer', async () => {
+    fromReads(golden(), '', { answer: (url) => (url.includes('/file?') ? { status: 503, body: { message: 'The database is busy.', code: 'busy' } } : undefined) });
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(page()).toContain('The database is busy.');
+  });
+});
+
+describe('the rail and the jumps', () => {
+  it('takes never-read over any count, else the highest, and unknown only when nothing is known', () => {
+    const rows = railBuckets([band(1, 1, 4), band(2, 2, 0), band(3, 3, 1), band(4, 4, 4), band(5, 5, null), band(6, 6, 1), band(7, 8, null)], 8, 4);
+    expect(rows).toEqual([{ bucket: '0', rows: 1 }, { bucket: '4-9', rows: 1 }, { bucket: '1', rows: 1 }, { bucket: 'unknown', rows: 1 }]);
+  });
+
+  it('scrolls to the line clicked on the rail', async () => {
+    fromReads(fileFrame([band(1, 4000, 1)], 4000));
+    await drawn();
+    const rail = screen.getByRole('slider', { name: 'The whole file' });
+    rail.getBoundingClientRect = () => ({ top: 100, height: 400 }) as DOMRect;
+    fireEvent.click(rail, { clientY: 300 });
+    expect(lineEl(2001)).not.toBeNull();
+    fireEvent.keyDown(rail, { key: 'End' });
+    expect(lineEl(4000)).not.toBeNull();
+  });
+
+  it('jumps between unread stretches, skipping unknown lines, and to the next re-read one', async () => {
+    fromReads(fileFrame([band(1, 10, 1), band(11, 20, null), band(21, 25, 0), band(26, 30, 2), band(31, 40, 0), band(41, 60, 1)], 60, {
+      evidence: { state: 'partial', missingShards: [{ runId: RUN, dim: 'bugs', shard: 3 }], missingRuns: [] }
+    }));
+    await drawn();
+    press('↓ unread');
+    expect(activeLine()).toBe('21');
+    press('↓ unread');
+    expect(activeLine()).toBe('31');
+    press('↑ unread');
+    expect(activeLine()).toBe('21');
+    press('↓ re-read');
+    expect(activeLine()).toBe('26');
+    await waitFor(() => expect(hashParams().line).toBe('26'));
+  });
+
+  it('reads “Go to line”', () => {
+    expect(parseGoTo('500', 4000)).toEqual({ lo: 500, hi: 500 });
+    expect(parseGoTo(' 500 - 620 ', 4000)).toEqual({ lo: 500, hi: 620 });
+    expect(parseGoTo('620-500', 4000)).toEqual({ lo: 500, hi: 620 });
+    expect(parseGoTo('9000', 4000)).toEqual({ lo: 4000, hi: 4000 });
+    for (const bad of ['', 'abc', '0', '-5', '5-', '5-6-7', '1.5']) expect(parseGoTo(bad, 4000)).toBeNull();
+  });
+});
+
+describe('selection', () => {
+  const events: FileEvent[] = [
+    { runId: '20261216T081000-b81c2e0', agentId: 'a-security-1', toolId: 't1', reader: 'security · 1', role: 'auditor', dim: 'security', shard: 1, attempt: 1, toolKind: 'read', outcome: 'ok', confidence: 'observed', lo: 2400, hi: 2698, reason: 'listed', timestamp: null },
+    { runId: RUN, agentId: 'a-bugs-2', toolId: 't2', reader: 'bugs · 2', role: 'skeptic', dim: 'bugs', shard: 2, attempt: 1, toolKind: 'read', outcome: 'ok', confidence: 'inferred', lo: 2679, hi: 2684, reason: null, timestamp: null }
+  ];
+  const listed = () => screen.findByRole('region', { name: 'Reads of the selected lines' });
+  const selected = () => [...scroller().querySelectorAll('.lx-row.sel')].map((el) => Number(el.getAttribute('data-line')));
+
+  it('asks for events on a selection only, and lists them in the server’s order', async () => {
+    const frame = fileFrame([band(1, 4000, 1)], 4000);
+    frame.responses.file!.events = { items: events, total: 2, offset: 0, limit: 100 };
+    const api = fromReads(frame);
+    await drawn();
+    expect(screen.queryByRole('region', { name: 'Reads of the selected lines' })).not.toBeInTheDocument();
+    goTo('2688-2679');
+    const list = await listed();
+    await waitFor(() => expect(within(list).getAllByRole('row')).toHaveLength(3));
+    expect(api.asked('/file').at(-1)).toBe(`/api/rows/${ID}/coverage/${RUN}/file?file=${V}&lo=2679&hi=2688`);
+    expect(list).toHaveTextContent('Reads of lines 2,679–2,688');
+    expect(list).toHaveTextContent('2 calls');
+    const cells = within(list).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell').map((c) => c.textContent));
+    expect(cells[0]).toEqual(['security · 1', 'auditor', '2,400–2,698', 'observed', expect.stringMatching(/^Wed 16 Dec · \d\d:10$/), 'assigned · never credited: under half read']);
+    expect(cells[1].slice(0, 4)).toEqual(['bugs · 2', 'skeptic', '2,679–2,684', 'inferred']);
+    expect(cells[1][5]).toBe('not assigned to this shard');
+    // The bands on screen stay while the selection's reads are asked for.
+    expect(countCell(2679)).toHaveTextContent('1×');
+    press('Clear selection');
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Reads of the selected lines' })).not.toBeInTheDocument());
+    expect(hashParams().lo).toBeUndefined();
+  });
+
+  it('“Go to line” scrolls and selects, and ignores what it cannot read', async () => {
+    fromReads(fileFrame([band(1, 4000, 1)], 4000));
+    await drawn();
+    goTo('500');
+    await waitFor(() => expect(hashParams()).toMatchObject({ line: '500', lo: '500', hi: '500' }));
+    expect(selected()).toEqual([500]);
+    goTo('nonsense');
+    expect(selected()).toEqual([500]);
+    goTo('9999');
+    await waitFor(() => expect(hashParams()).toMatchObject({ lo: '4000', hi: '4000' }));
+    expect(lineEl(4000)).not.toBeNull();
+  });
+
+  it('selects by dragging over line numbers and by Shift-click', async () => {
+    fromReads(golden());
+    await drawn();
+    fireEvent.mouseDown(gutter(3));
+    fireEvent.mouseOver(gutter(6));
+    fireEvent.mouseUp(window);
+    await waitFor(() => expect(hashParams()).toMatchObject({ lo: '3', hi: '6' }));
+    expect(selected()).toEqual([3, 4, 5, 6]);
+    fireEvent.mouseDown(gutter(9));
+    fireEvent.mouseUp(window);
+    await waitFor(() => expect(hashParams()).toMatchObject({ lo: '9', hi: '9' }));
+    fireEvent.mouseDown(gutter(7), { shiftKey: true });
+    fireEvent.mouseUp(window);
+    await waitFor(() => expect(hashParams()).toMatchObject({ lo: '7', hi: '9' }));
+  });
+
+  it('opens on the address’s selection, scrolled to it', async () => {
+    fromCoverage(loadFrame('file-selection'), '&lo=2679&hi=2688');
+    await drawn(2679);
+    expect(selected()).toEqual([2679, 2680, 2681, 2682, 2683, 2684, 2685, 2686, 2687, 2688]);
+    expect(await listed()).toHaveTextContent('7 calls');
+  });
+
+  it('pages the events', async () => {
+    const frame = fileFrame([band(1, 10, 1)], 10);
+    const one = { ...frame.responses.file!, events: { items: events.slice(0, 1), total: 2, offset: 0, limit: 1 } };
+    const two = { ...frame.responses.file!, events: { items: events.slice(1), total: 2, offset: 1, limit: 1 } };
+    fromReads(frame, '&lo=2&hi=4', { answer: (url) => (url.includes('lo=2') && url.includes('/file?') ? ok(url.includes('offset=1') ? two : one) : undefined) });
+    const list = await listed();
+    fireEvent.click(await within(list).findByRole('button', { name: 'Show 1 more' }));
+    await waitFor(() => expect(within(list).getAllByRole('row')).toHaveLength(3));
+    expect(within(list).queryByRole('button', { name: /Show/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('“‹ Files” returns to the list as it was', () => {
+  const main = () => document.querySelector<HTMLElement>('main')!;
+  const scrollMain = (top: number) => {
+    main().scrollTop = top;
+    fireEvent.scroll(main());
+  };
+
+  it.each([
+    ['Coverage, by the link', 'coverage', 'coverage-files-search', 'sort=path&q=server%2F', (): void => void fireEvent.click(screen.getByRole('link', { name: '‹ Files' }))],
+    ['Coverage, by Back', 'coverage', 'coverage-files-search', 'sort=path&q=server%2F', (): void => window.history.back()],
+    ['Reads, by the link', 'reads', 'reads-files-paged', 'sort=lines', (): void => void fireEvent.click(screen.getByRole('link', { name: '‹ Files' }))],
+    ['Reads, by Back', 'reads', 'reads-files-paged', 'sort=lines', (): void => window.history.back()]
+  ])('from %s: filters, sort, loaded pages and scroll', async (_name, view, id, query, leave) => {
+    const list = loadFrame(id).responses;
+    const file = loadFrame('file-read').responses;
+    const first = list.files![0];
+    const more = { ...first, offset: first.items.length, items: [{ ...first.items[0], fileKey: `${EVIDENCE}:999`, path: 'server/rest/last.ts' }] };
+    const frame = { ...loadFrame(id), responses: { ...list, files: [{ ...first, total: first.items.length + 1 }, { ...more, total: first.items.length + 1 }], file: file.file, source: file.source } };
+    const base = view === 'coverage' ? `#/r/${ID}/coverage` : `#/r/${ID}/run/${RUN}/reads`;
+    const api = at(`${base}?${query}`, frame);
+    fireEvent.click(await screen.findByRole('button', { name: 'Show 1 more' }));
+    await screen.findByRole('link', { name: 'server/rest/last.ts' });
+    scrollMain(640);
+    const link = screen.getByRole('link', { name: 'server/rest/last.ts' });
+    expect(link.getAttribute('href')).toContain(`${base}/file?`);
+    expect(link.getAttribute('href')).toContain(query);
+    const asked = api.asked('/files').length;
+    fireEvent.click(link);
+    await screen.findByRole('region', { name: 'File' });
+    expect(main().scrollTop).toBe(0);
+    expect(screen.getByRole('link', { name: '‹ Files' })).toHaveAttribute('href', `${base}?${query}`);
+    await act(async () => leave());
+    await screen.findByRole('link', { name: 'server/rest/last.ts' });
+    expect(window.location.hash).toBe(`${base}?${query}`);
+    expect(main().scrollTop).toBe(640);
+    expect(api.asked('/files')).toHaveLength(asked);
+  });
+});

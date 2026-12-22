@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react';
 import type { CoverageCurrent, CurrentDimension, CurrentSignal, FileSort, PreviewSummary } from '../../../../shared/coverage';
-import type { RowSummary, RunListItem } from '../../../../shared/types';
+import type { RowSummary, RunDetail, RunListItem } from '../../../../shared/types';
 import { ApiDown } from '../../components/ApiDown';
 import { RepoHeader } from '../../components/RepoHeader';
 import { isReadable, isUnavailable, useCoverage } from '../../hooks/useCoverage';
@@ -8,9 +8,11 @@ import { useRowLoad } from '../../hooks/useRowLoad';
 import { ApiDownError, getJson } from '../../lib/api';
 import { formatDay, todayLocal } from '../../lib/dates';
 import { bareRowText } from '../../lib/rows';
-import { routeHref, type CoverageQuery } from '../../lib/route';
+import { routeHref, type CoverageQuery, type FileAt } from '../../lib/route';
 import { Decision, DimensionChip, FileList, pathColumn, stripColumn, type FileColumn } from './FileList';
+import { LineExplorer } from './LineExplorer';
 import { NextPlan } from './NextPlan';
+import { useListScroll } from './useListScroll';
 import { atLeast, count, percent, previewReasonsText, runName } from './words';
 import { Notice, UNAFFECTED, UnsupportedSchema } from './Notice';
 import './Coverage.css';
@@ -22,6 +24,8 @@ export type CoverageViewProps = {
   query: CoverageQuery;
   /** The page is Next run. */
   next?: boolean;
+  /** The page is one file, at this place in it. */
+  file?: FileAt;
   /** The browser's local day; a prop so a test can pin it. */
   today?: string;
 };
@@ -255,20 +259,32 @@ function NextAudit({ current, runs, rowId, today }: { current: CoverageCurrent; 
 }
 
 /** One audited repo's Coverage page: what the deep audits have read of it up to now. */
-export function CoverageView({ rows, rowId, query, next = false, today = todayLocal() }: CoverageViewProps) {
+export function CoverageView({ rows, rowId, query, next = false, file, today = todayLocal() }: CoverageViewProps) {
   const row = rows.find((r) => r.id === rowId);
   const runSet = `${row?.latest?.runId}|${row?.runCount}`;
   // The runs list says whether there is a deep audit at all, without which no coverage is asked for, and gives each audit's day.
   const runs = useRowLoad<RunListItem[]>(rowId, row?.state === 'ok', runSet, (signal) => getJson<RunListItem[]>(`/api/rows/${encodeURIComponent(rowId)}/runs`, { signal }));
   const list = runs && 'loaded' in runs ? runs.loaded : [];
   const enabled = list.some((r) => r.tier === 'deep' && !r.imported);
-  // The plan's address carries no list controls: the list left behind it keeps its own, and its loaded pages, for “‹ Coverage”.
+  // The list stays asked for behind the plan and behind a file, so the way back finds its loaded pages. The plan's address carries no list controls, so the
+  // list keeps its own; a file's address carries them, for a reload. A link straight to either asks for no list.
   const left = useRef<{ rowId: string; query: CoverageQuery }>();
-  if (!next) left.current = { rowId, query };
+  if (!next && !file) left.current = { rowId, query };
   const listed = left.current?.rowId === rowId ? left.current.query : undefined;
-  const { dim, signal, sort, q = '' } = listed ?? query;
+  const { dim, signal, sort, q = '' } = (file ? query : listed) ?? query;
+  useListScroll(file ? 'file' : next ? 'other' : 'list');
   const summary = useCoverage('summary', rowId, null, {}, { enabled, refresh: runSet });
   const files = useCoverage('files', rowId, null, { dim, q, signal, sort }, { enabled: enabled && listed !== undefined, refresh: runSet });
+  // The commit a file's code is read at: that of the audit holding the version the key names, which only the run's detail says.
+  const evidence = file?.v?.split(':')[0];
+  const included = summary.data?.runs.included;
+  const commit = useRowLoad<string | null>(`${rowId}|${evidence}`, evidence !== undefined && included !== undefined, runSet, async (signal) => {
+    for (const id of included!) {
+      const { run } = await getJson<RunDetail>(`/api/rows/${encodeURIComponent(rowId)}/runs/${encodeURIComponent(id)}`, { signal });
+      if (run.evidenceId === evidence) return run.commit ?? null;
+    }
+    return null;
+  });
 
   if (!row) return <p className="cv-state">No such repo.</p>;
 
@@ -298,10 +314,11 @@ export function CoverageView({ rows, rowId, query, next = false, today = todayLo
   if (!runs) return page(null);
   if (!enabled) return page(noAudits);
 
-  // A 503 wins over every other state, whichever request met it.
-  const busy = [summary.error, files.error].find(isUnavailable);
+  // A 503 wins over every other state, whichever request met it. The list behind a file has no say on the file's page.
+  const listError = file ? null : files.error;
+  const busy = [summary.error, listError].find(isUnavailable);
   if (busy) return page(<Notice alert title={busy.message} onRetry={retry} />);
-  if ([summary.error, files.error].some((e) => e instanceof ApiDownError)) return page(<ApiDown onRetry={retry} />);
+  if ([summary.error, listError].some((e) => e instanceof ApiDownError)) return page(<ApiDown onRetry={retry} />);
   if (summary.error)
     return page(
       <p className="cv-state" role="alert">
@@ -333,11 +350,28 @@ export function CoverageView({ rows, rowId, query, next = false, today = todayLo
       )
     );
 
+  if (file)
+    return page(
+      <LineExplorer
+        key={`${rowId}|${file.v}`}
+        rowId={rowId}
+        runId={null}
+        filters={{}}
+        at={file}
+        href={(at) => routeHref({ view: 'coverage-file', rowId, dim, signal, sort, q, ...at })}
+        back={address({})}
+        runs={list}
+        commit={commit && 'loaded' in commit ? commit.loaded : null}
+        refresh={runSet}
+        today={today}
+      />
+    );
+
   const picked = current.dimensions.find((d) => d.dim === dim);
   const signals = picked?.signals ?? current.signals;
   const bound = current.totals.lowerBound;
   const columns: FileColumn[] = [
-    pathColumn((f) => routeHref({ view: 'coverage-file', rowId, v: f.fileKey })),
+    pathColumn((f) => routeHref({ view: 'coverage-file', rowId, dim, signal, sort, q, v: f.fileKey })),
     stripColumn,
     { head: 'Lines', sort: 'lines', right: true, cell: (f) => (f.lines === null ? '–' : count(f.lines)) },
     { head: 'Read', sort: 'coverage', right: true, cell: (f) => <b>{percent(f.coverage, f.evidence === 'partial')}</b> },

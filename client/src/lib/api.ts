@@ -1,3 +1,4 @@
+import type { CoverageSource } from '../../../shared/coverage';
 import type { AgentsHealth, LaunchBody, RunView, StateView } from '../../../shared/types';
 
 /** The board API could not be reached: a network failure, or an empty or non-JSON 5xx from the dev proxy (the API container is down). */
@@ -62,6 +63,24 @@ export function getJson<T>(path: string, opts: SendOpts = {}): Promise<T> {
  * resolves as an empty success. The timer and the listener are cleared however the request ends.
  */
 export async function sendJson<T>(method: string, path: string, body?: unknown, opts: SendOpts = {}): Promise<T> {
+  const { res, text } = await send(method, path, body, opts);
+  const reply = parseReply<T>(res, text);
+  opts.onHeaders?.(res.headers);
+  return reply;
+}
+
+/**
+ * `GET …/file/source`: the file's text, sent as `text/plain`, or the typed state answered as JSON in its place. The content type alone tells them apart,
+ * so a source file that is JSON stays text.
+ */
+export async function getSource(path: string, opts: RequestOpts = {}): Promise<{ text: string } | CoverageSource> {
+  const { res, text } = await send('GET', path, undefined, opts);
+  if (res.ok && res.headers.get('content-type')?.startsWith('text/plain')) return { text };
+  return parseReply<CoverageSource>(res, text);
+}
+
+/** The request itself: the response and its body, not yet read as anything. */
+async function send(method: string, path: string, body: unknown, opts: SendOpts): Promise<{ res: Response; text: string }> {
   const caller = opts.signal;
   const timeoutMs = opts.timeoutMs ?? REQUEST_TIMEOUT_MS;
   if (caller?.aborted) throw abortError();
@@ -99,9 +118,7 @@ export async function sendJson<T>(method: string, path: string, body?: unknown, 
       if (ctl.signal.aborted || res.ok) throw failure();
       text = '';
     }
-    const reply = parseReply<T>(res, text);
-    opts.onHeaders?.(res.headers);
-    return reply;
+    return { res, text };
   } finally {
     clearTimeout(timer);
     caller?.removeEventListener('abort', forward);

@@ -133,9 +133,9 @@ function Shell() {
               ) : data && route.view === 'run' ? (
                 <RunView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} firmReadPct={board.settings?.firmReadPct ?? DEFAULT_BOARD_SETTINGS.firmReadPct} runId={route.runId} findingId={route.view === 'run' ? route.findingId : undefined} />
               ) : data && (route.view === 'reads' || route.view === 'reads-next' || route.view === 'reads-file') ? (
-                <ReadsView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} runId={route.runId} query={route} next={route.view === 'reads-next'} />
+                <ReadsView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} runId={route.runId} query={route} file={route.view === 'reads-file' ? route : undefined} next={route.view === 'reads-next'} />
               ) : data && (route.view === 'coverage' || route.view === 'coverage-next' || route.view === 'coverage-file') ? (
-                <CoverageView rows={data.rows.rows} rowId={route.rowId} query={route.view === 'coverage' ? route : {}} next={route.view === 'coverage-next'} />
+                <CoverageView rows={data.rows.rows} rowId={route.rowId} query={route.view === 'coverage' || route.view === 'coverage-file' ? route : {}} file={route.view === 'coverage-file' ? route : undefined} next={route.view === 'coverage-next'} />
               ) : data && route.view === 'trends' ? (
                 <TrendsView
                   rows={data.rows.rows}
