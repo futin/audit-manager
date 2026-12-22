@@ -19,6 +19,7 @@ describe('meta API', () => {
     expect(res.body).not.toHaveProperty('version');
     expect(res.body.projectsRoot).toBe('/some/projects');
     expect(res.body.dimensions).toEqual(['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security', 'dependencies']);
+    expect(res.body.scriptDimensions).toEqual(['dependencies']);
   });
 
   it('serves the grade bands best first, as grade.mjs BANDS mapped to { letter, min }', async () => {

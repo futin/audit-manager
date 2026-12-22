@@ -123,7 +123,14 @@ export type BoardSettings = { -readonly [K in keyof typeof BOARD_SETTING_VALUES]
 export type RegistryEntry = { id: string; path: string; scope: string; name: string; registeredAt: string; updatedAt: string };
 export type RegistryView = { readable: boolean; cause?: string; entries: (RegistryEntry & { folderFound: boolean })[] };
 /** `bands` is `skills/audit/grade.mjs`'s `BANDS`, best first, each `[letter, min]` as `{ letter, min }`; the floor band's `min` is 0. */
-export type Meta = { projectsRoot: string; registryCount: number; dimensions: string[]; bands: { letter: string; min: number }[] };
+/** `scriptDimensions` are the `dimensions` a script measures: no agent reads files for them. */
+export type Meta = {
+  projectsRoot: string;
+  registryCount: number;
+  dimensions: string[];
+  scriptDimensions: string[];
+  bands: { letter: string; min: number }[];
+};
 
 /** How a run was scoped: `tier`, plus the per-dimension delta/full choice rolled up into one label (`shared/derive.ts`). */
 export type Mode = { tier: string | null; label: 'incremental' | 'full' | null; fullDims: { dim: string; reason?: string }[] };

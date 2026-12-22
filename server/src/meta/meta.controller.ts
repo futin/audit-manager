@@ -18,6 +18,7 @@ export class MetaController {
       projectsRoot: projectsRoot(),
       registryCount: this.registry.read().entries.length,
       dimensions: [...this.skill.DIMENSIONS],
+      scriptDimensions: [...this.skill.SCRIPT_DIMENSIONS],
       bands: this.skill.grade.BANDS.map(([letter, min]) => ({ letter, min }))
     };
   }
