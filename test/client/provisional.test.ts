@@ -1,4 +1,9 @@
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
 import { isProvisional, shownPct } from '../../shared/provisional';
+
+const REPO_ROOT = join(__dirname, '..', '..');
 
 describe('isProvisional', () => {
   it.each([
@@ -39,5 +44,31 @@ describe('shownPct', () => {
     [1, 100]
   ])('share %p shows %p', (share, want) => {
     expect(shownPct(share)).toBe(want);
+  });
+});
+
+/**
+ * The /improve loop decides with skills/improve/read-share.mjs and the board labels with shared/provisional.ts; neither side may import the other, so this is
+ * what fails when one moves alone. The path is spelled with a quoted 'skills' segment because bin/ci-scope.js picks a skills-only PR's Jest suites by it.
+ */
+describe('the loop and the board share one rule', () => {
+  type Rule = { isProvisional: typeof isProvisional; shownPct: typeof shownPct };
+  let loop: Rule;
+
+  beforeAll(async () => {
+    const importEsm = require(join(REPO_ROOT, 'server', 'src', 'skill', 'import-esm.cjs')) as (url: string) => Promise<Rule>;
+    loop = await importEsm(pathToFileURL(join(REPO_ROOT, 'skills', 'improve', 'read-share.mjs')).href);
+  });
+
+  it('agrees on every share from 0 to 1 in steps of 0.0001, and on null, at every whole firm percent', () => {
+    const shares: (number | null)[] = [null, ...Array.from({ length: 10_001 }, (_, i) => i / 10_000)];
+    const mismatches: string[] = [];
+    for (const share of shares) {
+      if (share !== null && loop.shownPct(share) !== shownPct(share)) mismatches.push(`shownPct(${share})`);
+      for (let firm = 0; firm <= 100; firm++) {
+        if (loop.isProvisional(share, firm) !== isProvisional(share, firm)) mismatches.push(`isProvisional(${share}, ${firm})`);
+      }
+    }
+    expect(mismatches).toEqual([]);
   });
 });

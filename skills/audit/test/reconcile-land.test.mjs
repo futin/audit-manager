@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { contentVersions, serializeLedger } from "../ledger.mjs";
 import { Refusal, mergeLedgers, mergeSides, readLedgerAt } from "../merge-rules.mjs";
-import { duplicateRunId, freeReportName, rebuildState, reconcileLand } from "../reconcile-land.mjs";
+import { freeReportName, rebuildState, reconcileLand } from "../reconcile-land.mjs";
 import { renderReport } from "../render-report.mjs";
 import { foldState, stateOf } from "../state.mjs";
 import { makeTmpRepo } from "./helpers.mjs";
@@ -170,13 +170,6 @@ test("freeReportName: same name, the default side carries the run id, the landin
   const dir = repoWith({ [REC]: record("RUN-L") });
   branchWith(dir, "landing", { [REC]: "<<<< not json" });
   assert.throws(() => freeReportName(dir, REC, "RUN-L", "main", "landing"), (err) => err instanceof Refusal && err.message === "duplicate run id RUN-L");
-});
-
-test("duplicateRunId: the same runId in another file → that id; the same file or an unused id → null", () => {
-  const dir = repoWith({ "audits/2026-12-09-audit.json": record("RUN-A"), "audits/2026-12-09-audit-2.json": record("RUN-B"), "audits/coverage.json": "{}\n" });
-  assert.equal(duplicateRunId(dir, "RUN-A", "audits/2026-12-09-audit-2.json"), "RUN-A");
-  assert.equal(duplicateRunId(dir, "RUN-A", "audits/2026-12-09-audit.json"), null);
-  assert.equal(duplicateRunId(dir, "RUN-Z", "audits/2026-12-09-audit.json"), null);
 });
 
 test("an unknown ref throws instead of reading as an absent file (readLedgerAt, freeReportName default and landing ref)", () => {

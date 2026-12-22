@@ -1,9 +1,10 @@
 // process.mjs — the /improve driver's process plumbing: the `git`/`gh` runners (sync and async, each call killed at a timeout), the dependency install,
-// the headless `claude -p` session spawn, the process-group bookkeeping `killSessions` uses on SIGTERM, and `sessionEnd`, which reads how a stream-json
+// the headless `claude -p` session spawn, `killSessions`, which ends every running call and session on SIGTERM, and `sessionEnd`, which reads how a stream-json
 // session ended. Every side effect runLoop takes injected has its real implementation here; loop.mjs re-exports each name.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { processGroups } from "../audit/process-group.mjs";
 
 /**
  * Poll interval and timeouts (spec §10; CI took 2–5 minutes per PR on 2026-12-04). Overridable through runLoop's `timeouts`. `noChecksMs` is how long a
@@ -73,11 +74,14 @@ export function makeRunner(timeoutMs) {
   };
 }
 
+/** The calls and sessions running now, each spawned `detached`, so one signal reaches its whole tree. */
+const groups = processGroups();
+
 /**
  * The driver's runner: like `makeRunner`, but each call is an asynchronous child process (its own process group), so the event loop keeps turning while
  * it runs: the heartbeat still ticks and SIGTERM is heard. A running call is killed with the sessions (`killSessions`) when the driver is told to stop.
  * Resolves `{ status, stdout, stderr }`; a spawn error or a timeout is status 1 with the reason as stderr. A group that ignores the timeout's SIGTERM is
- * sent SIGKILL after `graceMs`, so a stubborn child cannot hang the await.
+ * sent SIGKILL after `graceMs`, so a stubborn child cannot hang the await; one whose leader exits sooner is sent it then, so nothing outlives the call.
  */
 export function makeAsyncRunner(timeoutMs, { graceMs = 2000 } = {}) {
   return (cmd, args, opts = {}) =>
@@ -91,19 +95,19 @@ export function makeAsyncRunner(timeoutMs, { graceMs = 2000 } = {}) {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        if (child?.pid) liveSessions.delete(child.pid);
+        groups.release(child?.pid);
         resolve({ status, stdout, stderr: `${stderr}${why}` });
       };
       const timer = setTimeout(() => {
         timedOut = true;
-        if (child?.pid) terminate(child.pid, graceMs);
+        groups.terminate(child?.pid, graceMs);
       }, timeoutMs);
       try {
         child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"], detached: true, ...opts });
       } catch (e) {
         return done(1, e.message);
       }
-      if (child.pid) liveSessions.add(child.pid);
+      groups.track(child.pid);
       child.stdout.on("data", (d) => (stdout += d));
       child.stderr.on("data", (d) => (stderr += d));
       child.once("error", (e) => done(1, e.message));
@@ -113,25 +117,12 @@ export function makeAsyncRunner(timeoutMs, { graceMs = 2000 } = {}) {
 
 export const realRunner = makeRunner(RUNNER_TIMEOUT_MS);
 
-/** Pids of the sessions `realSpawnSession` has running; each is a process group leader (spawned `detached`), so one signal reaches its whole tree. */
-const liveSessions = new Set();
-const killGroup = (pid, signal = "SIGTERM") => {
-  try {
-    process.kill(-pid, signal);
-  } catch {
-    /* already gone */
-  }
-};
-/** SIGTERM to a process group, then SIGKILL after `graceMs` if it is still one of ours and running (it leaves `liveSessions` when it exits). */
-const terminate = (pid, graceMs) => {
-  killGroup(pid);
-  setTimeout(() => {
-    if (liveSessions.has(pid)) killGroup(pid, "SIGKILL");
-  }, graceMs).unref();
-};
-/** SIGTERM to every running session's and call's process group (SIGKILL after `graceMs`): what the driver does when it is told to stop. */
+/**
+ * SIGTERM to every running session's and call's process group, and SIGKILL to what is left of it once its leader exits or `graceMs` is over: what the
+ * driver does when it is told to stop.
+ */
 export function killSessions({ graceMs = 2000 } = {}) {
-  for (const pid of liveSessions) terminate(pid, graceMs);
+  groups.terminateAll(graceMs);
 }
 export const asyncRunner = makeAsyncRunner(RUNNER_TIMEOUT_MS);
 const installRunner = makeAsyncRunner(INSTALL_TIMEOUT_MS);
@@ -152,8 +143,8 @@ export async function realInstall(cwd) {
 /**
  * One headless session, backlog-manager's dispatch line: `claude -p <prompt> --output-format stream-json --verbose --permission-mode auto
  * [--add-dir <addDir>] -n <name>` in `cwd`, stdout and stderr appended to `outFile` / `errFile`. `addDir` is the loop dir, outside `cwd`, where the
- * session writes its JSON report: named so that write is allowed rather than left to auto mode's judgement. Killed at `timeoutMs`; SIGKILL after `graceMs`
- * if the group ignores SIGTERM. Resolves
+ * session writes its JSON report: named so that write is allowed rather than left to auto mode's judgement. Killed at `timeoutMs`: SIGTERM to its
+ * process group, then SIGKILL to what is left of it once the session exits, or after `graceMs` if it does not. Resolves
  * `{ status, timedOut, ended }`, plus `error` when the process could not start, exactly once (a spawn failure emits both `error` and `close`); never
  * rejects. `ended` is sessionEnd over the bytes this spawn appended to `outFile` (a replayed round appends to the same log), null when there are none.
  * `onSession(id)` is called once with the `session_id` of the stream-json `init` event, found by reading `outFile` as it grows (every `sessionPollMs`)
@@ -172,7 +163,7 @@ export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutM
     let pos = fs.fstatSync(out).size;
     const from = pos;
     const child = spawn(command, args, { cwd, stdio: ["ignore", out, err], detached: true });
-    if (child.pid) liveSessions.add(child.pid);
+    groups.track(child.pid);
     const rd = onSession ? fs.openSync(outFile, "r") : null; // `out` is append-only: the id is read through a second descriptor
     let partial = "";
     let reported = false;
@@ -209,12 +200,12 @@ export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutM
     let settled = false;
     const timer = setTimeout(() => {
       timedOut = true;
-      if (child.pid) terminate(child.pid, graceMs);
+      groups.terminate(child.pid, graceMs);
     }, timeoutMs);
     const done = (status, error) => {
       if (settled) return;
       settled = true;
-      liveSessions.delete(child.pid);
+      groups.release(child.pid);
       clearTimeout(timer);
       if (poll) clearInterval(poll);
       scan();
