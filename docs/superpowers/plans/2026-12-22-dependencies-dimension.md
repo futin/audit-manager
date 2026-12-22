@@ -26,16 +26,18 @@ scripts that the dimension has no auditor, no shards and no ledger entries.
   dependencies script-filed`; board tile `Dependencies`.
 - Causes, verbatim: `untrusted checkout`, `pnpm not installed`, `<command> timed out` and `<command> failed: <line>` for the commands `pnpm --version`, `pnpm
   audit` and `pnpm outdated`, `unrecognised pnpm <version> output`, `unsupported pnpm-lock.yaml (<version or error>)`.
+- Stop messages, when nothing is left to audit: `Nothing to audit: dependencies not checked: <cause>. No report written.`, and when the dimension does not apply
+  `Nothing to audit: dependencies: <reason>. No report written.`
 - Prose wraps at 160 columns, commit bodies at 72. Code and lasting docs never cite `docs/superpowers/`.
 - Run only the suites a task touches; CI runs the rest. Commit at the end of each task, on `feat/dependencies-dimension`, by path. Never push.
 
 ## Review Focus
 
-1. A direct dependency *ahead* of `latest` (a `next` or `rc` version): a person expects it not to be called behind. (Task 2) 2. A registry URL with a user and
-   password in a pnpm error: it must not reach `dependencies.json`, the report or `run.json`. (Task 3) 3. Two advisories on one package where only one row is
-   production: the worst *judged* row wins, not the worst raw severity. (Task 2) 4. An npm alias (`"foo": "npm:bar@1"`): deprecation and advisories are looked
-   up under `bar`, the finding points at the `foo` line. (Tasks 1, 2) 5. pnpm prints a warning line before its JSON: the run must not read as failed when the
-   JSON is there. (Task 3)
+- **1.** A direct dependency *ahead* of `latest` (a `next` or `rc` version): a person expects it not to be called behind. (Task 2)
+- **2.** A registry URL with a user and password in a pnpm error: it must not reach `dependencies.json`, the report or `run.json`. (Task 3)
+- **3.** Two advisories on one package where only one row is production: the worst *judged* row wins, not the worst raw severity. (Task 2)
+- **4.** An npm alias (`"foo": "npm:bar@1"`): deprecation and advisories are looked up under `bar`, the finding points at the `foo` line. (Tasks 1, 2)
+- **5.** pnpm prints a warning line before its JSON: the run must not read as failed when the JSON is there. (Task 3)
 
 ## File map
 
@@ -132,7 +134,10 @@ Rules the tests pin: the spec's *Findings and severity* section, in full. Points
   - Rows of `outdated` with `current` present, missing or wrong → byte-identical output.
   - Location: direct in `apps/web/package.json` on the dependency's own line; transitive path `apps__api>fastify>find-my-way` → `apps/api/package.json` at
     `fastify`'s line; path with an unknown importer → `package.json:1`; the same name under `scripts` and `dependencies` picks the dependency's line.
-  - Alias `foo` → `bar`: an advisory on `bar` points at the `foo` line; key is `deps:bar`.
+  - Alias `foo` → `bar`: an advisory on `bar` points at the `foo` line; key is `deps:bar`. A second alias `baz` → `qux@1.2.3`, deprecated in the lock, with no
+    advisory: one finding, key `deps:qux`, at the `baz` line.
+  - Five direct parents → the first 3 by name, then `(+2 more)`. Deprecated at latest too and vulnerable → claim ends `; also deprecated, no supported version`.
+    An unknown severity `severe` beside one high → `1 high, 1 severe`.
   - Same input, reordered advisory and package keys → byte-identical output.
   - Everything clean → `{ findings: [], notCovered: [] }`.
   - The two shape guards on `{}`, `[]`, `null`, `{ error: {} }`, and one good value each.
@@ -143,7 +148,8 @@ Rules the tests pin: the spec's *Findings and severity* section, in full. Points
 ### Task 3: The `dependencies.mjs` CLI
 
 **Files:** Create `skills/audit/find-tool.mjs`, `skills/audit/dependencies.mjs`, `skills/audit/test/dependencies.test.mjs`; modify `skills/audit/census.mjs`
-(its `findTool` and `isExecutable`), `skills/audit/test/fixture-tools/fake-tool.mjs` (or a sibling `fake-pnpm.mjs` if the audit/outdated split does not fit it).
+(its `findTool` and `isExecutable`), `skills/audit/test/cli.test.mjs` (`SKILL_CLIS` gains `dependencies`), `skills/audit/test/fixture-tools/fake-tool.mjs` (or a
+sibling `fake-pnpm.mjs` if the audit/outdated split does not fit it).
 
 **Interfaces:**
 - Consumes: `parsePnpmLock`, `UnsupportedLock`, `buildDepsFindings`, `isAuditShape`, `isOutdatedShape`.
@@ -166,11 +172,14 @@ not both.
     neither other command.
   - Stderr empty and the error on stdout → the reason takes stdout's first non-empty line.
   - A failed first attempt and a good second one → `ran`; the other command ran once.
-  - Timeout twice → `pnpm audit timed out`; the child's recorded pid is gone afterwards. A pid the test started itself is still alive.
+  - Timeout twice → `pnpm audit timed out`, and `pnpm outdated timed out` for the other; the child's recorded pid is gone afterwards. A pid the test started
+    itself is still alive.
   - `{"foo":1}` from audit → `unrecognised pnpm 9.9.9 output` (the fake's version), with no retry.
   - One JSON value after a leading `WARN …` line → `ran`.
-  - An error line of 400 characters is cut to 300. `https://user:secret@host/` in the error → neither `user` nor `secret` in the file.
+  - An error line of 400 characters is cut to 300. `https://user:secret@host/` in the error → neither `user` nor `secret` in the file, on stdout or on stderr.
   - Lockfile 6.0 → `unsupported pnpm-lock.yaml (6.0)`; missing → `unsupported pnpm-lock.yaml (ENOENT)`; neither starts pnpm.
+  - Causes are checked in this order: `untrusted checkout`, `unsupported pnpm-lock.yaml`, `pnpm not installed`, then the commands. All three at once →
+    `untrusted checkout`.
   - No `--trusted` → `untrusted checkout`, the fake's record file absent. `AUDIT_PNPM_BIN=""` → `pnpm not installed`. A `node_modules/.bin/pnpm` in the repo is
     never used.
   - A second run over an existing `dependencies.json` → no pnpm start, same bytes.
@@ -178,16 +187,17 @@ not both.
   - Called through a symlink it still runs (as `cli.test.mjs` does for its siblings).
 - [ ] **Step 2:** `node --test skills/audit/test/dependencies.test.mjs` → fails.
 - [ ] **Step 3:** Implement, moving `findTool` first with `census.test.mjs` staying green.
-- [ ] **Step 4:** `node --test skills/audit/test/dependencies.test.mjs skills/audit/test/census.test.mjs skills/audit/test/git-hardening.test.mjs
-  skills/audit/test/module-graph.test.mjs` → all pass.
+- [ ] **Step 4:** `node --test skills/audit/test/dependencies.test.mjs skills/audit/test/census.test.mjs skills/audit/test/cli.test.mjs
+  skills/audit/test/git-hardening.test.mjs skills/audit/test/module-graph.test.mjs` → all pass.
 - [ ] **Step 5:** Commit `feat(audit): check dependencies with pnpm audit and pnpm outdated`.
 
 ### Task 4: Register the dimension
 
 **Files:** Modify `skills/audit/{dimensions,census,scope,plan-facts,record,reconcile,dispatch,evidence-batch}.mjs`. Tests: the existing `census`, `scope`,
-`plan-facts`, `record`, `reconcile`, `dispatch`, `next-plan`, `evidence`, `ledger`, `state` files under `skills/audit/test/`;
-`test/server/skill-bridge.test.ts:30`, `test/server/run-busy.test.ts:4`, `test/server/meta.e2e.test.ts:21`, `test/server/launches.e2e.test.ts:16`,
-`test/server/rows.e2e.test.ts` (the all-not-applicable repo, `Array(8)`, and the cases that say a run measured everything).
+`plan-facts`, `record`, `reconcile`, `dispatch`, `next-plan`, `evidence`, `ledger`, `state`, `runjson`, `launch-record`, `render-report` files under
+`skills/audit/test/`; `skills/improve/test/preflight.test.mjs`; `test/server/skill-bridge.test.ts:30`, `test/server/run-busy.test.ts:4`,
+`test/server/meta.e2e.test.ts:21`, `test/server/launches.e2e.test.ts:16`, `test/server/rows.e2e.test.ts` (the all-not-applicable repo, `Array(8)`, and the cases
+that say a run measured everything).
 
 **Interfaces — Produces:** in `dimensions.mjs`, `SCRIPT_DIMENSIONS = ["dependencies"]` and `isScriptDim(dim) → boolean`; `DIMENSIONS` ends with
 `"dependencies"`. A script dimension's `scope.json` entry has `ledger: false`, `shards: null`, empty buckets, `mode: "full"`, `inScope` the sorted manifest
@@ -195,12 +205,17 @@ list, and `reason` `quick tier` on the quick tier, `script-filed` on deep. Keepi
 tier from it.
 
 - [ ] **Step 1: Write the failing tests.** Cases:
-  - Order lists: the four pinned eight-item lists gain `dependencies` last; `state.test.mjs`'s length becomes 9. `dispatch.test.mjs:115`'s loop over real
-    templates runs over the dimensions that are not script ones.
+  - Existing tests: adding the name alone breaks 14 of them (run 2026-12-22 on a scratch copy): 3 in `census`, 4 in `scope`, 2 in `runjson`, 1 each in
+    `dispatch`, `launch-record`, `render-report` and `state` under `skills/audit/test/`, and `preflightMeasure: a live run on the repo refuses…` in
+    `skills/improve/test/preflight.test.mjs`. Lists of names gain `dependencies` last and fixtures gain its scope. An expectation changes only where nine
+    dimensions is the reason; any other change is a bug in the implementation. `dispatch.test.mjs:115`'s loop over real templates runs over the dimensions that
+    are not script ones.
   - Census: a repo with root `pnpm-lock.yaml` and three `package.json` files → `scope.dependencies.files` those three, sorted; without the lockfile, or with it
     only in a subfolder → `[]`.
-  - Scope, both tiers and `--full`: the entry shape above. The other dimensions' entries are deep-equal to the same run without `dependencies`, on a delta run
-    where a source file imports a `package.json` that changed.
+  - Scope, both tiers and `--full`: the entry shape above. The other dimensions' entries are deep-equal to the same run on a census with `scope.dependencies`
+    removed. Fixture: a delta run where a source file imports a `package.json` that did *not* change and that no other dimension has in scope, and that file's
+    ledger entry names a run with no known baseline. A script dimension's files stay out of the edge universe (`allFiles`); with them in, that file turns up as
+    a dependent.
   - `tpl` has a `dependencies` key; the other eight hashes equal the values before this change (pin them from the current `dimensions.md`).
   - Record: stats for the dimension are `readShare` 1, `read` and `inScope` the manifest count (3), `listed` 0, `changedNotRead` 0, `neverCovered` 0,
     `dispatched` and `oldestCoverage` null; no ledger entry is written for it; a run of only `dependencies` leaves `audits/coverage.json` untouched, absent or
@@ -213,10 +228,10 @@ tier from it.
   - Plan facts: `census_only` true. Next-plan preview of a deep run with `dependencies` and `docs` → `available`.
   - Evidence: a deep run with the dimension builds a batch that passes the existing evidence schema check.
 - [ ] **Step 2:** Run the listed skill files → the new cases fail.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** Run every `skills/audit/test/*.test.mjs` in one `node --test`, and `pnpm exec jest test/server` with the env that `package.json` `test:app`
-  sets → all pass. The worktree has no `node_modules` yet: run `pnpm install --frozen-lockfile` once first. Client tests carry their own lists and need no
-  change.
+- [ ] **Step 3:** Implement. The header comment of `dimensions.mjs` says that `dimensions.md` covers every dimension but the script ones.
+- [ ] **Step 4:** Run every `skills/audit/test/*.test.mjs` and `skills/improve/test/*.test.mjs` in one `node --test` (about 5 minutes, so in the background),
+  and `pnpm exec jest test/server` with the env that `package.json` `test:app` sets → all pass. The worktree has no `node_modules` yet: run `pnpm install
+  --frozen-lockfile` once first. Client tests carry their own lists and need no change.
 - [ ] **Step 5:** Commit `feat(audit): add the script-only dependencies dimension`.
 
 ### Task 5: File, merge and keep the score on a failed check
@@ -242,7 +257,7 @@ tier from it.
   - State: previous score 64, then a run skipping with `not checked: untrusted checkout` → the entry is deep-equal to before; no previous entry → still absent;
     skipping with `no pnpm project at the audited root` → `not-applicable`. `runjson` writes the `not checked: ` reason through unchanged, and the record
     validates.
-  - Grade: 1 Important and 4 Minors at `loc` 22,000 → penalty 4.82, score 67, C.
+  - Grade (a pin, passes at once): 1 Important and 4 Minors at `loc` 22,000 → penalty 4.82, score 67, C.
   - `verdictOf`: the three resolved texts → tile `Dependencies`, chip null, tone neutral; `not re-checked — deps unavailable` → the carried tile;
     `census-verified` unchanged.
   - Overview: with `dependencies` in the dimension list its header reads `deps`, its cell title still the full name.
@@ -256,14 +271,15 @@ tier from it.
 
 **Interfaces — Consumes:** `isScriptDim` from `../audit/dimensions.mjs` (already on the improve import allow-list).
 
-- [ ] **Step 1: Write the failing tests.** Cases:
+- [ ] **Step 1: Write the tests.** The `--reusable` case and the specialists contract fail first. The rest pin behaviour that Task 4 already gives and pass at
+  once; if one fails, stop and look. Cases:
   - `decide --reusable --dim dependencies` on a record that is reusable for `docs` → `{"run":null}`, and `docs` still gets the file name.
   - `decide --dim dependencies --target 80` with score 85 and `readShare` 1 → `reached`; score 64 → not.
   - Newest record skipping the dimension with `not checked: …` → `decide` gives its existing failed outcome, not `reached` from the older record. `preflight`
     still accepts a loop on it afterwards.
   - `request` parses `dependencies to 80`, and `measure deep dependencies`.
   - The specialists contract test: `## dependencies` exists with the same four headings as its siblings.
-- [ ] **Step 2:** `node --test 'skills/improve/test/*.test.mjs'` → new cases fail.
+- [ ] **Step 2:** `node --test 'skills/improve/test/*.test.mjs'` → the `--reusable` case and the specialists contract fail, nothing else.
 - [ ] **Step 3:** Implement. The specialist section carries every bullet of the spec's *`/improve dependencies`* section. In `improve-round/SKILL.md` the trust
   row names both scripts, and step 1 says how a `not checked: ` skip ends the round: without `round.json`, naming the cause.
 - [ ] **Step 4:** Same command → pass. **Step 5:** Commit `feat(improve): raise the dependencies score`.
@@ -274,20 +290,25 @@ tier from it.
 only where they list dimensions or reasons, `docs/design/mockups/00-mock-audit.md`. Tests: `skill-doc`, `contract-docs` under `skills/audit/test/` and
 `skills/improve/test/`.
 
-- [ ] **Step 1:** Add failing contract tests in the style of the existing ones: SKILL.md names `dependencies.mjs`, `--trusted` beside it, `script-filed`, and
-  nine dimension names in both order lists; `run-json.md` names `deps:<package>`, `deps-behind`, the three resolved texts and `not checked: `.
+- [ ] **Step 1:** Add failing contract tests in the style of the existing ones: SKILL.md names `dependencies.mjs`, `--trusted` beside it, `script-filed`, both
+  stop messages, the failed trace end on that stop, that the script runs only when the dimension was picked, and nine dimension names in every list of them
+  (today at lines 31, 96 and 758); `run-json.md` names `deps:<package>`, `deps-behind`, the three resolved texts and `not checked: `.
 - [ ] **Step 2:** Edit SKILL.md. It must say:
   - §Invocation and §0: nine names, `dependencies` last; `dependencies.json` in the state listing; a manifest dimension that is script-filed owns no `### <dim>`
     block, so a resume never waits for one.
   - §1: `dependencies.mjs` follows the same trust rule as the census. §2 table row: applicable when `scope.dependencies.files` is non-empty; when not, reason
     `no pnpm project at the audited root`, and naming it does not override.
-  - §2, after `manifest.json` and before `scope.mjs`: the command, a Bash `timeout` of 300000, and what to do on `not checked`: leave it out of `--dims`, put
-    `not checked: <cause>` in `skippedDims` and `dependencies not checked: <cause>` in *Not covered*. When nothing is left for `--dims`: print the spec's stop
-    message and stop, with no scope, report or record, and release `$STATE`.
+  - §2, after `manifest.json` and before `scope.mjs`, only when `dependencies` was picked: the command, a Bash `timeout` of 300000 (the worst case, every
+    command timing out twice, is 250 s), and what to do on `not checked`: leave it out of `--dims`, put `not checked: <cause>` in `skippedDims` and
+    `dependencies not checked: <cause>` in *Not covered*. When nothing is left for `--dims`, stop: an empty `--dims` would mean every dimension. Stopping ends
+    the trace as failed with the stop message as its reason (the existing rule for a halted run, so a Measure of only this dimension ends `failed` and says
+    why), prints that message, writes no scope, report or record, and releases `$STATE`. The same holds, with the other message, when the dimension was the only
+    one named and does not apply.
   - §3: `census-findings.mjs file` runs when `docs`, `tests` or `dependencies` runs; no auditor. §4 and §6: its keyed findings merge like the other two sources.
-- [ ] **Step 3:** Edit README (nine dimensions, pnpm only, package names and versions go to the repo's configured registry), the subsystem docs, and three
-  `00-mock-audit.md` rows tagged `deps`: State shows a ninth card, same component; Overview has a ninth column headed `deps`; the finding dialog has a verdict
-  tile `Dependencies`, neutral, no chip. `improve-round/SKILL.md` and the header of `dimensions.mjs` were done in Tasks 6 and 4.
+- [ ] **Step 3:** Edit README (nine dimensions, pnpm only, package names and versions go to the repo's configured registry, the plugin and the board are updated
+  together), the subsystem docs, and three `00-mock-audit.md` rows tagged `deps`, with the tag's legend entry (that file links specs by practice, the one
+  exception to the citation rule): State shows a ninth card, same component; Overview has a ninth column headed `deps`; the finding dialog has a verdict tile
+  `Dependencies`, neutral, no chip. `improve-round/SKILL.md` and the header of `dimensions.mjs` were done in Tasks 6 and 4.
 - [ ] **Step 4:** Run the four contract test files → pass. Grep the repo for `eight` and for the eight-name list: the only hits left are `dimensions.md` and the
   census's "eight sections".
 - [ ] **Step 5:** Commit `docs(audit): describe the dependencies dimension`.

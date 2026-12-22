@@ -140,8 +140,8 @@ it outside `devDependencies`. Optional dependencies count as production.
 - **Deprecated** means the lockfile marks the installed version, or `isDeprecated` says the latest one is. In the first case an upgrade clears it. In the second
   only replacing or removing the package does, and the claim says `deprecated, no supported version`.
 - **Deprecated transitive packages** are not findings, because the repo cannot act on them directly. `notCovered` gives their count **(call)**.
-- **One grouped finding**, key `deps-behind`, for direct dependencies whose lockfile version is not `latest` and that have no finding of their own. Why grouped:
-  at about 0.45 penalty per Minor here, one each would put audit-manager near 42 (E) instead of about 63 (C).
+- **One grouped finding**, key `deps-behind`, for direct dependencies whose lockfile version is lower than `latest` and that have no finding of their own. Why
+  grouped: at about 0.45 penalty per Minor here, one each would put audit-manager near 42 (E) instead of about 63 (C).
 - Installed versions always come from the lockfile, never from `node_modules`, so a fresh or stale install gives the same result.
 - A person accepts a vulnerability with pnpm's own `auditConfig.ignoreGhsas` in `pnpm-workspace.yaml`, which `pnpm audit` honours. There is no second ignore
   list, and no way to accept a deprecation in this version **(call)**.
