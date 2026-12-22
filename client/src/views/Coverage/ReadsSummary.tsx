@@ -41,11 +41,28 @@ function MetricButton({ name, value, open, onClick, children }: { name: string; 
   );
 }
 
-const Bar = ({ share }: { share: number }) => (
+const Bar = ({ share, tone = 'bL' }: { share: number; tone?: string }) => (
   <span className="bar cv-bar-lg">
-    <i className="bL" style={{ width: `${(share * 100).toFixed(1)}%` }} />
+    <i className={tone} style={{ width: `${(share * 100).toFixed(1)}%` }} />
   </span>
 );
+
+/** What the Repeats total leaves out, or counts, under the two header toggles. */
+function repeatsScope({ attempts, verification }: ReadsQuery, left: CoverageSummary['excluded']): string {
+  if (attempts && verification) return 'Counts retries and verification agents too.';
+  const out = [!attempts && `${count(left.retryAgents)} retries`, !verification && `${count(left.skepticAgents)} verification agents`].filter(Boolean);
+  const counted = attempts ? 'Counts retries. ' : verification ? 'Counts verification agents. ' : '';
+  return `${counted}Leaves out ${out.join(' and ')}.`;
+}
+
+/** Whose messages the token total sums, and what the agents still left out used. */
+function tokensScope({ attempts, verification }: ReadsQuery, more: number): string {
+  const who = ['the accepted auditors', attempts && 'their retries', verification && 'the verification agents'].filter((w): w is string => !!w);
+  const from = who.length === 3 ? `${who[0]}, ${who[1]} and ${who[2]}` : who.join(' and ');
+  const out = [!attempts && 'retries', !verification && 'verification'].filter(Boolean).join(' and ');
+  const rest = out && `${out[0].toUpperCase()}${out.slice(1)} used ${tokens(more)} more. `;
+  return `From the messages of ${from}, once per agent. ${rest}Not a price, and not split by file.`;
+}
 
 type Props = { summary: CoverageSummary; query: ReadsQuery; go(patch: ReadsQuery): void };
 
@@ -79,9 +96,12 @@ export function ReadsSummary({ summary, query, go }: Props) {
   // Missing evidence leads once there is some.
   if (summary.signals.missing_evidence > 0) signals.unshift(signals.pop()!);
   const assigned = totals.assignedWithoutRead;
+  // Targets of a shard with no usable transcript: nothing says whether they were opened.
+  const untraced = assigned.targets - assigned.targetsWithTrace;
 
   return (
     <section className="pane cv-pane" aria-label="Summary">
+      <span className="cv-pt">Summary</span>
       <div className={`rd-note sm ${totals.lowerBound ? 'a' : 'g'}`}>
         <b>{totals.lowerBound ? 'Evidence incomplete.' : 'Evidence complete.'}</b>{' '}
         <span>
@@ -128,7 +148,11 @@ export function ReadsSummary({ summary, query, go }: Props) {
           </MetricButton>
           <MetricButton
             name="Repeats"
-            value={`${bound}${count(totals.repeated)} of ${count(totals.occurrences)} read${totals.repeatShare === null ? '' : ` · ${percent(totals.repeatShare)}`}`}
+            value={
+              totals.occurrences === 0
+                ? '—'
+                : `${bound}${count(totals.repeated)} of ${count(totals.occurrences)} read${totals.repeatShare === null ? '' : ` · ${percent(totals.repeatShare)}`}`
+            }
             open={open === 'repeats'}
             onClick={() => pick('repeats')}
           >
@@ -139,8 +163,7 @@ export function ReadsSummary({ summary, query, go }: Props) {
             </span>
             {open === 'repeats' && (
               <span className="rd-why">
-                Of every line returned to an auditor, how many it or another had already seen. Leaves out {count(excluded.retryAgents)} retries and{' '}
-                {count(excluded.skepticAgents)} verification agents. The list below is sorted to match.
+                Of every line returned to an auditor, how many it or another had already seen. {repeatsScope(query, excluded)} The list below is sorted to match.
               </span>
             )}
           </MetricButton>
@@ -157,10 +180,18 @@ export function ReadsSummary({ summary, query, go }: Props) {
             value={`${count(assigned.count)} of ${count(assigned.targetsWithTrace)} targets${totals.lowerBound ? ' with a trace' : ''}`}
             open={open === 'assigned'}
             onClick={() => pick('assigned')}
-          />
+          >
+            <Bar share={share(assigned.count, assigned.targetsWithTrace)} tone="w" />
+            {open === 'assigned' && (
+              <span className="rd-why">
+                Of the files an auditor was given, how many it never opened. Empty files are left out
+                {untraced > 0 && `, and so are ${count(untraced)} whose shard left no transcript`}. The list below shows only these.
+              </span>
+            )}
+          </MetricButton>
           <MetricButton
             name="Tokens"
-            value={`${atLeast(usage.partial)}${tokens(used)} · ${count(usage.agents)} auditors`}
+            value={`${atLeast(usage.partial)}${tokens(used)} · ${count(usage.agents)} ${query.verification ? 'agents' : 'auditors'}`}
             open={open === 'tokens'}
             onClick={() => pick('tokens')}
           >
@@ -170,8 +201,7 @@ export function ReadsSummary({ summary, query, go }: Props) {
             </span>
             {open === 'tokens' && (
               <span className="rd-why">
-                From the messages of the accepted auditors, once per agent. Retries and verification used {tokens(tokenSum(allAttemptUsage) - used)} more. Not a
-                price, and not split by file.
+                {tokensScope(query, tokenSum(allAttemptUsage) - used)}
               </span>
             )}
           </MetricButton>

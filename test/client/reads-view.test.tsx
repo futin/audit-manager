@@ -464,7 +464,8 @@ describe('the header filters', () => {
     await waitFor(() => expect(api.asked('files')).toEqual({ dim: 'fe-be', shard: '2' }));
     expect(api.coverage()).toContain(`${api.base}?dim=fe-be&shard=2`);
     await change('Shard / agent', 'agent:a-bugs-1');
-    await waitFor(() => expect(api.asked('files')).toEqual({ agent: 'a-bugs-1' }));
+    // That attempt was not accepted, so picking it counts retries too.
+    await waitFor(() => expect(api.asked('files')).toEqual({ agent: 'a-bugs-1', attempts: '1' }));
     expect((await select('Shard / agent')).value).toBe('agent:a-bugs-1');
   });
 
@@ -549,5 +550,251 @@ describe('the reads routes in the app', () => {
     render(<App />);
     expect(await region('Summary')).toBeInTheDocument();
     expect(api.coverage().some((url) => url.includes('/next'))).toBe(false);
+  });
+});
+
+/** The filters the address holds. */
+const addressed = () => Object.fromEntries(new URLSearchParams(window.location.hash.split('?')[1] ?? ''));
+/** A frame's summary, changed. */
+const changed = (id: string, change: (s: CoverageSummary) => void): CoverageSummary => {
+  const copy = JSON.parse(JSON.stringify(loadFrame(id).responses.summary!)) as CoverageSummary;
+  change(copy);
+  return copy;
+};
+/** Answers every summary request of the run with `body`. */
+const summaries = (body: CoverageSummary) => (url: string) => (url.split('?')[0].endsWith(RUN) && url.includes('/coverage/') ? ok(body) : undefined);
+/** The bugs shard 1 gets a verification agent beside its retry. */
+const withSkeptic = (s: CoverageSummary) => {
+  const shard = s.dimensions.find((d) => d.dim === 'bugs')!.shards[0];
+  shard.otherAttempts.push({ ...shard.otherAttempts[0], agentId: 'a-check-7', role: 'skeptic', accepted: false });
+};
+const tips = (cell: HTMLElement) => [...cell.querySelectorAll('[role="tooltip"]')].map((t) => t.textContent);
+const openShard = async (dim: string, name: RegExp) => {
+  const el = await card(dim);
+  click(within(el).getByRole('button', { name }));
+  return text(el);
+};
+const optionLabels = async () => [...(await select('Shard / agent')).options].map((o) => o.textContent);
+
+describe('what each number counts', () => {
+  it('“Assigned, not read” says its denominator and draws the amber share', async () => {
+    open('reads-assigned-no-read');
+    const button = await metric('Assigned, not read');
+    expect(text(button)).toContain('Of the files an auditor was given, how many it never opened. Empty files are left out. The list below shows only these.');
+    const bar = button.querySelector('.bar.cv-bar-lg > i')!;
+    expect(bar).toHaveClass('w');
+    expect(bar).toHaveStyle({ width: '4.4%' });
+  });
+
+  it('with incomplete evidence, it also says how many targets had no transcript', async () => {
+    open('reads-incomplete', { query: 'signal=assigned_no_read' });
+    expect(text(await metric('Assigned, not read'))).toContain(
+      'Of the files an auditor was given, how many it never opened. Empty files are left out, and so are 22 whose shard left no transcript. The list below shows only these.'
+    );
+  });
+
+  it('the “+N” of Plan and of Next names each dimension once, with its bucket', async () => {
+    open('reads-complete');
+    const cellsOfFirst = within((await loadedRows())[0]).getAllByRole('cell');
+    expect(tips(cellsOfFirst[6])).toEqual(['bugs: unread · fe-be: unread · security: unread']);
+    expect(tips(cellsOfFirst[8])).toEqual(['security: sample · bugs: skipped · fe-be: skipped']);
+  });
+
+  it('with retries and verification counted, nothing says they are not', async () => {
+    const all = changed('reads-complete', (s) => {
+      withSkeptic(s);
+      s.excluded = { retryAgents: 0, skepticAgents: 0, inferredFragments: 0 };
+      s.usage = { ...s.allAttemptUsage };
+    });
+    open('reads-complete', { query: 'attempts=1&verification=1', answer: summaries(all) });
+    await loadedRows();
+    expect(await summaryText()).toContain('Of every line returned to an auditor, how many it or another had already seen. Counts retries and verification agents too.');
+    expect(await summaryText()).not.toContain('Leaves out 0');
+    click(await metric('Tokens'));
+    expect(await summaryText()).toContain(
+      'From the messages of the accepted auditors, their retries and the verification agents, once per agent. Not a price, and not split by file.'
+    );
+    expect(await summaryText()).toContain('28 agents');
+    expect(await openShard('bugs', /^1 · retry$/)).toContain('1 retry · 1 verification agentother attempts, counted');
+    expect((await optionLabels()).filter((l) => l!.includes('not counted'))).toEqual([]);
+    expect(document.body.textContent).not.toMatch(/not counted|used .* more/);
+  });
+
+  it('with retries alone, only verification is still out', async () => {
+    const some = changed('reads-complete', (s) => {
+      withSkeptic(s);
+      s.excluded = { retryAgents: 0, skepticAgents: 11, inferredFragments: 18 };
+    });
+    open('reads-complete', { query: 'attempts=1', answer: summaries(some) });
+    await loadedRows();
+    expect(await summaryText()).toContain('Counts retries. Leaves out 11 verification agents. The list below is sorted to match.');
+    click(await metric('Tokens'));
+    expect(await summaryText()).toContain('From the messages of the accepted auditors and their retries, once per agent. Verification used 708K more.');
+    expect(await openShard('bugs', /^1 · retry$/)).toContain('1 retry · 1 verification agentother attempts, verification not counted');
+    expect(await optionLabels()).toContain('bugs · shard 1 · verification agent, not counted');
+    expect((await optionLabels()).filter((l) => l!.startsWith('bugs · shard 1 · attempt') && l!.includes('not counted'))).toEqual([]);
+  });
+
+  it('with verification alone, only retries are still out', async () => {
+    const some = changed('reads-complete', (s) => {
+      withSkeptic(s);
+      s.excluded = { retryAgents: 3, skepticAgents: 0, inferredFragments: 18 };
+    });
+    open('reads-complete', { query: 'verification=1', answer: summaries(some) });
+    await loadedRows();
+    expect(await summaryText()).toContain('Counts verification agents. Leaves out 3 retries. The list below is sorted to match.');
+    click(await metric('Tokens'));
+    expect(await summaryText()).toContain('From the messages of the accepted auditors and the verification agents, once per agent. Retries used 708K more.');
+    expect(await openShard('bugs', /^1 · retry$/)).toContain('1 retry · 1 verification agentother attempts, retries not counted');
+    expect(await optionLabels()).toContain('bugs · shard 1 · verification agent');
+  });
+});
+
+describe('picking an attempt the toggles leave out', () => {
+  it('turns “+ retries” on, and turning it off again drops the pick', async () => {
+    const api = open('reads-complete');
+    await loadedRows();
+    await change('Shard / agent', 'agent:a-bugs-1');
+    await waitFor(() => expect(addressed()).toEqual({ attempts: '1', agent: 'a-bugs-1' }));
+    expect(await screen.findByRole('checkbox', { name: '+ retries' })).toBeChecked();
+    click(await screen.findByRole('checkbox', { name: '+ retries' }));
+    await waitFor(() => expect(window.location.hash).toBe(`#/r/${ID}/run/${RUN}/reads`));
+    await waitFor(() => expect(api.asked('files')).toEqual({}));
+    expect((await select('Shard / agent')).value).toBe('');
+  });
+
+  it('turns “+ verification” on for a verification agent', async () => {
+    const api = open('reads-complete', { answer: summaries(changed('reads-complete', withSkeptic)) });
+    await loadedRows();
+    await change('Shard / agent', 'agent:a-check-7');
+    await waitFor(() => expect(api.asked('files')).toEqual({ agent: 'a-check-7', verification: '1' }));
+    expect(await screen.findByRole('checkbox', { name: '+ verification' })).toBeChecked();
+  });
+
+  it('a link without the toggle shows no zeros: it waits for the run’s agents and turns it on', async () => {
+    const all = deferred();
+    const zero = changed('reads-complete', (s) => {
+      s.totals!.filesTouched = 0;
+    });
+    open('reads-complete', {
+      query: 'agent=a-bugs-1',
+      answer: (url) => {
+        const [path, query] = url.split('?');
+        if (!path.endsWith(`/coverage/${RUN}`)) return undefined;
+        if (query === undefined) return all.reply;
+        return query === 'agent=a-bugs-1' ? ok(zero) : undefined;
+      }
+    });
+    await screen.findByRole('button', { name: /^17 Dec 2026/ });
+    await act(async () => void (await new Promise((r) => setTimeout(r, 20))));
+    expect(screen.queryByRole('region', { name: 'Summary' })).not.toBeInTheDocument();
+    await act(async () => void all.release(ok(loadFrame('reads-complete').responses.summary!)));
+    await waitFor(() => expect(addressed()).toEqual({ attempts: '1', agent: 'a-bugs-1' }));
+    expect(await summaryText()).toContain('412 of 530');
+  });
+});
+
+describe('the edges of one audit’s page', () => {
+  it.each([
+    ['reads-update-pending', 'a'],
+    ['reads-update-rejected', 'r']
+  ])('%s: the update line is a tinted status below the filters', async (id, tone) => {
+    open(id);
+    const line = await screen.findByRole('status');
+    expect(text(line)).toContain('An evidence update for this run');
+    expect(line).toHaveClass('rd-note', tone);
+    expect(line.querySelector('.dot')).toHaveClass(tone);
+    const back = screen.getByRole('link', { name: '‹ Run' });
+    expect(back.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('a dimension with no shard rows in an incomplete run has only a lower bound', async () => {
+    const lost = changed('reads-incomplete', (s) => {
+      const db = s.dimensions.find((d) => d.dim === 'db')!;
+      Object.assign(db, { shards: [], uniqueLines: 0 });
+    });
+    open('reads-incomplete', { answer: summaries(lost) });
+    expect(text(await card('db'))).toContain('≥ 0 linesobserved');
+  });
+
+  it('a failed unfiltered summary says why where the cards go', async () => {
+    open('reads-complete', {
+      query: 'dim=security',
+      answer: (url) => (url.endsWith(`/coverage/${RUN}`) ? { status: 500, body: { message: 'The cards broke.' } } : undefined)
+    });
+    expect(await screen.findByText('The cards broke.')).toHaveAttribute('role', 'alert');
+    expect(await region('Summary')).toBeInTheDocument();
+  });
+
+  it('a failed summary keeps the filter row, so the filter can be cleared', async () => {
+    open('reads-complete', {
+      query: 'dim=security',
+      answer: (url) => (url.includes(`/coverage/${RUN}?dim=security`) ? { status: 500, body: { message: 'No answer.' } } : undefined)
+    });
+    expect(await screen.findByText('No answer.')).toBeInTheDocument();
+    await change('Dimension', '');
+    expect(await region('Summary')).toBeInTheDocument();
+  });
+
+  it('no line returned reads “—” for Repeats', async () => {
+    const none = changed('reads-complete', (s) => {
+      Object.assign(s.totals!, { repeated: 0, occurrences: 0, repeatShare: null });
+    });
+    open('reads-complete', { answer: summaries(none) });
+    expect(text(await metric('Repeats'))).toContain('Repeats—');
+    expect(await summaryText()).not.toContain('0 of 0');
+  });
+
+  it('the ends of the date picker speak of deep runs', async () => {
+    const runs = runList(frameRuns(loadFrame('reads-complete'))).filter((r) => r.runId === RUN);
+    open('reads-complete', { runs });
+    expect(await screen.findByRole('button', { name: 'Older run' })).toHaveAccessibleDescription('This is the first deep run');
+    expect(screen.getByRole('button', { name: 'Newer run' })).toHaveAccessibleDescription('This is the latest deep run');
+  });
+
+  it('keeps the open metric across a filter change and holds the summary’s place without its old numbers', async () => {
+    const next = deferred();
+    open('reads-complete', { answer: (url) => (url.endsWith(`/coverage/${RUN}?verification=1`) ? next.reply : undefined) });
+    await loadedRows();
+    click(await metric('Tokens'));
+    const old = await region('Summary');
+    click(await screen.findByRole('checkbox', { name: '+ verification' }));
+    await waitFor(() => expect(old).not.toBeVisible());
+    expect(old).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Summary' })).not.toBeInTheDocument();
+    await act(async () => void next.release(ok(loadFrame('reads-complete').responses.summary!)));
+    await waitFor(() => expect(old).toBeVisible());
+    expect(await metric('Tokens')).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('every metric is a button the keyboard reaches, and incomplete evidence adds “unknown” to the legend', async () => {
+    open('reads-incomplete');
+    for (const name of ['Files touched', 'Unique lines', 'Repeats', 'Assigned, not read', 'Tokens']) {
+      const button = await metric(name);
+      expect(button.tagName).toBe('BUTTON');
+      button.focus();
+      expect(button).toHaveFocus();
+    }
+    await loadedRows();
+    expect(text(await region('Files'))).toContain('unknown');
+  });
+});
+
+describe('two rows with the same run id', () => {
+  it('never holds one row’s summary in the other’s place', async () => {
+    const other = { ...okRow, id: 'cad-web', scope: 'web' };
+    const frame = loadFrame('reads-complete');
+    const api = serve(frame, { answer: (url) => (url.includes('/rows/cad-web/coverage/') ? deferred().reply : undefined) });
+    // The second row lists the same runs.
+    const served = api.fetchMock.getMockImplementation()!;
+    api.fetchMock.mockImplementation((url: string) => served(url.includes('/coverage/') ? url : url.replace('/rows/cad-web/', `/rows/${ID}/`)));
+    const view = (rowId: string) => <ReadsView rows={[okRow, other]} meta={meta} rowId={rowId} runId={RUN} query={{}} today={TODAY} />;
+    const { rerender } = render(view(ID));
+    const old = await region('Summary');
+    rerender(view('cad-web'));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 50))));
+    expect(old).not.toBeInTheDocument();
+    // Not even hidden: nothing of this row has been answered yet.
+    expect(document.querySelectorAll('section[aria-label="Summary"]')).toHaveLength(0);
   });
 });

@@ -27,7 +27,14 @@ export function shownDecision<T extends { dim: string; shard?: number | null }>(
 }
 
 /** A decision cell: the shown entry's words, then “+N” whose tooltip names every entry. */
-export function Decision<T extends { dim: string; shard?: number | null }>({ entries, dim, words }: { entries: T[]; dim?: string; words(entry: T): string }) {
+export function Decision<T extends { dim: string; shard?: number | null }>(props: {
+  entries: T[];
+  dim?: string;
+  words(entry: T): string;
+  /** One entry of the tooltip, where the cell's words already name its dimension. */
+  tip?(entry: T): string;
+}) {
+  const { entries, dim, words, tip = (e: T) => `${e.dim}: ${words(e)}` } = props;
   const { shown, others } = shownDecision(entries, dim);
   if (!shown) return <span className="muted">–</span>;
   return (
@@ -36,7 +43,7 @@ export function Decision<T extends { dim: string; shard?: number | null }>({ ent
       {others.length > 0 && (
         <>
           {' '}
-          <Tip float text={[shown, ...others].map((e) => `${e.dim}: ${words(e)}`).join(' · ')}>
+          <Tip float text={[shown, ...others].map(tip).join(' · ')}>
             <span className="muted">+{others.length}</span>
           </Tip>
         </>

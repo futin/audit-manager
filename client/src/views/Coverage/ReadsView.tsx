@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { ERROR_CODES } from '../../../../shared/errors';
 import type { CoverageSummary, DimensionRow, FileSort } from '../../../../shared/coverage';
 import type { Meta, RowSummary, RunDetail, RunListItem } from '../../../../shared/types';
@@ -17,6 +17,7 @@ import { PlanCards } from './PlanCards';
 import { readsColumns } from './readsColumns';
 import { ReadsFilters } from './ReadsFilters';
 import { ReadsSummary, SIGNAL_LABELS } from './ReadsSummary';
+import { toggleFor } from './toggles';
 import { count } from './words';
 import '../Run/Run.css';
 import './Coverage.css';
@@ -82,11 +83,25 @@ export function ReadsView({ rows, meta, rowId, runId, query, today = todayLocal(
   // Under a dimension, shard or agent the summary counts only that one, and the cards and pickers still show them all.
   const wide = useCoverage('summary', rowId, runId, base, { enabled: enabled && scoped, refresh: runSet });
   const files = useCoverage('files', rowId, runId, { ...filters, signal, sort, q }, refresh);
-  // What stays on screen while a new filter's answer is on its way.
-  const held = useRef<{ runId: string; dimensions: DimensionRow[]; parentSession: string | null }>();
+  // What stays on screen while a new filter's answer is on its way. Two rows of one repository can hold the same run id.
+  const audit = `${rowId}|${runId}`;
+  const held = useRef<{ audit: string; dimensions: DimensionRow[]; parentSession: string | null; lowerBound: boolean }>();
   const cards = scoped ? wide.data : summary.data;
-  if (cards && isReadable(cards.status) && cards.totals) held.current = { runId, dimensions: cards.dimensions, parentSession: cards.parentSession };
-  const shown = held.current?.runId === runId ? held.current : undefined;
+  if (cards && isReadable(cards.status) && cards.totals)
+    held.current = { audit, dimensions: cards.dimensions, parentSession: cards.parentSession, lowerBound: cards.totals.lowerBound };
+  const shown = held.current?.audit === audit ? held.current : undefined;
+  // The summary's place while a new filter's answer is on its way, so the page does not jump and the open metric stays open.
+  const last = useRef<{ audit: string; summary: CoverageSummary }>();
+  if (summary.data && isReadable(summary.data.status) && summary.data.totals) last.current = { audit, summary: summary.data };
+  const address = (patch: ReadsQuery) => routeHref({ view: 'reads', rowId, runId, ...filters, signal, sort, q, ...patch });
+  // A link can name an agent without the toggle that counts it. It reads as all zeros until the toggle is on.
+  const picked = shown?.dimensions.flatMap((d) => d.shards.flatMap((s) => [s.agent, ...s.otherAttempts])).find((a) => a && a.agentId === agent);
+  const toggle = picked ? toggleFor(picked) : undefined;
+  const needed = toggle !== undefined && !query[toggle] ? toggle : undefined;
+  const corrected = needed && address({ [needed]: true });
+  useEffect(() => {
+    if (corrected) window.location.replace(corrected);
+  }, [corrected]);
 
   if (!row) return <p className="cv-state">No such repo.</p>;
 
@@ -121,6 +136,7 @@ export function ReadsView({ rows, meta, rowId, runId, query, today = todayLocal(
       href={(id) => routeHref({ view: 'reads', rowId, runId: id })}
       today={today}
       dimCount={meta.dimensions.length}
+      noun="deep run"
     />
   );
   const report = (
@@ -136,7 +152,6 @@ export function ReadsView({ rows, meta, rowId, runId, query, today = todayLocal(
       picker
     );
 
-  const address = (patch: ReadsQuery) => routeHref({ view: 'reads', rowId, runId, ...filters, signal, sort, q, ...patch });
   const go = (patch: ReadsQuery) => {
     window.location.hash = address(patch);
   };
@@ -151,43 +166,65 @@ export function ReadsView({ rows, meta, rowId, runId, query, today = todayLocal(
   const busy = errors.find(isUnavailable);
   if (busy) return page(<Notice alert title={busy.message} onRetry={retry} />, picker);
   if (errors.some((e) => e instanceof ApiDownError)) return page(<ApiDown onRetry={retry} />, picker);
+  // The filter row stays, so the filter that met the error can be cleared.
   if (summary.error)
     return page(
-      <p className="cv-state" role="alert">
-        {summary.error.message}
-      </p>,
+      <>
+        <ReadsFilters rowId={rowId} runId={runId} query={query} dimensions={shown?.dimensions ?? []} go={go} />
+        <p className="cv-state" role="alert">
+          {summary.error.message}
+        </p>
+      </>,
       picker
     );
   const data = summary.data;
   const readable = data !== null && isReadable(data.status) && data.totals !== null;
   if (data && !readable) return page(unreadableNotice(data, report, retry), picker);
-  // Nothing of the run is known yet: it may turn out to have no numbers at all.
-  if (!data && !shown) return page(null, picker);
+  // Nothing of the run is known yet: it may turn out to have no numbers at all. A picked agent also waits until it is known to be counted.
+  if ((!data && !shown) || needed || (agent !== undefined && !shown && !wide.error)) return page(null, picker);
 
   const update = data?.update;
+  const tone = update?.state === 'pending' ? 'a' : 'r';
+  const totalled = data ?? (last.current?.audit === audit ? last.current.summary : undefined);
   return page(
     <>
-      {update && (
-        <p className="sm cv-ink2">
-          {update.state === 'pending' ? (
-            'An evidence update for this run is waiting to be ingested.'
-          ) : (
-            <>
-              An evidence update for this run was rejected (<code className="cv-code">{update.code}</code>).
-            </>
-          )}
-        </p>
-      )}
       <ReadsFilters rowId={rowId} runId={runId} query={query} dimensions={shown?.dimensions ?? []} go={go} />
-      {data && <ReadsSummary summary={data} query={query} go={go} />}
-      {shown && (
-        <PlanCards
-          dimensions={shown.dimensions}
-          parentSession={shown.parentSession}
-          agentsUrl={meta.agentsUrl}
-          picked={dim}
-          onPick={(d) => go({ dim: d === dim ? undefined : d, shard: undefined, agent: undefined })}
-        />
+      {update && (
+        <div className={`rd-note sm ${tone}`} role="status">
+          <span className={`dot ${tone}`} />
+          <span>
+            {update.state === 'pending' ? (
+              'An evidence update for this run is waiting to be ingested.'
+            ) : (
+              <>
+                An evidence update for this run was rejected (<code className="cv-code">{update.code}</code>).
+              </>
+            )}
+          </span>
+        </div>
+      )}
+      {totalled && (
+        // Hidden rather than gone: the old numbers hold the place without being read as the new filter’s.
+        <div style={data ? undefined : { visibility: 'hidden' }}>
+          <ReadsSummary summary={totalled} query={query} go={go} />
+        </div>
+      )}
+      {scoped && wide.error ? (
+        <p className="sm" role="alert">
+          {wide.error.message}
+        </p>
+      ) : (
+        shown && (
+          <PlanCards
+            dimensions={shown.dimensions}
+            query={query}
+            lowerBound={shown.lowerBound}
+            parentSession={shown.parentSession}
+            agentsUrl={meta.agentsUrl}
+            picked={dim}
+            onPick={(d) => go({ dim: d === dim ? undefined : d, shard: undefined, agent: undefined })}
+          />
+        )
       )}
       <FileList
         columns={readsColumns((f) => routeHref({ view: 'reads-file', rowId, runId, ...filters, signal, sort, q, v: f.fileKey }), dim)}

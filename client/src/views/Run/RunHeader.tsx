@@ -17,6 +17,8 @@ type Props = {
   today: string;
   /** The skill's dimension count (`meta.dimensions.length`), for "all 8 dims" / "3 of 8 dims". */
   dimCount: number;
+  /** What the ends of the list call a run: a page that offers only some runs names them. */
+  noun?: string;
 };
 
 const NOTE = 'one dot per run that day · a day with one run opens on click · outlined day = the run that is open';
@@ -37,12 +39,14 @@ function Chevron({ d }: { d: string }) {
 }
 
 /** ‹ or ›: a link to the neighbouring run with a Tip naming it, or, at an end of the row, a disabled button saying so. */
-function Step({ dir, target, href, today }: { dir: 'older' | 'newer'; target: RunListItem | null; href: Props['href']; today: string }) {
+type StepProps = { dir: 'older' | 'newer'; target: RunListItem | null; href: Props['href']; today: string; noun: string };
+
+function Step({ dir, target, href, today, noun }: StepProps) {
   const name = dir === 'older' ? 'Older run' : 'Newer run';
   const icon = <Chevron d={dir === 'older' ? 'M9.5 4.5 6 8l3.5 3.5' : 'M6.5 4.5 10 8l-3.5 3.5'} />;
   if (!target) {
     return (
-      <Tip text={dir === 'older' ? 'This is the first run' : 'This is the latest run'}>
+      <Tip text={dir === 'older' ? `This is the first ${noun}` : `This is the latest ${noun}`}>
         <button type="button" className="ib off" aria-label={name} aria-disabled="true">
           {icon}
         </button>
@@ -124,16 +128,16 @@ function RunPicker({ open, runs, href, today, dimCount }: Props) {
 
 /** The picker slot in RepoHeader on Run and on Run › Reads: ‹, the run picker, ›. */
 export function RunHeader(props: Props) {
-  const { open, runs, href, today } = props;
+  const { open, runs, href, today, noun = 'run' } = props;
   // Run ids start with their UTC stamp, so they sort by time; a run that is not on offer still has neighbours.
   const at = runs.findIndex((r) => r.runId === open.runId);
   const older = (at >= 0 ? runs[at - 1] : [...runs].reverse().find((r) => r.runId < open.runId)) ?? null;
   const newer = (at >= 0 ? runs[at + 1] : runs.find((r) => r.runId > open.runId)) ?? null;
   return (
     <div className="rv-rsw">
-      <Step dir="older" target={older} href={href} today={today} />
+      <Step noun={noun} dir="older" target={older} href={href} today={today} />
       <RunPicker {...props} />
-      <Step dir="newer" target={newer} href={href} today={today} />
+      <Step noun={noun} dir="newer" target={newer} href={href} today={today} />
     </div>
   );
 }
