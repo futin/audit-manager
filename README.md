@@ -1,6 +1,6 @@
 # audit-manager
 
-Code-health grades for every repo you work on. Claude Code skills audit a codebase across eight dimensions and write a severity-ranked report with
+Code-health grades for every repo you work on. Claude Code skills audit a codebase across nine dimensions and write a severity-ranked report with
 `file:line` evidence; a local board gathers every audited repo's grades, open findings and trend in one place, so you can see at a glance which repo needs
 attention and whether it is getting better or worse.
 
@@ -8,8 +8,9 @@ attention and whether it is getting better or worse.
 
 <sub>The board's overview, shown with demo data.</sub>
 
-Claude Code plugin that holds five skills. `/audit` is a whole-repo weakness audit (architecture, FE/BE seams, DB, runtime, tests, docs drift, bugs, security)
-that writes one severity-ranked report with `file:line` evidence and a 0–100 score with an A–F letter per dimension. `/docs-sync` keeps reference docs in line
+Claude Code plugin that holds five skills. `/audit` is a whole-repo weakness audit (architecture, FE/BE seams, DB, runtime, tests, docs drift, bugs,
+security, dependencies) that writes one severity-ranked report with `file:line` evidence and a 0–100 score with an A–F letter per dimension.
+`/docs-sync` keeps reference docs in line
 with the code by each doc's provenance stamp, against `docs/.docs-sync.yml`. `/tests-sync` measures test coverage per source file and stamps it in a committed
 snapshot; CI gates each PR on coverage measured on that PR. `/fe-arch` reviews a frontend's architecture — module boundaries, layer leaks,
 cross-feature imports — and files only what names a
@@ -19,12 +20,18 @@ reached or a stop rule fires.
 Deep runs are incremental: a per-repo coverage ledger records which files each dimension's auditor actually read, so the next run audits only changed
 files, their dependents and a rotating ~15% sample of the rest. `/audit deep full` ignores the ledger.
 
+The `dependencies` dimension covers pnpm repos only (a `pnpm-lock.yaml` at the audited root) and uses no agent: a script runs `pnpm audit` and `pnpm outdated`
+and files the vulnerable, deprecated and outdated packages. **Both commands send the repo's package names and versions to the registry it is configured for**,
+and they run only when the dimension is part of the audit and the checkout is trusted. When the check cannot run, the last score stands.
+
 ## Install
 
 ```
 claude plugin marketplace add futin/audit-manager --sparse .claude-plugin skills docs agents
 claude plugin install audit-manager@audit-manager-marketplace
 ```
+
+Update the plugin and the board together: a board older than the plugin rejects a run record that names a dimension it does not know.
 
 ## What it writes in the audited repo
 

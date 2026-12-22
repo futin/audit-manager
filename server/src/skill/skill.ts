@@ -114,6 +114,7 @@ export type Skill = {
   validateRun(run: unknown): string[];
   parseReportName(name: string): ReportName | null;
   DIMENSIONS: readonly string[];
+  SCRIPT_DIMENSIONS: readonly string[];
   register: RegisterModule;
   grade: GradeModule;
   state: StateModule;
@@ -150,6 +151,7 @@ export function loadSkill(): Promise<Skill> {
       validateRun: runSchema.validateRun as Skill['validateRun'],
       parseReportName: reportName.parseReportName as Skill['parseReportName'],
       DIMENSIONS: dimensions.DIMENSIONS as readonly string[],
+      SCRIPT_DIMENSIONS: dimensions.SCRIPT_DIMENSIONS as readonly string[],
       register: register as RegisterModule,
       grade: { gradeDimension: grade.gradeDimension, overallOf: grade.overallOf, BANDS: grade.BANDS } as GradeModule,
       state: state as StateModule,

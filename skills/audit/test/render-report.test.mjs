@@ -7,7 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { renderReport } from "../render-report.mjs";
+import { modeLine as modeLineOf, renderReport } from "../render-report.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE = path.join(__dirname, "fixture-report");
@@ -99,6 +99,14 @@ test("Coverage table: one row per dimension that ran, spec D8 columns in order",
   assert.equal(rows[2], "| fe-be | 300 | 10 | 5 | — | — | 15 | 270 | — | 30 | 25 | 5 | 1 | 40 | 2026-11-12 | 40% |");
   assert.equal(rows[5], "| security | 0 | 0 | 0 | — | — | 0 | 0 | — | — | — | — | — | — | — | — |");
   assert.equal(rows.length, 6);
+});
+
+test("an Important finding without a failure scenario, as a script files it, gets no empty line for one", () => {
+  const run = fixture();
+  Object.assign(run.findings[0], { failureScenario: "", verification: "census-verified" });
+  const body = section(renderReport(run), "Important findings");
+  assert.doesNotMatch(body, /\*\*Failure scenario:\*\*\s*(\n|$)/);
+  assert.match(body, /\|[^\n]*\n\n\*\*Verification:\*\* census-verified/);
 });
 
 test("splicing is safe: $` and $& in a claim render verbatim", () => {
@@ -359,7 +367,7 @@ test("state section: not capped, singular and none-scored lines", () => {
 
 test("state section: a run measuring every applicable dimension prints the one line; a never-requested db still gets the full section", () => {
   const all = fixture();
-  all.dims = { run: [...Object.keys(SEVEN), "db"], skipped: [] };
+  all.dims = { run: [...Object.keys(SEVEN), "db", "dependencies"], skipped: [] };
   for (const d of all.dims.run) all.dimensions[d] ??= { grade: "A", C: 0, I: 0, M: 0, summary: "", buckets: {} };
   const full = applyRun(null, regradeRun(all).run);
   all.state = full;
@@ -368,7 +376,7 @@ test("state section: a run measuring every applicable dimension prints the one l
   assert.ok(md.indexOf("## State after this run") < md.indexOf("## Coverage"));
 
   const partial = fixture();
-  partial.dims = { run: Object.keys(SEVEN), skipped: [{ dim: "db", reason: "not requested" }] };
+  partial.dims = { run: Object.keys(SEVEN), skipped: [{ dim: "db", reason: "not requested" }, { dim: "dependencies", reason: "no pnpm project at the audited root" }] };
   for (const d of partial.dims.run) partial.dimensions[d] ??= { grade: "A", C: 0, I: 0, M: 0, summary: "", buckets: {} };
   partial.state = applyRun(null, regradeRun(partial).run);
   assert.ok(stateBody(partial).includes("| Dimension | Grade | Score | Measured | Tier |"));
@@ -405,4 +413,11 @@ test("full mode appends only positive deferrals, with any full reason", () => {
   b.deferred = 96;
   assert.equal(modeLine(renderReport(run)), "- **Mode:** full (requested); 96 deferred to a later run (read budget)");
   assert.equal(modeLine(renderReport(withModes(run, "full", "no coverage ledger"))), "- **Mode:** full — no coverage ledger; 96 deferred to a later run (read budget)");
+});
+
+test("Mode: a script dimension's own reason does not hide that the run was requested full; alone it is the reason", () => {
+  const run = (mode) => ({ dims: { run: Object.keys(mode) }, mode, dimensions: {} });
+  const full = (reason) => ({ mode: "full", reason });
+  assert.equal(modeLineOf(run({ docs: full("requested"), dependencies: full("script-filed") })), "- **Mode:** full (requested)");
+  assert.equal(modeLineOf(run({ dependencies: full("script-filed") })), "- **Mode:** full — script-filed");
 });

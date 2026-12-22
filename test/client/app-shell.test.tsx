@@ -9,7 +9,7 @@ import { SETTINGS_SOURCE_HEADER } from '../../shared/settings';
 import { modeOf } from '../../shared/derive';
 import { baseRun } from '../fixtures';
 
-const meta: Meta = { projectsRoot: '/p', registryCount: 3, dimensions: ['architecture'], bands: BANDS };
+const meta: Meta = { projectsRoot: '/p', registryCount: 3, dimensions: ['architecture'], scriptDimensions: ['dependencies'], bands: BANDS };
 const settings: BoardSettings = { staleDays: 14, firmReadPct: 80, overviewSort: 'worst', trendsRange: 'last5' };
 
 function row(id: string, name: string, c: number, grade = 'B', score: number | null = null): RowSummary {

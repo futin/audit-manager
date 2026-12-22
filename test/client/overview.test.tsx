@@ -7,7 +7,7 @@ import { BANDS } from '../bands';
 import type { BoardSettings, DimCell, Meta, RowSummary, RowsResponse } from '../../shared/types';
 
 const DIMS = ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security'];
-const meta: Meta = { projectsRoot: '/p', registryCount: 4, dimensions: DIMS, bands: BANDS };
+const meta: Meta = { projectsRoot: '/p', registryCount: 4, dimensions: DIMS, scriptDimensions: ['dependencies'], bands: BANDS };
 const settings: BoardSettings = { staleDays: 14, firmReadPct: 80, overviewSort: 'worst', trendsRange: 'last5' };
 const TODAY = '2026-11-30';
 
@@ -122,6 +122,15 @@ describe('OverviewView', () => {
     expect(cells[2 + 5].textContent).toBe('–'); // docs
     expect(cells[2 + 5].querySelector('.gr')).toHaveAttribute('title', 'docs · never measured');
     expect(cells[2 + 4].textContent).toBe('C'); // tests
+  });
+
+  it('heads the dependencies column deps, and its cell title keeps the full name', () => {
+    const dimensions = [...DIMS, 'dependencies'];
+    const cells = Object.fromEntries(dimensions.map((d) => [d, cell('B', TODAY)]));
+    render(<OverviewView rows={[ok('a', 'alpha', { cells })]} meta={{ ...meta, dimensions }} staleDays={14} sort="worst" onSort={jest.fn()} today={TODAY} />);
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent).slice(9, 11)).toEqual(['security', 'deps']);
+    const grade = within(screen.getByRole('row', { name: /alpha/ })).getAllByRole('cell')[2 + 8].querySelector('.gr');
+    expect(grade!.getAttribute('title')).toMatch(/^dependencies · B 80 · /);
   });
 
   it("draws the state's overall and cells, not the newest run's", () => {

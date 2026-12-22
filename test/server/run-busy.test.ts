@@ -1,7 +1,7 @@
 import { busyOf, dismissText, severalHolder, type Holder } from '../../server/src/launches/run-busy';
 import { loadSkill, type Skill } from '../../server/src/skill/skill';
 
-const DIMENSIONS = ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security'];
+const DIMENSIONS = ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security', 'dependencies'];
 const ALL = DIMENSIONS.filter((d) => d !== 'db');
 
 let skill: Skill;
@@ -48,7 +48,7 @@ describe('busyOf', () => {
 
   it('a whole-repo holder: only applicable dimensions get an entry', () => {
     const b = busy([h('An audit of the whole repo', DIMENSIONS)], ALL);
-    expect(Object.keys(b.dims)).toHaveLength(7);
+    expect(Object.keys(b.dims)).toHaveLength(8);
     expect(b.dims.db).toBeUndefined();
     expect(b.several).toBe('An audit of the whole repo is running on this repo: one audit of several dimensions at a time');
   });

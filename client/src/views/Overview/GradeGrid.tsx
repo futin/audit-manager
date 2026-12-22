@@ -5,7 +5,7 @@ import { routeHref } from '../../lib/route';
 import { bareRowText, staleLabel, vsPrior } from '../../lib/rows';
 import { ageOf, ageText } from '../State/age';
 
-const SHORT: Record<string, string> = { architecture: 'arch' };
+const SHORT: Record<string, string> = { architecture: 'arch', dependencies: 'deps' };
 
 function Grade({ grade, big }: { grade: string | null | undefined; big?: boolean }) {
   return <span className={`gr${big ? ' big' : ''} ${gradeClass(grade)}`}>{grade ?? '–'}</span>;

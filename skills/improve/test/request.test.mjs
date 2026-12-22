@@ -62,3 +62,8 @@ test("the ends of each range are accepted: to 1, to 100, letter E, max 1", () =>
   ok(["docs", "to", "E"], "docs", 30, "E", "typed", 3);
   ok(["docs", "max", "1"], "docs", 100, "A", "default", 1);
 });
+
+test("dependencies is a dimension like the others, for a loop and for a Measure", () => {
+  ok(["dependencies", "to", "80"], "dependencies", 80, "B", "typed", 3);
+  assert.deepEqual(parseRequest(["measure", "deep", "dependencies"]), { kind: "measure", depth: "deep", serial: false, full: false, dims: ["dependencies"] });
+});

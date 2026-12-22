@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { isMain, parseCli } from "./cli.mjs";
-import { DIMENSIONS, GREP_DIMENSIONS } from "./dimensions.mjs";
+import { DIMENSIONS, GREP_DIMENSIONS, isScriptDim } from "./dimensions.mjs";
 import { gitSafe } from "./git.mjs";
 import { contentVersions, isValid, makeRunId, readLedger, templateHash } from "./ledger.mjs";
 import { countLines } from "./lines.mjs";
@@ -210,9 +210,10 @@ export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full,
   const unavailable = unavailableDims(census);
   const ledger = ledgerResult.ledger ?? null;
 
-  // Every in-scope file of every available dimension: the edge universe, and (for the requested ones) the captured maps.
+  // Every in-scope file of every available dimension: the edge universe, and (for the requested ones) the captured maps. A script dimension's files stay out
+  // of the universe: no auditor reads them, and an import of a package.json would make its importer a dependent in the other dimensions.
   const allFiles = new Set();
-  for (const dim of DIMENSIONS) if (!unavailable.has(dim)) for (const rel of census.scope[dim].files) allFiles.add(rel);
+  for (const dim of DIMENSIONS) if (!unavailable.has(dim) && !isScriptDim(dim)) for (const rel of census.scope[dim].files) allFiles.add(rel);
   const captured = new Set();
   for (const dim of dims) if (!unavailable.has(dim)) for (const rel of census.scope[dim].files) captured.add(rel);
 
@@ -272,6 +273,11 @@ export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full,
     const hits = unavailable.has(dim) ? [] : sortedArray(census.scope[dim].hits ?? []);
     if (unavailable.has(dim)) {
       out[dim] = emptyDim("full", `census unavailable for ${dim}`, false, []);
+      continue;
+    }
+    if (isScriptDim(dim)) {
+      // Measured whole by a script on either tier. The quick tier's reason stays: record.mjs and evidence-batch.mjs read the run's tier from it.
+      out[dim] = { ...emptyDim("full", tier === "quick" ? "quick tier" : "script-filed", false, []), inScope: sortedArray(census.scope[dim].files) };
       continue;
     }
     if (tier === "quick") {
@@ -396,6 +402,16 @@ export function readTestsOverride(state) {
   }
 }
 
+/** Why the script dimension `dim` has no measurement in this run's state (`<dim>.json`), or null when it has one. */
+function unmeasured(stateDir, dim) {
+  try {
+    const result = JSON.parse(fs.readFileSync(path.join(stateDir, `${dim}.json`), "utf8"));
+    return result.status === "ran" ? null : `not checked: ${result.reason}`;
+  } catch {
+    return `no ${dim}.json`;
+  }
+}
+
 async function main(argv) {
   const parsed = parseCli(argv, { state: { type: "string" }, tier: { type: "string" }, dims: { type: "string" }, full: { type: "boolean" } });
   const args = parsed && { positional: parsed.positionals, flags: parsed.values };
@@ -415,6 +431,13 @@ async function main(argv) {
   const bad = dims.filter((d) => !DIMENSIONS.includes(d));
   if (bad.length > 0) {
     process.stderr.write(`unknown dimension(s): ${bad.join(", ")}\n${usage}\n`);
+    return 2;
+  }
+  // No auditor reads for these, so one that was never measured would go on to be graded from zero findings: a perfect score for a check that did not run.
+  for (const dim of dims.filter(isScriptDim)) {
+    const cause = unmeasured(args.flags.state, dim);
+    if (cause === null) continue;
+    process.stderr.write(`${dim} was not measured (${cause}): run its check first, or leave it out of --dims and name the dimensions that remain\n`);
     return 2;
   }
   const censusFile = path.join(args.flags.state, "census.json");

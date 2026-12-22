@@ -298,3 +298,25 @@ test("deferred evidence precedes recheck, full and missing versions, but yields 
   scope.dims.docs = dimOf({ shards: null });
   assert.equal(route([prior], scope)[0].route, "auditor");
 });
+
+test("CLI: a script dimension beside full ones keeps the run full; alone it is not a full run", () => {
+  const script = { ...dimOf({ mode: "full", reason: "script-filed", shards: null }), inScope: ["package.json"] };
+  const requested = dimOf({ mode: "full", reason: "requested", skipped: ["a.ts"], changed: ["b.ts"] });
+  const routeCli = (dims, findings) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "reconcile-"));
+    fs.writeFileSync(path.join(dir, "scope.json"), JSON.stringify(scopeOf(dims, ["a.ts", "b.ts"])));
+    fs.writeFileSync(path.join(dir, "prior.json"), JSON.stringify({ runId: "r0", findings }));
+    const r = spawnSync(process.execPath, [CLI, "--state", dir, "--prior", path.join(dir, "prior.json")], { encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(fs.readFileSync(path.join(dir, "priors-routed.json"), "utf8")).map(({ route, dim }) => [route, dim]);
+  };
+  assert.deepEqual(routeCli({ bugs: requested, dependencies: script }, [finding("F1", ["bugs"], ["a.ts"])]), [["auditor", "bugs"]]);
+  assert.deepEqual(routeCli({ dependencies: script }, [finding("F1", ["bugs"], ["a.ts"])]), [["carried-not-run", "bugs"]]);
+});
+
+test("an unkeyed prior is never routed to an auditor of a script dimension: there is none", () => {
+  const script = { ...dimOf({ mode: "full", reason: "script-filed", shards: null }), inScope: ["package.json"] };
+  const out = route([finding("F1", ["dependencies"], ["package.json"]), finding("F2", ["dependencies", "bugs"], ["a.ts"])],
+    scopeOf({ bugs: dimOf({ skipped: ["a.ts"] }), dependencies: script }, ["a.ts", "package.json"]));
+  assert.deepEqual(out.map(({ route: r, dim }) => [r, dim]), [["carried-not-run", "dependencies"], ["carried-unchanged", "bugs"]]);
+});

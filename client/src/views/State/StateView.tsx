@@ -153,7 +153,7 @@ export function StateView({ rows, meta, rowId, staleDays, firmReadPct, today = t
       </section>
       <Measurements measurements={state.measurements} basisSize={state.basis.size} rowId={rowId} today={today} />
       {runFrom !== undefined && (
-        <RunModal rowId={rowId} repoName={row.name} firmReadPct={firmReadPct} state={state} dims={meta.dimensions} bands={meta.bands} from={{ dim: runFrom }} onLaunched={reload} onClose={() => setRunFrom(undefined)} today={today} />
+        <RunModal rowId={rowId} repoName={row.name} firmReadPct={firmReadPct} state={state} dims={meta.dimensions} scriptDims={meta.scriptDimensions} bands={meta.bands} from={{ dim: runFrom }} onLaunched={reload} onClose={() => setRunFrom(undefined)} today={today} />
       )}
     </section>
   );

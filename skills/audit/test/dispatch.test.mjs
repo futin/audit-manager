@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { DIMENSIONS } from "../dimensions.mjs";
+import { DIMENSIONS, isScriptDim } from "../dimensions.mjs";
 import {
   EXCERPT_FIELDS, TAGS_PARAGRAPH, TESTS_TRIM_NOTE, assembleDispatch, censusExcerpt, knownFindingLines,
   ledgerFileList, selectKnown, serializeExcerpt, stem, trimCoverage,
@@ -112,7 +112,7 @@ const graphLine = "This repo has a CodeGraph index. Before grep or reading a fil
   "run `codegraph explore \"<symbols or question>\" -p /repo` (Bash) — one call returns the symbols' source plus who calls them. " +
   "Use grep for literal strings, Read for a line range you already know.";
 
-for (const dim of DIMENSIONS) {
+for (const dim of DIMENSIONS.filter((d) => !isScriptDim(d))) {
   test(`assembleDispatch places all three splices in the real ${dim} template and isolates its headings`, () => {
     const text = assembleDispatch({ ...pieces, dim });
     const frame = `Repo: /repo\nTier: deep\nDimension: ${dim}\n`;
@@ -365,4 +365,18 @@ test("manifest and shard order, repeatable skips, byte counts and CodeGraph on e
     return `wrote ${f.file(`dispatch-${dim}.md`)} ${Buffer.byteLength(text)}\n`;
   };
   assert.equal(stdout, wrote("tests-1of2") + wrote("tests-2of2") + "skip bugs census-filed\n" + wrote("docs") + "skip db census-filed\n");
+});
+
+test("a script dimension is skipped without a flag, in scope.json or only in the manifest, and counts as census-filed only when it ran", (t) => {
+  const censusFiled = (f) => JSON.parse(fs.readFileSync(f.file("dispatch-facts.json"), "utf8")).censusFiled;
+  const ran = fixture(t, { dims: { tests: [listed], dependencies: null } });
+  assert.match(ran.run().stdout, /^wrote .*dispatch-tests\.md \d+\nskip dependencies script-filed\n$/);
+  assert.deepEqual(ran.outputs(), ["dispatch-tests.md"]);
+  assert.deepEqual(censusFiled(ran), ["dependencies"]);
+  const notChecked = fixture(t, { dims: { tests: [listed] }, dimensions: ["tests", "dependencies"] });
+  assert.match(notChecked.run().stdout, /\nskip dependencies script-filed\n$/);
+  assert.deepEqual(notChecked.outputs(), ["dispatch-tests.md"]);
+  assert.deepEqual(censusFiled(notChecked), []);
+  const quick = fixture(t, { tier: "quick", dims: { dependencies: null } });
+  assert.equal(quick.run().stdout, "skip dependencies script-filed\n");
 });

@@ -120,7 +120,7 @@ test("CLI assembles a valid run.json from $STATE, cost summed from the listed ag
     dims: {
       run: ["fe-be", "security"],
       skipped: [{ dim: "architecture", reason: "not requested" }, { dim: "db", reason: "no datastore in scope" }, { dim: "runtime", reason: "not requested" },
-        { dim: "tests", reason: "not requested" }, { dim: "docs", reason: "not requested" }, { dim: "bugs", reason: "not requested" }],
+        { dim: "tests", reason: "not requested" }, { dim: "docs", reason: "not requested" }, { dim: "bugs", reason: "not requested" }, { dim: "dependencies", reason: "not requested" }],
     },
     priorReport: "2026-11-29-audit.md", reportPath: "audits/2026-11-30-audit.md", overall: { grade: "D", bump: false, score: 52, heldBy: "fe-be" },
     census: {
@@ -418,7 +418,7 @@ test("state: skippedDims 'Not requested' is normalised, and every dimension in n
   assert.equal(runCli(fx).status, 0);
   const { dims } = readOut(fx);
   assert.deepEqual(dims.run, ["docs"]);
-  assert.deepEqual(dims.skipped.map((s) => s.dim), ["architecture", "fe-be", "db", "runtime", "tests", "bugs", "security"]);
+  assert.deepEqual(dims.skipped.map((s) => s.dim), ["architecture", "fe-be", "db", "runtime", "tests", "bugs", "security", "dependencies"]);
   assert.ok(dims.skipped.every((s) => s.reason === "not requested"));
 });
 
@@ -663,4 +663,14 @@ test("evidenceId: a pre-feature run.json without it stays valid and renders the 
   const withId = { ...legacy, evidenceId: "0f8e2c1a-7b3d-4c5e-9a1b-2c3d4e5f6a7b" };
   assert.deepEqual(validateRun(withId), []);
   assert.equal(renderReport(withId), renderReport(legacy));
+});
+
+test("state: a 'not checked: ' skip reason is written unchanged and leaves no state entry", () => {
+  const fx = docsRun({ skippedDims: { dependencies: "not checked: pnpm audit timed out" } });
+  const r = runCli(fx);
+  assert.equal(r.status, 0, r.stderr);
+  const run = readOut(fx);
+  assert.equal(run.dims.skipped.find((s) => s.dim === "dependencies").reason, "not checked: pnpm audit timed out");
+  assert.ok(!("dependencies" in run.state.dims));
+  assert.deepEqual(validateRun(run), []);
 });

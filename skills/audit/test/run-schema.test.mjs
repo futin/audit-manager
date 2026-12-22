@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
-  GRADED_STATUSES, OPEN_STATUSES, PRIOR_OPEN_STATUSES, STATUS_CLASS, STATUSES, validateRun,
+  GRADED_STATUSES, isNotChecked, NOT_CHECKED_PREFIX, OPEN_STATUSES, PRIOR_OPEN_STATUSES, STATUS_CLASS, STATUSES, validateRun,
 } from "../run-schema.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -282,4 +282,10 @@ test("evidenceId: absent and a canonical UUID pass; an uppercase, braced, empty 
     run.evidenceId = bad;
     assert.deepEqual(validateRun(run), ["evidenceId must be a canonical lowercase UUID"], String(bad));
   }
+});
+
+test("isNotChecked: only a reason that starts with the not-checked prefix", () => {
+  assert.equal(NOT_CHECKED_PREFIX, "not checked: ");
+  assert.equal(isNotChecked("not checked: pnpm audit timed out"), true);
+  for (const reason of ["not requested", "no pnpm project at the audited root", "", undefined]) assert.equal(isNotChecked(reason), false, String(reason));
 });

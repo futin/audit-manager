@@ -19,19 +19,21 @@ const sum = (xs: (number | null)[]): number | null => (xs.some((x) => x === null
 /**
  * What a Measure run would read, summed over the selected dimensions that already have a measurement (one never measured has no counts to add; Quick,
  * Deep and full are board-run spec §8's "Estimates"). Quick: in-scope counts. Deep: changed since + the newest record's importers + its 15% sample.
- * Deep with full: every file in scope.
+ * Deep with full: every file in scope. A script dimension (`scriptDims`) adds 0 files: no agent reads any for it.
  */
-export function estimate(state: StateData, selected: string[] | null, dims: string[], depth: 'quick' | 'deep', full: boolean): Estimate {
+export function estimate(state: StateData, selected: string[] | null, dims: string[], scriptDims: string[], depth: 'quick' | 'deep', full: boolean): Estimate {
   const names = selected ?? dims;
   const cards = names.flatMap((d) => {
     const e = state.dims[d];
-    return e && e.status === 'measured' ? [e] : [];
+    return e && e.status === 'measured' ? [{ ...e, script: scriptDims.includes(d) }] : [];
   });
-  const total = cards.length === 0 ? null : sum(cards.map((c) => c.inScope));
+  const total = cards.length === 0 ? null : sum(cards.map((c) => (c.script ? 0 : c.inScope)));
   const changed = cards.length === 0 ? null : sum(cards.map((c) => c.changedSince));
   let files: number | null;
   if (cards.length === 0) files = null;
   else if (depth === 'quick' || full) files = total;
-  else files = sum(cards.map((c) => (c.changedSince === null ? null : c.changedSince + (c.buckets?.dependents ?? 0) + (c.buckets?.sample ?? 0))));
+  else {
+    files = sum(cards.map((c) => (c.script ? 0 : c.changedSince === null ? null : c.changedSince + (c.buckets?.dependents ?? 0) + (c.buckets?.sample ?? 0))));
+  }
   return { files, total, changed, tokens: files === null ? null : files * TOKENS_PER_FILE };
 }

@@ -5,7 +5,7 @@
 import { DIMENSIONS } from "./dimensions.mjs";
 import { gradeDimension, overallOf } from "./grade.mjs";
 import { parseReportName } from "./report-name.mjs";
-import { isNotRequested } from "./run-schema.mjs";
+import { isNotChecked, isNotRequested } from "./run-schema.mjs";
 
 /**
  * @typedef {{ status: "measured", depth: "audit", score: number, grade: string, C: number, I: number, M: number, runId: string, commit: string|null,
@@ -91,7 +91,7 @@ export function applyRun(previous, run) {
   }
   if (!run.imported) {
     for (const { dim, reason } of run.dims.skipped) {
-      if (!DIMENSIONS.includes(dim) || isNotRequested(reason)) continue;
+      if (!DIMENSIONS.includes(dim) || isNotRequested(reason) || isNotChecked(reason)) continue;
       dims[dim] = { status: "not-applicable", reason, runId: run.runId };
     }
   }

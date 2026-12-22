@@ -245,8 +245,8 @@ const prior = (id, file, extra = {}) => ({ id, severity: "Minor", dimensions: ["
   evidence: "docs-sync: unstamped; sources: src/b.ts", failureScenario: "", verification: "census-verified", status: "new", firstSeen: "2026-11-01",
   cited: [{ path: file, v: "v1" }], key: `docs-sync:${file}`, ...extra });
 const routeOf = (id, route = "census") => ({ id, route, dim: "docs", firstSeen: "2026-11-01" });
-const merge = ({ findings = [], filed = { findings: [], notCovered: [] }, census = planned([]), scope = scopeWith(), priors = [], routed } = {}) =>
-  mergeFindings({ findings, filed, census, scope, routed: routed ?? priors.map((p) => routeOf(p.id)), priorRun: { date: "2026-11-20", findings: priors } });
+const merge = ({ findings = [], filed = { findings: [], notCovered: [] }, census = planned([]), deps, scope = scopeWith(), priors = [], routed } = {}) =>
+  mergeFindings({ findings, filed, census, deps, scope, routed: routed ?? priors.map((p) => routeOf(p.id)), priorRun: { date: "2026-11-20", findings: priors } });
 const priorOut = (out, id) => {
   const hits = out.filter((f) => f.priorId === id);
   assert.equal(hits.length, 1, `exactly one object for ${id}`);
@@ -629,6 +629,7 @@ test("merge: with no census-findings.json and tests run, the tests entries are c
 
 test("dimOfKey maps a key's prefix to its dimension", () => {
   assert.deepEqual(["tests-sync:x", "docs-sync:x", "other:x"].map(dimOfKey), ["tests", "docs", "docs"]);
+  assert.deepEqual(["deps:x", "deps:@a/b", "deps-behind", "deps-behindx", "depsx"].map(dimOfKey), ["dependencies", "dependencies", "dependencies", "docs", "docs"]);
 });
 
 // --- docs-budget priors settle apart from docs-sync priors ---------------------------------------------------------------------------------------
@@ -663,4 +664,92 @@ test("merge budget 2: docs-sync and docs-budget priors on one doc settle indepen
   });
   assert.equal(priorOut(mirror, "F-1").status, "still-open");
   assert.deepEqual([priorOut(mirror, "F-2").status, priorOut(mirror, "F-2").verification], ["resolved", "docs-sync: within budget"]);
+});
+
+// ---- the dependencies source: <state>/dependencies.json, written by dependencies.mjs ----
+
+const VITE = { key: "deps:vite", severity: "Important", file: "package.json", line: 7, claim: "vite 5.4.21 has known vulnerabilities: 1 critical (dev-only)",
+  evidence: "deps: GHSA-p4f5-76q4-ffq7 (critical); patched in >=6.4.6; via vite" };
+const BEHIND = { key: "deps-behind", severity: "Minor", file: "package.json", line: 1, claim: "2 direct dependencies are behind their latest version (2 major)",
+  evidence: "deps: a 1.0.0 → 2.0.0, b 1.0.0 → 2.0.0" };
+const DEPS_BULLET = "dependencies: 3 deprecated transitive packages not filed";
+const depsRan = (findings = [VITE, BEHIND], notCovered = [DEPS_BULLET]) => ({ status: "ran", findings, notCovered });
+const NOT_CHECKED = { status: "not-checked", reason: "pnpm audit timed out" };
+const dPrior = (id, e, extra = {}) => prior(id, e.file, { dimensions: ["dependencies"], ...e, claim: `old ${e.claim}`, severity: "Minor", ...extra });
+const depsScope = () => scopeWith(["dependencies"]);
+
+test("file: the dependencies source comes after docs and tests, with its bullets", () => {
+  const dims = scopeWith(["docs", "tests", "dependencies"]).dims;
+  const without = fileFindings({ census: bothCensus(), scopePath: ".", dims });
+  assert.deepEqual(fileFindings({ census: bothCensus(), scopePath: ".", dims, deps: depsRan() }), {
+    findings: [...without.findings, VITE, BEHIND], notCovered: [...without.notCovered, DEPS_BULLET],
+  });
+  assert.equal(without.findings.length, 2);
+});
+
+test("file: a check that did not run, no file, or a dimension outside the scope files nothing", () => {
+  const { dims } = depsScope();
+  for (const deps of [NOT_CHECKED, null, undefined]) assert.deepEqual(fileFindings({ census: { scope: {} }, dims, deps }), { findings: [], notCovered: [] });
+  assert.deepEqual(fileFindings({ census: { scope: {} }, dims: { bugs: dimEntry() }, deps: depsRan() }), { findings: [], notCovered: [] });
+});
+
+test("merge: a dependency finding is new, still open with this run's text and severity, or resolved in the words of its kind", () => {
+  const texts = { "deps:vite": "deps: no longer vulnerable or deprecated", "deps-behind": "deps: no direct dependency behind" };
+  for (const e of [VITE, BEHIND]) {
+    const filed = { findings: [e], notCovered: [] };
+    const base = { scope: depsScope(), deps: depsRan([e]) };
+    const [fresh, ...rest] = merge({ ...base, filed });
+    assert.deepEqual([rest.length, fresh.status, fresh.key, fresh.dimensions, fresh.priorId], [0, "new", e.key, ["dependencies"], undefined]);
+
+    const open = merge({ ...base, filed, priors: [dPrior("F-1", e)] });
+    assert.equal(open.length, 1);
+    const f = priorOut(open, "F-1");
+    assert.deepEqual([f.status, f.claim, f.evidence, f.severity, f.line, f.verification], ["still-open", e.claim, e.evidence, e.severity, e.line, "census-verified"]);
+
+    const gone = priorOut(merge({ scope: depsScope(), deps: depsRan([]), priors: [dPrior("F-1", e)] }), "F-1");
+    assert.deepEqual([gone.status, gone.verification, gone.claim, gone.key], ["resolved", texts[e.key], `old ${e.claim}`, e.key]);
+  }
+});
+
+test("merge: a dependency prior is carried when the dimension did not run or its check is missing; a second prior with one key is a duplicate", () => {
+  for (const e of [VITE, BEHIND]) {
+    const priors = [dPrior("F-1", e)];
+    const settle = (opts) => {
+      const f = priorOut(merge({ priors, ...opts }), "F-1");
+      return [f.status, f.verification, f.reason, f.dimensions];
+    };
+    const D = ["dependencies"];
+    assert.deepEqual(settle({ scope: scopeWith(["docs"]), deps: null }), ["carried-not-run", "not re-checked", "dimension not run", D]);
+    for (const deps of [null, undefined, NOT_CHECKED]) {
+      assert.deepEqual(settle({ scope: depsScope(), deps }), ["carried-unchanged", "not re-checked — deps unavailable", undefined, D]);
+    }
+    const out = merge({ scope: depsScope(), deps: depsRan([e]), filed: { findings: [e], notCovered: [] }, priors: [...priors, dPrior("F-2", e)] });
+    assert.equal(priorOut(out, "F-1").status, "still-open");
+    assert.deepEqual([priorOut(out, "F-2").status, priorOut(out, "F-2").verification], ["resolved", "deps: duplicate of F-1"]);
+  }
+});
+
+test("merge: docs and tests outcomes are the same with and without the dependencies source", () => {
+  const census = { ...planned(["docs/a.md"]), tests: testsCensus([BELOW_A]).tests };
+  const priors = [prior("F-1", "docs/a.md"), tPrior("F-2", "src/a.js")];
+  const without = merge({ priors, census, filed: null, scope: scopeWith(["docs", "tests"]) });
+  const withDeps = merge({ priors, census, filed: null, scope: scopeWith(["docs", "tests", "dependencies"]), deps: depsRan() });
+  assert.deepEqual(withDeps.filter((f) => f.dimensions[0] !== "dependencies"), without);
+  assert.deepEqual(withDeps.filter((f) => f.dimensions[0] === "dependencies").map((f) => f.key), ["deps:vite", "deps-behind"]);
+});
+
+test("CLI: both steps read <state>/dependencies.json when it is there", () => {
+  const dir = mergeState({ "census.json": { scope: {} }, "scope.json": depsScope(), "dependencies.json": depsRan(), "findings.json": [], "priors-routed.json": [routeOf("F-1")] });
+  assert.equal(cli("file", "--state", dir).status, 0);
+  assert.deepEqual(readJson(path.join(dir, "census-findings.json")), { findings: [VITE, BEHIND], notCovered: [DEPS_BULLET] });
+  const gone = { key: "deps:semver", file: "package.json", line: 3, claim: "semver 5.0.0 is deprecated", evidence: "deps: deprecated: old" };
+  const r = cli("merge", "--state", dir, "--prior", priorFile([dPrior("F-1", gone)]));
+  assert.equal(r.status, 0, r.stderr);
+  const out = readJson(path.join(dir, "findings.json"));
+  assert.deepEqual(out.map((f) => [f.key, f.status]), [["deps:vite", "new"], ["deps-behind", "new"], ["deps:semver", "resolved"]]);
+  assert.equal(priorOut(out, "F-1").verification, "deps: no longer vulnerable or deprecated");
+
+  fs.rmSync(path.join(dir, "dependencies.json"));
+  assert.equal(cli("file", "--state", dir).status, 0);
+  assert.deepEqual(readJson(path.join(dir, "census-findings.json")), { findings: [], notCovered: [] });
 });

@@ -9,7 +9,7 @@ import { bandLegend, gradeClass } from '../../client/src/lib/grades';
 import type { AgingItem, Meta, RowSummary, TrendColumn, TrendsResponse } from '../../shared/types';
 
 const DIMS = ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security'];
-const meta: Meta = { projectsRoot: '/p', registryCount: 3, dimensions: DIMS, bands: BANDS };
+const meta: Meta = { projectsRoot: '/p', registryCount: 3, dimensions: DIMS, scriptDimensions: ['dependencies'], bands: BANDS };
 const TODAY = '2026-11-30';
 const ID = 'cad';
 

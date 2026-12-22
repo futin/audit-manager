@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { runCensus } from "../census.mjs";
-import { DIMENSIONS } from "../dimensions.mjs";
+import { DIMENSIONS, isScriptDim } from "../dimensions.mjs";
 import { contentVersions, makeRunId, templateHash } from "../ledger.mjs";
 import { computeScope, sampleOrder } from "../scope.mjs";
 import { makeTmpRepo } from "./helpers.mjs";
@@ -59,6 +59,9 @@ function mergeEntries(...parts) {
 }
 const ledgerOf = (runs, entries, scope = ".") => ({ ledger: { schema: 1, scope, lastFull: null, runs, entries } });
 
+/** The dimensions an auditor reads for: the ones with buckets. */
+const AUDITED = DIMENSIONS.filter((d) => !isScriptDim(d));
+
 function scopeOf(dir, ledgerResult, opts = {}) {
   return computeScope({
     repoRoot: dir, census: opts.census ?? runCensus(dir), ledgerResult, tier: opts.tier ?? "deep", dims: opts.dims ?? DIMENSIONS,
@@ -79,7 +82,7 @@ test("no ledger → every dim full with reason no coverage ledger, all scope in 
   const { dir } = makeRepo(BASE);
   const census = runCensus(dir);
   const s = scopeOf(dir, { missing: true }, { census });
-  for (const dim of DIMENSIONS) {
+  for (const dim of AUDITED) {
     assert.equal(s.dims[dim].mode, "full", dim);
     assert.equal(s.dims[dim].reason, "no coverage ledger", dim);
     assert.deepEqual(s.dims[dim].unread, census.scope[dim].files, dim);
@@ -110,14 +113,14 @@ test("census unavailable and quick tier shapes", () => {
   assert.deepEqual(pick(db.dims.runtime), unavailable("runtime"));
   assert.equal(db.dims.security.ledger, true);
   const quick = scopeOf(dir, { missing: true }, { tier: "quick" });
-  for (const dim of DIMENSIONS) {
+  for (const dim of AUDITED) {
     assert.deepEqual(pick(quick.dims[dim]), { mode: "full", reason: "quick tier", ledger: true, shards: null }, dim);
     assert.deepEqual(quick.dims[dim].changed, [], dim);
     assert.deepEqual(quick.dims[dim].inScope, [...census.scope[dim].files].sort(), dim);
   }
   assert.notDeepEqual(quick.dims.docs.inScope, quick.dims.bugs.inScope);
   const deep = scopeOf(dir, { missing: true }, { census });
-  for (const dim of DIMENSIONS) assert.ok(!("inScope" in deep.dims[dim]), dim);
+  for (const dim of AUDITED) assert.ok(!("inScope" in deep.dims[dim]), dim);
   assert.ok(!("inScope" in sec.dims.security));
 });
 
@@ -127,7 +130,7 @@ test("an unstaged deletion is in no dimension's buckets or shards and not in ver
   const entries = cover(dir, Object.keys(BASE), DIMENSIONS, { run });
   fs.rmSync(path.join(dir, "src", "d.ts"));
   const s = scopeOf(dir, ledgerOf({ [run]: { date: "2026-11-01", commit: head, dirty: false } }, entries));
-  for (const dim of DIMENSIONS) {
+  for (const dim of AUDITED) {
     const d = s.dims[dim];
     for (const key of ["changed", "dependents", "unread", "stale", "sample", "skipped", "deferred"]) assert.ok(!d[key].includes("src/d.ts"), `${dim}.${key}`);
     assert.ok(!(d.shards ?? []).flat().includes("src/d.ts"), `${dim}.shards`);
@@ -312,7 +315,7 @@ test("buckets are disjoint and their union is the dimension's scope; same inputs
   const runs = { [run]: { date: "2026-11-01", commit: head, dirty: false } };
   const census = runCensus(dir);
   const s = scopeOf(dir, ledgerOf(runs, entries), { census });
-  for (const dim of DIMENSIONS) {
+  for (const dim of AUDITED) {
     const d = s.dims[dim];
     const all = [...d.changed, ...d.dependents, ...d.unread, ...d.stale, ...d.deferred, ...d.sample, ...d.skipped];
     assert.equal(new Set(all).size, all.length, dim);
@@ -517,3 +520,84 @@ for (const size of [3000, 4000]) {
     assert.deepEqual(d.deferred, size === 3000 ? ["a.mjs"] : ["a.mjs", "m.mjs"]);
   });
 }
+
+// ── script dimensions ───────────────────────────────────────────────────────
+
+/** A pnpm repo whose src/x.ts imports a manifest, and nothing else any dimension has in scope. */
+const PNPM = {
+  ...BASE,
+  "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+  "package.json": '{ "name": "root" }\n',
+  "apps/web/package.json": '{ "name": "web" }\n',
+  "src/x.ts": 'import pkg from "../apps/web/package.json";\nexport const x = pkg;\n',
+};
+const scriptEntry = (reason) => ({
+  mode: "full", reason, ledger: false, hits: [], changed: [], dependents: [], sample: [], skipped: [], shards: null, sampleOldest: null,
+  inScope: ["apps/web/package.json", "package.json"],
+});
+
+test("a script dimension gets no buckets, shards or ledger on either tier, and --full changes nothing for it", () => {
+  const { dir } = makeRepo(PNPM);
+  const census = runCensus(dir);
+  assert.deepEqual(scopeOf(dir, { missing: true }, { census }).dims.dependencies, scriptEntry("script-filed"));
+  assert.deepEqual(scopeOf(dir, { missing: true }, { census, full: true }).dims.dependencies, scriptEntry("script-filed"));
+  assert.deepEqual(scopeOf(dir, { missing: true }, { census, tier: "quick" }).dims.dependencies, scriptEntry("quick tier"));
+});
+
+test("a script dimension leaves every other dimension's entry as it was: its manifests stay out of the edge universe", () => {
+  const { dir, head } = makeRepo(PNPM);
+  const run = makeRunId(NOW, head);
+  // src/x.ts was reviewed by a run with no known baseline, so any edge into the universe would make it a dependent.
+  const entries = mergeEntries(cover(dir, Object.keys(PNPM), AUDITED, { run }), cover(dir, ["src/x.ts"], AUDITED, { run: "20261001T000000-gone000" }));
+  const ledger = ledgerOf({ [run]: { date: "2026-11-01", commit: head, dirty: false } }, entries);
+  const census = runCensus(dir);
+  const { dependencies, ...older } = census.scope;
+  assert.deepEqual(dependencies.files, ["apps/web/package.json", "package.json"]);
+  for (const opts of [{}, { full: true }, { tier: "quick" }]) {
+    const before = scopeOf(dir, ledger, { ...opts, census: { ...census, scope: older }, dims: AUDITED });
+    const after = scopeOf(dir, ledger, { ...opts, census });
+    for (const dim of AUDITED) assert.deepEqual(after.dims[dim], before.dims[dim], `${dim} ${JSON.stringify(opts)}`);
+  }
+  assert.ok(!scopeOf(dir, ledger, { census }).dims.bugs.dependents.includes("src/x.ts"));
+});
+
+test("template hashes: the audited dimensions keep theirs when a script dimension joins, and it has one of its own", () => {
+  const { dir } = makeRepo(PNPM);
+  assert.deepEqual(scopeOf(dir, { missing: true }).tpl, {
+    architecture: "9e3645832d175c0cdc8b52bd1c6d3dab22d3d437dc6bc0d86f1ef5271cd8ef60",
+    "fe-be": "75603d0b951158c6b5e32b576aed2b70b45beaaef8093ff2d7b62b7c3d9f7572",
+    db: "f5b88005c4ebf4eb4a61afcd6de533166a8c629ae1ba932f3e5e9ab9e8833d36",
+    runtime: "18cbc09e9bf2e467977ad29bfcaf1394fdf64361c1e65603dcb0a81d39c88f06",
+    tests: "da5cab71b9d2bd6405b1c4974f09ce75d2a5b16947f824b86d3fb1feb9fdb1ce",
+    docs: "4694b3525a557f6f6c66f9318b09e7acc7c36fab567f8b1c9776469c11ce44be",
+    bugs: "ba56fbf05bb672a2499d7f46b7858a323a896cfbc846cfe958a8fbf4163635ca",
+    security: "bd435525aef45d9d7a15b105cc495169a0c909c112ba8a38dc5cf118bc54bbc9",
+    dependencies: templateHash(DIM_MD, "dependencies"),
+  });
+});
+
+test("CLI: a script dimension that was not measured is refused, so a check that never ran cannot score as clean", () => {
+  const { dir } = makeRepo(PNPM);
+  const scope = (result, dims = ["--dims", "bugs,dependencies"]) => {
+    const state = fs.mkdtempSync(path.join(os.tmpdir(), "audit-state-"));
+    if (result !== null) fs.writeFileSync(path.join(state, "dependencies.json"), result);
+    const r = spawnSync(process.execPath, [SCOPE_CLI, dir, "--state", state, "--tier", "quick", ...dims], { encoding: "utf8" });
+    return { ...r, wrote: fs.existsSync(path.join(state, "scope.json")) };
+  };
+  const refused = [
+    [scope(null), "no dependencies.json"],
+    [scope("{"), "no dependencies.json"],
+    [scope(JSON.stringify({ status: "not-checked", reason: "pnpm audit timed out" })), "not checked: pnpm audit timed out"],
+    [scope(null, []), "no dependencies.json"],
+  ];
+  for (const [r, cause] of refused) {
+    assert.equal(r.status, 2, r.stderr);
+    assert.ok(r.stderr.startsWith(`dependencies was not measured (${cause}): `), r.stderr);
+    assert.equal(r.wrote, false);
+  }
+  const ran = scope(JSON.stringify({ status: "ran", findings: [], notCovered: [] }));
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(ran.wrote, true);
+  const without = scope(null, ["--dims", "bugs"]);
+  assert.equal(without.status, 0, without.stderr);
+});

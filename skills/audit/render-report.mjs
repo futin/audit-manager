@@ -10,7 +10,7 @@ import path from "node:path";
 
 import { writeAuditsFile } from "./audits-write.mjs";
 import { isMain, parseCli } from "./cli.mjs";
-import { DIMENSIONS } from "./dimensions.mjs";
+import { DIMENSIONS, isScriptDim } from "./dimensions.mjs";
 import { CAP_ABOVE_WEAKEST } from "./grade.mjs";
 import { PRIOR_OPEN_STATUSES } from "./run-schema.mjs";
 import { measuredAll } from "./state.mjs";
@@ -46,7 +46,9 @@ function modeSummary(run) {
     const sample = oldest ? `sample reached coverage dated ${oldest}` : "sample empty";
     return `- **Mode:** delta — ${num(sum("dispatched"))} files dispatched of ${num(sum("inScope"))} in scope; ${sample}`;
   }
-  const reasons = [...new Set(ran.map((dim) => run.mode[dim]?.reason).filter(Boolean))];
+  // A script dimension is always full for its own reason, so it speaks only when it ran alone.
+  const audited = ran.filter((dim) => !isScriptDim(dim));
+  const reasons = [...new Set((audited.length > 0 ? audited : ran).map((dim) => run.mode[dim]?.reason).filter(Boolean))];
   if (reasons.length === 1 && reasons[0] === "requested") return "- **Mode:** full (requested)";
   return reasons.length ? `- **Mode:** full — ${reasons.join("; ")}` : "- **Mode:** full";
 }
@@ -144,13 +146,16 @@ function stateSection(run) {
   return `${line}\n\n${table("| Dimension | Grade | Score | Measured | Tier |", rows)}`;
 }
 
+/** The Critical and Important entries. A script-filed finding has no failure scenario, so it gets no line for one. */
 const entries = (findings) =>
   findings.length === 0 ? NONE
-    : findings.map((f) => `${fiveField(f)}\n\n**Failure scenario:** ${f.failureScenario}\n\n**Verification:** ${f.verification}`).join("\n\n");
+    : findings
+      .map((f) => [fiveField(f), f.failureScenario && `**Failure scenario:** ${f.failureScenario}`, `**Verification:** ${f.verification}`].filter(Boolean).join("\n\n"))
+      .join("\n\n");
 
 function stillOpenStatus(f) {
   if (f.status === "still-open") return "re-checked";
-  // A keyed finding is the census script's: carried-unchanged means its checker (docs-sync or tests-sync) was unavailable, and its verification says so.
+  // A keyed finding is a script's: carried-unchanged means its checker (docs-sync, tests-sync or the dependency check) was unavailable, and says so.
   if (f.status === "carried-deferred") return "not re-checked — over this run's read budget";
   if (f.status === "carried-unchanged") return f.key ? f.verification : "not re-checked — file unchanged";
   return `not re-checked — ${f.reason}`;

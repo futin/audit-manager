@@ -324,3 +324,34 @@ test("CLI: --read-pct is a strict integer 1-100; absent means 80; 70 lowers the 
   assert.equal(run("--read-pct", "70").stop, "reached");
   assert.equal(run("--read-pct", "80").stop, "provisional");
 });
+
+// ---- dependencies: a script-only dimension, whose answer changes with the registry and not with the repo ----
+
+test("reusableRecord: never for a script dimension, though the same record is reused for docs", () => {
+  const f = fixture();
+  const measured = { score: 80, buckets: { readShare: 1 } };
+  f.write(N, record({ commit: f.head(), dimensions: { docs: measured, dependencies: measured } }));
+  git(f.dir, "add", "-A");
+  git(f.dir, "commit", "-q", "-m", "audits");
+  const reusable = (dim) => JSON.parse(execFileSync("node", [CLI, "--repo", f.dir, "--dim", dim, "--reusable"], { encoding: "utf8" }));
+  assert.deepEqual(reusable("docs"), { run: N });
+  assert.deepEqual(reusable("dependencies"), { run: null });
+});
+
+test("dependencies: reached at the target with its read share of 1, never provisional; under it the loop goes on", () => {
+  const f = fixture();
+  const at = (score) => {
+    f.write(N, record({ dimensions: { dependencies: { score, buckets: { readShare: 1 } } } }));
+    return decide({ repoDir: f.dir, dim: "dependencies", target: 80 }).stop;
+  };
+  assert.equal(at(85), "reached");
+  assert.equal(at(64), null);
+});
+
+test("dependencies: a newest record that could not check is failed, never reached from the older one", () => {
+  const f = fixture();
+  f.write(P, record({ dimensions: { dependencies: { score: 95, buckets: { readShare: 1 } } } }));
+  f.write(N, { ...record(), dims: { run: ["docs"], skipped: [{ dim: "dependencies", reason: "not checked: pnpm audit timed out" }] } });
+  const r = decide({ repoDir: f.dir, dim: "dependencies", target: 80 });
+  assert.deepEqual([r.run, r.stop, r.reason, r.open], [N, "failed", "no score for dependencies", []]);
+});

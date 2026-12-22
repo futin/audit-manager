@@ -266,14 +266,15 @@ describe('rows API', () => {
 
   describe('repo state', () => {
     const SEVEN = { architecture: 80, 'fe-be': 71, runtime: 97, tests: 84, docs: 92, bugs: 83, security: 100 };
-    const NO_DB = [{ dim: 'db', reason: 'no datastore in scope' }];
+    const NO_PNPM = { dim: 'dependencies', reason: 'no pnpm project at the audited root' };
+    const NOT_HERE = [{ dim: 'db', reason: 'no datastore in scope' }, NO_PNPM];
     const finding = (id: string, severity: Finding['severity'], dimensions: string[], status: Finding['status'] = 'new'): Finding => ({ id, severity, dimensions, status });
     const r1 = '20261120T090000-aaaaaaa';
     const r2 = '20261201T090000-bbbbbbb';
     /** State overall 82 after r1 (six at 84, docs 70, db not applicable), 86 after r2 (docs only, 98). r2's file day differs from its runId's. */
     const deltaRepo = () =>
       makeRepo(root, 'delta', [
-        { file: '2026-11-20-audit.json', run: measuredRun(r1, { architecture: 84, 'fe-be': 84, runtime: 84, tests: 84, docs: 70, bugs: 84, security: 84 }, NO_DB) },
+        { file: '2026-11-20-audit.json', run: measuredRun(r1, { architecture: 84, 'fe-be': 84, runtime: 84, tests: 84, docs: 70, bugs: 84, security: 84 }, NOT_HERE) },
         { file: '2026-12-02-audit.json', run: measuredRun(r2, { docs: 98 }) }
       ]);
     const rowOf = async (p: string) => {
@@ -286,7 +287,7 @@ describe('rows API', () => {
     };
 
     it('the worked example: overall B 86 capped by fe-be, mean 87', async () => {
-      const p = makeRepo(root, 'w', [{ file: '2026-12-03-audit.json', run: measuredRun('20261203T090000-aaaaaaa', SEVEN, NO_DB) }]);
+      const p = makeRepo(root, 'w', [{ file: '2026-12-03-audit.json', run: measuredRun('20261203T090000-aaaaaaa', SEVEN, NOT_HERE) }]);
       const row = await rowOf(p);
       expect(row.repoState.overall).toEqual({ grade: 'B', score: 86, heldBy: 'fe-be' });
       expect(row.repoState.dims.db).toEqual({ status: 'not-applicable', reason: 'no datastore in scope' });
@@ -301,7 +302,7 @@ describe('rows API', () => {
     });
 
     it('a measured card carries the newest record\'s dependents and sample counts, null when that record has no buckets for it', async () => {
-      const run = measuredRun('20261203T090000-aaaaaaa', { architecture: 80, tests: 84 }, NO_DB);
+      const run = measuredRun('20261203T090000-aaaaaaa', { architecture: 80, tests: 84 }, NOT_HERE);
       run.dimensions.architecture.buckets = { inScope: 212, changed: 34, dependents: 5, sample: 6, skipped: 0, dispatched: null, read: null, listed: null } as never;
       const p = makeRepo(root, 'bk', [{ file: '2026-12-03-audit.json', run }]);
       const { state } = await stateOf(p);
@@ -347,7 +348,7 @@ describe('rows API', () => {
       // A not-applicable dimension (skipped with a census reason) does not stop the record from having measured everything.
       const seven = dims.filter((d) => d !== 'db');
       const q = makeRepo(root, 'nodb2', [
-        { file: '2026-12-03-audit.json', run: measuredRun('20261203T090000-aaaaaaa', Object.fromEntries(seven.map((d) => [d, 80])), NO_DB) }
+        { file: '2026-12-03-audit.json', run: measuredRun('20261203T090000-aaaaaaa', Object.fromEntries(seven.map((d) => [d, 80])), NOT_HERE) }
       ]);
       writeRegistry(home, [entry(q)]);
       expect((await get(`/api/rows/${rowId(q)}/runs`).expect(200)).body[0].measured).toEqual({ dims: seven, all: true });
@@ -378,7 +379,7 @@ describe('rows API', () => {
     });
 
     it('a two-dimension finding counts on both cards and once in the open total', async () => {
-      const run = measuredRun('20261203T090000-aaaaaaa', SEVEN, NO_DB, {
+      const run = measuredRun('20261203T090000-aaaaaaa', SEVEN, NOT_HERE, {
         findings: [finding('F-1', 'Important', ['fe-be', 'bugs']), finding('F-2', 'Minor', ['docs'], 'resolved'), finding('F-3', 'Critical', ['bugs'], 'carried-unchanged')]
       });
       const { state } = await stateOf(makeRepo(root, 'f', [{ file: '2026-12-03-audit.json', run }]));
@@ -407,8 +408,8 @@ describe('rows API', () => {
       );
       const block = { basis: [rc, ra, rb], overall: { grade: 'A', score: 99, heldBy: null }, dims: { ...entry7, db: { status: 'not-applicable', reason: 'no datastore in scope', runId: rb } } };
       const p = makeRepo(root, 'rec', [
-        { file: '2026-11-20-audit.json', run: measuredRun(ra, all, NO_DB) },
-        { file: '2026-11-25-audit.json', run: measuredRun(rb, all, NO_DB, { state: block } as never) },
+        { file: '2026-11-20-audit.json', run: measuredRun(ra, all, NOT_HERE) },
+        { file: '2026-11-25-audit.json', run: measuredRun(rb, all, NOT_HERE, { state: block } as never) },
         { file: '2026-12-02-audit.json', run: measuredRun(rc, { docs: 90 }) }
       ]);
       const { state } = await stateOf(p);
@@ -534,11 +535,11 @@ describe('rows API', () => {
     });
 
     it('an all-not-applicable repo: overall nulls, mean null, every dimension not applicable', async () => {
-      const run = measuredRun('20261130T090000-aaaaaaa', {}, ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security'].map((dim) => ({ dim, reason: 'nothing to audit' })), { findings: [] });
+      const run = measuredRun('20261130T090000-aaaaaaa', {}, ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security', 'dependencies'].map((dim) => ({ dim, reason: 'nothing to audit' })), { findings: [] });
       const p = makeRepo(root, 'na', [{ file: '2026-11-30-audit.json', run }]);
       const row = await rowOf(p);
       expect(row.repoState.overall).toEqual({ grade: null, score: null, heldBy: null });
-      expect(Object.values(row.repoState.dims)).toEqual(Array(8).fill({ status: 'not-applicable', reason: 'nothing to audit' }));
+      expect(Object.values(row.repoState.dims)).toEqual(Array(9).fill({ status: 'not-applicable', reason: 'nothing to audit' }));
       const { state } = await stateOf(p);
       expect(state.overall).toEqual({ grade: null, score: null, heldBy: null, mean: null });
       expect(state.open).toEqual({ C: 0, I: 0, M: 0 });
@@ -547,7 +548,7 @@ describe('rows API', () => {
 
     it('seven measured with db never requested: db still counts as applicable', async () => {
       const id = '20261203T090000-aaaaaaa';
-      const p = makeRepo(root, 'nodb', [{ file: '2026-12-03-audit.json', run: measuredRun(id, SEVEN) }]);
+      const p = makeRepo(root, 'nodb', [{ file: '2026-12-03-audit.json', run: measuredRun(id, SEVEN, [NO_PNPM]) }]);
       const row = await rowOf(p);
       expect(row.repoState.dims.db).toBeNull();
       expect(row.repoState.lastMeasured.dims).toEqual(['architecture', 'fe-be', 'runtime', 'tests', 'docs', 'bugs', 'security']);

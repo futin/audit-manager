@@ -18,7 +18,7 @@ import path from "node:path";
 
 import { dimOfKey } from "./census-findings.mjs";
 import { isMain, parseCli } from "./cli.mjs";
-import { DIMENSIONS } from "./dimensions.mjs";
+import { DIMENSIONS, isFullRun, isScriptDim } from "./dimensions.mjs";
 import { OPEN_STATUSES } from "./run-schema.mjs";
 import { isDocPath } from "./source-paths.mjs";
 
@@ -65,7 +65,7 @@ export function routePriors({ priorRun, scope, full, census }) {
       push({ id: f.id, route: "left-scope", dim: "docs" });
       continue;
     }
-    const ran = order(f.dimensions.filter((d) => scope.dims[d]));
+    const ran = order(f.dimensions.filter((d) => scope.dims[d] && !isScriptDim(d))); // no auditor reads for a script dimension
     if (ran.length === 0) {
       push({ id: f.id, route: "carried-not-run", dim: f.dimensions[0] });
       continue;
@@ -113,8 +113,7 @@ function main(argv) {
   const priorRun = prior ? JSON.parse(fs.readFileSync(prior, "utf8")) : null;
   const censusFile = path.join(state, "census.json");
   const census = fs.existsSync(censusFile) ? JSON.parse(fs.readFileSync(censusFile, "utf8")) : undefined;
-  const dims = Object.values(scope.dims);
-  const full = dims.length > 0 && dims.every((d) => d.reason === "requested");
+  const full = isFullRun(scope.dims);
   fs.writeFileSync(path.join(state, "priors-routed.json"), `${JSON.stringify(routePriors({ priorRun, scope, full, census }), null, 2)}\n`);
   return 0;
 }

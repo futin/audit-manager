@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { SHARD_TARGET_LINES } from "./budget.mjs";
 import { isMain, parseCli } from "./cli.mjs";
-import { GREP_DIMENSIONS } from "./dimensions.mjs";
+import { GREP_DIMENSIONS, isFullRun, isScriptDim } from "./dimensions.mjs";
 import { evidenceIdIn, finalizeRun } from "./evidence.mjs";
 import { SCHEMA, contentVersions, isValid, readLedger, serializeLedger, writeLedgerFile } from "./ledger.mjs";
 import { previewNext } from "./next-plan.mjs";
@@ -30,11 +30,12 @@ function dispatchedFiles(d, reported) {
 }
 
 /**
- * The dimension's in-scope files as this run knows them: its seven buckets, or on the quick tier (no buckets) its `inScope` list. A quick-tier scope.json
- * written before `inScope` existed falls back to every captured file.
+ * The dimension's in-scope files as this run knows them: its seven buckets, or its `inScope` list where it has none (the quick tier, a script dimension). A
+ * quick-tier scope.json written before `inScope` existed falls back to every captured file.
  */
 export function dimUniverse(scope, dim) {
   const d = scope.dims[dim];
+  if (isScriptDim(dim)) return new Set(d.inScope ?? []);
   if (d.reason === "quick tier") return new Set(d.inScope ?? Object.keys(scope.versions));
   return new Set([...BUCKETS, "skipped", "deferred"].flatMap((bucket) => d[bucket] ?? []));
 }
@@ -107,10 +108,17 @@ export function applyRun(ledger, entries, scope, { full, inScope }) {
 
 const round3 = (x) => Math.round(x * 1000) / 1000;
 
-/** Per-dimension Coverage numbers for run.json (spec D8); every field null for a dimension that ran without a ledger. */
+/**
+ * Per-dimension Coverage numbers for run.json (spec D8); every field null for a dimension that ran without a ledger. A script dimension keeps none either, but
+ * its script checked every file in scope, so all of them count as read: with no `readShare` its score would stay provisional for good.
+ */
 export function coverageStats(scope, entries, ledger) {
   const stats = {};
   for (const [dim, d] of Object.entries(scope.dims)) {
+    if (isScriptDim(dim) && d.inScope) {
+      stats[dim] = { dispatched: null, read: d.inScope.length, listed: 0, changedNotRead: 0, neverCovered: 0, oldestCoverage: null, readShare: 1 };
+      continue;
+    }
     if (!d.ledger) {
       stats[dim] = { dispatched: null, read: null, listed: null, changedNotRead: null, neverCovered: null, oldestCoverage: null, readShare: null };
       continue;
@@ -174,7 +182,7 @@ export function computeRecord(repoRoot, state) {
   const ledgerFile = path.join(repoRoot, "audits", "coverage.json");
   const prior = readLedger(ledgerFile, { scope: scope.scopePath ?? "." }).ledger ?? null;
   const entries = buildEntries({ scope, spansByDim, tier, currentVersions, reportedShards, ledger: prior });
-  const full = Object.values(scope.dims).length > 0 && Object.values(scope.dims).every((d) => d.reason === "requested");
+  const full = isFullRun(scope.dims);
   const inScope = new Map(Object.keys(scope.dims).map((dim) => [dim, dimUniverse(scope, dim)]));
   const after = applyRun(prior ? structuredClone(prior) : null, entries, scope, { full, inScope });
   const stats = coverageStats(scope, entries, after);

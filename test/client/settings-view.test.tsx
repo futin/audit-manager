@@ -15,7 +15,7 @@ const UNAVAILABLE = "Settings can't be saved: the database is unavailable. Try a
 const UNSUPPORTED = "Settings can't be saved: the database schema is not one this board supports.";
 const NOTICE = 'Showing defaults — settings have not loaded from the database.';
 
-const meta: Meta = { projectsRoot: '~/Documents/custom-projects', registryCount: 2, dimensions: [], bands: BANDS };
+const meta: Meta = { projectsRoot: '~/Documents/custom-projects', registryCount: 2, dimensions: [], scriptDimensions: ['dependencies'], bands: BANDS };
 const entry = (id: string, name: string, scope: string, folderFound = true) => ({
   id, name, scope, path: `/p/${name}`, registeredAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-02T00:00:00Z', folderFound
 });

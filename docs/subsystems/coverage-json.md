@@ -58,7 +58,7 @@ in grep dimensions. *Deferred* paths remain in scope and retain their old entrie
 A qualifying read can update any other in-scope file. Below threshold, dispatched *unread*, *dependents* and *sample* files get `listed`.
 An *unread* file with a still-valid `read` keeps that review even on full runs. *Changed* and *stale* files below threshold keep their old entries,
 except grep non-hits and files over 8,000 lines. These get `listed` so a huge file that cannot reach threshold rotates behind older backfill.
-Files edited mid-run and dimensions without a ledger get no new entries.
+Files edited mid-run and dimensions without a ledger (`dependencies` never keeps one) get no new entries.
 
 `readLedger` returns one of `{ ledger }`, `{ missing: true }` (no file), or `{ unusable: <cause> }` where the cause is exactly one of `merge-conflict
 markers`, `invalid JSON` (also any JSON that is not an object), `unknown schema version <n>`, `scope differs`. A missing or unusable ledger makes every
