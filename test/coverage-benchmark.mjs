@@ -14,9 +14,11 @@
 //   2. The proofs that need the image (`/file/source` through the read-only mount, the image's git), with the server in a container capped at 512 MiB,
 //      after the host server has stopped. They read no evidence rows.
 //
-// Before each phase it refuses to start unless the Docker VM has the sum of that phase's limits plus 512 MiB available. While it runs it reads the VM's
-// available memory every second and tears its own project down when that falls under 300 MiB. It touches no other project, and fails if any other
-// container was started, stopped or restarted meanwhile.
+// Before each phase it refuses to start unless the Docker VM has the sum of that phase's limits plus 512 MiB available. While it runs, a container of its
+// own reports the VM's available memory every second; the script tears its own project down when that falls under 300 MiB, and fails if the reports end.
+// It cannot look while it is blocked in a synchronous call (the server build, the VACUUM ANALYZE, the EXPLAIN children, `down`): what was reported
+// meanwhile is acted on when the call returns. The image build and `up` do not block it, and a teardown stops them before `down`. It touches no other
+// project, and fails if any other container was started, stopped or restarted meanwhile.
 //
 // It prints the environment, the timings of 20 warm samples per request (the whole body read), the refusal of a range over the row limit, two reads at
 // once at the limit, the event loop's delay, memory, sizes and the query plans of the slowest request, then proves the refusals on real PostgreSQL:
@@ -145,11 +147,17 @@ function watchMemory() {
     for (const [, kb] of String(d).matchAll(/MemAvailable:\s+(\d+)/g)) {
       lowest = Math.min(lowest, kb / 1024);
       if (kb / 1024 >= WATCHDOG_MB) continue;
-      console.error(`not ok - the VM has ${(kb / 1024).toFixed(0)} MiB available: stopping this run's project`);
-      teardown();
-      process.exit(1);
+      abort(`the VM has ${(kb / 1024).toFixed(0)} MiB available`);
     }
   });
+  watcher.on("close", (code, signal) => torn || abort(`the memory watcher ended (code ${code}, signal ${signal})`));
+}
+
+/** Ends the run from outside `main`: its project is torn down first. */
+async function abort(why) {
+  console.error(`not ok - ${why}: stopping this run's project`);
+  await teardown();
+  process.exit(1);
 }
 
 let server = null;
@@ -493,14 +501,18 @@ function poller() {
  * Two unmeasured requests, then the samples, one at a time. A 503 is counted and still timed: it is what the board would have got. A server that died
  * fails the run.
  */
-async function measure(url) {
+async function measure(url, expected) {
   const times = [];
   const refused = {};
   let size = 0;
   for (let i = -2; i < SAMPLES; i++) {
     const r = await timed(url);
-    if (r.status === 200) size = r.bytes.length;
-    else if (r.status !== 503) throw new Error(`${url}: ${r.status} ${r.bytes.toString().slice(0, 200)}`);
+    if (r.status === 200) {
+      // A 200 can be a refusal or an empty answer, which is fast and proves nothing about this request.
+      const { status } = JSON.parse(r.bytes.toString());
+      if (!expected.includes(status)) throw new Error(`${url}: 200 with status ${status}, expected ${expected.join(" or ")}`);
+      size = r.bytes.length;
+    } else if (r.status !== 503) throw new Error(`${url}: ${r.status} ${r.bytes.toString().slice(0, 200)}`);
     if (i < 0) continue;
     times.push(r.ms);
     if (r.status !== 200) refused[r.status] = (refused[r.status] ?? 0) + 1;
@@ -558,7 +570,7 @@ async function explain({ root, context, range, fileKey, limit }) {
 /** Coverage reads inside a transaction right now, by the statements only they send: the ingester's own reads of these tables are not counted. */
 const readers =
   "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'audit-manager' AND xact_start IS NOT NULL " +
-  "AND query ~ '^SELECT (loop_id|e, (run_id|file_id|phase|agent_id|ordinal))'";
+  "AND query ~ '^SELECT (count\\(\\*\\) AS n|loop_id|e, (run_id|file_id|phase|agent_id|ordinal))'";
 
 async function proveTimeout(repo) {
   console.log("\n## Statement timeout");
@@ -709,7 +721,7 @@ async function main() {
   const bench = seedRepo();
   const states = seedStates();
   register([bench.repo, states.repo, states.plain]);
-  compose(["up", "-d", "db"]);
+  await composeChild(["up", "-d", "db"]);
   await waitFor("the database", () => compose(["exec", "-T", "db", "pg_isready", "-h", "127.0.0.1", "-U", "audit_manager"]).includes("accepting"));
   await startHostServer(dbPort);
   await copyIn(tables(projectKey(bench.repo, "."), bench.versions));
@@ -769,7 +781,7 @@ async function main() {
   const measuring = performance.now();
   for (const [name, url, target] of requests) {
     const stop = name === `summary, ${fit} runs` ? poller() : null;
-    const s = await measure(url);
+    const s = await measure(url, name.startsWith("refusal") ? ["range-too-large"] : ["ok", "partial"]);
     console.log(`| ${name} | ${ms(s.min)} | ${ms(s.median)} | ${ms(s.p95)} | ${ms(s.max)} | ${target ? `${ms(target)} ${s.p95 < target ? "met" : "MISSED"}` : "—"} | ${(s.size / 1024).toFixed(0)} KiB${Object.keys(s.refused).length ? `, ${SAMPLES} samples of which 503: ${JSON.stringify(s.refused)}` : ""} |`);
     if (Object.keys(s.refused).length) failures.push(`${name}: refused ${JSON.stringify(s.refused)}`);
     if (target && !(s.p95 < target)) failures.push(`${name}: p95 ${ms(s.p95)} is not under ${ms(target)}`);
@@ -814,8 +826,8 @@ async function main() {
   await stopHostServer();
 
   precheck("the image proofs", DB_MB + SERVER_MB);
-  await buildImage();
-  compose(["up", "-d", "server"]);
+  await composeChild(["build", "server"]);
+  await composeChild(["up", "-d", "server"]);
   await waitFor("the server's schema", () => serverLogs().includes("evidence database is ready"));
   await waitFor("the server to answer", async () => (await timed(`${base}/api/meta`)).status === 200);
   await proveSource(repo, states, bench.versions(RUNS));
@@ -823,11 +835,36 @@ async function main() {
 }
 
 
-/** The image build, without blocking the memory watchdog. */
-async function buildImage() {
-  const child = spawn("docker", composeArgs(["build", "server"]), { cwd: ROOT, env, stdio: "ignore" });
+/** The `docker compose` child that builds or starts, in a process group of its own so that its plugins go with it. */
+let composing = null;
+/** A `build` or `up`, without blocking the memory watchdog, and stoppable by the teardown. */
+async function composeChild(args) {
+  if (torn) throw new Error("torn down");
+  const child = spawn("docker", composeArgs(args), { cwd: ROOT, env, stdio: ["ignore", "ignore", "pipe"], detached: true });
+  composing = child;
+  let errors = "";
+  child.stderr.on("data", (d) => (errors = (errors + d).slice(-4_000)));
   const [code] = await once(child, "close");
-  if (code !== 0) throw new Error("the image build failed");
+  if (composing === child) composing = null;
+  // Nothing more may be started once the teardown has begun, even if this call ended well.
+  if (torn) throw new Error("torn down");
+  if (code !== 0) throw new Error(`docker compose ${args.join(" ")} failed:\n${errors}`);
+}
+
+/** Ends the running `build` or `up` and waits for it: `down` must not run beside it, nor the build go on using memory after this process left. */
+async function stopComposing() {
+  const child = composing;
+  if (!child) return;
+  const gone = once(child, "close");
+  const signal = (name) => {
+    try {
+      process.kill(-child.pid, name);
+    } catch {} // the group is already gone
+  };
+  signal("SIGTERM");
+  const force = setTimeout(() => signal("SIGKILL"), 15_000);
+  await gone;
+  clearTimeout(force);
 }
 
 /** The median time of `SELECT 1` through the published port. */
@@ -845,15 +882,18 @@ async function roundTrip(dbPort) {
   return stats(times).median;
 }
 
-let torn = false;
+let torn = null;
+/** One teardown, however many ways out ask for it; true when `down` succeeded. */
 function teardown() {
-  if (torn) return true;
-  torn = true;
+  return (torn ??= tearDown());
+}
+async function tearDown() {
   clearInterval(sampler);
   if (server && !serverDied) server.kill("SIGKILL");
   watcher?.kill("SIGTERM");
   // The client leaving does not stop the watcher's container.
   spawnSync("docker", ["rm", "-f", `${PROJECT}-watch`], { stdio: "ignore" });
+  await stopComposing();
   const down = spawnSync("docker", composeArgs(["down", "-v", "--remove-orphans", "--rmi", "local"]), { cwd: ROOT, env, stdio: "ignore" });
   fs.rmSync(TMP, { recursive: true, force: true });
   return down.status === 0;
@@ -867,8 +907,8 @@ try {
 }
 // Interrupted runs leave nothing behind either.
 for (const signal of ["SIGINT", "SIGTERM"]) {
-  process.on(signal, () => {
-    teardown();
+  process.on(signal, async () => {
+    await teardown();
     process.exit(1);
   });
 }
@@ -883,7 +923,7 @@ try {
   if (err.cause) console.error(`cause: ${err.cause.message ?? err.cause}`);
   if (code === 1) console.error(serverOutput.split("\n").slice(-40).join("\n"));
 } finally {
-  if (!teardown()) {
+  if (!(await teardown())) {
     console.error(`teardown failed: remove project ${PROJECT} by hand`);
     code ||= 1;
   }

@@ -5,8 +5,8 @@
 //   node test/coverage-ingest-smoke.mjs
 //
 // It runs its own Compose project (am-smoke-<random>, so its own containers and volumes, the db volume included) against a fresh temporary AM_HOME and projects
-// root, starts only `db` and `server`, and tears the project, its volumes and its image down at the end, pass or fail. Every Compose call passes the temporary
-// AM_HOME, so the real home is never touched. Exit 0 passes, 1 fails (a partial or double run included), 3 means Docker is not available.
+// root, starts only `db` and `server`, and tears the project, its volumes and its image down at the end, pass, fail or interrupted. Every Compose call passes
+// the temporary AM_HOME, so the real home is never touched. Exit 0 passes, 1 fails (a partial or double run included), 3 means Docker is not available.
 //
 // Before the stack starts, the real skill publishes Checkpoint A's missing-shard run into that home (the board is stopped, so its package waits); once
 // the server is up it must be ingested whole. Also before it starts: a version 1 evidence database (test/evidence-v1/v1.json) is restored into the still
@@ -120,7 +120,8 @@ function register(A, C) {
 async function readCoverage(base) {
   const get = async (suffix) => {
     const res = await fetch(`${base}${suffix}`, { signal: AbortSignal.timeout(20_000) });
-    const body = await res.json();
+    // A body that is not JSON must not hide the status it came with.
+    const body = await res.json().catch(() => ({}));
     if (res.status !== 200) return { http: res.status, code: body.code };
     if (suffix === "/files") return { status: body.status, listed: body.total };
     const t = body.totals;
@@ -129,19 +130,27 @@ async function readCoverage(base) {
   return { one: await get(""), both: await get("?last=2"), list: await get("/files") };
 }
 
-/** A process that reads `base` every 100 ms, apart from this one, whose Compose calls block it; `stop` gives what it saw, a server that is down aside. */
+/** The polling child while it runs, so that the cleanup can reach it on every way out. */
+let poller = null;
+
+/**
+ * A process that reads `base` every 100 ms, apart from this one, whose Compose calls block it; `stop` gives what it saw, a server that does not answer
+ * aside. It holds an IPC channel to this process and leaves by itself when that closes, so it cannot outlive a parent that was killed outright.
+ */
 function watch(base) {
   const child = spawn(
     process.execPath,
-    ["-e", `const read = ${readCoverage};\n(async () => { for (;;) { try { console.log(JSON.stringify(await read(${JSON.stringify(base)}))); } catch {} await new Promise((r) => setTimeout(r, 100)); } })();`],
-    { stdio: ["ignore", "pipe", "inherit"] },
+    ["-e", `process.on("disconnect", () => process.exit());\nconst read = ${readCoverage};\n(async () => { for (;;) { try { console.log(JSON.stringify(await read(${JSON.stringify(base)}))); } catch {} await new Promise((r) => setTimeout(r, 100)); } })();`],
+    { stdio: ["ignore", "pipe", "inherit", "ipc"] },
   );
+  poller = child;
   let out = "";
   child.stdout.on("data", (d) => (out += d));
   return async () => {
     const done = new Promise((r) => child.once("close", r));
     child.kill();
     await done;
+    poller = null;
     return out.split("\n").slice(0, -1);
   };
 }
@@ -410,11 +419,14 @@ async function main() {
   // Each route apart: one poll asks the three in turn, and a commit may fall between them. A refusal holds no number at all.
   for (const route of ["one", "both", "list"]) {
     const states = [absent, during, whole].map((a) => JSON.stringify(a[route]));
-    const answers = seen.map((line) => JSON.parse(line)[route]).filter((a) => a.http === undefined).map((a) => JSON.stringify(a));
+    const all = seen.map((line) => JSON.parse(line)[route]);
+    // A server that is down or busy is no answer about the run; any other failure is a fault.
+    expectEq(`${route}: nothing but 200 and 503 came back`, all.filter((a) => a.http !== undefined && a.http !== 503), []);
+    const answers = all.filter((a) => a.http === undefined).map((a) => JSON.stringify(a));
     expectEq(`${route}: every answer across the ingest and the kill was one of the three whole states`, answers.filter((a) => !states.includes(a)), []);
     const order = answers.map((a) => states.indexOf(a));
     expectEq(`${route}: and they only ever moved forward`, order, [...order].sort((a, b) => a - b));
-    expectEq(`${route}: the run was seen waiting and then whole (${answers.length} answers)`, [order.some((i) => i < 2), order.includes(2)], [true, true]);
+    expectEq(`${route}: the run was seen waiting and then whole (${answers.length} answers)`, [order.includes(1), order.includes(2)], [true, true]);
   }
 
   // 5. The half-staged packages are untouched on disk and absent from the database.
@@ -464,12 +476,35 @@ async function main() {
   expectEq("the board schema is untouched", serverLogs().includes("board database: unsupported-schema"), false);
 }
 
+let cleaned = false;
+/** The poller first, then the project; synchronous throughout, so that a signal handler can run it and exit. False when the project could not be removed. */
+function cleanup() {
+  if (cleaned) return true;
+  cleaned = true;
+  poller?.kill("SIGKILL");
+  const down = spawnSync("docker", ["compose", "-p", PROJECT, "-f", path.join(ROOT, "docker-compose.yml"), "-f", OVERRIDE, "down", "-v", "--remove-orphans", "--rmi", "local"], {
+    cwd: ROOT,
+    env,
+    stdio: "inherit",
+  });
+  if (down.status !== 0) console.error(`teardown failed: remove project ${PROJECT} by hand`);
+  fs.rmSync(TMP, { recursive: true, force: true });
+  return down.status === 0;
+}
+
 let code = 0;
 try {
   execFileSync("docker", ["info"], { stdio: "ignore" });
 } catch {
   console.error("docker is not available");
   process.exit(3);
+}
+// A signal during a Compose call is handled when the call returns.
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.on(signal, () => {
+    cleanup();
+    process.exit(1);
+  });
 }
 try {
   await main();
@@ -481,15 +516,6 @@ try {
     console.error(serverLogs().split("\n").slice(-40).join("\n"));
   } catch {}
 } finally {
-  const down = spawnSync("docker", ["compose", "-p", PROJECT, "-f", path.join(ROOT, "docker-compose.yml"), "-f", OVERRIDE, "down", "-v", "--remove-orphans", "--rmi", "local"], {
-    cwd: ROOT,
-    env,
-    stdio: "inherit",
-  });
-  if (down.status !== 0) {
-    console.error(`teardown failed: remove project ${PROJECT} by hand`);
-    code ||= 1;
-  }
-  fs.rmSync(TMP, { recursive: true, force: true });
+  if (!cleanup()) code ||= 1;
 }
 process.exit(code);
