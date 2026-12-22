@@ -332,7 +332,8 @@ version that newest audit could not confirm is in neither the totals nor the lis
 Each of its three signals counts files, at the version they count at. *Missing evidence*: a shard assigned the file in an audit of the window has no accepted
 trace. *Reassigned unchanged*: an audit of the window picked the file again for the dimension although it had read that version. *Stuck*: the dimension's
 newest audit ends a streak of two or more, taken over the audits that covered the dimension; an audit that did not cover it is passed over, one without
-evidence breaks the streak. A file counts once per dimension and once for the repo.
+evidence between two of its audits breaks the streak. The dimension's newest audit is the one its files come from, so an audit without evidence that is newer
+changes nothing. A file counts once per dimension and once for the repo.
 
 When the window holds more evidence rows than the limit (section 6), take the newest audits that fit and say how many were left out; with not even the newest
 fitting, answer `range-too-large`. Audits left out this way are not part of the window any more: the numbers are exact for the audits added up. An audit without
