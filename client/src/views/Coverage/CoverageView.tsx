@@ -11,7 +11,7 @@ import { bareRowText } from '../../lib/rows';
 import { routeHref, type CoverageQuery } from '../../lib/route';
 import { Decision, DimensionChip, FileList, pathColumn, stripColumn, type FileColumn } from './FileList';
 import { NextPlan } from './NextPlan';
-import { atLeast, count, percent, previewReasonText, runName } from './words';
+import { atLeast, count, percent, previewReasonsText, runName } from './words';
 import { Notice, UNAFFECTED, UnsupportedSchema } from './Notice';
 import './Coverage.css';
 
@@ -228,7 +228,6 @@ function planned(totals: NonNullable<PreviewSummary['totals']>): string {
 function NextAudit({ current, runs, rowId, today }: { current: CoverageCurrent; runs: RunListItem[]; rowId: string; today: string }) {
   const { preview, newestRunId } = current;
   const totals = preview?.totals ?? null;
-  const reason = preview?.reasons[0];
   // Run ids start with their UTC stamp, so they sort by time.
   const newerWithout = newestRunId !== null && current.runs.missing.some((m) => m.runId !== null && m.runId > newestRunId);
   const planner = newerWithout ? runs.find((r) => r.runId === newestRunId) : undefined;
@@ -245,7 +244,7 @@ function NextAudit({ current, runs, rowId, today }: { current: CoverageCurrent; 
             {totals.deferred > 0 && ` · ${count(totals.deferred)} still ${totals.deferred === 1 ? 'waits' : 'wait'}`}
           </>
         ) : (
-          reason && previewReasonText(reason.code, preview!.status)
+          preview && previewReasonsText(preview.reasons, preview.status)
         )}
         {planner && ` · planned by the audit of ${formatDay(planner.runDay, today)}`}
       </span>

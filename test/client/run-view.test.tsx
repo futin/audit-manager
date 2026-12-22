@@ -1246,7 +1246,10 @@ describe('the reads tile', () => {
     return { coverage: () => fetchMock.mock.calls.map((c) => c[0]).filter((u) => u.includes('/coverage/')) };
   }
   const tile = async () => within(await loaded()).getByRole('link', { name: /reads ›$/ });
-  const tipOf = (el: HTMLElement) => (el.hasAttribute('aria-describedby') ? document.getElementById(el.getAttribute('aria-describedby')!)!.textContent : undefined);
+  const tipOf = (el: HTMLElement) => {
+    const id = el.getAttribute('aria-describedby');
+    return id ? document.getElementById(id)!.textContent : undefined;
+  };
 
   it('is not drawn and asks nothing for a run without evidence', async () => {
     const api = openTile('run-reads-none');
@@ -1274,6 +1277,23 @@ describe('the reads tile', () => {
     await waitFor(async () => expect((await tile()).textContent).toBe('≥ 53% of linesreads ›'));
     const seen = 'Observed lines: of every line in scope, at least 53% reached an auditor; 2 shards left no transcript.';
     expect(tipOf(await tile())).toBe(`${seen} ${READ_SHARE}`);
+  });
+
+  const withTotals = (id: string, over: object) => () => {
+    const summary = loadFrame(id).responses.summary!;
+    return json({ ...summary, totals: { ...summary.totals!, ...over } });
+  };
+
+  it('words a lower bound too small to round to 1% as more than none', async () => {
+    openTile('run-reads-incomplete', withTotals('run-reads-incomplete', { coverage: 0.001 }));
+    await waitFor(async () => expect((await tile()).textContent).toBe('> 0% of linesreads ›'));
+    expect(tipOf(await tile())).toContain('every line in scope, more than 0% reached an auditor;');
+  });
+
+  it('says there were no lines to read where the run has none', async () => {
+    openTile('run-reads-complete', withTotals('run-reads-complete', { coverage: null, repeatShare: null, lines: 0 }));
+    await waitFor(async () => expect((await tile()).textContent).toBe('– no lines to readreads ›'));
+    expect(tipOf(await tile())).toBe(`Observed lines: this run had no lines to read. ${READ_SHARE}`);
   });
 
   it.each([

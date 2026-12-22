@@ -161,10 +161,13 @@ describe('next-available', () => {
     const pane = await region('Transitions');
     expect(text(pane)).toContain('96 files');
     expect(within(pane).queryByRole('button', { name: /^Show/ })).not.toBeInTheDocument();
-    expect((await tab('Picked')).textContent).toBe('Picked 96');
+    expect((await tab('Picked')).textContent).toBe('Picked96');
     expect(await tab('Picked')).toHaveAttribute('aria-pressed', 'true');
-    expect((await tab('Deferred')).textContent).toBe('Deferred 12');
-    expect((await tab('Skipped')).textContent).toBe('Skipped 1,104');
+    expect(within(pane).getByRole('group', { name: 'Files of the next run' })).toContainElement(await tab('Skipped'));
+    // The table scrolls sideways and holds nothing else a keyboard could land on.
+    expect(within(pane).getByRole('region', { name: 'Transitions table' })).toHaveAttribute('tabindex', '0');
+    expect((await tab('Deferred')).textContent).toBe('Deferred12');
+    expect((await tab('Skipped')).textContent).toBe('Skipped1,104');
   });
 
   it('gives the planner’s own reason codes words, and keeps an unknown one', async () => {
@@ -252,7 +255,7 @@ describe('next-available', () => {
     expect(within(pane).queryByRole('button', { name: /^Show/ })).not.toBeInTheDocument();
   });
 
-  it('keeps the loaded rows and offers to ask again when a further page fails', async () => {
+  it('keeps the loaded rows and the message when a further page fails, with no Retry', async () => {
     const next = nextOf('next-available');
     let failed = false;
     open('next-available', {
@@ -270,8 +273,18 @@ describe('next-available', () => {
     await click(within(pane).getByRole('button', { name: 'Show 1 more' }));
     await waitFor(() => expect(text(pane)).toContain('Bad page.'));
     expect(await rows()).toHaveLength(96);
-    await click(within(pane).getByRole('button', { name: 'Retry' }));
+    expect(within(pane).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    await click(within(pane).getByRole('button', { name: 'Show 1 more' }));
     await waitFor(async () => expect(await rows()).toHaveLength(97));
+  });
+
+  it('words each mode, counting them where the dimensions differ and keeping an unknown code', async () => {
+    const next = nextOf('next-available');
+    const modeOf = ['delta', 'delta', 'full', 'sideways'];
+    const dimensions = modeOf.map((mode, i) => ({ dim: DIMS[i], mode, reason: null, censusOnly: false }));
+    open('next-available', { answer: serveNext({ ...next, assumptions: { ...next.assumptions, dimensions } }) });
+    await rows();
+    expect(text(await region('Next run'))).toContain('4 dimensions2 incremental · 1 full · 1 sideways');
   });
 
   it('names the dimensions a partial preview left out', async () => {
@@ -300,9 +313,36 @@ describe('next-unavailable', () => {
     );
     expect(within(head).queryAllByRole('listitem')).toHaveLength(0);
     expect(text(head)).not.toMatch(/\b0\b|charge|given to two shards|with no earlier/);
-    expect(text(head)).toContain('7 dimensionsincremental · tests census only');
+    expect(text(head)).not.toMatch(/dimension|census/);
     expect(screen.queryByRole('region', { name: 'Transitions' })).not.toBeInTheDocument();
     expect(text(await region('Check the preview'))).toContain(COMMAND);
+  });
+});
+
+describe('several reasons for no preview', () => {
+  const reasons = [
+    { code: 'drift_during_planning', dim: null },
+    { code: 'dimension_missing', dim: 'bugs' },
+    { code: 'dimension_missing', dim: 'docs' }
+  ];
+  const words = 'Files changed while the preview was being planned. The audit’s own description of a dimension is gone.';
+
+  it('says each once on the plan', async () => {
+    const next = nextOf('next-unavailable');
+    open('next-unavailable', { answer: serveNext({ ...next, assumptions: { ...next.assumptions, reasons } }) });
+    expect(within(await region('Next run')).getByRole('alert')).toHaveTextContent(
+      `There is no preview for this run. ${words} The next deep audit plans on its own when it starts.`
+    );
+  });
+
+  it('says each once on the Coverage card', async () => {
+    const current = loadFrame('next-unavailable').responses.current!;
+    const preview = { ...current.preview!, status: 'unavailable', reasons, totals: null, files: null, shards: null };
+    open('next-unavailable', {
+      hash: `#/r/${ID}/coverage`,
+      answer: (url) => (url === `/api/rows/${ID}/coverage/current` ? ok({ ...current, preview }) : undefined)
+    });
+    expect(text(await screen.findByRole('link', { name: /See the plan ›/ }))).toContain(`no plan saved${words}`);
   });
 });
 
@@ -318,6 +358,21 @@ describe('next-match and next-differs', () => {
     expect(screen.queryByRole('region', { name: 'Summary' })).not.toBeInTheDocument();
     expect(await screen.findByRole('button', { name: /^17 Dec 2026 · \d\d:\d\d · deep · 6fbdf34$/ })).toBeInTheDocument();
     await waitFor(async () => expect(text(await region('Next run'))).toContain('3 shards · 7,420 units'));
+  });
+
+  it('stays on the plan when a link names an agent without the toggle that counts it', async () => {
+    const summary = loadFrame('next-match').responses.summary!;
+    const agent = summary.dimensions[0].shards[0].agent!;
+    const retry = { ...agent, agentId: 'retry1', accepted: false, attempt: 2 };
+    const dimensions = summary.dimensions.map((d, i) =>
+      i === 0 ? { ...d, shards: d.shards.map((s, k) => (k === 0 ? { ...s, otherAttempts: [retry] } : s)) } : d
+    );
+    const hash = `#/r/${ID}/run/${RUN}/reads/next?agent=retry1`;
+    open('next-match', { hash, answer: (url) => (url.split('?')[0] === `/api/rows/${ID}/coverage/${RUN}` ? ok({ ...summary, dimensions }) : undefined) });
+    await rows();
+    await waitFor(async () => expect(text(await region('Next run'))).toContain('3 shards'));
+    await act(async () => undefined);
+    expect(window.location.hash).toBe(hash);
   });
 
   it('says how many files the later run planned differently', async () => {
@@ -404,6 +459,50 @@ describe('states of the plan', () => {
       : undefined });
     expect(await screen.findByRole('heading', { name: 'Summary only' })).toBeInTheDocument();
     expect(api.nexts()).toEqual([]);
+  });
+});
+
+describe('late answers', () => {
+  const next = () => nextOf('next-available');
+  const named = (names: string[], offset = 0, total = 4) =>
+    ok({ ...next(), transitions: { items: names.map((path) => ({ ...next().transitions.items[0], fileKey: path, path })), total, offset, limit: 100 } });
+  const paths = async () => (await rows()).map((r) => cells(r)[0]);
+
+  it('drops a further page when a new audit restarted the list meanwhile', async () => {
+    const page = deferred();
+    let refreshed = false;
+    window.location.hash = `#/r/${ID}/coverage/next`;
+    serve(loadFrame('next-available'), {
+      answer: (url) => {
+        const [path, query = ''] = url.split('?');
+        if (!path.endsWith('/next')) return undefined;
+        if (query.includes('offset=')) return page.reply;
+        return refreshed ? named(['new/0', 'new/1']) : named(['old/0', 'old/1']);
+      }
+    });
+    const view = (runCount: number) => <CoverageView rows={[{ ...okRow, runCount }]} rowId={ID} query={{}} next today={TODAY} />;
+    const { rerender } = render(view(12));
+    await rows();
+    await click(screen.getByRole('button', { name: 'Show 2 more' }));
+    refreshed = true;
+    await act(async () => rerender(view(13)));
+    await waitFor(async () => expect(await paths()).toEqual(['new/0', 'new/1']));
+    await act(async () => page.release(named(['old/2', 'old/3'], 2)));
+    expect(await paths()).toEqual(['new/0', 'new/1']);
+  });
+
+  it('ignores an earlier tab’s answer that arrives after a later one’s', async () => {
+    const deferredTab = deferred();
+    open('next-available', {
+      answer: (url) =>
+        url.includes('bucket=deferred') ? deferredTab.reply : url.includes('bucket=skipped') ? named(['skipped.ts'], 0, 1) : undefined
+    });
+    await rows();
+    await click(await tab('Deferred'));
+    await click(await tab('Skipped'));
+    await waitFor(async () => expect(await paths()).toEqual(['skipped.ts']));
+    await act(async () => deferredTab.release(named(['deferred.ts'], 0, 1)));
+    expect(await paths()).toEqual(['skipped.ts']);
   });
 });
 

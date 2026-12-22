@@ -20,7 +20,9 @@ function lift(tip: HTMLElement, bubble: HTMLElement) {
   bubble.style.position = bubble.style.left = bubble.style.top = bubble.style.right = '';
   const t = tip.getBoundingClientRect();
   const b = bubble.getBoundingClientRect();
-  const left = Math.max(EDGE, Math.min(b.left, window.innerWidth - EDGE - b.width));
+  // Not innerWidth: on a phone it grows to take in the bubble while that still overflows the page. jsdom lays nothing out and reports 0.
+  const width = document.documentElement.clientWidth || window.innerWidth;
+  const left = Math.max(EDGE, Math.min(b.left, width - EDGE - b.width));
   const top = b.bottom > window.innerHeight - EDGE && t.top - GAP - b.height >= EDGE ? t.top - GAP - b.height : b.top;
   const zoom = (bubble as HTMLElement & { currentCSSZoom?: number }).currentCSSZoom || 1;
   Object.assign(bubble.style, { position: 'fixed', right: 'auto', left: `${left / zoom}px`, top: `${top / zoom}px` });

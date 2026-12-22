@@ -80,7 +80,8 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, today
   const picked = shown?.dimensions.flatMap((d) => d.shards.flatMap((s) => [s.agent, ...s.otherAttempts])).find((a) => a && a.agentId === agent);
   const toggle = picked ? toggleFor(picked) : undefined;
   const needed = toggle !== undefined && !query[toggle] ? toggle : undefined;
-  const corrected = needed && address({ [needed]: true });
+  // The saved plan takes no filters, and the corrected address is the Reads page's: following it would leave the plan.
+  const corrected = !next && needed ? address({ [needed]: true }) : undefined;
   useEffect(() => {
     if (corrected) window.location.replace(corrected);
   }, [corrected]);

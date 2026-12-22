@@ -66,21 +66,23 @@ export const signalReasonText = (code: string): string => SIGNAL_REASONS[code] ?
 export const previewReasonText = (code: string, status: string | null): string =>
   code === 'preview_withheld' ? (WITHHELD[status ?? ''] ?? WITHHELD.withheld) : (PREVIEW_REASONS[code] ?? code);
 
-/** Why the next plan lists a file (`skills/audit/scope.mjs`), where the plan's words differ from a signal's. `live` is the drawn frames' name for `sample`. */
+/** Every distinct reason once: a preview can store one per drifted input, or the same one for each dimension. */
+export const previewReasonsText = (reasons: { code: string }[], status: string | null): string =>
+  [...new Set(reasons.map((r) => previewReasonText(r.code, status)))].join(' ');
+
+/** Why the next plan lists a file (`skills/audit/scope.mjs`), where the plan's words differ from a signal's. */
 const PLAN_REASONS: Record<string, string> = {
   listed: 'never credited: under half read',
   first_review: 'no read recorded',
   sample: 'routine re-check',
-  live: 'routine re-check',
   valid_skip: 'already covered'
 };
 
-/** `disposition` tells the drawn frames' `unread`, which covers both a listed file and one never read, apart. */
-export function planReasonText(reason: string | null, disposition: string | null): string {
-  if (reason === null) return '–';
-  if (reason === 'unread') return disposition === 'listed' ? PLAN_REASONS.listed : PLAN_REASONS.first_review;
-  return PLAN_REASONS[reason] ?? signalReasonText(reason);
-}
+export const planReasonText = (reason: string | null): string => (reason === null ? '–' : (PLAN_REASONS[reason] ?? signalReasonText(reason)));
+
+/** How the plan read a dimension (`mode` in `skills/audit/scope.mjs`). */
+const MODES: Record<string, string> = { delta: 'incremental', full: 'full' };
+export const modeText = (code: string): string => MODES[code] ?? code;
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 

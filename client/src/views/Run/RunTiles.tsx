@@ -88,10 +88,13 @@ const NO_READS: Partial<Record<CoverageStatus, string>> = {
 const NOT_CREDIT = 'This is not State’s read share, which is ledger credit. Opens this run’s reads.';
 
 function readsTip({ totals }: CoverageSummary & { totals: Totals }): string {
+  if (totals.coverage === null) return `Observed lines: this run had no lines to read. ${NOT_CREDIT}`;
+  // A lower bound under 0.5% would read “at least <1%”.
+  const tiny = totals.coverage > 0 && totals.coverage < 0.005;
   const share = percent(totals.coverage);
   const lost = totals.shards.expected - totals.shards.complete;
   const seen = totals.lowerBound
-    ? `at least ${share} reached an auditor${lost > 0 ? `; ${lost === 1 ? '1 shard' : `${lost} shards`} left no transcript` : ''}.`
+    ? `${tiny ? 'more than 0%' : `at least ${share}`} reached an auditor${lost > 0 ? `; ${lost === 1 ? '1 shard' : `${lost} shards`} left no transcript` : ''}.`
     : `${share} reached an auditor at least once.`;
   const repeats = totals.repeatShare === null ? '' : ` ${percent(totals.repeatShare)} of all reads were repeats.`;
   return `Observed lines: of every line in scope, ${seen}${repeats} ${NOT_CREDIT}`;
@@ -104,12 +107,13 @@ function ReadsTile({ rowId, runId }: { rowId: string; runId: string }) {
   const why = data ? NO_READS[data.status] : error?.message;
   return (
     <StatTile
-      value={totals ? percent(totals.coverage, totals.lowerBound) : '–'}
-      suffix={totals ? 'of lines' : undefined}
+      value={totals && totals.coverage !== null ? percent(totals.coverage, totals.lowerBound) : '–'}
+      suffix={totals ? (totals.coverage === null ? 'no lines to read' : 'of lines') : undefined}
       label="reads"
       className="rv-reads"
       href={routeHref({ view: 'reads', rowId, runId })}
       tip={totals ? readsTip({ ...data!, totals }) : why}
+      float
     />
   );
 }

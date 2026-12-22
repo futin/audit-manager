@@ -3,11 +3,12 @@ import type { CoverageNext, PlanBucket, Transition } from '../../../../shared/co
 import type { RunListItem } from '../../../../shared/types';
 import { ApiDown } from '../../components/ApiDown';
 import { useCopy } from '../../components/copy';
+import { Segmented } from '../../components/Segmented';
 import { isReadable, isUnavailable, useCoverage } from '../../hooks/useCoverage';
 import { ApiDownError } from '../../lib/api';
 import { DimensionChip, ShowMore } from './FileList';
 import { Notice, RunNotice } from './Notice';
-import { count, dayName, planReasonText, previewReasonText, runName } from './words';
+import { count, dayName, modeText, planReasonText, previewReasonsText, previewReasonText, runName } from './words';
 import './Reads.css';
 import './NextPlan.css';
 
@@ -49,7 +50,7 @@ function Fact({ value, label }: { value: string; label: string }) {
 function modes(dimensions: CoverageNext['assumptions']['dimensions']): string {
   const read = dimensions.filter((d) => !d.censusOnly);
   const byMode = [...new Set(read.flatMap((d) => d.mode ?? []))].map((mode) => ({ mode, n: read.filter((d) => d.mode === mode).length }));
-  const words = byMode.length === 1 ? byMode[0].mode : byMode.map((m) => `${m.n} ${m.mode}`).join(' · ');
+  const words = byMode.length === 1 ? modeText(byMode[0].mode) : byMode.map((m) => `${m.n} ${modeText(m.mode)}`).join(' · ');
   const census = dimensions.filter((d) => d.censusOnly).map((d) => d.dim);
   return [words, census.length > 0 && `${census.join(', ')} census only`].filter(Boolean).join(' · ');
 }
@@ -62,7 +63,6 @@ function PlanHead({ plan, props }: { plan: CoverageNext; props: Props }) {
   const run = byId.get(runId);
   const other = comparison && byId.get(comparison.runId);
   const read = assumptions.dimensions.filter((d) => !d.censusOnly).length;
-  const reason = assumptions.reasons[0];
   return (
     <section className="pane cv-pane" aria-label="Next run">
       <div className="cv-title">
@@ -85,8 +85,9 @@ function PlanHead({ plan, props }: { plan: CoverageNext; props: Props }) {
         <div className="rd-note a sm" role="alert">
           <span className="dot a" />
           <span>
-            <b>There is no preview for this run.</b> {reason && `${previewReasonText(reason.code, assumptions.previewStatus)} `}The next deep audit plans on
-            its own when it starts.
+            <b>There is no preview for this run.</b>{' '}
+            {assumptions.reasons.length > 0 && `${previewReasonsText(assumptions.reasons, assumptions.previewStatus)} `}
+            The next deep audit plans on its own when it starts.
           </span>
         </div>
       )}
@@ -119,7 +120,7 @@ function PlanHead({ plan, props }: { plan: CoverageNext; props: Props }) {
         {overlap && <Fact value={`${count(overlap.seenLines)} lines`} label="already seen, may be read again" />}
         {overlap && <Fact value={many(overlap.multiShardFiles, 'file')} label="given to two shards" />}
         {newFiles !== null && <Fact value={many(newFiles, 'file')} label="with no earlier ledger entry" />}
-        <Fact value={many(read, 'dimension')} label={modes(assumptions.dimensions)} />
+        {assumptions.dimensions.length > 0 && <Fact value={many(read, 'dimension')} label={modes(assumptions.dimensions)} />}
       </div>
       <p className="xs muted">Fixed when this run ended: later edits, merges and audits do not change it.</p>
     </section>
@@ -135,7 +136,7 @@ function ledger({ ledgerLines, lines, disposition }: Transition): string {
 
 function TransitionTable({ items }: { items: Transition[] }) {
   return (
-    <div className="cv-scroll">
+    <div className="cv-scroll" role="region" aria-label="Transitions table" tabIndex={0}>
       <table className="cv-table" aria-label="Transitions">
         <thead>
           <tr>
@@ -157,7 +158,7 @@ function TransitionTable({ items }: { items: Transition[] }) {
                 <b>{t.next ?? '–'}</b>
               </td>
               <td className="r">{t.shard ?? '–'}</td>
-              <td className="muted">{planReasonText(t.reason, t.disposition)}</td>
+              <td className="muted">{planReasonText(t.reason)}</td>
             </tr>
           ))}
         </tbody>
@@ -229,19 +230,12 @@ export function NextPlan(props: Props) {
         <section className="pane cv-pane" aria-label="Transitions">
           <div className="cv-title">
             <span className="cv-pt">File by file</span>
-            <div className="seg">
-              {TABS.map(([code, label]) => (
-                <button key={code} type="button" className={tab === code ? 'on' : undefined} aria-pressed={tab === code} onClick={() => setTab(code)}>
-                  {label}
-                  {tabCount(code) !== null && (
-                    <>
-                      {' '}
-                      <span className="n">{count(tabCount(code)!)}</span>
-                    </>
-                  )}
-                </button>
-              ))}
-            </div>
+            <Segmented<Tab>
+              label="Files of the next run"
+              items={TABS.map(([key, label]) => ({ key, label, count: tabCount(key) ?? undefined }))}
+              value={tab}
+              onChange={setTab}
+            />
             <span className="cv-sp" />
             <DimensionChip value={dim} dims={plan.assumptions.dimensions.filter((d) => !d.censusOnly).map((d) => d.dim)} onPick={setDim} />
           </div>
@@ -249,10 +243,7 @@ export function NextPlan(props: Props) {
           {list && list.items.length === 0 && <p className="sm muted">No files match.</p>}
           {error && (
             <p className="sm" role="alert">
-              {error.message}{' '}
-              <button type="button" className="cv-link u" onClick={answer.retry}>
-                Retry
-              </button>
+              {error.message}
             </p>
           )}
           {list && list.items.length > 0 && (

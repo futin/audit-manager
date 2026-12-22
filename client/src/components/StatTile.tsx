@@ -9,6 +9,8 @@ type Props = {
   label: string;
   /** A Tip on the tile; the label is then dotted-underlined. */
   tip?: string;
+  /** For a long tip inside a scroller: Tip's `float`, so the bubble stays on screen. */
+  float?: boolean;
   /** A native title, for a tile with no Tip (State keeps its own). Ignored when `tip` is given. */
   title?: string;
   /** Makes the whole tile a link; the label then ends in ` ›`. */
@@ -21,7 +23,7 @@ type Props = {
 };
 
 /** A stat tile: big value over a small label (the mocks' `.st`). */
-export function StatTile({ value, suffix, label, tip, title, href, newTab, warn, tone = 'board', className }: Props) {
+export function StatTile({ value, suffix, label, tip, float, title, href, newTab, warn, tone = 'board', className }: Props) {
   const cls = ['st', tone === 'white' && 'w', warn && 'warn', className].filter(Boolean).join(' ');
   const body = (
     <>
@@ -42,5 +44,5 @@ export function StatTile({ value, suffix, label, tip, title, href, newTab, warn,
       {body}
     </div>
   );
-  return tip ? <Tip text={tip}>{tile}</Tip> : tile;
+  return tip ? <Tip text={tip} float={float}>{tile}</Tip> : tile;
 }

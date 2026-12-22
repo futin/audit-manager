@@ -89,6 +89,17 @@ describe('Tip', () => {
       expect(bubble.style.left).toBe('8px');
     });
 
+    it('clamps to the layout viewport, which a phone’s innerWidth outgrows while the unmoved bubble overflows the page', () => {
+      Object.defineProperty(document.documentElement, 'clientWidth', { configurable: true, value: 375 });
+      Object.assign(window, { innerWidth: 391 });
+      const { tip, bubble } = setup();
+      box(tip, 121, 200, 98, 10);
+      box(bubble, 121, 216, 270, 80);
+      fireEvent.mouseEnter(tip);
+      delete (document.documentElement as { clientWidth?: number }).clientWidth;
+      expect(bubble.style.left).toBe('97px');
+    });
+
     it('opens above the trigger when there is no room below, and places itself on keyboard focus too', () => {
       const { tip, bubble } = setup();
       box(tip, 100, 860, 10, 10);

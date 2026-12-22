@@ -34,8 +34,7 @@
 .rv-sum > .gr.big { align-self: center; width: 56px; height: 52px; border-radius: 14px; font-size: 28px }
 .rv-tiles { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(94px, 1fr)); gap: 6px }
 /* “≥ 53% of lines” is wider than a narrow tile: its unit moves whole under the number. */
-.rv-reads b { white-space: normal }
-.rv-reads b i { display: inline-block }
+.rv-reads b { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 4px }
 .rv-st-report b { display: inline-flex; align-items: center; gap: 6px; height: 20px; font-size: 14px }
 
 /* State's summary strip (StateSummary.tsx) still draws on these. */
