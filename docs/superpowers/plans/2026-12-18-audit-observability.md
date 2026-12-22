@@ -513,7 +513,8 @@ Done check: every state named in spec 6 items 1–8 and in Task 10's and Task 11
 
 ### Task 9b — Serve current coverage
 
-**Files:** Modify `server/src/coverage/{selection,reader,queries,aggregator,metrics,files,file,coverage.service,coverage.worker,filters}.ts` as needed and
+**Files:** Modify `server/src/coverage/{selection,reader,queries,aggregator,metrics,signals,files,file,coverage.service,coverage.worker,filters}.ts` as needed
+and
 `server/src/rows/{rows.controller,rows.service}.ts`. Test `test/server/{coverage-current.test,coverage-current.e2e.test}.ts`. The types are already in
 `shared/coverage.ts` (`CoverageCurrent` and its parts); correct them there, with spec 6 and the fixtures, if the code shows one to be wrong.
 
@@ -522,9 +523,14 @@ coverage. The per-run routes and their answers do not change.
 
 - [ ] **Red, counting.** Spec 5's worked example, both endings, for repo, bugs and security: lines, unique lines, files in scope, files opened, last audit.
   Also: a file the dimension's newest audit no longer lists is gone, though an older audit read it; a file two dimensions list counts once in the repo's totals;
-  the same line read in two audits counts once; retries, skeptics and inferred ranges count nothing; a file with an unconfirmed version adds to no denominator;
-  a dimension outside the window has `runId` null and zeros; `tests` is `censusOnly`; dimensions come least read first, `tests` last; an eleventh audit is not
-  read.
+  the same line read in two audits counts once; retries, skeptics and inferred ranges count nothing; a file with an unconfirmed version is in no total
+  and not in the list; a dimension outside the window has `runId` null and zeros; `tests` is `censusOnly`; dimensions come least read first, two equal shares by
+  name, then an uncovered one, then `tests`; two reports of one evidence UUID count as one audit; an eleventh distinct audit is not read.
+- [ ] **Red, signals.** By spec 5's three definitions, each with a file that counts and one that does not. Reassigned unchanged: picked again at the version it
+  had read, in an older audit of the window; the same after its bytes changed does not count. Stuck: deferred by the dimension's last two audits with an audit
+  of
+  other dimensions between them; deferred twice and then read does not count, nor does a streak with a missing audit in it. Missing evidence: a file of a lost
+  shard; its neighbour in another shard does not count. A file with one signal in two dimensions counts once for the repo and once in each.
 - [ ] **Red, evidence.** One of three audits missing, pending and rejected in turn: it is in `runs.missing` with its state, the totals are lower bounds and
   status is `partial`. A lost shard in an included audit does the same with an empty `runs.missing`, and its files are the missing-evidence count. No audit with
   evidence: `totals` null and status `pending` when any package waits, else `rejected`, else `missing`. The newest audit without evidence: `newestRunId` and
@@ -534,7 +540,8 @@ coverage. The per-run routes and their answers do not change.
 - [ ] **Red, lists and one file.** `/current/files` by default lists the repo's files least read first; `dim` gives that dimension's files with its own
   auditors' reads; each signal's `total` equals its count in the summary, for the repo and for each dimension; paging, search and tie-breaks as on the per-run
   route. `/current/file` of a version read in two audits gives bands with 2 distinct runs and both audits' events. An unknown key is 404, and so is an unknown
-  row.
+  row and the key of a report outside the window. `/current/file/source`: a version only an older audit of the window holds returns that audit's blob; a path in
+  the query is 400.
 - [ ] **Red, routes.** `current` is never read as a run id. An unknown parameter or signal is 400. A row with no deep report answers 200 with status `missing`
   and no runs. The three 503 codes and `unsupported-schema` answer as on the per-run routes, and the requests pass the same gate.
 - [ ] Run `pnpm run test:app --runInBand --runTestsByPath test/server/coverage-current.test.ts test/server/coverage-current.e2e.test.ts`. Confirm the routes are
@@ -558,7 +565,9 @@ Create `client/src/hooks/useCoverage.ts`, `client/src/views/Coverage/{CoverageVi
 [RunReads](../../design/mockups/RunReads.dc.html) for one audit and its states, [CoverageNext](../../design/mockups/CoverageNext.dc.html) for Next run;
 [State](../../design/mockups/State.dc.html), [Run](../../design/mockups/Run.dc.html) and [Trends](../../design/mockups/Trends.dc.html) for the Coverage tab, and
 Run for the “reads” tile's frames. Where a board and the spec differ the spec wins: read the remaining `AO` rows in
-[`00-mock-audit.md`](../../design/mockups/00-mock-audit.md) first. Every state a Red step below names has its own frame on these boards. Tests take
+[`00-mock-audit.md`](../../design/mockups/00-mock-audit.md) first. Every state a Red step below names has its own frame on these boards, except two of Reads
+that show Coverage's notice word for word:
+a 503 and an unsupported schema are checked on Coverage's frames, and Reads' tests serve those fixtures' bodies on the per-run route. Tests take
 a frame's answers from `loadFrame(<frame id>)` in `test/client/fixtures/coverage-frames.ts`, and Reads' runs from `frameRuns`.
 
 **Interfaces:** `#/r/<row>/coverage`, `…/coverage/next` and `…/coverage/file?v=<version key>&line=…&lo=…&hi=…`, the list's `dim`, `signal`, `sort` and path
@@ -570,7 +579,8 @@ consume the existing row navigation and the Task 8 and 9b DTOs. Hash round trips
   the share, counts and window line; one audit; “2 missing ›” opens the line that names and links both, “· waiting” after the pending one; “≥” and “files with
   no read known” with lower bounds; the line for audits left out; dimensions in the answer's order, `tests` and an uncovered one with their sentences. Picking a
   dimension sets the list's filter and the chips' counts and leaves the numbers above; picking it again clears it. The stuck list shows its reason in place of
-  the strip. The next-audit line and its no-plan reason; “See the plan ›” requests `/next` for `newestRunId`. “No deep audits yet” makes no request. Every other
+  the strip. The next-audit line, its tail when a newer audit has no evidence, and its no-plan reason; “See the plan ›” requests `/next` for `newestRunId` and
+  shows no comparison pill. “No deep audits yet” makes no request. Every other
   state of spec 6 item 8, with Retry only where the spec gives one.
 - [ ] **Red, Reads.** The Run page's tile opens Reads on that report, and “‹ Run” returns to it. A run without evidence stays selected. Verify keyboard
   activation, default observed-only totals, incomplete evidence count, click-to-filter, back navigation, session link, preview and copy command
@@ -593,7 +603,8 @@ consume the existing row navigation and the Task 8 and 9b DTOs. Hash round trips
   “Differs from the run of <day> · 2 files” or no pill, one for each of Task 9's cases, and the count of files with no earlier ledger
   entry. A 503 takes the place of everything below the header with its message and Retry, also over a pending run. A pending run shows
   “Evidence for this run is waiting to be ingested.” with Retry; a rejected run and an unsupported schema show spec 6 item 8's red notices
-  with the typed code and no Retry; an ingested run with a pending or rejected update shows its header line.
+  with the typed code and no Retry; `reads-too-large` shows its sentence and “Open its report ›”, no totals and no Retry; an ingested run with a pending or
+  rejected update shows its header line.
 - [ ] **Red, reads tile.** In `run-view.test.tsx`: no tile without `evidenceId`. With it the Run page renders before the summary
   answers and the tile reads “–”; then it shows the percentage (“≥ 61%” with incomplete evidence), the repeat share in its tooltip
   (none with incomplete evidence), and links to Reads on this run. A typed missing answer leaves “–” with “No local read history on
@@ -624,7 +635,8 @@ consume the existing row navigation and the Task 8 and 9b DTOs. Hash round trips
 
 - [ ] **Red.** Verify per-line counts and bucket tints at boundaries 49/50, 100/101 and 150/151 of the golden example, hatched
   never-read lines, missing evidence, inferred styling and exact overlap history. The hover tooltip follows spec 6 item 5: “read 4× ·
-  security · 1 ×3, fe-be · 1”, a fourth reader folded into “+1”, “· 2 audits” when opened from Coverage and no such tail from Reads, “never read” on a hatched
+  security · 1 ×3, fe-be · 1”, a fourth reader folded into “+1”, “· 2 audits” and “· 1 audit” when opened from Coverage and no such tail from Reads, “never
+  read” on a hatched
   line, and no repeats tail. A file with a shard missing its trace, or opened from Coverage while an audit of the window has no evidence, shows the notice and
   “?” counts with no
   hatch and no tint; an all-inferred line shows `~2×`.
@@ -634,7 +646,8 @@ consume the existing row navigation and the Task 8 and 9b DTOs. Hash round trips
   Confirm no line explorer.
 - [ ] Test the rail (click scrolls to that line), jump to previous/next unread and next re-read, range selection by dragging over line
   numbers, by a click and a Shift-click, and by “Go to line” (“500” scrolls there and selects that line, “500-620” selects the range, “620-500” is read
-  as the same range, a line past the end goes to the last line, anything else changes nothing), and the events list a selection opens below the file. An uncertain revision gets no source even if a picked file matches the digest.
+  as the same range, a line past the end goes to the last line, anything else changes nothing), and the events list a selection opens below the file.
+  An uncertain revision gets no source even if a picked file matches the digest.
   A rail row covering lines read 4× and one unread line is never-read; one covering once-read and 4× lines is the 4–9 bucket; one
   covering unknown and once-read lines is the once-read bucket; only an all-unknown row is unknown. The unread jumps skip unknown lines.
 - [ ] **Red, tints.** In `coverage-theme.test.ts`, read `shared/theme.css`: each of the five board themes defines the five frequency

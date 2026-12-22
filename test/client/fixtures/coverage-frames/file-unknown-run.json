@@ -88,11 +88,11 @@
       },
       "totals": {"filesInScope":530,"filesTouched":522,"lines":62480,"uniqueLines":49300,"coverage":0.7891,"lowerBound":true},
       "dimensions": [
-        {"dim":"bugs","signals":{"missing_evidence":0,"stuck":3,"reassigned_unchanged":41},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":398,"filesTouched":294,"lines":52310,"uniqueLines":31806,"coverage":0.608,"lowerBound":true},
+        {"dim":"bugs","signals":{"missing_evidence":0,"stuck":2,"reassigned_unchanged":33},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":398,"filesTouched":294,"lines":52310,"uniqueLines":31806,"coverage":0.608,"lowerBound":true},
         {"dim":"runtime","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":140,"filesTouched":115,"lines":19760,"uniqueLines":13519,"coverage":0.6842,"lowerBound":true},
         {"dim":"docs","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":61,"filesTouched":49,"lines":8940,"uniqueLines":6156,"coverage":0.6886,"lowerBound":true},
-        {"dim":"architecture","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":9},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":214,"filesTouched":191,"lines":30420,"uniqueLines":23855,"coverage":0.7842,"lowerBound":true},
-        {"dim":"security","signals":{"missing_evidence":0,"stuck":1,"reassigned_unchanged":14},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":286,"filesTouched":270,"lines":38640,"uniqueLines":30305,"coverage":0.7843,"lowerBound":true},
+        {"dim":"architecture","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":7},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":214,"filesTouched":191,"lines":30420,"uniqueLines":23855,"coverage":0.7842,"lowerBound":true},
+        {"dim":"security","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":11},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":286,"filesTouched":270,"lines":38640,"uniqueLines":30305,"coverage":0.7843,"lowerBound":true},
         {"dim":"fe-be","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":168,"filesTouched":153,"lines":24880,"uniqueLines":20558,"coverage":0.8263,"lowerBound":true},
         {"dim":"db","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"censusOnly":false,"runId":"20261214T170500-4da90c1","filesInScope":22,"filesTouched":21,"lines":2410,"uniqueLines":2195,"coverage":0.9108,"lowerBound":true},
         {"dim":"tests","censusOnly":true,"signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"runId":"20261217T133200-6fbdf34","filesInScope":0,"filesTouched":0,"lines":0,"uniqueLines":0,"coverage":null,"lowerBound":false}

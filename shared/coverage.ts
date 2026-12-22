@@ -412,11 +412,11 @@ export type CurrentDimension = CurrentTotals & {
  */
 export type CoverageCurrent = {
   status: CoverageStatus;
-  /** The rejection or schema code. */
+  /** The schema code, or the newest rejected audit's code. */
   code: string | null;
   /** The newest audit with evidence, whose saved plan `preview` is. Null when none has evidence. */
   newestRunId: string | null;
-  /** The window, newest first. */
+  /** The window, newest first, without the audits `leftOut` counts. */
   runs: { included: string[]; missing: MissingRun[] };
   /** Older audits of the window left out because its evidence rows passed the server's limit. */
   leftOut: number;
