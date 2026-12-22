@@ -77,6 +77,8 @@
       ],
       "events": {
         "items": [
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-fe-be-1","toolId":"toolu_11","reader":"fe-be · 1","role":"auditor","dim":"fe-be","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":1,"hi":800,"reason":null,"timestamp":"2026-12-17T13:46:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-fe-be-1","toolId":"toolu_12","reader":"fe-be · 1","role":"auditor","dim":"fe-be","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2674,"hi":2698,"reason":null,"timestamp":"2026-12-17T13:47:10.000Z"},
           {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_01","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":1,"hi":800,"reason":"unread","timestamp":"2026-12-17T13:36:10.000Z"},
           {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_02","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":801,"hi":1500,"reason":"unread","timestamp":"2026-12-17T13:37:10.000Z"},
           {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_03","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":1,"hi":400,"reason":"unread","timestamp":"2026-12-17T13:38:10.000Z"},
@@ -86,9 +88,7 @@
           {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_07","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2650,"hi":2698,"reason":"unread","timestamp":"2026-12-17T13:42:10.000Z"},
           {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_08","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2679,"hi":2688,"reason":"unread","timestamp":"2026-12-17T13:43:10.000Z"},
           {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_09","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2707,"hi":2900,"reason":"unread","timestamp":"2026-12-17T13:44:10.000Z"},
-          {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_10","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":3215,"hi":3806,"reason":"unread","timestamp":"2026-12-17T13:45:10.000Z"},
-          {"runId":"20261217T133200-6fbdf34","agentId":"a-fe-be-1","toolId":"toolu_11","reader":"fe-be · 1","role":"auditor","dim":"fe-be","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":1,"hi":800,"reason":null,"timestamp":"2026-12-17T13:46:10.000Z"},
-          {"runId":"20261217T133200-6fbdf34","agentId":"a-fe-be-1","toolId":"toolu_12","reader":"fe-be · 1","role":"auditor","dim":"fe-be","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2674,"hi":2698,"reason":null,"timestamp":"2026-12-17T13:47:10.000Z"}
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_10","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":3215,"hi":3806,"reason":"unread","timestamp":"2026-12-17T13:45:10.000Z"}
         ],
         "total": 12,
         "offset": 0,

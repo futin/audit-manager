@@ -408,6 +408,8 @@ and the files list's credit column. The reads tile's tooltip says which of the t
    first, with chips for missing evidence, stuck and reassigned unchanged. A signal chip adds that signal's reason as a last column, in place of the strip. The
    strip is 40 equal slices of the file (one per line under 40 lines), each showing the bucket most of its
    lines fall in, ties to the lower count. Unknown lines (below) are a bucket of their own, drawn plain, that wins a tie.
+   Several dimensions can decide on one file. Without a picked dimension, plan and next decision show the entry that gives the file to a shard, else the first
+   by dimension name, then “+N” for the others, all named in its tooltip; credit is that of the dimension plan shows, “–” when the ledger has no entry.
    The list loads 100 rows; “Show 100 more” appends the next page under a “100 of 530” count, reads “Show 30 more” when fewer remain and
    goes when the list is complete. Preserve back navigation.
    A file opens whole: every line in order, the read count beside its line number and the line tinted by frequency bucket
@@ -421,7 +423,8 @@ and the files list's credit column. The reads tile's tooltip says which of the t
    fe-be · 1”), at most three readers then “+n”, and “· N audits” (“· 1 audit”) when opened from Coverage; no popover. A line's repeats are always
    its count less one, so the tooltip does not restate them. Lines are selected in three ways: dragging over line numbers, clicking one and
    Shift-clicking another, or typing a line or a range (“500”, “500-620”) into the toolbar's “Go to line”, which also scrolls there. A selection lists its
-   individual events below the file: agent, role, lines, confidence, run and assigned reason; “Clear selection” closes the list.
+   individual events below the file: agent, role, lines, confidence, run and assigned reason, audit by audit from the oldest, each agent's calls in order;
+   “Clear selection” closes the list.
    Distinguish missing evidence, zero and inferred coverage. A never-read line is hatched and reads “never read”. When a shard assigned
    this file has no accepted trace, or an audit of the window has no evidence, a notice above the file names it and every line with no read
    is *unknown*: “?” for the count, no hatch and no tint, because unread is not known. Unknown is never drawn or counted as never-read,

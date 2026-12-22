@@ -75,6 +75,21 @@ describe('coverage frames', () => {
     expect(typeErrors(frames)).toEqual([]);
   });
 
+  // The type cannot say these, and a page built on an answer the server never sends passes its tests and fails on real data.
+  it('gives only answers the server can send', () => {
+    for (const { frame, responses } of frames) {
+      const { files = [], file, current } = responses;
+      const order = current?.runs.included ?? [];
+      for (const page of files) expect([frame, page.items.length]).toEqual([frame, Math.min(page.limit, page.total - page.offset)]);
+      if (!file) continue;
+      const runs = file.events.items.map((e) => e.runId).filter((id, i, all) => id !== all[i - 1]);
+      expect([frame, runs]).toEqual([frame, [...new Set(runs)]]);
+      if (!current) continue;
+      expect([frame, runs]).toEqual([frame, order.filter((id) => runs.includes(id)).reverse()]);
+      expect([frame, file.evidence.missingRuns.map((r) => r.runId).sort()]).toEqual([frame, current.runs.missing.map((r) => r.runId).sort()]);
+    }
+  });
+
   it('would report a fixture with a field missing or misspelt', () => {
     const [frame] = frames.filter((f) => f.frame === 'reads-complete');
     const { status, ...rest } = frame.responses.summary!;

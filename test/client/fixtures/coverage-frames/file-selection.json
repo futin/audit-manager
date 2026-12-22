@@ -35,15 +35,28 @@
       ],
       "events": {
         "items": [
+          {"runId":"20261216T081000-b81c2e0","agentId":"a-bugs-2","toolId":"toolu_r2","reader":"bugs · 2","role":"auditor","dim":"bugs","shard":2,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2679,"hi":2698,"reason":null,"timestamp":"2026-12-16T08:14:10.000Z"},
+          {"runId":"20261216T081000-b81c2e0","agentId":"a-security-1","toolId":"toolu_r1","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2400,"hi":2698,"reason":"unread","timestamp":"2026-12-16T08:14:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-fe-be-1","toolId":"toolu_12","reader":"fe-be · 1","role":"auditor","dim":"fe-be","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2674,"hi":2698,"reason":null,"timestamp":"2026-12-17T13:47:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-runtime-1","toolId":"toolu_23","reader":"runtime · 1","role":"auditor","dim":"runtime","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2679,"hi":2684,"reason":null,"timestamp":"2026-12-17T13:58:10.000Z"},
           {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_06","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2400,"hi":2688,"reason":"unread","timestamp":"2026-12-17T13:41:10.000Z"},
           {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_07","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2650,"hi":2698,"reason":"unread","timestamp":"2026-12-17T13:42:10.000Z"},
-          {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_08","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2679,"hi":2688,"reason":"unread","timestamp":"2026-12-17T13:43:10.000Z"},
-          {"runId":"20261217T133200-6fbdf34","agentId":"a-fe-be-1","toolId":"toolu_12","reader":"fe-be · 1","role":"auditor","dim":"fe-be","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2674,"hi":2698,"reason":null,"timestamp":"2026-12-17T13:47:10.000Z"},
-          {"runId":"20261216T081000-b81c2e0","agentId":"a-security-1","toolId":"toolu_r1","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2400,"hi":2698,"reason":"unread","timestamp":"2026-12-16T08:14:10.000Z"},
-          {"runId":"20261216T081000-b81c2e0","agentId":"a-bugs-2","toolId":"toolu_r2","reader":"bugs · 2","role":"auditor","dim":"bugs","shard":2,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2679,"hi":2698,"reason":null,"timestamp":"2026-12-16T08:14:10.000Z"},
-          {"runId":"20261217T133200-6fbdf34","agentId":"a-runtime-1","toolId":"toolu_23","reader":"runtime · 1","role":"auditor","dim":"runtime","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2679,"hi":2684,"reason":null,"timestamp":"2026-12-17T13:58:10.000Z"}
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_08","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2679,"hi":2688,"reason":"unread","timestamp":"2026-12-17T13:43:10.000Z"}
         ],
         "total": 7,
+        "offset": 0,
+        "limit": 100
+      },
+      "history": {
+        "items": [
+          {"runId":"20261216T081000-b81c2e0","dim":"bugs","reason":"unread","cause":null,"bucket":"unread","priorKind":"listed","priorRun":"20261214T170500-4da90c1","priorVersion":"f0c4603655d21ba60caf13349ff778846cd0072fdbea0e72acf49e1a3e67205f","resultingKind":"listed","resultingRun":"20261216T081000-b81c2e0","ledgerLines":319,"expectedDisposition":"listed","exception":null},
+          {"runId":"20261216T081000-b81c2e0","dim":"fe-be","reason":"unread","cause":null,"bucket":"deferred","priorKind":"listed","priorRun":"20261214T170500-4da90c1","priorVersion":"f0c4603655d21ba60caf13349ff778846cd0072fdbea0e72acf49e1a3e67205f","resultingKind":"listed","resultingRun":"20261216T081000-b81c2e0","ledgerLines":319,"expectedDisposition":"listed","exception":null},
+          {"runId":"20261216T081000-b81c2e0","dim":"security","reason":"unread","cause":null,"bucket":"unread","priorKind":"listed","priorRun":"20261214T170500-4da90c1","priorVersion":"f0c4603655d21ba60caf13349ff778846cd0072fdbea0e72acf49e1a3e67205f","resultingKind":"listed","resultingRun":"20261216T081000-b81c2e0","ledgerLines":319,"expectedDisposition":"listed","exception":null},
+          {"runId":"20261217T133200-6fbdf34","dim":"bugs","reason":"unread","cause":null,"bucket":"unread","priorKind":"listed","priorRun":"20261216T081000-b81c2e0","priorVersion":"f0c4603655d21ba60caf13349ff778846cd0072fdbea0e72acf49e1a3e67205f","resultingKind":"read","resultingRun":"20261217T133200-6fbdf34","ledgerLines":3204,"expectedDisposition":"read","exception":null},
+          {"runId":"20261217T133200-6fbdf34","dim":"fe-be","reason":"unread","cause":null,"bucket":"unread","priorKind":"listed","priorRun":"20261216T081000-b81c2e0","priorVersion":"f0c4603655d21ba60caf13349ff778846cd0072fdbea0e72acf49e1a3e67205f","resultingKind":"read","resultingRun":"20261217T133200-6fbdf34","ledgerLines":3204,"expectedDisposition":"read","exception":null},
+          {"runId":"20261217T133200-6fbdf34","dim":"security","reason":"unread","cause":null,"bucket":"unread","priorKind":"listed","priorRun":"20261216T081000-b81c2e0","priorVersion":"f0c4603655d21ba60caf13349ff778846cd0072fdbea0e72acf49e1a3e67205f","resultingKind":"read","resultingRun":"20261217T133200-6fbdf34","ledgerLines":3204,"expectedDisposition":"read","exception":null}
+        ],
+        "total": 6,
         "offset": 0,
         "limit": 100
       }
@@ -68,15 +81,15 @@
         "missing": []
       },
       "leftOut": 0,
-      "totals": {"filesInScope":530,"filesTouched":524,"lines":62480,"uniqueLines":51900,"coverage":0.8307,"lowerBound":false},
+      "totals": {"filesInScope":530,"filesTouched":524,"lines":62480,"uniqueLines":51900,"coverage":0.8306658130601793,"lowerBound":false},
       "dimensions": [
-        {"dim":"bugs","signals":{"missing_evidence":0,"stuck":3,"reassigned_unchanged":41},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":398,"filesTouched":309,"lines":52310,"uniqueLines":33480,"coverage":0.64,"lowerBound":false},
-        {"dim":"runtime","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":140,"filesTouched":121,"lines":19760,"uniqueLines":14230,"coverage":0.7201,"lowerBound":false},
-        {"dim":"docs","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":61,"filesTouched":52,"lines":8940,"uniqueLines":6480,"coverage":0.7248,"lowerBound":false},
-        {"dim":"architecture","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":9},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":214,"filesTouched":201,"lines":30420,"uniqueLines":25110,"coverage":0.8254,"lowerBound":false},
-        {"dim":"security","signals":{"missing_evidence":0,"stuck":1,"reassigned_unchanged":14},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":286,"filesTouched":284,"lines":38640,"uniqueLines":31900,"coverage":0.8256,"lowerBound":false},
-        {"dim":"fe-be","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":168,"filesTouched":161,"lines":24880,"uniqueLines":21640,"coverage":0.8698,"lowerBound":false},
-        {"dim":"db","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"censusOnly":false,"runId":"20261214T170500-4da90c1","filesInScope":22,"filesTouched":22,"lines":2410,"uniqueLines":2310,"coverage":0.9585,"lowerBound":false},
+        {"dim":"bugs","signals":{"missing_evidence":0,"stuck":3,"reassigned_unchanged":41},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":398,"filesTouched":309,"lines":52310,"uniqueLines":33480,"coverage":0.6400305868858727,"lowerBound":false},
+        {"dim":"runtime","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":140,"filesTouched":121,"lines":19760,"uniqueLines":14230,"coverage":0.7201417004048583,"lowerBound":false},
+        {"dim":"docs","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":61,"filesTouched":52,"lines":8940,"uniqueLines":6480,"coverage":0.7248322147651006,"lowerBound":false},
+        {"dim":"architecture","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":9},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":214,"filesTouched":201,"lines":30420,"uniqueLines":25110,"coverage":0.8254437869822485,"lowerBound":false},
+        {"dim":"security","signals":{"missing_evidence":0,"stuck":1,"reassigned_unchanged":14},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":286,"filesTouched":284,"lines":38640,"uniqueLines":31900,"coverage":0.8255693581780539,"lowerBound":false},
+        {"dim":"fe-be","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":168,"filesTouched":161,"lines":24880,"uniqueLines":21640,"coverage":0.8697749196141479,"lowerBound":false},
+        {"dim":"db","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"censusOnly":false,"runId":"20261214T170500-4da90c1","filesInScope":22,"filesTouched":22,"lines":2410,"uniqueLines":2310,"coverage":0.9585062240663901,"lowerBound":false},
         {"dim":"tests","censusOnly":true,"signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"runId":"20261217T133200-6fbdf34","filesInScope":0,"filesTouched":0,"lines":0,"uniqueLines":0,"coverage":null,"lowerBound":false}
       ],
       "signals": {"missing_evidence":0,"stuck":4,"reassigned_unchanged":64},
