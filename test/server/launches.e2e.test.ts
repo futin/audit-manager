@@ -136,6 +136,16 @@ describe('launch routes', () => {
       }
     });
 
+    it('a Measure launch on default settings, which carries no setting, logs no warning', async () => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      try {
+        await http().post(`/api/rows/${id}/launches`).send(measure).expect(200);
+        expect(warn).not.toHaveBeenCalled();
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
     it('a launch id in the body is ignored', async () => {
       const res = await http().post(`/api/rows/${id}/launches`).send({ ...measure, launchId: '../../evil' }).expect(200);
       expect(res.body.launchId).toMatch(/^\d{8}T\d{6}-[0-9a-f]{6}$/);

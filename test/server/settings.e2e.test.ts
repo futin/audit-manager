@@ -137,8 +137,22 @@ describe('settings API', () => {
     expect(await row()).toEqual(want);
   });
 
-  it('stores two saves sent together', async () => {
-    await boot();
+  it('runs two saves sent together one at a time, so the copy is the last one stored', async () => {
+    // The pool can answer transactions out of order, which PGlite alone never does: the first save's answer is held back long enough for a second to pass it.
+    let armed = false;
+    await boot({
+      db: {
+        query: (text, params) => sql.query(text, params),
+        tx: async (fn) => {
+          const hold = armed;
+          armed = false;
+          const out = await sql.tx(fn);
+          if (hold) await new Promise((resolve) => setTimeout(resolve, 200));
+          return out;
+        }
+      }
+    });
+    armed = true;
     await Promise.all([put({ staleDays: 60 }).expect(200), put({ trendsRange: 'all' }).expect(200)]);
     const want = { ...DEFAULTS, staleDays: 60, trendsRange: 'all' };
     expect(await row()).toEqual(want);
@@ -170,12 +184,24 @@ describe('the import of settings.json', () => {
     writeSettings({ staleDays: 30, overviewSort: 'bogus' });
     await boot();
     expect((await get()).body).toEqual({ ...DEFAULTS, staleDays: 30 });
+    // The stored row itself: a read validates again, which would hide an unchecked import.
+    expect(await row()).toEqual({ ...DEFAULTS, staleDays: 30 });
   });
 
-  it.each(['[1,', '[1,2]', 'null', '42', '"text"', '{"firmReadPct":"80"}'])('a file holding %s gives defaults and is still renamed', async (body) => {
+  it('a value the column cannot hold is left out of the import, which still goes through', async () => {
+    writeSettings({ staleDays: 'soon', firmReadPct: 90 });
+    await boot();
+    expect(service().status('board')).toBe('ready');
+    expect((await get()).body).toEqual({ ...DEFAULTS, firmReadPct: 90 });
+    expect(await row()).toEqual({ ...DEFAULTS, firmReadPct: 90 });
+  });
+
+  const UNUSABLE = ['[1,', '[1,2]', 'null', '42', '"text"', '{"firmReadPct":"80"}', '{"firmReadPct":75}'];
+  it.each(UNUSABLE)('a file holding %s gives defaults and is still renamed', async (body) => {
     writeSettings(body);
     await boot();
     expect((await get()).body).toEqual(DEFAULTS);
+    expect(await row()).toEqual(DEFAULTS);
     expect(existsSync(file())).toBe(false);
     expect(readFileSync(imported(), 'utf8')).toBe(body);
   });
@@ -189,6 +215,31 @@ describe('the import of settings.json', () => {
     expect((await get()).body).toEqual(DEFAULTS);
     expect(notices()).toEqual([expect.stringMatching(/could not be read \(.*JSON.*\).*settings\.json\.imported/)]);
     expect(readFileSync(imported(), 'utf8')).toBe('{"staleDays": 30,');
+  });
+
+  it.each(['[1,2]', 'null', '42', '"text"'])('warns once that a file holding %s holds no settings object', async (body) => {
+    writeSettings(body);
+    await boot();
+
+    expect(notices()).toEqual([expect.stringContaining('holds no settings object')]);
+  });
+
+  it('warns once, naming the dropped settings and none of their values', async () => {
+    writeSettings({ staleDays: 'soon', firmReadPct: 75, overviewSort: 'name', colour: 'red' });
+    await boot();
+
+    const [notice, ...more] = notices();
+    expect(more).toEqual([]);
+    expect(notice).toContain('staleDays, firmReadPct:');
+    for (const unsaid of ['soon', '75', 'overviewSort', 'trendsRange', 'colour', 'red ']) expect(notice).not.toContain(unsaid);
+  });
+
+  it('says nothing about omitted settings or keys that are not settings', async () => {
+    writeSettings({ staleDays: 30, colour: 'red' });
+    await boot();
+
+    expect((await get()).body.staleDays).toBe(30);
+    expect(warn).not.toHaveBeenCalled();
   });
 
   (asRoot ? it.skip : it)('warns once when the file cannot be opened', async () => {
@@ -292,9 +343,13 @@ describe('without a loaded database', () => {
           fn({ tx: t.tx, query: (text, params) => (text.startsWith('UPDATE board.settings') ? Promise.reject(new Error('disk full')) : t.query(text, params)) })
         )
     };
+    await boot();
+    await db.query('UPDATE board.settings SET stale_days = 30');
     await boot({ db: failing });
     expect((await put({ staleDays: 7 }).expect(503)).body).toEqual({ message: MESSAGES.unavailable, code: 'unavailable' });
-    expect((await get()).body).toEqual(DEFAULTS);
+    const after = await get();
+    expect(after.body).toEqual({ ...DEFAULTS, staleDays: 30 });
+    expect(after.headers[SOURCE]).toBe('database');
     expect(service().status('board')).toBe('ready');
   });
 

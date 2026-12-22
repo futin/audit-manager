@@ -26,13 +26,13 @@ const json = (body: unknown, status = 200, source: string | null = null) =>
   Promise.resolve({ ok: status < 400, status, headers: headers(source), json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 const noContent = () => Promise.resolve({ ok: true, status: 204, headers: { get: () => null }, json: () => Promise.reject(new Error('empty')), text: () => Promise.resolve('') });
 
-type Over = { settings?: BoardSettings; source?: 'database' | 'defaults'; settingsGet?: () => Promise<unknown>; registry?: RegistryView; registryGet?: () => Promise<unknown>; put?: () => Promise<unknown>; del?: () => Promise<unknown> };
+type Over = { settings?: BoardSettings; source?: string | null; settingsGet?: () => Promise<unknown>; registry?: RegistryView; registryGet?: () => Promise<unknown>; put?: () => Promise<unknown>; del?: () => Promise<unknown> };
 function mockApi(over: Over = {}) {
   const settings = over.settings ?? { staleDays: 14, firmReadPct: 80, overviewSort: 'worst', trendsRange: 'last5' };
   const registry = over.registry ?? { readable: true, entries: [entry('a1', 'ixray', ''), entry('b2', 'brick', 'apps/web')] };
   const fetchMock = jest.fn((url: string, init?: { method?: string }) => {
     const method = init?.method ?? 'GET';
-    if (url === '/api/settings' && method === 'GET') return over.settingsGet ? over.settingsGet() : json(settings, 200, over.source ?? 'database');
+    if (url === '/api/settings' && method === 'GET') return over.settingsGet ? over.settingsGet() : json(settings, 200, over.source === undefined ? 'database' : over.source);
     if (url === '/api/settings' && method === 'PUT') return over.put ? over.put() : json(settings, 200, 'database');
     if (url === '/api/registry') return over.registryGet ? over.registryGet() : json(registry);
     if (url.startsWith('/api/registry/') && method === 'DELETE') return over.del ? over.del() : noContent();
@@ -259,6 +259,13 @@ describe('Settings › where the board settings come from', () => {
     expect(within(board()).getByRole('status')).toBeInTheDocument();
     changeStale();
     await waitFor(() => expect(within(board()).queryByRole('status')).not.toBeInTheDocument());
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+  });
+
+  it.each([null, 'postgres'])('reads a settings reply whose source header is %p as stored settings', async (source) => {
+    mockApi({ source });
+    renderSettings();
+    await loaded();
     expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
   });
 

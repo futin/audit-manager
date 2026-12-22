@@ -1,19 +1,20 @@
 import { BadRequestException, Injectable, Logger, ServiceUnavailableException, type OnModuleInit } from '@nestjs/common';
 
+import { ERROR_CODES } from '../../../shared/errors';
 import { DEFAULT_BOARD_SETTINGS, type SettingsSource } from '../../../shared/settings';
 import type { BoardSettings } from '../../../shared/types';
 import { DbService, type DbStatus } from '../db/db.service';
+import { reason } from '../db/errors';
 import type { Sql } from '../db/sql';
 import { ALLOWED, KEYS, boardSubsystem, loadRow, retireSettingsFile, saveRow } from './board-db';
 
 const REFUSALS: Record<Exclude<DbStatus, 'ready'>, string> = {
-  'not-configured': "Settings can't be saved: no database is configured (AM_PG_URL is unset).",
-  unavailable: "Settings can't be saved: the database is unavailable. Try again shortly.",
-  'unsupported-schema': "Settings can't be saved: the database schema is not one this board supports."
+  [ERROR_CODES.dbNotConfigured]: "Settings can't be saved: no database is configured (AM_PG_URL is unset).",
+  [ERROR_CODES.dbUnavailable]: "Settings can't be saved: the database is unavailable. Try again shortly.",
+  [ERROR_CODES.dbUnsupportedSchema]: "Settings can't be saved: the database schema is not one this board supports."
 };
 
 const refusal = (code: keyof typeof REFUSALS) => new ServiceUnavailableException({ message: REFUSALS[code], code });
-const reason = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 /** The board settings: stored in the `board` schema, served from a copy so a read never waits on the database. */
 @Injectable()
@@ -70,13 +71,13 @@ export class SettingsService implements OnModuleInit {
     const sql = this.db.sql('board');
     if (!sql) {
       const status = this.db.status('board');
-      throw refusal(status === 'ready' ? 'unavailable' : status);
+      throw refusal(status === 'ready' ? ERROR_CODES.dbUnavailable : status);
     }
     try {
       this.keep(await saveRow(sql, patch));
     } catch (err) {
       this.log.warn(`could not save the board settings: ${reason(err)}`);
-      throw refusal('unavailable');
+      throw refusal(ERROR_CODES.dbUnavailable);
     }
     return this.get();
   }

@@ -5,6 +5,7 @@ import { Logger } from '@nestjs/common';
 
 import { BOARD_SETTING_VALUES, DEFAULT_BOARD_SETTINGS } from '../../../shared/settings';
 import type { BoardSettings } from '../../../shared/types';
+import { reason } from '../db/errors';
 import type { Sql } from '../db/sql';
 import type { Columns, Subsystem } from '../db/subsystem';
 import { amHome } from '../paths';
@@ -39,17 +40,33 @@ const settingsFile = () => join(amHome(), 'settings.json');
 
 /**
  * Never throws: inside a migration a throw would refuse the whole schema, for good while the file stays as it is. The import happens once, so a file that is
- * there but cannot be used is reported: the warning is the only trace that its choices were dropped.
+ * there but cannot be used, wholly or in part, is reported: the warning is the only trace that its choices were dropped.
  */
 function fileSettings(): BoardSettings {
+  let parsed: unknown;
   try {
-    return validSettings(JSON.parse(readFileSync(settingsFile(), 'utf8')));
+    parsed = JSON.parse(readFileSync(settingsFile(), 'utf8'));
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
-      log.warn(`settings.json could not be read (${(err as Error).message}): storing the default settings; the file is renamed to settings.json.imported`);
+      log.warn(`settings.json could not be read (${reason(err)}): storing the default settings; the file is renamed to settings.json.imported`);
     }
     return { ...DEFAULT_BOARD_SETTINGS };
   }
+  const settings = validSettings(parsed);
+  reportDropped(parsed, settings);
+  return settings;
+}
+
+/** One warning for what the import leaves behind, by name only. A setting the file omits, and a key that is not a setting, are not losses. */
+function reportDropped(parsed: unknown, kept: BoardSettings): void {
+  const rename = 'the file is renamed to settings.json.imported';
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    log.warn(`settings.json holds no settings object: storing the default settings; ${rename}`);
+    return;
+  }
+  const fields = parsed as Record<string, unknown>;
+  const dropped = KEYS.filter((k) => Object.hasOwn(fields, k) && fields[k] !== kept[k]);
+  if (dropped.length) log.warn(`settings.json holds a value that is not allowed for ${dropped.join(', ')}: storing the default there; ${rename}`);
 }
 
 /** Renames an imported `settings.json` out of the way; no file is nothing to do. */
