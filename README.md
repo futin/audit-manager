@@ -240,5 +240,5 @@ check and the tests-sync coverage gate. Merged `feat` / `fix` /
     - server/src/db/
     - server/src/settings/
   kind: readme
-  verified: e6039b186759fd1008d1fdc5469cad37dcdc395f
+  verified: 3a074f16f8f81a80269bf8db947b230f484afbed
 -->
