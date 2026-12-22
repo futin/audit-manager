@@ -2,7 +2,7 @@
   "frame": "coverage-unsupported-schema",
   "view": "coverage",
   "board": "Coverage",
-  "shows": "The database was written by a newer version. No Retry.",
+  "shows": "A database of a newer version. No Retry.",
   "themes": ["daylight"],
   "run": "20261217T133200-6fbdf34",
   "query": "",

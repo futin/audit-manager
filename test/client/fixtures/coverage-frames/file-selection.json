@@ -2,7 +2,7 @@
   "frame": "file-selection",
   "view": "file",
   "board": "CoverageFile",
-  "shows": "Lines 2,679–2,688 selected: their reads are listed below.",
+  "shows": "The page: lines 2,679–2,688 selected, their reads listed below.",
   "themes": ["daylight","midnight"],
   "extends": "file-read",
   "run": "20261217T133200-6fbdf34",

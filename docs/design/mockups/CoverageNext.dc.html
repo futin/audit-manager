@@ -132,13 +132,20 @@ code.k{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;ba
 .nbox{width:34px;height:20px;border:1.5px solid var(--ink);border-radius:5px;background:var(--strip);color:var(--ink);font:inherit;font-weight:700;text-align:center;padding:0}
 .in{height:32px;border:1px solid var(--hairline2);border-radius:10px;padding:0 10px;font:inherit;font-size:13px;width:240px;background:var(--strip);color:var(--ink)}.in.s{height:26px;width:116px;border-radius:8px;padding:0 9px;font-size:12px}
 .in::placeholder{color:var(--ink3)}
+
+.canvas{flex-direction:column;align-items:stretch;gap:56px}
+.pages{display:flex;gap:40px;align-items:flex-start}
+.grp{display:flex;flex-direction:column;gap:18px}.grp>h2{margin:0;padding:0 4px;font:600 22px/28px 'Hanken Grotesk',system-ui,sans-serif;color:#131313}
+.strips{display:flex;flex-wrap:wrap;gap:28px 40px;align-items:flex-start}
+.part{width:100%;background:var(--board);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:14px;overflow:visible}
+.part .nosrc{padding:10px 24px}
 .same{border:1px dashed var(--hairline2);border-radius:12px;padding:9px 14px;font-size:12px;color:var(--ink3)}
 .note{border-radius:12px;padding:11px 14px;font-size:13px;line-height:1.5;display:flex;align-items:center;gap:10px;background:var(--board);color:var(--ink)}.note.g{background:var(--t-green)}.note.a{background:var(--t-amber)}.note.r{background:var(--t-red)}
 .empty{align-items:flex-start;padding:28px;gap:10px}.empty h2{margin:0;font-size:17px;font-weight:600}.empty p{margin:0;font-size:13.5px;line-height:1.55;color:var(--ink2);max-width:640px}
 .empty.r{background:var(--t-red);border-color:transparent}.empty.r p,.empty.r h2{color:var(--ink)}
 </style>
 </helmet>
-<div class="canvas"><div class="lane"><div class="cell"><div class="cap">next-match <span>A later deep run had the same inputs and planned the same.</span></div>
+<div class="canvas" style="width:1280px"><div class="pages"><div class="cell"><div class="cap">next-match <span>The page: a later deep run had the same inputs and planned the same.</span></div>
 <div class="frame" id="next-match" data-theme="daylight"><div class="app">
 <nav class="rail" aria-label="Main">
     <div class="row" style="gap:10px;padding:0 6px 16px">
@@ -181,221 +188,35 @@ code.k{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;ba
 <div class="same">91 more loaded rows, not drawn here</div>
 <div class="row sm muted"><span><span class="num" data-v="next.transitions.total">96</span> files</span></div></section>
 <section class="pane" aria-label="Check the preview"><div class="row wrap"><span class="pt">Check it yourself</span><span class="sm muted">Runs no agents. Set <code class="k">AUDIT</code> to the installed audit skill folder.</span></div><div class="cmd"><span>node "$AUDIT/verify-preview.mjs" . --evidence 7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44</span><button type="button">Copy</button></div><p class="hint" style="margin:0">Exit 0: agrees. 1: differs. 2: stale or unavailable.</p></section>
-</main></div></div></div>
-<div class="cell"><div class="cap">next-available <span>No later run with the same inputs: no pill.</span></div>
-<div class="frame" id="next-available" data-theme="daylight"><div class="app">
-<nav class="rail" aria-label="Main">
-    <div class="row" style="gap:10px;padding:0 6px 16px">
-      <span class="tile" style="background:var(--ink);color:var(--green-solid);border-radius:9px"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5 13 4.5v3.6c0 2.9-2.1 4.8-5 5.4-2.9-.6-5-2.5-5-5.4V4.5z"/><path d="m5.8 8 1.6 1.6L10.4 6.6"/></svg></span>
-      <div style="line-height:1.15"><div style="font-weight:700;font-size:14px">audit manager</div><div class="xs muted">this machine</div></div>
-    </div>
-    <a class="nav" href="Main.dc.html"><span class="tile"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg></span>Overview<span class="sp"></span><span class="pill">6</span></a>
-    <div style="display:flex;flex-direction:column;gap:1px;padding:2px 0 6px 30px">
-    <a class="nav repo" href="State.dc.html"><span class="gr sm gC">C</span>ixray<span class="sp"></span><span class="pill r">1 Crit</span></a>
-    <a class="nav repo" href="State.dc.html"><span class="gr sm gC">C</span>lookout<span class="sp"></span><span class="pill r">1 Crit</span></a>
-    <a class="nav repo on" href="State.dc.html"><span class="gr sm gG">B</span>claude-agents-dashboard</a>
-    <a class="nav repo" href="State.dc.html"><span class="gr sm gG">B</span>brickwright</a>
-    <a class="nav repo" href="State.dc.html"><span class="gr sm gG">A</span>backlog-manager</a>
-    <a class="nav repo" href="State.dc.html"><span class="gr sm gN">–</span>guide-manager</a>
-    </div>
-    <div class="hr"></div>
-    <a class="nav" href="Settings.dc.html"><span class="tile"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5h6M12 5h1M3 11h1M7 11h6"/><circle cx="10.5" cy="5" r="1.5"/><circle cx="5.5" cy="11" r="1.5"/></svg></span>Settings</a>
-    <div class="sp" style="min-height:24px"></div>
-    <div class="row" style="gap:8px;padding:10px;border-radius:12px;background:var(--strip);border:1px solid var(--hairline)">
-      <span class="dot g"></span><span class="sm" style="font-weight:600">v0.1.0</span><span class="sp"></span><span class="xs muted">registry · 6 repos</span>
-    </div>
-  </nav>
-<main class="well">
-<div class="row sm muted"><a href="Main.dc.html">Overview</a><span>/</span><span class="ink2">claude-agents-dashboard</span></div>
-<div class="hd" style="margin-top:-8px"><div class="hd-t"><div class="title">claude-agents-dashboard</div><div class="mono muted" style="margin-top:3px">commit 6fbdf34 · clean · scope .</div></div>
-<div class="row"><button class="ib" type="button" aria-label="Older deep run"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 4.5 6 8l3.5 3.5"/></svg></button><button class="chip" type="button" style="min-width:220px" aria-label="Pick a deep run">Thu 17 Dec · 14:32 · deep<span class="sp"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></button><button class="ib off" type="button" aria-label="Newer deep run" aria-disabled="true"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 4.5 10 8l-3.5 3.5"/></svg></button></div>
-<nav class="seg" aria-label="Repo views"><a href="State.dc.html">State</a><a href="Run.dc.html">Run</a><a href="Trends.dc.html">Trends</a><a class="on" href="Coverage.dc.html">Coverage</a></nav></div>
-<div class="row wrap" style="gap:6px"><div class="seg" role="group" aria-label="Range"><button class="on" type="button">This run</button><button class="" type="button">Last <b>10</b> deep</button><span style="position:relative;display:inline-flex"><button class=" off" type="button" style="height:26px;padding:0 10px;border-radius:8px;border:0;background:transparent;font-size:12.5px;font-weight:500;color:var(--ink2)" aria-disabled="true">Loop</button></span></div>
-<span style="width:1px;height:20px;background:var(--hairline2);margin:0 4px"></span>
-<button class="chip s" type="button"><span class="lbl">Dimension</span> all</button><button class="chip s" type="button"><span class="lbl">Shard / agent</span> all</button><button class="chip s" type="button"><span class="lbl">Reads</span> observed</button><button class="chip s" type="button"><span class="lbl">Versions</span> anchor</button>
-<label class="chip s"><input type="checkbox"> + retries</label><label class="chip s"><input type="checkbox"> + verification</label></div>
-
-<section class="pane" aria-label="Next run"><div class="row wrap"><a class="chip s" href="Coverage.dc.html">‹ Coverage</a><span class="pt">Next run</span><span class="sm muted">what a deep audit would read, planned when the run of Thu 17 Dec · 14:32 ended</span><span class="sp"></span></div>
-<div class="tiles"><div class="tl k"><b class="num">96</b><span class="l">files picked</span></div><div class="tl z"><b><span class="num" data-v="next.totals.changed">0</span></b><span class="l">changed</span></div><div class="tl z"><b><span class="num" data-v="next.totals.dependents">0</span></b><span class="l">dependents</span></div><div class="tl"><b><span class="num" data-v="next.totals.unread">58</span></b><span class="l">unread</span></div><div class="tl z"><b><span class="num" data-v="next.totals.stale">0</span></b><span class="l">stale</span></div><div class="tl"><b><span class="num" data-v="next.totals.sample">38</span></b><span class="l">sample</span></div><div class="tl"><b><span class="num" data-v="next.totals.deferred">12</span></b><span class="l">deferred</span></div><div class="tl"><b><span class="num" data-v="next.totals.skipped">1,104</span></b><span class="l">skipped</span></div></div>
-<div class="kv"><div><b>3 shards · <span class="num" data-v="next.charge">7,420</span> units</b><span>charge</span></div><div><b><span class="num" data-v="next.overlap.seenLines">4,210</span> lines</b><span>already seen, may be read again</span></div><div><b><span class="num" data-v="next.overlap.multiShardFiles">0</span> files</b><span>given to two shards</span></div><div><b><span class="num" data-v="next.newFiles">9</span> files</b><span>with no earlier ledger entry</span></div><div><b>7 dimensions</b><span>incremental · tests census only</span></div></div>
-<p class="hint" style="margin:0">Fixed when this run ended: later edits, merges and audits do not change it.</p></section>
-<section class="pane" aria-label="Transitions"><div class="row wrap"><span class="pt">File by file</span><div class="seg"><button class="on" type="button">Picked <span class="n">96</span></button><button type="button">Deferred <span class="n"><span class="num" data-v="next.totals.deferred">12</span></span></button><button type="button">Skipped <span class="n"><span class="num" data-v="next.totals.skipped">1,104</span></span></button></div><span class="sp"></span><button class="chip s" type="button"><span class="lbl">Dimension</span> all</button></div>
-<div class="scroll"><div class="tbl" style="grid-template-columns:minmax(230px,1.4fr) 90px minmax(200px,1fr) 90px 60px minmax(190px,1fr);min-width:900px"><div class="h">File</div><div class="h">Dimension</div><div class="h">Ledger after this run</div><div class="h">Next run</div><div class="h r">Shard</div><div class="h">Why</div>
-<div class="mono"><span class="ell">server/lib/spawn.ts</span></div><div>bugs</div><div><span class="num" data-v="next.transitions.items.0.ledgerLines">304</span> of <span class="num" data-v="next.transitions.items.0.lines">760</span> lines · listed</div><div><b>unread</b></div><div class="r"><span class="num" data-v="next.transitions.items.0.shard">3</span></div><div class="dim">never credited: under half read</div><div class="mono"><span class="ell">server/src/coverage/ledger.ts</span></div><div>security</div><div><span class="num" data-v="next.transitions.items.1.ledgerLines">3,204</span> of <span class="num" data-v="next.transitions.items.1.lines">4,000</span> lines · read</div><div><b>sample</b></div><div class="r"><span class="num" data-v="next.transitions.items.1.shard">2</span></div><div class="dim">routine re-check</div><div class="mono"><span class="ell">server/src/runs/run-events.ts</span></div><div>fe-be</div><div><span class="num" data-v="next.transitions.items.2.ledgerLines">49</span> of <span class="num" data-v="next.transitions.items.2.lines">100</span> lines · listed</div><div><b>unread</b></div><div class="r"><span class="num" data-v="next.transitions.items.2.shard">1</span></div><div class="dim">never credited: under half read</div><div class="mono"><span class="ell">server/src/runs/run-plan.ts</span></div><div>fe-be</div><div>no entry</div><div><b>unread</b></div><div class="r"><span class="num" data-v="next.transitions.items.3.shard">1</span></div><div class="dim">no read recorded</div><div class="mono"><span class="ell">server/src/runs/run-store.ts</span></div><div>fe-be</div><div><span class="num" data-v="next.transitions.items.4.ledgerLines">50</span> of <span class="num" data-v="next.transitions.items.4.lines">100</span> lines · read</div><div><b>sample</b></div><div class="r"><span class="num" data-v="next.transitions.items.4.shard">2</span></div><div class="dim">routine re-check</div></div></div>
-<div class="same">91 more loaded rows, not drawn here</div>
-<div class="row sm muted"><span><span class="num" data-v="next.transitions.total">96</span> files</span></div></section>
-<section class="pane" aria-label="Check the preview"><div class="row wrap"><span class="pt">Check it yourself</span><span class="sm muted">Runs no agents. Set <code class="k">AUDIT</code> to the installed audit skill folder.</span></div><div class="cmd"><span>node "$AUDIT/verify-preview.mjs" . --evidence 7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44</span><button type="button">Copy</button></div><p class="hint" style="margin:0">Exit 0: agrees. 1: differs. 2: stale or unavailable.</p></section>
-</main></div></div></div>
-<div class="cell"><div class="cap">next-differs <span>A later run with the same inputs planned two files differently.</span></div>
-<div class="frame" id="next-differs" data-theme="daylight"><div class="app">
-<nav class="rail" aria-label="Main">
-    <div class="row" style="gap:10px;padding:0 6px 16px">
-      <span class="tile" style="background:var(--ink);color:var(--green-solid);border-radius:9px"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5 13 4.5v3.6c0 2.9-2.1 4.8-5 5.4-2.9-.6-5-2.5-5-5.4V4.5z"/><path d="m5.8 8 1.6 1.6L10.4 6.6"/></svg></span>
-      <div style="line-height:1.15"><div style="font-weight:700;font-size:14px">audit manager</div><div class="xs muted">this machine</div></div>
-    </div>
-    <a class="nav" href="Main.dc.html"><span class="tile"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg></span>Overview<span class="sp"></span><span class="pill">6</span></a>
-    <div style="display:flex;flex-direction:column;gap:1px;padding:2px 0 6px 30px">
-    <a class="nav repo" href="State.dc.html"><span class="gr sm gC">C</span>ixray<span class="sp"></span><span class="pill r">1 Crit</span></a>
-    <a class="nav repo" href="State.dc.html"><span class="gr sm gC">C</span>lookout<span class="sp"></span><span class="pill r">1 Crit</span></a>
-    <a class="nav repo on" href="State.dc.html"><span class="gr sm gG">B</span>claude-agents-dashboard</a>
-    <a class="nav repo" href="State.dc.html"><span class="gr sm gG">B</span>brickwright</a>
-    <a class="nav repo" href="State.dc.html"><span class="gr sm gG">A</span>backlog-manager</a>
-    <a class="nav repo" href="State.dc.html"><span class="gr sm gN">–</span>guide-manager</a>
-    </div>
-    <div class="hr"></div>
-    <a class="nav" href="Settings.dc.html"><span class="tile"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5h6M12 5h1M3 11h1M7 11h6"/><circle cx="10.5" cy="5" r="1.5"/><circle cx="5.5" cy="11" r="1.5"/></svg></span>Settings</a>
-    <div class="sp" style="min-height:24px"></div>
-    <div class="row" style="gap:8px;padding:10px;border-radius:12px;background:var(--strip);border:1px solid var(--hairline)">
-      <span class="dot g"></span><span class="sm" style="font-weight:600">v0.1.0</span><span class="sp"></span><span class="xs muted">registry · 6 repos</span>
-    </div>
-  </nav>
-<main class="well">
-<div class="row sm muted"><a href="Main.dc.html">Overview</a><span>/</span><span class="ink2">claude-agents-dashboard</span></div>
-<div class="hd" style="margin-top:-8px"><div class="hd-t"><div class="title">claude-agents-dashboard</div><div class="mono muted" style="margin-top:3px">commit 6fbdf34 · clean · scope .</div></div>
-<div class="row"><button class="ib" type="button" aria-label="Older deep run"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 4.5 6 8l3.5 3.5"/></svg></button><button class="chip" type="button" style="min-width:220px" aria-label="Pick a deep run">Thu 17 Dec · 14:32 · deep<span class="sp"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></button><button class="ib" type="button" aria-label="Newer deep run"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 4.5 10 8l-3.5 3.5"/></svg></button></div>
-<nav class="seg" aria-label="Repo views"><a href="State.dc.html">State</a><a href="Run.dc.html">Run</a><a href="Trends.dc.html">Trends</a><a class="on" href="Coverage.dc.html">Coverage</a></nav></div>
-<div class="row wrap" style="gap:6px"><div class="seg" role="group" aria-label="Range"><button class="on" type="button">This run</button><button class="" type="button">Last <b>10</b> deep</button><span style="position:relative;display:inline-flex"><button class=" off" type="button" style="height:26px;padding:0 10px;border-radius:8px;border:0;background:transparent;font-size:12.5px;font-weight:500;color:var(--ink2)" aria-disabled="true">Loop</button></span></div>
-<span style="width:1px;height:20px;background:var(--hairline2);margin:0 4px"></span>
-<button class="chip s" type="button"><span class="lbl">Dimension</span> all</button><button class="chip s" type="button"><span class="lbl">Shard / agent</span> all</button><button class="chip s" type="button"><span class="lbl">Reads</span> observed</button><button class="chip s" type="button"><span class="lbl">Versions</span> anchor</button>
-<label class="chip s"><input type="checkbox"> + retries</label><label class="chip s"><input type="checkbox"> + verification</label></div>
-
-<section class="pane" aria-label="Next run"><div class="row wrap"><a class="chip s" href="Coverage.dc.html">‹ Coverage</a><span class="pt">Next run</span><span class="sm muted">what a deep audit would read, planned when the run of Thu 17 Dec · 14:32 ended</span><span class="sp"></span><span class="pill a">Differs from the run of Fri 18 Dec · <span class="num" data-v="next.comparison.differingFiles">2</span> files</span></div>
-<div class="tiles"><div class="tl k"><b class="num">96</b><span class="l">files picked</span></div><div class="tl z"><b><span class="num" data-v="next.totals.changed">0</span></b><span class="l">changed</span></div><div class="tl z"><b><span class="num" data-v="next.totals.dependents">0</span></b><span class="l">dependents</span></div><div class="tl"><b><span class="num" data-v="next.totals.unread">58</span></b><span class="l">unread</span></div><div class="tl z"><b><span class="num" data-v="next.totals.stale">0</span></b><span class="l">stale</span></div><div class="tl"><b><span class="num" data-v="next.totals.sample">38</span></b><span class="l">sample</span></div><div class="tl"><b><span class="num" data-v="next.totals.deferred">12</span></b><span class="l">deferred</span></div><div class="tl"><b><span class="num" data-v="next.totals.skipped">1,104</span></b><span class="l">skipped</span></div></div>
-<div class="kv"><div><b>3 shards · <span class="num" data-v="next.charge">7,420</span> units</b><span>charge</span></div><div><b><span class="num" data-v="next.overlap.seenLines">4,210</span> lines</b><span>already seen, may be read again</span></div><div><b><span class="num" data-v="next.overlap.multiShardFiles">0</span> files</b><span>given to two shards</span></div><div><b><span class="num" data-v="next.newFiles">9</span> files</b><span>with no earlier ledger entry</span></div><div><b>7 dimensions</b><span>incremental · tests census only</span></div></div>
-<p class="hint" style="margin:0">Fixed when this run ended: later edits, merges and audits do not change it.</p></section>
-<section class="pane" aria-label="Transitions"><div class="row wrap"><span class="pt">File by file</span><div class="seg"><button class="on" type="button">Picked <span class="n">96</span></button><button type="button">Deferred <span class="n"><span class="num" data-v="next.totals.deferred">12</span></span></button><button type="button">Skipped <span class="n"><span class="num" data-v="next.totals.skipped">1,104</span></span></button></div><span class="sp"></span><button class="chip s" type="button"><span class="lbl">Dimension</span> all</button></div>
-<div class="scroll"><div class="tbl" style="grid-template-columns:minmax(230px,1.4fr) 90px minmax(200px,1fr) 90px 60px minmax(190px,1fr);min-width:900px"><div class="h">File</div><div class="h">Dimension</div><div class="h">Ledger after this run</div><div class="h">Next run</div><div class="h r">Shard</div><div class="h">Why</div>
-<div class="mono"><span class="ell">server/lib/spawn.ts</span></div><div>bugs</div><div><span class="num" data-v="next.transitions.items.0.ledgerLines">304</span> of <span class="num" data-v="next.transitions.items.0.lines">760</span> lines · listed</div><div><b>unread</b></div><div class="r"><span class="num" data-v="next.transitions.items.0.shard">3</span></div><div class="dim">never credited: under half read</div><div class="mono"><span class="ell">server/src/coverage/ledger.ts</span></div><div>security</div><div><span class="num" data-v="next.transitions.items.1.ledgerLines">3,204</span> of <span class="num" data-v="next.transitions.items.1.lines">4,000</span> lines · read</div><div><b>sample</b></div><div class="r"><span class="num" data-v="next.transitions.items.1.shard">2</span></div><div class="dim">routine re-check</div><div class="mono"><span class="ell">server/src/runs/run-events.ts</span></div><div>fe-be</div><div><span class="num" data-v="next.transitions.items.2.ledgerLines">49</span> of <span class="num" data-v="next.transitions.items.2.lines">100</span> lines · listed</div><div><b>unread</b></div><div class="r"><span class="num" data-v="next.transitions.items.2.shard">1</span></div><div class="dim">never credited: under half read</div><div class="mono"><span class="ell">server/src/runs/run-plan.ts</span></div><div>fe-be</div><div>no entry</div><div><b>unread</b></div><div class="r"><span class="num" data-v="next.transitions.items.3.shard">1</span></div><div class="dim">no read recorded</div><div class="mono"><span class="ell">server/src/runs/run-store.ts</span></div><div>fe-be</div><div><span class="num" data-v="next.transitions.items.4.ledgerLines">50</span> of <span class="num" data-v="next.transitions.items.4.lines">100</span> lines · read</div><div><b>sample</b></div><div class="r"><span class="num" data-v="next.transitions.items.4.shard">2</span></div><div class="dim">routine re-check</div></div></div>
-<div class="same">91 more loaded rows, not drawn here</div>
-<div class="row sm muted"><span><span class="num" data-v="next.transitions.total">96</span> files</span></div></section>
-<section class="pane" aria-label="Check the preview"><div class="row wrap"><span class="pt">Check it yourself</span><span class="sm muted">Runs no agents. Set <code class="k">AUDIT</code> to the installed audit skill folder.</span></div><div class="cmd"><span>node "$AUDIT/verify-preview.mjs" . --evidence 7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44</span><button type="button">Copy</button></div><p class="hint" style="margin:0">Exit 0: agrees. 1: differs. 2: stale or unavailable.</p></section>
-</main></div></div></div>
-<div class="cell"><div class="cap">next-differs-dark <span>The same in the midnight theme.</span></div>
-<div class="frame" id="next-differs-dark" data-theme="midnight"><div class="app">
-<nav class="rail" aria-label="Main">
-    <div class="row" style="gap:10px;padding:0 6px 16px">
-      <span class="tile" style="background:var(--ink);color:var(--green-solid);border-radius:9px"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5 13 4.5v3.6c0 2.9-2.1 4.8-5 5.4-2.9-.6-5-2.5-5-5.4V4.5z"/><path d="m5.8 8 1.6 1.6L10.4 6.6"/></svg></span>
-      <div style="line-height:1.15"><div style="font-weight:700;font-size:14px">audit manager</div><div class="xs muted">this machine</div></div>
-    </div>
-    <a class="nav" href="Main.dc.html"><span class="tile"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg></span>Overview<span class="sp"></span><span class="pill">6</span></a>
-    <div style="display:flex;flex-direction:column;gap:1px;padding:2px 0 6px 30px">
-    <a class="nav repo" href="State.dc.html"><span class="gr sm gC">C</span>ixray<span class="sp"></span><span class="pill r">1 Crit</span></a>
-    <a class="nav repo" href="State.dc.html"><span class="gr sm gC">C</span>lookout<span class="sp"></span><span class="pill r">1 Crit</span></a>
-    <a class="nav repo on" href="State.dc.html"><span class="gr sm gG">B</span>claude-agents-dashboard</a>
-    <a class="nav repo" href="State.dc.html"><span class="gr sm gG">B</span>brickwright</a>
-    <a class="nav repo" href="State.dc.html"><span class="gr sm gG">A</span>backlog-manager</a>
-    <a class="nav repo" href="State.dc.html"><span class="gr sm gN">–</span>guide-manager</a>
-    </div>
-    <div class="hr"></div>
-    <a class="nav" href="Settings.dc.html"><span class="tile"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5h6M12 5h1M3 11h1M7 11h6"/><circle cx="10.5" cy="5" r="1.5"/><circle cx="5.5" cy="11" r="1.5"/></svg></span>Settings</a>
-    <div class="sp" style="min-height:24px"></div>
-    <div class="row" style="gap:8px;padding:10px;border-radius:12px;background:var(--strip);border:1px solid var(--hairline)">
-      <span class="dot g"></span><span class="sm" style="font-weight:600">v0.1.0</span><span class="sp"></span><span class="xs muted">registry · 6 repos</span>
-    </div>
-  </nav>
-<main class="well">
-<div class="row sm muted"><a href="Main.dc.html">Overview</a><span>/</span><span class="ink2">claude-agents-dashboard</span></div>
-<div class="hd" style="margin-top:-8px"><div class="hd-t"><div class="title">claude-agents-dashboard</div><div class="mono muted" style="margin-top:3px">commit 6fbdf34 · clean · scope .</div></div>
-<div class="row"><button class="ib" type="button" aria-label="Older deep run"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 4.5 6 8l3.5 3.5"/></svg></button><button class="chip" type="button" style="min-width:220px" aria-label="Pick a deep run">Thu 17 Dec · 14:32 · deep<span class="sp"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></button><button class="ib" type="button" aria-label="Newer deep run"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 4.5 10 8l-3.5 3.5"/></svg></button></div>
-<nav class="seg" aria-label="Repo views"><a href="State.dc.html">State</a><a href="Run.dc.html">Run</a><a href="Trends.dc.html">Trends</a><a class="on" href="Coverage.dc.html">Coverage</a></nav></div>
-<div class="row wrap" style="gap:6px"><div class="seg" role="group" aria-label="Range"><button class="on" type="button">This run</button><button class="" type="button">Last <b>10</b> deep</button><span style="position:relative;display:inline-flex"><button class=" off" type="button" style="height:26px;padding:0 10px;border-radius:8px;border:0;background:transparent;font-size:12.5px;font-weight:500;color:var(--ink2)" aria-disabled="true">Loop</button></span></div>
-<span style="width:1px;height:20px;background:var(--hairline2);margin:0 4px"></span>
-<button class="chip s" type="button"><span class="lbl">Dimension</span> all</button><button class="chip s" type="button"><span class="lbl">Shard / agent</span> all</button><button class="chip s" type="button"><span class="lbl">Reads</span> observed</button><button class="chip s" type="button"><span class="lbl">Versions</span> anchor</button>
-<label class="chip s"><input type="checkbox"> + retries</label><label class="chip s"><input type="checkbox"> + verification</label></div>
-
-<section class="pane" aria-label="Next run"><div class="row wrap"><a class="chip s" href="Coverage.dc.html">‹ Coverage</a><span class="pt">Next run</span><span class="sm muted">what a deep audit would read, planned when the run of Thu 17 Dec · 14:32 ended</span><span class="sp"></span><span class="pill a">Differs from the run of Fri 18 Dec · <span class="num" data-v="next.comparison.differingFiles">2</span> files</span></div>
-<div class="tiles"><div class="tl k"><b class="num">96</b><span class="l">files picked</span></div><div class="tl z"><b><span class="num" data-v="next.totals.changed">0</span></b><span class="l">changed</span></div><div class="tl z"><b><span class="num" data-v="next.totals.dependents">0</span></b><span class="l">dependents</span></div><div class="tl"><b><span class="num" data-v="next.totals.unread">58</span></b><span class="l">unread</span></div><div class="tl z"><b><span class="num" data-v="next.totals.stale">0</span></b><span class="l">stale</span></div><div class="tl"><b><span class="num" data-v="next.totals.sample">38</span></b><span class="l">sample</span></div><div class="tl"><b><span class="num" data-v="next.totals.deferred">12</span></b><span class="l">deferred</span></div><div class="tl"><b><span class="num" data-v="next.totals.skipped">1,104</span></b><span class="l">skipped</span></div></div>
-<div class="kv"><div><b>3 shards · <span class="num" data-v="next.charge">7,420</span> units</b><span>charge</span></div><div><b><span class="num" data-v="next.overlap.seenLines">4,210</span> lines</b><span>already seen, may be read again</span></div><div><b><span class="num" data-v="next.overlap.multiShardFiles">0</span> files</b><span>given to two shards</span></div><div><b><span class="num" data-v="next.newFiles">9</span> files</b><span>with no earlier ledger entry</span></div><div><b>7 dimensions</b><span>incremental · tests census only</span></div></div>
-<p class="hint" style="margin:0">Fixed when this run ended: later edits, merges and audits do not change it.</p></section>
-<section class="pane" aria-label="Transitions"><div class="row wrap"><span class="pt">File by file</span><div class="seg"><button class="on" type="button">Picked <span class="n">96</span></button><button type="button">Deferred <span class="n"><span class="num" data-v="next.totals.deferred">12</span></span></button><button type="button">Skipped <span class="n"><span class="num" data-v="next.totals.skipped">1,104</span></span></button></div><span class="sp"></span><button class="chip s" type="button"><span class="lbl">Dimension</span> all</button></div>
-<div class="scroll"><div class="tbl" style="grid-template-columns:minmax(230px,1.4fr) 90px minmax(200px,1fr) 90px 60px minmax(190px,1fr);min-width:900px"><div class="h">File</div><div class="h">Dimension</div><div class="h">Ledger after this run</div><div class="h">Next run</div><div class="h r">Shard</div><div class="h">Why</div>
-<div class="mono"><span class="ell">server/lib/spawn.ts</span></div><div>bugs</div><div><span class="num" data-v="next.transitions.items.0.ledgerLines">304</span> of <span class="num" data-v="next.transitions.items.0.lines">760</span> lines · listed</div><div><b>unread</b></div><div class="r"><span class="num" data-v="next.transitions.items.0.shard">3</span></div><div class="dim">never credited: under half read</div><div class="mono"><span class="ell">server/src/coverage/ledger.ts</span></div><div>security</div><div><span class="num" data-v="next.transitions.items.1.ledgerLines">3,204</span> of <span class="num" data-v="next.transitions.items.1.lines">4,000</span> lines · read</div><div><b>sample</b></div><div class="r"><span class="num" data-v="next.transitions.items.1.shard">2</span></div><div class="dim">routine re-check</div><div class="mono"><span class="ell">server/src/runs/run-events.ts</span></div><div>fe-be</div><div><span class="num" data-v="next.transitions.items.2.ledgerLines">49</span> of <span class="num" data-v="next.transitions.items.2.lines">100</span> lines · listed</div><div><b>unread</b></div><div class="r"><span class="num" data-v="next.transitions.items.2.shard">1</span></div><div class="dim">never credited: under half read</div><div class="mono"><span class="ell">server/src/runs/run-plan.ts</span></div><div>fe-be</div><div>no entry</div><div><b>unread</b></div><div class="r"><span class="num" data-v="next.transitions.items.3.shard">1</span></div><div class="dim">no read recorded</div><div class="mono"><span class="ell">server/src/runs/run-store.ts</span></div><div>fe-be</div><div><span class="num" data-v="next.transitions.items.4.ledgerLines">50</span> of <span class="num" data-v="next.transitions.items.4.lines">100</span> lines · read</div><div><b>sample</b></div><div class="r"><span class="num" data-v="next.transitions.items.4.shard">2</span></div><div class="dim">routine re-check</div></div></div>
-<div class="same">91 more loaded rows, not drawn here</div>
-<div class="row sm muted"><span><span class="num" data-v="next.transitions.total">96</span> files</span></div></section>
-<section class="pane" aria-label="Check the preview"><div class="row wrap"><span class="pt">Check it yourself</span><span class="sm muted">Runs no agents. Set <code class="k">AUDIT</code> to the installed audit skill folder.</span></div><div class="cmd"><span>node "$AUDIT/verify-preview.mjs" . --evidence 7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44</span><button type="button">Copy</button></div><p class="hint" style="margin:0">Exit 0: agrees. 1: differs. 2: stale or unavailable.</p></section>
-</main></div></div></div>
-<div class="cell"><div class="cap">next-unavailable <span>No preview was saved: the reason in place of totals and files. The command stays.</span></div>
-<div class="frame" id="next-unavailable" data-theme="daylight"><div class="app">
-<nav class="rail" aria-label="Main">
-    <div class="row" style="gap:10px;padding:0 6px 16px">
-      <span class="tile" style="background:var(--ink);color:var(--green-solid);border-radius:9px"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5 13 4.5v3.6c0 2.9-2.1 4.8-5 5.4-2.9-.6-5-2.5-5-5.4V4.5z"/><path d="m5.8 8 1.6 1.6L10.4 6.6"/></svg></span>
-      <div style="line-height:1.15"><div style="font-weight:700;font-size:14px">audit manager</div><div class="xs muted">this machine</div></div>
-    </div>
-    <a class="nav" href="Main.dc.html"><span class="tile"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg></span>Overview<span class="sp"></span><span class="pill">6</span></a>
-    <div style="display:flex;flex-direction:column;gap:1px;padding:2px 0 6px 30px">
-    <a class="nav repo" href="State.dc.html"><span class="gr sm gC">C</span>ixray<span class="sp"></span><span class="pill r">1 Crit</span></a>
-    <a class="nav repo" href="State.dc.html"><span class="gr sm gC">C</span>lookout<span class="sp"></span><span class="pill r">1 Crit</span></a>
-    <a class="nav repo on" href="State.dc.html"><span class="gr sm gG">B</span>claude-agents-dashboard</a>
-    <a class="nav repo" href="State.dc.html"><span class="gr sm gG">B</span>brickwright</a>
-    <a class="nav repo" href="State.dc.html"><span class="gr sm gG">A</span>backlog-manager</a>
-    <a class="nav repo" href="State.dc.html"><span class="gr sm gN">–</span>guide-manager</a>
-    </div>
-    <div class="hr"></div>
-    <a class="nav" href="Settings.dc.html"><span class="tile"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5h6M12 5h1M3 11h1M7 11h6"/><circle cx="10.5" cy="5" r="1.5"/><circle cx="5.5" cy="11" r="1.5"/></svg></span>Settings</a>
-    <div class="sp" style="min-height:24px"></div>
-    <div class="row" style="gap:8px;padding:10px;border-radius:12px;background:var(--strip);border:1px solid var(--hairline)">
-      <span class="dot g"></span><span class="sm" style="font-weight:600">v0.1.0</span><span class="sp"></span><span class="xs muted">registry · 6 repos</span>
-    </div>
-  </nav>
-<main class="well">
-<div class="row sm muted"><a href="Main.dc.html">Overview</a><span>/</span><span class="ink2">claude-agents-dashboard</span></div>
-<div class="hd" style="margin-top:-8px"><div class="hd-t"><div class="title">claude-agents-dashboard</div><div class="mono muted" style="margin-top:3px">commit 6fbdf34 · clean · scope .</div></div>
-<div class="row"><button class="ib" type="button" aria-label="Older deep run"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 4.5 6 8l3.5 3.5"/></svg></button><button class="chip" type="button" style="min-width:220px" aria-label="Pick a deep run">Thu 17 Dec · 14:32 · deep<span class="sp"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></button><button class="ib off" type="button" aria-label="Newer deep run" aria-disabled="true"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 4.5 10 8l-3.5 3.5"/></svg></button></div>
-<nav class="seg" aria-label="Repo views"><a href="State.dc.html">State</a><a href="Run.dc.html">Run</a><a href="Trends.dc.html">Trends</a><a class="on" href="Coverage.dc.html">Coverage</a></nav></div>
-<div class="row wrap" style="gap:6px"><div class="seg" role="group" aria-label="Range"><button class="on" type="button">This run</button><button class="" type="button">Last <b>10</b> deep</button><span style="position:relative;display:inline-flex"><button class=" off" type="button" style="height:26px;padding:0 10px;border-radius:8px;border:0;background:transparent;font-size:12.5px;font-weight:500;color:var(--ink2)" aria-disabled="true">Loop</button></span></div>
-<span style="width:1px;height:20px;background:var(--hairline2);margin:0 4px"></span>
-<button class="chip s" type="button"><span class="lbl">Dimension</span> all</button><button class="chip s" type="button"><span class="lbl">Shard / agent</span> all</button><button class="chip s" type="button"><span class="lbl">Reads</span> observed</button><button class="chip s" type="button"><span class="lbl">Versions</span> anchor</button>
-<label class="chip s"><input type="checkbox"> + retries</label><label class="chip s"><input type="checkbox"> + verification</label></div>
-
+</main></div></div></div></div>
+<section class="grp" aria-label="What differs"><h2>What differs</h2><div class="strips"><div class="cell" style="width:1280px"><div class="cap">next-available <span>No later run with the same inputs: no pill.</span></div>
+<div class="frame part" id="next-available" data-theme="daylight">
+<section class="pane" aria-label="Next run"><div class="row wrap"><a class="chip s" href="Coverage.dc.html">‹ Coverage</a><span class="pt">Next run</span><span class="sm muted">what a deep audit would read, planned when the run of Thu 17 Dec · 14:32 ended</span><span class="sp"></span></div></section>
+</div></div>
+<div class="cell" style="width:1280px"><div class="cap">next-differs <span>A later run planned two files differently.</span></div>
+<div class="frame part" id="next-differs" data-theme="daylight">
+<section class="pane" aria-label="Next run"><div class="row wrap"><a class="chip s" href="Coverage.dc.html">‹ Coverage</a><span class="pt">Next run</span><span class="sm muted">what a deep audit would read, planned when the run of Thu 17 Dec · 14:32 ended</span><span class="sp"></span><span class="pill a">Differs from the run of Fri 18 Dec · <span class="num" data-v="next.comparison.differingFiles">2</span> files</span></div></section>
+</div></div>
+<div class="cell" style="width:1280px"><div class="cap">next-differs-dark <span>The same in the midnight theme.</span></div>
+<div class="frame part" id="next-differs-dark" data-theme="midnight">
+<section class="pane" aria-label="Next run"><div class="row wrap"><a class="chip s" href="Coverage.dc.html">‹ Coverage</a><span class="pt">Next run</span><span class="sm muted">what a deep audit would read, planned when the run of Thu 17 Dec · 14:32 ended</span><span class="sp"></span><span class="pill a">Differs from the run of Fri 18 Dec · <span class="num" data-v="next.comparison.differingFiles">2</span> files</span></div></section>
+</div></div>
+<div class="cell" style="width:1280px"><div class="cap">next-unavailable <span>No preview was saved: the reason in place of totals and files. The command stays.</span></div>
+<div class="frame part" id="next-unavailable" data-theme="daylight">
 <section class="pane" aria-label="Next run"><div class="row wrap"><a class="chip s" href="Coverage.dc.html">‹ Coverage</a><span class="pt">Next run</span><span class="sm muted">what a deep audit would read, planned when the run of Thu 17 Dec · 14:32 ended</span><span class="sp"></span></div>
 <div class="note a" role="alert"><span class="dot a"></span><span><b>There is no preview for this run.</b> Files changed while the preview was being planned. The next deep audit plans on its own when it starts.</span></div>
 <div class="kv"><div><b>7 dimensions</b><span>incremental · tests census only</span></div></div>
 <p class="hint" style="margin:0">Fixed when this run ended: later edits, merges and audits do not change it.</p></section>
-
-<section class="pane" aria-label="Check the preview"><div class="row wrap"><span class="pt">Check it yourself</span><span class="sm muted">Runs no agents. Set <code class="k">AUDIT</code> to the installed audit skill folder.</span></div><div class="cmd"><span>node "$AUDIT/verify-preview.mjs" . --evidence 7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44</span><button type="button">Copy</button></div><p class="hint" style="margin:0">Exit 0: agrees. 1: differs. 2: stale or unavailable.</p></section>
-</main></div></div></div>
-<div class="cell"><div class="cap">next-unavailable-dark <span>The same in the midnight theme.</span></div>
-<div class="frame" id="next-unavailable-dark" data-theme="midnight"><div class="app">
-<nav class="rail" aria-label="Main">
-    <div class="row" style="gap:10px;padding:0 6px 16px">
-      <span class="tile" style="background:var(--ink);color:var(--green-solid);border-radius:9px"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5 13 4.5v3.6c0 2.9-2.1 4.8-5 5.4-2.9-.6-5-2.5-5-5.4V4.5z"/><path d="m5.8 8 1.6 1.6L10.4 6.6"/></svg></span>
-      <div style="line-height:1.15"><div style="font-weight:700;font-size:14px">audit manager</div><div class="xs muted">this machine</div></div>
-    </div>
-    <a class="nav" href="Main.dc.html"><span class="tile"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg></span>Overview<span class="sp"></span><span class="pill">6</span></a>
-    <div style="display:flex;flex-direction:column;gap:1px;padding:2px 0 6px 30px">
-    <a class="nav repo" href="State.dc.html"><span class="gr sm gC">C</span>ixray<span class="sp"></span><span class="pill r">1 Crit</span></a>
-    <a class="nav repo" href="State.dc.html"><span class="gr sm gC">C</span>lookout<span class="sp"></span><span class="pill r">1 Crit</span></a>
-    <a class="nav repo on" href="State.dc.html"><span class="gr sm gG">B</span>claude-agents-dashboard</a>
-    <a class="nav repo" href="State.dc.html"><span class="gr sm gG">B</span>brickwright</a>
-    <a class="nav repo" href="State.dc.html"><span class="gr sm gG">A</span>backlog-manager</a>
-    <a class="nav repo" href="State.dc.html"><span class="gr sm gN">–</span>guide-manager</a>
-    </div>
-    <div class="hr"></div>
-    <a class="nav" href="Settings.dc.html"><span class="tile"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5h6M12 5h1M3 11h1M7 11h6"/><circle cx="10.5" cy="5" r="1.5"/><circle cx="5.5" cy="11" r="1.5"/></svg></span>Settings</a>
-    <div class="sp" style="min-height:24px"></div>
-    <div class="row" style="gap:8px;padding:10px;border-radius:12px;background:var(--strip);border:1px solid var(--hairline)">
-      <span class="dot g"></span><span class="sm" style="font-weight:600">v0.1.0</span><span class="sp"></span><span class="xs muted">registry · 6 repos</span>
-    </div>
-  </nav>
-<main class="well">
-<div class="row sm muted"><a href="Main.dc.html">Overview</a><span>/</span><span class="ink2">claude-agents-dashboard</span></div>
-<div class="hd" style="margin-top:-8px"><div class="hd-t"><div class="title">claude-agents-dashboard</div><div class="mono muted" style="margin-top:3px">commit 6fbdf34 · clean · scope .</div></div>
-<div class="row"><button class="ib" type="button" aria-label="Older deep run"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 4.5 6 8l3.5 3.5"/></svg></button><button class="chip" type="button" style="min-width:220px" aria-label="Pick a deep run">Thu 17 Dec · 14:32 · deep<span class="sp"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></button><button class="ib off" type="button" aria-label="Newer deep run" aria-disabled="true"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 4.5 10 8l-3.5 3.5"/></svg></button></div>
-<nav class="seg" aria-label="Repo views"><a href="State.dc.html">State</a><a href="Run.dc.html">Run</a><a href="Trends.dc.html">Trends</a><a class="on" href="Coverage.dc.html">Coverage</a></nav></div>
-<div class="row wrap" style="gap:6px"><div class="seg" role="group" aria-label="Range"><button class="on" type="button">This run</button><button class="" type="button">Last <b>10</b> deep</button><span style="position:relative;display:inline-flex"><button class=" off" type="button" style="height:26px;padding:0 10px;border-radius:8px;border:0;background:transparent;font-size:12.5px;font-weight:500;color:var(--ink2)" aria-disabled="true">Loop</button></span></div>
-<span style="width:1px;height:20px;background:var(--hairline2);margin:0 4px"></span>
-<button class="chip s" type="button"><span class="lbl">Dimension</span> all</button><button class="chip s" type="button"><span class="lbl">Shard / agent</span> all</button><button class="chip s" type="button"><span class="lbl">Reads</span> observed</button><button class="chip s" type="button"><span class="lbl">Versions</span> anchor</button>
-<label class="chip s"><input type="checkbox"> + retries</label><label class="chip s"><input type="checkbox"> + verification</label></div>
-
+</div></div>
+<div class="cell" style="width:1280px"><div class="cap">next-unavailable-dark <span>The same in the midnight theme.</span></div>
+<div class="frame part" id="next-unavailable-dark" data-theme="midnight">
 <section class="pane" aria-label="Next run"><div class="row wrap"><a class="chip s" href="Coverage.dc.html">‹ Coverage</a><span class="pt">Next run</span><span class="sm muted">what a deep audit would read, planned when the run of Thu 17 Dec · 14:32 ended</span><span class="sp"></span></div>
 <div class="note a" role="alert"><span class="dot a"></span><span><b>There is no preview for this run.</b> Files changed while the preview was being planned. The next deep audit plans on its own when it starts.</span></div>
 <div class="kv"><div><b>7 dimensions</b><span>incremental · tests census only</span></div></div>
 <p class="hint" style="margin:0">Fixed when this run ended: later edits, merges and audits do not change it.</p></section>
-
-<section class="pane" aria-label="Check the preview"><div class="row wrap"><span class="pt">Check it yourself</span><span class="sm muted">Runs no agents. Set <code class="k">AUDIT</code> to the installed audit skill folder.</span></div><div class="cmd"><span>node "$AUDIT/verify-preview.mjs" . --evidence 7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44</span><button type="button">Copy</button></div><p class="hint" style="margin:0">Exit 0: agrees. 1: differs. 2: stale or unavailable.</p></section>
-</main></div></div></div></div></div>
+</div></div></div></section></div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":5328}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":2100}}'>
 class Component extends DCLogic {
 renderVals() {
 return {};

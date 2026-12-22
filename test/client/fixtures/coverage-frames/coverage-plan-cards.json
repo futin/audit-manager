@@ -2,7 +2,7 @@
   "frame": "coverage-plan-cards",
   "view": "coverage",
   "board": "Coverage",
-  "shows": "Plan cards with nothing planned (“—”), an unreadable transcript open, and a lost one.",
+  "shows": "Nothing planned (“—”), an unreadable transcript open, a lost one.",
   "themes": ["daylight"],
   "extends": "coverage-incomplete",
   "run": "20261217T133200-6fbdf34",

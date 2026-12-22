@@ -2,7 +2,7 @@
   "frame": "coverage-503-unavailable",
   "view": "coverage",
   "board": "Coverage",
-  "shows": "503 unavailable: message and Retry below the header",
+  "shows": "The database cannot be reached: 503.",
   "themes": ["daylight"],
   "run": "20261217T133200-6fbdf34",
   "query": "",

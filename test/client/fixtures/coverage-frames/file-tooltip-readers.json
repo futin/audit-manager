@@ -2,7 +2,7 @@
   "frame": "file-tooltip-readers",
   "view": "file",
   "board": "CoverageFile",
-  "shows": "A range, pointer on a line with four readers in two runs.",
+  "shows": "A range: four readers in two runs.",
   "themes": ["daylight"],
   "extends": "file-read",
   "run": "20261217T133200-6fbdf34",

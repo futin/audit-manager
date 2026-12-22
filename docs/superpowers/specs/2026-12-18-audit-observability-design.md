@@ -323,12 +323,14 @@ the deep window. Do not infer a missing run from a date gap.
 
 Add Coverage beside State, Run and Trends in `RepoHeader`. Link from the Run summary's “reads” tile and preserve the selected run on return.
 **Mockups.** The approved design is three page boards, [Coverage](../../design/mockups/Coverage.dc.html) (the overview),
-[CoverageFile](../../design/mockups/CoverageFile.dc.html) (one file) and [CoverageNext](../../design/mockups/CoverageNext.dc.html) (Next run), plus the
-Coverage tab on the State, Run and Trends boards and the reads tile's frames under the [Run](../../design/mockups/Run.dc.html) board's page. Each state in
-items 1–7 is a frame of its own with a stable id, and `test/client/fixtures/coverage-frames/<id>.json` holds the answers that frame draws. The user picked
-the layout on the design canvas on 2026-12-22: “bars and cards” for the overview, and the file and Next run pages as drawn. It replaces the sheet of sections
-picked on 2026-12-21. Every place this spec still overrides a board is an `AO` row in [`00-mock-audit.md`](../../design/mockups/00-mock-audit.md). UI tasks cite
-those boards and PR C ends with `/ui-verify` against them, frame by frame.
+[CoverageFile](../../design/mockups/CoverageFile.dc.html) (one file) and [CoverageNext](../../design/mockups/CoverageNext.dc.html) (Next run), plus the Coverage
+tab on the State, Run and Trends boards and the reads tile's frames under the [Run](../../design/mockups/Run.dc.html) board's page. Each state in items 1–7 is a
+frame with a stable id: a whole page where the page really differs, otherwise a strip that draws only the part that changes, and
+`test/client/fixtures/coverage-frames/<id>.json` holds the answers that frame draws. The user picked the layout on the design canvas on 2026-12-22: “bars and
+cards” for the overview, and the file and Next run pages as drawn. It replaces the sheet of sections picked on 2026-12-21. Every place this spec still overrides
+a board is an `AO` row in [`00-mock-audit.md`](../../design/mockups/00-mock-audit.md). UI tasks cite those boards and PR C ends with `/ui-verify` against them,
+frame by frame.
+
 The following describes behavior and information requirements. Preserve keyboard access, responsive use and text equivalents for colors.
 
 **Layout.** Coverage is one route with three sub-views under the shared header, each with its own

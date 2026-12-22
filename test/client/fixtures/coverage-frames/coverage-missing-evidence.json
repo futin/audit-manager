@@ -2,7 +2,7 @@
   "frame": "coverage-missing-evidence",
   "view": "coverage",
   "board": "Coverage",
-  "shows": "“2 missing ›” pressed: the missing-evidence signal lists the files of both shards.",
+  "shows": "“2 missing ›” pressed.",
   "themes": ["daylight"],
   "extends": "coverage-incomplete",
   "run": "20261217T133200-6fbdf34",

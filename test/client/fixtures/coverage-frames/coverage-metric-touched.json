@@ -2,7 +2,7 @@
   "frame": "coverage-metric-touched",
   "view": "coverage",
   "board": "Coverage",
-  "shows": "Files touched open: its denominator, and the list with the least covered first.",
+  "shows": "Files touched open. The list then starts with the least covered.",
   "themes": ["daylight"],
   "extends": "coverage-complete",
   "run": "20261217T133200-6fbdf34",

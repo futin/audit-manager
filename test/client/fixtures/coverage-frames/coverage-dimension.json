@@ -2,7 +2,7 @@
   "frame": "coverage-dimension",
   "view": "coverage",
   "board": "Coverage",
-  "shows": "The security card picked: the header’s dimension filter is set and the list follows.",
+  "shows": "The security card picked: the header filter is set and the list follows.",
   "themes": ["daylight"],
   "extends": "coverage-complete",
   "run": "20261217T133200-6fbdf34",

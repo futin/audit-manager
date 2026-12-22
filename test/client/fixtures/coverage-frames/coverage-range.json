@@ -2,7 +2,7 @@
   "frame": "coverage-range",
   "view": "coverage",
   "board": "Coverage",
-  "shows": "Last 10 deep runs, all with evidence: green pill, repeats in four parts, the Runs column.",
+  "shows": "The page for the last 10 deep runs: evidence pill, repeats in four parts, the Runs column.",
   "themes": ["daylight"],
   "run": "20261217T133200-6fbdf34",
   "query": "last=10",

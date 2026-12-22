@@ -2,7 +2,7 @@
   "frame": "coverage-preview-unavailable",
   "view": "coverage",
   "board": "Coverage",
-  "shows": "The Next run line when the run saved no preview.",
+  "shows": "The run saved no preview.",
   "themes": ["daylight"],
   "extends": "coverage-complete",
   "run": "20261217T133200-6fbdf34",

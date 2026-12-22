@@ -2,7 +2,7 @@
   "frame": "coverage-no-history",
   "view": "coverage",
   "board": "Coverage",
-  "shows": "A deep run whose evidence is not on this machine. It stays selected.",
+  "shows": "No evidence on this machine. The run stays selected.",
   "themes": ["daylight"],
   "run": "20261217T133200-6fbdf34",
   "query": "",

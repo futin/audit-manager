@@ -2,7 +2,7 @@
   "frame": "coverage-too-large-loop",
   "view": "coverage",
   "board": "Coverage",
-  "shows": "A loop over the limit. It offers no range: a loop’s newest rounds need not be the newest runs.",
+  "shows": "A loop over the limit. It offers no range.",
   "themes": ["daylight"],
   "run": "20261217T133200-6fbdf34",
   "query": "loop=20261203T160000-security-2f63b90",

@@ -307,8 +307,8 @@ kbd{font-family:inherit;font-size:10.5px;font-weight:600;border:1px solid var(--
   </div>
   </sc-if>
 </div>
-<section aria-label="The reads tile, state by state" style="display:flex;flex-direction:column;gap:28px;padding:28px 12px 40px">
-<div class="rcell"><div class="rcap">run-reads-none <span>A run with no evidence id: no reads tile.</span></div><div class="rframe" id="run-reads-none" data-theme="daylight"><section class="pane" aria-label="Run summary">
+<section aria-label="The reads tile, state by state" style="display:flex;flex-wrap:wrap;align-items:flex-start;gap:28px;padding:28px 12px 40px">
+<div class="rcell" style="width:100%"><div class="rcap">run-reads-none <span>A run with no evidence id: no reads tile.</span></div><div class="rframe" id="run-reads-none" data-theme="daylight"><section class="pane" aria-label="Run summary">
       <div class="row" style="gap:12px;align-items:stretch;flex-wrap:wrap">
         <span class="gr big gG" style="align-self:center">B</span>
         <div class="stats sum">
@@ -324,23 +324,8 @@ kbd{font-family:inherit;font-size:10.5px;font-weight:600;border:1px solid var(--
         </div>
       </div>
     </section></div></div>
-<div class="rcell"><div class="rcap">run-reads-loading <span>Until the summary answers.</span></div><div class="rframe" id="run-reads-loading" data-theme="daylight"><section class="pane" aria-label="Run summary">
-      <div class="row" style="gap:12px;align-items:stretch;flex-wrap:wrap">
-        <span class="gr big gG" style="align-self:center">B</span>
-        <div class="stats sum">
-          <div class="st" data-tip="Capped by fe-be: 63 + 15. The average of the 4 measured dimensions is 88. Provisional: fe-be and docs are under 80% read."><b>78 <span class="provw" style="font-size:11px;letter-spacing:0">provisional</span></b><span>overall · this run</span></div>
-          <a class="st" href="State.dc.html" data-tip="The repo's state once this run was applied: every dimension's latest measurement, whichever run made it."><b><span class="gr sm gG" style="font-size:11px;color:var(--green)">B</span>78</b><span>state after run ›</span></a>
-          <div class="st" data-tip="Tier deep. Incremental: changed files, their importers and a ~15% re-check. security ran full — census unavailable."><b>deep</b><span>incremental</span></div>
-          <div class="st" data-tip="66,683 lines of source · 189,949 lines in total"><b>66.7K</b><span>source LOC</span></div>
-          <div class="st"><b>4<i> of 8</i></b><span>dimensions</span></div>
-          <a class="st" href="Coverage.dc.html" style="overflow:visible"><b>–</b><span>reads ›</span></a>
-          <div class="st" data-tip="9 agents: auditors + skeptics"><b>17.3M</b><span>input tokens</span></div>
-          <div class="st"><b>29 Nov<i> 11:26</i></b><span>prior run</span></div>
-          <a class="st" href="Run.dc.html" data-tip="Opens the run's markdown report in a new tab"><b style="font-size:14px;height:20px"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12M6 8h4M6 10.5h4"/></svg>Report</b><span>markdown ›</span></a>
-        </div>
-      </div>
-    </section></div></div>
-<div class="rcell"><div class="rcap">run-reads-complete <span>Complete evidence, tooltip open.</span></div><div class="rframe" id="run-reads-complete" data-theme="daylight" style="padding-bottom:150px"><section class="pane" aria-label="Run summary">
+<div class="rcell" style="width:380px"><div class="rcap">run-reads-loading <span>Until the summary answers.</span></div><div class="rframe" id="run-reads-loading" data-theme="daylight"><div class="stats sum" style="display:block;width:120px"><a class="st" href="Coverage.dc.html" style="overflow:visible"><b>–</b><span>reads ›</span></a></div></div></div>
+<div class="rcell" style="width:100%"><div class="rcap">run-reads-complete <span>Complete evidence, tooltip open.</span></div><div class="rframe" id="run-reads-complete" data-theme="daylight" style="padding-bottom:96px"><section class="pane" aria-label="Run summary">
       <div class="row" style="gap:12px;align-items:stretch;flex-wrap:wrap">
         <span class="gr big gG" style="align-self:center">B</span>
         <div class="stats sum">
@@ -356,121 +341,16 @@ kbd{font-family:inherit;font-size:10.5px;font-weight:600;border:1px solid var(--
         </div>
       </div>
     </section></div></div>
-<div class="rcell"><div class="rcap">run-reads-complete-dark <span>The same in the midnight theme.</span></div><div class="rframe" id="run-reads-complete-dark" data-theme="midnight" style="padding-bottom:150px"><section class="pane" aria-label="Run summary">
-      <div class="row" style="gap:12px;align-items:stretch;flex-wrap:wrap">
-        <span class="gr big gG" style="align-self:center">B</span>
-        <div class="stats sum">
-          <div class="st" data-tip="Capped by fe-be: 63 + 15. The average of the 4 measured dimensions is 88. Provisional: fe-be and docs are under 80% read."><b>78 <span class="provw" style="font-size:11px;letter-spacing:0">provisional</span></b><span>overall · this run</span></div>
-          <a class="st" href="State.dc.html" data-tip="The repo's state once this run was applied: every dimension's latest measurement, whichever run made it."><b><span class="gr sm gG" style="font-size:11px;color:var(--green)">B</span>78</b><span>state after run ›</span></a>
-          <div class="st" data-tip="Tier deep. Incremental: changed files, their importers and a ~15% re-check. security ran full — census unavailable."><b>deep</b><span>incremental</span></div>
-          <div class="st" data-tip="66,683 lines of source · 189,949 lines in total"><b>66.7K</b><span>source LOC</span></div>
-          <div class="st"><b>4<i> of 8</i></b><span>dimensions</span></div>
-          <a class="st" href="Coverage.dc.html" style="overflow:visible"><b><span class="num" data-v="summary.totals.coverage" data-f="pct">61%</span><i> of lines</i></b><span>reads ›</span><div class="rtip" role="tooltip">Observed lines: of every line in scope, <span class="num" data-v="summary.totals.coverage" data-f="pct">61%</span> reached an auditor at least once. <span class="num" data-v="summary.totals.repeatShare" data-f="pct">19%</span> of all reads were repeats. This is not State’s read share, which is ledger credit. Opens Coverage on this run.</div></a>
-          <div class="st" data-tip="9 agents: auditors + skeptics"><b>17.3M</b><span>input tokens</span></div>
-          <div class="st"><b>29 Nov<i> 11:26</i></b><span>prior run</span></div>
-          <a class="st" href="Run.dc.html" data-tip="Opens the run's markdown report in a new tab"><b style="font-size:14px;height:20px"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12M6 8h4M6 10.5h4"/></svg>Report</b><span>markdown ›</span></a>
-        </div>
-      </div>
-    </section></div></div>
-<div class="rcell"><div class="rcap">run-reads-incomplete <span>Incomplete evidence: a lower bound, no repeat share.</span></div><div class="rframe" id="run-reads-incomplete" data-theme="daylight" style="padding-bottom:150px"><section class="pane" aria-label="Run summary">
-      <div class="row" style="gap:12px;align-items:stretch;flex-wrap:wrap">
-        <span class="gr big gG" style="align-self:center">B</span>
-        <div class="stats sum">
-          <div class="st" data-tip="Capped by fe-be: 63 + 15. The average of the 4 measured dimensions is 88. Provisional: fe-be and docs are under 80% read."><b>78 <span class="provw" style="font-size:11px;letter-spacing:0">provisional</span></b><span>overall · this run</span></div>
-          <a class="st" href="State.dc.html" data-tip="The repo's state once this run was applied: every dimension's latest measurement, whichever run made it."><b><span class="gr sm gG" style="font-size:11px;color:var(--green)">B</span>78</b><span>state after run ›</span></a>
-          <div class="st" data-tip="Tier deep. Incremental: changed files, their importers and a ~15% re-check. security ran full — census unavailable."><b>deep</b><span>incremental</span></div>
-          <div class="st" data-tip="66,683 lines of source · 189,949 lines in total"><b>66.7K</b><span>source LOC</span></div>
-          <div class="st"><b>4<i> of 8</i></b><span>dimensions</span></div>
-          <a class="st" href="Coverage.dc.html" style="overflow:visible"><b>≥ <span class="num" data-v="summary.totals.coverage" data-f="pct">53%</span><i> of lines</i></b><span>reads ›</span><div class="rtip" role="tooltip">Observed lines: of every line in scope, at least <span class="num" data-v="summary.totals.coverage" data-f="pct">53%</span> reached an auditor; 2 shards left no transcript. This is not State’s read share, which is ledger credit. Opens Coverage on this run.</div></a>
-          <div class="st" data-tip="9 agents: auditors + skeptics"><b>17.3M</b><span>input tokens</span></div>
-          <div class="st"><b>29 Nov<i> 11:26</i></b><span>prior run</span></div>
-          <a class="st" href="Run.dc.html" data-tip="Opens the run's markdown report in a new tab"><b style="font-size:14px;height:20px"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12M6 8h4M6 10.5h4"/></svg>Report</b><span>markdown ›</span></a>
-        </div>
-      </div>
-    </section></div></div>
-<div class="rcell"><div class="rcap">run-reads-incomplete-dark <span>The same in the midnight theme.</span></div><div class="rframe" id="run-reads-incomplete-dark" data-theme="midnight" style="padding-bottom:150px"><section class="pane" aria-label="Run summary">
-      <div class="row" style="gap:12px;align-items:stretch;flex-wrap:wrap">
-        <span class="gr big gG" style="align-self:center">B</span>
-        <div class="stats sum">
-          <div class="st" data-tip="Capped by fe-be: 63 + 15. The average of the 4 measured dimensions is 88. Provisional: fe-be and docs are under 80% read."><b>78 <span class="provw" style="font-size:11px;letter-spacing:0">provisional</span></b><span>overall · this run</span></div>
-          <a class="st" href="State.dc.html" data-tip="The repo's state once this run was applied: every dimension's latest measurement, whichever run made it."><b><span class="gr sm gG" style="font-size:11px;color:var(--green)">B</span>78</b><span>state after run ›</span></a>
-          <div class="st" data-tip="Tier deep. Incremental: changed files, their importers and a ~15% re-check. security ran full — census unavailable."><b>deep</b><span>incremental</span></div>
-          <div class="st" data-tip="66,683 lines of source · 189,949 lines in total"><b>66.7K</b><span>source LOC</span></div>
-          <div class="st"><b>4<i> of 8</i></b><span>dimensions</span></div>
-          <a class="st" href="Coverage.dc.html" style="overflow:visible"><b>≥ <span class="num" data-v="summary.totals.coverage" data-f="pct">53%</span><i> of lines</i></b><span>reads ›</span><div class="rtip" role="tooltip">Observed lines: of every line in scope, at least <span class="num" data-v="summary.totals.coverage" data-f="pct">53%</span> reached an auditor; 2 shards left no transcript. This is not State’s read share, which is ledger credit. Opens Coverage on this run.</div></a>
-          <div class="st" data-tip="9 agents: auditors + skeptics"><b>17.3M</b><span>input tokens</span></div>
-          <div class="st"><b>29 Nov<i> 11:26</i></b><span>prior run</span></div>
-          <a class="st" href="Run.dc.html" data-tip="Opens the run's markdown report in a new tab"><b style="font-size:14px;height:20px"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12M6 8h4M6 10.5h4"/></svg>Report</b><span>markdown ›</span></a>
-        </div>
-      </div>
-    </section></div></div>
-<div class="rcell"><div class="rcap">run-reads-missing <span>No evidence on this machine.</span></div><div class="rframe" id="run-reads-missing" data-theme="daylight" style="padding-bottom:52px"><section class="pane" aria-label="Run summary">
-      <div class="row" style="gap:12px;align-items:stretch;flex-wrap:wrap">
-        <span class="gr big gG" style="align-self:center">B</span>
-        <div class="stats sum">
-          <div class="st" data-tip="Capped by fe-be: 63 + 15. The average of the 4 measured dimensions is 88. Provisional: fe-be and docs are under 80% read."><b>78 <span class="provw" style="font-size:11px;letter-spacing:0">provisional</span></b><span>overall · this run</span></div>
-          <a class="st" href="State.dc.html" data-tip="The repo's state once this run was applied: every dimension's latest measurement, whichever run made it."><b><span class="gr sm gG" style="font-size:11px;color:var(--green)">B</span>78</b><span>state after run ›</span></a>
-          <div class="st" data-tip="Tier deep. Incremental: changed files, their importers and a ~15% re-check. security ran full — census unavailable."><b>deep</b><span>incremental</span></div>
-          <div class="st" data-tip="66,683 lines of source · 189,949 lines in total"><b>66.7K</b><span>source LOC</span></div>
-          <div class="st"><b>4<i> of 8</i></b><span>dimensions</span></div>
-          <a class="st" href="Coverage.dc.html" style="overflow:visible"><b>–</b><span>reads ›</span><div class="rtip" role="tooltip">No local read history on this machine</div></a>
-          <div class="st" data-tip="9 agents: auditors + skeptics"><b>17.3M</b><span>input tokens</span></div>
-          <div class="st"><b>29 Nov<i> 11:26</i></b><span>prior run</span></div>
-          <a class="st" href="Run.dc.html" data-tip="Opens the run's markdown report in a new tab"><b style="font-size:14px;height:20px"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12M6 8h4M6 10.5h4"/></svg>Report</b><span>markdown ›</span></a>
-        </div>
-      </div>
-    </section></div></div>
-<div class="rcell"><div class="rcap">run-reads-pending <span>The package has not been ingested yet.</span></div><div class="rframe" id="run-reads-pending" data-theme="daylight" style="padding-bottom:52px"><section class="pane" aria-label="Run summary">
-      <div class="row" style="gap:12px;align-items:stretch;flex-wrap:wrap">
-        <span class="gr big gG" style="align-self:center">B</span>
-        <div class="stats sum">
-          <div class="st" data-tip="Capped by fe-be: 63 + 15. The average of the 4 measured dimensions is 88. Provisional: fe-be and docs are under 80% read."><b>78 <span class="provw" style="font-size:11px;letter-spacing:0">provisional</span></b><span>overall · this run</span></div>
-          <a class="st" href="State.dc.html" data-tip="The repo's state once this run was applied: every dimension's latest measurement, whichever run made it."><b><span class="gr sm gG" style="font-size:11px;color:var(--green)">B</span>78</b><span>state after run ›</span></a>
-          <div class="st" data-tip="Tier deep. Incremental: changed files, their importers and a ~15% re-check. security ran full — census unavailable."><b>deep</b><span>incremental</span></div>
-          <div class="st" data-tip="66,683 lines of source · 189,949 lines in total"><b>66.7K</b><span>source LOC</span></div>
-          <div class="st"><b>4<i> of 8</i></b><span>dimensions</span></div>
-          <a class="st" href="Coverage.dc.html" style="overflow:visible"><b>–</b><span>reads ›</span><div class="rtip" role="tooltip">Evidence waiting to be ingested</div></a>
-          <div class="st" data-tip="9 agents: auditors + skeptics"><b>17.3M</b><span>input tokens</span></div>
-          <div class="st"><b>29 Nov<i> 11:26</i></b><span>prior run</span></div>
-          <a class="st" href="Run.dc.html" data-tip="Opens the run's markdown report in a new tab"><b style="font-size:14px;height:20px"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12M6 8h4M6 10.5h4"/></svg>Report</b><span>markdown ›</span></a>
-        </div>
-      </div>
-    </section></div></div>
-<div class="rcell"><div class="rcap">run-reads-rejected <span>The package was rejected.</span></div><div class="rframe" id="run-reads-rejected" data-theme="daylight" style="padding-bottom:52px"><section class="pane" aria-label="Run summary">
-      <div class="row" style="gap:12px;align-items:stretch;flex-wrap:wrap">
-        <span class="gr big gG" style="align-self:center">B</span>
-        <div class="stats sum">
-          <div class="st" data-tip="Capped by fe-be: 63 + 15. The average of the 4 measured dimensions is 88. Provisional: fe-be and docs are under 80% read."><b>78 <span class="provw" style="font-size:11px;letter-spacing:0">provisional</span></b><span>overall · this run</span></div>
-          <a class="st" href="State.dc.html" data-tip="The repo's state once this run was applied: every dimension's latest measurement, whichever run made it."><b><span class="gr sm gG" style="font-size:11px;color:var(--green)">B</span>78</b><span>state after run ›</span></a>
-          <div class="st" data-tip="Tier deep. Incremental: changed files, their importers and a ~15% re-check. security ran full — census unavailable."><b>deep</b><span>incremental</span></div>
-          <div class="st" data-tip="66,683 lines of source · 189,949 lines in total"><b>66.7K</b><span>source LOC</span></div>
-          <div class="st"><b>4<i> of 8</i></b><span>dimensions</span></div>
-          <a class="st" href="Coverage.dc.html" style="overflow:visible"><b>–</b><span>reads ›</span><div class="rtip" role="tooltip">Evidence rejected</div></a>
-          <div class="st" data-tip="9 agents: auditors + skeptics"><b>17.3M</b><span>input tokens</span></div>
-          <div class="st"><b>29 Nov<i> 11:26</i></b><span>prior run</span></div>
-          <a class="st" href="Run.dc.html" data-tip="Opens the run's markdown report in a new tab"><b style="font-size:14px;height:20px"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12M6 8h4M6 10.5h4"/></svg>Report</b><span>markdown ›</span></a>
-        </div>
-      </div>
-    </section></div></div>
-<div class="rcell"><div class="rcap">run-reads-rejected-dark <span>The same in the midnight theme.</span></div><div class="rframe" id="run-reads-rejected-dark" data-theme="midnight" style="padding-bottom:52px"><section class="pane" aria-label="Run summary">
-      <div class="row" style="gap:12px;align-items:stretch;flex-wrap:wrap">
-        <span class="gr big gG" style="align-self:center">B</span>
-        <div class="stats sum">
-          <div class="st" data-tip="Capped by fe-be: 63 + 15. The average of the 4 measured dimensions is 88. Provisional: fe-be and docs are under 80% read."><b>78 <span class="provw" style="font-size:11px;letter-spacing:0">provisional</span></b><span>overall · this run</span></div>
-          <a class="st" href="State.dc.html" data-tip="The repo's state once this run was applied: every dimension's latest measurement, whichever run made it."><b><span class="gr sm gG" style="font-size:11px;color:var(--green)">B</span>78</b><span>state after run ›</span></a>
-          <div class="st" data-tip="Tier deep. Incremental: changed files, their importers and a ~15% re-check. security ran full — census unavailable."><b>deep</b><span>incremental</span></div>
-          <div class="st" data-tip="66,683 lines of source · 189,949 lines in total"><b>66.7K</b><span>source LOC</span></div>
-          <div class="st"><b>4<i> of 8</i></b><span>dimensions</span></div>
-          <a class="st" href="Coverage.dc.html" style="overflow:visible"><b>–</b><span>reads ›</span><div class="rtip" role="tooltip">Evidence rejected</div></a>
-          <div class="st" data-tip="9 agents: auditors + skeptics"><b>17.3M</b><span>input tokens</span></div>
-          <div class="st"><b>29 Nov<i> 11:26</i></b><span>prior run</span></div>
-          <a class="st" href="Run.dc.html" data-tip="Opens the run's markdown report in a new tab"><b style="font-size:14px;height:20px"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5h5.5L12 5v8.5H4z"/><path d="M9.5 2.5V5H12M6 8h4M6 10.5h4"/></svg>Report</b><span>markdown ›</span></a>
-        </div>
-      </div>
-    </section></div></div>
+<div class="rcell" style="width:380px"><div class="rcap">run-reads-complete-dark <span>The same in the midnight theme.</span></div><div class="rframe" id="run-reads-complete-dark" data-theme="midnight" style="padding-bottom:118px"><div class="stats sum" style="display:block;width:120px"><a class="st" href="Coverage.dc.html" style="overflow:visible"><b><span class="num" data-v="summary.totals.coverage" data-f="pct">61%</span><i> of lines</i></b><span>reads ›</span><div class="rtip" role="tooltip">Observed lines: of every line in scope, <span class="num" data-v="summary.totals.coverage" data-f="pct">61%</span> reached an auditor at least once. <span class="num" data-v="summary.totals.repeatShare" data-f="pct">19%</span> of all reads were repeats. This is not State’s read share, which is ledger credit. Opens Coverage on this run.</div></a></div></div></div>
+<div class="rcell" style="width:380px"><div class="rcap">run-reads-incomplete <span>Incomplete evidence: a lower bound, no repeat share.</span></div><div class="rframe" id="run-reads-incomplete" data-theme="daylight" style="padding-bottom:118px"><div class="stats sum" style="display:block;width:120px"><a class="st" href="Coverage.dc.html" style="overflow:visible"><b>≥ <span class="num" data-v="summary.totals.coverage" data-f="pct">53%</span><i> of lines</i></b><span>reads ›</span><div class="rtip" role="tooltip">Observed lines: of every line in scope, at least <span class="num" data-v="summary.totals.coverage" data-f="pct">53%</span> reached an auditor; 2 shards left no transcript. This is not State’s read share, which is ledger credit. Opens Coverage on this run.</div></a></div></div></div>
+<div class="rcell" style="width:380px"><div class="rcap">run-reads-incomplete-dark <span>The same in the midnight theme.</span></div><div class="rframe" id="run-reads-incomplete-dark" data-theme="midnight" style="padding-bottom:118px"><div class="stats sum" style="display:block;width:120px"><a class="st" href="Coverage.dc.html" style="overflow:visible"><b>≥ <span class="num" data-v="summary.totals.coverage" data-f="pct">53%</span><i> of lines</i></b><span>reads ›</span><div class="rtip" role="tooltip">Observed lines: of every line in scope, at least <span class="num" data-v="summary.totals.coverage" data-f="pct">53%</span> reached an auditor; 2 shards left no transcript. This is not State’s read share, which is ledger credit. Opens Coverage on this run.</div></a></div></div></div>
+<div class="rcell" style="width:380px"><div class="rcap">run-reads-missing <span>No evidence on this machine.</span></div><div class="rframe" id="run-reads-missing" data-theme="daylight" style="padding-bottom:46px"><div class="stats sum" style="display:block;width:120px"><a class="st" href="Coverage.dc.html" style="overflow:visible"><b>–</b><span>reads ›</span><div class="rtip" role="tooltip">No local read history on this machine</div></a></div></div></div>
+<div class="rcell" style="width:380px"><div class="rcap">run-reads-pending <span>The package has not been ingested yet.</span></div><div class="rframe" id="run-reads-pending" data-theme="daylight" style="padding-bottom:46px"><div class="stats sum" style="display:block;width:120px"><a class="st" href="Coverage.dc.html" style="overflow:visible"><b>–</b><span>reads ›</span><div class="rtip" role="tooltip">Evidence waiting to be ingested</div></a></div></div></div>
+<div class="rcell" style="width:380px"><div class="rcap">run-reads-rejected <span>The package was rejected.</span></div><div class="rframe" id="run-reads-rejected" data-theme="daylight" style="padding-bottom:46px"><div class="stats sum" style="display:block;width:120px"><a class="st" href="Coverage.dc.html" style="overflow:visible"><b>–</b><span>reads ›</span><div class="rtip" role="tooltip">Evidence rejected</div></a></div></div></div>
+<div class="rcell" style="width:380px"><div class="rcap">run-reads-rejected-dark <span>The same in the midnight theme.</span></div><div class="rframe" id="run-reads-rejected-dark" data-theme="midnight" style="padding-bottom:46px"><div class="stats sum" style="display:block;width:120px"><a class="st" href="Coverage.dc.html" style="overflow:visible"><b>–</b><span>reads ›</span><div class="rtip" role="tooltip">Evidence rejected</div></a></div></div></div>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":3800}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":2580}}'>
 class Component extends DCLogic {
   constructor(props) { super(props); this.state = { tab: 'new', sel: 0, dim: 'all', run: 0, day: 29, pop: false, open: false }; }
   renderVals() {

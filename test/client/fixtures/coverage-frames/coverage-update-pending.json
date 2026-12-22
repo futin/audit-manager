@@ -2,7 +2,7 @@
   "frame": "coverage-update-pending",
   "view": "coverage",
   "board": "Coverage",
-  "shows": "An ingested run with a newer package waiting: one line under the header.",
+  "shows": "A newer package for an ingested run is waiting.",
   "themes": ["daylight"],
   "extends": "coverage-complete",
   "run": "20261217T133200-6fbdf34",

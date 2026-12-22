@@ -2,7 +2,7 @@
   "frame": "file-unknown-run",
   "view": "file",
   "board": "CoverageFile",
-  "shows": "A range with a run that has no evidence.",
+  "shows": "A run of the range has no evidence.",
   "themes": ["daylight"],
   "extends": "file-read",
   "run": "20261217T133200-6fbdf34",

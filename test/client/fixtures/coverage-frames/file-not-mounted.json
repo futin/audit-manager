@@ -2,7 +2,7 @@
   "frame": "file-not-mounted",
   "view": "file",
   "board": "CoverageFile",
-  "shows": "No code: not-mounted. Counts and tints stay; the folder picker is offered.",
+  "shows": "The repo is not mounted where the board runs.",
   "themes": ["daylight"],
   "extends": "file-read",
   "run": "20261217T133200-6fbdf34",

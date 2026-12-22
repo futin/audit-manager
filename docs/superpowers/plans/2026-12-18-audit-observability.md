@@ -503,6 +503,7 @@ one per frame: the API responses that frame draws, typed by `shared/coverage.ts`
 - [x] Write the view → board → frame → fixture → theme table into Task 12's `/ui-verify` step, one row per frame.
 - [x] **Stop for the user's pick** of the layout (and any options drawn beside the boards). Fold the pick in, delete the extras, and record
   the pick's date in spec 6's Mockups paragraph. Task 10 starts only after the pick.
+- [x] After the user's note that too many frames looked alike (2026-12-22): keep whole pages only where the page differs, draw every other state as a strip.
 - [x] Commit `docs(design): redraw Coverage as page boards for every state` with boards, renders, fixtures, the test and `AO` rows together.
 
 Done check: every state named in spec 6 items 1–7 and in Task 10's and Task 11's Red steps has a frame, a fixture and a table row.
@@ -627,45 +628,46 @@ and uses the Task 9 DTOs. Hash round trips preserve filters, including loop sele
   `feat(board): add the Coverage view for deep-audit reads`.
 
   Fixtures are `test/client/fixtures/coverage-frames/<frame>.json`; the midnight copy of a frame has the id `<frame>-dark` and the same fixture.
+  A frame drawn as a strip is compared with that part of the live page; the rest of the page is compared once, on the whole-page frames.
 
   | View | Board | Frame | Fixture | Theme |
   |---|---|---|---|---|
   | coverage | Coverage | `coverage-complete` | `coverage-complete.json` | daylight |
   | coverage | Coverage | `coverage-incomplete` | `coverage-incomplete.json` | daylight, midnight |
   | coverage | Coverage | `coverage-range` | `coverage-range.json` | daylight |
-  | coverage | Coverage | `coverage-range-missing` | `coverage-range-missing.json` | daylight, midnight |
-  | coverage | Coverage | `coverage-range-rejected-run` | `coverage-range-rejected-run.json` | daylight |
   | coverage | Coverage | `coverage-last-n` | `coverage-last-n.json` | daylight |
   | coverage | Coverage | `coverage-loop-menu` | `coverage-loop-menu.json` | daylight |
   | coverage | Coverage | `coverage-loop-disabled` | `coverage-loop-disabled.json` | daylight |
+  | coverage | Coverage | `coverage-range-rejected-run` | `coverage-range-rejected-run.json` | daylight |
+  | coverage | Coverage | `coverage-update-pending` | `coverage-update-pending.json` | daylight |
+  | coverage | Coverage | `coverage-update-rejected` | `coverage-update-rejected.json` | daylight, midnight |
+  | coverage | Coverage | `coverage-range-missing` | `coverage-range-missing.json` | daylight, midnight |
   | coverage | Coverage | `coverage-metric-touched` | `coverage-metric-touched.json` | daylight |
   | coverage | Coverage | `coverage-metric-unique` | `coverage-metric-unique.json` | daylight |
-  | coverage | Coverage | `coverage-assigned-no-read` | `coverage-assigned-no-read.json` | daylight |
   | coverage | Coverage | `coverage-metric-usage` | `coverage-metric-usage.json` | daylight |
+  | coverage | Coverage | `coverage-dimension` | `coverage-dimension.json` | daylight |
+  | coverage | Coverage | `coverage-plan-cards` | `coverage-plan-cards.json` | daylight |
+  | coverage | Coverage | `coverage-preview-unavailable` | `coverage-preview-unavailable.json` | daylight |
+  | coverage | Coverage | `coverage-assigned-no-read` | `coverage-assigned-no-read.json` | daylight |
   | coverage | Coverage | `coverage-missing-evidence` | `coverage-missing-evidence.json` | daylight |
   | coverage | Coverage | `coverage-files-paged` | `coverage-files-paged.json` | daylight |
   | coverage | Coverage | `coverage-files-search` | `coverage-files-search.json` | daylight |
   | coverage | Coverage | `coverage-versions-all` | `coverage-versions-all.json` | daylight |
-  | coverage | Coverage | `coverage-dimension` | `coverage-dimension.json` | daylight |
-  | coverage | Coverage | `coverage-plan-cards` | `coverage-plan-cards.json` | daylight |
-  | coverage | Coverage | `coverage-preview-unavailable` | `coverage-preview-unavailable.json` | daylight |
   | coverage | Coverage | `coverage-no-audits` | `coverage-no-audits.json` | daylight |
   | coverage | Coverage | `coverage-summary-only` | `coverage-summary-only.json` | daylight |
   | coverage | Coverage | `coverage-no-history` | `coverage-no-history.json` | daylight |
+  | coverage | Coverage | `coverage-pending` | `coverage-pending.json` | daylight |
   | coverage | Coverage | `coverage-503-busy` | `coverage-503-busy.json` | daylight |
   | coverage | Coverage | `coverage-503-unavailable` | `coverage-503-unavailable.json` | daylight |
   | coverage | Coverage | `coverage-503-not-configured` | `coverage-503-not-configured.json` | daylight |
-  | coverage | Coverage | `coverage-pending` | `coverage-pending.json` | daylight |
   | coverage | Coverage | `coverage-rejected` | `coverage-rejected.json` | daylight, midnight |
   | coverage | Coverage | `coverage-unsupported-schema` | `coverage-unsupported-schema.json` | daylight |
-  | coverage | Coverage | `coverage-update-pending` | `coverage-update-pending.json` | daylight |
-  | coverage | Coverage | `coverage-update-rejected` | `coverage-update-rejected.json` | daylight, midnight |
   | coverage | Coverage | `coverage-anchor-unavailable` | `coverage-anchor-unavailable.json` | daylight |
   | coverage | Coverage | `coverage-too-large-last` | `coverage-too-large-last.json` | daylight |
   | coverage | Coverage | `coverage-too-large-loop` | `coverage-too-large-loop.json` | daylight |
   | coverage | Coverage | `coverage-too-large-none` | `coverage-too-large-none.json` | daylight |
-  | file | CoverageFile | `file-read` | `file-read.json` | daylight, midnight |
   | file | CoverageFile | `file-selection` | `file-selection.json` | daylight, midnight |
+  | file | CoverageFile | `file-read` | `file-read.json` | daylight |
   | file | CoverageFile | `file-tooltip-never` | `file-tooltip-never.json` | daylight |
   | file | CoverageFile | `file-tooltip-readers` | `file-tooltip-readers.json` | daylight |
   | file | CoverageFile | `file-inferred` | `file-inferred.json` | daylight, midnight |

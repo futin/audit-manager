@@ -2,7 +2,7 @@
   "frame": "file-binary",
   "view": "file",
   "board": "CoverageFile",
-  "shows": "No code: binary. Counts and tints stay; the folder picker is offered.",
+  "shows": "The file is not text.",
   "themes": ["daylight"],
   "extends": "file-read",
   "run": "20261217T133200-6fbdf34",

@@ -2,7 +2,7 @@
   "frame": "coverage-503-not-configured",
   "view": "coverage",
   "board": "Coverage",
-  "shows": "503 not-configured: message and Retry below the header",
+  "shows": "The board has no database: 503.",
   "themes": ["daylight"],
   "run": "20261217T133200-6fbdf34",
   "query": "",

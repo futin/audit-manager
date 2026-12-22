@@ -2,7 +2,7 @@
   "frame": "coverage-files-paged",
   "view": "coverage",
   "board": "Coverage",
-  "shows": "The list after “Show 100 more”.",
+  "shows": "After “Show 100 more”.",
   "themes": ["daylight"],
   "extends": "coverage-complete",
   "run": "20261217T133200-6fbdf34",

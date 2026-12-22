@@ -2,7 +2,7 @@
   "frame": "coverage-anchor-unavailable",
   "view": "coverage",
   "board": "Coverage",
-  "shows": "A range whose selected run has no evidence: no totals, no forecast, run counts stay.",
+  "shows": "The selected run of a range has no evidence.",
   "themes": ["daylight"],
   "run": "20261217T133200-6fbdf34",
   "query": "last=10",

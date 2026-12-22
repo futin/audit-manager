@@ -2,7 +2,7 @@
   "frame": "file-unknown-shard",
   "view": "file",
   "board": "CoverageFile",
-  "shows": "A shard given this file left no transcript: “?” for lines with no other read, no hatch, no tint.",
+  "shows": "A shard given this file left no transcript: “?”, no hatch, no tint.",
   "themes": ["daylight","midnight"],
   "extends": "file-read",
   "run": "20261217T133200-6fbdf34",

@@ -2,7 +2,7 @@
   "frame": "next-differs",
   "view": "next",
   "board": "CoverageNext",
-  "shows": "A later run with the same inputs planned two files differently.",
+  "shows": "A later run planned two files differently.",
   "themes": ["daylight","midnight"],
   "extends": "next-available",
   "run": "20261217T133200-6fbdf34",

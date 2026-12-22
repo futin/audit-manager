@@ -2,7 +2,7 @@
   "frame": "file-commit-missing",
   "view": "file",
   "board": "CoverageFile",
-  "shows": "No code: commit-missing. Counts and tints stay; the folder picker is offered.",
+  "shows": "The audited commit is gone from the repo.",
   "themes": ["daylight"],
   "extends": "file-read",
   "run": "20261217T133200-6fbdf34",

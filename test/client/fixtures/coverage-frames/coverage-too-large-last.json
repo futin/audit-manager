@@ -2,7 +2,7 @@
   "frame": "coverage-too-large-last",
   "view": "coverage",
   "board": "Coverage",
-  "shows": "A range over the row limit, with a smaller one that fits.",
+  "shows": "A range over the row limit; a smaller one fits.",
   "themes": ["daylight"],
   "run": "20261217T133200-6fbdf34",
   "query": "last=10",

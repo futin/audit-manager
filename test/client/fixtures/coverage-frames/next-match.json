@@ -2,7 +2,7 @@
   "frame": "next-match",
   "view": "next",
   "board": "CoverageNext",
-  "shows": "A later deep run had the same inputs and planned the same.",
+  "shows": "The page: a later deep run had the same inputs and planned the same.",
   "themes": ["daylight"],
   "extends": "next-available",
   "run": "20261217T133200-6fbdf34",

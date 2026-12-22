@@ -2,7 +2,7 @@
   "frame": "coverage-range-rejected-run",
   "view": "coverage",
   "board": "Coverage",
-  "shows": "The same line when a missing run’s evidence was rejected.",
+  "shows": "A missing run whose evidence was rejected.",
   "themes": ["daylight"],
   "extends": "coverage-range-missing",
   "run": "20261217T133200-6fbdf34",

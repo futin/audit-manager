@@ -1,6 +1,6 @@
 # Mock audit — the board as currently designed
 
-Source: Design canvas "Audit Manager" (https://claude.ai/artifact/73RHR3qiY4fdzt16HzYzbD), its one page `Audit board — current`, canvas Version 27 (State and StateRunModal: version 1796911396-8e74, 2026-12-10; State, Run and Settings: version 1797268252-6527, 2026-12-14; the Coverage tab on State, Run and Trends: version 1797843754-06eb, 2026-12-21; Coverage, CoverageFile, CoverageNext and Run's reads tile: version 1797973126-220e, 2026-12-22). The
+Source: Design canvas "Audit Manager" (https://claude.ai/artifact/73RHR3qiY4fdzt16HzYzbD), its one page `Audit board — current`, canvas Version 27 (State and StateRunModal: version 1796911396-8e74, 2026-12-10; State, Run and Settings: version 1797268252-6527, 2026-12-14; the Coverage tab on State, Run and Trends: version 1797843754-06eb, 2026-12-21; Coverage, CoverageFile, CoverageNext and Run's reads tile: version 1797973545-36c3, 2026-12-22). The
 `.dc.html` files here are that page's boards; `html/` holds static renders of them, made by `node docs/design/render-mocks.mjs` (initial state, no
 interaction). This folder and the canvas always hold the latest design only; older versions live in git history and the canvas's version list.
 
@@ -111,7 +111,7 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | PS | State | run box on a provisional dimension | a green `Reached 100` | amber `Reached 100 · provisional`, state `provisional` (PS §/improve gate) |
 | PS | State | score row with the read note | `on N% of files` on one line, which pushes the depth pill and day past the card edge (dates clipped) | the read note wraps at its phrase boundary to at most two lines (the no-ledger note may break at every space, up to three tight lines); pill and day stay whole on the right, and drop together to a second line only when they cannot fit (ui-verify) |
 | AO | Coverage, CoverageFile, CoverageNext | all numbers, paths, runs and code | sample values for claude-agents-dashboard's deep run of 17 Dec, frame by frame from `test/client/fixtures/coverage-frames/` | live data from the evidence database through the read-only contract (AO §6) |
-| AO | Coverage, CoverageFile, CoverageNext, Run | the boards | many frames on one sheet, each with its id above it; a dashed line “… as in `<frame>`” stands for a part another frame draws | one view at a time; the id lines and the dashed lines are notes, not UI |
+| AO | Coverage, CoverageFile, CoverageNext, Run | the boards | whole pages first, then small strips under a heading that draw only the part a state changes, each frame with its id above it; a long list may be cut short | the strip's part in its place on the page, the rest as the page draws it; ids and headings are notes, not UI |
 | AO | Coverage, CoverageNext | lists | the first rows, then a dashed “N more loaded rows, not drawn here” | every loaded row (AO §6.4) |
 | AO | Coverage, CoverageFile, CoverageNext | header, run chip | the closed chip with ‹ › | it opens the Pickers board's single mode, offering deep runs that are not imported; the default anchor is the newest of them (AO §6.1) |
 | AO | CoverageFile | viewer | lines 2,674–2,712 of a 4,000-line file in a box as tall as they are | the whole file in virtualized rows, filling the viewport under the fixed toolbar and scrolling on its own (AO §6.4) |

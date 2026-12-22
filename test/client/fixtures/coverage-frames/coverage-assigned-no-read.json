@@ -2,7 +2,7 @@
   "frame": "coverage-assigned-no-read",
   "view": "coverage",
   "board": "Coverage",
-  "shows": "Assigned, not read open: the signal filters the list and adds its reason. The list is complete, so no “Show more”.",
+  "shows": "Assigned, not read open: the signal filters the list and adds its reason.",
   "themes": ["daylight"],
   "extends": "coverage-complete",
   "run": "20261217T133200-6fbdf34",

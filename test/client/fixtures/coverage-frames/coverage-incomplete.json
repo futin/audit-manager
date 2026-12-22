@@ -2,7 +2,7 @@
   "frame": "coverage-incomplete",
   "view": "coverage",
   "board": "Coverage",
-  "shows": "Two shards without a trace: amber banner, “≥”, no repeat percentage, unknown lines in the list.",
+  "shows": "The page with two shards without a trace: lower bounds and unknown lines.",
   "themes": ["daylight","midnight"],
   "run": "20261217T133200-6fbdf34",
   "query": "",

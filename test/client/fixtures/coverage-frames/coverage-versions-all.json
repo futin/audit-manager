@@ -2,7 +2,7 @@
   "frame": "coverage-versions-all",
   "view": "coverage",
   "board": "Coverage",
-  "shows": "All versions of a range: a version tag where a path has more than one.",
+  "shows": "All versions of a range: a tag where a path has more than one.",
   "themes": ["daylight"],
   "extends": "coverage-range",
   "run": "20261217T133200-6fbdf34",

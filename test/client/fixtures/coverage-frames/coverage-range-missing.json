@@ -2,7 +2,7 @@
   "frame": "coverage-range-missing",
   "view": "coverage",
   "board": "Coverage",
-  "shows": "Last 10 with two runs missing: amber pill, its line open, one run waiting.",
+  "shows": "Last 10 with two runs missing: amber pill with its line open, and the banner for a range.",
   "themes": ["daylight","midnight"],
   "run": "20261217T133200-6fbdf34",
   "query": "last=10",
