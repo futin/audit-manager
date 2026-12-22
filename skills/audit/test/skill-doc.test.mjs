@@ -315,6 +315,7 @@ test("§2 says what a dependency check that could not run leaves behind, and sto
   assert.match(stop, /trace\.mjs" end --launch "\$TRACE" --outcome failed --reason "<that message>"/);
   assert.match(stop, /state-owner\.mjs" cleanup --state "\$STATE" --token "\$TOKEN"/);
   assert.match(stop, /an empty `--dims` means every dimension/i);
+  assert.match(recon, /`dependencies was not measured`[^.]*(never|not) /);
 });
 
 test("a script-filed dimension has no auditor, no findings block to wait for, and its findings file and merge like the other keyed sources", () => {

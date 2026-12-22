@@ -243,6 +243,43 @@ describe("dependencies.mjs", { concurrency: 6 }, () => {
     assert.equal(runs[0].out.reason, "pnpm audit failed: [ERR_PNPM_FETCH] GET https://host/pkg: 401");
   });
 
+  test("no shape of credential reaches the file or the output, and what is left still says what failed", async () => {
+    const at = "ERR_PNPM_FETCH_401 GET https://reg.example.com/x";
+    const cases = [
+      [`${at}?token=S3CRETx: Unauthorized`, /reg\.example\.com\/x/],
+      [`${at} //reg.example.com/:_authToken=S3CRETx`, /reg\.example\.com\/x/],
+      [`${at} _auth="S3CRETx" _password = S3CRETx`, /reg\.example\.com\/x/],
+      [`${at} Authorization: Bearer S3CRETx`, /reg\.example\.com\/x/],
+      [`${at} authorization header was Basic S3CRETx`, /reg\.example\.com\/x/],
+      ['{"headers":{"authorization":"Bearer S3CRETx"},"token":"S3CRETx"} refused', /refused/],
+      ["GET https://user:S3/CRETx@host.example/pkg: 401", /https:\/\/host\.example\/pkg: 401/],
+      ["GET https://user:12/S3CRETx@host.example/pkg: 401", /https:\/\/host\.example\/pkg: 401/],
+      ["GET https://S3CRETx@host.example/pkg: 401", /https:\/\/host\.example\/pkg: 401/],
+      [`bad token npm_S3CRETx${"a".repeat(30)} given`, /given/],
+    ];
+    const answers = cases.flatMap(([line, keeps]) => [
+      [{ stderr: `${line}\n` }, keeps],
+      [{ stdout: JSON.stringify({ error: { code: "X", message: line } }) }, keeps],
+    ]);
+    // A few at a time: each case is a node process that starts the fake pnpm four times.
+    for (let i = 0; i < answers.length; i += 7) {
+      await Promise.all(
+        answers.slice(i, i + 7).map(async ([answer, keeps]) => {
+          const r = await run(fixture(), { pnpm: { audit: [{ ...answer, exit: 1 }] } });
+          assert.equal(r.out.status, "not-checked");
+          assert.doesNotMatch(r.text + r.stdout + r.stderr, /S3|CRETx/, JSON.stringify(answer));
+          assert.match(r.out.reason, keeps);
+        }),
+      );
+    }
+  });
+
+  test("a URL without credentials keeps its port and its scoped package", async () => {
+    const line = "GET http://localhost:4873/@scope/pkg: Not Found - 404";
+    const r = await run(fixture(), { pnpm: { audit: [{ stderr: `${line}\n`, exit: 1 }] } });
+    assert.equal(r.out.reason, `pnpm audit failed: ${line}`);
+  });
+
   test("an unsupported or missing lockfile never starts pnpm", async () => {
     const old = await run(fixture({ lock: "lockfileVersion: '6.0'\n" }));
     notChecked(old, "unsupported pnpm-lock.yaml (6.0)");

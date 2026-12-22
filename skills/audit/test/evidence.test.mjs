@@ -72,6 +72,7 @@ function world(t, { tier = "deep", reads = READS, name = "run-a", dims = ["bugs"
   assert.ok(claim.ok, "fixture: the state is claimed");
   fs.writeFileSync(path.join(state, "manifest.json"), JSON.stringify({ repo, tier, dimensions: dims }));
   fs.writeFileSync(path.join(state, "census.json"), node("census.mjs", [repo]));
+  if (dims.includes("dependencies")) fs.writeFileSync(path.join(state, "dependencies.json"), JSON.stringify({ status: "ran", findings: [], notCovered: [] }));
   node("scope.mjs", [repo, "--state", state, "--tier", tier, "--dims", dims.join(",")]);
   node("reconcile.mjs", ["--state", state]);
   fs.writeFileSync(path.join(state, "conventions.md"), "- plain ESM\n");

@@ -575,3 +575,29 @@ test("template hashes: the audited dimensions keep theirs when a script dimensio
     dependencies: templateHash(DIM_MD, "dependencies"),
   });
 });
+
+test("CLI: a script dimension that was not measured is refused, so a check that never ran cannot score as clean", () => {
+  const { dir } = makeRepo(PNPM);
+  const scope = (result, dims = ["--dims", "bugs,dependencies"]) => {
+    const state = fs.mkdtempSync(path.join(os.tmpdir(), "audit-state-"));
+    if (result !== null) fs.writeFileSync(path.join(state, "dependencies.json"), result);
+    const r = spawnSync(process.execPath, [SCOPE_CLI, dir, "--state", state, "--tier", "quick", ...dims], { encoding: "utf8" });
+    return { ...r, wrote: fs.existsSync(path.join(state, "scope.json")) };
+  };
+  const refused = [
+    [scope(null), "no dependencies.json"],
+    [scope("{"), "no dependencies.json"],
+    [scope(JSON.stringify({ status: "not-checked", reason: "pnpm audit timed out" })), "not checked: pnpm audit timed out"],
+    [scope(null, []), "no dependencies.json"],
+  ];
+  for (const [r, cause] of refused) {
+    assert.equal(r.status, 2, r.stderr);
+    assert.ok(r.stderr.startsWith(`dependencies was not measured (${cause}): `), r.stderr);
+    assert.equal(r.wrote, false);
+  }
+  const ran = scope(JSON.stringify({ status: "ran", findings: [], notCovered: [] }));
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.equal(ran.wrote, true);
+  const without = scope(null, ["--dims", "bugs"]);
+  assert.equal(without.status, 0, without.stderr);
+});

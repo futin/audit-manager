@@ -454,7 +454,16 @@ test("isAuditShape: an object with an object of readable advisories", () => {
 });
 
 test("isOutdatedShape: an object of rows with a latest; an empty one means nothing behind", () => {
-  for (const bad of [[], null, { error: {} }, { a: {} }, { a: null }, { a: { latest: 1 } }]) assert.equal(isOutdatedShape(bad), false, JSON.stringify(bad));
+  const bad = [[], null, { error: {} }, { a: {} }, { a: null }, { a: "1.0.0" }, { a: { latest: 1 } }, { a: { latest: null, wanted: "1.0.0" } }];
+  for (const value of bad) assert.equal(isOutdatedShape(value), false, JSON.stringify(value));
   assert.equal(isOutdatedShape({}), true);
   assert.equal(isOutdatedShape({ a: row("1.0.0") }), true);
+});
+
+test("a row without a latest, as pnpm prints for a git dependency with no node_modules, is a valid shape and neither behind nor deprecated", () => {
+  const outdated = { gitdep: { wanted: "https://codeload.example/x/tar.gz/abc", isDeprecated: false }, a: row("2.0.0") };
+  assert.equal(isOutdatedShape(outdated), true);
+  const finding = only(build({ ".": { prod: { gitdep: "https://codeload.example/x/tar.gz/abc", a: "1.0.0" } } }, { outdated }));
+  assert.equal(finding.key, "deps-behind");
+  assert.doesNotMatch(JSON.stringify(finding), /gitdep|undefined/);
 });

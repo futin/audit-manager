@@ -81,8 +81,23 @@ function errorLine({ status, stdout, stderr }) {
   return lines.find((line) => !/^\[?WARN\b/.test(line)) ?? lines[0] ?? `exit ${status}`;
 }
 
-/** `line` as it may be kept in a committed report: no `user:password@` in a URL, then cut to length. */
-const publicLine = (line) => line.replace(/(\w:\/\/)[^\s/?#]*@/g, "$1").slice(0, LINE_SHOWN);
+/**
+ * What a registry credential looks like in an error line, each with its replacement. They overlap on purpose: losing a harmless word costs nothing, and the
+ * line ends up in a committed report. In a URL everything up to the last `@` goes when a `:` opens a password (which may hold an unencoded `/`), except a
+ * port followed by a scoped package (`localhost:4873/@scope/pkg`).
+ */
+const CREDENTIALS = [
+  [/(\w:\/\/)[^\s/:@]*:(?!\d+\/(?:[^\s@]*\/)?@)\S*@/g, "$1"],
+  [/(\w:\/\/)[^\s/?#]*@/g, "$1"],
+  [/(\w:\/\/[^\s?]*)\?\S*/g, "$1"],
+  [/([\w-]*(?:auth|token|passw(?:or)?d|secret|api-?key)[\w-]*["']?\s*=\s*)\S+/gi, "$1***"],
+  [/((?:\b|_)(?:authorization|authToken|auth|password|token)["']?:\s*["']?)(?:(?:Bearer|Basic)\s+)?[^\s"',}]+/gi, "$1***"],
+  [/\b(Bearer|Basic)\s+[^\s"',}]+/gi, "$1 ***"],
+  [/\bnpm_[A-Za-z0-9]{20,}/g, "***"],
+];
+
+/** `line` as it may be kept in a committed report: without credentials, then cut to length. */
+const publicLine = (line) => CREDENTIALS.reduce((text, [shape, shown]) => text.replace(shape, shown), line).slice(0, LINE_SHOWN);
 
 /**
  * Runs `pnpm <args>` and returns what `read` makes of its output. `read` answers undefined for a failure, which is tried once more, and throws NotChecked for

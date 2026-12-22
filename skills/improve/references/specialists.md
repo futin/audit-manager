@@ -185,7 +185,7 @@ Before the round's step 4, both hold:
 
       STATE=$(mktemp -d) && node "$CLAUDE_SKILL_DIR/../audit/dependencies.mjs" <worktree> --state "$STATE" --trusted
 
-  Its last line reads `dependencies: ran, <n> findings`, and `$STATE/dependencies.json` lists the keys. A key still filed: fix it further, or undo the fix
-  and record the finding `skipped` with why.
+  Give that Bash call an explicit `timeout` of 300000 ms: with its retries it can take about 250 s. Its last line reads `dependencies: ran, <n> findings`, and
+  `$STATE/dependencies.json` lists the keys. A key still filed: fix it further, or undo the fix and record the finding `skipped` with why.
 
 When that run could not check (`dependencies: not checked: <cause>`), the fixes are unproven: end without round.json, naming the cause.

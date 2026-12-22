@@ -344,7 +344,8 @@ stop.
 
     node "$CLAUDE_SKILL_DIR/scope.mjs" <manifest repo> --state "$STATE" --tier <quick|deep> --dims <manifest dimensions, comma-separated> [--full]
 
-`--dims` leaves out a `dependencies` that was not checked (above).
+`--dims` leaves out a `dependencies` that was not checked (above). `scope.mjs` refuses it otherwise (exit 2, `dependencies was not measured`), and never
+writes `scope.json` then: when `dependencies.json` is missing, run the check; when it says `not-checked`, follow the rule above.
 
 `--full` only when the `full` token was typed. It reads `$STATE/census.json` and `<repo>/audits/coverage.json` and writes `$STATE/scope.json`: the
 `runId`, `commit`, `git` (the version hash scheme: true in any git work tree, even before its first commit), `date` and `dirty`; `versions`, `bytes` and `lines` of every captured file; `tpl`, `scopePath`; and `dims`, per dimension a `mode` (`delta` or `full`), a

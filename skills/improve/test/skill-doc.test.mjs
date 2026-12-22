@@ -272,6 +272,7 @@ test("the dependencies section pins its fix order, the majors rule, the ignore r
   assert.ok(deps.includes("pnpm install --frozen-lockfile"));
   assert.match(deps, /dependencies\.mjs[^]*new state directory/i);
   assert.match(deps, /could not check[^]*without `?round\.json/i);
+  assert.match(deps.slice(deps.indexOf("Done check")), /`timeout` of 300000/);
 });
 
 test("step 1 trusts both scripts, and a dependency check that could not run ends the round without round.json, naming the cause", () => {

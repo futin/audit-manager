@@ -33,9 +33,14 @@ export function isAuditShape(value) {
   );
 }
 
-/** Whether `value` is what `pnpm outdated --format json` prints: rows by package name, each with its `latest`. `{}` means nothing is behind. */
+/**
+ * Whether `value` is what `pnpm outdated --format json` prints: rows by package name, each with its `latest`. `{}` means nothing is behind. pnpm leaves
+ * `latest` out for a dependency the registry does not serve (git, tarball) when `node_modules` is missing or stale; its `wanted` tells such a row from
+ * an unknown object.
+ */
 export function isOutdatedShape(value) {
-  return isObject(value) && Object.values(value).every((row) => isObject(row) && typeof row.latest === "string");
+  const isRow = (row) => isObject(row) && typeof (row.latest === undefined ? row.wanted : row.latest) === "string";
+  return isObject(value) && Object.values(value).every(isRow);
 }
 
 // ── versions ────────────────────────────────────────────────────────────────

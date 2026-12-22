@@ -402,6 +402,16 @@ export function readTestsOverride(state) {
   }
 }
 
+/** Why the script dimension `dim` has no measurement in this run's state (`<dim>.json`), or null when it has one. */
+function unmeasured(stateDir, dim) {
+  try {
+    const result = JSON.parse(fs.readFileSync(path.join(stateDir, `${dim}.json`), "utf8"));
+    return result.status === "ran" ? null : `not checked: ${result.reason}`;
+  } catch {
+    return `no ${dim}.json`;
+  }
+}
+
 async function main(argv) {
   const parsed = parseCli(argv, { state: { type: "string" }, tier: { type: "string" }, dims: { type: "string" }, full: { type: "boolean" } });
   const args = parsed && { positional: parsed.positionals, flags: parsed.values };
@@ -421,6 +431,13 @@ async function main(argv) {
   const bad = dims.filter((d) => !DIMENSIONS.includes(d));
   if (bad.length > 0) {
     process.stderr.write(`unknown dimension(s): ${bad.join(", ")}\n${usage}\n`);
+    return 2;
+  }
+  // No auditor reads for these, so one that was never measured would go on to be graded from zero findings: a perfect score for a check that did not run.
+  for (const dim of dims.filter(isScriptDim)) {
+    const cause = unmeasured(args.flags.state, dim);
+    if (cause === null) continue;
+    process.stderr.write(`${dim} was not measured (${cause}): run its check first, or leave it out of --dims and name the dimensions that remain\n`);
     return 2;
   }
   const censusFile = path.join(args.flags.state, "census.json");
