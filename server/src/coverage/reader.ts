@@ -7,8 +7,8 @@ import type { LoopRec } from '../../../shared/run-box';
 import type { Sql } from '../db/sql';
 import { type EvidenceSchemaModule, loadSkill, type Skill } from '../skill/skill';
 import { lstatOrNull, readRegular } from './ingest';
-import { evidenceRows, type LoopLink, loopLinks, storedRuns } from './queries';
-import type { RunFacts, SelectedFacts } from './signals';
+import { evidenceRows, type LoopLink, loopLinks, type StoredRun, storedRuns } from './queries';
+import type { EvidenceRows, RunFacts, SelectedFacts } from './signals';
 
 /** From a registered row's reports to the facts the aggregation reads (audit-observability spec §3.3 step 5 and §5). */
 
@@ -182,6 +182,9 @@ const verification = (runs: RunFacts[]) => {
   return anchor?.state === 'ingested' ? `node "$AUDIT/verify-preview.mjs" . --evidence ${anchor.evidence.run.e}` : null;
 };
 
+/** How much of each matched run's evidence to read; all of it by default. */
+export type Load = (t: Sql, contract: EvidenceSchemaModule, runs: StoredRun[]) => Promise<Map<string, EvidenceRows>>;
+
 /**
  * The selected runs and their evidence, read in one read-only transaction that is over, its client released, when this resolves. Evidence joins a report
  * only on project, scope, evidence id, run id and commit. Null when `range.loop` names no loop that holds the anchor.
@@ -191,7 +194,8 @@ export async function readFacts(
   context: CoverageContext,
   range: CoverageRange,
   states: PackageStates,
-  local: LocalLoop[]
+  local: LocalLoop[],
+  load: Load = evidenceRows
 ): Promise<(SelectedFacts & { held: Held | null }) | null> {
   const { evidence: contract, parseReportName } = await loadSkill();
   const read = await sql.tx(async (t) => {
@@ -208,7 +212,7 @@ export async function readFacts(
     const matched = slots.map(({ report }) =>
       report ? stored.find((r) => r.e === report.evidenceId && r.run_id === report.runId && r.commit_sha === report.commit) : undefined
     );
-    const evidence = await evidenceRows(t, contract, matched.filter((r) => r !== undefined));
+    const evidence = await load(t, contract, matched.filter((r) => r !== undefined));
     return { loops, slots, evidence, matched };
   });
   if (!read) return null;

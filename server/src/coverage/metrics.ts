@@ -130,7 +130,7 @@ function isComplete(runs: RunFacts[], filters: CoverageFilters): boolean {
   });
 }
 
-function selectedShards(rows: EvidenceRows, filters: CoverageFilters) {
+export function selectedShards(rows: EvidenceRows, filters: CoverageFilters) {
   const agent = filters.agent === undefined ? null : rows.agents.find((a) => a.agent_id === filters.agent);
   if (filters.agent !== undefined && !agent) return [];
   const dim = agent ? agent.dim : filters.dim;
@@ -275,12 +275,16 @@ function dimensionRows(run: Ingested, filters: CoverageFilters): DimensionDto[] 
     });
 }
 
-/** The saved next-run preview in counts; null counts when none was saved, never zeros. */
-function previewOf(rows: EvidenceRows): PreviewSummary {
+/** The dimensions of the next plan that have a forecast: a census-only one dispatches nobody, and nobody knows whether one of unknown status does. */
+export function forecastDims(rows: EvidenceRows) {
   const suppressed = suppressedDims(rows, 'next');
-  // Nobody knows whether such a dimension dispatches, so it has no forecast.
   const unknown = new Set(rows.dimensions.filter((d) => d.phase === 'next' && d.census_only === null).map((d) => d.dim));
-  const kept = (dim: string) => !suppressed.has(dim) && !unknown.has(dim);
+  return { unknown, kept: (dim: string) => !suppressed.has(dim) && !unknown.has(dim) };
+}
+
+/** The saved next-run preview in counts; null counts when none was saved, never zeros. */
+export function previewOf(rows: EvidenceRows): PreviewSummary {
+  const { unknown, kept } = forecastDims(rows);
   const saved = rows.decisions.filter((d) => d.phase === 'next');
   const next = saved.filter((d) => kept(d.dim));
   const shards = rows.shards.filter((s) => s.phase === 'next' && kept(s.dim)).length;
@@ -296,14 +300,14 @@ function previewOf(rows: EvidenceRows): PreviewSummary {
 }
 
 /** Whether the version mode lists a file. One with no confirmed version is run-local: not one of the anchor's versions, but not an older one either. */
-function listedBy(filters: CoverageFilters, anchor: Ingested | null): (path: string | null, sha: string | null) => boolean {
+export function listedBy(filters: CoverageFilters, anchor: Ingested | null): (path: string | null, sha: string | null) => boolean {
   if (filters.versions === 'all' || !anchor) return () => true;
   const keys = new Set(anchor.evidence.files.filter(isConfirmed).map(versionKey));
   return (path, sha) => sha === null || keys.has(`${path}\0${sha}`);
 }
 
 /** The signals the header filters and the version mode leave; one about a whole run, or not attributable to one shard, stays. */
-function displayed(found: Signal[], filters: CoverageFilters, anchor: Ingested | null, listed: ReturnType<typeof listedBy>): Signal[] {
+export function displayed(found: Signal[], filters: CoverageFilters, anchor: Ingested | null, listed: ReturnType<typeof listedBy>): Signal[] {
   const agent = filters.agent === undefined ? null : anchor?.evidence.agents.find((a) => a.agent_id === filters.agent);
   const dim = agent ? (agent.dim ?? undefined) : filters.dim;
   const shard = agent ? shardOf(agent) : filters.shard;
@@ -315,22 +319,30 @@ function displayed(found: Signal[], filters: CoverageFilters, anchor: Ingested |
   });
 }
 
-export function summarize(facts: SelectedFacts, filters: CoverageFilters): CoverageSummary {
+/** What every response says about its selection: which runs have evidence, whether the anchor can be compared, and the status they add up to. */
+export function frame(facts: SelectedFacts, filters: CoverageFilters) {
   const runs = distinctRuns(facts.runs);
   const ingested = runs.filter((r): r is Ingested => r.state === 'ingested');
   const last = runs[runs.length - 1];
   const anchor = last?.state === 'ingested' ? last : null;
   const comparable = anchor !== null || (filters.versions === 'all' && ingested.length > 0);
   const complete = isComplete(runs, filters);
-  const selection = select(comparable ? ingested : [], anchor, filters);
-  const listed = listedBy(filters, anchor);
-  const found = displayed(signals(facts), filters, anchor, listed);
   const missing: MissingRun[] = runs.flatMap((r) =>
     r.state === 'ingested'
       ? []
       : [{ runId: r.runId, round: r.round ?? null, file: r.file ?? null, state: r.state, code: r.state === 'rejected' ? r.code : null }],
   );
   const status: CoverageStatus = anchor ? (complete ? 'ok' : 'partial') : last && last.state !== 'ingested' ? last.state : 'missing';
+  const code = last?.state === 'rejected' ? last.code : null;
+  return { runs, ingested, anchor, comparable, complete, missing, status, code };
+}
+
+export function summarize(facts: SelectedFacts, filters: CoverageFilters): CoverageSummary {
+  const { runs, ingested, anchor, comparable, complete, missing, status, code } = frame(facts, filters);
+  const last = runs[runs.length - 1];
+  const selection = select(comparable ? ingested : [], anchor, filters);
+  const listed = listedBy(filters, anchor);
+  const found = displayed(signals(facts), filters, anchor, listed);
   const versions = [...selection.versionsOf.values()];
 
   // A shard with no evidence has a cost nobody can see.
@@ -341,7 +353,7 @@ export function summarize(facts: SelectedFacts, filters: CoverageFilters): Cover
 
   return {
     status,
-    code: last?.state === 'rejected' ? last.code : null,
+    code,
     update: anchor?.update ?? null,
     anchorRunId: last?.runId ?? null,
     runs: { included: ingested.map((r) => r.runId), missing },

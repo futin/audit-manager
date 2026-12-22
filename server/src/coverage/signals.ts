@@ -18,6 +18,7 @@ export type DimensionRow = {
 };
 export type DecisionRow = {
   phase: string; dim: string; file_id: number; initial_reason?: string | null; bucket?: string | null; cause?: string | null; grep_hit?: boolean | null;
+  baseline_state?: string | null;
   budget_units?: number | null; prior_kind?: string | null; prior_run?: string | null; prior_version?: string | null; resulting_kind?: string | null;
   resulting_run?: string | null; ledger_lines?: number | null; expected_disposition?: string | null; exception_code?: string | null;
 };

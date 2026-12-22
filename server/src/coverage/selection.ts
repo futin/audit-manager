@@ -10,11 +10,11 @@ import {
 
 export type Ingested = Extract<RunFacts, { state: 'ingested' }>;
 /** One included fragment with the grouping keys of the four repeat parts. */
-type Fragment = { lo: number; hi: number; agent: string; group: string; run: string; call: string };
+type Fragment = { lo: number; hi: number; agent: string; group: string; run: string; call: string; confidence: 'observed' | 'inferred' };
 /** The reads of one file (a version, or a run-local file whose version is unconfirmed). */
-export type Reads = { path: string; lines: number; fragments: Fragment[]; calls: Set<string> };
+export type Reads = { path: string; lines: number; fragments: Fragment[]; calls: Set<string>; runs: Set<string> };
 
-const newReads = (file: FileRow): Reads => ({ path: file.path, lines: file.lines ?? 0, fragments: [], calls: new Set() });
+const newReads = (file: FileRow): Reads => ({ path: file.path, lines: file.lines ?? 0, fragments: [], calls: new Set(), runs: new Set() });
 function entry(map: Map<string, Reads>, key: string, file: FileRow): Reads {
   let found = map.get(key);
   if (!found) map.set(key, (found = newReads(file)));
@@ -64,7 +64,7 @@ export function inSelection(a: AgentRow, f: CoverageFilters): boolean {
 }
 
 /** The files a run has in scope: the ones the dimension decided on, or everything scoped. */
-function scopeOf(rows: EvidenceRows, dim: string | undefined): FileRow[] {
+export function scopeOf(rows: EvidenceRows, dim: string | undefined): FileRow[] {
   if (dim === undefined) return rows.files.filter((f) => f.inventory_state === 'scoped');
   const decided = new Set(rows.decisions.filter((d) => d.phase === 'actual' && d.dim === dim).map((d) => d.file_id));
   return rows.files.filter((f) => decided.has(f.file_id));
@@ -152,9 +152,14 @@ export function select(runs: Ingested[], anchor: Ingested | null, filters: Cover
           if (s.lo > hi) continue;
           const call = `${id} ${s.tool_id}`;
           into.calls.add(call);
-          into.fragments.push({ lo: s.lo, hi, agent: id, group: `${run.runId} ${agent.dim} ${agent.role}`, run: run.runId, call });
+          into.runs.add(run.runId);
+          const confidence = s.confidence === 'observed' ? 'observed' : 'inferred';
+          into.fragments.push({ lo: s.lo, hi, agent: id, group: `${run.runId} ${agent.dim} ${agent.role}`, run: run.runId, call, confidence });
         }
-        for (const toolId of empty.get(fileId) ?? []) into.calls.add(`${id} ${toolId}`);
+        for (const toolId of empty.get(fileId) ?? []) {
+          into.calls.add(`${id} ${toolId}`);
+          into.runs.add(run.runId);
+        }
         if (isConfirmed(file) && scope.has(versionKey(file))) {
           agents.add(id);
           runIds.add(run.runId);

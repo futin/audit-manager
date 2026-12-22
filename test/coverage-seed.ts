@@ -46,3 +46,37 @@ export function batch(e: string, runId: string, run: Record<string, unknown> = {
     issues: [],
   };
 }
+
+export const INPUTS = 'a'.repeat(64);
+
+/** The rows of a saved plan of `batch`'s two files: `src/a.js` sampled (it was read before), `src/b.js` still unread, both in shard 1, 10 units each. */
+export function planRows(phase: 'actual' | 'next'): Batch {
+  return {
+    dimensions: [{ phase, dim: 'bugs', mode: 'full', census_only: false }],
+    decisions: [
+      { phase, dim: 'bugs', file_id: 1, bucket: 'sample', initial_reason: 'sample', prior_kind: 'read', budget_units: 10 },
+      { phase, dim: 'bugs', file_id: 2, bucket: 'unread', initial_reason: 'unread', budget_units: 10 },
+    ],
+    shards: [{ phase, dim: 'bugs', k: 1 }],
+    assignments: [1, 2].map((file_id) => ({ phase, dim: 'bugs', k: 1, file_id, position: file_id })),
+  };
+}
+
+/** `batch` with the next-run preview saved at its end, and this run's ledger outcome on its actual decisions. */
+export function previewed(e: string, runId: string, run: Record<string, unknown> = {}): Batch {
+  const facts = batch(e, runId, { next_inputs: INPUTS, ...run });
+  facts.decisions = facts.decisions.map((d, i) => ({
+    ...d, initial_reason: 'first_review', expected_disposition: i ? 'absent' : 'read', resulting_kind: i ? null : 'read', ledger_lines: i ? 0 : 10,
+  }));
+  const next = planRows('next');
+  for (const table of ['dimensions', 'decisions', 'shards', 'assignments']) facts[table] = [...facts[table], ...next[table]];
+  return facts;
+}
+
+/** A later run whose own plan is `planRows('actual')`, planned from inputs `inputs`; `edit` changes the plan before it is stored. */
+export function later(e: string, runId: string, inputs = INPUTS, edit: (plan: Batch) => void = () => {}): Batch {
+  const facts = batch(e, runId, { actual_inputs: inputs });
+  const plan = planRows('actual');
+  edit(plan);
+  return { ...facts, ...plan };
+}
