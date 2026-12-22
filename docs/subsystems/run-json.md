@@ -197,7 +197,7 @@ Five optional fields, absent on records written before them:
 |---|---|---|
 | `scope.json` | `scope.mjs` (§2) | header ids, `mode`, buckets, cited versions |
 | `coverage-stats.json` | `record.mjs --dry-run` (§6) | buckets from `dispatched` on |
-| `priors-routed.json` | `reconcile.mjs` (§3b) | `firstSeen`; every routed id must appear in `findings`, or `runjson.mjs` refuses to write |
+| `priors-routed.json` | `reconcile.mjs` (§3b) | `firstSeen`; every routed id must appear in `findings` once: `runjson.mjs` refuses to write a run that drops one or repeats one |
 | `findings.json` | orchestrator (§4) | `findings`, counts |
 | `grades.json` | `grade.mjs` (§5) | `score`, `grade`, `note`, `overall`, `overallScore`, `heldBy` |
 | `census.json` | `census.mjs` (§1) plus the orchestrator's `stamps` | `census`, and each dimension's `scope` file list for `state.dims[dim].changedSince` |

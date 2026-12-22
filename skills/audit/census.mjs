@@ -636,13 +636,19 @@ function findDataFiles(repoPath) {
       if (entry.isDirectory()) {
         if (!DIR_SKIP.has(entry.name) && !DATA_DIR_SKIP.has(entry.name)) walk(abs, depth + 1);
       } else if (entry.isFile() && DATA_FILE_RE.test(entry.name)) {
+        let bytes;
+        try {
+          bytes = fs.statSync(abs).size;
+        } catch {
+          continue; // Gone (or unreadable) since the readdir: leave it out, like an unreadable directory.
+        }
         let walBytes = 0;
         try {
           walBytes = fs.statSync(`${abs}-wal`).size;
         } catch {
           // No sidecar: WAL off, or checkpointed and removed.
         }
-        found.push({ path: toPosix(path.relative(repoPath, abs)), bytes: fs.statSync(abs).size, walBytes });
+        found.push({ path: toPosix(path.relative(repoPath, abs)), bytes, walBytes });
       }
     }
   }

@@ -153,6 +153,30 @@ test("CLI refuses a run that drops a routed prior finding", () => {
   assert.equal(fs.existsSync(fx.out), false);
 });
 
+/** Appends findings carrying `priorId` to the fixture's findings.json. */
+function addPriorFindings(fx, priorId, count) {
+  const file = path.join(fx.state, "findings.json");
+  const findings = JSON.parse(fs.readFileSync(file, "utf8"));
+  const base = findings.find((f) => f.priorId === priorId);
+  for (let i = 0; i < count; i++) findings.push({ ...base, line: 100 + i });
+  fs.writeFileSync(file, JSON.stringify(findings));
+}
+
+test("CLI refuses a run whose findings repeat a priorId — exit 1, the id named once, nothing written", () => {
+  for (const extra of [1, 2]) {
+    const fx = stateFixture();
+    addPriorFindings(fx, "F-old-3", extra);
+    const r = runCli(fx);
+    assert.equal(r.status, 1, `${extra + 1} findings on F-old-3`);
+    assert.match(r.stderr, /priorId used by more than one finding: F-old-3\n/);
+    assert.equal(r.stderr.split("F-old-3").length - 1, 1, r.stderr);
+    assert.equal(fs.existsSync(fx.out), false);
+  }
+  const ok = stateFixture();
+  assert.equal(runCli(ok).status, 0, "one finding per prior still writes");
+  assert.equal(fs.existsSync(ok.out), true);
+});
+
 test("CLI: an --out committed as a symlink to a file outside the repo is refused — exit 1, nothing written, the outside file unchanged (#120)", () => {
   const fx = stateFixture();
   const outside = path.join(path.dirname(fx.state), "outside.txt");

@@ -111,11 +111,11 @@ function judgeRunIds(repo, [oursRef, theirsRef], clashing) {
   const added = new Set();
   for (const [side, ref] of [["ours", oursRef], ["theirs", theirsRef], ["base", base]]) {
     if (ref === null) continue;
-    const addedHere = new Set(side === "base" ? [] : jsonNames(git(repo, ["diff", "--name-only", "--diff-filter=A", ...(base ? [base] : ["4b825dc642cb6eb9a060e54bf8d69288fbf2e904"]), ref, "--", "audits"])));
+    const addedHere = new Set(side === "base" ? [] : jsonNames(git(repo, ["diff", "--name-only", "--relative", "--diff-filter=A", ...(base ? [base] : ["4b825dc642cb6eb9a060e54bf8d69288fbf2e904"]), ref, "--", "audits"])));
     for (const rel of jsonNames(git(repo, ["ls-tree", "-r", "--name-only", ref, "--", "audits"]))) {
       let run;
       try {
-        run = JSON.parse(git(repo, ["show", `${ref}:${rel}`]));
+        run = JSON.parse(git(repo, ["show", `${ref}:./${rel}`]));
       } catch {
         continue;
       }

@@ -55,6 +55,16 @@ test("readLedgerAt: the ledger at a ref; null when the ref has none; a Refusal w
   assert.throws(() => readLedgerAt(dir, "HEAD"), (err) => err instanceof Refusal && err.message === "audits/coverage.json at HEAD is not valid JSON");
 });
 
+test("readLedgerAt, audited repo in a subfolder of the git repo: the committed ledger; null when the ref has none", () => {
+  const ledger = L({ "x.ts": { bugs: e({}) } }, { R1: row });
+  const top = repoWith({ "app/x.ts": "x\n", "app/audits/coverage.json": serializeLedger(ledger) });
+  const dir = path.join(top, "app");
+  assert.deepEqual(readLedgerAt(dir, "main"), ledger);
+  git(top, "rm", "-q", "app/audits/coverage.json");
+  git(top, "commit", "-q", "-m", "drop");
+  assert.equal(readLedgerAt(dir, "HEAD"), null);
+});
+
 test("mergeSides: equals mergeLedgers of both sides with the default side first", () => {
   const dir = repoWith({ "x.ts": "x\n", "y.ts": "y\n" });
   const def = L({ "x.ts": { docs: e({ run: "RD", tpl: "from-default" }) } }, { RD: row });

@@ -778,7 +778,7 @@ or Minor), refuted ones, and every prior finding from `priors-routed.json` in it
 | `key` | script-filed findings only (`docs-sync:<doc path>`, `docs-budget:<doc path>`, `tests-sync:<path>`) — never set it by hand |
 
 Every id in `priors-routed.json` must appear as a `priorId` exactly once — after the merge below, not before it: step 6's `runjson.mjs` refuses to
-write a run that drops one. When dedupe
+write a run that drops one or repeats one. When dedupe
 folds two prior findings into one, that finding takes the first one's id in `priors-routed.json` order, and the other is written as its own
 `still-open` entry with its prior fields and `priorId`.
 
