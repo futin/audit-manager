@@ -36,6 +36,8 @@ const refusal = (code: keyof typeof REFUSALS) => new ServiceUnavailableException
 const isBusy = (err: unknown) =>
   (err as { code?: unknown })?.code === '57014' || isReadTimeout(err) || (err as Error | undefined)?.message === 'timeout exceeded when trying to connect';
 
+const noSuchFile = () => new NotFoundException({ message: 'No such file version.', code: ERROR_CODES.noSuchFile });
+
 const SLOW_SOURCE = 'Reading the source took too long. Retry shortly.';
 
 const isDefault = (range: CoverageRange, f: CoverageFilters) =>
@@ -117,8 +119,20 @@ export class CoverageService {
     if (!sql) return { ...unread(query), ...UNSUPPORTED };
     const load: Load = (t, contract, runs) =>
       evidenceRows(t, contract, runs, runs.some((r) => r.e === query.e) ? ofFile(contract, query.e, query.fileId) : NO_FILE);
-    const facts = await this.facts(sql, context, range, signal, load, this.cap());
-    if (facts.refused) return { ...unread(query), ...tooLargeAnswer(facts.refused.tooLarge) };
+    // Over the limit nothing is loaded, but a key that names nothing is still a 404: one record says whether it does, and gives the path.
+    let named: { path: string } | null = null;
+    const refused: Cap['refused'] = async (t, contract, runs) => {
+      if (runs.some((r) => r.e === query.e)) named = await storedFile(t, contract, query.e, query.fileId);
+      // The anchor's own key while the anchor has no evidence names a known run, with no path to give.
+      else if (context.reports.find((r) => r.runId === context.runId)!.evidenceId === query.e) named = { path: '' };
+    };
+    const facts = await this.facts(sql, context, range, signal, load, { ...this.cap(), refused });
+    if (facts.refused) {
+      // Assigned inside `refused`, which the compiler cannot follow.
+      const known = named as { path: string } | null;
+      if (!known) throw noSuchFile();
+      return { ...unread(query), ...tooLargeAnswer(facts.refused.tooLarge), path: known.path };
+    }
     const found = await this.work(() => this.aggregator.file(facts, filters, query, signal));
     return found ?? { ...unread(query), ...this.notIngested(context, facts, query.e) };
   }
@@ -165,7 +179,7 @@ export class CoverageService {
     if (anchor.state !== 'ingested' && context.reports.find((r) => r.runId === context.runId)!.evidenceId === e) {
       return { status: anchor.state, code: anchor.state === 'rejected' ? anchor.code : null };
     }
-    throw new NotFoundException({ message: 'No such file version.', code: ERROR_CODES.noSuchFile });
+    throw noSuchFile();
   }
 
   /** The anchor's saved plan alone, and the earliest later run of the row planned from the same inputs. */

@@ -1,4 +1,5 @@
-import { rmSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { PGlite } from '@electric-sql/pglite';
 import request from 'supertest';
@@ -129,6 +130,28 @@ describe('the row limit', () => {
     }
   });
 
+  it('counts a loop by its own rounds, which `last` does not select', async () => {
+    const files = [1, 2, 3, 4, 5].map((n) => ({ file: `2026-12-0${n}-audit.json`, run: deep(n) }));
+    rmSync(repo, { recursive: true });
+    repo = makeRepo(home, 'repo', files);
+    // Rounds are reports 1, 3 and 5; 2 and 4 are other deep runs between them, and 4 is large.
+    const loopId = '20261205T090000-bugs-abc1234';
+    mkdirSync(join(home, 'improve', loopId), { recursive: true });
+    const rounds = [1, 3, 5].map((n, i) => ({ n: i + 1, run: files[n - 1].file }));
+    writeFileSync(join(home, 'improve', loopId, 'loop.json'), JSON.stringify({ schema: 1, repo, rounds }));
+    for (const n of [1, 3, 5]) stageRun(n);
+    stageRun(4, previewed(uuid(4), runId(4)));
+    stageRun(2);
+    await boot(100 * R);
+    expect((await answer(5, `?loop=${loopId}`)).runs.included).toEqual([1, 3, 5].map(runId));
+    expect((await answer(5, '?last=2')).runs.included).toEqual([4, 5].map(runId));
+    await boot(2 * R);
+    expect((await answer(5, `?loop=${loopId}`)).tooLarge).toMatchObject({ runs: 3, fit: 2 });
+    // So the loop's `fit` is no `last` value: `last=2` takes in report 4 and is over the limit again.
+    expect(await rowsOf(4)).toBeGreaterThan(R);
+    expect(await answer(5, '?last=2')).toMatchObject({ status: 'range-too-large', tooLarge: { fit: 1 } });
+  });
+
   it('counts no row for a selected run that is missing', async () => {
     stageRun(1);
     stageRun(3);
@@ -174,9 +197,28 @@ describe('the row limit', () => {
     const tooLarge = { rows: R, limit: R - 1, runs: 1, fit: 0 };
     expect(await answer<CoverageFiles>(1, '/files?limit=5')).toMatchObject({ status: 'range-too-large', tooLarge, items: [], total: 0, limit: 5 });
     expect(await answer<CoverageFile>(1, `/file?file=${uuid(1)}:1`)).toMatchObject({
-      status: 'range-too-large', tooLarge, fileKey: `${uuid(1)}:1`, path: '', lines: null, bands: [], events: { items: [], total: 0 },
+      status: 'range-too-large', tooLarge, fileKey: `${uuid(1)}:1`, path: 'src/a.js', lines: null, bands: [], events: { items: [], total: 0 },
       history: { items: [], total: 0 }
     });
+    expect(loaded()).toEqual([]);
+  });
+
+  it('keeps the 404 of a file key that names nothing on a range over the limit', async () => {
+    stageRun(1);
+    stageRun(2);
+    await boot(R - 1);
+    // A file the run does not have, a run outside the selection, and a run nothing knows.
+    for (const key of [`${uuid(2)}:99`, `${uuid(1)}:1`, `${uuid(9)}:1`]) {
+      const res = await request(app!.getHttpServer()).get(`/api/rows/${rowId(repo)}/coverage/${runId(2)}/file?file=${key}`);
+      expect([key, res.status, res.body.code]).toEqual([key, 404, 'no-such-file']);
+    }
+    await request(app!.getHttpServer()).get(`/api/rows/${rowId(repo)}/coverage/${runId(2)}/file?file=nope`).expect(400);
+    for (const key of [`${uuid(2)}:1`, `${uuid(1)}:2`]) {
+      const body = await answer<CoverageFile>(2, `/file?file=${key}&last=2`);
+      expect(body).toMatchObject({ status: 'range-too-large', fileKey: key, path: key.endsWith(':1') ? 'src/a.js' : 'src/b.js' });
+    }
+    // The anchor without evidence is a known run: its own key is no 404, and there is no path to give.
+    expect(await answer<CoverageFile>(3, `/file?file=${uuid(3)}:1&last=3`)).toMatchObject({ status: 'range-too-large', path: '' });
     expect(loaded()).toEqual([]);
   });
 
@@ -206,5 +248,7 @@ describe('the row limit', () => {
       transitions: { items: [], total: 0 }, verificationCommand: command(1)
     });
     expect(loaded()).toEqual([]);
+    // The anchor alone is inside this limit: the 0 of `/next` comes from the later plan.
+    expect((await answer(1)).status).toBe('ok');
   });
 });

@@ -17,8 +17,9 @@ export const DEFAULT_LIMITS: ReadLimits = {
   deadlineMs: 15_000,
   // The most evidence rows one read loads (RangeTooLarge in shared/coverage.ts): a read holds them all in memory, its time grows with them, and `active`
   // reads do so at once. Measured on test/coverage-benchmark.mjs's data (M1 Max, PostgreSQL 17, a busy machine) against p95 targets of 2 s for the summary
-  // and 0.5 s for one file's detail page, with two reads at once in a 1.5 GB server. At 235,439 rows (5 runs) the summary took 1.25 s and the file page
-  // 0.33 s; at 282,525 rows the two reads drove the server past 1.9 GB. Memory is the tightest: below the limit it peaked anywhere from 0.7 to 1.55 GB.
+  // and 0.5 s for one file's detail page, and a server of about 1.5 GB with two reads at once. At 235,439 rows (5 runs) the summary took 1.25 s and the
+  // file page 0.33 s; at 282,525 rows the two reads drove the server past 1.9 GB. Memory is the tightest, and the limit does not guarantee a bound on it:
+  // at and below the limit the server peaked anywhere from 0.7 to 1.55 GB (the benchmark fails above 1.6 GB).
   rows: 200_000
 };
 

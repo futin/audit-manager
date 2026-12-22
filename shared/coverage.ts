@@ -62,7 +62,9 @@ export type CoverageStatus = 'ok' | 'partial' | 'missing' | 'pending' | 'rejecte
 /**
  * Why a range was not read: its evidence rows passed the server's limit. `rows` is how many were counted before the count stopped, a lower bound of what
  * the range holds; `runs` is how many the request selected, runs without evidence included (they cost no row); `fit` is how many of the newest of those
- * are within the limit, so `last=<fit>` is answered. 0 when the anchor run alone is over it.
+ * are within the limit. Only for a `last` range does `last=<fit>` select exactly those: a loop's newest rounds need not be the newest deep reports, so
+ * for a loop `fit` is a count and no range. 0 when what is counted for the anchor alone is over the limit; on `/next` that takes in the later run's plan,
+ * so 0 there does not mean that the anchor's own evidence is over it.
  */
 export type RangeTooLarge = { rows: number; limit: number; runs: number; fit: number };
 /** An evidence package naming an already ingested run that is still waiting, or was rejected. */
@@ -205,6 +207,12 @@ export type PreviewSummary = {
 
 // ---- responses ------------------------------------------------------------------------------------------------------------------------------------
 
+/**
+ * The summary keeps one shape under every status, so its zeros are not all measurements: read `status` first. Under `range-too-large` nothing was read, and
+ * `comparison`, `versions`, `totals`, `outsideScope`, `otherVersions`, `uncertain`, `excluded`, `usage`, `allAttemptUsage`, `signals`, `dimensions` and
+ * `preview` mean nothing. Under `missing`, `pending` and `rejected` the anchor run has no evidence, and the same fields say nothing about it: they are zero
+ * or null, or cover only the other selected runs.
+ */
 export type CoverageSummary = {
   status: CoverageStatus;
   /** The rejection or schema code. */

@@ -184,14 +184,18 @@ export type Load = (t: Sql, contract: EvidenceSchemaModule, runs: StoredRun[]) =
 
 /** How many rows a load would take for one run, counted no further than `upTo`. */
 export type Size = (t: Sql, contract: EvidenceSchemaModule, run: StoredRun, upTo: number) => Promise<number>;
-/** The most evidence rows one read loads, and how its load is counted: whole runs by default. */
-export type Cap = { rows: number; size?: Size };
+/**
+ * The most evidence rows one read loads, and how its load is counted: whole runs by default. `refused` runs when the selection is over the limit, in the
+ * count's transaction and with the stored runs of the selection, for what a refusal must still look up.
+ */
+export type Cap = { rows: number; size?: Size; refused?: (t: Sql, contract: EvidenceSchemaModule, runs: StoredRun[]) => Promise<void> };
 
 const wholeRun: Size = (t, contract, run, upTo) => countRows(t, contract, run.e, upTo);
 
 /**
  * Null while the selection is within the limit. Counted from the newest run back, so that the count stops at the first run that no longer fits and the
- * ones after it are those that do. A slot without evidence costs nothing.
+ * ones after it are those that do. They are the newest of this selection, which for a loop are not what `last` would select. A slot without evidence costs
+ * nothing.
  */
 async function overLimit(
   t: Sql, contract: EvidenceSchemaModule, matched: (StoredRun | undefined)[], { rows: limit, size = wholeRun }: Cap
@@ -238,7 +242,9 @@ export async function readFacts(
     );
     // Before the load, in the same snapshot: what is counted is what would be read.
     const tooLarge = cap ? await overLimit(t, contract, matched, cap) : null;
-    const evidence = tooLarge ? new Map<string, EvidenceRows>() : await load(t, contract, matched.filter((r) => r !== undefined));
+    const found = matched.filter((r) => r !== undefined);
+    if (tooLarge) await cap!.refused?.(t, contract, found);
+    const evidence = tooLarge ? new Map<string, EvidenceRows>() : await load(t, contract, found);
     return { loops, slots, evidence, matched, tooLarge };
   });
   if (!read) return null;
