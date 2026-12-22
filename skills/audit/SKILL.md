@@ -1023,7 +1023,7 @@ The rendered report holds these sections in exactly this order, all nine `##` se
     ## Critical findings
     each entry MUST begin with the auditors' own 5-field line —
     `<severity> | <dimension> | <file>:<line> | <claim> | <evidence>` — as its header line,
-    then prose beneath: failure scenario + verification note (the skeptic's UPHELD reason,
+    then prose beneath: failure scenario (none on a script-filed finding) + verification note (the skeptic's UPHELD reason,
     or `census-verified`). Step 3b re-reads that exact line, so never reflow or reword it.
     ## Important findings
     same shape, header line included.

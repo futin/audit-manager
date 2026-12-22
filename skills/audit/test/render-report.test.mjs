@@ -101,6 +101,14 @@ test("Coverage table: one row per dimension that ran, spec D8 columns in order",
   assert.equal(rows.length, 6);
 });
 
+test("an Important finding without a failure scenario, as a script files it, gets no empty line for one", () => {
+  const run = fixture();
+  Object.assign(run.findings[0], { failureScenario: "", verification: "census-verified" });
+  const body = section(renderReport(run), "Important findings");
+  assert.doesNotMatch(body, /\*\*Failure scenario:\*\*\s*(\n|$)/);
+  assert.match(body, /\|[^\n]*\n\n\*\*Verification:\*\* census-verified/);
+});
+
 test("splicing is safe: $` and $& in a claim render verbatim", () => {
   const run = fixture();
   const claim = "The hook runs `($`, $&, $1)` straight through eval.";

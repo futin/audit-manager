@@ -146,9 +146,12 @@ function stateSection(run) {
   return `${line}\n\n${table("| Dimension | Grade | Score | Measured | Tier |", rows)}`;
 }
 
+/** The Critical and Important entries. A script-filed finding has no failure scenario, so it gets no line for one. */
 const entries = (findings) =>
   findings.length === 0 ? NONE
-    : findings.map((f) => `${fiveField(f)}\n\n**Failure scenario:** ${f.failureScenario}\n\n**Verification:** ${f.verification}`).join("\n\n");
+    : findings
+      .map((f) => [fiveField(f), f.failureScenario && `**Failure scenario:** ${f.failureScenario}`, `**Verification:** ${f.verification}`].filter(Boolean).join("\n\n"))
+      .join("\n\n");
 
 function stillOpenStatus(f) {
   if (f.status === "still-open") return "re-checked";
