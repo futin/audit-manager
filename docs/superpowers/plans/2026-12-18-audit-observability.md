@@ -452,17 +452,17 @@ API's unavailable answers, troubleshooting) and refresh its provenance stamp.
 **Interfaces:** PR A's capture, unchanged, under Tasks 8–9's queries; the missing-shard database comes from Checkpoint A's
 `buildMissingShardScenario`. No client change.
 
-- [ ] Require the built worker and API to show golden bands with their readers, a missed assignment, a correctly classified sample and a
+- [x] Require the built worker and API to show golden bands with their readers, a missed assignment, a correctly classified sample and a
   matching verification, and the missing-shard fixture's ingested run to answer with the missing-evidence signal. Run `pnpm run build:server`
   and `pnpm run test:app --runInBand --runTestsByPath test/server/coverage-release.e2e.test.ts`.
-- [ ] Implement the seeded benchmark at the scale in spec 6. Run `pnpm build` then `node test/coverage-benchmark.mjs`.
+- [x] Implement the seeded benchmark at the scale in spec 6. Run `pnpm build` then `node test/coverage-benchmark.mjs`.
   Collect 20 warm samples, p95, memory, OS, CPU, Node and PostgreSQL versions, row counts, database size and `EXPLAIN` plans, against the
   real `db` service in a throwaway Compose project.
   Resolve missing indexes or unbounded loads before repeating. Re-run Task 1's ingest smoke with the API reading during an ingest.
-- [ ] Exercise database unavailable, not configured, busy, mismatched and newer schema, and pending and rejected runs through the API. Run `pnpm typecheck` and
+- [x] Exercise database unavailable, not configured, busy, mismatched and newer schema, and pending and rejected runs through the API. Run `pnpm typecheck` and
   the impacted
   server suites; CI runs the full gate.
-- [ ] Commit `test(coverage): prove the read-only coverage API at scale`. Open PR B from the PR template, titled
+- [x] Commit `test(coverage): prove the read-only coverage API at scale`. Open PR B from the PR template, titled
   `feat(server): serve deep-audit coverage evidence read-only`.
 
 ### Design round — Redraw Coverage as page boards (first commit of PR C)
