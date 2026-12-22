@@ -160,3 +160,9 @@ test("a deferred Important still costs three penalty points", () => {
   const grades = runCli(stateWith([f(["bugs"], "Important", "carried-deferred")], { dims: ["bugs"] }));
   assert.equal(grades.bugs.score, 77);
 });
+
+test("dependencies on a 22,000-line repo: 1 Important and 4 Minors → penalty 4.82, score 67, C", () => {
+  const counts = { C: 0, I: 1, M: 4, loc: 22000 };
+  assert.equal(g.dimensionPenalty(counts).toFixed(2), "4.82");
+  assert.deepEqual(gradeDimension(counts), { score: 67, grade: "C" });
+});

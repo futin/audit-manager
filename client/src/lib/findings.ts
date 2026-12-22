@@ -12,7 +12,7 @@ export function tabOf(status: FindingStatus): Tab {
   return 'open';
 }
 
-export type Verdict = 'refuted' | 'census' | 'none' | 'auditor' | 'carried' | 'docs-sync' | 'tests-sync' | 'closed' | 'upheld';
+export type Verdict = 'refuted' | 'census' | 'none' | 'auditor' | 'carried' | 'docs-sync' | 'tests-sync' | 'deps' | 'closed' | 'upheld';
 
 /** Row chip, modal tile and tone per verdict. */
 export const VERDICT: Record<Verdict, { chip: string | null; tile: string; tone: 'red' | 'green' | 'neutral' }> = {
@@ -23,14 +23,15 @@ export const VERDICT: Record<Verdict, { chip: string | null; tile: string; tone:
   carried: { chip: null, tile: 'Not re-checked', tone: 'neutral' },
   'docs-sync': { chip: null, tile: 'Docs-sync', tone: 'neutral' },
   'tests-sync': { chip: null, tile: 'Tests-sync', tone: 'neutral' },
+  deps: { chip: null, tile: 'Dependencies', tone: 'neutral' },
   closed: { chip: null, tile: 'Closed', tone: 'neutral' },
   upheld: { chip: '✓ upheld', tile: 'Upheld', tone: 'green' },
 };
 
 /**
  * First match wins; the text is matched trimmed and case-sensitive, as the skill writes it. A resolved finding's other text is never a refutation.
- * The census settle prefixes are the texts `skills/audit/census-findings.mjs` writes (`docsSettle`, `testsSettle`, the `<source>: duplicate of …` line and
- * `left docs scope (…)`), documented in `docs/subsystems/run-json.md`'s `verification` row; a new census source needs its prefix here.
+ * The census settle prefixes are the texts `skills/audit/census-findings.mjs` writes (`docsSettle`, `testsSettle`, the `deps` source's, the
+ * `<source>: duplicate of …` line and `left docs scope (…)`), documented in `docs/subsystems/run-json.md`'s `verification` row; a new census source needs its prefix here.
  */
 export function verdictOf(f: Pick<Finding, 'status' | 'verification'>): Verdict {
   if (f.status === 'refuted') return 'refuted';
@@ -41,6 +42,7 @@ export function verdictOf(f: Pick<Finding, 'status' | 'verification'>): Verdict 
   if (t.startsWith('not re-checked')) return 'carried';
   if (t.startsWith('docs-sync') || t.startsWith('left docs scope')) return 'docs-sync';
   if (t.startsWith('tests-sync')) return 'tests-sync';
+  if (t.startsWith('deps:')) return 'deps';
   return f.status === 'resolved' ? 'closed' : 'upheld';
 }
 

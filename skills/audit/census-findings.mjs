@@ -3,8 +3,10 @@
 // verified-current (state `current` and no dead link) is one keyed Minor finding that no model writes, dedupes or re-words.
 // Script-filed tests findings (tests-sync), the second keyed source: with a tests-sync plan the census attaches each source file's coverage row; every
 // row that is not `covered` is one keyed Minor finding the same way. A key's prefix names its source and so its dimension (`dimOfKey`).
+// Script-filed dependency findings, the third keyed source: dependencies.mjs has already built them in <state>/dependencies.json, with their severities;
+// this script files that list as it is. No file, or one whose status is not `ran`, means the source is unavailable.
 //
-//   file   step 3, before the fan-out, for each source whose dimension runs: reads <state>/census.json and <state>/scope.json, writes
+//   file   step 3, before the fan-out, for each source whose dimension runs: reads <state>/census.json, scope.json and dependencies.json, writes
 //          <state>/census-findings.json —
 //          { findings: [{ key, severity, file, line, claim, evidence }], notCovered: [string] }. Its entries never reach an auditor or a skeptic.
 //   merge  step 4, after the orchestrator writes findings.json: the script owns every keyed object and every prior reconcile routed `census` or
@@ -24,6 +26,8 @@ const USAGE = "usage: census-findings.mjs file --state <dir>\n       census-find
 const KEY_PREFIX = "docs-sync:";
 const BUDGET_PREFIX = "docs-budget:";
 const TESTS_PREFIX = "tests-sync:";
+const DEPS_PREFIX = "deps:";
+const BEHIND_KEY = "deps-behind";
 const OWNED_ROUTES = new Set(["census", "left-scope"]);
 const SEVERITY_ORDER = ["Critical", "Important", "Minor"];
 const CHANGED_SHOWN = 5;
@@ -108,9 +112,12 @@ function docsFile(census, scopePath) {
   return { findings, notCovered };
 }
 
-/** A keyed finding's dimension, by its key's prefix: `tests-sync:` is tests; every other key (docs-sync's, and any older one) is docs. */
+/** A keyed finding's dimension, by its key: `tests-sync:` is tests, `deps:` and `deps-behind` are dependencies; every other key (docs-sync's, and any older
+ * one) is docs. */
 export function dimOfKey(key) {
-  return typeof key === "string" && key.startsWith(TESTS_PREFIX) ? "tests" : "docs";
+  if (typeof key !== "string") return "docs";
+  if (key.startsWith(TESTS_PREFIX)) return "tests";
+  return key.startsWith(DEPS_PREFIX) || key === BEHIND_KEY ? "dependencies" : "docs";
 }
 
 const RANGES_SHOWN = 5;
@@ -197,8 +204,8 @@ function testsFile(census) {
 }
 
 // The settle texts below (and `<source>: duplicate of …` / `left docs scope (…)` in the reconcile loop) are read back by prefix: the board's `verdictOf`
-// (client/src/lib/findings.ts) tiles any text starting `docs-sync`, `left docs scope` or `tests-sync`. Keep a new text under its source's prefix, or add the
-// prefix there; the contract is the `verification` row of docs/subsystems/run-json.md.
+// (client/src/lib/findings.ts) tiles any text starting `docs-sync`, `left docs scope`, `tests-sync` or `deps:`. Keep a new text under its source's prefix, or
+// add the prefix there; the contract is the `verification` row of docs/subsystems/run-json.md.
 
 /** The tests source's settle step for a prior whose key this run did not file: its path's row now, or the plan's absence. */
 function testsSettle(p, census) {
@@ -223,7 +230,8 @@ function docsSettle(p, census, scopePath) {
     : "docs-sync: no longer planned";
 }
 
-/** The keyed sources, in filing order. A source is unavailable when its census section is missing, errored or unusable, or the census is step 0's. */
+/** The keyed sources, in filing order. A census source is unavailable when its section is missing, errored or unusable, or the census is step 0's; the
+ * dependencies source when its check did not run. */
 const SOURCES = [
   {
     name: "docs-sync", dim: "docs", file: docsFile, settle: docsSettle,
@@ -233,21 +241,27 @@ const SOURCES = [
     name: "tests-sync", dim: "tests", file: testsFile, settle: testsSettle,
     unavailable: (c) => !c?.tests || c.errors?.tests !== undefined || !c.scope || c.tests.planError !== undefined,
   },
+  {
+    name: "deps", dim: "dependencies",
+    file: (census, scopePath, deps) => (deps?.status === "ran" ? { findings: deps.findings, notCovered: deps.notCovered } : { findings: [], notCovered: [] }),
+    settle: (p) => (p.key === BEHIND_KEY ? "deps: no direct dependency behind" : "deps: no longer vulnerable or deprecated"),
+    unavailable: (census, deps) => deps?.status !== "ran",
+  },
 ];
 const sourceOf = (key) => SOURCES.find((s) => s.dim === dimOfKey(key));
 
 /**
- * The *file* step: keyed findings and the report's *Not covered* bullets from each source whose dimension runs — docs first, then tests. Pure.
- * @param {{ census: object, scopePath?: string, dims?: object }} input  `scopePath` is scope.json's: the audited directory relative to the git root,
- *   "." at the top; `dims` is scope.json's `dims`, and when omitted every source runs
+ * The *file* step: keyed findings and the report's *Not covered* bullets from each source whose dimension runs — docs, tests, dependencies. Pure.
+ * @param {{ census: object, scopePath?: string, dims?: object, deps?: object | null }} input  `scopePath` is scope.json's: the audited directory relative
+ *   to the git root, "." at the top; `dims` is scope.json's `dims`, and when omitted every source runs; `deps` is dependencies.json, when there is one
  * @returns {{ findings: object[], notCovered: string[] }}
  */
-export function fileFindings({ census, scopePath = ".", dims }) {
+export function fileFindings({ census, scopePath = ".", dims, deps }) {
   const findings = [];
   const notCovered = [];
   for (const source of SOURCES) {
     if (dims && !dims[source.dim]) continue;
-    const out = source.file(census, scopePath);
+    const out = source.file(census, scopePath, deps);
     findings.push(...out.findings);
     notCovered.push(...out.notCovered);
   }
@@ -290,17 +304,18 @@ function outcome(p, { status, verification, reason }) {
 /**
  * The *merge* step: findings.json with the script's keyed findings and the outcomes of the priors routed to it. Pure.
  * @param {{ findings: object[], filed: { findings: object[] } | null, census: object | undefined, scope: object, routed: object[],
- *   priorRun: { findings: object[] } | null }} input  `filed` is census-findings.json, or null when the file is missing
+ *   priorRun: { findings: object[] } | null, deps?: object | null }} input  `filed` is census-findings.json and `deps` dependencies.json, each null when the
+ *   file is missing
  * @returns {object[]} the new findings.json array
  */
-export function mergeFindings({ findings, filed, census, scope, routed, priorRun }) {
+export function mergeFindings({ findings, filed, census, scope, routed, priorRun, deps }) {
   const owned = new Set(routed.filter((r) => OWNED_ROUTES.has(r.route)).map((r) => r.id));
   const kept = findings.filter((f) => !f.key && !(f.priorId !== undefined && owned.has(f.priorId)));
   const ran = (source) => Boolean(scope.dims?.[source.dim]);
   const scopePath = scope.scopePath ?? ".";
 
   // A skipped *file* step must not read as "every doc verified": with no census-findings.json, each source that ran computes its entries here.
-  const entries = filed ? filed.findings ?? [] : fileFindings({ census, scopePath, dims: scope.dims ?? {} }).findings;
+  const entries = filed ? filed.findings ?? [] : fileFindings({ census, scopePath, dims: scope.dims ?? {}, deps }).findings;
   const byKey = new Map(entries.map((e) => [e.key, e]));
 
   const priors = new Map((priorRun?.findings ?? []).map((p) => [p.id, p]));
@@ -316,7 +331,7 @@ export function mergeFindings({ findings, filed, census, scope, routed, priorRun
     const source = sourceOf(p.key);
     if (!ran(source)) {
       added.push(outcome(p, { status: "carried-not-run", verification: "not re-checked", reason: "dimension not run" }));
-    } else if (source.unavailable(census)) {
+    } else if (source.unavailable(census, deps)) {
       added.push(outcome(p, { status: "carried-unchanged", verification: `not re-checked — ${source.name} unavailable` }));
     } else if (claimed.has(p.key)) {
       // `<source>: duplicate of …` — read back by prefix by the board's `verdictOf`, as the settle texts above are.
@@ -363,9 +378,10 @@ function main(argv) {
     return 2;
   }
   const scope = readJson(path.join(state, "scope.json"));
+  const deps = readIfThere(path.join(state, "dependencies.json"), null);
   if (command === "file") {
     const census = readJson(path.join(state, "census.json"));
-    writeJson(path.join(state, "census-findings.json"), fileFindings({ census, scopePath: scope.scopePath ?? ".", dims: scope.dims }));
+    writeJson(path.join(state, "census-findings.json"), fileFindings({ census, scopePath: scope.scopePath ?? ".", dims: scope.dims, deps }));
     return 0;
   }
   const findingsFile = path.join(state, "findings.json");
@@ -377,6 +393,7 @@ function main(argv) {
     scope,
     routed: readIfThere(path.join(state, "priors-routed.json"), []),
     priorRun: prior ? readJson(prior) : null,
+    deps,
   });
   // The one write rule: an unchanged array leaves the orchestrator's bytes alone, so a second run is a no-op.
   if (!isDeepStrictEqual(merged, findings)) writeJson(findingsFile, merged);

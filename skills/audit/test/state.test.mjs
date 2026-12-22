@@ -425,3 +425,14 @@ test("storedState compares the basis with the distinct run ids, not with the fil
   const copy = { file: "audits/2026-12-02-audit-2.json", run: { runId: "b" } };
   assert.equal(storedState([...records, copy]), records[2].run.state);
 });
+
+test("a check that could not run keeps the previous dependencies entry; a repo it does not apply to is not applicable", () => {
+  const before = applyRun(null, run("20261201T100000Z-aaaa", { dependencies: [64, "C"] }));
+  const skip = (reason) => run("20261202T100000Z-bbbb", { docs: [90, "A"] }, { skipped: { dependencies: reason } });
+  const NOT_CHECKED = "not checked: untrusted checkout";
+  assert.deepEqual(applyRun(before, skip(NOT_CHECKED)).dims.dependencies, before.dims.dependencies);
+  assert.equal(before.dims.dependencies.score, 64);
+  assert.ok(!("dependencies" in applyRun(null, skip(NOT_CHECKED)).dims));
+  assert.deepEqual(applyRun(before, skip("no pnpm project at the audited root")).dims.dependencies,
+    { status: "not-applicable", reason: "no pnpm project at the audited root", runId: "20261202T100000Z-bbbb" });
+});

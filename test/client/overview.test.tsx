@@ -124,6 +124,15 @@ describe('OverviewView', () => {
     expect(cells[2 + 4].textContent).toBe('C'); // tests
   });
 
+  it('heads the dependencies column deps, and its cell title keeps the full name', () => {
+    const dimensions = [...DIMS, 'dependencies'];
+    const cells = Object.fromEntries(dimensions.map((d) => [d, cell('B', TODAY)]));
+    render(<OverviewView rows={[ok('a', 'alpha', { cells })]} meta={{ ...meta, dimensions }} staleDays={14} sort="worst" onSort={jest.fn()} today={TODAY} />);
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent).slice(9, 11)).toEqual(['security', 'deps']);
+    const grade = within(screen.getByRole('row', { name: /alpha/ })).getAllByRole('cell')[2 + 8].querySelector('.gr');
+    expect(grade!.getAttribute('title')).toMatch(/^dependencies · B 80 · /);
+  });
+
   it("draws the state's overall and cells, not the newest run's", () => {
     renderView([ok('s', 'stated', { grade: 'C', score: 64, prior: null, grades: Object.fromEntries(DIMS.map((d) => [d, 'C'])) })]);
     const cells = within(screen.getByRole('row', { name: 'stated' })).getAllByRole('cell');

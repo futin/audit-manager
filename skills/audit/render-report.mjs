@@ -152,7 +152,7 @@ const entries = (findings) =>
 
 function stillOpenStatus(f) {
   if (f.status === "still-open") return "re-checked";
-  // A keyed finding is the census script's: carried-unchanged means its checker (docs-sync or tests-sync) was unavailable, and its verification says so.
+  // A keyed finding is a script's: carried-unchanged means its checker (docs-sync, tests-sync or the dependency check) was unavailable, and says so.
   if (f.status === "carried-deferred") return "not re-checked — over this run's read budget";
   if (f.status === "carried-unchanged") return f.key ? f.verification : "not re-checked — file unchanged";
   return `not re-checked — ${f.reason}`;

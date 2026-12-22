@@ -664,3 +664,13 @@ test("evidenceId: a pre-feature run.json without it stays valid and renders the 
   assert.deepEqual(validateRun(withId), []);
   assert.equal(renderReport(withId), renderReport(legacy));
 });
+
+test("state: a 'not checked: ' skip reason is written unchanged and leaves no state entry", () => {
+  const fx = docsRun({ skippedDims: { dependencies: "not checked: pnpm audit timed out" } });
+  const r = runCli(fx);
+  assert.equal(r.status, 0, r.stderr);
+  const run = readOut(fx);
+  assert.equal(run.dims.skipped.find((s) => s.dim === "dependencies").reason, "not checked: pnpm audit timed out");
+  assert.ok(!("dependencies" in run.state.dims));
+  assert.deepEqual(validateRun(run), []);
+});

@@ -24,7 +24,7 @@ export type Finding = {
   firstSeen?: string;
   cited?: { path: string; v?: string }[];
   fix?: string;
-  /** Set only on a finding the census script filed: `tests-sync:<source>`, `docs-sync:<doc>` or `docs-budget:<doc>` (`run-json.md`, *findings*). */
+  /** Set only on a finding a script filed: `tests-sync:<source>`, `docs-sync:<doc>`, `docs-budget:<doc>`, `deps:<package>` or `deps-behind` (`run-json.md`). */
   key?: string;
 };
 
