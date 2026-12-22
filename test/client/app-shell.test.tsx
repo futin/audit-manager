@@ -5,6 +5,7 @@ import { App } from '../../client/src/App';
 import type { ReleasesResponse } from 'ui-kit';
 import { BANDS } from '../bands';
 import type { BoardSettings, Meta, RowSummary, RowsResponse, RunDetail } from '../../shared/types';
+import { SETTINGS_SOURCE_HEADER } from '../../shared/settings';
 import { modeOf } from '../../shared/derive';
 import { baseRun } from '../fixtures';
 
@@ -29,8 +30,10 @@ function row(id: string, name: string, c: number, grade = 'B', score: number | n
   };
 }
 
-function json(body: unknown, status = 200) {
-  return Promise.resolve({ ok: status < 400, status, headers: { get: () => 'application/json' }, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
+// `source` is the settings source header: only a settings reply that says `defaults` reads as anything but `database`.
+function json(body: unknown, status = 200, source = 'database') {
+  const headers = { get: (name: string) => (name === SETTINGS_SOURCE_HEADER ? source : 'application/json') };
+  return Promise.resolve({ ok: status < 400, status, headers, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 }
 
 const NO_RELEASES: ReleasesResponse = { current: null, releases: [] };
@@ -151,7 +154,7 @@ describe('App shell', () => {
   it('a /api/rows reply cut off after its 200 headers shows the API-down state, and Retry reloads', async () => {
     const fetchMock = mockApi({ registry: { readable: true }, rows: [row('a', 'alpha', 0)] });
     const fallback = fetchMock.getMockImplementation()!;
-    const cutOff = () => Promise.resolve({ ok: true, status: 200, headers: { get: () => 'application/json' }, json: () => Promise.reject(new Error('reset')), text: () => Promise.reject(new Error('reset')) });
+    const cutOff = () => Promise.resolve({ ok: true, status: 200, headers: { get: (name: string) => (name === SETTINGS_SOURCE_HEADER ? 'database' : 'application/json') }, json: () => Promise.reject(new Error('reset')), text: () => Promise.reject(new Error('reset')) });
     fetchMock.mockImplementation((url: string) => (url === '/api/rows' ? cutOff() : fallback(url)));
     render(<App />);
     expect(await screen.findByText('The board API is not reachable.')).toBeInTheDocument();
@@ -415,6 +418,32 @@ describe('App shell row refresh', () => {
     fireEvent(document, new Event('visibilitychange'));
     expect(await rail().findByText('beta')).toBeInTheDocument();
     expect(fetchMock.mock.calls.filter(([url]) => url === '/api/settings')).toHaveLength(1);
+  });
+
+  it('asks for the settings again while they are the defaults, and stops once they come from the database', async () => {
+    const fetchMock = mockRows([list(row('a', 'alpha', 0))]);
+    const fallback = fetchMock.getMockImplementation()!;
+    let settingsGets = 0;
+    fetchMock.mockImplementation((url: string) => {
+      if (url !== '/api/settings') return fallback(url);
+      return settingsGets++ === 0 ? json(settings, 200, 'defaults') : json({ ...settings, staleDays: 60 }, 200, 'database');
+    });
+    window.location.hash = '#/settings';
+    await hashSettled();
+    render(<App />);
+    const select = await screen.findByRole('combobox', { name: 'Stale after' });
+    expect(select).toHaveValue('14');
+    setVisibility('visible');
+    fireEvent(document, new Event('visibilitychange'));
+    await waitFor(() => expect(select).toHaveValue('60'));
+    const rowsGets = () => fetchMock.mock.calls.filter(([url]) => url === '/api/rows').length;
+    const before = rowsGets();
+    await act(async () => {
+      fireEvent(document, new Event('visibilitychange'));
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(rowsGets()).toBe(before + 1);
+    expect(settingsGets).toBe(2);
   });
 
   it('a slow answer resolving after a newer one never overwrites it', async () => {

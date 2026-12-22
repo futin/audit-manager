@@ -4,28 +4,36 @@ import { useEffect } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { DisplaySettingsProvider } from '../../client/src/hooks/useDisplaySettings';
 import { useBoardSettings } from '../../client/src/hooks/useBoardSettings';
+import { SETTINGS_SOURCE_HEADER } from '../../shared/settings';
 import { STORAGE_KEY } from '../../client/src/lib/displaySettings';
 import { SettingsView } from '../../client/src/views/Settings/SettingsView';
 import { BANDS } from '../bands';
 import type { BoardSettings, Meta, RegistryView } from '../../shared/types';
+
+const NOT_CONFIGURED = "Settings can't be saved: no database is configured (AM_PG_URL is unset).";
+const UNAVAILABLE = "Settings can't be saved: the database is unavailable. Try again shortly.";
+const UNSUPPORTED = "Settings can't be saved: the database schema is not one this board supports.";
+const NOTICE = 'Showing defaults — settings have not loaded from the database.';
 
 const meta: Meta = { projectsRoot: '~/Documents/custom-projects', registryCount: 2, dimensions: [], bands: BANDS };
 const entry = (id: string, name: string, scope: string, folderFound = true) => ({
   id, name, scope, path: `/p/${name}`, registeredAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-02T00:00:00Z', folderFound
 });
 
-const json = (body: unknown, status = 200) =>
-  Promise.resolve({ ok: status < 400, status, headers: { get: () => 'application/json' }, json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
+const headers = (source: string | null) => ({ get: (name: string) => (name === SETTINGS_SOURCE_HEADER ? source : 'application/json') });
+/** `source` is the settings source header, which only a successful `/api/settings` reply carries. */
+const json = (body: unknown, status = 200, source: string | null = null) =>
+  Promise.resolve({ ok: status < 400, status, headers: headers(source), json: () => Promise.resolve(body), text: () => Promise.resolve(JSON.stringify(body)) });
 const noContent = () => Promise.resolve({ ok: true, status: 204, headers: { get: () => null }, json: () => Promise.reject(new Error('empty')), text: () => Promise.resolve('') });
 
-type Over = { settings?: BoardSettings; registry?: RegistryView; registryGet?: () => Promise<unknown>; put?: () => Promise<unknown>; del?: () => Promise<unknown> };
+type Over = { settings?: BoardSettings; source?: string | null; settingsGet?: () => Promise<unknown>; registry?: RegistryView; registryGet?: () => Promise<unknown>; put?: () => Promise<unknown>; del?: () => Promise<unknown> };
 function mockApi(over: Over = {}) {
   const settings = over.settings ?? { staleDays: 14, firmReadPct: 80, overviewSort: 'worst', trendsRange: 'last5' };
   const registry = over.registry ?? { readable: true, entries: [entry('a1', 'ixray', ''), entry('b2', 'brick', 'apps/web')] };
   const fetchMock = jest.fn((url: string, init?: { method?: string }) => {
     const method = init?.method ?? 'GET';
-    if (url === '/api/settings' && method === 'GET') return json(settings);
-    if (url === '/api/settings' && method === 'PUT') return over.put ? over.put() : json(settings);
+    if (url === '/api/settings' && method === 'GET') return over.settingsGet ? over.settingsGet() : json(settings, 200, over.source === undefined ? 'database' : over.source);
+    if (url === '/api/settings' && method === 'PUT') return over.put ? over.put() : json(settings, 200, 'database');
     if (url === '/api/registry') return over.registryGet ? over.registryGet() : json(registry);
     if (url.startsWith('/api/registry/') && method === 'DELETE') return over.del ? over.del() : noContent();
     return json({ message: 'nope' }, 404);
@@ -134,13 +142,19 @@ describe('Settings › Board', () => {
     expect(calls(fetchMock, 'PUT')[1][1].body).toBe('{"trendsRange":"all"}');
   });
 
-  it('returns the select to the saved value and shows the API message when the save fails', async () => {
-    mockApi({ settings: { staleDays: 30, firmReadPct: 80, overviewSort: 'worst', trendsRange: 'last5' }, put: () => json({ message: 'Could not save settings.json — EACCES' }, 500) });
+  it.each([
+    ['not-configured', NOT_CONFIGURED],
+    ['unavailable', UNAVAILABLE],
+    ['unsupported-schema', UNSUPPORTED]
+  ])('returns the select to the saved value and shows the API message on a 503 %s', async (code, message) => {
+    mockApi({ settings: { staleDays: 30, firmReadPct: 80, overviewSort: 'worst', trendsRange: 'last5' }, put: () => json({ message, code }, 503) });
     renderSettings();
     const select = await screen.findByRole('combobox', { name: 'Stale after' });
     await waitFor(() => expect(select).toHaveValue('30'));
     fireEvent.change(select, { target: { value: '60' } });
-    expect(await screen.findByText('Could not save settings.json — EACCES')).toBeInTheDocument();
+    const pane = screen.getByRole('region', { name: 'Board' });
+    expect(await within(pane).findByRole('alert')).toHaveTextContent(message);
+    expect(within(pane).getByRole('alert')).toHaveClass('st-error');
     expect(screen.getByRole('combobox', { name: 'Stale after' })).toHaveValue('30');
   });
 
@@ -170,7 +184,7 @@ describe('Settings › Board', () => {
   it('still sends the next change after a failed save, and its success clears the message', async () => {
     let release: (v: unknown) => void = () => undefined;
     const held = new Promise((r) => (release = r));
-    const answers = [() => held.then(() => json({ message: 'Could not save settings.json — EACCES' }, 500)), () => json({ staleDays: 60, firmReadPct: 80, overviewSort: 'worst', trendsRange: 'last5' })];
+    const answers = [() => held.then(() => json({ message: UNAVAILABLE, code: 'unavailable' }, 503)), () => json({ staleDays: 60, firmReadPct: 80, overviewSort: 'worst', trendsRange: 'last5' })];
     const fetchMock = mockApi({ put: () => answers.shift()!() });
     renderSettings();
     const select = await screen.findByRole('combobox', { name: 'Stale after' });
@@ -184,7 +198,7 @@ describe('Settings › Board', () => {
     await waitFor(() => expect(calls(fetchMock, 'PUT')).toHaveLength(2));
     expect(calls(fetchMock, 'PUT')[1][1].body).toBe('{"staleDays":60}');
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Stale after' })).toHaveValue('60'));
-    expect(screen.queryByText('Could not save settings.json — EACCES')).not.toBeInTheDocument();
+    expect(screen.queryByText(UNAVAILABLE)).not.toBeInTheDocument();
   });
 
   it('shows the projects folder as read-only text, not an input', async () => {
@@ -193,6 +207,80 @@ describe('Settings › Board', () => {
     expect(await screen.findByText('~/Documents/custom-projects')).toBeInTheDocument();
     expect(screen.getByText(/mounted read-only · change in/)).toHaveTextContent('mounted read-only · change in .env, then restart');
     expect(screen.queryByDisplayValue('~/Documents/custom-projects')).toBeNull();
+  });
+});
+
+describe('Settings › where the board settings come from', () => {
+  const board = () => screen.getByRole('region', { name: 'Board' });
+  const loaded = async () => expect(await screen.findByRole('combobox', { name: 'Stale after' })).toHaveValue('14');
+  const changeStale = () => fireEvent.change(screen.getByRole('combobox', { name: 'Stale after' }), { target: { value: '30' } });
+
+  it('labels the Board pane database, and names settings.json nowhere', async () => {
+    mockApi();
+    const { container } = renderSettings();
+    await loaded();
+    expect(within(board()).getByText('database')).toHaveClass('xs', 'muted', 'mono');
+    expect(container).not.toHaveTextContent('settings.json');
+  });
+
+  it('says where each group saves, the repos path in mono', async () => {
+    mockApi();
+    renderSettings();
+    await loaded();
+    const subtitle = screen.getByText(/^Display saves in this browser/);
+    expect(subtitle.textContent).toBe('Display saves in this browser · Board saves in the database · repos save in ~/.audit-manager/ · nothing is written into a repo');
+    expect(within(subtitle).getByText('~/.audit-manager/')).toHaveClass('mono');
+  });
+
+  it('says it is showing defaults, in a muted status line that ends the pane', async () => {
+    mockApi({ source: 'defaults' });
+    renderSettings();
+    await loaded();
+    const notice = within(board()).getByRole('status');
+    expect(notice.textContent).toBe(NOTICE);
+    expect(notice).toHaveClass('xs', 'muted');
+    expect(board().lastElementChild).toBe(notice);
+  });
+
+  it('keeps the notice directly above the error line after a failed save', async () => {
+    mockApi({ source: 'defaults', put: () => json({ message: UNAVAILABLE, code: 'unavailable' }, 503) });
+    renderSettings();
+    await loaded();
+    changeStale();
+    const error = await within(board()).findByRole('alert');
+    expect(error.previousElementSibling).toBe(within(board()).getByRole('status'));
+    expect(board().lastElementChild).toBe(error);
+  });
+
+  it('drops the notice after a successful save', async () => {
+    mockApi({ source: 'defaults' });
+    renderSettings();
+    await loaded();
+    expect(within(board()).getByRole('status')).toBeInTheDocument();
+    changeStale();
+    await waitFor(() => expect(within(board()).queryByRole('status')).not.toBeInTheDocument());
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+  });
+
+  it.each([null, 'postgres'])('reads a settings reply whose source header is %p as stored settings', async (source) => {
+    mockApi({ source });
+    renderSettings();
+    await loaded();
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+  });
+
+  it('shows no notice for stored settings', async () => {
+    mockApi({ source: 'database' });
+    renderSettings();
+    await loaded();
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
+  });
+
+  it('shows no notice while the settings are still loading', async () => {
+    mockApi({ settingsGet: () => new Promise(() => undefined) });
+    renderSettings();
+    expect(await within(board()).findByText('Loading…')).toBeInTheDocument();
+    expect(screen.queryByText(NOTICE)).not.toBeInTheDocument();
   });
 });
 

@@ -72,12 +72,12 @@ function Shell() {
   // Initial load and Retry come through here: both need the board settings.
   const load = useCallback(() => fetchRows(true), [fetchRows]);
 
-  // Mirrors whether the board settings have loaded, for the refreshes below. A ref, not a dep, so a settings change never re-registers the listeners.
+  // Mirrors whether the stored board settings have loaded, for the refreshes below. A ref, not a dep, so a settings change never re-registers the listeners.
   const haveSettings = useRef(false);
-  haveSettings.current = board.settings !== null;
+  haveSettings.current = board.source === 'database';
 
-  // The background refresh and a Settings Remove: rows-only once the settings have loaded. A registry removal cannot change `/api/settings`, and a settings
-  // GET bypasses useBoardSettings' save queue, so it could land after a pending PUT and put the control back on the pre-save value.
+  // The background refresh and a Settings Remove: rows-only once the stored settings have loaded (a registry removal cannot change `/api/settings`). While the
+  // server is still answering defaults they are read again; `load` itself drops an answer that overlaps a save.
   const refreshRows = useCallback(() => void fetchRows(!haveSettings.current), [fetchRows]);
 
   useEffect(() => {
@@ -86,8 +86,8 @@ function Shell() {
 
   // The API re-reads the registry and every audits/ folder per request, so the board refetches the list (keeping what it shows meanwhile) whenever the
   // route changes or the tab comes back: a repo re-audited or registered in another window shows up without a reload, and a vanished latest run stops
-  // resolving to the same stale runId. Until the settings have loaded (a first load that failed and recovered here rather than through Retry), each
-  // refresh asks for them too; once they have, it stays rows-only, so it never races a pending Settings save with a GET.
+  // resolving to the same stale runId. Until the stored settings have loaded (a first load that failed and recovered here rather than through Retry,
+  // or one the server answered with defaults), each refresh asks for them too; once they have, it stays rows-only.
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState === 'visible') refreshRows();

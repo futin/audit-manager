@@ -4,9 +4,9 @@ import type { useBoardSettings } from '../../hooks/useBoardSettings';
 import { RANGE_PRESETS } from '../../lib/range';
 import { SORT_LABELS } from '../../lib/rows';
 
-/** Server-side board settings. The controls read `settings` (the last saved value), so a failed save leaves them where they were. */
+/** Server-side board settings. The controls read `settings` (the last loaded or saved value), so a failed save leaves them where they were. */
 export function BoardPane({ board, meta }: { board: ReturnType<typeof useBoardSettings>; meta: Meta }) {
-  const { settings, save, error } = board;
+  const { settings, source, save, error } = board;
   return (
     <section className="pane" aria-label="Board">
       <div className="st-head">
@@ -20,7 +20,7 @@ export function BoardPane({ board, meta }: { board: ReturnType<typeof useBoardSe
         </span>
         <span className="st-title">Board</span>
         <span className="st-grow" />
-        <span className="xs muted mono">settings.json</span>
+        <span className="xs muted mono">database</span>
       </div>
       {settings ? (
         <>
@@ -99,6 +99,11 @@ export function BoardPane({ board, meta }: { board: ReturnType<typeof useBoardSe
         </div>
         <span className="mono st-path">{meta.projectsRoot}</span>
       </div>
+      {source === 'defaults' && (
+        <p className="xs muted" role="status">
+          Showing defaults — settings have not loaded from the database.
+        </p>
+      )}
       {error && (
         <p className="st-error" role="alert">
           {error}

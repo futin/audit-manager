@@ -8,7 +8,11 @@ export const BOARD_SETTING_VALUES = {
   trendsRange: ['last5', 'last10', 'last30d', 'all']
 } as const;
 
-/** What a missing or invalid `settings.json` (or field) reads as. */
+/** What a field reads as when nothing valid is stored for it, and every field before the settings have loaded. */
 export const DEFAULT_BOARD_SETTINGS = { staleDays: 14, firmReadPct: 80, overviewSort: 'worst', trendsRange: 'last5' } as const satisfies {
   [K in keyof typeof BOARD_SETTING_VALUES]: (typeof BOARD_SETTING_VALUES)[K][number];
 };
+
+/** The response header of `/api/settings` saying whether the body is the stored settings or the defaults. */
+export const SETTINGS_SOURCE_HEADER = 'X-Settings-Source';
+export type SettingsSource = 'database' | 'defaults';

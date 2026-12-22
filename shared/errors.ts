@@ -9,7 +9,11 @@ export const ERROR_CODES = {
   agentsDown: 'agents-down',
   desktopUnavailable: 'desktop-unavailable',
   projectUnknown: 'project-unknown',
-  permissionCeiling: 'permission-ceiling'
+  permissionCeiling: 'permission-ceiling',
+  // The routes that need the database.
+  dbNotConfigured: 'not-configured',
+  dbUnavailable: 'unavailable',
+  dbUnsupportedSchema: 'unsupported-schema'
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];

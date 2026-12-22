@@ -78,6 +78,7 @@ export type EvidenceTable = { name: string; batch: boolean; columns: readonly Ev
 
 /** `skills/audit/evidence-schema.mjs`: the one versioned table and package contract the host stages against and the ingester applies. */
 export type EvidenceSchemaModule = {
+  EVIDENCE_SCHEMA: string;
   SCHEMA_VERSION: number;
   PACKAGE_SCHEMA: number;
   PACKAGE_KINDS: Readonly<Record<string, RegExp>>;
@@ -86,7 +87,12 @@ export type EvidenceSchemaModule = {
   TABLES: readonly EvidenceTable[];
   BATCH_TABLES: readonly string[];
   tableOf(name: string): EvidenceTable | undefined;
-  schemaStatements(): string[];
+  /** The table's name with its schema. */
+  qualified(table: string): string;
+  /** Entry n takes the schema from version n − 1 to n. */
+  MIGRATIONS: readonly (readonly string[])[];
+  /** Create `public`'s downgrade guard when it is absent. */
+  GUARD_STATEMENTS: readonly string[];
   expectedColumns(): Record<string, [string, string, boolean][]>;
   parsePackageName(kind: string, name: string): { e: string; attempt?: number; loopId?: string; n?: number } | null;
   /** Throws a `BatchError` (an Error) on a Batch that breaks the contract. */
