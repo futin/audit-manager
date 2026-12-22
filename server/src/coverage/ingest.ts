@@ -10,6 +10,7 @@ import type { Sql } from '../db/sql';
 import { amHome } from '../paths';
 import { type EvidenceSchemaModule, SKILL, type Skill } from '../skill/skill';
 import { evidenceSubsystem, loadContract } from './evidence-db';
+import { SummaryMemo } from './memo';
 
 /**
  * The evidence ingester, the only writer of the evidence database (audit-observability spec §2 "Ingester"). The host skill stages each finished run
@@ -30,7 +31,12 @@ const MAX_MANIFEST_BYTES = 64 * 1024;
 const PARAMS_PER_INSERT = 10_000;
 const ALLOWED_ENTRIES = new Set(['manifest.json', 'facts.json', 'reason.json']);
 
+/** A package whose facts about evidence id `e` are now in the database. */
+export type Applied = { kind: 'run' | 'upgrade' | 'round'; e: string };
+
 export type IngestOptions = {
+  /** Called after the COMMIT of each applied package, identical ones included. */
+  onApplied?: (applied: Applied) => void;
   now?: () => Date;
   contract?: EvidenceSchemaModule;
   /** Test seam: runs inside the transaction (`tx`) after every row is inserted and before COMMIT; a throw rolls the package back. */
@@ -46,7 +52,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})
 /** Thrown for a coverage/, pending/ or rejected/ folder that is a link or not a directory: the queue is not read through it. */
 export class QueuePathError extends Error {}
 
-function lstatOrNull(p: string): Stats | null {
+export function lstatOrNull(p: string): Stats | null {
   try {
     return lstatSync(p);
   } catch (err) {
@@ -68,7 +74,7 @@ function realDir(p: string, create = false): boolean {
 }
 
 /** Reads a regular file without following a link; null when it is missing. */
-function readRegular(file: string): Buffer | null {
+export function readRegular(file: string): Buffer | null {
   let fd: number;
   try {
     fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW);
@@ -153,11 +159,11 @@ async function insertRows(t: Sql, table: string, columns: string[], rows: unknow
   }
 }
 
-type Applied = { result: 'inserted' | 'unchanged' } | { result: 'conflict'; stored: string };
+type RunOutcome = { result: 'inserted' | 'unchanged' } | { result: 'conflict'; stored: string };
 
-async function applyRun(sql: Sql, c: EvidenceSchemaModule, name: string, m: Manifest, rows: Record<string, Record<string, unknown>[]>, opts: IngestOptions, now: Date): Promise<Applied> {
+async function applyRun(sql: Sql, c: EvidenceSchemaModule, name: string, m: Manifest, rows: Record<string, Record<string, unknown>[]>, opts: IngestOptions, now: Date): Promise<RunOutcome> {
   const e = rows.runs[0].e as string;
-  return sql.tx(async (t): Promise<Applied> => {
+  return sql.tx(async (t): Promise<RunOutcome> => {
     const prior = await t.query<{ facts_digest: string }>(`SELECT facts_digest FROM ${c.qualified('runs')} WHERE e = $1`, [e]);
     if (prior.rows.length) return prior.rows[0].facts_digest === m.digest ? { result: 'unchanged' } : { result: 'conflict', stored: prior.rows[0].facts_digest };
     const internal: Record<string, unknown> = { project_key: m.projectKey, revision: 1, observed_at: now.toISOString(), facts_digest: m.digest };
@@ -277,6 +283,7 @@ export async function ingestOne(sql: Sql, home: string, name: string, opts: Inge
       }
       if (outcome === 'conflict') return reject(coverage, name, { code: 'conflict', detail: 'another link is stored for this loop and round' }, now);
       if (outcome === 'project-mismatch') return reject(coverage, name, { code: 'project-mismatch', detail: 'the link names another project than its run' }, now);
+      opts.onApplied?.({ kind: 'round', e: (facts as RoundFacts).e });
       rmSync(dir, { recursive: true });
       return outcome;
     }
@@ -286,6 +293,7 @@ export async function ingestOne(sql: Sql, home: string, name: string, opts: Inge
     const up = await applyUpgrade(sql, c, m, facts as Upgrade);
     if (up === 'waiting') return 'skipped';
     if (up === 'attempt-mismatch') return reject(coverage, name, { code: 'attempt-mismatch', detail: 'the upgrade names another finalization attempt of this run' }, now);
+    opts.onApplied?.({ kind: 'upgrade', e: (facts as Upgrade).e });
     rmSync(dir, { recursive: true });
     return up;
   }
@@ -300,7 +308,7 @@ export async function ingestOne(sql: Sql, home: string, name: string, opts: Inge
   const digest = sha256(c.digestInput('run', m.projectKey, rows));
   if (digest !== m.digest) return reject(coverage, name, { code: 'digest-mismatch', detail: 'the facts digest differs', digests: { manifest: m.digest, facts: digest } }, now);
 
-  let applied: Applied;
+  let applied: RunOutcome;
   try {
     applied = await applyRun(sql, c, name, m, rows, opts, now);
   } catch (err) {
@@ -310,6 +318,7 @@ export async function ingestOne(sql: Sql, home: string, name: string, opts: Inge
   if (applied.result === 'conflict') {
     return reject(coverage, name, { code: 'conflict', detail: 'another run is stored under this evidence id', digests: { package: m.digest, stored: applied.stored } }, now);
   }
+  opts.onApplied?.({ kind: 'run', e: rows.runs[0].e as string });
   rmSync(dir, { recursive: true });
   return applied.result;
 }
@@ -365,7 +374,8 @@ export class IngestService implements OnModuleInit, OnApplicationBootstrap, OnMo
   constructor(
     private readonly db: DbService,
     @Inject(SKILL) private readonly skill: Skill,
-    @Optional() @Inject(INGEST_DEPS) private readonly deps: IngestDeps = {}
+    @Optional() @Inject(INGEST_DEPS) private readonly deps: IngestDeps = {},
+    @Optional() private readonly memo?: SummaryMemo
   ) {
     this.env = deps.env ?? process.env;
     this.log = deps.log ?? new Logger('IngestService');
@@ -394,7 +404,11 @@ export class IngestService implements OnModuleInit, OnApplicationBootstrap, OnMo
     if (!sql) return;
     const delay = Number(this.env.AM_INGEST_TEST_DELAY_MS) || 0;
     try {
-      const results = await scan(sql, amHome(this.env), { now: this.deps.now, afterInsert: delay > 0 ? () => sleep(delay) : undefined });
+      const results = await scan(sql, amHome(this.env), {
+        now: this.deps.now,
+        afterInsert: delay > 0 ? () => sleep(delay) : undefined,
+        onApplied: (applied) => this.memo?.applied(applied)
+      });
       this.logged.clear();
       for (const { name, result } of results) {
         if (result === 'rejected') this.log.warn(`evidence package ${name} rejected; see coverage/rejected/`);

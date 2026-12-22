@@ -1,0 +1,375 @@
+/**
+ * The wire contract of the read-only coverage API (audit-observability spec §6): the request filters and the four response DTOs. Plain data only, so a
+ * result crosses the worker boundary by structured clone and the client imports these types as they are. Read numbers are *observed* unless a field
+ * says ledger credit.
+ *
+ * A file version is `(path, byte_sha256)`. On the wire it is the opaque `fileKey` `<evidenceId>:<fileId>` of the newest selected run that lists it.
+ */
+
+export const CONFIDENCES = ['observed', 'both'] as const;
+export const VERSION_MODES = ['anchor', 'all'] as const;
+export const FILE_SORTS = ['repeats', 'path', 'lines', 'coverage', 'calls'] as const;
+export const SIGNAL_CODES = [
+  'missing_evidence', 'assigned_no_read', 'overlap', 'repeated_within_agent', 'outside_assignment', 'ledger_discrepancy', 'reassigned_unchanged', 'stuck',
+] as const;
+/** The scheduler's seven buckets, the seven totals of `/next`. */
+export const PLAN_BUCKETS = ['changed', 'dependents', 'unread', 'stale', 'sample', 'deferred', 'skipped'] as const;
+/** Line frequency buckets; `unknown` is a line with no read where evidence is missing, never to be drawn or counted as never-read. */
+export const BUCKETS = ['0', '1', '2-3', '4-9', '10+', 'unknown'] as const;
+
+export type Confidence = (typeof CONFIDENCES)[number];
+export type VersionMode = (typeof VERSION_MODES)[number];
+export type FileSort = (typeof FILE_SORTS)[number];
+export type SignalCode = (typeof SIGNAL_CODES)[number];
+export type PlanBucket = (typeof PLAN_BUCKETS)[number];
+export type Bucket = (typeof BUCKETS)[number];
+
+// ---- requests -------------------------------------------------------------------------------------------------------------------------------------
+
+/** `last` and `loop` are exclusive; neither means the anchor run alone. */
+export type CoverageRange = { last?: number; loop?: string };
+
+export type CoverageFilters = {
+  dim?: string;
+  /** Requires `dim`; selects that shard's eligible auditor attempts. Excludes `agent`. */
+  shard?: number;
+  /** Single run only. */
+  agent?: string;
+  /** Default `observed`. */
+  confidence?: Confidence;
+  /** Adds every auditor retry. Default false. */
+  attempts?: boolean;
+  /** Adds skeptics. Default false. */
+  verification?: boolean;
+  /** Default `anchor`. */
+  versions?: VersionMode;
+};
+
+export type PageQuery = { offset?: number; limit?: number };
+export type SummaryQuery = CoverageRange & CoverageFilters;
+export type FilesQuery = SummaryQuery & PageQuery & { q?: string; signal?: SignalCode; sort?: FileSort };
+/** `lo` and `hi` select the events whose ranges intersect them. */
+export type FileQuery = SummaryQuery & PageQuery & { file: string; lo?: number; hi?: number };
+/**
+ * `/next` filters the saved plan alone: `bucket` is the next plan's bucket and `shard` requires `dim`. Range, confidence, attempts, verification,
+ * versions and agent are about observed reads and do not apply.
+ */
+export type NextQuery = PageQuery & { dim?: string; shard?: number; bucket?: PlanBucket };
+
+// ---- shared parts ---------------------------------------------------------------------------------------------------------------------------------
+
+export type CoverageStatus = 'ok' | 'partial' | 'missing' | 'pending' | 'rejected' | 'unsupported-schema' | 'range-too-large';
+/**
+ * Why a range was not read: its evidence rows passed the server's limit. `rows` is how many were counted before the count stopped, a lower bound of what
+ * the range holds; `runs` is how many the request selected, runs without evidence included (they cost no row); `fit` is how many of the newest of those
+ * are within the limit. Only for a `last` range does `last=<fit>` select exactly those: a loop's newest rounds need not be the newest deep reports, so
+ * for a loop `fit` is a count and no range. 0 when what is counted for the anchor alone is over the limit; on `/next` that takes in the later run's plan,
+ * so 0 there does not mean that the anchor's own evidence is over it.
+ */
+export type RangeTooLarge = { rows: number; limit: number; runs: number; fit: number };
+/** An evidence package naming an already ingested run that is still waiting, or was rejected. */
+export type PackageState = { state: 'pending' } | { state: 'rejected'; code: string };
+/**
+ * A selected run without evidence. `runId` names a visible report only. A loop selection gives `round`; a round no visible report matches has `runId` null
+ * and, in `file`, the report name its loop.json gives, when that is one.
+ */
+export type MissingRun = { runId: string | null; round: number | null; file: string | null; state: 'missing' | 'pending' | 'rejected'; code: string | null };
+
+export type Page<T> = { items: T[]; total: number; offset: number; limit: number };
+
+export type Signal = {
+  code: SignalCode;
+  /** A stable reason code; the board supplies the words. */
+  reason: string;
+  /** The run it was seen in; the last of the streak for `stuck`. Null for a loop round no visible report matches. */
+  runId: string | null;
+  path: string | null;
+  fileKey: string | null;
+  /** The version's byte SHA-256, null when unknown. */
+  version: string | null;
+  dim: string | null;
+  shard: number | null;
+  agentId: string | null;
+  /** Repeated occurrences, overlapping lines or assigned shards, or streak length, by code. */
+  count: number | null;
+  /** `reassigned_unchanged`: the scheduler's cause. */
+  cause?: string | null;
+  /** `reassigned_unchanged`: the charge. */
+  units?: number | null;
+  /** `stuck`: the runs of the streak, oldest first. */
+  runIds?: string[];
+};
+
+/** Tokens come from messages, once per agent. `partial` when any selected agent or run has no usage. */
+export type Usage = { input: number; cacheRead: number; cacheCreation: number; output: number; agents: number; agentsWithoutUsage: number; partial: boolean };
+
+/** Reads kept out of the confirmed totals: outside the selected scope, of another version, or of a file whose version is unconfirmed (run-local). */
+export type Effort = { files: number; calls: number; occurrences: number; uniqueLines: number };
+
+/** The four parts of `repeated`: within an agent, between agents of a dimension, across dimensions, across runs. */
+export type Repeats = { withinAgent: number; betweenAgents: number; acrossDimensions: number; acrossRuns: number };
+
+export type Totals = {
+  filesInScope: number;
+  filesTouched: number;
+  /** L. */
+  lines: number;
+  /** U. */
+  uniqueLines: number;
+  /** T. */
+  occurrences: number;
+  /** R = T − U. */
+  repeated: number;
+  repeats: Repeats;
+  /** Distinct lines seen more than once. */
+  linesRepeated: number;
+  /** U/L, null when L is 0. A lower bound when `lowerBound`. */
+  coverage: number | null;
+  /** R/T, null when T is 0 or evidence is incomplete. */
+  repeatShare: number | null;
+  /** Every numerator above is a lower bound. */
+  lowerBound: boolean;
+  calls: number;
+  failedCalls: number;
+  unsupportedCalls: number;
+  agents: number;
+  runs: number;
+  /** `targets`: charged nonempty assignments. `count` is judged only among the `targetsWithTrace`. */
+  assignedWithoutRead: { count: number; targetsWithTrace: number; targets: number };
+  /** Expected shards, and those with a complete accepted trace. */
+  shards: { expected: number; complete: number };
+};
+
+/** `not_dispatched`: a shard of a census-only dimension, which nobody audits. */
+export type TraceState = 'complete' | 'missing' | 'unavailable' | 'parse_failed' | 'not_dispatched';
+
+export type AgentRow = {
+  agentId: string;
+  role: string | null;
+  attempt: number | null;
+  accepted: boolean | null;
+  status: string | null;
+  sessionId: string | null;
+  tokens: { input: number | null; cacheRead: number | null; cacheCreation: number | null; output: number | null };
+};
+
+export type ShardRow = {
+  dim: string;
+  k: number;
+  status: string | null;
+  trace: TraceState;
+  assignedFiles: number;
+  units: number;
+  dispatchBytes: number | null;
+  uniqueLines: number;
+  repeated: number;
+  /** Unique lines read outside the shard's assignment. */
+  incidentalLines: number;
+  /** Null without a complete trace: unknown, not zero. */
+  missedTargets: number | null;
+  /** The accepted auditor. */
+  agent: AgentRow | null;
+  otherAttempts: AgentRow[];
+};
+
+export type DimensionRow = {
+  dim: string;
+  mode: string | null;
+  reason: string | null;
+  dispatchState: string | null;
+  censusOnly: boolean | null;
+  /** Assigned files. */
+  files: number;
+  /** Charged units. */
+  units: number;
+  picked: number;
+  deferred: number;
+  deferredUnits: number;
+  /** picked units ÷ (picked + deferred units), null when both are zero. */
+  pickedShare: number | null;
+  /** Observed, under the selected filters. */
+  uniqueLines: number;
+  /** Ledger credit, not observed reads. */
+  ledger: { creditedFiles: number; ledgerLines: number };
+  shards: ShardRow[];
+};
+
+export type LoopOption = { loopId: string; rounds: number };
+
+export type PreviewSummary = {
+  status: string | null;
+  reasons: { code: string; dim: string | null }[];
+  /** Null when no preview rows were saved: never zeros for an unavailable preview. */
+  totals: Record<PlanBucket, number> | null;
+  files: number | null;
+  shards: number | null;
+};
+
+// ---- responses ------------------------------------------------------------------------------------------------------------------------------------
+
+/**
+ * The summary keeps one shape under every status, so its zeros are not all measurements: read `status` first. Under `range-too-large` nothing was read, and
+ * `comparison`, `versions`, `totals`, `outsideScope`, `otherVersions`, `uncertain`, `excluded`, `usage`, `allAttemptUsage`, `signals`, `dimensions` and
+ * `preview` mean nothing. Under `missing`, `pending` and `rejected` the anchor run has no evidence, and the same fields say nothing about it: they are zero
+ * or null, or cover only the other selected runs.
+ */
+export type CoverageSummary = {
+  status: CoverageStatus;
+  /** The rejection or schema code. */
+  code: string | null;
+  update: PackageState | null;
+  anchorRunId: string | null;
+  runs: { included: string[]; missing: MissingRun[] };
+  comparison: 'available' | 'anchor-unavailable';
+  /** `listed`: versions in scope; `changedPaths`: paths with more than one version; `excludedFiles`: paths with an unconfirmed version, left out. */
+  versions: { listed: number; paths: number; changedPaths: number; excludedFiles: number };
+  /** Null when the anchor comparison is unavailable or no run has evidence. */
+  totals: Totals | null;
+  outsideScope: Effort;
+  otherVersions: Effort;
+  uncertain: Effort;
+  /** What the default filters left out. */
+  excluded: { retryAgents: number; skepticAgents: number; inferredFragments: number };
+  usage: Usage;
+  allAttemptUsage: Usage;
+  signals: Record<SignalCode, number>;
+  /** The anchor run's plan against what was observed. */
+  dimensions: DimensionRow[];
+  parentSession: string | null;
+  loops: LoopOption[];
+  preview: PreviewSummary | null;
+  verificationCommand: string | null;
+  /** Only with status `range-too-large`, and then there are no numbers. */
+  tooLarge?: RangeTooLarge;
+};
+
+export type FileRow = {
+  fileKey: string;
+  path: string;
+  version: string | null;
+  /** Set when the path has more than one listed version. */
+  versionTag: string | null;
+  lines: number | null;
+  evidence: 'complete' | 'partial' | 'uncertain';
+  strip: Bucket[];
+  uniqueLines: number;
+  coverage: number | null;
+  calls: number;
+  repeated: number;
+  runs: number;
+  /** This run's decision per dimension; `shard` is null for a file that was deferred or skipped. */
+  plan: { dim: string; shard: number | null; bucket: string | null; reason: string | null }[];
+  credit: { dim: string; disposition: string | null; ledgerLines: number | null }[];
+  next: { dim: string; bucket: string | null; reason: string | null; shard: number | null }[];
+  /** The listed signal's reason, when the list is filtered by one. */
+  signalReason?: string;
+};
+
+export type CoverageFiles = Page<FileRow> & {
+  status: CoverageStatus;
+  code: string | null;
+  sort: FileSort;
+  /** Only with status `range-too-large`, and then the page is empty. */
+  tooLarge?: RangeTooLarge;
+};
+
+export type BandReader = { reader: string; occurrences: number };
+/**
+ * Inclusive lines read the same number of times by the same readers. `occurrences` null: unknown (no read, evidence missing). `inferred`: only
+ * inferred reads cover these lines, so the board shows `~N×`.
+ */
+export type Band = { lo: number; hi: number; occurrences: number | null; runs: number; readers: BandReader[]; inferred: boolean };
+
+export type FileEvent = {
+  runId: string;
+  agentId: string;
+  toolId: string;
+  reader: string;
+  role: string | null;
+  dim: string | null;
+  shard: number | null;
+  attempt: number | null;
+  toolKind: string | null;
+  outcome: string | null;
+  confidence: string | null;
+  lo: number | null;
+  hi: number | null;
+  /** Why the file was assigned to this reader, when it was. */
+  reason: string | null;
+  timestamp: string | null;
+};
+
+export type LedgerHistoryEntry = {
+  runId: string;
+  dim: string;
+  reason: string | null;
+  cause: string | null;
+  bucket: string | null;
+  priorKind: string | null;
+  priorRun: string | null;
+  priorVersion: string | null;
+  resultingKind: string | null;
+  resultingRun: string | null;
+  ledgerLines: number | null;
+  expectedDisposition: string | null;
+  exception: string | null;
+};
+
+export type CoverageFile = {
+  status: CoverageStatus;
+  code: string | null;
+  fileKey: string;
+  path: string;
+  version: string | null;
+  lines: number | null;
+  evidence: { state: FileRow['evidence']; missingShards: { runId: string; dim: string; shard: number }[]; missingRuns: MissingRun[] };
+  /** Every band of the version, never paged: the tints, the rail and the jumps need the whole file. */
+  bands: Band[];
+  events: Page<FileEvent>;
+  history: Page<LedgerHistoryEntry>;
+  /** Only with status `range-too-large`, and then there are no numbers. */
+  tooLarge?: RangeTooLarge;
+};
+
+/** `/file/source` states other than the bytes. */
+export type SourceState = 'not-mounted' | 'commit-missing' | 'mismatch' | 'too-large' | 'binary';
+/** What `/file/source` answers instead of bytes: the version's source state, or the run state every coverage route answers. */
+export type CoverageSource = { state: SourceState | 'missing' | 'pending' | 'rejected' | 'unsupported-schema'; code?: string };
+
+export type Transition = {
+  fileKey: string;
+  path: string;
+  dim: string;
+  current: string | null;
+  next: string | null;
+  /** Lines the ledger holds for the file in this run, of `lines`, and the disposition that left it with. Ledger credit, not observed reads. */
+  ledgerLines: number | null;
+  lines: number | null;
+  disposition: string | null;
+  shard: number | null;
+  reason: string | null;
+  cause: string | null;
+};
+
+export type CoverageNext = {
+  status: CoverageStatus;
+  code: string | null;
+  assumptions: {
+    previewStatus: string | null;
+    reasons: { code: string; dim: string | null }[];
+    dimensions: { dim: string; mode: string | null; reason: string | null; censusOnly: boolean | null }[];
+  };
+  /** Null for an unavailable preview. */
+  totals: Record<PlanBucket, number> | null;
+  /** Charged units across the next plan's shards. */
+  charge: number | null;
+  /** Lines already seen in reassigned files, and files assigned to two shards. */
+  overlap: { seenLines: number; multiShardFiles: number } | null;
+  /** Picked files with no earlier ledger entry in their dimension. */
+  newFiles: number | null;
+  comparison: { runId: string; result: 'match' | 'differ'; differingFiles: number } | null;
+  transitions: Page<Transition>;
+  verificationCommand: string | null;
+  /** Only with status `range-too-large`, and then there are no numbers. */
+  tooLarge?: RangeTooLarge;
+};

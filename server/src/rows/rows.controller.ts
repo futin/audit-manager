@@ -1,11 +1,32 @@
-import { Controller, Get, Header, Param, Query } from '@nestjs/common';
+import { Controller, Get, Header, Param, Query, Res, StreamableFile } from '@nestjs/common';
+import type { Response } from 'express';
 
+import type { CoverageFile, CoverageFiles, CoverageNext, CoverageSource, CoverageSummary } from '../../../shared/coverage';
 import type { RowsResponse, RunDetail, RunListItem, StateView, TrendsResponse } from '../../../shared/types';
+import { CoverageService } from '../coverage/coverage.service';
+import {
+  coverageQuery, type Query as CoverageParams, FILE_KEYS, FILES_KEYS, fileQuery, filesQuery, NEXT_KEYS, nextQuery, SOURCE_KEYS, strings, SUMMARY_KEYS,
+  versionKeyQuery
+} from '../coverage/filters';
 import { RowsService } from './rows.service';
+
+/** Aborted when the client closes the connection before its answer: a coverage request left behind gives up its place in the queues. */
+function abandoned(res: Response): AbortSignal {
+  const abort = new AbortController();
+  const gone = () => {
+    if (!res.writableFinished) abort.abort();
+  };
+  if (res.closed) gone();
+  else res.once('close', gone);
+  return abort.signal;
+}
 
 @Controller('rows')
 export class RowsController {
-  constructor(private readonly rows: RowsService) {}
+  constructor(
+    private readonly rows: RowsService,
+    private readonly coverage: CoverageService
+  ) {}
 
   @Get()
   list(): RowsResponse {
@@ -31,6 +52,59 @@ export class RowsController {
   @Header('Content-Type', 'text/plain; charset=utf-8')
   report(@Param('id') id: string, @Param('runId') runId: string): string {
     return this.rows.report(id, runId);
+  }
+
+  @Get(':id/coverage/:runId')
+  summary(
+    @Param('id') id: string, @Param('runId') runId: string, @Query() query: CoverageParams, @Res({ passthrough: true }) res: Response
+  ): Promise<CoverageSummary> {
+    const { range, filters } = coverageQuery(strings(query, SUMMARY_KEYS), this.rows.dimensions());
+    return this.coverage.summary(this.rows.coverageContext(id, runId), range, filters, abandoned(res));
+  }
+
+  @Get(':id/coverage/:runId/files')
+  files(
+    @Param('id') id: string, @Param('runId') runId: string, @Query() query: CoverageParams, @Res({ passthrough: true }) res: Response
+  ): Promise<CoverageFiles> {
+    const params = strings(query, FILES_KEYS);
+    const { range, filters } = coverageQuery(params, this.rows.dimensions());
+    const page = filesQuery(params);
+    return this.coverage.files(this.rows.coverageContext(id, runId), range, filters, page, abandoned(res));
+  }
+
+  @Get(':id/coverage/:runId/file')
+  file(
+    @Param('id') id: string, @Param('runId') runId: string, @Query() query: CoverageParams, @Res({ passthrough: true }) res: Response
+  ): Promise<CoverageFile> {
+    const params = strings(query, FILE_KEYS);
+    const { range, filters } = coverageQuery(params, this.rows.dimensions());
+    const page = fileQuery(params);
+    return this.coverage.file(this.rows.coverageContext(id, runId), range, filters, page, abandoned(res));
+  }
+
+  /** Source bytes as plain text, or a typed state as JSON. No answer of this route, a refusal included, may be kept or sniffed. */
+  @Get(':id/coverage/:runId/file/source')
+  async source(
+    @Param('id') id: string, @Param('runId') runId: string, @Query() query: CoverageParams, @Res({ passthrough: true }) res: Response
+  ): Promise<StreamableFile | CoverageSource> {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    const params = strings(query, SOURCE_KEYS);
+    const { range } = coverageQuery(params, this.rows.dimensions());
+    const key = versionKeyQuery(params);
+    const answer = await this.coverage.source(this.rows.coverageContext(id, runId), range, key, abandoned(res));
+    if (!('bytes' in answer)) return answer;
+    // A worker's bytes arrive as a plain Uint8Array.
+    const { buffer, byteOffset, byteLength } = answer.bytes;
+    return new StreamableFile(Buffer.from(buffer, byteOffset, byteLength), { type: 'text/plain; charset=utf-8', length: byteLength });
+  }
+
+  @Get(':id/coverage/:runId/next')
+  next(
+    @Param('id') id: string, @Param('runId') runId: string, @Query() query: CoverageParams, @Res({ passthrough: true }) res: Response
+  ): Promise<CoverageNext> {
+    const page = nextQuery(strings(query, NEXT_KEYS), this.rows.dimensions());
+    return this.coverage.next(this.rows.coverageContext(id, runId), page, abandoned(res));
   }
 
   @Get(':id/trends')

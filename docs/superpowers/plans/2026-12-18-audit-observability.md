@@ -359,14 +359,14 @@ using the repo workflow.
 `summarize(facts:SelectedFacts,filters:CoverageFilters): CoverageSummary`, `signals(facts:SelectedFacts): Signal[]`.
 Define request types and the four response DTOs of spec 6 in `shared/coverage.ts`, without runtime imports from the skills.
 
-- [ ] **Red.** Encode the golden three-call example and the extra same-version ten lines from spec 5. Expect exact inclusive bands,
+- [x] **Red.** Encode the golden three-call example and the extra same-version ten lines from spec 5. Expect exact inclusive bands,
   T=301, U=150, R=151, then 311/150/161. A different digest gives a second version. Test overlapping fragments of one call,
   concurrent agents, cross-dimension reads, empty files, partial evidence and missing agent costs.
   Check T, A, D, B and U independently with a naive per-line oracle over seeded intervals. Use one agent reading 1–10 twice,
   a peer reading 6–15, another dimension reading 13–20 and a second run reading 1–2. Expect 40/30/25/22/20 and repeats 10/5/3/2.
   Test an uncertain read matching an earlier initial hash, an older version and outside-scope effort. Require separate local effort,
   no ambiguous cross-run joins or rename inference, and distinct anchor and all-version denominators.
-- [ ] **Red, readers and strip.** Readers `security · 1` and `fe-be · 1` reading 1–50 and 51–100 once each give two bands of one
+- [x] **Red, readers and strip.** Readers `security · 1` and `fe-be · 1` reading 1–50 and 51–100 once each give two bands of one
   occurrence, each naming its one reader. `security · 1` reading 1–10 twice and `fe-be · 1` reading 5–15 once give 1–4 (2: security ×2),
   5–10 (3: security ×2 then fe-be ×1) and 11–15 (1: fe-be ×1). One reader taking 1–10 and 11–20 once each stays one band.
   The same reader in two runs is one reader with summed occurrences and a run count of 2; an auditor's retry and a skeptic of the same
@@ -375,16 +375,16 @@ Define request types and the four response DTOs of spec 6 in `shared/coverage.ts
   file none. A slice of two unread and two once-read lines is 0 (ties to the lower count). With the file's evidence missing its zero
   bands are `unknown`: a slice of two unknown and two once-read lines is `unknown`, and no slice is 0. `summarize` returns the four
   repeat parts of spec 5 by name, and under partial evidence marks every numerator a lower bound and returns no repeat share.
-- [ ] Run `pnpm run test:app --runInBand --runTestsByPath test/server/coverage-metrics.test.ts`. Expect missing aggregates.
-- [ ] Implement grouped interval sweeps with active per-run counters and no array proportional to source length.
+- [x] Run `pnpm run test:app --runInBand --runTestsByPath test/server/coverage-metrics.test.ts`. Expect missing aggregates.
+- [x] Implement grouped interval sweeps with active per-run counters and no array proportional to source length.
   Filter role, confidence, dimension and version before aggregating. Apply the same grouping to filtered and project totals; there
   are no folder rows (spec 6.4).
   Keep tool counts distinct from fragments and incomplete coverage from zero. Include usage once per agent.
-- [ ] Add positive and negative tests per signal in spec 5. A grep non-hit, unreported shard, incidentally covered deferred path
+- [x] Add positive and negative tests per signal in spec 5. A grep non-hit, unreported shard, incidentally covered deferred path
   and census-only dimension are distinct cases. Test missing evidence, missing dimension, changed-then-reverted bytes and reused rounds
   before version filtering. Follow spec 5's streak order. Include a file assigned twice but read once.
-- [ ] Implement signal predicates and stable reason codes. Repeat the Jest command and `pnpm typecheck`. Expect green.
-- [ ] Commit `feat(coverage): calculate line frequencies and explain repeated work`.
+- [x] Implement signal predicates and stable reason codes. Repeat the Jest command and `pnpm typecheck`. Expect green.
+- [x] Commit `feat(coverage): calculate line frequencies and explain repeated work`.
 
 ### Task 9 — Serve coverage without slowing the existing board
 
@@ -396,12 +396,12 @@ Use `test/fixtures.ts` to boot a real API against a temporary home.
 **Interfaces:** `RowsService.coverageContext(id,runId): CoverageContext` resolves registered path, scope, anchor and eligible distinct records.
 `CoverageService.query(context,kind,filters)` returns the typed summary/files/file/next DTO from Task 8.
 Queries take `Sql` from `DbService.sql('evidence')` (PGlite in Jest), run inside a read-only transaction with a local statement timeout and name `evidence.*`.
-When it returns null, `DbService.status('evidence')` (`not-configured`, `unavailable` or `unsupported-schema`) is the 503 code. A bounded worker runs
+When it returns null, `DbService.status('evidence')` decides: `not-configured` and `unavailable` are 503 codes, `unsupported-schema` answers 200 typed (spec 6). A bounded worker runs
 aggregation and source reads off the event loop; run compiled worker JS beside the compiled service, with the pure aggregator callable in Jest. Integration
 smoke uses the built worker.
-`readSource(repoRoot,commit,relPath,expected:{sha256:string,length:number}): SourceResult` reads one blob for spec 6.5's `/file/source`.
+`readSource(repoRoot,commit,relPath,expected:{sha256:string}): SourceResult` reads one blob for spec 6.5's `/file/source`.
 
-- [ ] **Red.** Seed through Task 1's real ingester. Test all four endpoints, scoped identity, UUID mismatch, a same-id duplicate,
+- [x] **Red.** Seed through Task 1's real ingester. Test all four endpoints, scoped identity, UUID mismatch, a same-id duplicate,
   new clone, old/imported run, partial range, stale preview, absent file, unsupported schema, statement timeout (503 `busy`), database
   down (503 `unavailable`), `AM_PG_URL` unset (503 `not-configured`), and a run whose package is pending or rejected (200 typed, spec 6).
   Include a path containing spaces, Unicode and `#`. Reject bad version keys, invalid ranges, mutually exclusive selectors,
@@ -411,7 +411,7 @@ smoke uses the built worker.
   and a missing association. Pin available loops, distinct included ids and missing counts.
   For both last N and a loop with a missing anchor verify “Anchor comparison unavailable”, no default denominator or forecast,
   and partial earlier history only on explicit all-version selection.
-- [ ] **Red, what the board draws.** `/files` returns file rows only, each with its 40-slice strip. `/file` returns every band of
+- [x] **Red, what the board draws.** `/files` returns file rows only, each with its 40-slice strip. `/file` returns every band of
   the version with its readers and the file's evidence state in one response, also when there are more bands than the page size, while
   its events and ledger history page. Summary shard rows carry dispatched bytes, incidental lines, the token breakdown, other attempts
   and the agent's session; the summary carries the run's parent session. A second single-run summary with default filters runs no
@@ -420,29 +420,29 @@ smoke uses the built worker.
   `/next` returns the count of picked files with no earlier ledger entry. With no later deep run, or none whose actual input digest
   equals the preview's, it returns no comparison; with one that matches and plans the same, a match naming that run; with one whose
   plan differs in two files, a differ with the count 2; with two later matching runs, the earlier.
-- [ ] Run `pnpm run test:app --runInBand --runTestsByPath test/server/coverage-reader.test.ts test/server/coverage.e2e.test.ts`.
+- [x] Run `pnpm run test:app --runInBand --runTestsByPath test/server/coverage-reader.test.ts test/server/coverage.e2e.test.ts`.
   Expect missing routes and reader.
-- [ ] Inject the pure aggregator for source Jest. Test an unreachable or unconfigured database leaves ordinary board startup and unrelated
+- [x] Inject the pure aggregator for source Jest. Test an unreachable or unconfigured database leaves ordinary board startup and unrelated
   routes intact.
-- [ ] Use existing `find` and `records` rules. Join `skill.launch.listLoops` by registered repository, round report filename and scope
+- [x] Use existing `find` and `records` rules. Join `skill.launch.listLoops` by registered repository, round report filename and scope
   to distinct visible records before querying observations. Combine with persisted round links after pruning. Report unmatched or conflicting
   associations as gaps. Validate enums and pagination before SQL. Deduplicate reused audits by UUID. Pass verified report identities only.
   Compare a later actual plan only on matching fingerprints. Restrict results to the registered scope and selected report ids.
-- [ ] Implement bound range queries using the spec indexes, exact version key joins and stable ties. Include all assignment/inventory
+- [x] Implement bound range queries using the spec indexes, exact version key joins and stable ties. Include all assignment/inventory
   rows even with zero spans. Return every band of a version in one response; page events and ledger history. Release the pool client
   before expensive aggregation.
   Cap at two active workers and eight pending jobs, return retryable busy on overflow. Cancel abandoned jobs and close on shutdown.
-- [ ] **Red, source.** In `coverage-source.test.ts`, against fixture Git repos: a matching blob returns its bytes as `text/plain` with
+- [x] **Red, source.** In `coverage-source.test.ts`, against fixture Git repos: a matching blob returns its bytes as `text/plain` with
   `Cache-Control: no-store`; edited bytes at the same commit path return `mismatch`; an unknown commit `commit-missing`; a row outside
   the mounted root `not-mounted`; over 2 MiB `too-large`; invalid UTF-8 or a NUL byte `binary`. The route takes a version key only: a
   `path`, `..` or absolute segment in the query is rejected 400 and never reaches git. A repo whose local config sets `core.fsmonitor`,
   a hook, a filter driver and a promisor remote runs none of them (marker files stay absent), and the working tree is never read.
-- [ ] Implement `readSource` over `gitSafe` from `skills/audit/git.mjs`, loaded the way `server/src/skill/skill.ts` loads skill modules,
+- [x] Implement `readSource` over `gitSafe` from `skills/audit/git.mjs`, loaded the way `server/src/skill/skill.ts` loads skill modules,
   so the fixed `-c` overrides, filter neutralising and `GIT_NO_LAZY_FETCH=1` stay in one place. Run it in the coverage worker (it is
-  synchronous): `cat-file blob <commit>:<path>`, a 2 MiB `maxBuffer`, then SHA-256 and length.
-- [ ] Add Nest routes and map statuses per spec 6. Re-run red tests, `pnpm run test:app --runInBand --runTestsByPath test/server/rows.e2e.test.ts`
+  synchronous): `cat-file blob <commit>:<path>`, a 2 MiB `maxBuffer`, then SHA-256 (the evidence tables hold no byte length).
+- [x] Add Nest routes and map statuses per spec 6. Re-run red tests, `pnpm run test:app --runInBand --runTestsByPath test/server/rows.e2e.test.ts`
   and `pnpm run build:server`. Smoke-test the freshly compiled worker against seeded data. Verify legacy endpoints never query the database.
-- [ ] Commit `feat(board): expose scoped read-only coverage queries`.
+- [x] Commit `feat(board): expose scoped read-only coverage queries`.
 
 ### Checkpoint B — Prove the read-only API, then open PR B
 
@@ -452,17 +452,17 @@ API's unavailable answers, troubleshooting) and refresh its provenance stamp.
 **Interfaces:** PR A's capture, unchanged, under Tasks 8–9's queries; the missing-shard database comes from Checkpoint A's
 `buildMissingShardScenario`. No client change.
 
-- [ ] Require the built worker and API to show golden bands with their readers, a missed assignment, a correctly classified sample and a
+- [x] Require the built worker and API to show golden bands with their readers, a missed assignment, a correctly classified sample and a
   matching verification, and the missing-shard fixture's ingested run to answer with the missing-evidence signal. Run `pnpm run build:server`
   and `pnpm run test:app --runInBand --runTestsByPath test/server/coverage-release.e2e.test.ts`.
-- [ ] Implement the seeded benchmark at the scale in spec 6. Run `pnpm build` then `node test/coverage-benchmark.mjs`.
+- [x] Implement the seeded benchmark at the scale in spec 6. Run `pnpm build` then `node test/coverage-benchmark.mjs`.
   Collect 20 warm samples, p95, memory, OS, CPU, Node and PostgreSQL versions, row counts, database size and `EXPLAIN` plans, against the
   real `db` service in a throwaway Compose project.
   Resolve missing indexes or unbounded loads before repeating. Re-run Task 1's ingest smoke with the API reading during an ingest.
-- [ ] Exercise database unavailable, not configured, busy, mismatched and newer schema, and pending and rejected runs through the API. Run `pnpm typecheck` and
+- [x] Exercise database unavailable, not configured, busy, mismatched and newer schema, and pending and rejected runs through the API. Run `pnpm typecheck` and
   the impacted
   server suites; CI runs the full gate.
-- [ ] Commit `test(coverage): prove the read-only coverage API at scale`. Open PR B from the PR template, titled
+- [x] Commit `test(coverage): prove the read-only coverage API at scale`. Open PR B from the PR template, titled
   `feat(server): serve deep-audit coverage evidence read-only`.
 
 ### Design round — Redraw Coverage as page boards (first commit of PR C)

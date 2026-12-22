@@ -44,9 +44,10 @@ test("the import scan follows multi-line import lists (evidence.mjs imports evid
   assert.ok(relativeImports("evidence.mjs").includes("evidence-journal.mjs"));
 });
 
-test("skill.ts loads exactly run-schema, dimensions, register, grade, report-name, state, launch-record and evidence-schema", () => {
+test("skill.ts loads exactly run-schema, dimensions, register, grade, report-name, state, launch-record, evidence-schema and git", () => {
   assert.deepEqual(boardRoots().sort(), [
-    "dimensions.mjs", "evidence-schema.mjs", "grade.mjs", "launch-record.mjs", "register.mjs", "report-name.mjs", "run-schema.mjs", "state.mjs",
+    "dimensions.mjs", "evidence-schema.mjs", "git.mjs", "grade.mjs", "launch-record.mjs", "register.mjs", "report-name.mjs", "run-schema.mjs",
+    "state.mjs",
   ]);
 });
 

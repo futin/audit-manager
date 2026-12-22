@@ -4,13 +4,16 @@
 //
 //   node test/coverage-ingest-smoke.mjs
 //
-// It runs its own Compose project (am-smoke-<random>, so its own containers and volumes, the db volume included) against a fresh temporary AM_HOME
-// and projects root, starts only `db` and `server`, and tears the project and its volumes down at the end, pass or fail. Every Compose call passes the
-// temporary AM_HOME, so the real home is never touched. Exit 0 passes, 1 fails (a partial or double run included), 3 means Docker is not available.
+// It runs its own Compose project (am-smoke-<random>, so its own containers and volumes, the db volume included) against a fresh temporary AM_HOME and projects
+// root, starts only `db` and `server`, and tears the project, its volumes and its image down at the end, pass, fail or interrupted. Every Compose call passes
+// the temporary AM_HOME, so the real home is never touched. Exit 0 passes, 1 fails (a partial or double run included), 3 means Docker is not available.
 //
 // Before the stack starts, the real skill publishes Checkpoint A's missing-shard run into that home (the board is stopped, so its package waits); once
 // the server is up it must be ingested whole. Also before it starts: a version 1 evidence database (test/evidence-v1/v1.json) is restored into the still
 // empty database, which the server must move into the `evidence` schema, and a `settings.json` is written, which it must import into the `board` schema.
+//
+// The coverage API is read while all of this happens: a poller of its own asks for one run from before its package is staged, through the transaction held
+// open, the kill and the restart, and every answer must be either the run not there yet or the run whole.
 //
 // Against throwaway databases in the same `db` service, processes in the server container prove that two servers starting together migrate a schema
 // once, that a failing migration rolls back as `unsupported-schema` and that a connection cut during one is only `unavailable`.
@@ -18,8 +21,8 @@
 // At the end a `pg_dump` of the database is restored into a second database and every table's rows must come back identical; a dump of the `evidence`
 // schema alone, restored into an empty database, must come up `ready`; and the version 1 dump restored over the running board's database must leave
 // evidence `unsupported-schema` while the settings still save.
-import { execFileSync, spawnSync } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -94,13 +97,77 @@ async function waitFor(what, check, timeoutMs = 300_000) {
   }
 }
 
-const KEY = projectKey("/repos/smoke", ".");
-function batch(e) {
+/** The registered repo the API is read for; its two reports name the runs of A and C. */
+const REPO = path.join(PROJECTS, "smoke");
+const KEY = projectKey(REPO, ".");
+const RUN_A = "20261220T090000-abc1234";
+const RUN_C = "20261221T090000-abc1234";
+function register(A, C) {
+  const base = JSON.parse(fs.readFileSync(path.join(ROOT, "skills/audit/test/fixture-report/run.json"), "utf8"));
+  fs.mkdirSync(path.join(REPO, "audits"), { recursive: true });
+  for (const [date, runId, evidenceId] of [["2026-12-20", RUN_A, A], ["2026-12-21", RUN_C, C]]) {
+    const run = { ...base, schema: 1, runId, tier: "deep", scope: ".", commit: "abc123", evidenceId, date, dimensions: {}, findings: [] };
+    fs.writeFileSync(path.join(REPO, "audits", `${date}-audit.json`), JSON.stringify(run));
+  }
+  const file = path.join(HOME, "registry.json");
+  const registry = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : { schema: 1, repos: [] };
+  const stamp = "2026-12-20T00:00:00.000Z";
+  registry.repos.push({ path: REPO, scope: ".", name: "smoke", registeredAt: stamp, updatedAt: stamp });
+  fs.writeFileSync(file, JSON.stringify(registry));
+}
+
+/** What one run's coverage says, as far as a partial run could change it: its own summary, the one over both runs and its file list. */
+async function readCoverage(base) {
+  const get = async (suffix) => {
+    const res = await fetch(`${base}${suffix}`, { signal: AbortSignal.timeout(20_000) });
+    // A body that is not JSON must not hide the status it came with.
+    const body = await res.json().catch(() => ({}));
+    if (res.status !== 200) return { http: res.status, code: body.code };
+    if (suffix === "/files") return { status: body.status, listed: body.total };
+    const t = body.totals;
+    return { status: body.status, ...(t && { files: t.filesInScope, lines: t.lines, unique: t.uniqueLines, calls: t.calls, agents: t.agents, runs: t.runs }) };
+  };
+  return { one: await get(""), both: await get("?last=2"), list: await get("/files") };
+}
+
+/** The polling child while it runs, so that the cleanup can reach it on every way out. */
+let poller = null;
+
+/**
+ * A process that reads `base` every 100 ms, apart from this one, whose Compose calls block it; `stop` gives what it saw, a server that does not answer
+ * aside. It holds an IPC channel to this process and leaves by itself when that closes, so it cannot outlive a parent that was killed outright.
+ */
+function watch(base) {
+  const child = spawn(
+    process.execPath,
+    ["-e", `process.on("disconnect", () => process.exit());\nconst read = ${readCoverage};\n(async () => { for (;;) { try { console.log(JSON.stringify(await read(${JSON.stringify(base)}))); } catch {} await new Promise((r) => setTimeout(r, 100)); } })();`],
+    { stdio: ["ignore", "pipe", "inherit", "ipc"] },
+  );
+  poller = child;
+  let out = "";
+  child.stdout.on("data", (d) => (out += d));
+  return async () => {
+    const done = new Promise((r) => child.once("close", r));
+    child.kill();
+    await done;
+    poller = null;
+    return out.split("\n").slice(0, -1);
+  };
+}
+
+function batch(e, runId = "2026-12-21-1") {
   return {
-    runs: [{ e, run_id: "2026-12-21-1", scope: ".", commit_sha: "abc123", dirty: false, git_mode: "git", captured_at: "2026-12-21T09:30:00.000Z" }],
-    files: [{ file_id: 1, path: "src/a.js", lines: 10 }, { file_id: 2, path: "src/b.js", lines: 20 }],
+    runs: [{ e, run_id: runId, scope: ".", commit_sha: "abc123", dirty: false, git_mode: "git", captured_at: "2026-12-21T09:30:00.000Z" }],
+    // Scoped, with confirmed bytes, so that the coverage API counts them.
+    files: [["src/a.js", 10, "a"], ["src/b.js", 20, "b"]].map(([path, lines, c], i) => ({
+      file_id: i + 1, path, lines, inventory_state: "scoped", version_state: "confirmed", version: c.repeat(12), byte_sha256: c.repeat(64),
+    })),
     dimensions: [{ phase: "actual", dim: "bugs", mode: "full", sample_fraction: 1, tests_override: null }],
-    decisions: [{ phase: "actual", dim: "bugs", file_id: 1, bucket: "read", expected_disposition: "read", ledger_lines: 10 }],
+    // Both files decided on: without a decision a file of a planned run is outside the coverage denominator.
+    decisions: [
+      { phase: "actual", dim: "bugs", file_id: 1, bucket: "read", expected_disposition: "read", ledger_lines: 10 },
+      { phase: "actual", dim: "bugs", file_id: 2, bucket: "unread", expected_disposition: "absent", ledger_lines: 0 },
+    ],
     shards: [{ phase: "actual", dim: "bugs", k: 1, dispatch_bytes: 100 }],
     assignments: [{ phase: "actual", dim: "bugs", k: 1, file_id: 1, position: 1 }, { phase: "actual", dim: "bugs", k: 1, file_id: 2, position: 2 }],
     agents: [{ agent_id: "agent-1", role: "auditor", dim: "bugs", k: 1, attempt: 1, accepted: true, input_tokens: 1000 }],
@@ -110,8 +177,8 @@ function batch(e) {
     issues: [{ ordinal: 1, code: "transcript-gap", phase: "actual", dim: "bugs", k: 1, agent_id: "agent-1", count: 1 }],
   };
 }
-const EXPECTED = { runs: 1, files: 2, dimensions: 1, decisions: 1, shards: 1, assignments: 2, agents: 1, events: 1, event_files: 1, spans: 1, issues: 1 };
-const stage = (e) => stagePackage(HOME, { kind: "run", name: `run-${e}`, projectKey: KEY, scope: ".", facts: batch(e) });
+const EXPECTED = { runs: 1, files: 2, dimensions: 1, decisions: 2, shards: 1, assignments: 2, agents: 1, events: 1, event_files: 1, spans: 1, issues: 1 };
+const stage = (e, runId) => stagePackage(HOME, { kind: "run", name: `run-${e}`, projectKey: KEY, scope: ".", facts: batch(e, runId) });
 const pendingNames = () => listPackages(HOME).pending.map((p) => p.name);
 const counts = (e, db) => {
   const out = psql(["runs", ...CHILD_TABLES].map((t) => `SELECT '${t}', count(*) FROM evidence.${t} WHERE e = '${e}'`).join(" UNION ALL "), db);
@@ -235,6 +302,8 @@ async function main() {
   const settingsFile = path.join(HOME, "settings.json");
   fs.writeFileSync(settingsFile, JSON.stringify({ staleDays: 30 }), { mode: 0o600 });
 
+  register(A, C);
+
   compose(["build", "server"], { stdio: ["ignore", "inherit", "inherit"] });
   compose(["up", "-d", "db"], { stdio: ["ignore", "inherit", "inherit"] });
   // Over TCP: the image's first-run init serves on the socket only, and restarts afterwards.
@@ -294,9 +363,13 @@ async function main() {
     "dispatched|evidence_missing");
 
   // 1. One package through the whole path.
-  expectEq("A staged with the real stagePackage", stage(A), "staged");
+  expectEq("A staged with the real stagePackage", stage(A, RUN_A), "staged");
   await waitFor("the ingester to apply A", () => !pendingNames().includes(`run-${A}`) && counts(A).runs === 1);
   expectEq("A stored exactly once with every child row", counts(A), EXPECTED);
+
+  const rows = `http://127.0.0.1:${env.AM_API_PORT}/api/rows/${createHash("sha256").update(REPO).digest("hex").slice(0, 12)}/coverage`;
+  const ofA = await readCoverage(`${rows}/${RUN_A}`);
+  expectEq("the API reads A whole", [ofA.one.files, ofA.one.calls, ofA.one.runs, ofA.list.listed], [2, 1, 1, 2]);
 
   // 2. Half-staged packages: an unfinished .staging-* directory, and a final-named one whose manifest never arrived.
   const pending = path.join(HOME, "coverage", "pending");
@@ -319,9 +392,16 @@ async function main() {
   // 3. Kill the server while it holds C's transaction open (the delay seam sleeps after the inserts, before COMMIT).
   env.AM_SMOKE_DELAY_MS = String(DELAY_MS);
   compose(["up", "-d", "--force-recreate", "--no-deps", "server"], { stdio: ["ignore", "inherit", "inherit"] });
-  expectEq("C staged", stage(C), "staged");
+  await waitFor("the API to be back", async () => (await readCoverage(`${rows}/${RUN_A}`)).one.status === ofA.one.status);
+  const absent = await readCoverage(`${rows}/${RUN_C}`);
+  const stopWatching = watch(`${rows}/${RUN_C}`);
+  expectEq("C staged", stage(C, RUN_C), "staged");
   let held = [];
   await waitFor("the ingester to hold C's transaction open", () => (held = heldIngests()).length === 1);
+  const during = await readCoverage(`${rows}/${RUN_C}`);
+  expectEq("while C's transaction is held, the API has C pending and no number of it", [during.one.status, during.one.calls ?? 0, during.list.listed], ["pending", 0, 0]);
+  // With its anchor not stored, the range over both has nothing to compare against and gives no totals at all.
+  expectEq("nor has the range over both runs any total", during.both, { status: "pending" });
   compose(["kill", "server"]);
   await waitFor("the killed connection to end", () => !connected(held[0]), 60_000);
   expectEq("C has no rows after the kill mid-transaction", counts(C), Object.fromEntries(Object.keys(EXPECTED).map((t) => [t, 0])));
@@ -334,6 +414,25 @@ async function main() {
   expectEq("C stored exactly once with every child row", counts(C), EXPECTED);
   expectEq("A still stored exactly once", counts(A), EXPECTED);
 
+  await waitFor("the API to read C", async () => (await readCoverage(`${rows}/${RUN_C}`)).list.listed > 0);
+  const whole = await readCoverage(`${rows}/${RUN_C}`);
+  await sleep(500);
+  const seen = await stopWatching();
+  expectEq("the API then reads C whole, and both runs together", [whole.one.files, whole.one.calls, whole.both.runs, whole.both.calls], [2, 1, 2, 2]);
+  // In the order the poller may see them: before the package, waiting in the queue, stored.
+  // Each route apart: one poll asks the three in turn, and a commit may fall between them. A refusal holds no number at all.
+  for (const route of ["one", "both", "list"]) {
+    const states = [absent, during, whole].map((a) => JSON.stringify(a[route]));
+    const all = seen.map((line) => JSON.parse(line)[route]);
+    // A server that is down or busy is no answer about the run; any other failure is a fault.
+    expectEq(`${route}: nothing but 200 and 503 came back`, all.filter((a) => a.http !== undefined && a.http !== 503), []);
+    const answers = all.filter((a) => a.http === undefined).map((a) => JSON.stringify(a));
+    expectEq(`${route}: every answer across the ingest and the kill was one of the three whole states`, answers.filter((a) => !states.includes(a)), []);
+    const order = answers.map((a) => states.indexOf(a));
+    expectEq(`${route}: and they only ever moved forward`, order, [...order].sort((a, b) => a - b));
+    expectEq(`${route}: the run was seen waiting and then whole (${answers.length} answers)`, [order.includes(1), order.includes(2)], [true, true]);
+  }
+
   // 5. The half-staged packages are untouched on disk and absent from the database.
   clearInterval(keepFresh);
   expectEq("half-staged .staging-* still on disk", fs.readdirSync(path.join(pending, ".staging-smoke")), ["facts.json"]);
@@ -343,8 +442,8 @@ async function main() {
   expectEq("the host's view holds only the half-staged package", pendingNames(), [`run-${HALF}`]);
 
   // 6. An identical restage of A: staged once (a second call sees it pending, unchanged), then a no-op for the ingester, which removes it.
-  expectEq("A restaged", stage(A), "staged");
-  expectEq("A restaged again while pending is unchanged", stage(A), "unchanged");
+  expectEq("A restaged", stage(A, RUN_A), "staged");
+  expectEq("A restaged again while pending is unchanged", stage(A, RUN_A), "unchanged");
   await waitFor("the ingester to take the restaged A", () => !pendingNames().includes(`run-${A}`));
   await waitFor("the ingester to log A unchanged", () => serverLogs().includes(`evidence package run-${A} unchanged`), 30_000);
   expectEq("A still stored exactly once after the restage", counts(A), EXPECTED);
@@ -381,12 +480,35 @@ async function main() {
   expectEq("the board schema is untouched", serverLogs().includes("board database: unsupported-schema"), false);
 }
 
+let cleaned = false;
+/** The poller first, then the project; synchronous throughout, so that a signal handler can run it and exit. False when the project could not be removed. */
+function cleanup() {
+  if (cleaned) return true;
+  cleaned = true;
+  poller?.kill("SIGKILL");
+  const down = spawnSync("docker", ["compose", "-p", PROJECT, "-f", path.join(ROOT, "docker-compose.yml"), "-f", OVERRIDE, "down", "-v", "--remove-orphans", "--rmi", "local"], {
+    cwd: ROOT,
+    env,
+    stdio: "inherit",
+  });
+  if (down.status !== 0) console.error(`teardown failed: remove project ${PROJECT} by hand`);
+  fs.rmSync(TMP, { recursive: true, force: true });
+  return down.status === 0;
+}
+
 let code = 0;
 try {
   execFileSync("docker", ["info"], { stdio: "ignore" });
 } catch {
   console.error("docker is not available");
   process.exit(3);
+}
+// A signal during a Compose call is handled when the call returns.
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.on(signal, () => {
+    cleanup();
+    process.exit(1);
+  });
 }
 try {
   await main();
@@ -398,15 +520,6 @@ try {
     console.error(serverLogs().split("\n").slice(-40).join("\n"));
   } catch {}
 } finally {
-  const down = spawnSync("docker", ["compose", "-p", PROJECT, "-f", path.join(ROOT, "docker-compose.yml"), "-f", OVERRIDE, "down", "-v", "--remove-orphans"], {
-    cwd: ROOT,
-    env,
-    stdio: "inherit",
-  });
-  if (down.status !== 0) {
-    console.error(`teardown failed: remove project ${PROJECT} by hand`);
-    code ||= 1;
-  }
-  fs.rmSync(TMP, { recursive: true, force: true });
+  if (!cleanup()) code ||= 1;
 }
 process.exit(code);

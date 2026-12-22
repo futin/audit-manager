@@ -1,0 +1,178 @@
+import type { CoverageFilters } from '../../../shared/coverage';
+import {
+  type AgentRow, type EvidenceRows, type FileRow, groupBy, isConfirmed, readsOf, type RunFacts, shardOf, type SpanRow, versionKey,
+} from './signals';
+
+/**
+ * Which file versions and reads a selection of spec §5 covers, every filter applied before anything is aggregated, and the interval sweep that counts
+ * them.
+ */
+
+export type Ingested = Extract<RunFacts, { state: 'ingested' }>;
+/** One included fragment with the grouping keys of the four repeat parts. */
+type Fragment = { lo: number; hi: number; agent: string; group: string; run: string; call: string; confidence: 'observed' | 'inferred' };
+/** The reads of one file (a version, or a run-local file whose version is unconfirmed). */
+export type Reads = { path: string; lines: number; fragments: Fragment[]; calls: Set<string>; runs: Set<string> };
+
+const newReads = (file: FileRow): Reads => ({ path: file.path, lines: file.lines ?? 0, fragments: [], calls: new Set(), runs: new Set() });
+function entry(map: Map<string, Reads>, key: string, file: FileRow): Reads {
+  let found = map.get(key);
+  if (!found) map.set(key, (found = newReads(file)));
+  return found;
+}
+
+/**
+ * T, U, the lines seen more than once, and the unique lengths per agent (A), per dimension and role (D) and per run (B), in one pass over the fragments
+ * in line order: each group only needs to remember how far it is already covered.
+ */
+export function measure(fragments: Fragment[]) {
+  const sorted = [...fragments].sort((a, b) => a.lo - b.lo);
+  const covered = new Map<string, number>();
+  const add = (key: string, lo: number, hi: number) => {
+    const to = covered.get(key) ?? 0;
+    if (hi <= to) return 0;
+    covered.set(key, hi);
+    return hi - Math.max(lo - 1, to);
+  };
+  let [T, A, D, B, U, twice] = [0, 0, 0, 0, 0, 0];
+  for (const f of sorted) {
+    T += f.hi - f.lo + 1;
+    // What this fragment shares with anything before it is now seen twice.
+    const reach = Math.min(f.hi, covered.get('') ?? 0);
+    if (reach >= f.lo) twice += add('twice', f.lo, reach);
+    U += add('', f.lo, f.hi);
+    A += add(`a ${f.agent}`, f.lo, f.hi);
+    D += add(`d ${f.group}`, f.lo, f.hi);
+    B += add(`b ${f.run}`, f.lo, f.hi);
+  }
+  return { T, A, D, B, U, twice };
+}
+
+/** The role, attempt, dimension and shard filters. */
+export function eligible(a: AgentRow, f: CoverageFilters): boolean {
+  if (!inSelection(a, f)) return false;
+  if (a.role === 'skeptic') return !!f.verification;
+  return a.accepted === true || !!f.attempts;
+}
+
+/** The dimension, shard and agent selectors alone: what "all attempts" still respects. An unassigned skeptic belongs to no shard. */
+export function inSelection(a: AgentRow, f: CoverageFilters): boolean {
+  if (f.agent !== undefined) return a.agent_id === f.agent;
+  if (f.dim !== undefined && a.dim !== f.dim) return false;
+  if (f.shard !== undefined && (a.role === 'skeptic' ? a.k : shardOf(a)) !== f.shard) return false;
+  return true;
+}
+
+/**
+ * The files a run has in scope. With `dim`, the ones that dimension decided on. Without it, the scoped files some dimension decided on: a dimension an
+ * auditor reads for decides on each of its files, skipped and deferred included, while a script dimension (`dependencies`) measures files and decides on
+ * none, because nobody is ever to read them. A run with no dimension rows has no plan to tell them apart, so all its scoped files count.
+ */
+export function scopeOf(rows: EvidenceRows, dim: string | undefined): FileRow[] {
+  const decided = new Set(rows.decisions.filter((d) => d.phase === 'actual' && (dim === undefined || d.dim === dim)).map((d) => d.file_id));
+  if (dim !== undefined) return rows.files.filter((f) => decided.has(f.file_id));
+  return rows.files.filter((f) => f.inventory_state === 'scoped' && (rows.dimensions.length === 0 || decided.has(f.file_id)));
+}
+
+/** Every filter applied before anything is aggregated: the versions in the denominator and the reads of each, with what was set aside and why. */
+export function select(runs: Ingested[], anchor: Ingested | null, filters: CoverageFilters) {
+  const anchorMode = (filters.versions ?? 'anchor') === 'anchor';
+  const scope = new Map<string, Reads>();
+  /** Paths with an unconfirmed version, run-locally. */
+  const excluded = new Set<string>();
+  /** Every version each path has in scope, whatever the version mode. */
+  const versionsOf = new Map<string, Set<string>>();
+  for (const run of runs) {
+    for (const file of scopeOf(run.evidence, filters.dim)) {
+      if (!isConfirmed(file)) {
+        excluded.add(file.path);
+        continue;
+      }
+      const key = versionKey(file);
+      let seen = versionsOf.get(file.path);
+      if (!seen) versionsOf.set(file.path, (seen = new Set()));
+      seen.add(key);
+      if (!anchorMode || run === anchor) entry(scope, key, file);
+    }
+  }
+  const anchorPaths = new Set([...scope.values()].map((r) => r.path));
+
+  const outside = new Map<string, Reads>();
+  const older = new Map<string, Reads>();
+  const uncertain = new Map<string, Reads>();
+  const agents = new Set<string>();
+  const runIds = new Set<string>();
+  let [failedCalls, unsupportedCalls, inferred] = [0, 0, 0];
+  const left = { retries: 0, skeptics: 0 };
+  for (const run of runs) {
+    const rows = run.evidence;
+    const e = rows.run.e;
+    const files = new Map(rows.files.map((f) => [f.file_id, f]));
+    const reads = readsOf(rows);
+    const events = groupBy(rows.events, (ev) => ev.agent_id);
+    const inRunScope = new Set(scopeOf(rows, filters.dim).map((f) => f.file_id));
+    for (const agent of rows.agents) {
+      if (!eligible(agent, filters)) {
+        if (inSelection(agent, filters)) {
+          if (agent.role === 'skeptic') left.skeptics += 1;
+          else left.retries += 1;
+        }
+        continue;
+      }
+      const id = `${e} ${agent.agent_id}`;
+      for (const ev of events.get(agent.agent_id) ?? []) {
+        if (ev.outcome === 'failed') failedCalls += 1;
+        if (ev.outcome === 'unsupported') unsupportedCalls += 1;
+      }
+      const target = (file: FileRow): Reads => {
+        // Scope before version: the skill never measures an out-of-scope file, so its missing hash says nothing. "Uncertain" is for scoped files.
+        if (!isConfirmed(file)) return entry(inRunScope.has(file.file_id) ? uncertain : outside, `${e} ${file.file_id}`, file);
+        const key = versionKey(file);
+        const inScope = scope.get(key);
+        if (inScope) return inScope;
+        return entry(anchorMode && anchorPaths.has(file.path) ? older : outside, key, file);
+      };
+      const spansByFile = new Map<number, SpanRow[]>();
+      for (const s of reads.get(agent.agent_id)!.spans) {
+        if (s.confidence !== 'observed') {
+          if (filters.confidence !== 'both') {
+            inferred += 1;
+            continue;
+          }
+        }
+        const list = spansByFile.get(s.file_id);
+        if (list) list.push(s);
+        else spansByFile.set(s.file_id, [s]);
+      }
+      const touched = new Set(spansByFile.keys());
+      // An empty file is touched by the read itself.
+      const { empty } = reads.get(agent.agent_id)!;
+      for (const fileId of empty.keys()) touched.add(fileId);
+      for (const fileId of touched) {
+        const file = files.get(fileId)!;
+        const into = target(file);
+        for (const s of spansByFile.get(fileId) ?? []) {
+          const hi = Math.min(s.hi, file.lines ?? s.hi);
+          if (s.lo > hi) continue;
+          const call = `${id} ${s.tool_id}`;
+          into.calls.add(call);
+          into.runs.add(run.runId);
+          const confidence = s.confidence === 'observed' ? 'observed' : 'inferred';
+          into.fragments.push({ lo: s.lo, hi, agent: id, group: `${run.runId} ${agent.dim} ${agent.role}`, run: run.runId, call, confidence });
+        }
+        for (const toolId of empty.get(fileId) ?? []) {
+          into.calls.add(`${id} ${toolId}`);
+          into.runs.add(run.runId);
+        }
+        if (isConfirmed(file) && scope.has(versionKey(file))) {
+          agents.add(id);
+          runIds.add(run.runId);
+        }
+      }
+    }
+  }
+  return {
+    scope, excluded, versionsOf, outside, older, uncertain, agents: agents.size, runs: runIds.size, failedCalls, unsupportedCalls,
+    left: { retryAgents: left.retries, skepticAgents: left.skeptics, inferredFragments: inferred },
+  };
+}
