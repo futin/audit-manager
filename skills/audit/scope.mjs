@@ -6,15 +6,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import {
-  extractRelativeSpecifiers, isSourceFile, isTestFile, resolveRelativeImport, runCensus, sourceStem, testStem,
-} from "./census.mjs";
 import { isMain, parseCli } from "./cli.mjs";
 import { DIMENSIONS, GREP_DIMENSIONS } from "./dimensions.mjs";
 import { gitSafe } from "./git.mjs";
 import { contentVersions, isValid, makeRunId, readLedger, templateHash } from "./ledger.mjs";
 import { countLines } from "./lines.mjs";
 import { capturePlan, evidenceIdOf, writePlan } from "./plan-facts.mjs";
+import { extractRelativeSpecifiers, isSourceFile, resolveRelativeImport, sourceStem, testStem } from "./source-paths.mjs";
+import { isTestFile } from "./test-paths.mjs";
 import { cleanTarget, linkTargets, resolveLinkTarget } from "../docs-sync/tools/md-links.mjs";
 
 import { fileCost, pickReadSet } from "./budget.mjs";
@@ -397,7 +396,7 @@ export function readTestsOverride(state) {
   }
 }
 
-function main(argv) {
+async function main(argv) {
   const parsed = parseCli(argv, { state: { type: "string" }, tier: { type: "string" }, dims: { type: "string" }, full: { type: "boolean" } });
   const args = parsed && { positional: parsed.positionals, flags: parsed.values };
   const usage = "usage: scope.mjs <repo> --state <dir> --tier <quick|deep> --dims <a,b> [--full]";
@@ -423,6 +422,8 @@ function main(argv) {
   try {
     census = JSON.parse(fs.readFileSync(censusFile, "utf8"));
   } catch {
+    // Loaded only here: every module that imports this one would otherwise break with a census that fails to load.
+    const { runCensus } = await import("./census.mjs");
     census = runCensus(repoRoot);
   }
   const scopePath = scopePathOf(repoRoot);
@@ -443,4 +444,13 @@ function main(argv) {
   return 0;
 }
 
-if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+// No top-level await: plan-facts.mjs imports this file back, and a cycle with one can deadlock.
+if (isMain(import.meta.url)) {
+  main(process.argv.slice(2)).then(
+    (code) => { process.exitCode = code; },
+    (err) => {
+      process.stderr.write(`${err?.stack ?? err}\n`);
+      process.exitCode = 1;
+    },
+  );
+}

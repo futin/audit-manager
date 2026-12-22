@@ -39,8 +39,9 @@ function graph(roots) {
   return seen;
 }
 
-test("the import scan follows multi-line import lists (scope.mjs reaches census.mjs)", () => {
-  assert.ok(graph(["scope.mjs"]).has("census.mjs"));
+test("the import scan follows multi-line import lists (evidence.mjs imports evidence-journal.mjs)", () => {
+  assert.match(fs.readFileSync(path.join(SKILL_DIR, "evidence.mjs"), "utf8"), /^import \{\n[^}]*\n\} from "\.\/evidence-journal\.mjs";/m);
+  assert.ok(relativeImports("evidence.mjs").includes("evidence-journal.mjs"));
 });
 
 test("skill.ts loads exactly run-schema, dimensions, register, grade, report-name, state, launch-record and evidence-schema", () => {
@@ -76,6 +77,17 @@ test("state.mjs imports only grade, dimensions, run-schema and report-name", () 
 
 test("docs-sync's md-links.mjs, which census and scope import, imports no skill module", () => {
   assert.deepEqual(relativeImports("../docs-sync/tools/md-links.mjs"), []);
+});
+
+test("source-paths.mjs imports only test-paths.mjs", () => {
+  assert.deepEqual(relativeImports("source-paths.mjs"), ["test-paths.mjs"]);
+});
+
+test("the modules that run no census reach it through no static import; reconcile-land.mjs does (the scan is not blind)", () => {
+  for (const f of ["reconcile", "scope", "plan-facts", "next-plan", "record", "runjson", "seed-ledger", "evidence"]) {
+    assert.ok(!graph([`${f}.mjs`]).has("census.mjs"), `${f}.mjs reaches census.mjs`);
+  }
+  assert.ok(graph(["reconcile-land.mjs"]).has("census.mjs"));
 });
 
 const IMPROVE_DIR = path.join(SKILL_DIR, "..", "improve");
@@ -120,6 +132,13 @@ test("the only other ../audit/ module skills/improve loads is evidence.mjs, by a
 test("census.mjs no longer exports DIMENSIONS, GREP_DIMENSIONS or countLines", async () => {
   const keys = Object.keys(await import("../census.mjs"));
   for (const name of ["DIMENSIONS", "GREP_DIMENSIONS", "countLines"]) assert.ok(!keys.includes(name), name);
+});
+
+test("census.mjs exports none of the path and import predicates of source-paths.mjs", async () => {
+  const keys = Object.keys(await import("../census.mjs"));
+  for (const name of ["isSourceFile", "isDocPath", "isDocFile", "testStem", "sourceStem", "extractRelativeSpecifiers", "resolveRelativeImport"]) {
+    assert.ok(!keys.includes(name), name);
+  }
 });
 
 test("countLines: empty, one line, trailing newline, CRLF", () => {
