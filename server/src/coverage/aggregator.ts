@@ -1,4 +1,5 @@
-import type { CoverageFile, CoverageFiles, CoverageFilters, CoverageNext, CoverageSummary } from '../../../shared/coverage';
+import type { CoverageCurrent, CoverageFile, CoverageFiles, CoverageFilters, CoverageNext, CoverageSummary } from '../../../shared/coverage';
+import { summarizeCurrent, type WindowFacts } from './current';
 import { fileDetail, type FilePageQuery } from './file';
 import { filesPage, type FilesPageQuery } from './files';
 import { summarize } from './metrics';
@@ -17,6 +18,7 @@ export interface Aggregator {
   file(facts: SelectedFacts, filters: CoverageFilters, query: FilePageQuery, signal?: AbortSignal): Promise<CoverageFile | null>;
   next(facts: SelectedFacts, later: LaterRun | null, query: NextPageQuery, signal?: AbortSignal): Promise<CoverageNext>;
   source(request: SourceRequest, signal?: AbortSignal): Promise<SourceResult>;
+  current(facts: WindowFacts, signal?: AbortSignal): Promise<CoverageCurrent>;
 }
 
 export const AGGREGATOR = Symbol('AGGREGATOR');
@@ -26,5 +28,6 @@ export const inProcess: Aggregator = {
   files: async (facts, filters, query) => filesPage(facts, filters, query),
   file: async (facts, filters, query) => fileDetail(facts, filters, query),
   next: async (facts, later, query) => nextPage(facts, later, query),
-  source: ({ repoRoot, commit, relPath, expected }) => readSource(repoRoot, commit, relPath, expected)
+  source: ({ repoRoot, commit, relPath, expected }) => readSource(repoRoot, commit, relPath, expected),
+  current: async (facts) => summarizeCurrent(facts)
 };

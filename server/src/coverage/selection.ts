@@ -1,6 +1,6 @@
 import type { CoverageFilters } from '../../../shared/coverage';
 import {
-  type AgentRow, type EvidenceRows, type FileRow, groupBy, isConfirmed, readsOf, type RunFacts, shardOf, type SpanRow, versionKey,
+  type AgentReads, type AgentRow, type EvidenceRows, type FileRow, groupBy, isConfirmed, readsOf, type RunFacts, shardOf, type SpanRow, versionKey,
 } from './signals';
 
 /**
@@ -14,7 +14,7 @@ type Fragment = { lo: number; hi: number; agent: string; group: string; run: str
 /** The reads of one file (a version, or a run-local file whose version is unconfirmed). */
 export type Reads = { path: string; lines: number; fragments: Fragment[]; calls: Set<string>; runs: Set<string> };
 
-const newReads = (file: FileRow): Reads => ({ path: file.path, lines: file.lines ?? 0, fragments: [], calls: new Set(), runs: new Set() });
+export const newReads = (file: FileRow): Reads => ({ path: file.path, lines: file.lines ?? 0, fragments: [], calls: new Set(), runs: new Set() });
 function entry(map: Map<string, Reads>, key: string, file: FileRow): Reads {
   let found = map.get(key);
   if (!found) map.set(key, (found = newReads(file)));
@@ -46,6 +46,38 @@ export function measure(fragments: Fragment[]) {
     B += add(`b ${f.run}`, f.lo, f.hi);
   }
   return { T, A, D, B, U, twice };
+}
+
+/** One agent's successful reads by file: the included fragments, and each file touched, an empty one by the read itself. */
+export function touchedBy({ spans, empty }: AgentReads, confidence: CoverageFilters['confidence']) {
+  const spansByFile = new Map<number, SpanRow[]>();
+  let inferred = 0;
+  for (const s of spans) {
+    if (s.confidence !== 'observed' && confidence !== 'both') {
+      inferred += 1;
+      continue;
+    }
+    const list = spansByFile.get(s.file_id);
+    if (list) list.push(s);
+    else spansByFile.set(s.file_id, [s]);
+  }
+  return { spansByFile, touched: new Set([...spansByFile.keys(), ...empty.keys()]), inferred };
+}
+
+/** Adds what one agent of one run read of a file to that file's reads. `agent` is unique across runs; `group` is its dimension and role in its run. */
+export function addReads(into: Reads, agent: string, group: string, run: string, file: FileRow, spans: SpanRow[], empty: string[]): void {
+  for (const s of spans) {
+    const hi = Math.min(s.hi, file.lines ?? s.hi);
+    if (s.lo > hi) continue;
+    const call = `${agent} ${s.tool_id}`;
+    into.calls.add(call);
+    into.runs.add(run);
+    into.fragments.push({ lo: s.lo, hi, agent, group, run, call, confidence: s.confidence === 'observed' ? 'observed' : 'inferred' });
+  }
+  for (const toolId of empty) {
+    into.calls.add(`${agent} ${toolId}`);
+    into.runs.add(run);
+  }
 }
 
 /** The role, attempt, dimension and shard filters. */
@@ -132,38 +164,12 @@ export function select(runs: Ingested[], anchor: Ingested | null, filters: Cover
         if (inScope) return inScope;
         return entry(anchorMode && anchorPaths.has(file.path) ? older : outside, key, file);
       };
-      const spansByFile = new Map<number, SpanRow[]>();
-      for (const s of reads.get(agent.agent_id)!.spans) {
-        if (s.confidence !== 'observed') {
-          if (filters.confidence !== 'both') {
-            inferred += 1;
-            continue;
-          }
-        }
-        const list = spansByFile.get(s.file_id);
-        if (list) list.push(s);
-        else spansByFile.set(s.file_id, [s]);
-      }
-      const touched = new Set(spansByFile.keys());
-      // An empty file is touched by the read itself.
-      const { empty } = reads.get(agent.agent_id)!;
-      for (const fileId of empty.keys()) touched.add(fileId);
+      const own = reads.get(agent.agent_id)!;
+      const { spansByFile, touched, inferred: skipped } = touchedBy(own, filters.confidence);
+      inferred += skipped;
       for (const fileId of touched) {
         const file = files.get(fileId)!;
-        const into = target(file);
-        for (const s of spansByFile.get(fileId) ?? []) {
-          const hi = Math.min(s.hi, file.lines ?? s.hi);
-          if (s.lo > hi) continue;
-          const call = `${id} ${s.tool_id}`;
-          into.calls.add(call);
-          into.runs.add(run.runId);
-          const confidence = s.confidence === 'observed' ? 'observed' : 'inferred';
-          into.fragments.push({ lo: s.lo, hi, agent: id, group: `${run.runId} ${agent.dim} ${agent.role}`, run: run.runId, call, confidence });
-        }
-        for (const toolId of empty.get(fileId) ?? []) {
-          into.calls.add(`${id} ${toolId}`);
-          into.runs.add(run.runId);
-        }
+        addReads(target(file), id, `${run.runId} ${agent.dim} ${agent.role}`, run.runId, file, spansByFile.get(fileId) ?? [], own.empty.get(fileId) ?? []);
         if (isConfirmed(file) && scope.has(versionKey(file))) {
           agents.add(id);
           runIds.add(run.runId);

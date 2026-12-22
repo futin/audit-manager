@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 
 import type {
-  CoverageFile, CoverageFiles, CoverageFilters, CoverageNext, CoverageRange, CoverageSource, CoverageSummary, RangeTooLarge
+  CoverageCurrent, CoverageFile, CoverageFiles, CoverageFilters, CoverageNext, CoverageRange, CoverageSource, CoverageSummary, RangeTooLarge
 } from '../../../shared/coverage';
 import { ERROR_CODES } from '../../../shared/errors';
 import { DbService } from '../db/db.service';
@@ -19,7 +19,7 @@ import {
   countRows, evidenceRows, ofFile, previewInputs, RUNS_ONLY, runsPlannedFrom, storedFile, type StoredFile, type StoredRun
 } from './queries';
 import {
-  type Cap, type CoverageContext, type Load, type LocalLoop, packageStates, projectKeyOf, readFacts, roundsOf, type Size
+  type Cap, type CoverageContext, type Load, type LocalLoop, packageStates, projectKeyOf, readFacts, readWindow, roundsOf, type Size, type WindowContext
 } from './reader';
 import { type FileRow, isConfirmed, type SelectedFacts } from './signals';
 
@@ -100,6 +100,16 @@ export class CoverageService {
     }
     if (e && facts.runs.at(-1)?.state === 'ingested') this.memo.set(e, inputs, ticket, { summary, held: facts.held! });
     return summary;
+  }
+
+  /** What has been read up to now: the newest deep audits added up, within the same row limit, gate and refusals as one run's reads. */
+  async current(context: WindowContext, signal?: AbortSignal): Promise<CoverageCurrent> {
+    const dims = this.skill.DIMENSIONS.filter((d) => !this.skill.SCRIPT_DIMENSIONS.includes(d));
+    const sql = this.database();
+    if (!sql) return { ...(await this.work(() => this.aggregator.current({ runs: [], leftOut: 0, dims }, signal))), ...UNSUPPORTED };
+    const states = packageStates(context.home, this.skill.evidence);
+    const window = await this.read(sql, (s) => readWindow(s, context, states, evidenceRows, this.cap()), signal);
+    return this.work(() => this.aggregator.current({ ...window, dims }, signal));
   }
 
   async files(

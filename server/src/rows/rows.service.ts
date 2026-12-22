@@ -5,7 +5,7 @@ import { BadRequestException, Inject, Injectable, NotFoundException } from '@nes
 import { isDay, modeOf, openCounts } from '../../../shared/derive';
 import { ERROR_CODES } from '../../../shared/errors';
 import type { OverallView, RegistryEntry, RunRecord, RowsResponse, RowSummary, RunDetail, RunListItem, StateView, TrendsResponse } from '../../../shared/types';
-import type { CoverageContext } from '../coverage/reader';
+import type { CoverageContext, ReportRef, WindowContext } from '../coverage/reader';
 import { amHome } from '../paths';
 import { RegistryService } from '../registry/registry.service';
 import { readRow, readRows, type RowData } from '../records/reader';
@@ -79,13 +79,23 @@ export class RowsService {
   coverageContext(id: string, runId: string): CoverageContext {
     const { row, records, index } = this.find(id, runId);
     const { path, scope } = row.entry;
-    const reports = records
-      .filter((r, i) => i === index || (r.run.scope ?? '.') === scope)
-      .map(({ file, run }) => {
-        const deep = run.tier === 'deep' && !run.imported;
-        return { runId: run.runId, file, evidenceId: deep ? (run.evidenceId ?? null) : null, commit: run.commit ?? null, deep };
-      });
+    const reports = this.reportsOf(records.filter((r, i) => i === index || (r.run.scope ?? '.') === scope));
     return { home: amHome(), repo: path, scope, runId, reports };
+  }
+
+  /** The same for current coverage, which selects no run. */
+  windowContext(id: string): WindowContext {
+    const row = this.row(id);
+    const { path, scope } = row.entry;
+    const reports = this.reportsOf(this.records(row).filter((r) => (r.run.scope ?? '.') === scope));
+    return { home: amHome(), repo: path, scope, reports };
+  }
+
+  private reportsOf(records: RunRecord[]): ReportRef[] {
+    return records.map(({ file, run }) => {
+      const deep = run.tier === 'deep' && !run.imported;
+      return { runId: run.runId, file, evidenceId: deep ? (run.evidenceId ?? null) : null, commit: run.commit ?? null, deep };
+    });
   }
 
   /** `GET rows/:id/state`: a row with no valid record (or no folder) answers with its row state and no state. */

@@ -1,0 +1,266 @@
+import { summarizeCurrent } from '../../server/src/coverage/current';
+import type { EvidenceRows, RunFacts } from '../../server/src/coverage/signals';
+import type { CoverageCurrent, CurrentDimension } from '../../shared/coverage';
+
+/** The counting of the current coverage: the window's audits added up, over hand-built evidence. */
+
+const DIMS = ['architecture', 'runtime', 'tests', 'docs', 'bugs', 'security'];
+
+/** A file of one audit: its lines, or lines with the digest and whether finalization confirmed it. */
+type FileSpec = number | { lines: number; sha?: string; state?: string };
+/** `[dim, path, lo, hi]`: one observed call of the dimension's accepted auditor. */
+type Read = [string, string, number, number];
+type Spec = {
+  files: Record<string, FileSpec>;
+  /** The files each dimension decided on. */
+  dims: Record<string, string[]>;
+  reads?: Read[];
+  edit?: (rows: EvidenceRows) => void;
+};
+
+const fileId = (rows: EvidenceRows, path: string) => rows.files.find((f) => f.path === path)!.file_id;
+
+/** One call by `agent`; ids are unique within the run. */
+function call(rows: EvidenceRows, agent: string, path: string, lo: number, hi: number, confidence = 'observed'): void {
+  const tool_id = `t${rows.events.length + 1}`;
+  const id = fileId(rows, path);
+  rows.events.push({ agent_id: agent, tool_id, ordinal: rows.events.length + 1, tool_kind: 'read', outcome: 'ok' });
+  rows.event_files.push({ agent_id: agent, tool_id, file_id: id, kind: 'read' });
+  rows.spans.push({ agent_id: agent, tool_id, fragment: 1, file_id: id, lo, hi, confidence });
+}
+
+const agent = (agent_id: string, dim: string, over: Partial<EvidenceRows['agents'][number]> = {}) => ({
+  agent_id, role: 'auditor', dim, k: 1, attempt: 1, accepted: true, status: 'captured', session_id: null, input_tokens: null, cache_read: null,
+  cache_creation: null, output_tokens: null, ...over,
+});
+
+function audit(n: number, spec: Spec): RunFacts {
+  const rows: EvidenceRows = {
+    run: { e: `e${n}`, run_id: `r${n}`, parent_session: null, preview_status: null, ledger_status: null },
+    files: Object.entries(spec.files).map(([path, f], i) => {
+      const { lines, sha = `sha-${path}`, state = 'confirmed' } = typeof f === 'number' ? { lines: f } : f;
+      return { file_id: i + 1, path, version: null, byte_sha256: sha, lines, inventory_state: 'scoped', version_state: state };
+    }),
+    dimensions: Object.keys(spec.dims).map((dim) => ({ phase: 'actual', dim, census_only: false })),
+    decisions: [], shards: [], assignments: [], agents: [], events: [], event_files: [], spans: [], issues: [],
+  };
+  for (const [dim, paths] of Object.entries(spec.dims)) {
+    rows.shards.push({ phase: 'actual', dim, k: 1 });
+    rows.agents.push(agent(`a-${dim}`, dim));
+    paths.forEach((path, position) => {
+      rows.decisions.push({ phase: 'actual', dim, file_id: fileId(rows, path), bucket: 'unread', budget_units: 1 });
+      rows.assignments.push({ phase: 'actual', dim, k: 1, file_id: fileId(rows, path), position });
+    });
+  }
+  for (const [dim, path, lo, hi] of spec.reads ?? []) call(rows, `a-${dim}`, path, lo, hi);
+  spec.edit?.(rows);
+  return { runId: `r${n}`, state: 'ingested', evidence: rows };
+}
+
+/** `runs` oldest first, as the reader hands them over. */
+const current = (...runs: RunFacts[]) => summarizeCurrent({ runs, leftOut: 0, dims: DIMS });
+const dimOf = (found: CoverageCurrent, dim: string) => found.dimensions.find((d) => d.dim === dim) as CurrentDimension;
+const numbers = ({ filesInScope, filesTouched, lines, uniqueLines, runId }: CurrentDimension) => ({ filesInScope, filesTouched, lines, uniqueLines, runId });
+const read = (found: CoverageCurrent) => [found.totals!.uniqueLines, found.totals!.lines];
+const shaped = (found: CoverageCurrent, dim: string) => [dimOf(found, dim).uniqueLines, dimOf(found, dim).lines];
+const missing = (n: number): RunFacts => ({ runId: `r${n}`, state: 'missing' });
+
+describe('counting', () => {
+  const first = () =>
+    audit(1, {
+      files: { 'a.ts': 100, 'b.ts': 50 },
+      dims: { bugs: ['a.ts', 'b.ts'], security: ['a.ts', 'b.ts'] },
+      reads: [['bugs', 'a.ts', 1, 60], ['security', 'a.ts', 61, 80]],
+    });
+  const second = (a: FileSpec) => audit(2, { files: { 'a.ts': a, 'b.ts': 50 }, dims: { security: ['a.ts', 'b.ts'] }, reads: [['security', 'a.ts', 1, 10]] });
+
+  it('adds one audit up, per dimension and for the repo', () => {
+    const found = current(first());
+    expect(read(found)).toEqual([80, 150]);
+    expect(shaped(found, 'bugs')).toEqual([60, 150]);
+    expect(shaped(found, 'security')).toEqual([20, 150]);
+    expect(found.totals).toEqual({ filesInScope: 2, filesTouched: 1, lines: 150, uniqueLines: 80, coverage: 80 / 150, lowerBound: false });
+    expect(found).toMatchObject({ status: 'ok', code: null, newestRunId: 'r1', runs: { included: ['r1'], missing: [] }, leftOut: 0 });
+  });
+
+  it('counts a changed file at its new version for every dimension', () => {
+    const found = current(first(), second({ lines: 110, sha: 'changed' }));
+    expect(found.totals).toMatchObject({ uniqueLines: 10, lines: 160, filesTouched: 1, filesInScope: 2 });
+    expect(numbers(dimOf(found, 'security'))).toEqual({ filesInScope: 2, filesTouched: 1, lines: 160, uniqueLines: 10, runId: 'r2' });
+    expect(numbers(dimOf(found, 'bugs'))).toEqual({ filesInScope: 2, filesTouched: 0, lines: 160, uniqueLines: 0, runId: 'r1' });
+    expect(found.newestRunId).toBe('r2');
+    expect(found.runs.included).toEqual(['r2', 'r1']);
+  });
+
+  it('adds the reads of both audits of an unchanged file', () => {
+    const found = current(first(), second(100));
+    expect(read(found)).toEqual([80, 150]);
+    expect(shaped(found, 'security')).toEqual([30, 150]);
+  });
+
+  it('drops a file the newest audit of the dimension no longer lists, though an older one read it', () => {
+    const newer = audit(2, { files: { 'b.ts': 50 }, dims: { bugs: ['b.ts'] } });
+    const older = audit(1, { files: { 'a.ts': 100, 'b.ts': 50 }, dims: { bugs: ['a.ts', 'b.ts'] }, reads: [['bugs', 'a.ts', 1, 60]] });
+    const found = current(older, newer);
+    expect(found.totals).toMatchObject({ filesInScope: 1, lines: 50, uniqueLines: 0 });
+    expect(numbers(dimOf(found, 'bugs'))).toMatchObject({ filesInScope: 1, lines: 50 });
+  });
+
+  it('counts a line read in two audits once', () => {
+    const one = (n: number, lo: number, hi: number) => audit(n, { files: { 'a.ts': 100 }, dims: { bugs: ['a.ts'] }, reads: [['bugs', 'a.ts', lo, hi]] });
+    const found = current(one(1, 1, 30), one(2, 21, 40));
+    expect(read(found)).toEqual([40, 100]);
+    expect(shaped(found, 'bugs')).toEqual([40, 100]);
+  });
+
+  it('counts an empty file that was read as opened', () => {
+    const found = current(audit(1, {
+      files: { 'empty.ts': 0 }, dims: { bugs: ['empty.ts'] },
+      edit: (rows) => {
+        rows.events.push({ agent_id: 'a-bugs', tool_id: 't1', ordinal: 1, tool_kind: 'read', outcome: 'ok' });
+        rows.event_files.push({ agent_id: 'a-bugs', tool_id: 't1', file_id: 1, kind: 'read' });
+      },
+    }));
+    expect(found.totals).toMatchObject({ filesInScope: 1, filesTouched: 1, lines: 0, coverage: null });
+  });
+
+  it('counts nothing a retry, a skeptic or an inferred range returned', () => {
+    const found = current(audit(1, {
+      files: { 'a.ts': 100 }, dims: { bugs: ['a.ts'] }, reads: [['bugs', 'a.ts', 1, 5]],
+      edit: (rows) => {
+        rows.agents.push(agent('retry', 'bugs', { accepted: false, attempt: 2 }), agent('skeptic', 'bugs', { role: 'skeptic' }));
+        call(rows, 'retry', 'a.ts', 11, 20);
+        call(rows, 'skeptic', 'a.ts', 31, 50);
+        call(rows, 'a-bugs', 'a.ts', 61, 90, 'inferred');
+      },
+    }));
+    expect(read(found)).toEqual([5, 100]);
+    expect(shaped(found, 'bugs')).toEqual([5, 100]);
+  });
+
+  it('keeps a file with an unconfirmed version out of every total, whatever an older audit read', () => {
+    const older = audit(1, { files: { 'a.ts': 100, 'b.ts': 50 }, dims: { bugs: ['a.ts', 'b.ts'] }, reads: [['bugs', 'a.ts', 1, 60]] });
+    const newer = audit(2, { files: { 'a.ts': { lines: 100, state: 'uncertain' }, 'b.ts': 50 }, dims: { security: ['b.ts'] } });
+    const found = current(older, newer);
+    expect(found.totals).toMatchObject({ filesInScope: 1, lines: 50, uniqueLines: 0 });
+    expect(shaped(found, 'bugs')).toEqual([0, 50]);
+  });
+
+  it('takes no version from an audit that lists a file without measuring it, and drops one a later audit found gone', () => {
+    const older = audit(1, { files: { 'a.ts': 100, 'b.ts': 50 }, dims: { bugs: ['a.ts', 'b.ts'] }, reads: [['bugs', 'a.ts', 1, 60]] });
+    const unmeasured = audit(2, {
+      files: { 'a.ts': { lines: 100, state: 'unmeasured' }, 'b.ts': { lines: 50, state: 'missing' } }, dims: {},
+      edit: (rows) => rows.files.forEach((f) => (f.inventory_state = 'outside')),
+    });
+    expect(current(older, unmeasured).totals).toMatchObject({ filesInScope: 1, lines: 100, uniqueLines: 60 });
+  });
+
+  it('gives a dimension outside the window no run and zeros', () => {
+    expect(dimOf(current(first()), 'docs')).toEqual({
+      dim: 'docs', censusOnly: false, runId: null, filesInScope: 0, filesTouched: 0, lines: 0, uniqueLines: 0, coverage: null, lowerBound: false,
+      signals: { missing_evidence: 0, stuck: 0, reassigned_unchanged: 0 },
+    });
+  });
+
+  it('marks tests census-only, with zeros, and keeps its files in the repo', () => {
+    const found = current(audit(1, {
+      files: { 'a.ts': 100, 'a.test.ts': 7 }, dims: { bugs: ['a.ts'], tests: ['a.test.ts'] },
+      edit: (rows) => {
+        rows.dimensions.find((d) => d.dim === 'tests')!.census_only = true;
+        call(rows, 'a-tests', 'a.test.ts', 1, 7);
+      },
+    }));
+    expect(dimOf(found, 'tests')).toMatchObject({ censusOnly: true, runId: 'r1', filesInScope: 0, lines: 0, uniqueLines: 0, lowerBound: false });
+    expect(found.totals).toMatchObject({ filesInScope: 2, lines: 107 });
+  });
+
+  it('orders dimensions least read first, equal shares by name, then the uncovered ones, then tests', () => {
+    const found = current(audit(1, {
+      files: { 'a.ts': 100, 'b.ts': 100, 'c.ts': 100 },
+      dims: { tests: ['c.ts'], security: ['a.ts'], runtime: ['b.ts'], bugs: ['c.ts'] },
+      reads: [['security', 'a.ts', 1, 40], ['runtime', 'b.ts', 1, 70], ['bugs', 'c.ts', 1, 40]],
+      edit: (rows) => (rows.dimensions.find((d) => d.dim === 'tests')!.census_only = true),
+    }));
+    expect(found.dimensions.map((d) => d.dim)).toEqual(['bugs', 'security', 'runtime', 'architecture', 'docs', 'tests']);
+  });
+
+  it('makes the numbers lower bounds when an audit or a shard has no evidence, only where it can matter', () => {
+    const lost = audit(1, {
+      files: { 'a.ts': 100 }, dims: { bugs: ['a.ts'], security: ['a.ts'] },
+      edit: (rows) => (rows.agents.find((a) => a.dim === 'security')!.status = 'missing'),
+    });
+    const found = current(lost);
+    expect(found).toMatchObject({ status: 'partial', totals: { lowerBound: true }, runs: { missing: [] } });
+    expect([dimOf(found, 'bugs').lowerBound, dimOf(found, 'security').lowerBound]).toEqual([false, true]);
+
+    const gap = current(first(), missing(2));
+    expect(gap).toMatchObject({
+      status: 'partial', totals: { lowerBound: true, lines: 150 }, runs: { included: ['r1'], missing: [{ runId: 'r2', state: 'missing' }] },
+      newestRunId: 'r1',
+    });
+    expect(dimOf(gap, 'bugs').lowerBound).toBe(true);
+  });
+});
+
+describe('signals', () => {
+  const signals = (found: CoverageCurrent, code: 'missing_evidence' | 'stuck' | 'reassigned_unchanged', ...dims: string[]) =>
+    [found.signals[code], ...dims.map((dim) => dimOf(found, dim).signals[code])];
+  /** A pick again of `path`, having read the version its audit lists. */
+  const again = (rows: EvidenceRows, dim: string, path: string) => {
+    const d = rows.decisions.find((x) => x.dim === dim && x.file_id === fileId(rows, path))!;
+    Object.assign(d, { bucket: 'sample', prior_kind: 'read', prior_version: 'v' });
+    rows.files.find((f) => f.path === path)!.version = 'v';
+  };
+
+  it('counts a file picked again at the version it had read, unless its bytes changed since', () => {
+    const picked = audit(1, {
+      files: { 'x.ts': 10, 'y.ts': 20 }, dims: { bugs: ['x.ts', 'y.ts'] },
+      edit: (rows) => {
+        again(rows, 'bugs', 'x.ts');
+        again(rows, 'bugs', 'y.ts');
+      },
+    });
+    const newer = audit(2, { files: { 'x.ts': 10, 'y.ts': { lines: 20, sha: 'changed' } }, dims: { bugs: ['x.ts', 'y.ts'] } });
+    expect(signals(current(picked, newer), 'reassigned_unchanged', 'bugs', 'security')).toEqual([1, 1, 0]);
+  });
+
+  const deferred = (n: number, over: Partial<Spec> = {}, bucket = 'deferred') =>
+    audit(n, {
+      files: { 'x.ts': 10 }, dims: { bugs: ['x.ts'] }, ...over,
+      edit: (rows) => (rows.decisions.find((d) => d.dim === 'bugs')!.bucket = bucket),
+    });
+  const elsewhere = (n: number) => audit(n, { files: { 'x.ts': 10 }, dims: { security: ['x.ts'] } });
+  const stuck = (...runs: RunFacts[]) => signals(current(...runs), 'stuck', 'bugs');
+
+  it('counts a file the last two audits of its dimension deferred, passing over an audit of others', () => {
+    expect(stuck(deferred(1), elsewhere(2), deferred(3))).toEqual([1, 1]);
+  });
+
+  it('does not count a streak that ended, holds a missing audit, or was about other bytes', () => {
+    expect(stuck(deferred(1), deferred(2), deferred(3, {}, 'sample'))).toEqual([0, 0]);
+    expect(stuck(deferred(1), missing(2), deferred(3))).toEqual([0, 0]);
+    expect(stuck(deferred(1), deferred(2), missing(3))).toEqual([0, 0]);
+    expect(stuck(deferred(1), deferred(2), audit(3, { files: { 'x.ts': { lines: 10, sha: 'changed' } }, dims: { security: ['x.ts'] } }))).toEqual([0, 0]);
+    expect(stuck(deferred(1), deferred(2))).toEqual([1, 1]);
+  });
+
+  it('counts the files of a lost shard, not their neighbours in another', () => {
+    const lost = audit(1, {
+      files: { 'x.ts': 10, 'y.ts': 20 }, dims: { bugs: ['x.ts', 'y.ts'] },
+      edit: (rows) => {
+        rows.shards.push({ phase: 'actual', dim: 'bugs', k: 2 });
+        rows.assignments.find((a) => a.file_id === 2)!.k = 2;
+        rows.agents.push(agent('a-bugs-2', 'bugs', { k: 2, status: 'missing' }));
+      },
+    });
+    expect(signals(current(lost), 'missing_evidence', 'bugs', 'security')).toEqual([1, 1, 0]);
+  });
+
+  it('counts a file with one signal in two dimensions once for the repo and once in each', () => {
+    const lost = audit(1, {
+      files: { 'x.ts': 10 }, dims: { bugs: ['x.ts'], security: ['x.ts'] },
+      edit: (rows) => rows.agents.forEach((a) => (a.status = 'missing')),
+    });
+    expect(signals(current(lost), 'missing_evidence', 'bugs', 'security')).toEqual([1, 1, 1]);
+  });
+});

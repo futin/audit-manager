@@ -1,7 +1,7 @@
 import { Controller, Get, Header, Param, Query, Res, StreamableFile } from '@nestjs/common';
 import type { Response } from 'express';
 
-import type { CoverageFile, CoverageFiles, CoverageNext, CoverageSource, CoverageSummary } from '../../../shared/coverage';
+import type { CoverageCurrent, CoverageFile, CoverageFiles, CoverageNext, CoverageSource, CoverageSummary } from '../../../shared/coverage';
 import type { RowsResponse, RunDetail, RunListItem, StateView, TrendsResponse } from '../../../shared/types';
 import { CoverageService } from '../coverage/coverage.service';
 import {
@@ -52,6 +52,13 @@ export class RowsController {
   @Header('Content-Type', 'text/plain; charset=utf-8')
   report(@Param('id') id: string, @Param('runId') runId: string): string {
     return this.rows.report(id, runId);
+  }
+
+  /** Declared before `:runId`, so that `current` is never read as a run id. */
+  @Get(':id/coverage/current')
+  current(@Param('id') id: string, @Query() query: CoverageParams, @Res({ passthrough: true }) res: Response): Promise<CoverageCurrent> {
+    strings(query, []);
+    return this.coverage.current(this.rows.windowContext(id), abandoned(res));
   }
 
   @Get(':id/coverage/:runId')
