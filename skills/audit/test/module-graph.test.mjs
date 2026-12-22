@@ -83,6 +83,14 @@ test("source-paths.mjs imports only test-paths.mjs", () => {
   assert.deepEqual(relativeImports("source-paths.mjs"), ["test-paths.mjs"]);
 });
 
+test("merge-rules.mjs reaches only git, ledger, audits-write and report-name", () => {
+  assert.deepEqual([...graph(["merge-rules.mjs"])].sort(), ["audits-write.mjs", "git.mjs", "ledger.mjs", "merge-rules.mjs", "report-name.mjs"]);
+});
+
+test("reconcile-land.mjs does not reach merge-ledger.mjs (no import cycle)", () => {
+  assert.ok(!graph(["reconcile-land.mjs"]).has("merge-ledger.mjs"));
+});
+
 test("the modules that run no census reach it through no static import; reconcile-land.mjs does (the scan is not blind)", () => {
   for (const f of ["reconcile", "scope", "plan-facts", "next-plan", "record", "runjson", "seed-ledger", "evidence"]) {
     assert.ok(!graph([`${f}.mjs`]).has("census.mjs"), `${f}.mjs reaches census.mjs`);

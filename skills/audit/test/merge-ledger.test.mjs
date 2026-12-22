@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { serializeLedger } from "../ledger.mjs";
 import { renderReport } from "../render-report.mjs";
-import { mergeLedgers } from "../merge-ledger.mjs";
+import { mergeLedgers } from "../merge-rules.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const MERGE_CLI = path.join(__dirname, "..", "merge-ledger.mjs");
