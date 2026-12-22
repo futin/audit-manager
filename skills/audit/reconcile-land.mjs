@@ -56,27 +56,6 @@ export function freeReportName(repo, recordRel, runId, defaultRef, landingRef) {
   return path.posix.join(dir, formatReportName({ date: report.date, n: firstFreeNumber(repo, report.date, defaultRef), ext: report.ext }));
 }
 
-/** `runId` when an `audits/*.json` record on the checked-out tree other than `recordRel` carries it, else null. */
-export function duplicateRunId(repo, runId, recordRel) {
-  const own = path.posix.normalize(recordRel);
-  const dir = path.join(repo, "audits");
-  let names;
-  try {
-    names = fs.readdirSync(dir);
-  } catch {
-    return null;
-  }
-  for (const name of names) {
-    if (!name.endsWith(".json") || `audits/${name}` === own) continue;
-    try {
-      if (JSON.parse(fs.readFileSync(path.join(dir, name), "utf8")).runId === runId) return runId;
-    } catch {
-      // not a record (the ledger, a damaged file): it carries no run id
-    }
-  }
-  return null;
-}
-
 /**
  * The landing record's state block, rebuilt (spec 4.2 step 3): the full fold of every other valid record in `audits/` plus `record` as it now stands.
  * `basis` is the other run ids in run-id order, then `record.runId`; `asOf` is `asOf`; `changedSince` of every measured dimension is git's count of its
