@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { AgentsHealth, Box, LaunchBody, LaunchSurface, Meta, RunView } from '../../../../shared/types';
 import { composeCommand, EFFORTS, launchContext, MAX_ROUNDS, MODELS, validateLaunchBody } from '../../../../shared/launch';
 import { useCopy } from '../../components/copy';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { GradeChip } from '../../components/GradeChip';
 import { ERROR_CODES } from '../../../../shared/errors';
 import { ApiDownError, ApiError, getAgentsHealth, getLive, isAbort, postLaunch } from '../../lib/api';
@@ -28,8 +29,6 @@ export type RunModalProps = {
 };
 
 type Tab = 'measure' | 'improve';
-
-const FOCUSABLE = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
 function Tile({ value, suffix, label, title }: { value: string; suffix?: string; label: string; title?: string }) {
   return (
@@ -126,34 +125,7 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
   const reread = useRef<AbortController | null>(null);
   useEffect(() => () => reread.current?.abort(), []);
 
-  const panel = useRef<HTMLDivElement>(null);
-  const keys = useRef<(e: KeyboardEvent) => void>(() => {});
-  keys.current = (e) => {
-    const p = panel.current;
-    if (e.key === 'Escape') onClose();
-    else if (e.key === 'Tab' && p) {
-      const items = Array.from(p.querySelectorAll<HTMLElement>(FOCUSABLE));
-      const first = items[0];
-      const end = items[items.length - 1];
-      const at = document.activeElement;
-      if (!first || !end) {
-        e.preventDefault();
-        p.focus();
-      } else if (e.shiftKey && (at === first || at === p || !p.contains(at))) {
-        e.preventDefault();
-        end.focus();
-      } else if (!e.shiftKey && (at === end || !p.contains(at))) {
-        e.preventDefault();
-        first.focus();
-      }
-    }
-  };
-  useEffect(() => {
-    const on = (e: KeyboardEvent) => keys.current(e);
-    document.addEventListener('keydown', on);
-    panel.current?.focus();
-    return () => document.removeEventListener('keydown', on);
-  }, []);
+  const panel = useDialogFocus(onClose);
 
   const isMeasure = tab === 'measure';
   const deep = depth === 'deep';

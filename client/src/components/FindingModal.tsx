@@ -1,5 +1,4 @@
-import { useEffect, useRef } from 'react';
-
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { formatDay } from '../lib/dates';
 import { isCoverageRow, type Row, statusLong, statusShort, VERDICT, verdictOf, verificationText } from '../lib/findings';
 import { CodeText } from './CodeText';
@@ -18,8 +17,6 @@ function typing(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target.isContentEditable;
 }
-
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 function Block({ title, text, tone = '', icon }: { title: string; text: string; tone?: string; icon?: boolean }) {
   return (
@@ -45,48 +42,12 @@ function Block({ title, text, tone = '', icon }: { title: string; text: string; 
  * takes focus on open and gives it back to the element that had it before.
  */
 export function FindingModal({ rows, index, today, onIndex, onClose }: Props) {
-  const panel = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    panel.current?.focus();
-    return () => before?.focus();
-  }, []);
-
-  // Stepping to an end disables the focused button; keep focus in the dialog so Escape and the arrows keep working.
-  useEffect(() => {
-    const at = document.activeElement;
-    if (!panel.current?.contains(at) || (at instanceof HTMLButtonElement && at.disabled)) panel.current?.focus();
-  }, [index]);
-
-  // The keys live on the document while the dialog is open, so Escape and the arrows work wherever focus is, and Tab wraps inside the panel.
-  const keys = useRef<(e: globalThis.KeyboardEvent) => void>(() => {});
-  keys.current = (e) => {
-    const p = panel.current;
-    if (e.key === 'Escape') onClose();
-    else if (e.key === 'Tab' && p) {
-      const items = Array.from(p.querySelectorAll<HTMLElement>(FOCUSABLE));
-      const first = items[0];
-      const end = items[items.length - 1];
-      const at = document.activeElement;
-      if (!first || !end) {
-        e.preventDefault();
-        p.focus();
-      } else if (e.shiftKey && (at === first || at === p || !p.contains(at))) {
-        e.preventDefault();
-        end.focus();
-      } else if (!e.shiftKey && (at === end || !p.contains(at))) {
-        e.preventDefault();
-        first.focus();
-      }
-    } else if (typing(e.target)) return;
-    else if (e.key === 'ArrowLeft' && index > 0) onIndex(index - 1);
+  // Escape, Tab and focus are the shared dialog code's; the arrows step through the list unless a text field owns them.
+  const panel = useDialogFocus(onClose, (e) => {
+    if (typing(e.target)) return;
+    if (e.key === 'ArrowLeft' && index > 0) onIndex(index - 1);
     else if (e.key === 'ArrowRight' && index < rows.length - 1) onIndex(index + 1);
-  };
-  useEffect(() => {
-    const on = (e: globalThis.KeyboardEvent) => keys.current(e);
-    document.addEventListener('keydown', on);
-    return () => document.removeEventListener('keydown', on);
-  }, []);
+  });
 
   const row = rows[index];
   if (!row) return null;
