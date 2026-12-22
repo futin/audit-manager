@@ -145,7 +145,7 @@ test("freeReportName: a number held on the checked-out tree only is taken too", 
   assert.equal(freeReportName(dir, REC, "RUN-L", "main"), "audits/2026-12-09-audit-3.json");
 });
 
-test("freeReportName: same name, same run id, a record that differs outside state → Refusal \"duplicate run id\", nothing written", () => {
+test("freeReportName: same name, same run id, a record that differs outside state and reportPath → Refusal \"duplicate run id\", nothing written", () => {
   const dir = repoWith({ [REC]: record("RUN-L", { dimension: "docs" }) });
   branchWith(dir, "landing", { [REC]: record("RUN-L", { dimension: "tests" }) });
   git(dir, "checkout", "-q", "landing");
@@ -154,7 +154,7 @@ test("freeReportName: same name, same run id, a record that differs outside stat
   assert.equal(git(dir, "status", "--porcelain=v1", "--ignored"), before);
 });
 
-test("freeReportName: same name, same run id, records identical outside state → not taken", () => {
+test("freeReportName: same name, same run id, records differing only in state → not taken", () => {
   const dir = repoWith({ [REC]: record("RUN-L", { state: { basis: ["RUN-L"] } }) });
   branchWith(dir, "landing", { [REC]: record("RUN-L", { state: { basis: ["RUN-A", "RUN-L"] } }) });
   assert.equal(freeReportName(dir, REC, "RUN-L", "main", "landing"), REC);
