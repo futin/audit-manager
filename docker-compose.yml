@@ -4,10 +4,10 @@
 #
 # The Nest API on :4323 and the Vite dev server on :5179. Open http://localhost:5179 — that is the one with hot reload, and its proxy sends /api through to
 # the API container. The board reads the registry and each registered repo's audits/ folder straight off disk; grades and schedules never need a
-# database. The one database is `db` (PostgreSQL), which holds audit read evidence only. The host's audit skill never opens it: it stages each finished
-# run as a package in AM_HOME/coverage/pending/, and the server's ingester — the only writer — applies it and removes it (see the AM_HOME mount below).
-# Losing the `db` volume loses that local detail, never a grade or the next assignment. Back it up with `pg_dump` / `pg_restore` against `db` with the
-# server stopped.
+# database. The one database is `db` (PostgreSQL), which holds audit read evidence and the board settings, a schema each; the server is its only client. The
+# host's audit skill never opens it: it stages each finished run as a package in AM_HOME/coverage/pending/, and the server's ingester applies it and removes
+# it (see the AM_HOME mount below). Losing the `db` volume loses that local detail and resets the board settings, never a grade or the next assignment.
+# Back it up with `pg_dump` / `pg_restore` against `db` with the server stopped.
 #
 # Only the host side of each published port is configurable, and only because these are popular numbers — another project of yours may already hold one. Set
 # AM_WEB_PORT / AM_API_PORT in .env to move them. Inside the stack the ports never change, so nothing else has to be kept in sync.
@@ -39,13 +39,14 @@ services:
       AM_AGENTS_URL: ${AM_AGENTS_URL:-http://host.docker.internal:4173}
       AM_AGENTS_PUBLIC_URL: ${AM_AGENTS_PUBLIC_URL:-http://localhost:4173}
       AM_AGENTS_TOKEN: ${AM_AGENTS_TOKEN:-}
-      # The evidence database's writer connection, by service name. The password is a local development default unless AM_PG_PASSWORD is set; it travels
+      # The server's connection to its database, by service name. The password is a local development default unless AM_PG_PASSWORD is set; it travels
       # in PGPASSWORD (pg's fallback when the URL carries none), never in the URL, where a `/`, `#` or `?` in it would make the URL unparseable. `db`
-      # publishes no port, so only this network reaches it. The server never waits on it to boot: until it answers, the ingester retries every 5 s and
-      # the packages wait in AM_HOME/coverage/pending/.
+      # publishes no port, so only this network reaches it. The server never waits on it to boot: until it answers, it retries every 5 s, packages wait in
+      # AM_HOME/coverage/pending/ and the board settings show their defaults.
       AM_PG_URL: postgres://audit_manager@db:5432/audit_manager
       PGPASSWORD: ${AM_PG_PASSWORD:-audit-manager-dev}
-    # Start order only, never a health condition: legacy routes do not touch the database.
+    # Start order only, never a health condition: the server boots and serves without the database. Legacy routes never touch it; settings show their defaults
+    # and a save answers 503 until the database answers.
     depends_on:
       - db
     # Loopback only. This port answers the API and — once `pnpm run build` has run — the built client bundle, and nothing is in front of it asking who you are,
@@ -64,7 +65,8 @@ services:
       # The registry names repos by absolute host path, so those paths have to mean the same thing inside the container — hence each mount landing on its own
       # path rather than somewhere tidy. Without them every row fails to resolve and the board shows nothing but unreachable repos.
       #
-      # AM_HOME is read-write: the board's settings.json is written there (atomically — temp file plus rename, so it needs the directory, not a single file).
+      # AM_HOME is read-write: the server writes launch records and the registry there, and renames a settings.json it has imported into the database (writes
+      # and renames need the directory, not a single file).
       # Scoped to this folder and one projects root rather than all of $HOME, which would also hand the container ~/.ssh, ~/.aws and Keychains.
       #
       # AM_HOME/coverage/ rides this mount too: the host skill stages evidence packages in pending/ (written under .staging-*, then renamed, so a package
@@ -75,7 +77,8 @@ services:
       # Read-only: the board never writes into an audited repo. Point AM_PROJECTS_ROOT elsewhere, or add a line, if you keep repos outside this tree.
       - ${AM_PROJECTS_ROOT:-${HOME}/Documents/custom-projects}:${AM_PROJECTS_ROOT:-${HOME}/Documents/custom-projects}:ro
 
-  # The evidence database. No published port: only the server reaches it, by service name. Its data lives in the named volume below.
+  # The server's database: audit read evidence (schema `evidence`) and the board settings (schema `board`). No published port: only the server reaches it, by
+  # service name. Its data lives in the named volume below.
   db:
     image: postgres:17
     restart: unless-stopped
@@ -86,7 +89,8 @@ services:
     volumes:
       - audit-manager-pg:/var/lib/postgresql/data
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U audit_manager -d audit_manager']
+      # -h makes it ask over TCP: on a new volume the image first runs an init server that answers on the socket only, then restarts.
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U audit_manager -d audit_manager']
       interval: 5s
       timeout: 3s
       retries: 10

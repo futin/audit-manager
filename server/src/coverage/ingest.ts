@@ -2,13 +2,14 @@ import { createHash, randomBytes } from 'node:crypto';
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync, type Stats } from 'node:fs';
 import { join } from 'node:path';
 
-import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy, Optional } from '@nestjs/common';
-import type { Pool as PgPool } from 'pg';
+import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy, type OnModuleInit, Optional } from '@nestjs/common';
 
+import { DbService } from '../db/db.service';
+import { reason } from '../db/errors';
+import type { Sql } from '../db/sql';
 import { amHome } from '../paths';
-import type { EvidenceSchemaModule } from '../skill/skill';
-import { ensureSchema, loadContract } from './schema';
-import { pgSql, type Sql } from './sql';
+import { type EvidenceSchemaModule, SKILL, type Skill } from '../skill/skill';
+import { evidenceSubsystem, loadContract } from './evidence-db';
 
 /**
  * The evidence ingester, the only writer of the evidence database (audit-observability spec §2 "Ingester"). The host skill stages each finished run
@@ -157,14 +158,14 @@ type Applied = { result: 'inserted' | 'unchanged' } | { result: 'conflict'; stor
 async function applyRun(sql: Sql, c: EvidenceSchemaModule, name: string, m: Manifest, rows: Record<string, Record<string, unknown>[]>, opts: IngestOptions, now: Date): Promise<Applied> {
   const e = rows.runs[0].e as string;
   return sql.tx(async (t): Promise<Applied> => {
-    const prior = await t.query<{ facts_digest: string }>('SELECT facts_digest FROM runs WHERE e = $1', [e]);
+    const prior = await t.query<{ facts_digest: string }>(`SELECT facts_digest FROM ${c.qualified('runs')} WHERE e = $1`, [e]);
     if (prior.rows.length) return prior.rows[0].facts_digest === m.digest ? { result: 'unchanged' } : { result: 'conflict', stored: prior.rows[0].facts_digest };
     const internal: Record<string, unknown> = { project_key: m.projectKey, revision: 1, observed_at: now.toISOString(), facts_digest: m.digest };
     for (const tableName of c.BATCH_TABLES) {
       const table = c.tableOf(tableName)!;
       const columns = table.columns.map((col) => col.name);
       const values = rows[tableName].map((row) => columns.map((col) => (tableName === 'runs' && col in internal ? internal[col] : (row[col] ?? null))));
-      if (values.length) await insertRows(t, tableName, columns, values);
+      if (values.length) await insertRows(t, c.qualified(tableName), columns, values);
     }
     await opts.afterInsert?.(name, t);
     return { result: 'inserted' };
@@ -177,17 +178,17 @@ type RoundFacts = { loop_id: string; n: number; e: string; reused: boolean; fina
  * A round link (spec §3.4 `rounds`): inserted when `(loop_id, n)` is new, "unchanged" when the stored row says the same, "conflict" when it says
  * something else (never overwritten). There is no foreign key to `runs`: a link whose run is not ingested yet is kept, and joins once it is.
  */
-async function applyRound(sql: Sql, f: RoundFacts, projectKey: string): Promise<'inserted' | 'unchanged' | 'conflict' | 'project-mismatch'> {
+async function applyRound(sql: Sql, c: EvidenceSchemaModule, f: RoundFacts, projectKey: string): Promise<'inserted' | 'unchanged' | 'conflict' | 'project-mismatch'> {
   return sql.tx(async (t) => {
     // Checked only while the run is stored: `rounds` has no project column, so a link ingested first is not re-checked when its run arrives.
-    const run = await t.query<{ project_key: string }>('SELECT project_key FROM runs WHERE e = $1', [f.e]);
+    const run = await t.query<{ project_key: string }>(`SELECT project_key FROM ${c.qualified('runs')} WHERE e = $1`, [f.e]);
     if (run.rows.length && run.rows[0].project_key !== projectKey) return 'project-mismatch';
-    const prior = await t.query<Omit<RoundFacts, 'loop_id' | 'n'>>('SELECT e, reused, final, session_id FROM rounds WHERE loop_id = $1 AND n = $2 FOR UPDATE', [f.loop_id, f.n]);
+    const prior = await t.query<Omit<RoundFacts, 'loop_id' | 'n'>>(`SELECT e, reused, final, session_id FROM ${c.qualified('rounds')} WHERE loop_id = $1 AND n = $2 FOR UPDATE`, [f.loop_id, f.n]);
     if (prior.rows.length) {
       const r = prior.rows[0];
       return r.e === f.e && r.reused === f.reused && r.final === f.final && (r.session_id ?? null) === f.session_id ? 'unchanged' : 'conflict';
     }
-    await insertRows(t, 'rounds', ['loop_id', 'n', 'e', 'reused', 'final', 'session_id'], [[f.loop_id, f.n, f.e, f.reused, f.final, f.session_id]]);
+    await insertRows(t, c.qualified('rounds'), ['loop_id', 'n', 'e', 'reused', 'final', 'session_id'], [[f.loop_id, f.n, f.e, f.reused, f.final, f.session_id]]);
     return 'inserted';
   });
 }
@@ -199,17 +200,17 @@ type Upgrade = { e: string; attempt: number; attempt_digest: string; ledger_stat
  * the run was finalized by another attempt or another project, "upgraded" when it lifts a non-written ledger outcome to `written` (raising `revision`),
  * "unchanged" for anything else: an identical outcome, or a downgrade, which is never applied.
  */
-async function applyUpgrade(sql: Sql, m: Manifest, up: Upgrade): Promise<'waiting' | 'attempt-mismatch' | 'upgraded' | 'unchanged'> {
+async function applyUpgrade(sql: Sql, c: EvidenceSchemaModule, m: Manifest, up: Upgrade): Promise<'waiting' | 'attempt-mismatch' | 'upgraded' | 'unchanged'> {
   return sql.tx(async (t) => {
     const stored = await t.query<{ attempt_digest: string | null; ledger_status: string | null; project_key: string }>(
-      'SELECT attempt_digest, ledger_status, project_key FROM runs WHERE e = $1 FOR UPDATE',
+      `SELECT attempt_digest, ledger_status, project_key FROM ${c.qualified('runs')} WHERE e = $1 FOR UPDATE`,
       [up.e],
     );
     if (!stored.rows.length) return 'waiting';
     const run = stored.rows[0];
     if (run.attempt_digest !== up.attempt_digest || run.project_key !== m.projectKey) return 'attempt-mismatch';
     if (run.ledger_status === 'written' || up.ledger_status !== 'written') return 'unchanged';
-    await t.query("UPDATE runs SET ledger_status = 'written', ledger_digest = $2, revision = revision + 1 WHERE e = $1", [up.e, up.ledger_digest]);
+    await t.query(`UPDATE ${c.qualified('runs')} SET ledger_status = 'written', ledger_digest = $2, revision = revision + 1 WHERE e = $1`, [up.e, up.ledger_digest]);
     return 'upgraded';
   });
 }
@@ -269,7 +270,7 @@ export async function ingestOne(sql: Sql, home: string, name: string, opts: Inge
       if (bad) return reject(coverage, name, { code: 'invalid-facts', detail: bad }, now);
       let outcome: 'inserted' | 'unchanged' | 'conflict' | 'project-mismatch';
       try {
-        outcome = await applyRound(sql, facts as RoundFacts, m.projectKey);
+        outcome = await applyRound(sql, c, facts as RoundFacts, m.projectKey);
       } catch (err) {
         if (!isDataError(err)) throw err;
         return reject(coverage, name, { code: 'constraint', sqlstate: err.code, ...(err.constraint ? { constraint: err.constraint } : {}) }, now);
@@ -282,7 +283,7 @@ export async function ingestOne(sql: Sql, home: string, name: string, opts: Inge
     if (m.kind !== 'upgrade') return 'skipped';
     const problem = c.upgradeProblem(facts, parsed as { e: string; attempt: number });
     if (problem) return reject(coverage, name, { code: 'invalid-facts', detail: problem }, now);
-    const up = await applyUpgrade(sql, m, facts as Upgrade);
+    const up = await applyUpgrade(sql, c, m, facts as Upgrade);
     if (up === 'waiting') return 'skipped';
     if (up === 'attempt-mismatch') return reject(coverage, name, { code: 'attempt-mismatch', detail: 'the upgrade names another finalization attempt of this run' }, now);
     rmSync(dir, { recursive: true });
@@ -314,12 +315,11 @@ export async function ingestOne(sql: Sql, home: string, name: string, opts: Inge
 }
 
 /**
- * One pass over the queue: checks the schema (a SchemaError stops the pass before any package is read), then applies every pending package in order,
- * one at a time. A database failure ends the pass with the remaining packages untouched; the next pass retries.
+ * One pass over the queue, into a database whose schema the caller has checked: applies every pending package in order, one at a time. A database failure
+ * ends the pass with the remaining packages untouched; the next pass retries.
  */
 export async function scan(sql: Sql, home: string, opts: IngestOptions = {}): Promise<{ name: string; result: IngestResult }[]> {
   const contract = opts.contract ?? (await loadContract());
-  await ensureSchema(sql, contract);
   const coverage = join(home, 'coverage');
   const pendingDir = join(coverage, 'pending');
   if (!realDir(coverage) || !realDir(pendingDir)) return [];
@@ -336,13 +336,10 @@ export async function scan(sql: Sql, home: string, opts: IngestOptions = {}): Pr
   return out;
 }
 
-export type IngestStatus = 'not-configured' | 'unavailable' | 'unsupported-schema' | 'ready';
 type Log = { log(message: string): void; warn(message: string): void; error(message: string): void };
 
 export type IngestDeps = {
   env?: NodeJS.ProcessEnv;
-  /** Opens the writer connection for `AM_PG_URL`; defaults to a small `pg` pool. */
-  makeSql?: (url: string) => Sql;
   now?: () => Date;
   intervalMs?: number;
   log?: Log;
@@ -351,86 +348,68 @@ export const INGEST_DEPS = Symbol('INGEST_DEPS');
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-function defaultSql(url: string, log: Log): Sql {
-  // Loaded here, not at the top: test/fixtures.ts pulls AppModule into the jsdom client suites, where pg's top-level TextEncoder use would throw.
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { Pool } = require('pg') as { Pool: typeof PgPool };
-  const pool = new Pool({ connectionString: url, max: 1, application_name: 'audit-manager-ingest', connectionTimeoutMillis: 5_000 });
-  // An idle client losing its connection (the db restarting) is reported here; unhandled, it would crash the server.
-  pool.on('error', (err) => log.warn(`evidence database connection lost: ${err.message}`));
-  return pgSql(pool);
-}
-
 /**
- * Runs the scan at boot and every SCAN_INTERVAL_MS, without delaying boot: no connection is awaited before the server listens. With `AM_PG_URL`
- * unset (the server run on the host without Compose) it stays idle and packages keep waiting. `status` is what the coverage routes report.
+ * Registers the evidence subsystem and runs the scan at boot and every SCAN_INTERVAL_MS, without delaying boot. A scan runs only while the evidence
+ * database is `ready` (DbService says why when it is not); otherwise, and with `AM_PG_URL` unset, packages keep waiting.
  * `AM_INGEST_TEST_DELAY_MS`, a smoke-test seam (test/coverage-ingest-smoke.mjs), holds each package's transaction open that long before COMMIT.
  */
 @Injectable()
-export class IngestService implements OnApplicationBootstrap, OnModuleDestroy {
-  status: IngestStatus = 'not-configured';
-  private sql?: Sql;
+export class IngestService implements OnModuleInit, OnApplicationBootstrap, OnModuleDestroy {
   private timer?: NodeJS.Timeout;
   private running?: Promise<void>;
-  private logged?: IngestStatus;
+  /** The scan failures logged since the last scan that succeeded. */
+  private readonly logged = new Set<string>();
   private readonly env: NodeJS.ProcessEnv;
   private readonly log: Log;
 
-  constructor(@Optional() @Inject(INGEST_DEPS) private readonly deps: IngestDeps = {}) {
+  constructor(
+    private readonly db: DbService,
+    @Inject(SKILL) private readonly skill: Skill,
+    @Optional() @Inject(INGEST_DEPS) private readonly deps: IngestDeps = {}
+  ) {
     this.env = deps.env ?? process.env;
     this.log = deps.log ?? new Logger('IngestService');
   }
 
+  onModuleInit(): void {
+    this.db.register(evidenceSubsystem(this.skill.evidence));
+  }
+
   onApplicationBootstrap(): void {
-    const url = this.env.AM_PG_URL;
-    if (!url) {
-      this.log.log('AM_PG_URL is unset: the evidence ingester is idle and packages wait in coverage/pending/');
-      return;
-    }
-    this.sql = (this.deps.makeSql ?? ((u: string) => defaultSql(u, this.log)))(url);
-    this.status = 'unavailable';
+    if (this.db.status('evidence') === 'not-configured') return;
     this.timer = setInterval(() => void this.tick(), this.deps.intervalMs ?? SCAN_INTERVAL_MS);
     this.timer.unref();
     void this.tick();
   }
 
-  /** One scan; a call while one is running joins it. Never throws. */
+  /** One schema check and scan; a call while one is running joins it. Never throws. */
   tick(): Promise<void> {
-    if (!this.sql) return Promise.resolve();
     this.running ??= this.scanOnce().finally(() => (this.running = undefined));
     return this.running;
   }
 
   private async scanOnce(): Promise<void> {
+    await this.db.check('evidence');
+    const sql = this.db.sql('evidence');
+    if (!sql) return;
     const delay = Number(this.env.AM_INGEST_TEST_DELAY_MS) || 0;
     try {
-      const results = await scan(this.sql!, amHome(this.env), { now: this.deps.now, afterInsert: delay > 0 ? () => sleep(delay) : undefined });
-      this.setStatus('ready', 'the evidence database is ready');
+      const results = await scan(sql, amHome(this.env), { now: this.deps.now, afterInsert: delay > 0 ? () => sleep(delay) : undefined });
+      this.logged.clear();
       for (const { name, result } of results) {
         if (result === 'rejected') this.log.warn(`evidence package ${name} rejected; see coverage/rejected/`);
         else if (result === 'inserted' || result === 'upgraded' || result === 'unchanged') this.log.log(`evidence package ${name} ${result}`);
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      if ((err as { code?: unknown }).code === 'unsupported-schema') this.setStatus('unsupported-schema', message);
-      else this.setStatus('unavailable', `evidence ingest paused, will retry: ${message}`);
+      const message = reason(err);
+      if (this.logged.has(message)) return;
+      this.logged.add(message);
+      this.log.warn(`evidence ingest paused, will retry: ${message}`);
     }
-  }
-
-  /** Sets the status and logs it when it differs from the last one logged, so a database that stays down is reported once, not every scan. */
-  private setStatus(status: IngestStatus, message: string): void {
-    this.status = status;
-    if (this.logged === status) return;
-    this.logged = status;
-    if (status === 'unsupported-schema') this.log.error(message);
-    else if (status === 'unavailable') this.log.warn(message);
-    else this.log.log(message);
   }
 
   async onModuleDestroy(): Promise<void> {
     clearInterval(this.timer);
     await this.running;
-    await this.sql?.end?.();
-    this.sql = undefined;
   }
 }

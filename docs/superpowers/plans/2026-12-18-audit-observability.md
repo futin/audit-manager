@@ -18,8 +18,9 @@ Library and Compose.
 ## Global Constraints
 
 - Skills remain zero-dependency Node ESM and never open the database: they stage packages and preview snapshots as files (spec 2, 3.3).
-- The server's ingester is the only database writer. Coverage routes use a separate read-only pool (spec 2). `pg` and `@electric-sql/pglite`
-  (dev) go in the root `package.json`; nothing under `skills/` imports them.
+- The server's ingester is the only writer of the `evidence` schema. Coverage routes open no pool of their own: they take `Sql` from
+  `DbService.sql('evidence')`, read in a read-only transaction with a local statement timeout, query `evidence.*`, and map `DbService.status('evidence')` to the
+  503 codes. `pg` and `@electric-sql/pglite` (dev) go in the root `package.json`; nothing under `skills/` imports them.
 - No raw transcripts, commands, tool result text, source, prompts, credentials or absolute file paths in the database or any package.
 - No scheduler, grading, provisional, budget, agent prompt or stop-rule changes. No change to the agents-dashboard dependency.
 - Keep project mounts read-only on the board. No permanent reads JSON and no additional model call. The `db` Compose service is the only
@@ -394,9 +395,10 @@ Use `test/fixtures.ts` to boot a real API against a temporary home.
 
 **Interfaces:** `RowsService.coverageContext(id,runId): CoverageContext` resolves registered path, scope, anchor and eligible distinct records.
 `CoverageService.query(context,kind,filters)` returns the typed summary/files/file/next DTO from Task 8.
-Queries run on the read-only pool (spec 2) through Task 1's `Sql` interface, PGlite in Jest. A bounded worker runs aggregation and source
-reads off the event loop; run compiled worker JS beside the compiled service, with the pure aggregator callable in Jest. Integration smoke
-uses the built worker.
+Queries take `Sql` from `DbService.sql('evidence')` (PGlite in Jest), run inside a read-only transaction with a local statement timeout and name `evidence.*`.
+When it returns null, `DbService.status('evidence')` (`not-configured`, `unavailable` or `unsupported-schema`) is the 503 code. A bounded worker runs
+aggregation and source reads off the event loop; run compiled worker JS beside the compiled service, with the pure aggregator callable in Jest. Integration
+smoke uses the built worker.
 `readSource(repoRoot,commit,relPath,expected:{sha256:string,length:number}): SourceResult` reads one blob for spec 6.5's `/file/source`.
 
 - [ ] **Red.** Seed through Task 1's real ingester. Test all four endpoints, scoped identity, UUID mismatch, a same-id duplicate,

@@ -1,0 +1,222 @@
+import { PGlite } from '@electric-sql/pglite';
+
+import { V1_COLUMNS, evidenceSubsystem } from '../../server/src/coverage/evidence-db';
+import { DbService } from '../../server/src/db/db.service';
+import { pgliteSql, type Sql } from '../../server/src/db/sql';
+import { SchemaError, bringUp, type Subsystem } from '../../server/src/db/subsystem';
+import { loadSkill, type EvidenceSchemaModule } from '../../server/src/skill/skill';
+import { resetDb } from '../db';
+import { ensureSchemaV1 } from '../evidence-v1/ensure-schema';
+import v1 from '../evidence-v1/v1.json';
+
+/** The evidence subsystem against PGlite: a fresh database, the move of a version 1 database into `evidence`, and the state of `public` that is refused. */
+const silent = { log: () => undefined, warn: () => undefined, error: () => undefined };
+const V1_TABLES = Object.keys(v1.columns).sort();
+const INDEXES = ['files_by_path', 'decisions_by_bucket', 'assignments_by_file', 'spans_by_file', 'agents_by_shard', 'runs_by_project', 'rounds_by_run'];
+const BOARD: Subsystem = {
+  name: 'board',
+  version: 1,
+  migrations: [['CREATE TABLE board.schema_version (version integer NOT NULL)']],
+  expectedColumns: () => ({ schema_version: [['version', 'integer', false]] })
+};
+
+let db: PGlite;
+let sql: Sql;
+let contract: EvidenceSchemaModule;
+let evidence: Subsystem;
+
+beforeAll(async () => {
+  contract = (await loadSkill()).evidence;
+  evidence = evidenceSubsystem(contract);
+  db = new PGlite();
+  sql = pgliteSql(db);
+});
+beforeEach(() => resetDb(db));
+afterAll(() => db.close());
+
+async function buildV1(): Promise<void> {
+  for (const statement of [...v1.statements, ...v1.rows]) await db.query(statement);
+}
+
+/** Every relation a user can read, as `schema.name`. */
+async function relations(): Promise<string[]> {
+  const { rows } = await db.query<{ name: string }>(
+    "SELECT table_schema || '.' || table_name AS name FROM information_schema.tables WHERE table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY 1"
+  );
+  return rows.map((r) => r.name);
+}
+const schemas = async () => (await db.query("SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = 'evidence'")).rows.length;
+const stored = async (table: string) => (await db.query(`SELECT * FROM ${table} r ORDER BY r::text`)).rows;
+const version = async (table: string) => (await db.query<{ version: number }>(`SELECT version FROM ${table}`)).rows;
+
+/** A refusal leaves every relation where it was and creates no `evidence` schema. */
+async function refused(...named: string[]): Promise<void> {
+  const before = await relations();
+  const err = await bringUp(sql, evidence).then(() => undefined, (e: unknown) => e as Error);
+  expect(err).toBeInstanceOf(SchemaError);
+  for (const text of named) expect(err!.message).toContain(text);
+  expect(await relations()).toEqual(before);
+  expect(await schemas()).toBe(0);
+}
+
+describe('a fresh database', () => {
+  it('is created at version 2, with only the guard in public', async () => {
+    expect(await bringUp(sql, evidence)).toBe('created');
+    expect(await version('evidence.schema_version')).toEqual([{ version: 2 }]);
+    expect((await relations()).filter((n) => n.startsWith('public.'))).toEqual(['public.schema_version']);
+    expect(await version('public.schema_version')).toEqual([{ version: 2 }]);
+    expect(await bringUp(sql, evidence)).toBe('ready');
+  });
+
+  it('a public holding only the guard is not an adoption: evidence is created fresh', async () => {
+    await db.exec('CREATE TABLE public.schema_version ("version" integer NOT NULL CHECK ("version" >= 1)); INSERT INTO public.schema_version VALUES (2)');
+    expect(await bringUp(sql, evidence)).toBe('created');
+    expect(await version('public.schema_version')).toEqual([{ version: 2 }]);
+  });
+});
+
+describe('adoption of a version 1 database', () => {
+  it('V1_COLUMNS is the frozen version 1 shape', () => {
+    expect(V1_COLUMNS).toEqual(v1.columns);
+  });
+
+  it('moves every table with its rows, indexes and constraints, leaving only the guard in public', async () => {
+    await buildV1();
+    const tables = V1_TABLES.filter((t) => t !== 'schema_version');
+    const before: Record<string, unknown[]> = {};
+    for (const t of tables) before[t] = await stored(`public.${t}`);
+    expect(await bringUp(sql, evidence)).toBe('adopted');
+    for (const t of tables) {
+      expect(before[t].length).toBeGreaterThan(0);
+      expect(await stored(`evidence.${t}`)).toEqual(before[t]);
+    }
+    expect(await version('evidence.schema_version')).toEqual([{ version: 2 }]);
+    expect((await relations()).filter((n) => n.startsWith('public.'))).toEqual(['public.schema_version']);
+    expect(await version('public.schema_version')).toEqual([{ version: 2 }]);
+    const { rows } = await db.query<{ indexname: string }>("SELECT indexname FROM pg_indexes WHERE schemaname = 'evidence'");
+    expect(rows.map((r) => r.indexname)).toEqual(expect.arrayContaining(INDEXES));
+    const orphan = "INSERT INTO evidence.files (e, file_id, path) VALUES ('22222222-2222-4222-8222-222222222222', 1, 'x.js')";
+    await expect(db.query(orphan)).rejects.toMatchObject({ code: '23503' });
+    expect(await bringUp(sql, evidence)).toBe('ready');
+  });
+
+  it('a move that fails is unsupported-schema, and nothing is moved', async () => {
+    await buildV1();
+    // Fails the third table's move inside the real transaction, so the two before it must roll back.
+    let moves = 0;
+    const failing: Sql = {
+      query: sql.query,
+      tx: (fn) =>
+        sql.tx((t) =>
+          fn({
+            query: (text, params) => t.query(/SET SCHEMA/.test(text) && ++moves === 3 ? 'ALTER TABLE public.absent SET SCHEMA evidence' : text, params),
+            tx: t.tx
+          })
+        )
+    };
+    const before = await relations();
+    await expect(bringUp(failing, evidence)).rejects.toMatchObject({ code: 'unsupported-schema', message: expect.stringContaining('nothing was changed') });
+    expect(await relations()).toEqual(before);
+    expect(await schemas()).toBe(0);
+  });
+
+  it('a move whose connection is lost rethrows that error as it is, not a schema problem', async () => {
+    await buildV1();
+    const lost = new Error('Connection terminated unexpectedly');
+    let moves = 0;
+    let down = false;
+    const through = (inner: Sql): Sql => ({
+      query: async (text, params) => {
+        if (down) throw new Error('Client has encountered a connection error and is not queryable');
+        if (/SET SCHEMA/.test(text) && ++moves === 3) {
+          down = true;
+          throw lost;
+        }
+        return inner.query(text, params);
+      },
+      tx: (fn) => inner.tx((t) => fn(through(t)))
+    });
+    const before = await relations();
+    await expect(bringUp(through(sql), evidence)).rejects.toBe(lost);
+    expect(await relations()).toEqual(before);
+    expect(await schemas()).toBe(0);
+  });
+});
+
+describe('a public that is not version 1', () => {
+  it('refuses an extra table, naming it, and leaves another subsystem ready', async () => {
+    await buildV1();
+    await db.exec('CREATE TABLE public.notes (body text)');
+    await refused('notes');
+    const service = new DbService({ env: { AM_PG_URL: 'postgres://unused' }, makeSql: () => sql, log: silent, intervalMs: 60_000 });
+    service.register(evidence);
+    service.register(BOARD);
+    service.onApplicationBootstrap();
+    expect(await service.check('board')).toBe('ready');
+    expect(await service.check('evidence')).toBe('unsupported-schema');
+    await service.onApplicationShutdown();
+  });
+
+  it.each([
+    ['a view', 'CREATE VIEW public.extra_view AS SELECT 1 AS one', 'extra_view'],
+    ['a materialized view', 'CREATE MATERIALIZED VIEW public.extra_matview AS SELECT 1 AS one', 'extra_matview'],
+    ['a partitioned table', 'CREATE TABLE public.extra_parts (n integer) PARTITION BY RANGE (n)', 'extra_parts'],
+    ['a changed column', 'ALTER TABLE public.files DROP CONSTRAINT files_lines_check; ALTER TABLE public.files ALTER COLUMN lines TYPE text', 'files'],
+    ['version 3', 'UPDATE public.schema_version SET version = 3', '3'],
+    ['an empty version table', 'DELETE FROM public.schema_version', 'schema_version']
+  ])('refuses version 1 with %s', async (_what, change, named) => {
+    await buildV1();
+    await db.exec(change);
+    await refused(named);
+  });
+
+  it('refuses a lone version table holding 1', async () => {
+    await db.exec('CREATE TABLE public.schema_version ("version" integer NOT NULL); INSERT INTO public.schema_version VALUES (1)');
+    await refused('schema_version');
+  });
+});
+
+describe('a version 1 server', () => {
+  it.each(['a fresh', 'an adopted'])('refuses %s database as newer and changes nothing', async (kind) => {
+    if (kind === 'an adopted') await buildV1();
+    await bringUp(sql, evidence);
+    const before = await relations();
+    await expect(ensureSchemaV1(sql)).rejects.toThrow(/newer/);
+    expect(await relations()).toEqual(before);
+  });
+});
+
+describe('public while evidence exists', () => {
+  beforeEach(async () => {
+    await bringUp(sql, evidence);
+  });
+  const rejects = () =>
+    expect(bringUp(sql, evidence)).rejects.toMatchObject({ code: 'unsupported-schema', message: expect.stringContaining('public holds pre-foundation tables') });
+
+  it("refuses version 1's tables restored into public", async () => {
+    await db.exec('DROP TABLE public.schema_version');
+    await buildV1();
+    await rejects();
+  });
+
+  it('refuses a guard at 1', async () => {
+    await db.exec('UPDATE public.schema_version SET version = 1');
+    await rejects();
+  });
+
+  it('refuses a guard with two rows', async () => {
+    await db.exec('INSERT INTO public.schema_version VALUES (2)');
+    await rejects();
+  });
+
+  it('refuses a guard of another shape, though it still holds 2', async () => {
+    await db.exec('ALTER TABLE public.schema_version ADD COLUMN note text');
+    await rejects();
+  });
+
+  it('recreates a missing guard when public holds nothing else', async () => {
+    await db.exec('DROP TABLE public.schema_version');
+    expect(await bringUp(sql, evidence)).toBe('ready');
+    expect(await version('public.schema_version')).toEqual([{ version: 2 }]);
+  });
+});

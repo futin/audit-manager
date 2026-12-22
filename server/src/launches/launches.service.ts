@@ -153,6 +153,8 @@ export class LaunchesService {
       const now = new Date();
       const launchId = lib.newLaunchId(now, randomBytes(3).toString('hex'));
       const file = lib.launchFile(home, launchId);
+      // Only an improve command carries a setting.
+      const defaulted = body.kind === 'improve' && this.settings.source() === 'defaults';
       const command = composeCommand(body, this.settings.get().firmReadPct, launchId);
       lib.writeLaunch(file, {
         schema: 1,
@@ -165,6 +167,7 @@ export class LaunchesService {
         startedAt: now.toISOString(),
         updatedAt: now.toISOString()
       });
+      if (defaulted) this.logger.warn(`launch ${launchId} uses default settings: the saved ones have not loaded from the database`);
       return { launchId, file, project, command };
     });
 
