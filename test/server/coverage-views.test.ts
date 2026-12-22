@@ -1,5 +1,8 @@
 import { fileDetail } from '../../server/src/coverage/file';
 import { filesPage, type FilesPageQuery } from '../../server/src/coverage/files';
+import { displayed, listedBy, summarize } from '../../server/src/coverage/metrics';
+import { signals } from '../../server/src/coverage/signals';
+import { type CoverageFilters, SIGNAL_CODES } from '../../shared/coverage';
 import { differingFiles, nextPage, planShape } from '../../server/src/coverage/next';
 import type { EvidenceRows, SelectedFacts } from '../../server/src/coverage/signals';
 import { batch, type Batch, later, previewed } from '../coverage-seed';
@@ -76,6 +79,137 @@ describe('files', () => {
   });
 });
 
+describe('files under a signal filter', () => {
+  /** The distinct files the displayed signals of one code name; an unconfirmed version is its run's alone, so its key tells it apart. */
+  const named = (f: SelectedFacts, filters: CoverageFilters, code: string) => {
+    const ran = f.runs.filter((r) => r.state === 'ingested');
+    const last = f.runs[f.runs.length - 1];
+    const anchor = last.state === 'ingested' ? (ran[ran.length - 1] as Parameters<typeof listedBy>[1]) : null;
+    const found = displayed(signals(f), filters, anchor, listedBy(filters, anchor)).filter((s) => s.code === code && s.path !== null);
+    return new Set(found.map((s) => (s.version === null ? s.fileKey : `${s.path}\0${s.version}`)));
+  };
+
+  /**
+   * Two runs that together raise every signal naming a file: `a` is read twice and by both shards, `b` is assigned and never read, `c` is charged again
+   * unchanged, `drift` changed while the run was on it, `vendor` is read outside the scope, and the `security` auditor left no trace of `a`.
+   */
+  const everything = (e: string, runId: string) => {
+    const b = batch(e, runId);
+    b.files.push(
+      { file_id: 3, path: 'src/c.js', lines: 5, version: 'v3', byte_sha256: '3'.repeat(64), inventory_state: 'scoped', version_state: 'confirmed' },
+      { file_id: 4, path: 'src/drift.js', lines: 8, version: 'v4', byte_sha256: '4'.repeat(64), inventory_state: 'scoped', version_state: 'uncertain' },
+      { file_id: 5, path: 'vendor/x.js', lines: null, version: null, byte_sha256: null, inventory_state: 'outside', version_state: 'unmeasured' },
+    );
+    b.decisions.push(
+      { phase: 'actual', dim: 'bugs', file_id: 3, bucket: 'sample', budget_units: 5, prior_kind: 'read', prior_version: 'v3', initial_reason: 'sample' },
+      { phase: 'actual', dim: 'bugs', file_id: 4, bucket: 'unread', budget_units: 8, expected_disposition: 'read', resulting_kind: 'listed' },
+      { phase: 'actual', dim: 'security', file_id: 1, bucket: 'unread', budget_units: 10 },
+    );
+    b.dimensions.push({ phase: 'actual', dim: 'security', mode: 'full' });
+    b.shards.push({ phase: 'actual', dim: 'bugs', k: 2 }, { phase: 'actual', dim: 'security', k: 1 });
+    b.assignments.push(
+      { phase: 'actual', dim: 'bugs', k: 1, file_id: 3, position: 3 },
+      { phase: 'actual', dim: 'bugs', k: 1, file_id: 4, position: 4 },
+      { phase: 'actual', dim: 'bugs', k: 2, file_id: 1, position: 1 },
+      { phase: 'actual', dim: 'security', k: 1, file_id: 1, position: 1 },
+    );
+    b.agents.push(
+      { agent_id: 'agent-2', role: 'auditor', dim: 'bugs', k: 2, attempt: 1, accepted: true, status: 'captured' },
+      { agent_id: 'agent-3', role: 'auditor', dim: 'security', k: 1, attempt: 1, accepted: true, status: 'missing' },
+    );
+    for (const [agent_id, tool_id, file_id, lo, hi] of [['agent-1', 't2', 1, 1, 4], ['agent-1', 't3', 5, 1, 2], ['agent-2', 't4', 1, 1, 10]] as const) {
+      b.events.push({ agent_id, tool_id, ordinal: Number(tool_id.slice(1)), tool_kind: 'read', outcome: 'ok' });
+      b.event_files.push({ agent_id, tool_id, file_id, kind: 'read' });
+      b.spans.push({ agent_id, tool_id, fragment: 1, file_id, lo, hi, confidence: 'observed' });
+    }
+    return b;
+  };
+  const two = () => facts(ingested('r1', everything('e1', 'r1')), ingested('r2', everything('e2', 'r2')));
+  const gone = () => facts(ingested('r1', everything('e1', 'r1')), { runId: 'r2', state: 'missing' });
+
+  it('lists exactly the files each signal names, whatever the filters, and every row opens', () => {
+    const cases: [SelectedFacts, CoverageFilters][] = [
+      [two(), {}], [two(), { dim: 'bugs' }], [two(), { dim: 'bugs', shard: 2 }], [two(), { versions: 'all' }], [gone(), {}],
+    ];
+    expect(SIGNAL_CODES.filter((code) => named(two(), {}, code).size === 0)).toEqual([]);
+    for (const [f, filters] of cases) {
+      for (const signal of SIGNAL_CODES) {
+        const list = filesPage(f, filters, { ...page, signal });
+        expect([filters, signal, list.total]).toEqual([filters, signal, named(f, filters, signal).size]);
+        for (const row of list.items) {
+          const [e, id] = row.fileKey.split(':');
+          expect(fileDetail(f, filters, { e, fileId: Number(id), offset: 0, limit: 1 })?.path).toBe(row.path);
+          expect(row.signalReason).toEqual(expect.any(String));
+        }
+      }
+    }
+  });
+
+  it('lists an assigned, unread file whose version is uncertain, which the unfiltered list leaves out', () => {
+    const f = one((b) => (b.files[1].version_state = 'uncertain'));
+    expect(summarize(f, {})).toMatchObject({ status: 'ok', totals: { assignedWithoutRead: { count: 1 } }, signals: { assigned_no_read: 1 } });
+    expect(filesPage(f, {}, { ...page, signal: 'assigned_no_read' })).toMatchObject({
+      total: 1, items: [{ fileKey: 'e1:2', path: 'src/b.js', version: null, evidence: 'uncertain', lines: 20, uniqueLines: 0, plan: [] }],
+    });
+    expect(filesPage(f, {}, page).items.map((i) => i.path)).toEqual(['src/a.js']);
+  });
+
+  it('lists a read of an unmeasured file outside the scope', () => {
+    const f = one((b) => {
+      b.files.push({ file_id: 3, path: 'vendor/x.js', lines: null, byte_sha256: null, inventory_state: 'outside', version_state: 'unmeasured' });
+      b.events.push({ agent_id: 'agent-1', tool_id: 't2', ordinal: 2, tool_kind: 'read', outcome: 'ok' });
+      b.event_files.push({ agent_id: 'agent-1', tool_id: 't2', file_id: 3, kind: 'read' });
+      b.spans.push({ agent_id: 'agent-1', tool_id: 't2', fragment: 1, file_id: 3, lo: 1, hi: 4, confidence: 'observed' });
+    });
+    expect(summarize(f, {})).toMatchObject({ signals: { outside_assignment: 1 } });
+    expect(filesPage(f, {}, { ...page, signal: 'outside_assignment' })).toMatchObject({
+      total: 1, items: [{ fileKey: 'e1:3', path: 'vendor/x.js', version: null, lines: null, evidence: 'uncertain', strip: [], coverage: null, calls: 1 }],
+    });
+    expect(filesPage(f, {}, page).total).toBe(2);
+  });
+
+  it('lists no file for a signal about a whole run or a missing run', () => {
+    const whole = one((b) => b.issues.push({ ordinal: 1, code: 'plan_missing', phase: null, dim: null }));
+    for (const f of [whole, facts({ runId: 'r1', state: 'missing' })]) {
+      expect(summarize(f, {}).signals.missing_evidence).toBe(1);
+      expect(filesPage(f, {}, { ...page, signal: 'missing_evidence' })).toMatchObject({ total: 0, items: [] });
+    }
+  });
+});
+
+describe('shard shown and missing evidence', () => {
+  /** `src/a.js` in shards 1 and 2, the rows of shard 2 first. */
+  const twice = () => {
+    const b = previewed('e1', 'r1');
+    for (const phase of ['actual', 'next']) {
+      b.shards.push({ phase, dim: 'bugs', k: 2 });
+      b.assignments.unshift({ phase, dim: 'bugs', k: 2, file_id: 1, position: 1 });
+    }
+    b.agents.push({ agent_id: 'agent-2', role: 'auditor', dim: 'bugs', k: 2, attempt: 1, accepted: true, status: 'captured' });
+    return facts(ingested('r1', b));
+  };
+
+  it('shows the filtered shard, else the lowest, in the files list and the next run alike', () => {
+    const inFiles = (filters: CoverageFilters) => {
+      const [a] = filesPage(twice(), filters, { ...page, sort: 'path' }).items;
+      return [a.plan[0].shard, a.next[0].shard];
+    };
+    const inNext = (shard?: number) => nextPage(twice(), null, { offset: 0, limit: 100, dim: 'bugs', shard }).transitions.items[0].shard;
+    expect([inFiles({}), inFiles({ dim: 'bugs', shard: 2 })]).toEqual([[1, 1], [2, 2]]);
+    expect([inNext(), inNext(2), inNext(1)]).toEqual([1, 2, 1]);
+  });
+
+  it('marks every file of a run partial when a dispatched dimension with no shard and no decision left no evidence', () => {
+    const f = one((b) => {
+      b.dimensions.push({ phase: 'actual', dim: 'security', mode: 'full', dispatch_state: 'missing' });
+    });
+    expect(summarize(f, {}).status).toBe('partial');
+    expect(filesPage(f, {}, page).items.map((i) => i.evidence)).toEqual(['partial', 'partial']);
+    expect(filesPage(f, { dim: 'bugs' }, page).items.map((i) => i.evidence)).toEqual(['complete', 'complete']);
+    expect(fileDetail(f, {}, { e: 'e1', fileId: 2, offset: 0, limit: 10 })).toMatchObject({ evidence: { state: 'partial' }, bands: [{ occurrences: null }] });
+  });
+});
+
 describe('file', () => {
   const query = { e: 'e1', fileId: 1, offset: 0, limit: 100 };
 
@@ -109,6 +243,24 @@ describe('file', () => {
       { runId: 'r1', agentId: 'agent-1', toolId: 't1', reader: 'bugs · 1', role: 'auditor', shard: 1, lo: 1, hi: 10, reason: 'first_review' },
       { toolId: 't2', outcome: 'failed', lo: null, hi: null, confidence: null },
     ]);
+  });
+
+  it('gives a skeptic no assignment reason', () => {
+    const f = one((b) => {
+      b.decisions[0].initial_reason = 'first_review';
+      b.agents.push({ agent_id: 'sk', role: 'skeptic', dim: 'bugs', k: null, attempt: 1, status: 'captured' });
+      b.events.push({ agent_id: 'sk', tool_id: 's1', ordinal: 1, tool_kind: 'read', outcome: 'ok' });
+      b.event_files.push({ agent_id: 'sk', tool_id: 's1', file_id: 1, kind: 'read' });
+      b.spans.push({ agent_id: 'sk', tool_id: 's1', fragment: 1, file_id: 1, lo: 1, hi: 2, confidence: 'observed' });
+    });
+    expect(fileDetail(f, { verification: true }, query)!.events.items.map((e) => [e.role, e.reason])).toEqual([
+      ['auditor', 'first_review'], ['skeptic', null],
+    ]);
+  });
+
+  it('keeps a call wholly beyond the end of the file, with no lines', () => {
+    const f = one((b) => reads(b, [50, 60], [8, 60]));
+    expect(fileDetail(f, {}, query)!.events.items.map((e) => [e.toolId, e.lo, e.hi])).toEqual([['t1', null, null], ['t2', 8, 10]]);
   });
 
   it('names the shard with no trace, and draws its unread lines unknown', () => {

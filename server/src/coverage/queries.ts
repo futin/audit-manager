@@ -90,8 +90,14 @@ export function ofFile(c: EvidenceSchemaModule, e: string, fileId: number): Narr
   const files = c.qualified('files');
   const mine = `(e, file_id) IN (SELECT e, file_id FROM ${files} WHERE e = ANY($1) AND path = (SELECT path FROM ${files} WHERE e = $2 AND file_id = $3))`;
   const calls = ['event_files', 'spans'].map((table) => `SELECT e, agent_id, tool_id FROM ${c.qualified(table)} WHERE e = ANY($1) AND ${mine}`);
+  // One decision of each dimension besides: whether a dimension decided on any file at all says where its missing evidence falls.
+  const decisions = c.qualified('decisions');
+  const some = `(e, phase, dim, file_id) IN (SELECT e, phase, dim, min(file_id) FROM ${decisions} WHERE e = ANY($1) GROUP BY e, phase, dim)`;
   return {
-    where: { files: mine, decisions: mine, assignments: mine, event_files: mine, spans: mine, events: `(e, agent_id, tool_id) IN (${calls.join(' UNION ')})` },
+    where: {
+      files: mine, decisions: `(${mine} OR ${some})`, assignments: mine, event_files: mine, spans: mine,
+      events: `(e, agent_id, tool_id) IN (${calls.join(' UNION ')})`
+    },
     params: [e, fileId]
   };
 }

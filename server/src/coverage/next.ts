@@ -1,5 +1,5 @@
 import { type CoverageNext, PLAN_BUCKETS, type PlanBucket, type Transition } from '../../../shared/coverage';
-import { pageOf } from './files';
+import { pageOf, shardShown } from './files';
 import { forecastDims, frame, previewOf } from './metrics';
 import {
   type DecisionRow, type EvidenceRows, fileKey, groupBy, isConfirmed, isPicked, lengthOf, merged, readsOf, type SelectedFacts,
@@ -83,7 +83,8 @@ function forecast(rows: EvidenceRows, later: LaterRun | null, query: NextPageQue
       const was = actual.get(at(d));
       return {
         fileKey: fileKey(rows.run.e, d.file_id), path: file.path, dim: d.dim, current: was?.bucket ?? null, next: d.bucket ?? null,
-        ledgerLines: was?.ledger_lines ?? null, lines: file.lines, disposition: was?.resulting_kind ?? null, shard: slots.get(at(d))?.[0].k ?? null,
+        ledgerLines: was?.ledger_lines ?? null, lines: file.lines, disposition: was?.resulting_kind ?? null,
+        shard: shardShown((slots.get(at(d)) ?? []).map((a) => a.k), query.shard),
         reason: d.initial_reason ?? null, cause: d.cause ?? null,
       };
     })

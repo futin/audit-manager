@@ -1,8 +1,8 @@
-import type { CoverageFiles, CoverageFilters, FileRow as FileDto, FileSort, SignalCode } from '../../../shared/coverage';
+import type { CoverageFiles, CoverageFilters, FileRow as FileDto, FileSort, Signal, SignalCode } from '../../../shared/coverage';
 import { bands, displayed, forecastDims, frame, listedBy, selectedShards, strip, unknownBands } from './metrics';
 import { type Ingested, measure, type Reads, scopeOf, select } from './selection';
 import {
-  type EvidenceRows, expectedEvidence, fileKey, type FileRow, isConfirmed, type SelectedFacts, signals, suppressedDims, versionKey,
+  type EvidenceRows, expectedEvidence, fileKey, type FileRow, groupBy, isConfirmed, type SelectedFacts, signals, suppressedDims, versionKey,
 } from './signals';
 
 /** The files list of audit-observability spec §6.4: one row per file version of the selection, with the summary's own selection and counts. */
@@ -16,9 +16,14 @@ export const pageOf = <T>(items: T[], { offset, limit }: { offset: number; limit
   items: items.slice(offset, offset + limit), total: items.length, offset, limit,
 });
 
+/** The one shard shown for a file several shards were given: the filtered one when it is among them, else the lowest. */
+export const shardShown = (shards: number[], wanted: number | undefined): number | null =>
+  shards.length === 0 ? null : wanted !== undefined && shards.includes(wanted) ? wanted : Math.min(...shards);
+
 /**
  * Where one run cannot show what was read: the shards with no complete trace by assigned file, the dimensions dispatched without a shard row or record,
- * and whether the run as a whole is in doubt. A file in any of these has unknown lines, not never-read ones (spec §6.4).
+ * and whether the run as a whole is in doubt. A file in any of these has unknown lines, not never-read ones (spec §6.4). A gap in a dimension that
+ * decided on no file cannot be placed on any, so it puts the whole run in doubt.
  */
 export function gapsOf(rows: EvidenceRows, filters: CoverageFilters) {
   const sharded = new Set(rows.shards.filter((s) => s.phase === 'actual').map((s) => s.dim));
@@ -34,14 +39,17 @@ export function gapsOf(rows: EvidenceRows, filters: CoverageFilters) {
     if (gap.dim === null) whole = true;
     else if (filters.dim === undefined || gap.dim === filters.dim) dims.add(gap.dim);
   }
-  const decided = new Set(rows.decisions.filter((d) => d.phase === 'actual' && dims.has(d.dim)).map((d) => d.file_id));
+  const decisions = rows.decisions.filter((d) => d.phase === 'actual' && dims.has(d.dim));
+  if (new Set(decisions.map((d) => d.dim)).size < dims.size) whole = true;
+  const decided = new Set(decisions.map((d) => d.file_id));
   return {
     shards: (fileId: number) => byFile.get(fileId) ?? [],
     has: (fileId: number) => whole || byFile.has(fileId) || decided.has(fileId),
   };
 }
 
-type Version = { key: string; reads: Reads; path: string; sha: string; e: string; file: FileRow; partial: boolean };
+/** `sha` is null for an unconfirmed version, which only a signal filter lists. */
+type Version = { key: string; reads: Reads; path: string; sha: string | null; file: FileRow; partial: boolean };
 
 /** Each version of the selection, keyed by the newest run that lists it. `partial`: a run of the range, or a shard assigned it, left no evidence. */
 function versions(scope: Map<string, Reads>, ingested: Ingested[], filters: CoverageFilters, missingRuns: boolean): Version[] {
@@ -56,7 +64,7 @@ function versions(scope: Map<string, Reads>, ingested: Ingested[], filters: Cove
       let found = out.get(id);
       if (!found) {
         const e = run.evidence.run.e;
-        out.set(id, (found = { key: fileKey(e, file.file_id), reads, path: file.path, sha: file.byte_sha256!, e, file, partial: missingRuns }));
+        out.set(id, (found = { key: fileKey(e, file.file_id), reads, path: file.path, sha: file.byte_sha256, file, partial: missingRuns }));
       }
       if (gaps.has(file.file_id)) found.partial = true;
     }
@@ -64,8 +72,39 @@ function versions(scope: Map<string, Reads>, ingested: Ingested[], filters: Cove
   return [...out.values()];
 }
 
+/**
+ * The files the signals of one code name, each once, so the list behind a count is never shorter than it. One the plain list leaves out (no confirmed
+ * version, or outside the listed scope) keeps the reads set aside for it. An unconfirmed version is its own run's alone, so its key tells it apart.
+ */
+function namedBy(
+  found: Signal[], listed: Version[], selection: ReturnType<typeof select>, ingested: Ingested[], filters: CoverageFilters, missingRuns: boolean
+): { row: Version; reason: string }[] {
+  const byVersion = new Map(listed.map((v) => [versionKey(v.file), v]));
+  const order = new Map(ingested.map((r, i) => [r.runId, i]));
+  const names = new Map<string, { newest: Signal; reason: string }>();
+  for (const s of found) {
+    if (s.fileKey === null) continue;
+    const id = s.version === null ? s.fileKey : `${s.path}\0${s.version}`;
+    const was = names.get(id);
+    if (!was) names.set(id, { newest: s, reason: s.reason });
+    else if (order.get(s.runId!)! > order.get(was.newest.runId!)!) was.newest = s;
+  }
+
+  const unlisted = (key: string): Version => {
+    const [e, fileId] = key.split(':');
+    const run = ingested.find((r) => r.evidence.run.e === e)!;
+    const file = run.evidence.files.find((f) => f.file_id === Number(fileId))!;
+    const sha = isConfirmed(file) ? file.byte_sha256 : null;
+    const at = sha === null ? `${e} ${file.file_id}` : versionKey(file);
+    const reads = selection.scope.get(at) ?? selection.uncertain.get(at) ?? selection.outside.get(at) ?? selection.older.get(at)
+      ?? { path: file.path, lines: file.lines ?? 0, fragments: [], calls: new Set<string>(), runs: new Set<string>() };
+    return { key, reads, path: file.path, sha, file, partial: missingRuns || gapsOf(run.evidence, filters).has(file.file_id) };
+  };
+  return [...names].map(([id, { newest, reason }]) => ({ row: byVersion.get(id) ?? unlisted(newest.fileKey!), reason }));
+}
+
 /** The anchor's plan, ledger credit and next plan, by path; only for the version the anchor itself holds. */
-function planOf(anchor: Ingested | null, dim: string | undefined) {
+function planOf(anchor: Ingested | null, { dim, shard: wanted }: CoverageFilters) {
   const none = { plan: [], credit: [], next: [] } satisfies Pick<FileDto, 'plan' | 'credit' | 'next'>;
   if (!anchor) return () => none;
   const rows = anchor.evidence;
@@ -76,12 +115,12 @@ function planOf(anchor: Ingested | null, dim: string | undefined) {
     if (!found) out.set(id, (found = { plan: [], credit: [], next: [] }));
     return found;
   };
-  const shardOfFile = new Map(rows.assignments.map((a) => [`${a.phase} ${a.dim} ${a.file_id}`, a.k]));
+  const shards = groupBy(rows.assignments, (a) => `${a.phase} ${a.dim} ${a.file_id}`);
   const suppressed = suppressedDims(rows);
   const { kept } = forecastDims(rows);
   for (const d of rows.decisions) {
     if (dim !== undefined && d.dim !== dim) continue;
-    const shard = shardOfFile.get(`${d.phase} ${d.dim} ${d.file_id}`) ?? null;
+    const shard = shardShown((shards.get(`${d.phase} ${d.dim} ${d.file_id}`) ?? []).map((a) => a.k), wanted);
     const at = { dim: d.dim, bucket: d.bucket ?? null, reason: d.initial_reason ?? null, shard };
     if (d.phase === 'next') {
       if (kept(d.dim)) of(d.file_id).next.push(at);
@@ -109,43 +148,42 @@ const SORTS: Record<FileSort, (a: Counted, b: Counted) => number> = {
 
 export function filesPage(facts: SelectedFacts, filters: CoverageFilters, query: FilesPageQuery): CoverageFiles {
   const { ingested, anchor, comparable, missing, status, code } = frame(facts, filters);
-  const selection = select(comparable ? ingested : [], anchor, filters);
-  const listed = versions(selection.scope, ingested, filters, missing.length > 0);
+  // A signal is counted from whatever evidence there is, also while the anchor cannot be compared.
+  const selection = select(comparable || query.signal ? ingested : [], anchor, filters);
+  const listed = comparable ? versions(selection.scope, ingested, filters, missing.length > 0) : [];
+  const found = query.signal && displayed(signals(facts), filters, anchor, listedBy(filters, anchor)).filter((s) => s.code === query.signal);
+  const named = found ? namedBy(found, listed, selection, ingested, filters, missing.length > 0) : null;
+  const reasons = new Map(named?.map((n) => [n.row, n.reason]));
+  const candidates = named ? named.map((n) => n.row) : listed;
 
-  const reasons = new Map<string, string>();
-  if (query.signal) {
-    for (const s of displayed(signals(facts), filters, anchor, listedBy(filters, anchor))) {
-      const id = `${s.path}\0${s.version}`;
-      if (s.code === query.signal && !reasons.has(id)) reasons.set(id, s.reason);
-    }
-  }
-  const tagged = new Map<string, number>();
-  for (const v of listed) tagged.set(v.path, (tagged.get(v.path) ?? 0) + 1);
+  const tagged = new Map<string, Set<string>>();
+  for (const v of [...listed, ...candidates]) if (v.sha !== null) tagged.set(v.path, (tagged.get(v.path) ?? new Set()).add(v.sha));
 
   const q = query.q?.toLowerCase();
   const sort = query.sort ?? 'repeats';
-  const rows: Counted[] = listed
-    .filter((v) => (!q || v.path.toLowerCase().includes(q)) && (!query.signal || reasons.has(versionKey(v.file))))
+  const rows: Counted[] = candidates
+    .filter((v) => !q || v.path.toLowerCase().includes(q))
     .map((v) => {
       const m = measure(v.reads.fragments);
       const lines = v.reads.lines;
       return {
         ...v, lines, uniqueLines: m.U, repeated: m.T - m.U, coverage: lines === 0 ? null : m.U / lines, calls: v.reads.calls.size,
-        signalReason: reasons.get(versionKey(v.file)),
+        signalReason: reasons.get(v),
       };
     })
-    .sort((a, b) => SORTS[sort](a, b) || byText(a.path, b.path) || byText(a.sha, b.sha));
+    .sort((a, b) => SORTS[sort](a, b) || byText(a.path, b.path) || byText(a.sha ?? '', b.sha ?? '') || byText(a.key, b.key));
 
-  const plan = planOf(anchor, filters.dim);
+  const plan = planOf(anchor, filters);
   const page = pageOf(rows, query);
   return {
     status, code, sort, ...page,
     items: page.items.map((v): FileDto => {
       const list = bands(v.lines, v.reads.fragments.map((f) => ({ lo: f.lo, hi: f.hi, reader: '', run: f.run, confidence: f.confidence })));
       return {
-        fileKey: v.key, path: v.path, version: v.sha, versionTag: tagged.get(v.path)! > 1 ? v.sha.slice(0, 7) : null, lines: v.file.lines,
-        evidence: v.partial ? 'partial' : 'complete', strip: strip(v.lines, v.partial ? unknownBands(list) : list, SLICES), uniqueLines: v.uniqueLines,
-        coverage: v.coverage, calls: v.calls, repeated: v.repeated, runs: v.reads.runs.size, ...plan(versionKey(v.file)),
+        fileKey: v.key, path: v.path, version: v.sha, versionTag: v.sha !== null && tagged.get(v.path)!.size > 1 ? v.sha.slice(0, 7) : null,
+        lines: v.file.lines, evidence: v.sha === null ? 'uncertain' : v.partial ? 'partial' : 'complete',
+        strip: strip(v.lines, v.partial ? unknownBands(list) : list, SLICES), uniqueLines: v.uniqueLines, coverage: v.coverage, calls: v.calls,
+        repeated: v.repeated, runs: v.reads.runs.size, ...plan(v.sha === null ? '' : versionKey(v.file)),
         ...(v.signalReason === undefined ? {} : { signalReason: v.signalReason }),
       };
     }),

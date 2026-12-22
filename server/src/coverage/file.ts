@@ -30,7 +30,8 @@ function eventsOf({ run, file }: Holder, filters: CoverageFilters): FileEvent[] 
       const at = {
         runId: run.runId, agentId: agent.agent_id, reader: readerLabel(agent), role: agent.role, dim: agent.dim,
         shard: agent.role === 'skeptic' || agent.dim === null ? agent.k : shardOf(agent), attempt: agent.attempt,
-        reason: assigned.has(`${agent.dim}\0${shardOf(agent)}`) ? (reasons.get(agent.dim!) ?? null) : null,
+        // A skeptic is given findings to check, never files.
+        reason: agent.role === 'auditor' && assigned.has(`${agent.dim}\0${shardOf(agent)}`) ? (reasons.get(agent.dim!) ?? null) : null,
       };
       return [...named]
         .filter((key) => key.startsWith(`${agent.agent_id}\0`))
@@ -39,10 +40,14 @@ function eventsOf({ run, file }: Holder, filters: CoverageFilters): FileEvent[] 
         .flatMap((ev): FileEvent[] => {
           const call = { ...at, toolId: ev.tool_id, toolKind: ev.tool_kind, outcome: ev.outcome, timestamp: ev.timestamp ?? null };
           const found = isAttemptOnly(ev) ? [] : (spans.get(`${agent.agent_id}\0${ev.tool_id}`) ?? []);
-          if (found.length === 0) return [{ ...call, confidence: null, lo: null, hi: null }];
-          return found
-            .filter((s) => s.confidence === 'observed' || filters.confidence === 'both')
-            .map((s) => ({ ...call, confidence: s.confidence, lo: s.lo, hi: Math.min(s.hi, file.lines ?? s.hi) }));
+          const bare = [{ ...call, confidence: null, lo: null, hi: null }];
+          if (found.length === 0) return bare;
+          const shown = found.filter((s) => s.confidence === 'observed' || filters.confidence === 'both');
+          // A span wholly beyond the end of the file counts no line, as in the selection.
+          const counted = shown
+            .map((s) => ({ ...call, confidence: s.confidence, lo: s.lo, hi: Math.min(s.hi, file.lines ?? s.hi) }))
+            .filter((s) => s.lo <= s.hi);
+          return counted.length > 0 || shown.length === 0 ? counted : bare;
         });
     });
 }

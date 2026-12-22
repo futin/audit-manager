@@ -1,4 +1,5 @@
-import { rmSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { PGlite } from '@electric-sql/pglite';
 import request from 'supertest';
@@ -11,6 +12,7 @@ import { rowId } from '../../server/src/registry/row-id';
 import { resetDb } from '../db';
 import { batch, type Batch, COMMIT, later, loadStage, previewed, type StageModule, uuid } from '../coverage-seed';
 import { bootApp, makeHome, makeRepo, runAt, writeRegistry } from '../fixtures';
+import { realPlans } from '../coverage-plans';
 
 const runId = (n: number) => `2026120${n}T090000-abc1234`;
 const deep = (n: number, over: Partial<Run> = {}): Run => runAt(runId(n), { tier: 'deep', scope: '.', commit: COMMIT, evidenceId: uuid(n), ...over });
@@ -173,6 +175,17 @@ describe('GET …/file', () => {
     expect(detail.bands).toMatchObject([{ lo: 1, hi: 20, occurrences: null }]);
   });
 
+  it('is complete for a file a dimension with a missing dispatch never decided on, as the list is', async () => {
+    const facts = batch(uuid(1), runId(1));
+    facts.dimensions.push({ phase: 'actual', dim: 'security', mode: 'full', dispatch_state: 'missing' });
+    facts.decisions.push({ phase: 'actual', dim: 'security', file_id: 2, bucket: 'unread', budget_units: 20 });
+    stageRun(1, facts);
+    await boot();
+    expect((await files(1, '?sort=path')).items.map((i) => i.evidence)).toEqual(['complete', 'partial']);
+    expect((await file(1, key(1, 1))).evidence.state).toBe('complete');
+    expect((await file(1, key(1, 2))).evidence.state).toBe('partial');
+  });
+
   it.each(['', 'file=', 'file=src/a.js', 'file=../x', `file=${uuid(1)}`, `file=${uuid(1)}:0`, `file=${uuid(1)}:x`, `file=${uuid(1)}:1&path=src/a.js`,
     `file=${uuid(1)}:1&lo=0`, `file=${uuid(1)}:1&lo=5&hi=4`, `file=${uuid(1)}:1&sort=path`, `file=${uuid(1)}:1&limit=251`
   ])('rejects ?%s with 400 before the database is read', async (query) => {
@@ -290,6 +303,16 @@ describe('statuses of the three routes', () => {
     expect(await next(1)).toMatchObject({ totals: null, comparison: null, verificationCommand: null });
   });
 
+  it('a rejected run is 200 typed with its code', async () => {
+    await boot();
+    const folder = join(home, 'coverage', 'rejected', `run-${uuid(1)}`);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 'reason.json'), '{"code":"invalid-facts"}');
+    for (const suffix of suffixes) expect(await answer(1, suffix)).toMatchObject({ status: 'rejected', code: 'invalid-facts' });
+    expect((await files(1)).total).toBe(0);
+    expect(await next(1)).toMatchObject({ totals: null, comparison: null });
+  });
+
   it('a schema this server does not read is 200 typed', async () => {
     await boot();
     await app!.close();
@@ -305,5 +328,66 @@ describe('statuses of the three routes', () => {
     for (const suffix of suffixes) expect((await get(url(1, suffix)).expect(503)).body).toEqual({ message: expect.any(String), code: 'busy' });
     failure = undefined;
     for (const suffix of suffixes) await get(`/api/rows/${rowId(repo)}/coverage/nope${suffix}`).expect(404);
+  });
+});
+
+describe('agreement with the summary under each filter', () => {
+  const loopId = '20261204T090000-bugs-abc1234';
+
+  /** `batch` with a second shard, a failed first attempt and a skeptic, so that every read filter changes what is counted. */
+  const busy = (n: number) => {
+    const facts = batch(uuid(n), runId(n));
+    facts.shards.push({ phase: 'actual', dim: 'bugs', k: 2 });
+    facts.assignments.push({ phase: 'actual', dim: 'bugs', k: 2, file_id: 1, position: 1 });
+    facts.agents.push(
+      { agent_id: 'agent-2', role: 'auditor', dim: 'bugs', k: 2, attempt: 1, accepted: true, status: 'captured' },
+      { agent_id: 'retry', role: 'auditor', dim: 'bugs', k: 1, attempt: 1, accepted: false, status: 'captured' },
+      { agent_id: 'skeptic', role: 'skeptic', dim: 'bugs', k: null, attempt: 1, status: 'captured' }
+    );
+    for (const [agent_id, file_id, lo, hi] of [['agent-2', 1, 1, 5], ['retry', 2, 1, 3], ['skeptic', 2, 2, 4]] as const) {
+      facts.events.push({ agent_id, tool_id: agent_id, ordinal: 1, tool_kind: 'Read', outcome: 'ok' });
+      facts.event_files.push({ agent_id, tool_id: agent_id, file_id, kind: 'read' });
+      facts.spans.push({ agent_id, tool_id: agent_id, fragment: 1, file_id, lo, hi, confidence: 'observed' });
+    }
+    return facts;
+  };
+
+  it.each([
+    ['dim=bugs&shard=2', 5], ['attempts=1', 13], ['verification=1', 13], ['agent=agent-2', 5], [`loop=${loopId}`, 10]
+  ])('under ?%s', async (query, unique) => {
+    mkdirSync(join(home, 'improve', loopId), { recursive: true });
+    const rounds = [1, 2].map((n) => ({ n, run: `2026-12-0${n}-audit.json` }));
+    writeFileSync(join(home, 'improve', loopId, 'loop.json'), JSON.stringify({ schema: 1, repo, rounds }));
+    stageRun(1, busy(1));
+    stageRun(2, busy(2));
+    await boot();
+    const [list, summary] = [await files(2, `?${query}`), await answer<CoverageSummary>(2, `?${query}`)];
+    const totals = summary.totals!;
+    const sum = (of: (i: CoverageFiles['items'][number]) => number) => list.items.reduce((n, i) => n + of(i), 0);
+    expect([list.status, list.total, sum((i) => i.uniqueLines), sum((i) => i.repeated), sum((i) => i.lines!)]).toEqual(
+      [summary.status, totals.filesInScope, totals.uniqueLines, totals.repeated, totals.lines]
+    );
+    expect(totals.uniqueLines).toBe(unique);
+    for (const row of list.items) {
+      const detail = await file(2, row.fileKey, `&${query}`);
+      const lines = (of: (occurrences: number) => number) => detail.bands.reduce((n, b) => n + (b.hi - b.lo + 1) * of(b.occurrences!), 0);
+      expect([detail.status, lines((o) => (o > 0 ? 1 : 0)), lines((o) => Math.max(0, o - 1))]).toEqual([summary.status, row.uniqueLines, row.repeated]);
+    }
+  });
+});
+
+describe('comparison of real plans', () => {
+  it('is a match when nothing in the tree changed between the preview and the later run', async () => {
+    const { anchor, after } = await realPlans(home);
+    const asRun = (n: number, facts: Batch) => {
+      Object.assign(facts.runs[0], { e: uuid(n), run_id: runId(n), commit_sha: COMMIT, scope: '.' });
+      return facts;
+    };
+    stageRun(1, asRun(1, anchor));
+    stageRun(2, asRun(2, after));
+    await boot();
+    const body = await next(1);
+    expect(body.transitions.total).toBeGreaterThan(0);
+    expect(body.comparison).toEqual({ runId: runId(2), result: 'match', differingFiles: 0 });
   });
 });
