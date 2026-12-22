@@ -115,3 +115,15 @@ test("run-json.md documents asOf and the reconciled state, and reconcile-land.mj
   assert.match(doc, /^## Reconcile$/m);
   assert.match(fs.readFileSync(path.join(SKILL_DIR, "reconcile-land.mjs"), "utf8"), /run-json\.md, "Reconcile"/);
 });
+
+test("run-json.md names the dependency findings' keys, their resolved texts, the not-checked skip and the script-filed mode", () => {
+  const doc = fs.readFileSync(path.join(REPO, "docs", "subsystems", "run-json.md"), "utf8");
+  const row = (field) => doc.split("\n").find((l) => l.startsWith(`| \`${field}\` |`));
+  for (const key of ["`deps:<package>`", "`deps-behind`"]) assert.ok(row("key").includes(key), key);
+  for (const text of ["`deps: no longer vulnerable or deprecated`", "`deps: no direct dependency behind`", "`<source>: duplicate of <id>`", "\\| `deps`"]) {
+    assert.ok(row("verification").includes(text), text);
+  }
+  assert.ok(row("dims.skipped").includes("`not checked: <cause>`"));
+  assert.ok(row("mode").includes("`script-filed`"));
+  assert.match(doc, /`not checked: <cause>`[^.]*left as it was/);
+});

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { isMain, parseCli } from "./cli.mjs";
-import { DIMENSIONS } from "./dimensions.mjs";
+import { DIMENSIONS, isScriptDim } from "./dimensions.mjs";
 import { dispatchEntry, dispatchStates, listIdentity, loadDispatch, saveDispatch } from "./dispatch-facts.mjs";
 import { isTestCodeFile } from "./test-paths.mjs";
 
@@ -278,7 +278,7 @@ function main(argv) {
     // A broken template invalidates the run even if an earlier dimension could be written or kept.
     const dimensionsMd = fs.readFileSync(new URL("./references/dimensions.md", import.meta.url), "utf8");
     section(dimensionsMd, "Severity rubric");
-    for (const dim of dimensions) if (!filed.includes(dim)) template(dimensionsMd, dim);
+    for (const dim of dimensions) if (!filed.includes(dim) && !isScriptDim(dim)) template(dimensionsMd, dim);
 
     const codegraph = fs.statSync(path.join(repo, ".codegraph"), { throwIfNoEntry: false })?.isDirectory();
     const run = { state, repo, tier, census, scope, routed, findings, conventions, dimensionsMd, codegraph, existing: fs.readdirSync(state) };
@@ -288,6 +288,12 @@ function main(argv) {
     const facts = { version: 1, dispatches: {}, missing: [], censusFiled: [], issues: [] };
     let status = 0;
     for (const dim of dimensions) {
+      if (isScriptDim(dim)) {
+        // Not in scope.json when its script could not check: then nothing was filed.
+        console.log(`skip ${dim} script-filed`);
+        if (scope.dims?.[dim]) facts.censusFiled.push(dim);
+        continue;
+      }
       if (filed.includes(dim)) {
         console.log(`skip ${dim} census-filed`);
         facts.censusFiled.push(dim);

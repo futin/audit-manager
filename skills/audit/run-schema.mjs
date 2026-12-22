@@ -10,6 +10,11 @@ export const NOT_REQUESTED = "not requested";
 /** True when a skip reason is `NOT_REQUESTED`, ignoring case and surrounding whitespace. */
 export const isNotRequested = (reason) => typeof reason === "string" && reason.trim().toLowerCase() === NOT_REQUESTED;
 
+/** What a `dims.skipped` reason starts with when the dimension applies but its check could not run this time; the cause follows. */
+export const NOT_CHECKED_PREFIX = "not checked: ";
+/** True when a skip reason says the check could not run: the dimension's last measurement still stands. */
+export const isNotChecked = (reason) => typeof reason === "string" && reason.startsWith(NOT_CHECKED_PREFIX);
+
 /**
  * Every finding status, in report order, and what it means for the three questions the skill asks of a status:
  *   open      still a defect after this run (the board's open counts, the priors reconcile routes);

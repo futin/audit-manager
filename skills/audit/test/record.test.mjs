@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { contentVersions, serializeLedger } from "../ledger.mjs";
-import { applyRun, buildEntries, coverageStats, dimUniverse } from "../record.mjs";
+import { applyRun, buildEntries, computeRecord, coverageStats, dimUniverse } from "../record.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const RECORD_CLI = path.join(__dirname, "..", "record.mjs");
@@ -469,3 +469,65 @@ for (const deferred of [[], ["later"]]) {
     assert.equal(after.lastFull, deferred.length ? "2026-10-01" : scope.date);
   });
 }
+
+// ── script dimensions ───────────────────────────────────────────────────────
+
+const MANIFESTS = ["apps/a/package.json", "apps/b/package.json", "package.json"];
+const scriptDim = (reason = "script-filed") => ({ ...dimOf({ mode: "full", reason, ledger: false, shards: null }), inScope: MANIFESTS });
+const SCRIPT_STATS = { dispatched: null, read: 3, listed: 0, changedNotRead: 0, neverCovered: 0, oldestCoverage: null, readShare: 1 };
+/** `cliFixture` with a dependencies entry added, or as its only dimension. */
+function withScriptDim(opts, { alone = false, reason } = {}) {
+  const f = cliFixture(opts);
+  const dims = { ...(alone ? {} : f.scope.dims), dependencies: scriptDim(reason) };
+  fs.writeFileSync(path.join(f.state, "scope.json"), JSON.stringify({ ...f.scope, dims }));
+  return f;
+}
+const readStats = (state) => JSON.parse(fs.readFileSync(path.join(state, "coverage-stats.json"), "utf8"));
+
+test("script dimension: every manifest counts as read on either tier, and it never enters the ledger", () => {
+  const { dir, state } = withScriptDim();
+  const r = runCli(dir, state);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(readStats(state), { ...EXPECTED_STATS, dependencies: SCRIPT_STATS });
+  const ledger = JSON.parse(fs.readFileSync(path.join(dir, "audits", "coverage.json"), "utf8"));
+  assert.deepEqual(kinds(ledger.entries), EXPECTED_KINDS);
+  const scope = scopeOf({ dependencies: scriptDim("quick tier") }, {});
+  assert.deepEqual(coverageStats(scope, {}, ledgerOf({})), { dependencies: SCRIPT_STATS });
+  assert.deepEqual(dimUniverse(scopeOf({ dependencies: scriptDim() }, { "x.ts": 1 }), "dependencies"), new Set(MANIFESTS));
+});
+
+test("script dimension whose census scope is unavailable gets every stat null, like any other", () => {
+  const off = dimOf({ mode: "full", reason: "census unavailable for dependencies", ledger: false, shards: null });
+  const stats = coverageStats(scopeOf({ dependencies: off }, {}), {}, ledgerOf({}));
+  assert.deepEqual([stats.dependencies.read, stats.dependencies.readShare], [null, null]);
+});
+
+test("CLI: a run of only a script dimension leaves audits/coverage.json alone, absent or present", () => {
+  for (const text of [null, serializeLedger(ledgerOf({ ".env": { security: entry({ tpl: "t:security" }) } }))]) {
+    const { dir, state } = withScriptDim({}, { alone: true });
+    const file = path.join(dir, "audits", "coverage.json");
+    if (text !== null) {
+      fs.mkdirSync(path.dirname(file));
+      fs.writeFileSync(file, text);
+    }
+    const r = runCli(dir, state);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null, text);
+    assert.deepEqual(readStats(state), { dependencies: SCRIPT_STATS });
+  }
+});
+
+test("a full run stays full beside a script dimension; a run of only a script dimension is not one", () => {
+  const { dir, state } = withScriptDim({ reason: "requested" });
+  assert.equal(runCli(dir, state).status, 0);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "audits", "coverage.json"), "utf8")).lastFull, "2026-11-30");
+  const alone = withScriptDim({}, { alone: true });
+  assert.equal(computeRecord(alone.dir, alone.state).after.lastFull, null);
+});
+
+test("the tier of a run of only a script dimension is read from its reason", () => {
+  for (const [reason, tier] of [["quick tier", "quick"], ["script-filed", "deep"]]) {
+    const { dir, state } = withScriptDim({}, { alone: true, reason });
+    assert.equal(computeRecord(dir, state).tier, tier);
+  }
+});

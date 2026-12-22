@@ -75,11 +75,11 @@ function mockApi(api: Api = {}) {
 }
 const posted = (fetchMock: jest.Mock): LaunchBody => JSON.parse(fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')![1].body);
 
-async function open(o: { from?: string | null; state?: Data; api?: Api; onClose?: () => void; onLaunched?: () => void; firmReadPct?: number } = {}) {
+async function open(o: { from?: string | null; dims?: string[]; state?: Data; api?: Api; onClose?: () => void; onLaunched?: () => void; firmReadPct?: number } = {}) {
   const fetchMock = mockApi(o.api);
   const onClose = o.onClose ?? jest.fn();
   render(
-    <RunModal rowId={ID} repoName="claude-agents-dashboard" firmReadPct={o.firmReadPct ?? 80} state={o.state ?? stateWith()} dims={DIMS} bands={BANDS} from={{ dim: o.from === undefined ? null : o.from }} onLaunched={o.onLaunched} onClose={onClose} today="2026-12-03" />
+    <RunModal rowId={ID} repoName="claude-agents-dashboard" firmReadPct={o.firmReadPct ?? 80} state={o.state ?? stateWith()} dims={o.dims ?? DIMS} scriptDims={['dependencies']} bands={BANDS} from={{ dim: o.from === undefined ? null : o.from }} onLaunched={o.onLaunched} onClose={onClose} today="2026-12-03" />
   );
   // The live run and the dashboard's health are read on open; wait for both so a note is never one tick late.
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/agents/health', expect.anything()));
@@ -220,7 +220,7 @@ describe('RunModal: where it opens', () => {
 });
 
 describe('RunModal: opened from the State page', () => {
-  const meta: Meta = { projectsRoot: '/p', registryCount: 1, dimensions: DIMS, bands: BANDS };
+  const meta: Meta = { projectsRoot: '/p', registryCount: 1, dimensions: DIMS, scriptDimensions: ['dependencies'], bands: BANDS };
   const row: RowSummary = { id: ID, name: 'claude-agents-dashboard', path: '/p/x', scope: '', state: 'ok', latest: null, repoState: null, runCount: 1, mdOnly: 0, unreadable: [] };
 
   async function stateView() {
@@ -431,6 +431,21 @@ describe('RunModal: estimate tiles', () => {
     fireEvent.click(chip('Quick'));
     expect(tileValue('files to read')).toBe('96');
     expect(tileValue('est. tokens')).toBe('~11.5M');
+  });
+
+  it('a script dimension has no files to read, since no agent reads any: 0 alone, nothing added to another pick, on Quick and on Deep', async () => {
+    const dependencies = card('C', 66, { changedSince: 3, inScope: 5, buckets: { dependents: 0, sample: 0 } });
+    await open({ from: 'dependencies', dims: [...DIMS, 'dependencies'], state: stateWith({ dependencies }) });
+    for (const depth of ['Deep', 'Quick']) {
+      fireEvent.click(chip(depth));
+      expect(tileValue('files to read')).toBe('0');
+      expect(tileValue('est. tokens')).toBe('~0M');
+    }
+    expect(tileValue('changed')).toBe('3');
+    fireEvent.click(chip('tests'));
+    expect(tileValue('files to read')).toBe('96');
+    fireEvent.click(chip('Deep'));
+    expect(tileValue('files to read')).toBe('23');
   });
 
   it('a selected dimension with changedSince null makes the Deep tiles read "—"', async () => {
@@ -869,7 +884,7 @@ describe('RunModal: busy pickers and opening selection', () => {
     (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string, init?: unknown) =>
       url === `/api/rows/${ID}/live` ? Promise.reject(new TypeError('Failed to fetch')) : fetchMock(url, init as never)
     );
-    render(<RunModal rowId={ID} repoName="r" firmReadPct={80} state={never} dims={DIMS} bands={BANDS} from={{ dim: 'architecture' }} onClose={jest.fn()} today="2026-12-03" />);
+    render(<RunModal rowId={ID} repoName="r" firmReadPct={80} state={never} dims={DIMS} scriptDims={['dependencies']} bands={BANDS} from={{ dim: 'architecture' }} onClose={jest.fn()} today="2026-12-03" />);
     await settle();
     await settle();
     fireEvent.click(tab('Improve'));
@@ -885,7 +900,7 @@ describe('RunModal: busy pickers and opening selection', () => {
     (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string, init?: unknown) =>
       url === `/api/rows/${ID}/live` ? new Promise((r) => (resolve = r)) : fetchMock(url, init as never)
     );
-    render(<RunModal rowId={ID} repoName="r" firmReadPct={80} state={stateWith()} dims={DIMS} bands={BANDS} from={{ dim: 'tests' }} onClose={jest.fn()} today="2026-12-03" />);
+    render(<RunModal rowId={ID} repoName="r" firmReadPct={80} state={stateWith()} dims={DIMS} scriptDims={['dependencies']} bands={BANDS} from={{ dim: 'tests' }} onClose={jest.fn()} today="2026-12-03" />);
     await settle();
     expect(runBtn()).toBeDisabled();
     await act(async () => resolve(await json({ live: false, repo: null, dims: {}, allowAutoMerge: null, busy: { repo: null, dims: {}, several: null } })));
@@ -899,7 +914,7 @@ describe('RunModal: busy pickers and opening selection', () => {
     (global as unknown as { fetch: unknown }).fetch = jest.fn((url: string, init?: unknown) =>
       url === `/api/rows/${ID}/live` ? new Promise((r) => (resolve = r)) : fetchMock(url, init as never)
     );
-    render(<RunModal rowId={ID} repoName="r" firmReadPct={80} state={never} dims={DIMS} bands={BANDS} from={{ dim: 'architecture' }} onClose={jest.fn()} today="2026-12-03" />);
+    render(<RunModal rowId={ID} repoName="r" firmReadPct={80} state={never} dims={DIMS} scriptDims={['dependencies']} bands={BANDS} from={{ dim: 'architecture' }} onClose={jest.fn()} today="2026-12-03" />);
     await settle();
     fireEvent.click(tab('Improve'));
     fireEvent.click(chip(/^docs/));

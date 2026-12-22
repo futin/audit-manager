@@ -1360,7 +1360,7 @@ test("knip output with a category turned off by the repo's knip config still ran
 // --- Task 2: line counting, LOC denominators, per-dimension deep scope ------------------------------------------------------------------------------
 
 import { isSourceFile, isDocFile } from "../source-paths.mjs";
-import { DIMENSIONS, GREP_DIMENSIONS } from "../dimensions.mjs";
+import { DIMENSIONS, GREP_DIMENSIONS, SCRIPT_DIMENSIONS, isScriptDim } from "../dimensions.mjs";
 
 const GIT_ID = ["-c", "user.name=t", "-c", "user.email=t@t"];
 
@@ -1397,7 +1397,7 @@ const SCOPE_LAYOUT = {
 const FIVE_SOURCE = ["client/c.tsx", "db/migrations/001.sql", "lib/d.ts", "server/a.ts", "server/b.ts"];
 
 test("DIMENSIONS is the report order and GREP_DIMENSIONS the grep-rule three", () => {
-  assert.deepEqual(DIMENSIONS, ["architecture", "fe-be", "db", "runtime", "tests", "docs", "bugs", "security"]);
+  assert.deepEqual(DIMENSIONS, ["architecture", "fe-be", "db", "runtime", "tests", "docs", "bugs", "security", "dependencies"]);
   assert.deepEqual(GREP_DIMENSIONS, ["db", "runtime", "security"]);
   assert.equal(isSourceFile("src/a.test.ts"), false);
   assert.equal(isDocFile("docs/x.md"), true);
@@ -1945,4 +1945,21 @@ test("--inventory-out writes the inventory privately and leaves the printed cens
   assert.equal(written.paths.length, JSON.parse(without.stdout).inventory.fileCount);
   assert.equal(fs.statSync(out).mode & 0o777, 0o600);
   assert.equal(runCensusCli(dir, cliEnv(), ["--inventory-out"]).status, 2);
+});
+
+test("scope.dependencies: every package.json when pnpm-lock.yaml is at the audited root, else nothing", () => {
+  const manifests = { "package.json": "{}\n", "apps/web/package.json": "{}\n", "apps/api/package.json": "{}\n", "src/a.ts": "export const a = 1;\n" };
+  const lock = "lockfileVersion: '9.0'\n";
+  assert.deepEqual(runCensus(writeRepo({ ...manifests, "pnpm-lock.yaml": lock })).scope.dependencies, {
+    files: ["apps/api/package.json", "apps/web/package.json", "package.json"],
+  });
+  assert.deepEqual(runCensus(writeRepo(manifests)).scope.dependencies, { files: [] });
+  assert.deepEqual(runCensus(writeRepo({ ...manifests, "apps/web/pnpm-lock.yaml": lock })).scope.dependencies, { files: [] });
+});
+
+test("SCRIPT_DIMENSIONS are dimensions no auditor covers: in DIMENSIONS, without a dimensions.md section", () => {
+  assert.deepEqual(SCRIPT_DIMENSIONS, ["dependencies"]);
+  const md = fs.readFileSync(new URL("../references/dimensions.md", import.meta.url), "utf8");
+  for (const dim of DIMENSIONS) assert.equal(isScriptDim(dim), !md.includes(`\n## ${dim}\n`), dim);
+  assert.equal(isScriptDim("nope"), false);
 });

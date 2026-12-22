@@ -1,13 +1,13 @@
 ---
 name: audit
 description: >-
-  Whole-repo weakness audit: one severity-ranked report (architecture, FE/BE seams, DB, runtime, tests, docs drift, bugs, security), file:line evidence, each dimension scored 0–100 with a letter A–F. Use for /audit [deep|<dims>], "audit this repo", "find weaknesses", "health check the codebase". Not for a diff, branch or PR — that is /code-review.
+  Whole-repo weakness audit: one severity-ranked report (architecture, FE/BE seams, DB, runtime, tests, docs drift, bugs, security, vulnerable or outdated packages), file:line evidence, each dimension scored 0–100 with a letter A–F. Use for /audit [deep|<dims>], "audit this repo", "find weaknesses", "health check the codebase". Not for a diff, branch or PR — that is /code-review.
 ---
 
 # /audit — whole-repo weakness audit
 
 Point at any repo, get one severity-ranked report of its systemic weaknesses — architecture,
-FE/BE seams, DB inefficiency, test gaps, docs drift, bugs, security — each finding backed by
+FE/BE seams, DB inefficiency, test gaps, docs drift, bugs, security, vulnerable or outdated packages — each finding backed by
 `file:line` evidence, each dimension graded. Fills the gap left by diff-scoped tools:
 `/code-review` and `/security-review` audit a *change*; nothing audits the *system*.
 
@@ -28,8 +28,9 @@ and cite it. **Stay read-only in the audited repo:** step 6's report is the only
 
 Parse: the bare token `deep` anywhere sets the tier (default `quick`); the bare token `serial` anywhere turns on one-at-a-time
 dispatch (step 3). The bare token `full` ignores prior coverage when picking deep files. A comma-separated list overrides the dimensions.
-The eight names are `architecture`,
-`fe-be`, `db`, `runtime`, `tests`, `docs`, `bugs`, `security`. Any other token — ask, don't guess.
+The nine names are `architecture`,
+`fe-be`, `db`, `runtime`, `tests`, `docs`, `bugs`, `security`, `dependencies`. Any other token — ask, don't guess.
+`dependencies` is **script-filed**: a script asks pnpm and files the findings, no auditor ever runs for it, and it is graded like any other dimension.
 
 Three internal words, never typed by a person, come from `/improve` and the board: `--no-trace` (this audit is a round of a loop that already has its own
 record: write no trace at all; the run's evidence capture and an `/improve` round's link to it are not part of the trace and are unchanged), `--trace <launchId>` (a board Measure session: beat that launch record, never create one) and `--tests-coverage <file>`
@@ -70,8 +71,8 @@ path could read it. Shell variables do not survive between Bash calls, so every 
 kept outside `$STATE` and keyed by its physical path; a crashed session's claim is taken over automatically, and a state path another checkout flattened onto is
 refused.
 
-It holds `manifest.json`, `census.json`, `scope.json` (step 2), `prior.json` (step 3b, a markdown prior only), `priors-routed.json` (step 3b),
-`census-findings.json`, `conventions.md`, `lists/` and `dispatch-<dim>.md` (or `dispatch-<dim>-<k>of<m>.md` per shard) in step 3,
+It holds `manifest.json`, `census.json`, `dependencies.json` and `scope.json` (step 2), `prior.json` (step 3b, a markdown prior only), `priors-routed.json`
+(step 3b), `census-findings.json`, `conventions.md`, `lists/` and `dispatch-<dim>.md` (or `dispatch-<dim>-<k>of<m>.md` per shard) in step 3,
 `findings-raw.md`, `spans/` and `agents.json` (step 3c),
 `findings-verified.md`, `findings.json` (step 4), `grades.json` (step 5), `report-path.txt`, `report-extras.json` and `coverage-stats.json` (step 6).
 Outside the audited repo on purpose — step 6's report, its run.json and the coverage ledger stay the only files you write there. Not the session
@@ -93,7 +94,7 @@ Write it at the end of step 2, once the dimension set is settled:
 `testsOverride` is `true` when the user named `tests` and `false` when `tests` runs unnamed; leave the key out when `tests` is not in this run. It is not part of
 the four-field resume identity (never compare it), and `scope.mjs` reads it to tell a census-filed `tests` dimension from an unknown one.
 
-`dimensions` is in step 4's fixed order (`architecture`, `fe-be`, `db`, `runtime`, `tests`, `docs`, `bugs`, `security`).
+`dimensions` is in step 4's fixed order (`architecture`, `fe-be`, `db`, `runtime`, `tests`, `docs`, `bugs`, `security`, `dependencies`).
 
 `full` is the **requested** mode — whether the `full` token was typed — because it is all that is known before the census. The effective mode of each
 dimension (delta, or full and why) lives only in `$STATE/scope.json`, which step 2's `scope.mjs` writes once; a resume reuses that file and never
@@ -107,12 +108,15 @@ manifest and **do not re-ask the monorepo question**; it was already answered.
 `dimensions` = every dimension that will own a `### <dimension>` block (or its shard blocks) in `findings-raw.md`:
 the auditor-dispatched set, plus a dimension you filed from the census yourself (step 2's
 no-test-infrastructure case). Skipped dimensions are not in it.
+One exception: `dependencies` is listed whenever it was picked, also when its check then could not run, so the resume identity never changes. It is
+script-filed and owns no `### <dim>` block, so a resume never waits for one.
 
 **Resuming is per-agent, not per-stage** — reuse everything already bought:
 
 - `census.json` present and parses → skip step 1's census. `scope.json` present → keep it: `scope.mjs` itself exits at once when it finds one.
+- `dependencies.json` present → keep it, whichever `status` it holds, and do not ask the registry again: findings must not change halfway through a run.
 - `findings-raw.md` present → only the manifest dimensions with **no** `### <dimension>` block
-  in it still need running: dispatch the auditor, or re-file the census-derived finding. Each
+  in it still need running (`dependencies` never does): dispatch the auditor, or re-file the census-derived finding. Each
   block already there is that reply, verbatim; reuse it as-is. Match the header line exactly — `### db · shard 1/3` is not `### db`.
 - Keep `conventions.md` and every existing file in `lists/`. Supply only missing inputs and re-run `dispatch.mjs` (step 3). It writes only the missing
   dispatch files, even if the run stopped partway through a shard set. A sharded dimension is done when all `m` `### <dim> · shard <k>/<m>` blocks
@@ -159,8 +163,9 @@ reads none of the checkout's jscpd config (`.jscpd.json`, `package.json`'s `jscp
 name a `store` module to `require` (#71). Pass `--trusted`
 only when the checkout is the user's own working repo: the user started the audit from it, or it is already in `~/.audit-manager/registry.json` (a linked git
 worktree of a registered checkout counts as registered). For
-any other checkout, or when unsure, ask the user in one line whether to trust it. git needs no such care: every git call the scripts make turns off
-the repo's own `core.fsmonitor`, hooks, filter drivers, `log.showSignature` and partial-clone lazy fetch, always, and never looks inside a
+any other checkout, or when unsure, ask the user in one line whether to trust it. `dependencies.mjs` (step 2) follows the same rule, with the same answer:
+pnpm can execute the checkout's `.pnpmfile.cjs` and switches to the pnpm version its `packageManager` names. git needs no such care: every git call the scripts
+make turns off the repo's own `core.fsmonitor`, hooks, filter drivers, `log.showSignature` and partial-clone lazy fetch, always, and never looks inside a
 submodule's work tree, whose own config it cannot override. The census lives next to this skill; use the skill's own base
 directory:
 
@@ -224,7 +229,7 @@ when the section its rule reads failed. This table and paragraph are `census.mjs
 ## 2. Recon — pick the dimensions (in-model, no subagent)
 
 Read the census, then apply this table. `architecture`, `bugs` and `security` always
-run; the other five are signal-gated.
+run; the other six are signal-gated.
 
 | Dimension | Applicable when | When not |
 |---|---|---|
@@ -236,6 +241,7 @@ run; the other five are signal-gated.
 | `docs` | `docs.docs` non-empty | skip; with `docs.plan` set and `docs.docs` empty, reason `no planned docs in <scope>` (`<scope>` the audited path, `.` at the repo top) |
 | `bugs` | always | — |
 | `security` | always | — |
+| `dependencies` | `scope.dependencies.files` non-empty | skip, also when the user named it; reason `no pnpm project at the audited root` |
 
 **A skipped dimension is never a passing grade.** No auditor runs for it, its report-card
 grade is `—`, and it is named in *Not covered* with the census reason. `A` means "audited and
@@ -281,7 +287,9 @@ reading as clean because the census broke is the single outcome this skill exist
 
 **User override wins both ways.** A named dimension runs even with no census signal — dispatch
 it, telling the auditor the census found no signals, so `No findings.` is a correct answer. An
-unnamed one does not run even when applicable (report `—`, reason "not requested").
+unnamed one does not run even when applicable (report `—`, reason "not requested"). The exception is `dependencies`: without a `pnpm-lock.yaml` at the audited
+root there is nothing to ask pnpm about, so naming it does not override the skip. When the census has no `scope.dependencies` at all (it failed), look for that
+file yourself.
 
 **Deep tier: an empty census scope is not applicable.** On the deep tier, a dimension whose census `scope.<dimension>.files` is empty —
 `architecture`, `bugs` and `security` included, e.g. a repo whose only code is Terraform, YAML or a language the census does not count — has no file
@@ -309,9 +317,35 @@ one was given); its `--inventory-out "$STATE/inventory.json"` replaces step 1's.
 **Too little to audit** — `inventory.fileCount` under 10, or `inventory.locByLang` summing
 under 200 LOC: say so, give both numbers, stop. No fan-out and no report unless asked.
 
+**The dependency check.** Only when `dependencies` was picked, after `manifest.json` is written and before `scope.mjs`:
+
+    node "$CLAUDE_SKILL_DIR/dependencies.mjs" <manifest repo> --state "$STATE" [--trusted]
+
+Give that Bash call an explicit `timeout` of 300000 ms: with its retries it can take about 250 s. `--trusted` follows step 1's rule. It sends the repo's package
+names and versions to the registry the repo is configured for, so never run it when the dimension was not picked. It writes `$STATE/dependencies.json` and
+nothing in the repo, and exits 0 either way; its last line says which:
+
+- `dependencies: ran, <n> findings` → keep `dependencies` in `--dims` below.
+- `dependencies: not checked: <cause>` → it measured nothing, which is neither clean nor "not applicable". Leave `dependencies` out of `--dims`, put
+  `not checked: <cause>` as its reason in step 6's `skippedDims`, word for word (that prefix is what keeps the repo's last score standing), and add the *Not
+  covered* bullet `dependencies not checked: <cause>`. The other dimensions carry on.
+
+**Nothing left to audit.** When `dependencies` was the only dimension left and it was skipped, stop here: an empty `--dims` means every dimension to `scope.mjs`,
+and a record without a score would become the newest one. Run no `scope.mjs` and write no report, run.json or ledger. The message is one of:
+
+    Nothing to audit: dependencies not checked: <cause>. No report written.
+    Nothing to audit: dependencies: no pnpm project at the audited root. No report written.
+
+First end the trace, whenever `TRACE` is set: `node "$CLAUDE_SKILL_DIR/trace.mjs" end --launch "$TRACE" --outcome failed --reason "<that message>"`. Then drop
+the state, so the next try asks pnpm again: `node "$CLAUDE_SKILL_DIR/state-owner.mjs" cleanup --state "$STATE" --token "$TOKEN"`. Then say the message, and
+stop.
+
 **Scope — the seven buckets.** Once the dimension set is settled and `manifest.json` is written, run, from any directory:
 
     node "$CLAUDE_SKILL_DIR/scope.mjs" <manifest repo> --state "$STATE" --tier <quick|deep> --dims <manifest dimensions, comma-separated> [--full]
+
+`--dims` leaves out a `dependencies` that was not checked (above). `scope.mjs` refuses it otherwise (exit 2, `dependencies was not measured`), and never
+writes `scope.json` then: when `dependencies.json` is missing, run the check; when it says `not-checked`, follow the rule above.
 
 `--full` only when the `full` token was typed. It reads `$STATE/census.json` and `<repo>/audits/coverage.json` and writes `$STATE/scope.json`: the
 `runId`, `commit`, `git` (the version hash scheme: true in any git work tree, even before its first commit), `date` and `dirty`; `versions`, `bytes` and `lines` of every captured file; `tpl`, `scopePath`; and `dims`, per dimension a `mode` (`delta` or `full`), a
@@ -351,17 +385,18 @@ The reserve protects lines, not shard slots. Nine large changes can crowd out ba
 can also delay stale reviews indefinitely because unread files take priority.
 
 The `reason` of a full dimension is one of `requested`, `no coverage ledger`,
-`coverage ledger unreadable: <cause>`, `coverage ledger scope differs`, `quick tier` (the quick tier dispatches as it always has, `shards` null, and the dimension carries `inScope`, its census scope's files, sorted), or
-`census unavailable for <dim>` (the census failed as a whole or the section that dimension's scope comes from errored: `shards` null, it dispatches by
-directory as today, and no ledger entry is written for it). `scope.mjs` writes `scope.json` once per run and exits at once when it already exists —
-never delete it to "refresh" a resumed run.
+`coverage ledger unreadable: <cause>`, `coverage ledger scope differs`, `quick tier` (the quick tier dispatches as it always has, `shards` null, and the
+dimension carries `inScope`, its census scope's files, sorted), `script-filed` (`dependencies` on a deep run: no buckets, no shards, no ledger entry, every
+manifest counted as read), or `census unavailable for <dim>` (the census failed as a whole or the section that dimension's scope comes from errored: `shards`
+null, it dispatches by directory as today, and no ledger entry is written for it). `scope.mjs` writes `scope.json` once per run and exits at once when it
+already exists — never delete it to "refresh" a resumed run.
 
 ## 3. Fan-out — one auditor per dimension, one parallel batch (not under `serial`)
 
 Dispatch every applicable dimension in a **single message** carrying one Agent call
 each. They are independent; running them in sequence wastes the whole design — except under `serial`, below.
 
-**Census-script findings first.** When `docs` **or** `tests` is among the dimensions that run, before the fan-out:
+**Script findings first.** When `docs`, `tests` **or** `dependencies` is among the dimensions that run, before the fan-out:
 
     node "$CLAUDE_SKILL_DIR/census-findings.mjs" file --state "$STATE"
 
@@ -369,7 +404,9 @@ It writes `$STATE/census-findings.json`: one keyed Minor (`key` `docs-sync:<doc 
 verified-current — unstamped, untracked, stale, baseline-missing, no-sources, or current with dead links — and one (`key` `docs-budget:<doc path>`) for
 each planned doc over its prose-line budget, plus the *Not covered* bullets for the docs
 scope, when `docs` runs; and, when `tests` runs, one keyed Minor (`key` `tests-sync:<path>`) for every in-scope source file whose `tests.coverage` state
-is not `covered` — `below`, `stale` or `unmeasured` — plus the tests coverage bullet for *Not covered*. Those findings are the script's: never append them
+is not `covered` — `below`, `stale` or `unmeasured` — plus the tests coverage bullet for *Not covered*; and, when `dependencies` runs, what
+`dependencies.json` holds: one finding (`key` `deps:<package>`) per vulnerable or deprecated package, at the severity the script gave it, one grouped Minor
+(`key` `deps-behind`) for the direct dependencies that are merely behind, and its *Not covered* bullets. Those findings are the script's: never append them
 to `findings-raw.md`, never hand them to an auditor or a skeptic, never re-word them. Step 4's
 merge command adds them to `findings.json`. Without a docs-sync or tests-sync plan the file holds no finding and nothing changes.
 
@@ -427,8 +464,8 @@ If shard counts disagree, restore the original inputs or, only before any shard 
 Report a broken rubric, section or placeholder as a skill error and stop.
 
 For each `wrote <path> <bytes>` or `kept <path> <bytes>` line, send one Agent call only if `$STATE/findings-raw.md` lacks the exact
-`### <dim>` or `### <dim> · shard <k>/<m>` block. Ignore `skip <dim> census-filed`. Give the Agent the path and one instruction only:
-read that file in full, follow it exactly, obey its output contract, dispatch nothing, write nothing.
+`### <dim>` or `### <dim> · shard <k>/<m>` block. Ignore `skip <dim> census-filed` and `skip <dim> script-filed`. Give the Agent the path and one instruction
+only: read that file in full, follow it exactly, obey its output contract, dispatch nothing, write nothing.
 
 **What `dispatch.mjs` writes**, in order. Each template ends with its own output contract.
 
@@ -587,7 +624,7 @@ It writes `$STATE/priors-routed.json`: one `{id, route, dim, shard?, firstSeen?}
 
 | route | Means | Goes to |
 |---|---|---|
-| `census` | a prior with a `key` (`docs-sync:`, `docs-budget:` or `tests-sync:`) — filed by the census script, decided before every other route, whatever ran, also under `full` and on the quick tier | nobody — step 4's merge command settles it |
+| `census` | a prior with a `key` (`docs-sync:`, `docs-budget:`, `tests-sync:`, `deps:` or `deps-behind`) — filed by a script, decided before every other route, whatever ran, also under `full` and on the quick tier | nobody — step 4's merge command settles it |
 | `left-scope` | an unkeyed prior whose only dimension is `docs`, on a doc file the docs-sync plan does not list, while `docs` runs with a plan | nobody — step 4's merge command writes it `resolved`, `left docs scope (docs-sync plan)` |
 | `carried-deferred` | a running dimension deferred a citation, none dispatches any citation and none has null shards, even under `full` or with missing versions | nobody — keep open and graded |
 | `auditor` | a cited file is in *changed*, *dependents*, *unread*, *stale* or *sample* of a dimension that runs (or that dimension has no shards, or the prior stored no versions, or `full`) | the *known findings* splice of dispatch `dim` (shard `shard` when sharded) |
@@ -755,7 +792,7 @@ listed here keeps its recorded verdict and is not re-dispatched.
 ### Rank
 
 Critical, then Important, then Minor. Within a severity, order by dimension in this
-fixed order: `architecture`, `fe-be`, `db`, `runtime`, `tests`, `docs`, `bugs`, `security`.
+fixed order: `architecture`, `fe-be`, `db`, `runtime`, `tests`, `docs`, `bugs`, `security`, `dependencies`.
 
 ### Write `findings.json`
 
@@ -775,7 +812,7 @@ or Minor), refuted ones, and every prior finding from `priors-routed.json` in it
 | `status` | `new`, `refuted`, `still-open`, `carried-unchanged`, `carried-deferred`, `carried-not-run` or `resolved` |
 | `reason` | `carried-not-run` only: `dimension not run` or `auditor at line cap` |
 | `priorId` | the prior finding's `id` whenever this finding is, or absorbed, a prior one; else omit |
-| `key` | script-filed findings only (`docs-sync:<doc path>`, `docs-budget:<doc path>`, `tests-sync:<path>`) — never set it by hand |
+| `key` | script-filed findings only (`docs-sync:<doc path>`, `docs-budget:<doc path>`, `tests-sync:<path>`, `deps:<package>`, `deps-behind`) — never set it by hand |
 
 Every id in `priors-routed.json` must appear as a `priorId` exactly once — after the merge below, not before it: step 6's `runjson.mjs` refuses to
 write a run that drops one or repeats one. When dedupe
@@ -784,7 +821,8 @@ folds two prior findings into one, that finding takes the first one's id in `pri
 
 ### Merge the census-script findings
 
-Then, on **every** run — a first audit, a run without `docs` or `tests` and a repo without a docs-sync or tests-sync plan included — before step 5:
+Then, on **every** run — a first audit, a run without `docs`, `tests` or `dependencies` and a repo without a docs-sync or tests-sync plan included — before
+step 5:
 
     node "$CLAUDE_SKILL_DIR/census-findings.mjs" merge --state "$STATE" --prior <the same prior you passed reconcile.mjs>
 
@@ -802,6 +840,10 @@ A `tests-sync:` prior settles the same way against `tests` and its coverage: `ca
 unusable; `resolved` with `tests-sync: duplicate of <id>` when an earlier prior took its key; `still-open` when this run files the same key again;
 otherwise `resolved` with `tests-sync: verified covered` (its file is `covered` now), `tests-sync: no longer in scope` (its file is not in
 `tests.coverage` at all), or `tests-sync plan removed` once the plan file is gone.
+A `deps:` or `deps-behind` prior settles against `dependencies.json`: `carried-not-run` when `dependencies` did not run, a check that could not run included;
+`carried-unchanged` with `not re-checked — deps unavailable` when the dimension ran but that file holds no result; `resolved` with `deps: duplicate of <id>`
+when an earlier prior took its key; `still-open` when this run files the same key again; otherwise `resolved` with `deps: no longer vulnerable or deprecated`,
+or with `deps: no direct dependency behind` for `deps-behind`.
 
 ## 5. Grade
 
@@ -911,7 +953,8 @@ Then, in this order — each command run from any directory, `<repo>` the manife
         "skippedDims":{"<dim>":"<census reason>", …},
         "cardNotes":{"<dim>":"<one-line report-card note>", …}}
 
-   `skippedDims` holds every dimension step 2 skipped or the user did not request (reason `not requested`); `cardNotes` is optional per dimension.
+   `skippedDims` holds every dimension step 2 skipped (a dependency check that could not run as `not checked: <cause>`) or the user did not request (reason
+   `not requested`); `cardNotes` is optional per dimension.
    When `$STATE/census-findings.json` exists, copy its `notCovered` strings into `notCovered` verbatim.
 2. **Coverage stats:** `node "$CLAUDE_SKILL_DIR/record.mjs" <repo> --state "$STATE" --dry-run` — reads `scope.json` and `spans/`, writes
    `$STATE/coverage-stats.json` (per dimension: files dispatched, `read`, `listed`, `changed, not read`, never covered, oldest coverage, read share)
@@ -981,7 +1024,7 @@ The rendered report holds these sections in exactly this order, all nine `##` se
     ## Critical findings
     each entry MUST begin with the auditors' own 5-field line —
     `<severity> | <dimension> | <file>:<line> | <claim> | <evidence>` — as its header line,
-    then prose beneath: failure scenario + verification note (the skeptic's UPHELD reason,
+    then prose beneath: failure scenario (none on a script-filed finding) + verification note (the skeptic's UPHELD reason,
     or `census-verified`). Step 3b re-reads that exact line, so never reflow or reword it.
     ## Important findings
     same shape, header line included.
@@ -1017,6 +1060,7 @@ The rendered report holds these sections in exactly this order, all nine `##` se
       - any section that failed (`errors.<section>`), and each dimension that ran without a ledger because of it
       - docs-sync: the docs-scope line and the layout notes `census-findings.mjs file` wrote, or why the plan was unusable
       - tests-sync: the coverage bullet `census-findings.mjs file` wrote, or why the plan or coverage file was unusable
+      - dependencies: the bullets `census-findings.mjs file` wrote, or `dependencies not checked: <cause>`
       - deep tier by directory: whatever the auditors' own Glob enumeration left out
 
 ## 7. Chat output
@@ -1043,7 +1087,7 @@ sections once each — Report card, Coverage, Critical findings, Important findi
 audit, Refuted, Not covered — the Coverage table holding one row per dimension that ran, and the Minor-table, Still-open and Resolved row counts equal
 to what step 4 produced. Every prior finding from step 3b appears exactly once: in Still open, in Resolved, or
 merged into a new finding. The `.json` beside the report and `audits/coverage.json` both exist (no `coverage.json` only when every dimension ran
-without a ledger). The inputs to rebuild them live only in `$STATE`; delete them first and a corrupt report can only be
+without a ledger, as `dependencies` alone does). The inputs to rebuild them live only in `$STATE`; delete them first and a corrupt report can only be
 repaired by hand, as the 2026-10-15 backlog-manager run had to.
 
 Then drop the run state with `node "$CLAUDE_SKILL_DIR/state-owner.mjs" cleanup --state "$STATE" --token "$TOKEN"`. It checks the token is still the current claim's,
@@ -1059,7 +1103,7 @@ The report, its run.json and the ledger are the durable artifacts; state left be
 |---|---|
 | Not a git work tree (`git: false`) | Everything still runs. `meta.churnTop` is empty, so churn-based sampling falls back to `inventory.biggestFiles` / `meta.entryPoints`; say "no churn data" in *Not covered*. The ledger keeps a content snapshot per run instead of a commit, so dependents still work. |
 | Empty / near-empty repo | Under 10 files or under 200 total LOC: "too little to audit", give the numbers, write no report unless asked. |
-| User overrode an inapplicable dimension | Run it anyway. Tell the auditor the census found no signals; `No findings.` or "not applicable — verified" is a correct answer, and grades A. |
+| User overrode an inapplicable dimension | Run it anyway. Tell the auditor the census found no signals; `No findings.` or "not applicable — verified" is a correct answer, and grades A. Not `dependencies`: without a pnpm lockfile it is skipped, named or not (step 2). |
 | Huge repo on quick tier | Sampling is the design, not a bug. Do not silently widen it — name the uncovered file count in *Not covered* and offer `deep`. |
 | A census section failed (`errors.<section>`) | **Not a skip.** Dispatch that dimension with the `errors` text in place of its excerpt — the templates tell the auditor to fall back to its own reads — and name the failure in *Not covered*. See step 2. Its `scope.json` mode is `full — census unavailable for <dim>`: directory dispatch, no ledger entries. |
 | Run interrupted (session died, token or usage limit, connection dropped) | Re-invoke with the **same** tier, dimensions and `full` token. Step 0 finds `$STATE/manifest.json`, reuses the census, `scope.json` and every checkpointed auditor/skeptic reply, and re-dispatches only what is missing. A different tier, dimension set or `full` wipes the state and starts fresh. `serial` is not part of that identity: add it to finish a run under a tight usage limit, one agent at a time. The ledger is untouched until step 6, so an interrupted run never half-writes it. |

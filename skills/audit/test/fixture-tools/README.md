@@ -17,3 +17,6 @@ Recorded tool output and fake executables for the `deadCode` and docs-pass censu
   the leading-`./` strip); `statistics.total.percentage` 55.33 → 12.345 (exercises rounding). `start`/`end` left as recorded.
 - `knip-types-off.json` — knip 5.88.1, same command, run 2026-11-27 in a copy of the `knip-sample.json` repo with `knip.json` =
   `{"rules":{"types":"off"}}`: every issue row lacks the `types` key (knip omits disabled categories). Unedited.
+
+`fake-pnpm.mjs` stands in for pnpm in `dependencies.test.mjs`, named by `AUDIT_PNPM_BIN`. It takes its behaviour per command and per attempt from the JSON in
+`FAKE_PNPM` and records every start and end in `FAKE_PNPM_RECORD`.

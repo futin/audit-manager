@@ -8,6 +8,9 @@ import { Halt, Limited, describe, fail, isUsageLimit, lastLine, lines, minutes }
 import { writeLoop } from "./loop-state.mjs";
 import { TIMEOUTS } from "./process.mjs";
 
+/** How much of a session's last line a failure reason quotes. */
+const LAST_LINE_SHOWN = 300;
+
 /**
  * The step context over the loop in `o.dir`. `o.loop` is the loop.json runLoop read; `o.woken` resolves when the driver is told to stop (runLoop's
  * SIGTERM handler), which wakes `ctx.sleep` early. Makes `<dir>/logs`.
@@ -141,11 +144,13 @@ export function makeContext(o) {
 
   /**
    * A session left no valid report. A usage-limit stop is not a failure: it throws Limited for the round loop to wait out. Any other error the session
-   * ended with is quoted after `what`, so the reason says why the report is missing.
+   * ended with is quoted after `what`, and so is the last line of one that ended by its own rule (it names the cause), so the reason says why the report is
+   * missing.
    */
   ctx.noReport = (r, what) => {
     if (isUsageLimit(r?.ended)) throw new Limited(r.ended);
-    const why = r?.ended?.isError ? `; the session ended with an error: ${r.ended.text || r.ended.apiError || "unknown"}` : "";
+    const last = lastLine(r?.ended?.text).slice(0, LAST_LINE_SHOWN);
+    const why = r?.ended?.isError ? `; the session ended with an error: ${r.ended.text || r.ended.apiError || "unknown"}` : last && `; the session's last line: ${last}`;
     fail(`${ctx.where}: ${what}${why}`);
   };
 

@@ -85,6 +85,12 @@ describe('verdictOf', () => {
     expect(verdictOf({ status: 'resolved', verification: 'tests-sync: verified covered' })).not.toBe('closed');
     for (const t of ['docs-sync: verified current', 'left docs scope (docs-sync plan)']) expect(v('resolved', t)).toBe('docs-sync');
   });
+  it('tiles the texts the dependencies source settles with as Dependencies', () => {
+    for (const t of ['deps: no longer vulnerable or deprecated', 'deps: no direct dependency behind', 'deps: duplicate of F-1']) expect(v('resolved', t)).toBe('deps');
+    expect(VERDICT.deps).toEqual({ chip: null, tile: 'Dependencies', tone: 'neutral' });
+    expect(v('carried-unchanged', 'not re-checked — deps unavailable')).toBe('carried');
+    expect(v('new', 'census-verified')).toBe('census');
+  });
   it('keeps a not-re-checked text carried even when it names tests-sync', () => {
     expect(v('carried-unchanged', 'not re-checked — tests-sync unavailable')).toBe('carried');
   });

@@ -7,7 +7,7 @@ import { toBox, type LaunchRec, type LoopRec } from '../../shared/run-box';
 import type { Box, Measurement, Meta, RowSummary, RunBusy, RunView, StateCard, StateView as StateViewData } from '../../shared/types';
 
 const DIMS = ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security'];
-const meta: Meta = { projectsRoot: '/p', registryCount: 3, dimensions: DIMS, bands: BANDS };
+const meta: Meta = { projectsRoot: '/p', registryCount: 3, dimensions: DIMS, scriptDimensions: ['dependencies'], bands: BANDS };
 const TODAY = '2026-12-03';
 const ID = 'cad';
 type Data = NonNullable<StateViewData['state']>;

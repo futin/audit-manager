@@ -550,3 +550,13 @@ test("input drift after a forced-full first run still invalidates the preview", 
   const p = preview(forced);
   assert.deepEqual([p.status, reasons(p), p.next_inputs], ["unavailable", ["content_changed", "head_moved"], null]);
 });
+
+test("a script dimension beside docs: the preview is available, and nothing is scheduled for it", () => {
+  const env = firstAudit({ "README.md": "# r\n", "package.json": "{}\n", "pnpm-lock.yaml": "lockfileVersion: '9.0'\n" }, {
+    dims: ["docs", "dependencies"], reads: { "README.md": [[1, 1]] },
+  });
+  const p = preview(env);
+  assert.deepEqual([p.status, p.reasons], ["available", []]);
+  assert.deepEqual(p.dims.dependencies, { status: "available", reason: null });
+  assert.deepEqual(p.plan.dims.dependencies.effective, { status: "suppressed", shards: [], charged: 0 });
+});

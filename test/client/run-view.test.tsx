@@ -14,7 +14,7 @@ import type { Finding, Meta, RowSummary, Run, RunDetail, RunListItem } from '../
 import { baseRun, measuredRun, runAt, strippedRun } from '../fixtures';
 
 const DIMS = ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security'];
-const meta: Meta = { projectsRoot: '/p', registryCount: 3, dimensions: DIMS, bands: BANDS };
+const meta: Meta = { projectsRoot: '/p', registryCount: 3, dimensions: DIMS, scriptDimensions: ['dependencies'], bands: BANDS };
 const TODAY = '2026-11-30';
 const ID = 'cad';
 

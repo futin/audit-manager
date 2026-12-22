@@ -17,6 +17,8 @@ export type RunModalProps = {
   state: StateData;
   /** Every dimension, in skill order. */
   dims: string[];
+  /** The ones a script measures: they add no files to read. */
+  scriptDims: string[];
   bands: Meta['bands'];
   /** The card it opened from, or null for the summary. */
   from: { dim: string | null };
@@ -67,7 +69,7 @@ const Field = ({ label, htmlFor, children, tight }: { label: string; htmlFor?: s
 );
 
 /** The Run modal (`StateRunModal.dc.html`): Measure or Improve a dimension, and post the launch. */
-export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched, onClose, today, firmReadPct }: RunModalProps) {
+export function RunModal({ rowId, repoName, state, dims, scriptDims, bands, from, onLaunched, onClose, today, firmReadPct }: RunModalProps) {
   const ctx = launchContext(dims, state.dims);
   const { applicable, scores } = ctx;
   const improvable = applicable.filter((d) => (scores[d] ?? 100) < 100);
@@ -178,7 +180,7 @@ export function RunModal({ rowId, repoName, state, dims, bands, from, onLaunched
     : one !== null
       ? `never measured · ${repoName}`
       : `overall ${state.overall.score ?? '–'} · ${repoName}`;
-  const est = estimate(state, sel, dims, depth, fullOn);
+  const est = estimate(state, sel, dims, scriptDims, depth, fullOn);
   const band = (n: number) => bands.find((b) => n >= b.min)?.letter ?? '';
   const letters = bands.filter((b) => b.min > 0).slice(0, 4);
   const dash = (n: number | null) => (n === null ? '—' : String(n));

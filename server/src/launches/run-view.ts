@@ -77,7 +77,7 @@ export function buildRunView(input: RunViewInput): Omit<RunView, 'live' | 'busy'
   for (const e of runs) for (const d of touched(e, input)) winner.set(d, e);
 
   // A whole-repo or several-dimension Measure is one session and one PR: its box sits under the summary only. Drawing it on every card it measures
-  // read as one session per dimension, eight copies of one refusal. It still wins those cards, so an older run's box on them does not come back.
+  // read as one session per dimension, a copy of one refusal each. It still wins those cards, so an older run's box on them does not come back.
   const dims: Record<string, Box> = {};
   for (const [d, e] of winner) if (!e.launch.dismissedAt && !isSummary(e, touched(e, input))) dims[d] = boxOf(e);
 

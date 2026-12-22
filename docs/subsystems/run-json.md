@@ -26,9 +26,9 @@ A field the report needs and this page lacks is added here first, then to the co
 | `date` | `YYYY-MM-DD` | *checked.* UTC date of the run (`toISOString`); a run just after local midnight carries the previous day. The report filename carries the local date. |
 | `tier` | `quick` \| `deep` | From `manifest.json`. |
 | `serial` | boolean | The invocation used `serial` (`manifest.json` `serial`, default false). |
-| `mode` | `{ [dim]: { mode, reason? } }` | Per dimension that ran: `delta` or `full`, and for `full` why — `requested`, `no coverage ledger`, `coverage ledger unreadable: <cause>`, `coverage ledger scope differs`, `quick tier`, `census unavailable for <dim>`. |
+| `mode` | `{ [dim]: { mode, reason? } }` | Per dimension that ran: `delta` or `full`, and for `full` why — `requested`, `no coverage ledger`, `coverage ledger unreadable: <cause>`, `coverage ledger scope differs`, `quick tier`, `script-filed` (`dependencies` on a deep run: a script checked all of it), `census unavailable for <dim>`. |
 | `dims.run` | string[] | *checked:* an array of strings. Dimensions that ran, in the fixed dimension order. |
-| `dims.skipped` | `[{ dim, reason }]` | *checked:* an array, each entry an object with a string `dim` and a string `reason`. Dimensions recon skipped, with the census reason, and dimensions the user did not request (reason `not requested`, the `NOT_REQUESTED` constant in `run-schema.mjs`) (`report-extras.json` `skippedDims`). `runjson.mjs` normalises it: a reason that reads `not requested` (case and surrounding whitespace ignored) is written as the constant, and every dimension that is neither in `dims.run` nor named in `skippedDims` is added with that reason. Any other wording is a census reason. |
+| `dims.skipped` | `[{ dim, reason }]` | *checked:* an array, each entry an object with a string `dim` and a string `reason`. Dimensions recon skipped, with the census reason, and dimensions the user did not request (reason `not requested`, the `NOT_REQUESTED` constant in `run-schema.mjs`) (`report-extras.json` `skippedDims`). `not checked: <cause>` (`NOT_CHECKED_PREFIX` there) is a `dependencies` check that could not run: it measured nothing. `runjson.mjs` normalises it: a reason that reads `not requested` (case and surrounding whitespace ignored) is written as the constant, and every dimension that is neither in `dims.run` nor named in `skippedDims` is added with that reason. Any other wording is a census reason. |
 | `priorReport` | string \| null | Path of the prior markdown report, null on a first audit. |
 | `reportPath` | string | Path of this run's markdown report. |
 | `overall` | `{ grade, bump, score, heldBy? }` | *checked:* an object or null (a null `overall` reads as unscored and is regraded), `score` an integer 0–100 or null, `heldBy` a string when present. Overall grade (`A`–`F`, null when nothing ran) and score (integer 0–100, null when nothing ran); `heldBy` names the dimension whose cap held the score down, only when the cap applied. `bump` is kept for old records and is always `false` now (`grades.json`). |
@@ -70,7 +70,7 @@ versionless findings to an auditor only after checking census, left-scope, carri
 | `buckets.changedNotRead` | Dispatched *changed* files below the read threshold, including huge files but excluding listed grep non-hits. |
 | `buckets.neverCovered` | In-scope files with no coverage entry after this run. |
 | `buckets.oldestCoverage` | Oldest coverage date among in-scope entries after this run. |
-| `buckets.readShare` | Share of in-scope files holding `read` coverage, 0–1, three decimals. |
+| `buckets.readShare` | Share of in-scope files holding `read` coverage, 0–1, three decimals. 1 for `dependencies`, whose script checks every manifest and keeps no ledger. |
 | `buckets.sampleOldest` | Oldest coverage date among this run's *sample* files, null with an empty sample. Feeds the Mode header. |
 
 The seven bucket counts are zero for quick and census-unavailable dimensions. Older records omit `unread`, `stale` and `deferred`.
@@ -109,8 +109,8 @@ How a run updates the block (`applyRun`):
 
 - A dimension in `dims.run` with a numeric `score` replaces its entry with a measured one. A dimension that ran but has no score measured nothing, so its
   previous entry stays.
-- A skipped dimension whose reason is not `not requested` replaces its entry with a not-applicable one, even over an earlier measurement. A dimension that
-  was not requested is left as it was. An imported record's skips never change the state (their reasons are free text).
+- A skipped dimension replaces its entry with a not-applicable one, even over an earlier measurement, unless its reason is `not requested` or
+  `not checked: <cause>`: then the entry is left as it was. An imported record's skips never change the state (their reasons are free text).
 - `overall` is recomputed over every measured entry and the run id is appended to `basis`.
 
 A record with no scores (anything imported, anything from before the health score) is regraded in memory first (`regradeRun`), so it can still be folded.
@@ -162,13 +162,13 @@ Array in report order — *checked:* an array. Each:
 | `file`, `line` | Where the defect is. |
 | `claim`, `evidence` | The auditor's line fields, verbatim. |
 | `failureScenario` | Concrete inputs or state that go wrong. |
-| `verification` | The skeptic's verdict text (`UPHELD` reason, refutation, or `census-verified`); `not re-checked — over this run's read budget` for `carried-deferred`, `not re-checked[ — <source> unavailable]` on other carries. A keyed `resolved` finding the census settled carries a text starting with its source — `<source>: <verdict>` (`docs-sync: verified current`, `docs-sync: within budget`, `docs-sync: doc missing`, `docs-sync: no longer planned`, `tests-sync: verified covered`, `tests-sync: no longer in scope`, `<source>: duplicate of <id>`), `<source> plan removed`, or `left docs scope (docs-sync plan)`, with source `docs-sync` \| `tests-sync`. The board reads that prefix to name the settle's source. |
+| `verification` | The skeptic's verdict text (`UPHELD` reason, refutation, or `census-verified`); `not re-checked — over this run's read budget` for `carried-deferred`, `not re-checked[ — <source> unavailable]` on other carries. A keyed `resolved` finding the census settled carries a text starting with its source — `<source>: <verdict>` (`docs-sync: verified current`, `docs-sync: within budget`, `docs-sync: doc missing`, `docs-sync: no longer planned`, `tests-sync: verified covered`, `tests-sync: no longer in scope`, `deps: no longer vulnerable or deprecated`, `deps: no direct dependency behind`, `<source>: duplicate of <id>`), `<source> plan removed`, or `left docs scope (docs-sync plan)`, with source `docs-sync` \| `tests-sync` \| `deps`. The board reads that prefix to name the settle's source. |
 | `status` | *checked.* `new` \| `still-open` (re-checked) \| `carried-unchanged` (every cited file skipped and unchanged; for a keyed finding, the census could not re-check it this run) \| `carried-deferred` (no auditor assigned a citation and at least one citation deferred) \| `carried-not-run` \| `resolved` \| `refuted`. |
 | `reason` | *checked* for `carried-not-run`: `dimension not run` \| `auditor at line cap`. |
 | `firstSeen` | Date the defect was first reported: the routed prior's `firstSeen` (`priors-routed.json`), else this run's date. |
 | `cited` | `[{ path, v? }]` — every file the finding cites, with its content version (git blob sha) at this run; no `v` for a file this run did not capture (deleted, outside scope). |
 | `fix` | The auditor's suggested fix, when it gave one. |
-| `key` | Present only on a finding the census script filed: `docs-sync:<doc path>` or `docs-budget:<doc path>` for a docs finding, `tests-sync:<source path>` for a tests finding; stable across runs for the same doc or source file. |
+| `key` | Present only on a finding a script filed: `docs-sync:<doc path>` or `docs-budget:<doc path>` for a docs finding, `tests-sync:<source path>` for a tests finding, `deps:<package>` for a vulnerable or deprecated package and `deps-behind` for the one grouped finding on outdated direct dependencies; stable across runs for the same doc, source file or package. |
 
 Report placement follows status. `new` goes to Critical / Important / Minor by severity, `resolved` to *Resolved since last audit* and
 `refuted` to *Refuted*. *Still open from last audit* holds `still-open` (re-checked), `carried-unchanged` (not re-checked — file unchanged),
@@ -199,6 +199,7 @@ Five optional fields, absent on records written before them:
 | File | Written by | Used for |
 |---|---|---|
 | `scope.json` | `scope.mjs` (§2) | header ids, `mode`, buckets, cited versions |
+| `dependencies.json` | `dependencies.mjs` (§2), only when the dimension was picked | its findings and *Not covered* bullets, through `census-findings.mjs` |
 | `coverage-stats.json` | `record.mjs --dry-run` (§6) | buckets from `dispatched` on |
 | `priors-routed.json` | `reconcile.mjs` (§3b) | `firstSeen`; every routed id must appear in `findings` once: `runjson.mjs` refuses to write a run that drops one or repeats one |
 | `findings.json` | orchestrator (§4) | `findings`, counts |

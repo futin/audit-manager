@@ -14,11 +14,12 @@ describe('meta API', () => {
   });
   afterEach(() => app.close());
 
-  it('reports projects root and the eight dimensions in order', async () => {
+  it('reports projects root and every dimension in order', async () => {
     const res = await request(app.getHttpServer()).get('/api/meta').expect(200);
     expect(res.body).not.toHaveProperty('version');
     expect(res.body.projectsRoot).toBe('/some/projects');
-    expect(res.body.dimensions).toEqual(['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security']);
+    expect(res.body.dimensions).toEqual(['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security', 'dependencies']);
+    expect(res.body.scriptDimensions).toEqual(['dependencies']);
   });
 
   it('serves the grade bands best first, as grade.mjs BANDS mapped to { letter, min }', async () => {

@@ -13,6 +13,7 @@ import path from "node:path";
 import {
   BACKFILL_RESERVE_LINES, CEILING_LINES, MAX_SHARDS, SAMPLE_FRACTION, SHARD_TARGET_LINES,
 } from "./budget.mjs";
+import { isScriptDim } from "./dimensions.mjs";
 import { writeWhole } from "./dispatch-facts.mjs";
 import { stableJson } from "./evidence-schema.mjs";
 import { gitSafe } from "./git.mjs";
@@ -39,13 +40,14 @@ export function budgetPolicy() {
 }
 
 /**
- * Whether `dim` is filed from the census alone (SKILL.md step 2): the tests dimension with no runner, no test file and no user override. true / false, or null
- * when only the unknown override decides (a legacy manifest). Every other dimension is never census-only.
+ * Whether `dim` is filed without an auditor (SKILL.md step 2): a script dimension always, and the tests dimension with no runner, no test file and no user
+ * override. true / false, or null when only the unknown override decides (a legacy manifest). Every other dimension is never census-only.
  * @param {object} census
  * @param {string} dim
  * @param {boolean | null | undefined} testsOverride true: the user named `tests`; false: it runs unnamed; null/undefined: unknown
  */
 export function censusOnlyOf(census, dim, testsOverride) {
+  if (isScriptDim(dim)) return true;
   if (dim !== "tests") return false;
   const tests = census?.tests;
   if (!tests || census.errors?.tests !== undefined) return false;
@@ -79,6 +81,7 @@ function reasonCode(reason) {
   if (reason === "coverage ledger scope differs") return "ledger_scope_differs";
   if (reason.startsWith("coverage ledger unreadable")) return "ledger_unreadable";
   if (reason === "quick tier") return "quick_tier";
+  if (reason === "script-filed") return "script_filed";
   if (reason.startsWith("census unavailable")) return "census_unavailable";
   return "other";
 }
