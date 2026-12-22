@@ -361,6 +361,17 @@ describe('the files list', () => {
     expect(currentFilesPage(window, { signal: 'stuck' }).items.map((i) => [i.path, i.signalReason])).toEqual([['stuck.ts', 'deferred_twice']]);
   });
 
+  it('gives a file stuck in two dimensions the reason of the newer audit', () => {
+    const picked = (n: number, dim: 'bugs' | 'security', bucket: string) =>
+      audit(n, {
+        files: { 'x.ts': 10 }, dims: { [dim]: ['x.ts'] },
+        edit: (rows) => rows.decisions.forEach((d) => (d.bucket = bucket)),
+      });
+    const found = files({ signal: 'stuck' }, picked(1, 'security', 'deferred'), picked(2, 'security', 'deferred'), picked(3, 'bugs', 'unread'),
+      picked(4, 'bugs', 'unread'));
+    expect(found.items.map((i) => i.signalReason)).toEqual(['unread_twice']);
+  });
+
   it('searches, pages and breaks ties by path', () => {
     const many = audit(1, { files: { 'src/b.ts': 5, 'src/a.ts': 5, 'lib/c.ts': 5 }, dims: { bugs: ['src/b.ts', 'src/a.ts', 'lib/c.ts'] } });
     expect(files({}, many).items.map((i) => i.path)).toEqual(['lib/c.ts', 'src/a.ts', 'src/b.ts']);

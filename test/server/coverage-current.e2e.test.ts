@@ -370,6 +370,27 @@ describe('lists and one file', () => {
   });
 });
 
+describe('a window cut by the row limit', () => {
+  it('resolves no key of an audit left out, on the file or its source', async () => {
+    upTo(2);
+    stageRun(1);
+    stageRun(2);
+    await boot({ rows: R });
+    for (const suffix of ['/file', '/file/source']) {
+      const answered = await Promise.all([1, 2].map(async (n) => (await get(`${suffix}?file=${uuid(n)}:1`)).status));
+      expect([suffix, ...answered]).toEqual([suffix, 404, 200]);
+    }
+  });
+
+  it('serves no source when not even the newest audit fits', async () => {
+    upTo(1);
+    stageRun(1);
+    await boot({ rows: R - 1 });
+    const res = await get(`/file/source?file=${uuid(1)}:1`);
+    expect([res.status, res.body.code]).toEqual([404, 'no-such-file']);
+  });
+});
+
 describe('the file routes', () => {
   const key = `${uuid(1)}:1`;
   const routes = ['/files', `/file?file=${key}`, `/file/source?file=${key}`];

@@ -134,7 +134,9 @@ export function currentFiles({ runs, dims }: WindowFacts): { files: CurrentFile[
 
   // A streak is over the audits that covered the dimension and must reach its newest, the one its files come from. An audit without evidence may have
   // covered it, so it stays in the sequence: between two of those it breaks the streak, newer than all of them it changes nothing.
-  for (const { dim, runId } of dimensions) {
+  // The dimension whose newest audit is newest comes last, so its reason is the one a repo row gives.
+  const position = (runId: string | null) => runs.findIndex((r) => r.runId === runId);
+  for (const { dim, runId } of [...dimensions].sort((a, b) => position(a.runId) - position(b.runId))) {
     const over = runs.filter((r) => r.state !== 'ingested' || covers(r, dim));
     for (const s of stuckSignals(over, dim)) {
       const found = files.get(s.path!);

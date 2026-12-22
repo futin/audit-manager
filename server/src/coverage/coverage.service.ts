@@ -129,28 +129,23 @@ export class CoverageService {
   async currentFile(context: WindowContext, query: FilePageQuery, signal?: AbortSignal): Promise<CoverageFile> {
     const sql = this.database();
     if (!sql) return { ...unread(query), ...UNSUPPORTED };
-    let named: { path: string } | null = null;
-    const refused: Cap['refused'] = async (t, contract, runs) => {
-      if (runs.some((r) => r.e === query.e)) named = await storedFile(t, contract, query.e, query.fileId);
-    };
-    const facts = await this.window(sql, context, signal, oneFile(query), { ...this.cap(), refused });
-    if (facts.tooLarge) {
-      // Assigned inside `refused`, which the compiler cannot follow.
-      const known = named as { path: string } | null;
-      if (!known) throw noSuchFile();
-      return { ...unread(query), ...tooLargeAnswer(facts.tooLarge), path: known.path };
-    }
+    const refusal = this.refusedFile(query);
+    const facts = await this.window(sql, context, signal, oneFile(query), { ...this.cap(), refused: refusal.refused });
+    if (facts.tooLarge) return refusal.answer(facts.tooLarge);
     const found = await this.work(() => this.aggregator.currentFile(facts, query, signal));
     if (!found) throw noSuchFile();
     return found;
   }
 
-  /** As `source`, for a version any audit of the window holds, from that audit's commit. No evidence row is loaded, so the row limit does not apply. */
+  /**
+   * As `source`, for a version any audit of the window holds, from that audit's commit. It loads no evidence row, but the row limit still says which audits
+   * the window holds; where not even the newest fits it holds none, and every key is a 404.
+   */
   async currentSource(context: WindowContext, key: { e: string; fileId: number }, signal?: AbortSignal): Promise<{ bytes: Uint8Array } | CoverageSource> {
     const sql = this.database();
     if (!sql) return { state: 'unsupported-schema', code: UNSUPPORTED.code };
     const { load, stored } = this.storedAt(key);
-    const facts = await this.window(sql, context, signal, load);
+    const facts = await this.window(sql, context, signal, load, this.cap());
     const run = facts.runs.find((r) => r.state === 'ingested' && r.evidence.run.e === key.e);
     const file = stored();
     if (!run || !file) throw noSuchFile();
@@ -172,20 +167,11 @@ export class CoverageService {
   ): Promise<CoverageFile> {
     const sql = this.database();
     if (!sql) return { ...unread(query), ...UNSUPPORTED };
-    // Over the limit nothing is loaded, but a key that names nothing is still a 404: one record says whether it does, and gives the path.
-    let named: { path: string } | null = null;
-    const refused: Cap['refused'] = async (t, contract, runs) => {
-      if (runs.some((r) => r.e === query.e)) named = await storedFile(t, contract, query.e, query.fileId);
-      // The anchor's own key while the anchor has no evidence names a known run, with no path to give.
-      else if (context.reports.find((r) => r.runId === context.runId)!.evidenceId === query.e) named = { path: '' };
-    };
-    const facts = await this.facts(sql, context, range, signal, oneFile(query), { ...this.cap(), refused });
-    if (facts.refused) {
-      // Assigned inside `refused`, which the compiler cannot follow.
-      const known = named as { path: string } | null;
-      if (!known) throw noSuchFile();
-      return { ...unread(query), ...tooLargeAnswer(facts.refused.tooLarge), path: known.path };
-    }
+    // The anchor's own key while the anchor has no evidence names a known run, with no path to give.
+    const anchorKey = context.reports.find((r) => r.runId === context.runId)!.evidenceId === query.e;
+    const refusal = this.refusedFile(query, anchorKey ? { path: '' } : null);
+    const facts = await this.facts(sql, context, range, signal, oneFile(query), { ...this.cap(), refused: refusal.refused });
+    if (facts.refused) return refusal.answer(facts.refused.tooLarge);
     const found = await this.work(() => this.aggregator.file(facts, filters, query, signal));
     return found ?? { ...unread(query), ...this.notIngested(context, facts, query.e) };
   }
@@ -208,6 +194,22 @@ export class CoverageService {
       return code ? { state: status, code } : { state: status };
     }
     return this.bytes(context, run.runId!, file, signal);
+  }
+
+  /**
+   * A one-file read over the row limit loads nothing, but a key that names nothing is still a 404: `refused` looks up the one record that says so and gives
+   * the path, `unseen` standing for it when the selection holds no evidence of the key's run; `answer` is for after the read.
+   */
+  private refusedFile(query: FilePageQuery, unseen: { path: string } | null = null) {
+    let named = unseen;
+    const refused: Cap['refused'] = async (t, contract, runs) => {
+      if (runs.some((r) => r.e === query.e)) named = await storedFile(t, contract, query.e, query.fileId);
+    };
+    const answer = (tooLarge: RangeTooLarge): CoverageFile => {
+      if (!named) throw noSuchFile();
+      return { ...unread(query), ...tooLargeAnswer(tooLarge), path: named.path };
+    };
+    return { refused, answer };
   }
 
   /** A load of no evidence row that looks up the key's file record when the selection holds its run; `stored` answers it once the read is over. */
