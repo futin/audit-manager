@@ -394,18 +394,18 @@ and the files list's credit column. The reads tile's tooltip says which of the t
    in the viewer, the rail or the strip. A line whose reads are all inferred (only with `confidence=both`) shows `~N×` and “inferred” in
    its tooltip. The five tints are theme tokens defined for every board theme, the count text at 4.5:1 or better on every cell, the
    hatched one included.
-5. **Source.** Line numbers, counts and tints work from the database alone. The code column comes from the server's `/file/source`
-   (read-only contract below): the server takes the repository from the registered row, the commit from the anchor report and the
-   relative path from the evidence database's file record, never from a client string, and reads the blob with `git cat-file blob
-   <commit>:<path>` on the read-only project mount. It runs git through the skill's `gitSafe` (fsmonitor, hooks, signatures and the repo's own
-   filter drivers off, `GIT_NO_LAZY_FETCH=1`); `cat-file` never recurses into submodules and never reads the working tree. It returns the bytes only when
-   their raw SHA-256 and length match the stored version, up to 2 MiB of UTF-8 text, with `Cache-Control: no-store`; otherwise a typed
-   state: `not-mounted`, `commit-missing`, `mismatch`, `too-large` or `binary`. Nothing is written, cached or persisted. The client renders
-   plain text, virtualizes long files and discards bytes on navigation; a source line above the file names the commit and path.
-   When the server returns no source, keep counts and tints and offer “Choose the repo folder” with a file picker fallback: read only the
-   selected relative file in the browser, compare its raw SHA-256 and length before rendering, no upload, no persisted handle; when the
-   picked bytes match another stored version of that path, offer to open that version. That fallback needs a secure context: outside one
-   (the plain-HTTP tailnet URL) show “Source preview needs localhost or HTTPS” instead of the picker. Line numbers and counts still work.
+5. **Source.** Line numbers, counts and tints work from the database alone. The code column comes from the server's `/file/source` (read-only contract below):
+   the server takes the repository from the registered row, the commit from the report of the run that holds the version (in a range that may be an older run
+   than the anchor) and the relative path from the evidence database's file record, never from a client string, and reads the blob with `git cat-file blob
+   <commit>:<path>` on the read-only project mount. It runs git through the skill's `gitSafe` (fsmonitor, hooks, signatures and the repo's own filter drivers
+   off, `GIT_NO_LAZY_FETCH=1`); `cat-file` never recurses into submodules and never reads the working tree. It returns the bytes only when their raw SHA-256
+   matches the stored version (the evidence tables hold no byte length; a version without a confirmed digest is a `mismatch`), up to 2 MiB of UTF-8 text, with
+   `Cache-Control: no-store`; otherwise a typed state: `not-mounted`, `commit-missing`, `mismatch`, `too-large` or `binary`. Nothing is written, cached or
+   persisted. The client renders plain text, virtualizes long files and discards bytes on navigation; a source line above the file names the commit and path.
+   When the server returns no source, keep counts and tints and offer “Choose the repo folder” with a file picker fallback: read only the selected relative
+   file in the browser, compare its raw SHA-256 before rendering, no upload, no persisted handle; when the picked bytes match another stored version of that
+   path, offer to open that version. That fallback needs a secure context: outside one (the plain-HTTP tailnet URL) show “Source preview needs localhost or
+   HTTPS” instead of the picker. Line numbers and counts still work.
 6. **Next run.** Always tied to the anchor, independent of history filters. Show assumptions, comparison status if available,
    seven totals, sharded charge, overlap, per-file transition and verification command. A prominent warning explains unavailable previews.
    The verification CLI is read-only and shows its result in the terminal. The board compares actual later plans only if stored inputs match.
@@ -422,7 +422,9 @@ and the files list's credit column. The reads tile's tooltip says which of the t
    (“An evidence update for this run is waiting to be ingested.” or “An evidence update for this run was rejected (<code>).”). In the
    header's pill and its missing-run line a pending or rejected run counts as missing, its day followed by “· waiting” or “· rejected”. “Anchor comparison
    unavailable” takes the place of the summary totals for a
-   range whose anchor has no evidence; the included and missing run counts stay.
+   range whose anchor has no evidence; the included and missing run counts stay. While it does, signals that name a file are counted and listed only with
+   `versions=all` (§5); signals about a whole or missing run stay. A range over the row limit (`range-too-large`, contract below) shows a notice in place of
+   everything below the header that names how many of the newest runs fit and offers that range; when none fits it says so and offers nothing.
 
 ### Read-only contract
 
@@ -440,10 +442,16 @@ Reject conflicting single-agent and shard selectors. Bind all values. Explicitly
 | `/file/source` | The selected version's bytes as `text/plain`, or a typed state (§6.5). Takes the file's version key only; never a path. |
 | `/next` | Anchor assumptions, decision totals, the count of picked files with no earlier ledger entry, the comparison with a later run when one matches (§6.6: its run id, match or differ, differing file count), filtered page of current → next transitions, shard and cause. |
 
-Return 400 on invalid filters, 404 on unknown row/run/file, 200 with typed missing, partial, pending, rejected, `unsupported-schema` or stale states for known
-runs,
+Return 400 on invalid filters, 404 on unknown row/run/file, 200 with typed missing, partial, pending, rejected, `unsupported-schema` or
+`range-too-large` states for known runs (stale is a state of the preview, not of the coverage),
 503 typed `busy`, `unavailable` or `not-configured` with retry guidance when the database is slow, down or not set up. A known run whose
 evidence package is waiting or rejected answers 200 typed `pending` or `rejected` (with its code). No data loss hidden as an empty success.
+At most two coverage reads run at once and eight wait, each with a deadline; past that the answer is `busy`. A read holds all its evidence rows in memory, so
+a request whose selected runs hold more than 200,000 of them loads none and answers 200 `range-too-large` with the rows counted, the limit, the number of
+runs selected and how many of the newest fit. The limit applies to every route that loads evidence rows, to a single run and to `versions=all`.
+A file version is named on the wire by `<evidenceId>:<fileId>`, resolved in the database among the row's own reports. `/next` takes the optional filters
+`dim`, `shard` (with `dim`) and `bucket` for its transitions; the range and history filters do not apply to it. A missing run is listed with its run id,
+round and report file name, each null when it is unknown or not a valid name.
 Default page size 100, max 250. Sort deterministically with path/version tie-breaks. Cancel stale client requests.
 The page limit covers files, events and ledger history. A version's bands come whole (at most twice its fragments plus one), because the
 tints, the rail and the jumps need the whole file.
@@ -457,7 +465,9 @@ process and evicts a UUID's entry whenever it applies a run, upgrade or round pa
 is never memoized.
 Execute expensive aggregation and source reads off the API event loop. Keep statements short and release clients.
 Measure a seeded 30-run history (1,000 files, 10,000 spans per run) and a 100,000-line file. Target warm summary under 2 s and
-first file-detail page under 500 ms on the developer machine. Record hardware, p95 over 20 reads, storage and peak memory before release.
+first file-detail page (`/file`) under 500 ms on the developer machine, for one run and for the largest range within the row limit; the 30-run range itself
+is refused quickly. (Changed 2026-12-22: unlimited, 30 such runs took about 15 s and up to 2 GB, and two at once crashed the server. The limit is about
+four runs of that size; precomputed totals per run, issue #281, would lift it.) Record hardware, p95 over 20 reads, storage and peak memory before release.
 
 ## 7. Release evidence
 
