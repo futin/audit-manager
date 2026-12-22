@@ -2,12 +2,12 @@ import { createHash } from 'node:crypto';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import type { CoverageRange, LoopOption, PackageState } from '../../../shared/coverage';
+import type { CoverageRange, LoopOption, PackageState, RangeTooLarge } from '../../../shared/coverage';
 import type { LoopRec } from '../../../shared/run-box';
 import type { Sql } from '../db/sql';
 import { type EvidenceSchemaModule, loadSkill, type Skill } from '../skill/skill';
 import { lstatOrNull, readRegular } from './ingest';
-import { evidenceRows, type LoopLink, loopLinks, type StoredRun, storedRuns } from './queries';
+import { countRows, evidenceRows, type LoopLink, loopLinks, type StoredRun, storedRuns } from './queries';
 import type { EvidenceRows, RunFacts, SelectedFacts } from './signals';
 
 /** From a registered row's reports to the facts the aggregation reads (audit-observability spec §3.3 step 5 and §5). */
@@ -177,13 +177,36 @@ export function packageStates(home: string, contract: EvidenceSchemaModule): Pac
  * The command the board shows, in the `$AUDIT` form of spec §4: the server does not know where the host's skill is installed. Offered whatever the preview's
  * status: the verification itself answers for an unavailable one, with the stored reasons.
  */
-const verification = (runs: RunFacts[]) => {
-  const anchor = runs.at(-1);
-  return anchor?.state === 'ingested' ? `node "$AUDIT/verify-preview.mjs" . --evidence ${anchor.evidence.run.e}` : null;
-};
+const verification = (anchor: StoredRun | undefined) => (anchor ? `node "$AUDIT/verify-preview.mjs" . --evidence ${anchor.e}` : null);
 
 /** How much of each matched run's evidence to read; all of it by default. */
 export type Load = (t: Sql, contract: EvidenceSchemaModule, runs: StoredRun[]) => Promise<Map<string, EvidenceRows>>;
+
+/** How many rows a load would take for one run, counted no further than `upTo`. */
+export type Size = (t: Sql, contract: EvidenceSchemaModule, run: StoredRun, upTo: number) => Promise<number>;
+/** The most evidence rows one read loads, and how its load is counted: whole runs by default. */
+export type Cap = { rows: number; size?: Size };
+
+const wholeRun: Size = (t, contract, run, upTo) => countRows(t, contract, run.e, upTo);
+
+/**
+ * Null while the selection is within the limit. Counted from the newest run back, so that the count stops at the first run that no longer fits and the
+ * ones after it are those that do. A slot without evidence costs nothing.
+ */
+async function overLimit(
+  t: Sql, contract: EvidenceSchemaModule, matched: (StoredRun | undefined)[], { rows: limit, size = wholeRun }: Cap
+): Promise<RangeTooLarge | null> {
+  let rows = 0;
+  for (let i = matched.length - 1; i >= 0; i--) {
+    const run = matched[i];
+    if (run) rows += await size(t, contract, run, limit - rows + 1);
+    if (rows > limit) return { rows, limit, runs: matched.length, fit: matched.length - 1 - i };
+  }
+  return null;
+}
+
+/** What is known of a selection too large to read: the runs without evidence are all `runs` then holds. */
+export type Refused = { tooLarge: RangeTooLarge; update: PackageState | null; parentSession: string | null };
 
 /**
  * The selected runs and their evidence, read in one read-only transaction that is over, its client released, when this resolves. Evidence joins a report
@@ -195,8 +218,9 @@ export async function readFacts(
   range: CoverageRange,
   states: PackageStates,
   local: LocalLoop[],
-  load: Load = evidenceRows
-): Promise<(SelectedFacts & { held: Held | null }) | null> {
+  load: Load = evidenceRows,
+  cap?: Cap
+): Promise<(SelectedFacts & { held: Held | null; refused: Refused | null }) | null> {
   const { evidence: contract, parseReportName } = await loadSkill();
   const read = await sql.tx(async (t) => {
     // One snapshot for every table of the read.
@@ -212,26 +236,35 @@ export async function readFacts(
     const matched = slots.map(({ report }) =>
       report ? stored.find((r) => r.e === report.evidenceId && r.run_id === report.runId && r.commit_sha === report.commit) : undefined
     );
-    const evidence = await load(t, contract, matched.filter((r) => r !== undefined));
-    return { loops, slots, evidence, matched };
+    // Before the load, in the same snapshot: what is counted is what would be read.
+    const tooLarge = cap ? await overLimit(t, contract, matched, cap) : null;
+    const evidence = tooLarge ? new Map<string, EvidenceRows>() : await load(t, contract, matched.filter((r) => r !== undefined));
+    return { loops, slots, evidence, matched, tooLarge };
   });
   if (!read) return null;
 
   let held: Held | null = null;
-  const runs = read.slots.map(({ report, round, file }, i): RunFacts => {
+  const runs = read.slots.flatMap(({ report, round, file }, i): RunFacts[] => {
     const found = read.matched[i];
     if (found) {
+      if (read.tooLarge) return [];
       // The last slot is the anchor, whose `held` is the one kept.
       held = { observedAt: found.observed_at, ledgerWritten: found.ledger_status === 'written' };
-      return { runId: report!.runId, state: 'ingested', evidence: read.evidence.get(found.e)!, update: states(found.e, held).update };
+      return [{ runId: report!.runId, state: 'ingested', evidence: read.evidence.get(found.e)!, update: states(found.e, held).update }];
     }
     held = null;
-    if (!report) return { runId: null, round, file, state: 'missing' };
+    if (!report) return [{ runId: null, round, file, state: 'missing' }];
     const waiting = report.evidenceId ? states(report.evidenceId).run : null;
-    return { runId: report.runId, round, file, ...(waiting ?? { state: 'missing' }) };
+    return [{ runId: report.runId, round, file, ...(waiting ?? { state: 'missing' }) }];
   });
+  const anchor = read.matched.at(-1);
+  const refused: Refused | null = read.tooLarge && {
+    tooLarge: read.tooLarge,
+    update: anchor ? states(anchor.e, { observedAt: anchor.observed_at, ledgerWritten: anchor.ledger_status === 'written' }).update : null,
+    parentSession: anchor?.parent_session ?? null
+  };
   const options: LoopOption[] = [...read.loops]
     .filter(([, rounds]) => rounds.some((r) => r.report?.runId === context.runId))
     .map(([loopId, rounds]) => ({ loopId, rounds: rounds.length }));
-  return { runs, loops: options, verificationCommand: verification(runs), held };
+  return { runs, loops: options, verificationCommand: verification(anchor), held, refused };
 }

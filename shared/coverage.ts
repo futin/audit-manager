@@ -58,7 +58,13 @@ export type NextQuery = PageQuery & { dim?: string; shard?: number; bucket?: Pla
 
 // ---- shared parts ---------------------------------------------------------------------------------------------------------------------------------
 
-export type CoverageStatus = 'ok' | 'partial' | 'missing' | 'pending' | 'rejected' | 'unsupported-schema';
+export type CoverageStatus = 'ok' | 'partial' | 'missing' | 'pending' | 'rejected' | 'unsupported-schema' | 'range-too-large';
+/**
+ * Why a range was not read: its evidence rows passed the server's limit. `rows` is how many were counted before the count stopped, a lower bound of what
+ * the range holds; `runs` is how many the request selected, runs without evidence included (they cost no row); `fit` is how many of the newest of those
+ * are within the limit, so `last=<fit>` is answered. 0 when the anchor run alone is over it.
+ */
+export type RangeTooLarge = { rows: number; limit: number; runs: number; fit: number };
 /** An evidence package naming an already ingested run that is still waiting, or was rejected. */
 export type PackageState = { state: 'pending' } | { state: 'rejected'; code: string };
 /**
@@ -225,6 +231,8 @@ export type CoverageSummary = {
   loops: LoopOption[];
   preview: PreviewSummary | null;
   verificationCommand: string | null;
+  /** Only with status `range-too-large`, and then there are no numbers. */
+  tooLarge?: RangeTooLarge;
 };
 
 export type FileRow = {
@@ -249,7 +257,13 @@ export type FileRow = {
   signalReason?: string;
 };
 
-export type CoverageFiles = Page<FileRow> & { status: CoverageStatus; code: string | null; sort: FileSort };
+export type CoverageFiles = Page<FileRow> & {
+  status: CoverageStatus;
+  code: string | null;
+  sort: FileSort;
+  /** Only with status `range-too-large`, and then the page is empty. */
+  tooLarge?: RangeTooLarge;
+};
 
 export type BandReader = { reader: string; occurrences: number };
 /**
@@ -305,6 +319,8 @@ export type CoverageFile = {
   bands: Band[];
   events: Page<FileEvent>;
   history: Page<LedgerHistoryEntry>;
+  /** Only with status `range-too-large`, and then there are no numbers. */
+  tooLarge?: RangeTooLarge;
 };
 
 /** `/file/source` states other than the bytes. */
@@ -346,4 +362,6 @@ export type CoverageNext = {
   comparison: { runId: string; result: 'match' | 'differ'; differingFiles: number } | null;
   transitions: Page<Transition>;
   verificationCommand: string | null;
+  /** Only with status `range-too-large`, and then there are no numbers. */
+  tooLarge?: RangeTooLarge;
 };

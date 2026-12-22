@@ -190,7 +190,7 @@ describe('a reader waiting at the gate', () => {
   const sql = {} as Sql;
 
   it('leaves the queue when its request is abandoned', async () => {
-    const gate = new ReadGate({ active: 1, waiting: 1, waitMs: 5_000, deadlineMs: 5_000 });
+    const gate = new ReadGate({ active: 1, waiting: 1, waitMs: 5_000, deadlineMs: 5_000, rows: 1_000 });
     let finish!: () => void;
     const first = gate.read(sql, () => new Promise<void>((r) => (finish = r)));
     const abort = new AbortController();

@@ -1,13 +1,13 @@
 import { Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 
 import type {
-  CoverageFile, CoverageFiles, CoverageFilters, CoverageNext, CoverageRange, CoverageSource, CoverageSummary
+  CoverageFile, CoverageFiles, CoverageFilters, CoverageNext, CoverageRange, CoverageSource, CoverageSummary, RangeTooLarge
 } from '../../../shared/coverage';
 import { ERROR_CODES } from '../../../shared/errors';
 import { DbService } from '../db/db.service';
 import { isReadTimeout, reason } from '../db/errors';
 import type { Sql } from '../db/sql';
-import { SKILL, type Skill } from '../skill/skill';
+import { type EvidenceSchemaModule, SKILL, type Skill } from '../skill/skill';
 import { AGGREGATOR, type Aggregator } from './aggregator';
 import type { FilePageQuery } from './file';
 import type { FilesPageQuery } from './files';
@@ -15,8 +15,12 @@ import { badFilter } from './filters';
 import { BusyError, Cancelled, DbFailure, ReadGate } from './gate';
 import { SummaryMemo } from './memo';
 import type { LaterRun, NextPageQuery } from './next';
-import { evidenceRows, ofFile, previewInputs, RUNS_ONLY, runsPlannedFrom, storedFile, type StoredFile } from './queries';
-import { type CoverageContext, type Load, type LocalLoop, packageStates, projectKeyOf, readFacts, roundsOf } from './reader';
+import {
+  countRows, evidenceRows, ofFile, previewInputs, RUNS_ONLY, runsPlannedFrom, storedFile, type StoredFile, type StoredRun
+} from './queries';
+import {
+  type Cap, type CoverageContext, type Load, type LocalLoop, packageStates, projectKeyOf, readFacts, roundsOf, type Size
+} from './reader';
 import { type FileRow, isConfirmed, type SelectedFacts } from './signals';
 
 /** The words the board shows for each 503; nothing of the failure itself leaves the server. */
@@ -40,6 +44,7 @@ const isDefault = (range: CoverageRange, f: CoverageFilters) =>
 
 const NOTHING = { runs: [], loops: [], verificationCommand: null };
 const UNSUPPORTED = { status: 'unsupported-schema', code: ERROR_CODES.dbUnsupportedSchema } as const;
+const tooLargeAnswer = (tooLarge: RangeTooLarge) => ({ status: 'range-too-large', code: ERROR_CODES.rangeTooLarge, tooLarge }) as const;
 
 /** A file answer with nothing read: the path is the database's to give, so there is none without it. */
 const unread = ({ e, fileId, offset, limit }: FilePageQuery): CoverageFile => ({
@@ -80,9 +85,17 @@ export class CoverageService {
     // The queue changes without the ingester, so its state is read again.
     if (e && kept) return { ...kept.summary, update: states(e, kept.held).update };
 
-    const facts = await this.read(sql, (s) => readFacts(s, context, range, states, local), signal);
+    const facts = await this.read(sql, (s) => readFacts(s, context, range, states, local, evidenceRows, this.cap()), signal);
     if (!facts) throw badFilter('That loop does not hold this run.');
     const summary = await this.work(() => this.aggregator.summarize(facts, filters, signal));
+    if (facts.refused) {
+      // Never memoized, and no usage that reads as a measured zero.
+      const { tooLarge, update, parentSession } = facts.refused;
+      return {
+        ...summary, ...tooLargeAnswer(tooLarge), update, parentSession, anchorRunId: context.runId,
+        usage: { ...summary.usage, partial: true }, allAttemptUsage: { ...summary.allAttemptUsage, partial: true }
+      };
+    }
     if (e && facts.runs.at(-1)?.state === 'ingested') this.memo.set(e, inputs, ticket, { summary, held: facts.held! });
     return summary;
   }
@@ -92,8 +105,9 @@ export class CoverageService {
   ): Promise<CoverageFiles> {
     const sql = this.database();
     if (!sql) return { ...(await this.work(() => this.aggregator.files(NOTHING, filters, query, signal))), ...UNSUPPORTED };
-    const facts = await this.facts(sql, context, range, signal);
-    return this.work(() => this.aggregator.files(facts, filters, query, signal));
+    const facts = await this.facts(sql, context, range, signal, evidenceRows, this.cap());
+    const page = await this.work(() => this.aggregator.files(facts, filters, query, signal));
+    return facts.refused ? { ...page, ...tooLargeAnswer(facts.refused.tooLarge) } : page;
   }
 
   async file(
@@ -103,7 +117,8 @@ export class CoverageService {
     if (!sql) return { ...unread(query), ...UNSUPPORTED };
     const load: Load = (t, contract, runs) =>
       evidenceRows(t, contract, runs, runs.some((r) => r.e === query.e) ? ofFile(contract, query.e, query.fileId) : NO_FILE);
-    const facts = await this.facts(sql, context, range, signal, load);
+    const facts = await this.facts(sql, context, range, signal, load, this.cap());
+    if (facts.refused) return { ...unread(query), ...tooLargeAnswer(facts.refused.tooLarge) };
     const found = await this.work(() => this.aggregator.file(facts, filters, query, signal));
     return found ?? { ...unread(query), ...this.notIngested(context, facts, query.e) };
   }
@@ -160,33 +175,51 @@ export class CoverageService {
     let later: LaterRun | null = null;
     const load: Load = async (t, contract, runs) => {
       const rows = await evidenceRows(t, contract, runs);
-      const [anchor] = runs;
-      const digest = anchor ? await previewInputs(t, contract, anchor.e) : null;
-      if (!digest) return rows;
-      const after = context.reports
-        .slice(context.reports.findIndex((r) => r.runId === context.runId) + 1)
-        .filter((r) => r.evidenceId && r.evidenceId !== anchor.e);
-      const planned = await runsPlannedFrom(
-        t, contract, after.map((r) => r.evidenceId!), projectKeyOf(context.repo, context.scope), context.scope, digest
-      );
-      // Report order, not query order, decides which is the earliest; evidence joins a report as everywhere else.
-      for (const report of after) {
-        const run = planned.find((r) => r.e === report.evidenceId && r.run_id === report.runId && r.commit_sha === report.commit);
-        if (!run) continue;
-        later = { runId: report.runId, evidence: (await evidenceRows(t, contract, [run], PLAN_ONLY)).get(run.e)! };
-        break;
-      }
+      const found = runs[0] && (await this.plannedLike(t, contract, context, runs[0]));
+      if (found) later = { runId: found.runId, evidence: (await evidenceRows(t, contract, [found.run], PLAN_ONLY)).get(found.run.e)! };
       return rows;
     };
-    const facts = await this.facts(sql, context, {}, signal, load);
+    // The later run's plan is loaded beside the anchor, so it counts against the same limit.
+    const size: Size = async (t, contract, run, upTo) => {
+      const own = await countRows(t, contract, run.e, upTo);
+      const found = own < upTo ? await this.plannedLike(t, contract, context, run) : null;
+      return found ? own + (await countRows(t, contract, found.run.e, upTo - own, PLAN_ONLY)) : own;
+    };
+    const facts = await this.facts(sql, context, {}, signal, load, this.cap(size));
+    if (facts.refused) {
+      const empty = await this.work(() => this.aggregator.next(NOTHING, null, query, signal));
+      return { ...empty, ...tooLargeAnswer(facts.refused.tooLarge), verificationCommand: facts.verificationCommand };
+    }
     return this.work(() => this.aggregator.next(facts, later, query, signal));
   }
 
+  /** The earliest report after the anchor's whose run was planned from the inputs the anchor's preview was planned from. */
+  private async plannedLike(t: Sql, contract: EvidenceSchemaModule, context: CoverageContext, anchor: StoredRun) {
+    const digest = await previewInputs(t, contract, anchor.e);
+    if (!digest) return null;
+    const after = context.reports
+      .slice(context.reports.findIndex((r) => r.runId === context.runId) + 1)
+      .filter((r) => r.evidenceId && r.evidenceId !== anchor.e);
+    const planned = await runsPlannedFrom(
+      t, contract, after.map((r) => r.evidenceId!), projectKeyOf(context.repo, context.scope), context.scope, digest
+    );
+    // Report order, not query order, decides which is the earliest; evidence joins a report as everywhere else.
+    for (const report of after) {
+      const run = planned.find((r) => r.e === report.evidenceId && r.run_id === report.runId && r.commit_sha === report.commit);
+      if (run) return { runId: report.runId, run };
+    }
+    return null;
+  }
+
+  private cap(size?: Size): Cap {
+    return { rows: this.gate.rows, size };
+  }
+
   /** The selected facts, read for one request; a loop that does not hold the anchor is a 400. */
-  private async facts(sql: Sql, context: CoverageContext, range: CoverageRange, signal?: AbortSignal, load?: Load) {
+  private async facts(sql: Sql, context: CoverageContext, range: CoverageRange, signal?: AbortSignal, load?: Load, cap?: Cap) {
     const local: LocalLoop[] = this.skill.launch.listLoops(context.home, context.repo);
     const states = packageStates(context.home, this.skill.evidence);
-    const facts = await this.read(sql, (s) => readFacts(s, context, range, states, local, load), signal);
+    const facts = await this.read(sql, (s) => readFacts(s, context, range, states, local, load, cap), signal);
     if (!facts) throw badFilter('That loop does not hold this run.');
     return facts;
   }

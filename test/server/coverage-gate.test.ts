@@ -22,7 +22,7 @@ function fakeSql(ended: string[] = []): Sql {
   return sql;
 }
 
-const limits = (over: Partial<ReadLimits> = {}): ReadLimits => ({ active: 2, waiting: 8, waitMs: 60_000, deadlineMs: 60_000, ...over });
+const limits = (over: Partial<ReadLimits> = {}): ReadLimits => ({ active: 2, waiting: 8, waitMs: 60_000, deadlineMs: 60_000, rows: 1_000, ...over });
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 /** Reads that stay open until released, noting the order they started in. */

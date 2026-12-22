@@ -80,6 +80,23 @@ export async function evidenceRows(t: Sql, c: EvidenceSchemaModule, runs: Stored
   return out;
 }
 
+/**
+ * How many rows `evidenceRows` would load of run `e` under `only`, counted no further than `upTo`: the scan ends there, so a run far over a limit costs no
+ * more than one just over it.
+ */
+export async function countRows(t: Sql, c: EvidenceSchemaModule, e: string, upTo: number, only?: Narrowing): Promise<number> {
+  const rows = Object.keys(TABLES).map((table) => {
+    const narrow = only?.where[table as keyof typeof TABLES];
+    return `SELECT 1 FROM ${c.qualified(table)} WHERE e = ANY($1)${narrow ? ` AND ${narrow}` : ''}`;
+  });
+  const params = [[e], ...(only?.params ?? [])];
+  const found = await t.query<{ n: string | number }>(
+    `SELECT count(*) AS n FROM (${rows.join(' UNION ALL ')} LIMIT $${params.length + 1}) AS counted`,
+    [...params, upTo]
+  );
+  return Number(found.rows[0].n);
+}
+
 export type Narrowing = { where: Partial<Record<keyof typeof TABLES, string>>; params: unknown[] };
 
 /**

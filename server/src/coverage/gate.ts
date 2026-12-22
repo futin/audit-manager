@@ -4,7 +4,7 @@ import type { Sql } from '../db/sql';
 
 /** Admission of the coverage reads to the shared pool, and the one place their failures are told apart. */
 
-export type ReadLimits = { active: number; waiting: number; waitMs: number; deadlineMs: number; now?: () => number };
+export type ReadLimits = { active: number; waiting: number; waitMs: number; deadlineMs: number; rows: number; now?: () => number };
 export const READ_LIMITS = Symbol('READ_LIMITS');
 
 export const DEFAULT_LIMITS: ReadLimits = {
@@ -14,7 +14,12 @@ export const DEFAULT_LIMITS: ReadLimits = {
   // As long as the pool itself waits for a client: past it the board does better to retry than to hang.
   waitMs: 5_000,
   // Three statement timeouts, far above a healthy 50-run read; it caps what a dozen slow statements could add up to.
-  deadlineMs: 15_000
+  deadlineMs: 15_000,
+  // The most evidence rows one read loads (RangeTooLarge in shared/coverage.ts): a read holds them all in memory, its time grows with them, and `active`
+  // reads do so at once. Measured on test/coverage-benchmark.mjs's data (M1 Max, PostgreSQL 17, a busy machine) against p95 targets of 2 s for the summary
+  // and 0.5 s for one file's detail page, with two reads at once in a 1.5 GB server. At 235,439 rows (5 runs) the summary took 1.25 s and the file page
+  // 0.33 s; at 282,525 rows the two reads drove the server past 1.9 GB. Memory is the tightest: below the limit it peaked anywhere from 0.7 to 1.55 GB.
+  rows: 200_000
 };
 
 /** No slot in time, or the read ran past its deadline: retry shortly. */
@@ -86,6 +91,11 @@ export class ReadGate {
 
   constructor(@Optional() @Inject(READ_LIMITS) limits?: ReadLimits) {
     this.limits = limits ?? DEFAULT_LIMITS;
+  }
+
+  /** The row limit of one read. */
+  get rows(): number {
+    return this.limits.rows;
   }
 
   async read<T>(sql: Sql, fn: (sql: Sql) => Promise<T>, signal?: AbortSignal): Promise<T> {

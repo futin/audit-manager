@@ -16,6 +16,7 @@ export const ERROR_CODES = {
   dbUnsupportedSchema: 'unsupported-schema',
   // The coverage routes.
   dbBusy: 'busy',
+  rangeTooLarge: 'range-too-large',
   noSuchFile: 'no-such-file',
   badFilter: 'invalid-filter'
 } as const;
