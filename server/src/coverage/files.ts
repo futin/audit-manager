@@ -148,9 +148,8 @@ const SORTS: Record<FileSort, (a: Counted, b: Counted) => number> = {
 
 export function filesPage(facts: SelectedFacts, filters: CoverageFilters, query: FilesPageQuery): CoverageFiles {
   const { ingested, anchor, comparable, missing, status, code } = frame(facts, filters);
-  // A signal is counted from whatever evidence there is, also while the anchor cannot be compared.
-  const selection = select(comparable || query.signal ? ingested : [], anchor, filters);
-  const listed = comparable ? versions(selection.scope, ingested, filters, missing.length > 0) : [];
+  const selection = select(comparable ? ingested : [], anchor, filters);
+  const listed = versions(selection.scope, ingested, filters, missing.length > 0);
   const found = query.signal && displayed(signals(facts), filters, anchor, listedBy(filters, anchor)).filter((s) => s.code === query.signal);
   const named = found ? namedBy(found, listed, selection, ingested, filters, missing.length > 0) : null;
   const reasons = new Map(named?.map((n) => [n.row, n.reason]));

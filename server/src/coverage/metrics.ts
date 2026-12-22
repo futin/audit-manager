@@ -306,12 +306,17 @@ export function listedBy(filters: CoverageFilters, anchor: Ingested | null): (pa
   return (path, sha) => sha === null || keys.has(`${path}\0${sha}`);
 }
 
-/** The signals the header filters and the version mode leave; one about a whole run, or not attributable to one shard, stays. */
+/**
+ * The signals the header filters and the version mode leave; one about a whole run, or not attributable to one shard, stays. While the anchor has no
+ * evidence, a signal naming a file is earlier history, which only every-version mode shows.
+ */
 export function displayed(found: Signal[], filters: CoverageFilters, anchor: Ingested | null, listed: ReturnType<typeof listedBy>): Signal[] {
   const agent = filters.agent === undefined ? null : anchor?.evidence.agents.find((a) => a.agent_id === filters.agent);
   const dim = agent ? (agent.dim ?? undefined) : filters.dim;
   const shard = agent ? shardOf(agent) : filters.shard;
+  const history = anchor !== null || filters.versions === 'all';
   return found.filter((s) => {
+    if (!history && s.path !== null) return false;
     if (dim !== undefined && s.dim !== null && s.dim !== dim) return false;
     if (shard !== undefined && s.shard !== null && s.shard !== shard) return false;
     if (filters.agent !== undefined && s.agentId !== null && s.agentId !== filters.agent) return false;

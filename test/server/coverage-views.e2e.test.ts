@@ -391,3 +391,27 @@ describe('comparison of real plans', () => {
     expect(body.comparison).toEqual({ runId: runId(2), result: 'match', differingFiles: 0 });
   });
 });
+
+describe('file signals while the anchor has no evidence', () => {
+  const loopId = '20261204T090000-bugs-abc1234';
+
+  it.each(['last=2', `loop=${loopId}`])('are earlier history, shown only with every version, under ?%s', async (range) => {
+    mkdirSync(join(home, 'improve', loopId), { recursive: true });
+    const rounds = [1, 2].map((n) => ({ n, run: `2026-12-0${n}-audit.json` }));
+    writeFileSync(join(home, 'improve', loopId, 'loop.json'), JSON.stringify({ schema: 1, repo, rounds }));
+    // Run 1 leaves `src/b.js` assigned and unread; run 2, the anchor, has no evidence.
+    stageRun(1);
+    await boot();
+    const signal = async (query: string, code: 'assigned_no_read' | 'missing_evidence') => {
+      const summary = await answer<CoverageSummary>(2, `?${query}`);
+      const list = await files(2, `?${query}&signal=${code}`);
+      return [summary.signals[code], list.total];
+    };
+    expect(await signal(range, 'assigned_no_read')).toEqual([0, 0]);
+    // The missing run itself still counts; it names no file.
+    expect(await signal(range, 'missing_evidence')).toEqual([1, 0]);
+    expect((await files(2, `?${range}`)).total).toBe(0);
+    expect(await signal(`${range}&versions=all`, 'assigned_no_read')).toEqual([1, 1]);
+    expect(await signal(`${range}&versions=all`, 'missing_evidence')).toEqual([1, 0]);
+  });
+});
