@@ -3,20 +3,26 @@
 //
 //   node test/coverage-benchmark.mjs
 //
-// It builds the server, then runs its own Compose project (am-bench-<random>: own containers, volumes and image) over a temporary AM_HOME and projects
-// root, with `db` and the COMPILED server (`node dist/server/src/main.js`, so the coverage worker pool is the real one). The server runs in its container
-// and not on the host: it reaches `db` over the Compose network and reads the mounted trees as the board does, and `db` publishes no port. Thirty runs of
-// one repo are inserted straight into the database with COPY, each with 1,001 files (one of 100,000 lines), 10,000 events, event_files and spans.
+// It builds the server and runs its own Compose project (am-bench-<random>: own containers, volumes and image) over a temporary AM_HOME and projects root.
+// Thirty runs of one repo are inserted straight into the database with COPY, each with 1,001 files (one of 100,000 lines), 10,000 events, event_files and
+// spans. Two phases, so that it fits beside other projects on a small Docker VM:
 //
-// WARNING: the reads over all 30 runs take about 2 GB of server memory. On a 6 GiB Docker VM shared with other projects the kernel has OOM-killed another
-// project's container during a run: stop what must not die, or give the VM more memory, first. The server container is capped at 3 GiB with an old space
-// of 2240 MiB (what Node took uncapped on that VM), which bounds its own share only. A crash of it is counted and the run goes on.
+//   1. Timings. Only `db` runs in Docker (capped at 768 MiB), published on a free loopback port by this script's own override file. The COMPILED server
+//      (`node dist/server/src/main.js`, so the coverage worker pool is the real one) runs on the host with 512 MiB of old space in each of its isolates (the
+//      main one and two workers each get the flag); its RSS is sampled and the run fails above 1.6 GB. Every query crosses Docker's port forwarding, so the
+//      timings err on the slow side; the printed round trip says by how much for one statement.
+//   2. The proofs that need the image (`/file/source` through the read-only mount, the image's git), with the server in a container capped at 512 MiB,
+//      after the host server has stopped. They read no evidence rows.
 //
-// It prints the environment, the timings of 20 warm samples per request (measured from the host, the whole body read, through Docker's published port),
-// the event loop's delay, memory, sizes and the query plans of the slowest request, then proves the refusals on real PostgreSQL: statement timeout, the
-// read gate under 20 parallel requests, numbers for bigint columns and every state of `/file/source` through the read-only mount. Everything is torn down
-// at the end. Exit 0 passes, 1 means a missed target or a failed proof, 3 means Docker is not available.
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+// Before each phase it refuses to start unless the Docker VM has the sum of that phase's limits plus 512 MiB available. While it runs it reads the VM's
+// available memory every second and tears its own project down when that falls under 300 MiB. It touches no other project, and fails if any other
+// container was started, stopped or restarted meanwhile.
+//
+// It prints the environment, the timings of 20 warm samples per request (the whole body read), the refusal of a range over the row limit, two reads at
+// once at the limit, the event loop's delay, memory, sizes and the query plans of the slowest request, then proves the refusals on real PostgreSQL:
+// statement timeout, the read gate under 20 parallel requests, numbers for bigint columns and every state of `/file/source`. Everything is torn down at the
+// end. Exit 0 passes, 1 means a missed target or a failed proof, 2 means too little memory to start, 3 means Docker is not available.
+import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import fs from "node:fs";
@@ -44,30 +50,45 @@ const EVENTS = 10_000;
 const DIMS = ["architecture", "tests", "docs", "bugs", "security"];
 const SHARDS = 4;
 const SAMPLES = 20;
+// The p95 targets: the summary, and the first page of one file's detail (`/file`). The list routes and the refusals are timed and printed only.
 const TARGET_SUMMARY_MS = 2_000;
 const TARGET_FILE_MS = 500;
-// The gate is proved on reads that fit in memory two at a time; whether two over all runs do is its own check.
+// The gate is proved on ranges of this many runs, or the most the row limit allows when that is fewer.
 const GATE_RUNS = 5;
+const MAX_RSS = 1.6e9;
+const HOST_HEAP_MB = 512;
+const DB_MB = 768;
+const SERVER_MB = 512;
+const RESERVE_MB = 512;
+const WATCHDOG_MB = 300;
+// Already on this machine for the client image's build; it only ever reads /proc/meminfo here.
+const PROBE_IMAGE = "node:22-alpine";
 
 // ---- Compose --------------------------------------------------------------------------------------------------------------------------------------
 
 fs.mkdirSync(HOME, { mode: 0o700 });
 fs.mkdirSync(PROJECTS);
-// The compiled entry instead of the watch mode; the base compose file stays as it is.
-fs.writeFileSync(
-  OVERRIDE,
-  'services:\n  server:\n    command: ["node", "--max-old-space-size=2240", "dist/server/src/main.js"]\n    mem_limit: 3g\n    memswap_limit: 3g\n',
-);
-const env = { ...process.env, AM_HOME: HOME, AM_PROJECTS_ROOT: PROJECTS };
-delete env.AM_PG_PASSWORD;
+const env = { ...process.env, AM_HOME: HOME, AM_PROJECTS_ROOT: PROJECTS, AM_PG_PASSWORD: randomBytes(12).toString("hex") };
 const composeArgs = (args) => ["compose", "-p", PROJECT, "-f", path.join(ROOT, "docker-compose.yml"), "-f", OVERRIDE, ...args];
+/** `db` published for the host server, and the compiled entry instead of the watch mode for the image proofs; the base compose file stays as it is. */
+const override = (dbPort) =>
+  fs.writeFileSync(
+    OVERRIDE,
+    `services:
+  db:
+    mem_limit: ${DB_MB}m
+    memswap_limit: ${DB_MB}m
+    ports: ["127.0.0.1:${dbPort}:5432"]
+  server:
+    command: ["node", "--max-old-space-size=384", "dist/server/src/main.js"]
+    mem_limit: ${SERVER_MB}m
+    memswap_limit: ${SERVER_MB}m
+`,
+  );
 const compose = (args, opts = {}) =>
   execFileSync("docker", composeArgs(args), { cwd: ROOT, env, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"], maxBuffer: 256 * 1024 * 1024, ...opts });
 const PSQL = ["exec", "-T", "db", "psql", "-U", "audit_manager", "-d", "audit_manager", "-v", "ON_ERROR_STOP=1", "-At"];
 const psql = (query) => compose([...PSQL, "-c", query]).trim();
-/** A Node script in the server container, with the server's own modules and database; its last line of output is its JSON answer. */
-const inServer = (fn, arg) =>
-  JSON.parse(compose(["exec", "-T", "server", "node", "-"], { input: `(${fn})(${JSON.stringify(arg)});`, timeout: 300_000 }).trim().split("\n").pop());
 const serverLogs = () => compose(["logs", "--no-color", "server"]);
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -91,6 +112,78 @@ const freePort = () =>
     });
     s.on("error", reject);
   });
+
+// ---- the machine ----------------------------------------------------------------------------------------------------------------------------------
+
+const docker = (...args) => execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+const probeArgs = (name, script) => ["run", "--rm", "--name", `${PROJECT}-${name}`, "--memory", "32m", PROBE_IMAGE, "sh", "-c", script];
+const availableMb = () => Number(docker(...probeArgs("probe", "cat /proc/meminfo")).match(/MemAvailable:\s+(\d+) kB/)[1]) / 1024;
+
+class TooLittleMemory extends Error {}
+function precheck(phase, limitsMb) {
+  const free = availableMb();
+  const needed = limitsMb + RESERVE_MB;
+  console.log(`# memory before ${phase}: ${free.toFixed(0)} MiB available in the VM, ${needed} MiB needed (${limitsMb} of limits + ${RESERVE_MB})`);
+  if (free < needed) throw new TooLittleMemory(`${phase}: ${free.toFixed(0)} MiB available, ${needed} MiB needed; nothing was started`);
+}
+
+/** Every container that is not this run's, with what would change had it been started, stopped or restarted. */
+const others = () =>
+  docker("ps", "-a", "-q")
+    .split("\n")
+    .filter(Boolean)
+    .map((id) => docker("inspect", id, "--format", "{{.Name}} {{.State.Status}} {{.State.StartedAt}}").slice(1))
+    .filter((line) => !line.startsWith(PROJECT))
+    .sort();
+
+let watcher = null;
+let lowest = Infinity;
+/** One small container of our own that prints the VM's available memory every second. */
+function watchMemory() {
+  watcher = spawn("docker", probeArgs("watch", "while true; do grep MemAvailable /proc/meminfo; sleep 1; done"), { stdio: ["ignore", "pipe", "ignore"] });
+  watcher.stdout.on("data", (d) => {
+    for (const [, kb] of String(d).matchAll(/MemAvailable:\s+(\d+)/g)) {
+      lowest = Math.min(lowest, kb / 1024);
+      if (kb / 1024 >= WATCHDOG_MB) continue;
+      console.error(`not ok - the VM has ${(kb / 1024).toFixed(0)} MiB available: stopping this run's project`);
+      teardown();
+      process.exit(1);
+    }
+  });
+}
+
+let server = null;
+let serverOutput = "";
+let serverDied = null;
+let peakRss = 0;
+let sampler = null;
+/** The compiled server as a child process, its RSS sampled ten times a second. */
+async function startHostServer(dbPort) {
+  server = spawn(process.execPath, [`--max-old-space-size=${HOST_HEAP_MB}`, "dist/server/src/main.js"], {
+    cwd: ROOT,
+    env: {
+      PATH: process.env.PATH, HOME, AM_HOME: HOME, AM_PROJECTS_ROOT: PROJECTS, PORT: env.AM_API_PORT, HOST: "127.0.0.1", AM_AGENTS_URL: "http://127.0.0.1:1",
+      AM_PG_URL: `postgres://audit_manager@127.0.0.1:${dbPort}/audit_manager`, PGPASSWORD: env.AM_PG_PASSWORD,
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const keep = (d) => (serverOutput = (serverOutput + d).slice(-200_000));
+  server.stdout.on("data", keep);
+  server.stderr.on("data", keep);
+  server.on("exit", (code, signal) => (serverDied = `code ${code}, signal ${signal}`));
+  sampler = setInterval(() => {
+    if (!serverDied) execFile("ps", ["-o", "rss=", "-p", String(server.pid)], (err, out) => err || (peakRss = Math.max(peakRss, Number(out) * 1024)));
+  }, 100);
+  await waitFor("the server's schema", () => serverOutput.includes("evidence database is ready"));
+}
+async function stopHostServer() {
+  clearInterval(sampler);
+  if (!server || serverDied) return;
+  const gone = once(server, "exit");
+  server.kill("SIGTERM");
+  await gone;
+}
+const mb = (bytes) => `${(bytes / 1e6).toFixed(0)} MB`;
 
 // ---- the seed -------------------------------------------------------------------------------------------------------------------------------------
 
@@ -396,28 +489,16 @@ function poller() {
   };
 }
 
-const restarts = () =>
-  Number(execFileSync("docker", ["inspect", compose(["ps", "-a", "-q", "server"]).trim(), "--format", "{{.RestartCount}}"], { encoding: "utf8" }));
-/** After a crash: Docker restarts the server, which is ready once it answers from the database again. */
-const serverBack = (probe) => waitFor("the server to be back", async () => (await timed(probe)).status === 200, 180_000, 1000);
-
 /**
- * Two unmeasured requests, then the samples, one at a time. A refused one is counted and still timed: it is what the board would have got. One the server
- * never answered (it died) is counted and not timed, and the next waits for the restart.
+ * Two unmeasured requests, then the samples, one at a time. A 503 is counted and still timed: it is what the board would have got. A server that died
+ * fails the run.
  */
-async function measure(url, probe) {
+async function measure(url) {
   const times = [];
   const refused = {};
   let size = 0;
   for (let i = -2; i < SAMPLES; i++) {
-    let r;
-    try {
-      r = await timed(url);
-    } catch {
-      refused["no answer"] = (refused["no answer"] ?? 0) + 1;
-      await serverBack(probe);
-      continue;
-    }
+    const r = await timed(url);
     if (r.status === 200) size = r.bytes.length;
     else if (r.status !== 503) throw new Error(`${url}: ${r.status} ${r.bytes.toString().slice(0, 200)}`);
     if (i < 0) continue;
@@ -434,19 +515,14 @@ const check = (label, ok, detail = "") => {
 };
 const same = (label, actual, expected) => check(label, JSON.stringify(actual) === JSON.stringify(expected), `${JSON.stringify(actual)}`);
 
-const serverMemory = () => {
-  const status = compose(["exec", "-T", "server", "cat", "/proc/1/status"]);
-  return { peak: status.match(/VmHWM:\s+(\d+ kB)/)[1], now: status.match(/VmRSS:\s+(\d+ kB)/)[1] };
-};
-
-/** In the server container: the reads of one request through the server's own reader, each followed by its EXPLAIN. */
-async function explain({ context, range, fileKey }) {
-  const require = (file) => module.require(`/app/dist/server/src/${file}`);
+/** A child of the compiled build: the reads of one request through the server's own reader, each followed by its EXPLAIN. */
+async function explain({ root, context, range, fileKey, limit }) {
+  const require = (file) => module.require(`${root}/dist/server/src/${file}`);
   const { pgSql } = require("db/sql");
   const { evidenceRows, ofFile, RUNS_ONLY } = require("coverage/queries");
   const { packageStates, readFacts } = require("coverage/reader");
   const { loadContract } = require("coverage/evidence-db");
-  const { Pool } = module.require("/app/node_modules/pg");
+  const { Pool } = module.require(`${root}/node_modules/pg`);
   const pool = new Pool({ connectionString: process.env.AM_PG_URL });
   const sql = pgSql(pool);
   const contract = await loadContract();
@@ -472,7 +548,7 @@ async function explain({ context, range, fileKey }) {
     const [e, fileId] = fileKey.split(":");
     load = (t, c, runs) => evidenceRows(t, c, runs, ofFile(c, e, Number(fileId)));
   }
-  await readFacts(explained, context, range, packageStates(context.home, contract), [], load);
+  await readFacts(explained, context, range, packageStates(context.home, contract), [], load, { rows: limit });
   await pool.end();
   console.log(JSON.stringify(plans));
 }
@@ -510,8 +586,8 @@ async function proveTimeout(repo) {
   same("the pool stays usable after six timed-out reads", after, [200, 200, 200, 200, 200, 200]);
 }
 
-async function proveGate(repo) {
-  console.log(`\n## Read gate: 20 parallel requests over ${GATE_RUNS} runs, an ingest beside them`);
+async function proveGate(repo, runs) {
+  console.log(`\n## Read gate: 20 parallel requests over ${runs} runs, an ingest beside them`);
   const e = uuid(900);
   const facts = {
     runs: [{ e, run_id: "20261201T090000-abc1234", scope: ".", commit_sha: "abc123" }],
@@ -532,7 +608,7 @@ async function proveGate(repo) {
     }
     watch.stdin.end();
   })();
-  const requests = Array.from({ length: 20 }, () => timed(coverage(repo, runIdOf(RUNS), `?last=${GATE_RUNS}`)));
+  const requests = Array.from({ length: 20 }, () => timed(coverage(repo, runIdOf(RUNS), `?last=${runs}`)));
   stagePackage(HOME, { kind: "run", name: `run-${e}`, projectKey: projectKey(repo, "."), scope: ".", facts });
   const answers = await Promise.all(requests);
   polling = false;
@@ -549,7 +625,7 @@ async function proveGate(repo) {
   check("never more than the gate's two reads in the database", most >= 1 && most <= 2, `${most}`);
   await waitFor("the staged run to be ingested", () => psql(`SELECT count(*) FROM evidence.runs WHERE e = '${e}'`) === "1", 60_000);
   same("the ingest beside them did not fail", [listPackages(HOME).pending.map((p) => p.name).includes(`run-${e}`), listPackages(HOME).rejected.map((p) => p.name ?? p)
-    .filter((n) => String(n).includes(e)), serverLogs().includes(`run-${e} rejected`)], [false, [], false]);
+    .filter((n) => String(n).includes(e)), serverOutput.includes(`run-${e} rejected`)], [false, [], false]);
   same("the API answers again afterwards", (await timed(coverage(repo, runIdOf(RUNS), "?last=1"))).status, 200);
 }
 
@@ -603,14 +679,18 @@ async function proveSource(repo, states, big) {
   }
 }
 
-async function proveTwoLargeReads(repo) {
-  console.log(`\n## Two reads over all ${RUNS} runs at once, what the gate admits`);
-  const before = restarts();
-  const answers = await Promise.all(
-    [1, 2].map(() => timed(coverage(repo, runIdOf(RUNS), `?last=${RUNS}`)).then((r) => `${r.status} after ${ms(r.ms)}`, (e) => `no answer (${e.message})`)),
-  );
-  await serverBack(coverage(repo, runIdOf(RUNS), "?last=1"));
-  check("the server survives them", restarts() === before, `${answers.join("; ")}; restarts ${restarts() - before}`);
+/** What the gate admits at once, both at the largest range the limit allows; five times over. */
+async function proveTwoReads(repo, runs) {
+  console.log(`\n## Two summaries over ${runs} runs at once, what the gate admits`);
+  const answers = [];
+  for (let i = 0; i < 5; i++) {
+    answers.push(...(await Promise.all([1, 2].map(() => json(coverage(repo, runIdOf(RUNS), `?last=${runs}`)).then(
+      (r) => [r.status, r.body.status],
+      (e) => ["no answer", e.message],
+    )))));
+  }
+  check("both of every pair answer with their numbers", answers.every(([code, status]) => code === 200 && status !== "range-too-large"), JSON.stringify(answers[0]));
+  check("the server survives them", serverDied === null, serverDied ?? "alive");
 }
 
 // ---- main -----------------------------------------------------------------------------------------------------------------------------------------
@@ -620,72 +700,80 @@ async function main() {
   execFileSync("pnpm", ["run", "build:server"], { cwd: ROOT, stdio: "ignore" });
   env.AM_API_PORT = String(await freePort());
   base = `http://127.0.0.1:${env.AM_API_PORT}`;
+  const dbPort = await freePort();
+  override(dbPort);
+  precheck("the timings", DB_MB);
+  watchMemory();
 
   const started = performance.now();
   const bench = seedRepo();
   const states = seedStates();
   register([bench.repo, states.repo, states.plain]);
-  compose(["build", "server"], { stdio: ["ignore", "ignore", "pipe"] });
   compose(["up", "-d", "db"]);
   await waitFor("the database", () => compose(["exec", "-T", "db", "pg_isready", "-h", "127.0.0.1", "-U", "audit_manager"]).includes("accepting"));
-  compose(["up", "-d", "server"]);
-  await waitFor("the server's schema", () => serverLogs().includes("evidence database is ready"));
+  await startHostServer(dbPort);
   await copyIn(tables(projectKey(bench.repo, "."), bench.versions));
   await copyIn(states.specs);
   psql("VACUUM ANALYZE");
   console.log(`# seeded in ${((performance.now() - started) / 1000).toFixed(0)} s`);
 
-  const docker = execFileSync("docker", ["info", "--format", "{{.ServerVersion}}, VM {{.NCPU}} CPUs {{.MemTotal}} bytes, {{.ContainersRunning}} containers running"], { encoding: "utf8" }).trim();
-  const inContainer = inServer(async () => {
-    console.log(JSON.stringify({ node: process.version, cpus: require("node:os").cpus().length }));
-  });
   console.log("\n## Environment");
-  console.log(`host: ${os.type()} ${os.release()} ${os.arch()}, ${os.cpus()[0].model}, ${os.cpus().length} CPUs, ${(os.totalmem() / 2 ** 30).toFixed(0)} GiB, Node ${process.version}`);
-  console.log(`docker: ${docker}`);
-  console.log(`server container: Node ${inContainer.node}, old space limit 2240 MiB, container limit 3 GiB, ${inContainer.cpus} CPUs`);
-  console.log(`database: ${psql("SELECT version()")}`);
+  console.log(`host: ${os.type()} ${os.release()} ${os.arch()}, ${os.cpus()[0].model}, ${os.cpus().length} CPUs, ${(os.totalmem() / 2 ** 30).toFixed(0)} GiB`);
+  console.log(`server: on the host, Node ${process.version}, --max-old-space-size=${HOST_HEAP_MB} per isolate (main and 2 workers); the image has Node 24`);
+  console.log(`docker: ${docker("info", "--format", "{{.ServerVersion}}, VM {{.NCPU}} CPUs {{.MemTotal}} bytes, {{.ContainersRunning}} containers running")}`);
+  console.log(`database: in the VM, mem_limit ${DB_MB} MiB, through a published loopback port; ${psql("SELECT version()")}`);
+  console.log(`database round trip from the host (SELECT 1, median of 50): ${(await roundTrip(dbPort)).toFixed(1)} ms`);
 
   console.log("\n## Seed");
   const counted = ["runs", "files", "dimensions", "decisions", "shards", "assignments", "agents", "events", "event_files", "spans", "issues"];
   console.log(psql(counted.map((t) => `SELECT '${t}', count(*) FROM evidence.${t}`).join(" UNION ALL ")).replaceAll("|", " "));
-  console.log(`per run: ${psql(`SELECT 'events by outcome ' || string_agg(x, ', ') FROM (SELECT outcome || ' ' || count(*) x FROM evidence.events WHERE e = '${uuid(RUNS)}' GROUP BY outcome ORDER BY outcome) o`)}`);
-  console.log(`per run: ${psql(`SELECT 'spans: ' || count(*) FILTER (WHERE confidence = 'inferred') || ' inferred, ' || count(*) FILTER (WHERE file_id = ${BIG}) || ' on the 100,000-line file' FROM evidence.spans WHERE e = '${uuid(RUNS)}'`)}`);
-  console.log(`database size: ${psql("SELECT pg_size_pretty(pg_database_size('audit_manager'))")}, evidence tables with indexes: ${psql("SELECT pg_size_pretty(sum(pg_total_relation_size(c.oid))) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'evidence' AND c.relkind = 'r'")}`);
+  console.log(`evidence rows of run ${RUNS}: ${psql(`SELECT ${counted.slice(1).map((t) => `(SELECT count(*) FROM evidence.${t} WHERE e = '${uuid(RUNS)}')`).join(" + ")}`)}`);
+  console.log(`database size: ${psql("SELECT pg_size_pretty(pg_database_size('audit_manager'))")}`);
 
   const { repo } = bench;
   const anchor = runIdOf(RUNS);
-  const first = await json(coverage(repo, anchor, `?last=${RUNS}`));
-  if (first.status !== 200) throw new Error(`summary over ${RUNS} runs: ${first.status} ${JSON.stringify(first.body)}`);
-  const signal = Object.entries(first.body.signals).sort((a, b) => b[1] - a[1])[0];
-  console.log(`\nsummary over ${first.body.runs.included.length} runs: status ${first.body.status}, signals ${JSON.stringify(first.body.signals)}`);
-  console.log(`totals ${JSON.stringify(first.body.totals)}`);
   const bigKey = `${uuid(RUNS)}:${BIG}`;
+
+  // What the limit allows of the seeded history: the refusal of the whole of it says how many of the newest runs fit.
+  const whole = await json(coverage(repo, anchor, `?last=${RUNS}`));
+  if (whole.body.status !== "range-too-large") throw new Error(`summary over ${RUNS} runs was not refused: ${whole.status} ${whole.body.status}`);
+  const { fit, limit, rows } = whole.body.tooLarge;
+  console.log(`\n# row limit ${limit}; ${RUNS} runs refused at ${rows} rows counted; the newest ${fit} run(s) fit`);
+  if (fit < 1) throw new Error("not even the anchor run fits the limit");
+  const over = await json(coverage(repo, anchor, `?last=${fit + 1}`));
+  check(`one run more than fits is refused`, over.body.status === "range-too-large" && over.body.tooLarge.fit === fit, JSON.stringify(over.body.tooLarge));
+
+  const first = await json(coverage(repo, anchor, `?last=${fit}`));
+  if (first.status !== 200 || !first.body.totals) throw new Error(`summary over ${fit} runs: ${first.status} ${JSON.stringify(first.body)}`);
+  const signal = Object.entries(first.body.signals).sort((a, b) => b[1] - a[1])[0];
+  console.log(`summary over ${fit} runs: status ${first.body.status}, totals ${JSON.stringify(first.body.totals)}`);
+
   // A range named in the query is never answered from the memo, so `?last=1` is the default summary's work without it.
   const requests = [
     ["summary, 1 run (?last=1, past the memo)", coverage(repo, anchor, "?last=1"), TARGET_SUMMARY_MS],
-    [`summary, ${RUNS} runs`, coverage(repo, anchor, `?last=${RUNS}`), TARGET_SUMMARY_MS],
+    [`summary, ${fit} runs`, coverage(repo, anchor, `?last=${fit}`), TARGET_SUMMARY_MS],
     ["/files first page, 1 run", coverage(repo, anchor, "/files")],
-    [`/files first page, ${RUNS} runs`, coverage(repo, anchor, `/files?last=${RUNS}`)],
+    [`/files first page, ${fit} runs`, coverage(repo, anchor, `/files?last=${fit}`)],
     [`/files?signal=${signal[0]}, 1 run`, coverage(repo, anchor, `/files?signal=${signal[0]}`)],
-    [`/files?signal=${signal[0]}, ${RUNS} runs`, coverage(repo, anchor, `/files?signal=${signal[0]}&last=${RUNS}`)],
+    [`/files?signal=${signal[0]}, ${fit} runs`, coverage(repo, anchor, `/files?signal=${signal[0]}&last=${fit}`)],
     ["/file first page, 100,000 lines, 1 run", coverage(repo, anchor, `/file?file=${bigKey}`), TARGET_FILE_MS],
-    [`/file first page, 100,000 lines, ${RUNS} runs`, coverage(repo, anchor, `/file?file=${bigKey}&last=${RUNS}`), TARGET_FILE_MS],
+    [`/file first page, 100,000 lines, ${fit} runs`, coverage(repo, anchor, `/file?file=${bigKey}&last=${fit}`), TARGET_FILE_MS],
     ["/next (run 29, compared with run 30)", coverage(repo, runIdOf(RUNS - 1), "/next")],
+    [`refusal: summary, ${RUNS} runs`, coverage(repo, anchor, `?last=${RUNS}`)],
+    [`refusal: /files, ${RUNS} runs`, coverage(repo, anchor, `/files?last=${RUNS}`)],
+    [`refusal: /file, ${RUNS} runs`, coverage(repo, anchor, `/file?file=${bigKey}&last=${RUNS}`)],
   ];
   console.log(`\n## Timings, ${SAMPLES} warm samples each\n`);
   console.log("| request | min | median | p95 | max | target (p95) | answer |\n|---|---|---|---|---|---|---|");
   let slowest = null;
-  let crashed = restarts();
   const measuring = performance.now();
   for (const [name, url, target] of requests) {
-    const stop = name === `summary, ${RUNS} runs` ? poller() : null;
-    const s = await measure(url, coverage(repo, anchor, "?last=1"));
-    console.log(`| ${name} | ${ms(s.min)} | ${ms(s.median)} | ${ms(s.p95)} | ${ms(s.max)} | ${target ? `${ms(target)} ${s.p95 < target ? "met" : "MISSED"}` : "—"} | ${(s.size / 1024).toFixed(0)} KiB${Object.keys(s.refused).length ? `, ${SAMPLES} samples of which refused: ${JSON.stringify(s.refused)}` : ""} |`);
-    if (s.refused["no answer"] || restarts() > crashed) console.log(`| ↳ the server restarted ${restarts() - crashed} time(s) in this row | | | | | | |`);
-    crashed = restarts();
+    const stop = name === `summary, ${fit} runs` ? poller() : null;
+    const s = await measure(url);
+    console.log(`| ${name} | ${ms(s.min)} | ${ms(s.median)} | ${ms(s.p95)} | ${ms(s.max)} | ${target ? `${ms(target)} ${s.p95 < target ? "met" : "MISSED"}` : "—"} | ${(s.size / 1024).toFixed(0)} KiB${Object.keys(s.refused).length ? `, ${SAMPLES} samples of which 503: ${JSON.stringify(s.refused)}` : ""} |`);
     if (Object.keys(s.refused).length) failures.push(`${name}: refused ${JSON.stringify(s.refused)}`);
     if (target && !(s.p95 < target)) failures.push(`${name}: p95 ${ms(s.p95)} is not under ${ms(target)}`);
-    if (!slowest || s.median > slowest.median) slowest = { name, url, median: s.median };
+    if (!name.startsWith("refusal") && (!slowest || s.median > slowest.median)) slowest = { name, url, median: s.median };
     if (stop) {
       const loop = await stop();
       const idle = poller();
@@ -695,30 +783,80 @@ async function main() {
     }
   }
   console.log(`\n# measured in ${((performance.now() - measuring) / 1000).toFixed(0)} s`);
-  const memory = serverMemory();
-  console.log(`server memory: peak ${memory.peak}, resident afterwards ${memory.now} (since its last start); restarts while measuring: ${restarts()}`);
-  check("the server survived the measurements", restarts() === 0, `${restarts()} restarts`);
-  console.log(`db container memory peak: ${(Number(compose(["exec", "-T", "db", "cat", "/sys/fs/cgroup/memory.peak"]).trim()) / 2 ** 20).toFixed(0)} MiB (its page cache included)`);
+  await proveTwoReads(repo, fit);
+  console.log(`server RSS peak so far: ${mb(peakRss)}`);
 
-  console.log(`\n## EXPLAIN of the slowest request: ${slowest.name}\n`);
+  console.log(`\n## EXPLAIN: the refusal over ${RUNS} runs, and the slowest answered request (${slowest.name})\n`);
   const reports = Array.from({ length: RUNS }, (_, i) => ({
     runId: runIdOf(i + 1), file: `2026-11-${String(i + 1).padStart(2, "0")}-audit.json`, evidenceId: uuid(i + 1), commit: bench.versions(i + 1).commit, deep: true,
   }));
   const url = new URL(slowest.url);
   const runId = url.pathname.split("/coverage/")[1].split("/")[0];
-  const plans = inServer(explain, {
-    context: { home: HOME, repo, scope: ".", runId, reports },
-    range: { last: Number(url.searchParams.get("last") ?? 1) },
-    fileKey: url.searchParams.get("file"),
-  });
+  const onHost = (arg) =>
+    JSON.parse(execFileSync(process.execPath, ["-"], {
+      cwd: ROOT, encoding: "utf8", maxBuffer: 256 * 1024 * 1024, timeout: 300_000,
+      env: { PATH: process.env.PATH, AM_PG_URL: `postgres://audit_manager@127.0.0.1:${dbPort}/audit_manager`, PGPASSWORD: env.AM_PG_PASSWORD },
+      input: `(${explain})(${JSON.stringify({ root: ROOT, ...arg })});`,
+    }).trim().split("\n").pop());
+  const context = { home: HOME, repo, scope: ".", runId, reports };
+  const refusal = onHost({ context: { ...context, runId: anchor }, range: { last: RUNS }, limit });
+  for (const p of refusal.filter((p) => p.text.startsWith("SELECT count"))) console.log(`${p.text}\n  ${p.plan.join("\n  ")}\n`);
+  const plans = onHost({ context, range: { last: Number(url.searchParams.get("last") ?? 1) }, fileKey: url.searchParams.get("file"), limit });
   for (const p of plans) console.log(`${p.text}\n  ${p.plan.join("\n  ")}\n`);
 
   await proveNumbers(repo);
-  await proveSource(repo, states, bench.versions(RUNS));
-  await waitFor("the schema to be ready again", async () => (await timed(coverage(repo, anchor, "?last=1"))).status === 200 && (await json(coverage(repo, anchor, "?last=1"))).body.status !== "unsupported-schema", 30_000);
   await proveTimeout(repo);
-  await proveGate(repo);
-  await proveTwoLargeReads(repo);
+  await proveGate(repo, Math.min(GATE_RUNS, fit));
+
+  check("the server survived every phase 1 request", serverDied === null, serverDied ?? "alive");
+  check(`the server's RSS stayed under ${mb(MAX_RSS)}`, peakRss > 0 && peakRss < MAX_RSS, `peak ${mb(peakRss)}`);
+  console.log(`db container memory peak: ${(Number(compose(["exec", "-T", "db", "cat", "/sys/fs/cgroup/memory.peak"]).trim()) / 2 ** 20).toFixed(0)} MiB (its page cache included)`);
+  await stopHostServer();
+
+  precheck("the image proofs", DB_MB + SERVER_MB);
+  await buildImage();
+  compose(["up", "-d", "server"]);
+  await waitFor("the server's schema", () => serverLogs().includes("evidence database is ready"));
+  await waitFor("the server to answer", async () => (await timed(`${base}/api/meta`)).status === 200);
+  await proveSource(repo, states, bench.versions(RUNS));
+  console.log(`# lowest available memory seen in the VM: ${lowest.toFixed(0)} MiB`);
+}
+
+
+/** The image build, without blocking the memory watchdog. */
+async function buildImage() {
+  const child = spawn("docker", composeArgs(["build", "server"]), { cwd: ROOT, env, stdio: "ignore" });
+  const [code] = await once(child, "close");
+  if (code !== 0) throw new Error("the image build failed");
+}
+
+/** The median time of `SELECT 1` through the published port. */
+async function roundTrip(dbPort) {
+  const { Client } = createRequire(import.meta.url)("pg");
+  const client = new Client({ host: "127.0.0.1", port: dbPort, user: "audit_manager", database: "audit_manager", password: env.AM_PG_PASSWORD });
+  await client.connect();
+  const times = [];
+  for (let i = 0; i < 50; i++) {
+    const start = performance.now();
+    await client.query("SELECT 1");
+    times.push(performance.now() - start);
+  }
+  await client.end();
+  return stats(times).median;
+}
+
+let torn = false;
+function teardown() {
+  if (torn) return true;
+  torn = true;
+  clearInterval(sampler);
+  if (server && !serverDied) server.kill("SIGKILL");
+  watcher?.kill("SIGTERM");
+  // The client leaving does not stop the watcher's container.
+  spawnSync("docker", ["rm", "-f", `${PROJECT}-watch`], { stdio: "ignore" });
+  const down = spawnSync("docker", composeArgs(["down", "-v", "--remove-orphans", "--rmi", "local"]), { cwd: ROOT, env, stdio: "ignore" });
+  fs.rmSync(TMP, { recursive: true, force: true });
+  return down.status === 0;
 }
 
 try {
@@ -727,27 +865,34 @@ try {
   console.error("docker is not available");
   process.exit(3);
 }
+// Interrupted runs leave nothing behind either.
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.on(signal, () => {
+    teardown();
+    process.exit(1);
+  });
+}
+const before = others();
+console.log(`# other containers before:\n#   ${before.join("\n#   ")}`);
 let code = 0;
 try {
   await main();
-  if (failures.length) {
-    code = 1;
-    console.error(`\n# FAIL:\n  ${failures.join("\n  ")}`);
-  } else console.log("\n# pass");
 } catch (err) {
-  code = 1;
-  console.error(`not ok - ${err.stack}`);
+  code = err instanceof TooLittleMemory ? 2 : 1;
+  console.error(`not ok - ${err instanceof TooLittleMemory ? err.message : err.stack}`);
   if (err.cause) console.error(`cause: ${err.cause.message ?? err.cause}`);
-  try {
-    console.error(serverLogs().split("\n").slice(-40).join("\n"));
-    console.error(compose(["ps", "-a", "--format", "{{.Service}} {{.State}} {{.ExitCode}}", "server"]));
-  } catch {}
+  if (code === 1) console.error(serverOutput.split("\n").slice(-40).join("\n"));
 } finally {
-  const down = spawnSync("docker", composeArgs(["down", "-v", "--remove-orphans", "--rmi", "local"]), { cwd: ROOT, env, stdio: "ignore" });
-  if (down.status !== 0) {
+  if (!teardown()) {
     console.error(`teardown failed: remove project ${PROJECT} by hand`);
     code ||= 1;
   }
-  fs.rmSync(TMP, { recursive: true, force: true });
 }
+const after = others();
+console.log(`# other containers after:\n#   ${after.join("\n#   ")}`);
+same("every other container is as it was: none started, stopped or restarted", after.filter((l) => !before.includes(l)).concat(before.filter((l) => !after.includes(l))), []);
+if (failures.length) {
+  code ||= 1;
+  console.error(`\n# FAIL:\n  ${failures.join("\n  ")}`);
+} else if (!code) console.log("\n# pass");
 process.exit(code);
