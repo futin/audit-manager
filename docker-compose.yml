@@ -46,7 +46,7 @@ services:
       AM_PG_URL: postgres://audit_manager@db:5432/audit_manager
       PGPASSWORD: ${AM_PG_PASSWORD:-audit-manager-dev}
     # Start order only, never a health condition: the server boots and serves without the database. Legacy routes never touch it; settings show their defaults
-    # and a save answers 503 until it does.
+    # and a save answers 503 until the database answers.
     depends_on:
       - db
     # Loopback only. This port answers the API and — once `pnpm run build` has run — the built client bundle, and nothing is in front of it asking who you are,

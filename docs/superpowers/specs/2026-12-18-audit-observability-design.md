@@ -51,7 +51,8 @@ read only after its manifest's digest matches, so no lock is ever shared across 
 
 ### Runtime and reliability
 
-The **Readers** and **Schema** bullets below are superseded by §5.2 to §5.5 of `2026-12-21-shared-db-foundation-design.md`.
+Two parts of the bullets below are superseded by §5.2 to §5.5 of `2026-12-21-shared-db-foundation-design.md`: the coverage routes' own pool (**Readers**), and
+how the schema is created and versioned (**Schema**). The rest of both bullets stands.
 
 - **Service.** Compose adds a `db` service (PostgreSQL 17) with a named volume, a health check and no published port: only the server
   reaches it, by service name. The server reads `AM_PG_URL`; Compose sets it with a local password from `AM_PG_PASSWORD` (a fixed
