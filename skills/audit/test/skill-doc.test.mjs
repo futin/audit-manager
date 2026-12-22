@@ -8,6 +8,8 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { DIMENSIONS } from "../dimensions.mjs";
+
 const SKILL_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const doc = fs.readFileSync(path.join(SKILL_DIR, "SKILL.md"), "utf8");
 
@@ -274,4 +276,58 @@ test("step 6's early end-the-run exits release the destination", () => {
   assert.match(doc, /end the run there, after `state-owner\.mjs release --state "\$STATE" --token "\$TOKEN" --destination <package>`/);
   assert.ok(doc.includes("run step 8's release, and end the run there"));
   assert.match(doc, /the run there \(after step 8's release\)/);
+});
+
+// ---- the script-only dependencies dimension ----
+
+/** Every run of backticked words that starts the fixed order, `architecture` first: the lists of dimension names a run copies from. */
+const nameLists = () =>
+  [...doc.replace(/\s+/g, " ").matchAll(/`architecture`(?:,(?: and)? `[a-z-]+`)+/g)]
+    .map((m) => [...m[0].matchAll(/`([a-z-]+)`/g)].map((n) => n[1]))
+    .filter((names) => names.includes("docs"));
+
+test("every full list of dimension names in SKILL.md is DIMENSIONS, in its order", () => {
+  const lists = nameLists();
+  assert.equal(lists.length, 3, "Invocation, §0's manifest order and §4's rank order");
+  for (const names of lists) assert.deepEqual(names, DIMENSIONS);
+  assert.ok(flat("Invocation").includes("The nine names are"));
+});
+
+test("§2 runs dependencies.mjs only when the dimension was picked, after the manifest and before scope.mjs, under the census's trust rule", () => {
+  const recon = flat("2. Recon");
+  const command = 'node "$CLAUDE_SKILL_DIR/dependencies.mjs" <manifest repo> --state "$STATE" [--trusted]';
+  const at = recon.indexOf(command);
+  assert.ok(at >= 0, "§2 does not run dependencies.mjs");
+  assert.ok(at < recon.indexOf('node "$CLAUDE_SKILL_DIR/scope.mjs"'), "dependencies.mjs is not before scope.mjs");
+  assert.match(recon, /[Oo]nly when `dependencies` was picked/);
+  assert.match(recon.slice(at), /`timeout` of 300000/);
+  assert.match(flat("1. Census"), /`dependencies\.mjs`[^.]*same rule/);
+  assert.match(recon, /\| `dependencies` \| `scope\.dependencies\.files` non-empty \|[^|]*`no pnpm project at the audited root`[^|]*\|/);
+});
+
+test("§2 says what a dependency check that could not run leaves behind, and stops when nothing is left to audit", () => {
+  const recon = flat("2. Recon");
+  assert.ok(recon.includes("`not checked: <cause>`"), "the skippedDims reason");
+  assert.ok(recon.includes("`dependencies not checked: <cause>`"), "the Not covered bullet");
+  assert.ok(recon.includes("Nothing to audit: dependencies not checked: <cause>. No report written."));
+  assert.ok(recon.includes("Nothing to audit: dependencies: no pnpm project at the audited root. No report written."));
+  const stop = recon.slice(recon.indexOf("**Nothing left to audit.**"));
+  assert.match(stop, /trace\.mjs" end --launch "\$TRACE" --outcome failed --reason "<that message>"/);
+  assert.match(stop, /state-owner\.mjs" cleanup --state "\$STATE" --token "\$TOKEN"/);
+  assert.match(stop, /an empty `--dims` means every dimension/i);
+});
+
+test("a script-filed dimension has no auditor, no findings block to wait for, and its findings file and merge like the other keyed sources", () => {
+  const state = flat("0. Run state");
+  assert.ok(state.includes("`dependencies.json`"));
+  assert.match(state, /script-filed[^.]*owns no `### <dim>` block/);
+  assert.match(state, /`dependencies\.json` present →[^.]*(never|not) ask/);
+  const fan = flat("3. Fan-out");
+  assert.match(fan, /When `docs`, `tests` \*\*or\*\* `dependencies` is among the dimensions that run/);
+  assert.match(fan, /`skip <dim> script-filed`/);
+  for (const text of ["`deps:<package>`", "`deps-behind`"]) assert.ok(fan.includes(text), text);
+  const merge = flat("4.");
+  for (const text of ["deps: no longer vulnerable or deprecated", "deps: no direct dependency behind", "deps: duplicate of <id>", "not re-checked — deps unavailable"]) {
+    assert.ok(merge.includes(text), `§4 does not mention ${text}`);
+  }
 });
