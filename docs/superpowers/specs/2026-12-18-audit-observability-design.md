@@ -424,7 +424,8 @@ and the files list's credit column. The reads tile's tooltip says which of the t
    unavailable” takes the place of the summary totals for a
    range whose anchor has no evidence; the included and missing run counts stay. While it does, signals that name a file are counted and listed only with
    `versions=all` (§5); signals about a whole or missing run stay. A range over the row limit (`range-too-large`, contract below) shows a notice in place of
-   everything below the header that names how many of the newest runs fit and offers that range; when none fits it says so and offers nothing.
+   everything below the header that names how many of the newest runs fit. For a last-N range it offers that range; for a loop, or when none fits, it offers nothing,
+   since the newest runs of a loop need not be the newest runs of the project.
 
 ### Read-only contract
 
@@ -448,7 +449,7 @@ Return 400 on invalid filters, 404 on unknown row/run/file, 200 with typed missi
 evidence package is waiting or rejected answers 200 typed `pending` or `rejected` (with its code). No data loss hidden as an empty success.
 At most two coverage reads run at once and eight wait, each with a deadline; past that the answer is `busy`. A read holds all its evidence rows in memory, so
 a request whose selected runs hold more than 200,000 of them loads none and answers 200 `range-too-large` with the rows counted, the limit, the number of
-runs selected and how many of the newest fit. The limit applies to every route that loads evidence rows, to a single run and to `versions=all`.
+runs selected and how many of the newest fit. An unknown file is still 404. The limit applies to every route that loads evidence rows, to a single run and to `versions=all`.
 A file version is named on the wire by `<evidenceId>:<fileId>`, resolved in the database among the row's own reports. `/next` takes the optional filters
 `dim`, `shard` (with `dim`) and `bucket` for its transitions; the range and history filters do not apply to it. A missing run is listed with its run id,
 round and report file name, each null when it is unknown or not a valid name.
