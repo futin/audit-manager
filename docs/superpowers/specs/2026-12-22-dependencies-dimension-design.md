@@ -240,9 +240,9 @@ Today every skip except `not requested` is recorded as `not-applicable`, which w
 ### Board
 
 The server reads `DIMENSIONS` from the skill, so the card, trends and Run options appear without new views, and the State grid wraps by itself. The Overview
-table heads the column `deps`, as it shortens `architecture` to `arch`. The mocks show
-eight cards and no such verdict; `00-mock-audit.md` gets three rows: a ninth card of the same kind, a ninth Overview column headed `deps`, and the verdict tile `Dependencies` (no row chip, neutral
-tone, like `Docs-sync` and `Tests-sync`). Effects to expect:
+table heads the column `deps`, as it shortens `architecture` to `arch`. The mocks show eight cards and no such verdict; `00-mock-audit.md` gets three rows: a
+ninth card of the same kind, a ninth Overview column headed `deps`, and the verdict tile `Dependencies` (no row chip, neutral tone, like `Docs-sync` and
+`Tests-sync`). Effects to expect:
 
 - Until a repo's next full measure, the dimension shows as not measured, and older full runs no longer count as covering every dimension. A pnpm repo that can
   never be checked (untrusted, or no pnpm on that machine) stays that way: its runs list the dimensions they measured instead of saying "every". That is
