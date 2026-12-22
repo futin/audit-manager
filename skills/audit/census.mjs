@@ -25,6 +25,7 @@ import path from "node:path";
 import { isMain, parseCli } from "./cli.mjs";
 import { gitSafe } from "./git.mjs";
 import { DIMENSIONS } from "./dimensions.mjs";
+import { findTool } from "./find-tool.mjs";
 import { countLines } from "./lines.mjs";
 // Static, unlike the docs-sync checker loaded below: a missing docs-sync folder breaks the audit loudly, where a missing checker costs only the docs plan.
 import { linkTargets, resolveLinkTarget } from "../docs-sync/tools/md-links.mjs";
@@ -1495,32 +1496,6 @@ function findWorkspaceRoot(ctx) {
   }
 }
 
-function isExecutable(file) {
-  try {
-    fs.accessSync(file, fs.constants.X_OK);
-    return fs.statSync(file).isFile();
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Finds an installed `name` binary. The env seam (AUDIT_KNIP_BIN / AUDIT_JSCPD_BIN), when set, wins outright: a path → that binary, "" → not
- * installed. Then each PATH entry (source "path"); only an executable file counts. Returns null when nothing is found. Never the audited repo's own
- * `node_modules`: a checkout can commit an executable there, and the census would run it (#17).
- * @returns {{bin: string, source: "path"|"env"} | null}
- */
-function findTool(name) {
-  const seam = process.env[DEAD_CODE_TOOLS[name]];
-  if (seam !== undefined) return seam === "" ? null : { bin: seam, source: "env" };
-  for (const entry of (process.env.PATH ?? "").split(path.delimiter)) {
-    if (!entry) continue;
-    const candidate = path.join(entry, name);
-    if (isExecutable(candidate)) return { bin: candidate, source: "path" };
-  }
-  return null;
-}
-
 /** knip and jscpd as measured dead-code candidates. */
 function buildDeadCode(ctx) {
   if (!fs.existsSync(path.join(ctx.repoPath, "package.json"))) {
@@ -1536,7 +1511,7 @@ function buildDeadCode(ctx) {
     jscpd: (found) => runJscpd(found.bin, found.source, ctx, censused),
   };
   for (const name of Object.keys(DEAD_CODE_TOOLS)) {
-    const found = findTool(name);
+    const found = findTool(name, DEAD_CODE_TOOLS[name]);
     if (!found) {
       result.tools[name] = { status: "not-installed" };
       continue;
