@@ -73,8 +73,17 @@ export class WorkerPool {
 
   private dispatch(): void {
     while (this.queue.length > 0) {
-      const slot = [...this.slots].find((s) => !s.job && !s.retired) ?? (this.slots.size < this.size ? this.spawn() : undefined);
-      if (!slot) return;
+      let slot = [...this.slots].find((s) => !s.job && !s.retired);
+      if (!slot) {
+        if (this.slots.size >= this.size) return;
+        try {
+          slot = this.spawn();
+        } catch (err) {
+          // Thread creation can fail synchronously, here also inside a worker's own event handler, where a throw would end the process.
+          this.queue.shift()!.reject(err as Error);
+          continue;
+        }
+      }
       const job = this.queue.shift()!;
       try {
         slot.worker.postMessage({ kind: job.kind, args: job.args } satisfies WorkerJob);
@@ -97,6 +106,11 @@ export class WorkerPool {
       this.dispatch();
     });
     slot.worker.on('error', (err: Error) => this.fail(slot, new Error(`the coverage worker failed: ${err.stack ?? err}`)));
+    // A reply that cannot be deserialized settles nothing by itself.
+    slot.worker.on('messageerror', (err: Error) => {
+      this.fail(slot, new Error(`the coverage worker's reply could not be read: ${err.message}`));
+      void slot.worker.terminate();
+    });
     slot.worker.on('exit', (code) => {
       this.fail(slot, new Error(`the coverage worker exited (code ${code})`));
       this.slots.delete(slot);

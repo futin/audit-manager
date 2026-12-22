@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import type { Pool } from 'pg';
 
-import { BusyError, DbFailure, ReadGate, type ReadLimits } from '../../server/src/coverage/gate';
+import { BusyError, Cancelled, DbFailure, ReadGate, type ReadLimits } from '../../server/src/coverage/gate';
 import { pgSql, type Sql } from '../../server/src/db/sql';
 
 /** An `Sql` that answers every statement with no rows and records how each transaction ended. */
@@ -97,6 +97,39 @@ describe('ReadGate', () => {
     await expect(late).rejects.toBeInstanceOf(BusyError);
     expect([ran, ended]).toEqual([['one'], ['rollback']]);
     expect(await gate.read(sql, async () => 'next')).toBe('next');
+  });
+
+  it('sends no further statement for an abandoned read, rolls it back and frees its slot at once', async () => {
+    const ended: string[] = [];
+    const sent: string[] = [];
+    const inner = fakeSql(ended);
+    const sql: Sql = { ...inner, tx: (fn) => inner.tx((t) => fn({ ...t, query: (text) => (sent.push(text), t.query(text)) })) };
+    const gate = new ReadGate(limits({ active: 1 }));
+    const abort = new AbortController();
+    const read = gate.read(
+      sql,
+      (s) =>
+        s.tx(async (t) => {
+          await t.query('one');
+          abort.abort();
+          await t.query('two');
+        }),
+      abort.signal
+    );
+    const next = gate.read(sql, async () => 'next');
+    await expect(read).rejects.toBeInstanceOf(Cancelled);
+    expect(await next).toBe('next');
+    expect(sent).toEqual(['one']);
+    expect(ended).toEqual(['rollback']);
+    // One slot, released once: a second reader now would have to wait behind this one.
+    const { started, release, read: hold } = held(gate);
+    const all = [hold(0), hold(1)];
+    await tick();
+    expect(started).toEqual([0]);
+    release[0]();
+    await tick();
+    release[1]();
+    await Promise.all(all);
   });
 
   it('tells a database failure from a bug, and frees the slot of either', async () => {

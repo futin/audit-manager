@@ -1,19 +1,22 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { dirname, join } from 'node:path';
+import { Logger } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { PGlite } from '@electric-sql/pglite';
 import request from 'supertest';
 
 import type { Run } from '../../shared/types';
 import { AGGREGATOR, inProcess } from '../../server/src/coverage/aggregator';
+import { BusyError } from '../../server/src/coverage/gate';
 import { IngestService } from '../../server/src/coverage/ingest';
 import { readSource } from '../../server/src/coverage/source';
 import { pgliteSql, type Sql } from '../../server/src/db/sql';
 import { rowId } from '../../server/src/registry/row-id';
+import { loadSkill } from '../../server/src/skill/skill';
 import { resetDb } from '../db';
 import { batch, type Batch, loadStage, type StageModule, uuid } from '../coverage-seed';
 import { bootApp, makeHome, runAt, writeRegistry } from '../fixtures';
@@ -30,10 +33,23 @@ let home: string;
 let repo: string;
 /** Makes every coverage read fail as a database that is gone. */
 let down = false;
+/** When set, every statement of a coverage read is reported to it and waits for what it returns. */
+let stall: ((text: string) => Promise<void>) | undefined;
 
 const watched = (): Sql => ({
   query: (text, params) => sql.query(text, params),
-  tx: (fn) => (down ? Promise.reject(new Error('gone')) : sql.tx(fn))
+  tx: (fn) =>
+    down
+      ? Promise.reject(new Error('gone'))
+      : sql.tx((t) =>
+          fn({
+            tx: t.tx,
+            query: async (text, params) => {
+              await stall?.(text);
+              return t.query(text, params);
+            }
+          })
+        )
 });
 
 const git = (root: string, ...args: string[]) =>
@@ -113,6 +129,7 @@ beforeEach(async () => {
   home = makeHome();
   repo = join(home, 'repo');
   down = false;
+  stall = undefined;
 });
 
 afterEach(async () => {
@@ -208,7 +225,11 @@ describe('GET rows/:id/coverage/:runId/file/source', () => {
   it('takes a version key and a range only, and reaches git for nothing else', async () => {
     const c = commit(repo, { 'src/a.js': 'a\n' });
     seed(1, repo, c, [{ path: 'src/a.js', bytes: 'a\n' }]);
-    seed(2, repo, c, [{ path: 'src/b.js', bytes: 'b\n' }]);
+    // The newer run is at a later commit with other bytes at the same path.
+    write(repo, 'src/a.js', 'later\n');
+    git(repo, 'add', 'src/a.js');
+    git(repo, 'commit', '-qm', 'later');
+    seed(2, repo, git(repo, 'rev-parse', 'HEAD'), [{ path: 'src/a.js', bytes: 'later\n' }]);
     register([repo, '.']);
     const source = jest.fn(inProcess.source);
     await boot();
@@ -230,13 +251,17 @@ describe('GET rows/:id/coverage/:runId/file/source', () => {
         expect([query, ...headers(res), res.body.code]).toEqual([query, 404, 'no-store', 'nosniff', 'no-such-file']);
       }
       expect(source).not.toHaveBeenCalled();
+      expect(source).not.toHaveBeenCalled();
+      spied.source = original;
+      // Each run's key reads at its own report's commit, not the anchor's.
       expect(await bytes(repo, 2, `${key(1)}&last=2`)).toBe('a\n');
+      expect(await bytes(repo, 2, key(2))).toBe('later\n');
     } finally {
       spied.source = original;
     }
   });
 
-  it('answers a pending, a rejected, an unreadable schema and a database that is down as the other routes do', async () => {
+  it('answers a pending run and a database that is down as the other routes do', async () => {
     const c = commit(repo, { 'src/a.js': 'a\n' });
     seed(1, repo, c, [{ path: 'src/a.js', bytes: 'a\n' }]);
     register([repo, '.']);
@@ -246,6 +271,100 @@ describe('GET rows/:id/coverage/:runId/file/source', () => {
     down = true;
     const res = await get(url(repo, 1, key(1)));
     expect([...headers(res), res.body.code]).toEqual([503, 'no-store', 'nosniff', 'unavailable']);
+  });
+
+  it('answers a rejected run with its code', async () => {
+    const c = commit(repo, { 'src/a.js': 'a\n' });
+    register([repo, '.']);
+    await boot();
+    seed(2, repo, c, [{ path: 'src/a.js', bytes: 'a\n' }]);
+    const rejected = join(home, 'coverage', 'rejected', `run-${uuid(2)}`);
+    mkdirSync(dirname(rejected), { recursive: true });
+    renameSync(join(home, 'coverage', 'pending', `run-${uuid(2)}`), rejected);
+    writeFileSync(join(rejected, 'reason.json'), '{"code":"invalid-facts"}');
+    expect(await state(repo, 2, key(2))).toEqual({ state: 'rejected', code: 'invalid-facts' });
+  });
+
+  it('answers a schema this server does not read as unsupported-schema', async () => {
+    const c = commit(repo, { 'src/a.js': 'a\n' });
+    seed(1, repo, c, [{ path: 'src/a.js', bytes: 'a\n' }]);
+    register([repo, '.']);
+    await boot();
+    await app!.close();
+    await db.exec('UPDATE evidence.schema_version SET version = 99');
+    app = await bootApp({ AM_HOME: home, db: watched() });
+    expect(await state(repo, 1, key(1))).toEqual({ state: 'unsupported-schema', code: 'unsupported-schema' });
+  });
+
+  it('answers 503 busy when the worker pool has no room', async () => {
+    const c = commit(repo, { 'src/a.js': 'a\n' });
+    seed(1, repo, c, [{ path: 'src/a.js', bytes: 'a\n' }]);
+    register([repo, '.']);
+    await boot();
+    const spied = app!.get<typeof inProcess>(AGGREGATOR);
+    const original = spied.source;
+    spied.source = () => Promise.reject(new BusyError('the aggregation queue is full'));
+    try {
+      const res = await get(url(repo, 1, key(1)));
+      expect([...headers(res), res.body.code]).toEqual([503, 'no-store', 'nosniff', 'busy']);
+    } finally {
+      spied.source = original;
+    }
+  });
+
+  it('answers 503 busy when git does not answer in time', async () => {
+    const c = commit(repo, { 'src/a.js': 'a\n' });
+    seed(1, repo, c, [{ path: 'src/a.js', bytes: 'a\n' }]);
+    register([repo, '.']);
+    await boot();
+    const skill = await loadSkill();
+    const real = skill.git;
+    // What execFileSync throws past its timeout.
+    skill.git = {
+      gitSafe: () => {
+        throw Object.assign(new Error('spawnSync git ETIMEDOUT'), { code: 'ETIMEDOUT' });
+      }
+    };
+    try {
+      const res = await get(url(repo, 1, key(1)));
+      expect([...headers(res), res.body.code, res.body.message]).toEqual([
+        503, 'no-store', 'nosniff', 'busy', 'Reading the source took too long. Retry shortly.'
+      ]);
+    } finally {
+      skill.git = real;
+    }
+  });
+
+  it('sends no further statement for a client that leaves mid-read, and logs no failure', async () => {
+    const c = commit(repo, { 'src/a.js': 'a\n' });
+    seed(1, repo, c, [{ path: 'src/a.js', bytes: 'a\n' }]);
+    register([repo, '.']);
+    await boot();
+    // The ingester shares the database; stopped, only the request's statements are seen.
+    await app!.get(IngestService).onModuleDestroy();
+    const logged = [jest.spyOn(Logger.prototype, 'error'), jest.spyOn(Logger.prototype, 'warn')];
+    const sent: string[] = [];
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    stall = (text) => {
+      sent.push(text);
+      return held;
+    };
+    const { port } = app!.getHttpServer().address() as AddressInfo;
+    const client = httpRequest({ port, host: '127.0.0.1', path: url(repo, 1, key(1)) });
+    client.on('error', () => undefined);
+    client.end();
+    const until = async (what: () => boolean) => {
+      for (let i = 0; i < 200 && !what(); i += 1) await new Promise((r) => setTimeout(r, 5));
+    };
+    await until(() => sent.length > 0);
+    client.destroy();
+    // Time for the server to see the connection close.
+    await new Promise((r) => setTimeout(r, 100));
+    release();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(sent).toHaveLength(1);
+    for (const spy of logged) expect(spy).not.toHaveBeenCalled();
   });
 
   it('runs nothing the repository config names', async () => {
@@ -310,6 +429,11 @@ describe('GET rows/:id/coverage/:runId/file/source', () => {
 });
 
 describe('readSource', () => {
+  it('reads a name with a backslash, which is an ordinary character in a file name here', async () => {
+    const c = commit(repo, { 'src/a\\b.js': 'odd\n' });
+    expect(await readSource(repo, c, 'src/a\\b.js', { sha256: sha(Buffer.from('odd\n')) })).toEqual({ bytes: Buffer.from('odd\n') });
+  });
+
   it('asks git nothing for a root that is not there, a short commit or a path that is not a clean relative one', async () => {
     const c = commit(repo, { 'src/a.js': 'a\n' });
     const expected = { sha256: sha(Buffer.from('a\n')) };
@@ -317,7 +441,7 @@ describe('readSource', () => {
     for (const commitSha of ['HEAD', c.slice(0, 7), `${c}~0`, '--batch']) {
       expect(await readSource(repo, commitSha, 'src/a.js', expected)).toEqual({ state: 'commit-missing' });
     }
-    for (const path of ['', '/etc/passwd', '../a.js', 'src/../src/a.js', './src/a.js', 'src//a.js', 'src\\a.js', 'src/a.js\0']) {
+    for (const path of ['', '/etc/passwd', '../a.js', 'src/../src/a.js', './src/a.js', 'src//a.js', 'src/a.js\0']) {
       expect(await readSource(repo, c, path, expected)).toEqual({ state: 'mismatch' });
     }
     expect(await readSource(repo, c, 'src/a.js', expected)).toEqual({ bytes: Buffer.from('a\n') });

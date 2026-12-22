@@ -121,6 +121,37 @@ describe('the coverage worker pool', () => {
     expect((await Promise.all(good)).map((d) => d.name)).toEqual(['x', 'y', 'z']);
   });
 
+  it('fails the job whose worker cannot be started, and goes on', async () => {
+    const stuck = [held('a'), held('b')];
+    const abort = new AbortController();
+    const active = [run(stuck[0].job, abort.signal), run(stuck[1].job)];
+    await until(() => stuck.every((j) => j.started()));
+    const queued = run({ name: 'queued' });
+    // A path `new Worker` throws on synchronously: from `run`, and from the exit of the worker the first job takes with it.
+    const file = (pool as unknown as { file: string }).file;
+    (pool as unknown as { file: string }).file = 'not-absolute.js';
+    abort.abort();
+    await expect(active[0]).rejects.toBeInstanceOf(Cancelled);
+    await expect(queued).rejects.toThrow(/not-absolute/);
+    await expect(run({ name: 'from run' })).rejects.toThrow(/not-absolute/);
+    (pool as unknown as { file: string }).file = file;
+    expect((await run({ name: 'after' })).name).toBe('after');
+    stuck[1].release();
+    expect((await active[1]).name).toBe('b');
+  });
+
+  it('fails the job whose reply cannot be read, and replaces that worker', async () => {
+    const stuck = held('a');
+    const job = run(stuck.job);
+    await until(() => stuck.started());
+    const [slot] = (pool as unknown as { slots: Set<{ worker: import('node:worker_threads').Worker }> }).slots;
+    const exited = new Promise((resolve) => slot.worker.once('exit', resolve));
+    slot.worker.emit('messageerror', new Error('cannot clone'));
+    await expect(job).rejects.toThrow(/cannot clone/);
+    await exited;
+    expect((await run({ name: 'after' })).name).toBe('after');
+  });
+
   it('rejects everything on close and takes no more', async () => {
     const { results } = await full();
     const outcomes = Promise.allSettled(results);

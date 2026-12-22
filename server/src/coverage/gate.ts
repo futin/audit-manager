@@ -37,7 +37,7 @@ const database = (err: unknown): never => {
 };
 
 /**
- * `sql` for one read: failures of the database are marked as such, and no statement starts past `check`'s deadline. Inside a transaction the driver's error
+ * `sql` for one read: failures of the database are marked as such, and no statement starts once `check` refuses. Inside a transaction the driver's error
  * is only noted and crosses the boundary as it is, because the adapter reads it to choose between ROLLBACK and dropping the client; it is marked once
  * outside. A `check` refusal is thrown from inside the transaction too, so that ends and releases its client by the same rules.
  */
@@ -95,6 +95,8 @@ export class ReadGate {
       const end = now() + this.limits.deadlineMs;
       return await fn(
         guarded(sql, () => {
+          // A statement in flight finishes; an abandoned read sends no other and gives its slot up.
+          if (signal?.aborted) throw new Cancelled();
           if (now() > end) throw new BusyError('the read passed its deadline');
         })
       );

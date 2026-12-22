@@ -1,5 +1,5 @@
 import { isUtf8 } from 'node:buffer';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { statSync } from 'node:fs';
 
 import type { SourceState } from '../../../shared/coverage';
@@ -26,7 +26,7 @@ export const MAX_SOURCE_BYTES = 2 * 1024 * 1024;
 const GIT_TIMEOUT_MS = 10_000;
 const COMMIT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
-const cleanRelative = (path: string) => !/[\\\0]/.test(path) && path.split('/').every((part) => part !== '' && part !== '.' && part !== '..');
+const cleanRelative = (path: string) => !path.includes('\0') && path.split('/').every((part) => part !== '' && part !== '.' && part !== '..');
 
 const isFolder = (path: string) => {
   try {
@@ -38,6 +38,9 @@ const isFolder = (path: string) => {
 
 class TimedOut extends Error {}
 
+// The one transport allowed is a name no repository config can know; an empty list would still allow a remote helper with an empty name.
+const NO_PROTOCOL = randomBytes(16).toString('hex');
+
 /** The output of one git command, or null when git answered with a failure. Only its exit status is read: its words are localized. */
 function ask(git: Skill['git'], repoRoot: string, args: string[]): Buffer | null {
   try {
@@ -45,8 +48,8 @@ function ask(git: Skill['git'], repoRoot: string, args: string[]): Buffer | null
       stdio: ['ignore', 'pipe', 'ignore'],
       timeout: GIT_TIMEOUT_MS,
       maxBuffer: MAX_SOURCE_BYTES,
-      // gitSafe's GIT_NO_LAZY_FETCH needs git 2.44; with no transport allowed an older one cannot run a promisor remote's command either.
-      env: { ...process.env, GIT_ALLOW_PROTOCOL: '' }
+      // gitSafe's GIT_NO_LAZY_FETCH is the main guard against a promisor remote running its command. This is the second, for a git that lacks it.
+      env: { ...process.env, GIT_ALLOW_PROTOCOL: NO_PROTOCOL }
     });
   } catch (err) {
     const { code, status } = err as { code?: string; status?: number | null };

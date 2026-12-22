@@ -69,7 +69,7 @@ export class CoverageService {
 
   async summary(context: CoverageContext, range: CoverageRange, filters: CoverageFilters, signal?: AbortSignal): Promise<CoverageSummary> {
     const sql = this.database();
-    if (!sql) return this.unsupported(context, filters);
+    if (!sql) return this.unsupported(context, filters, signal);
     const local: LocalLoop[] = this.skill.launch.listLoops(context.home, context.repo);
     const states = packageStates(context.home, this.skill.evidence);
     const anchor = context.reports.find((r) => r.runId === context.runId)!;
@@ -222,8 +222,8 @@ export class CoverageService {
   }
 
   /** A schema newer or otherwise unknown to this server: a known run answers 200 with no numbers. */
-  private async unsupported(context: CoverageContext, filters: CoverageFilters): Promise<CoverageSummary> {
-    const empty = await this.work(() => this.aggregator.summarize(NOTHING, filters));
+  private async unsupported(context: CoverageContext, filters: CoverageFilters, signal?: AbortSignal): Promise<CoverageSummary> {
+    const empty = await this.work(() => this.aggregator.summarize(NOTHING, filters, signal));
     return { ...empty, ...UNSUPPORTED, anchorRunId: context.runId };
   }
 }
