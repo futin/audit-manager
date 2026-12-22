@@ -106,6 +106,7 @@ export function select(runs: Ingested[], anchor: Ingested | null, filters: Cover
     const files = new Map(rows.files.map((f) => [f.file_id, f]));
     const reads = readsOf(rows);
     const events = groupBy(rows.events, (ev) => ev.agent_id);
+    const inRunScope = new Set(scopeOf(rows, filters.dim).map((f) => f.file_id));
     for (const agent of rows.agents) {
       if (!eligible(agent, filters)) {
         if (inSelection(agent, filters)) {
@@ -120,7 +121,8 @@ export function select(runs: Ingested[], anchor: Ingested | null, filters: Cover
         if (ev.outcome === 'unsupported') unsupportedCalls += 1;
       }
       const target = (file: FileRow): Reads => {
-        if (!isConfirmed(file)) return entry(uncertain, `${e} ${file.file_id}`, file);
+        // Scope before version: the skill never measures an out-of-scope file, so its missing hash says nothing. "Uncertain" is for scoped files.
+        if (!isConfirmed(file)) return entry(inRunScope.has(file.file_id) ? uncertain : outside, `${e} ${file.file_id}`, file);
         const key = versionKey(file);
         const inScope = scope.get(key);
         if (inScope) return inScope;

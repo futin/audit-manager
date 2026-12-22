@@ -5,7 +5,7 @@ import {
 } from '../../../shared/coverage';
 import { eligible, type Ingested, inSelection, measure, type Reads, select } from './selection';
 import {
-  type AgentRow, agentTrace, distinctRuns, type EvidenceRows, expectedShards, groupBy, isConfirmed, isPicked, lengthOf, merged, readsOf,
+  type AgentRow, agentTrace, distinctRuns, type EvidenceRows, expectedEvidence, expectedShards, groupBy, isConfirmed, isPicked, lengthOf, merged, readsOf,
   type RunFacts, type SelectedFacts, shardOf, signals, slot, type SpanRow, suppressedDims, versionKey,
 } from './signals';
 
@@ -15,7 +15,7 @@ import {
  */
 
 /** One included fragment of one call, on one file version. */
-export type Span = { lo: number; hi: number; reader: string; run: string };
+export type Span = { lo: number; hi: number; reader: string; run: string; confidence: 'observed' | 'inferred' };
 
 /** `security · 1`, `security · 1 · retry 2`, `security · skeptic`: one reader across the runs of a range. */
 export function readerLabel(a: Pick<AgentRow, 'role' | 'dim' | 'k' | 'attempt'>): string {
@@ -30,7 +30,10 @@ const bump = (counts: Map<string, number>, key: string, by: number) => {
   else counts.set(key, n);
 };
 
-/** The whole file as inclusive bands, zero-frequency gaps included; a band ends where the count or the set of readers changes. */
+/**
+ * The whole file as inclusive bands, zero-frequency gaps included; a band ends where the count, the set of readers or `inferred` (no observed read
+ * covers these lines) changes.
+ */
 export function bands(lines: number, spans: Span[]): Band[] {
   if (lines <= 0) return [];
   const edges = new Map<number, { span: Span; by: 1 | -1 }[]>([[1, []]]);
@@ -49,20 +52,23 @@ export function bands(lines: number, spans: Span[]): Band[] {
   const at = [...edges.keys()].filter((p) => p <= lines).sort((a, b) => a - b);
   const readers = new Map<string, number>();
   const runs = new Map<string, number>();
+  let observed = 0;
   const out: Band[] = [];
   let last = '';
   at.forEach((lo, i) => {
     for (const { span, by } of edges.get(lo)!) {
       bump(readers, span.reader, by);
       bump(runs, span.run, by);
+      if (span.confidence === 'observed') observed += by;
     }
     const hi = (at[i + 1] ?? lines + 1) - 1;
     const list = [...readers]
       .map(([reader, occurrences]) => ({ reader, occurrences }))
       .sort((a, b) => b.occurrences - a.occurrences || (a.reader < b.reader ? -1 : a.reader > b.reader ? 1 : 0));
-    const signature = JSON.stringify([runs.size, list]);
+    const inferred = list.length > 0 && observed === 0;
+    const signature = JSON.stringify([runs.size, list, inferred]);
     if (signature === last) out[out.length - 1].hi = hi;
-    else out.push({ lo, hi, occurrences: list.reduce((n, r) => n + r.occurrences, 0), runs: runs.size, readers: list });
+    else out.push({ lo, hi, occurrences: list.reduce((n, r) => n + r.occurrences, 0), runs: runs.size, readers: list, inferred });
     last = signature;
   });
   return out;
@@ -117,10 +123,8 @@ function isComplete(runs: RunFacts[], filters: CoverageFilters): boolean {
   return runs.every((run) => {
     if (run.state !== 'ingested') return false;
     const rows = run.evidence;
-    if (rows.issues.some((i) => i.code === 'dispatch_facts_missing' || i.code === 'plan_missing')) return false;
-    const suppressed = suppressedDims(rows);
-    const wanted = (dim: string) => filters.dim === undefined || dim === filters.dim;
-    if (rows.dimensions.some((d) => d.phase === 'actual' && d.dispatch_state === 'missing' && !suppressed.has(d.dim) && wanted(d.dim))) return false;
+    const wanted = (dim: string | null) => dim === null || filters.dim === undefined || dim === filters.dim;
+    if (expectedEvidence(rows).gaps.some((g) => wanted(g.dim))) return false;
     if (selectedShards(rows, filters).some((s) => s.trace !== 'complete')) return false;
     return rows.agents.filter((a) => eligible(a, filters)).every((a) => agentTrace(rows, a) === 'complete');
   });
@@ -131,7 +135,7 @@ function selectedShards(rows: EvidenceRows, filters: CoverageFilters) {
   if (filters.agent !== undefined && !agent) return [];
   const dim = agent ? agent.dim : filters.dim;
   const k = agent ? shardOf(agent) : filters.shard;
-  return expectedShards(rows).filter((s) => (dim === undefined || s.shard.dim === dim) && (k === undefined || s.shard.k === k));
+  return expectedEvidence(rows).units.filter((u) => (dim === undefined || u.dim === dim) && (k === undefined || u.k === k));
 }
 
 function assignedWithoutRead(runs: Ingested[], filters: CoverageFilters, listed: (path: string, sha: string | null) => boolean) {
@@ -207,7 +211,12 @@ function dimensionRows(run: Ingested, filters: CoverageFilters): DimensionDto[] 
   const actual = rows.decisions.filter((d) => d.phase === 'actual');
   const assignments = groupBy(rows.assignments.filter((a) => a.phase === 'actual'), (a) => slot(a.dim, a.k));
   const expected = new Map(expectedShards(rows).map((s) => [slot(s.shard.dim, s.shard.k), s]));
-  const included = (s: SpanRow) => (s.confidence === 'observed' || filters.confidence === 'both') && isConfirmed(files.get(s.file_id)!);
+  const suppressed = suppressedDims(rows);
+  // An out-of-scope file is never measured; its reads are still the shard's incidental ones.
+  const included = (s: SpanRow) => {
+    const file = files.get(s.file_id)!;
+    return (s.confidence === 'observed' || filters.confidence === 'both') && (isConfirmed(file) || file.inventory_state === 'outside');
+  };
   const spansOf = (agents: AgentRow[]) => groupBy(agents.flatMap((a) => reads.get(a.agent_id)!.spans.filter(included)), (s) => s.file_id);
   const unique = (byFile: Map<number, SpanRow[]>, wanted: (fileId: number) => boolean = () => true) =>
     [...byFile].reduce((n, [fileId, spans]) => n + (wanted(fileId) ? lengthOf(merged(spans)) : 0), 0);
@@ -216,7 +225,8 @@ function dimensionRows(run: Ingested, filters: CoverageFilters): DimensionDto[] 
     .filter((d) => d.phase === 'actual' && (filters.dim === undefined || d.dim === filters.dim))
     .map((dimension) => {
       const dim = dimension.dim;
-      const decided = actual.filter((d) => d.dim === dim);
+      const censusFiled = suppressed.has(dim);
+      const decided = censusFiled ? [] : actual.filter((d) => d.dim === dim);
       const picked = decided.filter(isPicked);
       const deferred = decided.filter((d) => d.bucket === 'deferred');
       const units = picked.reduce((n, d) => n + (d.budget_units ?? 0), 0);
@@ -229,7 +239,7 @@ function dimensionRows(run: Ingested, filters: CoverageFilters): DimensionDto[] 
         .filter((s) => s.phase === 'actual' && s.dim === dim && (filters.shard === undefined || s.k === filters.shard))
         .sort((a, b) => a.k - b.k)
         .map((s) => {
-          const list = assignments.get(slot(dim, s.k)) ?? [];
+          const list = censusFiled ? [] : (assignments.get(slot(dim, s.k)) ?? []);
           const own = new Set(list.map((a) => a.file_id));
           const attempts = rows.agents.filter((a) => a.dim === dim && (a.role === 'skeptic' ? a.k : shardOf(a)) === s.k);
           const state = expected.get(slot(dim, s.k));
@@ -237,7 +247,7 @@ function dimensionRows(run: Ingested, filters: CoverageFilters): DimensionDto[] 
           const spans = spansOf(attempts.filter((a) => eligible(a, filters)));
           const all = [...spans.values()];
           return {
-            dim, k: s.k, status: s.status ?? null, trace: state?.trace ?? 'missing', assignedFiles: list.length,
+            dim, k: s.k, status: s.status ?? null, trace: censusFiled ? 'not_dispatched' : (state?.trace ?? 'missing'), assignedFiles: list.length,
             units: decided.filter((d) => own.has(d.file_id)).reduce((n, d) => n + (d.budget_units ?? 0), 0), dispatchBytes: s.dispatch_bytes ?? null,
             uniqueLines: unique(spans, (id) => own.has(id)), repeated: all.reduce((n, x) => n + lengthOf(x) - lengthOf(merged(x)), 0),
             incidentalLines: unique(spans, (id) => !own.has(id)),
@@ -251,13 +261,14 @@ function dimensionRows(run: Ingested, filters: CoverageFilters): DimensionDto[] 
       return {
         dim, mode: dimension.mode ?? null, reason: dimension.reason ?? null, dispatchState: dimension.dispatch_state ?? null,
         censusOnly: dimension.census_only ?? null,
-        files: new Set(rows.assignments.filter((a) => a.phase === 'actual' && a.dim === dim).map((a) => a.file_id)).size,
+        files: new Set(rows.assignments.filter((a) => a.phase === 'actual' && a.dim === dim && !censusFiled).map((a) => a.file_id)).size,
         units, picked: picked.length, deferred: deferred.length, deferredUnits,
         pickedShare: units + deferredUnits === 0 ? null : units / (units + deferredUnits),
         uniqueLines: unique(spansOf(rows.agents.filter((a) => a.dim === dim && eligible(a, filters))), (id) => own.has(id)),
         ledger: {
-          creditedFiles: decided.filter((d) => d.expected_disposition === 'read').length,
-          ledgerLines: decided.reduce((n, d) => n + (d.ledger_lines ?? 0), 0),
+          // Ledger credit is not an auditor charge: a census-only dimension keeps what its ledger says.
+          creditedFiles: actual.filter((d) => d.dim === dim && d.expected_disposition === 'read').length,
+          ledgerLines: actual.filter((d) => d.dim === dim).reduce((n, d) => n + (d.ledger_lines ?? 0), 0),
         },
         shards,
       };
@@ -266,14 +277,21 @@ function dimensionRows(run: Ingested, filters: CoverageFilters): DimensionDto[] 
 
 /** The saved next-run preview in counts; null counts when none was saved, never zeros. */
 function previewOf(rows: EvidenceRows): PreviewSummary {
-  const next = rows.decisions.filter((d) => d.phase === 'next');
-  const shards = rows.shards.filter((s) => s.phase === 'next').length;
-  const saved = next.length > 0 && rows.run.preview_status !== 'unavailable';
+  const suppressed = suppressedDims(rows, 'next');
+  // Nobody knows whether such a dimension dispatches, so it has no forecast.
+  const unknown = new Set(rows.dimensions.filter((d) => d.phase === 'next' && d.census_only === null).map((d) => d.dim));
+  const kept = (dim: string) => !suppressed.has(dim) && !unknown.has(dim);
+  const saved = rows.decisions.filter((d) => d.phase === 'next');
+  const next = saved.filter((d) => kept(d.dim));
+  const shards = rows.shards.filter((s) => s.phase === 'next' && kept(s.dim)).length;
+  const available = saved.length > 0 && rows.run.preview_status !== 'unavailable' && (unknown.size === 0 || saved.some((d) => kept(d.dim)));
+  const reasons = rows.issues.filter((i) => i.phase === 'next').map((i) => ({ code: i.code, dim: i.dim }));
+  for (const dim of unknown) if (!reasons.some((r) => r.dim === dim)) reasons.push({ code: 'tests_override_unknown', dim });
   const totals = Object.fromEntries(PLAN_BUCKETS.map((b) => [b, next.filter((d) => d.bucket === b).length])) as Record<PlanBucket, number>;
   return {
     status: rows.run.preview_status,
-    reasons: rows.issues.filter((i) => i.phase === 'next').map((i) => ({ code: i.code, dim: i.dim })),
-    totals: saved ? totals : null, files: saved ? next.filter(isPicked).length : null, shards: saved ? shards : null,
+    reasons,
+    totals: available ? totals : null, files: available ? next.filter(isPicked).length : null, shards: available ? shards : null,
   };
 }
 

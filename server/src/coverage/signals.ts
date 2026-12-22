@@ -138,10 +138,13 @@ export function readsOf(rows: EvidenceRows): Map<string, { spans: SpanRow[]; fil
   return out;
 }
 
-/** The dimensions whose shards are expected to have evidence: a census-only one dispatches nobody. */
-export function suppressedDims(rows: EvidenceRows): Set<string> {
+/**
+ * The dimensions of a phase that dispatch nobody (spec §4). The scheduler keeps their raw shards, picks and charges, which count for nothing: no
+ * assignment, auditor charge, missed read or reassignment.
+ */
+export function suppressedDims(rows: EvidenceRows, phase: 'actual' | 'next' = 'actual'): Set<string> {
   return new Set(
-    rows.dimensions.filter((d) => d.phase === 'actual' && (d.census_only === true || d.dispatch_state === 'census_filed')).map((d) => d.dim),
+    rows.dimensions.filter((d) => d.phase === phase && (d.census_only === true || d.dispatch_state === 'census_filed')).map((d) => d.dim),
   );
 }
 
@@ -159,11 +162,11 @@ export function shardTrace(rows: EvidenceRows, dim: string, k: number): { trace:
   return { trace, agents };
 }
 
-const MISSING_REASON: Record<Exclude<TraceState, 'complete'>, string> = {
+const MISSING_REASON: Record<Exclude<TraceState, 'complete' | 'not_dispatched'>, string> = {
   missing: 'no_accepted_attempt', unavailable: 'transcript_missing', parse_failed: 'parse_failed',
 };
 
-/** The assigned files of each expected shard, with the files that are charged, nonempty targets. */
+/** The assigned files of each shard row expected to have evidence, with the files that are charged, nonempty targets. */
 export function expectedShards(rows: EvidenceRows) {
   const files = new Map(rows.files.map((f) => [f.file_id, f]));
   const suppressed = suppressedDims(rows);
@@ -176,6 +179,40 @@ export function expectedShards(rows: EvidenceRows) {
       const targets = list.filter((f) => (f.lines ?? 0) > 0 && (charge.get(`${s.dim}\0${f.file_id}`) ?? 0) > 0);
       return { shard: s, files: list, targets, ...shardTrace(rows, s.dim, s.k) };
     });
+}
+
+/** Gap codes that are about the run as a whole. */
+const RUN_GAPS = new Set(['dispatch_facts_missing', 'plan_missing']);
+const UNIT_GAPS = new Set(['evidence_missing', 'evidence_unavailable']);
+
+/**
+ * Everything a run should have evidence for, one list for completeness, the `missing_evidence` signal and the shard counts. `units` are the expected
+ * shard rows plus the dispatches that have none (a dimension whose census was unavailable or listed no shard is still dispatched as one file, seen only
+ * in its issues and attempts). `gaps` have no shard to sit on: the whole run (dim null), or a dimension with no dispatch record.
+ */
+export function expectedEvidence(rows: EvidenceRows) {
+  const suppressed = suppressedDims(rows);
+  const units = expectedShards(rows).map(({ shard, ...rest }) => ({ dim: shard.dim, k: shard.k, ...rest }));
+  const sharded = new Set(rows.shards.filter((s) => s.phase === 'actual').map((s) => s.dim));
+  const seen = new Set(units.map((u) => slot(u.dim, u.k)));
+  const unsharded = (dim: string | null, k: number) => {
+    if (dim === null || sharded.has(dim) || suppressed.has(dim) || seen.has(slot(dim, k))) return;
+    seen.add(slot(dim, k));
+    units.push({ dim, k, files: [], targets: [], ...shardTrace(rows, dim, k) });
+  };
+  for (const i of rows.issues) if (UNIT_GAPS.has(i.code)) unsharded(i.dim, i.k ?? 1);
+  for (const a of rows.agents) if (a.role === 'auditor' && a.accepted === true) unsharded(a.dim, shardOf(a));
+
+  const gaps: { dim: string | null; code: string }[] = [...new Set(rows.issues.map((i) => i.code))]
+    .filter((code) => RUN_GAPS.has(code))
+    .map((code) => ({ dim: null, code }));
+  for (const d of rows.dimensions) {
+    if (d.phase !== 'actual' || d.dispatch_state !== 'missing' || suppressed.has(d.dim)) continue;
+    // A shard of it without a trace already says so.
+    if (units.some((u) => u.dim === d.dim && u.trace !== 'complete')) continue;
+    gaps.push({ dim: d.dim, code: 'dispatch_missing' });
+  }
+  return { units, gaps };
 }
 
 type Draft = Pick<Signal, 'code' | 'reason'> & Partial<Signal>;
@@ -191,10 +228,12 @@ function runSignals(rows: EvidenceRows, add: Add) {
   const assignedTo = groupBy(assignments, (a) => `${a.dim}\0${a.file_id}`);
   const decisionOf = new Map(actual.map((d) => [`${d.dim}\0${d.file_id}`, d]));
 
-  const expected = expectedShards(rows);
-  for (const { shard, trace, files: list, targets, agents } of expected) {
-    const at = { dim: shard.dim, shard: shard.k };
-    if (trace !== 'complete') {
+  const suppressed = suppressedDims(rows);
+  const { units, gaps } = expectedEvidence(rows);
+  for (const { dim, code } of gaps) add({ code: 'missing_evidence', reason: code, dim });
+  for (const { dim, k, trace, files: list, targets, agents } of units) {
+    const at = { dim, shard: k };
+    if (trace !== 'complete' && trace !== 'not_dispatched') {
       const draft: Draft = { code: 'missing_evidence', reason: MISSING_REASON[trace], ...at };
       if (list.length === 0) add(draft);
       for (const f of list) add(draft, f);
@@ -209,7 +248,8 @@ function runSignals(rows: EvidenceRows, add: Add) {
 
   for (const [, list] of assignedTo) {
     const shards = new Set(list.map((a) => a.k));
-    if (shards.size > 1) add({ code: 'overlap', reason: 'assigned', dim: list[0].dim, count: shards.size }, files.get(list[0].file_id));
+    if (shards.size < 2 || suppressed.has(list[0].dim)) continue;
+    add({ code: 'overlap', reason: 'assigned', dim: list[0].dim, count: shards.size }, files.get(list[0].file_id));
   }
 
   // Observed ranges only, the default view: an inferred range would invent repeats.
@@ -270,7 +310,7 @@ function runSignals(rows: EvidenceRows, add: Add) {
 
   for (const d of actual) {
     const file = files.get(d.file_id)!;
-    if (!isPicked(d) || d.prior_kind !== 'read' || !isConfirmed(file) || d.prior_version !== file.version) continue;
+    if (suppressed.has(d.dim) || !isPicked(d) || d.prior_kind !== 'read' || !isConfirmed(file) || d.prior_version !== file.version) continue;
     add(
       {
         code: 'reassigned_unchanged', reason: d.initial_reason ?? 'unknown', cause: d.cause ?? null, units: d.budget_units ?? null, dim: d.dim,
@@ -303,9 +343,10 @@ function stuckSignals(runs: RunFacts[]): Signal[] {
     if (run.state === 'ingested') {
       const rows = run.evidence;
       const files = new Map(rows.files.map((f) => [f.file_id, f]));
+      const suppressed = suppressedDims(rows);
       for (const d of rows.decisions) {
         const file = files.get(d.file_id)!;
-        if (d.phase !== 'actual' || !d.bucket || !Object.hasOwn(STUCK, d.bucket) || !isConfirmed(file)) continue;
+        if (d.phase !== 'actual' || suppressed.has(d.dim) || !d.bucket || !Object.hasOwn(STUCK, d.bucket) || !isConfirmed(file)) continue;
         const id = `${d.dim}\0${file.path}`;
         const was = open.get(id);
         const continues = was !== undefined && was.sha === file.byte_sha256 && was.bucket === d.bucket;

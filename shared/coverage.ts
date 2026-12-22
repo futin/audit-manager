@@ -50,7 +50,11 @@ export type SummaryQuery = CoverageRange & CoverageFilters;
 export type FilesQuery = SummaryQuery & PageQuery & { q?: string; signal?: SignalCode; sort?: FileSort };
 /** `lo` and `hi` select the events whose ranges intersect them. */
 export type FileQuery = SummaryQuery & PageQuery & { file: string; lo?: number; hi?: number };
-export type NextQuery = PageQuery;
+/**
+ * `/next` filters the saved plan alone: `bucket` is the next plan's bucket and `shard` requires `dim`. Range, confidence, attempts, verification,
+ * versions and agent are about observed reads and do not apply.
+ */
+export type NextQuery = PageQuery & { dim?: string; shard?: number; bucket?: PlanBucket };
 
 // ---- shared parts ---------------------------------------------------------------------------------------------------------------------------------
 
@@ -124,7 +128,8 @@ export type Totals = {
   shards: { expected: number; complete: number };
 };
 
-export type TraceState = 'complete' | 'missing' | 'unavailable' | 'parse_failed';
+/** `not_dispatched`: a shard of a census-only dimension, which nobody audits. */
+export type TraceState = 'complete' | 'missing' | 'unavailable' | 'parse_failed' | 'not_dispatched';
 
 export type AgentRow = {
   agentId: string;
@@ -232,7 +237,8 @@ export type FileRow = {
   calls: number;
   repeated: number;
   runs: number;
-  plan: { dim: string; shard: number }[];
+  /** This run's decision per dimension; `shard` is null for a file that was deferred or skipped. */
+  plan: { dim: string; shard: number | null; bucket: string | null; reason: string | null }[];
   credit: { dim: string; disposition: string | null; ledgerLines: number | null }[];
   next: { dim: string; bucket: string | null; reason: string | null; shard: number | null }[];
   /** The listed signal's reason, when the list is filtered by one. */
@@ -242,8 +248,11 @@ export type FileRow = {
 export type CoverageFiles = Page<FileRow> & { status: CoverageStatus; code: string | null; sort: FileSort };
 
 export type BandReader = { reader: string; occurrences: number };
-/** Inclusive lines read the same number of times by the same readers. `occurrences` null: unknown (no read, evidence missing). */
-export type Band = { lo: number; hi: number; occurrences: number | null; runs: number; readers: BandReader[] };
+/**
+ * Inclusive lines read the same number of times by the same readers. `occurrences` null: unknown (no read, evidence missing). `inferred`: only
+ * inferred reads cover these lines, so the board shows `~N×`.
+ */
+export type Band = { lo: number; hi: number; occurrences: number | null; runs: number; readers: BandReader[]; inferred: boolean };
 
 export type FileEvent = {
   runId: string;
@@ -303,6 +312,10 @@ export type Transition = {
   dim: string;
   current: string | null;
   next: string | null;
+  /** Lines the ledger holds for the file in this run, of `lines`, and the disposition that left it with. Ledger credit, not observed reads. */
+  ledgerLines: number | null;
+  lines: number | null;
+  disposition: string | null;
   shard: number | null;
   reason: string | null;
   cause: string | null;

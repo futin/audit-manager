@@ -27,10 +27,12 @@ const sha = (c: string) => c.repeat(64).slice(0, 64);
 /** A run's rows; `decisions` default to one picked decision per assigned file, charged its line count. */
 function run(spec: RunSpec): SelectedFacts['runs'][number] {
   const e = `ev-${spec.id}`;
-  const files: FileRow[] = spec.files.map((f, i) => ({
-    file_id: i + 1, path: f.path, version: `v-${f.sha ?? 'a'}`, byte_sha256: sha(f.sha ?? 'a'), lines: f.lines, inventory_state: f.inventory ?? 'scoped',
-    version_state: f.state ?? 'confirmed',
-  }));
+  // A file outside the scope is never measured (plan-facts.mjs `capturePlan`): no version, hash or line count.
+  const files: FileRow[] = spec.files.map((f, i) => {
+    const at = { file_id: i + 1, path: f.path, inventory_state: f.inventory ?? 'scoped' };
+    if (f.inventory === 'outside') return { ...at, version: null, byte_sha256: null, lines: null, version_state: 'unmeasured' };
+    return { ...at, version: `v-${f.sha ?? 'a'}`, byte_sha256: sha(f.sha ?? 'a'), lines: f.lines, version_state: f.state ?? 'confirmed' };
+  });
   const idOf = new Map(files.map((f) => [f.path, f.file_id]));
   const shardEntries = Object.entries(spec.shards ?? {}).map(([key, paths]) => ({ dim: key.split(':')[0], k: Number(key.split(':')[1]), paths }));
   const dimNames = [...new Set([...shardEntries.map((s) => s.dim), ...(spec.decisions ?? []).map((d) => d.dim), ...(spec.dims ?? []).map((d) => d.dim)])];
@@ -48,7 +50,8 @@ function run(spec: RunSpec): SelectedFacts['runs'][number] {
     event_files: [],
     spans: [],
     issues: (spec.issues ?? []).map((x, i) => ({
-      ordinal: i + 1, code: x.code, phase: 'actual', dim: x.dim ?? null, k: x.k ?? null, file_id: x.path ? idOf.get(x.path)! : null, agent_id: x.agent ?? null,
+      ordinal: i + 1, code: x.code, phase: x.dim ? 'actual' : null, dim: x.dim ?? null, k: x.k ?? null, file_id: x.path ? idOf.get(x.path)! : null,
+      agent_id: x.agent ?? null,
     })),
   };
   const decisions = spec.decisions ?? shardEntries.flatMap((s) => s.paths.map((path) => ({ path, dim: s.dim })));
@@ -85,7 +88,9 @@ const read = (path: string, ...ranges: [number, number][]) => ranges.map(([lo, h
 const totalsOf = (f: SelectedFacts, filters: CoverageFilters = {}) => summarize(f, filters).totals!;
 const of = (f: SelectedFacts, code: SignalCode): Signal[] => signals(f).filter((s) => s.code === code);
 const brief = (b: Band) => [b.lo, b.hi, b.occurrences, b.runs, b.readers.map((r) => `${r.reader} x${r.occurrences}`).join(', ')];
-const span = (reader: string, lo: number, hi: number, runId = 'r1'): Span => ({ lo, hi, reader, run: runId });
+const span = (reader: string, lo: number, hi: number, runId = 'r1', confidence: Span['confidence'] = 'observed'): Span => ({
+  lo, hi, reader, run: runId, confidence,
+});
 
 const A = 'a.ts';
 const golden = (extra: RunSpec[] = []) => {
@@ -240,6 +245,20 @@ describe('selection', () => {
     expect(all.outsideScope).toEqual({ files: 1, calls: 1, occurrences: 10, uniqueLines: 10 });
   });
 
+  it('shows an out-of-scope read as outside effort, never as an uncertain version', () => {
+    const f = facts(run({
+      id: 'r1', files: [{ path: A, lines: 10 }, { path: 'out.ts', lines: 40, inventory: 'outside' }], shards: { 'security:1': [A] },
+      agents: [{ id: 'one', calls: read(A, [1, 10]).concat(read('out.ts', [1, 7])) }],
+    }));
+    for (const filters of [{}, { dim: 'security' }, { versions: 'all' as const }]) {
+      const s = summarize(f, filters);
+      expect(s.outsideScope).toEqual({ files: 1, calls: 1, occurrences: 7, uniqueLines: 7 });
+      expect(s.uncertain).toEqual({ files: 0, calls: 0, occurrences: 0, uniqueLines: 0 });
+      expect(s.versions.excludedFiles).toBe(0);
+    }
+    expect(summarize(f, {}).dimensions[0].shards[0].incidentalLines).toBe(7);
+  });
+
   it('does not count an uncertain run of a confirmed version as a run of it', () => {
     const at = (id: string, state: string) => run({ id, files: [{ path: A, lines: 10, state }], agents: [{ id, calls: read(A, [1, 10]) }] });
     expect(totalsOf(facts(at('r1', 'uncertain'), at('r2', 'confirmed')))).toMatchObject({ runs: 1, agents: 1, occurrences: 10 });
@@ -371,6 +390,13 @@ describe('bands and readers', () => {
     expect(bands(10, [span('x', 1, 10, 'r1'), span('x', 1, 10, 'r2')]).map(brief)).toEqual([[1, 10, 2, 2, 'x x2']]);
   });
 
+  it('marks a band whose reads are all inferred, and ends a band where that changes', () => {
+    const adjacent = bands(30, [span('x', 1, 10), span('x', 11, 20, 'r1', 'inferred')]);
+    expect(adjacent.map((b) => [b.lo, b.hi, b.occurrences, b.inferred])).toEqual([[1, 10, 1, false], [11, 20, 1, true], [21, 30, 0, false]]);
+    const both = bands(10, [span('x', 1, 10, 'r1', 'inferred'), span('y', 6, 10)]);
+    expect(both.map((b) => [b.lo, b.hi, b.inferred])).toEqual([[1, 5, true], [6, 10, false]]);
+  });
+
   it('labels a retry and a skeptic as separate readers', () => {
     expect(readerLabel({ role: 'auditor', dim: 'security', k: 1, attempt: 1 })).toBe('security · 1');
     expect(readerLabel({ role: 'auditor', dim: 'security', k: null, attempt: 2 })).toBe('security · 1 · retry 2');
@@ -424,6 +450,88 @@ describe('signals', () => {
     expect(of(facts({ runId: 'gone', state: 'missing' }, run(one({ agents: [{ id: 'g' }] }))), 'missing_evidence')).toEqual([
       expect.objectContaining({ reason: 'run_missing', runId: 'gone', path: null }),
     ]);
+  });
+
+  describe('evidence gaps with no shard row to carry them', () => {
+    /** A complete security shard beside whatever `over` adds: a dimension dispatched as one file with no shard row, or a run-level gap. */
+    const beside = (over: Partial<RunSpec>) => facts(run(one({ agents: [{ id: 'g', calls: read(A, [1, 10]) }], ...over })));
+    const unsharded = (agent: Partial<AgentSpec> | null, code: string | null) =>
+      beside({
+        dims: [{ dim: 'db', dispatch_state: 'created' }], issues: code ? [{ code, dim: 'db' }] : [],
+        agents: [{ id: 'g', calls: read(A, [1, 10]) }, ...(agent ? [{ id: 'd', dim: 'db', k: null, ...agent }] : [])],
+      });
+    const expectGap = (f: SelectedFacts, gap: [string, string | null, number | null], shards: { expected: number; complete: number }) => {
+      const s = summarize(f, {});
+      expect(s.status).toBe('partial');
+      expect(s.totals).toMatchObject({ lowerBound: true, repeatShare: null, shards });
+      expect(of(f, 'missing_evidence').map((x) => [x.reason, x.dim, x.shard])).toEqual([gap]);
+      expect(s.signals.missing_evidence).toBe(1);
+    };
+
+    it('sees an unsharded dispatch with evidence_missing', () => {
+      expectGap(unsharded(null, 'evidence_missing'), ['no_accepted_attempt', 'db', 1], { expected: 2, complete: 1 });
+    });
+
+    it('sees an unsharded dispatch with evidence_unavailable or an unparsed transcript', () => {
+      expectGap(unsharded({ status: 'unavailable' }, 'evidence_unavailable'), ['transcript_missing', 'db', 1], { expected: 2, complete: 1 });
+      const bad = unsharded({}, null);
+      (bad.runs[0] as { evidence: EvidenceRows }).evidence.issues.push({
+        ordinal: 1, code: 'record_malformed', phase: 'actual', dim: 'db', k: null, file_id: null, agent_id: 'd',
+      });
+      expectGap(bad, ['parse_failed', 'db', 1], { expected: 2, complete: 1 });
+    });
+
+    it('lists a run with no dispatch facts or no plan', () => {
+      for (const code of ['dispatch_facts_missing', 'plan_missing']) {
+        expectGap(beside({ issues: [{ code }] }), [code, null, null], { expected: 1, complete: 1 });
+      }
+    });
+
+    it('counts a single unnumbered shard once', () => {
+      expect(of(facts(run(one({ issues: [{ code: 'evidence_missing', dim: 'security' }] }))), 'missing_evidence')).toHaveLength(1);
+    });
+  });
+
+  describe('a census-only dimension', () => {
+    // The scheduler keeps its raw shards, picks and charges, and dispatches nobody.
+    const censusRun = (id: string): RunSpec => ({
+      id, files: [{ path: A, lines: 10 }], shards: { 'tests:1': [A], 'tests:2': [A] }, dims: [{ dim: 'tests', census_only: true }],
+      decisions: [{ path: A, dim: 'tests', prior_kind: 'read', prior_version: 'v-a' }],
+    });
+
+    it('raises no anomaly and charges nobody', () => {
+      const f = facts(run(censusRun('r1')), run(censusRun('r2')));
+      expect(signals(f)).toEqual([]);
+      const s = summarize(f, {});
+      expect(s.status).toBe('ok');
+      expect(s.totals).toMatchObject({ shards: { expected: 0, complete: 0 }, assignedWithoutRead: { count: 0, targetsWithTrace: 0, targets: 0 } });
+      const [dim] = s.dimensions;
+      expect(dim).toMatchObject({ censusOnly: true, files: 0, units: 0, picked: 0, deferred: 0, deferredUnits: 0, pickedShare: null });
+      expect(dim.shards.map((x) => [x.k, x.trace, x.assignedFiles, x.units, x.missedTargets])).toEqual([
+        [1, 'not_dispatched', 0, 0, null], [2, 'not_dispatched', 0, 0, null],
+      ]);
+    });
+
+    const preview = (censusOnly: boolean | null, alsoSecurity: boolean) => {
+      const f = facts(run(censusRun('r1')));
+      const rows = (f.runs[0] as { evidence: EvidenceRows }).evidence;
+      rows.run.preview_status = censusOnly === null ? 'partial' : 'available';
+      for (const dim of alsoSecurity ? ['tests', 'security'] : ['tests']) {
+        rows.dimensions.push({ phase: 'next', dim, census_only: dim === 'tests' ? censusOnly : false });
+        rows.decisions.push({ phase: 'next', dim, file_id: 1, bucket: 'unread', budget_units: 10 });
+        rows.shards.push({ phase: 'next', dim, k: 1 });
+      }
+      return summarize(f, {}).preview!;
+    };
+
+    it('is left out of the preview', () => {
+      expect(preview(true, true)).toMatchObject({ files: 1, shards: 1, totals: { unread: 1 } });
+    });
+
+    it('has no forecast in the preview when nobody knows whether it dispatches', () => {
+      expect(preview(null, true)).toMatchObject({ files: 1, shards: 1, totals: { unread: 1 }, reasons: [{ code: 'tests_override_unknown', dim: 'tests' }] });
+      expect(preview(null, false)).toMatchObject({ files: null, shards: null, totals: null });
+    });
   });
 
   it('assigned with no observed read: only a charged nonempty target with a complete trace', () => {
