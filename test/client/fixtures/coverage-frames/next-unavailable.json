@@ -10,20 +10,7 @@
   "request": "answered",
   "responses": {
     "next": {
-      "assumptions": {
-        "previewStatus": "unavailable",
-        "reasons": [{"code":"drift_during_planning","dim":null}],
-        "dimensions": [
-          {"dim":"architecture","mode":"incremental","reason":null,"censusOnly":false},
-          {"dim":"fe-be","mode":"incremental","reason":null,"censusOnly":false},
-          {"dim":"db","mode":"incremental","reason":null,"censusOnly":false},
-          {"dim":"runtime","mode":"incremental","reason":null,"censusOnly":false},
-          {"dim":"docs","mode":"incremental","reason":null,"censusOnly":false},
-          {"dim":"bugs","mode":"incremental","reason":null,"censusOnly":false},
-          {"dim":"security","mode":"incremental","reason":null,"censusOnly":false},
-          {"dim":"tests","mode":"census","reason":"census_only","censusOnly":true}
-        ]
-      },
+      "assumptions": {"previewStatus":"unavailable","reasons":[{"code":"drift_during_planning","dim":null}],"dimensions":[]},
       "totals": null,
       "charge": null,
       "overlap": null,

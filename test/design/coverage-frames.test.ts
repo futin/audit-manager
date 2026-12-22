@@ -90,6 +90,25 @@ describe('coverage frames', () => {
     }
   });
 
+  it('names plan reasons and modes only as the planner does (skills/audit/scope.mjs)', () => {
+    const REASONS = [
+      'docs_freshness', 'listed', 'first_review', 'content_change', 'rubric_or_tier', 'changed_dependency', 'unknown_baseline_edge', 'sample', 'valid_skip',
+    ];
+    const wrong = new Set<string>();
+    const reason = (frame: string, code: string | null) => code === null || REASONS.includes(code) || wrong.add(`${frame}: reason ${code}`);
+    for (const { frame, responses } of frames) {
+      const { files = [], file, next, summary } = responses;
+      for (const item of files.flatMap((page) => page.items)) for (const row of [...item.plan, ...item.next]) reason(frame, row.reason);
+      for (const row of [...(file?.events.items ?? []), ...(file?.history.items ?? []), ...(next?.transitions.items ?? [])]) reason(frame, row.reason);
+      for (const { mode } of [...(summary?.dimensions ?? []), ...(next?.assumptions.dimensions ?? [])]) {
+        if (mode !== null && !['delta', 'full'].includes(mode)) wrong.add(`${frame}: mode ${mode}`);
+      }
+      // An unavailable preview saves no rows at all (skills/audit/next-plan.mjs).
+      if (next?.assumptions.previewStatus === 'unavailable' && next.assumptions.dimensions.length > 0) wrong.add(`${frame}: dimensions without a preview`);
+    }
+    expect([...wrong]).toEqual([]);
+  });
+
   it('would report a fixture with a field missing or misspelt', () => {
     const [frame] = frames.filter((f) => f.frame === 'reads-complete');
     const { status, ...rest } = frame.responses.summary!;

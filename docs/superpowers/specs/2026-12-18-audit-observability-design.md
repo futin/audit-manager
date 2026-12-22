@@ -499,7 +499,8 @@ At most two coverage reads run at once and eight wait, each with a deadline; pas
 a request whose selected runs hold more than 200,000 of them loads none and answers 200 `range-too-large` with the rows counted, the limit, the number of
 runs selected and how many of the newest fit. An unknown file is still 404. The limit applies to every route that loads evidence rows, to a single run and to `versions=all`.
 A file version is named on the wire by `<evidenceId>:<fileId>`, resolved in the database among the row's own reports. `/next` takes the optional filters
-`dim`, `shard` (with `dim`) and `bucket` for its transitions; the range and history filters do not apply to it. A missing run is listed with its run id,
+`dim`, `shard` (with `dim`) and `bucket` for its transitions: one of the seven buckets, or `picked` for the five the next audit reads. The range and
+history filters do not apply to it. A missing run is listed with its run id,
 round and report file name, each null when it is unknown or not a valid name.
 Default page size 100, max 250. Sort deterministically with path/version tie-breaks. Cancel stale client requests.
 The page limit covers files, events and ledger history. A version's bands come whole (at most twice its fragments plus one), because the
