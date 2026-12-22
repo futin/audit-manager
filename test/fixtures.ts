@@ -107,15 +107,22 @@ export async function bootApp(env: { AM_HOME: string; AM_PROJECTS_ROOT?: string;
     }
     await listenLoopback(app);
   } catch (err) {
-    // A failed boot never returns an app to close, so restore the env here and release whatever was started.
-    restore();
-    await app?.close().catch(() => undefined);
+    // A failed boot never returns an app to close, so release whatever was started and restore the env here.
+    try {
+      await app?.close().catch(() => undefined);
+    } finally {
+      restore();
+    }
     throw err;
   }
   const close = app.close.bind(app);
+  // Closed first: background work in flight reads `amHome()` when it runs, and must not find the developer's.
   app.close = async () => {
-    restore();
-    await close();
+    try {
+      await close();
+    } finally {
+      restore();
+    }
   };
   return app;
 }
