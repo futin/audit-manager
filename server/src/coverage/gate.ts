@@ -31,8 +31,9 @@ const database = (err: unknown): never => {
 };
 
 /**
- * `sql` for one read: failures of the database are marked as such, and no statement starts past `check`'s deadline. A transaction still ends and releases
- * its client by the adapter's own rules, since the refusal is thrown from inside it.
+ * `sql` for one read: failures of the database are marked as such, and no statement starts past `check`'s deadline. Inside a transaction the driver's error
+ * is only noted and crosses the boundary as it is, because the adapter reads it to choose between ROLLBACK and dropping the client; it is marked once
+ * outside. A `check` refusal is thrown from inside the transaction too, so that ends and releases its client by the same rules.
  */
 function guarded(sql: Sql, check: () => void): Sql {
   return {
@@ -41,18 +42,29 @@ function guarded(sql: Sql, check: () => void): Sql {
       return sql.query(text, params).catch(database) as never;
     },
     tx: async (fn) => {
-      let own: { err: unknown } | undefined;
+      // The last statement the database failed, and what the callback threw: the same error, or a bug or refusal of its own.
+      let failed: { err: unknown } | undefined;
+      let thrown: { err: unknown } | undefined;
       try {
         return await sql.tx(async (t) => {
           try {
-            return await fn(guarded(t, check));
+            return await fn({
+              query: async (text, params) => {
+                check();
+                return t.query(text, params).catch((err: unknown) => {
+                  failed = { err };
+                  throw err;
+                }) as never;
+              },
+              tx: (inner) => t.tx(inner)
+            });
           } catch (err) {
-            own = { err };
+            thrown = { err };
             throw err;
           }
         });
       } catch (err) {
-        if (own && own.err === err) throw err;
+        if (thrown && thrown.err === err && failed?.err !== err) throw err;
         return database(err);
       }
     }

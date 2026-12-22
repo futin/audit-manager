@@ -1,5 +1,8 @@
+import { EventEmitter } from 'node:events';
+import type { Pool } from 'pg';
+
 import { BusyError, DbFailure, ReadGate, type ReadLimits } from '../../server/src/coverage/gate';
-import type { Sql } from '../../server/src/db/sql';
+import { pgSql, type Sql } from '../../server/src/db/sql';
 
 /** An `Sql` that answers every statement with no rows and records how each transaction ended. */
 function fakeSql(ended: string[] = []): Sql {
@@ -104,5 +107,73 @@ describe('ReadGate', () => {
     const inTx = gate.read(fakeSql(), (s) => s.tx(async () => Promise.reject(new TypeError('bug'))));
     await expect(inTx).rejects.toBeInstanceOf(TypeError);
     expect(await gate.read(fakeSql(), async () => 'next')).toBe('next');
+  });
+});
+
+describe('ReadGate over the pg adapter', () => {
+  /** A pool of one client whose statement `WORK` fails with `failure`; `sent` is what reached it. */
+  function fakePool(failure?: Error) {
+    const sent: string[] = [];
+    const client = Object.assign(new EventEmitter(), {
+      release: jest.fn(),
+      query: async (text: string) => {
+        sent.push(text);
+        if (text === 'WORK' && failure) throw failure;
+        return { rows: [] };
+      }
+    });
+    return { sent, client, sql: pgSql({ connect: async () => client } as unknown as Pool) };
+  }
+  const work = (s: Sql) => s.tx((t) => t.query('WORK'));
+  const rejection = (read: Promise<unknown>) => read.then(() => undefined, (err: unknown) => err);
+
+  it('leaves a read timeout to the adapter: no ROLLBACK, the client discarded, the slot free', async () => {
+    const timeout = new Error('Query read timeout');
+    const { sent, client, sql } = fakePool(timeout);
+    const gate = new ReadGate(limits({ active: 1, waiting: 0 }));
+    const err = await rejection(gate.read(sql, work));
+    expect(sent).toEqual(['BEGIN', 'WORK']);
+    expect(client.release).toHaveBeenCalledWith(timeout);
+    expect(err).toBeInstanceOf(DbFailure);
+    expect((err as DbFailure).failure).toBe(timeout);
+    expect(await gate.read(sql, async () => 'next')).toBe('next');
+  });
+
+  it('rolls back after any other database error, still a database failure', async () => {
+    const failure = Object.assign(new Error('canceling statement'), { code: '57014' });
+    const { sent, sql } = fakePool(failure);
+    const err = await rejection(new ReadGate(limits()).read(sql, work));
+    expect(sent).toEqual(['BEGIN', 'WORK', 'ROLLBACK']);
+    expect((err as DbFailure).failure).toBe(failure);
+  });
+
+  it('rolls back after a bug in the callback, which stays a bug even past a caught database error', async () => {
+    const { sent, sql } = fakePool(new Error('ignored'));
+    const bug = new TypeError('bug');
+    const read = new ReadGate(limits()).read(sql, (s) =>
+      s.tx(async (t) => {
+        await t.query('WORK').catch(() => undefined);
+        throw bug;
+      })
+    );
+    expect(await rejection(read)).toBe(bug);
+    expect(sent).toEqual(['BEGIN', 'WORK', 'ROLLBACK']);
+  });
+
+  it.each(['BEGIN', 'COMMIT', 'checkout'])('counts a failed %s as a database failure', async (at) => {
+    const failure = new Error('gone');
+    const client = Object.assign(new EventEmitter(), {
+      release: jest.fn(),
+      query: async (text: string) => {
+        if (text === at) throw failure;
+        return { rows: [] };
+      }
+    });
+    const connect = async () => {
+      if (at === 'checkout') throw failure;
+      return client;
+    };
+    const err = await rejection(new ReadGate(limits()).read(pgSql({ connect } as unknown as Pool), work));
+    expect(err).toBeInstanceOf(DbFailure);
   });
 });
