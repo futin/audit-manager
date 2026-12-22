@@ -272,7 +272,7 @@ export function CoverageView({ rows, rowId, query, next = false, file, today = t
   if (!next && !file) left.current = { rowId, query };
   const listed = left.current?.rowId === rowId ? left.current.query : undefined;
   const { dim, signal, sort, q = '' } = (file ? query : listed) ?? query;
-  useListScroll(file ? 'file' : next ? 'other' : 'list');
+  useListScroll(file ? 'file' : next ? 'other' : 'list', routeHref({ view: 'coverage', rowId, dim, signal, sort, q }));
   const summary = useCoverage('summary', rowId, null, {}, { enabled, refresh: runSet });
   const files = useCoverage('files', rowId, null, { dim, q, signal, sort }, { enabled: enabled && listed !== undefined, refresh: runSet });
   // The commit a file's code is read at: that of the audit holding the version the key names, which only the run's detail says.

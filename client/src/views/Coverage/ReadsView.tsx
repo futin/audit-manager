@@ -70,7 +70,6 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, file,
   const listed = useRef('');
   if (!next && !file && enabled) listed.current = audit;
   const wanted = enabled && ((!next && !file) || listed.current === audit);
-  useListScroll(file ? 'file' : next ? 'other' : 'list');
   const files = useCoverage('files', rowId, runId, { ...filters, signal, sort, q }, { enabled: wanted, refresh: runSet });
   const held = useRef<{ audit: string; dimensions: DimensionRow[]; parentSession: string | null; lowerBound: boolean }>();
   const cards = scoped ? wide.data : summary.data;
@@ -81,6 +80,7 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, file,
   const last = useRef<{ audit: string; summary: CoverageSummary }>();
   if (summary.data && isReadable(summary.data.status) && summary.data.totals) last.current = { audit, summary: summary.data };
   const listAddress = (patch: ReadsQuery = {}) => routeHref({ view: 'reads', rowId, runId, ...filters, signal, sort, q, ...patch });
+  useListScroll(file ? 'file' : next ? 'other' : 'list', listAddress());
   const fileAddress = (at: FileAt, patch: ReadsQuery = {}) => routeHref({ view: 'reads-file', rowId, runId, ...filters, signal, sort, q, ...patch, ...at });
   // With a file open, a filter changes what is counted and leaves the file on screen.
   const address = (patch: ReadsQuery) =>

@@ -7,7 +7,6 @@
 .lx-jumps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px }
 .lx-goto label { display: flex; align-items: center; gap: 6px }
 .lx-goto input { height: 26px; width: 116px; border: 1px solid var(--hairline2); border-radius: 8px; padding: 0 9px; font-size: 12px; background: var(--strip); color: var(--ink) }
-.cv-bu { background: var(--strip) }
 
 .lx-view {
   --lx-gutter: 100px;
@@ -28,7 +27,8 @@
 .lx-cc.cv-b2 { color: var(--read-2-ink) }
 .lx-cc.cv-b4 { color: var(--read-4-ink) }
 .lx-cc.cv-b10 { color: var(--read-10-ink) }
-.lx-cc.cv-bu { color: var(--ink2) }
+/* Two classes, to outrank the strip's `.cv-bu`, which is darker. */
+.lx-cc.cv-bu { color: var(--ink2); background: var(--strip) }
 .lx-row.sel .lx-ln { background: var(--ink); color: var(--strip) }
 .lx-code { flex: 1 0 auto; padding: 0 16px; white-space: pre; tab-size: 4 }
 .lx-t0 { background: repeating-linear-gradient(135deg, var(--strip) 0 6px, color-mix(in srgb, var(--read-0) 38%, var(--strip)) 6px 12px) }

@@ -32,6 +32,17 @@ function contrast(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
+const viewer = read('client/src/views/Coverage/LineExplorer.css');
+/** The token the unknown count cell is drawn with, by the rule that outranks the strip's `.cv-bu`. */
+function token(property: 'color' | 'background'): string {
+  const rule = new RegExp(`\\.lx-cc\\.cv-bu \\{[^}]*(?<![-a-z])${property}: var\\((--[a-z0-9-]+)\\)`).exec(viewer);
+  return rule?.[1] ?? `no ${property} on .lx-cc.cv-bu`;
+}
+
+it('draws the unknown count cell as the mock does', () => {
+  expect([token('color'), token('background')]).toEqual(['--ink2', '--strip']);
+});
+
 describe.each(THEMES)('%s read-frequency tokens', (theme) => {
   const set = tokens(theme);
   const hex = (name: string) => {
@@ -49,7 +60,7 @@ describe.each(THEMES)('%s read-frequency tokens', (theme) => {
 
   it('keeps the count readable on both stripes of the hatched cell and on the unknown cell', () => {
     expect(contrast(hex('--read-0-ink'), hex('--strip'))).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(hex('--ink2'), hex('--strip'))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(hex(token('color')), hex(token('background')))).toBeGreaterThanOrEqual(4.5);
   });
 });
 

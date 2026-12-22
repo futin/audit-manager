@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { useRoute } from '../../client/src/lib/route';
 import { CoverageView } from '../../client/src/views/Coverage/CoverageView';
-import { parseGoTo, railBuckets } from '../../client/src/views/Coverage/lines';
+import { columns, parseGoTo, railBuckets } from '../../client/src/views/Coverage/lines';
 import { ReadsView } from '../../client/src/views/Coverage/ReadsView';
 import type { Band, CoverageFile, FileEvent } from '../../shared/coverage';
 import type { Meta, RowSummary, RunListItem } from '../../shared/types';
@@ -55,7 +55,7 @@ function serve(frame: CoverageFrame, opts: Opts) {
       const commit = `${detail.runId.slice(-7)}0123`;
       return respond(ok({ runDay: detail.runDay, run: { runId: detail.runId, tier: detail.tier, commit, ...(detail.runId === RUN ? { evidenceId: EVIDENCE } : {}) } }));
     }
-    const route = path.replace(new RegExp(`^/api/rows/${ID}/coverage/(current|${RUN})`), '');
+    const route = path.replace(new RegExp(`^/api/rows/${ID}/coverage/(current|[0-9]{8}T[0-9]{6}-[0-9a-f]+)`), '');
     if (route === '' && path.endsWith('current') && current) return respond(ok(current));
     if (route === '' && summary) return respond(ok(summary));
     if (route === '/files') {
@@ -200,7 +200,7 @@ describe('lines', () => {
     goTo('2699');
     expect(countCell(2699)).toHaveTextContent('~2×');
     hover(2699);
-    expect(tip()).toMatch(/^read ~2× · .* · inferred$/);
+    expect(tip()).toBe('read ~2× · inferred · runtime · 1 ×2');
   });
 
   it('asks the file with the run’s filters, and never the source with them', async () => {
@@ -230,6 +230,24 @@ describe('the tooltip', () => {
     expect(tips()).toHaveLength(0);
   });
 
+  // Each string is the one the frame with that id draws.
+  it.each([
+    ['file-read', 2681, 'read 4× · security · 1 ×3, fe-be · 1'],
+    ['file-tooltip-never', 2699, 'never read']
+  ])('%s reads as its frame', async (id, line, text) => {
+    fromReads(loadFrame(id), `&line=${line}`);
+    await drawn(line);
+    hover(line);
+    expect(tip()).toBe(text);
+  });
+
+  it.each(['file-selection', 'file-tooltip-readers'])('%s reads as its frame', async (id) => {
+    fromCoverage(loadFrame(id), '&line=2680');
+    await drawn(2680);
+    hover(2680);
+    expect(tip()).toBe('read 7× · security · 1 ×4, bugs · 2, fe-be · 1 +1 · 2 audits');
+  });
+
   it('counts the audits from Coverage', async () => {
     fromCoverage(frame());
     await drawn();
@@ -252,6 +270,156 @@ describe('the tooltip', () => {
     await waitFor(() => expect(hashParams()).toMatchObject({ lo: '2', hi: '3' }));
     fireEvent.keyDown(scroller(), { key: 'Escape' });
     await waitFor(() => expect(hashParams().lo).toBeUndefined());
+  });
+});
+
+describe('a viewer whose height is no multiple of a row', () => {
+  let height: jest.SpyInstance;
+  beforeEach(() => {
+    // 25 whole rows and 7 px of the next.
+    height = jest.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(507);
+  });
+  afterEach(() => height.mockRestore());
+
+  const key = (name: string, times = 1, shiftKey = false) => {
+    for (let i = 0; i < times; i++) fireEvent.keyDown(scroller(), { key: name, shiftKey });
+  };
+  const opened = async () => {
+    fromReads(fileFrame([band(1, 9, 1), band(10, 10, 0), band(11, 29, 1), band(30, 30, 0), band(31, 200, 1)], 200));
+    await drawn();
+    fireEvent.focus(scroller());
+  };
+
+  it('moves down past the bottom edge one line at a time, and back up', async () => {
+    await opened();
+    const seen: string[] = [];
+    for (let i = 0; i < 40; i++) {
+      key('ArrowDown');
+      seen.push(activeLine()!);
+    }
+    expect(seen).toEqual(Array.from({ length: 40 }, (_, i) => String(i + 1)));
+    key('End');
+    key('ArrowUp');
+    expect(activeLine()).toBe('199');
+  });
+
+  it('pages down twice', async () => {
+    await opened();
+    key('ArrowDown');
+    key('PageDown');
+    expect(activeLine()).toBe('26');
+    key('PageDown');
+    expect(activeLine()).toBe('51');
+  });
+
+  it('extends a selection from the line at the bottom edge', async () => {
+    await opened();
+    key('ArrowDown', 26);
+    key('ArrowDown', 1, true);
+    await waitFor(() => expect(hashParams()).toMatchObject({ lo: '26', hi: '27' }));
+  });
+
+  it('jumps from the line at the bottom edge', async () => {
+    await opened();
+    key('ArrowDown', 26);
+    press('↓ unread');
+    expect(activeLine()).toBe('30');
+  });
+});
+
+describe('the page’s own upkeep', () => {
+  it('does not measure without end when the rectangle keeps changing', async () => {
+    let calls = 0;
+    const rect = jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => ({ top: ++calls, height: 0 }) as DOMRect);
+    try {
+      fromReads(golden());
+      await withSource();
+      expect(calls).toBeGreaterThan(0);
+      expect(calls).toBeLessThan(10);
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it('keeps the code and the scroll while another filter’s counts load, showing none of the old counts', async () => {
+    let release!: (reply: Reply) => void;
+    const late = new Promise<Reply>((resolve) => (release = resolve));
+    const frame = fileFrame([band(1, 4000, 3)], 4000);
+    const api = fromReads(frame, '', { answer: (url) => (url.includes('/file?') && url.includes('confidence=both') ? late : undefined) });
+    await withSource();
+    const box = scroller();
+    act(() => {
+      box.scrollTop = 20 * 3000;
+      fireEvent.scroll(box);
+    });
+    await act(async () => {
+      window.location.hash = `#/r/${ID}/run/${RUN}/reads/file?v=${V}&confidence=both`;
+    });
+    await waitFor(() => expect(api.asked('/file')).toHaveLength(2));
+    expect(scroller()).toBe(box);
+    expect(box.scrollTop).toBe(60000);
+    expect(code(3001)).toHaveTextContent('code 3001');
+    expect(countCell(3001).textContent).toBe('…');
+    expect(lineEl(3001)!.className).not.toMatch(/lx-t[0-9u]/);
+    expect(facts()).toContain('Loading counts');
+    expect(facts()).not.toMatch(/repeats|never read|%/);
+    await act(async () => release(ok({ ...frame.responses.file!, bands: [band(1, 4000, 5)] })));
+    expect(countCell(3001).textContent).toBe('5×');
+    expect(api.asked('/file/source')).toHaveLength(1);
+  });
+
+  it('counts a wide character as two columns and a tab as four', () => {
+    expect(columns('ab')).toBe(2);
+    expect(columns('\tab')).toBe(6);
+    expect(columns('漢字ａ')).toBe(6);
+    expect(columns('𠀋')).toBe(2);
+  });
+
+  it('keeps the keyboard on the line clicked', async () => {
+    fromReads(golden());
+    await drawn();
+    fireEvent.mouseDown(gutter(5));
+    fireEvent.mouseUp(window);
+    expect(document.activeElement).toBe(scroller());
+    fireEvent.keyDown(scroller(), { key: 'ArrowDown' });
+    expect(activeLine()).toBe('6');
+    fireEvent.mouseDown(gutter(9), { shiftKey: true });
+    fireEvent.mouseUp(window);
+    expect(activeLine()).toBe('9');
+  });
+
+  it('keeps “Go to line” in step with the selection', async () => {
+    fromReads(golden());
+    await drawn();
+    const input = () => screen.getByRole('textbox', { name: 'Go to line' });
+    fireEvent.mouseDown(gutter(3));
+    fireEvent.mouseOver(gutter(6));
+    fireEvent.mouseUp(window);
+    await waitFor(() => expect(input()).toHaveValue('3-6'));
+    fireEvent.mouseDown(gutter(8));
+    fireEvent.mouseUp(window);
+    await waitFor(() => expect(input()).toHaveValue('8'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear selection' }));
+    await waitFor(() => expect(input()).toHaveValue(''));
+  });
+
+  it('takes a line past the end as the last one', async () => {
+    fromReads(golden(), '&line=99999');
+    await drawn(200);
+    expect(activeLine()).toBe('200');
+    fireEvent.focus(scroller());
+    expect(page()).toContain('Line 200, never read');
+  });
+
+  it('says when the selection’s reads cannot be read, not that there are none', async () => {
+    const frame = golden();
+    const pending = { ...frame.responses.file!, status: 'pending', code: 'ingest-pending', events: { items: [], total: 0, offset: 0, limit: 100 } };
+    fromReads(frame, '&lo=2&hi=4', { answer: (url) => (url.includes('lo=2') ? ok(pending) : undefined) });
+    const list = await screen.findByRole('region', { name: 'Reads of the selected lines' });
+    await waitFor(() => expect(list).toHaveTextContent('These reads could not be read (ingest-pending).'));
+    expect(list).not.toHaveTextContent('No read of these lines');
+    expect(list).not.toHaveTextContent('0 calls');
+    expect(within(list).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 });
 
@@ -472,5 +640,51 @@ describe('“‹ Files” returns to the list as it was', () => {
     expect(window.location.hash).toBe(`${base}?${query}`);
     expect(main().scrollTop).toBe(640);
     expect(api.asked('/files')).toHaveLength(asked);
+  });
+});
+
+describe('a list’s scroll position is that list’s alone', () => {
+  const main = () => document.querySelector<HTMLElement>('main')!;
+  const OTHER = RUNS.find((r) => r.runId !== RUN && r.tier === 'deep' && !r.imported)!.runId;
+  const list = (run: string, query = '') => `#/r/${ID}/run/${run}/reads${query}`;
+  const go = async (hash: string) => {
+    await act(async () => {
+      window.location.hash = hash;
+    });
+  };
+  const fileLink = () => screen.findAllByRole('link', { name: /\.[a-z]+$/ }).then((links) => links[0]);
+  const openFromScrolled = async () => {
+    const frame = loadFrame('reads-files-paged');
+    const { file, source } = loadFrame('file-read').responses;
+    at(list(RUN), { ...frame, responses: { ...frame.responses, file, source } });
+    const link = await fileLink();
+    main().scrollTop = 640;
+    fireEvent.scroll(main());
+    fireEvent.click(link);
+    await screen.findByRole('region', { name: 'File' });
+  };
+
+  it('is not another filter’s', async () => {
+    await openFromScrolled();
+    await go(`#/r/${ID}/run/${RUN}/reads/file?v=${V}&confidence=both`);
+    await screen.findByRole('region', { name: 'File' });
+    main().scrollTop = 300;
+    fireEvent.click(screen.getByRole('link', { name: '‹ Files' }));
+    await fileLink();
+    expect(window.location.hash).toBe(list(RUN, '?confidence=both'));
+    expect(main().scrollTop).toBe(0);
+  });
+
+  it('is not another run’s, from that run’s list or a file of it', async () => {
+    await openFromScrolled();
+    await go(list(OTHER));
+    await fileLink();
+    expect(main().scrollTop).toBe(0);
+    fireEvent.click(await fileLink());
+    await screen.findByRole('region', { name: 'File' });
+    await act(async () => window.history.back());
+    await fileLink();
+    expect(window.location.hash).toBe(list(OTHER));
+    expect(main().scrollTop).toBe(0);
   });
 });

@@ -42,6 +42,9 @@ export function tally(bands: Band[]): { read: number; never: number; unknown: nu
   return sums;
 }
 
+/** The suffix of a bucket's classes: `cv-b*` on a count cell and the rail, `lx-t*` on a row. */
+export const TINT: Record<Bucket, string> = { '0': '0', '1': '1', '2-3': '2', '4-9': '4', '10+': '10', unknown: 'u' };
+
 export type RailSegment = { bucket: Bucket; rows: number };
 
 /**
@@ -106,8 +109,16 @@ export function lineTip(band: Band | undefined, audits: boolean): string {
   const more = band.readers.length - named.length;
   return [
     `read ${countText(band)}`,
+    band.inferred && 'inferred',
     `${named.join(', ')}${more > 0 ? ` +${more}` : ''}`,
-    audits && `${count(band.runs)} ${band.runs === 1 ? 'audit' : 'audits'}`,
-    band.inferred && 'inferred'
+    audits && `${count(band.runs)} ${band.runs === 1 ? 'audit' : 'audits'}`
   ].filter(Boolean).join(' · ');
+}
+
+/** East Asian wide and full-width characters of the basic plane. Those past it are two UTF-16 units, so they already count as two. */
+const WIDE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/g;
+
+/** How many `ch` a line of code takes: a tab is four, a wide character two. */
+export function columns(line: string): number {
+  return line.length + 3 * (line.split('\t').length - 1) + (line.match(WIDE)?.length ?? 0);
 }
