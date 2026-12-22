@@ -63,11 +63,15 @@ export function inSelection(a: AgentRow, f: CoverageFilters): boolean {
   return true;
 }
 
-/** The files a run has in scope: the ones the dimension decided on, or everything scoped. */
+/**
+ * The files a run has in scope. With `dim`, the ones that dimension decided on. Without it, the scoped files some dimension decided on: a dimension an
+ * auditor reads for decides on each of its files, skipped and deferred included, while a script dimension (`dependencies`) measures files and decides on
+ * none, because nobody is ever to read them. A run with no dimension rows has no plan to tell them apart, so all its scoped files count.
+ */
 export function scopeOf(rows: EvidenceRows, dim: string | undefined): FileRow[] {
-  if (dim === undefined) return rows.files.filter((f) => f.inventory_state === 'scoped');
-  const decided = new Set(rows.decisions.filter((d) => d.phase === 'actual' && d.dim === dim).map((d) => d.file_id));
-  return rows.files.filter((f) => decided.has(f.file_id));
+  const decided = new Set(rows.decisions.filter((d) => d.phase === 'actual' && (dim === undefined || d.dim === dim)).map((d) => d.file_id));
+  if (dim !== undefined) return rows.files.filter((f) => decided.has(f.file_id));
+  return rows.files.filter((f) => f.inventory_state === 'scoped' && (rows.dimensions.length === 0 || decided.has(f.file_id)));
 }
 
 /** Every filter applied before anything is aggregated: the versions in the denominator and the reads of each, with what was set aside and why. */

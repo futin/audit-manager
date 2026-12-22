@@ -206,6 +206,25 @@ describe('selection', () => {
     expect(totalsOf(f)).toMatchObject({ occurrences: 31, uniqueLines: 15, calls: 2, agents: 2 });
   });
 
+  it('keeps in the denominator a file a dimension decided on without picking it: skipped or deferred', () => {
+    const f = facts(run({
+      id: 'r1', files: [{ path: A, lines: 30 }, { path: 'skip.ts', lines: 20 }, { path: 'defer.ts', lines: 50 }, { path: 'package.json', lines: 5 }],
+      decisions: [
+        { path: A, dim: 'security' }, { path: 'skip.ts', dim: 'security', bucket: 'skipped' }, { path: 'defer.ts', dim: 'security', bucket: 'deferred' },
+      ],
+      dims: [{ dim: 'dependencies' }],
+    }));
+    expect(totalsOf(f)).toMatchObject({ filesInScope: 3, lines: 100 });
+  });
+
+  it('keeps every scoped file of a run that has no plan, so no dimension or decision rows', () => {
+    const f = facts(run({
+      id: 'r1', files: [{ path: A, lines: 30 }, { path: 'b.ts', lines: 50 }, { path: 'out.ts', lines: 10, inventory: 'outside' }],
+      issues: [{ code: 'plan_missing' }],
+    }));
+    expect(totalsOf(f)).toMatchObject({ filesInScope: 2, lines: 80 });
+  });
+
   it('filters dimension, shard, agent, confidence and attempts before aggregating', () => {
     const f = facts(run({
       id: 'r1', files: [{ path: A, lines: 100 }, { path: 'b.ts', lines: 50 }], shards: { 'security:1': [A], 'security:2': [A], 'bugs:1': ['b.ts'] },

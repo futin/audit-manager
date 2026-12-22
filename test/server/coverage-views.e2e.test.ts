@@ -12,7 +12,7 @@ import { rowId } from '../../server/src/registry/row-id';
 import { resetDb } from '../db';
 import { batch, type Batch, COMMIT, later, loadStage, previewed, type StageModule, uuid } from '../coverage-seed';
 import { bootApp, makeHome, makeRepo, runAt, writeRegistry } from '../fixtures';
-import { realPlans } from '../coverage-plans';
+import { dependencyPlans, realPlans } from '../coverage-plans';
 
 const runId = (n: number) => `2026120${n}T090000-abc1234`;
 const deep = (n: number, over: Partial<Run> = {}): Run => runAt(runId(n), { tier: 'deep', scope: '.', commit: COMMIT, evidenceId: uuid(n), ...over });
@@ -389,6 +389,39 @@ describe('comparison of real plans', () => {
     const body = await next(1);
     expect(body.transitions.total).toBeGreaterThan(0);
     expect(body.comparison).toEqual({ runId: runId(2), result: 'match', differingFiles: 0 });
+  });
+});
+
+describe('a script dimension in the plan', () => {
+  /** `plan` as run n, with the accepted auditor's read of the whole of `a.ts` when `bugs` was planned. */
+  const asRun = (n: number, plan: Batch) => {
+    Object.assign(plan.runs[0], { e: uuid(n), run_id: runId(n), commit_sha: COMMIT, scope: '.' });
+    if (!plan.dimensions.some((d) => d.dim === 'bugs')) return plan;
+    const file_id = plan.files.find((f) => f.path === 'a.ts')!.file_id;
+    plan.agents.push({ agent_id: 'agent-1', role: 'auditor', dim: 'bugs', k: 1, attempt: 1, accepted: true, status: 'captured' });
+    plan.events.push({ agent_id: 'agent-1', tool_id: 't1', ordinal: 1, tool_kind: 'Read', outcome: 'ok' });
+    plan.event_files.push({ agent_id: 'agent-1', tool_id: 't1', file_id, kind: 'read' });
+    plan.spans.push({ agent_id: 'agent-1', tool_id: 't1', fragment: 1, file_id, lo: 1, hi: 100, confidence: 'observed' });
+    return plan;
+  };
+  const measured = async (n: number, query = '') => {
+    const { filesInScope, lines, uniqueLines, coverage } = (await answer<CoverageSummary>(n, query)).totals!;
+    const paths = (await files(n, `${query}${query ? '&' : '?'}sort=path`)).items.map((i) => i.path);
+    return { filesInScope, lines, uniqueLines, coverage, paths };
+  };
+  const nothing = { filesInScope: 0, lines: 0, uniqueLines: 0, coverage: null, paths: [] };
+
+  it('adds no file to the denominator, which no auditor could read', async () => {
+    const plans = await dependencyPlans(home, [['bugs'], ['bugs', 'dependencies'], ['dependencies']]);
+    // The planner does measure both package.json for the script dimension, so they reach the board as scoped files.
+    expect(plans[1].files.filter((f) => f.inventory_state === 'scoped').map((f) => f.path)).toEqual(['a.ts', 'package.json', 'packages/x/package.json']);
+    plans.forEach((plan, i) => stageRun(i + 1, asRun(i + 1, plan)));
+    await boot();
+    const without = { filesInScope: 1, lines: 100, uniqueLines: 100, coverage: 1, paths: ['a.ts'] };
+    expect(await measured(1)).toEqual(without);
+    expect(await measured(2)).toEqual(without);
+    expect(await measured(2, '?dim=dependencies')).toEqual(nothing);
+    expect(await measured(3)).toEqual(nothing);
   });
 });
 

@@ -94,7 +94,8 @@ how the schema is created and versioned (**Schema**). The rest of both bullets s
 
 At census time, retain a sorted inventory of paths from the existing walk in private state until publication. Use the same exclusions.
 Do not grow model-facing census excerpts. Distinguish files outside selected dimensions from skipped, deferred and missing files.
-The denominator is the union of measured dimension scopes, never the entire disk. An incomplete walk means incomplete inventory.
+The denominator is the union of the measured scopes of the dimensions an auditor reads for, never the entire disk: a script dimension's files are not in it,
+since no auditor is to read them. An incomplete walk means incomplete inventory.
 
 At scope time, extend `computeScope` with an optional decision observer. Capture initial classification, cause, prior entry
 (kind, version, run, tier, template), baseline availability, and final bucket after `pickReadSet`. Preserve the seven existing buckets.

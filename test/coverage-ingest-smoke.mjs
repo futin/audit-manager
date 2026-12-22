@@ -163,7 +163,11 @@ function batch(e, runId = "2026-12-21-1") {
       file_id: i + 1, path, lines, inventory_state: "scoped", version_state: "confirmed", version: c.repeat(12), byte_sha256: c.repeat(64),
     })),
     dimensions: [{ phase: "actual", dim: "bugs", mode: "full", sample_fraction: 1, tests_override: null }],
-    decisions: [{ phase: "actual", dim: "bugs", file_id: 1, bucket: "read", expected_disposition: "read", ledger_lines: 10 }],
+    // Both files decided on: without a decision a file of a planned run is outside the coverage denominator.
+    decisions: [
+      { phase: "actual", dim: "bugs", file_id: 1, bucket: "read", expected_disposition: "read", ledger_lines: 10 },
+      { phase: "actual", dim: "bugs", file_id: 2, bucket: "unread", expected_disposition: "absent", ledger_lines: 0 },
+    ],
     shards: [{ phase: "actual", dim: "bugs", k: 1, dispatch_bytes: 100 }],
     assignments: [{ phase: "actual", dim: "bugs", k: 1, file_id: 1, position: 1 }, { phase: "actual", dim: "bugs", k: 1, file_id: 2, position: 2 }],
     agents: [{ agent_id: "agent-1", role: "auditor", dim: "bugs", k: 1, attempt: 1, accepted: true, input_tokens: 1000 }],
@@ -173,7 +177,7 @@ function batch(e, runId = "2026-12-21-1") {
     issues: [{ ordinal: 1, code: "transcript-gap", phase: "actual", dim: "bugs", k: 1, agent_id: "agent-1", count: 1 }],
   };
 }
-const EXPECTED = { runs: 1, files: 2, dimensions: 1, decisions: 1, shards: 1, assignments: 2, agents: 1, events: 1, event_files: 1, spans: 1, issues: 1 };
+const EXPECTED = { runs: 1, files: 2, dimensions: 1, decisions: 2, shards: 1, assignments: 2, agents: 1, events: 1, event_files: 1, spans: 1, issues: 1 };
 const stage = (e, runId) => stagePackage(HOME, { kind: "run", name: `run-${e}`, projectKey: KEY, scope: ".", facts: batch(e, runId) });
 const pendingNames = () => listPackages(HOME).pending.map((p) => p.name);
 const counts = (e, db) => {
