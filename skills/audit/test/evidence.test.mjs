@@ -43,7 +43,7 @@ function numbered(rel, first, last, only) {
  * A deep (or quick) audit of a three-file repo up to step 6.5: run.json and the report written, report-path.txt bound, the ledger not yet written.
  * `state` lies under `<AM_HOME>/audit-state/` and is claimed by session 100, so cleanupState applies to it.
  */
-function world(t, { tier = "deep", reads = READS, name = "run-a" } = {}) {
+function world(t, { tier = "deep", reads = READS, name = "run-a", dims = ["bugs"], extra = {} } = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-evidence-")));
   t.after(() => {
     fs.chmodSync(root, 0o700);
@@ -56,7 +56,7 @@ function world(t, { tier = "deep", reads = READS, name = "run-a" } = {}) {
   const state = path.join(amHome, "audit-state", name);
   fs.mkdirSync(path.join(repo, "src"), { recursive: true });
   fs.mkdirSync(state, { recursive: true, mode: 0o700 });
-  for (const [rel, text] of Object.entries(FILES)) fs.writeFileSync(path.join(repo, rel), text);
+  for (const [rel, text] of Object.entries({ ...FILES, ...extra })) fs.writeFileSync(path.join(repo, rel), text);
   const env = {
     PATH: process.env.PATH, HOME: home, AM_HOME: amHome, AUDIT_KNIP_BIN: "", AUDIT_JSCPD_BIN: "", TZ: "UTC", GIT_CONFIG_NOSYSTEM: "1",
     GIT_CONFIG_GLOBAL: path.join(root, "gitconfig-none"), GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "t",
@@ -70,9 +70,9 @@ function world(t, { tier = "deep", reads = READS, name = "run-a" } = {}) {
 
   const claim = claimState({ home: amHome, state, invokedAt: repo, ppid: 101, readProc, startedAt: STARTED });
   assert.ok(claim.ok, "fixture: the state is claimed");
-  fs.writeFileSync(path.join(state, "manifest.json"), JSON.stringify({ repo, tier, dimensions: ["bugs"] }));
+  fs.writeFileSync(path.join(state, "manifest.json"), JSON.stringify({ repo, tier, dimensions: dims }));
   fs.writeFileSync(path.join(state, "census.json"), node("census.mjs", [repo]));
-  node("scope.mjs", [repo, "--state", state, "--tier", tier, "--dims", "bugs"]);
+  node("scope.mjs", [repo, "--state", state, "--tier", tier, "--dims", dims.join(",")]);
   node("reconcile.mjs", ["--state", state]);
   fs.writeFileSync(path.join(state, "conventions.md"), "- plain ESM\n");
   if (tier === "deep") node("dispatch.mjs", ["--state", state]);
@@ -1073,4 +1073,17 @@ test("a journal save that fails at the rename leaves no temp file behind", () =>
   } finally {
     fs.rmSync(state, { recursive: true, force: true });
   }
+});
+
+test("a script dimension: its row is census-only and census-filed with no decisions, and the batch keeps to the evidence schema", (t) => {
+  const w = world(t, { dims: ["bugs", "dependencies"], extra: { "pnpm-lock.yaml": "lockfileVersion: '9.0'\n" } });
+  const r = finalize(w);
+  assert.equal(r.code, 0, r.err);
+  const facts = runFacts(w);
+  assert.doesNotThrow(() => validateBatch(facts));
+  const row = facts.dimensions.find((d) => d.phase === "actual" && d.dim === "dependencies");
+  assert.deepEqual([row.mode, row.reason, row.census_only, row.dispatch_state], ["full", "script_filed", true, "census_filed"]);
+  assert.deepEqual(facts.decisions.filter((d) => d.dim === "dependencies"), []);
+  assert.deepEqual(facts.issues.filter((i) => i.dim === "dependencies"), []);
+  assert.deepEqual([facts.runs[0].ledger_status, facts.runs[0].preview_status], ["written", "available"]);
 });

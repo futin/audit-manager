@@ -151,7 +151,7 @@ test("preflightMeasure: a live run on the repo refuses; its own launch id is ski
   const id = launchFor(s);
   assert.equal(
     preflightMeasure(mbase(s, { now: NOW })).refusal,
-    "An audit of the whole repo is running on this repo: one run per dimension (architecture, fe-be, db, runtime, tests, docs, bugs, security)",
+    "An audit of the whole repo is running on this repo: one run per dimension (architecture, fe-be, db, runtime, tests, docs, bugs, security, dependencies)",
   );
   assert.equal(preflightMeasure(mbase(s, { now: NOW, launchId: id })).refusal, null);
 });

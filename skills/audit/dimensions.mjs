@@ -1,10 +1,23 @@
 // dimensions.mjs — the skill's dimension list, mirroring references/dimensions.md (the auditors' contract, which stays the source of truth for what each
-// dimension covers). A leaf with no imports, so the board can load it without pulling in the census.
+// dimension covers) for every dimension but the script ones, which have no section there: no auditor reads for them. A leaf with no imports, so the board
+// can load it without pulling in the census.
 
 // "runtime" exists because a deep audit once graded db C and missed 8 production issues (unbounded WAL, uncached 40 s reads, whole-table backfill): no
 // dimension owned runtime behaviour and auditors judged cost at fixture size, so the census gives db/runtime the data scale (db.dataFiles) to judge against.
 
 /** Every dimension, in the report's order (SKILL.md §4 "Rank"). */
-export const DIMENSIONS = ["architecture", "fe-be", "db", "runtime", "tests", "docs", "bugs", "security"];
+export const DIMENSIONS = ["architecture", "fe-be", "db", "runtime", "tests", "docs", "bugs", "security", "dependencies"];
 /** Dimensions whose deep rule greps the whole repo; their scope is all source plus fixed sets, and `hits` are the files they must read. */
 export const GREP_DIMENSIONS = ["db", "runtime", "security"];
+/**
+ * Dimensions a script measures whole, with no auditor: no dispatch file, no shards, no coverage-ledger entries. Editing dimensions.md to describe one would
+ * change the rubric hash every ledger entry stores and force a full re-read of every repo, so SKILL.md describes them instead.
+ */
+export const SCRIPT_DIMENSIONS = ["dependencies"];
+export const isScriptDim = (dim) => SCRIPT_DIMENSIONS.includes(dim);
+
+/** Whether scope.json's `dims` are a `--full` run's: every dimension an auditor read was `requested`. A run of only script dimensions is not one. */
+export function isFullRun(dims) {
+  const audited = Object.entries(dims).filter(([dim]) => !isScriptDim(dim));
+  return audited.length > 0 && audited.every(([, d]) => d.reason === "requested");
+}

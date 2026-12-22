@@ -13,7 +13,7 @@ import { bootApp, makeHome, makeRepo, measuredRun, writeRegistry } from '../fixt
 import { startStub, type Reply } from './agents-stub';
 
 const MIN = 60_000;
-const DIMS = ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security'];
+const DIMS = ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security', 'dependencies'];
 const iso = (agoMin: number) => new Date(Date.now() - agoMin * MIN).toISOString();
 
 /** Every path under `dir` with its type, size and mtime, so any create, write or touch shows as a difference. */
@@ -352,7 +352,7 @@ describe('launch routes', () => {
       const before = (await live().expect(200)).body;
       expect(before.live).toBe(true);
       expect(before.dims).toEqual({});
-      expect(before.repo).toMatchObject({ head: 'Auditing the whole repo · deep', sub: '8 dimensions · one PR' });
+      expect(before.repo).toMatchObject({ head: 'Auditing the whole repo · deep', sub: '9 dimensions · one PR' });
       expect(before.allowAutoMerge).toBe(false);
       expect(before.busy).toEqual({
         repo: 'An audit of the whole repo is running on this repo: a whole-repo run waits until nothing runs',

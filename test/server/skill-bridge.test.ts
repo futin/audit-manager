@@ -27,7 +27,7 @@ describe('skill bridge', () => {
 
   it('loads the skill and exposes the dimensions in the skill order', async () => {
     const skill = await loadSkill();
-    expect(skill.DIMENSIONS).toEqual(['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security']);
+    expect(skill.DIMENSIONS).toEqual(['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security', 'dependencies']);
   });
 
   it('validates the skill fixture run record as clean', async () => {

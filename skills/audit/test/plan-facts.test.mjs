@@ -566,3 +566,14 @@ test("dispatch-facts.json is bound to the evidence id: a file from another run i
   assert.deepEqual(f.issues, [{ code: "dispatch_unverifiable", dim: "bugs", k: 1, m: 1 }]);
   assert.equal(f.e, "22222222-2222-4222-8222-222222222222");
 });
+
+test("a script dimension is census-only with its own reason code, no decisions and no schedule", () => {
+  const { dir } = makeRepo({ ...BASE, "package.json": "{}\n", "pnpm-lock.yaml": "lockfileVersion: '9.0'\n" });
+  for (const [tier, reason] of [["deep", "script_filed"], ["quick", "quick_tier"]]) {
+    const { facts } = both(dir, { missing: true }, { dims: ["dependencies", "bugs"], tier });
+    const [deps, bugs] = facts.dimensions;
+    assert.deepEqual([deps.dim, deps.mode, deps.reason, deps.census_only, deps.target_lines, bugs.census_only], ["dependencies", "full", reason, true, null, false]);
+    assert.deepEqual(rowsOf(facts, "dependencies"), {});
+    assert.ok(facts.files.some((f) => f.path === "package.json" && f.version_state === "measured"));
+  }
+});

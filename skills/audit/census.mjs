@@ -1604,6 +1604,12 @@ const SCOPE_BUILDERS = {
     const hits = new Set([...census.security.envFiles, ...grepPaths]);
     return { files: sorted(new Set([...source, ...hits])), hits: sorted(hits) };
   },
+  // A script dimension (dimensions.mjs): dependencies.mjs reads the lockfile at the audited root, which names every workspace package. The walk drops
+  // lockfiles, so this looks on disk.
+  dependencies: (ctx) => {
+    const hasLock = fs.existsSync(path.join(ctx.repoPath, "pnpm-lock.yaml"));
+    return { files: hasLock ? sorted(ctx.files.filter((f) => path.posix.basename(f) === "package.json")) : [] };
+  },
 };
 
 /** `{ [dim]: { files, hits? } }`; a dimension whose builder throws (its census section errored) is left out. */

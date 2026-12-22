@@ -337,7 +337,7 @@ test("two processes updating one record concurrently lose neither writer's field
 
 // ---- dimension claims (parallel runs spec §4.1, §8 "Reading a claim") ----
 
-const ALL = ["architecture", "fe-be", "db", "runtime", "tests", "docs", "bugs", "security"];
+const ALL = ["architecture", "fe-be", "db", "runtime", "tests", "docs", "bugs", "security", "dependencies"];
 
 test("claimOf: an improve launch claims its dim, else its loop's dimension; other launches their dims, else the loop's; nothing known claims all", () => {
   assert.deepEqual(claimOf({ kind: "improve", dim: "docs" }, null), ["docs"]);

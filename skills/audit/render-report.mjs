@@ -10,7 +10,7 @@ import path from "node:path";
 
 import { writeAuditsFile } from "./audits-write.mjs";
 import { isMain, parseCli } from "./cli.mjs";
-import { DIMENSIONS } from "./dimensions.mjs";
+import { DIMENSIONS, isScriptDim } from "./dimensions.mjs";
 import { CAP_ABOVE_WEAKEST } from "./grade.mjs";
 import { PRIOR_OPEN_STATUSES } from "./run-schema.mjs";
 import { measuredAll } from "./state.mjs";
@@ -46,7 +46,9 @@ function modeSummary(run) {
     const sample = oldest ? `sample reached coverage dated ${oldest}` : "sample empty";
     return `- **Mode:** delta — ${num(sum("dispatched"))} files dispatched of ${num(sum("inScope"))} in scope; ${sample}`;
   }
-  const reasons = [...new Set(ran.map((dim) => run.mode[dim]?.reason).filter(Boolean))];
+  // A script dimension is always full for its own reason, so it speaks only when it ran alone.
+  const audited = ran.filter((dim) => !isScriptDim(dim));
+  const reasons = [...new Set((audited.length > 0 ? audited : ran).map((dim) => run.mode[dim]?.reason).filter(Boolean))];
   if (reasons.length === 1 && reasons[0] === "requested") return "- **Mode:** full (requested)";
   return reasons.length ? `- **Mode:** full — ${reasons.join("; ")}` : "- **Mode:** full";
 }

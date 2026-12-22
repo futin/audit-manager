@@ -205,15 +205,16 @@ test("validateState rejects each broken per-entry rule with its own message", ()
 
 test("measuredAll", () => {
   const seven = (extra = {}) => run("20261202T100000Z-bbbb", SEVEN, extra);
-  const naDb = applyRun(null, first());
+  const NO_PNPM = { dependencies: "no pnpm project at the audited root" };
+  const naDb = applyRun(null, run("20261201T100000Z-aaaa", SEVEN, { skipped: { db: "no datastore in scope", ...NO_PNPM } }));
   assert.equal(measuredAll(naDb, seven()), true);
-  const neverDb = applyRun(null, run("20261201T100000Z-aaaa", SEVEN));
+  const neverDb = applyRun(null, run("20261201T100000Z-aaaa", SEVEN, { skipped: NO_PNPM }));
   assert.equal(neverDb.dims.db, undefined);
   assert.equal(measuredAll(neverDb, seven()), false);
   const unscored = seven();
   unscored.dimensions.docs = { grade: null };
   assert.equal(measuredAll(naDb, unscored), false);
-  assert.equal(DIMENSIONS.length, 8);
+  assert.equal(DIMENSIONS.length, 9);
 });
 
 // ---- stateOf / stateAfter ----

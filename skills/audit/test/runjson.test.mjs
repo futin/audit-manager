@@ -120,7 +120,7 @@ test("CLI assembles a valid run.json from $STATE, cost summed from the listed ag
     dims: {
       run: ["fe-be", "security"],
       skipped: [{ dim: "architecture", reason: "not requested" }, { dim: "db", reason: "no datastore in scope" }, { dim: "runtime", reason: "not requested" },
-        { dim: "tests", reason: "not requested" }, { dim: "docs", reason: "not requested" }, { dim: "bugs", reason: "not requested" }],
+        { dim: "tests", reason: "not requested" }, { dim: "docs", reason: "not requested" }, { dim: "bugs", reason: "not requested" }, { dim: "dependencies", reason: "not requested" }],
     },
     priorReport: "2026-11-29-audit.md", reportPath: "audits/2026-11-30-audit.md", overall: { grade: "D", bump: false, score: 52, heldBy: "fe-be" },
     census: {
@@ -418,7 +418,7 @@ test("state: skippedDims 'Not requested' is normalised, and every dimension in n
   assert.equal(runCli(fx).status, 0);
   const { dims } = readOut(fx);
   assert.deepEqual(dims.run, ["docs"]);
-  assert.deepEqual(dims.skipped.map((s) => s.dim), ["architecture", "fe-be", "db", "runtime", "tests", "bugs", "security"]);
+  assert.deepEqual(dims.skipped.map((s) => s.dim), ["architecture", "fe-be", "db", "runtime", "tests", "bugs", "security", "dependencies"]);
   assert.ok(dims.skipped.every((s) => s.reason === "not requested"));
 });
 

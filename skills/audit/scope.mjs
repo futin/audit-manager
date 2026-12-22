@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { isMain, parseCli } from "./cli.mjs";
-import { DIMENSIONS, GREP_DIMENSIONS } from "./dimensions.mjs";
+import { DIMENSIONS, GREP_DIMENSIONS, isScriptDim } from "./dimensions.mjs";
 import { gitSafe } from "./git.mjs";
 import { contentVersions, isValid, makeRunId, readLedger, templateHash } from "./ledger.mjs";
 import { countLines } from "./lines.mjs";
@@ -210,9 +210,10 @@ export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full,
   const unavailable = unavailableDims(census);
   const ledger = ledgerResult.ledger ?? null;
 
-  // Every in-scope file of every available dimension: the edge universe, and (for the requested ones) the captured maps.
+  // Every in-scope file of every available dimension: the edge universe, and (for the requested ones) the captured maps. A script dimension's files stay out
+  // of the universe: no auditor reads them, and an import of a package.json would make its importer a dependent in the other dimensions.
   const allFiles = new Set();
-  for (const dim of DIMENSIONS) if (!unavailable.has(dim)) for (const rel of census.scope[dim].files) allFiles.add(rel);
+  for (const dim of DIMENSIONS) if (!unavailable.has(dim) && !isScriptDim(dim)) for (const rel of census.scope[dim].files) allFiles.add(rel);
   const captured = new Set();
   for (const dim of dims) if (!unavailable.has(dim)) for (const rel of census.scope[dim].files) captured.add(rel);
 
@@ -272,6 +273,11 @@ export function computeScope({ repoRoot, census, ledgerResult, tier, dims, full,
     const hits = unavailable.has(dim) ? [] : sortedArray(census.scope[dim].hits ?? []);
     if (unavailable.has(dim)) {
       out[dim] = emptyDim("full", `census unavailable for ${dim}`, false, []);
+      continue;
+    }
+    if (isScriptDim(dim)) {
+      // Measured whole by a script on either tier. The quick tier's reason stays: record.mjs and evidence-batch.mjs read the run's tier from it.
+      out[dim] = { ...emptyDim("full", tier === "quick" ? "quick tier" : "script-filed", false, []), inScope: sortedArray(census.scope[dim].files) };
       continue;
     }
     if (tier === "quick") {
