@@ -1,0 +1,12 @@
+{
+  "frame": "file-picked-mismatch",
+  "view": "file",
+  "board": "CoverageFile",
+  "shows": "The picked file matches no version that was read.",
+  "themes": ["daylight"],
+  "extends": "file-read",
+  "run": "20261217T133200-6fbdf34",
+  "query": "",
+  "request": "answered",
+  "responses": {"source":{"state":"not-mounted"}}
+}

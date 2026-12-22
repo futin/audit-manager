@@ -476,7 +476,7 @@ repo: `docs/design/mockups/{Coverage,CoverageFile,CoverageNext,Run}.dc.html`, th
 `00-mock-audit.md`, spec 6's Mockups paragraph and the Mockup lines of Tasks 10–11. Create `test/client/fixtures/coverage-frames/<frame id>.json`,
 one per frame: the API responses that frame draws, typed by `shared/coverage.ts` (Task 9), and `test/design/coverage-frames.test.ts`.
 
-- [ ] Each board is a whole page in the shared shell (side rail, crumb, repo header, tabs). Every state below is its own frame, drawn statically
+- [x] Each board is a whole page in the shared shell (side rail, crumb, repo header, tabs). Every state below is its own frame, drawn statically
   in the board's initial state (no control has to be clicked to reach it), so `render-mocks.mjs` puts every frame into `html/`. Each frame has a
   stable `id` (`coverage-incomplete`, `file-unknown`, `next-unavailable`, …) and draws exactly the numbers of its fixture file. The list
   below is the minimum; the authority is every state named in spec 6 items 1–7 and in Task 10's and Task 11's Red steps:
@@ -494,16 +494,16 @@ one per frame: the API responses that frame draws, typed by `shared/coverage.ts`
     rejected”.
   - Also: each metric's open denominator line, a plan card's “—”, the tooltip's “· 2 runs”, “never read” and `~2×` forms, an uncertain
     revision with no source, the other-version offer, and the version tag.
-- [ ] In `coverage-frames.test.ts`, red first: every frame id in the view → board → frame table exists in its rendered `html/*.html` and has a
+- [x] In `coverage-frames.test.ts`, red first: every frame id in the view → board → frame table exists in its rendered `html/*.html` and has a
   fixture file that parses as its `shared/coverage.ts` type.
-- [ ] Take every colour from theme tokens. Draw each board's frames in daylight, and add a dark-theme copy of the frames that carry tints or
+- [x] Take every colour from theme tokens. Draw each board's frames in daylight, and add a dark-theme copy of the frames that carry tints or
   status colour (`coverage-incomplete`, the line frames, the reads tile); count text is 4.5:1 or better in both.
-- [ ] Shrink the `AO` rows to the differences that stay true after the redraw (the sample-data row, any deliberate difference). A state still
+- [x] Shrink the `AO` rows to the differences that stay true after the redraw (the sample-data row, any deliberate difference). A state still
   undrawn is a defect of this task, never a new `AO` row.
-- [ ] Write the view → board → frame → fixture → theme table into Task 12's `/ui-verify` step, one row per frame.
-- [ ] **Stop for the user's pick** of the layout (and any options drawn beside the boards). Fold the pick in, delete the extras, and record
+- [x] Write the view → board → frame → fixture → theme table into Task 12's `/ui-verify` step, one row per frame.
+- [x] **Stop for the user's pick** of the layout (and any options drawn beside the boards). Fold the pick in, delete the extras, and record
   the pick's date in spec 6's Mockups paragraph. Task 10 starts only after the pick.
-- [ ] Commit `docs(design): redraw Coverage as page boards for every state` with boards, renders, fixtures, the test and `AO` rows together.
+- [x] Commit `docs(design): redraw Coverage as page boards for every state` with boards, renders, fixtures, the test and `AO` rows together.
 
 Done check: every state named in spec 6 items 1–7 and in Task 10's and Task 11's Red steps has a frame, a fixture and a table row.
 
@@ -522,7 +522,8 @@ Create `client/src/hooks/useCoverage.ts`, `client/src/views/Coverage/{CoverageVi
 and its states, [CoverageNext](../../design/mockups/CoverageNext.dc.html) for Next run; [State](../../design/mockups/State.dc.html),
 [Run](../../design/mockups/Run.dc.html) and [Trends](../../design/mockups/Trends.dc.html) for the Coverage tab, and Run for the “reads”
 tile's frames. Where a board and the spec differ the spec wins: read the remaining `AO` rows in
-[`00-mock-audit.md`](../../design/mockups/00-mock-audit.md) first. Every state a Red step below names has its own frame on these boards.
+[`00-mock-audit.md`](../../design/mockups/00-mock-audit.md) first. Every state a Red step below names has its own frame on these boards. Tests take
+a frame's answers from `loadFrame(<frame id>)` in `test/client/fixtures/coverage-frames.ts`, and the header's runs from `frameRuns`.
 
 **Interfaces:** `#/r/<row>/coverage/<run>` (overview, the run optional), `…/<run>/next` and
 `…/<run>/file?v=<version key>&line=…&lo=…&hi=…` (spec 6 Layout). Each carries the header filters in the query (`last` or `loop`, `dim`,
@@ -576,7 +577,7 @@ and uses the Task 9 DTOs. Hash round trips preserve filters, including loop sele
 `client/src/views/Coverage/{CoverageView.tsx,Coverage.css}` and `shared/theme.css`.
 
 **Mockup:** every frame of [CoverageFile](../../design/mockups/CoverageFile.dc.html) (render `html/CoverageFile.html`), and its remaining
-`AO` rows in `00-mock-audit.md`.
+`AO` rows in `00-mock-audit.md`. Tests take a frame's answers from `loadFrame(<frame id>)` in `test/client/fixtures/coverage-frames.ts`.
 
 **Interfaces:** `LineExplorer` receives a versioned file key, selected interval and history page, and loads the code from Task 9's
 `/file/source` by that key. `matchSource(file:File,expected:{sha256:string,lines:number}): Promise<SourceResult>` is the fallback.
@@ -591,7 +592,8 @@ and uses the Task 9 DTOs. Hash round trips preserve filters, including loop sele
 - [ ] Run `pnpm run test:app --runInBand --runTestsByPath test/client/coverage-lines.test.tsx test/client/local-source.test.ts`.
   Confirm no line explorer.
 - [ ] Test the rail (click scrolls to that line), jump to previous/next unread and next re-read, range selection by dragging over line
-  numbers, and the events list it opens below the file. An uncertain revision gets no source even if a picked file matches the digest.
+  numbers, by a click and a Shift-click, and by “Go to line” (“500” scrolls there and selects that line, “500-620” selects the range, “620-500” is read
+  as the same range, a line past the end goes to the last line, anything else changes nothing), and the events list a selection opens below the file. An uncertain revision gets no source even if a picked file matches the digest.
   A rail row covering lines read 4× and one unread line is never-read; one covering once-read and 4× lines is the 4–9 bucket; one
   covering unknown and once-read lines is the once-read bucket; only an all-unknown row is unknown. The unread jumps skip unknown lines.
 - [ ] **Red, tints.** In `coverage-theme.test.ts`, read `shared/theme.css`: each of the five board themes defines the five frequency
@@ -623,6 +625,73 @@ and uses the Task 9 DTOs. Hash round trips preserve filters, including loop sele
   frame's fixture file, in daylight, and in the dark theme for the frames drawn dark. Fix each defect before the final review, then open
   PR C from the PR template, titled
   `feat(board): add the Coverage view for deep-audit reads`.
+
+  Fixtures are `test/client/fixtures/coverage-frames/<frame>.json`; the midnight copy of a frame has the id `<frame>-dark` and the same fixture.
+
+  | View | Board | Frame | Fixture | Theme |
+  |---|---|---|---|---|
+  | coverage | Coverage | `coverage-complete` | `coverage-complete.json` | daylight |
+  | coverage | Coverage | `coverage-incomplete` | `coverage-incomplete.json` | daylight, midnight |
+  | coverage | Coverage | `coverage-range` | `coverage-range.json` | daylight |
+  | coverage | Coverage | `coverage-range-missing` | `coverage-range-missing.json` | daylight, midnight |
+  | coverage | Coverage | `coverage-range-rejected-run` | `coverage-range-rejected-run.json` | daylight |
+  | coverage | Coverage | `coverage-last-n` | `coverage-last-n.json` | daylight |
+  | coverage | Coverage | `coverage-loop-menu` | `coverage-loop-menu.json` | daylight |
+  | coverage | Coverage | `coverage-loop-disabled` | `coverage-loop-disabled.json` | daylight |
+  | coverage | Coverage | `coverage-metric-touched` | `coverage-metric-touched.json` | daylight |
+  | coverage | Coverage | `coverage-metric-unique` | `coverage-metric-unique.json` | daylight |
+  | coverage | Coverage | `coverage-assigned-no-read` | `coverage-assigned-no-read.json` | daylight |
+  | coverage | Coverage | `coverage-metric-usage` | `coverage-metric-usage.json` | daylight |
+  | coverage | Coverage | `coverage-missing-evidence` | `coverage-missing-evidence.json` | daylight |
+  | coverage | Coverage | `coverage-files-paged` | `coverage-files-paged.json` | daylight |
+  | coverage | Coverage | `coverage-files-search` | `coverage-files-search.json` | daylight |
+  | coverage | Coverage | `coverage-versions-all` | `coverage-versions-all.json` | daylight |
+  | coverage | Coverage | `coverage-dimension` | `coverage-dimension.json` | daylight |
+  | coverage | Coverage | `coverage-plan-cards` | `coverage-plan-cards.json` | daylight |
+  | coverage | Coverage | `coverage-preview-unavailable` | `coverage-preview-unavailable.json` | daylight |
+  | coverage | Coverage | `coverage-no-audits` | `coverage-no-audits.json` | daylight |
+  | coverage | Coverage | `coverage-summary-only` | `coverage-summary-only.json` | daylight |
+  | coverage | Coverage | `coverage-no-history` | `coverage-no-history.json` | daylight |
+  | coverage | Coverage | `coverage-503-busy` | `coverage-503-busy.json` | daylight |
+  | coverage | Coverage | `coverage-503-unavailable` | `coverage-503-unavailable.json` | daylight |
+  | coverage | Coverage | `coverage-503-not-configured` | `coverage-503-not-configured.json` | daylight |
+  | coverage | Coverage | `coverage-pending` | `coverage-pending.json` | daylight |
+  | coverage | Coverage | `coverage-rejected` | `coverage-rejected.json` | daylight, midnight |
+  | coverage | Coverage | `coverage-unsupported-schema` | `coverage-unsupported-schema.json` | daylight |
+  | coverage | Coverage | `coverage-update-pending` | `coverage-update-pending.json` | daylight |
+  | coverage | Coverage | `coverage-update-rejected` | `coverage-update-rejected.json` | daylight, midnight |
+  | coverage | Coverage | `coverage-anchor-unavailable` | `coverage-anchor-unavailable.json` | daylight |
+  | coverage | Coverage | `coverage-too-large-last` | `coverage-too-large-last.json` | daylight |
+  | coverage | Coverage | `coverage-too-large-loop` | `coverage-too-large-loop.json` | daylight |
+  | coverage | Coverage | `coverage-too-large-none` | `coverage-too-large-none.json` | daylight |
+  | file | CoverageFile | `file-read` | `file-read.json` | daylight, midnight |
+  | file | CoverageFile | `file-selection` | `file-selection.json` | daylight, midnight |
+  | file | CoverageFile | `file-tooltip-never` | `file-tooltip-never.json` | daylight |
+  | file | CoverageFile | `file-tooltip-readers` | `file-tooltip-readers.json` | daylight |
+  | file | CoverageFile | `file-inferred` | `file-inferred.json` | daylight, midnight |
+  | file | CoverageFile | `file-unknown-shard` | `file-unknown-shard.json` | daylight, midnight |
+  | file | CoverageFile | `file-unknown-run` | `file-unknown-run.json` | daylight |
+  | file | CoverageFile | `file-scrolled` | `file-scrolled.json` | daylight |
+  | file | CoverageFile | `file-not-mounted` | `file-not-mounted.json` | daylight |
+  | file | CoverageFile | `file-commit-missing` | `file-commit-missing.json` | daylight |
+  | file | CoverageFile | `file-mismatch` | `file-mismatch.json` | daylight |
+  | file | CoverageFile | `file-too-large` | `file-too-large.json` | daylight |
+  | file | CoverageFile | `file-binary` | `file-binary.json` | daylight |
+  | file | CoverageFile | `file-insecure` | `file-insecure.json` | daylight |
+  | file | CoverageFile | `file-other-version` | `file-other-version.json` | daylight |
+  | file | CoverageFile | `file-picked-mismatch` | `file-picked-mismatch.json` | daylight |
+  | file | CoverageFile | `file-uncertain` | `file-uncertain.json` | daylight |
+  | next | CoverageNext | `next-match` | `next-match.json` | daylight |
+  | next | CoverageNext | `next-available` | `next-available.json` | daylight |
+  | next | CoverageNext | `next-differs` | `next-differs.json` | daylight, midnight |
+  | next | CoverageNext | `next-unavailable` | `next-unavailable.json` | daylight, midnight |
+  | run | Run | `run-reads-none` | `run-reads-none.json` | daylight |
+  | run | Run | `run-reads-loading` | `run-reads-loading.json` | daylight |
+  | run | Run | `run-reads-complete` | `run-reads-complete.json` | daylight, midnight |
+  | run | Run | `run-reads-incomplete` | `run-reads-incomplete.json` | daylight, midnight |
+  | run | Run | `run-reads-missing` | `run-reads-missing.json` | daylight |
+  | run | Run | `run-reads-pending` | `run-reads-pending.json` | daylight |
+  | run | Run | `run-reads-rejected` | `run-reads-rejected.json` | daylight, midnight |
 
 ## Release gate
 

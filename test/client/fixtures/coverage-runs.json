@@ -1,0 +1,16 @@
+{
+  "runs": [
+    {"runId":"20261218T081500-a4410de","day":"2026-12-18","tier":"deep","imported":false},
+    {"runId":"20261217T133200-6fbdf34","day":"2026-12-17","tier":"deep","imported":false},
+    {"runId":"20261216T081000-b81c2e0","day":"2026-12-16","tier":"deep","imported":false},
+    {"runId":"20261214T170500-4da90c1","day":"2026-12-14","tier":"deep","imported":false},
+    {"runId":"20261212T102000-93fe11d","day":"2026-12-12","tier":"deep","imported":false},
+    {"runId":"20261211T154500-0c77ab2","day":"2026-12-11","tier":"deep","imported":false},
+    {"runId":"20261209T090200-5ee4f09","day":"2026-12-09","tier":"deep","imported":false},
+    {"runId":"20261207T123100-e2b6d73","day":"2026-12-07","tier":"deep","imported":false},
+    {"runId":"20261205T075000-71a0c5f","day":"2026-12-05","tier":"deep","imported":false},
+    {"runId":"20261203T162200-c9d8e14","day":"2026-12-03","tier":"deep","imported":false},
+    {"runId":"20261201T111400-2f63b90","day":"2026-12-01","tier":"deep","imported":false},
+    {"runId":"20261215T100300-7be19d2","day":"2026-12-15","tier":"quick","imported":false}
+  ]
+}

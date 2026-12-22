@@ -1,0 +1,12 @@
+{
+  "frame": "coverage-loop-disabled",
+  "view": "coverage",
+  "board": "Coverage",
+  "shows": "No loop includes this run: Loop is disabled and says so on hover.",
+  "themes": ["daylight"],
+  "extends": "coverage-complete",
+  "run": "20261217T133200-6fbdf34",
+  "query": "",
+  "request": "answered",
+  "responses": {}
+}

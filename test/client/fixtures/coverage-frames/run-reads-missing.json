@@ -1,0 +1,12 @@
+{
+  "frame": "run-reads-missing",
+  "view": "run",
+  "board": "Run",
+  "shows": "No evidence on this machine.",
+  "themes": ["daylight"],
+  "extends": "coverage-no-history",
+  "run": "20261217T133200-6fbdf34",
+  "query": "",
+  "request": "answered",
+  "responses": {}
+}

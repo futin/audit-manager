@@ -1,0 +1,12 @@
+{
+  "frame": "coverage-503-busy",
+  "view": "coverage",
+  "board": "Coverage",
+  "shows": "503 busy: message and Retry below the header",
+  "themes": ["daylight"],
+  "run": "20261217T133200-6fbdf34",
+  "query": "",
+  "request": "refused",
+  "error": {"status":503,"body":{"message":"The evidence database did not answer in time. Retry shortly.","code":"busy"}},
+  "responses": {}
+}

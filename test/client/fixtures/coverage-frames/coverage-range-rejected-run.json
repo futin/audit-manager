@@ -1,0 +1,31 @@
+{
+  "frame": "coverage-range-rejected-run",
+  "view": "coverage",
+  "board": "Coverage",
+  "shows": "The same line when a missing run’s evidence was rejected.",
+  "themes": ["daylight"],
+  "extends": "coverage-range-missing",
+  "run": "20261217T133200-6fbdf34",
+  "query": "last=10",
+  "request": "answered",
+  "responses": {
+    "summary": {
+      "runs": {
+        "included": [
+          "20261201T111400-2f63b90",
+          "20261203T162200-c9d8e14",
+          "20261207T123100-e2b6d73",
+          "20261209T090200-5ee4f09",
+          "20261211T154500-0c77ab2",
+          "20261214T170500-4da90c1",
+          "20261216T081000-b81c2e0",
+          "20261217T133200-6fbdf34"
+        ],
+        "missing": [
+          {"runId":"20261205T075000-71a0c5f","round":null,"file":null,"state":"pending","code":null},
+          {"runId":"20261212T102000-93fe11d","round":null,"file":null,"state":"rejected","code":"digest-mismatch"}
+        ]
+      }
+    }
+  }
+}

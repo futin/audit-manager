@@ -1,0 +1,13 @@
+{
+  "frame": "next-differs",
+  "view": "next",
+  "board": "CoverageNext",
+  "shows": "A later run with the same inputs planned two files differently.",
+  "themes": ["daylight","midnight"],
+  "extends": "next-available",
+  "run": "20261217T133200-6fbdf34",
+  "query": "",
+  "newerRun": "20261218T081500-a4410de",
+  "request": "answered",
+  "responses": {"next":{"comparison":{"runId":"20261218T081500-a4410de","result":"differ","differingFiles":2}}}
+}

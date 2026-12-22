@@ -1,0 +1,57 @@
+{
+  "frame": "coverage-anchor-unavailable",
+  "view": "coverage",
+  "board": "Coverage",
+  "shows": "A range whose selected run has no evidence: no totals, no forecast, run counts stay.",
+  "themes": ["daylight"],
+  "run": "20261217T133200-6fbdf34",
+  "query": "last=10",
+  "request": "answered",
+  "responses": {
+    "summary": {
+      "status": "missing",
+      "code": null,
+      "update": null,
+      "anchorRunId": "20261217T133200-6fbdf34",
+      "runs": {
+        "included": [
+          "20261201T111400-2f63b90",
+          "20261203T162200-c9d8e14",
+          "20261205T075000-71a0c5f",
+          "20261207T123100-e2b6d73",
+          "20261209T090200-5ee4f09",
+          "20261211T154500-0c77ab2",
+          "20261212T102000-93fe11d",
+          "20261214T170500-4da90c1",
+          "20261216T081000-b81c2e0"
+        ],
+        "missing": [{"runId":"20261217T133200-6fbdf34","round":null,"file":null,"state":"missing","code":null}]
+      },
+      "comparison": "anchor-unavailable",
+      "versions": {"listed":0,"paths":0,"changedPaths":0,"excludedFiles":0},
+      "totals": null,
+      "outsideScope": {"files":0,"calls":0,"occurrences":0,"uniqueLines":0},
+      "otherVersions": {"files":212,"calls":3140,"occurrences":96400,"uniqueLines":51800},
+      "uncertain": {"files":0,"calls":0,"occurrences":0,"uniqueLines":0},
+      "excluded": {"retryAgents":0,"skepticAgents":0,"inferredFragments":0},
+      "usage": {"input":0,"cacheRead":0,"cacheCreation":0,"output":0,"agents":0,"agentsWithoutUsage":0,"partial":false},
+      "allAttemptUsage": {"input":0,"cacheRead":0,"cacheCreation":0,"output":0,"agents":0,"agentsWithoutUsage":0,"partial":false},
+      "signals": {
+        "missing_evidence": 1,
+        "assigned_no_read": 0,
+        "overlap": 0,
+        "repeated_within_agent": 0,
+        "outside_assignment": 0,
+        "ledger_discrepancy": 0,
+        "reassigned_unchanged": 0,
+        "stuck": 0
+      },
+      "dimensions": [],
+      "parentSession": null,
+      "loops": [{"loopId":"20261211T150000-bugs-93fe11d","rounds":5},{"loopId":"20261203T160000-security-2f63b90","rounds":9}],
+      "preview": null,
+      "verificationCommand": null
+    },
+    "files": [{"items":[],"total":0,"offset":0,"limit":100,"status":"missing","code":null,"sort":"repeats"}]
+  }
+}

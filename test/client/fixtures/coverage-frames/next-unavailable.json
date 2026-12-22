@@ -1,0 +1,34 @@
+{
+  "frame": "next-unavailable",
+  "view": "next",
+  "board": "CoverageNext",
+  "shows": "No preview was saved: the reason in place of totals and files. The command stays.",
+  "themes": ["daylight","midnight"],
+  "extends": "next-available",
+  "run": "20261217T133200-6fbdf34",
+  "query": "",
+  "request": "answered",
+  "responses": {
+    "next": {
+      "assumptions": {
+        "previewStatus": "unavailable",
+        "reasons": [{"code":"drift_during_planning","dim":null}],
+        "dimensions": [
+          {"dim":"architecture","mode":"incremental","reason":null,"censusOnly":false},
+          {"dim":"fe-be","mode":"incremental","reason":null,"censusOnly":false},
+          {"dim":"db","mode":"incremental","reason":null,"censusOnly":false},
+          {"dim":"runtime","mode":"incremental","reason":null,"censusOnly":false},
+          {"dim":"docs","mode":"incremental","reason":null,"censusOnly":false},
+          {"dim":"bugs","mode":"incremental","reason":null,"censusOnly":false},
+          {"dim":"security","mode":"incremental","reason":null,"censusOnly":false},
+          {"dim":"tests","mode":"census","reason":"census_only","censusOnly":true}
+        ]
+      },
+      "totals": null,
+      "charge": null,
+      "overlap": null,
+      "newFiles": null,
+      "transitions": {"items":[],"total":0,"offset":0,"limit":100}
+    }
+  }
+}

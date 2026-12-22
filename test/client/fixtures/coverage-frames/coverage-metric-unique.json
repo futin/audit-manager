@@ -1,0 +1,12 @@
+{
+  "frame": "coverage-metric-unique",
+  "view": "coverage",
+  "board": "Coverage",
+  "shows": "Unique lines open: its denominator. The list sorts as in coverage-metric-touched.",
+  "themes": ["daylight"],
+  "extends": "coverage-metric-touched",
+  "run": "20261217T133200-6fbdf34",
+  "query": "",
+  "request": "answered",
+  "responses": {}
+}

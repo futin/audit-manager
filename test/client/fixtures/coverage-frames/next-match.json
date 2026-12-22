@@ -1,0 +1,13 @@
+{
+  "frame": "next-match",
+  "view": "next",
+  "board": "CoverageNext",
+  "shows": "A later deep run had the same inputs and planned the same.",
+  "themes": ["daylight"],
+  "extends": "next-available",
+  "run": "20261217T133200-6fbdf34",
+  "query": "",
+  "newerRun": "20261218T081500-a4410de",
+  "request": "answered",
+  "responses": {"next":{"comparison":{"runId":"20261218T081500-a4410de","result":"match","differingFiles":0}}}
+}

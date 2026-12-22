@@ -1,0 +1,12 @@
+{
+  "frame": "coverage-metric-usage",
+  "view": "coverage",
+  "board": "Coverage",
+  "shows": "Tokens open: where the number comes from. The list does not change.",
+  "themes": ["daylight"],
+  "extends": "coverage-complete",
+  "run": "20261217T133200-6fbdf34",
+  "query": "",
+  "request": "answered",
+  "responses": {}
+}

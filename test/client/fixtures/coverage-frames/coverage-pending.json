@@ -1,0 +1,43 @@
+{
+  "frame": "coverage-pending",
+  "view": "coverage",
+  "board": "Coverage",
+  "shows": "The run’s package has not been ingested yet.",
+  "themes": ["daylight"],
+  "run": "20261217T133200-6fbdf34",
+  "query": "",
+  "request": "answered",
+  "responses": {
+    "summary": {
+      "status": "pending",
+      "code": null,
+      "update": null,
+      "anchorRunId": "20261217T133200-6fbdf34",
+      "runs": {"included":[],"missing":[{"runId":"20261217T133200-6fbdf34","round":null,"file":null,"state":"pending","code":null}]},
+      "comparison": "anchor-unavailable",
+      "versions": {"listed":0,"paths":0,"changedPaths":0,"excludedFiles":0},
+      "totals": null,
+      "outsideScope": {"files":0,"calls":0,"occurrences":0,"uniqueLines":0},
+      "otherVersions": {"files":0,"calls":0,"occurrences":0,"uniqueLines":0},
+      "uncertain": {"files":0,"calls":0,"occurrences":0,"uniqueLines":0},
+      "excluded": {"retryAgents":0,"skepticAgents":0,"inferredFragments":0},
+      "usage": {"input":0,"cacheRead":0,"cacheCreation":0,"output":0,"agents":0,"agentsWithoutUsage":0,"partial":false},
+      "allAttemptUsage": {"input":0,"cacheRead":0,"cacheCreation":0,"output":0,"agents":0,"agentsWithoutUsage":0,"partial":false},
+      "signals": {
+        "missing_evidence": 1,
+        "assigned_no_read": 0,
+        "overlap": 0,
+        "repeated_within_agent": 0,
+        "outside_assignment": 0,
+        "ledger_discrepancy": 0,
+        "reassigned_unchanged": 0,
+        "stuck": 0
+      },
+      "dimensions": [],
+      "parentSession": null,
+      "loops": [],
+      "preview": null,
+      "verificationCommand": null
+    }
+  }
+}

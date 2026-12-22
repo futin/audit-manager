@@ -322,13 +322,13 @@ the deep window. Do not infer a missing run from a date gap.
 ## 6. Board and API
 
 Add Coverage beside State, Run and Trends in `RepoHeader`. Link from the Run summary's “reads” tile and preserve the selected run on return.
-**Mockups.** The approved design is the [Coverage board](../../design/mockups/Coverage.dc.html) (header, summary, plan versus actual,
-files, one file, next run, empty states), plus the Coverage tab on the State, Run and Trends boards and the Run summary's “reads” tile.
-Picked on the design canvas on 2026-12-21; every place this spec overrides a board is an `AO` row in
-[`00-mock-audit.md`](../../design/mockups/00-mock-audit.md). That board is a sheet of sections: it fixes the look, not the page, and
-draws few of the states in items 1–7. Before PR C's UI work a design round redraws it as three page boards, `Coverage`, `CoverageFile` and
-`CoverageNext`, with a frame for every state in items 1–7, drawn from the contract PR B merged; the `AO` rows then shrink to what still differs.
-The user picks the redrawn layout before PR C's UI tasks start. UI tasks cite those boards and PR C ends with `/ui-verify` against them, state by state.
+**Mockups.** The approved design is three page boards, [Coverage](../../design/mockups/Coverage.dc.html) (the overview),
+[CoverageFile](../../design/mockups/CoverageFile.dc.html) (one file) and [CoverageNext](../../design/mockups/CoverageNext.dc.html) (Next run), plus the
+Coverage tab on the State, Run and Trends boards and the reads tile's frames under the [Run](../../design/mockups/Run.dc.html) board's page. Each state in
+items 1–7 is a frame of its own with a stable id, and `test/client/fixtures/coverage-frames/<id>.json` holds the answers that frame draws. The user picked
+the layout on the design canvas on 2026-12-22: “bars and cards” for the overview, and the file and Next run pages as drawn. It replaces the sheet of sections
+picked on 2026-12-21. Every place this spec still overrides a board is an `AO` row in [`00-mock-audit.md`](../../design/mockups/00-mock-audit.md). UI tasks cite
+those boards and PR C ends with `/ui-verify` against them, frame by frame.
 The following describes behavior and information requirements. Preserve keyboard access, responsive use and text equivalents for colors.
 
 **Layout.** Coverage is one route with three sub-views under the shared header, each with its own
@@ -359,7 +359,8 @@ and the files list's credit column. The reads tile's tooltip says which of the t
    With incomplete evidence the banner turns amber (“Evidence incomplete. 12 of 14 expected shards have accepted transcripts. Counts below
    are lower bounds.”) and its “2 missing ›” link sets the files list to the missing-evidence signal. Numerators then read “≥ N”, repeats
    show a count and no percentage, and assigned without reads counts only targets whose shard has a complete trace, reading “14 of 296
-   targets with a trace”.
+   targets with a trace”. A range whose runs do not all have evidence reads “Evidence incomplete. 8 of 10 runs have evidence. Counts below are lower bounds.”
+   instead; its missing runs are named by the header's line, so the banner has no link of its own.
 3. **Plan versus actual.** Per dimension and shard show assigned files and charge, dispatched bytes, trace state, unique lines, repeats,
    incidental lines, missed targets, token breakdown and parent Session link when available. Expand to files. Show ledger credit alongside
    observed reads. Never compare a capped budget to uncapped coverage as if they were interchangeable.
@@ -373,7 +374,7 @@ and the files list's credit column. The reads tile's tooltip says which of the t
 4. **Files.** One searchable, sortable flat list; no tree in this release (a path search covers a folder). Columns: file, a strip of
    its line bands, lines, coverage, calls, repeat count, plan (dimension · shard), actual credit and next decision. Runs appears for a
    range of more than one run, a short version tag when a path has more than one listed version, and a signal chip adds that signal's
-   reason as a last column. The strip is 40 equal slices of the file (one per line under 40 lines), each showing the bucket most of its
+   reason as a last column, in place of the strip. The strip is 40 equal slices of the file (one per line under 40 lines), each showing the bucket most of its
    lines fall in, ties to the lower count. Unknown lines (below) are a bucket of their own, drawn plain, that wins a tie.
    Default to largest repeat count. Pin incomplete evidence and missed targets via filter chips.
    The list loads 100 rows; “Show 100 more” appends the next page under a “100 of 530” count, reads “Show 30 more” when fewer remain and
@@ -387,8 +388,9 @@ and the files list's credit column. The reads tile's tooltip says which of the t
    the next re-read line; the unread jumps skip unknown lines.
    Hovering a line shows a one-line tooltip: the count, then each reader with its own count when above one (“read 4× · security · 1 ×3,
    fe-be · 1”), at most three readers then “+n”, and “· N runs” for a range of more than one run; no popover. A line's repeats are always
-   its count less one, so the tooltip does not restate them. Dragging over line numbers selects a range and lists its individual events
-   below the file: agent, role, confidence, assigned reason and run.
+   its count less one, so the tooltip does not restate them. Lines are selected in three ways: dragging over line numbers, clicking one and
+   Shift-clicking another, or typing a line or a range (“500”, “500-620”) into the toolbar's “Go to line”, which also scrolls there. A selection lists its
+   individual events below the file: agent, role, lines, confidence, run and assigned reason; “Clear selection” closes the list.
    Distinguish missing evidence, zero and inferred coverage. A never-read line is hatched and reads “never read”. When a shard assigned
    this file has no accepted trace, or a run in the range has no evidence, a notice above the file names it and every line with no read
    is *unknown*: “?” for the count, no hatch and no tint, because unread is not known. Unknown is never drawn or counted as never-read,

@@ -1,0 +1,26 @@
+{
+  "frame": "file-selection",
+  "view": "file",
+  "board": "CoverageFile",
+  "shows": "Lines 2,679–2,688 selected: their reads are listed below.",
+  "themes": ["daylight","midnight"],
+  "extends": "file-read",
+  "run": "20261217T133200-6fbdf34",
+  "query": "lo=2679&hi=2688",
+  "request": "answered",
+  "responses": {
+    "file": {
+      "events": {
+        "items": [
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_06","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2400,"hi":2688,"reason":"unread","timestamp":"2026-12-17T13:41:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_07","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2650,"hi":2698,"reason":"unread","timestamp":"2026-12-17T13:42:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_08","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2679,"hi":2688,"reason":"unread","timestamp":"2026-12-17T13:43:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-fe-be-1","toolId":"toolu_12","reader":"fe-be · 1","role":"auditor","dim":"fe-be","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2674,"hi":2698,"reason":null,"timestamp":"2026-12-17T13:47:10.000Z"}
+        ],
+        "total": 4,
+        "offset": 0,
+        "limit": 100
+      }
+    }
+  }
+}

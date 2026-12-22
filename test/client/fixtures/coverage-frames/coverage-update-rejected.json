@@ -1,0 +1,12 @@
+{
+  "frame": "coverage-update-rejected",
+  "view": "coverage",
+  "board": "Coverage",
+  "shows": "The same line when that package was rejected.",
+  "themes": ["daylight","midnight"],
+  "extends": "coverage-complete",
+  "run": "20261217T133200-6fbdf34",
+  "query": "",
+  "request": "answered",
+  "responses": {"summary":{"update":{"state":"rejected","code":"attempt-mismatch"}}}
+}

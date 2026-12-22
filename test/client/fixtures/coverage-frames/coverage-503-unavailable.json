@@ -1,0 +1,12 @@
+{
+  "frame": "coverage-503-unavailable",
+  "view": "coverage",
+  "board": "Coverage",
+  "shows": "503 unavailable: message and Retry below the header",
+  "themes": ["daylight"],
+  "run": "20261217T133200-6fbdf34",
+  "query": "",
+  "request": "refused",
+  "error": {"status":503,"body":{"message":"The evidence database is unavailable. Retry once it is running.","code":"unavailable"}},
+  "responses": {}
+}

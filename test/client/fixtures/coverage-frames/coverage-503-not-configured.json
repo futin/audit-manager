@@ -1,0 +1,12 @@
+{
+  "frame": "coverage-503-not-configured",
+  "view": "coverage",
+  "board": "Coverage",
+  "shows": "503 not-configured: message and Retry below the header",
+  "themes": ["daylight"],
+  "run": "20261217T133200-6fbdf34",
+  "query": "",
+  "request": "refused",
+  "error": {"status":503,"body":{"message":"No database is configured. Set AM_PG_URL and restart the server.","code":"not-configured"}},
+  "responses": {}
+}

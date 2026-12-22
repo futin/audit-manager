@@ -1,0 +1,12 @@
+{
+  "frame": "coverage-preview-unavailable",
+  "view": "coverage",
+  "board": "Coverage",
+  "shows": "The Next run line when the run saved no preview.",
+  "themes": ["daylight"],
+  "extends": "coverage-complete",
+  "run": "20261217T133200-6fbdf34",
+  "query": "",
+  "request": "answered",
+  "responses": {"summary":{"preview":{"status":"unavailable","reasons":[{"code":"drift_during_planning","dim":null}],"totals":null,"files":null,"shards":null}}}
+}
