@@ -176,7 +176,8 @@ function sampled(): Batch {
   const facts = batch(uuid(1), runId(1));
   facts.decisions = [
     {
-      phase: 'actual', dim: 'bugs', file_id: 1, bucket: 'sample', initial_reason: 'sample', prior_kind: 'read', budget_units: 10,
+      phase: 'actual', dim: 'bugs', file_id: 1, bucket: 'sample', initial_reason: 'sample', prior_kind: 'read', prior_version: 'v1',
+      budget_units: 10,
       expected_disposition: 'read', resulting_kind: 'read', ledger_lines: 10
     },
     {
@@ -195,12 +196,16 @@ describe('a missed assignment beside a correctly classified sample', () => {
     const summary = await answer<CoverageSummary>(repo, runId(1));
     expect(summary).toMatchObject({
       status: 'ok', totals: { assignedWithoutRead: { count: 1, targetsWithTrace: 2, targets: 2 } },
-      signals: { assigned_no_read: 1, ledger_discrepancy: 0, missing_evidence: 0 }
+      signals: { assigned_no_read: 1, reassigned_unchanged: 1, ledger_discrepancy: 0, missing_evidence: 0 }
     });
     expect(summary.dimensions[0].shards[0]).toMatchObject({ trace: 'complete', missedTargets: 1 });
     const missed = (await answer<CoverageFiles>(repo, runId(1), '/files?signal=assigned_no_read')).items;
     expect(missed.map((i) => [i.path, i.signalReason, i.calls, i.uniqueLines])).toEqual([['src/b.js', 'no_observed_read', 0, 0]]);
     expect(bands(await answer<CoverageFile>(repo, runId(1), fileSuffix(`${uuid(1)}:2`)))).toEqual([[1, 20, 0, 0, []]]);
+
+    // The sample is of the version read before, so it also counts as reassigned unchanged, with the sample as its cause.
+    const again = (await answer<CoverageFiles>(repo, runId(1), '/files?signal=reassigned_unchanged')).items;
+    expect(again.map((i) => [i.path, i.signalReason])).toEqual([['src/a.js', 'sample']]);
 
     const [sample] = (await answer<CoverageFiles>(repo, runId(1), '/files?q=a.js')).items;
     expect(sample).toMatchObject({
