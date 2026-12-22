@@ -58,10 +58,14 @@ export type NextQuery = PageQuery & { dim?: string; shard?: number; bucket?: Pla
 
 // ---- shared parts ---------------------------------------------------------------------------------------------------------------------------------
 
-export type CoverageStatus = 'ok' | 'partial' | 'missing' | 'pending' | 'rejected' | 'unsupported-schema' | 'stale';
+export type CoverageStatus = 'ok' | 'partial' | 'missing' | 'pending' | 'rejected' | 'unsupported-schema';
 /** An evidence package naming an already ingested run that is still waiting, or was rejected. */
 export type PackageState = { state: 'pending' } | { state: 'rejected'; code: string };
-export type MissingRun = { runId: string; state: 'missing' | 'pending' | 'rejected'; code: string | null };
+/**
+ * A selected run without evidence. `runId` names a visible report only. A loop selection gives `round`; a round no visible report matches has `runId` null
+ * and, in `file`, the report name its loop.json gives, when that is one.
+ */
+export type MissingRun = { runId: string | null; round: number | null; file: string | null; state: 'missing' | 'pending' | 'rejected'; code: string | null };
 
 export type Page<T> = { items: T[]; total: number; offset: number; limit: number };
 
@@ -69,8 +73,8 @@ export type Signal = {
   code: SignalCode;
   /** A stable reason code; the board supplies the words. */
   reason: string;
-  /** The run it was seen in; the last of the streak for `stuck`. */
-  runId: string;
+  /** The run it was seen in; the last of the streak for `stuck`. Null for a loop round no visible report matches. */
+  runId: string | null;
   path: string | null;
   fileKey: string | null;
   /** The version's byte SHA-256, null when unknown. */

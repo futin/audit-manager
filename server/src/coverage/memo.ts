@@ -2,6 +2,10 @@ import { Injectable } from '@nestjs/common';
 
 import type { CoverageSummary } from '../../../shared/coverage';
 import type { Applied } from './ingest';
+import type { Held } from './reader';
+
+/** `held` lets a hit read the queue's state again without the database. */
+export type Kept = { summary: CoverageSummary; held: Held };
 
 export const MEMO_SIZE = 32;
 
@@ -11,7 +15,7 @@ export const MEMO_SIZE = 32;
  */
 @Injectable()
 export class SummaryMemo {
-  private readonly entries = new Map<string, { inputs: string; summary: CoverageSummary }>();
+  private readonly entries = new Map<string, { inputs: string; kept: Kept }>();
   private readonly versions = new Map<string, number>();
   private rounds = 0;
 
@@ -20,18 +24,18 @@ export class SummaryMemo {
   }
 
   /** `inputs` is everything outside the database the summary came from; a different one is a miss. */
-  get(e: string, inputs: string): CoverageSummary | null {
+  get(e: string, inputs: string): Kept | null {
     const found = this.entries.get(e);
     if (found?.inputs !== inputs) return null;
     this.entries.delete(e);
     this.entries.set(e, found);
-    return found.summary;
+    return found.kept;
   }
 
-  set(e: string, inputs: string, ticket: string, summary: CoverageSummary): void {
+  set(e: string, inputs: string, ticket: string, kept: Kept): void {
     if (ticket !== this.ticket(e)) return;
     this.entries.delete(e);
-    this.entries.set(e, { inputs, summary });
+    this.entries.set(e, { inputs, kept });
     if (this.entries.size > MEMO_SIZE) this.entries.delete(this.entries.keys().next().value!);
   }
 

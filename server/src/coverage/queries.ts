@@ -5,7 +5,7 @@ import type { EvidenceRows, RunRow } from './signals';
 /** The reads of the coverage API. Each statement names `evidence.*` through the contract and binds every value. */
 
 export type LoopLink = { loop_id: string; n: number; e: string };
-export type StoredRun = RunRow & { scope: string; commit_sha: string | null; project_key: string };
+export type StoredRun = RunRow & { scope: string; commit_sha: string | null; project_key: string; observed_at: string };
 
 /** bigint columns, which `pg` answers as strings and the aggregation adds up. */
 const NUMBERS = new Set(['input_tokens', 'cache_read', 'cache_creation', 'output_tokens']);
@@ -50,7 +50,7 @@ export async function loopLinks(t: Sql, c: EvidenceSchemaModule, ids: string[], 
 /** The stored runs among `ids` that belong to this project and scope. */
 export async function storedRuns(t: Sql, c: EvidenceSchemaModule, ids: string[], projectKey: string, scope: string): Promise<StoredRun[]> {
   const { rows } = await t.query(
-    `SELECT e, run_id, scope, commit_sha, project_key, parent_session, preview_status, ledger_status FROM ${c.qualified('runs')} ` +
+    `SELECT e, run_id, scope, commit_sha, project_key, parent_session, preview_status, ledger_status, observed_at FROM ${c.qualified('runs')} ` +
       'WHERE e = ANY($1) AND project_key = $2 AND scope = $3',
     [ids, projectKey, scope]
   );

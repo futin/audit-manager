@@ -78,9 +78,16 @@ describe('evidence rows', () => {
     expect(structuredClone(facts)).toEqual(facts);
   });
 
-  it('offers no verification command without a usable preview', async () => {
-    await ingest(stageRun(1, batch(uuid(1), 'run-1', { preview_status: 'stale' })));
-    expect((await read(context('run-1', [report(1)])))!.verificationCommand).toBeNull();
+  it.each(['unavailable', 'stale', null])('offers the verification command for an ingested run whose preview is %s', async (preview_status) => {
+    await ingest(stageRun(1, batch(uuid(1), 'run-1', { preview_status })));
+    expect((await read(context('run-1', [report(1)])))!.verificationCommand).toBe(`node "$AUDIT/verify-preview.mjs" . --evidence ${uuid(1)}`);
+  });
+
+  it('reads every table from one repeatable-read, read-only snapshot', async () => {
+    const texts: string[] = [];
+    const logged: Sql = { query: sql.query, tx: (fn) => sql.tx((t) => fn({ tx: t.tx, query: (text, params) => (texts.push(text), t.query(text, params)) })) };
+    await readFacts(logged, context('run-1', [report(1)]), {}, packageStates(home, skill.evidence), []);
+    expect(texts[0]).toBe('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
   });
 
   it('joins evidence only on the same project, scope, run id and commit', async () => {
@@ -132,34 +139,45 @@ describe('ranges', () => {
 describe('resolveLoops', () => {
   const reports = [report(1), report(2), report(3, { evidenceId: null })];
   const resolved = (rounds: object[], links: { loop_id: string; n: number; e: string }[] = []) =>
-    resolveLoops(reports, local(rounds), links).get(LOOP)!.map((r) => [r.n, r.report?.runId ?? null, r.label]);
+    resolveLoops(reports, local(rounds), links, skill.parseReportName).get(LOOP)!.map((r) => [r.n, r.report?.runId ?? null, r.file]);
 
   it('matches a round by evidence id first, so a renamed report resolves, and a legacy one by file name', () => {
     expect(resolved([{ n: 1, run: 'gone.json', evidenceId: uuid(1) }, { n: 2, run: reports[2].file }])).toEqual([
-      [1, 'run-1', 'run-1'], [2, 'run-3', 'run-3']
+      [1, 'run-1', null], [2, 'run-3', null]
     ]);
   });
 
   it('skips a loop.json entry that is no round', () => {
-    expect(resolved([null as unknown as object, { n: 1, run: reports[0].file }])).toEqual([[1, 'run-1', 'run-1']]);
+    expect(resolved([null as unknown as object, { n: 1, run: reports[0].file }])).toEqual([[1, 'run-1', null]]);
   });
 
   it('reports an unmatched or conflicting association as a gap', () => {
-    expect(resolved([{ n: 1, run: 'gone.json' }])).toEqual([[1, null, 'gone.json']]);
+    expect(resolved([{ n: 1, run: '2026-12-09-audit.json' }])).toEqual([[1, null, '2026-12-09-audit.json']]);
     // The file the round names carries another evidence id.
     expect(resolved([{ n: 1, run: reports[1].file, evidenceId: uuid(9) }])).toEqual([[1, null, reports[1].file]]);
     // loop.json and the stored link disagree.
     expect(resolved([{ n: 1, run: reports[0].file }], [{ loop_id: LOOP, n: 1, e: uuid(2) }])).toEqual([[1, null, reports[0].file]]);
-    expect(resolved([], [{ loop_id: LOOP, n: 2, e: uuid(9) }])).toEqual([[2, null, uuid(9)]]);
+    expect(resolved([], [{ loop_id: LOOP, n: 2, e: uuid(9) }])).toEqual([[2, null, null]]);
+  });
+
+  it('names a gap by its round, and by a file only when that is a report name', async () => {
+    const rounds = [
+      { n: 1 }, { n: 2, run: '/Users/x/repo/audits/2026-12-01-audit.json' }, { n: 3, run: '../2026-12-01-audit.json' },
+      { n: 4, run: '2026-12-09-audit.json' }, { n: 5, run: reports[0].file }
+    ];
+    const facts = (await read(context('run-1', reports), { loop: LOOP }, local(rounds)))!;
+    const gap = (round: number, file: string | null) => ({ runId: null, round, file, state: 'missing' });
+    expect(facts.runs.map((r) => (r.state === 'ingested' ? r.runId : r))).toEqual([
+      gap(1, null), gap(2, null), gap(3, null), gap(4, '2026-12-09-audit.json'), { runId: 'run-1', round: 5, file: null, state: 'missing' }
+    ]);
   });
 });
 
 describe('package states', () => {
   const reports = [report(1)];
-  const rejected = (name: string, code: string) => {
-    mkdirSync(join(home, 'coverage', 'rejected'), { recursive: true });
-    mkdirSync(join(home, 'coverage', 'rejected', name));
-    writeFileSync(join(home, 'coverage', 'rejected', name, 'reason.json'), JSON.stringify({ code }));
+  const rejected = (name: string, code: string, rejectedAt = '2099-01-01T00:00:00.000Z') => {
+    mkdirSync(join(home, 'coverage', 'rejected', name), { recursive: true });
+    writeFileSync(join(home, 'coverage', 'rejected', name, 'reason.json'), JSON.stringify({ code, rejectedAt }));
   };
   const only = async () => (await read(context('run-1', reports)))!.runs[0];
 
@@ -178,6 +196,29 @@ describe('package states', () => {
     expect(await only()).toMatchObject({ update: { state: 'rejected', code: 'attempt-mismatch' } });
     stageRound(1, uuid(1));
     expect(await only()).toMatchObject({ update: { state: 'pending' } });
+  });
+
+  const failedRun = () => stageRun(1, batch(uuid(1), 'run-1', { ledger_status: 'failed', attempt_digest: 'a'.repeat(64) }));
+
+  it('drops a rejected upgrade once another attempt wrote the ledger', async () => {
+    await ingest(failedRun());
+    rejected(`upgrade-${uuid(1)}-1`, 'attempt-mismatch');
+    const facts = { e: uuid(1), attempt: 2, attempt_digest: 'a'.repeat(64), ledger_status: 'written', ledger_digest: 'b'.repeat(64) };
+    expect(await ingestOne(sql, home, stagePackage('upgrade', `upgrade-${uuid(1)}-2`, facts))).toBe('upgraded');
+    expect(await only()).toMatchObject({ update: null });
+  });
+
+  it('shows the newest of two rejections, by when it was rejected and not by name', async () => {
+    await ingest(failedRun());
+    rejected(`upgrade-${uuid(1)}-2`, 'bad-facts', '2099-01-01T00:00:00.000Z');
+    rejected(`upgrade-${uuid(1)}-10`, 'attempt-mismatch', '2099-01-02T00:00:00.000Z');
+    expect(await only()).toMatchObject({ update: { state: 'rejected', code: 'attempt-mismatch' } });
+  });
+
+  it('drops a rejection older than the stored run', async () => {
+    await ingest(failedRun());
+    rejected(`run-${uuid(1)}`, 'conflict', '2000-01-01T00:00:00.000Z');
+    expect(await only()).toMatchObject({ update: null });
   });
 
   it('never repeats a reason that is not a code', async () => {

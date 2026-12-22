@@ -4,12 +4,13 @@ import type { CoverageFilters, CoverageRange, CoverageSummary } from '../../../s
 import { ERROR_CODES } from '../../../shared/errors';
 import { DbService } from '../db/db.service';
 import { isReadTimeout, reason } from '../db/errors';
+import type { Sql } from '../db/sql';
 import { SKILL, type Skill } from '../skill/skill';
 import { AGGREGATOR, type Aggregator } from './aggregator';
 import { badFilter } from './filters';
+import { BusyError, DbFailure, ReadGate } from './gate';
 import { SummaryMemo } from './memo';
 import { type CoverageContext, type LocalLoop, packageStates, readFacts, roundsOf } from './reader';
-import type { SelectedFacts } from './signals';
 
 /** The words the board shows for each 503; nothing of the failure itself leaves the server. */
 const REFUSALS = {
@@ -20,8 +21,9 @@ const REFUSALS = {
 
 const refusal = (code: keyof typeof REFUSALS) => new ServiceUnavailableException({ message: REFUSALS[code], code });
 
-/** PostgreSQL cancelling a statement at its timeout, or `pg` giving up on the answer. */
-const isBusy = (err: unknown) => (err as { code?: unknown })?.code === '57014' || isReadTimeout(err);
+/** PostgreSQL cancelling a statement at its timeout, `pg` giving up on the answer, or its pool on a free client. */
+const isBusy = (err: unknown) =>
+  (err as { code?: unknown })?.code === '57014' || isReadTimeout(err) || (err as Error | undefined)?.message === 'timeout exceeded when trying to connect';
 
 const isDefault = (range: CoverageRange, f: CoverageFilters) =>
   range.last === undefined && range.loop === undefined && f.dim === undefined && f.agent === undefined && f.confidence !== 'both' && !f.attempts &&
@@ -35,16 +37,13 @@ export class CoverageService {
     private readonly db: DbService,
     @Inject(SKILL) private readonly skill: Skill,
     @Inject(AGGREGATOR) private readonly aggregator: Aggregator,
-    private readonly memo: SummaryMemo
+    private readonly memo: SummaryMemo,
+    private readonly gate: ReadGate
   ) {}
 
   async summary(context: CoverageContext, range: CoverageRange, filters: CoverageFilters): Promise<CoverageSummary> {
-    const sql = this.db.sql('evidence');
-    if (!sql) {
-      const status = this.db.status('evidence');
-      if (status === 'unsupported-schema') return this.unsupported(context, filters);
-      throw refusal(status === 'not-configured' ? status : 'unavailable');
-    }
+    const sql = this.database();
+    if (!sql) return this.unsupported(context, filters);
     const local: LocalLoop[] = this.skill.launch.listLoops(context.home, context.repo);
     const states = packageStates(context.home, this.skill.evidence);
     const anchor = context.reports.find((r) => r.runId === context.runId)!;
@@ -53,19 +52,33 @@ export class CoverageService {
     const ticket = e ? this.memo.ticket(e) : '';
     const kept = e ? this.memo.get(e, inputs) : null;
     // The queue changes without the ingester, so its state is read again.
-    if (e && kept) return { ...kept, update: states(e).update };
+    if (e && kept) return { ...kept.summary, update: states(e, kept.held).update };
 
-    let facts: SelectedFacts | null;
-    try {
-      facts = await readFacts(sql, context, range, states, local);
-    } catch (err) {
-      this.log.warn(`coverage read failed: ${reason(err)}`);
-      throw refusal(isBusy(err) ? 'busy' : 'unavailable');
-    }
+    const facts = await this.read(sql, (s) => readFacts(s, context, range, states, local));
     if (!facts) throw badFilter('That loop does not hold this run.');
     const summary = await this.aggregator.summarize(facts, filters);
-    if (e && facts.runs.at(-1)?.state === 'ingested') this.memo.set(e, inputs, ticket, summary);
+    if (e && facts.runs.at(-1)?.state === 'ingested') this.memo.set(e, inputs, ticket, { summary, held: facts.held! });
     return summary;
+  }
+
+  /** The evidence database, or null when its schema is not one this server reads; any other state is a 503, even where the memo could answer. */
+  private database(): Sql | null {
+    const sql = this.db.sql('evidence');
+    if (sql) return sql;
+    const status = this.db.status('evidence');
+    if (status === 'unsupported-schema') return null;
+    throw refusal(status === 'not-configured' ? status : 'unavailable');
+  }
+
+  /** Every read of the evidence goes through here: admitted by the gate, with database failures turned into typed 503s. A bug stays a 500. */
+  private async read<T>(sql: Sql, fn: (sql: Sql) => Promise<T>): Promise<T> {
+    try {
+      return await this.gate.read(sql, fn);
+    } catch (err) {
+      if (!(err instanceof BusyError || err instanceof DbFailure)) throw err;
+      this.log.warn(`coverage read failed: ${err instanceof DbFailure ? reason(err.failure) : err.message}`);
+      throw refusal(err instanceof BusyError || isBusy(err.failure) ? 'busy' : 'unavailable');
+    }
   }
 
   /** A schema newer or otherwise unknown to this server: a known run answers 200 with no numbers. */

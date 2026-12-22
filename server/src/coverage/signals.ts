@@ -41,8 +41,9 @@ export type EvidenceRows = {
 
 export type RunFacts =
   | { runId: string; state: 'ingested'; evidence: EvidenceRows; update?: PackageState | null }
-  | { runId: string; state: 'missing' | 'pending' }
-  | { runId: string; state: 'rejected'; code: string };
+  // `round`: its number in a loop selection. A round no visible report matches has no `runId`, and `file` names what loop.json gave.
+  | { runId: string | null; round?: number | null; file?: string | null; state: 'missing' | 'pending' }
+  | { runId: string; round?: number | null; file?: string | null; state: 'rejected'; code: string };
 
 export type SelectedFacts = {
   /** The selected deep reports in existing report order (a loop: measured round order), oldest first; the last one is the anchor. */
@@ -58,7 +59,7 @@ const PARSE_FAILURES = new Set(['record_malformed', 'tool_id_missing', 'tool_id_
 export function distinctRuns(runs: RunFacts[]): RunFacts[] {
   const seen = new Set<string>();
   return runs.filter((r) => {
-    const key = r.state === 'ingested' ? r.evidence.run.e : `run ${r.runId}`;
+    const key = r.state === 'ingested' ? r.evidence.run.e : r.runId === null ? `round ${r.round}` : `run ${r.runId}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
@@ -387,7 +388,7 @@ export function signals(facts: SelectedFacts): Signal[] {
       byText(a.path ?? '', b.path ?? '') ||
       byText(a.dim ?? '', b.dim ?? '') ||
       (a.shard ?? 0) - (b.shard ?? 0) ||
-      byText(a.runId, b.runId) ||
+      byText(a.runId ?? '', b.runId ?? '') ||
       byText(a.agentId ?? '', b.agentId ?? ''),
   );
 }

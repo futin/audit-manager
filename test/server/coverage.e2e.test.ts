@@ -7,6 +7,7 @@ import request from 'supertest';
 import type { CoverageSummary } from '../../shared/coverage';
 import type { Run } from '../../shared/types';
 import { AGGREGATOR, type Aggregator, inProcess } from '../../server/src/coverage/aggregator';
+import { ReadGate } from '../../server/src/coverage/gate';
 import { IngestService } from '../../server/src/coverage/ingest';
 import { DbService } from '../../server/src/db/db.service';
 import { pgliteSql, type Sql } from '../../server/src/db/sql';
@@ -28,6 +29,8 @@ let repo: string;
 /** Counts the coverage reads: transactions opened through the adapter that set the read-only mode. */
 let reads = 0;
 let failure: unknown;
+/** Makes every read answer a shape the server does not expect: a bug, not a database failure. */
+let broken = false;
 
 /** PGlite, counting coverage transactions and able to fail them: PGlite enforces no statement timeout. */
 function watched(): Sql {
@@ -38,10 +41,11 @@ function watched(): Sql {
         fn({
           tx: t.tx,
           query: (text, params) => {
-            if (text === 'SET TRANSACTION READ ONLY') {
+            if (text.startsWith('SET TRANSACTION')) {
               reads += 1;
               if (failure) return Promise.reject(failure);
             }
+            if (broken && text.startsWith('SELECT')) return Promise.resolve({ rows: null as never });
             return t.query(text, params);
           }
         })
@@ -60,6 +64,7 @@ beforeEach(async () => {
   home = makeHome();
   reads = 0;
   failure = undefined;
+  broken = false;
   repo = makeRepo(home, 'repo', [1, 2, 3].map((n) => ({ file: `${day(n)}-audit.json`, run: deep(n) })));
   writeRegistry(home, [{ path: repo, scope: '.', name: 'repo', registeredAt: '2026-11-01T00:00:00.000Z', updatedAt: '2026-11-02T00:00:00.000Z' }]);
 });
@@ -116,11 +121,12 @@ describe('GET rows/:id/coverage/:runId', () => {
     stageRun(3);
     await boot();
     expect(await summary(3, '?last=3')).toMatchObject({
-      status: 'partial', runs: { included: [runId(1), runId(3)], missing: [{ runId: runId(2), state: 'missing', code: null }] }, comparison: 'available'
+      status: 'partial', comparison: 'available',
+      runs: { included: [runId(1), runId(3)], missing: [{ runId: runId(2), round: null, file: null, state: 'missing', code: null }] }
     });
     expect(await summary(2, '?last=2')).toMatchObject({
       status: 'missing', comparison: 'anchor-unavailable', totals: null, preview: null, verificationCommand: null,
-      runs: { included: [runId(1)], missing: [{ runId: runId(2), state: 'missing', code: null }] }
+      runs: { included: [runId(1)], missing: [{ runId: runId(2), round: null, file: null, state: 'missing', code: null }] }
     });
     expect((await summary(2, '?last=2&versions=all')).totals).not.toBeNull();
   });
@@ -155,6 +161,66 @@ describe('GET rows/:id/coverage/:runId', () => {
     expect(await summary(1)).toMatchObject({ status: 'ok', update: { state: 'pending' } });
   });
 
+  it('keeps to the newer of two records with one run id', async () => {
+    writeFileSync(join(repo, 'audits', `${day(1)}-audit-2.json`), JSON.stringify(deep(1, { evidenceId: uuid(9) })));
+    stageRun(1);
+    stageRun(9, batch(uuid(9), runId(1)));
+    await boot();
+    expect(await summary(1)).toMatchObject({ runs: { included: [runId(1)], missing: [] }, verificationCommand: expect.stringContaining(uuid(9)) });
+    expect((await summary(2, '?last=50')).runs).toMatchObject({ included: [runId(1)], missing: [{ runId: runId(2) }] });
+  });
+
+  it('leaves quick runs, imported runs and other scopes out of a range', async () => {
+    const records = [deep(1), deep(2, { tier: 'quick' }), deep(3, { imported: { from: 'x', at: '2026-11-01' } }), deep(4, { scope: 'pkg' }), deep(5)];
+    rmSync(repo, { recursive: true });
+    repo = makeRepo(home, 'repo', records.map((run, i) => ({ file: `${day(i + 1)}-audit.json`, run })));
+    stageRun(1);
+    stageRun(5);
+    await boot();
+    expect((await summary(5, '?last=50')).runs).toEqual({ included: [runId(1), runId(5)], missing: [] });
+    expect(await summary(2)).toMatchObject({ status: 'missing', verificationCommand: null });
+  });
+
+  it('counts a loop whose anchor has no evidence only when every version is asked for', async () => {
+    const loopId = '20261204T090000-bugs-abc1234';
+    mkdirSync(join(home, 'improve', loopId), { recursive: true });
+    const rounds = [{ n: 1, run: `${day(1)}-audit.json` }, { n: 2, run: `${day(2)}-audit.json` }];
+    writeFileSync(join(home, 'improve', loopId, 'loop.json'), JSON.stringify({ schema: 1, repo, rounds }));
+    stageRun(1);
+    await boot();
+    expect(await summary(2, `?loop=${loopId}`)).toMatchObject({
+      status: 'missing', comparison: 'anchor-unavailable', totals: null, preview: null,
+      runs: { included: [runId(1)], missing: [{ runId: runId(2), round: 2, file: null, state: 'missing' }] }
+    });
+    expect(await summary(2, `?loop=${loopId}&versions=all`)).toMatchObject({ comparison: 'anchor-unavailable', totals: { uniqueLines: 10 } });
+  });
+
+  it('adds retries and skeptics only when asked', async () => {
+    const facts = batch(uuid(1), runId(1));
+    const agent = { dim: 'bugs', k: 1, status: 'captured' };
+    facts.agents.push(
+      { ...agent, agent_id: 'agent-0', role: 'auditor', attempt: 2, accepted: false },
+      { ...agent, agent_id: 'agent-2', role: 'skeptic', attempt: 1, accepted: true }
+    );
+    stageRun(1, facts);
+    await boot();
+    for (const [attempts, verification] of [[0, 0], [0, 1], [1, 0], [1, 1]]) {
+      const body = await summary(1, `?attempts=${attempts}&verification=${verification}`);
+      expect([attempts, verification, body.excluded]).toEqual([
+        attempts, verification, { retryAgents: 1 - attempts, skepticAgents: 1 - verification, inferredFragments: 0 }
+      ]);
+    }
+  });
+
+  it('answers a stale preview ok, with its status, no forecast and the command', async () => {
+    stageRun(1, batch(uuid(1), runId(1), { preview_status: 'stale' }));
+    await boot();
+    expect(await summary(1)).toMatchObject({
+      status: 'ok', preview: { status: 'stale', totals: null, files: null, shards: null },
+      verificationCommand: `node "$AUDIT/verify-preview.mjs" . --evidence ${uuid(1)}`
+    });
+  });
+
   it('applies the shared filters', async () => {
     const facts = batch(uuid(1), runId(1));
     facts.agents.push({ agent_id: 'agent-2', role: 'skeptic', dim: 'bugs', k: 1, attempt: 1, accepted: true, status: 'captured' });
@@ -187,9 +253,12 @@ describe('summary memo', () => {
   it('serves a second default single-run request without a query, until the ingester applies a package naming the run', async () => {
     stageRun(1, batch(uuid(1), runId(1), { ledger_status: 'failed', attempt_digest: 'a'.repeat(64) }));
     await boot();
+    const gate = jest.spyOn(app!.get(ReadGate), 'read');
     const first = await summary(1);
     expect(reads).toBe(1);
     expect(await summary(1)).toEqual(first);
+    // The memo hit never queued for a read.
+    expect(gate).toHaveBeenCalledTimes(1);
     expect(await summary(1, '?confidence=observed&attempts=0')).toEqual(first);
     expect(reads).toBe(1);
 
@@ -280,11 +349,32 @@ describe('the database', () => {
   it.each([
     ['a statement timeout', Object.assign(new Error('canceling statement'), { code: '57014' }), 'busy'],
     ['a read timeout', new Error('Query read timeout'), 'busy'],
+    ['a saturated pool', new Error('timeout exceeded when trying to connect'), 'busy'],
     ['any other failure', new Error('SELECT secret FROM evidence.runs at /var/lib'), 'unavailable']
   ])('answers %s with a typed 503 and no driver text', async (_what, error, code) => {
     await boot();
     failure = error;
     await fails(code);
+  });
+
+  const internal = async () => {
+    const res = await get(url(1)).expect(500);
+    expect(res.body).toEqual({ statusCode: 500, message: 'Internal server error' });
+  };
+
+  it('answers a bug as a bug, not as an outage', async () => {
+    await boot();
+    broken = true;
+    await internal();
+  });
+
+  it('answers a queue it cannot read with an error, not as a run with no history', async () => {
+    await boot();
+    await app!.get(IngestService).onModuleDestroy();
+    rmSync(join(home, 'coverage', 'pending'), { recursive: true, force: true });
+    mkdirSync(join(home, 'coverage'), { recursive: true });
+    writeFileSync(join(home, 'coverage', 'pending'), 'not a folder');
+    await internal();
   });
 
   it('not configured: 503, and the app serves everything else', async () => {

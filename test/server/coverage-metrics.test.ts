@@ -313,7 +313,7 @@ describe('selection', () => {
     const f = facts(run(second()), { runId: 'r3', state: 'rejected', code: 'digest-mismatch' });
     const s = summarize(f, {});
     expect(s).toMatchObject({ status: 'rejected', code: 'digest-mismatch', comparison: 'anchor-unavailable', totals: null, preview: null, dimensions: [] });
-    expect(s.runs).toEqual({ included: ['r2'], missing: [{ runId: 'r3', state: 'rejected', code: 'digest-mismatch' }] });
+    expect(s.runs).toEqual({ included: ['r2'], missing: [{ runId: 'r3', round: null, file: null, state: 'rejected', code: 'digest-mismatch' }] });
     expect(totalsOf(f, { versions: 'all' })).toMatchObject({ uniqueLines: 10, lowerBound: true });
     expect(summarize(facts({ runId: 'r3', state: 'pending' }), { versions: 'all' })).toMatchObject({ status: 'pending', totals: null });
   });

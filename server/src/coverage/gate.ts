@@ -1,0 +1,113 @@
+import { Inject, Injectable, Optional } from '@nestjs/common';
+
+import type { Sql } from '../db/sql';
+
+/** Admission of the coverage reads to the shared pool, and the one place their failures are told apart. */
+
+export type ReadLimits = { active: number; waiting: number; waitMs: number; deadlineMs: number; now?: () => number };
+export const READ_LIMITS = Symbol('READ_LIMITS');
+
+export const DEFAULT_LIMITS: ReadLimits = {
+  // Two of the pool's four clients stay free for the ingester, the status pass and board settings.
+  active: 2,
+  waiting: 8,
+  // As long as the pool itself waits for a client: past it the board does better to retry than to hang.
+  waitMs: 5_000,
+  // Three statement timeouts, far above a healthy 50-run read; it caps what a dozen slow statements could add up to.
+  deadlineMs: 15_000
+};
+
+/** No slot in time, or the read ran past its deadline: retry shortly. */
+export class BusyError extends Error {}
+/** The database, or the way to it, failed; anything else thrown by a read is a bug. */
+export class DbFailure extends Error {
+  constructor(readonly failure: unknown) {
+    super('database failure');
+  }
+}
+
+const database = (err: unknown): never => {
+  throw new DbFailure(err);
+};
+
+/**
+ * `sql` for one read: failures of the database are marked as such, and no statement starts past `check`'s deadline. A transaction still ends and releases
+ * its client by the adapter's own rules, since the refusal is thrown from inside it.
+ */
+function guarded(sql: Sql, check: () => void): Sql {
+  return {
+    query: async (text, params) => {
+      check();
+      return sql.query(text, params).catch(database) as never;
+    },
+    tx: async (fn) => {
+      let own: { err: unknown } | undefined;
+      try {
+        return await sql.tx(async (t) => {
+          try {
+            return await fn(guarded(t, check));
+          } catch (err) {
+            own = { err };
+            throw err;
+          }
+        });
+      } catch (err) {
+        if (own && own.err === err) throw err;
+        return database(err);
+      }
+    }
+  };
+}
+
+/** At most `active` reads at once and `waiting` more in arrival order; the rest, and a waiter past `waitMs`, are busy. */
+@Injectable()
+export class ReadGate {
+  private readonly limits: ReadLimits;
+  private running = 0;
+  private readonly queue: (() => void)[] = [];
+
+  constructor(@Optional() @Inject(READ_LIMITS) limits?: ReadLimits) {
+    this.limits = limits ?? DEFAULT_LIMITS;
+  }
+
+  async read<T>(sql: Sql, fn: (sql: Sql) => Promise<T>): Promise<T> {
+    await this.enter();
+    try {
+      const now = this.limits.now ?? Date.now;
+      const end = now() + this.limits.deadlineMs;
+      return await fn(
+        guarded(sql, () => {
+          if (now() > end) throw new BusyError('the read passed its deadline');
+        })
+      );
+    } finally {
+      this.leave();
+    }
+  }
+
+  private enter(): Promise<void> {
+    if (this.running < this.limits.active) {
+      this.running += 1;
+      return Promise.resolve();
+    }
+    if (this.queue.length >= this.limits.waiting) return Promise.reject(new BusyError('the read queue is full'));
+    return new Promise((resolve, reject) => {
+      const start = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(() => {
+        this.queue.splice(this.queue.indexOf(start), 1);
+        reject(new BusyError('no read slot came free'));
+      }, this.limits.waitMs);
+      this.queue.push(start);
+    });
+  }
+
+  /** The slot passes straight to the oldest waiter, so a newcomer cannot take it first. */
+  private leave(): void {
+    const next = this.queue.shift();
+    if (next) next();
+    else this.running -= 1;
+  }
+}

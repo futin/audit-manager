@@ -326,7 +326,9 @@ export function summarize(facts: SelectedFacts, filters: CoverageFilters): Cover
   const listed = listedBy(filters, anchor);
   const found = displayed(signals(facts), filters, anchor, listed);
   const missing: MissingRun[] = runs.flatMap((r) =>
-    r.state === 'ingested' ? [] : [{ runId: r.runId, state: r.state, code: r.state === 'rejected' ? r.code : null }],
+    r.state === 'ingested'
+      ? []
+      : [{ runId: r.runId, round: r.round ?? null, file: r.file ?? null, state: r.state, code: r.state === 'rejected' ? r.code : null }],
   );
   const status: CoverageStatus = anchor ? (complete ? 'ok' : 'partial') : last && last.state !== 'ingested' ? last.state : 'missing';
   const versions = [...selection.versionsOf.values()];
