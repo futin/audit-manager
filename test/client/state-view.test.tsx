@@ -365,9 +365,16 @@ describe('StateView live boxes', () => {
   });
   afterEach(() => {
     jest.useRealTimers();
+    // A test that hides the tab must not leave it hidden for the next one, failed or not; quietly, since the view is still mounted here.
+    setVisibility('visible', false);
   });
 
   const tick = (ms = 0) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+  /** Sets `document.visibilityState` and, unless `announce` is false, tells the page with a `visibilitychange` event. */
+  const setVisibility = (state: DocumentVisibilityState, announce = true) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+    if (announce) document.dispatchEvent(new Event('visibilitychange'));
+  };
   async function show(v: RunView | (() => RunView | Promise<RunView>), o: { state?: Data } = {}) {
     const fetchMock = await renderState(o.state ?? workedExample(), { live: typeof v === 'function' ? v : () => v });
     await tick();
@@ -603,22 +610,17 @@ describe('StateView live boxes', () => {
 
   it('refetches when the tab becomes visible', async () => {
     const f = await show(view({}, { live: false }));
-    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
-    document.dispatchEvent(new Event('visibilitychange'));
+    setVisibility('hidden');
     await tick();
     expect(liveCalls(f)).toBe(1);
-    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
-    document.dispatchEvent(new Event('visibilitychange'));
+    setVisibility('visible');
     await tick();
     expect(liveCalls(f)).toBe(2);
   });
 
   /** A `/live` answer that arrives `ms` after it was asked for: fake timers advance it. */
   const later = (ms: number, v: RunView) => new Promise<RunView>((r) => setTimeout(() => r(v), ms));
-  const visible = () => {
-    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
-    document.dispatchEvent(new Event('visibilitychange'));
-  };
+  const visible = () => setVisibility('visible');
 
   it('slow reads land: a poll tick never aborts the read in flight', async () => {
     let first = true;
@@ -687,6 +689,60 @@ describe('StateView live boxes', () => {
     expect(liveCalls(f)).toBe(3);
     await tick(30_000);
     expect(liveCalls(f)).toBe(3);
+  });
+
+  it('a hidden tab does not poll, and reads at once when it is shown again', async () => {
+    const f = await show(view({ tests: improving() }));
+    expect(liveCalls(f)).toBe(1);
+    setVisibility('hidden');
+    await tick(30_000);
+    expect(liveCalls(f)).toBe(1);
+    setVisibility('visible');
+    await tick();
+    expect(liveCalls(f)).toBe(2);
+    await tick(5000);
+    expect(liveCalls(f)).toBe(3);
+  });
+
+  it('a failed read is not retried while the tab is hidden', async () => {
+    let down = true;
+    const f = await show(() => {
+      if (down) throw new TypeError('Failed to fetch');
+      return view({ tests: improving() });
+    });
+    expect(liveCalls(f)).toBe(1);
+    setVisibility('hidden');
+    await tick(30_000);
+    expect(liveCalls(f)).toBe(1);
+    down = false;
+    setVisibility('visible');
+    await tick();
+    expect(liveCalls(f)).toBe(2);
+    expect(box('tests')).toBeInTheDocument();
+  });
+
+  it('a read in flight when the tab is hidden still lands', async () => {
+    let first = true;
+    const f = await show(() => {
+      if (first) {
+        first = false;
+        return view({ tests: improving() });
+      }
+      return later(6000, view({ tests: reached() }, { live: false }));
+    });
+    await tick(5000);
+    expect(liveCalls(f)).toBe(2);
+    setVisibility('hidden');
+    await tick(6000);
+    expect(within(box('tests')).getByText('Reached 100')).toBeInTheDocument();
+    expect(liveCalls(f)).toBe(2);
+  });
+
+  it('a tab opened hidden still reads once', async () => {
+    setVisibility('hidden');
+    const f = await show(view({ tests: improving() }));
+    expect(liveCalls(f)).toBe(1);
+    expect(box('tests')).toBeInTheDocument();
   });
 
   it('opens the Run modal from the card with that dimension', async () => {

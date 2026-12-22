@@ -36,7 +36,7 @@ export function StateView({ rows, meta, rowId, staleDays, firmReadPct, today = t
   // The Run modal: the card it was opened from, or null for the summary; undefined while closed.
   const [runFrom, setRunFrom] = useState<string | null | undefined>(undefined);
   const current = useRowLoad<StateViewData>(rowId, row?.state === 'ok', runSet, (signal) => getState(rowId, { signal }));
-  // The run view: boxes of what is running or just ended, refetched every 5 s while one is live (board-run spec §6).
+  // The run view: boxes of what is running or just ended, refetched every 5 s while one is live and the tab is not hidden (board-run spec §6).
   const { view: runView, drop, reload } = useLiveRun(rowId, row?.state === 'ok', runSet);
   // Elapsed times read this clock; it moves with every poll and a minute tick, so a quiet box does not freeze.
   const [now, setNow] = useState(() => Date.now());
