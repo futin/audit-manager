@@ -1,24 +1,25 @@
-import type { RunDetail, RunListItem } from '../../../../shared/types';
+import type { RunListItem } from '../../../../shared/types';
 import { DatePicker, type DatePickerChange, type DatePickerPreset, type DayItems } from '../../components/DatePicker';
 import { GradeChip } from '../../components/GradeChip';
 import { Tip } from '../../components/Tip';
 import { formatDay, formatDayFull } from '../../lib/dates';
 import { dayTime, runTime } from '../../lib/format';
-import { routeHref } from '../../lib/route';
+
+/** What the slot says of the open run. */
+export type OpenRun = { runId: string; runDay: string; imported: boolean; tier?: string | null; commit?: string | null };
 
 type Props = {
-  detail: RunDetail;
-  /** The row's runs, oldest first, one entry per run id (`GET …/runs` already lists one per id). */
+  open: OpenRun;
+  /** The runs on offer, oldest first, one entry per run id (`GET …/runs` already lists one per id). The open run need not be one of them. */
   runs: RunListItem[];
-  rowId: string;
+  /** Where a pick or a step leads. */
+  href(runId: string): string;
   today: string;
   /** The skill's dimension count (`meta.dimensions.length`), for "all 8 dims" / "3 of 8 dims". */
   dimCount: number;
 };
 
 const NOTE = 'one dot per run that day · a day with one run opens on click · outlined day = the run that is open';
-
-const hrefOf = (rowId: string, runId: string) => routeHref({ view: 'run', rowId, runId });
 
 /** `all 8 dims`, the names when one or two, else `3 of 8 dims`. */
 function measuredText(m: RunListItem['measured'], dimCount: number): string {
@@ -36,7 +37,7 @@ function Chevron({ d }: { d: string }) {
 }
 
 /** ‹ or ›: a link to the neighbouring run with a Tip naming it, or, at an end of the row, a disabled button saying so. */
-function Step({ dir, target, rowId, today }: { dir: 'older' | 'newer'; target: RunListItem | null; rowId: string; today: string }) {
+function Step({ dir, target, href, today }: { dir: 'older' | 'newer'; target: RunListItem | null; href: Props['href']; today: string }) {
   const name = dir === 'older' ? 'Older run' : 'Newer run';
   const icon = <Chevron d={dir === 'older' ? 'M9.5 4.5 6 8l3.5 3.5' : 'M6.5 4.5 10 8l-3.5 3.5'} />;
   if (!target) {
@@ -50,7 +51,7 @@ function Step({ dir, target, rowId, today }: { dir: 'older' | 'newer'; target: R
   }
   return (
     <Tip text={`${name} · ${dayTime(target.runDay, target.runId, target.imported, today)}`}>
-      <a className="ib" href={hrefOf(rowId, target.runId)} aria-label={name}>
+      <a className="ib" href={href(target.runId)} aria-label={name}>
         {icon}
       </a>
     </Tip>
@@ -58,10 +59,10 @@ function Step({ dir, target, rowId, today }: { dir: 'older' | 'newer'; target: R
 }
 
 /** The run picker: a DatePicker in single mode whose days carry a dot per run and, for a day of several runs, list them beside the calendar. */
-function RunPicker({ detail, runs, rowId, today, dimCount }: Props) {
-  const current = detail.run.runId;
+function RunPicker({ open, runs, href, today, dimCount }: Props) {
+  const current = open.runId;
   const go = (runId: string) => {
-    if (runId !== current) window.location.hash = hrefOf(rowId, runId);
+    if (runId !== current) window.location.hash = href(runId);
   };
   const onDay = (day: string) => runs.filter((r) => r.runDay === day);
 
@@ -104,35 +105,35 @@ function RunPicker({ detail, runs, rowId, today, dimCount }: Props) {
     }
   };
 
-  const run = detail.run;
   return (
     <DatePicker
       mode="single"
-      value={detail.runDay}
+      value={open.runDay}
       onChange={onChange}
       presets={presets}
       isSelectable={(day) => onDay(day).length > 0}
       marks={(day) => onDay(day).length}
       dayItems={dayItems}
       note={NOTE}
-      label={[formatDayFull(detail.runDay), runTime(run.runId, run.imported !== undefined), run.tier, run.commit ? run.commit.slice(0, 7) : null].filter(Boolean).join(' · ')}
+      label={[formatDayFull(open.runDay), runTime(open.runId, open.imported), open.tier, open.commit ? open.commit.slice(0, 7) : null].filter(Boolean).join(' · ')}
       today={today}
       activePresetId={byPreset.find((p) => p.run.runId === current)?.id}
     />
   );
 }
 
-/** The Run page's picker slot in RepoHeader: ‹, the run picker, ›. */
+/** The picker slot in RepoHeader on Run and on Run › Reads: ‹, the run picker, ›. */
 export function RunHeader(props: Props) {
-  const { detail, runs, rowId, today } = props;
-  const at = runs.findIndex((r) => r.runId === detail.run.runId);
-  const older = at > 0 ? runs[at - 1] : null;
-  const newer = at >= 0 && at < runs.length - 1 ? runs[at + 1] : null;
+  const { open, runs, href, today } = props;
+  // Run ids start with their UTC stamp, so they sort by time; a run that is not on offer still has neighbours.
+  const at = runs.findIndex((r) => r.runId === open.runId);
+  const older = (at >= 0 ? runs[at - 1] : [...runs].reverse().find((r) => r.runId < open.runId)) ?? null;
+  const newer = (at >= 0 ? runs[at + 1] : runs.find((r) => r.runId > open.runId)) ?? null;
   return (
     <div className="rv-rsw">
-      <Step dir="older" target={older} rowId={rowId} today={today} />
+      <Step dir="older" target={older} href={href} today={today} />
       <RunPicker {...props} />
-      <Step dir="newer" target={newer} rowId={rowId} today={today} />
+      <Step dir="newer" target={newer} href={href} today={today} />
     </div>
   );
 }

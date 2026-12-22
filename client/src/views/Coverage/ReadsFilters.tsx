@@ -1,0 +1,91 @@
+import type { DimensionRow } from '../../../../shared/coverage';
+import { routeHref, type ReadsQuery } from '../../lib/route';
+
+type Props = {
+  rowId: string;
+  runId: string;
+  query: ReadsQuery;
+  /** Every dimension of the run, whatever the filters keep. */
+  dimensions: DimensionRow[];
+  go(patch: ReadsQuery): void;
+};
+
+/** The header filters of one audit's page: they narrow the totals, the cards and the files alike. */
+export function ReadsFilters({ rowId, runId, query, dimensions, go }: Props) {
+  const { dim, shard, agent, confidence = 'observed', attempts, verification } = query;
+  const picked = agent !== undefined ? `agent:${agent}` : shard !== undefined ? `shard:${dim}:${shard}` : '';
+  const shards = dimensions.flatMap((d) => d.shards);
+  const agents = shards.flatMap((s) =>
+    [s.agent, ...s.otherAttempts].flatMap((a) => (a ? [{ id: a.agentId, label: `${s.dim} · shard ${s.k} · attempt ${a.attempt}${a.accepted ? '' : ', not counted'}` }] : []))
+  );
+  const dims = dimensions.filter((d) => !d.censusOnly).map((d) => d.dim);
+  // What the address names is on offer even before the cards are in, or the box would show “all”.
+  if (dim !== undefined && !dims.includes(dim)) dims.push(dim);
+
+  const pick = (value: string) => {
+    const [kind, ...rest] = value.split(':');
+    if (kind === 'shard') go({ dim: rest[0], shard: Number(rest[1]), agent: undefined });
+    // A shard or a dimension picked before would leave another dimension's agent with nothing.
+    else if (kind === 'agent') go({ dim: undefined, shard: undefined, agent: value.slice('agent:'.length) });
+    else go({ shard: undefined, agent: undefined });
+  };
+
+  return (
+    <div className="rd-filters">
+      <a className="chip cv-chip" href={routeHref({ view: 'run', rowId, runId })}>
+        ‹ Run
+      </a>
+      <label className={`chip cv-chip${dim ? ' on' : ''}`}>
+        <span className="muted">Dimension</span>
+        <select aria-label="Dimension" value={dim ?? ''} onChange={(e) => go({ dim: e.target.value || undefined, shard: undefined, agent: undefined })}>
+          <option value="">all</option>
+          {dims.map((d) => (
+            <option key={d} value={d}>
+              {d}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className={`chip cv-chip${picked ? ' on' : ''}`}>
+        <span className="muted">Shard / agent</span>
+        <select aria-label="Shard / agent" value={picked} onChange={(e) => pick(e.target.value)}>
+          <option value="">all</option>
+          <optgroup label="Shards">
+            {shards.map((s) => (
+              <option key={`${s.dim}:${s.k}`} value={`shard:${s.dim}:${s.k}`}>
+                {s.dim} · shard {s.k}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Agents">
+            {agents.map((a) => (
+              <option key={a.id} value={`agent:${a.id}`}>
+                {a.label}
+              </option>
+            ))}
+            {agent !== undefined && !agents.some((a) => a.id === agent) && <option value={`agent:${agent}`}>{agent}</option>}
+          </optgroup>
+        </select>
+      </label>
+      <label className={`chip cv-chip${confidence === 'both' ? ' on' : ''}`}>
+        <span className="muted">Reads</span>
+        <select aria-label="Reads" value={confidence} onChange={(e) => go({ confidence: e.target.value === 'both' ? 'both' : undefined })}>
+          <option value="observed">observed</option>
+          <option value="both">both</option>
+        </select>
+      </label>
+      <label className="rd-check sm">
+        <input type="checkbox" checked={attempts === true} onChange={(e) => go({ attempts: e.target.checked || undefined })} />
+        + retries
+      </label>
+      <label className="rd-check sm">
+        <input type="checkbox" checked={verification === true} onChange={(e) => go({ verification: e.target.checked || undefined })} />
+        + verification
+      </label>
+      <span className="cv-sp" />
+      <a className="cv-link u sm" href={routeHref({ ...query, view: 'reads-next', rowId, runId })}>
+        What it planned next ›
+      </a>
+    </div>
+  );
+}

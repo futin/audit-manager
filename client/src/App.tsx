@@ -13,6 +13,7 @@ import { ApiDownError, getJson, isAbort } from './lib/api';
 import { OverviewSortContext, routeHref, useRoute } from './lib/route';
 import { sortRows, type OverviewSort } from './lib/rows';
 import { CoverageView } from './views/Coverage/CoverageView';
+import { ReadsView } from './views/Coverage/ReadsView';
 import { OverviewView } from './views/Overview/OverviewView';
 import { RunView } from './views/Run/RunView';
 import { SettingsView } from './views/Settings/SettingsView';
@@ -129,8 +130,10 @@ function Shell() {
                 <OverviewView rows={data.rows.rows} meta={data.meta} staleDays={board.settings?.staleDays ?? DEFAULT_BOARD_SETTINGS.staleDays} sort={sort} onSort={pickSort} />
               ) : data && route.view === 'state' ? (
                 <StateView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} staleDays={board.settings?.staleDays ?? DEFAULT_BOARD_SETTINGS.staleDays} firmReadPct={board.settings?.firmReadPct ?? DEFAULT_BOARD_SETTINGS.firmReadPct} />
-              ) : data && (route.view === 'run' || route.view === 'reads' || route.view === 'reads-next' || route.view === 'reads-file') ? (
+              ) : data && route.view === 'run' ? (
                 <RunView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} firmReadPct={board.settings?.firmReadPct ?? DEFAULT_BOARD_SETTINGS.firmReadPct} runId={route.runId} findingId={route.view === 'run' ? route.findingId : undefined} />
+              ) : data && (route.view === 'reads' || route.view === 'reads-next' || route.view === 'reads-file') ? (
+                <ReadsView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} runId={route.runId} query={route} />
               ) : data && (route.view === 'coverage' || route.view === 'coverage-next' || route.view === 'coverage-file') ? (
                 <CoverageView rows={data.rows.rows} rowId={route.rowId} query={route.view === 'coverage' ? route : {}} />
               ) : data && route.view === 'trends' ? (

@@ -5,7 +5,7 @@ import { runTime } from '../../lib/format';
 const SIGNAL_REASONS: Record<string, string> = {
   deferred_twice: 'deferred twice in a row',
   unread_twice: 'still unread twice in a row',
-  no_accepted_attempt: 'its shard has no accepted attempt',
+  no_accepted_attempt: 'no accepted transcript',
   transcript_missing: 'its shard’s transcript is missing',
   parse_failed: 'its shard’s transcript could not be read',
   // Why a file read before at the same version was given out again (`skills/audit/scope.mjs`), and the server's word for none.
@@ -17,7 +17,24 @@ const SIGNAL_REASONS: Record<string, string> = {
   content_change: 'counted as changed',
   listed: 'listed for another look',
   first_review: 'first review',
-  unknown: 'no reason recorded'
+  unknown: 'no reason recorded',
+  // The signals of one audit (`server/src/coverage/signals.ts`): why a file is under the picked one.
+  dispatch_missing: 'its dimension has no dispatch record',
+  dispatch_facts_missing: 'the run kept no dispatch record',
+  plan_missing: 'the run kept no plan',
+  run_missing: 'the run has no evidence',
+  run_pending: 'the run’s evidence is waiting',
+  run_rejected: 'the run’s evidence was rejected',
+  no_observed_read: 'no read in its trace',
+  assigned: 'given to more than one shard',
+  read: 'read by more than one shard',
+  same_lines: 'the same lines read again',
+  other_shard: 'given to another shard',
+  deferred: 'deferred by the plan',
+  skipped: 'skipped by the plan',
+  outside_scope: 'outside the run’s scope',
+  outcome_mismatch: 'the ledger saved another outcome than expected',
+  dry_run_stats_changed: 'the ledger’s dry-run counts changed'
 };
 
 /** Why a next-run preview is unavailable (`skills/audit/next-plan.mjs`, and `withOutcome` in `evidence-batch.mjs`). */

@@ -11,6 +11,7 @@ import { bareRowText } from '../../lib/rows';
 import { routeHref, type CoverageQuery } from '../../lib/route';
 import { Decision, FileList, pathColumn, stripColumn, type FileColumn } from './FileList';
 import { atLeast, count, percent, previewReasonText, runName } from './words';
+import { Notice, UNAFFECTED, UnsupportedSchema } from './Notice';
 import './Coverage.css';
 
 export type CoverageViewProps = {
@@ -23,22 +24,6 @@ export type CoverageViewProps = {
 };
 
 const SIGNAL_LABELS: [CurrentSignal, string][] = [['missing_evidence', 'Missing evidence'], ['stuck', 'Stuck'], ['reassigned_unchanged', 'Reassigned unchanged']];
-const UNAFFECTED = 'Reports, grades and scheduling are unaffected.';
-
-/** What takes the place of everything below the header. */
-function Notice({ title, children, onRetry, red, alert }: { title: ReactNode; children?: ReactNode; onRetry?: () => void; red?: boolean; alert?: boolean }) {
-  return (
-    <section className={`pane cv-empty${red ? ' r' : ''}`} role={alert || red ? 'alert' : 'status'}>
-      <h2>{title}</h2>
-      {children !== undefined && <p>{children}</p>}
-      {onRetry && (
-        <button type="button" className="btn" onClick={onRetry}>
-          Retry
-        </button>
-      )}
-    </section>
-  );
-}
 
 const noAudits = (
   <Notice title="No deep audits yet">
@@ -49,12 +34,7 @@ const noAudits = (
 /** The notice for an answer with no numbers. */
 function unreadableNotice(current: CoverageCurrent, retry: () => void): ReactNode {
   const { status, code } = current;
-  if (status === 'unsupported-schema')
-    return (
-      <Notice red title={<>The evidence database has an unsupported schema (<code className="cv-code">{code}</code>).</>}>
-        {UNAFFECTED}
-      </Notice>
-    );
+  if (status === 'unsupported-schema') return <UnsupportedSchema code={code} />;
   if (status === 'range-too-large')
     return (
       <Notice title="The newest audit holds too much evidence to read at once.">

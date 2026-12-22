@@ -133,10 +133,12 @@ type Props = {
   onMore(): void;
   /** Evidence is missing, so a line may be drawn as unknown. */
   unknown: boolean;
+  /** What the total counts when nothing narrows the list. */
+  whole?: string;
 };
 
 /** The flat, searchable, sortable, paged files list, shared by Coverage and Run › Reads; the caller gives the columns, the chips and the sort. */
-export function FileList({ columns, chips, picker, signal, onSignal, sort, onSort, q, onSearch, narrowed, page, problem, loadingMore, onMore, unknown }: Props) {
+export function FileList({ columns, chips, picker, signal, onSignal, sort, onSort, q, onSearch, narrowed, page, problem, loadingMore, onMore, unknown, whole = 'in scope' }: Props) {
   const shown = signal === undefined ? columns : [...columns.filter((c) => !c.strip), WHY];
   const items = page?.items ?? [];
   const left = page ? page.total - items.length : 0;
@@ -147,7 +149,7 @@ export function FileList({ columns, chips, picker, signal, onSignal, sort, onSor
         <span className="cv-pt">Files</span>
         {page && (
           <span className="sm muted">
-            {count(page.total)} {match ? 'match' : 'in scope'} · {SORT_WORDS[sort]}
+            {count(page.total)} {match ? 'match' : whole} · {SORT_WORDS[sort]}
           </span>
         )}
         <span className="cv-sp" />

@@ -511,13 +511,6 @@ describe('the coverage routes in the app', () => {
     render(<App />);
     expect(await region('Read so far')).toBeInTheDocument();
   });
-
-  it('draws the Run page at a Reads route', async () => {
-    serveApp();
-    window.location.hash = `#/r/${ID}/run/${RUNS[0].runId}/reads`;
-    render(<App />);
-    await waitFor(() => expect(within(screen.getByRole('navigation', { name: 'Repo views' })).getByRole('link', { name: 'Run' })).toHaveClass('on'));
-  });
 });
 
 describe('the files list across a new audit', () => {

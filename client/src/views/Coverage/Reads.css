@@ -1,0 +1,33 @@
+/* Run › Reads. The page's frame, panes, chips and table are Coverage.css's. */
+.rd-filters, .rd-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
+.rd-check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer }
+.rd-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 11px 14px; border-radius: 12px }
+.rd-note.g { background: var(--t-green) }
+.rd-note.a { background: var(--t-amber) }
+.rd-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 12px 28px; align-items: start }
+.rd-met { display: flex; flex-direction: column; gap: 5px; border: 0; background: none; padding: 8px; margin: 0 -8px; border-radius: 10px; font: inherit; color: inherit; text-align: left; cursor: pointer }
+.rd-met.on { background: var(--board) }
+.rd-met-h { display: flex; flex-wrap: wrap; gap: 2px 8px }
+.rd-met .bar, .rd-stack { width: 100% }
+.rd-why { font-size: 12px; color: var(--ink2) }
+.rd-stack { display: flex; height: 12px; border-radius: 6px; gap: 1px; overflow: hidden; background: var(--steel) }
+.rd-stack i { display: block }
+.rd-p1 { background: var(--read-4) }
+.rd-p2 { background: var(--read-2) }
+.rd-p3 { background: var(--read-10) }
+.rd-parts { display: flex; flex-wrap: wrap; gap: 4px 14px; list-style: none; font-size: 11.5px; color: var(--ink2) }
+.rd-parts li { display: inline-flex; align-items: center; gap: 5px }
+.rd-parts i { width: 12px; height: 12px; border-radius: 3px }
+.rd-mh { display: block; font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ink3); padding-bottom: 4px }
+.rd-sig { display: flex; width: 100%; align-items: center; gap: 8px; padding: 8px 4px; border: 0; border-bottom: 1px solid var(--hairline); background: none; font: inherit; font-size: 12.5px; color: inherit; text-align: left; cursor: pointer }
+.rd-sig[aria-pressed='true'] { background: var(--strip-hi); font-weight: 600 }
+.rd-plan { display: flex; flex-direction: column; gap: 12px }
+.rd-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 12px; align-items: start }
+.rd-card { display: flex; flex-direction: column; gap: 10px; min-width: 0 }
+.rd-card.on { box-shadow: 0 0 0 2px var(--ink) }
+.rd-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px 16px }
+.rd-kv b { display: block; font-size: 13px }
+.rd-kv span { font-size: 11px; color: var(--ink3) }
+.rd-shard { display: flex; flex-direction: column; gap: 10px; background: var(--board); border-radius: 10px; padding: 12px }
+/* The longest option would else set the width, past a narrow screen. */
+.rd-filters select { max-width: 170px }
