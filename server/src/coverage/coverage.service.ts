@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 
 import type {
-  CoverageFile, CoverageFiles, CoverageFilters, CoverageNext, CoverageRange, CoverageSummary
+  CoverageFile, CoverageFiles, CoverageFilters, CoverageNext, CoverageRange, CoverageSource, CoverageSummary
 } from '../../../shared/coverage';
 import { ERROR_CODES } from '../../../shared/errors';
 import { DbService } from '../db/db.service';
@@ -12,11 +12,12 @@ import { AGGREGATOR, type Aggregator } from './aggregator';
 import type { FilePageQuery } from './file';
 import type { FilesPageQuery } from './files';
 import { badFilter } from './filters';
-import { BusyError, DbFailure, ReadGate } from './gate';
+import { BusyError, Cancelled, DbFailure, ReadGate } from './gate';
 import { SummaryMemo } from './memo';
 import type { LaterRun, NextPageQuery } from './next';
-import { evidenceRows, ofFile, previewInputs, runsPlannedFrom } from './queries';
+import { evidenceRows, ofFile, previewInputs, RUNS_ONLY, runsPlannedFrom, storedFile, type StoredFile } from './queries';
 import { type CoverageContext, type Load, type LocalLoop, packageStates, projectKeyOf, readFacts, roundsOf } from './reader';
+import { type FileRow, isConfirmed, type SelectedFacts } from './signals';
 
 /** The words the board shows for each 503; nothing of the failure itself leaves the server. */
 const REFUSALS = {
@@ -30,6 +31,8 @@ const refusal = (code: keyof typeof REFUSALS) => new ServiceUnavailableException
 /** PostgreSQL cancelling a statement at its timeout, `pg` giving up on the answer, or its pool on a free client. */
 const isBusy = (err: unknown) =>
   (err as { code?: unknown })?.code === '57014' || isReadTimeout(err) || (err as Error | undefined)?.message === 'timeout exceeded when trying to connect';
+
+const SLOW_SOURCE = 'Reading the source took too long. Retry shortly.';
 
 const isDefault = (range: CoverageRange, f: CoverageFilters) =>
   range.last === undefined && range.loop === undefined && f.dim === undefined && f.agent === undefined && f.confidence !== 'both' && !f.attempts &&
@@ -64,7 +67,7 @@ export class CoverageService {
     private readonly gate: ReadGate
   ) {}
 
-  async summary(context: CoverageContext, range: CoverageRange, filters: CoverageFilters): Promise<CoverageSummary> {
+  async summary(context: CoverageContext, range: CoverageRange, filters: CoverageFilters, signal?: AbortSignal): Promise<CoverageSummary> {
     const sql = this.database();
     if (!sql) return this.unsupported(context, filters);
     const local: LocalLoop[] = this.skill.launch.listLoops(context.home, context.repo);
@@ -77,40 +80,83 @@ export class CoverageService {
     // The queue changes without the ingester, so its state is read again.
     if (e && kept) return { ...kept.summary, update: states(e, kept.held).update };
 
-    const facts = await this.read(sql, (s) => readFacts(s, context, range, states, local));
+    const facts = await this.read(sql, (s) => readFacts(s, context, range, states, local), signal);
     if (!facts) throw badFilter('That loop does not hold this run.');
-    const summary = await this.aggregator.summarize(facts, filters);
+    const summary = await this.work(() => this.aggregator.summarize(facts, filters, signal));
     if (e && facts.runs.at(-1)?.state === 'ingested') this.memo.set(e, inputs, ticket, { summary, held: facts.held! });
     return summary;
   }
 
-  async files(context: CoverageContext, range: CoverageRange, filters: CoverageFilters, query: FilesPageQuery): Promise<CoverageFiles> {
+  async files(
+    context: CoverageContext, range: CoverageRange, filters: CoverageFilters, query: FilesPageQuery, signal?: AbortSignal
+  ): Promise<CoverageFiles> {
     const sql = this.database();
-    if (!sql) return { ...(await this.aggregator.files(NOTHING, filters, query)), ...UNSUPPORTED };
-    return this.aggregator.files(await this.facts(sql, context, range), filters, query);
+    if (!sql) return { ...(await this.work(() => this.aggregator.files(NOTHING, filters, query, signal))), ...UNSUPPORTED };
+    const facts = await this.facts(sql, context, range, signal);
+    return this.work(() => this.aggregator.files(facts, filters, query, signal));
   }
 
-  async file(context: CoverageContext, range: CoverageRange, filters: CoverageFilters, query: FilePageQuery): Promise<CoverageFile> {
+  async file(
+    context: CoverageContext, range: CoverageRange, filters: CoverageFilters, query: FilePageQuery, signal?: AbortSignal
+  ): Promise<CoverageFile> {
     const sql = this.database();
     if (!sql) return { ...unread(query), ...UNSUPPORTED };
     const load: Load = (t, contract, runs) =>
       evidenceRows(t, contract, runs, runs.some((r) => r.e === query.e) ? ofFile(contract, query.e, query.fileId) : NO_FILE);
-    const facts = await this.facts(sql, context, range, load);
-    const found = await this.aggregator.file(facts, filters, query);
-    if (found) return found;
-    // The anchor's own key while the anchor has no evidence names a known run: it answers with the run's state, as the other routes do.
+    const facts = await this.facts(sql, context, range, signal, load);
+    const found = await this.work(() => this.aggregator.file(facts, filters, query, signal));
+    return found ?? { ...unread(query), ...this.notIngested(context, facts, query.e) };
+  }
+
+  /**
+   * The bytes of one stored version, or why there are none. The key resolves as `/file`'s does; the repository is the registered row's, the commit the
+   * report's and the path and digest the database's.
+   */
+  async source(
+    context: CoverageContext, range: CoverageRange, key: { e: string; fileId: number }, signal?: AbortSignal
+  ): Promise<{ bytes: Uint8Array } | CoverageSource> {
+    const sql = this.database();
+    if (!sql) return { state: 'unsupported-schema', code: UNSUPPORTED.code };
+    let file: StoredFile | null = null;
+    const load: Load = async (t, contract, runs) => {
+      if (runs.some((r) => r.e === key.e)) file = await storedFile(t, contract, key.e, key.fileId);
+      return evidenceRows(t, contract, runs, RUNS_ONLY);
+    };
+    const facts = await this.facts(sql, context, range, signal, load);
+    const run = facts.runs.find((r) => r.state === 'ingested' && r.evidence.run.e === key.e);
+    // Assigned inside `load`, which the compiler cannot follow.
+    const stored = file as StoredFile | null;
+    if (!run || !stored) {
+      const { status, code } = this.notIngested(context, facts, key.e);
+      return code ? { state: status, code } : { state: status };
+    }
+    // A version whose bytes were never confirmed has nothing they could be shown to match.
+    if (!isConfirmed(stored as FileRow)) return { state: 'mismatch' };
+    const { commit } = context.reports.find((r) => r.runId === run.runId)!;
+    if (!commit) return { state: 'commit-missing' };
+    const request = { repoRoot: context.repo, commit, relPath: stored.path, expected: { sha256: stored.byte_sha256! } };
+    const result = await this.work(() => this.aggregator.source(request, signal));
+    if ('bytes' in result) return result;
+    if (result.state === 'busy') throw new ServiceUnavailableException({ message: SLOW_SOURCE, code: 'busy' });
+    return { state: result.state };
+  }
+
+  /**
+   * A key that resolves to nothing: the anchor's own while the anchor has no evidence names a known run, which answers with its state as the other
+   * routes do. Any other is a 404.
+   */
+  private notIngested(context: CoverageContext, facts: SelectedFacts, e: string) {
     const anchor = facts.runs.at(-1)!;
-    if (anchor.state !== 'ingested' && context.reports.find((r) => r.runId === context.runId)!.evidenceId === query.e) {
-      const code = anchor.state === 'rejected' ? anchor.code : null;
-      return { ...unread(query), status: anchor.state, code };
+    if (anchor.state !== 'ingested' && context.reports.find((r) => r.runId === context.runId)!.evidenceId === e) {
+      return { status: anchor.state, code: anchor.state === 'rejected' ? anchor.code : null };
     }
     throw new NotFoundException({ message: 'No such file version.', code: ERROR_CODES.noSuchFile });
   }
 
   /** The anchor's saved plan alone, and the earliest later run of the row planned from the same inputs. */
-  async next(context: CoverageContext, query: NextPageQuery): Promise<CoverageNext> {
+  async next(context: CoverageContext, query: NextPageQuery, signal?: AbortSignal): Promise<CoverageNext> {
     const sql = this.database();
-    if (!sql) return { ...(await this.aggregator.next(NOTHING, null, query)), ...UNSUPPORTED };
+    if (!sql) return { ...(await this.work(() => this.aggregator.next(NOTHING, null, query, signal))), ...UNSUPPORTED };
     let later: LaterRun | null = null;
     const load: Load = async (t, contract, runs) => {
       const rows = await evidenceRows(t, contract, runs);
@@ -132,14 +178,15 @@ export class CoverageService {
       }
       return rows;
     };
-    return this.aggregator.next(await this.facts(sql, context, {}, load), later, query);
+    const facts = await this.facts(sql, context, {}, signal, load);
+    return this.work(() => this.aggregator.next(facts, later, query, signal));
   }
 
   /** The selected facts, read for one request; a loop that does not hold the anchor is a 400. */
-  private async facts(sql: Sql, context: CoverageContext, range: CoverageRange, load?: Load) {
+  private async facts(sql: Sql, context: CoverageContext, range: CoverageRange, signal?: AbortSignal, load?: Load) {
     const local: LocalLoop[] = this.skill.launch.listLoops(context.home, context.repo);
     const states = packageStates(context.home, this.skill.evidence);
-    const facts = await this.read(sql, (s) => readFacts(s, context, range, states, local, load));
+    const facts = await this.read(sql, (s) => readFacts(s, context, range, states, local, load), signal);
     if (!facts) throw badFilter('That loop does not hold this run.');
     return facts;
   }
@@ -154,19 +201,29 @@ export class CoverageService {
   }
 
   /** Every read of the evidence goes through here: admitted by the gate, with database failures turned into typed 503s. A bug stays a 500. */
-  private async read<T>(sql: Sql, fn: (sql: Sql) => Promise<T>): Promise<T> {
+  private async read<T>(sql: Sql, fn: (sql: Sql) => Promise<T>, signal?: AbortSignal): Promise<T> {
     try {
-      return await this.gate.read(sql, fn);
+      return await this.gate.read(sql, fn, signal);
     } catch (err) {
       if (!(err instanceof BusyError || err instanceof DbFailure)) throw err;
-      this.log.warn(`coverage read failed: ${err instanceof DbFailure ? reason(err.failure) : err.message}`);
+      if (!(err instanceof Cancelled)) this.log.warn(`coverage read failed: ${err instanceof DbFailure ? reason(err.failure) : err.message}`);
       throw refusal(err instanceof BusyError || isBusy(err.failure) ? 'busy' : 'unavailable');
+    }
+  }
+
+  /** Work handed to the aggregator: a full queue is the same `busy` refusal. A bug, or a worker that died, stays a 500. */
+  private async work<T>(job: () => Promise<T>): Promise<T> {
+    try {
+      return await job();
+    } catch (err) {
+      if (!(err instanceof BusyError)) throw err;
+      throw refusal('busy');
     }
   }
 
   /** A schema newer or otherwise unknown to this server: a known run answers 200 with no numbers. */
   private async unsupported(context: CoverageContext, filters: CoverageFilters): Promise<CoverageSummary> {
-    const empty = await this.aggregator.summarize(NOTHING, filters);
+    const empty = await this.work(() => this.aggregator.summarize(NOTHING, filters));
     return { ...empty, ...UNSUPPORTED, anchorRunId: context.runId };
   }
 }

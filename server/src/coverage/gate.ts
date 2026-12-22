@@ -19,6 +19,12 @@ export const DEFAULT_LIMITS: ReadLimits = {
 
 /** No slot in time, or the read ran past its deadline: retry shortly. */
 export class BusyError extends Error {}
+/** The request is gone: nobody is left to answer, so its work gives up its place. */
+export class Cancelled extends BusyError {
+  constructor() {
+    super('the client left');
+  }
+}
 /** The database, or the way to it, failed; anything else thrown by a read is a bug. */
 export class DbFailure extends Error {
   constructor(readonly failure: unknown) {
@@ -71,7 +77,7 @@ function guarded(sql: Sql, check: () => void): Sql {
   };
 }
 
-/** At most `active` reads at once and `waiting` more in arrival order; the rest, and a waiter past `waitMs`, are busy. */
+/** At most `active` reads at once and `waiting` more in arrival order; the rest, and a waiter past `waitMs`, are busy. An abandoned waiter leaves. */
 @Injectable()
 export class ReadGate {
   private readonly limits: ReadLimits;
@@ -82,8 +88,8 @@ export class ReadGate {
     this.limits = limits ?? DEFAULT_LIMITS;
   }
 
-  async read<T>(sql: Sql, fn: (sql: Sql) => Promise<T>): Promise<T> {
-    await this.enter();
+  async read<T>(sql: Sql, fn: (sql: Sql) => Promise<T>, signal?: AbortSignal): Promise<T> {
+    await this.enter(signal);
     try {
       const now = this.limits.now ?? Date.now;
       const end = now() + this.limits.deadlineMs;
@@ -97,21 +103,30 @@ export class ReadGate {
     }
   }
 
-  private enter(): Promise<void> {
+  private enter(signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) return Promise.reject(new Cancelled());
     if (this.running < this.limits.active) {
       this.running += 1;
       return Promise.resolve();
     }
     if (this.queue.length >= this.limits.waiting) return Promise.reject(new BusyError('the read queue is full'));
     return new Promise((resolve, reject) => {
-      const start = () => {
+      const stop = () => {
         clearTimeout(timer);
+        signal?.removeEventListener('abort', abandon);
+      };
+      const start = () => {
+        stop();
         resolve();
       };
-      const timer = setTimeout(() => {
+      const giveUp = (err: Error) => {
+        stop();
         this.queue.splice(this.queue.indexOf(start), 1);
-        reject(new BusyError('no read slot came free'));
-      }, this.limits.waitMs);
+        reject(err);
+      };
+      const abandon = () => giveUp(new Cancelled());
+      const timer = setTimeout(() => giveUp(new BusyError('no read slot came free')), this.limits.waitMs);
+      signal?.addEventListener('abort', abandon);
       this.queue.push(start);
     });
   }

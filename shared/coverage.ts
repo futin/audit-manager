@@ -309,6 +309,8 @@ export type CoverageFile = {
 
 /** `/file/source` states other than the bytes. */
 export type SourceState = 'not-mounted' | 'commit-missing' | 'mismatch' | 'too-large' | 'binary';
+/** What `/file/source` answers instead of bytes: the version's source state, or the run state every coverage route answers. */
+export type CoverageSource = { state: SourceState | 'missing' | 'pending' | 'rejected' | 'unsupported-schema'; code?: string };
 
 export type Transition = {
   fileKey: string;

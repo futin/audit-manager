@@ -119,3 +119,17 @@ export async function runsPlannedFrom(
   );
   return rows.map((r) => plain<StoredRun>(r));
 }
+
+export type StoredFile = { path: string; byte_sha256: string | null; version_state: string | null };
+
+/** The one file record a version key names. */
+export async function storedFile(t: Sql, c: EvidenceSchemaModule, e: string, fileId: number): Promise<StoredFile | null> {
+  const { rows } = await t.query<StoredFile>(
+    `SELECT path, byte_sha256, version_state FROM ${c.qualified('files')} WHERE e = $1 AND file_id = $2`,
+    [e, fileId]
+  );
+  return rows[0] ?? null;
+}
+
+/** No file-level or plan row at all: for a read that needs only which runs the selection holds. */
+export const RUNS_ONLY: Narrowing = { where: Object.fromEntries(Object.keys(TABLES).map((table) => [table, 'false'])), params: [] };

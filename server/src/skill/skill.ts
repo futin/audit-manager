@@ -105,6 +105,11 @@ export type EvidenceSchemaModule = {
   roundProblem(facts: unknown, name: { loopId: string; n: number }): string | null;
 };
 
+/** `skills/audit/git.mjs`'s hardened runner: the only way the server runs git on an audited repository. */
+export type GitModule = {
+  gitSafe(repoRoot: string, args: string[], opts?: import('node:child_process').ExecFileSyncOptions): Buffer;
+};
+
 export type Skill = {
   validateRun(run: unknown): string[];
   parseReportName(name: string): ReportName | null;
@@ -114,6 +119,7 @@ export type Skill = {
   state: StateModule;
   launch: LaunchRecordModule;
   evidence: EvidenceSchemaModule;
+  git: GitModule;
 };
 
 let memo: Promise<Skill> | undefined;
@@ -139,6 +145,7 @@ export function loadSkill(): Promise<Skill> {
     const state = await load('state.mjs');
     const launch = await load('launch-record.mjs');
     const evidence = await load('evidence-schema.mjs');
+    const git = await load('git.mjs');
     return {
       validateRun: runSchema.validateRun as Skill['validateRun'],
       parseReportName: reportName.parseReportName as Skill['parseReportName'],
@@ -147,7 +154,8 @@ export function loadSkill(): Promise<Skill> {
       grade: { gradeDimension: grade.gradeDimension, overallOf: grade.overallOf, BANDS: grade.BANDS } as GradeModule,
       state: state as StateModule,
       launch: launch as LaunchRecordModule,
-      evidence: evidence as EvidenceSchemaModule
+      evidence: evidence as EvidenceSchemaModule,
+      git: git as GitModule
     };
   })();
   return memo;

@@ -69,6 +69,8 @@ export function coverageQuery(params: Record<string, string>, dims: readonly str
 const PAGE_KEYS = ['offset', 'limit'] as const;
 export const FILES_KEYS = [...SUMMARY_KEYS, ...PAGE_KEYS, 'q', 'signal', 'sort'] as const;
 export const FILE_KEYS = [...SUMMARY_KEYS, ...PAGE_KEYS, 'file', 'lo', 'hi'] as const;
+/** `/file/source` takes the version key, and the range that resolves it as `/file` does. */
+export const SOURCE_KEYS = ['last', 'loop', 'file'] as const;
 /** `/next` filters the saved plan alone: the range and read filters of the other routes do not apply to it. */
 export const NEXT_KEYS = [...PAGE_KEYS, 'dim', 'shard', 'bucket'] as const;
 
@@ -89,13 +91,18 @@ export function filesQuery(params: Record<string, string>) {
 }
 
 /** The file is named by its version key `<evidenceId>:<fileId>`, never by a path. */
-export function fileQuery(params: Record<string, string>) {
+export function versionKeyQuery(params: Record<string, string>) {
   const key = VERSION_KEY.exec(params.file ?? '');
   if (!key) throw badFilter('Name the file by its version key.');
+  return { e: key[1], fileId: Number(key[2]) };
+}
+
+export function fileQuery(params: Record<string, string>) {
+  const key = versionKeyQuery(params);
   const lo = integer(params.lo, 'lo', 1, MAX_LINE);
   const hi = integer(params.hi, 'hi', 1, MAX_LINE);
   if (lo !== undefined && hi !== undefined && lo > hi) throw badFilter('lo must not pass hi.');
-  return { ...pageQuery(params), e: key[1], fileId: Number(key[2]), lo, hi };
+  return { ...pageQuery(params), ...key, lo, hi };
 }
 
 export function nextQuery(params: Record<string, string>, dims: readonly string[]) {
