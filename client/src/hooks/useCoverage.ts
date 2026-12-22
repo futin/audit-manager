@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CoverageCurrent, CoverageFile, CoverageFiles, CoverageNext, CoverageStatus, CoverageSummary } from '../../../shared/coverage';
 import { ApiError, getJson, isAbort } from '../lib/api';
+import { queryString } from '../lib/route';
 
 export type CoverageKind = 'summary' | 'files' | 'file' | 'next';
 /** The request's query: unset, empty and false fields are not sent, `true` is sent as 1. */
@@ -29,14 +30,14 @@ export const isUnavailable = (error: Error | null): error is ApiError => error i
 export const isReadable = (status: CoverageStatus): boolean => status === 'ok' || status === 'partial';
 
 function coveragePath(kind: CoverageKind, rowId: string, runId: string | null, params: CoverageParams): string {
-  const query = new URLSearchParams();
-  for (const [name, value] of Object.entries(params)) if (value !== undefined && value !== false && value !== '') query.set(name, value === true ? '1' : String(value));
-  const text = query.toString();
   const run = runId === null ? 'current' : encodeURIComponent(runId);
-  return `/api/rows/${encodeURIComponent(rowId)}/coverage/${run}${kind === 'summary' ? '' : `/${kind}`}${text ? `?${text}` : ''}`;
+  return `/api/rows/${encodeURIComponent(rowId)}/coverage/${run}${kind === 'summary' ? '' : `/${kind}`}${queryString(params)}`;
 }
 
 type Held<T> = { url: string; data: T | null; error: Error | null; more: boolean; failedMore: boolean };
+
+/** Kept while asking again only when it has numbers: an old “pending” or the like would pass for the new request's answer. */
+const worthKeeping = (data: unknown) => data !== null && isReadable((data as { status: CoverageStatus }).status);
 
 const asError = (e: unknown) => (e instanceof Error ? e : new Error(String(e)));
 
@@ -58,7 +59,7 @@ export function useCoverage<K extends CoverageKind, R extends (K extends 'next' 
     if (!enabled) return;
     const ctl = new AbortController();
     live.current = ctl;
-    setHeld((h) => (h?.url === url ? { ...h, error: null, more: false, failedMore: false } : null));
+    setHeld((h) => (h?.url === url && worthKeeping(h.data) ? { ...h, error: null, more: false, failedMore: false } : null));
     getJson<T>(url, { signal: ctl.signal }).then(
       (data) => !ctl.signal.aborted && setHeld({ url, data, error: null, more: false, failedMore: false }),
       (e: unknown) => !ctl.signal.aborted && !isAbort(e) &&
@@ -75,16 +76,18 @@ export function useCoverage<K extends CoverageKind, R extends (K extends 'next' 
     if (kind !== 'files' || !ctl || !first || current!.more) return;
     const next = coveragePath(kind, rowId, runId, { ...filters, offset: first.items.length });
     setHeld({ ...current!, error: null, more: true, failedMore: false });
+    // The page joins only the items its offset was counted from: a refresh or a Retry that answered meanwhile has started the list again.
+    const settle = (then: Omit<Held<T>, 'url' | 'more'>) =>
+      setHeld((h) => (h?.url === url && h.data === first ? { url, more: false, ...then } : h));
     getJson<CoverageFiles>(next, { signal: ctl.signal }).then(
       (page) => {
         if (ctl.signal.aborted) return;
         // A page the server could not read replaces the list with its typed state: its empty items must not pass for the end of it.
         const data = (isReadable(page.status) ? { ...page, items: [...first.items, ...page.items] } : page) as T;
-        setHeld({ url, data, error: null, more: false, failedMore: false });
+        settle({ data, error: null, failedMore: false });
       },
       (e: unknown) => {
-        if (ctl.signal.aborted || isAbort(e)) return;
-        setHeld({ url, data: first as T, error: asError(e), more: false, failedMore: true });
+        if (!ctl.signal.aborted && !isAbort(e)) settle({ data: first as T, error: asError(e), failedMore: true });
       }
     );
   };

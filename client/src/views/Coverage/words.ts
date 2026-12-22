@@ -8,14 +8,19 @@ const SIGNAL_REASONS: Record<string, string> = {
   no_accepted_attempt: 'its shard has no accepted attempt',
   transcript_missing: 'its shard’s transcript is missing',
   parse_failed: 'its shard’s transcript could not be read',
-  docs_freshness: 'given out again: the doc was due for a freshness check',
-  listed: 'given out again: it was listed for another look',
-  first_review: 'given out again as a first review',
-  content_change: 'given out again as changed',
-  rubric_or_tier: 'given out again: the rubric or the tier changed'
+  // Why a file read before at the same version was given out again (`skills/audit/scope.mjs`), and the server's word for none.
+  sample: 'picked for a re-check',
+  docs_freshness: 'the doc was due for a freshness check',
+  rubric_or_tier: 'the rubric or the tier changed',
+  changed_dependency: 'a file it points to changed',
+  unknown_baseline_edge: 'it points into the repo, with no earlier state to compare',
+  content_change: 'counted as changed',
+  listed: 'listed for another look',
+  first_review: 'first review',
+  unknown: 'no reason recorded'
 };
 
-/** Why a next-run preview is unavailable (`skills/audit/next-plan.mjs`). */
+/** Why a next-run preview is unavailable (`skills/audit/next-plan.mjs`, and `withOutcome` in `evidence-batch.mjs`). */
 const PREVIEW_REASONS: Record<string, string> = {
   drift_during_planning: 'Files changed while the preview was being planned.',
   content_changed: 'Files changed during the audit.',
@@ -27,11 +32,22 @@ const PREVIEW_REASONS: Record<string, string> = {
   ledger_mismatch: 'The coverage ledger changed after the audit wrote it.',
   dimension_missing: 'The audit’s own description of a dimension is gone.',
   template_mismatch: 'The audit instructions changed during the audit.',
-  tests_override_unknown: 'The tests setting the audit used was not saved.'
+  tests_override_unknown: 'The tests setting the audit used was not saved.',
+  preview_failed: 'The plan could not be computed.',
+  preview_row_unmapped: 'Part of the plan names files the preview did not list.'
+};
+
+/** `preview_withheld` stands for three causes that only the preview's status tells apart. */
+const WITHHELD: Record<string, string> = {
+  skipped: 'The audit kept no coverage ledger, so no plan was taken.',
+  withheld: 'The coverage ledger was not written, so no plan was taken.',
+  stale: 'Files changed after the audit wrote its ledger, so no plan was taken.'
 };
 
 export const signalReasonText = (code: string): string => SIGNAL_REASONS[code] ?? code;
-export const previewReasonText = (code: string): string => PREVIEW_REASONS[code] ?? code;
+/** `status` is the preview's: `PreviewSummary.status`, or `assumptions.previewStatus` of a `next` answer. */
+export const previewReasonText = (code: string, status: string | null): string =>
+  code === 'preview_withheld' ? (WITHHELD[status ?? ''] ?? WITHHELD.withheld) : (PREVIEW_REASONS[code] ?? code);
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -45,4 +61,13 @@ export function runName(day: string, runId: string, imported: boolean, today: st
 export const count = (n: number): string => n.toLocaleString('en-US');
 /** “≥ ” before a numerator that missing evidence makes a lower bound. */
 export const atLeast = (lowerBound: boolean): string => (lowerBound ? '≥ ' : '');
-export const percent = (share: number | null): string => (share === null ? '–' : `${Math.round(share * 100)}%`);
+
+/**
+ * A share of lines. A zero denominator has none and reads “—”, with no “≥”. Only a full share reads 100% and only an empty one 0%; a lower bound too small
+ * to round to 1% is “> 0%”.
+ */
+export function percent(share: number | null, lowerBound = false): string {
+  if (share === null) return '—';
+  if (share > 0 && share < 0.005) return lowerBound ? '> 0%' : '<1%';
+  return `${atLeast(lowerBound)}${share < 1 ? Math.min(Math.round(share * 100), 99) : 100}%`;
+}

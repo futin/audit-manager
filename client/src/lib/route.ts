@@ -107,7 +107,7 @@ function fileAt(params: URLSearchParams): FileAt {
 }
 
 /** The query in its one written order; unset fields are left out and `true` is `1`. */
-function queryString(fields: Record<string, string | number | boolean | undefined>): string {
+export function queryString(fields: Record<string, string | number | boolean | undefined>): string {
   const params = new URLSearchParams();
   for (const [name, value] of Object.entries(fields)) if (value !== undefined && value !== false && value !== '') params.set(name, value === true ? '1' : String(value));
   const text = params.toString();

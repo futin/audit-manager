@@ -136,8 +136,7 @@ function ReadSoFar({ current, runs, rowId, today }: { current: CoverageCurrent; 
       <div className="cv-share">
         <div>
           <div className="cv-big">
-            {bound}
-            {percent(totals.coverage)}
+            {percent(totals.coverage, totals.lowerBound)}
           </div>
           <div className="sm muted">of all lines</div>
         </div>
@@ -218,7 +217,7 @@ function ByDimension({ current, runs, picked, onPick, today }: { current: Covera
                     </span>
                   </td>
                   <td className="r">
-                    <b>{atLeast(d.lowerBound)}{percent(d.coverage)}</b>
+                    <b>{percent(d.coverage, d.lowerBound)}</b>
                   </td>
                   <td className="r">
                     {atLeast(d.lowerBound)}{count(d.uniqueLines)} of {count(d.lines)}
@@ -263,7 +262,7 @@ function NextAudit({ current, runs, rowId, today }: { current: CoverageCurrent; 
             {totals.deferred > 0 && ` · ${count(totals.deferred)} still ${totals.deferred === 1 ? 'waits' : 'wait'}`}
           </>
         ) : (
-          reason && previewReasonText(reason.code)
+          reason && previewReasonText(reason.code, preview!.status)
         )}
         {planner && ` · planned by the audit of ${formatDay(planner.runDay, today)}`}
       </span>
@@ -334,7 +333,7 @@ export function CoverageView({ rows, rowId, query, today = todayLocal() }: Cover
     pathColumn((f) => routeHref({ view: 'coverage-file', rowId, v: f.fileKey })),
     stripColumn,
     { head: 'Lines', sort: 'lines', right: true, cell: (f) => (f.lines === null ? '–' : count(f.lines)) },
-    { head: 'Read', sort: 'coverage', right: true, cell: (f) => <b>{atLeast(f.evidence === 'partial' && f.coverage !== null)}{percent(f.coverage)}</b> },
+    { head: 'Read', sort: 'coverage', right: true, cell: (f) => <b>{percent(f.coverage, f.evidence === 'partial')}</b> },
     { head: bound ? 'No read' : 'Never read', right: true, cell: (f) => (f.lines === null ? '–' : count(f.lines - f.uniqueLines)) },
     { head: 'Audits', right: true, cell: (f) => count(f.runs) },
     { head: 'Next', cell: (f) => <Decision entries={f.next} dim={dim} words={(e) => e.bucket ?? '–'} /> }

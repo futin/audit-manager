@@ -60,8 +60,16 @@ function open(id: string, opts: Parameters<typeof serve>[1] & { row?: RowSummary
   const frame = loadFrame(id);
   window.location.hash = `#/r/${ID}/coverage${frame.query ? `?${frame.query}` : ''}`;
   const api = serve(frame, opts);
-  render(<Page row={opts.row ?? okRow()} />);
-  return { frame, ...api };
+  const view = render(<Page row={opts.row ?? okRow()} />);
+  // A further audit of the repo, as the rows refetch brings it: what makes the page ask again.
+  const newAudit = () => view.rerender(<Page row={okRow({ runCount: 13 })} />);
+  return { frame, newAudit, ...api };
+}
+
+function deferred() {
+  let release!: (reply: Reply) => void;
+  const reply = new Promise<Reply>((resolve) => (release = resolve));
+  return { reply, release };
 }
 
 const region = (name: string) => screen.findByRole('region', { name });
@@ -510,4 +518,145 @@ describe('the coverage routes in the app', () => {
     render(<App />);
     await waitFor(() => expect(within(screen.getByRole('navigation', { name: 'Repo views' })).getByRole('link', { name: 'Run' })).toHaveClass('on'));
   });
+});
+
+describe('the files list across a new audit', () => {
+  const first = () => loadFrame('coverage-now').responses.files![0];
+  const named = (prefix: string, offset: number): CoverageFiles => {
+    const base = first();
+    return { ...base, offset, items: base.items.slice(0, 2).map((f, i) => ({ ...f, fileKey: `${prefix}${i}`, path: `${prefix}/${i}.ts` })) };
+  };
+  const paths = async () => (await fileRows()).map((r) => cells(r)[0]);
+  const NEW = ['new/0.ts', 'new/1.ts'];
+
+  function start() {
+    const refresh = deferred();
+    const page = deferred();
+    let refreshed = false;
+    const api = open('coverage-now', {
+      answer: (url) => {
+        if (url === `${BASE}/files`) return refreshed ? refresh.reply : ok(named('old', 0));
+        return url === `${BASE}/files?offset=2` ? page.reply : undefined;
+      }
+    });
+    const newAudit = async () => {
+      refreshed = true;
+      api.newAudit();
+      await act(async () => undefined);
+    };
+    return { newAudit, landRefresh: () => act(async () => refresh.release(ok(named('new', 0)))), landPage: () => act(async () => page.release(ok(named('old-next', 2)))) };
+  }
+  const showMore = () => fireEvent.click(screen.getByRole('button', { name: /^Show \d+ more$/ }));
+
+  it('starts again from the first page', async () => {
+    const t = start();
+    await loadedRows();
+    showMore();
+    await t.landPage();
+    expect(await paths()).toHaveLength(4);
+    await t.newAudit();
+    expect(await paths()).toHaveLength(4);
+    await t.landRefresh();
+    expect(await paths()).toEqual(NEW);
+  });
+
+  it('drops a further page asked for during the refresh, when the refresh answers first', async () => {
+    const t = start();
+    await loadedRows();
+    await t.newAudit();
+    showMore();
+    await t.landRefresh();
+    await t.landPage();
+    expect(await paths()).toEqual(NEW);
+  });
+
+  it('drops it too when the page answers first', async () => {
+    const t = start();
+    await loadedRows();
+    await t.newAudit();
+    showMore();
+    await t.landPage();
+    await t.landRefresh();
+    expect(await paths()).toEqual(NEW);
+  });
+});
+
+describe('reason words', () => {
+  const noPlan = (code: string, status: string) => {
+    const current = loadFrame('coverage-no-plan').responses.current!;
+    const preview = { ...current.preview!, status, reasons: [{ code, dim: null }] };
+    open('coverage-no-plan', { answer: (url) => (url === BASE ? ok({ ...current, preview }) : undefined) });
+  };
+
+  it.each([
+    ['preview_withheld', 'withheld', 'The coverage ledger was not written, so no plan was taken.'],
+    ['preview_withheld', 'skipped', 'The audit kept no coverage ledger, so no plan was taken.'],
+    ['preview_withheld', 'stale', 'Files changed after the audit wrote its ledger, so no plan was taken.'],
+    ['preview_failed', 'failed', 'The plan could not be computed.'],
+    ['preview_row_unmapped', 'partial', 'Part of the plan names files the preview did not list.']
+  ])('words %s with preview status %s', async (code, status, words) => {
+    noPlan(code, status);
+    expect(text(await screen.findByRole('link', { name: /Next deep audit/ }))).toContain(words);
+  });
+
+  it('opens Reassigned unchanged with each reason in words', async () => {
+    const WORDS: [string, string][] = [
+      ['sample', 'picked for a re-check'],
+      ['docs_freshness', 'the doc was due for a freshness check'],
+      ['rubric_or_tier', 'the rubric or the tier changed'],
+      ['changed_dependency', 'a file it points to changed'],
+      ['unknown_baseline_edge', 'it points into the repo, with no earlier state to compare'],
+      ['content_change', 'counted as changed'],
+      ['unknown', 'no reason recorded']
+    ];
+    const base = loadFrame('coverage-now').responses.files![0];
+    const items = WORDS.map(([reason], i) => ({ ...base.items[i], path: `again/${reason}.ts`, signalReason: reason }));
+    open('coverage-now', { answer: (url) => (url === `${BASE}/files?signal=reassigned_unchanged` ? ok({ ...base, total: items.length, items }) : undefined) });
+    await loadedRows();
+    fireEvent.click(screen.getByRole('button', { name: /^Reassigned unchanged/ }));
+    await screen.findByRole('link', { name: 'again/sample.ts' });
+    for (const [reason, words] of WORDS) expect(cells(await rowFor(`again/${reason}.ts`))[6]).toBe(words);
+  });
+});
+
+describe('shares at the edges', () => {
+  function withShares(totals: number | null, dims: Record<string, number | null>, lowerBound = false) {
+    const current = loadFrame('coverage-now').responses.current!;
+    const body = {
+      ...current,
+      totals: { ...current.totals!, coverage: totals, lowerBound },
+      dimensions: current.dimensions.map((d) => (d.dim in dims ? { ...d, coverage: dims[d.dim], lowerBound } : d))
+    };
+    open('coverage-now', { answer: (url) => (url === BASE ? ok(body) : undefined) });
+  }
+  const shares = async () => Object.fromEntries((await dimensionRows()).map((r) => [cells(r)[0], cells(r)[2]]));
+
+  it('reads 100% only for a full share and 0% only for none', async () => {
+    withShares(0.996, { bugs: 1, runtime: 0.9999, docs: 0.001, db: 0 });
+    expect(text(await region('Read so far'))).toContain('99%of all lines');
+    expect(await shares()).toMatchObject({ bugs: '100%', runtime: '99%', docs: '<1%', db: '0%' });
+  });
+
+  it('keeps a lower bound under 100% and never puts “≥” on a share there is none of', async () => {
+    withShares(null, { bugs: 0.996, runtime: null, docs: 0.001 }, true);
+    const pane = await region('Read so far');
+    expect(text(pane)).toContain('—of all lines');
+    expect(await shares()).toMatchObject({ bugs: '≥ 99%', runtime: '—', docs: '> 0%' });
+  });
+});
+
+it('shows no “could not be read” notice for the old answer while Retry is being answered', async () => {
+  const now = loadFrame('coverage-now').responses;
+  const files = deferred();
+  let waiting = true;
+  open('coverage-pending', {
+    answer: (url) => (waiting ? undefined : url === BASE ? ok(now.current) : url === `${BASE}/files` ? files.reply : undefined)
+  });
+  await screen.findByRole('heading', { name: 'Evidence is waiting to be ingested.' });
+  waiting = false;
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  await region('Read so far');
+  expect(screen.queryByText(/could not be read/)).not.toBeInTheDocument();
+  await act(async () => files.release(ok(now.files![0])));
+  await loadedRows();
 });
