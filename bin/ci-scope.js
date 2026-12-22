@@ -13,8 +13,8 @@
 // Every doubt resolves to the full run: a push to main (the post-merge backstop), a missing or odd merge commit, a failed fetch, an empty diff, and any path
 // the rules below do not name. Drift in this file therefore costs CI time, never a false green.
 //
-// Local `pnpm test` is untouched. `--dry-run` prints the plan without running it, and `--files <paths…>` replaces the PR diff, so a scope can be checked by
-// hand: `node bin/ci-scope.js --dry-run --files docs/workflows/ci.md`.
+// Local `pnpm test` is untouched. `--dry-run` prints the plan without running it, and `--files <paths…>` (ending at the next `--` flag) replaces the PR
+// diff, so a scope can be checked by hand: `node bin/ci-scope.js --dry-run --files docs/workflows/ci.md`.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -179,7 +179,9 @@ export function prFiles(git = (args) => execFileSync('git', args, { cwd: REPO_RO
 export function main(argv) {
   const dryRun = argv.includes('--dry-run');
   const at = argv.indexOf('--files');
-  const { files, why } = at >= 0 ? { files: argv.slice(at + 1), why: 'files given by hand' } : prFiles();
+  // The list ends at the next `--` flag, so a flag may sit on either side of it; a path may still start with a single dash.
+  const end = argv.findIndex((a, i) => i > at && a.startsWith('--'));
+  const { files, why } = at >= 0 ? { files: argv.slice(at + 1, end < 0 ? argv.length : end), why: 'files given by hand' } : prFiles();
   const { scope, steps } = makePlan(files, readSuites());
 
   const summary =
