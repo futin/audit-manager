@@ -28,7 +28,7 @@ scripts that the dimension has no auditor, no shards and no ledger entries.
   audit` and `pnpm outdated`, `unrecognised pnpm <version> output`, `unsupported pnpm-lock.yaml (<version or error>)`.
 - Stop messages, when nothing is left to audit: `Nothing to audit: dependencies not checked: <cause>. No report written.`, and when the dimension does not apply
   `Nothing to audit: dependencies: <reason>. No report written.`
-- Prose wraps at 160 columns, commit bodies at 72. Code and lasting docs never cite `docs/superpowers/`.
+- Prose wraps at 160 columns, commit bodies at 72. Code and lasting docs never cite `docs/superpowers/`; `00-mock-audit.md`'s legend is the one exception.
 - Run only the suites a task touches; CI runs the rest. Commit at the end of each task, on `feat/dependencies-dimension`, by path. Never push.
 
 ## Review Focus
@@ -172,14 +172,15 @@ not both.
     neither other command.
   - Stderr empty and the error on stdout → the reason takes stdout's first non-empty line.
   - A failed first attempt and a good second one → `ran`; the other command ran once.
-  - Timeout twice → `pnpm audit timed out`, and `pnpm outdated timed out` for the other; the child's recorded pid is gone afterwards. A pid the test started
-    itself is still alive.
+  - Timeout twice → `pnpm audit timed out`; in a second case, where only outdated hangs, `pnpm outdated timed out`; the child's recorded pid is gone afterwards.
+    A pid the test started itself is still alive.
   - `{"foo":1}` from audit → `unrecognised pnpm 9.9.9 output` (the fake's version), with no retry.
   - One JSON value after a leading `WARN …` line → `ran`.
-  - An error line of 400 characters is cut to 300. `https://user:secret@host/` in the error → neither `user` nor `secret` in the file, on stdout or on stderr.
+  - An error line of 400 characters is cut to 300. `https://u5er-x:s3cret-x@host/` in pnpm's error, once on its stderr and once on its stdout → neither `u5er-x`
+    nor `s3cret-x` in the file or in what the script itself prints.
   - Lockfile 6.0 → `unsupported pnpm-lock.yaml (6.0)`; missing → `unsupported pnpm-lock.yaml (ENOENT)`; neither starts pnpm.
   - Causes are checked in this order: `untrusted checkout`, `unsupported pnpm-lock.yaml`, `pnpm not installed`, then the commands. All three at once →
-    `untrusted checkout`.
+    `untrusted checkout`; `--trusted` with a 6.0 lockfile and `AUDIT_PNPM_BIN=""` → `unsupported pnpm-lock.yaml (6.0)`.
   - No `--trusted` → `untrusted checkout`, the fake's record file absent. `AUDIT_PNPM_BIN=""` → `pnpm not installed`. A `node_modules/.bin/pnpm` in the repo is
     never used.
   - A second run over an existing `dependencies.json` → no pnpm start, same bytes.
@@ -212,10 +213,10 @@ tier from it.
     are not script ones.
   - Census: a repo with root `pnpm-lock.yaml` and three `package.json` files → `scope.dependencies.files` those three, sorted; without the lockfile, or with it
     only in a subfolder → `[]`.
-  - Scope, both tiers and `--full`: the entry shape above. The other dimensions' entries are deep-equal to the same run on a census with `scope.dependencies`
-    removed. Fixture: a delta run where a source file imports a `package.json` that did *not* change and that no other dimension has in scope, and that file's
-    ledger entry names a run with no known baseline. A script dimension's files stay out of the edge universe (`allFiles`); with them in, that file turns up as
-    a dependent.
+  - Scope, both tiers and `--full`: the entry shape above. The other dimensions' entries are deep-equal to the same run without `dependencies`, on a census
+    without `scope.dependencies`. Fixture: a delta run where a source file imports a `package.json` that did *not* change and that no other dimension has in
+    scope, imports nothing else in scope and has no paired test, and that file's ledger entry names a run with no known baseline. A script dimension's files
+    stay out of the edge universe (`allFiles`); with them in, that file turns up as a dependent.
   - `tpl` has a `dependencies` key; the other eight hashes equal the values before this change (pin them from the current `dimensions.md`).
   - Record: stats for the dimension are `readShare` 1, `read` and `inScope` the manifest count (3), `listed` 0, `changedNotRead` 0, `neverCovered` 0,
     `dispatched` and `oldestCoverage` null; no ledger entry is written for it; a run of only `dependencies` leaves `audits/coverage.json` untouched, absent or
@@ -271,8 +272,8 @@ tier from it.
 
 **Interfaces — Consumes:** `isScriptDim` from `../audit/dimensions.mjs` (already on the improve import allow-list).
 
-- [ ] **Step 1: Write the tests.** The `--reusable` case and the specialists contract fail first. The rest pin behaviour that Task 4 already gives and pass at
-  once; if one fails, stop and look. Cases:
+- [ ] **Step 1: Write the tests.** The `--reusable` case and the specialists contract fail first. The rest pin behaviour that Tasks 4 and 5 already give and
+  pass at once; if one fails, stop and look. Cases:
   - `decide --reusable --dim dependencies` on a record that is reusable for `docs` → `{"run":null}`, and `docs` still gets the file name.
   - `decide --dim dependencies --target 80` with score 85 and `readShare` 1 → `reached`; score 64 → not.
   - Newest record skipping the dimension with `not checked: …` → `decide` gives its existing failed outcome, not `reached` from the older record. `preflight`
@@ -298,12 +299,12 @@ only where they list dimensions or reasons, `docs/design/mockups/00-mock-audit.m
     block, so a resume never waits for one.
   - §1: `dependencies.mjs` follows the same trust rule as the census. §2 table row: applicable when `scope.dependencies.files` is non-empty; when not, reason
     `no pnpm project at the audited root`, and naming it does not override.
-  - §2, after `manifest.json` and before `scope.mjs`, only when `dependencies` was picked: the command, a Bash `timeout` of 300000 (the worst case, every
-    command timing out twice, is 250 s), and what to do on `not checked`: leave it out of `--dims`, put `not checked: <cause>` in `skippedDims` and
-    `dependencies not checked: <cause>` in *Not covered*. When nothing is left for `--dims`, stop: an empty `--dims` would mean every dimension. Stopping ends
-    the trace as failed with the stop message as its reason (the existing rule for a halted run, so a Measure of only this dimension ends `failed` and says
-    why), prints that message, writes no scope, report or record, and releases `$STATE`. The same holds, with the other message, when the dimension was the only
-    one named and does not apply.
+  - §2, after `manifest.json` and before `scope.mjs`, only when `dependencies` was picked: the command, a Bash `timeout` of 300000 (the worst case is about 250
+    s: the version call and then the other two, each with a retry), and what to do on `not checked`: leave it out of `--dims`, put `not checked: <cause>` in
+    `skippedDims` and `dependencies not checked: <cause>` in *Not covered*. When nothing is left for `--dims`, stop: an empty `--dims` would mean every
+    dimension. Stopping ends the trace as failed with the stop message as its reason (the existing rule for a halted run, so a Measure of only this dimension
+    ends `failed` and says why), prints that message, writes no scope, report or record, and releases `$STATE`. The same holds, with the other message, when the
+    dimension was the only one named and does not apply.
   - §3: `census-findings.mjs file` runs when `docs`, `tests` or `dependencies` runs; no auditor. §4 and §6: its keyed findings merge like the other two sources.
 - [ ] **Step 3:** Edit README (nine dimensions, pnpm only, package names and versions go to the repo's configured registry, the plugin and the board are updated
   together), the subsystem docs, and three `00-mock-audit.md` rows tagged `deps`, with the tag's legend entry (that file links specs by practice, the one
