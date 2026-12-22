@@ -1,6 +1,7 @@
 import { fileDetail } from '../../server/src/coverage/file';
 import { filesPage, type FilesPageQuery } from '../../server/src/coverage/files';
 import { displayed, listedBy, summarize } from '../../server/src/coverage/metrics';
+import { nextQuery } from '../../server/src/coverage/filters';
 import { signals } from '../../server/src/coverage/signals';
 import { type CoverageFilters, SIGNAL_CODES } from '../../shared/coverage';
 import { differingFiles, nextPage, planShape } from '../../server/src/coverage/next';
@@ -313,6 +314,19 @@ describe('next', () => {
     expect(paths({ dim: 'security' })).toEqual([]);
     expect(paths({ offset: 1, limit: 1 })).toEqual(['src/b.js']);
     expect(nextPage(anchor(), null, { ...query, bucket: 'sample' }).charge).toBe(20);
+  });
+
+  it('lists under `picked` every file the next audit would read, whatever its bucket, before paging', () => {
+    const facts = anchor();
+    const rows = (facts.runs[0] as { evidence: EvidenceRows }).evidence;
+    const [a, b] = rows.decisions.filter((d) => d.phase === 'next');
+    rows.decisions.push({ ...a, file_id: 3, bucket: 'deferred' }, { ...b, file_id: 4, bucket: 'skipped' });
+    rows.files.push({ ...rows.files[0], file_id: 3, path: 'src/c.js' }, { ...rows.files[0], file_id: 4, path: 'src/d.js' });
+    const listed = (over: object) => nextPage(facts, null, { ...query, ...over }).transitions;
+    expect(listed({}).total).toBe(4);
+    expect(listed({ bucket: 'picked' }).items.map((t) => t.path)).toEqual(['src/a.js', 'src/b.js']);
+    expect(listed({ bucket: 'picked', limit: 1 }).total).toBe(2);
+    expect(nextQuery({ bucket: 'picked' }, ['bugs']).bucket).toBe('picked');
   });
 
   it('keeps the assumptions and no zeros for an unavailable preview', () => {

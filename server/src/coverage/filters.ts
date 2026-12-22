@@ -121,7 +121,7 @@ export function nextQuery(params: Record<string, string>, dims: readonly string[
     ...pageQuery(params),
     dim: oneOf(params.dim, 'dimension', dims),
     shard: integer(params.shard, 'shard', 1, MAX_LINE),
-    bucket: oneOf(params.bucket, 'bucket', PLAN_BUCKETS)
+    bucket: oneOf(params.bucket, 'bucket', [...PLAN_BUCKETS, 'picked'] as const)
   };
   if (query.shard !== undefined && query.dim === undefined) throw badFilter('A shard needs its dimension.');
   return query;

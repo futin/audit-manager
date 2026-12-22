@@ -66,13 +66,34 @@ export const signalReasonText = (code: string): string => SIGNAL_REASONS[code] ?
 export const previewReasonText = (code: string, status: string | null): string =>
   code === 'preview_withheld' ? (WITHHELD[status ?? ''] ?? WITHHELD.withheld) : (PREVIEW_REASONS[code] ?? code);
 
+/** Why the next plan lists a file (`skills/audit/scope.mjs`), where the plan's words differ from a signal's. `live` is the drawn frames' name for `sample`. */
+const PLAN_REASONS: Record<string, string> = {
+  listed: 'never credited: under half read',
+  first_review: 'no read recorded',
+  sample: 'routine re-check',
+  live: 'routine re-check',
+  valid_skip: 'already covered'
+};
+
+/** `disposition` tells the drawn frames' `unread`, which covers both a listed file and one never read, apart. */
+export function planReasonText(reason: string | null, disposition: string | null): string {
+  if (reason === null) return '–';
+  if (reason === 'unread') return disposition === 'listed' ? PLAN_REASONS.listed : PLAN_REASONS.first_review;
+  return PLAN_REASONS[reason] ?? signalReasonText(reason);
+}
+
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** `Sat 12 Dec`. */
+export function dayName(day: string, today: string): string {
+  const [y, m, d] = day.split('-').map(Number);
+  return `${WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${formatDay(day, today)}`;
+}
 
 /** `Sat 12 Dec · 11:20`: how one audit is named in a sentence. */
 export function runName(day: string, runId: string, imported: boolean, today: string): string {
-  const [y, m, d] = day.split('-').map(Number);
   const time = runTime(runId, imported);
-  return `${WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${formatDay(day, today)}${time ? ` · ${time}` : ''}`;
+  return `${dayName(day, today)}${time ? ` · ${time}` : ''}`;
 }
 
 export const count = (n: number): string => n.toLocaleString('en-US');

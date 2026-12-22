@@ -52,6 +52,33 @@ export function Decision<T extends { dim: string; shard?: number | null }>(props
   );
 }
 
+/** The dimension a list is narrowed to, as a chip. */
+export function DimensionChip({ value, dims, onPick }: { value?: string; dims: string[]; onPick(dim: string | undefined): void }) {
+  return (
+    <label className={`chip cv-chip${value ? ' on' : ''}`}>
+      <span className="muted">Dimension</span>
+      <select aria-label="Dimension" value={value ?? ''} onChange={(e) => onPick(e.target.value || undefined)}>
+        <option value="">all</option>
+        {dims.map((d) => (
+          <option key={d} value={d}>
+            {d}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** “Show 100 more” under a paged list, fewer when fewer remain, and nothing once it is complete. */
+export function ShowMore({ left, loading, onMore }: { left: number; loading: boolean; onMore(): void }) {
+  if (left <= 0) return null;
+  return (
+    <button type="button" className="chip cv-chip" disabled={loading} onClick={onMore}>
+      Show {Math.min(PAGE, left)} more
+    </button>
+  );
+}
+
 const BAND: Record<Bucket, { className: string; word: string; legend: string }> = {
   '0': { className: 'cv-b0', word: 'never read', legend: 'never read' },
   '1': { className: 'cv-b1', word: 'read once', legend: 'once' },
@@ -211,11 +238,7 @@ export function FileList({ columns, chips, picker, signal, onSignal, sort, onSor
       )}
       {!problem && page && items.length > 0 && (
         <div className="cv-foot sm muted">
-          {left > 0 && (
-            <button type="button" className="chip cv-chip" disabled={loadingMore} onClick={onMore}>
-              Show {Math.min(PAGE, left)} more
-            </button>
-          )}
+          <ShowMore left={left} loading={loadingMore} onMore={onMore} />
           <span>
             {count(items.length)} of {count(page.total)}
           </span>

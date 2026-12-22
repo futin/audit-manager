@@ -12,13 +12,13 @@ import { bareRowText } from '../../lib/rows';
 import { routeHref, type ReadsQuery } from '../../lib/route';
 import { RunHeader } from '../Run/RunHeader';
 import { FileList } from './FileList';
-import { Notice, UNAFFECTED, UnsupportedSchema } from './Notice';
+import { NextPlan } from './NextPlan';
+import { Notice, RunNotice } from './Notice';
 import { PlanCards } from './PlanCards';
 import { readsColumns } from './readsColumns';
 import { ReadsFilters } from './ReadsFilters';
 import { ReadsSummary, SIGNAL_LABELS } from './ReadsSummary';
 import { toggleFor } from './toggles';
-import { count } from './words';
 import '../Run/Run.css';
 import './Coverage.css';
 import './Reads.css';
@@ -30,36 +30,14 @@ export type ReadsViewProps = {
   runId: string;
   /** The filters and the list's controls, from the address. */
   query: ReadsQuery;
+  /** The page is Next run. */
+  next?: boolean;
   /** The browser's local day; a prop so a test can pin it. */
   today?: string;
 };
 
-/** The notice for a run whose evidence gives no numbers. */
-function unreadableNotice(summary: CoverageSummary, report: ReactNode, retry: () => void): ReactNode {
-  const { status, code } = summary;
-  if (status === 'unsupported-schema') return <UnsupportedSchema code={code} />;
-  if (status === 'pending') return <Notice alert title="Evidence for this run is waiting to be ingested." onRetry={retry} />;
-  if (status === 'rejected')
-    return (
-      <Notice red title={<>This run’s evidence was rejected (<code className="cv-code">{code}</code>).</>}>
-        {UNAFFECTED}
-      </Notice>
-    );
-  if (status === 'range-too-large')
-    return (
-      <Notice title="This audit holds too much evidence to read at once." action={report}>
-        {summary.tooLarge && `It holds over ${count(summary.tooLarge.limit)} evidence rows.`}
-      </Notice>
-    );
-  return (
-    <Notice title="No local read history" action={report}>
-      This run’s evidence was recorded on another machine, or before evidence was kept. Its report and grades are unaffected.
-    </Notice>
-  );
-}
-
 /** Run › Reads: what one deep audit read. */
-export function ReadsView({ rows, meta, rowId, runId, query, today = todayLocal() }: ReadsViewProps) {
+export function ReadsView({ rows, meta, rowId, runId, query, next = false, today = todayLocal() }: ReadsViewProps) {
   const row = rows.find((r) => r.id === rowId);
   const runSet = `${row?.latest?.runId}|${row?.runCount}`;
   // The run's detail for the header, and the runs for the picker.
@@ -82,9 +60,13 @@ export function ReadsView({ rows, meta, rowId, runId, query, today = todayLocal(
   const summary = useCoverage('summary', rowId, runId, filters, refresh);
   // Under a dimension, shard or agent the summary counts only that one, and the cards and pickers still show them all.
   const wide = useCoverage('summary', rowId, runId, base, { enabled: enabled && scoped, refresh: runSet });
-  const files = useCoverage('files', rowId, runId, { ...filters, signal, sort, q }, refresh);
   // What stays on screen while a new filter's answer is on its way. Two rows of one repository can hold the same run id.
   const audit = `${rowId}|${runId}`;
+  // The plan asks for no files. A list already on screen stays asked for behind it, so “‹ Reads” finds its loaded pages.
+  const listed = useRef('');
+  if (!next && enabled) listed.current = audit;
+  const wanted = enabled && (!next || listed.current === audit);
+  const files = useCoverage('files', rowId, runId, { ...filters, signal, sort, q }, { enabled: wanted, refresh: runSet });
   const held = useRef<{ audit: string; dimensions: DimensionRow[]; parentSession: string | null; lowerBound: boolean }>();
   const cards = scoped ? wide.data : summary.data;
   if (cards && isReadable(cards.status) && cards.totals)
@@ -133,7 +115,7 @@ export function ReadsView({ rows, meta, rowId, runId, query, today = todayLocal(
     <RunHeader
       open={{ runId, runDay: detail.runDay, imported: detail.run.imported !== undefined, tier: detail.run.tier, commit: detail.run.commit }}
       runs={runs.filter((r) => r.tier === 'deep' && !r.imported)}
-      href={(id) => routeHref({ view: 'reads', rowId, runId: id })}
+      href={(id) => routeHref({ view: next ? 'reads-next' : 'reads', rowId, runId: id })}
       today={today}
       dimCount={meta.dimensions.length}
       noun="deep run"
@@ -166,6 +148,22 @@ export function ReadsView({ rows, meta, rowId, runId, query, today = todayLocal(
   const busy = errors.find(isUnavailable);
   if (busy) return page(<Notice alert title={busy.message} onRetry={retry} />, picker);
   if (errors.some((e) => e instanceof ApiDownError)) return page(<ApiDown onRetry={retry} />, picker);
+  if (next)
+    return page(
+      <NextPlan
+        key={audit}
+        rowId={rowId}
+        runId={runId}
+        runs={runs}
+        shards={summary.data?.preview?.shards ?? null}
+        back={{ href: routeHref({ ...query, view: 'reads', rowId, runId }), label: '‹ Reads' }}
+        compare
+        report={report}
+        refresh={runSet}
+        today={today}
+      />,
+      picker
+    );
   // The filter row stays, so the filter that met the error can be cleared.
   if (summary.error)
     return page(
@@ -179,7 +177,7 @@ export function ReadsView({ rows, meta, rowId, runId, query, today = todayLocal(
     );
   const data = summary.data;
   const readable = data !== null && isReadable(data.status) && data.totals !== null;
-  if (data && !readable) return page(unreadableNotice(data, report, retry), picker);
+  if (data && !readable) return page(<RunNotice answer={data} report={report} onRetry={retry} />, picker);
   // Nothing of the run is known yet: it may turn out to have no numbers at all. A picked agent also waits until it is known to be counted.
   if ((!data && !shown) || needed || (agent !== undefined && !shown && !wide.error)) return page(null, picker);
 

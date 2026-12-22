@@ -1,4 +1,4 @@
-import { type CoverageNext, PLAN_BUCKETS, type PlanBucket, type Transition } from '../../../shared/coverage';
+import { type CoverageNext, PLAN_BUCKETS, type PlanBucket, type PlanBucketFilter, type Transition } from '../../../shared/coverage';
 import { pageOf, shardShown } from './files';
 import { forecastDims, frame, previewOf } from './metrics';
 import {
@@ -7,7 +7,7 @@ import {
 
 /** The next run of audit-observability spec §6.6: the anchor's saved plan, and whether a later run of the same inputs planned it that way. */
 
-export type NextPageQuery = { offset: number; limit: number; dim?: string; shard?: number; bucket?: PlanBucket };
+export type NextPageQuery = { offset: number; limit: number; dim?: string; shard?: number; bucket?: PlanBucketFilter };
 /** A later run whose own plan was made from the inputs the anchor's preview was made from. */
 export type LaterRun = { runId: string; evidence: EvidenceRows };
 
@@ -76,7 +76,8 @@ function forecast(rows: EvidenceRows, later: LaterRun | null, query: NextPageQue
   const actual = new Map(rows.decisions.filter((d) => d.phase === 'actual').map((d) => [at(d), d]));
 
   const transitions: Transition[] = next
-    .filter((d) => (query.dim === undefined || d.dim === query.dim) && (query.bucket === undefined || d.bucket === query.bucket))
+    .filter((d) => query.dim === undefined || d.dim === query.dim)
+    .filter((d) => query.bucket === undefined || (query.bucket === 'picked' ? isPicked(d) : d.bucket === query.bucket))
     .filter((d) => query.shard === undefined || slots.get(at(d))?.some((a) => a.k === query.shard))
     .map((d) => {
       const file = files.get(d.file_id)!;

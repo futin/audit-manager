@@ -505,7 +505,7 @@ describe('the coverage routes in the app', () => {
     });
   }
 
-  it.each(['coverage', 'coverage/next', 'coverage/file?v=7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44%3A405'])('draws the Coverage page at %s', async (path) => {
+  it.each(['coverage', 'coverage/file?v=7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44%3A405'])('draws the Coverage page at %s', async (path) => {
     serveApp();
     window.location.hash = `#/r/${ID}/${path}`;
     render(<App />);

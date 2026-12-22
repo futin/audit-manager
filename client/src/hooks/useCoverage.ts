@@ -13,11 +13,11 @@ export type CoverageAnswer<K extends CoverageKind, R extends string | null> = K 
   : K extends 'files' ? CoverageFiles : K extends 'file' ? CoverageFile : CoverageNext;
 
 export type CoverageLoad<T> = {
-  /** The answer for the current request, typed non-ingested ones included; for `files`, every page loaded so far. Null until there is one. */
+  /** The answer for the current request, typed non-ingested ones included; for `files` and `next`, every page loaded so far. Null until there is one. */
   data: T | null;
   error: Error | null;
   loadingMore: boolean;
-  /** `files` only: appends the next page. */
+  /** `files` and `next` only: appends the next page of the list, or of the transitions. */
   loadMore(): void;
   /** Asks again for what failed: the next page if that is what was refused, else the request itself, keeping what it holds meanwhile. */
   retry(): void;
@@ -38,6 +38,15 @@ type Held<T> = { url: string; data: T | null; error: Error | null; more: boolean
 
 /** Kept while asking again only when it has numbers: an old “pending” or the like would pass for the new request's answer. */
 const worthKeeping = (data: unknown) => data !== null && isReadable((data as { status: CoverageStatus }).status);
+
+/** The answer's paged list: the files list itself, the plan's transitions. */
+const listOf = (data: CoverageFiles | CoverageNext): unknown[] => ('transitions' in data ? data.transitions.items : data.items);
+
+/** A further page's answer with the items already loaded ahead of its own. */
+function joined<T extends CoverageFiles | CoverageNext>(first: T, page: T): T {
+  const items = [...listOf(first), ...listOf(page)];
+  return 'transitions' in page ? { ...page, transitions: { ...page.transitions, items } } : { ...page, items };
+}
 
 const asError = (e: unknown) => (e instanceof Error ? e : new Error(String(e)));
 
@@ -72,18 +81,18 @@ export function useCoverage<K extends CoverageKind, R extends (K extends 'next' 
 
   const loadMore = () => {
     const ctl = live.current;
-    const first = current?.data as CoverageFiles | null | undefined;
-    if (kind !== 'files' || !ctl || !first || current!.more) return;
-    const next = coveragePath(kind, rowId, runId, { ...filters, offset: first.items.length });
+    const first = current?.data as CoverageFiles | CoverageNext | null | undefined;
+    if ((kind !== 'files' && kind !== 'next') || !ctl || !first || current!.more) return;
+    const next = coveragePath(kind, rowId, runId, { ...filters, offset: listOf(first).length });
     setHeld({ ...current!, error: null, more: true, failedMore: false });
     // The page joins only the items its offset was counted from: a refresh or a Retry that answered meanwhile has started the list again.
     const settle = (then: Omit<Held<T>, 'url' | 'more'>) =>
       setHeld((h) => (h?.url === url && h.data === first ? { url, more: false, ...then } : h));
-    getJson<CoverageFiles>(next, { signal: ctl.signal }).then(
+    getJson<typeof first>(next, { signal: ctl.signal }).then(
       (page) => {
         if (ctl.signal.aborted) return;
         // A page the server could not read replaces the list with its typed state: its empty items must not pass for the end of it.
-        const data = (isReadable(page.status) ? { ...page, items: [...first.items, ...page.items] } : page) as T;
+        const data = (isReadable(page.status) ? joined(first, page) : page) as T;
         settle({ data, error: null, failedMore: false });
       },
       (e: unknown) => {

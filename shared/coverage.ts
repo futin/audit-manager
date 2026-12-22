@@ -52,11 +52,12 @@ export type SummaryQuery = CoverageRange & CoverageFilters;
 export type FilesQuery = SummaryQuery & PageQuery & { q?: string; signal?: SignalCode; sort?: FileSort };
 /** `lo` and `hi` select the events whose ranges intersect them. */
 export type FileQuery = SummaryQuery & PageQuery & { file: string; lo?: number; hi?: number };
+export type PlanBucketFilter = PlanBucket | 'picked';
 /**
- * `/next` filters the saved plan alone: `bucket` is the next plan's bucket and `shard` requires `dim`. Range, confidence, attempts, verification,
- * versions and agent are about observed reads and do not apply.
+ * `/next` filters the saved plan alone: `bucket` is the next plan's bucket, or `picked` for the five the next audit reads, and `shard` requires `dim`.
+ * Range, confidence, attempts, verification, versions and agent are about observed reads and do not apply.
  */
-export type NextQuery = PageQuery & { dim?: string; shard?: number; bucket?: PlanBucket };
+export type NextQuery = PageQuery & { dim?: string; shard?: number; bucket?: PlanBucketFilter };
 
 // ---- shared parts ---------------------------------------------------------------------------------------------------------------------------------
 

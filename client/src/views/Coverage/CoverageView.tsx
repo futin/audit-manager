@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import type { CoverageCurrent, CurrentDimension, CurrentSignal, FileSort, PreviewSummary } from '../../../../shared/coverage';
 import type { RowSummary, RunListItem } from '../../../../shared/types';
 import { ApiDown } from '../../components/ApiDown';
@@ -9,7 +9,8 @@ import { ApiDownError, getJson } from '../../lib/api';
 import { formatDay, todayLocal } from '../../lib/dates';
 import { bareRowText } from '../../lib/rows';
 import { routeHref, type CoverageQuery } from '../../lib/route';
-import { Decision, FileList, pathColumn, stripColumn, type FileColumn } from './FileList';
+import { Decision, DimensionChip, FileList, pathColumn, stripColumn, type FileColumn } from './FileList';
+import { NextPlan } from './NextPlan';
 import { atLeast, count, percent, previewReasonText, runName } from './words';
 import { Notice, UNAFFECTED, UnsupportedSchema } from './Notice';
 import './Coverage.css';
@@ -19,6 +20,8 @@ export type CoverageViewProps = {
   rowId: string;
   /** The list's controls, from the address. */
   query: CoverageQuery;
+  /** The page is Next run. */
+  next?: boolean;
   /** The browser's local day; a prop so a test can pin it. */
   today?: string;
 };
@@ -253,16 +256,20 @@ function NextAudit({ current, runs, rowId, today }: { current: CoverageCurrent; 
 }
 
 /** One audited repo's Coverage page: what the deep audits have read of it up to now. */
-export function CoverageView({ rows, rowId, query, today = todayLocal() }: CoverageViewProps) {
+export function CoverageView({ rows, rowId, query, next = false, today = todayLocal() }: CoverageViewProps) {
   const row = rows.find((r) => r.id === rowId);
   const runSet = `${row?.latest?.runId}|${row?.runCount}`;
   // The runs list says whether there is a deep audit at all, without which no coverage is asked for, and gives each audit's day.
   const runs = useRowLoad<RunListItem[]>(rowId, row?.state === 'ok', runSet, (signal) => getJson<RunListItem[]>(`/api/rows/${encodeURIComponent(rowId)}/runs`, { signal }));
   const list = runs && 'loaded' in runs ? runs.loaded : [];
   const enabled = list.some((r) => r.tier === 'deep' && !r.imported);
-  const { dim, signal, sort, q = '' } = query;
+  // The plan's address carries no list controls: the list left behind it keeps its own, and its loaded pages, for “‹ Coverage”.
+  const left = useRef<{ rowId: string; query: CoverageQuery }>();
+  if (!next) left.current = { rowId, query };
+  const listed = left.current?.rowId === rowId ? left.current.query : undefined;
+  const { dim, signal, sort, q = '' } = listed ?? query;
   const summary = useCoverage('summary', rowId, null, {}, { enabled, refresh: runSet });
-  const files = useCoverage('files', rowId, null, { dim, q, signal, sort }, { enabled, refresh: runSet });
+  const files = useCoverage('files', rowId, null, { dim, q, signal, sort }, { enabled: enabled && listed !== undefined, refresh: runSet });
 
   if (!row) return <p className="cv-state">No such repo.</p>;
 
@@ -306,6 +313,27 @@ export function CoverageView({ rows, rowId, query, today = todayLocal() }: Cover
   if (!current) return page(null);
   if (!isReadable(current.status) || !current.totals) return page(unreadableNotice(current, retry));
 
+  if (next)
+    return page(
+      current.newestRunId !== null && (
+        <NextPlan
+          key={`${rowId}|${current.newestRunId}`}
+          rowId={rowId}
+          runId={current.newestRunId}
+          runs={list}
+          shards={current.preview?.shards ?? null}
+          back={{ href: address({}), label: '‹ Coverage' }}
+          report={
+            <a className="cv-link u sm" href={routeHref({ view: 'run', rowId, runId: current.newestRunId })}>
+              Open its report ›
+            </a>
+          }
+          refresh={runSet}
+          today={today}
+        />
+      )
+    );
+
   const picked = current.dimensions.find((d) => d.dim === dim);
   const signals = picked?.signals ?? current.signals;
   const bound = current.totals.lowerBound;
@@ -327,19 +355,7 @@ export function CoverageView({ rows, rowId, query, today = todayLocal() }: Cover
       <FileList
         columns={columns}
         chips={SIGNAL_LABELS.map(([code, label]) => ({ code, label, count: signals[code] }))}
-        picker={
-          <label className={`chip cv-chip${dim ? ' on' : ''}`}>
-            <span className="muted">Dimension</span>
-            <select aria-label="Dimension" value={dim ?? ''} onChange={(e) => go({ dim: e.target.value || undefined })}>
-              <option value="">all</option>
-              {current.dimensions.filter((d) => !d.censusOnly).map((d) => (
-                <option key={d.dim} value={d.dim}>
-                  {d.dim}
-                </option>
-              ))}
-            </select>
-          </label>
-        }
+        picker={<DimensionChip value={dim} dims={current.dimensions.filter((d) => !d.censusOnly).map((d) => d.dim)} onPick={(d) => go({ dim: d })} />}
         signal={signal}
         onSignal={(next) => go({ signal: next as CurrentSignal | undefined })}
         sort={sort ?? 'coverage'}

@@ -541,7 +541,7 @@ describe('the run chip', () => {
 });
 
 describe('the reads routes in the app', () => {
-  it.each(['reads', 'reads/next', 'reads/file?v=7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44%3A405'])('draws Run › Reads at %s', async (path) => {
+  it.each(['reads', 'reads/file?v=7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44%3A405'])('draws Run › Reads at %s', async (path) => {
     const rows = { registry: { readable: true }, rows: [okRow] };
     const api = serve(loadFrame('reads-complete'), {
       answer: (url) => (url === '/api/meta' ? ok(meta) : url === '/api/rows' ? ok(rows) : url === '/api/settings' ? ok(DEFAULT_BOARD_SETTINGS) : undefined)
