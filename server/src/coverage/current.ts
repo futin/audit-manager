@@ -117,8 +117,8 @@ export function currentFiles({ runs, dims }: WindowFacts): { files: CurrentFile[
     }
     for (const unit of expectedEvidence(rows).units) {
       if (unit.trace === 'complete' || unit.trace === 'not_dispatched') continue;
-      for (const { path } of unit.files) {
-        const found = files.get(path);
+      for (const row of unit.files) {
+        const found = atCounted(row);
         if (found) signal(found, 'missing_evidence', unit.dim, MISSING_REASON[unit.trace]);
       }
     }
@@ -128,13 +128,13 @@ export function currentFiles({ runs, dims }: WindowFacts): { files: CurrentFile[
     }
   }
 
-  // A streak is over the audits that covered the dimension. One without evidence may have, so it stays in the sequence and breaks it.
-  for (const { dim } of dimensions) {
+  // A streak is over the audits that covered the dimension and must reach its newest, the one its files come from. An audit without evidence may have
+  // covered it, so it stays in the sequence: between two of those it breaks the streak, newer than all of them it changes nothing.
+  for (const { dim, runId } of dimensions) {
     const over = runs.filter((r) => r.state !== 'ingested' || covers(r, dim));
-    const last = over.at(-1)?.runId;
     for (const s of stuckSignals(over)) {
       const found = files.get(s.path!);
-      if (s.dim !== dim || s.runIds!.at(-1) !== last || !found || s.version !== found.file.byte_sha256) continue;
+      if (s.dim !== dim || s.runIds!.at(-1) !== runId || !found || s.version !== found.file.byte_sha256) continue;
       signal(found, 'stuck', dim, s.reason);
     }
   }

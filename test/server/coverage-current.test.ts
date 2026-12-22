@@ -239,9 +239,20 @@ describe('signals', () => {
   it('does not count a streak that ended, holds a missing audit, or was about other bytes', () => {
     expect(stuck(deferred(1), deferred(2), deferred(3, {}, 'sample'))).toEqual([0, 0]);
     expect(stuck(deferred(1), missing(2), deferred(3))).toEqual([0, 0]);
-    expect(stuck(deferred(1), deferred(2), missing(3))).toEqual([0, 0]);
     expect(stuck(deferred(1), deferred(2), audit(3, { files: { 'x.ts': { lines: 10, sha: 'changed' } }, dims: { security: ['x.ts'] } }))).toEqual([0, 0]);
     expect(stuck(deferred(1), deferred(2))).toEqual([1, 1]);
+  });
+
+  it('keeps a streak that only a newer audit without evidence follows', () => {
+    expect(stuck(deferred(1), deferred(2), missing(3))).toEqual([1, 1]);
+  });
+
+  it('counts a lost shard only when its audit held the file at the version it counts at', () => {
+    const lost = audit(1, { files: { 'x.ts': 100 }, dims: { bugs: ['x.ts'] }, edit: (rows) => (rows.agents[0].status = 'missing') });
+    const whole = (sha: string) =>
+      audit(2, { files: { 'x.ts': { lines: 110, sha } }, dims: { bugs: ['x.ts'] }, reads: [['bugs', 'x.ts', 1, 110]] });
+    expect(signals(current(lost, whole('changed')), 'missing_evidence', 'bugs')).toEqual([0, 0]);
+    expect(signals(current(lost, whole('sha-x.ts')), 'missing_evidence', 'bugs')).toEqual([1, 1]);
   });
 
   it('counts the files of a lost shard, not their neighbours in another', () => {
