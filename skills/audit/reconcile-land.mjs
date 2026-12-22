@@ -36,7 +36,7 @@ function assertRef(repo, ref) {
 function showAt(repo, ref, rel) {
   assertRef(repo, ref);
   try {
-    return git(repo, ["show", `${ref}:${rel}`], { stdio: ["ignore", "pipe", "ignore"] });
+    return git(repo, ["show", `${ref}:./${rel}`], { stdio: ["ignore", "pipe", "ignore"] });
   } catch {
     return null;
   }

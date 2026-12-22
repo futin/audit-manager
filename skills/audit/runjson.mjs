@@ -275,7 +275,15 @@ function main(argv) {
   run.state = repoState;
   const ids = new Set(run.findings.map((f) => f.id));
   const dropped = read("priors-routed.json", []).map((r) => r.id).filter((id) => !ids.has(id));
-  const errors = [...validateRun(run), ...validateState(run), ...(dropped.length ? [`prior finding(s) routed but missing from findings.json: ${dropped.join(", ")}`] : [])];
+  // assignIds copies a priorId to id unchecked, so two findings claiming one prior would share an id. Checked here, not in validateRun, which also
+  // decides which records already written are readable.
+  const seen = new Set();
+  const repeated = new Set(run.findings.map((f) => f.id).filter((id) => seen.has(id) || !seen.add(id)));
+  const errors = [
+    ...validateRun(run), ...validateState(run),
+    ...(dropped.length ? [`prior finding(s) routed but missing from findings.json: ${dropped.join(", ")}`] : []),
+    ...(repeated.size ? [`priorId used by more than one finding: ${[...repeated].join(", ")}`] : []),
+  ];
   if (errors.length) {
     process.stderr.write(`runjson: not written:\n${errors.map((e) => `  - ${e}`).join("\n")}\n`);
     return 1;
