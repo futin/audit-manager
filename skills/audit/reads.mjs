@@ -205,6 +205,8 @@ function readsInSegment(words) {
     return args.filter((a) => !a.startsWith("-")).map((file) => ({ file, spanFor: whole }));
   }
   if (cmd === "head" || cmd === "tail") {
+    // A byte read shows an unknown number of lines, possibly a fraction of one, so it credits nothing (an under-credit is the safe side).
+    if (args.some((a) => a === "-c" || a === "--bytes" || a.startsWith("--bytes=") || /^-c.+/.test(a))) return [];
     let n = HEAD_TAIL_DEFAULT;
     let fromStart = null;
     const files = [];
