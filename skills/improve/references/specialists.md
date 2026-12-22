@@ -135,3 +135,57 @@ Before the round's step 4, every suite is green under the plan's own commands (t
 combined diff once the generic fixer is done). When a suite is red because of a change this round made, revert the round's test changes newest first, one
 file at a time, re-running until green: each reverted finding is `skipped`, note `reverted: suite <name> red`, and drops out of the `addressed` count of
 *Fix step* 5. A suite that is red on the base commit was handled by *Fix step* 1.
+
+## dependencies
+
+### Skill
+
+None: the craft is pnpm itself, run from the repo root. The findings come from the script `$CLAUDE_SKILL_DIR/../audit/dependencies.mjs`, which reads
+`pnpm audit`, `pnpm outdated` and the lockfile. A finding's key is `deps:<package>` for a vulnerable or deprecated package, or `deps-behind` for the one
+grouped finding about direct dependencies that are merely behind their latest version. Its evidence names the advisories, the patched range and the direct
+parents. Read `pnpm-workspace.yaml` before the first change: catalogs, overrides and release-age rules live there.
+
+### Fix step
+
+Work through the `deps:<package>` findings, worst severity first, then `deps-behind`. For a vulnerable or deprecated package take the first of these that
+clears it, and stop there:
+
+1. Update it inside the declared range (`pnpm update <package>`, with `-r` in a workspace; for a transitive package, its direct parent).
+2. Raise the direct dependency to the lowest version that is patched and not deprecated, in every manifest or catalog that declares it.
+3. For a vulnerable transitive package that no update of a parent fixes, add a pnpm override in `pnpm-workspace.yaml`, scoped to the vulnerable range
+   (`<package>@<vulnerable range>: <patched range>`).
+4. No such version exists: record it `skipped`, with that reason. Replacing a package by another is a person's decision.
+
+Every fix commits the manifest change and `pnpm-lock.yaml` together. Read the changelog of any major version you cross and adapt the code that uses the
+package; that code change is part of the fix.
+
+**Major upgrades** happen only when a fix above needs one, and the round's checks must pass with it. When they do not and the code cannot be adapted within
+the round, undo that upgrade and record the finding `skipped`, note `major upgrade breaks the checks: <what failed>`.
+
+**The grouped finding** (`deps-behind`) gets minor and patch updates only; the major ones in it are left for a person, and a high target is reachable without
+them. It is `addressed` when the round updated at least one of its packages, else `skipped`, note `only major updates left`. Its evidence shows at most ten
+packages: `pnpm outdated -r` lists them all.
+
+### Guardrails
+
+- A Critical stays with a person, as in every round: `skipped: needs a person`. Here that is a critical advisory in a production package.
+- Never add an `ignoreGhsas` entry, or any other audit exception, to raise the score: accepting a vulnerability is a person's decision.
+- Never remove a dependency to clear its finding. When nothing in the repo uses it, record the finding `skipped`, note `unused: a person can remove it`.
+- Never loosen the repo's install policy to make an update resolve: no lower `minimumReleaseAge`, no wider `allowBuilds`, no `--force`. Record the finding
+  `skipped` with what blocked it.
+- Edit `pnpm-lock.yaml` only through pnpm.
+
+### Done check
+
+Before the round's step 4, both hold:
+
+- `pnpm install --frozen-lockfile` succeeds.
+- A fresh check into a new state directory no longer files the key of any finding recorded `addressed`; `deps-behind` may still be filed, for the packages
+  left behind:
+
+      STATE=$(mktemp -d) && node "$CLAUDE_SKILL_DIR/../audit/dependencies.mjs" <worktree> --state "$STATE" --trusted
+
+  Its last line reads `dependencies: ran, <n> findings`, and `$STATE/dependencies.json` lists the keys. A key still filed: fix it further, or undo the fix
+  and record the finding `skipped` with why.
+
+When that run could not check (`dependencies: not checked: <cause>`), the fixes are unproven: end without round.json, naming the cause.

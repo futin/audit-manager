@@ -2542,6 +2542,16 @@ test("a session ending cleanly with no report keeps the reason: no valid round.j
   assert.doesNotMatch(loop.reason, /limit|ended with an error/);
 });
 
+test("a session that ends without a report by its own rule: the reason quotes its last line, which names the cause", async () => {
+  const s = setup();
+  const last = "Round ended without round.json: dependencies not checked: pnpm audit timed out";
+  const ended = { isError: false, apiError: null, apiErrorStatus: null, text: `Some earlier words.\n\n${last}\n`, resetsAt: null, limitType: null };
+  const loop = await drive(s, world(s, { sessions: [async () => ({ ended })] }));
+  assert.equal(loop.outcome, "failed");
+  assert.ok(loop.reason.includes(`; the session's last line: ${last}; worktree kept at `), loop.reason);
+  assert.doesNotMatch(loop.reason, /Some earlier words/);
+});
+
 test("a driver resumed while its loop.json still holds step.waitUntil: cleared before the replayed session", async () => {
   const s = resumable("session", { round: null, extra: { waitUntil: "2026-12-04T09:30:00.000Z" } });
   let seen = "unset";

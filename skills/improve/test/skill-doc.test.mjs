@@ -252,3 +252,31 @@ test("improve's SKILL.md names the prune and what keeps a worktree", () => {
   assert.match(improve, /loop\.mjs prune/);
   assert.match(improve, /worktree stays until/);
 });
+
+test("specialists.md has a ## dependencies section with exactly the four headings", () => {
+  const deps = section(specialists, "dependencies");
+  const headings = deps.split("\n").filter((l) => /^#{3,} /.test(l)).map((l) => l.replace(/^#+ /, "").trim());
+  assert.deepEqual(headings, ["Skill", "Fix step", "Guardrails", "Done check"]);
+});
+
+test("the dependencies section pins its fix order, the majors rule, the ignore rule and the done check", () => {
+  const deps = flat(section(specialists, "dependencies"));
+  const order = ["inside the declared range", "lowest version that is patched and not deprecated", "override in `pnpm-workspace.yaml`", "no such version"];
+  const at = order.map((needle) => deps.toLowerCase().indexOf(needle.toLowerCase()));
+  assert.ok(at.every((i) => i >= 0), `missing: ${order.filter((_, i) => at[i] < 0).join(", ")}`);
+  assert.deepEqual([...at].sort((a, b) => a - b), at);
+  assert.match(deps, /`deps-behind`[^]*minor and patch[^]*major[^]*person/i);
+  assert.match(deps, /`addressed` when[^.]*at least one[^.]*`skipped`/i);
+  assert.match(deps, /Never[^.]*`ignoreGhsas`/);
+  assert.match(deps, /Critical[^.]*person/i);
+  assert.ok(deps.includes("pnpm install --frozen-lockfile"));
+  assert.match(deps, /dependencies\.mjs[^]*new state directory/i);
+  assert.match(deps, /could not check[^]*without `?round\.json/i);
+});
+
+test("step 1 trusts both scripts, and a dependency check that could not run ends the round without round.json, naming the cause", () => {
+  const audit = section(round, "1. Audit");
+  const trust = audit.split("\n").find((l) => l.startsWith("| Trust"));
+  assert.ok(trust.includes("census.mjs") && trust.includes("dependencies.mjs"), "the trust row does not name both scripts");
+  assert.match(flat(audit), /`not checked: <cause>`[^.]*end without round\.json[^.]*cause/i);
+});

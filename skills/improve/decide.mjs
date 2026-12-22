@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { isMain, parseCli } from "../audit/cli.mjs";
+import { isScriptDim } from "../audit/dimensions.mjs";
 import { gitSafe } from "../audit/git.mjs";
 import { letterOf } from "../audit/grade.mjs";
 import { GRADED_STATUSES } from "../audit/run-schema.mjs";
@@ -16,9 +17,11 @@ const auditsOf = (repoDir) => path.join(repoDir, "audits");
 // With parallel loops this reuses less often: other loops' merges change the tree outside `audits/`.
 /**
  * The newest record's file name when it is a deep run that measured `dim`, its commit is an ancestor of HEAD and nothing inside `repoDir` outside its
- * `audits/` changed since, committed or not (tracked edits and untracked files count; paths outside a scoped `repoDir` do not); else null.
+ * `audits/` changed since, committed or not (tracked edits and untracked files count; paths outside a scoped `repoDir` do not); else null. Never for a
+ * script dimension: its answer changes with the package registry while the repo stays the same.
  */
 export function reusableRecord({ repoDir, dim }) {
+  if (isScriptDim(dim)) return null;
   const [newest] = listRunRecords(auditsOf(repoDir));
   if (!newest) return null;
   const { run } = newest;

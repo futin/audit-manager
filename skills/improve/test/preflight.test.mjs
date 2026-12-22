@@ -7,6 +7,7 @@ import { preflight, preflightMeasure } from "../preflight.mjs";
 import { identityOf } from "../../audit/identity.mjs";
 import { SCHEMA, writeLoop } from "../loop-state.mjs";
 import { LAUNCH_SCHEMA, launchFile, writeLaunch } from "../../audit/launch-record.mjs";
+import { applyRun } from "../../audit/state.mjs";
 
 function setup({ record = { state: { dims: { docs: { status: "measured" } } } }, registered = true } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "pf-"));
@@ -216,4 +217,16 @@ test("preflightMeasure: a repo with no CI checks refuses, allowAutoMerge as read
   const off = preflightMeasure(mbase(setup(), { runner: runner({ checks: NO_CI, autoMerge: false }) }));
   assert.match(off.refusal, /no CI checks/);
   assert.equal(off.allowAutoMerge, false);
+});
+
+test("a newest record whose dependency check could not run does not refuse a loop on dependencies; one that says it does not apply does", () => {
+  const measured = { runId: "20261203T100000Z-aaaa", dims: { run: ["dependencies"], skipped: [] }, dimensions: { dependencies: { score: 64, grade: "C", C: 0, I: 1, M: 4 } } };
+  const newest = (previous, reason) => {
+    const run = { runId: "20261204T100000Z-bbbb", dims: { run: [], skipped: [{ dim: "dependencies", reason }] }, dimensions: {} };
+    return { ...run, state: applyRun(previous, run) };
+  };
+  const refusal = (record) => preflight(base(setup({ record }), { dim: "dependencies" })).refusal;
+  assert.equal(refusal(newest(applyRun(null, measured), "not checked: pnpm audit timed out")), null);
+  assert.equal(refusal(newest(null, "not checked: untrusted checkout")), null);
+  assert.match(refusal(newest(null, "no pnpm project at the audited root")), /not-applicable/);
 });
