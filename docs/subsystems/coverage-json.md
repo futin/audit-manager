@@ -74,8 +74,8 @@ sides parse as JSON, share a `scope` and no run id is carried by two different r
 
 - **Folding a run in** (`applyRun` in `record.mjs`): each new entry replaces the old one for its (file, dimension), except that a `quick` entry never replaces
   a `deep` one that is still valid at the same version and template. Entries of a dimension that keeps a ledger are pruned to the files in its scope this run.
-- **Merging two ledgers** (`merge-ledger.mjs`): per (file, dimension), the entry whose `v` matches the merged tree wins, then the deeper tier, then the later
-  run date, then the larger run id; `runs` are unioned and unreferenced ones dropped; `lastFull` is the later of the two.
+- **Merging two ledgers** (`mergeLedgers` in `merge-rules.mjs`): per (file, dimension), the entry whose `v` matches the merged tree wins, then the deeper
+  tier, then the later run date, then the larger run id; `runs` are unioned and unreferenced ones dropped; `lastFull` is the later of the two.
 - **Bytes** (`serializeLedger`): keys sorted at every depth, one line per `runs` id and per `entries` path, trailing newline — so a git diff or merge stays
   per file.
 
@@ -86,6 +86,7 @@ sides parse as JSON, share a `scope` and no run id is carried by two different r
     - skills/audit/scope.mjs
     - skills/audit/seed-ledger.mjs
     - skills/audit/merge-ledger.mjs
+    - skills/audit/merge-rules.mjs
   kind: subsystem
   verified: 674fcdaea77e08a50db51724aa9822eddb097ac4
 -->

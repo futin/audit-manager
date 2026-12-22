@@ -39,8 +39,9 @@ function graph(roots) {
   return seen;
 }
 
-test("the import scan follows multi-line import lists (scope.mjs reaches census.mjs)", () => {
-  assert.ok(graph(["scope.mjs"]).has("census.mjs"));
+test("the import scan follows multi-line import lists (evidence.mjs imports evidence-journal.mjs)", () => {
+  assert.match(fs.readFileSync(path.join(SKILL_DIR, "evidence.mjs"), "utf8"), /^import \{\n[^}]*\n\} from "\.\/evidence-journal\.mjs";/m);
+  assert.ok(relativeImports("evidence.mjs").includes("evidence-journal.mjs"));
 });
 
 test("skill.ts loads exactly run-schema, dimensions, register, grade, report-name, state, launch-record and evidence-schema", () => {
@@ -78,8 +79,36 @@ test("docs-sync's md-links.mjs, which census and scope import, imports no skill 
   assert.deepEqual(relativeImports("../docs-sync/tools/md-links.mjs"), []);
 });
 
+test("source-paths.mjs imports only test-paths.mjs", () => {
+  assert.deepEqual(relativeImports("source-paths.mjs"), ["test-paths.mjs"]);
+});
+
+test("merge-rules.mjs reaches only git, ledger, audits-write and report-name", () => {
+  assert.deepEqual([...graph(["merge-rules.mjs"])].sort(), ["audits-write.mjs", "git.mjs", "ledger.mjs", "merge-rules.mjs", "report-name.mjs"]);
+});
+
+test("reconcile-land.mjs does not reach merge-ledger.mjs (no import cycle)", () => {
+  assert.ok(!graph(["reconcile-land.mjs"]).has("merge-ledger.mjs"));
+});
+
+test("the modules that run no census reach it through no static import; reconcile-land.mjs does (the scan is not blind)", () => {
+  for (const f of ["reconcile", "scope", "plan-facts", "next-plan", "record", "runjson", "seed-ledger", "evidence"]) {
+    assert.ok(!graph([`${f}.mjs`]).has("census.mjs"), `${f}.mjs reaches census.mjs`);
+  }
+  assert.ok(graph(["reconcile-land.mjs"]).has("census.mjs"));
+});
+
+test("the /improve driver reaches merge-rules.mjs and none of the census, scope, record, reads, report or checker code", () => {
+  const reached = graph(["../improve/loop.mjs"]);
+  for (const f of [
+    "census.mjs", "scope.mjs", "runjson.mjs", "checkpoint.mjs", "reads.mjs", "record.mjs", "evidence.mjs", "reconcile-land.mjs", "merge-ledger.mjs", "render-report.mjs",
+    "../docs-sync/tools/provenance.mjs", "../tests-sync/tools/tests-sync.mjs",
+  ]) assert.ok(!reached.has(f), `${f} reached: ${[...reached].join(", ")}`);
+  assert.ok(reached.has("merge-rules.mjs"));
+});
+
 const IMPROVE_DIR = path.join(SKILL_DIR, "..", "improve");
-const IMPROVE_AUDIT_IMPORTS = ["grade", "dimensions", "run-schema", "report-name", "cli", "git", "identity", "register", "launch-record", "reconcile-land", "state"].map((n) => `../audit/${n}.mjs`);
+const IMPROVE_AUDIT_IMPORTS = ["grade", "dimensions", "run-schema", "report-name", "cli", "git", "identity", "register", "launch-record", "merge-rules", "state"].map((n) => `../audit/${n}.mjs`);
 
 /** Every static `import … from` / `export … from` specifier of a source text, relative or bare. */
 const specifiers = (src) => [...src.matchAll(/^\s*(?:import|export)\b[^;]*?\bfrom\s*["']([^"']+)["']|^\s*import\s*["']([^"']+)["']/gm)].map((m) => m[1] ?? m[2]);
@@ -120,6 +149,13 @@ test("the only other ../audit/ module skills/improve loads is evidence.mjs, by a
 test("census.mjs no longer exports DIMENSIONS, GREP_DIMENSIONS or countLines", async () => {
   const keys = Object.keys(await import("../census.mjs"));
   for (const name of ["DIMENSIONS", "GREP_DIMENSIONS", "countLines"]) assert.ok(!keys.includes(name), name);
+});
+
+test("census.mjs exports none of the path and import predicates of source-paths.mjs", async () => {
+  const keys = Object.keys(await import("../census.mjs"));
+  for (const name of ["isSourceFile", "isDocPath", "isDocFile", "testStem", "sourceStem", "extractRelativeSpecifiers", "resolveRelativeImport"]) {
+    assert.ok(!keys.includes(name), name);
+  }
 });
 
 test("countLines: empty, one line, trailing newline, CRLF", () => {

@@ -1359,7 +1359,7 @@ test("knip output with a category turned off by the repo's knip config still ran
 
 // --- Task 2: line counting, LOC denominators, per-dimension deep scope ------------------------------------------------------------------------------
 
-import { isSourceFile, isDocFile } from "../census.mjs";
+import { isSourceFile, isDocFile } from "../source-paths.mjs";
 import { DIMENSIONS, GREP_DIMENSIONS } from "../dimensions.mjs";
 
 const GIT_ID = ["-c", "user.name=t", "-c", "user.email=t@t"];
@@ -1833,7 +1833,7 @@ test("docs-sync: the census finds its sibling checker when the skill is reached 
   assert.equal(JSON.parse(result.stdout).docs.plan.planned, 7);
 });
 
-import { extractRelativeSpecifiers, resolveRelativeImport } from "../census.mjs";
+import { extractRelativeSpecifiers, resolveRelativeImport } from "../source-paths.mjs";
 
 test("extractRelativeSpecifiers finds relative specifiers in from, side-effect, require and dynamic import forms, and only relative ones", () => {
   const src = [
