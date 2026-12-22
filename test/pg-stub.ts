@@ -72,6 +72,10 @@ export async function pgStub(reply: (text: string) => Reply) {
     statements,
     connections: () => connections,
     open: () => sockets.size,
+    /** Drops every connection, as a restarting server does. */
+    cut(): void {
+      for (const socket of sockets) socket.destroy();
+    },
     async close(): Promise<void> {
       for (const socket of sockets) socket.destroy();
       await new Promise((resolve) => server.close(resolve));

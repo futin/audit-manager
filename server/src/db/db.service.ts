@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger, Optional, type OnApplicationBootstrap, type OnApplicationShutdown } from '@nestjs/common';
 import type { Pool as PgPool } from 'pg';
 
+import { reason } from './errors';
 import { pgSql, type Sql } from './sql';
 import { SchemaError, bringUp, type Subsystem } from './subsystem';
 
@@ -21,7 +22,8 @@ type Entry = {
   subsystem: Subsystem;
   onReady?: (sql: Sql) => Promise<void>;
   status: DbStatus;
-  logged?: DbStatus;
+  /** The last line logged, as `ready` or status plus message. */
+  logged?: string;
   running?: Promise<DbStatus>;
 };
 
@@ -39,7 +41,7 @@ export function defaultSql(url: string, log: DbLog, limits: QueryLimits = QUERY_
   const { Pool } = require('pg') as { Pool: typeof PgPool };
   const pool = new Pool({ connectionString: url, max: 4, application_name: 'audit-manager', connectionTimeoutMillis: 5_000, ...limits });
   // An idle client losing its connection (the db restarting) is reported here; unhandled, it would crash the server.
-  pool.on('error', (err) => log.warn(`database connection lost: ${err.message}`));
+  pool.on('error', (err) => log.warn(`database connection lost: ${reason(err)}`));
   return pgSql(pool);
 }
 
@@ -130,7 +132,7 @@ export class DbService implements OnApplicationBootstrap, OnApplicationShutdown 
       if (entry.status !== 'ready') await entry.onReady?.(sql);
       this.setStatus(entry, 'ready', `${name} database is ready (${outcome})`);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = reason(err);
       // The hook's failure is never a verdict on the schema, whatever it throws.
       if (!verified && err instanceof SchemaError) this.setStatus(entry, 'unsupported-schema', `${name} database: ${message}`);
       else this.setStatus(entry, 'unavailable', `${name} database is unavailable, will retry: ${message}`);
@@ -138,11 +140,15 @@ export class DbService implements OnApplicationBootstrap, OnApplicationShutdown 
     return entry.status;
   }
 
-  /** Sets the status and logs it when it differs from the last one logged, so a database that stays down is reported once, not every pass. */
+  /**
+   * Sets the status and logs it when the status or its cause differs from the last one logged, so a database that stays down is reported once, not every
+   * pass. `ready` is logged once however it was reached: its message changes from the first pass to the next.
+   */
   private setStatus(entry: Entry, status: DbStatus, message: string): void {
     entry.status = status;
-    if (entry.logged === status) return;
-    entry.logged = status;
+    const line = status === 'ready' ? status : `${status} ${message}`;
+    if (entry.logged === line) return;
+    entry.logged = line;
     if (status === 'unsupported-schema') this.log.error(message);
     else if (status === 'unavailable') this.log.warn(message);
     else this.log.log(message);

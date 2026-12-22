@@ -108,6 +108,25 @@ describe('pgSql: the client a transaction holds', () => {
     expect(client.release).toHaveBeenCalledWith(undefined);
     expect(client.listenerCount('error')).toBe(0);
   });
+
+  it.each([
+    ['discards the client at once, with no ROLLBACK, after a read timeout', new Error('Query read timeout'), ['BEGIN', 'WORK']],
+    ['rolls back after a statement the server cancelled', Object.assign(new Error('canceling statement'), { code: '57014' }), ['BEGIN', 'WORK', 'ROLLBACK']]
+  ])('%s', async (_, failure, sent) => {
+    const texts: string[] = [];
+    const client = Object.assign(new EventEmitter(), {
+      release: jest.fn(),
+      query: async (text: string) => {
+        texts.push(text);
+        if (text === 'WORK') throw failure;
+        return { rows: [] };
+      }
+    });
+
+    await expect(pgSql({ connect: async () => client } as unknown as Pool).tx((t) => t.query('WORK'))).rejects.toBe(failure);
+    expect(texts).toEqual(sent);
+    expect(client.release).toHaveBeenCalledWith(failure);
+  });
 });
 
 describe('a database that is connected but does not answer', () => {
@@ -121,16 +140,18 @@ describe('a database that is connected but does not answer', () => {
     await stub.close();
   });
 
-  async function against(reply: (text: string) => Reply) {
+  async function against(reply: (text: string) => Reply, limits = LIMITS) {
     stub = await pgStub(reply);
-    const conn = (pool = defaultSql(stub.url, makeLog(), LIMITS));
+    const conn = (pool = defaultSql(stub.url, makeLog(), limits));
     const made = make({ query: conn.query, tx: conn.tx });
     made.service.register(ALPHA);
     made.service.onApplicationBootstrap();
     return made;
   }
+  // Bounded, so a condition that never holds fails the case instead of leaving a loop that keeps Jest from exiting.
   const until = async (done: () => boolean) => {
-    while (!done()) await new Promise((resolve) => setTimeout(resolve, 10));
+    for (let i = 0; i < 200 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(done()).toBe(true);
   };
 
   it('ends a pass as unavailable, drops the client, and tries again on a new one', async () => {
@@ -151,11 +172,14 @@ describe('a database that is connected but does not answer', () => {
     await until(() => stub.open() === 0);
   });
 
+  // The stub answers the cancellation at once, so a short limit there could only make a stalled runner fail the case.
+  const PATIENT = { statement_timeout: 30_000, query_timeout: 30_000 };
+
   it.each([
-    ['never answered', 'silent', 'Query read timeout'],
-    ['cancelled by statement_timeout', '57014', 'stub error 57014']
-  ])('is unavailable, not unsupported-schema, when a migration statement is %s', async (_, verdict, message) => {
-    const { service, log } = await against((text) => (text.startsWith('CREATE TABLE') ? verdict : 'ok'));
+    ['never answered', 'silent', 'Query read timeout', LIMITS],
+    ['cancelled by statement_timeout', '57014', 'stub error 57014', PATIENT]
+  ])('is unavailable, not unsupported-schema, when a migration statement is %s', async (_, verdict, message, limits) => {
+    const { service, log } = await against((text) => (text.startsWith('CREATE TABLE') ? verdict : 'ok'), limits);
 
     expect(await service.check('alpha')).toBe('unavailable');
     expect(log.warn).toHaveBeenCalledWith(expect.stringContaining(message));
@@ -172,6 +196,17 @@ describe('a database that is connected but does not answer', () => {
     expect(await service.check('alpha')).toBe('unavailable');
   });
 
+  it('survives an idle connection being cut, and says so', async () => {
+    stub = await pgStub(() => 'ok');
+    const log = makeLog();
+    pool = defaultSql(stub.url, log, PATIENT);
+    await pool.query('SELECT 1');
+
+    stub.cut();
+    await until(() => log.warn.mock.calls.length > 0);
+
+    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('database connection lost'));
+  });
 });
 
 it('limits a statement on the server, and waits a little longer for the answer', () => {
@@ -270,6 +305,42 @@ describe('DbService', () => {
     expect(log.warn).toHaveBeenCalledTimes(2);
     expect(log.log).toHaveBeenCalledTimes(1);
     expect(log.error).not.toHaveBeenCalled();
+  });
+
+  it('logs a new cause of the same status once, and the same cause again after ready', async () => {
+    let failure: Error | undefined = new Error('connection refused');
+    const failing: Sql = { query: sql.query, tx: (fn) => (failure ? Promise.reject(failure) : sql.tx(fn)) };
+    const { service, log } = boot(failing, {}, [ALPHA]);
+    const twice = async () => {
+      await service.check('alpha');
+      await service.check('alpha');
+    };
+
+    await twice();
+    failure = new Error('password authentication failed');
+    await twice();
+    failure = undefined;
+    await twice();
+    failure = new Error('password authentication failed');
+    await twice();
+
+    expect(log.warn.mock.calls.map(([line]) => String(line).split(': ').pop())).toEqual([
+      'connection refused',
+      'password authentication failed',
+      'password authentication failed'
+    ]);
+    expect(log.log).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['code', Object.assign(new AggregateError([], ''), { code: 'ECONNREFUSED' }), 'ECONNREFUSED'],
+    ['name', new AggregateError([], ''), 'AggregateError']
+  ])('gives the error %s as the reason when its message is empty', async (_, failure, shown) => {
+    const { service, log } = boot({ query: sql.query, tx: () => Promise.reject(failure) }, {}, [ALPHA]);
+
+    await service.check('alpha');
+
+    expect(log.warn).toHaveBeenCalledWith(`alpha database is unavailable, will retry: ${shown}`);
   });
 
   it('recovers a subsystem on the interval, with no caller', async () => {

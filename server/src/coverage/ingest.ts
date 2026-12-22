@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy, type OnModuleInit, Optional } from '@nestjs/common';
 
 import { DbService } from '../db/db.service';
+import { reason } from '../db/errors';
 import type { Sql } from '../db/sql';
 import { amHome } from '../paths';
 import { type EvidenceSchemaModule, SKILL, type Skill } from '../skill/skill';
@@ -400,7 +401,7 @@ export class IngestService implements OnModuleInit, OnApplicationBootstrap, OnMo
         else if (result === 'inserted' || result === 'upgraded' || result === 'unchanged') this.log.log(`evidence package ${name} ${result}`);
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = reason(err);
       if (this.logged.has(message)) return;
       this.logged.add(message);
       this.log.warn(`evidence ingest paused, will retry: ${message}`);

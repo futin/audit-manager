@@ -51,7 +51,7 @@ export const V1_COLUMNS: Columns = {
   rounds: [id('loop_id'), int('n'), id('e'), yes('reused'), yes('final'), txt('session_id')]
 };
 
-/** The version an adoption produces. Not the contract's: the runner runs no migration after an adoption, so a later number would skip them unnoticed. */
+/** The version the moved tables are at. Not the contract's: the runner runs the migrations after this one once the adoption is done. */
 const ADOPTED_VERSION = 2;
 
 type Relation = { name: string; kind: string };

@@ -201,6 +201,34 @@ describe('bringUp: adopt', () => {
     expect(await versions('beta')).toEqual([2]);
   });
 
+  /** BETA with one more migration than the adopted layout has. */
+  const later = (statement: string): Subsystem => ({
+    ...BETA,
+    version: 3,
+    migrations: [['SELECT 1/0'], ['SELECT 1/0'], [statement]],
+    expectedColumns: () => ({ ...BETA.expectedColumns(), items: [...BETA.expectedColumns().items, ['extra', 'text', true]] })
+  });
+  /** Moves in at version 1 or 2, building what that version holds. */
+  const moveInAt = (version: number) => async (t: Sql) => {
+    for (const statement of ['CREATE SCHEMA beta', ...BETA_1, ...(version === 2 ? BETA_2 : [])]) await t.query(statement);
+    await t.query('INSERT INTO beta.schema_version (version) VALUES ($1)', [version]);
+    return true;
+  };
+
+  it.each([1, 2])('runs the migrations past an adoption at version %i', async (at) => {
+    const subsystem = later('ALTER TABLE beta.items ADD COLUMN extra text');
+    const migrations = [BETA_1, at === 1 ? BETA_2 : ['SELECT 1/0'], subsystem.migrations[2]];
+
+    expect(await bringUp(sql, { ...subsystem, migrations, adopt: moveInAt(at) })).toBe('adopted');
+    expect(await versions('beta')).toEqual([3]);
+    expect(await columnsOf(sql, 'beta')).toEqual(subsystem.expectedColumns());
+  });
+
+  it('rolls the adoption back when a later migration fails', async () => {
+    await expect(bringUp(sql, { ...later('SELECT 1/0'), adopt: moveInAt(2) })).rejects.toThrow(/beta migration 3 failed/);
+    expect(await exists('beta')).toBe(false);
+  });
+
   it('runs the migrations when it returns false', async () => {
     expect(await bringUp(sql, { ...BETA, adopt: async () => false })).toBe('created');
     expect(await columnsOf(sql, 'beta')).toEqual(BETA.expectedColumns());

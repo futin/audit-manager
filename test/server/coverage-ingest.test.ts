@@ -691,6 +691,41 @@ describe('IngestService', () => {
     await stop();
   });
 
+  it('stopping waits for a scan in flight', async () => {
+    let reached!: () => void;
+    let release!: () => void;
+    const inserting = new Promise<void>((resolve) => (reached = resolve));
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const slow: Sql = {
+      query: (text, params) => sql.query(text, params),
+      tx: (fn) =>
+        sql.tx((t) =>
+          fn({
+            tx: t.tx,
+            query: async (text, params) => {
+              if (text.startsWith('INSERT INTO evidence.runs ')) {
+                reached();
+                await held;
+              }
+              return t.query(text, params);
+            }
+          })
+        )
+    };
+    const name = stageRun(E1);
+    const { db: database, service } = start({ env: { AM_PG_URL: 'postgres://unused' }, makeSql: () => slow }, { now });
+    await inserting;
+
+    let stopped = false;
+    const stopping = service.onModuleDestroy().then(() => (stopped = true));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(stopped).toBe(false);
+    release();
+    await stopping;
+    expect(existsSync(pendingDir(name))).toBe(false);
+    await database.onApplicationShutdown();
+  });
+
   it('a failing scan is logged once per distinct message until a scan succeeds, and the database stays ready', async () => {
     const warn = jest.fn();
     const linkPending = () => {

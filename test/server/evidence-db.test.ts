@@ -209,6 +209,11 @@ describe('public while evidence exists', () => {
     await rejects();
   });
 
+  it('refuses a guard of another shape, though it still holds 2', async () => {
+    await db.exec('ALTER TABLE public.schema_version ADD COLUMN note text');
+    await rejects();
+  });
+
   it('recreates a missing guard when public holds nothing else', async () => {
     await db.exec('DROP TABLE public.schema_version');
     expect(await bringUp(sql, evidence)).toBe('ready');

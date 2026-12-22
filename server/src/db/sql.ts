@@ -1,5 +1,7 @@
 import type { Pool, PoolClient } from 'pg';
 
+import { isReadTimeout } from './errors';
+
 export type Row = Record<string, unknown>;
 
 /**
@@ -44,7 +46,9 @@ export function pgSql(pool: Pool): Sql {
         return out;
       } catch (err) {
         broken = err instanceof Error ? err : new Error(String(err));
-        await client.query('ROLLBACK').catch(() => undefined);
+        // After a read timeout a ROLLBACK would only queue behind the unanswered statement and wait out a limit of its own; discarding the client ends the
+        // transaction.
+        if (!isReadTimeout(err)) await client.query('ROLLBACK').catch(() => undefined);
         throw err;
       } finally {
         client.off('error', ignore);

@@ -1,3 +1,4 @@
+import { isReadTimeout, reason } from './errors';
 import type { Sql } from './sql';
 
 export type Migration = readonly string[] | ((sql: Sql) => Promise<void>);
@@ -13,7 +14,10 @@ export type Subsystem = {
   migrations: readonly Migration[];
   /** The stored shape at `version`, the `schema_version` table included. */
   expectedColumns(): Columns;
-  /** Called only while the schema is absent: true = moved in at `version`, false = nothing to adopt, SchemaError = refuse. */
+  /**
+   * Called only while the schema is absent: true = moved in, its version row written (later migrations then run), false = nothing to adopt,
+   * SchemaError = refuse.
+   */
   adopt?(sql: Sql): Promise<boolean>;
   /** An extra condition on every pass; throws SchemaError. */
   check?(sql: Sql): Promise<void>;
@@ -69,10 +73,10 @@ async function answers(t: Sql): Promise<boolean> {
 }
 
 /**
- * A statement that ran out of time: cancelled by the server (SQLSTATE 57014) or given up on by `pg`, whose error carries only this message. Neither says
- * anything about the schema, and the probe below could not tell: it would be refused as aborted, or answered once a slow statement ends.
+ * A statement that ran out of time: cancelled by the server (SQLSTATE 57014) or given up on by `pg`. Neither says anything about the schema, and the probe
+ * below could not tell: it would be refused as aborted, or answered once a slow statement ends.
  */
-const timedOut = (err: unknown) => (err as { code?: unknown }).code === '57014' || (err as Error).message === 'Query read timeout';
+const timedOut = (err: unknown) => (err as { code?: unknown }).code === '57014' || isReadTimeout(err);
 
 /** Runs one step that changes the schema: a failing statement is a SchemaError naming the step, a lost connection or a timeout is rethrown as it is. */
 export async function changeStep(t: Sql, name: string, run: () => Promise<void>): Promise<void> {
@@ -80,7 +84,7 @@ export async function changeStep(t: Sql, name: string, run: () => Promise<void>)
     await run();
   } catch (err) {
     if (timedOut(err) || !(await answers(t))) throw err;
-    throw new SchemaError(`${name} failed: ${err instanceof Error ? err.message : String(err)}; nothing was changed`);
+    throw new SchemaError(`${name} failed: ${reason(err)}; nothing was changed`);
   }
 }
 
@@ -93,6 +97,12 @@ async function migrate(t: Sql, s: Subsystem, from: number): Promise<void> {
       else for (const statement of migration) await t.query(statement);
     });
   }
+}
+
+/** `migrate`, then the version row, which must already be there. */
+async function upgrade(t: Sql, s: Subsystem, from: number): Promise<void> {
+  await migrate(t, s, from);
+  await t.query(`UPDATE ${s.name}.schema_version SET version = $1`, [s.version]);
 }
 
 async function verify(t: Sql, s: Subsystem): Promise<void> {
@@ -110,7 +120,12 @@ async function verify(t: Sql, s: Subsystem): Promise<void> {
 async function change(t: Sql, s: Subsystem): Promise<'created' | 'adopted' | 'migrated' | 'ready'> {
   const schema = await t.query('SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1', [s.name]);
   if (!schema.rows.length) {
-    if (await s.adopt?.(t)) return 'adopted';
+    if (await s.adopt?.(t)) {
+      // Adoption lands at the version the old layout corresponds to, which may be behind the contract's.
+      const adopted = await storedVersion(t, s.name);
+      if (adopted < s.version) await upgrade(t, s, adopted);
+      return 'adopted';
+    }
     await t.query(`CREATE SCHEMA ${s.name}`);
     await migrate(t, s, 0);
     await t.query(`INSERT INTO ${s.name}.schema_version (version) VALUES ($1)`, [s.version]);
@@ -121,8 +136,7 @@ async function change(t: Sql, s: Subsystem): Promise<'created' | 'adopted' | 'mi
     throw new SchemaError(`the database has ${s.name} schema ${version}, newer than this server's ${s.version}; update the board, nothing was changed`);
   }
   if (version === s.version) return 'ready';
-  await migrate(t, s, version);
-  await t.query(`UPDATE ${s.name}.schema_version SET version = $1`, [s.version]);
+  await upgrade(t, s, version);
   return 'migrated';
 }
 
