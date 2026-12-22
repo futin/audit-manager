@@ -123,7 +123,8 @@ stopped, or the server run without Compose (`AM_PG_URL` unset), packages wait in
   the board (`docker compose up -d`), which moves the tables into `evidence`.
 
   Downgrading is not supported. An older server still boots against the newer database, but it refuses it as newer, so it ingests nothing and packages wait in
-  `pending/`, and it shows default settings. Settings saved there go to a new `settings.json`, which the newer board ignores.
+  `pending/`, and it shows default settings. Settings saved there go to a new `settings.json`, which the newer board does not read: once its database is ready
+  it renames that file over the earlier `settings.json.imported` copy.
 - **Troubleshooting.** Packages stay in `pending/`: the server or `db` is down, `AM_PG_URL` is unset, or an `upgrade-…` package waits for its run. A schema
   error in the server log names its subsystem (`evidence database: …` or `board database: …`): that schema was made by a newer version, is damaged or could not
   be migrated, or `public` holds more than the guard. The database is left as it is. Only that subsystem stops (`evidence` ingests nothing, `board` saves no

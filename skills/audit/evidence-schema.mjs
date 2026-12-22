@@ -9,7 +9,8 @@
 // in POSIX form, never absolute, and no string anywhere in a Batch may look like an absolute path. Missing facts are null. Line numbers, ordinals and
 // positions are 1-based and bounded; intervals are inclusive, lo ≤ hi.
 //
-// The tables live in the PostgreSQL schema EVIDENCE_SCHEMA. A change to the stored shape bumps SCHEMA_VERSION and appends a migration to MIGRATIONS.
+// The tables live in the PostgreSQL schema EVIDENCE_SCHEMA. A change to the stored shape bumps SCHEMA_VERSION and appends a migration to MIGRATIONS. Entry
+// 1 of MIGRATIONS is generated from the live TABLES and INDEXES, so the first change to them must first freeze entry 1's statements as they are now.
 // BATCH_SHAPE moves only when a batch table's columns change, because it is hashed into every stored digest. Changing the package format (manifest
 // fields, digest input) bumps PACKAGE_SCHEMA. A kind added later does not: a server that predates it rejects those packages as `unknown-kind`,
 // kept in rejected/ and re-queued by moving them back once the server is current (the `round` kind arrived this way).
@@ -295,6 +296,9 @@ export const GUARD_STATEMENTS = Object.freeze([
  * Entry n takes the schema from version n − 1 to n, in one transaction; the server creates the schema before the first and writes the version row after
  * the last. 1: the version table, the tables parents first, the indexes and the guard. 2 is empty: version 2 marks the move of the same tables out of
  * `public`, which the server does itself for a database that holds them there.
+ *
+ * Entry 1 is generated from the live TABLES and INDEXES: before the first change to them, freeze its statements as they are now. Otherwise a new database
+ * gets the new shape from entry 1, and the migration appended for it fails.
  */
 export const MIGRATIONS = Object.freeze([
   Object.freeze([
