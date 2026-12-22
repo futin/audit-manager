@@ -756,7 +756,7 @@ function runCli(argv) {
 
   // The plan is read before anything else: a malformed contract halts loudly
   // (exit 2) rather than silently downgrading the repo to advisory mode.
-  let plan = null
+  let plan
   try {
     plan = readPlan(repo)
   } catch (e) {
@@ -770,7 +770,10 @@ function runCli(argv) {
     return 2
   }
 
-  const docs = trackedDocs(repo)
+  // One snapshot, printed: a second look at any of it would repeat the git and link work. It also lists planned docs without a stamp; those are not
+  // tracked, and only the budget section reports them.
+  const snap = snapshot(repo)
+  const docs = snap.docs.filter((d) => d.state !== 'untracked')
   if (docs.length === 0 && !plan) {
     console.log('no docs carry a docs-sync block — nothing is tracked yet')
     return 0
@@ -782,34 +785,31 @@ function runCli(argv) {
     : 'plan: none (legacy mode — layout checks advisory)'
   console.log(`docs-sync — ${docs.length} doc(s) tracked, ${planNote}\n`)
   for (const doc of docs) {
-    const status = statusOf(repo, doc)
-    console.log(`${doc.path.padEnd(width)}  ${status.state}`)
-    if (status.state === 'stale') {
-      console.log(`${' '.repeat(width)}  baseline ${doc.meta.verified.slice(0, 7)}`)
-      for (const file of status.changed) console.log(`${' '.repeat(width)}  changed: ${file}`)
+    console.log(`${doc.path.padEnd(width)}  ${doc.state}`)
+    if (doc.state === 'stale') {
+      console.log(`${' '.repeat(width)}  baseline ${doc.verified.slice(0, 7)}`)
+      for (const file of doc.changed) console.log(`${' '.repeat(width)}  changed: ${file}`)
     }
-    if (status.state === 'unstamped') {
-      console.log(`${' '.repeat(width)}  sources: ${doc.meta.sources.join(', ')}`)
+    if (doc.state === 'unstamped') {
+      console.log(`${' '.repeat(width)}  sources: ${doc.sources.join(', ')}`)
     }
-    if (status.state === 'baseline-missing') {
-      console.log(`${' '.repeat(width)}  baseline ${doc.meta.verified} is not an ancestor of HEAD`)
+    if (doc.state === 'baseline-missing') {
+      console.log(`${' '.repeat(width)}  baseline ${doc.verified} is not an ancestor of HEAD`)
     }
   }
 
-  const layout = [...kindViolations(docs, plan), ...(plan ? planDrift(repo, plan, docs) : [])]
-  if (layout.length) {
-    console.log(`\nlayout: ${layout.length} violation(s)`)
-    for (const l of layout) console.log(`  ${l}`)
+  if (snap.violations.length) {
+    console.log(`\nlayout: ${snap.violations.length} violation(s)`)
+    for (const l of snap.violations) console.log(`  ${l}`)
   }
 
-  const overlaps = overlapWarnings(docs, plan)
-  if (overlaps.length) {
-    console.log(`\noverlap: ${overlaps.length} warning(s)`)
-    for (const o of overlaps) console.log(`  ${o}`)
+  if (snap.overlaps.length) {
+    console.log(`\noverlap: ${snap.overlaps.length} warning(s)`)
+    for (const o of snap.overlaps) console.log(`  ${o}`)
   }
 
-  // The same measure the snapshot reports; informational only, so it never reaches the exit code.
-  const over = (plan ? snapshot(repo).docs : []).filter((d) => d.overBudget)
+  // Informational only, so it never reaches the exit code.
+  const over = snap.docs.filter((d) => d.overBudget)
   if (over.length) {
     console.log(`\nbudget: ${over.length} over`)
     for (const d of over) {
@@ -818,9 +818,7 @@ function runCli(argv) {
     }
   }
 
-  const dead = docs.flatMap((doc) =>
-    checkLinks(repo, doc.path, doc.text).map((d) => ({ ...d, doc: doc.path })),
-  )
+  const dead = docs.flatMap((doc) => doc.deadLinks.map((d) => ({ ...d, doc: doc.path })))
   if (dead.length) {
     console.log(`\nlinks: ${dead.length} dead`)
     for (const d of dead) console.log(`  ${d.doc}:${d.line} -> ${d.target} (${d.reason})`)
@@ -829,7 +827,7 @@ function runCli(argv) {
   // Legacy contract unchanged: without a plan only dead links fail the run.
   // A plan file is the opt-in that gives layout violations teeth.
   if (dead.length) return 1
-  if (plan && layout.length) return 1
+  if (plan && snap.violations.length) return 1
   return 0
 }
 
