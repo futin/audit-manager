@@ -112,6 +112,8 @@ const cells = (row: HTMLElement) =>
     copy.querySelectorAll('[role="tooltip"]').forEach((tip) => tip.remove());
     return copy.textContent;
   });
+/** The bold figures of a row's cells. */
+const boldCells = (row: HTMLElement) => within(row).getAllByRole('cell').flatMap((c) => [...c.querySelectorAll('b')].map((b) => b.textContent));
 const chip = async (label: string) => within(await region('Files')).getByRole('button', { name: new RegExp(`^${label} `) });
 const paths = async () => (await loadedRows()).map((r) => within(r).getByRole('link').textContent);
 const select = (name: string) => screen.findByRole('combobox', { name }) as Promise<HTMLSelectElement>;
@@ -171,6 +173,8 @@ describe('reads-complete', () => {
     expect(cells(rows[1]).slice(6)).toEqual(['fe-be · 1 +1', 'read', 'skipped +1']);
     const list = await region('Files');
     expect(text(list)).toContain('530 in the list');
+    // The list's header names no sort: the arrow on the column does.
+    expect(text(list)).not.toContain('repeats first');
     expect(text(list)).toContain('100 of 530');
     const chips = within(list).getAllByRole('button', { pressed: false }).map((b) => text(b));
     expect(chips).toEqual([
@@ -180,6 +184,28 @@ describe('reads-complete', () => {
     expect(within(rows[0]).getByRole('link')).toHaveAttribute(
       'href', `#/r/${ID}/run/${RUN}/reads/file?v=7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44%3A1`
     );
+  });
+
+  it('bolds the figures of the column the list is sorted by, and no other', async () => {
+    open('reads-complete');
+    expect(boldCells((await loadedRows())[0])).toEqual(['1,760']);
+    cleanup();
+    open('reads-complete', { query: 'sort=calls' });
+    expect(boldCells((await loadedRows())[0])).toEqual(['22']);
+    cleanup();
+    open('reads-complete', { query: 'sort=path' });
+    expect(boldCells((await loadedRows())[0])).toEqual([]);
+  });
+
+  it('draws “+ retries” and “+ verification” as chips that are still checkboxes, ringed while on', async () => {
+    open('reads-complete');
+    for (const name of ['+ retries', '+ verification']) {
+      const box = await screen.findByRole('checkbox', { name });
+      expect(box.closest('label')).toHaveClass('chip', 'cv-chip');
+      expect(box.closest('label')).not.toHaveClass('on');
+    }
+    click(await screen.findByRole('checkbox', { name: '+ retries' }));
+    await waitFor(async () => expect((await screen.findByRole('checkbox', { name: '+ retries' })).closest('label')).toHaveClass('on'));
   });
 
   it('draws one card per dimension with plan, bar, observed beside ledger credit, shards and the parent session', async () => {
@@ -249,6 +275,8 @@ describe('reads-incomplete', () => {
     open('reads-incomplete');
     const bugs = await card('bugs');
     expect(text(bugs)).toContain('1 without trace');
+    // Lost evidence leads the card's pills.
+    expect([...bugs.querySelectorAll('.pill')].map((p) => p.textContent)).toEqual(['1 without trace', '3 not read']);
     expect(text(bugs)).toContain('≥ 9,233 linesobserved');
     expect(text(await card('architecture'))).not.toContain('≥');
     click(within(bugs).getByRole('button', { name: '3 · no transcript' }));
@@ -720,7 +748,21 @@ describe('the edges of one audit’s page', () => {
       Object.assign(db, { shards: [], uniqueLines: 0 });
     });
     open('reads-incomplete', { answer: summaries(lost) });
-    expect(text(await card('db'))).toContain('≥ 0 linesobserved');
+    const db = await card('db');
+    expect(text(db)).toContain('≥ 0 linesobserved');
+    expect(within(db).getByRole('link', { name: 'Session ›' })).toBeInTheDocument();
+  });
+
+  it('a dispatched dimension with no shards and no files read an exact 0 lines, with no session to open', async () => {
+    const empty = changed('reads-incomplete', (s) => {
+      const db = s.dimensions.find((d) => d.dim === 'db')!;
+      Object.assign(db, { dispatchState: 'dispatched', shards: [], files: 0, units: 0, uniqueLines: 0 });
+    });
+    open('reads-incomplete', { answer: summaries(empty) });
+    const db = await card('db');
+    expect(text(db)).toContain('0 linesobserved');
+    expect(text(db)).not.toContain('≥');
+    expect(within(db).queryByRole('link', { name: 'Session ›' })).not.toBeInTheDocument();
   });
 
   it('a failed unfiltered summary says why where the cards go', async () => {

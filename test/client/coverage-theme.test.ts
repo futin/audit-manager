@@ -64,6 +64,56 @@ describe.each(THEMES)('%s read-frequency tokens', (theme) => {
   });
 });
 
+const coverageCss = read('client/src/views/Coverage/Coverage.css');
+const readsCss = read('client/src/views/Coverage/Reads.css');
+/** The declarations of the rule with exactly this selector. */
+const rule = (css: string, selector: string) => new RegExp(`(?:^|\\n)${selector.replace(/[.\[\]()*+?^$|:]/g, '\\$&')} \\{([^}]*)\\}`).exec(css)?.[1] ?? '';
+const uses = (body: string, property: string) => new RegExp(`(?<![-a-z])${property}: var\\((--[a-z0-9-]+)\\)`).exec(body)?.[1];
+
+/** `color-mix(in srgb, ink 8%, under)`, the code chip's tint. */
+const mix = (top: string, under: string, share: number) =>
+  '#' + [1, 3, 5].map((i) => Math.round(parseInt(top.slice(i, i + 2), 16) * share + parseInt(under.slice(i, i + 2), 16) * (1 - share)).toString(16).padStart(2, '0')).join('');
+
+describe.each(THEMES)('%s code chip', (theme) => {
+  it('is readable on its own tint, over the paper and the board', () => {
+    const set = tokens(theme);
+    const hex = (name: string) => {
+      let value = set.get(name)!;
+      while (value.startsWith('var(')) value = set.get(value.slice(4, -1))!;
+      return value;
+    };
+    const ink = uses(rule(coverageCss, '.cv-code'), 'color');
+    expect(ink).toBe('--ink');
+    for (const paper of ['--strip', '--board']) expect(contrast(hex(ink!), mix(hex('--ink'), hex(paper), 0.08))).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+it('dims the census-only card by its border and ground, leaving its muted text readable in daylight', () => {
+  const card = rule(readsCss, '.rd-card.census');
+  expect(card).toContain('background: transparent');
+  expect(card).toContain('border-style: dashed');
+  expect(card).not.toContain('opacity');
+  const set = tokens('daylight');
+  // The muted line stands on the page's own ground.
+  expect(contrast(set.get('--ink3')!, set.get('--board')!)).toBeGreaterThanOrEqual(4.5);
+});
+
+it('keeps the chips of these pages at the board’s size, and a disabled one looking it', () => {
+  const height = Number(/(?<![-a-z])height: (\d+)px/.exec(rule(coverageCss, '.cv .cv-chip'))?.[1]);
+  expect(height).toBe(26);
+  expect(rule(coverageCss, '.cv-chip:disabled')).toContain('opacity');
+});
+
+it('draws a red signal count in ink and lays an open shard out four across at most', () => {
+  expect(uses(rule(readsCss, '.rd-sig .pill.r'), 'color')).toBe('--ink');
+  expect(rule(readsCss, '.rd-shard .rd-kv')).toContain('25% - 12px');
+});
+
+it('gives the reads list the narrow strip and tight cells that keep its nine columns in the card at 1280', () => {
+  expect(rule(readsCss, ".cv[data-view='reads'] .cv-strip")).toContain('width: 145px; min-width: 130px');
+  expect(rule(readsCss, ".cv[data-view='reads'] .cv-table th, .cv[data-view='reads'] .cv-table td")).toContain('padding-left: 5px; padding-right: 5px');
+});
+
 it('takes every viewer colour from a token', () => {
   expect(read('client/src/views/Coverage/LineExplorer.css')).not.toMatch(/#[0-9a-f]{3,8}\b|\brgba?\(|\bhsl\(/i);
 });

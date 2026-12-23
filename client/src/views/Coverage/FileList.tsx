@@ -169,10 +169,12 @@ type Props = {
   unknown: boolean;
   /** What the total counts when nothing narrows the list. */
   whole?: string;
+  /** The header also says the sort in words. */
+  sortWords?: boolean;
 };
 
 /** The flat, searchable, sortable, paged files list, shared by Coverage and Run › Reads; the caller gives the columns, the chips and the sort. */
-export function FileList({ columns, chips, picker, signal, onSignal, sort, onSort, q, onSearch, narrowed, page, problem, loadingMore, onMore, unknown, whole = 'in scope' }: Props) {
+export function FileList({ columns, chips, picker, signal, onSignal, sort, onSort, q, onSearch, narrowed, page, problem, loadingMore, onMore, unknown, whole = 'in scope', sortWords = true }: Props) {
   const shown = signal === undefined ? columns : [...columns.filter((c) => !c.strip), WHY];
   const items = page?.items ?? [];
   const left = page ? page.total - items.length : 0;
@@ -183,7 +185,8 @@ export function FileList({ columns, chips, picker, signal, onSignal, sort, onSor
         <span className="cv-pt">Files</span>
         {page && (
           <span className="sm muted">
-            {count(page.total)} {match ? 'match' : whole} · {SORT_WORDS[sort]}
+            {count(page.total)} {match ? 'match' : whole}
+            {sortWords && ` · ${SORT_WORDS[sort]}`}
           </span>
         )}
         <span className="cv-sp" />
@@ -227,7 +230,7 @@ export function FileList({ columns, chips, picker, signal, onSignal, sort, onSor
                 <tr key={file.fileKey}>
                   {shown.map((c) => (
                     <td key={c.head} className={c.right ? 'r' : undefined}>
-                      {c.cell(file)}
+                      {c.right && c.sort === sort ? <b>{c.cell(file)}</b> : c.cell(file)}
                     </td>
                   ))}
                 </tr>

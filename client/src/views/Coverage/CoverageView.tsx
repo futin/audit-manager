@@ -192,9 +192,9 @@ function ByDimension({ current, runs, picked, onPick, today }: { current: Covera
                 );
               const run = byId.get(d.runId!);
               return (
-                <tr key={d.dim} className={picked === d.dim ? 'sel' : undefined}>
+                <tr key={d.dim}>
                   <td>
-                    <button type="button" className="cv-link" aria-pressed={picked === d.dim} onClick={() => onPick(d.dim)}>
+                    <button type="button" className={picked === d.dim ? 'chip cv-chip on' : 'cv-link'} aria-pressed={picked === d.dim} onClick={() => onPick(d.dim)}>
                       {d.dim}
                     </button>
                   </td>
@@ -374,7 +374,7 @@ export function CoverageView({ rows, rowId, query, next = false, file, today = t
     pathColumn((f) => routeHref({ view: 'coverage-file', rowId, dim, signal, sort, q, v: f.fileKey })),
     stripColumn,
     { head: 'Lines', sort: 'lines', right: true, cell: (f) => (f.lines === null ? '–' : count(f.lines)) },
-    { head: 'Read', sort: 'coverage', right: true, cell: (f) => <b>{percent(f.coverage, f.evidence === 'partial')}</b> },
+    { head: 'Read', sort: 'coverage', right: true, cell: (f) => percent(f.coverage, f.evidence === 'partial') },
     { head: bound ? 'No read' : 'Never read', right: true, cell: (f) => (f.lines === null ? '–' : count(f.lines - f.uniqueLines)) },
     { head: 'Audits', right: true, cell: (f) => count(f.runs) },
     { head: 'Next', cell: (f) => <Decision entries={f.next} dim={dim} words={(e) => e.bucket ?? '–'} /> }

@@ -15,7 +15,7 @@ export function readsColumns(href: (file: FileRow) => string, dim: string | unde
     pathColumn(href),
     stripColumn,
     { head: 'Lines', sort: 'lines', right: true, cell: (f) => (f.lines === null ? '–' : count(f.lines)) },
-    { head: 'Coverage', sort: 'coverage', right: true, cell: (f) => <b>{percent(f.coverage, f.evidence === 'partial')}</b> },
+    { head: 'Coverage', sort: 'coverage', right: true, cell: (f) => percent(f.coverage, f.evidence === 'partial') },
     { head: 'Calls', sort: 'calls', right: true, cell: (f) => count(f.calls) },
     { head: 'Repeats', sort: 'repeats', right: true, cell: (f) => count(f.repeated) },
     { head: 'Plan', cell: (f) => <Decision entries={f.plan} dim={dim} words={planWords} tip={(e) => `${e.dim}: ${e.bucket ?? '–'}`} /> },

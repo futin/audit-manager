@@ -90,11 +90,11 @@ export function ReadsFilters({ rowId, runId, query, dimensions, go }: Props) {
           <option value="both">both</option>
         </select>
       </label>
-      <label className="rd-check sm">
+      <label className={`chip cv-chip rd-check${attempts ? ' on' : ''}`}>
         <input type="checkbox" checked={attempts === true} onChange={(e) => toggle('attempts', e.target.checked)} />
         + retries
       </label>
-      <label className="rd-check sm">
+      <label className={`chip cv-chip rd-check${verification ? ' on' : ''}`}>
         <input type="checkbox" checked={verification === true} onChange={(e) => toggle('verification', e.target.checked)} />
         + verification
       </label>

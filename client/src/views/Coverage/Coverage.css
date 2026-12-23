@@ -10,7 +10,7 @@
 .cv-col { display: flex; flex-direction: column; gap: 8px; min-width: 0 }
 .cv-link { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: inherit; cursor: pointer }
 .cv-link.u { text-decoration: underline; text-underline-offset: 3px }
-.cv-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; background: color-mix(in srgb, var(--ink) 8%, transparent); padding: 1px 5px; border-radius: 5px }
+.cv-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; background: color-mix(in srgb, var(--ink) 8%, transparent); padding: 1px 5px; border-radius: 5px; color: var(--ink) }
 .cv .dot.cv-amber { background: var(--amber-solid) }
 
 .cv-share { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px }
@@ -37,13 +37,19 @@
 .cv-table tr.sel > td { background: var(--strip-hi) }
 .cv-dims td:nth-child(2) { width: 100%; min-width: 180px }
 .cv-dims .bar { width: 100% }
+/* On a phone the bar gives way, so that the share beside it stays in sight; the columns after it scroll. */
+@media (max-width: 700px) {
+  .cv-dims td:nth-child(2) { min-width: 56px }
+}
 .cv-sort { background: none; border: 0; padding: 0; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; cursor: pointer }
 .cv-sort.on { color: var(--ink) }
 .cv-path > a { display: inline-block; max-width: 460px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom }
 
 .cv-search { height: 32px; width: 240px; max-width: 100%; border: 1px solid var(--hairline2); border-radius: 10px; padding: 0 10px; font-size: 13px; background: var(--strip); color: var(--ink) }
 .cv-chips { display: flex; flex-wrap: wrap; gap: 6px }
-.cv-chip { height: 28px; padding: 0 10px; font-size: 12.5px; color: var(--ink); cursor: pointer }
+/* Under .cv, to outrank the shell's .chip whichever stylesheet loads last. */
+.cv .cv-chip { height: 26px; padding: 0 9px; border-radius: 8px; font-size: 12px; color: var(--ink); cursor: pointer }
+.cv-chip:disabled { opacity: .5; cursor: default }
 .cv-chip.on { border-color: var(--ink); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 8%, transparent) }
 .cv-chip select { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer }
 .cv-n { font-size: 11px; font-weight: 700; color: var(--ink3) }

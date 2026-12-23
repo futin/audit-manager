@@ -268,6 +268,7 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, file,
         onSearch={(next) => window.location.replace(address({ q: next }))}
         narrowed={false}
         whole="in the list"
+        sortWords={false}
         page={files.data}
         problem={
           files.error ? (

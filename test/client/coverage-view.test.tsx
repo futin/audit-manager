@@ -57,9 +57,10 @@ function Page({ row }: { row: RowSummary }) {
   return <CoverageView rows={[row]} rowId={ID} query={route.view === 'coverage' ? route : {}} today={TODAY} />;
 }
 
-function open(id: string, opts: Parameters<typeof serve>[1] & { row?: RowSummary } = {}) {
+function open(id: string, opts: Parameters<typeof serve>[1] & { row?: RowSummary; query?: string } = {}) {
   const frame = loadFrame(id);
-  window.location.hash = `#/r/${ID}/coverage${frame.query ? `?${frame.query}` : ''}`;
+  const query = opts.query ?? frame.query;
+  window.location.hash = `#/r/${ID}/coverage${query ? `?${query}` : ''}`;
   const api = serve(frame, opts);
   const view = render(<Page row={opts.row ?? okRow()} />);
   // A further audit of the repo, as the rows refetch brings it: what makes the page ask again.
@@ -148,6 +149,8 @@ describe('coverage-now', () => {
     expect(cells(print).slice(2, 6)).toEqual(['310', '0%', '310', '0']);
     expect(cells(print)[6]).toContain('unread');
     expect(cells(print)[6]).toContain('+2');
+    // The list is sorted by Read, so its figures are the bold ones.
+    expect([...print.querySelectorAll('b')].map((b) => b.textContent)).toEqual(['0%']);
     const more = within(print).getByText('+2');
     // The tooltip's numbers are reachable from the keyboard too.
     expect(more).toHaveAttribute('tabindex', '0');
@@ -160,6 +163,12 @@ describe('coverage-now', () => {
     for (const word of ['never read', 'once', '2–3×', '4–9×', '10×+']) expect(within(files).getByRole('list', { name: 'Line bands' })).toHaveTextContent(word);
     expect(within(files).getByRole('list', { name: 'Line bands' })).not.toHaveTextContent('unknown');
     expect(api.coverage()).toHaveLength(2);
+  });
+
+  it('bolds the column the list is sorted by, whichever it is', async () => {
+    open('coverage-now', { query: 'sort=lines' });
+    const print = await rowFor('client/src/views/Board/BoardPrint.tsx');
+    expect([...print.querySelectorAll('b')].map((b) => b.textContent)).toEqual(['310']);
   });
 
   it('appends the next page, keeping what was loaded', async () => {

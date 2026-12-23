@@ -84,7 +84,7 @@ function Card({ row, query, lowerBound, picked, onPick, parentSession, agentsUrl
   const [open, setOpen] = useState<number | null>(null);
   if (row.censusOnly)
     return (
-      <article className="pane rd-card" aria-label={row.dim}>
+      <article className="pane rd-card census" aria-label={row.dim}>
         <b>{row.dim}</b>
         <p className="sm muted">Census only: no auditor reads this dimension here.</p>
       </article>
@@ -92,8 +92,10 @@ function Card({ row, query, lowerBound, picked, onPick, parentSession, agentsUrl
   const missed = row.shards.reduce((sum, s) => sum + (s.missedTargets ?? 0), 0);
   const without = row.shards.filter(untraced).length;
   const shard = row.shards.find((s) => s.k === open);
-  // Dispatched with no shard rows, a dimension has no trace to check: in a run with transcripts missing, its count may be short.
-  const atLeastSome = without > 0 || (lowerBound && row.shards.length === 0 && row.dispatchState === 'dispatched');
+  // Nothing to read and no shard: the count is exact, and there is no session to look into.
+  const nothing = row.shards.length === 0 && row.files === 0;
+  // Dispatched with files but no shard rows, a dimension has no trace to check: in a run with transcripts missing, its count may be short.
+  const atLeastSome = without > 0 || (lowerBound && !nothing && row.shards.length === 0 && row.dispatchState === 'dispatched');
   return (
     <article className={`pane rd-card${picked ? ' on' : ''}${shard ? ' wide' : ''}`} aria-label={row.dim}>
       <div className="rd-row">
@@ -101,8 +103,8 @@ function Card({ row, query, lowerBound, picked, onPick, parentSession, agentsUrl
           {row.dim}
         </button>
         <span className="cv-sp" />
-        {missed > 0 && <span className="pill a">{count(missed)} not read</span>}
         {without > 0 && <span className="pill r">{count(without)} without trace</span>}
+        {missed > 0 && <span className="pill a">{count(missed)} not read</span>}
       </div>
       <div className="cv-col">
         <span className="sm">
@@ -138,9 +140,11 @@ function Card({ row, query, lowerBound, picked, onPick, parentSession, agentsUrl
           </>
         )}
         <span className="cv-sp" />
-        <SessionLink base={agentsUrl} id={parentSession}>
-          Session ›
-        </SessionLink>
+        {!nothing && (
+          <SessionLink base={agentsUrl} id={parentSession}>
+            Session ›
+          </SessionLink>
+        )}
       </div>
       {shard && <ShardFacts shard={shard} query={query} agentsUrl={agentsUrl} />}
     </article>

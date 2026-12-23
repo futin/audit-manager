@@ -2,9 +2,13 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import type { LocalSource, Picked } from './useLocalSource';
 import type { SourceAnswer } from './useSource';
 
-const SOURCE_WORDS: Record<string, (commit: string | null) => string> = {
+const SOURCE_WORDS: Record<string, (commit: string | null) => ReactNode> = {
   'not-mounted': () => 'This repo is not mounted where the board runs, so its code cannot be shown.',
-  'commit-missing': (commit) => `${commit ? `Commit ${commit}` : 'The audited commit'} is not in this repo any more, so its code cannot be shown.`,
+  'commit-missing': (commit) => (
+    <>
+      {commit ? <>Commit <code className="cv-code">{commit}</code></> : 'The audited commit'} is not in this repo any more, so its code cannot be shown.
+    </>
+  ),
   mismatch: () => 'The code at this commit is not what the auditors read, so it is not shown.',
   'too-large': () => 'This file is over 2 MB, so its code is not shown.',
   binary: () => 'This file is not text, so its code is not shown.',

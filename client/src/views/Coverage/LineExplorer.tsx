@@ -233,10 +233,11 @@ function Viewer({ rowId, runId, filters, at, href, runs, commit, refresh, today,
 
   const unread = useMemo(() => passages(bands, (n) => n === 0), [bands]);
   const reread = useMemo(() => passages(bands, (n) => n !== null && n > 1), [bands]);
+  // A jump is greyed when the whole file has no such line (an unknown one is not unread), wherever the reader stands.
   const jumps = [
-    { label: '↑ unread', to: () => [...unread].reverse().find((l) => l < (cursor ?? whole)) },
-    { label: '↓ unread', to: () => unread.find((l) => l > (cursor ?? whole - 1)) },
-    { label: '↓ re-read', to: () => reread.find((l) => l > (cursor ?? whole - 1)) }
+    { label: '↑ unread', in: unread, to: () => [...unread].reverse().find((l) => l < (cursor ?? whole)) },
+    { label: '↓ unread', in: unread, to: () => unread.find((l) => l > (cursor ?? whole - 1)) },
+    { label: '↓ re-read', in: reread, to: () => reread.find((l) => l > (cursor ?? whole - 1)) }
   ];
 
   // The box says what is selected, however it was selected, until something else is typed in it.
@@ -367,12 +368,13 @@ function Viewer({ rowId, runId, filters, at, href, runs, commit, refresh, today,
         <div className="cv-title">
           {backLink}
           <h2 className="mono lx-path">{file.path}</h2>
+          {uncertain && <span className="pill a">version not confirmed</span>}
           <span className="cv-sp" />
-          <span className="xs muted">
-            {uncertain ? 'version not confirmed' : copy !== null ? 'code from your copy' : (
-              <>code at {short ? <>commit <span className="mono">{short}</span></> : 'the audited commit'}</>
-            )}
-          </span>
+          {!uncertain && (
+            <span className="xs muted">
+              {copy !== null ? 'code from your copy' : <>code at {short ? <>commit <span className="mono">{short}</span></> : 'the audited commit'}</>}
+            </span>
+          )}
         </div>
         <div className="lx-bar sm">
           <span><b>{count(lines)}</b> {lines === 1 ? 'line' : 'lines'}</span>
@@ -404,7 +406,7 @@ function Viewer({ rowId, runId, filters, at, href, runs, commit, refresh, today,
                 key={jump.label}
                 type="button"
                 className="chip cv-chip"
-                disabled={loading}
+                disabled={loading || jump.in.length === 0}
                 onClick={() => {
                   const line = jump.to();
                   if (line !== undefined) goTo(line);

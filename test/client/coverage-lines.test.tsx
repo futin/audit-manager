@@ -1002,6 +1002,27 @@ describe('the rail and the jumps', () => {
     await waitFor(() => expect(hashParams().line).toBe('26'));
   });
 
+  const jump = (name: string) => screen.getByRole('button', { name });
+
+  it('greys a jump the whole file has nowhere to go to: unknown lines are not unread', async () => {
+    fromReads(fileFrame([band(1, 10, 2), band(11, 20, null), band(21, 40, 3)], 40, {
+      evidence: { state: 'partial', missingShards: [{ runId: RUN, dim: 'bugs', shard: 3 }], missingRuns: [] }
+    }));
+    await drawn();
+    expect(jump('↑ unread')).toBeDisabled();
+    expect(jump('↓ unread')).toBeDisabled();
+    expect(jump('↓ re-read')).toBeEnabled();
+  });
+
+  it('greys “↓ re-read” when no line was read again, and keeps a jump with a target behind the cursor', async () => {
+    fromReads(fileFrame([band(1, 10, 0), band(11, 40, 1)], 40));
+    await drawn();
+    expect(jump('↓ re-read')).toBeDisabled();
+    // The one unread stretch starts at line 1, so “↓” has nothing ahead from there: the whole file decides, not the place.
+    expect(jump('↓ unread')).toBeEnabled();
+    expect(jump('↑ unread')).toBeEnabled();
+  });
+
   it('reads “Go to line”', () => {
     expect(parseGoTo('500', 4000)).toEqual({ lo: 500, hi: 500 });
     expect(parseGoTo(' 500 - 620 ', 4000)).toEqual({ lo: 500, hi: 620 });

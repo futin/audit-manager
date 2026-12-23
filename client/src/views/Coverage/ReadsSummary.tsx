@@ -28,7 +28,7 @@ function metricOf(signal: SignalCode | undefined, sort: FileSort): Metric | null
   return sort === 'repeats' ? 'repeats' : sort === 'coverage' ? 'touched' : null;
 }
 
-function MetricButton({ name, value, open, onClick, children }: { name: string; value: string; open: boolean; onClick(): void; children?: ReactNode }) {
+function MetricButton({ name, value, open, onClick, children }: { name: string; value: ReactNode; open: boolean; onClick(): void; children?: ReactNode }) {
   return (
     <button type="button" className={open ? 'rd-met on' : 'rd-met'} aria-expanded={open} onClick={onClick}>
       <span className="rd-met-h sm">
@@ -103,6 +103,7 @@ export function ReadsSummary({ summary, query, go }: Props) {
     <section className="pane cv-pane" aria-label="Summary">
       <span className="cv-pt">Summary</span>
       <div className={`rd-note sm ${totals.lowerBound ? 'a' : 'g'}`}>
+        <span className={`dot ${totals.lowerBound ? 'a' : 'g'}`} />
         <b>{totals.lowerBound ? 'Evidence incomplete.' : 'Evidence complete.'}</b>{' '}
         <span>
           {count(complete)} of {count(expected)} expected shards have accepted transcripts.{totals.lowerBound && ' Counts below are lower bounds.'}
@@ -191,13 +192,22 @@ export function ReadsSummary({ summary, query, go }: Props) {
           </MetricButton>
           <MetricButton
             name="Tokens"
-            value={`${atLeast(usage.partial)}${tokens(used)} · ${count(usage.agents)} ${query.verification ? 'agents' : 'auditors'}`}
+            value={
+              <>
+                <b>{atLeast(usage.partial)}{tokens(used)}</b> · {count(usage.agents)} {query.verification ? 'agents' : 'auditors'}
+              </>
+            }
             open={open === 'tokens'}
             onClick={() => pick('tokens')}
           >
             <span className="xs muted">
               {tokens(usage.cacheRead)} cache read · {tokens(usage.cacheCreation)} cache write · {tokens(usage.output)} output · {tokens(usage.input)} input
-              {usage.partial && ' · partial'}
+              {usage.partial && (
+                <>
+                  {' · '}
+                  <b className="rd-partial">partial</b>
+                </>
+              )}
             </span>
             {open === 'tokens' && (
               <span className="rd-why">
