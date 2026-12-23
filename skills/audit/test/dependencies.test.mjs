@@ -95,6 +95,11 @@ const alive = (pid) => {
     return false;
   }
 };
+/** True once `pid` is gone, waiting up to 2 s: a killed process stays listed until the system has reaped it. */
+async function ended(pid) {
+  for (let i = 0; i < 100 && alive(pid); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+  return !alive(pid);
+}
 
 describe("dependencies.mjs", { concurrency: 6 }, () => {
   test("both commands succeed: exact arguments, run in the repo, nothing written there", async () => {
@@ -183,7 +188,7 @@ describe("dependencies.mjs", { concurrency: 6 }, () => {
       notChecked(audit, "pnpm audit timed out");
       assert.equal(audit.events.filter((e) => e.event === "grandchild").length, 2);
       notChecked(outdated, "pnpm outdated timed out");
-      for (const r of [version, audit, outdated]) for (const { pid } of r.events) assert.equal(alive(pid), false, `${pid} outlived the run`);
+      for (const r of [version, audit, outdated]) for (const { pid } of r.events) assert.equal(await ended(pid), true, `${pid} outlived the run`);
       assert.equal(alive(bystander.pid), true);
     } finally {
       bystander.kill();
@@ -195,7 +200,7 @@ describe("dependencies.mjs", { concurrency: 6 }, () => {
     notChecked(r, "pnpm audit failed: boom");
     const outdated = r.starts.filter((e) => e.command === "outdated");
     assert.equal(outdated.length, 1);
-    assert.equal(alive(outdated[0].pid), false);
+    assert.equal(await ended(outdated[0].pid), true);
   });
 
   test("stopped from outside, it takes pnpm along and writes nothing", async () => {
@@ -207,8 +212,7 @@ describe("dependencies.mjs", { concurrency: 6 }, () => {
     const { pid } = JSON.parse(fs.readFileSync(fx.record, "utf8"));
     child.kill("SIGTERM");
     await closed;
-    for (let i = 0; i < 100 && alive(pid); i++) await new Promise((resolve) => setTimeout(resolve, 20));
-    assert.equal(alive(pid), false);
+    assert.equal(await ended(pid), true);
     assert.equal(fs.existsSync(fx.state), false);
   });
 
