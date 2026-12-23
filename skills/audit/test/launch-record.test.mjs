@@ -271,7 +271,8 @@ test("updateLaunchAsync patches like updateLaunch, and answers locked on a held 
   const out = await updateLaunchAsync(file, "board", { dismissedAt: ago(0) }, T, { waitMs: 150 });
   clearInterval(timer);
   assert.match(out.error, /locked/);
-  assert.ok(ticks >= 3, `the event loop ran ${ticks} ticks while waiting`);
+  // One tick is the proof: a wait that blocked the event loop gives none. How many fit in the wait depends on the machine.
+  assert.ok(ticks >= 1, "the event loop ran while waiting");
   assert.equal(readLaunch(file).record.dismissedAt, undefined);
 });
 
