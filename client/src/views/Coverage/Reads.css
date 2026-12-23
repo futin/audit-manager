@@ -14,6 +14,7 @@
 .rd-met-h { display: flex; flex-wrap: wrap; gap: 2px 8px }
 .rd-met .bar, .rd-stack { width: 100% }
 .rd-why { font-size: 12px; color: var(--ink2) }
+.rd-tok { display: flex; flex-direction: column; border-top: 1px solid var(--hairline); padding-top: 4px }
 .rd-stack { display: flex; height: 12px; border-radius: 6px; gap: 1px; overflow: hidden; background: var(--steel) }
 .rd-stack i { display: block }
 .rd-met .bar > .w { background: var(--amber-solid) }
@@ -44,7 +45,9 @@
 /* Eight facts: four across at most (the 12px is the three gaps' share), fewer on a narrow screen. */
 .rd-shard .rd-kv { grid-template-columns: repeat(auto-fit, minmax(min(100%, max(150px, 25% - 12px)), 1fr)) }
 /* The longest option would else set the width: capped so that a narrow screen holds it, and the row and its link stay on one line at 1280. */
-.rd-filters select { max-width: 150px }
+.rd-filters select { max-width: 150px; text-overflow: ellipsis }
+/* At 1440 the row has room to spare, so the long labels, an agent's, are shown whole. */
+@media (min-width: 1440px) { .rd-filters select[aria-label='Shard / agent'] { max-width: 300px } }
 /* Nine columns in the card at 1280: tighter cells and a narrower strip, the text no smaller. */
 .cv[data-view='reads'] .cv-table th, .cv[data-view='reads'] .cv-table td { padding-left: 5px; padding-right: 5px }
 .cv[data-view='reads'] .cv-strip { width: 145px; min-width: 130px }

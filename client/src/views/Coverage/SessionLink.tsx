@@ -2,7 +2,7 @@
 export function SessionLink({ base, id, children }: { base?: string; id: string | null | undefined; children: string }) {
   if (!base || !id) return null;
   return (
-    <a className="cv-link u sm" href={`${base.replace(/\/+$/, '')}/?session=${encodeURIComponent(id)}`} target="claude-agents-dashboard">
+    <a className="cv-link sm" href={`${base.replace(/\/+$/, '')}/?session=${encodeURIComponent(id)}`} target="claude-agents-dashboard">
       {children}
     </a>
   );

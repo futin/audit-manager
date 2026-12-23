@@ -134,7 +134,7 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, file,
     />
   );
   const report = (
-    <a className="cv-link u sm" href={routeHref({ view: 'run', rowId, runId })}>
+    <a className="chip cv-chip" href={routeHref({ view: 'run', rowId, runId })}>
       Open its report ›
     </a>
   );

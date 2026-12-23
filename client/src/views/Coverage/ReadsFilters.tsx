@@ -21,6 +21,9 @@ export function ReadsFilters({ rowId, runId, query, dimensions, go }: Props) {
     const who = a.role === 'skeptic' ? 'verification agent' : `attempt ${a.attempt}`;
     return `${a.dim} · shard ${a.k} · ${who}${isCounted(a, query) ? '' : ', not counted'}`;
   };
+  // The box cuts a long label, so the picked one is its title too.
+  const named = agents.find((a) => a.agentId === agent);
+  const title = agent !== undefined ? (named ? label(named) : agent) : shard !== undefined ? `${dim} · shard ${shard}` : undefined;
   const dims = dimensions.filter((d) => !d.censusOnly).map((d) => d.dim);
   // What the address names is on offer even before the cards are in, or the box would show “all”.
   if (dim !== undefined && !dims.includes(dim)) dims.push(dim);
@@ -64,7 +67,7 @@ export function ReadsFilters({ rowId, runId, query, dimensions, go }: Props) {
       </label>
       <label className={`chip cv-chip${picked ? ' on' : ''}`}>
         <span className="muted">Shard / agent</span>
-        <select aria-label="Shard / agent" value={picked} onChange={(e) => pick(e.target.value)}>
+        <select aria-label="Shard / agent" title={title} value={picked} onChange={(e) => pick(e.target.value)}>
           <option value="">all</option>
           <optgroup label="Shards">
             {shards.map((s) => (
@@ -99,7 +102,7 @@ export function ReadsFilters({ rowId, runId, query, dimensions, go }: Props) {
         + verification
       </label>
       <span className="cv-sp" />
-      <a className="cv-link u sm" href={routeHref({ ...query, view: 'reads-next', rowId, runId })}>
+      <a className="cv-link sm" href={routeHref({ ...query, view: 'reads-next', rowId, runId })}>
         What it planned next ›
       </a>
     </div>

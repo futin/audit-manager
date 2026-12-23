@@ -190,31 +190,33 @@ export function ReadsSummary({ summary, query, go }: Props) {
               </span>
             )}
           </MetricButton>
-          <MetricButton
-            name="Tokens"
-            value={
-              <>
-                <b>{atLeast(usage.partial)}{tokens(used)}</b> · {count(usage.agents)} {query.verification ? 'agents' : 'auditors'}
-              </>
-            }
-            open={open === 'tokens'}
-            onClick={() => pick('tokens')}
-          >
-            <span className="xs muted">
-              {tokens(usage.cacheRead)} cache read · {tokens(usage.cacheCreation)} cache write · {tokens(usage.output)} output · {tokens(usage.input)} input
-              {usage.partial && (
+          <div className="rd-tok">
+            <MetricButton
+              name="Tokens"
+              value={
                 <>
-                  {' · '}
-                  <b className="rd-partial">partial</b>
+                  <b>{atLeast(usage.partial)}{tokens(used)}</b> · {count(usage.agents)} {query.verification ? 'agents' : 'auditors'}
                 </>
-              )}
-            </span>
-            {open === 'tokens' && (
-              <span className="rd-why">
-                {tokensScope(query, tokenSum(allAttemptUsage) - used)}
+              }
+              open={open === 'tokens'}
+              onClick={() => pick('tokens')}
+            >
+              <span className="xs muted">
+                {tokens(usage.cacheRead)} cache read · {tokens(usage.cacheCreation)} cache write · {tokens(usage.output)} output · {tokens(usage.input)} input
+                {usage.partial && (
+                  <>
+                    {' · '}
+                    <b className="rd-partial">partial</b>
+                  </>
+                )}
               </span>
-            )}
-          </MetricButton>
+              {open === 'tokens' && (
+                <span className="rd-why">
+                  {tokensScope(query, tokenSum(allAttemptUsage) - used)}
+                </span>
+              )}
+            </MetricButton>
+          </div>
         </div>
         <div>
           <span className="rd-mh">Signals</span>

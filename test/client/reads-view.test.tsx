@@ -409,6 +409,18 @@ describe('the other states of one audit’s page', () => {
     expect(bugs).toBeVisible();
   });
 
+  it('titles the picked shard or agent with its whole label, which the box may cut', async () => {
+    const summary = loadFrame('reads-complete').responses.summary!;
+    const agent = summary.dimensions[1].shards[1].agent!;
+    open('reads-complete', { query: `agent=${agent.agentId}` });
+    await loadedRows();
+    const box = await select('Shard / agent');
+    expect(box).toHaveAttribute('title', box.selectedOptions[0].textContent);
+    expect(box.title).toMatch(/ · shard \d+ · attempt \d+$/);
+    await change('Shard / agent', '');
+    await waitFor(async () => expect(await select('Shard / agent')).not.toHaveAttribute('title'));
+  });
+
   it('reads-dimension: a card sets the header’s dimension, the list follows, the cards stay and picking again clears', async () => {
     const complete = loadFrame('reads-complete').responses.summary!;
     const scoped: CoverageSummary = { ...complete, dimensions: complete.dimensions.filter((d) => d.dim === 'security') };

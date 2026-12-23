@@ -46,7 +46,7 @@ function Step({ dir, target, href, today, noun }: StepProps) {
   const icon = <Chevron d={dir === 'older' ? 'M9.5 4.5 6 8l3.5 3.5' : 'M6.5 4.5 10 8l-3.5 3.5'} />;
   if (!target) {
     return (
-      <Tip text={dir === 'older' ? `This is the first ${noun}` : `This is the latest ${noun}`}>
+      <Tip float text={dir === 'older' ? `This is the first ${noun}` : `This is the latest ${noun}`}>
         <button type="button" className="ib off" aria-label={name} aria-disabled="true">
           {icon}
         </button>
@@ -54,7 +54,7 @@ function Step({ dir, target, href, today, noun }: StepProps) {
     );
   }
   return (
-    <Tip text={`${name} · ${dayTime(target.runDay, target.runId, target.imported, today)}`}>
+    <Tip float text={`${name} · ${dayTime(target.runDay, target.runId, target.imported, today)}`}>
       <a className="ib" href={href(target.runId)} aria-label={name}>
         {icon}
       </a>
