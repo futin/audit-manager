@@ -1,4 +1,4 @@
-import { cloneElement, isValidElement, type ReactElement, type ReactNode, useEffect, useId, useRef } from 'react';
+import { cloneElement, isValidElement, type ReactElement, type ReactNode, useEffect, useId, useLayoutEffect, useRef } from 'react';
 
 /** Elements a keyboard reaches on their own; any other trigger is made focusable so the tip shows on keyboard focus too. */
 const INTERACTIVE = new Set(['button', 'input', 'select', 'textarea', 'summary']);
@@ -54,16 +54,22 @@ export function Tip({ text, children, focusable, float }: Props) {
     onScroll.current = null;
   };
   useEffect(() => unwatch, []);
+  // Reads the refs each time: the bubble is a new element when its text went and came back.
+  const place = () => {
+    if (tipRef.current && bubbleRef.current) lift(tipRef.current, bubbleRef.current);
+  };
   const show = () => {
-    const tip = tipRef.current;
-    const bubble = bubbleRef.current;
-    if (!tip || !bubble) return;
-    lift(tip, bubble);
+    if (!bubbleRef.current) return;
+    place();
     if (!onScroll.current) {
-      onScroll.current = () => lift(tip, bubble);
+      onScroll.current = place;
       window.addEventListener('scroll', onScroll.current, { capture: true, passive: true });
     }
   };
+  // The text can arrive under a trigger that is already hovered or focused; the stylesheet shows the bubble then, and no event would place it.
+  useLayoutEffect(() => {
+    if (float && text !== undefined && tipRef.current?.matches(':hover, :focus-within')) show();
+  }, [float, text]);
   const el = isValidElement<{ href?: string; tabIndex?: number; 'aria-describedby'?: string }>(children) && typeof children.type === 'string' ? children : null;
   // A trigger that sets its own tabIndex keeps it.
   const focus = text !== undefined && (focusable ?? !(el && interactive(el))) && el?.props.tabIndex === undefined;

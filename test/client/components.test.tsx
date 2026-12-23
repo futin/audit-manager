@@ -108,6 +108,31 @@ describe('Tip', () => {
       expect(bubble.style.top).toBe('814px');
     });
 
+    it('places a bubble whose text arrives while its trigger already has the focus, and again when the text goes and comes back', () => {
+      const tile = (text?: string) => (
+        <Tip text={text} float>
+          <a href="#reads">reads</a>
+        </Tip>
+      );
+      const { rerender } = render(tile());
+      screen.getByRole('link').focus();
+      rerender(tile('Hello'));
+      expect(screen.getByRole('tooltip').style.position).toBe('fixed');
+      rerender(tile());
+      rerender(tile('Hello again'));
+      const bubble = screen.getByRole('tooltip');
+      expect(bubble.style.position).toBe('fixed');
+      box(bubble, 100, 216, 200, 40);
+      fireEvent.scroll(window);
+      expect(bubble.style.left).toBe('100px');
+    });
+
+    it('leaves a bubble whose text arrives alone until its trigger is reached', () => {
+      const { rerender } = render(<Tip float><a href="#reads">reads</a></Tip>);
+      rerender(<Tip text="Hello" float><a href="#reads">reads</a></Tip>);
+      expect(screen.getByRole('tooltip').getAttribute('style')).toBeNull();
+    });
+
     it('a plain Tip leaves the bubble to the stylesheet', () => {
       render(
         <Tip text="Hello">
