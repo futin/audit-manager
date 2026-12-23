@@ -69,7 +69,7 @@
         "status": "available",
         "reasons": [],
         "totals": {"changed":0,"dependents":0,"unread":58,"stale":0,"sample":38,"deferred":12,"skipped":1104},
-        "files": 96,
+        "files": 61,
         "shards": 3
       },
       "verificationCommand": "node \"$AUDIT/verify-preview.mjs\" . --evidence 7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44"
@@ -94,7 +94,8 @@
       "totals": {"changed":0,"dependents":0,"unread":58,"stale":0,"sample":38,"deferred":12,"skipped":1104},
       "charge": 7420,
       "overlap": {"seenLines":4210,"multiShardFiles":0},
-      "newFiles": 9,
+      "files": 61,
+      "newFiles": 7,
       "comparison": {"runId":"20261218T081500-a4410de","result":"differ","differingFiles":2},
       "transitions": {
         "items": [

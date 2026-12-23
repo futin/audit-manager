@@ -119,6 +119,7 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | AO | Run | reads tile frames | the tile from the 17 Dec fixtures, beside tiles of the 29 Nov run | all tiles from the same run; the tile opens Run › Reads on it (AO §6 Read-only contract) |
 | AO | Coverage, RunReads, CoverageNext | dimension, shard and reads filters | small chips | selects in the board's own style: they name the choice and work from the keyboard |
 | AO | RunReads, CoverageFile, CoverageNext | header | “… / Run / Reads” with the commit, in one line | the shared repo header, as on every repo view |
+| AO | Coverage, RunReads | files list under “Reassigned unchanged”, and a file whose version was not confirmed | not drawn | the Why column adds the scheduler's cause and charge (AO §5); the Coverage cell reads `not confirmed` in place of a share |
 | AO | State, Run, Trends | tabs | a Coverage tab | same, on every repo view; a repo with no deep audit opens it on “No deep audits yet” |
 | AO | Coverage, RunReads, State, Run | read numbers | `61% of lines`, `ledger credit` under a plan card’s second number, the files list’s Credit column | a read number on Coverage or Run › Reads is observed lines unless labelled ledger credit (the plan cards' figure, the files list's credit column); State's read share and Run's ledger stay ledger credit; never one under the other's label (AO §6 Two read numbers) |
 | shared-db | Settings | Board pane label | `settings.json` | `database` (shared-db §5.6) |

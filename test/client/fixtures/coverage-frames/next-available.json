@@ -44,7 +44,7 @@
         "status": "available",
         "reasons": [],
         "totals": {"changed":0,"dependents":0,"unread":58,"stale":0,"sample":38,"deferred":12,"skipped":1104},
-        "files": 96,
+        "files": 61,
         "shards": 3
       }
     },
@@ -68,7 +68,8 @@
       "totals": {"changed":0,"dependents":0,"unread":58,"stale":0,"sample":38,"deferred":12,"skipped":1104},
       "charge": 7420,
       "overlap": {"seenLines":4210,"multiShardFiles":0},
-      "newFiles": 9,
+      "files": 61,
+      "newFiles": 7,
       "comparison": null,
       "transitions": {
         "items": [
