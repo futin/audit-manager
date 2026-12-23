@@ -1264,6 +1264,20 @@ describe('the reads tile', () => {
     await waitFor(() => expect(api.coverage()).toEqual([`/api/rows/${ID}/coverage/r1`]));
   });
 
+  it('stays the same link when its answer arrives, so the focus is not lost', async () => {
+    let release!: () => void;
+    const { summary } = loadFrame('run-reads-complete').responses;
+    openTile('run-reads-complete', () => new Promise((resolve) => (release = () => resolve(json(summary)))));
+    const link = await tile();
+    await waitFor(() => expect(release).toBeDefined());
+    link.focus();
+    await act(async () => release());
+    await waitFor(async () => expect((await tile()).textContent).toBe('61% of linesreads ›'));
+    expect(await tile()).toBe(link);
+    expect(document.activeElement).toBe(link);
+    expect(tipOf(link)).toContain(READ_SHARE);
+  });
+
   it('shows the share of lines, the repeat share in its tooltip, and links to Reads on this run', async () => {
     openTile('run-reads-complete');
     await waitFor(async () => expect((await tile()).textContent).toBe('61% of linesreads ›'));

@@ -212,6 +212,9 @@ function dimensionRows(run: Ingested, filters: CoverageFilters): DimensionDto[] 
   const assignments = groupBy(rows.assignments.filter((a) => a.phase === 'actual'), (a) => slot(a.dim, a.k));
   const expected = new Map(expectedShards(rows).map((s) => [slot(s.shard.dim, s.shard.k), s]));
   const suppressed = suppressedDims(rows);
+  const { units: awaited, gaps } = expectedEvidence(rows);
+  const traceMissing = (dim: string) =>
+    !suppressed.has(dim) && (awaited.some((u) => u.dim === dim && u.trace !== 'complete') || gaps.some((g) => g.dim === null || g.dim === dim));
   // An out-of-scope file is never measured; its reads are still the shard's incidental ones.
   const included = (s: SpanRow) => {
     const file = files.get(s.file_id)!;
@@ -271,6 +274,7 @@ function dimensionRows(run: Ingested, filters: CoverageFilters): DimensionDto[] 
           ledgerLines: actual.filter((d) => d.dim === dim).reduce((n, d) => n + (d.ledger_lines ?? 0), 0),
         },
         shards,
+        ...(shards.length === 0 && filters.shard === undefined && traceMissing(dim) && { traceMissing: true as const }),
       };
     });
 }

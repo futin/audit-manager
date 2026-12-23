@@ -94,8 +94,10 @@ describe('counting', () => {
 
   it('adds the reads of both audits of an unchanged file', () => {
     const found = current(first(), second(100));
-    expect(read(found)).toEqual([80, 150]);
-    expect(shaped(found, 'security')).toEqual([30, 150]);
+    expect(found.totals).toMatchObject({ uniqueLines: 80, lines: 150, filesTouched: 1, filesInScope: 2 });
+    expect(numbers(dimOf(found, 'security'))).toEqual({ filesInScope: 2, filesTouched: 1, lines: 150, uniqueLines: 30, runId: 'r2' });
+    // The newest audit did not cover bugs, which keeps what the older one read.
+    expect(numbers(dimOf(found, 'bugs'))).toEqual({ filesInScope: 2, filesTouched: 1, lines: 150, uniqueLines: 60, runId: 'r1' });
   });
 
   it('drops a file the newest audit of the dimension no longer lists, though an older one read it', () => {

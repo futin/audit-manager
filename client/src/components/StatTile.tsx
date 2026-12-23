@@ -9,7 +9,7 @@ type Props = {
   label: string;
   /** A Tip on the tile; the label is then dotted-underlined. */
   tip?: string;
-  /** For a long tip inside a scroller: Tip's `float`, so the bubble stays on screen. */
+  /** For a long tip inside a scroller: Tip's `float`, so the bubble stays on screen. A tile whose tip comes later sets it from the start and is not remounted. */
   float?: boolean;
   /** A native title, for a tile with no Tip (State keeps its own). Ignored when `tip` is given. */
   title?: string;
@@ -44,5 +44,5 @@ export function StatTile({ value, suffix, label, tip, float, title, href, newTab
       {body}
     </div>
   );
-  return tip ? <Tip text={tip} float={float}>{tile}</Tip> : tile;
+  return tip || float ? <Tip text={tip} float={float}>{tile}</Tip> : tile;
 }

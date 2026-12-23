@@ -21,19 +21,22 @@ const directoryPicker = () => (window as unknown as { showDirectoryPicker?: Dire
 const WINDOW = 10;
 
 /**
- * Where the newest `last` audits are asked about: the stored versions of a path, and which audits have no evidence. `audits` is how many deep ones the repo
- * has.
+ * Where the newest `last` audits are asked about: the stored versions of a path (or only those a signal names), and which audits have no evidence. `audits`
+ * is how many deep ones the repo has.
  */
-export type Versions = { files(last: number, offset: number): string; summary(last: number): string; audits: number };
+export type Versions = { files(last: number, offset: number, signal?: 'outside_assignment'): string; summary(last: number): string; audits: number };
 
 /** The listed version of `path` holding these bytes; else `differs` when every stored version was seen, `unchecked` when not. */
 async function otherVersion(path: string, digest: string, { files, summary, audits }: Versions, signal: AbortSignal): Promise<FileRow | 'differs' | 'unchecked'> {
   let last = WINDOW;
   let offset = 0;
   let whole = audits <= WINDOW;
+  let partial = false;
+  // The plain list holds only what some dimension decided on; a file read outside every assignment is listed under its signal alone.
+  let outside = false;
   // Ends on an aborted lookup too: getJson refuses the next request.
   for (;;) {
-    const list = await getJson<CoverageFiles>(files(last, offset), { signal });
+    const list = await getJson<CoverageFiles>(files(last, offset, outside ? 'outside_assignment' : undefined), { signal });
     if (list.status === 'range-too-large') {
       const fit = list.tooLarge?.fit ?? 0;
       // Once: the newest audits that fit are the ones current coverage keeps. The older ones go unseen.
@@ -49,8 +52,13 @@ async function otherVersion(path: string, digest: string, { files, summary, audi
     // Sorted by path: nothing of this one follows a later one.
     const final = list.items[list.items.length - 1];
     if (offset >= list.total || (final && final.path > path)) {
+      partial ||= list.status !== 'ok';
+      if (!outside) {
+        [outside, offset] = [true, 0];
+        continue;
+      }
       if (!whole) return 'unchecked';
-      if (list.status === 'ok') return 'differs';
+      if (!partial) return 'differs';
       // `partial` is also an audit without evidence: it read files, in versions nobody knows. The files answer does not say which of the two it is.
       const range = await getJson<CoverageSummary>(summary(last), { signal });
       return isReadable(range.status) && !range.runs.missing.length ? 'differs' : 'unchecked';

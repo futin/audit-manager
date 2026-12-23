@@ -54,12 +54,14 @@ export function Decision<T extends { dim: string; shard?: number | null }>(props
 
 /** The dimension a list is narrowed to, as a chip. */
 export function DimensionChip({ value, dims, onPick }: { value?: string; dims: string[]; onPick(dim: string | undefined): void }) {
+  // What the address names is on offer even where the audit has no such dimension to read, or the box would show “all” and could not clear it.
+  const offered = value === undefined || dims.includes(value) ? dims : [...dims, value];
   return (
     <label className={`chip cv-chip${value ? ' on' : ''}`}>
       <span className="muted">Dimension</span>
       <select aria-label="Dimension" value={value ?? ''} onChange={(e) => onPick(e.target.value || undefined)}>
         <option value="">all</option>
-        {dims.map((d) => (
+        {offered.map((d) => (
           <option key={d} value={d}>
             {d}
           </option>
@@ -176,8 +178,14 @@ type Props = {
 /** The flat, searchable, sortable, paged files list, shared by Coverage and Run › Reads; the caller gives the columns, the chips and the sort. */
 export function FileList({ columns, chips, picker, signal, onSignal, sort, onSort, q, onSearch, narrowed, page, problem, loadingMore, onMore, unknown, whole = 'in scope', sortWords = true }: Props) {
   const shown = signal === undefined ? columns : [...columns.filter((c) => !c.strip), WHY];
-  const items = page?.items ?? [];
-  const left = page ? page.total - items.length : 0;
+  // While another sort, chip or search is asked for, the last rows hold their place unseen: the page keeps its height, so it does not jump, and the header
+  // keeps the button that was pressed.
+  const last = useRef<CoverageFiles>();
+  if (page) last.current = page;
+  const drawn = page ?? last.current;
+  const unseen = page ? undefined : ({ visibility: 'hidden' } as const);
+  const items = drawn?.items ?? [];
+  const left = drawn ? drawn.total - items.length : 0;
   const match = narrowed || q !== '' || signal !== undefined;
   return (
     <section className="pane cv-pane" aria-label="Files">
@@ -204,7 +212,7 @@ export function FileList({ columns, chips, picker, signal, onSignal, sort, onSor
       {!problem && page && items.length === 0 && <p className="sm muted">No files match.</p>}
       {!problem && items.length > 0 && (
         <div className="cv-scroll">
-          <table className="cv-table" aria-label="Files">
+          <table className="cv-table" aria-label="Files" aria-busy={!page}>
             <thead>
               <tr>
                 {shown.map((c) => {
@@ -225,7 +233,7 @@ export function FileList({ columns, chips, picker, signal, onSignal, sort, onSor
                 })}
               </tr>
             </thead>
-            <tbody>
+            <tbody style={unseen}>
               {items.map((file) => (
                 <tr key={file.fileKey}>
                   {shown.map((c) => (
@@ -239,11 +247,11 @@ export function FileList({ columns, chips, picker, signal, onSignal, sort, onSor
           </table>
         </div>
       )}
-      {!problem && page && items.length > 0 && (
-        <div className="cv-foot sm muted">
+      {!problem && drawn && items.length > 0 && (
+        <div className="cv-foot sm muted" style={unseen}>
           <ShowMore left={left} loading={loadingMore} onMore={onMore} />
           <span>
-            {count(items.length)} of {count(page.total)}
+            {count(items.length)} of {count(drawn.total)}
           </span>
           <span className="cv-sp" />
           {signal === undefined && (

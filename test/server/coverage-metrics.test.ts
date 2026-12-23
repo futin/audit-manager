@@ -503,6 +503,14 @@ describe('signals', () => {
       expectGap(bad, ['parse_failed', 'db', 1], { expected: 2, complete: 1 });
     });
 
+    it('marks the dimension whose transcript is missing, though it assigned no file, and no other', () => {
+      const marked = (f: SelectedFacts, filters: CoverageFilters = {}) =>
+        summarize(f, filters).dimensions.filter((d) => d.traceMissing).map((d) => d.dim);
+      expect(marked(unsharded(null, 'evidence_missing'))).toEqual(['db']);
+      expect(marked(unsharded({ status: 'unavailable' }, 'evidence_unavailable'))).toEqual(['db']);
+      expect(marked(unsharded({}, null))).toEqual([]);
+    });
+
     it('lists a run with no dispatch facts or no plan', () => {
       for (const code of ['dispatch_facts_missing', 'plan_missing']) {
         expectGap(beside({ issues: [{ code }] }), [code, null, null], { expected: 1, complete: 1 });

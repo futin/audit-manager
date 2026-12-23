@@ -688,12 +688,15 @@ consume the existing row navigation and the Task 8 and 9b DTOs. Hash round trips
   | coverage | Coverage | `coverage-now` | `coverage-now.json` | daylight, midnight |
   | coverage | Coverage | `coverage-one-audit` | `coverage-one-audit.json` | daylight |
   | coverage | Coverage | `coverage-missing-runs` | `coverage-missing-runs.json` | daylight, midnight |
+  | coverage | Coverage | `coverage-newest-rejected` | `coverage-newest-rejected.json` | daylight |
   | coverage | Coverage | `coverage-left-out` | `coverage-left-out.json` | daylight |
   | coverage | Coverage | `coverage-dimension` | `coverage-dimension.json` | daylight |
   | coverage | Coverage | `coverage-dimension-gaps` | `coverage-dimension-gaps.json` | daylight |
+  | coverage | Coverage | `coverage-one-audit-gaps` | `coverage-one-audit-gaps.json` | daylight |
   | coverage | Coverage | `coverage-no-plan` | `coverage-no-plan.json` | daylight |
   | coverage | Coverage | `coverage-files-search` | `coverage-files-search.json` | daylight |
   | coverage | Coverage | `coverage-files-stuck` | `coverage-files-stuck.json` | daylight |
+  | coverage | Coverage | `coverage-files-reassigned` | `coverage-files-reassigned.json` | daylight |
   | coverage | Coverage | `coverage-files-unknown` | `coverage-files-unknown.json` | daylight |
   | coverage | Coverage | `coverage-no-audits` | `coverage-no-audits.json` | daylight |
   | coverage | Coverage | `coverage-no-history` | `coverage-no-history.json` | daylight |
@@ -710,10 +713,12 @@ consume the existing row navigation and the Task 8 and 9b DTOs. Hash round trips
   | reads | RunReads | `reads-update-rejected` | `reads-update-rejected.json` | daylight, midnight |
   | reads | RunReads | `reads-metric-touched` | `reads-metric-touched.json` | daylight |
   | reads | RunReads | `reads-metric-unique` | `reads-metric-unique.json` | daylight |
+  | reads | RunReads | `reads-metric-assigned` | `reads-metric-assigned.json` | daylight |
   | reads | RunReads | `reads-metric-usage` | `reads-metric-usage.json` | daylight |
   | reads | RunReads | `reads-dimension` | `reads-dimension.json` | daylight |
   | reads | RunReads | `reads-plan-cards` | `reads-plan-cards.json` | daylight |
   | reads | RunReads | `reads-assigned-no-read` | `reads-assigned-no-read.json` | daylight |
+  | reads | RunReads | `reads-files-reassigned` | `reads-files-reassigned.json` | daylight |
   | reads | RunReads | `reads-missing-evidence` | `reads-missing-evidence.json` | daylight |
   | reads | RunReads | `reads-files-paged` | `reads-files-paged.json` | daylight |
   | reads | RunReads | `reads-summary-only` | `reads-summary-only.json` | daylight |

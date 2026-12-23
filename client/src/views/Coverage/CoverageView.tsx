@@ -295,7 +295,8 @@ export function CoverageView({ rows, rowId, query, next = false, file, today = t
     window.location.hash = address(patch);
   };
   const retry = () => {
-    if (!files.error || summary.error) summary.retry();
+    // An answer without numbers is what the reader waits on, whatever the list met.
+    if (!files.error || summary.error || !summary.data || !isReadable(summary.data.status)) summary.retry();
     files.retry();
   };
   const page = (below: ReactNode) => (

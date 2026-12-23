@@ -74,6 +74,15 @@ function deferred() {
   return { reply, release };
 }
 
+/** What an element says without its tooltips and white space, to compare with the board that draws it. */
+const drawnText = (el: Element) => {
+  const copy = el.cloneNode(true) as Element;
+  copy.querySelectorAll('[role="tooltip"]').forEach((tip) => tip.remove());
+  return copy.textContent!.replace(/\s+/g, '');
+};
+const board = new DOMParser().parseFromString(readFileSync(join(__dirname, '../../docs/design/mockups/html/Coverage.html'), 'utf8'), 'text/html');
+const drawn = (id: string, part: string) => drawnText(board.getElementById(id)!.querySelector(part)!);
+
 const region = (name: string) => screen.findByRole('region', { name });
 const fileRows = async () => within(await screen.findByRole('table', { name: 'Files' })).getAllByRole('row').slice(1);
 const loadedRows = async () => {
@@ -243,6 +252,16 @@ describe('Read so far variants', () => {
     expect(text(await region('Read so far'))).toContain('No evidence for Sat 12 Dec · 11:20 · rejected. What it read is not counted.');
   });
 
+  it('coverage-newest-rejected names the rejected audit and the one that planned the next', async () => {
+    const { runs } = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'coverage-runs.json'), 'utf8')) as { runs: FrameRun[] };
+    open('coverage-newest-rejected', { runs: runList(runs) });
+    fireEvent.click(await screen.findByRole('button', { name: '1 missing ›' }));
+    expect(drawnText(await region('Read so far'))).toBe(drawn('coverage-newest-rejected', 'section'));
+    const next = drawnText(await screen.findByRole('link', { name: /Next deep audit/ }));
+    expect(next).toBe(drawn('coverage-newest-rejected', 'a.pane'));
+    expect(next).toContain('plannedbytheauditof17Dec');
+  });
+
   it('coverage-left-out says how many older audits were not added', async () => {
     open('coverage-left-out');
     const read = text(await region('Read so far'));
@@ -319,6 +338,12 @@ describe('By dimension', () => {
     ]);
   });
 
+  it('coverage-one-audit-gaps says the only audit did not cover a dimension', async () => {
+    open('coverage-one-audit-gaps');
+    await screen.findByText('Not part of the only deep audit.');
+    expect(drawnText(await region('By dimension'))).toBe(drawn('coverage-one-audit-gaps', 'section'));
+  });
+
   it('says “the only deep audit” when there is one', async () => {
     const current = loadFrame('coverage-one-audit').responses.current!;
     const dimensions = current.dimensions.map((d) => (d.dim === 'db' ? { ...d, runId: null } : d));
@@ -352,6 +377,13 @@ describe('Next deep audit', () => {
     const missing = [{ runId: '20261218T081500-a4410de', round: null, file: null, state: 'missing' as const, code: null }];
     open('coverage-now', { answer: (url) => (url === BASE ? ok({ ...current, runs: { ...current.runs, missing } }) : undefined) });
     expect(text(await screen.findByRole('link', { name: /Next deep audit/ }))).toContain('· planned by the audit of 17 Dec');
+  });
+
+  it('does not name it when only older audits have no evidence', async () => {
+    const { frame } = open('coverage-missing-runs');
+    const { newestRunId, runs } = frame.responses.current!;
+    expect(runs.missing.map((m) => m.runId! < newestRunId!)).toEqual([true, true]);
+    expect(text(await screen.findByRole('link', { name: /Next deep audit/ }))).not.toContain('planned by');
   });
 });
 
@@ -388,6 +420,37 @@ describe('Files list', () => {
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search paths' }), { target: { value: 'bin/' } });
     fireEvent.click(screen.getByRole('button', { name: /^Stuck/ }));
     await waitFor(() => expect(window.location.hash).toBe(`#/r/${ID}/coverage?signal=stuck&q=bin%2F`));
+  });
+
+  it.each(['tests', 'perf'])('names a dimension of the address the audit has no reader for (%s), and “all” clears it', async (dim) => {
+    open('coverage-now', { query: `dim=${dim}` });
+    const box = await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Dimension' });
+    expect(box.selectedOptions[0].textContent).toBe(dim);
+    fireEvent.change(box, { target: { value: '' } });
+    await waitFor(() => expect(window.location.hash).toBe(`#/r/${ID}/coverage`));
+    expect([...(await screen.findByRole<HTMLSelectElement>('combobox', { name: 'Dimension' })).options].map((o) => o.value)).not.toContain(dim);
+  });
+
+  it('holds the table’s place, its header and the focus while another sort is asked for, with no old row to read', async () => {
+    const { reply, release } = deferred();
+    const { frame } = open('coverage-now', { answer: (url) => (url === `${BASE}/files?sort=lines` ? reply : undefined) });
+    const before = (await loadedRows()).length;
+    const table = screen.getByRole('table', { name: 'Files' });
+    const head = within(table).getByRole('button', { name: /^Lines/ });
+    head.focus();
+    await act(async () => {
+      fireEvent.click(head);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+    expect(screen.getByRole('table', { name: 'Files' })).toBe(table);
+    expect(table).toHaveAttribute('aria-busy', 'true');
+    expect(document.activeElement).toBe(head);
+    expect(within(table).getAllByRole('row')).toHaveLength(1);
+    expect(table.querySelectorAll('tbody tr')).toHaveLength(before);
+    await act(async () => release(ok({ ...frame.responses.files![0], sort: 'lines', items: frame.responses.files![0].items.slice(0, 2) })));
+    expect(within(table).getAllByRole('row')).toHaveLength(3);
+    expect(table).toHaveAttribute('aria-busy', 'false');
+    expect(document.activeElement).toBe(head);
   });
 
   it('sorts by a column header and leaves the default out of the address', async () => {
@@ -464,6 +527,19 @@ describe('in place of the page', () => {
     await loadedRows();
     expect(screen.queryByText('Evidence is waiting to be ingested.')).not.toBeInTheDocument();
     expect(api.coverage().filter((u) => u === BASE)).toHaveLength(2);
+  });
+
+  it('Retry asks for the summary again although the list has an error of its own', async () => {
+    let ingested = false;
+    const { current } = loadFrame('coverage-now').responses;
+    open('coverage-pending', {
+      query: 'dim=perf',
+      answer: (url) => (url.includes('/files') ? { status: 400, body: { message: 'Unknown dimension.' } } : url === BASE && ingested ? ok(current) : undefined)
+    });
+    const button = await screen.findByRole('button', { name: 'Retry' });
+    ingested = true;
+    fireEvent.click(button);
+    expect(await region('Read so far')).toBeInTheDocument();
   });
 
   it('coverage-rejected names the code, with no Retry', async () => {
@@ -616,6 +692,14 @@ describe('reason words', () => {
   ])('words %s with preview status %s', async (code, status, words) => {
     noPlan(code, status);
     expect(text(await screen.findByRole('link', { name: /Next deep audit/ }))).toContain(words);
+  });
+
+  it('coverage-files-reassigned gives each file’s reason, cause and charge as the board draws them', async () => {
+    open('coverage-files-reassigned');
+    await loadedRows();
+    const table = screen.getByRole('table', { name: 'Files' });
+    expect(drawnText(table)).toBe(drawn('coverage-files-reassigned', '.tbl'));
+    expect(drawnText(table)).toContain('therubricchanged·');
   });
 
   it('opens Reassigned unchanged with each reason in words', async () => {

@@ -66,7 +66,7 @@ export function LineExplorer(props: LineExplorerProps) {
   if (file && !isReadable(file.status))
     return <Notice title={<>This file could not be read (<code className="cv-code">{file.code ?? file.status}</code>).</>} onRetry={load.retry} action={backLink} />;
   const shown = file ?? held.current;
-  return shown ? <Viewer {...props} file={shown} loading={!file} backLink={backLink} /> : null;
+  return shown ? <Viewer {...props} file={shown} loading={!file} stale={load.error} retry={load.retry} backLink={backLink} /> : null;
 }
 
 /** “a”, “a and b”, “a, b and c”. */
@@ -88,11 +88,18 @@ function unknownWhy(file: CoverageFile, runs: RunListItem[], today: string): str
 }
 
 /** `loading`: `file` is the answer to another filter, kept for its version only. */
-type ViewerProps = LineExplorerProps & { file: CoverageFile; loading: boolean; backLink: ReactNode };
+type ViewerProps = LineExplorerProps & {
+  file: CoverageFile;
+  loading: boolean;
+  /** Why asking again failed, with `file` still the answer from before. */
+  stale: Error | null;
+  retry(): void;
+  backLink: ReactNode;
+};
 
 const NO_BANDS: Band[] = [];
 
-function Viewer({ rowId, runId, filters, at, href, runs, commit, refresh, today, file, loading, backLink }: ViewerProps) {
+function Viewer({ rowId, runId, filters, at, href, runs, commit, refresh, today, file, loading, stale, retry, backLink }: ViewerProps) {
   const bands = loading ? NO_BANDS : file.bands;
   const uncertain = file.evidence.state === 'uncertain' || file.version === null;
   const partial = !loading && (file.evidence.state === 'partial' || bands.some((b) => b.occurrences === null));
@@ -114,7 +121,8 @@ function Viewer({ rowId, runId, filters, at, href, runs, commit, refresh, today,
   const range = `/api/rows/${encodeURIComponent(rowId)}/coverage/${encodeURIComponent(newest)}`;
   const local = useLocalSource(file.path, uncertain ? null : file.version, {
     audits: deep.length,
-    files: (last, offset) => `${range}/files${queryString({ q: file.path, versions: 'all', last, sort: 'path', limit: 250, offset: offset || undefined })}`,
+    files: (last, offset, signal) =>
+      `${range}/files${queryString({ q: file.path, versions: 'all', last, signal, sort: 'path', limit: 250, offset: offset || undefined })}`,
     summary: (last) => `${range}${queryString({ versions: 'all', last })}`
   });
   // Only where the server answered with no code: an answer of its own replaces the reader's copy.
@@ -176,7 +184,7 @@ function Viewer({ rowId, runId, filters, at, href, runs, commit, refresh, today,
       window.removeEventListener('resize', measure);
       watch?.disconnect();
     };
-  }, [banner, loading, lines]);
+  }, [banner, stale, loading, lines]);
   // What the box inside then holds: less than its height once the code brings a sideways scrollbar.
   useLayoutEffect(() => {
     const measure = () => setView(scroller.current!.clientHeight || UNMEASURED);
@@ -185,12 +193,14 @@ function Viewer({ rowId, runId, filters, at, href, runs, commit, refresh, today,
     return () => window.removeEventListener('resize', measure);
   }, [height, code]);
 
-  const scrollTo = (line: number) => {
+  /** Puts the line at the top of the box, or `above` pixels below it, as far as the file reaches. */
+  const place = (line: number, above: number) => {
     const most = Math.max(0, lines * ROW - view);
-    const next = Math.min(most, Math.max(0, (line - 1) * ROW - Math.floor(view / 3 / ROW) * ROW));
+    const next = Math.min(most, Math.max(0, (line - 1) * ROW - above));
     scroller.current!.scrollTop = next;
     setTop(next);
   };
+  const scrollTo = (line: number) => place(line, Math.floor(view / 3 / ROW) * ROW);
   /** Moves only as far as it takes to show the line. */
   const reveal = (line: number) => {
     const y = (line - 1) * ROW;
@@ -330,6 +340,8 @@ function Viewer({ rowId, runId, filters, at, href, runs, commit, refresh, today,
       anchor.current = from;
       write(from, { lo: from, hi: from });
     } else if (e.key === 'Escape' && selection) {
+      // The next extension starts anew, as after “Clear selection”.
+      anchor.current = null;
       write(on, null);
     }
   };
@@ -356,6 +368,17 @@ function Viewer({ rowId, runId, filters, at, href, runs, commit, refresh, today,
 
   return (
     <div className="lx">
+      {stale && (
+        <div className="lx-note sm" role="alert">
+          <span className="dot cv-amber" />
+          <span>
+            <b>These counts may be out of date.</b> {stale.message}
+          </span>
+          <button type="button" className="cv-link u" onClick={retry}>
+            Retry
+          </button>
+        </div>
+      )}
       {why.length > 0 && (
         <div className="lx-note sm" role="status">
           <span className="dot cv-amber" />
@@ -450,7 +473,7 @@ function Viewer({ rowId, runId, filters, at, href, runs, commit, refresh, today,
               {lineTip(bandAt(bands, tipLine), runId === null)}
             </div>
           )}
-          <Rail bands={bands} lines={lines} topLine={topLine} inView={inView} height={height} scrollTo={scrollTo} />
+          <Rail bands={bands} lines={lines} topLine={topLine} inView={inView} height={height} scrollTo={scrollTo} scrollToTop={(line) => place(line, 0)} />
           {/* The line the keys move, said aloud: its row is not focused. */}
           <span className="lx-said" aria-live="polite">
             {focused && !loading && on !== null ? `Line ${count(on)}, ${lineTip(bandAt(bands, on), runId === null)}` : ''}
@@ -476,7 +499,8 @@ function Viewer({ rowId, runId, filters, at, href, runs, commit, refresh, today,
           filters={filters}
           v={at.v!}
           selection={selection}
-          partial={partial}
+          // Until this filter's answer says what is missing, no read found is not yet none.
+          partial={partial || loading}
           runs={runs}
           refresh={refresh}
           today={today}

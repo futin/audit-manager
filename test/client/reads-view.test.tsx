@@ -1,4 +1,6 @@
 /** @jest-environment jsdom */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from '../../client/src/App';
@@ -127,6 +129,15 @@ const go = (hash: string) =>
     window.location.hash = hash;
     window.dispatchEvent(new HashChangeEvent('hashchange'));
   });
+
+/** What an element says without its tooltips and white space, to compare with the board that draws it. */
+const drawnText = (el: Element) => {
+  const copy = el.cloneNode(true) as Element;
+  copy.querySelectorAll('[role="tooltip"]').forEach((tip) => tip.remove());
+  return copy.textContent!.replace(/\s+/g, '');
+};
+const board = new DOMParser().parseFromString(readFileSync(join(__dirname, '../../docs/design/mockups/html/RunReads.html'), 'utf8'), 'text/html');
+const drawn = (id: string, part: string) => drawnText(board.getElementById(id)!.querySelector(part)!);
 
 afterEach(() => {
   cleanup();
@@ -327,6 +338,32 @@ describe('the other states of one audit’s page', () => {
     await waitFor(() => expect(api.asked('files')).toEqual({ sort: 'coverage' }));
   });
 
+  it.each([
+    ['sort=coverage', {}],
+    ['signal=assigned_no_read', {}],
+    ['sort=lines&q=server', { q: 'server' }]
+  ])('Repeats, pressed at ?%s, puts the list back to most repeats first', async (query, asked) => {
+    const api = open('reads-complete', { query });
+    await loadedRows();
+    expect(await metric('Repeats')).toHaveAttribute('aria-expanded', 'false');
+    click(await metric('Repeats'));
+    await waitFor(() => expect(api.asked('files')).toEqual(asked));
+    expect(await metric('Repeats')).toHaveAttribute('aria-expanded', 'true');
+    expect(window.location.hash).toBe(`#/r/${ID}/run/${RUN}/reads${'q' in asked ? '?q=server' : ''}`);
+  });
+
+  it.each([
+    [0, 'Retries and verification used an unknown amount more.'],
+    [1_500_000, 'Retries and verification used at least 1.5M more.']
+  ])('says what the agents left out used is not known when one of them left no usage (%i known)', async (known, words) => {
+    const lost = changed('reads-complete', (s) => {
+      s.allAttemptUsage = { ...s.usage, output: s.usage.output + known, agents: s.usage.agents + 2, agentsWithoutUsage: 1, partial: true };
+    });
+    open('reads-complete', { answer: summaries(lost) });
+    click(await metric('Tokens'));
+    expect(await summaryText()).toContain(words);
+  });
+
   it('reads-metric-usage: says where the tokens come from and leaves the list alone', async () => {
     const api = open('reads-metric-usage');
     await loadedRows();
@@ -349,6 +386,21 @@ describe('the other states of one audit’s page', () => {
     expect(cells(rows[0]).pop()).toBe('no read in its trace');
     expect(await chip('Assigned, no read')).toHaveAttribute('aria-pressed', 'true');
     expect(text(await region('Files'))).toContain('14 match');
+  });
+
+  it.each(['reads-assigned-no-read', 'reads-files-reassigned'])('%s: the list reads as the board draws it', async (id) => {
+    open(id);
+    await loadedRows();
+    expect(drawnText(screen.getByRole('table', { name: 'Files' }))).toBe(drawn(id, '.tbl'));
+  });
+
+  it('reads-metric-assigned: the open metric says what it is a share of', async () => {
+    open('reads-metric-assigned');
+    await loadedRows();
+    const button = await metric('Assigned, not read');
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    expect(drawnText(button)).toBe(drawn('reads-metric-assigned', 'button.met.on'));
+    expect(drawnText(button)).toContain('Emptyfilesareleftout.');
   });
 
   it('reads-missing-evidence: per-file lower bounds, no ledger credit and unknown in the reason', async () => {
@@ -805,10 +857,10 @@ describe('the edges of one audit’s page', () => {
     expect(back.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('a dimension with no shard rows in an incomplete run has only a lower bound', async () => {
+  it('a dimension with no shard rows whose transcript is missing has only a lower bound, though no file was assigned', async () => {
     const lost = changed('reads-incomplete', (s) => {
       const db = s.dimensions.find((d) => d.dim === 'db')!;
-      Object.assign(db, { shards: [], uniqueLines: 0 });
+      Object.assign(db, { shards: [], files: 0, units: 0, uniqueLines: 0, traceMissing: true });
     });
     open('reads-incomplete', { answer: summaries(lost) });
     const db = await card('db');
@@ -819,7 +871,7 @@ describe('the edges of one audit’s page', () => {
   it('a dispatched dimension with no shards and no files read an exact 0 lines, with no session to open', async () => {
     const empty = changed('reads-incomplete', (s) => {
       const db = s.dimensions.find((d) => d.dim === 'db')!;
-      Object.assign(db, { dispatchState: 'dispatched', shards: [], files: 0, units: 0, uniqueLines: 0 });
+      Object.assign(db, { dispatchState: 'created', shards: [], files: 0, units: 0, uniqueLines: 0 });
     });
     open('reads-incomplete', { answer: summaries(empty) });
     const db = await card('db');
@@ -835,6 +887,16 @@ describe('the edges of one audit’s page', () => {
     });
     expect(await screen.findByText('The cards broke.')).toHaveAttribute('role', 'alert');
     expect(await region('Summary')).toBeInTheDocument();
+  });
+
+  it('a shard no card has is still named in its box, and “all” clears it', async () => {
+    open('reads-complete', { query: 'dim=security&shard=9' });
+    await waitFor(async () => expect((await optionLabels()).length).toBeGreaterThan(2));
+    const box = await select('Shard / agent');
+    expect(box.selectedOptions[0].textContent).toBe('security · shard 9');
+    await change('Shard / agent', '');
+    await waitFor(() => expect(window.location.hash).toBe(`#/r/${ID}/run/${RUN}/reads?dim=security`));
+    expect((await optionLabels()).filter((l) => l === 'security · shard 9')).toEqual([]);
   });
 
   it('a failed summary keeps the filter row, so the filter can be cleared', async () => {
