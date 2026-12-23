@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { reapSession } from "../process.mjs";
+import { reapSession, unreapedLine } from "../process.mjs";
 
 const GUARD = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "session-guard.mjs");
 const LOOP_ID = "20261204T090000-docs-abc1234";
@@ -25,6 +25,17 @@ const until = async (fn, what, ms = 6000) => {
   for (const end = Date.now() + ms; Date.now() < end; await sleep(20)) if (fn()) return;
   assert.fail(`timed out waiting for ${what}`);
 };
+
+/** Runs `fn` with a PATH that holds no `ps`, as in an image without procps. */
+async function withoutPs(fn) {
+  const { PATH } = process.env;
+  process.env.PATH = fs.mkdtempSync(path.join(os.tmpdir(), "no-ps-"));
+  try {
+    return await fn();
+  } finally {
+    process.env.PATH = PATH;
+  }
+}
 
 /** An executable shell script whose last act before `body` is to say it is up: `ready()` is then true. */
 function script(body) {
@@ -126,6 +137,31 @@ test("reapSession: the name in another process group does not make a reused pid 
   const kill = (_pid, sig) => void (sig !== 0 && sent.push(sig));
   assert.equal(await reapSession(loopWith(900), { kill, ps }), "foreign");
   assert.deepEqual(sent, []);
+});
+
+test("reapSession: a live group that ps cannot be asked about is unknown, never foreign, and gets no signal", { timeout: 15_000 }, async (t) => {
+  const { command, ready } = script("READY\nsleep 60 &\nwait");
+  const s = leader(t, command, ["-n", `improve ${LOOP_ID} r1`]);
+  await until(ready, "the session to start");
+  const sent = [];
+  const kill = (pid, sig) => (sig !== 0 && sent.push(sig), process.kill(pid, sig));
+  assert.equal(await withoutPs(() => reapSession(loopWith(s.pid), { kill })), "unknown");
+  assert.deepEqual(sent, []);
+  assert.equal(groupAlive(s.pid), true);
+});
+
+test("reapSession: a group still there after SIGKILL is survived, not killed", async () => {
+  const ps = () => `  900 claude -p x -n improve ${LOOP_ID} r1\n`;
+  const sent = [];
+  const kill = (_pid, sig) => void (sig !== 0 && sent.push(sig));
+  assert.equal(await reapSession(loopWith(900), { kill, ps, sleep: async () => {} }), "survived");
+  assert.deepEqual(sent, ["SIGTERM", "SIGKILL"]);
+});
+
+test("unreapedLine: names the group for each result that may leave the session running, and is undefined for the others", () => {
+  assert.equal(unreapedLine("unknown", 900), "process group 900 is alive but could not be identified (ps failed): it may be this loop's session");
+  assert.equal(unreapedLine("survived", 900), "orphaned session 900 is still running after SIGKILL");
+  for (const reaped of ["none", "gone", "foreign", "killed"]) assert.equal(unreapedLine(reaped, 900), undefined, reaped);
 });
 
 test("reapSession: a dead pid is gone; no recorded pid (or no step) is none, and nothing is probed", async () => {

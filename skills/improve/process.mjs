@@ -1,6 +1,7 @@
 // process.mjs — the /improve driver's process plumbing: the `git`/`gh` runners (sync and async, each call killed at a timeout), the dependency install,
 // the headless `claude -p` session spawn, `killSessions`, which ends every running call and session on SIGTERM, `reapSession`, which ends the session a dead
-// driver left running, and `sessionEnd`, which reads how a stream-json session ended. Every side effect runLoop takes injected has its real implementation here; loop.mjs re-exports each name.
+// driver left running, and `sessionEnd`, which reads how a stream-json session ended. Every side effect runLoop takes injected has its real implementation
+// here; loop.mjs re-exports those.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -236,8 +237,11 @@ export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutM
   });
 }
 
-/** Every process as `<pgid> <args>` lines, args unabridged; empty when `ps` fails. One `-o` per column: BSD ps reads the rest of an `-o` as its header. */
-const processList = () => spawnSync("ps", ["-A", "-ww", "-o", "pgid=", "-o", "args="], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 10_000 }).stdout ?? "";
+/** Every process as `<pgid> <args>` lines, args whole; null when `ps` fails. One `-o` per column: BSD ps reads the rest of an `-o` as its header. */
+function processList() {
+  const r = spawnSync("ps", ["-A", "-ww", "-o", "pgid=", "-o", "args="], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 10_000 });
+  return r.error || r.status !== 0 ? null : r.stdout;
+}
 
 /** How long a group sent SIGKILL is waited for, and how often a dying one is looked at. */
 const KILL_WAIT_MS = 2000;
@@ -247,9 +251,10 @@ const REAP_POLL_MS = 50;
  * Ends the session a dead driver left running, before anything reuses its worktree. `loop.step.sessionPid` is the session's process group; it is ours when a
  * process in it carries the session's name (`improve <loopId> r…`), so a pid the OS has since given to something else gets no signal. Every process of the
  * group is asked, not only its leader: the leader is the guard, and a guard that was itself killed is why the session still runs. SIGTERM, then SIGKILL when
- * the group is still there after `graceMs`; resolves once it is gone. Returns `none` (no pid recorded), `gone`, `foreign` (alive, not ours) or `killed`.
+ * the group is still there after `graceMs`. Returns `none` (no pid recorded), `gone`, `foreign` (alive, not ours), `killed` (gone now), or one of the two that
+ * may leave the session running (unreapedLine): `unknown`, alive and `ps` could not say whose it is, so it got no signal, and `survived`, there after SIGKILL.
  * @param {object} loop
- * @param {{ kill?: Function, ps?: () => string, graceMs?: number, sleep?: (ms: number) => Promise<void> }} [o]
+ * @param {{ kill?: Function, ps?: () => string | null, graceMs?: number, sleep?: (ms: number) => Promise<void> }} [o]
  */
 export async function reapSession(loop, { kill = process.kill, ps = processList, graceMs = 5000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   const pid = loop.step?.sessionPid;
@@ -272,14 +277,23 @@ export async function reapSession(loop, { kill = process.kill, ps = processList,
   };
   if (!signal(0)) return "gone";
   const name = `improve ${loop.loopId} r`;
-  const ours = ps().split("\n").some((line) => Number.parseInt(line, 10) === pid && line.includes(name));
+  const list = ps();
+  if (list === null) return "unknown";
+  const ours = list.split("\n").some((line) => Number.parseInt(line, 10) === pid && line.includes(name));
   if (!ours) return "foreign";
   signal("SIGTERM");
   if (!(await goneWithin(graceMs))) {
     signal("SIGKILL");
-    await goneWithin(KILL_WAIT_MS);
+    if (!(await goneWithin(KILL_WAIT_MS))) return "survived";
   }
   return "killed";
+}
+
+/** What a reapSession result that may have left the session running says about its group; undefined for the other results. */
+export function unreapedLine(reaped, pid) {
+  if (reaped === "unknown") return `process group ${pid} is alive but could not be identified (ps failed): it may be this loop's session`;
+  if (reaped === "survived") return `orphaned session ${pid} is still running after SIGKILL`;
+  return undefined;
 }
 
 /** sessionEnd over `file` from byte `from` on; null when it cannot be read. */

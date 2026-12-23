@@ -16,7 +16,7 @@
 // Library: runLoop({ dir, runner, spawnSession, install, now, sleep }) — every side effect injected; cliMain(argv, deps) — the CLI, injectable too.
 // This file is the entry point and the dispatcher; the rest lives beside it, one module each:
 //   loop-errors.mjs   Halt, Limited and the small pure helpers
-//   process.mjs       runners, the dependency install, the headless session spawn, killSessions, reapSession, sessionEnd
+//   process.mjs       runners, the dependency install, the headless session spawn, killSessions, reapSession, unreapedLine, sessionEnd
 //   session-guard.mjs the process a headless session runs under: ends the session when the driver is gone
 //   loop-context.mjs  makeContext: the state and primitives the steps share
 //   loop-steps.mjs    the resumable PR steps: land, reconcile, CI fix, resolve, the post-merge repair
@@ -32,7 +32,7 @@ import { makeContext } from "./loop-context.mjs";
 import { Halt, Limited, fail } from "./loop-errors.mjs";
 import { cleanup, playRound, reasonOf, runMeasure, waitOutLimit } from "./loop-round.mjs";
 import { readLoop } from "./loop-state.mjs";
-import { TIMEOUTS, killSessions, reapSession } from "./process.mjs";
+import { TIMEOUTS, killSessions, reapSession, unreapedLine } from "./process.mjs";
 import { afterRound } from "./stop.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
@@ -89,6 +89,9 @@ export async function runLoop(o) {
   if (loop.step) {
     const { sessionPid } = loop.step;
     const reaped = await reapSession(loop);
+    // Thrown before the first save, so loop.json still names the group and the loop stays dead: a later resume, or an abandon, tries again.
+    const unreaped = unreapedLine(reaped, sessionPid);
+    if (unreaped) throw new Error(`resume stopped: ${unreaped}`);
     if (reaped === "killed") ctx.warn(`orphaned session ${sessionPid} killed`);
     if (reaped === "foreign") ctx.warn(`process group ${sessionPid} is not this loop's session: left running`);
     delete loop.step.session;

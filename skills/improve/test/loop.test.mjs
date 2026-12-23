@@ -1958,6 +1958,37 @@ test("CLI abandon of a dead loop whose session still runs: the session is killed
   assert.equal(readLoop(s.dir).loop.reason, `abandoned; worktree kept at ${path.join(s.dir, "wt-r1")}; orphaned session ${s.sessionPid} killed`);
 });
 
+/** Runs `fn` with a PATH that holds no `ps`: a live group then cannot be identified. */
+async function withoutPs(fn) {
+  const { PATH } = process.env;
+  process.env.PATH = fs.mkdtempSync(path.join(os.tmpdir(), "no-ps-"));
+  try {
+    return await fn();
+  } finally {
+    process.env.PATH = PATH;
+  }
+}
+
+test("resume when the live group cannot be identified: the driver stops, runs nothing beside it and leaves loop.json as it was", { timeout: 30_000 }, async (t) => {
+  const s = await killedDriver(t, { guardToo: true });
+  const before = fs.readFileSync(path.join(s.dir, "loop.json"), "utf8");
+  const w = world(s, { localBranches: [FIX(1)], sessions: [writes(roundJson(1, { stop: "reached", run: REACHED }))] });
+  await assert.rejects(withoutPs(() => drive(s, w)), new RegExp(`^Error: resume stopped: process group ${s.sessionPid} is alive but could not be identified`));
+  assert.equal(count(w, /./), 0, "no git or gh call ran");
+  assert.equal(fs.readFileSync(path.join(s.dir, "loop.json"), "utf8"), before, "sessionPid is kept for the next resume or abandon");
+  assert.equal(alive(-s.sessionPid), true);
+});
+
+test("CLI abandon when the live group cannot be identified: the loop ends stopped and the reason names the group", { timeout: 30_000 }, async (t) => {
+  const s = await killedDriver(t, { guardToo: true });
+  const code = await withoutPs(() => cliMain(["abandon", "--loop", s.dir], { runner: noRunner, ...capture() }));
+  assert.equal(code, 0);
+  const { outcome, reason } = readLoop(s.dir).loop;
+  assert.equal(outcome, "stopped");
+  assert.match(reason, new RegExp(`; process group ${s.sessionPid} is alive but could not be identified \\(ps failed\\): it may be this loop's session$`));
+  assert.equal(alive(-s.sessionPid), true);
+});
+
 test("CLI abandon on a driver that does not answer SIGTERM: its recorded session is killed too", { timeout: 30_000 }, async (t) => {
   const s = setup();
   const ready = path.join(s.root, "ready");

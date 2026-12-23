@@ -10,7 +10,7 @@ import { LAUNCH_SCHEMA, launchFile, newLaunchId, readLaunch, updateLaunch, write
 import { lastLine } from "./loop-errors.mjs";
 import { SCHEMA, amHome, createLoop, findLoops, isRunning, loopDir, newLoopId, readLoop, writeLoop } from "./loop-state.mjs";
 import { preflight, preflightMeasure } from "./preflight.mjs";
-import { asyncRunner, realInstall, realRunner, realSpawnSession, reapSession } from "./process.mjs";
+import { asyncRunner, realInstall, realRunner, realSpawnSession, reapSession, unreapedLine } from "./process.mjs";
 import { applyPrune, planPrune } from "./prune.mjs";
 import { parseRequest } from "./request.mjs";
 import { readMeasure } from "./round.mjs";
@@ -346,7 +346,7 @@ async function measureCli(sub, { v, pos, home, runner, kill, spawnDriver, self, 
   return 0;
 }
 
-/** Ends `loop` `stopped`, and the session its driver left running, with `what`, the kept worktree and the session killed as its reason; and says so. */
+/** Ends `loop` `stopped`, and the session its driver left running, with `what`, the kept worktree and what became of that session as its reason. */
 async function writeStopped(dir, loop, what, { kill, log, error, now }) {
   const sessionPid = loop.step?.sessionPid;
   const reaped = await reapSession(loop, { kill });
@@ -355,6 +355,8 @@ async function writeStopped(dir, loop, what, { kill, log, error, now }) {
   loop.outcome = "stopped";
   loop.reason = fs.existsSync(wt) ? `${what}; worktree kept at ${wt}` : `${what}; no worktree`;
   if (reaped === "killed") loop.reason += `; orphaned session ${sessionPid} killed`;
+  const unreaped = unreapedLine(reaped, sessionPid);
+  if (unreaped) loop.reason += `; ${unreaped}`;
   loop.status = "done";
   delete loop.step;
   loop.endedAt = new Date(now()).toISOString();

@@ -22,7 +22,9 @@ a loop. A repeated `loop.mjs measure` for the same loop id changes nothing, star
 tries the same id with `-2`, then `-3`, up to `-9`, and refuses once all are taken.
 A loop is *running* while it has no `outcome` and its recorded `pid` is alive (signal 0; a pid the OS refuses to signal still exists). `abandon` on a running loop sends that pid SIGTERM; the driver ends the loop `stopped` with the reason "abandoned while running", or, if the pid is still alive after 30 s, `abandon` writes that outcome itself.
 A session that outlived its driver (`step.sessionPid`) is killed before anything else happens: by a resumed driver before it touches the worktree, and by an
-`abandon` that writes the outcome itself, whose `reason` then ends `; orphaned session <pid> killed`.
+`abandon` that writes the outcome itself, whose `reason` then ends `; orphaned session <pid> killed`. When that group is alive but `ps` cannot say whose it is,
+or it survives SIGKILL, the resumed driver stops before it saves anything (the line is in `logs/driver.log`, the loop stays dead and keeps `step.sessionPid`),
+and an `abandon` still ends the loop, its `reason` naming the group that may still be running.
 
 | Field | Type | Meaning |
 |---|---|---|
