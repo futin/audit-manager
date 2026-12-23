@@ -246,6 +246,16 @@ for (const [name, patches, expected] of [
   });
 }
 
+test("text: an advisory with a patched range for only some of its rows never speaks for the package", () => {
+  const paths = [".>a>x"];
+  const tree = { ".": { prod: { a: "1.0.0" } } };
+  const partly = [advisory("x", "high", "GHSA-b", [["3.1.4", false, paths]], ">=3.2.0"), advisory("x", "high", "GHSA-b", [["4.1.0", false, paths]], "<0.0.0")];
+  const beside = only(build(tree, { advisories: [advisory("x", "high", "GHSA-a", [["3.1.4", false, paths]], ">=3.1.5"), ...partly] }));
+  assert.equal(beside.evidence, "deps: GHSA-a (high), GHSA-b (high); patched in >=3.1.5 for GHSA-a only; via a");
+  // The installed 4.1.0 satisfies >=3.2.0 and is still vulnerable.
+  assert.equal(only(build(tree, { advisories: partly })).evidence, "deps: GHSA-b (high); patched in >=3.2.0 for part of GHSA-b only; via a");
+});
+
 test("text: three direct parents by name, then a count", () => {
   const parents = ["e", "c", "a", "d", "b"];
   const tree = { ".": { prod: Object.fromEntries(parents.map((n) => [n, "1.0.0"])) } };

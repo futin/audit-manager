@@ -175,8 +175,9 @@ Every evidence line starts `deps: `. The deprecation message is the lockfile's, 
 advisory part after `; `. When only the latest version is marked there is no message, and the part reads `deprecated: latest <version> is deprecated`.
 Advisories sort by severity, worst first, then by advisory id; packages and parents sort by name in code-unit order. Lists show at most 5 advisories, 3 parents
 and 10 packages, then `(+N more)`. `patched in` quotes the range every advisory shares, or the highest when each has one `>=<version>` range. Otherwise it
-quotes the first advisory that has a range and names it: `patched in <range> for <advisory id> only`. When pnpm gives none it says `patched version unknown`,
-not "no patch": pnpm infers that range and sometimes cannot.
+quotes the first advisory that has a range and names it: `patched in <range> for <advisory id> only`, with `part of` before the id when pnpm gives no patched
+range for another of that advisory's vulnerable ranges. When pnpm gives none at all it says `patched version unknown`, not "no patch": pnpm infers that range
+and sometimes cannot.
 
 Other fixed texts: the *Not covered* lines `dependencies: <n> deprecated transitive packages not filed` (singular `1 deprecated transitive package`) and
 `dependencies not checked: <cause>`, and the stop message `Nothing to audit: dependencies not checked: <cause>. No report written.` (for a repo where the

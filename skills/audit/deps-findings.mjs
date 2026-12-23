@@ -126,7 +126,7 @@ function judge(raw, dev) {
 
 /**
  * Package → its advisories. npm lists one GHSA once per vulnerable range (`<3.1.5`, `>=4.0.0 <4.1.2`), so a package installed twice can carry it twice: those
- * are one advisory here, with every row and every patched range.
+ * are one advisory here, with every row and every patched range; `unpatched` says that at least one of its vulnerable ranges came without a patched one.
  */
 function advisoriesByPackage(audit) {
   const packages = new Map();
@@ -137,9 +137,10 @@ function advisoriesByPackage(audit) {
     const raw = String(entry.severity);
     if (!packages.has(entry.module_name)) packages.set(entry.module_name, new Map());
     const own = packages.get(entry.module_name);
-    if (!own.has(id)) own.set(id, { id, raw, rows: [], patched: [] });
+    if (!own.has(id)) own.set(id, { id, raw, rows: [], patched: [], unpatched: false });
     own.get(id).rows.push(...rows.map((r) => ({ ...r, raw })));
     if (entry.patched_versions && entry.patched_versions !== "<0.0.0") own.get(id).patched.push(entry.patched_versions);
+    else own.get(id).unpatched = true;
   }
   const worstFirst = (a, b) => rankOf(a.raw) - rankOf(b.raw) || byCode(a.raw, b.raw) || byCode(a.id, b.id);
   return new Map([...packages].map(([pkg, own]) => [pkg, [...own.values()].sort(worstFirst)]));
@@ -159,18 +160,21 @@ function lowerBound(range) {
 
 /**
  * The version that closes every advisory of a package, when their ranges say one: the range they share, or the highest of single lower bounds. Otherwise the
- * worst advisory's range that is known, named as that advisory's alone, so nobody reads it as the fix for all of them.
+ * worst advisory's range that is known, named as that advisory's alone, so nobody reads it as the fix for all of them; "part of" it when another of its
+ * vulnerable ranges has no patched one.
  */
 function patchedText(advisories) {
   const ranges = advisories.map((a) => uniq(a.patched));
   const first = ranges.findIndex((own) => own.length > 0);
   if (first === -1) return "patched version unknown";
   const quoted = `patched in ${ranges[first].join(" or ")}`;
-  const setOf = (own) => JSON.stringify([...own].sort(byCode));
-  if (ranges.every((own) => setOf(own) === setOf(ranges[first]))) return quoted;
-  const bounds = ranges.map((own) => (own.length === 1 ? lowerBound(own[0]) : null));
-  if (bounds.every((bound) => bound !== null)) return `patched in >=${bounds.sort(byVersion).at(-1)}`;
-  return `${quoted} for ${advisories[first].id} only`;
+  if (!advisories.some((a) => a.unpatched)) {
+    const setOf = (own) => JSON.stringify([...own].sort(byCode));
+    if (ranges.every((own) => setOf(own) === setOf(ranges[first]))) return quoted;
+    const bounds = ranges.map((own) => (own.length === 1 ? lowerBound(own[0]) : null));
+    if (bounds.every((bound) => bound !== null)) return `patched in >=${bounds.sort(byVersion).at(-1)}`;
+  }
+  return `${quoted} for ${advisories[first].unpatched ? "part of " : ""}${advisories[first].id} only`;
 }
 
 function vulnerableEvidence(advisories, paths) {
