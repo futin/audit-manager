@@ -27,7 +27,9 @@ const GIT_ENV = {
   ...process.env, GIT_AUTHOR_DATE: "2026-11-30T09:00:00Z", GIT_COMMITTER_DATE: "2026-11-30T09:00:00Z", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t",
   GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t",
 };
-const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8", env: GIT_ENV }).trim();
+// `git commit` starts a detached `git maintenance run --auto`, whose `.git/objects/maintenance.lock` comes and goes after the commit has returned. A test that
+// hashes the whole checkout, `.git` included, would see it on one side only and fail on a loaded machine, so no fixture command starts one.
+const git = (dir, ...args) => execFileSync("git", ["-c", "maintenance.auto=false", ...args], { cwd: dir, encoding: "utf8", env: GIT_ENV }).trim();
 const commitAll = (dir, msg = "c") => {
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", msg);
