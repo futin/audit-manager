@@ -48,9 +48,9 @@ export function gapsOf(rows: EvidenceRows, filters: CoverageFilters) {
   };
 }
 
-/** `sha` is null for an unconfirmed version, which only a signal filter lists. */
 /** What a listed signal says of its file: the reason and, for a reassigned one, the scheduler's cause and charge. */
 export type Named = Pick<FileDto, 'signalReason' | 'signalCause' | 'signalUnits'>;
+/** `sha` is null for an unconfirmed version, which only a signal filter lists. */
 export type Version = { key: string; reads: Reads; path: string; sha: string | null; file: FileRow; partial: boolean } & Named;
 
 export const namedAs = (s: { code: string; reason: string; cause?: string | null; units?: number | null }): Named => ({
