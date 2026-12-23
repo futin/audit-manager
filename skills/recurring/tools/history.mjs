@@ -40,12 +40,16 @@ const TYPE_PREFIX = /^[a-z]+(\([^)]*\))?!?:\s*/i;
 const FIX_TITLE = /^(fix|perf|refactor)(\([^)]*\))?!?:/i;
 const TEST_CHORE = /test gap|^(cover |untested |pin |test (?!suites?\b))/i;
 const DOCS_CHORE = /docs drift|doc drift|docs-sync stamp|^re-baseline/i;
+/** The sections that make an item with a test-gap title a defect after all: "Pin button hangs" and "Pin four rules" start alike. */
+const DEFECT_HEADINGS = { issue: ["Symptom", "Cause"], pr: ["The bug", "The bugs"] };
 const LIST_ITEM = /^([-*]|\d+\.)\s/;
 
 /**
- * One entry of the digest. Dates are GitHub's ISO strings; `symptom` and `cause` are untrimmed; `closed` is null on a PR and on an open issue.
+ * One entry of the digest. Dates are GitHub's ISO strings; `symptom` and `cause` are untrimmed; `closed` is null on a PR and on an open issue;
+ * `mentions` are the fix PRs among `prs` that only a mention ties to the issue, so they may have fixed something else.
  * @typedef {{ kind: "issue" | "pr", number: number, title: string, state: "open" | "fixed" | "rejected", opened: string, fixed: string | null,
- *   closed: string | null, prs: number[], symptom: string, cause: string | null, files: string[] }} Entry
+ *   closed: string | null, prs: number[], symptom: string, cause: string | null, files: string[], mentions: { number: number, title: string }[] }} Entry
+ * @typedef {{ kind: "issue" | "pr", number: number, title: string, state: "open" | "fixed" | "rejected" }} Chore
  */
 
 /** The lines of `text` as `{ line, fenced }`; a fence's own two lines count as fenced. An unclosed fence runs to the end, as Markdown has it. */
@@ -69,7 +73,8 @@ function parseBody(body) {
   let current = null;
   let from = null;
   for (const { line, fenced } of lines) {
-    const heading = fenced ? null : /^## +(.+?)\s*$/.exec(line)?.[1];
+    // Not a regex: a line can hold U+2028, which `.` does not match, and `(.+?)\s*$` then backtracks for minutes on a long run of spaces.
+    const heading = !fenced && line.startsWith("## ") && line.slice(3).trim();
     if (heading) {
       current = [];
       if (!sections.has(heading)) sections.set(heading, current);
@@ -124,9 +129,9 @@ function textsOf(kind, parsed) {
   };
 }
 
-function choreKind(title) {
+function choreKind({ kind, title }, sections) {
   const bare = title.replace(TYPE_PREFIX, "");
-  if (TEST_CHORE.test(bare)) return "tests";
+  if (TEST_CHORE.test(bare)) return DEFECT_HEADINGS[kind].some((h) => sections.has(h)) ? null : "tests";
   return DOCS_CHORE.test(bare) ? "docs" : null;
 }
 
@@ -137,9 +142,10 @@ function stateOf(issue) {
 
 /**
  * Folds the arrays `gh issue list` and `gh pr list` print into occurrences. A groomed copy (its body has a `_From #N._` line naming a lower, fetched
- * number) and its original are one entry: the copy's, opened when the original was. A PR belongs to an issue GitHub says it closed, or to one it mentions
- * that closed within a day of the merge; a `fix`, `perf` or `refactor` PR that belongs to none is an entry of its own.
- * @returns {{ entries: Entry[], chores: { tests: number[], docs: number[] } }}
+ * number) and its original are one entry: the copy's, opened when the original was. A PR belongs to the issues GitHub says it closed. A
+ * mention counts only where GitHub is silent on both sides: the PR closed no issue, and the issue, closed as completed within a day of the merge, has no
+ * closing PR. Otherwise a follow-up fix that names the first one would vanish into it. A `fix`, `perf` or `refactor` PR that belongs to none is an entry.
+ * @returns {{ entries: Entry[], chores: { tests: Chore[], docs: Chore[] } }}
  */
 export function buildEntries(issues, prs) {
   const parsed = new Map(issues.map((issue) => [issue.number, { issue, ...parseBody(issue.body) }]));
@@ -156,24 +162,33 @@ export function buildEntries(issues, prs) {
 
   const entries = [];
   const chores = { tests: [], docs: [] };
-  const add = (entry) => {
-    const chore = choreKind(entry.title);
-    if (chore) chores[chore].push(entry.number);
+  const add = (entry, { sections }) => {
+    const chore = choreKind(entry, sections);
+    const { kind, number, title, state } = entry;
+    if (chore) chores[chore].push({ kind, number, title, state });
     else entries.push(entry);
   };
 
+  const known = (number) => parsed.has(number) && !originals.has(number);
+  const closedBy = (pr) => (pr.closingIssuesReferences ?? []).map((ref) => ref.number).filter(known);
+  const withClosingPr = new Set(prs.flatMap(closedBy));
+  const mentionedBy = (pr) => {
+    const near = (number) => {
+      const { issue } = parsed.get(number);
+      return stateOf(issue) === "fixed" && Math.abs(Date.parse(issue.closedAt) - Date.parse(pr.mergedAt)) <= DAY_MS;
+    };
+    const numbers = [...(pr.body ?? "").matchAll(/(?<![\w&/])#(\d+)\b/g)].map((m) => Number(m[1]));
+    return numbers.filter((n) => known(n) && !withClosingPr.has(n) && near(n));
+  };
   const attached = new Map();
   for (const pr of prs) {
-    const near = (number) => {
-      const closedAt = parsed.get(number)?.issue.closedAt;
-      return Boolean(closedAt) && Math.abs(Date.parse(closedAt) - Date.parse(pr.mergedAt)) <= DAY_MS;
-    };
-    const mentioned = [...(pr.body ?? "").matchAll(/(?<![\w&/])#(\d+)\b/g)].map((m) => Number(m[1])).filter(near);
-    const targets = new Set([...(pr.closingIssuesReferences ?? []).map((ref) => ref.number), ...mentioned].filter((n) => parsed.has(n) && !originals.has(n)));
+    const closes = closedBy(pr);
+    const targets = new Set(closes.length > 0 ? closes : mentionedBy(pr));
     for (const number of targets) attached.set(number, [...(attached.get(number) ?? []), pr]);
     if (targets.size > 0 || !FIX_TITLE.test(pr.title)) continue;
     const { number, title, createdAt, mergedAt } = pr;
-    add({ kind: "pr", number, title, state: "fixed", opened: createdAt, fixed: mergedAt, closed: null, prs: [], ...textsOf("pr", parseBody(pr.body)) });
+    const body = parseBody(pr.body);
+    add({ kind: "pr", number, title, state: "fixed", opened: createdAt, fixed: mergedAt, closed: null, prs: [], ...textsOf("pr", body), mentions: [] }, body);
   }
 
   for (const { issue, ...body } of parsed.values()) {
@@ -184,11 +199,12 @@ export function buildEntries(issues, prs) {
     const closed = state === "open" ? null : issue.closedAt;
     const lastMerge = own.map((pr) => pr.mergedAt).sort().at(-1);
     const fixed = state === "fixed" ? lastMerge ?? closed : null;
-    add({ kind: "issue", number, title, state, opened: openedAt(number), fixed, closed, prs: own.map((pr) => pr.number), ...textsOf("issue", body) });
+    const mentions = withClosingPr.has(number) ? [] : own.filter((pr) => FIX_TITLE.test(pr.title)).map((pr) => ({ number: pr.number, title: pr.title }));
+    const prNumbers = own.map((pr) => pr.number);
+    add({ kind: "issue", number, title, state, opened: openedAt(number), fixed, closed, prs: prNumbers, ...textsOf("issue", body), mentions }, body);
   }
 
-  chores.tests.sort((a, b) => a - b);
-  chores.docs.sort((a, b) => a - b);
+  for (const list of [chores.tests, chores.docs]) list.sort((a, b) => a.number - b.number);
   return { entries, chores };
 }
 
@@ -217,16 +233,19 @@ const byDate = (field) => (a, b) => (a[field] < b[field] ? -1 : a[field] > b[fie
 const minute = (iso) => iso.slice(0, 16).replace("T", " ");
 const prList = (prs) => (prs.length === 0 ? "" : `${prs.length === 1 ? "PR" : "PRs"} ${prs.join(", ")}`);
 
+const idOf = ({ kind, number }) => `${kind === "pr" ? "PR " : "#"}${number}`;
+
 function firstLine(e) {
   const prs = prList(e.prs);
   let ending = prs && ` · ${prs}`;
   if (e.state === "fixed") ending = ` · fixed ${minute(e.fixed)}${prs && ` by ${prs}`}`;
   if (e.state === "rejected") ending = ` · closed ${minute(e.closed)}`;
-  return `${e.kind === "pr" ? "PR " : "#"}${e.number} ${e.state} · opened ${minute(e.opened)}${ending}`;
+  return `${idOf(e)} ${e.state} · opened ${minute(e.opened)}${ending}`;
 }
 
 function renderEntry(e, limit) {
   const lines = [firstLine(e), `  ${oneLine(e.title)}`];
+  if (e.mentions.length) lines.push(`  by mention: ${e.mentions.map((m) => `PR ${m.number} ${oneLine(m.title)}`).join("; ")}`);
   const symptom = trimSection(e.symptom, limit);
   const cause = trimSection(e.cause ?? "", limit);
   if (symptom) lines.push(`  symptom: ${symptom}`);
@@ -235,16 +254,17 @@ function renderEntry(e, limit) {
   return lines.join("\n");
 }
 
+/** Chores keep their titles: a title is all that made them chores, so the reader has to be able to see a misread one. */
 function renderChores({ tests, docs }) {
-  const line = (label, numbers) => `  ${label} (${numbers.length})${numbers.length ? `: ${numbers.map((n) => `#${n}`).join(", ")}` : ""}`;
-  return ["chores", line("test-gap", tests), line("docs-drift", docs)].join("\n");
+  const group = (label, list) => [`  ${label} (${list.length})`, ...list.map((c) => `    ${idOf(c)} ${c.state} · ${oneLine(c.title)}`)];
+  return ["chores", ...group("test-gap", tests), ...group("docs-drift", docs)].join("\n");
 }
 
 /**
  * The digest as text: entries in opening order, then the chores. Over `maxChars` the texts shrink first; if that is not enough, rejected entries go and
  * then fixed ones, oldest first and one at a time. An open entry is never dropped, so the digest can stay over budget. `since` (YYYY-MM-DD, UTC) leaves out
  * entries fixed or rejected before that day.
- * @param {{ entries: Entry[], chores: { tests: number[], docs: number[] } }} history
+ * @param {{ entries: Entry[], chores: { tests: Chore[], docs: Chore[] } }} history
  * @param {{ maxChars: number, since?: string }} options
  * @returns {{ text: string, written: Entry[], limit: number, dropped: { rejected: number, fixed: number, since: number }, overBudget: boolean }}
  */

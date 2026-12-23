@@ -52,9 +52,12 @@ never through a shell, with a timeout and a large output buffer. The digest goes
   original with several copies gives one occurrence per copy. When `#N` is not among the fetched issues, or is not a lower number, the copy stands alone.
 - A `fix`, `perf` or `refactor` PR that is attached to no issue.
 
-A PR is attached to an issue when GitHub lists the issue as closed by it, or when its body mentions `#N` and that issue closed within 24 hours before or after
-the merge. Both kinds count as its PRs below. In a groomed pair the copy supplies the state, the PRs and the texts; the original supplies only its opening date,
-because it is closed as completed the moment it is groomed.
+A PR is attached to the issues GitHub lists as closed by it. A body that mentions `#N` attaches it only where GitHub is silent on both sides: the PR closed no
+issue, and `#N` has no closing PR and closed as completed within 24 hours before or after the merge. Both kinds count as its PRs below. Without that limit a
+follow-up fix that names the first one ("follows on from #233, a different cause") vanishes into it and moves its fix date, which hides the very return this
+skill looks for. A `fix`, `perf` or `refactor` PR attached by a mention alone can still be about something else, so the entry names its title on a `by mention:`
+line. In a groomed pair the copy supplies the state, the PRs and the texts; the original supplies only its opening date, because it is closed as completed the
+moment it is groomed.
 
 | Field | Value |
 |---|---|
@@ -75,7 +78,8 @@ and the first 100 characters of each top-level list item, and only then is cut a
 `files` are the paths with a folder and an extension found in the issue's `Affects` section, else in its `What exists today`, else in the whole body; for a PR,
 in the whole body. Duplicates are removed and whole paths are kept up to 300 characters.
 
-**Chores.** Test-gap and docs-drift items, recognised by title, get no entry. The digest lists their numbers under a count.
+**Chores.** Test-gap and docs-drift items, recognised by title, get no entry. The digest lists them under a count with state and title, so a misread title and an
+open tracker stay visible. A test-gap title on an item with a `Symptom` or `Cause` section (`The bug` in a PR) is a defect and stays an entry.
 
 **Budget.** The default is 240,000 characters, about 60k tokens. Over it, the two texts shrink to 400 and then 250 characters. If that is not enough, `rejected`
 entries are dropped and then the oldest *fixed* ones, never an open one. When the open entries alone are over, the file is written over budget and the summary
@@ -167,8 +171,9 @@ One question, only when an open chain is not yet covered: file an issue per unco
 
 - **Occurrences:** a groomed pair becomes one, with the original's opening date and the copy's state and PRs; an original with two copies becomes two; a copy
   whose original was not fetched, or that names a higher number, stands alone; closed as not planned and closed as duplicate are both `rejected`.
-- **Attaching:** by GitHub's closing list; by a mention with the issue closed within 24 hours; not by a mention outside that window. An unattached `fix`, `perf`
-  or `refactor` PR gets its own entry; an unattached `docs` PR gets none.
+- **Attaching:** by GitHub's closing list; by a mention with the issue closed within 24 hours; not by a mention outside that window, of an issue with a closing
+  PR, of a rejected issue, or in a PR that closes another issue. An unattached `fix`, `perf` or `refactor` PR gets its own entry; an unattached `docs` PR gets
+  none.
 - **Trimming:** each heading alternative and their order, CRLF bodies, an empty body, no known heading, an over-long list that keeps the start of every item,
   and the three sources of `files`.
 - **Budget:** shrinks before dropping, drops `rejected` and then the oldest fixed, keeps every open entry even when they alone are over, and reports each step.

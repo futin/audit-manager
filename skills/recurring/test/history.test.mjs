@@ -158,6 +158,46 @@ test("a mention needs the exact number and this repo: #301, other/repo#30 and &#
   }
 });
 
+test("a mention adds nothing to an issue GitHub names a closing PR for, so a follow-up fix is an occurrence of its own", () => {
+  const entries = entriesOf(
+    [issue(30, closed("2026-12-05T10:00:00Z"))],
+    [
+      pr(31, { closes: [30], mergedAt: "2026-12-05T10:00:00Z" }),
+      pr(32, { title: "fix: a second cause", body: "Follows on from #30.", mergedAt: "2026-12-06T09:00:00Z" }),
+      pr(33, { body: "Documents #30.", mergedAt: "2026-12-06T09:30:00Z" }),
+    ],
+  );
+  assert.deepEqual(numbers(entries), [30, 32]);
+  const e = entries.find((x) => x.number === 30);
+  assert.deepEqual([e.prs, e.fixed], [[31], "2026-12-05T10:00:00Z"]);
+});
+
+test("a PR that closes an issue is not attached to another it only mentions", () => {
+  const entries = entriesOf(
+    [issue(30, closed("2026-12-05T09:00:00Z")), issue(40, closed("2026-12-05T10:00:00Z"))],
+    [pr(41, { title: "fix: a", closes: [40], body: "Found while grooming #30." })],
+  );
+  assert.deepEqual(entries.map((e) => [e.number, e.prs, e.fixed]), [
+    [30, [], "2026-12-05T09:00:00Z"],
+    [40, [41], "2026-12-05T10:00:00Z"],
+  ]);
+});
+
+test("a fix PR that mentions only a rejected issue is an occurrence of its own", () => {
+  const entries = entriesOf([issue(30, closed("2026-12-05T09:00:00Z", "NOT_PLANNED"))], [pr(31, { title: "fix: a", body: "Unlike #30." })]);
+  assert.deepEqual(entries.map((e) => [e.kind, e.number, e.prs]).sort((a, b) => a[1] - b[1]), [["issue", 30, []], ["pr", 31, []]]);
+});
+
+test("a fix PR attached by a mention alone keeps its title on the entry; other types and closing PRs do not", () => {
+  const [byMention, byClosing] = entriesOf(
+    [issue(30, closed("2026-12-05T10:00:00Z")), issue(40, closed("2026-12-05T10:00:00Z"))],
+    [pr(32, { title: "fix: heartbeat", body: "#30" }), pr(31, { title: "perf: b", body: "#30" }), pr(33, { body: "#30" }), pr(41, { title: "fix: c", closes: [40] })],
+  );
+  assert.deepEqual(byMention.prs, [31, 32, 33]);
+  assert.deepEqual(byMention.mentions, [{ number: 31, title: "perf: b" }, { number: 32, title: "fix: heartbeat" }]);
+  assert.deepEqual(byClosing.mentions, []);
+});
+
 test("a fix PR that names only a groomed original is an occurrence of its own", () => {
   const entries = entriesOf(
     [issue(10, closed("2026-12-05T09:00:00Z")), issue(11, { createdAt: "2026-12-05T09:00:00Z", body: "_From #10._" })],
@@ -238,6 +278,12 @@ test("a heading or a _From line inside a fenced block is text", () => {
   }
 });
 
+test("a crafted heading of spaces and a line separator is read at once", () => {
+  const start = performance.now();
+  textsOf(`##${" ".repeat(3000)}a\u2028b`);
+  assert.ok(performance.now() - start < 1000);
+});
+
 test("a null or empty body gives an entry with its title and nothing else", () => {
   for (const body of [null, ""]) {
     for (const e of [only([issue(1, { body })]), only([], [pr(1, { title: "fix: a", body })])]) {
@@ -284,7 +330,9 @@ test("the file list keeps whole paths up to 300 characters and ends at the first
 
 // --- chores ---
 
-test("test-gap and docs-drift items are listed by number and get no entry", () => {
+const choreNumbers = ({ tests, docs }) => ({ tests: tests.map((c) => c.number), docs: docs.map((c) => c.number) });
+
+test("test-gap and docs-drift items are listed and get no entry", () => {
   const tests = ["Test gaps: x", "COVER five gaps", "Test the spawn route", "Untested branches: x", "Pin four rules"];
   const docs = ["Docs drift: x", "Fix doc drift in x", "Refresh docs-sync stamps", "Re-baseline 12 docs"];
   const { entries, chores } = buildEntries(
@@ -292,7 +340,9 @@ test("test-gap and docs-drift items are listed by number and get no entry", () =
     [pr(50, { title: "fix(board): cover two gaps" }), pr(51, { title: "test: cover five gaps" })],
   );
   assert.deepEqual(entries, []);
-  assert.deepEqual(chores, { tests: [1, 2, 3, 4, 5, 50], docs: [6, 7, 8, 9] });
+  assert.deepEqual(choreNumbers(chores), { tests: [1, 2, 3, 4, 5, 50], docs: [6, 7, 8, 9] });
+  assert.deepEqual(chores.tests[0], { kind: "issue", number: 1, title: "Test gaps: x", state: "open" });
+  assert.deepEqual(chores.tests.at(-1), { kind: "pr", number: 50, title: "fix(board): cover two gaps", state: "fixed" });
 });
 
 test("a groomed chore lists the copy's number only", () => {
@@ -301,7 +351,21 @@ test("a groomed chore lists the copy's number only", () => {
     [],
   );
   assert.deepEqual(entries, []);
-  assert.deepEqual(chores, { tests: [2], docs: [] });
+  assert.deepEqual(choreNumbers(chores), { tests: [2], docs: [] });
+});
+
+test("a test-gap title on an item that describes a defect stays an entry; a docs-drift one does not", () => {
+  const { entries, chores } = buildEntries(
+    [
+      issue(1, { title: "Pin write routes hang when the save throws", body: md("## Symptom", "", "a hang") }),
+      issue(2, { title: "Cover image is cropped", body: md("## Cause", "", "a wrong size") }),
+      issue(3, { title: "Docs drift: x", body: md("## Symptom", "", "a stale line") }),
+      issue(4, { title: "Cover five gaps", body: md("## Goal", "", "tests") }),
+    ],
+    [pr(5, { title: "fix: test server leaks its port", body: md("## The bug", "", "a leak") }), pr(6, { title: "fix: cover two gaps", body: md("## What changed", "", "x") })],
+  );
+  assert.deepEqual(numbers(entries), [1, 2, 5]);
+  assert.deepEqual(choreNumbers(chores), { tests: [4, 6], docs: [3] });
 });
 
 test("titles that only resemble a chore stay entries", () => {
@@ -362,6 +426,7 @@ const entry = (number, over = {}) => ({
   symptom: "",
   cause: null,
   files: [],
+  mentions: [],
   ...over,
 });
 const fixedOn = (number, day, over = {}) => entry(number, { state: "fixed", fixed: `${day}T10:00:00Z`, closed: `${day}T10:00:00Z`, ...over });
@@ -379,7 +444,7 @@ test("digest: a whole block, the order by opening date then number, and the chor
       fixedOn(12, "2026-12-05", { opened: "2026-12-01T10:00:00Z", title: "A title", symptom: "what\nhappens", cause: "why", files: ["a/b.ts", "c/d.ts"] }),
     ],
     {},
-    { tests: [1, 2], docs: [] },
+    { tests: [{ kind: "issue", number: 1, title: "Test\ngaps", state: "open" }, { kind: "pr", number: 2, title: "fix: cover x", state: "fixed" }], docs: [] },
   );
   assert.equal(
     text,
@@ -397,12 +462,19 @@ test("digest: a whole block, the order by opening date then number, and the chor
       "  Issue 9",
       "",
       "chores",
-      "  test-gap (2): #1, #2",
+      "  test-gap (2)",
+      "    #1 open · Test gaps",
+      "    PR 2 fixed · fix: cover x",
       "  docs-drift (0)",
       "",
     ].join("\n"),
   );
   assert.deepEqual(written.map((e) => e.number), [12, 8, 9]);
+});
+
+test("digest: fix PRs attached by a mention alone are named under the title", () => {
+  const { text } = digest([fixedOn(1, "2026-12-05", { prs: [31, 32], mentions: [{ number: 31, title: "fix: a\n#9 open" }, { number: 32, title: "perf: b" }] })]);
+  assert.deepEqual(text.split("\n").slice(1, 4), ["  Issue 1", "  by mention: PR 31 fix: a #9 open; PR 32 perf: b", ""]);
 });
 
 test("digest: every form of the first line, in UTC whatever the zone", () => {

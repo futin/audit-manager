@@ -35,8 +35,13 @@ to do, you only read it.
 
    Each block is one time a problem was seen: `#225` is an issue, `PR 41` a fix that belonged to no issue. Times are UTC to the minute, because a return can
    happen on the day of the fix. A groomed issue keeps the `opened` of the item it was copied from, and `fixed` is the merge of its last PR, so either can
-   differ from the issue's own dates on GitHub. The last block lists the test-gap and docs-drift chores by number only; they are counted in the
-   report, not grouped.
+   differ from the issue's own dates on GitHub.
+
+   A `by mention:` line names fix PRs that only mention the issue. `fix(backlog): 4 items` is most likely its fix. A title about another problem is a sighting
+   of its own: read that PR, treat it as a member like `PR 41`, and take the issue's fix date from its other PRs.
+
+   The last block lists the test-gap and docs-drift chores, picked by title alone. They are counted in the report, not grouped, except one whose title describes
+   a defect: read it and treat it as an entry.
 
 2. **Group by cause.** Work over the whole digest, not by file or by wording. A chain needs both:
    - **One cause sentence that is true of every member**, specific enough that one change would have prevented them all. "Markdown links are parsed by several
