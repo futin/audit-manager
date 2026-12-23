@@ -10,6 +10,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
+import { readRepoFile } from '../../audit/repo-file.mjs'
 import { parseLinks, resolveLinkTarget, stripCode } from './md-links.mjs'
 
 const FENCE = /^---\n([\s\S]*?)\n---\n/
@@ -390,11 +391,11 @@ export function parsePlan(text) {
 }
 
 // Absent file = legacy mode (null). A malformed plan must throw — enforcement
-// never silently downgrades to advisory because someone broke the contract.
+// never silently downgrades to advisory because someone broke the contract. A
+// symlinked plan throws too (readRepoFile): parse errors quote the file's lines.
 export function readPlan(repo) {
-  const abs = path.join(repo, PLAN_PATH)
-  if (!fs.existsSync(abs)) return null
-  return parsePlan(fs.readFileSync(abs, 'utf8'))
+  const text = readRepoFile(repo, PLAN_PATH)
+  return text === null ? null : parsePlan(text)
 }
 
 export function normalizeSource(s) {
@@ -587,6 +588,16 @@ export function checkLinks(repo, docPath, text) {
       continue
     }
     if (link.anchor !== null && found.endsWith('.md')) {
+      // Only an anchor makes the target be read, so only then does it matter what a symlink in an untrusted checkout points at: another file, or a device.
+      const real = path.relative(fs.realpathSync(repo), fs.realpathSync(found))
+      if (real === '..' || real.startsWith(`..${path.sep}`) || path.isAbsolute(real)) {
+        dead.push({ ...at, reason: 'outside the repo' })
+        continue
+      }
+      if (!fs.statSync(found).isFile()) {
+        dead.push({ ...at, reason: 'not a file' })
+        continue
+      }
       const headings = headingsOf(fs.readFileSync(found, 'utf8'))
       if (!headings.includes(link.anchor)) dead.push({ ...at, reason: 'no such heading in the target doc' })
     }

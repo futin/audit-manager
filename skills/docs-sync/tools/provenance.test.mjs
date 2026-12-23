@@ -1964,3 +1964,51 @@ test('the report and --stamp exit 2 with one docs-sync line when git cannot be r
     assert.equal(out.stderr.split('\n').filter(Boolean).length, 1, out.stderr)
   }
 })
+
+// An audited checkout is untrusted and git stores symlinks: a plan or link target that is one must never bring another file's text, or a device, in.
+for (const [name, plant] of [
+  ['the plan file', (r, secret) => { fs.mkdirSync(path.join(r.dir, 'docs')); fs.symlinkSync(secret, path.join(r.dir, PLAN_PATH)) }],
+  ['its docs folder', (r, secret) => fs.symlinkSync(path.dirname(secret), path.join(r.dir, 'docs'))],
+]) {
+  test(`readPlan refuses a symlink at ${name}, and its error holds none of the target's text`, () => {
+    const r = repoFixture()
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'outside-'))
+    const secret = path.join(outside, path.basename(PLAN_PATH))
+    fs.writeFileSync(secret, 'db.example:5432:app:alice:not-a-real-value\n')
+    plant(r, secret)
+    assert.throws(() => provenance.readPlan(r.dir), (err) => {
+      assert.match(err.message, /^cannot read docs\/\.docs-sync\.yml: not a regular file in the repo$/)
+      assert.doesNotMatch(err.message, /not-a-real-value|outside-/)
+      return true
+    })
+  })
+}
+
+test('readPlan refuses a symlink to a file inside the repo too: it may be an untracked local one', () => {
+  const r = repoFixture()
+  r.write('.env', 'TOKEN=not-a-real-value\n')
+  fs.mkdirSync(path.join(r.dir, 'docs'))
+  fs.symlinkSync('../.env', path.join(r.dir, PLAN_PATH))
+  assert.throws(() => provenance.readPlan(r.dir), /: not a regular file in the repo$/)
+})
+
+test('checkLinks reads no anchor target outside the repo: a symlinked .md is reported, its headings never matched', () => {
+  const r = repoFixture()
+  const outside = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'outside-')), 'x.md')
+  fs.writeFileSync(outside, '# Money\n')
+  fs.symlinkSync(outside, path.join(r.dir, 'x.md'))
+  assert.deepEqual(checkLinks(r.dir, 'README.md', 'See [x](x.md#money).\n'), [{ line: 1, target: 'x.md#money', reason: 'outside the repo' }])
+})
+
+test('checkLinks reports an anchor target that is not a file instead of reading it', () => {
+  const r = repoFixture()
+  fs.mkdirSync(path.join(r.dir, 'x.md'))
+  assert.deepEqual(checkLinks(r.dir, 'README.md', 'See [x](x.md#a).\n'), [{ line: 1, target: 'x.md#a', reason: 'not a file' }])
+})
+
+test('checkLinks still follows a symlinked .md that stays inside the repo', () => {
+  const r = repoFixture()
+  r.write('docs/guide.md', '# Guide\n')
+  fs.symlinkSync('docs/guide.md', path.join(r.dir, 'GUIDE.md'))
+  assert.deepEqual(checkLinks(r.dir, 'README.md', 'See [g](GUIDE.md#guide).\n'), [])
+})
