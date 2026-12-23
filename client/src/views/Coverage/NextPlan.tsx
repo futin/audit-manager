@@ -58,7 +58,7 @@ function modes(dimensions: CoverageNext['assumptions']['dimensions']): string {
 /** The pane's fixed part: the way back, what the plan assumed and, when it was saved, its numbers. */
 function PlanHead({ plan, props }: { plan: CoverageNext; props: Props }) {
   const { runId, runs, shards, back, compare, today } = props;
-  const { totals, charge, overlap, newFiles, comparison, assumptions } = plan;
+  const { totals, files, charge, overlap, newFiles, comparison, assumptions } = plan;
   const byId = new Map(runs.map((r) => [r.runId, r]));
   const run = byId.get(runId);
   const other = comparison && byId.get(comparison.runId);
@@ -105,7 +105,7 @@ function PlanHead({ plan, props }: { plan: CoverageNext; props: Props }) {
         <ul className="cv-tiles">
           <li className="k">
             <b>{count(sum(totals, PICKED))}</b>
-            <span>files picked</span>
+            <span>picked</span>
           </li>
           {TOTALS.map((bucket) => (
             <li key={bucket} className={totals[bucket] === 0 ? 'z' : undefined}>
@@ -116,13 +116,17 @@ function PlanHead({ plan, props }: { plan: CoverageNext; props: Props }) {
         </ul>
       )}
       <div className="rd-kv">
+        {files !== null && <Fact value={many(files, 'file')} label="to read, each counted once" />}
         {charge !== null && <Fact value={`${shards === null ? '' : `${many(shards, 'shard')} · `}${count(charge)} units`} label="charge" />}
         {overlap && <Fact value={`${count(overlap.seenLines)} lines`} label="already seen, may be read again" />}
         {overlap && <Fact value={many(overlap.multiShardFiles, 'file')} label="given to two shards" />}
         {newFiles !== null && <Fact value={many(newFiles, 'file')} label="with no earlier ledger entry" />}
         {assumptions.dimensions.length > 0 && <Fact value={many(read, 'dimension')} label={modes(assumptions.dimensions)} />}
       </div>
-      <p className="xs muted">Fixed when this run ended: later edits, merges and audits do not change it.</p>
+      <p className="xs muted">
+        {totals && 'The numbers in the tiles count a file once per dimension. '}
+        Fixed when this run ended: later edits, merges and audits do not change it.
+      </p>
     </section>
   );
 }
@@ -249,7 +253,7 @@ export function NextPlan(props: Props) {
           {list && list.items.length > 0 && (
             <div className="cv-foot sm muted">
               <ShowMore left={left} loading={answer.loadingMore} onMore={answer.loadMore} />
-              <span>{left > 0 ? `${count(list.items.length)} of ${count(list.total)}` : many(list.total, 'file')}</span>
+              <span>{left > 0 ? `${count(list.items.length)} of ${count(list.total)}` : `${count(list.total)} in the list`}</span>
             </div>
           )}
         </section>

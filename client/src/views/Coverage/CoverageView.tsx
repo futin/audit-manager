@@ -235,7 +235,10 @@ function NextAudit({ current, runs, rowId, today }: { current: CoverageCurrent; 
   // Run ids start with their UTC stamp, so they sort by time.
   const newerWithout = newestRunId !== null && current.runs.missing.some((m) => m.runId !== null && m.runId > newestRunId);
   const planner = newerWithout ? runs.find((r) => r.runId === newestRunId) : undefined;
-  const detail = totals && planned(totals);
+  // The buckets count a file in each dimension that picks it, the sentence's first number only once.
+  const perDimension = totals
+    ? [planned(totals), totals.deferred > 0 && `${count(totals.deferred)} still ${totals.deferred === 1 ? 'waits' : 'wait'}`].filter(Boolean).join(', ')
+    : '';
   return (
     <a className="pane cv-next" href={routeHref({ view: 'coverage-next', rowId })}>
       <span className="cv-pt">Next deep audit</span>
@@ -244,8 +247,7 @@ function NextAudit({ current, runs, rowId, today }: { current: CoverageCurrent; 
         {totals ? (
           <>
             would read {count(preview!.files ?? 0)} {preview!.files === 1 ? 'file' : 'files'}
-            {detail && `: ${detail}`}
-            {totals.deferred > 0 && ` · ${count(totals.deferred)} still ${totals.deferred === 1 ? 'waits' : 'wait'}`}
+            {perDimension && ` · counted per dimension: ${perDimension}`}
           </>
         ) : (
           preview && previewReasonsText(preview.reasons, preview.status)

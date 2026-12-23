@@ -4,7 +4,7 @@ import type { ReadsQuery } from '../../lib/route';
 import { tokens } from './ReadsSummary';
 import { SessionLink } from './SessionLink';
 import { isCounted } from './toggles';
-import { atLeast, count } from './words';
+import { atLeast, count, percent } from './words';
 
 const TRACE: Record<TraceState, string> = {
   complete: 'trace complete',
@@ -118,7 +118,7 @@ function Card({ row, query, lowerBound, picked, onPick, parentSession, agentsUrl
             —
           </span>
         ) : (
-          <span className="xs muted">{row.deferred === 0 ? 'all picked, none deferred' : `${Math.round(row.pickedShare * 100)}% picked · ${many(row.deferred, 'file')} deferred`}</span>
+          <span className="xs muted">{row.deferred === 0 ? 'all picked, none deferred' : `${percent(row.pickedShare)} picked · ${many(row.deferred, 'file')} deferred`}</span>
         )}
       </div>
       <div className="rd-kv">

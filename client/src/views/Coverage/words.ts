@@ -18,6 +18,11 @@ const SIGNAL_REASONS: Record<string, string> = {
   listed: 'listed for another look',
   first_review: 'first review',
   unknown: 'no reason recorded',
+  // Why a whole dimension was read in full: the reason and the cause are one code.
+  full_requested: 'a full run was asked for',
+  no_ledger: 'there was no coverage ledger',
+  ledger_scope_differs: 'the ledger covered another scope',
+  ledger_unreadable: 'the coverage ledger could not be read',
   // The signals of one audit (`server/src/coverage/signals.ts`): why a file is under the picked one.
   dispatch_missing: 'its dimension has no dispatch record',
   dispatch_facts_missing: 'the run kept no dispatch record',
@@ -36,6 +41,30 @@ const SIGNAL_REASONS: Record<string, string> = {
   outcome_mismatch: 'the ledger saved another outcome than expected',
   dry_run_stats_changed: 'the ledger’s dry-run counts changed'
 };
+
+/** What the scheduler's cause adds to its reason (`skills/audit/scope.mjs`); null where it says the reason over again. */
+const CAUSES: Record<string, string | null> = {
+  rubric: 'the rubric changed',
+  tier: 'the tier changed',
+  not_current: 'the doc is not verified as current',
+  over_budget: 'the doc is over its size budget',
+  content_changed: 'its content changed',
+  version_missing: 'it has no version to compare',
+  edge_into_change: null,
+  no_baseline: null,
+  listed_entry: null,
+  no_entry: null
+};
+/** Reasons that only name the check their cause says the outcome of, so the cause stands in their place. */
+const GENERAL_REASONS: ReadonlySet<string> = new Set(['rubric_or_tier', 'docs_freshness']);
+
+/** `the rubric changed · 300 units`: a part the plan saved nothing for is left out. */
+export function whyText(reason: string, cause?: string | null, units?: number | null): string {
+  const said = cause == null || cause === reason ? null : cause in CAUSES ? CAUSES[cause] : cause;
+  const words = said !== null && GENERAL_REASONS.has(reason) ? [said] : [signalReasonText(reason), said];
+  const charge = units == null ? null : `${count(units)} ${units === 1 ? 'unit' : 'units'}`;
+  return [...words, charge].filter((p) => p !== null).join(' · ');
+}
 
 /** Why a next-run preview is unavailable (`skills/audit/next-plan.mjs`, and `withOutcome` in `evidence-batch.mjs`). */
 const PREVIEW_REASONS: Record<string, string> = {

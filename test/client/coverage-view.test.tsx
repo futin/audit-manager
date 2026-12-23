@@ -128,7 +128,7 @@ describe('coverage-now', () => {
   it('says what the next deep audit would read and links to the plan', async () => {
     open('coverage-now');
     const link = await screen.findByRole('link', { name: /Next deep audit/ });
-    expect(text(link)).toContain('would read 96 files: 58 unread, 38 re-checked · 12 still wait');
+    expect(text(link)).toContain('would read 61 files · counted per dimension: 58 unread, 38 re-checked, 12 still wait');
     expect(text(link)).toContain('See the plan ›');
     expect(text(link)).not.toContain('planned by');
     expect(link).toHaveAttribute('href', `#/r/${ID}/coverage/next`);
@@ -334,6 +334,17 @@ describe('Next deep audit', () => {
     expect(text(link)).toContain('no plan saved');
     expect(text(link)).toContain('Files changed while the preview was being planned.');
     expect(text(link)).not.toContain('would read');
+  });
+
+  it.each([
+    [1, { unread: 1, deferred: 0 }, 'would read 1 file · counted per dimension: 1 unread'],
+    [2, { unread: 3, deferred: 1 }, 'would read 2 files · counted per dimension: 3 unread, 1 still waits'],
+    [0, { unread: 0, deferred: 0 }, 'would read 0 filesSee the plan ›'],
+  ])('leaves out what nothing waits for or is picked (%i files)', async (files, totals, words) => {
+    const current = loadFrame('coverage-now').responses.current!;
+    const preview = { ...current.preview!, files, totals: { ...current.preview!.totals!, sample: 0, ...totals } };
+    open('coverage-now', { answer: (url) => (url === BASE ? ok({ ...current, preview }) : undefined) });
+    expect(text(await screen.findByRole('link', { name: /Next deep audit/ }))).toContain(words);
   });
 
   it('names the audit that planned it when a newer one has no evidence', async () => {
@@ -624,6 +635,33 @@ describe('reason words', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Reassigned unchanged/ }));
     await screen.findByRole('link', { name: 'again/sample.ts' });
     for (const [reason, words] of WORDS) expect(cells(await rowFor(`again/${reason}.ts`))[6]).toBe(words);
+  });
+
+  it('adds the scheduler’s cause and charge to the reason', async () => {
+    // [reason, cause, units, the words]
+    const WHY: [string, string | null, number | null, string][] = [
+      ['rubric_or_tier', 'rubric', 300, 'the rubric changed · 300 units'],
+      ['rubric_or_tier', 'tier', 1, 'the tier changed · 1 unit'],
+      ['rubric_or_tier', null, null, 'the rubric or the tier changed'],
+      ['docs_freshness', 'not_current', 1200, 'the doc is not verified as current · 1,200 units'],
+      ['docs_freshness', 'over_budget', null, 'the doc is over its size budget'],
+      ['content_change', 'version_missing', 5, 'counted as changed · it has no version to compare · 5 units'],
+      ['changed_dependency', 'edge_into_change', 7, 'a file it points to changed · 7 units'],
+      ['unknown_baseline_edge', 'no_baseline', 8, 'it points into the repo, with no earlier state to compare · 8 units'],
+      ['sample', null, 0, 'picked for a re-check · 0 units'],
+      ['full_requested', 'full_requested', 9, 'a full run was asked for · 9 units'],
+      ['no_ledger', 'no_ledger', null, 'there was no coverage ledger'],
+      ['ledger_scope_differs', 'ledger_scope_differs', null, 'the ledger covered another scope'],
+      ['ledger_unreadable', 'ledger_unreadable', null, 'the coverage ledger could not be read'],
+      ['sample', 'a_new_cause', 2, 'picked for a re-check · a_new_cause · 2 units'],
+    ];
+    const base = loadFrame('coverage-now').responses.files![0];
+    const items = WHY.map(([signalReason, signalCause, signalUnits], i) => ({ ...base.items[i], path: `why/${i}.ts`, signalReason, signalCause, signalUnits }));
+    open('coverage-now', { answer: (url) => (url === `${BASE}/files?signal=reassigned_unchanged` ? ok({ ...base, total: items.length, items }) : undefined) });
+    await loadedRows();
+    fireEvent.click(screen.getByRole('button', { name: /^Reassigned unchanged/ }));
+    await screen.findByRole('link', { name: 'why/0.ts' });
+    for (const [i, [, , , words]] of WHY.entries()) expect(cells(await rowFor(`why/${i}.ts`))[6]).toBe(words);
   });
 });
 

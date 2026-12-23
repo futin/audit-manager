@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { BUCKETS, type Bucket, type CoverageFiles, type FileRow, type FileSort, type SignalCode } from '../../../../shared/coverage';
 import { Tip } from '../../components/Tip';
-import { count, signalReasonText } from './words';
+import { count, whyText } from './words';
 
 export type FileColumn = {
   head: string;
@@ -116,7 +116,7 @@ export const stripColumn: FileColumn = { head: 'Lines, 1 to end', strip: true, c
 
 const SORT_WORDS: Record<FileSort, string> = { coverage: 'least read first', path: 'by path', lines: 'longest first', repeats: 'most repeats first', calls: 'most calls first' };
 const ASCENDING: readonly FileSort[] = ['coverage', 'path'];
-const WHY: FileColumn = { head: 'Why', cell: (f) => <span className="muted">{f.signalReason === undefined ? '–' : signalReasonText(f.signalReason)}</span> };
+const WHY: FileColumn = { head: 'Why', cell: (f) => <span className="muted">{f.signalReason === undefined ? '–' : whyText(f.signalReason, f.signalCause, f.signalUnits)}</span> };
 const PAGE = 100;
 const SEARCH_DELAY_MS = 250;
 

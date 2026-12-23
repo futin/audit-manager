@@ -23,7 +23,7 @@ export const PICKABLE: ReadonlySet<string> = new Set(['not-mounted', 'commit-mis
 
 type Refused = Exclude<Picked['kind'], 'text' | 'other'>;
 const PICKED_WORDS: Record<Refused, string> = {
-  differs: 'Your copy differs from every version that was read, so it is not shown.',
+  differs: 'Your copy differs from every confirmed version that was read, so it is not shown.',
   unchecked: 'Your copy differs from the version shown here, so it is not shown.',
   'too-large': 'Your copy is over 2 MB, so it is not shown.',
   binary: 'Your copy is not text, so it is not shown.',

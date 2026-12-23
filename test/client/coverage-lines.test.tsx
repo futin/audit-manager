@@ -479,7 +479,7 @@ describe('the page’s own upkeep', () => {
     const list = await screen.findByRole('region', { name: 'Reads of the selected lines' });
     await waitFor(() => expect(list).toHaveTextContent('These reads could not be read (ingest-pending).'));
     expect(list).not.toHaveTextContent('No read of these lines');
-    expect(list).not.toHaveTextContent('0 calls');
+    expect(list).not.toHaveTextContent('0 reads');
     expect(within(list).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 });
@@ -547,7 +547,7 @@ describe('the reader’s own copy', () => {
   const MINE = 'const a = 1;\n<b>not markup</b>\n';
   const PATH = 'server/src/coverage/ledger.ts';
   const NOT_MOUNTED = 'This repo is not mounted where the board runs, so its code cannot be shown.';
-  const DIFFERS = 'Your copy differs from every version that was read, so it is not shown.';
+  const DIFFERS = 'Your copy differs from every confirmed version that was read, so it is not shown.';
 
   /** file-not-mounted with `read` as the bytes the auditors read. */
   function copyFrame(read: string | Uint8Array = MINE, id = 'file-not-mounted'): CoverageFrame {
@@ -1051,16 +1051,28 @@ describe('selection', () => {
     await waitFor(() => expect(within(list).getAllByRole('row')).toHaveLength(3));
     expect(api.asked('/file').at(-1)).toBe(`/api/rows/${ID}/coverage/${RUN}/file?file=${V}&lo=2679&hi=2688`);
     expect(list).toHaveTextContent('Reads of lines 2,679–2,688');
-    expect(list).toHaveTextContent('2 calls');
+    expect(list).toHaveTextContent('2 reads');
     const cells = within(list).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell').map((c) => c.textContent));
     expect(cells[0]).toEqual(['security · 1', 'auditor', '2,400–2,698', 'observed', expect.stringMatching(/^Wed 16 Dec · \d\d:10$/), 'assigned · never credited: under half read']);
     expect(cells[1].slice(0, 4)).toEqual(['bugs · 2', 'skeptic', '2,679–2,684', 'inferred']);
-    expect(cells[1][5]).toBe('not assigned to this shard');
+    expect(cells[1][5]).toBe('–');
     // The bands on screen stay while the selection's reads are asked for.
     expect(countCell(2679)).toHaveTextContent('1×');
     press('Clear selection');
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Reads of the selected lines' })).not.toBeInTheDocument());
     expect(hashParams().lo).toBeUndefined();
+  });
+
+  it('counts one read in the singular, and says an auditor was not assigned the file', async () => {
+    const frame = fileFrame([band(1, 10, 1)], 10);
+    frame.responses.file!.events = { items: [{ ...events[0], reason: null }], total: 1, offset: 0, limit: 100 };
+    fromReads(frame);
+    await drawn();
+    goTo('5');
+    const list = await listed();
+    await waitFor(() => expect(within(list).getAllByRole('row')).toHaveLength(2));
+    expect(list).toHaveTextContent(/1 read(?!s)/);
+    expect(within(list).getAllByRole('cell')[5]).toHaveTextContent('not assigned to this shard');
   });
 
   it('“Go to line” scrolls and selects, and ignores what it cannot read', async () => {
@@ -1096,7 +1108,7 @@ describe('selection', () => {
     fromCoverage(loadFrame('file-selection'), '&lo=2679&hi=2688');
     await drawn(2679);
     expect(selected()).toEqual([2679, 2680, 2681, 2682, 2683, 2684, 2685, 2686, 2687, 2688]);
-    expect(await listed()).toHaveTextContent('7 calls');
+    expect(await listed()).toHaveTextContent('7 reads');
   });
 
   it('pages the events', async () => {

@@ -71,10 +71,12 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, file,
   if (!next && !file && enabled) listed.current = audit;
   const wanted = enabled && ((!next && !file) || listed.current === audit);
   const files = useCoverage('files', rowId, runId, { ...filters, signal, sort, q }, { enabled: wanted, refresh: runSet });
-  const held = useRef<{ audit: string; dimensions: DimensionRow[]; parentSession: string | null; lowerBound: boolean }>();
+  const held = useRef<{ audit: string; counted: string; dimensions: DimensionRow[]; parentSession: string | null; lowerBound: boolean }>();
+  // The cards count under the confidence and the toggles alone, never under a picked dimension, shard or agent.
+  const counted = JSON.stringify(base);
   const cards = scoped ? wide.data : summary.data;
   if (cards && isReadable(cards.status) && cards.totals)
-    held.current = { audit, dimensions: cards.dimensions, parentSession: cards.parentSession, lowerBound: cards.totals.lowerBound };
+    held.current = { audit, counted, dimensions: cards.dimensions, parentSession: cards.parentSession, lowerBound: cards.totals.lowerBound };
   const shown = held.current?.audit === audit ? held.current : undefined;
   // The summary's place while a new filter's answer is on its way, so the page does not jump and the open metric stays open.
   const last = useRef<{ audit: string; summary: CoverageSummary }>();
@@ -245,15 +247,18 @@ export function ReadsView({ rows, meta, rowId, runId, query, next = false, file,
         </p>
       ) : (
         shown && (
-          <PlanCards
-            dimensions={shown.dimensions}
-            query={query}
-            lowerBound={shown.lowerBound}
-            parentSession={shown.parentSession}
-            agentsUrl={meta.agentsUrl}
-            picked={dim}
-            onPick={(d) => go({ dim: d === dim ? undefined : d, shard: undefined, agent: undefined })}
-          />
+          // Hidden like the summary while the numbers on them are still the old toggle's.
+          <div style={shown.counted === counted ? undefined : { visibility: 'hidden' }}>
+            <PlanCards
+              dimensions={shown.dimensions}
+              query={query}
+              lowerBound={shown.lowerBound}
+              parentSession={shown.parentSession}
+              agentsUrl={meta.agentsUrl}
+              picked={dim}
+              onPick={(d) => go({ dim: d === dim ? undefined : d, shard: undefined, agent: undefined })}
+            />
+          </div>
         )
       )}
       <FileList

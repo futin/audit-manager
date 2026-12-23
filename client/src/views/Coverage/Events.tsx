@@ -20,6 +20,9 @@ type EventsProps = {
   onClear(): void;
 };
 
+/** A verification agent is given findings to check, never a shard's files. */
+const why = ({ role, reason }: FileEvent) => (role === 'skeptic' ? '–' : reason === null ? 'not assigned to this shard' : `assigned · ${planReasonText(reason)}`);
+
 /** The reads behind the selected lines, asked for only now, in the server's order: audit by audit from the oldest, each agent's calls in turn. */
 export function Events({ rowId, runId, filters, v, selection, partial, runs, refresh, today, onClear }: EventsProps) {
   const { lo, hi } = selection;
@@ -37,7 +40,7 @@ export function Events({ rowId, runId, filters, v, selection, partial, runs, ref
         <span className="cv-pt">{lo === hi ? `Reads of line ${count(lo)}` : `Reads of lines ${count(lo)}–${count(hi)}`}</span>
         {events && (
           <span className="sm muted">
-            {count(events.total)} {events.total === 1 ? 'call' : 'calls'}
+            {count(events.total)} {events.total === 1 ? 'read' : 'reads'}
           </span>
         )}
         <span className="cv-sp" />
@@ -80,9 +83,7 @@ export function Events({ rowId, runId, filters, v, selection, partial, runs, ref
                   <td>{ev.lo === null || ev.hi === null ? '–' : `${count(ev.lo)}–${count(ev.hi)}`}</td>
                   <td>{ev.confidence ?? '–'}</td>
                   <td>{run(ev)}</td>
-                  <td className={ev.reason === null ? 'muted' : undefined}>
-                    {ev.reason === null ? 'not assigned to this shard' : `assigned · ${planReasonText(ev.reason)}`}
-                  </td>
+                  <td className={ev.reason === null ? 'muted' : undefined}>{why(ev)}</td>
                 </tr>
               ))}
             </tbody>

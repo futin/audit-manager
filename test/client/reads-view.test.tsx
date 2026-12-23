@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { App } from '../../client/src/App';
 import { useRoute } from '../../client/src/lib/route';
 import { ReadsView } from '../../client/src/views/Coverage/ReadsView';
-import type { CoverageFiles, CoverageSummary } from '../../shared/coverage';
+import type { CoverageFiles, CoverageSummary, FileRow } from '../../shared/coverage';
 import type { Meta, RowSummary, RunListItem } from '../../shared/types';
 import { DEFAULT_BOARD_SETTINGS } from '../../shared/settings';
 import { BANDS } from '../bands';
@@ -356,6 +356,57 @@ describe('the other states of one audit’s page', () => {
     const rows = await loadedRows();
     expect(cells(rows[0]).slice(1)).toEqual(['137', '≥ 40%', '1', '0', 'bugs · 3', '–', 'unread', 'no accepted transcript']);
     expect(text(await region('Files'))).toContain('22 match');
+  });
+
+  it('gives no share for a version that was not confirmed, under a signal too', async () => {
+    const base = loadFrame('reads-complete').responses.files![0];
+    const items: FileRow[] = [
+      { ...base.items[0], path: 'unsure.ts', evidence: 'uncertain', coverage: 0, calls: 3, repeated: 41 },
+      { ...base.items[1], path: 'short.ts', evidence: 'partial', coverage: 0.4 },
+    ];
+    const answer = (url: string) => (url.split('?')[0].endsWith('/files') ? ok({ ...base, total: items.length, items }) : undefined);
+    for (const query of ['', 'signal=missing_evidence']) {
+      open('reads-complete', { query, answer });
+      const rows = await loadedRows();
+      expect(cells(rows[0]).slice(1, query ? 5 : 6)).toContain('not confirmed');
+      expect(cells(rows[0]).join(' ')).not.toContain('%');
+      expect(cells(rows[0])).toEqual(expect.arrayContaining(['3', '41']));
+      expect(within(rows[0]).getByText('not confirmed')).toHaveAccessibleDescription(
+        'The version the auditors read was not confirmed, so its lines are not known.'
+      );
+      if (!query) expect(within(rows[0]).getByRole('img', { name: /^Line bands/ })).toBeInTheDocument();
+      expect(cells(rows[1]).join(' ')).toContain('≥ 40%');
+      cleanup();
+    }
+  });
+
+  it('never rounds a plan with a deferred file up to 100% picked', async () => {
+    const summary = loadFrame('reads-complete').responses.summary!;
+    const dimensions = summary.dimensions.map((d) => (d.dim === 'architecture' ? { ...d, pickedShare: 0.996, deferred: 1 } : d));
+    open('reads-complete', { answer: (url) => (url.endsWith(`/coverage/${RUN}`) ? ok({ ...summary, dimensions }) : undefined) });
+    expect(text(await card('architecture'))).toContain('99% picked · 1 file deferred');
+  });
+
+  it('hides the plan cards, as the summary, until a toggle’s answer is there', async () => {
+    const next = deferred();
+    open('reads-complete', { answer: (url) => (url.endsWith(`/coverage/${RUN}?attempts=1`) ? next.reply : undefined) });
+    await loadedRows();
+    const old = await card('architecture');
+    click(await screen.findByRole('checkbox', { name: '+ retries' }));
+    await waitFor(() => expect(old).not.toBeVisible());
+    expect(old).toBeInTheDocument();
+    await act(async () => void next.release(ok(loadFrame('reads-complete').responses.summary!)));
+    await waitFor(() => expect(old).toBeVisible());
+  });
+
+  it('keeps the plan cards on screen while a picked dimension loads: they are not narrowed by it', async () => {
+    const held = deferred();
+    open('reads-complete', { answer: (url) => (url.includes('dim=security') ? held.reply : undefined) });
+    await loadedRows();
+    const bugs = await card('bugs');
+    click(within(await card('security')).getByRole('button', { name: 'security' }));
+    await waitFor(async () => expect(within(await card('security')).getByRole('button', { name: 'security' })).toHaveAttribute('aria-pressed', 'true'));
+    expect(bugs).toBeVisible();
   });
 
   it('reads-dimension: a card sets the header’s dimension, the list follows, the cards stay and picking again clears', async () => {

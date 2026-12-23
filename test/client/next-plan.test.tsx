@@ -141,14 +141,16 @@ describe('next-available', () => {
   it('shows the seven totals, the charge, the overlap and the new files', async () => {
     open('next-available');
     await rows();
-    expect(await tiles()).toEqual(['96files picked', '0changed', '0dependents', '58unread', '0stale', '38sample', '12deferred', '1,104skipped']);
+    expect(await tiles()).toEqual(['96picked', '0changed', '0dependents', '58unread', '0stale', '38sample', '12deferred', '1,104skipped']);
     const head = text(await region('Next run'));
-    expect(head).toContain('3 shards · 7,420 unitscharge');
+    expect(head).toContain('61 filesto read, each counted once3 shards · 7,420 unitscharge');
     expect(head).toContain('4,210 linesalready seen, may be read again');
     expect(head).toContain('0 filesgiven to two shards');
-    expect(head).toContain('9 fileswith no earlier ledger entry');
+    expect(head).toContain('7 fileswith no earlier ledger entry');
     expect(head).toContain('7 dimensionsincremental · tests census only');
-    expect(head).toContain('Fixed when this run ended: later edits, merges and audits do not change it.');
+    expect(head).toContain(
+      'The numbers in the tiles count a file once per dimension. Fixed when this run ended: later edits, merges and audits do not change it.'
+    );
   });
 
   it('lists each file’s way from this run’s ledger to the next run, with why', async () => {
@@ -159,7 +161,7 @@ describe('next-available', () => {
     expect(cells(list[1])).toEqual(['server/src/coverage/ledger.ts', 'security', '3,204 of 4,000 lines · read', 'sample', '2', 'routine re-check']);
     expect(cells(list[3])).toEqual(['server/src/runs/run-plan.ts', 'fe-be', 'no entry', 'unread', '1', 'no read recorded']);
     const pane = await region('Transitions');
-    expect(text(pane)).toContain('96 files');
+    expect(text(pane)).toContain('96 in the list');
     expect(within(pane).queryByRole('button', { name: /^Show/ })).not.toBeInTheDocument();
     expect((await tab('Picked')).textContent).toBe('Picked96');
     expect(await tab('Picked')).toHaveAttribute('aria-pressed', 'true');
@@ -312,7 +314,7 @@ describe('next-unavailable', () => {
       'There is no preview for this run. Files changed while the preview was being planned. The next deep audit plans on its own when it starts.'
     );
     expect(within(head).queryAllByRole('listitem')).toHaveLength(0);
-    expect(text(head)).not.toMatch(/\b0\b|charge|given to two shards|with no earlier/);
+    expect(text(head)).not.toMatch(/\b0\b|charge|given to two shards|with no earlier|counted once|once per dimension/);
     expect(text(head)).not.toMatch(/dimension|census/);
     expect(screen.queryByRole('region', { name: 'Transitions' })).not.toBeInTheDocument();
     expect(text(await region('Check the preview'))).toContain(COMMAND);
