@@ -193,10 +193,12 @@ const RUNNER_CONFIG_PATTERNS = [
 const RUNNER_DEP_NAMES = ["vitest", "jest", "playwright", "mocha"];
 // `node`, then any flags, then `--test` as a whole flag: not `--test-reporter=…`, `--testPathPattern`, nor a `nodemon`/`node_modules` prefix. Only the
 // common value-taking flags (NODE_VALUE_FLAGS) may carry a space-separated value (`--import tsx`); any other flag followed by a bare word ends the match,
-// so `node --inspect script.js --test` — `--test` there is the script's own argument — is not Node's runner.
+// so `node --inspect script.js --test` — `--test` there is the script's own argument — is not Node's runner. The text is untrusted, so matching must stay
+// linear: a flag can be read one way only (`-[\w-]+`, never `-{1,2}[\w-]+`, which doubles the work per flag), and NODE_MAX_FLAGS bounds each `node`.
 const NODE_VALUE_FLAGS = ["--import", "--loader", "--experimental-loader", "-r", "--require", "--env-file", "--conditions", "-C"];
+const NODE_MAX_FLAGS = 32;
 const NODE_TEST_RE = new RegExp(
-  `(?<![\\w-])node(?:\\s+(?:(?:${NODE_VALUE_FLAGS.join("|")})\\s+[^\\s-]\\S*|-{1,2}[\\w-]+(?:=\\S*)?))*\\s+--test(?![\\w=-])`,
+  `(?<![\\w-])node(?:\\s+(?:(?:${NODE_VALUE_FLAGS.join("|")})\\s+[^\\s-]\\S*|-[\\w-]+(?:=\\S*)?)){0,${NODE_MAX_FLAGS}}\\s+--test(?![\\w=-])`,
 );
 
 // --- security + meta heuristics -------------------------------------------
@@ -244,14 +246,14 @@ function countLiteralOccurrences(text, needle) {
 
 /**
  * Reads `relPath` (repo-relative, POSIX) as utf8 text, or returns null when
- * it's missing, unreadable, or bigger than MAX_CONTENT_BYTES. Fail-open by
+ * it's missing, unreadable, a symlink, or bigger than MAX_CONTENT_BYTES. Fail-open by
  * design: callers treat null as "no signal from this file", not an error.
  */
 function readFileIfSmall(repoPath, relPath) {
   const abs = path.join(repoPath, ...relPath.split("/"));
   try {
-    const stat = fs.statSync(abs);
-    if (stat.size > MAX_CONTENT_BYTES) return null;
+    const stat = fs.lstatSync(abs);
+    if (!stat.isFile() || stat.size > MAX_CONTENT_BYTES) return null;
     return fs.readFileSync(abs, "utf8");
   } catch {
     return null;
@@ -296,7 +298,8 @@ export function shouldSkipFile(relPosixPath) {
 
 /**
  * File source for a git work tree: tracked files present in the work tree, skip list still applied. `ls-files` lists the index, so a file removed
- * with plain `rm` (not yet staged) is dropped via `ls-files --deleted`; staged additions stay, untracked files stay out.
+ * with plain `rm` (not yet staged) is dropped via `ls-files --deleted`; staged additions stay, untracked files stay out. A tracked symlink is not listed,
+ * as in the walk below: the checkout is untrusted, and its link could show a file outside the repo, or an untracked one inside it, as repo content.
  */
 function listFilesGit(repoPath) {
   const lsFiles = (...extra) =>
@@ -309,7 +312,8 @@ function listFilesGit(repoPath) {
   const deleted = new Set(lsFiles("--deleted"));
   return lsFiles()
     .filter((p) => !deleted.has(p))
-    .filter((p) => !shouldSkipFile(p));
+    .filter((p) => !shouldSkipFile(p))
+    .filter((p) => !fs.lstatSync(path.join(repoPath, ...p.split("/")), { throwIfNoEntry: false })?.isSymbolicLink());
 }
 
 /**
@@ -1466,7 +1470,7 @@ function realpathOr(dir) {
 function hasWorkspacesManifest(dir) {
   if (fs.existsSync(path.join(dir, "pnpm-workspace.yaml"))) return true;
   try {
-    const manifest = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
+    const manifest = JSON.parse(readFileIfSmall(dir, "package.json"));
     return manifest !== null && typeof manifest === "object" && manifest.workspaces !== undefined;
   } catch {
     return false;
