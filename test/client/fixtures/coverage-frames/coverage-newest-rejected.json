@@ -1,0 +1,20 @@
+{
+  "frame": "coverage-newest-rejected",
+  "view": "coverage",
+  "board": "Coverage",
+  "shows": "The newest audit’s evidence was rejected, “1 missing ›” open: the plan is the audit’s before it.",
+  "themes": ["daylight"],
+  "extends": "coverage-now",
+  "run": null,
+  "query": "",
+  "newerRun": "20261218T081500-a4410de",
+  "request": "answered",
+  "responses": {
+    "current": {
+      "status": "partial",
+      "runs": {"included":["20261217T133200-6fbdf34","20261216T081000-b81c2e0","20261214T170500-4da90c1","20261212T102000-93fe11d","20261211T154500-0c77ab2","20261209T090200-5ee4f09","20261207T123100-e2b6d73","20261205T075000-71a0c5f","20261203T162200-c9d8e14"],"missing":[{"runId":"20261218T081500-a4410de","round":null,"file":null,"state":"rejected","code":"digest-mismatch"}]},
+      "totals": {"filesInScope":530,"filesTouched":523,"lines":62480,"uniqueLines":51400,"coverage":0.822663252240717,"lowerBound":true},
+      "dimensions": [{"dim":"bugs","signals":{"missing_evidence":0,"stuck":3,"reassigned_unchanged":41},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":398,"filesTouched":309,"lines":52310,"uniqueLines":33480,"coverage":0.6400305868858727,"lowerBound":true},{"dim":"runtime","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":140,"filesTouched":121,"lines":19760,"uniqueLines":14230,"coverage":0.7201417004048583,"lowerBound":true},{"dim":"docs","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":61,"filesTouched":52,"lines":8940,"uniqueLines":6480,"coverage":0.7248322147651006,"lowerBound":true},{"dim":"architecture","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":9},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":214,"filesTouched":201,"lines":30420,"uniqueLines":25110,"coverage":0.8254437869822485,"lowerBound":true},{"dim":"security","signals":{"missing_evidence":0,"stuck":1,"reassigned_unchanged":14},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":286,"filesTouched":284,"lines":38640,"uniqueLines":31900,"coverage":0.8255693581780539,"lowerBound":true},{"dim":"fe-be","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":168,"filesTouched":161,"lines":24880,"uniqueLines":21640,"coverage":0.8697749196141479,"lowerBound":true},{"dim":"db","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"censusOnly":false,"runId":"20261214T170500-4da90c1","filesInScope":22,"filesTouched":22,"lines":2410,"uniqueLines":2310,"coverage":0.9585062240663901,"lowerBound":true},{"dim":"tests","censusOnly":true,"signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"runId":"20261217T133200-6fbdf34","filesInScope":0,"filesTouched":0,"lines":0,"uniqueLines":0,"coverage":null,"lowerBound":false}]
+    }
+  }
+}

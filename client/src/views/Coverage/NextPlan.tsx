@@ -121,7 +121,7 @@ function PlanHead({ plan, props }: { plan: CoverageNext; props: Props }) {
         {overlap && <Fact value={`${count(overlap.seenLines)} lines`} label="already seen, may be read again" />}
         {overlap && <Fact value={many(overlap.multiShardFiles, 'file')} label="given to two shards" />}
         {newFiles !== null && <Fact value={many(newFiles, 'file')} label="with no earlier ledger entry" />}
-        {assumptions.dimensions.length > 0 && <Fact value={many(read, 'dimension')} label={modes(assumptions.dimensions)} />}
+        {totals && assumptions.dimensions.length > 0 && <Fact value={many(read, 'dimension')} label={modes(assumptions.dimensions)} />}
       </div>
       <p className="xs muted">
         {totals && 'The numbers in the tiles count a file once per dimension. '}

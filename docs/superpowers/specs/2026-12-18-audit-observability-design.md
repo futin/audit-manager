@@ -8,12 +8,12 @@ After one deep audit of a new repository, a reader can select any file in the au
 returned to each auditor, which were repeated or missed, what the ledger kept, and what the next ordinary deep run would schedule.
 The reader can check the prediction with a local command that runs **zero agents**. A second paid audit is never part of acceptance.
 
-The first release, delivered as three PRs (section 8), includes capture, durable PostgreSQL history, planned versus actual, a file list and line
-explorer, anomaly filters, the preview, and a separate planning-only check. The board answers two questions on two pages (decided 2026-12-22): **Coverage**
-shows what has been read of the repo up to now, the last 10 deep audits added up, with no date to choose, as State does for the scores. **Run › Reads** explains
-one audit. Comparing a chosen range of audits or the rounds of one improvement loop has no page: the per-run routes keep those selectors, the board sends none.
-One run is enough to find overlap within a run and predict reassignment. Observed cross-run recurrence needs distinct runs.
-No claim of comprehension, dollar savings, or future agent behavior follows from seeing a line returned.
+The first release, delivered as three PRs (section 8), includes capture, durable PostgreSQL history, planned versus actual, a file list and line explorer,
+anomaly filters, the preview, and a separate planning-only check. The board answers two questions on two pages (decided 2026-12-22): **Coverage** shows what has
+been read of the repo up to now, the last 10 deep audits added up, with no date to choose, as State does for the scores. **Run › Reads** explains one audit.
+Comparing a chosen range of audits or the rounds of one improvement loop has no page: the per-run routes keep those selectors, and the board sends one only to
+find the version of a file that matches the reader's own copy (section 6). One run is enough to find overlap within a run and predict reassignment. Observed
+cross-run recurrence needs distinct runs. No claim of comprehension, dollar savings, or future agent behavior follows from seeing a line returned.
 
 Today [reads.mjs](../../../skills/audit/reads.mjs) unions ranges per auditor. [record.mjs](../../../skills/audit/record.mjs) then merges shards,
 applies a 50% threshold and updates current coverage. A file can be credited incidentally, retain an older entry, or be listed after a grep
@@ -489,9 +489,10 @@ Current coverage has its own routes, declared before `:runId`, since no run is s
 5, no parameters), and `/current/files`, `/current/file` and `/current/file/source` answer the same types as their per-run namesakes over the window.
 `/current/files` takes `dim`, `signal` (the three of item 5), `q`, `sort`, `offset` and `limit`; its rows' `runs` counts the audits that read the file and its
 signals count files. `/current/file` takes the version key, `lo`, `hi` and the page, and shows every auditor's reads whatever dimension the list is on. A row
-without a deep report answers 200 `missing`. Coverage asks `/next` for the answer's `newestRunId`. The row limit, gate,
-deadline and 503 codes are those below. The board uses the per-run routes with a single run only; `last`, `loop` and `versions` stay in the contract for other
-readers.
+without a deep report answers 200 `missing`. Coverage asks `/next` for the answer's `newestRunId`. The row limit, gate, deadline and 503 codes are those below.
+The board shows a single run through the per-run routes. One lookup asks wider: when the reader's own copy of a file differs from the audited version, `/files`
+is asked for the path with `versions=all&last=10` (or `last=<fit>` when ten do not fit), and once more with `signal=outside_assignment`, since a version no
+dimension was given is only listed there. `loop` stays in the contract for other readers.
 
 Return 400 on invalid filters, 404 on unknown row/run/file, 200 with typed missing, partial, pending, rejected, `unsupported-schema` or
 `range-too-large` states for known runs (stale is a state of the preview, not of the coverage),

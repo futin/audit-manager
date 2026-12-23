@@ -88,9 +88,10 @@ and renames the file to `settings.json.imported`. Without `AM_PG_URL` the board 
 
 What the auditors of deep audits read, line by line. It fills from the first deep audit after the `db` service is up; earlier audits have no evidence.
 
-- **Coverage** (tab): how much of the code the last 10 deep audits read, counted at each file's current version, so a file changed since it was read counts
-  as unread again. It names no date and has no run picker. Below the totals: each dimension's share, what the next deep audit would read, and the files, least
-  read first, with filters for missing evidence, files stuck unread, and files given out again unchanged.
+- **Coverage** (tab): how much of the code the last 10 deep audits read, counted at each file's current version, so a file changed since it was read counts as
+  unread again. When their evidence is too much to read at once, the oldest are left out and the page says how many. It names no date and has no run picker.
+  Below the totals: each dimension's share, what the next deep audit would read, and the files, least read first, with filters for missing evidence, files stuck
+  unread, and files given out again unchanged.
 - **Run › Reads** (from a run's reads tile): the same for one audit, with its plan per dimension and shard against what was read, repeats, tokens, retries and
   verification.
 - **One file** (a file in either list): every line with its read count and a tint, never-read lines hatched; `?` marks a line whose reads are not known because
@@ -162,7 +163,9 @@ stopped, or the server run without Compose (`AM_PG_URL` unset), packages wait in
   stopped, the runs selected and `fit`: how many of the newest selected runs are within the limit. For a `?last=` range `?last=<fit>` answers; for a loop it
   is only a count, because `last` selects other runs than a loop's rounds. How many fit depends on each run's size. `/file` with a key that names no file
   version stays a 404, and `/file/source` is never refused for size.
-  `/coverage/current`, with `/files`, `/file` and `/file/source` below it, answers for the last 10 deep audits together and takes no run.
+  `/coverage/current`, with `/files`, `/file` and `/file/source` below it, answers for the last 10 deep audits together and takes no run, `last` or `loop`
+  (each is a 400). Past the 200,000 rows it does not refuse: it adds up the newest audits that fit and says in `leftOut` how many older ones it left out. A
+  file version only those hold is a 404 there. Only when not even the newest audit with evidence fits does it answer `range-too-large`.
 - **Coverage answers.** `busy`, `unavailable` and `not-configured` are HTTP 503. The others are HTTP 200, with no numbers for the run asked about; with
   `versions=all`, a range or a loop whose newest run is `missing`, `pending` or `rejected` still counts its other runs.
   - `not-configured`: the server has no `AM_PG_URL`. Set it and restart, or run the Compose stack.

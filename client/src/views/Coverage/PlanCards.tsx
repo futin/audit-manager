@@ -76,11 +76,11 @@ function ShardFacts({ shard, query, agentsUrl }: { shard: ShardRow; query: Reads
   );
 }
 
-/** What every card is drawn with: the filters in the address, the unfiltered answer's lower bound and where its sessions open. */
-type Shared = { query: ReadsQuery; lowerBound: boolean; parentSession: string | null; agentsUrl?: string };
+/** What every card is drawn with: the filters in the address and where its sessions open. */
+type Shared = { query: ReadsQuery; parentSession: string | null; agentsUrl?: string };
 type CardProps = Shared & { row: DimensionRow; picked: boolean; onPick(): void };
 
-function Card({ row, query, lowerBound, picked, onPick, parentSession, agentsUrl }: CardProps) {
+function Card({ row, query, picked, onPick, parentSession, agentsUrl }: CardProps) {
   const [open, setOpen] = useState<number | null>(null);
   if (row.censusOnly)
     return (
@@ -92,10 +92,10 @@ function Card({ row, query, lowerBound, picked, onPick, parentSession, agentsUrl
   const missed = row.shards.reduce((sum, s) => sum + (s.missedTargets ?? 0), 0);
   const without = row.shards.filter(untraced).length;
   const shard = row.shards.find((s) => s.k === open);
-  // Nothing to read and no shard: the count is exact, and there is no session to look into.
-  const nothing = row.shards.length === 0 && row.files === 0;
-  // Dispatched with files but no shard rows, a dimension has no trace to check: in a run with transcripts missing, its count may be short.
-  const atLeastSome = without > 0 || (lowerBound && !nothing && row.shards.length === 0 && row.dispatchState === 'dispatched');
+  // A dimension dispatched with no shard rows has no shard to say that its transcript is missing, so the server says it.
+  const atLeastSome = without > 0 || row.traceMissing === true;
+  // Nothing to read, no shard and no trace missing: the count is exact, and there is no session to look into.
+  const nothing = row.shards.length === 0 && row.files === 0 && !atLeastSome;
   return (
     <article className={`pane rd-card${picked ? ' on' : ''}${shard ? ' wide' : ''}`} aria-label={row.dim}>
       <div className="rd-row">

@@ -76,12 +76,12 @@ function serve(frame: CoverageFrame, opts: Opts) {
   return { fetchMock, urls, asked: (suffix: string) => urls().filter((u) => u.split('?')[0].endsWith(suffix)) };
 }
 
-function Page() {
+function Page({ of = row }: { of?: RowSummary }) {
   const route = useRoute();
   const view = route.view === 'coverage' || route.view === 'coverage-file' ? (
-    <CoverageView rows={[row]} rowId={ID} query={route} file={route.view === 'coverage-file' ? route : undefined} today={TODAY} />
+    <CoverageView rows={[of]} rowId={ID} query={route} file={route.view === 'coverage-file' ? route : undefined} today={TODAY} />
   ) : route.view === 'reads' || route.view === 'reads-file' ? (
-    <ReadsView rows={[row]} meta={meta} rowId={ID} runId={route.runId} query={route} file={route.view === 'reads-file' ? route : undefined} today={TODAY} />
+    <ReadsView rows={[of]} meta={meta} rowId={ID} runId={route.runId} query={route} file={route.view === 'reads-file' ? route : undefined} today={TODAY} />
   ) : null;
   return <main className="main">{view}</main>;
 }
@@ -393,7 +393,7 @@ describe('the page’s own upkeep', () => {
     expect(rail).toHaveAttribute('aria-valuetext', 'Line 3,001 of 4,000');
     expect(rail.querySelectorAll('i')).toHaveLength(0);
     fireEvent.keyDown(rail, { key: 'ArrowDown' });
-    expect(box.scrollTop).toBeGreaterThan(59000);
+    expect(box.scrollTop).toBe(60020);
     await act(async () => release(ok({ ...frame.responses.file!, bands: [band(1, 4000, 5)] })));
     expect(countCell(3001).textContent).toBe('5×');
     expect(api.asked('/file/source')).toHaveLength(1);
@@ -470,6 +470,42 @@ describe('the page’s own upkeep', () => {
     expect(activeLine()).toBe('200');
     fireEvent.focus(scroller());
     expect(page()).toContain('Line 200, never read');
+  });
+
+  it('claims no “no read” of the selected lines while the filter’s own evidence is still asked for', async () => {
+    const frame = golden();
+    const none = { ...frame.responses.file!, events: { items: [], total: 0, offset: 0, limit: 100 } };
+    let release!: (reply: Reply) => void;
+    const late = new Promise<Reply>((resolve) => (release = resolve));
+    fromReads(frame, '&lo=2&hi=4', { answer: (url) => (url.includes('lo=2') ? ok(none) : url.includes('/file?') && url.includes('confidence=both') ? late : undefined) });
+    const list = await screen.findByRole('region', { name: 'Reads of the selected lines' });
+    await waitFor(() => expect(list).toHaveTextContent('No read of these lines.'));
+    await act(async () => {
+      window.location.hash = `#/r/${ID}/run/${RUN}/reads/file?v=${V}&confidence=both&lo=2&hi=4`;
+    });
+    await waitFor(() => expect(list).toHaveTextContent('No read of these lines is known.'));
+    await act(async () => release(ok(none)));
+    await waitFor(() => expect(list).toHaveTextContent('No read of these lines.'));
+  });
+
+  it('says when a refresh fails that the counts are from before, until Retry answers', async () => {
+    let gone = false;
+    const answer = (url: string) => (gone && url.includes('/file?') ? { status: 404, body: { message: 'No such file.' } } : undefined);
+    window.location.hash = `#/r/${ID}/coverage/file?v=${V}`;
+    const api = serve(golden(), { answer });
+    const { rerender } = render(<Page />);
+    await drawn();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    gone = true;
+    rerender(<Page of={{ ...row, runCount: 13 }} />);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('These counts may be out of date. No such file.');
+    expect(countCell(1).textContent).toBe('2×');
+    gone = false;
+    const before = api.asked('/file').length;
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(api.asked('/file')).toHaveLength(before + 1);
   });
 
   it('says when the selection’s reads cannot be read, not that there are none', async () => {
@@ -673,10 +709,12 @@ describe('the reader’s own copy', () => {
     expect(api.asked('/files')).toEqual([]);
     give(fileOf('other bytes\n'));
     await waitFor(() => expect(panel()).toContain(DIFFERS));
-    const [url] = api.asked('/files');
+    const [url, outside] = api.asked('/files');
     expect(url.split('?')[0]).toBe(`/api/rows/${ID}/coverage/${RUN}/files`);
-    expect(api.asked('/files')).toHaveLength(1);
-    expect(Object.fromEntries(new URLSearchParams(url.split('?')[1]))).toEqual({ q: PATH, versions: 'all', last: '10', sort: 'path', limit: '250' });
+    expect(api.asked('/files')).toHaveLength(2);
+    const query = { q: PATH, versions: 'all', last: '10', sort: 'path', limit: '250' };
+    expect(Object.fromEntries(new URLSearchParams(url.split('?')[1]))).toEqual(query);
+    expect(Object.fromEntries(new URLSearchParams(outside.split('?')[1]))).toEqual({ ...query, signal: 'outside_assignment' });
     expect(api.urls().join()).not.toContain(sha('other bytes\n'));
     expect(api.urls().join()).not.toContain('secret-name');
     expect(code(1).textContent).toBe('');
@@ -690,6 +728,13 @@ describe('the reader’s own copy', () => {
     expect(await screen.findByRole('link', { name: /Open version/ })).toHaveAttribute('href', `#/r/${ID}/coverage/file?v=${encodeURIComponent(OTHER)}`);
     expect(lookups(api)).toEqual([expect.objectContaining({ run: deep(ELEVEN)[10].runId, last: '10' })]);
     expect(deep(ELEVEN)[10].runId > RUN).toBe(true);
+  });
+
+  it('finds a version no dimension was given, which only its signal lists', async () => {
+    const held = { path: PATH, version: sha('older\n'), fileKey: OTHER };
+    fromReads(copyFrame(), '', { answer: (url) => (url.includes('/files?') ? answerOf(url.includes('signal=outside_assignment') ? [held] : []) : undefined) });
+    await pickOther();
+    expect(await screen.findByRole('link', { name: /Open version/ })).toHaveAttribute('href', `#/r/${ID}/coverage/file?v=${encodeURIComponent(OTHER)}`);
   });
 
   it('never offers a version that only an audit outside Coverage’s window holds, nor says it differs from all', async () => {
@@ -711,8 +756,8 @@ describe('the reader’s own copy', () => {
   });
 
   it.each([
-    ['the whole list holds no such version', [{ path: `a/${PATH}` }], 1, DIFFERS, 1],
-    ['the list has passed the path', [{ path: `vendor/${PATH}` }], 900, DIFFERS, 1],
+    ['the whole list holds no such version', [{ path: `a/${PATH}` }], 1, DIFFERS, 2],
+    ['the list has passed the path', [{ path: `vendor/${PATH}` }], 900, DIFFERS, 2],
     ['the list stops short of its total', [], 900, UNCHECKED, 1]
   ])('says what it knows when %s', async (_, items, total, words, asked) => {
     const api = fromReads(copyFrame(), '', { answer: listing(items.map((i) => ({ ...i, version: sha('x'), fileKey: OTHER })), { total }) });
@@ -762,7 +807,7 @@ describe('the reader’s own copy', () => {
     const none = fromReads(copyFrame(), '', { answer: answer([]) });
     await pickOther();
     await says(UNCHECKED);
-    expect(none.asked('/files')).toHaveLength(2);
+    expect(lookups(none).map((q) => [q.last, q.signal])).toEqual([['10', undefined], ['3', undefined], ['3', 'outside_assignment']]);
   });
 
   it('asks no more when no audit fits the row limit', async () => {
@@ -986,6 +1031,21 @@ describe('the rail and the jumps', () => {
     expect(lineEl(4000)).not.toBeNull();
   });
 
+  it('moves by the keys from the first line in view, a line or a whole view at a time', async () => {
+    fromReads(fileFrame([band(1, 4000, 1)], 4000));
+    await drawn();
+    const rail = screen.getByRole('slider', { name: 'The whole file' });
+    const at = (key: string) => {
+      fireEvent.keyDown(rail, { key });
+      return [scroller().scrollTop / 20 + 1, Number(rail.getAttribute('aria-valuenow'))];
+    };
+    // 600 px hold 30 lines.
+    expect(['ArrowUp', 'ArrowDown', 'ArrowDown', 'PageDown', 'PageDown', 'PageUp', 'ArrowUp', 'Home'].map((key) => at(key)[0])).toEqual([1, 2, 3, 33, 63, 33, 32, 1]);
+    expect(at('End')).toEqual([3971, 3971]);
+    expect(at('ArrowDown')).toEqual([3971, 3971]);
+    expect(at('PageUp')).toEqual([3941, 3941]);
+  });
+
   it('jumps between unread stretches, skipping unknown lines, and to the next re-read one', async () => {
     fromReads(fileFrame([band(1, 10, 1), band(11, 20, null), band(21, 25, 0), band(26, 30, 2), band(31, 40, 0), band(41, 60, 1)], 60, {
       evidence: { state: 'partial', missingShards: [{ runId: RUN, dim: 'bugs', shard: 3 }], missingRuns: [] }
@@ -1102,6 +1162,20 @@ describe('selection', () => {
     fireEvent.mouseDown(gutter(7), { shiftKey: true });
     fireEvent.mouseUp(window);
     await waitFor(() => expect(hashParams()).toMatchObject({ lo: '7', hi: '9' }));
+  });
+
+  it('starts anew after Escape, as after “Clear selection”', async () => {
+    fromReads(golden());
+    await drawn();
+    fireEvent.mouseDown(gutter(10));
+    fireEvent.mouseUp(window);
+    fireEvent.mouseDown(gutter(20), { shiftKey: true });
+    fireEvent.mouseUp(window);
+    await waitFor(() => expect(hashParams()).toMatchObject({ lo: '10', hi: '20' }));
+    fireEvent.keyDown(scroller(), { key: 'Escape' });
+    await waitFor(() => expect(hashParams().lo).toBeUndefined());
+    fireEvent.keyDown(scroller(), { key: 'ArrowDown', shiftKey: true });
+    await waitFor(() => expect(hashParams()).toMatchObject({ lo: '20', hi: '21' }));
   });
 
   it('opens on the address’s selection, scrolled to it', async () => {

@@ -1,0 +1,13 @@
+{
+  "frame": "reads-metric-assigned",
+  "view": "reads",
+  "board": "RunReads",
+  "shows": "Assigned, not read open. The list then shows only these.",
+  "themes": ["daylight"],
+  "extends": "reads-assigned-no-read",
+  "run": "20261217T133200-6fbdf34",
+  "query": "signal=assigned_no_read",
+  "request": "answered",
+  "responses": {
+  }
+}

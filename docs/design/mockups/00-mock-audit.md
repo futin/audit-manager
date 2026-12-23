@@ -1,6 +1,6 @@
 # Mock audit — the board as currently designed
 
-Source: Design canvas "Audit Manager" (https://claude.ai/artifact/73RHR3qiY4fdzt16HzYzbD), its one page `Audit board — current`, canvas Version 27 (State and StateRunModal: version 1796911396-8e74, 2026-12-10; State, Run and Settings: version 1797268252-6527, 2026-12-14; the Coverage tab on State, Run and Trends: version 1797843754-06eb, 2026-12-21; Coverage, RunReads, CoverageFile, CoverageNext and Run's reads tile: version 1797988308-b2bd, 2026-12-22). The
+Source: Design canvas "Audit Manager" (https://claude.ai/artifact/73RHR3qiY4fdzt16HzYzbD), its one page `Audit board — current`, canvas Version 27 (State and StateRunModal: version 1796911396-8e74, 2026-12-10; State, Run and Settings: version 1797268252-6527, 2026-12-14; the Coverage tab on State, Run and Trends: version 1797843754-06eb, 2026-12-21; CoverageFile and CoverageNext: version 1797988308-b2bd, 2026-12-22; Coverage, RunReads and Run's reads tile: version 1798014103-81dd, 2026-12-23). The
 `.dc.html` files here are that page's boards; `html/` holds static renders of them, made by `node docs/design/render-mocks.mjs` (initial state, no
 interaction). This folder and the canvas always hold the latest design only; older versions live in git history and the canvas's version list.
 
@@ -119,7 +119,6 @@ Specs: **P1** = [board phase 1](../../superpowers/specs/2026-11-30-board-phase1-
 | AO | Run | reads tile frames | the tile from the 17 Dec fixtures, beside tiles of the 29 Nov run | all tiles from the same run; the tile opens Run › Reads on it (AO §6 Read-only contract) |
 | AO | Coverage, RunReads, CoverageNext | dimension, shard and reads filters | small chips | selects in the board's own style: they name the choice and work from the keyboard |
 | AO | RunReads, CoverageFile, CoverageNext | header | “… / Run / Reads” with the commit, in one line | the shared repo header, as on every repo view |
-| AO | Coverage, RunReads | files list under “Reassigned unchanged”, and a file whose version was not confirmed | not drawn | the Why column adds the scheduler's cause and charge (AO §5); the Coverage cell reads `not confirmed` in place of a share |
 | AO | State, Run, Trends | tabs | a Coverage tab | same, on every repo view; a repo with no deep audit opens it on “No deep audits yet” |
 | AO | Coverage, RunReads, State, Run | read numbers | `61% of lines`, `ledger credit` under a plan card’s second number, the files list’s Credit column | a read number on Coverage or Run › Reads is observed lines unless labelled ledger credit (the plan cards' figure, the files list's credit column); State's read share and Run's ledger stay ledger credit; never one under the other's label (AO §6 Two read numbers) |
 | shared-db | Settings | Board pane label | `settings.json` | `database` (shared-db §5.6) |

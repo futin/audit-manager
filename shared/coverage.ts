@@ -195,6 +195,8 @@ export type DimensionRow = {
   /** Ledger credit, not observed reads. */
   ledger: { creditedFiles: number; ledgerLines: number };
   shards: ShardRow[];
+  /** Only without shard rows: it was dispatched and left no complete trace, or the run cannot say, so `uniqueLines` is a lower bound. */
+  traceMissing?: true;
 };
 
 export type LoopOption = { loopId: string; rounds: number };

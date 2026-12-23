@@ -55,12 +55,13 @@ function repeatsScope({ attempts, verification }: ReadsQuery, left: CoverageSumm
   return `${counted}Leaves out ${out.join(' and ')}.`;
 }
 
-/** Whose messages the token total sums, and what the agents still left out used. */
-function tokensScope({ attempts, verification }: ReadsQuery, more: number): string {
+/** Whose messages the token total sums, and what the agents still left out used: `unknown` when one of those left no usage, so the figure is only a part. */
+function tokensScope({ attempts, verification }: ReadsQuery, more: number, unknown: boolean): string {
   const who = ['the accepted auditors', attempts && 'their retries', verification && 'the verification agents'].filter((w): w is string => !!w);
   const from = who.length === 3 ? `${who[0]}, ${who[1]} and ${who[2]}` : who.join(' and ');
   const out = [!attempts && 'retries', !verification && 'verification'].filter(Boolean).join(' and ');
-  const rest = out && `${out[0].toUpperCase()}${out.slice(1)} used ${tokens(more)} more. `;
+  const used = unknown ? (more > 0 ? `at least ${tokens(more)} more` : 'an unknown amount more') : `${tokens(more)} more`;
+  const rest = out && `${out[0].toUpperCase()}${out.slice(1)} used ${used}. `;
   return `From the messages of ${from}, once per agent. ${rest}Not a price, and not split by file.`;
 }
 
@@ -212,7 +213,7 @@ export function ReadsSummary({ summary, query, go }: Props) {
               </span>
               {open === 'tokens' && (
                 <span className="rd-why">
-                  {tokensScope(query, tokenSum(allAttemptUsage) - used)}
+                  {tokensScope(query, tokenSum(allAttemptUsage) - used, allAttemptUsage.agentsWithoutUsage > usage.agentsWithoutUsage)}
                 </span>
               )}
             </MetricButton>

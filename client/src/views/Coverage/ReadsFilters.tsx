@@ -75,6 +75,11 @@ export function ReadsFilters({ rowId, runId, query, dimensions, go }: Props) {
                 {s.dim} · shard {s.k}
               </option>
             ))}
+            {shard !== undefined && !shards.some((s) => s.dim === dim && s.k === shard) && (
+              <option value={picked}>
+                {dim} · shard {shard}
+              </option>
+            )}
           </optgroup>
           <optgroup label="Agents">
             {agents.map((a) => (

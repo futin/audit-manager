@@ -38,7 +38,7 @@ const ok = (body: unknown): Reply => ({ status: 200, body });
 const respond = ({ status, body }: Reply) =>
   Promise.resolve({ ok: status < 400, status, headers: { get: () => 'application/json' }, text: () => Promise.resolve(JSON.stringify(body)) });
 
-type Opts = { answer?(url: string): Reply | Promise<Reply> | undefined; hash?: string };
+type Opts = { answer?(url: string): Reply | Promise<Reply> | undefined; hash?: string; row?: RowSummary };
 
 /** Serves a frame's answers. `answer` overrides one request; a promise it returns is answered when the test settles it. */
 function serve(frame: CoverageFrame, opts: Opts = {}) {
@@ -67,10 +67,10 @@ function serve(frame: CoverageFrame, opts: Opts = {}) {
   };
 }
 
-function Page() {
+function Page({ row = okRow }: { row?: RowSummary }) {
   const route = useRoute();
   if (route.view === 'coverage' || route.view === 'coverage-next')
-    return <CoverageView rows={[okRow]} rowId={ID} query={route.view === 'coverage' ? route : {}} next={route.view === 'coverage-next'} today={TODAY} />;
+    return <CoverageView rows={[row]} rowId={ID} query={route.view === 'coverage' ? route : {}} next={route.view === 'coverage-next'} today={TODAY} />;
   if (route.view === 'reads' || route.view === 'reads-next')
     return <ReadsView rows={[okRow]} meta={meta} rowId={ID} runId={route.runId} query={route} next={route.view === 'reads-next'} today={TODAY} />;
   return null;
@@ -82,7 +82,7 @@ function open(id: string, opts: Opts = {}) {
   const frame = loadFrame(id);
   window.location.hash = opts.hash ?? hashOf(frame);
   const api = serve(frame, opts);
-  render(<Page />);
+  render(<Page row={opts.row} />);
   return { frame, ...api };
 }
 
@@ -120,6 +120,19 @@ describe('next-available', () => {
     await rows();
     expect(api.nexts()).toEqual(['bucket=picked']);
     expect(api.coverage().filter((u) => u.split('?')[0].endsWith('/next'))[0].split('?')[0]).toBe(`/api/rows/${ID}/coverage/${RUN}/next`);
+  });
+
+  it('asks for the plan of the newest audit with evidence, not of a newer one without', async () => {
+    const { current } = loadFrame('next-available').responses;
+    const missing = [{ runId: LATER, round: null, file: null, state: 'missing' as const, code: null }];
+    const api = open('next-available', {
+      row: { ...okRow, latest: { ...okRow.latest!, runId: LATER } },
+      answer: (url) =>
+        url === `/api/rows/${ID}/runs` ? ok(runList(true)) : url.endsWith('/coverage/current') ? ok({ ...current!, runs: { ...current!.runs, missing } }) : undefined
+    });
+    await rows();
+    expect(runList(true).at(-1)!.runId).toBe(LATER);
+    expect(api.coverage().filter((u) => u.includes('/next')).map((u) => u.split('?')[0])).toEqual([`/api/rows/${ID}/coverage/${RUN}/next`]);
   });
 
   it('asks for no files list when the page is opened directly', async () => {
@@ -319,6 +332,16 @@ describe('next-unavailable', () => {
     expect(screen.queryByRole('region', { name: 'Transitions' })).not.toBeInTheDocument();
     expect(text(await region('Check the preview'))).toContain(COMMAND);
   });
+});
+
+it('names no dimensions of a plan that has no totals', async () => {
+  const next = nextOf('next-unavailable');
+  const dimensions = nextOf('next-available').assumptions.dimensions.slice(0, 1);
+  expect(dimensions).toHaveLength(1);
+  open('next-unavailable', { answer: serveNext({ ...next, assumptions: { ...next.assumptions, dimensions } }) });
+  const head = await region('Next run');
+  await within(head).findByRole('alert');
+  expect(text(head)).not.toMatch(/dimension|census/);
 });
 
 describe('several reasons for no preview', () => {

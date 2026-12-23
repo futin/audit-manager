@@ -29,7 +29,8 @@ function lift(tip: HTMLElement, bubble: HTMLElement) {
 }
 
 type Props = {
-  text: string;
+  /** Unset while there is nothing to say yet: no bubble, and the trigger stays the same element when the text comes. */
+  text?: string;
   children: ReactElement | ReactNode;
   focusable?: boolean;
   /** For a trigger inside a sideways scroller: the shown bubble is fixed to the viewport, so the scroller cannot clip it. */
@@ -65,16 +66,18 @@ export function Tip({ text, children, focusable, float }: Props) {
   };
   const el = isValidElement<{ href?: string; tabIndex?: number; 'aria-describedby'?: string }>(children) && typeof children.type === 'string' ? children : null;
   // A trigger that sets its own tabIndex keeps it.
-  const focus = (focusable ?? !(el && interactive(el))) && el?.props.tabIndex === undefined;
-  const describedBy = [el?.props['aria-describedby'], id].filter(Boolean).join(' ');
+  const focus = text !== undefined && (focusable ?? !(el && interactive(el))) && el?.props.tabIndex === undefined;
+  const describedBy = [el?.props['aria-describedby'], text && id].filter(Boolean).join(' ') || undefined;
   const props = { 'aria-describedby': describedBy, ...(focus ? { tabIndex: 0 } : {}) };
   const events = float ? { onMouseEnter: show, onFocus: show, onMouseLeave: unwatch, onBlur: unwatch } : {};
   return (
     <span className={float ? 'tip float' : 'tip'} ref={tipRef} {...events}>
       {el ? cloneElement(el, props) : <span {...props}>{children}</span>}
-      <span role="tooltip" id={id} className="tip-b" ref={bubbleRef}>
-        {text}
-      </span>
+      {text !== undefined && (
+        <span role="tooltip" id={id} className="tip-b" ref={bubbleRef}>
+          {text}
+        </span>
+      )}
     </span>
   );
 }
