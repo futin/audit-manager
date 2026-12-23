@@ -34,9 +34,6 @@ export type LineExplorerProps = {
   today: string;
 };
 
-/** As many audits as current coverage adds up: its file page can open a version of any of them. */
-const WINDOW = 10;
-
 /** A row's height, fixed so that any line's place is known without drawing the ones before it. LineExplorer.css says the same. */
 const ROW = 20;
 const OVERSCAN = 10;
@@ -108,21 +105,29 @@ function Viewer({ rowId, runId, filters, at, href, runs, commit, refresh, today,
     ? null
     : `/api/rows/${encodeURIComponent(rowId)}/coverage/${runId === null ? 'current' : encodeURIComponent(runId)}/file/source${queryString({ file: at.v })}`;
   const source = useSource(sourceUrl);
+  const scroller = useRef<HTMLDivElement>(null);
   const served = source.answer && 'text' in source.answer ? source.answer.text : null;
 
-  // Every stored version of this path, seen from the repo's newest deep audit, whichever audit this page is on.
-  const newest = runs.find((r) => r.tier === 'deep' && !r.imported)?.runId ?? runId;
-  const versionsUrl = `/api/rows/${encodeURIComponent(rowId)}/coverage/${encodeURIComponent(newest ?? '')}/files${queryString({
-    q: file.path, versions: 'all', last: WINDOW, sort: 'path', limit: 250
-  })}`;
-  const local = useLocalSource(file.path, uncertain ? null : file.version, versionsUrl);
+  // Every stored version of this path, seen from the repo's newest deep audit, whichever audit this page is on. `runs` is oldest first.
+  const deep = runs.filter((r) => r.tier === 'deep' && !r.imported);
+  const newest = deep[deep.length - 1]?.runId ?? runId ?? '';
+  const local = useLocalSource(file.path, uncertain ? null : file.version, {
+    audits: deep.length,
+    url: (last, offset) =>
+      `/api/rows/${encodeURIComponent(rowId)}/coverage/${encodeURIComponent(newest)}/files${queryString({
+        q: file.path, versions: 'all', last, sort: 'path', limit: 250, offset: offset || undefined
+      })}`
+  });
   // Only where the server answered with no code: an answer of its own replaces the reader's copy.
   const pickable = source.answer !== null && !('text' in source.answer) && PICKABLE.has(source.answer.state);
   const copy = pickable && local.picked?.kind === 'text' ? local.picked.text : null;
   const text = served ?? copy;
-  // A version of this page's own audit opens here; any other only on Coverage's page, which adds the audits up.
-  const openHref = (key: string) =>
-    runId === null || key.split(':')[0] === at.v!.split(':')[0] ? href({ v: key }) : routeHref({ view: 'coverage-file', rowId, v: key });
+  // A run holds one version of a path, so another one opens only on Coverage's page, which adds the audits up.
+  const openHref = (key: string) => (runId === null ? href({ v: key }) : routeHref({ view: 'coverage-file', rowId, v: key }));
+  // The panel that held the focus is gone once their copy is drawn.
+  useEffect(() => {
+    if (copy !== null) scroller.current!.focus({ preventScroll: true });
+  }, [copy]);
   const code = useMemo(() => {
     if (text === null) return null;
     const split = text.split('\n').map((l) => (l.endsWith('\r') ? l.slice(0, -1) : l));
@@ -148,7 +153,6 @@ function Viewer({ rowId, runId, filters, at, href, runs, commit, refresh, today,
   const anchor = useRef<number | null>(at.lo ?? null);
   const shown = drag ?? selection;
 
-  const scroller = useRef<HTMLDivElement>(null);
   const viewer = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(0);
   const [height, setHeight] = useState(0);

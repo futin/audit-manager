@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import type { LocalSource, Picked } from './useLocalSource';
 import type { SourceAnswer } from './useSource';
 
@@ -21,8 +21,8 @@ type Refused = Exclude<Picked['kind'], 'text' | 'other'>;
 const PICKED_WORDS: Record<Refused, string> = {
   differs: 'Your copy differs from every version that was read, so it is not shown.',
   unchecked: 'Your copy differs from the version shown here, so it is not shown.',
-  'too-large': SOURCE_WORDS['too-large'](null),
-  binary: SOURCE_WORDS.binary(null),
+  'too-large': 'Your copy is over 2 MB, so it is not shown.',
+  binary: 'Your copy is not text, so it is not shown.',
   absent: 'That folder does not hold this file.',
   unreadable: 'That could not be read in this browser.'
 };
@@ -31,6 +31,12 @@ const PICKED_WORDS: Record<Refused, string> = {
 function OwnCopy({ local, openHref }: { local: LocalSource; openHref(fileKey: string): string }) {
   const input = useRef<HTMLInputElement>(null);
   const { picked, hasFolderPicker, pickFolder } = local;
+  // A result replaces the button that was pressed; the focus goes on to what stands there now.
+  const action = useRef<HTMLElement | null>(null);
+  const holds = (element: HTMLElement | null) => void (action.current = element);
+  useEffect(() => {
+    if (picked) action.current?.focus();
+  }, [picked]);
   if (!window.isSecureContext) return <span>Source preview needs localhost or HTTPS.</span>;
   const pickFile = () => input.current!.click();
   let body: ReactNode;
@@ -38,7 +44,7 @@ function OwnCopy({ local, openHref }: { local: LocalSource; openHref(fileKey: st
     body = (
       <>
         <span>Your copy is another version of this file that was also read.</span>
-        <a className="chip cv-chip" href={openHref(picked.fileKey)}>
+        <a ref={holds} className="chip cv-chip" href={openHref(picked.fileKey)}>
           Open version {picked.sha.slice(0, 7)}
         </a>
       </>
@@ -47,7 +53,7 @@ function OwnCopy({ local, openHref }: { local: LocalSource; openHref(fileKey: st
     body = (
       <>
         <span>{PICKED_WORDS[picked.kind]}</span>
-        <button type="button" className="chip cv-chip" onClick={picked.by === 'folder' ? pickFolder : pickFile}>
+        <button ref={holds} type="button" className="chip cv-chip" onClick={picked.by === 'folder' ? pickFolder : pickFile}>
           Choose another {picked.by}
         </button>
       </>

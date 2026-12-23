@@ -23,10 +23,12 @@ const V = encodeURIComponent(KEY);
 const meta: Meta = { projectsRoot: '/p', registryCount: 6, dimensions: ['bugs', 'security'], scriptDimensions: [], bands: BANDS };
 
 const RUNS = (JSON.parse(readFileSync(join(__dirname, 'fixtures', 'coverage-runs.json'), 'utf8')) as { runs: FrameRun[] }).runs.slice(1);
-const runList = RUNS.map((r) => ({
+/** As `GET …/runs` answers: oldest first. */
+const listed = (runs: FrameRun[]) => [...runs].sort((a, b) => a.runId.localeCompare(b.runId)).map((r) => ({
   runId: r.runId, runDay: r.day, tier: r.tier, imported: r.imported, overall: { grade: 'B', score: 80, heldBy: null, regraded: null },
   open: { C: 0, I: 0, M: 0 }, measured: { dims: [], all: true }
 }) as unknown as RunListItem);
+const runList = listed(RUNS);
 
 const row: RowSummary = {
   id: ID, name: 'claude-agents-dashboard', path: '/p/cad', scope: '', state: 'ok',
@@ -42,7 +44,7 @@ const respond = ({ status, body, type = 'application/json' }: Reply) =>
     text: () => Promise.resolve(type === 'application/json' ? JSON.stringify(body) : (body as string))
   });
 
-type Opts = { answer?(url: string): Reply | Promise<Reply> | undefined };
+type Opts = { answer?(url: string): Reply | Promise<Reply> | undefined; runs?: RunListItem[] };
 
 function serve(frame: CoverageFrame, opts: Opts) {
   const { current, summary, files, file, source } = frame.responses;
@@ -50,8 +52,9 @@ function serve(frame: CoverageFrame, opts: Opts) {
     const own = opts.answer?.(url);
     if (own) return Promise.resolve(own).then(respond);
     const [path, query = ''] = url.split('?');
-    if (path === `/api/rows/${ID}/runs`) return respond(ok(runList));
-    const detail = runList.find((r) => path === `/api/rows/${ID}/runs/${r.runId}`);
+    const runs = opts.runs ?? runList;
+    if (path === `/api/rows/${ID}/runs`) return respond(ok(runs));
+    const detail = runs.find((r) => path === `/api/rows/${ID}/runs/${r.runId}`);
     if (detail) {
       // Only the run that holds the version carries its evidence id.
       const commit = `${detail.runId.slice(-7)}0123`;
@@ -552,8 +555,29 @@ describe('the reader’s own copy', () => {
     const file = { ...frame.responses.file!, path: PATH, version: sha(read), lines: 2 };
     return { ...frame, responses: { ...frame.responses, file } };
   }
-  const listing = (items: { path: string; version: string; fileKey: string }[]) => (url: string) =>
-    url.split('?')[0].endsWith('/files') ? ok({ status: 'ok', code: null, sort: 'path', items, total: items.length, offset: 0, limit: 250 }) : undefined;
+  type Item = { path: string; version: string; fileKey: string };
+  const answerOf = (items: Item[], over: object = {}) => ok({ status: 'ok', code: null, sort: 'path', items, total: items.length, offset: 0, limit: 250, ...over });
+  const listing = (items: Item[], over: object = {}) => (url: string) => (url.split('?')[0].endsWith('/files') ? answerOf(items, over) : undefined);
+  const lookups = (api: { asked(suffix: string): string[] }) =>
+    api.asked('/files').map((url) => ({ run: url.split('/')[5], ...Object.fromEntries(new URLSearchParams(url.split('?')[1])) }) as Record<string, string>);
+  const UNCHECKED = 'Your copy differs from the version shown here, so it is not shown.';
+  const OTHER = '11111111-2222-3333-4444-555555555555:7';
+  /** Every deep audit of the fixture: one more than current coverage adds up, and one newer than the page's own. */
+  const ELEVEN = listed((JSON.parse(readFileSync(join(__dirname, 'fixtures', 'coverage-runs.json'), 'utf8')) as { runs: FrameRun[] }).runs);
+  const deep = (runs: RunListItem[]) => runs.filter((r) => r.tier === 'deep' && !r.imported);
+  /** The files route as the server answers it: the versions of the audits in the `last` deep ones up to the run asked. */
+  const audited = (runs: RunListItem[], held: Record<string, Item>) => (url: string) => {
+    const [path, query = ''] = url.split('?');
+    if (!path.endsWith('/files')) return undefined;
+    const all = deep(runs).map((r) => r.runId);
+    const upTo = all.slice(0, all.indexOf(path.split('/')[5]) + 1);
+    return answerOf(upTo.slice(-Number(new URLSearchParams(query).get('last'))).flatMap((id) => (held[id] ? [held[id]] : [])));
+  };
+  const pickOther = async (content = 'older\n') => {
+    await offered();
+    give(fileOf(content));
+  };
+  const says = (words: string) => waitFor(() => expect(panel()).toContain(words));
   /** jsdom's File has no `arrayBuffer`. */
   const fileOf = (content: string | Uint8Array, name = 'secret-name.ts') => {
     const bytes = Buffer.from(content);
@@ -651,6 +675,7 @@ describe('the reader’s own copy', () => {
     await waitFor(() => expect(panel()).toContain(DIFFERS));
     const [url] = api.asked('/files');
     expect(url.split('?')[0]).toBe(`/api/rows/${ID}/coverage/${RUN}/files`);
+    expect(api.asked('/files')).toHaveLength(1);
     expect(Object.fromEntries(new URLSearchParams(url.split('?')[1]))).toEqual({ q: PATH, versions: 'all', last: '10', sort: 'path', limit: '250' });
     expect(api.urls().join()).not.toContain(sha('other bytes\n'));
     expect(api.urls().join()).not.toContain('secret-name');
@@ -658,9 +683,153 @@ describe('the reader’s own copy', () => {
     expect(screen.getByRole('button', { name: 'Choose another file' })).toBeInTheDocument();
   });
 
+  it('looks from the newest audit, and finds a version of one in the middle', async () => {
+    const middle = deep(ELEVEN)[5].runId;
+    const api = fromReads(copyFrame(), '', { runs: ELEVEN, answer: audited(ELEVEN, { [middle]: { path: PATH, version: sha('older\n'), fileKey: OTHER } }) });
+    await pickOther();
+    expect(await screen.findByRole('link', { name: /Open version/ })).toHaveAttribute('href', `#/r/${ID}/coverage/file?v=${encodeURIComponent(OTHER)}`);
+    expect(lookups(api)).toEqual([expect.objectContaining({ run: deep(ELEVEN)[10].runId, last: '10' })]);
+    expect(deep(ELEVEN)[10].runId > RUN).toBe(true);
+  });
+
+  it('never offers a version that only an audit outside Coverage’s window holds, nor says it differs from all', async () => {
+    fromReads(copyFrame(), '', { runs: ELEVEN, answer: audited(ELEVEN, { [deep(ELEVEN)[0].runId]: { path: PATH, version: sha('older\n'), fileKey: OTHER } }) });
+    await pickOther();
+    await says(UNCHECKED);
+    expect(screen.queryByRole('link', { name: /Open version/ })).toBeNull();
+  });
+
+  it('reads the list on to the path, past a first page of other paths', async () => {
+    const nested = { path: `a/${PATH}`, version: sha('older\n'), fileKey: `${EVIDENCE}:9` };
+    const mine = { path: PATH, version: sha('older\n'), fileKey: OTHER };
+    const api = fromReads(copyFrame(), '', {
+      answer: (url) => (url.includes('/files?') ? answerOf([url.includes('offset=1') ? mine : nested], { total: 2 }) : undefined)
+    });
+    await pickOther();
+    await screen.findByRole('link', { name: /Open version/ });
+    expect(lookups(api).map((q) => q.offset)).toEqual([undefined, '1']);
+  });
+
+  it.each([
+    ['the whole list holds no such version', [{ path: `a/${PATH}` }], 1, DIFFERS, 1],
+    ['the list has passed the path', [{ path: `vendor/${PATH}` }], 900, DIFFERS, 1],
+    ['the list stops short of its total', [], 900, UNCHECKED, 1]
+  ])('says what it knows when %s', async (_, items, total, words, asked) => {
+    const api = fromReads(copyFrame(), '', { answer: listing(items.map((i) => ({ ...i, version: sha('x'), fileKey: OTHER })), { total }) });
+    await pickOther();
+    await says(words);
+    expect(api.asked('/files')).toHaveLength(asked);
+  });
+
+  it.each(['missing', 'pending', 'rejected', 'unsupported-schema'])('claims nothing about versions from a %s answer', async (status) => {
+    fromReads(copyFrame(), '', { answer: listing([], { status }) });
+    await pickOther();
+    await says(UNCHECKED);
+  });
+
+  it('asks once more for the audits that fit the row limit, and does not claim to have seen all', async () => {
+    const tooLarge = { rows: 3, limit: 2, runs: 10, fit: 3 };
+    const answer = (items: Item[]) => (url: string) =>
+      !url.includes('/files?') ? undefined : url.includes('last=10') ? answerOf([], { status: 'range-too-large', tooLarge }) : answerOf(items);
+    const found = fromReads(copyFrame(), '', { answer: answer([{ path: PATH, version: sha('older\n'), fileKey: OTHER }]) });
+    await pickOther();
+    await screen.findByRole('link', { name: /Open version/ });
+    expect(lookups(found).map((q) => q.last)).toEqual(['10', '3']);
+    cleanup();
+    const none = fromReads(copyFrame(), '', { answer: answer([]) });
+    await pickOther();
+    await says(UNCHECKED);
+    expect(none.asked('/files')).toHaveLength(2);
+  });
+
+  it('asks no more when no audit fits the row limit', async () => {
+    const tooLarge = { rows: 3, limit: 2, runs: 10, fit: 0 };
+    const api = fromReads(copyFrame(), '', { answer: listing([], { status: 'range-too-large', tooLarge }) });
+    await pickOther();
+    await says(UNCHECKED);
+    expect(api.asked('/files')).toHaveLength(1);
+  });
+
+  it('asks no further page and changes nothing when the reader has moved on', async () => {
+    let release!: (reply: Reply) => void;
+    const late = new Promise<Reply>((resolve) => (release = resolve));
+    const api = fromReads(copyFrame(), '', { answer: (url) => (url.includes('/files?') ? late : undefined) });
+    await pickOther();
+    await waitFor(() => expect(api.asked('/files')).toHaveLength(1));
+    await act(async () => {
+      window.location.hash = `#/r/${ID}/run/${RUN}/reads/file?v=${encodeURIComponent(`${EVIDENCE}:2`)}`;
+    });
+    await offered();
+    const before = panel();
+    await act(async () => release(answerOf([{ path: `a/${PATH}`, version: sha('x'), fileKey: OTHER }], { total: 2 })));
+    expect(api.asked('/files')).toHaveLength(1);
+    expect(panel()).toBe(before);
+  });
+
+  it('keeps the newer pick when an older one’s lookup answers late', async () => {
+    let release!: (reply: Reply) => void;
+    const late = new Promise<Reply>((resolve) => (release = resolve));
+    const api = fromReads(copyFrame(), '', { answer: (url) => (url.includes('/files?') ? late : undefined) });
+    await pickOther();
+    await waitFor(() => expect(api.asked('/files')).toHaveLength(1));
+    give(fileOf(MINE));
+    await withSource();
+    await act(async () => release(answerOf([{ path: PATH, version: sha('older\n'), fileKey: OTHER }])));
+    expect(panel()).toBeNull();
+    expect(code(1).textContent).toBe('const a = 1;');
+  });
+
+  it('opens the other version from Coverage', async () => {
+    const api = fromCoverage(copyFrame(), '', { answer: listing([{ path: PATH, version: sha('older\n'), fileKey: OTHER }]) });
+    await pickOther();
+    fireEvent.click(await screen.findByRole('link', { name: `Open version ${sha('older\n').slice(0, 7)}` }));
+    const asked = `/api/rows/${ID}/coverage/current/file/source?file=${encodeURIComponent(OTHER)}`;
+    await waitFor(() => expect(api.urls()).toContain(asked));
+    expect(window.location.hash).toBe(`#/r/${ID}/coverage/file?v=${encodeURIComponent(OTHER)}`);
+  });
+
+  it('keeps the earlier result when a later picker is cancelled', async () => {
+    const open = jest.fn().mockResolvedValueOnce(folderOf(fileOf('older\n')).dir).mockRejectedValue(new DOMException('cancelled', 'AbortError'));
+    win.showDirectoryPicker = open;
+    fromReads(copyFrame(), '', { answer: listing([]) });
+    await offered();
+    press('Choose the repo folder');
+    await says(DIFFERS);
+    const before = panel();
+    await act(async () => press('Choose another folder'));
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(panel()).toBe(before);
+  });
+
+  it('ignores a click while the folder dialog is open', async () => {
+    let cancel!: (e: Error) => void;
+    const open = jest.fn(() => new Promise((_, reject) => (cancel = reject)));
+    win.showDirectoryPicker = open;
+    fromReads(copyFrame());
+    await offered();
+    const before = panel();
+    press('Choose the repo folder');
+    press('Choose the repo folder');
+    expect(open).toHaveBeenCalledTimes(1);
+    await act(async () => cancel(new DOMException('cancelled', 'AbortError')));
+    expect(panel()).toBe(before);
+    press('Choose the repo folder');
+    expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  it('moves the focus to what a result offers, and to the lines after a match', async () => {
+    fromReads(copyFrame(), '', { answer: listing([{ path: PATH, version: sha('older\n'), fileKey: OTHER }]) });
+    await pickOther('nothing\n');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Choose another file' })).toHaveFocus());
+    give(fileOf('older\n'));
+    await waitFor(() => expect(screen.getByRole('link', { name: /Open version/ })).toHaveFocus());
+    give(fileOf(MINE));
+    await waitFor(() => expect(scroller()).toHaveFocus());
+  });
+
   it('offers the other version that holds the bytes, on Coverage for one of another audit', async () => {
     const theirs = 'older\n';
-    const other = '11111111-2222-3333-4444-555555555555:7';
+    const other = OTHER;
     fromReads(copyFrame(), '', {
       answer: listing([{ path: `vendor/${PATH}`, version: sha(theirs), fileKey: `${EVIDENCE}:9` }, { path: PATH, version: sha(theirs), fileKey: other }])
     });
@@ -692,7 +861,7 @@ describe('the reader’s own copy', () => {
     await offered();
     const big = { ...fileOf(MINE), size: 2 * 1024 * 1024 + 1 };
     give(big);
-    await waitFor(() => expect(panel()).toContain('This file is over 2 MB, so its code is not shown.'));
+    await waitFor(() => expect(panel()).toContain('Your copy is over 2 MB, so it is not shown.'));
     expect(big.arrayBuffer).not.toHaveBeenCalled();
   });
 
@@ -701,7 +870,7 @@ describe('the reader’s own copy', () => {
     fromReads(copyFrame(bytes));
     await offered();
     give(fileOf(bytes));
-    await waitFor(() => expect(panel()).toContain('This file is not text, so its code is not shown.'));
+    await waitFor(() => expect(panel()).toContain('Your copy is not text, so it is not shown.'));
     expect(code(1).textContent).toBe('');
   });
 
