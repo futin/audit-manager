@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
+import type { LocalSource, Picked } from './useLocalSource';
 import type { SourceAnswer } from './useSource';
 
 const SOURCE_WORDS: Record<string, (commit: string | null) => string> = {
@@ -13,10 +14,95 @@ const SOURCE_WORDS: Record<string, (commit: string | null) => string> = {
   'unsupported-schema': () => 'The evidence database has an unsupported schema, so no code is shown.'
 };
 
-type NoCodeProps = { uncertain: boolean; answer: SourceAnswer | null; error: Error | null; retry(): void; commit: string | null };
+/** The states of the server's answer that a reader's own copy can stand in for. */
+export const PICKABLE: ReadonlySet<string> = new Set(['not-mounted', 'commit-missing', 'mismatch', 'too-large', 'binary']);
+
+type Refused = Exclude<Picked['kind'], 'text' | 'other'>;
+const PICKED_WORDS: Record<Refused, string> = {
+  differs: 'Your copy differs from every version that was read, so it is not shown.',
+  unchecked: 'Your copy differs from the version shown here, so it is not shown.',
+  'too-large': SOURCE_WORDS['too-large'](null),
+  binary: SOURCE_WORDS.binary(null),
+  absent: 'That folder does not hold this file.',
+  unreadable: 'That could not be read in this browser.'
+};
+
+/** The picker for the reader's own copy, or what came of the last one. */
+function OwnCopy({ local, openHref }: { local: LocalSource; openHref(fileKey: string): string }) {
+  const input = useRef<HTMLInputElement>(null);
+  const { picked, hasFolderPicker, pickFolder } = local;
+  if (!window.isSecureContext) return <span>Source preview needs localhost or HTTPS.</span>;
+  const pickFile = () => input.current!.click();
+  let body: ReactNode;
+  if (picked?.kind === 'other')
+    body = (
+      <>
+        <span>Your copy is another version of this file that was also read.</span>
+        <a className="chip cv-chip" href={openHref(picked.fileKey)}>
+          Open version {picked.sha.slice(0, 7)}
+        </a>
+      </>
+    );
+  else if (picked && picked.kind !== 'text')
+    body = (
+      <>
+        <span>{PICKED_WORDS[picked.kind]}</span>
+        <button type="button" className="chip cv-chip" onClick={picked.by === 'folder' ? pickFolder : pickFile}>
+          Choose another {picked.by}
+        </button>
+      </>
+    );
+  else
+    body = (
+      <>
+        <button type="button" className="chip cv-chip" onClick={hasFolderPicker ? pickFolder : pickFile}>
+          {hasFolderPicker ? 'Choose the repo folder' : 'Pick the file'}
+        </button>
+        <span className="lx-why">
+          {hasFolderPicker && (
+            <>
+              or{' '}
+              <button type="button" className="cv-link u" onClick={pickFile}>
+                pick the file
+              </button>
+              .{' '}
+            </>
+          )}
+          It is read in this browser and compared with what the auditors read. Nothing is uploaded.
+        </span>
+      </>
+    );
+  return (
+    <>
+      {body}
+      <input
+        ref={input}
+        type="file"
+        hidden
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          // So that picking the same file again is a change again.
+          e.target.value = '';
+          if (file) local.pickFile(file);
+        }}
+      />
+    </>
+  );
+}
+
+type NoCodeProps = {
+  uncertain: boolean;
+  answer: SourceAnswer | null;
+  error: Error | null;
+  retry(): void;
+  commit: string | null;
+  local: LocalSource;
+  /** Where another version of this file opens. */
+  openHref(fileKey: string): string;
+};
 
 /** What takes the code column's place when there is no code; counts, tints and the rail stay. Nothing while the answer is on its way. */
-export function NoCode({ uncertain, answer, error, retry, commit }: NoCodeProps) {
+export function NoCode({ uncertain, answer, error, retry, commit, local, openHref }: NoCodeProps) {
   let body: ReactNode = null;
   if (uncertain)
     body = (
@@ -34,7 +120,17 @@ export function NoCode({ uncertain, answer, error, retry, commit }: NoCodeProps)
         </button>
       </>
     );
-  else if (answer && !('text' in answer)) body = <b>{SOURCE_WORDS[answer.state]?.(commit) ?? `No code (${answer.state}).`}</b>;
+  else if (answer && !('text' in answer)) {
+    const pickable = PICKABLE.has(answer.state);
+    // Their own copy is what the code column shows now.
+    if (pickable && local.picked?.kind === 'text') return null;
+    body = (
+      <>
+        <b>{SOURCE_WORDS[answer.state]?.(commit) ?? `No code (${answer.state}).`}</b>
+        {pickable && <OwnCopy local={local} openHref={openHref} />}
+      </>
+    );
+  }
   if (body === null) return null;
   return (
     <div className="lx-nocode" role="status">

@@ -1,8 +1,10 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createHash, webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { TextDecoder } from 'node:util';
 import { useRoute } from '../../client/src/lib/route';
 import { CoverageView } from '../../client/src/views/Coverage/CoverageView';
 import { columns, parseGoTo, railBuckets } from '../../client/src/views/Coverage/lines';
@@ -506,8 +508,6 @@ describe('source', () => {
     expect(countCell(1)).toHaveTextContent('3×');
     expect(countCell(1)).toHaveClass('cv-b2');
     expect(code(1).textContent).toBe('');
-    // The browser fallback is not built: nothing stands in its place.
-    expect(screen.queryByRole('button', { name: /choose|pick/i })).not.toBeInTheDocument();
   });
 
   it('never asks for an unconfirmed version’s source', async () => {
@@ -536,6 +536,244 @@ describe('source', () => {
     fromReads(golden(), '', { answer: (url) => (url.includes('/file?') ? { status: 503, body: { message: 'The database is busy.', code: 'busy' } } : undefined) });
     expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
     expect(page()).toContain('The database is busy.');
+  });
+});
+
+describe('the reader’s own copy', () => {
+  const sha = (text: string | Uint8Array) => createHash('sha256').update(text).digest('hex');
+  const MINE = 'const a = 1;\n<b>not markup</b>\n';
+  const PATH = 'server/src/coverage/ledger.ts';
+  const NOT_MOUNTED = 'This repo is not mounted where the board runs, so its code cannot be shown.';
+  const DIFFERS = 'Your copy differs from every version that was read, so it is not shown.';
+
+  /** file-not-mounted with `read` as the bytes the auditors read. */
+  function copyFrame(read: string | Uint8Array = MINE, id = 'file-not-mounted'): CoverageFrame {
+    const frame = loadFrame(id);
+    const file = { ...frame.responses.file!, path: PATH, version: sha(read), lines: 2 };
+    return { ...frame, responses: { ...frame.responses, file } };
+  }
+  const listing = (items: { path: string; version: string; fileKey: string }[]) => (url: string) =>
+    url.split('?')[0].endsWith('/files') ? ok({ status: 'ok', code: null, sort: 'path', items, total: items.length, offset: 0, limit: 250 }) : undefined;
+  /** jsdom's File has no `arrayBuffer`. */
+  const fileOf = (content: string | Uint8Array, name = 'secret-name.ts') => {
+    const bytes = Buffer.from(content);
+    return { name, size: bytes.length, arrayBuffer: jest.fn(async () => new Uint8Array(bytes).buffer) };
+  };
+  const give = (file: ReturnType<typeof fileOf>) => fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [file] } });
+  const panel = () => document.querySelector('.lx-nocode')?.textContent ?? null;
+  const picker = () => screen.queryAllByRole('button', { name: /choose|pick/i })[0] ?? null;
+  const offered = async () => {
+    await drawn();
+    await waitFor(() => expect(picker()).not.toBeNull());
+  };
+  const win = window as unknown as { isSecureContext?: boolean; showDirectoryPicker?: unknown };
+
+  /** A folder whose every file is `file`, recording the walk. */
+  function folderOf(file: ReturnType<typeof fileOf>) {
+    const walk: string[] = [];
+    const dir = (): object => ({
+      getDirectoryHandle: async (name: string) => (walk.push(name), dir()),
+      getFileHandle: async (name: string) => (walk.push(name), { getFile: async () => file })
+    });
+    return { walk, dir: dir() };
+  }
+
+  beforeEach(() => {
+    win.isSecureContext = true;
+    Object.defineProperty(globalThis, 'crypto', { value: webcrypto, configurable: true });
+    Object.assign(globalThis, { TextDecoder });
+  });
+  afterEach(() => {
+    delete win.isSecureContext;
+    delete win.showDirectoryPicker;
+  });
+
+  it.each(['file-not-mounted', 'file-commit-missing', 'file-mismatch', 'file-too-large', 'file-binary'])('%s offers both pickers', async (id) => {
+    win.showDirectoryPicker = jest.fn();
+    fromReads(loadFrame(id));
+    await offered();
+    expect(screen.getByRole('button', { name: 'Choose the repo folder' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'pick the file' })).toBeInTheDocument();
+    expect(panel()).toContain('or pick the file. It is read in this browser and compared with what the auditors read. Nothing is uploaded.');
+  });
+
+  it.each(['missing', 'pending', 'rejected', 'unsupported-schema'] as const)('offers none for a %s version', async (state) => {
+    const frame = copyFrame();
+    fromReads({ ...frame, responses: { ...frame.responses, source: { state } } });
+    await waitFor(() => expect(panel()).not.toBeNull());
+    expect(picker()).toBeNull();
+    expect(document.querySelector('input[type="file"]')).toBeNull();
+  });
+
+  it('offers none for an unconfirmed version', async () => {
+    fromReads(loadFrame('file-uncertain'));
+    await drawn();
+    expect(panel()).toContain('No code for this file.');
+    expect(picker()).toBeNull();
+    expect(document.querySelector('input[type="file"]')).toBeNull();
+  });
+
+  it('offers none outside a secure context, only the line', async () => {
+    win.isSecureContext = false;
+    win.showDirectoryPicker = jest.fn();
+    fromReads(loadFrame('file-insecure'));
+    await drawn();
+    await waitFor(() => expect(panel()).toBe(`${NOT_MOUNTED}Source preview needs localhost or HTTPS.`));
+    expect(picker()).toBeNull();
+    expect(document.querySelector('input[type="file"]')).toBeNull();
+  });
+
+  it('draws a matching file as text, and sends, stores and logs nothing of it', async () => {
+    const logged = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) => jest.spyOn(console, level));
+    const stored = jest.spyOn(Storage.prototype, 'setItem');
+    const api = fromReads(copyFrame());
+    await offered();
+    const hash = window.location.hash;
+    const asked = api.urls().length;
+    give(fileOf(MINE));
+    await withSource();
+    expect(code(2).textContent).toBe('<b>not markup</b>');
+    expect(scroller().querySelector('b')).toBeNull();
+    expect(panel()).toBeNull();
+    expect(page()).toContain('code from your copy');
+    expect(api.urls()).toHaveLength(asked);
+    expect(window.location.hash).toBe(hash);
+    expect(stored).not.toHaveBeenCalled();
+    expect(logged.flatMap((spy) => spy.mock.calls)).toEqual([]);
+    jest.restoreAllMocks();
+  });
+
+  it('asks for the path’s versions only after a mismatch, by the server’s path alone', async () => {
+    const api = fromReads(copyFrame(), '', { answer: listing([]) });
+    await offered();
+    expect(api.asked('/files')).toEqual([]);
+    give(fileOf('other bytes\n'));
+    await waitFor(() => expect(panel()).toContain(DIFFERS));
+    const [url] = api.asked('/files');
+    expect(url.split('?')[0]).toBe(`/api/rows/${ID}/coverage/${RUN}/files`);
+    expect(Object.fromEntries(new URLSearchParams(url.split('?')[1]))).toEqual({ q: PATH, versions: 'all', last: '10', sort: 'path', limit: '250' });
+    expect(api.urls().join()).not.toContain(sha('other bytes\n'));
+    expect(api.urls().join()).not.toContain('secret-name');
+    expect(code(1).textContent).toBe('');
+    expect(screen.getByRole('button', { name: 'Choose another file' })).toBeInTheDocument();
+  });
+
+  it('offers the other version that holds the bytes, on Coverage for one of another audit', async () => {
+    const theirs = 'older\n';
+    const other = '11111111-2222-3333-4444-555555555555:7';
+    fromReads(copyFrame(), '', {
+      answer: listing([{ path: `vendor/${PATH}`, version: sha(theirs), fileKey: `${EVIDENCE}:9` }, { path: PATH, version: sha(theirs), fileKey: other }])
+    });
+    await offered();
+    give(fileOf(theirs));
+    const link = await screen.findByRole('link', { name: `Open version ${sha(theirs).slice(0, 7)}` });
+    expect(link).toHaveAttribute('href', `#/r/${ID}/coverage/file?v=${encodeURIComponent(other)}`);
+    expect(panel()).toBe(`${NOT_MOUNTED}Your copy is another version of this file that was also read.Open version ${sha(theirs).slice(0, 7)}`);
+    expect(code(1).textContent).toBe('');
+  });
+
+  it('does not take the same bytes at another path for a version of this one', async () => {
+    fromReads(copyFrame(), '', { answer: listing([{ path: `vendor/${PATH}`, version: sha('older\n'), fileKey: `${EVIDENCE}:9` }]) });
+    await offered();
+    give(fileOf('older\n'));
+    await waitFor(() => expect(panel()).toContain(DIFFERS));
+    expect(screen.queryByRole('link', { name: /Open version/ })).toBeNull();
+  });
+
+  it('claims no more than it knows when the versions cannot be asked', async () => {
+    fromReads(copyFrame(), '', { answer: (url) => (url.includes('/files?') ? { status: 503, body: { message: 'busy', code: 'busy' } } : undefined) });
+    await offered();
+    give(fileOf('older\n'));
+    await waitFor(() => expect(panel()).toContain('Your copy differs from the version shown here, so it is not shown.'));
+  });
+
+  it('refuses a file over the limit without reading it', async () => {
+    fromReads(copyFrame());
+    await offered();
+    const big = { ...fileOf(MINE), size: 2 * 1024 * 1024 + 1 };
+    give(big);
+    await waitFor(() => expect(panel()).toContain('This file is over 2 MB, so its code is not shown.'));
+    expect(big.arrayBuffer).not.toHaveBeenCalled();
+  });
+
+  it('refuses a matching file that is not text', async () => {
+    const bytes = new Uint8Array([0x61, 0x00]);
+    fromReads(copyFrame(bytes));
+    await offered();
+    give(fileOf(bytes));
+    await waitFor(() => expect(panel()).toContain('This file is not text, so its code is not shown.'));
+    expect(code(1).textContent).toBe('');
+  });
+
+  it('walks the picked folder, asked for read access only', async () => {
+    const { walk, dir } = folderOf(fileOf(MINE));
+    const open = jest.fn().mockResolvedValue(dir);
+    win.showDirectoryPicker = open;
+    fromReads(copyFrame());
+    await offered();
+    press('Choose the repo folder');
+    await withSource();
+    expect(open).toHaveBeenCalledWith({ mode: 'read' });
+    expect(walk).toEqual(['server', 'src', 'coverage', 'ledger.ts']);
+  });
+
+  it('says when the folder does not hold the file', async () => {
+    const dir = { getDirectoryHandle: async () => Promise.reject(new DOMException('no', 'NotFoundError')) };
+    win.showDirectoryPicker = jest.fn().mockResolvedValue(dir);
+    fromReads(copyFrame());
+    await offered();
+    press('Choose the repo folder');
+    await waitFor(() => expect(panel()).toContain('That folder does not hold this file.'));
+    expect(screen.getByRole('button', { name: 'Choose another folder' })).toBeInTheDocument();
+  });
+
+  it('changes nothing when the folder picker is cancelled', async () => {
+    const open = jest.fn().mockRejectedValue(new DOMException('cancelled', 'AbortError'));
+    win.showDirectoryPicker = open;
+    fromReads(copyFrame());
+    await offered();
+    const before = panel();
+    await act(async () => press('Choose the repo folder'));
+    expect(open).toHaveBeenCalled();
+    expect(panel()).toBe(before);
+  });
+
+  it('has only the file picker where there is no folder picker', async () => {
+    fromReads(copyFrame());
+    await offered();
+    expect(screen.queryByRole('button', { name: 'Choose the repo folder' })).toBeNull();
+    const click = jest.spyOn(document.querySelector<HTMLInputElement>('input[type="file"]')!, 'click');
+    press('Pick the file');
+    expect(click).toHaveBeenCalled();
+  });
+
+  it('reads nothing from a folder picked after the reader left the file', async () => {
+    let choose!: (dir: object) => void;
+    win.showDirectoryPicker = jest.fn(() => new Promise<object>((resolve) => (choose = resolve)));
+    fromReads(copyFrame());
+    await offered();
+    press('Choose the repo folder');
+    fireEvent.click(screen.getByRole('link', { name: '‹ Files' }));
+    await screen.findByRole('region', { name: 'Files' });
+    const { walk, dir } = folderOf(fileOf(MINE));
+    await act(async () => choose(dir));
+    expect(walk).toEqual([]);
+  });
+
+  it('draws nothing from a pick that finishes after the reader moved to another version', async () => {
+    let release!: (bytes: ArrayBuffer) => void;
+    const slow = { ...fileOf(MINE), arrayBuffer: jest.fn(() => new Promise<ArrayBuffer>((resolve) => (release = resolve))) };
+    const api = fromReads(copyFrame());
+    await offered();
+    give(slow);
+    await act(async () => {
+      window.location.hash = `#/r/${ID}/run/${RUN}/reads/file?v=${encodeURIComponent(`${EVIDENCE}:2`)}`;
+    });
+    await offered();
+    await act(async () => release(new Uint8Array(Buffer.from(MINE)).buffer));
+    expect(code(1).textContent).toBe('');
+    expect(panel()).toContain(NOT_MOUNTED);
+    expect(api.asked('/files')).toEqual([]);
   });
 });
 

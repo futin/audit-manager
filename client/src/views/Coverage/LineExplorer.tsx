@@ -4,12 +4,13 @@ import type { RunListItem } from '../../../../shared/types';
 import { ApiDown } from '../../components/ApiDown';
 import { isReadable, isUnavailable, useCoverage, type CoverageParams } from '../../hooks/useCoverage';
 import { ApiDownError } from '../../lib/api';
-import { queryString, type FileAt } from '../../lib/route';
+import { queryString, routeHref, type FileAt } from '../../lib/route';
 import { Events } from './Events';
 import { bandAt, between, bucketOf, columns, countText, lineTip, parseGoTo, passages, tally, TINT, type Selection } from './lines';
-import { NoCode } from './NoCode';
+import { NoCode, PICKABLE } from './NoCode';
 import { Notice } from './Notice';
 import { Rail } from './Rail';
+import { useLocalSource } from './useLocalSource';
 import { useSource } from './useSource';
 import { atLeast, count, percent, runName } from './words';
 import './LineExplorer.css';
@@ -32,6 +33,9 @@ export type LineExplorerProps = {
   refresh: string;
   today: string;
 };
+
+/** As many audits as current coverage adds up: its file page can open a version of any of them. */
+const WINDOW = 10;
 
 /** A row's height, fixed so that any line's place is known without drawing the ones before it. LineExplorer.css says the same. */
 const ROW = 20;
@@ -104,7 +108,21 @@ function Viewer({ rowId, runId, filters, at, href, runs, commit, refresh, today,
     ? null
     : `/api/rows/${encodeURIComponent(rowId)}/coverage/${runId === null ? 'current' : encodeURIComponent(runId)}/file/source${queryString({ file: at.v })}`;
   const source = useSource(sourceUrl);
-  const text = source.answer && 'text' in source.answer ? source.answer.text : null;
+  const served = source.answer && 'text' in source.answer ? source.answer.text : null;
+
+  // Every stored version of this path, seen from the repo's newest deep audit, whichever audit this page is on.
+  const newest = runs.find((r) => r.tier === 'deep' && !r.imported)?.runId ?? runId;
+  const versionsUrl = `/api/rows/${encodeURIComponent(rowId)}/coverage/${encodeURIComponent(newest ?? '')}/files${queryString({
+    q: file.path, versions: 'all', last: WINDOW, sort: 'path', limit: 250
+  })}`;
+  const local = useLocalSource(file.path, uncertain ? null : file.version, versionsUrl);
+  // Only where the server answered with no code: an answer of its own replaces the reader's copy.
+  const pickable = source.answer !== null && !('text' in source.answer) && PICKABLE.has(source.answer.state);
+  const copy = pickable && local.picked?.kind === 'text' ? local.picked.text : null;
+  const text = served ?? copy;
+  // A version of this page's own audit opens here; any other only on Coverage's page, which adds the audits up.
+  const openHref = (key: string) =>
+    runId === null || key.split(':')[0] === at.v!.split(':')[0] ? href({ v: key }) : routeHref({ view: 'coverage-file', rowId, v: key });
   const code = useMemo(() => {
     if (text === null) return null;
     const split = text.split('\n').map((l) => (l.endsWith('\r') ? l.slice(0, -1) : l));
@@ -348,7 +366,7 @@ function Viewer({ rowId, runId, filters, at, href, runs, commit, refresh, today,
           <h2 className="mono lx-path">{file.path}</h2>
           <span className="cv-sp" />
           <span className="xs muted">
-            {uncertain ? 'version not confirmed' : (
+            {uncertain ? 'version not confirmed' : copy !== null ? 'code from your copy' : (
               <>code at {short ? <>commit <span className="mono">{short}</span></> : 'the audited commit'}</>
             )}
           </span>
@@ -413,7 +431,15 @@ function Viewer({ rowId, runId, filters, at, href, runs, commit, refresh, today,
               {rows}
             </div>
           </div>
-          <NoCode uncertain={uncertain} answer={source.answer} error={source.error} retry={source.retry} commit={short} />
+          <NoCode
+            uncertain={uncertain}
+            answer={source.answer}
+            error={source.error}
+            retry={source.retry}
+            commit={short}
+            local={local}
+            openHref={openHref}
+          />
           {tipLine !== null && tipLine >= first && tipLine <= last && (
             <div className="lx-tip" role="tooltip" style={tipTop > view / 2 ? { bottom: `calc(100% - ${tipTop - 4}px)` } : { top: tipTop + ROW + 4 }}>
               {lineTip(bandAt(bands, tipLine), runId === null)}

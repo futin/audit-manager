@@ -44,6 +44,13 @@
   padding: 24px; overflow: auto; background: var(--strip); font: 13px/1.55 var(--font);
 }
 .lx-nocode > div { max-width: 440px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px }
+.lx-why { color: var(--muted) }
+/* Beside the counts a phone leaves little width, and a picker's label has to wrap inside it rather than overflow past reach. */
+.lx-nocode .cv-chip { height: auto; min-height: 28px; max-width: 100%; white-space: normal; text-align: left }
+@media (max-width: 700px) {
+  .lx-nocode { padding: 16px 8px }
+  .lx-nocode > div { min-width: 0; max-width: 100%; overflow-wrap: anywhere }
+}
 
 .lx-tip {
   position: absolute; left: calc(var(--lx-gutter) + 16px); max-width: calc(100% - var(--lx-gutter) - 58px); z-index: 5; pointer-events: none;
