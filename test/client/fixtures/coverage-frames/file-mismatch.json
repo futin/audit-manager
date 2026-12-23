@@ -1,0 +1,12 @@
+{
+  "frame": "file-mismatch",
+  "view": "file",
+  "board": "CoverageFile",
+  "shows": "The commit’s file is not what the auditors read.",
+  "themes": ["daylight"],
+  "extends": "file-read",
+  "run": "20261217T133200-6fbdf34",
+  "query": "",
+  "request": "answered",
+  "responses": {"source":{"state":"mismatch"}}
+}

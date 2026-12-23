@@ -12,6 +12,8 @@ import { useBoardSettings } from './hooks/useBoardSettings';
 import { ApiDownError, getJson, isAbort } from './lib/api';
 import { OverviewSortContext, routeHref, useRoute } from './lib/route';
 import { sortRows, type OverviewSort } from './lib/rows';
+import { CoverageView } from './views/Coverage/CoverageView';
+import { ReadsView } from './views/Coverage/ReadsView';
 import { OverviewView } from './views/Overview/OverviewView';
 import { RunView } from './views/Run/RunView';
 import { SettingsView } from './views/Settings/SettingsView';
@@ -129,7 +131,11 @@ function Shell() {
               ) : data && route.view === 'state' ? (
                 <StateView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} staleDays={board.settings?.staleDays ?? DEFAULT_BOARD_SETTINGS.staleDays} firmReadPct={board.settings?.firmReadPct ?? DEFAULT_BOARD_SETTINGS.firmReadPct} />
               ) : data && route.view === 'run' ? (
-                <RunView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} firmReadPct={board.settings?.firmReadPct ?? DEFAULT_BOARD_SETTINGS.firmReadPct} runId={route.runId} findingId={route.findingId} />
+                <RunView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} firmReadPct={board.settings?.firmReadPct ?? DEFAULT_BOARD_SETTINGS.firmReadPct} runId={route.runId} findingId={route.view === 'run' ? route.findingId : undefined} />
+              ) : data && (route.view === 'reads' || route.view === 'reads-next' || route.view === 'reads-file') ? (
+                <ReadsView rows={data.rows.rows} meta={data.meta} rowId={route.rowId} runId={route.runId} query={route} file={route.view === 'reads-file' ? route : undefined} next={route.view === 'reads-next'} />
+              ) : data && (route.view === 'coverage' || route.view === 'coverage-next' || route.view === 'coverage-file') ? (
+                <CoverageView rows={data.rows.rows} rowId={route.rowId} query={route.view === 'coverage' || route.view === 'coverage-file' ? route : {}} file={route.view === 'coverage-file' ? route : undefined} next={route.view === 'coverage-next'} />
               ) : data && route.view === 'trends' ? (
                 <TrendsView
                   rows={data.rows.rows}

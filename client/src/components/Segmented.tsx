@@ -9,7 +9,7 @@ export function Segmented<K extends string>({ label, items, value, onChange }: {
         return (
           <button key={item.key} type="button" className={on ? 'on' : undefined} aria-pressed={on} onClick={() => onChange(item.key)}>
             {item.label}
-            {item.count !== undefined && <span className="n">{item.count}</span>}
+            {item.count !== undefined && <span className="n">{item.count.toLocaleString('en-US')}</span>}
           </button>
         );
       })}

@@ -58,6 +58,16 @@
   --mustard-ink: var(--mustard);
 }
 
+/* Line read-frequency tints (never, once, 2–3×, 4–9×, 10×+) with the ink for a count written on each. One set for the dark palettes, one for daylight. */
+:root, [data-theme] {
+  --read-0: #354463; --read-0-ink: #dde6f4; --read-1: #1f4d45; --read-1-ink: #dde6f4; --read-2: #5f5526; --read-2-ink: #f4ecd0;
+  --read-4: #b8742a; --read-4-ink: #0c1220; --read-10: #f0866e; --read-10-ink: #0c1220;
+}
+[data-theme="daylight"] {
+  --read-0: #e4e1dc; --read-0-ink: #131313; --read-1: #cfe3bd; --read-1-ink: #131313; --read-2: #efd98e; --read-2-ink: #131313;
+  --read-4: #e5a660; --read-4-ink: #131313; --read-10: #a8432e; --read-10-ink: #ffffff;
+}
+
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0 }
 
 body {

@@ -103,7 +103,13 @@ export function RunView({ rows, meta, rowId, runId, findingId, firmReadPct, toda
   };
   return (
     <section className="rv" data-view="run">
-      {header(<RunHeader detail={detail} runs={runs} rowId={rowId} today={today} dimCount={meta.dimensions.length} />, run.runId)}
+      {header(<RunHeader
+        open={{ runId: run.runId, runDay: detail.runDay, imported: run.imported !== undefined, tier: run.tier, commit: run.commit }}
+        runs={runs}
+        href={(id) => routeHref({ view: 'run', rowId, runId: id })}
+        today={today}
+        dimCount={meta.dimensions.length}
+      />, run.runId)}
       <RunTiles detail={detail} meta={meta} rowId={rowId} today={today} firmReadPct={firmReadPct} />
       <ReportCard firmReadPct={firmReadPct} run={run} repoState={row.repoState} meta={meta} rowId={rowId} today={today} onFound={onFound} />
       <div ref={list}>

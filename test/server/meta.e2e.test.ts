@@ -22,6 +22,10 @@ describe('meta API', () => {
     expect(res.body.scriptDimensions).toEqual(['dependencies']);
   });
 
+  it('names the dashboard as the browser reaches it, for session links', async () => {
+    expect((await request(app.getHttpServer()).get('/api/meta')).body.agentsUrl).toBe('http://localhost:4173');
+  });
+
   it('serves the grade bands best first, as grade.mjs BANDS mapped to { letter, min }', async () => {
     const { bands } = (await request(app.getHttpServer()).get('/api/meta').expect(200)).body;
     expect(bands).toEqual([

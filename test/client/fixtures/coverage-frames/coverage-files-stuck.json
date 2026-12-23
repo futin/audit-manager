@@ -1,0 +1,29 @@
+{
+  "frame": "coverage-files-stuck",
+  "view": "coverage",
+  "board": "Coverage",
+  "shows": "Stuck picked: the reason takes the strip’s place.",
+  "themes": ["daylight"],
+  "extends": "coverage-now",
+  "run": null,
+  "query": "signal=stuck",
+  "request": "answered",
+  "responses": {
+    "files": [
+      {
+        "items": [
+          {"fileKey":"7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44:401","path":"client/src/views/Board/BoardPrint.tsx","version":"39dc7742bae41970ac9ac22bf291a6b1c62388bd451be68f53653dd40d6e594e","versionTag":null,"lines":310,"evidence":"complete","strip":["0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0"],"uniqueLines":0,"coverage":0,"calls":0,"repeated":0,"runs":0,"plan":[{"dim":"bugs","shard":null,"bucket":"deferred","reason":"first_review"},{"dim":"runtime","shard":null,"bucket":"skipped","reason":"valid_skip"},{"dim":"security","shard":null,"bucket":"skipped","reason":"valid_skip"}],"credit":[{"dim":"bugs","disposition":"absent","ledgerLines":null},{"dim":"runtime","disposition":"absent","ledgerLines":null},{"dim":"security","disposition":"absent","ledgerLines":null}],"next":[{"dim":"bugs","bucket":"unread","reason":"first_review","shard":2},{"dim":"runtime","bucket":"skipped","reason":"valid_skip","shard":null},{"dim":"security","bucket":"skipped","reason":"valid_skip","shard":null}],"signalReason":"deferred_twice"},
+          {"fileKey":"7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44:402","path":"docs/reference/api.md","version":"b691a258ada82e5ac61d22a101d9b467496e5da75257d1a539e2dd5efe264b98","versionTag":null,"lines":260,"evidence":"complete","strip":["0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0"],"uniqueLines":0,"coverage":0,"calls":0,"repeated":0,"runs":0,"plan":[{"dim":"architecture","shard":null,"bucket":"skipped","reason":"valid_skip"},{"dim":"bugs","shard":null,"bucket":"deferred","reason":"first_review"}],"credit":[{"dim":"architecture","disposition":"absent","ledgerLines":null},{"dim":"bugs","disposition":"absent","ledgerLines":null}],"next":[{"dim":"architecture","bucket":"skipped","reason":"valid_skip","shard":null},{"dim":"bugs","bucket":"unread","reason":"first_review","shard":3}],"signalReason":"deferred_twice"},
+          {"fileKey":"7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44:400","path":"server/lib/legacy-import.ts","version":"32ce151bde44a9330959a4546c1b1c1ccd31eae421bb56ccf6a65bab93e4e3e3","versionTag":null,"lines":420,"evidence":"complete","strip":["0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0"],"uniqueLines":0,"coverage":0,"calls":0,"repeated":0,"runs":0,"plan":[{"dim":"bugs","shard":null,"bucket":"deferred","reason":"first_review"}],"credit":[{"dim":"bugs","disposition":"absent","ledgerLines":null}],"next":[{"dim":"bugs","bucket":"unread","reason":"first_review","shard":1}],"signalReason":"deferred_twice"},
+          {"fileKey":"7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44:403","path":"server/routes/debug.ts","version":"3748330e386f3a4a85d15fd9233a21cfc8b7ccf1c790c5b57a2ea026dcc5de30","versionTag":null,"lines":180,"evidence":"complete","strip":["0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0","0"],"uniqueLines":0,"coverage":0,"calls":0,"repeated":0,"runs":0,"plan":[{"dim":"architecture","shard":null,"bucket":"skipped","reason":"valid_skip"},{"dim":"bugs","shard":null,"bucket":"deferred","reason":"first_review"},{"dim":"runtime","shard":null,"bucket":"skipped","reason":"valid_skip"},{"dim":"security","shard":null,"bucket":"skipped","reason":"valid_skip"}],"credit":[{"dim":"architecture","disposition":"absent","ledgerLines":null},{"dim":"bugs","disposition":"absent","ledgerLines":null},{"dim":"runtime","disposition":"absent","ledgerLines":null},{"dim":"security","disposition":"absent","ledgerLines":null}],"next":[{"dim":"architecture","bucket":"skipped","reason":"valid_skip","shard":null},{"dim":"bugs","bucket":"unread","reason":"first_review","shard":1},{"dim":"runtime","bucket":"skipped","reason":"valid_skip","shard":null},{"dim":"security","bucket":"skipped","reason":"valid_skip","shard":null}],"signalReason":"unread_twice"}
+        ],
+        "total": 4,
+        "offset": 0,
+        "limit": 100,
+        "status": "ok",
+        "code": null,
+        "sort": "coverage"
+      }
+    ]
+  }
+}

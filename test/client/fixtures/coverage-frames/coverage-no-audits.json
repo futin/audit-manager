@@ -1,0 +1,11 @@
+{
+  "frame": "coverage-no-audits",
+  "view": "coverage",
+  "board": "Coverage",
+  "shows": "A repo with no deep audit. Nothing is requested.",
+  "themes": ["daylight"],
+  "run": null,
+  "query": "",
+  "request": "none",
+  "responses": {}
+}

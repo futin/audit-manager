@@ -1,0 +1,22 @@
+{
+  "frame": "next-unavailable",
+  "view": "next",
+  "board": "CoverageNext",
+  "shows": "No plan was saved: the reason in place of totals and files. The command stays.",
+  "themes": ["daylight","midnight"],
+  "extends": "next-available",
+  "run": null,
+  "query": "",
+  "request": "answered",
+  "responses": {
+    "next": {
+      "assumptions": {"previewStatus":"unavailable","reasons":[{"code":"drift_during_planning","dim":null}],"dimensions":[]},
+      "totals": null,
+      "charge": null,
+      "overlap": null,
+      "files": null,
+      "newFiles": null,
+      "transitions": {"items":[],"total":0,"offset":0,"limit":100}
+    }
+  }
+}

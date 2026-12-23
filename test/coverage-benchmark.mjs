@@ -20,6 +20,8 @@
 // meanwhile is acted on when the call returns. The image build and `up` do not block it, and a teardown stops them before `down`. It touches no other
 // project, and fails if any other container was started, stopped or restarted meanwhile.
 //
+// Current coverage is timed on the same history: of the ten newest audits it keeps as many as the row limit allows, which is its largest window.
+//
 // It prints the environment, the timings of 20 warm samples per request (the whole body read), the refusal of a range over the row limit, two reads at
 // once at the limit, the event loop's delay, memory, sizes and the query plans of the slowest request, then proves the refusals on real PostgreSQL:
 // statement timeout, the read gate under 20 parallel requests, numbers for bigint columns and every state of `/file/source`. Everything is torn down at the
@@ -52,7 +54,7 @@ const EVENTS = 10_000;
 const DIMS = ["architecture", "tests", "docs", "bugs", "security"];
 const SHARDS = 4;
 const SAMPLES = 20;
-// The p95 targets: the summary, and the first page of one file's detail (`/file`). The list routes and the refusals are timed and printed only.
+// The p95 targets: the summaries, and the first page of one file's detail (`/file`). The list routes and the refusals are timed and printed only.
 const TARGET_SUMMARY_MS = 2_000;
 const TARGET_FILE_MS = 500;
 // The gate is proved on ranges of this many runs, or the most the row limit allows when that is fewer.
@@ -760,6 +762,12 @@ async function main() {
   const signal = Object.entries(first.body.signals).sort((a, b) => b[1] - a[1])[0];
   console.log(`summary over ${fit} runs: status ${first.body.status}, totals ${JSON.stringify(first.body.totals)}`);
 
+  const now = await json(coverage(repo, "current"));
+  if (now.status !== 200 || !now.body.totals) throw new Error(`current coverage: ${now.status} ${JSON.stringify(now.body)}`);
+  const window = now.body.runs.included.length;
+  console.log(`current coverage: ${window} audits in the window, ${now.body.leftOut} left out, status ${now.body.status}, totals ${JSON.stringify(now.body.totals)}`);
+  same("current coverage keeps as many audits as the limit allows", window, Math.min(fit, 10));
+
   // A range named in the query is never answered from the memo, so `?last=1` is the default summary's work without it.
   const requests = [
     ["summary, 1 run (?last=1, past the memo)", coverage(repo, anchor, "?last=1"), TARGET_SUMMARY_MS],
@@ -771,6 +779,9 @@ async function main() {
     ["/file first page, 100,000 lines, 1 run", coverage(repo, anchor, `/file?file=${bigKey}`), TARGET_FILE_MS],
     [`/file first page, 100,000 lines, ${fit} runs`, coverage(repo, anchor, `/file?file=${bigKey}&last=${fit}`), TARGET_FILE_MS],
     ["/next (run 29, compared with run 30)", coverage(repo, runIdOf(RUNS - 1), "/next")],
+    [`/current, ${window} audits`, coverage(repo, "current"), TARGET_SUMMARY_MS],
+    [`/current/files first page, ${window} audits`, coverage(repo, "current", "/files")],
+    [`/current/file first page, 100,000 lines, ${window} audits`, coverage(repo, "current", `/file?file=${bigKey}`), TARGET_FILE_MS],
     [`refusal: summary, ${RUNS} runs`, coverage(repo, anchor, `?last=${RUNS}`)],
     [`refusal: /files, ${RUNS} runs`, coverage(repo, anchor, `/files?last=${RUNS}`)],
     [`refusal: /file, ${RUNS} runs`, coverage(repo, anchor, `/file?file=${bigKey}&last=${RUNS}`)],
@@ -785,7 +796,8 @@ async function main() {
     console.log(`| ${name} | ${ms(s.min)} | ${ms(s.median)} | ${ms(s.p95)} | ${ms(s.max)} | ${target ? `${ms(target)} ${s.p95 < target ? "met" : "MISSED"}` : "—"} | ${(s.size / 1024).toFixed(0)} KiB${Object.keys(s.refused).length ? `, ${SAMPLES} samples of which 503: ${JSON.stringify(s.refused)}` : ""} |`);
     if (Object.keys(s.refused).length) failures.push(`${name}: refused ${JSON.stringify(s.refused)}`);
     if (target && !(s.p95 < target)) failures.push(`${name}: p95 ${ms(s.p95)} is not under ${ms(target)}`);
-    if (!name.startsWith("refusal") && (!slowest || s.median > slowest.median)) slowest = { name, url, median: s.median };
+    // The plans below are those of a run's routes: current coverage sends the same statements over its window.
+    if (!name.startsWith("refusal") && !name.startsWith("/current") && (!slowest || s.median > slowest.median)) slowest = { name, url, median: s.median };
     if (stop) {
       const loop = await stop();
       const idle = poller();

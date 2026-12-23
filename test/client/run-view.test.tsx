@@ -12,6 +12,7 @@ import { modeOf } from '../../shared/derive';
 import { BANDS } from '../bands';
 import type { Finding, Meta, RowSummary, Run, RunDetail, RunListItem } from '../../shared/types';
 import { baseRun, measuredRun, runAt, strippedRun } from '../fixtures';
+import { loadFrame } from './fixtures/coverage-frames';
 
 const DIMS = ['architecture', 'fe-be', 'db', 'runtime', 'tests', 'docs', 'bugs', 'security'];
 const meta: Meta = { projectsRoot: '/p', registryCount: 3, dimensions: DIMS, scriptDimensions: ['dependencies'], bands: BANDS };
@@ -1224,5 +1225,90 @@ describe('RunView states', () => {
     mockApi({});
     render(<RunView firmReadPct={80} rows={[]} meta={meta} rowId="zzz" today={TODAY} />);
     expect(await screen.findByText('No such repo.')).toBeInTheDocument();
+  });
+});
+
+describe('the reads tile', () => {
+  const EVIDENCE = '7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44';
+  const READ_SHARE = 'This is not State’s read share, which is ledger credit. Opens this run’s reads.';
+
+  /** The Run page of a run, with the frame's answer on its coverage summary; `reply` overrides it. */
+  function openTile(id: string, reply?: () => Promise<unknown>) {
+    const frame = loadFrame(id);
+    const run = runAt('r1', { ...(frame.frame === 'run-reads-none' ? {} : { evidenceId: EVIDENCE }) });
+    const fetchMock = mockApi({ detail: detailOf(run) });
+    const serveRuns = fetchMock.getMockImplementation()!;
+    const answer = () => reply?.() ?? (frame.request === 'unanswered' ? new Promise(() => undefined) : json(frame.responses.summary));
+    fetchMock.mockImplementation((url: string) =>
+      url.includes('/coverage/') ? (answer() as ReturnType<typeof json>) : serveRuns(url)
+    );
+    renderRun(okRow('r1'));
+    return { coverage: () => fetchMock.mock.calls.map((c) => c[0]).filter((u) => u.includes('/coverage/')) };
+  }
+  const tile = async () => within(await loaded()).getByRole('link', { name: /reads ›$/ });
+  const tipOf = (el: HTMLElement) => {
+    const id = el.getAttribute('aria-describedby');
+    return id ? document.getElementById(id)!.textContent : undefined;
+  };
+
+  it('is not drawn and asks nothing for a run without evidence', async () => {
+    const api = openTile('run-reads-none');
+    expect(within(await loaded()).queryByText(/^reads/)).not.toBeInTheDocument();
+    expect(api.coverage()).toEqual([]);
+  });
+
+  it('lets the page draw first and reads “–” until the summary answers', async () => {
+    const api = openTile('run-reads-loading');
+    expect((await tile()).textContent).toBe('–reads ›');
+    expect(tipOf(await tile())).toBeUndefined();
+    await waitFor(() => expect(api.coverage()).toEqual([`/api/rows/${ID}/coverage/r1`]));
+  });
+
+  it('shows the share of lines, the repeat share in its tooltip, and links to Reads on this run', async () => {
+    openTile('run-reads-complete');
+    await waitFor(async () => expect((await tile()).textContent).toBe('61% of linesreads ›'));
+    expect(await tile()).toHaveAttribute('href', `#/r/${ID}/run/r1/reads`);
+    const seen = 'Observed lines: of every line in scope, 61% reached an auditor at least once.';
+    expect(tipOf(await tile())).toBe(`${seen} 19% of all reads were repeats. ${READ_SHARE}`);
+  });
+
+  it('shows a lower bound and no repeat share with incomplete evidence', async () => {
+    openTile('run-reads-incomplete');
+    await waitFor(async () => expect((await tile()).textContent).toBe('≥ 53% of linesreads ›'));
+    const seen = 'Observed lines: of every line in scope, at least 53% reached an auditor; 2 shards left no transcript.';
+    expect(tipOf(await tile())).toBe(`${seen} ${READ_SHARE}`);
+  });
+
+  const withTotals = (id: string, over: object) => () => {
+    const summary = loadFrame(id).responses.summary!;
+    return json({ ...summary, totals: { ...summary.totals!, ...over } });
+  };
+
+  it('words a lower bound too small to round to 1% as more than none', async () => {
+    openTile('run-reads-incomplete', withTotals('run-reads-incomplete', { coverage: 0.001 }));
+    await waitFor(async () => expect((await tile()).textContent).toBe('> 0% of linesreads ›'));
+    expect(tipOf(await tile())).toContain('every line in scope, more than 0% reached an auditor;');
+  });
+
+  it('says there were no lines to read where the run has none', async () => {
+    openTile('run-reads-complete', withTotals('run-reads-complete', { coverage: null, repeatShare: null, lines: 0 }));
+    await waitFor(async () => expect((await tile()).textContent).toBe('– no lines to readreads ›'));
+    expect(tipOf(await tile())).toBe(`Observed lines: this run had no lines to read. ${READ_SHARE}`);
+  });
+
+  it.each([
+    ['run-reads-missing', 'No local read history on this machine'],
+    ['run-reads-pending', 'Evidence waiting to be ingested'],
+    ['run-reads-rejected', 'Evidence rejected']
+  ])('%s reads “–” and says why', async (id, why) => {
+    openTile(id);
+    await waitFor(async () => expect(tipOf(await tile())).toBe(why));
+    expect((await tile()).textContent).toBe('–reads ›');
+  });
+
+  it('reads “–” with the server’s message when the request is refused', async () => {
+    openTile('run-reads-complete', () => json({ message: 'The database is busy.', code: 'busy' }, 503));
+    await waitFor(async () => expect(tipOf(await tile())).toBe('The database is busy.'));
+    expect((await tile()).textContent).toBe('–reads ›');
   });
 });

@@ -1,0 +1,212 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Repo › Coverage › next run</title><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>:root,[data-theme="daylight"]{color-scheme:light;--frame:#e8e8e6;--board:#f4f4f3;--steel:#ededec;--strip:#ffffff;--strip-hi:#f2f2f1;--hairline:#eaeae8;--hairline2:#dcdcda;--ink:#131313;--ink2:#525252;--ink3:#6b6b6b;--green:#38631a;--green-solid:#7dc242;--amber:#c4761f;--amber-solid:#c4761f;--amber-ink:#8a5214;--mustard:#5f530b;--cyan:#306c0f;--red:#b03b28;--magenta:#6b52a8;--shadow:rgba(0,0,0,.06);--shadow2:rgba(0,0,0,.1);--read-0:#e4e1dc;--read-0-ink:#131313;--read-1:#cfe3bd;--read-1-ink:#131313;--read-2:#efd98e;--read-2-ink:#131313;--read-4:#e5a660;--read-4-ink:#131313;--read-10:#a8432e;--read-10-ink:#ffffff;--t-green:color-mix(in srgb,var(--green-solid) 15%,var(--strip));--t-amber:color-mix(in srgb,var(--amber-solid) 11%,var(--strip));--t-red:color-mix(in srgb,var(--red) 10%,var(--strip));--t-must:color-mix(in srgb,var(--mustard) 13%,var(--strip));--mustard-ink:var(--mustard);--part-1:var(--amber-solid);--part-2:var(--magenta);--part-3:var(--cyan);--part-4:var(--ink3)}
+[data-theme="midnight"]{color-scheme:dark;--frame:#060a14;--board:#0c1220;--steel:#131a2b;--strip:#182238;--strip-hi:#1e2a44;--hairline:#2a3752;--hairline2:#354463;--ink:#dde6f4;--ink2:#9fadc6;--ink3:#66738c;--green:#46d48c;--green-solid:#46d48c;--amber:#ffb03a;--amber-solid:#ffb03a;--amber-ink:#ffb03a;--mustard:#d1ba52;--cyan:#55d0dd;--red:#e0533f;--magenta:#cf6f9e;--shadow:rgba(0,0,0,.4);--shadow2:rgba(0,0,0,.5);--read-0:#354463;--read-0-ink:#dde6f4;--read-1:#1f4d45;--read-1-ink:#dde6f4;--read-2:#5f5526;--read-2-ink:#f4ecd0;--read-4:#b8742a;--read-4-ink:#0c1220;--read-10:#f0866e;--read-10-ink:#0c1220;--t-green:color-mix(in srgb,var(--green-solid) 15%,var(--strip));--t-amber:color-mix(in srgb,var(--amber-solid) 11%,var(--strip));--t-red:color-mix(in srgb,var(--red) 10%,var(--strip));--t-must:color-mix(in srgb,var(--mustard) 13%,var(--strip));--mustard-ink:var(--mustard);--part-1:var(--amber-solid);--part-2:var(--magenta);--part-3:var(--cyan);--part-4:var(--ink3)}
+*{box-sizing:border-box}
+body{margin:0;font-family:'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);-webkit-font-smoothing:antialiased;background:var(--frame)}
+a{color:inherit;text-decoration:none}a:hover{color:var(--ink)}
+button{font:inherit;color:inherit}
+.sp{flex:1}
+.row{display:flex;align-items:center;gap:8px}
+.wrap{flex-wrap:wrap}
+.col{display:flex;flex-direction:column;gap:8px}
+.muted{color:var(--ink3)}.ink2{color:var(--ink2)}.xs{font-size:11px}.sm{font-size:12px}.b{font-weight:600}
+.num{font-variant-numeric:tabular-nums}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px}
+.pt{font-size:15px;font-weight:600}
+.chip{height:32px;padding:0 12px;border-radius:10px;border:1px solid var(--hairline2);background:var(--strip);font-size:13px;font-weight:500;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;cursor:pointer}
+.chip.s{height:28px;padding:0 10px;font-size:12.5px}
+.chip.on{border-color:var(--ink);box-shadow:0 0 0 3px color-mix(in srgb,var(--ink) 8%,transparent)}
+.chip.k{background:var(--ink);color:var(--strip);border-color:var(--ink)}
+.chip .n{font-size:11px;font-weight:700;color:var(--ink3)}
+.chip.k .n{color:inherit}
+.chip .lbl{color:var(--ink3);font-weight:500}
+.seg{display:inline-flex;background:var(--steel);border-radius:10px;padding:3px;gap:2px;flex-wrap:wrap}
+.seg>a,.seg>button{height:26px;padding:0 10px;border-radius:8px;border:0;background:transparent;display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:500;color:var(--ink2);cursor:pointer}
+.seg>a.on,.seg>button.on{background:var(--strip);color:var(--ink);box-shadow:0 1px 2px var(--shadow)}
+.seg .n{font-size:11px;color:var(--ink3);font-weight:600}
+.ib{width:32px;height:32px;border-radius:10px;border:1px solid var(--hairline2);background:var(--strip);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;color:var(--ink2);flex:none}
+svg.i{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.title{font-size:22px;font-weight:600;letter-spacing:-.01em}
+.hd{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px}
+.hd-t{min-width:0;flex:1 1 220px}
+.bar{display:block;height:6px;border-radius:99px;background:var(--steel);overflow:hidden;min-width:40px;position:relative}
+.bar>i{display:block;height:100%;border-radius:99px;background:var(--ink2)}
+.bar.lg{height:10px}
+.stack{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--steel);gap:1px}
+.stack>i{display:block;height:100%}
+.sw{width:12px;height:12px;border-radius:3px;display:inline-block;flex:none}
+.tbl{display:grid;min-width:0}
+.tbl>div{padding:9px 8px;border-bottom:1px solid var(--hairline);font-size:12.5px;display:flex;align-items:center;gap:6px;min-width:0;white-space:nowrap}
+.tbl>.h{font-size:10.5px;font-weight:600;letter-spacing:.04em;color:var(--ink3);text-transform:uppercase;padding-top:4px;padding-bottom:6px}
+.tbl>.r{justify-content:flex-end;font-variant-numeric:tabular-nums}
+.tbl>.sel{background:var(--strip-hi)}
+.tbl>.sub{background:var(--board)}
+.tbl>.dim{color:var(--ink3)}
+.ell{overflow:hidden;text-overflow:ellipsis}
+.blk{border-radius:12px;padding:12px 14px;background:var(--board);display:flex;flex-direction:column;gap:6px}
+.blk h4{margin:0;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--ink3);display:flex;align-items:center;gap:6px}
+.blk p{margin:0;font-size:13px;line-height:1.55;color:var(--ink2)}
+.blk.warn{background:var(--t-amber)}.blk.warn h4{color:var(--amber-ink)}.blk.warn p{color:var(--ink)}
+.blk.ok{background:var(--t-green)}.blk.ok h4{color:var(--green)}.blk.ok p{color:var(--ink)}
+.blk.no{background:var(--t-red)}.blk.no h4{color:var(--red)}.blk.no p{color:var(--ink)}
+code.k{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;background:color-mix(in srgb,var(--ink) 8%,transparent);padding:1px 5px;border-radius:5px;color:var(--ink);white-space:nowrap}
+.cmd{display:flex;align-items:center;gap:10px;background:var(--ink);color:var(--strip);border-radius:10px;padding:10px 12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;min-width:0}
+.cmd>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.cmd>button{height:26px;padding:0 10px;border-radius:7px;border:1px solid currentColor;background:transparent;color:inherit;font-size:11.5px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:600;cursor:pointer;flex:none}
+.mh{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--ink3);text-transform:uppercase}
+.lg{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:11.5px;color:var(--ink2)}
+.lg>span{display:inline-flex;align-items:center;gap:5px}
+.hint{font-size:11.5px;color:var(--ink3);line-height:1.5}
+.canvas{display:flex;align-items:flex-start;gap:40px;padding:0;width:max-content;background:#cfcfcc}
+.lane{display:flex;flex-direction:column;gap:40px;width:1280px}
+.cell{display:flex;flex-direction:column;gap:8px}
+.cap{font:600 15px/20px 'Hanken Grotesk',system-ui,sans-serif;color:#131313;padding:0 4px}.cap span{font-weight:500;color:#3d3d3d}
+.frame{width:1280px;background:var(--frame);color:var(--ink);overflow:hidden;position:relative}
+.app{display:flex;flex-wrap:wrap;gap:12px;padding:12px}
+.rail{flex:1 1 220px;display:flex;flex-direction:column;gap:2px;padding:6px 4px}
+.well{flex:999 1 560px;min-width:0;background:var(--board);border-radius:24px 16px 16px 16px;padding:24px;display:flex;flex-direction:column;gap:18px}
+.tile{width:28px;height:28px;border-radius:8px;background:var(--strip-hi);color:var(--ink2);display:inline-flex;align-items:center;justify-content:center;flex:none}
+.nav{display:flex;align-items:center;gap:10px;padding:6px;border-radius:10px;font-size:13px;font-weight:500;min-height:40px}
+.nav.on{background:var(--strip);box-shadow:0 1px 2px var(--shadow);font-weight:600;color:var(--ink)}
+.nav.repo{min-height:34px;padding:4px 8px 4px 10px;font-size:12.5px;color:var(--ink2)}
+.hr{height:1px;background:var(--hairline2);margin:10px 6px}
+.gr{width:30px;height:26px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;flex:none}
+.gr.sm{width:22px;height:20px;border-radius:6px;font-size:11px}
+.gG{background:var(--t-green);color:var(--green)}.gC{background:var(--t-must);color:var(--mustard-ink)}.gD{background:var(--t-amber);color:var(--amber-ink)}.gF{background:var(--t-red);color:var(--red)}.gN{color:var(--ink3);font-weight:500}
+.pane{background:var(--strip);border:1px solid var(--hairline);border-radius:14px;padding:16px;min-width:0;display:flex;flex-direction:column;gap:12px}
+.pill{display:inline-flex;align-items:center;gap:5px;height:20px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:600;background:var(--strip-hi);color:var(--ink2);white-space:nowrap}
+.pill.r{background:var(--t-red);color:var(--red)}.pill.a{background:var(--t-amber);color:var(--amber-ink)}.pill.g{background:var(--t-green);color:var(--green)}
+.dot{width:7px;height:7px;border-radius:50%;display:inline-block;flex:none;background:var(--ink3)}.dot.g{background:var(--green-solid)}.dot.a{background:var(--amber-solid)}.dot.r{background:var(--red)}
+.chip{color:var(--ink)}.chip.s{height:26px;padding:0 9px;font-size:12px;border-radius:8px}
+.chip.on{border-color:var(--ink)}.off{opacity:.5}
+.muted .num,.num.muted,.chip .num,.n .num{color:var(--ink2)}.pill.r .num{color:var(--ink)}
+.link{background:none;border:0;padding:0;font-weight:600;cursor:pointer;font-size:inherit;color:inherit}
+.u{text-decoration:underline;text-underline-offset:3px}
+.met{display:flex;flex-direction:column;gap:5px;text-align:left;border:0;background:none;padding:8px;margin:0 -8px;border-radius:10px;cursor:pointer;width:calc(100% + 16px);color:inherit}
+.met.on{background:var(--board)}
+.sig{display:flex;align-items:center;gap:8px;width:100%;padding:8px 0;border:0;border-bottom:1px solid var(--hairline);background:none;text-align:left;font-size:12.5px;cursor:pointer;color:inherit}
+.sig:last-child{border-bottom:0}.sig.on{font-weight:700}
+.scroll{overflow-x:auto}
+.why{font-size:12px;color:var(--ink2);line-height:1.5}
+.bar>i.w{background:var(--amber-solid)}
+.p1{background:var(--part-1)}.p2{background:var(--part-2)}.p3{background:var(--part-3)}.p4{background:var(--part-4)}
+.tiles{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(96px,1fr))}
+.tl{background:var(--board);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.tl b{font-size:20px;line-height:1.1;letter-spacing:-.01em}.tl .l{font-size:11.5px;color:var(--ink2)}
+.tl.k{background:var(--ink);color:var(--strip)}.tl.k .l{color:inherit}.tl.z b{color:var(--ink3)}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px 16px}
+.kv div{display:flex;flex-direction:column;gap:1px}.kv b{font-size:13px;font-weight:600}.kv div>span:last-child{font-size:11px;color:var(--ink3)}
+.shard{background:var(--board);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.strip{display:flex;height:12px;width:100%;border-radius:3px;overflow:hidden}.strip i{flex:1}
+.hatch{background:repeating-linear-gradient(135deg,var(--strip) 0 3px,var(--read-0) 3px 6px);color:var(--read-0-ink)}
+.fu{background:var(--strip-hi)}.f1{background:var(--read-1);color:var(--read-1-ink)}.f2{background:var(--read-2);color:var(--read-2-ink)}.f4{background:var(--read-4);color:var(--read-4-ink)}.f10{background:var(--read-10);color:var(--read-10-ink)}
+.cv{display:flex;border:1px solid var(--hairline2);border-radius:12px;overflow:hidden;background:var(--strip);position:relative}
+.gut{flex:none;font:12px/20px ui-monospace,SFMono-Regular,Menlo,monospace;z-index:1}
+.gut div{display:flex;height:20px}.gut .ln{width:58px;text-align:right;padding-right:10px;color:var(--ink3);background:var(--board)}
+.gut .ln.sel{background:var(--ink);color:var(--strip)}
+.gut .cc{width:42px;text-align:center;font-size:11px}.gut .cc.fu{background:var(--strip);color:var(--ink2)}
+.src{flex:1;min-width:0;overflow:hidden;font:12px/20px ui-monospace,SFMono-Regular,Menlo,monospace}
+.src>div{min-width:100%;width:max-content}.src .t{height:20px;padding:0 16px;white-space:pre}
+.src .hov{box-shadow:inset 0 0 0 1.5px var(--ink)}
+.t0{background:repeating-linear-gradient(135deg,var(--strip) 0 6px,color-mix(in srgb,var(--read-0) 38%,var(--strip)) 6px 12px)}
+.t1{background:color-mix(in srgb,var(--read-1) 34%,var(--strip))}.t2{background:color-mix(in srgb,var(--read-2) 34%,var(--strip))}.t4{background:color-mix(in srgb,var(--read-4) 30%,var(--strip))}.t10{background:color-mix(in srgb,var(--read-10) 20%,var(--strip))}
+.nosrc{flex:1;display:flex;align-items:center;justify-content:center;padding:24px}
+.nosrc>div{max-width:440px;display:flex;flex-direction:column;gap:10px;align-items:flex-start;font-size:13px;line-height:1.55}
+.vrail{width:26px;flex:none;border-left:1px solid var(--hairline2);padding:4px 6px;background:var(--board);display:flex}
+.vrail>div{position:relative;flex:1;display:flex;flex-direction:column;border-radius:4px;overflow:hidden}
+.vrail .win{position:absolute;left:0;right:0;border:2px solid var(--ink);border-radius:3px}
+.tip{position:absolute;background:var(--ink);color:var(--strip);font-size:12px;font-weight:500;line-height:1.45;padding:5px 10px;border-radius:8px;z-index:5;box-shadow:0 6px 18px var(--shadow2);width:max-content;max-width:290px;letter-spacing:0;text-align:left}
+.menu{position:absolute;top:calc(100% + 8px);left:0;z-index:6;background:var(--strip);border:1px solid var(--hairline2);border-radius:12px;padding:6px;box-shadow:0 12px 32px var(--shadow2);width:270px;display:flex;flex-direction:column;gap:2px}
+.menu button{display:flex;flex-direction:column;gap:1px;border:0;background:none;color:inherit;text-align:left;padding:8px 10px;border-radius:8px;font-size:13px;cursor:pointer}.menu button:first-child{background:var(--strip-hi)}.menu span{font-size:11.5px;color:var(--ink3)}
+.nbox{width:34px;height:20px;border:1.5px solid var(--ink);border-radius:5px;background:var(--strip);color:var(--ink);font:inherit;font-weight:700;text-align:center;padding:0}
+.in{height:32px;border:1px solid var(--hairline2);border-radius:10px;padding:0 10px;font:inherit;font-size:13px;width:240px;background:var(--strip);color:var(--ink)}.in.s{height:26px;width:116px;border-radius:8px;padding:0 9px;font-size:12px}
+.in::placeholder{color:var(--ink3)}
+
+.canvas{flex-direction:column;align-items:stretch;gap:56px}
+.pages{display:flex;gap:40px;align-items:flex-start}
+.grp{display:flex;flex-direction:column;gap:18px}.grp>h2{margin:0;padding:0 4px;font:600 22px/28px 'Hanken Grotesk',system-ui,sans-serif;color:#131313}
+.strips{display:flex;flex-wrap:wrap;gap:28px 40px;align-items:flex-start}
+.part{width:100%;background:var(--board);border-radius:16px;padding:20px;display:flex;flex-direction:column;gap:14px;overflow:visible}
+.part .nosrc{padding:10px 24px}
+.same{border:1px dashed var(--hairline2);border-radius:12px;padding:9px 14px;font-size:12px;color:var(--ink3)}
+.note{border-radius:12px;padding:11px 14px;font-size:13px;line-height:1.5;display:flex;align-items:center;gap:10px;background:var(--board);color:var(--ink)}.note.g{background:var(--t-green)}.note.a{background:var(--t-amber)}.note.r{background:var(--t-red)}
+.empty{align-items:flex-start;padding:28px;gap:10px}.empty h2{margin:0;font-size:17px;font-weight:600}.empty p{margin:0;font-size:13.5px;line-height:1.55;color:var(--ink2);max-width:640px}
+.empty.r{background:var(--t-red);border-color:transparent}.empty.r p,.empty.r h2{color:var(--ink)}
+</style>
+</head><body>
+<div class="canvas" style="width:1280px"><div class="pages"><div class="cell"><div class="cap">next-available <span>The page, opened from Coverage: the newest audit’s plan.</span></div>
+<div class="frame" id="next-available" data-theme="daylight"><div class="app">
+<nav class="rail" aria-label="Main">
+    <div class="row" style="gap:10px;padding:0 6px 16px">
+      <span class="tile" style="background:var(--ink);color:var(--green-solid);border-radius:9px"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5 13 4.5v3.6c0 2.9-2.1 4.8-5 5.4-2.9-.6-5-2.5-5-5.4V4.5z"/><path d="m5.8 8 1.6 1.6L10.4 6.6"/></svg></span>
+      <div style="line-height:1.15"><div style="font-weight:700;font-size:14px">audit manager</div><div class="xs muted">this machine</div></div>
+    </div>
+    <a class="nav" href="Main.html"><span class="tile"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/></svg></span>Overview<span class="sp"></span><span class="pill">6</span></a>
+    <div style="display:flex;flex-direction:column;gap:1px;padding:2px 0 6px 30px">
+    <a class="nav repo" href="State.html"><span class="gr sm gC">C</span>ixray<span class="sp"></span><span class="pill r">1 Crit</span></a>
+    <a class="nav repo" href="State.html"><span class="gr sm gC">C</span>lookout<span class="sp"></span><span class="pill r">1 Crit</span></a>
+    <a class="nav repo on" href="State.html"><span class="gr sm gG">B</span>claude-agents-dashboard</a>
+    <a class="nav repo" href="State.html"><span class="gr sm gG">B</span>brickwright</a>
+    <a class="nav repo" href="State.html"><span class="gr sm gG">A</span>backlog-manager</a>
+    <a class="nav repo" href="State.html"><span class="gr sm gN">–</span>guide-manager</a>
+    </div>
+    <div class="hr"></div>
+    <a class="nav" href="Settings.html"><span class="tile"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5h6M12 5h1M3 11h1M7 11h6"/><circle cx="10.5" cy="5" r="1.5"/><circle cx="5.5" cy="11" r="1.5"/></svg></span>Settings</a>
+    <div class="sp" style="min-height:24px"></div>
+    <div class="row" style="gap:8px;padding:10px;border-radius:12px;background:var(--strip);border:1px solid var(--hairline)">
+      <span class="dot g"></span><span class="sm" style="font-weight:600">v0.1.0</span><span class="sp"></span><span class="xs muted">registry · 6 repos</span>
+    </div>
+  </nav>
+<main class="well">
+<div class="row sm muted"><a href="Main.html">Overview</a><span>/</span><span class="ink2">claude-agents-dashboard</span></div>
+<div class="hd" style="margin-top:-8px"><div class="hd-t"><div class="title">claude-agents-dashboard</div><div class="mono muted" style="margin-top:3px">scope .</div></div>
+<nav class="seg" aria-label="Repo views"><a href="State.html">State</a><a href="Run.html">Run</a><a href="Trends.html">Trends</a><a class="on" href="Coverage.html">Coverage</a></nav></div><section class="pane" aria-label="Next run"><div class="row wrap"><a class="chip s" href="Coverage.html">‹ Coverage</a><span class="pt">Next run</span><span class="sm muted">what a deep audit would read, planned when the run of Thu 17 Dec · 14:32 ended</span><span class="sp"></span></div>
+<div class="tiles"><div class="tl k"><b class="num">96</b><span class="l">picked</span></div><div class="tl z"><b><span class="num" data-v="next.totals.changed">0</span></b><span class="l">changed</span></div><div class="tl z"><b><span class="num" data-v="next.totals.dependents">0</span></b><span class="l">dependents</span></div><div class="tl"><b><span class="num" data-v="next.totals.unread">58</span></b><span class="l">unread</span></div><div class="tl z"><b><span class="num" data-v="next.totals.stale">0</span></b><span class="l">stale</span></div><div class="tl"><b><span class="num" data-v="next.totals.sample">38</span></b><span class="l">sample</span></div><div class="tl"><b><span class="num" data-v="next.totals.deferred">12</span></b><span class="l">deferred</span></div><div class="tl"><b><span class="num" data-v="next.totals.skipped">1,104</span></b><span class="l">skipped</span></div></div>
+<div class="kv"><div><b><span class="num" data-v="next.files">61</span> files</b><span>to read, each counted once</span></div><div><b>3 shards · <span class="num" data-v="next.charge">7,420</span> units</b><span>charge</span></div><div><b><span class="num" data-v="next.overlap.seenLines">4,210</span> lines</b><span>already seen, may be read again</span></div><div><b><span class="num" data-v="next.overlap.multiShardFiles">0</span> files</b><span>given to two shards</span></div><div><b><span class="num" data-v="next.newFiles">7</span> files</b><span>with no earlier ledger entry</span></div><div><b>7 dimensions</b><span>incremental · tests census only</span></div></div>
+<p class="hint" style="margin:0">The numbers in the tiles count a file once per dimension. Fixed when this run ended: later edits, merges and audits do not change it.</p></section>
+<section class="pane" aria-label="Transitions"><div class="row wrap"><span class="pt">File by file</span><div class="seg"><button class="on" type="button">Picked <span class="n">96</span></button><button type="button">Deferred <span class="n"><span class="num" data-v="next.totals.deferred">12</span></span></button><button type="button">Skipped <span class="n"><span class="num" data-v="next.totals.skipped">1,104</span></span></button></div><span class="sp"></span><button class="chip s" type="button"><span class="lbl">Dimension</span> all</button></div>
+<div class="scroll"><div class="tbl" style="grid-template-columns:minmax(230px,1.4fr) 90px minmax(200px,1fr) 90px 60px minmax(190px,1fr);min-width:900px"><div class="h">File</div><div class="h">Dimension</div><div class="h">Ledger after this run</div><div class="h">Next run</div><div class="h r">Shard</div><div class="h">Why</div>
+<div class="mono"><span class="ell">server/lib/spawn.ts</span></div><div>bugs</div><div><span class="num" data-v="next.transitions.items.0.ledgerLines">304</span> of <span class="num" data-v="next.transitions.items.0.lines">760</span> lines · listed</div><div><b>unread</b></div><div class="r"><span class="num" data-v="next.transitions.items.0.shard">3</span></div><div class="dim">never credited: under half read</div><div class="mono"><span class="ell">server/src/coverage/ledger.ts</span></div><div>security</div><div><span class="num" data-v="next.transitions.items.1.ledgerLines">3,204</span> of <span class="num" data-v="next.transitions.items.1.lines">4,000</span> lines · read</div><div><b>sample</b></div><div class="r"><span class="num" data-v="next.transitions.items.1.shard">2</span></div><div class="dim">routine re-check</div><div class="mono"><span class="ell">server/src/runs/run-events.ts</span></div><div>fe-be</div><div><span class="num" data-v="next.transitions.items.2.ledgerLines">49</span> of <span class="num" data-v="next.transitions.items.2.lines">100</span> lines · listed</div><div><b>unread</b></div><div class="r"><span class="num" data-v="next.transitions.items.2.shard">1</span></div><div class="dim">never credited: under half read</div><div class="mono"><span class="ell">server/src/runs/run-plan.ts</span></div><div>fe-be</div><div>no entry</div><div><b>unread</b></div><div class="r"><span class="num" data-v="next.transitions.items.3.shard">1</span></div><div class="dim">no read recorded</div><div class="mono"><span class="ell">server/src/runs/run-store.ts</span></div><div>fe-be</div><div><span class="num" data-v="next.transitions.items.4.ledgerLines">50</span> of <span class="num" data-v="next.transitions.items.4.lines">100</span> lines · read</div><div><b>sample</b></div><div class="r"><span class="num" data-v="next.transitions.items.4.shard">2</span></div><div class="dim">routine re-check</div></div></div>
+<div class="same">91 more loaded rows, not drawn here</div>
+<div class="row sm muted"><span><span class="num" data-v="next.transitions.total">96</span> in the list</span></div></section>
+<section class="pane" aria-label="Check the preview"><div class="row wrap"><span class="pt">Check it yourself</span><span class="sm muted">Runs no agents. Set <code class="k">AUDIT</code> to the installed audit skill directory.</span></div><div class="cmd"><span>node "$AUDIT/verify-preview.mjs" . --evidence 7c1e9b2a-41f0-4d55-9a1e-0d3c6f2b8e44</span><button type="button">Copy</button></div><p class="hint" style="margin:0">Exit 0: agrees. 1: differs. 2: stale or unavailable.</p></section>
+</main></div></div></div></div>
+<section class="grp" aria-label="From Coverage"><h2>From Coverage</h2><div class="strips"><div class="cell" style="width:1014px"><div class="cap">next-unavailable <span>No plan was saved: the reason in place of totals and files. The command stays.</span></div>
+<div class="frame part" id="next-unavailable" data-theme="daylight">
+<section class="pane" aria-label="Next run"><div class="row wrap"><a class="chip s" href="Coverage.html">‹ Coverage</a><span class="pt">Next run</span><span class="sm muted">what a deep audit would read, planned when the run of Thu 17 Dec · 14:32 ended</span><span class="sp"></span></div>
+<div class="note a" role="alert"><span class="dot a"></span><span><b>There is no preview for this run.</b> Files changed while the preview was being planned. The next deep audit plans on its own when it starts.</span></div>
+<p class="hint" style="margin:0">Fixed when this run ended: later edits, merges and audits do not change it.</p></section>
+</div></div>
+<div class="cell" style="width:1014px"><div class="cap">next-unavailable-dark <span>The same in the midnight theme.</span></div>
+<div class="frame part" id="next-unavailable-dark" data-theme="midnight">
+<section class="pane" aria-label="Next run"><div class="row wrap"><a class="chip s" href="Coverage.html">‹ Coverage</a><span class="pt">Next run</span><span class="sm muted">what a deep audit would read, planned when the run of Thu 17 Dec · 14:32 ended</span><span class="sp"></span></div>
+<div class="note a" role="alert"><span class="dot a"></span><span><b>There is no preview for this run.</b> Files changed while the preview was being planned. The next deep audit plans on its own when it starts.</span></div>
+<p class="hint" style="margin:0">Fixed when this run ended: later edits, merges and audits do not change it.</p></section>
+</div></div></div></section>
+<section class="grp" aria-label="From one audit’s Reads page: the date stays, and a later audit tells whether the plan held"><h2>From one audit’s Reads page: the date stays, and a later audit tells whether the plan held</h2><div class="strips"><div class="cell" style="width:1014px"><div class="cap">next-match <span>A later deep audit had the same inputs and planned the same.</span></div>
+<div class="frame part" id="next-match" data-theme="daylight">
+<div class="row sm muted"><a href="Main.html">Overview</a><span>/</span><a href="State.html">claude-agents-dashboard</a><span>/</span><a href="Run.html">Run</a><span>/</span><span class="ink2">Reads</span></div>
+<div class="hd" style="margin-top:-8px"><div class="hd-t"><div class="title">claude-agents-dashboard</div><div class="mono muted" style="margin-top:3px">commit 6fbdf34 · scope .</div></div>
+<div class="row"><button class="ib" type="button" aria-label="Older deep run"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 4.5 6 8l3.5 3.5"/></svg></button><button class="chip" type="button" style="min-width:220px" aria-label="Pick a deep run">Thu 17 Dec · 14:32 · deep<span class="sp"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></button><button class="ib" type="button" aria-label="Newer deep run"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 4.5 10 8l-3.5 3.5"/></svg></button></div>
+<nav class="seg" aria-label="Repo views"><a href="State.html">State</a><a class="on" href="Run.html">Run</a><a href="Trends.html">Trends</a><a href="Coverage.html">Coverage</a></nav></div>
+<section class="pane" aria-label="Next run"><div class="row wrap"><a class="chip s" href="RunReads.html">‹ Reads</a><span class="pt">Next run</span><span class="sm muted">what a deep audit would read, planned when the run of Thu 17 Dec · 14:32 ended</span><span class="sp"></span><span class="pill g">Matches the run of Fri 18 Dec</span></div></section>
+</div></div>
+<div class="cell" style="width:1014px"><div class="cap">next-differs <span>A later one planned two files differently.</span></div>
+<div class="frame part" id="next-differs" data-theme="daylight">
+<div class="row sm muted"><a href="Main.html">Overview</a><span>/</span><a href="State.html">claude-agents-dashboard</a><span>/</span><a href="Run.html">Run</a><span>/</span><span class="ink2">Reads</span></div>
+<div class="hd" style="margin-top:-8px"><div class="hd-t"><div class="title">claude-agents-dashboard</div><div class="mono muted" style="margin-top:3px">commit 6fbdf34 · scope .</div></div>
+<div class="row"><button class="ib" type="button" aria-label="Older deep run"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 4.5 6 8l3.5 3.5"/></svg></button><button class="chip" type="button" style="min-width:220px" aria-label="Pick a deep run">Thu 17 Dec · 14:32 · deep<span class="sp"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></button><button class="ib" type="button" aria-label="Newer deep run"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 4.5 10 8l-3.5 3.5"/></svg></button></div>
+<nav class="seg" aria-label="Repo views"><a href="State.html">State</a><a class="on" href="Run.html">Run</a><a href="Trends.html">Trends</a><a href="Coverage.html">Coverage</a></nav></div>
+<section class="pane" aria-label="Next run"><div class="row wrap"><a class="chip s" href="RunReads.html">‹ Reads</a><span class="pt">Next run</span><span class="sm muted">what a deep audit would read, planned when the run of Thu 17 Dec · 14:32 ended</span><span class="sp"></span><span class="pill a">Differs from the run of Fri 18 Dec · <span class="num" data-v="next.comparison.differingFiles">2</span> files</span></div></section>
+</div></div>
+<div class="cell" style="width:1014px"><div class="cap">next-differs-dark <span>The same in the midnight theme.</span></div>
+<div class="frame part" id="next-differs-dark" data-theme="midnight">
+<div class="row sm muted"><a href="Main.html">Overview</a><span>/</span><a href="State.html">claude-agents-dashboard</a><span>/</span><a href="Run.html">Run</a><span>/</span><span class="ink2">Reads</span></div>
+<div class="hd" style="margin-top:-8px"><div class="hd-t"><div class="title">claude-agents-dashboard</div><div class="mono muted" style="margin-top:3px">commit 6fbdf34 · scope .</div></div>
+<div class="row"><button class="ib" type="button" aria-label="Older deep run"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 4.5 6 8l3.5 3.5"/></svg></button><button class="chip" type="button" style="min-width:220px" aria-label="Pick a deep run">Thu 17 Dec · 14:32 · deep<span class="sp"></span><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></button><button class="ib" type="button" aria-label="Newer deep run"><svg class="i" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 4.5 10 8l-3.5 3.5"/></svg></button></div>
+<nav class="seg" aria-label="Repo views"><a href="State.html">State</a><a class="on" href="Run.html">Run</a><a href="Trends.html">Trends</a><a href="Coverage.html">Coverage</a></nav></div>
+<section class="pane" aria-label="Next run"><div class="row wrap"><a class="chip s" href="RunReads.html">‹ Reads</a><span class="pt">Next run</span><span class="sm muted">what a deep audit would read, planned when the run of Thu 17 Dec · 14:32 ended</span><span class="sp"></span><span class="pill a">Differs from the run of Fri 18 Dec · <span class="num" data-v="next.comparison.differingFiles">2</span> files</span></div></section>
+</div></div></div></section></div>
+</body></html>

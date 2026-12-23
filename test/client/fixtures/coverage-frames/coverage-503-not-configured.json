@@ -1,0 +1,12 @@
+{
+  "frame": "coverage-503-not-configured",
+  "view": "coverage",
+  "board": "Coverage",
+  "shows": "The board has no database: 503.",
+  "themes": ["daylight"],
+  "run": null,
+  "query": "",
+  "request": "refused",
+  "error": {"status":503,"body":{"message":"No database is configured. Set AM_PG_URL and restart the server.","code":"not-configured"}},
+  "responses": {}
+}

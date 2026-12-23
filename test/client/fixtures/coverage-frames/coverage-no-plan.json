@@ -1,0 +1,12 @@
+{
+  "frame": "coverage-no-plan",
+  "view": "coverage",
+  "board": "Coverage",
+  "shows": "The newest audit saved no plan.",
+  "themes": ["daylight"],
+  "extends": "coverage-now",
+  "run": null,
+  "query": "",
+  "request": "answered",
+  "responses": {"current":{"preview":{"status":"unavailable","reasons":[{"code":"drift_during_planning","dim":null}],"totals":null,"files":null,"shards":null}}}
+}

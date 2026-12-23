@@ -1,0 +1,12 @@
+{
+  "frame": "file-too-large",
+  "view": "file",
+  "board": "CoverageFile",
+  "shows": "The file is over 2 MB.",
+  "themes": ["daylight"],
+  "extends": "file-read",
+  "run": "20261217T133200-6fbdf34",
+  "query": "",
+  "request": "answered",
+  "responses": {"source":{"state":"too-large"}}
+}

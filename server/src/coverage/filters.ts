@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 
 import {
-  type CoverageFilters, type CoverageRange, CONFIDENCES, FILE_SORTS, PLAN_BUCKETS, SIGNAL_CODES, VERSION_MODES
+  type CoverageFilters, type CoverageRange, CONFIDENCES, CURRENT_SIGNALS, FILE_SORTS, PLAN_BUCKETS, SIGNAL_CODES, VERSION_MODES
 } from '../../../shared/coverage';
 import { ERROR_CODES } from '../../../shared/errors';
 
@@ -74,6 +74,11 @@ export const SOURCE_KEYS = ['last', 'loop', 'file'] as const;
 /** `/next` filters the saved plan alone: the range and read filters of the other routes do not apply to it. */
 export const NEXT_KEYS = [...PAGE_KEYS, 'dim', 'shard', 'bucket'] as const;
 
+/** Current coverage selects no run, so it takes none of the range or read filters. */
+export const CURRENT_FILES_KEYS = [...PAGE_KEYS, 'dim', 'q', 'signal', 'sort'] as const;
+export const CURRENT_FILE_KEYS = [...PAGE_KEYS, 'file', 'lo', 'hi'] as const;
+export const CURRENT_SOURCE_KEYS = ['file'] as const;
+
 const MAX_LINE = 999_999_999;
 const MAX_SEARCH = 500;
 const VERSION_KEY = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):([1-9]\d{0,8})$/;
@@ -84,11 +89,17 @@ const pageQuery = (params: Record<string, string>) => ({
 });
 
 /** `q` is matched as literal text against the listed paths; it never reaches SQL or the filesystem. */
-export function filesQuery(params: Record<string, string>) {
+function listQuery(params: Record<string, string>) {
   const q = params.q;
   if (q !== undefined && q.length > MAX_SEARCH) throw badFilter('That search is too long.');
-  return { ...pageQuery(params), q, signal: oneOf(params.signal, 'signal', SIGNAL_CODES), sort: oneOf(params.sort, 'sort', FILE_SORTS) };
+  return { ...pageQuery(params), q, sort: oneOf(params.sort, 'sort', FILE_SORTS) };
 }
+
+export const filesQuery = (params: Record<string, string>) => ({ ...listQuery(params), signal: oneOf(params.signal, 'signal', SIGNAL_CODES) });
+
+export const currentFilesQuery = (params: Record<string, string>, dims: readonly string[]) => ({
+  ...listQuery(params), signal: oneOf(params.signal, 'signal', CURRENT_SIGNALS), dim: oneOf(params.dim, 'dimension', dims)
+});
 
 /** The file is named by its version key `<evidenceId>:<fileId>`, never by a path. */
 export function versionKeyQuery(params: Record<string, string>) {
@@ -110,7 +121,7 @@ export function nextQuery(params: Record<string, string>, dims: readonly string[
     ...pageQuery(params),
     dim: oneOf(params.dim, 'dimension', dims),
     shard: integer(params.shard, 'shard', 1, MAX_LINE),
-    bucket: oneOf(params.bucket, 'bucket', PLAN_BUCKETS)
+    bucket: oneOf(params.bucket, 'bucket', [...PLAN_BUCKETS, 'picked'] as const)
   };
   if (query.shard !== undefined && query.dim === undefined) throw badFilter('A shard needs its dimension.');
   return query;

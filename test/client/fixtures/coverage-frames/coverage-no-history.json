@@ -1,0 +1,23 @@
+{
+  "frame": "coverage-no-history",
+  "view": "coverage",
+  "board": "Coverage",
+  "shows": "None of the audits has evidence on this machine.",
+  "themes": ["daylight"],
+  "run": null,
+  "query": "",
+  "request": "answered",
+  "responses": {
+    "current": {
+      "status": "missing",
+      "code": null,
+      "newestRunId": null,
+      "runs": {"included":[],"missing":[{"runId":"20261217T133200-6fbdf34","round":null,"file":null,"state":"missing","code":null}]},
+      "leftOut": 0,
+      "totals": null,
+      "dimensions": [],
+      "signals": {"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},
+      "preview": null
+    }
+  }
+}

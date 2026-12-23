@@ -118,11 +118,13 @@ export function isAttemptOnly(event: EventRow | undefined): boolean {
   return !event || event.outcome === 'failed' || event.outcome === 'unpaired';
 }
 
+export type AgentReads = { spans: SpanRow[]; files: Set<number>; empty: Map<number, string[]> };
+
 /**
  * Each agent's successful reads: its fragments, and the files it touched. An empty file has no line to fragment, so a successful `read` of one is its
  * touch; `empty` keeps those calls by file.
  */
-export function readsOf(rows: EvidenceRows): Map<string, { spans: SpanRow[]; files: Set<number>; empty: Map<number, string[]> }> {
+export function readsOf(rows: EvidenceRows): Map<string, AgentReads> {
   const events = new Map(rows.events.map((ev) => [`${ev.agent_id}\0${ev.tool_id}`, ev]));
   const empty = new Set(rows.files.filter((f) => f.lines === 0).map((f) => f.file_id));
   const out = new Map(rows.agents.map((a) => [a.agent_id, { spans: [] as SpanRow[], files: new Set<number>(), empty: new Map<number, string[]>() }]));
@@ -164,7 +166,7 @@ export function shardTrace(rows: EvidenceRows, dim: string, k: number): { trace:
   return { trace, agents };
 }
 
-const MISSING_REASON: Record<Exclude<TraceState, 'complete' | 'not_dispatched'>, string> = {
+export const MISSING_REASON: Record<Exclude<TraceState, 'complete' | 'not_dispatched'>, string> = {
   missing: 'no_accepted_attempt', unavailable: 'transcript_missing', parse_failed: 'parse_failed',
 };
 
@@ -310,9 +312,7 @@ function runSignals(rows: EvidenceRows, add: Add) {
     if (i.code === 'dry_run_stats_changed') add({ code: 'ledger_discrepancy', reason: 'dry_run_stats_changed', dim: i.dim });
   }
 
-  for (const d of actual) {
-    const file = files.get(d.file_id)!;
-    if (suppressed.has(d.dim) || !isPicked(d) || d.prior_kind !== 'read' || !isConfirmed(file) || d.prior_version !== file.version) continue;
+  for (const { decision: d, file } of reassignedUnchanged(rows)) {
     add(
       {
         code: 'reassigned_unchanged', reason: d.initial_reason ?? 'unknown', cause: d.cause ?? null, units: d.budget_units ?? null, dim: d.dim,
@@ -323,13 +323,25 @@ function runSignals(rows: EvidenceRows, add: Add) {
   }
 }
 
+/** The files a run's plan picked again although their dimension had read the very version the run saw. */
+export function reassignedUnchanged(rows: EvidenceRows): { decision: DecisionRow; file: FileRow }[] {
+  const files = new Map(rows.files.map((f) => [f.file_id, f]));
+  const suppressed = suppressedDims(rows);
+  return rows.decisions.flatMap((decision) => {
+    const file = files.get(decision.file_id)!;
+    const again = decision.phase === 'actual' && !suppressed.has(decision.dim) && isPicked(decision) && decision.prior_kind === 'read';
+    return again && isConfirmed(file) && decision.prior_version === file.version ? [{ decision, file }] : [];
+  });
+}
+
 const STUCK: Record<string, string> = { deferred: 'deferred_twice', unread: 'unread_twice' };
 
 /**
  * Streaks over consecutive selected reports. Anything that leaves a run silent about the file — no evidence, the dimension not measured, the file absent,
- * an unconfirmed version, other bytes or another outcome — ends the streak; bytes changed and then reverted therefore start a new one.
+ * an unconfirmed version, other bytes or another outcome — ends the streak; bytes changed and then reverted therefore start a new one. `only` limits the
+ * work, and the answer, to one dimension's streaks.
  */
-function stuckSignals(runs: RunFacts[]): Signal[] {
+export function stuckSignals(runs: RunFacts[], only?: string): Signal[] {
   type Streak = { dim: string; path: string; sha: string; bucket: string; runIds: string[]; key: string };
   const out: Signal[] = [];
   const close = (s: Streak) => {
@@ -348,7 +360,8 @@ function stuckSignals(runs: RunFacts[]): Signal[] {
       const suppressed = suppressedDims(rows);
       for (const d of rows.decisions) {
         const file = files.get(d.file_id)!;
-        if (d.phase !== 'actual' || suppressed.has(d.dim) || !d.bucket || !Object.hasOwn(STUCK, d.bucket) || !isConfirmed(file)) continue;
+        if (d.phase !== 'actual' || (only !== undefined && d.dim !== only)) continue;
+        if (suppressed.has(d.dim) || !d.bucket || !Object.hasOwn(STUCK, d.bucket) || !isConfirmed(file)) continue;
         const id = `${d.dim}\0${file.path}`;
         const was = open.get(id);
         const continues = was !== undefined && was.sha === file.byte_sha256 && was.bucket === d.bucket;

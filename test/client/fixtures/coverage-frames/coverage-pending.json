@@ -1,0 +1,23 @@
+{
+  "frame": "coverage-pending",
+  "view": "coverage",
+  "board": "Coverage",
+  "shows": "The only evidence has not been ingested yet.",
+  "themes": ["daylight"],
+  "run": null,
+  "query": "",
+  "request": "answered",
+  "responses": {
+    "current": {
+      "status": "pending",
+      "code": null,
+      "newestRunId": null,
+      "runs": {"included":[],"missing":[{"runId":"20261217T133200-6fbdf34","round":null,"file":null,"state":"pending","code":null}]},
+      "leftOut": 0,
+      "totals": null,
+      "dimensions": [],
+      "signals": {"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},
+      "preview": null
+    }
+  }
+}

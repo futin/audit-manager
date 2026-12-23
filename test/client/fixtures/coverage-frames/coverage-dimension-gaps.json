@@ -1,0 +1,25 @@
+{
+  "frame": "coverage-dimension-gaps",
+  "view": "coverage",
+  "board": "Coverage",
+  "shows": "No audit of the ten covered db.",
+  "themes": ["daylight"],
+  "extends": "coverage-now",
+  "run": null,
+  "query": "",
+  "request": "answered",
+  "responses": {
+    "current": {
+      "dimensions": [
+        {"dim":"bugs","signals":{"missing_evidence":0,"stuck":3,"reassigned_unchanged":41},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":398,"filesTouched":309,"lines":52310,"uniqueLines":33480,"coverage":0.6400305868858727,"lowerBound":false},
+        {"dim":"runtime","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":140,"filesTouched":121,"lines":19760,"uniqueLines":14230,"coverage":0.7201417004048583,"lowerBound":false},
+        {"dim":"docs","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":61,"filesTouched":52,"lines":8940,"uniqueLines":6480,"coverage":0.7248322147651006,"lowerBound":false},
+        {"dim":"architecture","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":9},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":214,"filesTouched":201,"lines":30420,"uniqueLines":25110,"coverage":0.8254437869822485,"lowerBound":false},
+        {"dim":"security","signals":{"missing_evidence":0,"stuck":1,"reassigned_unchanged":14},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":286,"filesTouched":284,"lines":38640,"uniqueLines":31900,"coverage":0.8255693581780539,"lowerBound":false},
+        {"dim":"fe-be","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"censusOnly":false,"runId":"20261217T133200-6fbdf34","filesInScope":168,"filesTouched":161,"lines":24880,"uniqueLines":21640,"coverage":0.8697749196141479,"lowerBound":false},
+        {"dim":"db","signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"censusOnly":false,"runId":null,"filesInScope":0,"filesTouched":0,"lines":0,"uniqueLines":0,"coverage":null,"lowerBound":false},
+        {"dim":"tests","censusOnly":true,"signals":{"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},"runId":"20261217T133200-6fbdf34","filesInScope":0,"filesTouched":0,"lines":0,"uniqueLines":0,"coverage":null,"lowerBound":false}
+      ]
+    }
+  }
+}

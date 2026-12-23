@@ -151,6 +151,9 @@ export class PooledAggregator implements Aggregator, OnModuleDestroy {
   file: Aggregator['file'] = (facts, filters, query, signal) => this.pool.run('file', [facts, filters, query], signal);
   next: Aggregator['next'] = (facts, later, query, signal) => this.pool.run('next', [facts, later, query], signal);
   source: Aggregator['source'] = (request, signal) => this.pool.run('source', [request], signal);
+  current: Aggregator['current'] = (facts, signal) => this.pool.run('current', [facts], signal);
+  currentFiles: Aggregator['currentFiles'] = (facts, query, signal) => this.pool.run('currentFiles', [facts, query], signal);
+  currentFile: Aggregator['currentFile'] = (facts, query, signal) => this.pool.run('currentFile', [facts, query], signal);
 
   onModuleDestroy(): Promise<void> {
     return this.pool.close();

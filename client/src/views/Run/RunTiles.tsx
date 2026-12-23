@@ -1,11 +1,14 @@
+import type { CoverageStatus, CoverageSummary, Totals } from '../../../../shared/coverage';
 import type { Meta, Run, RunDetail } from '../../../../shared/types';
 import { inputTokensOf } from '../../../../shared/derive';
 import { isProvisional } from '../../../../shared/provisional';
 import { GradeChip } from '../../components/GradeChip';
 import { StatTile } from '../../components/StatTile';
+import { isReadable, useCoverage } from '../../hooks/useCoverage';
 import { formatDay } from '../../lib/dates';
 import { compactNumber, runTime } from '../../lib/format';
 import { routeHref } from '../../lib/route';
+import { percent } from '../Coverage/words';
 
 const num = (n: number) => n.toLocaleString('en-US');
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -73,6 +76,48 @@ function modeTip(mode: RunDetail['mode']): string | null {
   return parts.join(' ');
 }
 
+const NO_READS: Partial<Record<CoverageStatus, string>> = {
+  missing: 'No local read history on this machine',
+  pending: 'Evidence waiting to be ingested',
+  rejected: 'Evidence rejected',
+  'unsupported-schema': 'The evidence database has an unsupported schema',
+  'range-too-large': 'Too much evidence to read at once'
+};
+
+/** Which of the two read numbers this is: State's read share and the report card's ledger are credit, not observed lines. */
+const NOT_CREDIT = 'This is not State’s read share, which is ledger credit. Opens this run’s reads.';
+
+function readsTip({ totals }: CoverageSummary & { totals: Totals }): string {
+  if (totals.coverage === null) return `Observed lines: this run had no lines to read. ${NOT_CREDIT}`;
+  // A lower bound under 0.5% would read “at least <1%”.
+  const tiny = totals.coverage > 0 && totals.coverage < 0.005;
+  const share = percent(totals.coverage);
+  const lost = totals.shards.expected - totals.shards.complete;
+  const seen = totals.lowerBound
+    ? `${tiny ? 'more than 0%' : `at least ${share}`} reached an auditor${lost > 0 ? `; ${lost === 1 ? '1 shard' : `${lost} shards`} left no transcript` : ''}.`
+    : `${share} reached an auditor at least once.`;
+  const repeats = totals.repeatShare === null ? '' : ` ${percent(totals.repeatShare)} of all reads were repeats.`;
+  return `Observed lines: of every line in scope, ${seen}${repeats} ${NOT_CREDIT}`;
+}
+
+/** The share of this run's lines its auditors were observed to read, asked for after the page has drawn and only when the run kept evidence. */
+function ReadsTile({ rowId, runId }: { rowId: string; runId: string }) {
+  const { data, error } = useCoverage('summary', rowId, runId);
+  const totals = data && isReadable(data.status) ? data.totals : null;
+  const why = data ? NO_READS[data.status] : error?.message;
+  return (
+    <StatTile
+      value={totals && totals.coverage !== null ? percent(totals.coverage, totals.lowerBound) : '–'}
+      suffix={totals ? (totals.coverage === null ? 'no lines to read' : 'of lines') : undefined}
+      label="reads"
+      className="rv-reads"
+      href={routeHref({ view: 'reads', rowId, runId })}
+      tip={totals ? readsTip({ ...data!, totals }) : why}
+      float
+    />
+  );
+}
+
 function LocTile({ run }: { run: Run }) {
   const loc = run.census?.loc;
   if (!loc) return <StatTile value="–" label="source LOC" />;
@@ -133,6 +178,7 @@ export function RunTiles({ detail, meta, rowId, today, firmReadPct }: { detail: 
         <StatTile value={mode.tier ?? '–'} label={mode.label ?? 'mode'} tip={modeTip(mode) ?? undefined} />
         <LocTile run={run} />
         <StatTile value={run.dims.run.length} suffix={`of ${meta.dimensions.length}`} label="dimensions" />
+        {run.evidenceId && <ReadsTile key={`${rowId}|${run.runId}`} rowId={rowId} runId={run.runId} />}
         <StatTile
           value={tokens === null ? '–' : compactNumber(tokens)}
           label="input tokens"

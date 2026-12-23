@@ -1,0 +1,12 @@
+{
+  "frame": "reads-update-pending",
+  "view": "reads",
+  "board": "RunReads",
+  "shows": "A newer package for this run is waiting.",
+  "themes": ["daylight"],
+  "extends": "reads-complete",
+  "run": "20261217T133200-6fbdf34",
+  "query": "",
+  "request": "answered",
+  "responses": {"summary":{"update":{"state":"pending"}}}
+}

@@ -125,6 +125,8 @@ export type RegistryView = { readable: boolean; cause?: string; entries: (Regist
 /** `bands` is `skills/audit/grade.mjs`'s `BANDS`, best first, each `[letter, min]` as `{ letter, min }`; the floor band's `min` is 0. */
 /** `scriptDimensions` are the `dimensions` a script measures: no agent reads files for them. */
 export type Meta = {
+  /** The agents dashboard as the browser reaches it, for links to a session; no link without it. */
+  agentsUrl?: string;
   projectsRoot: string;
   registryCount: number;
   dimensions: string[];

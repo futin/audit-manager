@@ -1,0 +1,12 @@
+{
+  "frame": "reads-metric-unique",
+  "view": "reads",
+  "board": "RunReads",
+  "shows": "Unique lines open. The list sorts the same way.",
+  "themes": ["daylight"],
+  "extends": "reads-metric-touched",
+  "run": "20261217T133200-6fbdf34",
+  "query": "",
+  "request": "answered",
+  "responses": {}
+}

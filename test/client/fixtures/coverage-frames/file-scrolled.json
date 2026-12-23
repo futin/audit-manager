@@ -1,0 +1,12 @@
+{
+  "frame": "file-scrolled",
+  "view": "file",
+  "board": "CoverageFile",
+  "shows": "The code scrolled sideways as one block; numbers and counts stay.",
+  "themes": ["daylight"],
+  "extends": "file-read",
+  "run": "20261217T133200-6fbdf34",
+  "query": "",
+  "request": "answered",
+  "responses": {}
+}

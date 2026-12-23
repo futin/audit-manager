@@ -1,0 +1,99 @@
+{
+  "frame": "file-unknown-shard",
+  "view": "file",
+  "board": "CoverageFile",
+  "shows": "A shard given this file left no transcript: “?”, no hatch, no tint.",
+  "themes": ["daylight","midnight"],
+  "extends": "file-read",
+  "run": "20261217T133200-6fbdf34",
+  "query": "",
+  "request": "answered",
+  "responses": {
+    "summary": {
+      "status": "partial",
+      "totals": {
+        "filesInScope": 530,
+        "filesTouched": 371,
+        "lines": 62480,
+        "uniqueLines": 33410,
+        "occurrences": 40980,
+        "repeated": 7570,
+        "repeats": {"withinAgent":4310,"betweenAgents":1190,"acrossDimensions":2070,"acrossRuns":0},
+        "linesRepeated": 4618,
+        "coverage": 0.5347,
+        "repeatShare": null,
+        "lowerBound": true,
+        "calls": 1010,
+        "failedCalls": 21,
+        "unsupportedCalls": 9,
+        "agents": 12,
+        "runs": 1,
+        "assignedWithoutRead": {"count":14,"targetsWithTrace":296,"targets":318},
+        "shards": {"expected":14,"complete":12}
+      },
+      "usage": {"input":22000,"cacheRead":3080000,"cacheCreation":326000,"output":102000,"agents":13,"agentsWithoutUsage":1,"partial":true},
+      "allAttemptUsage": {"input":37000,"cacheRead":3670000,"cacheCreation":398000,"output":133000,"agents":27,"agentsWithoutUsage":1,"partial":true},
+      "signals": {
+        "missing_evidence": 22,
+        "assigned_no_read": 14,
+        "overlap": 6,
+        "repeated_within_agent": 31,
+        "outside_assignment": 94,
+        "ledger_discrepancy": 3,
+        "reassigned_unchanged": 12,
+        "stuck": 0
+      },
+      "dimensions": [
+        {"dim":"architecture","mode":"delta","reason":null,"dispatchState":"dispatched","censusOnly":false,"files":52,"units":6940,"picked":52,"deferred":3,"deferredUnits":1120,"pickedShare":0.861,"uniqueLines":6420,"ledger":{"creditedFiles":47,"ledgerLines":6110},"shards":[{"dim":"architecture","k":1,"status":"captured","trace":"complete","assignedFiles":26,"units":3470,"dispatchBytes":135110,"uniqueLines":3210,"repeated":350,"incidentalLines":60,"missedTargets":2,"agent":{"agentId":"a-architecture-1","role":"auditor","attempt":1,"accepted":true,"status":"captured","sessionId":"61265432-1111-4222-8333-a6baa78772f8","tokens":{"input":1800,"cacheRead":251000,"cacheCreation":26900,"output":8400}},"otherAttempts":[]},{"dim":"architecture","k":2,"status":"captured","trace":"complete","assignedFiles":26,"units":3470,"dispatchBytes":135110,"uniqueLines":3210,"repeated":350,"incidentalLines":80,"missedTargets":1,"agent":{"agentId":"a-architecture-2","role":"auditor","attempt":1,"accepted":true,"status":"captured","sessionId":"402da081-1111-4222-8333-ca563da21e07","tokens":{"input":1800,"cacheRead":251000,"cacheCreation":26900,"output":8400}},"otherAttempts":[]}]},
+        {"dim":"fe-be","mode":"delta","reason":null,"dispatchState":"dispatched","censusOnly":false,"files":48,"units":7210,"picked":48,"deferred":0,"deferredUnits":0,"pickedShare":1,"uniqueLines":6180,"ledger":{"creditedFiles":41,"ledgerLines":5480},"shards":[{"dim":"fe-be","k":1,"status":"captured","trace":"complete","assignedFiles":26,"units":3640,"dispatchBytes":137320,"uniqueLines":3160,"repeated":640,"incidentalLines":60,"missedTargets":1,"agent":{"agentId":"a-fe-be-1","role":"auditor","attempt":1,"accepted":true,"status":"captured","sessionId":"a812b17e-1111-4222-8333-658e846b44b5","tokens":{"input":1800,"cacheRead":251000,"cacheCreation":26900,"output":8400}},"otherAttempts":[]},{"dim":"fe-be","k":2,"status":"captured","trace":"complete","assignedFiles":22,"units":3570,"dispatchBytes":141312,"uniqueLines":3020,"repeated":480,"incidentalLines":190,"missedTargets":5,"agent":{"agentId":"a-fe-be-2-r2","role":"auditor","attempt":2,"accepted":true,"status":"captured","sessionId":"ea1248fc-1111-4222-8333-892a1a86efc4","tokens":{"input":1900,"cacheRead":254000,"cacheCreation":29000,"output":8600}},"otherAttempts":[{"agentId":"a-fe-be-2","role":"auditor","attempt":1,"accepted":false,"status":"captured","sessionId":"54e50b4d-1111-4222-8333-892a1a86efc4","tokens":{"input":900,"cacheRead":88000,"cacheCreation":12000,"output":2100}}]}]},
+        {"dim":"db","mode":"delta","reason":null,"dispatchState":"dispatched","censusOnly":false,"files":18,"units":2180,"picked":18,"deferred":0,"deferredUnits":0,"pickedShare":1,"uniqueLines":1960,"ledger":{"creditedFiles":18,"ledgerLines":1960},"shards":[{"dim":"db","k":1,"status":"captured","trace":"complete","assignedFiles":18,"units":2180,"dispatchBytes":118340,"uniqueLines":1960,"repeated":120,"incidentalLines":60,"missedTargets":0,"agent":{"agentId":"a-db-1","role":"auditor","attempt":1,"accepted":true,"status":"captured","sessionId":"01b0efdb-1111-4222-8333-b4c8a970cd60","tokens":{"input":1800,"cacheRead":251000,"cacheCreation":26900,"output":8400}},"otherAttempts":[]}]},
+        {"dim":"runtime","mode":"delta","reason":null,"dispatchState":"dispatched","censusOnly":false,"files":46,"units":5930,"picked":46,"deferred":0,"deferredUnits":0,"pickedShare":1,"uniqueLines":5240,"ledger":{"creditedFiles":44,"ledgerLines":4900},"shards":[{"dim":"runtime","k":1,"status":"captured","trace":"complete","assignedFiles":23,"units":2965,"dispatchBytes":128545,"uniqueLines":2620,"repeated":305,"incidentalLines":60,"missedTargets":1,"agent":{"agentId":"a-runtime-1","role":"auditor","attempt":1,"accepted":true,"status":"captured","sessionId":"fb3035fb-1111-4222-8333-2b5d5d90a0a9","tokens":{"input":1800,"cacheRead":251000,"cacheCreation":26900,"output":8400}},"otherAttempts":[]},{"dim":"runtime","k":2,"status":"captured","trace":"complete","assignedFiles":23,"units":2965,"dispatchBytes":128545,"uniqueLines":2620,"repeated":305,"incidentalLines":80,"missedTargets":0,"agent":{"agentId":"a-runtime-2","role":"auditor","attempt":1,"accepted":true,"status":"captured","sessionId":"bca73af0-1111-4222-8333-96301fe1a1d4","tokens":{"input":1800,"cacheRead":251000,"cacheCreation":26900,"output":8400}},"otherAttempts":[]}]},
+        {"dim":"docs","mode":"delta","reason":null,"dispatchState":"dispatched","censusOnly":false,"files":28,"units":3120,"picked":28,"deferred":4,"deferredUnits":2410,"pickedShare":0.5642,"uniqueLines":2870,"ledger":{"creditedFiles":28,"ledgerLines":2870},"shards":[{"dim":"docs","k":1,"status":"captured","trace":"complete","assignedFiles":28,"units":3120,"dispatchBytes":130560,"uniqueLines":2870,"repeated":240,"incidentalLines":60,"missedTargets":0,"agent":{"agentId":"a-docs-1","role":"auditor","attempt":1,"accepted":true,"status":"captured","sessionId":"543c4ede-1111-4222-8333-c4a8b24bb0ed","tokens":{"input":1800,"cacheRead":251000,"cacheCreation":26900,"output":8400}},"otherAttempts":[]}]},
+        {"dim":"bugs","mode":"delta","reason":null,"dispatchState":"dispatched","censusOnly":false,"files":84,"units":14860,"picked":84,"deferred":5,"deferredUnits":3240,"pickedShare":0.821,"uniqueLines":9233,"ledger":{"creditedFiles":78,"ledgerLines":11420},"shards":[{"dim":"bugs","k":1,"status":"captured","trace":"complete","assignedFiles":21,"units":3715,"dispatchBytes":138295,"uniqueLines":3078,"repeated":440,"incidentalLines":60,"missedTargets":1,"agent":{"agentId":"a-bugs-1-r2","role":"auditor","attempt":2,"accepted":true,"status":"captured","sessionId":"921a373b-1111-4222-8333-62647553ee40","tokens":{"input":1800,"cacheRead":251000,"cacheCreation":26900,"output":8400}},"otherAttempts":[{"agentId":"a-bugs-1","role":"auditor","attempt":1,"accepted":false,"status":"captured","sessionId":"b5b5cd56-1111-4222-8333-62647553ee40","tokens":{"input":900,"cacheRead":88000,"cacheCreation":12000,"output":2100}}]},{"dim":"bugs","k":2,"status":"captured","trace":"complete","assignedFiles":21,"units":3715,"dispatchBytes":138295,"uniqueLines":3078,"repeated":440,"incidentalLines":80,"missedTargets":1,"agent":{"agentId":"a-bugs-2","role":"auditor","attempt":1,"accepted":true,"status":"captured","sessionId":"082fdd05-1111-4222-8333-86000b6eed14","tokens":{"input":1800,"cacheRead":251000,"cacheCreation":26900,"output":8400}},"otherAttempts":[]},{"dim":"bugs","k":3,"status":null,"trace":"missing","assignedFiles":21,"units":3715,"dispatchBytes":138295,"uniqueLines":0,"repeated":0,"incidentalLines":0,"missedTargets":null,"agent":null,"otherAttempts":[]},{"dim":"bugs","k":4,"status":"captured","trace":"complete","assignedFiles":21,"units":3715,"dispatchBytes":138295,"uniqueLines":3077,"repeated":440,"incidentalLines":120,"missedTargets":1,"agent":{"agentId":"a-bugs-4","role":"auditor","attempt":1,"accepted":true,"status":"captured","sessionId":"059b2ab7-1111-4222-8333-cd3737a496f7","tokens":{"input":1800,"cacheRead":251000,"cacheCreation":26900,"output":8400}},"otherAttempts":[]}]},
+        {"dim":"security","mode":"delta","reason":null,"dispatchState":"dispatched","censusOnly":false,"files":42,"units":6480,"picked":42,"deferred":0,"deferredUnits":0,"pickedShare":1,"uniqueLines":2815,"ledger":{"creditedFiles":40,"ledgerLines":5310},"shards":[{"dim":"security","k":1,"status":"captured","trace":"complete","assignedFiles":21,"units":3240,"dispatchBytes":132120,"uniqueLines":2815,"repeated":330,"incidentalLines":60,"missedTargets":0,"agent":{"agentId":"a-security-1","role":"auditor","attempt":1,"accepted":true,"status":"captured","sessionId":"44d7f52b-1111-4222-8333-7a3c4e001b7f","tokens":{"input":1800,"cacheRead":251000,"cacheCreation":26900,"output":8400}},"otherAttempts":[]},{"dim":"security","k":2,"status":"unavailable","trace":"unavailable","assignedFiles":21,"units":3240,"dispatchBytes":132120,"uniqueLines":0,"repeated":0,"incidentalLines":0,"missedTargets":null,"agent":{"agentId":"a-security-2-r2","role":"auditor","attempt":2,"accepted":true,"status":"unavailable","sessionId":"7121bc71-1111-4222-8333-e50f10517070","tokens":{"input":null,"cacheRead":null,"cacheCreation":null,"output":null}},"otherAttempts":[{"agentId":"a-security-2","role":"auditor","attempt":1,"accepted":false,"status":"captured","sessionId":"064efa20-1111-4222-8333-e50f10517070","tokens":{"input":900,"cacheRead":88000,"cacheCreation":12000,"output":2100}}]}]},
+        {"dim":"tests","mode":"delta","reason":null,"dispatchState":null,"censusOnly":true,"files":0,"units":0,"picked":0,"deferred":0,"deferredUnits":0,"pickedShare":null,"uniqueLines":0,"ledger":{"creditedFiles":0,"ledgerLines":0},"shards":[]}
+      ]
+    },
+    "file": {
+      "status": "partial",
+      "evidence": {"state":"partial","missingShards":[{"runId":"20261217T133200-6fbdf34","dim":"bugs","shard":3}],"missingRuns":[]},
+      "bands": [
+        {"lo":1,"hi":400,"occurrences":3,"runs":1,"readers":[{"reader":"security · 1","occurrences":2},{"reader":"fe-be · 1","occurrences":1}],"inferred":false},
+        {"lo":401,"hi":800,"occurrences":2,"runs":1,"readers":[{"reader":"fe-be · 1","occurrences":1},{"reader":"security · 1","occurrences":1}],"inferred":false},
+        {"lo":801,"hi":1500,"occurrences":1,"runs":1,"readers":[{"reader":"security · 1","occurrences":1}],"inferred":false},
+        {"lo":1501,"hi":1600,"occurrences":null,"runs":0,"readers":[],"inferred":false},
+        {"lo":1601,"hi":1720,"occurrences":1,"runs":1,"readers":[{"reader":"security · 1","occurrences":1}],"inferred":false},
+        {"lo":1721,"hi":1900,"occurrences":null,"runs":0,"readers":[],"inferred":false},
+        {"lo":1901,"hi":2649,"occurrences":1,"runs":1,"readers":[{"reader":"security · 1","occurrences":1}],"inferred":false},
+        {"lo":2650,"hi":2673,"occurrences":2,"runs":1,"readers":[{"reader":"security · 1","occurrences":2}],"inferred":false},
+        {"lo":2674,"hi":2678,"occurrences":3,"runs":1,"readers":[{"reader":"security · 1","occurrences":2},{"reader":"fe-be · 1","occurrences":1}],"inferred":false},
+        {"lo":2679,"hi":2688,"occurrences":4,"runs":1,"readers":[{"reader":"security · 1","occurrences":3},{"reader":"fe-be · 1","occurrences":1}],"inferred":false},
+        {"lo":2689,"hi":2698,"occurrences":2,"runs":1,"readers":[{"reader":"fe-be · 1","occurrences":1},{"reader":"security · 1","occurrences":1}],"inferred":false},
+        {"lo":2699,"hi":2706,"occurrences":null,"runs":0,"readers":[],"inferred":false},
+        {"lo":2707,"hi":2900,"occurrences":1,"runs":1,"readers":[{"reader":"security · 1","occurrences":1}],"inferred":false},
+        {"lo":2901,"hi":3214,"occurrences":null,"runs":0,"readers":[],"inferred":false},
+        {"lo":3215,"hi":3806,"occurrences":1,"runs":1,"readers":[{"reader":"security · 1","occurrences":1}],"inferred":false},
+        {"lo":3807,"hi":4000,"occurrences":null,"runs":0,"readers":[],"inferred":false}
+      ],
+      "events": {
+        "items": [
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-fe-be-1","toolId":"toolu_11","reader":"fe-be · 1","role":"auditor","dim":"fe-be","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":1,"hi":800,"reason":null,"timestamp":"2026-12-17T13:46:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-fe-be-1","toolId":"toolu_12","reader":"fe-be · 1","role":"auditor","dim":"fe-be","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2674,"hi":2698,"reason":null,"timestamp":"2026-12-17T13:47:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_01","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":1,"hi":800,"reason":"listed","timestamp":"2026-12-17T13:36:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_02","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":801,"hi":1500,"reason":"listed","timestamp":"2026-12-17T13:37:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_03","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":1,"hi":400,"reason":"listed","timestamp":"2026-12-17T13:38:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_04","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":1601,"hi":1720,"reason":"listed","timestamp":"2026-12-17T13:39:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_05","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":1901,"hi":2399,"reason":"listed","timestamp":"2026-12-17T13:40:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_06","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2400,"hi":2688,"reason":"listed","timestamp":"2026-12-17T13:41:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_07","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2650,"hi":2698,"reason":"listed","timestamp":"2026-12-17T13:42:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_08","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2679,"hi":2688,"reason":"listed","timestamp":"2026-12-17T13:43:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_09","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":2707,"hi":2900,"reason":"listed","timestamp":"2026-12-17T13:44:10.000Z"},
+          {"runId":"20261217T133200-6fbdf34","agentId":"a-security-1","toolId":"toolu_10","reader":"security · 1","role":"auditor","dim":"security","shard":1,"attempt":1,"toolKind":"read","outcome":"ok","confidence":"observed","lo":3215,"hi":3806,"reason":"listed","timestamp":"2026-12-17T13:45:10.000Z"}
+        ],
+        "total": 12,
+        "offset": 0,
+        "limit": 100
+      }
+    }
+  }
+}

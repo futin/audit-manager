@@ -1,0 +1,23 @@
+{
+  "frame": "coverage-rejected",
+  "view": "coverage",
+  "board": "Coverage",
+  "shows": "The only evidence was rejected. No Retry.",
+  "themes": ["daylight","midnight"],
+  "run": null,
+  "query": "",
+  "request": "answered",
+  "responses": {
+    "current": {
+      "status": "rejected",
+      "code": "digest-mismatch",
+      "newestRunId": null,
+      "runs": {"included":[],"missing":[{"runId":"20261217T133200-6fbdf34","round":null,"file":null,"state":"rejected","code":"digest-mismatch"}]},
+      "leftOut": 0,
+      "totals": null,
+      "dimensions": [],
+      "signals": {"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},
+      "preview": null
+    }
+  }
+}

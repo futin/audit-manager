@@ -33,6 +33,9 @@
 /* The size repeats components.css's .gr.big at a higher specificity: Overview.css's own 40 px .gr.big would otherwise win by load order. */
 .rv-sum > .gr.big { align-self: center; width: 56px; height: 52px; border-radius: 14px; font-size: 28px }
 .rv-tiles { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(94px, 1fr)); gap: 6px }
+/* “≥ 53% of lines” is nearly as wide as a tile: this one gives up some side padding, and in a narrower one still the unit moves whole under the number. */
+.rv-tiles .rv-reads { padding-left: 5px; padding-right: 5px }
+.rv-reads b { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 2px; white-space: normal }
 .rv-st-report b { display: inline-flex; align-items: center; gap: 6px; height: 20px; font-size: 14px }
 
 /* State's summary strip (StateSummary.tsx) still draws on these. */

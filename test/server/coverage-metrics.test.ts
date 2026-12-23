@@ -384,6 +384,9 @@ describe('dimension and shard rows', () => {
     rows.decisions.push({ phase: 'next', dim: 'security', file_id: 1, bucket: 'sample' }, { phase: 'next', dim: 'security', file_id: 3, bucket: 'unread' });
     rows.shards.push({ phase: 'next', dim: 'security', k: 1 });
     expect(summarize(g, {}).preview).toMatchObject({ status: 'available', files: 2, shards: 1, totals: { sample: 1, unread: 1, deferred: 0 } });
+    // A second dimension picks a file the first one picked: three picks, still two files.
+    rows.decisions.push({ phase: 'next', dim: 'bugs', file_id: 1, bucket: 'changed' });
+    expect(summarize(g, {}).preview).toMatchObject({ files: 2, totals: { changed: 1, sample: 1, unread: 1 } });
   });
 });
 

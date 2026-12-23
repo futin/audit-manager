@@ -12,6 +12,8 @@ export const FILE_SORTS = ['repeats', 'path', 'lines', 'coverage', 'calls'] as c
 export const SIGNAL_CODES = [
   'missing_evidence', 'assigned_no_read', 'overlap', 'repeated_within_agent', 'outside_assignment', 'ledger_discrepancy', 'reassigned_unchanged', 'stuck',
 ] as const;
+/** The signals that say something about the repo now rather than about one audit. */
+export const CURRENT_SIGNALS = ['missing_evidence', 'stuck', 'reassigned_unchanged'] as const;
 /** The scheduler's seven buckets, the seven totals of `/next`. */
 export const PLAN_BUCKETS = ['changed', 'dependents', 'unread', 'stale', 'sample', 'deferred', 'skipped'] as const;
 /** Line frequency buckets; `unknown` is a line with no read where evidence is missing, never to be drawn or counted as never-read. */
@@ -50,11 +52,12 @@ export type SummaryQuery = CoverageRange & CoverageFilters;
 export type FilesQuery = SummaryQuery & PageQuery & { q?: string; signal?: SignalCode; sort?: FileSort };
 /** `lo` and `hi` select the events whose ranges intersect them. */
 export type FileQuery = SummaryQuery & PageQuery & { file: string; lo?: number; hi?: number };
+export type PlanBucketFilter = PlanBucket | 'picked';
 /**
- * `/next` filters the saved plan alone: `bucket` is the next plan's bucket and `shard` requires `dim`. Range, confidence, attempts, verification,
- * versions and agent are about observed reads and do not apply.
+ * `/next` filters the saved plan alone: `bucket` is the next plan's bucket, or `picked` for the five the next audit reads, and `shard` requires `dim`.
+ * Range, confidence, attempts, verification, versions and agent are about observed reads and do not apply.
  */
-export type NextQuery = PageQuery & { dim?: string; shard?: number; bucket?: PlanBucket };
+export type NextQuery = PageQuery & { dim?: string; shard?: number; bucket?: PlanBucketFilter };
 
 // ---- shared parts ---------------------------------------------------------------------------------------------------------------------------------
 
@@ -199,8 +202,9 @@ export type LoopOption = { loopId: string; rounds: number };
 export type PreviewSummary = {
   status: string | null;
   reasons: { code: string; dim: string | null }[];
-  /** Null when no preview rows were saved: never zeros for an unavailable preview. */
+  /** Null when no preview rows were saved: never zeros for an unavailable preview. A file counts once in each dimension that decided on it. */
   totals: Record<PlanBucket, number> | null;
+  /** Distinct files picked, so one that two dimensions pick counts once. */
   files: number | null;
   shards: number | null;
 };
@@ -263,6 +267,9 @@ export type FileRow = {
   next: { dim: string; bucket: string | null; reason: string | null; shard: number | null }[];
   /** The listed signal's reason, when the list is filtered by one. */
   signalReason?: string;
+  /** Under `reassigned_unchanged` only: the scheduler's cause and the charge of the decision that gave the reason. Null where the plan saved none. */
+  signalCause?: string | null;
+  signalUnits?: number | null;
 };
 
 export type CoverageFiles = Page<FileRow> & {
@@ -359,17 +366,73 @@ export type CoverageNext = {
     reasons: { code: string; dim: string | null }[];
     dimensions: { dim: string; mode: string | null; reason: string | null; censusOnly: boolean | null }[];
   };
-  /** Null for an unavailable preview. */
+  /** Null for an unavailable preview. A file counts once in each dimension that decided on it. */
   totals: Record<PlanBucket, number> | null;
+  /** Distinct picked files of the whole plan, whatever the list is filtered to; null for an unavailable preview. */
+  files: number | null;
   /** Charged units across the next plan's shards. */
   charge: number | null;
   /** Lines already seen in reassigned files, and files assigned to two shards. */
   overlap: { seenLines: number; multiShardFiles: number } | null;
-  /** Picked files with no earlier ledger entry in their dimension. */
+  /** Distinct picked files with no earlier ledger entry in a dimension that picks them. */
   newFiles: number | null;
   comparison: { runId: string; result: 'match' | 'differ'; differingFiles: number } | null;
   transitions: Page<Transition>;
   verificationCommand: string | null;
   /** Only with status `range-too-large`, and then there are no numbers. */
+  tooLarge?: RangeTooLarge;
+};
+
+// ---- current coverage ------------------------------------------------------------------------------------------------------------------------------
+
+export type CurrentSignal = (typeof CURRENT_SIGNALS)[number] & SignalCode;
+/** With `dim`: that dimension's files, and only its own auditors' reads. */
+export type CurrentFilesQuery = PageQuery & { dim?: string; q?: string; signal?: CurrentSignal; sort?: FileSort };
+
+/** Files per signal: what the files list holds once it is picked. A whole audit without evidence is in `runs.missing`, not here. */
+export type CurrentSignals = Record<CurrentSignal, number>;
+
+export type CurrentTotals = {
+  filesInScope: number;
+  filesTouched: number;
+  lines: number;
+  /** Lines of the current version that any audit of the window returned to an auditor. */
+  uniqueLines: number;
+  /** uniqueLines ÷ lines, null when lines is 0. */
+  coverage: number | null;
+  /** Evidence is missing, so the numerators are lower bounds. */
+  lowerBound: boolean;
+};
+
+/** One dimension's files, and what that dimension's own auditors have read of them. */
+export type CurrentDimension = CurrentTotals & {
+  dim: string;
+  /** Measured by a script: no auditor reads for it, and its numbers are zero. */
+  censusOnly: boolean;
+  /** The newest audit of the window that decided on this dimension's files. Null when none did, and then the numbers are zero. */
+  runId: string | null;
+  signals: CurrentSignals;
+};
+
+/**
+ * What has been read of the repo up to now: the window's deep audits added up. Each dimension's files come from the newest audit that decided on them, and
+ * each file counts at the version the newest audit that measured it saw, so an audit of some dimensions does not hide the others.
+ */
+export type CoverageCurrent = {
+  status: CoverageStatus;
+  /** The schema code, or the newest rejected audit's code. */
+  code: string | null;
+  /** The newest audit with evidence, whose saved plan `preview` is. Null when none has evidence. */
+  newestRunId: string | null;
+  /** The window, newest first, without the audits `leftOut` counts. */
+  runs: { included: string[]; missing: MissingRun[] };
+  /** Older audits of the window left out because its evidence rows passed the server's limit. */
+  leftOut: number;
+  /** Null when no audit has evidence. */
+  totals: CurrentTotals | null;
+  dimensions: CurrentDimension[];
+  signals: CurrentSignals;
+  preview: PreviewSummary | null;
+  /** Only with status `range-too-large`: not even the newest audit fits, and there are no numbers. */
   tooLarge?: RangeTooLarge;
 };

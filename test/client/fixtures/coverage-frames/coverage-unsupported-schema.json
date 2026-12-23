@@ -1,0 +1,23 @@
+{
+  "frame": "coverage-unsupported-schema",
+  "view": "coverage",
+  "board": "Coverage",
+  "shows": "A database of a newer version. No Retry.",
+  "themes": ["daylight"],
+  "run": null,
+  "query": "",
+  "request": "answered",
+  "responses": {
+    "current": {
+      "status": "unsupported-schema",
+      "code": "unsupported-schema",
+      "newestRunId": null,
+      "runs": {"included":[],"missing":[]},
+      "leftOut": 0,
+      "totals": null,
+      "dimensions": [],
+      "signals": {"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},
+      "preview": null
+    }
+  }
+}

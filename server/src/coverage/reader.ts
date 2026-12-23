@@ -212,6 +212,23 @@ async function overLimit(
 /** What is known of a selection too large to read: the runs without evidence are all `runs` then holds. */
 export type Refused = { tooLarge: RangeTooLarge; update: PackageState | null; parentSession: string | null };
 
+/** A transaction that reads one snapshot of every table, each statement under its timeout. */
+const snapshot = <T>(sql: Sql, fn: (t: Sql) => Promise<T>) =>
+  sql.tx(async (t) => {
+    await t.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+    await t.query(`SET LOCAL statement_timeout = ${STATEMENT_TIMEOUT_MS}`);
+    return fn(t);
+  });
+
+/** Evidence joins a report only on project, scope, evidence id, run id and commit. */
+const joined = (stored: StoredRun[], report: ReportRef) =>
+  stored.find((r) => r.e === report.evidenceId && r.run_id === report.runId && r.commit_sha === report.commit);
+
+const heldBy = (run: StoredRun): Held => ({ observedAt: run.observed_at, ledgerWritten: run.ledger_status === 'written' });
+
+/** A report without stored evidence: what the host's queue says of it. */
+const unstored = (report: ReportRef, states: PackageStates) => (report.evidenceId ? states(report.evidenceId).run : null) ?? { state: 'missing' as const };
+
 /**
  * The selected runs and their evidence, read in one read-only transaction that is over, its client released, when this resolves. Evidence joins a report
  * only on project, scope, evidence id, run id and commit. Null when `range.loop` names no loop that holds the anchor.
@@ -226,10 +243,7 @@ export async function readFacts(
   cap?: Cap
 ): Promise<(SelectedFacts & { held: Held | null; refused: Refused | null }) | null> {
   const { evidence: contract, parseReportName } = await loadSkill();
-  const read = await sql.tx(async (t) => {
-    // One snapshot for every table of the read.
-    await t.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
-    await t.query(`SET LOCAL statement_timeout = ${STATEMENT_TIMEOUT_MS}`);
+  const read = await snapshot(sql, async (t) => {
     const ids = context.reports.flatMap((r) => (r.evidenceId ? [r.evidenceId] : []));
     const links = await loopLinks(t, contract, ids, local.map((l) => l.id));
     const loops = resolveLoops(context.reports, local, links, parseReportName);
@@ -237,9 +251,7 @@ export async function readFacts(
     if (!slots) return null;
     const wanted = slots.flatMap((s) => (s.report?.evidenceId ? [s.report.evidenceId] : []));
     const stored = await storedRuns(t, contract, wanted, projectKeyOf(context.repo, context.scope), context.scope);
-    const matched = slots.map(({ report }) =>
-      report ? stored.find((r) => r.e === report.evidenceId && r.run_id === report.runId && r.commit_sha === report.commit) : undefined
-    );
+    const matched = slots.map(({ report }) => (report ? joined(stored, report) : undefined));
     // Before the load, in the same snapshot: what is counted is what would be read.
     const tooLarge = cap ? await overLimit(t, contract, matched, cap) : null;
     const found = matched.filter((r) => r !== undefined);
@@ -255,22 +267,74 @@ export async function readFacts(
     if (found) {
       if (read.tooLarge) return [];
       // The last slot is the anchor, whose `held` is the one kept.
-      held = { observedAt: found.observed_at, ledgerWritten: found.ledger_status === 'written' };
+      held = heldBy(found);
       return [{ runId: report!.runId, state: 'ingested', evidence: read.evidence.get(found.e)!, update: states(found.e, held).update }];
     }
     held = null;
     if (!report) return [{ runId: null, round, file, state: 'missing' }];
-    const waiting = report.evidenceId ? states(report.evidenceId).run : null;
-    return [{ runId: report.runId, round, file, ...(waiting ?? { state: 'missing' }) }];
+    return [{ runId: report.runId, round, file, ...unstored(report, states) }];
   });
   const anchor = read.matched.at(-1);
   const refused: Refused | null = read.tooLarge && {
     tooLarge: read.tooLarge,
-    update: anchor ? states(anchor.e, { observedAt: anchor.observed_at, ledgerWritten: anchor.ledger_status === 'written' }).update : null,
+    update: anchor ? states(anchor.e, heldBy(anchor)).update : null,
     parentSession: anchor?.parent_session ?? null
   };
   const options: LoopOption[] = [...read.loops]
     .filter(([, rounds]) => rounds.some((r) => r.report?.runId === context.runId))
     .map(([loopId, rounds]) => ({ loopId, rounds: rounds.length }));
   return { runs, loops: options, verificationCommand: verification(anchor), held, refused };
+}
+
+/** The deep audits current coverage adds up: this many of the newest, reused evidence counted once. */
+const WINDOW = 10;
+
+/** A row's reports with no anchor among them. */
+export type WindowContext = Omit<CoverageContext, 'runId'>;
+
+/** The distinct audits of the window, oldest first, each with the reports that share its evidence, placed where the first of them is. */
+function windowOf(reports: ReportRef[]): ReportRef[][] {
+  const audits = new Map<string, ReportRef[]>();
+  for (const report of reports) {
+    if (!report.deep) continue;
+    const key = report.evidenceId ?? `run ${report.runId}`;
+    const found = audits.get(key);
+    if (found) found.push(report);
+    else audits.set(key, [report]);
+  }
+  return [...audits.values()].slice(-WINDOW);
+}
+
+/**
+ * The window's audits and their evidence, in one snapshot. Past the row limit the newest audits that fit are read and the older ones are left out of the
+ * window altogether; with none of those holding evidence nothing is read, and `tooLarge` says so.
+ */
+export async function readWindow(
+  sql: Sql, context: WindowContext, states: PackageStates, load: Load = evidenceRows, cap?: Cap
+): Promise<{ runs: RunFacts[]; leftOut: number; tooLarge?: RangeTooLarge }> {
+  const { evidence: contract } = await loadSkill();
+  const audits = windowOf(context.reports);
+  const read = await snapshot(sql, async (t) => {
+    const ids = audits.flatMap(([r]) => (r.evidenceId ? [r.evidenceId] : []));
+    const stored = await storedRuns(t, contract, ids, projectKeyOf(context.repo, context.scope), context.scope);
+    // Of the reports sharing one evidence id, the one it was stored for stands for the audit.
+    const matched = audits.map((same): { report: ReportRef; run?: StoredRun } => {
+      const report = same.find((r) => joined(stored, r)) ?? same[0];
+      return { report, run: joined(stored, report) };
+    });
+    const tooLarge = cap ? await overLimit(t, contract, matched.map((m) => m.run), cap) : null;
+    const kept = tooLarge ? matched.slice(matched.length - tooLarge.fit) : matched;
+    const found = kept.flatMap((m) => (m.run ? [m.run] : []));
+    // Audits without evidence cost no row, so they may fit where no evidence does: then none fits.
+    const refusal = tooLarge && !found.length ? { ...tooLarge, fit: 0 } : null;
+    if (refusal) await cap!.refused?.(t, contract, matched.flatMap((m) => (m.run ? [m.run] : [])));
+    const evidence = await load(t, contract, found);
+    return { kept, evidence, tooLarge: refusal };
+  });
+  const runs = read.kept.map(({ report, run }): RunFacts => {
+    if (!run) return { runId: report.runId, ...unstored(report, states) };
+    return { runId: report.runId, state: 'ingested', evidence: read.evidence.get(run.e)! };
+  });
+  // A refusal reads nothing, so it leaves nothing out of what it read: the counts are all in `tooLarge`.
+  return read.tooLarge ? { runs, leftOut: 0, tooLarge: read.tooLarge } : { runs, leftOut: audits.length - read.kept.length };
 }

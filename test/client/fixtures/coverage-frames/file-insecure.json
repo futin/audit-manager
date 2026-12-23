@@ -1,0 +1,12 @@
+{
+  "frame": "file-insecure",
+  "view": "file",
+  "board": "CoverageFile",
+  "shows": "The board is open over plain HTTP: no picker.",
+  "themes": ["daylight"],
+  "extends": "file-read",
+  "run": "20261217T133200-6fbdf34",
+  "query": "",
+  "request": "answered",
+  "responses": {"source":{"state":"not-mounted"}}
+}

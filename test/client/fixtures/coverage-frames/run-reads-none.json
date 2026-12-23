@@ -1,0 +1,11 @@
+{
+  "frame": "run-reads-none",
+  "view": "run",
+  "board": "Run",
+  "shows": "A run with no evidence id: no reads tile.",
+  "themes": ["daylight"],
+  "run": "20261217T133200-6fbdf34",
+  "query": "",
+  "request": "none",
+  "responses": {}
+}

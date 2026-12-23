@@ -1,0 +1,12 @@
+{
+  "frame": "coverage-503-unavailable",
+  "view": "coverage",
+  "board": "Coverage",
+  "shows": "The database cannot be reached: 503.",
+  "themes": ["daylight"],
+  "run": null,
+  "query": "",
+  "request": "refused",
+  "error": {"status":503,"body":{"message":"The evidence database is unavailable. Retry once it is running.","code":"unavailable"}},
+  "responses": {}
+}

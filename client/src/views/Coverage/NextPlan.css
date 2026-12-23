@@ -1,0 +1,12 @@
+/* Next run (CoverageNext.dc.html). The pane, chips and table are Coverage.css's, the facts grid and notes Reads.css's. */
+.cv-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; list-style: none }
+.cv-tiles li { display: flex; flex-direction: column; gap: 6px; min-width: 0; background: var(--board); border-radius: 12px; padding: 12px }
+.cv-tiles b { font-size: 20px; line-height: 1.1; letter-spacing: -.01em }
+.cv-tiles span { font-size: 11.5px; color: var(--ink2) }
+.cv-tiles .z b { color: var(--ink3) }
+.cv-tiles .k { background: var(--ink); color: var(--strip) }
+.cv-tiles .k span { color: inherit }
+.cv-cmd { display: flex; align-items: center; gap: 10px; background: var(--ink); color: var(--strip); border-radius: 10px; padding: 10px 12px; min-width: 0 }
+.cv-cmd code { flex: 1; min-width: 0; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px }
+.cv-cmd button { flex: none; height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid currentColor;
+  background: transparent; color: inherit; font-family: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer }

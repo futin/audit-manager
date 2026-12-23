@@ -1,7 +1,8 @@
 import { Inject, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 
 import type {
-  CoverageFile, CoverageFiles, CoverageFilters, CoverageNext, CoverageRange, CoverageSource, CoverageSummary, RangeTooLarge
+  CoverageCurrent, CoverageFile, CoverageFiles, CoverageFilters, CoverageNext, CoverageRange, CoverageSource, CoverageSummary, CurrentFilesQuery,
+  RangeTooLarge
 } from '../../../shared/coverage';
 import { ERROR_CODES } from '../../../shared/errors';
 import { DbService } from '../db/db.service';
@@ -9,6 +10,7 @@ import { isReadTimeout, reason } from '../db/errors';
 import type { Sql } from '../db/sql';
 import { type EvidenceSchemaModule, SKILL, type Skill } from '../skill/skill';
 import { AGGREGATOR, type Aggregator } from './aggregator';
+import type { WindowFacts } from './current';
 import type { FilePageQuery } from './file';
 import type { FilesPageQuery } from './files';
 import { badFilter } from './filters';
@@ -19,7 +21,8 @@ import {
   countRows, evidenceRows, ofFile, previewInputs, RUNS_ONLY, runsPlannedFrom, storedFile, type StoredFile, type StoredRun
 } from './queries';
 import {
-  type Cap, type CoverageContext, type Load, type LocalLoop, packageStates, projectKeyOf, readFacts, roundsOf, type Size
+  type Cap, type CoverageContext, type Load, type LocalLoop, packageStates, projectKeyOf, readFacts, readWindow, type ReportRef, roundsOf, type Size,
+  type WindowContext
 } from './reader';
 import { type FileRow, isConfirmed, type SelectedFacts } from './signals';
 
@@ -62,6 +65,10 @@ const NO_FILE = {
   where: { files: 'false', decisions: 'false', assignments: 'false', event_files: 'false', spans: 'false', events: 'false' }, params: []
 };
 
+/** The rows about one file, when the selection holds the key's run; nothing about any file otherwise. */
+const oneFile = ({ e, fileId }: FilePageQuery): Load => (t, contract, runs) =>
+  evidenceRows(t, contract, runs, runs.some((r) => r.e === e) ? ofFile(contract, e, fileId) : NO_FILE);
+
 @Injectable()
 export class CoverageService {
   private readonly log = new Logger('CoverageService');
@@ -102,6 +109,49 @@ export class CoverageService {
     return summary;
   }
 
+  /** What has been read up to now: the newest deep audits added up, within the same row limit, gate and refusals as one run's reads. */
+  async current(context: WindowContext, signal?: AbortSignal): Promise<CoverageCurrent> {
+    const sql = this.database();
+    if (!sql) return { ...(await this.work(() => this.aggregator.current(this.emptyWindow(), signal))), ...UNSUPPORTED };
+    const facts = await this.window(sql, context, signal, evidenceRows, this.cap());
+    return this.work(() => this.aggregator.current(facts, signal));
+  }
+
+  async currentFiles(context: WindowContext, query: CurrentFilesQuery, signal?: AbortSignal): Promise<CoverageFiles> {
+    const sql = this.database();
+    if (!sql) return { ...(await this.work(() => this.aggregator.currentFiles(this.emptyWindow(), query, signal))), ...UNSUPPORTED };
+    const facts = await this.window(sql, context, signal, evidenceRows, this.cap());
+    const page = await this.work(() => this.aggregator.currentFiles(facts, query, signal));
+    return facts.tooLarge ? { ...page, ...tooLargeAnswer(facts.tooLarge) } : page;
+  }
+
+  /** The window is the one the summary adds up, so a key of an audit left out for size is as unknown as any other outside it. */
+  async currentFile(context: WindowContext, query: FilePageQuery, signal?: AbortSignal): Promise<CoverageFile> {
+    const sql = this.database();
+    if (!sql) return { ...unread(query), ...UNSUPPORTED };
+    const refusal = this.refusedFile(query);
+    const facts = await this.window(sql, context, signal, oneFile(query), { ...this.cap(), refused: refusal.refused });
+    if (facts.tooLarge) return refusal.answer(facts.tooLarge);
+    const found = await this.work(() => this.aggregator.currentFile(facts, query, signal));
+    if (!found) throw noSuchFile();
+    return found;
+  }
+
+  /**
+   * As `source`, for a version any audit of the window holds, from that audit's commit. It loads no evidence row, but the row limit still says which audits
+   * the window holds; where not even the newest fits it holds none, and every key is a 404.
+   */
+  async currentSource(context: WindowContext, key: { e: string; fileId: number }, signal?: AbortSignal): Promise<{ bytes: Uint8Array } | CoverageSource> {
+    const sql = this.database();
+    if (!sql) return { state: 'unsupported-schema', code: UNSUPPORTED.code };
+    const { load, stored } = this.storedAt(key);
+    const facts = await this.window(sql, context, signal, load, this.cap());
+    const run = facts.runs.find((r) => r.state === 'ingested' && r.evidence.run.e === key.e);
+    const file = stored();
+    if (!run || !file) throw noSuchFile();
+    return this.bytes(context, run.runId!, file, signal);
+  }
+
   async files(
     context: CoverageContext, range: CoverageRange, filters: CoverageFilters, query: FilesPageQuery, signal?: AbortSignal
   ): Promise<CoverageFiles> {
@@ -117,22 +167,11 @@ export class CoverageService {
   ): Promise<CoverageFile> {
     const sql = this.database();
     if (!sql) return { ...unread(query), ...UNSUPPORTED };
-    const load: Load = (t, contract, runs) =>
-      evidenceRows(t, contract, runs, runs.some((r) => r.e === query.e) ? ofFile(contract, query.e, query.fileId) : NO_FILE);
-    // Over the limit nothing is loaded, but a key that names nothing is still a 404: one record says whether it does, and gives the path.
-    let named: { path: string } | null = null;
-    const refused: Cap['refused'] = async (t, contract, runs) => {
-      if (runs.some((r) => r.e === query.e)) named = await storedFile(t, contract, query.e, query.fileId);
-      // The anchor's own key while the anchor has no evidence names a known run, with no path to give.
-      else if (context.reports.find((r) => r.runId === context.runId)!.evidenceId === query.e) named = { path: '' };
-    };
-    const facts = await this.facts(sql, context, range, signal, load, { ...this.cap(), refused });
-    if (facts.refused) {
-      // Assigned inside `refused`, which the compiler cannot follow.
-      const known = named as { path: string } | null;
-      if (!known) throw noSuchFile();
-      return { ...unread(query), ...tooLargeAnswer(facts.refused.tooLarge), path: known.path };
-    }
+    // The anchor's own key while the anchor has no evidence names a known run, with no path to give.
+    const anchorKey = context.reports.find((r) => r.runId === context.runId)!.evidenceId === query.e;
+    const refusal = this.refusedFile(query, anchorKey ? { path: '' } : null);
+    const facts = await this.facts(sql, context, range, signal, oneFile(query), { ...this.cap(), refused: refusal.refused });
+    if (facts.refused) return refusal.answer(facts.refused.tooLarge);
     const found = await this.work(() => this.aggregator.file(facts, filters, query, signal));
     return found ?? { ...unread(query), ...this.notIngested(context, facts, query.e) };
   }
@@ -146,24 +185,52 @@ export class CoverageService {
   ): Promise<{ bytes: Uint8Array } | CoverageSource> {
     const sql = this.database();
     if (!sql) return { state: 'unsupported-schema', code: UNSUPPORTED.code };
-    let file: StoredFile | null = null;
-    const load: Load = async (t, contract, runs) => {
-      if (runs.some((r) => r.e === key.e)) file = await storedFile(t, contract, key.e, key.fileId);
-      return evidenceRows(t, contract, runs, RUNS_ONLY);
-    };
+    const { load, stored } = this.storedAt(key);
     const facts = await this.facts(sql, context, range, signal, load);
     const run = facts.runs.find((r) => r.state === 'ingested' && r.evidence.run.e === key.e);
-    // Assigned inside `load`, which the compiler cannot follow.
-    const stored = file as StoredFile | null;
-    if (!run || !stored) {
+    const file = stored();
+    if (!run || !file) {
       const { status, code } = this.notIngested(context, facts, key.e);
       return code ? { state: status, code } : { state: status };
     }
+    return this.bytes(context, run.runId!, file, signal);
+  }
+
+  /**
+   * A one-file read over the row limit loads nothing, but a key that names nothing is still a 404: `refused` looks up the one record that says so and gives
+   * the path, `unseen` standing for it when the selection holds no evidence of the key's run; `answer` is for after the read.
+   */
+  private refusedFile(query: FilePageQuery, unseen: { path: string } | null = null) {
+    let named = unseen;
+    const refused: Cap['refused'] = async (t, contract, runs) => {
+      if (runs.some((r) => r.e === query.e)) named = await storedFile(t, contract, query.e, query.fileId);
+    };
+    const answer = (tooLarge: RangeTooLarge): CoverageFile => {
+      if (!named) throw noSuchFile();
+      return { ...unread(query), ...tooLargeAnswer(tooLarge), path: named.path };
+    };
+    return { refused, answer };
+  }
+
+  /** A load of no evidence row that looks up the key's file record when the selection holds its run; `stored` answers it once the read is over. */
+  private storedAt({ e, fileId }: { e: string; fileId: number }) {
+    let file: StoredFile | null = null;
+    const load: Load = async (t, contract, runs) => {
+      if (runs.some((r) => r.e === e)) file = await storedFile(t, contract, e, fileId);
+      return evidenceRows(t, contract, runs, RUNS_ONLY);
+    };
+    return { load, stored: () => file };
+  }
+
+  /** The stored bytes of a version, read at the commit of the report of the run that holds it. */
+  private async bytes(
+    { repo, reports }: { repo: string; reports: ReportRef[] }, runId: string, stored: StoredFile, signal?: AbortSignal
+  ): Promise<{ bytes: Uint8Array } | CoverageSource> {
     // A version whose bytes were never confirmed has nothing they could be shown to match.
     if (!isConfirmed(stored as FileRow)) return { state: 'mismatch' };
-    const { commit } = context.reports.find((r) => r.runId === run.runId)!;
+    const { commit } = reports.find((r) => r.runId === runId)!;
     if (!commit) return { state: 'commit-missing' };
-    const request = { repoRoot: context.repo, commit, relPath: stored.path, expected: { sha256: stored.byte_sha256! } };
+    const request = { repoRoot: repo, commit, relPath: stored.path, expected: { sha256: stored.byte_sha256! } };
     const result = await this.work(() => this.aggregator.source(request, signal));
     if ('bytes' in result) return result;
     if (result.state === 'busy') throw new ServiceUnavailableException({ message: SLOW_SOURCE, code: 'busy' });
@@ -223,6 +290,22 @@ export class CoverageService {
       if (run) return { runId: report.runId, run };
     }
     return null;
+  }
+
+  /** The dimensions current coverage lists: all but those a script measures without reading. */
+  private dims(): string[] {
+    return this.skill.DIMENSIONS.filter((d) => !this.skill.SCRIPT_DIMENSIONS.includes(d));
+  }
+
+  private emptyWindow(): WindowFacts {
+    return { runs: [], leftOut: 0, dims: this.dims() };
+  }
+
+  /** The window's facts, read for one request. */
+  private async window(sql: Sql, context: WindowContext, signal?: AbortSignal, load?: Load, cap?: Cap): Promise<WindowFacts> {
+    const states = packageStates(context.home, this.skill.evidence);
+    const window = await this.read(sql, (s) => readWindow(s, context, states, load, cap), signal);
+    return { ...window, dims: this.dims() };
   }
 
   private cap(size?: Size): Cap {

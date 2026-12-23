@@ -1,0 +1,24 @@
+{
+  "frame": "coverage-too-large",
+  "view": "coverage",
+  "board": "Coverage",
+  "shows": "Not even the newest audit fits.",
+  "themes": ["daylight"],
+  "run": null,
+  "query": "",
+  "request": "answered",
+  "responses": {
+    "current": {
+      "status": "range-too-large",
+      "code": "range-too-large",
+      "newestRunId": null,
+      "runs": {"included":[],"missing":[]},
+      "leftOut": 0,
+      "totals": null,
+      "dimensions": [],
+      "signals": {"missing_evidence":0,"stuck":0,"reassigned_unchanged":0},
+      "preview": null,
+      "tooLarge": {"rows":201004,"limit":200000,"runs":10,"fit":0}
+    }
+  }
+}

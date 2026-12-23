@@ -1,0 +1,11 @@
+{
+  "frame": "reads-summary-only",
+  "view": "reads",
+  "board": "RunReads",
+  "shows": "A link to a quick or imported run.",
+  "themes": ["daylight"],
+  "run": "20261215T100300-7be19d2",
+  "query": "",
+  "request": "none",
+  "responses": {}
+}

@@ -1,0 +1,12 @@
+{
+  "frame": "coverage-503-busy",
+  "view": "coverage",
+  "board": "Coverage",
+  "shows": "The database is busy: 503.",
+  "themes": ["daylight"],
+  "run": null,
+  "query": "",
+  "request": "refused",
+  "error": {"status":503,"body":{"message":"The evidence database did not answer in time. Retry shortly.","code":"busy"}},
+  "responses": {}
+}

@@ -205,7 +205,7 @@ describe('a missed assignment beside a correctly classified sample', () => {
 
     // The sample is of the version read before, so it also counts as reassigned unchanged, with the sample as its cause.
     const again = (await answer<CoverageFiles>(repo, runId(1), '/files?signal=reassigned_unchanged')).items;
-    expect(again.map((i) => [i.path, i.signalReason])).toEqual([['src/a.js', 'sample']]);
+    expect(again.map((i) => [i.path, i.signalReason, i.signalCause, i.signalUnits])).toEqual([['src/a.js', 'sample', null, expect.any(Number)]]);
 
     const [sample] = (await answer<CoverageFiles>(repo, runId(1), '/files?q=a.js')).items;
     expect(sample).toMatchObject({

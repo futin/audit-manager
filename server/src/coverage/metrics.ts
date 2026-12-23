@@ -119,7 +119,7 @@ function effort(map: Map<string, Reads>): Effort {
 // ---- summary --------------------------------------------------------------------------------------------------------------------------------------
 
 /** Whether everything the selection should have shown is there: every run, expected shard and selected agent, with a whole trace. */
-function isComplete(runs: RunFacts[], filters: CoverageFilters): boolean {
+export function isComplete(runs: RunFacts[], filters: CoverageFilters): boolean {
   return runs.every((run) => {
     if (run.state !== 'ingested') return false;
     const rows = run.evidence;
@@ -295,7 +295,8 @@ export function previewOf(rows: EvidenceRows): PreviewSummary {
   return {
     status: rows.run.preview_status,
     reasons,
-    totals: available ? totals : null, files: available ? next.filter(isPicked).length : null, shards: available ? shards : null,
+    totals: available ? totals : null, files: available ? new Set(next.filter(isPicked).map((d) => d.file_id)).size : null,
+    shards: available ? shards : null,
   };
 }
 
