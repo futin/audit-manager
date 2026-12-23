@@ -70,7 +70,8 @@ bodies, and may disagree with the plan in the task report. Size remarks are soft
   - Chores: `Test gaps: x`, `Cover five gaps`, `Docs drift: x` are listed; `Test suites flood CI`, `Tests leak dirs`, `docs-sync crashes on x` and `Coverage
     credits reads` stay entries.
   - `trimSection`: a 5,000-character section with a 300-character opening paragraph and five items at limit 600 → the first 200 of the paragraph and the start
-    of all five items, at most 600 in all. A short section is unchanged.
+    of all five items, at most 600 in all. At limit 250 the pieces
+    keep their sizes and the end is cut. A short section is unchanged.
   - Review Focus 1, 2 and 3.
 - [ ] **Step 2:** `node --test skills/recurring/test/history.test.mjs` fails because the module is missing.
 - [ ] **Step 3:** Implement. One fence-aware pass over a body gives its `## ` sections; both texts, the files and the `_From` line use it.
@@ -93,12 +94,13 @@ rejected, fixed, since }, overBudget }`, and the CLI in the spec.
   entry show as `PRs 145, 151`. A missing cause or an empty file list leaves its line out.
 - Stdout lines: `repo: <slug>`, `entries: <n>`, `chores: <n> test-gap, <n> docs-drift`, `range: <date> to <date>`, `lines: <n>`, `not covered: <reasons joined
   by "; ">` or `not covered: nothing`, `filing: github` or `filing: print only`. With no entries the range line reads `range: none`.
-- The `--out` file is written only after both fetches parsed. A directory that does not exist is exit 2.
+- The `--out` file is written only after both fetches parsed. A path that cannot be written is exit 2.
 
 - [ ] **Step 1: Write the failing tests.** Budget cases call `renderDigest`; the rest spawn the CLI with a fake `gh` first on `PATH` in a temporary git repo:
   - Under budget → limit 600, nothing dropped. Slightly over → 400, then 250, nothing dropped. Far over → rejected go first, then the oldest `fixed` date first,
     with exact counts. Open entries alone over → all kept, `overBudget` true.
-  - `--since 2026-12-10`: entries fixed or closed on 12-09 go; on 12-10 stay; an open one from 11-01 stays.
+    - `--since 2026-12-10`: entries fixed on 12-09, and rejected ones closed on 12-09, go; on 12-10 both stay; an open one from 11-01 stays. The number left out
+    shows under `not covered`.
   - The rendered block for each state, compared as exact text. Review Focus 4.
   - A full run: exit 0, exact stdout, the file present, and the recorded `gh` arguments.
   - 1,000 issues → `not covered` names the truncated issues; 999 → it does not. The same for PRs.
