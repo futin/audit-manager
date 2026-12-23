@@ -171,6 +171,22 @@ test("dependents: importer, paired test, doc naming the file — cross-dimension
   assert.ok(!s.dims.bugs.dependents.includes("src/d.ts"));
 });
 
+test("dependents: an importer that names a dotted file without its extension", () => {
+  const files = {
+    ...BASE,
+    "src/agents.client.ts": "export const client = 1;\n",
+    "src/agents.module.ts": 'import { client } from "./agents.client";\nexport const m = client;\n',
+  };
+  const { dir, head } = makeRepo(files);
+  const run = makeRunId(NOW, head);
+  const entries = cover(dir, Object.keys(files), ["bugs"], { run });
+  write(dir, { "src/agents.client.ts": "export const client = 2;\n" });
+  commitAll(dir);
+  const s = scopeOf(dir, ledgerOf({ [run]: { date: "2026-11-01", commit: head, dirty: false } }, entries), { dims: ["bugs"] });
+  assert.deepEqual(s.dims.bugs.changed, ["src/agents.client.ts"]);
+  assert.ok(s.dims.bugs.dependents.includes("src/agents.module.ts"), JSON.stringify(s.dims.bugs));
+});
+
 test("dependents: a doc naming a deleted file, and a doc naming a renamed-away file", () => {
   const files = { ...BASE, "src/gone.ts": "export const g = 1;\n", "docs/y.md": "Uses `src/gone.ts`.\n", "docs/ü file.md": "# u\n", "docs/z.md": "See [u](<ü file.md>).\n" };
   const { dir, head } = makeRepo(files);

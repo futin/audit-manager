@@ -212,6 +212,17 @@ test("boundary.crossImports finds both client->shared and server->shared hops", 
   assert.ok(crossImportCount >= 2);
 });
 
+test("boundary.crossImports scans a .jsx file and follows a dotted specifier", () => {
+  const { dir } = makeTmpRepo({
+    mutate: (d) => {
+      fs.writeFileSync(path.join(d, "client", "Card.jsx"), 'import { theme } from "../shared/theme.client";\n');
+      fs.writeFileSync(path.join(d, "shared", "theme.client.ts"), "export const theme = {};\n");
+    },
+  });
+  const edges = runCensus(dir).boundary.crossImports.filter((c) => c.from === "client/Card.jsx");
+  assert.deepEqual(edges, [{ from: "client/Card.jsx", to: "shared/theme.client.ts" }]);
+});
+
 test("db.deps includes pg and excludes react", () => {
   const { dir } = makeTmpRepo();
   const census = runCensus(dir);
@@ -1857,6 +1868,16 @@ test("resolveRelativeImport tries the path as written, then each extension, then
   assert.equal(resolveRelativeImport("src/main.ts", "./lib", files), "src/lib/index.ts");
   assert.equal(resolveRelativeImport("src/deep/x.ts", "../views", files), "src/views/index.tsx");
   assert.equal(resolveRelativeImport("src/main.ts", "./missing", files), null);
+});
+
+test("resolveRelativeImport keeps a dotted name whole and maps only an emitted .js or .jsx extension", () => {
+  const resolve = (specifier, ...files) => resolveRelativeImport("src/main.ts", specifier, new Set(files));
+  assert.equal(resolve("./agents.client", "src/agents.client.ts"), "src/agents.client.ts");
+  assert.equal(resolve("./ingest.module", "src/ingest.ts", "src/ingest.module.ts"), "src/ingest.module.ts");
+  assert.equal(resolve("./Card", "src/Card.jsx"), "src/Card.jsx");
+  assert.equal(resolve("./Card.jsx", "src/Card.tsx"), "src/Card.tsx");
+  assert.equal(resolve("./both.js", "src/both.js", "src/both.ts"), "src/both.js");
+  assert.equal(resolve("./db.module", "src/db/module.ts"), null);
 });
 
 // ---- the private inventory (audit-observability): onInventory and --inventory-out ------------------------------------------------------------------
