@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CoverageFiles, FileRow } from '../../../../shared/coverage';
+import type { CoverageFiles, CoverageSummary, FileRow } from '../../../../shared/coverage';
 import { isReadable } from '../../hooks/useCoverage';
 import { getJson } from '../../lib/api';
 import { matchSource, readFromFolder } from './local-source';
@@ -20,17 +20,20 @@ const directoryPicker = () => (window as unknown as { showDirectoryPicker?: Dire
 /** As many audits as current coverage adds up: its file page can open a version of any of them, and of no older one. */
 const WINDOW = 10;
 
-/** Where the stored versions of a path are listed: the files of the newest `last` audits. `audits` is how many deep ones the repo has. */
-export type Versions = { url(last: number, offset: number): string; audits: number };
+/**
+ * Where the newest `last` audits are asked about: the stored versions of a path, and which audits have no evidence. `audits` is how many deep ones the repo
+ * has.
+ */
+export type Versions = { files(last: number, offset: number): string; summary(last: number): string; audits: number };
 
 /** The listed version of `path` holding these bytes; else `differs` when every stored version was seen, `unchecked` when not. */
-async function otherVersion(path: string, digest: string, { url, audits }: Versions, signal: AbortSignal): Promise<FileRow | 'differs' | 'unchecked'> {
+async function otherVersion(path: string, digest: string, { files, summary, audits }: Versions, signal: AbortSignal): Promise<FileRow | 'differs' | 'unchecked'> {
   let last = WINDOW;
   let offset = 0;
   let whole = audits <= WINDOW;
   // Ends on an aborted lookup too: getJson refuses the next request.
   for (;;) {
-    const list = await getJson<CoverageFiles>(url(last, offset), { signal });
+    const list = await getJson<CoverageFiles>(files(last, offset), { signal });
     if (list.status === 'range-too-large') {
       const fit = list.tooLarge?.fit ?? 0;
       // Once: the newest audits that fit are the ones current coverage keeps. The older ones go unseen.
@@ -45,7 +48,13 @@ async function otherVersion(path: string, digest: string, { url, audits }: Versi
     offset += list.items.length;
     // Sorted by path: nothing of this one follows a later one.
     const final = list.items[list.items.length - 1];
-    if (offset >= list.total || (final && final.path > path)) return whole ? 'differs' : 'unchecked';
+    if (offset >= list.total || (final && final.path > path)) {
+      if (!whole) return 'unchecked';
+      if (list.status === 'ok') return 'differs';
+      // `partial` is also an audit without evidence: it read files, in versions nobody knows. The files answer does not say which of the two it is.
+      const range = await getJson<CoverageSummary>(summary(last), { signal });
+      return isReadable(range.status) && !range.runs.missing.length ? 'differs' : 'unchecked';
+    }
     if (!final) break;
   }
   return 'unchecked';

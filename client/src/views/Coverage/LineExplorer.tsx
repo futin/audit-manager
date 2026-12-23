@@ -111,12 +111,11 @@ function Viewer({ rowId, runId, filters, at, href, runs, commit, refresh, today,
   // Every stored version of this path, seen from the repo's newest deep audit, whichever audit this page is on. `runs` is oldest first.
   const deep = runs.filter((r) => r.tier === 'deep' && !r.imported);
   const newest = deep[deep.length - 1]?.runId ?? runId ?? '';
+  const range = `/api/rows/${encodeURIComponent(rowId)}/coverage/${encodeURIComponent(newest)}`;
   const local = useLocalSource(file.path, uncertain ? null : file.version, {
     audits: deep.length,
-    url: (last, offset) =>
-      `/api/rows/${encodeURIComponent(rowId)}/coverage/${encodeURIComponent(newest)}/files${queryString({
-        q: file.path, versions: 'all', last, sort: 'path', limit: 250, offset: offset || undefined
-      })}`
+    files: (last, offset) => `${range}/files${queryString({ q: file.path, versions: 'all', last, sort: 'path', limit: 250, offset: offset || undefined })}`,
+    summary: (last) => `${range}${queryString({ versions: 'all', last })}`
   });
   // Only where the server answered with no code: an answer of its own replaces the reader's copy.
   const pickable = source.answer !== null && !('text' in source.answer) && PICKABLE.has(source.answer.state);

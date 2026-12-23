@@ -727,6 +727,29 @@ describe('the reader’s own copy', () => {
     await says(UNCHECKED);
   });
 
+  /** A files answer that is `partial`, and the summary of the range asked, which names the audits without evidence. */
+  const partly = (items: Item[], missing: object[]) => (url: string) => {
+    if (url.includes('/files?')) return answerOf(items, { status: 'partial' });
+    return url.includes('?versions=all&last=') ? ok({ status: 'partial', code: null, runs: { included: [RUN], missing } }) : undefined;
+  };
+  const LOST = { runId: '20261216T081000-b81c2e0', round: null, file: null, state: 'missing', code: null };
+
+  it.each([
+    ['an audit of the range has no evidence', [LOST], UNCHECKED],
+    ['only a shard of one has no transcript', [], DIFFERS]
+  ])('says what it knows when %s', async (_, missing, words) => {
+    const api = fromReads(copyFrame(), '', { answer: partly([], missing) });
+    await pickOther();
+    await says(words);
+    expect(api.urls()).toContain(`/api/rows/${ID}/coverage/${RUN}?versions=all&last=10`);
+  });
+
+  it('offers a version the audits with evidence hold, whatever the others lack', async () => {
+    fromReads(copyFrame(), '', { answer: partly([{ path: PATH, version: sha('older\n'), fileKey: OTHER }], [LOST]) });
+    await pickOther();
+    expect(await screen.findByRole('link', { name: /Open version/ })).toBeInTheDocument();
+  });
+
   it('asks once more for the audits that fit the row limit, and does not claim to have seen all', async () => {
     const tooLarge = { rows: 3, limit: 2, runs: 10, fit: 3 };
     const answer = (items: Item[]) => (url: string) =>
