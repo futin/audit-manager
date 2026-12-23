@@ -3,7 +3,7 @@
 No `paths:` frontmatter on purpose: a design session starts before any file is touched, so this rule must load in every session.
 
 - **The canvas:** Design canvas "Audit Manager" — https://claude.ai/artifact/73RHR3qiY4fdzt16HzYzbD (private to the owner's claude.ai account).
-  Every audit-manager UI mock lives there. Read it (`Artifact` `action: "read"`) and its `project/canvas.json` before mocking; never create a
+  Every audit-manager UI mock lives there. Read it and its `project/canvas.json` with this session's artifact tools before mocking; never create a
   second canvas.
 - **Only the latest design, never versions side by side.** The canvas has one page, `Audit board — current`, with one board per view (Main, State, StateRunModal,
   Run, RunFinding, RunReads, Trends, Coverage, CoverageFile, CoverageNext, Settings, Pickers). A design round edits those boards in place; a new view gets a new
