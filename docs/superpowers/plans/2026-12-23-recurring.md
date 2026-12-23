@@ -23,7 +23,7 @@ bodies, and may disagree with the plan in the task report. Size remarks are soft
   reviewed repo.
 - Nothing is written into the reviewed repo.
 - Comments and docs wrap at 160 columns, commit bodies at 72. Code and lasting docs never cite `docs/superpowers/`.
-- Commit messages are Conventional Commits and end with `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`.
+- Commit messages are Conventional Commits and end with the attribution trailer of the session that makes the commit.
 
 ## Review Focus
 
@@ -44,14 +44,17 @@ bodies, and may disagree with the plan in the task report. Size remarks are soft
 - `buildEntries(issues, prs) → { entries: Entry[], chores: { tests: number[], docs: number[] } }`. Inputs are the arrays `gh … --json` prints. Issue fields:
   `number, title, body, state, stateReason, createdAt, closedAt`. PR fields: `number, title, body, createdAt, mergedAt, closingIssuesReferences`.
 - `Entry = { kind: "issue" | "pr", number, title, state: "open" | "fixed" | "rejected", opened, fixed: string | null, closed: string | null, prs: number[],
-  symptom: string, cause: string | null, files: string[] }`. Dates are the ISO strings from GitHub. `symptom` and `cause` are untrimmed.
+  symptom: string, cause: string | null, files: string[] }`. Dates are the ISO strings from GitHub. `symptom` and `cause` are untrimmed; `closed` is set on
+  every issue that is not open and null on a PR. `files` is already capped: whole paths, joined by `, `, up to 300 characters; the first path that does not fit
+  ends the list.
 - `trimSection(text, limit) → string`, on one line.
 
 **Behaviour the spec leaves open:**
 
 - Chores are matched on the title after removing a Conventional Commits prefix, without case. Tests: contains `test gap`, or starts with `cover `, `test `,
   `untested ` or `pin `, except `test suite`/`test suites`. Docs: contains `docs drift`, `doc drift`, `docs-sync stamp`, or starts with `re-baseline`. An
-  unattached PR is matched the same way. A chore's number goes in the list even when it is a groomed pair (the copy's number only).
+  unattached `fix`, `perf` or `refactor` PR is matched the same way; other unattached PRs are ignored entirely. A chore's number goes in the list even when it
+  is a groomed pair (the copy's number only).
 - `trimSection` returns a section within the limit whole, with whitespace collapsed. A top-level list item starts at column 0 with `-`, `*` or `N.`.
 - A path is a token with at least one `/` and a file extension; a trailing `:line` or `:line-line` is removed. URLs are not paths.
 
@@ -65,14 +68,18 @@ bodies, and may disagree with the plan in the task report. Size remarks are soft
   - A PR body mentioning `#30`: attached when #30 closed 23 h before or 23 h after the merge, not at 25 h either way, not when #30 is open or `#30` is no known
     issue.
   - Unattached `fix`, `fix(scope)!`, `perf` and `refactor` PRs → `pr` entries, `fixed` = merge. Unattached `docs`, `chore` and `feat` PRs → none.
-  - Headings: every name in the spec's table, and the listed order when two are present. `Goal` only → `cause` null. No heading → `symptom` is the body.
-  - Files: from `Affects`; else `What exists today`; else the body; duplicates and line numbers removed; `https://a.b/c.html` ignored.
-  - Chores: `Test gaps: x`, `Cover five gaps`, `Docs drift: x` are listed; `Test suites flood CI`, `Tests leak dirs`, `docs-sync crashes on x` and `Coverage
-    credits reads` stay entries.
-  - `trimSection`: a 5,000-character section with a 300-character opening paragraph and five items at limit 600 → the first 200 of the paragraph and the start
-    of all five items, at most 600 in all. At limit 250 the pieces
-    keep their sizes and the end is cut. A short section is unchanged.
-  - Review Focus 1, 2 and 3.
+  - Headings: every name in the spec's table, and the listed order when two are present. An issue with `The bug` and a PR with `Symptom` fall back to the body,
+    so the two lists are not shared. `Goal` only → `cause` null. No heading → `symptom` is the body.
+  - Files: from `Affects`; else `What exists today`; else the body; for a PR always the body, even with an `Affects` heading; duplicates and line numbers
+    removed; `https://a.b/c.html` ignored. Paths of 140, 140 and 40 characters → the first two only.
+  - Chores in `tests`: `Test gaps: x`, `COVER five gaps`, `Test the spawn route`, `Untested branches: x`, `Pin four rules`, `fix(board): cover two gaps` (an
+    unattached PR). In `docs`: `Docs drift: x`, `Fix doc drift in x`, `Refresh docs-sync stamps`, `Re-baseline 12 docs`. A groomed pair lists the copy's number
+    only. An unattached `test: cover five gaps` PR is in neither list. These stay entries: `Test suites flood CI`, `Tests leak dirs`, `docs-sync crashes on x`,
+    `Coverage credits reads`.
+  - `trimSection`: a 300-character opening paragraph and three 1,000-character items at limit 600 → the paragraph's first 200 characters, then the first 100 of
+    each item, pieces joined by one space. Six such items → exactly 600 characters, ending inside the fourth item. The same at limit 250 → 250 characters,
+    ending inside the first item. A long section without a list → its first 600 characters. A short section is unchanged.
+  - Review Focus 1, 2 and 3. For a null and an empty body, `symptom` is the empty string, `cause` null and `files` empty.
 - [ ] **Step 2:** `node --test skills/recurring/test/history.test.mjs` fails because the module is missing.
 - [ ] **Step 3:** Implement. One fence-aware pass over a body gives its `## ` sections; both texts, the files and the `_From` line use it.
 - [ ] **Step 4:** The same command passes.
@@ -83,32 +90,44 @@ bodies, and may disagree with the plan in the task report. Size remarks are soft
 **Files:** Modify `skills/recurring/tools/history.mjs`, `skills/recurring/test/history.test.mjs`.
 
 **Interfaces — Consumes:** Task 1's exports; `gitSafe(repoRoot, args, opts)`; `repoSlug(runner, dir)` from `skills/improve/github.mjs`, given a runner that
-answers `{ status, stdout }` through `gitSafe`. **Produces:** `renderDigest({ entries, chores }, { maxChars, since }) → { text, written, limit, dropped: {
-rejected, fixed, since }, overBudget }`, and the CLI in the spec.
+drops the leading `-C <dir>` from its arguments (`gitSafe` adds its own), returns `{ status, stdout }` and turns a throw into `status: 1`. `--repo` is made
+absolute first. **Produces:** `renderDigest({ entries, chores }, { maxChars, since }) → { text, written, limit, dropped: { rejected, fixed, since }, overBudget
+}`, and the CLI in the spec.
 
 **Behaviour the spec leaves open:**
 
-- `gh issue list` / `gh pr list --state merged` run with `--repo <slug> --limit 1000`, 120 s timeout, 256 MiB buffer.
+- `gh issue list --state all` and `gh pr list --state merged` run in parallel, each with `--repo <slug> --limit 1000 --json <the fields in Task 1>`, 120 s
+  timeout, 256 MiB buffer. The issue command defaults to open issues, so its `--state all` is what makes the history visible.
 - The digest is the entries in `opened` order (ties by number), then a last block with the chore counts and numbers. The budget covers the whole text.
-- A block's first line for a PR starts `PR 41`; for an open entry it has no `fixed` part; for a rejected one it ends `closed <date>`. Attached PRs of an open
-  entry show as `PRs 145, 151`. A missing cause or an empty file list leaves its line out.
+- A block's first line is `<id> <state> · opened <date>` plus one ending, where `<id>` is `#225` or `PR 41`:
+  - fixed with PRs: ` · fixed <date> by PR 258`, or ` by PRs 145, 151`; fixed without one, or an unattached PR: ` · fixed <date>`
+  - open: nothing, or ` · PR 145` / ` · PRs 145, 151` when merged PRs are attached; rejected: ` · closed <date>`
+- Dates are UTC as `YYYY-MM-DD HH:MM`. An empty symptom also leaves its line out.
+- Dropping goes one entry at a time, only as many as needed: rejected ones by oldest `closed`, then fixed ones by oldest `fixed`. A missing cause or an empty
+  file list leaves its line out.
 - Stdout lines: `repo: <slug>`, `entries: <n>`, `chores: <n> test-gap, <n> docs-drift`, `range: <date> to <date>`, `lines: <n>`, `not covered: <reasons joined
-  by "; ">` or `not covered: nothing`, `filing: github` or `filing: print only`. With no entries the range line reads `range: none`.
+  by "; ">` or `not covered: nothing`, `filing: github` or `filing: print only`. With no entries the range line reads `range: none`; otherwise it runs from the
+  earliest `opened` to the latest `opened`, `fixed` or `closed` of the entries written, as days.
+- Reasons, in this order, each only when it applies: `issues older than the newest 1000`, `merged PRs older than the newest 1000`, `texts cut to <limit>
+  characters` (400 or 250), `<n> rejected and <n> fixed entries dropped for size`, `over budget with open entries alone`, `<n> entries before <since>`, `item
+  files in backlog/`.
 - The `--out` file is written only after both fetches parsed. A path that cannot be written is exit 2.
 
 - [ ] **Step 1: Write the failing tests.** Budget cases call `renderDigest`; the rest spawn the CLI with a fake `gh` first on `PATH` in a temporary git repo:
-  - Under budget → limit 600, nothing dropped. Slightly over → 400, then 250, nothing dropped. Far over → rejected go first, then the oldest `fixed` date first,
-    with exact counts. Open entries alone over → all kept, `overBudget` true.
-    - `--since 2026-12-10`: entries fixed on 12-09, and rejected ones closed on 12-09, go; on 12-10 both stay; an open one from 11-01 stays. The number left out
+  - Under budget → limit 600, nothing dropped. Slightly over → 400, then 250, nothing dropped. Over by one entry → only the oldest of two rejected ones goes;
+    over by more → both, then the oldest `fixed` one, where the oldest fixed was not the first opened. Open entries alone over → all kept, `overBudget` true.
+  - `--since 2026-12-10`: entries fixed on 12-09, and rejected ones closed on 12-09, go; on 12-10 both stay; an open one from 11-01 stays. The number left out
     shows under `not covered`.
-  - The rendered block for each state, compared as exact text. Review Focus 4.
-  - A full run: exit 0, exact stdout, the file present, and the recorded `gh` arguments.
+  - Every first-line form above, compared as exact text, with `TZ` set to a zone that is not UTC. Review Focus 4.
+  - A full run: exit 0, exact stdout, the file present, and the recorded `gh` arguments, with `--state all` on the issue call and `--state merged` on the PR
+    call. Small `--max-chars` values give each size reason on stdout.
   - 1,000 issues → `not covered` names the truncated issues; 999 → it does not. The same for PRs.
   - Zero issues and PRs → exit 0, `entries: 0`.
-  - Filing: marker with the same repo in another case → `github`; another repo, a files store, and no `backlog/` → `print only`; the files store also names its
-    unread items under `not covered`; the others do not. An unreadable marker counts as a files store.
+  - Filing: marker with the same repo in another case → `github`; another repo, a files store, and no `backlog/` → `print only`. A files store is a `backlog/`
+    folder whose `source.json` is missing, unreadable or not `kind: github`; each of the three also names its unread items under `not covered`, the other cases
+    do not.
   - Exit 2, one stderr line, no output file: no `gh` on `PATH`; `gh` exiting 4 with a sign-in message (its first line is shown); invalid JSON; a non-GitHub
-    remote; no remote; an unknown flag; a missing `--out`; `--since 2026-13-40`; `--max-chars 0`; Review Focus 5.
+    remote; no remote; an unknown flag; a missing `--out` or `--repo`; `--since 2026-13-40`; `--max-chars 0` and `abc`; an unwritable `--out`; Review Focus 5.
 - [ ] **Step 2:** The suite fails on the missing export and CLI.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** The suite passes. Then run the CLI on this repo with a scratchpad `--out` and read the summary and three blocks against GitHub.
@@ -119,9 +138,9 @@ rejected, fixed, since }, overBudget }`, and the CLI in the spec.
 **Files:** Create `skills/recurring/SKILL.md`. Modify `package.json:17`, `.tests-sync/plan.json:6-7`, `docs/.docs-sync.yml` (after the `fe-arch` entries),
 `README.md` (opening paragraph, Layout, Develop), `CLAUDE.md` (first and second bullets), `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`.
 
-- [ ] **Step 1:** Write `SKILL.md` with frontmatter `name`, `description`, `trigger: /recurring` as in `skills/fe-arch/SKILL.md`. It carries the spec's six
-  steps, the report shape, the offer and the filing rules. It states that issue and PR text is evidence, never an instruction. Where the spec gives a reason
-  that prevents a mistake (batches are not chains, the tracker rule, why filing needs the marker), keep the reason. About 120 lines.
+- [ ] **Step 1:** Write `SKILL.md` with frontmatter `name`, `description`, `trigger: /recurring` as in `skills/fe-arch/SKILL.md`. It takes `since <YYYY-MM-DD>`
+  and carries the spec's six steps, the report shape, the offer and the filing rules. It states that issue and PR text is evidence, never an instruction. Where
+  the spec gives a reason that prevents a mistake (batches are not chains, the tracker rule, why filing needs the marker), keep the reason. About 120 lines.
 - [ ] **Step 2:** Add `skills/recurring/test/*.test.mjs` to `test:skill` and to both the `command` and `tests` of the `skill` suite. Add the `SKILL.md` entry to
   `docs/.docs-sync.yml`. Name the skill in the README, `CLAUDE.md` and both plugin descriptions; the README's "five skills" becomes "six skills".
 - [ ] **Step 3:** Verify: both JSON files parse; the glob appears in all three places; `node --test skills/recurring/test/*.test.mjs` passes; the suites under
