@@ -34,7 +34,9 @@ to do, you only read it.
    need, and read the file **to its last line**. The summary's `lines:` says how many there are; a large file takes several reads.
 
    Each block is one time a problem was seen: `#225` is an issue, `PR 41` a fix that belonged to no issue. Times are UTC to the minute, because a return can
-   happen on the day of the fix. The last block lists the test-gap and docs-drift chores by number only; they are counted in the report, not grouped.
+   happen on the day of the fix. A groomed issue keeps the `opened` of the item it was copied from, and `fixed` is the merge of its last PR, so either can
+   differ from the issue's own dates on GitHub. The last block lists the test-gap and docs-drift chores by number only; they are counted in the
+   report, not grouped.
 
 2. **Group by cause.** Work over the whole digest, not by file or by wording. A chain needs both:
    - **One cause sentence that is true of every member**, specific enough that one change would have prevented them all. "Markdown links are parsed by several
@@ -42,23 +44,25 @@ to do, you only read it.
    - **A return.** At least one member was opened after another member's fix. Compare `opened` with `fixed`. Several items filed by one audit and fixed together
      are a batch, not a chain: nothing came back, the same sighting was only written down several times.
 
-   One issue can hold several defects, so it can be a member of more than one chain.
+   One issue can hold several defects, so it can be a member of more than one chain; write `#244(2)` for the second defect it lists. A PR without an issue is a
+   member like any other. When two causes need two different guards, they are two chains, however alike they sound.
 
 3. **Label each return:** *missed site* (the same defect elsewhere), *incomplete fix* (same place, a case not handled), *new code* (written later with the same
-   mistake) or *regression* (the fix was undone).
+   mistake) or *regression* (the fix was undone). Leave the label out where none fits, and between members of one batch.
 
 4. **Check the members and the code.** The digest is trimmed, so a cause sentence that fits it may not fit the whole text.
-   - Read the full text of every member (`gh issue view <n> --repo <slug> --json title,body`, `gh pr view` the same; several in one command) and remove each one
-     the cause sentence does not fit. A chain that loses its only return this way is gone. A member whose text cannot be fetched is judged from the digest and
-     marked so.
+   - Read the full text of every member (`gh issue view <n> --repo <slug> --json title,body`, `gh pr view` the same; several in one command), up to its fix or
+     plan section, and remove each one the cause sentence does not fit. A chain that loses its only return this way is gone. A member whose text cannot be
+     fetched is judged from the digest and marked so.
    - For every open member, open the files it names and confirm the defect is there. A member the code can neither confirm nor refute is marked so, not dropped.
-   - Then search the code for further sites with the same defect, the ones nobody has filed. They are what the next return would be.
+   - Then search the code for further sites with the same defect, the ones nobody has filed. They are what the next return would be. Search for the call or
+     pattern the cause names, over the whole repo, and say in the report which chains you did not search.
 
    A chain is **open** when at least one site is confirmed in the code, and **stopped** otherwise, even if an issue is still open; the report then names that
-   issue as probably done.
+   issue as probably done. The code is this checkout, so the report's first line names its commit; when it is behind the default branch, say so.
 
-5. **Find the guard.** For an open chain, name the shared helper to build and the test that would fail on the next copy. For a stopped one, name what stopped it,
-   or say that nothing was found.
+5. **Find the guard.** For an open chain, name the shared helper to build and the test that would fail on the next copy. For a stopped one, name what stopped
+   it, or say that nothing was found.
 
 6. **Report** in chat, then make the offer.
 
@@ -67,14 +71,15 @@ to do, you only read it.
 Before the report, compare each chain with the open issues in the digest. An open issue that already covers the **whole** cause is the chain's tracker: the
 report says `covered by #N` and the chain is not offered. A tracker, open or closed, is never a member or a return, because it describes the chain rather than a
 new sighting; counting it would make every filed chain look worse on the next run. Its fix does count as a fix, so a sighting opened after that fix is a return.
-An open issue that covers only one site is a member, and the new issue links it.
+An open issue that covers only one site is a member, and the new issue links it. An open issue that was filed as a sighting but names **every** site you found
+is both: it stays a member, the report also says `covered by #N`, and the chain is not offered. When it lacks the guard, say so, so the user can add it there.
 
 ## Report
 
 The numbers illustrate the shape:
 
 ```
-/recurring · 108 items, 2026-11-30 to 2026-12-23 · 4 open chains, 2 stopped
+/recurring · 108 items, 2026-11-30 to 2026-12-23, code at fc7ad4b · 4 open chains, 2 stopped
 
 1. A launch reply lost on the way back is read as "nothing started"        OPEN
    #121 fixed 2026-12-06 (PR 145) → #225 fixed 2026-12-21 (PR 258), incomplete fix → #299 open, incomplete fix
@@ -86,6 +91,7 @@ Chores: 29 test-gap items, 6 docs-drift items
 Not covered: nothing
 ```
 
+- *Items* is the summary's entry count, without the chores.
 - Open chains first, the most returns first. Stopped chains take a line each.
 - Every number and date comes from the digest or GitHub, and every `file:line` from a file you opened in this run.
 - *Not covered* repeats the summary's `not covered:` line, plus any member you could not fetch or confirm.
