@@ -9,7 +9,7 @@ import type { NextFunction, Request, Response } from 'express';
 export const ALLOWED_HOST_SUFFIX = '.ts.net';
 
 /**
- * Whether a request's `Host` header names this machine, by the same rule Vite 5.4 applies to the web port: any IP literal, `localhost` and `*.localhost`, and
+ * Whether a request's `Host` header names this machine, by the same rule Vite applies to the web port: any IP literal, `localhost` and `*.localhost`, and
  * any name under `ALLOWED_HOST_SUFFIX` (or the suffix itself, as Vite's leading-dot form allows). An IP literal can never be the result of DNS rebinding — the
  * attacker's page is addressed by a name — so the check refuses every other name, an empty header and a missing one.
  */
