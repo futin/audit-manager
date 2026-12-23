@@ -25,7 +25,7 @@ export default defineConfig({
     // Never reachable off this machine except through `pnpm run tailnet`; compose sets WEB_HOST=0.0.0.0 inside the container, where the host side still
     // publishes the port on 127.0.0.1 only.
     host: process.env.WEB_HOST || '127.0.0.1',
-    // Vite 5.4.12+ rejects any request whose Host header it does not recognise, and a tailnet name is not one it recognises. The suffix form covers every
+    // Vite rejects any request whose Host header it does not recognise, and a tailnet name is not one it recognises. The suffix form covers every
     // node on the tailnet and survives a machine rename; narrower than `true`, which would accept any Host at all.
     allowedHosts: ['.ts.net'],
     // Never `xfwd: true`: the API reads X-Forwarded-For as "came over the tailnet" and refuses every write carrying it (`tailnetWriteGuard`, host-guard.ts),
