@@ -10,7 +10,7 @@ import { LAUNCH_SCHEMA, launchFile, newLaunchId, readLaunch, updateLaunch, write
 import { lastLine } from "./loop-errors.mjs";
 import { SCHEMA, amHome, createLoop, findLoops, isRunning, loopDir, newLoopId, readLoop, writeLoop } from "./loop-state.mjs";
 import { preflight, preflightMeasure } from "./preflight.mjs";
-import { asyncRunner, realInstall, realRunner, realSpawnSession } from "./process.mjs";
+import { asyncRunner, realInstall, realRunner, realSpawnSession, reapSession } from "./process.mjs";
 import { applyPrune, planPrune } from "./prune.mjs";
 import { parseRequest } from "./request.mjs";
 import { readMeasure } from "./round.mjs";
@@ -234,7 +234,7 @@ export async function cliMain(argv, deps) {
   }
 
   // abandon of a dead loop: the loop ends `stopped`; no branch, PR or worktree is touched.
-  return writeStopped(dir, d.loop, "abandoned", { log, now });
+  return writeStopped(dir, d.loop, "abandoned", { kill, log, error, now });
 }
 
 /** The default branch's name and `origin/<default>`'s commit, fetched first; `{ error }` (one line) when either is unknown. */
@@ -346,11 +346,15 @@ async function measureCli(sub, { v, pos, home, runner, kill, spawnDriver, self, 
   return 0;
 }
 
-/** Ends `loop` `stopped` with `what` and the kept worktree as its reason, and says so. */
-function writeStopped(dir, loop, what, { log, now }) {
+/** Ends `loop` `stopped`, and the session its driver left running, with `what`, the kept worktree and the session killed as its reason; and says so. */
+async function writeStopped(dir, loop, what, { kill, log, error, now }) {
+  const sessionPid = loop.step?.sessionPid;
+  const reaped = await reapSession(loop, { kill });
+  if (reaped === "foreign") error(`process group ${sessionPid} is not this loop's session: left running`);
   const wt = path.join(dir, `wt-r${loop.step?.round ?? loop.rounds.length + 1}`);
   loop.outcome = "stopped";
   loop.reason = fs.existsSync(wt) ? `${what}; worktree kept at ${wt}` : `${what}; no worktree`;
+  if (reaped === "killed") loop.reason += `; orphaned session ${sessionPid} killed`;
   loop.status = "done";
   delete loop.step;
   loop.endedAt = new Date(now()).toISOString();
@@ -380,5 +384,5 @@ async function stopRunning(dir, loop, { kill, sleep, waitMs, log, error, now }) 
   const what = isRunning(base, { kill })
     ? `abandoned while running; the driver (pid ${loop.pid}) did not answer SIGTERM within ${waitMs / 1000} s`
     : "abandoned while running; the driver exited without recording an outcome";
-  return writeStopped(dir, base, what, { log, now });
+  return writeStopped(dir, base, what, { kill, log, error, now });
 }

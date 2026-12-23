@@ -47,10 +47,13 @@ export function validateLoop(loop) {
   }
   if (!STATUSES.includes(loop.status)) errors.push(`status must be one of ${STATUSES.join(", ")}`);
   if (!Array.isArray(loop.rounds)) errors.push("rounds must be an array");
-  // Optional, absent from files an older driver wrote: the heartbeat, the stop command, the session the driver is waiting on.
+  // Optional, absent from files an older driver wrote: the heartbeat, the stop command, the session the driver is waiting on and its process group.
   if (loop.beat !== undefined && typeof loop.beat !== "string") errors.push("beat must be an ISO time string");
   if (loop.stopCommand !== undefined && typeof loop.stopCommand !== "string") errors.push("stopCommand must be a string");
   if (loop.step?.session !== undefined && typeof loop.step.session !== "string") errors.push("step.session must be a string");
+  // Above 1: a signal to group 1 would be `kill(-1)`, every process there is.
+  const sessionPid = loop.step?.sessionPid;
+  if (sessionPid !== undefined && (!Number.isInteger(sessionPid) || sessionPid <= 1)) errors.push("step.sessionPid must be an integer above 1");
   if (loop.step?.auditSession !== undefined && typeof loop.step.auditSession !== "string") errors.push("step.auditSession must be a string");
   return errors;
 }

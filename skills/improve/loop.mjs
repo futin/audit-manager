@@ -16,7 +16,8 @@
 // Library: runLoop({ dir, runner, spawnSession, install, now, sleep }) — every side effect injected; cliMain(argv, deps) — the CLI, injectable too.
 // This file is the entry point and the dispatcher; the rest lives beside it, one module each:
 //   loop-errors.mjs   Halt, Limited and the small pure helpers
-//   process.mjs       runners, the dependency install, the headless session spawn, killSessions, sessionEnd
+//   process.mjs       runners, the dependency install, the headless session spawn, killSessions, reapSession, sessionEnd
+//   session-guard.mjs the process a headless session runs under: ends the session when the driver is gone
 //   loop-context.mjs  makeContext: the state and primitives the steps share
 //   loop-steps.mjs    the resumable PR steps: land, reconcile, CI fix, resolve, the post-merge repair
 //   loop-round.mjs    one round (playRound), the Measure path, the usage-limit wait, cleanup
@@ -31,7 +32,7 @@ import { makeContext } from "./loop-context.mjs";
 import { Halt, Limited, fail } from "./loop-errors.mjs";
 import { cleanup, playRound, reasonOf, runMeasure, waitOutLimit } from "./loop-round.mjs";
 import { readLoop } from "./loop-state.mjs";
-import { TIMEOUTS, killSessions } from "./process.mjs";
+import { TIMEOUTS, killSessions, reapSession } from "./process.mjs";
 import { afterRound } from "./stop.mjs";
 
 const SELF = fileURLToPath(import.meta.url);
@@ -83,9 +84,15 @@ export async function runLoop(o) {
   };
 
   loop.pid = pid;
-  // A resumed loop's step may name the session of the driver that died, or the usage-limit wait it died in (the replay runs at once).
+  // A resumed loop's step may name the session of the driver that died, or the usage-limit wait it died in (the replay runs at once). That session may still
+  // be running: it is ended here, before any step resets the worktree it writes to or spawns a second one there.
   if (loop.step) {
+    const { sessionPid } = loop.step;
+    const reaped = await reapSession(loop);
+    if (reaped === "killed") ctx.warn(`orphaned session ${sessionPid} killed`);
+    if (reaped === "foreign") ctx.warn(`process group ${sessionPid} is not this loop's session: left running`);
     delete loop.step.session;
+    delete loop.step.sessionPid;
     delete loop.step.waitUntil;
   }
   ctx.save();

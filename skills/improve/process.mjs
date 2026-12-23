@@ -1,9 +1,10 @@
 // process.mjs — the /improve driver's process plumbing: the `git`/`gh` runners (sync and async, each call killed at a timeout), the dependency install,
-// the headless `claude -p` session spawn, `killSessions`, which ends every running call and session on SIGTERM, and `sessionEnd`, which reads how a stream-json
-// session ended. Every side effect runLoop takes injected has its real implementation here; loop.mjs re-exports each name.
+// the headless `claude -p` session spawn, `killSessions`, which ends every running call and session on SIGTERM, `reapSession`, which ends the session a dead
+// driver left running, and `sessionEnd`, which reads how a stream-json session ended. Every side effect runLoop takes injected has its real implementation here; loop.mjs re-exports each name.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { processGroups } from "../audit/process-group.mjs";
 
 /**
@@ -140,6 +141,10 @@ export async function realInstall(cwd) {
   return c ? installRunner(c[0], c[1], { cwd }) : { status: 0, stdout: "", stderr: "" };
 }
 
+const GUARD = fileURLToPath(new URL("./session-guard.mjs", import.meta.url));
+/** How much later than the driver's own timeout the guard's deadline is: the driver's fires first and reports `timedOut`. */
+const GUARD_MARGIN_MS = 60_000;
+
 /**
  * One headless session, backlog-manager's dispatch line: `claude -p <prompt> --output-format stream-json --verbose --permission-mode auto
  * [--add-dir <addDir>] -n <name>` in `cwd`, stdout and stderr appended to `outFile` / `errFile`. `addDir` is the loop dir, outside `cwd`, where the
@@ -149,8 +154,11 @@ export async function realInstall(cwd) {
  * rejects. `ended` is sessionEnd over the bytes this spawn appended to `outFile` (a replayed round appends to the same log), null when there are none.
  * `onSession(id)` is called once with the `session_id` of the stream-json `init` event, found by reading `outFile` as it grows (every `sessionPollMs`)
  * and once more at exit. `command` is a test seam.
+ *
+ * The session runs under session-guard.mjs, which leads its process group and kills it when this driver is gone or the timeout is a minute past.
+ * `onSpawn(pid)` is called once, right after the spawn, with that group's id; not when the spawn failed.
  */
-export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutMs, graceMs = 2000, addDir, command = "claude", onSession, sessionPollMs = 500 }) {
+export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutMs, graceMs = 2000, addDir, command = "claude", onSpawn, onSession, sessionPollMs = 500 }) {
   return new Promise((resolve) => {
     const out = fs.openSync(outFile, "a");
     const err = fs.openSync(errFile, "a");
@@ -162,8 +170,12 @@ export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutM
     // bytes and never seen (dash on Linux won that race, and the session ran to its timeout).
     let pos = fs.fstatSync(out).size;
     const from = pos;
-    const child = spawn(command, args, { cwd, stdio: ["ignore", out, err], detached: true });
+    const guarded = [GUARD, String(timeoutMs + GUARD_MARGIN_MS), "--", command, ...args];
+    const child = spawn(process.execPath, guarded, { cwd, stdio: ["ignore", out, err, "ipc"], detached: true });
     groups.track(child.pid);
+    if (child.pid) onSpawn?.(child.pid);
+    let startError = null; // the guard started but `command` did not
+    child.on("message", (m) => (startError = m?.error ?? null));
     const rd = onSession ? fs.openSync(outFile, "r") : null; // `out` is append-only: the id is read through a second descriptor
     let partial = "";
     let reported = false;
@@ -220,8 +232,54 @@ export function realSpawnSession({ prompt, cwd, name, outFile, errFile, timeoutM
       resolve({ status, timedOut, ended: error ? null : endOf(outFile, from), ...(error ? { error } : {}) });
     };
     child.once("error", (e) => done(null, e.message));
-    child.once("close", (code) => done(code));
+    child.once("close", (code) => (startError ? done(null, startError) : done(code)));
   });
+}
+
+/** Every process as `<pgid> <args>` lines, args unabridged; empty when `ps` fails. One `-o` per column: BSD ps reads the rest of an `-o` as its header. */
+const processList = () => spawnSync("ps", ["-A", "-ww", "-o", "pgid=", "-o", "args="], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 10_000 }).stdout ?? "";
+
+/** How long a group sent SIGKILL is waited for, and how often a dying one is looked at. */
+const KILL_WAIT_MS = 2000;
+const REAP_POLL_MS = 50;
+
+/**
+ * Ends the session a dead driver left running, before anything reuses its worktree. `loop.step.sessionPid` is the session's process group; it is ours when a
+ * process in it carries the session's name (`improve <loopId> r…`), so a pid the OS has since given to something else gets no signal. Every process of the
+ * group is asked, not only its leader: the leader is the guard, and a guard that was itself killed is why the session still runs. SIGTERM, then SIGKILL when
+ * the group is still there after `graceMs`; resolves once it is gone. Returns `none` (no pid recorded), `gone`, `foreign` (alive, not ours) or `killed`.
+ * @param {object} loop
+ * @param {{ kill?: Function, ps?: () => string, graceMs?: number, sleep?: (ms: number) => Promise<void> }} [o]
+ */
+export async function reapSession(loop, { kill = process.kill, ps = processList, graceMs = 5000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  const pid = loop.step?.sessionPid;
+  if (pid === undefined) return "none";
+  /** Sends `signal` to the group; false when there is no such group, or none of it is ours to signal. */
+  const signal = (sig) => {
+    try {
+      kill(-pid, sig);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const goneWithin = async (ms) => {
+    for (let waited = 0; waited < ms; waited += REAP_POLL_MS) {
+      if (!signal(0)) return true;
+      await sleep(REAP_POLL_MS);
+    }
+    return !signal(0);
+  };
+  if (!signal(0)) return "gone";
+  const name = `improve ${loop.loopId} r`;
+  const ours = ps().split("\n").some((line) => Number.parseInt(line, 10) === pid && line.includes(name));
+  if (!ours) return "foreign";
+  signal("SIGTERM");
+  if (!(await goneWithin(graceMs))) {
+    signal("SIGKILL");
+    await goneWithin(KILL_WAIT_MS);
+  }
+  return "killed";
 }
 
 /** sessionEnd over `file` from byte `from` on; null when it cannot be read. */

@@ -113,6 +113,13 @@ test("findLoops filters by repo and dimension, newest first, skips unreadable", 
   assert.deepEqual(findLoops(path.join(home, "nothing"), "/A"), []);
 });
 
+test("validateLoop: step.sessionPid is an integer above 1 when present", () => {
+  const withPid = (sessionPid) => loop({ step: { round: 1, at: "session", sessionPid } });
+  for (const bad of ["1", 0, 1, -4242, 1.5, null]) assert.match(validateLoop(withPid(bad)).join("\n"), /step\.sessionPid must be an integer above 1/, `sessionPid ${JSON.stringify(bad)}`);
+  assert.deepEqual(validateLoop(withPid(4242)), []);
+  assert.deepEqual(validateLoop(loop({ step: { round: 1, at: "session" } })), []);
+});
+
 test("validateLoop accepts beat, stopCommand and step.session; a loop without them (an old file) still validates", () => {
   assert.deepEqual(validateLoop(loop()), []);
   const live = loop({

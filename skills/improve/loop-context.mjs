@@ -120,7 +120,8 @@ export function makeContext(o) {
 
   /**
    * Spawns a session and fails the loop when it ran past its timeout. `audit` marks the round's own audit session: only its id is kept as
-   * `step.auditSession` (a CI-fix or resolve session never is, and never overwrites it).
+   * `step.auditSession` (a CI-fix or resolve session never is, and never overwrites it). `step.sessionPid` names the running session's process group, so
+   * a later process can end it when this driver dies (reapSession).
    */
   ctx.session = async ({ prompt, cwd, name, log, audit = false }) => {
     const started = now();
@@ -133,9 +134,16 @@ export function makeContext(o) {
       }
       ctx.save();
     };
-    const r = await spawnSession({ prompt, cwd, name, ...files, timeoutMs: t.sessionMs, addDir: dir, onSession });
+    const onSpawn = (pid) => {
+      if (loop.step) loop.step.sessionPid = pid;
+      ctx.save();
+    };
+    const r = await spawnSession({ prompt, cwd, name, ...files, timeoutMs: t.sessionMs, addDir: dir, onSpawn, onSession });
     ctx.guard();
-    if (loop.step) delete loop.step.session;
+    if (loop.step) {
+      delete loop.step.session;
+      delete loop.step.sessionPid;
+    }
     ctx.save();
     if (r?.error) fail(`${ctx.where}: the session could not start: ${r.error}`);
     if (r?.timedOut || now() - started > t.sessionMs) fail(`${ctx.where}: session timed out after ${minutes(t.sessionMs)} min`);

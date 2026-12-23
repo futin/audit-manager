@@ -1194,12 +1194,16 @@ test("runLoop leaves no SIGTERM listener behind: after a finished loop, an unrea
   assert.equal(process.listenerCount("SIGTERM"), before);
 });
 
+/** The pid of a process that has already ended. */
+const deadPid = () => spawnSync("/bin/sh", ["-c", "exit 0"]).pid;
+
 test("a resumed loop starts without the dead driver's step.session", async () => {
-  const s = setup({ maxRounds: 1, step: { round: 1, at: "session", session: "dead-session" } });
+  const s = setup({ maxRounds: 1, step: { round: 1, at: "session", session: "dead-session", sessionPid: deadPid() } });
   const w = world(s, { sessions: [writes(roundJson(1, { stop: "reached", run: REACHED }))] });
   await drive(s, w);
   const first = [...w.contents].map((c) => JSON.parse(c))[0];
   assert.equal(first.step.session, undefined);
+  assert.equal(first.step.sessionPid, undefined);
   assert.ok(![...w.contents].some((c) => c.includes("dead-session")));
 });
 
@@ -1352,6 +1356,40 @@ test("the stream-json init event sets step.session while the session runs; after
   assert.equal(loop.outcome, "reached");
   assert.equal(loop.rounds[0].session, "s-1");
   assert.equal(readLoop(s.dir).loop.rounds[0].session, "s-1");
+});
+
+test("realSpawnSession calls onSpawn once with the pid of the session's process group, the guard with the session's deadline plus a minute", async () => {
+  const flag = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "onspawn-")), "go");
+  const { d, command } = fakeClaude(`while [ ! -f '${flag}' ]; do sleep 0.02; done`);
+  const pids = [];
+  const pending = realSpawnSession({ prompt: "x", cwd: d, name: "n", outFile: path.join(d, "o"), errFile: path.join(d, "e"), timeoutMs: 15_000, command, onSpawn: (pid) => pids.push(pid) });
+  assert.equal(pids.length, 1);
+  assert.equal(alive(-pids[0]), true, "the group exists while the session runs");
+  const args = () => spawnSync("ps", ["-ww", "-o", "args=", "-p", String(pids[0])], { encoding: "utf8" }).stdout;
+  await until(() => args().includes("session-guard.mjs 75000 -- "), "the group leader to be the guard");
+  fs.writeFileSync(flag, "");
+  assert.equal((await pending).status, 0);
+  assert.equal(pids.length, 1);
+});
+
+test("step.sessionPid is saved while a session runs and cleared when it ends", async () => {
+  const s = setup({ maxRounds: 1 });
+  const w = world(s, { sessions: [writes(roundJson(1, { stop: "reached", run: REACHED }))] });
+  const seen = [];
+  const runner = (cmd, args) => (seen.push(readLoop(s.dir).loop.step?.sessionPid), w.runner(cmd, args));
+  let during;
+  const loop = await runLoop({
+    dir: s.dir, runner, install: () => ok(), now: () => w.clock.t, sleep: async () => {}, pid: 4242,
+    spawnSession: async (o) => {
+      o.onSpawn(4343);
+      during = readLoop(s.dir).loop.step.sessionPid;
+      return w.spawnSession(o);
+    },
+  });
+  assert.equal(loop.outcome, "reached");
+  assert.equal(during, 4343);
+  assert.ok(seen.length > 0);
+  assert.ok(seen.every((pid) => pid === undefined), "no git or gh call runs beside a recorded session");
 });
 
 test("realSpawnSession reports an init event that arrives only at exit, once, and ignores other lines", async () => {
@@ -1822,8 +1860,8 @@ test("CLI abandon: outcome stopped, the worktree named, no git or gh call", asyn
 });
 
 /** Waits (real time, short polls) until `fn()` is truthy. */
-const until = async (fn, what) => {
-  for (let i = 0; i < 300; i++) {
+const until = async (fn, what, ms = 6000) => {
+  for (let i = 0; i < ms / 20; i++) {
     if (fn()) return;
     await new Promise((r) => setTimeout(r, 20));
   }
@@ -1862,6 +1900,81 @@ test("CLI abandon on a running driver: SIGTERM, the driver kills its session's p
   } finally {
     if (driver.exitCode === null && driver.signalCode === null) driver.kill("SIGKILL");
   }
+});
+
+/**
+ * A fake driver SIGKILLed while its fake `claude` (which only sleeps) runs, as a crash or the OOM killer leaves it: `sessionPid` is the group recorded in
+ * loop.json. With `guardToo` the guard is killed first, so nothing but a reap can end the session.
+ */
+async function killedDriver(t, { guardToo = false } = {}) {
+  const s = setup({ maxRounds: 1 });
+  const ready = path.join(s.root, "ready");
+  const { command } = fakeClaude(`: > '${ready}'\nsleep 60 &\nwait`);
+  const driver = spawn(process.execPath, [path.join(path.dirname(LOOP_MJS), "test", "fake-driver.mjs"), s.dir, command], { stdio: "ignore" });
+  const exited = new Promise((r) => driver.once("exit", r));
+  let sessionPid;
+  t.after(() => {
+    if (driver.exitCode === null && driver.signalCode === null) driver.kill("SIGKILL");
+    if (sessionPid && alive(-sessionPid)) process.kill(-sessionPid, "SIGKILL");
+  });
+  await until(() => fs.existsSync(ready), "the fake session to start");
+  sessionPid = readLoop(s.dir).loop.step.sessionPid;
+  assert.ok(sessionPid > 1, "loop.json names the session's process group");
+  driver.kill("SIGSTOP"); // so the driver cannot see the guard's end before its own
+  if (guardToo) process.kill(sessionPid, "SIGKILL");
+  driver.kill("SIGKILL");
+  await exited;
+  return { ...s, sessionPid };
+}
+
+test("a SIGKILLed driver's session ends by itself: its group is gone within 10 s", { timeout: 30_000 }, async (t) => {
+  const { sessionPid } = await killedDriver(t);
+  await until(() => !alive(-sessionPid), "the orphaned session's group to be gone", 10_000);
+});
+
+test("resume after the driver and the guard were killed: the orphaned session is gone before the worktree is reset", { timeout: 30_000 }, async (t) => {
+  const s = await killedDriver(t, { guardToo: true });
+  assert.equal(alive(-s.sessionPid), true, "the session outlived its driver and its guard");
+  const w = world(s, { localBranches: [FIX(1)], sessions: [writes(roundJson(1, { stop: "reached", run: REACHED }))] });
+  const alongside = [];
+  const runner = (cmd, args) => {
+    if (alive(-s.sessionPid)) alongside.push([cmd, ...args].join(" "));
+    return w.runner(cmd, args);
+  };
+  const warnings = [];
+  const loop = await drive(s, { ...w, runner }, { warn: (m) => warnings.push(m) });
+  assert.equal(loop.outcome, "reached", loop.reason);
+  for (const re of [/reset --hard/, /clean -fd/, /branch -D/]) assert.ok(count(w, re) > 0, `${re} ran`);
+  assert.deepEqual(alongside, [], "no git or gh call ran beside the orphan");
+  assert.deepEqual(warnings, [`orphaned session ${s.sessionPid} killed`]);
+});
+
+test("CLI abandon of a dead loop whose session still runs: the session is killed and the reason says so", { timeout: 30_000 }, async (t) => {
+  const s = await killedDriver(t, { guardToo: true });
+  assert.equal(alive(-s.sessionPid), true);
+  const code = await cliMain(["abandon", "--loop", s.dir], { runner: noRunner, ...capture() });
+  assert.equal(code, 0);
+  assert.equal(alive(-s.sessionPid), false);
+  assert.equal(readLoop(s.dir).loop.reason, `abandoned; worktree kept at ${path.join(s.dir, "wt-r1")}; orphaned session ${s.sessionPid} killed`);
+});
+
+test("CLI abandon on a driver that does not answer SIGTERM: its recorded session is killed too", { timeout: 30_000 }, async (t) => {
+  const s = setup();
+  const ready = path.join(s.root, "ready");
+  const { command } = fakeClaude(`: > '${ready}'\nsleep 60 &\nwait`);
+  const session = spawn(command, ["-n", `improve ${LOOP_ID} r1`], { detached: true, stdio: "ignore" });
+  const stubborn = spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); console.log('ready'); setInterval(() => {}, 1000)"], { stdio: ["ignore", "pipe", "ignore"] });
+  t.after(() => {
+    stubborn.kill("SIGKILL");
+    if (alive(-session.pid)) process.kill(-session.pid, "SIGKILL");
+  });
+  await new Promise((r) => stubborn.stdout.once("data", r));
+  await until(() => fs.existsSync(ready), "the fake session to start");
+  writeLoop(s.dir, { ...readLoop(s.dir).loop, pid: stubborn.pid, step: { round: 1, at: "session", sessionPid: session.pid } });
+  const code = await cliMain(["abandon", "--loop", s.dir], { abandonWaitMs: 300, ...capture() });
+  assert.equal(code, 0);
+  assert.equal(alive(-session.pid), false);
+  assert.match(readLoop(s.dir).loop.reason, new RegExp(`did not answer .*; orphaned session ${session.pid} killed$`));
 });
 
 test("CLI abandon on a driver that ignores SIGTERM: after the wait, abandon writes stopped itself and says the driver did not answer", async () => {
