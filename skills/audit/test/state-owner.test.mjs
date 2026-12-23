@@ -443,6 +443,10 @@ test("cleanup drops the run's slot reservation: after cleanup a fresh claim on t
   assert.deepEqual(dest({ ...a, token: again.token }, pkg, { slot }), { ok: true, token: again.token });
 });
 
+// What the CLI prints when it could not take the claims lock within its wait, and how long a racing test keeps retrying that answer before it fails.
+const BUSY = "the claims lock is busy";
+const BUSY_LIMIT_MS = 120_000;
+
 test("racing processes: of several runs claiming one destination at once exactly one wins, and the others are blocked with exit 1", async () => {
   ageProcess();
   const home = mkdtemp("so-home-");
@@ -455,12 +459,20 @@ test("racing processes: of several runs claiming one destination at once exactly
     assert.equal(r.status, 0, r.stderr);
     return { state, token: r.stdout.trim() };
   });
-  const codes = await Promise.all(runs.map((r) => new Promise((resolve) => {
+  const claimOnce = (r) => new Promise((resolve) => {
     const child = spawn(process.execPath, [CLI, "claim", "--state", r.state, "--token", r.token, "--destination", pkg], { env });
     let stderr = "";
     child.stderr.on("data", (d) => { stderr += d; });
     child.on("close", (code) => resolve({ code, stderr }));
-  })));
+  });
+  // Each contender runs `ps` under the claims lock, so on a loaded machine one can wait past the lock's limit. That answer says to retry, and decides nothing.
+  const deadline = Date.now() + BUSY_LIMIT_MS;
+  const codes = await Promise.all(runs.map(async (r) => {
+    for (;;) {
+      const out = await claimOnce(r);
+      if (!out.stderr.includes(BUSY) || Date.now() > deadline) return out;
+    }
+  }));
   assert.deepEqual(codes.map((c) => c.code).sort(), [0, 1, 1, 1]);
   // a blocked contender is refused by the destination claim, not by a busy claims lock
   for (const c of codes.filter((x) => x.code === 1)) assert.match(c.stderr, /blocked: destination/);
@@ -568,12 +580,19 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 const [cli, reportPath, state, repo, pkg, id] = process.argv.slice(2);
-const run = (script, ...a) => spawnSync(process.execPath, [script, ...a], { encoding: "utf8" });
+const deadline = Date.now() + ${BUSY_LIMIT_MS};
+// A busy claims lock (every claim runs ps under it, so a loaded machine can outlast its wait) decides nothing: any call may get that answer, and retries it.
+const run = (script, ...a) => {
+  for (;;) {
+    const r = spawnSync(process.execPath, [script, ...a], { encoding: "utf8" });
+    if (!r.stderr.includes(${JSON.stringify(BUSY)}) || Date.now() > deadline) return r;
+  }
+};
 const token = run(cli, "claim", "--state", state, "--invoked-at", repo).stdout.trim();
-for (let i = 0; i < 400; i++) {
-  if (run(cli, "claim", "--state", state, "--token", token, "--destination", pkg).status === 0) break;
+if (!token) process.exit(2); // without a token every later claim is refused as stale
+while (run(cli, "claim", "--state", state, "--token", token, "--destination", pkg).status !== 0) {
+  if (Date.now() > deadline) process.exit(3);
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
-  if (i === 399) process.exit(3);
 }
 const slot = run(reportPath, pkg, "--date", "2026-12-21").stdout.trim();
 if (run(cli, "claim", "--state", state, "--token", token, "--destination", pkg, "--slot", slot).status !== 0) process.exit(4);
