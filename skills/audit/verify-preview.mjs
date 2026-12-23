@@ -22,6 +22,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { isMain, parseCli } from "./cli.mjs";
+import { isScriptDim } from "./dimensions.mjs";
 import { UUID } from "./evidence-schema.mjs";
 import { gitSafe } from "./git.mjs";
 import { comparePlans, normalizePlan } from "./next-plan.mjs";
@@ -166,6 +167,9 @@ function freshPlan({ repoRoot, tmp, dims, testsOverride, env, label }) {
   for (const name of ["census.json", "inventory.json"]) if (fs.existsSync(path.join(tmp, name))) fs.copyFileSync(path.join(tmp, name), path.join(state, name));
   // scope.mjs reads the manifest's testsOverride to tell a census-filed `tests` dimension from an unknown one: seed the saved one (absent when unknown).
   if (typeof testsOverride === "boolean") fs.writeFileSync(path.join(state, "manifest.json"), `${JSON.stringify({ testsOverride })}\n`);
+  // scope.mjs refuses a script dimension with no measurement. The audit's own scope.mjs planned these, so theirs ran; the plan depends on nothing else in it,
+  // and measuring again would ask the registry.
+  for (const dim of dims.filter(isScriptDim)) fs.writeFileSync(path.join(state, `${dim}.json`), `${JSON.stringify({ status: "ran" })}\n`);
   child([path.join(SKILL, "scope.mjs"), repoRoot, "--state", state, "--tier", "deep", "--dims", dims.join(",")], { env });
   const scope = JSON.parse(fs.readFileSync(path.join(state, "scope.json"), "utf8"));
   const plan = readPlan(state);
