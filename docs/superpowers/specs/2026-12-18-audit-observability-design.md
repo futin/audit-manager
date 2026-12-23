@@ -453,6 +453,8 @@ and the files list's credit column. The reads tile's tooltip says which of the t
    the same
    input digest: “Matches the run of <day>” or “Differs from the run of <day> · N files”. When several later runs match, the earliest is
    compared. The transitions line also counts the picked files that have no earlier ledger entry in their dimension.
+   A number called “files” counts each file once: the files the plan would read (`files` on the next-run answer and on the preview), those with no earlier
+   ledger entry, those given to two shards. The seven totals and the picked sum count a file once per dimension, and the page says so.
 8. **States.** Items for one audit are Reads'; Coverage's follow. A 503 (`busy`, `unavailable`, `not-configured`) takes the place of everything below the header
    with its message and Retry, as the
    board's API-down notice does; a 503 wins over every state below. A run whose package is still in `pending/` shows “Evidence for this
