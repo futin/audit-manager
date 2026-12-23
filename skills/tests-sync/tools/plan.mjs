@@ -1,8 +1,7 @@
 // Reads and validates a repo's `.tests-sync/plan.json`, and decides which tracked files are measured source. Zero dependencies: the glob matcher is
 // hand-written because `path.matchesGlob` prints an ExperimentalWarning on the early Node 22 releases.
 
-import fs from "node:fs";
-import path from "node:path";
+import { readRepoFile } from "../../audit/repo-file.mjs";
 import { isTestSide } from "../../audit/test-paths.mjs";
 
 const DEFAULT_THRESHOLD = { lines: 80, branches: 70 };
@@ -30,11 +29,11 @@ function stringList(value, field, { required = false } = {}) {
 export function readPlan(gitRoot) {
   let text;
   try {
-    text = fs.readFileSync(path.join(gitRoot, ".tests-sync", "plan.json"), "utf8");
+    text = readRepoFile(gitRoot, ".tests-sync/plan.json");
   } catch (err) {
-    if (err.code === "ENOENT") return null;
-    throw new PlanError(`cannot read .tests-sync/plan.json: ${err.message}`);
+    throw new PlanError(err.message);
   }
+  if (text === null) return null;
   let raw;
   try {
     raw = JSON.parse(text);

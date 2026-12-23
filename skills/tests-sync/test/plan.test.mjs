@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { PlanError, inScopeSources, matchGlob, readPlan } from "../tools/plan.mjs";
@@ -163,4 +164,18 @@ test("inScopeSources applies sources, exclude and the test-side rule, sorted", (
   const tracked = ["src/a.js", "src/a.test.js", "src/gen/b.js", "src/test/h.js", "lib/c.js"];
   assert.deepEqual(inScopeSources(tracked, { sources: ["src/**/*.js"], exclude: ["src/gen/**"] }), ["src/a.js"]);
   assert.deepEqual(inScopeSources(["z.js", "a.js"], { sources: ["*.js"], exclude: [] }), ["a.js", "z.js"]);
+});
+
+test("readPlan refuses a symlinked plan, and its error holds none of the target's text", () => {
+  const root = makeRepo({ "a.txt": "x" });
+  const secret = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "outside-")), "secret");
+  fs.writeFileSync(secret, "not-a-real-value\n");
+  fs.mkdirSync(path.join(root, ".tests-sync"));
+  fs.symlinkSync(secret, path.join(root, ".tests-sync", "plan.json"));
+  assert.throws(() => readPlan(root), (err) => {
+    assert.ok(err instanceof PlanError);
+    assert.match(err.message, /^cannot read \.tests-sync\/plan\.json: not a regular file in the repo$/);
+    assert.doesNotMatch(err.message, /not-a-rea/);
+    return true;
+  });
 });

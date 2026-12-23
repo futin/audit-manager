@@ -10,6 +10,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
+import { readRepoFile } from '../../audit/repo-file.mjs'
 import { parseLinks, resolveLinkTarget, stripCode } from './md-links.mjs'
 
 const FENCE = /^---\n([\s\S]*?)\n---\n/
@@ -251,13 +252,20 @@ export function git(repo, args) {
   return r.status === 0 ? r.stdout.trim() : null
 }
 
+// True when the existing path `abs`, symlinks resolved, lies in `repo`.
+function isInside(repo, abs) {
+  const rel = path.relative(fs.realpathSync(repo), fs.realpathSync(abs))
+  return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)
+}
+
 // The git-tracked files matching pathspecs that are also on disk, as real paths. `-z` because ls-files otherwise C-quotes any non-ASCII name
 // (core.quotePath), and it lists index entries, not files: a doc deleted but not committed is still listed, and planDrift's `planned-missing` is
 // what reports a planned one gone missing, so every reader here sees only files it can open.
+// A symlink whose target is outside the repo is left out too: the checkout is untrusted, and that text is not the repo's.
 export function lsFiles(repo, pathspecs, run = git) {
   return (run(repo, ['ls-files', '-z', '--', ...pathspecs]) ?? '')
     .split('\0')
-    .filter((rel) => rel && fs.statSync(path.join(repo, rel), { throwIfNoEntry: false })?.isFile())
+    .filter((rel) => rel && fs.statSync(path.join(repo, rel), { throwIfNoEntry: false })?.isFile() && isInside(repo, path.join(repo, rel)))
 }
 
 export function trackedDocs(repo, run = git) {
@@ -390,11 +398,11 @@ export function parsePlan(text) {
 }
 
 // Absent file = legacy mode (null). A malformed plan must throw — enforcement
-// never silently downgrades to advisory because someone broke the contract.
+// never silently downgrades to advisory because someone broke the contract. A
+// symlinked plan throws too (readRepoFile): parse errors quote the file's lines.
 export function readPlan(repo) {
-  const abs = path.join(repo, PLAN_PATH)
-  if (!fs.existsSync(abs)) return null
-  return parsePlan(fs.readFileSync(abs, 'utf8'))
+  const text = readRepoFile(repo, PLAN_PATH)
+  return text === null ? null : parsePlan(text)
 }
 
 export function normalizeSource(s) {
@@ -587,6 +595,15 @@ export function checkLinks(repo, docPath, text) {
       continue
     }
     if (link.anchor !== null && found.endsWith('.md')) {
+      // Only an anchor makes the target be read, so only then does it matter what a symlink in an untrusted checkout points at: another file, or a device.
+      if (!isInside(repo, found)) {
+        dead.push({ ...at, reason: 'outside the repo' })
+        continue
+      }
+      if (!fs.statSync(found).isFile()) {
+        dead.push({ ...at, reason: 'not a file' })
+        continue
+      }
       const headings = headingsOf(fs.readFileSync(found, 'utf8'))
       if (!headings.includes(link.anchor)) dead.push({ ...at, reason: 'no such heading in the target doc' })
     }

@@ -38,10 +38,16 @@ export async function discardRound(ctx, n, wt, base) {
   return run;
 }
 
+/**
+ * Opens the branch's PR; with `lookup`, first picks up the one a killed driver opened but did not record. `gh pr list --head` matches the branch name alone,
+ * so it also lists PRs from forks, which anyone can open under that name: only a PR from this repo into the default branch is the driver's own.
+ */
 export async function openPr(ctx, wt, n, branch, text, lookup, footer = `_/improve loop \`${ctx.loop.loopId}\`, round ${n}._`) {
   const { gh, parseJson } = ctx;
   if (lookup) {
-    const found = parseJson(await gh(wt, "pr", "list", "--head", branch, "--state", "all", "--json", "number,url"), "gh pr list")[0];
+    const fields = "number,url,isCrossRepository,baseRefName";
+    const listed = parseJson(await gh(wt, "pr", "list", "--head", branch, "--state", "all", "--json", fields), "gh pr list");
+    const found = listed.find((p) => p.isCrossRepository === false && p.baseRefName === ctx.def);
     if (found) return { number: found.number, url: found.url };
   }
   const body = `${text.body.trimEnd()}\n\n${footer}\n`;
@@ -53,7 +59,8 @@ export async function openPr(ctx, wt, n, branch, text, lookup, footer = `_/impro
 
 export async function viewPr(ctx, wt, number) {
   const { gh, parseJson } = ctx;
-  return parseJson(await gh(wt, "pr", "view", String(number), "--json", "state,mergeStateStatus,statusCheckRollup,headRefOid"), `gh pr view ${number}`);
+  const fields = "state,mergeStateStatus,statusCheckRollup,headRefOid,isCrossRepository";
+  return parseJson(await gh(wt, "pr", "view", String(number), "--json", fields), `gh pr view ${number}`);
 }
 
 /** Files that conflict when origin/<default> is merged into the worktree's branch; the merge is always aborted. */
@@ -425,6 +432,8 @@ export async function land(ctx, {
   };
   for (;;) {
     const view = await viewPr(ctx, wt, pr.number);
+    // A loop.json written before openPr checked this may have recorded a fork's PR.
+    if (view?.isCrossRepository !== false) fail(`${ctx.where}: the PR comes from another repository; not merged`);
     let state = classifyPr(view);
     // Right after a push GitHub may still report the old head's checks: until the PR's head is the pushed commit, it is pending.
     const stale = expectHead && typeof view?.headRefOid === "string" && view.headRefOid !== expectHead;
@@ -493,7 +502,9 @@ export async function land(ctx, {
       // `onGreen` may keep the PR open (the Measure form with auto-merge off) or mark the merge step before it happens.
       if ((await onGreen?.(pr)) === "opened") return "opened";
       // Never --auto: GitHub auto-merge would merge past a red non-required check; the driver merges only after it saw every check green.
-      await gh(wt, "pr", "merge", String(pr.number), "--squash");
+      // The commit is named so a push between that look and the merge is refused, not merged unseen.
+      if (!view.headRefOid) fail(`${ctx.where}: gh pr view named no head commit; PR left open`);
+      await gh(wt, "pr", "merge", String(pr.number), "--squash", "--match-head-commit", view.headRefOid);
       break;
     }
     if (now() >= deadline) fail(`${ctx.where}: checks timed out after ${minutes(t.checkMs)} min; PR left open`);
