@@ -106,7 +106,8 @@ function forecast(rows: EvidenceRows, later: LaterRun | null, query: NextPageQue
       seenLines: seenLines(rows, picked),
       multiShardFiles: new Set([...slots.values()].filter((l) => new Set(l.map((a) => a.k)).size > 1).map((l) => l[0].file_id)).size,
     },
-    newFiles: preview.totals && picked.filter((d) => !d.prior_kind).length,
+    files: preview.files,
+    newFiles: preview.totals && new Set(picked.filter((d) => !d.prior_kind).map((d) => d.file_id)).size,
     comparison,
     transitions: pageOf(transitions, query),
   };
@@ -124,6 +125,6 @@ export function nextPage(facts: SelectedFacts, later: LaterRun | null, query: Ne
   };
   const found = rows
     ? forecast(rows, later, query)
-    : { totals: null, charge: null, overlap: null, newFiles: null, comparison: null, transitions: pageOf<Transition>([], query) };
+    : { totals: null, charge: null, overlap: null, files: null, newFiles: null, comparison: null, transitions: pageOf<Transition>([], query) };
   return { status, code, assumptions, ...found, verificationCommand: facts.verificationCommand };
 }

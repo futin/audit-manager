@@ -295,7 +295,8 @@ export function previewOf(rows: EvidenceRows): PreviewSummary {
   return {
     status: rows.run.preview_status,
     reasons,
-    totals: available ? totals : null, files: available ? next.filter(isPicked).length : null, shards: available ? shards : null,
+    totals: available ? totals : null, files: available ? new Set(next.filter(isPicked).map((d) => d.file_id)).size : null,
+    shards: available ? shards : null,
   };
 }
 

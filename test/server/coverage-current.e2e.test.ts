@@ -127,6 +127,22 @@ describe('the window', () => {
     expect(found.tooLarge).toBeUndefined();
   });
 
+  it('says how many files the next audit reads, counting one two dimensions pick once', async () => {
+    upTo(1);
+    const facts = previewed(uuid(1), runId(1));
+    facts.dimensions.push({ phase: 'next', dim: 'security', mode: 'full', census_only: false });
+    facts.decisions.push(
+      { phase: 'next', dim: 'security', file_id: 1, bucket: 'changed', budget_units: 4 },
+      { phase: 'next', dim: 'security', file_id: 2, bucket: 'stale', budget_units: 5 },
+    );
+    stageRun(1, facts);
+    await boot();
+    const totals = { changed: 1, unread: 1, stale: 1, sample: 1 };
+    expect((await current()).preview).toMatchObject({ files: 2, totals });
+    const next = await request(app!.getHttpServer()).get(`/api/rows/${rowId(repo)}/coverage/${runId(1)}/next`);
+    expect(next.body).toMatchObject({ files: 2, newFiles: 2, totals, transitions: { total: 4 } });
+  });
+
   it('counts two reports of one evidence id as one audit', async () => {
     reports(deep(1), deep(2, { evidenceId: uuid(1) }), deep(3));
     stageRun(1);

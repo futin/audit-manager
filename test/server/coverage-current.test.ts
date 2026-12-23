@@ -224,6 +224,27 @@ describe('signals', () => {
     expect(signals(current(picked, newer), 'reassigned_unchanged', 'bugs', 'security')).toEqual([1, 1, 0]);
   });
 
+  it('lists a file reassigned in two dimensions with one decision’s reason, cause and charge', () => {
+    const picked = audit(1, {
+      files: { 'x.ts': 10 }, dims: { bugs: ['x.ts'], security: ['x.ts'] },
+      edit: (rows) => {
+        again(rows, 'bugs', 'x.ts');
+        again(rows, 'security', 'x.ts');
+        const set = (dim: string, over: object) => Object.assign(rows.decisions.find((d) => d.dim === dim)!, over);
+        set('bugs', { initial_reason: 'rubric_or_tier', cause: 'tier', budget_units: 300 });
+        set('security', { initial_reason: 'changed_dependency', cause: 'edge_into_change', budget_units: 40 });
+      },
+    });
+    const listed = (query: CurrentFilesQuery) =>
+      files({ ...query, signal: 'reassigned_unchanged' }, picked).items.map((i) => [i.signalReason, i.signalCause, i.signalUnits]);
+    const bugs = ['rubric_or_tier', 'tier', 300];
+    const security = ['changed_dependency', 'edge_into_change', 40];
+    expect(listed({ dim: 'bugs' })).toEqual([bugs]);
+    expect(listed({ dim: 'security' })).toEqual([security]);
+    expect([[bugs], [security]]).toContainEqual(listed({}));
+    for (const item of files({}, picked).items) expect(item).not.toHaveProperty('signalCause');
+  });
+
   const deferred = (n: number, over: Partial<Spec> = {}, bucket = 'deferred') =>
     audit(n, {
       files: { 'x.ts': 10 }, dims: { bugs: ['x.ts'] }, ...over,

@@ -202,8 +202,9 @@ export type LoopOption = { loopId: string; rounds: number };
 export type PreviewSummary = {
   status: string | null;
   reasons: { code: string; dim: string | null }[];
-  /** Null when no preview rows were saved: never zeros for an unavailable preview. */
+  /** Null when no preview rows were saved: never zeros for an unavailable preview. A file counts once in each dimension that decided on it. */
   totals: Record<PlanBucket, number> | null;
+  /** Distinct files picked, so one that two dimensions pick counts once. */
   files: number | null;
   shards: number | null;
 };
@@ -266,6 +267,9 @@ export type FileRow = {
   next: { dim: string; bucket: string | null; reason: string | null; shard: number | null }[];
   /** The listed signal's reason, when the list is filtered by one. */
   signalReason?: string;
+  /** Under `reassigned_unchanged` only: the scheduler's cause and the charge of the decision that gave the reason. Null where the plan saved none. */
+  signalCause?: string | null;
+  signalUnits?: number | null;
 };
 
 export type CoverageFiles = Page<FileRow> & {
@@ -362,13 +366,15 @@ export type CoverageNext = {
     reasons: { code: string; dim: string | null }[];
     dimensions: { dim: string; mode: string | null; reason: string | null; censusOnly: boolean | null }[];
   };
-  /** Null for an unavailable preview. */
+  /** Null for an unavailable preview. A file counts once in each dimension that decided on it. */
   totals: Record<PlanBucket, number> | null;
+  /** Distinct picked files of the whole plan, whatever the list is filtered to; null for an unavailable preview. */
+  files: number | null;
   /** Charged units across the next plan's shards. */
   charge: number | null;
   /** Lines already seen in reassigned files, and files assigned to two shards. */
   overlap: { seenLines: number; multiShardFiles: number } | null;
-  /** Picked files with no earlier ledger entry in their dimension. */
+  /** Distinct picked files with no earlier ledger entry in a dimension that picks them. */
   newFiles: number | null;
   comparison: { runId: string; result: 'match' | 'differ'; differingFiles: number } | null;
   transitions: Page<Transition>;

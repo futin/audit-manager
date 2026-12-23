@@ -4,7 +4,7 @@ import type {
 } from '../../../shared/coverage';
 import { ERROR_CODES } from '../../../shared/errors';
 import { fileDetail, type FilePageQuery } from './file';
-import { gapsOf, listOf, planOf, type Version } from './files';
+import { gapsOf, listOf, namedAs, planOf, type Version } from './files';
 import { isComplete, previewOf } from './metrics';
 import { addReads, eligible, type Ingested, measure, newReads, type Reads, scopeOf, touchedBy } from './selection';
 import {
@@ -26,7 +26,7 @@ export type WindowFacts = {
   tooLarge?: RangeTooLarge;
 };
 
-export type CurrentFileSignal = { code: CurrentSignal; dim: string; reason: string };
+export type CurrentFileSignal = { code: CurrentSignal; dim: string; reason: string; cause?: string | null; units?: number | null };
 
 export type CurrentFile = {
   path: string;
@@ -95,8 +95,8 @@ export function currentFiles({ runs, dims }: WindowFacts): { files: CurrentFile[
     return found && isConfirmed(row) && row.byte_sha256 === found.file.byte_sha256 ? found : null;
   };
   // One per code and dimension, with the reason of the newest audit that gave it, and last in the list.
-  const signal = (file: CurrentFile, code: CurrentSignal, dim: string, reason: string) => {
-    file.signals = [...file.signals.filter((s) => s.code !== code || s.dim !== dim), { code, dim, reason }];
+  const signal = (file: CurrentFile, code: CurrentSignal, dim: string, reason: string, more: Pick<CurrentFileSignal, 'cause' | 'units'> = {}) => {
+    file.signals = [...file.signals.filter((s) => s.code !== code || s.dim !== dim), { code, dim, reason, ...more }];
   };
 
   for (const run of ingested) {
@@ -128,7 +128,9 @@ export function currentFiles({ runs, dims }: WindowFacts): { files: CurrentFile[
     }
     for (const { decision, file } of reassignedUnchanged(rows)) {
       const found = atCounted(file);
-      if (found) signal(found, 'reassigned_unchanged', decision.dim, decision.initial_reason ?? 'unknown');
+      if (!found) continue;
+      const more = { cause: decision.cause ?? null, units: decision.budget_units ?? null };
+      signal(found, 'reassigned_unchanged', decision.dim, decision.initial_reason ?? 'unknown', more);
     }
   }
 
@@ -235,7 +237,7 @@ export function currentFilesPage(facts: WindowFacts, query: CurrentFilesQuery & 
     .map((f): Version => ({
       key: f.fileKey, reads: readsFor(f, dim), path: f.path, sha: f.file.byte_sha256, file: f.file,
       partial: missing.length > 0 || gapped.has(versionKey(f.file)),
-      signalReason: signal && f.signals.filter((s) => s.code === signal && (dim === undefined || s.dim === dim)).at(-1)!.reason,
+      ...(signal && namedAs(f.signals.filter((s) => s.code === signal && (dim === undefined || s.dim === dim)).at(-1)!)),
     }));
   const page = { ...query, offset: query.offset ?? 0, limit: query.limit ?? 100, sort: query.sort ?? 'coverage' };
   return { status, code, ...listOf(listed, page, planOf(ingested[0] ?? null, { dim })) };

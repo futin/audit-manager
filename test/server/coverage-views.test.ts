@@ -46,6 +46,25 @@ describe('files', () => {
     expect(paths('path')).toEqual(['src/a.js', 'src/b.js']);
   });
 
+  it('gives a reassigned file the cause and charge of the signal its reason comes from', () => {
+    const f = one((b) => {
+      b.dimensions.push({ phase: 'actual', dim: 'security', mode: 'full' });
+      Object.assign(b.decisions[0], { initial_reason: 'rubric_or_tier', cause: 'rubric', budget_units: 300, prior_kind: 'read', prior_version: 'v1' });
+      b.decisions.push({
+        phase: 'actual', dim: 'security', file_id: 1, bucket: 'sample', initial_reason: 'sample', cause: null, budget_units: 40, prior_kind: 'read',
+        prior_version: 'v1',
+      });
+    });
+    const again = (filters: CoverageFilters) => filesPage(f, filters, { ...page, signal: 'reassigned_unchanged' }).items;
+    expect(again({})).toMatchObject([{ path: 'src/a.js', signalReason: 'rubric_or_tier', signalCause: 'rubric', signalUnits: 300 }]);
+    expect(again({ dim: 'security' })).toMatchObject([{ signalReason: 'sample', signalCause: null, signalUnits: 40 }]);
+    // Only this signal has a cause and a charge to give.
+    for (const other of [filesPage(f, {}, page), filesPage(f, {}, { ...page, signal: 'assigned_no_read' })]) {
+      expect(other.items.length).toBeGreaterThan(0);
+      for (const item of other.items) expect(Object.keys(item).filter((k) => k === 'signalCause' || k === 'signalUnits')).toEqual([]);
+    }
+  });
+
   it('pages, matches q as literal text and filters by a signal, naming its reason', () => {
     const f = one();
     expect(filesPage(f, {}, { offset: 1, limit: 1 })).toMatchObject({ total: 2, items: [{ path: 'src/b.js' }] });
@@ -329,12 +348,29 @@ describe('next', () => {
     expect(nextQuery({ bucket: 'picked' }, ['bugs']).bucket).toBe('picked');
   });
 
+  it('counts a file two dimensions pick once, whatever the list is filtered to', () => {
+    const facts = anchor();
+    const rows = (facts.runs[0] as { evidence: EvidenceRows }).evidence;
+    rows.dimensions.push({ phase: 'next', dim: 'security', mode: 'full', census_only: false });
+    // Both files again, neither with an earlier entry there, and `a.js` picked by both dimensions.
+    rows.decisions.push(
+      { phase: 'next', dim: 'security', file_id: 1, bucket: 'changed', budget_units: 4 },
+      { phase: 'next', dim: 'security', file_id: 2, bucket: 'stale', budget_units: 5 },
+    );
+    for (const query_ of [query, { ...query, dim: 'security' }, { ...query, bucket: 'sample' as const }]) {
+      expect(nextPage(facts, null, query_)).toMatchObject({
+        totals: { changed: 1, unread: 1, stale: 1, sample: 1 }, charge: 29, files: 2, newFiles: 2,
+      });
+    }
+    expect(nextPage(facts, null, query).transitions.total).toBe(4);
+  });
+
   it('keeps the assumptions and no zeros for an unavailable preview', () => {
     const b = batch('e1', 'r1', { preview_status: 'unavailable' });
     b.issues.push({ ordinal: 1, code: 'head_moved', phase: 'next', dim: null });
     expect(nextPage(facts(ingested('r1', b)), null, query)).toMatchObject({
       assumptions: { previewStatus: 'unavailable', reasons: [{ code: 'head_moved', dim: null }] },
-      totals: null, charge: null, overlap: null, newFiles: null, transitions: { total: 0, items: [] },
+      totals: null, charge: null, overlap: null, files: null, newFiles: null, transitions: { total: 0, items: [] },
     });
   });
 
