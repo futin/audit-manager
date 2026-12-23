@@ -65,8 +65,10 @@ node $CLAUDE_SKILL_DIR/loop.mjs resume --loop <dir>
 node $CLAUDE_SKILL_DIR/loop.mjs abandon --loop <dir>
 ```
 
-`resume` continues from the recorded step and exits 1 when the loop is still running or already finished: relay that. `abandon` sets the outcome `stopped`;
-after it, offer to run `start` again. Report the loop directory and log the same way as for a fresh start.
+`resume` continues from the recorded step and exits 1 when the loop is still running or already finished: relay that. `abandon` sets the outcome `stopped`.
+Both first kill a session the dead driver left running. If a resumed loop is dead again at once, read the end of its log: `resume stopped: …` names a process
+group the driver could not end, which the user has to look at. After `abandon`, offer to run `start` again. Report the loop directory and log the same way as
+for a fresh start.
 
 ## Measure: `/improve measure [deep] [serial] [full] [<dims>] [--launch <launchId>]`
 
