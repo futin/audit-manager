@@ -319,6 +319,26 @@ describe('a viewer whose height is no multiple of a row', () => {
     await waitFor(() => expect(hashParams()).toMatchObject({ lo: '26', hi: '27' }));
   });
 
+  it('goes on from a line clicked while only part of it shows, at either edge', async () => {
+    await opened();
+    const click = (n: number) => {
+      fireEvent.mouseDown(gutter(n));
+      fireEvent.mouseUp(window);
+    };
+    click(26);
+    expect(scroller().scrollTop).toBe(13);
+    key('ArrowDown');
+    expect(activeLine()).toBe('27');
+    act(() => {
+      scroller().scrollTop = 33;
+      fireEvent.scroll(scroller());
+    });
+    click(2);
+    expect(scroller().scrollTop).toBe(20);
+    key('ArrowDown');
+    expect(activeLine()).toBe('3');
+  });
+
   it('jumps from the line at the bottom edge', async () => {
     await opened();
     key('ArrowDown', 26);
@@ -363,9 +383,45 @@ describe('the page’s own upkeep', () => {
     expect(lineEl(3001)!.className).not.toMatch(/lx-t[0-9u]/);
     expect(facts()).toContain('Loading counts');
     expect(facts()).not.toMatch(/repeats|never read|%/);
+    // The rail still knows the file’s length, and draws no count of it.
+    const rail = screen.getByRole('slider', { name: 'The whole file' });
+    expect(rail).toHaveAttribute('aria-valuetext', 'Line 3,001 of 4,000');
+    expect(rail.querySelectorAll('i')).toHaveLength(0);
+    fireEvent.keyDown(rail, { key: 'ArrowDown' });
+    expect(box.scrollTop).toBeGreaterThan(59000);
     await act(async () => release(ok({ ...frame.responses.file!, bands: [band(1, 4000, 5)] })));
     expect(countCell(3001).textContent).toBe('5×');
     expect(api.asked('/file/source')).toHaveLength(1);
+  });
+
+  it('measures the viewer again when what stands above it changes height', async () => {
+    const watched: { target: Element; changed: () => void }[] = [];
+    const real = window.ResizeObserver;
+    window.ResizeObserver = class {
+      constructor(private changed: () => void) {}
+      observe(target: Element) {
+        watched.push({ target, changed: this.changed });
+      }
+      disconnect() {}
+      unobserve() {}
+    } as unknown as typeof ResizeObserver;
+    let above = 100;
+    const rect = jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(() => ({ top: above, height: 0 }) as DOMRect);
+    try {
+      fromReads(golden());
+      await withSource();
+      const view = () => document.querySelector<HTMLElement>('.lx-view')!;
+      expect(view().style.height).toBe(`${window.innerHeight - 100 - 90}px`);
+      above = 150;
+      const last = watched[watched.length - 1];
+      expect(last.target).toContainElement(document.querySelector<HTMLElement>('.cv-pane'));
+      expect(last.target).not.toBe(view().closest('.cv-pane'));
+      act(() => last.changed());
+      expect(view().style.height).toBe(`${window.innerHeight - 150 - 90}px`);
+    } finally {
+      rect.mockRestore();
+      window.ResizeObserver = real;
+    }
   });
 
   it('counts a wide character as two columns and a tab as four', () => {
@@ -663,6 +719,38 @@ describe('a list’s scroll position is that list’s alone', () => {
     fireEvent.click(link);
     await screen.findByRole('region', { name: 'File' });
   };
+
+  const back = async () => {
+    fireEvent.click(screen.getByRole('link', { name: '‹ Files' }));
+    await fileLink();
+  };
+  const open = async () => {
+    fireEvent.click(await fileLink());
+    await screen.findByRole('region', { name: 'File' });
+  };
+
+  it('is kept for a list changed in place and not scrolled since', async () => {
+    await openFromScrolled();
+    await back();
+    main().scrollTop = 900;
+    fireEvent.scroll(main());
+    await go(list(RUN, '?confidence=both'));
+    await waitFor(() => expect(screen.getAllByRole('link', { name: /\.[a-z]+$/ })[0].getAttribute('href')).toContain('confidence=both'));
+    await open();
+    await back();
+    expect(window.location.hash).toBe(list(RUN, '?confidence=both'));
+    expect(main().scrollTop).toBe(900);
+  });
+
+  it('is taken as the list is left, though no scroll event has told of it', async () => {
+    await openFromScrolled();
+    await back();
+    main().scrollTop = 820;
+    await open();
+    expect(main().scrollTop).toBe(0);
+    await back();
+    expect(main().scrollTop).toBe(820);
+  });
 
   it('is not another filter’s', async () => {
     await openFromScrolled();

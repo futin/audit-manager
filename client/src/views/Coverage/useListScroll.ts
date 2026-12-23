@@ -12,7 +12,8 @@ function write(at: { well: number; page: number }) {
 /**
  * Keeps a list's scroll position while one of its files is open, and puts it back on the way out of the file. `list` names the list (its own address):
  * another run's or another filter's opens at the top. Which element scrolls depends on the width (the well beside the rail, the page on a phone), so both
- * are kept. The position is taken as the reader scrolls: by the time the file is drawn the list is gone and the browser has already clamped it.
+ * are kept. By the time a file is drawn the list is gone and the browser has already clamped the position, so it is taken while the list still stands: as the
+ * reader scrolls, when the list is opened or changed in place, and as the address changes.
  */
 export function useListScroll(view: 'list' | 'file' | 'other', list: string) {
   const saved = useRef<{ list: string; at: ReturnType<typeof read> }>();
@@ -30,7 +31,13 @@ export function useListScroll(view: 'list' | 'file' | 'other', list: string) {
     const keep = () => {
       saved.current = { list, at: read() };
     };
+    keep();
     window.addEventListener('scroll', keep, true);
-    return () => window.removeEventListener('scroll', keep, true);
+    // A scroll is told of only at the browser's next frame, which leaving can beat. Capturing, so this runs before the listener that draws the next view.
+    window.addEventListener('hashchange', keep, true);
+    return () => {
+      window.removeEventListener('scroll', keep, true);
+      window.removeEventListener('hashchange', keep, true);
+    };
   }, [view, list]);
 }

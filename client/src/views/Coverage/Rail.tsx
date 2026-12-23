@@ -11,7 +11,8 @@ type RailProps = { bands: Band[]; lines: number; topLine: number; inView: number
 /** The whole file beside the code, with the lines on screen boxed. */
 export function Rail({ bands, lines, topLine, inView, height, scrollTo }: RailProps) {
   const pixels = height > 0 ? height - 8 : UNMEASURED;
-  const segments = useMemo(() => railBuckets(bands, lines, pixels), [bands, lines, pixels]);
+  // No bands is no counts yet (they are still loading), which is not the same as unknown ones: nothing is drawn of them.
+  const segments = useMemo(() => (bands.length ? railBuckets(bands, lines, pixels) : []), [bands, lines, pixels]);
   const drawn = useMemo(() => segments.map((s, i) => <i key={i} className={`cv-b${TINT[s.bucket]}`} style={{ flex: s.rows }} />), [segments]);
   const go = (line: number) => scrollTo(Math.min(Math.max(line, 1), lines));
   const keys: Record<string, number> = { ArrowUp: topLine - 1, ArrowDown: topLine + 1, PageUp: topLine - inView, PageDown: topLine + inView, Home: 1, End: lines };

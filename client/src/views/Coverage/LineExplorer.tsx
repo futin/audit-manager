@@ -137,7 +137,9 @@ function Viewer({ rowId, runId, filters, at, href, runs, commit, refresh, today,
   const [view, setView] = useState(UNMEASURED);
 
   // The viewer fills what is left of the window, measured from where it stands with the page at its top. Text size is a zoom on the shell. Measured only
-  // when something above it can have moved, never after every render: a place that kept shifting would then keep asking for another.
+  // when something above it can have moved, never after every render: a place that kept shifting would then keep asking for another. The page's own
+  // filters and notes can change height on an answer this component never sees, so the page's height is watched; where it stands does not depend on the
+  // viewer's height, so measuring again for that settles at once.
   useLayoutEffect(() => {
     const measure = () => {
       const el = viewer.current!;
@@ -147,7 +149,12 @@ function Viewer({ rowId, runId, filters, at, href, runs, commit, refresh, today,
     };
     measure();
     window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
+    const watch = window.ResizeObserver ? new ResizeObserver(measure) : undefined;
+    watch?.observe(viewer.current!.closest('.cv')!);
+    return () => {
+      window.removeEventListener('resize', measure);
+      watch?.disconnect();
+    };
   }, [banner, loading, lines]);
   // What the box inside then holds: less than its height once the code brings a sideways scrollbar.
   useLayoutEffect(() => {
@@ -261,6 +268,9 @@ function Viewer({ rowId, runId, filters, at, href, runs, commit, refresh, today,
   finish.current = () => {
     if (!drag) return;
     setDrag(null);
+    // A line clicked while part of it was past an edge is brought in whole, or the keys would start elsewhere. Not before the drag ends: rows moving
+    // under the pointer would stretch it.
+    reveal(picked.current);
     write(picked.current, drag);
   };
   const dragging = drag !== null;
@@ -409,7 +419,7 @@ function Viewer({ rowId, runId, filters, at, href, runs, commit, refresh, today,
               {lineTip(bandAt(bands, tipLine), runId === null)}
             </div>
           )}
-          <Rail bands={bands} lines={loading ? 0 : lines} topLine={topLine} inView={inView} height={height} scrollTo={scrollTo} />
+          <Rail bands={bands} lines={lines} topLine={topLine} inView={inView} height={height} scrollTo={scrollTo} />
           {/* The line the keys move, said aloud: its row is not focused. */}
           <span className="lx-said" aria-live="polite">
             {focused && !loading && on !== null ? `Line ${count(on)}, ${lineTip(bandAt(bands, on), runId === null)}` : ''}
