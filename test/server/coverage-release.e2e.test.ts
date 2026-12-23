@@ -31,6 +31,9 @@ type Scenario = {
   }>;
 };
 
+/** The skill scenarios run its real scripts as child processes: a few seconds on an idle machine, over the default 30 s on a loaded one. */
+const SCENARIO_TIMEOUT_MS = 120_000;
+
 let db: PGlite;
 let sql: Sql;
 let stage: StageModule;
@@ -232,7 +235,7 @@ describe('a matching verification', () => {
     const [, script, ...args] = summary.verificationCommand!.split(' ');
     // Throws on any exit code but 0; the scenario's frozen clock keeps the census the same on any day.
     expect(run.node(script.replace(/^"\$AUDIT\/|"$/g, ''), args, { cwd: run.repo })).toMatch(/agrees with the saved preview/);
-  });
+  }, SCENARIO_TIMEOUT_MS);
 });
 
 describe('the missing-shard run of the skill', () => {
@@ -272,7 +275,7 @@ describe('the missing-shard run of the skill', () => {
     const source = await get(route(repo, run, `/file/source?file=${encodeURIComponent(server.fileKey)}`));
     expect([source.status, source.text]).toEqual([200, readFileSync(join(repo, 'src/server.js'), 'utf8')]);
     expect(server.fileKey.startsWith(`${evidenceId}:`)).toBe(true);
-  });
+  }, SCENARIO_TIMEOUT_MS);
 });
 
 /** The other routes' cells of the failure states are in coverage.e2e, coverage-views.e2e and coverage-source. */

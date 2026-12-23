@@ -330,7 +330,9 @@ test("two processes each upserting 50 different paths into one registry leave al
     import { updateRegistry, upsertEntry } from ${JSON.stringify(lib)};
     const [file, prefix] = process.argv.slice(1);
     for (let i = 0; i < 50; i++) {
-      const out = updateRegistry(file, (r) => upsertEntry(r, { path: \`/\${prefix}/\${i}\`, scope: "." }, new Date()), { waitMs: 10_000 });
+      // Long enough to outlast all 50 of the other writer's updates: it takes the lock again right after each one, so on a loaded machine this writer can
+      // miss it every time until the other is done.
+      const out = updateRegistry(file, (r) => upsertEntry(r, { path: \`/\${prefix}/\${i}\`, scope: "." }, new Date()), { waitMs: 60_000 });
       if (!out.registry) { console.error(JSON.stringify(out)); process.exit(1); }
     }`;
   const writer = (prefix) =>

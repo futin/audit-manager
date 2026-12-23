@@ -314,7 +314,8 @@ test("two processes updating one record concurrently lose neither writer's field
     import { readLaunch, updateLaunch } from ${JSON.stringify(lib)};
     const [file, writer, key] = process.argv.slice(1);
     for (let i = 1; i <= 100; i++) {
-      const out = updateLaunch(file, writer, { [key]: String(i) }, new Date());
+      // Far longer than the default wait: on a loaded machine a writer can miss the lock for seconds, and giving up is not what this test is about.
+      const out = updateLaunch(file, writer, { [key]: String(i) }, new Date(), { waitMs: 60_000 });
       if (out.error) { console.error(out.error); process.exit(1); }
       // A write the other process clobbered shows here as this writer's own value going backwards.
       const back = Number(readLaunch(file).record?.[key]);

@@ -49,6 +49,8 @@ out-of-scope:
     reason: vendored upstream rule prose, read by the skill at run time
   - path: skills/fe-arch/UPSTREAM.md
     reason: provenance of the vendored rules
+  - path: skills/recurring/SKILL.md
+    reason: the skill's own instructions, not a reference doc
   - path: .github/pull_request_template.md
     reason: PR template
   - path: agents/
