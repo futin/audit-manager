@@ -30,12 +30,13 @@ function transcript(ts, prompt, reads) {
   return recs.map((r) => JSON.stringify(r)).join("\n") + "\n";
 }
 
-/** A git repo (src/a.ts 100 lines and src/b.ts 10 lines at commit C; a.ts 300 lines in the working tree) and a fake HOME holding session SID. */
+/** A git repo (src/a.ts 100 lines, src/b.ts and src/c.ts 10 lines each at commit C; a.ts 300 lines in the working tree) and a fake HOME holding session SID. */
 function fixture(agents) {
   const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "audit-seed-repo-")));
   fs.mkdirSync(path.join(repo, "src"));
   fs.writeFileSync(path.join(repo, "src", "a.ts"), "a\n".repeat(100));
   fs.writeFileSync(path.join(repo, "src", "b.ts"), "b\n".repeat(10));
+  fs.writeFileSync(path.join(repo, "src", "c.ts"), "c\n".repeat(10));
   git(repo, "init", "-q");
   git(repo, "add", "-A");
   git(repo, "commit", "-q", "-m", "c");
@@ -98,6 +99,31 @@ test("two auditors on the same dimension and shard → refuse; --after reads onl
   assert.equal(ok.status, 0, ok.stderr);
   assert.deepEqual(Object.keys(ledgerOf(fx.repo).entries), ["src/b.ts"]);
   assert.match(Object.keys(ledgerOf(fx.repo).runs)[0], /^20261129T100000-/);
+});
+
+test("a retried shard beside shards that ran once is merged, with a note, and the run id is the first auditor's", () => {
+  const fx = fixture({
+    s1: { description: "audit bugs 1/2", ts: "2026-11-29T10:00:00.000Z", prompt: "x", reads: [["src/a.ts"]] },
+    s2: { description: "audit bugs 2/2", ts: "2026-11-29T10:01:00.000Z", prompt: "x", reads: [["src/b.ts"]] },
+    s2retry: { description: "audit bugs 2/2", ts: "2026-11-29T11:01:00.000Z", prompt: "x", reads: [["src/c.ts"]] },
+  });
+  const r = seed(fx);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, "bugs#2of2: 2 auditors, reads unioned (a retry; pass --after <ISO time> if the session holds two runs)\n");
+  assert.deepEqual(Object.keys(ledgerOf(fx.repo).entries).sort(), ["src/a.ts", "src/b.ts", "src/c.ts"]);
+  assert.match(Object.keys(ledgerOf(fx.repo).runs)[0], /^20261129T100000-/);
+});
+
+test("a retry's reads are unioned with the first attempt's before the 50% rule", () => {
+  // src/a.ts is 100 lines at --at: each attempt reads 30, together 60.
+  const fx = fixture({
+    s1: { description: "audit bugs 1/2", ts: "2026-11-29T10:00:00.000Z", prompt: "x", reads: [["src/b.ts"]] },
+    s2: { description: "audit bugs 2/2", ts: "2026-11-29T10:01:00.000Z", prompt: "x", reads: [["src/a.ts", 1, 30]] },
+    s2retry: { description: "audit bugs 2/2", ts: "2026-11-29T11:01:00.000Z", prompt: "x", reads: [["src/a.ts", 31, 30]] },
+  });
+  const r = seed(fx);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(Object.keys(ledgerOf(fx.repo).entries).sort(), ["src/a.ts", "src/b.ts"]);
 });
 
 test("a dimension's shard spans are unioned before the 50% rule", () => {

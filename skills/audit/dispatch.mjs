@@ -96,7 +96,8 @@ export function selectKnown(routed, priorFindings, dim, k, m) {
 export function knownFindingLines(findings) {
   return findings.map(({ severity, dimensions, file, line, claim, evidence }) => {
     const escaped = claim.replace(/`[^`]*`|\|/g, (match) => match === "|" ? "\\|" : match);
-    return `${severity} | ${dimensions.join("+")} | ${file}:${line} | ${escaped} | ${evidence || "-"}`;
+    const location = typeof line === "number" ? `${file}:${line}` : file; // a record finding with no line number has no `line` key
+    return `${severity} | ${dimensions.join("+")} | ${location} | ${escaped} | ${evidence || "-"}`;
   }).join("\n") || "none";
 }
 
