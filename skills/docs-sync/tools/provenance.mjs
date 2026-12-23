@@ -252,13 +252,20 @@ export function git(repo, args) {
   return r.status === 0 ? r.stdout.trim() : null
 }
 
+// True when the existing path `abs`, symlinks resolved, lies in `repo`.
+function isInside(repo, abs) {
+  const rel = path.relative(fs.realpathSync(repo), fs.realpathSync(abs))
+  return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel)
+}
+
 // The git-tracked files matching pathspecs that are also on disk, as real paths. `-z` because ls-files otherwise C-quotes any non-ASCII name
 // (core.quotePath), and it lists index entries, not files: a doc deleted but not committed is still listed, and planDrift's `planned-missing` is
 // what reports a planned one gone missing, so every reader here sees only files it can open.
+// A symlink whose target is outside the repo is left out too: the checkout is untrusted, and that text is not the repo's.
 export function lsFiles(repo, pathspecs, run = git) {
   return (run(repo, ['ls-files', '-z', '--', ...pathspecs]) ?? '')
     .split('\0')
-    .filter((rel) => rel && fs.statSync(path.join(repo, rel), { throwIfNoEntry: false })?.isFile())
+    .filter((rel) => rel && fs.statSync(path.join(repo, rel), { throwIfNoEntry: false })?.isFile() && isInside(repo, path.join(repo, rel)))
 }
 
 export function trackedDocs(repo, run = git) {
@@ -589,8 +596,7 @@ export function checkLinks(repo, docPath, text) {
     }
     if (link.anchor !== null && found.endsWith('.md')) {
       // Only an anchor makes the target be read, so only then does it matter what a symlink in an untrusted checkout points at: another file, or a device.
-      const real = path.relative(fs.realpathSync(repo), fs.realpathSync(found))
-      if (real === '..' || real.startsWith(`..${path.sep}`) || path.isAbsolute(real)) {
+      if (!isInside(repo, found)) {
         dead.push({ ...at, reason: 'outside the repo' })
         continue
       }

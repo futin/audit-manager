@@ -2012,3 +2012,15 @@ test('checkLinks still follows a symlinked .md that stays inside the repo', () =
   fs.symlinkSync('docs/guide.md', path.join(r.dir, 'GUIDE.md'))
   assert.deepEqual(checkLinks(r.dir, 'README.md', 'See [g](GUIDE.md#guide).\n'), [])
 })
+
+test('a tracked doc that is a symlink out of the repo is not read; one that stays inside still is', () => {
+  const r = repoFixture()
+  const outside = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'outside-')), 'notes.md')
+  fs.writeFileSync(outside, docWith(['src/a.ts']))
+  r.write('src/a.ts', 'export const a = 1\n')
+  r.write('AGENTS.md', docWith(['src/a.ts']))
+  fs.symlinkSync('AGENTS.md', path.join(r.dir, 'CLAUDE.md'))
+  fs.symlinkSync(outside, path.join(r.dir, 'NOTES.md'))
+  r.commit('docs')
+  assert.deepEqual(provenance.trackedDocs(r.dir).map((d) => d.path).sort(), ['AGENTS.md', 'CLAUDE.md'])
+})
