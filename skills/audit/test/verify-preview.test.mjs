@@ -279,6 +279,37 @@ test("the tests override saved in the snapshot decides the fresh forecast: true,
   assert.equal(r.json().status, "stale");
 });
 
+test("a run that measured dependencies verifies offline: match on an unchanged checkout, stale once its lockfile moved, and pnpm is never started", () => {
+  const files = {
+    ...ABCD, "package.json": '{"name":"fixture","private":true,"dependencies":{"left-pad":"1.3.0"}}\n',
+    "pnpm-lock.yaml": "lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      left-pad:\n        specifier: 1.3.0\n        version: 1.3.0\n",
+  };
+  const shims = fresh("shims");
+  const log = path.join(shims, "log");
+  for (const tool of ["pnpm", "npm", "npx", "corepack"]) fs.writeFileSync(path.join(shims, tool), `#!/bin/sh\necho "${tool} $*" >> "${log}"\nexit 1\n`, { mode: 0o755 });
+  const env = { PATH: `${shims}${path.delimiter}${process.env.PATH}` };
+  const w = direct(files, { dims: ["bugs", "dependencies"] });
+  assert.ok(w.preview.plan.dims.dependencies, "the snapshot plans the dimension");
+  const r = verify(w, { args: ["--json"], env });
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.equal(r.json().status, "match");
+  assert.deepEqual(r.json().dims, ["bugs", "dependencies"]);
+  // The dimension is compared, not left out: an altered plan for it is a mismatch, and an edited lockfile is another planning input.
+  const saved = fs.readFileSync(w.snapshotFile, "utf8");
+  editSnapshot(w, (s) => {
+    s.plan.dims.dependencies.mode = "delta";
+  });
+  const altered = verify(w, { args: ["--json"], env });
+  assert.equal(altered.code, 1, altered.out + altered.err);
+  assert.deepEqual(altered.json().differences.map((d) => [d.dim, d.field]), [["dependencies", "mode"]]);
+  fs.writeFileSync(w.snapshotFile, saved);
+  fs.appendFileSync(path.join(w.dir, "pnpm-lock.yaml"), "\npackages: {}\n");
+  const moved = verify(w, { args: ["--json"], env });
+  assert.equal(moved.code, 2, moved.out + moved.err);
+  assert.equal(moved.json().status, "stale");
+  assert.equal(fs.existsSync(log), false, "no package manager was started, so the registry was never asked");
+});
+
 test("the output gives counts and the first 20 differing paths; --json lists every difference", () => {
   const files = { "README.md": "# fixture\n" };
   for (let i = 0; i < 30; i += 1) files[`src/f${String(i).padStart(2, "0")}.ts`] = hundred(`f${i}`);
