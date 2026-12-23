@@ -259,3 +259,13 @@ test("order: a stale file whose last-known numbers are below threshold is stale,
   edit(r, "src/a.test.js", "changed\n");
   assert.deepEqual(states(r), { "src/a.js": "stale/source", "src/b.js": "stale/inputs" });
 });
+
+test("a symlinked snapshot.json is unreadable, and the reason holds none of the target's text", () => {
+  const repo = makeRepo(FILES);
+  const secret = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "outside-")), "secret");
+  fs.writeFileSync(secret, "not-a-real-value\n");
+  fs.symlinkSync(secret, path.join(repo, ".tests-sync", "snapshot.json"));
+  const { unreadable } = snapshot(repo).stamp;
+  assert.match(unreadable, /^cannot read \.tests-sync\/snapshot\.json: not a regular file in the repo$/);
+  assert.doesNotMatch(unreadable, /not-a-rea/);
+});

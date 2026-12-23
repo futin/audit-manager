@@ -135,9 +135,9 @@ function fakeGh(w, args) {
   if (a === "pr" && b === "list") return ok("[]");
   if (a === "pr" && b === "view") {
     const pr = w.prs.get(Number(r[0]));
-    if (pr.state === "MERGED") return ok(JSON.stringify(VIEW.merged));
+    if (pr.state === "MERGED") return ok(JSON.stringify({ ...VIEW.merged, headRefOid: w.head, isCrossRepository: false }));
     const v = pr.queue.length > 1 ? pr.queue.shift() : pr.queue[0];
-    return ok(JSON.stringify(typeof v === "string" ? VIEW[v] : v));
+    return ok(JSON.stringify({ headRefOid: w.head, isCrossRepository: false, ...(typeof v === "string" ? VIEW[v] : v) }));
   }
   if (a === "pr" && b === "merge") {
     const pr = w.prs.get(Number(r[0]));
@@ -3569,4 +3569,52 @@ test("a record whose evidence id is not a UUID links nothing and warns nothing",
   const loop = await drive(s, w, { loadEvidence: () => assert.fail("loaded without a valid evidence id") });
   assert.equal(loop.outcome, "reached");
   assert.deepEqual(links(s), {});
+});
+
+// ---- whose PR the driver lands ----
+
+const listed = (...prs) => ({ match: /^gh pr list /, result: { stdout: JSON.stringify(prs) } });
+const prUrl = (n) => `https://github.com/acme/widgets/pull/${n}`;
+const fixCreates = (w) => count(w, new RegExp(`gh pr create .*--head ${FIX(1)} `));
+const killedBeforePrSaved = () => resumable("pr-fix", { round: roundJson(1, { reused: true }) });
+
+test("resume before the PR was saved: this repo's own open PR for the branch is picked up, none is created", async () => {
+  const s = killedBeforePrSaved();
+  const own = { number: 7, url: prUrl(7), isCrossRepository: false, baseRefName: "main" };
+  const w = world(s, { script: [listed(own)], prs: { 7: { head: FIX(1), views: ["green"] } }, sessions: [finalSession(2)] });
+  const loop = await drive(s, w);
+  assert.equal(fixCreates(w), 0);
+  assert.equal(loop.rounds[0].prs.fix.number, 7);
+  assert.equal(count(w, /gh pr merge 7 --squash/), 1);
+});
+
+for (const [name, other] of [
+  ["a fork's PR with the same branch name", { isCrossRepository: true, baseRefName: "main" }],
+  ["a PR of the branch into another base", { isCrossRepository: false, baseRefName: "release" }],
+]) {
+  test(`resume before the PR was saved: ${name} is never picked up, the driver opens its own`, async () => {
+    const s = killedBeforePrSaved();
+    const script = [listed({ number: 7, url: prUrl(7), ...other })];
+    const w = world(s, { script, prs: { 7: { head: FIX(1), views: ["green"] } }, sessions: [finalSession(2)] });
+    const loop = await drive(s, w);
+    assert.equal(count(w, /gh pr (view|merge) 7/), 0);
+    assert.equal(fixCreates(w), 1);
+    assert.equal(loop.rounds[0].prs.fix.number, 10);
+  });
+}
+
+test("a recorded PR that comes from a fork is never merged: failed", async () => {
+  const s = resumable("pr-fix", { prs: RESUME_PRS(null, 7), round: roundJson(1, { reused: true }) });
+  const w = world(s, { prs: { 7: { head: FIX(1), views: [{ ...VIEW.green, isCrossRepository: true }] } } });
+  const loop = await drive(s, w);
+  assert.equal(loop.outcome, "failed");
+  assert.match(loop.reason, /PR #7\): the PR comes from another repository; not merged/);
+  assert.equal(count(w, /gh pr merge/), 0);
+});
+
+test("the merge names the commit whose checks were seen green", async () => {
+  const s = resumable("pr-fix", { prs: RESUME_PRS(null, 7), round: roundJson(1, { reused: true }) });
+  const w = world(s, { prs: { 7: { head: FIX(1), views: [{ ...VIEW.green, headRefOid: "seen-green" }] } }, sessions: [finalSession(2)] });
+  await drive(s, w);
+  assert.equal(count(w, /^gh pr merge 7 --squash --match-head-commit seen-green$/), 1);
 });

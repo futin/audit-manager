@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { isMain, parseCli } from "../../audit/cli.mjs";
 import { processGroups } from "../../audit/process-group.mjs";
+import { readRepoFile } from "../../audit/repo-file.mjs";
 import { isTestSide } from "../../audit/test-paths.mjs";
 import { parseLcov, reduceCoverage } from "./lcov.mjs";
 import { PlanError, inScopeSources, readPlan } from "./plan.mjs";
@@ -74,10 +75,11 @@ const isPair = (v) => Array.isArray(v) && v.length === 2 && v.every((n) => Numbe
 function readSnapshot(root) {
   let text;
   try {
-    text = fs.readFileSync(path.join(root, SNAPSHOT_PATH), "utf8");
+    text = readRepoFile(root, SNAPSHOT_PATH);
   } catch (err) {
-    return err.code === "ENOENT" ? { missing: true } : { error: `cannot read snapshot.json: ${err.message}` };
+    return { error: err.message };
   }
+  if (text === null) return { missing: true };
   let snap;
   try {
     snap = JSON.parse(text);
