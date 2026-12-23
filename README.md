@@ -84,6 +84,24 @@ there, an extension's included, counts as a table, and any other table makes the
 The board settings are stored only in the database. When the server first creates the `board` schema, it imports the valid fields of `AM_HOME/settings.json`
 and renames the file to `settings.json.imported`. Without `AM_PG_URL` the board shows the default settings, cannot save, and does not read an existing file.
 
+### Coverage
+
+What the auditors of deep audits read, line by line. It fills from the first deep audit after the `db` service is up; earlier audits have no evidence.
+
+- **Coverage** (tab): how much of the code the last 10 deep audits read, counted at each file's current version, so a file changed since it was read counts
+  as unread again. It names no date and has no run picker. Below the totals: each dimension's share, what the next deep audit would read, and the files, least
+  read first, with filters for missing evidence, files stuck unread, and files given out again unchanged.
+- **Run › Reads** (from a run's reads tile): the same for one audit, with its plan per dimension and shard against what was read, repeats, tokens, retries and
+  verification.
+- **One file** (a file in either list): every line with its read count and a tint, never-read lines hatched; `?` marks a line whose reads are not known because
+  an auditor left no transcript or an audit has no evidence. Select lines to list who read them.
+- **Next run** (from either page): the saved preview of the next deep audit, with the command that checks it.
+
+Without evidence for every shard the numbers are lower bounds and read “≥”. The code on the one-file page comes from the audited commit in the repo, and only
+when it is exactly what the auditors read. When the server has none to show (the repo is not mounted, or the commit is gone), choose the repo folder, or the
+file, on your own machine: the browser compares it with the version that was read, shows it only on a match, and sends nothing to the server. The picker needs
+`localhost` or HTTPS.
+
 ### Audit evidence
 
 Every deep `/audit` records what each auditor actually read. Its last step stages one package, `AM_HOME/coverage/pending/run-<evidenceId>/`; the
@@ -144,6 +162,7 @@ stopped, or the server run without Compose (`AM_PG_URL` unset), packages wait in
   stopped, the runs selected and `fit`: how many of the newest selected runs are within the limit. For a `?last=` range `?last=<fit>` answers; for a loop it
   is only a count, because `last` selects other runs than a loop's rounds. How many fit depends on each run's size. `/file` with a key that names no file
   version stays a 404, and `/file/source` is never refused for size.
+  `/coverage/current`, with `/files`, `/file` and `/file/source` below it, answers for the last 10 deep audits together and takes no run.
 - **Coverage answers.** `busy`, `unavailable` and `not-configured` are HTTP 503. The others are HTTP 200, with no numbers for the run asked about; with
   `versions=all`, a range or a loop whose newest run is `missing`, `pending` or `rejected` still counts its other runs.
   - `not-configured`: the server has no `AM_PG_URL`. Set it and restart, or run the Compose stack.
@@ -237,8 +256,9 @@ check and the tests-sync coverage gate. Merged `feat` / `fix` /
     - skills/audit/evidence.mjs
     - skills/audit/verify-preview.mjs
     - server/src/coverage/
+    - client/src/views/Coverage/
     - server/src/db/
     - server/src/settings/
   kind: readme
-  verified: 3a074f16f8f81a80269bf8db947b230f484afbed
+  verified: ea0df8c929c79d8be58f8164c4366845158e6b22
 -->
