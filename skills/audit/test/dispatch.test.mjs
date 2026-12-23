@@ -76,6 +76,11 @@ test("known findings escape pipes outside code in claims only, with defaults for
   assert.equal(knownFindingLines(selectKnown([{ ...route, route: "census" }], prior, "tests", 1, 1)), "none");
 });
 
+test("a known finding with no line number is given as its file alone", () => {
+  const { line, ...lineless } = finding;
+  assert.equal(knownFindingLines([lineless]), "Important | tests+bugs | src/a.mjs | a \\| b `c|d` | x | y");
+});
+
 test("the trim note and ledger instructions preserve the auditor's exact paragraphs", () => {
   assert.equal(TESTS_TRIM_NOTE, [
     "> `tests.coverage` above is cut to this shard: it keeps the rows for your listed files, for the sources your listed test files pair with by name, and",

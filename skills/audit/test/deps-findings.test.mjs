@@ -229,6 +229,23 @@ test("text: no patched range says unknown, never that there is no patch", () => 
   }
 });
 
+for (const [name, patches, expected] of [
+  ["one lower bound each → the highest, which closes them all", { "GHSA-a": [">=1.0.1"], "GHSA-b": [">=2.0.0"] }, "patched in >=2.0.0"],
+  ["the highest bound by version number, not by text", { "GHSA-a": [">=9.0.5"], "GHSA-b": [">=10.0.0"] }, "patched in >=10.0.0"],
+  ["the same range → quoted once", { "GHSA-a": [">=1.0.1"], "GHSA-b": [">=1.0.1"] }, "patched in >=1.0.1"],
+  ["the same bounded range → quoted for all", { "GHSA-a": [">=1.0.1 <2.0.0"], "GHSA-b": [">=1.0.1 <2.0.0"] }, "patched in >=1.0.1 <2.0.0"],
+  ["an advisory with two ranges → the first advisory's, named as its own", { "GHSA-a": [">=1.0.1"], "GHSA-b": [">=4.1.2", ">=3.1.5"] }, "patched in >=1.0.1 for GHSA-a only"],
+  ["a bounded range → the first advisory's, named as its own", { "GHSA-a": [">=1.0.1 <2.0.0"], "GHSA-b": [">=2.0.1"] }, "patched in >=1.0.1 <2.0.0 for GHSA-a only"],
+  ["an advisory with no range → the first one that has a range, named", { "GHSA-a": ["<0.0.0"], "GHSA-b": [">=2.0.0"] }, "patched in >=2.0.0 for GHSA-b only"],
+  ["no advisory with a range → unknown", { "GHSA-a": ["<0.0.0"], "GHSA-b": ["<0.0.0"] }, "patched version unknown"],
+]) {
+  test(`text: patched range of several advisories: ${name}`, () => {
+    const advisories = Object.entries(patches).flatMap(([id, ranges]) => ranges.map((range) => advisory("x", "high", id, [["1.0.0", false, [".>a>x"]]], range)));
+    const finding = only(build({ ".": { prod: { a: "1.0.0" } } }, { advisories }));
+    assert.equal(finding.evidence, `deps: GHSA-a (high), GHSA-b (high); ${expected}; via a`);
+  });
+}
+
 test("text: three direct parents by name, then a count", () => {
   const parents = ["e", "c", "a", "d", "b"];
   const tree = { ".": { prod: Object.fromEntries(parents.map((n) => [n, "1.0.0"])) } };

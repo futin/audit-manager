@@ -151,12 +151,32 @@ const tally = (names) =>
     .map((name) => `${names.filter((n) => n === name).length} ${name}`)
     .join(", ");
 
+/** The version of a range that is one `>=<version>` comparator, else null. */
+function lowerBound(range) {
+  const version = range.match(/^>=(\S+)$/)?.[1];
+  return version && parseVersion(version) ? version : null;
+}
+
+/**
+ * The version that closes every advisory of a package, when their ranges say one: the range they share, or the highest of single lower bounds. Otherwise the
+ * worst advisory's range that is known, named as that advisory's alone, so nobody reads it as the fix for all of them.
+ */
+function patchedText(advisories) {
+  const ranges = advisories.map((a) => uniq(a.patched));
+  const first = ranges.findIndex((own) => own.length > 0);
+  if (first === -1) return "patched version unknown";
+  const quoted = `patched in ${ranges[first].join(" or ")}`;
+  const setOf = (own) => JSON.stringify([...own].sort(byCode));
+  if (ranges.every((own) => setOf(own) === setOf(ranges[first]))) return quoted;
+  const bounds = ranges.map((own) => (own.length === 1 ? lowerBound(own[0]) : null));
+  if (bounds.every((bound) => bound !== null)) return `patched in >=${bounds.sort(byVersion).at(-1)}`;
+  return `${quoted} for ${advisories[first].id} only`;
+}
+
 function vulnerableEvidence(advisories, paths) {
   const shown = listed(advisories.map((a) => `${a.id} (${a.raw})`), ADVISORIES_SHOWN);
-  const ranges = uniq(advisories[0].patched);
-  const patched = ranges.length ? `patched in ${ranges.join(" or ")}` : "patched version unknown";
   const parents = uniq(paths.map((p) => p.split(">")[1]).filter(Boolean)).sort(byCode);
-  return `${shown}; ${patched}${parents.length ? `; via ${listed(parents, PARENTS_SHOWN)}` : ""}`;
+  return `${shown}; ${patchedText(advisories)}${parents.length ? `; via ${listed(parents, PARENTS_SHOWN)}` : ""}`;
 }
 
 /** `message` is the lockfile's for an installed version; without one only the latest version is marked. */

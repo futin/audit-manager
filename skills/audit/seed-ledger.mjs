@@ -112,13 +112,15 @@ function main(argv) {
     }
     auditors.push({ ...id, ts, jsonl });
   }
-  const seen = new Set();
-  for (const a of auditors) {
-    const key = `${a.dim}#${a.shard}`;
-    if (seen.has(key)) return fail("session holds more than one audit run — pass --after <ISO time>");
-    seen.add(key);
-  }
   if (auditors.length === 0) return fail(`no auditors found in session ${sessionId} (skipped ${skipped} agents with no dimension)`);
+  // Every shard repeated is the whole audit run twice; only some repeated are retries of one run, whose reads the union below merges.
+  const perShard = new Map();
+  for (const a of auditors) perShard.set(`${a.dim}#${a.shard}`, (perShard.get(`${a.dim}#${a.shard}`) ?? 0) + 1);
+  const repeated = [...perShard].filter(([, count]) => count > 1);
+  if (repeated.length === perShard.size) return fail("session holds more than one audit run — pass --after <ISO time>");
+  for (const [key, count] of repeated) {
+    process.stderr.write(`${key}: ${count} auditors, reads unioned (a retry; pass --after <ISO time> if the session holds two runs)\n`);
+  }
 
   // Versions and line counts at --at; `./` keeps the path relative to repoRoot (package scope).
   const atCommit = new Map();
@@ -139,7 +141,7 @@ function main(argv) {
   const date = started.toISOString().slice(0, 10);
   const dimensionsMd = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "references", "dimensions.md"), "utf8");
 
-  // Spans unioned across a dimension's shards, then the 50% rule per file.
+  // Spans unioned across a dimension's shards and their retries, then the 50% rule per file.
   const byDim = new Map();
   for (const a of auditors) {
     const spans = readSpans(a.jsonl, { repoRoot, lineCount: (rel) => at(rel)?.lines ?? 0 });
