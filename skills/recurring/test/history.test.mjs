@@ -517,37 +517,38 @@ const script = (file, content) => {
   fs.chmodSync(file, 0o755);
 };
 
+// The fake commands are written once and shared: macOS checks a new executable on its first run, which costs about a second per file.
+const GIT_ONLY = path.join(tmp(), "bin");
+const GIT_AND_GH = path.join(tmp(), "bin");
+for (const bin of [GIT_ONLY, GIT_AND_GH]) script(path.join(bin, "git"), `#!/bin/sh\nexec "${REAL_GIT}" "$@"\n`);
+script(
+  path.join(GIT_AND_GH, "gh"),
+  `#!${process.execPath}
+const fs = require("node:fs");
+const args = process.argv.slice(2);
+const dir = process.env.FAKE_GH_DIR;
+fs.writeFileSync(dir + "/call-" + args[0] + ".json", JSON.stringify({ args, cwd: process.cwd() }));
+const answer = JSON.parse(fs.readFileSync(dir + "/answers.json", "utf8"))[args[0]];
+if (answer.exit) { process.stderr.write(answer.stderr); process.exitCode = answer.exit; }
+else process.stdout.write(typeof answer === "string" ? answer : JSON.stringify(answer));
+`,
+);
+
 /**
- * A git repo with `files` and an `origin`, and a `bin/` that holds git and, unless `gh` is null, a fake `gh`. `gh` maps `issue` and `pr` to what that
- * list prints (an array is printed as JSON) or to `{ exit, stderr }`. Each fake call records its arguments and folder.
+ * A git repo with `files` and an `origin`, run with git and, unless `gh` is null, a fake `gh` on PATH. `gh` maps `issue` and `pr` to what that list prints
+ * (an array is printed as JSON) or to `{ exit, stderr }`. Each fake call records its arguments and folder.
  */
 function setup({ remote = "https://github.com/me/thing.git", files = {}, gh = {} } = {}) {
   const dir = tmp();
   const repo = path.join(dir, "repo");
-  const bin = path.join(dir, "bin");
   fs.mkdirSync(repo);
   execFileSync("git", ["init", "-q", repo]);
   if (remote) execFileSync("git", ["-C", repo, "remote", "add", "origin", remote]);
   for (const [rel, content] of Object.entries(files)) write(path.join(repo, rel), content);
-  script(path.join(bin, "git"), `#!/bin/sh\nexec "${REAL_GIT}" "$@"\n`);
-  if (gh) {
-    const answers = { issue: [], pr: [], ...gh };
-    write(path.join(dir, "answers.json"), JSON.stringify(answers));
-    script(
-      path.join(bin, "gh"),
-      `#!${process.execPath}
-const fs = require("node:fs");
-const args = process.argv.slice(2);
-fs.writeFileSync(${JSON.stringify(dir)} + "/call-" + args[0] + ".json", JSON.stringify({ args, cwd: process.cwd() }));
-const answer = JSON.parse(fs.readFileSync(${JSON.stringify(dir)} + "/answers.json", "utf8"))[args[0]];
-if (answer.exit) { process.stderr.write(answer.stderr); process.exitCode = answer.exit; }
-else process.stdout.write(typeof answer === "string" ? answer : JSON.stringify(answer));
-`,
-    );
-  }
+  write(path.join(dir, "answers.json"), JSON.stringify({ issue: [], pr: [], ...gh }));
+  const env = { ...process.env, PATH: gh ? GIT_AND_GH : GIT_ONLY, FAKE_GH_DIR: dir, TZ: "Pacific/Kiritimati" };
   const out = path.join(dir, "digest.txt");
-  const run = (args = ["--repo", repo, "--out", out]) =>
-    spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", cwd: dir, env: { ...process.env, PATH: bin, TZ: "Pacific/Kiritimati" } });
+  const run = (args = ["--repo", repo, "--out", out]) => spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", cwd: dir, env });
   return { dir, repo, out, run, call: (name) => JSON.parse(fs.readFileSync(path.join(dir, `call-${name}.json`), "utf8")) };
 }
 const lineOf = (result, name) => result.stdout.split("\n").find((line) => line.startsWith(`${name}: `));
