@@ -55,7 +55,8 @@ export {
 
 /**
  * Runs (or resumes) the loop in `dir` to its end and returns the final loop.json. Never throws for a loop failure: those end `failed` or `stopped`
- * with a reason; throws only when loop.json itself cannot be read.
+ * with a reason. It throws in two cases, and saves nothing in either: loop.json itself cannot be read, or a resumed loop's orphaned session may still be
+ * running (unreapedLine), where the loop stays dead, without an outcome, and keeps `step.sessionPid`.
  * @param {{ dir: string, runner: Function, spawnSession: Function, install: Function, now?: () => number, sleep?: (ms: number) => Promise<void>,
  *   timeouts?: Partial<typeof TIMEOUTS>, pid?: number }} o
  */
