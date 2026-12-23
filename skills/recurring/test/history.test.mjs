@@ -1,8 +1,8 @@
 // Tests for history.mjs: the folding and the digest run in-process on plain arrays; the command line is spawned with a fake `gh`, no network.
 
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -49,7 +49,11 @@ test("a groomed pair is one entry: the original's opening date, the copy's state
   const e = only(
     [
       issue(10, { ...closed("2026-12-02T09:00:00Z"), body: md("## Symptom", "", "the idea") }),
-      issue(11, { ...closed("2026-12-05T11:00:00Z"), createdAt: "2026-12-02T09:00:00Z", body: md("## Symptom", "", "the plan", "", "## Cause", "", "why", "", "_From #10._") }),
+      issue(11, {
+        ...closed("2026-12-05T11:00:00Z"),
+        createdAt: "2026-12-02T09:00:00Z",
+        body: md("## Symptom", "", "the plan", "", "## Cause", "", "why", "", "_From #10._"),
+      }),
     ],
     [pr(20, { closes: [11] })],
   );
@@ -188,8 +192,10 @@ const textsOf = (body, kind = "issue") => {
 };
 
 test("an issue's symptom and cause come from each heading of its list", () => {
-  for (const h of ["Symptom", "What exists today", "Problem", "Goal"]) assert.deepEqual(textsOf(md("intro", `## ${h}`, "", "text", "## Verify", "v")), ["text", null], h);
-  for (const h of ["Cause", "Why it should change"]) assert.equal(textsOf(md("## Symptom", "s", `## ${h}`, "", "text", "", "## Fix", "f"))[1], "text", h);
+  for (const h of ["Symptom", "What exists today", "Problem", "Goal"])
+    assert.deepEqual(textsOf(md("intro", `## ${h}`, "", "text", "## Verify", "v")), ["text", null], h);
+  for (const h of ["Cause", "Why it should change"])
+    assert.equal(textsOf(md("## Symptom", "s", `## ${h}`, "", "text", "", "## Fix", "f"))[1], "text", h);
 });
 
 test("a PR's symptom and cause come from each heading of its list", () => {
@@ -261,7 +267,11 @@ test("a PR's files come from the whole body even with an Affects heading", () =>
 });
 
 test("line numbers and duplicates are removed, and a URL is not a path", () => {
-  const body = md("`a/b.ts:12` and **`a/b.ts:12-40`** (a/b.ts), [link](docs/c.md#part).", "https://a.b/c.html <https://a.b/d.html> [x](https://a.b/e.html)", "plain.ts src/ and/or v1/2.0");
+  const body = md(
+    "`a/b.ts:12` and **`a/b.ts:12-40`** (a/b.ts), [link](docs/c.md#part).",
+    "https://a.b/c.html <https://a.b/d.html> [x](https://a.b/e.html)",
+    "plain.ts src/ and/or v1/2.0",
+  );
   assert.deepEqual(filesOf(body), ["a/b.ts", "docs/c.md"]);
   assert.deepEqual(filesOf("`<runDir>/loop.json` and ~/.am/run.json"), ["~/.am/run.json"]);
 });
@@ -542,118 +552,25 @@ function setup({ remote = "https://github.com/me/thing.git", files = {}, gh = {}
   const dir = tmp();
   const repo = path.join(dir, "repo");
   fs.mkdirSync(repo);
-  execFileSync("git", ["init", "-q", repo]);
+  execFileSync("git", ["init", "-q", "--template=", repo]); // no sample hooks: fifteen files fewer per case
   if (remote) execFileSync("git", ["-C", repo, "remote", "add", "origin", remote]);
   for (const [rel, content] of Object.entries(files)) write(path.join(repo, rel), content);
   write(path.join(dir, "answers.json"), JSON.stringify({ issue: [], pr: [], ...gh }));
   const env = { ...process.env, PATH: gh ? GIT_AND_GH : GIT_ONLY, FAKE_GH_DIR: dir, TZ: "Pacific/Kiritimati" };
   const out = path.join(dir, "digest.txt");
-  const run = (args = ["--repo", repo, "--out", out]) => spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", cwd: dir, env });
+  const run = (args = ["--repo", repo, "--out", out]) =>
+    new Promise((resolve) => {
+      execFile(process.execPath, [CLI, ...args], { encoding: "utf8", cwd: dir, env }, (err, stdout, stderr) => {
+        resolve({ status: err ? err.code : 0, stdout, stderr });
+      });
+    });
   return { dir, repo, out, run, call: (name) => JSON.parse(fs.readFileSync(path.join(dir, `call-${name}.json`), "utf8")) };
 }
 const lineOf = (result, name) => result.stdout.split("\n").find((line) => line.startsWith(`${name}: `));
 
-test("cli: a full run writes the digest and prints the summary", () => {
-  const s = setup({
-    gh: {
-      issue: [
-        issue(1, { ...closed("2026-12-05T10:01:00Z"), body: "## Symptom\n\nboom" }),
-        issue(2, { title: "Test gaps: x" }),
-        issue(3, { title: "Docs drift: x" }),
-        issue(4, closed("2026-12-09T23:00:00Z", "NOT_PLANNED")),
-      ],
-      pr: [pr(5, { closes: [1] })],
-    },
-  });
-  const r = s.run();
-  assert.equal(r.stderr, "");
-  assert.equal(r.status, 0);
-  const text = fs.readFileSync(s.out, "utf8");
-  assert.equal(
-    r.stdout,
-    [
-      "repo: me/thing",
-      "entries: 2",
-      "chores: 1 test-gap, 1 docs-drift",
-      "range: 2026-12-01 to 2026-12-09",
-      `lines: ${text.split("\n").length - 1}`,
-      "not covered: nothing",
-      "filing: print only",
-      "",
-    ].join("\n"),
-  );
-  assert.match(text, /^#1 fixed · opened 2026-12-01 10:00 · fixed 2026-12-05 10:00 by PR 5\n {2}Issue 1 breaks\n {2}symptom: boom\n/);
-  assert.deepEqual(s.call("issue").args, ["issue", "list", "--state", "all", "--repo", "me/thing", "--limit", "1000", "--json", ISSUE_FIELDS]);
-  assert.deepEqual(s.call("pr").args, ["pr", "list", "--state", "merged", "--repo", "me/thing", "--limit", "1000", "--json", PR_FIELDS]);
-  for (const name of ["issue", "pr"]) assert.ok(!s.call(name).cwd.startsWith(s.repo), s.call(name).cwd);
-  assert.equal(execFileSync("git", ["-C", s.repo, "status", "--porcelain"], { encoding: "utf8" }), "");
-});
-
-test("cli: a relative --repo and --out work, and an issue GitHub closed in another repo is not this repo's", () => {
-  const elsewhere = { number: 1, url: "https://github.com/me/other/issues/1" };
-  const here = { number: 2, url: "https://github.com/Me/Thing/issues/2" };
-  const s = setup({ gh: { issue: [issue(1), issue(2)], pr: [{ ...pr(5), closingIssuesReferences: [elsewhere, here] }] } });
-  assert.equal(s.run(["--repo", "repo", "--out", "digest.txt"]).status, 0);
-  const text = fs.readFileSync(s.out, "utf8");
-  assert.match(text, /^#1 open · opened 2026-12-01 10:00$/m);
-  assert.match(text, /^#2 open · opened 2026-12-01 10:00 · PR 5$/m);
-});
-
-test("cli: each step taken for size, and the entries before --since, are named under not covered", () => {
-  const body = `## Symptom\n\n${LONG}`;
-  const s = setup({
-    gh: { issue: [issue(1, { body }), issue(2, { ...closed("2026-12-02T10:00:00Z"), body }), issue(3, { ...closed("2026-12-03T10:00:00Z", "DUPLICATE"), body })] },
-  });
-  const notCovered = (...extra) => lineOf(s.run(["--repo", s.repo, "--out", s.out, ...extra]), "not covered");
-  assert.equal(notCovered("--max-chars", "1900"), "not covered: texts cut to 400 characters");
-  assert.equal(notCovered("--max-chars", "1300"), "not covered: texts cut to 250 characters");
-  assert.equal(notCovered("--max-chars", "900"), "not covered: texts cut to 250 characters; 1 rejected and 0 fixed entries dropped for size");
-  assert.equal(
-    notCovered("--max-chars", "5"),
-    "not covered: texts cut to 250 characters; 1 rejected and 1 fixed entries dropped for size; over budget with open entries alone",
-  );
-  assert.equal(notCovered("--since", "2026-12-03"), "not covered: 1 entries before 2026-12-03");
-});
-
-test("cli: 1,000 issues or merged PRs are reported as a truncated history, 999 are not", () => {
-  const many = (n, make) => Array.from({ length: n }, (_, i) => make(i + 1));
-  const notCovered = (gh) => lineOf(setup({ gh }).run(), "not covered");
-  assert.equal(notCovered({ issue: many(1000, (n) => issue(n)) }), "not covered: issues older than the newest 1000");
-  assert.equal(notCovered({ pr: many(1000, (n) => pr(n)) }), "not covered: merged PRs older than the newest 1000");
-  assert.equal(notCovered({ issue: many(999, (n) => issue(n)), pr: many(999, (n) => pr(n)) }), "not covered: nothing");
-});
-
-test("cli: a repo with no issues and no PRs is a valid, empty digest", () => {
-  const s = setup();
-  const r = s.run();
-  assert.equal(r.status, 0);
-  assert.equal(lineOf(r, "entries"), "entries: 0");
-  assert.equal(lineOf(r, "range"), "range: none");
-  assert.equal(fs.readFileSync(s.out, "utf8"), "chores\n  test-gap (0)\n  docs-drift (0)\n");
-});
-
-test("cli: filing is github only when backlog/source.json names this repo; a files store is not covered", () => {
-  const marker = (kind, repo) => ({ "backlog/source.json": JSON.stringify({ kind, repo }) });
-  const store = "item files in backlog/";
-  for (const [name, files, filing, notCovered] of [
-    ["same repo in another case", marker("github", "Me/THING"), "github", "nothing"],
-    ["another repo", marker("github", "me/other"), "print only", "nothing"],
-    ["no backlog/", {}, "print only", "nothing"],
-    ["no marker", { "backlog/bugs/1.md": "x" }, "print only", store],
-    ["an unreadable marker", { "backlog/source.json": "{" }, "print only", store],
-    ["a marker that is null", { "backlog/source.json": "null" }, "print only", store],
-    ["another kind", marker("files", "me/thing"), "print only", store],
-  ]) {
-    const r = setup({ files }).run();
-    assert.equal(r.status, 0, name);
-    assert.equal(lineOf(r, "filing"), `filing: ${filing}`, name);
-    assert.equal(lineOf(r, "not covered"), `not covered: ${notCovered}`, name);
-  }
-});
-
 /** Asserts exit 2 with one stderr line matching `pattern`, nothing on stdout and no digest. */
-function refuses(s, args, pattern) {
-  const r = s.run(args);
+async function refuses(s, args, pattern) {
+  const r = await s.run(args);
   assert.equal(r.status, 2, r.stderr);
   assert.match(r.stderr, /^[^\n]+\n$/);
   assert.match(r.stderr, pattern);
@@ -661,56 +578,163 @@ function refuses(s, args, pattern) {
   assert.ok(!fs.existsSync(s.out));
 }
 
-test("cli: a gh that is missing, signed out or answers no JSON list is exit 2 with one line", () => {
-  refuses(setup({ gh: null }), undefined, /gh .*not (found|installed)/);
-  refuses(setup({ gh: { pr: { exit: 4, stderr: "To get started, run: gh auth login\nmore\n" } } }), undefined, /To get started, run: gh auth login$/m);
-  refuses(setup({ gh: { issue: { exit: 1, stderr: "" } } }), undefined, /gh issue list/);
-  refuses(setup({ gh: { issue: "[{" } }), undefined, /gh issue list/);
-  refuses(setup({ gh: { pr: "{}" } }), undefined, /gh pr list/);
-});
+// Each case has its own folder, so they can overlap; four at a time keeps a small machine usable.
+describe("cli", { concurrency: 4 }, () => {
+  test("a full run writes the digest and prints the summary", async () => {
+    const s = setup({
+      gh: {
+        issue: [
+          issue(1, { ...closed("2026-12-05T10:01:00Z"), body: "## Symptom\n\nboom" }),
+          issue(2, { title: "Test gaps: x" }),
+          issue(3, { title: "Docs drift: x" }),
+          issue(4, closed("2026-12-09T23:00:00Z", "NOT_PLANNED")),
+        ],
+        pr: [pr(5, { closes: [1] })],
+      },
+    });
+    const r = await s.run();
+    assert.equal(r.stderr, "");
+    assert.equal(r.status, 0);
+    const text = fs.readFileSync(s.out, "utf8");
+    assert.equal(
+      r.stdout,
+      [
+        "repo: me/thing",
+        "entries: 2",
+        "chores: 1 test-gap, 1 docs-drift",
+        "range: 2026-12-01 to 2026-12-09",
+        `lines: ${text.split("\n").length - 1}`,
+        "not covered: nothing",
+        "filing: print only",
+        "",
+      ].join("\n"),
+    );
+    assert.match(text, /^#1 fixed · opened 2026-12-01 10:00 · fixed 2026-12-05 10:00 by PR 5\n {2}Issue 1 breaks\n {2}symptom: boom\n/);
+    assert.deepEqual(s.call("issue").args, ["issue", "list", "--state", "all", "--repo", "me/thing", "--limit", "1000", "--json", ISSUE_FIELDS]);
+    assert.deepEqual(s.call("pr").args, ["pr", "list", "--state", "merged", "--repo", "me/thing", "--limit", "1000", "--json", PR_FIELDS]);
+    for (const name of ["issue", "pr"]) assert.ok(!s.call(name).cwd.startsWith(s.repo), s.call(name).cwd);
+    assert.equal(execFileSync("git", ["-C", s.repo, "status", "--porcelain"], { encoding: "utf8" }), "");
+  });
 
-test("cli: a checkout with no GitHub origin is exit 2", () => {
-  refuses(setup({ remote: "https://gitlab.com/me/thing.git" }), undefined, /GitHub/);
-  refuses(setup({ remote: null }), undefined, /GitHub/);
-  const s = setup();
-  refuses(s, ["--repo", path.join(s.dir, "absent"), "--out", s.out], /GitHub/);
-});
+  test("a relative --repo and --out work, and an issue GitHub closed in another repo is not this repo's", async () => {
+    const elsewhere = { number: 1, url: "https://github.com/me/other/issues/1" };
+    const here = { number: 2, url: "https://github.com/Me/Thing/issues/2" };
+    const s = setup({ gh: { issue: [issue(1), issue(2)], pr: [{ ...pr(5), closingIssuesReferences: [elsewhere, here] }] } });
+    assert.equal((await s.run(["--repo", "repo", "--out", "digest.txt"])).status, 0);
+    const text = fs.readFileSync(s.out, "utf8");
+    assert.match(text, /^#1 open · opened 2026-12-01 10:00$/m);
+    assert.match(text, /^#2 open · opened 2026-12-01 10:00 · PR 5$/m);
+  });
 
-test("cli: bad flags are exit 2", () => {
-  const s = setup();
-  const base = ["--repo", s.repo, "--out", s.out];
-  refuses(s, [...base, "--nope"], /usage/);
-  refuses(s, [...base, "stray"], /usage/);
-  refuses(s, ["--repo", s.repo], /usage/);
-  refuses(s, ["--out", s.out], /usage/);
-  refuses(s, [...base, "--since", "2026-13-40"], /--since/);
-  refuses(s, [...base, "--since", "2026-02-30"], /--since/);
-  refuses(s, [...base, "--max-chars", "0"], /--max-chars/);
-  refuses(s, [...base, "--max-chars", "abc"], /--max-chars/);
-});
+  test("each step taken for size, and the entries before --since, are named under not covered", async () => {
+    const body = `## Symptom\n\n${LONG}`;
+    const s = setup({
+      gh: {
+        issue: [
+          issue(1, { body }),
+          issue(2, { ...closed("2026-12-02T10:00:00Z"), body }),
+          issue(3, { ...closed("2026-12-03T10:00:00Z", "DUPLICATE"), body }),
+        ],
+      },
+    });
+    const notCovered = async (...extra) => lineOf(await s.run(["--repo", s.repo, "--out", s.out, ...extra]), "not covered");
+    assert.equal(await notCovered("--max-chars", "1900"), "not covered: texts cut to 400 characters");
+    assert.equal(await notCovered("--max-chars", "1300"), "not covered: texts cut to 250 characters");
+    assert.equal(await notCovered("--max-chars", "900"), "not covered: texts cut to 250 characters; 1 rejected and 0 fixed entries dropped for size");
+    assert.equal(
+      await notCovered("--max-chars", "5"),
+      "not covered: texts cut to 250 characters; 1 rejected and 1 fixed entries dropped for size; over budget with open entries alone",
+    );
+    assert.equal(await notCovered("--since", "2026-12-03"), "not covered: 1 entries before 2026-12-03");
+  });
 
-test("cli: an --out that cannot be written is exit 2", () => {
-  const s = setup();
-  refuses(s, ["--repo", s.repo, "--out", path.join(s.dir, "no", "such", "x.txt")], /cannot write/);
-  refuses(s, ["--repo", s.repo, "--out", s.dir], /cannot write/);
-});
+  test("1,000 issues or merged PRs are reported as a truncated history, 999 are not", async () => {
+    const many = (n, make) => Array.from({ length: n }, (_, i) => make(i + 1));
+    const notCovered = async (gh) => lineOf(await setup({ gh }).run(), "not covered");
+    assert.equal(await notCovered({ issue: many(1000, (n) => issue(n)) }), "not covered: issues older than the newest 1000");
+    assert.equal(await notCovered({ pr: many(1000, (n) => pr(n)) }), "not covered: merged PRs older than the newest 1000");
+    assert.equal(await notCovered({ issue: many(999, (n) => issue(n)), pr: many(999, (n) => pr(n)) }), "not covered: nothing");
+  });
 
-test("cli: an --out inside the reviewed repo is refused, also from a subfolder, through a link and before anything is fetched", () => {
-  const s = setup({ files: { "sub/x.txt": "x" } });
-  fs.symlinkSync(s.repo, path.join(s.dir, "link"));
-  fs.symlinkSync(path.join(s.repo, "sub", "x.txt"), path.join(s.dir, "file-link"));
-  fs.symlinkSync(path.join(s.repo, "new.txt"), path.join(s.dir, "dangling"));
-  for (const [repo, out] of [
-    [s.repo, path.join(s.repo, "x.txt")],
-    [path.join(s.repo, "sub"), path.join(s.repo, "x.txt")],
-    [s.repo, path.join(s.dir, "link", "x.txt")],
-    [s.repo, path.join(s.dir, "file-link")],
-    [s.repo, path.join(s.dir, "dangling")],
-    [s.repo, path.join(s.repo, "no", "such", "x.txt")],
-  ]) {
-    refuses(s, ["--repo", repo, "--out", out], /inside the reviewed repo|cannot write/);
-  }
-  assert.equal(fs.readFileSync(path.join(s.repo, "sub", "x.txt"), "utf8"), "x");
-  assert.ok(!fs.existsSync(path.join(s.repo, "new.txt")));
-  assert.ok(!fs.existsSync(path.join(s.dir, "call-issue.json")));
+  test("a repo with no issues and no PRs is a valid, empty digest", async () => {
+    const s = setup();
+    const r = await s.run();
+    assert.equal(r.status, 0);
+    assert.equal(lineOf(r, "entries"), "entries: 0");
+    assert.equal(lineOf(r, "range"), "range: none");
+    assert.equal(fs.readFileSync(s.out, "utf8"), "chores\n  test-gap (0)\n  docs-drift (0)\n");
+  });
+
+  test("filing is github only when backlog/source.json names this repo; a files store is not covered", async () => {
+    const marker = (kind, repo) => ({ "backlog/source.json": JSON.stringify({ kind, repo }) });
+    const store = "item files in backlog/";
+    for (const [name, files, filing, notCovered] of [
+      ["same repo in another case", marker("github", "Me/THING"), "github", "nothing"],
+      ["another repo", marker("github", "me/other"), "print only", "nothing"],
+      ["no backlog/", {}, "print only", "nothing"],
+      ["no marker", { "backlog/bugs/1.md": "x" }, "print only", store],
+      ["an unreadable marker", { "backlog/source.json": "{" }, "print only", store],
+      ["a marker that is null", { "backlog/source.json": "null" }, "print only", store],
+      ["another kind", marker("files", "me/thing"), "print only", store],
+    ]) {
+      const r = await setup({ files }).run();
+      assert.equal(r.status, 0, name);
+      assert.equal(lineOf(r, "filing"), `filing: ${filing}`, name);
+      assert.equal(lineOf(r, "not covered"), `not covered: ${notCovered}`, name);
+    }
+  });
+
+  test("a gh that is missing, signed out or answers no JSON list is exit 2 with one line", async () => {
+    await refuses(setup({ gh: null }), undefined, /gh .*not (found|installed)/);
+    await refuses(setup({ gh: { pr: { exit: 4, stderr: "To get started, run: gh auth login\nmore\n" } } }), undefined, /To get started, run: gh auth login$/m);
+    await refuses(setup({ gh: { issue: { exit: 1, stderr: "" } } }), undefined, /gh issue list/);
+    await refuses(setup({ gh: { issue: "[{" } }), undefined, /gh issue list/);
+    await refuses(setup({ gh: { pr: "{}" } }), undefined, /gh pr list/);
+  });
+
+  test("a checkout with no GitHub origin is exit 2", async () => {
+    await refuses(setup({ remote: "https://gitlab.com/me/thing.git" }), undefined, /GitHub/);
+    await refuses(setup({ remote: null }), undefined, /GitHub/);
+    const s = setup();
+    await refuses(s, ["--repo", path.join(s.dir, "absent"), "--out", s.out], /GitHub/);
+  });
+
+  test("bad flags are exit 2", async () => {
+    const s = setup();
+    const base = ["--repo", s.repo, "--out", s.out];
+    await refuses(s, [...base, "--nope"], /usage/);
+    await refuses(s, [...base, "stray"], /usage/);
+    await refuses(s, ["--repo", s.repo], /usage/);
+    await refuses(s, ["--out", s.out], /usage/);
+    await refuses(s, [...base, "--since", "2026-13-40"], /--since/);
+    await refuses(s, [...base, "--since", "2026-02-30"], /--since/);
+    await refuses(s, [...base, "--max-chars", "0"], /--max-chars/);
+    await refuses(s, [...base, "--max-chars", "abc"], /--max-chars/);
+  });
+
+  test("an --out that cannot be written is exit 2", async () => {
+    const s = setup();
+    await refuses(s, ["--repo", s.repo, "--out", path.join(s.dir, "no", "such", "x.txt")], /cannot write/);
+    await refuses(s, ["--repo", s.repo, "--out", s.dir], /cannot write/);
+  });
+
+  test("an --out inside the reviewed repo is refused, also from a subfolder, through a link and before anything is fetched", async () => {
+    const s = setup({ files: { "sub/x.txt": "x" } });
+    fs.symlinkSync(s.repo, path.join(s.dir, "link"));
+    fs.symlinkSync(path.join(s.repo, "sub", "x.txt"), path.join(s.dir, "file-link"));
+    fs.symlinkSync(path.join(s.repo, "new.txt"), path.join(s.dir, "dangling"));
+    for (const [repo, out] of [
+      [s.repo, path.join(s.repo, "x.txt")],
+      [path.join(s.repo, "sub"), path.join(s.repo, "x.txt")],
+      [s.repo, path.join(s.dir, "link", "x.txt")],
+      [s.repo, path.join(s.dir, "file-link")],
+      [s.repo, path.join(s.dir, "dangling")],
+      [s.repo, path.join(s.repo, "no", "such", "x.txt")],
+    ]) {
+      await refuses(s, ["--repo", repo, "--out", out], /inside the reviewed repo|cannot write/);
+    }
+    assert.equal(fs.readFileSync(path.join(s.repo, "sub", "x.txt"), "utf8"), "x");
+    assert.ok(!fs.existsSync(path.join(s.repo, "new.txt")));
+    assert.ok(!fs.existsSync(path.join(s.dir, "call-issue.json")));
+  });
 });
