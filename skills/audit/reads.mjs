@@ -264,7 +264,9 @@ function shellSegments(command) {
       const at = open.findLastIndex((g) => g.pattern || g.closer === ")");
       const { from = 0, literal = false, pattern = false } = open[at] ?? {};
       if (at !== -1) open.length = pattern ? at + 1 : at;
-      if (!literal) word = (word ?? "") + ch;
+      // A subshell's `)` ends the word before it, a redirection's target included. A `case` pattern keeps its own, so `cat)` is never taken for a command.
+      if (pattern) word = (word ?? "") + ch;
+      else if (!literal) endWord();
       if (pattern) {
         open[at].pattern = false;
         endWord();

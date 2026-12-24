@@ -322,6 +322,14 @@ test("Bash: a read that still prints to the agent is credited whatever else is r
     "cat src/a.ts 2>err.log",
     "cat src/a.ts 2>> err.log",
     "cat src/a.ts 1<&2",
+    "(echo x; cat src/a.ts)",
+    "( echo x; cat src/a.ts )",
+    "(echo x; cat src/a.ts >&2)",
+    "(echo x; cat src/a.ts 1>&2)",
+    "(echo x; cat src/a.ts 2>&1)",
+    "(echo x; cat src/a.ts > /dev/stderr)",
+    "(echo q; (echo x; cat src/a.ts >&2))",
+    "for f in src/a.ts; do (echo $f; cat $f >&2); done",
     "cat src/a.ts 2<>err.log",
     "cat src/a.ts <> in.txt",
     "cat src/a.ts < in.txt",
@@ -397,7 +405,7 @@ test("Bash: & ends a command, and |& pipes it", () => {
 });
 
 test("Bash: piped reads, grep and rg cover nothing", () => {
-  for (const command of ["cat src/a.ts | grep x", "cat src/a.ts | head -5", "grep -n foo src/a.ts", "rg foo", "grep -r foo ."]) {
+  for (const command of ["cat src/a.ts | grep x", "cat src/a.ts | head -5", "grep -n foo src/a.ts", "rg foo", "grep -r foo .", "case $x in cat) grep foo src/a.ts;; esac"]) {
     const m = spansOf(jsonl(bash(command, { cwd: ROOT })), { "src/a.ts": 100 });
     assert.equal(m.get("src/a.ts")?.spans?.length ?? 0, 0, command);
   }
