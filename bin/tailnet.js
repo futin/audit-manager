@@ -46,10 +46,12 @@ const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
  * Where the tailscale CLI lives. The first two are Homebrew on a Mac; the third
  * is the CLI embedded in the GUI app, which is what you have if Tailscale came
  * from the App Store — there the binary is never on PATH, and `which tailscale`
- * finding nothing is not the same as Tailscale being absent. The last two are
+ * finding nothing is not the same as Tailscale being absent. The next two are
  * the package-manager locations on Linux, which is also where WSL lands: the
  * repo is developed on both, and a Mac-only list made `pnpm run tailnet` exit
  * 2 with "CLI not found" on a machine where tailscaled was up and serving.
+ * The very last is Tailscale installed on the Windows side of WSL, where no Linux CLI exists: Windows forwards its own loopback into WSL, so a serve
+ * registered there reaches the same 127.0.0.1 port.
  *
  * An absolute list rather than a PATH lookup because the App Store case has no
  * PATH entry to find, and because this script hands the result to spawnSync to
@@ -61,7 +63,8 @@ const CLI_CANDIDATES = [
   '/usr/local/bin/tailscale',
   '/Applications/Tailscale.app/Contents/MacOS/Tailscale',
   '/usr/bin/tailscale',
-  '/usr/local/sbin/tailscale'
+  '/usr/local/sbin/tailscale',
+  '/mnt/c/Program Files/Tailscale/tailscale.exe'
 ];
 
 /**
@@ -136,6 +139,11 @@ function findCli(candidates) {
   return candidates.find((path) => existsSync(path));
 }
 
+/** The CLI as --dry-run prints it: quoted when the path holds a space (the Windows one does), so the line can be pasted into a shell. */
+function shownCli(cli = 'tailscale') {
+  return cli.includes(' ') ? `"${cli}"` : cli;
+}
+
 /**
  * Is anything actually behind the port? serve registers happily against a dead
  * target and the failure surfaces on the phone as a bare 502, so it is worth
@@ -199,7 +207,7 @@ function reportServeFailure(port) {
 
 async function up(port, cli, dryRun) {
   if (dryRun) {
-    process.stdout.write(`${cli ?? 'tailscale'} ${serveArgs(port).join(' ')}\n`);
+    process.stdout.write(`${shownCli(cli)} ${serveArgs(port).join(' ')}\n`);
     return 0;
   }
 
@@ -228,7 +236,7 @@ async function up(port, cli, dryRun) {
 
 function down(port, cli, dryRun) {
   if (dryRun) {
-    process.stdout.write(`${cli ?? 'tailscale'} ${offArgs(port).join(' ')}\n`);
+    process.stdout.write(`${shownCli(cli)} ${offArgs(port).join(' ')}\n`);
     return 0;
   }
   const { status } = spawnSync(cli, offArgs(port), { stdio: 'inherit' });
@@ -238,7 +246,7 @@ function down(port, cli, dryRun) {
 
 async function status(port, cli, dryRun) {
   if (dryRun) {
-    process.stdout.write(`${cli ?? 'tailscale'} serve status\n`);
+    process.stdout.write(`${shownCli(cli)} serve status\n`);
     return 0;
   }
   spawnSync(cli, ['serve', 'status'], { stdio: 'inherit' });

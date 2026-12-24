@@ -29,8 +29,8 @@ function envFile(body: string): string {
  * A stub tailscale CLI: it appends each argv to `log`, answers `status --json` with a MagicDNS name, and exits `serveExit` on everything else (the serve
  * and serve-off calls).
  */
-function stubCli(serveExit = 0): { cli: string; log: string } {
-  const dir = mkdtempSync(join(tmpdir(), 'am-tailnet-stub-'));
+function stubCli(serveExit = 0, prefix = 'am-tailnet-stub-'): { cli: string; log: string } {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
   const cli = join(dir, 'tailscale');
   const log = join(dir, 'calls.log');
   writeFileSync(
@@ -258,6 +258,20 @@ describe('bin/tailnet.js', () => {
 
       expect(status).toBe(4);
       expect(stderr).toContain('tailscale refused to serve port 6000.');
+    });
+
+    it('a CLI path with a space, as on the Windows side of WSL: runs, and --dry-run prints it quoted', () => {
+      const { cli, log } = stubCli(0, 'am tailnet stub-');
+      const env = { AM_WEB_PORT: '6000', AM_TAILSCALE_CLI: cli };
+
+      expect(run(['down', '--dry-run'], env).stdout).toBe(`"${cli}" serve --http=6000 off\n`);
+      expect(calls(log)).toEqual([]);
+      expect(run(['down'], env).status).toBe(0);
+      expect(calls(log)).toEqual(['serve --http=6000 off']);
+    });
+
+    it('looks for the Windows-side CLI, the only one there is when Tailscale runs on the Windows host of WSL', () => {
+      expect(readFileSync(CLI, 'utf8')).toContain("'/mnt/c/Program Files/Tailscale/tailscale.exe'");
     });
 
     it('no CLI at the named path: "tailscale CLI not found", the path listed, exit 2', () => {
