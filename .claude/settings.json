@@ -4,6 +4,11 @@
       "Bash(git merge --no-ff *)",
       "Bash(git push:*)",
       "Bash(gh pr create:*)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./secrets/**)"
     ]
   },
   "disableClaudeAiConnectors": true
