@@ -841,8 +841,35 @@ test("meta.workspaces: markers are checked in the order pnpm, lerna, cargo, go",
 const SETTINGS_ONLY_PNPM = "allowBuilds:\n  esbuild: true\n";
 
 test("meta.workspaces: a pnpm-workspace.yaml that names no package is not a workspace marker", () => {
-  for (const text of [SETTINGS_ONLY_PNPM, "packages:\n", "packages:\n  - # nothing\n  -\n"]) {
+  for (const text of [
+    SETTINGS_ONLY_PNPM,
+    "packages:\n",
+    "packages:\n  - # nothing\n  -\n",
+    "packages: []\n",
+    "packages: [ ] # none\n",
+    "packages: null\n",
+    "packages: ~\n",
+    "packages: # none yet\nallowBuilds:\n  esbuild: true\n",
+    "# packages: none\nallowBuilds: # not packages: here\n  esbuild: true\n",
+    '{ "allowBuilds": { "esbuild": true } }\n',
+  ]) {
     assert.deepEqual(runCensus(workspaceRepo({ "pnpm-workspace.yaml": text })).meta.workspaces, { type: null, packages: [] }, text);
+  }
+});
+
+test("meta.workspaces: a pnpm list in a form the census does not read is still a pnpm workspace, with its packages unread", () => {
+  for (const text of [
+    'packages: ["apps/*", "packages/*"]\n',
+    "packages: [\n  apps/*,\n]\n",
+    "packages:\n  [apps/*]\n",
+    "packages:\n  *shared\n",
+    "packages: *shared\n",
+    '# JSON\n{ "packages": ["apps/*"] }\n',
+    '---\n{ "packages": ["apps/*"] }\n',
+    ' {packages: [apps/*]}\n',
+    "  packages:\n    - apps/*\n",
+  ]) {
+    assert.deepEqual(runCensus(workspaceRepo({ "pnpm-workspace.yaml": text })).meta.workspaces, { type: "pnpm", packages: [] }, text);
   }
 });
 
@@ -858,6 +885,10 @@ for (const [name, text, packages] of [
   ["a # with no whitespace before it is part of the value", "packages:\n  - a#b\n", ["a#b"]],
   ["a # inside quotes is part of the value", "packages:\n  - \"a #b\"\n", ["a #b"]],
   ["an item holding only a comment, or nothing, is dropped", "packages:\n  - # nothing\n  -\n  - apps/*\n", ["apps/*"]],
+  ["the key may be quoted", "\"packages\":\n  - apps/*\n", ["apps/*"]],
+  ["the key may have a space before its colon", "packages :\n  - apps/*\n", ["apps/*"]],
+  ["the file may start with a byte order mark", "\uFEFFpackages:\n  - apps/*\n", ["apps/*"]],
+  ["the list may have an anchor", "packages: &p # all\n  - apps/*\n", ["apps/*"]],
   ["the next top-level key ends the list", "packages:\n  - apps/*\nallowBuilds:\n  esbuild: true\n", ["apps/*"]],
 ]) {
   test(`meta.workspaces, pnpm packages list: ${name}`, () => {
@@ -1399,6 +1430,22 @@ test("a settings-only pnpm-workspace.yaml above the censused dir is not a worksp
   const { cwd, args } = firstRecord(record);
   assert.equal(cwd, fs.realpathSync(path.join(dir, "pkg")));
   assert.ok(!args.includes("--workspace"), args.join(" "));
+});
+
+test("a pnpm-workspace.yaml with its list in flow form above the censused dir is a workspace root for knip", () => {
+  const dir = writeRepo({
+    "package.json": "{}\n",
+    "pnpm-workspace.yaml": 'packages: ["pkg"]\n',
+    "pkg/package.json": '{ "name": "pkg" }\n',
+    "pkg/a.ts": "export const a = 1;\n",
+  });
+  const pathDir = isolatedPathDir();
+  fakeBin(pathDir, "knip");
+  const record = tmpRecord();
+  discoverCensus(path.join(dir, "pkg"), pathDir, { FAKE_KNIP_RECORD: record });
+  const { cwd, args } = firstRecord(record);
+  assert.equal(cwd, fs.realpathSync(dir));
+  assert.equal(args[args.indexOf("--workspace") + 1], "pkg");
 });
 
 test("census of the workspace root passes no workspace flag", () => {

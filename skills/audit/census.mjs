@@ -1130,31 +1130,42 @@ function yamlItemValue(text) {
 /**
  * Pulls the YAML list values under a top-level `packages:` key out of pnpm-workspace.yaml's raw text — a line-based subset parse, not a real YAML parser
  * (same zero-dep tradeoff as every other heuristic in this file). Blank lines, comments and empty items are skipped; any other line that is not a
- * `- item` ends the list. The flow form (`packages: [a, b]`) is not read.
+ * `- item` ends the list. Returns null only when the file plainly names no package: no `packages` key anywhere, or a top-level one with an empty value. A
+ * list in any other form, such as the flow form (`packages: [a, b]`), is not read and gives []: it still says that this is a workspace.
  */
 function parsePnpmWorkspacePackages(content) {
-  const packages = [];
-  let inPackages = false;
+  const lines = content.replace(/^\uFEFF/, "").split(/\r?\n/);
+  const isKey = /^(["']?)packages\1\s*:(?=\s|$)/;
+  const start = lines.findIndex((line) => isKey.test(line));
+  // A `packages` key anywhere else may still be the one: the root mapping can be indented, or be one flow mapping as JSON is.
+  if (start === -1) return lines.some((line) => /(^|[{,\s])["']?packages["']?\s*:/.test(line.replace(/(^|\s)#.*$/, ""))) ? [] : null;
 
-  for (const line of content.split(/\r?\n/)) {
-    if (!inPackages) {
-      if (/^packages:\s*(#.*)?$/.test(line)) inPackages = true;
-      continue;
-    }
+  // What follows the key on its own line, without a comment and without an anchor or a tag, which may stand before a list on the next lines.
+  const inline = lines[start].replace(isKey, "").replace(/\s#.*$/, "").trim().replace(/^[&!]\S*\s*/, "");
+  if (inline !== "") return /^(\[\s*\]|~|null)$/.test(inline) ? null : [];
+
+  const packages = [];
+  for (const line of lines.slice(start + 1)) {
     if (/^\s*(#|$)/.test(line)) continue;
-    const item = line.match(/^\s*-\s*(.*)$/);
-    if (!item) break;
-    const value = yamlItemValue(item[1]);
+    const item = line.match(/^\s*-(?:\s+(.*))?$/);
+    if (!item) {
+      if (packages.length === 0 && /^\s/.test(line)) return [];
+      break;
+    }
+    const value = yamlItemValue(item[1] ?? "");
     if (value !== "") packages.push(value);
   }
 
-  return packages;
+  return packages.length > 0 ? packages : null;
 }
 
-/** The packages `dir`'s pnpm-workspace.yaml names; [] when it is missing or holds only settings (pnpm keeps those in the same file). */
+/**
+ * The packages `dir`'s pnpm-workspace.yaml names, [] when it names some in a form that is not read, and null when it names none: the file is missing or holds
+ * only settings (pnpm keeps those in the same file).
+ */
 function pnpmWorkspacePackages(dir) {
   const content = readFileIfSmall(dir, "pnpm-workspace.yaml");
-  return content === null ? [] : parsePnpmWorkspacePackages(content);
+  return content === null ? null : parsePnpmWorkspacePackages(content);
 }
 
 /**
@@ -1164,7 +1175,7 @@ function pnpmWorkspacePackages(dir) {
  */
 function buildWorkspaces(ctx) {
   const pnpmPackages = pnpmWorkspacePackages(ctx.repoPath);
-  if (pnpmPackages.length > 0) return { type: "pnpm", packages: pnpmPackages };
+  if (pnpmPackages !== null) return { type: "pnpm", packages: pnpmPackages };
 
   if (fs.existsSync(path.join(ctx.repoPath, "lerna.json"))) {
     return { type: "lerna", packages: [] };
@@ -1281,7 +1292,7 @@ function buildMeta(ctx) {
 
 const DEAD_CODE_TOOLS = { knip: "AUDIT_KNIP_BIN", jscpd: "AUDIT_JSCPD_BIN" };
 const TOOL_TIMEOUT_MS = 120_000; // per tool; AUDIT_TOOL_TIMEOUT_MS overrides it (tests only)
-const DOCS_GIT_BUDGET_MS = 60_000; // all of one run's docs-pass `git log -1` calls; AUDIT_GIT_BUDGET_MS overrides it (tests only)
+const DOCS_GIT_BUDGET_MS = 60_000; // all of one run's `git log -1` calls (docs pass, manifest age); AUDIT_GIT_BUDGET_MS overrides it (tests only)
 const TOOL_VERSION_TIMEOUT_MS = 10_000;
 const TOOL_MAX_BUFFER = 64 * 1024 * 1024; // knip's JSON on a ~3k-file repo runs to several MB
 const TOOL_MESSAGE_MAX = 300;
@@ -1487,7 +1498,7 @@ function realpathOr(dir) {
 
 /** True when `dir` holds a pnpm-workspace.yaml that names at least one package, or a package.json with `workspaces`. */
 function hasWorkspacesManifest(dir) {
-  if (pnpmWorkspacePackages(dir).length > 0) return true;
+  if (pnpmWorkspacePackages(dir) !== null) return true;
   try {
     const manifest = JSON.parse(readFileIfSmall(dir, "package.json"));
     return manifest !== null && typeof manifest === "object" && manifest.workspaces !== undefined;
